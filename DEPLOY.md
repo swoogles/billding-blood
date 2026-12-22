@@ -13,7 +13,10 @@ Nothing here has been deployed. These are the steps, in order.
    `AUTH_SIGNING_KEY` (from `openssl rand -base64 32`), and the pair for each provider:
    `AUTH_GOOGLE_CLIENT_ID` and `AUTH_GOOGLE_CLIENT_SECRET`, `AUTH_GITHUB_CLIENT_ID` and
    `AUTH_GITHUB_CLIENT_SECRET`.
-4. **Address.** `fly certs add lines.blood.billdingsoftware.com`, then the DNS records it asks for.
+4. **Address.** Every app keeps its subdomain, with `blood` before `billdingsoftware.com`:
+   `lines.billdingsoftware.com` is `lines.blood.billdingsoftware.com` here. One wildcard covers them
+   all: `fly certs add "*.blood.billdingsoftware.com"`, then the DNS records it asks for. An app two
+   levels down, such as `hello.family`, needs a certificate of its own.
 5. **Deploy.** `./build.sh`, `./linux.sh`, then `fly deploy --local-only`: the image holds files built here.
 
 The server checks its settings at startup and says which one is wrong in its log.
