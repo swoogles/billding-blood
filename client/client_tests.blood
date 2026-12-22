@@ -76,3 +76,18 @@ test "choosing an end before the start moves the start" {
     assert m.from == .Some(0) && m.to == .Some(0)
     assert m.my_lines.len() == 1
 }
+
+test "someone signed out is offered a way in, and signing out forgets their scripts" {
+    let m = Model { width: 400.0, height: 600.0 }
+    m.go(Place {})
+    m.answered(Answer { key: "mine", status: 401, body: "" })
+    assert m.mine_state == .SignedOut
+    update(mut m, .SignIn)
+    assert m.outbox[m.outbox.len() - 1].contains("/auth/signin")
+    m.answered(Answer { key: "mine", status: 200, body: "[{\"id\":\"1\",\"title\":\"T\",\"updatedAt\":\"\"}]" })
+    assert m.mine.len() == 1 && m.outbox[m.outbox.len() - 1].contains("/api/me")
+    m.answered(Answer { key: "me", status: 200, body: "{\"email\":\"a@b.c\"}" })
+    assert m.who == "a@b.c"
+    m.answered(Answer { key: "signed-out", status: 204, body: "" })
+    assert m.mine.is_empty() && m.who.is_empty() && m.mine_state == .SignedOut
+}

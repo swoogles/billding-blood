@@ -2,7 +2,7 @@
 /// speech or the address bar itself: it queues requests, and the page carries them out.
 namespace client
 
-/// Something for the page to do. `op` is fetch, speak, hush, url, or paste.
+/// Something for the page to do. `op` is fetch, speak, hush, url, paste, or leave (go to another page of this site).
 @derive(std.Json)
 pub struct Request {
     pub op: str,

@@ -18,15 +18,15 @@ priv fn run() needs {
     let assets = Assets.load(config.web_dir) catch { e => fail stopped("files", "WEB_DIR ${config.web_dir}: $e") }
     if assets.files.lookup("/index.html") is .None { fail stopped("files", "WEB_DIR has no index.html; run ./build.sh first") }
 
-    // Signed in without a password: answer this machine only.
-    let addr = if config.dev_user is .Some(_) { http.LOOPBACK } else { http.ANY_ADDR }
+    // Anyone can sign in as anyone: answer this machine only.
+    let addr = if config.dev_login { http.LOOPBACK } else { http.ANY_ADDR }
     let listener = http.listen_on(addr, config.port) catch { e => fail stopped("listen", "port ${config.port}: $e") }
     defer { std.sys.Net.close(move listener) ?? () }
     let signals = std.sys.Signals.open([std.sys.Signal.Term, std.sys.Signal.Int]) catch { e => fail stopped("signals", "$e") }
     defer { std.sys.Signals.close(move signals) ?? () }
     log("info", "startup", "serving http://lines.${config.base_domain}:${config.port}", "$applied migrations applied, ${assets.files.len()} files")
 
-    provide { Db.Postgres(database), Apps(config, assets) } {
+    provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()), Db.Postgres(database), Apps(config, assets) } {
         let ended: Option<str> = try {
             http.serve_on_signals(listener, signals, http.ServeOptions {}, |_ms: u64| -> http.TickAction { .Continue })?
             .None

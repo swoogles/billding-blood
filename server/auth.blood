@@ -1,0 +1,215 @@
+/// Signing in, with Google or GitHub. Nothing is stored: a session is a signed cookie on this
+/// hostname, so it survives a restart, and changing AUTH_SIGNING_KEY signs everyone out.
+namespace billding
+
+const SIGN_IN: str = "/auth/signin"
+priv const SESSION_SECONDS: i64 = 2592000
+priv const STATE_SECONDS: i64 = 600
+
+@derive(Copy, Eq, Show)
+pub enum Provider { Google, GitHub }
+
+pub fn Provider.id(p: Provider) -> str { match p { .Google => "google", .GitHub => "github" } }
+pub fn Provider.label(p: Provider) -> str { match p { .Google => "Google", .GitHub => "GitHub" } }
+
+pub fn provider_named(id: str) -> Option<Provider> {
+    if id == "google" { .Some(.Google) } else if id == "github" { .Some(.GitHub) } else { .None }
+}
+
+/// Who is signed in, until when (seconds since 1970).
+@derive(std.Json)
+pub struct Session {
+    pub email: str,
+    pub until: i64,
+}
+
+/// A sign-in under way, carried through the provider. `nonce` is also a cookie in the browser that
+/// began it, so a link made elsewhere can't sign someone in to the link maker's account.
+@derive(std.Json)
+pub struct SignInState {
+    pub back: str,
+    pub nonce: str,
+    pub provider: str,
+    pub until: i64,
+}
+
+/// `value` signed for `purpose`; signed for one purpose, it doesn't open as another.
+pub fn sealed<T: std.Json>(key: [u8], purpose: str, value: T) -> str {
+    let json = std.json.encode<T>(value)
+    http.Cookie.sign(key, "$purpose:$json")
+}
+
+pub fn opened<T: std.Json>(key: [u8], purpose: str, token: str) -> Option<T> {
+    let .Some(text) = http.Cookie.verify(key, token) else { return .None }
+    let prefix = "$purpose:"
+    if !text.starts_with(prefix) { return .None }
+    (try std.json.decode<T>(text[prefix.len()..].clone())).ok()
+}
+
+/// A path on this site to come back to; anything else, such as another site's address, is "/".
+pub fn safe_return(raw: str) -> str {
+    let bytes: [u8] = raw
+    if bytes.len == 0 || bytes.len > 500 || bytes[0] != 47 { return "/" }
+    if bytes.len > 1 && (bytes[1] == 47 || bytes[1] == 92) { return "/" }
+    for b in bytes { if b <= 32 || b >= 127 || b == 92 { return "/" } }
+    raw.clone()
+}
+
+pub fn seconds_now() -> i64 needs { std.sys.Clock } { std.i64.div_floor(std.sys.Clock.wall().ns, 1000000000) }
+
+priv fn cookie_name(config: Config, what: str) -> str {
+    if is_local(config.base_domain) { "bb_$what" } else { "__Host-bb_$what" }
+}
+
+priv fn cookie(config: Config, what: str, value: str, seconds: i64) -> str {
+    let options = http.CookieOptions { secure: !is_local(config.base_domain), max_age: .Some(seconds.to_u64()) }
+    http.Cookie.format(cookie_name(config, what), value, options) ?? ""
+}
+
+priv fn cookie_in(config: Config, req: http.Request, what: str) -> str {
+    http.Cookie.get(req.header("Cookie") ?? "", cookie_name(config, what)) ?? ""
+}
+
+/// The email signed in to this browser, if any.
+pub fn signed_in(config: Config, req: http.Request) -> Option<str> needs { std.sys.Clock } {
+    let .Some(s) = opened<Session>(config.signing_key, "session", cookie_in(config, req, "session")) else { return .None }
+    if s.until < seconds_now() { .None } else { .Some(s.email.clone()) }
+}
+
+pub fn lines_url(config: Config) -> str {
+    if is_local(config.base_domain) { "http://lines.${config.base_domain}:${config.port}" } else { "https://lines.${config.base_domain}" }
+}
+
+priv fn encoded(s: str) -> str {
+    let out: str = ""
+    std.enc.push_percent(mut out, s, .Component)
+    out
+}
+
+priv fn callback_url(config: Config, p: Provider) -> str { "${lines_url(config)}/auth/callback/${p.id()}" }
+
+pub fn authorize_url(config: Config, p: Provider, client: OAuthClient, state: str) -> str {
+    let common = "client_id=${encoded(client.id)}&redirect_uri=${encoded(callback_url(config, p))}&state=${encoded(state)}"
+    match p {
+        .Google => "https://accounts.google.com/o/oauth2/v2/auth?$common&response_type=code&scope=openid%20email&prompt=select_account",
+        .GitHub => "https://github.com/login/oauth/authorize?$common&scope=user%3Aemail",
+    }
+}
+
+priv fn see(location: str) -> http.Response {
+    http.Response.status(303).with_header("Location", location).with_header("Cache-Control", "no-store")
+}
+
+priv fn page(status: u16, content: str) -> http.Response {
+    let html = """
+        <!doctype html><html lang="en"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in</title>
+        <style>
+        body { margin: 0; background: #f7f5f0; color: #26232e; font: 16px/1.5 system-ui, sans-serif }
+        main { max-width: 360px; margin: 0 auto; padding: 48px 20px }
+        h1 { font-size: 28px; margin: 0 0 8px }
+        a.go, button { box-sizing: border-box; display: block; width: 100%; margin: 12px 0; padding: 12px; font: 500 16px system-ui; text-align: center; text-decoration: none; background: #3b3366; color: #fff; border: 0; border-radius: 10px }
+        input { box-sizing: border-box; width: 100%; padding: 12px; font: 16px system-ui; border: 1px solid #8a8494; border-radius: 10px }
+        a { color: #3b3366 } .bad { color: #a3302b }
+        </style></head><body><main>$content</main></body></html>
+        """
+    http.Response.text(status, html)
+        .with_content_type("text/html; charset=utf-8")
+        .with_header("Cache-Control", "no-store")
+        .with_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+}
+
+/// The page that offers each way to sign in. `problem` is one of ours, never text from outside.
+pub fn sign_in_page(config: Config, status: u16, back: str, problem: str) -> http.Response {
+    let content = "<h1>Sign in</h1><p>Keep your own scripts, on any device.</p>"
+    if !problem.is_empty() { content.push("<p class=\"bad\" role=\"alert\">$problem</p>") }
+    let query = "return=${encoded(safe_return(back))}"
+    for p in [Provider.Google, Provider.GitHub] {
+        if config.client_of(p) is .Some(_) {
+            content.push("<a class=\"go\" href=\"/auth/start/${p.id()}?$query\">Continue with ${p.label()}</a>")
+        }
+    }
+    if config.dev_login {
+        content.push("<form method=\"post\" action=\"/auth/dev?$query\"><label>Email (this Mac only)<input type=\"email\" name=\"email\" required></label><button>Sign in</button></form>")
+    }
+    content.push("<p><a href=\"/\">Back to the plays</a></p>")
+    page(status, content)
+}
+
+priv fn query_of(req: http.Request) -> Vec<(str, str)> {
+    http.Form.parse(std.text.from_utf8_lossy(req.query()))
+}
+
+priv fn asked(pairs: Vec<(str, str)>, name: str) -> str { http.Form.get_cloned(pairs, name) ?? "" }
+
+priv fn start_session(config: Config, email: str, back: str) -> http.Response needs { std.sys.Clock } {
+    let session = Session { email: canonical_email(email), until: seconds_now() + SESSION_SECONDS }
+    see(safe_return(back)).with_added_header("Set-Cookie", cookie(config, "session", sealed(config.signing_key, "session", session), SESSION_SECONDS))
+}
+
+pub fn show_sign_in(config: Config, req: http.Request) -> http.Response {
+    sign_in_page(config, 200, asked(query_of(req), "return"), "")
+}
+
+/// Sends the browser to a provider.
+pub fn begin_sign_in(config: Config, req: http.Request, id: str) -> http.Response
+    needs { std.sys.Clock, std.sys.Random, std.sys.Stdio }
+{
+    let .Some(p) = provider_named(id) else { return http.Response.status(404) }
+    let .Some(client) = config.client_of(p) else { return http.Response.status(404) }
+    let back = safe_return(asked(query_of(req), "return"))
+    let fresh = std.Uuid.v4() catch {
+        e => {
+            log("error", "sign-in-start", "no random id", "$e")
+            return sign_in_page(config, 500, back, "Something went wrong. Try again in a moment.")
+        },
+    }
+    let nonce = fresh.text()
+    let state = SignInState { back, nonce: nonce.clone(), provider: p.id(), until: seconds_now() + STATE_SECONDS }
+    see(authorize_url(config, p, client, sealed(config.signing_key, "state", state)))
+        .with_added_header("Set-Cookie", cookie(config, "state", nonce, STATE_SECONDS))
+}
+
+/// The browser, back from a provider with a code.
+pub fn finish_sign_in(config: Config, req: http.Request, id: str) -> http.Response
+    needs { http.Client, std.sys.Clock, std.sys.Stdio }
+{
+    let .Some(p) = provider_named(id) else { return http.Response.status(404) }
+    let .Some(client) = config.client_of(p) else { return http.Response.status(404) }
+    let query = query_of(req)
+    let state = opened<SignInState>(config.signing_key, "state", asked(query, "state"))
+    let .Some(s) = state else {
+        log("warn", "sign-in-state", "state is not ours", p.id())
+        return sign_in_page(config, 400, "/", "That sign-in link didn't work. Try again.")
+    }
+    let same_browser = std.crypto.ct_eq(s.nonce, cookie_in(config, req, "state"))
+    if s.provider != p.id() || !same_browser || s.until < seconds_now() {
+        log("warn", "sign-in-state", "expired, or begun in another browser", p.id())
+        return sign_in_page(config, 400, s.back, "That sign-in took too long or began somewhere else. Try again.")
+    }
+    let code = asked(query, "code")
+    if code.is_empty() {
+        log("info", "sign-in-refused", "no code came back", p.id())
+        return sign_in_page(config, 400, s.back, "You weren't signed in. Try again if you meant to.")
+    }
+    let email = verified_email(p, client, code, callback_url(config, p)) catch {
+        Upstream { stage, why } => {
+            log("error", "sign-in-${p.id()}-$stage", "provider call failed", why)
+            return sign_in_page(config, 502, s.back, "${p.label()} didn't confirm who you are. Try again in a moment.")
+        },
+    }
+    start_session(config, email, s.back).with_added_header("Set-Cookie", cookie(config, "state", "", 0))
+}
+
+/// Local development only: signs in as whatever email is typed.
+pub fn dev_sign_in(config: Config, req: http.Request) -> http.Response needs { std.sys.Clock } {
+    if !config.dev_login { return http.Response.status(404) }
+    let back = asked(query_of(req), "return")
+    let email = asked(http.Form.parse(std.text.from_utf8_lossy(req.body_bytes())), "email").trim()
+    if !email.contains("@") { return sign_in_page(config, 400, back, "Type an email address.") }
+    start_session(config, email, back)
+}
+
+pub fn sign_out(config: Config) -> http.Response {
+    http.Response.no_content().with_added_header("Set-Cookie", cookie(config, "session", "", 0))
+}

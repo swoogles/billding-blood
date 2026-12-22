@@ -184,8 +184,14 @@ priv fn draw_row(m: Model, mut v: ui.View<Msg>, look: Looks, r: Row, room: f32, 
             match m.mine_state {
                 .Ready => v.button_box("add", "Add a script", px(150.0), px(44.0), look.primary, .Add),
                 .Loading => v.text_box("t", "Loading…", px(room), .Fill, look.soft),
-                .SignedOut => v.text_box("t", "Sign in to keep your own scripts.", px(room), .Fill, look.soft),
+                .SignedOut => v.button_box("sign-in", "Sign in to add your own", px(230.0), px(44.0), look.primary, .SignIn),
                 .Failed => v.text_box("t", "Couldn't load your scripts.", px(room), .Fill, look.trouble),
+            }
+        },
+        .Account => {
+            v.row("account", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                v.text_box("who", fitted(m, m.who, room - 118.0), px(room - 118.0), px(44.0), look.soft)
+                v.button_box("sign-out", "Sign out", px(110.0), px(44.0), look.button, .SignOut)
             }
         },
         .Mine(i) => { if i < m.mine.len() { mine_row(m, mut v, look, i, room) } },

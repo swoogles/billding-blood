@@ -1,0 +1,19 @@
+# Putting this on Fly, beside the Scala version
+
+Nothing here has been deployed. These are the steps, in order.
+
+1. **Database.** A separate one, such as a new Neon database, so nothing here can touch the Scala
+   apps' data. Tables are made at startup.
+2. **Sign-in credentials.** At least one of these, with its own callback address:
+   - Google (console.cloud.google.com, OAuth client, Web application):
+     `https://lines.blood.billdingsoftware.com/auth/callback/google`
+   - GitHub (Settings, Developer settings, OAuth Apps):
+     `https://lines.blood.billdingsoftware.com/auth/callback/github`
+3. **App and secrets.** `fly apps create billding-blood`, then `fly secrets set` for `DATABASE_URL`,
+   `AUTH_SIGNING_KEY` (from `openssl rand -base64 32`), and the pair for each provider:
+   `AUTH_GOOGLE_CLIENT_ID` and `AUTH_GOOGLE_CLIENT_SECRET`, `AUTH_GITHUB_CLIENT_ID` and
+   `AUTH_GITHUB_CLIENT_SECRET`.
+4. **Address.** `fly certs add lines.blood.billdingsoftware.com`, then the DNS records it asks for.
+5. **Deploy.** `./build.sh`, `./linux.sh`, then `fly deploy --local-only`: the image holds files built here.
+
+The server checks its settings at startup and says which one is wrong in its log.

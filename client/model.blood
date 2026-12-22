@@ -31,6 +31,7 @@ pub enum Row {
     /// Words of [[Model.note]].
     Note { from: u64, until: u64 },
     Add,
+    Account,
     Mine(u64),
     Play(u64),
     Choice(u64),
@@ -44,6 +45,8 @@ pub enum Msg {
     OpenPlay(u64),
     OpenMine(u64),
     Add,
+    SignIn,
+    SignOut,
     AskDelete(u64),
     Delete(u64),
     KeepIt,
@@ -71,6 +74,8 @@ pub struct Model {
     pub place: Place = Place {},
     pub mine: Vec<lines.MyScriptInfo> = [],
     pub mine_state: MineState = MineState.Loading,
+    /// The email signed in here, once known.
+    pub who: str = "",
     pub deleting: Option<u64> = .None,
     pub script: lines.Script = lines.Script { title: "", blocks: [] },
     pub sections: Vec<lines.Section> = [],
@@ -114,7 +119,7 @@ pub fn Row.height(r: Row) -> f32 {
         .Subtitle => 30.0,
         .Note { .. } => 24.0,
         .Head(_) => 44.0,
-        .Add | .Mine(_) | .Play(_) | .Choice(_) => PICK_ROW,
+        .Add | .Account | .Mine(_) | .Play(_) | .Choice(_) => PICK_ROW,
         .Heading { .. } => 32.0,
         .Speaker { .. } => 24.0,
         .Line { .. } => LINE,
@@ -234,6 +239,7 @@ pub fn Model.lay_out(mut m: Model) {
             rows.push(.Add)
             rows.push(.Head(1))
             for i in 0..lines.plays().len() { rows.push(.Play(i)) }
+            if m.mine_state == .Ready { rows.push(.Account) }
             rows.push(.Gap)
         },
         .Practice => {
@@ -429,6 +435,8 @@ pub fn update(mut m: Model, msg: Msg) {
             m.save_new_place()
         },
         .Add => m.ask(Request { op: "paste" }),
+        .SignIn => m.ask(Request { op: "leave", path: "/auth/signin?return=%2F" }),
+        .SignOut => m.ask(Request { op: "fetch", key: "signed-out", method: "POST", path: "/auth/logout" }),
         .AskDelete(i) => m.deleting = .Some(i),
         .KeepIt => m.deleting = .None,
         .Delete(i) => {
@@ -484,6 +492,7 @@ pub fn Model.answered(mut m: Model, a: Answer) {
     if a.key == "mine" {
         m.mine = std.json.decode<Vec<lines.MyScriptInfo>>(if good { a.body } else { "[]" }) ?? []
         m.mine_state = if good { .Ready } else if a.status == 401 { .SignedOut } else { .Failed }
+        if good && m.who.is_empty() { m.ask(Request { op: "fetch", key: "me", method: "GET", path: "/api/me" }) }
         if m.screen == .Library { m.lay_out() }
     } else if a.key == "script" {
         if m.screen != .Loading { return }
@@ -500,6 +509,18 @@ pub fn Model.answered(mut m: Model, a: Answer) {
             m.trouble = reason(a)
             m.lay_out()
         }
+    } else if a.key == "me" {
+        let me: Option<lines.Me> = if good { (try std.json.decode<lines.Me>(a.body)).ok() } else { .None }
+        m.who = if me is .Some(x) { x.email.clone() } else { "" }
+    } else if a.key == "signed-out" {
+        if good {
+            m.mine = []
+            m.who = ""
+            m.mine_state = .SignedOut
+        } else {
+            m.trouble = reason(a)
+        }
+        m.lay_out()
     } else if a.key == "deleted" {
         m.trouble = if good { "" } else { reason(a) }
         m.ask(Request { op: "fetch", key: "mine", method: "GET", path: "/api/mine" })

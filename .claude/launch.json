@@ -4,7 +4,7 @@
     {
       "name": "billding-blood",
       "runtimeExecutable": "bash",
-      "runtimeArgs": ["-c", "cd /Users/bfrasure/Repositories/billding-blood && DATABASE_URL=\"postgres://$USER@127.0.0.1:5432/billding_blood?sslmode=disable\" DEV_USER=dev@example.com PORT=8090 exec ./out/billding"],
+      "runtimeArgs": ["-c", "cd /Users/bfrasure/Repositories/billding-blood && DATABASE_URL=\"postgres://$USER@127.0.0.1:5432/billding_blood?sslmode=disable\" AUTH_DEV_LOGIN=true PORT=8090 exec ./out/billding"],
       "port": 8090,
       "url": "http://lines.localhost:8090"
     }

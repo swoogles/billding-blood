@@ -12,10 +12,87 @@ test "ports are checked" {
     for bad in ["", "0", "65536", "-1", "http"] { assert (try parse_port(bad)).is_err() }
 }
 
-test "nobody is signed in for free on a real domain" {
-    assert (try check_dev_user(.Some("a@b.c"), "example.com")).is_err()
-    assert (try check_dev_user(.Some("a@b.c"), "localhost")).is_ok()
-    assert (try check_dev_user(.None, "example.com")).is_ok()
+priv fn local() -> Config {
+    Config {
+        port: 8090, base_domain: "localhost", web_dir: "", database_url: "", signing_key: std.bytes.of_str("a key for tests, 32 bytes or more"),
+        google: .Some(OAuthClient { id: "g id", secret: "s&cret" }), github: .Some(OAuthClient { id: "h", secret: "h" }), dev_login: false,
+    }
+}
+
+test "typing an email never signs anyone in on a real domain" {
+    assert (try parse_dev_login(.Some("true"), "example.com")).is_err()
+    assert (try parse_dev_login(.Some("yes"), "localhost")).is_err()
+    assert (try parse_dev_login(.Some("true"), "localhost")).ok() == .Some(true)
+    assert (try parse_dev_login(.None, "example.com")).ok() == .Some(false)
+}
+
+test "a missing, short or garbled signing key stops the server" {
+    assert (try parse_signing_key(.None, false)).is_err()
+    assert (try parse_signing_key(.Some("c2hvcnQ="), true)).is_err()
+    assert (try parse_signing_key(.Some("not base64!"), false)).is_err()
+    assert (try parse_signing_key(.Some("MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="), false)).is_ok()
+}
+
+test "half of a provider's credentials is a mistake" {
+    assert (try parse_client("GOOGLE", .Some("id"), .None)).is_err()
+    assert (try parse_client("GOOGLE", .None, .Some("s"))).is_err()
+}
+
+test "a session opens only with its key and its purpose" {
+    let key = std.bytes.of_str("one key")
+    let token = sealed(key, "session", Session { email: "a@b.c", until: 5 })
+    let kept = opened<Session>(key, "session", token)
+    assert kept is .Some(s) && s.email == "a@b.c" && s.until == 5
+    assert opened<Session>(key, "state", token) is .None
+    assert opened<Session>(std.bytes.of_str("another"), "session", token) is .None
+    assert opened<Session>(key, "session", "0$token") is .None
+    assert opened<Session>(key, "session", "") is .None
+}
+
+test "signing in only ever comes back to this site" {
+    assert safe_return("/?play=hamlet&as=HAMLET") == "/?play=hamlet&as=HAMLET"
+    for bad in ["", "https://evil.example", "//evil.example", "/\\evil.example", "/a\r\nSet-Cookie: x=y", "javascript:alert(1)"] {
+        assert safe_return(bad) == "/"
+    }
+}
+
+test "the provider is told where to come back, escaped" {
+    let url = authorize_url(local(), .Google, OAuthClient { id: "g id", secret: "s" }, "a.b&c")
+    assert url.contains("client_id=g%20id&")
+    assert url.contains("redirect_uri=http%3A%2F%2Flines.localhost%3A8090%2Fauth%2Fcallback%2Fgoogle&")
+    assert url.contains("state=a.b%26c&")
+}
+
+priv fn replying(url: str, status: u16, body: str) -> http.StubRoute {
+    http.StubRoute { method: .None, matcher: .Url { url: url.clone() }, reply: .Ok { status, body: std.bytes.of_str(body) } }
+}
+
+priv fn ask(p: Provider, move routes: Vec<http.StubRoute>) -> Result<str, Upstream> {
+    provide { http.Client.Stub(http.ClientStubConfig { routes }) } {
+        try verified_email(p, OAuthClient { id: "i", secret: "s" }, "code", "http://x/cb")
+    }
+}
+
+priv const GOOGLE_TOKEN: str = "https://oauth2.googleapis.com/token"
+priv const GOOGLE_USER: str = "https://openidconnect.googleapis.com/v1/userinfo"
+
+test "only an email Google has verified counts" {
+    let token = "{\"access_token\":\"t0k\",\"expires_in\":3599}"
+    let good = ask(.Google, [replying(GOOGLE_TOKEN, 200, token), replying(GOOGLE_USER, 200, "{\"sub\":\"1\",\"email\":\"A@b.c\",\"email_verified\":true}")])
+    assert good.ok() == .Some("A@b.c")
+    let unverified = ask(.Google, [replying(GOOGLE_TOKEN, 200, token), replying(GOOGLE_USER, 200, "{\"sub\":\"1\",\"email\":\"a@b.c\",\"email_verified\":false}")])
+    assert unverified.is_err()
+    let refused = ask(.Google, [replying(GOOGLE_TOKEN, 400, "{\"error\":\"invalid_grant\"}")])
+    assert refused is .Err(e) && e.stage == "token" && e.why.contains("invalid_grant")
+}
+
+test "GitHub's primary verified email is the one used" {
+    let token = replying("https://github.com/login/oauth/access_token", 200, "{\"access_token\":\"t\"}")
+    let emails = "[{\"email\":\"old@b.c\",\"primary\":false,\"verified\":true},{\"email\":\"me@b.c\",\"primary\":true,\"verified\":true}]"
+    assert ask(.GitHub, [token, replying("https://api.github.com/user/emails", 200, emails)]).ok() == .Some("me@b.c")
+    // GitHub answers a bad code with 200 and an error.
+    let refused = ask(.GitHub, [replying("https://github.com/login/oauth/access_token", 200, "{\"error\":\"bad_verification_code\"}")])
+    assert refused is .Err(e) && e.why.contains("bad_verification_code")
 }
 
 test "one spelling per mailbox" {

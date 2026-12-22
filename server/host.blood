@@ -10,6 +10,12 @@ const MINE_CREATE: u32 = 6
 const MINE_GET: u32 = 7
 const MINE_UPDATE: u32 = 8
 const MINE_DELETE: u32 = 9
+const ME: u32 = 10
+const SIGN_IN_PAGE: u32 = 11
+const SIGN_IN_START: u32 = 12
+const SIGN_IN_FINISH: u32 = 13
+const SIGN_IN_DEV: u32 = 14
+const SIGN_OUT: u32 = 15
 
 @derive(Copy, Eq, Show)
 pub enum Site { Lines, Www, Unknown }
@@ -29,7 +35,7 @@ pub fn home_url(config: Config) -> str {
     if is_local(config.base_domain) { "http://${config.base_domain}:${config.port}/" } else { "https://${config.base_domain}/" }
 }
 
-pub layer Apps(config: Config, assets: Assets): http.App needs { Db, std.sys.Random, std.sys.Stdio } {
+pub layer Apps(config: Config, assets: Assets): http.App needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/__health", HEALTH)?
         b.add(.Get, "/", PAGE)?
@@ -38,6 +44,12 @@ pub layer Apps(config: Config, assets: Assets): http.App needs { Db, std.sys.Ran
         b.add(.Get, "/api/mine/{id}", MINE_GET)?
         b.add(.Put, "/api/mine/{id}", MINE_UPDATE)?
         b.add(.Delete, "/api/mine/{id}", MINE_DELETE)?
+        b.add(.Get, "/api/me", ME)?
+        b.add(.Get, SIGN_IN, SIGN_IN_PAGE)?
+        b.add(.Get, "/auth/start/{provider}", SIGN_IN_START)?
+        b.add(.Get, "/auth/callback/{provider}", SIGN_IN_FINISH)?
+        b.add(.Post, "/auth/dev", SIGN_IN_DEV)?
+        b.add(.Post, "/auth/logout", SIGN_OUT)?
         b.add(.Get, "/{name}", FILE)?
         b.add(.Get, "/{name}/{file}", NESTED_FILE)?
     }
@@ -58,7 +70,7 @@ pub layer Apps(config: Config, assets: Assets): http.App needs { Db, std.sys.Ran
 }
 
 priv fn lines_app(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response
-    needs { Db, std.sys.Random, std.sys.Stdio }
+    needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     let takes_gzip = (req.header("Accept-Encoding") ?? "").contains("gzip")
     if route == PAGE { return assets.answer("/index.html", takes_gzip) }
@@ -67,8 +79,14 @@ priv fn lines_app(config: Config, assets: Assets, req: http.Request, route: u32)
     if route == NESTED_FILE { return assets.answer("/$first/${req.param(1) ?? ""}", takes_gzip) }
     if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
 
-    let .Some(user) = config.dev_user else { return http.Response.text(401, "Sign in to keep your own scripts.") }
-    let owner = canonical_email(user)
+    if route == SIGN_IN_PAGE { return show_sign_in(config, req) }
+    if route == SIGN_IN_START { return begin_sign_in(config, req, first) }
+    if route == SIGN_IN_FINISH { return finish_sign_in(config, req, first) }
+    if route == SIGN_IN_DEV { return dev_sign_in(config, req) }
+    if route == SIGN_OUT { return sign_out(config) }
+
+    let .Some(owner) = signed_in(config, req) else { return http.Response.text(401, "Sign in to keep your own scripts.") }
+    if route == ME { return http.Response.json(200, lines.Me { email: owner.clone() }) }
     if route == MINE_LIST { list_scripts(owner) }
     else if route == MINE_CREATE { save_script(owner, .None, req) }
     else if route == MINE_GET { get_script(owner, first) }

@@ -1,0 +1,28 @@
+# Not deployed. DEPLOY.md has the steps that come first.
+app = "billding-blood"
+primary_region = "sjc"
+
+[env]
+  PORT = "8080"
+  # Apps are at <app>.BASE_DOMAIN, beside the Scala version's lines.billdingsoftware.com.
+  BASE_DOMAIN = "blood.billdingsoftware.com"
+  # DATABASE_URL, AUTH_SIGNING_KEY and AUTH_{GOOGLE,GITHUB}_CLIENT_{ID,SECRET} are Fly secrets.
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/__health"
+
+[[vm]]
+  memory = "256mb"
+  cpu_kind = "shared"
+  cpus = 1

@@ -1,0 +1,98 @@
+/// Asking Google and GitHub who someone is. Only an email the provider has verified counts.
+namespace billding
+
+/// A provider call that failed, at which step, and what it said. Error replies from these
+/// addresses hold a code and a description, never a secret.
+pub struct Upstream {
+    pub stage: str,
+    pub why: str,
+}
+
+@derive(std.Json)
+priv struct TokenReply {
+    access_token: Option<str>,
+    error: Option<str>,
+    error_description: Option<str>,
+}
+
+@derive(std.Json)
+priv struct GoogleUser {
+    email: Option<str>,
+    email_verified: Option<bool>,
+}
+
+@derive(std.Json)
+priv struct GitHubEmail {
+    email: str,
+    primary: bool,
+    verified: bool,
+}
+
+/// Every request waits behind this one, so give up early.
+priv const PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 4000, headers_ms: 5000, total_ms: 8000, idle_ms: 4000 }
+
+priv fn failed(stage: str, why: str) -> Upstream { Upstream { stage: stage.clone(), why: why.clone() } }
+
+priv fn call(stage: str, move req: http.ClientRequest) -> http.ClientResponse needs { http.Client } fails { Upstream } {
+    let named = req.with_header("Accept", "application/json") catch { e => fail failed(stage, "$e") }
+    let ready = named.with_header("User-Agent", "billding-auth") catch { e => fail failed(stage, "$e") }
+    let reply = http.Client.execute(ready.with_timeout(PATIENCE)) catch { e => fail failed(stage, e.describe()) }
+    if !reply.is_ok() {
+        let said = std.text.from_utf8_lossy(reply.bytes())
+        let shown: str = ""
+        for c in said.chars() { if shown.len() < 300 { shown.push_char(c) } }
+        fail failed(stage, "HTTP ${reply.status}: $shown")
+    }
+    reply
+}
+
+priv fn field(mut form: str, name: str, value: str) {
+    if !form.is_empty() { form.push("&") }
+    form.push(name)
+    form.push("=")
+    std.enc.push_percent(mut form, value, .Component)
+}
+
+priv fn token_for(url: str, client: OAuthClient, code: str, callback: str) -> str needs { http.Client } fails { Upstream } {
+    let form: str = ""
+    field(mut form, "client_id", client.id)
+    field(mut form, "client_secret", client.secret)
+    field(mut form, "code", code)
+    field(mut form, "redirect_uri", callback)
+    field(mut form, "grant_type", "authorization_code")
+    let req = http.ClientRequest.post(url).with_text_body(form)
+        .with_header("Content-Type", "application/x-www-form-urlencoded") catch { e => fail failed("token", "$e") }
+    let reply = call("token", req)?
+    let said = reply.json<TokenReply>() catch { _ => fail failed("token", "unreadable reply") }
+    let .Some(token) = said.access_token else {
+        fail failed("token", "no token: ${said.error ?? "no reason given"} ${said.error_description ?? ""}")
+    }
+    token.clone()
+}
+
+priv fn asked_as(stage: str, url: str, token: str) -> http.ClientResponse needs { http.Client } fails { Upstream } {
+    // Don't show the failure: it can hold a piece of the token.
+    let req = http.ClientRequest.get(url).with_bearer(token) catch { _ => fail failed(stage, "the token can't go in a header") }
+    call(stage, req)?
+}
+
+/// Trades a provider's code for the verified email behind it.
+pub fn verified_email(p: Provider, client: OAuthClient, code: str, callback: str) -> str needs { http.Client } fails { Upstream } {
+    match p {
+        .Google => {
+            let token = token_for("https://oauth2.googleapis.com/token", client, code, callback)?
+            let reply = asked_as("userinfo", "https://openidconnect.googleapis.com/v1/userinfo", token)?
+            let user = reply.json<GoogleUser>() catch { _ => fail failed("userinfo", "unreadable reply") }
+            if user.email_verified != .Some(true) { fail failed("userinfo", "no verified email on this account") }
+            let .Some(email) = user.email else { fail failed("userinfo", "no email on this account") }
+            email.clone()
+        },
+        .GitHub => {
+            let token = token_for("https://github.com/login/oauth/access_token", client, code, callback)?
+            let reply = asked_as("emails", "https://api.github.com/user/emails", token)?
+            let emails = reply.json<Vec<GitHubEmail>>() catch { _ => fail failed("emails", "unreadable reply") }
+            for e in emails { if e.primary && e.verified { return e.email.clone() } }
+            fail failed("emails", "no verified primary email on this account")
+        },
+    }
+}

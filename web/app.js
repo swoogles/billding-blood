@@ -81,6 +81,7 @@ function carryOut(r) {
   else if (r.op === 'speak') speak(r.body)
   else if (r.op === 'hush') hush()
   else if (r.op === 'url') setAddress(r.method, r.body)
+  else if (r.op === 'leave') location.assign(r.path)
   else if (r.op === 'paste') { paste.returnValue = ''; paste.showModal() }
   else console.error(JSON.stringify({ stage: 'request', detail: `unknown op ${r.op}` }))
 }

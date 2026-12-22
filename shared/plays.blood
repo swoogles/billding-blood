@@ -32,3 +32,9 @@ pub struct SaveScript { pub text: str }
 
 @derive(std.Json)
 pub struct Saved { pub id: str, pub title: str, pub characters: u64 }
+
+/// Who is signed in.
+@derive(std.Json)
+pub struct Me {
+    pub email: str,
+}
