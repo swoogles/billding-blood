@@ -1,0 +1,88 @@
+/// How a character's own lines are shown while practicing.
+namespace lines
+
+@derive(Copy, Eq, Show)
+pub enum Practice { Full, Cues, FirstWords, FirstLetters }
+
+pub const PRACTICES: [Practice; 4] = [Practice.Full, Practice.Cues, Practice.FirstWords, Practice.FirstLetters]
+
+/// The name used in links, the same as the Scala app's.
+pub fn Practice.id(p: Practice) -> str {
+    match p { .Full => "full", .Cues => "cues", .FirstWords => "first-words", .FirstLetters => "first-letters" }
+}
+
+pub fn Practice.label(p: Practice) -> str {
+    match p { .Full => "Whole script", .Cues => "Blank", .FirstWords => "First words", .FirstLetters => "First letters" }
+}
+
+pub fn Practice.from_id(id: str) -> Practice {
+    for p in PRACTICES { if p.id() == id { return p } }
+    .Full
+}
+
+/// One word: shown whole, or as a hint (a first letter, or nothing) until it's tapped.
+@derive(Eq, Show)
+pub struct Word {
+    pub text: str,
+    pub hint: Option<str> = .None,
+}
+
+/// A letter, a digit, or any character outside ASCII (accented letters and curly quotes alike).
+priv fn is_wordy(c: u32) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+        || (c >= 0xC0 && !(c >= 0x2010 && c <= 0x2027))
+}
+
+/// "Who's" to "W", "'tis," to "'t,", keeping the punctuation that carries the rhythm.
+pub fn first_letter(word: str) -> str {
+    let n = word.len()
+    let first: Option<u64> = .None
+    let first_end: u64 = 0
+    let last_end: u64 = 0
+    let at: u64 = 0
+    while at < n {
+        let next = std.num.min(at + 1, n)
+        while next < n && !word.is_char_boundary(next) { next += 1 }
+        for c in word[at..next].chars() {
+            if is_wordy(c) {
+                if first is .None { first = .Some(at); first_end = next }
+                last_end = next
+            }
+        }
+        at = next
+    }
+    if first is .Some(_) { "${word[0..first_end]}${word[last_end..n]}" } else { word.clone() }
+}
+
+/// Whether `word` ends a sentence or clause: its last mark, before any closing quotes, is one of `.!?;:`.
+priv fn ends_sentence(word: str) -> bool {
+    let i = word.len()
+    while i > 0 {
+        let c = word.byte(i - 1)
+        if c == '.' || c == '!' || c == '?' || c == ';' || c == ':' { return true }
+        if c != '\'' && c != '"' && c != ')' && c != ']' { return false }
+        i -= 1
+    }
+    false
+}
+
+/// `line` as words, each shown or hinted, for `practice`. Stage directions are always shown.
+pub fn words(line: str, practice: Practice) -> Vec<Word> {
+    let whole = practice == .Full || is_direction(line)
+    let starts = true
+    let out: Vec<Word> = []
+    for piece in line.replace("\t", " ").split(" ") {
+        if piece.is_empty() { continue }
+        let hint: Option<str> = if whole { .None } else {
+            match practice {
+                .Full => .None,
+                .Cues => .Some(""),
+                .FirstWords => if starts { .None } else { .Some("") },
+                .FirstLetters => .Some(first_letter(piece)),
+            }
+        }
+        starts = ends_sentence(piece)
+        out.push(Word { text: piece.clone(), hint })
+    }
+    out
+}

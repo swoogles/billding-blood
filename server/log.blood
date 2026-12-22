@@ -1,0 +1,16 @@
+/// One JSON object per line on stderr, so a person or an agent can find what failed and where.
+namespace billding
+
+@derive(std.Json)
+pub struct LogLine {
+    pub level: str,
+    pub stage: str,
+    pub message: str,
+    pub detail: str,
+}
+
+pub fn log(level: str, stage: str, message: str, detail: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(std.json.encode(LogLine {
+        level: level.clone(), stage: stage.clone(), message: message.clone(), detail: detail.clone(),
+    }))
+}

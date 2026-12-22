@@ -1,0 +1,24 @@
+namespace billding
+
+test "hosts pick the app, whatever the case or port" {
+    assert site_of(hostname_of("Lines.Localhost:8090"), "localhost") == .Lines
+    assert site_of(hostname_of("www.example.com"), "example.com") == .Www
+    assert site_of(hostname_of("lines.example.com.evil.com"), "example.com") == .Unknown
+    assert site_of(hostname_of(""), "example.com") == .Unknown
+}
+
+test "ports are checked" {
+    assert (try parse_port("8080")).ok() == .Some(8080)
+    for bad in ["", "0", "65536", "-1", "http"] { assert (try parse_port(bad)).is_err() }
+}
+
+test "nobody is signed in for free on a real domain" {
+    assert (try check_dev_user(.Some("a@b.c"), "example.com")).is_err()
+    assert (try check_dev_user(.Some("a@b.c"), "localhost")).is_ok()
+    assert (try check_dev_user(.None, "example.com")).is_ok()
+}
+
+test "one spelling per mailbox" {
+    assert canonical_email(" First.Last@GoogleMail.com ") == "firstlast@gmail.com"
+    assert canonical_email("First.Last@Example.com") == "first.last@example.com"
+}

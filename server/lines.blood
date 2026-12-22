@@ -1,0 +1,65 @@
+/// Learn your lines, at lines.<domain>. The public-domain plays are open to anyone; a script
+/// someone adds takes signing in, and stays theirs alone.
+namespace billding
+
+priv const NOT_YOURS: str = "That isn't one of yours."
+
+priv fn plain(status: u16, message: str) -> http.Response { http.Response.text(status, message.clone()) }
+
+priv fn db_down() -> http.Response { plain(500, "Something went wrong saving or loading that. Try again in a moment.") }
+
+priv fn is_id(raw: str) -> bool { (try std.Uuid.parse(raw)).is_ok() }
+
+pub fn list_scripts(owner: str) -> http.Response needs { Db } {
+    let sql = "SELECT id::text, title, to_json(updated_at)#>>'{}' FROM lines.scripts WHERE owner = $$1 ORDER BY updated_at DESC"
+    let found = Db.query("lines-list", sql, [pg.Param.text(owner)]) catch { DbFailed {} => return db_down() }
+    let out: Vec<lines.MyScriptInfo> = []
+    for row in found.rows {
+        out.push(lines.MyScriptInfo { id: text_at(row, 0), title: text_at(row, 1), updatedAt: text_at(row, 2) })
+    }
+    http.Response.json(200, out)
+}
+
+pub fn get_script(owner: str, id: str) -> http.Response needs { Db } {
+    if !is_id(id) { return plain(404, NOT_YOURS) }
+    let sql = "SELECT id::text, title, body, to_json(updated_at)#>>'{}' FROM lines.scripts WHERE id = $$1::uuid AND owner = $$2"
+    let found = Db.query("lines-get", sql, [pg.Param.text(id), pg.Param.text(owner)]) catch { DbFailed {} => return db_down() }
+    if found.rows.is_empty() { return plain(404, NOT_YOURS) }
+    let row = found.rows[0]
+    http.Response.json(200, lines.MyScript {
+        id: text_at(row, 0), title: text_at(row, 1), text: text_at(row, 2), updatedAt: text_at(row, 3),
+    })
+}
+
+/// Saves the script in `req` as a new one, or over `id`.
+pub fn save_script(owner: str, id: Option<str>, req: http.Request) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } {
+    if id is .Some(given) && !is_id(given) { return plain(404, NOT_YOURS) }
+    let sent = req.json<lines.SaveScript>() catch { http.Answered { answer } => return answer }
+    let checked = lines.check_script(sent.text) catch { lines.Unusable { why } => return plain(400, why) }
+    let key = if id is .Some(given) { given.clone() } else {
+        let fresh = std.Uuid.v4() catch {
+            e => {
+                log("error", "lines-create", "no random id", "$e")
+                return db_down()
+            },
+        }
+        fresh.text()
+    }
+    let sql = if id is .Some(_) {
+        "UPDATE lines.scripts SET title = $$3, body = $$4, updated_at = now() WHERE id = $$1::uuid AND owner = $$2 RETURNING 1"
+    } else {
+        "INSERT INTO lines.scripts (id, owner, title, body) VALUES ($$1::uuid, $$2, $$3, $$4) RETURNING 1"
+    }
+    let params: Vec<pg.Param> = [pg.Param.text(key), pg.Param.text(owner), pg.Param.text(checked.title), pg.Param.text(sent.text)]
+    let done = Db.query("lines-save", sql, params) catch { DbFailed {} => return db_down() }
+    if done.rows.is_empty() { return plain(404, NOT_YOURS) }
+    http.Response.json(200, lines.Saved { id: key, title: checked.title, characters: checked.characters })
+}
+
+pub fn delete_script(owner: str, id: str) -> http.Response needs { Db } {
+    if !is_id(id) { return plain(404, NOT_YOURS) }
+    let sql = "DELETE FROM lines.scripts WHERE id = $$1::uuid AND owner = $$2 RETURNING 1"
+    let gone = Db.query("lines-delete", sql, [pg.Param.text(id), pg.Param.text(owner)]) catch { DbFailed {} => return db_down() }
+    if gone.rows.is_empty() { return plain(404, NOT_YOURS) }
+    http.Response.text(200, "{}").with_content_type("application/json")
+}

@@ -1,0 +1,313 @@
+/// Draws the model. Every text box has a fixed size, worked out from the page's own widths,
+/// because the module can't measure the browser's fonts.
+namespace client
+
+priv const PAPER: u32 = 0xF7F5F0
+priv const CARD: u32 = 0xFFFFFF
+priv const EDGE: u32 = 0xD8D3C6
+priv const INK: u32 = 0x26232E
+priv const SOFT: u32 = 0x6B6675
+priv const PURPLE: u32 = 0x3B3366
+priv const TINT: u32 = 0xE9E5F5
+priv const RED: u32 = 0xA3302B
+
+priv fn color(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+priv fn px(n: f32) -> ui.Sizing { ui.Sizing.Fixed { pt: n } }
+
+priv fn text_style(size: f32, face: u8, rgb: u32) -> ui.Style {
+    ui.Style { font: ui.Font.sized(size, face), color: .Some(color(rgb)), skip_text_measure: true }
+}
+
+/// The styles every frame uses, made once at its start.
+@derive(Copy)
+priv struct Looks {
+    title: ui.StyleId,
+    head: ui.StyleId,
+    body: ui.StyleId,
+    mine: ui.StyleId,
+    soft: ui.StyleId,
+    trouble: ui.StyleId,
+    speaker: ui.StyleId,
+    my_speaker: ui.StyleId,
+    hidden: ui.StyleId,
+    row: ui.StyleId,
+    button: ui.StyleId,
+    chosen: ui.StyleId,
+    primary: ui.StyleId,
+    danger: ui.StyleId,
+    current: ui.StyleId,
+}
+
+priv fn button_style(bg: u32, edge: u32, ink: u32, align: ui.TextAlign) -> ui.Style {
+    ui.Style {
+        font: ui.Font.aligned(15.0, ui.FACE_MEDIUM, align)
+        color: .Some(color(ink))
+        bg: .Some(color(bg))
+        hover_bg: .Some(ui.Color.mix_srgb(color(bg), color(PURPLE), 0.08))
+        border: .Some(color(edge))
+        border_w: 1.0
+        radius: 10.0
+        pad: ui.Insets.xy(12.0, 0.0)
+    }
+}
+
+priv fn looks(mut v: ui.View<Msg>) -> Looks {
+    Looks {
+        title: v.style(text_style(30.0, ui.FACE_BOLD, INK)),
+        head: v.style(text_style(19.0, ui.FACE_SEMIBOLD, INK)),
+        body: v.style(text_style(TEXT_SIZE, ui.FACE_REGULAR, INK)),
+        mine: v.style(text_style(TEXT_SIZE, ui.FACE_REGULAR, PURPLE)),
+        soft: v.style(text_style(TEXT_SIZE, ui.FACE_REGULAR, SOFT)),
+        trouble: v.style(text_style(15.0, ui.FACE_REGULAR, RED)),
+        speaker: v.style(text_style(13.0, ui.FACE_SEMIBOLD, SOFT)),
+        my_speaker: v.style(text_style(13.0, ui.FACE_BOLD, PURPLE)),
+        hidden: v.style(ui.Style {
+            font: ui.Font.sized(TEXT_SIZE, ui.FACE_REGULAR)
+            color: .Some(color(PURPLE))
+            bg: .Some(color(TINT))
+            hover_bg: .Some(ui.Color.mix_srgb(color(TINT), color(PURPLE), 0.12))
+            radius: 5.0
+            pad: ui.Insets.zero()
+            text_align: .Some(.Center)
+        }),
+        row: v.style(button_style(CARD, EDGE, INK, .Left)),
+        button: v.style(button_style(CARD, EDGE, INK, .Center)),
+        chosen: v.style(button_style(TINT, PURPLE, PURPLE, .Center)),
+        primary: v.style(button_style(PURPLE, PURPLE, 0xFFFFFF, .Center)),
+        danger: v.style(button_style(CARD, RED, RED, .Center)),
+        current: v.style(ui.Style { bg: .Some(color(TINT).with_alpha(0.45)) }),
+    }
+}
+
+/// `label`, cut with an ellipsis to fit `room`.
+priv fn fitted(m: Model, label: str, room: f32) -> str {
+    if m.widths.of(label, 15.0, true) <= room { return label.clone() }
+    let end = label.len()
+    while end > 0 {
+        end = label.floor_char_boundary(end - 1)
+        let cut = "${label[0..end].trim()}…"
+        if m.widths.of(cut, 15.0, true) <= room { return cut }
+    }
+    ""
+}
+
+/// Words `from..until` of `text`, as one string.
+priv fn stretch(text: str, from: u64, until: u64) -> str {
+    let all = pieces(text)
+    let out: Vec<str> = []
+    for i in from..until { out.push(all[i].clone()) }
+    std.text.join(out, " ")
+}
+
+/// A line of the learner's own part: words shown, or hints to tap.
+priv fn practiced(m: Model, mut v: ui.View<Msg>, look: Looks, text: str, block: u64, line: u64, from: u64, until: u64) {
+    let words = lines.words(text, m.view)
+    let space = m.widths.of(" ", TEXT_SIZE, false)
+    v.row("words", ui.Box { w: .Fill, h: .Fill, gap: space, align: .Center }) { mut v =>
+        for i in from..until {
+            let word = words[i]
+            let w = m.widths.of(word.text, TEXT_SIZE, false)
+            let key = word_key(block, line, i)
+            let covered = word.hint is .Some(_) && !m.all_shown && !m.revealed.contains(key)
+            if covered {
+                let hint = word.hint ?? ""
+                v.button_box("$i", hint, px(w), px(LINE - 5.0), look.hidden, .Reveal(key))
+            } else {
+                v.text_box("$i", word.text, px(w + 2.0), px(LINE), look.mine)
+            }
+        }
+    }
+}
+
+priv fn script_row(m: Model, mut v: ui.View<Msg>, look: Looks, r: Row, room: f32) {
+    match r {
+        .Heading { block, from, until } => {
+            if m.script.blocks[block] is .Heading { text, .. } { v.text_box("t", stretch(text, from, until), px(room), .Fill, look.head) }
+        },
+        .Speaker { block } => {
+            if m.script.blocks[block] is .Speech { speakers, .. } {
+                v.text_box("t", std.text.join(speakers, " & "), px(room), .Fill, if m.is_mine(block) { look.my_speaker } else { look.speaker })
+            }
+        },
+        .Line { block, line, from, until } => {
+            match m.script.blocks[block] {
+                .Direction(text) => v.text_box("t", stretch(text, from, until), px(room), .Fill, look.soft),
+                .Speech { lines: said, .. } => {
+                    if lines.is_direction(said[line]) {
+                        v.text_box("t", stretch(said[line], from, until), px(room), .Fill, look.soft)
+                    } else if m.is_mine(block) && m.view != .Full {
+                        practiced(m, mut v, look, said[line], block, line, from, until)
+                    } else {
+                        v.text_box("t", stretch(said[line], from, until), px(room), .Fill, if m.is_mine(block) { look.mine } else { look.body })
+                    }
+                },
+                .Heading { .. } => {},
+            }
+        },
+        _ => {},
+    }
+}
+
+priv fn mine_row(m: Model, mut v: ui.View<Msg>, look: Looks, i: u64, room: f32) {
+    let title = m.mine[i].title
+    v.row("mine", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center }) { mut v =>
+        if m.deleting == .Some(i) {
+            v.text_box("ask", fitted(m, "Delete “$title”?", room - 190.0), px(room - 190.0), px(44.0), look.body)
+            v.button_box("yes", "Delete", px(90.0), px(44.0), look.danger, .Delete(i))
+            v.button_box("no", "Keep", px(84.0), px(44.0), look.button, .KeepIt)
+        } else {
+            v.button_box("open", fitted(m, title, room - 130.0), px(room - 98.0), px(44.0), look.row, .OpenMine(i))
+            v.button_box("delete", "Delete", px(90.0), px(44.0), look.button, .AskDelete(i))
+        }
+    }
+}
+
+priv fn picked(m: Model, i: u64) -> bool {
+    match m.picker {
+        .Part => m.characters[i] == m.me,
+        .View => lines.PRACTICES[i] == m.view,
+        .From => if m.from is .Some(f) { f + 1 == i } else { i == 0 },
+        .To => if m.to is .Some(t) { t + 1 == i } else { i == 0 },
+        .Closed => false,
+    }
+}
+
+priv fn draw_row(m: Model, mut v: ui.View<Msg>, look: Looks, r: Row, room: f32, choices: Vec<str>) {
+    match r {
+        .Gap => {},
+        .Title => v.text_box("t", "Learn your lines", px(room), .Fill, look.title),
+        .Subtitle => v.text_box("t", "Pick a play, then your part.", px(room), .Fill, look.soft),
+        .Note { from, until } => v.text_box("t", stretch(m.note(), from, until), px(room), .Fill, if m.screen == .Loading { look.soft } else { look.trouble }),
+        .Head(i) => v.text_box("t", if i == 0 { "Your scripts" } else { "Plays" }, px(room), .Fill, look.head),
+        .Add => {
+            match m.mine_state {
+                .Ready => v.button_box("add", "Add a script", px(150.0), px(44.0), look.primary, .Add),
+                .Loading => v.text_box("t", "Loading…", px(room), .Fill, look.soft),
+                .SignedOut => v.text_box("t", "Sign in to keep your own scripts.", px(room), .Fill, look.soft),
+                .Failed => v.text_box("t", "Couldn't load your scripts.", px(room), .Fill, look.trouble),
+            }
+        },
+        .Mine(i) => { if i < m.mine.len() { mine_row(m, mut v, look, i, room) } },
+        .Play(i) => v.button_box("play", lines.plays()[i].title, px(room), px(44.0), look.row, .OpenPlay(i)),
+        .Choice(i) => {
+            if i < choices.len() {
+                v.button_box("choice", fitted(m, choices[i], room - 30.0), px(room), px(44.0), if picked(m, i) { look.chosen } else { look.row }, .Choose(i))
+            }
+        },
+        _ => script_row(m, mut v, look, r, room),
+    }
+}
+
+priv fn choice_button(m: Model, mut v: ui.View<Msg>, look: Looks, key: str, label: str, w: f32, which: Picker) {
+    v.button_box(key, fitted(m, label, w - 26.0), px(w), px(40.0), look.button, .Open(which))
+}
+
+priv fn header(m: Model, mut v: ui.View<Msg>, look: Looks, room: f32) {
+    let choosing = match m.picker {
+        .Closed => "",
+        .Part => "Which part is yours?",
+        .View => "How to show your lines",
+        .From => "Start from",
+        .To => "Stop after",
+    }
+    v.row("top", ui.Box { w: px(room), h: px(60.0), gap: 12.0, align: .Center }) { mut v =>
+        if m.picker == .Closed || m.me.is_empty() {
+            v.button_box("home", "All plays", px(100.0), px(40.0), look.button, .Home)
+        } else {
+            v.button_box("back", "Back", px(100.0), px(40.0), look.button, .Open(m.picker))
+        }
+        v.text_box("title", fitted(m, if choosing.is_empty() { m.script.title } else { choosing }, (room - 112.0) * 0.79), px(room - 112.0), px(40.0), look.head)
+    }
+    if m.picker != .Closed { return }
+    let part = "Part: ${m.me}"
+    let view = "Show: ${m.view.label()}"
+    let from = if m.from is .Some(i) { "From: ${m.sections[i].label}" } else { "From: the start" }
+    let to = if m.to is .Some(i) { "To: ${m.sections[i].label}" } else { "To: the end" }
+    if m.is_narrow() {
+        let w = (room - 8.0) / 2.0
+        v.row("choices-1", ui.Box { w: px(room), h: px(46.0), gap: 8.0 }) { mut v =>
+            choice_button(m, mut v, look, "part", part, w, .Part)
+            choice_button(m, mut v, look, "view", view, w, .View)
+        }
+        v.row("choices-2", ui.Box { w: px(room), h: px(46.0), gap: 8.0 }) { mut v =>
+            choice_button(m, mut v, look, "from", from, w, .From)
+            choice_button(m, mut v, look, "to", to, w, .To)
+        }
+    } else {
+        let w = (room - 24.0) / 4.0
+        v.row("choices", ui.Box { w: px(room), h: px(46.0), gap: 8.0 }) { mut v =>
+            choice_button(m, mut v, look, "part", part, w, .Part)
+            choice_button(m, mut v, look, "view", view, w, .View)
+            choice_button(m, mut v, look, "from", from, w, .From)
+            choice_button(m, mut v, look, "to", to, w, .To)
+        }
+    }
+}
+
+priv const SMALL: f32 = 44.0
+priv const NAV: f32 = 278.0
+
+priv fn stepping(m: Model, mut v: ui.View<Msg>, look: Looks, w: f32) {
+    let count = if m.at is .Some(i) { "${i + 1}/${m.my_lines.len()}" } else { "${m.my_lines.len()} lines" }
+    let centered = v.style(ui.Style {
+        font: ui.Font.aligned(14.0, ui.FACE_REGULAR, .Center), color: .Some(color(SOFT)), skip_text_measure: true
+    })
+    v.button_box("first", "«", px(SMALL), px(SMALL), look.button, .First)
+    v.button_box("previous", "‹", px(SMALL), px(SMALL), look.button, .Previous)
+    v.text_box("count", count, px(w - 4.0 * SMALL - 24.0), px(SMALL), centered)
+    v.button_box("next", "›", px(SMALL), px(SMALL), look.button, .Next)
+    v.button_box("last", "»", px(SMALL), px(SMALL), look.button, .Last)
+}
+
+priv fn practicing(m: Model, mut v: ui.View<Msg>, look: Looks, room: f32) {
+    let hidden = m.view != .Full
+    let w = if hidden { (room - 6.0) / 2.0 } else { room }
+    if hidden { v.button_box("show", if m.all_shown { "Hide my lines" } else { "Show my lines" }, px(w), px(SMALL), look.button, .ShowAll) }
+    match m.reading {
+        .Off => v.button_box("read", "Read cues", px(w), px(SMALL), look.primary, .Read),
+        .Speaking(_) => v.button_box("read", "Stop", px(w), px(SMALL), look.chosen, .Hush),
+        .Waiting => v.button_box("read", "Said it: go on", px(w), px(SMALL), look.primary, .SaidIt),
+    }
+}
+
+priv fn footer(m: Model, mut v: ui.View<Msg>, look: Looks, room: f32) {
+    if m.is_narrow() {
+        v.row("steps", ui.Box { w: px(room), h: px(57.0), gap: 6.0, align: .Center }) { mut v => stepping(m, mut v, look, room) }
+        v.row("practice", ui.Box { w: px(room), h: px(57.0), gap: 6.0 }) { mut v => practicing(m, mut v, look, room) }
+    } else {
+        v.row("bottom", ui.Box { w: px(room), h: px(64.0), gap: 6.0, align: .Center }) { mut v =>
+            stepping(m, mut v, look, NAV)
+            practicing(m, mut v, look, room - NAV - 6.0)
+        }
+    }
+}
+
+pub fn draw(m: Model, mut v: ui.View<Msg>) {
+    let look = looks(mut v)
+    let room = m.column()
+    let page = v.style(ui.Style { bg: .Some(color(PAPER)) })
+    let choices = m.choices()
+    let current: Option<u64> = if m.at is .Some(i) { .Some(m.my_lines[i]) } else { .None }
+    v.col("page", ui.Box { style: page, w: .Fill, h: .Fill, align: .Center }) { mut v =>
+        if m.screen == .Practice { header(m, mut v, look, room) }
+        v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            let at = m.list.shown()
+            v.list("rows", ui.Box { w: px(room), h: .Fill }, at) { mut v =>
+                for i in at.first..at.end {
+                    let r = m.rows[i]
+                    let lit = current is .Some(c) && block_of(r) == .Some(c)
+                    v.row_ix(i, ui.Box { style: if lit { look.current } else { ui.StyleId.none() }, w: px(room), h: px(r.height()), align: .Center }) { mut v =>
+                        draw_row(m, mut v, look, r, room, choices)
+                    }
+                }
+            }
+        }
+        if m.footer_height() > 0.0 { footer(m, mut v, look, room) }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    update(mut m, msg)
+    cmds
+}

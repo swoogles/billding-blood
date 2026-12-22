@@ -1,0 +1,242 @@
+/// A play, read from the plain script format the plays are kept in and people paste in:
+///
+///     # Hamlet
+///     ## ACT I
+///     ### SCENE I. Elsinore. A platform before the castle.
+///     (Enter BERNARDO and FRANCISCO)
+///
+///     BERNARDO: Who's there?
+///
+/// A speech starts with its speaker's name in capitals and a colon; the lines after it, up to a
+/// blank line or the next speaker, are the rest of it. A line in (parentheses) or [brackets] is a
+/// stage direction. `#` is the title, `##` and `###` are acts and scenes.
+namespace lines
+
+/// Longest script someone may save. Hamlet is about 180 KB.
+pub const MAX_SCRIPT_BYTES: u64 = 600_000
+priv const MAX_TITLE_CHARS: u64 = 200
+
+@derive(Eq, Show)
+pub enum Block {
+    Heading { level: u64, text: str },
+    Direction(str),
+    /// `lines` may include stage directions.
+    Speech { speakers: Vec<str>, lines: Vec<str> },
+}
+
+@derive(Eq, Show)
+pub struct Section {
+    pub block: u64,
+    pub label: str,
+}
+
+pub struct Script {
+    pub title: str,
+    pub blocks: Vec<Block>,
+}
+
+/// A half-open run of blocks.
+@derive(Copy, Eq, Show)
+pub struct Span {
+    pub from: u64,
+    pub until: u64,
+}
+
+pub struct Speaker {
+    pub name: str,
+    pub lines: u64,
+}
+
+pub fn is_direction(line: str) -> bool {
+    let t = line.trim()
+    (t.starts_with("(") && t.ends_with(")")) || (t.starts_with("[") && t.ends_with("]"))
+}
+
+/// "SCENE II. A room in the castle." to "SCENE II".
+pub fn short_scene(text: str) -> str {
+    let end: u64 = text.find(".") ?? text.len()
+    text[0..end].trim()
+}
+
+priv fn is_upper(c: u8) -> bool { c >= 'A' && c <= 'Z' }
+
+/// Whether `s` can be who speaks: capitals, digits and name punctuation, parts joined by `&`.
+priv fn is_speaker_name(s: str) -> bool {
+    let letters: u64 = 0
+    for part in s.split("&") {
+        let p = part.trim()
+        if p.len() < 2 || !is_upper(p.byte(0)) { return false }
+        for i in 0..p.len() {
+            let c = p.byte(i)
+            let digit = c >= '0' && c <= '9'
+            let mark = c == '.' || c == '\'' || c == '-' || c == ' '
+            if !is_upper(c) && !digit && !mark { return false }
+            if is_upper(c) { letters += 1 }
+        }
+        let last = p.byte(p.len() - 1)
+        if last == '\'' || last == '-' { return false }
+    }
+    letters >= 2
+}
+
+priv fn speakers_of(who: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in who.split("&") {
+        let p = part.trim()
+        if !p.is_empty() { out.push(p) }
+    }
+    out
+}
+
+/// Where the speaker's colon is, if `line` starts a speech.
+priv fn speech_colon(line: str) -> Option<u64> {
+    let at: u64 = line.find(":") ?? line.len()
+    if at < line.len() && is_speaker_name(line[0..at].trim()) { .Some(at) } else { .None }
+}
+
+/// The speech being read. `open` is false between speeches.
+priv struct Pending {
+    open: bool = false,
+    speakers: Vec<str> = [],
+    lines: Vec<str> = [],
+}
+
+priv fn close(mut p: Pending, mut blocks: Vec<Block>) {
+    if !p.open { return }
+    p.open = false
+    blocks.push(Block.Speech { speakers: std.mem.take(mut p.speakers), lines: std.mem.take(mut p.lines) })
+}
+
+pub fn parse(text: str) -> Script {
+    let title = ""
+    let blocks: Vec<Block> = []
+    let speech = Pending {}
+    for raw in text.lines() {
+        let t = raw.trim()
+        if t.is_empty() {
+            close(mut speech, mut blocks)
+        } else if t.starts_with("###") {
+            close(mut speech, mut blocks)
+            blocks.push(Block.Heading { level: 3, text: t[3..].trim() })
+        } else if t.starts_with("##") {
+            close(mut speech, mut blocks)
+            blocks.push(Block.Heading { level: 2, text: t[2..].trim() })
+        } else if t.starts_with("#") {
+            close(mut speech, mut blocks)
+            let rest = t[1..].trim()
+            if title.is_empty() { title = move rest } else { blocks.push(Block.Heading { level: 2, text: move rest }) }
+        } else if speech_colon(t) is .Some(at) {
+            close(mut speech, mut blocks)
+            speech.open = true
+            speech.speakers = speakers_of(t[0..at])
+            let first = t[at + 1..].trim()
+            if !first.is_empty() { speech.lines.push(move first) }
+        } else if speech.open {
+            speech.lines.push(move t)
+        } else {
+            blocks.push(Block.Direction(move t))
+        }
+    }
+    close(mut speech, mut blocks)
+    if title.is_empty() { title = "Untitled" }
+    Script { title, blocks }
+}
+
+pub fn has_speaker(b: Block, character: str) -> bool {
+    match b {
+        .Speech { speakers, .. } => speakers.contains(character),
+        _ => false,
+    }
+}
+
+/// Everyone who speaks, most lines first, then by name.
+pub fn Script.characters(s: Script) -> Vec<str> {
+    let index: Map<str, u64> = Map.new()
+    let all: Vec<Speaker> = []
+    for b in s.blocks {
+        if b is .Speech { speakers, lines } {
+            let spoken: u64 = 0
+            for line in lines { if !is_direction(line) { spoken += 1 } }
+            for who in speakers {
+                if index.lookup(who) is .Some(i) {
+                    all[i].lines += spoken
+                } else {
+                    index.insert(who.clone(), all.len())
+                    all.push(Speaker { name: who.clone(), lines: spoken })
+                }
+            }
+        }
+    }
+    all.sort_by { a, b => if a.lines == b.lines { a.name.cmp(b.name) } else { b.lines.cmp(a.lines) } }
+    let names: Vec<str> = []
+    for who in all { names.push(who.name.clone()) }
+    names
+}
+
+/// Where each act or scene starts: scenes if the script has any ("ACT I · SCENE II"), else acts.
+pub fn Script.sections(s: Script) -> Vec<Section> {
+    let scenes = false
+    for b in s.blocks { if b is .Heading { level, .. } && level == 3 { scenes = true } }
+    let act = ""
+    let out: Vec<Section> = []
+    for i in 0..s.blocks.len() {
+        if s.blocks[i] is .Heading { level, text } {
+            if level == 2 {
+                act = text.clone()
+                if !scenes { out.push(Section { block: i, label: text.clone() }) }
+            } else {
+                let label = if act.is_empty() { text.clone() } else { "$act · ${short_scene(text)}" }
+                out.push(Section { block: i, label })
+            }
+        }
+    }
+    out
+}
+
+/// The blocks from section `from` through section `to`, by position in `sections`. A missing or
+/// unknown end means the start or end of the script.
+pub fn Script.span(s: Script, sections: Vec<Section>, from: Option<u64>, to: Option<u64>) -> Span {
+    let start: u64 = 0
+    let end: u64 = s.blocks.len()
+    if from is .Some(i) && i < sections.len() { start = sections[i].block }
+    if to is .Some(i) && i + 1 < sections.len() { end = sections[i + 1].block }
+    Span { from: start, until: std.num.max(start, end) }
+}
+
+/// The blocks in `span` where `character` speaks: what the line buttons step through.
+pub fn Script.lines_of(s: Script, character: str, span: Span) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in span.from..span.until { if has_speaker(s.blocks[i], character) { out.push(i) } }
+    out
+}
+
+/// The nearest speech before block `i` that isn't `character`'s: their cue.
+pub fn Script.cue_before(s: Script, i: u64, character: str) -> Option<u64> {
+    let at = i
+    while at > 0 {
+        at -= 1
+        if s.blocks[at] is .Speech { .. } && !has_speaker(s.blocks[at], character) { return .Some(at) }
+    }
+    .None
+}
+
+/// A script fit to keep, or why it isn't.
+pub struct Checked {
+    pub title: str,
+    pub characters: u64,
+}
+
+pub struct Unusable {
+    pub why: str,
+}
+
+pub fn check_script(text: str) -> Checked fails { Unusable } {
+    if text.len() > MAX_SCRIPT_BYTES { fail Unusable { why: "That script is too long (600 KB at most)." } }
+    let script = parse(text)
+    let characters = script.characters().len()
+    if characters == 0 {
+        fail Unusable { why: "No speeches found. Start each speech with the speaker's name in capitals and a colon, like HAMLET: To be, or not to be." }
+    }
+    let end = script.title.floor_char_boundary(std.num.min(script.title.len(), MAX_TITLE_CHARS))
+    Checked { title: script.title[0..end].clone(), characters }
+}

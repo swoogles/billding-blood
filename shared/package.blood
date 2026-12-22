@@ -1,0 +1,5 @@
+/// Learn your lines: the script format and practice rules, used by the server and the browser.
+Package {
+    name: "lines"
+    caps: []
+}

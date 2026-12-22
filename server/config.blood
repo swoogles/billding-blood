@@ -1,0 +1,67 @@
+/// What the server is told by its environment, checked before anything starts.
+namespace billding
+
+pub struct Config {
+    pub port: u16,
+    pub base_domain: str,
+    pub web_dir: str,
+    pub database_url: str,
+    /// Local development only: every request is signed in as this person.
+    pub dev_user: Option<str>,
+}
+
+pub struct BadConfig {
+    pub why: str,
+}
+
+pub fn is_local(base_domain: str) -> bool {
+    base_domain == "localhost" || base_domain.ends_with(".localhost")
+}
+
+priv fn setting(name: str) -> Option<str> needs { std.sys.Env } {
+    match std.sys.Env.var(name) {
+        .Some(v) => { let t = v.trim(); if t.is_empty() { .None } else { .Some(t) } },
+        .None => .None,
+    }
+}
+
+pub fn parse_port(raw: str) -> u16 fails { BadConfig } {
+    let n: u64 = std.num.parse_u64(raw) ?? 0
+    if n == 0 || n > 65535 { fail BadConfig { why: "PORT is not a valid port number (length ${raw.len()})" } }
+    n.to_u16()
+}
+
+/// Being someone without signing in is for a laptop. On any real domain it would let everyone in.
+pub fn check_dev_user(user: Option<str>, base_domain: str) fails { BadConfig } {
+    if user is .Some(_) && !is_local(base_domain) {
+        fail BadConfig { why: "DEV_USER is set but BASE_DOMAIN is not localhost; refusing to sign everyone in" }
+    }
+}
+
+pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
+    let base_domain = std.text.ascii_lower_str(setting("BASE_DOMAIN") ?? "localhost")
+    let dev_user = setting("DEV_USER")
+    check_dev_user(dev_user, base_domain)?
+    let .Some(database_url) = setting("DATABASE_URL") else { fail BadConfig { why: "DATABASE_URL is not set" } }
+    Config {
+        port: parse_port(setting("PORT") ?? "8090")?,
+        base_domain,
+        web_dir: setting("WEB_DIR") ?? "web/dist",
+        database_url,
+        dev_user,
+    }
+}
+
+/// One spelling per mailbox: Gmail ignores dots before the @, and googlemail.com is gmail.com.
+pub fn canonical_email(email: str) -> str {
+    let e = std.text.ascii_lower_str(email.trim())
+    let at: u64 = e.find("@") ?? e.len()
+    if at == e.len() { return e }
+    let host = e[at + 1..]
+    if host == "gmail.com" || host == "googlemail.com" {
+        let name = e[0..at].clone().replace(".", "")
+        "$name@gmail.com"
+    } else {
+        e.clone()
+    }
+}

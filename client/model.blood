@@ -1,0 +1,520 @@
+namespace client
+
+pub const TEXT_SIZE: f32 = 17.0
+pub const LINE: f32 = 29.0
+pub const MARGIN: f32 = 16.0
+priv const WIDEST: f32 = 720.0
+priv const PICK_ROW: f32 = 52.0
+
+@derive(Copy, Eq, Show)
+pub enum Screen { Library, Loading, Practice }
+
+/// Which choice is open over the script.
+@derive(Copy, Eq, Show)
+pub enum Picker { Closed, Part, View, From, To }
+
+@derive(Copy, Eq, Show)
+pub enum MineState { Loading, SignedOut, Ready, Failed }
+
+/// Reading the other parts aloud: speaking a block, or waiting for the learner to say theirs.
+@derive(Copy, Eq, Show)
+pub enum Reading { Off, Speaking(u64), Waiting }
+
+/// One row on screen, of a known height. A long line of script is several rows; `from..until`
+/// are its words.
+@derive(Copy, Eq, Show)
+pub enum Row {
+    Gap,
+    Title,
+    Subtitle,
+    Head(u64),
+    /// Words of [[Model.note]].
+    Note { from: u64, until: u64 },
+    Add,
+    Mine(u64),
+    Play(u64),
+    Choice(u64),
+    Heading { block: u64, from: u64, until: u64 },
+    Speaker { block: u64 },
+    Line { block: u64, line: u64, from: u64, until: u64 },
+}
+
+@derive(Copy)
+pub enum Msg {
+    OpenPlay(u64),
+    OpenMine(u64),
+    Add,
+    AskDelete(u64),
+    Delete(u64),
+    KeepIt,
+    Home,
+    Open(Picker),
+    Choose(u64),
+    Reveal(u64),
+    ShowAll,
+    First,
+    Previous,
+    Next,
+    Last,
+    Read,
+    Hush,
+    SaidIt,
+}
+
+pub struct Model {
+    pub width: f32 = 0.0,
+    pub height: f32 = 0.0,
+    pub widths: Widths = Widths { regular: [], bold: [] },
+    pub screen: Screen = Screen.Library,
+    /// What went wrong, if something did.
+    pub trouble: str = "",
+    pub place: Place = Place {},
+    pub mine: Vec<lines.MyScriptInfo> = [],
+    pub mine_state: MineState = MineState.Loading,
+    pub deleting: Option<u64> = .None,
+    pub script: lines.Script = lines.Script { title: "", blocks: [] },
+    pub sections: Vec<lines.Section> = [],
+    pub characters: Vec<str> = [],
+    pub me: str = "",
+    pub view: lines.Practice = lines.Practice.Full,
+    pub from: Option<u64> = .None,
+    pub to: Option<u64> = .None,
+    pub span: lines.Span = lines.Span { from: 0, until: 0 },
+    /// The blocks where `me` speaks, and which of them is current.
+    pub my_lines: Vec<u64> = [],
+    pub at: Option<u64> = .None,
+    pub picker: Picker = Picker.Closed,
+    pub revealed: Set<u64> = Set.new<u64>(),
+    pub all_shown: bool = false,
+    pub reading: Reading = Reading.Off,
+    pub rows: Vec<Row> = [],
+    pub tops: Vec<f32> = [],
+    pub list: ui.VList = ui.VList.from(0, 0, [], [], 1.0, 0.0),
+    pub outbox: Vec<str> = [],
+}
+
+pub fn Model.ask(mut m: Model, r: Request) { m.outbox.push(std.json.encode(r)) }
+
+pub fn Model.column(m: Model) -> f32 { std.num.max(120.0, std.num.min(m.width, WIDEST) - 2.0 * MARGIN) }
+
+pub fn Model.is_narrow(m: Model) -> bool { m.width < 620.0 }
+
+pub fn Model.header_height(m: Model) -> f32 {
+    if m.screen != .Practice { 0.0 } else if m.picker != .Closed { 60.0 } else if m.is_narrow() { 156.0 } else { 108.0 }
+}
+
+pub fn Model.footer_height(m: Model) -> f32 {
+    if m.screen != .Practice || m.picker != .Closed || m.me.is_empty() { 0.0 } else if m.is_narrow() { 114.0 } else { 64.0 }
+}
+
+pub fn Row.height(r: Row) -> f32 {
+    match r {
+        .Gap => 14.0,
+        .Title => 56.0,
+        .Subtitle => 30.0,
+        .Note { .. } => 24.0,
+        .Head(_) => 44.0,
+        .Add | .Mine(_) | .Play(_) | .Choice(_) => PICK_ROW,
+        .Heading { .. } => 32.0,
+        .Speaker { .. } => 24.0,
+        .Line { .. } => LINE,
+    }
+}
+
+/// One number for a word, to remember that it was tapped.
+pub fn word_key(block: u64, line: u64, word: u64) -> u64 { block * 16_777_216 + line * 4_096 + word }
+
+pub fn block_of(r: Row) -> Option<u64> {
+    match r {
+        .Heading { block, .. } | .Speaker { block } | .Line { block, .. } => .Some(block),
+        _ => .None,
+    }
+}
+
+/// The pieces of `text` between spaces.
+pub fn pieces(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in lines.words(text, .Full) { out.push(w.text.clone()) }
+    out
+}
+
+/// Where to break `words` so that each row fits in `room`: the end of each row.
+pub fn breaks(widths: Widths, words: Vec<str>, size: f32, bold: bool, room: f32) -> Vec<u64> {
+    let space = widths.of(" ", size, bold)
+    let ends: Vec<u64> = []
+    let used: f32 = 0.0
+    for i in 0..words.len() {
+        let w = widths.of(words[i], size, bold)
+        if used > 0.0 && used + space + w > room {
+            ends.push(i)
+            used = w
+        } else {
+            used = if used > 0.0 { used + space + w } else { w }
+        }
+    }
+    if !words.is_empty() { ends.push(words.len()) }
+    ends
+}
+
+pub fn Model.is_mine(m: Model, block: u64) -> bool { !m.me.is_empty() && lines.has_speaker(m.script.blocks[block], m.me) }
+
+priv fn script_rows(m: Model, mut rows: Vec<Row>) {
+    let room = m.column() - 12.0
+    for b in m.span.from..m.span.until {
+        match m.script.blocks[b] {
+            .Heading { text, .. } => {
+                rows.push(.Gap)
+                let from: u64 = 0
+                for until in breaks(m.widths, pieces(text), 19.0, true, room) {
+                    rows.push(.Heading { block: b, from, until })
+                    from = until
+                }
+            },
+            .Direction(text) => {
+                let from: u64 = 0
+                for until in breaks(m.widths, pieces(text), TEXT_SIZE, false, room) {
+                    rows.push(.Line { block: b, line: 0, from, until })
+                    from = until
+                }
+            },
+            .Speech { lines: said, .. } => {
+                rows.push(.Speaker { block: b })
+                for l in 0..said.len() {
+                    let from: u64 = 0
+                    for until in breaks(m.widths, pieces(said[l]), TEXT_SIZE, false, room) {
+                        rows.push(.Line { block: b, line: l, from, until })
+                        from = until
+                    }
+                }
+            },
+        }
+        rows.push(.Gap)
+    }
+}
+
+pub fn Model.choices(m: Model) -> Vec<str> {
+    let out: Vec<str> = []
+    match m.picker {
+        .Closed => {},
+        .Part => { for c in m.characters { out.push(c.clone()) } },
+        .View => { for p in lines.PRACTICES { out.push(p.label()) } },
+        .From | .To => {
+            out.push(if m.picker == .From { "The start" } else { "The end" })
+            for s in m.sections { out.push(s.label.clone()) }
+        },
+    }
+    out
+}
+
+/// What to tell someone above everything else, if anything.
+pub fn Model.note(m: Model) -> str {
+    if m.screen == .Loading { "Opening the script…" } else { m.trouble.clone() }
+}
+
+priv fn note_rows(m: Model, mut rows: Vec<Row>) {
+    let from: u64 = 0
+    for until in breaks(m.widths, pieces(m.note()), 15.0, false, m.column() - 12.0) {
+        rows.push(.Note { from, until })
+        from = until
+    }
+}
+
+/// Works out every row for what's on screen now, and starts the list at its top.
+pub fn Model.lay_out(mut m: Model) {
+    let rows: Vec<Row> = []
+    match m.screen {
+        .Loading => { rows.push(.Gap); note_rows(m, mut rows) },
+        .Library => {
+            rows.push(.Gap)
+            rows.push(.Title)
+            rows.push(.Subtitle)
+            note_rows(m, mut rows)
+            rows.push(.Head(0))
+            for i in 0..m.mine.len() { rows.push(.Mine(i)) }
+            rows.push(.Add)
+            rows.push(.Head(1))
+            for i in 0..lines.plays().len() { rows.push(.Play(i)) }
+            rows.push(.Gap)
+        },
+        .Practice => {
+            if m.picker == .Closed {
+                script_rows(m, mut rows)
+            } else {
+                for i in 0..m.choices().len() { rows.push(.Choice(i)) }
+            }
+        },
+    }
+    let heights: Vec<i64> = []
+    let heads: Vec<bool> = []
+    let tops: Vec<f32> = []
+    let top: f32 = 0.0
+    for r in rows {
+        heights.push(ui.engine.units(r.height()))
+        heads.push(false)
+        tops.push(top)
+        top += r.height()
+    }
+    let view = std.num.max(1.0, m.height - m.header_height() - m.footer_height())
+    m.list = ui.VList.from(rows.len(), 0, heights, heads, view, 120.0)
+    m.tops = move tops
+    m.rows = move rows
+}
+
+/// Scrolls so `block` is at the top.
+pub fn Model.show_block(mut m: Model, block: u64) {
+    for i in 0..m.rows.len() {
+        if block_of(m.rows[i]) is .Some(b) && b >= block {
+            let _ = m.list.scroll_to(ui.engine.units(m.tops[i]))
+            return
+        }
+    }
+}
+
+/// The block at the top of the screen, to come back to after a new layout.
+priv fn top_block(m: Model) -> Option<u64> {
+    for i in m.list.shown().anchor..m.rows.len() { if block_of(m.rows[i]) is .Some(b) { return .Some(b) } }
+    .None
+}
+
+pub fn Model.lay_out_in_place(mut m: Model) {
+    let keep = top_block(m)
+    m.lay_out()
+    if keep is .Some(b) { m.show_block(b) }
+}
+
+pub fn Model.resize(mut m: Model, width: f32, height: f32) {
+    if m.width == width && m.height == height { return }
+    m.width = width
+    m.height = height
+    m.lay_out_in_place()
+}
+
+/// Puts where we are in the page's address. `push` adds a step for the back button.
+pub fn Model.save_place(mut m: Model, push: bool) {
+    m.place.part = m.me.clone()
+    m.place.view = if m.view == .Full { "" } else { m.view.id() }
+    m.place.from = if m.from is .Some(i) { "$i" } else { "" }
+    m.place.to = if m.to is .Some(i) { "$i" } else { "" }
+    let body = std.json.encode(m.place)
+    m.ask(Request { op: "url", method: if push { "push" } else { "replace" }, body })
+}
+
+/// Goes to `place`: the library, or a script to load first.
+pub fn Model.go(mut m: Model, move place: Place) {
+    m.quiet()
+    m.trouble = ""
+    m.picker = .Closed
+    m.deleting = .None
+    if place.play.is_empty() && place.mine.is_empty() {
+        m.screen = .Library
+        m.ask(Request { op: "fetch", key: "mine", method: "GET", path: "/api/mine" })
+    } else {
+        m.screen = .Loading
+        let path = if place.play.is_empty() { "/api/mine/${place.mine}" } else { "/plays/${place.play}.txt" }
+        m.ask(Request { op: "fetch", key: "script", method: "GET", path })
+    }
+    m.place = move place
+    m.lay_out()
+}
+
+priv fn section_at(raw: str, sections: Vec<lines.Section>) -> Option<u64> {
+    let i: u64 = std.num.parse_u64(raw) ?? sections.len()
+    if i < sections.len() { .Some(i) } else { .None }
+}
+
+/// Opens the script the page just loaded, at `m.place`.
+pub fn Model.open(mut m: Model, text: str) {
+    m.script = lines.parse(text)
+    m.sections = m.script.sections()
+    m.characters = m.script.characters()
+    m.me = if m.characters.contains(m.place.part) { m.place.part.clone() } else { "" }
+    m.view = lines.Practice.from_id(m.place.view)
+    m.from = section_at(m.place.from, m.sections)
+    m.to = section_at(m.place.to, m.sections)
+    m.revealed.clear()
+    m.all_shown = false
+    m.screen = .Practice
+    m.picker = if m.me.is_empty() { .Part } else { .Closed }
+    m.settle()
+}
+
+/// Finds this part's lines in the chosen sections, and starts at the first.
+pub fn Model.settle(mut m: Model) {
+    m.span = m.script.span(m.sections, m.from, m.to)
+    m.my_lines = if m.me.is_empty() { [] } else { m.script.lines_of(m.me, m.span) }
+    m.at = .None
+    m.lay_out()
+}
+
+/// Makes line `i` of this part current, with its cue at the top of the screen.
+pub fn Model.go_to(mut m: Model, i: u64) {
+    if i >= m.my_lines.len() { return }
+    m.at = .Some(i)
+    let block = m.my_lines[i]
+    let cue: u64 = m.script.cue_before(block, m.me) ?? block
+    let top = std.num.max(cue, m.span.from)
+    m.show_block(top)
+}
+
+/// The words of block `b` to say aloud, without its stage directions.
+priv fn aloud(s: lines.Script, b: u64) -> str {
+    let out: Vec<str> = []
+    if s.blocks[b] is .Speech { lines: said, .. } {
+        for line in said { if !lines.is_direction(line) { out.push(line.clone()) } }
+    }
+    std.text.join(out, " ")
+}
+
+/// Reads on from block `from` until this part's next line, or the end.
+pub fn Model.read_on(mut m: Model, from: u64) {
+    for b in from..m.span.until {
+        if m.is_mine(b) {
+            for i in 0..m.my_lines.len() { if m.my_lines[i] == b { m.at = .Some(i) } }
+            m.reading = .Waiting
+            return
+        }
+        let text = aloud(m.script, b)
+        if !text.is_empty() {
+            m.reading = .Speaking(b)
+            m.show_block(b)
+            m.ask(Request { op: "speak", body: text })
+            return
+        }
+    }
+    m.reading = .Off
+}
+
+pub fn Model.quiet(mut m: Model) {
+    if m.reading != .Off { m.ask(Request { op: "hush" }) }
+    m.reading = .Off
+}
+
+priv fn choose(mut m: Model, i: u64) {
+    let section: Option<u64> = if i == 0 { .None } else { .Some(i - 1) }
+    match m.picker {
+        .Closed => return,
+        .Part => { if i < m.characters.len() { m.me = m.characters[i].clone(); m.revealed.clear() } },
+        .View => { if i < lines.PRACTICES.len() { m.view = lines.PRACTICES[i]; m.revealed.clear(); m.all_shown = false } },
+        .From => {
+            m.from = section
+            if section is .Some(f) && m.to is .Some(t) && t < f { m.to = section }
+        },
+        .To => {
+            m.to = section
+            if section is .Some(t) && m.from is .Some(f) && f > t { m.from = section }
+        },
+    }
+    let was = m.at
+    let same_lines = m.picker == .View
+    m.picker = .Closed
+    m.settle()
+    if same_lines && was is .Some(at) { m.go_to(at) }
+    m.save_place(false)
+}
+
+pub fn update(mut m: Model, msg: Msg) {
+    match msg {
+        .OpenPlay(i) => {
+            let id = lines.plays()[i].id.clone()
+            m.go(Place { play: id })
+            m.save_new_place()
+        },
+        .OpenMine(i) => {
+            let id = m.mine[i].id.clone()
+            m.go(Place { mine: id })
+            m.save_new_place()
+        },
+        .Home => {
+            m.go(Place {})
+            m.save_new_place()
+        },
+        .Add => m.ask(Request { op: "paste" }),
+        .AskDelete(i) => m.deleting = .Some(i),
+        .KeepIt => m.deleting = .None,
+        .Delete(i) => {
+            m.deleting = .None
+            let path = "/api/mine/${m.mine[i].id}"
+            m.ask(Request { op: "fetch", key: "deleted", method: "DELETE", path })
+        },
+        .Open(p) => {
+            m.quiet()
+            m.picker = if m.picker == p { .Closed } else { p }
+            m.lay_out()
+            if m.picker == .Closed && m.at is .Some(at) { m.go_to(at) }
+        },
+        .Choose(i) => choose(mut m, i),
+        .Reveal(key) => { let _ = m.revealed.insert(key) },
+        .ShowAll => { m.all_shown = !m.all_shown; m.revealed.clear() },
+        .First => m.go_to(0),
+        .Previous => {
+            let to: u64 = if m.at is .Some(i) && i > 0 { i - 1 } else { 0 }
+            m.go_to(to)
+        },
+        .Next => {
+            let to: u64 = if m.at is .Some(i) { std.num.min(i + 1, m.my_lines.len() - 1) } else { 0 }
+            m.go_to(to)
+        },
+        .Last => {
+            let count = m.my_lines.len()
+            if count > 0 { m.go_to(count - 1) }
+        },
+        .Read => {
+            let start = if m.at is .Some(i) { m.script.cue_before(m.my_lines[i], m.me) ?? m.span.from } else { m.span.from }
+            let first = std.num.max(start, m.span.from)
+            m.read_on(first)
+        },
+        .Hush => m.quiet(),
+        .SaidIt => {
+            if m.reading == .Waiting && m.at is .Some(i) {
+                let after = m.my_lines[i] + 1
+                m.read_on(after)
+            }
+        },
+    }
+}
+
+pub fn Model.save_new_place(mut m: Model) {
+    let body = std.json.encode(m.place)
+    m.ask(Request { op: "url", method: "push", body })
+}
+
+/// What the page's fetch came back with.
+pub fn Model.answered(mut m: Model, a: Answer) {
+    let good = a.status >= 200 && a.status < 300
+    if a.key == "mine" {
+        m.mine = std.json.decode<Vec<lines.MyScriptInfo>>(if good { a.body } else { "[]" }) ?? []
+        m.mine_state = if good { .Ready } else if a.status == 401 { .SignedOut } else { .Failed }
+        if m.screen == .Library { m.lay_out() }
+    } else if a.key == "script" {
+        if m.screen != .Loading { return }
+        if !good { return m.fail_home(a) }
+        if m.place.mine.is_empty() { return m.open(a.body) }
+        let kept: Option<lines.MyScript> = (try std.json.decode<lines.MyScript>(a.body)).ok()
+        if kept is .Some(s) { m.open(s.text) } else { m.fail_home(a) }
+    } else if a.key == "saved" {
+        let kept: Option<lines.Saved> = if good { (try std.json.decode<lines.Saved>(a.body)).ok() } else { .None }
+        if kept is .Some(s) {
+            m.go(Place { mine: s.id.clone() })
+            m.save_new_place()
+        } else {
+            m.trouble = reason(a)
+            m.lay_out()
+        }
+    } else if a.key == "deleted" {
+        m.trouble = if good { "" } else { reason(a) }
+        m.ask(Request { op: "fetch", key: "mine", method: "GET", path: "/api/mine" })
+        m.lay_out()
+    }
+}
+
+priv fn reason(a: Answer) -> str {
+    if a.status == 0 { "Couldn't reach the server. Check your connection and try again." }
+    else if a.body.is_empty() || a.body.len() > 200 { "That didn't work (${a.status})." }
+    else { a.body.clone() }
+}
+
+pub fn Model.fail_home(mut m: Model, a: Answer) {
+    m.go(Place {})
+    m.trouble = reason(a)
+    m.lay_out()
+}

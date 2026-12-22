@@ -1,0 +1,73 @@
+/// Postgres, through one connection that is opened when first needed and reopened when it drops.
+/// The server answers on one thread, so a second connection would never be busy.
+namespace billding
+
+/// A query that didn't happen. The reason is already in the log, with its stage.
+pub struct DbFailed {}
+
+pub service Db {
+    fn query(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult fails { DbFailed }
+}
+
+priv fn close_held(move held: Shared<Mutex<Option<pg.Conn>>>) needs { std.sys.Net, std.sys.Poll } {
+    Shared.release_mutex_with<Option<pg.Conn>>(move held) { move slot =>
+        match move slot {
+            .Some(c) => pg.Conn.close(move c),
+            .None => {},
+        }
+    }
+}
+
+pub layer Db.Postgres(config: pg.Config): Db needs {
+    std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio
+} {
+    let held: Shared<Mutex<Option<pg.Conn>>> = Shared.new_mutex<Option<pg.Conn>>(.None)
+    defer close_held(move held)
+
+    fn query(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult fails { DbFailed } {
+        let taken = Shared.with_mutex(held) { mut slot => std.mem.replace(mut slot, .None) }
+        let conn = open_or_reuse(config, move taken, stage)?
+        let result = try conn.query(sql, params.view_of(), 0, .None)
+        if conn.is_closed() {
+            pg.Conn.close(move conn)
+        } else {
+            Shared.with_mutex(held) { mut slot =>
+                let before = std.mem.replace(mut slot, .Some(move conn))
+                match move before { .Some(c) => pg.Conn.close(move c), .None => {} }
+            }
+        }
+        match move result {
+            .Ok(r) => r,
+            .Err(e) => {
+                log("error", "db-$stage", "query failed", "$e")
+                fail DbFailed {}
+            },
+        }
+    }
+}
+
+/// The held connection if the server hasn't hung up on it, else a new one.
+priv fn open_or_reuse(config: pg.Config, move held: Option<pg.Conn>, stage: str) -> pg.Conn
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio }
+    fails { DbFailed }
+{
+    match move held {
+        .Some(c) => {
+            let alive = (try c.poll_notification()).is_ok() && !c.is_closed()
+            if alive { return c }
+            pg.Conn.close(move c)
+        },
+        .None => {},
+    }
+    pg.connect(config) catch {
+        e => {
+            log("error", "db-connect", "could not connect for $stage", "$e")
+            fail DbFailed {}
+        },
+    }
+}
+
+/// Column `col` of `row` as text, or "" when it is null.
+pub fn text_at(row: Vec<Option<Vec<u8>>>, col: u64) -> str {
+    if row[col] is .Some(bytes) { std.text.from_utf8_lossy(bytes) } else { "" }
+}

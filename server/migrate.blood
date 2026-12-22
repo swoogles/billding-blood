@@ -1,0 +1,52 @@
+/// Schema changes, applied once each at startup, before the server takes requests.
+namespace billding
+
+priv struct Migration {
+    name: str,
+    sql: str,
+}
+
+/// Oldest first. Add to the end; never edit one that has shipped.
+priv fn migrations() -> Vec<Migration> { [
+    Migration {
+        name: "lines-1-scripts",
+        sql: """
+            CREATE SCHEMA IF NOT EXISTS lines;
+            CREATE TABLE lines.scripts (
+              id          uuid PRIMARY KEY,
+              owner       text NOT NULL,
+              title       text NOT NULL,
+              body        text NOT NULL,
+              created_at  timestamptz NOT NULL DEFAULT now(),
+              updated_at  timestamptz NOT NULL DEFAULT now()
+            );
+            CREATE INDEX scripts_owner ON lines.scripts (owner, updated_at DESC);
+            """,
+    },
+] }
+
+/// Any number that nothing else in this database locks on: two servers starting at once take turns.
+priv const LOCK: str = "SELECT pg_advisory_xact_lock(726354)"
+
+/// Applies what this database hasn't had yet, all or nothing. Returns how many that was.
+pub fn migrate(config: pg.Config) -> u64
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots }
+    fails { pg.Error }
+{
+    let conn = pg.connect(config)?
+    defer pg.Conn.close(move conn)
+    conn.tx { mut c =>
+        let _ = c.simple_query(LOCK)?
+        let _ = c.simple_query("CREATE TABLE IF NOT EXISTS public.migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())")?
+        let applied: u64 = 0
+        for m in migrations() {
+            let seen = c.query("SELECT 1 FROM public.migrations WHERE name = $$1", [pg.Param.text(m.name)], 0, .None)?
+            if seen.rows.is_empty() {
+                let _ = c.simple_query(m.sql)?
+                let _ = c.query("INSERT INTO public.migrations (name) VALUES ($$1)", [pg.Param.text(m.name)], 0, .None)?
+                applied += 1
+            }
+        }
+        applied
+    }?
+}

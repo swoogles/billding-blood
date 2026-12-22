@@ -1,0 +1,43 @@
+/// What happens on the page, applied to the model.
+namespace client
+
+pub fn happened(mut m: Model, kind: u32, text: str) -> bool {
+    if kind == 1 {
+        m.widths = std.json.decode<Widths>(text) catch { _ => return false }
+        m.lay_out_in_place()
+    } else if kind == 2 {
+        let place = std.json.decode<Place>(text) catch { _ => return false }
+        m.go(move place)
+    } else if kind == 3 {
+        let answer = std.json.decode<Answer>(text) catch { _ => return false }
+        m.answered(answer)
+    } else if kind == 4 {
+        key(mut m, text)
+    } else if kind == 5 {
+        if m.reading is .Speaking(b) { m.read_on(b + 1) }
+    } else if kind == 6 {
+        let body = std.json.encode(lines.SaveScript { text: text.clone() })
+        m.ask(Request { op: "fetch", key: "saved", method: "POST", path: "/api/mine", body })
+    } else if kind == 7 {
+        let down: i64 = std.num.parse_i64(text) catch { _ => return false }
+        let _ = m.list.scroll_by(down.to_f32())
+    } else {
+        return false
+    }
+    true
+}
+
+priv fn key(mut m: Model, name: str) {
+    let screenful = (m.height - m.header_height() - m.footer_height()) * 0.85
+    if name == "PageDown" { let _ = m.list.scroll_by(screenful) }
+    if name == "PageUp" { let _ = m.list.scroll_by(0.0 - screenful) }
+    if m.screen != .Practice { return }
+    if name == "Escape" {
+        if m.picker != .Closed && !m.me.is_empty() { update(mut m, .Open(m.picker)) }
+    } else if m.picker == .Closed {
+        if name == "ArrowLeft" { update(mut m, .Previous) }
+        else if name == "ArrowRight" { update(mut m, .Next) }
+        else if name == "Home" { update(mut m, .First) }
+        else if name == "End" { update(mut m, .Last) }
+    }
+}

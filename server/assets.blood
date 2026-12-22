@@ -1,0 +1,60 @@
+/// The browser's files, read into memory at startup, each with the gzipped copy the build made.
+namespace billding
+
+pub struct Asset {
+    pub mime: str,
+    pub plain: Vec<u8>,
+    pub gzipped: Option<Vec<u8>>,
+}
+
+pub struct Assets {
+    pub files: Map<str, Asset>,
+}
+
+pub fn mime_of(path: str) -> view str {
+    if path.ends_with(".html") { "text/html; charset=utf-8" }
+    else if path.ends_with(".js") { "text/javascript; charset=utf-8" }
+    else if path.ends_with(".wasm") { "application/wasm" }
+    else if path.ends_with(".svg") { "image/svg+xml" }
+    else if path.ends_with(".png") { "image/png" }
+    else if path.ends_with(".txt") || path.ends_with(".wgsl") { "text/plain; charset=utf-8" }
+    else { "application/octet-stream" }
+}
+
+priv fn load_dir(root: str, at: str, mut files: Map<str, Asset>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for entry in std.sys.Fs.list("$root$at")? {
+        let path = "$at/${entry.name}"
+        let full = "$root$path"
+        if entry.kind == .Dir {
+            load_dir(root, path, mut files)?
+        } else if !path.ends_with(".gz") {
+            let zipped = "$full.gz"
+            let gzipped: Option<Vec<u8>> = if std.sys.Fs.exists(zipped)? { .Some(std.sys.Fs.read(zipped)?) } else { .None }
+            files.insert(path.clone(), Asset { mime: mime_of(path).to_owned(), plain: std.sys.Fs.read(full)?, gzipped })
+        }
+    }
+}
+
+/// Every file under `root`, by its path from there, such as `/index.html`.
+pub fn Assets.load(root: str) -> Assets needs { std.sys.Fs } fails { std.sys.IoError } {
+    let files: Map<str, Asset> = Map.new()
+    load_dir(root, "", mut files)?
+    Assets { files }
+}
+
+pub fn Assets.answer(a: Assets, path: str, takes_gzip: bool) -> http.Response {
+    let .Some(asset) = a.files.lookup(path) else { return http.Response.status(404) }
+    let zipped = false
+    let body: Vec<u8> = []
+    if takes_gzip && asset.gzipped is .Some(z) {
+        zipped = true
+        body = z.clone()
+    } else {
+        body = asset.plain.clone()
+    }
+    let answer = http.Response.bytes(200, move body)
+        .with_content_type(asset.mime)
+        .with_header("Vary", "Accept-Encoding")
+        .with_header("Cache-Control", "no-cache")
+    if zipped { answer.with_header("Content-Encoding", "gzip") } else { answer }
+}

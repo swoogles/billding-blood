@@ -1,0 +1,77 @@
+/// Several apps in one process, picked by the request's Host header.
+namespace billding
+
+const HEALTH: u32 = 1
+const PAGE: u32 = 2
+const FILE: u32 = 3
+const NESTED_FILE: u32 = 4
+const MINE_LIST: u32 = 5
+const MINE_CREATE: u32 = 6
+const MINE_GET: u32 = 7
+const MINE_UPDATE: u32 = 8
+const MINE_DELETE: u32 = 9
+
+@derive(Copy, Eq, Show)
+pub enum Site { Lines, Www, Unknown }
+
+/// The hostname without its port, lower-cased.
+pub fn hostname_of(host: str) -> str {
+    let end: u64 = host.find(":") ?? host.len()
+    std.text.ascii_lower_str(host[0..end].clone())
+}
+
+pub fn site_of(hostname: str, base_domain: str) -> Site {
+    if hostname == "lines.$base_domain" { .Lines } else if hostname == "www.$base_domain" { .Www } else { .Unknown }
+}
+
+/// Where someone's browser reaches `base_domain`, for redirects.
+pub fn home_url(config: Config) -> str {
+    if is_local(config.base_domain) { "http://${config.base_domain}:${config.port}/" } else { "https://${config.base_domain}/" }
+}
+
+pub layer Apps(config: Config, assets: Assets): http.App needs { Db, std.sys.Random, std.sys.Stdio } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/__health", HEALTH)?
+        b.add(.Get, "/", PAGE)?
+        b.add(.Get, "/api/mine", MINE_LIST)?
+        b.add(.Post, "/api/mine", MINE_CREATE)?
+        b.add(.Get, "/api/mine/{id}", MINE_GET)?
+        b.add(.Put, "/api/mine/{id}", MINE_UPDATE)?
+        b.add(.Delete, "/api/mine/{id}", MINE_DELETE)?
+        b.add(.Get, "/{name}", FILE)?
+        b.add(.Get, "/{name}/{file}", NESTED_FILE)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let route = req.route_id()
+        if route == HEALTH { return http.Response.text(200, "ok") }
+        let hostname = hostname_of(req.header("Host") ?? "")
+        match site_of(hostname, config.base_domain) {
+            .Lines => lines_app(config, assets, req, route),
+            .Www => http.Response.status(302).with_header("Location", home_url(config)),
+            .Unknown => {
+                log("warn", "host", "no app serves this hostname", hostname)
+                http.Response.text(404, "No app is served at $hostname")
+            },
+        }
+    }
+}
+
+priv fn lines_app(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response
+    needs { Db, std.sys.Random, std.sys.Stdio }
+{
+    let takes_gzip = (req.header("Accept-Encoding") ?? "").contains("gzip")
+    if route == PAGE { return assets.answer("/index.html", takes_gzip) }
+    let first = req.param(0) ?? ""
+    if route == FILE { return assets.answer("/$first", takes_gzip) }
+    if route == NESTED_FILE { return assets.answer("/$first/${req.param(1) ?? ""}", takes_gzip) }
+    if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
+
+    let .Some(user) = config.dev_user else { return http.Response.text(401, "Sign in to keep your own scripts.") }
+    let owner = canonical_email(user)
+    if route == MINE_LIST { list_scripts(owner) }
+    else if route == MINE_CREATE { save_script(owner, .None, req) }
+    else if route == MINE_GET { get_script(owner, first) }
+    else if route == MINE_UPDATE { save_script(owner, .Some(first), req) }
+    else { delete_script(owner, first) }
+}

@@ -1,0 +1,106 @@
+/// The Scala app's ScriptSpec and PracticeSpec, case for case.
+namespace lines
+
+priv const SAMPLE: str = """
+    # Hamlet
+    ## ACT I
+    ### SCENE I. Elsinore. A platform before the castle.
+    (Enter BERNARDO and FRANCISCO)
+
+    BERNARDO: Who's there?
+
+    FRANCISCO: For this relief much thanks: 'tis bitter cold,
+    And I am sick at heart.
+    (Exit)
+
+    ### SCENE II. A room of state in the castle.
+    CORNELIUS & VOLTIMAND: In that and all things will we show our duty.
+    BERNARDO: Have you had quiet guard?
+    FRANCISCO: Not a mouse stirring.
+    ## ACT II
+    ### SCENE I. A room in Polonius' house.
+    BERNARDO: Well, good night.
+    """
+
+priv fn shown(line: str, p: Practice) -> str {
+    let out: Vec<str> = []
+    for w in words(line, p) { out.push(if w.hint is .Some(h) { h.clone() } else { w.text.clone() }) }
+    std.text.join(out, " ")
+}
+
+test "reads the title, headings, directions and speeches, with continuation lines" {
+    let s = parse(SAMPLE)
+    assert s.title == "Hamlet"
+    assert s.blocks[0] == Block.Heading { level: 2, text: "ACT I" }
+    assert s.blocks[2] == Block.Direction("(Enter BERNARDO and FRANCISCO)")
+    assert s.blocks[4] == Block.Speech {
+        speakers: ["FRANCISCO"],
+        lines: ["For this relief much thanks: 'tis bitter cold,", "And I am sick at heart.", "(Exit)"],
+    }
+}
+
+test "a speech starts at each speaker even without a blank line; shared lines name both" {
+    let s = parse(SAMPLE)
+    assert s.blocks[6] == Block.Speech { speakers: ["CORNELIUS", "VOLTIMAND"], lines: ["In that and all things will we show our duty."] }
+    assert s.blocks[7] == Block.Speech { speakers: ["BERNARDO"], lines: ["Have you had quiet guard?"] }
+}
+
+test "characters, most lines first, counting shared lines for each but not directions" {
+    let want: Vec<str> = ["BERNARDO", "FRANCISCO", "CORNELIUS", "VOLTIMAND"]
+    assert parse(SAMPLE).characters() == want
+}
+
+test "sections are scenes labeled with their act, and a span runs from one to the end of another" {
+    let s = parse(SAMPLE)
+    let sections = s.sections()
+    assert sections.len() == 3
+    assert sections[0].label == "ACT I · SCENE I"
+    assert sections[1].label == "ACT I · SCENE II"
+    assert sections[2].label == "ACT II · SCENE I"
+    assert s.span(sections, .Some(1), .Some(1)) == Span { from: 5, until: 10 }
+    assert s.span(sections, .None, .None) == Span { from: 0, until: s.blocks.len() }
+}
+
+test "a character's lines, in a span, and the cue before each" {
+    let s = parse(SAMPLE)
+    let sections = s.sections()
+    let all: Vec<u64> = [3, 7, 11]
+    let second: Vec<u64> = [7]
+    assert s.lines_of("BERNARDO", s.span(sections, .None, .None)) == all
+    assert s.lines_of("BERNARDO", s.span(sections, .Some(1), .Some(1))) == second
+    assert s.cue_before(7, "BERNARDO") == .Some(6)
+    assert s.cue_before(3, "BERNARDO") == .None
+}
+
+test "a script without headings still works" {
+    let s = parse("TAMMY: I'm bored. Your house is so boring.\n\nCHARLIE: We could play Monopoly?")
+    let want: Vec<str> = ["CHARLIE", "TAMMY"]
+    assert s.title == "Untitled"
+    assert s.characters() == want
+    assert s.sections().len() == 0
+}
+
+test "a script with no speeches or too much text is refused, saying why" {
+    let none = try { check_script("just some prose")?; "" } catch { Unusable { why } => why }
+    assert none.starts_with("No speeches found.")
+    let long = "A".repeat(MAX_SCRIPT_BYTES + 1)
+    let big = try { check_script(long)?; "" } catch { Unusable { why } => why }
+    assert big.contains("too long")
+}
+
+test "first letters keep the punctuation that carries the rhythm" {
+    assert shown("'Tis now struck twelve; get thee to bed, Francisco.", .FirstLetters) == "'T n s t; g t t b, F."
+}
+
+test "first words show each sentence's first word and hide the rest" {
+    let open: Vec<str> = []
+    for w in words("Not a mouse stirring. Well, good night!", .FirstWords) { if w.hint is .None { open.push(w.text.clone()) } }
+    let want: Vec<str> = ["Not", "Well,"]
+    assert open == want
+}
+
+test "blank lines hide every word; the whole script hides none; directions always show" {
+    for w in words("Who's there?", .Cues) { assert w.hint == .Some("") }
+    for w in words("Who's there?", .Full) { assert w.hint == .None }
+    for w in words("(Exit Ghost)", .FirstLetters) { assert w.hint == .None }
+}

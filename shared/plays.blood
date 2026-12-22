@@ -1,0 +1,34 @@
+/// The public-domain plays this app carries.
+namespace lines
+
+pub struct Play {
+    pub id: str,
+    pub title: str,
+}
+
+pub fn plays() -> Vec<Play> { [
+    Play { id: "hamlet", title: "Hamlet" },
+    Play { id: "macbeth", title: "Macbeth" },
+    Play { id: "romeo-and-juliet", title: "Romeo and Juliet" },
+    Play { id: "midsummer", title: "A Midsummer Night's Dream" },
+    Play { id: "much-ado", title: "Much Ado About Nothing" },
+    Play { id: "othello", title: "Othello" },
+    Play { id: "king-lear", title: "King Lear" },
+    Play { id: "julius-caesar", title: "Julius Caesar" },
+    Play { id: "taming-of-the-shrew", title: "The Taming of the Shrew" },
+    Play { id: "comedy-of-errors", title: "The Comedy of Errors" },
+    Play { id: "alls-well", title: "All's Well That Ends Well" },
+] }
+
+/// What the server and the browser say to each other about someone's own scripts.
+@derive(std.Json)
+pub struct MyScriptInfo { pub id: str, pub title: str, pub updatedAt: str }
+
+@derive(std.Json)
+pub struct MyScript { pub id: str, pub title: str, pub text: str, pub updatedAt: str }
+
+@derive(std.Json)
+pub struct SaveScript { pub text: str }
+
+@derive(std.Json)
+pub struct Saved { pub id: str, pub title: str, pub characters: u64 }

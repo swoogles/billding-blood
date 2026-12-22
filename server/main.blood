@@ -1,0 +1,56 @@
+namespace billding
+
+/// Why the server isn't running, and which step of starting it was on.
+priv struct NotStarted {
+    stage: str,
+    why: str,
+}
+
+priv fn stopped(stage: str, why: str) -> NotStarted { NotStarted { stage: "startup-$stage", why: why.clone() } }
+
+priv fn run() needs {
+    std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock,
+    std.sys.Random, std.sys.TlsRoots, std.sys.Signals
+} fails { NotStarted } {
+    let config = Config.from_env() catch { BadConfig { why } => fail stopped("config", why) }
+    let database = pg.Config.from_url(config.database_url) catch { e => fail stopped("database-url", "$e") }
+    let applied = migrate(database) catch { e => fail stopped("migrate", "$e") }
+    let assets = Assets.load(config.web_dir) catch { e => fail stopped("files", "WEB_DIR ${config.web_dir}: $e") }
+    if assets.files.lookup("/index.html") is .None { fail stopped("files", "WEB_DIR has no index.html; run ./build.sh first") }
+
+    // Signed in without a password: answer this machine only.
+    let addr = if config.dev_user is .Some(_) { http.LOOPBACK } else { http.ANY_ADDR }
+    let listener = http.listen_on(addr, config.port) catch { e => fail stopped("listen", "port ${config.port}: $e") }
+    defer { std.sys.Net.close(move listener) ?? () }
+    let signals = std.sys.Signals.open([std.sys.Signal.Term, std.sys.Signal.Int]) catch { e => fail stopped("signals", "$e") }
+    defer { std.sys.Signals.close(move signals) ?? () }
+    log("info", "startup", "serving http://lines.${config.base_domain}:${config.port}", "$applied migrations applied, ${assets.files.len()} files")
+
+    provide { Db.Postgres(database), Apps(config, assets) } {
+        let ended: Option<str> = try {
+            http.serve_on_signals(listener, signals, http.ServeOptions {}, |_ms: u64| -> http.TickAction { .Continue })?
+            .None
+        } catch {
+            std.sys.IoError { kind, path } => .Some("$path: $kind"),
+            http.RouteConflict.Duplicate { path, .. } => .Some("two routes claim $path"),
+            http.RouteConflict.AmbiguousParam { first_path, second_path, .. } => .Some("routes $first_path and $second_path name one part differently"),
+            _ => .Some("the routes conflict"),
+        }
+        if ended is .Some(why) { fail stopped("serve", why) }
+    }
+    log("info", "shutdown", "stopped", "")
+}
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemFs, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live,
+        std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, std.sys.SystemProcess, std.sys.Signals.Live
+    } {
+        let failed: Option<NotStarted> = try { run()?; .None } catch { e => .Some(e) }
+        if failed is .Some(f) {
+            log("error", f.stage, "could not start", f.why)
+            return 1
+        }
+        0
+    }
+}
