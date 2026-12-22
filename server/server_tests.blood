@@ -2,6 +2,7 @@ namespace billding
 
 test "hosts pick the app, whatever the case or port" {
     assert site_of(hostname_of("Lines.Localhost:8090"), "localhost") == .Lines
+    assert site_of("auth.example.com", "example.com") == .Auth
     assert site_of(hostname_of("www.example.com"), "example.com") == .Www
     assert site_of(hostname_of("lines.example.com.evil.com"), "example.com") == .Unknown
     assert site_of(hostname_of(""), "example.com") == .Unknown
@@ -40,7 +41,7 @@ test "half of a provider's credentials is a mistake" {
 
 test "a session opens only with its key and its purpose" {
     let key = std.bytes.of_str("one key")
-    let token = sealed(key, "session", Session { email: "a@b.c", until: 5 })
+    let token = sealed(key, "session", Session { email: "a@b.c", app: "lines", until: 5 })
     let kept = opened<Session>(key, "session", token)
     assert kept is .Some(s) && s.email == "a@b.c" && s.until == 5
     assert opened<Session>(key, "state", token) is .None
@@ -59,8 +60,35 @@ test "signing in only ever comes back to this site" {
 test "the provider is told where to come back, escaped" {
     let url = authorize_url(local(), .Google, OAuthClient { id: "g id", secret: "s" }, "a.b&c")
     assert url.contains("client_id=g%20id&")
-    assert url.contains("redirect_uri=http%3A%2F%2Flines.localhost%3A8090%2Fauth%2Fcallback%2Fgoogle&")
+    assert url.contains("redirect_uri=http%3A%2F%2Fauth.localhost%3A8090%2Fcallback%2Fgoogle&")
     assert url.contains("state=a.b%26c&")
+}
+
+test "a code signs in only the browser that asked, to the app it's for, in time" {
+    let ask = Ask { app: "lines", back: "/", nonce: "n", until: 100 }
+    let code = Code { email: "a@b.c", app: "lines", nonce: "n", until: 60 }
+    assert refusal("lines", ask, code, "n", 50) == ""
+    assert refusal("list", ask, code, "n", 50) != ""
+    assert refusal("lines", ask, code, "", 50) != ""
+    assert refusal("lines", ask, code, "other", 50) != ""
+    assert refusal("lines", ask, code, "n", 61) != ""
+    assert refusal("lines", ask, Code { email: "a@b.c", app: "lines", nonce: "m", until: 60 }, "n", 50) != ""
+    assert refusal("lines", Ask { app: "lines", back: "/", nonce: "", until: 100 }, code, "", 50) != ""
+}
+
+test "a sign-in goes on only in the browser that began it, in time" {
+    let p = Pending { ask: Ask { app: "lines", back: "/", nonce: "n", until: 100 }, nonce: "p", until: 100 }
+    assert pending_refusal(p, "p", 50) == ""
+    assert pending_refusal(p, "", 50) != ""
+    assert pending_refusal(p, "n", 50) != ""
+    assert pending_refusal(p, "p", 101) != ""
+}
+
+test "another website can't sign people out" {
+    assert from_elsewhere("cross-site", "example.com")
+    assert !from_elsewhere("same-site", "example.com")
+    assert !from_elsewhere("none", "example.com")
+    assert !from_elsewhere("cross-site", "localhost")
 }
 
 priv fn replying(url: str, status: u16, body: str) -> http.StubRoute {

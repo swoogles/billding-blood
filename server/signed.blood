@@ -1,0 +1,145 @@
+/// What sign-in is made of: values the server signs and later recognizes as its own, so nothing
+/// has to be stored and a restart signs no one out. They are signed, not encrypted: no secrets in them.
+namespace billding
+
+const SESSION_SECONDS: i64 = 2592000
+const PENDING_SECONDS: i64 = 600
+const CODE_SECONDS: i64 = 60
+
+/// Who is signed in to `app`, until when (seconds since 1970). The auth site's own is for "auth".
+@derive(std.Json)
+pub struct Session {
+    pub email: str,
+    pub app: str,
+    pub until: i64,
+}
+
+/// An app asking the auth site to sign someone in, and where in the app to come back to. `nonce` is
+/// also a cookie on the app, so only the browser that asked can finish. `app` is "" for someone who
+/// came to the auth site itself.
+@derive(std.Json)
+pub struct Ask {
+    pub app: str,
+    pub back: str,
+    pub nonce: str,
+    pub until: i64,
+}
+
+/// A sign-in under way on the auth site, carried through the provider. `nonce` is also a cookie
+/// there, so a link made elsewhere can't sign someone in to the link maker's account.
+@derive(std.Json)
+pub struct Pending {
+    pub ask: Ask,
+    pub nonce: str,
+    pub until: i64,
+}
+
+/// The auth site telling `app` that `email` signed in. It works only for the ask with this
+/// `nonce`, whose cookie goes when it's used, so a copied code is no use to anyone.
+@derive(std.Json)
+pub struct Code {
+    pub email: str,
+    pub app: str,
+    pub nonce: str,
+    pub until: i64,
+}
+
+/// `value` signed for `purpose`; signed for one purpose, it doesn't open as another.
+pub fn sealed<T: std.Json>(key: [u8], purpose: str, value: T) -> str {
+    let json = std.json.encode<T>(value)
+    http.Cookie.sign(key, "$purpose:$json")
+}
+
+pub fn opened<T: std.Json>(key: [u8], purpose: str, token: str) -> Option<T> {
+    let .Some(text) = http.Cookie.verify(key, token) else { return .None }
+    let prefix = "$purpose:"
+    if !text.starts_with(prefix) { return .None }
+    (try std.json.decode<T>(text[prefix.len()..].clone())).ok()
+}
+
+/// A path on this site to come back to; anything else, such as another site's address, is "/".
+pub fn safe_return(raw: str) -> str {
+    let bytes: [u8] = raw
+    if bytes.len == 0 || bytes.len > 500 || bytes[0] != 47 { return "/" }
+    if bytes.len > 1 && (bytes[1] == 47 || bytes[1] == 92) { return "/" }
+    for b in bytes { if b <= 32 || b >= 127 || b == 92 { return "/" } }
+    raw.clone()
+}
+
+pub fn seconds_now() -> i64 needs { std.sys.Clock } { std.i64.div_floor(std.sys.Clock.wall().ns, 1000000000) }
+
+pub fn site_url(config: Config, app: str) -> str {
+    if is_local(config.base_domain) { "http://$app.${config.base_domain}:${config.port}" } else { "https://$app.${config.base_domain}" }
+}
+
+/// Each cookie stays on the hostname that set it, so no app sees another's.
+priv fn cookie_name(config: Config, what: str) -> str {
+    if is_local(config.base_domain) { "bb_$what" } else { "__Host-bb_$what" }
+}
+
+pub fn cookie(config: Config, what: str, value: str, seconds: i64) -> str {
+    let options = http.CookieOptions { secure: !is_local(config.base_domain), max_age: .Some(seconds.to_u64()) }
+    http.Cookie.format(cookie_name(config, what), value, options) ?? ""
+}
+
+pub fn cookie_in(config: Config, req: http.Request, what: str) -> str {
+    http.Cookie.get(req.header("Cookie") ?? "", cookie_name(config, what)) ?? ""
+}
+
+pub fn session_cookie(config: Config, app: str, email: str) -> str needs { std.sys.Clock } {
+    let session = Session { email: email.clone(), app: app.clone(), until: seconds_now() + SESSION_SECONDS }
+    cookie(config, "session", sealed(config.signing_key, "session", session), SESSION_SECONDS)
+}
+
+/// The email signed in to `app` in this browser, if any.
+pub fn signed_in(config: Config, req: http.Request, app: str) -> Option<str> needs { std.sys.Clock } {
+    let .Some(s) = opened<Session>(config.signing_key, "session", cookie_in(config, req, "session")) else { return .None }
+    if s.app != app || s.until < seconds_now() { .None } else { .Some(s.email.clone()) }
+}
+
+pub fn encoded(s: str) -> str {
+    let out: str = ""
+    std.enc.push_percent(mut out, s, .Component)
+    out
+}
+
+pub fn query_of(req: http.Request) -> Vec<(str, str)> { http.Form.parse(std.text.from_utf8_lossy(req.query())) }
+
+pub fn asked(pairs: Vec<(str, str)>, name: str) -> str { http.Form.get_cloned(pairs, name) ?? "" }
+
+pub fn see(location: str) -> http.Response {
+    http.Response.status(303).with_header("Location", location).with_header("Cache-Control", "no-store")
+}
+
+/// Whether another website sent the browser here, by its `Sec-Fetch-Site` header. Browsers count
+/// lines.localhost and auth.localhost as unrelated sites, so on localhost this can't tell.
+pub fn from_elsewhere(fetch_site: str, base_domain: str) -> bool { fetch_site == "cross-site" && !is_local(base_domain) }
+
+pub fn new_nonce(stage: str) -> Option<str> needs { std.sys.Random, std.sys.Stdio } {
+    let fresh = std.Uuid.v4() catch {
+        e => {
+            log("error", stage, "no random id", "$e")
+            return .None
+        },
+    }
+    .Some(fresh.text())
+}
+
+pub fn page(status: u16, content: str) -> http.Response {
+    let html = """
+        <!doctype html><html lang="en"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in</title>
+        <style>
+        body { margin: 0; background: #f7f5f0; color: #26232e; font: 16px/1.5 system-ui, sans-serif }
+        main { max-width: 360px; margin: 0 auto; padding: 48px 20px }
+        h1 { font-size: 28px; margin: 0 0 8px }
+        a.go, button { box-sizing: border-box; display: block; width: 100%; margin: 12px 0; padding: 12px; font: 500 16px system-ui; text-align: center; text-decoration: none; background: #3b3366; color: #fff; border: 0; border-radius: 10px }
+        input { box-sizing: border-box; width: 100%; padding: 12px; font: 16px system-ui; border: 1px solid #8a8494; border-radius: 10px }
+        a { color: #3b3366 } .bad { color: #a3302b }
+        </style></head><body><main>$content</main></body></html>
+        """
+    http.Response.text(status, html)
+        .with_content_type("text/html; charset=utf-8")
+        .with_header("Cache-Control", "no-store")
+        .with_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+}

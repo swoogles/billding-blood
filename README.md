@@ -14,7 +14,8 @@ An experiment: billding-software's "Learn your lines", rewritten in [Blood](http
     ./build.sh
     DATABASE_URL="postgres://$USER@127.0.0.1:5432/billding_blood?sslmode=disable" AUTH_DEV_LOGIN=true ./out/billding
 
-Then open http://lines.localhost:8090 and sign in as any email. `blood test` runs the tests.
+Then open http://lines.localhost:8090 and sign in as any email. Signing in happens at auth.localhost:8090,
+for every app, as in the Scala version. `blood test` runs the tests.
 
 `./linux.sh` builds for Linux x86_64, which Fly runs; `./linux.sh aarch64` for ARM. It needs Rust's
 toolchain, and Docker with an x86_64 image to take the C library from. DEPLOY.md has the steps for Fly.
@@ -31,7 +32,7 @@ toolchain, and Docker with an x86_64 image to take the C library from. DEPLOY.md
 ## Not done
 
 - Signing in by emailed link, which the Scala apps have.
-- Signing out ends the session in that browser only. A copied cookie works until it expires, 30 days on.
+- Signing out covers that app and the sign-in site, not other apps already signed in to. A copied cookie works until it expires, 30 days on.
 - Offline use and installing to the home screen, which the Scala app has.
 - Script text is drawn on a canvas, so screen readers get the buttons but not the script, and it
   can't be selected or searched.

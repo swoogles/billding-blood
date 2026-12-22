@@ -436,7 +436,7 @@ pub fn update(mut m: Model, msg: Msg) {
         },
         .Add => m.ask(Request { op: "paste" }),
         .SignIn => m.ask(Request { op: "leave", path: "/auth/signin?return=%2F" }),
-        .SignOut => m.ask(Request { op: "fetch", key: "signed-out", method: "POST", path: "/auth/logout" }),
+        .SignOut => m.ask(Request { op: "leave", path: "/auth/logout" }),
         .AskDelete(i) => m.deleting = .Some(i),
         .KeepIt => m.deleting = .None,
         .Delete(i) => {
@@ -512,15 +512,6 @@ pub fn Model.answered(mut m: Model, a: Answer) {
     } else if a.key == "me" {
         let me: Option<lines.Me> = if good { (try std.json.decode<lines.Me>(a.body)).ok() } else { .None }
         m.who = if me is .Some(x) { x.email.clone() } else { "" }
-    } else if a.key == "signed-out" {
-        if good {
-            m.mine = []
-            m.who = ""
-            m.mine_state = .SignedOut
-        } else {
-            m.trouble = reason(a)
-        }
-        m.lay_out()
     } else if a.key == "deleted" {
         m.trouble = if good { "" } else { reason(a) }
         m.ask(Request { op: "fetch", key: "mine", method: "GET", path: "/api/mine" })

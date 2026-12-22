@@ -11,14 +11,17 @@ const MINE_GET: u32 = 7
 const MINE_UPDATE: u32 = 8
 const MINE_DELETE: u32 = 9
 const ME: u32 = 10
-const SIGN_IN_PAGE: u32 = 11
-const SIGN_IN_START: u32 = 12
-const SIGN_IN_FINISH: u32 = 13
-const SIGN_IN_DEV: u32 = 14
-const SIGN_OUT: u32 = 15
+const APP_SIGN_IN: u32 = 11
+const APP_CALLBACK: u32 = 12
+const APP_LOG_OUT: u32 = 13
+const LOGIN: u32 = 14
+const PROVIDER_START: u32 = 15
+const PROVIDER_CALLBACK: u32 = 16
+const DEV_LOGIN: u32 = 17
+const AUTH_LOG_OUT: u32 = 18
 
 @derive(Copy, Eq, Show)
-pub enum Site { Lines, Www, Unknown }
+pub enum Site { Auth, Lines, Www, Unknown }
 
 /// The hostname without its port, lower-cased.
 pub fn hostname_of(host: str) -> str {
@@ -27,8 +30,11 @@ pub fn hostname_of(host: str) -> str {
 }
 
 pub fn site_of(hostname: str, base_domain: str) -> Site {
-    if hostname == "lines.$base_domain" { .Lines } else if hostname == "www.$base_domain" { .Www } else { .Unknown }
+    if hostname == "auth.$base_domain" { .Auth } else if hostname == "lines.$base_domain" { .Lines } else if hostname == "www.$base_domain" { .Www } else { .Unknown }
 }
+
+/// Whether `name` is an app people sign in to.
+pub fn is_app(name: str) -> bool { name == "lines" }
 
 /// Where someone's browser reaches `base_domain`, for redirects.
 pub fn home_url(config: Config) -> str {
@@ -45,11 +51,14 @@ pub layer Apps(config: Config, assets: Assets): http.App needs { Db, http.Client
         b.add(.Put, "/api/mine/{id}", MINE_UPDATE)?
         b.add(.Delete, "/api/mine/{id}", MINE_DELETE)?
         b.add(.Get, "/api/me", ME)?
-        b.add(.Get, SIGN_IN, SIGN_IN_PAGE)?
-        b.add(.Get, "/auth/start/{provider}", SIGN_IN_START)?
-        b.add(.Get, "/auth/callback/{provider}", SIGN_IN_FINISH)?
-        b.add(.Post, "/auth/dev", SIGN_IN_DEV)?
-        b.add(.Post, "/auth/logout", SIGN_OUT)?
+        b.add(.Get, SIGN_IN, APP_SIGN_IN)?
+        b.add(.Get, CALLBACK, APP_CALLBACK)?
+        b.add(.Get, LOG_OUT, APP_LOG_OUT)?
+        b.add(.Get, "/login", LOGIN)?
+        b.add(.Get, "/login/{provider}", PROVIDER_START)?
+        b.add(.Get, "/callback/{provider}", PROVIDER_CALLBACK)?
+        b.add(.Post, "/dev-login", DEV_LOGIN)?
+        b.add(.Get, "/logout", AUTH_LOG_OUT)?
         b.add(.Get, "/{name}", FILE)?
         b.add(.Get, "/{name}/{file}", NESTED_FILE)?
     }
@@ -59,6 +68,7 @@ pub layer Apps(config: Config, assets: Assets): http.App needs { Db, http.Client
         if route == HEALTH { return http.Response.text(200, "ok") }
         let hostname = hostname_of(req.header("Host") ?? "")
         match site_of(hostname, config.base_domain) {
+            .Auth => auth_app(config, req, route),
             .Lines => lines_app(config, assets, req, route),
             .Www => http.Response.status(302).with_header("Location", home_url(config)),
             .Unknown => {
@@ -67,6 +77,20 @@ pub layer Apps(config: Config, assets: Assets): http.App needs { Db, http.Client
             },
         }
     }
+}
+
+priv fn auth_app(config: Config, req: http.Request, route: u32) -> http.Response
+    needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+{
+    if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
+    let first = req.param(0) ?? ""
+    if route == PAGE { auth_home(config, req) }
+    else if route == LOGIN { login(config, req) }
+    else if route == PROVIDER_START { begin_provider(config, req, first) }
+    else if route == PROVIDER_CALLBACK { finish_provider(config, req, first) }
+    else if route == DEV_LOGIN { dev_login(config, req) }
+    else if route == AUTH_LOG_OUT { auth_logout(config, req) }
+    else { http.Response.status(404) }
 }
 
 priv fn lines_app(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response
@@ -79,13 +103,12 @@ priv fn lines_app(config: Config, assets: Assets, req: http.Request, route: u32)
     if route == NESTED_FILE { return assets.answer("/$first/${req.param(1) ?? ""}", takes_gzip) }
     if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
 
-    if route == SIGN_IN_PAGE { return show_sign_in(config, req) }
-    if route == SIGN_IN_START { return begin_sign_in(config, req, first) }
-    if route == SIGN_IN_FINISH { return finish_sign_in(config, req, first) }
-    if route == SIGN_IN_DEV { return dev_sign_in(config, req) }
-    if route == SIGN_OUT { return sign_out(config) }
+    if route == APP_SIGN_IN { return begin_ask(config, req, "lines") }
+    if route == APP_CALLBACK { return finish_ask(config, req, "lines") }
+    if route == APP_LOG_OUT { return leave(config, req, "lines") }
+    if route >= LOGIN { return http.Response.status(404) }
 
-    let .Some(owner) = signed_in(config, req) else { return http.Response.text(401, "Sign in to keep your own scripts.") }
+    let .Some(owner) = signed_in(config, req, "lines") else { return http.Response.text(401, "Sign in to keep your own scripts.") }
     if route == ME { return http.Response.json(200, lines.Me { email: owner.clone() }) }
     if route == MINE_LIST { list_scripts(owner) }
     else if route == MINE_CREATE { save_script(owner, .None, req) }
