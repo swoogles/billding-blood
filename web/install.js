@@ -73,13 +73,15 @@ export function installed(mayLose) {
   }
   for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { touchedAt = Date.now() }, true)
 
-  let had = !!workers.controller
+  let ours = workers.controller
   workers.addEventListener('controllerchange', () => {
     if (applying) { location.reload(); return }
-    if (had) { behind = true; ready() }
-    had = true
+    // The one that just let this page in can say so again.
+    if (ours && workers.controller !== ours) { behind = true; ready() }
+    ours = workers.controller
   })
-  const watch = () => reg.installing?.addEventListener('statechange', ready)
+  // The first one to be installed isn't an update, though Safari can say it's waiting after it has taken over.
+  const watch = () => { if (reg.active) reg.installing?.addEventListener('statechange', ready) }
   workers.register('/sw.js', { updateViaCache: 'none' }).then(r => {
     reg = r
     reg.addEventListener('updatefound', watch)
