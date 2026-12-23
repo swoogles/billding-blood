@@ -1,0 +1,6 @@
+/// CB Buses: the Gunnison Valley RTA's timetable, and trips made of its rides.
+Package {
+    name: "bus"
+    deps: [Dep { name: "txt" }]
+    caps: []
+}

@@ -1,0 +1,260 @@
+/// CB Buses: planning a trip from the timetable, which is all on the device. Nothing here asks the server.
+namespace client
+
+@derive(Copy)
+pub enum BusMsg {
+    /// Picks a stop: where from, then where to.
+    Stop(u64),
+    Star(u64),
+    ChangeStart,
+    Here,
+    /// Another ride: from where the trip ends, back to where it began, or from anywhere.
+    GoOn, GoBack, NewRide,
+    Cancel,
+    /// For one ride of the trip, by place: the bus before or after, every bus, and taking it out.
+    Sooner(u64), Later(u64),
+    Times(u64),
+    Remove(u64),
+    /// One of every bus, for the ride being changed.
+    Take(u64),
+    Now,
+    Save, Share, Clear,
+    Undo,
+    Open(u64),
+    Drop(u64),
+}
+
+@derive(Copy, Eq, Show)
+pub enum BusScreen { Trip, Pick, Times }
+
+/// A trip kept under a name, as [[bus.written]].
+@derive(std.Json)
+pub struct SavedTrip {
+    pub name: str,
+    pub trip: str,
+}
+
+pub struct Bus {
+    pub trip: Vec<bus.Ride> = [],
+    /// The trip before the last change, to go back to.
+    pub before: Option<Vec<bus.Ride>> = .None,
+    pub screen: BusScreen = BusScreen.Pick,
+    pub from: Option<u64> = .None,
+    /// The ride whose times are showing.
+    pub changing: u64 = 0,
+    /// Whether to scroll to its bus once they're drawn.
+    pub finding: bool = false,
+    pub saved: Vec<SavedTrip> = [],
+    pub starred: Vec<u64> = [],
+    pub recent: Vec<u64> = [],
+    /// Something to say, above the stops or the trip.
+    pub note: str = "",
+}
+
+/// The minute of the buses' day it is.
+pub fn Model.bus_now(m: Model) -> u64 {
+    if txt.mountain(m.page.now) is .Some(at) { bus.minute_of(at.time.hour.to_u64(), at.time.minute.to_u64()) } else { 0 }
+}
+
+/// Makes `trip` the one on screen, here and in the address, so a link to the page is a link to the trip.
+priv fn Model.take_trip(mut m: Model, move trip: Vec<bus.Ride>) {
+    let place = std.json.encode(BusPlace { trip: bus.written(trip) })
+    m.page.put_in_address(false, place)
+    m.page.keep("trip", bus.written(trip))
+    m.bus.trip = move trip
+    m.bus.note = ""
+    m.bus.from = .None
+    m.bus.screen = if m.bus.trip.is_empty() { .Pick } else { .Trip }
+    m.page.scroll_to_top()
+}
+
+/// The same, for something that can be undone.
+priv fn Model.change_trip(mut m: Model, move trip: Vec<bus.Ride>) {
+    m.bus.before = .Some(m.bus.trip.clone())
+    m.take_trip(move trip)
+}
+
+@derive(std.Json)
+priv struct BusPlace { trip: str = "" }
+
+priv fn Model.keep_stops(mut m: Model) {
+    let starred = std.json.encode(m.bus.starred)
+    let recent = std.json.encode(m.bus.recent)
+    m.page.keep("starred", starred)
+    m.page.keep("recent", recent)
+}
+
+priv fn Model.keep_saved(mut m: Model) {
+    let body = std.json.encode(m.bus.saved)
+    m.page.keep("saved", body)
+}
+
+/// Picks where the next ride starts.
+priv fn Model.pick_from(mut m: Model, from: Option<u64>) {
+    m.bus.screen = .Pick
+    m.bus.from = from
+    m.bus.note = ""
+    m.page.scroll_to_top()
+}
+
+/// Adds the first bus between two stops once the trip so far is over.
+priv fn Model.add_ride(mut m: Model, from: u64, to: u64) {
+    let after = bus.free_at(m.bus.trip, m.bus_now())
+    let late = false
+    let ride = bus.next_ride(from, to, after)
+    if ride is .None {
+        // None left today: then the first one tomorrow, which the trip says.
+        ride = bus.next_ride(from, to, 0)
+        late = true
+    }
+    let .Some(r) = ride else { m.bus.note = "No bus goes from ${bus.name_of(from)} to ${bus.name_of(to)} without changing."; return }
+    if late && !m.bus.trip.is_empty() { m.bus.note = "No bus goes from ${bus.name_of(from)} to ${bus.name_of(to)} after ${bus.clock(after)}."; return }
+    for s in [to, from] {
+        let recent: Vec<u64> = [s]
+        for old in m.bus.recent { if old != s && recent.len() < 4 { recent.push(old) } }
+        m.bus.recent = move recent
+    }
+    m.keep_stops()
+    let trip = m.bus.trip.clone()
+    trip.push(r)
+    m.change_trip(move trip)
+}
+
+priv fn Model.take_stop(mut m: Model, id: u64) {
+    m.page.show_bar(.Hidden, "", "")
+    if m.bus.from is .Some(from) {
+        if from == id { m.bus.from = .None } else { m.add_ride(from, id) }
+    } else {
+        m.bus.from = .Some(id)
+        m.bus.note = ""
+        m.page.scroll_to_top()
+    }
+}
+
+/// Puts `ride` in place of ride `i`.
+priv fn Model.replace_ride(mut m: Model, i: u64, ride: Option<bus.Ride>) {
+    let .Some(r) = ride else { return }
+    let trip = m.bus.trip.clone()
+    trip[i] = r
+    m.change_trip(move trip)
+}
+
+pub fn update_bus(mut m: Model, msg: BusMsg) {
+    let count = m.bus.trip.len()
+    match msg {
+        .Stop(id) => m.take_stop(id),
+        .Star(id) => {
+            let kept: Vec<u64> = []
+            for s in m.bus.starred { if s != id { kept.push(s) } }
+            if kept.len() == m.bus.starred.len() { kept.push(id) }
+            m.bus.starred = move kept
+            m.keep_stops()
+        },
+        .ChangeStart => m.pick_from(.None),
+        .Here => { m.bus.note = "Finding the nearest stop…"; m.page.locate("here") },
+        .GoOn => { if count > 0 { let end = m.bus.trip[count - 1].to; m.pick_from(.Some(end)) } },
+        .GoBack => { if count > 0 { let from = m.bus.trip[count - 1].to; let to = m.bus.trip[0].from; m.add_ride(from, to) } },
+        .NewRide => m.pick_from(.None),
+        .Cancel => { m.bus.screen = .Trip; m.bus.note = "" },
+        .Sooner(i) => { if i < count { let r = m.bus.trip[i].beside(false); m.replace_ride(i, r) } },
+        .Later(i) => { if i < count { let r = m.bus.trip[i].beside(true); m.replace_ride(i, r) } },
+        .Times(i) => { if i < count { m.bus.changing = i; m.bus.screen = .Times; m.bus.finding = true; m.page.scroll_to_top() } },
+        .Take(leaves) => {
+            let i = m.bus.changing
+            if i >= count { return }
+            let r = bus.next_ride(m.bus.trip[i].from, m.bus.trip[i].to, leaves - 1)
+            m.replace_ride(i, r)
+        },
+        .Remove(i) => {
+            let trip: Vec<bus.Ride> = []
+            for n in 0..count { if n != i { trip.push(m.bus.trip[n]) } }
+            m.change_trip(move trip)
+        },
+        .Clear => m.change_trip([]),
+        .Now => {
+            let now = m.bus_now()
+            if bus.from_now(m.bus.trip, now) is .Some(trip) { m.change_trip(trip.clone()) } else { m.bus.note = "This trip no longer fits in today." }
+        },
+        .Undo => { if m.bus.before is .Some(trip) { let was = trip.clone(); m.bus.before = .None; m.take_trip(move was) } },
+        .Save => {
+            if count == 0 { return }
+            m.page.show_form(kit.Form { id: "save ${bus.written(m.bus.trip)}", title: "Save this trip", ok: "Save", fields: [kit.Field { label: "Name", value: m.bus.trip[0].name(), kind: "text" }] })
+        },
+        .Share => { let trip = bus.written(m.bus.trip); m.page.share("/?trip=$trip", "A bus trip") },
+        .Open(i) => {
+            if i >= m.bus.saved.len() { return }
+            if bus.read_trip(m.bus.saved[i].trip) is .Some(trip) {
+                m.page.show_bar(.Hidden, "", "")
+                m.change_trip(trip.clone())
+            } else { m.bus.note = "The timetable has changed since that trip was saved." }
+        },
+        .Drop(i) => {
+            let kept: Vec<SavedTrip> = []
+            for n in 0..m.bus.saved.len() { if n != i { kept.push(m.bus.saved[n].clone()) } }
+            m.bus.saved = move kept
+            m.keep_saved()
+        },
+    }
+    m.lay_out_bus()
+}
+
+/// The nearest stop becomes where the ride starts, unless someone has picked one meanwhile.
+priv fn Model.take_spot(mut m: Model, a: kit.Answer) {
+    if m.bus.screen != .Pick || m.bus.from is .Some(_) { return }
+    let .Some(spot) = (try std.json.decode<kit.Spot>(a.body)).ok() else {
+        m.bus.note = if a.status == 403 { "This device won't say where it is. Allow it in your browser's settings, or pick a stop." } else { "Couldn't find where you are. Pick a stop." }
+        return
+    }
+    let (stop, away) = bus.nearest(spot.latitude, spot.longitude)
+    if away > 60_000 { m.bus.note = "The nearest stop is ${bus.far(away)} away. Pick a stop."; return }
+    m.page.show_bar(.Hidden, "", "")
+    m.bus.from = .Some(stop)
+    m.bus.note = "${bus.name_of(stop)} is nearest: ${bus.far(away)} away in a straight line."
+    m.page.scroll_to_top()
+}
+
+/// What the page says, for CB Buses.
+pub fn bus_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(text) => {
+            let place = std.json.decode<BusPlace>(text) catch { _ => return false }
+            let first = m.page.stage == .Loading
+            m.page.stage = .Ready
+            if first { for key in ["saved", "starred", "recent"] { m.page.recall(key) } }
+            if bus.read_trip(place.trip) is .Some(trip) { m.take_trip(trip.clone()) }
+            else if !place.trip.is_empty() { m.take_trip([]); m.bus.note = "That trip isn't in this winter's timetable." }
+            else if first { m.page.recall("trip") }
+        },
+        .Remembered(a) => {
+            if !a.is_good() { return true }
+            if a.key == "trip" { if m.bus.trip.is_empty() && bus.read_trip(a.body) is .Some(trip) { m.take_trip(trip.clone()) } }
+            else if a.key == "saved" { m.bus.saved = std.json.decode<Vec<SavedTrip>>(a.body) ?? [] }
+            else if a.key == "starred" { m.bus.starred = real_stops(std.json.decode<Vec<u64>>(a.body) ?? []) }
+            else if a.key == "recent" { m.bus.recent = real_stops(std.json.decode<Vec<u64>>(a.body) ?? []) }
+        },
+        .Answered(a) => { if a.key == "here" { m.take_spot(a) } },
+        .Filled(f) => {
+            if !f.id.starts_with("save ") || f.values.is_empty() { return true }
+            let name = f.values[0].trim().clone()
+            if name.is_empty() { name = "Trip" }
+            let kept: Vec<SavedTrip> = [SavedTrip { name: name.clone(), trip: f.id[5..].clone() }]
+            for s in m.bus.saved { if s.name != name { kept.push(s.clone()) } }
+            m.bus.saved = move kept
+            m.keep_saved()
+            m.page.say("Saved on this device")
+        },
+        .Typed(_) => m.page.scroll_to_top(),
+        .Look { .. } | .Key(_) | .Added(_) | .NewsOver | .Changed => return true,
+        _ => return false,
+    }
+    m.lay_out_bus()
+    true
+}
+
+/// What was kept may be from another version of this.
+priv fn real_stops(ids: Vec<u64>) -> Vec<u64> {
+    let known = bus.stops_in_order()
+    let out: Vec<u64> = []
+    for id in ids { if known.contains(id) { out.push(id) } }
+    out
+}

@@ -1,0 +1,61 @@
+namespace bus
+
+const REC: u64 = 18
+const MOUNTAIN: u64 = 1
+const SAFEWAY: u64 = 6
+const WALMART: u64 = 10
+
+fn got(r: Option<Ride>) -> Ride { r ?? Ride { from: 0, to: 0, leaves: 0, arrives: 0 } }
+
+test "the first bus up and the last ones down" {
+    let up = rides(REC, MOUNTAIN)
+    assert up.len() == 41
+    assert up[0].times() == "5:21 AM → 6:27 AM"
+    let down = rides(MOUNTAIN, REC)
+    assert down.len() == 41
+    // The last gets in after midnight, which is still the same day of buses.
+    assert down[40].times() == "11:30 PM → 12:16 AM"
+    assert minute_of(0, 10) == 1450
+}
+
+test "only the last few go down to Spencer, and nobody goes nowhere" {
+    assert rides(MOUNTAIN, WALMART).len() == 4
+    assert rides(REC, REC).is_empty()
+    assert rides(0, 2).is_empty()
+}
+
+test "the 4-way is one place, whichever way the bus goes" {
+    assert !rides(REC, FOUR_WAY).is_empty() && !rides(FOUR_WAY, REC).is_empty()
+}
+
+test "the next bus leaves after now" {
+    assert got(next_ride(REC, MOUNTAIN, 321)).leaves == 351
+    assert next_ride(REC, MOUNTAIN, 1439) is .None
+}
+
+test "a trip started over keeps its stops and how long is spent at each" {
+    let up = got(next_ride(REC, MOUNTAIN, 480))
+    let trip: Vec<Ride> = [up, got(next_ride(MOUNTAIN, REC, up.arrives + 120))]
+    let again: Vec<Ride> = from_now(trip, 600) ?? []
+    assert again[0].leaves == 601
+    assert stay(again, 1) >= stay(trip, 1)
+    assert from_now(trip, 1300) is .None
+}
+
+test "a trip can be written down and read again, unless a bus has gone from the timetable" {
+    let trip: Vec<Ride> = [got(next_ride(REC, SAFEWAY, 480)), got(next_ride(SAFEWAY, MOUNTAIN, 600))]
+    let read: Vec<Ride> = read_trip(written(trip)) ?? []
+    assert read == trip
+    assert read_trip("18.1.322") is .None
+    assert read_trip("18.99.321") is .None
+    assert read_trip("x") is .None
+}
+
+test "stops are found by landmark and town, and by where someone is" {
+    assert found_stops("walmart") == [WALMART]
+    assert found_stops("crested mt") == [MOUNTAIN]
+    assert found_stops("").len() == 18
+    let (stop, away) = nearest(38.5554, -106.9246)
+    assert stop == REC && away < 20
+    assert far(2450) == "2.4 km"
+}

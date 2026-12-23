@@ -13,6 +13,7 @@ priv const WIDEST: f32 = 720.0
 /// - form (show the [[Form]] in `body`), bar (the box for adding things, or for searching), typed (put `body` in that box)
 /// - visit (another of these apps, `key`, at `path` in it)
 /// - share (a link in `path`, with `body` saying what it is), open (`path`, in a tab of its own)
+/// - locate (where this device is)
 /// - awake (keep the screen on when `method` is "on")
 /// - listen (hear about changes at `path`), news (say `body` for a few seconds), soon (say to look again shortly)
 /// - anything else, which the app's own script in web/apps carries out
@@ -85,6 +86,14 @@ pub struct Filled {
     pub values: Vec<str>,
 }
 
+/// Where a device is, within `accuracy` meters.
+@derive(std.Json)
+pub struct Spot {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub accuracy: f64,
+}
+
 /// Who is signed in.
 @derive(std.Json)
 pub struct Me { pub email: str }
@@ -117,6 +126,8 @@ pub enum Event {
     Changed,
     NewsOver,
     Key(str),
+    /// The time is now what [[Page.now]] says, every 15 seconds while the page is seen.
+    Tick,
     /// Everything needs placing again.
     Resized,
     /// Already dealt with.
@@ -290,6 +301,9 @@ pub fn Page.put_in_address(mut p: Page, push: bool, place: str) {
 /// Hears about changes at `path`, or stops when it's "".
 pub fn Page.listen(mut p: Page, path: str) { p.ask(Request { op: "listen", path: path.clone() }) }
 
+/// Asks where this device is. It answers `key` with a [[Spot]] as JSON, or 403 when it may not say and 0 when it can't.
+pub fn Page.locate(mut p: Page, key: str) { p.ask(Request { op: "locate", key: key.clone() }) }
+
 pub fn Page.say(mut p: Page, news: str) { p.ask(Request { op: "news", body: news.clone() }) }
 
 /// Shows the box for adding things or searching, or hides it. `label` says what it's for, and `hint` is in it while it's empty.
@@ -423,7 +437,7 @@ pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
         .Resized
     } else if kind == 17 {
         p.now = text.clone()
-        .Nothing
+        .Tick
     } else if kind == 18 {
         p.layout = text.clone()
         p.scroll_to_top()

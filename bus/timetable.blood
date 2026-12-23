@@ -1,0 +1,67 @@
+/// Winter 2026-27, as the Scala version has it (its models.scala). Times are minutes after midnight in Mountain
+/// time, and go past 1440 for a bus still running after midnight.
+namespace bus
+
+/// Somewhere to get on or off. The two ids for the 4-way are its two sides: people pick `FOUR_WAY`.
+pub struct Stop {
+    pub id: u64,
+    pub name: str,
+    pub also: str,
+    pub town: str,
+    /// Where it is, on each side of the road: from the RTA's own stops.txt, Dec 2026.
+    pub at: Vec<(f64, f64)>,
+}
+
+pub const FOUR_WAY: u64 = 2
+priv const FOUR_WAY_UPHILL: u64 = 0
+
+/// By id.
+pub fn stops() -> Vec<Stop> {
+    [
+        Stop { id: 0, name: "4-way", also: "", town: "Crested Butte", at: [(38.870348, -106.980907)] },
+        Stop { id: 1, name: "Mountaineer Square", also: "CBMR", town: "Mt. Crested Butte", at: [(38.900704, -106.966849)] },
+        Stop { id: 2, name: "4-way", also: "", town: "Crested Butte", at: [(38.869213, -106.981294)] },
+        Stop { id: 3, name: "Community Schools", also: "Gunnison", town: "Gunnison", at: [(38.550506, -106.936249)] },
+        Stop { id: 4, name: "Gunnison Library", also: "", town: "Gunnison", at: [(38.555314, -106.935922)] },
+        Stop { id: 5, name: "Eleventh & Virginia", also: "", town: "Gunnison", at: [(38.545427, -106.935419)] },
+        Stop { id: 6, name: "Safeway", also: "Pine & Highway 50", town: "Gunnison", at: [(38.544234, -106.929662)] },
+        Stop { id: 7, name: "Teller & Highway 50", also: "", town: "Gunnison", at: [(38.54487, -106.92164)] },
+        Stop { id: 8, name: "Western", also: "Colorado & Ohio", town: "Gunnison", at: [(38.547835, -106.922911)] },
+        Stop { id: 9, name: "Denver & Highway 135", also: "City Market", town: "Gunnison", at: [(38.55189, -106.926714)] },
+        Stop { id: 10, name: "Spencer & Highway 135", also: "Walmart", town: "Gunnison", at: [(38.555567, -106.926677)] },
+        Stop { id: 11, name: "Tall Texan", also: "Flag Stop", town: "Along the valley", at: [(38.579013, -106.922468), (38.578748, -106.922119)] },
+        Stop { id: 12, name: "Ohio Creek", also: "Flag Stop", town: "Along the valley", at: [(38.591506, -106.918066), (38.591333, -106.917784)] },
+        Stop { id: 13, name: "Almont", also: "Flag Stop", town: "Along the valley", at: [(38.665385, -106.846302), (38.665671, -106.845829)] },
+        Stop { id: 14, name: "CB South", also: "Red Mtn Park", town: "Along the valley", at: [(38.812548, -106.887951)] },
+        Stop { id: 15, name: "Riverland", also: "Flag Stop", town: "Along the valley", at: [(38.847177, -106.946306), (38.847277, -106.946054)] },
+        Stop { id: 16, name: "Brush Creek", also: "Flag Stop", town: "Along the valley", at: [(38.850844, -106.951652), (38.851057, -106.951454)] },
+        Stop { id: 17, name: "Riverbend", also: "Flag Stop", town: "Crested Butte", at: [(38.854735, -106.959457), (38.855133, -106.959622)] },
+        Stop { id: 18, name: "Rec Center", also: "", town: "Gunnison", at: [(38.55536, -106.924614)] },
+    ]
+}
+
+/// The stops to pick from, from the mountain down.
+pub fn stops_in_order() -> Vec<u64> { [1, 2, 17, 16, 15, 14, 13, 12, 11, 18, 4, 3, 5, 6, 7, 8, 9, 10] }
+
+/// Where a bus is how many minutes after it starts.
+priv fn northbound() -> Vec<(u64, u64)> { [(18, 0), (4, 3), (3, 4), (5, 6), (6, 8), (7, 11), (8, 13), (9, 17), (10, 19), (11, 21), (12, 22), (13, 29), (14, 45), (15, 51), (16, 52), (17, 53), (0, 58), (1, 66)] }
+
+priv fn southbound() -> Vec<(u64, u64)> { [(1, 0), (2, 8), (17, 10), (16, 11), (15, 12), (14, 20), (13, 34), (12, 42), (11, 43), (18, 46), (4, 49), (3, 50), (5, 52), (6, 54), (7, 57), (8, 59), (9, 62), (10, 64)] }
+
+/// When buses leave the Rec Center.
+priv const NORTH: [u64; 41] = [
+    321, 351, 381, 396, 411, 426, 446, 476, 506, 521, 536, 551, 571, 601, 631, 661,
+    696, 726, 756, 771, 801, 821, 851, 866, 896, 911, 926, 946, 976, 991, 1021, 1051,
+    1081, 1116, 1146, 1176, 1206, 1241, 1271, 1301, 1331,
+]
+
+/// When they leave Mountaineer Square.
+priv const SOUTH: [u64; 41] = [
+    400, 430, 460, 475, 490, 505, 525, 555, 585, 600, 615, 630, 650, 680, 710, 740,
+    775, 805, 835, 850, 880, 900, 930, 945, 975, 990, 1005, 1025, 1055, 1070, 1100, 1130,
+    1160, 1195, 1225, 1255, 1285, 1320, 1350, 1380, 1410,
+]
+
+/// From here on, southbound buses finish at Spencer & Highway 135. Earlier ones turn north before it.
+priv const LAST_FEW: u64 = 1320
+priv const SPENCER: u64 = 10

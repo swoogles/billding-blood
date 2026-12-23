@@ -1,9 +1,10 @@
 # billding-blood
 
-An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts and School, rewritten in [Blood](https://github.com/anomalyco/blood)
+An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts, School and CB Buses, rewritten in [Blood](https://github.com/anomalyco/blood)
 0.0.19, server and browser, to compare with the Scala version. It runs on Fly as `billding-blood`, beside it and on the same database:
 https://lines.blood.billdingsoftware.com, https://list.family.blood.billdingsoftware.com, https://sayings.blood.billdingsoftware.com,
-https://feasts.family.blood.billdingsoftware.com and https://school.family.blood.billdingsoftware.com.
+https://feasts.family.blood.billdingsoftware.com, https://school.family.blood.billdingsoftware.com and
+https://bus.blood.billdingsoftware.com.
 
 Shared by every app:
 
@@ -19,7 +20,7 @@ Shared by every app:
 
 One app's own:
 
-- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`: its rules, used by the server and the browser
+- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`: its rules, used by the server and the browser
 - `client/<app>.blood` and `<app>_view.blood`: what it knows, and what's on its screens (School is small enough for one file)
 - `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`: its routes and tables
 - `web/apps/<app>/`: its name, icons, and anything only its page does
@@ -147,7 +148,8 @@ play works, and your own scripts that were opened there; adding and deleting scr
 if the page was closed meanwhile. A strip at the top says how many are waiting. A change the server refuses is
 dropped and said, and the list loads again. In Sayings, everything reads offline, and writing one down or deleting one
 waits the same way; families, kids, invites and sharing need a connection. In Feasts, everything works offline, and saving a
-recipe or adding one to Groceries waits the same way. School's lunches read offline, but not the PDFs.
+recipe or adding one to Groceries waits the same way. School's lunches read offline, but not the PDFs. CB Buses never needs a connection: the timetable
+is in the app, and trips stay on the device.
 
 - Lists that were never opened on the device can't be shown, only their names.
 - Ids are made on the page, so sending a change twice is harmless. A piece added offline may join an item someone
@@ -186,6 +188,8 @@ in its environment.
 
 - In Feasts: reading a recipe from a link or photo, deleting a recipe, and choosing which ingredients a step uses.
 - In School: reading a new month's menu, which the Scala app does; it shows here once it has.
+- In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
+  `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
 - In Lists: the "someone's shopping" notification, adding from Siri,
   and where stores are.
 - In Sayings: a saying that is only a photo can be read here but not written. Photos aren't kept on the device, and ones

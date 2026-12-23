@@ -1,0 +1,138 @@
+/// What CB Buses has on its screens.
+namespace client
+
+priv fn bus_button(key: str, label: str, msg: BusMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Bus(msg), kind } }
+
+/// When a ride leaves, from `now`.
+priv fn until_it(r: bus.Ride, now: u64) -> str {
+    if r.leaves < now { "Gone" } else if r.leaves == now { "Leaving now" } else if r.leaves - now < 180 { "In ${bus.lasting(r.leaves - now)}" } else { "" }
+}
+
+/// What there is to say goes under the title.
+priv fn Model.add_note(m: Model, mut rows: Vec<kit.Row<Msg>>) {
+    if !m.bus.note.is_empty() { for r in m.page.note_rows<Msg>(m.bus.note) { rows.push(r.clone()) } }
+}
+
+priv fn trip_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let now = m.bus_now()
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Your trip")]
+    m.add_note(mut rows)
+    for i in 0..m.bus.trip.len() {
+        let r = m.bus.trip[i]
+        if i > 0 {
+            let wait = if bus.misses(m.bus.trip, i) { "Leaves before you arrive" } else { "${bus.lasting(bus.stay(m.bus.trip, i))} at ${bus.name_of(r.from)}" }
+            rows.push(if bus.misses(m.bus.trip, i) { .Trouble(wait) } else { .Note(wait) })
+        }
+        let buttons: Vec<kit.Button<Msg>> = [bus_button("times", "Times", .Times(i), .Quiet), bus_button("sooner", "Earlier", .Sooner(i), .Plain), bus_button("later", "Later", .Later(i), .Plain)]
+        rows.push(m.page.card_row<Msg>(r.name(), "${r.times()}\n${txt.dotted([bus.lasting(r.arrives - r.leaves), until_it(r, now)])}", "", move buttons))
+    }
+    let end = m.bus.trip[m.bus.trip.len() - 1].to
+    let start = m.bus.trip[0].from
+    rows.push(.Heading("Add another ride"))
+    if end != start { rows.push(.Pick { label: "Go back to ${bus.name_of(start)}", after: "", detail: "", chosen: false, msg: .Bus(.GoBack), beside: .None }) }
+    rows.push(kit.pick("Go on from ${bus.name_of(end)}", .Bus(.GoOn)))
+    rows.push(kit.pick("Start somewhere else", .Bus(.NewRide)))
+    rows.push(.Heading("This trip"))
+    rows.push(.Pick { label: "Start it now", after: "", detail: "The next buses, with as long at each stop", chosen: false, msg: .Bus(.Now), beside: .None })
+    rows.push(kit.pick("Save it on this device", .Bus(.Save)))
+    rows.push(kit.pick("Send it to someone", .Bus(.Share)))
+    rows.push(kit.pick("Clear it", .Bus(.Clear)))
+    for r in m.page.note_rows<Msg>("Mountain time, winter 2026-27. Not affiliated with the RTA.") { rows.push(r.clone()) }
+    rows
+}
+
+priv fn times_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let i = m.bus.changing
+    if i >= m.bus.trip.len() { return [] }
+    let r = m.bus.trip[i]
+    let now = m.bus_now()
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Heading(r.name())]
+    for other in bus.rides(r.from, r.to) {
+        let when = until_it(other, now)
+        rows.push(.Pick { label: other.times(), after: if when.is_empty() { "" } else { " · $when" }, detail: "", chosen: other == r, msg: .Bus(.Take(other.leaves)), beside: .None })
+    }
+    rows
+}
+
+priv fn stop_row(m: Model, stop: bus.Stop) -> kit.Row<Msg> {
+    let starred = m.bus.starred.contains(stop.id)
+    let detail = stop.also.clone()
+    if m.bus.from is .Some(from) {
+        if from != stop.id && bus.rides(from, stop.id).is_empty() { detail = txt.dotted([detail.clone(), "Not without changing"]) }
+    }
+    .Pick { label: stop.name.clone(), after: "", detail, chosen: false, msg: .Bus(.Stop(stop.id)), beside: .Some(bus_button("star", if starred { "★" } else { "☆" }, .Star(stop.id), .Quiet)) }
+}
+
+priv fn pick_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title(if m.bus.from is .Some(_) { "Where to?" } else { "Where from?" })]
+    m.add_note(mut rows)
+    let buttons: Vec<kit.Button<Msg>> = []
+    if m.bus.from is .Some(_) { buttons.push(bus_button("change", "Change", .ChangeStart, .Quiet)) } else { buttons.push(bus_button("here", "Nearest to me", .Here, .Primary)) }
+    if !m.bus.trip.is_empty() { buttons.push(bus_button("cancel", "Cancel", .Cancel, .Plain)) }
+    rows.push(.Line { text: if m.bus.from is .Some(from) { "From ${bus.name_of(from)}" } else { "" }, buttons: move buttons })
+    let all = bus.stops()
+    let query = m.page.typed.trim().clone()
+    let found = bus.found_stops(query)
+    // Where it starts isn't somewhere to go.
+    let left: Vec<u64> = []
+    for id in found { if m.bus.from != .Some(id) { left.push(id) } }
+    if !query.is_empty() {
+        if left.is_empty() { for r in m.page.note_rows<Msg>("No stop has that name, landmark or town.") { rows.push(r.clone()) } }
+        for id in left { rows.push(stop_row(m, all[id])) }
+        return rows
+    }
+    if m.bus.from is .None && !m.bus.saved.is_empty() {
+        rows.push(.Heading("Saved trips"))
+        for i in 0..m.bus.saved.len() { rows.push(.Pick { label: m.bus.saved[i].name.clone(), after: "", detail: "", chosen: false, msg: .Bus(.Open(i)), beside: .Some(bus_button("drop", "Forget", .Drop(i), .Quiet)) }) }
+    }
+    let shown: Vec<u64> = []
+    for (name, ids) in [("Favorites", m.bus.starred.clone()), ("Recent", m.bus.recent.clone())] {
+        let some = false
+        for id in ids {
+            if !left.contains(id) || shown.contains(id) { continue }
+            if !some { rows.push(.Heading(name.clone())); some = true }
+            rows.push(stop_row(m, all[id]))
+            shown.push(id)
+        }
+    }
+    let town = ""
+    for name in ["Mt. Crested Butte", "Crested Butte", "Along the valley", "Gunnison"] {
+        for id in left {
+            if all[id].town != name || shown.contains(id) { continue }
+            if town != name { rows.push(.Heading(name.clone())); town = name.clone() }
+            rows.push(stop_row(m, all[id]))
+        }
+    }
+    rows
+}
+
+pub fn Model.lay_out_bus(mut m: Model) {
+    if m.page.stage != .Ready { return }
+    if m.bus.screen == .Pick { m.page.show_bar(.Search, "Search stops", "Stop, landmark or town") } else { m.page.show_bar(.Hidden, "", "") }
+    let rows = match m.bus.screen { .Trip => trip_rows(m), .Times => times_rows(m), .Pick => pick_rows(m) }
+    rows.push(.Gap)
+    let chosen: u64 = 0
+    if m.bus.finding { for i in 0..rows.len() { if rows[i] is .Pick { chosen: true, .. } { chosen = i } } }
+    m.show_rows(move rows)
+    if m.bus.finding {
+        m.bus.finding = false
+        // With a couple of buses before it in sight.
+        if chosen > 5 { m.page.scroll_to_row(chosen - 2) }
+    }
+}
+
+priv fn bus_band(m: Model) -> Option<kit.Band<Msg>> {
+    let undo: Vec<kit.Button<Msg>> = if m.bus.before is .Some(_) && m.bus.screen == .Trip { [bus_button("undo", "Undo", .Undo, .Plain)] } else { [] }
+    if !undo.is_empty() { .Some(kit.Band { text: "Trip changed", buttons: move undo }) }
+    else { .None }
+}
+
+pub fn Model.bus_header_height(m: Model) -> f32 { if m.bus.screen == .Times { kit.HEADER } else { 0.0 } }
+
+priv fn bus_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    if m.bus.screen == .Times { m.page.header(mut v, look, bus_button("back", "Back", .Cancel, .Plain), "Times", .Some(bus_button("remove", "Take it out", .Remove(m.bus.changing), .Quiet))) }
+}
+
+pub fn Model.bus_footer_height(m: Model) -> f32 { m.page.band_height(bus_band(m)) }
+
+priv fn bus_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) { m.page.band(mut v, look, bus_band(m)) }

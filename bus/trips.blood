@@ -1,0 +1,168 @@
+/// Rides, and trips made of them.
+namespace bus
+
+/// One bus from one stop to another, without changing.
+@derive(Copy, Eq, Show)
+pub struct Ride {
+    pub from: u64,
+    pub to: u64,
+    pub leaves: u64,
+    pub arrives: u64,
+}
+
+/// The day of buses starts at 3 in the morning: until then, the last night's are still running.
+priv const DAY_STARTS: u64 = 180
+
+/// The minute of the buses' day, from the clock's.
+pub fn minute_of(hour: u64, minute: u64) -> u64 {
+    let m = hour * 60 + minute
+    if m < DAY_STARTS { m + 1440 } else { m }
+}
+
+/// "5:21 AM"
+pub fn clock(minute: u64) -> str {
+    let hour = minute / 60 % 24
+    let m = minute % 60
+    let shown: u64 = if hour % 12 == 0 { 12 } else { hour % 12 }
+    "$shown:${if m < 10 { "0" } else { "" }}$m ${if hour < 12 { "AM" } else { "PM" }}"
+}
+
+/// "45 min", "1 hr 5 min"
+pub fn lasting(minutes: u64) -> str {
+    let h = minutes / 60
+    let m = minutes % 60
+    if h == 0 { "$m min" } else if m == 0 { "$h hr" } else { "$h hr $m min" }
+}
+
+pub fn name_of(stop: u64) -> str {
+    let all = stops()
+    if stop < all.len() { all[stop].name.clone() } else { "" }
+}
+
+pub fn Ride.name(r: Ride) -> str { "${name_of(r.from)} → ${name_of(r.to)}" }
+pub fn Ride.times(r: Ride) -> str { "${clock(r.leaves)} → ${clock(r.arrives)}" }
+
+/// Both sides of the 4-way are one place to whoever's going there.
+priv fn same(a: u64, b: u64) -> bool { a == b || (a == FOUR_WAY || a == FOUR_WAY_UPHILL) && (b == FOUR_WAY || b == FOUR_WAY_UPHILL) }
+
+priv fn after_start(route: Vec<(u64, u64)>, stop: u64) -> Option<u64> {
+    for (s, at) in route { if same(s, stop) { return .Some(at) } }
+    .None
+}
+
+priv fn add_rides(mut out: Vec<Ride>, from: u64, to: u64, a: Option<u64>, b: Option<u64>, starts: [u64], since: u64) {
+    let .Some(on) = a else { return }
+    let .Some(off) = b else { return }
+    if on >= off { return }
+    for i in 0..starts.len { if starts[i] >= since { out.push(Ride { from, to, leaves: starts[i] + on, arrives: starts[i] + off }) } }
+}
+
+/// Every ride from one stop to another in a day, soonest first. None if no bus goes there without changing.
+pub fn rides(from: u64, to: u64) -> Vec<Ride> {
+    let out: Vec<Ride> = []
+    if same(from, to) { return out }
+    let north = northbound()
+    add_rides(mut out, from, to, after_start(north, from), after_start(north, to), NORTH, 0)
+    let south = southbound()
+    let since: u64 = if from == SPENCER || to == SPENCER { LAST_FEW } else { 0 }
+    add_rides(mut out, from, to, after_start(south, from), after_start(south, to), SOUTH, since)
+    out.sort_by() { a, b => a.leaves.cmp(b.leaves) }
+    out
+}
+
+/// The first ride that leaves after `after`.
+pub fn next_ride(from: u64, to: u64, after: u64) -> Option<Ride> {
+    for r in rides(from, to) { if r.leaves > after { return .Some(r) } }
+    .None
+}
+
+/// When someone could take another ride after `trip`: once it's over, or now.
+pub fn free_at(trip: Vec<Ride>, now: u64) -> u64 { if trip.is_empty() { now } else { trip[trip.len() - 1].arrives } }
+
+/// The ride before or after `r` between the same stops.
+pub fn Ride.beside(r: Ride, later: bool) -> Option<Ride> {
+    let all = rides(r.from, r.to)
+    for i in 0..all.len() {
+        if all[i] != r { continue }
+        if later { return all.get_cloned(i + 1) }
+        return if i == 0 { .None } else { .Some(all[i - 1]) }
+    }
+    .None
+}
+
+/// The same trip, starting with the next bus, with as long at each stop as before. None if it no longer fits in today.
+pub fn from_now(trip: Vec<Ride>, now: u64) -> Option<Vec<Ride>> {
+    let out: Vec<Ride> = []
+    for i in 0..trip.len() {
+        let after = if i == 0 { now } else { out[i - 1].arrives + stay(trip, i) }
+        // Leaving the minute the wait is over is soon enough.
+        let from = if i > 0 && after > 0 { after - 1 } else { after }
+        let .Some(r) = next_ride(trip[i].from, trip[i].to, from) else { return .None }
+        out.push(r)
+    }
+    .Some(out)
+}
+
+/// How long there is before ride `i`, after the one before it. Nothing if they overlap: see [[misses]].
+pub fn stay(trip: Vec<Ride>, i: u64) -> u64 { if i == 0 || misses(trip, i) { 0 } else { trip[i].leaves - trip[i - 1].arrives } }
+
+/// Whether ride `i` leaves before the one before it arrives.
+pub fn misses(trip: Vec<Ride>, i: u64) -> bool { i > 0 && trip[i].leaves < trip[i - 1].arrives }
+
+/// The trip in a few letters, for an address or this device: "18.1.321_1.18.700".
+pub fn written(trip: Vec<Ride>) -> str {
+    let all: Vec<str> = []
+    for r in trip { all.push("${r.from}.${r.to}.${r.leaves}") }
+    std.text.join(all, "_")
+}
+
+/// The trip that was [[written]]. None if it isn't one, or a bus in it no longer runs.
+pub fn read_trip(text: str) -> Option<Vec<Ride>> {
+    let out: Vec<Ride> = []
+    if text.is_empty() || text.len() > 400 { return .None }
+    for part in text.split("_") {
+        let bits = part.split(".")
+        if bits.len() != 3 { return .None }
+        let from: u64 = std.num.parse_u64(bits[0]) catch { _ => return .None }
+        let to: u64 = std.num.parse_u64(bits[1]) catch { _ => return .None }
+        let leaves: u64 = std.num.parse_u64(bits[2]) catch { _ => return .None }
+        let found: Option<Ride> = .None
+        for r in rides(from, to) { if r.leaves == leaves { found = .Some(r) } }
+        let .Some(r) = found else { return .None }
+        out.push(r)
+    }
+    .Some(out)
+}
+
+/// The stops whose name, landmark or town has every word of `query`.
+pub fn found_stops(query: str) -> Vec<u64> {
+    let all = stops()
+    let words = std.text.ascii_lower_str(query).split(" ")
+    let out: Vec<u64> = []
+    for id in stops_in_order() {
+        let about = std.text.ascii_lower_str("${all[id].name} ${all[id].also} ${all[id].town}")
+        let has = true
+        for w in words { if !about.contains(w) { has = false } }
+        if has { out.push(id) }
+    }
+    out
+}
+
+/// The nearest stop, and how many meters away it is in a straight line.
+pub fn nearest(lat: f64, lon: f64) -> (u64, u64) {
+    let best: u64 = 0
+    let least: f64 = 1.0e12
+    for s in stops() {
+        for (a, b) in s.at {
+            // Flat is close enough for a valley. A degree north is 111,195 m, and one east is less by the cosine of 38.7 degrees.
+            let north = (a - lat) * 111_195.0
+            let east = (b - lon) * 111_195.0 * 0.7804
+            let square = north * north + east * east
+            if square < least { least = square; best = s.id }
+        }
+    }
+    (if best == FOUR_WAY_UPHILL { FOUR_WAY } else { best }, least.sqrt().to_u64())
+}
+
+/// "350 m", "2.4 km"
+pub fn far(meters: u64) -> str { if meters < 1000 { "$meters m" } else { "${meters / 1000}.${meters % 1000 / 100} km" } }

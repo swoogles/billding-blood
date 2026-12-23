@@ -25,6 +25,24 @@ pub fn age(born: std.time.Date, on: std.time.Date) -> str {
     else { "${counted(y, "year")}, ${counted(m, "month")} old" }
 }
 
+/// An instant in Mountain time, wherever the reader is. The clocks change at 2 in the morning on the second Sunday of
+/// March and the first of November.
+pub fn mountain(iso: str) -> Option<std.time.DateTime> {
+    let t = std.time.parse_rfc3339(iso) catch { _ => return .None }
+    let year = std.time.at_offset(t, 0).date.year
+    let seconds = t.ns / 1_000_000_000
+    // 2:00 is 9:00 UTC in winter, and 8:00 in summer.
+    let spring = sunday(year, std.time.Month(3), std.time.Day(8)) * 86_400 + 9 * 3600
+    let fall = sunday(year, std.time.Month(11), std.time.Day(1)) * 86_400 + 8 * 3600
+    .Some(std.time.at_offset(t, if seconds >= spring && seconds < fall { -6 * 3600 } else { -7 * 3600 }))
+}
+
+/// The first Sunday on or after a day, as days since 1970, which began on a Thursday.
+priv fn sunday(year: i32, month: std.time.Month, day: std.time.Day) -> i64 {
+    let n = std.time.days_from_civil(std.time.Date { year, month, day })
+    n + (7 - (n + 4) % 7) % 7
+}
+
 /// "Dec 8"
 pub fn month_day(d: std.time.Date) -> str { "${std.time.month_short(d.month)} ${d.day.to_u64()}" }
 

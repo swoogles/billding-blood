@@ -173,6 +173,7 @@ for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { used = D
 const sayNow = () => app?.event(EVENT.now, new Date().toISOString())
 const look = why => { if (document.visibilityState === 'visible' && !fetching && !form.isOpen()) { sayNow(); tell(EVENT.look, why) } }
 document.addEventListener('visibilitychange', () => { used = Date.now(); look('back') })
+setInterval(() => { if (document.visibilityState === 'visible') sayNow() }, 15_000)
 setInterval(() => { if (!live.connected() && Date.now() - used < 5 * 60_000) look('again') }, 15_000)
 
 // Signing out leaves nothing on the device.
@@ -244,6 +245,15 @@ const ops = {
     const to = bridge.address(r.key, r.path)
     if (to) location.assign(to)
     else say("You haven't been let into that app.")
+  },
+  // The place goes to the app on this page, and nowhere else.
+  locate(r) {
+    const answer = (status, body = '') => tellJson(EVENT.answer, { key: r.key, status, body })
+    if (!navigator.geolocation) return answer(0)
+    navigator.geolocation.getCurrentPosition(
+      ({ coords: { latitude, longitude, accuracy } }) => answer(200, JSON.stringify({ latitude, longitude, accuracy })),
+      err => { console.warn(JSON.stringify({ stage: 'locate', detail: err.message })); answer(err.code === err.PERMISSION_DENIED ? 403 : 0) },
+      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 })
   },
   awake: r => awake(r.method === 'on'),
   look: r => showPhotos(JSON.parse(r.body)),

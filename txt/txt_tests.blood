@@ -32,3 +32,12 @@ test "days said by how near they are" {
     assert week_of(on("2026-12-07"), today) == "This week" && week_of(on("2026-12-18"), today) == "Next week" && week_of(on("2027-01-06"), today) == "Week of Jan 4"
     assert weekday_day(today) == "Tue 8" && month_day(monday_of(on("2026-12-13"))) == "Dec 7"
 }
+
+fn at(iso: str) -> str { if mountain(iso) is .Some(t) { day_and_time(t) } else { "" } }
+
+test "Mountain time changes on its Sundays" {
+    assert at("2026-12-23T19:05:00Z") == "Dec 23, 2026, 12:05 PM"
+    assert at("2027-03-14T08:59:00Z") == "Mar 14, 2027, 1:59 AM"
+    assert at("2027-03-14T09:00:00Z") == "Mar 14, 2027, 3:00 AM"
+    assert at("2027-11-07T08:00:00Z") == "Nov 7, 2027, 1:00 AM"
+}
