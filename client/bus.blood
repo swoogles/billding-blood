@@ -11,8 +11,7 @@ pub enum BusMsg {
     /// Another ride: from where the trip ends, back to where it began, or from anywhere.
     GoOn, GoBack, NewRide,
     Cancel,
-    /// For one ride of the trip, by place: the bus before or after, every bus, and taking it out.
-    Sooner(u64), Later(u64),
+    /// The full timetable is also available alongside the inline wheel.
     Times(u64),
     Remove(u64),
     /// One of every bus, for the ride being changed.
@@ -44,6 +43,8 @@ pub struct Bus {
     pub changing: u64 = 0,
     /// Whether to scroll to its bus once they're drawn.
     pub finding: bool = false,
+    pub wheel_offset: i64 = 0,
+    pub wheels: str = "",
     pub saved: Vec<SavedTrip> = [],
     pub starred: Vec<u64> = [],
     pub recent: Vec<u64> = [],
@@ -156,8 +157,6 @@ pub fn update_bus(mut m: Model, msg: BusMsg) {
         .GoBack => { if count > 0 { let from = m.bus.trip[count - 1].to; let to = m.bus.trip[0].from; m.add_ride(from, to) } },
         .NewRide => m.pick_from(.None),
         .Cancel => { m.bus.screen = .Trip; m.bus.note = "" },
-        .Sooner(i) => { if i < count { let r = m.bus.trip[i].beside(false); m.replace_ride(i, r) } },
-        .Later(i) => { if i < count { let r = m.bus.trip[i].beside(true); m.replace_ride(i, r) } },
         .Times(i) => { if i < count { m.bus.changing = i; m.bus.screen = .Times; m.bus.finding = true; m.page.scroll_to_top() } },
         .Take(leaves) => {
             let i = m.bus.changing
@@ -246,6 +245,24 @@ pub fn bus_heard(mut m: Model, e: kit.Event) -> bool {
         },
         .Typed(_) => m.page.scroll_to_top(),
         .Key(key) => {
+            if key.starts_with("Wheel:") {
+                let parts = key.split(":")
+                if parts.len() != 4 || m.bus.screen != .Trip { return true }
+                let i = std.num.parse_u64(parts[1]) ?? m.bus.trip.len()
+                if i >= m.bus.trip.len() { return true }
+                let r = m.bus.trip[i]
+                if parts[2] != "${r.from}-${r.to}" { return true }
+                let at = std.num.parse_u64(parts[3]) ?? r.leaves
+                if at == r.leaves { return true }
+                for ride in bus.rides(r.from, r.to) {
+                    if ride.leaves == at {
+                        let offset = m.page.list.offset()
+                        m.replace_ride(i, .Some(ride))
+                        let _ = m.page.list.scroll_to(offset)
+                        break
+                    }
+                }
+            }
             if key == "Undo" { update_bus(mut m, .Undo); return true }
             if key == "DismissUndo" { m.bus.before = .None }
         },

@@ -16,6 +16,8 @@ pub struct Button<Msg> {
 /// A row of a screen that isn't special to one app.
 pub enum Row<Msg> {
     Gap,
+    /// Space reserved for a native browser control.
+    Native(f32),
     Title(str),
     Heading(str),
     Counted { name: str, left: u64 },
@@ -43,6 +45,7 @@ pub enum Row<Msg> {
 pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
     match r {
         .Gap => 14.0,
+        .Native(h) => h,
         .Title(_) => 60.0,
         .Heading(_) | .Counted { .. } => 40.0,
         .Note(_) | .Trouble(_) => TEXT_LINE,
@@ -165,7 +168,7 @@ priv fn Page.taken<Msg>(p: Page, buttons: Vec<Button<Msg>>) -> f32 {
 pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, r: Row<Msg>) {
     let room = p.column()
     match r {
-        .Gap => {},
+        .Gap | .Native(_) => {},
         .Title(t) => v.text_box("t", p.widths.fitted(t, 30.0, true, room), px(room), .Fill, look.title),
         .Heading(t) => v.text_box("t", p.widths.fitted(t, HEAD_SIZE, true, room), px(room), .Fill, look.head),
         .Counted { name, left } => {

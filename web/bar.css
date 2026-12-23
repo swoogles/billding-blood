@@ -1,16 +1,27 @@
-/* The bar at the top of every app and page: one tap to any other app. The colors are in /theme.css. */
-#apps { flex: none; display: flex; align-items: center; box-sizing: border-box; padding: env(safe-area-inset-top) 6px 0; background: var(--card); border-bottom: 1px solid var(--edge) }
-#apps div { flex: 1; display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none }
-#apps div::-webkit-scrollbar { display: none }
-#apps a { flex: 0 0 auto; min-width: 58px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 52px; padding: 0 6px; color: var(--soft); font: 500 12px system-ui, sans-serif; text-decoration: none; border-bottom: 3px solid transparent }
-#apps a[aria-current] { color: var(--purple); font-weight: 700; border-color: var(--purple) }
-#apps img { width: 24px; height: 24px; border-radius: 6px }
-#apps button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--soft) }
-@media (hover: hover) { #apps a:hover, #apps button:hover { background: var(--tint) } }
-@media (min-width: 700px) { #apps a { flex-direction: row; gap: 8px; height: 46px; padding: 0 14px; font-size: 14px } }
+/* One reserved area: contextual controls, a swipeable action row, and a pinned account. */
+#dock { flex:none; background:var(--card); border-top:1px solid var(--edge); padding-bottom:env(safe-area-inset-bottom) }
+#controls { display:flex; align-items:center; flex-wrap:wrap; margin:auto; width:min(100% - 12px,720px) }
+#apps { display:flex; margin-left:auto; align-items:center }
+#actions { display:flex; flex:1 1 120px; min-width:0; overflow-x:auto; scroll-snap-type:x proximity; scrollbar-width:none; padding-block:4px }
+#actions:empty, #controls:has(#add:not([hidden]), #actions:not(:empty)) #current-app { display:none }
+#controls:has(#actions:not(:empty)) #add { flex-basis:100% }
+#actions button, #apps button, #current-app { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:54px; padding:2px 4px; background:none; color:var(--soft); border:0; border-radius:12px; cursor:pointer; font:600 12px/1.1 system-ui,sans-serif; text-align:center; text-decoration:none }
+#actions button { flex:1 0 60px; min-width:60px; scroll-snap-align:start; overflow-wrap:anywhere }
+#actions span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+#actions svg { width:23px; height:23px; padding:2px 10px; border-radius:20px }
+#actions .primary { color:var(--purple); font-weight:750; flex-grow:1.4 }
+#actions .primary svg { background:var(--purple); color:var(--card); padding:8px; border-radius:50%; box-shadow:0 2px 4px #0002 }
+#actions .chosen svg, body:has(#account:popover-open) #apps svg { background:var(--tint) }
+#actions button:only-child { flex-direction:row; gap:10px; font-size:15px }
+#actions button:only-child svg { flex:none }
+#actions .danger { color:var(--red) }
+#apps button, #current-app { min-width:56px }
+#current-app img { width:25px; height:25px; border-radius:6px }
+#dock :is(button,a):focus-visible { outline:2px solid var(--purple); outline-offset:-2px }
+@media (hover:hover) { #actions button:hover, #apps button:hover, #current-app:hover { background:var(--paper) } }
 
 /* Who is signed in, and what they can do about it. */
-#account { position: fixed; inset: calc(56px + env(safe-area-inset-top)) 8px auto auto; box-sizing: border-box; min-width: 220px; max-width: calc(100% - 16px); margin: 0; padding: 6px; border: 1px solid var(--edge); border-radius: 14px; background: var(--card); color: var(--ink); box-shadow: 0 8px 24px #0003 }
+#account { position:fixed; inset:auto max(8px,50% - 360px) calc(68px + env(safe-area-inset-bottom)) auto; max-height:calc(100dvh - 84px - env(safe-area-inset-bottom) - env(safe-area-inset-top)); overflow:auto; overscroll-behavior:contain; box-sizing:border-box; min-width:220px; max-width:calc(100% - 16px); margin:0; padding:6px; border:1px solid var(--edge); border-radius:14px; background:var(--card); color:var(--ink); box-shadow:0 8px 24px #0003 }
 #account p { margin: 0; padding: 8px 12px; color: var(--soft); font-size: 14px; overflow-wrap: anywhere }
 #account :is(a, button) { display: flex; align-items: center; box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: inherit; font: 500 16px system-ui, sans-serif; text-decoration: none }
 #account :is(a, button):hover { background: var(--tint) }

@@ -33,7 +33,7 @@ pub fn policy_cards(chosen: Vec<(str, Policy)>) -> str {
 
 pub fn policy_page(config: Config, req: http.Request, name: str) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed } {
     let admin = match admin_in(config, req) { .Ok(a) => a, .Err(answer) => return answer }
-    let strip = app_strip(config, admin)?
+    let strip = app_strip(config)
     let .Some(app) = grantable(name) else { return page_of(404, "Not found", strip, "<h1>Not found</h1><a class='go' href='/admin'>Who can use what</a>") }
     let chosen = chosen_policies()?
     let p = policy_among(chosen, name)

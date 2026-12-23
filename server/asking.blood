@@ -34,7 +34,7 @@ pub fn ask_page(config: Config, req: http.Request) -> http.Response needs { Db, 
     content.push("<form method='post' action='/ask?app=${app.name}'><input type='hidden' name='shown' value='$shown'><label>How do you know Bill?<textarea name='why' rows='3' maxlength='$WHY_AT_MOST' required placeholder='Who you are, and what you want to use it for'>${escaped(said)}</textarea></label>")
     content.push(if said.is_empty() { "<button>Ask</button></form>" } else { "<button class='plain'>Change what you said</button></form>" })
     content.push("<p class='who'>You're signed in as ${escaped(me)}. If Bill knows you by another address, <a href='/logout?app=${app.name}'>sign in with that one</a>.</p>")
-    page_of(200, "Ask to use ${app.title}", app_strip(config, me)?, content)
+    page_of(200, "Ask to use ${app.title}", app_strip(config), content)
 }
 
 pub fn take_ask(config: Config, req: http.Request) -> http.Response needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed } {

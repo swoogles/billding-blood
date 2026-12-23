@@ -24,8 +24,6 @@ priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
         rows.push(event_card(m, all, i, now))
         break
     }
-    rows.push(kit.pick("Whole schedule", .Dance(.Schedule)))
-    if m.dance.known { rows.push(.Pick { label: "Your pieces", after: "", detail: names_of(p.pieces), chosen: false, msg: .Dance(.Pieces), beside: .None }) }
     if !m.dance.known { return rows }
     let playable = m.dance.view.music_for(p.pieces)
     for i in 0..all_pieces.len() {
@@ -45,7 +43,6 @@ priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
         rows.push(m.page.check_row(p.own[i].text, dance.piece_name(p.own[i].piece ?? ""), p.own[i].done, .Dance(.OwnTick(i)), .Some(dance_button("reword", "Edit", .OwnReword(i), .Quiet))))
     }
     if m.dance.shown.is_empty() && p.own.is_empty() { rows.push(.Note("Nothing to do yet.")) }
-    rows.push(.Press(dance_button("add", "Add a to-do", .Add, .Plain)))
     if m.page.stage == .SignedOut {
         rows.push(.Gap)
         m.say_note(mut rows, "Sign in for the rehearsal music, the videos and your leaders' to-dos, and to keep your pieces and to-dos on all your devices.")
@@ -54,10 +51,17 @@ priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
     rows
 }
 
-priv fn names_of(ids: Vec<str>) -> str {
-    let names: Vec<str> = []
-    for id in ids { names.push(dance.piece_name(id)) }
-    if names.is_empty() { "Showing every piece" } else { std.text.join(names, ", ") }
+fn dance_actions(m: Model) -> Vec<kit.Button<Msg>> {
+    let screen = m.dance_screen()
+    let out: Vec<kit.Button<Msg>> = []
+    if !screen.is_empty() { out.push(dance_button("home", "Home", .Home, .Plain)) }
+    if screen == "music" { return out }
+    if m.dance.known {
+        if screen.is_empty() { out.push(dance_button("add", "Add a to-do", .Add, .Primary)) }
+        out.push(dance_button("pieces", "Your pieces", .Pieces, if screen == "pieces" { .Chosen } else { .Plain }))
+    }
+    out.push(dance_button("schedule", "Whole schedule", .Schedule, if screen == "schedule" { .Chosen } else { .Plain }))
+    out
 }
 
 /// One date, by its place among `all`.

@@ -42,7 +42,10 @@ priv fn Model.bottom_bar(m: Model) -> Option<kit.BottomBar<Msg>> {
         .Feasts if m.page.stage == .Ready => .Some(m.feasts_bottom_bar()),
         .Bus if m.page.stage == .Ready => .Some(kit.BottomBar { actions: bus_actions(m) }),
         .Sayings if m.page.stage == .Ready => .Some(kit.BottomBar { actions: sayings_actions(m) }),
-        .School | .Santa if m.page.stage == .Ready => .Some(kit.BottomBar {}),
+        .School if m.page.stage == .Ready => .Some(kit.BottomBar { actions: school_actions(m) }),
+        .Santa if m.page.stage == .Ready => .Some(kit.BottomBar { actions: santa_actions(m) }),
+        .Dance => .Some(kit.BottomBar { actions: dance_actions(m) }),
+        .Lines => .Some(kit.BottomBar { actions: lines_actions(m) }),
         _ => .None,
     }
 }
@@ -53,6 +56,12 @@ pub fn Model.footer_height(m: Model) -> f32 {
         .Dance => m.dance_footer_height(),
         _ => if m.bottom_bar() is .Some(bar) { m.page.bottom_bar_height(bar) } else { 0.0 },
     }
+}
+
+/// The same controls supply both the visible labels and the current message.
+priv fn Model.dock_actions(m: Model) -> Vec<kit.Button<Msg>> {
+    if m.bottom_bar() is .Some(bar) { return bar.actions.clone() }
+    []
 }
 
 pub fn Model.lay_out(mut m: Model) { match m.app { .Lines => m.lay_out_lines(), .Lists => m.lay_out_lists(), .Sayings => m.lay_out_sayings(), .Feasts => m.lay_out_feasts(), .School => m.lay_out_school(), .Bus => m.lay_out_bus(), .Santa => m.lay_out_santa(), .Dance => m.lay_out_dance() } }
@@ -93,6 +102,13 @@ pub fn happened(mut m: Model, kind: u32, text: str) -> bool {
     m.app = if m.page.app == "list" { .Lists } else if m.page.app == "sayings" { .Sayings }
         else if m.page.app == "feasts" { .Feasts } else if m.page.app == "school" { .School } else if m.page.app == "bus" { .Bus } else if m.page.app == "santa" { .Santa } else if m.page.app == "dance" { .Dance } else { .Lines }
     match e {
+        .Key(key) if key.starts_with("Action:") => {
+            let buttons = m.dock_actions()
+            for b in buttons {
+                if b.key == key[7..] { update(mut m, b.msg); break }
+            }
+            true
+        },
         .Nothing => true,
         .Resized => { m.lay_out(); true },
         // Only these change with the clock.
@@ -104,7 +120,10 @@ pub fn happened(mut m: Model, kind: u32, text: str) -> bool {
 
 /// Gives the page the words on the screen, when they may have changed.
 pub fn Model.read_out(mut m: Model) {
+    if m.app == .Bus { m.position_wheels() }
     if !m.page.has_news() { return }
+    let actions = m.dock_actions()
+    m.page.show_actions(actions)
     let words: Vec<kit.Words> = []
     match m.app {
         .Lines => lines_words(m, mut words),

@@ -1,6 +1,6 @@
-// The bar at the top of every app: the apps this person may open, one tap away, and their account.
+// Account and All apps share the same bottom position on every screen.
 // It's drawn from what was kept on the device, then again from what the server says.
-const strip = document.querySelector('#apps div'), account = document.getElementById('account')
+const account = document.getElementById('account')
 
 const made = (tag, about, ...inside) => {
   const e = Object.assign(document.createElement(tag), about)
@@ -30,16 +30,10 @@ export function appBar(here, saved, leave, home, { display, drew = () => {} } = 
     if (!menu) return
     // Through the app's sign-in, which lets someone signed in straight past. With no signal, the app itself.
     const way = a => menu.who && navigator.onLine ? `${a.url}auth/signin` : a.url
+    const allApps = here === 'home' ? [] : [made('a', { href: way({url: menu.home}) }, 'All apps')]
     const mark = document.querySelector('#apps button')
     mark.dataset.asking = menu.asking || ''
     mark.setAttribute('aria-label', menu.asking ? `Account, ${menu.asking} asking to get in` : 'Account')
-    // The page of apps has them all on it already.
-    if (here !== 'home') strip.replaceChildren(...menu.apps.map(a => {
-      const link = made('a', { href: a.name === here ? '/' : way(a) }, made('img', { src: `/icon-${a.name}.svg`, alt: '' }), a.title)
-      if (a.name === here) link.setAttribute('aria-current', 'page')
-      return link
-    }))
-    strip.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     const act = (text, path) => made('button', { type: 'button', onclick: () => { account.hidePopover(); leave(path) } }, text)
     // Where they are goes in when it's tapped. A screenshot can't be sent this way: they attach it there.
     const about = made('a', { target: '_blank', rel: 'noopener' }, 'Ask Claude about this screen')
@@ -64,8 +58,8 @@ export function appBar(here, saved, leave, home, { display, drew = () => {} } = 
     }).catch(err => console.error(JSON.stringify({ stage: 'alerts', detail: String(err) })))
     const install = home.offered() ? [made('button', { type: 'button', onclick: () => { account.hidePopover(); home.install() } }, 'Install this app')] : []
     account.replaceChildren(...menu.who
-      ? [made('p', {}, menu.who), ...(here === 'home' ? [] : [made('a', { href: menu.home }, 'All apps')]), ...(menu.admin ? [made('a', { href: menu.admin }, menu.asking ? `Who can use what (${menu.asking} asking)` : 'Who can use what'), made('a', { href: `${menu.admin}/invite` }, 'Invite people'), tell, about] : []), ...install, act('Sign out', '/auth/logout')]
-      : [act('Sign in', '/auth/signin'), ...install])
+      ? [made('p', {}, menu.who), ...allApps, ...(menu.admin ? [made('a', { href: menu.admin }, menu.asking ? `Who can use what (${menu.asking} asking)` : 'Who can use what'), made('a', { href: `${menu.admin}/invite` }, 'Invite people'), tell, about] : []), ...install, act('Sign out', '/auth/logout')]
+      : [act('Sign in', '/auth/signin'), ...allApps, ...install])
     if (menu.who && display) account.firstChild.after(display.panel)
     drew(menu, way, fresh)
   }
@@ -107,7 +101,7 @@ export function appBar(here, saved, leave, home, { display, drew = () => {} } = 
   // Whether they came here from another of these apps.
   function fromAnotherApp() {
     const from = URL.canParse(document.referrer) ? new URL(document.referrer).origin : ''
-    return from !== location.origin && !!menu?.apps.some(a => new URL(a.url).origin === from)
+    return from !== location.origin && !!menu && (new URL(menu.home).origin === from || menu.apps.some(a => new URL(a.url).origin === from))
   }
   return { address, fromAnotherApp }
 }

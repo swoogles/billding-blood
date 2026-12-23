@@ -66,11 +66,10 @@ run(async person => {
   await ana.click('dialog [value=ok]')
   await until('or not after all', has(ana, 'I bought it', '0 of 3 gifts bought'))
 
-  // Only what's near the screen can be pressed.
+  // Past years stays in reach as the list scrolls.
   await ana.mouse.move(200, 500)
   await ana.mouse.wheel(0, 3000)
-  await until('further down', () => ana.evaluate(() => [...document.querySelectorAll('#access *')].some(e => ((e.getAttribute('aria-label') ?? '') + e.textContent).includes('Past years'))))
-  await tap(ana, 'Past years')
+  await ana.locator('#actions button', {hasText:'Past years'}).click()
   await until('a year gone by', has(ana, `Cousins ${n}, ${year - 2}`, 'An old kite', 'Not marked bought.'))
   await shot(ana, 'santa-past')
   check('is kept as it was', (await ana.api('PUT', `/api/draws/${OLD}/bought`, { bought: true })).status() === 409 && (await ana.api('PUT', `/api/draws/${OLD}/wishes`, { wishes: 'x' })).status() === 409)

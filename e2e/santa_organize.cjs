@@ -32,7 +32,7 @@ run(async person => {
   check('nor is offered to', !(await tree(guest)).includes('Start a gift') && (await guest.api('POST', '/api/exchanges', { name: 'x' })).status() === 403)
 
   await until('an admin may', has(p, 'Start a gift exchange'))
-  await reach('Start a gift exchange')
+  await p.locator('#actions button', {hasText:'Start a gift exchange'}).click()
   await fill(NAME, '$50')
   await ok()
   await until('and is running it', has(p, 'Add people', 'Add at least two people first', 'Up to $50', 'People (0)'))

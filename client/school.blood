@@ -75,13 +75,17 @@ priv fn day_row(m: Model, i: u64, d: school.Day, label: str, soon: str) -> kit.R
     m.page.card_row(txt.dotted([label.clone(), soon.clone()]), text, foot, buttons)
 }
 
+fn school_actions(m: Model) -> Vec<kit.Button<Msg>> {
+    if m.school.lunch.menuPage.is_empty() { return [] }
+    [school_button("menu-page", "Open the menu page", .MenuPage, .Plain)]
+}
+
 priv fn lunch_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
     let today = m.page.today()
     let l = m.school.lunch.clone()
     let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("School lunch")]
     if l.missing(today) is .Some(month) {
         for r in m.page.note_rows<Msg>("$month's menu isn't in yet.") { rows.push(r.clone()) }
-        if !l.menuPage.is_empty() { rows.push(.Press(school_button("menu-page", "Open the menu page", .MenuPage, .Plain))) }
     }
     let daily = l.daily_note(today)
     if !daily.is_empty() { for r in m.page.note_rows<Msg>(daily) { rows.push(r.clone()) } }

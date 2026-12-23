@@ -83,7 +83,7 @@ pub fn invite_page(config: Config, req: http.Request, problem: str, said: str) -
         content.push("<label class='choice'><input type='checkbox' name='target' value='${o.target}'><span>${escaped(o.label)}<small>${escaped(o.about)}</small></span></label>")
     }
     content.push("<label>A note to them (optional)<textarea name='note' rows='2' maxlength='$NOTE_AT_MOST'></textarea></label><button>Let them in</button></form>")
-    page_of(200, "Invite people", app_strip(config, admin)?, content)
+    page_of(200, "Invite people", app_strip(config), content)
 }
 
 pub fn take_invite(config: Config, req: http.Request) -> http.Response needs { Db, Mail, std.sys.Clock, std.sys.Stdio } fails { DbFailed } {
@@ -110,5 +110,5 @@ pub fn take_invite(config: Config, req: http.Request) -> http.Response needs { D
         content.push("<details><summary>What it says</summary><p class='said'>${escaped(text)}</p></details></div>")
     }
     content.push("<a class='go' href='/admin/invite'>Invite someone else</a>")
-    page_of(200, "They're let in", app_strip(config, admin)?, content)
+    page_of(200, "They're let in", app_strip(config), content)
 }

@@ -71,9 +71,13 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
 
 ## Getting around, and who may use what
 
-- The bar at the top of every app (`web/bar.js`, `web/bar.css`) lists the apps this person may open, from `/api/apps`, and has their account
-  menu. A tap goes through the other app's own sign-in, which lets someone signed in straight past, so there's one sign-in for all of
-  them. In a tab, an app opens where it was left.
+- Every app supplies `kit.BottomBar.actions` through `Model.bottom_bar`. Give each command a stable key.
+  `web/bottom-bar.js` handles placement, scrolling and activation for all screens; `web/bar.css` keeps Account pinned
+  beside the action row. The row scrolls sideways when full. `#dock[data-direction]` records the last content scroll
+  direction for shared reveal rules. Undo and the add/search field live in the same footer. Canvas space is reserved
+  separately for contextual controls such as cooking steps, music playback and suggestions.
+- Account → All apps leads to the root. `web/bar.js` uses `/api/apps` for account permissions and direct links
+  between apps, such as a recipe's Open Groceries action. In a tab, an app opens where it was left.
 - The bare domain is the page of apps (`web/apps/home`), an app like the others but drawn with HTML (`web/front.html`), not by the Blood module.
   `auth.<domain>` leads there once signed in, and `lists.<domain>` leads to `list.family.<domain>`.
 - `auth.<domain>/admin`, for the emails in `AUTH_ADMIN_EMAILS`, covers both versions, which go by the same `auth` tables

@@ -20,7 +20,7 @@ const PLUS = '<svg viewBox="0 0 24 24" role="img" aria-label="plus"><rect x="4" 
 export function stepsFor(agent, ipad, name) {
   if (/iPhone|iPod|iPad/.test(agent) || ipad) {
     // A page opened inside another app, such as from a message, can't be installed from there.
-    if (!/Safari\//.test(agent) || /FBAN|FBAV|Instagram|GSA\//.test(agent)) return ['Open this page in <b>Safari</b>: look for a compass, or “Open in browser” in the menu.', 'Then choose <b>Install</b> again from the menu at the top right.']
+    if (!/Safari\//.test(agent) || /FBAN|FBAV|Instagram|GSA\//.test(agent)) return ['Open this page in <b>Safari</b>: look for a compass, or “Open in browser” in the menu.', 'Then choose <b>Install</b> again from Account at the bottom right.']
     return [
       `Tap <b>Share</b> ${SHARE} by the address. If you don't see it, tap <b>•••</b> first.`,
       `Scroll down and tap <b>Add to Home Screen</b> ${PLUS}. It may be under <b>More</b>.`,

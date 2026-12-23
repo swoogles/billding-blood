@@ -172,6 +172,7 @@ pub struct Page {
     pub progress_label: str = "",
     pub undo_label: str = "",
     pub undo_action: str = "",
+    pub actions_sent: str = "",
     pub progress_counts: str = "0/0",
     pub width: f32 = 0.0,
     pub height: f32 = 0.0,

@@ -71,8 +71,7 @@ priv fn ingredient_rows(m: Model, r: feasts.Recipe, mut rows: Vec<kit.Row<Msg>>)
     for p in extra { rows.push(m.page.noted_row(p.need.text(), p.state())) }
     if !r.trip.is_empty() {
         rows.push(.Heading("On Groceries · ${r.on_groceries()}"))
-        rows.push(.Line { text: "", buttons: [feast_button("change", "Change what to buy", .Choose, .Plain), feast_button("lists", "Open Groceries", .Lists, .Plain)] })
-    } else if !r.buyable().is_empty() { rows.push(feast_press("groceries", "Add to Groceries", .Choose, .Plain)) }
+    }
 }
 
 /// Deciding what to buy for it this time.
@@ -169,8 +168,15 @@ priv fn recipe_actions(m: Model) -> Vec<kit.Button<Msg>> {
         else if n > 0 { out.push(feast_button("add", "Add $n to Groceries", .AddThem, .Primary)) }
     }
     if m.feast_screen() != "recipe" { return out }
-    if m.recipe() is .Some(r) && !r.steps.is_empty() { out.push(feast_button("cook", "Cook", .Cook, .Primary)) }
+    let .Some(r) = m.recipe() else { return out }
     out.push(feast_button("edit", "Edit", .Edit, .Plain))
+    if !r.steps.is_empty() { out.push(feast_button("cook", "Cook", .Cook, .Plain)) }
+    if !r.trip.is_empty() {
+        out.push(feast_button("lists", "Open Groceries", .Lists, .Primary))
+        out.push(feast_button("change", "Change what to buy", .Choose, .Plain))
+    } else if !r.buyable().is_empty() {
+        out.push(feast_button("groceries", "Add to Groceries", .Choose, .Primary))
+    }
     out
 }
 
@@ -183,7 +189,7 @@ priv fn feasts_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     let screen = m.feast_screen()
     let title = if screen == "tags" { "Tags" } else if screen == "cook" && m.recipe() is .Some(r) { r.title.clone() } else if screen.is_empty() { m.feasts.place.tag.clone() } else { "" }
     let back = if screen == "cook" || screen == "buy" { feast_button("back", "Recipe", .Leave, .Plain) } else { feast_button("back", "Recipes", .Home, .Plain) }
-    let other: Option<kit.Button<Msg>> = if screen == "recipe" { .Some(feast_button("share", "Share", .Share, .Plain)) } else if screen == "buy" { .Some(feast_button("lists", "Groceries", .Lists, .Plain)) } else { .None }
+    let other: Option<kit.Button<Msg>> = if screen == "recipe" { .Some(feast_button("share", "Share", .Share, .Plain)) } else { .None }
     m.page.header(mut v, look, back, title, other)
 }
 

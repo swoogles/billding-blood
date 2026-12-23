@@ -128,7 +128,7 @@ priv fn library_rows(m: Model) -> Vec<kit.Row<Msg>> {
         rows.push(.Pick { label: title.clone(), after: "", detail: "", chosen: false, msg: .Lines(.OpenMine(i)), beside: .Some(press("delete", "Delete", .Delete(i), .Plain)) })
     }
     rows.push(match m.lines.mine_state {
-        .Ready => .Press(press("add", "Add a script", .Add, .Primary)),
+        .Ready => .Gap,
         .Loading => .Note("Loading…"),
         .SignedOut => .Press(kit.Button { key: "sign-in", label: "Sign in to add your own", msg: .Page(.SignIn), kind: .Primary }),
         .Failed => .Trouble("Couldn't load your scripts."),
@@ -159,7 +159,9 @@ priv fn choice_rows(m: Model) -> Vec<kit.Row<Msg>> {
 }
 
 /// What can be chosen while practicing, as it is now.
-priv fn settings(m: Model) -> Vec<kit.Button<Msg>> {
+fn lines_actions(m: Model) -> Vec<kit.Button<Msg>> {
+    if m.lines.screen == .Library && m.lines.mine_state == .Ready { return [press("add", "Add a script", .Add, .Primary)] }
+    if m.lines.screen != .Practice || m.lines.picker != .Closed { return [] }
     let from = if m.lines.from is .Some(i) { "From: ${m.lines.sections[i].label}" } else { "From: the start" }
     let to = if m.lines.to is .Some(i) { "To: ${m.lines.sections[i].label}" } else { "To: the end" }
     [
@@ -171,7 +173,7 @@ priv fn settings(m: Model) -> Vec<kit.Button<Msg>> {
 }
 
 pub fn Model.lines_header_height(m: Model) -> f32 {
-    if m.lines.screen != .Practice { 0.0 } else if m.lines.picker != .Closed { kit.HEADER } else { kit.HEADER + m.page.choices_height(4) }
+    if m.lines.screen == .Practice { kit.HEADER } else { 0.0 }
 }
 
 priv fn lines_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
@@ -185,7 +187,6 @@ priv fn lines_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     }
     let back = if m.lines.picker == .Closed || m.lines.me.is_empty() { press("home", "All plays", .Home, .Plain) } else { press("back", "Back", .Open(m.lines.picker), .Plain) }
     m.page.header(mut v, look, back, title, .None)
-    if m.lines.picker == .Closed { m.page.choices(mut v, look, settings(m)) }
 }
 
 priv const WIDE_BAR: f32 = 64.0

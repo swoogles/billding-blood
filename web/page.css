@@ -35,11 +35,16 @@
 #undo button:last-child { padding:0; font-size:24px; color:inherit; background:transparent }
 #undo button:focus-visible { outline:3px solid var(--ink); outline-offset:2px }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper); color: var(--ink); font: 16px system-ui, sans-serif; overscroll-behavior: none }
-body { display: flex; flex-direction: column }
+body { display: flex; flex-direction: column; box-sizing:border-box; padding-top:env(safe-area-inset-top) }
 [hidden] { display: none !important }
-#surface { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; outline: none }
-/* Clear of an iPhone's home bar, when nothing else is below it. */
-#surface:has(~ #add[hidden]) { margin-bottom: env(safe-area-inset-bottom) }
+#stage { position:relative; flex:1; min-height:0; overflow:hidden }
+#surface { position: relative; height:100%; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; outline: none }
+#native { position:absolute; inset:0; pointer-events:none }
+.ride-wheel { position:absolute; width:min(100% - 64px,656px); left:50%; transform:translateX(-50%); height:132px; border-radius:16px; background:var(--card); box-shadow:0 0 0 1px var(--edge); pointer-events:auto; overflow:hidden }
+.ride-wheel::before { content:''; position:absolute; inset:44px 5px; border-radius:11px; background:var(--tint) }
+.ride-wheel > div { position:relative; height:100%; box-sizing:border-box; padding:44px 0; overflow-y:auto; scroll-snap-type:y mandatory; overscroll-behavior:contain; scrollbar-width:none; font:650 18px/44px system-ui; font-variant-numeric:tabular-nums; text-align:center; cursor:pointer; user-select:none; mask-image:linear-gradient(transparent,#000 34%,#000 66%,transparent) }
+.ride-wheel > div > div { scroll-snap-align:center; height:44px }
+.ride-wheel:focus-within { outline:3px solid var(--purple) }
 #error { position: fixed; inset: auto 16px 16px; margin: 0; padding: 12px; background: var(--card); color: var(--red); border: 1px solid; border-radius: 10px }
 
 #add button, dialog button { min-height: 44px; padding: 0 18px; font: 500 15px system-ui; border: 1px solid var(--edge); border-radius: 10px; background: var(--card); color: inherit }
@@ -68,7 +73,8 @@ dialog h2 { margin: 0 0 6px; font-size: 20px }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 
 /* The box for adding things, under the canvas. */
-#add { display: flex; gap: 8px; box-sizing: border-box; width: min(100%, 720px); margin: 0 auto; padding: 8px 16px calc(8px + env(safe-area-inset-bottom)) }
+#add { display:flex; gap:6px; min-width:0; flex:1; padding:6px 0 }
+#add button { padding-inline:12px }
 #add input { flex: 1; min-width: 0 }
 
 /* A strip above the canvas: offline, reconnecting, changes waiting. */

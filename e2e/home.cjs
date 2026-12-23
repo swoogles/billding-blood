@@ -2,9 +2,16 @@
 const { mail, pushes, pushAt, run, down, sql, check, until, tree, tap, signOut, shot, ready, serverErrors } = require('./harness.cjs')
 
 const AUTH = 'http://auth.localhost:8090', HOME = 'http://localhost:8090/', NEW = 'new@example.com'
-const bar = p => p.$$eval('#apps a', all => all.map(a => a.textContent).join())
+const bar = p => p.evaluate(() => {
+  const key = Object.keys(localStorage).find(k => k.endsWith('.kept.apps'))
+  return key ? JSON.parse(localStorage[key]).apps.map(a => a.title).join() : ''
+})
 const words = p => p.evaluate(() => document.body.innerText)
-const jump = (p, name) => p.click(`#apps a:has-text("${name}")`)
+const jump = async (p, name) => {
+  await p.click('#apps button')
+  await p.click('#account >> text=All apps')
+  await p.click(`main a.app b:has-text("${name}")`)
+}
 
 run(async person => {
   sql(`DELETE FROM auth.grants WHERE email LIKE '%@example.com'; DELETE FROM auth.access_requests WHERE email LIKE '%@example.com'; DELETE FROM auth.identities WHERE email LIKE '%@example.com'; DELETE FROM auth.app_policies; DELETE FROM auth.request_alerts`)
@@ -15,10 +22,11 @@ run(async person => {
   await anyone.click('#apps button')
   check('a way in', await anyone.isVisible('#account >> text=Sign in'))
 
-  // Signed in once, every app is one tap away.
+  // Only the current app's controls appear until All apps is opened.
   const p = await person('school.family', 'admin@example.com')
   await until('every app', async () => await bar(p) === 'Lines,Lists,Feasts,School,Buses,Sayings,Santa,Butte')
-  check('this one is marked', await p.$eval('#apps [aria-current]', a => a.textContent) === 'School')
+  check('no app strip', await p.locator('#apps a').count() === 0)
+  check('account pinned below content', await p.$eval('#apps button', b => b.getBoundingClientRect().bottom > innerHeight - 20))
   await shot(p, 'bar')
   await jump(p, 'Lines')
   await p.waitForURL('http://lines.localhost:8090/')
@@ -31,8 +39,8 @@ run(async person => {
   await until('its lists', async () => (await tree(p)).includes('New list'))
   await jump(p, 'Lines')
   await until('back where it was left', async () => p.url() === at)
-  await jump(p, 'Lines')
-  await until('its own tab is its front page', async () => p.url() === 'http://lines.localhost:8090/')
+  await tap(p, 'All plays')
+  await until('back at the library', async () => p.url() === 'http://lines.localhost:8090/')
 
   // The account menu, the page of apps, and the bare address.
   await p.click('#apps button')
@@ -68,7 +76,7 @@ run(async person => {
   const n = await person('list.family', NEW)
   await n.waitForURL(`${AUTH}/ask?app=list`)
   await shot(n, 'ask')
-  check('not offered it', await bar(n) === 'Lines,Buses,Sayings,Santa,Butte', await bar(n))
+  check('one way back to All apps', await n.locator('nav a').allTextContents().then(a => a.join() === 'All apps'))
   check('nor told of anyone', (await alerts(n, pushAt('/theirs'))).status() === 401 || (await alerts(n, pushAt('/theirs'))).status() === 403)
   await n.fill('textarea', "Ana's <b>cousin</b>, for the camping list")
   await n.click('text="Ask"')
@@ -211,9 +219,9 @@ run(async person => {
   await shot(p, 'account')
   await p.keyboard.press('Escape')
 
-  // With no signal the bar still goes from app to app.
+  // All apps links to each app; Account remains available offline.
   await jump(p, 'Lists')
-  await until('lists', async () => (await tree(p)).includes('New list'))
+  await until('lists', async () => p.url().startsWith('http://list.family.') && (await tree(p)).includes('New list'))
   await ready(p)
   await jump(p, 'Lines')
   await until('lines', async () => (await tree(p)).includes('Add a script'))

@@ -1,4 +1,4 @@
-/// Getting from one app to another: what the bar at the top of every app and page lists.
+/// The account menu and the page of apps.
 namespace billding
 
 @derive(std.Json)
@@ -49,22 +49,17 @@ pub fn menu_for(config: Config, app: str, who: Option<str>) -> Menu needs { Db }
 /// Into an app for someone signed in here: its own sign-in lets them straight through.
 priv fn way_in(config: Config, app: str) -> str { "${site_url(config, app)}$SIGN_IN" }
 
-/// The bar, on the pages made here. web/bar.js draws the apps' own.
-pub fn app_strip(config: Config, who: str) -> str needs { Db } fails { DbFailed } {
-    let out: str = "<nav id='apps' aria-label='Apps'><div>"
-    for a in open_to(config, .Some(who.clone()))? { out.push("<a href='${way_in(config, a.name)}'><img src='/icon-${a.name}.svg' alt=''>${a.short}</a>") }
-    out.push("</div></nav>")
-    out
-}
+/// Server-rendered pages have no app shell. Give them one route back.
+pub fn app_strip(config: Config) -> str { "<nav class='all-apps'><a href='${site_url(config, HOME)}/'>All apps</a></nav>" }
 
 /// The apps someone may open, each leading to itself with how to install it on whatever they're holding.
 pub fn install_page(config: Config, req: http.Request) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed } {
     let .Some(who) = signed_in(config, req, "auth") else { return see("/") }
-    let content: str = "<p><a href='${site_url(config, HOME)}/'>Your apps</a></p><h1>Install your apps</h1><p>Pick one, and it shows you how on this device. Come back here for the next.</p>"
+    let content: str = "<h1>Install your apps</h1><p>Pick one, and it shows you how on this device. Come back here for the next.</p>"
     let install = "$SIGN_IN?return=${encoded("/?install=1")}"
     content.push("<a class='card app' href='${site_url(config, HOME)}$install'><img src='/icon-home.svg' alt=''><span><b>Billding Software</b><small>All your apps in one place</small></span></a>")
     for a in open_to(config, .Some(who.clone()))? {
         content.push("<a class='card app' href='${site_url(config, a.name)}$install'><img src='/icon-${a.name}.svg' alt=''><span><b>${escaped(a.title)}</b><small>Install</small></span></a>")
     }
-    page_of(200, "Install your apps", app_strip(config, who)?, content)
+    page_of(200, "Install your apps", app_strip(config), content)
 }

@@ -1,0 +1,50 @@
+// Screens own labels and commands. This is the shared policy for placement,
+// horizontal browsing, and scroll direction. Keep actions pinned by default.
+const icons = {
+  add: 'M12 4v16M4 12h16',
+  edit: 'M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4',
+  groceries: 'M2 4h3l3 12h11l3-9H6M9 20h1m8 0h1',
+  lists: 'M4 6l2 2 3-4m3 2h8M4 13l2 2 3-4m3 2h8M4 20h16',
+  cook: 'M6 14a5 5 0 0 1 1-10 6 6 0 0 1 10 0 5 5 0 0 1 1 10v7H6zM6 17h12',
+  change: 'M3 6h18M3 12h18M3 18h18M7 4v4m9 2v4m-7 2v4',
+  home: 'M3 11l9-8 9 8v10h-6v-7H9v7H3z',
+  schedule: 'M3 5h18v16H3zM3 10h18M7 3v4m10-4v4',
+  pieces: 'M9 17V5l11-2v12M9 17a3 3 0 1 1-3-3h3m11 1a3 3 0 1 1-3-3h3',
+  now: 'M12 3a9 9 0 1 0 .01 0M12 7v5l4 2',
+  here: 'M12 3a7 7 0 0 0-7 7q0 5 7 12 7-7 7-12a7 7 0 0 0-7-7M12 8a2 2 0 1 0 .01 0',
+  save: 'M6 3h12v18l-6-4-6 4z',
+  share: 'M12 15V3m-5 5 5-5 5 5M5 12H3v9h18v-9h-2',
+  clear: 'M5 5l14 14M5 19 19 5',
+  done: 'M4 13l5 5L20 6',
+  tags: 'M3 3h9l10 10-9 9L3 12zM8 8h.1',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+}
+const alias = { new:'add', write:'edit', start:'groceries', cancel:'clear', focus:'lists', uncheck:'lists', part:'pieces', view:'change', from:'here', to:'here', past:'schedule', 'menu-page':'schedule' }
+
+export function bottomBar(run) {
+  const dock = document.getElementById('dock')
+  const row = document.getElementById('actions')
+  function show(actions) {
+    const focused = document.activeElement?.dataset.action
+    const buttons = actions.map(({key, label, primary, chosen, danger}) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.dataset.action = key
+      b.className = primary ? 'primary' : chosen ? 'chosen' : danger ? 'danger' : ''
+      const icon = icons[alias[key] ?? key] ?? icons.menu
+      b.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${icon}"/></svg><span></span>`
+      b.lastChild.textContent = label
+      b.title = label
+      b.onclick = () => run(key)
+      return b
+    })
+    row.replaceChildren(...buttons)
+    row.scrollLeft = 0
+    if (focused) buttons.find(b => b.dataset.action === focused)?.focus({preventScroll:true})
+  }
+  function scroll(delta) {
+    const direction = delta > 0 ? 'down' : 'up'
+    if (dock.dataset.direction !== direction) dock.dataset.direction = direction
+  }
+  return {show, scroll}
+}

@@ -121,9 +121,9 @@ async function run(test) {
 }
 
 // Everything a screen reader is told: the words, then the buttons.
-const tree = p => p.evaluate(() => [...document.querySelectorAll('#words *, #trouble')].map(e => e.textContent).join('\n') + '\n' + document.getElementById('access').innerText + [...document.querySelectorAll('#access [aria-label]')].map(e => e.getAttribute('aria-label')).join('\n'))
+const tree = p => p.evaluate(() => [...document.querySelectorAll('#words *, #trouble, #actions button')].map(e => e.textContent).join('\n') + '\n' + document.getElementById('access').innerText + [...document.querySelectorAll('#access [aria-label], #native [aria-valuetext]')].map(e => e.getAttribute('aria-valuetext') ?? e.getAttribute('aria-label')).join('\n'))
 const tap = (p, name) => p.evaluate(n => {
-  const e = [...document.querySelectorAll('#access *')].find(e => !e.children.length && ((e.getAttribute('aria-label') ?? '') + e.textContent).includes(n))
+  const e = [...document.querySelectorAll('#access *, #actions span')].find(e => !e.children.length && ((e.getAttribute('aria-label') ?? '') + e.textContent).includes(n))
   if (!e) throw Error('no ' + n)
   e.click()
 }, name)

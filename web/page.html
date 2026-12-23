@@ -4,9 +4,6 @@
 {{>head}}
 </head>
 <body>
-<nav id="apps" aria-label="Apps">
-  <div><a href="/" aria-current="page"><img src="/icon.svg" alt="">{{short_name}}</a></div>
-{{>bar}}
 <div id="away" role="status" hidden></div>
 <div id="progress" hidden>
   <span role="status"></span>
@@ -16,23 +13,30 @@
 </div>
 <div id="words" class="unseen"></div>
 <div id="trouble" class="unseen" role="alert"></div>
+<div id="stage">
 <div id="surface" role="group" aria-label="{{title}}">
   <canvas id="back" aria-hidden="true"></canvas>
   <canvas id="labels" aria-hidden="true"></canvas>
   <div id="access"></div>
 </div>
+<div id="native"></div>
+</div>
 <p id="error" role="alert" hidden></p>
 <div id="news" role="status" aria-live="polite"></div>
+<footer id="dock">
 <div id="undo" hidden>
   <span role="status" aria-live="polite"></span>
   <button type="button" aria-keyshortcuts="Control+Z Meta+Z">Undo</button>
   <button type="button" class="companion" hidden></button>
   <button type="button" aria-label="Dismiss undo">×</button>
 </div>
+<div id="controls">
 <form id="add" hidden>
   <input autocomplete="off" enterkeyhint="done">
   <button>Add</button>
 </form>
+<div id="actions" role="group" aria-label="Page actions"></div>
+{{>bar}}
 <dialog id="form" aria-labelledby="form-title">
   <form method="dialog">
     <h2 id="form-title"></h2>

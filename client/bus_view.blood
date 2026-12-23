@@ -23,8 +23,9 @@ priv fn trip_rows(m: Model) -> Vec<kit.Row<Msg>> {
             let wait = if bus.misses(m.bus.trip, i) { "Leaves before you arrive" } else { "${bus.lasting(bus.stay(m.bus.trip, i))} at ${bus.name_of(r.from)}" }
             rows.push(if bus.misses(m.bus.trip, i) { .Trouble(wait) } else { .Note(wait) })
         }
-        let buttons: Vec<kit.Button<Msg>> = [bus_button("times", "Times", .Times(i), .Quiet), bus_button("sooner", "Earlier", .Sooner(i), .Plain), bus_button("later", "Later", .Later(i), .Plain)]
-        rows.push(m.page.card_row<Msg>(r.name(), "${r.times()}\n${txt.dotted([bus.lasting(r.arrives - r.leaves), until_it(r, now)])}", "", move buttons))
+        rows.push(m.page.text_row(r.name(), false))
+        rows.push(.Native(144.0))
+        rows.push(.Line { text: txt.dotted([bus.lasting(r.arrives - r.leaves), until_it(r, now)]), buttons: [bus_button("times", "Times", .Times(i), .Quiet)] })
     }
     let end = m.bus.trip[m.bus.trip.len() - 1].to
     let start = m.bus.trip[0].from
@@ -34,6 +35,43 @@ priv fn trip_rows(m: Model) -> Vec<kit.Row<Msg>> {
     rows.push(kit.pick("Start somewhere else", .Bus(.NewRide)))
     for r in m.page.note_rows<Msg>("Mountain time, winter 2026-27. Not affiliated with the RTA.") { rows.push(r.clone()) }
     rows
+}
+
+@derive(std.Json)
+priv struct WheelTime { leaves: u64, label: str }
+
+@derive(std.Json)
+priv struct RideWheel {
+    route: str,
+    name: str,
+    top: f32,
+    selected: u64,
+    times: Vec<WheelTime>,
+}
+
+/// Send the timetable on layout changes, just the viewport offset on scroll.
+pub fn Model.position_wheels(mut m: Model) {
+    let offset = m.page.list.offset()
+    if m.page.has_news() {
+        let wheels: Vec<RideWheel> = []
+        for i in 0..m.rows.len() {
+            if m.rows[i] is .Native(_) {
+                let r = m.bus.trip[wheels.len()]
+                let times: Vec<WheelTime> = []
+                for ride in bus.rides(r.from, r.to) { times.push(WheelTime { leaves: ride.leaves, label: ride.times() }) }
+                wheels.push(RideWheel { route: "${r.from}-${r.to}", name: r.name(), selected: r.leaves, top: m.page.tops[i], times })
+            }
+        }
+        let body = std.json.encode(wheels)
+        if body != m.bus.wheels {
+            m.bus.wheels = body.clone()
+            m.page.ask(kit.Request { op: "wheels", body, key: "${m.page.column()}" })
+        }
+    }
+    if offset != m.bus.wheel_offset {
+        m.bus.wheel_offset = offset
+        m.page.ask(kit.Request { op: "wheelScroll", body: "${ui.engine.points(offset)}" })
+    }
 }
 
 priv fn times_rows(m: Model) -> Vec<kit.Row<Msg>> {

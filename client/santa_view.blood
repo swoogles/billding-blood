@@ -54,18 +54,29 @@ priv fn exchange_rows(mut m: Model, mut rows: Vec<kit.Row<Msg>>, at: u64) {
     }
 }
 
+fn santa_actions(m: Model) -> Vec<kit.Button<Msg>> {
+    if !m.santa.place.organize.is_empty() { return [] }
+    let out: Vec<kit.Button<Msg>> = []
+    if m.santa.view.canStart { out.push(run_button("new", "Start a gift exchange", .Start, .Primary)) }
+    for e in m.santa.view.exchanges {
+        if e.draws.any(|d: santa.Draw| -> bool { !d.season.active }) {
+            out.push(kit.Button { key: "past", label: if m.santa.past { "Hide past years" } else { "Past years" }, msg: .Santa(.Past) })
+            break
+        }
+    }
+    out
+}
+
 priv fn santa_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Secret Santa")]
     if m.santa.view.exchanges.is_empty() { m.say_note(mut rows, "You're not in a gift exchange yet. When an organizer adds ${m.santa.view.email}, it'll show up here.") }
     let count = m.santa.view.exchanges.len()
     for i in 0..count { exchange_rows(mut m, mut rows, i) }
-    if m.santa.view.canStart { rows.push(.Gap); rows.push(run_press("start", "Start a gift exchange", .Start, .Plain)) }
     if m.santa.run.again { rows.push(run_press("again", "Try again", .Again, .Primary)) }
     let old: Vec<(str, santa.Draw)> = []
     for e in m.santa.view.exchanges { for d in e.draws { if !d.season.active { old.push((e.name.clone(), d.clone())) } } }
     if old.is_empty() { return rows }
     rows.push(.Gap)
-    rows.push(santa_press("past", if m.santa.past { "Hide past years" } else { "Past years" }, .Past, .Quiet))
     if m.santa.past {
         for o in old {
             rows.push(.Heading("${o.0}, ${o.1.season.year}"))

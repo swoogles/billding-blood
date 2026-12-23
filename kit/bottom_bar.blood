@@ -1,7 +1,7 @@
 namespace kit
 
-/// The fixed area below scrolling content. Screens supply the controls;
-/// the same component reserves their space and draws them in order.
+/// The browser draws actions alongside Account. Contextual rows stay on the
+/// canvas immediately above it; only those rows count towards canvas height.
 pub struct BottomBar<Msg> {
     pub status: Option<Band<Msg>> = .None,
     pub actions: Vec<Button<Msg>> = [],
@@ -17,14 +17,13 @@ pub struct StepBar<Msg> {
 }
 
 pub fn Page.bottom_bar_height<Msg>(p: Page, bar: BottomBar<Msg>) -> f32 {
-    p.band_height(bar.status) + p.choices_height(bar.actions.len())
+    p.band_height(bar.status)
         + (if bar.steps.is_some() { STEPS } else { 0.0 })
         + (if bar.suggestions.is_empty() { 0.0 } else { OFFERS })
 }
 
 pub fn Page.bottom_bar<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, bar: BottomBar<Msg>) {
     p.band(mut v, look, bar.status)
-    p.choices(mut v, look, bar.actions)
     if bar.steps is .Some(s) {
         let room = p.column()
         v.row("steps", ui.Box { w: px(room), h: px(STEPS), gap: STEP_GAP, align: .Center }) { mut v =>
@@ -32,4 +31,24 @@ pub fn Page.bottom_bar<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks
         }
     }
     if !bar.suggestions.is_empty() { p.offers(mut v, look, bar.suggestions) }
+}
+
+@derive(std.Json)
+priv struct Action {
+    key: str,
+    label: str,
+    primary: bool,
+    danger: bool,
+    chosen: bool,
+}
+
+pub fn Page.show_actions<Msg>(mut p: Page, buttons: Vec<Button<Msg>>) {
+    let actions: Vec<Action> = []
+    for b in buttons {
+        actions.push(Action { key: b.key.clone(), label: b.label.clone(), primary: b.kind == .Primary, danger: b.kind == .Danger, chosen: b.kind == .Chosen })
+    }
+    let body = std.json.encode(actions)
+    if body == p.actions_sent { return }
+    p.actions_sent = body.clone()
+    p.ask(Request { op: "actions", body })
 }

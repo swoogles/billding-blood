@@ -182,13 +182,13 @@ pub fn admin_home(config: Config, req: http.Request, problem: str) -> http.Respo
     for p in everyone {
         content.push("<a class='card' href='/admin/people/${person_id(p.email)}'><b>${escaped(p.email)}</b><small>${escaped(p.has(config, groups))}</small><small>${escaped(p.about())}</small></a>")
     }
-    page_of(200, "Who can use what", app_strip(config, admin)?, content)
+    page_of(200, "Who can use what", app_strip(config), content)
 }
 
 /// One person, and a switch for everything they can be given.
 pub fn admin_person(config: Config, req: http.Request, id: str) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed } {
     let admin = match admin_in(config, req) { .Ok(a) => a, .Err(answer) => return answer }
-    let strip = app_strip(config, admin)?
+    let strip = app_strip(config)
     for p in people(config.admins)? {
         if person_id(p.email) != id { continue }
         let content: str = "<p><a href='/admin'>Everyone</a></p><h1 class='email'>${escaped(p.email)}</h1><p>${escaped(p.about())}</p>"

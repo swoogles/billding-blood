@@ -4,6 +4,7 @@ import { start, fail } from './host.js'
 import { EV } from './abi.js'
 import { awake } from './awake.js'
 import { appBar } from './bar.js'
+import { bottomBar } from './bottom-bar.js'
 import { forms } from './form.js'
 import { display } from './display.js'
 import { progress } from './progress.js'
@@ -199,7 +200,9 @@ const [restore, companion, dismiss] = undo.querySelectorAll('button')
 companion.onclick = () => tell(EVENT.key, 'UndoAction')
 restore.onclick = () => tell(EVENT.key, 'Undo')
 dismiss.onclick = () => tell(EVENT.key, 'DismissUndo')
+const dock = bottomBar(key => tell(EVENT.key, `Action:${key}`))
 const ops = {
+  actions: r => dock.show(JSON.parse(r.body)),
   undo(r) {
     undo.hidden = !r.body
     undo.firstElementChild.textContent = r.body
@@ -308,14 +311,14 @@ addEventListener('keydown', e => {
     if (!e.repeat) restore.click()
     return
   }
-  if (form.isOpen() || e.target === box || e.metaKey || e.ctrlKey || e.altKey) return
+  if (form.isOpen() || e.target === box || e.target.closest?.('#native,#account') || e.metaKey || e.ctrlKey || e.altKey) return
   if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Escape'].includes(e.key)) {
     if (e.key !== 'Escape') { e.preventDefault(); e.stopPropagation() }
     tell(EVENT.key, e.key)
   }
 }, true)
 
-scrolling(document.getElementById('surface'), { scrolled: down => tell(EVENT.scroll, String(down)), cancel: () => send(EV.blur), swiped: way => tell(EVENT.key, way) })
+scrolling(document.getElementById('surface'), { scrolled: down => { dock.scroll(down); tell(EVENT.scroll, String(down)) }, cancel: () => send(EV.blur), swiped: way => tell(EVENT.key, way) })
 
 // Keeps the box above a phone's keyboard.
 visualViewport?.addEventListener('resize', () => { document.body.style.height = `${visualViewport.height}px`; scrollTo(0, 0) })
@@ -338,7 +341,7 @@ export function begin(settings) {
     changed: showStatus,
   })
   installed(() => form.isOpen() || holding() || fetching > 0 || (!!box.value && bar.className !== 'search') || changes.count() > 0 || sound.busy() || !!own.busy?.())
-  const name = document.querySelector('#apps a').textContent
+  const name = document.getElementById('current-app').textContent
   if (own.theme) document.documentElement.dataset.theme = own.theme
   let layout
   const preferences = display(saved, own.layouts, value => {
