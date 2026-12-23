@@ -97,6 +97,7 @@ pub struct Blocking {
 @derive(std.Json)
 pub struct StageSheet {
     pub piece: str,
+    pub owner: str = "",
     pub plan: Option<StagePlan> = .None,
     pub canEdit: bool = false,
     pub blocking: Option<Blocking> = .None,

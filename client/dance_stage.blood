@@ -3,6 +3,7 @@ namespace client
 @derive(std.Json)
 priv struct StageView {
     pub title: str,
+    pub offline: bool,
     pub stage: dance.StageSize,
     pub people: Vec<dance.Dancer>,
     pub forms: Vec<dance.Formation>,
@@ -23,7 +24,7 @@ fn Model.stage_answer(mut m: Model, a: kit.Answer) {
     let chapters = if sheet.chapters.is_empty() { plan.chapters() } else { sheet.chapters.clone() }
     let times: Vec<str> = []
     for chapter in chapters { times.push(txt.minutes_and_tenths(chapter.at)) }
-    let view = StageView { title: dance.piece_name(sheet.piece), stage: plan.stage, people: plan.roster(), chapters, times,
+    let view = StageView { title: dance.piece_name(sheet.piece), offline: a.status == 203, stage: plan.stage, people: plan.roster(), chapters, times,
         index: plan.index_at(m.page.sound.at), forms: plan.formations }
     m.page.ask(kit.Request { op: "stage", body: std.json.encode(view) })
     m.dance.stage_people = view.people

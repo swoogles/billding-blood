@@ -249,7 +249,7 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         .Play => m.page.play_or_pause(),
         .Stage => if m.is_dancer() && m.dance.fetching_stage.is_empty() && m.piece_playing() is .Some(one) {
             m.dance.fetching_stage = "stage:${one.piece}"
-            m.page.get(m.dance.fetching_stage, "/api/dance/stage/${one.piece}")
+            m.page.snapshot(m.dance.fetching_stage, "/api/dance/stage/${one.piece}")
         },
         .Reload => m.ready_music(),
         .Mark(what) => m.mark_music(what),

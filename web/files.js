@@ -34,6 +34,14 @@ export async function forgetFiles() {
   try { await ask('readwrite', files => files.clear()) } catch (err) { trouble('file-forget', '', err) }
 }
 
+// Account-scoped snapshots share the file store's sign-out cleanup. Use array
+// keys to keep them separate from songs and videos, which use string keys.
+export function snapshot(owner, path, body) {
+  const key = ['snapshot', owner, path]
+  if (body === undefined) return ask('readonly', files => files.get(key))
+  return ask('readwrite', files => body === null ? files.delete(key) : files.put(body, key))
+}
+
 async function piece(url, key, init = {}, { tries = TRIES, giveUp = GIVE_UP } = {}) {
   for (let turn = 1; ; turn++) {
     try {

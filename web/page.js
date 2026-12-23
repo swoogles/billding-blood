@@ -15,6 +15,7 @@ import { listen } from './live.js'
 import { kept, outbox } from './outbox.js'
 import { enclosed, holding, sendPhotos, sendToRead, showPhotos, taken } from './photos.js'
 import { sendSound, sounds } from './sound.js'
+import { snapshot } from './files.js'
 import { scrolling } from './touch.js'
 
 // Numbered as in kit/page.blood.
@@ -97,6 +98,32 @@ function fetchFor(r) {
   }
   const done = r.method === 'GET' ? go() : last = last.then(go)
   done.catch(err => console.error(JSON.stringify({ stage: `answer-${r.key}`, detail: String(err) })))
+}
+
+// Use a local copy only when the network fails. An explicit denial always
+// wins. Only store responses identifying the same account as the current page.
+async function readSnapshot({ key, path }) {
+  fetching++
+  const owner = saved.get('who')
+  const answer = navigator.onLine ? await answerTo({ key, path, method: 'GET', tries: 1 }) : { key, status: 0, body: '' }
+  try {
+    if (owner && owner === saved.get('who')) {
+      if (answer.status === 200 && JSON.parse(answer.body).owner === owner) {
+        await snapshot(owner, path, answer.body)
+      } else if (!answer.status) {
+        const cached = await snapshot(owner, path)
+        if (cached && owner === saved.get('who')) {
+          answer.status = 203
+          answer.body = cached
+        }
+      } else if ([401, 403, 404].includes(answer.status)) await snapshot(owner, path, null)
+    }
+  } catch {
+    if (answer.status === 200) say("Couldn't save an offline copy on this device.")
+  } finally {
+    fetching--
+    tellJson(EVENT.answer, answer)
+  }
 }
 
 // The box for adding things, or for searching.
@@ -231,6 +258,7 @@ const ops = {
   },
   progress: r => progress(document.getElementById('progress'), r.body, Number(r.key), Number(r.method)),
   fetch: fetchFor,
+  snapshot: readSnapshot,
   url: r => setAddress(r.method, r.body),
   leave: r => leave(r.path),
   bar(r) {

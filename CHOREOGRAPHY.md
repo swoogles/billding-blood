@@ -22,6 +22,10 @@ Direct runs default to 8090. Scala reference uses 8186.
 
 ### Release log
 
+- 2026-12-23 Local conditional saves `c8dff70`, Fly v43
+  `01MAJ9ASC5VKNZQ1ES3HFNSRQ1`. Health and nine stage assets verified.
+  Write route guarded by `config.dev_login`; deployed app remains read-only.
+
 - 2026-12-23 Selection `318a5e3`, Fly v42 `01MAJ8XP3F6EKXX9KFHPKN4PDZ`,
   built on `f49debe` after concurrent releases. Fly and dance health passing,
   nine assets including stage, filmstrip and shared WASM compared byte-for-byte.

@@ -59,7 +59,7 @@ export function stage({ body }) {
     </nav>
     <section><label><input type="checkbox"> Show names</label><ul></ul></section>`
   const find = s => panel.querySelector(s)
-  find('header strong').textContent = title
+  find('header strong').textContent = title + (model.offline ? ' · Offline copy' : '')
   find('header button').onclick = () => panel.close()
   const [prev, next] = panel.querySelectorAll('nav button')
   const names = find('input')

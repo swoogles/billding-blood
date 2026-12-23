@@ -1,4 +1,4 @@
-const { run, sql, tap, until, tree, shot } = require('./harness.cjs')
+const { run, sql, tap, until, tree, shot, ready, down, up } = require('./harness.cjs')
 const { upload, sheet, blocking } = require('./stage-reference.cjs')
 const assert = require('node:assert/strict')
 
@@ -88,6 +88,15 @@ run(async person => {
     }
     await dancer.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
+    await ready(dancer)
+    await down()
+    await dancer.reload()
+    await until('can open the stage offline', async () => (await tree(dancer)).includes('View formations'))
+    await tap(dancer, 'View formations')
+    await dialog.getByText(/Offline copy/).waitFor()
+    await upper.getByText('Finish').click()
+    assert.equal(await dialog.locator('nav strong').innerText(), 'Finish')
+    await up()
   } finally {
     for (const table of ['stage_plans', 'stage_blocking', 'cue_sheets'])
       sql(`DELETE FROM dance.${table} WHERE piece='uprising' AND updated_by='stage-fixture'`)

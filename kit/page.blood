@@ -271,6 +271,12 @@ pub fn Page.get(mut p: Page, key: str, path: str) {
     p.ask(Request { op: "fetch", key: key.clone(), method: "GET", path: path.clone(), tries: 3 })
 }
 
+/// Large private JSON with an `owner` matching /api/me. Status 203 means the
+/// last local snapshot was used. Never treat cached permissions as authority.
+pub fn Page.snapshot(mut p: Page, key: str, path: str) {
+    p.ask(Request { op: "snapshot", key: key.clone(), path: path.clone() })
+}
+
 /// Has the page keep something on the device, to show next time at once or with no signal.
 pub fn Page.keep(mut p: Page, key: str, body: str) { p.ask(Request { op: "keep", key: key.clone(), body: body.clone() }) }
 

@@ -62,7 +62,9 @@ pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> 
     if route == DANCE_STAGE {
         let piece = req.param(0) ?? ""
         if dance.piece(piece).is_none() { fail Refusal { status: 404, why: "Unknown piece." } }
-        return http.Response.json(200, stage_sheet(piece, leads.contains(piece))?).with_header("Cache-Control", "private, no-store")
+        let sheet = stage_sheet(piece, leads.contains(piece))?
+        sheet.owner = who.clone()
+        return http.Response.json(200, sheet).with_header("Cache-Control", "private, no-store")
     }
     if route == DANCE_POST { post_todo(req.param(0) ?? "", sent<dance.Wording>(req)?, leads, me)? }
     else if route == DANCE_UNPOST {
