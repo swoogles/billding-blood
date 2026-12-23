@@ -5,18 +5,36 @@ pub struct Scene {
     /// Its name in an address.
     pub id: str,
     pub name: str,
+    pub start: Start,
+}
+
+pub enum Start {
     /// Cars in each lane of a ring, the outer lane first.
-    cars: Vec<u64>,
+    Ring(Vec<u64>),
+    /// Where cars are on a street, the furthest on first, and their speeds in km/h, and the seconds between more arriving.
+    Street { cars: Vec<(f64, f64)>, every: f64 },
+}
+
+/// Cars standing bumper to bumper, as close as they'd stop: where each queue's first one is, and how many it has.
+fn queues(all: Vec<(f64, u64)>) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    for (front, count) in all { for i in 0..count { out.push((front - (CAR_LENGTH + STANDING_GAP) * i.to_f64(), 0.0)) } }
+    out
 }
 
 pub fn scenes() -> Vec<Scene> {
     [
-        Scene { id: "ring-8", name: "Ring road, 8 cars", cars: [8] },
-        Scene { id: "ring-16", name: "Ring road, 16 cars", cars: [16] },
-        Scene { id: "ring-22", name: "Ring road, 22 cars", cars: [22] },
-        Scene { id: "lanes-free", name: "2 lanes, flowing", cars: [9, 5] },
-        Scene { id: "lanes-waves", name: "2 lanes, standing waves", cars: [21, 13] },
-        Scene { id: "lanes-right", name: "2 lanes, all in the outer one", cars: [18, 2] },
+        Scene { id: "ring-8", name: "Ring road, 8 cars", start: .Ring([8]) },
+        Scene { id: "ring-16", name: "Ring road, 16 cars", start: .Ring([16]) },
+        Scene { id: "ring-22", name: "Ring road, 22 cars", start: .Ring([22]) },
+        Scene { id: "lanes-free", name: "2 lanes, flowing", start: .Ring([9, 5]) },
+        Scene { id: "lanes-waves", name: "2 lanes, standing waves", start: .Ring([21, 13]) },
+        Scene { id: "lanes-right", name: "2 lanes, one crowded", start: .Ring([18, 2]) },
+        Scene { id: "street", name: "Street, steady traffic", start: .Street { cars: [(15.0, 45.0)], every: 2.0 } },
+        Scene { id: "street-group", name: "Street, stopped car", start: .Street { cars: [(200.0, 0.0), (112.0, 50.0), (86.0, 50.0), (60.0, 50.0), (34.0, 50.0)], every: 3.0 } },
+        Scene { id: "street-one", name: "Street, just two cars", start: .Street { cars: [(160.0, 0.0), (60.0, 60.0)], every: 12.0 } },
+        Scene { id: "street-queue", name: "Street, queue sets off", start: .Street { cars: queues([(125.0, 8)]), every: 10.0 } },
+        Scene { id: "street-queues", name: "Street, two queues", start: .Street { cars: queues([(260.0, 8), (125.0, 7)]), every: 4.0 } },
     ]
 }
 
@@ -29,6 +47,8 @@ pub struct Rules {
     pub whimsy: f64 = 0.0,
     /// Cars to a kilometre of lane, once someone has asked for other than the scene has.
     pub density: Option<f64> = .None,
+    /// The seconds between cars arriving, likewise.
+    pub every: Option<f64> = .None,
 }
 
 /// A frame that took longer than this many steps loses the rest, so a slow phone runs slow instead of further behind.
@@ -46,10 +66,12 @@ pub struct Sim {
 
 /// Starts scene `i` of [[scenes]], with as many cars as it has.
 pub fn start(i: u64, rules: Rules) -> Sim {
-    let scene = scenes()[i].clone()
-    let road = ring_road(400.0, scene.cars, from_kmh(45.0))
-    if scene.cars.len() > 1 { road.crossing = 2.0; road.signalling = 1.2 }
-    Sim { road: move road, rules: Rules { density: .None, ..rules } }
+    let road = match scenes()[i].start {
+        .Ring(cars) => ring_road(400.0, cars, from_kmh(45.0)),
+        .Street { cars, every } => open_road(STREET, [(s, from_kmh(speed)) for (s, speed) in cars], from_kmh(rules.limit), every),
+    }
+    if road.lanes.len() > 1 { road.crossing = 2.0; road.signalling = 1.2 }
+    Sim { road: move road, rules: Rules { density: .None, every: .None, ..rules } }
 }
 
 pub fn Sim.step(mut s: Sim) {
@@ -58,6 +80,7 @@ pub fn Sim.step(mut s: Sim) {
     s.road.politeness = s.rules.polite
     s.road.whimsy = whimsy_for(s.rules.whimsy)
     if s.rules.density is .Some(d) { s.road.approach(d) }
+    if s.rules.every is .Some(e) { s.road.set_arrivals(e) }
     s.road.step(STEP)
     s.t += STEP
     s.tally.hear(s.road.completed(), s.t)
@@ -70,24 +93,6 @@ pub fn Sim.run(mut s: Sim, seconds: f64) {
         s.spare -= STEP
         s.step()
     }
-}
-
-/// Where something on the road is, in metres from the middle, and which way it's going, in radians.
-@derive(Copy)
-pub struct Spot {
-    pub x: f64,
-    pub y: f64,
-    pub turn: f64,
-}
-
-pub fn Lane.radius(l: Lane) -> f64 { l.length / std.f64.TAU }
-
-/// The place `s` round a ring, `inwards` metres from the middle of its lane.
-pub fn Lane.spot(l: Lane, s: f64, inwards: f64) -> Spot {
-    let angle = s / l.radius()
-    let (sin, cos) = std.f64.sin_cos(angle)
-    let r = l.radius() - inwards
-    Spot { x: r * cos, y: r * sin, turn: angle + std.f64.HALF_PI }
 }
 
 /// A car as it looks between two steps.

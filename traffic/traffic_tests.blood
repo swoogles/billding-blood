@@ -333,3 +333,68 @@ test "a car on the ring is where its lane is, facing along it" {
     assert near(std.f64.cos(a.turn), -1.0)
     assert near(l.spot(100.0, 6.0).y, l.radius() - 6.0)
 }
+
+fn street(cars: Vec<(f64, f64)>, every: f64) -> Road { open_road(STREET, cars, limit(), every) }
+
+test "a street has no way round: the first car follows nobody and the last isn't followed" {
+    let r = street([(200.0, 10.0), (100.0, 10.0)], 100.0)
+    assert r.lanes[0].leader(0) is .None
+    assert r.lanes[0].follower(1) is .None
+    assert near(r.lanes[0].gap(1), 100.0 - CAR_LENGTH)
+    assert r.lanes[0].pull(0) > 0.0
+}
+
+test "cars arrive as often as they're told to" {
+    let r = street([], 3.0)
+    for _i in 0..295 { r.step(STEP) }
+    assert r.next_id == 9
+}
+
+test "every car that comes is still on the street or was counted at its end" {
+    let r = street([], 3.0)
+    for _i in 0..2000 { r.step(STEP) }
+    assert r.completed() > 0
+    assert r.count() > 0
+    assert r.completed() + r.count() == r.next_id
+}
+
+test "nobody drives on to a street that's full to its start" {
+    let r = street([(20.0, 0.0)], 0.5)
+    // The car in the way never sets off.
+    for _i in 0..50 { r.step(STEP); r.lanes[0].cars[0].speed = 0.0; r.lanes[0].cars[0].s = 20.0 }
+    assert r.count() == 1
+}
+
+test "asking for more cars doesn't wait for the one that was a long way off" {
+    let r = street([], 100.0)
+    r.set_arrivals(1.0)
+    for _i in 0..25 { r.step(STEP) }
+    assert r.next_id == 2
+}
+
+test "nobody on any street touches the car ahead, however fast they come" {
+    for scene in 0..scenes().len() {
+        for every in [1.0f64, 5.0] {
+            let s = start(scene, Rules { limit: 80.0 })
+            if !s.road.lanes[0].open { continue }
+            s.rules.every = .Some(every)
+            for i in 0..1200 {
+                if i == 300 { s.road.brake_one() }
+                s.step()
+                for c in 0..s.road.lanes[0].cars.len() { assert s.road.lanes[0].gap(c) > 0.0 }
+            }
+        }
+    }
+}
+
+test "a street is all in one piece" {
+    let l = street([], 1.0).lanes[0].clone()
+    for i in 0..460 {
+        let a = l.spot(i.to_f64(), 0.0)
+        let b = l.spot(i.to_f64() + 1.0, 0.0)
+        let far = std.f64.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y))
+        assert far > 0.99 && far < 1.001
+        // And it faces the way it goes.
+        assert (b.x - a.x) * std.f64.cos(a.turn) + (b.y - a.y) * std.f64.sin(a.turn) > 0.99
+    }
+}

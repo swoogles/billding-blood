@@ -63,6 +63,22 @@ run(async person => {
   await until('someone signals', async () => await dots(p, [0xff, 0xc2, 0x33]) > 10, 6000)
   await shot(p, 'traffic-lanes')
 
+  await tap(p, 'Scenes')
+  await p.click('#form >> text=Street, stopped car')
+  await until('a street', has(p, 'Street, stopped car', 'got through'))
+  check('says so', /street/.test(await p.getAttribute('canvas.drawing', 'aria-label')))
+  check('no lanes to change to', !(await tree(p)).includes('Force a change'))
+  check('as often as the scene has it', await said(p, 'A car every') === '3.0 s')
+  await turn(p, 'A car every', 1.2)
+  await until('more often', async () => await said(p, 'A car every') === '1.2 s')
+  await until('they brake', async () => await dots(p, RED) > 100)
+  await shot(p, 'traffic-street')
+
+  await tap(p, 'Scenes')
+  await p.click('#form >> text=2 lanes, standing waves')
+  await until('back to two lanes', has(p, 'Force a change'))
+  check('with its own cars again', await said(p, 'Cars') === '34')
+
   await ready(p)
   await p.waitForLoadState('networkidle')
   check('nothing on the console', p.log.length === 0, p.log)

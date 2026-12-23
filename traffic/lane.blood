@@ -1,4 +1,5 @@
-/// One lane that closes on itself. Cars are in order, each behind the one before it, and the first is behind the last.
+/// One lane. Cars are in order, each behind the one before it. A lane closes on itself, so the first car is behind the last,
+/// unless it's `open`: then the first follows nobody, and cars are gone once they reach the end.
 namespace traffic
 
 /// A lane change someone is signalling.
@@ -31,11 +32,12 @@ pub fn Car.may_change(c: Car) -> bool { c.cooldown <= 0.0 && c.intent is .None }
 @derive(Eq)
 pub struct Lane {
     pub length: f64,
+    pub open: bool = false,
     pub cars: Vec<Car>,
     pub limit: f64,
     /// How far drivers differ over the speed they want.
     pub spread: f64 = 0.0,
-    /// How many times a car has passed the counting line, at 0.
+    /// How many times a car has passed the counting line, at 0 or an open lane's end.
     pub passes: u64 = 0,
 }
 
@@ -52,20 +54,20 @@ pub fn spaced(length: f64, count: u64, limit: f64, from: f64, spread: f64, first
     lane
 }
 
-pub fn Lane.at(l: Lane, s: f64) -> f64 { std.f64.rem_euclid(s, l.length) }
+pub fn Lane.at(l: Lane, s: f64) -> f64 { if l.open { s } else { std.f64.rem_euclid(s, l.length) } }
 
-/// How far it is, going forwards, from one place to another.
-pub fn Lane.ahead(l: Lane, from: f64, to: f64) -> f64 { l.at(to - from) }
+/// How far it is, going forwards, from one place to another. On an open lane there's no way back.
+pub fn Lane.ahead(l: Lane, from: f64, to: f64) -> f64 { if l.open && to < from { std.f64.INFINITY } else { l.at(to - from) } }
 
-/// The car that car `i` follows. One car alone follows nobody.
+/// The car that car `i` follows. One car alone follows nobody, nor does the first on an open lane.
 fn Lane.leader(l: Lane, i: u64) -> Option<Car> {
     let n = l.cars.len()
-    if n < 2 { .None } else { .Some(l.cars[(i + n - 1) % n]) }
+    if n < 2 || l.open && i == 0 { .None } else { .Some(l.cars[(i + n - 1) % n]) }
 }
 
 fn Lane.follower(l: Lane, i: u64) -> Option<Car> {
     let n = l.cars.len()
-    if n < 2 { .None } else { .Some(l.cars[(i + 1) % n]) }
+    if n < 2 || l.open && i + 1 == n { .None } else { .Some(l.cars[(i + 1) % n]) }
 }
 
 /// The nearest car going forwards from `s`, or backwards.
@@ -81,7 +83,7 @@ fn Lane.nearest(l: Lane, s: f64, forwards: bool) -> Option<Car> {
 
 /// The road between a car at `s` and the back of the one ahead.
 fn Lane.room(l: Lane, s: f64, leader: Option<Car>) -> f64 {
-    if leader is .Some(c) { l.ahead(s, c.s) - CAR_LENGTH } else { l.length - CAR_LENGTH }
+    if leader is .Some(c) { l.ahead(s, c.s) - CAR_LENGTH } else if l.open { std.f64.INFINITY } else { l.length - CAR_LENGTH }
 }
 
 pub fn Lane.gap(l: Lane, i: u64) -> f64 { l.room(l.cars[i].s, l.leader(i)) }
@@ -149,13 +151,28 @@ pub fn Lane.step(mut l: Lane, dt: f64) {
         let (speed, far) = moved(c.speed, pulls[i], dt)
         let to_line = l.ahead(c.s, 0.0)
         c.s = l.at(c.s + far)
-        if to_line > 0.0 && to_line <= l.ahead(l.cars[i].s, c.s) { l.passes += 1 }
+        if !l.open && to_line > 0.0 && to_line <= l.ahead(l.cars[i].s, c.s) { l.passes += 1 }
         c.speed = speed
         c.pull = pulls[i]
         c.cooldown = std.f64.max(0.0, c.cooldown - dt)
         if c.intent is .Some(p) { c.intent = .Some(Intent { elapsed: p.elapsed + dt, ..p }) }
         l.cars[i] = c
     }
+    if !l.open { return }
+    let before = l.cars.len()
+    l.cars = [c for c in l.cars if c.s < l.length]
+    l.passes += before - l.cars.len()
+}
+
+/// Has a car drive on to the start of an open lane, no faster than it could stop in the room there is. Says whether there was any.
+fn Lane.arrive(mut l: Lane, id: u64) -> bool {
+    let s = CAR_LENGTH
+    let last = l.nearest(s, true)
+    let room = l.room(s, last) - STANDING_GAP
+    if room <= 0.0 || l.nearest(s, false) is .Some(_) { return false }
+    let slowest = if last is .Some(c) { c.speed } else { l.limit }
+    l.cars.push(Car { id, s, speed: std.f64.min(l.limit, std.f64.max(slowest, std.f64.sqrt(2.0 * BRAKE * room))) })
+    true
 }
 
 pub fn Lane.density(l: Lane) -> f64 { l.cars.len().to_f64() / (l.length / 1000.0) }

@@ -53,7 +53,7 @@ pub fn update_roads(mut m: Model, msg: RoadMsg) {
 pub fn roads_heard(mut m: Model, e: kit.Event) -> bool {
     match e {
         .Went(text) => {
-            let place = std.json.decode<RoadPlace>(text) catch { _ => return false }
+            let place = std.json.decode<RoadPlace>(text) catch { std.json.Bad { .. } => RoadPlace {} }
             let first = m.page.stage == .Loading
             m.page.stage = .Ready
             let all = traffic.scenes()
@@ -78,6 +78,7 @@ pub fn roads_heard(mut m: Model, e: kit.Event) -> bool {
             else if key == "polite" { m.roads.sim.rules.polite = at / 100.0 }
             else if key == "whimsy" { m.roads.sim.rules.whimsy = at / 100.0 }
             else if key == "density" { m.roads.sim.rules.density = .Some(at) }
+            else if key == "every" { m.roads.sim.rules.every = .Some(at) }
         },
         .Filled(f) => {
             if f.id != "scene" || f.values.is_empty() { return true }

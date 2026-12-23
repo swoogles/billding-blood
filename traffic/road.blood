@@ -1,4 +1,4 @@
-/// A ring road of lanes side by side, the outermost first, and drivers who change between them (MOBIL).
+/// A road of lanes side by side, the outermost first, and drivers who change between them (MOBIL). It's a ring, or open at both ends.
 namespace traffic
 
 pub const LANE_WIDTH: f64 = 6.0
@@ -26,6 +26,9 @@ pub struct Road {
     pub whimsy: f64 = 0.0,
     pub seed: u64 = FIRST_SEED,
     pub next_id: u64 = 0,
+    /// The seconds between cars arriving at the start of an open road, and until the next one.
+    pub every: f64 = std.f64.INFINITY,
+    pub due: f64 = std.f64.INFINITY,
 }
 
 const FIRST_SEED: u64 = 0x5DEECE66D
@@ -44,6 +47,26 @@ pub fn ring_road(around: f64, cars: Vec<u64>, limit: f64) -> Road {
         id += cars[i]
     }
     Road { lanes: move lanes, next_id: id }
+}
+
+/// An open road, with a car arriving `every` so many seconds. `cars` are where its first ones are, the furthest on first, and their speeds.
+pub fn open_road(length: f64, cars: Vec<(f64, f64)>, limit: f64, every: f64) -> Road {
+    let lane = Lane { length, open: true, cars: [], limit }
+    for (s, speed) in cars { lane.cars.push(Car { id: lane.cars.len(), s, speed }) }
+    let next_id = lane.cars.len()
+    Road { lanes: [move lane], next_id, every, due: every }
+}
+
+/// Changes how often cars arrive. One that was further off than that comes sooner.
+pub fn Road.set_arrivals(mut r: Road, every: f64) { r.every = every; r.due = std.f64.min(r.due, every) }
+
+fn Road.arrivals(mut r: Road, dt: f64) {
+    r.due -= dt
+    if r.due > 0.0 { return }
+    let came = false
+    for i in 0..r.lanes.len() { if r.lanes[i].open && r.lanes[i].arrive(r.next_id) { r.next_id += 1; came = true } }
+    // One waits for room. Any that would have come meanwhile went another way.
+    if came { r.due = std.f64.max(0.0, r.due + r.every) }
 }
 
 pub fn Road.count(r: Road) -> u64 {
@@ -77,7 +100,7 @@ pub fn Road.density(r: Road) -> f64 { r.count().to_f64() / r.kilometres() }
 
 pub fn Road.cars_for(r: Road, density: f64) -> u64 { std.f64.round(std.f64.max(0.0, density * r.kilometres())).to_u64() }
 
-pub fn Road.set_limit(mut r: Road, limit: f64) { for i in 0..r.lanes.len() { r.lanes[i].limit = limit } }
+pub fn Road.set_limit(mut r: Road, limit: f64) { for l in mut r.lanes { l.limit = limit } }
 
 /// Drivers' eagerness to change lanes, from 0 to 1, as how much better the other lane must be.
 pub fn threshold_for(eager: f64) -> f64 { 0.8 * (1.0 - std.f64.clamp(eager, 0.0, 1.0)) }
@@ -281,6 +304,7 @@ fn Road.have_whims(mut r: Road, dt: f64) {
 
 /// Lane changes, then every car moves on by `dt`.
 pub fn Road.step(mut r: Road, dt: f64) {
+    r.arrivals(dt)
     if r.lanes.len() > 1 {
         for p in r.plans(true) { r.act(p) }
         for p in r.plans(false) {

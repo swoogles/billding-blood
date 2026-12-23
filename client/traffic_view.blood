@@ -6,11 +6,13 @@ const LEAST_ROAD: f32 = 240.0
 
 fn whole(n: f64) -> str { "${std.f64.round(n).to_i64()}" }
 
+priv fn Model.on_street(m: Model) -> bool { m.roads.sim.road.lanes[0].open }
+
 /// How traffic is doing, in a line.
 pub fn Model.readings(m: Model) -> str {
     let s = m.roads.sim
     let rate = if s.tally.rate(s.t) is .Some(r) { "${whole(r)} a minute" } else { "" }
-    txt.dotted(["${txt.counted(s.tally.total, "lap")}", rate])
+    txt.dotted([if m.on_street() { "${s.tally.total} got through" } else { txt.counted(s.tally.total, "lap") }, rate])
 }
 
 /// Everything that changes on screen while traffic runs, but for the traffic.
@@ -24,7 +26,12 @@ priv fn road_dials(s: traffic.Sim) -> Vec<kit.Dial> {
     let r = s.rules
     let out = [
         kit.Dial { key: "limit", label: "Speed limit", value: "${whole(r.limit)} km/h", least: 20.0, most: 80.0, step: 5.0, at: r.limit },
-        kit.Dial { key: "density", label: "Cars", value: "${s.road.count()}", least: 5.0, most: 70.0, step: 1.0, at: std.f64.round(r.density ?? s.road.density()) },
+        if s.road.lanes[0].open {
+            let tenths = std.f64.round(s.road.every * 10.0).to_u64()
+            kit.Dial { key: "every", label: "A car every", value: "${tenths / 10}.${tenths % 10} s", least: 1.0, most: 5.0, step: 0.1, at: std.f64.min(5.0, r.every ?? s.road.every) }
+        } else {
+            kit.Dial { key: "density", label: "Cars", value: "${s.road.count()}", least: 5.0, most: 70.0, step: 1.0, at: std.f64.round(r.density ?? s.road.density()) }
+        },
     ]
     if s.road.lanes.len() < 2 { return out }
     out.push(share_dial("eager", "Eagerness", r.eager, "${whole(r.eager * 100.0)}%"))
@@ -36,25 +43,43 @@ priv fn road_dials(s: traffic.Sim) -> Vec<kit.Dial> {
 /// A whole circle, as a path.
 priv fn circle(r: f64) -> str { "M$r 0A$r $r 0 1 1 ${0.0 - r} 0A$r $r 0 1 1 $r 0" }
 
+/// The middle of a street, as a path: there, back, and there again.
+priv fn street() -> str {
+    let (leg, r) = (traffic.LEG, traffic.BEND)
+    "M0 0H${leg}A$r $r 0 0 1 $leg ${2.0 * r}H0A$r $r 0 0 0 0 ${4.0 * r}H$leg"
+}
+
 /// The colors cars are drawn in: by what they're doing, then the windscreen and the signals.
 const GLASS: u64 = 3
 const BLINKER: u64 = 4
 
-priv fn round(r: f64, ink: u32, width: f32, dash: Vec<f32>) -> kit.Line { kit.Line { path: circle(r), ink: kit.css(ink), width, dash: dash.clone() } }
+priv fn strip(path: str, ink: u32, width: f64) -> kit.Line { kit.Line { path: path.clone(), ink: kit.css(ink), width: width.to_f32() } }
 
-priv fn ring_drawing(s: traffic.Sim) -> kit.Drawing {
-    let n = s.road.lanes.len().to_f64()
-    let outer = s.road.lanes[0].radius() + traffic.LANE_WIDTH / 2.0
-    let inner = outer - n * traffic.LANE_WIDTH
-    let lines: Vec<kit.Line> = [
-        round((outer + inner) / 2.0, kit.TARMAC, (outer - inner + 2.0).to_f32(), []),
-        round(outer - 0.3, kit.CARD, 0.4, []),
-        round(inner + 0.3, kit.CARD, 0.4, []),
-        kit.Line { path: "M$inner 0H$outer", ink: kit.css(kit.STRIPE), width: 1.5 },
-    ]
-    for i in 1..s.road.lanes.len() { lines.push(round(outer - i.to_f64() * traffic.LANE_WIDTH, kit.MARKING, 0.4, [3.0, 4.5])) }
-    let edge = (outer + 3.0).to_f32()
+/// Tarmac `wide` metres across along `path`, with a white line just inside each edge.
+priv fn tarmac(path: str, wide: f64) -> Vec<kit.Line> { [strip(path, kit.TARMAC, wide + 2.0), strip(path, kit.CARD, wide - 0.2), strip(path, kit.TARMAC, wide - 1.0)] }
+
+/// The line cars are counted at, from one place to another.
+priv fn stripe(path: str) -> kit.Line { strip(path, kit.STRIPE, 1.5) }
+
+priv fn road_drawing(s: traffic.Sim) -> kit.Drawing {
+    let wide = traffic.LANE_WIDTH
+    let half = wide / 2.0
     let inks = [kit.css(c) for c in [kit.CRUISING, kit.GAINING, kit.BRAKING, kit.TARMAC, kit.SIGNAL]]
+    if s.road.lanes[0].open {
+        let lines = tarmac(street(), wide)
+        let (leg, bend) = (traffic.LEG, traffic.BEND)
+        lines.push(stripe("M$leg ${4.0 * bend - half}V${4.0 * bend + half}"))
+        let edge = half + 3.0
+        let frame = kit.Frame { x: (0.0 - bend - edge).to_f32(), y: (0.0 - edge).to_f32(), wide: (leg + 2.0 * (bend + edge)).to_f32(), high: (4.0 * bend + 2.0 * edge).to_f32() }
+        return kit.Drawing { about: "Cars going down a street, colored by what they're doing", frame, lines, inks }
+    }
+    let n = s.road.lanes.len()
+    let outer = s.road.lanes[0].radius() + half
+    let inner = outer - n.to_f64() * wide
+    let lines = tarmac(circle((outer + inner) / 2.0), outer - inner)
+    lines.push(stripe("M$inner 0H$outer"))
+    for i in 1..n { lines.push(kit.Line { path: circle(outer - i.to_f64() * wide), ink: kit.css(kit.MARKING), width: 0.4, dash: [3.0, 4.5] }) }
+    let edge = (outer + 3.0).to_f32()
     kit.Drawing { about: "Cars going round a ring road, colored by what they're doing", frame: kit.Frame { x: 0.0 - edge, y: 0.0 - edge, wide: 2.0 * edge, high: 2.0 * edge }, lines, inks }
 }
 
@@ -82,8 +107,8 @@ pub fn Model.lay_out_roads(mut m: Model) {
     let turning = kit.DIAL * dials.len().to_f32()
     // The road gets what the rest leaves, so all of it's in sight at once.
     let rest: f32 = 60.0 + kit.TEXT_LINE + 14.0 + turning + 8.0
-    let high = std.num.max(LEAST_ROAD, std.num.min(m.page.height - rest, m.page.width))
-    let drawing = ring_drawing(m.roads.sim)
+    let drawing = road_drawing(m.roads.sim)
+    let high = std.num.max(LEAST_ROAD, std.num.min(m.page.height - rest, m.page.width * drawing.frame.high / drawing.frame.wide))
     m.roads.said = m.road_news()
     m.show_rows([.Title(traffic.scenes()[m.roads.scene].name.clone()), .Note(said), .Native(high), .Gap, .Native(turning)])
     let drawn = "$high ${m.page.width} ${m.roads.scene}"
