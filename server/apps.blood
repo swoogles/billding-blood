@@ -30,6 +30,7 @@ pub fn apps() -> Vec<AppInfo> {
         AppInfo { name: "bus", subdomain: "bus", group: "", title: "CB Buses", short: "Buses", about: "Gunnison Valley bus times and trips", why_sign_in: "Nothing here needs signing in." },
         AppInfo { name: "sayings", subdomain: "sayings", group: "", title: "Sayings", short: "Sayings", about: "The funny and sweet things your kids say", more_for: "family", gives: "Lets them start a family (anyone signed in can join one by invite)", why_sign_in: "Sign in to see your family's sayings.", link: .Some(("invite", "invite")) },
         AppInfo { name: "santa", subdomain: "santa", group: "", title: "Secret Santa", short: "Santa", about: "Who you're Santa for, and everyone's wish lists", why_sign_in: "Sign in to see who you're Santa for." },
+        AppInfo { name: "dance", subdomain: "dance", group: "", title: "Move the Butte", short: "Butte", about: "Countdown, schedule and to-dos for the show", gives: "Makes them a leader of every piece", why_sign_in: "Sign in to keep your pieces and to-dos." },
     ]
 }
 
@@ -50,6 +51,7 @@ const SAYINGS_ROUTES: u32 = 300
 const FEASTS_ROUTES: u32 = 400
 const SCHOOL_ROUTES: u32 = 500
 const SANTA_ROUTES: u32 = 600
+const DANCE_ROUTES: u32 = 700
 
 priv fn app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     lines_routes(mut b)?
@@ -58,6 +60,7 @@ priv fn app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     feasts_routes(mut b)?
     school_routes(mut b)?
     santa_routes(mut b)?
+    dance_routes(mut b)?
 }
 
 /// Answers a request to `app`'s own routes from `me`, who may use it.
@@ -72,6 +75,7 @@ priv fn answer_app(config: Config, app: str, req: http.Request, route: u32, me: 
     else if app == "feasts" && route >= FEASTS_ROUTES && route < FEASTS_ROUTES + 100 { answer_feasts(req, route, me)? }
     else if app == "school" && route >= SCHOOL_ROUTES && route < SCHOOL_ROUTES + 100 { answer_school(config, req, route)? }
     else if app == "santa" && route >= SANTA_ROUTES && route < SANTA_ROUTES + 100 { answer_santa(req, route, me)? }
+    else if app == "dance" && route >= DANCE_ROUTES && route < DANCE_ROUTES + 100 { answer_dance(config, req, route, me)? }
     else { http.Response.status(404) }
 }
 

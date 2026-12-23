@@ -1,0 +1,224 @@
+/// Move the Butte: what it knows, and what happens to it. Anyone can read it. Signed out, picks stay on the device.
+namespace client
+
+@derive(Copy)
+pub enum DanceMsg {
+    Home, Schedule, Pieces,
+    Past,
+    /// By place among the pieces, the leaders' to-dos on screen, and one's own.
+    Piece(u64),
+    Skip,
+    Tick(u64), Reword(u64),
+    OwnTick(u64), OwnReword(u64),
+    Add,
+    /// The map for one of every date on the schedule.
+    Map(u64),
+    Official,
+}
+
+@derive(std.Json, Eq)
+pub struct DancePlace { pub screen: str = "" }
+
+pub struct Dance {
+    pub place: DancePlace = DancePlace {},
+    pub view: dance.View = dance.View {},
+    /// Whether their picks are known yet, so nothing asks for what they've already said.
+    pub known: bool = false,
+    /// What was picked on this device with no one signed in.
+    pub mine: Option<dance.Prefs> = .None,
+    pub past: bool = false,
+    /// The leaders' to-dos on screen, in order, and the to-do whose form is open: "" for a new one.
+    pub shown: Vec<dance.Todo> = [],
+    pub editing: str = "",
+}
+
+/// The moment in Mountain time.
+pub fn Model.dance_now(m: Model) -> dance.Now {
+    if txt.mountain(m.page.now) is .Some(at) { dance.Now { day: std.time.days_from_civil(at.date), minute: at.time.hour.to_u64() * 60 + at.time.minute.to_u64() } } else { dance.Now { day: 0, minute: 0 } }
+}
+
+priv fn Model.is_dancer(m: Model) -> bool { m.page.stage == .Ready }
+
+priv fn Model.take_dance(mut m: Model, body: str) {
+    let .Some(v) = (try std.json.decode<dance.View>(body)).ok() else { m.page.trouble = NONSENSE; return }
+    if m.page.is_ahead() && m.dance.known { m.page.sync.stale = true; return }
+    m.dance.view = v.clone()
+    m.dance.known = true
+    m.page.stage = .Ready
+    m.page.keep("view", body)
+    m.bring_mine()
+}
+
+/// Adds what was picked before signing in to their own.
+priv fn Model.bring_mine(mut m: Model) {
+    let .Some(mine) = std.mem.replace(mut m.dance.mine, .None) else { return }
+    m.page.keep("mine", "")
+    for c in mine.as_changes(m.dance.view.prefs) { m.change_dance(c) }
+}
+
+/// Changes their picks: here at once, and at the server when it can be.
+priv fn Model.change_dance(mut m: Model, c: dance.Change) {
+    if m.dance.view.prefs.change(c) is .Some(why) { m.page.trouble = why.clone(); return }
+    if m.is_dancer() {
+        m.page.write("change", "POST", "/api/dance/changes", std.json.encode(c), "")
+        m.keep_dance()
+    } else {
+        m.page.trouble = ""
+        let body = std.json.encode(m.dance.view.prefs)
+        m.dance.mine = .Some(m.dance.view.prefs.clone())
+        m.page.keep("mine", body)
+    }
+}
+
+priv fn Model.keep_dance(mut m: Model) {
+    let body = std.json.encode(m.dance.view)
+    m.page.keep("view", body)
+}
+
+/// What the page says, for Move the Butte.
+pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(text) => {
+            m.dance.place = std.json.decode<DancePlace>(text) catch { _ => return false }
+            m.page.trouble = ""
+            if m.page.stage == .Loading && !m.dance.known { for key in ["mine", "view"] { m.page.recall(key) }; m.page.ask_who() }
+            m.page.scroll_to_top()
+        },
+        .Remembered(a) => {
+            if a.key == "mine" {
+                if a.is_good() && (try std.json.decode<dance.Prefs>(a.body)).ok() is .Some(p) { m.dance.mine = .Some(p.clone()) }
+            } else if a.key == "view" {
+                if a.is_good() && !m.dance.known && (try std.json.decode<dance.View>(a.body)).ok() is .Some(v) {
+                    m.dance.view = v.clone()
+                    m.dance.known = true
+                    m.page.stage = .Ready
+                }
+                m.page.look_again("/api/dance")
+            }
+        },
+        .Answered(a) => m.dance_answered(a),
+        .Filled(f) => m.dance_filled(f),
+        .Look { back } => { if back { m.page.look_again("/api/dance") } },
+        .Typed(_) | .Added(_) | .Key(_) | .NewsOver | .Changed => return true,
+        _ => return false,
+    }
+    m.lay_out_dance()
+    true
+}
+
+priv fn Model.dance_answered(mut m: Model, a: kit.Answer) {
+    if m.page.is_old_look(a) { return }
+    if a.is_look() {
+        if a.status == 401 {
+            // Nobody's picks but this device's.
+            m.page.signed_out()
+            m.dance.view = dance.View { prefs: if m.dance.mine is .Some(p) { p.clone() } else { dance.Prefs {} } }
+            m.dance.known = true
+            return
+        }
+        if m.page.viewed(a, "No connection, so your pieces and to-dos can't be shown yet.") is .Some(body) { m.take_dance(body) }
+    } else if a.key == "change" || a.key == "post" {
+        m.page.written(a)
+        if a.is_good() { m.take_dance(a.body) }
+    }
+    if m.page.is_due() { m.page.look_again("/api/dance") }
+}
+
+priv fn Model.dance_go(mut m: Model, screen: str) {
+    m.dance.place = DancePlace { screen: screen.clone() }
+    let body = std.json.encode(m.dance.place)
+    m.page.trouble = ""
+    m.page.put_in_address(true, body)
+    m.page.scroll_to_top()
+}
+
+priv const JUST_ME: str = "Just me"
+
+/// The pieces a to-do can be for, by name: those someone leads, or for their own, those they're in, or none.
+priv fn Model.whose(m: Model, leading: bool) -> Vec<str> {
+    let out: Vec<str> = if leading { [] } else { ["No piece"] }
+    let ids = if leading { m.dance.view.leads.clone() } else { m.dance.view.prefs.pieces.clone() }
+    for p in dance.pieces() { if ids.contains(p.id) || (!leading && ids.is_empty()) { out.push(p.name.clone()) } }
+    out
+}
+
+priv fn piece_called(name: str) -> Option<str> {
+    for p in dance.pieces() { if p.name == name || "${p.name} dancers" == name { return .Some(p.id.clone()) } }
+    .None
+}
+
+pub fn update_dance(mut m: Model, msg: DanceMsg) {
+    match msg {
+        .Home => m.dance_go(""),
+        .Schedule => m.dance_go("schedule"),
+        .Pieces => m.dance_go("pieces"),
+        .Past => m.dance.past = !m.dance.past,
+        .Piece(i) => {
+            let all = dance.pieces()
+            if i < all.len() { let on = !m.dance.view.prefs.pieces.contains(all[i].id); m.change_dance(dance.Change { kind: "piece", id: all[i].id.clone(), on }) }
+        },
+        .Skip => m.change_dance(dance.Change { kind: "skip" }),
+        .Tick(i) => { if i < m.dance.shown.len() { let id = m.dance.shown[i].id.clone(); let on = !m.dance.view.prefs.done.contains(id); m.change_dance(dance.Change { kind: "tick", id, on }) } },
+        .OwnTick(i) => { if i < m.dance.view.prefs.own.len() { let one = m.dance.view.prefs.own[i].clone(); m.change_dance(dance.Change { kind: "own-tick", id: one.id.clone(), on: !one.done }) } },
+        .Add => {
+            m.dance.editing = ""
+            let fields: Vec<kit.Field> = [kit.Field { label: "To-do", hint: "Buy knee pads" }]
+            let choices: Vec<str> = [JUST_ME]
+            for name in m.whose(true) { choices.push("$name dancers") }
+            if choices.len() > 1 { fields.push(kit.Field { label: "For", value: JUST_ME, kind: "choice", choices }) }
+            m.page.show_form(kit.Form { id: "add", title: "Add a to-do", ok: "Add", fields })
+        },
+        .Reword(i) => {
+            if i >= m.dance.shown.len() { return }
+            let one = m.dance.shown[i].clone()
+            m.dance.editing = one.id.clone()
+            let choices = m.whose(true)
+            let value = dance.piece_name(one.piece ?? "")
+            m.page.show_form(kit.Form { id: "post", title: "A to-do for dancers", ok: "Save", extra: "Remove", fields: [kit.Field { label: "To-do", value: one.text.clone() }, kit.Field { label: "Piece", value, kind: "choice", choices }] })
+        },
+        .OwnReword(i) => {
+            if i >= m.dance.view.prefs.own.len() { return }
+            let one = m.dance.view.prefs.own[i].clone()
+            m.dance.editing = one.id.clone()
+            let choices = m.whose(false)
+            let value = if one.piece is .Some(id) { dance.piece_name(id) } else { "No piece" }
+            if !choices.contains(value) { choices.push(value.clone()) }
+            m.page.show_form(kit.Form { id: "own", title: "Your to-do", ok: "Save", extra: "Remove", fields: [kit.Field { label: "To-do", value: one.text.clone() }, kit.Field { label: "Piece", value, kind: "choice", choices }] })
+        },
+        .Map(i) => { let all = dance.events(); if i < all.len() { m.page.open(all[i].place().map()) } },
+        .Official => m.page.open(dance.OFFICIAL),
+    }
+    m.lay_out_dance()
+}
+
+priv fn Model.dance_filled(mut m: Model, f: kit.Filled) {
+    let text = f.values.get(0) ?? ""
+    let whose = f.values.get(1) ?? ""
+    let id = if m.dance.editing.is_empty() { m.page.new_uuid() } else { m.dance.editing.clone() }
+    if f.extra {
+        if f.id == "own" { m.change_dance(dance.Change { kind: "own-gone", id }) }
+        else if f.id == "post" {
+            let kept: Vec<dance.Todo> = []
+            for one in m.dance.view.todos { if one.id != id { kept.push(one.clone()) } }
+            m.dance.view.todos = move kept
+            m.page.write("post", "DELETE", "/api/dance/todos/$id", "", "")
+            m.keep_dance()
+        }
+        return
+    }
+    if text.trim().is_empty() { return }
+    if f.id == "own" || (f.id == "add" && piece_called(whose) is .None) { m.change_dance(dance.Change { kind: "own", id, text, piece: piece_called(whose) }); return }
+    if f.id != "add" && f.id != "post" { return }
+    let w = dance.Wording { text: text.trim().clone(), piece: piece_called(whose) }
+    let there = false
+    for i in 0..m.dance.view.todos.len() {
+        if m.dance.view.todos[i].id == id {
+            m.dance.view.todos[i].text = w.text.clone()
+            m.dance.view.todos[i].piece = w.piece.clone()
+            there = true
+        }
+    }
+    if !there { m.dance.view.todos.push(dance.Todo { id: id.clone(), text: w.text.clone(), piece: w.piece.clone() }) }
+    m.page.write("post", "PUT", "/api/dance/todos/$id", std.json.encode(w), "")
+    m.keep_dance()
+}

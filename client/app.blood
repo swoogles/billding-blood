@@ -4,7 +4,7 @@
 namespace client
 
 @derive(Copy, Eq, Show)
-pub enum App { Lines, Lists, Sayings, Feasts, School, Bus, Santa }
+pub enum App { Lines, Lists, Sayings, Feasts, School, Bus, Santa, Dance }
 
 pub struct Model {
     pub page: kit.Page = kit.Page {},
@@ -18,6 +18,7 @@ pub struct Model {
     pub school: School = School {},
     pub bus: Bus = Bus {},
     pub santa: Santa = Santa {},
+    pub dance: Dance = Dance {},
 }
 
 @derive(Copy)
@@ -30,13 +31,14 @@ pub enum Msg {
     School(SchoolMsg),
     Bus(BusMsg),
     Santa(SantaMsg),
+    Dance(DanceMsg),
 }
 
 /// How tall the bars above and below the rows are.
-pub fn Model.header_height(m: Model) -> f32 { match m.app { .Lines => m.lines_header_height(), .Lists => m.lists_header_height(), .Sayings => m.sayings_header_height(), .Feasts => m.feasts_header_height(), .School | .Santa => 0.0, .Bus => m.bus_header_height() } }
-pub fn Model.footer_height(m: Model) -> f32 { match m.app { .Lines => m.lines_footer_height(), .Lists => m.lists_footer_height(), .Sayings => m.sayings_footer_height(), .Feasts => m.feasts_footer_height(), .School => m.school_footer_height(), .Bus => m.bus_footer_height(), .Santa => m.santa_footer_height() } }
+pub fn Model.header_height(m: Model) -> f32 { match m.app { .Lines => m.lines_header_height(), .Lists => m.lists_header_height(), .Sayings => m.sayings_header_height(), .Feasts => m.feasts_header_height(), .School | .Santa => 0.0, .Bus => m.bus_header_height(), .Dance => m.dance_header_height() } }
+pub fn Model.footer_height(m: Model) -> f32 { match m.app { .Lines => m.lines_footer_height(), .Lists => m.lists_footer_height(), .Sayings => m.sayings_footer_height(), .Feasts => m.feasts_footer_height(), .School => m.school_footer_height(), .Bus => m.bus_footer_height(), .Santa => m.santa_footer_height(), .Dance => m.dance_footer_height() } }
 
-pub fn Model.lay_out(mut m: Model) { match m.app { .Lines => m.lay_out_lines(), .Lists => m.lay_out_lists(), .Sayings => m.lay_out_sayings(), .Feasts => m.lay_out_feasts(), .School => m.lay_out_school(), .Bus => m.lay_out_bus(), .Santa => m.lay_out_santa() } }
+pub fn Model.lay_out(mut m: Model) { match m.app { .Lines => m.lay_out_lines(), .Lists => m.lay_out_lists(), .Sayings => m.lay_out_sayings(), .Feasts => m.lay_out_feasts(), .School => m.lay_out_school(), .Bus => m.lay_out_bus(), .Santa => m.lay_out_santa(), .Dance => m.lay_out_dance() } }
 
 /// Places rows this tall on the screen.
 pub fn Model.place(mut m: Model, heights: Vec<f32>) {
@@ -64,6 +66,7 @@ pub fn update(mut m: Model, msg: Msg) {
         .School(what) => update_school(mut m, what),
         .Bus(what) => update_bus(mut m, what),
         .Santa(what) => update_santa(mut m, what),
+        .Dance(what) => update_dance(mut m, what),
     }
 }
 
@@ -71,14 +74,14 @@ pub fn update(mut m: Model, msg: Msg) {
 pub fn happened(mut m: Model, kind: u32, text: str) -> bool {
     let e = m.page.hear(kind, text)
     m.app = if m.page.app == "list" { .Lists } else if m.page.app == "sayings" { .Sayings }
-        else if m.page.app == "feasts" { .Feasts } else if m.page.app == "school" { .School } else if m.page.app == "bus" { .Bus } else if m.page.app == "santa" { .Santa } else { .Lines }
+        else if m.page.app == "feasts" { .Feasts } else if m.page.app == "school" { .School } else if m.page.app == "bus" { .Bus } else if m.page.app == "santa" { .Santa } else if m.page.app == "dance" { .Dance } else { .Lines }
     match e {
         .Nothing => true,
         .Resized => { m.lay_out(); true },
-        // Only a timetable changes with the clock.
-        .Tick => { if m.app == .Bus { m.lay_out() }; true },
+        // Only these change with the clock.
+        .Tick => { if m.app == .Bus || m.app == .Dance { m.lay_out() }; true },
         .Bad => false,
-        _ => match m.app { .Lines => lines_heard(mut m, e), .Lists => lists_heard(mut m, e), .Sayings => sayings_heard(mut m, e), .Feasts => feasts_heard(mut m, e), .School => school_heard(mut m, e), .Bus => bus_heard(mut m, e), .Santa => santa_heard(mut m, e) },
+        _ => match m.app { .Lines => lines_heard(mut m, e), .Lists => lists_heard(mut m, e), .Sayings => sayings_heard(mut m, e), .Feasts => feasts_heard(mut m, e), .School => school_heard(mut m, e), .Bus => bus_heard(mut m, e), .Santa => santa_heard(mut m, e), .Dance => dance_heard(mut m, e) },
     }
 }
 
@@ -97,14 +100,14 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let look = kit.looks(mut v, m.page.theme)
     let own = script_looks(mut v)
     v.col("page", ui.Box { style: look.page, w: .Fill, h: .Fill, align: .Center }) { mut v =>
-        match m.app { .Lines => lines_header(m, mut v, look), .Lists => lists_header(m, mut v, look), .Sayings => sayings_header(m, mut v, look), .Feasts => feasts_header(m, mut v, look), .School | .Santa => {}, .Bus => bus_header(m, mut v, look) }
+        match m.app { .Lines => lines_header(m, mut v, look), .Lists => lists_header(m, mut v, look), .Sayings => sayings_header(m, mut v, look), .Feasts => feasts_header(m, mut v, look), .School | .Santa => {}, .Bus => bus_header(m, mut v, look), .Dance => dance_header(m, mut v, look) }
         m.page.rows(mut v, m.rows, |i: u64| -> bool { m.app == .Lines && m.is_current(i) }, |mut v: ui.View<Msg>, i: u64| {
             match m.app {
                 .Lines => draw_line_row(m, mut v, look, own, m.lines.rows[i]),
                 _ => m.page.draw_row(mut v, look, m.rows[i]),
             }
         })
-        match m.app { .Lines => lines_footer(m, mut v, look), .Lists => lists_footer(m, mut v, look), .Sayings => sayings_footer(m, mut v, look), .Feasts => feasts_footer(m, mut v, look), .School => school_footer(m, mut v, look), .Bus => bus_footer(m, mut v, look), .Santa => santa_footer(m, mut v, look) }
+        match m.app { .Lines => lines_footer(m, mut v, look), .Lists => lists_footer(m, mut v, look), .Sayings => sayings_footer(m, mut v, look), .Feasts => feasts_footer(m, mut v, look), .School => school_footer(m, mut v, look), .Bus => bus_footer(m, mut v, look), .Santa => santa_footer(m, mut v, look), .Dance => dance_footer(m, mut v, look) }
     }
 }
 

@@ -1,0 +1,160 @@
+/// The show's dates, a copy of the Scala app's Butte.scala: a change to the schedule goes in both.
+/// Every time is Mountain Standard, which lasts through the show.
+namespace dance
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Rehearsal, Showing, Stage, Dress, Show }
+
+pub struct Piece {
+    pub id: str,
+    pub name: str,
+    pub style: str,
+    pub when: str,
+}
+
+pub struct Place {
+    pub name: str,
+    pub town: str,
+}
+
+/// `day` is as 2026-12-13, and `from` and `to` are minutes into it. No piece means everyone's in it.
+pub struct Event {
+    pub id: str,
+    pub title: str,
+    pub kind: Kind,
+    pub day: str,
+    pub from: u64,
+    pub to: u64,
+    pub piece: str = "",
+    pub all_day: bool = false,
+    pub note: str = "",
+}
+
+/// A moment, as days since 1970 and minutes into the day.
+@derive(Copy, Eq)
+pub struct Now {
+    pub day: i64,
+    pub minute: u64,
+}
+
+pub fn pieces() -> Vec<Piece> {
+    [
+        Piece { id: "uprising", name: "Uprising", style: "Theatrical Lyrical", when: "Sundays 5:30–6:45 PM" },
+        Piece { id: "roller-disco", name: "Roller Disco", style: "Roller Disco", when: "Fridays 5:00–6:15 PM" },
+    ]
+}
+
+pub fn piece(id: str) -> Option<Piece> {
+    for p in pieces() { if p.id == id { return .Some(p.clone()) } }
+    .None
+}
+
+/// A piece's name, or "" for none.
+pub fn piece_name(id: str) -> str { if piece(id) is .Some(p) { p.name.clone() } else { "" } }
+
+pub const UPDATED: str = "2026-12-17"
+pub const OFFICIAL: str = "https://www.movethebutte.com/schedule"
+
+priv fn add_rehearsals(mut out: Vec<Event>, piece: str, from: u64, to: u64, days: Vec<str>) {
+    for day in days { out.push(Event { id: "$piece-$day", title: "${piece_name(piece)} rehearsal", kind: .Rehearsal, day: day.clone(), from, to, piece: piece.clone() }) }
+}
+
+/// Everything on the schedule, soonest first.
+pub fn events() -> Vec<Event> {
+    let out: Vec<Event> = []
+    add_rehearsals(mut out, "uprising", 1050, 1125, ["2026-12-13", "2026-12-20", "2026-12-27", "2027-01-10", "2027-01-17", "2027-01-24", "2027-02-07"])
+    add_rehearsals(mut out, "roller-disco", 1020, 1095, ["2026-12-18", "2026-12-25", "2027-01-01", "2027-01-08", "2027-01-15", "2027-01-22", "2027-01-29", "2027-02-05", "2027-02-12"])
+    out.push(Event { id: "first-showing", title: "First Showing", kind: .Showing, day: "2027-01-03", from: 720, to: 900, note: "Half the choreography must be done." })
+    out.push(Event { id: "second-showing", title: "Second Showing", kind: .Showing, day: "2027-01-31", from: 720, to: 960, note: "95% of the choreography must be done." })
+    out.push(Event { id: "stage-day", title: "Piece rehearsals on stage", kind: .Stage, day: "2027-02-14", from: 0, to: 1440, all_day: true, note: "Each piece gets a 20–30 minute slot; times announced January 29." })
+    out.push(Event { id: "dress", title: "Dress rehearsal", kind: .Dress, day: "2027-02-16", from: 960, to: 1380, note: "Call 4 PM; plan to stay until at least 11 PM." })
+    out.push(Event { id: "opening", title: "Opening night", kind: .Show, day: "2027-02-18", from: 990, to: 1005 })
+    out.push(Event { id: "show-2", title: "Show night", kind: .Show, day: "2027-02-19", from: 990, to: 1005 })
+    out.push(Event { id: "matinee", title: "Matinee", kind: .Show, day: "2027-02-20", from: 870, to: 885 })
+    out.push(Event { id: "finale", title: "Finale", kind: .Show, day: "2027-02-20", from: 1110, to: 1125 })
+    out.sort_by() { a, b => if a.day == b.day { a.from.cmp(b.from) } else { a.day.cmp(b.day) } }
+    out
+}
+
+/// Rehearsals are at the arts center in Gunnison, and everything else at the one in Crested Butte.
+pub fn Event.place(e: Event) -> Place {
+    if e.kind == .Rehearsal { Place { name: "Gunnison Arts Center", town: "Gunnison, CO" } } else { Place { name: "Center for the Arts", town: "Crested Butte, CO" } }
+}
+
+/// A search for it on a map.
+pub fn Place.map(p: Place) -> str { "https://www.google.com/maps/search/?api=1&query=${"${p.name}, ${p.town}".replace(",", "%2C").replace(" ", "+")}" }
+
+pub fn Event.date(e: Event) -> std.time.Date { (try std.time.parse_date(e.day)).ok() ?? std.time.civil_from_days(0) }
+
+/// Whether someone in `chosen` goes to it. Someone who has picked no piece sees everything.
+pub fn Event.involves(e: Event, chosen: Vec<str>) -> bool { e.piece.is_empty() || chosen.is_empty() || chosen.contains(e.piece) }
+
+pub fn Event.is_over(e: Event, now: Now) -> bool {
+    let day = std.time.days_from_civil(e.date())
+    day < now.day || (day == now.day && e.to <= now.minute)
+}
+
+pub fn Event.has_begun(e: Event, now: Now) -> bool {
+    let day = std.time.days_from_civil(e.date())
+    day < now.day || (day == now.day && e.from <= now.minute)
+}
+
+/// "5:30 PM"
+pub fn clock(minute: u64) -> str {
+    let hour = minute / 60
+    let past = minute % 60
+    "${if hour % 12 == 0 { 12 } else { hour % 12 }}:${if past < 10 { "0" } else { "" }}$past ${if hour < 12 { "AM" } else { "PM" }}"
+}
+
+/// "5:30 PM – 6:45 PM", or for a show, whose length isn't known, when to be there.
+pub fn Event.hours(e: Event) -> str {
+    if e.all_day { "Time to be announced" } else if e.kind == .Show { "Call ${clock(e.from)}" } else { "${clock(e.from)} – ${clock(e.to)}" }
+}
+
+/// "Sun, Dec 27"
+pub fn Event.when(e: Event) -> str { "${std.time.weekday_short(std.time.weekday(e.date()))}, ${txt.month_day(e.date())}" }
+
+/// "Today", "Tomorrow", or "In 12 days". "" once it's past.
+pub fn Event.away(e: Event, now: Now) -> str {
+    let n = std.time.days_from_civil(e.date()) - now.day
+    if n < 0 { "" } else if n == 0 { "Today" } else if n == 1 { "Tomorrow" } else { "In $n days" }
+}
+
+/// The big words at the top of the page and the smaller ones under them.
+pub struct Countdown {
+    pub big: str,
+    pub about: str,
+    pub when: str = "",
+}
+
+/// How long until the next show. Its times are the call's and not the performance's, so a day's last show stays until midnight.
+pub fn countdown(now: Now) -> Countdown {
+    let next: Option<Event> = .None
+    for e in events() {
+        if e.kind != .Show { continue }
+        let day = std.time.days_from_civil(e.date())
+        if day == now.day { next = .Some(e.clone()); if !e.is_over(now) { break } }
+        else if day > now.day { if next is .None { next = .Some(e.clone()) }; break }
+    }
+    let .Some(show) = next else { return Countdown { big: "That's a wrap", about: "Thanks for dancing." } }
+    let n = std.time.days_from_civil(show.date()) - now.day
+    let big = if n == 0 { if show.id == "matinee" { "Today" } else { "Tonight" } } else if n == 1 { "Tomorrow" } else { "$n days" }
+    let what = if n <= 1 { show.title.clone() } else if show.id == "opening" { "until opening night" } else { "until the ${txt.folded(show.title)}" }
+    Countdown { big, about: what, when: "${show.when()} · ${show.hours()} · ${show.place().name}" }
+}
+
+/// "3 rehearsals left, 2 before the first showing"
+pub fn rehearsals_left(piece: str, now: Now) -> str {
+    let left: u64 = 0
+    let before: u64 = 0
+    let milestone: str = ""
+    for e in events() {
+        if e.is_over(now) { continue }
+        if e.kind != .Rehearsal { if milestone.is_empty() && !e.has_begun(now) { milestone = txt.folded(e.title) } }
+        else if e.piece == piece {
+            left += 1
+            if milestone.is_empty() { before += 1 }
+        }
+    }
+    if left == 0 { "No rehearsals left" } else if milestone.is_empty() { "${txt.counted(left, "rehearsal")} left" } else { "${txt.counted(left, "rehearsal")} left, $before before the $milestone" }
+}

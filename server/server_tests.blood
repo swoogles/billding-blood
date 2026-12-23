@@ -11,7 +11,7 @@ test "hosts pick the app, whatever the case or port" {
 test "a family app is found without its family" {
     assert site_of("lists.example.com", "example.com") == .Short("list") && site_of("list.example.com", "example.com") == .Short("list")
     assert site_of("feasts.example.com", "example.com") == .Short("feasts") && site_of("list.family.example.com", "example.com") == .App("list")
-    assert site_of("lines.example.com", "example.com") == .App("lines") && site_of("dance.example.com", "example.com") == .Unknown
+    assert site_of("lines.example.com", "example.com") == .App("lines") && site_of("nothing.example.com", "example.com") == .Unknown
 }
 
 test "ports are checked" {

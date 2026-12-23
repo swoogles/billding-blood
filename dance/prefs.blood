@@ -1,0 +1,127 @@
+/// What someone has picked: the same JSON as the Scala app keeps in `dance.people`. A change is made here and
+/// sent on its own, so two devices don't undo each other's.
+namespace dance
+
+pub const MAX_OWN: u64 = 100
+pub const MAX_TEXT: u64 = 200
+priv const MAX_DONE: u64 = 500
+
+/// Someone's own to-do, for one of their pieces or none.
+@derive(std.Json)
+pub struct OwnTodo {
+    pub id: str,
+    pub text: str,
+    pub done: bool = false,
+    pub piece: Option<str> = .None,
+}
+
+/// `done` are the leaders' to-dos they've ticked. `chosen` is whether they've said which pieces they're in, if any.
+@derive(std.Json)
+pub struct Prefs {
+    pub pieces: Vec<str> = [],
+    pub done: Vec<str> = [],
+    pub own: Vec<OwnTodo> = [],
+    pub chosen: bool = false,
+}
+
+/// A to-do that a leader posted for a piece. An old one may be for everyone.
+@derive(std.Json)
+pub struct Todo {
+    pub id: str,
+    pub text: str,
+    pub piece: Option<str> = .None,
+}
+
+/// `leads` are the pieces the person asking may post for.
+@derive(std.Json)
+pub struct View {
+    pub prefs: Prefs = Prefs {},
+    pub todos: Vec<Todo> = [],
+    pub leads: Vec<str> = [],
+}
+
+/// What a to-do says and who it's for.
+@derive(std.Json)
+pub struct Wording {
+    pub text: str,
+    pub piece: Option<str> = .None,
+}
+
+/// One change to someone's picks. `kind` is piece or tick (`id` is `on` or not), skip, own (adds or rewords
+/// one of theirs), own-tick or own-gone. Making it twice is the same as once.
+@derive(std.Json)
+pub struct Change {
+    pub kind: str,
+    pub id: str = "",
+    pub on: bool = false,
+    pub text: str = "",
+    pub piece: Option<str> = .None,
+}
+
+/// Older saves may lack the flag.
+pub fn Prefs.needs_pieces(p: Prefs) -> bool { !p.chosen && p.pieces.is_empty() }
+
+priv fn turned(all: Vec<str>, id: str, on: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in all { if x != id { out.push(x.clone()) } }
+    if on { out.push(id.clone()) }
+    out
+}
+
+/// Makes the change, or says why it can't be.
+pub fn Prefs.change(mut p: Prefs, c: Change) -> Option<str> {
+    if c.kind == "piece" {
+        if piece(c.id) is .None { return .Some("There's no piece called ${c.id}.") }
+        p.pieces = turned(p.pieces, c.id, c.on)
+        p.chosen = true
+    } else if c.kind == "skip" { p.chosen = true }
+    else if c.kind == "tick" {
+        if c.id.is_empty() || c.id.len() > 64 { return .Some("That to-do isn't one.") }
+        let done = turned(p.done, c.id, c.on)
+        if done.len() > MAX_DONE { return .Some("Too many to-dos marked done.") }
+        p.done = move done
+    } else if c.kind == "own" {
+        let text = c.text.trim().clone()
+        if text.is_empty() { return .Some("A to-do needs some words.") }
+        if txt.count_chars(text) > MAX_TEXT { return .Some("A to-do is at most $MAX_TEXT characters.") }
+        if c.id.is_empty() || c.id.len() > 64 { return .Some("That to-do isn't one.") }
+        if c.piece is .Some(id) && piece(id) is .None { return .Some("There's no piece called $id.") }
+        for i in 0..p.own.len() {
+            if p.own[i].id == c.id {
+                p.own[i].text = move text
+                p.own[i].piece = c.piece.clone()
+                return .None
+            }
+        }
+        if p.own.len() >= MAX_OWN { return .Some("At most $MAX_OWN of your own to-dos.") }
+        p.own.push(OwnTodo { id: c.id.clone(), text, piece: c.piece.clone() })
+    } else if c.kind == "own-tick" { for i in 0..p.own.len() { if p.own[i].id == c.id { p.own[i].done = c.on } } }
+    else if c.kind == "own-gone" {
+        let kept: Vec<OwnTodo> = []
+        for t in p.own { if t.id != c.id { kept.push(t.clone()) } }
+        p.own = move kept
+    } else { return .Some("That request didn't make sense.") }
+    .None
+}
+
+/// The changes that add these picks, made before signing in, to someone's own.
+pub fn Prefs.as_changes(p: Prefs, theirs: Prefs) -> Vec<Change> {
+    let out: Vec<Change> = []
+    if theirs.needs_pieces() {
+        for id in p.pieces { out.push(Change { kind: "piece", id: id.clone(), on: true }) }
+        if p.chosen && p.pieces.is_empty() { out.push(Change { kind: "skip" }) }
+    }
+    for id in p.done { out.push(Change { kind: "tick", id: id.clone(), on: true }) }
+    for t in p.own {
+        out.push(Change { kind: "own", id: t.id.clone(), text: t.text.clone(), piece: t.piece.clone() })
+        if t.done { out.push(Change { kind: "own-tick", id: t.id.clone(), on: true }) }
+    }
+    out
+}
+
+/// The leaders' to-dos for someone in `chosen`, or all of them when that's no piece.
+pub fn View.todos_for(v: View, chosen: Vec<str>) -> Vec<Todo> {
+    let out: Vec<Todo> = []
+    for t in v.todos { if t.piece is .Some(id) { if chosen.is_empty() || chosen.contains(id) || v.leads.contains(id) { out.push(t.clone()) } } else { out.push(t.clone()) } }
+    out
+}

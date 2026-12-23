@@ -11,13 +11,13 @@ run(async person => {
 
   // Somebody signed out sees the apps open to anyone.
   const anyone = await person('lines')
-  await until('signed out, two apps', async () => await bar(anyone) === 'Lines,Buses,Sayings,Santa')
+  await until('signed out, two apps', async () => await bar(anyone) === 'Lines,Buses,Sayings,Santa,Butte')
   await anyone.click('#apps button')
   check('a way in', await anyone.isVisible('#account >> text=Sign in'))
 
   // Signed in once, every app is one tap away.
   const p = await person('school.family', 'admin@example.com')
-  await until('every app', async () => await bar(p) === 'Lines,Lists,Feasts,School,Buses,Sayings,Santa')
+  await until('every app', async () => await bar(p) === 'Lines,Lists,Feasts,School,Buses,Sayings,Santa,Butte')
   check('this one is marked', await p.$eval('#apps [aria-current]', a => a.textContent) === 'School')
   await shot(p, 'bar')
   await jump(p, 'Lines')
@@ -44,7 +44,7 @@ run(async person => {
   await p.click('#apps button')
   await p.click('#account >> text=All apps')
   await until('all of them, with nothing to sign', async () => { const home = await words(p); return p.url() === HOME && ['Learn your lines', 'Lists', 'Family Feasts', 'School', 'Sayings', 'Who can use what'].every(w => home.includes(w)) })
-  check('with pictures', await p.$$eval('main img', all => all.length === 7 && all.every(i => i.naturalWidth > 0)))
+  check('with pictures', await p.$$eval('main img', all => all.length === 8 && all.every(i => i.naturalWidth > 0)))
   await shot(p, 'home')
   await p.goto(`${AUTH}/`)
   check('the sign-in site leads there', p.url() === HOME, p.url())
@@ -68,7 +68,7 @@ run(async person => {
   const n = await person('list.family', NEW)
   await n.waitForURL(`${AUTH}/ask?app=list`)
   await shot(n, 'ask')
-  check('not offered it', await bar(n) === 'Lines,Buses,Sayings,Santa', await bar(n))
+  check('not offered it', await bar(n) === 'Lines,Buses,Sayings,Santa,Butte', await bar(n))
   check('nor told of anyone', (await alerts(n, pushAt('/theirs'))).status() === 401 || (await alerts(n, pushAt('/theirs'))).status() === 403)
   await n.fill('textarea', "Ana's <b>cousin</b>, for the camping list")
   await n.click('text="Ask"')
@@ -99,7 +99,7 @@ run(async person => {
   check('and told', mail.length === 1 && mail[0].to === NEW && mail[0].text.includes('Lists: http://list.family.localhost:8090/'), mail)
   mail.length = 0
   await n.goto('http://list.family.localhost:8090/')
-  await until('they can', async () => (await tree(n)).includes('New list') && await bar(n) === 'Lines,Lists,Buses,Sayings,Santa')
+  await until('they can', async () => (await tree(n)).includes('New list') && await bar(n) === 'Lines,Lists,Buses,Sayings,Santa,Butte')
 
   // A switch for each thing they can be given.
   await p.click(`a.card:has-text("${NEW}")`)
@@ -128,7 +128,7 @@ run(async person => {
   check('or texted', decodeURIComponent(await p.getAttribute('a[href^="sms:"] >> nth=1', 'href')).includes('Sign in as pal@example.com.'))
   mail.length = 0
   const pal = await person('school.family', 'pal@example.com')
-  await until('straight in', async () => await bar(pal) === 'Lines,School,Buses,Sayings,Santa' && pal.url().startsWith('http://school'))
+  await until('straight in', async () => await bar(pal) === 'Lines,School,Buses,Sayings,Santa,Butte' && pal.url().startsWith('http://school'))
 
   // Who gets into an app: a new group instead of the family.
   sql(`INSERT INTO auth.grants VALUES ('fam@example.com', 'group:family', 'test'), ('friend@example.com', 'group:friends', 'test')`)
@@ -220,8 +220,8 @@ run(async person => {
   await ready(p)
   check('no server errors', serverErrors().length === 0, serverErrors())
   await Promise.all([p.waitForNavigation(), signOut(p)])
-  await until('signed out', async () => await bar(p) === 'Lines,Buses,Sayings,Santa')
+  await until('signed out', async () => await bar(p) === 'Lines,Buses,Sayings,Santa,Butte')
   await down()
   await p.reload()
-  await until('the bar with the server gone', async () => await bar(p) === 'Lines,Buses,Sayings,Santa')
+  await until('the bar with the server gone', async () => await bar(p) === 'Lines,Buses,Sayings,Santa,Butte')
 })

@@ -1,0 +1,6 @@
+/// Move the Butte: the show's dates, the pieces in it, and what each dancer has picked.
+Package {
+    name: "dance"
+    deps: [Dep { name: "txt" }]
+    caps: []
+}

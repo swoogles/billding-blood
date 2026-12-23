@@ -1,0 +1,101 @@
+/// Move the Butte, at dance.<domain>. The schedule is in the page; here are each dancer's picks and the to-dos
+/// their leaders post, in the Scala app's `dance` tables.
+namespace billding
+
+const DANCE_VIEW: u32 = 700
+const DANCE_CHANGE: u32 = 701
+const DANCE_POST: u32 = 702
+const DANCE_UNPOST: u32 = 703
+
+pub fn dance_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Get, "/api/dance", DANCE_VIEW)?
+    work(mut b, .Post, "/api/dance/changes", DANCE_CHANGE)?
+    work(mut b, .Put, "/api/dance/todos/{id}", DANCE_POST)?
+    work(mut b, .Delete, "/api/dance/todos/{id}", DANCE_UNPOST)?
+}
+
+pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let me = canonical_email(who)
+    if route == DANCE_CHANGE {
+        let c = sent<dance.Change>(req)?
+        all_or_nothing("dance-change", || { change_prefs(me, c)? })?
+    }
+    let leads = leads_of(config, who, me)?
+    if route == DANCE_POST { post_todo(req.param(0) ?? "", sent<dance.Wording>(req)?, leads, me)? }
+    else if route == DANCE_UNPOST {
+        let id = req.param(0) ?? ""
+        theirs_to_change(id, leads)?
+        let _ = Db.query("dance-todo-remove", "UPDATE dance.todos SET removed_at = now() WHERE id = $$1 AND removed_at IS NULL", [t(id)])?
+    } else if route == DANCE_VIEW {
+        // So an admin can pick a leader from a list, in the Scala app.
+        let _ = Db.query("dance-seen", """
+            INSERT INTO dance.dancers_seen AS s (email) VALUES ($$1) ON CONFLICT (email) DO UPDATE SET last_seen = now() WHERE s.last_seen < now() - interval '1 hour'
+            """, [t(me)])?
+    }
+    http.Response.json(200, dance.View { prefs: prefs_of(me, "")?, todos: dance_todos()?, leads })
+}
+
+/// Admins and people given the app lead every piece. Others lead those an admin made them leader of.
+priv fn leads_of(config: Config, who: str, me: str) -> Vec<str> needs { Db } fails { DbFailed } {
+    let out: Vec<str> = []
+    if config.is_admin(who) || lets_into(targets_of(who)?, "dance", []) {
+        for p in dance.pieces() { out.push(p.id.clone()) }
+        return out
+    }
+    for row in Db.query("dance-leads", "SELECT piece FROM dance.piece_leaders WHERE email = $$1", [t(me)])?.rows { out.push(text_at(row, 0)) }
+    out
+}
+
+/// What they've picked. `lock` is "" or "FOR UPDATE".
+priv fn prefs_of(me: str, lock: str) -> dance.Prefs needs { Db, std.sys.Stdio } fails { DbFailed } {
+    let .Some(body) = first_of(Db.query("dance-prefs", "SELECT body::text FROM dance.people WHERE email = $$1 $lock", [t(me)])?) else { return dance.Prefs {} }
+    std.json.decode<dance.Prefs>(body) catch {
+        e => {
+            // Going on with none would save over them.
+            log("error", "dance-prefs", "someone's picks can't be read", "$e")
+            fail DbFailed {}
+        },
+    }
+}
+
+priv fn change_prefs(me: str, c: dance.Change) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    // There's a row to lock even the first time.
+    let _ = Db.query("dance-prefs-start", "INSERT INTO dance.people (email, body) VALUES ($$1, '{\"pieces\":[],\"done\":[],\"own\":[],\"chosen\":false}') ON CONFLICT (email) DO NOTHING", [t(me)])?
+    let p = prefs_of(me, "FOR UPDATE")?
+    if p.change(c) is .Some(why) { fail asks(why) }
+    let _ = Db.query("dance-prefs-save", "UPDATE dance.people SET body = $$2::text::jsonb, updated_at = now() WHERE email = $$1", [t(me), t(std.json.encode(p))])?
+}
+
+priv fn dance_todos() -> Vec<dance.Todo> needs { Db } fails { DbFailed } {
+    let out: Vec<dance.Todo> = []
+    for row in Db.query("dance-todos", "SELECT id, text, piece FROM dance.todos WHERE removed_at IS NULL ORDER BY created_at", [])?.rows {
+        out.push(dance.Todo { id: text_at(row, 0), text: text_at(row, 1), piece: opt_at(row, 2) })
+    }
+    out
+}
+
+priv fn not_a_leader() -> Refusal { Refusal { status: 403, why: "Only that piece's leaders and admins can change its to-dos." } }
+
+/// Refuses someone who doesn't lead the piece that to-do is for. One for everyone takes leading every piece.
+priv fn theirs_to_change(id: str, leads: Vec<str>) needs { Db } fails { DbFailed, Refusal } {
+    let found = Db.query("dance-todo", "SELECT piece FROM dance.todos WHERE id = $$1 AND removed_at IS NULL", [t(id)])?
+    if found.rows.is_empty() { fail no_such("to-do") }
+    let allowed = if opt_at(found.rows[0], 0) is .Some(piece) { leads.contains(piece) } else { leads.len() == dance.pieces().len() }
+    if !allowed { fail not_a_leader() }
+}
+
+/// Posts a to-do whose id a page made, or changes one.
+priv fn post_todo(id: str, w: dance.Wording, leads: Vec<str>, me: str) needs { Db } fails { DbFailed, Refusal } {
+    check_id(id, "to-do")?
+    let text = w.text.trim().clone()
+    if text.is_empty() { fail asks("A to-do needs some words.") }
+    if txt.count_chars(text) > dance.MAX_TEXT { fail asks("A to-do is at most ${dance.MAX_TEXT} characters.") }
+    let .Some(piece) = w.piece else { fail asks("Choose a piece.") }
+    if !leads.contains(piece) { fail not_a_leader() }
+    let there = Db.query("dance-todo-there", "SELECT 1 FROM dance.todos WHERE id = $$1", [t(id)])?
+    if !there.rows.is_empty() { theirs_to_change(id, leads)? }
+    let _ = Db.query("dance-todo-post", """
+        INSERT INTO dance.todos (id, text, piece, added_by) VALUES ($$1, $$2, $$3, $$4)
+        ON CONFLICT (id) DO UPDATE SET text = excluded.text, piece = excluded.piece, updated_at = now()
+        """, [t(id), t(text), t(piece), t(me)])?
+}

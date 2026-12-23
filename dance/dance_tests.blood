@@ -1,0 +1,60 @@
+namespace dance
+
+priv fn on(day: str, minute: u64) -> Now { Now { day: std.time.days_from_civil((try std.time.parse_date(day)).ok() ?? std.time.civil_from_days(0)), minute } }
+
+test "the countdown, through the last show" {
+    assert countdown(on("2026-12-23", 600)).big == "57 days"
+    assert countdown(on("2026-12-23", 600)).about == "until opening night"
+    assert countdown(on("2026-12-23", 600)).when == "Thu, Feb 18 · Call 4:30 PM · Center for the Arts"
+    assert countdown(on("2027-02-17", 600)).big == "Tomorrow"
+    assert countdown(on("2027-02-18", 1300)).big == "Tonight"
+    assert countdown(on("2027-02-20", 600)).big == "Today"
+    assert countdown(on("2027-02-20", 900)).about == "Finale"
+    assert countdown(on("2027-02-20", 1400)).big == "Tonight"
+    assert countdown(on("2027-02-21", 0)).big == "That's a wrap"
+}
+
+test "rehearsals left, before the next big date" {
+    assert rehearsals_left("uprising", on("2026-12-23", 600)) == "5 rehearsals left, 1 before the first showing"
+    assert rehearsals_left("roller-disco", on("2027-02-12", 1095)) == "No rehearsals left"
+}
+
+test "events are in order, and know whose they are" {
+    let all = events()
+    assert all.len() == 24
+    for i in 1..all.len() { assert all[i - 1].day.cmp(all[i].day) != .Greater }
+    assert all[0].hours() == "5:30 PM – 6:45 PM"
+    assert all[0].when() == "Sun, Dec 13"
+    assert all[0].involves([]) && all[0].involves(["uprising"]) && !all[0].involves(["roller-disco"])
+    assert all[0].is_over(on("2026-12-13", 1125)) && !all[0].is_over(on("2026-12-13", 1124))
+    assert all[0].place().map() == "https://www.google.com/maps/search/?api=1&query=Gunnison+Arts+Center%2C+Gunnison%2C+CO"
+}
+
+test "changes can be made twice, and wrong ones aren't made" {
+    let p = Prefs {}
+    assert p.needs_pieces()
+    for i in 0..2 {
+        assert p.change(Change { kind: "piece", id: "uprising", on: true }) is .None
+        assert p.change(Change { kind: "own", id: "a", text: " Knee pads ", piece: .Some("uprising") }) is .None
+        assert p.change(Change { kind: "own-tick", id: "a", on: true }) is .None
+        assert p.change(Change { kind: "tick", id: "t", on: true }) is .None
+    }
+    assert p.pieces == ["uprising"] && p.done == ["t"] && p.own.len() == 1
+    assert p.own[0].text == "Knee pads" && p.own[0].done
+    assert p.change(Change { kind: "piece", id: "ballet", on: true }) is .Some(_)
+    assert p.change(Change { kind: "own", id: "b", text: " " }) is .Some(_)
+    assert p.change(Change { kind: "dance" }) is .Some(_)
+    assert p.change(Change { kind: "piece", id: "uprising" }) is .None
+    assert p.pieces.is_empty() && !p.needs_pieces()
+}
+
+test "picks made before signing in join the ones already there" {
+    let mine = Prefs { pieces: ["uprising"], own: [OwnTodo { id: "a", text: "Tights", done: true }], chosen: true }
+    assert mine.as_changes(Prefs {}).len() == 3
+    assert mine.as_changes(Prefs { chosen: true }).len() == 2
+}
+
+test "what the Scala app keeps can be read" {
+    let p = std.json.decode<Prefs>("{\"pieces\":[\"uprising\"],\"done\":[],\"own\":[{\"id\":\"x\",\"text\":\"T\",\"done\":false}]}") ?? Prefs {}
+    assert p.pieces == ["uprising"] && p.own.len() == 1 && !p.chosen
+}

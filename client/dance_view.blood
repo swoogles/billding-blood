@@ -1,0 +1,117 @@
+/// What's on Move the Butte's screens, made of the parts in kit.
+namespace client
+
+priv fn dance_button(key: str, label: str, msg: DanceMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Dance(msg), kind } }
+
+priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
+    let now = m.dance_now()
+    let count = dance.countdown(now)
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title(count.big.clone())]
+    m.say_note(mut rows, count.about)
+    if !count.when.is_empty() { m.say_note(mut rows, count.when) }
+    let p = m.dance.view.prefs.clone()
+    if m.dance.known && p.needs_pieces() {
+        rows.push(.Heading("Which pieces are you in?"))
+        m.say_note(mut rows, "Pick yours and the page shows just their dates and to-dos.")
+        rows.push(.Line { text: "", buttons: [dance_button("skip", "Skip", .Skip, .Quiet), dance_button("pick", "Pick your pieces", .Pieces, .Primary)] })
+    }
+    let all = dance.events()
+    for i in 0..all.len() {
+        let e = all[i]
+        if !e.involves(p.pieces) || e.is_over(now) { continue }
+        rows.push(.Heading(if e.has_begun(now) { "Happening now" } else { "Next up" }))
+        rows.push(event_card(m, all, i, now))
+        break
+    }
+    rows.push(kit.pick("Whole schedule", .Dance(.Schedule)))
+    if m.dance.known { rows.push(.Pick { label: "Your pieces", after: "", detail: names_of(p.pieces), chosen: false, msg: .Dance(.Pieces), beside: .None }) }
+    if !m.dance.known { return rows }
+    rows.push(.Heading("To-dos"))
+    m.dance.shown = m.dance.view.todos_for(p.pieces)
+    for i in 0..m.dance.shown.len() {
+        let one = m.dance.shown[i]
+        let leads = if one.piece is .Some(id) { m.dance.view.leads.contains(id) } else { false }
+        rows.push(m.page.check_row(one.text, if one.piece is .Some(id) { "For ${dance.piece_name(id)} dancers" } else { "For everyone" }, p.done.contains(one.id), .Dance(.Tick(i)),
+            if leads { .Some(dance_button("reword", "Edit", .Reword(i), .Quiet)) } else { .None }))
+    }
+    for i in 0..p.own.len() {
+        rows.push(m.page.check_row(p.own[i].text, dance.piece_name(p.own[i].piece ?? ""), p.own[i].done, .Dance(.OwnTick(i)), .Some(dance_button("reword", "Edit", .OwnReword(i), .Quiet))))
+    }
+    if m.dance.shown.is_empty() && p.own.is_empty() { rows.push(.Note("Nothing to do yet.")) }
+    rows.push(.Press(dance_button("add", "Add a to-do", .Add, .Plain)))
+    if m.page.stage == .SignedOut {
+        rows.push(.Gap)
+        m.say_note(mut rows, "Sign in to see your leaders' to-dos, and keep your pieces and to-dos on all your devices.")
+        rows.push(.Press(kit.Button { key: "sign-in", label: "Sign in", msg: .Page(.SignIn) }))
+    }
+    rows
+}
+
+priv fn names_of(ids: Vec<str>) -> str {
+    let names: Vec<str> = []
+    for id in ids { names.push(dance.piece_name(id)) }
+    if names.is_empty() { "Showing every piece" } else { std.text.join(names, ", ") }
+}
+
+/// One date, by its place among `all`.
+priv fn event_card(m: Model, all: Vec<dance.Event>, i: u64, now: dance.Now) -> kit.Row<Msg> {
+    let e = all[i]
+    let text = "${e.title}\n${e.place().name}${if e.note.is_empty() { "" } else { "\n${e.note}" }}"
+    m.page.card_row(txt.dotted([e.when(), e.hours()]), text, e.away(now), [dance_button("map", "Map", .Map(i), .Quiet)])
+}
+
+priv fn schedule_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let now = m.dance_now()
+    let chosen = m.dance.view.prefs.pieces.clone()
+    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    for p in dance.pieces() {
+        if chosen.is_empty() || chosen.contains(p.id) { rows.push(m.page.noted_row<Msg>(p.name, "${p.when} · ${dance.rehearsals_left(p.id, now)}")) }
+    }
+    let all = dance.events()
+    let gone: u64 = 0
+    for e in all { if e.involves(chosen) && e.is_over(now) { gone += 1 } }
+    if gone > 0 { rows.push(.Press(dance_button("past", if m.dance.past { "Hide past dates" } else { "Show ${txt.counted(gone, "past date")}" }, .Past, .Quiet))) }
+    let month = ""
+    for i in 0..all.len() {
+        let e = all[i]
+        if !e.involves(chosen) || (!m.dance.past && e.is_over(now)) { continue }
+        let name = "${std.time.month_short(e.date().month)} ${e.date().year}"
+        if name != month { rows.push(.Heading(name.clone())); month = move name }
+        rows.push(event_card(m, all, i, now))
+    }
+    m.say_note(mut rows, "Mountain time. Updated ${if (try std.time.parse_date(dance.UPDATED)).ok() is .Some(d) { txt.day(d) } else { "" }}. News lands in the WhatsApp group first.")
+    rows.push(kit.pick("The official schedule", .Dance(.Official)))
+    rows
+}
+
+priv fn piece_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    m.say_note(mut rows, "Turn on the pieces you dance in. The page shows their dates and to-dos.")
+    let all = dance.pieces()
+    for i in 0..all.len() {
+        rows.push(m.page.option_row(all[i].name, txt.dotted([if all[i].style == all[i].name { "" } else { all[i].style.clone() }, all[i].when.clone()]), m.dance.view.prefs.pieces.contains(all[i].id), .Dance(.Piece(i)), .None))
+    }
+    rows
+}
+
+priv fn Model.dance_screen(m: Model) -> str { if m.dance.place.screen == "pieces" && !m.dance.known { "" } else { m.dance.place.screen.clone() } }
+
+pub fn Model.lay_out_dance(mut m: Model) {
+    m.page.show_bar(.Hidden, "", "")
+    let screen = m.dance_screen()
+    let rows = if screen == "schedule" { schedule_rows(m) } else if screen == "pieces" { piece_rows(m) } else { dance_home(mut m) }
+    rows.push(.Gap)
+    m.show_rows(move rows)
+}
+
+pub fn Model.dance_header_height(m: Model) -> f32 { if m.dance_screen().is_empty() { 0.0 } else { kit.HEADER } }
+
+priv fn dance_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    let screen = m.dance_screen()
+    if screen.is_empty() { return }
+    m.page.header(mut v, look, dance_button("back", "Back", .Home, .Plain), if screen == "schedule" { "Schedule" } else { "Your pieces" }, .None)
+}
+
+pub fn Model.dance_footer_height(m: Model) -> f32 { m.page.band_height(no_band()) }
+
+priv fn dance_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) { m.page.band(mut v, look, no_band()) }
