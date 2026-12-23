@@ -1,5 +1,5 @@
 // Family Feasts in a browser: finding a recipe, putting it on Groceries, cooking from it with no signal, and writing one.
-const { run, up, down, sql, nap, check, until, tree, tap, status, shot, ready, serverErrors } = require('./harness.cjs')
+const { run, up, down, sql, nap, check, until, tree, tap, status, shot, ready, serverErrors, PORT, LONG } = require('./harness.cjs')
 const http = require('http'), crypto = require('crypto')
 
 const n = String(Date.now()).slice(-6), id = 'soup' + n, SOUP = `Leek soup ${n}`
@@ -14,7 +14,7 @@ run(async person => {
     '[{"id":"s","name":"salt","onList":false},{"id":"l","name":"leeks${n}","amount":2,"prep":"sliced thin"},{"id":"b","name":"broth${n}","amount":1.5,"unit":"cup"}]',
     '[{"id":"1","text":"Soften the leeks.","uses":["l","s"]},{"id":"2","text":"Add the broth and simmer."}]', 'Better the next day.', 'https://example.com/soup', '{dinner,soup}', 'ana@example.com', 'bo@example.com')`)
   const stranger = await person('feasts.family', `cy${n}@example.com`)
-  await until("someone who isn't family is turned away", () => stranger.url() === 'http://auth.localhost:8090/ask?app=feasts')
+  await until("someone who isn't family is turned away", () => stranger.url() === `http://auth.localhost:${PORT}/ask?app=feasts`)
 
   const p = await person('feasts.family', 'admin@example.com'), lists = await person('list.family', 'ana@example.com', '/?list=groceries')
   await until('recipes', has(p, 'Family Feasts', SOUP, '3 ingredients · serves 4'))
@@ -50,7 +50,8 @@ run(async person => {
   await until('Lists hears of it, and why', has(lists, `leeks${n}`, `For ${SOUP}`))
   await shot(lists, 'lists-recipes')
   sql(`UPDATE list.items SET checked = true, checked_at = now() WHERE name = 'bread${n}' AND deleted_at IS NULL`)
-  await until('what goes in the cart shows in Feasts', has(p, '3 items, 1 in the cart', 'In the cart'))
+  // The server looks every 3 seconds for what it didn't write itself.
+  await until('what goes in the cart shows in Feasts', has(p, '3 items, 1 in the cart', 'In the cart'), LONG)
 
   // Shopping: over to the recipe, change what it needs, and back.
   const shopper = await person('list.family', 'admin@example.com', '/?list=groceries')
@@ -100,7 +101,7 @@ run(async person => {
   await until('shown before the server has it', has(p, `Eggs ${n}`, '2 eggs', '2. Peel them.'))
   await until('and waiting', async () => /1 waiting/.test(await status(p)))
   await up()
-  await until('saved, as the Scala app would', () => sql(`SELECT tags::text || (ingredients->0->>'name') || (ingredients->1->>'onList') || created_by FROM feasts.recipes WHERE title = 'Eggs ${n}'`) === '{quick,breakfast}eggsfalseadmin@example.com', 40000)
+  await until('saved, as the Scala app would', () => sql(`SELECT tags::text || (ingredients->0->>'name') || (ingredients->1->>'onList') || created_by FROM feasts.recipes WHERE title = 'Eggs ${n}'`) === '{quick,breakfast}eggsfalseadmin@example.com', LONG)
   await tap(p, 'Edit')
   await fill('Serves', '2'); await p.click('dialog [value=ok]')
   await until('edited, still one of it', () => sql(`SELECT string_agg(servings::text || jsonb_array_length(steps), ',') FROM feasts.recipes WHERE title = 'Eggs ${n}'`) === '22')
@@ -115,7 +116,7 @@ run(async person => {
   })
   await new Promise(r => claude.listen(0, '127.0.0.1', r))
   await down(); await up({ ANTHROPIC_API_KEY: 'stub-key', ANTHROPIC_URL: `http://127.0.0.1:${claude.address().port}/v1/messages` })
-  await p.goto('http://feasts.family.localhost:8090/')
+  await p.goto(`http://feasts.family.localhost:${PORT}/`)
   await until('recipes again', has(p, SOUP))
   const photo = await p.screenshot({ type: 'png' }), pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), crypto.randomBytes(2_500_000)])
   const send = async () => {

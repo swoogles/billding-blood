@@ -1,6 +1,6 @@
 // Putting apps on a home screen: what each device is told, the one-tap way, and the offer on a phone.
-const { run, check, until, tree, shot } = require('./harness.cjs')
-const LINES = 'http://lines.localhost:8090'
+const { run, check, until, tree, shot, PORT } = require('./harness.cjs')
+const LINES = `http://lines.localhost:${PORT}`
 const DEVICES = {
   iphone: ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1', 'Add to Home Screen'],
   'iphone-in-app': ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS]', 'Open this page in Safari'],
@@ -11,19 +11,19 @@ const steps = p => p.evaluate(() => { const d = document.getElementById('install
 
 run(async person => {
   const p = await person('lines', 'admin@example.com'), b = p.context().browser()
-  await p.goto('http://localhost:8090/')
+  await p.goto(`http://localhost:${PORT}/`)
   await p.click('text=Put them on your phone')
   await shot(p, 'install-all')
   check('every app', await p.$$eval('main a.app', all => all.length) === 11)
   await p.click('main a.app:has-text("Billding Software")')
-  await until('the page of apps too', async () => p.url() === 'http://localhost:8090/' && (await steps(p)).includes('Install Billding'))
+  await until('the page of apps too', async () => p.url() === `http://localhost:${PORT}/` && (await steps(p)).includes('Install Billding'))
   await shot(p, 'install-home')
-  const manifest = await (await p.context().request.get('http://localhost:8090/app.webmanifest')).json()
+  const manifest = await (await p.context().request.get(`http://localhost:${PORT}/app.webmanifest`)).json()
   check('as an app of its own', manifest.name === 'Billding Software (Blood)' && manifest.start_url === '/' && manifest.display === 'standalone')
-  for (const i of manifest.icons) check(i.src, (await p.context().request.get(`http://localhost:8090${i.src}`)).ok())
-  await p.goto('http://auth.localhost:8090/install')
+  for (const i of manifest.icons) check(i.src, (await p.context().request.get(`http://localhost:${PORT}${i.src}`)).ok())
+  await p.goto(`http://auth.localhost:${PORT}/install`)
   await p.click('main a.app:has-text("Lists")')
-  await until('opens it with how to', async () => p.url() === 'http://list.family.localhost:8090/' && (await steps(p)).includes('Install Lists'))
+  await until('opens it with how to', async () => p.url() === `http://list.family.localhost:${PORT}/` && (await steps(p)).includes('Install Lists'))
 
   for (const [name, [userAgent, says]] of Object.entries(DEVICES)) {
     const c = await b.newContext({ userAgent, viewport: { width: 400, height: 860 }, deviceScaleFactor: 2 }), d = await c.newPage()

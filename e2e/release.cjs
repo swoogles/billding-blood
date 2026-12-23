@@ -1,7 +1,7 @@
 // New releases reaching pages that are open, and the page of apps with no signal.
-const { run, up, down, check, until, tree, tap, signOut, shot, ready } = require('./harness.cjs')
+const { run, up, down, check, until, tree, tap, signOut, shot, ready, PORT } = require('./harness.cjs')
 const fs = require('fs'), os = require('os'), path = require('path')
-const HOME = 'http://localhost:8090/', LINES = 'http://lines.localhost:8090/'
+const HOME = `http://localhost:${PORT}/`, LINES = `http://lines.localhost:${PORT}/`
 
 const web = fs.mkdtempSync(path.join(os.tmpdir(), 'release-'))
 process.on('exit', () => fs.rmSync(web, { recursive: true, force: true }))
@@ -42,6 +42,8 @@ const has = (p, text) => async () => (await p.evaluate(() => document.body.inner
 run(async person => {
   await release()
   const p = await person('lines', 'admin@example.com')
+  // A page opened as the offline copy takes over can miss it, until it's next opened.
+  await ready(p)
   for (const [name, at, loaded] of [
     ['an app', LINES, async () => (await tree(p)).includes('Hamlet')],
     ['the page of apps', HOME, has(p, 'Who can use what')],
@@ -145,7 +147,7 @@ run(async person => {
   // Somebody new is asked to sign in, once; going back shows what's open to anyone.
   const s = await (await p.context().browser().newContext()).newPage()
   await s.goto(HOME)
-  await until('asked to sign in', async () => s.url().startsWith('http://auth.localhost:8090/login'))
+  await until('asked to sign in', async () => s.url().startsWith(`http://auth.localhost:${PORT}/login`))
   await s.click('text=Go back')
   await until('or not', async () => s.url() === HOME && await has(s, 'Sayings')())
 
@@ -155,5 +157,5 @@ run(async person => {
   await until('says when it has nothing to show', has(f, "Your apps didn't load."))
   await f.unroute('**/api/apps')
   await f.click('text=Try again')
-  await until('and tries again', async () => f.url().startsWith('http://auth.localhost:8090/login'))
+  await until('and tries again', async () => f.url().startsWith(`http://auth.localhost:${PORT}/login`))
 })

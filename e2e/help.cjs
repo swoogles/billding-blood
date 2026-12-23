@@ -1,7 +1,7 @@
 // Help in a browser: checking in, cards, friends, a PDF and the reminder, and that nobody else can read what's kept. The
 // records are opened and made here with Node's own cipher, as the Scala app's are.
 const crypto = require('crypto'), pw = require(process.env.PLAYWRIGHT ?? 'playwright')
-const { run, up, down, sql, check, until, tree, tap, reach, top, shot, serverErrors, HELP_DATA_KEY } = require('./harness.cjs')
+const { run, up, down, sql, check, until, tree, tap, reach, top, shot, serverErrors, HELP_DATA_KEY, PORT } = require('./harness.cjs')
 
 const ME = 'ana@example.com', KEY = Buffer.from(HELP_DATA_KEY, 'base64'), DAY = 86_400_000
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
@@ -24,7 +24,7 @@ const put = (who, state) => sql(`INSERT INTO help.people (owner, revision, conte
 run(async person => {
   sql(`DELETE FROM help.people WHERE owner LIKE '%@example.com'; DELETE FROM auth.app_policies; DELETE FROM auth.grants WHERE email LIKE '%@example.com'; INSERT INTO auth.grants (email, target, granted_by) VALUES ('fam@example.com', 'group:family', 'test'), ('ben@example.com', 'app:help', 'test')`)
   const stranger = await person('help', 'fam@example.com')
-  await until('family alone is turned away', () => stranger.url() === 'http://auth.localhost:8090/ask?app=help')
+  await until('family alone is turned away', () => stranger.url() === `http://auth.localhost:${PORT}/ask?app=help`)
 
   const p = await person('help', ME)
   await until('the first question', has(p, 'Call a friend', 'Create', 'History'))
@@ -141,7 +141,7 @@ run(async person => {
   await until('let in by name', has(ben, 'Call a friend'))
   check("not someone else's PDF", (await ben.api('GET', `/api/help-files/${doc.id}`)).status() === 404)
   check("nor someone else's copy", (await ben.api('PUT', `/api/help/${kept().revision}`, { Forget: { at: 1 } })).status() === 409)
-  check('nothing for the signed out', (await fetch('http://help.localhost:8090/api/help')).status === 401)
+  check('nothing for the signed out', (await fetch(`http://help.localhost:${PORT}/api/help`)).status === 401)
   check('nothing private is kept on the device', await p.evaluate(() => !JSON.stringify({ ...localStorage, ...sessionStorage }).match(/Wobblish|Newer|coffee|5550100199/)))
 
   check('nothing went wrong', serverErrors().length === 0 && [p, ben].every(x => x.log.every(l => /status of 40[0149]/.test(l))), [serverErrors(), p.log])
@@ -154,5 +154,5 @@ run(async person => {
 
   await down(); await up({ HELP_DATA_KEY: '' })
   check('without its key it waits', (await p.api('GET', '/api/help')).status() === 503)
-  check('and the rest carries on', (await fetch('http://lines.localhost:8090/')).status === 200)
+  check('and the rest carries on', (await fetch(`http://lines.localhost:${PORT}/`)).status === 200)
 })

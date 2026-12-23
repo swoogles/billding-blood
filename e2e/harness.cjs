@@ -5,7 +5,11 @@ const pw = require(process.env.PLAYWRIGHT ?? 'playwright'), path = require('path
 const net = require('net'), http = require('http'), crypto = require('crypto')
 const { spawn, execFileSync } = require('child_process')
 
-const DB = process.env.DB ?? 'billding_blood'
+// all.cjs gives each test its own of both, so several run at once.
+const DB = process.env.DB ?? 'billding_blood', PORT = process.env.PORT ?? '8090'
+// How long anything may take, in ms. Nine waits in ten are over in 200 and the longest take 3000, so what isn't there by
+// then isn't coming. SLOW=3 gives a slower computer three times as long.
+const SLOW = Number(process.env.SLOW ?? 1), WAIT = 3000 * SLOW, LONG = 6000 * SLOW, STUCK = 10_000 * SLOW, SUITE = 40_000 * SLOW
 const nap = ms => new Promise(r => setTimeout(r, ms))
 const sql = q => execFileSync('psql', ['-Atqc', q, DB], { encoding: 'utf8', maxBuffer: 1 << 26 }).trim()
 let server, log = '', bad = 0
@@ -63,13 +67,13 @@ async function up(env = {}) {
   log = ''
   server = spawn('./out/billding', {
     cwd: path.join(__dirname, '..'), stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, DATABASE_URL: `postgres://${process.env.USER}@127.0.0.1:5432/${DB}?sslmode=disable`, AUTH_DEV_LOGIN: 'true', PORT: '8090', AUTH_ADMIN_EMAILS: 'admin@example.com,ana@example.com',
+    env: { ...process.env, DATABASE_URL: `postgres://${process.env.USER}@127.0.0.1:5432/${DB}?sslmode=disable`, AUTH_DEV_LOGIN: 'true', PORT, AUTH_ADMIN_EMAILS: 'admin@example.com,ana@example.com',
       AUTH_SMTP_HOST: '127.0.0.1', AUTH_SMTP_PORT: String(post.address().port), AUTH_SMTP_USER: 'post@example.com', AUTH_SMTP_PASSWORD: 'secret', HELP_DATA_KEY, ...more },
   })
   for (const s of [server.stdout, server.stderr]) s.on('data', d => { log += d })
   for (let i = 0; i < 50; i++) {
     if (server.exitCode !== null) break
-    try { if ((await fetch('http://127.0.0.1:8090/__health')).ok) return } catch {}
+    try { if ((await fetch(`http://127.0.0.1:${PORT}/__health`)).ok) return } catch {}
     await nap(100)
   }
   throw Error('server not up: ' + log)
@@ -86,37 +90,68 @@ async function scalaUp() {
   await until('the Scala apps are up', async () => {
     if (scala.exitCode !== null) throw Error(said.slice(-1500))
     return (await fetch('http://127.0.0.1:8080/__health')).ok
-  }, 60_000)
+  }, 30_000)
 }
 // As Fly stops it. Its exit code.
-const stop = () => new Promise(r => { server.once('exit', r); server.kill('SIGTERM'); setTimeout(() => r('still running'), 8000).unref() })
+const stop = () => new Promise(r => { server.once('exit', r); server.kill('SIGTERM'); setTimeout(() => r('still running'), LONG).unref() })
 
+let past = 'nothing', alarm
+// Ends the test if nothing more is checked for a while, whatever it hangs on.
+const soon = (ms = STUCK) => { clearTimeout(alarm); alarm = setTimeout(() => giveUp(`nothing for ${ms / 1000}s`), ms).unref() }
+const giveUp = why => { console.log(`FAIL ${why}, last past: ${past}`); server?.kill('SIGKILL'); process.exit(1) }
 function check(what, ok, got) {
-  if (!ok) bad++
+  soon()
+  if (ok) past = what; else bad++
   console.log(ok ? 'ok  ' : 'FAIL', what, ok ? '' : JSON.stringify(got))
 }
-async function until(what, f, ms = 8000) {
+// Waits for `f`. What comes after needs it, so a wait that runs out ends the test.
+async function until(what, f, ms = WAIT) {
   const began = Date.now()
+  soon(ms + STUCK)
   let v
   while (Date.now() - began < ms) {
-    try { v = await f(); if (v) { check(`${what} (${Date.now() - began}ms)`, true); return v } } catch (e) { v = String(e).slice(0, 200) }
+    try { v = await f(); if (v) { check(`${what} (${Date.now() - began}ms)`, true); return v } } catch (e) { if (e instanceof Stopped) { check(what, false, e.message); throw e }; v = String(e).slice(0, 200) }
     await nap(60)
   }
   check(what, false, v)
+  throw new Stopped(`waited ${ms}ms`)
+}
+class Stopped extends Error {}
+
+// What the page last open says, to see why something never came.
+let last
+const describe = async () => {
+  if (!last || last.isClosed()) return
+  const words = await Promise.race([tree(last).catch(() => last.evaluate(() => document.body.innerText)), nap(1000)]).catch(() => '')
+  console.log(`  at ${last.url()}\n  it says: ${(words ?? '').replace(/\s*\n\s*/g, ' | ').slice(0, 600)}\n  its console: ${last.log.slice(-4).join(' | ')}`)
 }
 
 // Runs `test(person)`, where `person(app host, email, path)` is a page signed in as them.
 async function run(test) {
+  // However it hangs, it ends.
+  setTimeout(() => giveUp(`still going after ${SUITE / 1000}s`), SUITE).unref()
+  soon()
   try {
     await up()
-    const b = await pw[process.env.BROWSER ?? 'chromium'].launch()
+    const b = await pw[process.env.BROWSER ?? 'chromium'].launch({ timeout: LONG })
     await test(async (host, email, at = '/') => {
-      const site = `http://${host}.localhost:8090`
+      const site = `http://${host}.localhost:${PORT}`
       const ctx = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2 })
-      const p = await ctx.newPage()
+      ctx.setDefaultTimeout(WAIT)
+      ctx.setDefaultNavigationTimeout(LONG)
+      const p = last = await ctx.newPage()
       p.log = []
+      // Playwright waits for ever on a page that has frozen.
+      const ask = p.evaluate.bind(p)
+      p.evaluate = (...a) => {
+        let timer
+        const frozen = new Promise((_, no) => { timer = setTimeout(() => no(new Stopped(`the page didn't answer in ${LONG}ms`)), LONG) })
+        return Promise.race([ask(...a), frozen]).finally(() => clearTimeout(timer))
+      }
       p.on('console', m => { if (m.type() === 'error') p.log.push(m.text().slice(0, 220)) })
-      p.on('pageerror', e => { p.log.push('PAGEERROR ' + e); check('no page errors', false, String(e)) })
+      // What WebKit says of a request to our own site that leaving the page cut short.
+      const cut = e => /due to access control checks/.test(e) && String(e).includes('localhost')
+      p.on('pageerror', e => { if (cut(e)) return; p.log.push('PAGEERROR ' + e); check('no page errors', false, String(e)) })
       if (email) {
         await p.goto(`${site}/auth/signin?return=${encodeURIComponent(at)}`)
         await shot(p, 'sign-in')
@@ -129,7 +164,11 @@ async function run(test) {
       return p
     })
     await b.close()
-  } catch (e) { bad++; console.error('stopped:', e, log) }
+  } catch (e) {
+    bad++
+    console.log(`stopped after "${past}":`, e instanceof Stopped ? e.message : e, log.split('\n').filter(l => !/"level":"info"/.test(l)).slice(-5).join('\n'))
+    await describe()
+  }
   server?.kill('SIGKILL')
   console.log(bad ? `${bad} FAILED` : 'all good')
   process.exit(bad ? 1 : 0)
@@ -169,4 +208,4 @@ const shot = async (p, name) => {
 const ready = p => until('service worker ready', () => p.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active))
 const serverErrors = () => log.split('\n').filter(l => /"level":"error"/.test(l))
 
-module.exports = { mail, pushes, pushAt, run, scalaUp, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors, HELP_DATA_KEY }
+module.exports = { mail, pushes, pushAt, run, scalaUp, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors, HELP_DATA_KEY, PORT, LONG }

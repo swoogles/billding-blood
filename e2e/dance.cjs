@@ -1,5 +1,5 @@
 // Move the Butte in a browser: the countdown and schedule with no one signed in, picks that follow a person, leaders' to-dos, and no signal.
-const { run, down, up, sql, check, until, tree, tap, status, shot, ready, serverErrors } = require('./harness.cjs')
+const { run, down, up, sql, check, until, tree, tap, status, shot, ready, serverErrors, LONG } = require('./harness.cjs')
 
 const n = String(Date.now()).slice(-6), at = `${n}.example.com`, ANA = `ana@${at}`, LEE = `lee@${at}`, OLD = `old@${at}`
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
@@ -119,7 +119,7 @@ run(async person => {
   await up()
   // The page's own clock stands still here, so it's moved on for it.
   await p.clock.runFor(60000)
-  await until('and is sent', () => prefs(ANA).own[0].done === true, 40000)
+  await until('and is sent', () => prefs(ANA).own[0].done === true, LONG)
   await until('nothing waiting', async () => await status(p) === '')
   // An admin says who leads.
   check('only admins say who leads', (await lee.api('GET', '/api/dance/leaders')).status() === 403 && (await p.api('POST', '/api/dance/leaders', { piece: 'uprising', email: ANA })).status() === 403)

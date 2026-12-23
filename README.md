@@ -70,7 +70,7 @@ sent, set in the transaction that decides to: `wishes_told_at` for a Santa whose
 1. `web/apps/<app>/`: `app.json`, `app.js`, `icon.svg`, then `node tools/icons.cjs <app>` for the PNGs.
 2. `server/apps.blood`: a line in `apps()`, its hundred route ids, and a case in `answer_app`; its routes in a file of its own.
 3. `client/app.blood`: a case in each `match`; its state and screens in two files of their own.
-4. `e2e/<app>.cjs`, and its name in `e2e/all.sh` and `local-db.sh`.
+4. `e2e/<app>.cjs`, and its name in `e2e/all.cjs` and `local-db.sh`.
 
 The bar, sign-in, access, offline, installing, screen readers, live updates, forms, notices and new versions come with that.
 
@@ -114,7 +114,7 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
 Then open http://lines.localhost:8090, http://list.family.localhost:8090, http://sayings.localhost:8090,
 http://feasts.family.localhost:8090 or http://school.family.localhost:8090 and sign in as any email. The `family` ones are
 for people with a grant: set `AUTH_ADMIN_EMAILS` to the email you'll type. Signing in happens at auth.localhost:8090,
-for every app, as in the Scala version. `blood test` runs the tests, and `e2e/all.sh` tries every app in a browser. `e2e/release.cjs` puts out releases under open pages. `e2e/both.cjs` runs the Scala apps beside these on one
+for every app, as in the Scala version. `blood test` runs the tests, and `node e2e/all.cjs` tries every app in a browser, several at once, in about half a minute. Each has a copy of the database and a port of its own, and `node e2e/all.cjs dance lists` runs just those. A wait gets 3 seconds (6 where a server or another app has to come round), and one that runs out ends its test and says what was on the page. So does 10 seconds with nothing new, or 40 in all; `SLOW=3` allows three times as long. `e2e/release.cjs` puts out releases under open pages. `e2e/both.cjs` runs the Scala apps beside these on one
 database and checks that both let the same people in. `e2e/both_help.cjs` passes one person's Help back and forth between them. Run
 `blood check` too: `blood test` skips drawing code that no test reaches.
 

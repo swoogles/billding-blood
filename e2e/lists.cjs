@@ -1,5 +1,5 @@
 // Lists in a browser: working with no signal, two people, two tabs, and signing out.
-const { run, up, down, sql, nap, check, until, tree, tap, signOut, status, shot, ready } = require('./harness.cjs')
+const { run, up, down, sql, nap, check, until, tree, tap, signOut, status, shot, ready, LONG } = require('./harness.cjs')
 
 run(async person => {
   const id = 'off' + Date.now()
@@ -31,7 +31,7 @@ run(async person => {
   // Someone else adds lemons meanwhile, so the piece joins theirs when it's sent.
   sql(`INSERT INTO list.items (id,list_id,name,key,section,added_by) VALUES ('z${id}','${id}','lemons','lemon','Produce','ana@example.com')`)
   await up()
-  await until('sent once the server is back', () => sql(`SELECT string_agg(name || checked, ',' ORDER BY name) FROM list.items WHERE list_id='${id}' AND deleted_at IS NULL`) === 'flourfalse,kaletrue,lemonstrue', 40000)
+  await until('sent once the server is back', () => sql(`SELECT string_agg(name || checked, ',' ORDER BY name) FROM list.items WHERE list_id='${id}' AND deleted_at IS NULL`) === 'flourfalse,kaletrue,lemonstrue', LONG)
   check('amounts add up', sql(`SELECT sum(amount) FROM list.parts p JOIN list.items i ON i.id=p.item_id WHERE i.list_id='${id}' AND i.name='flour'`) === '3')
   await until('notice goes', async () => await status(p) === '')
   await nap(300); await shot(p, 'lists-synced')
@@ -40,7 +40,7 @@ run(async person => {
 
   // Changed in the Scala app, over the same tables.
   sql(`INSERT INTO list.items (id,list_id,name,key,section,added_by) VALUES ('s${id}','${id}','soap','soap','Household','ana@example.com')`)
-  await until("sees what the Scala app changed", async () => (await tree(ana)).includes('soap'))
+  await until("sees what the Scala app changed", async () => (await tree(ana)).includes('soap'), LONG)
 
   // No signal at the phone, server fine.
   await p.context().setOffline(true)
@@ -55,7 +55,7 @@ run(async person => {
   await until('a list made offline opens', async () => { const t = await tree(p); return t.includes('Start shopping') && !t.includes('kale') })
   await add(p, 'tent'); const made = await p.evaluate(() => new URLSearchParams(location.search).get('list'))
   await p.context().setOffline(false)
-  await until('all of it arrives', () => sql(`SELECT string_agg(name, ',' ORDER BY name) FROM list.items WHERE list_id IN ('${id}','${made}') AND name IN ('plums','tent')`) === 'plums,tent', 40000)
+  await until('all of it arrives', () => sql(`SELECT string_agg(name, ',' ORDER BY name) FROM list.items WHERE list_id IN ('${id}','${made}') AND name IN ('plums','tent')`) === 'plums,tent', LONG)
   await until('no notice', async () => await status(p) === '')
   check('new list still open', (await tree(p)).includes('tent'), await tree(p))
   await p.goto(p.site + '/?list=' + id)
@@ -65,14 +65,14 @@ run(async person => {
   sql(`DELETE FROM list.parts WHERE item_id='a${id}'; DELETE FROM list.items WHERE id='a${id}'`)
   await p.context().setOffline(true); // drawn copy still has figs
   await tap(p, 'figs'); await p.context().setOffline(false)
-  await until('a refusal is said and the list put right', async () => { const t = await tree(p); return !t.includes('figs') }, 40000); await shot(p, 'lists-refused')
+  await until('a refusal is said and the list put right', async () => { const t = await tree(p); return !t.includes('figs') }, LONG); await shot(p, 'lists-refused')
 
   // Two tabs over one queue.
   const p2 = await p.context().newPage(); await p2.goto(p.site + '/?list=' + id); await until('second tab', async () => (await tree(p2)).includes('plums'))
   await p.context().setOffline(true); await add(p, 'one'); await add(p2, 'two'); await nap(300)
   await p.context().setOffline(false)
-  await until('both tabs send once each', () => sql(`SELECT string_agg(name, ',' ORDER BY name) FROM list.items WHERE list_id='${id}' AND name IN ('one','two')`) === 'one,two', 40000)
-  await until('both agree', async () => { const a = await tree(p), c = await tree(p2); return a.includes('two') && c.includes('one') && !await status(p) && !await status(p2) }, 15000)
+  await until('both tabs send once each', () => sql(`SELECT string_agg(name, ',' ORDER BY name) FROM list.items WHERE list_id='${id}' AND name IN ('one','two')`) === 'one,two', LONG)
+  await until('both agree', async () => { const a = await tree(p), c = await tree(p2); return a.includes('two') && c.includes('one') && !await status(p) && !await status(p2) }, LONG)
   await p2.close()
 
   // Signing out.

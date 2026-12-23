@@ -1,5 +1,5 @@
 // Secret Santa in a browser: who you give to, wish lists, gifts, progress, a year that's over, and who sees what.
-const { run, down, up, stop, nap, sql, check, until, tree, tap, shot, ready, mail, serverErrors } = require('./harness.cjs')
+const { run, down, up, stop, nap, sql, check, until, tree, tap, shot, ready, mail, serverErrors, PORT } = require('./harness.cjs')
 
 const n = String(Date.now()).slice(-6), at = `${n}.example.com`, ANA = `ana@${at}`, BEN = `ben@${at}`, CAM = `cam@${at}`, DOT = `dot@${at}`
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
@@ -39,7 +39,7 @@ run(async person => {
   const told = () => sql(`SELECT string_agg(giver_email, ',') FROM secret_santa.assignments WHERE draw_id = '${NOW}' AND wishes_told_at IS NOT NULL`)
   const wish = wishes => ben.api('PUT', `/api/draws/${NOW}/wishes`, { wishes })
   await until('and his Santa is emailed', () => mail.length === 1)
-  check('as Santa would', mail[0].to === ANA && mail[0].head.includes('From: "Santa" <post@') && mail[0].head.includes("Subject: Secret Santa: ben's wish list is in") && mail[0].text.includes('Hi ana,') && mail[0].text.includes('ben just wrote their wish list. See it at http://santa.localhost:8090.'), mail[0])
+  check('as Santa would', mail[0].to === ANA && mail[0].head.includes('From: "Santa" <post@') && mail[0].head.includes("Subject: Secret Santa: ben's wish list is in") && mail[0].text.includes('Hi ana,') && mail[0].text.includes(`ben just wrote their wish list. See it at http://santa.localhost:${PORT}.`), mail[0])
   check('which the Scala app can tell', told() === ANA, told())
   await wish(' Socks, size 9\nhttps://www.example.com/socks. ')
   await wish('Socks, size 9, and a hat')

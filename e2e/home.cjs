@@ -1,14 +1,15 @@
 // Getting around, and who may use what: the bar in every app, the page of apps, and the admin's pages.
-const { mail, pushes, pushAt, run, down, sql, check, until, tree, tap, signOut, shot, ready, serverErrors } = require('./harness.cjs')
+const { mail, pushes, pushAt, run, down, sql, check, until, tree, tap, signOut, shot, ready, serverErrors, PORT } = require('./harness.cjs')
 
-const AUTH = 'http://auth.localhost:8090', HOME = 'http://localhost:8090/', NEW = 'new@example.com'
+const AUTH = `http://auth.localhost:${PORT}`, HOME = `http://localhost:${PORT}/`, NEW = 'new@example.com'
 const bar = p => p.evaluate(() => {
   const key = Object.keys(localStorage).find(k => k.endsWith('.kept.apps'))
   return key ? JSON.parse(localStorage[key]).apps.map(a => a.title).join() : ''
 })
 const words = p => p.evaluate(() => document.body.innerText)
 const jump = async (p, name) => {
-  await p.click('#apps button')
+  // Escape leaves the menu open in Playwright's WebKit.
+  if (!await p.isVisible('#account')) await p.click('#apps button')
   await p.click('#account >> text=All apps')
   await p.click(`main a.app b:has-text("${name}")`)
 }
@@ -29,25 +30,26 @@ run(async person => {
   check('account pinned below content', await p.$eval('#apps button', b => b.getBoundingClientRect().bottom > innerHeight - 20))
   await shot(p, 'bar')
   await jump(p, 'Lines')
-  await p.waitForURL('http://lines.localhost:8090/')
+  await p.waitForURL(`http://lines.localhost:${PORT}/`)
   await until('in, with nothing to sign', async () => (await tree(p)).includes('Add a script'))
   await tap(p, 'Hamlet')
   await until('a play open', async () => p.url().includes('play='))
   const at = p.url()
   await jump(p, 'Lists')
-  await p.waitForURL('http://list.family.localhost:8090/')
+  await p.waitForURL(`http://list.family.localhost:${PORT}/`)
   await until('its lists', async () => (await tree(p)).includes('New list'))
   await jump(p, 'Lines')
   await until('back where it was left', async () => p.url() === at)
+  await until('and says so', async () => (await tree(p)).includes('All plays'))
   await tap(p, 'All plays')
-  await until('back at the library', async () => p.url() === 'http://lines.localhost:8090/')
+  await until('back at the library', async () => p.url() === `http://lines.localhost:${PORT}/`)
 
   // The account menu, the page of apps, and the bare address.
   await p.click('#apps button')
   await shot(p, 'account')
   check('who', (await words(p)).includes('admin@example.com'))
   const [asked1] = await Promise.all([p.context().waitForEvent('request', r => r.url().startsWith('https://claude.ai/code/new')), p.click('#account >> text=Ask Claude')])
-  check('Claude is told where', new URL(asked1.url()).searchParams.get('q').includes('In the lines app, at http://lines.localhost:8090/'), asked1.url())
+  check('Claude is told where', new URL(asked1.url()).searchParams.get('q').includes(`In the lines app, at http://lines.localhost:${PORT}/`), asked1.url())
   for (const other of p.context().pages()) if (other !== p) await other.close()
   await p.click('#apps button')
   await p.click('#account >> text=All apps')
@@ -57,16 +59,16 @@ run(async person => {
   await p.goto(`${AUTH}/`)
   check('the sign-in site leads there', p.url() === HOME, p.url())
   await p.click('main >> text=Family Feasts')
-  await p.waitForURL('http://feasts.family.localhost:8090/')
-  await p.goto('http://lists.localhost:8090/')
-  check('and a short one to its app', p.url() === 'http://list.family.localhost:8090/', p.url())
+  await p.waitForURL(`http://feasts.family.localhost:${PORT}/`)
+  await p.goto(`http://lists.localhost:${PORT}/`)
+  check('and a short one to its app', p.url() === `http://list.family.localhost:${PORT}/`, p.url())
   await p.goto(`${AUTH}/`)
 
   // With WebKit, Playwright's own requests (not the pages') send localhost's cookie to lines.localhost too.
   await p.context().clearCookies({ domain: 'localhost' })
 
   // An admin's browser asks to be told when someone wants in.
-  const lines = 'http://lines.localhost:8090'
+  const lines = `http://lines.localhost:${PORT}`
   const alerts = (who, endpoint, on = true) => who.context().request.post(`${lines}/api/alerts`, { data: { endpoint, on } })
   for (const path of ['/mine', '/gone', '/off']) check(`told at ${path}`, (await alerts(p, pushAt(path))).status() === 204)
   check('and not', (await alerts(p, pushAt('/off'), false)).status() === 204)
@@ -104,9 +106,9 @@ run(async person => {
   await p.click('text=Let into Lists')
   await until('let in', async () => !(await words(p)).includes('wants Lists'))
   check('kept', sql(`SELECT target || ' ' || granted_by FROM auth.grants WHERE email = '${NEW}'`) === 'app:list admin@example.com')
-  check('and told', mail.length === 1 && mail[0].to === NEW && mail[0].text.includes('Lists: http://list.family.localhost:8090/'), mail)
+  check('and told', mail.length === 1 && mail[0].to === NEW && mail[0].text.includes(`Lists: http://list.family.localhost:${PORT}/`), mail)
   mail.length = 0
-  await n.goto('http://list.family.localhost:8090/')
+  await n.goto(`http://list.family.localhost:${PORT}/`)
   await until('they can', async () => (await tree(n)).includes('New list') && await bar(n) === 'Lines,Lists,Buses,Sayings,Santa,Butte')
 
   // A switch for each thing they can be given.
@@ -132,7 +134,7 @@ run(async person => {
   await until('done', async () => (await words(p)).includes("They're let in"))
   await shot(p, 'invited')
   check('given', sql(`SELECT string_agg(email || target, ' ' ORDER BY email) FROM auth.grants WHERE target = 'app:school'`) === "o'brien&co@example.comapp:school pal@example.comapp:school")
-  check('emailed', mail.length === 2 && mail[1].text.startsWith('See you at the <i>recital</i>\r\n\r\nYou can now use School:') && mail[1].text.includes('http://school.family.localhost:8090/'), mail)
+  check('emailed', mail.length === 2 && mail[1].text.startsWith('See you at the <i>recital</i>\r\n\r\nYou can now use School:') && mail[1].text.includes(`http://school.family.localhost:${PORT}/`), mail)
   check('or texted', decodeURIComponent(await p.getAttribute('a[href^="sms:"] >> nth=1', 'href')).includes('Sign in as pal@example.com.'))
   mail.length = 0
   const pal = await person('school.family', 'pal@example.com')
@@ -159,7 +161,7 @@ run(async person => {
   await p.goto(`${AUTH}/admin/apps/sayings`)
   await p.check('input[value=some]')
   await p.click('text="Save"')
-  await until('closed', async () => (await fam.context().request.get('http://lines.localhost:8090/api/apps').then(r => r.json())).apps.every(a => a.name !== 'sayings'))
+  await until('closed', async () => (await fam.context().request.get(`http://lines.localhost:${PORT}/api/apps`).then(r => r.json())).apps.every(a => a.name !== 'sayings'))
   await p.click('text=Back to how it was made')
   await until('open again', async () => sql('SELECT count(*) FROM auth.app_policies') === '0')
 
@@ -177,7 +179,7 @@ run(async person => {
   // Signing in by a link: only somebody known gets one, though the page never says.
   const asks = async (ctx, email) => {
     const e = await ctx.newPage()
-    await e.goto('http://sayings.localhost:8090/auth/signin?return=/')
+    await e.goto(`http://sayings.localhost:${PORT}/auth/signin?return=/`)
     await e.fill('form[action^="/email"] input', email)
     await e.click('form[action^="/email"] button')
     await until(`told to look for it, ${email}`, async () => (await words(e)).includes('Check your email'))
@@ -195,7 +197,7 @@ run(async person => {
   await opened.goto(link)
   await until('says who as', async () => (await words(opened)).includes(NEW))
   await opened.click('button')
-  await until('signed in on the phone', async () => opened.url().startsWith('http://sayings.localhost:8090/') && await opened.$eval('#account p', e => e.textContent) === NEW)
+  await until('signed in on the phone', async () => opened.url().startsWith(`http://sayings.localhost:${PORT}/`) && await opened.$eval('#account p', e => e.textContent) === NEW)
   await asked.goto(link)
   await asked.click('button')
   check('only once', (await words(asked)).includes("doesn't work"))
@@ -204,11 +206,11 @@ run(async person => {
 
   // What a push shows, and where a tap on it leads. A browser without a screen has no notifications to look at.
   const heard = {}, shown = [], opened1 = [], self = { addEventListener: (what, f) => { heard[what] = f }, registration: { showNotification: async title => shown.push(title) }, clients: { openWindow: async to => opened1.push(to) } }
-  new Function('self', await (await p.context().request.get('http://lines.localhost:8090/sw.js')).text())(self)
+  new Function('self', await (await p.context().request.get(`http://lines.localhost:${PORT}/sw.js`)).text())(self)
   heard.push({ waitUntil() {} })
   heard.notificationclick({ notification: { close() {} }, waitUntil() {} })
   check('a push says so, and leads there', shown.join() === 'Someone is asking to get in' && opened1.join() === '/auth/admin', { shown, opened1 })
-  await p.goto('http://lines.localhost:8090/')
+  await p.goto(`http://lines.localhost:${PORT}/`)
   await ready(p)
   await until('settled', async () => (await tree(p)).includes('Add a script'))
   await p.waitForLoadState('networkidle')
@@ -229,7 +231,19 @@ run(async person => {
   check('no server errors', serverErrors().length === 0, serverErrors())
   await Promise.all([p.waitForNavigation(), signOut(p)])
   await until('signed out', async () => await bar(p) === 'Lines,Buses,Sayings,Santa,Butte')
+
+  // What's kept to open with no signal comes back if the browser throws it away.
+  const kept = q => q.evaluate(async () => (await (await caches.open((await caches.keys())[0])).keys()).length)
+  // WebKit stops keeping anything in a browser that has been to this many sites, though it says it does.
+  const last = process.env.BROWSER === 'webkit' ? await person('lines') : p
+  await ready(last)
+  const all = await kept(last)
+  await last.evaluate(async () => { const c = await caches.open((await caches.keys())[0]); for (const k of await c.keys()) await c.delete(k) })
+  check('thrown away', all > 20 && await kept(last) === 0, all)
+  await last.reload()
+  await until('and kept again', async () => await kept(last) === all)
+  await until('the bar', async () => await bar(last) === 'Lines,Buses,Sayings,Santa,Butte')
   await down()
-  await p.reload()
-  await until('the bar with the server gone', async () => await bar(p) === 'Lines,Buses,Sayings,Santa,Butte')
+  await last.reload()
+  await until('the bar with the server gone', async () => await bar(last) === 'Lines,Buses,Sayings,Santa,Butte')
 })

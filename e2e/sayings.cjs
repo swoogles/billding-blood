@@ -1,5 +1,5 @@
 // Sayings in a browser: families, writing one down with no signal, invites, sharing, and who sees what.
-const { run, up, down, sql, nap, check, until, tree, tap, status, shot, ready, serverErrors } = require('./harness.cjs')
+const { run, up, down, sql, nap, check, until, tree, tap, status, shot, ready, serverErrors, LONG } = require('./harness.cjs')
 
 const n = String(Date.now()).slice(-6), at = `${n}.example.com`, ANA = `ana@${at}`, LUNAS = `Lunas ${n}`, BOS = `Bos ${n}`
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
@@ -50,7 +50,7 @@ run(async person => {
   await shot(p, 'sayings-waiting')
   await nap(2500)
   await up()
-  await until('sent once the server is back', () => sql(`SELECT c.name FROM sayings.entries e JOIN sayings.children c ON c.id = e.child_id WHERE e.text LIKE 'Clouds%' AND e.author_email = '${ANA}'`) === 'Pia', 40000)
+  await until('sent once the server is back', () => sql(`SELECT c.name FROM sayings.entries e JOIN sayings.children c ON c.id = e.child_id WHERE e.text LIKE 'Clouds%' AND e.author_email = '${ANA}'`) === 'Pia', LONG)
   check('with the time it was written', sql(`SELECT now() - created_at > interval '2 seconds' FROM sayings.entries WHERE text LIKE 'Clouds%' AND author_email = '${ANA}'`) === 't')
   await until('nothing waiting', async () => await status(p) === '')
 
@@ -95,7 +95,7 @@ run(async person => {
     await p.goto(p.site + '/')
     await until('home again', has(p, 'Write one down'))
     await write(p, 'With a picture', () => p.setInputFiles('dialog input[type=file]', picture))
-    await until('saved with its photo', has(p, 'With a picture', '1 photo'), 20000)
+    await until('saved with its photo', has(p, 'With a picture', '1 photo'), LONG)
     const count = () => sql(`SELECT count(*) FROM sayings.photos p JOIN sayings.entries e ON e.id = p.entry_id WHERE e.text = 'With a picture' AND e.family_id = '${family}'`)
     check('in the database', count() === '1')
     await tap(p, '1 photo')
@@ -106,7 +106,7 @@ run(async person => {
     check('one more can be added', await p.waitForSelector('dialog[open] input[type=file]').then(() => true))
     await p.setInputFiles('dialog input[type=file]', [picture, picture])
     await p.click('dialog [value=ok]')
-    await until('or two', has(p, '3 photos'), 20000)
+    await until('or two', has(p, '3 photos'), LONG)
     await shot(p, 'sayings-with-photos')
     const photo = sql(`SELECT p.id FROM sayings.photos p JOIN sayings.entries e ON e.id = p.entry_id WHERE e.text = 'With a picture' AND e.family_id = '${family}' LIMIT 1`)
     check("photos are the family's own", (await nobody.api('GET', `/photos/${photo}`)).status() === 404)

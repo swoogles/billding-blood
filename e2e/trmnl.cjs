@@ -1,8 +1,8 @@
 // TRMNL in a browser, and a pretend display: setting one up, claiming it, what it's given each time it wakes, and what the page changes.
-const { run, sql, nap, check, until, tree, tap, reach, top, status, shot, serverErrors } = require('./harness.cjs')
+const { run, sql, nap, check, until, tree, tap, reach, top, status, shot, serverErrors, PORT } = require('./harness.cjs')
 const path = require('path')
 
-const AT = 'http://trmnl.localhost:8090', MAC = 'AA:BB:CC:00:11:22'
+const AT = `http://trmnl.localhost:${PORT}`, MAC = 'AA:BB:CC:00:11:22'
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 const lineup = () => JSON.parse(sql('SELECT config FROM trmnl.settings') || '{}')
 const ok = p => p.click('dialog [value=ok]')
@@ -17,7 +17,7 @@ const picture = async url => {
 run(async person => {
   sql('TRUNCATE trmnl.devices, trmnl.settings')
   const stranger = await person('trmnl', `cy${Date.now()}@example.com`)
-  await until("someone who isn't family is turned away", () => stranger.url() === 'http://auth.localhost:8090/ask?app=trmnl')
+  await until("someone who isn't family is turned away", () => stranger.url() === `http://auth.localhost:${PORT}/ask?app=trmnl`)
 
   const p = await person('trmnl', 'admin@example.com')
   await until('no display yet', has(p, 'The display', 'No display has checked in yet', 'Family glance', 'Any time'))
