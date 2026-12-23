@@ -37,13 +37,13 @@ pub enum ListMsg {
     Suggested(u64),
 }
 
-/// How to take back the last change.
+/// How to take back the last change: what to send, and what comes back on screen meanwhile.
 pub struct Undo {
     pub what: str,
     pub path: str,
-    pub body: str,
-    /// The item it brings back, if it's one.
-    pub item: Option<str> = .None,
+    pub body: str = "",
+    pub rows: Vec<list.PlacedRow> = [],
+    pub trip: Option<list.Trip> = .None,
 }
 
 /// A form for the page to show. It answers with [[Filled]].
@@ -87,8 +87,15 @@ pub struct Lists {
     /// Makes ids for new things: unique to this page, then counted.
     pub seed: str = "",
     pub made: u64 = 0,
-    /// Changes and reloads not answered yet. Only the last answer is drawn, so quick taps don't flicker.
+    /// Changes the server doesn't have yet. The page keeps them until it does. What's on screen has
+    /// them already, so until they've all gone the server's copy isn't drawn over it.
     pub waiting: u64 = 0,
+    /// The key of the look at the server that's on its way, if any, and how many there have been.
+    pub looking: str = "",
+    pub looks: u64 = 0,
+    /// Whether that look may miss a change made here.
+    pub early: bool = false,
+    /// Whether to look again once nothing is on its way.
     pub stale: bool = false,
     pub undo: Option<Undo> = .None,
     /// The item whose aisle to ask for, or whose form is open: its id and name.
@@ -97,8 +104,6 @@ pub struct Lists {
     pub trouble: str = "",
     /// What others added in the last few seconds, said together.
     pub news: Vec<list.Row> = [],
-    /// Things put back with Undo here: not news.
-    pub put_back: Vec<str> = [],
     pub rows: Vec<ListRow> = [],
     pub bar: bool = false,
 }
@@ -248,28 +253,61 @@ priv fn Model.get(mut m: Model, key: str, path: str) {
     m.ask(Request { op: "fetch", key: key.clone(), method: "GET", path: path.clone(), tries: 3 })
 }
 
-/// Sends a change to the open list. Its answer is the list as it now is.
+/// Sends a change, already made to what's on screen. The page keeps it until the server has it. Its
+/// answer is the list as it now is.
 priv fn Model.change(mut m: Model, key: str, method: str, path: str, body: str) {
+    m.send(Request { op: "write", key: key.clone(), method: method.clone(), path: path.clone(), body: body.clone() })
+}
+
+priv fn Model.send(mut m: Model, r: Request) {
     m.lists.waiting += 1
+    m.lists.early = true
     m.lists.trouble = ""
-    m.ask(Request { op: "fetch", key: key.clone(), method: method.clone(), path: path.clone(), body: body.clone(), tries: 3 })
+    m.ask(r)
+    m.keep_view()
 }
 
-/// Loads what's on screen again, unless a change is about to answer with it anyway.
+/// Has the page keep something on the device, to show next time at once or with no signal.
+priv fn Model.keep(mut m: Model, key: str, body: str) { m.ask(Request { op: "keep", key: key.clone(), body: body.clone() }) }
+
+/// Asks for what was kept. It comes to [[Model.remembered]].
+priv fn Model.recall(mut m: Model, key: str) { m.ask(Request { op: "recall", key: key.clone() }) }
+
+/// Keeps the open list as it's drawn, and its line on the page of all lists.
+priv fn Model.keep_view(mut m: Model) {
+    if m.lists.stage != .Open { return }
+    let l = m.lists.view.list.clone()
+    m.keep("view ${l.id}", std.json.encode(m.lists.view))
+    for i in 0..m.lists.all.len() {
+        if m.lists.all[i].id != l.id { continue }
+        let was = m.lists.all[i].clone()
+        if was.name == l.name && was.kind == l.kind && was.archived == l.archived && was.open == l.open { return }
+        m.lists.all[i] = list.Summary { preview: was.preview.clone(), ..l }
+        m.keep_all()
+        return
+    }
+}
+
+priv fn Model.keep_all(mut m: Model) {
+    let body = std.json.encode(m.lists.all)
+    m.keep("lists", body)
+}
+
+/// Looks at the server again for what's on screen, once anything already on its way is back.
 pub fn Model.refresh_lists(mut m: Model) {
-    if m.lists.waiting > 0 { return }
-    if m.lists.id.is_empty() { m.get("lists", "/api/lists"); return }
-    m.lists.waiting = 1
-    let path = "/api/lists/${m.lists.id}"
-    m.get("view", path)
+    if m.lists.stage == .SignedOut { return }
+    if !m.lists.looking.is_empty() || (m.lists.waiting > 0 && (m.lists.stage == .Open || m.lists.stage == .Index)) { m.lists.stale = true; return }
+    m.lists.looks += 1
+    m.lists.early = m.lists.waiting > 0
+    m.lists.stale = m.lists.early
+    let path = if m.lists.id.is_empty() { "/api/lists" } else { "/api/lists/${m.lists.id}" }
+    let key = "look ${m.lists.looks}"
+    m.lists.looking = key.clone()
+    m.get(key, path)
 }
 
-/// The server says the open list changed. While a change made here is on its way, its answer may be
-/// from just before, so look once that's back.
-pub fn Model.list_changed(mut m: Model) {
-    if m.lists.id.is_empty() || m.lists.stage != .Open { return }
-    if m.lists.waiting > 0 { m.lists.stale = true } else { m.refresh_lists() }
-}
+/// The server says the open list changed.
+pub fn Model.list_changed(mut m: Model) { if !m.lists.id.is_empty() && m.lists.stage == .Open { m.refresh_lists() } }
 
 priv fn Model.listen(mut m: Model, id: str) {
     let path = if id.is_empty() { "" } else { "/api/lists/$id/live" }
@@ -283,10 +321,9 @@ priv fn Model.open_list(mut m: Model, id: str) {
     m.lists.asking = .None
     m.lists.trouble = ""
     m.lists.known = []
-    m.lists.waiting = 0
-    m.lists.stage = .Loading
+    m.lists.looking = ""
+    m.lists.stage = if id.is_empty() && !m.lists.all.is_empty() { .Index } else { .Loading }
     m.lists.news = []
-    m.lists.put_back = []
     m.listen("")
     m.lay_out_lists()
     let _ = m.list.scroll_to(0)
@@ -300,11 +337,33 @@ priv fn Model.load_known(mut m: Model) {
 /// Goes to a list, or to all of them when `id` is empty.
 pub fn Model.go_to_list(mut m: Model, id: str) {
     m.open_list(id)
+    if m.lists.all.is_empty() { m.recall("lists") }
+    if m.who.is_empty() { m.recall("who") }
+    if !id.is_empty() { for key in ["view $id", "known $id", "stores"] { m.recall(key) } }
     m.refresh_lists()
-    if m.who.is_empty() { m.get("who", "/api/me") }
+    m.get("who", "/api/me")
     if id.is_empty() { return }
     m.load_known()
     m.get("stores", "/api/stores")
+    // So the page of all lists is there later, whatever the signal.
+    m.get("lists", "/api/lists")
+}
+
+/// Something kept on this device from before. The server's answer replaces it when it comes.
+pub fn Model.remembered(mut m: Model, a: Answer) {
+    if a.key == "lists" && m.lists.all.is_empty() {
+        m.lists.all = std.json.decode<Vec<list.Summary>>(a.body) ?? []
+        if m.lists.id.is_empty() && m.lists.stage == .Loading { m.lists.stage = .Index }
+    } else if a.key == "who" && m.who.is_empty() {
+        m.who = a.body.clone()
+    } else if a.key == "stores" && m.lists.stores.is_empty() {
+        m.lists.stores = std.json.decode<Vec<str>>(a.body) ?? []
+    } else if a.key == "known ${m.lists.id}" && m.lists.known.is_empty() {
+        m.lists.known = std.json.decode<Vec<str>>(a.body) ?? []
+    } else if a.key == "view ${m.lists.id}" && m.lists.stage == .Loading {
+        if (try std.json.decode<list.View>(a.body)).ok() is .Some(v) { m.show_view(v) }
+    }
+    m.lay_out_lists()
 }
 
 priv fn Model.put_list_in_address(mut m: Model) {
@@ -312,18 +371,31 @@ priv fn Model.put_list_in_address(mut m: Model) {
     m.ask(Request { op: "url", method: "push", body })
 }
 
-priv fn take_view(mut m: Model, v: list.View) {
-    if m.lists.waiting > 0 || v.list.id != m.lists.id { return }
-    if m.lists.stage == .Open { tell_added(mut m, v) } else { let id = v.list.id.clone(); m.listen(id) }
+priv fn Model.show_view(mut m: Model, v: list.View) {
+    if m.lists.stage == .Open { tell_added(mut m, v) }
+    else {
+        m.lists.trouble = ""
+        let id = v.list.id.clone()
+        m.listen(id)
+    }
     m.lists.view = v.clone()
     m.lists.stage = .Open
+}
+
+/// Draws the server's copy of the list, unless changes it doesn't have yet are on screen.
+priv fn take_view(mut m: Model, v: list.View) {
+    if v.list.id != m.lists.id { m.lists.stale = true; return }
+    // The last change's answer will have them all.
+    if m.lists.waiting > 0 && m.lists.stage == .Open { return }
+    m.show_view(v)
+    m.keep_view()
 }
 
 /// Says what someone else added during a trip: whoever is shopping may be past its aisle already.
 /// Things added on this page have ids made here.
 priv fn tell_added(mut m: Model, v: list.View) {
     let fresh = list.added_during_trip(m.lists.view, v).filter(|r: list.Row| -> bool {
-        !r.id.starts_with("${m.lists.seed}-") && !m.lists.put_back.contains(r.id)
+        !r.id.starts_with("${m.lists.seed}-")
     })
     if fresh.is_empty() { return }
     for r in fresh { m.lists.news.push(r.clone()) }
@@ -331,69 +403,99 @@ priv fn tell_added(mut m: Model, v: list.View) {
     m.ask(Request { op: "news", body })
 }
 
-/// What a fetch for Lists came back with.
+/// A look at the server for what's on screen came back.
+priv fn looked(mut m: Model, a: Answer) {
+    m.lists.looking = ""
+    let shown = m.lists.stage == .Open || m.lists.stage == .Index
+    if m.lists.early && shown { m.lists.stale = true; return }
+    if a.status >= 200 && a.status < 300 {
+        if !m.lists.id.is_empty() {
+            if (try std.json.decode<list.View>(a.body)).ok() is .Some(v) { m.show_view(v); m.keep_view() }
+            else { m.lists.trouble = "The server's answer didn't make sense. Reload the page." }
+            return
+        }
+        if !shown { m.lists.trouble = "" }
+        m.lists.stage = .Index
+        take_all(mut m, a)
+    } else if a.status == 404 && !m.lists.early {
+        // There's no such list: show the ones there are.
+        m.lists.trouble = reason(a)
+        m.lists.id = ""
+        m.lists.stage = .Index
+        m.listen("")
+        m.refresh_lists()
+    } else {
+        // What's on screen stays until a later look gets an answer.
+        m.ask(Request { op: "soon" })
+        m.lists.stale = m.lists.waiting > 0
+        if shown { return }
+        m.lists.stage = if m.lists.id.is_empty() { .Index } else { .Refused }
+        m.lists.trouble = if a.status != 0 { reason(a) }
+            else if m.lists.id.is_empty() { "No connection, and your lists aren't on this device yet." }
+            else { "No connection, and this list isn't on this device yet." }
+    }
+}
+
+priv fn take_all(mut m: Model, a: Answer) {
+    m.lists.all = std.json.decode<Vec<list.Summary>>(a.body) ?? []
+    m.keep_all()
+}
+
+/// A change got its answer, or was turned down.
+priv fn changed(mut m: Model, a: Answer, good: bool) {
+    if m.lists.waiting > 0 { m.lists.waiting -= 1 }
+    if !good { m.lists.trouble = reason(a); m.lists.stale = true; return }
+    let view: Option<list.View> = if a.key == "done" {
+        if (try std.json.decode<list.Done>(a.body)).ok() is .Some(d) { .Some(d.view.clone()) } else { .None }
+    } else if a.key == "unchecked" {
+        if (try std.json.decode<list.Unchecked>(a.body)).ok() is .Some(u) { .Some(u.view.clone()) } else { .None }
+    } else { (try std.json.decode<list.View>(a.body)).ok() }
+    if view is .Some(v) { take_view(mut m, v) } else { m.lists.stale = true }
+    if a.key == "add" && m.lists.waiting == 0 && m.lists.stage == .Open { m.load_known() }
+}
+
+/// What a fetch for Lists came back with, or a change once the server has it.
 pub fn Model.lists_answered(mut m: Model, a: Answer) {
     let good = a.status >= 200 && a.status < 300
-    let of_view = a.key != "lists" && a.key != "stores" && a.key != "who" && !a.key.starts_with("known")
-    if of_view && m.lists.waiting > 0 { m.lists.waiting -= 1 }
+    let is_look = a.key.starts_with("look ")
+    // From before the last move to another list.
+    if is_look && a.key != m.lists.looking { return }
     if a.status == 401 {
         m.lists.stage = .SignedOut
+        m.lists.looking = ""
         m.listen("")
     } else if a.status == 403 {
+        if !is_look && m.lists.waiting > 0 { m.lists.waiting -= 1 }
         m.listen("")
         m.lists.stage = .Refused
+        m.lists.looking = ""
         m.lists.trouble = a.body.clone()
-    } else if !good {
-        if !of_view && a.key != "lists" { return }
-        // Looking again: the list on screen stays until a later look gets an answer.
-        if a.key == "view" && m.lists.stage == .Open && a.status != 404 { m.ask(Request { op: "soon" }); return }
-        m.lists.trouble = reason(a)
-        // Loading a list that isn't there, or nothing at all yet: show the lists instead.
-        if a.key == "view" && a.status == 404 { m.lists.id = ""; m.lists.stage = .Index; m.refresh_lists() }
-        else if m.lists.stage == .Loading { m.lists.stage = if m.lists.id.is_empty() { .Index } else { .Refused } }
-        else if a.key != "view" && of_view { m.lists.stale = true }
+    } else if is_look {
+        looked(mut m, a)
     } else if a.key == "lists" {
-        m.lists.all = std.json.decode<Vec<list.Summary>>(a.body) ?? []
-        if m.lists.id.is_empty() { m.lists.stage = .Index }
+        if good && m.lists.waiting == 0 { take_all(mut m, a) }
     } else if a.key == "who" {
-        m.who = if (try std.json.decode<lines.Me>(a.body)).ok() is .Some(x) { x.email.clone() } else { "" }
+        if good && (try std.json.decode<lines.Me>(a.body)).ok() is .Some(x) { m.who = x.email.clone(); m.keep("who", x.email) }
     } else if a.key == "stores" {
-        m.lists.stores = std.json.decode<Vec<str>>(a.body) ?? []
-    } else if a.key == "known ${m.lists.id}" {
-        m.lists.known = std.json.decode<Vec<str>>(a.body) ?? []
-    } else if a.key == "done" {
-        if (try std.json.decode<list.Done>(a.body)).ok() is .Some(d) && d.view.list.id == m.lists.id {
-            take_view(mut m, d.view)
-            if d.count > 0 { m.lists.undo = .Some(Undo { what: "Put away ${d.count}.", path: "/api/trips/${d.tripId}/undo", body: "" }) }
-        }
-    } else if a.key == "unchecked" {
-        if (try std.json.decode<list.Unchecked>(a.body)).ok() is .Some(u) && u.view.list.id == m.lists.id {
-            take_view(mut m, u.view)
-            let body = std.json.encode(list.ItemIds { ids: u.ids.clone() })
-            m.lists.undo = .Some(Undo { what: "Unchecked ${u.ids.len()}.", path: "/api/lists/${m.lists.id}/check-all", body })
-        }
-    } else if of_view {
-        if (try std.json.decode<list.View>(a.body)).ok() is .Some(v) { take_view(mut m, v) }
-        else { m.lists.trouble = "The server's answer didn't make sense. Reload the page." }
+        if good { m.lists.stores = std.json.decode<Vec<str>>(a.body) ?? []; m.keep("stores", a.body) }
+    } else if a.key.starts_with("known ") {
+        if good && a.key == "known ${m.lists.id}" { m.lists.known = std.json.decode<Vec<str>>(a.body) ?? []; m.keep(a.key, a.body) }
+    } else {
+        changed(mut m, a, good)
     }
-    if a.key == "add" && good { m.load_known() }
-    if m.lists.stale && m.lists.waiting == 0 {
-        m.lists.stale = false
-        m.refresh_lists()
-    }
+    if m.lists.stale && m.lists.waiting == 0 && m.lists.looking.is_empty() { m.refresh_lists() }
     m.lay_out_lists()
 }
 
-/// Adds everything in `pieces`. If it can't be sent, the page puts the words back to try again.
+/// Adds everything in `pieces`. If the server turns them down, the page puts the words back in the box.
 priv fn Model.add_pieces(mut m: Model, all: Vec<str>) {
     if all.is_empty() { return }
     let out: Vec<list.Piece> = []
     for text in all { out.push(list.Piece { id: m.lists.new_id(), text: text.clone() }) }
     m.lists.typed = ""
-    m.lists.waiting += 1
-    m.lists.trouble = ""
+    list.add_here(mut m.lists.view, out)
     let path = "/api/lists/${m.lists.id}/items"
-    m.ask(Request { op: "fetch", key: "add", method: "POST", path, body: std.json.encode(list.AddItems { pieces: out }), tries: 3, again: std.text.join(all, ", ") })
+    m.send(Request { op: "write", key: "add", method: "POST", path, body: std.json.encode(list.AddItems { pieces: out }), again: std.text.join(all, ", ") })
 }
 
 pub fn Model.typed_to_lists(mut m: Model, text: str) {
@@ -476,20 +578,30 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
         },
         .Done => {
             let given = if m.lists.view.trip is .Some(t) { t.id.clone() } else { m.lists.new_id() }
-            m.lists.undo = .None
+            let rows = list.checked_rows(m.lists.view)
+            m.lists.undo = if rows.is_empty() { .None } else {
+                .Some(Undo { what: "Put away ${rows.len()}.", path: "/api/trips/$given/undo", rows, trip: m.lists.view.trip.clone() })
+            }
             m.lists.asking = .None
+            list.put_away_here(mut m.lists.view)
             let path = "/api/lists/${m.lists.id}/done"
             m.change("done", "POST", path, std.json.encode(list.DoneShopping { tripId: .Some(given) }))
         },
         .UncheckAll => {
-            m.lists.undo = .None
+            let rows = list.checked_rows(m.lists.view)
+            let ids: Vec<str> = []
+            for p in rows { ids.push(p.row.id.clone()) }
+            let body = std.json.encode(list.ItemIds { ids })
+            m.lists.undo = .Some(Undo { what: "Unchecked ${rows.len()}.", path: "/api/lists/${m.lists.id}/check-all", body, rows })
+            list.uncheck_all_here(mut m.lists.view)
             let path = "/api/lists/${m.lists.id}/uncheck-all"
             m.change("unchecked", "POST", path, "")
         },
         .Undo => {
             let last = std.mem.replace(mut m.lists.undo, .None)
             if last is .Some(u) {
-                if u.item is .Some(id) { m.lists.put_back.push(id.clone()) }
+                list.bring_back_here(mut m.lists.view, u.rows)
+                if u.trip is .Some(_) && m.lists.view.trip is .None { m.lists.view.trip = u.trip.clone() }
                 m.change("change", "POST", u.path, u.body)
             }
         },
@@ -505,6 +617,7 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
             if m.lists.asking is .Some((id, _)) && m.lists.view.store is .Some(s) {
                 let path = "/api/items/$id/skip-aisle"
                 let body = std.json.encode(list.SkipAisle { store: s.clone() })
+                list.aisle_here(mut m.lists.view, id, .None)
                 m.lists.asking = .None
                 m.change("change", "POST", path, body)
             }
@@ -523,8 +636,7 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
 priv fn toggle(mut m: Model, section: u64, item: u64) {
     if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }
     let r = m.lists.view.sections[section].rows[item].clone()
-    m.lists.view.sections[section].rows[item].checked = !r.checked
-    if r.checked { m.lists.view.checked -= 1 } else { m.lists.view.checked += 1 }
+    list.check_here(mut m.lists.view, r.id, !r.checked)
     m.lists.undo = .None
     m.lists.asking = if !r.checked && r.askAisle { .Some((r.id.clone(), r.name.clone())) } else { .None }
     m.change("change", "POST", "/api/items/${r.id}/${if r.checked { "uncheck" } else { "check" }}", "")
@@ -537,23 +649,41 @@ pub fn Model.filled_in(mut m: Model, f: Filled) {
     let at = "/api/lists/${m.lists.id}"
     if f.id == "new" {
         if value.trim().is_empty() { return }
-        let made = list.NewList { id: m.lists.new_id(), name: value, kind: kind_called(second) }
+        let made = list.NewList { id: m.lists.new_id(), name: list.squished(value), kind: kind_called(second) }
         m.open_list(made.id)
         m.put_list_in_address()
+        let l = list.Summary { id: made.id.clone(), name: made.name.clone(), kind: made.kind.clone() }
+        m.lists.all.push(l.clone())
+        m.keep_all()
+        m.show_view(list.View { list: l })
         m.change("change", "POST", "/api/lists", std.json.encode(made))
     } else if f.id == "options" {
         if f.extra {
-            m.change("change", "POST", if m.lists.view.list.archived { "$at/unarchive" } else { "$at/archive" }, "")
+            let was = m.lists.view.list.archived
+            m.lists.view.list.archived = !was
+            m.change("change", "POST", if was { "$at/unarchive" } else { "$at/archive" }, "")
         } else {
             let was = m.lists.view.list.clone()
-            if value.trim() != was.name { m.change("change", "PUT", at, std.json.encode(list.Rename { name: value })) }
-            if kind_called(second) != was.kind { m.change("change", "PUT", "$at/kind", std.json.encode(list.SetKind { kind: kind_called(second) })) }
+            if value.trim() != was.name && !value.trim().is_empty() {
+                m.lists.view.list.name = list.squished(value)
+                m.change("change", "PUT", at, std.json.encode(list.Rename { name: value }))
+            }
+            if kind_called(second) != was.kind {
+                m.lists.view.list.kind = kind_called(second)
+                m.change("change", "PUT", "$at/kind", std.json.encode(list.SetKind { kind: kind_called(second) }))
+            }
         }
     } else if f.id == "store" {
         if value.trim().is_empty() { return }
-        let trip = list.StartTrip { id: m.lists.new_id(), store: value }
+        let store = list.squished(value)
+        let trip = list.StartTrip { id: m.lists.new_id(), store: store.clone() }
+        list.start_here(mut m.lists.view, list.Trip { id: trip.id.clone(), store: .Some(store.clone()), startedBy: list.first_name(m.who) })
+        if !m.lists.stores.contains(store) {
+            m.lists.stores.push(store)
+            let body = std.json.encode(m.lists.stores)
+            m.keep("stores", body)
+        }
         m.change("change", "POST", "$at/trip", std.json.encode(trip))
-        m.get("stores", "/api/stores")
     } else if f.id == "item" {
         edit_form(mut m, f)
     } else if f.id == "aisle" {
@@ -565,12 +695,12 @@ pub fn Model.filled_in(mut m: Model, f: Filled) {
 
 priv fn edit_form(mut m: Model, f: Filled) {
     let id = m.lists.editing.clone()
-    let was: Option<list.Row> = .None
-    for s in m.lists.view.sections { for r in s.rows { if r.id == id { was = .Some(r.clone()) } } }
-    let .Some(r) = was else { return }
+    let .Some(was) = list.find_row(m.lists.view, id) else { return }
+    let r = was.row.clone()
     if f.extra {
         m.lists.asking = .None
-        m.lists.undo = .Some(Undo { what: "Removed ${r.name}.", path: "/api/items/$id/restore", body: "", item: .Some(id.clone()) })
+        m.lists.undo = .Some(Undo { what: "Removed ${r.name}.", path: "/api/items/$id/restore", rows: [was] })
+        list.remove_here(mut m.lists.view, id)
         m.change("change", "DELETE", "/api/items/$id", "")
         return
     }
@@ -582,6 +712,7 @@ priv fn edit_form(mut m: Model, f: Filled) {
     if note.trim() != r.note { edit.note = .Some(note) }
     if section != r.section { edit.section = .Some(section) }
     if edit.name is .Some(_) || edit.note is .Some(_) || edit.section is .Some(_) {
+        list.edit_here(mut m.lists.view, id, edit)
         m.change("change", "PUT", "/api/items/$id", std.json.encode(edit))
     }
     let was_aisle = if r.aisle is .Some(n) { "$n" } else { "" }
@@ -592,6 +723,7 @@ priv fn set_aisle(mut m: Model, typed: str) {
     let .Some(store) = m.lists.view.store.clone() else { return }
     let aisle: Option<u64> = (try std.num.parse_u64(typed.trim())).ok()
     if aisle is .None && !typed.trim().is_empty() { m.lists.trouble = "An aisle is a number."; return }
+    list.aisle_here(mut m.lists.view, m.lists.editing, aisle)
     let path = "/api/items/${m.lists.editing}/aisle"
     m.change("change", "PUT", path, std.json.encode(list.SetAisle { store, aisle }))
 }

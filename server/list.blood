@@ -130,6 +130,8 @@ priv fn act(req: http.Request, route: u32, me: str) -> http.Response needs { Db,
         Live.look(id)
         return answer_with(id, me)?
     }
+    // Editing or removing it would change what someone else added, so those are turned down instead.
+    if route == ITEM_CHECK || route == ITEM_UNCHECK || route == ITEM_AISLE || route == ITEM_SKIP_AISLE { id = item_behind(id)? }
     let on = list_of_item(id)?
     change_item(req, route, id, me)?
     Live.look(on)

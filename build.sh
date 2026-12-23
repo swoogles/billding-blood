@@ -17,5 +17,14 @@ mkdir -p web/dist
 cp web/*.html web/*.js web/icon.svg web/vendor/*.js web/vendor/ui.wgsl web/dist/
 cp -R web/plays web/dist/plays
 cp out/client.wasm web/dist/surface.wasm
+# The service worker's list of files, and a version that changes when any of them does.
+node - <<'JS'
+const fs = require('fs'), hash = require('crypto').createHash('sha256')
+const files = fs.readdirSync('web/dist').filter(f => /\.(html|js|svg|wgsl|wasm)$/.test(f) && !['index.html', 'app.js', 'sw.js'].includes(f)).sort()
+for (const f of files) hash.update(f).update(fs.readFileSync(`web/dist/${f}`))
+const paths = files.map(f => f === 'list.html' ? '/' : `/${f}`)
+const sw = fs.readFileSync('web/dist/sw.js', 'utf8')
+fs.writeFileSync('web/dist/sw.js', sw.replace("'BUILD'", `'${hash.digest('hex').slice(0, 12)}'`).replace("['FILES']", JSON.stringify(paths)))
+JS
 find web/dist -type f ! -name '*.gz' -exec gzip -9kn {} +
 node -e "WebAssembly.compile(require('fs').readFileSync('out/client.wasm')).catch(e => { console.error('client.wasm is not valid:', e.message); process.exit(1) })"

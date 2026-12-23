@@ -1,0 +1,211 @@
+/// What a change does to the list on screen before the server answers, which may be a while with no
+/// signal. The server's list replaces it as soon as it comes, with its own order, totals and aisles.
+namespace list
+
+/// A row and the heading it's under.
+pub struct PlacedRow {
+    pub heading: str,
+    pub row: Row,
+}
+
+/// Headings with nothing under them go, and the counts follow.
+priv fn settle(mut v: View) {
+    v.sections = v.sections.filter(|s: Section| -> bool { !s.rows.is_empty() })
+    v.checked = 0
+    v.list.open = 0
+    for s in v.sections { for r in s.rows { if r.checked { v.checked += 1 } else { v.list.open += 1 } } }
+}
+
+/// Adds a row at the end of its heading, making the heading if it isn't there.
+priv fn put(mut v: View, heading: str, row: Row) {
+    for i in 0..v.sections.len() {
+        if v.sections[i].name == heading { v.sections[i].rows.push(row.clone()); return }
+    }
+    v.sections.push(Section { name: heading.clone(), rows: [row.clone()] })
+}
+
+pub fn find_row(v: View, id: str) -> Option<PlacedRow> {
+    for s in v.sections { for r in s.rows { if r.id == id { return .Some(PlacedRow { heading: s.name.clone(), row: r.clone() }) } } }
+    .None
+}
+
+/// Everything checked off.
+pub fn checked_rows(v: View) -> Vec<PlacedRow> {
+    let out: Vec<PlacedRow> = []
+    for s in v.sections { for r in s.rows { if r.checked { out.push(PlacedRow { heading: s.name.clone(), row: r.clone() }) } } }
+    out
+}
+
+/// Puts `row` in place of the one with its id.
+priv fn replace(mut v: View, row: Row) {
+    for s in 0..v.sections.len() {
+        for i in 0..v.sections[s].rows.len() {
+            if v.sections[s].rows[i].id == row.id { v.sections[s].rows[i] = row.clone() }
+        }
+    }
+}
+
+/// Adds what was typed. A piece joins the unchecked row with its name, as it does at the server.
+pub fn add_here(mut v: View, pieces: Vec<Piece>) {
+    let person: str = ""
+    for p in pieces {
+        let (who, entry) = read(v.list.kind, p.text, person)
+        person = who
+        if entry.key.is_empty() { continue }
+        let amount = total([Part { amount: entry.amount, unit: entry.unit }])
+        let gift = v.list.kind == "gifts"
+        let heading = if gift { if person.is_empty() { ANYONE.clone() } else { person.clone() } }
+            else if is_store_like(v.list.kind) { guess(entry.key) } else { "" }
+        let same: Option<Row> = .None
+        for s in v.sections {
+            if gift && std.text.lower(s.name) != std.text.lower(heading) { continue }
+            for r in s.rows { if same is .None && !r.checked && key(r.name) == entry.key { same = .Some(r.clone()) } }
+        }
+        if same is .Some(r) {
+            if amount.is_empty() { continue }
+            let more = r.clone()
+            more.amountText = if r.amountText.is_empty() { amount.clone() } else { "${r.amountText} + $amount" }
+            // The amount comes first in the detail, when there is one.
+            let rest = if !r.amountText.is_empty() && r.detail.starts_with(r.amountText) { r.detail[r.amountText.len()..].clone() }
+                else if r.detail.is_empty() { "" } else { " · ${r.detail}" }
+            more.detail = "${more.amountText}$rest"
+            replace(mut v, more)
+        } else {
+            put(mut v, heading, Row {
+                id: p.id.clone(), name: entry.name.clone(), amountText: amount.clone(), detail: amount,
+                section: if is_store_like(v.list.kind) { heading.clone() } else { "Other" },
+            })
+        }
+    }
+    settle(mut v)
+}
+
+pub fn check_here(mut v: View, id: str, on: bool) {
+    if find_row(v, id) is .Some(p) { let r = p.row.clone(); r.checked = on; replace(mut v, r) }
+    settle(mut v)
+}
+
+pub fn remove_here(mut v: View, id: str) {
+    for i in 0..v.sections.len() { v.sections[i].rows = v.sections[i].rows.filter(|r: Row| -> bool { r.id != id }) }
+    settle(mut v)
+}
+
+/// Takes away what's checked off, and ends the trip.
+pub fn put_away_here(mut v: View) {
+    for i in 0..v.sections.len() { v.sections[i].rows = v.sections[i].rows.filter(|r: Row| -> bool { !r.checked }) }
+    v.trip = .None
+    settle(mut v)
+}
+
+pub fn uncheck_all_here(mut v: View) {
+    for p in checked_rows(v) { let r = p.row.clone(); r.checked = false; replace(mut v, r) }
+    settle(mut v)
+}
+
+/// Makes rows as they were, for Undo: back where they were if they've gone, and checked if they were.
+pub fn bring_back_here(mut v: View, rows: Vec<PlacedRow>) {
+    for p in rows {
+        if find_row(v, p.row.id) is .Some(_) { replace(mut v, p.row) } else { put(mut v, p.heading, p.row) }
+    }
+    settle(mut v)
+}
+
+/// A row moves when its section changes, unless it's under its aisle.
+pub fn edit_here(mut v: View, id: str, change: ItemEdit) {
+    let .Some(was) = find_row(v, id) else { return }
+    let r = was.row.clone()
+    if change.name is .Some(n) { r.name = squished(n) }
+    if change.note is .Some(n) { r.note = n.trim() }
+    if change.section is .Some(s) { r.section = s.clone() }
+    if r.section != was.row.section && was.heading == was.row.section {
+        remove_here(mut v, id)
+        put(mut v, r.section, r)
+    } else {
+        replace(mut v, r)
+    }
+    settle(mut v)
+}
+
+/// Locks a row's aisle, or with none stops asking for it.
+pub fn aisle_here(mut v: View, id: str, aisle: Option<u64>) {
+    let .Some(p) = find_row(v, id) else { return }
+    let r = p.row.clone()
+    r.aisle = aisle
+    r.askAisle = false
+    replace(mut v, r)
+}
+
+/// Starts a trip, or moves the open one to another store.
+pub fn start_here(mut v: View, trip: Trip) {
+    v.store = trip.store.clone()
+    if v.trip is .Some(open) {
+        let moved = open.clone()
+        moved.store = trip.store.clone()
+        v.trip = .Some(moved)
+    } else { v.trip = .Some(trip.clone()) }
+}
+
+priv fn sample(kind: str) -> View {
+    View {
+        list: Summary { id: "l", name: "L", kind: kind.clone() },
+        sections: [
+            Section { name: "Produce", rows: [Row { id: "k", name: "Kale", section: "Produce" }] },
+            Section { name: "Pantry", rows: [Row { id: "f", name: "flour", section: "Pantry", amountText: "2 cups", detail: "2 cups · Ana" }] },
+        ],
+    }
+}
+
+priv fn piece(id: str, text: str) -> Piece { Piece { id: id.clone(), text: text.clone() } }
+
+priv fn found(v: View, id: str) -> PlacedRow { find_row(v, id) ?? PlacedRow { heading: "missing", row: Row { id: "", name: "" } } }
+
+test "what's added is read like the server reads it, and joins a row with its name" {
+    let v = sample("shopping")
+    add_here(mut v, [piece("a", "3 lemons"), piece("b", "1 cup Flour"), piece("c", "kale"), piece("d", "2 kale")])
+    assert v.list.open == 3
+    let lemons = found(v, "a")
+    assert lemons.heading == "Produce" && lemons.row.name == "lemons" && lemons.row.amountText == "3"
+    let flour = found(v, "f")
+    assert flour.row.detail == "2 cups + 1 cup · Ana"
+    let kale = found(v, "k")
+    assert kale.row.detail == "2"
+}
+
+test "gifts go under the person, and the next pieces are theirs too" {
+    let v = View { list: Summary { id: "l", name: "L", kind: "gifts" } }
+    add_here(mut v, [piece("a", "candle"), piece("b", "ana: scarf"), piece("c", "book")])
+    assert v.sections.len() == 2 && v.sections[0].name == ANYONE && v.sections[1].name == "Ana" && v.sections[1].rows.len() == 2
+}
+
+test "removing and putting away can both be taken back" {
+    let v = sample("shopping")
+    let kale = found(v, "k")
+    remove_here(mut v, "k")
+    assert v.sections.len() == 1
+    bring_back_here(mut v, [kale])
+    assert v.list.open == 2
+    check_here(mut v, "f", true)
+    let was = checked_rows(v)
+    put_away_here(mut v)
+    assert v.list.open == 1 && v.checked == 0
+    bring_back_here(mut v, was)
+    assert v.checked == 1
+    uncheck_all_here(mut v)
+    assert v.checked == 0 && v.list.open == 2
+    bring_back_here(mut v, was)
+    assert v.checked == 1
+}
+
+test "a new section moves a row" {
+    let v = sample("shopping")
+    edit_here(mut v, "k", ItemEdit { section: .Some("Frozen"), note: .Some(" bag ") })
+    let p = found(v, "k")
+    assert p.heading == "Frozen" && p.row.note == "bag" && v.sections.len() == 2
+}
+
+test "a trip starts, then moves" {
+    let v = sample("shopping")
+    start_here(mut v, Trip { id: "t", store: .Some("Clark's") })
+    start_here(mut v, Trip { id: "u", store: .Some("City Market") })
+    assert v.trip is .Some(t) && t.id == "t" && v.store == .Some("City Market")
+}

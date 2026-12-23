@@ -32,11 +32,17 @@ pub fn happened(mut m: Model, kind: u32, text: str) -> bool {
         let filled = std.json.decode<Filled>(text) catch { _ => return false }
         m.filled_in(filled)
     } else if kind == 12 {
-        if m.lists.stage == .Open || m.lists.stage == .Index { m.refresh_lists() }
+        m.refresh_lists()
     } else if kind == 13 {
         m.list_changed()
     } else if kind == 14 {
         m.lists.news = []
+    } else if kind == 15 {
+        let kept = std.json.decode<Answer>(text) catch { _ => return false }
+        m.remembered(kept)
+    } else if kind == 16 {
+        // Changes left from an earlier visit.
+        m.lists.waiting = std.num.parse_u64(text) ?? 0
     } else {
         return false
     }

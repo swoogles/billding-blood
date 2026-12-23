@@ -195,6 +195,14 @@ priv fn find_item(id: str) -> (str, str) needs { Db } fails { DbFailed, Refusal 
     (text_at(found.rows[0], 0), text_at(found.rows[0], 1))
 }
 
+/// The item `id` is, or that the piece `id` joined when it was added. With no signal a page draws a
+/// piece as its own row, so that's the id it sends if someone checks it off before the piece is sent.
+pub fn item_behind(id: str) -> str needs { Db } fails { DbFailed } {
+    first_of(Db.query("list-behind", """
+        SELECT item_id FROM list.parts WHERE id = $$1 AND NOT EXISTS (SELECT 1 FROM list.items WHERE id = $$1)
+        """, [t(id)])?) ?? id
+}
+
 pub fn list_of_item(id: str) -> str needs { Db } fails { DbFailed, Refusal } { let (on, _) = find_item(id)?; on }
 
 /// A section someone picks is remembered for that name.

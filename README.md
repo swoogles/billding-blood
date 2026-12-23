@@ -43,6 +43,20 @@ Changes made here are sent at once. Changes made in the Scala app are found by a
 3 seconds while a page is listening, and the Scala app finds changes made here the same way (its page stops
 asking 30 minutes after the list last changed). A page stops listening a minute after it's hidden, or after 30 minutes untouched.
 
+## With no signal
+
+Lists opens and works offline once it's been opened online on that device. Every change is drawn at once by
+`list/local.blood`, kept on the device by `web/outbox.js`, and sent in order when there's a connection, even
+if the page was closed meanwhile. A strip at the top says how many are waiting. A change the server refuses is
+dropped and said, and the list loads again.
+
+- Lists that were never opened on the device can't be shown, only their names.
+- Ids are made on the page, so sending a change twice is harmless. A piece added offline may join an item someone
+  else added; checking it off then checks off that item (`item_behind`).
+- `web/sw.js` keeps the page's files, all from one build. A new version loads the next time Lists is opened, or
+  while it's out of sight with nothing typed or waiting.
+- Signing out needs a connection, and clears what's kept.
+
 ## Settings
 
 - `DATABASE_URL`: required
@@ -57,10 +71,10 @@ asking 30 minutes after the list last changed). A page stops listening a minute 
 ## Not done
 
 - In Lists: taking a recipe's items off, the "someone's shopping" notification, adding from Siri,
-  where stores are, and working offline.
+  and where stores are.
 - Signing in by emailed link, which the Scala apps have.
 - Signing out covers that app and the sign-in site, not other apps already signed in to. A copied cookie works until it expires, 30 days on.
-- Offline use and installing to the home screen, which the Scala app has.
+- Installing to the home screen, which the Scala apps have, and using lines offline.
 - Script text is drawn on a canvas, so screen readers get the buttons but not the script, and it
   can't be selected or searched.
 - Requests are answered one at a time, so a slow query, or a slow reply from Google or GitHub

@@ -65,7 +65,7 @@ function fetchFor(r) {
 function carry(r) {
   if (r.op === 'fetch') fetchFor(r)
   else if (r.op === 'url') setAddress(r.method, r.body)
-  else if (r.op === 'leave') location.assign(r.path)
+  else if (r.op === 'leave') { if (carryOut.leaving?.(r.path) !== false) location.assign(r.path) }
   else if (carryOut[r.op]) carryOut[r.op](r)
   else console.error(JSON.stringify({ stage: 'request', detail: `unknown op ${r.op}` }))
 }

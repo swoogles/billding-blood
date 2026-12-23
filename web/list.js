@@ -1,8 +1,10 @@
-// Lists: the box for adding things, forms, and looking again for other people's changes.
+// Lists: the box for adding things, forms, looking again for other people's changes, and working
+// with no signal.
 import { begin, isFetching, tell } from './page.js'
 import { listen } from './live.js'
+import { outbox, kept } from './outbox.js'
 
-const SEED = 8, TYPED = 9, ADD = 10, FILLED = 11, LOOK = 12, CHANGED = 13, NEWS_OVER = 14
+const SEED = 8, TYPED = 9, ADD = 10, FILLED = 11, LOOK = 12, CHANGED = 13, NEWS_OVER = 14, KEPT = 15, WAITING = 16, ANSWER = 3
 
 const bar = document.getElementById('add'), box = bar.querySelector('input')
 box.addEventListener('input', () => tell(TYPED, box.value))
@@ -61,8 +63,32 @@ dialog.addEventListener('close', () => {
 })
 
 // Other people's changes to the open list arrive as they happen.
-const reconnecting = document.getElementById('away')
-const live = listen({ changed: () => tell(CHANGED, ''), away: on => { reconnecting.hidden = !on } })
+let away = false
+const live = listen({ changed: () => tell(CHANGED, ''), away: on => { away = on; showStatus() } })
+
+// Changes wait on the device until the server has them.
+const saved = kept('list')
+const changes = outbox('list', {
+  settled(write, answer) {
+    // What couldn't be added goes back in the box to try again.
+    if (write.again && answer.status >= 300) box.value = [write.again, box.value.trim()].filter(Boolean).join(', ')
+    tell(ANSWER, JSON.stringify({ key: write.key, ...answer }))
+  },
+  signedOut: () => tell(ANSWER, JSON.stringify({ key: 'signed out', status: 401, body: '' })),
+  changed: () => showStatus(),
+})
+
+const status = document.getElementById('away')
+function showStatus() {
+  const n = changes.count()
+  const text = !navigator.onLine ? (n ? `Offline · ${n} waiting to save` : 'Offline')
+    : n && changes.stuck() ? `${n} waiting to save`
+    : away ? "Reconnecting · others' changes may be missing" : ''
+  if (status.textContent !== text) status.textContent = text
+  status.hidden = !text
+}
+addEventListener('offline', showStatus)
+addEventListener('online', () => { showStatus(); if (ready) tell(LOOK, '') })
 
 // "Ana added eggs", with a pop, for a few seconds.
 const news = document.getElementById('news')
@@ -91,7 +117,13 @@ visualViewport?.addEventListener('resize', fit)
 let ready = false
 begin({
   keys: { list: 'list' },
-  first(app) { app.event(SEED, crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`); ready = true },
+  first(app) {
+    app.event(SEED, crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    app.event(WAITING, String(changes.count()))
+    ready = true
+    showStatus()
+    changes.start()
+  },
   ops: {
     bar(r) { bar.hidden = r.method === 'hide'; if (bar.hidden) box.value = '' },
     typed(r) { box.value = r.body; tell(TYPED, box.value) },
@@ -99,11 +131,37 @@ begin({
     listen: r => live.to(r.path),
     news: r => say(r.body),
     // A reload that got no answer is tried again soon, so the old list isn't left on screen.
-    soon: () => setTimeout(() => tell(CHANGED, ''), 5_000),
-    // What couldn't be added goes back in the box to try again.
-    answered(r, answer) {
-      if (r.key !== 'add' || (answer.status >= 200 && answer.status < 300)) return
-      box.value = [r.again, box.value.trim()].filter(Boolean).join(', ')
+    // With no signal, `online` does it.
+    soon: () => setTimeout(() => { if (navigator.onLine) tell(LOOK, '') }, 5_000),
+    write: r => changes.add(r),
+    keep: r => saved.set(r.key, r.body),
+    recall(r) {
+      const body = saved.get(r.key)
+      if (body !== null) tell(KEPT, JSON.stringify({ key: r.key, status: 200, body }))
+    },
+    // Signing out leaves nothing on the device.
+    leaving(path) {
+      if (path !== '/auth/logout') return true
+      if (!navigator.onLine) { alert("You're offline. Connect to sign out."); return false }
+      const n = changes.count()
+      if (n && !confirm(`${n} ${n === 1 ? "change hasn't" : "changes haven't"} been saved yet. Sign out and lose ${n === 1 ? 'it' : 'them'}?`)) return false
+      changes.clear()
+      saved.clear()
+      return true
     },
   },
 })
+
+// Opens the app with no signal (sw.js). A new version is ready the next time the page is opened, or
+// comes in while it's out of sight with nothing half typed.
+if ('serviceWorker' in navigator) {
+  const had = navigator.serviceWorker.controller
+  let newer = false
+  navigator.serviceWorker.register('/sw.js').then(reg => {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') reg.update().catch(() => {}) // no signal: next time
+      else if (newer && !dialog.open && !box.value && !changes.count()) location.reload()
+    })
+  }).catch(err => console.error(JSON.stringify({ stage: 'service-worker', detail: String(err) })))
+  navigator.serviceWorker.addEventListener('controllerchange', () => { newer = !!had })
+}

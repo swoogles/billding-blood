@@ -5,27 +5,44 @@ priv const VIEW: str = """
      "sections":[{"name":"Produce","rows":[{"id":"1","name":"Kale","askAisle":true},{"id":"2","name":"Plums"}]}]}
     """
 
-/// A list on screen, every character 8 px wide at 16 px.
-priv fn shopping() -> Model {
+/// The page, every character 8 px wide at 16 px, asked for the list `a`.
+priv fn opening() -> Model {
     let m = Model { width: 400.0, height: 600.0, widths: Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } }
     let _ = happened(mut m, 8, "seed")
     let _ = happened(mut m, 2, "{\"list\":\"a\"}")
-    m.answered(Answer { key: "view", status: 200, body: VIEW })
+    m
+}
+
+/// A list on screen.
+priv fn shopping() -> Model {
+    let m = opening()
+    look_back(mut m, 200, VIEW)
     m.outbox.clear()
     m
 }
 
+/// The look at the server that's on its way comes back.
+priv fn look_back(mut m: Model, status: u64, body: str) {
+    let key = m.lists.looking.clone()
+    m.answered(answer(key, status, body))
+}
+
 priv fn answer(key: str, status: u64, body: str) -> Answer { Answer { key: key.clone(), status, body: body.clone() } }
+
+/// What the page was asked to send as a change.
+priv fn writes(m: Model) -> Vec<str> { m.outbox.filter(|r: str| -> bool { r.contains("\"op\":\"write\"") }) }
+
+priv fn is_looking(m: Model) -> bool { !m.lists.looking.is_empty() }
 
 test "checking something off shows at once, and only the last answer is drawn" {
     let m = shopping()
     update(mut m, .List(.Toggle { section: 0, item: 0 }))
     update(mut m, .List(.Toggle { section: 0, item: 1 }))
-    assert m.lists.view.checked == 2 && m.outbox.len() == 2 && m.outbox[0].contains("/api/items/1/check")
+    assert m.lists.view.checked == 2 && writes(m).len() == 2 && writes(m)[0].contains("/api/items/1/check")
     m.answered(answer("change", 200, VIEW))
     assert m.lists.view.checked == 2
     m.answered(answer("change", 200, VIEW))
-    assert m.lists.view.checked == 0
+    assert m.lists.view.checked == 0 && !is_looking(m)
 }
 
 test "an unknown aisle is asked for when its item is checked off, until it's skipped" {
@@ -35,23 +52,27 @@ test "an unknown aisle is asked for when its item is checked off, until it's ski
     update(mut m, .List(.Toggle { section: 0, item: 0 }))
     assert m.lists.asking is .Some(_) && m.footer_height() > 0.0
     update(mut m, .List(.SkipAisle))
-    assert m.lists.asking is .None && m.outbox[2].contains("/api/items/1/skip-aisle")
+    assert m.lists.asking is .None && writes(m)[2].contains("/api/items/1/skip-aisle")
+    assert !m.lists.view.sections[0].rows[0].askAisle
 }
 
-test "a change that fails says why and loads the list again" {
+test "a change that's turned down says why and loads the list again" {
     let m = shopping()
     update(mut m, .List(.Toggle { section: 0, item: 0 }))
-    m.outbox.clear()
-    m.answered(answer("change", 0, ""))
-    assert m.lists.trouble.contains("reach the server") && m.outbox.len() == 1 && m.outbox[0].contains("\"view\"")
-    m.answered(answer("view", 200, VIEW))
+    m.answered(answer("change", 404, "No such item."))
+    assert m.lists.trouble == "No such item." && is_looking(m)
+    look_back(mut m, 200, VIEW)
     assert m.lists.view.checked == 0 && !m.lists.trouble.is_empty()
 }
 
 test "an answer about another list is not drawn over this one" {
     let m = shopping()
+    let _ = happened(mut m, 13, "")
+    let old = m.lists.looking.clone()
     let _ = happened(mut m, 2, "{\"list\":\"b\"}")
-    m.answered(answer("view", 200, VIEW))
+    m.answered(answer(old, 200, VIEW))
+    assert m.lists.stage == .Loading
+    m.answered(answer("change", 200, VIEW))
     assert m.lists.stage == .Loading
 }
 
@@ -61,22 +82,24 @@ test "what's typed is offered from before, and added in pieces with their own id
     let _ = happened(mut m, 9, "eggs, 2 cups fl")
     assert m.lists.offers().len() == 1
     update(mut m, .List(.Suggested(0)))
-    let sent = m.outbox[m.outbox.len() - 1].clone()
+    let sent = writes(m)[0].clone()
     assert sent.contains("seed-1") && sent.contains("seed-2") && sent.contains("2 cups flour") && sent.contains("eggs, 2 cups flour")
+    assert m.lists.view.list.open == 4
 }
 
 test "removing an item can be undone" {
     let m = shopping()
     update(mut m, .List(.Edit { section: 0, item: 1 }))
     m.filled_in(Filled { id: "item", extra: true, values: [] })
-    assert m.outbox[1].contains("DELETE")
+    assert writes(m)[0].contains("DELETE") && m.lists.view.list.open == 1
     update(mut m, .List(.Undo))
-    assert m.outbox[2].contains("/api/items/2/restore") && m.lists.undo is .None
+    assert writes(m)[1].contains("/api/items/2/restore") && m.lists.undo is .None && m.lists.view.list.open == 2
 }
 
 test "signed out and not allowed each say so" {
     let m = shopping()
-    m.answered(answer("view", 403, "Lists is for the family."))
+    let _ = happened(mut m, 13, "")
+    look_back(mut m, 403, "Lists is for the family.")
     assert m.lists.stage == .Refused && m.lists.trouble == "Lists is for the family."
     m.answered(answer("lists", 401, ""))
     assert m.lists.stage == .SignedOut
@@ -85,21 +108,31 @@ test "signed out and not allowed each say so" {
 test "a change made elsewhere loads the list again, after any change on its way from here" {
     let m = shopping()
     let _ = happened(mut m, 13, "")
-    assert m.outbox.len() == 1 && m.outbox[0].contains("\"view\"")
-    m.answered(answer("view", 200, VIEW))
-    m.outbox.clear()
+    assert is_looking(m)
+    look_back(mut m, 200, VIEW)
     update(mut m, .List(.Toggle { section: 0, item: 0 }))
     let _ = happened(mut m, 13, "")
-    assert m.outbox.len() == 1
+    assert !is_looking(m)
     m.answered(answer("change", 200, VIEW))
-    assert m.outbox.len() == 2 && m.outbox[1].contains("\"view\"")
+    assert is_looking(m)
+}
+
+test "a look that left before a change was made is not drawn over it" {
+    let m = shopping()
+    let _ = happened(mut m, 13, "")
+    update(mut m, .List(.Toggle { section: 0, item: 0 }))
+    look_back(mut m, 200, VIEW)
+    assert m.lists.view.checked == 1 && !is_looking(m)
+    m.answered(answer("change", 200, VIEW))
+    assert is_looking(m)
 }
 
 test "what someone else adds during a trip is said, but not what's added here" {
     let m = shopping()
     let _ = happened(mut m, 13, "")
-    m.answered(answer("view", 200, VIEW.replace("[{\"id\":\"1\"", "[{\"id\":\"9\",\"name\":\"Eggs\",\"addedBy\":\"Ana\"},{\"id\":\"seed-1\",\"name\":\"Jam\",\"addedBy\":\"Me\"},{\"id\":\"1\"")))
-    assert m.outbox[1].contains("Ana added Eggs") && !m.outbox[1].contains("Jam")
+    look_back(mut m, 200, VIEW.replace("[{\"id\":\"1\"", "[{\"id\":\"9\",\"name\":\"Eggs\",\"addedBy\":\"Ana\"},{\"id\":\"seed-1\",\"name\":\"Jam\",\"addedBy\":\"Me\"},{\"id\":\"1\""))
+    let news = m.outbox.filter(|r: str| -> bool { r.contains("\"op\":\"news\"") })
+    assert news.len() == 1 && news[0].contains("Ana added Eggs") && !news[0].contains("Jam")
     let _ = happened(mut m, 14, "")
     assert m.lists.news.is_empty()
 }
@@ -107,6 +140,67 @@ test "what someone else adds during a trip is said, but not what's added here" {
 test "a reload with no answer keeps the list and is tried again" {
     let m = shopping()
     let _ = happened(mut m, 13, "")
-    m.answered(answer("view", 0, ""))
-    assert m.lists.stage == .Open && m.lists.trouble.is_empty() && m.outbox[1].contains("\"soon\"")
+    look_back(mut m, 0, "")
+    assert m.lists.stage == .Open && m.lists.trouble.is_empty() && m.outbox[m.outbox.len() - 1].contains("\"soon\"")
+}
+
+/// Hands back what the page was last asked to keep as `key`.
+priv fn kept(m: Model, key: str) -> str {
+    let out: str = ""
+    for r in m.outbox {
+        let q = std.json.decode<Request>(r) catch { _ => continue }
+        if q.op == "keep" && q.key == key { out = q.body.clone() }
+    }
+    out
+}
+
+test "with no signal the kept list opens, with changes made to it, and waits for them to be sent" {
+    let before = shopping()
+    update(mut before, .List(.Toggle { section: 0, item: 0 }))
+    let _ = happened(mut before, 10, "3 lemons")
+    let saved = kept(before, "view a")
+
+    let m = opening()
+    m.lists.waiting = 2
+    let _ = happened(mut m, 15, std.json.encode(answer("view a", 200, saved)))
+    assert m.lists.stage == .Open && m.lists.view.checked == 1 && m.lists.view.list.open == 2
+    look_back(mut m, 0, "")
+    assert m.lists.stage == .Open && m.lists.trouble.is_empty()
+    // Back online, the server's copy from before the changes isn't drawn, and the last answer is.
+    m.answered(answer("change", 200, VIEW))
+    assert m.lists.view.checked == 1
+    m.answered(answer("add", 200, VIEW))
+    assert m.lists.view.checked == 0 && m.lists.waiting == 0
+}
+
+test "a list that was never opened here says so with no signal, then opens when there is one" {
+    let m = opening()
+    look_back(mut m, 0, "")
+    assert m.lists.stage == .Refused && m.lists.trouble.contains("isn't on this device")
+    let _ = happened(mut m, 12, "")
+    look_back(mut m, 200, VIEW)
+    assert m.lists.stage == .Open && m.lists.trouble.is_empty()
+}
+
+test "a list made with no signal opens empty, and isn't mistaken for one that's gone" {
+    let m = shopping()
+    m.filled_in(Filled { id: "new", extra: false, values: ["Camping", "Packing"] })
+    assert m.lists.stage == .Open && m.lists.view.list.name == "Camping" && m.lists.view.list.kind == "packing"
+    let id = m.lists.id.clone()
+    assert kept(m, "lists").contains("Camping")
+
+    let later = opening()
+    later.lists.waiting = 1
+    later.go_to_list(id)
+    look_back(mut later, 404, "No such list.")
+    assert later.lists.id == id && later.lists.stage == .Refused
+}
+
+test "Done shopping can be undone before the server has heard of it" {
+    let m = shopping()
+    update(mut m, .List(.Toggle { section: 0, item: 0 }))
+    update(mut m, .List(.Done))
+    assert m.lists.view.trip is .None && m.lists.view.checked == 0 && m.lists.view.list.open == 1
+    update(mut m, .List(.Undo))
+    assert writes(m)[2].contains("/api/trips/t/undo") && m.lists.view.trip is .Some(_) && m.lists.view.checked == 1
 }
