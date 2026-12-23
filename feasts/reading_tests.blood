@@ -1,0 +1,31 @@
+namespace feasts
+
+test "a reply with chat and a fence around it is a recipe, whose steps know their ingredients" {
+    let said = "Here it is:\n```json\n{\"title\":\" Chili \",\"servings\":\"6\",\"ingredients\":[{\"amount\":2,\"unit\":\"pounds\",\"name\":\"beef\"},{\"name\":\"\"},{\"amount\":\"1 1/2\",\"name\":\"onion\",\"prep\":\"diced\"},{\"name\":\"salt\",\"onList\":false,\"unit\":\"glug\",\"amount\":null}],\"steps\":[{\"text\":\"1. Brown the beef\\n\\nwith the onion.\",\"uses\":[0,2,2,1,9,-1,0.5]},{\"text\":\"\"},{\"text\":\"Season.\",\"uses\":[3]}],\"notes\":\"\",\"tags\":[\"Dinner\",\"dinner\"]}\n```"
+    let .Ok(d) = read_reply(said, "x") else { assert false; return }
+    let r = d.recipe
+    assert r.title == "Chili" && r.servings == .Some(6) && r.tags == ["dinner"] && r.notes is .None
+    assert ingredients_text(r.ingredients) == "2 lbs beef\n1½ onion, diced\nsalt"
+    assert r.steps.len() == 2 && r.steps[0].text == "Brown the beef with the onion." && r.steps[0].uses == ["x-i0", "x-i2"] && r.steps[1].uses == ["x-i3"]
+    assert r.ingredients[0].onList && !r.ingredients[2].onList
+    assert d.warnings.len() == 3
+}
+
+test "saving a recipe as it was read keeps what its steps use" {
+    let .Ok(d) = read_reply("{\"title\":\"T\",\"ingredients\":[{\"amount\":1.5,\"unit\":\"cup\",\"name\":\"broth\"}],\"steps\":[{\"text\":\"Pour.\",\"uses\":[0]}]}", "x") else { assert false; return }
+    let r = d.recipe
+    let kept = read_ingredients(ingredients_text(r.ingredients), r.ingredients, "y")
+    assert std.json.encode(kept) == std.json.encode(r.ingredients)
+    assert read_steps(steps_text(r.steps), r.steps, "y")[0].uses == ["x-i0"]
+}
+
+test "a reply that's no recipe says so" {
+    for said in ["", "Sorry, I can't see it.", "{\"title\":", "{}", "} {"] { assert read_reply(said, "x").is_err() }
+}
+
+test "what can't be understood is left blank, and said" {
+    let .Ok(d) = read_reply("{\"servings\":\"a few\",\"ingredients\":[{\"name\":\"rice\",\"amount\":\"some\"},{\"name\":\"peas\",\"amount\":-1}]}", "x") else { assert false; return }
+    assert d.recipe.servings is .None && d.recipe.ingredients[0].amount is .None && d.recipe.ingredients[1].amount is .None && d.warnings.len() == 4
+}
+
+test "Claude is told the units the app knows" { assert photo_prompt().contains("tsp, tbsp, cup, oz, lb, g, kg, ml, l, clove") && photo_prompt().contains("fl oz") }

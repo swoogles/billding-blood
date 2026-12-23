@@ -125,3 +125,28 @@ test "School and Feasts ask people to sign in" {
     looked_up(mut m, 401, "")
     assert m.page.stage == .SignedOut && reads(m, "Sign in to see the lunch menu.")
 }
+
+test "a recipe read from photos is checked before it's saved, and keeps what its steps use" {
+    let m = opened_at("feasts", "{\"screen\":\"\",\"recipe\":\"\",\"tag\":\"\"}")
+    recalled(mut m, "recipes", SOUP)
+    looked_up(mut m, 200, SOUP)
+    update_feasts(mut m, .NewRecipe)
+    let _ = happened(mut m, 11, "{\"id\":\"how\",\"extra\":false,\"values\":[\"$FROM_PHOTOS\"]}")
+    let _ = happened(mut m, 11, "{\"id\":\"pages\",\"extra\":false,\"values\":[\"photos-1\"]}")
+    assert was_asked(m, "/api/recipe-photos") && m.feasts.reading && recipe_actions(m).len() == 1
+    let body = "{\"recipe\":{\"id\":\"up1\",\"title\":\"Chili\",\"ingredients\":[{\"id\":\"up1-i0\",\"name\":\"beef\",\"onList\":true}],\"steps\":[{\"id\":\"up1-s1\",\"text\":\"Brown it.\",\"uses\":[\"up1-i0\"]}]},\"warnings\":[\"Skipped step 2: it has no text.\"]}"
+    let _ = happened(mut m, 3, std.json.encode(kit.Answer { key: "read", status: 200, body }))
+    assert !m.feasts.reading && was_asked(m, "Skipped step 2") && reads(m, "Read but not saved yet") && !m.page.is_ahead()
+    let _ = happened(mut m, 11, "{\"id\":\"recipe\",\"extra\":false,\"values\":[\"Best chili\",\"4\",\"beef\",\"Brown it.\",\"\",\"\",\"\"]}")
+    let .Some(r) = m.feasts.view.find("up1") else { assert false; return }
+    assert r.title == "Best chili" && r.steps[0].uses == ["up1-i0"] && m.feasts.draft is .None && m.page.is_ahead()
+}
+
+test "when photos can't be read, it says why and the recipes are still there" {
+    let m = opened_at("feasts", "{\"screen\":\"\",\"recipe\":\"\",\"tag\":\"\"}")
+    recalled(mut m, "recipes", SOUP)
+    looked_up(mut m, 200, SOUP)
+    let _ = happened(mut m, 11, "{\"id\":\"pages\",\"extra\":false,\"values\":[\"photos-1\"]}")
+    let _ = happened(mut m, 3, std.json.encode(kit.Answer { key: "read", status: 503, body: "Claude is busy right now. Try again in a minute." }))
+    assert m.page.trouble.contains("busy") && reads(m, "Leek soup") && recipe_actions(m).len() == 2
+}

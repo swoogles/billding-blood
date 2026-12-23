@@ -63,9 +63,9 @@ pub struct Form {
     pub danger: bool = false,
 }
 
-/// `kind` is text, note, long, number, date (as 2026-12-22), choice, photos or sound. A text field's `choices` are
-/// offered as it's typed. Photos and a sound come back as a name for [[Page.send_photos]]
-/// or [[Page.send_sound]], or "" for none.
+/// `kind` is text, note, long, number, date (as 2026-12-22), choice, photos, pages (photos or PDFs) or sound. A text
+/// field's `choices` are offered as it's typed. Files come back as a name for [[Page.send_photos]],
+/// [[Page.send_to_read]] or [[Page.send_sound]], or "" for none.
 @derive(std.Json)
 pub struct Field {
     pub label: str,
@@ -299,6 +299,12 @@ pub fn Page.stay_awake(mut p: Page, on: bool) {
 /// Sends photos a form had to `path`, whose last answer comes back as `key`. The server answers a POST
 /// there with a Ticket for one, and a PUT to `path`/<id> once it's kept.
 pub fn Page.send_photos(mut p: Page, key: str, path: str, photos: str) { p.ask(Request { op: "photos", key: key.clone(), path: path.clone(), body: photos.clone() }) }
+
+/// Sends pages a form had to `path`, at most `most` of them, to be read and not kept. What's in them comes back as
+/// `key`, after up to a minute in which the page says so: see sendFile in web/files.js for what the server is asked.
+pub fn Page.send_to_read(mut p: Page, key: str, path: str, pages: str, most: u64) {
+    p.ask(Request { op: "read", key: key.clone(), path: path.clone(), method: "$most", body: pages.clone() })
+}
 
 /// Shows photos over the page.
 pub fn Page.show_photos(mut p: Page, links: Vec<str>) {

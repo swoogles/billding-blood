@@ -45,6 +45,7 @@ A fix or an improvement should reach every app at once, so:
 - `Page.offer_undo(message)` keeps Undo above the input, independent of prompts and connection status. Handle `Key("Undo")` and `Key("DismissUndo")`, and pass an empty message when the action no longer applies. Keep the inverse in the app, tied to the affected IDs. Lists retains up to 20 consecutive check changes on the current screen. Ctrl/Cmd+Z leaves native text editing alone.
 - The database needs `auth` migration V8 from billding-software. For an existing local database, apply that migration with `search_path` set to `auth`. `local-db.sh` only initializes missing schemas.
 - Lists uses local rules and remembered corrections. With `ANTHROPIC_API_KEY` set, Move also offers an explicit Claude request for an existing item. It sends its name, current section and the available choices. Only a person's selection writes a change. `LLM_PROVIDER` defaults to `anthropic` (the only adapter); `LLM_MODEL_CHEAP` defaults to `claude-haiku-5-5`.
+- Family Feasts reads a recipe from up to six photos or PDFs with the same key and model (`Classifier.read_files`, `feasts/reading.blood`). The page shrinks photos and sends everything in pieces to `/api/recipe-photos/{id}`; `server/shelf.blood` holds them in memory (8 MB each time) until Claude has read them, and nothing keeps them. What was read fills the form, and is saved only once someone has checked it. A form field of kind `pages` and `Page.send_to_read` do the page's part for any app. `ANTHROPIC_URL` points at a stand-in for tests.
 
 ### Answering several at once
 
@@ -205,7 +206,7 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 
 ## Not done
 
-- In Feasts: reading a recipe from a link or photo, deleting a recipe, and choosing which ingredients a step uses.
+- In Feasts: reading a recipe from a link, deleting a recipe, and choosing which ingredients a step uses.
 - In School: reading a new month's menu, which the Scala app does; it shows here once it has.
 - In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.

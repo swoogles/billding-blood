@@ -1,6 +1,8 @@
 // Photos, for any app: chosen in a form, made small here, and sent straight to where they're kept, so
-// the server never carries them. Shown over the page.
-const LONG_EDGE = 2000, GIVE_UP = 60_000
+// the server never carries them. Or sent together to be read, and not kept. Shown over the page.
+import { sendFile } from './files.js'
+
+const LONG_EDGE = 2000, READ_EDGE = 1568, GIVE_UP = 60_000
 
 const chosen = new Map() // what forms had in them, until it's sent
 let count = 0
@@ -20,15 +22,15 @@ export function taken(name) {
   return files
 }
 
-// At most LONG_EDGE on the longest side, as a JPEG, the right way up. A phone's own are big, and its
+// At most `edge` on the longest side, as a JPEG, the right way up. A phone's own are big, and its
 // camera's format isn't one every browser shows. One this browser can't read goes as it is.
-async function small(file) {
+async function small(file, edge = LONG_EDGE) {
   try {
     const url = URL.createObjectURL(file), img = new Image()
     try {
       img.src = url
       await img.decode()
-      const scale = Math.min(1, LONG_EDGE / Math.max(img.naturalWidth, img.naturalHeight))
+      const scale = Math.min(1, edge / Math.max(img.naturalWidth, img.naturalHeight))
       const canvas = document.createElement('canvas')
       canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
       canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
@@ -72,6 +74,17 @@ export async function sendPhotos(name, path) {
     console.error(JSON.stringify({ stage, detail: String(err) }))
     return { status: 0, body: '' }
   }
+}
+
+// Sends the photos and PDFs named `name` to `path`, end to end as one file, for an answer that takes a while: what's in
+// them. At most `most`. They're no bigger than whoever reads them makes use of. `soFar` hears how many percent are there.
+export async function sendToRead(name, path, most, soFar) {
+  const files = taken(name)
+  if (!files.length) return { status: 400, body: 'Choose the photos again.' }
+  if (files.length > most) return { status: 400, body: `Choose at most ${most} at a time.` }
+  const parts = []
+  for (const file of files) parts.push(file.type === 'application/pdf' ? file : await small(file, READ_EDGE))
+  return sendFile(path, new File(parts, 'photos'), { parts: parts.map(p => ({ kind: p.type, size: p.size })) }, soFar, { tries: 1, giveUp: 90_000 })
 }
 
 const dialog = document.getElementById('photos')

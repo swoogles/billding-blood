@@ -1,0 +1,15 @@
+namespace billding
+
+test "a file arrives in pieces, once or twice each, and is taken once" {
+    let b = ShelfBook {}
+    assert b.put("a", 0, [1, 2], 10) && b.put("a", 2, [3], 11) && b.put("a", 2, [3], 12)
+    assert !b.put("a", 5, [9], 12) && !b.put("b", 2, [9], 12)
+    assert b.take("a") == .Some([1, 2, 3]) && b.take("a") is .None
+}
+
+test "starting again starts over, and what nobody came back for goes" {
+    let b = ShelfBook {}
+    assert b.put("a", 0, [1, 2], 10) && b.put("a", 0, [7], 11)
+    assert b.put("b", 0, [5], 1000)
+    assert b.take("a") is .None && b.take("b") == .Some([5])
+}

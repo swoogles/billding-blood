@@ -10,3 +10,27 @@ test "a decision is restricted to the provided choices even with an unexpected p
         }
     }
 }
+
+priv fn read_with(status: u16, body: str) -> Result<str, Refusal> needs { std.sys.Clock, std.sys.Stdio } {
+    let c = Classifier.Anthropic { key: "stub", model: "stub" }
+    provide { http.Client.Stub(http.ClientStubConfig { routes: [replying(CLAUDE_MESSAGES, status, body)] }) } {
+        try c.read_files("reading", "What's this?", [1, 2, 3, 4], [("image/jpeg", 3), ("application/pdf", 1)])
+    }
+}
+
+test "what Claude read comes back whole, and each way of failing has its own words" {
+    provide { std.sys.Host } {
+        assert read_with(200, "{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\"},{\"type\":\"text\",\"text\":\"soup\"}]}") is .Ok(said) && said == "soup"
+        assert read_with(200, "{\"stop_reason\":\"max_tokens\",\"content\":[]}") is .Err(a) && a.why.contains("did not finish")
+        assert read_with(200, "{\"stop_reason\":\"refusal\",\"content\":[]}") is .Err(b) && b.status == 422
+        assert read_with(529, "{\"error\":{\"message\":\"Overloaded\"}}") is .Err(d) && d.status == 503
+        assert read_with(401, "") is .Err(e) && e.status == 502
+    }
+}
+
+test "files are sent as base64, however long" {
+    let bytes: Vec<u8> = [(i % 251).to_u8() for i in 0..30_001]
+    let out = std.bytes.Bytes.new()
+    push_base64(mut out, bytes)
+    assert (try std.enc.base64_decode_vec(out.view_of(), .Standard)).ok() == .Some(bytes)
+}

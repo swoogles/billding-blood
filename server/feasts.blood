@@ -1,11 +1,13 @@
 /// Family Feasts, at feasts.family.<domain>: the family's recipes, in the same `feasts` table the Scala
-/// app uses. Every answer is the whole view, which a page keeps for when there's no signal. Not here yet,
-/// from the Scala app: reading a recipe from a link or photo, and deleting one.
+/// app uses. Every answer but a reading is the whole view, which a page keeps for when there's no signal. Not here yet,
+/// from the Scala app: reading a recipe from a link, and deleting one.
 namespace billding
 
 const RECIPES: u32 = 400
 const RECIPE_SAVE: u32 = 401
 const RECIPE_GROCERIES: u32 = 402
+const PHOTOS_PART: u32 = 403
+const PHOTOS_READ: u32 = 404
 
 /// Where a page hears that Groceries changed: see host.blood.
 const GROCERIES_CHANGES: str = "/api/groceries/live"
@@ -14,12 +16,20 @@ pub fn feasts_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/recipes", RECIPES)?
     work(mut b, .Put, "/api/recipes/{id}", RECIPE_SAVE)?
     work(mut b, .Post, "/api/recipes/{id}/groceries", RECIPE_GROCERIES)?
+    work(mut b, .Put, "/api/recipe-photos/{id}", PHOTOS_PART)?
+    work(mut b, .Post, "/api/recipe-photos/{id}", PHOTOS_READ)?
 }
 
-pub fn answer_feasts(req: http.Request, route: u32, me: str) -> http.Response
-    needs { Db, Live, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+pub fn answer_feasts(config: Config, req: http.Request, route: u32, me: str) -> http.Response
+    needs { Db, Live, Shelf, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
 {
     let id = req.param(0) ?? ""
+    if route == PHOTOS_PART {
+        let _ = reader(config)?
+        shelve(req, id, me)?
+        return http.Response.status(204)
+    }
+    if route == PHOTOS_READ { return http.Response.json(200, read_photos(reader(config)?, id, sent<feasts.Photos>(req)?, me)?) }
     if route == RECIPE_SAVE {
         check_id(id, "recipe")?
         let r = sent<feasts.Recipe>(req)?
@@ -32,6 +42,41 @@ pub fn answer_feasts(req: http.Request, route: u32, me: str) -> http.Response
         Live.look("list", GROCERIES)
     }
     http.Response.json(200, feasts.View { recipes: all_recipes()? })
+}
+
+priv fn reader(config: Config) -> Classifier fails { Refusal } {
+    let .Some(c) = config.classifier else { fail Refusal { status: 403, why: "Reading photos is not set up on the server yet. You can still type the recipe in." } }
+    c.clone()
+}
+
+/// Keeps a piece of the photos `me` is sending until they're read.
+priv fn shelve(req: http.Request, id: str, me: str) needs { Shelf, std.sys.Clock } fails { Refusal } {
+    check_id(id, "upload")?
+    let from = std.num.parse_u64(asked(query_of(req), "from")) catch { _ => fail asks("That request didn't make sense.") }
+    if from + req.body_bytes().len() > MAX_HELD { fail asks("That's over ${MAX_HELD / 1_048_576} MB in all. Send fewer photos, or a smaller PDF.") }
+    if !Shelf.put("$me/$id", from, req.body_bytes(), seconds_now()) { fail Refusal { status: 409, why: "The photos didn't all arrive. Try again." } }
+}
+
+/// The recipe in the photos that were sent, to be checked and then saved like any other. The photos aren't kept.
+priv fn read_photos(c: Classifier, id: str, photos: feasts.Photos, me: str) -> feasts.Draft
+    needs { Shelf, http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal }
+{
+    check_id(id, "upload")?
+    let .Some(bytes) = Shelf.take("$me/$id") else { fail Refusal { status: 409, why: "The photos didn't all arrive. Try again." } }
+    if photos.parts.is_empty() || photos.parts.len() > feasts.MAX_PHOTOS { fail asks("Send between 1 and ${feasts.MAX_PHOTOS} photos or PDFs.") }
+    let files: Vec<(str, u64)> = []
+    let all: u64 = 0
+    for p in photos.parts {
+        if !is_readable(p.kind) { fail asks("Only photos and PDFs can be read. Try taking a screenshot of it.") }
+        if p.size == 0 || p.size > MAX_HELD { fail asks("One of those files is empty or too big.") }
+        all += p.size
+        files.push((p.kind.clone(), p.size))
+    }
+    if all != bytes.len() { fail Refusal { status: 409, why: "The photos didn't all arrive. Try again." } }
+    match feasts.read_reply(c.read_files("recipe-read", feasts.photo_prompt(), bytes, files)?, id) {
+        .Ok(draft) => draft,
+        .Err(why) => { log("warn", "recipe-read", "the reply held no recipe", ""); fail Refusal { status: 422, why } },
+    }
 }
 
 priv fn needs_in(r: feasts.Recipe, wanted: feasts.AddGroceries) -> Vec<list.Need> fails { Refusal } {

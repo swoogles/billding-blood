@@ -1,0 +1,51 @@
+/// Files on their way through, such as photos to be read: they arrive a piece at a time, and are only ever in memory.
+/// A restart loses them, and the page says to send them again.
+namespace billding
+
+/// The most one may have, and all of them together. The machine has 256 MB for everything.
+pub const MAX_HELD: u64 = 8_388_608
+priv const MAX_SHELF: u64 = 25_165_824
+priv const SHELF_SECONDS: i64 = 300
+
+priv struct Shelved { bytes: std.bytes.Bytes, at: i64 }
+
+pub struct ShelfBook { priv held: Map<str, Shelved> = Map.new<str, Shelved>() }
+
+/// Puts `part` at `from` in `name`'s file. Doing it again is harmless. False when there's no room, or a part before it is missing.
+pub fn ShelfBook.put(mut b: ShelfBook, name: str, from: u64, part: [u8], now: i64) -> bool {
+    let all: u64 = 0
+    let have: u64 = 0
+    for k in b.held.keys() {
+        let (size, at) = if b.held.get_view(k) is .Some(h) { (h.bytes.len(), h.at) } else { let none: (u64, i64) = (0, 0); none }
+        if at < now - SHELF_SECONDS { let _ = b.held.remove(k); continue }
+        all += size
+        if k == name { have = size }
+    }
+    let end = from + part.len()
+    if from != 0 && end <= have { return true }
+    if end > MAX_HELD || (from != 0 && from != have) || all - have + end > MAX_SHELF { return false }
+    let bytes = if from != 0 && b.held.remove(name) is .Some(h) { let Shelved { bytes, at: _ } = move h; move bytes } else { std.bytes.Bytes.new() }
+    bytes.push_bytes(part)
+    b.held.insert(name.clone(), Shelved { bytes: move bytes, at: now })
+    true
+}
+
+/// The file, which isn't here any more.
+pub fn ShelfBook.take(mut b: ShelfBook, name: str) -> Option<Vec<u8>> {
+    if b.held.remove(name) is .Some(h) { let Shelved { bytes, at: _ } = move h; .Some(std.bytes.Bytes.into_vec(move bytes)) } else { .None }
+}
+
+pub shareable service Shelf {
+    fn put(name: str, from: u64, part: [u8], now: i64) -> bool
+    fn take(name: str) -> Option<Vec<u8>>
+}
+
+priv fn drop_shelf(move book: Shared<Mutex<ShelfBook>>) { Shared.release_mutex_with<ShelfBook>(move book) { move _b => } }
+
+pub layer Shelf.Kept: Shelf {
+    let book: Shared<Mutex<ShelfBook>> = Shared.new_mutex<ShelfBook>(ShelfBook {})
+    defer drop_shelf(move book)
+
+    fn put(name: str, from: u64, part: [u8], now: i64) -> bool { Shared.with_mutex(book) { mut b => b.put(name, from, part, now) } }
+    fn take(name: str) -> Option<Vec<u8>> { Shared.with_mutex(book) { mut b => b.take(name) } }
+}

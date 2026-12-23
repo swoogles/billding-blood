@@ -1,5 +1,6 @@
 // Family Feasts in a browser: finding a recipe, putting it on Groceries, cooking from it with no signal, and writing one.
 const { run, up, down, sql, nap, check, until, tree, tap, status, shot, ready, serverErrors } = require('./harness.cjs')
+const http = require('http'), crypto = require('crypto')
 
 const n = String(Date.now()).slice(-6), id = 'soup' + n, SOUP = `Leek soup ${n}`
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
@@ -88,6 +89,7 @@ run(async person => {
   await until('still cooking it', has(p, 'Cooking now'))
 
   await tap(p, 'Add a recipe')
+  await p.locator('dialog button', { hasText: 'Type it in' }).click()
   const fill = (label, text) => p.locator('dialog').getByLabel(label).fill(text)
   await fill('Ingredients', `2 eggs\n1 tsp salt`); await fill('Steps', 'Boil them.\n\nPeel them.')
   await p.click('dialog [value=ok]')
@@ -102,6 +104,54 @@ run(async person => {
   await tap(p, 'Edit')
   await fill('Serves', '2'); await p.click('dialog [value=ok]')
   await until('edited, still one of it', () => sql(`SELECT string_agg(servings::text || jsonb_array_length(steps), ',') FROM feasts.recipes WHERE title = 'Eggs ${n}'`) === '22')
+
+  // Photos, read by a stand-in for Claude.
+  check('with no key, it says so', (await p.api('PUT', '/api/recipe-photos/abc?from=0', 'x')).status() === 403)
+  const heard = []
+  let reply = { status: 529, body: { error: { message: 'Overloaded' } } }
+  const claude = http.createServer((q, r) => {
+    let body = ''
+    q.on('data', d => { body += d }).on('end', () => { heard.push({ key: q.headers['x-api-key'], ...JSON.parse(body) }); setTimeout(() => r.writeHead(reply.status, { 'content-type': 'application/json' }).end(JSON.stringify(reply.body)), 600) })
+  })
+  await new Promise(r => claude.listen(0, '127.0.0.1', r))
+  await down(); await up({ ANTHROPIC_API_KEY: 'stub-key', ANTHROPIC_URL: `http://127.0.0.1:${claude.address().port}/v1/messages` })
+  await p.goto('http://feasts.family.localhost:8090/')
+  await until('recipes again', has(p, SOUP))
+  const photo = await p.screenshot({ type: 'png' }), pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), crypto.randomBytes(2_500_000)])
+  const send = async () => {
+    await tap(p, 'Add a recipe')
+    await shot(p, 'feasts-how')
+    await p.locator('dialog button', { hasText: 'From photos' }).click()
+    await p.setInputFiles('dialog input[type=file]', [{ name: 'page.png', mimeType: 'image/png', buffer: photo }, { name: 'page.pdf', mimeType: 'application/pdf', buffer: pdf }])
+    await shot(p, 'feasts-photos')
+    await p.click('dialog [value=ok]')
+  }
+  await send()
+  await until('says when Claude is busy', has(p, 'Claude is busy right now', SOUP))
+  check('and asked only once', heard.length === 1, heard.length)
+  reply = { status: 200, body: { stop_reason: 'end_turn', usage: { input_tokens: 5, output_tokens: 6 }, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: '```json\n' + JSON.stringify({
+    title: `Chili ${n}`, servings: 6, tags: ['dinner'], ingredients: [{ amount: 2, unit: 'lb', name: 'ground beef' }, { amount: 1, unit: 'glug', name: 'olive oil', onList: false }],
+    steps: [{ text: 'Brown the beef.', uses: [0, 1] }, { text: 'Serve.' }] }) + '\n```' }] } }
+  await send()
+  await until('says it may take a while', async () => (await p.textContent('#progress')).includes('Reading it'))
+  await shot(p, 'feasts-reading')
+  await until('what was read, to check first', async () => await p.locator('dialog').getByLabel('Title').inputValue().catch(() => '') === `Chili ${n}`)
+  check('with what to look at', (await p.textContent('dialog .about')).includes('"glug" is not a unit'))
+  await shot(p, 'feasts-check')
+  const { key, model, messages: [{ content }] } = heard[1]
+  check('Claude got both files whole, and the photo as a JPEG', key === 'stub-key' && model === 'claude-haiku-5-5' && content.length === 3 && content[0].source.media_type === 'image/jpeg' &&
+    Buffer.from(content[0].source.data, 'base64').subarray(0, 3).toString('hex') === 'ffd8ff' && content[1].type === 'document' && Buffer.from(content[1].source.data, 'base64').equals(pdf), content.map(c => c.type))
+  check('nothing is saved yet', sql(`SELECT count(*) FROM feasts.recipes WHERE title = 'Chili ${n}'`) === '0')
+  await p.click('dialog [value=cancel]')
+  await until('and it waits', has(p, 'Read but not saved yet', `Chili ${n}`))
+  await shot(p, 'feasts-unsaved')
+  await tap(p, `Chili ${n}`)
+  await fill('Serves', '5'); await p.click('dialog [value=ok]')
+  await until('saved, with what each step uses', () => sql(`SELECT servings::text || jsonb_array_length(steps->0->'uses') || (ingredients->0->>'unit') FROM feasts.recipes WHERE title = 'Chili ${n}'`) === '52lb')
+  claude.close()
+  check('only the busy one was an error', serverErrors().length === 1 && serverErrors()[0].includes('recipe-read'), serverErrors())
+  check('the key is never logged', !serverErrors().join().includes('stub-key'))
+  await down(); await up()
   check('nonsense is turned down', (await p.api('PUT', '/api/recipes/x', { id: 'x', title: ' ' })).status() === 400)
   check('no server errors', serverErrors().length === 0, serverErrors())
   sql(`DELETE FROM feasts.recipes WHERE title LIKE '% ${n}'; UPDATE list.items SET deleted_at = now() WHERE name LIKE '%${n}'`)

@@ -52,7 +52,7 @@ export function forms(filled) {
     return grid
   }
 
-  // `kind` is text, note, long, number, date, choice, photos or sound.
+  // `kind` is text, note, long, number, date, choice, photos, pages or sound.
   function field({ label, value, kind, choices, hint }, i) {
     const row = document.createElement('label')
     row.append(label)
@@ -63,6 +63,7 @@ export function forms(filled) {
     if (kind === 'text') { input.maxLength = 200; input.autocomplete = 'off' }
     if (kind === 'date') input.type = 'date'
     if (kind === 'photos') { input.type = 'file'; input.accept = 'image/*'; input.multiple = true }
+    if (kind === 'pages') { input.type = 'file'; input.accept = 'image/*,application/pdf'; input.multiple = true; input.required = true }
     if (kind === 'sound') { input.type = 'file'; input.accept = 'audio/*,.mp3,.m4a'; input.required = true }
     if (kind === 'number') { input.inputMode = 'numeric'; input.maxLength = 3 }
     if (kind === 'text' && choices.length) {

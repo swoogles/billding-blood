@@ -1,15 +1,15 @@
-/// Only this adapter knows the provider's endpoint and response format.
-/// A decision has to be one of the caller's choices. No raw replies or keys in logs.
+/// Only this adapter knows the provider's endpoint and response format. It makes small decisions, which have to be one
+/// of the caller's choices, and reads photos and PDFs. No raw replies or keys in logs.
 namespace billding
 
-pub enum Classifier { Anthropic { key: str, model: str } }
+pub enum Classifier { Anthropic { key: str, model: str, url: str = CLAUDE_MESSAGES } }
 
 priv fn classifier_from_env() -> Option<Classifier> needs { std.sys.Env } fails { BadConfig } {
     if std.text.ascii_lower_str(setting("LLM_PROVIDER") ?? "anthropic") != "anthropic" {
         fail BadConfig { why: "Only anthropic is available for LLM_PROVIDER." }
     }
     let .Some(key) = setting("ANTHROPIC_API_KEY") else { return .None }
-    .Some(.Anthropic { key, model: setting("LLM_MODEL_CHEAP") ?? "claude-haiku-5-5" })
+    .Some(.Anthropic { key, model: setting("LLM_MODEL_CHEAP") ?? "claude-haiku-5-5", url: setting("ANTHROPIC_URL") ?? CLAUDE_MESSAGES })
 }
 
 @derive(std.Json)
@@ -26,12 +26,12 @@ priv const CLAUDE_MESSAGES: str = "https://api.anthropic.com/v1/messages"
 pub fn Classifier.decide(c: Classifier, task: str, input: str, choices: Vec<str>) -> Option<str> needs { http.Client } {
     if choices.is_empty() { return .None }
     let answer = match c {
-        .Anthropic { key, model } => ask_claude(key, model, task, input, choices),
+        .Anthropic { key, model, url } => ask_claude(url, key, model, task, input, choices),
     }
     if answer is .Some(value) && choices.contains(value) { .Some(value.clone()) } else { .None }
 }
 
-priv fn ask_claude(key: str, model: str, task: str, input: str, choices: Vec<str>) -> Option<str> needs { http.Client } {
+priv fn ask_claude(url: str, key: str, model: str, task: str, input: str, choices: Vec<str>) -> Option<str> needs { http.Client } {
     let body = """
         {"model":${std.json.encode(model)},"max_tokens":128,"system":${std.json.encode(task)},
          "messages":[{"role":"user","content":${std.json.encode(input)}}],
@@ -39,10 +39,7 @@ priv fn ask_claude(key: str, model: str, task: str, input: str, choices: Vec<str
            "type":"object","properties":{"choice":{"type":"string","enum":${std.json.encode(choices)}}},
            "required":["choice"],"additionalProperties":false}}}}
         """
-    let .Some(req) = (try http.ClientRequest.post(CLAUDE_MESSAGES).with_text_body(body)
-        .with_header("Content-Type", "application/json")).ok() else { return .None }
-    let .Some(named) = (try req.with_header("anthropic-version", "2023-06-01")).ok() else { return .None }
-    let .Some(ready) = (try named.with_header("x-api-key", key)).ok() else { return .None }
+    let .Some(ready) = (try to_claude(url, key, std.bytes.of_str(body))).ok() else { return .None }
     let .Some(reply) = (try http.Client.execute(ready.with_timeout(PATIENCE))).ok() else { return .None }
     if !reply.is_ok() { return .None }
     let .Some(data) = (try reply.json<DecisionReply>()).ok() else { return .None }
@@ -55,6 +52,94 @@ priv fn ask_claude(key: str, model: str, task: str, input: str, choices: Vec<str
     }
     .None
 }
+
+priv fn to_claude(url: str, key: str, move body: Vec<u8>) -> http.ClientRequest fails { http.InvalidHeader } {
+    http.ClientRequest.post(url).with_bytes_body(move body).with_header("Content-Type", "application/json")?
+        .with_header("anthropic-version", "2023-06-01")?.with_header("x-api-key", key)?
+}
+
+/// Fly closes a request that says nothing for a minute, so this gives up before then.
+priv const READING_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 4000, headers_ms: 54_000, total_ms: 55_000, idle_ms: 54_000 }
+
+@derive(std.Json)
+priv struct Used { input_tokens: u64 = 0, output_tokens: u64 = 0 }
+@derive(std.Json)
+priv struct ReadReply { content: Vec<AnswerBlock>, stop_reason: str = "", usage: Used = Used {} }
+@derive(std.Json)
+priv struct ClaudeTrouble { message: str = "" }
+@derive(std.Json)
+priv struct ClaudeRefusal { error: ClaudeTrouble = ClaudeTrouble {} }
+
+/// Whether it can read a file of this kind.
+pub fn is_readable(kind: str) -> bool {
+    kind == "image/jpeg" || kind == "image/png" || kind == "image/webp" || kind == "image/gif" || kind == "application/pdf"
+}
+
+/// Three bytes make four letters, so whole groups of three can go one after another.
+priv fn push_base64(mut out: std.bytes.Bytes, bytes: [u8]) {
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = std.num.min(at + 12_288, bytes.len())
+        let letters: Vec<u8> = [0 for _ in 0..std.enc.base64_encoded_len(end - at, .Standard)]
+        let _ = std.enc.base64_encode_into(bytes[at..end], .Standard, mut letters)
+        out.push_bytes(letters)
+        at = end
+    }
+}
+
+/// What it says to `prompt` about `files`, which lie end to end in `bytes`, each a kind and a size. `stage` is what it's for, in the log.
+pub fn Classifier.read_files(c: Classifier, stage: str, prompt: str, bytes: [u8], files: Vec<(str, u64)>) -> str
+    needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal }
+{
+    match c { .Anthropic { key, model, url } => read_with_claude(url, key, model, stage, prompt, bytes, files)? }
+}
+
+priv fn read_with_claude(url: str, key: str, model: str, stage: str, prompt: str, bytes: [u8], files: Vec<(str, u64)>) -> str
+    needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal }
+{
+    let body = std.bytes.Bytes.with_capacity(bytes.len() / 3 * 4 + 16_384)
+    body.push_str("{\"model\":${std.json.encode(model)},\"max_tokens\":16000,\"output_config\":{\"effort\":\"low\"},\"messages\":[{\"role\":\"user\",\"content\":[")
+    let at: u64 = 0
+    for (kind, size) in files {
+        let shape = if kind == "application/pdf" { "document" } else { "image" }
+        body.push_str("{\"type\":\"$shape\",\"source\":{\"type\":\"base64\",\"media_type\":${std.json.encode(kind)},\"data\":\"")
+        push_base64(mut body, bytes[at..at + size])
+        body.push_str("\"}},")
+        at += size
+    }
+    body.push_str("{\"type\":\"text\",\"text\":${std.json.encode(prompt)}}]}]}")
+    let about = "$model, ${files.len()} files, ${bytes.len()} bytes"
+    let started = std.sys.Clock.now()
+    let ready = to_claude(url, key, std.bytes.Bytes.into_vec(move body)) catch { e => {
+        log("error", stage, "the request to Claude couldn't be made: $e", about)
+        fail Refusal { status: 500, why: SORRY }
+    } }
+    let reply = http.Client.execute(ready.with_timeout(READING_PATIENCE)) catch { e => {
+        log("error", stage, "no answer from Claude: ${e.describe()}", about)
+        fail Refusal { status: 504, why: "Claude took too long, or couldn't be reached. Try again, or with fewer photos." }
+    } }
+    if !reply.is_ok() {
+        let said = (try reply.json<ClaudeRefusal>()).ok() ?? ClaudeRefusal {}
+        log("error", stage, "Claude answered HTTP ${reply.status}: ${txt.first_chars(said.error.message, 300)}", about)
+        if reply.status == 429 || reply.status >= 500 { fail Refusal { status: 503, why: "Claude is busy right now. Try again in a minute." } }
+        if reply.status == 400 || reply.status == 413 { fail Refusal { status: 422, why: "Claude couldn't open that. Try a clearer photo, or fewer at a time." } }
+        fail Refusal { status: 502, why: SORRY }
+    }
+    let data = reply.json<ReadReply>() catch { _ => {
+        log("error", stage, "Claude's answer makes no sense", about)
+        fail Refusal { status: 502, why: SORRY }
+    } }
+    let took = (std.sys.Clock.now() - started) / 1_000_000
+    log("info", stage, "read in $took ms, ${data.usage.input_tokens} tokens in and ${data.usage.output_tokens} out, ended with ${data.stop_reason}", about)
+    if data.stop_reason == "refusal" { fail Refusal { status: 422, why: "Claude wouldn't read that." } }
+    if data.stop_reason != "end_turn" { fail Refusal { status: 502, why: "Claude did not finish reading it. Try fewer photos at a time." } }
+    let out: str = ""
+    for b in data.content { if b.text is .Some(text) { out.push(text) } }
+    out
+}
+
+priv const SORRY: str = "Something went wrong reading that. Try again in a moment."
+
 priv fn suggest_section(config: Config, id: str) -> http.Response needs { Db, http.Client } fails { DbFailed, Refusal } {
     let .Some(c) = config.classifier else { return http.Response.status(503) }
     let found = Db.query("suggest-section", """

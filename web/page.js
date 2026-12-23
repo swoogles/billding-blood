@@ -12,7 +12,7 @@ import { homeScreen } from './home.js'
 import { installed, look as lookForRelease } from './install.js'
 import { listen } from './live.js'
 import { kept, outbox } from './outbox.js'
-import { holding, sendPhotos, showPhotos, taken } from './photos.js'
+import { holding, sendPhotos, sendToRead, showPhotos, taken } from './photos.js'
 import { sendSound, sounds } from './sound.js'
 import { scrolling } from './touch.js'
 
@@ -277,6 +277,17 @@ const ops = {
     fetching--
     progress(bar, '', 0, 0)
     if (answer.status === 200) say('The song is in')
+    tellJson(EVENT.answer, { key: r.key, ...answer })
+  },
+  async read(r) {
+    const bar = document.getElementById('progress')
+    // Sent is only half of it.
+    const soFar = done => progress(bar, done < 100 ? `Sending… ${done}%` : 'Reading it. This can take up to a minute.', done, 200)
+    fetching++
+    soFar(0)
+    const answer = await sendToRead(r.body, r.path, Number(r.method), soFar)
+    fetching--
+    progress(bar, '', 0, 0)
     tellJson(EVENT.answer, { key: r.key, ...answer })
   },
   sound(r) {

@@ -23,6 +23,10 @@ priv fn all_recipe_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
     if tag.is_empty() {
         rows.push(.Title("Family Feasts"))
         if !searching {
+            if m.feasts.draft is .Some(d) {
+                rows.push(.Heading("Read but not saved yet"))
+                rows.push(kit.pick(if d.recipe.title.is_empty() { "A recipe with no title" } else { d.recipe.title.clone() }, .Feasts(.Check)))
+            }
             let named = false
             for i in 0..m.feasts.cooking.len() {
                 let .Some(r) = m.feasts.view.find(m.feasts.cooking[i].recipe) else { continue }
@@ -30,7 +34,7 @@ priv fn all_recipe_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
                 named = true
                 rows.push(kit.pick(r.title, .Feasts(.Resume(i))))
             }
-            if named { rows.push(.Heading("Recipes")) }
+            if named || m.feasts.draft is .Some(_) { rows.push(.Heading("Recipes")) }
         }
     }
     let found = m.feasts.view.search(tag, typed)
@@ -159,7 +163,8 @@ pub fn Model.lay_out_feasts(mut m: Model) {
 priv fn recipe_actions(m: Model) -> Vec<kit.Button<Msg>> {
     let out: Vec<kit.Button<Msg>> = []
     if m.feast_screen().is_empty() && m.feasts.place.tag.is_empty() {
-        return [feast_button("new", "Add a recipe", .NewRecipe, .Primary), feast_button("tags", "Tags", .Tags, .Plain)]
+        let tags = feast_button("tags", "Tags", .Tags, .Plain)
+        return if m.feasts.reading { [tags] } else { [feast_button("new", "Add a recipe", .NewRecipe, .Primary), tags] }
     }
     if m.feast_screen() == "buy" && m.recipe() is .Some(r) {
         let n = feasts.wanted(m.feasts.picks).len()

@@ -4,6 +4,13 @@ namespace cookbook
 
 priv const UNITS: str = " tsp tbsp cup oz lb g kg ml l clove can package bunch sprig pinch slice stick head stalk "
 
+/// Every unit, as it's kept.
+pub fn units() -> Vec<str> {
+    let all = txt.words_of(UNITS)
+    all.push("fl oz")
+    all
+}
+
 pub fn is_unit(u: str) -> bool { u == "fl oz" || (!u.is_empty() && !u.contains(" ") && UNITS.contains(" $u ")) }
 
 /// Words people type that mean a unit: each unit, then its other spellings.

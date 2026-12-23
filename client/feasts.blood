@@ -10,6 +10,8 @@ pub enum FeastMsg {
     Open(u64),
     Resume(u64),
     NewRecipe,
+    /// Back to checking a recipe that was read from photos.
+    Check,
     Edit,
     Share,
     Source,
@@ -58,7 +60,15 @@ pub struct Feasts {
     /// The recipe whose form is open, "" for a new one, and what was typed in it.
     pub editing: str = "",
     pub typed: Vec<str> = [],
+    /// Whether photos are being read, and the recipe that was in them until it's saved.
+    pub reading: bool = false,
+    pub draft: Option<feasts.Draft> = .None,
+    /// Whether the form that's open is about that one.
+    pub drafting: bool = false,
 }
+
+priv const FROM_PHOTOS: str = "From photos or a PDF"
+priv const BY_HAND: str = "Type it in"
 
 /// The recipe on screen.
 pub fn Model.recipe(m: Model) -> Option<feasts.Recipe> { m.feasts.view.find(m.feasts.place.recipe) }
@@ -167,7 +177,36 @@ pub fn feasts_heard(mut m: Model, e: kit.Event) -> bool {
     true
 }
 
+/// What was in the photos opens in the form, unless they've gone elsewhere meanwhile: then it waits among the recipes.
+priv fn Model.photos_read(mut m: Model, a: kit.Answer) {
+    m.feasts.reading = false
+    if a.status == 401 { m.page.signed_out(); return }
+    if !a.is_good() { m.page.trouble = if a.status == 0 { "The connection dropped, so the recipe wasn't read. Try again." } else { a.why() }; return }
+    let .Some(d) = (try std.json.decode<feasts.Draft>(a.body)).ok() else { m.page.trouble = NONSENSE; return }
+    m.feasts.draft = .Some(d)
+    if m.feast_screen().is_empty() { m.check_draft() }
+}
+
+priv fn Model.check_draft(mut m: Model) {
+    let .Some(d) = m.feasts.draft.clone() else { return }
+    m.feasts.editing = ""
+    m.feasts.drafting = true
+    m.feasts.typed = typed_of(d.recipe)
+    let about = "Check it against the original, then save."
+    for w in d.warnings { about.push(" $w") }
+    m.show_recipe_form(about)
+}
+
+/// A recipe as its form has it.
+priv fn typed_of(r: feasts.Recipe) -> Vec<str> {
+    [
+        r.title.clone(), if r.servings is .Some(n) { "$n" } else { "" }, feasts.ingredients_text(r.ingredients), feasts.steps_text(r.steps),
+        (r.notes ?? "").clone(), std.text.join(r.tags, ", "), (r.sourceUrl ?? "").clone(),
+    ]
+}
+
 priv fn Model.feasts_answered(mut m: Model, a: kit.Answer) {
+    if a.key == "read" { m.photos_read(a); return }
     if m.page.is_old_look(a) { return }
     if a.status == 401 { m.page.signed_out(); return }
     if a.is_look() {
@@ -203,19 +242,42 @@ priv fn Model.recipe_filled(mut m: Model, f: kit.Filled) {
         m.feasts.picks[at].on = true
         m.feasts.decided = true
     }
+    if f.id == "how" {
+        let how = (f.values.get(0) ?? "").clone()
+        if how == BY_HAND {
+            m.feasts.editing = ""
+            m.feasts.drafting = false
+            m.feasts.typed = ["", "", "", "", "", "", ""]
+            m.show_recipe_form("")
+        } else if how == FROM_PHOTOS {
+            m.page.show_form(kit.Form {
+                id: "pages", title: "Read a recipe", ok: "Read it", about: "Up to ${feasts.MAX_PHOTOS} photos, screenshots or PDFs of one recipe. Claude reads them, and you check it before it's saved.",
+                fields: [kit.Field { label: "Photos or a PDF", kind: "pages" }],
+            })
+        }
+        return
+    }
+    if f.id == "pages" && !(f.values.get(0) ?? "").is_empty() {
+        m.feasts.reading = true
+        m.page.trouble = ""
+        m.page.send_to_read("read", "/api/recipe-photos", f.values[0], feasts.MAX_PHOTOS)
+        return
+    }
     if f.id != "recipe" || f.values.len() < 7 { return }
     m.feasts.typed = f.values.clone()
     let seed = m.page.new_id()
-    let was = m.feasts.view.find(m.feasts.editing) ?? feasts.Recipe { id: seed.clone(), title: "", createdBy: txt.first_name(m.page.who) }
+    let read: Option<feasts.Recipe> = if m.feasts.drafting && m.feasts.draft is .Some(d) { .Some(d.recipe.clone()) } else { .None }
+    let was = m.feasts.view.find(m.feasts.editing) ?? read ?? feasts.Recipe { id: seed.clone(), title: "", createdBy: txt.first_name(m.page.who) }
     let servings: Option<u64> = (try std.num.parse_u64(f.values[1].trim())).ok()
     if servings == .Some(0) { servings = .None }
     let ingredients = feasts.read_ingredients(f.values[2], was.ingredients, seed)
     let r = feasts.Recipe {
         title: txt.squished(f.values[0]), servings, ingredients: feasts.groceries_first(ingredients),
         steps: feasts.read_steps(f.values[3], was.steps, seed), notes: feasts.some_text(f.values[4]), tags: feasts.read_tags(f.values[5]),
-        sourceUrl: feasts.some_text(f.values[6]), updatedBy: txt.first_name(m.page.who), ..was
+        sourceUrl: feasts.some_text(f.values[6]), createdBy: if was.createdBy.is_empty() { txt.first_name(m.page.who) } else { was.createdBy.clone() }, updatedBy: txt.first_name(m.page.who), ..was
     }
     if r.problem() is .Some(why) { m.show_recipe_form(why); return }
+    if m.feasts.drafting { m.feasts.draft = .None; m.feasts.drafting = false }
     m.feasts.view.put_here(r)
     m.keep_recipes()
     let path = "/api/recipes/${r.id}"
@@ -246,19 +308,16 @@ pub fn update_feasts(mut m: Model, msg: FeastMsg) {
         _ => {},
     }
     if msg is .NewRecipe {
-        m.feasts.editing = ""
-        m.feasts.typed = ["", "", "", "", "", "", ""]
-        m.show_recipe_form("")
+        m.page.show_form(kit.Form { id: "how", title: "Add a recipe", ok: "", fields: [kit.Field { label: "How", kind: "sheet", choices: [FROM_PHOTOS, BY_HAND] }] })
         return
     }
+    if msg is .Check { m.check_draft(); return }
     let .Some(r) = m.recipe() else { return }
     match msg {
         .Edit => {
             m.feasts.editing = r.id.clone()
-            m.feasts.typed = [
-                r.title.clone(), if r.servings is .Some(n) { "$n" } else { "" }, feasts.ingredients_text(r.ingredients), feasts.steps_text(r.steps),
-                (r.notes ?? "").clone(), std.text.join(r.tags, ", "), (r.sourceUrl ?? "").clone(),
-            ]
+            m.feasts.drafting = false
+            m.feasts.typed = typed_of(r)
             m.show_recipe_form("")
         },
         .Share => m.page.share("/recipes/${r.id}", r.title),
