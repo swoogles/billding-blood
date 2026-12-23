@@ -40,8 +40,8 @@ with the Scala apps' rules: a beat every 10 seconds, a silent connection replace
 reconnecting, and "Ana added eggs" during a trip. It's server-sent events, not a WebSocket: only the server talks.
 
 Changes made here are sent at once. Changes made in the Scala app are found by asking the database every
-3 seconds while a page is listening. The other way round, an open Scala page doesn't hear about changes made
-here until it next loads the list. A page stops listening a minute after it's hidden, or after 30 minutes untouched.
+3 seconds while a page is listening, and the Scala app finds changes made here the same way (its page stops
+asking 30 minutes after the list last changed). A page stops listening a minute after it's hidden, or after 30 minutes untouched.
 
 ## Settings
 
