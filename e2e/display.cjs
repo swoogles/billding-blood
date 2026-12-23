@@ -66,6 +66,33 @@ run(async person => {
     await p.getByLabel('Layout').selectOption('Scan')
     await p.click('#apps button')
     await until('back in Scan', async () => (await tree(p)).includes('Bagels') && !(await tree(p)).includes('Change section'))
+    sql(`INSERT INTO list.items (id,list_id,name,key,section,added_by)
+         SELECT 'f${id}'||n,'${id}','Ice '||n,'f${id}'||n,'Frozen','${email}' FROM generate_series(1,30) n`)
+    await p.reload()
+    await until('long shopping list', async () => (await p.innerText('#progress')).includes('32 left'))
+    const offsets = await p.evaluate(async () => {
+      const ink = document.getElementById('labels').getContext('2d')
+      const draw = ink.fillText
+      const positions = {}
+      ink.fillText = function (text, x, y, w) {
+        if (text === 'Bakery') positions.heading = y
+        if (text.includes('Bagels')) positions.item = y
+        draw.call(this, text, x, y, w)
+      }
+      const samples = []
+      for (const deltaY of [1, 32, 30, -30, -32, -1, 900, -900]) {
+        delete positions.heading
+        delete positions.item
+        document.getElementById('surface').dispatchEvent(new WheelEvent('wheel', { deltaY }))
+        if (deltaY !== 900) samples.push([positions.heading, positions.item])
+        await new Promise(requestAnimationFrame)
+      }
+      ink.fillText = draw
+      return samples
+    })
+    check('heading and item follow each scroll immediately in both directions',
+      offsets.every(([h, i], n) => [h, i].every((y, j) =>
+        Math.abs(offsets[0][j] - y - [0, 32, 62, 32, 0, -1, -1][n]) < 1)), offsets)
     // Verify that the actual canvas row travels through multiple positions.
     await p.evaluate(() => {
       const ink = document.getElementById('labels').getContext('2d')

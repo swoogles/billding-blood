@@ -223,10 +223,10 @@ pub const HEADER: f32 = 60.0
 pub fn Page.rows<Msg>(p: Page, mut v: ui.View<Msg>, rows: Vec<Row<Msg>>, lit: |u64| -> bool, row: |mut ui.View<Msg>, u64| -> ()) {
     let room = p.column()
     let current = v.style(ui.Style { bg: .Some(color(TINT).with_alpha(0.45)) })
-    let glide = v.style(ui.Style {
+    let glide = if p.scrolling { v.style(ui.Style { transition: .Snap }) } else { v.style(ui.Style {
         animate: true, fade_enter: true, fade_exit: true,
         transition: .Curve(if p.motion == "Playful" { ui.motion.MORPH.enter } else { ui.motion.GLIDE.enter }),
-    })
+    }) }
     v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
         let at = p.list.shown()
         v.list("rows", ui.Box { w: px(room), h: .Fill }, at) { mut v =>

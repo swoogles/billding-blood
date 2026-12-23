@@ -151,6 +151,8 @@ pub struct Page {
     pub theme: str = "",
     pub layout: str = "",
     pub motion: str = "Gentle",
+    /// Scrolling already supplies intermediate positions, including touch inertia.
+    pub scrolling: bool = false,
     pub progress_label: str = "",
     pub undo_label: str = "",
     pub progress_counts: str = "0/0",
@@ -318,6 +320,7 @@ priv fn Page.took_who(mut p: Page, a: Answer, kept: bool) -> bool {
 
 /// Places rows of these heights between bars taking `bars` of the screen, scrolled to where they were.
 pub fn Page.place(mut p: Page, heights: Vec<f32>, bars: f32) {
+    p.scrolling = false
     let at = p.list.offset()
     let units: Vec<i64> = []
     let heads: Vec<bool> = []
@@ -368,8 +371,11 @@ pub fn Page.resize(mut p: Page, width: f32, height: f32) -> bool {
 
 priv fn Page.pressed(mut p: Page, key: str) -> Event {
     let screenful = (p.height - p.bars) * 0.85
-    if key == "PageDown" { let _ = p.list.scroll_by(screenful); return .Nothing }
-    if key == "PageUp" { let _ = p.list.scroll_by(0.0 - screenful); return .Nothing }
+    if key == "PageDown" || key == "PageUp" {
+        p.scrolling = true
+        let _ = p.list.scroll_by(if key == "PageDown" { screenful } else { 0.0 - screenful })
+        return .Nothing
+    }
     .Key(key.clone())
 }
 
@@ -386,6 +392,7 @@ pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
     } else if kind == 4 { p.pressed(text) }
     else if kind == 7 {
         let down: i64 = std.num.parse_i64(text) catch { _ => return .Bad }
+        p.scrolling = true
         let _ = p.list.scroll_by(down.to_f32())
         .Nothing
     } else if kind == 8 {
