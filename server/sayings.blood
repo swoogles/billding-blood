@@ -1,6 +1,5 @@
 /// Sayings, at sayings.<domain>. Anyone signed in gets this far; what they see is decided by the
-/// families they belong to. Every answer is the whole view. Photos are on the Scala app's disk: they
-/// open there, and adding them, or deleting a saying that has some, is done there too.
+/// families they belong to. Every answer is the whole view. Photos are in the bucket, where the Scala app keeps them too.
 namespace billding
 
 const SAY_VIEW: u32 = 300
@@ -20,6 +19,10 @@ const INVITE_CANCEL: u32 = 316
 const SHARE_STOP: u32 = 317
 const SAYING_ADD: u32 = 318
 const SAYING_REMOVE: u32 = 319
+const PHOTO_SEND: u32 = 320
+const PHOTO_ADD: u32 = 321
+
+priv const MAX_PHOTO: u64 = 9 * 1024 * 1024
 
 pub fn sayings_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     b.add(.Get, "/api/view", SAY_VIEW)?
@@ -38,6 +41,8 @@ pub fn sayings_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     b.add(.Delete, "/api/families/{family}/shares/{direction}/{other}", SHARE_STOP)?
     b.add(.Post, "/api/families/{family}/entries", SAYING_ADD)?
     b.add(.Delete, "/api/families/{family}/entries/{entry}", SAYING_REMOVE)?
+    b.add(.Post, "/api/families/{family}/entries/{entry}/photos", PHOTO_SEND)?
+    b.add(.Put, "/api/families/{family}/entries/{entry}/photos/{id}", PHOTO_ADD)?
 }
 
 /// Someone asking, by the one spelling of their email, and whether they may start a family uninvited.
@@ -50,7 +55,7 @@ pub struct Asker {
 priv fn Asker.view(a: Asker, family: str) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed } { http.Response.json(200, a.see(family)?) }
 
 pub fn answer_sayings(config: Config, req: http.Request, route: u32, who: str) -> http.Response
-    needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+    needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
 {
     let a = Asker { config: config.clone(), me: canonical_email(who), granted: may_use(config, who, "sayings", "family")? }
     let first = req.param(0) ?? ""
@@ -75,12 +80,13 @@ pub fn answer_sayings(config: Config, req: http.Request, route: u32, who: str) -
         for i in view.invites { if i.token == token { return http.Response.json(200, sayings.Made { invite: i.clone(), view: view.clone() }) } }
         fail no_such("invite")
     }
+    if route == PHOTO_SEND { return a.ticket(first, req.param(1) ?? "", sent<Upload>(req)?)? }
     a.change(req, route, first, req.param(1) ?? "")?
     a.view(first)?
 }
 
 /// Makes one change to `family`, which they belong to.
-priv fn Asker.change(a: Asker, req: http.Request, route: u32, family: str, which: str) needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+priv fn Asker.change(a: Asker, req: http.Request, route: u32, family: str, which: str) needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
     if route == FAMILY_RENAME { rename_family(family, text_of(sent<sayings.Rename>(req)?.name, "name", sayings.MAX_FAMILY)?)? }
     else if route == KID_ADD { add_kid(family, checked_kid(sent<sayings.NewKid>(req)?)?)? }
     else if route == KID_EDIT || route == KID_REMOVE {
@@ -105,9 +111,17 @@ priv fn Asker.change(a: Asker, req: http.Request, route: u32, family: str, which
         s.authorName = txt.squished(s.authorName)
         if s.authorName.is_empty() || txt.count_chars(s.authorName) > sayings.MAX_NAME { s.authorName = txt.first_name(a.me) }
         add_saying(family, s, a.me, made_at(req))?
+    } else if route == PHOTO_ADD {
+        // Step 2: it's in the bucket.
+        let id = req.param(2) ?? ""
+        let up = sent<Upload>(req)?
+        check_upload(up)?
+        if !is_uuid(id) || !is_uuid(which) || !has_saying(family, which)? { fail no_such("saying") }
+        if !a.bucket()?.has(photo_key(id)) { fail asks("The photo didn't arrive. Try again.") }
+        add_photo(which, id, up.kind)?
     } else {
         if !is_uuid(which) { fail no_such("saying") }
-        remove_saying(family, which, a.me)?
+        for id in remove_saying(family, which, a.me)? { if a.config.bucket is .Some(b) { b.drop_file(photo_key(id)) } else { log("error", "sayings-photo", "no bucket to delete it from", id) } }
     }
 }
 
@@ -148,9 +162,29 @@ priv fn Asker.accept(a: Asker, token: str, how: sayings.Accept) -> str needs { D
     shown
 }
 
-/// Photos are for their own family only. The Scala app has them, and checks again.
-priv fn Asker.photo(a: Asker, id: str) -> http.Response needs { Db } fails { DbFailed, Refusal } {
+priv fn Asker.bucket(a: Asker) -> Bucket fails { Refusal } {
+    let .Some(b) = a.config.bucket else { fail Refusal { status: 503, why: "Photos aren't set up here." } }
+    b.clone()
+}
+
+/// Where the Scala app looks for it too.
+priv fn photo_key(id: str) -> str { "sayings/photos/${std.text.ascii_lower_str(id)}" }
+
+priv fn check_upload(up: Upload) fails { Refusal } {
+    if !up.kind.starts_with("image/") || up.kind.len() > 60 || up.kind.contains("\n") { fail asks("Photos must be images.") }
+    if up.size == 0 || up.size > MAX_PHOTO { fail asks("Each photo must be under 9 MB.") }
+}
+
+/// Step 1 of adding a photo: where to send it.
+priv fn Asker.ticket(a: Asker, family: str, entry: str, up: Upload) -> http.Response needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    check_upload(up)?
+    if !is_uuid(entry) || !has_saying(family, entry)? { fail no_such("saying") }
+    let id = fresh_id("sayings-photo")?
+    http.Response.json(200, Ticket { id, url: a.bucket()?.link("PUT", photo_key(id), 600, .Some(up.clone())) })
+}
+
+/// Photos are for their own family only.
+priv fn Asker.photo(a: Asker, id: str) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed, Refusal } {
     if !is_uuid(id) || !may_see_photo(id, a.me)? { fail no_such("photo") }
-    let .Some(home) = a.config.scala_domain.clone() else { fail Refusal { status: 404, why: "Photos are only in the Scala app." } }
-    see("https://sayings.$home/photos/$id")
+    see(a.bucket()?.link("GET", photo_key(id), 3600, .None))
 }

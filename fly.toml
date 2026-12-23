@@ -6,9 +6,8 @@ primary_region = "sjc"
   PORT = "8080"
   # Apps are at <app>.BASE_DOMAIN, beside the Scala version's lines.billdingsoftware.com.
   BASE_DOMAIN = "blood.billdingsoftware.com"
-  # Where Sayings' photos open.
-  SCALA_DOMAIN = "billdingsoftware.com"
-  # DATABASE_URL, AUTH_SIGNING_KEY and AUTH_{GOOGLE,GITHUB}_CLIENT_{ID,SECRET} are Fly secrets.
+  # DATABASE_URL, AUTH_SIGNING_KEY and AUTH_{GOOGLE,GITHUB}_CLIENT_{ID,SECRET} are Fly secrets,
+  # and so are the bucket's five.
 
 [http_service]
   internal_port = 8080

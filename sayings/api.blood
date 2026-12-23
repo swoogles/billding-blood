@@ -56,6 +56,8 @@ pub struct Invite {
 pub struct View {
     pub families: Vec<Ref> = [],
     pub canStart: bool = false,
+    /// Whether photos can be added.
+    pub canAddPhotos: bool = false,
     pub family: str = "",
     pub kids: Vec<Kid> = [],
     pub entries: Vec<Saying> = [],

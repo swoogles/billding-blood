@@ -59,7 +59,8 @@ pub struct Form {
     pub danger: bool = false,
 }
 
-/// `kind` is text, note, long, number, date (as 2026-12-22) or choice. A text field's `choices` are offered as it's typed.
+/// `kind` is text, note, long, number, date (as 2026-12-22), choice or photos. A text field's `choices` are
+/// offered as it's typed. Photos come back as a name for [[Page.send_photos]], or "" for none.
 @derive(std.Json)
 pub struct Field {
     pub label: str,
@@ -229,8 +230,15 @@ pub fn Page.confirm(mut p: Page, id: str, title: str, about: str, yes: str) {
 /// Passes on a link: the phone's share sheet where there is one, else copied.
 pub fn Page.share(mut p: Page, link: str, what: str) { p.ask(Request { op: "share", path: link.clone(), body: what.clone() }) }
 
-/// Opens an address of this site in a tab of its own.
-pub fn Page.open_tab(mut p: Page, path: str) { p.ask(Request { op: "open", path: path.clone() }) }
+/// Sends photos a form had to `path`, whose last answer comes back as `key`. The server answers a POST
+/// there with a Ticket for one, and a PUT to `path`/<id> once it's kept.
+pub fn Page.send_photos(mut p: Page, key: str, path: str, photos: str) { p.ask(Request { op: "photos", key: key.clone(), path: path.clone(), body: photos.clone() }) }
+
+/// Shows photos over the page.
+pub fn Page.show_photos(mut p: Page, links: Vec<str>) {
+    let body = std.json.encode(links)
+    p.ask(Request { op: "look", body })
+}
 
 /// Puts `place`, as JSON, in the address. `push` adds a step for the back button.
 pub fn Page.put_in_address(mut p: Page, push: bool, place: str) {

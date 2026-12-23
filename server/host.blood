@@ -93,7 +93,7 @@ priv fn auth_app(config: Config, assets: Assets, req: http.Request, route: u32) 
 /// What every app answers the same way: its page and files, signing in and out, who is signed in, and
 /// turning away anyone who may not use it. The rest is the app's own.
 priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, name: str) -> http.Response
-    needs { Db, Live, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     let .Some(app) = app_called(name) else { return http.Response.status(404) }
     let takes_gzip = (req.header("Accept-Encoding") ?? "").contains("gzip")

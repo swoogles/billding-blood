@@ -31,6 +31,7 @@ priv fn add_card(mut m: Model, mut rows: Vec<kit.Row<Msg>>, s: sayings.Saying) {
     m.sayings.shown.push(s.clone())
     let buttons: Vec<kit.Button<Msg>> = []
     if !s.photos.is_empty() { buttons.push(say_button("photos", txt.counted(s.photos.len(), "photo"), .Photos(i), .Plain)) }
+    if s.from is .None && !s.createdAt.is_empty() && m.sayings.view.canAddPhotos { buttons.push(say_button("add-photos", if s.photos.is_empty() { "Add photo" } else { "Add" }, .AddPhotos(i), .Quiet)) }
     if s.mine { buttons.push(say_button("delete", "Delete", .Delete(i), .Quiet)) }
     rows.push(m.page.card_row(when_said(m, s), s.text, if s.authorName.is_empty() { "" } else { "written by ${s.authorName}" }, buttons))
 }
@@ -165,15 +166,6 @@ priv fn invite_rows(m: Model) -> Vec<kit.Row<Msg>> {
     rows
 }
 
-priv fn photo_rows(m: Model) -> Vec<kit.Row<Msg>> {
-    let rows: Vec<kit.Row<Msg>> = [.Gap]
-    if m.sayings.view.find(m.sayings.place.of) is .Some(s) {
-        m.say_note(mut rows, s.text)
-        for i in 0..s.photos.len() { rows.push(kit.pick("Photo ${i + 1}", .Sayings(.Photo(i)))) }
-    }
-    rows
-}
-
 /// Whether there's a family on screen, and which part of it.
 priv fn Model.say_screen(m: Model) -> str {
     if m.sayings.stage != .Ready || m.sayings.view.families.is_empty() || !m.sayings.place.invite.is_empty() { "" } else { m.sayings.place.screen.clone() }
@@ -193,7 +185,6 @@ pub fn Model.lay_out_sayings(mut m: Model) {
             else if screen == "all" { found_rows(mut m, "") }
             else if screen == "theirs" { let from = m.sayings.place.of.clone(); found_rows(mut m, from) }
             else if screen == "settings" { settings_rows(m) }
-            else if screen == "photos" { photo_rows(m) }
             else { home_rows(mut m) }
         },
     }
@@ -209,7 +200,7 @@ pub fn Model.sayings_header_height(m: Model) -> f32 { if m.say_screen().is_empty
 priv fn sayings_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     let screen = m.say_screen()
     if screen.is_empty() { return }
-    let title = if screen == "all" { m.sayings.view.title() } else if screen == "settings" { "Family" } else if screen == "photos" { "Photos" } else {
+    let title = if screen == "all" { m.sayings.view.title() } else if screen == "settings" { "Family" } else {
         let name: str = "Their sayings"
         for f in m.sayings.view.seeing { if f.id == m.sayings.place.of { name = "From ${f.name}" } }
         name

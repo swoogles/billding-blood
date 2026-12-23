@@ -35,7 +35,7 @@ pub fn Asker.see(a: Asker, family: str) -> sayings.View needs { Db, std.sys.Stdi
     let id = mine[0].id.clone()
     for f in mine { if f.id == family { id = f.id.clone() } }
     sayings.View {
-        families: mine, canStart: a.granted, family: id,
+        families: mine, canStart: a.granted, canAddPhotos: a.config.bucket is .Some(_), family: id,
         kids: kids_of(id)?, entries: entries_of(id, a.me)?, members: members_of(id, a.me)?, invites: a.invites_of(id)?,
         seeing: refs("seeing", "JOIN sayings.shares s ON s.from_family = f.id WHERE s.to_family = $$1::uuid ORDER BY f.name", id)?,
         sharing: refs("sharing", "JOIN sayings.shares s ON s.to_family = f.id WHERE s.from_family = $$1::uuid ORDER BY f.name", id)?,
@@ -200,19 +200,29 @@ pub fn add_saying(family: str, s: sayings.NewSaying, me: str, at: Option<str>) n
         """, [t(s.id), t(family), t(s.kidId), t(s.text), t(me), t(s.authorName), maybe(at)])?
 }
 
-/// Only whoever wrote it can, and not while it has photos: their files are the Scala app's to delete.
-/// One that's already gone is fine, so sending this twice is harmless.
-pub fn remove_saying(family: str, id: str, me: str) needs { Db } fails { DbFailed, Refusal } {
-    let found = say("find", """
-        SELECT (lower(author_email) = $$3)::int, (SELECT count(*) FROM sayings.photos p WHERE p.entry_id = e.id)
-        FROM sayings.entries e WHERE id = $$1::uuid AND family_id = $$2::uuid
-        """, [t(id), t(family), t(me)])?
-    if found.rows.is_empty() { return }
+/// Only whoever wrote it can. Gives back its photos, whose files are still to delete. One that's
+/// already gone is fine, so sending this twice is harmless.
+pub fn remove_saying(family: str, id: str, me: str) -> Vec<str> needs { Db } fails { DbFailed, Refusal } {
+    let found = say("find", "SELECT (lower(author_email) = $$3)::int FROM sayings.entries WHERE id = $$1::uuid AND family_id = $$2::uuid", [t(id), t(family), t(me)])?
+    let photos: Vec<str> = []
+    if found.rows.is_empty() { return photos }
     if number_at(found.rows[0], 0) != 1 { fail Refusal { status: 403, why: "Only whoever wrote it can delete it." } }
-    if number_at(found.rows[0], 1) > 0 { fail Refusal { status: 409, why: "It has photos, so delete it in the original Sayings app." } }
-    let _ = say("remove", """
-        DELETE FROM sayings.entries e WHERE id = $$1::uuid AND NOT EXISTS (SELECT 1 FROM sayings.photos p WHERE p.entry_id = e.id)
-        """, [t(id)])?
+    all_or_nothing("sayings-remove", || {
+        // Locked, so a photo added meanwhile isn't missed.
+        let _ = say("lock", "SELECT 1 FROM sayings.entries WHERE id = $$1::uuid FOR UPDATE", [t(id)])?
+        for row in say("photos-of", "SELECT id::text FROM sayings.photos WHERE entry_id = $$1::uuid", [t(id)])?.rows { photos.push(text_at(row, 0)) }
+        let _ = say("remove", "DELETE FROM sayings.entries WHERE id = $$1::uuid", [t(id)])?
+    })?
+    photos
+}
+
+pub fn has_saying(family: str, id: str) -> bool needs { Db } fails { DbFailed } {
+    !say("has", "SELECT 1 FROM sayings.entries WHERE id = $$1::uuid AND family_id = $$2::uuid", [t(id), t(family)])?.rows.is_empty()
+}
+
+/// Its file is in the bucket already. Saying so twice adds it once.
+pub fn add_photo(entry: str, id: str, kind: str) needs { Db } fails { DbFailed } {
+    let _ = say("add-photo", "INSERT INTO sayings.photos (id, entry_id, content_type) VALUES ($$1::uuid, $$2::uuid, $$3) ON CONFLICT DO NOTHING", [t(id), t(entry), t(kind)])?
 }
 
 pub fn may_see_photo(id: str, me: str) -> bool needs { Db } fails { DbFailed } {

@@ -27,7 +27,7 @@ run(async person => {
   await shot(p, 'sayings-start')
   await p.click('dialog [value=ok]')
   await until('a family of its own', has(p, "Sol's sayings", 'Nothing written down yet'))
-  await write(p, 'The moon is following us.\nStill.', () => p.locator('dialog .fields input').fill('Mama'))
+  await write(p, 'The moon is following us.\nStill.', () => p.getByLabel('Your name').fill('Mama'))
   await until('saved', has(p, 'Saved', 'The moon is following us.', 'written by Mama', 'years, '))
   await until('and in the database', () => sql(`SELECT text FROM sayings.entries WHERE author_email = '${ANA}'`).startsWith('The moon'))
   await shot(p, 'sayings-home')
@@ -86,9 +86,44 @@ run(async person => {
   const family = sql(`SELECT id FROM sayings.families WHERE name = '${LUNAS}'`), moon = sql(`SELECT id FROM sayings.entries WHERE text LIKE 'The moon%' AND author_email = '${ANA}'`)
   check("another member can't delete it", (await dee.api('DELETE', `/api/families/${family}/entries/${moon}`)).status() === 403)
   check("someone else can't see the family", (await nobody.api('PUT', `/api/families/${family}`, { name: 'Mine' })).status() === 404 && !(await (await nobody.api('GET', `/api/view/${family}`)).text()).includes('moon'))
-  const photo = sql(`INSERT INTO sayings.photos (id, entry_id, content_type) VALUES (gen_random_uuid(), '${moon}', 'image/png') RETURNING id`)
-  check("nor one with photos", (await p.api('DELETE', `/api/families/${family}/entries/${moon}`)).status() === 409)
-  check("photos are the family's own", (await nobody.api('GET', `/photos/${photo}`)).status() === 404)
+
+  // Photos, in the real bucket under local/, when its settings are here.
+  const bucket = !!process.env.BUCKET_NAME
+  if (!bucket) console.log('skip photos: no bucket settings')
+  else {
+    const picture = { name: 'moon.png', mimeType: 'image/png', buffer: await p.screenshot() }
+    await p.goto(p.site + '/')
+    await until('home again', has(p, 'Write one down'))
+    await write(p, 'With a picture', () => p.setInputFiles('dialog input[type=file]', picture))
+    await until('saved with its photo', has(p, 'With a picture', '1 photo'), 20000)
+    const count = () => sql(`SELECT count(*) FROM sayings.photos p JOIN sayings.entries e ON e.id = p.entry_id WHERE e.text = 'With a picture' AND e.family_id = '${family}'`)
+    check('in the database', count() === '1')
+    await tap(p, '1 photo')
+    await until('and it opens', () => p.evaluate(() => document.querySelector('#photos img')?.complete && document.querySelector('#photos img').naturalWidth > 100))
+    await shot(p, 'sayings-photo')
+    await p.click('#photos button')
+    await tap(p, 'Add')
+    check('one more can be added', await p.waitForSelector('dialog[open] input[type=file]').then(() => true))
+    await p.setInputFiles('dialog input[type=file]', [picture, picture])
+    await p.click('dialog [value=ok]')
+    await until('or two', has(p, '3 photos'), 20000)
+    await shot(p, 'sayings-with-photos')
+    const photo = sql(`SELECT p.id FROM sayings.photos p JOIN sayings.entries e ON e.id = p.entry_id WHERE e.text = 'With a picture' AND e.family_id = '${family}' LIMIT 1`)
+    check("photos are the family's own", (await nobody.api('GET', `/photos/${photo}`)).status() === 404)
+    const there = (await p.api('GET', `/photos/${photo}`))
+    check('as a JPEG', there.status() === 200 && there.headers()['content-type'] === 'image/jpeg', there.status())
+    check('not something else', (await p.api('POST', `/api/families/${family}/entries/${moon}/photos`, { kind: 'text/html', size: 5 })).status() === 400)
+    check("nor one that didn't arrive", (await p.api('PUT', `/api/families/${family}/entries/${moon}/photos/${moon}`, { kind: 'image/png', size: 5 })).status() === 400)
+    const ticket = await (await p.api('POST', `/api/families/${family}/entries/${moon}/photos`, { kind: 'image/png', size: 5 })).json()
+    check('nor a bigger one than was said', (await fetch(ticket.url, { method: 'PUT', body: 'x'.repeat(50), headers: { 'content-type': 'image/png' } })).status === 403)
+    await tap(p, 'Delete')
+    await yes(p)
+    await until('deleting it deletes them', () => count() === '0')
+    // Its old link can go on working for a while, from a copy near here, so ask whether the file is there.
+    await until('from the bucket too', async () => (await p.api('PUT', `/api/families/${family}/entries/${moon}/photos/${photo}`, { kind: 'image/jpeg', size: 5 })).status() === 400)
+    await tap(p, 'Family, kids')
+    await until('back to settings', has(p, 'People'))
+  }
 
   // Another family sees them once it's offered and accepted.
   const share = await link(p, 'Share ours with another family')
@@ -109,7 +144,7 @@ run(async person => {
   check('in the database too', sql(`SELECT count(*) FROM sayings.shares WHERE from_family = '${family}'`) === '0')
 
   await p.goto(p.site + '/?show=all')
-  await until('its photo', has(p, '1 photo'))
+  await until('all of them again', has(p, 'Clouds', 'The moon'))
   const card = await p.locator('#access [aria-label=Delete]').count()
   check('two to delete', card === 2, card)
   await tap(p, 'Delete')

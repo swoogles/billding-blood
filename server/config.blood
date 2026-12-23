@@ -14,8 +14,8 @@ pub struct Config {
     pub dev_login: bool,
     /// People who may use every app, by their one spelling.
     pub admins: Vec<str> = [],
-    /// Where the Scala apps are, for what only they have.
-    pub scala_domain: Option<str> = .None,
+    /// Where files are kept, such as photos. Without it there's no adding any.
+    pub bucket: Option<Bucket> = .None,
 }
 
 pub struct OAuthClient {
@@ -99,7 +99,7 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         google,
         github,
         dev_login,
-        scala_domain: setting("SCALA_DOMAIN"),
+        bucket: parse_bucket([setting("AWS_ACCESS_KEY_ID"), setting("AWS_SECRET_ACCESS_KEY"), setting("AWS_ENDPOINT_URL_S3"), setting("AWS_REGION"), setting("BUCKET_NAME")], if is_local(base_domain) { "local/" } else { "" })?,
         admins: parse_admins(setting("AUTH_ADMIN_EMAILS") ?? "")?,
     }
 }

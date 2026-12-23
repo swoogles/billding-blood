@@ -94,12 +94,21 @@ waits the same way; families, kids, invites and sharing need a connection.
   without a visit.
 - Signing out needs a connection, and clears what's kept.
 
+## Photos
+
+Any app can have them: a form field of kind `photos`, `Page.send_photos` and `Page.show_photos` (`web/photos.js` makes them small
+and sends them), and on the server `Bucket.link` for where each goes and `Bucket.has` once it's there. Pages send and fetch them at the
+bucket itself, through links signed here for one file and a short time. The bucket takes them only from the addresses in
+the Scala app's `DanceApp.BrowserOrigins`, so a new app's goes there. `e2e/sayings.cjs` tries photos when the bucket's settings are
+in its environment.
+
 ## Settings
 
 - `DATABASE_URL`: required
 - `PORT` (8090), `BASE_DOMAIN` (localhost), `WEB_DIR` (web/dist)
 - `AUTH_SIGNING_KEY`: signs sessions; at least 32 random bytes in base64. Changing it signs everyone out.
-- `SCALA_DOMAIN`: where the Scala apps are. Sayings' photos open there; without it they don't open.
+- `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `BUCKET_NAME`: the private bucket the Scala
+  apps keep files in; all five or none. Without it there are no photos. Locally, files go under `local/` in it.
 - `AUTH_GOOGLE_CLIENT_ID` and `_SECRET`, `AUTH_GITHUB_CLIENT_ID` and `_SECRET`: at least one pair
 - `AUTH_ADMIN_EMAILS`: people who may use every app, with commas between. Everyone else needs a row in
   `auth.grants`, which the Scala apps' admin page manages.
@@ -110,8 +119,8 @@ waits the same way; families, kids, invites and sharing need a connection.
 
 - In Lists: taking a recipe's items off, the "someone's shopping" notification, adding from Siri,
   and where stores are.
-- In Sayings: photos. Their files are on the Scala app's disk, not in the database, so they open there, and adding one, or
-  deleting a saying that has some, is done there. Everything else about a saying is the same in both.
+- In Sayings: a saying that is only a photo can be read here but not written. Photos aren't kept on the device, and ones
+  chosen with no signal are sent only if the page stays open.
 - Signing in by emailed link, which the Scala apps have.
 - Signing out covers that app and the sign-in site, not other apps already signed in to. A copied cookie works until it expires, 30 days on.
 - Text is drawn on a canvas, so it can't be selected or searched. Screen readers get all the words of a screen, then all

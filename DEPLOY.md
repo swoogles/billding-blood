@@ -16,7 +16,7 @@ for a new version, only step 5.
    (without Neon's `channel_binding`, which Blood refuses),
    `AUTH_SIGNING_KEY` (from `openssl rand -base64 32`), `AUTH_ADMIN_EMAILS` (as the Scala apps have it), and the pair for each provider:
    `AUTH_GOOGLE_CLIENT_ID` and `AUTH_GOOGLE_CLIENT_SECRET`, `AUTH_GITHUB_CLIENT_ID` and
-   `AUTH_GITHUB_CLIENT_SECRET`.
+   `AUTH_GITHUB_CLIENT_SECRET`. For photos, the bucket's five (`AWS_*` and `BUCKET_NAME`), the same as the Scala app's.
 4. **Address.** Every app keeps its subdomain, with `blood` before `billdingsoftware.com`:
    `lines.billdingsoftware.com` is `lines.blood.billdingsoftware.com` here. One wildcard covers them
    all, and the sign-in site at `auth`: `fly certs add "*.blood.billdingsoftware.com"`, then the records it asks for, in Netlify DNS (`*.blood` and `_acme-challenge.blood`). An app two

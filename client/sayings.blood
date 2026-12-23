@@ -15,7 +15,7 @@ pub enum SayMsg {
     Another,
     /// The rest are by place in the list they're on.
     Photos(u64),
-    Photo(u64),
+    AddPhotos(u64),
     Delete(u64),
     RenameFamily,
     Kid(u64),
@@ -33,7 +33,7 @@ pub enum SayMsg {
     Into(u64),
 }
 
-/// `screen` is "" for home, all, settings, theirs (of a family) or photos (of a saying).
+/// `screen` is "" for home, all, settings or theirs (of a family).
 @derive(std.Json, Eq)
 pub struct SayPlace {
     pub screen: str = "",
@@ -52,6 +52,9 @@ pub struct Sayings {
     pub saved: str = "",
     /// What was written and turned down, to put right and try again.
     pub draft: str = "",
+    /// Photos that go with sayings the server doesn't have yet, and the saying a form is adding to.
+    pub photos: Map<str, str> = Map.new<str, str>(),
+    pub adding: str = "",
     /// The name to sign with, and the last kid quoted in this family.
     pub name: str = "",
     pub kid: str = "",
@@ -191,6 +194,11 @@ priv fn Model.sayings_answered(mut m: Model, a: kit.Answer) {
         }
     } else if a.key == "invite" {
         if (try std.json.decode<sayings.InviteInfo>(a.body)).ok() is .Some(i) && a.is_good() { m.sayings.invite = .Some(i.clone()) } else { m.page.trouble = a.why() }
+    } else if a.key == "photos" {
+        if a.is_good() { m.take_answer(a.body) }
+        else { m.page.trouble = if a.status == 0 { "No connection, so the photos weren't added. Add them to the saying later." } else { a.why() } }
+        // Some may have been added before one failed.
+        if !a.is_good() { m.refresh_sayings() }
     } else if a.key == "made" || a.key == "done" || a.key == "moved" {
         if !a.is_good() { m.page.trouble = a.why(); return }
         if a.key == "made" {
@@ -204,7 +212,11 @@ priv fn Model.sayings_answered(mut m: Model, a: kit.Answer) {
         m.take_answer(a.body)
         if a.key == "moved" { m.say_go(false, SayPlace {}) }
     } else {
-        if a.key.starts_with("add ") && !a.is_good() { m.take_back(a.key[4..].clone()) }
+        if a.key.starts_with("add ") {
+            let id = a.key[4..].clone()
+            let photos = m.sayings.photos.remove(id)
+            if !a.is_good() { m.take_back(id) } else if photos is .Some(p) { m.send_photos(id, p) }
+        }
         m.page.written(a)
         if a.is_good() { if a.key == "sent elsewhere" { m.page.sync.stale = true } else { m.take_answer(a.body) } }
     }
@@ -256,24 +268,28 @@ pub fn update_sayings(mut m: Model, msg: SayMsg) {
                 let last = if m.sayings.view.kid(m.sayings.kid) is .Some(k) { k.name.clone() } else { names[0].clone() }
                 fields.push(kit.Field { label: "Who said it", value: last, kind: "choice", choices: names })
             }
+            if m.sayings.view.canAddPhotos { fields.push(kit.Field { label: "Photos", kind: "photos" }) }
             m.page.show_form(kit.Form { id: "saying", title: "Write one down", ok: "Save", fields })
         },
         .Another => m.pick_another(),
         .Photos(i) => {
             if i >= m.sayings.shown.len() { return }
             let s = m.sayings.shown[i].clone()
-            if s.photos.len() == 1 { m.page.open_tab("/photos/${s.photos[0]}"); return }
-            m.say_go(true, SayPlace { screen: "photos", of: s.id.clone() })
-            return
+            let links: Vec<str> = []
+            for p in s.photos { links.push("/photos/$p") }
+            m.page.show_photos(links)
         },
-        .Photo(i) => {
-            if m.sayings.view.find(m.sayings.place.of) is .Some(s) && i < s.photos.len() { m.page.open_tab("/photos/${s.photos[i]}") }
+        .AddPhotos(i) => {
+            if i >= m.sayings.shown.len() { return }
+            m.sayings.adding = m.sayings.shown[i].id.clone()
+            m.page.show_form(kit.Form { id: "photos", title: "Add photos", ok: "Add", fields: [kit.Field { label: "Photos", kind: "photos" }] })
         },
         .Delete(i) => {
             if i >= m.sayings.shown.len() { return }
             let s = m.sayings.shown[i].clone()
-            if !s.photos.is_empty() { m.page.trouble = "It has photos, so delete it in the original Sayings app."; m.lay_out_sayings(); return }
-            m.ask_first("Delete this saying?", "“${txt.first_chars(s.text, 120)}” This can't be undone.", "Delete",
+            let what = if s.text.is_empty() { "" } else { "“${txt.first_chars(s.text, 120)}” " }
+            let with = if s.photos.is_empty() { "" } else { "Its ${if s.photos.len() == 1 { "photo goes" } else { "photos go" }} too. " }
+            m.ask_first("Delete this saying?", "$what${with}This can't be undone.", "Delete",
                 kit.Request { op: "write", key: "remove ${s.id}", method: "DELETE", path: "$at/entries/${s.id}" })
         },
         .RenameFamily => {
@@ -342,7 +358,11 @@ priv fn Model.sayings_filled(mut m: Model, f: kit.Filled) {
     let first = f.values.get(0) ?? ""
     let second = f.values.get(1) ?? ""
     let at = m.family_path()
-    if f.id == "saying" { m.write_down(first, second, f.values.get(2) ?? "") }
+    if f.id == "saying" {
+        // Who said it is asked only when there's a choice.
+        let next: u64 = if m.sayings.view.kids.len() > 1 { 3 } else { 2 }
+        m.write_down(first, second, if next == 3 { f.values.get(2) ?? "" } else { "" }, f.values.get(next) ?? "")
+    } else if f.id == "photos" { if !first.is_empty() { let to = m.sayings.adding.clone(); m.send_photos(to, first) } }
     else if f.id == "sure" {
         let .Some(r) = std.mem.replace(mut m.sayings.asked, .None) else { return }
         if r.op != "write" { m.do_now(r.key, r.method, r.path, r.body); return }
@@ -371,8 +391,13 @@ priv fn Model.sayings_filled(mut m: Model, f: kit.Filled) {
     }
 }
 
+priv fn Model.send_photos(mut m: Model, saying: str, photos: str) {
+    let path = "${m.family_path()}/entries/$saying/photos"
+    m.page.send_photos("photos", path, photos)
+}
+
 /// Writes a saying down: on screen at once, and at the server when it can be.
-priv fn Model.write_down(mut m: Model, text: str, name: str, who: str) {
+priv fn Model.write_down(mut m: Model, text: str, name: str, who: str, photos: str) {
     if text.trim().is_empty() { return }
     m.sayings.name = txt.squished(name)
     m.page.keep("name", m.sayings.name)
@@ -386,6 +411,7 @@ priv fn Model.write_down(mut m: Model, text: str, name: str, who: str) {
     let n = sayings.NewSaying { id: m.page.new_uuid(), text: text.trim(), authorName: m.sayings.name.clone(), kidId: m.sayings.kid.clone() }
     m.sayings.view.add_here(n)
     m.sayings.saved = n.id.clone()
+    if !photos.is_empty() { m.sayings.photos.insert(n.id.clone(), photos.clone()) }
     let path = "${m.family_path()}/entries"
     m.page.write("add ${n.id}", "POST", path, std.json.encode(n), "")
     m.keep_sayings()

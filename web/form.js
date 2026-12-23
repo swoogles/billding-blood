@@ -1,9 +1,11 @@
+import { hold } from './photos.js'
+
 // The one form every app uses: the module says what's in it, and hears what was filled in.
 export function forms(filled) {
   const dialog = document.getElementById('form'), part = s => dialog.querySelector(s)
   let asked = null
 
-  // `kind` is text, note, long, number, date or choice.
+  // `kind` is text, note, long, number, date, choice or photos.
   function field({ label, value, kind, choices, hint }, i) {
     const row = document.createElement('label')
     row.append(label)
@@ -13,6 +15,7 @@ export function forms(filled) {
     if (kind === 'long') input.className = 'long'
     if (kind === 'text') { input.maxLength = 200; input.autocomplete = 'off' }
     if (kind === 'date') input.type = 'date'
+    if (kind === 'photos') { input.type = 'file'; input.accept = 'image/*'; input.multiple = true }
     if (kind === 'number') { input.inputMode = 'numeric'; input.maxLength = 3 }
     if (kind === 'text' && choices.length) {
       const list = document.createElement('datalist')
@@ -21,14 +24,14 @@ export function forms(filled) {
       input.setAttribute('list', list.id)
       row.append(list)
     }
-    input.value = value
+    if (kind !== 'photos') input.value = value
     row.append(input)
     return row
   }
 
   dialog.addEventListener('close', () => {
     if (dialog.returnValue !== 'ok' && dialog.returnValue !== 'extra') return
-    const values = [...dialog.querySelectorAll('.fields :is(input, select, textarea)')].map(e => e.value)
+    const values = [...dialog.querySelectorAll('.fields :is(input, select, textarea)')].map(e => e.type === 'file' ? hold(e.files) : e.value)
     filled({ id: asked.id, extra: dialog.returnValue === 'extra', values })
   })
 

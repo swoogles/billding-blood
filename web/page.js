@@ -6,6 +6,7 @@ import { forms } from './form.js'
 import { installed } from './install.js'
 import { listen } from './live.js'
 import { kept, outbox } from './outbox.js'
+import { holding, sendPhotos, showPhotos } from './photos.js'
 import { scrolling } from './touch.js'
 
 // Numbered as in kit/page.blood.
@@ -200,7 +201,15 @@ const ops = {
     if (alert.textContent !== trouble) alert.textContent = trouble
   },
   share: r => share(r.path, r.body),
-  open: r => window.open(r.path, '_blank', 'noopener'),
+  async photos(r) {
+    fetching++
+    say('Sending photos…')
+    const answer = await sendPhotos(r.body, r.path)
+    fetching--
+    say(answer.status === 200 ? 'Photos added' : "The photos weren't added")
+    tellJson(EVENT.answer, { key: r.key, ...answer })
+  },
+  look: r => showPhotos(JSON.parse(r.body)),
   // With no signal, `online` does it.
   soon: () => setTimeout(() => { if (navigator.onLine) tell(EVENT.look, 'back') }, 5_000),
   write: r => changes.add(r),
@@ -246,7 +255,7 @@ export function begin(settings) {
     signedOut: () => tellJson(EVENT.answer, { key: 'signed out', status: 401, body: '' }),
     changed: showStatus,
   })
-  installed(() => form.isOpen() || (!!box.value && bar.className !== 'search') || changes.count() > 0 || !!own.busy?.())
+  installed(() => form.isOpen() || holding() || fetching > 0 || (!!box.value && bar.className !== 'search') || changes.count() > 0 || !!own.busy?.())
   start({
     captureScroll: true,
     onOpen(surface) {

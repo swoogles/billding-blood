@@ -47,7 +47,7 @@ priv fn app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
 
 /// Answers a request to `app`'s own routes from `me`, who may use it.
 priv fn answer_app(config: Config, app: str, req: http.Request, route: u32, me: str) -> http.Response
-    needs { Db, Live, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+    needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
 {
     if app == "lines" && route >= LINES_ROUTES && route < LINES_ROUTES + 100 { answer_lines(req, route, me)? }
     else if app == "list" && route >= LIST_ROUTES && route < LIST_ROUTES + 100 { answer_list(req, route, me)? }
