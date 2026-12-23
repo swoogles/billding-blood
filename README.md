@@ -115,7 +115,7 @@ Then open http://lines.localhost:8090, http://list.family.localhost:8090, http:/
 http://feasts.family.localhost:8090 or http://school.family.localhost:8090 and sign in as any email. The `family` ones are
 for people with a grant: set `AUTH_ADMIN_EMAILS` to the email you'll type. Signing in happens at auth.localhost:8090,
 for every app, as in the Scala version. `blood test` runs the tests, and `e2e/all.sh` tries every app in a browser. `e2e/release.cjs` puts out releases under open pages. `e2e/both.cjs` runs the Scala apps beside these on one
-database and checks that both let the same people in. Run
+database and checks that both let the same people in. `e2e/both_help.cjs` passes one person's Help back and forth between them. Run
 `blood check` too: `blood test` skips drawing code that no test reaches.
 
 `./linux.sh` builds for Linux x86_64, which Fly runs; `./linux.sh aarch64` for ARM. It needs Rust's

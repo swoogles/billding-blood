@@ -1,11 +1,9 @@
 // The Scala apps and these, side by side on one database: do they let the same people into the same apps?
 // Needs the Scala host, from `sbt host/stage` in billding-software, and a database it can fill:
 //   createdb billding_both && DB=billding_both node e2e/both.cjs
-const { run, sql, check, until, tree } = require('./harness.cjs')
-const { spawn } = require('child_process'), path = require('path')
+const { run, scalaUp, sql, check, until, tree } = require('./harness.cjs')
 if (!process.env.DB) throw Error('Set DB to a database of its own: this changes who may use what in it')
 
-const scalaAt = process.env.SCALA ?? path.join(__dirname, '../../billding-software/target/out/jvm/scala-3.9.0/host/universal/stage/bin/host')
 const APPS = { lines: 'lines', list: 'list.family', feasts: 'feasts.family', school: 'school.family', sayings: 'sayings' }
 const PEOPLE = {
   'nobody@example.com': [], 'fam@example.com': ['group:family'], 'friend@example.com': ['group:friends'], 'one@example.com': ['app:list', 'app:lines'],
@@ -16,17 +14,8 @@ const POLICIES = {
   'Lines closed': "('lines', false, '{}', 'test')", 'Feasts open': "('feasts', true, '{}', 'test')", 'School by one': "('school', false, '{}', 'test')",
 }
 
-let said = ''
-const scala = spawn(scalaAt, [], { cwd: '/', stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: process.env.HOME, JAVA_HOME: process.env.JAVA_HOME ?? '',
-  PORT: '8080', DB_NAME: process.env.DB, DB_USER: process.env.USER, AUTH_SIGNING_KEY: require('crypto').randomBytes(32).toString('base64'), AUTH_ADMIN_EMAILS: 'admin@example.com', AUTH_DEV_LOGIN: 'true' } })
-for (const s of [scala.stdout, scala.stderr]) s.on('data', d => { said += d })
-process.on('exit', () => scala.kill())
-
 run(async person => {
-  await until('the Scala apps are up', async () => {
-    if (scala.exitCode !== null) throw Error(said.slice(-1500))
-    return (await fetch('http://127.0.0.1:8080/__health')).ok
-  }, 60_000)
+  await scalaUp()
   sql(`DELETE FROM auth.grants; DELETE FROM auth.app_policies; DELETE FROM auth.access_requests; DELETE FROM auth.identities`)
   for (const [who, targets] of Object.entries(PEOPLE)) for (const target of targets) sql(`INSERT INTO auth.grants VALUES ('${who}', '${target}', 'test')`)
 
