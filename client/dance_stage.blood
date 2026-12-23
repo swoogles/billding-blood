@@ -26,4 +26,68 @@ fn Model.stage_answer(mut m: Model, a: kit.Answer) {
     let view = StageView { title: dance.piece_name(sheet.piece), stage: plan.stage, people: plan.roster(), chapters, times,
         index: plan.index_at(m.page.sound.at), forms: plan.formations }
     m.page.ask(kit.Request { op: "stage", body: std.json.encode(view) })
+    m.dance.stage_people = view.people
+    m.dance.stage_forms = view.forms
+    m.dance.picked.ids.clear()
+}
+
+@derive(std.Json)
+struct Pick {
+    pub action: str,
+    pub value: str = "",
+    pub index: u64 = 0,
+    pub x: f64 = 0.0,
+    pub y: f64 = 0.0,
+    pub reach: f64 = 0.0,
+}
+
+@derive(std.Json)
+priv struct Picks {
+    pub ids: Vec<str>,
+}
+
+fn Model.stage_pick(mut m: Model, raw: str) {
+    let .Some(p) = (try std.json.decode<Pick>(raw)).ok() else { return }
+    if p.action == "close" {
+        m.dance.stage_people.clear()
+        m.dance.stage_forms.clear()
+        m.dance.picked.ids.clear()
+        return
+    }
+    if m.dance.stage_forms.is_empty() { return }
+    let ids: Vec<str> = []
+    let choices: Vec<str> = []
+    if p.action == "clear" { m.dance.picked.ids.clear() }
+    else if p.action == "tap" {
+        let .Some(form) = m.dance.stage_forms.get_view(p.index) else { return }
+        let points: Vec<kit.Target> = []
+        for person in m.dance.stage_people {
+            if form.dancers.get_view(person.id) is .Some(at) && at.len() == 2 {
+                points.push(kit.Target { id: person.id.clone(), x: at[0], y: at[1] })
+            }
+        }
+        let near = kit.nearest(points, p.x, p.y, std.num.max(0.55, p.reach), 0.6)
+        if near.len() == 1 { ids = near.clone() } else { choices = near.clone() }
+    } else {
+        for person in m.dance.stage_people {
+            if (p.action == "group" && person.group == p.value) || (p.action == "one" && person.id == p.value) { ids.push(person.id.clone()) }
+        }
+    }
+    if !ids.is_empty() { m.dance.picked.toggle(ids) }
+    if !choices.is_empty() {
+        let captions: Vec<str> = []
+        for id in choices {
+            for person in m.dance.stage_people {
+                if person.id == id {
+                    let chosen = if m.dance.picked.ids.contains(id) { "Selected" } else { "" }
+                    captions.push(txt.dotted([person.label.clone(), person.name.clone(), chosen]))
+                    break
+                }
+            }
+        }
+        m.page.show_form(kit.Form { id: "dancer", title: "Which dancer?", ok: "Choose",
+            fields: [kit.Field { label: "Dancer", kind: "sheet", choices, captions }] })
+        return
+    }
+    m.page.ask(kit.Request { op: "picks", body: std.json.encode(Picks { ids: m.dance.picked.ids.clone() }) })
 }

@@ -19,9 +19,20 @@
 #formations input { width:20px; height:20px; accent-color:var(--purple) }
 #formations ul { display:none; margin:0; list-style:none; padding:0; overflow:auto; max-height:18dvh; font-size:14px }
 #formations section:has(:checked) ul { display:flex; flex-wrap:wrap; gap:8px }
-#formations li { padding-inline:6px; border-left:5px solid; overflow-wrap:anywhere }
+#formations li { overflow-wrap:anywhere }
+#formations li button { padding:4px 8px }
+#formations .selection { display:flex; align-items:center; gap:6px; overflow-x:auto; padding-block:3px; white-space:nowrap; font-size:14px }
+#formations .selection button { padding:0 10px; font-size:14px }
+#formations .selection button:last-child { margin-left:auto }
+#formations [aria-pressed=true] { background:var(--purple); color:var(--card) }
+#formations [aria-pressed=mixed] { background:var(--tint) }
+#formations .picked circle { stroke:var(--violet); stroke-width:.16; r:.5 }
+#formations main svg { cursor:pointer; touch-action:manipulation }
 @media (orientation:landscape) and (max-height:520px) {
   #formations[open] { grid-template-columns:minmax(0,1fr) 40%; grid-template-rows:auto auto auto auto; column-gap:12px }
   #formations main { grid-area:1/1/5/2 }
   #formations section { overflow:auto; min-height:0 }
+  #formations .filmstrip button { grid-template-rows:auto 25px auto }
+  #formations .filmstrip canvas { height:25px }
+  #formations aside div:last-child { min-height:74px }
 }

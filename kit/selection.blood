@@ -1,0 +1,65 @@
+/// Selection is independent of the arrangement currently being displayed.
+namespace kit
+
+pub struct Selection {
+    pub ids: Vec<str> = [],
+}
+
+pub fn Selection.count(s: Selection, members: Vec<str>) -> u64 {
+    let n: u64 = 0
+    for id in members { if s.ids.contains(id) { n += 1 } }
+    n
+}
+
+/// Complete a partial group; tapping again removes only that group.
+pub fn Selection.toggle(mut s: Selection, members: Vec<str>) {
+    if s.count(members) == members.len() {
+        s.ids = s.ids.filter { id => !members.contains(id) }
+    } else {
+        for id in members { if !s.ids.contains(id) { s.ids.push(id.clone()) } }
+    }
+}
+
+pub struct Target {
+    pub id: str,
+    pub x: f64,
+    pub y: f64,
+}
+
+priv struct Hit { id: str, distance: f64 }
+
+/// Nearest first, including only plausible alternatives within reach.
+pub fn nearest(points: Vec<Target>, x: f64, y: f64, reach: f64, tie: f64) -> Vec<str> {
+    let hits: Vec<Hit> = []
+    for p in points {
+        let dx = p.x - x
+        let dy = p.y - y
+        let distance = std.f64.sqrt(dx * dx + dy * dy)
+        if distance <= reach { hits.push(Hit { id: p.id.clone(), distance }) }
+    }
+    hits.sort_by() { a, b => if a.distance < b.distance { .Less } else if a.distance > b.distance { .Greater } else { .Equal } }
+    let result: Vec<str> = []
+    for h in hits {
+        if h.distance > hits[0].distance + tie { break }
+        result.push(h.id.clone())
+    }
+    result
+}
+
+test "partial and overlapping groups preserve other picks" {
+    let s = Selection {}
+    s.toggle(["2"])
+    assert s.count(["2", "7"]) == 1
+    s.toggle(["2", "7"])
+    s.toggle(["7", "12"])
+    assert s.ids.len() == 3
+    s.toggle(["2", "7"])
+    assert s.ids.len() == 1 && s.ids[0] == "12"
+}
+
+test "crowded targets use reach and distance from the nearest" {
+    let points: Vec<Target> = [Target { id: "a", x: 0.0, y: 0.0 }, Target { id: "b", x: 0.0, y: 0.0 }, Target { id: "c", x: 1.0, y: 0.0 }]
+    assert nearest(points, 0.0, 0.0, 1.5, 0.6).len() == 2
+    assert nearest(points, 0.9, 0.0, 1.0, 0.6)[0] == "c"
+    assert nearest(points, 0.0, 1.0, 0.55, 0.6).is_empty()
+}

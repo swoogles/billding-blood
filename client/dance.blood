@@ -50,6 +50,9 @@ pub struct Dance {
     /// Whether a leader is marking cues.
     pub marking: bool = false,
     pub fetching_stage: str = "",
+    pub stage_people: Vec<dance.Dancer> = [],
+    pub stage_forms: Vec<dance.Formation> = [],
+    pub picked: kit.Selection = kit.Selection {},
     /// The date being put in a calendar, the piece getting a leader, and who leads. That's never kept on the device.
     pub saving: u64 = 0,
     pub leading: str = "",
@@ -128,7 +131,12 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
         .Answered(a) if a.key.starts_with("stage:") => m.stage_answer(a),
         .Answered(a) => { m.dance_answered(a); m.ready_music() },
         .Sounded => if !m.music_sounded() { return true },
+        .Key(key) if key.starts_with("Pick:") => { m.stage_pick(key[5..key.len()].clone()); return true },
         .Key(key) if key.ends_with("Sound") => m.music_key(key),
+        .Filled(f) if f.id == "dancer" => {
+            if f.values.get_cloned(0) is .Some(id) { m.stage_pick(std.json.encode(Pick { action: "one", value: id })) }
+            return true
+        },
         .Filled(f) => m.dance_filled(f),
         .Look { back } => { if back { m.page.look_again("/api/dance") } },
         .Typed(_) | .Added(_) | .Key(_) | .NewsOver | .Changed => return true,

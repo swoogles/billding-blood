@@ -1,4 +1,8 @@
 import { filmstrip } from '/filmstrip.js'
+import { tell } from '/page.js'
+
+const pick = (action, data = {}) => tell(4, 'Pick:' + JSON.stringify({ action, ...data }))
+export function picks({ body }) { document.querySelector('#formations[open]')?.showPicks(JSON.parse(body).ids) }
 
 // Blood supplies ordered formations, identities and group colors. SVG uses
 // stage units directly: the origin is center, positive y toward the audience.
@@ -44,6 +48,7 @@ export function stage({ body }) {
     <header><strong id="piece-name"></strong><button type="button">Close</button></header>
     <main></main>
     <aside>
+      <div class="selection"><output>0 selected</output><button>Clear</button></div>
       <div role="group" aria-label="Song sections"></div>
       <div role="group" aria-label="Section formations"></div>
     </aside>
@@ -66,11 +71,66 @@ export function stage({ body }) {
     svg(dot, 'text', { y: .15, 'font-weight': 700, 'font-size': .42 }, p.id)
     svg(dot, 'title', {}, `${p.name || p.label} · #${p.id}`)
     const entry = document.createElement('li')
-    entry.style.borderColor = `var(--group${p.color})`
-    entry.textContent = `${p.label} (#${p.id})${p.name ? ' · ' + p.name : ''}`
+    const toggle = document.createElement('button')
+    toggle.style.borderLeft = `5px solid var(--group${p.color})`
+    toggle.textContent = `${p.label} (#${p.id})${p.name ? ' · ' + p.name : ''}`
+    toggle.onclick = () => pick('one', { value: p.id })
+    entry.append(toggle)
     find('ul').append(entry)
     return dot
   })
+  const groups = new Map(), clear = find('.selection button')
+  clear.onclick = () => pick('clear')
+  for (const p of people) {
+    if (!groups.has(p.group)) {
+      const button = document.createElement('button')
+      button.style.borderBottom = `4px solid var(--group${p.color})`
+      button.onclick = () => pick('group', { value: p.group })
+      clear.before(button)
+      groups.set(p.group, { button, members: [] })
+    }
+    groups.get(p.group).members.push(p.id)
+  }
+  const tag = svg(map, 'g', { 'pointer-events': 'none' })
+  const back = svg(tag, 'rect', { height: .95, y: -.62, rx: .22, fill: 'var(--purple)' })
+  const label = svg(tag, 'text', { y: .04, fill: 'var(--card)', 'font-size': .56 })
+  let selected = new Set(), showing
+  function updateTag() {
+    const one = selected.size === 1 && people.find(p => selected.has(p.id))
+    tag.style.display = one && showing ? '' : 'none'
+    if (!one || !showing) return
+    const [x, y] = showing.dancers[one.id]
+    const { half_width, wing, half_depth } = model.stage
+    label.textContent = one.name || one.label
+    const width = Math.min(2*(half_width+wing), label.getComputedTextLength()+.6)
+    back.setAttribute('width', width)
+    back.setAttribute('x', -width/2)
+    const bound = half_width+wing-width/2
+    tag.setAttribute('transform', `translate(${Math.max(-bound, Math.min(x, bound))} ${y + (y < -half_depth+1.4 ? 1.25 : -1)})`)
+  }
+  const entries = panel.querySelectorAll('li button')
+  panel.showPicks = ids => {
+    selected = new Set(ids)
+    find('output').textContent = `${ids.length} selected`
+    clear.disabled = !ids.length
+    for (const [name, { button, members }] of groups) {
+      const count = members.filter(id => selected.has(id)).length
+      button.textContent = `${name} ${count}/${members.length}`
+      button.setAttribute('aria-pressed', count === members.length ? 'true' : count ? 'mixed' : 'false')
+    }
+    people.forEach((p, n) => {
+      dots[n].classList.toggle('picked', selected.has(p.id))
+      entries[n].setAttribute('aria-pressed', String(selected.has(p.id)))
+    })
+    updateTag()
+  }
+  map.onclick = e => {
+    if (!showing) return
+    const inverse = map.getScreenCTM().inverse()
+    const { x, y } = new DOMPoint(e.clientX, e.clientY).matrixTransform(inverse)
+    pick('tap', { x, y, index, reach: 22*inverse.a })
+  }
+  panel.showPicks([])
   const colors = getComputedStyle(document.documentElement)
   const palette = people.map(p => colors.getPropertyValue(`--group${p.color}`))
   function preview(i) {
@@ -93,7 +153,7 @@ export function stage({ body }) {
     return canvas
   }
   let chapter = -1, part = 0
-  const sections = filmstrip(find('aside div'), c => show(c, 0))
+  const sections = filmstrip(find('aside [role=group]'), c => show(c, 0))
   const parts = filmstrip(find('aside div:last-child'), j => show(chapter, j))
   sections.set(chapters.map(({ name, first, starts }, c) => ({
     title: name, caption: `${times[c]} · ${starts.length || 'Empty'}`,
@@ -118,6 +178,8 @@ export function stage({ body }) {
     find('nav strong').textContent = name
     find('nav small').textContent = starts.length ? `${index+1} of ${forms.length}` : 'No formation yet'
     for (const dot of dots) dot.style.display = starts.length ? '' : 'none'
+    showing = starts.length ? forms[index] : null
+    updateTag()
     if (!starts.length) { map.setAttribute('aria-label', `${name}: empty stage`); return }
     const form = forms[index]
     map.setAttribute('aria-label', `${form.name}. Audience below. ` + people.map(p =>
@@ -142,7 +204,7 @@ export function stage({ body }) {
       else next.click()
     }
   }
-  panel.onclose = () => { sections.dispose(); parts.dispose(); panel.remove() }
+  panel.onclose = () => { sections.dispose(); parts.dispose(); panel.remove(); pick('close') }
   const start = chapters.findIndex(c => index >= c.first && index < c.first + c.starts.length)
   show(start, index - chapters[start].first)
   document.body.append(panel)

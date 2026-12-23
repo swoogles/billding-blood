@@ -4,8 +4,7 @@
 
 Base `1460e20`, plan `f85866d`. Use the isolated clone `../editor-main`
 directly on main; `../billding-editor` was the initial staging worktree. Plan extended `eaf0cd9`.
-Next: M2 two strips, including empty cues (use Blood CueSheet, not just the
-flattened StagePlan). Scala compatibility test `bdd8e9c`,
+Next: M3 safe editing, starting with bounded group translation and swapping. Scala compatibility test `bdd8e9c`,
 Blood models and cue timing `4127aa7`. `GET /api/dance/stage/{piece}` is a
 signed-in on-demand snapshot (no writes). Test DB `editor_stage_4127`.
 The local Scala host was exercised via Chromium; the actual editor still needs a
@@ -16,9 +15,20 @@ Use `PGHOST=127.0.0.1 DB=editor_1460e20 node e2e/<suite>.cjs`.
 On this Mac `export NODE_PATH=$TMPDIR/opencode/editor/node_modules` (Playwright
 1.49.1 for cached browsers), `BROWSER=webkit` for WebKit, `SHOTS` for screenshots.
 Use a fresh DB per Feasts run (existing groceries change which item appears first).
-Run browser suites serially on 8090. Scala reference uses 8186.
+Concurrent changes through `f49debe` include a parallel harness and leader/calendar
+features. Run `PGHOST=127.0.0.1 DB=editor_selection_41 node e2e/all.cjs stage dance dance_music`
+using the isolated empty template database; the runner drops its own test copies.
+Direct runs default to 8090. Scala reference uses 8186.
 
 ### Release log
+
+- 2026-12-23 Two-level browsing `a602a1a`, Fly v35 `01MAHYYSKCC3CNYNHBXD2KS1D0`.
+  Fly and dance health passed, compared nine assets including filmstrip.js and
+  stage files. Chromium/WebKit stage and Chromium dance_music passed, 167 Blood
+  tests. Includes discovery without song, empty cues, chapter timestamps and
+  counts, lettered parts, thumbnails, touch scrolling, keyboard and centering.
+  Uploads without active blocking use one card per uploaded pose. Add/context
+  actions remain gated on safe editing. Navigation resets on close to media time.
 
 - 2026-12-23 Stage viewer `68a529b`, Fly v34 `01MAHYPB7H27JS5H7WJKBDDBNP`.
   Passing health checks, compared WASM, page.js, theme.css, dance app.js, stage.js,
@@ -71,7 +81,7 @@ Continue without routine approval. Keep production usable between releases.
   and viewing access. Compatible models, full-screen accurate coordinates, wings,
   grid, center lines, audience below. Stable IDs/numbers, group colors and relative
   labels, optional names. Verify users can open existing pieces.
-- [ ] **2 Browse whole piece**: two reusable horizontal snapping strips. Ordered cue
+- [x] **2 Browse whole piece**: two reusable horizontal snapping strips. Ordered cue
   names/times, counts, empty states and stage miniatures above; lettered formations
   with counts/precise times below. Active indication, auto-center, retain scroll and
   selection, reduced motion, update changed thumbnails only. Reserve add/context actions.
@@ -80,6 +90,20 @@ Continue without routine approval. Keep production usable between releases.
   selected through ten formations, section changes and previews. Move groups intact,
   swap exactly two. Gate production writes on leader authorization, durable sync,
   conflict handling and Undo below.
+  - [x] Read-only selection: `kit/selection.blood` with 22px/min .55 reach and .6
+    tie, shared sheet for overlap, partial and multiple groups, clear, keyboard
+    roster, highlight and following name. Selection survives chapter and part
+    changes including empty chapters; closing clears it. 220 Blood tests, check,
+    scoped lint, both builds, stage/dance/dance_music in Chromium and WebKit.
+  - [ ] Pure translation/swap with bounds and no-op tests. Verify identity against
+    group and stage changes; keep original section plus the target cue and part.
+  - [ ] Exercise conditional writes locally as two leaders plus a Scala writer:
+    compare section and roster under lock; patch only changed spots so optional
+    keys survive. Test lost response + retry, changed cues, removed roster, denied
+    leader, conflicting edits and independent sections. No production write route
+    until the safety gates are met.
+  - [ ] Local transaction, recovery, visible conflict UI, pending/resend and
+    cross-section inverse replay. Test reload and failure before enabling edits.
 - [ ] **4 Trackpad**: separate reusable indirect pointer surface. Match Scala thresholds;
   relative translation, sensitivity, velocity acceleration, half-square precision,
   edge nudges, optional live/release snap and haptics. Lock two fingers to rotation
@@ -178,6 +202,12 @@ bridge. Blood `client/dance_music` already owns cue selection and player state.
   Scala jsonb_set replaces section or names without version check. Blood must
   compare expected subtree and roster atomically, retain other keys, surface
   mismatch with draft intact; timestamps alone conflict across unrelated edits.
+  `web/outbox.js` drops 409 and falls back to in-memory storage on quota errors;
+  do not use it alone for edits. Prefer an account-scoped IndexedDB transaction
+  for affected section, inverse, redo state and pending operation before send.
+  Keep a conflicting operation until explicit resolution. Verify commit completed,
+  handle storage failure visibly, check account switches and sign-out. `web/files.js`
+  shows transaction completion and `web/page.js` leave() handles sign-out cleanup.
 - StageSize half_width/half_depth positive ≤30, wing defaults 0 (0–10); new
   stage 7/5/2. Origin center, +u right, +v down. StageMap viewBox starts
   (-w-wing,-d-.3), size (2(w+wing),2d+1.4). CSS in dance/server/src/main/tailwind.
