@@ -1,7 +1,7 @@
 /// What's on Move the Butte's screens, made of the parts in kit.
 namespace client
 
-priv fn dance_button(key: str, label: str, msg: DanceMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Dance(msg), kind } }
+fn dance_button(key: str, label: str, msg: DanceMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Dance(msg), kind } }
 
 priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
     let now = m.dance_now()
@@ -15,6 +15,7 @@ priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
         m.say_note(mut rows, "Pick yours and the page shows just their dates and to-dos.")
         rows.push(.Line { text: "", buttons: [dance_button("skip", "Skip", .Skip, .Quiet), dance_button("pick", "Pick your pieces", .Pieces, .Primary)] })
     }
+    let all_pieces = dance.pieces()
     let all = dance.events()
     for i in 0..all.len() {
         let e = all[i]
@@ -26,6 +27,10 @@ priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
     rows.push(kit.pick("Whole schedule", .Dance(.Schedule)))
     if m.dance.known { rows.push(.Pick { label: "Your pieces", after: "", detail: names_of(p.pieces), chosen: false, msg: .Dance(.Pieces), beside: .None }) }
     if !m.dance.known { return rows }
+    let playable = m.dance.view.music_for(p.pieces)
+    for i in 0..all_pieces.len() {
+        for one in playable { if one.piece == all_pieces[i].id { rows.push(kit.pick("${all_pieces[i].name} music", .Dance(.Music(i)))) } }
+    }
     let videos = m.dance.view.videos_for(p.pieces).len()
     if videos > 0 { rows.push(.Pick { label: "Videos", after: "  ($videos)", detail: "", chosen: false, msg: .Dance(.Videos), beside: .None }) }
     rows.push(.Heading("To-dos"))
@@ -43,7 +48,7 @@ priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
     rows.push(.Press(dance_button("add", "Add a to-do", .Add, .Plain)))
     if m.page.stage == .SignedOut {
         rows.push(.Gap)
-        m.say_note(mut rows, "Sign in to see your leaders' to-dos, and keep your pieces and to-dos on all your devices.")
+        m.say_note(mut rows, "Sign in for the rehearsal music, the videos and your leaders' to-dos, and to keep your pieces and to-dos on all your devices.")
         rows.push(.Press(kit.Button { key: "sign-in", label: "Sign in", msg: .Page(.SignIn) }))
     }
     rows
@@ -106,12 +111,12 @@ priv fn video_rows(m: Model) -> Vec<kit.Row<Msg>> {
     rows
 }
 
-priv fn Model.dance_screen(m: Model) -> str { if (m.dance.place.screen == "pieces" || m.dance.place.screen == "videos") && !m.dance.known { "" } else { m.dance.place.screen.clone() } }
+fn Model.dance_screen(m: Model) -> str { if (m.dance.place.screen == "pieces" || m.dance.place.screen == "videos" || m.dance.place.screen == "music") && !m.dance.known { "" } else { m.dance.place.screen.clone() } }
 
 pub fn Model.lay_out_dance(mut m: Model) {
     m.page.show_bar(.Hidden, "", "")
     let screen = m.dance_screen()
-    let rows = if screen == "schedule" { schedule_rows(m) } else if screen == "pieces" { piece_rows(m) } else if screen == "videos" { video_rows(m) } else { dance_home(mut m) }
+    let rows = if screen == "schedule" { schedule_rows(m) } else if screen == "pieces" { piece_rows(m) } else if screen == "videos" { video_rows(m) } else if screen == "music" { music_rows(m) } else { dance_home(mut m) }
     rows.push(.Gap)
     m.show_rows(move rows)
 }
@@ -121,9 +126,12 @@ pub fn Model.dance_header_height(m: Model) -> f32 { if m.dance_screen().is_empty
 priv fn dance_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     let screen = m.dance_screen()
     if screen.is_empty() { return }
-    m.page.header(mut v, look, dance_button("back", "Back", .Home, .Plain), if screen == "schedule" { "Schedule" } else if screen == "videos" { "Videos" } else { "Your pieces" }, .None)
+    m.page.header(mut v, look, dance_button("back", "Back", .Home, .Plain), if screen == "schedule" { "Schedule" } else if screen == "videos" { "Videos" } else if screen == "music" { dance.piece_name(m.dance.place.piece) } else { "Your pieces" }, .None)
 }
 
-pub fn Model.dance_footer_height(m: Model) -> f32 { m.page.band_height(no_band()) }
+pub fn Model.dance_footer_height(m: Model) -> f32 { m.page.band_height(no_band()) + if m.has_player() { kit.PLAYER } else { 0.0 } }
 
-priv fn dance_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) { m.page.band(mut v, look, no_band()) }
+priv fn dance_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    m.page.band(mut v, look, no_band())
+    if m.has_player() { m.page.player(mut v, look, m.part_playing(), .Dance(.Play)) }
+}

@@ -108,3 +108,9 @@ pub fn lines_of(text: str) -> Vec<str> {
     for l in text.lines() { if !l.trim().is_empty() { out.push(l.trim()) } }
     out
 }
+
+/// A time in a recording, such as 1:05.
+pub fn minutes(seconds: f64) -> str {
+    let all: u64 = if seconds > 0.0 { seconds.to_u64() } else { 0 }
+    "${all / 60}:${if all % 60 < 10 { "0" } else { "" }}${all % 60}"
+}

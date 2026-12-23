@@ -16,10 +16,13 @@ pub enum DanceMsg {
     Official,
     /// By place among the videos on screen.
     Watch(u64),
+    /// The music for one of the pieces, by place, one of its cues, and the button that plays and pauses.
+    Music(u64), Cue(u64), Play,
+    Reload,
 }
 
 @derive(std.Json, Eq)
-pub struct DancePlace { pub screen: str = "" }
+pub struct DancePlace { pub screen: str = "", pub piece: str = "" }
 
 pub struct Dance {
     pub place: DancePlace = DancePlace {},
@@ -32,6 +35,9 @@ pub struct Dance {
     /// The leaders' to-dos on screen, in order, and the to-do whose form is open: "" for a new one.
     pub shown: Vec<dance.Todo> = [],
     pub editing: str = "",
+    /// The cue last tapped, and what the music screen said when it was last laid out.
+    pub tapped: str = "",
+    pub heard: str = "",
 }
 
 /// The moment in Mountain time.
@@ -39,7 +45,7 @@ pub fn Model.dance_now(m: Model) -> dance.Now {
     if txt.mountain(m.page.now) is .Some(at) { dance.Now { day: std.time.days_from_civil(at.date), minute: at.time.hour.to_u64() * 60 + at.time.minute.to_u64() } } else { dance.Now { day: 0, minute: 0 } }
 }
 
-priv fn Model.is_dancer(m: Model) -> bool { m.page.stage == .Ready }
+fn Model.is_dancer(m: Model) -> bool { m.page.stage == .Ready }
 
 priv fn Model.take_dance(mut m: Model, body: str) {
     let .Some(v) = (try std.json.decode<dance.View>(body)).ok() else { m.page.trouble = NONSENSE; return }
@@ -84,6 +90,7 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
             m.dance.place = std.json.decode<DancePlace>(text) catch { _ => return false }
             m.page.trouble = ""
             if m.page.stage == .Loading && !m.dance.known { for key in ["mine", "view"] { m.page.recall(key) }; m.page.ask_who() }
+            m.ready_music()
             m.page.scroll_to_top()
         },
         .Remembered(a) => {
@@ -94,11 +101,14 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
                     m.dance.view = v.clone()
                     m.dance.known = true
                     m.page.stage = .Ready
+                    m.ready_music()
                 }
                 m.page.look_again("/api/dance")
             }
         },
-        .Answered(a) => m.dance_answered(a),
+        .Answered(a) => { m.dance_answered(a); m.ready_music() },
+        .Sounded => if !m.music_sounded() { return true },
+        .Key(key) if key.ends_with("Sound") => m.music_key(key),
         .Filled(f) => m.dance_filled(f),
         .Look { back } => { if back { m.page.look_again("/api/dance") } },
         .Typed(_) | .Added(_) | .Key(_) | .NewsOver | .Changed => return true,
@@ -126,11 +136,15 @@ priv fn Model.dance_answered(mut m: Model, a: kit.Answer) {
     if m.page.is_due() { m.page.look_again("/api/dance") }
 }
 
-priv fn Model.dance_go(mut m: Model, screen: str) {
-    m.dance.place = DancePlace { screen: screen.clone() }
+priv fn Model.dance_go(mut m: Model, screen: str) { m.dance_go_to(DancePlace { screen: screen.clone() }) }
+
+priv fn Model.dance_go_to(mut m: Model, place: DancePlace) {
+    m.dance.place = place.clone()
+    m.dance.tapped = ""
     let body = std.json.encode(m.dance.place)
     m.page.trouble = ""
     m.page.put_in_address(true, body)
+    m.ready_music()
     m.page.scroll_to_top()
 }
 
@@ -159,6 +173,10 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
             let all = m.dance.view.videos_for(m.dance.view.prefs.pieces)
             if i < all.len() && all[i].ready { m.page.open("/api/dance/videos/${all[i].id}/file") }
         },
+        .Music(i) => { let all = dance.pieces(); if i < all.len() { m.dance_go_to(DancePlace { screen: "music", piece: all[i].id.clone() }) } },
+        .Cue(i) => m.jump_to_cue(i),
+        .Play => m.page.play_or_pause(),
+        .Reload => m.ready_music(),
         .Past => m.dance.past = !m.dance.past,
         .Piece(i) => {
             let all = dance.pieces()

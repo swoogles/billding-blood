@@ -15,6 +15,7 @@ priv const WIDEST: f32 = 720.0
 /// - share (a link in `path`, with `body` saying what it is), open (`path`, in a tab of its own)
 /// - locate (where this device is)
 /// - awake (keep the screen on when `method` is "on")
+/// - sound (see sound.blood)
 /// - listen (hear about changes at `path`), news (say `body` for a few seconds), soon (say to look again shortly)
 /// - anything else, which the app's own script in web/apps carries out
 @derive(std.Json)
@@ -128,6 +129,8 @@ pub enum Event {
     Key(str),
     /// The time is now what [[Page.now]] says, every 15 seconds while the page is seen.
     Tick,
+    /// [[Page.sound]] is different: see sound.blood.
+    Sounded,
     /// Everything needs placing again.
     Resized,
     /// Already dealt with.
@@ -190,6 +193,9 @@ pub struct Page {
     pub stage: Stage = Stage.Loading,
     pub sync: Sync = Sync {},
     pub outbox: Vec<str> = [],
+    /// What's loaded to play, as its key and version, and how that's going.
+    pub track: str = "",
+    pub sound: Sound = Sound {},
     pub list: ui.VList = ui.VList.from(0, 0, [], [], 1.0, 0.0),
     pub tops: Vec<f32> = [],
     pub bottom: f32 = 0.0,
@@ -452,6 +458,9 @@ pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
     } else if kind == 19 {
         p.motion = text.clone()
         .Nothing
+    } else if kind == 20 {
+        p.sound = std.json.decode<Sound>(text) catch { _ => return .Bad }
+        .Sounded
     }
     else { .Own { kind, text: text.clone() } }
 }

@@ -1,0 +1,82 @@
+/// Rehearsal music: each piece's song, and the key spots in it that its leaders marked. The same JSON as the
+/// Scala app keeps in `dance.cue_sheets`, and the same rules for where a tap begins.
+namespace dance
+
+/// A key spot, `at` seconds into the song.
+@derive(std.Json)
+pub struct Cue {
+    pub id: str,
+    pub name: str,
+    pub at: f64,
+}
+
+/// The song's beats, measured when it was uploaded, are `bpm` a minute with one at `firstBeat` seconds. `leadIn` is
+/// how many of them everyone hears before a cue.
+@derive(std.Json)
+pub struct CueSheet {
+    pub cues: Vec<Cue> = [],
+    pub bpm: f64 = 120.0,
+    pub firstBeat: f64 = 0.0,
+    pub leadIn: u64 = 8,
+}
+
+/// The song a leader uploaded. Another upload is another `version`.
+@derive(std.Json)
+pub struct Song {
+    pub name: str,
+    pub version: str,
+    pub size: u64,
+}
+
+@derive(std.Json)
+pub struct Music {
+    pub piece: str,
+    pub sheet: CueSheet = CueSheet {},
+    pub song: Option<Song> = .None,
+}
+
+/// Until someone marks a piece: the official cut of Uprising was measured by hand.
+pub fn first_sheet(piece: str) -> CueSheet { if piece == "uprising" { CueSheet { bpm: 128.0, firstBeat: 0.334 } } else { CueSheet {} } }
+
+/// How long a beat is, in seconds.
+pub fn CueSheet.beat(s: CueSheet) -> f64 { 60.0 / std.num.max(1.0, s.bpm) }
+
+/// Where to begin playing for a cue.
+pub fn CueSheet.start_for(s: CueSheet, c: Cue) -> f64 { std.num.max(0.0, c.at - s.leadIn.to_f64() * s.beat()) }
+
+/// By place, the cue to show as the one being danced at `t`: the one just tapped while its lead-in plays, else the
+/// last one reached.
+pub fn CueSheet.active(s: CueSheet, t: f64, tapped: str) -> Option<u64> {
+    let out: Option<u64> = .None
+    let latest: f64 = 0.0
+    for i in 0..s.cues.len() {
+        let c = s.cues[i]
+        if c.id == tapped && t < c.at + 0.05 && t >= s.start_for(c) - 0.5 { return .Some(i) }
+        if c.at <= t + 0.05 && (out is .None || c.at >= latest) { out = .Some(i); latest = c.at }
+    }
+    out
+}
+
+/// By place, the cue after `from`, or the first when that's none.
+pub fn CueSheet.after(s: CueSheet, from: Option<u64>) -> Option<u64> {
+    let past: f64 = if from is .Some(i) { s.cues[i].at } else { -1.0 }
+    let out: Option<u64> = .None
+    for i in 0..s.cues.len() {
+        if s.cues[i].at <= past { continue }
+        if out is .Some(best) && s.cues[best].at <= s.cues[i].at { continue }
+        out = .Some(i)
+    }
+    out
+}
+
+/// The music for someone in `chosen`, or all of it when that's no piece. A piece with no song yet has nothing to play.
+pub fn View.music_for(v: View, chosen: Vec<str>) -> Vec<Music> {
+    let out: Vec<Music> = []
+    for one in v.music { if one.song is .Some(_) && (chosen.is_empty() || chosen.contains(one.piece) || v.leads.contains(one.piece)) { out.push(one.clone()) } }
+    out
+}
+
+pub fn View.music_of(v: View, piece: str) -> Option<Music> {
+    for one in v.music { if one.piece == piece { return .Some(one.clone()) } }
+    .None
+}

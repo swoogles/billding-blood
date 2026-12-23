@@ -12,10 +12,11 @@ import { installed, look as lookForRelease } from './install.js'
 import { listen } from './live.js'
 import { kept, outbox } from './outbox.js'
 import { holding, sendPhotos, showPhotos } from './photos.js'
+import { sounds } from './sound.js'
 import { scrolling } from './touch.js'
 
 // Numbered as in kit/page.blood.
-const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16, now: 17 }
+const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16, now: 17, sound: 20 }
 
 let app, send, own, saved, changes, bridge
 
@@ -177,17 +178,21 @@ setInterval(() => { if (document.visibilityState === 'visible') sayNow() }, 15_0
 setInterval(() => { if (!live.connected() && Date.now() - used < 5 * 60_000) look('again') }, 15_000)
 
 // Signing out leaves nothing on the device.
-function leave(path) {
+async function leave(path) {
   if (path === '/auth/logout') {
     if (!navigator.onLine) { alert("You're offline. Connect to sign out."); return }
     const n = changes.count()
     if (n && !confirm(`${n} ${n === 1 ? "change hasn't" : "changes haven't"} been saved yet. Sign out and lose ${n === 1 ? 'it' : 'them'}?`)) return
     changes.clear()
     saved.clear()
+    sound.stop()
+    await sound.forget()
   }
   // Signing in comes back to where they are now.
   location.assign(path === '/auth/signin' ? `${path}?return=${encodeURIComponent(location.pathname + location.search)}` : path)
 }
+
+const sound = sounds({ said: now => tellJson(EVENT.sound, now), pressed: key => tell(EVENT.key, key), trouble: say })
 
 const undo = document.getElementById('undo')
 const [restore, companion, dismiss] = undo.querySelectorAll('button')
@@ -258,6 +263,12 @@ const ops = {
       err => { console.warn(JSON.stringify({ stage: 'locate', detail: err.message })); answer(err.code === err.PERMISSION_DENIED ? 403 : 0) },
       { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 })
   },
+  sound(r) {
+    if (r.method === 'load') sound.load(JSON.parse(r.body))
+    else if (r.method === 'play') sound.play(r.body ? Number(r.body) : undefined)
+    else if (r.method === 'pause') sound.pause()
+    else sound.stop()
+  },
   awake: r => awake(r.method === 'on'),
   look: r => showPhotos(JSON.parse(r.body)),
   // With no signal, `online` does it.
@@ -313,7 +324,7 @@ export function begin(settings) {
     signedOut: () => tellJson(EVENT.answer, { key: 'signed out', status: 401, body: '' }),
     changed: showStatus,
   })
-  installed(() => form.isOpen() || holding() || fetching > 0 || (!!box.value && bar.className !== 'search') || changes.count() > 0 || !!own.busy?.())
+  installed(() => form.isOpen() || holding() || fetching > 0 || (!!box.value && bar.className !== 'search') || changes.count() > 0 || sound.busy() || !!own.busy?.())
   const name = document.querySelector('#apps a').textContent
   if (own.theme) document.documentElement.dataset.theme = own.theme
   let layout

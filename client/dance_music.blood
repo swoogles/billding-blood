@@ -1,0 +1,72 @@
+/// Rehearsal music in Move the Butte: big buttons for the key spots, each starting a few beats early.
+namespace client
+
+fn Model.piece_playing(m: Model) -> Option<dance.Music> { if m.dance.place.screen == "music" { m.dance.view.music_of(m.dance.place.piece) } else { .None } }
+
+/// Has what's on screen ready to play, and nothing else.
+fn Model.ready_music(mut m: Model) {
+    if m.piece_playing() is .Some(one) && one.song is .Some(song) && m.is_dancer() {
+        m.page.load_sound(kit.Track { key: "music-${one.piece}", version: song.version.clone(), path: "/api/dance/music/${one.piece}/song", size: song.size, title: dance.piece_name(one.piece), from: "Move the Butte" })
+    } else { m.page.stop_sound() }
+}
+
+/// The cue being danced, by place among the piece's.
+fn Model.cue_now(m: Model) -> Option<u64> { if m.page.sound.is_ready() && m.piece_playing() is .Some(one) { one.sheet.active(m.page.sound.at, m.dance.tapped) } else { .None } }
+
+/// Says whether the rows need laying out again: they don't when the song has only gone on a little.
+fn Model.music_sounded(mut m: Model) -> bool {
+    m.page.stay_awake(m.page.sound.playing)
+    if m.page.sound.state == "changed" { m.page.look_again("/api/dance") }
+    let shows = "${m.page.sound.state} ${m.page.sound.got} ${m.page.sound.kept} ${if m.cue_now() is .Some(i) { "$i" } else { "" }}"
+    if shows == m.dance.heard { return false }
+    m.dance.heard = move shows
+    true
+}
+
+/// Plays from a cue's lead-in. The same one again starts it over.
+fn Model.jump_to_cue(mut m: Model, i: u64) {
+    let .Some(one) = m.piece_playing() else { return }
+    if i >= one.sheet.cues.len() || !m.page.sound.is_ready() { return }
+    m.dance.tapped = one.sheet.cues[i].id.clone()
+    m.page.play_from(one.sheet.start_for(one.sheet.cues[i]))
+}
+
+/// From the lock screen, headphones or a speaker: back is this cue again.
+fn Model.music_key(mut m: Model, key: str) {
+    let .Some(one) = m.piece_playing() else { return }
+    if key == "PreviousSound" { if one.sheet.cues.is_empty() { m.page.play_from(0.0) } else { m.jump_to_cue(m.cue_now() ?? 0) } }
+    else if key == "NextSound" && one.sheet.after(m.cue_now()) is .Some(i) { m.jump_to_cue(i) }
+}
+
+fn music_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    if m.page.stage == .SignedOut || m.page.sound.state == "signed-out" {
+        m.say_note(mut rows, "Sign in to play the rehearsal music.")
+        rows.push(.Press(kit.Button { key: "sign-in", label: "Sign in", msg: .Page(.SignIn), kind: .Primary }))
+        return rows
+    }
+    let .Some(one) = m.piece_playing() else { rows.push(.Note("There's no such piece.")); return rows }
+    if one.song is .None { m.say_note(mut rows, "A leader hasn't added this piece's song yet."); return rows }
+    let s = m.page.sound.clone()
+    if s.state == "fetching" { m.say_note(mut rows, "Getting the song… ${s.got}%. This happens once. After that it plays with no signal."); return rows }
+    if s.state == "away" || s.state == "failed" {
+        m.say_note(mut rows, if s.state == "away" { "No connection, and the song isn't on this device yet." } else { "The song couldn't be loaded." })
+        rows.push(.Press(dance_button("again", "Try again", .Reload, .Primary)))
+        return rows
+    }
+    if !s.is_ready() { rows.push(.Note("Opening the song…")); return rows }
+    if !s.kept { m.say_note(mut rows, "This device had no room to keep the song, so it needs a connection next time.") }
+    let on = m.cue_now()
+    for i in 0..one.sheet.cues.len() {
+        let c = one.sheet.cues[i]
+        rows.push(.Jump { label: c.name.clone(), after: txt.minutes(c.at), on: if on is .Some(n) { n == i } else { false }, msg: .Dance(.Cue(i)) })
+    }
+    if one.sheet.cues.is_empty() { m.say_note(mut rows, "The leaders haven't marked the key spots yet.") }
+    rows
+}
+
+/// Whether there's a song to work.
+fn Model.has_player(m: Model) -> bool { m.dance_screen() == "music" && m.page.sound.is_ready() }
+
+/// What the player says is playing.
+fn Model.part_playing(m: Model) -> str { if m.cue_now() is .Some(i) && m.piece_playing() is .Some(one) { one.sheet.cues[i].name.clone() } else { "" } }

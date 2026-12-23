@@ -47,6 +47,7 @@ pub struct View {
     pub prefs: Prefs = Prefs {},
     pub todos: Vec<Todo> = [],
     pub videos: Vec<Video> = [],
+    pub music: Vec<Music> = [],
     pub leads: Vec<str> = [],
 }
 

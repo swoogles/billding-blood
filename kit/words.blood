@@ -30,6 +30,7 @@ pub fn add_words(mut out: Vec<Words>, kind: str, text: str) {
 pub fn Row.add_to<Msg>(r: Row<Msg>, mut out: Vec<Words>) {
     match r {
         .Gap | .Press(_) => {},
+        .Jump { label, on, .. } => if on { add_words(mut out, "text", "Now: $label") },
         .Title(t) => add_words(mut out, "title", t),
         .Heading(t) => add_words(mut out, "heading", t),
         .Counted { name, left } => add_words(mut out, "heading", if left == 0 { "$name, complete" } else { "$name, $left left" }),

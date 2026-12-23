@@ -1,0 +1,86 @@
+/// One thing to listen to at a time, such as a song: the page keeps it on the device, so it starts at once and plays
+/// with no signal, and works it from the lock screen and headphones too. web/sound.js is the other half.
+///
+/// Load a [[Track]], then watch for [[Event.Sounded]], which says [[Page.sound]] is different. The buttons for the one
+/// before and the one after come as Key("PreviousSound") and Key("NextSound"), for the app to decide.
+namespace kit
+
+/// What to play. `key` is what it's kept as, and `version` changes when it does. `path` answers with at most a megabyte
+/// of its `size` bytes, from the `from` in its query on, or 409 if `version` there isn't the one it has.
+@derive(std.Json)
+pub struct Track {
+    pub key: str,
+    pub version: str,
+    pub path: str,
+    pub size: u64,
+    pub title: str,
+    /// Below the title on a lock screen.
+    pub from: str = "",
+}
+
+/// How it's going. `state` is "" for nothing loaded, then opening, fetching (`got` percent so far) and ready, or one of
+/// away (no signal, and not on this device), signed-out, changed (look for a newer version) and failed. The times are in
+/// seconds. `kept` is false when the device wouldn't keep it.
+@derive(std.Json)
+pub struct Sound {
+    pub state: str = "",
+    pub got: u64 = 0,
+    pub kept: bool = true,
+    pub at: f64 = 0.0,
+    pub length: f64 = 0.0,
+    pub playing: bool = false,
+}
+
+pub fn Sound.is_ready(s: Sound) -> bool { s.state == "ready" }
+
+/// Whether it's worth trying to load again.
+priv fn Sound.gave_up(s: Sound) -> bool { s.state == "away" || s.state == "failed" || s.state == "signed-out" }
+
+/// Loads `t`, unless it's loaded or on its way.
+pub fn Page.load_sound(mut p: Page, t: Track) {
+    let name = "${t.key} ${t.version}"
+    if p.track == name && !p.sound.gave_up() { return }
+    p.track = name
+    p.sound = Sound { state: "opening" }
+    let body = std.json.encode(t)
+    p.ask(Request { op: "sound", method: "load", body })
+}
+
+/// Plays on from where it is, or pauses.
+pub fn Page.play_or_pause(mut p: Page) { p.ask(Request { op: "sound", method: if p.sound.playing { "pause" } else { "play" } }) }
+
+/// Plays from `at` seconds in.
+pub fn Page.play_from(mut p: Page, at: f64) {
+    p.sound.at = at
+    p.ask(Request { op: "sound", method: "play", body: std.json.encode(at) })
+}
+
+pub fn Page.stop_sound(mut p: Page) {
+    if p.track.is_empty() { return }
+    p.track = ""
+    p.sound = Sound {}
+    p.ask(Request { op: "sound", method: "stop" })
+}
+
+pub const PLAYER: f32 = 84.0
+
+/// The bar for what's playing: how far along it is, what part that is, and one big button.
+pub fn Page.player<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, part: str, move press: Msg) {
+    let room = p.column()
+    let half = room * 0.42
+    let done: f32 = if p.sound.length > 0.0 { std.num.min(1.0f64, p.sound.at / p.sound.length).to_f32() } else { 0.0 }
+    let track = v.style(ui.Style { bg: .Some(color(EDGE)), radius: 3.0 })
+    let fill = v.style(ui.Style { bg: .Some(color(PURPLE)), radius: 3.0 })
+    v.col("player", ui.Box { w: px(room), h: px(PLAYER), gap: 8.0 }) { mut v =>
+        v.row("track", ui.Box { style: track, w: px(room), h: px(6.0) }) { mut v =>
+            v.row("done", ui.Box { style: fill, w: px(room * done), h: px(6.0) }) { mut _v => }
+        }
+        v.row("controls", ui.Box { w: px(room), h: px(60.0), gap: 8.0, align: .Center }) { mut v =>
+            v.col("where", ui.Box { w: px(half - 8.0), h: px(SMALL_LINE + TEXT_LINE) }) { mut v =>
+                v.text_box("time", "${txt.minutes(p.sound.at)} / ${txt.minutes(p.sound.length)}", px(half - 8.0), px(SMALL_LINE), look.small)
+                v.text_box("part", p.widths.fitted(part, HEAD_SIZE, true, half - 8.0), px(half - 8.0), px(TEXT_LINE), look.head)
+            }
+            v.button_box("play", if p.sound.playing { "Pause" } else { "Play" }, px(room - half), px(60.0), look.big_primary, move press)
+        }
+    }
+}

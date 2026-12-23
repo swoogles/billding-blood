@@ -38,6 +38,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper)
 body { display: flex; flex-direction: column }
 [hidden] { display: none !important }
 #surface { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; outline: none }
+/* Clear of an iPhone's home bar, when nothing else is below it. */
+#surface:has(~ #add[hidden]) { margin-bottom: env(safe-area-inset-bottom) }
 #error { position: fixed; inset: auto 16px 16px; margin: 0; padding: 12px; background: var(--card); color: var(--red); border: 1px solid; border-radius: 10px }
 
 #add button, dialog button { min-height: 44px; padding: 0 18px; font: 500 15px system-ui; border: 1px solid var(--edge); border-radius: 10px; background: var(--card); color: inherit }

@@ -58,3 +58,20 @@ test "what the Scala app keeps can be read" {
     let p = std.json.decode<Prefs>("{\"pieces\":[\"uprising\"],\"done\":[],\"own\":[{\"id\":\"x\",\"text\":\"T\",\"done\":false}]}") ?? Prefs {}
     assert p.pieces == ["uprising"] && p.own.len() == 1 && !p.chosen
 }
+
+priv fn at(id: str, seconds: f64) -> Cue { Cue { id: id.clone(), name: id.clone(), at: seconds } }
+
+test "a cue starts its lead-in early, and shows while that plays" {
+    let s = CueSheet { cues: [at("a", 2.0), at("b", 20.0), at("c", 40.0)], bpm: 120.0 }
+    assert s.start_for(s.cues[1]) == 16.0 && s.start_for(s.cues[0]) == 0.0
+    assert s.active(1.0, "") is .None
+    assert s.active(17.0, "") is .Some(0) && s.active(17.0, "b") is .Some(1)
+    // Once it has moved on from the one tapped, or been moved somewhere else.
+    assert s.active(41.0, "b") is .Some(2) && s.active(5.0, "b") is .Some(0)
+    assert s.after(.None) is .Some(0) && s.after(.Some(1)) is .Some(2) && s.after(.Some(2)) is .None
+}
+
+test "cues the Scala app keeps can be read" {
+    let s = std.json.decode<CueSheet>("{\"cues\":[{\"id\":\"x\",\"name\":\"Lift\",\"at\":61.5}],\"bpm\":128,\"firstBeat\":0.334,\"leadIn\":4}") ?? CueSheet {}
+    assert s.cues[0].at == 61.5 && s.bpm == 128.0 && s.leadIn == 4
+}

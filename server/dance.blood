@@ -7,6 +7,7 @@ const DANCE_CHANGE: u32 = 701
 const DANCE_POST: u32 = 702
 const DANCE_UNPOST: u32 = 703
 const DANCE_VIDEO: u32 = 704
+const DANCE_SONG: u32 = 705
 
 pub fn dance_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/dance", DANCE_VIEW)?
@@ -14,11 +15,13 @@ pub fn dance_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Put, "/api/dance/todos/{id}", DANCE_POST)?
     work(mut b, .Delete, "/api/dance/todos/{id}", DANCE_UNPOST)?
     work(mut b, .Get, "/api/dance/videos/{id}/file", DANCE_VIDEO)?
+    work(mut b, .Get, "/api/dance/music/{piece}/song", DANCE_SONG)?
 }
 
 pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> http.Response needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
     let me = canonical_email(who)
     if route == DANCE_VIDEO { return video_file(config, req.param(0) ?? "")? }
+    if route == DANCE_SONG { return song_piece(req)? }
     if route == DANCE_CHANGE {
         let c = sent<dance.Change>(req)?
         all_or_nothing("dance-change", || { change_prefs(me, c)? })?
@@ -35,7 +38,7 @@ pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> 
             INSERT INTO dance.dancers_seen AS s (email) VALUES ($$1) ON CONFLICT (email) DO UPDATE SET last_seen = now() WHERE s.last_seen < now() - interval '1 hour'
             """, [t(me)])?
     }
-    http.Response.json(200, dance.View { prefs: prefs_of(me, "")?, todos: dance_todos()?, videos: dance_videos()?, leads })
+    http.Response.json(200, dance.View { prefs: prefs_of(me, "")?, todos: dance_todos()?, videos: dance_videos()?, music: dance_music()?, leads })
 }
 
 /// Admins and people given the app lead every piece. Others lead those an admin made them leader of.

@@ -1,0 +1,41 @@
+/// Move the Butte's rehearsal music: the songs and cues that leaders keep in the Scala app's `dance.piece_songs` and
+/// `dance.cue_sheets`. Only people signed in get a song.
+namespace billding
+
+/// How much of a song goes in one answer. A few phones at once would fill this small server with whole ones.
+priv const SONG_PIECE: u64 = 1048576
+
+fn dance_music() -> Vec<dance.Music> needs { Db, std.sys.Stdio } fails { DbFailed } {
+    let out: Vec<dance.Music> = []
+    for p in dance.pieces() { out.push(dance.Music { piece: p.id.clone(), sheet: dance.first_sheet(p.id) }) }
+    let found = Db.query("dance-music", """
+        SELECT p.piece, c.body::text, s.name, s.version, s.size FROM (SELECT piece FROM dance.cue_sheets UNION SELECT piece FROM dance.piece_songs) p
+        LEFT JOIN dance.cue_sheets c USING (piece) LEFT JOIN dance.piece_songs s USING (piece)
+        """, [])?
+    for row in found.rows {
+        for i in 0..out.len() {
+            if out[i].piece != text_at(row, 0) { continue }
+            if opt_at(row, 1) is .Some(body) {
+                out[i].sheet = std.json.decode<dance.CueSheet>(body) catch { e => { log("error", "dance-cues", "a piece's cues can't be read", "$e"); fail DbFailed {} } }
+            }
+            if opt_at(row, 3) is .Some(version) { out[i].song = .Some(dance.Song { name: text_at(row, 2), version: version.clone(), size: number_at(row, 4) }) }
+        }
+    }
+    out
+}
+
+/// A megabyte of a song, for web/files.js to put together.
+fn song_piece(req: http.Request) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let query = query_of(req)
+    let from = std.num.parse_u64(asked(query, "from")) catch { _ => fail asks("That request didn't make sense.") }
+    if from > 100_000_000 { fail asks("That's past the end of the song.") }
+    let found = Db.query("dance-song", """
+        SELECT content_type, encode(substring(bytes FROM $$3::int FOR $$4::int), 'hex') FROM dance.piece_songs WHERE piece = $$1 AND version = $$2
+        """, [t(req.param(0) ?? ""), t(asked(query, "version")), t("${from + 1}"), t("$SONG_PIECE")])?
+    if found.rows.is_empty() { fail Refusal { status: 409, why: "That song has changed." } }
+    let bytes = std.enc.hex_decode_vec(text_at(found.rows[0], 1)) catch { std.Malformed { .. } => {
+        log("error", "dance-song", "the database's bytes can't be read", "")
+        fail DbFailed {}
+    } }
+    http.Response.bytes(200, move bytes).with_content_type(text_at(found.rows[0], 0)).with_header("Cache-Control", "private, no-store")
+}
