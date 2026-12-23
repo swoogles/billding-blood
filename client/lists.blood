@@ -13,6 +13,7 @@ pub enum ListMsg {
     Toggle { section: u64, item: u64 },
     Edit { section: u64, item: u64 },
     Move { section: u64, item: u64 },
+    More { section: u64, item: u64 },
     /// Over to the recipe an item is for.
     Recipe { section: u64, item: u64 },
     ChooseGroup,
@@ -357,6 +358,19 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
             })
         },
         .Toggle { section, item } => toggle(mut m, section, item),
+        .More { section, item } => {
+            if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }
+            let r = m.lists.view.sections[section].rows[item].clone()
+            let choices: Vec<str> = []
+            if !r.recipes.is_empty() { choices.push(if r.recipes.len() == 1 { "Open recipe" } else { "Open recipes…" }) }
+            choices.push("Move to another section")
+            choices.push("Edit item")
+            choices.push(if r.aisle.is_some() { "Change aisle" } else { "Set aisle" })
+            choices.push("Remove item")
+            m.lists.editing = r.id.clone()
+            m.page.show_form(kit.Form { id: "actions", title: r.name, ok: "Choose",
+                fields: [kit.Field { label: "Actions", kind: "sheet", choices }] })
+        },
         .Recipe { section, item } => {
             if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }
             let r = m.lists.view.sections[section].rows[item].clone()
@@ -381,7 +395,7 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
             let r = m.lists.view.sections[section].rows[item].clone()
             m.lists.editing = r.id.clone()
             m.page.show_form(kit.Form {
-                id: "move", title: "Move ${r.name} to…", ok: "Move", extra: "Edit item",
+                id: "move", title: "Move ${r.name} to…", ok: "Move",
                 fields: [kit.Field { label: "Section", kind: "picker", choices: list.sections(), tones: kit.accents(), value: r.section,
                     suggest: "/api/items/${r.id}/suggest-section" }],
             })
@@ -518,19 +532,30 @@ pub fn Model.filled_in(mut m: Model, f: kit.Filled) {
     } else if f.id == "recipe" {
         let .Some(at) = list.find_row(m.lists.view, m.lists.editing) else { return }
         for r in at.row.recipes { if r.title == value { m.visit_recipe(r); return } }
+    } else if f.id == "actions" {
+        // A live update can reorder the list while the sheet is open.
+        for section in 0..m.lists.view.sections.len() {
+            for item in 0..m.lists.view.sections[section].rows.len() {
+                let r = m.lists.view.sections[section].rows[item]
+                if r.id != m.lists.editing { continue }
+                match value {
+                    "Edit item" => update_lists(mut m, .Edit { section, item }),
+                    "Move to another section" => update_lists(mut m, .Move { section, item }),
+                    "Open recipe" | "Open recipes…" => if !r.recipes.is_empty() { update_lists(mut m, .Recipe { section, item }) },
+                    "Set aisle" | "Change aisle" => m.page.show_form(kit.Form { id: "manual-aisle", title: r.name.clone(), ok: "Save", fields: [aisle_field(r.aisle)] }),
+                    "Remove item" => edit_form(mut m, kit.Filled { id: "item", extra: true, values: [] }),
+                    _ => (),
+                }
+                m.lay_out_lists()
+                return
+            }
+        }
+    } else if f.id == "manual-aisle" {
+        if list.find_row(m.lists.view, m.lists.editing).is_some() { set_aisle(mut m, value) }
     } else if f.id == "move" {
         let id = m.lists.editing.clone()
         let .Some(was) = list.find_row(m.lists.view, id) else { return }
-        if f.extra {
-            for s in 0..m.lists.view.sections.len() {
-                for i in 0..m.lists.view.sections[s].rows.len() {
-                    if m.lists.view.sections[s].rows[i].id == id {
-                        update_lists(mut m, .Edit { section: s, item: i })
-                        return
-                    }
-                }
-            }
-        } else if list.is_section(value) && value != was.row.section {
+        if list.is_section(value) && value != was.row.section {
             let path = "/api/items/$id"
             let edit = list.ItemEdit { section: .Some(value.clone()) }
             m.lists.asking = .None

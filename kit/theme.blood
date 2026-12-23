@@ -110,6 +110,9 @@ pub struct Looks {
     pub card: ui.StyleId,
     /// Something to check off, and one that has been.
     pub item: ui.StyleId,
+    pub continued: ui.StyleId,
+    pub completed: ui.StyleId,
+    pub secondary: ui.StyleId,
     pub done: ui.StyleId,
     pub accents: Vec<ui.StyleId>,
 }
@@ -127,6 +130,11 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str) -> Looks {
         border: .Some(color(edge)), border_w: if pop { 2.0 } else { 0.0 },
         radius: if pop { 14.0 } else { 8.0 }, pad: ui.Insets.xy(8.0, 0.0),
     }
+    let continuation = ui.Style {
+        font: ui.Font.aligned(TEXT_SIZE, ui.FACE_REGULAR, .Left), color: .Some(color(SOFT)),
+        bg: .Some(color(paper)), hover_bg: .Some(color(if pop { MINT } else { TINT })),
+        pad: ui.Insets.xy(32.0, 0.0),
+    }
     let styles: Vec<ui.StyleId> = []
     if pop {
         for rgb in accents() {
@@ -136,6 +144,9 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str) -> Looks {
     Looks {
         accents: styles,
         item: v.style(tap),
+        continued: v.style(ui.Style { color: .Some(color(ink)), ..continuation }),
+        completed: v.style(continuation),
+        secondary: v.style(ui.Style { font: ui.Font.aligned(SMALL_SIZE, ui.FACE_REGULAR, .Left), ..continuation }),
         done: v.style(ui.Style { color: .Some(color(SOFT)), ..tap }),
         page: v.style(ui.Style { bg: .Some(color(paper)) }),
         title: v.style(text_style(30.0, ui.FACE_BOLD, ink)),

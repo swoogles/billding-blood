@@ -90,7 +90,9 @@ export function forms(filled) {
       part('h2').textContent = form.title
       part('.about').textContent = form.about
       part('.about').hidden = !form.about
-      const quick = form.fields.length === 1 && form.fields[0].kind === 'picker'
+      const sheet = form.fields.length === 1 && form.fields[0].kind === 'sheet'
+      dialog.classList.toggle('sheet', sheet)
+      const quick = sheet || (form.fields.length === 1 && form.fields[0].kind === 'picker')
       part('.fields').replaceChildren(...(quick ? [picker(form.fields[0])] : form.fields.map(field)))
       part('[value=ok]').hidden = quick
       part('[value=ok]').textContent = form.ok

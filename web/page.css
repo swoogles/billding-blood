@@ -4,6 +4,9 @@
 .display select { min-height:44px; font:inherit; color:inherit; background:var(--paper); border:1px solid var(--edge); border-radius:10px; padding:6px }
 #form .picker { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:14px }
 #form .picker button { padding:6px; overflow-wrap:anywhere }
+#form.sheet { margin:auto auto 0; width:min(100%, 520px); max-height:90dvh; border-radius:20px 20px 0 0; padding-bottom:calc(16px + env(safe-area-inset-bottom)); overflow-wrap:anywhere }
+#form.sheet .picker { grid-template-columns:1fr }
+#form.sheet .picker button { text-align:start; padding-inline:16px; min-height:48px }
 #form .picker button small { display:block; margin-top:3px; font-weight:400 }
 #form .picker button:disabled { color:var(--card); background:var(--purple) }
 #form .picker .recommended { outline:3px solid var(--purple); outline-offset:1px }

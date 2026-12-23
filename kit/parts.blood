@@ -201,8 +201,12 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
                     v.describe_switch(checked)
                     if beside is .Some(b) { p.button(mut v, look, b, side, TAP) }
                 }
-                for i in 1..name.len() { p.under(mut v, "name-$i", 32.0, name[i], TEXT_LINE, if gone { look.soft } else { look.body }) }
-                for i in 0..detail.len() { p.under(mut v, "detail-$i", 32.0, detail[i], SMALL_LINE, look.small) }
+                for i in 1..name.len() {
+                    v.button_box("name-$i", name[i], px(room), px(TEXT_LINE), if gone { look.completed } else { look.continued }, msg.clone())
+                }
+                for i in 0..detail.len() {
+                    v.button_box("detail-$i", detail[i], px(room), px(SMALL_LINE), look.secondary, msg.clone())
+                }
                 if below is .Some(b) {
                     v.row("below", ui.Box { w: .Fill, h: px(BAR_TAP) }) { mut v =>
                         v.text_box("in", "", px(14.0), px(BAR_TAP), look.small)

@@ -288,9 +288,12 @@ test "an item leads to the recipe it's for, or asks which" {
     m.lists.view.sections[0].rows[0].recipes = [list.RecipeRef { id: "soup", title: "Leek soup" }]
     m.lists.view.sections[0].rows[1].recipes = [list.RecipeRef { id: "soup", title: "Leek soup" }, list.RecipeRef { id: "pie", title: "Pie" }]
     m.lay_out_lists()
-    update(mut m, .Lists(.Recipe { section: 0, item: 0 }))
+    update(mut m, .Lists(.More { section: 0, item: 0 }))
+    assert !m.page.outbox.any(|r: str| -> bool { r.contains("\"op\":\"visit\"") })
+    m.filled_in(kit.Filled { id: "actions", extra: false, values: ["Open recipe"] })
     assert m.page.outbox.any(|r: str| -> bool { r.contains("\"op\":\"visit\"") && r.contains("show=buy&recipe=soup") })
-    update(mut m, .Lists(.Recipe { section: 0, item: 1 }))
+    update(mut m, .Lists(.More { section: 0, item: 1 }))
+    m.filled_in(kit.Filled { id: "actions", extra: false, values: ["Open recipes…"] })
     m.filled_in(kit.Filled { id: "recipe", extra: false, values: ["Pie"] })
     assert m.page.outbox.any(|r: str| -> bool { r.contains("show=buy&recipe=pie") }) && writes(m).is_empty()
 }

@@ -133,7 +133,7 @@ They work together without either keeping a copy of the other's facts, so there'
 - A recipe and what it usually needs (`onList`) belong to Feasts. What to buy now belongs to Lists, in `list.items` and `list.parts`.
 - Feasts uses Lists, never the other way: `list/groceries.blood` and the groceries functions in `server/list_store.blood` are all it may ask for.
   A recipe's `trip` is read from Groceries with every answer, and never stored.
-- Lists knows a recipe's id and title, and the address in Feasts that decides what it needs. An item for a recipe links there.
+- Lists shows recipe attribution as part of the check target. Choose ⋯ → Open recipe to visit Feasts. A single `kit.Field` of kind `sheet` offers actions in a shared bottom sheet.
 - Deciding what to buy (`feasts/buying.blood`) changes one trip and never the recipe. What's in the cart stays whatever is decided, and
   once a trip is put away the recipe starts from its usual needs again.
 - A Feasts page showing a recipe listens to Groceries, so what's checked off or removed in either version of Lists shows there.

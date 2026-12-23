@@ -73,6 +73,7 @@ pub struct Field {
     pub kind: str = "text",
     pub choices: Vec<str> = [],
     /// A single picker field offers direct choices and an optional advisory endpoint.
+    /// Use kind "sheet" for a bottom sheet of full-width actions.
     pub suggest: str = "",
     /// Matching category colors from the theme, in the same order as choices.
     pub tones: Vec<u32> = [],
