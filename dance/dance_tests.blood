@@ -124,3 +124,13 @@ test "feeds are named by their pieces, and by nothing else" {
     for wrong in [".ics", "", "uprising", "uprising_roller-disco.ics", "uprising_uprising.ics", "uprising_unknown.ics", "uprising.ics.ics"] { assert pieces_in(wrong) is .None }
     assert GoogleCopy { feed: "x", id: "ab@group.calendar.google.com" }.link() == "https://calendar.google.com/calendar/u/0?cid=YWJAZ3JvdXAuY2FsZW5kYXIuZ29vZ2xlLmNvbQ"
 }
+
+test "a video says why it can't be taken" {
+    let good = NewVideo { piece: "uprising", title: " Walk on ", kind: "video/quicktime", size: 9 }
+    assert good.problem() is .None && good.words().title == "Walk on"
+    assert NewVideo { piece: "uprising", name: "walk-on_take2.MOV", kind: "application/octet-stream", size: MAX_VIDEO }.words().title == "walk on take2"
+    for bad in [NewVideo { piece: "uprising", title: "a", kind: "video/mp4", size: 0 }, NewVideo { piece: "uprising", title: "a", kind: "video/mp4", size: MAX_VIDEO + 1 },
+        NewVideo { piece: "uprising", title: "a", kind: "text/html", size: 9 }, NewVideo { piece: "nope", title: "a", kind: "video/mp4", size: 9 }, NewVideo { piece: "uprising", kind: "video/mp4", size: 9 }] { assert bad.problem() is .Some(_) }
+    assert VideoWords { piece: "uprising", title: "  " }.problem() is .Some(_)
+    assert title_from("") == "" && title_from(".mov") == ".mov" && title_from("a.b.mp4") == "a.b" && title_from("IMG 1") == "IMG 1"
+}

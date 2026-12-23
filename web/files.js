@@ -115,6 +115,42 @@ export async function sendFile(path, file, about, soFar, ending) {
     if (sent.status >= 300 || !sent.status) return { status: sent.status, body: sent.why ?? '' }
   }
   soFar(100)
-  const last = await piece(to, file.name, { method: 'POST', body: JSON.stringify({ ...about, name: file.name, kind: file.type, size: file.size }), headers: { 'content-type': 'application/json' } }, ending)
-  return { status: last.status, body: last.bytes ? new TextDecoder().decode(last.bytes) : last.why ?? '' }
+  return said(await piece(to, file.name, { method: 'POST', ...asJson({ ...about, name: file.name, kind: file.type, size: file.size }) }, ending))
+}
+const asJson = it => ({ body: JSON.stringify(it), headers: { 'content-type': 'application/json' } })
+const said = last => ({ status: last.status, body: last.bytes ? new TextDecoder().decode(last.bytes) : last.why ?? '' })
+
+// Sends a file straight to where it's kept, so the server never carries it. A POST to `path` with `about` gives a Ticket
+// (server/bucket.blood), and a PUT to <path>/<its id> says the file is there. Asking either twice must be harmless. Gives the last
+// answer, as { status, body }. `soFar` hears how many percent have gone.
+export async function sendStraight(path, file, about = {}, soFar = () => {}) {
+  const name = file.name ?? '', kind = file.type || 'application/octet-stream', ask = asJson({ ...about, name, kind, size: file.size })
+  const ticket = said(await piece(path, name, { method: 'POST', ...ask }))
+  if (ticket.status !== 200) return ticket
+  const { id, url } = JSON.parse(ticket.body)
+  for (let turn = 1; ; turn++) {
+    const sent = await put(url, file, kind, soFar)
+    if (sent >= 200 && sent < 300) break
+    trouble('file-straight', name, `the bucket answered ${sent}`) // never the link, which is as good as a password
+    if (turn >= TRIES || (sent >= 400 && sent < 500)) return { status: sent ? 502 : 0, body: sent ? "That couldn't be saved. Try again." : '' }
+    await new Promise(go => setTimeout(go, turn * 2000))
+  }
+  return said(await piece(`${path}/${id}`, name, { method: 'PUT', ...ask }))
+}
+
+// How the bucket answered, or 0 when it didn't. A big file takes as long as it takes, so this gives up only once no more of
+// it goes for a while. `fetch` can't say how much has gone.
+const STALLED = 60_000
+function put(url, file, kind, soFar) {
+  return new Promise(done => {
+    const x = new XMLHttpRequest()
+    let alarm
+    const wait = () => { clearTimeout(alarm); alarm = setTimeout(() => x.abort(), STALLED) }
+    x.open('PUT', url)
+    x.setRequestHeader('content-type', kind)
+    x.upload.onprogress = e => { wait(); if (e.total) soFar(Math.floor(100 * e.loaded / e.total)) }
+    x.onloadend = () => { clearTimeout(alarm); done(x.status) }
+    wait()
+    x.send(file)
+  })
 }

@@ -58,17 +58,42 @@ const pusher = http.createServer((q, r) => {
 })
 const pushAt = path => `http://127.0.0.1:${pusher.address().port}${path}`
 
+// A bucket that takes and gives only by a link signed as S3 would have it, for what the link says. `held` is what's in it, by key;
+// `slow` holds each upload up for a while, and `refuse` is how many to break off.
+const held = new Map(), KEEPER = { key: 'test', secret: 'test-secret' }
+const hold = { slow: 0, refuse: 0 }
+const keeper = http.createServer((q, r) => {
+  const url = new URL(q.url, 'http://x'), key = decodeURIComponent(url.pathname.slice(1)), say = (status, body = '') => r.writeHead(status).end(q.method === 'HEAD' ? undefined : body)
+  r.setHeader('access-control-allow-origin', q.headers.origin ?? '*')
+  if (q.method === 'OPTIONS') { r.setHeader('access-control-allow-methods', 'GET, PUT, HEAD'); r.setHeader('access-control-allow-headers', 'content-type'); return say(200) }
+  const [query, signature] = url.search.slice(1).split('&X-Amz-Signature='), given = url.searchParams, [, day, zone] = (given.get('X-Amz-Credential') ?? '').split('/')
+  const heads = (given.get('X-Amz-SignedHeaders') ?? '').split(';'), mac = (k, v) => crypto.createHmac('sha256', k).update(v).digest(), scope = `${day}/${zone}/s3/aws4_request`
+  const asked = [q.method, url.pathname, query, ...heads.map(h => `${h}:${q.headers[h]}`), '', heads.join(';'), 'UNSIGNED-PAYLOAD'].join('\n')
+  const toSign = ['AWS4-HMAC-SHA256', given.get('X-Amz-Date'), scope, crypto.createHash('sha256').update(asked).digest('hex')].join('\n')
+  if ([day, zone, 's3', 'aws4_request', toSign].reduce(mac, 'AWS4' + KEEPER.secret).toString('hex') !== signature) { q.resume(); return say(403) }
+  if (q.method === 'PUT') {
+    if (hold.refuse > 0) { hold.refuse--; return q.socket.destroy() }
+    const parts = []
+    q.on('data', d => parts.push(d)).on('end', () => setTimeout(() => { held.set(key, { type: q.headers['content-type'], bytes: Buffer.concat(parts) }); say(200) }, hold.slow))
+  } else if (q.method === 'DELETE') { held.delete(key); say(204) }
+  else if (!held.has(key)) say(404)
+  else { r.setHeader('content-type', held.get(key).type); r.writeHead(200).end(q.method === 'HEAD' ? undefined : held.get(key).bytes) }
+})
+// Named so that the bucket's name and host together are 127.0.0.1.
+const keeping = () => process.env.BUCKET_NAME ? {} : { AWS_ACCESS_KEY_ID: KEEPER.key, AWS_SECRET_ACCESS_KEY: KEEPER.secret, AWS_ENDPOINT_URL_S3: `http://1:${keeper.address().port}`, AWS_REGION: 'auto', BUCKET_NAME: '127.0.0' }
+
 let more = {}
 // `env` adds to the server's settings, from now on.
 async function up(env = {}) {
   more = { ...more, ...env }
   if (!pusher.listening) await new Promise(r => pusher.listen(0, '127.0.0.1', r))
+  if (!keeper.listening) await new Promise(r => keeper.listen(0, '127.0.0.1', r))
   if (!post.listening) await new Promise(r => post.listen(0, '127.0.0.1', r))
   log = ''
   server = spawn('./out/billding', {
     cwd: path.join(__dirname, '..'), stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, DATABASE_URL: `postgres://${process.env.USER}@127.0.0.1:5432/${DB}?sslmode=disable`, AUTH_DEV_LOGIN: 'true', PORT, AUTH_ADMIN_EMAILS: 'admin@example.com,ana@example.com',
-      AUTH_SMTP_HOST: '127.0.0.1', AUTH_SMTP_PORT: String(post.address().port), AUTH_SMTP_USER: 'post@example.com', AUTH_SMTP_PASSWORD: 'secret', HELP_DATA_KEY, ...more },
+      AUTH_SMTP_HOST: '127.0.0.1', AUTH_SMTP_PORT: String(post.address().port), AUTH_SMTP_USER: 'post@example.com', AUTH_SMTP_PASSWORD: 'secret', HELP_DATA_KEY, ...keeping(), ...more },
   })
   for (const s of [server.stdout, server.stderr]) s.on('data', d => { log += d })
   for (let i = 0; i < 50; i++) {
@@ -208,4 +233,4 @@ const shot = async (p, name) => {
 const ready = p => until('service worker ready', () => p.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active))
 const serverErrors = () => log.split('\n').filter(l => /"level":"error"/.test(l))
 
-module.exports = { mail, pushes, pushAt, run, scalaUp, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors, HELP_DATA_KEY, PORT, LONG }
+module.exports = { held, hold, mail, pushes, pushAt, run, scalaUp, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors, HELP_DATA_KEY, PORT, LONG }

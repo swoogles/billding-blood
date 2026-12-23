@@ -1,6 +1,6 @@
 // Photos, for any app: chosen in a form, made small here, and sent straight to where they're kept, so
 // the server never carries them. Or sent together to be read, and not kept. Shown over the page.
-import { sendFile } from './files.js'
+import { sendFile, sendStraight } from './files.js'
 
 const LONG_EDGE = 2000, READ_EDGE = 1568, ENCLOSED_EDGE = 1200, GIVE_UP = 60_000
 
@@ -45,35 +45,14 @@ async function small(file, edge = LONG_EDGE) {
   return file
 }
 
-// Sends the files named `name` to `path`, which says where each goes and then hears that it's there.
-// The last answer, or the first that isn't good.
+// Sends the files named `name` to `path` (sendStraight). The last answer, or the first that isn't good.
 export async function sendPhotos(name, path) {
-  const files = taken(name)
-  let stage = 'photo-shrink', answer = { status: 400, body: 'Choose the photos again.' }
-  try {
-    for (const file of files) {
-      const blob = await small(file), about = JSON.stringify({ kind: blob.type, size: blob.size })
-      const say = (method, to) => fetch(to, { method, body: about, headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(20_000) })
-      stage = 'photo-ticket'
-      const ticket = await say('POST', path)
-      if (!ticket.ok) return { status: ticket.status, body: await ticket.text() }
-      const { id, url } = await ticket.json()
-      stage = 'photo-send'
-      const sent = await fetch(url, { method: 'PUT', body: blob, headers: { 'content-type': blob.type }, signal: AbortSignal.timeout(GIVE_UP) })
-      if (!sent.ok) {
-        console.error(JSON.stringify({ stage, status: sent.status, detail: (await sent.text()).slice(0, 300).replace(/https?:\S+/g, '') }))
-        return { status: 502, body: "The photo couldn't be saved. Try again." }
-      }
-      stage = 'photo-add'
-      const added = await say('PUT', `${path}/${id}`)
-      answer = { status: added.status, body: await added.text() }
-      if (!added.ok) return answer
-    }
-    return answer
-  } catch (err) {
-    console.error(JSON.stringify({ stage, detail: String(err) }))
-    return { status: 0, body: '' }
+  let answer = { status: 400, body: 'Choose the photos again.' }
+  for (const file of taken(name)) {
+    answer = await sendStraight(path, await small(file))
+    if (answer.status !== 200) break
   }
+  return answer
 }
 
 // Sends a request whose `body` names photos: the first of each goes in place of its name, small enough to go along.

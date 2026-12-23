@@ -5,7 +5,7 @@ import { EV } from './abi.js'
 import { awake } from './awake.js'
 import { appBar } from './bar.js'
 import { bottomBar } from './bottom-bar.js'
-import { sendFile } from './files.js'
+import { sendFile, sendStraight } from './files.js'
 import { forms } from './form.js'
 import { display } from './display.js'
 import { progress } from './progress.js'
@@ -358,6 +358,19 @@ const ops = {
     fetching++
     soFar(0)
     const answer = file.size > most ? { status: 400, body: `That's over ${Math.floor(most / (1 << 20))} MB.` } : await sendFile(r.path, file, {}, soFar, { tries: 1, giveUp: 60_000 })
+    fetching--
+    progress(bar, '', 0, 0)
+    tellJson(EVENT.answer, { key: r.key, ...answer })
+  },
+  async straight(r) {
+    const [file] = taken(r.body), most = Number(r.method)
+    if (!file) return
+    const bar = document.getElementById('progress'), soFar = done => progress(bar, `Sending… ${done}%. Keep this page open.`, done, 100)
+    fetching++
+    awake(true, 'sending') // a phone that locks stops sending
+    soFar(0)
+    const answer = file.size > most ? { status: 400, body: `That's over ${(most / 1e9).toFixed(1).replace('.0', '')} GB.` } : await sendStraight(r.path, file, JSON.parse(r.again || '{}'), soFar)
+    awake(false, 'sending')
     fetching--
     progress(bar, '', 0, 0)
     tellJson(EVENT.answer, { key: r.key, ...answer })

@@ -181,10 +181,18 @@ is in the app, and trips stay on the device.
 Any app can have them: a form field of kind `photos`, `Page.send_photos` and `Page.show_photos` (`web/photos.js` makes them small
 and sends them), and on the server `Bucket.link` for where each goes and `Bucket.has` once it's there. Pages send and fetch them at the
 bucket itself, through links signed here for one file and a short time. The bucket takes them only from the addresses in
-the Scala app's `DanceApp.BrowserOrigins`, so a new app's goes there. `e2e/sayings.cjs` tries photos when the bucket's settings are
-in its environment.
+the Scala app's `DanceApp.BrowserOrigins`, so a new app's goes there. The browser tests have a bucket of their own
+(`e2e/harness.cjs`), which checks each link's signature as the real one does, or use the real one when its settings are in the environment.
 
 One small photo can also go along with what's written, straight to the server and not kept in the bucket: `Page.enclose`.
+
+## Videos
+
+`Page.send_straight` sends one big file from a form (a field of kind `video`, say) the same way, says how far it is, keeps the screen
+on, and starts over if it's cut off. The server answers a POST with a `Ticket`, and a PUT once it's there.
+
+Move the Butte's go in the Scala app's `dance.videos` as `processing`. **The Scala app's server makes them**: every minute it looks for
+new ones, puts the piece's song over each and makes it small (`VideoJobs`), as this server has neither the memory nor ffmpeg.
 
 ## The display
 
@@ -238,7 +246,7 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 - In School: reading a new month's menu, which the Scala app does; it shows here once it has.
 - In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
-- In Move the Butte: adding videos, keeping them on the phone, slowing or looping them, editing formations, and making the Google calendars people can follow, which the Scala app does.
+- In Move the Butte: keeping videos on the phone, slowing or looping them, editing formations, making the Google calendars people can follow, and removing a video, all of which the Scala app does.
   Open a piece's music and choose View formations to browse existing plans. Leaders can nudge or swap dancers in existing cue-based formations. The device saves drafts and Undo history before sending changes. Review draft offers export and backup if another leader changed the same section. See [CHOREOGRAPHY.md](CHOREOGRAPHY.md) for progress and verification.
   `dance/schedule.blood` is a copy of the Scala version's `Butte.scala`, so a change of schedule goes in both.
 - In Help: removing cards, friends, PDFs and older check-ins, turning a phone's notification on, and what agents can ask.

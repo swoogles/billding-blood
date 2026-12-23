@@ -1,0 +1,92 @@
+/// Move the Butte's videos, in the Scala app's `dance.videos` and its part of the bucket. A recording goes there straight
+/// from the page. The Scala app's server looks for new ones every minute, and makes from each the one dancers watch.
+namespace billding
+
+/// In the leaders' order. Only a piece's leaders hear about one that couldn't be made, and how the making went.
+fn dance_videos(leads: Vec<str>) -> Vec<dance.Video> needs { Db } fails { DbFailed } {
+    let out: Vec<dance.Video> = []
+    let found = Db.query("dance-videos", """
+        SELECT id, piece, title, (file_key IS NOT NULL)::int, (state = 'failed')::int, note FROM dance.videos
+        WHERE removed_at IS NULL AND original_key IS NOT NULL ORDER BY position, created_at
+        """, [])?
+    for row in found.rows {
+        let failed = number_at(row, 4) == 1
+        let theirs = leads.contains(text_at(row, 1))
+        if failed && !theirs { continue }
+        out.push(dance.Video { id: text_at(row, 0), piece: text_at(row, 1), title: text_at(row, 2), ready: number_at(row, 3) == 1, failed, note: if theirs { text_at(row, 5) } else { "" } })
+    }
+    out
+}
+
+priv fn film_bucket(config: Config) -> Bucket fails { Refusal } {
+    let .Some(b) = config.bucket else { fail Refusal { status: 503, why: "Videos can't be reached from here." } }
+    b.clone()
+}
+
+/// Leads to the recording, for an hour.
+fn video_file(config: Config, id: str) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed, Refusal } {
+    let key = first_of(Db.query("dance-video", "SELECT file_key FROM dance.videos WHERE id = $$1 AND removed_at IS NULL AND file_key IS NOT NULL", [t(id)])?)
+    let .Some(there) = key else { fail Refusal { status: 404, why: "That video isn't ready." } }
+    let bucket = film_bucket(config)?
+    see(bucket.link("GET", bucket.unprefixed(there), 3600, .None))
+}
+
+priv fn need_lead(piece: str, leads: Vec<str>) fails { Refusal } {
+    if !leads.contains(piece) { fail Refusal { status: 403, why: "Only that piece's leaders and admins can change its videos." } }
+}
+
+/// Where the Scala app would put it.
+priv fn recording_key(id: str) -> str { "dance/videos/${std.text.ascii_lower_str(id)}/original" }
+
+/// Step 1 of adding one: where to send it. A big one can take most of an hour.
+fn video_ticket(config: Config, n: dance.NewVideo, leads: Vec<str>) -> http.Response needs { std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if n.problem() is .Some(why) { fail asks(why) }
+    need_lead(n.piece, leads)?
+    let bucket = film_bucket(config)?
+    let id = fresh_id("dance-video")?
+    http.Response.json(200, Ticket { id, url: bucket.link("PUT", recording_key(id), 3600, .Some(Upload { kind: n.kind.clone(), size: n.size })) })
+}
+
+/// Step 2: it's there, so it waits its turn to be made. Saying so twice adds it once.
+fn add_video(config: Config, raw: str, n: dance.NewVideo, leads: Vec<str>, me: str) needs { Db, http.Client, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if !is_uuid(raw) { fail no_such("video") }
+    if n.problem() is .Some(why) { fail asks(why) }
+    need_lead(n.piece, leads)?
+    let bucket = film_bucket(config)?
+    let id = std.text.ascii_lower_str(raw)
+    if !bucket.has(recording_key(id)) { fail asks("The video didn't arrive. Try again.") }
+    let w = n.words()
+    let _ = Db.query("dance-video-add", """
+        INSERT INTO dance.videos (id, piece, title, original_key, state, added_by, position)
+        VALUES ($$1, $$2, $$3, $$4, 'processing', $$5, (SELECT COALESCE(max(position), 0) + 1 FROM dance.videos)) ON CONFLICT (id) DO NOTHING
+        """, [t(id), t(w.piece), t(w.title), t("${bucket.prefix}${recording_key(id)}"), t(me)])?
+}
+
+/// Refuses someone who doesn't lead the piece that video is for.
+priv fn their_video(id: str, leads: Vec<str>) needs { Db } fails { DbFailed, Refusal } {
+    let .Some(piece) = first_of(Db.query("dance-video-piece", "SELECT piece FROM dance.videos WHERE id = $$1 AND removed_at IS NULL", [t(id)])?) else { fail no_such("video") }
+    need_lead(piece, leads)?
+}
+
+fn reword_video(id: str, w: dance.VideoWords, leads: Vec<str>) needs { Db } fails { DbFailed, Refusal } {
+    if w.problem() is .Some(why) { fail asks(why) }
+    their_video(id, leads)?
+    need_lead(w.piece, leads)?
+    let _ = Db.query("dance-video-edit", "UPDATE dance.videos SET piece = $$2, title = $$3, updated_at = now() WHERE id = $$1 AND removed_at IS NULL", [t(id), t(w.piece), t(w.title.trim())])?
+}
+
+/// The two trade places. Equal positions, which older ones may have, are told apart first.
+fn swap_videos(id: str, other: str, leads: Vec<str>) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    their_video(id, leads)?
+    all_or_nothing("dance-video-move", || {
+        let _ = Db.query("dance-video-count", """
+            UPDATE dance.videos SET position = ordered.n FROM (SELECT id, row_number() OVER (ORDER BY position, created_at) AS n FROM dance.videos) AS ordered
+            WHERE videos.id = ordered.id AND videos.position <> ordered.n
+            """, [])?
+        let moved = Db.query("dance-video-swap", """
+            UPDATE dance.videos SET position = other.position FROM dance.videos AS other
+            WHERE (videos.id, other.id) IN (($$1, $$2), ($$2, $$1)) AND videos.removed_at IS NULL AND other.removed_at IS NULL
+            """, [t(id), t(other)])?
+        if moved.rows_affected != 2 { fail no_such("video") }
+    })?
+}

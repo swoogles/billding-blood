@@ -164,6 +164,10 @@ test "the bucket is optional, but not half set up" {
     let all: Vec<Option<str>> = [.Some("k"), .Some("s"), .Some("https://fly.storage.tigris.dev"), .Some("auto"), .Some("b")]
     assert (try parse_bucket(all, "")).ok() is .Some(.Some(b)) && b.host == "fly.storage.tigris.dev"
     assert (try parse_bucket([.None, .None, .None, .None, .None], "")).ok() is .Some(.None)
+    assert (try parse_bucket(all, "local/")).ok() is .Some(.Some(b)) && b.unprefixed("local/a/b") == "a/b" && b.unprefixed("a/b") == "a/b"
+    all[2] = .Some("http://1:99")
+    assert (try parse_bucket(all, "local/")).is_ok() && (try parse_bucket(all, "")).is_err()
+    all[2] = .Some("https://fly.storage.tigris.dev")
     all[4] = .None
     assert (try parse_bucket(all, "")) is .Err(e) && e.why.contains("BUCKET_NAME")
 }

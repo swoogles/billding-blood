@@ -1,0 +1,72 @@
+/// The recordings leaders add to learn from. Pages send them straight to the bucket, and the Scala app's server puts each
+/// piece's own song over them.
+namespace dance
+
+/// As the Scala app has it. Phones record big files, and what dancers watch is made far smaller.
+pub const MAX_VIDEO: u64 = 2_000_000_000
+pub const MAX_VIDEO_TITLE: u64 = 200
+
+/// One still being made can't be watched yet, and one that couldn't be made is only for its leaders to know about. So is
+/// `note`, on how the making went.
+@derive(std.Json)
+pub struct Video {
+    pub id: str,
+    pub piece: str,
+    pub title: str,
+    pub ready: bool = false,
+    pub failed: bool = false,
+    pub note: str = "",
+}
+
+/// A recording a page is sending. `name` is its file's, and is the title when there's none.
+@derive(std.Json)
+pub struct NewVideo {
+    pub piece: str,
+    pub title: str = "",
+    pub name: str = "",
+    pub kind: str,
+    pub size: u64,
+}
+
+/// What a leader says a video is.
+@derive(std.Json)
+pub struct VideoWords {
+    pub piece: str,
+    pub title: str,
+}
+
+pub fn NewVideo.words(n: NewVideo) -> VideoWords {
+    let title = if n.title.trim().is_empty() { title_from(n.name) } else { n.title.trim().clone() }
+    VideoWords { piece: n.piece.clone(), title }
+}
+
+/// Why it can't be taken, if it can't.
+pub fn NewVideo.problem(n: NewVideo) -> Option<str> {
+    if n.size == 0 { return .Some("That file is empty.") }
+    if n.size > MAX_VIDEO { return .Some("A video can be at most 2 GB.") }
+    // Some browsers don't know every camera's kind.
+    if !(n.kind.starts_with("video/") || n.kind == "application/octet-stream") || n.kind.len() > 60 || n.kind.contains("\n") { return .Some("That doesn't look like a video.") }
+    n.words().problem()
+}
+
+pub fn VideoWords.problem(w: VideoWords) -> Option<str> {
+    if piece(w.piece).is_none() { return .Some("Choose a piece.") }
+    if w.title.trim().is_empty() { return .Some("A video needs a title.") }
+    if txt.count_chars(w.title.trim()) > MAX_VIDEO_TITLE { return .Some("A title is at most $MAX_VIDEO_TITLE characters.") }
+    .None
+}
+
+/// "walk-on_take2.MOV" is "walk on take2".
+pub fn title_from(name: str) -> str {
+    let end = name.len()
+    for i in 1..name.len() { if name.byte(i) == '.' { end = i } }
+    let words = name[0..end].clone().replace("_", " ").replace("-", " ")
+    txt.first_chars(txt.squished(words), MAX_VIDEO_TITLE)
+}
+
+/// The videos for someone in `chosen`, or all of them when that's no piece.
+pub fn View.videos_for(v: View, chosen: Vec<str>) -> Vec<Video> {
+    let out: Vec<Video> = []
+    for one in v.videos { if chosen.is_empty() || chosen.contains(one.piece) || v.leads.contains(one.piece) { out.push(one.clone()) } }
+    out
+}

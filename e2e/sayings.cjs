@@ -87,10 +87,8 @@ run(async person => {
   check("another member can't delete it", (await dee.api('DELETE', `/api/families/${family}/entries/${moon}`)).status() === 403)
   check("someone else can't see the family", (await nobody.api('PUT', `/api/families/${family}`, { name: 'Mine' })).status() === 404 && !(await (await nobody.api('GET', `/api/view/${family}`)).text()).includes('moon'))
 
-  // Photos, in the real bucket under local/, when its settings are here.
-  const bucket = !!process.env.BUCKET_NAME
-  if (!bucket) console.log('skip photos: no bucket settings')
-  else {
+  // Photos, in the harness's bucket, or the real one under local/ when its settings are here.
+  {
     const picture = { name: 'moon.png', mimeType: 'image/png', buffer: await p.screenshot() }
     await p.goto(p.site + '/')
     await until('home again', has(p, 'Write one down'))

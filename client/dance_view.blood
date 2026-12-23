@@ -35,7 +35,7 @@ priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
         }
     }
     let videos = m.dance.view.videos_for(p.pieces).len()
-    if videos > 0 { rows.push(.Pick { label: "Videos", after: "  ($videos)", detail: "", chosen: false, msg: .Dance(.Videos), beside: .None }) }
+    if videos > 0 || m.can_film() { rows.push(.Pick { label: "Videos", after: if videos > 0 { "  ($videos)" } else { "" }, detail: "", chosen: false, msg: .Dance(.Videos), beside: .None }) }
     rows.push(.Heading("To-dos"))
     m.dance.shown = m.dance.view.todos_for(p.pieces)
     for i in 0..m.dance.shown.len() {
@@ -112,11 +112,16 @@ priv fn piece_rows(m: Model) -> Vec<kit.Row<Msg>> {
     rows
 }
 
+priv fn Model.can_film(m: Model) -> bool { m.is_dancer() && m.dance.view.films && !m.dance.view.leads.is_empty() }
+
 priv fn video_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap]
+    if m.can_film() { rows.push(.Press(dance_button("film", "Add a video", .Film, .Plain))) }
     let all = m.dance.view.videos_for(m.dance.view.prefs.pieces)
     for i in 0..all.len() {
-        rows.push(.Pick { label: all[i].title.clone(), after: "", detail: txt.dotted([dance.piece_name(all[i].piece), if all[i].ready { "" } else { "Still being made" }]), chosen: false, msg: .Dance(.Watch(i)), beside: .None })
+        let going = if all[i].failed || all[i].ready { all[i].note.clone() } else { "Still being made" }
+        rows.push(.Pick { label: all[i].title.clone(), after: "", detail: txt.dotted([dance.piece_name(all[i].piece), move going]), chosen: false, msg: .Dance(.Watch(i)),
+            beside: if m.is_dancer() && m.dance.view.leads.contains(all[i].piece) { .Some(dance_button("retitle", "Edit", .Retitle(i), .Quiet)) } else { .None } })
     }
     if all.is_empty() { rows.push(.Note("No videos yet.")) }
     rows
@@ -125,7 +130,7 @@ priv fn video_rows(m: Model) -> Vec<kit.Row<Msg>> {
 priv fn leader_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap]
     let .Some(b) = m.dance.board else { rows.push(.Note("Loading…")); return rows }
-    m.say_note(mut rows, "Leaders post a piece's to-dos and change its music. Admins, and people let into this app, lead every piece.")
+    m.say_note(mut rows, "Leaders post a piece's to-dos and videos and change its music. Admins, and people let into this app, lead every piece.")
     let all = dance.pieces()
     for p in 0..all.len() {
         rows.push(.Heading(all[p].name.clone()))

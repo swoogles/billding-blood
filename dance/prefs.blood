@@ -32,15 +32,6 @@ pub struct Todo {
     pub piece: Option<str> = .None,
 }
 
-/// A recording to learn from. One still being made can't be watched yet.
-@derive(std.Json)
-pub struct Video {
-    pub id: str,
-    pub piece: str,
-    pub title: str,
-    pub ready: bool = false,
-}
-
 /// `leads` are the pieces the person asking may post for, and `google` the calendars Google can follow.
 @derive(std.Json)
 pub struct View {
@@ -52,6 +43,8 @@ pub struct View {
     pub google: Vec<GoogleCopy> = [],
     /// Whether they may choose who leads.
     pub admin: bool = false,
+    /// Whether videos can be added here.
+    pub films: bool = false,
 }
 
 /// What a to-do says and who it's for.
@@ -130,13 +123,6 @@ pub fn Prefs.as_changes(p: Prefs, theirs: Prefs) -> Vec<Change> {
         out.push(Change { kind: "own", id: t.id.clone(), text: t.text.clone(), piece: t.piece.clone() })
         if t.done { out.push(Change { kind: "own-tick", id: t.id.clone(), on: true }) }
     }
-    out
-}
-
-/// The videos for someone in `chosen`, or all of them when that's no piece.
-pub fn View.videos_for(v: View, chosen: Vec<str>) -> Vec<Video> {
-    let out: Vec<Video> = []
-    for one in v.videos { if chosen.is_empty() || chosen.contains(one.piece) || v.leads.contains(one.piece) { out.push(one.clone()) } }
     out
 }
 

@@ -19,6 +19,7 @@ priv const WIDEST: f32 = 720.0
 /// - follow (the calendar feed at `path` here, in the device's own calendar)
 /// - call (the phone number in `path`), file (send the one a form had, `body`, to `path`)
 /// - awake (keep the screen on when `method` is "on")
+/// - straight (send the file a form had, whose name is `body`, to where it's kept; `again` is what to say about it)
 /// - sound and song (see sound.blood)
 /// - listen (hear about changes at `path`), news (say `body` for a few seconds), soon (say to look again shortly)
 /// - anything else, which the app's own script in web/apps carries out
@@ -61,13 +62,14 @@ pub struct Form {
     pub fields: Vec<Field>,
     pub ok: str,
     pub about: str = "",
-    /// Another thing to do instead, if any.
+    /// Another thing to do instead, if any. It's red, as removing something is, unless it's `mild`.
     pub extra: str = "",
+    pub mild: bool = false,
     /// Whether `ok` can't be undone.
     pub danger: bool = false,
 }
 
-/// `kind` is text, note, long, number, date (as 2026-12-22), time (as 09:30), phone, choice, some (any of `choices`, with ", " between them), photos, pages (photos or PDFs), pdf or sound. A text
+/// `kind` is text, note, long, number, date (as 2026-12-22), time (as 09:30), phone, choice, some (any of `choices`, with ", " between them), photos, pages (photos or PDFs), pdf, video or sound. A text
 /// field's `choices` are offered as it's typed. Files come back as a name for [[Page.send_photos]],
 /// [[Page.send_to_read]], [[Page.send_file]] or [[Page.send_sound]], or "" for none.
 @derive(std.Json)
@@ -333,6 +335,13 @@ pub fn Page.send_to_read(mut p: Page, key: str, path: str, pages: str, most: u64
 /// [[Answer]] `key` for how it went. `most` is how many bytes it may have.
 pub fn Page.send_file(mut p: Page, key: str, path: str, file: str, most: u64) {
     p.ask(Request { op: "file", key: key.clone(), path: path.clone(), method: "$most", body: file.clone() })
+}
+
+/// Sends the file a form had straight to where it's kept, so it can be far bigger than the server could carry: see
+/// sendStraight in web/files.js for what the server is asked, and [[Answer]] `key` for how it went. `about` is JSON
+/// that goes along each time, and `most` is how many bytes it may have. It takes as long as it takes, and the page says how far it is.
+pub fn Page.send_straight(mut p: Page, key: str, path: str, file: str, about: str, most: u64) {
+    p.ask(Request { op: "straight", key: key.clone(), path: path.clone(), method: "$most", body: file.clone(), again: about.clone() })
 }
 
 /// Has the device's own calendar follow the feed at `path` on this site.

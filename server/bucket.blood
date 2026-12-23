@@ -12,6 +12,8 @@ pub struct Bucket {
     pub name: str,
     /// Comes before every key, so trying things on a laptop stays apart from the real files.
     pub prefix: str = "",
+    /// Without TLS, which only a test's own bucket is.
+    pub open: bool = false,
 }
 
 /// What a page is about to send, which its link is good for and nothing else.
@@ -36,8 +38,9 @@ pub fn parse_bucket(values: Vec<Option<str>>, prefix: str) -> Option<Bucket> fai
     for i in 0..names.len() { if values[i] is .Some(v) { had.push(v.clone()) } else { missing.push(names[i].clone()) } }
     if had.is_empty() { return .None }
     if !missing.is_empty() { fail BadConfig { why: "the bucket is half set up: missing ${std.text.join(missing, ", ")}" } }
-    if !had[2].starts_with("https://") { fail BadConfig { why: "AWS_ENDPOINT_URL_S3 must be an https:// URL" } }
-    .Some(Bucket { key: had[0].clone(), secret: had[1].clone(), host: had[2].replace("https://", "").replace("/", ""), zone: had[3].clone(), name: had[4].clone(), prefix: prefix.clone() })
+    let open = !prefix.is_empty() && had[2].starts_with("http://")
+    if !open && !had[2].starts_with("https://") { fail BadConfig { why: "AWS_ENDPOINT_URL_S3 must be an https:// URL" } }
+    .Some(Bucket { key: had[0].clone(), secret: had[1].clone(), host: had[2].replace("https://", "").replace("http://", "").replace("/", ""), zone: had[3].clone(), name: had[4].clone(), prefix: prefix.clone(), open })
 }
 
 /// A link that does `method` on `key` for `seconds` from `at`. With `up`, it takes only that. AWS Signature V4.
@@ -54,8 +57,11 @@ pub fn Bucket.link_at(b: Bucket, at: std.time.Timestamp, method: str, key: str, 
     let to_sign = "AWS4-HMAC-SHA256\n$now\n$scope\n${hex(std.crypto.sha256(asked))}"
     let k = std.crypto.hmac_sha256("AWS4${b.secret}", day)
     for part in [b.zone.clone(), "s3", "aws4_request"] { k = std.crypto.hmac_sha256(k, part) }
-    "https://$host$path?$query&X-Amz-Signature=${hex(std.crypto.hmac_sha256(k, to_sign))}"
+    "${if b.open { "http" } else { "https" }}://$host$path?$query&X-Amz-Signature=${hex(std.crypto.hmac_sha256(k, to_sign))}"
 }
+
+/// A key as the Scala apps keep it, which is with the prefix, as every other function here takes it.
+pub fn Bucket.unprefixed(b: Bucket, key: str) -> str { if key.starts_with(b.prefix) { key[b.prefix.len()..key.len()].clone() } else { key.clone() } }
 
 priv fn hex(bytes: [u8]) -> str {
     let out: Vec<u8> = []

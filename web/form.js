@@ -68,7 +68,7 @@ export function forms(filled) {
     return set
   }
 
-  // `kind` is text, note, long, number, date, time, phone, choice, some, photos, pages, pdf or sound.
+  // `kind` is text, note, long, number, date, time, phone, choice, some, photos, pages, pdf, video or sound.
   function field({ label, value, kind, choices, hint }, i) {
     if (kind === 'some') return some(label, value, choices)
     const row = document.createElement('label')
@@ -82,6 +82,7 @@ export function forms(filled) {
     if (kind === 'pdf') { input.type = 'file'; input.accept = 'application/pdf,.pdf'; input.required = true }
     if (kind === 'photos') { input.type = 'file'; input.accept = 'image/*'; input.multiple = true }
     if (kind === 'pages') { input.type = 'file'; input.accept = 'image/*,application/pdf'; input.multiple = true; input.required = true }
+    if (kind === 'video') { input.type = 'file'; input.accept = 'video/*'; input.required = true }
     if (kind === 'sound') { input.type = 'file'; input.accept = 'audio/*,.mp3,.m4a'; input.required = true }
     if (kind === 'phone') { input.type = 'tel'; input.maxLength = 32 }
     if (kind === 'number') { input.inputMode = 'numeric'; input.maxLength = 3 }
@@ -122,6 +123,7 @@ export function forms(filled) {
       part('[value=cancel]').autofocus = !!form.danger
       part('[value=extra]').textContent = form.extra
       part('[value=extra]').hidden = !form.extra
+      part('[value=extra]').classList.toggle('mild', !!form.mild)
       dialog.returnValue = ''
       dialog.showModal()
     },

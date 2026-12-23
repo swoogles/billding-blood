@@ -1,5 +1,5 @@
 // Move the Butte in a browser: the countdown and schedule with no one signed in, picks that follow a person, leaders' to-dos, and no signal.
-const { run, down, up, sql, check, until, tree, tap, status, shot, ready, serverErrors, LONG } = require('./harness.cjs')
+const { held, hold, nap, reach, run, down, up, sql, check, until, tree, tap, status, shot, ready, serverErrors, LONG } = require('./harness.cjs')
 
 const n = String(Date.now()).slice(-6), at = `${n}.example.com`, ANA = `ana@${at}`, LEE = `lee@${at}`, OLD = `old@${at}`
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
@@ -16,7 +16,7 @@ const add = async (p, text, whose) => {
 }
 
 // Before as well as after: what a failed run leaves would push this one's off the screen.
-const tidy = () => sql(`DELETE FROM dance.todos WHERE added_by = 'test' OR added_by LIKE '%@%.example.com'; DELETE FROM dance.videos WHERE added_by = 'test';
+const tidy = () => sql(`DELETE FROM dance.todos WHERE added_by = 'test' OR added_by LIKE '%@%.example.com'; DELETE FROM dance.videos WHERE added_by = 'test' OR added_by LIKE '%@%.example.com';
   DELETE FROM dance.piece_leaders WHERE email LIKE '%@%.example.com'; DELETE FROM dance.people WHERE email LIKE '%@%.example.com'; DELETE FROM dance.dancers_seen WHERE email LIKE '%@%.example.com'`)
 
 run(async person => {
@@ -80,7 +80,7 @@ run(async person => {
   await until('the videos for their piece', has(p, `Walk on ${n}`, `Lifts ${n}`, 'Still being made'))
   check('and no others', !(await tree(p)).includes(`Spins ${n}`))
   const film = id => p.context().request.get(`${p.site}/api/dance/videos/${id}/file`, { maxRedirects: 0 }).then(r => r.status())
-  check('one opens where the bucket is known', await film(`${n}-v`) === (process.env.BUCKET_NAME ? 303 : 503), await film(`${n}-v`))
+  check('one opens', await film(`${n}-v`) === 303, await film(`${n}-v`))
   check("and one that isn't made doesn't", await film(`${n}-w`) === 404)
   await p.goBack()
   await tap(p, `Bios ${n}`)
@@ -138,6 +138,55 @@ run(async person => {
   await admin.click('dialog [value=ok]')
   await until('and picks another from who has been here', () => sql(`SELECT piece || ' ' || added_by FROM dance.piece_leaders WHERE email = '${ANA}'`) === 'uprising admin@example.com')
   await until('on screen', has(admin, ANA))
+  // Leaders add videos.
+  check('a dancer without a piece to lead is offered no way to add one', !(await tree(old)).includes('Add a video') && (await old.api('POST', '/api/dance/videos', { piece: 'uprising', title: 'x', kind: 'video/mp4', size: 5 })).status() === 403)
+  await reach(lee, 'Videos')
+  await until('a leader has their videos', has(lee, 'Add a video', `Walk on ${n}`))
+  await shot(lee, 'dance-videos')
+  await tap(lee, 'Add a video')
+  await nap(process.env.SHOTS ? 400 : 0)
+  await shot(lee, 'dance-video-new')
+  hold.slow = 700
+  hold.refuse = 1
+  await lee.setInputFiles('dialog input[type=file]', { name: `turns-from_${n}.MOV`, mimeType: 'video/quicktime', buffer: Buffer.alloc(3_000_000, 7) })
+  await lee.click('dialog [value=ok]')
+  await until('it says how much has gone', async () => /Sending… \d+%\. Keep this page open/.test(await lee.innerText('#progress')))
+  await shot(lee, 'dance-video-sending')
+  // The page's clock stands still here, and it waits a moment after being cut off.
+  await lee.clock.runFor(5000)
+  const added = () => sql(`SELECT id || '|' || piece || '|' || state || '|' || added_by || '|' || original_key || '|' || (position = (SELECT max(position) FROM dance.videos)) FROM dance.videos WHERE title = 'turns from ${n}'`).split('|')
+  await until('and gets there though it was cut off, to wait its turn', () => added().slice(1, 4).join() === `uprising,processing,${LEE}` && added()[5] === 'true', LONG)
+  hold.slow = 0
+  const [id, , , , key] = added()
+  check("where the Scala app's server looks", key === `local/dance/videos/${id}/original`, key)
+  if (!process.env.BUCKET_NAME) check('all of it', held.get(`local/dance/videos/${id}/original`)?.bytes.length === 3_000_000)
+  await until('on screen as being made', has(lee, `turns from ${n}`))
+  sql(`UPDATE dance.videos SET state = 'ready', file_key = original_key, note = 'Heard ${n}' WHERE id = '${id}'`)
+  await lee.clock.runFor(16_000)
+  await until('and then made, without looking again', has(lee, `Heard ${n}`), LONG)
+  check('it plays', await lee.context().request.get(`${lee.site}/api/dance/videos/${id}/file`).then(async r => r.status() === 200 && (await r.body()).length === 3_000_000))
+  await lee.evaluate(t => [...document.querySelectorAll('#access [role=button], #access button')].filter(e => (e.getAttribute('aria-label') ?? e.textContent).includes(t)).at(-1).click(), 'Edit')
+  await lee.waitForSelector('dialog[open] select')
+  check('its own form', await lee.inputValue('dialog input') === `turns from ${n}`, await lee.inputValue('dialog input'))
+  await nap(process.env.SHOTS ? 400 : 0)
+  await shot(lee, 'dance-video-edit')
+  await lee.fill('dialog input', `Turns ${n}`)
+  await lee.click('dialog [value=ok]')
+  await until('a new title', () => sql(`SELECT title FROM dance.videos WHERE id = '${id}'`) === `Turns ${n}`)
+  await until('on screen too', has(lee, `Turns ${n}`))
+  const order = () => sql(`SELECT string_agg(id, ',' ORDER BY position, created_at) FROM dance.videos WHERE id IN ('${id}', '${n}-x')`)
+  await lee.evaluate(t => [...document.querySelectorAll('#access [role=button], #access button')].filter(e => (e.getAttribute('aria-label') ?? e.textContent).includes(t)).at(-1).click(), 'Edit')
+  await lee.click('dialog [value=extra]')
+  await until('and a place further up', () => order() === `${id},${n}-x`)
+  const film2 = { piece: 'uprising', title: 'x', kind: 'video/mp4', size: 5 }, none = '00000000-0000-4000-8000-000000000000'
+  check("not for a piece they don't lead", (await lee.api('POST', '/api/dance/videos', { ...film2, piece: 'roller-disco' })).status() === 403 && (await lee.api('POST', `/api/dance/videos/${n}-x`, { piece: 'uprising', title: 'x' })).status() === 403 &&
+    (await lee.api('POST', `/api/dance/videos/${id}`, { piece: 'roller-disco', title: 'x' })).status() === 403 && (await lee.api('POST', `/api/dance/videos/${n}-x/swap/${id}`)).status() === 403)
+  check("nor one that isn't a video, or is too big", (await lee.api('POST', '/api/dance/videos', { ...film2, kind: 'text/html' })).status() === 400 && (await lee.api('POST', '/api/dance/videos', { ...film2, size: 2_000_000_001 })).status() === 400)
+  check("nor one that didn't arrive", (await lee.api('PUT', `/api/dance/videos/${none}`, film2)).status() === 400)
+  check('saying so twice adds it once', (await lee.api('PUT', `/api/dance/videos/${id}`, { ...film2, title: 'Again' })).status() === 200 && sql(`SELECT title FROM dance.videos WHERE id = '${id}'`) === `Turns ${n}`)
+  sql(`UPDATE dance.videos SET state = 'failed', file_key = NULL WHERE id = '${n}-w'`)
+  const seen = async who => (await (await who.api('GET', '/api/dance')).json()).videos.some(v => v.id === `${n}-w`)
+  check('one that failed is only for its leaders to know', await seen(lee) && !await seen(old))
   check('who can then post', (await p.api('PUT', `/api/dance/todos/${n}-d`, { text: `Posted ${n}`, piece: 'uprising' })).status() === 200)
   await tap(admin, 'Remove')
   await until('and one stops', () => sql(`SELECT count(*) FROM dance.piece_leaders WHERE email LIKE '%@${at}'`) === '1')
