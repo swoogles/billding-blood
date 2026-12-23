@@ -12,6 +12,12 @@ for (const f of fs.readdirSync('web/vendor')) if (/\.(js|wgsl)$/.test(f)) fs.cop
 fs.cpSync('web/plays', `${dist}/plays`, { recursive: true })
 fs.copyFileSync('out/client.wasm', `${dist}/surface.wasm`)
 
+// The colors, from the one place they're written.
+const colors = Object.fromEntries([...fs.readFileSync('kit/theme.blood', 'utf8').matchAll(/^pub const (\w+): u32 = 0x(\w{6})$/gm)].map(([, name, rgb]) => [name.toLowerCase(), `#${rgb.toLowerCase()}`]))
+const used = [...fs.readdirSync('web').filter(f => f.endsWith('.css')).map(f => fs.readFileSync(`web/${f}`, 'utf8')).join().matchAll(/var\(--(\w+)\)/g)]
+for (const [, name] of used) if (!colors[name]) throw Error(`kit/theme.blood has no color for --${name}`)
+fs.writeFileSync(`${dist}/theme.css`, `:root { ${Object.entries(colors).map(([k, v]) => `--${k}: ${v}`).join('; ')} }\n`)
+
 const list = dir => fs.readdirSync(`${dist}/${dir}`, { withFileTypes: true }).filter(f => f.isFile()).map(f => f.name).sort()
 const shared = list('.').map(f => [`/${f}`, `${dist}/${f}`])
 const html = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
@@ -19,7 +25,7 @@ const json = s => JSON.stringify(s).slice(1, -1)
 
 for (const app of fs.readdirSync('web/apps')) {
   const from = `web/apps/${app}`, to = `${dist}/${app}`
-  const about = JSON.parse(fs.readFileSync(`${from}/app.json`, 'utf8'))
+  const about = { ...colors, ...JSON.parse(fs.readFileSync(`${from}/app.json`, 'utf8')) }
   const fill = (file, escape) => fs.readFileSync(`web/${file}`, 'utf8').replace(/\{\{(\w+)\}\}/g, (_, k) => {
     if (typeof about[k] !== 'string') throw Error(`${from}/app.json has no ${k}`)
     return escape(about[k])

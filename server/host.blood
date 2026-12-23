@@ -65,7 +65,7 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
         let site = site_of(hostname, config.base_domain)
         if route == LIST_LIVE && site == .App("list") { return live(config, meta, req, "list") }
         .Reply(match site {
-            .Auth => auth_app(config, req, route),
+            .Auth => auth_app(config, assets, req, route),
             .App(name) => app_at(config, assets, req, route, name),
             .Www => http.Response.status(302).with_header("Location", home_url(config)),
             .Unknown => {
@@ -76,12 +76,14 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
     }
 }
 
-priv fn auth_app(config: Config, req: http.Request, route: u32) -> http.Response
+priv fn auth_app(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response
     needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
     let first = req.param(0) ?? ""
-    if route == PAGE { auth_home(config, req) }
+    // Only what its pages look like: the apps' own files aren't for here.
+    if route == FILE && (first == "theme.css" || first == "plain.css") { assets.answer("auth", "/$first", (req.header("Accept-Encoding") ?? "").contains("gzip")) }
+    else if route == PAGE { auth_home(config, req) }
     else if route == LOGIN { login(config, req) }
     else if route == PROVIDER_START { begin_provider(config, req, first) }
     else if route == PROVIDER_CALLBACK { finish_provider(config, req, first) }

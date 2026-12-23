@@ -52,6 +52,7 @@ async function run(test) {
       p.on('pageerror', e => { p.log.push('PAGEERROR ' + e); check('no page errors', false, String(e)) })
       if (email) {
         await p.goto(`${site}/auth/signin?return=${encodeURIComponent(at)}`)
+        await shot(p, 'sign-in')
         await p.fill('input[type=email]', email)
         await p.click('form button')
         await p.waitForURL(u => u.host.startsWith(host))

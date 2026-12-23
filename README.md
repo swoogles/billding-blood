@@ -6,7 +6,7 @@ https://lines.blood.billdingsoftware.com and https://list.family.blood.billdings
 
 Shared by every app:
 
-- `kit/`: what every browser app is made of. `theme.blood` (colors, letters), `parts.blood` (the components),
+- `kit/`: what every browser app is made of. `theme.blood` (letters, and the only place colors are written), `parts.blood` (the components),
   `page.blood` (forms, the box for adding things, the address, the device, who is signed in), `sync.blood` (changes
   waiting to be sent), `text.blood` (wrapping and fitting)
 - `txt/`: text helpers for the server and the browser

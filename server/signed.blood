@@ -130,17 +130,11 @@ pub fn page(status: u16, content: str) -> http.Response {
     let html = """
         <!doctype html><html lang="en"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in</title>
-        <style>
-        body { margin: 0; background: #f7f5f0; color: #26232e; font: 16px/1.5 system-ui, sans-serif }
-        main { max-width: 360px; margin: 0 auto; padding: 48px 20px }
-        h1 { font-size: 28px; margin: 0 0 8px }
-        a.go, button { box-sizing: border-box; display: block; width: 100%; margin: 12px 0; padding: 12px; font: 500 16px system-ui; text-align: center; text-decoration: none; background: #3b3366; color: #fff; border: 0; border-radius: 10px }
-        input { box-sizing: border-box; width: 100%; padding: 12px; font: 16px system-ui; border: 1px solid #8a8494; border-radius: 10px }
-        a { color: #3b3366 } .bad { color: #a3302b }
-        </style></head><body><main>$content</main></body></html>
+        <link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/plain.css">
+        </head><body><main>$content</main></body></html>
         """
     http.Response.text(status, html)
         .with_content_type("text/html; charset=utf-8")
         .with_header("Cache-Control", "no-store")
-        .with_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+        .with_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'")
 }

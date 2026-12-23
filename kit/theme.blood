@@ -1,4 +1,5 @@
-/// How every app looks: colors, letters and the shapes of things. web/page.css has the same colors.
+/// How every app looks: colors, letters and the shapes of things. The colors are written only here:
+/// tools/site.mjs makes /theme.css from them for the page around an app and for the sign-in pages.
 namespace kit
 
 pub const PAPER: u32 = 0xF7F5F0

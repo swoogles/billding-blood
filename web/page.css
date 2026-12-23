@@ -1,5 +1,4 @@
-/* What the page around every app looks like. The canvas has the same colors in kit/theme.blood. */
-:root { --paper: #f7f5f0; --card: #fff; --edge: #d8d3c6; --ink: #26232e; --soft: #6b6675; --purple: #3b3366; --red: #a3302b }
+/* What the page around every app looks like. The colors are in /theme.css, made from kit/theme.blood. */
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper); color: var(--ink); font: 16px system-ui, sans-serif; overscroll-behavior: none }
 body { display: flex; flex-direction: column }
 [hidden] { display: none !important }
