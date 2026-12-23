@@ -12,9 +12,16 @@ const DANCE_CUES: u32 = 706
 const DANCE_SONG_PART: u32 = 707
 const DANCE_SONG_DONE: u32 = 708
 const DANCE_STAGE: u32 = 709
+// 710 and 711 are in dance_calendar.blood.
+const DANCE_LEADERS: u32 = 712
+const DANCE_LEADING: u32 = 713
 
 pub fn dance_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/dance", DANCE_VIEW)?
+    b.add(.Get, "/calendar/{file}", DANCE_DATE)?
+    b.add(.Get, "/calendar/feeds/{file}", DANCE_FEED)?
+    work(mut b, .Get, "/api/dance/leaders", DANCE_LEADERS)?
+    work(mut b, .Post, "/api/dance/leaders", DANCE_LEADING)?
     work(mut b, .Get, "/api/dance/stage/{piece}", DANCE_STAGE)?
     work(mut b, .Post, "/api/dance/changes", DANCE_CHANGE)?
     work(mut b, .Put, "/api/dance/todos/{id}", DANCE_POST)?
@@ -30,6 +37,11 @@ pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> 
     let me = canonical_email(who)
     if route == DANCE_VIDEO { return video_file(config, req.param(0) ?? "")? }
     if route == DANCE_SONG { return song_piece(req)? }
+    if route == DANCE_LEADERS || route == DANCE_LEADING {
+        if !config.is_admin(who) { fail Refusal { status: 403, why: "Only admins can choose who leads." } }
+        if route == DANCE_LEADING { change_leader(sent<dance.Leading>(req)?, me)? }
+        return http.Response.json(200, leader_board()?).with_header("Cache-Control", "private, no-store")
+    }
     if route == DANCE_CHANGE {
         let c = sent<dance.Change>(req)?
         all_or_nothing("dance-change", || { change_prefs(me, c)? })?
@@ -55,12 +67,12 @@ pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> 
         if route == DANCE_CUES { save_cues(piece, sent<dance.CueSheet>(req)?, me)? }
         else { finish_song(piece, req.param(1) ?? "", sent<dance.Upload>(req)?, me)? }
     } else if route == DANCE_VIEW {
-        // So an admin can pick a leader from a list, in the Scala app.
+        // So an admin can pick a leader from a list.
         let _ = Db.query("dance-seen", """
             INSERT INTO dance.dancers_seen AS s (email) VALUES ($$1) ON CONFLICT (email) DO UPDATE SET last_seen = now() WHERE s.last_seen < now() - interval '1 hour'
             """, [t(me)])?
     }
-    http.Response.json(200, dance.View { prefs: prefs_of(me, "")?, todos: dance_todos()?, videos: dance_videos()?, music: dance_music()?, leads })
+    http.Response.json(200, dance.View { prefs: prefs_of(me, "")?, todos: dance_todos()?, videos: dance_videos()?, music: dance_music()?, leads, google: google_copies(), admin: config.is_admin(who) })
 }
 
 /// Admins and people given the app lead every piece. Others lead those an admin made them leader of.

@@ -48,6 +48,7 @@ priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
         rows.push(m.page.check_row(p.own[i].text, dance.piece_name(p.own[i].piece ?? ""), p.own[i].done, .Dance(.OwnTick(i)), .Some(dance_button("reword", "Edit", .OwnReword(i), .Quiet))))
     }
     if m.dance.shown.is_empty() && p.own.is_empty() { rows.push(.Note("Nothing to do yet.")) }
+    if m.dance.view.admin { rows.push(kit.pick("Who leads each piece", .Dance(.Leaders))) }
     if m.page.stage == .SignedOut {
         rows.push(.Gap)
         m.say_note(mut rows, "Sign in for the rehearsal music, the videos and your leaders' to-dos, and to keep your pieces and to-dos on all your devices.")
@@ -73,7 +74,7 @@ fn dance_actions(m: Model) -> Vec<kit.Button<Msg>> {
 priv fn event_card(m: Model, all: Vec<dance.Event>, i: u64, now: dance.Now) -> kit.Row<Msg> {
     let e = all[i]
     let text = "${e.title}\n${e.place().name}${if e.note.is_empty() { "" } else { "\n${e.note}" }}"
-    m.page.card_row(txt.dotted([e.when(), e.hours()]), text, e.away(now), [dance_button("map", "Map", .Map(i), .Quiet)])
+    m.page.card_row(txt.dotted([e.when(), e.hours()]), text, e.away(now), if e.has_begun(now) { [dance_button("map", "Map", .Map(i), .Quiet)] } else { [dance_button("save", "Add to calendar", .Save(i), .Quiet), dance_button("map", "Map", .Map(i), .Quiet)] })
 }
 
 priv fn schedule_rows(m: Model) -> Vec<kit.Row<Msg>> {
@@ -83,6 +84,7 @@ priv fn schedule_rows(m: Model) -> Vec<kit.Row<Msg>> {
     for p in dance.pieces() {
         if chosen.is_empty() || chosen.contains(p.id) { rows.push(m.page.noted_row<Msg>(p.name, "${p.when} · ${dance.rehearsals_left(p.id, now)}")) }
     }
+    rows.push(.Press(dance_button("follow", "Follow in your calendar", .Follow, .Plain)))
     let all = dance.events()
     let gone: u64 = 0
     for e in all { if e.involves(chosen) && e.is_over(now) { gone += 1 } }
@@ -120,12 +122,27 @@ priv fn video_rows(m: Model) -> Vec<kit.Row<Msg>> {
     rows
 }
 
-fn Model.dance_screen(m: Model) -> str { if (m.dance.place.screen == "pieces" || m.dance.place.screen == "videos" || m.dance.place.screen == "music") && !m.dance.known { "" } else { m.dance.place.screen.clone() } }
+priv fn leader_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    let .Some(b) = m.dance.board else { rows.push(.Note("Loading…")); return rows }
+    m.say_note(mut rows, "Leaders post a piece's to-dos and change its music. Admins, and people let into this app, lead every piece.")
+    let all = dance.pieces()
+    for p in 0..all.len() {
+        rows.push(.Heading(all[p].name.clone()))
+        let some = false
+        for i in 0..b.leaders.len() { if b.leaders[i].piece == all[p].id { some = true; rows.push(.Line { text: b.leaders[i].email.clone(), buttons: [dance_button("remove-$i", "Remove", .NotLeader(i), .Quiet)] }) } }
+        if !some { rows.push(.Note("Nobody yet")) }
+        rows.push(.Press(dance_button("new-$p", "Add a leader", .NewLeader(p), .Plain)))
+    }
+    rows
+}
+
+fn Model.dance_screen(m: Model) -> str { if (m.dance.place.screen == "pieces" || m.dance.place.screen == "videos" || m.dance.place.screen == "music" || m.dance.place.screen == "leaders") && !m.dance.known { "" } else { m.dance.place.screen.clone() } }
 
 pub fn Model.lay_out_dance(mut m: Model) {
     m.page.show_bar(.Hidden, "", "")
     let screen = m.dance_screen()
-    let rows = if screen == "schedule" { schedule_rows(m) } else if screen == "pieces" { piece_rows(m) } else if screen == "videos" { video_rows(m) } else if screen == "music" { music_rows(m) } else { dance_home(mut m) }
+    let rows = if screen == "schedule" { schedule_rows(m) } else if screen == "pieces" { piece_rows(m) } else if screen == "videos" { video_rows(m) } else if screen == "music" { music_rows(m) } else if screen == "leaders" { leader_rows(m) } else { dance_home(mut m) }
     rows.push(.Gap)
     m.show_rows(move rows)
 }
@@ -135,7 +152,7 @@ pub fn Model.dance_header_height(m: Model) -> f32 { if m.dance_screen().is_empty
 priv fn dance_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     let screen = m.dance_screen()
     if screen.is_empty() { return }
-    m.page.header(mut v, look, dance_button("back", "Back", .Home, .Plain), if screen == "schedule" { "Schedule" } else if screen == "videos" { "Videos" } else if screen == "music" { dance.piece_name(m.dance.place.piece) } else { "Your pieces" }, m.music_other())
+    m.page.header(mut v, look, dance_button("back", "Back", .Home, .Plain), if screen == "schedule" { "Schedule" } else if screen == "videos" { "Videos" } else if screen == "music" { dance.piece_name(m.dance.place.piece) } else if screen == "leaders" { "Who leads" } else { "Your pieces" }, m.music_other())
 }
 
 pub fn Model.dance_footer_height(m: Model) -> f32 { m.page.band_height(no_band()) + m.music_footer_height() }

@@ -106,7 +106,7 @@ pub fn take_invite(config: Config, req: http.Request) -> http.Response needs { D
         let text = invite_text(email, opens, note)
         let went = mail_invite(config, email, text)
         content.push("<div class='card'><b>${escaped(email)}</b><small>${if went { "Emailed" } else { "Not emailed: let them know yourself" }}</small>")
-        content.push("<p class='row'><a class='go plain' href='sms:?&amp;body=${encoded(text)}'>Text them</a><a class='go plain' href='mailto:${encoded(email)}?subject=${encoded("Come and use this")}&amp;body=${encoded(text)}'>Email them</a></p>")
+        content.push("<p class='row'><a class='go plain' href='sms:?&amp;body=${txt.url_part(text)}'>Text them</a><a class='go plain' href='mailto:${txt.url_part(email)}?subject=${txt.url_part("Come and use this")}&amp;body=${txt.url_part(text)}'>Email them</a></p>")
         content.push("<details><summary>What it says</summary><p class='said'>${escaped(text)}</p></details></div>")
     }
     content.push("<a class='go' href='/admin/invite'>Invite someone else</a>")

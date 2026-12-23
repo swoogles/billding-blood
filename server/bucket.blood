@@ -49,7 +49,7 @@ pub fn Bucket.link_at(b: Bucket, at: std.time.Timestamp, method: str, key: str, 
     let scope = "$day/${b.zone}/s3/aws4_request"
     let signs = if up is .Some(_) { "content-length;content-type;host" } else { "host" }
     let heads = if up is .Some(u) { "content-length:${u.size}\ncontent-type:${u.kind}\nhost:$host\n" } else { "host:$host\n" }
-    let query = "X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=${encoded("${b.key}/$scope")}&X-Amz-Date=$now&X-Amz-Expires=$seconds&X-Amz-SignedHeaders=${encoded(signs)}"
+    let query = "X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=${txt.url_part("${b.key}/$scope")}&X-Amz-Date=$now&X-Amz-Expires=$seconds&X-Amz-SignedHeaders=${txt.url_part(signs)}"
     let asked = "$method\n$path\n$query\n$heads\n$signs\nUNSIGNED-PAYLOAD"
     let to_sign = "AWS4-HMAC-SHA256\n$now\n$scope\n${hex(std.crypto.sha256(asked))}"
     let k = std.crypto.hmac_sha256("AWS4${b.secret}", day)

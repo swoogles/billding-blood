@@ -329,6 +329,7 @@ const ops = {
     progress(bar, '', 0, 0)
     tellJson(EVENT.answer, { key: r.key, ...answer })
   },
+  follow(r) { location.assign(`webcal://${location.host}${new URL(r.path, location.href).pathname}`) },
   call(r) { if (/^[+]?\d{3,15}$/.test(r.path)) location.assign(`tel:${r.path}`) },
   sound(r) {
     if (r.method === 'load') sound.load(JSON.parse(r.body))

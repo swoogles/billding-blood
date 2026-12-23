@@ -62,4 +62,11 @@ run(async person => {
   await until('let in here, in there', async () => (await n.goto('http://list.family.localhost:8080/')).status() === 200)
   await n.goto('http://list.family.localhost:8090/auth/signin')
   await until('and in here', async () => (await tree(n)).includes('New list'))
+
+  // A calendar can follow either version's schedule.
+  for (const path of ['feeds/roller-disco_uprising.ics', 'feeds/uprising.ics', 'feeds/roller-disco.ics', 'stage-day.ics', 'finale.ics']) {
+    const at = port => admin.context().request.get(`http://dance.localhost:${port}/calendar/${path}`).then(r => r.text())
+    const [s, b] = [await at(8080), await at(8090)]
+    check(`the same calendar: ${path}`, s === b && s.startsWith('BEGIN:VCALENDAR'), { scala: s.slice(0, 300), blood: b.slice(0, 300) })
+  }
 })

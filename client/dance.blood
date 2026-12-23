@@ -14,6 +14,10 @@ pub enum DanceMsg {
     /// The map for one of every date on the schedule.
     Map(u64),
     Official,
+    /// Puts one of the dates in a calendar, by place on the schedule, or follows them all.
+    Save(u64), Follow,
+    /// Who leads: the page of them, someone new for a piece by place, and one no longer, by place among the leaders.
+    Leaders, NewLeader(u64), NotLeader(u64),
     /// By place among the videos on screen.
     Watch(u64),
     /// The music for one of the pieces, by place, one of its cues, and the button that plays and pauses.
@@ -46,6 +50,10 @@ pub struct Dance {
     /// Whether a leader is marking cues.
     pub marking: bool = false,
     pub fetching_stage: str = "",
+    /// The date being put in a calendar, the piece getting a leader, and who leads. That's never kept on the device.
+    pub saving: u64 = 0,
+    pub leading: str = "",
+    pub board: Option<dance.Board> = .None,
 }
 
 /// The moment in Mountain time.
@@ -101,6 +109,7 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
             m.page.trouble = ""
             if m.page.stage == .Loading && !m.dance.known { for key in ["mine", "view"] { m.page.recall(key) }; m.page.ask_who() }
             m.ready_music()
+            m.ready_leaders()
             m.page.scroll_to_top()
         },
         .Remembered(a) => {
@@ -144,6 +153,11 @@ priv fn Model.dance_answered(mut m: Model, a: kit.Answer) {
         m.page.written(a)
         if a.is_good() { m.take_dance(a.body) }
     }
+    if a.key == "leaders" {
+        if !a.is_good() { m.page.trouble = a.why() }
+        else if (try std.json.decode<dance.Board>(a.body)).ok() is .Some(b) { m.page.trouble = ""; m.dance.board = .Some(b.clone()) }
+        else { m.page.trouble = NONSENSE }
+    }
     if a.key == "song" { if a.is_good() { m.take_dance(a.body) } else { m.page.trouble = a.why() } }
     if m.page.is_due() { m.page.look_again("/api/dance") }
 }
@@ -159,7 +173,42 @@ priv fn Model.dance_go_to(mut m: Model, place: DancePlace) {
     m.page.trouble = ""
     m.page.put_in_address(true, body)
     m.ready_music()
+    m.ready_leaders()
     m.page.scroll_to_top()
+}
+
+priv fn Model.ready_leaders(mut m: Model) { if m.dance.place.screen == "leaders" { m.page.get("leaders", "/api/dance/leaders") } }
+
+priv const GOOGLE: str = "Google Calendar"
+priv const APPLE: str = "Apple Calendar or another"
+priv const COPY_LINK: str = "Share or copy the link"
+priv const SOMEONE_ELSE: str = "Someone else"
+
+/// The pieces whose dates they'd follow: theirs, or all.
+priv fn Model.followed(m: Model) -> Vec<str> { dance.pieces_in(dance.feed_for(m.dance.view.prefs.pieces)) ?? [] }
+
+priv fn Model.google_copy(m: Model) -> Option<dance.GoogleCopy> {
+    let feed = dance.feed_for(m.dance.view.prefs.pieces)
+    for g in m.dance.view.google { if g.feed == feed { return .Some(g.clone()) } }
+    .None
+}
+
+/// Puts one date in a calendar, or has it follow them all.
+priv fn Model.to_calendar(mut m: Model, what: str, way: str) {
+    let feed = "/calendar/feeds/${dance.feed_for(m.dance.view.prefs.pieces)}"
+    let all = dance.events()
+    if what == "save" {
+        if m.dance.saving >= all.len() { return }
+        let e = all[m.dance.saving]
+        m.page.open(if way == GOOGLE { e.google_link() } else { "/calendar/${e.id}.ics" })
+    }
+    else if way == GOOGLE { if m.google_copy() is .Some(g) { m.page.open(g.link()) } }
+    else if way == APPLE { m.page.follow(feed) } else { m.page.share(feed, "Move the Butte") }
+}
+
+priv fn Model.change_leader(mut m: Model, piece: str, email: str, on: bool) {
+    m.page.trouble = ""
+    m.page.ask(kit.Request { op: "fetch", key: "leaders", method: "POST", path: "/api/dance/leaders", body: std.json.encode(dance.Leading { piece: piece.clone(), email: email.clone(), on }) })
 }
 
 priv const JUST_ME: str = "Just me"
@@ -231,12 +280,47 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         },
         .Map(i) => { let all = dance.events(); if i < all.len() { m.page.open(all[i].place().map()) } },
         .Official => m.page.open(dance.OFFICIAL),
+        .Save(i) => {
+            m.dance.saving = i
+            let all = dance.events()
+            if i < all.len() { m.page.show_sheet("save", "Add to calendar", "${all[i].title}, ${all[i].when()}. This saves one date, which won't change if the schedule does.", "", [GOOGLE, APPLE]) }
+        },
+        .Follow => {
+            let ways: Vec<str> = if m.google_copy() is .Some(_) { [GOOGLE] } else { [] }
+            ways.push(APPLE.clone())
+            ways.push(COPY_LINK.clone())
+            let about = "Rehearsals, showings and show calls for ${dance.names_of(m.followed())}. Changes show up when your calendar next looks."
+            if ways.len() == 2 { about.push(" For Google Calendar, copy the link, and on a computer add it under Other calendars, From URL.") }
+            m.page.show_sheet("follow", "Follow the schedule", about, "", ways)
+        },
+        .Leaders => m.dance_go("leaders"),
+        .NewLeader(i) => {
+            let all = dance.pieces()
+            let .Some(b) = m.dance.board else { return }
+            if i >= all.len() { return }
+            m.dance.leading = all[i].id.clone()
+            let choices: Vec<str> = [SOMEONE_ELSE]
+            for who in b.people { if !b.leaders.contains(dance.Leader { piece: all[i].id.clone(), email: who.clone() }) { choices.push(who.clone()) } }
+            let fields: Vec<kit.Field> = if choices.len() == 1 { [] } else { [kit.Field { label: "Someone who has been here", kind: "choice", value: SOMEONE_ELSE, choices }] }
+            fields.push(kit.Field { label: if fields.is_empty() { "Their email" } else { "Or their email" } })
+            m.page.show_form(kit.a_form("leader", "Who leads ${all[i].name}?", "They can post its to-dos and change its music.", "Add", fields))
+        },
+        .NotLeader(i) => { if m.dance.board is .Some(b) && i < b.leaders.len() { m.change_leader(b.leaders[i].piece, b.leaders[i].email, false) } },
     }
     m.lay_out_dance()
 }
 
 priv fn Model.dance_filled(mut m: Model, f: kit.Filled) {
     if m.music_filled(f) { return }
+    if f.id == "save" || f.id == "follow" { m.to_calendar(f.id, f.values.get(0) ?? ""); return }
+    if f.id == "leader" {
+        let typed = (f.values.get(f.values.len() - 1) ?? "").trim().clone()
+        let picked = f.values.get(0) ?? ""
+        let who = if !typed.is_empty() || picked == SOMEONE_ELSE { typed } else { picked }
+        let piece = m.dance.leading.clone()
+        if !who.is_empty() { m.change_leader(piece, who, true) }
+        return
+    }
     let text = f.values.get(0) ?? ""
     let whose = f.values.get(1) ?? ""
     let id = if m.dance.editing.is_empty() { m.page.new_uuid() } else { m.dance.editing.clone() }

@@ -1,0 +1,85 @@
+/// The dates as someone's own calendar has them.
+namespace dance
+
+/// When it begins and ends, as 20270103T190000Z, or as 20270214 for a whole day.
+pub fn Event.stamps(e: Event) -> (str, str) {
+    let day = std.time.days_from_civil(e.date())
+    if e.all_day { return (compact(day), compact(day + 1)) }
+    (stamp(day, e.from), stamp(day, e.to))
+}
+
+priv fn compact(day: i64) -> str { std.time.format_date(std.time.civil_from_days(day)).replace("-", "") }
+
+/// Seven hours after what it says here.
+priv fn stamp(day: i64, minute: u64) -> str {
+    let there = minute + 7 * 60
+    let two = "${100 + there % 1440 / 60}${100 + there % 60}"
+    "${compact(day + (there / 1440).to_i64())}T${two[1..3]}${two[4..6]}00Z"
+}
+
+/// A show's time is when to be there.
+pub fn Event.calendar_title(e: Event) -> str { if e.kind == .Show { "${e.title} call" } else { e.title.clone() } }
+
+pub fn Event.calendar_place(e: Event) -> str { "${e.place().name}, ${e.place().town}" }
+
+pub fn Event.calendar_notes(e: Event) -> str { if e.note.is_empty() { "Move the Butte" } else { "Move the Butte\n${e.note}" } }
+
+/// Google's page for adding just this one.
+pub fn Event.google_link(e: Event) -> str {
+    let (from, to) = e.stamps()
+    "https://calendar.google.com/calendar/render?action=TEMPLATE&text=${txt.url_part(e.calendar_title())}&dates=$from/$to&location=${txt.url_part(e.calendar_place())}&details=${txt.url_part(e.calendar_notes())}"
+}
+
+/// The name of the feed for some pieces, such as roller-disco_uprising.ics. It says which pieces, never who dances them.
+pub fn feed_for(chosen: Vec<str>) -> str {
+    let ids: Vec<str> = []
+    for p in pieces() { if chosen.is_empty() || chosen.contains(p.id) { ids.push(p.id.clone()) } }
+    ids.sort()
+    "${std.text.join(ids, "_")}.ics"
+}
+
+/// The pieces a feed is for, or none if there's no such feed.
+pub fn pieces_in(feed: str) -> Option<Vec<str>> {
+    if !feed.ends_with(".ics") || feed.len() == 4 { return .None }
+    let ids = feed.replace(".ics", "").split("_")
+    if feed_for(ids) == feed { .Some(ids) } else { .None }
+}
+
+/// "Uprising + Roller Disco"
+pub fn names_of(ids: Vec<str>) -> str {
+    let names: Vec<str> = []
+    for p in pieces() { if ids.contains(p.id) { names.push(p.name.clone()) } }
+    std.text.join(names, " + ")
+}
+
+/// A Google calendar that the Scala server keeps the same as a feed, and that anyone may read.
+@derive(std.Json)
+pub struct GoogleCopy {
+    pub feed: str,
+    pub id: str,
+}
+
+/// Google's page for following it.
+pub fn GoogleCopy.link(g: GoogleCopy) -> str { "https://calendar.google.com/calendar/u/0?cid=${std.enc.base64_str(std.bytes.of_str(g.id), .Standard).replace("=", "")}" }
+
+/// Who leads what, for an admin to change.
+@derive(std.Json, Eq)
+pub struct Leader {
+    pub piece: str,
+    pub email: str,
+}
+
+/// `people` are all who have been here signed in.
+@derive(std.Json)
+pub struct Board {
+    pub leaders: Vec<Leader> = [],
+    pub people: Vec<str> = [],
+}
+
+/// Makes someone a leader, or when not `on`, no longer one.
+@derive(std.Json)
+pub struct Leading {
+    pub piece: str,
+    pub email: str,
+    pub on: bool = true,
+}

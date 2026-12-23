@@ -6,7 +6,8 @@ const has = (p, ...words) => async () => { const t = await tree(p); return words
 const lacks = (p, word) => async () => !(await tree(p)).includes(word)
 const prefs = who => JSON.parse(sql(`SELECT body FROM dance.people WHERE email = '${who}'`) || '{}')
 // 10 in the morning in Colorado, the day before Roller Disco's Christmas rehearsal, wherever and whenever this runs.
-const clock = async p => { await p.clock.install({ time: new Date('2026-12-24T17:00:00Z') }); await p.reload() }
+// WebKit can leave the offline copy half made for good if the page reloads as it starts.
+const clock = async p => { await ready(p); await p.clock.install({ time: new Date('2026-12-24T17:00:00Z') }); await p.reload() }
 const add = async (p, text, whose) => {
   await tap(p, 'Add a to-do')
   await p.fill('dialog input', text)
@@ -14,7 +15,12 @@ const add = async (p, text, whose) => {
   await p.click('dialog [value=ok]')
 }
 
+// Before as well as after: what a failed run leaves would push this one's off the screen.
+const tidy = () => sql(`DELETE FROM dance.todos WHERE added_by = 'test' OR added_by LIKE '%@%.example.com'; DELETE FROM dance.videos WHERE added_by = 'test';
+  DELETE FROM dance.piece_leaders WHERE email LIKE '%@%.example.com'; DELETE FROM dance.people WHERE email LIKE '%@%.example.com'; DELETE FROM dance.dancers_seen WHERE email LIKE '%@%.example.com'`)
+
 run(async person => {
+  tidy()
   sql(`INSERT INTO dance.piece_leaders (piece, email, added_by) VALUES ('uprising', '${LEE}', 'test');
     INSERT INTO dance.people (email, body) VALUES ('${OLD}', '{"pieces":["uprising"],"done":[],"own":[{"id":"a","text":"From before","done":true}]}');
     INSERT INTO dance.todos (id, text, piece, added_by) VALUES ('${n}-a', 'Skates ${n}', 'roller-disco', 'test'), ('${n}-b', 'Bios ${n}', NULL, 'test');
@@ -37,6 +43,23 @@ run(async person => {
   await until('the schedule', has(p, '5 rehearsals left, 1 before the first showing', 'First Showing', 'Dress rehearsal', 'Finale', 'Show 2 past dates'))
   check('without the other piece', !(await tree(p)).includes('Roller Disco rehearsal'))
   await shot(p, 'dance-schedule')
+  await tap(p, 'Add to calendar')
+  await until('one date for a calendar', async () => /Uprising rehearsal, Sun, Dec 27/.test(await p.innerText('dialog')))
+  await shot(p, 'dance-add')
+  const [google] = await Promise.all([p.context().waitForEvent('page'), p.click('dialog >> text=Google Calendar')])
+  check('at Google, filled in', /\bgoogle\.com/.test(google.url()) || google.url() === 'about:blank', google.url())
+  await google.close()
+  const file = path => p.context().request.get(p.site + path)
+  const one = await file('/calendar/uprising-2026-12-27.ics')
+  check('or as a file', one.status() === 200 && /^text\/calendar/.test(one.headers()['content-type']) && (await one.text()).includes('DTSTART:20261228T003000Z'))
+  await tap(p, 'Follow in your calendar')
+  await until('or all of them', async () => /show calls for Uprising\./.test(await p.innerText('dialog')))
+  check('without Google, where Scala has made no calendars', !(await p.locator('dialog button', { hasText: 'Google' }).count()))
+  await shot(p, 'dance-follow')
+  await p.keyboard.press('Escape')
+  const feed = await (await file('/calendar/feeds/uprising.ics')).text()
+  check('a feed is for anyone', feed.includes('SUMMARY:Uprising rehearsal') && !feed.includes('Roller Disco') && feed.includes('SUMMARY:Finale call'))
+  check('and only for real pieces', (await file('/calendar/feeds/nobody.ics')).status() === 404 && (await file('/calendar/nothing.ics')).status() === 404)
   await tap(p, 'past dates')
   await until('with what has been', has(p, 'Sun, Dec 13'))
   await p.goBack()
@@ -98,6 +121,32 @@ run(async person => {
   await p.clock.runFor(60000)
   await until('and is sent', () => prefs(ANA).own[0].done === true, 40000)
   await until('nothing waiting', async () => await status(p) === '')
+  // An admin says who leads.
+  check('only admins say who leads', (await lee.api('GET', '/api/dance/leaders')).status() === 403 && (await p.api('POST', '/api/dance/leaders', { piece: 'uprising', email: ANA })).status() === 403)
+  check("and nobody else is offered it", !(await tree(lee)).includes('Who leads'))
+  const admin = await person('dance', 'admin@example.com')
+  await until('an admin', has(admin, 'Whole schedule'))
+  await admin.mouse.move(200, 500)
+  await admin.mouse.wheel(0, 3000)
+  await tap(admin, 'Who leads each piece')
+  await until('sees who leads', has(admin, LEE, 'Nobody yet'))
+  await shot(admin, 'dance-leaders')
+  await tap(admin, 'Add a leader')
+  await admin.locator('dialog select').selectOption(ANA)
+  await shot(admin, 'dance-leader-new')
+  await admin.click('dialog [value=ok]')
+  await until('and picks another from who has been here', () => sql(`SELECT piece || ' ' || added_by FROM dance.piece_leaders WHERE email = '${ANA}'`) === 'uprising admin@example.com')
+  await until('on screen', has(admin, ANA))
+  check('who can then post', (await p.api('PUT', `/api/dance/todos/${n}-d`, { text: `Posted ${n}`, piece: 'uprising' })).status() === 200)
+  await tap(admin, 'Remove')
+  await until('and one stops', () => sql(`SELECT count(*) FROM dance.piece_leaders WHERE email LIKE '%@${at}'`) === '1')
+  check('an address is checked', (await admin.api('POST', '/api/dance/leaders', { piece: 'uprising', email: 'nope' })).status() === 400)
+
+  // Calendars that the Scala app has made at Google.
+  sql(`INSERT INTO dance.google_calendars (name, value) VALUES ('uprising.ics', 'made@example.com'), ('public/uprising.ics', 'made@example.com'), ('refresh', 'hush'), ('roller-disco.ics', 'private@example.com')`)
+  const shown = await (await p.api('GET', '/api/dance')).text()
+  sql('DELETE FROM dance.google_calendars')
+  check("only the shared ones are told, and never the key", shown.includes('made@example.com') && !shown.includes('hush') && !shown.includes('private@example.com'))
   check('no server errors', serverErrors().length === 0, serverErrors())
-  sql(`DELETE FROM dance.todos WHERE text LIKE '%${n}'; DELETE FROM dance.videos WHERE added_by = 'test'; DELETE FROM dance.piece_leaders WHERE email = '${LEE}'; DELETE FROM dance.people WHERE email LIKE '%@${at}'; DELETE FROM dance.dancers_seen WHERE email LIKE '%@${at}'`)
+  tidy()
 })

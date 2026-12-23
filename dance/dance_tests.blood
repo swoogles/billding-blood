@@ -104,3 +104,23 @@ test "a song is one by its kind or its name, and not too big" {
     assert !s.take_tempo(Upload { name: "a", kind: "", size: 1 }) && !s.take_tempo(Upload { name: "a", kind: "", size: 1, bpm: .Some(9.0), firstBeat: .Some(0.0) })
     assert s.take_tempo(Upload { name: "a", kind: "", size: 1, bpm: .Some(99.5), firstBeat: .Some(0.1) }) && s.bpm == 99.5
 }
+
+test "dates as a calendar has them" {
+    let seen: u64 = 0
+    for e in events() {
+        let (from, to) = e.stamps()
+        if e.id == "uprising-2026-12-13" { seen += 1; assert from == "20261214T003000Z" && to == "20261214T014500Z" }
+        if e.id == "finale" { seen += 1; assert from == "20270221T013000Z" && e.calendar_title() == "Finale call" }
+        if e.id == "matinee" { seen += 1; assert from == "20270220T213000Z" }
+        if e.id == "stage-day" { seen += 1; assert from == "20270214" && to == "20270215" }
+        if e.id == "first-showing" { seen += 1; assert e.google_link() == "https://calendar.google.com/calendar/render?action=TEMPLATE&text=First%20Showing&dates=20270103T190000Z/20270103T220000Z&location=Center%20for%20the%20Arts%2C%20Crested%20Butte%2C%20CO&details=Move%20the%20Butte%0AHalf%20the%20choreography%20must%20be%20done." }
+    }
+    assert seen == 5
+}
+
+test "feeds are named by their pieces, and by nothing else" {
+    assert feed_for([]) == "roller-disco_uprising.ics" && feed_for(["uprising"]) == "uprising.ics"
+    assert pieces_in("roller-disco_uprising.ics") is .Some(both) && both.len() == 2 && names_of(both) == "Uprising + Roller Disco"
+    for wrong in [".ics", "", "uprising", "uprising_roller-disco.ics", "uprising_uprising.ics", "uprising_unknown.ics", "uprising.ics.ics"] { assert pieces_in(wrong) is .None }
+    assert GoogleCopy { feed: "x", id: "ab@group.calendar.google.com" }.link() == "https://calendar.google.com/calendar/u/0?cid=YWJAZ3JvdXAuY2FsZW5kYXIuZ29vZ2xlLmNvbQ"
+}

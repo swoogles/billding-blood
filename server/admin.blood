@@ -162,7 +162,7 @@ pub fn admin_home(config: Config, req: http.Request, problem: str) -> http.Respo
     for a in waiting(config)? {
         let .Some(g) = grantable(a.app) else { continue }
         cards.push("<div class='card'><b>${escaped(if a.name.is_empty() { a.email.clone() } else { "${a.name}, ${a.email}" })}</b><small>wants ${escaped(g.title)}, ${a.when}</small>")
-        if !a.github.is_empty() { cards.push("<small>GitHub: <a href='https://github.com/${encoded(a.github)}' target='_blank' rel='noopener'>${escaped(a.github)}</a></small>") }
+        if !a.github.is_empty() { cards.push("<small>GitHub: <a href='https://github.com/${txt.url_part(a.github)}' target='_blank' rel='noopener'>${escaped(a.github)}</a></small>") }
         cards.push(if a.why.is_empty() { "<p>Didn't say how they know you.</p>" } else { "<p class='said'>“${escaped(a.why)}”</p>" })
         let let_in: Vec<(str, str, str)> = [("target", "app:${g.name}", "Let into ${g.title}")]
         let through = policy_among(chosen, g.name).groups.clone()

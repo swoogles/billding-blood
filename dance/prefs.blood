@@ -41,7 +41,7 @@ pub struct Video {
     pub ready: bool = false,
 }
 
-/// `leads` are the pieces the person asking may post for.
+/// `leads` are the pieces the person asking may post for, and `google` the calendars Google can follow.
 @derive(std.Json)
 pub struct View {
     pub prefs: Prefs = Prefs {},
@@ -49,6 +49,9 @@ pub struct View {
     pub videos: Vec<Video> = [],
     pub music: Vec<Music> = [],
     pub leads: Vec<str> = [],
+    pub google: Vec<GoogleCopy> = [],
+    /// Whether they may choose who leads.
+    pub admin: bool = false,
 }
 
 /// What a to-do says and who it's for.

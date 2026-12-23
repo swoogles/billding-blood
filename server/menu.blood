@@ -56,7 +56,7 @@ pub fn app_strip(config: Config) -> str { "<nav class='all-apps'><a href='${site
 pub fn install_page(config: Config, req: http.Request) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed } {
     let .Some(who) = signed_in(config, req, "auth") else { return see("/") }
     let content: str = "<h1>Install your apps</h1><p>Pick one, and it shows you how on this device. Come back here for the next.</p>"
-    let install = "$SIGN_IN?return=${encoded("/?install=1")}"
+    let install = "$SIGN_IN?return=${txt.url_part("/?install=1")}"
     content.push("<a class='card app' href='${site_url(config, HOME)}$install'><img src='/icon-home.svg' alt=''><span><b>Billding Software</b><small>All your apps in one place</small></span></a>")
     for a in open_to(config, .Some(who.clone()))? {
         content.push("<a class='card app' href='${site_url(config, a.name)}$install'><img src='/icon-${a.name}.svg' alt=''><span><b>${escaped(a.title)}</b><small>Install</small></span></a>")

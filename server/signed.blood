@@ -101,12 +101,6 @@ pub fn signed_in(config: Config, req: http.Request, app: str) -> Option<str> nee
     if s.app != app || s.until < seconds_now() { .None } else { .Some(s.email.clone()) }
 }
 
-pub fn encoded(s: str) -> str {
-    let out: str = ""
-    std.enc.push_percent(mut out, s, .Component)
-    out
-}
-
 pub fn query_of(req: http.Request) -> Vec<(str, str)> { http.Form.parse(std.text.from_utf8_lossy(req.query())) }
 
 pub fn asked(pairs: Vec<(str, str)>, name: str) -> str { http.Form.get_cloned(pairs, name) ?? "" }

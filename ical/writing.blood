@@ -1,0 +1,53 @@
+/// Making calendar files, for one date or a feed to follow.
+namespace ical
+
+/// One date. `from` and `to` are as a calendar has them: 20270103T190000Z, or 20270214 for a whole day.
+pub struct Entry {
+    /// What tells it from every other, the same each time it's written.
+    pub uid: str,
+    pub title: str,
+    pub place: str = "",
+    pub notes: str = "",
+    pub from: str,
+    pub to: str,
+}
+
+/// A calendar of `entries`, as last changed on `day`, such as 20261217. `name` is for one that's followed.
+pub fn written(entries: Vec<Entry>, name: str, maker: str, day: str) -> str {
+    let out: str = ""
+    for line in ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//$maker//EN"] { add_line(mut out, line) }
+    if !name.is_empty() { add_line(mut out, "X-WR-CALNAME:${plain_text(name)}") }
+    for e in entries {
+        let kind = if e.from.contains("T") { "" } else { ";VALUE=DATE" }
+        for line in ["BEGIN:VEVENT", "UID:${e.uid}", "DTSTAMP:${day}T000000Z", "SEQUENCE:$day", "DTSTART$kind:${e.from}", "DTEND$kind:${e.to}",
+            "SUMMARY:${plain_text(e.title)}", "LOCATION:${plain_text(e.place)}", "DESCRIPTION:${plain_text(e.notes)}", "END:VEVENT"] { add_line(mut out, line) }
+    }
+    add_line(mut out, "END:VCALENDAR")
+    out
+}
+
+priv fn plain_text(s: str) -> str { s.replace("\\", "\\\\").replace("\r", "").replace("\n", "\\n").replace(",", "\\,").replace(";", "\\;") }
+
+/// Lines are at most 75 bytes, counting the space that begins the rest of a long one.
+priv fn add_line(mut out: str, line: str) {
+    let used: u64 = 0
+    for c in line.chars() {
+        let one: str = ""
+        std.text.push_char(mut one, c)
+        if used + one.len() > 75 { out.push("\r\n "); used = 1 }
+        out.push(one)
+        used += one.len()
+    }
+    out.push("\r\n")
+}
+
+/// The UUID that always stands for `name`, as Java's nameUUIDFromBytes makes it.
+pub fn uid_for(name: str) -> str {
+    let hash = std.crypto.md5(std.bytes.of_str(name))
+    let bytes: Vec<u8> = []
+    for b in hash { bytes.push(b) }
+    bytes[6] = bytes[6] % 16 + 48
+    bytes[8] = bytes[8] % 64 + 128
+    let hex = std.enc.hex_str(bytes)
+    "${hex[0..8]}-${hex[8..12]}-${hex[12..16]}-${hex[16..20]}-${hex[20..32]}"
+}

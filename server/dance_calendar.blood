@@ -1,0 +1,56 @@
+/// The dates as calendar files, for anyone: a calendar that follows a feed can't sign in. They're named as the Scala app's, and have the same ids, so having
+/// both leaves one of each.
+namespace billding
+
+const DANCE_DATE: u32 = 710
+const DANCE_FEED: u32 = 711
+
+pub fn dance_calendar(route: u32, file: str) -> http.Response {
+    let all = dance.events()
+    let entries: Vec<ical.Entry> = []
+    let name: str = ""
+    if route == DANCE_FEED {
+        let .Some(ids) = dance.pieces_in(file) else { return http.Response.status(404) }
+        name = "Move the Butte — ${dance.names_of(ids)}"
+        for e in all { if e.involves(ids) { entries.push(entry_of(e)) } }
+    } else {
+        for e in all { if file == "${e.id}.ics" { entries.push(entry_of(e)) } }
+        if entries.is_empty() { return http.Response.status(404) }
+    }
+    let body = ical.written(entries, name, "Billding Software//Move the Butte", dance.UPDATED.replace("-", ""))
+    let answer = http.Response.text(200, body).with_content_type("text/calendar; charset=utf-8")
+    if route == DANCE_FEED { answer.with_header("Cache-Control", "no-cache") } else { answer.with_header("Content-Disposition", "attachment; filename=\"$file\"") }
+}
+
+priv fn entry_of(e: dance.Event) -> ical.Entry {
+    let (from, to) = e.stamps()
+    // The show's year is its opening night's.
+    ical.Entry { uid: ical.uid_for("move-the-butte/2027/${e.id}"), title: e.calendar_title(), place: e.calendar_place(), notes: e.calendar_notes(), from, to }
+}
+
+/// The Google calendars that the Scala app has made and shared. None if they can't be read, since the page does without.
+fn google_copies() -> Vec<dance.GoogleCopy> needs { Db } {
+    let out: Vec<dance.GoogleCopy> = []
+    let found = Db.query("dance-google", "SELECT c.name, c.value FROM dance.google_calendars c JOIN dance.google_calendars p ON p.name = 'public/' || c.name AND p.value = c.value ORDER BY c.name", []) catch { DbFailed {} => return out }
+    for row in found.rows { out.push(dance.GoogleCopy { feed: text_at(row, 0), id: text_at(row, 1) }) }
+    out
+}
+
+/// For admins alone: who leads each piece, and everyone who could.
+fn leader_board() -> dance.Board needs { Db } fails { DbFailed } {
+    let b = dance.Board {}
+    for row in Db.query("dance-leaders", "SELECT piece, email FROM dance.piece_leaders ORDER BY piece, added_at", [])?.rows { b.leaders.push(dance.Leader { piece: text_at(row, 0), email: text_at(row, 1) }) }
+    for row in Db.query("dance-people", "SELECT email FROM dance.dancers_seen UNION SELECT email FROM dance.people ORDER BY 1", [])?.rows {
+        let who = canonical_email(text_at(row, 0))
+        if !b.people.contains(who) { b.people.push(who) }
+    }
+    b
+}
+
+fn change_leader(c: dance.Leading, me: str) needs { Db } fails { DbFailed, Refusal } {
+    let email = canonical_email(c.email.trim())
+    if dance.piece(c.piece).is_none() { fail asks("Unknown piece.") }
+    if !looks_like_email(email) { fail asks("That doesn't look like an email address.") }
+    let _ = if c.on { Db.query("dance-leader-add", "INSERT INTO dance.piece_leaders (piece, email, added_by) VALUES ($$1, $$2, $$3) ON CONFLICT DO NOTHING", [t(c.piece), t(email), t(me)])? }
+    else { Db.query("dance-leader-remove", "DELETE FROM dance.piece_leaders WHERE piece = $$1 AND email = $$2", [t(c.piece), t(email)])? }
+}

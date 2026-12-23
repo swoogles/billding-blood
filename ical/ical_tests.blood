@@ -119,3 +119,22 @@ test "a week of days leaves out what's over, and repeats what lasts" {
     assert d[0].1[0].0 == "All day" && d[0].1[1].0 == "5:30p" && d[0].1[2].0 == "Now"
     assert d[1].0 == "Tomorrow" && d[1].1.len() == 1
 }
+
+test "a calendar that's written reads back the same" {
+    let long = "Bring skates; pads, too. ${"Dancing — ".replace("a", "aaaaaaaa")}${"x".replace("x", "wide words and more of them, ")}\nThen home"
+    let all: Vec<Entry> = [
+        Entry { uid: uid_for("a"), title: "Skating, on wheels", place: "Rink", notes: long.clone(), from: "20261214T003000Z", to: "20261214T014500Z" },
+        Entry { uid: uid_for("b"), title: "Stage day", from: "20270214", to: "20270215" },
+    ]
+    let text = written(all, "Skates; all", "Us//Skates", "20261217")
+    assert is_feed(text) && text.ends_with("END:VCALENDAR\r\n")
+    for line in text.split("\r\n") { assert line.len() <= 75 }
+    let whole = text.replace("\r\n ", "")
+    assert whole.contains("SUMMARY:Skating\\, on wheels\r\n") && whole.contains("X-WR-CALNAME:Skates\\; all\r\n")
+    assert whole.contains("DTSTART:20261214T003000Z\r\nDTEND:20261214T014500Z") && whole.contains("DTSTART;VALUE=DATE:20270214\r\nDTEND;VALUE=DATE:20270215")
+    assert whole.contains("them\\, \\nThen home")
+}
+
+test "an id is the one Java makes" {
+    assert uid_for("move-the-butte/2027/matinee") == "d22c3f48-3950-3fb5-a0ef-97c63ca71221"
+}

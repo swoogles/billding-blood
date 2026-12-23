@@ -15,7 +15,7 @@ pub fn provider_named(id: str) -> Option<Provider> {
 priv fn callback_url(config: Config, p: Provider) -> str { "${site_url(config, "auth")}/callback/${p.id()}" }
 
 pub fn authorize_url(config: Config, p: Provider, client: OAuthClient, state: str) -> str {
-    let common = "client_id=${encoded(client.id)}&redirect_uri=${encoded(callback_url(config, p))}&state=${encoded(state)}"
+    let common = "client_id=${txt.url_part(client.id)}&redirect_uri=${txt.url_part(callback_url(config, p))}&state=${txt.url_part(state)}"
     match p {
         .Google => "https://accounts.google.com/o/oauth2/v2/auth?$common&response_type=code&scope=openid%20email&prompt=select_account",
         .GitHub => "https://github.com/login/oauth/authorize?$common&scope=user%3Aemail",
@@ -71,7 +71,7 @@ pub fn login(config: Config, req: http.Request) -> http.Response needs { std.sys
     }
     if a.until < seconds_now() {
         // Ask again from the app: its cookie is as old as this link.
-        return see("${site_url(config, a.app)}$SIGN_IN?return=${encoded(a.back)}")
+        return see("${site_url(config, a.app)}$SIGN_IN?return=${txt.url_part(a.back)}")
     }
     if signed_in(config, req, "auth") is .Some(email) { return send_back(config, a, email) }
     sign_in_page(config, 200, a, "")

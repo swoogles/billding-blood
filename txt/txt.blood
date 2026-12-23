@@ -120,3 +120,10 @@ pub fn minutes_and_tenths(seconds: f64) -> str {
     let tenths: u64 = if seconds > 0.0 { (seconds * 10.0 + 0.5).to_u64() } else { 0 }
     "${minutes((tenths / 10).to_f64())}.${tenths % 10}"
 }
+
+/// `s` as it goes in one part of a web address.
+pub fn url_part(s: str) -> str {
+    let out: str = ""
+    std.enc.push_percent(mut out, s, .Component)
+    out
+}

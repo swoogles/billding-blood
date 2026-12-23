@@ -16,6 +16,7 @@ priv const WIDEST: f32 = 720.0
 /// - locate (where this device is)
 /// - pictures (put the ones in `body` in their rows), native (scroll what's on top of the drawing to `body`)
 /// - enclose (as fetch, with the photo a form had in place of its name in `body`)
+/// - follow (the calendar feed at `path` here, in the device's own calendar)
 /// - call (the phone number in `path`), file (send the one a form had, `body`, to `path`)
 /// - awake (keep the screen on when `method` is "on")
 /// - sound and song (see sound.blood)
@@ -327,6 +328,9 @@ pub fn Page.send_to_read(mut p: Page, key: str, path: str, pages: str, most: u64
 pub fn Page.send_file(mut p: Page, key: str, path: str, file: str, most: u64) {
     p.ask(Request { op: "file", key: key.clone(), path: path.clone(), method: "$most", body: file.clone() })
 }
+
+/// Has the device's own calendar follow the feed at `path` on this site.
+pub fn Page.follow(mut p: Page, path: str) { p.ask(Request { op: "follow", path: path.clone() }) }
 
 /// Has the phone call `number`, which is digits, perhaps after a +.
 pub fn Page.call(mut p: Page, number: str) { p.ask(Request { op: "call", path: number.clone() }) }
