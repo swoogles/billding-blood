@@ -25,3 +25,7 @@ for a new version, only step 5.
 5. **Deploy.** `./build.sh`, `./linux.sh`, then `fly deploy --local-only --ha=false`: the image holds files built here.
 
 The server checks its settings at startup and says which one is wrong in its log.
+
+For optional Claude suggestions, run `tools/set-anthropic-key.command` in Terminal or double-click it in Finder.
+Paste the key at the hidden prompt. The helper passes it to Fly over stdin; Fly restarts `billding-blood`.
+The key is never sent to a browser. Reopen Lists and choose Move on a saved item to request a suggestion.

@@ -15,6 +15,31 @@ pub const PLUM: u32 = 0x241F44
 pub const VIOLET: u32 = 0x5037BD
 pub const SUN: u32 = 0xFFE560
 pub const MINT: u32 = 0xADF2CA
+pub const APRICOT: u32 = 0xFFD397
+pub const CORAL: u32 = 0xFFC3AD
+pub const SKY: u32 = 0xBFE1FF
+pub const ICE: u32 = 0xB5F4FF
+pub const ROSE: u32 = 0xFFC6DE
+pub const AQUA: u32 = 0xA5E5DD
+pub const LIME: u32 = 0xE2EDAB
+pub const ORCHID: u32 = 0xF3C7FA
+
+/// Shared by canvas rows and the picker. The app supplies a stable
+/// position in its full set of categories, never the position on screen.
+pub fn accents() -> Vec<u32> {
+    [MINT, APRICOT, CORAL, SKY, ICE, ROSE, SUN, AQUA, LIME, ORCHID, LILAC]
+}
+
+pub fn choice_tones(visible: Vec<str>, all: Vec<str>) -> Vec<u32> {
+    let palette = accents()
+    let out: Vec<u32> = []
+    for name in visible {
+        let tone = CARD
+        for i in 0..all.len() { if all[i] == name { tone = palette.get(i) ?? CARD; break } }
+        out.push(tone)
+    }
+    out
+}
 
 /// Letter sizes: text to read, buttons and notices, and small print; and how tall a line of each is.
 pub const TEXT_SIZE: f32 = 17.0
@@ -58,7 +83,6 @@ priv fn button_style(bg: u32, edge: u32, ink: u32, align: ui.TextAlign) -> ui.St
 }
 
 /// The styles every frame uses, made once at its start.
-@derive(Copy)
 pub struct Looks {
     pub page: ui.StyleId,
     pub title: ui.StyleId,
@@ -82,6 +106,7 @@ pub struct Looks {
     /// Something to check off, and one that has been.
     pub item: ui.StyleId,
     pub done: ui.StyleId,
+    pub accents: Vec<ui.StyleId>,
 }
 
 pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str) -> Looks {
@@ -97,7 +122,14 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str) -> Looks {
         border: .Some(color(edge)), border_w: if pop { 2.0 } else { 0.0 },
         radius: if pop { 14.0 } else { 8.0 }, pad: ui.Insets.xy(8.0, 0.0),
     }
+    let styles: Vec<ui.StyleId> = []
+    if pop {
+        for rgb in accents() {
+            styles.push(v.style(ui.Style { bg: .Some(color(rgb)), hover_bg: .Some(ui.Color.mix_srgb(color(rgb), color(CARD), 0.25)), ..tap }))
+        }
+    }
     Looks {
+        accents: styles,
         item: v.style(tap),
         done: v.style(ui.Style { color: .Some(color(SOFT)), ..tap }),
         page: v.style(ui.Style { bg: .Some(color(paper)) }),

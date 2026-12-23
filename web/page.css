@@ -7,9 +7,7 @@
 #form .picker button:disabled { color:var(--card); background:var(--purple) }
 #form .picker .recommended { outline:3px solid var(--purple); outline-offset:1px }
 #form .picker :is(p,.suggest) { grid-column:1/-1; margin:0 }
-[data-theme=pop] #form .picker button:not(:disabled) { background:var(--mint); border-width:2px; box-shadow:2px 2px var(--edge) }
-[data-theme=pop] #form .picker button:nth-child(3n):not(:disabled) { background:var(--sun) }
-[data-theme=pop] #form .picker button:nth-child(3n+2):not(:disabled) { background:var(--lilac) }
+[data-theme=pop] #form .picker button:not(:disabled) { background:var(--choice,var(--card)); border-width:2px; box-shadow:2px 2px var(--edge) }
 @media (prefers-reduced-motion: no-preference) {
   [data-motion=Gentle] #progress div div { transition:width 160ms ease-out }
   [data-motion=Playful] #progress div div { transition:width 360ms cubic-bezier(.17,.9,.4,1.35) }
@@ -21,6 +19,11 @@
 #progress { display:flex; align-items:center; gap:12px; padding:8px 14px; background:var(--tint); color:var(--ink); font-size:14px; font-weight:650; border-bottom:1px solid var(--edge) }
 #progress > div { flex:1; background:var(--card); border:1px solid var(--edge); border-radius:9px; height:8px; overflow:hidden }
 #progress div div { background:var(--purple); height:100%; width:0 }
+#undo { display:flex; align-items:center; flex:none; gap:6px; padding:7px 8px 7px 16px; color:var(--ink); background:var(--tint); border-block:1px solid var(--edge) }
+#undo span { flex:1; min-width:0; font-size:15px; font-weight:600; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+#undo button { min-width:44px; min-height:44px; background:var(--purple); color:var(--card); border:0; padding:0 18px; font:700 17px system-ui; border-radius:12px; cursor:pointer }
+#undo button:last-child { padding:0; font-size:24px; color:inherit; background:transparent }
+#undo button:focus-visible { outline:3px solid var(--ink); outline-offset:2px }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper); color: var(--ink); font: 16px system-ui, sans-serif; overscroll-behavior: none }
 body { display: flex; flex-direction: column }
 [hidden] { display: none !important }

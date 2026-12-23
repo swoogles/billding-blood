@@ -1,5 +1,36 @@
 namespace client
 
+test "the last checks undo in reverse order alongside the aisle question and preserve edits" {
+    let m = shopping()
+    update(mut m, .Lists(.Toggle { section: 0, item: 1 }))
+    update(mut m, .Lists(.Toggle { section: 0, item: 0 }))
+    assert m.lists.asking.is_some() && m.page.undo_label.contains("Kale")
+    m.lists.view.sections[0].rows[0].note = "Keep this"
+    assert happened(mut m, 4, "Undo")
+    assert m.lists.asking.is_none() && m.page.undo_label.contains("Plums")
+    assert m.lists.view.sections[0].rows[0].note == "Keep this" && writes(m)[2].contains("/api/items/1/uncheck")
+    assert happened(mut m, 4, "Undo")
+    assert m.lists.view.checked == 0 && writes(m)[3].contains("/api/items/2/uncheck") && m.page.undo_label.is_empty()
+    assert happened(mut m, 4, "Undo") && writes(m).len() == 4
+}
+
+test "undo dismisses without changing the list and does not cross lists" {
+    let m = shopping()
+    update(mut m, .Lists(.Toggle { section: 0, item: 1 }))
+    assert happened(mut m, 4, "DismissUndo") && m.page.undo_label.is_empty() && m.lists.view.checked == 1
+    update(mut m, .Lists(.Toggle { section: 0, item: 0 }))
+    update(mut m, .Lists(.Index))
+    assert m.page.undo_label.is_empty() && m.lists.earlier_checks.is_empty()
+}
+
+test "an archive can be undone from the list" {
+    let m = shopping()
+    m.filled_in(kit.Filled { id: "options", extra: true, values: [] })
+    assert m.lists.view.list.archived && m.page.undo_label.contains("Archived")
+    assert happened(mut m, 4, "Undo")
+    assert !m.lists.view.list.archived && writes(m)[1].contains("/api/lists/a/unarchive")
+}
+
 test "moving a recipe ingredient and undoing it keeps its Feasts attribution" {
     let m = shopping()
     m.lists.view.sections[0].rows[0].section = "Produce"

@@ -184,7 +184,15 @@ function leave(path) {
   location.assign(path === '/auth/signin' ? `${path}?return=${encodeURIComponent(location.pathname + location.search)}` : path)
 }
 
+const undo = document.getElementById('undo')
+const [restore, dismiss] = undo.querySelectorAll('button')
+restore.onclick = () => tell(EVENT.key, 'Undo')
+dismiss.onclick = () => tell(EVENT.key, 'DismissUndo')
 const ops = {
+  undo(r) {
+    undo.hidden = !r.body
+    undo.firstElementChild.textContent = r.body
+  },
   progress(r) {
     const bar = document.getElementById('progress')
     bar.hidden = !r.body
@@ -249,6 +257,14 @@ function carry(r) {
 }
 
 addEventListener('keydown', e => {
+  if (!undo.hidden && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey &&
+      e.key.toLowerCase() === 'z' && !document.querySelector('dialog[open]') &&
+      !e.target.closest?.('input,textarea,select,[contenteditable]')) {
+    e.preventDefault()
+    e.stopPropagation()
+    if (!e.repeat) restore.click()
+    return
+  }
   if (form.isOpen() || e.target === box || e.metaKey || e.ctrlKey || e.altKey) return
   if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Escape'].includes(e.key)) {
     if (e.key !== 'Escape') { e.preventDefault(); e.stopPropagation() }

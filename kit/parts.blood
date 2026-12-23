@@ -26,7 +26,7 @@ pub enum Row<Msg> {
     /// below, and `beside` is something else to do with it.
     Pick { label: str, after: str, detail: str, chosen: bool, msg: Msg, beside: Option<Button<Msg>> },
     /// Something to check off. Make it with [[Page.check_row]], which fits the text.
-    Check { name: Vec<str>, detail: Vec<str>, checked: bool, msg: Msg, beside: Option<Button<Msg>> },
+    Check { name: Vec<str>, detail: Vec<str>, checked: bool, msg: Msg, beside: Option<Button<Msg>>, accent: Option<u64> },
     /// Something to read, `big` when it's to be read from across a room. Make it with [[Page.text_row]].
     Text { lines: Vec<str>, big: bool },
     /// Something to read, in a box of its own. Make it with [[Page.card_row]], which fits the text.
@@ -75,10 +75,14 @@ pub fn pick<Msg>(label: str, move msg: Msg) -> Row<Msg> {
 
 /// Something to check off: its name and what's below it, however long, and what else to do with it.
 pub fn Page.check_row<Msg>(p: Page, name: str, detail: str, checked: bool, move msg: Msg, move beside: Option<Button<Msg>>) -> Row<Msg> {
+    p.grouped_check(name, detail, checked, move msg, move beside, .None)
+}
+
+pub fn Page.grouped_check<Msg>(p: Page, name: str, detail: str, checked: bool, move msg: Msg, move beside: Option<Button<Msg>>, accent: Option<u64>) -> Row<Msg> {
     let room = p.column() - p.beside_width(beside) - 44.0
     let lines = p.widths.wrapped(name, TEXT_SIZE, room)
     if lines.is_empty() { lines.push("") }
-    .Check { name: lines, detail: p.widths.wrapped(detail, SMALL_SIZE, room), checked, msg: move msg, beside: move beside }
+    .Check { name: lines, detail: p.widths.wrapped(detail, SMALL_SIZE, room), checked, msg: move msg, beside: move beside, accent }
 }
 
 /// `text` as as many rows as it takes.
@@ -157,11 +161,12 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
                 if !detail.is_empty() { p.under(mut v, "detail", 13.0, p.widths.fitted(detail, SMALL_SIZE, false, room - 26.0), SMALL_LINE, look.small) }
             }
         },
-        .Check { name, detail, checked, msg, beside } => {
+        .Check { name, detail, checked, msg, beside, accent } => {
             let side = p.beside_width(beside)
+            let style = if checked { look.done } else if accent is .Some(i) { look.accents.get(i) ?? look.item } else { look.item }
             v.col("check", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 v.row("first", ui.Box { w: .Fill, h: px(TAP), align: .Center }) { mut v =>
-                    v.button_box("open", "${if checked { "✓" } else { "○" }}  ${name[0]}", px(room - side), px(TAP), if checked { look.done } else { look.item }, msg.clone())
+                    v.button_box("open", "${if checked { "✓" } else { "○" }}  ${name[0]}", px(room - side), px(TAP), style, msg.clone())
                     v.describe_switch(checked)
                     if beside is .Some(b) { p.button(mut v, look, b, side, TAP) }
                 }

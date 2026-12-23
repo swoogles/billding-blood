@@ -31,6 +31,8 @@ pub struct Undo {
     pub rows: Vec<list.PlacedRow> = [],
     pub trip: Option<list.Trip> = .None,
     pub moved: Option<(str, str)> = .None,
+    pub checked: Option<(str, bool)> = .None,
+    pub archived: Option<bool> = .None,
 }
 
 @derive(std.Json)
@@ -45,6 +47,8 @@ pub struct Lists {
     pub known: Vec<str> = [],
     pub stores: Vec<str> = [],
     pub undo: Option<Undo> = .None,
+    /// Successive taps can be undone one by one without retaining copies of rows.
+    pub earlier_checks: Vec<Undo> = [],
     /// The item whose aisle to ask for, or whose form is open: its id and name.
     pub asking: Option<(str, str)> = .None,
     pub editing: str = "",
@@ -102,6 +106,7 @@ priv fn Model.open_list(mut m: Model, id: str) {
     m.lists.id = id.clone()
     m.lists.group = ""
     m.lists.undo = .None
+    m.lists.earlier_checks.clear()
     m.lists.asking = .None
     m.page.trouble = ""
     m.lists.known = []
@@ -161,6 +166,11 @@ priv fn Model.show_view(mut m: Model, v: list.View) {
         m.listen_to(id)
     }
     m.lists.view = v.clone()
+    if m.lists.undo is .Some(u) && u.checked is .Some((id, before)) && !can_restore_check(v, id, before) {
+        m.lists.undo = .None
+        m.lists.earlier_checks.clear()
+        m.lists.asking = .None
+    }
     m.lists.stage = .Open
 }
 
@@ -226,7 +236,10 @@ priv fn take_all(mut m: Model, a: kit.Answer) {
 /// A change got its answer, or was turned down.
 priv fn changed(mut m: Model, a: kit.Answer) {
     m.page.written(a)
-    if !a.is_good() { return }
+    if !a.is_good() {
+        if !m.page.is_ahead() { m.lists.undo = .None; m.lists.earlier_checks.clear(); m.lists.asking = .None }
+        return
+    }
     let view: Option<list.View> = if a.key == "done" {
         if (try std.json.decode<list.Done>(a.body)).ok() is .Some(d) { .Some(d.view.clone()) } else { .None }
     } else if a.key == "unchecked" {
@@ -282,7 +295,14 @@ pub fn lists_heard(mut m: Model, e: kit.Event) -> bool {
         .Look { .. } => m.refresh_lists(),
         .Changed => m.list_changed(),
         .NewsOver => m.lists.news = [],
-        .Key(_) => {},
+        .Key(key) => {
+            if key == "Undo" && m.lists.stage == .Open { update_lists(mut m, .Undo) }
+            if key == "DismissUndo" {
+                m.lists.undo = .None
+                m.lists.earlier_checks.clear()
+                m.lay_out_lists()
+            }
+        },
         _ => return false,
     }
     true
@@ -343,7 +363,7 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
         .ChooseGroup => {
             let names = open_groups(m.lists.view)
             m.page.show_form(kit.Form { id: "focus", title: "Go to a section", ok: "Go",
-                fields: [kit.Field { label: "Section", kind: "picker", choices: names, value: m.lists.group.clone() }] })
+                fields: [kit.Field { label: "Section", kind: "picker", tones: kit.choice_tones(names, list.sections()), choices: names, value: m.lists.group.clone() }] })
         },
         .Move { section, item } => {
             if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }
@@ -351,7 +371,7 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
             m.lists.editing = r.id.clone()
             m.page.show_form(kit.Form {
                 id: "move", title: "Move ${r.name} to…", ok: "Move", extra: "Edit item",
-                fields: [kit.Field { label: "Section", kind: "picker", choices: list.sections(), value: r.section,
+                fields: [kit.Field { label: "Section", kind: "picker", choices: list.sections(), tones: kit.accents(), value: r.section,
                     suggest: "/api/items/${r.id}/suggest-section" }],
             })
         },
@@ -396,16 +416,34 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
         .Undo => {
             let last = std.mem.replace(mut m.lists.undo, .None)
             if last is .Some(u) {
-                if u.moved is .Some((id, section)) {
+                m.lists.asking = .None
+                if u.checked is .Some((id, before)) {
+                    if can_restore_check(m.lists.view, id, before) {
+                        list.check_here(mut m.lists.view, id, before)
+                        if !before { focus_item(mut m, id) }
+                        m.change("change", "POST", u.path, "")
+                    }
+                    loop {
+                        let .Some(previous) = (try m.lists.earlier_checks.pop()).ok() else { break }
+                        if previous.checked is .Some((which, state)) && can_restore_check(m.lists.view, which, state) {
+                            m.lists.undo = .Some(previous)
+                            break
+                        }
+                    }
+                } else if u.archived is .Some(was) {
+                    m.lists.view.list.archived = was
+                    m.change("change", "POST", u.path, "")
+                } else if u.moved is .Some((id, section)) {
                     let edit = list.ItemEdit { section: .Some(section.clone()) }
                     list.edit_here(mut m.lists.view, id, edit)
+                    focus_item(mut m, id)
                     m.change("change", "PUT", u.path, std.json.encode(edit))
-                    m.lay_out_lists()
-                    return
+                } else {
+                    list.bring_back_here(mut m.lists.view, u.rows)
+                    if !u.rows.is_empty() { focus_item(mut m, u.rows[0].row.id) }
+                    if u.trip is .Some(_) && m.lists.view.trip is .None { m.lists.view.trip = u.trip.clone() }
+                    m.change("change", "POST", u.path, u.body)
                 }
-                list.bring_back_here(mut m.lists.view, u.rows)
-                if u.trip is .Some(_) && m.lists.view.trip is .None { m.lists.view.trip = u.trip.clone() }
-                m.change("change", "POST", u.path, u.body)
             }
         },
         .SetAisle => {
@@ -435,12 +473,32 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
     m.lay_out_lists()
 }
 
-/// Checks an item off, or back on: at once here, then at the server.
+priv fn can_restore_check(view: list.View, id: str, before: bool) -> bool {
+    list.find_row(view, id) is .Some(p) && p.row.checked != before
+}
+
+priv fn focus_item(mut m: Model, id: str) {
+    if m.page.layout == "Aisle" && list.find_row(m.lists.view, id) is .Some(p) {
+        m.lists.group = p.heading.clone()
+        m.page.scroll_to_top()
+    }
+}
+
+/// Invert only the check flag, so simultaneous edits to amounts, notes or recipes survive.
 priv fn toggle(mut m: Model, section: u64, item: u64) {
     if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }
     let r = m.lists.view.sections[section].rows[item].clone()
     list.check_here(mut m.lists.view, r.id, !r.checked)
-    m.lists.undo = .None
+    let previous = std.mem.replace(mut m.lists.undo, .None)
+    if previous is .Some(last) && last.checked.is_some() {
+        if m.lists.earlier_checks.len() >= 19 { m.lists.earlier_checks = m.lists.earlier_checks.slice(1, 19) }
+        m.lists.earlier_checks.push(last.clone())
+    } else { m.lists.earlier_checks.clear() }
+    m.lists.undo = .Some(Undo {
+        what: if r.checked { "Unchecked ${r.name}" } else { "Checked off ${r.name}" },
+        path: "/api/items/${r.id}/${if r.checked { "check" } else { "uncheck" }}",
+        checked: .Some((r.id.clone(), r.checked)),
+    })
     m.lists.asking = if !r.checked && r.askAisle { .Some((r.id.clone(), r.name.clone())) } else { .None }
     m.change("change", "POST", "/api/items/${r.id}/${if r.checked { "uncheck" } else { "check" }}", "")
 }
@@ -485,6 +543,11 @@ pub fn Model.filled_in(mut m: Model, f: kit.Filled) {
     } else if f.id == "options" {
         if f.extra {
             let was = m.lists.view.list.archived
+            let name = m.lists.view.list.name.clone()
+            m.lists.undo = .Some(Undo {
+                what: if was { "Brought back $name" } else { "Archived $name" },
+                path: if was { "$at/archive" } else { "$at/unarchive" }, archived: .Some(was),
+            })
             m.lists.view.list.archived = !was
             m.change("change", "POST", if was { "$at/unarchive" } else { "$at/archive" }, "")
         } else {

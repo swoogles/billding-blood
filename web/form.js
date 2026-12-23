@@ -6,12 +6,13 @@ export function forms(filled) {
   let asked = null
   let picked = null
   // A single choice commits immediately. Suggestions only highlight a button.
-  function picker({ value, choices, suggest }) {
+  function picker({ value, choices, suggest, tones = [] }) {
     const grid = document.createElement('div')
     grid.className = 'picker'
     const buttons = new Map()
-    for (const choice of choices) {
+    for (const [index, choice] of choices.entries()) {
       const button = document.createElement('button')
+      if (Number.isInteger(tones[index])) button.style.setProperty('--choice', `#${tones[index].toString(16).padStart(6, '0')}`)
       button.type = 'button'
       button.disabled = choice === value
       button.textContent = button.disabled ? `✓ ${choice}` : choice

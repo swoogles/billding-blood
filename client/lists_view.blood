@@ -11,7 +11,14 @@ priv fn item_row(m: Model, r: list.Row, section: u64, item: u64, who: str) -> ki
     let action = if list.is_store_like(m.lists.view.list.kind) {
         button("move", "Move", .Move { section, item }, .Quiet)
     } else { button("edit", "Edit", .Edit { section, item }, .Quiet) }
-    m.page.check_row(r.name, detail, r.checked, .Lists(.Toggle { section, item }), .Some(action))
+    let accent: Option<u64> = if list.is_store_like(m.lists.view.list.kind) { section_accent(r.section) } else { .None }
+    m.page.grouped_check(r.name, detail, r.checked, .Lists(.Toggle { section, item }), .Some(action), accent)
+}
+
+priv fn section_accent(name: str) -> Option<u64> {
+    let sections = list.sections()
+    for i in 0..sections.len() { if sections[i] == name { return .Some(i) } }
+    .None
 }
 
 priv fn open_groups(view: list.View) -> Vec<str> {
@@ -87,6 +94,7 @@ priv fn list_rows(m: Model) -> Vec<kit.Row<Msg>> {
 }
 
 pub fn Model.lay_out_lists(mut m: Model) {
+    m.page.offer_undo(if m.lists.stage == .Open && m.lists.undo is .Some(u) { u.what.clone() } else { "" })
     let shop = m.lists.stage == .Open && list.is_store_like(m.lists.view.list.kind)
     let done = m.lists.view.checked
     let left = m.lists.view.list.open
@@ -134,12 +142,10 @@ priv fn lists_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     m.page.choices(mut v, look, actions(m))
 }
 
-/// What to say at the bottom, besides trouble.
+/// A question never takes the place of the separate Undo action.
 priv fn lists_band(m: Model) -> Option<kit.Band<Msg>> {
     if m.lists.asking is .Some((_, name)) {
         .Some(kit.Band { text: "Aisle for $name?", buttons: [button("aisle", "Aisle", .SetAisle, .Primary), button("skip", "Skip", .SkipAisle, .Plain)] })
-    } else if m.lists.undo is .Some(u) {
-        .Some(kit.Band { text: u.what.clone(), buttons: [button("undo", "Undo", .Undo, .Plain)] })
     } else { .None }
 }
 

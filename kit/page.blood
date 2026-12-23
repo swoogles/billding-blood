@@ -70,6 +70,8 @@ pub struct Field {
     pub choices: Vec<str> = [],
     /// A single picker field offers direct choices and an optional advisory endpoint.
     pub suggest: str = "",
+    /// Matching category colors from the theme, in the same order as choices.
+    pub tones: Vec<u32> = [],
     pub hint: str = "",
 }
 
@@ -147,6 +149,7 @@ pub struct Page {
     pub theme: str = "",
     pub layout: str = "",
     pub progress_label: str = "",
+    pub undo_label: str = "",
     pub progress_percent: str = "0",
     pub width: f32 = 0.0,
     pub height: f32 = 0.0,
@@ -332,6 +335,15 @@ pub fn Page.place(mut p: Page, heights: Vec<f32>, bars: f32) {
 }
 
 pub fn Page.scroll_to_top(mut p: Page) { let _ = p.list.scroll_to(0) }
+
+/// A persistent action independent of prompts, sync status and scroll position.
+/// The app owns the inverse and handles Key("Undo") / Key("DismissUndo").
+/// Supply "" when leaving the affected screen or once the inverse is invalid.
+pub fn Page.offer_undo(mut p: Page, label: str) {
+    if label == p.undo_label { return }
+    p.undo_label = label.clone()
+    p.ask(Request { op: "undo", body: label.clone() })
+}
 
 /// The label is also the accessible description. An empty label hides the bar.
 pub fn Page.progress(mut p: Page, label: str, done: u64, total: u64) {
