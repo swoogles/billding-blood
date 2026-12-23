@@ -1,0 +1,43 @@
+namespace dance
+
+test "Scala numbered upload keeps notes, numeric team membership and string keys" {
+    let raw = """
+        {"stage":{"half_width":7,"half_depth":5},"teams":{"A":[7,2]},
+         "formations":[{"name":"Upload","hold":3,"transition":0,"dancers":{"2":[-7,0],"7":[0,1.5]},"note":"Keep"}]}
+        """
+    let plan = std.json.decode<StagePlan>(raw)?
+    let again = std.json.decode<StagePlan>(std.json.encode(plan))?
+    assert again.stage.wing == 0.0 && again.names.len() == 0
+    assert again.teams.get("A")?[0] == 7
+    assert again.formations[0].dancers.get("7")?[1] == 1.5
+    assert again.formations[0].note is .Some(n) && n == "Keep"
+}
+
+test "Scala blocking defaults survive omitted fields and an unplayed sub" {
+    let raw = """
+        {"piece":"uprising","canEdit":false,"blocking":{
+          "stage":{"half_width":7,"half_depth":5,"wing":2},"teams":{"B":[12],"A":[7,2]},
+          "names":{"7":"Sky"},"sections":{
+          "first":{"spots":{"2":[-9,0],"7":[0,1.5],"12":[2,-3]},"subs":[
+            {"at":4,"spots":{"2":[-9,0],"7":[2,0],"12":[2,-3]}},
+            {"at":16,"spots":{"2":[-9,0],"7":[0,1.5],"12":[2,-3]}}]},
+          "last":{"spots":{"2":[-9,0],"7":[0,1.5],"12":[2,-3]},"counts":8}}}}
+        """
+    let sheet = std.json.decode<StageSheet>(raw)?
+    let again = std.json.decode<StageSheet>(std.json.encode(sheet))?
+    assert !again.canEdit && again.plan.is_none()
+    let .Some(b) = again.blocking else { assert false; return }
+    let first = b.sections.get("first")?
+    assert first.counts == 4 && first.subs[0].counts == 2
+    assert first.subs[1].at == 16 && b.names.get("7")? == "Sky"
+    assert b.sections.get("last")?.subs.is_empty()
+    assert b.plan(CueSheet {}).is_none()
+    let cues = CueSheet { cues: [Cue { id: "last", at: 8.0, name: "Finish" }, Cue { id: "first", at: 0.0, name: "Start" }] }
+    let .Some(plan) = b.plan(cues) else { assert false; return }
+    let f = plan.formations
+    assert f.len() == 3 && f[2].name == "Finish"
+    assert f[0].hold == 2.0 && f[0].transition == 1.0
+    assert f[1].hold == 5.0 && f[1].transition == 4.0
+    assert f[2].hold == 0.0 && f[2].transition == 0.0
+    assert b.sections.get("first")?.subs.len() == 2
+}

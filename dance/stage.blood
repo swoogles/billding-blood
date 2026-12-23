@@ -1,0 +1,92 @@
+/// Wire types for Scala StagePlan and Blocking. Keep uploaded seconds separate
+/// from cue-relative counts. Dancer IDs are numbers in teams, string keys elsewhere.
+namespace dance
+
+@derive(std.Json)
+pub struct StageSize {
+    pub half_width: f64,
+    pub half_depth: f64,
+    pub wing: f64 = 0.0,
+}
+
+@derive(std.Json)
+pub struct Formation {
+    pub name: str,
+    pub hold: f64,
+    pub transition: f64,
+    pub dancers: Map<str, Vec<f64>>,
+    pub note: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct StagePlan {
+    pub stage: StageSize,
+    pub teams: Map<str, Vec<i64>>,
+    pub formations: Vec<Formation>,
+    pub names: Map<str, str> = Map.new<str, str>(),
+}
+
+@derive(std.Json)
+pub struct Sub {
+    pub at: i64,
+    pub spots: Map<str, Vec<f64>>,
+    pub counts: i64 = 2,
+}
+
+@derive(std.Json)
+pub struct SectionSpots {
+    pub spots: Map<str, Vec<f64>>,
+    pub counts: i64 = 4,
+    pub subs: Vec<Sub> = [],
+}
+
+@derive(std.Json)
+pub struct Blocking {
+    pub stage: StageSize,
+    pub teams: Map<str, Vec<i64>>,
+    pub sections: Map<str, SectionSpots> = Map.new<str, SectionSpots>(),
+    pub names: Map<str, str> = Map.new<str, str>(),
+}
+
+@derive(std.Json)
+pub struct StageSheet {
+    pub piece: str,
+    pub plan: Option<StagePlan> = .None,
+    pub canEdit: bool = false,
+    pub blocking: Option<Blocking> = .None,
+}
+
+/// Match Scala Blocking.plan. The *destination* owns the walk duration.
+/// Keep all the original sections, including those no longer reached by cues.
+pub fn Blocking.plan(b: Blocking, sheet: CueSheet) -> Option<StagePlan> {
+    let cues = sheet.cues.clone()
+    cues.sort_by() { a, z => if a.at < z.at { .Less } else if a.at > z.at { .Greater } else { .Equal } }
+    let forms: Vec<Formation> = []
+    let times: Vec<f64> = []
+    let walks: Vec<f64> = []
+    let beat = sheet.beat()
+    for i in 0..cues.len() {
+        let cue = cues[i]
+        let .Some(s) = b.sections.get_view(cue.id) else { continue }
+        let parts = s.subs.clone()
+        parts.push(Sub { at: 0, counts: s.counts, spots: s.spots.clone() })
+        parts.sort_by() { a, z => a.at.cmp(z.at) }
+        for part in parts {
+            let start = cue.at + part.at.to_f64() * beat
+            if i + 1 < cues.len() && start >= cues[i + 1].at - 0.01 { continue }
+            times.push(start)
+            walks.push(part.counts.to_f64() * beat)
+            forms.push(Formation { name: cue.name.clone(), hold: 0.0, transition: 0.0, dancers: part.spots.clone() })
+        }
+    }
+    if forms.is_empty() { return .None }
+    let from: f64 = 0.0
+    for i in 1..forms.len() {
+        let walk = if i + 1 < forms.len() { std.num.min(walks[i], times[i + 1] - times[i]) } else { walks[i] }
+        let hold = std.num.max(0.0, times[i] - from)
+        forms[i - 1].hold = hold
+        forms[i - 1].transition = walk
+        from += hold + walk
+    }
+    .Some(StagePlan { stage: b.stage.clone(), teams: b.teams.clone(), formations: forms, names: b.names.clone() })
+}
