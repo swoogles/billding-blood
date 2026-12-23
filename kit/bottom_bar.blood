@@ -1,0 +1,35 @@
+namespace kit
+
+/// The fixed area below scrolling content. Screens supply the controls;
+/// the same component reserves their space and draws them in order.
+pub struct BottomBar<Msg> {
+    pub status: Option<Band<Msg>> = .None,
+    pub actions: Vec<Button<Msg>> = [],
+    pub steps: Option<StepBar<Msg>> = .None,
+    pub suggestions: Vec<Button<Msg>> = [],
+}
+
+pub struct StepBar<Msg> {
+    pub before: Vec<Button<Msg>>,
+    pub count: str,
+    pub after: Vec<Button<Msg>>,
+    pub button_width: f32,
+}
+
+pub fn Page.bottom_bar_height<Msg>(p: Page, bar: BottomBar<Msg>) -> f32 {
+    p.band_height(bar.status) + p.choices_height(bar.actions.len())
+        + (if bar.steps.is_some() { STEPS } else { 0.0 })
+        + (if bar.suggestions.is_empty() { 0.0 } else { OFFERS })
+}
+
+pub fn Page.bottom_bar<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, bar: BottomBar<Msg>) {
+    p.band(mut v, look, bar.status)
+    p.choices(mut v, look, bar.actions)
+    if bar.steps is .Some(s) {
+        let room = p.column()
+        v.row("steps", ui.Box { w: px(room), h: px(STEPS), gap: STEP_GAP, align: .Center }) { mut v =>
+            p.steps(mut v, look, s.before, s.count, s.after, s.button_width, room)
+        }
+    }
+    if !bar.suggestions.is_empty() { p.offers(mut v, look, bar.suggestions) }
+}

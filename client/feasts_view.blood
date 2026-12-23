@@ -194,22 +194,14 @@ priv fn feasts_band(m: Model, empty: bool) -> Option<kit.Band<Msg>> {
     .None
 }
 
-pub fn Model.feasts_footer_height(m: Model) -> f32 {
-    if m.page.stage != .Ready { return 0.0 }
+pub fn Model.feasts_bottom_bar(m: Model) -> kit.BottomBar<Msg> {
     let buttons = recipe_actions(m)
-    m.page.band_height(feasts_band(m, buttons.is_empty())) + if m.feast_screen() == "cook" { kit.STEPS } else { m.page.choices_height(buttons.len()) }
-}
-
-priv fn feasts_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
-    if m.page.stage != .Ready { return }
-    let buttons = recipe_actions(m)
-    m.page.band(mut v, look, feasts_band(m, buttons.is_empty()))
-    if m.feast_screen() != "cook" { m.page.choices(mut v, look, buttons); return }
-    let .Some(r) = m.recipe() else { return }
+    let status = feasts_band(m, buttons.is_empty())
+    if m.feast_screen() != "cook" { return kit.BottomBar { status, actions: buttons } }
+    let .Some(r) = m.recipe() else { return kit.BottomBar { status } }
     let at = m.cook_at()
     let count = if at == 0 { "Ingredients" } else { "$at of ${r.steps.len()}" }
     let before: Vec<kit.Button<Msg>> = [feast_button("previous", "Back", if at == 0 { .Leave } else { .Back }, .Plain)]
     let after: Vec<kit.Button<Msg>> = [if at >= r.steps.len() { feast_button("done", "Done", .Done, .Primary) } else { feast_button("next", "Next", .Next, .Primary) }]
-    let room = m.page.column()
-    v.row("steps", ui.Box { w: kit.px(room), h: kit.px(kit.STEPS), gap: kit.STEP_GAP, align: .Center }) { mut v => m.page.steps(mut v, look, before, count, after, 110.0, room) }
+    kit.BottomBar { status, steps: .Some(kit.StepBar { before, count, after, button_width: 110.0 }) }
 }

@@ -207,14 +207,3 @@ priv fn sayings_actions(m: Model) -> Vec<kit.Button<Msg>> {
     if screen != "" && screen != "all" { return [] }
     [say_button("write", if m.sayings.draft.is_empty() { "Write one down" } else { "Resume draft" }, .Write, .Primary)]
 }
-
-pub fn Model.sayings_footer_height(m: Model) -> f32 {
-    if m.page.stage != .Ready { return 0.0 }
-    m.page.band_height(no_band()) + m.page.choices_height(sayings_actions(m).len())
-}
-
-priv fn sayings_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
-    if m.page.stage != .Ready { return }
-    m.page.band(mut v, look, no_band())
-    m.page.choices(mut v, look, sayings_actions(m))
-}

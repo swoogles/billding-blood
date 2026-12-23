@@ -139,14 +139,3 @@ pub fn Model.bus_header_height(m: Model) -> f32 { if m.bus.screen == .Times { ki
 priv fn bus_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     if m.bus.screen == .Times { m.page.header(mut v, look, bus_button("back", "Back", .Cancel, .Plain), "Times", .Some(bus_button("remove", "Take it out", .Remove(m.bus.changing), .Quiet))) }
 }
-
-pub fn Model.bus_footer_height(m: Model) -> f32 {
-    if m.page.stage != .Ready { return 0.0 }
-    m.page.band_height(no_band()) + m.page.choices_height(bus_actions(m).len())
-}
-
-priv fn bus_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
-    if m.page.stage != .Ready { return }
-    m.page.band(mut v, look, no_band())
-    m.page.choices(mut v, look, bus_actions(m))
-}

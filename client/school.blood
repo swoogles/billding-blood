@@ -106,10 +106,3 @@ pub fn Model.lay_out_school(mut m: Model) {
     rows.push(.Gap)
     m.show_rows(move rows)
 }
-
-/// Only trouble goes at the bottom.
-priv fn school_band() -> Option<kit.Band<Msg>> { .None }
-
-pub fn Model.school_footer_height(m: Model) -> f32 { if m.page.stage != .Ready { 0.0 } else { m.page.band_height(school_band()) } }
-
-priv fn school_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) { if m.page.stage == .Ready { m.page.band(mut v, look, school_band()) } }

@@ -174,15 +174,6 @@ priv fn offer_buttons(m: Model) -> Vec<kit.Button<Msg>> {
     out
 }
 
-pub fn Model.lists_footer_height(m: Model) -> f32 {
-    if m.lists.stage != .Open && m.lists.stage != .Index { return 0.0 }
-    m.page.band_height(lists_band(m)) + m.page.choices_height(actions(m).len()) + if offer_buttons(m).is_empty() { 0.0 } else { kit.OFFERS }
-}
-
-priv fn lists_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
-    if m.lists.stage != .Open && m.lists.stage != .Index { return }
-    m.page.band(mut v, look, lists_band(m))
-    m.page.choices(mut v, look, actions(m))
-    let offers = offer_buttons(m)
-    if !offers.is_empty() { m.page.offers(mut v, look, offers) }
+pub fn Model.lists_bottom_bar(m: Model) -> kit.BottomBar<Msg> {
+    kit.BottomBar { status: lists_band(m), actions: actions(m), suggestions: offer_buttons(m) }
 }
