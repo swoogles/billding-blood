@@ -329,6 +329,23 @@ export function stage({ body }, recover) {
       form.lastElementChild.before(button)
     }
     if (!creating) {
+      const current = chapters[chapter]
+      if (current.walks?.length) {
+        const timing = document.createElement('fieldset')
+        timing.innerHTML = `<legend>Timing</legend>
+          <label>Start at count <input name="target" type="number" inputmode="numeric" min="1" max="512" required></label>
+          <label>Walk for <select name="counts"></select> counts</label>
+          <button value="timing">Apply timing</button>`
+        const start = timing.querySelector('input')
+        start.disabled = !part
+        start.parentElement.hidden = !part
+        start.value = current.starts[part]
+        const counts = timing.querySelector('select')
+        for (const n of new Set([2,4,8,16,current.walks[part]])) counts.add(new Option(n, n))
+        counts.value = current.walks[part]
+        form.lastElementChild.before(timing)
+        for (const b of form.querySelectorAll('button:not([value=timing])')) b.formNoValidate = true
+      }
       const add = document.createElement('button')
       add.value = 'append'
       add.textContent = 'Add formation after the last'
@@ -344,6 +361,12 @@ export function stage({ body }, recover) {
     box.onclose = () => {
       box.remove()
       if (!box.returnValue || !panel.open || locked || saving) return
+      if (box.returnValue === 'timing') {
+        savingLocally()
+        pick('timing', { value: chapters[chapter].id, index, target: Number(form.elements.target.value),
+          counts: Number(form.elements.counts.value) })
+        return
+      }
       if (['append', 'removePart'].includes(box.returnValue)) {
         if (box.returnValue === 'removePart' && !confirm(`Remove ${destination} for everyone? Undo can restore it.`)) return
         savingLocally()
@@ -381,7 +404,9 @@ export function stage({ body }, recover) {
     prev.disabled = c === 0 && j === 0
     next.disabled = c === chapters.length-1 && j+1 >= starts.length
     find('nav strong').textContent = name
-    find('nav small').textContent = starts.length ? `${index+1} of ${forms.length}` : 'No formation yet'
+    const walk = current.walks?.[j]
+    find('nav small').textContent = starts.length ? `${index+1} of ${forms.length}` +
+      (walk && index ? ` · Walk ${walk} counts` : '') : 'No formation yet'
     for (const dot of dots) dot.style.display = starts.length ? '' : 'none'
     showing = starts.length ? forms[index] : null
     pad.hidden = !model.editing || !showing
@@ -400,15 +425,17 @@ export function stage({ body }, recover) {
     model.undo = !!history.past.length
     model.redo = !!history.future.length
     saving = false
-    if (movement.created || movement.part) {
+    if (movement.created || movement.part || movement.timing?.length) {
       forms = sheet.plan.formations
       chapters = sheet.chapters
       chapter = -1
       refreshSections()
       const c = chapters.findIndex(c => c.id === movement.cue)
       const starts = chapters[c].starts
-      const focus = movement.removing ? starts.filter(at => at < movement.at).length-1 : starts.indexOf(movement.at)
+      const target = movement.timing?.find(t => t.at === movement.at)?.to ?? movement.at
+      const focus = movement.removing ? starts.filter(at => at < movement.at).length-1 : starts.indexOf(target)
       show(c, Math.max(0, focus))
+      if (movement.timing?.length > 1) find('nav small').textContent += ` · ${movement.timing.length} formations adjusted`
       return
     }
     forms[i] = sheet.plan.formations[i]

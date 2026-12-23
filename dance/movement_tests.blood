@@ -1,5 +1,24 @@
 namespace dance
 
+test "timing shifts pack on both edges and inverse timing restores each count" {
+    let chapter = Chapter { id: "a", name: "A", at: 0.0, first: 0, starts: [0, 4, 8, 12], walks: [4, 2, 2, 4] }
+    let late = chapter.retime(1, 14, 8, 16)
+    assert late.len() == 3 && late[0].to == 13 && late[1].to == 14 && late[2].to == 15
+    let early = chapter.retime(2, 1, 2, 16)
+    assert early[0].to == 1 && early[1].to == 2 && early[2].to == 6
+    let f = sample_pose()?
+    let s = SectionSpots { spots: f.dancers.clone() }
+    for i in 1..chapter.starts.len() {
+        s.subs.push(Sub { at: chapter.starts[i], counts: chapter.walks[i], spots: f.dancers.clone() })
+    }
+    let m = Movement { cue: "a", at: 4, steps: [], timing: late }
+    let .Some(after) = s.retimed(m.timing) else { assert false; return }
+    assert after.subs[0].counts == 8
+    let .Some(restored) = after.retimed(m.inverse().timing) else { assert false; return }
+    assert std.json.encode(restored) == std.json.encode(s)
+    assert s.retimed([Retiming { at: 4, to: 8, before: 2, after: 2 }]).is_none()
+}
+
 test "append respects the nearest cue, uses a one-count gap and preserves dormant parts" {
     let f = sample_pose()?
     let s = SectionSpots { spots: f.dancers.clone() }

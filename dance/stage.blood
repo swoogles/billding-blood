@@ -114,6 +114,7 @@ pub struct Chapter {
     pub at: f64,
     pub first: u64,
     pub starts: Vec<i64> = [],
+    pub walks: Vec<i64> = [],
 }
 
 /// Uploads have their own timeline, independent of the piece's configured cues.
@@ -150,6 +151,7 @@ pub fn Blocking.plan(b: Blocking, sheet: CueSheet, mut chapters: Vec<Chapter>) -
             if i + 1 < cues.len() && start >= cues[i + 1].at - 0.01 { continue }
             times.push(start)
             chapters[i].starts.push(part.at)
+            chapters[i].walks.push(part.counts)
             walks.push(part.counts.to_f64() * beat)
             forms.push(Formation { name: cue.name.clone(), hold: 0.0, transition: 0.0, dancers: part.spots.clone() })
         }

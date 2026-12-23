@@ -77,6 +77,8 @@ struct Pick {
     pub width: f64 = 1.0,
     pub ms: f64 = 1.0,
     pub feel: kit.Feel = kit.Feel {},
+    pub target: i64 = 0,
+    pub counts: i64 = 0,
 }
 
 @derive(std.Json)
@@ -94,7 +96,7 @@ fn Model.stage_pick(mut m: Model, raw: str) {
         return
     }
     if m.dance.stage_forms.is_empty() { return }
-    if p.action == "create" || p.action == "append" || p.action == "removePart" { m.change_positions(p); return }
+    if p.action == "create" || p.action == "append" || p.action == "removePart" || p.action == "timing" { m.change_positions(p); return }
     if p.action == "start" { m.dance.glide = kit.Glide {}; return }
     if p.action == "pair" || p.action == "twist" || p.action == "finishTwist" {
         if p.action == "pair" { m.dance.twist = kit.Twist.start(p.x, p.y) }
@@ -196,10 +198,12 @@ priv fn Model.change_positions(mut m: Model, p: Pick) {
     let replay = p.action == "undo" || p.action == "redo"
     let redo = p.action == "redo"
     let previous: Option<dance.Movement> = if replay { work.history.next(redo) } else { .None }
-    if p.action == "create" || p.action == "append" || p.action == "removePart" ||
-        (previous is .Some(prior) && (prior.created.is_some() || prior.part.is_some())) {
+    if p.action == "create" || p.action == "append" || p.action == "removePart" || p.action == "timing" ||
+        (previous is .Some(prior) && (prior.created.is_some() || prior.part.is_some() || !prior.timing.is_empty())) {
         if !m.change_section(p, previous, work, b) {
-            let why = if p.action == "append" { "No room for another formation in this section." } else { "Cannot change this section. Reopen to review it." }
+            let why = if p.action == "append" { "No room for another formation in this section." }
+                else if p.action == "timing" { "Timing unchanged. Check the available counts." }
+                else { "Cannot change this section. Reopen to review it." }
             m.page.ask(kit.Request { op: "stageNote", body: why })
         }
         return
@@ -259,6 +263,12 @@ priv fn Model.change_section(mut m: Model, p: Pick, previous: Option<dance.Movem
             let .Some(s) = b.sections.get_view(cue) else { return false }
             let .Some(part) = s.append_at(timing, chapter.at) else { return false }
             dance.Movement { cue: cue.clone(), at: part.at, steps: [], part: .Some(part) }
+        } else if p.action == "timing" {
+            if p.index < chapter.first || p.index >= chapter.first + chapter.starts.len() { return false }
+            let i = p.index - chapter.first
+            let changes = chapter.retime(i, p.target, p.counts, timing.room(chapter.at))
+            if changes.is_empty() { return false }
+            dance.Movement { cue: cue.clone(), at: chapter.starts[i], steps: [], timing: changes }
         } else if p.action == "removePart" {
             if p.index <= chapter.first || p.index >= chapter.first + chapter.starts.len() { return false }
             let at = chapter.starts[p.index - chapter.first]
@@ -281,9 +291,9 @@ priv fn Model.change_section(mut m: Model, p: Pick, previous: Option<dance.Movem
             let section = dance.SectionSpots { spots: form.dancers.clone(), counts }
             dance.Movement { cue: cue.clone(), at: 0, steps: [], created: .Some(section) }
         }
-        let .Some(section) = (if movement.part.is_some() { b.sections.lookup(cue) } else { movement.created.clone() }) else { return false }
+        let .Some(section) = (if movement.created.is_none() { b.sections.lookup(cue) } else { movement.created.clone() }) else { return false }
         let change = dance.PositionChange { owner: work.sheet.owner.clone(), cueTime: chapter.at, stage: b.stage, teams: b.teams.clone(), expected: section.clone(), movement: movement.clone() }
-        if movement.part.is_some() {
+        if movement.created.is_none() {
             let .Some(after) = change.result() else { return false }
             let _ = b.sections.insert(cue.clone(), after)
         } else if !change.valid_creation() { return false }

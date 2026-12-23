@@ -24,6 +24,9 @@
 .copy-positions form { display:grid; gap:10px }
 .copy-positions button { display:flex; align-items:center; justify-content:center; gap:8px }
 .copy-positions canvas { width:102px; height:38px }
+.copy-positions fieldset { border:1px solid var(--soft); border-radius:12px; margin:0; min-width:0 }
+.copy-positions label:not([hidden]) { display:flex; align-items:center; gap:8px; margin-bottom:6px }
+.copy-positions input, .copy-positions select { width:5em; min-height:44px; font:inherit }
 #formations .preferences button { padding:0 8px }
 #formations .pad:not([hidden]) { display:grid; place-content:center; text-align:center; height:clamp(78px,16dvh,176px); border:1px dashed var(--soft); background:var(--tint); color:var(--purple); border-radius:16px; font-size:14px; touch-action:none; user-select:none; -webkit-user-select:none; cursor:grab }
 #formations .pad.moving { border-style:solid; background:var(--lilac); cursor:grabbing }

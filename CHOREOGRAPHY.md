@@ -18,11 +18,16 @@ On this Mac `export NODE_PATH=$TMPDIR/opencode/editor/node_modules` (Playwright
 1.49.1 for cached browsers), `BROWSER=webkit` for WebKit, `SHOTS` for screenshots.
 Use a fresh DB per Feasts run (existing groceries change which item appears first).
 Concurrent changes through `f49debe` include a parallel harness and leader/calendar
-features. Run `PGHOST=127.0.0.1 DB=editor_selection_41 E2E_PORT=9121 node e2e/all.cjs stage positions dance dance_music`
+features. Run `PGHOST=127.0.0.1 DB=editor_counts_52 E2E_PORT=9121 node e2e/all.cjs stage stage_edit positions dance dance_music`
 using the isolated empty template database; the runner drops its own test copies.
 Direct runs default to 8090. Scala reference uses 8186.
 
 ### Release log
+
+- 2026-12-23 Add/remove `347638a`, Fly v51 `01MAJC1536CSZF0J3HJH9VNWFE`.
+  Health and twelve matching assets. Integrated schedule `128260d` for the
+  following timing work. Synthetic template editor_counts_52 includes Scala
+  origin/main V15__schedule.sql and the local-db.sh schedule fixture.
 
 - 2026-12-23 Empty sections `c568038`, Fly v50 `01MAJBSVA8HD62N5H678VCNK8C`.
   Fly and HTTP healthy, twelve matching assets.
@@ -192,6 +197,10 @@ Continue without routine approval. Keep production usable between releases.
     Preserve dormant subs; display ordered by count regardless of storage order.
 - [ ] **6 Timing and preview**: implement clock, timing and scrub checklist below.
   Preview immediately against music from the current rehearsal position.
+  - [x] Formation menu edits walk counts and later starts. Carry later poses,
+    pack at limits, keep dormant entries and raw Scala extensions, focus moved
+    part on Undo/Redo. 230 Blood tests, check, scoped lint and both builds.
+    stage_edit, positions, stage and dance_music passed Chromium/WebKit.
 - [ ] **7 Offline and history**: finish queues, recovery and history below. Prove
   offline edit → close → reopen → continue → safe sync, including interrupted saves.
 - [ ] **8 Named selections**: integrate shared subsets below; handle roster changes

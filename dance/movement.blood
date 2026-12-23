@@ -19,13 +19,54 @@ pub struct Movement {
     pub steps: Vec<Step>,
     pub created: Option<SectionSpots> = .None,
     pub part: Option<Sub> = .None,
+    pub timing: Vec<Retiming> = [],
     pub removing: bool = false,
+}
+
+@derive(std.Json, Copy)
+pub struct Retiming {
+    pub at: i64,
+    pub to: i64,
+    pub before: i64,
+    pub after: i64,
+}
+
+/// Timing edits identify parts by original count, even when two start counts
+/// move through the same value. Apply in one pass over the original order.
+pub fn SectionSpots.retimed(s: SectionSpots, changes: Vec<Retiming>) -> Option<SectionSpots> {
+    if changes.is_empty() || changes.len() > 26 { return .None }
+    let out = s.clone()
+    let seen = Set.new<i64>()
+    for change in changes {
+        if change.after < 1 || change.after > 64 || change.to < 0 || change.to > 512 || !seen.insert(change.at) { return .None }
+        if (change.at == 0) != (change.to == 0) { return .None }
+        if change.at == 0 {
+            if s.counts != change.before { return .None }
+            out.counts = change.after
+            continue
+        }
+        let found = false
+        for i in 0..s.subs.len() {
+            if s.subs[i].at != change.at { continue }
+            if found || s.subs[i].counts != change.before { return .None }
+            out.subs[i].at = change.to
+            out.subs[i].counts = change.after
+            found = true
+        }
+        if !found { return .None }
+    }
+    for i in 0..s.subs.len() {
+        for j in 0..s.subs.len() {
+            if s.subs[i].at < s.subs[j].at && out.subs[i].at >= out.subs[j].at { return .None }
+        }
+    }
+    .Some(out)
 }
 
 /// A new section starts with one complete pose. Never accept a partial roster.
 pub fn PositionChange.valid_creation(c: PositionChange) -> bool {
     let .Some(s) = c.movement.created else { return false }
-    if c.movement.at != 0 || c.movement.part.is_some() || !c.movement.steps.is_empty() || !s.subs.is_empty() { return false }
+    if c.movement.at != 0 || c.movement.part.is_some() || !c.movement.steps.is_empty() || !c.movement.timing.is_empty() || !s.subs.is_empty() { return false }
     c.complete(s.spots, s.counts)
 }
 
@@ -44,16 +85,47 @@ priv fn PositionChange.complete(c: PositionChange, spots: Map<str, Vec<f64>>, co
     seen.len() == spots.len()
 }
 
-/// Reserve four counts after the last walk if possible. Never replace a
-/// dormant formation beyond the next cue or exceed Scala's 26 letters.
-pub fn SectionSpots.append_at(s: SectionSpots, timing: CueSheet, start: f64) -> Option<Sub> {
-    if s.subs.len() >= 25 { return .None }
+pub fn CueSheet.room(timing: CueSheet, start: f64) -> i64 {
     let room: i64 = 128
     let next: Option<f64> = .None
     for c in timing.cues {
         if c.at > start && (next.is_none() || c.at < (next ?? c.at)) { next = .Some(c.at) }
     }
     if next is .Some(at) { room = std.num.clamp(((at - start) / timing.beat() - 0.01).floor().to_i64(), 1, 513) }
+    room
+}
+
+/// Shift later starts by the same amount. Pack neighbors a count apart at
+/// either edge. Only visible parts participate; dormant starts stay intact.
+pub fn Chapter.retime(c: Chapter, part: u64, target: i64, counts: i64, room: i64) -> Vec<Retiming> {
+    let n = c.starts.len()
+    if part >= n || c.walks.len() != n || counts < 1 || counts > 64 { return [] }
+    let starts = c.starts.clone()
+    if part > 0 && target != starts[part] {
+        if room < n.to_i64() { return [] }
+        let to = std.num.clamp(target, part.to_i64(), room - (n - part).to_i64())
+        let delta = to - starts[part]
+        for i in part..n { starts[i] = std.num.min(starts[i] + delta, room - (n - i).to_i64()) }
+        let i = part
+        while i > 1 {
+            starts[i - 1] = std.num.min(starts[i - 1], starts[i] - 1)
+            i -= 1
+        }
+    }
+    let out: Vec<Retiming> = []
+    for i in 0..n {
+        let after = if i == part { counts } else { c.walks[i] }
+        if starts[i] == c.starts[i] && after == c.walks[i] { continue }
+        out.push(Retiming { at: c.starts[i], to: starts[i], before: c.walks[i], after })
+    }
+    out
+}
+
+/// Reserve four counts after the last walk if possible. Never replace a
+/// dormant formation beyond the next cue or exceed Scala's 26 letters.
+pub fn SectionSpots.append_at(s: SectionSpots, timing: CueSheet, start: f64) -> Option<Sub> {
+    if s.subs.len() >= 25 { return .None }
+    let room = timing.room(start)
     let last = Sub { at: 0, counts: s.counts, spots: s.spots.clone() }
     for part in s.subs { if part.at > last.at { last = part.clone() } }
     if last.at >= room - 1 { return .None }
@@ -77,6 +149,10 @@ pub struct PositionChange {
 pub fn PositionChange.result(c: PositionChange) -> Option<SectionSpots> {
     let s = c.expected.clone()
     let m = c.movement
+    if !m.timing.is_empty() {
+        if !m.steps.is_empty() || m.part.is_some() { return .None }
+        return s.retimed(m.timing)
+    }
     if m.part is .Some(part) {
         if part.at != m.at || m.at < 1 || m.at > 512 || !m.steps.is_empty() || !c.complete(part.spots, part.counts) { return .None }
         let kept: Vec<Sub> = []
@@ -116,7 +192,13 @@ pub fn PositionChange.result(c: PositionChange) -> Option<SectionSpots> {
 pub fn Movement.inverse(m: Movement) -> Movement {
     let steps: Vec<Step> = []
     for s in m.steps { steps.push(Step { id: s.id.clone(), before: s.after, after: s.before }) }
-    Movement { cue: m.cue.clone(), at: m.at, steps, created: m.created.clone(), part: m.part.clone(),
+    let timing: Vec<Retiming> = []
+    let at = m.at
+    for t in m.timing {
+        if t.at == m.at { at = t.to }
+        timing.push(Retiming { at: t.to, to: t.at, before: t.after, after: t.before })
+    }
+    Movement { cue: m.cue.clone(), at, steps, timing, created: m.created.clone(), part: m.part.clone(),
         removing: (m.created.is_some() || m.part.is_some()) && !m.removing }
 }
 
@@ -235,7 +317,7 @@ pub struct MovementHistory {
 }
 
 pub fn MovementHistory.record(mut h: MovementHistory, m: Movement) {
-    if m.steps.is_empty() && m.created.is_none() && m.part.is_none() { return }
+    if m.steps.is_empty() && m.created.is_none() && m.part.is_none() && m.timing.is_empty() { return }
     h.past.push(m.clone())
     h.future.clear()
 }

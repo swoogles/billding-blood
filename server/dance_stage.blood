@@ -49,6 +49,11 @@ fn save_positions(piece: str, me: str, c: dance.PositionChange) needs { Db } fai
         for marker in sheet.cues {
             if marker.id == cue && marker.at == c.cueTime { matches = true }
             if marker.at > c.cueTime && start >= marker.at - 0.01 { fail stage_conflict() }
+            if marker.at > c.cueTime {
+                for shift in c.movement.timing {
+                    if c.cueTime + std.num.max(shift.at, shift.to).to_f64() * sheet.beat() >= marker.at - 0.01 { fail stage_conflict() }
+                }
+            }
         }
         if !matches { fail stage_conflict() }
         let row = Db.query("stage-lock", """
@@ -96,6 +101,27 @@ fn save_positions(piece: str, me: str, c: dance.PositionChange) needs { Db } fai
         let status = first_of(same) ?? ""
         if status == "retry" { return }
         if status != "ok" { fail stage_conflict() }
+        if !c.movement.timing.is_empty() {
+            for shift in c.movement.timing {
+                if shift.at == 0 {
+                    let _ = Db.query("stage-walk", """
+                        UPDATE dance.stage_blocking SET body = jsonb_set(body, ARRAY['sections', $$2::text, 'counts'], $$3::text::jsonb),
+                          updated_by = $$4, updated_at = now() WHERE piece = $$1
+                        """, [t(piece), t(cue), t("${shift.after}"), t(me)])?
+                } else {
+                    for i in 0..current.subs.len() {
+                        if current.subs[i].at != shift.at { continue }
+                        let _ = Db.query("stage-part-timing", """
+                            WITH target AS (SELECT ARRAY['sections', $$2::text, 'subs', $$3::text] AS path)
+                            UPDATE dance.stage_blocking SET body = jsonb_set(body, target.path,
+                              (body #> target.path) || jsonb_build_object('at', $$4::text::int, 'counts', $$5::text::int)),
+                              updated_by = $$6, updated_at = now() FROM target WHERE piece = $$1
+                            """, [t(piece), t(cue), t("$i"), t("${shift.to}"), t("${shift.after}"), t(me)])?
+                    }
+                }
+            }
+            return
+        }
         let index = ""
         for i in 0..current.subs.len() {
             if c.movement.at != 0 && current.subs[i].at == c.movement.at { index = "$i" }
