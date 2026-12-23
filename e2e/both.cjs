@@ -69,4 +69,4 @@ run(async person => {
     const [s, b] = [await at(8080), await at(8090)]
     check(`the same calendar: ${path}`, s === b && s.startsWith('BEGIN:VCALENDAR'), { scala: s.slice(0, 300), blood: b.slice(0, 300) })
   }
-})
+}, 120_000) // two servers, and everyone at every app

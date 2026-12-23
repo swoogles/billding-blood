@@ -127,9 +127,9 @@ const describe = async () => {
 }
 
 // Runs `test(person)`, where `person(app host, email, path)` is a page signed in as them.
-async function run(test) {
+async function run(test, most = SUITE) {
   // However it hangs, it ends.
-  setTimeout(() => giveUp(`still going after ${SUITE / 1000}s`), SUITE).unref()
+  setTimeout(() => giveUp(`still going after ${most / 1000}s`), most).unref()
   soon()
   try {
     await up()
