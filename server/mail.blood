@@ -35,6 +35,8 @@ pub fn parse_smtp(user: Option<str>, password: Option<str>, host: str, port: str
 
 pub shareable service Mail {
     fn send(to: str, subject: str, text: str) fails { Upstream }
+    /// As `send`, shown as from `name` rather than the account's usual one.
+    fn send_as(name: str, to: str, subject: str, text: str) fails { Upstream }
 }
 
 /// All of it: connecting, and every line back and forth. One of the workers waits for it.
@@ -42,13 +44,65 @@ priv const MAIL_PATIENCE_MS: u64 = 10_000
 
 pub layer Mail.Smtp(account: Option<Smtp>): Mail needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } {
     fn send(to: str, subject: str, text: str) fails { Upstream } {
-        let .Some(a) = account else { fail Upstream { stage: "settings", why: "no mail account is set" } }
-        let until = http.read_deadline(std.sys.Clock.now(), MAIL_PATIENCE_MS)
-        let whole = message(a, to, subject, text)?
-        let socket = open_mail(a, until)?
-        let said = try converse(mut socket, a, to, whole, until)
-        socket.close()
-        match said { .Ok(_) => {}, .Err(e) => fail Upstream { stage: e.stage.clone(), why: e.why.clone() } }
+        let .Some(a) = account else { fail mail_failed("settings", "no mail account is set") }
+        deliver(a, a.from_name, to, subject, text)?
+    }
+
+    fn send_as(name: str, to: str, subject: str, text: str) fails { Upstream } {
+        let .Some(a) = account else { fail mail_failed("settings", "no mail account is set") }
+        deliver(a, name, to, subject, text)?
+    }
+}
+
+priv fn deliver(a: Smtp, name: str, to: str, subject: str, text: str)
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } fails { Upstream }
+{
+    let until = http.read_deadline(std.sys.Clock.now(), MAIL_PATIENCE_MS)
+    let whole = message(a, name, to, subject, text)?
+    let socket = open_mail(a, until)?
+    let said = try converse(mut socket, a, to, whole, until)
+    socket.close()
+    match said { .Ok(_) => {}, .Err(e) => fail Upstream { stage: e.stage.clone(), why: e.why.clone() } }
+}
+
+/// An email to send once whoever caused it has their answer.
+pub struct Letter {
+    /// Who it's shown as from.
+    pub name: str,
+    pub to: str,
+    pub subject: str,
+    pub text: str,
+    /// What it's for, in the log if it fails.
+    pub stage: str,
+}
+
+/// Email that nobody waits for. [[keep_posting]] sends it, one at a time; one that fails is logged and not tried again.
+pub shareable service Post {
+    fn leave(letter: Letter)
+    /// The next to send, once there is one. None when it's closed and all are sent.
+    fn next() -> Option<Letter>
+    fn close()
+}
+
+priv fn drop_box(move box: std.sync.Channel<Letter>) { std.sync.Channel.release(move box) }
+
+pub layer Post.Box: Post {
+    let box: std.sync.Channel<Letter> = std.sync.Channel.unbounded<Letter>()
+    defer drop_box(move box)
+
+    fn leave(letter: Letter) { let _ = box.try_send(letter.clone()) }
+    fn next() -> Option<Letter> { (try box.recv()).ok() }
+    fn close() { std.sync.Channel.close(box) }
+}
+
+/// Sends what's left in [[Post]] until it's closed and empty.
+pub fn keep_posting() needs { Post, Mail, std.sys.Stdio } {
+    while Post.next() is .Some(l) {
+        let sent = try Mail.send_as(l.name, l.to, l.subject, l.text)
+        match sent {
+            .Ok(_) => log("info", l.stage, "mail sent", ""),
+            .Err(e) => log("error", "${l.stage}-${e.stage}", "mail not sent", e.why),
+        }
     }
 }
 
@@ -121,11 +175,28 @@ pub fn in_base64(bytes: [u8]) -> str {
     std.text.from_utf8_lossy(out)
 }
 
+/// `s` as a header may hold it: on one line, and wrapped as RFC 2047 says when it isn't all plain letters.
+pub fn header_text(s: str) -> str {
+    let one = s.replace("\r", " ").replace("\n", " ")
+    let plain = true
+    for c in one.chars() { if c < 32 || c > 126 { plain = false } }
+    if plain { return one }
+    let parts: Vec<str> = []
+    let at: u64 = 0
+    while at < one.len() {
+        // At most 75 letters to a part, once it's in base64.
+        let end = one.floor_char_boundary(std.num.min(at + 45, one.len()))
+        parts.push("=?UTF-8?B?${in_base64(std.bytes.of_str(one[at..end]))}?=")
+        at = end
+    }
+    std.text.join(parts, "\r\n ")
+}
+
 /// The email as it's sent. In base64 no line is too long, and none can be taken for the end.
-priv fn message(a: Smtp, to: str, subject: str, text: str) -> str needs { std.sys.Clock, std.sys.Random } fails { Upstream } {
+priv fn message(a: Smtp, name: str, to: str, subject: str, text: str) -> str needs { std.sys.Clock, std.sys.Random } fails { Upstream } {
     let id = std.Uuid.v4() catch { e => fail mail_failed("message", "$e") }
     let host = a.from[(a.from.find("@") ?? 0) + 1..]
-    let out: str = "From: \"${a.from_name}\" <${a.from}>\r\nTo: <$to>\r\nSubject: $subject\r\nDate: ${mail_date()}\r\nMessage-ID: <${id.text()}@$host>\r\n"
+    let out: str = "From: \"$name\" <${a.from}>\r\nTo: <$to>\r\nSubject: ${header_text(subject)}\r\nDate: ${mail_date()}\r\nMessage-ID: <${id.text()}@$host>\r\n"
     out.push("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n")
     let body = in_base64(std.bytes.of_str(text.replace("\n", "\r\n")))
     let at: u64 = 0

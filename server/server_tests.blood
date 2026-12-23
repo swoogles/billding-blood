@@ -272,3 +272,11 @@ test "a signature's numbers are put to 32 bytes each" {
 }
 
 test "what someone says is cut between letters" { assert cut_to("  ab  ", 10) == "ab" && cut_to("aé", 2) == "a" }
+
+test "subjects that aren't plain letters" {
+    assert header_text("Ana's list is in") == "Ana's list is in"
+    assert header_text("a\r\nBcc: x") == "a  Bcc: x"
+    assert header_text("José") == "=?UTF-8?B?Sm9zw6k=?="
+    let long = header_text("é é é é é é é é é é é é é é é é é é é é é é é é é é é é é é")
+    for line in long.split("\r\n ") { assert line.len() <= 75 && line.starts_with("=?UTF-8?B?") }
+}

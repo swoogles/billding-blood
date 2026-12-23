@@ -70,7 +70,7 @@ pub layer Links.Kept: Links {
 /// known: bots put strangers' addresses in forms like this one.
 priv fn may_get_link(config: Config, email: str, ask: Ask) -> bool needs { Db } fails { DbFailed } {
     if is_app(ask.app) && !gets_in(config, email, ask.app)? { return false }
-    config.is_admin(email) || !targets_of(email)?.is_empty() || has_signed_in(email)? || welcomes(ask.app, ask.back)?
+    config.is_admin(email) || !targets_of(email)?.is_empty() || has_signed_in(email)? || welcomes(ask.app, ask.back, email)?
 }
 
 /// Sends a link, or doesn't; the page says the same, so it can't be asked who may use what.

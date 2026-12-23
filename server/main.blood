@@ -39,7 +39,7 @@ priv fn run() needs {
     let listener = http.listen_on(addr, config.port) catch { e => fail stopped("listen", "port ${config.port}: $e") }
     log("info", "startup", "serving http://lines.${config.base_domain}:${config.port}", "${assets.files.len()} files")
 
-    provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: local, allow_private_ips: local }), Db.One(conns), Mail.Smtp(config.smtp), Links.Kept, http.SseHub.MemoryWithKey(hub_key, http.SseHubConfig {}), http.PipeLane.None, Live.Hub, Ticks, Apps(config, assets), Workers(config, assets, conns) } {
+    provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: local, allow_private_ips: local }), Db.One(conns), Mail.Smtp(config.smtp), Post.Box, Links.Kept, http.SseHub.MemoryWithKey(hub_key, http.SseHubConfig {}), http.PipeLane.None, Live.Hub, Ticks, Apps(config, assets), Workers(config, assets, conns) } {
         let (server, handle) = http.BoundServer.from_listener(move listener, http.BoundAddr.Tcp { addr, port: config.port }, http.ServerConfig { tick_ms: .Some(1000) })
         defer http.ServerHandle.release(move handle)
         let ended = serve(move server, signals, pool)
@@ -48,8 +48,22 @@ priv fn run() needs {
     log("info", "shutdown", "stopped", "")
 }
 
-/// Until a signal says to stop. Then the requests under way are answered, and the workers end. Says why, if it ended for another reason.
+/// Until a signal says to stop. Then the requests under way are answered, the workers end, and the last email goes. Says why, if it ended for another reason.
 priv fn serve(move server: http.BoundServer, signals: std.sys.SignalWatcher, pool: http.WorkerPool) -> Option<str>
+    needs { http.Exchange, http.Ticker, http.SseHub, http.PipeLane, http.WorkerHandler, Live, Mail, Post, std.sys.Stdio, std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals }
+{
+    scope {
+        let posting = fork { keep_posting() }
+        let ended = serve_pages(move server, signals, pool)
+        // Nobody's left to add to it, so this ends once what's there is sent.
+        Post.close()
+        std.tasks.Task.join_ok(move posting)
+        ended
+    }
+}
+
+/// In a scope of its own: cancelling one task cancels all of its scope's, whatever they're in the middle of.
+priv fn serve_pages(move server: http.BoundServer, signals: std.sys.SignalWatcher, pool: http.WorkerPool) -> Option<str>
     needs { http.Exchange, http.Ticker, http.SseHub, http.PipeLane, http.WorkerHandler, Live, std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals }
 {
     scope {
@@ -65,8 +79,8 @@ priv fn serve(move server: http.BoundServer, signals: std.sys.SignalWatcher, poo
             _ => .Some("the routes conflict"),
         }
         pool.close()
-        std.tasks.Task.cancel(move looking)
         std.tasks.Task.join_ok(move working)
+        std.tasks.Task.cancel(move looking)
         ended
     }
 }

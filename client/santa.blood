@@ -84,7 +84,7 @@ pub fn update_santa(mut m: Model, msg: SantaMsg) {
             let value = if m.santa.draft is .Some(typed) { typed.clone() } else { d.myWishes.clone() }
             m.page.show_form(kit.Form {
                 id: "wishes", title: "Your wish list", ok: "Save", fields: [kit.Field { label: "A few ideas, sizes, links: whatever helps", value, kind: "long" }],
-                about: "Only your Santa sees this, and the organizer, who can fill it in for you. They see it as soon as you save it, but aren't emailed.",
+                about: "Only your Santa sees this, and the organizer, who can fill it in for you. They see it as soon as you save it, and are emailed that it's in.",
             })
         },
         .Buy(i) => {

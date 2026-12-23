@@ -53,6 +53,13 @@ One thread, the event loop, does everything else: files, live updates, and readi
 database or another server, is added with `work(mut b, ...)`, and only one that can answer at once with `b.add(...)`. Whatever a
 layer remembers is behind a `Mutex`. `e2e/at_once.cjs` holds up some requests and checks that the others aren't.
 
+### Email
+
+`Mail.send` waits for the mail server, for when the answer depends on it, such as a sign-in link. Anything else goes through
+`Post.leave` (`server/mail.blood`): it's sent in the background, and what's left still goes when the server is told to stop. One that
+fails is logged and not tried again. Where both versions could send the same email, a column in the shared database says it's been
+sent, set in the transaction that decides to: `wishes_told_at` for a Santa whose person changed their wish list.
+
 ### Adding an app
 
 1. `web/apps/<app>/`: `app.json`, `app.js`, `icon.svg`, then `node tools/icons.cjs <app>` for the PNGs.
@@ -85,7 +92,7 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
 - New releases follow the Scala apps' rule (`web/install.js`). Each is fetched behind the one in use, and taken by itself when the app is opened, or
   come back to after 30 seconds away, before it's touched. If someone is using the app it waits as "Update" in the bar. A request that fails also
   has the page look for a release, since an old page is the likely reason. Nothing reloads while it would lose something (`busy`).
-- Emailed links go only to somebody known: an admin, someone with a grant or who has signed in before, or on their way to an open Sayings invite.
+- Emailed links go only to somebody known: an admin, someone with a grant or who has signed in before, on their way to an open Sayings invite, or in a gift exchange.
 - "Ask Claude about this screen", in an admin's account menu, opens a new Claude Code session on this repository with the screen's address
   in the prompt. A page can't pass a picture along, so the screenshot is attached there.
 
@@ -193,8 +200,7 @@ in its environment.
 - In Move the Butte: adding videos, keeping them on the phone, slowing or looping them, the rehearsal music and its cues, formations, adding dates to a calendar, and choosing leaders.
   `dance/schedule.blood` is a copy of the Scala version's `Butte.scala`, so a change of schedule goes in both.
 - In Secret Santa: everything an organizer does (people, drawing names, letters, reminders, starting an exchange), which stays in
-  the Scala app so nobody is ever written to twice. Nothing here sends Santa's email, so someone who saves a wish list here has
-  a Santa who isn't told until they next change it in the Scala app, though they see it in either one.
+  the Scala app so nobody is ever written to twice.
 - In Lists: the "someone's shopping" notification, adding from Siri,
   and where stores are.
 - In Sayings: a saying that is only a photo can be read here but not written. Photos aren't kept on the device, and ones

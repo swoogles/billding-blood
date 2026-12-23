@@ -1,6 +1,8 @@
 # DEPLOY.md has the steps.
 app = "billding-blood"
 primary_region = "sjc"
+# Time to finish what's under way when it's stopped, the last emails included.
+kill_timeout = "30s"
 
 [env]
   PORT = "8080"

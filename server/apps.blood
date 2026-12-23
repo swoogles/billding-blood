@@ -65,7 +65,7 @@ priv fn app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
 
 /// Answers a request to `app`'s own routes from `me`, who may use it.
 priv fn answer_app(config: Config, app: str, req: http.Request, route: u32, me: str) -> http.Response
-    needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+    needs { Db, Live, Post, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
 {
     if route == DISPLAY || route == DISPLAY_SAVE { display_preferences(config, req, app, me, route)? }
     else if app == "lines" && route >= LINES_ROUTES && route < LINES_ROUTES + 100 { answer_lines(req, route, me)? }
@@ -74,13 +74,15 @@ priv fn answer_app(config: Config, app: str, req: http.Request, route: u32, me: 
     else if app == "sayings" && route >= SAYINGS_ROUTES && route < SAYINGS_ROUTES + 100 { answer_sayings(config, req, route, me)? }
     else if app == "feasts" && route >= FEASTS_ROUTES && route < FEASTS_ROUTES + 100 { answer_feasts(req, route, me)? }
     else if app == "school" && route >= SCHOOL_ROUTES && route < SCHOOL_ROUTES + 100 { answer_school(config, req, route)? }
-    else if app == "santa" && route >= SANTA_ROUTES && route < SANTA_ROUTES + 100 { answer_santa(req, route, me)? }
+    else if app == "santa" && route >= SANTA_ROUTES && route < SANTA_ROUTES + 100 { answer_santa(config, req, route, me)? }
     else if app == "dance" && route >= DANCE_ROUTES && route < DANCE_ROUTES + 100 { answer_dance(config, req, route, me)? }
     else { http.Response.status(404) }
 }
 
-/// Whether `app` vouches for whoever is on their way to `back` in it, such as by an invite.
-priv fn welcomes(app: str, back: str) -> bool needs { Db } fails { DbFailed } { app == "sayings" && invite_is_open(back)? }
+/// Whether `app` vouches for `email`, on their way to `back` in it: they have an invite, or somebody listed them.
+priv fn welcomes(app: str, back: str, email: str) -> bool needs { Db } fails { DbFailed } {
+    app == "sayings" && invite_is_open(back)? || app == "santa" && santa_knows(email)?
+}
 
 /// A short text for each of `ids` in `app` that is different after any change to what its page shows.
 /// Only an app whose pages listen needs one.

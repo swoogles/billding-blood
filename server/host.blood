@@ -70,7 +70,7 @@ pub fn work(mut b: http.RouterBuilder, method: http.Method, pattern: str, id: u3
 priv const WATCHING: str = "X-Watching"
 
 /// The event loop's part: files, whether it's well, and what no route matches. The rest goes to [[Workers]].
-pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, Mail, Links, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, Mail, Post, Links, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/__health", HEALTH)?
         work(mut b, .Get, "/", PAGE)?
@@ -120,7 +120,7 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
 
 /// Answers several requests at once, each on a thread of its own with the database to itself.
 pub layer Workers(config: Config, assets: Assets, conns: Conns): http.WorkerHandler needs {
-    Live, Mail, Links, http.Client, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio
+    Live, Mail, Post, Links, http.Client, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio
 } {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         provide { Db.One(conns) } { answer(config, assets, req) }
@@ -128,7 +128,7 @@ pub layer Workers(config: Config, assets: Assets, conns: Conns): http.WorkerHand
 }
 
 priv fn answer(config: Config, assets: Assets, req: http.Request) -> http.Outcome
-    needs { Db, Live, Mail, Links, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    needs { Db, Live, Mail, Post, Links, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     let route = req.route_id()
     if route == HEALTH { return .Reply(http.Response.text(200, "ok")) }
@@ -211,7 +211,7 @@ priv fn home_at(config: Config, assets: Assets, req: http.Request, route: u32) -
 /// What every app answers the same way: the above, who is signed in, and turning away anyone who may
 /// not use it. The rest is the app's own.
 priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, name: str) -> http.Response
-    needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    needs { Db, Live, Post, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     let .Some(app) = app_called(name) else { return http.Response.status(404) }
     let takes_gzip = (req.header("Accept-Encoding") ?? "").contains("gzip")

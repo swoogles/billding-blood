@@ -20,7 +20,7 @@ priv fn add_draw(mut m: Model, mut rows: Vec<kit.Row<Msg>>, d: santa.Draw) {
         rows.push(m.page.text_row<Msg>("You're Santa for ${r.name}.", true))
         if !d.budget.is_empty() { rows.push(.Note("Up to ${d.budget}")) }
         if r.wishes is .Some(w) && !w.trim().is_empty() { add_wishes(mut m, mut rows, "${r.name}'s wish list", w, "") }
-        else { m.say_note(mut rows, "${r.name} ${if open { "hasn't written a wish list yet" } else { "didn't write a wish list" }}.") }
+        else { m.say_note(mut rows, "${r.name} ${if open { "hasn't written a wish list yet. You'll get an email when they do" } else { "didn't write a wish list" }}.") }
         if !open { rows.push(.Note(if d.bought { "You bought it." } else { "Not marked bought." })) }
         else { rows.push(santa_press("bought $i", if d.bought { "Bought ✓ (undo)" } else { "I bought it" }, .Buy(i), if d.bought { .Plain } else { .Primary })) }
     }

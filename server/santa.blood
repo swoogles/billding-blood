@@ -1,7 +1,8 @@
 /// Secret Santa, at santa.<domain>, on the Scala app's `secret_santa` tables. Everyone sees only the exchanges
 /// they're in or run, their own draw, and how far each person has got.
 ///
-/// Nothing here sends email. Drawing names, letters and reminders are the Scala app's alone, so nobody gets two.
+/// A Santa is emailed when their person's wish list changes. Drawing names, letters and reminders are the Scala app's
+/// alone, so nobody gets two.
 namespace billding
 
 const SANTA_VIEW: u32 = 600
@@ -18,12 +19,12 @@ pub fn santa_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Put, "/api/draws/{id}/bought", SANTA_BOUGHT)?
 }
 
-pub fn answer_santa(req: http.Request, route: u32, who: str) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+pub fn answer_santa(config: Config, req: http.Request, route: u32, who: str) -> http.Response needs { Db, Post, std.sys.Stdio } fails { DbFailed, Refusal } {
     let me = canonical_email(who)
     if route != SANTA_VIEW {
         let draw = req.param(0) ?? ""
         still_open(draw)?
-        if route == SANTA_WISHES { save_wishes(me, draw, sent<santa.Wishes>(req)?.wishes)? } else { save_bought(me, draw, sent<santa.Bought>(req)?.bought)? }
+        if route == SANTA_WISHES { save_wishes(config, me, draw, sent<santa.Wishes>(req)?.wishes)? } else { save_bought(me, draw, sent<santa.Bought>(req)?.bought)? }
     }
     http.Response.json(200, santa_view(me)?)
 }
@@ -36,16 +37,55 @@ priv fn still_open(draw: str) needs { Db } fails { DbFailed, Refusal } {
     if number_at(found.rows[0], 1) == 0 { fail Refusal { status: 409, why: "The ${number_at(found.rows[0], 0)} Secret Santa ended on Christmas Day." } }
 }
 
-/// Their own list, in a draw they receive in. The same list again changes nothing. Their Santa isn't emailed,
-/// and `wishes_told_at` is left alone, so the Scala app still knows they haven't been.
-priv fn save_wishes(me: str, draw: str, wishes: str) needs { Db } fails { DbFailed, Refusal } {
+/// Whether `email` is anyone to this app: in an exchange, running one, or drawn in one.
+pub fn santa_knows(email: str) -> bool needs { Db } fails { DbFailed } {
+    let found = Db.query("santa-knows", """
+        SELECT 1 WHERE EXISTS (SELECT 1 FROM secret_santa.members WHERE email = $$1) OR EXISTS (SELECT 1 FROM secret_santa.exchanges WHERE organizer = $$1)
+          OR EXISTS (SELECT 1 FROM secret_santa.assignments WHERE $$1 IN (giver_email, receiver_email))
+        """, [t(canonical_email(email))])?
+    !found.rows.is_empty()
+}
+
+/// Whom to email about a wish list, and whether it's their person's first.
+priv struct Tell { giver: str, giver_name: str, receiver_name: str, first: bool }
+
+/// Their list, in a draw they receive in. The same list again changes nothing. Their Santa is emailed the first time
+/// there's something in it, then at most once an hour, so a few quick edits make one email. `wishes_told_at` says when:
+/// the Scala app goes by it too, so only one of them tells.
+priv fn save_wishes(config: Config, receiver: str, draw: str, wishes: str) needs { Db, Post } fails { DbFailed, Refusal } {
     if txt.count_chars(wishes) > santa.MAX_WISHES { fail asks("That's a very long list. Keep it under 4,000 characters.") }
-    let receives = Db.query("santa-receives", "SELECT 1 FROM secret_santa.assignments WHERE draw_id = $$1::text::uuid AND receiver_email = $$2", [t(draw), t(me)])?
-    if receives.rows.is_empty() { fail no_such("draw") }
-    let _ = Db.query("santa-wishes", """
-        INSERT INTO secret_santa.wishes AS w (draw_id, email, wishes, updated_at) VALUES ($$1::text::uuid, $$2, $$3, now())
-        ON CONFLICT (draw_id, email) DO UPDATE SET wishes = excluded.wishes, updated_at = now() WHERE btrim(w.wishes) <> btrim(excluded.wishes)
-        """, [t(draw), t(me), t(wishes)])?
+    let tell: Option<Tell> = all_or_nothing("santa-wishes") {
+        // Locked, so two saves at once can't both decide to tell.
+        let found = Db.query("santa-receives", """
+            SELECT a.giver_email, a.giver_name, a.receiver_name, (a.wishes_told_at IS NOT NULL)::int, coalesce(a.wishes_told_at > now() - interval '1 hour', false)::int,
+              (SELECT w.wishes FROM secret_santa.wishes w WHERE w.draw_id = a.draw_id AND w.email = a.receiver_email)
+            FROM secret_santa.assignments a WHERE a.draw_id = $$1::text::uuid AND a.receiver_email = $$2 FOR UPDATE
+            """, [t(draw), t(receiver)])?
+        if found.rows.is_empty() { fail no_such("draw") }
+        let row = found.rows[0].clone()
+        let out: Option<Tell> = .None
+        if text_at(row, 5).trim() != wishes.trim() {
+            let _ = Db.query("santa-wishes", """
+                INSERT INTO secret_santa.wishes (draw_id, email, wishes, updated_at) VALUES ($$1::text::uuid, $$2, $$3, now())
+                ON CONFLICT (draw_id, email) DO UPDATE SET wishes = excluded.wishes, updated_at = now()
+                """, [t(draw), t(receiver), t(wishes)])?
+            // With no mail account they stay untold, for the Scala app to tell them.
+            if !wishes.trim().is_empty() && number_at(row, 4) == 0 && config.smtp is .Some(_) {
+                let _ = Db.query("santa-told", "UPDATE secret_santa.assignments SET wishes_told_at = now() WHERE draw_id = $$1::text::uuid AND receiver_email = $$2", [t(draw), t(receiver)])?
+                out = .Some(Tell { giver: text_at(row, 0), giver_name: text_at(row, 1), receiver_name: text_at(row, 2), first: number_at(row, 3) == 0 })
+            }
+        }
+        out
+    }?
+    let .Some(to) = tell else { return }
+    let where = site_url(config, "santa")
+    let who = to.receiver_name
+    if to.first { from_santa("santa-wishes-in", to.giver, to.giver_name, "$who's wish list is in", "$who just wrote their wish list. See it at $where.") }
+    else { from_santa("santa-wishes-updated", to.giver, to.giver_name, "$who updated their wish list", "$who changed their wish list. See what's new at $where.") }
+}
+
+priv fn from_santa(stage: str, to: str, name: str, subject: str, says: str) needs { Post } {
+    Post.leave(Letter { name: "Santa", to: to.clone(), subject: "Secret Santa: $subject", text: "Hi $name,\n\n$says\n\nSanta", stage: stage.clone() })
 }
 
 priv fn save_bought(me: str, draw: str, bought: bool) needs { Db } fails { DbFailed, Refusal } {
