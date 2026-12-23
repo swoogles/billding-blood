@@ -21,7 +21,7 @@ async function setAlerts(on, key) {
   if (!on) await sub.unsubscribe()
 }
 
-export function appBar(here, saved, leave) {
+export function appBar(here, saved, leave, home) {
   let menu = null
 
   function draw() {
@@ -59,9 +59,10 @@ export function appBar(here, saved, leave) {
         draw()
       }
     }).catch(err => console.error(JSON.stringify({ stage: 'alerts', detail: String(err) })))
+    const install = home.offered() ? [made('button', { type: 'button', onclick: () => { account.hidePopover(); home.install() } }, 'Install this app')] : []
     account.replaceChildren(...menu.who
-      ? [made('p', {}, menu.who), made('a', { href: menu.home }, 'All apps'), ...(menu.admin ? [made('a', { href: menu.admin }, menu.asking ? `Who can use what (${menu.asking} asking)` : 'Who can use what'), made('a', { href: `${menu.admin}/invite` }, 'Invite people'), tell, about] : []), act('Sign out', '/auth/logout')]
-      : [act('Sign in', '/auth/signin')])
+      ? [made('p', {}, menu.who), made('a', { href: menu.home }, 'All apps'), ...(menu.admin ? [made('a', { href: menu.admin }, menu.asking ? `Who can use what (${menu.asking} asking)` : 'Who can use what'), made('a', { href: `${menu.admin}/invite` }, 'Invite people'), tell, about] : []), ...install, act('Sign out', '/auth/logout')]
+      : [act('Sign in', '/auth/signin'), ...install])
   }
   function read(text) {
     try { menu = JSON.parse(text) } catch (err) { console.error(JSON.stringify({ stage: 'bar', detail: String(err) })) }
@@ -78,6 +79,7 @@ export function appBar(here, saved, leave) {
       if (menu?.ask) location.replace(menu.ask)
     } catch (err) { console.error(JSON.stringify({ stage: 'bar-apps', detail: String(err) })) }
   }
+  home.onChange(draw)
   addEventListener('offline', draw)
   addEventListener('online', ask)
   // An admin sees new requests on coming back.

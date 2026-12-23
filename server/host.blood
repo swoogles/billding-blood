@@ -31,6 +31,7 @@ const ASK_PAGE: u32 = 32
 const ASK_SEND: u32 = 33
 const ALERTS: u32 = 34
 const TO_ADMIN: u32 = 35
+const INSTALL_PAGE: u32 = 36
 
 @derive(Eq, Show)
 pub enum Site { Auth, App(str), Bare, Short(str), Unknown }
@@ -81,6 +82,7 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
         b.add(.Get, "/admin/apps/{name}", ADMIN_POLICY)?
         b.add(.Post, "/admin/apps/{name}", ADMIN_POLICY_SAVE)?
         b.add(.Get, "/ask", ASK_PAGE)?
+        b.add(.Get, "/install", INSTALL_PAGE)?
         b.add(.Post, "/ask", ASK_SEND)?
         b.add(.Post, "/api/alerts", ALERTS)?
         b.add(.Get, "/auth/admin", TO_ADMIN)?
@@ -125,6 +127,7 @@ priv fn auth_app(config: Config, assets: Assets, req: http.Request, route: u32) 
     else if route == ADMIN_INVITE_SEND { take_invite(config, req)? }
     else if route == ADMIN_POLICY { policy_page(config, req, first)? }
     else if route == ADMIN_POLICY_SAVE { change_policy(config, req, first)? }
+    else if route == INSTALL_PAGE { install_page(config, req)? }
     else if route == ASK_PAGE { ask_page(config, req)? }
     else if route == ASK_SEND { take_ask(config, req)? }
     else if route == EMAIL_SEND { send_link(config, req)? }

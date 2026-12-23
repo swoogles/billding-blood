@@ -60,6 +60,8 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
   "Tell me when someone asks" in its account menu turns on notifications for that phone or computer (`alerts`). An iPhone only allows them in an app
   that has been added to the Home Screen. Pushes are empty; the words are in `web/sw.js`. The key they're signed with comes from `AUTH_SIGNING_KEY`,
   so changing that means turning them on again.
+- Every app installs (`web/home.js`): "Install this app" in the account menu, an offer on a phone from the second visit until it's answered, and
+  `auth.<domain>/install` for all of them. Chrome and Edge ask with one tap; other browsers have no way to, so it shows the steps for that browser.
 - Emailed links go only to somebody known: an admin, someone with a grant or who has signed in before, or on their way to an open Sayings invite.
 - "Ask Claude about this screen", in an admin's account menu, opens a new Claude Code session on this repository with the screen's address
   in the prompt. A page can't pass a picture along, so the screenshot is attached there.

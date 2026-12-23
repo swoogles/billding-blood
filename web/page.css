@@ -43,3 +43,16 @@ dialog h2 { margin: 0 0 6px; font-size: 20px }
 #news.pop { animation: pop .45s cubic-bezier(.3, 1.6, .5, 1) }
 @keyframes pop { from { transform: translateX(-50%) scale(.6) } }
 @media (prefers-reduced-motion: reduce) { #news.pop { animation: none } }
+
+/* Installing: the offer on a phone, and the steps. */
+#offer { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 16px; font-size: 15px; background: var(--tint); border-bottom: 1px solid var(--edge) }
+#offer span { flex: 1 }
+#offer button { min-width: 44px; min-height: 40px; padding: 0 14px; font: 500 15px system-ui; border: 0; border-radius: 10px; background: var(--purple); color: #fff }
+#offer button:last-child { padding: 0; background: none; color: var(--soft) }
+#install { width: min(100% - 32px, 420px) }
+#install > button:first-child { float: right; min-width: 44px; padding: 0; border: 0; background: none }
+#install img { display: block; border-radius: 14px; margin-bottom: 12px }
+#install ol { margin: 16px 0 4px; padding-left: 24px; font-size: 17px; line-height: 1.5 }
+#install li { padding: 6px 0 6px 4px }
+#install svg { width: 24px; height: 24px; vertical-align: -6px; fill: none; stroke: var(--purple); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+#install .primary { width: 100%; margin-top: 16px }

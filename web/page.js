@@ -5,6 +5,7 @@ import { EV } from './abi.js'
 import { awake } from './awake.js'
 import { appBar } from './bar.js'
 import { forms } from './form.js'
+import { homeScreen } from './home.js'
 import { installed } from './install.js'
 import { listen } from './live.js'
 import { kept, outbox } from './outbox.js'
@@ -271,7 +272,8 @@ export function begin(settings) {
     changed: showStatus,
   })
   installed(() => form.isOpen() || holding() || fetching > 0 || (!!box.value && bar.className !== 'search') || changes.count() > 0 || !!own.busy?.())
-  const fromAnotherApp = appBar(own.app, saved, leave)
+  const name = document.querySelector('#apps a').textContent
+  const fromAnotherApp = appBar(own.app, saved, leave, homeScreen(name, '/icon.svg'))
   const left = sessionStorage.getItem(LEFT)
   if (left && !location.search && fromAnotherApp()) history.replaceState(null, '', left)
   keepPlace()
