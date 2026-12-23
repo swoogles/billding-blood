@@ -1,0 +1,41 @@
+/// The account comes from the session; the app comes from its host.
+namespace billding
+
+@derive(std.Json)
+priv struct Preference { setting: str, choice: str }
+
+@derive(std.Json)
+priv struct Display { motion: str = "Gentle", layout: str = "", suggestions: bool }
+
+priv fn scope_for(app: str, setting: str, choice: str) -> str fails { Refusal } {
+    if setting == "motion" && (choice == "Minimal" || choice == "Gentle" || choice == "Playful") { return "" }
+    if setting == "layout" && app == "list" && (choice == "Scan" || choice == "Aisle") { return app.clone() }
+    fail asks("Choose one of the available settings.")
+}
+
+priv fn display_preferences(config: Config, req: http.Request, app: str, me: str, route: u32) -> http.Response needs { Db } fails { DbFailed, Refusal } {
+    if route == DISPLAY_SAVE {
+        let change = sent<Preference>(req)?
+        let scope = scope_for(app, change.setting, change.choice)?
+        let _ = Db.query("save-display", """
+            INSERT INTO auth.display_preferences (email, scope, setting, choice) VALUES ($$1, $$2, $$3, $$4)
+            ON CONFLICT (email, scope, setting) DO UPDATE SET choice = excluded.choice
+            """, [t(me), t(scope), t(change.setting), t(change.choice)])?
+    }
+    let prefs = Display { suggestions: config.classifier.is_some() }
+    let found = Db.query("display", """
+        SELECT setting, choice FROM auth.display_preferences WHERE email = $$1 AND scope IN ('', $$2)
+        """, [t(me), t(app)])?
+    for r in found.rows {
+        if text_at(r, 0) == "motion" { prefs.motion = text_at(r, 1) }
+        else { prefs.layout = text_at(r, 1) }
+    }
+    http.Response.json(200, prefs)
+}
+
+test "motion follows a person, only a known layout belongs to an app" {
+    assert (scope_for("school", "motion", "Minimal") ?? "wrong") == ""
+    assert (scope_for("list", "layout", "Aisle") ?? "") == "list"
+    assert (try scope_for("school", "layout", "Scan")).is_err()
+    assert (try scope_for("list", "layout", "Tiles")).is_err()
+}

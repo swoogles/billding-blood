@@ -12,6 +12,8 @@ pub enum ListMsg {
     Options,
     Toggle { section: u64, item: u64 },
     Edit { section: u64, item: u64 },
+    Move { section: u64, item: u64 },
+    ChooseGroup,
     PickStore,
     Done,
     UncheckAll,
@@ -28,6 +30,7 @@ pub struct Undo {
     pub body: str = "",
     pub rows: Vec<list.PlacedRow> = [],
     pub trip: Option<list.Trip> = .None,
+    pub moved: Option<(str, str)> = .None,
 }
 
 @derive(std.Json)
@@ -45,6 +48,7 @@ pub struct Lists {
     /// The item whose aisle to ask for, or whose form is open: its id and name.
     pub asking: Option<(str, str)> = .None,
     pub editing: str = "",
+    pub group: str = "",
     /// What others added in the last few seconds, said together.
     pub news: Vec<list.Row> = [],
 }
@@ -96,6 +100,7 @@ priv fn Model.listen_to(mut m: Model, id: str) { m.page.listen(if id.is_empty() 
 /// Forgets the last list and makes `id` the one on screen, still to be loaded.
 priv fn Model.open_list(mut m: Model, id: str) {
     m.lists.id = id.clone()
+    m.lists.group = ""
     m.lists.undo = .None
     m.lists.asking = .None
     m.page.trouble = ""
@@ -335,6 +340,21 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
             })
         },
         .Toggle { section, item } => toggle(mut m, section, item),
+        .ChooseGroup => {
+            let names = open_groups(m.lists.view)
+            m.page.show_form(kit.Form { id: "focus", title: "Go to a section", ok: "Go",
+                fields: [kit.Field { label: "Section", kind: "picker", choices: names, value: m.lists.group.clone() }] })
+        },
+        .Move { section, item } => {
+            if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }
+            let r = m.lists.view.sections[section].rows[item].clone()
+            m.lists.editing = r.id.clone()
+            m.page.show_form(kit.Form {
+                id: "move", title: "Move ${r.name} to…", ok: "Move", extra: "Edit item",
+                fields: [kit.Field { label: "Section", kind: "picker", choices: list.sections(), value: r.section,
+                    suggest: "/api/items/${r.id}/suggest-section" }],
+            })
+        },
         .Edit { section, item } => {
             if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }
             let r = m.lists.view.sections[section].rows[item].clone()
@@ -376,6 +396,13 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
         .Undo => {
             let last = std.mem.replace(mut m.lists.undo, .None)
             if last is .Some(u) {
+                if u.moved is .Some((id, section)) {
+                    let edit = list.ItemEdit { section: .Some(section.clone()) }
+                    list.edit_here(mut m.lists.view, id, edit)
+                    m.change("change", "PUT", u.path, std.json.encode(edit))
+                    m.lay_out_lists()
+                    return
+                }
                 list.bring_back_here(mut m.lists.view, u.rows)
                 if u.trip is .Some(_) && m.lists.view.trip is .None { m.lists.view.trip = u.trip.clone() }
                 m.change("change", "POST", u.path, u.body)
@@ -423,7 +450,29 @@ pub fn Model.filled_in(mut m: Model, f: kit.Filled) {
     let value = f.values.get(0) ?? ""
     let second = f.values.get(1) ?? ""
     let at = "/api/lists/${m.lists.id}"
-    if f.id == "new" {
+    if f.id == "focus" {
+        if open_groups(m.lists.view).contains(value) { m.lists.group = value; m.page.scroll_to_top() }
+    } else if f.id == "move" {
+        let id = m.lists.editing.clone()
+        let .Some(was) = list.find_row(m.lists.view, id) else { return }
+        if f.extra {
+            for s in 0..m.lists.view.sections.len() {
+                for i in 0..m.lists.view.sections[s].rows.len() {
+                    if m.lists.view.sections[s].rows[i].id == id {
+                        update_lists(mut m, .Edit { section: s, item: i })
+                        return
+                    }
+                }
+            }
+        } else if list.is_section(value) && value != was.row.section {
+            let path = "/api/items/$id"
+            let edit = list.ItemEdit { section: .Some(value.clone()) }
+            m.lists.asking = .None
+            m.lists.undo = .Some(Undo { what: "${was.row.name} → $value", path: path.clone(), moved: .Some((id.clone(), was.row.section.clone())) })
+            list.edit_here(mut m.lists.view, id, edit)
+            m.change("change", "PUT", path, std.json.encode(edit))
+        }
+    } else if f.id == "new" {
         if value.trim().is_empty() { return }
         let made = list.NewList { id: m.page.new_id(), name: txt.squished(value), kind: kind_called(second) }
         m.open_list(made.id)

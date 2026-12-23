@@ -68,6 +68,8 @@ pub struct Field {
     pub value: str = "",
     pub kind: str = "text",
     pub choices: Vec<str> = [],
+    /// A single picker field offers direct choices and an optional advisory endpoint.
+    pub suggest: str = "",
     pub hint: str = "",
 }
 
@@ -88,6 +90,7 @@ pub struct Me { pub email: str }
 priv struct Hello {
     app: str,
     seed: str,
+    theme: str = "",
     waiting: u64,
 }
 
@@ -141,6 +144,10 @@ priv struct Turn {
 /// What every app's screen has.
 pub struct Page {
     pub app: str = "",
+    pub theme: str = "",
+    pub layout: str = "",
+    pub progress_label: str = "",
+    pub progress_percent: str = "0",
     pub width: f32 = 0.0,
     pub height: f32 = 0.0,
     pub widths: Widths = Widths { regular: [], bold: [] },
@@ -326,6 +333,16 @@ pub fn Page.place(mut p: Page, heights: Vec<f32>, bars: f32) {
 
 pub fn Page.scroll_to_top(mut p: Page) { let _ = p.list.scroll_to(0) }
 
+/// The label is also the accessible description. An empty label hides the bar.
+pub fn Page.progress(mut p: Page, label: str, done: u64, total: u64) {
+    let percent = if total == 0 { 0 } else { std.num.min(done, total) * 100 / total }
+    let key = "$percent"
+    if label == p.progress_label && key == p.progress_percent { return }
+    p.progress_label = label.clone()
+    p.progress_percent = key.clone()
+    p.ask(Request { op: "progress", key, body: label.clone() })
+}
+
 pub fn Page.scroll_to_row(mut p: Page, i: u64) { if i < p.tops.len() { let _ = p.list.scroll_to(ui.engine.units(p.tops[i])) } }
 
 pub fn Page.resize(mut p: Page, width: f32, height: f32) -> bool {
@@ -360,6 +377,7 @@ pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
     } else if kind == 8 {
         let hello = std.json.decode<Hello>(text) catch { _ => return .Bad }
         p.app = hello.app.clone()
+        p.theme = hello.theme.clone()
         p.seed = hello.seed.clone()
         p.sync.waiting = hello.waiting
         .Nothing
@@ -381,6 +399,10 @@ pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
     } else if kind == 17 {
         p.now = text.clone()
         .Nothing
+    } else if kind == 18 {
+        p.layout = text.clone()
+        p.scroll_to_top()
+        .Resized
     }
     else { .Own { kind, text: text.clone() } }
 }

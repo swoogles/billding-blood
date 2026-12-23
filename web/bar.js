@@ -21,7 +21,7 @@ async function setAlerts(on, key) {
   if (!on) await sub.unsubscribe()
 }
 
-export function appBar(here, saved, leave, home) {
+export function appBar(here, saved, leave, home, display) {
   let menu = null
 
   function draw() {
@@ -63,9 +63,11 @@ export function appBar(here, saved, leave, home) {
     account.replaceChildren(...menu.who
       ? [made('p', {}, menu.who), made('a', { href: menu.home }, 'All apps'), ...(menu.admin ? [made('a', { href: menu.admin }, menu.asking ? `Who can use what (${menu.asking} asking)` : 'Who can use what'), made('a', { href: `${menu.admin}/invite` }, 'Invite people'), tell, about] : []), ...install, act('Sign out', '/auth/logout')]
       : [act('Sign in', '/auth/signin'), ...install])
+    if (menu.who && display) account.firstChild.after(display.panel)
   }
-  function read(text) {
+  function read(text, online = false) {
     try { menu = JSON.parse(text) } catch (err) { console.error(JSON.stringify({ stage: 'bar', detail: String(err) })) }
+    display?.read(menu?.who || '', online)
     draw()
   }
   async function ask() {
@@ -74,7 +76,7 @@ export function appBar(here, saved, leave, home) {
       if (!r.ok) throw Error(`HTTP ${r.status}`)
       const text = await r.text()
       saved.set('apps', text)
-      read(text)
+      read(text, true)
       // Signed in, but not let into this app.
       if (menu?.ask) location.replace(menu.ask)
     } catch (err) { console.error(JSON.stringify({ stage: 'bar-apps', detail: String(err) })) }

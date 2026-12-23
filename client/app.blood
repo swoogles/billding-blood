@@ -86,7 +86,7 @@ pub fn Model.read_out(mut m: Model) {
 }
 
 pub fn draw(m: Model, mut v: ui.View<Msg>) {
-    let look = kit.looks(mut v)
+    let look = kit.looks(mut v, m.page.theme)
     let own = script_looks(mut v)
     v.col("page", ui.Box { style: look.page, w: .Fill, h: .Fill, align: .Center }) { mut v =>
         match m.app { .Lines => lines_header(m, mut v, look), .Lists => lists_header(m, mut v, look), .Sayings => sayings_header(m, mut v, look), .Feasts => feasts_header(m, mut v, look), .School => {} }

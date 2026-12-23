@@ -5,6 +5,7 @@ import { EV } from './abi.js'
 import { awake } from './awake.js'
 import { appBar } from './bar.js'
 import { forms } from './form.js'
+import { display } from './display.js'
 import { homeScreen } from './home.js'
 import { installed } from './install.js'
 import { listen } from './live.js'
@@ -184,6 +185,12 @@ function leave(path) {
 }
 
 const ops = {
+  progress(r) {
+    const bar = document.getElementById('progress')
+    bar.hidden = !r.body
+    if (bar.firstElementChild.textContent !== r.body) bar.firstElementChild.textContent = r.body
+    bar.querySelector('div div').style.width = `${r.key}%`
+  },
   fetch: fetchFor,
   url: r => setAddress(r.method, r.body),
   leave: r => leave(r.path),
@@ -273,7 +280,13 @@ export function begin(settings) {
   })
   installed(() => form.isOpen() || holding() || fetching > 0 || (!!box.value && bar.className !== 'search') || changes.count() > 0 || !!own.busy?.())
   const name = document.querySelector('#apps a').textContent
-  const fromAnotherApp = appBar(own.app, saved, leave, homeScreen(name, '/icon.svg'))
+  if (own.theme) document.documentElement.dataset.theme = own.theme
+  let layout
+  const preferences = display(saved, own.layouts, value => {
+    layout = value
+    if (app) tell(18, value)
+  })
+  const fromAnotherApp = appBar(own.app, saved, leave, homeScreen(name, '/icon.svg'), preferences)
   const left = sessionStorage.getItem(LEFT)
   if (left && !location.search && fromAnotherApp()) history.replaceState(null, '', left)
   keepPlace()
@@ -282,7 +295,8 @@ export function begin(settings) {
     onOpen(surface) {
       ({ app, send } = surface)
       // A start for ids made on this page, that no other page has.
-      app.event(EVENT.app, JSON.stringify({ app: own.app, seed: id(), waiting: changes.count() }))
+      app.event(EVENT.app, JSON.stringify({ app: own.app, theme: own.theme || '', seed: id(), waiting: changes.count() }))
+      if (layout) app.event(18, layout)
       app.event(EVENT.widths, widths())
       app.event(EVENT.clock, clock())
       sayNow()

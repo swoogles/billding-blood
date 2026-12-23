@@ -25,6 +25,7 @@ const ITEM_AISLE: u32 = 218
 const ITEM_SKIP_AISLE: u32 = 219
 const TRIP_REOPEN: u32 = 220
 const STORES: u32 = 221
+const ITEM_SUGGEST: u32 = 222
 
 pub fn list_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     b.add(.Get, "/api/lists", LISTS)?
@@ -41,6 +42,7 @@ pub fn list_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     b.add(.Post, "/api/lists/{id}/done", LIST_DONE)?
     b.add(.Get, "/api/lists/{id}/suggestions", LIST_SUGGEST)?
     b.add(.Put, "/api/items/{id}", ITEM_EDIT)?
+    b.add(.Post, "/api/items/{id}/suggest-section", ITEM_SUGGEST)?
     b.add(.Post, "/api/items/{id}/check", ITEM_CHECK)?
     b.add(.Post, "/api/items/{id}/uncheck", ITEM_UNCHECK)?
     b.add(.Delete, "/api/items/{id}", ITEM_REMOVE)?

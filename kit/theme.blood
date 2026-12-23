@@ -10,6 +10,11 @@ pub const SOFT: u32 = 0x6B6675
 pub const PURPLE: u32 = 0x3B3366
 pub const TINT: u32 = 0xE9E5F5
 pub const RED: u32 = 0xA3302B
+pub const LILAC: u32 = 0xE7E3FF
+pub const PLUM: u32 = 0x241F44
+pub const VIOLET: u32 = 0x5037BD
+pub const SUN: u32 = 0xFFE560
+pub const MINT: u32 = 0xADF2CA
 
 /// Letter sizes: text to read, buttons and notices, and small print; and how tall a line of each is.
 pub const TEXT_SIZE: f32 = 17.0
@@ -79,35 +84,43 @@ pub struct Looks {
     pub done: ui.StyleId,
 }
 
-pub fn looks<Msg>(mut v: ui.View<Msg>) -> Looks {
+pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str) -> Looks {
+    let pop = theme == "pop"
+    let paper = if pop { LILAC } else { PAPER }
+    let accent = if pop { VIOLET } else { PURPLE }
+    let ink = if pop { PLUM } else { INK }
+    let edge = if pop { PLUM } else { EDGE }
+    let highlight = if pop { SUN } else { TINT }
     let tap = ui.Style {
-        font: ui.Font.aligned(TEXT_SIZE, ui.FACE_REGULAR, .Left), color: .Some(color(INK)),
-        bg: .Some(color(PAPER)), hover_bg: .Some(color(TINT)), radius: 8.0, pad: ui.Insets.xy(8.0, 0.0),
+        font: ui.Font.aligned(TEXT_SIZE, ui.FACE_REGULAR, .Left), color: .Some(color(ink)),
+        bg: .Some(color(if pop { CARD } else { paper })), hover_bg: .Some(color(if pop { MINT } else { TINT })),
+        border: .Some(color(edge)), border_w: if pop { 2.0 } else { 0.0 },
+        radius: if pop { 14.0 } else { 8.0 }, pad: ui.Insets.xy(8.0, 0.0),
     }
     Looks {
         item: v.style(tap),
         done: v.style(ui.Style { color: .Some(color(SOFT)), ..tap }),
-        page: v.style(ui.Style { bg: .Some(color(PAPER)) }),
-        title: v.style(text_style(30.0, ui.FACE_BOLD, INK)),
-        head: v.style(text_style(HEAD_SIZE, ui.FACE_SEMIBOLD, INK)),
-        body: v.style(text_style(TEXT_SIZE, ui.FACE_REGULAR, INK)),
-        big: v.style(text_style(BIG_SIZE, ui.FACE_REGULAR, INK)),
+        page: v.style(ui.Style { bg: .Some(color(paper)) }),
+        title: v.style(text_style(30.0, ui.FACE_BOLD, ink)),
+        head: v.style(text_style(HEAD_SIZE, ui.FACE_SEMIBOLD, ink)),
+        body: v.style(text_style(TEXT_SIZE, ui.FACE_REGULAR, ink)),
+        big: v.style(text_style(BIG_SIZE, ui.FACE_REGULAR, ink)),
         soft: v.style(text_style(TEXT_SIZE, ui.FACE_REGULAR, SOFT)),
-        notice: v.style(text_style(LABEL_SIZE, ui.FACE_REGULAR, INK)),
+        notice: v.style(text_style(LABEL_SIZE, ui.FACE_REGULAR, ink)),
         trouble: v.style(text_style(LABEL_SIZE, ui.FACE_REGULAR, RED)),
         small: v.style(text_style(SMALL_SIZE, ui.FACE_REGULAR, SOFT)),
         count: v.style(centered_style(SMALL_SIZE, SOFT)),
-        row: v.style(button_style(CARD, EDGE, INK, .Left)),
-        chosen_row: v.style(button_style(TINT, PURPLE, PURPLE, .Left)),
-        plain: v.style(button_style(CARD, EDGE, INK, .Center)),
-        chosen: v.style(button_style(TINT, PURPLE, PURPLE, .Center)),
-        primary: v.style(button_style(PURPLE, PURPLE, 0xFFFFFF, .Center)),
+        row: v.style(button_style(CARD, edge, ink, .Left)),
+        chosen_row: v.style(button_style(highlight, accent, accent, .Left)),
+        plain: v.style(button_style(CARD, edge, ink, .Center)),
+        chosen: v.style(button_style(highlight, accent, accent, .Center)),
+        primary: v.style(button_style(accent, accent, CARD, .Center)),
         danger: v.style(button_style(CARD, RED, RED, .Center)),
         quiet: v.style(ui.Style {
             font: ui.Font.aligned(LABEL_SIZE, ui.FACE_REGULAR, .Center), color: .Some(color(SOFT)),
-            bg: .Some(color(PAPER)), hover_bg: .Some(color(TINT)), radius: 8.0,
+            bg: .Some(color(paper)), hover_bg: .Some(color(highlight)), radius: 8.0,
         }),
-        card: v.style(ui.Style { bg: .Some(color(CARD)), border: .Some(color(EDGE)), border_w: 1.0, radius: 12.0, pad: ui.Insets.xy(12.0, 12.0) }),
-        band: v.style(ui.Style { bg: .Some(color(TINT)), radius: 10.0, pad: ui.Insets.xy(12.0, 0.0) }),
+        card: v.style(ui.Style { bg: .Some(color(CARD)), border: .Some(color(edge)), border_w: 1.0, radius: 12.0, pad: ui.Insets.xy(12.0, 12.0) }),
+        band: v.style(ui.Style { bg: .Some(color(highlight)), radius: 10.0, pad: ui.Insets.xy(12.0, 0.0) }),
     }
 }

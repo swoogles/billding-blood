@@ -32,6 +32,8 @@ const ASK_SEND: u32 = 33
 const ALERTS: u32 = 34
 const TO_ADMIN: u32 = 35
 const INSTALL_PAGE: u32 = 36
+const DISPLAY: u32 = 37
+const DISPLAY_SAVE: u32 = 38
 
 @derive(Eq, Show)
 pub enum Site { Auth, App(str), Bare, Short(str), Unknown }
@@ -70,6 +72,8 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
         b.add(.Post, "/dev-login", DEV_LOGIN)?
         b.add(.Get, "/logout", AUTH_LOG_OUT)?
         b.add(.Get, "/api/apps", APPS)?
+        b.add(.Get, "/api/display", DISPLAY)?
+        b.add(.Put, "/api/display", DISPLAY_SAVE)?
         b.add(.Get, "/admin", ADMIN)?
         b.add(.Get, "/admin/people/{id}", ADMIN_PERSON)?
         b.add(.Post, "/admin/grants", ADMIN_GRANT)?

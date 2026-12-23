@@ -2,6 +2,7 @@
 namespace billding
 
 pub struct Config {
+    pub classifier: Option<Classifier> = .None,
     pub port: u16,
     pub base_domain: str,
     pub web_dir: str,
@@ -97,6 +98,7 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
     }
     let .Some(database_url) = setting("DATABASE_URL") else { fail BadConfig { why: "DATABASE_URL is not set" } }
     Config {
+        classifier: classifier_from_env()?,
         port: parse_port(setting("PORT") ?? "8090")?,
         base_domain,
         web_dir: setting("WEB_DIR") ?? "web/dist",

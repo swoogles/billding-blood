@@ -8,7 +8,20 @@ priv fn button(key: str, label: str, msg: ListMsg, kind: kit.Kind) -> kit.Button
 /// `who` is who it's for, when its heading doesn't say.
 priv fn item_row(m: Model, r: list.Row, section: u64, item: u64, who: str) -> kit.Row<Msg> {
     let detail = txt.dotted([who.clone(), r.detail.clone(), r.note.clone()])
-    m.page.check_row(r.name, detail, r.checked, .Lists(.Toggle { section, item }), .Some(button("edit", "Edit", .Edit { section, item }, .Quiet)))
+    let action = if list.is_store_like(m.lists.view.list.kind) {
+        button("move", "Move", .Move { section, item }, .Quiet)
+    } else { button("edit", "Edit", .Edit { section, item }, .Quiet) }
+    m.page.check_row(r.name, detail, r.checked, .Lists(.Toggle { section, item }), .Some(action))
+}
+
+priv fn open_groups(view: list.View) -> Vec<str> {
+    let names: Vec<str> = []
+    for section in view.sections {
+        for row in section.rows {
+            if !row.checked { names.push(section.name.clone()); break }
+        }
+    }
+    names
 }
 
 priv fn index_rows(m: Model) -> Vec<kit.Row<Msg>> {
@@ -33,6 +46,11 @@ priv fn open_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap]
     let done: Vec<kit.Row<Msg>> = []
     let view = m.lists.view
+    let focused = m.page.layout == "Aisle" && list.is_store_like(view.list.kind)
+    let names = open_groups(view)
+    if focused && names.len() > 1 {
+        rows.push(.Press(button("focus", "${m.lists.group} · Change section", .ChooseGroup, .Chosen)))
+    }
     for s in 0..view.sections.len() {
         let started = false
         let section = view.sections[s]
@@ -40,6 +58,7 @@ priv fn open_rows(m: Model) -> Vec<kit.Row<Msg>> {
         for i in 0..section.rows.len() {
             let r = section.rows[i]
             if r.checked { done.push(item_row(m, r, s, i, who)); continue }
+            if focused && section.name != m.lists.group { continue }
             if !started && !section.name.is_empty() { rows.push(.Heading(section.name.clone())) }
             started = true
             rows.push(item_row(m, r, s, i, ""))
@@ -68,6 +87,17 @@ priv fn list_rows(m: Model) -> Vec<kit.Row<Msg>> {
 }
 
 pub fn Model.lay_out_lists(mut m: Model) {
+    let shop = m.lists.stage == .Open && list.is_store_like(m.lists.view.list.kind)
+    let done = m.lists.view.checked
+    let left = m.lists.view.list.open
+    m.page.progress(if shop { "$left left · $done in cart" } else { "" }, done, left + done)
+    if m.page.layout == "Aisle" {
+        let names = open_groups(m.lists.view)
+        if !names.contains(m.lists.group) {
+            m.lists.group = names.get(0) ?? ""
+            m.page.scroll_to_top()
+        }
+    }
     m.page.show_bar(if m.lists.stage == .Open { .Add } else { .Hidden }, "Add to the list", "Add things, with commas between")
     let rows = list_rows(m)
     m.show_rows(move rows)

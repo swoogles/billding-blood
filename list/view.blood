@@ -55,7 +55,7 @@ priv fn row_of(i: Item, amounts: Vec<Amount>, me: str, shop: Shop, shopping: boo
     let detail: Vec<str> = [amount.clone()]
     // Under its "Aisle 3" heading a row needn't say so.
     if aisle is .Some(n) && (!shopping || i.checked) { detail.push("Aisle $n") }
-    for s in sources { detail.push(s.clone()) }
+    if !sources.is_empty() { detail.push("Feasts: ${std.text.join(sources, ", ")}") }
     for a in adders { if std.text.lower(a) != std.text.lower(me) { detail.push(txt.first_name(a)) } }
     Row {
         id: i.id.clone(), name: i.name.clone(), amountText: amount, detail: txt.dotted(detail), sources, addedBy: txt.first_name(i.added_by),

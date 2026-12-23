@@ -34,6 +34,14 @@ A fix or an improvement should reach every app at once, so:
 - If a component doesn't fit, give the component what's missing. Don't make a copy in the app.
 - Nothing in `kit`, `txt` or `web/*.js` names an app.
 
+### Display and choices
+
+- Set `theme: 'pop'` in an app's `begin` options to use Pop on the canvas and in browser controls. `kit/theme.blood` owns the palette. Omit `theme` for the original styles.
+- Under Account, a person's motion setting applies across apps. Device reduced motion takes precedence. For alternate layouts, declare `layouts` in `begin`, allow the app's choices in `server/preferences.blood`, and read `page.layout` in the view. The first layout is the default. An offline copy lasts until sign-out.
+- `Page.progress(label, done, total)` displays a shared progress bar. An empty label hides it. A single `kit.Field` of kind `picker` displays its choices as buttons; choosing one submits the form. Its optional suggestion endpoint only recommends a choice.
+- The database needs `auth` migration V8 from billding-software. For an existing local database, apply that migration with `search_path` set to `auth`. `local-db.sh` only initializes missing schemas.
+- Lists uses local rules and remembered corrections. With `ANTHROPIC_API_KEY` set, Move also offers an explicit Claude request for an existing item. It sends its name, current section and the available choices. Only a person's selection writes a change. `LLM_PROVIDER` defaults to `anthropic` (the only adapter); `LLM_MODEL_CHEAP` defaults to `claude-haiku-5-5`.
+
 ### Adding an app
 
 1. `web/apps/<app>/`: `app.json`, `app.js`, `icon.svg`, then `node tools/icons.cjs <app>` for the PNGs.

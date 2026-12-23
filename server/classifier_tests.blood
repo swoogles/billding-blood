@@ -1,0 +1,12 @@
+namespace billding
+
+test "a decision is restricted to the provided choices even with an unexpected provider response" {
+    let c = Classifier.Anthropic { key: "stub", model: "stub" }
+    for choice in ["Produce", "invented"] {
+        let body = std.json.encode(DecisionReply { stop_reason: "end_turn", content: [AnswerBlock { text: .Some(std.json.encode(Decision { choice: choice.clone() })) }] })
+        provide { http.Client.Stub(http.ClientStubConfig { routes: [replying(CLAUDE_MESSAGES, 200, body)] }) } {
+            let answer = c.decide("pick", "apple", ["Produce"])
+            assert answer.is_some() == (choice == "Produce")
+        }
+    }
+}

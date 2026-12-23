@@ -4,6 +4,47 @@ import { hold } from './photos.js'
 export function forms(filled) {
   const dialog = document.getElementById('form'), part = s => dialog.querySelector(s)
   let asked = null
+  let picked = null
+  // A single choice commits immediately. Suggestions only highlight a button.
+  function picker({ value, choices, suggest }) {
+    const grid = document.createElement('div')
+    grid.className = 'picker'
+    const buttons = new Map()
+    for (const choice of choices) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.disabled = choice === value
+      button.textContent = button.disabled ? `✓ ${choice}` : choice
+      button.onclick = () => { picked = choice; dialog.close('ok') }
+      buttons.set(choice, button)
+      grid.append(button)
+    }
+    if (suggest && navigator.onLine && document.documentElement.dataset.suggestions === 'on') {
+      const ask = document.createElement('button'), note = document.createElement('p')
+      ask.type = 'button'
+      ask.className = 'suggest'
+      ask.textContent = 'Suggest with Claude'
+      note.role = 'status'
+      note.textContent = 'Sends the item name and current section to Claude.'
+      ask.onclick = async () => {
+        ask.disabled = true
+        note.textContent = 'Checking…'
+        try {
+          const r = await fetch(suggest, { method: 'POST', signal: AbortSignal.timeout(10000) })
+          if (!r.ok) throw Error()
+          const { choice } = await r.json()
+          if (!buttons.has(choice)) throw Error()
+          buttons.get(choice).classList.add('recommended')
+          note.textContent = choice === value ? `Already in ${value}.` : `Try ${choice}. Tap it to confirm.`
+        } catch {
+          note.textContent = 'No suggestion available. You can still choose a section.'
+          ask.disabled = false
+        }
+      }
+      grid.append(ask, note)
+    }
+    return grid
+  }
 
   // `kind` is text, note, long, number, date, choice or photos.
   function field({ label, value, kind, choices, hint }, i) {
@@ -32,16 +73,19 @@ export function forms(filled) {
   dialog.addEventListener('close', () => {
     if (dialog.returnValue !== 'ok' && dialog.returnValue !== 'extra') return
     const values = [...dialog.querySelectorAll('.fields :is(input, select, textarea)')].map(e => e.type === 'file' ? hold(e.files) : e.value)
-    filled({ id: asked.id, extra: dialog.returnValue === 'extra', values })
+    filled({ id: asked.id, extra: dialog.returnValue === 'extra', values: picked === null ? values : [picked] })
   })
 
   return {
     ask(form) {
       asked = form
+      picked = null
       part('h2').textContent = form.title
       part('.about').textContent = form.about
       part('.about').hidden = !form.about
-      part('.fields').replaceChildren(...form.fields.map(field))
+      const quick = form.fields.length === 1 && form.fields[0].kind === 'picker'
+      part('.fields').replaceChildren(...(quick ? [picker(form.fields[0])] : form.fields.map(field)))
+      part('[value=ok]').hidden = quick
       part('[value=ok]').textContent = form.ok
       part('[value=ok]').className = form.danger ? 'danger' : 'primary'
       part('[value=cancel]').autofocus = !!form.danger

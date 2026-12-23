@@ -23,7 +23,7 @@ test "a row adds up its parts and says which recipes and people they're from" {
     let amounts: Vec<Amount> = [amount("Flour", "2 cups", "ana.b@x.y"), lasagna]
     let v = draw(Summary { id: "l", name: "L" }, [item("Flour", "Pantry")], amounts, "ME@x.y", .None, Shop {})
     let r = v.sections[0].rows[0]
-    assert r.detail == "3 cups · Lasagna · Ana"
+    assert r.detail == "3 cups · Feasts: Lasagna · Ana"
     assert r.recipes.len() == 1 && r.sources.len() == 1 && !r.askAisle
 }
 

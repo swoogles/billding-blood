@@ -1,4 +1,26 @@
 /* What the page around every app looks like. The colors are in /theme.css, made from kit/theme.blood. */
+:root[data-theme=pop] { --paper: var(--lilac); --ink: var(--plum); --purple: var(--violet); --edge: var(--plum); --tint: var(--sun) }
+#account .display label { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:6px 10px; font-size:14px }
+.display select { min-height:44px; font:inherit; color:inherit; background:var(--paper); border:1px solid var(--edge); border-radius:10px; padding:6px }
+#form .picker { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:14px }
+#form .picker button { padding:6px; overflow-wrap:anywhere }
+#form .picker button:disabled { color:var(--card); background:var(--purple) }
+#form .picker .recommended { outline:3px solid var(--purple); outline-offset:1px }
+#form .picker :is(p,.suggest) { grid-column:1/-1; margin:0 }
+[data-theme=pop] #form .picker button:not(:disabled) { background:var(--mint); border-width:2px; box-shadow:2px 2px var(--edge) }
+[data-theme=pop] #form .picker button:nth-child(3n):not(:disabled) { background:var(--sun) }
+[data-theme=pop] #form .picker button:nth-child(3n+2):not(:disabled) { background:var(--lilac) }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion=Gentle] #progress div div { transition:width 160ms ease-out }
+  [data-motion=Playful] #progress div div { transition:width 360ms cubic-bezier(.17,.9,.4,1.35) }
+  [data-motion=Gentle] :is(dialog[open],#account:popover-open) { animation:enter 140ms ease-out }
+  [data-motion=Playful] :is(dialog[open],#account:popover-open) { animation:enter 260ms cubic-bezier(.17,.9,.4,1.35) }
+  [data-motion=Playful] button:active { transform:scale(.96) }
+}
+@keyframes enter { from { opacity:0; transform:translateY(12px) scale(.96) } to { opacity:1; transform:none } }
+#progress { display:flex; align-items:center; gap:12px; padding:8px 14px; background:var(--tint); color:var(--ink); font-size:14px; font-weight:650; border-bottom:1px solid var(--edge) }
+#progress > div { flex:1; background:var(--card); border:1px solid var(--edge); border-radius:9px; height:8px; overflow:hidden }
+#progress div div { background:var(--purple); height:100%; width:0 }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper); color: var(--ink); font: 16px system-ui, sans-serif; overscroll-behavior: none }
 body { display: flex; flex-direction: column }
 [hidden] { display: none !important }

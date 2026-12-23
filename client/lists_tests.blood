@@ -1,5 +1,17 @@
 namespace client
 
+test "moving a recipe ingredient and undoing it keeps its Feasts attribution" {
+    let m = shopping()
+    m.lists.view.sections[0].rows[0].section = "Produce"
+    m.lists.view.sections[0].rows[0].detail = "Feasts: Soup"
+    assert happened(mut m, 18, "Aisle")
+    update(mut m, .Lists(.Move { section: 0, item: 0 }))
+    m.filled_in(kit.Filled { id: "move", extra: false, values: ["Frozen"] })
+    assert list.find_row(m.lists.view, "1") is .Some(p) && p.heading == "Frozen" && p.row.detail == "Feasts: Soup"
+    update(mut m, .Lists(.Undo))
+    assert list.find_row(m.lists.view, "1") is .Some(p) && p.heading == "Produce" && p.row.detail == "Feasts: Soup"
+}
+
 priv const VIEW: str = """
     {"list":{"id":"a","name":"Shop","kind":"shopping"},"checked":0,"store":"Clark's","trip":{"id":"t","store":"Clark's","startedBy":"Ana"},
      "sections":[{"name":"Produce","rows":[{"id":"1","name":"Kale","askAisle":true},{"id":"2","name":"Plums"}]}]}
