@@ -15,12 +15,17 @@ const add = async (p, text, whose) => {
   await p.click('dialog [value=ok]')
 }
 
+// The dates as the Scala app left them one day, or others, so that a later change to the show doesn't fail this.
+const DATES = require('fs').readFileSync(__dirname + '/dance-schedule.json', 'utf8')
+const leave = dates => sql(`DELETE FROM dance.schedule; INSERT INTO dance.schedule (body) VALUES ('${dates.replaceAll("'", "''")}')`)
+
 // Before as well as after: what a failed run leaves would push this one's off the screen.
 const tidy = () => sql(`DELETE FROM dance.todos WHERE added_by = 'test' OR added_by LIKE '%@%.example.com'; DELETE FROM dance.videos WHERE added_by = 'test' OR added_by LIKE '%@%.example.com';
   DELETE FROM dance.piece_leaders WHERE email LIKE '%@%.example.com'; DELETE FROM dance.people WHERE email LIKE '%@%.example.com'; DELETE FROM dance.dancers_seen WHERE email LIKE '%@%.example.com'`)
 
 run(async person => {
   tidy()
+  leave(DATES)
   sql(`INSERT INTO dance.piece_leaders (piece, email, added_by) VALUES ('uprising', '${LEE}', 'test');
     INSERT INTO dance.people (email, body) VALUES ('${OLD}', '{"pieces":["uprising"],"done":[],"own":[{"id":"a","text":"From before","done":true}]}');
     INSERT INTO dance.todos (id, text, piece, added_by) VALUES ('${n}-a', 'Skates ${n}', 'roller-disco', 'test'), ('${n}-b', 'Bios ${n}', NULL, 'test');
@@ -67,6 +72,22 @@ run(async person => {
   await p.reload()
   await until('kept on the device', has(p, 'Uprising rehearsal', 'Knee pads'))
   check('nobody signed out can change anything', (await p.api('GET', '/api/dance')).status() === 401 && (await p.api('POST', '/api/dance/changes', { kind: 'skip' })).status() === 401)
+
+  // A date is changed in the Scala app.
+  const moved = JSON.parse(DATES)
+  moved.events.find(e => e.id === 'uprising-2026-12-27').start = '2026-12-27T16:15:00-07:00'
+  leave(JSON.stringify(moved))
+  await p.reload()
+  await until('a changed date is shown', has(p, '4:15 PM – 6:45 PM'))
+  check('and is in the calendar', (await (await file('/calendar/feeds/uprising.ics')).text()).includes('DTSTART:20261227T231500Z'))
+  sql('DELETE FROM dance.schedule')
+  check('a calendar is never emptied', (await file('/calendar/feeds/uprising.ics')).status() === 503)
+  await p.reload()
+  await until("the dates it has stay when they can't be read", has(p, '4:15 PM – 6:45 PM', '56 days'))
+  const bare = await person('dance')
+  await until('a page with none says so', has(bare, "The dates can't be shown just now."))
+  check('and claims nothing about the show', !(await tree(bare)).includes('wrap'))
+  leave(DATES)
 
   // The same browser, now signed in.
   await p.goto(p.site + '/auth/signin?return=/')

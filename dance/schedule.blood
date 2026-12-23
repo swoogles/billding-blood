@@ -1,5 +1,5 @@
-/// The show's dates, a copy of the Scala app's Butte.scala: a change to the schedule goes in both.
-/// Every time is Mountain Standard, which lasts through the show.
+/// The show's dates. They're edited in the Scala app's Butte.scala, whose server leaves them in `dance.schedule`, and are
+/// read from there. Every time is Mountain Standard, which lasts through the show.
 namespace dance
 
 @derive(Copy, Eq, Show)
@@ -9,15 +9,15 @@ pub struct Piece {
     pub id: str,
     pub name: str,
     pub style: str,
-    pub when: str,
 }
 
+@derive(std.Json)
 pub struct Place {
     pub name: str,
     pub town: str,
 }
 
-/// `day` is as 2026-12-13, and `from` and `to` are minutes into it. No piece means everyone's in it.
+/// `day` is as 2026-12-13, and `from` and `to` are minutes into it. No pieces means everyone's in it.
 pub struct Event {
     pub id: str,
     pub title: str,
@@ -25,10 +25,24 @@ pub struct Event {
     pub day: str,
     pub from: u64,
     pub to: u64,
-    pub piece: str = "",
+    pub place: Place,
+    pub pieces: Vec<str> = [],
     pub all_day: bool = false,
     pub note: str = "",
 }
+
+/// Everything on it, soonest first. None until it has been read.
+pub struct Schedule {
+    pub events: Vec<Event> = [],
+    /// The day it was last changed, and the organizers' own page of it.
+    pub updated: str = "",
+    pub official: str = "",
+    pub usual: Vec<Usual> = [],
+}
+
+/// When a piece mostly rehearses, such as "Sundays 5:30–6:45 PM".
+@derive(std.Json)
+pub struct Usual { pub id: str, pub when: str }
 
 /// A moment, as days since 1970 and minutes into the day.
 @derive(Copy, Eq)
@@ -37,10 +51,11 @@ pub struct Now {
     pub minute: u64,
 }
 
+/// Their ids are all through the database. A new one is added here and in Butte.scala.
 pub fn pieces() -> Vec<Piece> {
     [
-        Piece { id: "uprising", name: "Uprising", style: "Theatrical Lyrical", when: "Sundays 5:30–6:45 PM" },
-        Piece { id: "roller-disco", name: "Roller Disco", style: "Roller Disco", when: "Fridays 5:00–6:15 PM" },
+        Piece { id: "uprising", name: "Uprising", style: "Theatrical Lyrical" },
+        Piece { id: "roller-disco", name: "Roller Disco", style: "Roller Disco" },
     ]
 }
 
@@ -52,33 +67,67 @@ pub fn piece(id: str) -> Option<Piece> {
 /// A piece's name, or "" for none.
 pub fn piece_name(id: str) -> str { if piece(id) is .Some(p) { p.name.clone() } else { "" } }
 
-pub const UPDATED: str = "2026-12-17"
-pub const OFFICIAL: str = "https://www.movethebutte.com/schedule"
-
-priv fn add_rehearsals(mut out: Vec<Event>, piece: str, from: u64, to: u64, days: Vec<str>) {
-    for day in days { out.push(Event { id: "$piece-$day", title: "${piece_name(piece)} rehearsal", kind: .Rehearsal, day: day.clone(), from, to, piece: piece.clone() }) }
+/// As the Scala app writes them. Its times are like 2026-12-13T17:30:00-07:00.
+@derive(std.Json)
+priv struct WrittenEvent {
+    id: str,
+    title: str,
+    kind: str,
+    start: str,
+    end: str,
+    place: Place,
+    pieces: Vec<str> = [],
+    allDay: bool = false,
+    note: str = "",
 }
 
-/// Everything on the schedule, soonest first.
-pub fn events() -> Vec<Event> {
-    let out: Vec<Event> = []
-    add_rehearsals(mut out, "uprising", 1050, 1125, ["2026-12-13", "2026-12-20", "2026-12-27", "2027-01-10", "2027-01-17", "2027-01-24", "2027-02-07"])
-    add_rehearsals(mut out, "roller-disco", 1020, 1095, ["2026-12-18", "2026-12-25", "2027-01-01", "2027-01-08", "2027-01-15", "2027-01-22", "2027-01-29", "2027-02-05", "2027-02-12"])
-    out.push(Event { id: "first-showing", title: "First Showing", kind: .Showing, day: "2027-01-03", from: 720, to: 900, note: "Half the choreography must be done." })
-    out.push(Event { id: "second-showing", title: "Second Showing", kind: .Showing, day: "2027-01-31", from: 720, to: 960, note: "95% of the choreography must be done." })
-    out.push(Event { id: "stage-day", title: "Piece rehearsals on stage", kind: .Stage, day: "2027-02-14", from: 0, to: 1440, all_day: true, note: "Each piece gets a 20–30 minute slot; times announced January 29." })
-    out.push(Event { id: "dress", title: "Dress rehearsal", kind: .Dress, day: "2027-02-16", from: 960, to: 1380, note: "Call 4 PM; plan to stay until at least 11 PM." })
-    out.push(Event { id: "opening", title: "Opening night", kind: .Show, day: "2027-02-18", from: 990, to: 1005 })
-    out.push(Event { id: "show-2", title: "Show night", kind: .Show, day: "2027-02-19", from: 990, to: 1005 })
-    out.push(Event { id: "matinee", title: "Matinee", kind: .Show, day: "2027-02-20", from: 870, to: 885 })
-    out.push(Event { id: "finale", title: "Finale", kind: .Show, day: "2027-02-20", from: 1110, to: 1125 })
-    out.sort_by() { a, b => if a.day == b.day { a.from.cmp(b.from) } else { a.day.cmp(b.day) } }
-    out
+@derive(std.Json)
+priv struct WrittenSchedule {
+    updated: str,
+    official: str,
+    pieces: Vec<Usual>,
+    events: Vec<WrittenEvent>,
 }
 
-/// Rehearsals are at the arts center in Gunnison, and everything else at the one in Crested Butte.
-pub fn Event.place(e: Event) -> Place {
-    if e.kind == .Rehearsal { Place { name: "Gunnison Arts Center", town: "Gunnison, CO" } } else { Place { name: "Center for the Arts", town: "Crested Butte, CO" } }
+/// The schedule in what the Scala app wrote. None if any of it can't be understood, since dates that are missing without a word are worse than none.
+pub fn schedule_in(text: str) -> Option<Schedule> {
+    let .Some(w) = (try std.json.decode<WrittenSchedule>(text)).ok() else { return .None }
+    let out = Schedule { updated: w.updated.clone(), official: w.official.clone(), usual: w.pieces.clone() }
+    for e in w.events {
+        let (.Some((day, from)), .Some((last, end))) = (moment(e.start), moment(e.end)) else { return .None }
+        // One that ends at midnight or after goes on to the end of its day.
+        let to = if last == day { end } else { 1440 }
+        out.events.push(Event { id: e.id.clone(), title: e.title.clone(), kind: kind_called(e.kind), day, from, to, place: e.place.clone(), pieces: e.pieces.clone(), all_day: e.allDay, note: e.note.clone() })
+    }
+    out.events.sort_by() { a, b => if a.day == b.day { a.from.cmp(b.from) } else { a.day.cmp(b.day) } }
+    .Some(out)
+}
+
+priv fn moment(text: str) -> Option<(str, u64)> {
+    if text.len() != 25 || !text.ends_with(":00-07:00") { return .None }
+    let day = text[0..10].clone()
+    if (try std.time.parse_date(day)).ok() is .None { return .None }
+    let (.Some(hour), .Some(past)) = ((try std.num.parse_u64(text[11..13])).ok(), (try std.num.parse_u64(text[14..16])).ok()) else { return .None }
+    .Some((day, hour * 60 + past))
+}
+
+/// A kind added over there is a date for everyone like a showing, until it's known here.
+priv fn kind_called(name: str) -> Kind {
+    match name {
+        "Rehearsal" => .Rehearsal,
+        "Stage" => .Stage,
+        "Dress" => .Dress,
+        "Show" => .Show,
+        _ => .Showing,
+    }
+}
+
+pub fn Schedule.is_known(s: Schedule) -> bool { !s.events.is_empty() }
+
+/// When a piece mostly rehearses, or "".
+pub fn Schedule.usually(s: Schedule, piece: str) -> str {
+    for u in s.usual { if u.id == piece { return u.when.clone() } }
+    ""
 }
 
 /// A search for it on a map.
@@ -87,7 +136,12 @@ pub fn Place.map(p: Place) -> str { "https://www.google.com/maps/search/?api=1&q
 pub fn Event.date(e: Event) -> std.time.Date { (try std.time.parse_date(e.day)).ok() ?? std.time.civil_from_days(0) }
 
 /// Whether someone in `chosen` goes to it. Someone who has picked no piece sees everything.
-pub fn Event.involves(e: Event, chosen: Vec<str>) -> bool { e.piece.is_empty() || chosen.is_empty() || chosen.contains(e.piece) }
+pub fn Event.involves(e: Event, chosen: Vec<str>) -> bool { e.pieces.is_empty() || chosen.is_empty() || e.is_for_any(chosen) }
+
+priv fn Event.is_for_any(e: Event, chosen: Vec<str>) -> bool {
+    for id in e.pieces { if chosen.contains(id) { return true } }
+    false
+}
 
 pub fn Event.is_over(e: Event, now: Now) -> bool {
     let day = std.time.days_from_civil(e.date())
@@ -128,9 +182,9 @@ pub struct Countdown {
 }
 
 /// How long until the next show. Its times are the call's and not the performance's, so a day's last show stays until midnight.
-pub fn countdown(now: Now) -> Countdown {
+pub fn Schedule.countdown(s: Schedule, now: Now) -> Countdown {
     let next: Option<Event> = .None
-    for e in events() {
+    for e in s.events {
         if e.kind != .Show { continue }
         let day = std.time.days_from_civil(e.date())
         if day == now.day { next = .Some(e.clone()); if !e.is_over(now) { break } }
@@ -140,18 +194,18 @@ pub fn countdown(now: Now) -> Countdown {
     let n = std.time.days_from_civil(show.date()) - now.day
     let big = if n == 0 { if show.id == "matinee" { "Today" } else { "Tonight" } } else if n == 1 { "Tomorrow" } else { "$n days" }
     let what = if n <= 1 { show.title.clone() } else if show.id == "opening" { "until opening night" } else { "until the ${txt.folded(show.title)}" }
-    Countdown { big, about: what, when: "${show.when()} · ${show.hours()} · ${show.place().name}" }
+    Countdown { big, about: what, when: "${show.when()} · ${show.hours()} · ${show.place.name}" }
 }
 
 /// "3 rehearsals left, 2 before the first showing"
-pub fn rehearsals_left(piece: str, now: Now) -> str {
+pub fn Schedule.rehearsals_left(s: Schedule, piece: str, now: Now) -> str {
     let left: u64 = 0
     let before: u64 = 0
     let milestone: str = ""
-    for e in events() {
+    for e in s.events {
         if e.is_over(now) { continue }
         if e.kind != .Rehearsal { if milestone.is_empty() && !e.has_begun(now) { milestone = txt.folded(e.title) } }
-        else if e.piece == piece {
+        else if e.pieces.contains(piece) {
             left += 1
             if milestone.is_empty() { before += 1 }
         }

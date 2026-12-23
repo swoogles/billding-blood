@@ -219,7 +219,7 @@ priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, na
     if route == NESTED_FILE && app.link is .Some((folder, key)) && folder == first { return see("/?$key=${txt.url_part(req.param(1) ?? "")}") }
     if route == NESTED_FILE { return assets.answer(name, "/$first/${req.param(1) ?? ""}", takes_gzip) }
     if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
-    if name == "dance" && (route == DANCE_DATE || route == DANCE_FEED) { return dance_calendar(route, first) }
+    if name == "dance" && (route == DANCE_DATE || route == DANCE_FEED || route == DANCE_DATES) { return dance_calendar(route, first) }
     // A display has a key of its own, and nobody signed in.
     if name == "trmnl" && is_from_display(req, route) { return answer_display(config, assets, req, route) }
     if common(config, assets, req, route, name) is .Some(answer) { return answer.clone() }

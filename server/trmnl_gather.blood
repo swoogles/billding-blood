@@ -23,6 +23,8 @@ priv fn left_off<T>(what: str) -> Option<T> needs { std.sys.Stdio } {
     .None
 }
 
+priv fn dates_now() -> Option<dance.Schedule> needs { Db, std.sys.Stdio } { try { dance.schedule_in(schedule_text()?) } catch { _ => left_off("dance dates") } }
+
 priv fn groceries_now() -> Option<list.View> needs { Db, std.sys.Stdio } { try { .Some(view_list(GROCERIES, "")?) } catch { _ => left_off("groceries") } }
 
 /// Today's lunch until 1 PM, and then the next day's that has one.
@@ -164,7 +166,7 @@ pub fn picture_of(fonts: ink.Fonts, screen: str, l: trmnl.Lineup, size: (u64, u6
         p.glance(panel.Glance {
             lunch: if menu is .Some(all) { next_lunch(all, at) } else { .None }, buses: next_buses(l, at),
             now: dance.Now { day: std.time.days_from_civil(at.date), minute: at.time.hour.to_u64() * 60 + at.time.minute.to_u64() },
-            groceries: groceries_now(), calendar: try { week_ahead(at)? } catch { _ => left_off<panel.Calendar>("calendar") },
+            dates: dates_now(), groceries: groceries_now(), calendar: try { week_ahead(at)? } catch { _ => left_off<panel.Calendar>("calendar") },
         }, date)
     }
     p.png()

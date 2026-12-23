@@ -1,33 +1,60 @@
 namespace dance
 
+/// Some of the show, as the Scala app writes it.
+priv fn shown() -> Schedule {
+    let at = "\"place\":{\"name\":\"Gunnison Arts Center\",\"town\":\"Gunnison, CO\"}"
+    let there = "\"place\":{\"name\":\"Center for the Arts\",\"town\":\"Crested Butte, CO\"}"
+    let all: Vec<str> = []
+    // Out of order, as nothing says they come sorted.
+    for (id, title, day, from, to) in [("finale", "Finale", "2027-02-20", "18:30", "18:45"), ("opening", "Opening night", "2027-02-18", "16:30", "16:45"), ("matinee", "Matinee", "2027-02-20", "14:30", "14:45")] {
+        all.push("{\"id\":\"$id\",\"title\":\"$title\",\"kind\":\"Show\",\"start\":\"${day}T$from:00-07:00\",\"end\":\"${day}T$to:00-07:00\",$there,\"pieces\":[],\"mandatory\":true,\"allDay\":false,\"note\":\"\"}")
+    }
+    for day in ["2026-12-13", "2026-12-20", "2026-12-27", "2027-01-10"] {
+        all.push("{\"id\":\"uprising-$day\",\"title\":\"Uprising rehearsal\",\"kind\":\"Rehearsal\",\"start\":\"${day}T17:30:00-07:00\",\"end\":\"${day}T18:45:00-07:00\",$at,\"pieces\":[\"uprising\"],\"mandatory\":false,\"allDay\":false,\"note\":\"\"}")
+    }
+    all.push("{\"id\":\"first-showing\",\"title\":\"First Showing\",\"kind\":\"Showing\",\"start\":\"2027-01-03T12:00:00-07:00\",\"end\":\"2027-01-03T15:00:00-07:00\",$there,\"pieces\":[],\"note\":\"Half the choreography must be done.\"}")
+    all.push("{\"id\":\"stage-day\",\"title\":\"Piece rehearsals on stage\",\"kind\":\"Stage\",\"start\":\"2027-02-14T00:00:00-07:00\",\"end\":\"2027-02-15T00:00:00-07:00\",$there,\"pieces\":[],\"allDay\":true}")
+    schedule_in(written(std.text.join(all, ","))) ?? Schedule {}
+}
+
+priv fn written(events: str) -> str { "{\"updated\":\"2026-12-17\",\"official\":\"https://example.com\",\"pieces\":[{\"id\":\"uprising\",\"name\":\"Uprising\",\"style\":\"x\",\"when\":\"Sundays\"}],\"events\":[$events]}" }
+
 priv fn on(day: str, minute: u64) -> Now { Now { day: std.time.days_from_civil((try std.time.parse_date(day)).ok() ?? std.time.civil_from_days(0)), minute } }
 
 test "the countdown, through the last show" {
-    assert countdown(on("2026-12-23", 600)).big == "57 days"
-    assert countdown(on("2026-12-23", 600)).about == "until opening night"
-    assert countdown(on("2026-12-23", 600)).when == "Thu, Feb 18 · Call 4:30 PM · Center for the Arts"
-    assert countdown(on("2027-02-17", 600)).big == "Tomorrow"
-    assert countdown(on("2027-02-18", 1300)).big == "Tonight"
-    assert countdown(on("2027-02-20", 600)).big == "Today"
-    assert countdown(on("2027-02-20", 900)).about == "Finale"
-    assert countdown(on("2027-02-20", 1400)).big == "Tonight"
-    assert countdown(on("2027-02-21", 0)).big == "That's a wrap"
+    assert shown().countdown(on("2026-12-23", 600)).big == "57 days"
+    assert shown().countdown(on("2026-12-23", 600)).about == "until opening night"
+    assert shown().countdown(on("2026-12-23", 600)).when == "Thu, Feb 18 · Call 4:30 PM · Center for the Arts"
+    assert shown().countdown(on("2027-02-17", 600)).big == "Tomorrow"
+    assert shown().countdown(on("2027-02-18", 1300)).big == "Tonight"
+    assert shown().countdown(on("2027-02-20", 600)).big == "Today"
+    assert shown().countdown(on("2027-02-20", 900)).about == "Finale"
+    assert shown().countdown(on("2027-02-20", 1400)).big == "Tonight"
+    assert shown().countdown(on("2027-02-21", 0)).big == "That's a wrap"
 }
 
 test "rehearsals left, before the next big date" {
-    assert rehearsals_left("uprising", on("2026-12-23", 600)) == "5 rehearsals left, 1 before the first showing"
-    assert rehearsals_left("roller-disco", on("2027-02-12", 1095)) == "No rehearsals left"
+    assert shown().rehearsals_left("uprising", on("2026-12-23", 600)) == "2 rehearsals left, 1 before the first showing"
+    assert shown().rehearsals_left("uprising", on("2027-01-10", 1125)) == "No rehearsals left"
 }
 
 test "events are in order, and know whose they are" {
-    let all = events()
-    assert all.len() == 24
+    let all = shown().events
+    assert all.len() == 9
     for i in 1..all.len() { assert all[i - 1].day.cmp(all[i].day) != .Greater }
     assert all[0].hours() == "5:30 PM – 6:45 PM"
     assert all[0].when() == "Sun, Dec 13"
     assert all[0].involves([]) && all[0].involves(["uprising"]) && !all[0].involves(["roller-disco"])
     assert all[0].is_over(on("2026-12-13", 1125)) && !all[0].is_over(on("2026-12-13", 1124))
-    assert all[0].place().map() == "https://www.google.com/maps/search/?api=1&query=Gunnison+Arts+Center%2C+Gunnison%2C+CO"
+    assert all[0].place.map() == "https://www.google.com/maps/search/?api=1&query=Gunnison+Arts+Center%2C+Gunnison%2C+CO"
+}
+
+test "a schedule that can't all be understood isn't shown in part" {
+    let good = "{\"id\":\"a\",\"title\":\"A\",\"kind\":\"Party\",\"start\":\"2027-01-03T12:00:00-07:00\",\"end\":\"2027-01-03T15:00:00-07:00\",\"place\":{\"name\":\"N\",\"town\":\"T\"}}"
+    assert schedule_in(written(good)) is .Some(s) && s.events[0].kind == .Showing && s.usually("uprising") == "Sundays" && s.usually("x").is_empty() && s.is_known()
+    // Summer time, a day that isn't one, and nonsense.
+    for wrong in [good.replace("-07:00", "-06:00"), good.replace("01-03", "13-03"), good.replace("T12:00", "Tnoon"), "{}"] { assert schedule_in(written("$good,$wrong")) is .None }
+    assert schedule_in("") is .None && !(Schedule {}).is_known()
 }
 
 test "changes can be made twice, and wrong ones aren't made" {
@@ -107,7 +134,7 @@ test "a song is one by its kind or its name, and not too big" {
 
 test "dates as a calendar has them" {
     let seen: u64 = 0
-    for e in events() {
+    for e in shown().events {
         let (from, to) = e.stamps()
         if e.id == "uprising-2026-12-13" { seen += 1; assert from == "20261214T003000Z" && to == "20261214T014500Z" }
         if e.id == "finale" { seen += 1; assert from == "20270221T013000Z" && e.calendar_title() == "Finale call" }

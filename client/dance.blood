@@ -35,6 +35,10 @@ pub struct DancePlace { pub screen: str = "", pub piece: str = "" }
 
 pub struct Dance {
     pub place: DancePlace = DancePlace {},
+    /// The show's dates, and the text they came in.
+    pub dates: dance.Schedule = dance.Schedule {},
+    pub dates_text: str = "",
+    pub dates_trouble: str = "",
     pub view: dance.View = dance.View {},
     /// Whether their picks are known yet, so nothing asks for what they've already said.
     pub known: bool = false,
@@ -103,6 +107,18 @@ priv fn Model.change_dance(mut m: Model, c: dance.Change) {
     }
 }
 
+priv fn Model.look_at_dates(mut m: Model) { m.page.get("dates", "/api/dance/schedule") }
+
+/// Whether these are dates, and not the ones already here.
+priv fn Model.take_dates(mut m: Model, text: str) -> bool {
+    if text == m.dance.dates_text { return false }
+    let .Some(s) = dance.schedule_in(text) else { return false }
+    m.dance.dates = move s
+    m.dance.dates_text = text.clone()
+    m.dance.dates_trouble = ""
+    true
+}
+
 fn Model.keep_dance(mut m: Model) {
     let body = std.json.encode(m.dance.view)
     m.page.keep("view", body)
@@ -116,13 +132,16 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
             m.page.ask(kit.Request { op: "closeStage" })
             m.dance.place = std.json.decode<DancePlace>(text) catch { _ => return false }
             m.page.trouble = ""
-            if m.page.stage == .Loading && !m.dance.known { for key in ["mine", "view"] { m.page.recall(key) }; m.page.ask_who() }
+            if m.page.stage == .Loading && !m.dance.known { for key in ["dates", "mine", "view"] { m.page.recall(key) }; m.page.ask_who() }
             m.ready_music()
             m.ready_leaders()
             m.page.scroll_to_top()
         },
         .Remembered(a) => {
-            if a.key == "mine" {
+            if a.key == "dates" {
+                if a.is_good() && !m.dance.dates.is_known() { let _ = m.take_dates(a.body) }
+                m.look_at_dates()
+            } else if a.key == "mine" {
                 if a.is_good() && (try std.json.decode<dance.Prefs>(a.body)).ok() is .Some(p) { m.dance.mine = .Some(p.clone()) }
             } else if a.key == "view" {
                 if a.is_good() && !m.dance.known && (try std.json.decode<dance.View>(a.body)).ok() is .Some(v) {
@@ -145,7 +164,7 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
             return true
         },
         .Filled(f) => m.dance_filled(f),
-        .Look { back } => { if back || m.awaits_video() { m.page.look_again("/api/dance") } },
+        .Look { back } => { if back || !m.dance.dates.is_known() { m.look_at_dates() }; if back || m.awaits_video() { m.page.look_again("/api/dance") } },
         .Typed(_) | .Added(_) | .Key(_) | .NewsOver | .Changed => return true,
         _ => return false,
     }
@@ -154,6 +173,11 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
 }
 
 priv fn Model.dance_answered(mut m: Model, a: kit.Answer) {
+    if a.key == "dates" {
+        if a.is_good() && m.take_dates(a.body) { m.page.keep("dates", a.body) }
+        else if !m.dance.dates.is_known() { m.dance.dates_trouble = if a.status == 0 { "No connection, so the dates can't be shown yet." } else { "The dates can't be shown just now." } }
+        return
+    }
     if m.page.is_old_look(a) { return }
     if a.is_look() {
         if a.status == 401 {
@@ -212,7 +236,7 @@ priv fn Model.google_copy(m: Model) -> Option<dance.GoogleCopy> {
 /// Puts one date in a calendar, or has it follow them all.
 priv fn Model.to_calendar(mut m: Model, what: str, way: str) {
     let feed = "/calendar/feeds/${dance.feed_for(m.dance.view.prefs.pieces)}"
-    let all = dance.events()
+    let all = m.dance.dates.events.clone()
     if what == "save" {
         if m.dance.saving >= all.len() { return }
         let e = all[m.dance.saving]
@@ -307,11 +331,11 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
             if !choices.contains(value) { choices.push(value.clone()) }
             m.page.show_form(kit.Form { id: "own", title: "Your to-do", ok: "Save", extra: "Remove", fields: [kit.Field { label: "To-do", value: one.text.clone() }, kit.Field { label: "Piece", value, kind: "choice", choices }] })
         },
-        .Map(i) => { let all = dance.events(); if i < all.len() { m.page.open(all[i].place().map()) } },
-        .Official => m.page.open(dance.OFFICIAL),
+        .Map(i) => { if i < m.dance.dates.events.len() { m.page.open(m.dance.dates.events[i].place.map()) } },
+        .Official => m.page.open(m.dance.dates.official),
         .Save(i) => {
             m.dance.saving = i
-            let all = dance.events()
+            let all = m.dance.dates.events.clone()
             if i < all.len() { m.page.show_sheet("save", "Add to calendar", "${all[i].title}, ${all[i].when()}. This saves one date, which won't change if the schedule does.", "", [GOOGLE, APPLE]) }
         },
         .Follow => {

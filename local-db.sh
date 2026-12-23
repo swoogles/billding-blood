@@ -15,3 +15,7 @@ for schema in auth lines list sayings feasts school secret_santa dance trmnl hel
     psql -qX -v ON_ERROR_STOP=1 --single-transaction "$db" >/dev/null
   echo "$schema: made from $(echo "$files" | wc -l | tr -d ' ') files"
 done
+# The Scala app's server writes the show's dates each time it starts. Without it, these are some to try things with.
+if psql -Atqc "SELECT 1 FROM pg_tables WHERE schemaname = 'dance' AND tablename = 'schedule'" "$db" | grep -q 1; then
+  psql -qX -v ON_ERROR_STOP=1 -v body="$(cat e2e/dance-schedule.json)" "$db" <<<"INSERT INTO dance.schedule (body) VALUES (:'body') ON CONFLICT DO NOTHING"
+fi

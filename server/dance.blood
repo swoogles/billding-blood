@@ -1,4 +1,4 @@
-/// Move the Butte, at dance.<domain>. The schedule is in the page; here are each dancer's picks and the to-dos
+/// Move the Butte, at dance.<domain>. Here are each dancer's picks and the to-dos
 /// their leaders post, in the Scala app's `dance` tables.
 namespace billding
 
@@ -12,7 +12,7 @@ const DANCE_CUES: u32 = 706
 const DANCE_SONG_PART: u32 = 707
 const DANCE_SONG_DONE: u32 = 708
 const DANCE_STAGE: u32 = 709
-// 710 and 711 are in dance_calendar.blood.
+// 710, 711 and 718 are in dance_calendar.blood.
 const DANCE_LEADERS: u32 = 712
 const DANCE_LEADING: u32 = 713
 const DANCE_FILM: u32 = 714
@@ -22,8 +22,9 @@ const DANCE_FILM_MOVE: u32 = 717
 
 pub fn dance_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/dance", DANCE_VIEW)?
-    b.add(.Get, "/calendar/{file}", DANCE_DATE)?
-    b.add(.Get, "/calendar/feeds/{file}", DANCE_FEED)?
+    work(mut b, .Get, "/api/dance/schedule", DANCE_DATES)?
+    work(mut b, .Get, "/calendar/{file}", DANCE_DATE)?
+    work(mut b, .Get, "/calendar/feeds/{file}", DANCE_FEED)?
     work(mut b, .Get, "/api/dance/leaders", DANCE_LEADERS)?
     work(mut b, .Post, "/api/dance/leaders", DANCE_LEADING)?
     work(mut b, .Get, "/api/dance/stage/{piece}", DANCE_STAGE)?

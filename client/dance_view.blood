@@ -5,10 +5,13 @@ fn dance_button(key: str, label: str, msg: DanceMsg, kind: kit.Kind) -> kit.Butt
 
 priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
     let now = m.dance_now()
-    let count = dance.countdown(now)
-    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title(count.big.clone())]
-    m.say_note(mut rows, count.about)
-    if !count.when.is_empty() { m.say_note(mut rows, count.when) }
+    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    if m.dance.dates.is_known() {
+        let count = m.dance.dates.countdown(now)
+        rows.push(.Title(count.big.clone()))
+        m.say_note(mut rows, count.about)
+        if !count.when.is_empty() { m.say_note(mut rows, count.when) }
+    } else { m.no_dates(mut rows) }
     let p = m.dance.view.prefs.clone()
     if m.dance.known && p.needs_pieces() {
         rows.push(.Heading("Which pieces are you in?"))
@@ -16,7 +19,7 @@ priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
         rows.push(.Line { text: "", buttons: [dance_button("skip", "Skip", .Skip, .Quiet), dance_button("pick", "Pick your pieces", .Pieces, .Primary)] })
     }
     let all_pieces = dance.pieces()
-    let all = dance.events()
+    let all = m.dance.dates.events.clone()
     for i in 0..all.len() {
         let e = all[i]
         if !e.involves(p.pieces) || e.is_over(now) { continue }
@@ -73,19 +76,26 @@ fn dance_actions(m: Model) -> Vec<kit.Button<Msg>> {
 /// One date, by its place among `all`.
 priv fn event_card(m: Model, all: Vec<dance.Event>, i: u64, now: dance.Now) -> kit.Row<Msg> {
     let e = all[i]
-    let text = "${e.title}\n${e.place().name}${if e.note.is_empty() { "" } else { "\n${e.note}" }}"
+    let text = "${e.title}\n${e.place.name}${if e.note.is_empty() { "" } else { "\n${e.note}" }}"
     m.page.card_row(txt.dotted([e.when(), e.hours()]), text, e.away(now), if e.has_begun(now) { [dance_button("map", "Map", .Map(i), .Quiet)] } else { [dance_button("save", "Add to calendar", .Save(i), .Quiet), dance_button("map", "Map", .Map(i), .Quiet)] })
 }
 
+priv fn Model.no_dates(m: Model, mut rows: Vec<kit.Row<Msg>>) { m.say_note(mut rows, if m.dance.dates_trouble.is_empty() { "Loading the dates…" } else { m.dance.dates_trouble }) }
+
 priv fn schedule_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    if !m.dance.dates.is_known() {
+        let rows: Vec<kit.Row<Msg>> = [.Gap]
+        m.no_dates(mut rows)
+        return rows
+    }
     let now = m.dance_now()
     let chosen = m.dance.view.prefs.pieces.clone()
     let rows: Vec<kit.Row<Msg>> = [.Gap]
     for p in dance.pieces() {
-        if chosen.is_empty() || chosen.contains(p.id) { rows.push(m.page.noted_row<Msg>(p.name, "${p.when} · ${dance.rehearsals_left(p.id, now)}")) }
+        if chosen.is_empty() || chosen.contains(p.id) { rows.push(m.page.noted_row<Msg>(p.name, txt.dotted([m.dance.dates.usually(p.id), m.dance.dates.rehearsals_left(p.id, now)]))) }
     }
     rows.push(.Press(dance_button("follow", "Follow in your calendar", .Follow, .Plain)))
-    let all = dance.events()
+    let all = m.dance.dates.events.clone()
     let gone: u64 = 0
     for e in all { if e.involves(chosen) && e.is_over(now) { gone += 1 } }
     if gone > 0 { rows.push(.Press(dance_button("past", if m.dance.past { "Hide past dates" } else { "Show ${txt.counted(gone, "past date")}" }, .Past, .Quiet))) }
@@ -97,7 +107,7 @@ priv fn schedule_rows(m: Model) -> Vec<kit.Row<Msg>> {
         if name != month { rows.push(.Heading(name.clone())); month = move name }
         rows.push(event_card(m, all, i, now))
     }
-    m.say_note(mut rows, "Mountain time. Updated ${if (try std.time.parse_date(dance.UPDATED)).ok() is .Some(d) { txt.day(d) } else { "" }}. News lands in the WhatsApp group first.")
+    m.say_note(mut rows, "Mountain time. Updated ${if (try std.time.parse_date(m.dance.dates.updated)).ok() is .Some(d) { txt.day(d) } else { "" }}. News lands in the WhatsApp group first.")
     rows.push(kit.pick("The official schedule", .Dance(.Official)))
     rows
 }
@@ -107,7 +117,7 @@ priv fn piece_rows(m: Model) -> Vec<kit.Row<Msg>> {
     m.say_note(mut rows, "Turn on the pieces you dance in. The page shows their dates and to-dos.")
     let all = dance.pieces()
     for i in 0..all.len() {
-        rows.push(m.page.option_row(all[i].name, txt.dotted([if all[i].style == all[i].name { "" } else { all[i].style.clone() }, all[i].when.clone()]), m.dance.view.prefs.pieces.contains(all[i].id), .Dance(.Piece(i)), .None))
+        rows.push(m.page.option_row(all[i].name, txt.dotted([if all[i].style == all[i].name { "" } else { all[i].style.clone() }, m.dance.dates.usually(all[i].id)]), m.dance.view.prefs.pieces.contains(all[i].id), .Dance(.Piece(i)), .None))
     }
     rows
 }

@@ -128,6 +128,10 @@ Both versions can use one database, so choosing one later means moving no data. 
 migration over there must keep this version working too. `local-db.sh` builds a local database from
 the migrations in `../billding-software`.
 
+Move the Butte's dates are edited in one place, the Scala app's `Butte.scala`. Its server writes them to `dance.schedule` (dance
+migration V15) each time it starts, and the pages, calendars and e-ink display here read them from there. Only the pieces' ids, names and styles are
+in both. An existing local database needs V15 applied with `search_path` set to `dance`; then `local-db.sh` puts in the dates in `e2e/dance-schedule.json`, which are for tests.
+
 `list/scala_tests.blood` holds what the Scala code answered for 402 inputs. Items merge by the key
 both versions work out, so a change to those rules must be made in both.
 
@@ -248,7 +252,6 @@ the last is there, so no request is ever larger than a megabyte. The page measur
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
 - In Move the Butte: keeping videos on the phone, slowing or looping them, editing formations, making the Google calendars people can follow, and removing a video, all of which the Scala app does.
   Open a piece's music and choose View formations to browse existing plans. Leaders can nudge or swap dancers in existing cue-based formations. The device saves drafts and Undo history before sending changes. Review draft offers export and backup if another leader changed the same section. See [CHOREOGRAPHY.md](CHOREOGRAPHY.md) for progress and verification.
-  `dance/schedule.blood` is a copy of the Scala version's `Butte.scala`, so a change of schedule goes in both.
 - In Help: removing cards, friends, PDFs and older check-ins, turning a phone's notification on, and what agents can ask.
   An old PDF whose fonts keep their alphabet only inside themselves may have a few wrong letters in its passages.
 - In TRMNL: updating the display's firmware, which the page only says is out.

@@ -4,9 +4,20 @@ namespace billding
 
 const DANCE_DATE: u32 = 710
 const DANCE_FEED: u32 = 711
+const DANCE_DATES: u32 = 718
 
-pub fn dance_calendar(route: u32, file: str) -> http.Response {
-    let all = dance.events()
+/// The schedule as the Scala app's server last left it, for anyone, and "" before it ever has.
+fn schedule_text() -> str needs { Db } fails { DbFailed } {
+    let found = Db.query("dance-schedule", "SELECT body::text FROM dance.schedule", [])?
+    if found.rows.is_empty() { "" } else { text_at(found.rows[0], 0) }
+}
+
+pub fn dance_calendar(route: u32, file: str) -> http.Response needs { Db } {
+    let text = schedule_text() catch { DbFailed {} => return db_down() }
+    // Never an empty calendar: one that follows it would lose every date.
+    let .Some(s) = dance.schedule_in(text) else { return http.Response.text(503, "The dates can't be read just now. Try again later.") }
+    if route == DANCE_DATES { return http.Response.text(200, text).with_content_type("application/json").with_header("Cache-Control", "no-cache") }
+    let all = s.events
     let entries: Vec<ical.Entry> = []
     let name: str = ""
     if route == DANCE_FEED {
@@ -17,7 +28,7 @@ pub fn dance_calendar(route: u32, file: str) -> http.Response {
         for e in all { if file == "${e.id}.ics" { entries.push(entry_of(e)) } }
         if entries.is_empty() { return http.Response.status(404) }
     }
-    let body = ical.written(entries, name, "Billding Software//Move the Butte", dance.UPDATED.replace("-", ""))
+    let body = ical.written(entries, name, "Billding Software//Move the Butte", s.updated.replace("-", ""))
     let answer = http.Response.text(200, body).with_content_type("text/calendar; charset=utf-8")
     if route == DANCE_FEED { answer.with_header("Cache-Control", "no-cache") } else { answer.with_header("Content-Disposition", "attachment; filename=\"$file\"") }
 }

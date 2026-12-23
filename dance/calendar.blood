@@ -20,7 +20,7 @@ priv fn stamp(day: i64, minute: u64) -> str {
 /// A show's time is when to be there.
 pub fn Event.calendar_title(e: Event) -> str { if e.kind == .Show { "${e.title} call" } else { e.title.clone() } }
 
-pub fn Event.calendar_place(e: Event) -> str { "${e.place().name}, ${e.place().town}" }
+pub fn Event.calendar_place(e: Event) -> str { "${e.place.name}, ${e.place.town}" }
 
 pub fn Event.calendar_notes(e: Event) -> str { if e.note.is_empty() { "Move the Butte" } else { "Move the Butte\n${e.note}" } }
 

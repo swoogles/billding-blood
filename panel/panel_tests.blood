@@ -12,6 +12,11 @@ priv fn rows(names: Vec<str>) -> Vec<list.Row> {
     out
 }
 
+priv fn shows() -> dance.Schedule {
+    let place = dance.Place { name: "Center for the Arts", town: "Crested Butte, CO" }
+    dance.Schedule { events: [dance.Event { id: "opening", title: "Opening night", kind: .Show, day: "2027-02-18", from: 990, to: 1005, place }] }
+}
+
 priv fn groceries() -> list.View {
     let s: Vec<list.Section> = [
         list.Section { name: "Produce", rows: rows(["Yellow onions", "Cilantro", "Limes", "Bananas", "Baby spinach", "Sweet potatoes", "Avocados", "Garlic"]) },
@@ -35,7 +40,7 @@ test "every screen" {
         let day = std.time.days_from_civil(std.time.parse_date("2026-12-23")?)
         let g = Glance {
             lunch: .Some(("Tomorrow", school.Day { date: "2026-12-24", items: ["Bean & cheese burrito", "Mexican rice", "Fresh fruit", "Garden salad"] })),
-            buses: both, now: dance.Now { day, minute: 1020 }, groceries: .Some(groceries()),
+            buses: both, now: dance.Now { day, minute: 1020 }, dates: .Some(shows()), groceries: .Some(groceries()),
         }
         let p = Panel.blank(f, og)
         p.glance(g, date)

@@ -19,6 +19,7 @@ pub struct Glance {
     pub lunch: Option<(str, school.Day)> = .None,
     pub buses: Vec<Buses> = [],
     pub now: dance.Now,
+    pub dates: Option<dance.Schedule> = .None,
     pub groceries: Option<list.View> = .None,
     pub calendar: Option<Calendar> = .None,
 }
@@ -95,7 +96,7 @@ pub fn Panel.glance(mut p: Panel, g: Glance, date: str) {
         p.calendar(c, EDGE, top, w, bottom)
     }
     p.lunch(g.lunch, first, top, w, mid - 16.0)
-    p.dance(g.now, first, mid, w, bottom)
+    p.dance(g.dates, g.now, first, mid, w, bottom)
     p.next_buses(g.buses, last, top, w, mid - 16.0)
     p.shopping(g.groceries, last, mid, w, bottom)
 }
@@ -169,16 +170,20 @@ priv fn Panel.next_buses(mut p: Panel, all: Vec<Buses>, x: f32, top: f32, w: f32
     }
 }
 
-priv fn Panel.dance(mut p: Panel, now: dance.Now, x: f32, top: f32, w: f32, bottom: f32) {
+priv fn Panel.dance(mut p: Panel, dates: Option<dance.Schedule>, now: dance.Now, x: f32, top: f32, w: f32, bottom: f32) {
     let y = p.heading("Move the Butte", x, top, w)
-    let count = dance.countdown(now)
+    let .Some(s) = dates else {
+        let _ = p.text("The dates can't be read.", x, y, w, plain(22.0), bottom)
+        return
+    }
+    let count = s.countdown(now)
     let big = heavy(p.fonts.fit(count.big, w, 52.0, 44.0, 24.0, true))
     p.write(count.big, x, y + 40.0, big)
     y = p.text(count.about, x, y + 48.0, w, plain(20.0), bottom, 2) + 6.0
-    for e in dance.events() {
+    for e in s.events {
         if e.is_over(now) { continue }
         let when = if e.all_day { e.when() } else { "${e.when()}, ${dance.clock(e.from)}" }
-        let _ = p.text("Next: ${e.title}, $when · ${e.place().name}", x, y, w, plain(18.0), bottom)
+        let _ = p.text("Next: ${e.title}, $when · ${e.place.name}", x, y, w, plain(18.0), bottom)
         return
     }
 }
