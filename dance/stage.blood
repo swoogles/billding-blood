@@ -2,11 +2,57 @@
 /// from cue-relative counts. Dancer IDs are numbers in teams, string keys elsewhere.
 namespace dance
 
-@derive(std.Json)
+@derive(std.Json, Copy)
 pub struct StageSize {
     pub half_width: f64,
     pub half_depth: f64,
     pub wing: f64 = 0.0,
+}
+
+@derive(std.Json)
+pub struct Dancer {
+    pub id: str,
+    pub group: str,
+    pub label: str,
+    pub name: str,
+    pub color: u64,
+}
+
+priv struct Team {
+    name: str,
+    ids: Vec<i64>,
+}
+
+/// JSONB does not preserve group order. Scala assigns colors by first dancer.
+pub fn StagePlan.roster(plan: StagePlan) -> Vec<Dancer> {
+    let groups: Vec<Team> = []
+    for key in plan.teams.keys_view() {
+        let ids = plan.teams.get(key) ?? []
+        if ids.is_empty() { continue }
+        ids.sort()
+        groups.push(Team { name: key.clone(), ids })
+    }
+    groups.sort_by() { a, b => if a.ids[0] == b.ids[0] { a.name.cmp(b.name) } else { a.ids[0].cmp(b.ids[0]) } }
+    let out: Vec<Dancer> = []
+    for i in 0..groups.len() {
+        let g = groups[i]
+        for j in 0..g.ids.len() {
+            let id = "${g.ids[j]}"
+            out.push(Dancer { name: (plan.names.get(id) ?? "").trim(), label: "${g.name}${j + 1}", group: g.name.clone(), color: i % 5, id })
+        }
+    }
+    out
+}
+
+pub fn StagePlan.index_at(plan: StagePlan, seconds: f64) -> u64 {
+    let start: f64 = 0.0
+    let index: u64 = 0
+    for i in 0..plan.formations.len() {
+        if start > seconds { break }
+        index = i
+        start += plan.formations[i].hold + plan.formations[i].transition
+    }
+    index
 }
 
 @derive(std.Json)
@@ -88,5 +134,5 @@ pub fn Blocking.plan(b: Blocking, sheet: CueSheet) -> Option<StagePlan> {
         forms[i - 1].transition = walk
         from += hold + walk
     }
-    .Some(StagePlan { stage: b.stage.clone(), teams: b.teams.clone(), formations: forms, names: b.names.clone() })
+    .Some(StagePlan { stage: b.stage, teams: b.teams.clone(), formations: forms, names: b.names.clone() })
 }

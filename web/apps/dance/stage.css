@@ -1,0 +1,24 @@
+#formations[open] {
+  display:grid; grid-template-rows:auto minmax(0,1fr) auto auto;
+  width:100%; max-width:none; height:100dvh; max-height:none;
+  margin:0; border:none; border-radius:0; background:var(--paper);
+  padding:max(8px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom));
+}
+#formations header, #formations nav { display:flex; align-items:center; justify-content:space-between; gap:8px }
+#formations header strong { font-size:20px }
+#formations main { min-height:0 }
+#formations svg { width:100%; height:100%; overflow:visible; text-anchor:middle }
+#formations nav { text-align:center }
+#formations nav strong { display:block; overflow-wrap:anywhere }
+#formations nav small { display:block; color:var(--soft) }
+#formations nav button { font-size:28px; min-width:52px }
+#formations button:disabled { opacity:.4 }
+#formations label:not([hidden]) { display:flex; align-items:center; justify-content:center; min-height:44px; gap:6px }
+#formations input { width:20px; height:20px; accent-color:var(--purple) }
+#formations ul { display:none; margin:0; list-style:none; padding:0; overflow:auto; max-height:18dvh; font-size:14px }
+#formations section:has(:checked) ul { display:flex; flex-wrap:wrap; gap:8px }
+#formations li { padding-inline:6px; border-left:5px solid; overflow-wrap:anywhere }
+@media (orientation:landscape) and (max-height:520px) {
+  #formations[open] { grid-template-columns:minmax(0,1fr) 40%; grid-template-rows:auto 1fr auto; gap:12px }
+  #formations main { grid-area:1/1/4/2 }
+}

@@ -1,0 +1,101 @@
+// Blood supplies ordered formations, identities and group colors. SVG uses
+// stage units directly: the origin is center, positive y toward the audience.
+const css = document.createElement('link')
+css.rel = 'stylesheet'
+css.href = '/stage.css'
+document.head.append(css)
+
+function svg(parent, tag, attrs, text) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag)
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v)
+  if (text !== undefined) el.textContent = text
+  parent.append(el)
+  return el
+}
+
+export function floor(parent, { half_width: w, half_depth: d, wing }) {
+  const width = 2 * (w + wing)
+  const map = svg(parent, 'svg', { viewBox: `${-w-wing-.5} ${-d-.5} ${width+1} ${2*d+1.6}`, role: 'img' })
+  svg(map, 'rect', { x: -w-wing, y: -d, width, height: 2*d, fill: 'var(--tint)' })
+  svg(map, 'rect', { x: -w, y: -d, width: 2*w, height: 2*d, fill: 'var(--card)', stroke: 'var(--soft)', 'stroke-width': .05 })
+  // Uploaded stage dimensions have no upper bound. Limit grid density.
+  const step = Math.max(1, Math.ceil(Math.max(w, d) / 30))
+  for (let i = -30; i <= 30; i++) {
+    const n = i * step, line = { stroke: i ? 'var(--edge)' : 'var(--soft)', 'stroke-width': i ? .03 : .05 }
+    if (Math.abs(n) < w) svg(map, 'line', { x1: n, x2: n, y1: -d, y2: d, ...line })
+    if (Math.abs(n) < d) svg(map, 'line', { x1: -w, x2: w, y1: n, y2: n, ...line })
+  }
+  svg(map, 'text', { y: d+.78, 'font-size': .48, 'letter-spacing': .12, fill: 'var(--soft)' }, 'AUDIENCE')
+  return map
+}
+
+export function closeStage() { document.querySelector('#formations')?.close() }
+
+export function stage({ body }) {
+  const model = JSON.parse(body)
+  const { title, people, forms } = model
+  let index = model.index
+  const panel = document.createElement('dialog')
+  panel.id = 'formations'
+  panel.setAttribute('aria-labelledby', 'piece-name')
+  panel.innerHTML = `
+    <header><strong id="piece-name"></strong><button type="button">Close</button></header>
+    <main></main>
+    <nav aria-label="Formations">
+      <button aria-label="Previous formation">‹</button>
+      <div aria-live="polite"><strong></strong><small></small></div>
+      <button aria-label="Next formation">›</button>
+    </nav>
+    <section><label><input type="checkbox"> Show names</label><ul></ul></section>`
+  const find = s => panel.querySelector(s)
+  find('header strong').textContent = title
+  find('header button').onclick = () => panel.close()
+  const [prev, next] = panel.querySelectorAll('nav button')
+  const names = find('input')
+  names.parentElement.lastChild.textContent = people.some(p => p.name) ? ' Show names' : ' Show group labels'
+  const map = floor(find('main'), model.stage)
+  const dots = people.map(p => {
+    const dot = svg(map, 'g', { 'data-dancer': p.id })
+    svg(dot, 'circle', { r: .43, fill: `var(--group${p.color})`, stroke: 'var(--ink)', 'stroke-width': .04 })
+    svg(dot, 'text', { y: .15, 'font-weight': 700, 'font-size': .42 }, p.id)
+    svg(dot, 'title', {}, `${p.name || p.label} · #${p.id}`)
+    const entry = document.createElement('li')
+    entry.style.borderColor = `var(--group${p.color})`
+    entry.textContent = `${p.label} (#${p.id})${p.name ? ' · ' + p.name : ''}`
+    find('ul').append(entry)
+    return dot
+  })
+  function show(i) {
+    if (i < 0 || i >= forms.length) return
+    index = i
+    const form = forms[i]
+    prev.disabled = i === 0
+    next.disabled = i === forms.length - 1
+    find('nav strong').textContent = form.name
+    find('nav small').textContent = `${i+1} of ${forms.length}`
+    map.setAttribute('aria-label', `${form.name}. Audience below. ` + people.map(p =>
+      `${p.label} (#${p.id}) ${p.name}: ${form.dancers[p.id]?.join(', ')}`).join('; '))
+    people.forEach((p, n) => {
+      const [x, y] = form.dancers[p.id]
+      dots[n].setAttribute('transform', `translate(${x} ${y})`)
+    })
+  }
+  names.onchange = () => people.forEach((p, n) => {
+    const text = dots[n].querySelector('text')
+    const label = names.checked ? (p.name && p.name.length <= 4 ? p.name : p.label.length <= 4 ? p.label : p.id) : p.id
+    text.textContent = label
+    text.setAttribute('font-size', Math.min(.42, 1.4 / label.length))
+  })
+  prev.onclick = () => show(index-1)
+  next.onclick = () => show(index+1)
+  panel.onkeydown = e => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault()
+      show(index + (e.key === 'ArrowLeft' ? -1 : 1))
+    }
+  }
+  panel.onclose = () => panel.remove()
+  show(index)
+  document.body.append(panel)
+  panel.showModal()
+}

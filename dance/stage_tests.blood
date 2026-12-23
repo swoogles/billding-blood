@@ -39,5 +39,10 @@ test "Scala blocking defaults survive omitted fields and an unplayed sub" {
     assert f[0].hold == 2.0 && f[0].transition == 1.0
     assert f[1].hold == 5.0 && f[1].transition == 4.0
     assert f[2].hold == 0.0 && f[2].transition == 0.0
+    assert plan.index_at(2.99) == 0 && plan.index_at(3.0) == 1 && plan.index_at(12.0) == 2
+    let people = plan.roster()
+    assert people[0].id == "2" && people[0].label == "A1"
+    assert people[1].name == "Sky" && people[1].color == 0 && people[1].label == "A2"
+    assert people[2].label == "B1" && people[2].color == 1
     assert b.sections.get("first")?.subs.len() == 2
 }

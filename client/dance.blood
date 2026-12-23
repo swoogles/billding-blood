@@ -17,7 +17,7 @@ pub enum DanceMsg {
     /// By place among the videos on screen.
     Watch(u64),
     /// The music for one of the pieces, by place, one of its cues, and the button that plays and pauses.
-    Music(u64), Cue(u64), Play,
+    Music(u64), Cue(u64), Play, Stage,
     Reload,
     Mark(MarkMsg),
 }
@@ -45,6 +45,7 @@ pub struct Dance {
     pub heard: str = "",
     /// Whether a leader is marking cues.
     pub marking: bool = false,
+    pub fetching_stage: str = "",
 }
 
 /// The moment in Mountain time.
@@ -94,6 +95,8 @@ fn Model.keep_dance(mut m: Model) {
 pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
     match e {
         .Went(text) => {
+            m.dance.fetching_stage = ""
+            m.page.ask(kit.Request { op: "closeStage" })
             m.dance.place = std.json.decode<DancePlace>(text) catch { _ => return false }
             m.page.trouble = ""
             if m.page.stage == .Loading && !m.dance.known { for key in ["mine", "view"] { m.page.recall(key) }; m.page.ask_who() }
@@ -113,6 +116,7 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
                 m.page.look_again("/api/dance")
             }
         },
+        .Answered(a) if a.key.starts_with("stage:") => m.stage_answer(a),
         .Answered(a) => { m.dance_answered(a); m.ready_music() },
         .Sounded => if !m.music_sounded() { return true },
         .Key(key) if key.ends_with("Sound") => m.music_key(key),
@@ -147,6 +151,7 @@ priv fn Model.dance_answered(mut m: Model, a: kit.Answer) {
 priv fn Model.dance_go(mut m: Model, screen: str) { m.dance_go_to(DancePlace { screen: screen.clone() }) }
 
 priv fn Model.dance_go_to(mut m: Model, place: DancePlace) {
+    m.dance.fetching_stage = ""
     m.dance.place = place.clone()
     m.dance.tapped = ""
     m.dance.marking = false
@@ -185,6 +190,10 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         .Music(i) => { let all = dance.pieces(); if i < all.len() { m.dance_go_to(DancePlace { screen: "music", piece: all[i].id.clone() }) } },
         .Cue(i) => m.jump_to_cue(i),
         .Play => m.page.play_or_pause(),
+        .Stage => if m.is_dancer() && m.dance.fetching_stage.is_empty() && m.piece_playing() is .Some(one) {
+            m.dance.fetching_stage = "stage:${one.piece}"
+            m.page.get(m.dance.fetching_stage, "/api/dance/stage/${one.piece}")
+        },
         .Reload => m.ready_music(),
         .Mark(what) => m.mark_music(what),
         .Past => m.dance.past = !m.dance.past,

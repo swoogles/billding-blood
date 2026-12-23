@@ -1,0 +1,24 @@
+namespace client
+
+@derive(std.Json)
+priv struct StageView {
+    pub title: str,
+    pub stage: dance.StageSize,
+    pub people: Vec<dance.Dancer>,
+    pub forms: Vec<dance.Formation>,
+    pub index: u64,
+}
+
+fn Model.stage_answer(mut m: Model, a: kit.Answer) {
+    if m.dance.fetching_stage != a.key { return }
+    m.dance.fetching_stage = ""
+    if !m.is_dancer() { return }
+    if !a.is_good() { m.page.trouble = a.why(); return }
+    let .Some(sheet) = (try std.json.decode<dance.StageSheet>(a.body)).ok() else { m.page.trouble = NONSENSE; return }
+    if sheet.piece != m.dance.place.piece { return }
+    let .Some(plan) = sheet.plan else { m.page.say("No formations for this piece yet."); return }
+    if plan.formations.is_empty() { m.page.trouble = NONSENSE; return }
+    let view = StageView { title: dance.piece_name(sheet.piece), stage: plan.stage, people: plan.roster(),
+        index: plan.index_at(m.page.sound.at), forms: plan.formations }
+    m.page.ask(kit.Request { op: "stage", body: std.json.encode(view) })
+}

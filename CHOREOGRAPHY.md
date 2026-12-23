@@ -4,13 +4,13 @@
 
 Base `1460e20`, plan `f85866d`. Use the isolated clone `../editor-main`
 directly on main; `../billding-editor` was the initial staging worktree. Plan extended `eaf0cd9`.
-Next: connect the read-only stage to Music. Scala compatibility test `bdd8e9c`,
+Next: M2 two strips, including empty cues (use Blood CueSheet, not just the
+flattened StagePlan). Scala compatibility test `bdd8e9c`,
 Blood models and cue timing `4127aa7`. `GET /api/dance/stage/{piece}` is a
-signed-in on-demand snapshot (no writes). Before shipping the UI, exercise the
-actual Scala editor, roster labels and geometry. Test DB `editor_stage_4127`.
+signed-in on-demand snapshot (no writes). Test DB `editor_stage_4127`.
 The local Scala host was exercised via Chromium; the actual editor still needs a
 synthetic playable song and a walkthrough (the music page mounts StageMap only once playable).
-No Blood formation UI or writes deployed yet.
+No Blood formation writes enabled.
 Local synthetic database `editor_1460e20` on 127.0.0.1:5432 from `./local-db.sh editor_1460e20`.
 Use `PGHOST=127.0.0.1 DB=editor_1460e20 node e2e/<suite>.cjs`.
 On this Mac `export NODE_PATH=$TMPDIR/opencode/editor/node_modules` (Playwright
@@ -19,6 +19,10 @@ Use a fresh DB per Feasts run (existing groceries change which item appears firs
 Run browser suites serially on 8090. Scala reference uses 8186.
 
 ### Release log
+
+- 2026-12-23 Stage API `42f1bc5`, Fly v33 `01MAHYCBKECVPWAC7PTJJHABX1`.
+  Passing Fly check; dance health ok, anonymous stage GET 401. Verified dance
+  service worker, WASM, CSS and form JS against build. No production test writes.
 
 - 2026-12-23 Groceries `fce77ce`, Fly v32 `01MAHY0JETWN7XXQE8VFTTSW8Q`.
   Fly check passing, Lists `/__health` ok; compared surface.wasm, page.css, form.js
@@ -56,7 +60,7 @@ Continue without routine approval. Keep production usable between releases.
   cue timing and fallback. `node e2e/stage.cjs` passes Chromium and WebKit on a
   fresh local DB, 167 Blood tests pass. Existing cue data for uprising must be
   absent, so run separately from dance_music.
-- [ ] **1b Read-only stage**: existing uploaded and leader plans, correct precedence
+- [x] **1b Read-only stage**: existing uploaded and leader plans, correct precedence
   and viewing access. Compatible models, full-screen accurate coordinates, wings,
   grid, center lines, audience below. Stable IDs/numbers, group colors and relative
   labels, optional names. Verify users can open existing pieces.

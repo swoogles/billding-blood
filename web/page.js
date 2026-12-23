@@ -311,7 +311,7 @@ addEventListener('keydown', e => {
     if (!e.repeat) restore.click()
     return
   }
-  if (form.isOpen() || e.target === box || e.target.closest?.('#native,#account') || e.metaKey || e.ctrlKey || e.altKey) return
+  if (form.isOpen() || e.target === box || e.target.closest?.('dialog,#native,#account') || e.metaKey || e.ctrlKey || e.altKey) return
   if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Escape'].includes(e.key)) {
     if (e.key !== 'Escape') { e.preventDefault(); e.stopPropagation() }
     tell(EVENT.key, e.key)

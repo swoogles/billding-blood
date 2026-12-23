@@ -1,4 +1,4 @@
-// The schedule is in the app itself, and the page needs nothing that other apps don't.
 import { begin } from '/page.js'
+import { stage, closeStage } from './stage.js'
 
-begin({ app: 'dance', keys: { screen: 'show', piece: 'piece' } })
+begin({ app: 'dance', keys: { screen: 'show', piece: 'piece' }, ops: { stage, closeStage } })

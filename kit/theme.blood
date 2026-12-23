@@ -25,6 +25,11 @@ pub const LIME: u32 = 0xE2EDAB
 pub const ORCHID: u32 = 0xF3C7FA
 pub const LAGOON: u32 = 0x007C85
 pub const CLOVER: u32 = 0x08633A
+pub const GROUP0: u32 = 0x2E9BD6
+pub const GROUP1: u32 = 0xE08A00
+pub const GROUP2: u32 = 0xE0457B
+pub const GROUP3: u32 = 0x3FA34D
+pub const GROUP4: u32 = 0x9575CD
 
 /// Shared by canvas rows and the picker. The app supplies a stable
 /// position in its full set of categories, never the position on screen.

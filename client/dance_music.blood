@@ -123,6 +123,9 @@ fn music_rows(m: Model) -> Vec<kit.Row<Msg>> {
         return rows
     }
     let .Some(one) = m.piece_playing() else { rows.push(.Note("There's no such piece.")); return rows }
+    if m.is_dancer() && !m.dance.marking {
+        rows.push(.Press(dance_button("stage", if m.dance.fetching_stage.is_empty() { "View formations" } else { "Loading formations…" }, .Stage, .Plain)))
+    }
     if one.song is .None {
         m.say_note(mut rows, if m.leads_music() { "This piece has no song yet." } else { "A leader hasn't added this piece's song yet." })
         if m.leads_music() { rows.push(.Press(mark_button("send", "Add the song", .Send, .Primary))) }

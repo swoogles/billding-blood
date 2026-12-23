@@ -209,7 +209,8 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 - In School: reading a new month's menu, which the Scala app does; it shows here once it has.
 - In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
-- In Move the Butte: adding videos, keeping them on the phone, slowing or looping them, formations, adding dates to a calendar, and choosing leaders.
+- In Move the Butte: adding videos, keeping them on the phone, slowing or looping them, editing formations, adding dates to a calendar, and choosing leaders.
+  Open a piece's music and choose View formations to browse existing plans. See [CHOREOGRAPHY.md](CHOREOGRAPHY.md) for progress and verification.
   `dance/schedule.blood` is a copy of the Scala version's `Butte.scala`, so a change of schedule goes in both.
 - In Secret Santa: sending the letters after a draw. A draw saved here is sent by the Scala app, which looks for assignments with
   `emailed_at` empty every few minutes, whichever version made them. **So on the live database, saving a draw is sending it**, and a sender here as
