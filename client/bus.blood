@@ -17,7 +17,7 @@ pub enum BusMsg {
     /// One of every bus, for the ride being changed.
     Take(u64),
     Now,
-    Save, Share, Clear,
+    Save, ShareText, ShareLink, Clear,
     Undo,
     Open(u64),
     Drop(u64),
@@ -179,7 +179,8 @@ pub fn update_bus(mut m: Model, msg: BusMsg) {
             if count == 0 { return }
             m.page.show_form(kit.Form { id: "save ${bus.written(m.bus.trip)}", title: "Save this trip", ok: "Save", fields: [kit.Field { label: "Name", value: m.bus.trip[0].name(), kind: "text" }] })
         },
-        .Share => { let trip = bus.written(m.bus.trip); m.page.share("/?trip=$trip", "A bus trip") },
+        .ShareText => if count > 0 { m.page.share_text(bus.as_text(m.bus.trip)) },
+        .ShareLink => { let trip = bus.written(m.bus.trip); m.page.share("/?trip=$trip", "A bus trip") },
         .Open(i) => {
             if i >= m.bus.saved.len() { return }
             if bus.read_trip(m.bus.saved[i].trip) is .Some(trip) {

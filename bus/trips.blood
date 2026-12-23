@@ -116,6 +116,13 @@ pub fn written(trip: Vec<Ride>) -> str {
     std.text.join(all, "_")
 }
 
+/// The trip as someone would type it in a message: when and where each bus is caught, and when and where it arrives.
+pub fn as_text(trip: Vec<Ride>) -> str {
+    let all: Vec<str> = []
+    for r in trip { all.push("${clock(r.leaves)}  ${name_of(r.from)}\n${clock(r.arrives)}  ${name_of(r.to)}") }
+    std.text.join(all, "\n\n")
+}
+
 /// The trip that was [[written]]. None if it isn't one, or a bus in it no longer runs.
 pub fn read_trip(text: str) -> Option<Vec<Ride>> {
     let out: Vec<Ride> = []

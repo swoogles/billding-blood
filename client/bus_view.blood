@@ -159,7 +159,8 @@ priv fn bus_actions(m: Model) -> Vec<kit.Button<Msg>> {
         .Trip => [
             bus_button("now", "Leave now", .Now, .Primary),
             bus_button("save", "Save trip", .Save, .Plain),
-            bus_button("share", "Share trip", .Share, .Plain),
+            bus_button("share-text", "Share as text", .ShareText, .Plain),
+            bus_button("share-link", "Share link", .ShareLink, .Plain),
             bus_button("clear", "Clear trip", .Clear, .Quiet),
         ],
         .Pick => {

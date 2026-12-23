@@ -45,6 +45,19 @@ run(async person => {
   await shot(p, 'bus-missed')
   await undo()
 
+  // As text to paste in a message, and as a link.
+  await p.evaluate(() => { window.shared = []; navigator.share = async it => { window.shared.push(it) } })
+  await tap(p, 'Share as text')
+  await until('shares the trip as text', async () => (await p.evaluate(() => window.shared[0]))?.text === '8:26 AM  Rec Center\n9:32 AM  Mountaineer Square\n\n9:45 AM  Mountaineer Square\n10:31 AM  Rec Center')
+  check('and nothing else', await p.evaluate(() => Object.keys(window.shared[0]).join()) === 'text')
+  await tap(p, 'Share link')
+  await until('or as a link', async () => /trip=18\.1\.506_1\.18\.585/.test((await p.evaluate(() => window.shared[1]))?.url))
+  await p.evaluate(() => { Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }) })
+  await p.context().grantPermissions(['geolocation', 'clipboard-read', 'clipboard-write'])
+  await tap(p, 'Share as text')
+  await until('or copies it', async () => (await p.evaluate(() => navigator.clipboard.readText())).startsWith('8:26 AM  Rec Center\n'))
+  await shot(p, 'bus-share')
+
   await tap(p, 'Save trip')
   await p.waitForSelector('dialog[open] input')
   await p.fill('dialog[open] input', 'Ski day')

@@ -150,21 +150,22 @@ function say(text) {
   newsTimer = setTimeout(() => { news.classList.remove('show'); tell(EVENT.newsOver, '') }, 8_000)
 }
 
-// Passes on a link: the phone's share sheet where there is one, else copied, else shown to copy.
+// Passes on a link or words: the phone's share sheet where there is one, else copied, else shown to copy.
 async function share(path, text) {
-  const url = new URL(path, location.href).href
+  // With no link, it's the words themselves that go.
+  const url = path && new URL(path, location.href).href
   try {
-    if (navigator.share) return await navigator.share({ title: document.title, text, url })
+    if (navigator.share) return await navigator.share(url ? { title: document.title, text, url } : { text })
   } catch (err) {
     if (err.name === 'AbortError') return
     console.error(JSON.stringify({ stage: 'share', detail: String(err) }))
   }
   try {
-    await navigator.clipboard.writeText(url)
-    say('Link copied')
+    await navigator.clipboard.writeText(url || text)
+    say(url ? 'Link copied' : 'Copied')
   } catch (err) {
     console.error(JSON.stringify({ stage: 'share-copy', detail: String(err) }))
-    form.ask({ id: 'link', title: 'Copy this link', about: text, ok: 'Done', extra: '', fields: [{ label: 'Link', value: url, kind: 'text', choices: [], hint: '' }] })
+    form.ask({ id: 'link', title: url ? 'Copy this link' : 'Copy this', about: url ? text : '', ok: 'Done', extra: '', fields: [{ label: url ? 'Link' : 'Text', value: url || text, kind: url ? 'text' : 'long', choices: [], hint: '' }] })
   }
 }
 

@@ -12,7 +12,7 @@ priv const WIDEST: f32 = 720.0
 /// - keep and recall: something kept on the device by `key`
 /// - form (show the [[Form]] in `body`), bar (the box for adding things, or for searching), typed (put `body` in that box)
 /// - visit (another of these apps, `key`, at `path` in it)
-/// - share (a link in `path`, with `body` saying what it is), open (`path`, in a tab of its own)
+/// - share (a link in `path`, with `body` saying what it is, or no link and only `body`), open (`path`, in a tab of its own)
 /// - locate (where this device is)
 /// - awake (keep the screen on when `method` is "on")
 /// - sound and song (see sound.blood)
@@ -279,6 +279,9 @@ pub fn Page.confirm(mut p: Page, id: str, title: str, about: str, yes: str) {
 
 /// Passes on a link: the phone's share sheet where there is one, else copied.
 pub fn Page.share(mut p: Page, link: str, what: str) { p.ask(Request { op: "share", path: link.clone(), body: what.clone() }) }
+
+/// The same for words alone, to paste in a message.
+pub fn Page.share_text(mut p: Page, words: str) { p.ask(Request { op: "share", body: words.clone() }) }
 
 /// Opens a page, here or on another site, in a tab of its own.
 pub fn Page.open(mut p: Page, link: str) { p.ask(Request { op: "open", path: link.clone() }) }
