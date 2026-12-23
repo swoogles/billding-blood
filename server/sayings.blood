@@ -57,7 +57,7 @@ priv fn Asker.view(a: Asker, family: str) -> http.Response needs { Db, std.sys.S
 pub fn answer_sayings(config: Config, req: http.Request, route: u32, who: str) -> http.Response
     needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
 {
-    let a = Asker { config: config.clone(), me: canonical_email(who), granted: may_use(config, who, "sayings", "family")? }
+    let a = Asker { config: config.clone(), me: canonical_email(who), granted: was_given(config, who, "sayings", "family")? }
     let first = req.param(0) ?? ""
     if route == SAY_VIEW { return a.view("")? }
     if route == SAY_VIEW_OF { return a.view(first)? }

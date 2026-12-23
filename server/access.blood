@@ -1,6 +1,90 @@
-/// Who may use what: the rows of `auth.grants`, which the Scala apps read and change too. They're read
-/// on every request, so taking someone off works at once.
+/// Who may use what: the rows of `auth.grants`, and each app's rule for who gets in. The Scala apps go
+/// by the same ones. They're read on every request, so taking someone off works at once.
 namespace billding
+
+/// Who gets into an app besides admins and people let into it one by one: anyone signed in, or people
+/// in `groups`. An admin's choice is in `auth.app_policies`; without one, the app's own rule holds.
+pub struct Policy {
+    pub anyone: bool,
+    pub groups: Vec<str>,
+    /// Whether an admin chose it.
+    pub chosen: bool = false,
+}
+
+/// What someone has been given, and an app's rule.
+pub struct Standing {
+    pub targets: Vec<str>,
+    pub policy: Policy,
+}
+
+pub fn Policy.lets_in(p: Policy, targets: Vec<str>, app: str) -> bool { p.anyone || lets_into(targets, app, p.groups) }
+
+/// The rule in words, for the admin's pages.
+pub fn Policy.in_words(p: Policy) -> str {
+    if p.anyone { return "Anyone signed in" }
+    if p.groups.is_empty() { return "Only people you let in" }
+    let names: Vec<str> = []
+    for g in p.groups { names.push(group_label(g)) }
+    "${std.text.join(names, ", ")}, and people you let in"
+}
+
+/// `group` as people read it: "book-club" is "Book club".
+pub fn group_label(group: str) -> str {
+    let spaced = group.replace("-", " ")
+    if spaced.is_empty() { return spaced }
+    "${std.text.ascii_upper_str(spaced[0..1].clone())}${spaced[1..]}"
+}
+
+/// The rule an app has when no admin has chosen one.
+pub fn own_policy(app: str) -> Policy {
+    for g in grantables() {
+        if g.name != app { continue }
+        let groups: Vec<str> = []
+        if !g.anyone && !g.group.is_empty() { groups.push(g.group.clone()) }
+        return Policy { anyone: g.anyone, groups }
+    }
+    Policy { anyone: false, groups: [] }
+}
+
+/// The rule for `app` among `chosen`, or its own.
+pub fn policy_among(chosen: Vec<(str, Policy)>, app: str) -> Policy {
+    for (name, p) in chosen { if name == app { return p.clone() } }
+    own_policy(app)
+}
+
+/// The rule for `app`.
+pub fn policy_of(app: str) -> Policy needs { Db } fails { DbFailed } { policy_among(chosen_policies()?, app) }
+
+/// Every rule an admin has chosen.
+pub fn chosen_policies() -> Vec<(str, Policy)> needs { Db } fails { DbFailed } {
+    let out: Vec<(str, Policy)> = []
+    for row in Db.query("policies", "SELECT app, anyone, to_json(groups) FROM auth.app_policies ORDER BY app", [])?.rows {
+        out.push((text_at(row, 0), Policy { anyone: text_at(row, 1) == "t", groups: words_at(row, 2), chosen: true }))
+    }
+    out
+}
+
+pub fn choose_policy(app: str, p: Policy, by: str) needs { Db } fails { DbFailed } {
+    let sql = """
+        INSERT INTO auth.app_policies (app, anyone, groups, set_by) VALUES ($$1, $$2, $$3::text[], $$4)
+        ON CONFLICT (app) DO UPDATE SET anyone = EXCLUDED.anyone, groups = EXCLUDED.groups, set_by = EXCLUDED.set_by, set_at = now()
+        """
+    let _ = Db.query("policy-save", sql, [t(app), flag(p.anyone), text_array(p.groups), t(canonical_email(by))])?
+}
+
+/// Back to the app's own rule.
+pub fn drop_policy(app: str) needs { Db } fails { DbFailed } { let _ = Db.query("policy-drop", "DELETE FROM auth.app_policies WHERE app = $$1", [t(app)])? }
+
+/// Both at once, since every request asks.
+priv fn standing(email: str, app: str) -> Standing needs { Db } fails { DbFailed } {
+    let sql = """
+        SELECT to_json(array(SELECT target FROM auth.grants WHERE email = $$1)), p.anyone, to_json(p.groups)
+        FROM (SELECT 1) one LEFT JOIN auth.app_policies p ON p.app = $$2
+        """
+    let row = Db.query("standing", sql, [t(canonical_email(email)), t(app)])?.rows[0].clone()
+    let policy = if opt_at(row, 1) is .Some(anyone) { Policy { anyone: anyone == "t", groups: words_at(row, 2), chosen: true } } else { own_policy(app) }
+    Standing { targets: words_at(row, 0), policy }
+}
 
 /// What `email` has been given: "all", "group:<group>" and "app:<name>".
 pub fn targets_of(email: str) -> Vec<str> needs { Db } fails { DbFailed } {
@@ -9,34 +93,43 @@ pub fn targets_of(email: str) -> Vec<str> needs { Db } fails { DbFailed } {
     out
 }
 
-/// Whether someone given `targets` may use `app`, which belongs to `group`.
-pub fn lets_into(targets: Vec<str>, app: str, group: str) -> bool {
-    targets.contains("all") || targets.contains("app:$app") || (!group.is_empty() && targets.contains("group:$group"))
+/// Whether `targets` give someone `app`, by itself or as one of `groups`.
+pub fn lets_into(targets: Vec<str>, app: str, groups: Vec<str>) -> bool {
+    if targets.contains("all") || targets.contains("app:$app") { return true }
+    for g in groups { if targets.contains("group:$g") { return true } }
+    false
 }
 
 pub fn Config.is_admin(c: Config, email: str) -> bool { c.admins.contains(canonical_email(email)) }
 
-pub fn may_use(config: Config, email: str, app: str, group: str) -> bool needs { Db } fails { DbFailed } {
-    config.is_admin(email) || lets_into(targets_of(email)?, app, group)
+/// Whether `email` was given `app` or `group`, or is an admin: what an app open to anyone goes by to let some do more.
+pub fn was_given(config: Config, email: str, app: str, group: str) -> bool needs { Db } fails { DbFailed } {
+    config.is_admin(email) || lets_into(targets_of(email)?, app, [group.clone()])
 }
 
-/// The apps `email` may open.
-pub fn open_to(config: Config, email: str) -> Vec<AppInfo> needs { Db } fails { DbFailed } {
-    let everything: Vec<str> = ["all"]
-    let targets = if config.is_admin(email) { move everything } else { targets_of(email)? }
+/// Whether `email` gets into `app`.
+pub fn gets_in(config: Config, email: str, app: str) -> bool needs { Db } fails { DbFailed } {
+    if config.is_admin(email) { return true }
+    let s = standing(email, app)?
+    s.policy.lets_in(s.targets, app)
+}
+
+/// The apps `who` may open; signed out, the ones anyone signed in may.
+pub fn open_to(config: Config, who: Option<str>) -> Vec<AppInfo> needs { Db } fails { DbFailed } {
+    let chosen = chosen_policies()?
+    let targets: Vec<str> = []
+    if who is .Some(email) { if config.is_admin(email) { targets.push("all") } else { targets = targets_of(email)? } }
     let out: Vec<AppInfo> = []
-    for a in apps() { if a.group.is_empty() || lets_into(targets, a.name, a.group) { out.push(a.clone()) } }
+    for a in apps() { if policy_among(chosen, a.name).lets_in(targets, a.name) { out.push(a.clone()) } }
     out
 }
 
-/// Who is asking, once they're signed in and may use `app`. Anyone turned away is noted, for the admin
-/// page to offer to let them in.
+/// Who is asking, once they're signed in and get into `app`. The page sends anyone else to ask to be let in.
 pub fn member(config: Config, req: http.Request, app: AppInfo) -> str needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
     let .Some(me) = signed_in(config, req, app.name) else { fail Refusal { status: 401, why: app.why_sign_in.clone() } }
-    if !app.group.is_empty() && !may_use(config, me, app.name, app.group)? {
-        log("warn", "${app.name}-access", "signed in, but not in the ${app.group} group", "")
-        note_request(me, app.name) ?? ()
-        fail Refusal { status: 403, why: "${app.title} is for the ${app.group}. You're signed in as $me. Bill can see that you asked, and can let you in." }
+    if !gets_in(config, me, app.name)? {
+        log("warn", "${app.name}-access", "signed in, but not let in", "")
+        fail Refusal { status: 403, why: "You're signed in as $me, who hasn't been let into ${app.title} yet." }
     }
     me
 }

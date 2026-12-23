@@ -167,8 +167,8 @@ test "the bare address leads home, like www" {
 }
 
 test "a grant lets into its app, its group or everything" {
-    assert lets_into(["app:list"], "list", "family") && lets_into(["group:family"], "list", "family") && lets_into(["all"], "list", "family")
-    assert !lets_into([], "list", "family") && !lets_into(["app:lines", "group:other"], "list", "family") && !lets_into(["group:"], "help", "")
+    assert lets_into(["app:list"], "list", ["family"]) && lets_into(["group:family"], "list", ["family"]) && lets_into(["all"], "list", ["family"])
+    assert !lets_into([], "list", ["family"]) && !lets_into(["app:lines", "group:other"], "list", ["family"]) && !lets_into(["group:"], "help", [])
 }
 
 test "only targets the table takes are given" {
@@ -183,8 +183,8 @@ test "an email has to look like one" {
 
 test "anything someone holds can be taken back, even for an app this doesn't know" {
     let held: Vec<str> = ["app:new-thing", "group:family"]
-    let all = offers(held)
-    assert all[all.len() - 1].target == "app:new-thing" && all.len() == offers([]).len() + 1
+    let all = offers(held, ["family"])
+    assert all[all.len() - 1].target == "app:new-thing" && all.len() == offers([], ["family"]).len() + 1
 }
 
 test "text can't become part of the page" {
@@ -217,3 +217,52 @@ test "mail settings go together, and only over TLS" {
 }
 
 test "base64 as mail wants it" { assert in_base64(std.bytes.of_str("\0me\0pw")) == "AG1lAHB3" && in_base64(std.bytes.of_str("")) == "" }
+
+test "a policy says who gets in, besides those let in one by one" {
+    let friends = Policy { anyone: false, groups: ["friends"] }
+    assert friends.lets_in(["group:friends"], "list") && friends.lets_in(["app:list"], "list") && friends.lets_in(["all"], "list")
+    assert !friends.lets_in(["group:family"], "list") && !friends.lets_in([], "list")
+    assert Policy { anyone: true, groups: [] }.lets_in([], "list")
+    assert friends.in_words() == "Friends, and people you let in"
+}
+
+test "without a policy an app keeps its own rule, and one nobody knows is closed" {
+    assert !own_policy("list").anyone && own_policy("list").groups == ["family"]
+    assert own_policy("lines").anyone && own_policy("sayings").anyone && own_policy("dance").anyone
+    assert !own_policy("help").anyone && own_policy("help").groups.is_empty()
+    assert !own_policy("nothing").anyone && own_policy("nothing").groups.is_empty()
+    assert policy_among([("list", Policy { anyone: true, groups: [] })], "list").anyone && !policy_among([("feasts", Policy { anyone: true, groups: [] })], "list").anyone
+}
+
+test "a group's name is kept plainly and read back" {
+    assert group_named(" Book Club! ") == "book-club" && group_named("--") == "" && is_target("group:${group_named("Crested Butte '26")}")
+    assert group_label("book-club") == "Book club"
+}
+
+test "emails are found however they're pasted" {
+    let (good, bad) = emails_in("ana@example.com, Ben Lee <Ben@Example.com>;\ncy@example.com ana@example.com")
+    assert good == ["ana@example.com", "ben@example.com", "cy@example.com"] && bad.is_empty()
+    let (_, odd) = emails_in("ana@example.com, ben")
+    assert odd == ["ben"]
+}
+
+test "pushes only go to browser makers" {
+    assert push_origin("https://web.push.apple.com/abc", false) == .Some("https://web.push.apple.com")
+    assert push_origin("https://fcm.googleapis.com/fcm/send/a:b", false) == .Some("https://fcm.googleapis.com")
+    for bad in ["https://web.push.apple.com", "https://web.push.apple.com.evil.example/a", "https://web.push.apple.com@evil.example/a", "http://web.push.apple.com/a", "http://127.0.0.1:9/a", ""] {
+        assert push_origin(bad, false) == .None
+    }
+    assert push_origin("http://127.0.0.1:99/a", true) == .Some("http://127.0.0.1:99")
+}
+
+test "a signature's numbers are put to 32 bytes each" {
+    let der: Vec<u8> = [48, 0, 2, 33, 0]
+    for _ in 0..32 { der.push(200) }
+    der.push(2)
+    der.push(1)
+    der.push(7)
+    let plain = plain_signature(der)
+    assert plain.len() == 64 && plain[0] == 200 && plain[31] == 200 && plain[32] == 0 && plain[62] == 0 && plain[63] == 7
+}
+
+test "what someone says is cut between letters" { assert cut_to("  ab  ", 10) == "ab" && cut_to("aé", 2) == "a" }

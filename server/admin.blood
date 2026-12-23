@@ -16,6 +16,10 @@ pub struct Grantable {
     pub title: str,
     pub group: str = "",
     pub gives: str = "",
+    /// Whether it was made for anyone signed in.
+    pub anyone: bool = false,
+    /// The subdomain of one only the Scala version has.
+    pub at: str = "",
 }
 
 /// A form an admin was shown, so that no other site can send one for them.
@@ -28,12 +32,12 @@ pub struct Shown {
 /// The apps only the Scala version has.
 priv fn elsewhere() -> Vec<Grantable> {
     [
-        Grantable { name: "dance", title: "Move the Butte", gives: "Makes them a leader of every piece" },
-        Grantable { name: "distributeddiscussion", title: "DistributedDiscussion", gives: "Lets them start discussions (anyone signed in can join one by invite)" },
-        Grantable { name: "help", title: "Help" },
-        Grantable { name: "openspaces", title: "OpenSpaces", gives: "Lets them propose, vote and sign up; without it they can only look" },
-        Grantable { name: "santa", title: "Secret Santa", gives: "Anyone signed in can already open it" },
-        Grantable { name: "trmnl", title: "TRMNL", group: "family" },
+        Grantable { name: "dance", title: "Move the Butte", at: "dance", anyone: true, gives: "Makes them a leader of every piece" },
+        Grantable { name: "distributeddiscussion", title: "DistributedDiscussion", at: "discuss", anyone: true, gives: "Lets them start discussions (anyone signed in can join one by invite)" },
+        Grantable { name: "help", title: "Help", at: "help" },
+        Grantable { name: "openspaces", title: "OpenSpaces", at: "openspaces", anyone: true, gives: "Lets them propose, vote and sign up; without it they can only look" },
+        Grantable { name: "santa", title: "Secret Santa", at: "santa", anyone: true, gives: "Anyone signed in can already open it" },
+        Grantable { name: "trmnl", title: "TRMNL", at: "trmnl", group: "family" },
     ]
 }
 
@@ -44,21 +48,38 @@ pub fn grantables() -> Vec<Grantable> {
         let open = a.group.is_empty()
         all.push(Grantable {
             name: a.name.clone(), title: a.title.clone(), group: if open { a.more_for.clone() } else { a.group.clone() },
-            gives: if !open { "" } else if a.gives.is_empty() { "Anyone signed in can already open it" } else { a.gives.clone() },
+            gives: if !open { "" } else if a.gives.is_empty() { "Anyone signed in can already open it" } else { a.gives.clone() }, anyone: open,
         })
     }
     all.sort_by() { a, b => a.title.cmp(b.title) }
     all
 }
 
+pub fn grantable(name: str) -> Option<Grantable> {
+    for g in grantables() { if g.name == name { return .Some(g.clone()) } }
+    .None
+}
+
+/// Those asking for an app they still don't get into.
+pub fn waiting(config: Config) -> Vec<Asking> needs { Db } fails { DbFailed } {
+    let out: Vec<Asking> = []
+    for a in asking()? {
+        let .Some(g) = grantable(a.app) else { continue }
+        // The Scala version also notes people here whom an app itself keeps waiting, though they get in.
+        let done = if g.anyone && policy_of(a.app)?.anyone { was_given(config, a.email, a.app, g.group)? } else { gets_in(config, a.email, a.app)? }
+        if !done { out.push(a.clone()) }
+    }
+    out
+}
+
 /// Everything that can be given, broadest first, and anything in `held` that this doesn't know.
-pub fn offers(held: Vec<str>) -> Vec<Offer> {
-    let family: Vec<str> = []
-    for a in grantables() { if a.group == "family" { family.push(a.title.clone()) } }
-    let out: Vec<Offer> = [
-        Offer { target: "all", label: "Everything", about: "Every app, including ones added later" },
-        Offer { target: "group:family", label: "Family group", about: std.text.join(family, ", ") },
-    ]
+pub fn offers(held: Vec<str>, groups: Vec<str>) -> Vec<Offer> {
+    let out: Vec<Offer> = [Offer { target: "all", label: "Everything", about: "Every app, including ones added later" }]
+    for g in groups {
+        let made_for: Vec<str> = []
+        for a in grantables() { if a.group == g { made_for.push(a.title.clone()) } }
+        out.push(Offer { target: "group:$g", label: "${group_label(g)} group", about: if made_for.is_empty() { "Whatever apps let the group in" } else { std.text.join(made_for, ", ") } })
+    }
     for a in grantables() { out.push(Offer { target: "app:${a.name}", label: a.title.clone(), about: if a.gives.is_empty() { "Just this app" } else { a.gives.clone() } }) }
     for h in held {
         let known = false
@@ -106,10 +127,10 @@ priv fn Person.about(p: Person) -> str {
     txt.dotted(bits)
 }
 
-priv fn Person.has(p: Person, config: Config) -> str {
+priv fn Person.has(p: Person, config: Config, groups: Vec<str>) -> str {
     if config.is_admin(p.email) { return "Admin: everything" }
     let labels: Vec<str> = []
-    for o in offers(p.targets) { if p.targets.contains(o.target) { labels.push(o.label.clone()) } }
+    for o in offers(p.targets, groups) { if p.targets.contains(o.target) { labels.push(o.label.clone()) } }
     if labels.is_empty() { "No access yet" } else { std.text.join(labels, ", ") }
 }
 
@@ -128,7 +149,7 @@ priv fn admin_in(config: Config, req: http.Request) -> Result<str, http.Response
     else { .Err(page_of(403, "Not available", "", "<h1>Not available</h1><p>Only an admin can change who uses what.</p><a class='go' href='/'>Your apps</a>")) }
 }
 
-priv fn Config.shown(c: Config, admin: str) -> str needs { std.sys.Clock } {
+pub fn Config.shown(c: Config, admin: str) -> str needs { std.sys.Clock } {
     sealed(c.signing_key, "admin", Shown { admin: admin.clone(), until: seconds_now() + PENDING_SECONDS })
 }
 
@@ -137,29 +158,32 @@ pub fn admin_home(config: Config, req: http.Request, problem: str) -> http.Respo
     let admin = match admin_in(config, req) { .Ok(a) => a, .Err(answer) => return answer }
     let shown = config.shown(admin)
     let everyone = people(config.admins)?
-    let content: str = "<h1>Who can use what</h1>"
+    let content: str = "<h1>Who can use what</h1><a class='go' href='/admin/invite'>Invite people</a>"
+    let chosen = chosen_policies()?
+    let groups = groups_known(chosen)?
     if !problem.is_empty() { content.push("<p class='bad' role='alert'>$problem</p>") }
-    let waiting: str = ""
-    for a in asking()? {
-        for g in grantables() {
-            if g.name != a.app || may_use(config, a.email, g.name, g.group)? { continue }
-            waiting.push("<div class='card'><b>${escaped(a.email)}</b><small>wants ${escaped(g.title)}, ${a.when}</small>")
-            waiting.push(tap_form("/admin/grants", shown, [("do", "add"), ("email", a.email.clone()), ("target", "app:${g.name}"), ("back", "/admin")], "Let into ${g.title}", ""))
-            if !g.group.is_empty() {
-                waiting.push(tap_form("/admin/grants", shown, [("do", "add"), ("email", a.email.clone()), ("target", "group:${g.group}"), ("back", "/admin")], "Add to the ${g.group} group", ""))
-            }
-            waiting.push(tap_form("/admin/dismiss", shown, [("email", a.email.clone()), ("app", a.app.clone())], "Dismiss", "plain"))
-            waiting.push("</div>")
+    let cards: str = ""
+    for a in waiting(config)? {
+        let .Some(g) = grantable(a.app) else { continue }
+        cards.push("<div class='card'><b>${escaped(if a.name.is_empty() { a.email.clone() } else { "${a.name}, ${a.email}" })}</b><small>wants ${escaped(g.title)}, ${a.when}</small>")
+        if !a.github.is_empty() { cards.push("<small>GitHub: <a href='https://github.com/${encoded(a.github)}' target='_blank' rel='noopener'>${escaped(a.github)}</a></small>") }
+        cards.push(if a.why.is_empty() { "<p>Didn't say how they know you.</p>" } else { "<p class='said'>“${escaped(a.why)}”</p>" })
+        let let_in: Vec<(str, str, str)> = [("target", "app:${g.name}", "Let into ${g.title}")]
+        let through = policy_among(chosen, g.name).groups.clone()
+        if !g.group.is_empty() && !through.contains(g.group) && g.anyone { through.push(g.group.clone()) }
+        for group in through { let_in.push(("target", "group:$group", "Add to the ${group_label(group)} group")) }
+        for (key, target, label) in let_in {
+            cards.push(tap_form("/admin/grants", shown, [("do", "add"), ("email", a.email.clone()), (key.clone(), target.clone()), ("asked", a.app.clone()), ("back", "/admin")], label, ""))
         }
+        cards.push(tap_form("/admin/dismiss", shown, [("email", a.email.clone()), ("app", a.app.clone())], "Dismiss", "plain"))
+        cards.push("</div>")
     }
-    if !waiting.is_empty() { content.push("<h2>Asking to get in</h2>$waiting") }
+    if !cards.is_empty() { content.push("<h2>Asking to get in</h2>$cards") }
+    content.push("<h2>Apps</h2>${policy_cards(chosen)}")
     content.push("<h2>People</h2>")
     for p in everyone {
-        content.push("<a class='card' href='/admin/people/${person_id(p.email)}'><b>${escaped(p.email)}</b><small>${escaped(p.has(config))}</small><small>${escaped(p.about())}</small></a>")
+        content.push("<a class='card' href='/admin/people/${person_id(p.email)}'><b>${escaped(p.email)}</b><small>${escaped(p.has(config, groups))}</small><small>${escaped(p.about())}</small></a>")
     }
-    content.push("<details><summary>Let in someone who hasn't signed in yet</summary><form method='post' action='/admin/grants'><input type='hidden' name='shown' value='$shown'><input type='hidden' name='do' value='add'><input type='hidden' name='back' value='/admin'><label>Their email<input type='email' name='email' required></label>")
-    for o in offers([]) { content.push("<label class='choice'><input type='radio' name='target' value='${o.target}' required> ${escaped(o.label)}</label>") }
-    content.push("<button>Let them in</button></form></details>")
     page_of(200, "Who can use what", app_strip(config, admin)?, content)
 }
 
@@ -173,7 +197,7 @@ pub fn admin_person(config: Config, req: http.Request, id: str) -> http.Response
         if config.is_admin(p.email) { content.push("<p>An admin: can use everything. AUTH_ADMIN_EMAILS sets this.</p>") }
         else {
             let shown = config.shown(admin)
-            for o in offers(p.targets) {
+            for o in offers(p.targets, groups_known(chosen_policies()?)?) {
                 let on = p.targets.contains(o.target)
                 content.push("<div class='switch'><span><b>${escaped(o.label)}</b><small>${escaped(o.about)}</small></span>")
                 content.push(tap_form("/admin/grants", shown, [("do", if on { "remove" } else { "add" }), ("email", p.email.clone()), ("target", o.target.clone()), ("back", "/admin/people/$id")],
@@ -195,7 +219,7 @@ priv fn sent_by(config: Config, req: http.Request, admin: str) -> Option<Vec<(st
 
 priv const TOO_OLD: str = "That page was open too long. Try again."
 
-pub fn change_grant(config: Config, req: http.Request) -> http.Response needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed } {
+pub fn change_grant(config: Config, req: http.Request) -> http.Response needs { Db, Mail, std.sys.Clock, std.sys.Stdio } fails { DbFailed } {
     let admin = match admin_in(config, req) { .Ok(a) => a, .Err(answer) => return answer }
     let .Some(form) = sent_by(config, req, admin) else { return admin_home(config, req, TOO_OLD)? }
     let what = asked(form, "do")
@@ -205,6 +229,12 @@ pub fn change_grant(config: Config, req: http.Request) -> http.Response needs { 
     if !is_target(target) || what != "add" && what != "remove" { return admin_home(config, req, "Pick what to give them.")? }
     if what == "add" { give(email, target, admin)? } else { take_back(email, target)? }
     log("info", "admin", "grant $what", target)
+    let wanted = asked(form, "asked")
+    if what == "add" && !wanted.is_empty() {
+        // Answering someone who asked: they hear about it, and stop asking.
+        forget_request(email, wanted)?
+        let _ = mail_invite(config, email, invite_text(email, opened_by(config, [target.clone()], chosen_policies()?), ""))
+    }
     let back = asked(form, "back")
     see(if back == "/admin/people/${person_id(email)}" { back } else { "/admin" })
 }

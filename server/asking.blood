@@ -1,0 +1,49 @@
+/// Asking to be let into an app: someone turned away says how they know Bill, and admins are told.
+namespace billding
+
+const WHY_AT_MOST: u64 = 600
+
+/// A form shown to `who`, so no other site can send it for them.
+@derive(std.Json)
+priv struct AskShown {
+    who: str,
+    until: i64,
+}
+
+/// `text` without its ends' spaces, or anything past `most` bytes.
+pub fn cut_to(text: str, most: u64) -> str {
+    let whole = text.trim()
+    if whole.len() <= most { whole } else { whole[0..whole.floor_char_boundary(most)].clone() }
+}
+
+/// Which app, and who, if they've any need to ask; else the page to send instead.
+priv fn asker(config: Config, req: http.Request) -> Result<(AppInfo, str), http.Response> needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let .Some(app) = app_called(asked(query_of(req), "app")) else { return .Err(see("/")) }
+    let .Some(me) = signed_in(config, req, "auth") else { return .Err(sign_in_page(config, 200, no_app(), "")) }
+    if gets_in(config, me, app.name)? { return .Err(see(way_in(config, app.name))) }
+    .Ok((app, me))
+}
+
+pub fn ask_page(config: Config, req: http.Request) -> http.Response needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let (app, me) = match asker(config, req)? { .Ok(found) => found, .Err(answer) => return answer }
+    let said = first_of(Db.query("request-read", "SELECT reason FROM auth.access_requests WHERE email = $$1 AND app = $$2", [t(me), t(app.name)])?) ?? ""
+    let content: str = ""
+    if said.is_empty() { content.push("<h1>Ask to use ${escaped(app.title)}</h1><p>It's only for people Bill has let in.</p>") }
+    else { content.push("<h1>You've asked to use ${escaped(app.title)}</h1><p>Bill has been told. Once you're let in, <a href='${way_in(config, app.name)}'>open it</a>.</p>") }
+    let shown = sealed(config.signing_key, "asking", AskShown { who: me.clone(), until: seconds_now() + SESSION_SECONDS })
+    content.push("<form method='post' action='/ask?app=${app.name}'><input type='hidden' name='shown' value='$shown'><label>How do you know Bill?<textarea name='why' rows='3' maxlength='$WHY_AT_MOST' required placeholder='Who you are, and what you want to use it for'>${escaped(said)}</textarea></label>")
+    content.push(if said.is_empty() { "<button>Ask</button></form>" } else { "<button class='plain'>Change what you said</button></form>" })
+    content.push("<p class='who'>You're signed in as ${escaped(me)}. If Bill knows you by another address, <a href='/logout?app=${app.name}'>sign in with that one</a>.</p>")
+    page_of(200, "Ask to use ${app.title}", app_strip(config, me)?, content)
+}
+
+pub fn take_ask(config: Config, req: http.Request) -> http.Response needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let (app, me) = match asker(config, req)? { .Ok(found) => found, .Err(answer) => return answer }
+    let form = http.Form.parse(std.text.from_utf8_lossy(req.body_bytes()))
+    let why = cut_to(asked(form, "why"), WHY_AT_MOST)
+    if opened<AskShown>(config.signing_key, "asking", asked(form, "shown")) is .Some(s) && s.who == me && s.until >= seconds_now() && !why.is_empty() {
+        // Once for each time they ask, not each time they reword it.
+        if note_request(me, app.name, why)? { tell_admins(config)? }
+    }
+    see("/ask?app=${app.name}")
+}

@@ -13,7 +13,7 @@ run(async person => {
     '[{"id":"s","name":"salt","onList":false},{"id":"l","name":"leeks${n}","amount":2,"prep":"sliced thin"},{"id":"b","name":"broth${n}","amount":1.5,"unit":"cup"}]',
     '[{"id":"1","text":"Soften the leeks.","uses":["l","s"]},{"id":"2","text":"Add the broth and simmer."}]', 'Better the next day.', 'https://example.com/soup', '{dinner,soup}', 'ana@example.com', 'bo@example.com')`)
   const stranger = await person('feasts.family', `cy${n}@example.com`)
-  await until("someone who isn't family is turned away", async () => { const t = await tree(stranger); return t.includes('Sign out') && !t.includes(SOUP) })
+  await until("someone who isn't family is turned away", () => stranger.url() === 'http://auth.localhost:8090/ask?app=feasts')
 
   const p = await person('feasts.family', 'admin@example.com'), lists = await person('list.family', 'ana@example.com', '/?list=groceries')
   await until('recipes', has(p, 'Family Feasts', SOUP, '3 ingredients · serves 4'))

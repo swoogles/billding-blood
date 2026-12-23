@@ -22,13 +22,15 @@ priv fn run() needs {
 
     // Anyone can sign in as anyone: answer this machine only.
     let addr = if config.dev_login { http.LOOPBACK } else { http.ANY_ADDR }
+    // Tests have services of their own on this machine. Anywhere else, only https and public addresses.
+    let local = is_local(config.base_domain)
     let signals = std.sys.Signals.open([std.sys.Signal.Term, std.sys.Signal.Int]) catch { e => fail stopped("signals", "$e") }
     defer { std.sys.Signals.close(move signals) ?? () }
     let hub_key = std.crypto.SipKey.random() catch { e => fail stopped("random", "$e") }
     let listener = http.listen_on(addr, config.port) catch { e => fail stopped("listen", "port ${config.port}: $e") }
     log("info", "startup", "serving http://lines.${config.base_domain}:${config.port}", "${assets.files.len()} files")
 
-    provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()), Db.Postgres(database), Mail.Smtp(config.smtp), Links.Kept, http.SseHub.MemoryWithKey(hub_key, http.SseHubConfig {}), http.WorkerLane.None, http.PipeLane.None, Live.Hub, Ticks, Apps(config, assets) } {
+    provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: local, allow_private_ips: local }), Db.Postgres(database), Mail.Smtp(config.smtp), Links.Kept, http.SseHub.MemoryWithKey(hub_key, http.SseHubConfig {}), http.WorkerLane.None, http.PipeLane.None, Live.Hub, Ticks, Apps(config, assets) } {
         let ended: Option<str> = try {
             let (server, handle) = http.BoundServer.from_listener(move listener, http.BoundAddr.Tcp { addr, port: config.port }, http.ServerConfig { tick_ms: .Some(1000) })
             defer http.ServerHandle.release(move handle)

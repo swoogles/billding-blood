@@ -3,7 +3,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 sy
 main { max-width: 440px; margin: 0 auto; padding: 32px 20px }
 h1 { font-size: 28px; margin: 0 0 8px }
 a.go, button { box-sizing: border-box; display: block; width: 100%; margin: 12px 0; padding: 12px; font: 500 16px system-ui; text-align: center; text-decoration: none; background: var(--purple); color: #fff; border: 0; border-radius: 10px }
-input { box-sizing: border-box; width: 100%; padding: 12px; font: 16px system-ui; border: 1px solid var(--soft); border-radius: 10px }
+input, textarea { box-sizing: border-box; width: 100%; padding: 12px; font: 16px system-ui; border: 1px solid var(--soft); border-radius: 10px }
 a { color: var(--purple) }
 .bad { color: var(--red) }
 h2 { font-size: 19px; margin: 24px 0 8px }
@@ -21,5 +21,13 @@ button.plain { background: var(--card); color: var(--ink); border: 1px solid var
 details { margin-top: 24px }
 summary { padding: 10px 0; color: var(--purple); cursor: pointer }
 .choice { display: flex; align-items: center; gap: 10px; min-height: 40px }
-.choice input { width: auto }
+.choice input { width: auto; flex: none }
+.choice span { padding: 6px 0 }
+fieldset { margin: 4px 0 12px; padding: 4px 14px 12px; border: 1px solid var(--edge); border-radius: 12px }
+label { display: block; margin: 12px 0 }
+label.choice { display: flex; margin: 0 }
+a.plain { background: var(--card); color: var(--ink); border: 1px solid var(--edge) }
+.row { display: flex; gap: 8px; margin: 0 }
+.said { margin: 6px 0 0; white-space: pre-line; overflow-wrap: anywhere }
+.card details { margin: 0 }
 .who { margin-top: 28px; color: var(--soft); overflow-wrap: anywhere }

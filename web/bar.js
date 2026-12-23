@@ -8,6 +8,19 @@ const made = (tag, about, ...inside) => {
   return e
 }
 
+// Whether this browser tells an admin when someone asks to get in, and turning that on or off.
+const registration = async () => window.PushManager ? await navigator.serviceWorker?.getRegistration() : null
+const listening = async () => Notification.permission === 'granted' && !!await (await registration())?.pushManager.getSubscription()
+async function setAlerts(on, key) {
+  const push = (await registration()).pushManager
+  // Before anything else that waits: a browser only asks right after a tap.
+  const sub = on ? await push.subscribe({ userVisibleOnly: true, applicationServerKey: key }) : await push.getSubscription()
+  if (!sub) return
+  const r = await fetch('/api/alerts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint, on }) })
+  if (!r.ok) throw Error(await r.text())
+  if (!on) await sub.unsubscribe()
+}
+
 export function appBar(here, saved, leave) {
   let menu = null
 
@@ -15,6 +28,9 @@ export function appBar(here, saved, leave) {
     if (!menu) return
     // Through the app's sign-in, which lets someone signed in straight past. With no signal, the app itself.
     const way = a => menu.who && navigator.onLine ? `${a.url}auth/signin` : a.url
+    const mark = document.querySelector('#apps button')
+    mark.dataset.asking = menu.asking || ''
+    mark.setAttribute('aria-label', menu.asking ? `Account, ${menu.asking} asking to get in` : 'Account')
     strip.replaceChildren(...menu.apps.map(a => {
       const link = made('a', { href: a.name === here ? '/' : way(a) }, made('img', { src: `/icon-${a.name}.svg`, alt: '' }), a.title)
       if (a.name === here) link.setAttribute('aria-current', 'page')
@@ -29,8 +45,22 @@ export function appBar(here, saved, leave) {
       about.href = menu.claude + encodeURIComponent(`In the ${here} app, at ${location.href} (${innerWidth}×${innerHeight}). My latest screenshot shows it. `)
     }
     about.href = menu.claude
+    const tell = made('button', { type: 'button', hidden: true })
+    if (menu.alerts) registration().then(async r => {
+      if (!r) return
+      const on = await listening()
+      tell.textContent = on ? 'Stop telling me who asks' : 'Tell me when someone asks'
+      tell.hidden = false
+      tell.onclick = async () => {
+        try { await setAlerts(!on, menu.alerts) } catch (err) {
+          console.error(JSON.stringify({ stage: 'alerts', detail: String(err) }))
+          alert(Notification.permission === 'denied' ? "Notifications are turned off for this app. Turn them on in your device's settings." : "That didn't work. Try again in a moment.")
+        }
+        draw()
+      }
+    }).catch(err => console.error(JSON.stringify({ stage: 'alerts', detail: String(err) })))
     account.replaceChildren(...menu.who
-      ? [made('p', {}, menu.who), made('a', { href: menu.home }, 'All apps'), ...(menu.admin ? [made('a', { href: menu.admin }, 'Who can use what'), about] : []), act('Sign out', '/auth/logout')]
+      ? [made('p', {}, menu.who), made('a', { href: menu.home }, 'All apps'), ...(menu.admin ? [made('a', { href: menu.admin }, menu.asking ? `Who can use what (${menu.asking} asking)` : 'Who can use what'), made('a', { href: `${menu.admin}/invite` }, 'Invite people'), tell, about] : []), act('Sign out', '/auth/logout')]
       : [act('Sign in', '/auth/signin')])
   }
   function read(text) {
@@ -44,10 +74,14 @@ export function appBar(here, saved, leave) {
       const text = await r.text()
       saved.set('apps', text)
       read(text)
+      // Signed in, but not let into this app.
+      if (menu?.ask) location.replace(menu.ask)
     } catch (err) { console.error(JSON.stringify({ stage: 'bar-apps', detail: String(err) })) }
   }
   addEventListener('offline', draw)
   addEventListener('online', ask)
+  // An admin sees new requests on coming back.
+  document.addEventListener('visibilitychange', () => { if (menu?.admin && document.visibilityState === 'visible' && navigator.onLine) ask() })
   const last = saved.get('apps')
   if (last) read(last)
   if (navigator.onLine) ask()

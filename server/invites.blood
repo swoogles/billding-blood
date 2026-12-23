@@ -1,0 +1,114 @@
+/// Letting people in before they've come: an admin gives their emails and what they may use. There's no
+/// secret link to lose: it's the address someone signs in with that lets them in.
+namespace billding
+
+priv const INVITE_AT_MOST: u64 = 10
+priv const NOTE_AT_MOST: u64 = 600
+
+/// The addresses in `text`, however they're separated, each once, and whatever else is in there.
+/// "Ana Lee <ana@example.com>" is ana@example.com.
+pub fn emails_in(text: str) -> (Vec<str>, Vec<str>) {
+    let good: Vec<str> = []
+    let bad: Vec<str> = []
+    let spaced = text.replace(",", "\n").replace(";", "\n").replace("\r", "\n")
+    for line in spaced.lines() {
+        let whole = line.trim()
+        let at: u64 = whole.find("<") ?? whole.len()
+        let named = at < whole.len() && whole.ends_with(">")
+        let inside = if named { whole[at + 1..whole.len() - 1].clone() } else { whole.replace("\t", " ") }
+        for word in inside.split(" ") {
+            let one = word.trim()
+            if one.is_empty() { continue }
+            if !looks_like_email(one) { bad.push(one); continue }
+            let email = canonical_email(one)
+            if !good.contains(email) { good.push(email) }
+        }
+    }
+    (good, bad)
+}
+
+/// Where an app only the Scala version has is: beside this version's own domain.
+priv fn elsewhere_url(config: Config, subdomain: str) -> str {
+    if is_local(config.base_domain) { return "http://$subdomain.${config.base_domain}:8080/" }
+    let base = if config.base_domain.starts_with("blood.") { config.base_domain[6..].clone() } else { config.base_domain.clone() }
+    "https://$subdomain.$base/"
+}
+
+/// Each app that `targets` let someone into who couldn't get in without, as its title and address.
+pub fn opened_by(config: Config, targets: Vec<str>, chosen: Vec<(str, Policy)>) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for g in grantables() {
+        let p = policy_among(chosen, g.name)
+        let named = targets.contains("app:${g.name}") || !g.group.is_empty() && targets.contains("group:${g.group}")
+        if !(if p.anyone { named } else { p.lets_in(targets, g.name) }) { continue }
+        out.push((g.title.clone(), if g.at.is_empty() { "${site_url(config, g.name)}/" } else { elsewhere_url(config, g.at) }))
+    }
+    out
+}
+
+/// What someone let in is told. `opens` as from [[opened_by]].
+pub fn invite_text(email: str, opens: Vec<(str, str)>, note: str) -> str {
+    let out: str = ""
+    if !note.is_empty() { out.push("$note\n\n") }
+    out.push("You can now use ")
+    let titles: Vec<str> = []
+    for (title, _) in opens { titles.push(title.clone()) }
+    out.push(if titles.is_empty() { "Bill's apps" } else { std.text.join(titles, ", ") })
+    out.push(":\n\n")
+    for (title, url) in opens { out.push("$title: $url\n") }
+    out.push("\nSign in as $email.")
+    out
+}
+
+/// Emails `email` what they've been let into, if mail is set up. Whether it went.
+pub fn mail_invite(config: Config, email: str, text: str) -> bool needs { Mail, std.sys.Stdio } {
+    if config.smtp is .None { return false }
+    Mail.send(email, "You're invited to Billding Software", "$text\n\nIf you don't know Bill, ignore this email.") catch {
+        Upstream { stage, why } => {
+            log("error", "invite-$stage", "mail not sent", why)
+            return false
+        },
+    }
+    log("info", "invite", "sent", "")
+    true
+}
+
+/// The form for inviting. `said` is what was in it, when there's something to put right.
+pub fn invite_page(config: Config, req: http.Request, problem: str, said: str) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed } {
+    let admin = match admin_in(config, req) { .Ok(a) => a, .Err(answer) => return answer }
+    let content: str = "<p><a href='/admin'>Who can use what</a></p><h1>Invite people</h1>"
+    if !problem.is_empty() { content.push("<p class='bad' role='alert'>${escaped(problem)}</p>") }
+    content.push("<form method='post' action='/admin/invite'><input type='hidden' name='shown' value='${config.shown(admin)}'><label>Their emails<textarea name='emails' rows='3' required placeholder='ana@example.com, ben@example.com'>${escaped(said)}</textarea></label><p>The address they sign in with. They're let in as soon as they do.</p><h2>What they can use</h2>")
+    for o in offers([], groups_known(chosen_policies()?)?) {
+        content.push("<label class='choice'><input type='checkbox' name='target' value='${o.target}'><span>${escaped(o.label)}<small>${escaped(o.about)}</small></span></label>")
+    }
+    content.push("<label>A note to them (optional)<textarea name='note' rows='2' maxlength='$NOTE_AT_MOST'></textarea></label><button>Let them in</button></form>")
+    page_of(200, "Invite people", app_strip(config, admin)?, content)
+}
+
+pub fn take_invite(config: Config, req: http.Request) -> http.Response needs { Db, Mail, std.sys.Clock, std.sys.Stdio } fails { DbFailed } {
+    let admin = match admin_in(config, req) { .Ok(a) => a, .Err(answer) => return answer }
+    let .Some(form) = sent_by(config, req, admin) else { return invite_page(config, req, TOO_OLD, "")? }
+    let said = asked(form, "emails")
+    let (emails, odd) = emails_in(said)
+    let targets: Vec<str> = []
+    for (name, value) in form { if name == "target" && is_target(value) { targets.push(value.clone()) } }
+    if !odd.is_empty() { return invite_page(config, req, "Not an email address: ${std.text.join(odd, ", ")}", said)? }
+    if emails.is_empty() { return invite_page(config, req, "Type at least one email address.", said)? }
+    if emails.len() > INVITE_AT_MOST { return invite_page(config, req, "That's ${emails.len()} people. Invite $INVITE_AT_MOST at a time.", said)? }
+    if targets.is_empty() { return invite_page(config, req, "Pick what they can use.", said)? }
+    all_or_nothing("invite", || { for email in emails { for target in targets { give(email, target, admin)? } } })?
+    log("info", "admin", "invited ${emails.len()}", std.text.join(targets, " "))
+    let opens = opened_by(config, targets, chosen_policies()?)
+    let note = cut_to(asked(form, "note"), NOTE_AT_MOST)
+    let content: str = "<p><a href='/admin'>Who can use what</a></p><h1>They're let in</h1>"
+    for email in emails {
+        let text = invite_text(email, opens, note)
+        let went = mail_invite(config, email, text)
+        content.push("<div class='card'><b>${escaped(email)}</b><small>${if went { "Emailed" } else { "Not emailed: let them know yourself" }}</small>")
+        content.push("<p class='row'><a class='go plain' href='sms:?&amp;body=${encoded(text)}'>Text them</a><a class='go plain' href='mailto:${encoded(email)}?subject=${encoded("Come and use this")}&amp;body=${encoded(text)}'>Email them</a></p>")
+        content.push("<details><summary>What it says</summary><p class='said'>${escaped(text)}</p></details></div>")
+    }
+    content.push("<a class='go' href='/admin/invite'>Invite someone else</a>")
+    page_of(200, "They're let in", app_strip(config, admin)?, content)
+}

@@ -1,5 +1,5 @@
 // Getting around, and who may use what: the bar in every app, the page of apps, and the admin's pages.
-const { mail, run, down, sql, check, until, tree, tap, signOut, shot, ready, serverErrors } = require('./harness.cjs')
+const { mail, pushes, pushAt, run, down, sql, check, until, tree, tap, signOut, shot, ready, serverErrors } = require('./harness.cjs')
 
 const AUTH = 'http://auth.localhost:8090', NEW = 'new@example.com'
 const bar = p => p.$$eval('#apps a', all => all.map(a => a.textContent).join())
@@ -7,12 +7,12 @@ const words = p => p.evaluate(() => document.body.innerText)
 const jump = (p, name) => p.click(`#apps a:has-text("${name}")`)
 
 run(async person => {
-  sql(`DELETE FROM auth.grants WHERE email LIKE '%@example.com'; DELETE FROM auth.access_requests WHERE email LIKE '%@example.com'; DELETE FROM auth.identities WHERE email LIKE '%@example.com'`)
+  sql(`DELETE FROM auth.grants WHERE email LIKE '%@example.com'; DELETE FROM auth.access_requests WHERE email LIKE '%@example.com'; DELETE FROM auth.identities WHERE email LIKE '%@example.com'; DELETE FROM auth.app_policies; DELETE FROM auth.request_alerts`)
 
   // Somebody signed out sees the apps open to anyone.
   const anyone = await person('lines')
   await until('signed out, two apps', async () => await bar(anyone) === 'Lines,Sayings')
-  await anyone.click('[aria-label=Account]')
+  await anyone.click('#apps button')
   check('a way in', await anyone.isVisible('#account >> text=Sign in'))
 
   // Signed in once, every app is one tap away.
@@ -35,13 +35,13 @@ run(async person => {
   await until('its own tab is its front page', async () => p.url() === 'http://lines.localhost:8090/')
 
   // The account menu, the page of apps, and the bare address.
-  await p.click('[aria-label=Account]')
+  await p.click('#apps button')
   await shot(p, 'account')
   check('who', (await words(p)).includes('admin@example.com'))
   const [asked1] = await Promise.all([p.context().waitForEvent('request', r => r.url().startsWith('https://claude.ai/code/new')), p.click('#account >> text=Ask Claude')])
   check('Claude is told where', new URL(asked1.url()).searchParams.get('q').includes('In the lines app, at http://lines.localhost:8090/'), asked1.url())
   for (const other of p.context().pages()) if (other !== p) await other.close()
-  await p.click('[aria-label=Account]')
+  await p.click('#apps button')
   await p.click('#account >> text=All apps')
   await p.waitForURL(`${AUTH}/`)
   const home = await words(p)
@@ -51,18 +51,47 @@ run(async person => {
   await p.goto('http://localhost:8090/')
   check('the bare address leads there', p.url() === `${AUTH}/`, p.url())
 
-  // Someone turned away is on the admin's page, who lets them in with a tap.
+  // An admin's browser asks to be told when someone wants in.
+  const lines = 'http://lines.localhost:8090'
+  const alerts = (who, endpoint, on = true) => who.context().request.post(`${lines}/api/alerts`, { data: { endpoint, on } })
+  for (const path of ['/mine', '/gone', '/off']) check(`told at ${path}`, (await alerts(p, pushAt(path))).status() === 204)
+  check('and not', (await alerts(p, pushAt('/off'), false)).status() === 204)
+  check('only a push service', (await alerts(p, 'https://example.com/x')).status() === 400)
+
+  // Someone turned away says how they know Bill, once.
   const n = await person('list.family', NEW)
-  await until('turned away', async () => (await tree(n)).includes('can let you in'))
+  await n.waitForURL(`${AUTH}/ask?app=list`)
+  await shot(n, 'ask')
   check('not offered it', await bar(n) === 'Lines,Sayings', await bar(n))
+  check('nor told of anyone', (await alerts(n, pushAt('/theirs'))).status() === 401 || (await alerts(n, pushAt('/theirs'))).status() === 403)
+  await n.fill('textarea', "Ana's <b>cousin</b>, for the camping list")
+  await n.click('text="Ask"')
+  await until('asked', async () => (await words(n)).includes("You've asked"))
+  await shot(n, 'asked')
+  check('the admin is told', pushes.map(x => x.path).sort().join() === '/gone,/mine', pushes)
+  check('with proof it was from here', pushes.every(x => x.genuine && x.method === 'POST' && x.body === '' && x.ttl === '86400' && x.claims.aud === pushAt('') && x.claims.exp > Date.now() / 1000), pushes)
+  check('a browser that left is forgotten', sql(`SELECT endpoint FROM auth.request_alerts`) === pushAt('/mine'))
+  await n.fill('textarea', "Ana's <b>cousin</b>, for the camping list this summer")
+  await n.click('main button')
+  await until('reworded', async () => (await n.inputValue('textarea')).includes('summer'))
+  check('without telling again', pushes.length === 2, pushes)
   await n.goto(`${AUTH}/admin`)
   check('no admin pages for them', (await words(n)).includes('Only an admin'))
-  await p.click('text=Who can use what')
-  await until('asking', async () => (await words(p)).includes('wants Lists'))
+  for (const path of ['/admin/invite', '/admin/apps/list']) { await n.goto(AUTH + path); check(`nor ${path}`, (await words(n)).includes('Only an admin')) }
+
+  // The admin sees it in any app, and lets them in with a tap.
+  await p.goto(`${lines}/`)
+  await until('one asking', async () => await p.getAttribute('#apps button', 'aria-label') === 'Account, 1 asking to get in')
+  check('the same key as was sent', await p.evaluate(async () => (await (await fetch('/api/apps')).json()).alerts) === pushes[0].key)
+  await shot(p, 'bar-asking')
+  await p.goto(`${lines}/auth/admin`)
+  await until('asking', async () => (await words(p)).includes('wants Lists') && (await words(p)).includes("Ana's <b>cousin</b>, for the camping list this summer"))
   await shot(p, 'admin')
   await p.click('text=Let into Lists')
   await until('let in', async () => !(await words(p)).includes('wants Lists'))
   check('kept', sql(`SELECT target || ' ' || granted_by FROM auth.grants WHERE email = '${NEW}'`) === 'app:list admin@example.com')
+  check('and told', mail.length === 1 && mail[0].to === NEW && mail[0].text.includes('Lists: http://list.family.localhost:8090/'), mail)
+  mail.length = 0
   await n.goto('http://list.family.localhost:8090/')
   await until('they can', async () => (await tree(n)).includes('New list') && await bar(n) === 'Lines,Lists,Sayings')
 
@@ -77,19 +106,57 @@ run(async person => {
   await until('all taken back', async () => sql(`SELECT count(*) FROM auth.grants WHERE email = '${NEW}'`) === '0')
   check('at once', (await n.api('GET', '/api/lists')).status() === 403)
 
-  // Someone who hasn't been here yet, whose email would do harm as HTML.
-  await p.goto(`${AUTH}/admin`)
-  await p.click('summary')
-  await p.fill('input[type=email]', "o'brien&co@example.com")
+  // Inviting people who haven't been here yet, one with an email that would do harm as HTML.
+  await p.goto(`${AUTH}/admin/invite`)
+  await p.fill('textarea[name=emails]', "O'Brien <o'brien&co@example.com>, pal@example.com")
+  await p.click('text="Let them in"')
+  check('has to say what', (await words(p)).includes('Pick what they can use') && (await p.inputValue('textarea[name=emails]')).includes("o'brien&co"))
   await p.check('input[value="app:school"]')
-  await p.click('details button')
-  await until('listed', async () => (await words(p)).includes("o'brien&co@example.com"))
-  check('given', sql(`SELECT target FROM auth.grants WHERE email = 'o''brien&co@example.com'`) === 'app:school')
+  await p.fill('textarea[name=note]', 'See you at the <i>recital</i>')
+  await shot(p, 'invite')
+  await p.click('text="Let them in"')
+  await until('done', async () => (await words(p)).includes("They're let in"))
+  await shot(p, 'invited')
+  check('given', sql(`SELECT string_agg(email || target, ' ' ORDER BY email) FROM auth.grants WHERE target = 'app:school'`) === "o'brien&co@example.comapp:school pal@example.comapp:school")
+  check('emailed', mail.length === 2 && mail[1].text.startsWith('See you at the <i>recital</i>\r\n\r\nYou can now use School:') && mail[1].text.includes('http://school.family.localhost:8090/'), mail)
+  check('or texted', decodeURIComponent(await p.getAttribute('a[href^="sms:"] >> nth=1', 'href')).includes('Sign in as pal@example.com.'))
+  mail.length = 0
+  const pal = await person('school.family', 'pal@example.com')
+  await until('straight in', async () => await bar(pal) === 'Lines,School,Sayings' && pal.url().startsWith('http://school'))
+
+  // Who gets into an app: a new group instead of the family.
+  sql(`INSERT INTO auth.grants VALUES ('fam@example.com', 'group:family', 'test'), ('friend@example.com', 'group:friends', 'test')`)
+  const fam = await person('list.family', 'fam@example.com')
+  await until('family gets in', async () => (await tree(fam)).includes('New list'))
+  await p.goto(`${AUTH}/admin`)
+  await p.click('a.card:has-text("ListsFamily"), a.card:has(b:text-is("Lists"))')
+  await p.uncheck('input[value=family]')
+  await p.check('input[value=friends]')
+  await p.fill('input[name=new]', 'Book Club!')
+  await shot(p, 'policy')
+  await p.click('text="Save"')
+  await until('saved', async () => sql(`SELECT anyone || array_to_string(groups, '+') FROM auth.app_policies WHERE app = 'list'`) === 'falsefriends+book-club')
+  check('the family is out at once', (await fam.api('GET', '/api/lists')).status() === 403)
+  const friend = await person('list.family', 'friend@example.com')
+  await until('friends are in', async () => (await tree(friend)).includes('New list'))
+  await p.click('text=Back to how it was made')
+  await until('as it was', async () => sql('SELECT count(*) FROM auth.app_policies') === '0' && (await fam.api('GET', '/api/lists')).status() === 200)
+  // An app open to anyone, closed.
+  await p.goto(`${AUTH}/admin/apps/sayings`)
+  await p.check('input[value=some]')
+  await p.click('text="Save"')
+  await until('closed', async () => (await fam.context().request.get('http://lines.localhost:8090/api/apps').then(r => r.json())).apps.every(a => a.name !== 'sayings'))
+  await p.click('text=Back to how it was made')
+  await until('open again', async () => sql('SELECT count(*) FROM auth.app_policies') === '0')
 
   // Only a page made for this admin can change anything.
   const send = (who, form) => who.context().request.post(`${AUTH}/admin/grants`, { form, maxRedirects: 0 })
   const forged = { do: 'add', email: NEW, target: 'all', back: '/admin' }
   await send(p, forged)
+  await p.goto(`${AUTH}/admin/invite`)
+  await p.context().request.post(`${AUTH}/admin/invite`, { form: { emails: NEW, target: 'all' } })
+  await p.context().request.post(`${AUTH}/admin/apps/list`, { form: { who: 'anyone' } })
+  check('no policy forged', sql('SELECT count(*) FROM auth.app_policies') === '0')
   await send(n, { ...forged, shown: await p.getAttribute('input[name=shown]', 'value') })
   check('nothing forged', sql(`SELECT count(*) FROM auth.grants WHERE email = '${NEW}'`) === '0')
 
@@ -120,6 +187,21 @@ run(async person => {
   check('only once', (await words(asked)).includes("doesn't work"))
   await asked.goto(link.replace(/token=.{20}/, 'token=x'))
   check('and only ours', (await words(asked)).includes("doesn't work"))
+
+  // What a push shows, and where a tap on it leads. A browser without a screen has no notifications to look at.
+  const heard = {}, shown = [], opened1 = [], self = { addEventListener: (what, f) => { heard[what] = f }, registration: { showNotification: async title => shown.push(title) }, clients: { openWindow: async to => opened1.push(to) } }
+  new Function('self', await (await p.context().request.get('http://lines.localhost:8090/sw.js')).text())(self)
+  heard.push({ waitUntil() {} })
+  heard.notificationclick({ notification: { close() {} }, waitUntil() {} })
+  check('a push says so, and leads there', shown.join() === 'Someone is asking to get in' && opened1.join() === '/auth/admin', { shown, opened1 })
+  await p.goto('http://lines.localhost:8090/')
+  await ready(p)
+  await p.reload()
+  await p.click('#apps button')
+  // Safari only has pushes in an app on the Home Screen.
+  if ((process.env.BROWSER ?? 'chromium') === 'chromium') await until('offers to tell them', async () => await p.isVisible('#account >> text=Tell me when someone asks'))
+  await shot(p, 'account')
+  await p.keyboard.press('Escape')
 
   // With no signal the bar still goes from app to app.
   await jump(p, 'Lists')

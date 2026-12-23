@@ -16,21 +16,32 @@ pub struct Menu {
     pub home: str,
     /// Starts a Claude Code session about this code, up to its prompt, for an admin; "" for anyone else.
     pub claude: str,
+    /// Where to ask to be let in, for someone the app this is for turns away; else "".
+    pub ask: str,
+    /// For an admin: how many are asking to get in, and the key their browser needs to be told of more.
+    pub asking: u64,
+    pub alerts: str,
     pub apps: Vec<Place>,
 }
 
 /// The Claude app opens this at a new session, on a phone that has it.
 priv const CLAUDE: str = "https://claude.ai/code/new?repo=swoogles/billding-blood&q="
 
-/// The apps `who` may open; signed out, the ones open to anyone.
-pub fn menu_for(config: Config, who: Option<str>) -> Menu needs { Db } fails { DbFailed } {
+/// The bar in `app`, for `who`.
+pub fn menu_for(config: Config, app: str, who: Option<str>) -> Menu needs { Db } fails { DbFailed } {
     let auth = site_url(config, "auth")
     let places: Vec<Place> = []
-    let open: Vec<AppInfo> = []
-    if who is .Some(me) { open = open_to(config, me)? } else { for a in apps() { if a.group.is_empty() { open.push(a.clone()) } } }
-    for a in open { places.push(Place { name: a.name.clone(), title: a.short.clone(), url: "${site_url(config, a.name)}/" }) }
+    let inside = false
+    for a in open_to(config, who)? { if a.name == app { inside = true }; places.push(Place { name: a.name.clone(), title: a.short.clone(), url: "${site_url(config, a.name)}/" }) }
     let me = who ?? ""
-    Menu { admin: if config.is_admin(me) { "$auth/admin" } else { "" }, claude: if config.is_admin(me) { CLAUDE } else { "" }, home: "$auth/", who: me.clone(), apps: places }
+    let menu = Menu { admin: "", claude: "", home: "$auth/", who: me.clone(), ask: if inside || me.is_empty() { "" } else { "$auth/ask?app=$app" }, asking: 0, alerts: "", apps: places }
+    if config.is_admin(me) {
+        menu.admin = "$auth/admin"
+        menu.claude = CLAUDE
+        menu.asking = waiting(config)?.len()
+        menu.alerts = push_public(config)
+    }
+    menu
 }
 
 /// Into an app for someone signed in here: its own sign-in lets them straight through.
@@ -39,7 +50,7 @@ priv fn way_in(config: Config, app: str) -> str { "${site_url(config, app)}$SIGN
 /// The bar, on the pages made here. web/bar.js draws the apps' own.
 pub fn app_strip(config: Config, who: str) -> str needs { Db } fails { DbFailed } {
     let out: str = "<nav id='apps' aria-label='Apps'><div>"
-    for a in open_to(config, who)? { out.push("<a href='${way_in(config, a.name)}'><img src='/icon-${a.name}.svg' alt=''>${a.short}</a>") }
+    for a in open_to(config, .Some(who.clone()))? { out.push("<a href='${way_in(config, a.name)}'><img src='/icon-${a.name}.svg' alt=''>${a.short}</a>") }
     out.push("</div></nav>")
     out
 }
@@ -47,10 +58,13 @@ pub fn app_strip(config: Config, who: str) -> str needs { Db } fails { DbFailed 
 /// The front page for someone signed in: their apps, and what else they can do here.
 pub fn front_page(config: Config, who: str) -> http.Response needs { Db } fails { DbFailed } {
     let content: str = "<h1>Your apps</h1>"
-    for a in open_to(config, who)? {
+    for a in open_to(config, .Some(who.clone()))? {
         content.push("<a class='card app' href='${way_in(config, a.name)}'><img src='/icon-${a.name}.svg' alt=''><span><b>${escaped(a.title)}</b><small>${escaped(a.about)}</small></span></a>")
     }
-    if config.is_admin(who) { content.push("<h2>Admin</h2><a class='card' href='/admin'><b>Who can use what</b><small>Let people in, and see who's asking</small></a>") }
+    if config.is_admin(who) {
+        let n = waiting(config)?.len()
+        content.push("<h2>Admin</h2><a class='card' href='/admin'><b>Who can use what</b><small>${if n > 0 { "$n asking to get in" } else { "Who gets into each app, and who's asking" }}</small></a><a class='card' href='/admin/invite'><b>Invite people</b><small>By email, before they've signed in</small></a>")
+    }
     content.push("<p class='who'>Signed in as ${escaped(who)}. <a href='/logout'>Sign out</a></p>")
     page_of(200, "Billding Software", "", content)
 }

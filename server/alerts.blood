@@ -1,0 +1,117 @@
+/// Telling an admin's phone or computer that someone is asking to get in, through its browser's own push
+/// service. What's sent is empty, so nothing about anyone passes through there: web/sw.js has the words.
+namespace billding
+
+/// A browser wanting to be told, or no longer.
+@derive(std.Json)
+priv struct AlertDevice {
+    endpoint: str,
+    on: bool,
+}
+
+@derive(std.Json)
+priv struct PushClaims {
+    aud: str,
+    exp: i64,
+    sub: str,
+}
+
+/// The key push services know this server by. It comes from the signing key, so it's one less secret to keep.
+priv fn push_secret(config: Config) -> [u8; 32] {
+    let turn: u64 = 0
+    // Nearly any 32 bytes will do; go on to the next should these not.
+    loop {
+        let key = std.crypto.hmac_sha256(config.signing_key, std.bytes.of_str("billding push key $turn"))
+        if tls.p256_scalar_valid(key) { return key }
+        turn += 1
+    }
+}
+
+priv fn url64(bytes: [u8]) -> str { std.enc.base64_str(bytes, .UrlNoPad) }
+
+/// What a page gives its browser to be told by this server and no other.
+pub fn push_public(config: Config) -> str {
+    let point = std.bytes.Bytes.new()
+    tls.p256_public(push_secret(config), mut point)
+    url64(point)
+}
+
+/// Where a push address leads, "https://<host>", if it's a browser maker's push service. The server calls
+/// these, so it must be no other place. Tests have their own on this machine.
+pub fn push_origin(endpoint: str, local: bool) -> Option<str> {
+    if endpoint.len() > 4096 { return .None }
+    for c in endpoint.chars() { if c <= 32 || c >= 127 || c == 92 || c == '#' || c == '@' { return .None } }
+    for host in ["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"] {
+        if endpoint.starts_with("https://$host/") { return .Some("https://$host") }
+    }
+    if !local || !endpoint.starts_with("http://127.0.0.1:") { return .None }
+    let slash: u64 = endpoint.find_from("/", 17) ?? return .None
+    .Some(endpoint[0..slash].clone())
+}
+
+/// An ECDSA signature as JWTs want it, two numbers of 32 bytes, from the form certificates use:
+/// 48 len, then each number as 2 len bytes, with a zero in front or zeros left off.
+pub fn plain_signature(der: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let at: u64 = 2
+    for _ in 0..2 {
+        let len = der[at + 1].to_u64()
+        let start = at + 2
+        for i in 0..32 {
+            let from_end: u64 = 32 - i
+            out.push(if from_end > len { 0 } else { der[start + len - from_end] })
+        }
+        at = start + len
+    }
+    out
+}
+
+/// Proof to the push service at `origin` that a message is from here.
+pub fn push_token(config: Config, origin: str, now: i64) -> str {
+    let claims = PushClaims { aud: origin.clone(), exp: now + 3600, sub: site_url(config, "auth") }
+    let unsigned = "${url64(std.bytes.of_str("{\"typ\":\"JWT\",\"alg\":\"ES256\"}"))}.${url64(std.bytes.of_str(std.json.encode<PushClaims>(claims)))}"
+    let signature = plain_signature(tls.ecdsa_p256_sign(push_secret(config), std.crypto.sha256(std.bytes.of_str(unsigned))))
+    "$unsigned.${url64(signature)}"
+}
+
+priv fn push_to(config: Config, endpoint: str, origin: str) -> u16 needs { http.Client, std.sys.Clock } fails { Upstream } {
+    let who = "vapid t=${push_token(config, origin, seconds_now())}, k=${push_public(config)}"
+    let named = http.ClientRequest.post(endpoint).with_header("Authorization", who) catch { _ => fail failed("push", "the token can't go in a header") }
+    let ready = named.with_header("TTL", "86400") catch { e => fail failed("push", "$e") }
+    let reply = http.Client.execute(ready.with_timeout(PATIENCE)) catch { e => fail failed("push", e.describe()) }
+    reply.status
+}
+
+/// Tells every admin's browser that wants to know. One that can't be told holds nothing up.
+pub fn tell_admins(config: Config) needs { Db, http.Client, std.sys.Clock, std.sys.Stdio } fails { DbFailed } {
+    for row in Db.query("alerts-read", "SELECT endpoint, email FROM auth.request_alerts ORDER BY added_at DESC LIMIT 10", [])?.rows {
+        let endpoint = text_at(row, 0)
+        let .Some(origin) = push_origin(endpoint, is_local(config.base_domain)) else { continue }
+        if !config.is_admin(text_at(row, 1)) { continue }
+        let status: u16 = push_to(config, endpoint, origin) catch {
+            Upstream { stage, why } => {
+                log("error", "alert-$stage", "not told", why)
+                continue
+            },
+        }
+        if status == 404 || status == 410 { forget_device(endpoint)? }
+        else if status >= 300 { log("error", "alert-push", "not told", "$origin answered $status") }
+        else { log("info", "alert-push", "told", origin) }
+    }
+}
+
+priv fn forget_device(endpoint: str) needs { Db } fails { DbFailed } { let _ = Db.query("alerts-drop", "DELETE FROM auth.request_alerts WHERE endpoint = $$1", [t(endpoint)])? }
+
+/// An admin's browser, from the bar in any app, asking to be told or not.
+pub fn set_alerts(config: Config, req: http.Request, app: str) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed } {
+    let .Some(me) = signed_in(config, req, app) else { return http.Response.text(401, "Sign in first.") }
+    if !config.is_admin(me) { return http.Response.text(403, "Only an admin is told.") }
+    let device = std.json.decode<AlertDevice>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That isn't a browser to tell.") }
+    if push_origin(device.endpoint, is_local(config.base_domain)) is .None { return http.Response.text(400, "This browser's notifications aren't supported.") }
+    if !device.on { forget_device(device.endpoint)? }
+    else {
+        let sql = "INSERT INTO auth.request_alerts (endpoint, email) VALUES ($$1, $$2) ON CONFLICT (endpoint) DO UPDATE SET email = EXCLUDED.email"
+        let _ = Db.query("alerts-save", sql, [t(device.endpoint), t(canonical_email(me))])?
+    }
+    http.Response.status(204)
+}

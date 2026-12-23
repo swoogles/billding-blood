@@ -14,7 +14,7 @@ Shared by every app:
 - `cookbook/`: units, amounts and ingredient lines, for Lists and Feasts
 - `web/`: the page around every app (`page.html`, `page.css`, `page.js` and the scripts it uses), and Blood's browser host
   (`web/vendor`). `tools/site.mjs` makes each app's page, manifest and service worker from the same templates.
-- `server/`: `host` and `apps` (which app a hostname is), sign-in (`auth`, `gate`, `providers`, `email_link` with `mail`), who may use what (`access`, `people`, `admin`), `menu` (the bar and the page of apps), `requests` (checking and refusing), `live`, `db`, `log`
+- `server/`: `host` and `apps` (which app a hostname is), sign-in (`auth`, `gate`, `providers`, `email_link` with `mail`), who may use what (`access`, `people`, `admin`, `policies`, `invites`, `asking`, `alerts`), `menu` (the bar and the page of apps), `requests` (checking and refusing), `live`, `db`, `log`
 - `e2e/harness.cjs`: browser tests
 
 One app's own:
@@ -49,8 +49,17 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
   menu. A tap goes through the other app's own sign-in, which lets someone signed in straight past, so there's one sign-in for all of
   them. In a tab, an app opens where it was left.
 - `auth.<domain>` is the page of apps. The bare domain leads there.
-- `auth.<domain>/admin`, for the emails in `AUTH_ADMIN_EMAILS`: who is asking to get in, everyone who has signed in, and a switch for each app and
-  group. It covers both versions, which go by the same `auth` tables. `elsewhere()` in `server/admin.blood` lists the apps only Scala has.
+- `auth.<domain>/admin`, for the emails in `AUTH_ADMIN_EMAILS`, covers both versions, which go by the same `auth` tables
+  (`elsewhere()` in `server/admin.blood` lists the apps only Scala has):
+  - Who gets into each app (`policies`): anyone signed in, or only people in some groups and people let in one by one. A new group is made by
+    naming it there. Until an admin changes it, an app's own rule holds: its `group` in `apps()`, or anyone when that's "".
+  - Inviting people by email before they've come (`invites`). It's the address that's let in, so there's no secret link. They're emailed when mail
+    is set up, and there are buttons to text or email them yourself.
+  - Who is asking to get in, and everyone who has signed in, with a switch for each app and group.
+- Someone an app turns away is sent to `auth.<domain>/ask` to say how they know the owner. Admins see how many are asking on the bar in every app, and
+  "Tell me when someone asks" in its account menu turns on notifications for that phone or computer (`alerts`). An iPhone only allows them in an app
+  that has been added to the Home Screen. Pushes are empty; the words are in `web/sw.js`. The key they're signed with comes from `AUTH_SIGNING_KEY`,
+  so changing that means turning them on again.
 - Emailed links go only to somebody known: an admin, someone with a grant or who has signed in before, or on their way to an open Sayings invite.
 - "Ask Claude about this screen", in an admin's account menu, opens a new Claude Code session on this repository with the screen's address
   in the prompt. A page can't pass a picture along, so the screenshot is attached there.
@@ -64,7 +73,8 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
 Then open http://lines.localhost:8090, http://list.family.localhost:8090, http://sayings.localhost:8090,
 http://feasts.family.localhost:8090 or http://school.family.localhost:8090 and sign in as any email. The `family` ones are
 for people with a grant: set `AUTH_ADMIN_EMAILS` to the email you'll type. Signing in happens at auth.localhost:8090,
-for every app, as in the Scala version. `blood test` runs the tests, and `e2e/all.sh` tries every app in a browser. Run
+for every app, as in the Scala version. `blood test` runs the tests, and `e2e/all.sh` tries every app in a browser. `e2e/both.cjs` runs the Scala apps beside these on one
+database and checks that both let the same people in. Run
 `blood check` too: `blood test` skips drawing code that no test reaches.
 
 `./linux.sh` builds for Linux x86_64, which Fly runs; `./linux.sh aarch64` for ARM. It needs Rust's

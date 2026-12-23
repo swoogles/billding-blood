@@ -1,3 +1,11 @@
+// Someone is asking to be let in. The message is empty, so the words are here (server/alerts.blood).
+self.addEventListener('push', e => e.waitUntil(
+  self.registration.showNotification('Someone is asking to get in', { body: 'See who, and how they know you.', tag: 'asking', icon: '/icon-192.png' })))
+self.addEventListener('notificationclick', e => {
+  e.notification.close()
+  e.waitUntil(self.clients.openWindow('/auth/admin'))
+})
+
 // Opens an app with no signal: keeps the page and its files on the device, all from one build.
 // build.sh fills in the two values. Everything else (the API, signing in) goes to the network.
 const VERSION = 'BUILD', FILES = ['FILES']

@@ -2,11 +2,12 @@
 // the canvas through its buttons. Needs Playwright, at PLAYWRIGHT if it isn't installed here;
 // BROWSER=webkit runs it as Safari would, and SHOTS=<folder> keeps screenshots.
 const pw = require(process.env.PLAYWRIGHT ?? 'playwright'), path = require('path')
-const net = require('net')
+const net = require('net'), http = require('http'), crypto = require('crypto')
 const { spawn, execFileSync } = require('child_process')
 
+const DB = process.env.DB ?? 'billding_blood'
 const nap = ms => new Promise(r => setTimeout(r, ms))
-const sql = q => execFileSync('psql', ['-Atqc', q, 'billding_blood'], { encoding: 'utf8' }).trim()
+const sql = q => execFileSync('psql', ['-Atqc', q, DB], { encoding: 'utf8' }).trim()
 let server, log = '', bad = 0
 
 // A mail server that keeps what it's sent, as { to, text }.
@@ -36,12 +37,28 @@ const post = net.createServer(s => {
   })
 })
 
+// A push service that keeps who sent what: whether their proof holds for the key they name.
+const pushes = []
+const pusher = http.createServer((q, r) => {
+  const [, jwt, key] = /^vapid t=(\S+), k=(\S+)$/.exec(q.headers.authorization ?? '') ?? [], raw = Buffer.from(key ?? '', 'base64url')
+  const [head, claims, signature] = (jwt ?? '').split('.'), number = b => b.toString('base64url')
+  const genuine = raw.length === 65 && crypto.verify('sha256', Buffer.from(`${head}.${claims}`), { dsaEncoding: 'ieee-p1363',
+    key: crypto.createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: number(raw.subarray(1, 33)), y: number(raw.subarray(33)) } }) }, Buffer.from(signature, 'base64url'))
+  let body = ''
+  q.on('data', d => { body += d }).on('end', () => {
+    pushes.push({ path: q.url, method: q.method, key, genuine, body, ttl: q.headers.ttl, claims: JSON.parse(Buffer.from(claims ?? '', 'base64url').toString() || '{}') })
+    r.writeHead(q.url === '/gone' ? 410 : 201).end()
+  })
+})
+const pushAt = path => `http://127.0.0.1:${pusher.address().port}${path}`
+
 async function up() {
+  if (!pusher.listening) await new Promise(r => pusher.listen(0, '127.0.0.1', r))
   if (!post.listening) await new Promise(r => post.listen(0, '127.0.0.1', r))
   log = ''
   server = spawn('./out/billding', {
     cwd: path.join(__dirname, '..'), stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, DATABASE_URL: `postgres://${process.env.USER}@127.0.0.1:5432/billding_blood?sslmode=disable`, AUTH_DEV_LOGIN: 'true', PORT: '8090', AUTH_ADMIN_EMAILS: 'admin@example.com,ana@example.com',
+    env: { ...process.env, DATABASE_URL: `postgres://${process.env.USER}@127.0.0.1:5432/${DB}?sslmode=disable`, AUTH_DEV_LOGIN: 'true', PORT: '8090', AUTH_ADMIN_EMAILS: 'admin@example.com,ana@example.com',
       AUTH_SMTP_HOST: '127.0.0.1', AUTH_SMTP_PORT: String(post.address().port), AUTH_SMTP_USER: 'post@example.com', AUTH_SMTP_PASSWORD: 'secret' },
   })
   for (const s of [server.stdout, server.stderr]) s.on('data', d => { log += d })
@@ -107,7 +124,7 @@ const tap = (p, name) => p.evaluate(n => {
 }, name)
 // Through the bar's account menu.
 const signOut = async p => {
-  if (!await p.isVisible('#account')) await p.click('[aria-label=Account]')
+  if (!await p.isVisible('#account')) await p.click('#apps button')
   await p.click('#account >> text=Sign out')
 }
 const status = p => p.evaluate(() => { const e = document.getElementById('away'); return e.hidden ? '' : e.textContent })
@@ -115,4 +132,4 @@ const shot = (p, name) => process.env.SHOTS ? p.screenshot({ path: `${process.en
 const ready = p => until('service worker ready', () => p.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active))
 const serverErrors = () => log.split('\n').filter(l => /"level":"error"/.test(l))
 
-module.exports = { mail, run, up, down, sql, nap, check, until, tree, tap, signOut, status, shot, ready, serverErrors }
+module.exports = { mail, pushes, pushAt, run, up, down, sql, nap, check, until, tree, tap, signOut, status, shot, ready, serverErrors }

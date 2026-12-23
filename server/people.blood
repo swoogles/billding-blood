@@ -25,6 +25,11 @@ pub struct Asking {
     pub email: str,
     pub app: str,
     pub when: str,
+    /// How they say they know Bill. "" from the Scala apps, which don't ask.
+    pub why: str,
+    /// Their name and login on GitHub, if they've signed in with it.
+    pub name: str,
+    pub github: str,
 }
 
 pub fn remember(who: Identity) needs { Db } fails { DbFailed } {
@@ -40,9 +45,15 @@ pub fn has_signed_in(email: str) -> bool needs { Db } fails { DbFailed } {
     !Db.query("identity-known", "SELECT 1 FROM auth.identities WHERE email = $$1 LIMIT 1", [t(canonical_email(email))])?.rows.is_empty()
 }
 
-pub fn note_request(email: str, app: str) needs { Db } fails { DbFailed } {
-    let sql = "INSERT INTO auth.access_requests (email, app) VALUES ($$1, $$2) ON CONFLICT (email, app) DO UPDATE SET requested_at = now()"
-    let _ = Db.query("request-save", sql, [t(canonical_email(email)), t(app)])?
+/// Keeps what they said, and gives whether they hadn't said anything yet.
+pub fn note_request(email: str, app: str, why: str) -> bool needs { Db } fails { DbFailed } {
+    let sql = """
+        WITH before AS (SELECT reason FROM auth.access_requests WHERE email = $$1 AND app = $$2)
+        INSERT INTO auth.access_requests (email, app, reason) VALUES ($$1, $$2, $$3)
+        ON CONFLICT (email, app) DO UPDATE SET requested_at = now(), reason = EXCLUDED.reason
+        RETURNING coalesce((SELECT reason FROM before), '') = ''
+        """
+    first_of(Db.query("request-save", sql, [t(canonical_email(email)), t(app), t(why)])?) == .Some("t")
 }
 
 pub fn forget_request(email: str, app: str) needs { Db } fails { DbFailed } {
@@ -89,9 +100,14 @@ pub fn people(admins: Vec<str>) -> Vec<Person> needs { Db } fails { DbFailed } {
 }
 
 pub fn asking() -> Vec<Asking> needs { Db } fails { DbFailed } {
+    let sql = """
+        SELECT r.email, r.app, ${ago_sql("r.requested_at")}, r.reason, i.name, i.login FROM auth.access_requests r
+        LEFT JOIN LATERAL (SELECT max(name) AS name, max(login) FILTER (WHERE provider = 'github') AS login FROM auth.identities WHERE email = r.email) i ON true
+        ORDER BY r.requested_at DESC
+        """
     let out: Vec<Asking> = []
-    for row in Db.query("requests", "SELECT email, app, ${ago_sql("requested_at")} FROM auth.access_requests ORDER BY requested_at DESC", [])?.rows {
-        out.push(Asking { email: text_at(row, 0), app: text_at(row, 1), when: text_at(row, 2) })
+    for row in Db.query("requests", sql, [])?.rows {
+        out.push(Asking { email: text_at(row, 0), app: text_at(row, 1), when: text_at(row, 2), why: text_at(row, 3), name: text_at(row, 4), github: text_at(row, 5) })
     }
     out
 }

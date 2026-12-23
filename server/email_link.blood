@@ -69,7 +69,7 @@ pub layer Links.Kept: Links {
 /// Whether to send `email` a link for what they asked for. It must be open to them, and they must be
 /// known: bots put strangers' addresses in forms like this one.
 priv fn may_get_link(config: Config, email: str, ask: Ask) -> bool needs { Db } fails { DbFailed } {
-    if app_called(ask.app) is .Some(app) && !app.group.is_empty() && !may_use(config, email, app.name, app.group)? { return false }
+    if is_app(ask.app) && !gets_in(config, email, ask.app)? { return false }
     config.is_admin(email) || !targets_of(email)?.is_empty() || has_signed_in(email)? || welcomes(ask.app, ask.back)?
 }
 

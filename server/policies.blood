@@ -1,0 +1,81 @@
+/// The admin's pages for who gets into each app: anyone signed in, some groups, or only people let in
+/// one by one. Both versions go by it.
+namespace billding
+
+/// Every group there is: the family, and any named in a rule or held by someone.
+pub fn groups_known(chosen: Vec<(str, Policy)>) -> Vec<str> needs { Db } fails { DbFailed } {
+    let out: Vec<str> = ["family"]
+    for (_, p) in chosen { for g in p.groups { if !out.contains(g) { out.push(g.clone()) } } }
+    for row in Db.query("groups", "SELECT DISTINCT substr(target, 7) FROM auth.grants WHERE target LIKE 'group:%' ORDER BY 1", [])?.rows {
+        let g = text_at(row, 0)
+        if !out.contains(g) { out.push(g) }
+    }
+    out
+}
+
+/// A group's name as it's kept, from what someone typed: "Book Club!" is "book-club".
+pub fn group_named(typed: str) -> str {
+    let out: str = ""
+    for c in std.text.ascii_lower_str(typed.trim()).chars() {
+        if c >= 97 && c <= 122 || c >= 48 && c <= 57 { out.push_char(c) }
+        else if !out.is_empty() && !out.ends_with("-") { out.push("-") }
+    }
+    if out.ends_with("-") { out = out[0..out.len() - 1].clone() }
+    cut_to(out, 40)
+}
+
+/// A card for each app with its rule.
+pub fn policy_cards(chosen: Vec<(str, Policy)>) -> str {
+    let out: str = ""
+    for g in grantables() { out.push("<a class='card' href='/admin/apps/${g.name}'><b>${escaped(g.title)}</b><small>${escaped(policy_among(chosen, g.name).in_words())}</small></a>") }
+    out
+}
+
+pub fn policy_page(config: Config, req: http.Request, name: str) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed } {
+    let admin = match admin_in(config, req) { .Ok(a) => a, .Err(answer) => return answer }
+    let strip = app_strip(config, admin)?
+    let .Some(app) = grantable(name) else { return page_of(404, "Not found", strip, "<h1>Not found</h1><a class='go' href='/admin'>Who can use what</a>") }
+    let chosen = chosen_policies()?
+    let p = policy_among(chosen, name)
+    let shown = config.shown(admin)
+    let content: str = "<p><a href='/admin'>Who can use what</a></p><h1>Who gets into ${escaped(app.title)}</h1>"
+    content.push("<form method='post' action='/admin/apps/$name'><input type='hidden' name='shown' value='$shown'>")
+    // An app made for a group shows everyone the same things.
+    let risk = if app.anyone { "Anyone with a Google or GitHub account" } else { "Anyone with a Google or GitHub account could see and change what's in it" }
+    content.push("<label class='choice'><input type='radio' name='who' value='anyone'${if p.anyone { " checked" } else { "" }}><span>Anyone signed in<small>$risk</small></span></label>")
+    content.push("<label class='choice'><input type='radio' name='who' value='some'${if p.anyone { "" } else { " checked" }}><span>Only people you let in<small>One by one, and everyone in the groups ticked here</small></span></label><fieldset><legend>Groups</legend>")
+    for g in groups_known(chosen)? {
+        content.push("<label class='choice'><input type='checkbox' name='group' value='$g'${if p.groups.contains(g) { " checked" } else { "" }}><span>${escaped(group_label(g))}</span></label>")
+    }
+    content.push("<label>A new group<input name='new' maxlength='40' placeholder='Friends'></label></fieldset><button>Save</button></form>")
+    if p.chosen {
+        content.push("<form method='post' action='/admin/apps/$name'><input type='hidden' name='shown' value='$shown'><input type='hidden' name='who' value='own'><button class='plain'>Back to how it was made: ${escaped(own_policy(name).in_words())}</button></form>")
+    }
+    if name == "sayings" { content.push("<p>Without “anyone signed in”, someone with a Sayings invite also has to be let in here.</p>") }
+    let given: str = ""
+    for row in Db.query("policy-people", "SELECT email FROM auth.grants WHERE target = $$1 ORDER BY email", [t("app:$name")])?.rows {
+        let email = text_at(row, 0)
+        given.push("<a class='card' href='/admin/people/${person_id(email)}'>${escaped(email)}</a>")
+    }
+    if !given.is_empty() { content.push("<h2>Let in one by one</h2>$given") }
+    page_of(200, "Who gets into ${app.title}", strip, content)
+}
+
+pub fn change_policy(config: Config, req: http.Request, name: str) -> http.Response needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed } {
+    let admin = match admin_in(config, req) { .Ok(a) => a, .Err(answer) => return answer }
+    if grantable(name) is .None { return http.Response.status(404) }
+    let .Some(form) = sent_by(config, req, admin) else { return policy_page(config, req, name)? }
+    let who = asked(form, "who")
+    if who == "own" { drop_policy(name)? }
+    else if who == "anyone" || who == "some" {
+        let groups: Vec<str> = []
+        for (key, value) in form {
+            if key != "group" && key != "new" { continue }
+            let g = group_named(value)
+            if !g.is_empty() && !groups.contains(g) { groups.push(g) }
+        }
+        choose_policy(name, Policy { anyone: who == "anyone", groups }, admin)?
+    } else { return policy_page(config, req, name)? }
+    log("info", "admin", "policy for $name", who)
+    see("/admin/apps/$name")
+}
