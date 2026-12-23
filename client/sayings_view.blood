@@ -1,0 +1,226 @@
+/// What's on Sayings' screens, made of the parts in kit.
+namespace client
+
+priv fn say_button(key: str, label: str, msg: SayMsg, kind: kit.Kind) -> kit.Button<Msg> {
+    kit.Button { key: key.clone(), label: label.clone(), msg: .Sayings(msg), kind }
+}
+
+priv fn say_press(key: str, label: str, msg: SayMsg, kind: kit.Kind) -> kit.Row<Msg> { .Press(say_button(key, label, msg, kind)) }
+
+priv fn Model.say_note(m: Model, mut rows: Vec<kit.Row<Msg>>, text: str) { for r in m.page.note_rows<Msg>(text) { rows.push(r.clone()) } }
+
+/// What to say when passing on a link.
+priv fn link_words(kind: str, family: str) -> str {
+    if kind == "join" { "Join $family on Sayings." }
+    else if kind == "share" { "$family would like to share their kids' sayings with your family." }
+    else { "Start your family's own Sayings: a place to write down the funny and sweet things your kids say." }
+}
+
+/// "Dec 11, 2026, 5:30 PM · Morgan, 2 years, 4 months old"
+priv fn when_said(m: Model, s: sayings.Saying) -> str {
+    let from = if s.from is .Some(f) { "From ${f.name}" } else { "" }
+    let who = if s.kid is .Some(k) { k.name.clone() } else { "" }
+    let .Some(at) = m.page.local(s.createdAt) else { return txt.dotted([from, "Just now", who]) }
+    if s.kid is .Some(k) && k.birthDate is .Some(b) && (try std.time.parse_date(b)).ok() is .Some(born) { who = "$who, ${txt.age(born, at.date)}" }
+    txt.dotted([from, txt.day_and_time(at), who])
+}
+
+/// Puts a card for `s` on the screen.
+priv fn add_card(mut m: Model, mut rows: Vec<kit.Row<Msg>>, s: sayings.Saying) {
+    let i = m.sayings.shown.len()
+    m.sayings.shown.push(s.clone())
+    let buttons: Vec<kit.Button<Msg>> = []
+    if !s.photos.is_empty() { buttons.push(say_button("photos", txt.counted(s.photos.len(), "photo"), .Photos(i), .Plain)) }
+    if s.mine { buttons.push(say_button("delete", "Delete", .Delete(i), .Quiet)) }
+    rows.push(m.page.card_row(when_said(m, s), s.text, if s.authorName.is_empty() { "" } else { "written by ${s.authorName}" }, buttons))
+}
+
+priv fn home_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title(m.sayings.view.title()), say_press("write", if m.sayings.draft.is_empty() { "Write one down" } else { "Try again" }, .Write, .Primary)]
+    if m.sayings.view.find(m.sayings.saved) is .Some(s) {
+        rows.push(.Heading("Saved"))
+        add_card(mut m, mut rows, s)
+    }
+    rows.push(.Heading("From the archive"))
+    if m.sayings.view.find(m.sayings.picked) is .Some(s) {
+        add_card(mut m, mut rows, s)
+        if m.sayings.view.entries.len() > 1 { rows.push(say_press("another", "Another", .Another, .Plain)) }
+    } else { rows.push(.Note(if m.sayings.view.entries.is_empty() { "Nothing written down yet." } else { "That's the only one so far." })) }
+    rows.push(.Gap)
+    let own = m.sayings.view.search("", "").len()
+    rows.push(kit.pick(if own < 2 { "See all the sayings" } else { "See all $own sayings" }, .Sayings(.All)))
+    rows.push(kit.pick("Family, kids and sharing", .Sayings(.Settings)))
+    rows
+}
+
+/// Every saying of this family, or of `from`, that the search finds.
+priv fn found_rows(mut m: Model, from: str) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    let found = m.sayings.view.search(from, m.page.typed)
+    if !m.page.typed.trim().is_empty() || found.is_empty() { rows.push(.Note("${found.len()} of ${m.sayings.view.search(from, "").len()}")) }
+    for s in found { add_card(mut m, mut rows, s) }
+    rows
+}
+
+priv fn settings_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let v = m.sayings.view
+    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    if m.sayings.fresh is .Some(i) {
+        rows.push(.Heading("Your link"))
+        m.say_note(mut rows, "${link_words(i.kind, v.family_name())} It works once, for the next 14 days.")
+        rows.push(.Line { text: i.url.clone(), buttons: [say_button("pass-on", "Share", .PassOn, .Primary)] })
+    }
+    if v.families.len() > 1 {
+        rows.push(.Heading("Your families"))
+        for i in 0..v.families.len() {
+            rows.push(.Pick { label: v.families[i].name.clone(), after: "", detail: "", chosen: v.families[i].id == v.family, msg: .Sayings(.Family(i)), beside: .None })
+        }
+    }
+    rows.push(.Heading("Family"))
+    rows.push(kit.pick(v.family_name(), .Sayings(.RenameFamily)))
+    rows.push(.Heading("Kids"))
+    for i in 0..v.kids.len() {
+        let born = if v.kids[i].birthDate is .Some(b) && (try std.time.parse_date(b)).ok() is .Some(d) { "Born ${txt.day(d)}" } else { "" }
+        rows.push(.Pick { label: v.kids[i].name.clone(), after: "", detail: born, chosen: false, msg: .Sayings(.Kid(i)), beside: .None })
+    }
+    rows.push(say_press("add-kid", "Add a kid", .AddKid, .Plain))
+    rows.push(.Heading("People"))
+    for i in 0..v.members.len() {
+        let who = v.members[i]
+        rows.push(.Line { text: "${who.email}${if who.me { " (you)" } else { "" }}", buttons: [say_button("remove", if who.me { "Leave" } else { "Remove" }, .RemoveMember(i), .Quiet)] })
+    }
+    rows.push(say_press("join", "Invite someone to the family", .InviteJoin, .Plain))
+    rows.push(.Heading("Sharing"))
+    if v.seeing.is_empty() { m.say_note(mut rows, "No other families share with you yet.") }
+    else { m.say_note(mut rows, "Their sayings come up from the archive, and you can read their list.") }
+    for i in 0..v.seeing.len() {
+        rows.push(.Pick { label: v.seeing[i].name.clone(), after: "  (${v.seeing[i].count})", detail: "", chosen: false, msg: .Sayings(.Theirs(i)), beside: .Some(say_button("stop", "Stop", .StopSeeing(i), .Quiet)) })
+    }
+    if !v.sharing.is_empty() { rows.push(.Note("You share your sayings with:")) }
+    for i in 0..v.sharing.len() { rows.push(.Line { text: v.sharing[i].name.clone(), buttons: [say_button("stop", "Stop sharing", .StopSharing(i), .Quiet)] }) }
+    rows.push(say_press("share", "Share ours with another family", .InviteShare, .Plain))
+    m.say_note(mut rows, "Their photos and yours stay private either way.")
+    if !v.invites.is_empty() { rows.push(.Heading("Unused links")) }
+    for i in 0..v.invites.len() {
+        let kind = v.invites[i].kind
+        let until = if m.page.local(v.invites[i].expiresAt) is .Some(d) { "until ${txt.day(d.date)}" } else { "" }
+        let what = if kind == "join" { "Join the family" } else if kind == "share" { "See our sayings" } else { "Start a family" }
+        rows.push(.Line { text: txt.dotted([what, until]), buttons: [say_button("cancel", "Cancel", .CancelInvite(i), .Quiet)] })
+    }
+    rows.push(.Heading("Friends"))
+    m.say_note(mut rows, "Sayings is invite-only. Send a friend a link to start their own family's.")
+    rows.push(say_press("friend", "Invite a friend", .InviteFriend, .Plain))
+    if v.canStart { rows.push(say_press("another-family", "Start another family", .NewFamily, .Plain)) }
+    rows.push(.Gap)
+    rows.push(m.page.account_row(.Page(.SignOut)))
+    rows
+}
+
+/// Signed in, but in no family yet.
+priv fn welcome_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Sayings")]
+    m.say_note(mut rows, "A place to write down the funny and sweet things your kids say, and read them back years later.")
+    rows.push(.Gap)
+    if m.sayings.view.canStart { rows.push(say_press("start", "Start your family's sayings", .NewFamily, .Primary)) }
+    else { m.say_note(mut rows, "Sayings is invite-only. Ask someone in your family for a link to join, or a friend for a link to start your own.") }
+    rows.push(m.page.account_row(.Page(.SignOut)))
+    rows
+}
+
+/// What a link someone opened offers.
+priv fn invite_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Sayings")]
+    let home = kit.pick("Go to Sayings", Msg.Sayings(.Home))
+    let .Some(i) = m.sayings.invite else {
+        rows.push(if m.page.trouble.is_empty() { .Note("Loading…") } else { home })
+        return rows
+    }
+    let family = i.familyName
+    let mine = m.sayings.view.families
+    if i.status != "ok" {
+        m.say_note(mut rows, if i.status == "used" { "That invite link has already been used. Ask for a new one." }
+            else if i.status == "expired" { "That invite link has expired. Ask for a new one." }
+            else { "That invite link isn't valid. Check you have the whole link." })
+    } else if i.kind == "join" && i.alreadyMember { m.say_note(mut rows, "You're already in $family.") }
+    else if i.kind == "join" {
+        m.say_note(mut rows, "You've been invited to join $family: a place to write down the funny and sweet things the kids say.")
+        rows.push(say_press("accept", "Join $family", .Accept, .Primary))
+    } else if i.kind == "share" && mine.is_empty() {
+        m.say_note(mut rows, "$family would like to share their kids' sayings with your family, but you don't have a family here yet. Ask whoever sent this for a link to start one.")
+    } else if i.kind == "share" {
+        m.say_note(mut rows, "$family would like to share their kids' sayings with your family. If you include them, theirs come up from your archive, and you can read their list. Yours stay private unless you share them too.")
+        if mine.len() > 1 {
+            rows.push(.Heading("Include them in"))
+            for f in 0..mine.len() {
+                rows.push(.Pick { label: mine[f].name.clone(), after: "", detail: "", chosen: mine[f].id == m.into_family(), msg: .Sayings(.Into(f)), beside: .None })
+            }
+        }
+        rows.push(say_press("accept", "Include $family's sayings", .Accept, .Primary))
+    } else {
+        m.say_note(mut rows, "$family invited you to start your own family's Sayings: a place to write down the funny and sweet things your kids say.")
+        rows.push(say_press("start", "Start your family's sayings", .NewFamily, .Primary))
+    }
+    rows.push(.Gap)
+    rows.push(home)
+    rows
+}
+
+priv fn photo_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    if m.sayings.view.find(m.sayings.place.of) is .Some(s) {
+        m.say_note(mut rows, s.text)
+        for i in 0..s.photos.len() { rows.push(kit.pick("Photo ${i + 1}", .Sayings(.Photo(i)))) }
+    }
+    rows
+}
+
+/// Whether there's a family on screen, and which part of it.
+priv fn Model.say_screen(m: Model) -> str {
+    if m.sayings.stage != .Ready || m.sayings.view.families.is_empty() || !m.sayings.place.invite.is_empty() { "" } else { m.sayings.place.screen.clone() }
+}
+
+pub fn Model.lay_out_sayings(mut m: Model) {
+    let screen = m.say_screen()
+    m.page.show_bar(if screen == "all" || screen == "theirs" { .Search } else { .Hidden }, "Search the sayings", "Search")
+    m.sayings.shown = []
+    let rows: Vec<kit.Row<Msg>> = match m.sayings.stage {
+        .SignedOut => m.page.signed_out_rows("Sayings", if m.sayings.place.invite.is_empty() { "Sign in to see your family's sayings." } else { "You've been sent a link. Sign in to open it, with whatever account you like." }, .Page(.SignIn)),
+        .Failed => m.page.refused_rows("Sayings", .Page(.SignOut)),
+        .Loading => [.Gap, .Note("Loading…")],
+        .Ready => {
+            if !m.sayings.place.invite.is_empty() { invite_rows(m) }
+            else if m.sayings.view.families.is_empty() { welcome_rows(m) }
+            else if screen == "all" { found_rows(mut m, "") }
+            else if screen == "theirs" { let from = m.sayings.place.of.clone(); found_rows(mut m, from) }
+            else if screen == "settings" { settings_rows(m) }
+            else if screen == "photos" { photo_rows(m) }
+            else { home_rows(mut m) }
+        },
+    }
+    rows.push(.Gap)
+    let heights: Vec<f32> = []
+    for r in rows { heights.push(r.height()) }
+    m.sayings.rows = move rows
+    m.place(heights)
+}
+
+pub fn Model.sayings_header_height(m: Model) -> f32 { if m.say_screen().is_empty() { 0.0 } else { kit.HEADER } }
+
+priv fn sayings_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    let screen = m.say_screen()
+    if screen.is_empty() { return }
+    let title = if screen == "all" { m.sayings.view.title() } else if screen == "settings" { "Family" } else if screen == "photos" { "Photos" } else {
+        let name: str = "Their sayings"
+        for f in m.sayings.view.seeing { if f.id == m.sayings.place.of { name = "From ${f.name}" } }
+        name
+    }
+    let back = if screen == "theirs" { say_button("back", "Family", .Settings, .Plain) } else { say_button("back", "Sayings", .Home, .Plain) }
+    m.page.header(mut v, look, back, title, .None)
+}
+
+/// Only trouble goes at the bottom.
+priv fn no_band() -> Option<kit.Band<Msg>> { .None }
+
+pub fn Model.sayings_footer_height(m: Model) -> f32 { if m.sayings.stage != .Ready { 0.0 } else { m.page.band_height(no_band()) } }
+
+priv fn sayings_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) { if m.sayings.stage == .Ready { m.page.band(mut v, look, no_band()) } }

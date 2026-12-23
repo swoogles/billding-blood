@@ -1,0 +1,224 @@
+/// Families and their sayings in the database: the same `sayings` tables the Scala app uses and
+/// migrates, read and written the same way, so both can run at once.
+namespace billding
+
+priv fn say(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult needs { Db } fails { DbFailed } { Db.query("sayings-$stage", sql, params)? }
+
+pub fn in_family(family: str, me: str) -> bool needs { Db } fails { DbFailed } {
+    !say("is-member", "SELECT 1 FROM sayings.members WHERE family_id = $$1::uuid AND email = $$2", [t(family), t(me)])?.rows.is_empty()
+}
+
+priv const FAMILIES: str = "SELECT f.id::text, f.name, (SELECT count(*) FROM sayings.entries e WHERE e.family_id = f.id) FROM sayings.families f"
+
+priv fn refs(stage: str, rest: str, who: str) -> Vec<sayings.Ref> needs { Db } fails { DbFailed } {
+    let out: Vec<sayings.Ref> = []
+    for row in say(stage, "$FAMILIES $rest", [t(who)])?.rows { out.push(sayings.Ref { id: text_at(row, 0), name: text_at(row, 1), count: number_at(row, 2) }) }
+    out
+}
+
+priv fn families_of(me: str) -> Vec<sayings.Ref> needs { Db } fails { DbFailed } {
+    refs("families", "JOIN sayings.members m ON m.family_id = f.id WHERE m.email = $$1 ORDER BY m.joined_at, f.name", me)?
+}
+
+/// Everything they see in `family`, or in their first one if they aren't in it.
+pub fn Asker.see(a: Asker, family: str) -> sayings.View needs { Db, std.sys.Stdio } fails { DbFailed } {
+    let mine = families_of(a.me)?
+    if mine.is_empty() && a.granted {
+        // The family group belongs in the family from before there were families.
+        if first_of(say("founding", "SELECT id::text FROM sayings.families WHERE founding", [])?) is .Some(f) {
+            join_family(f, a.me)?
+            log("info", "sayings-join", "joined the founding family", a.me)
+            mine = families_of(a.me)?
+        }
+    }
+    if mine.is_empty() { return sayings.View { canStart: a.granted } }
+    let id = mine[0].id.clone()
+    for f in mine { if f.id == family { id = f.id.clone() } }
+    sayings.View {
+        families: mine, canStart: a.granted, family: id,
+        kids: kids_of(id)?, entries: entries_of(id, a.me)?, members: members_of(id, a.me)?, invites: a.invites_of(id)?,
+        seeing: refs("seeing", "JOIN sayings.shares s ON s.from_family = f.id WHERE s.to_family = $$1::uuid ORDER BY f.name", id)?,
+        sharing: refs("sharing", "JOIN sayings.shares s ON s.to_family = f.id WHERE s.from_family = $$1::uuid ORDER BY f.name", id)?,
+    }
+}
+
+priv fn kids_of(family: str) -> Vec<sayings.Kid> needs { Db } fails { DbFailed } {
+    let out: Vec<sayings.Kid> = []
+    let sql = "SELECT id::text, name, birth_date::text FROM sayings.children WHERE family_id = $$1::uuid ORDER BY birth_date NULLS LAST, created_at"
+    for row in say("kids", sql, [t(family)])?.rows { out.push(sayings.Kid { id: text_at(row, 0), name: text_at(row, 1), birthDate: opt_at(row, 2) }) }
+    out
+}
+
+/// This family's sayings and those shared with it, newest first.
+priv fn entries_of(family: str, me: str) -> Vec<sayings.Saying> needs { Db } fails { DbFailed } {
+    let out: Vec<sayings.Saying> = []
+    let found = say("entries", """
+        SELECT e.id::text, e.text, e.author_name, to_json(e.created_at)#>>'{}', (lower(e.author_email) = $$2)::int,
+          (SELECT string_agg(p.id::text, ',' ORDER BY p.created_at, p.id) FROM sayings.photos p WHERE p.entry_id = e.id),
+          c.id::text, c.name, c.birth_date::text, f.id::text, f.name
+        FROM sayings.entries e JOIN sayings.families f ON f.id = e.family_id LEFT JOIN sayings.children c ON c.id = e.child_id
+        WHERE e.family_id = $$1::uuid OR e.family_id IN (SELECT from_family FROM sayings.shares WHERE to_family = $$1::uuid)
+        ORDER BY e.created_at DESC, e.id
+        """, [t(family), t(me)])?
+    for row in found.rows {
+        let own = text_at(row, 9) == family
+        out.push(sayings.Saying {
+            id: text_at(row, 0), text: text_at(row, 1), authorName: text_at(row, 2), createdAt: text_at(row, 3), mine: own && number_at(row, 4) == 1,
+            photos: if own && row[5] is .Some(_) { text_at(row, 5).split(",") } else { [] },
+            kid: if row[6] is .Some(_) { .Some(sayings.Kid { id: text_at(row, 6), name: text_at(row, 7), birthDate: opt_at(row, 8) }) } else { .None },
+            from: if own { .None } else { .Some(sayings.Ref { id: text_at(row, 9), name: text_at(row, 10) }) },
+        })
+    }
+    out
+}
+
+priv fn members_of(family: str, me: str) -> Vec<sayings.Member> needs { Db } fails { DbFailed } {
+    let out: Vec<sayings.Member> = []
+    for row in say("members", "SELECT email FROM sayings.members WHERE family_id = $$1::uuid ORDER BY joined_at", [t(family)])?.rows {
+        out.push(sayings.Member { email: text_at(row, 0), me: text_at(row, 0) == me })
+    }
+    out
+}
+
+/// Links it has made that nobody has used yet.
+priv fn Asker.invites_of(a: Asker, family: str) -> Vec<sayings.Invite> needs { Db } fails { DbFailed } {
+    let out: Vec<sayings.Invite> = []
+    let sql = """
+        SELECT token, kind, to_json(expires_at)#>>'{}' FROM sayings.invites
+        WHERE family_id = $$1::uuid AND used_at IS NULL AND expires_at > now() ORDER BY created_at DESC
+        """
+    for row in say("invites", sql, [t(family)])?.rows {
+        let token = text_at(row, 0)
+        out.push(sayings.Invite { url: "${site_url(a.config, "sayings")}/invite/$token", token, kind: text_at(row, 1), expiresAt: text_at(row, 2) })
+    }
+    out
+}
+
+pub fn is_future(date: str) -> bool needs { Db } fails { DbFailed } {
+    first_of(say("birthday", "SELECT ($$1::date > current_date + 1)::int", [t(date)])?) == .Some("1")
+}
+
+priv fn born(k: sayings.NewKid) -> pg.Param { if k.birthDate.is_empty() { pg.Param.null() } else { t(k.birthDate) } }
+
+/// Run it as part of a transaction.
+pub fn start_family(f: sayings.NewFamily, me: str) -> str needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let id = fresh_id("sayings-start")?
+    let _ = say("start", "INSERT INTO sayings.families (id, name, created_by) VALUES ($$1::uuid, $$2, $$3)", [t(id), t(f.name), t(me)])?
+    join_family(id, me)?
+    for k in f.kids { add_kid(id, k)? }
+    id
+}
+
+pub fn join_family(family: str, me: str) needs { Db } fails { DbFailed } {
+    let _ = say("join", "INSERT INTO sayings.members (family_id, email) VALUES ($$1::uuid, $$2) ON CONFLICT DO NOTHING", [t(family), t(me)])?
+}
+
+pub fn rename_family(family: str, name: str) needs { Db } fails { DbFailed } {
+    let _ = say("rename", "UPDATE sayings.families SET name = $$2 WHERE id = $$1::uuid", [t(family), t(name)])?
+}
+
+pub fn add_kid(family: str, k: sayings.NewKid) needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let id = fresh_id("sayings-kid")?
+    let _ = say("add-kid", "INSERT INTO sayings.children (id, family_id, name, birth_date) VALUES ($$1::uuid, $$2::uuid, $$3, $$4::date)", [t(id), t(family), t(k.name), born(k)])?
+}
+
+pub fn edit_kid(family: str, kid: str, k: sayings.NewKid) needs { Db } fails { DbFailed, Refusal } {
+    let sql = "UPDATE sayings.children SET name = $$3, birth_date = $$4::date WHERE id = $$2::uuid AND family_id = $$1::uuid RETURNING 1"
+    if say("edit-kid", sql, [t(family), t(kid), t(k.name), born(k)])?.rows.is_empty() { fail no_such("kid") }
+}
+
+/// Their sayings stay, without a name.
+pub fn remove_kid(family: str, kid: str) needs { Db } fails { DbFailed } {
+    let _ = say("remove-kid", "DELETE FROM sayings.children WHERE id = $$2::uuid AND family_id = $$1::uuid", [t(family), t(kid)])?
+}
+
+/// A family always has someone in it who can manage it.
+pub fn remove_family_member(family: str, who: str) needs { Db } fails { DbFailed, Refusal } {
+    all_or_nothing("sayings-remove-member", || {
+        // Locked, so two people can't remove each other at once.
+        let all = say("lock-members", "SELECT email FROM sayings.members WHERE family_id = $$1::uuid FOR UPDATE", [t(family)])?
+        if all.rows.len() < 2 { fail Refusal { status: 409, why: "A family needs at least one member." } }
+        let _ = say("remove-member", "DELETE FROM sayings.members WHERE family_id = $$1::uuid AND email = $$2", [t(family), t(who)])?
+    })?
+}
+
+/// An invite link, good for 14 days.
+pub fn make_invite(family: str, kind: str, me: str) -> str needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let token = fresh_id("sayings-invite")?
+    let sql = "INSERT INTO sayings.invites (token, kind, family_id, created_by, expires_at) VALUES ($$1, $$2, $$3::uuid, $$4, now() + interval '14 days')"
+    let _ = say("invite", sql, [t(token), t(kind), t(family), t(me)])?
+    token
+}
+
+pub fn cancel_invite(family: str, token: str) needs { Db } fails { DbFailed } {
+    let _ = say("cancel-invite", "DELETE FROM sayings.invites WHERE token = $$2 AND family_id = $$1::uuid AND used_at IS NULL", [t(family), t(token)])?
+}
+
+/// What a link is for and the family it's from.
+pub fn find_invite(token: str) -> Option<(str, str)> needs { Db } fails { DbFailed } {
+    let found = say("find-invite", "SELECT kind, family_id::text FROM sayings.invites WHERE token = $$1", [t(token)])?
+    if found.rows.is_empty() { .None } else { .Some((text_at(found.rows[0], 0), text_at(found.rows[0], 1))) }
+}
+
+pub fn invite_info(token: str, me: str) -> sayings.InviteInfo needs { Db } fails { DbFailed } {
+    let found = say("invite-info", """
+        SELECT i.kind, f.name, CASE WHEN i.used_at IS NOT NULL THEN 'used' WHEN i.expires_at <= now() THEN 'expired' ELSE 'ok' END,
+          (i.kind = 'join' AND EXISTS (SELECT 1 FROM sayings.members m WHERE m.family_id = i.family_id AND m.email = $$2))::int
+        FROM sayings.invites i JOIN sayings.families f ON f.id = i.family_id WHERE i.token = $$1
+        """, [t(token), t(me)])?
+    if found.rows.is_empty() { return sayings.InviteInfo { status: "missing" } }
+    let row = found.rows[0]
+    sayings.InviteInfo { kind: text_at(row, 0), familyName: text_at(row, 1), status: text_at(row, 2), alreadyMember: number_at(row, 3) == 1 }
+}
+
+/// Marks a link used, once.
+pub fn spend_invite(token: str, me: str) needs { Db } fails { DbFailed, Refusal } {
+    let sql = "UPDATE sayings.invites SET used_by = $$2, used_at = now() WHERE token = $$1 AND used_at IS NULL AND expires_at > now() RETURNING 1"
+    if say("use-invite", sql, [t(token), t(me)])?.rows.is_empty() {
+        fail Refusal { status: 410, why: "That invite link has already been used or has expired. Ask for a new one." }
+    }
+}
+
+pub fn add_share(from: str, to: str, me: str) needs { Db } fails { DbFailed } {
+    let _ = say("share", "INSERT INTO sayings.shares (from_family, to_family, accepted_by) VALUES ($$1::uuid, $$2::uuid, $$3) ON CONFLICT DO NOTHING", [t(from), t(to), t(me)])?
+}
+
+pub fn stop_share(from: str, to: str) needs { Db } fails { DbFailed } {
+    let _ = say("stop-share", "DELETE FROM sayings.shares WHERE from_family = $$1::uuid AND to_family = $$2::uuid", [t(from), t(to)])?
+}
+
+/// Sending it twice saves it once. `at` is when it was written, for one that waited for a signal. With
+/// one kid in the family, it's theirs.
+pub fn add_saying(family: str, s: sayings.NewSaying, me: str, at: Option<str>) needs { Db } fails { DbFailed } {
+    let _ = say("add", """
+        INSERT INTO sayings.entries (id, family_id, child_id, text, author_email, author_name, created_at)
+        SELECT $$1::uuid, $$2::uuid,
+          (SELECT c.id FROM sayings.children c WHERE c.family_id = $$2::uuid
+             AND (c.id::text = $$3 OR (SELECT count(*) FROM sayings.children x WHERE x.family_id = $$2::uuid) = 1)),
+          $$4, $$5, $$6, least(now(), greatest(coalesce($$7::timestamptz, now()), now() - interval '60 days'))
+        ON CONFLICT (id) DO NOTHING
+        """, [t(s.id), t(family), t(s.kidId), t(s.text), t(me), t(s.authorName), maybe(at)])?
+}
+
+/// Only whoever wrote it can, and not while it has photos: their files are the Scala app's to delete.
+/// One that's already gone is fine, so sending this twice is harmless.
+pub fn remove_saying(family: str, id: str, me: str) needs { Db } fails { DbFailed, Refusal } {
+    let found = say("find", """
+        SELECT (lower(author_email) = $$3)::int, (SELECT count(*) FROM sayings.photos p WHERE p.entry_id = e.id)
+        FROM sayings.entries e WHERE id = $$1::uuid AND family_id = $$2::uuid
+        """, [t(id), t(family), t(me)])?
+    if found.rows.is_empty() { return }
+    if number_at(found.rows[0], 0) != 1 { fail Refusal { status: 403, why: "Only whoever wrote it can delete it." } }
+    if number_at(found.rows[0], 1) > 0 { fail Refusal { status: 409, why: "It has photos, so delete it in the original Sayings app." } }
+    let _ = say("remove", """
+        DELETE FROM sayings.entries e WHERE id = $$1::uuid AND NOT EXISTS (SELECT 1 FROM sayings.photos p WHERE p.entry_id = e.id)
+        """, [t(id)])?
+}
+
+pub fn may_see_photo(id: str, me: str) -> bool needs { Db } fails { DbFailed } {
+    let sql = """
+        SELECT 1 FROM sayings.photos p JOIN sayings.entries e ON e.id = p.entry_id JOIN sayings.members m ON m.family_id = e.family_id
+        WHERE p.id = $$1::uuid AND m.email = $$2
+        """
+    !say("photo", sql, [t(id), t(me)])?.rows.is_empty()
+}

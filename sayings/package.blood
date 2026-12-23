@@ -1,0 +1,6 @@
+/// Sayings: the things kids say, written down by their families, and what the server and browser send each other.
+Package {
+    name: "sayings"
+    deps: [Dep { name: "txt" }]
+    caps: []
+}

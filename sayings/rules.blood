@@ -1,0 +1,58 @@
+/// How families and their sayings are named, found and changed on the page.
+namespace sayings
+
+pub fn View.family_name(v: View) -> str {
+    for f in v.families { if f.id == v.family { return f.name.clone() } }
+    ""
+}
+
+/// "Morgan's sayings", "Morgan & Ellie's sayings", or the family's name for more kids or none.
+pub fn View.title(v: View) -> str {
+    if v.kids.len() == 1 { "${v.kids[0].name}'s sayings" }
+    else if v.kids.len() == 2 { "${v.kids[0].name} & ${v.kids[1].name}'s sayings" }
+    else { v.family_name() }
+}
+
+pub fn View.find(v: View, id: str) -> Option<Saying> {
+    for s in v.entries { if s.id == id { return .Some(s.clone()) } }
+    .None
+}
+
+/// The sayings of the reader's own family, or of the family `from`, that `query` finds.
+pub fn View.search(v: View, from: str, query: str) -> Vec<Saying> {
+    let out: Vec<Saying> = []
+    for s in v.entries {
+        let whose = if s.from is .Some(f) { f.id.clone() } else { "" }
+        let kid = if s.kid is .Some(k) { k.name.clone() } else { "" }
+        if whose == from && txt.finds(query, [s.text.clone(), s.authorName.clone(), kid]) { out.push(s.clone()) }
+    }
+    out
+}
+
+/// Who `kidId` is, or the only one there is.
+pub fn View.kid(v: View, id: str) -> Option<Kid> {
+    for k in v.kids { if k.id == id || v.kids.len() == 1 { return .Some(k.clone()) } }
+    .None
+}
+
+priv fn View.recount(mut v: View, more: bool) {
+    for i in 0..v.families.len() {
+        if v.families[i].id != v.family { continue }
+        if more { v.families[i].count += 1 } else if v.families[i].count > 0 { v.families[i].count -= 1 }
+    }
+}
+
+/// Shows a saying as written, before the server has it.
+pub fn View.add_here(mut v: View, n: NewSaying) {
+    let kid = v.kid(n.kidId)
+    let all: Vec<Saying> = [Saying { id: n.id.clone(), text: n.text.trim(), authorName: n.authorName.clone(), mine: true, kid }]
+    for s in v.entries { all.push(s.clone()) }
+    v.entries = move all
+    v.recount(true)
+}
+
+pub fn View.remove_here(mut v: View, id: str) {
+    if v.find(id) is .None { return }
+    v.entries = v.entries.filter(|s: Saying| -> bool { s.id != id })
+    v.recount(false)
+}

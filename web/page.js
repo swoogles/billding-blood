@@ -189,6 +189,16 @@ const ops = {
   form: r => form.ask(JSON.parse(r.body)),
   listen: r => live.to(r.path),
   news: r => say(r.body),
+  words(r) {
+    const { words, trouble } = JSON.parse(r.body), tags = { title: 'h1', heading: 'h2' }
+    document.getElementById('words').replaceChildren(...words.map(w => {
+      const e = document.createElement(tags[w.kind] ?? 'p')
+      e.textContent = w.text
+      return e
+    }))
+    const alert = document.getElementById('trouble')
+    if (alert.textContent !== trouble) alert.textContent = trouble
+  },
   share: r => share(r.path, r.body),
   open: r => window.open(r.path, '_blank', 'noopener'),
   // With no signal, `online` does it.

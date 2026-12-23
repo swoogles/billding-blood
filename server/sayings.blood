@@ -1,0 +1,156 @@
+/// Sayings, at sayings.<domain>. Anyone signed in gets this far; what they see is decided by the
+/// families they belong to. Every answer is the whole view. Photos are on the Scala app's disk: they
+/// open there, and adding them, or deleting a saying that has some, is done there too.
+namespace billding
+
+const SAY_VIEW: u32 = 300
+const SAY_VIEW_OF: u32 = 301
+const FAMILY_START: u32 = 302
+const INVITE_INFO: u32 = 303
+const INVITE_ACCEPT: u32 = 304
+const PHOTO: u32 = 305
+// From here on, the address starts with a family the person belongs to.
+const FAMILY_RENAME: u32 = 310
+const KID_ADD: u32 = 311
+const KID_EDIT: u32 = 312
+const KID_REMOVE: u32 = 313
+const MEMBER_REMOVE: u32 = 314
+const INVITE_MAKE: u32 = 315
+const INVITE_CANCEL: u32 = 316
+const SHARE_STOP: u32 = 317
+const SAYING_ADD: u32 = 318
+const SAYING_REMOVE: u32 = 319
+
+pub fn sayings_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    b.add(.Get, "/api/view", SAY_VIEW)?
+    b.add(.Get, "/api/view/{family}", SAY_VIEW_OF)?
+    b.add(.Post, "/api/families", FAMILY_START)?
+    b.add(.Get, "/api/invites/{token}", INVITE_INFO)?
+    b.add(.Post, "/api/invites/{token}/accept", INVITE_ACCEPT)?
+    b.add(.Get, "/photos/{id}", PHOTO)?
+    b.add(.Put, "/api/families/{family}", FAMILY_RENAME)?
+    b.add(.Post, "/api/families/{family}/kids", KID_ADD)?
+    b.add(.Put, "/api/families/{family}/kids/{kid}", KID_EDIT)?
+    b.add(.Delete, "/api/families/{family}/kids/{kid}", KID_REMOVE)?
+    b.add(.Post, "/api/families/{family}/members/remove", MEMBER_REMOVE)?
+    b.add(.Post, "/api/families/{family}/invites", INVITE_MAKE)?
+    b.add(.Delete, "/api/families/{family}/invites/{token}", INVITE_CANCEL)?
+    b.add(.Delete, "/api/families/{family}/shares/{direction}/{other}", SHARE_STOP)?
+    b.add(.Post, "/api/families/{family}/entries", SAYING_ADD)?
+    b.add(.Delete, "/api/families/{family}/entries/{entry}", SAYING_REMOVE)?
+}
+
+/// Someone asking, by the one spelling of their email, and whether they may start a family uninvited.
+pub struct Asker {
+    pub config: Config,
+    pub me: str,
+    pub granted: bool,
+}
+
+priv fn Asker.view(a: Asker, family: str) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed } { http.Response.json(200, a.see(family)?) }
+
+pub fn answer_sayings(config: Config, req: http.Request, route: u32, who: str) -> http.Response
+    needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    let a = Asker { config: config.clone(), me: canonical_email(who), granted: may_use(config, who, "sayings", "family")? }
+    let first = req.param(0) ?? ""
+    if route == SAY_VIEW { return a.view("")? }
+    if route == SAY_VIEW_OF { return a.view(first)? }
+    if route == FAMILY_START {
+        if !a.granted { fail Refusal { status: 403, why: "Starting a family needs an invite link." } }
+        let f = checked_family(sent<sayings.NewFamily>(req)?)?
+        let id = all_or_nothing("sayings-start", || { start_family(f, a.me)? })?
+        log("info", "sayings-family", "started with ${f.kids.len()} kid(s)", a.me)
+        return a.view(id)?
+    }
+    if route == INVITE_INFO { return http.Response.json(200, invite_info(first, a.me)?) }
+    if route == INVITE_ACCEPT { return a.view(a.accept(first, sent<sayings.Accept>(req)?)?)? }
+    if route == PHOTO { return a.photo(first)? }
+    if !is_uuid(first) || !in_family(first, a.me)? { fail no_such("family") }
+    if route == INVITE_MAKE {
+        let kind = sent<sayings.Kind>(req)?.kind
+        if kind != "join" && kind != "share" && kind != "new_family" { fail asks("That isn't a kind of invite.") }
+        let token = make_invite(first, kind, a.me)?
+        let view = a.see(first)?
+        for i in view.invites { if i.token == token { return http.Response.json(200, sayings.Made { invite: i.clone(), view: view.clone() }) } }
+        fail no_such("invite")
+    }
+    a.change(req, route, first, req.param(1) ?? "")?
+    a.view(first)?
+}
+
+/// Makes one change to `family`, which they belong to.
+priv fn Asker.change(a: Asker, req: http.Request, route: u32, family: str, which: str) needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if route == FAMILY_RENAME { rename_family(family, text_of(sent<sayings.Rename>(req)?.name, "name", sayings.MAX_FAMILY)?)? }
+    else if route == KID_ADD { add_kid(family, checked_kid(sent<sayings.NewKid>(req)?)?)? }
+    else if route == KID_EDIT || route == KID_REMOVE {
+        if !is_uuid(which) { fail no_such("kid") }
+        if route == KID_REMOVE { remove_kid(family, which)? } else { edit_kid(family, which, checked_kid(sent<sayings.NewKid>(req)?)?)? }
+    } else if route == MEMBER_REMOVE {
+        let who = canonical_email(sent<sayings.Who>(req)?.email)
+        remove_family_member(family, who)?
+        log("info", "sayings-member", "removed by ${a.me}", who)
+    } else if route == INVITE_CANCEL { cancel_invite(family, which)? }
+    else if route == SHARE_STOP {
+        let other = req.param(2) ?? ""
+        if !is_uuid(other) { fail no_such("family") }
+        if which == "seeing" { stop_share(other, family)? } else { stop_share(family, other)? }
+        log("info", "sayings-share", "stopped ($which)", a.me)
+    } else if route == SAYING_ADD {
+        let s = sent<sayings.NewSaying>(req)?
+        if !is_uuid(s.id) { fail asks("That saying's id isn't one.") }
+        s.text = s.text.trim()
+        if s.text.is_empty() { fail asks("Write something first.") }
+        if txt.count_chars(s.text) > sayings.MAX_TEXT { fail asks("Keep it under ${sayings.MAX_TEXT} characters.") }
+        s.authorName = txt.squished(s.authorName)
+        if s.authorName.is_empty() || txt.count_chars(s.authorName) > sayings.MAX_NAME { s.authorName = txt.first_name(a.me) }
+        add_saying(family, s, a.me, made_at(req))?
+    } else {
+        if !is_uuid(which) { fail no_such("saying") }
+        remove_saying(family, which, a.me)?
+    }
+}
+
+priv fn checked_kid(k: sayings.NewKid) -> sayings.NewKid needs { Db } fails { DbFailed, Refusal } {
+    let born = k.birthDate.trim()
+    if !born.is_empty() {
+        if (try std.time.parse_date(born)).is_err() { fail asks("A birthday must be a date like 2021-06-24.") }
+        if is_future(born)? { fail asks("A birthday can't be in the future.") }
+    }
+    sayings.NewKid { name: text_of(k.name, "name", sayings.MAX_NAME)?, birthDate: born }
+}
+
+priv fn checked_family(f: sayings.NewFamily) -> sayings.NewFamily needs { Db } fails { DbFailed, Refusal } {
+    let kids: Vec<sayings.NewKid> = []
+    if f.kids.len() > 20 { fail asks("That's too many at once.") }
+    for k in f.kids { if !k.name.trim().is_empty() { kids.push(checked_kid(k)?) } }
+    sayings.NewFamily { name: text_of(f.name, "name", sayings.MAX_FAMILY)?, kids }
+}
+
+/// Uses an invite, and says which family to show next. The link is spent and what it allows is done
+/// together, so two people tapping at once can't both use it.
+priv fn Asker.accept(a: Asker, token: str, how: sayings.Accept) -> str needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let .Some((kind, from)) = find_invite(token)? else { fail Refusal { status: 404, why: "That invite link isn't valid." } }
+    // Already in: nothing to spend.
+    if kind == "join" && in_family(from, a.me)? { return from }
+    if kind == "share" {
+        if !is_uuid(how.familyId) || !in_family(how.familyId, a.me)? { fail Refusal { status: 403, why: "You can only add sharing to a family you're in." } }
+        if how.familyId == from { fail asks("That's your own family.") }
+    }
+    let fresh = if kind == "new_family" { checked_family(sayings.NewFamily { name: how.name.clone(), kids: how.kids.clone() })? } else { sayings.NewFamily { name: "" } }
+    let shown = all_or_nothing("sayings-accept", || {
+        spend_invite(token, a.me)?
+        if kind == "join" { join_family(from, a.me)?; from.clone() }
+        else if kind == "share" { add_share(from, how.familyId, a.me)?; how.familyId.clone() }
+        else { start_family(fresh, a.me)? }
+    })?
+    log("info", "sayings-invite", "accepted ($kind)", a.me)
+    shown
+}
+
+/// Photos are for their own family only. The Scala app has them, and checks again.
+priv fn Asker.photo(a: Asker, id: str) -> http.Response needs { Db } fails { DbFailed, Refusal } {
+    if !is_uuid(id) || !may_see_photo(id, a.me)? { fail no_such("photo") }
+    let .Some(home) = a.config.scala_domain.clone() else { fail Refusal { status: 404, why: "Photos are only in the Scala app." } }
+    see("https://sayings.$home/photos/$id")
+}

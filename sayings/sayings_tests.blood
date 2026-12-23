@@ -1,0 +1,35 @@
+namespace sayings
+
+priv fn luna() -> View {
+    View {
+        families: [Ref { id: "f", name: "The Lunas", count: 1 }], family: "f", kids: [Kid { id: "s", name: "Sol" }, Kid { id: "p", name: "Pia" }],
+        entries: [
+            Saying { id: "1", text: "Où est la lune?", authorName: "Mama", kid: .Some(Kid { id: "s", name: "Sol" }) },
+            Saying { id: "2", text: "Moo", authorName: "Bo", from: .Some(Ref { id: "g", name: "The Bos" }) },
+        ],
+    }
+}
+
+test "it's named for one or two kids, or the family" {
+    let v = luna()
+    assert v.title() == "Sol & Pia's sayings"
+    v.kids = [Kid { id: "s", name: "Sol" }]
+    assert v.title() == "Sol's sayings"
+    v.kids = []
+    assert v.title() == "The Lunas"
+}
+
+test "a search looks at the words, the kid and the writer, in one family's" {
+    let v = luna()
+    assert v.search("", "OU EST").len() == 1 && v.search("", "sol").len() == 1 && v.search("", "mama").len() == 1
+    assert v.search("", "moo").is_empty() && v.search("g", "moo").len() == 1
+}
+
+test "one written here comes first, and is counted, until it's removed" {
+    let v = luna()
+    v.add_here(NewSaying { id: "3", text: " Baa ", kidId: "p" })
+    assert v.entries[0].text == "Baa" && v.families[0].count == 2 && v.entries[0].kid is .Some(k) && k.name == "Pia"
+    v.remove_here("3")
+    v.remove_here("3")
+    assert v.entries.len() == 2 && v.families[0].count == 1
+}

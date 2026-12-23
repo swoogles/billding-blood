@@ -1,0 +1,129 @@
+// Sayings in a browser: families, writing one down with no signal, invites, sharing, and who sees what.
+const { run, up, down, sql, nap, check, until, tree, tap, status, shot, ready, serverErrors } = require('./harness.cjs')
+
+const n = String(Date.now()).slice(-6), at = `${n}.example.com`, ANA = `ana@${at}`, LUNAS = `Lunas ${n}`, BOS = `Bos ${n}`
+const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
+const write = async (p, text, extra) => {
+  await tap(p, 'Write one down')
+  await p.fill('dialog textarea', text)
+  if (extra) await extra()
+  await p.click('dialog [value=ok]')
+}
+const yes = async p => { await p.waitForSelector('dialog button.danger'); await p.click('dialog button.danger') }
+
+run(async person => {
+  sql(`INSERT INTO auth.grants (email, target, granted_by) VALUES ('${ANA}', 'group:family', 'test'), ('bo@${at}', 'group:family', 'test') ON CONFLICT DO NOTHING`)
+  const signedOut = await person('sayings', '')
+  await until('asks someone new to sign in', has(signedOut, 'Sign in'))
+  const nobody = await person('sayings', `cy@${at}`)
+  await until("someone uninvited can't start a family", has(nobody, 'invite-only'))
+  check('nor by asking the server', (await nobody.api('POST', '/api/families', { name: 'X' })).status() === 403)
+
+  const p = await person('sayings', ANA)
+  await until('welcome', has(p, "Start your family's sayings"))
+  await tap(p, "Start your family's sayings")
+  const boxes = p.locator('dialog .fields input')
+  await boxes.nth(0).fill(LUNAS); await boxes.nth(1).fill('Sol'); await boxes.nth(2).fill('2024-01-05')
+  await shot(p, 'sayings-start')
+  await p.click('dialog [value=ok]')
+  await until('a family of its own', has(p, "Sol's sayings", 'Nothing written down yet'))
+  await write(p, 'The moon is following us.\nStill.', () => p.locator('dialog .fields input').fill('Mama'))
+  await until('saved', has(p, 'Saved', 'The moon is following us.', 'written by Mama', 'years, '))
+  await until('and in the database', () => sql(`SELECT text FROM sayings.entries WHERE author_email = '${ANA}'`).startsWith('The moon'))
+  await shot(p, 'sayings-home')
+
+  await tap(p, 'Family, kids')
+  await until('settings', has(p, 'People', `${ANA} (you)`, 'Born Jan 5, 2024'))
+  await tap(p, 'Add a kid')
+  await p.locator('dialog .fields input').nth(0).fill('Pia')
+  await p.click('dialog [value=ok]')
+  await until('a second kid', has(p, 'Pia'))
+  await shot(p, 'sayings-settings')
+  await ready(p)
+
+  await down()
+  await p.goto(p.site + '/')
+  await until('opens with the server gone', has(p, "Sol & Pia's sayings", 'The moon'))
+  await write(p, 'Clouds are sky pillows.', () => p.locator('dialog select').selectOption('Pia'))
+  await until('shown before the server has it', has(p, 'Just now · Pia', 'Clouds are sky pillows.'))
+  await until('and waiting', async () => /1 waiting/.test(await status(p)))
+  await shot(p, 'sayings-waiting')
+  await nap(2500)
+  await up()
+  await until('sent once the server is back', () => sql(`SELECT c.name FROM sayings.entries e JOIN sayings.children c ON c.id = e.child_id WHERE e.text LIKE 'Clouds%' AND e.author_email = '${ANA}'`) === 'Pia', 40000)
+  check('with the time it was written', sql(`SELECT now() - created_at > interval '2 seconds' FROM sayings.entries WHERE text LIKE 'Clouds%' AND author_email = '${ANA}'`) === 't')
+  await until('nothing waiting', async () => await status(p) === '')
+
+  await tap(p, 'See all 2 sayings')
+  await until('all of them', has(p, 'Clouds', 'The moon'))
+  await p.fill('#add input', 'PILLOWS')
+  await until('a search', async () => { const t = await tree(p); return t.includes('1 of 2') && !t.includes('The moon') })
+  await shot(p, 'sayings-search')
+  await p.goBack()
+
+  // Someone joins by a link, which then stops working.
+  const link = async (p, what) => {
+    const before = await tree(p)
+    await tap(p, what)
+    let found
+    await until(`a link: ${what}`, async () => { const t = await tree(p); found = t.match(/http:\S+\/invite\/[\w-]+/)?.[0]; return found && !before.includes(found) })
+    return new URL(found).pathname
+  }
+  await tap(p, 'Family, kids')
+  await until('settings again', has(p, 'People'))
+  const join = await link(p, 'Invite someone to the family')
+  await shot(p, 'sayings-link')
+  const dee = await person('sayings', `dee@${at}`, join)
+  await until('the link says whose', has(dee, `Join ${LUNAS}`))
+  await shot(dee, 'sayings-invite')
+  await tap(dee, `Join ${LUNAS}`)
+  await until('and lets them in', has(dee, "Sol & Pia's sayings", 'written by Mama'))
+  await nobody.goto(nobody.site + join)
+  await until('once', has(nobody, 'already been used'))
+  check("nor can they get in without it", (await nobody.api('POST', `${join.replace('/invite', '/api/invites')}/accept`, {})).status() === 410)
+
+  // Only the writer can delete one, and not while it has photos.
+  const family = sql(`SELECT id FROM sayings.families WHERE name = '${LUNAS}'`), moon = sql(`SELECT id FROM sayings.entries WHERE text LIKE 'The moon%' AND author_email = '${ANA}'`)
+  check("another member can't delete it", (await dee.api('DELETE', `/api/families/${family}/entries/${moon}`)).status() === 403)
+  check("someone else can't see the family", (await nobody.api('PUT', `/api/families/${family}`, { name: 'Mine' })).status() === 404 && !(await (await nobody.api('GET', `/api/view/${family}`)).text()).includes('moon'))
+  const photo = sql(`INSERT INTO sayings.photos (id, entry_id, content_type) VALUES (gen_random_uuid(), '${moon}', 'image/png') RETURNING id`)
+  check("nor one with photos", (await p.api('DELETE', `/api/families/${family}/entries/${moon}`)).status() === 409)
+  check("photos are the family's own", (await nobody.api('GET', `/photos/${photo}`)).status() === 404)
+
+  // Another family sees them once it's offered and accepted.
+  const share = await link(p, 'Share ours with another family')
+  const bo = await person('sayings', `bo@${at}`)
+  await until('another family', has(bo, "Start your family's sayings"))
+  check('is started', (await bo.api('POST', '/api/families', { name: BOS, kids: [] })).status() === 200)
+  await bo.goto(bo.site + share)
+  await until('is offered them', has(bo, `Include ${LUNAS}`))
+  await tap(bo, `Include ${LUNAS}`)
+  await until('and has them in its archive', has(bo, `From ${LUNAS}`))
+  const seen = await (await bo.api('GET', '/api/view')).json()
+  check('without photos, or a way to delete them', seen.entries.length === 2 && seen.entries.every(e => !e.photos.length && !e.mine), seen.entries)
+  await tap(bo, 'Family, kids')
+  await until('listed', has(bo, `${LUNAS}  (2)`))
+  await tap(bo, 'Stop')
+  await yes(bo)
+  await until('and can stop', async () => !(await tree(bo)).includes(`${LUNAS}  (2)`))
+  check('in the database too', sql(`SELECT count(*) FROM sayings.shares WHERE from_family = '${family}'`) === '0')
+
+  await p.goto(p.site + '/?show=all')
+  await until('its photo', has(p, '1 photo'))
+  const card = await p.locator('#access [aria-label=Delete]').count()
+  check('two to delete', card === 2, card)
+  await tap(p, 'Delete')
+  await yes(p)
+  await until('deletes the newest', () => sql(`SELECT count(*) FROM sayings.entries WHERE family_id = '${family}'`) === '1')
+  await until('and it leaves the screen', async () => !(await tree(p)).includes('Clouds'))
+
+  // The last one in a family can't leave it; anyone else can.
+  await tap(dee, 'Family, kids')
+  await until("the other member's settings", has(dee, `dee@${at} (you)`))
+  await tap(dee, 'Leave')
+  await yes(dee)
+  await until('leaves', has(dee, 'Ask someone in your family for a link'))
+  check('the last member stays', (await p.api('POST', `/api/families/${family}/members/remove`, { email: ANA })).status() === 409)
+  check('no server errors', serverErrors().length === 0, serverErrors())
+  sql(`DELETE FROM sayings.families WHERE name IN ('${LUNAS}', '${BOS}'); DELETE FROM auth.grants WHERE email LIKE '%@${at}'`)
+})

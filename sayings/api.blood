@@ -1,0 +1,119 @@
+/// What the Sayings server and page send each other. Every answer is the whole [[View]], so the page
+/// has it all with no signal.
+namespace sayings
+
+pub const MAX_TEXT: u64 = 5000
+pub const MAX_NAME: u64 = 40
+pub const MAX_FAMILY: u64 = 60
+
+/// A family, by name, and how many sayings it has.
+@derive(std.Json)
+pub struct Ref {
+    pub id: str,
+    pub name: str,
+    pub count: u64 = 0,
+}
+
+/// `birthDate` is like 2021-06-24.
+@derive(std.Json)
+pub struct Kid {
+    pub id: str,
+    pub name: str,
+    pub birthDate: Option<str> = .None,
+}
+
+/// `from` is the family it's from when that isn't the reader's; those come without photos.
+@derive(std.Json)
+pub struct Saying {
+    pub id: str,
+    pub text: str,
+    pub authorName: str,
+    /// "" until the server has it.
+    pub createdAt: str = "",
+    pub mine: bool = false,
+    pub photos: Vec<str> = [],
+    pub kid: Option<Kid> = .None,
+    pub from: Option<Ref> = .None,
+}
+
+@derive(std.Json)
+pub struct Member {
+    pub email: str,
+    pub me: bool = false,
+}
+
+/// A link that works once. `kind` is join, share or new_family.
+@derive(std.Json)
+pub struct Invite {
+    pub token: str,
+    pub kind: str,
+    pub url: str,
+    pub expiresAt: str,
+}
+
+/// Everything someone sees as part of `family`, newest saying first. `family` is "" for someone in none.
+@derive(std.Json)
+pub struct View {
+    pub families: Vec<Ref> = [],
+    pub canStart: bool = false,
+    pub family: str = "",
+    pub kids: Vec<Kid> = [],
+    pub entries: Vec<Saying> = [],
+    pub members: Vec<Member> = [],
+    pub invites: Vec<Invite> = [],
+    /// Families that share theirs with this one, and that this one shares with.
+    pub seeing: Vec<Ref> = [],
+    pub sharing: Vec<Ref> = [],
+}
+
+/// What a link offers. `status` is ok, used, expired or missing.
+@derive(std.Json)
+pub struct InviteInfo {
+    pub kind: str = "",
+    pub familyName: str = "",
+    pub status: str,
+    pub alreadyMember: bool = false,
+}
+
+@derive(std.Json)
+pub struct Made {
+    pub invite: Invite,
+    pub view: View,
+}
+
+@derive(std.Json)
+pub struct NewSaying {
+    pub id: str,
+    pub text: str,
+    pub authorName: str = "",
+    pub kidId: str = "",
+}
+
+@derive(std.Json)
+pub struct NewKid {
+    pub name: str,
+    pub birthDate: str = "",
+}
+
+@derive(std.Json)
+pub struct NewFamily {
+    pub name: str,
+    pub kids: Vec<NewKid> = [],
+}
+
+@derive(std.Json)
+pub struct Rename { pub name: str }
+
+@derive(std.Json)
+pub struct Who { pub email: str }
+
+@derive(std.Json)
+pub struct Kind { pub kind: str }
+
+/// `familyId` is who a share is for; `name` and `kids` are for starting a family.
+@derive(std.Json)
+pub struct Accept {
+    pub familyId: str = "",
+    pub name: str = "",
+    pub kids: Vec<NewKid> = [],
+}

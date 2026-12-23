@@ -1,0 +1,61 @@
+/// The words on a screen, for people who hear it instead of seeing it: a canvas has none of its own,
+/// and Blood tells the page only about what can be pressed.
+namespace kit
+
+/// `kind` is title, heading, note, trouble or text. Notes in a row are one paragraph.
+@derive(std.Json, Eq)
+pub struct Words {
+    pub kind: str,
+    pub text: str,
+}
+
+@derive(std.Json)
+struct Reading {
+    words: Vec<Words>,
+    trouble: str,
+}
+
+/// Adds some words, joining them to the last when both are parts of one paragraph.
+pub fn add_words(mut out: Vec<Words>, kind: str, text: str) {
+    if text.trim().is_empty() { return }
+    let last = out.len()
+    if last > 0 && (kind == "note" || kind == "trouble") && out[last - 1].kind == kind {
+        out[last - 1].text = "${out[last - 1].text} $text"
+        return
+    }
+    out.push(Words { kind: kind.clone(), text: text.clone() })
+}
+
+/// What `r` says besides its buttons, which say it themselves.
+pub fn Row.add_to<Msg>(r: Row<Msg>, mut out: Vec<Words>) {
+    match r {
+        .Gap | .Press(_) => {},
+        .Title(t) => add_words(mut out, "title", t),
+        .Heading(t) => add_words(mut out, "heading", t),
+        .Note(t) => add_words(mut out, "note", t),
+        .Trouble(t) => add_words(mut out, "trouble", t),
+        .Pick { label, detail, .. } => if !detail.is_empty() { add_words(mut out, "text", "$label: $detail") },
+        .Check { name, detail, .. } => {
+            if name.len() > 1 || !detail.is_empty() { add_words(mut out, "text", txt.dotted([std.text.join(name, " "), std.text.join(detail, " ")])) }
+        },
+        .Card { head, text, foot, .. } => {
+            add_words(mut out, "text", std.text.join(head, " "))
+            add_words(mut out, "text", std.text.join(text, " "))
+            add_words(mut out, "text", foot)
+        },
+        .Line { text, .. } => add_words(mut out, "text", text),
+    }
+}
+
+/// Whether the screen may say something it didn't when [[Page.read_out]] last had it.
+pub fn Page.has_news(p: Page) -> bool { p.laid != p.read || p.trouble != p.read_trouble }
+
+/// Gives the page the words on the screen.
+pub fn Page.read_out(mut p: Page, move words: Vec<Words>) {
+    p.read = p.laid
+    p.read_trouble = p.trouble.clone()
+    let body = std.json.encode(Reading { words: move words, trouble: p.trouble.clone() })
+    if body == p.read_as { return }
+    p.read_as = body.clone()
+    p.ask(Request { op: "words", body })
+}

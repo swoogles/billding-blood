@@ -14,6 +14,8 @@ pub struct Config {
     pub dev_login: bool,
     /// People who may use every app, by their one spelling.
     pub admins: Vec<str> = [],
+    /// Where the Scala apps are, for what only they have.
+    pub scala_domain: Option<str> = .None,
 }
 
 pub struct OAuthClient {
@@ -97,6 +99,7 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         google,
         github,
         dev_login,
+        scala_domain: setting("SCALA_DOMAIN"),
         admins: parse_admins(setting("AUTH_ADMIN_EMAILS") ?? "")?,
     }
 }

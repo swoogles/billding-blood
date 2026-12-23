@@ -86,6 +86,32 @@ priv fn draw_line_row(m: Model, mut v: ui.View<Msg>, look: kit.Looks, own: Scrip
     }
 }
 
+/// The words on the screen. A line being practiced is only said to be there.
+pub fn lines_words(m: Model, mut out: Vec<kit.Words>) {
+    for r in m.lines.rows {
+        match r {
+            .Kit(row) => row.add_to(mut out),
+            .Heading { block, from, .. } => {
+                if from == 0 && m.lines.script.blocks[block] is .Heading { text, .. } { kit.add_words(mut out, "heading", text) }
+            },
+            .Speaker { block } => {
+                if m.lines.script.blocks[block] is .Speech { speakers, .. } { kit.add_words(mut out, "text", "${std.text.join(speakers, " & ")}:") }
+            },
+            .Line { block, line, from, .. } => {
+                if from > 0 { continue }
+                match m.lines.script.blocks[block] {
+                    .Direction(text) => kit.add_words(mut out, "text", text),
+                    .Speech { lines: said, .. } => {
+                        let hidden = m.is_mine(block) && m.lines.view != .Full && !lines.is_direction(said[line])
+                        kit.add_words(mut out, "text", if hidden { "Your line" } else { said[line].clone() })
+                    },
+                    .Heading { .. } => {},
+                }
+            },
+        }
+    }
+}
+
 /// Whether row `i` is part of the line someone is on.
 pub fn Model.is_current(m: Model, i: u64) -> bool {
     m.lines.at is .Some(at) && block_of(m.lines.rows[i]) == .Some(m.lines.my_lines[at])

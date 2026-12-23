@@ -155,6 +155,7 @@ pub fn app_event(handle: u64, kind: u32, data: [u8]) -> bool {
 pub fn outbox_size(handle: u64) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
     defer { std.hot.box_put<State>(handle, move s) }
+    s.model.read_out()
     std.text.join(s.model.page.outbox, "\n").len().to_u32()
 }
 

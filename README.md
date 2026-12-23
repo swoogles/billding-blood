@@ -1,14 +1,14 @@
 # billding-blood
 
-An experiment: billding-software's "Learn your lines" and Lists, rewritten in [Blood](https://github.com/anomalyco/blood)
+An experiment: billding-software's "Learn your lines", Lists and Sayings, rewritten in [Blood](https://github.com/anomalyco/blood)
 0.0.19, server and browser, to compare with the Scala version. It runs on Fly as `billding-blood`, beside it and on the same database:
-https://lines.blood.billdingsoftware.com and https://list.family.blood.billdingsoftware.com.
+https://lines.blood.billdingsoftware.com, https://list.family.blood.billdingsoftware.com and https://sayings.blood.billdingsoftware.com.
 
 Shared by every app:
 
 - `kit/`: what every browser app is made of. `theme.blood` (letters, and the only place colors are written), `parts.blood` (the components),
   `page.blood` (forms, the box for adding things, the address, the device, who is signed in), `sync.blood` (changes
-  waiting to be sent), `text.blood` (wrapping and fitting)
+  waiting to be sent), `text.blood` (wrapping and fitting), `words.blood` (what a screen says, for screen readers)
 - `txt/`: text helpers for the server and the browser
 - `web/`: the page around every app (`page.html`, `page.css`, `page.js` and the scripts it uses), and Blood's browser host
   (`web/vendor`). `tools/site.mjs` makes each app's page, manifest and service worker from the same templates.
@@ -17,9 +17,9 @@ Shared by every app:
 
 One app's own:
 
-- `lines/`, `list/`: its rules, used by the server and the browser
+- `lines/`, `list/`, `sayings/`: its rules, used by the server and the browser
 - `client/<app>.blood` and `<app>_view.blood`: what it knows, and what's on its screens
-- `server/lines.blood`, `server/list*.blood`: its routes and tables
+- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`: its routes and tables
 - `web/apps/<app>/`: its name, icons, and anything only its page does
 
 ## Shared first
@@ -27,7 +27,7 @@ One app's own:
 A fix or an improvement should reach every app at once, so:
 
 - An app says what is on a screen (`kit.Row`, `kit.Button`, `kit.Band`, `kit.Form`); `kit` decides how it looks and fits.
-  An app sets no colors, sizes or styles for anything `kit` has. Lists draws nothing itself. Lines draws only its script and its step buttons.
+  An app sets no colors, sizes or styles for anything `kit` has. Lists and Sayings draw nothing themselves. Lines draws only its script and its step buttons.
 - Something a second app would want goes in `kit`, `txt`, `web/` or a shared server file the first time it's written.
 - If a component doesn't fit, give the component what's missing. Don't make a copy in the app.
 - Nothing in `kit`, `txt` or `web/*.js` names an app.
@@ -37,9 +37,9 @@ A fix or an improvement should reach every app at once, so:
 1. `web/apps/<app>/`: `app.json`, `app.js`, `icon.svg`, then `node tools/icons.cjs <app>` for the PNGs.
 2. `server/apps.blood`: a line in `apps()`, its hundred route ids, and a case in `answer_app`; its routes in a file of its own.
 3. `client/app.blood`: a case in each `match`; its state and screens in two files of their own.
-4. `e2e/<app>.cjs`.
+4. `e2e/<app>.cjs`, and its name in `e2e/all.sh` and `local-db.sh`.
 
-Sign-in, access, offline, installing, live updates, forms, notices and new versions come with that.
+Sign-in, access, offline, installing, screen readers, live updates, forms, notices and new versions come with that.
 
 ## Run it
 
@@ -47,7 +47,7 @@ Sign-in, access, offline, installing, live updates, forms, notices and new versi
     ./build.sh
     DATABASE_URL="postgres://$USER@127.0.0.1:5432/billding_blood?sslmode=disable" AUTH_DEV_LOGIN=true ./out/billding
 
-Then open http://lines.localhost:8090 or http://list.family.localhost:8090 and sign in as any email. Lists is
+Then open http://lines.localhost:8090, http://list.family.localhost:8090 or http://sayings.localhost:8090 and sign in as any email. Lists is
 for people with a grant: set `AUTH_ADMIN_EMAILS` to the email you'll type. Signing in happens at auth.localhost:8090,
 for every app, as in the Scala version. `blood test` runs the tests, and `e2e/all.sh` tries every app in a browser. Run
 `blood check` too: `blood test` skips drawing code that no test reaches.
@@ -82,7 +82,8 @@ Every app opens offline once it's been opened online on that device, and install
 play works, and your own scripts that were opened there; adding and deleting scripts needs a connection. In Lists, every change is drawn at once by
 `list/local.blood`, kept on the device by `web/outbox.js`, and sent in order when there's a connection, even
 if the page was closed meanwhile. A strip at the top says how many are waiting. A change the server refuses is
-dropped and said, and the list loads again.
+dropped and said, and the list loads again. In Sayings, everything reads offline, and writing one down or deleting one
+waits the same way; families, kids, invites and sharing need a connection.
 
 - Lists that were never opened on the device can't be shown, only their names.
 - Ids are made on the page, so sending a change twice is harmless. A piece added offline may join an item someone
@@ -98,6 +99,7 @@ dropped and said, and the list loads again.
 - `DATABASE_URL`: required
 - `PORT` (8090), `BASE_DOMAIN` (localhost), `WEB_DIR` (web/dist)
 - `AUTH_SIGNING_KEY`: signs sessions; at least 32 random bytes in base64. Changing it signs everyone out.
+- `SCALA_DOMAIN`: where the Scala apps are. Sayings' photos open there; without it they don't open.
 - `AUTH_GOOGLE_CLIENT_ID` and `_SECRET`, `AUTH_GITHUB_CLIENT_ID` and `_SECRET`: at least one pair
 - `AUTH_ADMIN_EMAILS`: people who may use every app, with commas between. Everyone else needs a row in
   `auth.grants`, which the Scala apps' admin page manages.
@@ -108,10 +110,12 @@ dropped and said, and the list loads again.
 
 - In Lists: taking a recipe's items off, the "someone's shopping" notification, adding from Siri,
   and where stores are.
+- In Sayings: photos. Their files are on the Scala app's disk, not in the database, so they open there, and adding one, or
+  deleting a saying that has some, is done there. Everything else about a saying is the same in both.
 - Signing in by emailed link, which the Scala apps have.
 - Signing out covers that app and the sign-in site, not other apps already signed in to. A copied cookie works until it expires, 30 days on.
-- Script text is drawn on a canvas, so screen readers get the buttons but not the script, and it
-  can't be selected or searched.
+- Text is drawn on a canvas, so it can't be selected or searched. Screen readers get all the words of a screen, then all
+  its buttons, not one beside the other.
 - Requests are answered one at a time, so a slow query, or a slow reply from Google or GitHub
   (given up on after 8 seconds each), holds up everyone.
 - Blood calls its own TLS and cryptography pre-alpha and unaudited, and sign-in depends on both.

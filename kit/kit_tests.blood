@@ -88,3 +88,18 @@ test "ids for a table of UUIDs are UUIDs, each its own" {
     let b = p.new_uuid()
     assert a != b && (try std.Uuid.parse(a)).is_ok() && a.starts_with("0b7c1c9e-8a55-4d0c-9d55-")
 }
+
+test "a screen's words are read out once, with a wrapped note as one paragraph" {
+    let p = Page { width: 400.0, height: 800.0 }
+    p.place([14.0], 0.0)
+    let words: Vec<Words> = []
+    let rows: Vec<Row<u64>> = [.Title("Hi"), .Note("one"), .Note("two"), .Gap, pick("Open", 1u64), p.card_row<u64>("When", "What", "Who", [])]
+    for r in rows { r.add_to(mut words) }
+    assert words.len() == 5 && words[1].text == "one two" && words[3].text == "What"
+    assert p.has_news()
+    p.read_out(words.clone())
+    assert p.outbox.len() == 1 && !p.has_news()
+    p.place([14.0], 0.0)
+    p.read_out(words)
+    assert p.outbox.len() == 1
+}

@@ -1,5 +1,5 @@
 Workspace {
-    members: ["txt", "kit", "lines", "list", "server", "client"]
+    members: ["txt", "kit", "lines", "list", "sayings", "server", "client"]
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }
         Grant { via: ["http", "tls"], caps: [.Fs] }

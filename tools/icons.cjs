@@ -7,7 +7,7 @@ const { chromium } = require(process.env.PLAYWRIGHT ?? 'playwright'), fs = requi
   const b = await chromium.launch(), p = await b.newPage()
   for (const [name, size, square] of [['192', 192], ['512', 512], ['180', 180, true], ['maskable-512', 512, true]]) {
     await p.setViewportSize({ width: size, height: size })
-    await p.setContent(`<style>*{margin:0}svg{display:block;width:${size}px}</style>` + (square ? svg.replace(' rx="112"', '') : svg))
+    await p.setContent(`<style>*{margin:0}svg{display:block;width:${size}px}</style>` + (square ? svg.replace(/(<rect[^>]*?) rx="\d+"/, '$1') : svg))
     await p.screenshot({ path: `${dir}/icon-${name}.png`, omitBackground: true })
   }
   await b.close()

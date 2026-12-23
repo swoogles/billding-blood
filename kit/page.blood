@@ -156,6 +156,11 @@ pub struct Page {
     pub bottom: f32 = 0.0,
     /// How much of the height the bars above and below the list take.
     pub bars: f32 = 0.0,
+    /// How many times rows were placed, and what was last read out: see words.blood.
+    pub laid: u64 = 0,
+    pub read: u64 = 0,
+    pub read_trouble: str = "",
+    pub read_as: str = "",
 }
 
 pub fn Page.ask(mut p: Page, r: Request) { p.outbox.push(std.json.encode(r)) }
@@ -280,6 +285,7 @@ pub fn Page.place(mut p: Page, heights: Vec<f32>, bars: f32) {
         tops.push(top)
         top += h
     }
+    p.laid += 1
     p.bars = bars
     p.list = ui.VList.from(heights.len(), 0, units, heads, std.num.max(1.0, p.height - bars), 120.0)
     p.tops = move tops
