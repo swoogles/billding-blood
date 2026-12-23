@@ -80,7 +80,6 @@ export function stage({ body }, recover) {
   let saving = false, locked = !model.editing
   const moves = find('.moves'), close = find('header button')
   const copy = document.createElement('button')
-  copy.textContent = 'Copy…'
   copy.hidden = !model.editing
   find('.preferences').prepend(copy)
   const review = document.createElement('button')
@@ -92,8 +91,8 @@ export function stage({ body }, recover) {
   moves.hidden = !model.editing
   function enable() {
     close.disabled = saving
-    copy.disabled = locked || saving || (showing && forms.length < 2)
-    copy.textContent = showing ? 'Copy…' : 'Start section…'
+    copy.disabled = locked || saving
+    copy.textContent = showing ? 'Formation…' : 'Start section…'
     for (const b of [left, up, down, right]) b.disabled = locked || saving || !showing || !selected.size
     swap.disabled = left.disabled || selected.size !== 2
     undo.disabled = locked || saving || !model.undo
@@ -314,11 +313,13 @@ export function stage({ body }, recover) {
   copy.onclick = () => {
     const box = document.createElement('dialog')
     box.className = 'copy-positions'
-    box.innerHTML = `<h2>Copy positions</h2><p></p><form method="dialog"><button value="">Cancel</button></form>`
+    box.innerHTML = `<h2></h2><p></p><form method="dialog"><button value="">Cancel</button></form>`
     const form = box.querySelector('form')
     const creating = !showing
     const whom = !creating && selected.size ? `${selected.size} selected` : 'Everyone'
-    box.querySelector('p').textContent = `${whom} · into ${chapters[chapter].name}, count ${chapters[chapter].starts[part] ?? 0}`
+    const destination = `${chapters[chapter].name}, count ${chapters[chapter].starts[part] ?? 0}`
+    box.querySelector('h2').textContent = creating ? 'Start section' : destination
+    box.querySelector('p').textContent = `Copy positions: ${whom} · into ${destination}`
     for (const [action, i] of [['previous', index-1], ['next', creating ? index : index+1]]) {
       if (!forms[i]) continue
       const source = chapters.find(c => i >= c.first && i < c.first+c.starts.length)
@@ -327,10 +328,28 @@ export function stage({ body }, recover) {
       button.append(preview(i, !creating && selected.size > 0), `Copy ${action} · ${source.name}, count ${source.starts[i-source.first]}`)
       form.lastElementChild.before(button)
     }
+    if (!creating) {
+      const add = document.createElement('button')
+      add.value = 'append'
+      add.textContent = 'Add formation after the last'
+      form.lastElementChild.before(add)
+      if (part) {
+        const remove = document.createElement('button')
+        remove.value = 'removePart'
+        remove.textContent = `Remove formation ${String.fromCharCode(65+part)}`
+        form.lastElementChild.before(remove)
+      }
+    }
     document.body.append(box)
     box.onclose = () => {
       box.remove()
       if (!box.returnValue || !panel.open || locked || saving) return
+      if (['append', 'removePart'].includes(box.returnValue)) {
+        if (box.returnValue === 'removePart' && !confirm(`Remove ${destination} for everyone? Undo can restore it.`)) return
+        savingLocally()
+        pick(box.returnValue, { value: chapters[chapter].id, index })
+        return
+      }
       if (!creating) return edit(box.returnValue)
       savingLocally()
       pick('create', { value: chapters[chapter].id, index: box.returnValue === 'previous' ? index-1 : index })
@@ -381,12 +400,15 @@ export function stage({ body }, recover) {
     model.undo = !!history.past.length
     model.redo = !!history.future.length
     saving = false
-    if (movement.created) {
+    if (movement.created || movement.part) {
       forms = sheet.plan.formations
       chapters = sheet.chapters
       chapter = -1
       refreshSections()
-      show(chapters.findIndex(c => c.id === movement.cue), 0)
+      const c = chapters.findIndex(c => c.id === movement.cue)
+      const starts = chapters[c].starts
+      const focus = movement.removing ? starts.filter(at => at < movement.at).length-1 : starts.indexOf(movement.at)
+      show(c, Math.max(0, focus))
       return
     }
     forms[i] = sheet.plan.formations[i]

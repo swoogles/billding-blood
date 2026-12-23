@@ -24,6 +24,9 @@ Direct runs default to 8090. Scala reference uses 8186.
 
 ### Release log
 
+- 2026-12-23 Empty sections `c568038`, Fly v50 `01MAJBSVA8HD62N5H678VCNK8C`.
+  Fly and HTTP healthy, twelve matching assets.
+
 - 2026-12-23 Adjacent copy `cf4593e`, Fly v48 `01MAJB5W2PSE3Q5F2QKXDYA8PN`.
   Health and twelve assets verified. Concurrent video changes through `9a9cb2c`
   integrated before empty-section work.
@@ -183,6 +186,10 @@ Continue without routine approval. Keep production usable between releases.
     227 Blood tests, check, scoped lint, both builds; Chromium and WebKit
     stage_edit, positions, stage and dance_music passed including offline
     creation, reload, reconnect, Undo/Redo, conflicting insert and safe refusal.
+  - [x] Formation menu adds a copy of the final pose after its walk plus four
+    counts, using the next count when space is tight. Remove B–Z with confirmation.
+    Undo/Redo targets count and cue; deletion refuses unrecognized Scala fields.
+    Preserve dormant subs; display ordered by count regardless of storage order.
 - [ ] **6 Timing and preview**: implement clock, timing and scrub checklist below.
   Preview immediately against music from the current rehearsal position.
 - [ ] **7 Offline and history**: finish queues, recovery and history below. Prove

@@ -100,6 +100,25 @@ fn save_positions(piece: str, me: str, c: dance.PositionChange) needs { Db } fai
         for i in 0..current.subs.len() {
             if c.movement.at != 0 && current.subs[i].at == c.movement.at { index = "$i" }
         }
+        if c.movement.part is .Some(part) {
+            if c.movement.removing {
+                let removed = Db.query("stage-remove-part", """
+                    WITH target AS (SELECT ARRAY['sections', $$2::text, 'subs', $$3::text] AS path)
+                    UPDATE dance.stage_blocking SET body = body #- target.path, updated_by = $$4, updated_at = now()
+                    FROM target WHERE piece = $$1 AND ('{"counts":2}'::jsonb || (body #> target.path)) = $$5::text::jsonb
+                    RETURNING piece
+                    """, [t(piece), t(cue), t(index), t(me), t(std.json.encode(part))])?
+                if removed.rows.is_empty() { fail stage_conflict() }
+            } else {
+                let _ = Db.query("stage-add-part", """
+                    WITH target AS (SELECT ARRAY['sections', $$2::text, 'subs'] AS path)
+                    UPDATE dance.stage_blocking SET body = jsonb_set(body, target.path,
+                      COALESCE(body #> target.path, '[]'::jsonb) || jsonb_build_array($$3::text::jsonb)),
+                      updated_by = $$4, updated_at = now() FROM target WHERE piece = $$1
+                    """, [t(piece), t(cue), t(std.json.encode(part)), t(me)])?
+            }
+            return
+        }
         let patch: Map<str, Vec<f64>> = Map.new<str, Vec<f64>>()
         for s in c.movement.steps {
             let _ = patch.insert(s.id.clone(), [s.after.x, s.after.y])

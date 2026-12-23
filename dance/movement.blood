@@ -18,25 +18,47 @@ pub struct Movement {
     pub at: i64,
     pub steps: Vec<Step>,
     pub created: Option<SectionSpots> = .None,
+    pub part: Option<Sub> = .None,
     pub removing: bool = false,
 }
 
 /// A new section starts with one complete pose. Never accept a partial roster.
 pub fn PositionChange.valid_creation(c: PositionChange) -> bool {
     let .Some(s) = c.movement.created else { return false }
-    if c.movement.at != 0 || !c.movement.steps.is_empty() || !s.subs.is_empty() { return false }
-    if s.counts < 1 || s.counts > 64 { return false }
-    if s.spots.is_empty() || s.spots.len() > 60 { return false }
+    if c.movement.at != 0 || c.movement.part.is_some() || !c.movement.steps.is_empty() || !s.subs.is_empty() { return false }
+    c.complete(s.spots, s.counts)
+}
+
+priv fn PositionChange.complete(c: PositionChange, spots: Map<str, Vec<f64>>, counts: i64) -> bool {
+    if counts < 1 || counts > 64 { return false }
+    if spots.is_empty() || spots.len() > 60 { return false }
     let seen = Set.new<str>()
     for group in c.teams.keys_view() {
         let .Some(ids) = c.teams.lookup(group) else { return false }
         for number in ids {
             let id = "$number"
-            let .Some(p) = position(s.spots, id) else { return false }
+            let .Some(p) = position(spots, id) else { return false }
             if !c.stage.includes(p) || !seen.insert(id.clone()) { return false }
         }
     }
-    seen.len() == s.spots.len()
+    seen.len() == spots.len()
+}
+
+/// Reserve four counts after the last walk if possible. Never replace a
+/// dormant formation beyond the next cue or exceed Scala's 26 letters.
+pub fn SectionSpots.append_at(s: SectionSpots, timing: CueSheet, start: f64) -> Option<Sub> {
+    if s.subs.len() >= 25 { return .None }
+    let room: i64 = 128
+    let next: Option<f64> = .None
+    for c in timing.cues {
+        if c.at > start && (next.is_none() || c.at < (next ?? c.at)) { next = .Some(c.at) }
+    }
+    if next is .Some(at) { room = std.num.clamp(((at - start) / timing.beat() - 0.01).floor().to_i64(), 1, 513) }
+    let last = Sub { at: 0, counts: s.counts, spots: s.spots.clone() }
+    for part in s.subs { if part.at > last.at { last = part.clone() } }
+    if last.at >= room - 1 { return .None }
+    let preferred = last.at + last.counts + 4
+    .Some(Sub { at: if preferred < room { preferred } else { last.at + 1 }, spots: last.spots.clone() })
 }
 
 /// Compare one section and its roster. Names and other sections are independent.
@@ -55,6 +77,28 @@ pub struct PositionChange {
 pub fn PositionChange.result(c: PositionChange) -> Option<SectionSpots> {
     let s = c.expected.clone()
     let m = c.movement
+    if m.part is .Some(part) {
+        if part.at != m.at || m.at < 1 || m.at > 512 || !m.steps.is_empty() || !c.complete(part.spots, part.counts) { return .None }
+        let kept: Vec<Sub> = []
+        let found = false
+        for sub in s.subs {
+            if sub.at != m.at { kept.push(sub.clone()); continue }
+            if found || !m.removing || sub.counts != part.counts || sub.spots.len() != part.spots.len() { return .None }
+            for id in part.spots.keys_view() {
+                let .Some(a) = position(sub.spots, id) else { return .None }
+                let .Some(b) = position(part.spots, id) else { return .None }
+                if !same(a, b) { return .None }
+            }
+            found = true
+        }
+        if found != m.removing { return .None }
+        if !m.removing {
+            if kept.len() >= 25 { return .None }
+            kept.push(part.clone())
+        }
+        s.subs = kept
+        return .Some(s)
+    }
     if m.at == 0 {
         if !m.apply(c.stage, mut s.spots) { return .None }
     } else {
@@ -72,7 +116,8 @@ pub fn PositionChange.result(c: PositionChange) -> Option<SectionSpots> {
 pub fn Movement.inverse(m: Movement) -> Movement {
     let steps: Vec<Step> = []
     for s in m.steps { steps.push(Step { id: s.id.clone(), before: s.after, after: s.before }) }
-    Movement { cue: m.cue.clone(), at: m.at, steps, created: m.created.clone(), removing: m.created.is_some() && !m.removing }
+    Movement { cue: m.cue.clone(), at: m.at, steps, created: m.created.clone(), part: m.part.clone(),
+        removing: (m.created.is_some() || m.part.is_some()) && !m.removing }
 }
 
 pub fn StageSize.includes(stage: StageSize, p: Spot) -> bool {
@@ -190,7 +235,7 @@ pub struct MovementHistory {
 }
 
 pub fn MovementHistory.record(mut h: MovementHistory, m: Movement) {
-    if m.steps.is_empty() && m.created.is_none() { return }
+    if m.steps.is_empty() && m.created.is_none() && m.part.is_none() { return }
     h.past.push(m.clone())
     h.future.clear()
 }

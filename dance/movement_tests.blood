@@ -1,5 +1,22 @@
 namespace dance
 
+test "append respects the nearest cue, uses a one-count gap and preserves dormant parts" {
+    let f = sample_pose()?
+    let s = SectionSpots { spots: f.dancers.clone() }
+    let timing = CueSheet { cues: [Cue { id: "end", name: "End", at: 9.0 }, Cue { id: "near", name: "Near", at: 2.0 }] }
+    let .Some(b) = s.append_at(timing, 0.0) else { assert false; return }
+    assert b.at == 1 && b.counts == 2
+    s.subs.push(b)
+    let .Some(c) = s.append_at(timing, 0.0) else { assert false; return }
+    assert c.at == 2
+    s.subs.push(c)
+    assert s.append_at(timing, 0.0).is_none()
+    s.subs.push(Sub { at: 16, spots: f.dancers.clone() })
+    assert s.append_at(timing, 0.0).is_none()
+    let .Some(last) = s.append_at(timing, 9.0) else { assert false; return }
+    assert last.at == 22
+}
+
 test "copy selected positions leaves other dancers alone and skips unchanged spots" {
     let source = sample_pose()?
     let dest = sample_pose()?

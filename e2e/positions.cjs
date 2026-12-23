@@ -30,6 +30,8 @@ run(async person => {
   }
   const base = await read()
   const first = edit(base, 'first', 4, 4)
+  const remove = { ...first, movement: { cue: 'first', at: 4, steps: [], removing: true, part: base.sections.first.subs[0] } }
+  assert.equal(await write(admin, remove), 409, 'never drop an unfamiliar Scala field')
   const create = { ...first, cueTime: 16, movement: { cue: 'encore', at: 0, steps: [],
     created: { counts: 4, subs: [], spots: base.sections.first.spots } } }
   const partial = structuredClone(create)
