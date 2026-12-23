@@ -72,11 +72,11 @@ pub fn set_kind(id: str, kind: str) needs { Db } fails { DbFailed, Refusal } { c
 pub fn set_archived(id: str, on: bool) needs { Db } fails { DbFailed, Refusal } { change_list(id, "archived = $$2::boolean", flag(on))? }
 
 priv fn open_trip(id: str) -> Option<list.Trip> needs { Db } fails { DbFailed } {
-    let sql = "SELECT id, store, started_by, to_json(started_at)#>>'{}' FROM list.trips WHERE list_id = $$1 AND done_at IS NULL"
+    let sql = "SELECT id, started_by, to_json(started_at)#>>'{}' FROM list.trips WHERE list_id = $$1 AND done_at IS NULL"
     let found = Db.query("list-trip", sql, [t(id)])?
     if found.rows.is_empty() { return .None }
     let row = found.rows[0]
-    .Some(list.Trip { id: text_at(row, 0), store: opt_at(row, 1), startedBy: txt.first_name(text_at(row, 2)), startedAt: text_at(row, 3) })
+    .Some(list.Trip { id: text_at(row, 0), startedBy: txt.first_name(text_at(row, 1)), startedAt: text_at(row, 2) })
 }
 
 /// The list as `me` sees it.
@@ -112,19 +112,12 @@ pub fn view_list(id: str, me: str) -> list.View needs { Db } fails { DbFailed, R
     if !list.is_store_like(summary.kind) { return list.draw(summary, items, amounts, me, .None, list.Shop {}) }
     let trip = open_trip(id)?
     let shop = list.Shop {}
-    if trip is .Some(at) { shop.store = at.store.clone() }
-    if shop.store is .None {
-        shop.store = first_of(Db.query("list-last-store", """
-            SELECT store FROM list.trips WHERE list_id = $$1 AND done_at IS NOT NULL AND store IS NOT NULL ORDER BY done_at DESC LIMIT 1
-            """, [t(id)])?)
-    }
-    if shop.store is .Some(store) {
-        let known = Db.query("list-aisles", "SELECT key, aisle FROM list.aisle_locks WHERE store = $$1", [t(store)])?
-        for row in known.rows { shop.aisles.insert(text_at(row, 0), number_at(row, 1)) }
-        let learned = Db.query("list-learned", "SELECT section, avg_rank FROM list.store_orders WHERE store = $$1", [t(store)])?
-        for row in learned.rows { shop.learned.insert(text_at(row, 0), real_at(row, 1)) }
-        if trip is .Some(_) { shop.skips = column("skips", "SELECT key FROM list.aisle_skips WHERE store = $$1", [t(store)])? }
-    }
+    let scope = aisle_scope(id)
+    let known = Db.query("list-aisles", "SELECT key, aisle FROM list.aisle_locks WHERE store = $$1", [t(scope)])?
+    for row in known.rows { shop.aisles.insert(text_at(row, 0), number_at(row, 1)) }
+    let learned = Db.query("list-learned", "SELECT section, avg_rank FROM list.store_orders WHERE store = $$1", [t(scope)])?
+    for row in learned.rows { shop.learned.insert(text_at(row, 0), real_at(row, 1)) }
+    shop.skips = column("skips", "SELECT key FROM list.aisle_skips WHERE store = $$1", [t(scope)])?
     list.draw(summary, items, amounts, me, trip, shop)
 }
 
@@ -284,29 +277,21 @@ pub fn check_all(id: str, ids: Vec<str>, by: str) needs { Db } fails { DbFailed,
         """, [t(id), text_array(ids), t(by)])?
 }
 
-/// A store by its saved spelling, whatever its capitals.
-priv fn store_named(name: str) -> str needs { Db } fails { DbFailed } {
-    first_of(Db.query("list-store", "SELECT name FROM list.stores WHERE lower(name) = lower($$1)", [t(name)])?) ?? name
-}
+/// The shared schema calls this key `store`. Keep each list's data separate from named stores.
+priv fn aisle_scope(id: str) -> str { "list:$id" }
 
-pub fn all_stores() -> Vec<str> needs { Db } fails { DbFailed } { column("stores", "SELECT name FROM list.stores ORDER BY lower(name)", [])? }
-
-/// Starts shopping at a store, saving it if it's new. A trip already open moves there.
+/// The first shopper to start owns the open trip.
 pub fn start_trip(id: str, trip: list.StartTrip, by: str) needs { Db } fails { DbFailed, Refusal } {
     all_or_nothing("list-start-trip", || {
         let _ = lock_list(id)?
-        exec("add-store", "INSERT INTO list.stores (name, created_by) VALUES ($$1, $$2) ON CONFLICT DO NOTHING", [t(trip.store), t(by)])?
-        let store = store_named(trip.store)?
-        if open_trip(id)? is .Some(already) {
-            exec("move-trip", "UPDATE list.trips SET store = $$2 WHERE id = $$1", [t(already.id), t(store)])?
-        } else {
-            exec("start-trip", "INSERT INTO list.trips (id, list_id, store, started_by) VALUES ($$1, $$2, $$3, $$4) ON CONFLICT (id) DO NOTHING",
-                [t(trip.id), t(id), t(store), t(by)])?
+        if open_trip(id)? is .None {
+            exec("start-trip", "INSERT INTO list.trips (id, list_id, started_by) VALUES ($$1, $$2, $$3) ON CONFLICT (id) DO NOTHING",
+                [t(trip.id), t(id), t(by)])?
         }
     })?
 }
 
-/// Adds one trip's lesson to the store's running averages, or takes it back out.
+/// Adds one trip's lesson to the list's running averages, or takes it back out.
 priv fn learn(store: str, checked: Vec<str>, forward: bool) needs { Db } fails { DbFailed } {
     for (section, rank) in list.ranks(checked) {
         exec("learn", if forward { """
@@ -330,10 +315,10 @@ pub fn finish_trip(id: str, given: str, by: str) -> (str, u64) needs { Db } fail
     all_or_nothing("list-done", || {
         let _ = lock_list(id)?
         let trip = given.clone()
-        let store: Option<str> = .None
+        let shopping = false
         if open_trip(id)? is .Some(open) {
             trip = open.id.clone()
-            store = open.store.clone()
+            shopping = true
         } else {
             let done = Db.query("list-trip-done", "SELECT 1 FROM list.trips WHERE id = $$1 AND list_id = $$2 AND done_at IS NOT NULL", [t(given), t(id)])?
             if !done.rows.is_empty() { return (trip, 0) }
@@ -344,46 +329,47 @@ pub fn finish_trip(id: str, given: str, by: str) -> (str, u64) needs { Db } fail
         let checked: Vec<str> = []
         for row in bought.rows { ids.push(text_at(row, 0)); checked.push(text_at(row, 1)) }
         exec("history", """
-            INSERT INTO list.history (trip_id, list_id, item_id, key, display_name, section, store)
-            SELECT $$1, list_id, id, key, name, section, $$3 FROM list.items WHERE id = ANY ($$2::text::text[]) ORDER BY checked_at, id
-            """, [t(trip), text_array(ids), maybe(store)])?
-        exec("check-events", """
-            INSERT INTO list.check_events (trip_id, seq, item_key, section)
-            SELECT $$1, row_number() OVER (ORDER BY checked_at, id) - 1, key, section FROM list.items WHERE id = ANY ($$2::text::text[])
+            INSERT INTO list.history (trip_id, list_id, item_id, key, display_name, section)
+            SELECT $$1, list_id, id, key, name, section FROM list.items WHERE id = ANY ($$2::text::text[]) ORDER BY checked_at, id
             """, [t(trip), text_array(ids)])?
+        // Only real shopping trips have a walking order to learn and restore on Undo.
+        if shopping {
+            exec("check-events", """
+                INSERT INTO list.check_events (trip_id, seq, item_key, section)
+                SELECT $$1, row_number() OVER (ORDER BY checked_at, id) - 1, key, section FROM list.items WHERE id = ANY ($$2::text::text[])
+                """, [t(trip), text_array(ids)])?
+            learn(aisle_scope(id), checked, true)?
+        }
         exec("put-away", "UPDATE list.items SET bought_trip = $$1 WHERE id = ANY ($$2::text::text[])", [t(trip), text_array(ids)])?
-        if store is .Some(s) { learn(s, checked, true)? }
         exec("end-trip", "UPDATE list.trips SET done_at = now() WHERE id = $$1", [t(trip)])?
         (trip, ids.len())
     })?
 }
 
-/// Undoes [[finish_trip]]: its things come back checked, and what it taught the store is taken back.
+/// Undoes [[finish_trip]]: its things come back checked, and what it taught the list is taken back.
 /// The trip opens again unless another has started. Returns the list it was on.
 pub fn reopen_trip(trip: str) -> str needs { Db } fails { DbFailed, Refusal } {
     all_or_nothing("list-undo-done", || {
-        let found = Db.query("list-find-trip", "SELECT list_id, store, (done_at IS NOT NULL)::int FROM list.trips WHERE id = $$1 FOR UPDATE", [t(trip)])?
+        let found = Db.query("list-find-trip", "SELECT list_id, (done_at IS NOT NULL)::int FROM list.trips WHERE id = $$1 FOR UPDATE", [t(trip)])?
         if found.rows.is_empty() { fail no_such("trip") }
         let id = text_at(found.rows[0], 0)
-        if number_at(found.rows[0], 2) == 0 { return id }
-        let store = opt_at(found.rows[0], 1)
-        if store is .Some(s) {
-            learn(s, column("lesson", "SELECT section FROM list.check_events WHERE trip_id = $$1 ORDER BY seq", [t(trip)])?, false)?
-        }
+        if number_at(found.rows[0], 1) == 0 { return id }
+        let lesson = column("lesson", "SELECT section FROM list.check_events WHERE trip_id = $$1 ORDER BY seq", [t(trip)])?
+        if !lesson.is_empty() { learn(aisle_scope(id), lesson, false)? }
         exec("take-back", "UPDATE list.items SET bought_trip = NULL WHERE bought_trip = $$1", [t(trip)])?
         exec("unhistory", "DELETE FROM list.history WHERE trip_id = $$1", [t(trip)])?
         exec("uncheck-events", "DELETE FROM list.check_events WHERE trip_id = $$1", [t(trip)])?
-        if store is .None { exec("drop-trip", "DELETE FROM list.trips WHERE id = $$1", [t(trip)])? }
+        if lesson.is_empty() { exec("drop-trip", "DELETE FROM list.trips WHERE id = $$1", [t(trip)])? }
         else if open_trip(id)? is .None { exec("reopen-trip", "UPDATE list.trips SET done_at = NULL WHERE id = $$1", [t(trip)])? }
         id
     })?
 }
 
-/// Locks an item's aisle at a store, or unlocks it. Either way an earlier Skip there is forgotten.
-pub fn set_aisle(item: str, store: str, aisle: Option<u64>) needs { Db } fails { DbFailed, Refusal } {
+/// Locks an item's aisle on its list, or unlocks it. Either way an earlier Skip is forgotten.
+pub fn set_aisle(item: str, aisle: Option<u64>) needs { Db } fails { DbFailed, Refusal } {
     all_or_nothing("list-set-aisle", || {
-        let (_, key) = find_item(item)?
-        let at = store_named(store)?
+        let (id, key) = find_item(item)?
+        let at = aisle_scope(id)
         exec("unskip", "DELETE FROM list.aisle_skips WHERE store = $$1 AND key = $$2", [t(at), t(key)])?
         if aisle is .Some(n) {
             exec("lock-aisle", """
@@ -396,10 +382,10 @@ pub fn set_aisle(item: str, store: str, aisle: Option<u64>) needs { Db } fails {
     })?
 }
 
-/// Never ask for this item's aisle at this store again.
-pub fn skip_aisle(item: str, store: str) needs { Db } fails { DbFailed, Refusal } {
-    let (_, key) = find_item(item)?
-    exec("skip-aisle", "INSERT INTO list.aisle_skips (store, key) VALUES ($$1, $$2) ON CONFLICT DO NOTHING", [t(store_named(store)?), t(key)])?
+/// Never ask for this item's aisle on this list again.
+pub fn skip_aisle(item: str) needs { Db } fails { DbFailed, Refusal } {
+    let (id, key) = find_item(item)?
+    exec("skip-aisle", "INSERT INTO list.aisle_skips (store, key) VALUES ($$1, $$2) ON CONFLICT DO NOTHING", [t(aisle_scope(id)), t(key)])?
 }
 
 /// What this list has had before, most often first, then latest.

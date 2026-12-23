@@ -167,6 +167,7 @@ pub struct Page {
     pub scrolling: bool = false,
     pub progress_label: str = "",
     pub undo_label: str = "",
+    pub undo_action: str = "",
     pub progress_counts: str = "0/0",
     pub width: f32 = 0.0,
     pub height: f32 = 0.0,
@@ -364,9 +365,15 @@ pub fn Page.scroll_to_top(mut p: Page) { let _ = p.list.scroll_to(0) }
 /// The app owns the inverse and handles Key("Undo") / Key("DismissUndo").
 /// Supply "" when leaving the affected screen or once the inverse is invalid.
 pub fn Page.offer_undo(mut p: Page, label: str) {
-    if label == p.undo_label { return }
+    p.offer_undo_with(label, "")
+}
+
+/// An optional companion button sends Key("UndoAction") without consuming Undo.
+pub fn Page.offer_undo_with(mut p: Page, label: str, action: str) {
+    if label == p.undo_label && action == p.undo_action { return }
     p.undo_label = label.clone()
-    p.ask(Request { op: "undo", body: label.clone() })
+    p.undo_action = action.clone()
+    p.ask(Request { op: "undo", body: label.clone(), key: action.clone() })
 }
 
 /// The label is also the accessible description. An empty label hides the bar.

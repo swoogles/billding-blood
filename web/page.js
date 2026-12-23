@@ -190,13 +190,16 @@ function leave(path) {
 }
 
 const undo = document.getElementById('undo')
-const [restore, dismiss] = undo.querySelectorAll('button')
+const [restore, companion, dismiss] = undo.querySelectorAll('button')
+companion.onclick = () => tell(EVENT.key, 'UndoAction')
 restore.onclick = () => tell(EVENT.key, 'Undo')
 dismiss.onclick = () => tell(EVENT.key, 'DismissUndo')
 const ops = {
   undo(r) {
     undo.hidden = !r.body
     undo.firstElementChild.textContent = r.body
+    companion.hidden = !r.key
+    companion.textContent = r.key
   },
   progress: r => progress(document.getElementById('progress'), r.body, Number(r.key), Number(r.method)),
   fetch: fetchFor,

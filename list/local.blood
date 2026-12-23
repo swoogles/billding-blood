@@ -135,14 +135,9 @@ pub fn aisle_here(mut v: View, id: str, aisle: Option<u64>) {
     replace(mut v, r)
 }
 
-/// Starts a trip, or moves the open one to another store.
+/// Repeated starts keep the original shopper and trip id.
 pub fn start_here(mut v: View, trip: Trip) {
-    v.store = trip.store.clone()
-    if v.trip is .Some(open) {
-        let moved = open.clone()
-        moved.store = trip.store.clone()
-        v.trip = .Some(moved)
-    } else { v.trip = .Some(trip.clone()) }
+    if v.trip.is_none() { v.trip = .Some(trip.clone()) }
 }
 
 priv fn sample(kind: str) -> View {
@@ -203,9 +198,9 @@ test "a new section moves a row" {
     assert p.heading == "Frozen" && p.row.note == "bag" && v.sections.len() == 2
 }
 
-test "a trip starts, then moves" {
+test "a trip starts once" {
     let v = sample("shopping")
-    start_here(mut v, Trip { id: "t", store: .Some("Clark's") })
-    start_here(mut v, Trip { id: "u", store: .Some("City Market") })
-    assert v.trip is .Some(t) && t.id == "t" && v.store == .Some("City Market")
+    start_here(mut v, Trip { id: "t" })
+    start_here(mut v, Trip { id: "u" })
+    assert v.trip is .Some(t) && t.id == "t"
 }

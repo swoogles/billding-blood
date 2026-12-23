@@ -24,9 +24,8 @@ pub struct Amount {
     pub part: Part,
 }
 
-/// What a store list needs to know about its store.
+/// Aisles and walking order learned for this list.
 pub struct Shop {
-    pub store: Option<str> = .None,
     pub aisles: Map<str, u64> = Map.new<str, u64>(),
     /// Keys never to ask an aisle for.
     pub skips: Vec<str> = [],
@@ -59,14 +58,14 @@ priv fn row_of(i: Item, amounts: Vec<Amount>, me: str, shop: Shop, shopping: boo
     Row {
         id: i.id.clone(), name: i.name.clone(), amountText: amount, detail: txt.dotted(detail), sources, addedBy: txt.first_name(i.added_by),
         note: i.note.clone(), section: i.section.clone(), checked: i.checked, recipes, aisle,
-        askAisle: shopping && aisle is .None && !shop.skips.contains(i.key),
+        askAisle: aisle is .None && !shop.skips.contains(i.key),
     }
 }
 
-/// The whole list as `me` sees it. A trip at a store puts items with an aisle under it.
+/// The whole list as `me` sees it. During a trip, group items by aisle.
 pub fn draw(summary: Summary, items: Vec<Item>, amounts: Vec<Amount>, me: str, trip: Option<Trip>, shop: Shop) -> View {
     let store_like = is_store_like(summary.kind)
-    let shopping = store_like && trip is .Some(t) && t.store is .Some(_)
+    let shopping = store_like && trip.is_some()
     let order: Vec<Item> = items.clone()
     if store_like || summary.kind == "packing" {
         order.sort_by(|a: Item, b: Item| -> std.Ordering { std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) })
@@ -83,6 +82,7 @@ pub fn draw(summary: Summary, items: Vec<Item>, amounts: Vec<Amount>, me: str, t
     for i in order {
         if i.checked { checked += 1 }
         let row = row_of(i, amounts, me, shop, shopping)
+        if !store_like { row.askAisle = false }
         if summary.kind == "gifts" {
             let who = std.text.lower(i.person.trim())
             if headings.is_empty() || who != last {
@@ -98,5 +98,5 @@ pub fn draw(summary: Summary, items: Vec<Item>, amounts: Vec<Amount>, me: str, t
     else if !rows.is_empty() { headings.push(Section { name: "", rows }) }
     let l = summary.clone()
     l.open = items.len() - checked
-    View { list: l, sections: headings, trip: if store_like { trip.clone() } else { .None }, checked, store: if store_like { shop.store.clone() } else { .None } }
+    View { list: l, sections: headings, trip: if store_like { trip.clone() } else { .None }, checked }
 }

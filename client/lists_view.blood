@@ -106,11 +106,20 @@ priv fn list_rows(m: Model) -> Vec<kit.Row<Msg>> {
 }
 
 pub fn Model.lay_out_lists(mut m: Model) {
-    m.page.offer_undo(if m.lists.stage == .Open && m.lists.undo is .Some(u) { u.what.clone() } else { "" })
+    let label = if m.lists.stage == .Open && m.lists.undo is .Some(u) { u.what.clone() } else { "" }
+    if m.lists.asking is .Some((id, _)) {
+        if label.is_empty() || m.lists.view.trip.is_none() ||
+            !(m.lists.undo is .Some(u) && u.checked is .Some((item, before)) && item == id && !before) ||
+            !(list.find_row(m.lists.view, id) is .Some(p) && p.row.askAisle && p.row.checked) {
+            m.lists.asking = .None
+        }
+    }
+    m.page.offer_undo_with(label, if m.lists.asking.is_some() { "Aisle" } else { "" })
     let shop = m.lists.stage == .Open && list.is_store_like(m.lists.view.list.kind)
     let done = m.lists.view.checked
     let left = m.lists.view.list.open
-    m.page.progress(if shop { "$left left · $done in cart" } else { "" }, done, left + done)
+    let who = if m.lists.view.trip is .Some(t) && !t.startedBy.is_empty() && t.startedBy != txt.first_name(m.page.who) { "${t.startedBy} shopping · " } else { "" }
+    m.page.progress(if shop { "${who}$left left · $done in cart" } else { "" }, done, left + done)
     if m.page.layout == "Aisle" {
         let names = open_groups(m.lists.view)
         if !names.contains(m.lists.group) {
@@ -123,6 +132,11 @@ pub fn Model.lay_out_lists(mut m: Model) {
     m.show_rows(move rows)
 }
 
+priv fn shopping_button(view: list.View) -> kit.Button<Msg> {
+    if view.trip.is_some() { button("done", "Finish trip", .Done, .Chosen) }
+    else { button("start", "Start shopping", .StartShopping, .Plain) }
+}
+
 /// What can be done with the whole list.
 priv fn actions(m: Model) -> Vec<kit.Button<Msg>> {
     if m.lists.stage == .Index { return [button("new", "New list", .NewList, .Primary)] }
@@ -132,18 +146,16 @@ priv fn actions(m: Model) -> Vec<kit.Button<Msg>> {
         return if view.checked > 0 { [button("uncheck", "Uncheck all (${view.checked})", .UncheckAll, .Plain)] } else { [] }
     }
     if !list.is_store_like(view.list.kind) { return [] }
-    let place = if view.trip is .Some(t) {
-        let store = t.store ?? "a store"
-        if t.startedBy == txt.first_name(m.page.who) { "At $store" } else { "${t.startedBy} at $store" }
-    } else { "Start shopping" }
     let shopping = view.trip is .Some(_)
     let finished = view.list.open == 0 && view.checked > 0
-    let out: Vec<kit.Button<Msg>> = [button("store", place, .PickStore, if shopping { .Chosen } else if finished { .Plain } else { .Primary })]
+    let out: Vec<kit.Button<Msg>> = []
+    // Custom lists need the header slot for Options.
+    if !view.list.groceries { out.push(shopping_button(view)) }
     if m.page.layout == "Aisle" && open_groups(view).len() > 1 {
         out.push(button("focus", "Change section", .ChooseGroup, if shopping { .Primary } else { .Plain }))
     }
-    if shopping || view.checked > 0 {
-        out.push(button("done", if shopping { "Finish trip" } else { "Clear checked" }, .Done, if finished { .Primary } else { .Plain }))
+    if !shopping && view.checked > 0 {
+        out.push(button("done", "Clear checked", .Done, if finished { .Primary } else { .Plain }))
     }
     out
 }
@@ -155,15 +167,8 @@ pub fn Model.lists_header_height(m: Model) -> f32 {
 priv fn lists_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     if m.lists.stage != .Open { return }
     let l = m.lists.view.list
-    let options: Option<kit.Button<Msg>> = if l.groceries { .None } else { .Some(button("options", "Options", .Options, .Plain)) }
+    let options: Option<kit.Button<Msg>> = if l.groceries { .Some(shopping_button(m.lists.view)) } else { .Some(button("options", "Options", .Options, .Plain)) }
     m.page.header(mut v, look, button("all", "Lists", .Index, .Plain), l.name, options)
-}
-
-/// A question never takes the place of the separate Undo action.
-priv fn lists_band(m: Model) -> Option<kit.Band<Msg>> {
-    if m.lists.asking is .Some((_, name)) {
-        .Some(kit.Band { text: "Aisle for $name?", buttons: [button("aisle", "Aisle", .SetAisle, .Primary), button("skip", "Skip", .SkipAisle, .Plain)] })
-    } else { .None }
 }
 
 priv fn offer_buttons(m: Model) -> Vec<kit.Button<Msg>> {
@@ -175,5 +180,5 @@ priv fn offer_buttons(m: Model) -> Vec<kit.Button<Msg>> {
 }
 
 pub fn Model.lists_bottom_bar(m: Model) -> kit.BottomBar<Msg> {
-    kit.BottomBar { status: lists_band(m), actions: actions(m), suggestions: offer_buttons(m) }
+    kit.BottomBar { actions: actions(m), suggestions: offer_buttons(m) }
 }

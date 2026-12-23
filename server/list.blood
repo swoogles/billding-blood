@@ -24,7 +24,6 @@ const ITEM_RESTORE: u32 = 217
 const ITEM_AISLE: u32 = 218
 const ITEM_SKIP_AISLE: u32 = 219
 const TRIP_REOPEN: u32 = 220
-const STORES: u32 = 221
 const ITEM_SUGGEST: u32 = 222
 
 pub fn list_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
@@ -50,7 +49,6 @@ pub fn list_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Put, "/api/items/{id}/aisle", ITEM_AISLE)?
     work(mut b, .Post, "/api/items/{id}/skip-aisle", ITEM_SKIP_AISLE)?
     work(mut b, .Post, "/api/trips/{id}/undo", TRIP_REOPEN)?
-    work(mut b, .Get, "/api/stores", STORES)?
 }
 
 priv fn check_kind(kind: str) fails { Refusal } {
@@ -66,7 +64,6 @@ priv fn answer_with(id: str, me: str) -> http.Response needs { Db } fails { DbFa
 pub fn answer_list(req: http.Request, route: u32, me: str) -> http.Response needs { Db, Live, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
     let id = req.param(0) ?? ""
     if route == LISTS { return http.Response.json(200, all_lists()?) }
-    if route == STORES { return http.Response.json(200, all_stores()?) }
     if route == LIST_VIEW { return answer_with(id, me)? }
     if route == LIST_SUGGEST { return http.Response.json(200, suggestions(id)?) }
     if route == LIST_CREATE {
@@ -133,7 +130,6 @@ priv fn change_one_list(req: http.Request, route: u32, id: str, me: str) needs {
     } else {
         let trip = sent<list.StartTrip>(req)?
         check_id(trip.id, "trip")?
-        trip.store = text_of(trip.store, "store name", 60)?
         start_trip(id, trip, me)?
     }
 }
@@ -155,8 +151,8 @@ priv fn change_item(req: http.Request, route: u32, id: str, me: str) needs { Db 
     } else if route == ITEM_AISLE {
         let to = sent<list.SetAisle>(req)?
         if to.aisle is .Some(n) && (n < 1 || n > list.MAX_AISLE) { fail asks("Aisles go from 1 to ${list.MAX_AISLE}.") }
-        set_aisle(id, text_of(to.store, "store name", 60)?, to.aisle)?
+        set_aisle(id, to.aisle)?
     } else {
-        skip_aisle(id, text_of(sent<list.SkipAisle>(req)?.store, "store name", 60)?)?
+        skip_aisle(id)?
     }
 }

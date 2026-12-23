@@ -44,7 +44,7 @@ test "moving a recipe ingredient and undoing it keeps its Feasts attribution" {
 }
 
 priv const VIEW: str = """
-    {"list":{"id":"a","name":"Shop","kind":"shopping"},"checked":0,"store":"Clark's","trip":{"id":"t","store":"Clark's","startedBy":"Ana"},
+    {"list":{"id":"a","name":"Shop","kind":"shopping"},"checked":0,"trip":{"id":"t","startedBy":"Ana"},
      "sections":[{"name":"Produce","rows":[{"id":"1","name":"Kale","askAisle":true},{"id":"2","name":"Plums"}]}]}
     """
 
@@ -93,10 +93,42 @@ test "an unknown aisle is asked for when its item is checked off, until it's ski
     update(mut m, .Lists(.Toggle { section: 0, item: 1 }))
     assert m.lists.asking is .None
     update(mut m, .Lists(.Toggle { section: 0, item: 0 }))
-    assert m.lists.asking is .Some(_) && m.footer_height() > 0.0
-    update(mut m, .Lists(.SkipAisle))
+    assert m.page.undo_action == "Aisle" && m.lists_bottom_bar().status.is_none()
+    assert happened(mut m, 4, "UndoAction")
+    m.filled_in(kit.Filled { id: "aisle", extra: true, values: [] })
     assert m.lists.asking is .None && writes(m)[2].contains("/api/items/1/skip-aisle")
     assert !m.lists.view.sections[0].rows[0].askAisle
+}
+
+test "shopping starts without a store and saving an aisle leaves the check undoable" {
+    let m = shopping()
+    m.lists.view.trip = .None
+    m.lists.view.list.groceries = true
+    update(mut m, .Lists(.StartShopping))
+    assert writes(m)[0].contains("/api/lists/a/trip") && !writes(m)[0].contains("store")
+    update(mut m, .Lists(.Toggle { section: 0, item: 0 }))
+    assert actions(m).is_empty() && m.page.undo_action == "Aisle"
+    assert happened(mut m, 4, "UndoAction")
+    m.filled_in(kit.Filled { id: "aisle", extra: false, values: ["4"] })
+    assert writes(m)[2].contains("/api/items/1/aisle") && !writes(m)[2].contains("store")
+    assert m.page.undo_action.is_empty() && m.page.undo_label.contains("Kale")
+    assert happened(mut m, 4, "Undo")
+    assert m.lists.view.checked == 0 && m.lists.view.sections[0].rows[0].aisle == .Some(4)
+}
+
+test "dismiss closes both actions without skipping future aisle prompts" {
+    let m = shopping()
+    update(mut m, .Lists(.Toggle { section: 0, item: 0 }))
+    assert happened(mut m, 4, "DismissUndo")
+    assert m.page.undo_action.is_empty() && m.page.undo_label.is_empty() && writes(m).len() == 1
+    assert m.lists.view.sections[0].rows[0].askAisle
+}
+
+test "checking outside a trip offers only Undo" {
+    let m = shopping()
+    m.lists.view.trip = .None
+    update(mut m, .Lists(.Toggle { section: 0, item: 0 }))
+    assert m.page.undo_action.is_empty() && m.page.undo_label.contains("Kale")
 }
 
 test "a change that's turned down says why and loads the list again" {
@@ -242,7 +274,7 @@ test "a list made with no signal opens empty, and isn't mistaken for one that's 
 test "Done shopping can be undone before the server has heard of it" {
     let m = shopping()
     update(mut m, .Lists(.Toggle { section: 0, item: 0 }))
-    assert actions(m)[1].label == "Finish trip"
+    assert actions(m)[0].label == "Finish trip"
     assert remaining(m.lists.view.sections[0]) == 1
     update(mut m, .Lists(.Done))
     assert m.page.undo_label == "Cleared 1 checked item. 1 left."

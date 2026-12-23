@@ -24,15 +24,15 @@ test "a row adds up its parts and says which people and recipes they're from" {
     let v = draw(Summary { id: "l", name: "L" }, [item("Flour", "Pantry")], amounts, "ME@x.y", .None, Shop {})
     let r = v.sections[0].rows[0]
     assert r.detail == "3 cups · Ana"
-    assert r.recipes.len() == 1 && r.sources == ["Lasagna"] && !r.askAisle
+    assert r.recipes.len() == 1 && r.sources == ["Lasagna"] && r.askAisle
 }
 
 test "on a trip, aisles are headings and only unknown ones are asked for" {
-    let shop = Shop { store: .Some("Clark's") }
+    let shop = Shop {}
     shop.aisles.insert("salt", 4)
     shop.skips.push("rice")
     let items: Vec<Item> = [item("Salt", "Pantry"), item("Rice", "Pantry"), item("Kale", "Produce")]
-    let trip = Trip { id: "t", store: .Some("Clark's") }
+    let trip = Trip { id: "t" }
     let v = draw(Summary { id: "l", name: "L" }, items, [], "me@x.y", .Some(trip), shop)
     assert names(v) == "Produce: Kale / Aisle 4: Salt / Pantry: Rice"
     assert v.sections[0].rows[0].askAisle && !v.sections[1].rows[0].askAisle && !v.sections[2].rows[0].askAisle
