@@ -1,0 +1,114 @@
+/// A movement contains only the people who moved. The cue ID and count identify
+/// the destination even if another section or the order of cues changes.
+namespace dance
+
+@derive(std.Json, Copy)
+pub struct Spot { pub x: f64, pub y: f64 }
+
+@derive(std.Json)
+pub struct Step {
+    pub id: str,
+    pub before: Spot,
+    pub after: Spot,
+}
+
+@derive(std.Json)
+pub struct Movement {
+    pub cue: str,
+    pub at: i64,
+    pub steps: Vec<Step>,
+}
+
+pub fn Movement.inverse(m: Movement) -> Movement {
+    let steps: Vec<Step> = []
+    for s in m.steps { steps.push(Step { id: s.id.clone(), before: s.after, after: s.before }) }
+    Movement { cue: m.cue.clone(), at: m.at, steps }
+}
+
+pub fn StageSize.includes(stage: StageSize, p: Spot) -> bool {
+    let w = stage.half_width + stage.wing
+    p.x >= -w && p.x <= w && p.y >= -stage.half_depth && p.y <= stage.half_depth
+}
+
+priv fn position(spots: Map<str, Vec<f64>>, id: str) -> Option<Spot> {
+    let .Some(v) = spots.get_view(id) else { return .None }
+    if v.len() != 2 { return .None }
+    .Some(Spot { x: v[0], y: v[1] })
+}
+
+priv fn same(a: Spot, b: Spot) -> bool { a.x == b.x && a.y == b.y }
+
+/// Validate every precondition before changing even one dancer. This is also
+/// the preflight for replaying history against a refreshed formation.
+pub fn Movement.apply(m: Movement, stage: StageSize, mut spots: Map<str, Vec<f64>>) -> bool {
+    if m.steps.is_empty() || m.steps.len() > 60 { return false }
+    let seen: Set<str> = Set.new<str>()
+    for s in m.steps {
+        let .Some(p) = position(spots, s.id) else { return false }
+        if !seen.insert(s.id.clone()) || !same(p, s.before) || same(p, s.after) || !stage.includes(s.after) { return false }
+    }
+    for s in m.steps {
+        let _ = spots.insert(s.id.clone(), [s.after.x, s.after.y])
+    }
+    true
+}
+
+/// Intersect everyone's legal range first, so a dancer at the wing stops
+/// the whole group. Clamping each point separately would change the spacing.
+pub fn Formation.translate(f: Formation, stage: StageSize, ids: Vec<str>, offset: Spot) -> Vec<Step> {
+    let w = stage.half_width + stage.wing
+    let d = stage.half_depth
+    let dx = offset.x
+    let dy = offset.y
+    let steps: Vec<Step> = []
+    for id in ids {
+        let .Some(p) = position(f.dancers, id) else { return [] }
+        if !stage.includes(p) { return [] }
+        dx = std.num.clamp(dx, -w - p.x, w - p.x)
+        dy = std.num.clamp(dy, -d - p.y, d - p.y)
+        steps.push(Step { id: id.clone(), before: p, after: p })
+    }
+    if dx == 0.0 && dy == 0.0 { return [] }
+    for step in mut steps {
+        step.after = Spot { x: step.before.x + dx, y: step.before.y + dy }
+    }
+    steps
+}
+
+pub fn Formation.swap(f: Formation, ids: Vec<str>) -> Vec<Step> {
+    if ids.len() != 2 { return [] }
+    let .Some(a) = position(f.dancers, ids[0]) else { return [] }
+    let .Some(b) = position(f.dancers, ids[1]) else { return [] }
+    if same(a, b) { return [] }
+    [Step { id: ids[0].clone(), before: a, after: b }, Step { id: ids[1].clone(), before: b, after: a }]
+}
+
+/// The stacks contain the original forward operations. A failed precondition
+/// leaves both stacks untouched for conflict recovery.
+@derive(std.Json)
+pub struct MovementHistory {
+    pub past: Vec<Movement> = [],
+    pub future: Vec<Movement> = [],
+}
+
+pub fn MovementHistory.record(mut h: MovementHistory, m: Movement) {
+    if m.steps.is_empty() { return }
+    h.past.push(m.clone())
+    h.future.clear()
+}
+
+pub fn MovementHistory.next(h: MovementHistory, redo: bool) -> Option<Movement> {
+    if redo {
+        if h.future.is_empty() { return .None }
+        return h.future.get_cloned(h.future.len() - 1)
+    }
+    if h.past.is_empty() { return .None }
+    .Some(h.past[h.past.len() - 1].inverse())
+}
+
+/// Call only after the edit and history have passed their checks.
+pub fn MovementHistory.advance(mut h: MovementHistory, redo: bool) {
+    if redo {
+        if !h.future.is_empty() { h.past.push(h.future.pop() ?? return) }
+    } else if !h.past.is_empty() { h.future.push(h.past.pop() ?? return) }
+}

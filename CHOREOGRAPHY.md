@@ -4,7 +4,7 @@
 
 Base `1460e20`, plan `f85866d`. Use the isolated clone `../editor-main`
 directly on main; `../billding-editor` was the initial staging worktree. Plan extended `eaf0cd9`.
-Next: M3 safe editing, starting with bounded group translation and swapping. Scala compatibility test `bdd8e9c`,
+Next: M3 safe editing, local conditional-save tests and draft integration. Scala compatibility test `bdd8e9c`,
 Blood models and cue timing `4127aa7`. `GET /api/dance/stage/{piece}` is a
 signed-in on-demand snapshot (no writes). Test DB `editor_stage_4127`.
 The local Scala host was exercised via Chromium; the actual editor still needs a
@@ -21,6 +21,11 @@ using the isolated empty template database; the runner drops its own test copies
 Direct runs default to 8090. Scala reference uses 8186.
 
 ### Release log
+
+- 2026-12-23 Selection `318a5e3`, Fly v42 `01MAJ8XP3F6EKXX9KFHPKN4PDZ`,
+  built on `f49debe` after concurrent releases. Fly and dance health passing,
+  nine assets including stage, filmstrip and shared WASM compared byte-for-byte.
+  Inspected phone and landscape screenshots. Read-only, no stage writes.
 
 - 2026-12-23 Two-level browsing `a602a1a`, Fly v35 `01MAHYYSKCC3CNYNHBXD2KS1D0`.
   Fly and dance health passed, compared nine assets including filmstrip.js and
@@ -95,8 +100,12 @@ Continue without routine approval. Keep production usable between releases.
     roster, highlight and following name. Selection survives chapter and part
     changes including empty chapters; closing clears it. 220 Blood tests, check,
     scoped lint, both builds, stage/dance/dance_music in Chromium and WebKit.
-  - [ ] Pure translation/swap with bounds and no-op tests. Verify identity against
-    group and stage changes; keep original section plus the target cue and part.
+  - [x] `dance/movement.blood` pure translation/swap, bounds and no-op tests.
+    Serializable cross-section history uses cue ID/count and before/after points,
+    checks all affected people before replay. `blood test dance/movement_tests.blood`,
+    check and scoped lint passed. Not yet connected to browser or persistence.
+  - [ ] Verify identity against group and stage changes; keep original section
+    plus target cue and part for conditional writes.
   - [ ] Exercise conditional writes locally as two leaders plus a Scala writer:
     compare section and roster under lock; patch only changed spots so optional
     keys survive. Test lost response + retry, changed cues, removed roster, denied

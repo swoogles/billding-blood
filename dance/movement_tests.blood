@@ -1,0 +1,46 @@
+namespace dance
+
+priv fn sample_pose() -> Formation fails { std.json.Bad } {
+    std.json.decode<Formation>("""
+        {"name":"Start","hold":2,"transition":1,"dancers":{"2":[-8.5,0],"7":[0,4],"12":[2,-3]}}
+        """)?
+}
+
+test "the wing and front edge constrain a group together and blocked slides do nothing" {
+    let stage = StageSize { half_width: 7.0, half_depth: 5.0, wing: 2.0 }
+    let f = sample_pose()?
+    let delta = Spot { x: -4.0, y: 3.0 }
+    let move_by = Movement { cue: "intro", at: 0, steps: f.translate(stage, ["2", "7"], delta) }
+    assert move_by.apply(stage, mut f.dancers)
+    assert f.dancers.get("2")?[0] == -9.0 && f.dancers.get("7")?[0] == -0.5
+    assert f.dancers.get("2")?[1] == 1.0 && f.dancers.get("7")?[1] == 5.0
+    assert f.translate(stage, ["2", "7"], delta).is_empty()
+    assert f.translate(stage, ["unknown"], delta).is_empty()
+    assert f.dancers.get("12")?[1] == -3.0
+}
+
+test "history reopens, crosses sections and protects intersecting remote changes" {
+    let stage = StageSize { half_width: 7.0, half_depth: 5.0, wing: 2.0 }
+    let a = sample_pose()?
+    let b = sample_pose()?
+    let history = MovementHistory {}
+    assert a.swap(["2"]).is_empty() && a.swap(["7", "7"]).is_empty()
+    let first = Movement { cue: "one", at: 0, steps: a.swap(["2", "7"]) }
+    let second = Movement { cue: "two", at: 4, steps: b.swap(["7", "12"]) }
+    assert first.apply(stage, mut a.dancers) && second.apply(stage, mut b.dancers)
+    history.record(first)
+    history.record(second)
+    let h = std.json.decode<MovementHistory>(std.json.encode(history))?
+    let .Some(undo) = h.next(false) else { assert false; return }
+    let _ = b.dancers.insert("2", [3.0, 3.0])
+    assert undo.cue == "two" && undo.at == 4 && undo.apply(stage, mut b.dancers)
+    assert b.dancers.get("2")?[0] == 3.0
+    h.advance(false)
+    let .Some(earlier) = h.next(false) else { assert false; return }
+    assert earlier.cue == "one" && earlier.apply(stage, mut a.dancers)
+    h.advance(false)
+    let .Some(redo) = h.next(true) else { assert false; return }
+    let _ = a.dancers.insert("7", [1.0, 1.0])
+    assert !redo.apply(stage, mut a.dancers)
+    assert a.dancers.get("2")?[0] == -8.5 && h.future.len() == 2
+}
