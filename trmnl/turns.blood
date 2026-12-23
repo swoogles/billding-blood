@@ -1,0 +1,66 @@
+/// Which screen a display gets each time it wakes.
+namespace trmnl
+
+/// When a display wakes, in Mountain time. `at` is the same moment in seconds since 1970, and `day` is 1 for Monday to 7.
+@derive(Copy)
+pub struct Now {
+    pub hour: u64,
+    pub day: u64,
+    pub at: i64,
+}
+
+/// What to show. `lineup` is there when the settings changed: a pin was used up, or the button did something.
+pub struct Turn {
+    pub screen: str,
+    pub lineup: Option<Lineup>,
+}
+
+pub fn Slot.allows(s: Slot, now: Now) -> bool { s.on && s.days.contains(now.day) && now.hour >= s.from && now.hour < s.until }
+
+priv fn Pin.is_over(p: Pin, now: Now) -> bool {
+    let .Some(until) = p.until else { return false }
+    let .Some(t) = (try std.time.parse_rfc3339(until)).ok() else { return true }
+    t.ns / 1_000_000_000 <= now.at
+}
+
+/// The pin, unless its time is up.
+pub fn Lineup.pinned(l: Lineup, now: Now) -> Option<Pin> {
+    let .Some(p) = l.pin else { return .None }
+    if p.is_over(now) || screen(p.screen) is .None { .None } else { .Some(p.clone()) }
+}
+
+/// The screen `steps` on from the one that's showing, among those allowed now. The rotation's place is worked out from what's
+/// showing, since the server stops between wakes.
+priv fn Lineup.step(l: Lineup, now: Now, showing: str, back: bool) -> str {
+    let n = l.playlist.len()
+    let here: Option<u64> = .None
+    for i in 0..n { if l.playlist[i].screen == showing { here = .Some(i) } }
+    for k in 1..=n {
+        let i = if here is .Some(at) { if back { (at + n - k) % n } else { (at + k) % n } } else { k - 1 }
+        let s = l.playlist[i]
+        if s.allows(now) && (s.screen != "message" || l.message is .Some(_)) { return s.screen.clone() }
+    }
+    "glance"
+}
+
+/// The next screen for a display that's showing `showing`. `pressed` is what its button asked for, or "".
+pub fn Lineup.turn(l: Lineup, now: Now, showing: str, pressed: str) -> Turn {
+    let next = l.clone()
+    let from = showing.clone()
+    if pressed == "restart_playlist" {
+        next.pin = .None
+        from = ""
+    } else if pressed == "toggle_hold" {
+        if next.pin is .Some(_) { next.pin = .None }
+        else if screen(showing) is .Some(_) { next.pin = .Some(Pin { screen: showing.clone() }) }
+    }
+    if next.pinned(now) is .Some(p) {
+        if p.once { next.pin = .None }
+        return Turn { screen: p.screen.clone(), lineup: if next == l { .None } else { .Some(next) } }
+    }
+    next.pin = .None
+    Turn { screen: next.step(now, from, pressed == "rewind"), lineup: if next == l { .None } else { .Some(next) } }
+}
+
+/// What a press means: what the display named, if that's something it can do, or else what the family chose.
+pub fn Lineup.press(l: Lineup, named: str) -> str { if is_button(named) { named.clone() } else { l.button.clone() } }

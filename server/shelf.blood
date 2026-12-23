@@ -1,5 +1,5 @@
 /// Files on their way through, such as photos to be read: they arrive a piece at a time, and are only ever in memory.
-/// A restart loses them, and the page says to send them again.
+/// A restart loses them, and the page says to send them again. And notes: answers from other servers, to not ask again soon.
 namespace billding
 
 /// The most one may have, and all of them together. The machine has 256 MB for everything.
@@ -9,7 +9,10 @@ priv const SHELF_SECONDS: i64 = 300
 
 priv struct Shelved { bytes: std.bytes.Bytes, at: i64 }
 
-pub struct ShelfBook { priv held: Map<str, Shelved> = Map.new<str, Shelved>() }
+pub struct ShelfBook {
+    priv held: Map<str, Shelved> = Map.new<str, Shelved>(),
+    priv notes: Map<str, (str, i64)> = Map.new<str, (str, i64)>(),
+}
 
 /// Puts `part` at `from` in `name`'s file. Doing it again is harmless. False when there's no room, or a part before it is missing.
 pub fn ShelfBook.put(mut b: ShelfBook, name: str, from: u64, part: [u8], now: i64) -> bool {
@@ -35,9 +38,19 @@ pub fn ShelfBook.take(mut b: ShelfBook, name: str) -> Option<Vec<u8>> {
     if b.held.remove(name) is .Some(h) { let Shelved { bytes, at: _ } = move h; .Some(std.bytes.Bytes.into_vec(move bytes)) } else { .None }
 }
 
+/// The file, which stays.
+pub fn ShelfBook.see(b: ShelfBook, name: str) -> Option<Vec<u8>> {
+    if b.held.get_view(name) is .Some(h) { let bytes: Vec<u8> = []; for x in h.bytes.view_of() { bytes.push(x) }; .Some(bytes) } else { .None }
+}
+
 pub shareable service Shelf {
     fn put(name: str, from: u64, part: [u8], now: i64) -> bool
     fn take(name: str) -> Option<Vec<u8>>
+    fn see(name: str) -> Option<Vec<u8>>
+    /// Remembers `text` as `name`, in place of what was there. Only for a few fixed names: these don't expire.
+    fn note(name: str, text: str, now: i64)
+    /// What was noted, and when.
+    fn noted(name: str) -> Option<(str, i64)>
 }
 
 priv fn drop_shelf(move book: Shared<Mutex<ShelfBook>>) { Shared.release_mutex_with<ShelfBook>(move book) { move _b => } }
@@ -48,4 +61,7 @@ pub layer Shelf.Kept: Shelf {
 
     fn put(name: str, from: u64, part: [u8], now: i64) -> bool { Shared.with_mutex(book) { mut b => b.put(name, from, part, now) } }
     fn take(name: str) -> Option<Vec<u8>> { Shared.with_mutex(book) { mut b => b.take(name) } }
+    fn see(name: str) -> Option<Vec<u8>> { Shared.with_mutex(book) { mut b => b.see(name) } }
+    fn note(name: str, text: str, now: i64) { Shared.with_mutex(book) { mut b => b.notes.insert(name.clone(), (text.clone(), now)) } }
+    fn noted(name: str) -> Option<(str, i64)> { Shared.with_mutex(book) { mut b => b.notes.lookup(name) } }
 }

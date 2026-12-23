@@ -70,5 +70,4 @@ begin({ app: 'bus', keys: { trip: 'trip' }, ops: {
       frame.sync(ride)
     })
   },
-  wheelScroll(r) { layer.style.transform = `translateY(${-Number(r.body)}px)` },
 } })

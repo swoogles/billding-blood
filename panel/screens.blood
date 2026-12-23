@@ -1,0 +1,365 @@
+/// Each screen, laid out as 800 by 480: the display's own size, or scaled to a bigger one's.
+namespace panel
+
+/// The buses one way, soonest first, each with how many minutes until it leaves.
+pub struct Buses {
+    pub from: u64,
+    pub to: u64,
+    pub rides: Vec<(bus.Ride, u64)>,
+}
+
+/// The days ahead with something on them: "Today", and each thing's time and name. `note` is said instead when it couldn't be read.
+pub struct Calendar {
+    pub days: Vec<(str, Vec<(str, str)>)> = [],
+    pub note: str = "",
+}
+
+/// What a glance shows. None is for what couldn't be asked, or for no calendar.
+pub struct Glance {
+    pub lunch: Option<(str, school.Day)> = .None,
+    pub buses: Vec<Buses> = [],
+    pub now: dance.Now,
+    pub groceries: Option<list.View> = .None,
+    pub calendar: Option<Calendar> = .None,
+}
+
+pub enum Fun {
+    Saying(sayings.Saying),
+    Recipe(feasts.Recipe),
+    Nothing,
+}
+
+priv const WIDE: f32 = 800.0
+priv const HIGH: f32 = 480.0
+priv const EDGE: f32 = 24.0
+priv const BAR: f32 = 56.0
+
+/// Something to draw on, and the fonts to do it in.
+pub struct Panel {
+    page: ink.Page,
+    fonts: ink.Fonts,
+}
+
+pub fn Panel.blank(fonts: ink.Fonts, size: (u64, u64)) -> Panel { Panel { page: ink.Page.blank(WIDE, HIGH, size.0, size.1), fonts: fonts.clone() } }
+
+pub fn Panel.png(p: Panel) -> Vec<u8> { p.page.png() }
+
+priv fn plain(size: f32) -> ink.Look { ink.Look { size, bold: false } }
+priv fn heavy(size: f32) -> ink.Look { ink.Look { size, bold: true } }
+
+priv fn Panel.write(mut p: Panel, s: str, x: f32, base: f32, look: ink.Look) { p.page.write(p.fonts, s, x, base, look) }
+
+priv fn Panel.text(mut p: Panel, s: str, x: f32, y: f32, w: f32, look: ink.Look, bottom: f32 = HIGH, most: u64 = 99) -> f32 {
+    p.page.text(p.fonts, s, ink.Area { x, y, w, bottom }, look, most)
+}
+
+priv fn Panel.wide(p: Panel, s: str, look: ink.Look) -> f32 { p.fonts.widths.of(s, look.size, look.bold) }
+
+priv fn Panel.fitted(p: Panel, s: str, look: ink.Look, room: f32) -> str { p.fonts.widths.fitted(p.fonts.writable(s), look.size, look.bold, room) }
+
+/// White words on a black bar, with something smaller at the other end.
+priv fn Panel.bar(mut p: Panel, title: str, side: str) {
+    p.page.fill(0.0, 0.0, WIDE, BAR)
+    p.page.black = false
+    p.write(title, EDGE, 39.0, heavy(30.0))
+    p.page.write_to(p.fonts, side, WIDE - EDGE, 37.0, plain(22.0))
+    p.page.black = true
+}
+
+/// A small heading, underlined. Gives where what's under it starts.
+priv fn Panel.heading(mut p: Panel, s: str, x: f32, y: f32, w: f32) -> f32 {
+    let look = heavy(17.0)
+    let shown = p.fitted(std.text.upper(s), look, w)
+    p.write(shown, x, y + 15.0, look)
+    p.page.fill(x, y + 21.0, p.wide(shown, look), 2.0)
+    y + 30.0
+}
+
+priv fn more(n: u64) -> str { "+$n more" }
+
+/// Everything at once: four squares, or three columns when there's a calendar.
+pub fn Panel.glance(mut p: Panel, g: Glance, date: str) {
+    p.bar(date, "Family glance")
+    let top = BAR + 18.0
+    let bottom = HIGH - 18.0
+    let mid = top + (HIGH - top) / 2.0
+    let columns: f32 = if g.calendar is .Some(_) { 3.0 } else { 2.0 }
+    let w = (WIDE - EDGE * (columns + 1.0)) / columns
+    let last = WIDE - EDGE - w
+    let first = last - w - EDGE
+    p.page.fill(last - EDGE / 2.0 - 1.0, top, 2.0, HIGH - top - 18.0)
+    p.page.fill(first, mid - 10.0, w, 2.0)
+    p.page.fill(last, mid - 10.0, w, 2.0)
+    if g.calendar is .Some(c) {
+        p.page.fill(first - EDGE / 2.0 - 1.0, top, 2.0, HIGH - top - 18.0)
+        p.calendar(c, EDGE, top, w, bottom)
+    }
+    p.lunch(g.lunch, first, top, w, mid - 16.0)
+    p.dance(g.now, first, mid, w, bottom)
+    p.next_buses(g.buses, last, top, w, mid - 16.0)
+    p.shopping(g.groceries, last, mid, w, bottom)
+}
+
+priv fn Panel.calendar(mut p: Panel, c: Calendar, x: f32, top: f32, w: f32, bottom: f32) {
+    let y = p.heading("Calendar", x, top, w)
+    if c.days.is_empty() {
+        let _ = p.text(if c.note.is_empty() { "Nothing on the calendar this week." } else { c.note.clone() }, x, y, w, plain(20.0), bottom)
+        return
+    }
+    let line = p.fonts.line(18.0)
+    let hidden: u64 = 0
+    for (day, events) in c.days {
+        // A day needs room for its name and something under it.
+        if hidden > 0 || y + 24.0 + line > bottom { hidden += events.len(); continue }
+        p.write(day, x, y + 17.0, heavy(18.0))
+        y += 24.0
+        for (time, title) in events {
+            if hidden > 0 || y + line > bottom { hidden += 1; continue }
+            p.write(time, x, y + 17.0, plain(16.0))
+            y = p.text(title, x + 62.0, y, w - 62.0, plain(18.0), bottom, 2)
+        }
+        y += 6.0
+    }
+    if hidden > 0 { p.page.write_to(p.fonts, more(hidden), x + w, bottom + 12.0, heavy(15.0)) }
+}
+
+priv fn Panel.lunch(mut p: Panel, lunch: Option<(str, school.Day)>, x: f32, top: f32, w: f32, bottom: f32) {
+    let .Some((day, l)) = lunch else {
+        let y = p.heading("Lunch", x, top, w)
+        let _ = p.text("No menu yet.", x, y, w, plain(22.0), bottom)
+        return
+    }
+    let y = p.heading("Lunch · $day", x, top, w)
+    if l.noSchool {
+        let _ = p.text(if l.note is .Some(n) && !n.is_empty() { "No school: $n" } else { "No school" }, x, y, w, heavy(26.0), bottom)
+    } else { let _ = p.text(std.text.join(l.items, ", "), x, y, w, plain(if w < 300.0 { 20.0 } else { 24.0 }), bottom) }
+}
+
+/// "in 12 min · then 5:51 PM"
+priv fn soon(b: Buses, others: u64) -> str {
+    let later: Vec<str> = []
+    for i in 1..b.rides.len() { if i <= others { later.push(bus.clock(b.rides[i].0.leaves)) } }
+    let first = "in ${bus.lasting(b.rides[0].1)}"
+    if later.is_empty() { first } else { "$first · then ${std.text.join(later, ", ")}" }
+}
+
+priv fn Panel.next_buses(mut p: Panel, all: Vec<Buses>, x: f32, top: f32, w: f32, bottom: f32) {
+    if all.is_empty() {
+        let y = p.heading("Next bus", x, top, w)
+        let _ = p.text("No buses found.", x, y, w, plain(22.0), bottom)
+        return
+    }
+    if all.len() == 1 && !all[0].rides.is_empty() {
+        let b = all[0]
+        let y = p.heading("Bus to ${bus.name_of(b.to)}", x, top, w)
+        p.write(bus.clock(b.rides[0].0.leaves), x, y + 42.0, heavy(if w < 300.0 { 40.0 } else { 44.0 }))
+        let _ = p.text(soon(b, 2), x, y + 52.0, w, plain(20.0), bottom)
+        return
+    }
+    let y = p.heading("Buses from ${bus.name_of(all[0].from)}", x, top, w)
+    let each = (bottom - y) / all.len().to_f32()
+    for b in all {
+        p.write(p.fitted("To ${bus.name_of(b.to)}", heavy(16.0), w), x, y + 14.0, heavy(16.0))
+        if b.rides.is_empty() { let _ = p.text("None today.", x, y + 20.0, w, plain(18.0), HIGH, 1) }
+        else {
+            p.write(bus.clock(b.rides[0].0.leaves), x, y + 47.0, heavy(30.0))
+            let _ = p.text(soon(b, 1), x, y + 53.0, w, plain(17.0), HIGH, 1)
+        }
+        y += each
+    }
+}
+
+priv fn Panel.dance(mut p: Panel, now: dance.Now, x: f32, top: f32, w: f32, bottom: f32) {
+    let y = p.heading("Move the Butte", x, top, w)
+    let count = dance.countdown(now)
+    let big = heavy(p.fonts.fit(count.big, w, 52.0, 44.0, 24.0, true))
+    p.write(count.big, x, y + 40.0, big)
+    y = p.text(count.about, x, y + 48.0, w, plain(20.0), bottom, 2) + 6.0
+    for e in dance.events() {
+        if e.is_over(now) { continue }
+        let when = if e.all_day { e.when() } else { "${e.when()}, ${dance.clock(e.from)}" }
+        let _ = p.text("Next: ${e.title}, $when · ${e.place().name}", x, y, w, plain(18.0), bottom)
+        return
+    }
+}
+
+/// What's still to buy, by section in the order the shop is walked.
+priv fn to_buy(v: list.View) -> Vec<(str, Vec<str>)> {
+    let out: Vec<(str, Vec<str>)> = []
+    for s in v.sections {
+        let items: Vec<str> = []
+        for r in s.rows { if !r.checked { items.push(if r.amountText.is_empty() { r.name.clone() } else { "${r.name} (${r.amountText})" }) } }
+        if !items.is_empty() { out.push((s.name.clone(), items)) }
+    }
+    out
+}
+
+priv fn Panel.shopping(mut p: Panel, groceries: Option<list.View>, x: f32, top: f32, w: f32, bottom: f32) {
+    let .Some(v) = groceries else {
+        let y = p.heading("Groceries", x, top, w)
+        let _ = p.text("Lists can't be reached.", x, y, w, plain(22.0), bottom)
+        return
+    }
+    let y = p.heading("Groceries · ${v.list.open}", x, top, w)
+    let all: Vec<str> = []
+    for (_, items) in to_buy(v) { for i in items { all.push(i.clone()) } }
+    let _ = p.text(if all.is_empty() { "Nothing to buy." } else { std.text.join(all, ", ") }, x, y, w, plain(if w < 300.0 { 19.0 } else { 21.0 }), bottom)
+}
+
+/// The list in three columns, as far as it fits.
+pub fn Panel.groceries(mut p: Panel, v: Option<list.View>, date: str) {
+    let .Some(l) = v else {
+        p.bar("Groceries", date)
+        let _ = p.text("Lists can't be reached right now.", EDGE, BAR + 30.0, WIDE - 2.0 * EDGE, plain(30.0))
+        return
+    }
+    p.bar("Groceries", if l.list.open == 0 { date.clone() } else { "${l.list.open} to buy" })
+    if l.list.open == 0 {
+        let _ = p.text("Nothing on the list. Nice.", EDGE, BAR + 30.0, WIDE - 2.0 * EDGE, heavy(36.0))
+        return
+    }
+    let w = (WIDE - EDGE * 4.0) / 3.0
+    let start = BAR + 14.0
+    let line = p.fonts.line(21.0)
+    let bottom = HIGH - 14.0
+    let x = EDGE
+    let y = start
+    let shown: u64 = 0
+    let full = false
+    for (section, items) in to_buy(l) {
+        // Its name never sits alone at the bottom.
+        if y + 30.0 + line > bottom { x += w + EDGE; y = start }
+        if x > WIDE - EDGE - w + 1.0 { full = true }
+        if full { break }
+        y = p.heading(section, x, y + 4.0, w) - 4.0
+        for i in items {
+            if y + line > bottom { x += w + EDGE; y = start }
+            if x > WIDE - EDGE - w + 1.0 { full = true; break }
+            p.page.frame(x, y + 5.0, 15.0, 15.0, 2.0)
+            let _ = p.text(i, x + 24.0, y, w - 24.0, plain(21.0), HIGH, 1)
+            shown += 1
+            y += line
+        }
+        y += 4.0
+    }
+    if full { p.page.write_to(p.fonts, more(l.list.open - std.num.min(shown, l.list.open)), WIDE - EDGE, HIGH - 4.0, heavy(16.0)) }
+}
+
+pub fn Panel.buses(mut p: Panel, all: Vec<Buses>, date: str) {
+    p.bar("Next bus", date)
+    if all.is_empty() {
+        let _ = p.text("Pick your stops on the TRMNL page.", EDGE, BAR + 30.0, WIDE - 2.0 * EDGE, plain(30.0))
+        return
+    }
+    if all.len() == 1 {
+        let b = all[0]
+        let y = p.text("${bus.name_of(b.from)} → ${bus.name_of(b.to)}", EDGE, BAR + 20.0, WIDE - 2.0 * EDGE, heavy(30.0), HIGH, 2)
+        if b.rides.is_empty() { let _ = p.text("No bus goes there without changing.", EDGE, y + 20.0, WIDE - 2.0 * EDGE, plain(28.0)); return }
+        p.write(bus.clock(b.rides[0].0.leaves), EDGE, y + 130.0, heavy(110.0))
+        p.write("in ${bus.lasting(b.rides[0].1)}", EDGE + 6.0, y + 182.0, plain(34.0))
+        let x = WIDE / 2.0 + 130.0
+        let at = p.heading("Then", x, y + 20.0, 200.0) + 32.0
+        for i in 1..std.num.min(b.rides.len(), 6) {
+            p.write(bus.clock(b.rides[i].0.leaves), x, at, heavy(28.0))
+            p.write(bus.lasting(b.rides[i].1), x + 136.0, at, plain(18.0))
+            at += 46.0
+        }
+        return
+    }
+    let w = (WIDE - EDGE * 3.0) / 2.0
+    let top = BAR + 18.0
+    p.page.fill(WIDE / 2.0 - 1.0, top + 34.0, 2.0, HIGH - top - 52.0)
+    p.write("From ${bus.name_of(all[0].from)}", EDGE, top + 18.0, plain(20.0))
+    let x = EDGE
+    for b in all {
+        let y = top + 40.0
+        p.write(p.fitted("To ${bus.name_of(b.to)}", heavy(28.0), w), x, y + 26.0, heavy(28.0))
+        if b.rides.is_empty() { let _ = p.text("No buses today.", x, y + 44.0, w, plain(26.0)) }
+        else {
+            let time = bus.clock(b.rides[0].0.leaves)
+            let size = p.fonts.fit(time, w - 4.0, 120.0, 84.0, 40.0, true)
+            p.write(time, x, y + 44.0 + size, heavy(size))
+            p.write("in ${bus.lasting(b.rides[0].1)}", x + 2.0, y + 84.0 + size, plain(26.0))
+            let at = y + 134.0 + size
+            for i in 1..std.num.min(b.rides.len(), 4) {
+                p.write(bus.clock(b.rides[i].0.leaves), x + 2.0, at, heavy(24.0))
+                p.write(bus.lasting(b.rides[i].1), x + 136.0, at, plain(18.0))
+                at += 34.0
+            }
+        }
+        x += w + EDGE
+    }
+}
+
+pub fn Panel.fun(mut p: Panel, f: Fun, date: str) {
+    match f {
+        .Saying(s) => {
+            let when = if txt.mountain(s.createdAt) is .Some(at) { "${std.time.month_long(at.date.month)} ${at.date.year}" } else { "" }
+            p.bar("Overheard", when)
+            let w = WIDE - 4.0 * EDGE
+            let words = p.fonts.writable("“${s.text.trim()}”")
+            let size = p.fonts.fit(words, w, 300.0, 64.0, 22.0, true)
+            let _ = p.text(words, 2.0 * EDGE, BAR + 40.0, w, heavy(size), HIGH - 60.0)
+            let said = if s.kid is .Some(k) { "— ${k.name}, written down by ${s.authorName}" } else { "— written down by ${s.authorName}" }
+            p.page.write_to(p.fonts, p.fitted(said, plain(22.0), w), WIDE - 2.0 * EDGE, HIGH - 26.0, plain(22.0))
+        },
+        .Recipe(r) => {
+            p.bar("From the cookbook", date)
+            let top = p.text(r.title, EDGE, BAR + 16.0, WIDE - 2.0 * EDGE, heavy(40.0), HIGH, 2) + 12.0
+            let w = (WIDE - EDGE * 3.0) / 2.0
+            let half = (r.ingredients.len() + 1) / 2
+            let y = top
+            for i in 0..r.ingredients.len() {
+                if i == half { y = top }
+                if y + p.fonts.line(24.0) > HIGH - 6.0 { continue }
+                y = p.text("• ${r.ingredients[i].text()}", if i < half { EDGE } else { EDGE * 2.0 + w }, y, w, plain(24.0), HIGH - 6.0, 2)
+            }
+        },
+        .Nothing => {
+            p.bar("Fun", date)
+            let _ = p.text("Write down a saying or add a recipe, and it shows up here.", EDGE, BAR + 40.0, WIDE - 2.0 * EDGE, plain(32.0))
+        },
+    }
+}
+
+/// A photo with any words in a band along the bottom, or the words alone, as large as they fit. `photo` is dots, 800 by 480.
+pub fn Panel.message(mut p: Panel, text: str, photo: Option<Vec<u8>>, date: str) {
+    let words = p.fonts.writable(text).trim()
+    if photo is .Some(dots) {
+        p.page.lay(dots, 800, 480)
+        if words.is_empty() { return }
+        let w = WIDE - 2.0 * EDGE
+        let size = p.fonts.fit(words, w, 96.0, 40.0, 18.0, true)
+        let h = std.f32.min(120.0, p.fonts.widths.as_written(words, size, w, true).len().to_f32() * p.fonts.line(size) + 20.0)
+        p.page.black = false
+        p.page.fill(0.0, HIGH - h, WIDE, h)
+        p.page.black = true
+        p.page.fill(0.0, HIGH - h, WIDE, 2.0)
+        let _ = p.text(words, EDGE, HIGH - h + 10.0, w, heavy(size))
+        return
+    }
+    if words.is_empty() {
+        p.bar("Message", date)
+        let _ = p.text("No message yet. Write one on the TRMNL page.", EDGE, BAR + 40.0, WIDE - 2.0 * EDGE, plain(30.0))
+        return
+    }
+    let w = WIDE - 4.0 * EDGE
+    let size = p.fonts.fit(words, w, HIGH - 4.0 * EDGE, 96.0, 20.0, true)
+    let lines = p.fonts.widths.as_written(words, size, w, true)
+    let line = p.fonts.line(size)
+    let base = (HIGH - lines.len().to_f32() * line) / 2.0 + p.fonts.regular.ascent * size
+    for l in lines {
+        p.write(l, (WIDE - p.wide(l, heavy(size))) / 2.0, base, heavy(size))
+        base += line
+    }
+}
+
+/// What a display nobody has claimed shows: where to go, and its code to type there.
+pub fn Panel.claim(mut p: Panel, code: str, site: str) {
+    p.bar("Hello!", "TRMNL")
+    let w = WIDE - 2.0 * EDGE
+    let _ = p.text("To set up this display, open", EDGE, BAR + 40.0, w, plain(30.0))
+    let _ = p.text(site, EDGE, BAR + 84.0, w, heavy(p.fonts.fit(site, w, 44.0, 36.0, 20.0, true)), HIGH, 1)
+    let _ = p.text("and claim it with this code:", EDGE, BAR + 150.0, w, plain(30.0))
+    p.write(code, EDGE, BAR + 320.0, heavy(110.0))
+}

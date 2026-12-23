@@ -14,7 +14,7 @@ run(async person => {
   await p.goto('http://localhost:8090/')
   await p.click('text=Put them on your phone')
   await shot(p, 'install-all')
-  check('every app', await p.$$eval('main a.app', all => all.length) === 9)
+  check('every app', await p.$$eval('main a.app', all => all.length) === 10)
   await p.click('main a.app:has-text("Billding Software")')
   await until('the page of apps too', async () => p.url() === 'http://localhost:8090/' && (await steps(p)).includes('Install Billding'))
   await shot(p, 'install-home')

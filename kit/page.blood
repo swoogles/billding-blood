@@ -14,6 +14,8 @@ priv const WIDEST: f32 = 720.0
 /// - visit (another of these apps, `key`, at `path` in it)
 /// - share (a link in `path`, with `body` saying what it is, or no link and only `body`), open (`path`, in a tab of its own)
 /// - locate (where this device is)
+/// - pictures (put the ones in `body` in their rows), native (scroll what's on top of the drawing to `body`)
+/// - enclose (as fetch, with the photo a form had in place of its name in `body`)
 /// - awake (keep the screen on when `method` is "on")
 /// - sound and song (see sound.blood)
 /// - listen (hear about changes at `path`), news (say `body` for a few seconds), soon (say to look again shortly)
@@ -63,7 +65,7 @@ pub struct Form {
     pub danger: bool = false,
 }
 
-/// `kind` is text, note, long, number, date (as 2026-12-22), choice, photos, pages (photos or PDFs) or sound. A text
+/// `kind` is text, note, long, number, date (as 2026-12-22), choice, some (any of `choices`, with ", " between them), photos, pages (photos or PDFs) or sound. A text
 /// field's `choices` are offered as it's typed. Files come back as a name for [[Page.send_photos]],
 /// [[Page.send_to_read]] or [[Page.send_sound]], or "" for none.
 @derive(std.Json)
@@ -177,7 +179,7 @@ pub struct Page {
     pub progress_counts: str = "0/0",
     pub width: f32 = 0.0,
     pub height: f32 = 0.0,
-    pub widths: Widths = Widths { regular: [], bold: [] },
+    pub widths: txt.Widths = txt.Widths { regular: [], bold: [] },
     /// The email signed in here, once known.
     pub who: str = "",
     /// What went wrong, if something did. The band at the bottom says it.
@@ -202,6 +204,9 @@ pub struct Page {
     pub list: ui.VList = ui.VList.from(0, 0, [], [], 1.0, 0.0),
     pub tops: Vec<f32> = [],
     pub bottom: f32 = 0.0,
+    /// The pictures that are up, and how far what's on top of the drawing is scrolled.
+    pub pictures: str = "[]",
+    pub native_at: i64 = 0,
     /// How much of the height the bars above and below the list take.
     pub bars: f32 = 0.0,
     /// How many times rows were placed, and what was last read out: see words.blood.
@@ -305,6 +310,9 @@ pub fn Page.send_photos(mut p: Page, key: str, path: str, photos: str) { p.ask(R
 pub fn Page.send_to_read(mut p: Page, key: str, path: str, pages: str, most: u64) {
     p.ask(Request { op: "read", key: key.clone(), path: path.clone(), method: "$most", body: pages.clone() })
 }
+
+/// Sends `body` to `path`. A photo in it is the name a form gave, and goes along, made small. The answer comes back as `key`.
+pub fn Page.enclose(mut p: Page, key: str, path: str, body: str) { p.ask(Request { op: "enclose", key: key.clone(), method: "POST", path: path.clone(), body: body.clone() }) }
 
 /// Shows photos over the page.
 pub fn Page.show_photos(mut p: Page, links: Vec<str>) {
@@ -426,7 +434,7 @@ priv fn Page.pressed(mut p: Page, key: str) -> Event {
 /// The kinds are numbered as in web/page.js; 5 and 6 are for an app's own.
 pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
     if kind == 1 {
-        p.widths = std.json.decode<Widths>(text) catch { _ => return .Bad }
+        p.widths = std.json.decode<txt.Widths>(text) catch { _ => return .Bad }
         .Resized
     } else if kind == 2 { .Went(text.clone()) }
     else if kind == 3 || kind == 15 {

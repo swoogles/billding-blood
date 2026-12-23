@@ -1,0 +1,69 @@
+namespace trmnl
+
+// Wednesday, December 23, 2026.
+priv fn on(hour: u64) -> Now { Now { hour, day: 3, at: 1_798_009_200 + hour.to_i64() * 3600 } }
+
+test "the rotation goes on from what's showing, within its hours" {
+    let l = Lineup {}
+    assert l.turn(on(8), "", "").screen == "glance"
+    assert l.turn(on(8), "claim", "").screen == "glance"
+    assert l.turn(on(8), "glance", "").screen == "bus"
+    assert l.turn(on(12), "glance", "").screen == "groceries"
+    assert l.turn(on(12), "fun", "").screen == "glance"
+    for s in 0..l.playlist.len() { l.playlist[s].days = [6] }
+    assert l.turn(on(12), "fun", "").screen == "glance"
+    let only = Lineup { playlist: [Slot { screen: "message" }, Slot { screen: "fun" }] }
+    assert only.turn(on(12), "fun", "").screen == "fun"
+    only.message = .Some(Message { text: "Hi" })
+    assert only.turn(on(12), "fun", "").screen == "message"
+}
+
+test "pins" {
+    let l = Lineup { pin: .Some(Pin { screen: "bus", once: true }) }
+    let t = l.turn(on(12), "glance", "")
+    assert t.screen == "bus" && t.lineup is .Some(after) && after.pin is .None
+    l.pin = .Some(Pin { screen: "message" })
+    assert l.turn(on(12), "glance", "").screen == "message" && l.turn(on(12), "glance", "").lineup is .None
+    l.pin = .Some(Pin { screen: "bus", until: .Some("2026-12-23T20:00:00Z") })
+    assert l.turn(on(12), "glance", "").screen == "bus"
+    let over = l.turn(on(14), "glance", "")
+    assert over.screen == "groceries" && over.lineup is .Some(cleared) && cleared.pin is .None
+}
+
+test "the button" {
+    let l = Lineup {}
+    assert l.turn(on(12), "groceries", "rewind").screen == "glance"
+    assert l.turn(on(12), "glance", "rewind").screen == "fun"
+    assert l.turn(on(12), "fun", "restart_playlist").screen == "glance"
+    let held = l.turn(on(12), "fun", "toggle_hold")
+    assert held.screen == "fun" && held.lineup is .Some(h) && h.pin is .Some(p) && p.screen == "fun"
+    let let_go = held.lineup ?? Lineup {}
+    assert let_go.turn(on(12), "fun", "toggle_hold").screen == "glance"
+    assert l.press("true") == "rewind" && l.press("toggle_hold") == "toggle_hold"
+}
+
+test "settings are checked, and written as the Scala app does" {
+    let l = Lineup { busFrom: "CB South", busTo: "4-way", busAlsoTo: "" }
+    assert l.tidy() is .None && l.busFrom == "CB South (Red Mtn Park)" && l.busTo == "4-way (To Mountain)"
+    let first = Lineup {}
+    assert first.tidy() is .None && first == Lineup {}
+    l.busTo = "Paris"
+    assert l.tidy() is .Some(_)
+    let late = Lineup { playlist: [Slot { screen: "bus", from: 9, until: 9 }] }
+    assert late.tidy() is .Some(_)
+    let odd = Lineup { playlist: [Slot { screen: "bus" }, Slot { screen: "bus", on: false }, Slot { screen: "nope" }] }
+    assert odd.tidy() is .None && odd.playlist.len() == 1
+    let theirs = "{\"playlist\":[{\"screen\":\"fun\",\"on\":true,\"from\":0,\"until\":24,\"days\":[5,1,2]}],\"refreshMinutes\":30,\"busFrom\":\"Riverbend (Flag Stop)\",\"busTo\":\"Safeway (Pine & Highway 50)\",\"busAlsoTo\":\"\",\"pin\":{\"screen\":\"fun\",\"once\":false},\"button\":\"none\"}"
+    let read = std.json.decode<Lineup>(theirs)?
+    assert read.tidy() is .None && read.playlist[0].when() == "Mon, Tue, Fri" && read.pin is .Some(_) && read.message is .None
+    assert Slot { screen: "bus", from: 6, until: 12, days: [1, 2, 3, 4, 5] }.when() == "Weekdays, 6 AM to noon"
+}
+
+test "what a display reports" {
+    let r = read_report(|h: str| -> str { if h == "Battery-Voltage" { "3.82" } else if h == "RSSI" { "-61" } else if h == "Width" { "800" } else if h == "Height" { "480" } else { "" } })
+    assert r.percent == .Some(45) && r.rssi == .Some(-61) && r.charging is .None && r.firmware is .None && r.size is .Some(s) && s.0 == 800
+    assert percent_of(3.0) == 0 && percent_of(5.0) == 100 && percent_of(3.62) == 6
+    assert size_of("99999", "480") is .None
+    assert is_behind("1.8.16", "v1.8.22") && !is_behind("1.8.22", "1.8.22") && !is_behind("", "1.0") && is_behind("1.8", "1.8.1")
+    assert is_trouble("task_wdt") && !is_trouble("deepsleep")
+}

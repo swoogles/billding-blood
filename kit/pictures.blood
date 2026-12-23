@@ -1,0 +1,32 @@
+/// Pictures among the rows. The page puts them on top of the drawing, where their rows leave room.
+namespace kit
+
+@derive(std.Json)
+priv struct Placed {
+    link: str,
+    about: str,
+    top: f32,
+    high: f32,
+}
+
+/// Puts the pictures in `rows` where those rows are, when either changed. Needs doing before [[Page.read_out]].
+pub fn Page.place_pictures<Msg>(mut p: Page, rows: Vec<Row<Msg>>) {
+    if p.has_news() {
+        let all: Vec<Placed> = []
+        for i in 0..rows.len() { if rows[i] is .Picture { link, about, high } && i < p.tops.len() { all.push(Placed { link: link.clone(), about: about.clone(), top: p.tops[i], high }) } }
+        let body = std.json.encode(all)
+        if body != p.pictures {
+            p.pictures = body.clone()
+            p.ask(Request { op: "pictures", body })
+        }
+    }
+    p.scroll_native()
+}
+
+/// Keeps what's on top of the drawing in step with it.
+pub fn Page.scroll_native(mut p: Page) {
+    let offset = p.list.offset()
+    if offset == p.native_at { return }
+    p.native_at = offset
+    p.ask(Request { op: "native", body: "${ui.engine.points(offset)}" })
+}

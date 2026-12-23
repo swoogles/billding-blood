@@ -1,0 +1,121 @@
+namespace ical
+
+priv fn at(day: str, hour: i64, minute: i64) -> i64 { std.time.days_from_civil((try std.time.parse_date(day)).ok() ?? std.time.civil_from_days(0)) * 86_400 + hour * 3600 + minute * 60 }
+
+priv fn feed(events: str) -> str { "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${events.trim().replace("\n", "\r\n")}\r\nEND:VCALENDAR\r\n" }
+
+priv fn shown(all: Vec<Event>) -> str {
+    let out: Vec<str> = []
+    for e in all {
+        let d = std.time.civil_from_days(e.start / 86_400)
+        let m = e.start % 86_400 / 60
+        out.push(if e.all_day { "${e.title} ${txt.month_day(d)}" } else { "${e.title} ${txt.month_day(d)} ${m / 60}:${m % 60}" })
+    }
+    std.text.join(out, "; ")
+}
+
+priv fn read(text: str, from: str, until: str) -> str needs { std.sys.Fs } fails { time.TzError, std.sys.IoError } {
+    shown(events(text, Zones.read(text, "America/Denver")?, at(from, 0, 0), at(until, 0, 0)))
+}
+
+test "single events, whole days, zones and folded text" {
+    provide { std.sys.SystemFs } {
+        let f = feed("""
+            BEGIN:VEVENT
+            UID:a
+            DTSTART;TZID=America/New_York:20261224T100000
+            DTEND;TZID=America/New_York:20261224T110000
+            SUMMARY:Call\\, with
+              Gran
+            BEGIN:VALARM
+            SUMMARY:Not this
+            END:VALARM
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:b
+            DTSTART:20261225T013000Z
+            DURATION:PT1H
+            SUMMARY:Pageant
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:c
+            DTSTART;VALUE=DATE:20261223
+            DTEND;VALUE=DATE:20261226
+            SUMMARY:Visitors
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:d
+            DTSTART:20261224T160000Z
+            STATUS:CANCELLED
+            SUMMARY:Off
+            END:VEVENT
+            """)
+        assert read(f, "2026-12-24", "2026-12-26")? == "Visitors Dec 23; Call, with Gran Dec 24 8:0; Pageant Dec 24 18:30"
+        assert is_feed(f) && !is_feed("<html>")
+    }
+}
+
+test "repeats, with one moved, one skipped and an end" {
+    provide { std.sys.SystemFs } {
+        let f = feed("""
+            BEGIN:VEVENT
+            UID:w
+            DTSTART;TZID=America/Denver:20250106T173000
+            DTEND;TZID=America/Denver:20250106T183000
+            RRULE:FREQ=WEEKLY;BYDAY=MO,WE
+            EXDATE;TZID=America/Denver:20261223T173000
+            SUMMARY:Practice
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:w
+            RECURRENCE-ID;TZID=America/Denver:20261228T173000
+            DTSTART;TZID=America/Denver:20261229T090000
+            DTEND;TZID=America/Denver:20261229T100000
+            SUMMARY:Practice moved
+            END:VEVENT
+            """)
+        assert read(f, "2026-12-21", "2027-01-01")? == "Practice Dec 21 17:30; Practice moved Dec 29 9:0; Practice Dec 30 17:30"
+        // The clock's time stays the same when the clocks change.
+        assert read(f, "2026-10-26", "2026-11-05")? == "Practice Oct 26 17:30; Practice Oct 28 17:30; Practice Nov 2 17:30; Practice Nov 4 17:30"
+    }
+}
+
+priv fn rule(start: str, r: str, from: str, until: str) -> str needs { std.sys.Fs } fails { time.TzError, std.sys.IoError } {
+    read(feed("BEGIN:VEVENT\nUID:x\nDTSTART;VALUE=DATE:$start\nRRULE:$r\nSUMMARY:E\nEND:VEVENT"), from, until)?
+}
+
+test "rules" {
+    provide { std.sys.SystemFs } {
+        assert rule("20261201", "FREQ=DAILY;COUNT=3", "2026-11-01", "2027-01-01")? == "E Dec 1; E Dec 2; E Dec 3"
+        assert rule("20200101", "FREQ=DAILY;INTERVAL=10;UNTIL=20261225", "2026-12-10", "2027-01-20")? == "E Dec 15; E Dec 25"
+        assert rule("20261201", "FREQ=MONTHLY;BYDAY=2TU", "2027-01-01", "2027-04-01")? == "E Jan 12; E Feb 9; E Mar 9"
+        assert rule("20200131", "FREQ=MONTHLY;BYMONTHDAY=-1", "2027-01-15", "2027-04-01")? == "E Jan 31; E Feb 28; E Mar 31"
+        assert rule("20200131", "FREQ=MONTHLY", "2027-01-15", "2027-04-01")? == "E Jan 31; E Mar 31"
+        assert rule("19800224", "FREQ=YEARLY", "2027-01-01", "2028-01-01")? == "E Feb 24"
+        assert rule("20101125", "FREQ=YEARLY;BYMONTH=11;BYDAY=4TH", "2026-01-01", "2028-01-01")? == "E Nov 26; E Nov 25"
+        assert rule("20261130", "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", "2026-12-01", "2027-02-01")? == "E Dec 31; E Jan 29"
+        assert rule("20261207", "FREQ=WEEKLY;INTERVAL=2", "2026-12-08", "2027-01-10")? == "E Dec 21; E Jan 4"
+    }
+}
+
+test "addresses" {
+    assert address(" webcal://cal.example.com/private-abc/basic.ics ") is .Some(a) && a == "https://cal.example.com/private-abc/basic.ics"
+    assert address("http://cal.example.com/x") is .None && address("https://localhost/x") is .None && address("hello") is .None
+    assert host_of("https://me@cal.example.com/private-abc") == "cal.example.com"
+}
+
+priv fn on_day(n: i64, hour: i64) -> i64 { (20_810 + n) * 86_400 + hour * 3600 }
+
+test "a week of days leaves out what's over, and repeats what lasts" {
+    let all: Vec<Event> = [
+        Event { title: "Breakfast", start: on_day(0, 7), end: on_day(0, 8), all_day: false },
+        Event { title: "Skiing", start: on_day(0, 17) + 1800, end: on_day(0, 19), all_day: false },
+        Event { title: "Visitors", start: on_day(0, 0), end: on_day(2, 0), all_day: true },
+        Event { title: "Late", start: on_day(0, -2), end: on_day(0, 13), all_day: false },
+    ]
+    let d = days(all, on_day(0, 12), 7)
+    assert d.len() == 2
+    assert d[0].0 == "Today" && d[0].1.len() == 3
+    assert d[0].1[0].0 == "All day" && d[0].1[1].0 == "5:30p" && d[0].1[2].0 == "Now"
+    assert d[1].0 == "Tomorrow" && d[1].1.len() == 1
+}

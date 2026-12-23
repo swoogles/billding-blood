@@ -1,0 +1,137 @@
+/// The displays and what the family set, in the same `trmnl` tables the Scala app uses and migrates, so a display can use either.
+namespace billding
+
+priv fn shown(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult needs { Db } fails { DbFailed } { Db.query("trmnl-$stage", sql, params)? }
+
+/// A display that called: `mac` is its own, and `code` is what it shows until someone claims it.
+pub struct EinkDisplay {
+    pub mac: str,
+    pub key: str,
+    pub code: str,
+    pub claimed: bool,
+    pub showing: str,
+}
+
+/// `n` letters and digits that read back right: there's no 0 or O, and no 1 or I.
+pub fn new_code(n: u64) -> str needs { std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    let bytes = std.sys.Random.bytes(n) catch { e => { log("error", "trmnl-code", "no random letters", "$e"); fail DbFailed {} } }
+    let out: str = ""
+    for b in bytes { let i = b.to_u64() % 32; out.push(letters[i..i + 1]) }
+    out
+}
+
+priv const DISPLAY_COLUMNS: str = "mac, api_key, friendly_id, (claimed_by IS NOT NULL)::int, showing"
+
+priv fn display_in(found: pg.QueryResult) -> Option<EinkDisplay> {
+    if found.rows.is_empty() { return .None }
+    let row = found.rows[0]
+    .Some(EinkDisplay { mac: text_at(row, 0), key: text_at(row, 1), code: text_at(row, 2), claimed: number_at(row, 3) == 1, showing: text_at(row, 4) })
+}
+
+/// The display that calls itself `mac`, with a new key and code the first time.
+pub fn set_up(mac: str, model: str, firmware: str) -> EinkDisplay needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let have = display_in(shown("setup", "UPDATE trmnl.devices SET model = $$2, firmware = $$3 WHERE mac = $$1 RETURNING $DISPLAY_COLUMNS", [t(mac), t(model), t(firmware)])?)
+    if have is .Some(d) { return d.clone() }
+    // Codes are short, so one may be taken.
+    for _ in 0..5u64 {
+        let made = shown("new", """
+            INSERT INTO trmnl.devices (mac, api_key, friendly_id, model, firmware) VALUES ($$1, $$2, $$3, $$4, $$5)
+            ON CONFLICT DO NOTHING RETURNING $DISPLAY_COLUMNS
+            """, [t(mac), t(new_code(32)?), t(new_code(6)?), t(model), t(firmware)])?
+        if display_in(made) is .Some(d) { return d.clone() }
+    }
+    log("error", "trmnl-new", "no code was free for a new display", model)
+    fail DbFailed {}
+}
+
+pub fn display_with(key: str) -> Option<EinkDisplay> needs { Db } fails { DbFailed } {
+    display_in(shown("by-key", "SELECT $DISPLAY_COLUMNS FROM trmnl.devices WHERE api_key = $$1", [t(key)])?)
+}
+
+/// Notes that it woke, what it said about itself, and what it was given. What it left out stays as it was.
+pub fn saw(mac: str, r: trmnl.Report, showing: str) needs { Db } fails { DbFailed } {
+    let volts: Option<str> = if r.volts is .Some(v) { .Some("$v") } else { .None }
+    let rssi: Option<str> = if r.rssi is .Some(n) { .Some("$n") } else { .None }
+    let percent: Option<str> = if r.percent is .Some(n) { .Some("$n") } else { .None }
+    let charging: Option<str> = if r.charging is .Some(on) { .Some(if on { "true" } else { "false" }) } else { .None }
+    let wide: Option<str> = .None
+    let high: Option<str> = .None
+    if r.size is .Some((w, h)) { wide = .Some("$w"); high = .Some("$h") }
+    let _ = shown("seen", """
+        UPDATE trmnl.devices SET last_seen_at = now(), showing = $$2, battery_volts = coalesce($$3::float8, battery_volts), wifi_rssi = coalesce($$4::int, wifi_rssi),
+          firmware = coalesce($$5, firmware), battery_percent = coalesce($$6::int, battery_percent), charging = $$7::boolean,
+          width = coalesce($$8::int, width), height = coalesce($$9::int, height)
+        WHERE mac = $$1
+        """, [t(mac), t(showing), maybe(volts), maybe(rssi), maybe(r.firmware), maybe(percent), maybe(charging), maybe(wide), maybe(high)])?
+}
+
+/// Takes the display that's showing `code` for the family. False when none is.
+pub fn claim_display(code: str, by: str) -> bool needs { Db } fails { DbFailed } {
+    !shown("claim", "UPDATE trmnl.devices SET claimed_by = $$2, claimed_at = now() WHERE friendly_id = $$1 AND claimed_by IS NULL RETURNING 1", [t(std.text.upper(code.trim())), t(by)])?.rows.is_empty()
+}
+
+/// It sets itself up again, with a new code, when it next wakes.
+pub fn forget_display(code: str) needs { Db } fails { DbFailed } { let _ = shown("forget", "DELETE FROM trmnl.devices WHERE friendly_id = $$1", [t(code)])? }
+
+priv fn whole_at(row: Vec<Option<Vec<u8>>>, col: u64) -> Option<u64> { if row[col] is .Some(_) { .Some(number_at(row, col)) } else { .None } }
+
+pub fn displays() -> Vec<trmnl.Device> needs { Db } fails { DbFailed } {
+    let out: Vec<trmnl.Device> = []
+    let found = shown("devices", """
+        SELECT friendly_id, model, firmware, (claimed_by IS NOT NULL)::int, to_json(last_seen_at)#>>'{}', battery_volts, wifi_rssi, showing, battery_percent, charging::int, width, height
+        FROM trmnl.devices ORDER BY created_at
+        """, [])?
+    for row in found.rows {
+        out.push(trmnl.Device {
+            friendlyId: text_at(row, 0), model: text_at(row, 1), firmware: text_at(row, 2), claimed: number_at(row, 3) == 1, lastSeen: opt_at(row, 4),
+            batteryVolts: (try std.num.parse_f64(text_at(row, 5))).ok(), wifiRssi: (try std.num.parse_i64(text_at(row, 6))).ok(), showing: opt_at(row, 7),
+            batteryPercent: whole_at(row, 8), charging: if whole_at(row, 9) is .Some(n) { .Some(n == 1) } else { .None }, width: whole_at(row, 10), height: whole_at(row, 11),
+        })
+    }
+    out
+}
+
+priv fn lineup_in(found: pg.QueryResult) -> trmnl.Lineup needs { std.sys.Stdio } {
+    let .Some(text) = first_of(found) else { return trmnl.Lineup {} }
+    std.json.decode<trmnl.Lineup>(text) catch { e => {
+        log("error", "trmnl-config", "the saved settings can't be read, so the usual ones are used ($e)", "")
+        trmnl.Lineup {}
+    } }
+}
+
+/// What the family set, or how it starts out.
+pub fn lineup() -> trmnl.Lineup needs { Db, std.sys.Stdio } fails { DbFailed } { lineup_in(shown("config", "SELECT config::text FROM trmnl.settings WHERE id = 1", [])?) }
+
+/// The same, and nobody else changes it before this transaction ends.
+pub fn lineup_to_change() -> trmnl.Lineup needs { Db, std.sys.Stdio } fails { DbFailed } {
+    let _ = shown("lock", "SELECT pg_advisory_xact_lock(hashtext('trmnl settings'))", [])?
+    lineup_in(shown("config-lock", "SELECT config::text FROM trmnl.settings WHERE id = 1 FOR UPDATE", [])?)
+}
+
+pub fn save_lineup(l: trmnl.Lineup, by: str) needs { Db } fails { DbFailed } {
+    let _ = shown("save", """
+        INSERT INTO trmnl.settings (id, config, updated_by) VALUES (1, $$1::jsonb, $$2)
+        ON CONFLICT (id) DO UPDATE SET config = EXCLUDED.config, updated_by = EXCLUDED.updated_by, updated_at = now()
+        """, [t(std.json.encode(l)), t(by)])?
+}
+
+/// Keeps the message's photo, a PNG that's ready for the display, or none. For after [[save_lineup]].
+pub fn save_message_photo(png: Option<Vec<u8>>) needs { Db } fails { DbFailed } {
+    let text: Option<str> = if png is .Some(p) { .Some(std.enc.base64_str(p, .Standard)) } else { .None }
+    let _ = shown("photo", "UPDATE trmnl.settings SET message_photo = decode($$1, 'base64') WHERE id = 1", [maybe(text)])?
+}
+
+pub fn message_photo() -> Option<Vec<u8>> needs { Db } fails { DbFailed } {
+    let found = shown("message-photo", "SELECT replace(encode(message_photo, 'base64'), E'\\n', '') FROM trmnl.settings WHERE id = 1 AND message_photo IS NOT NULL", [])?
+    let .Some(text) = first_of(found) else { return .None }
+    (try std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard)).ok()
+}
+
+/// The calendar's private address. It works as a password: it's never sent to a page, or logged.
+pub fn calendar_url() -> Option<str> needs { Db } fails { DbFailed } {
+    first_of(shown("calendar", "SELECT calendar_url FROM trmnl.settings WHERE id = 1 AND calendar_url IS NOT NULL", [])?)
+}
+
+/// For after [[save_lineup]], so there's a row to put it in.
+pub fn save_calendar_url(url: Option<str>) needs { Db } fails { DbFailed } { let _ = shown("calendar-save", "UPDATE trmnl.settings SET calendar_url = $$1 WHERE id = 1", [maybe(url)])? }

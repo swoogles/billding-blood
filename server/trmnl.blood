@@ -1,0 +1,267 @@
+/// TRMNL, at trmnl.<domain>: the server for the family's e-ink display. The display asks what to show each time it wakes, and gets a
+/// picture drawn here. The page is where the family picks what it shows, and when, and sends it messages.
+namespace billding
+
+const TRMNL_SETUP: u32 = 800
+const TRMNL_LOG: u32 = 801
+const TRMNL_IMAGE: u32 = 802
+const TRMNL_STATE: u32 = 803
+const TRMNL_CONFIG: u32 = 804
+const TRMNL_SHOW: u32 = 805
+const TRMNL_UNPIN: u32 = 806
+const TRMNL_MESSAGE: u32 = 807
+const TRMNL_NO_MESSAGE: u32 = 808
+const TRMNL_CALENDAR: u32 = 809
+const TRMNL_NO_CALENDAR: u32 = 810
+const TRMNL_CLAIM: u32 = 811
+const TRMNL_FORGET: u32 = 812
+const TRMNL_PREVIEW: u32 = 813
+
+pub fn trmnl_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Get, "/api/setup", TRMNL_SETUP)?
+    work(mut b, .Post, "/api/log", TRMNL_LOG)?
+    work(mut b, .Get, "/api/image", TRMNL_IMAGE)?
+    work(mut b, .Get, "/api/state", TRMNL_STATE)?
+    work(mut b, .Put, "/api/config", TRMNL_CONFIG)?
+    work(mut b, .Post, "/api/show", TRMNL_SHOW)?
+    work(mut b, .Delete, "/api/show", TRMNL_UNPIN)?
+    work(mut b, .Post, "/api/message", TRMNL_MESSAGE)?
+    work(mut b, .Delete, "/api/message", TRMNL_NO_MESSAGE)?
+    work(mut b, .Put, "/api/calendar", TRMNL_CALENDAR)?
+    work(mut b, .Delete, "/api/calendar", TRMNL_NO_CALENDAR)?
+    work(mut b, .Post, "/api/devices/{code}/claim", TRMNL_CLAIM)?
+    work(mut b, .Delete, "/api/devices/{code}", TRMNL_FORGET)?
+    work(mut b, .Get, "/api/preview/{screen}", TRMNL_PREVIEW)?
+}
+
+/// Whether a display asks this, and not a page. Every app's page has settings of its own at the path a display wakes with.
+pub fn is_from_display(req: http.Request, route: u32) -> bool {
+    route == TRMNL_SETUP || route == TRMNL_LOG || route == TRMNL_IMAGE || (route == DISPLAY && !(req.header("Access-Token") ?? "").is_empty())
+}
+
+/// The names in these two are the display's.
+@derive(std.Json)
+priv struct SetupReply {
+    status: u64,
+    api_key: Option<str> = .None,
+    friendly_id: Option<str> = .None,
+    image_url: Option<str> = .None,
+    message: str,
+}
+
+/// `filename` changes only when the picture does: a display doesn't draw the same one again. `refresh_rate` is in seconds.
+@derive(std.Json)
+priv struct WakeReply {
+    status: u64,
+    image_url: str = "",
+    filename: str = "",
+    refresh_rate: u64 = 300,
+    reset_firmware: bool = false,
+    update_firmware: bool = false,
+    special_function: str = "none",
+    error: Option<str> = .None,
+}
+
+priv fn png_reply(move bytes: Vec<u8>) -> http.Response { http.Response.bytes(200, move bytes).with_content_type("image/png").with_header("Cache-Control", "no-store") }
+
+/// Keeps a picture for its display to fetch, and gives its link and the name for what's in it.
+priv fn offer(config: Config, bytes: Vec<u8>) -> (str, str) needs { Shelf, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let id = new_code(24)?
+    if !Shelf.put("picture $id", 0, bytes, seconds_now()) { log("error", "trmnl-offer", "no room for a picture", "${bytes.len()} bytes") }
+    ("${site_url(config, "trmnl")}/api/image?id=$id", std.enc.hex_32(std.crypto.sha256(bytes))[0..16].clone())
+}
+
+priv fn claim_picture(config: Config, fonts: ink.Fonts, code: str, size: (u64, u64)) -> Vec<u8> {
+    let p = panel.Panel.blank(fonts, size)
+    let site = site_url(config, "trmnl")
+    p.claim(code, site.replace("https://", "").replace("http://", ""))
+    p.png()
+}
+
+/// Everything a display asks. It has the key it was given at setup, and a picture's link can't be guessed.
+pub fn answer_display(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response
+    needs { Db, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+{
+    if route == TRMNL_IMAGE {
+        let .Some(bytes) = Shelf.see("picture ${asked(query_of(req), "id")}") else { return http.Response.status(404) }
+        return png_reply(bytes)
+    }
+    let .Some(fonts) = fonts_in(assets) else {
+        log("error", "trmnl-fonts", "there are no fonts to draw with", "")
+        return http.Response.json(500, WakeReply { status: 500, error: .Some("The server can't draw.") })
+    }
+    try {
+        if route == TRMNL_SETUP { first_call(config, fonts, req)? } else if route == TRMNL_LOG { take_log(req)? } else { wake(config, fonts, req)? }
+    } catch {
+        // It keeps what it's showing, and asks again.
+        DbFailed {} => http.Response.json(500, WakeReply { status: 500, error: .Some("Something went wrong. Try again in a few minutes.") }),
+    }
+}
+
+/// A display's first call, once it's on the Wi-Fi: its key, and its code to show.
+priv fn first_call(config: Config, fonts: ink.Fonts, req: http.Request) -> http.Response
+    needs { Db, Shelf, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed }
+{
+    let mac = std.text.upper((req.header("ID") ?? "").trim())
+    if mac.is_empty() || mac.len() > 64 { return http.Response.json(404, SetupReply { status: 404, message: "No device ID was sent." }) }
+    let model = txt.first_chars(req.header("Model") ?? "", 60)
+    let d = set_up(mac, model, txt.first_chars(req.header("FW-Version") ?? "", 60))?
+    let size = trmnl.size_of(req.header("Width") ?? "", req.header("Height") ?? "") ?? USUAL_SIZE
+    let (url, _) = offer(config, claim_picture(config, fonts, d.code, size))?
+    log("info", "trmnl-setup", "a display set up", "${d.code}, $model")
+    http.Response.json(200, SetupReply {
+        status: 200, api_key: .Some(d.key.clone()), friendly_id: .Some(d.code.clone()), image_url: .Some(url),
+        message: "Claim it at ${site_url(config, "trmnl").replace("https://", "")} with code ${d.code}",
+    })
+}
+
+/// Each time a display wakes: what to show, and when to wake next.
+priv fn wake(config: Config, fonts: ink.Fonts, req: http.Request) -> http.Response
+    needs { Db, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed }
+{
+    let .Some(d) = display_with(req.header("Access-Token") ?? "")? else {
+        // It was forgotten: it sets itself up again for a new key.
+        return http.Response.json(200, WakeReply { status: 500, reset_firmware: true, error: .Some("Unknown device; set it up again.") })
+    }
+    let report = trmnl.read_report(|name: str| -> str { req.header(name) ?? "" })
+    let size = report.size ?? USUAL_SIZE
+    let reset = req.header("Reset-Reason") ?? ""
+    if trmnl.is_trouble(reset) { log("warn", "trmnl-device-reset", "a display restarted after ${txt.first_chars(reset, 60)}", d.code) }
+    let pressed = req.header("special_function") ?? ""
+    let showing: str = "claim"
+    let l = lineup()?
+    let picture: Vec<u8> = []
+    if d.claimed {
+        let turn = take_turn(d, pressed)?
+        l = turn.lineup ?? l
+        showing = turn.screen.clone()
+        picture = picture_of(fonts, showing, l, size)
+    } else { picture = claim_picture(config, fonts, d.code, size) }
+    let (image_url, filename) = offer(config, picture)?
+    saw(d.mac, report, showing)?
+    log("info", "trmnl-display", "shows $showing", "${d.code}, ${picture.len()} bytes${if pressed.is_empty() { "" } else { ", button pressed" }}")
+    http.Response.json(200, WakeReply { status: 0, image_url, filename, refresh_rate: l.refreshMinutes * 60, special_function: l.button.clone() })
+}
+
+/// The next screen for `d`. What that changes, such as using up a pin, is saved. The settings in the answer are how they are now.
+priv fn take_turn(d: EinkDisplay, pressed: str) -> trmnl.Turn needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed } {
+    let at = mountain_now()
+    let now = trmnl.Now { hour: at.time.hour.to_u64(), day: std.i64.rem_floor(std.time.days_from_civil(at.date) + 3, 7).to_u64() + 1, at: seconds_now() }
+    all_or_nothing("trmnl-turn", || {
+        let l = lineup_to_change()?
+        let turn = l.turn(now, d.showing, if pressed.is_empty() { "" } else { l.press(pressed) })
+        if turn.lineup is .Some(changed) { save_lineup(changed, "trmnl")? }
+        trmnl.Turn { screen: turn.screen.clone(), lineup: .Some(turn.lineup ?? l) }
+    })?
+}
+
+/// What a display says went wrong, kept in the server's log.
+priv fn take_log(req: http.Request) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed } {
+    let key = req.header("Access-Token") ?? ""
+    // Anyone could fill the log otherwise.
+    let .Some(d) = display_with(key)? else { return http.Response.status(401) }
+    log("warn", "trmnl-device-log", "a display reported a problem", "${d.code}: ${txt.first_chars(std.text.from_utf8_lossy(req.body_bytes()), 2000)}")
+    http.Response.text(200, "{\"status\":200}").with_content_type("application/json")
+}
+
+priv fn state(config: Config) -> trmnl.State needs { Db, Shelf, http.Client, std.sys.Clock, std.sys.Stdio } fails { DbFailed } {
+    let url = calendar_url()?
+    trmnl.State {
+        config: lineup()?, devices: displays()?, publicUrl: site_url(config, "trmnl"),
+        calendar: if url is .Some(u) { .Some(ical.host_of(u)) } else { .None }, latestFirmware: latest_firmware(config),
+    }
+}
+
+/// What the page asks. Every change answers with everything the page shows.
+pub fn answer_trmnl(config: Config, assets: Assets, req: http.Request, route: u32, me: str) -> http.Response
+    needs { Db, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    let named = req.param(0) ?? ""
+    if route == TRMNL_PREVIEW {
+        let .Some(screen) = trmnl.screen(named.replace(".png", "")) else { fail no_such("screen") }
+        let .Some(fonts) = fonts_in(assets) else { fail Refusal { status: 500, why: "There are no fonts to draw with." } }
+        return png_reply(picture_of(fonts, screen.id, lineup()?, USUAL_SIZE))
+    }
+    if route == TRMNL_CONFIG {
+        let l = sent<trmnl.Lineup>(req)?
+        if l.tidy() is .Some(why) { fail asks(why) }
+        all_or_nothing("trmnl-config", || {
+            // What's shown now, and the message, have changes of their own.
+            let had = lineup_to_change()?
+            l.pin = had.pin
+            l.message = had.message
+            save_lineup(l, me)?
+        })?
+    }
+    else if route == TRMNL_SHOW { show_now(sent<trmnl.ShowNow>(req)?, me)? }
+    else if route == TRMNL_UNPIN { change_lineup(me) { mut l => l.pin = .None }? }
+    else if route == TRMNL_MESSAGE { take_message(sent<trmnl.NewMessage>(req)?, me)? }
+    else if route == TRMNL_NO_MESSAGE {
+        all_or_nothing("trmnl-no-message", || {
+            let l = lineup_to_change()?
+            l.message = .None
+            if l.pin is .Some(p) && p.screen == "message" { l.pin = .None }
+            save_lineup(l, me)?
+            save_message_photo(.None)?
+        })?
+    }
+    else if route == TRMNL_CALENDAR {
+        let .Some(url) = ical.address(sent<trmnl.CalendarLink>(req)?.url) else { fail asks("Paste the calendar's secret iCal address. It starts with https:// or webcal://.") }
+        if !check_feed(url) { fail asks("That calendar address didn't answer with a calendar. Copy the secret iCal address again.") }
+        connect_calendar(.Some(url), me)?
+        log("info", "trmnl-calendar", "a calendar was connected", me)
+    }
+    else if route == TRMNL_NO_CALENDAR { connect_calendar(.None, me)? }
+    else if route == TRMNL_CLAIM {
+        if !claim_display(named, me)? { fail Refusal { status: 404, why: "No display is showing that code. Check the screen and try again." } }
+        log("info", "trmnl-claim", "a display was claimed", me)
+    }
+    else if route == TRMNL_FORGET { forget_display(named)? }
+    http.Response.json(200, state(config)?)
+}
+
+@inline
+priv fn change_lineup(by: str, body: |mut trmnl.Lineup| -> ()) needs { Db, std.sys.Stdio } fails { DbFailed } {
+    all_or_nothing("trmnl-change", || {
+        let l = lineup_to_change()?
+        body(mut l)
+        save_lineup(l, by)?
+    })?
+}
+
+priv fn connect_calendar(url: Option<str>, me: str) needs { Db, std.sys.Stdio } fails { DbFailed } {
+    all_or_nothing("trmnl-calendar", || {
+        save_lineup(lineup_to_change()?, me)?
+        save_calendar_url(url)?
+    })?
+}
+
+priv fn show_now(s: trmnl.ShowNow, me: str) needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if trmnl.screen(s.screen) is .None { fail asks("That isn't one of the screens.") }
+    let pin = trmnl.Pin { screen: s.screen.clone() }
+    if s.mode == "once" { pin.once = true }
+    else if s.mode == "hour" { pin.until = .Some(std.time.format_rfc3339(std.time.Timestamp { ns: std.sys.Clock.wall().ns + 3_600_000_000_000 })) }
+    else if s.mode != "pin" { fail asks("Choose next wake, an hour, or until it's cleared.") }
+    change_lineup(me) { mut l => l.pin = .Some(pin.clone()) }?
+}
+
+/// Puts a message up, instead of the rotation until it's taken down. Its photo is made ready for the display now.
+priv fn take_message(m: trmnl.NewMessage, me: str) needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let text = m.text.trim()
+    if txt.count_chars(text) > trmnl.MAX_MESSAGE { fail asks("Keep the message under ${trmnl.MAX_MESSAGE} characters.") }
+    if text.is_empty() && m.photo.is_empty() { fail asks("Write something or pick a photo.") }
+    let photo: Option<Vec<u8>> = .None
+    if !m.photo.is_empty() {
+        let dots: Option<Vec<u8>> = .None
+        if (try std.enc.base64_decode_vec(std.bytes.of_str(m.photo), .Standard)).ok() is .Some(bytes) { dots = ink.photo(bytes, 800, 480) }
+        let .Some(ready) = dots else { fail asks("That photo couldn't be read. Try a JPEG or PNG.") }
+        photo = .Some(ink.png_of(ready, 800, 480))
+    }
+    all_or_nothing("trmnl-message", || {
+        let l = lineup_to_change()?
+        l.message = .Some(trmnl.Message { text, photo: photo is .Some(_), by: me.clone(), at: std.time.format_rfc3339(std.sys.Clock.wall()) })
+        l.pin = .Some(trmnl.Pin { screen: "message" })
+        save_lineup(l, me)?
+        save_message_photo(photo)?
+    })?
+}

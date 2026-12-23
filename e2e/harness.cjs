@@ -127,6 +127,17 @@ const tap = (p, name) => p.evaluate(n => {
   if (!e) throw Error('no ' + n)
   e.click()
 }, name)
+// Only what's near the screen can be pressed: these scroll to it first, and back to the top.
+const reach = async (p, name, down = true, press = true) => {
+  await p.mouse.move(200, 400)
+  for (let i = 0; i < 30; i++) {
+    if (await p.evaluate(w => [...document.querySelectorAll('#access *')].some(e => !e.children.length && ((e.getAttribute('aria-label') ?? '') + e.textContent).includes(w)), name)) return press && tap(p, name)
+    await p.mouse.wheel(0, down ? 300 : -300)
+    await nap(60)
+  }
+  throw Error('never saw ' + name)
+}
+const top = async p => { await p.mouse.move(200, 400); await p.mouse.wheel(0, -9000); await nap(80) }
 // Through the bar's account menu.
 const signOut = async p => {
   if (!await p.isVisible('#account')) await p.click('#apps button')
@@ -137,4 +148,4 @@ const shot = (p, name) => process.env.SHOTS ? p.screenshot({ path: `${process.en
 const ready = p => until('service worker ready', () => p.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active))
 const serverErrors = () => log.split('\n').filter(l => /"level":"error"/.test(l))
 
-module.exports = { mail, pushes, pushAt, run, up, down, stop, sql, nap, check, until, tree, tap, signOut, status, shot, ready, serverErrors }
+module.exports = { mail, pushes, pushAt, run, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors }

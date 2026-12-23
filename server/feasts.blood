@@ -112,7 +112,7 @@ priv fn all_recipes() -> Vec<feasts.Recipe> needs { Db, std.sys.Stdio } fails { 
 }
 
 /// The ingredients or steps in a recipe's JSON. One that can't be read is a fault to hear about, not a reason to show no recipes.
-priv fn parts_of<T: std.Json>(recipe: str, json: str) -> Vec<T> needs { std.sys.Stdio } {
+fn parts_of<T: std.Json>(recipe: str, json: str) -> Vec<T> needs { std.sys.Stdio } {
     std.json.decode<Vec<T>>(json) catch {
         e => {
             log("error", "feasts-read", "a recipe's ingredients or steps can't be read ($e)", recipe)

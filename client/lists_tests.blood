@@ -50,7 +50,7 @@ priv const VIEW: str = """
 
 /// The page, every character 8 px wide at 16 px, asked for the list `a`.
 priv fn opening() -> Model {
-    let m = Model { page: kit.Page { width: 400.0, height: 600.0, widths: kit.Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } } }
+    let m = Model { page: kit.Page { width: 400.0, height: 600.0, widths: txt.Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } } }
     let _ = happened(mut m, 8, "{\"app\":\"list\",\"seed\":\"seed\",\"waiting\":0}")
     let _ = happened(mut m, 2, "{\"list\":\"a\"}")
     m

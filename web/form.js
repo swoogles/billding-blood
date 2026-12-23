@@ -52,8 +52,25 @@ export function forms(filled) {
     return grid
   }
 
-  // `kind` is text, note, long, number, date, choice, photos, pages or sound.
+  // Any of a few: what's sent back is the ones picked, with commas between.
+  function some(label, value, choices) {
+    const set = document.createElement('fieldset'), name = document.createElement('legend'), on = value.split(', ')
+    set.className = 'some'
+    name.textContent = label
+    set.append(name, ...choices.map(c => {
+      const row = document.createElement('label'), input = document.createElement('input')
+      input.type = 'checkbox'
+      input.checked = on.includes(c)
+      input.value = c
+      row.append(input, c)
+      return row
+    }))
+    return set
+  }
+
+  // `kind` is text, note, long, number, date, choice, some, photos, pages or sound.
   function field({ label, value, kind, choices, hint }, i) {
+    if (kind === 'some') return some(label, value, choices)
     const row = document.createElement('label')
     row.append(label)
     const input = document.createElement(kind === 'choice' ? 'select' : kind === 'note' || kind === 'long' ? 'textarea' : 'input')
@@ -80,7 +97,9 @@ export function forms(filled) {
 
   dialog.addEventListener('close', () => {
     if (dialog.returnValue !== 'ok' && dialog.returnValue !== 'extra') return
-    const values = [...dialog.querySelectorAll('.fields :is(input, select, textarea)')].map(e => e.type === 'file' ? hold(e.files) : e.value)
+    const values = [...part('.fields').children].flatMap(row => row.className === 'some'
+      ? [[...row.querySelectorAll(':checked')].map(e => e.value).join(', ')]
+      : [...row.querySelectorAll('input, select, textarea')].map(e => e.type === 'file' ? hold(e.files) : e.value))
     filled({ id: asked.id, extra: dialog.returnValue === 'extra', values: picked === null ? values : [picked] })
   })
 

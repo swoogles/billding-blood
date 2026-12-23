@@ -1,0 +1,35 @@
+/// A week of events, as a list of days.
+namespace ical
+
+/// "7p", "5:30p", or "12a".
+priv fn brief(at: i64) -> str {
+    let minute = std.i64.rem_floor(at, 86_400) / 60
+    let hour = minute / 60
+    let m = minute % 60
+    let shown: i64 = if hour % 12 == 0 { 12 } else { hour % 12 }
+    "$shown${if m == 0 { "" } else if m < 10 { ":0$m" } else { ":$m" }}${if hour < 12 { "a" } else { "p" }}"
+}
+
+/// The next `count` days with anything on them: "Today", "Tomorrow" or "Friday", and each event's time and title. What's over is left
+/// out, and a day-long event is on each of its days. `now` is on the clock at home.
+pub fn days(events: Vec<Event>, now: i64, count: i64) -> Vec<(str, Vec<(str, str)>)> {
+    let today = std.i64.div_floor(now, 86_400)
+    let out: Vec<(str, Vec<(str, str)>)> = []
+    for n in 0..count {
+        let day = today + n
+        let long: Vec<(str, str)> = []
+        let timed: Vec<(str, str)> = []
+        for e in events {
+            if e.end <= now && !(e.start == e.end && e.start >= now) { continue }
+            let first = std.i64.div_floor(e.start, 86_400)
+            if e.all_day { if first <= day && e.end > day * 86_400 { long.push(("All day", e.title.clone())) } }
+            else if first == day { timed.push((brief(e.start), e.title.clone())) }
+            else if n == 0 && first < today { timed.push(("Now", e.title.clone())) }
+        }
+        for t in timed { long.push(t.clone()) }
+        if long.is_empty() { continue }
+        let name = if n == 0 { "Today" } else if n == 1 { "Tomorrow" } else { std.time.weekday_long(std.time.weekday(std.time.civil_from_days(day))).clone() }
+        out.push((name, long))
+    }
+    out
+}

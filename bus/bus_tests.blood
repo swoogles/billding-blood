@@ -59,3 +59,11 @@ test "stops are found by landmark and town, and by where someone is" {
     assert stop == REC && away < 20
     assert far(2450) == "2.4 km"
 }
+
+test "stops by the names in settings, and what's next" {
+    for id in stops_in_order() { assert stop_named(full_name(id)) == .Some(id) && stop_named(name_of(id)) == .Some(id) }
+    assert stop_named("4-way (To Gunnison)") == .Some(FOUR_WAY) && stop_named("") is .None
+    let late = upcoming(17, 5, 1600, 3)
+    assert late.len() == 3
+    for (r, wait) in late { assert (1600 + wait) % 1440 == r.leaves % 1440 }
+}

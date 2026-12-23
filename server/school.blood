@@ -18,7 +18,7 @@ pub fn answer_school(config: Config, req: http.Request, route: u32) -> http.Resp
     http.Response.json(200, lunch(config.menu_page)?)
 }
 
-priv fn lunch(menu_page: str) -> school.Lunch needs { Db } fails { DbFailed } {
+fn lunch(menu_page: str) -> school.Lunch needs { Db } fails { DbFailed } {
     let out = school.Lunch { menuPage: menu_page.clone() }
     let days = Db.query("school-days", """
         SELECT day, no_school::int, to_json(items), vegetarian::int, to_json(allergens), note FROM school.lunch_days WHERE day >= $YESTERDAY ORDER BY day

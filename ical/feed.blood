@@ -1,0 +1,216 @@
+/// Reading a feed's events.
+namespace ical
+
+/// Something on the calendar. Its times are seconds since 1970 as a clock at home would count them, so a day is always 86,400.
+@derive(std.Json, Eq)
+pub struct Event {
+    pub title: str,
+    pub start: i64,
+    pub end: i64,
+    pub all_day: bool,
+}
+
+/// The time zones a feed names, and home's.
+pub struct Zones {
+    priv known: Map<str, time.TimeZone>,
+    priv home: time.TimeZone,
+}
+
+/// Home's zone and every one that `feed` mentions. One that can't be found counts as home's.
+pub fn Zones.read(feed: str, home: str) -> Zones needs { std.sys.Fs } fails { time.TzError, std.sys.IoError } {
+    let known: Map<str, time.TimeZone> = Map.new()
+    let at: u64 = 0
+    while (try feed.find_from("TZID=", at)) is .Ok(i) {
+        let end = i + 5
+        while end < feed.len() && end < i + 80 && feed.byte(end) != 58 && feed.byte(end) != 59 && feed.byte(end) != 44 && feed.byte(end) > 31 { end += 1 }
+        let name = feed[i + 5..end].clone().replace("\"", "")
+        at = end
+        if known.contains(name) || !time.is_valid_zone_name(name) { continue }
+        if (try time.load_system(name)).ok() is .Some(z) { known.insert(name, z.clone()) }
+    }
+    Zones { known, home: time.load_system(home)? }
+}
+
+/// A date, or a date and time somewhere. `local` is that place's clock.
+struct Moment {
+    local: i64,
+    zone: str,
+    all_day: bool,
+}
+
+priv const UTC: str = "UTC"
+
+priv fn seconds_ahead(zone: time.TimeZone, local: i64) -> i64 {
+    match zone.resolve_local(local) {
+        .Unique(z) => z.offset_secs.to_i64(),
+        .Ambiguous { earlier, .. } => earlier.offset_secs.to_i64(),
+        .Gap { before, .. } => before.offset_secs.to_i64(),
+    }
+}
+
+/// `m` on the clock at home.
+fn Zones.at_home(z: Zones, m: Moment) -> i64 {
+    if m.all_day || m.zone.is_empty() { return m.local }
+    let instant = m.local
+    if m.zone != UTC {
+        let .Some(there) = z.known.get_view(m.zone) else { return m.local }
+        instant -= seconds_ahead(there, m.local)
+    }
+    instant + z.home.offset_at(instant).offset_secs.to_i64()
+}
+
+/// One line of an event: `DTSTART;TZID=America/Denver:20261223T090000`.
+priv struct Line {
+    name: str,
+    zone: str,
+    value: str,
+}
+
+priv fn read_line(raw: str) -> Option<Line> {
+    let quoted = false
+    let split: Option<u64> = .None
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        if b == 34 { quoted = !quoted }
+        if b == 58 && !quoted { split = .Some(i); break }
+    }
+    let .Some(at) = split else { return .None }
+    let head = raw[0..at].clone().split(";")
+    let zone: str = ""
+    for p in head { if p.starts_with("TZID=") { zone = p[5..p.len()].clone().replace("\"", "") } }
+    .Some(Line { name: std.text.upper(head[0]), zone, value: raw[at + 1..raw.len()].trim() })
+}
+
+/// "20261223" or "20261223T090000", with a Z for UTC.
+fn moment(value: str, zone: str) -> Option<Moment> {
+    if value.len() < 8 { return .None }
+    let .Some(d) = (try std.time.parse_date("${value[0..4]}-${value[4..6]}-${value[6..8]}")).ok() else { return .None }
+    let local = std.time.days_from_civil(d) * 86_400
+    if value.len() < 15 { return .Some(Moment { local, zone: "", all_day: true }) }
+    let h = std.num.parse_i64(value[9..11]) catch { _ => return .None }
+    let m = std.num.parse_i64(value[11..13]) catch { _ => return .None }
+    let s = std.num.parse_i64(value[13..15]) catch { _ => return .None }
+    .Some(Moment { local: local + h * 3600 + m * 60 + s, zone: if value.ends_with("Z") { UTC.clone() } else { zone.clone() }, all_day: false })
+}
+
+/// "P1DT2H30M" in seconds.
+fn duration(value: str) -> i64 {
+    let sum: i64 = 0
+    let n: i64 = 0
+    for c in value.chars() {
+        if c >= 48 && c <= 57 { n = n * 10 + (c - 48).to_i64(); continue }
+        sum += n * if c == 87 { 604_800 } else if c == 68 { 86_400 } else if c == 72 { 3600 } else if c == 77 { 60 } else if c == 83 { 1 } else { 0 }
+        n = 0
+    }
+    if value.starts_with("-") { 0 } else { sum }
+}
+
+/// Text as it was before a feed's own marks were put in.
+priv fn plain(value: str) -> str { txt.squished(value.replace("\\n", " ").replace("\\N", " ").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")) }
+
+/// An event as it's written, before its repeats are worked out.
+priv struct Written {
+    uid: str,
+    title: str,
+    start: Moment,
+    lasts: i64,
+    rule: str,
+    without: Vec<i64>,
+    also: Vec<i64>,
+    /// Which of a repeating event's times this one takes the place of.
+    replaces: Option<i64>,
+    cancelled: bool,
+}
+
+priv fn Zones.moments(z: Zones, l: Line) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for v in l.value.split(",") { if moment(v, l.zone) is .Some(m) { out.push(z.at_home(m)) } }
+    out
+}
+
+priv fn Zones.read_event(z: Zones, block: str) -> Option<Written> {
+    let uid: str = ""
+    let title: str = ""
+    let start: Option<Moment> = .None
+    let end: Option<Moment> = .None
+    let lasts: Option<i64> = .None
+    let rule: str = ""
+    let without: Vec<i64> = []
+    let also: Vec<i64> = []
+    let replaces: Option<i64> = .None
+    let cancelled = false
+    // What an alarm inside it says isn't about the event.
+    let inside: u64 = 0
+    for raw in block.replace("\r", "").replace("\n ", "").replace("\n\t", "").lines() {
+        if raw.starts_with("BEGIN:") { inside += 1 }
+        if raw.starts_with("END:") && inside > 0 { inside -= 1; continue }
+        if inside > 0 { continue }
+        let .Some(l) = read_line(raw) else { continue }
+        if l.name == "UID" { uid = l.value.clone() }
+        else if l.name == "SUMMARY" { title = plain(l.value) }
+        else if l.name == "STATUS" { cancelled = std.text.upper(l.value) == "CANCELLED" }
+        else if l.name == "DTSTART" { start = moment(l.value, l.zone) }
+        else if l.name == "DTEND" { end = moment(l.value, l.zone) }
+        else if l.name == "DURATION" { lasts = .Some(duration(l.value)) }
+        else if l.name == "RRULE" { rule = std.text.upper(l.value) }
+        else if l.name == "EXDATE" { for m in z.moments(l) { without.push(m) } }
+        else if l.name == "RDATE" { for m in z.moments(l) { also.push(m) } }
+        else if l.name == "RECURRENCE-ID" { if moment(l.value, l.zone) is .Some(m) { replaces = .Some(z.at_home(m)) } }
+    }
+    let .Some(from) = start else { return .None }
+    let long: i64 = if end is .Some(e) { z.at_home(e) - z.at_home(from) } else if lasts is .Some(n) { n } else if from.all_day { 86_400 } else { 0 }
+    .Some(Written {
+        uid, title: if title.is_empty() { "(busy)" } else { title }, start: from.clone(), lasts: std.num.max(long, 0), rule, without, also, replaces, cancelled,
+    })
+}
+
+/// Whether `text` is a calendar at all.
+pub fn is_feed(text: str) -> bool { text[0..text.floor_char_boundary(std.num.min(text.len(), 200))].contains("BEGIN:VCALENDAR") }
+
+/// Everything on between `from` and `until` by the clock at home, soonest first. One event at a time is read, since a feed holds years of them.
+pub fn events(feed: str, zones: Zones, from: i64, until: i64) -> Vec<Event> {
+    let out: Vec<(str, bool, Event)> = []
+    let moved: Set<str> = Set.new()
+    let at: u64 = 0
+    while (try feed.find_from("BEGIN:VEVENT", at)) is .Ok(i) {
+        let end: u64 = feed.find_from("END:VEVENT", i) ?? feed.len()
+        at = end
+        let .Some(w) = zones.read_event(feed[i + 12..end]) else { continue }
+        if w.replaces is .Some(m) { let _ = moved.insert("${w.uid} $m") }
+        if w.cancelled { continue }
+        let starts: Vec<i64> = []
+        if w.rule.is_empty() || w.replaces is .Some(_) { starts.push(zones.at_home(w.start)) }
+        else {
+            for local in repeats(w.rule, w.start, zones, from - w.lasts - 86_400, until + 86_400) {
+                starts.push(zones.at_home(Moment { local, zone: w.start.zone.clone(), all_day: w.start.all_day }))
+            }
+        }
+        for s in w.also { if !starts.contains(s) { starts.push(s) } }
+        for s in starts {
+            let over = s + w.lasts
+            if s >= until || over < from || (over == from && w.lasts > 0) || w.without.contains(s) { continue }
+            out.push(("${w.uid} $s", w.replaces is .Some(_), Event { title: w.title.clone(), start: s, end: over, all_day: w.start.all_day }))
+        }
+    }
+    let kept: Vec<Event> = []
+    for (id, instead, e) in out { if (instead || !moved.contains(id)) && !kept.contains(e) { kept.push(e.clone()) } }
+    kept.sort_by() { a, b => if a.start != b.start { a.start.cmp(b.start) } else if a.all_day != b.all_day { if a.all_day { Ordering.Less } else { Ordering.Greater } } else { a.title.cmp(b.title) } }
+    kept
+}
+
+/// A calendar's address, tidied, or none if it isn't one that can be read safely.
+pub fn address(raw: str) -> Option<str> {
+    let s = raw.trim()
+    let url = if s.starts_with("webcal://") { "https://${s[9..s.len()]}" } else { s.clone() }
+    if !url.starts_with("https://") || url.contains(" ") || !host_of(url).contains(".") { .None } else { .Some(url) }
+}
+
+/// The part of an address that says whose it is, and nothing private.
+pub fn host_of(url: str) -> str {
+    let from: u64 = (url.find("://") ?? 0) + 3
+    let end = std.num.min(from, url.len())
+    let start = end
+    while end < url.len() && url.byte(end) != 47 && url.byte(end) != 63 && url.byte(end) != 35 { end += 1 }
+    let whole = url[start..end].clone()
+    if (try whole.find("@")) is .Ok(i) { whole[i + 1..whole.len()].clone() } else { whole }
+}

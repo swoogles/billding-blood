@@ -12,7 +12,7 @@ import { homeScreen } from './home.js'
 import { installed, look as lookForRelease } from './install.js'
 import { listen } from './live.js'
 import { kept, outbox } from './outbox.js'
-import { holding, sendPhotos, sendToRead, showPhotos, taken } from './photos.js'
+import { enclosed, holding, sendPhotos, sendToRead, showPhotos, taken } from './photos.js'
 import { sendSound, sounds } from './sound.js'
 import { scrolling } from './touch.js'
 
@@ -202,6 +202,24 @@ companion.onclick = () => tell(EVENT.key, 'UndoAction')
 restore.onclick = () => tell(EVENT.key, 'Undo')
 dismiss.onclick = () => tell(EVENT.key, 'DismissUndo')
 const dock = bottomBar(key => tell(EVENT.key, `Action:${key}`))
+// What's drawn by the browser itself, on top of the rest.
+const native = document.getElementById('native')
+// Each stays up until the one that takes its place has arrived.
+function pictures(all) {
+  while (native.children.length > all.length) native.lastChild.remove()
+  all.forEach(({ link, about, top, high }, i) => {
+    const img = native.children[i] ?? native.appendChild(document.createElement('img'))
+    img.alt = about
+    img.style.top = `${top}px`
+    img.style.height = `${high}px`
+    if (img.link === link) return
+    img.link = link
+    const next = new Image()
+    next.onload = () => { if (img.link === link) img.src = link }
+    next.onerror = () => console.warn(JSON.stringify({ stage: 'picture', detail: about }))
+    next.src = link
+  })
+}
 const ops = {
   actions: r => dock.show(JSON.parse(r.body)),
   undo(r) {
@@ -224,6 +242,15 @@ const ops = {
   },
   typed(r) { box.value = r.body; tell(EVENT.typed, box.value) },
   form: r => form.ask(JSON.parse(r.body)),
+  pictures: r => pictures(JSON.parse(r.body)),
+  native(r) { native.style.transform = `translateY(${-Number(r.body)}px)` },
+  async enclose(r) {
+    fetching++
+    say('Sending…')
+    const answer = await enclosed(r)
+    fetching--
+    tellJson(EVENT.answer, answer)
+  },
   listen: r => live.to(r.path),
   news: r => say(r.body),
   words(r) {

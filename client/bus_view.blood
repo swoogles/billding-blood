@@ -51,7 +51,6 @@ priv struct RideWheel {
 
 /// Send the timetable on layout changes, just the viewport offset on scroll.
 pub fn Model.position_wheels(mut m: Model) {
-    let offset = m.page.list.offset()
     if m.page.has_news() {
         let wheels: Vec<RideWheel> = []
         for i in 0..m.rows.len() {
@@ -68,10 +67,7 @@ pub fn Model.position_wheels(mut m: Model) {
             m.page.ask(kit.Request { op: "wheels", body, key: "${m.page.column()}" })
         }
     }
-    if offset != m.bus.wheel_offset {
-        m.bus.wheel_offset = offset
-        m.page.ask(kit.Request { op: "wheelScroll", body: "${ui.engine.points(offset)}" })
-    }
+    m.page.scroll_native()
 }
 
 priv fn times_rows(m: Model) -> Vec<kit.Row<Msg>> {

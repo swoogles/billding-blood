@@ -1,0 +1,6 @@
+/// TRMNL: what the e-ink display shows and when, and what the server and browser send each other.
+Package {
+    name: "trmnl"
+    deps: [Dep { name: "txt" }, Dep { name: "bus" }]
+    caps: []
+}

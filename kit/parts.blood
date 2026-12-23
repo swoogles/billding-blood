@@ -18,6 +18,8 @@ pub enum Row<Msg> {
     Gap,
     /// Space reserved for a native browser control.
     Native(f32),
+    /// A picture from `link`, `high` tall at most. `about` says what's in it.
+    Picture { link: str, about: str, high: f32 },
     Title(str),
     Heading(str),
     Counted { name: str, left: u64 },
@@ -46,6 +48,7 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
     match r {
         .Gap => 14.0,
         .Native(h) => h,
+        .Picture { high, .. } => high + 12.0,
         .Title(_) => 60.0,
         .Heading(_) | .Counted { .. } => 40.0,
         .Note(_) | .Trouble(_) => TEXT_LINE,
@@ -168,7 +171,7 @@ priv fn Page.taken<Msg>(p: Page, buttons: Vec<Button<Msg>>) -> f32 {
 pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, r: Row<Msg>) {
     let room = p.column()
     match r {
-        .Gap | .Native(_) => {},
+        .Gap | .Native(_) | .Picture { .. } => {},
         .Title(t) => v.text_box("t", p.widths.fitted(t, 30.0, true, room), px(room), .Fill, look.title),
         .Heading(t) => v.text_box("t", p.widths.fitted(t, HEAD_SIZE, true, room), px(room), .Fill, look.head),
         .Counted { name, left } => {

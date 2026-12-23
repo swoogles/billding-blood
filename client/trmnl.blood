@@ -1,0 +1,260 @@
+/// The TRMNL app: what the display by the door shows, and when. What it looks like is in trmnl_view.blood.
+namespace client
+
+@derive(Copy)
+pub enum TrmnlMsg {
+    /// Back to the rotation.
+    Unpin,
+    Write, TakeDown,
+    ClaimCode,
+    /// These two are by place among the displays.
+    Claim(u64), Forget(u64),
+    /// By place among all the screens.
+    Show(u64), Add(u64),
+    /// These two are by place in the rotation.
+    Toggle(u64), Change(u64),
+    Every, Button, Stops,
+    Connect, Disconnect,
+    Firmware,
+}
+
+pub struct Trmnl {
+    pub state: trmnl.State = trmnl.State {},
+    /// The last one drawn from, and how many there have been: the pictures are asked for again with each.
+    pub drawn: str = "",
+    pub version: u64 = 0,
+    /// The display, screen or place in the rotation that the form that's open is about.
+    pub about: u64 = 0,
+    /// What to say once a change that's on its way has worked.
+    pub news: str = "",
+}
+
+/// Showing a screen now, for how long.
+priv fn show_modes() -> Vec<(str, str)> { [("once", "On the next wake only"), ("hour", "For an hour"), ("pin", "Until I change it")] }
+
+priv const WHEN: str = "Change when it shows"
+priv const UP: str = "Move it up"
+priv const DOWN: str = "Move it down"
+priv const NOWHERE: str = "Nowhere else"
+
+/// "Every 15 minutes"
+pub fn every(minutes: u64) -> str { if minutes < 60 { "Every $minutes minutes" } else if minutes == 60 { "Every hour" } else { "Every ${minutes / 60} hours" } }
+
+priv fn Model.take_state(mut m: Model, body: str) {
+    if m.page.is_ahead() && m.page.stage == .Ready { m.page.sync.stale = true; return }
+    let .Some(s) = (try std.json.decode<trmnl.State>(body)).ok() else { m.page.trouble = NONSENSE; return }
+    m.trmnl.state = s.clone()
+    m.page.stage = .Ready
+    m.page.keep("state", body)
+    let now = "${std.json.encode(s.config)} ${s.calendar ?? ""}"
+    if now != m.trmnl.drawn { m.trmnl.drawn = now; m.trmnl.version += 1 }
+}
+
+/// What the page says, for TRMNL.
+pub fn trmnl_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(_) => { if m.page.stage == .Loading { m.page.recall("state"); m.page.ask_who() } },
+        .Remembered(a) => {
+            if a.key == "state" {
+                if a.is_good() && m.page.stage == .Loading { m.take_state(a.body) }
+                m.page.look_again("/api/state")
+            }
+        },
+        .Answered(a) => {
+            if m.page.is_old_look(a) { return true }
+            if a.status == 401 { m.page.signed_out() }
+            else if a.is_look() { if m.page.viewed(a, "No connection, and the display's settings aren't on this device yet.") is .Some(body) { m.take_state(body) } }
+            else if a.key == "done" {
+                if a.is_good() { m.page.trouble = ""; m.take_state(a.body); if !m.trmnl.news.is_empty() { let news = m.trmnl.news.clone(); m.page.say(news) } }
+                else { m.page.trouble = a.why() }
+                m.trmnl.news = ""
+            } else {
+                m.page.written(a)
+                if a.is_good() { m.take_state(a.body) }
+            }
+            if m.page.is_due() { m.page.look_again("/api/state") }
+        },
+        .Filled(f) => m.trmnl_filled(f),
+        .Look { back } => { if back { m.trmnl.version += 1; m.page.look_again("/api/state") } },
+        .Key(_) | .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
+        _ => return false,
+    }
+    m.lay_out_trmnl()
+    true
+}
+
+/// Asks the server for something that has to work now, and says `news` when it has.
+priv fn Model.tell_display(mut m: Model, method: str, path: str, body: str, news: str) {
+    m.page.trouble = ""
+    m.trmnl.news = news.clone()
+    m.page.ask(kit.Request { op: "fetch", key: "done", method: method.clone(), path: path.clone(), body: body.clone() })
+}
+
+/// Shows the settings `l` here at once, and sends them. False, saying why, when they won't do.
+priv fn Model.set_lineup(mut m: Model, move l: trmnl.Lineup) -> bool {
+    if l.tidy() is .Some(why) { m.page.trouble = why; return false }
+    m.page.trouble = ""
+    let body = std.json.encode(l)
+    m.trmnl.state.config = move l
+    m.page.write("config", "PUT", "/api/config", body, "")
+    true
+}
+
+priv fn a_form(id: str, title: str, about: str, ok: str, move fields: Vec<kit.Field>) -> kit.Form { kit.Form { id: id.clone(), title: title.clone(), about: about.clone(), ok: ok.clone(), fields: move fields } }
+
+/// A few things to do or choose between, which happen as soon as one is picked.
+priv fn Model.show_sheet(mut m: Model, id: str, title: str, about: str, now: str, move choices: Vec<str>) {
+    m.page.show_form(a_form(id, title, about, "", [kit.Field { label: title.clone(), kind: "sheet", value: now.clone(), choices: move choices }]))
+}
+
+priv fn hours(from: u64, to: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for h in from..=to { out.push(trmnl.hour_text(h)) }
+    out
+}
+
+/// The hour in `from..=to` that's written as `text`.
+priv fn hour_of(text: str, from: u64, to: u64) -> u64 {
+    for h in from..=to { if trmnl.hour_text(h) == text { return h } }
+    from
+}
+
+priv fn Model.show_when_form(mut m: Model, i: u64) {
+    let s = m.trmnl.state.config.playlist[i].clone()
+    let names: Vec<str> = []
+    let on: Vec<str> = []
+    for d in 1..=7u64 { names.push(trmnl.day_name(d)); if s.days.contains(d) { on.push(trmnl.day_name(d)) } }
+    m.page.show_form(a_form("when", trmnl.title_of(s.screen), "Mountain time.", "Save", [
+        kit.Field { label: "From", kind: "choice", value: trmnl.hour_text(s.from), choices: hours(0, 23) },
+        kit.Field { label: "Until", kind: "choice", value: trmnl.hour_text(s.until), choices: hours(1, 24) },
+        kit.Field { label: "Days", kind: "some", value: std.text.join(on, ", "), choices: names },
+    ]))
+}
+
+priv fn Model.show_stops_form(mut m: Model, l: trmnl.Lineup, about: str) {
+    let names: Vec<str> = []
+    for id in bus.stops_in_order() { names.push(bus.full_name(id)) }
+    let also: Vec<str> = [NOWHERE]
+    for n in names { also.push(n.clone()) }
+    m.page.show_form(a_form("stops", "Your buses", about, "Save", [
+        kit.Field { label: "From", kind: "choice", value: l.busFrom.clone(), choices: names.clone() },
+        kit.Field { label: "To", kind: "choice", value: l.busTo.clone(), choices: names },
+        kit.Field { label: "And to, usually the other way", kind: "choice", value: if l.busAlsoTo.is_empty() { NOWHERE } else { l.busAlsoTo.clone() }, choices: also },
+    ]))
+}
+
+/// Does what was filled in or picked.
+priv fn Model.trmnl_filled(mut m: Model, f: kit.Filled) {
+    let first = (f.values.get(0) ?? "").trim()
+    let i = m.trmnl.about
+    let l = m.trmnl.state.config.clone()
+    if f.id == "show" {
+        let all = trmnl.screens()
+        for (mode, label) in show_modes() { if label == first && i < all.len() { m.tell_display("POST", "/api/show", std.json.encode(trmnl.ShowNow { screen: all[i].id.clone(), mode: mode.clone() }), "It shows when the display next wakes") } }
+    }
+    else if f.id == "claim" { if !first.is_empty() { m.claim(first) } }
+    else if f.id == "forget" { if i < m.trmnl.state.devices.len() { let code = m.trmnl.state.devices[i].friendlyId.clone(); m.tell_display("DELETE", "/api/devices/$code", "", "Forgotten") } }
+    else if f.id == "message" {
+        let photo = (f.values.get(1) ?? "").clone()
+        if first.is_empty() && photo.is_empty() { m.page.trouble = "Write something or pick a photo."; return }
+        if txt.count_chars(first) > trmnl.MAX_MESSAGE { m.page.trouble = "Keep the message under ${trmnl.MAX_MESSAGE} characters."; m.show_message_form(first); return }
+        m.page.trouble = ""
+        m.trmnl.news = "Sent. It shows when the display next wakes"
+        m.page.enclose("done", "/api/message", std.json.encode(trmnl.NewMessage { text: first, photo }))
+    }
+    else if f.id == "calendar" {
+        let .Some(url) = ical.address(first) else { m.page.trouble = "Paste the calendar's secret iCal address. It starts with https:// or webcal://."; return }
+        m.tell_display("PUT", "/api/calendar", std.json.encode(trmnl.CalendarLink { url }), "Connected. It's on the glance when the display next wakes")
+    }
+    else if f.id == "disconnect" { m.tell_display("DELETE", "/api/calendar", "", "Disconnected") }
+    else if f.id == "slot" {
+        if first == WHEN { if i < l.playlist.len() { m.show_when_form(i) }; return }
+        let to = if first == UP { i - std.num.min(i, 1) } else { i + 1 }
+        if i >= l.playlist.len() || to >= l.playlist.len() || to == i { return }
+        let moved = l.playlist[i].clone()
+        l.playlist[i] = l.playlist[to].clone()
+        l.playlist[to] = moved
+        let _ = m.set_lineup(l)
+    }
+    else if f.id == "when" {
+        if i >= l.playlist.len() || f.values.len() < 3 { return }
+        let days: Vec<u64> = []
+        for d in 1..=7u64 { if f.values[2].split(", ").contains(trmnl.day_name(d)) { days.push(d) } }
+        l.playlist[i].from = hour_of(first, 0, 23)
+        l.playlist[i].until = hour_of(f.values[1], 1, 24)
+        l.playlist[i].days = days
+        let _ = m.set_lineup(l)
+    }
+    else if f.id == "every" { for n in trmnl.sleeps() { if every(n) == first { l.refreshMinutes = n } }; let _ = m.set_lineup(l) }
+    else if f.id == "button" { for (id, label) in trmnl.buttons() { if label == first { l.button = id.clone() } }; let _ = m.set_lineup(l) }
+    else if f.id == "stops" {
+        if f.values.len() < 3 { return }
+        l.busFrom = first
+        l.busTo = f.values[1].clone()
+        l.busAlsoTo = if f.values[2] == NOWHERE { "" } else { f.values[2].clone() }
+        if !m.set_lineup(l.clone()) { let why = m.page.trouble.clone(); m.page.trouble = ""; m.show_stops_form(l, why) }
+    }
+}
+
+priv fn Model.claim(mut m: Model, code: str) {
+    let tidy: str = ""
+    for c in std.text.upper(code).chars() { if std.text.is_alphanumeric(c) { tidy.push_char(c) } }
+    m.tell_display("POST", "/api/devices/$tidy/claim", "", "Claimed. It shows your screens when it next wakes")
+}
+
+priv fn Model.show_message_form(mut m: Model, text: str) {
+    m.page.show_form(a_form("message", "Send a message", "It stays up until you take it down or show something else.", "Send", [
+        kit.Field { label: "Message", kind: "note", value: text.clone() },
+        kit.Field { label: "Photo", kind: "photos" },
+    ]))
+}
+
+pub fn update_trmnl(mut m: Model, msg: TrmnlMsg) {
+    let l = m.trmnl.state.config.clone()
+    match msg {
+        .Unpin => m.tell_display("DELETE", "/api/show", "", "Back to the rotation"),
+        .TakeDown => m.tell_display("DELETE", "/api/message", "", "Taken down"),
+        .Write => m.show_message_form(""),
+        .ClaimCode => m.page.show_form(a_form("claim", "Claim a display", "A new display shows a code.", "Claim", [kit.Field { label: "Code on the display", hint: "K7Q2MX" }])),
+        .Claim(i) => { if i < m.trmnl.state.devices.len() { let code = m.trmnl.state.devices[i].friendlyId.clone(); m.claim(code) } },
+        .Forget(i) => {
+            if i >= m.trmnl.state.devices.len() { return }
+            m.trmnl.about = i
+            m.page.confirm("forget", "Forget TRMNL ${m.trmnl.state.devices[i].friendlyId}?", "It shows a new code to claim when it next wakes.", "Forget it")
+        },
+        .Show(i) => {
+            m.trmnl.about = i
+            let labels: Vec<str> = []
+            for (_, label) in show_modes() { labels.push(label.clone()) }
+            m.show_sheet("show", "Show ${trmnl.screens()[i].title}", "", "", labels)
+        },
+        .Add(i) => { l.playlist.push(trmnl.Slot { screen: trmnl.screens()[i].id.clone() }); let _ = m.set_lineup(l) },
+        .Toggle(i) => { if i < l.playlist.len() { l.playlist[i].on = !l.playlist[i].on; let _ = m.set_lineup(l) } },
+        .Change(i) => {
+            if i >= l.playlist.len() { return }
+            m.trmnl.about = i
+            let what: Vec<str> = [WHEN]
+            if i > 0 { what.push(UP.clone()) }
+            if i + 1 < l.playlist.len() { what.push(DOWN.clone()) }
+            m.show_sheet("slot", trmnl.title_of(l.playlist[i].screen), "", "", what)
+        },
+        .Every => {
+            let all: Vec<str> = []
+            for n in trmnl.sleeps() { all.push(every(n)) }
+            m.show_sheet("every", "How often it wakes", "More often is fresher. Less often makes the battery last longer.", every(l.refreshMinutes), all)
+        },
+        .Button => {
+            let all: Vec<str> = []
+            let now: str = ""
+            for (id, label) in trmnl.buttons() { all.push(label.clone()); if id == l.button { now = label.clone() } }
+            m.show_sheet("button", "Pressing its button twice", "Pressing it once always shows the next screen.", now, all)
+        },
+        .Stops => m.show_stops_form(l, "Both ways show side by side."),
+        .Connect => m.page.show_form(a_form("calendar", "Connect a calendar",
+            "In Google Calendar on a computer: Settings, your calendar, Integrate calendar, then copy “Secret address in iCal format”. It's kept on the server and never shown again.", "Connect",
+            [kit.Field { label: "Secret iCal address", hint: "https://" }])),
+        .Disconnect => m.page.confirm("disconnect", "Disconnect the calendar?", "The glance goes back to its four squares.", "Disconnect"),
+        .Firmware => { if m.trmnl.state.latestFirmware is .Some(v) { m.page.open("https://github.com/usetrmnl/trmnl-firmware/releases/tag/v$v") } },
+    }
+    m.lay_out_trmnl()
+}

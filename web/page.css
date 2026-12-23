@@ -51,6 +51,8 @@ body { display: flex; flex-direction: column; box-sizing:border-box; padding-top
 #stage { position:relative; flex:1; min-height:0; overflow:hidden }
 #surface { position: relative; height:100%; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; outline: none }
 #native { position:absolute; inset:0; pointer-events:none }
+#native img { position:absolute; left:50%; transform:translateX(-50%); max-width:min(100% - 32px,688px); object-fit:contain; box-sizing:border-box; border:6px solid #2b2b2b; border-radius:10px; background:#fff }
+#native img:not([src]) { width:100% }
 .ride-wheel { position:absolute; width:min(100% - 64px,656px); left:50%; transform:translateX(-50%); height:132px; border-radius:16px; background:var(--card); box-shadow:0 0 0 1px var(--edge); pointer-events:auto; overflow:hidden }
 .ride-wheel::before { content:''; position:absolute; inset:44px 5px; border-radius:11px; background:var(--tint) }
 .ride-wheel > div { position:relative; height:100%; box-sizing:border-box; padding:44px 0; overflow-y:auto; scroll-snap-type:y mandatory; overscroll-behavior:contain; scrollbar-width:none; font:650 18px/44px system-ui; font-variant-numeric:tabular-nums; text-align:center; cursor:pointer; user-select:none; mask-image:linear-gradient(transparent,#000 34%,#000 66%,transparent) }
@@ -67,6 +69,10 @@ dialog button.danger { background: var(--red); border-color: var(--red); color: 
 .fields textarea.long { height: 40vh }
 
 dialog { box-sizing: border-box; width: min(100% - 32px, 640px); border: 1px solid var(--edge); border-radius: 14px; padding: 20px; color: var(--ink) }
+#form .some { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 0; padding:0; border:0 }
+#form .some legend { padding:0; margin-bottom:6px }
+#form .some label { display:flex; align-items:center; gap:6px; margin:0; min-height:44px; padding:0 12px; border:1px solid var(--edge); border-radius:10px }
+#form .some input { width:20px; height:20px; min-height:0; margin:0; accent-color:var(--purple) }
 dialog::backdrop { background: #0006 }
 dialog h2 { margin: 0 0 6px; font-size: 20px }
 .about { margin: 0; color: var(--soft) }

@@ -1,0 +1,138 @@
+/// What the family has set, as the Scala app stores it.
+namespace trmnl
+
+/// One of the things the display can show.
+pub struct Screen {
+    pub id: str,
+    pub title: str,
+    pub about: str,
+}
+
+pub fn screens() -> Vec<Screen> {
+    [
+        Screen { id: "glance", title: "Family glance", about: "The calendar, lunch, the next bus, dance and groceries" },
+        Screen { id: "groceries", title: "Groceries", about: "What's still to buy, from Lists" },
+        Screen { id: "bus", title: "Next bus", about: "The next few buses from your stop, each way" },
+        Screen { id: "fun", title: "Fun", about: "A saying or a recipe" },
+        Screen { id: "message", title: "Message", about: "Your message or photo" },
+    ]
+}
+
+pub fn screen(id: str) -> Option<Screen> {
+    for s in screens() { if s.id == id { return .Some(s.clone()) } }
+    .None
+}
+
+pub fn title_of(id: str) -> str { if screen(id) is .Some(s) { s.title.clone() } else { "" } }
+
+/// A screen's place in the rotation, with the hours, 0 to 24, and days, 1 for Monday to 7, it may show in Mountain time.
+@derive(std.Json, Eq)
+pub struct Slot {
+    pub screen: str,
+    pub on: bool = true,
+    pub from: u64 = 0,
+    pub until: u64 = 24,
+    pub days: Vec<u64> = [1, 2, 3, 4, 5, 6, 7],
+}
+
+/// A screen shown instead of the rotation until `until`, or with none until it's cleared. `once` is for the next wake only.
+@derive(std.Json, Eq)
+pub struct Pin {
+    pub screen: str,
+    pub until: Option<str> = .None,
+    pub once: bool = false,
+}
+
+/// The family's message. Its photo is kept apart.
+@derive(std.Json, Eq)
+pub struct Message {
+    pub text: str = "",
+    pub photo: bool = false,
+    pub by: str = "",
+    pub at: str = "",
+}
+
+@derive(std.Json, Eq)
+pub struct Lineup {
+    pub playlist: Vec<Slot> = first_playlist(),
+    pub refreshMinutes: u64 = 15,
+    pub busFrom: str = "Riverbend (Flag Stop)",
+    pub busTo: str = "Eleventh & Virginia",
+    /// Somewhere else from the same stop, usually the other way, or "".
+    pub busAlsoTo: str = "4-way (To Mountain)",
+    pub pin: Option<Pin> = .None,
+    pub message: Option<Message> = .None,
+    pub button: str = "rewind",
+}
+
+pub fn first_playlist() -> Vec<Slot> { [Slot { screen: "glance" }, Slot { screen: "bus", from: 6, until: 10 }, Slot { screen: "groceries" }, Slot { screen: "fun" }] }
+
+pub const MAX_MESSAGE: u64 = 280
+
+/// How many minutes a display can sleep between wakes.
+pub fn sleeps() -> Vec<u64> { [5, 10, 15, 30, 60, 120] }
+
+/// What pressing the display's button twice can do. Once always wakes it for the next screen.
+pub fn buttons() -> Vec<(str, str)> {
+    [("rewind", "Go back a screen"), ("toggle_hold", "Hold this screen, or let it go"), ("restart_playlist", "Start the rotation over"), ("none", "Nothing")]
+}
+
+pub fn is_button(id: str) -> bool {
+    for (b, _) in buttons() { if b == id { return true } }
+    false
+}
+
+/// Tidies what came in, and says what's wrong with it if something is.
+pub fn Lineup.tidy(mut l: Lineup) -> Option<str> {
+    let kept: Vec<Slot> = []
+    for s in l.playlist {
+        let again = false
+        for k in kept { if k.screen == s.screen { again = true } }
+        if !again && screen(s.screen) is .Some(_) { kept.push(s.clone()) }
+    }
+    l.playlist = kept
+    if !sleeps().contains(l.refreshMinutes) { return .Some("Pick one of the times to wake.") }
+    for s in l.playlist {
+        if s.until > 24 || s.from >= s.until { return .Some("Each screen's hours have to start before they end.") }
+        if s.days.is_empty() { return .Some("Each screen needs at least one day.") }
+        for d in s.days { if d < 1 || d > 7 { return .Some("Each screen's days are Monday to Sunday.") } }
+    }
+    let .Some(from) = bus.stop_named(l.busFrom.trim()) else { return .Some("Pick the stop you get on at.") }
+    let .Some(to) = bus.stop_named(l.busTo.trim()) else { return .Some("Pick where you're going.") }
+    if bus.rides(from, to).is_empty() { return .Some("No bus goes from ${bus.name_of(from)} to ${bus.name_of(to)}.") }
+    l.busFrom = bus.full_name(from)
+    l.busTo = bus.full_name(to)
+    l.busAlsoTo = l.busAlsoTo.trim()
+    if !l.busAlsoTo.is_empty() {
+        let .Some(also) = bus.stop_named(l.busAlsoTo) else { return .Some("Pick where else you go.") }
+        if bus.rides(from, also).is_empty() { return .Some("No bus goes from ${bus.name_of(from)} to ${bus.name_of(also)}.") }
+        l.busAlsoTo = bus.full_name(also)
+    }
+    if !is_button(l.button) { return .Some("Pick what the button does.") }
+    .None
+}
+
+/// "6 AM"
+pub fn hour_text(h: u64) -> str { if h % 24 == 0 { "midnight" } else if h == 12 { "noon" } else if h < 12 { "$h AM" } else { "${h - 12} PM" } }
+
+/// When a screen may show: "Weekdays, 6 AM to 10 AM", or "Any time".
+pub fn Slot.when(s: Slot) -> str {
+    let days = days_text(s.days)
+    if s.from == 0 && s.until == 24 { return if days.is_empty() { "Any time" } else { days } }
+    let hours = "${hour_text(s.from)} to ${hour_text(s.until)}"
+    if days.is_empty() { hours } else { "$days, $hours" }
+}
+
+pub fn day_name(d: u64) -> str { ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][(d + 6) % 7].clone() }
+
+/// Which days, or "" for all of them.
+priv fn days_text(days: Vec<u64>) -> str {
+    let on: Vec<u64> = []
+    for d in 1..=7u64 { if days.contains(d) { on.push(d) } }
+    if on.len() == 7 { return "" }
+    if on == [1, 2, 3, 4, 5] { return "Weekdays" }
+    if on == [6, 7] { return "Weekends" }
+    let names: Vec<str> = []
+    for d in on { names.push(day_name(d)) }
+    std.text.join(names, ", ")
+}

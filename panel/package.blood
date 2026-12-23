@@ -1,0 +1,17 @@
+/// The display's screens, drawn from what the other apps have.
+Package {
+    name: "panel"
+    deps: [
+        Dep { name: "txt" }
+        Dep { name: "ink" }
+        Dep { name: "bus" }
+        Dep { name: "list" }
+        Dep { name: "school" }
+        Dep { name: "dance" }
+        Dep { name: "cookbook" }
+        Dep { name: "feasts" }
+        Dep { name: "sayings" }
+    ]
+    caps: []
+    test_caps: [.Fs]
+}

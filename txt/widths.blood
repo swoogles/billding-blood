@@ -1,8 +1,8 @@
-/// Fitting text. The module can't measure the browser's fonts, so the page measures each character
-/// once and everything is worked out from that.
-namespace kit
+/// Fitting text into a width, for the browser's canvas and for pictures drawn on the server. Each measures its own
+/// font's characters once, and everything is worked out from that.
+namespace txt
 
-/// Character widths the page measured, in 1/64 px at 16 px.
+/// How wide each character is, in 1/64 px at 16 px.
 @derive(std.Json)
 pub struct Widths {
     pub regular: Vec<u64>,
@@ -12,6 +12,14 @@ pub struct Widths {
 priv const LATIN: u32 = 0x250
 priv const MARKS: u32 = 0x2000
 priv const MARKS_END: u32 = 0x2040
+
+/// A widths table's row, made by measuring each character in it.
+pub fn measured(one: |u32| -> u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for c in 0..LATIN { out.push(one(c)) }
+    for c in MARKS..MARKS_END { out.push(one(c)) }
+    out
+}
 
 /// Where character `c` is in a widths table: Latin letters, then dashes and curly quotes. Anything else counts as an `m`.
 priv fn slot(c: u32) -> u64 {
@@ -49,12 +57,32 @@ pub fn Widths.breaks(widths: Widths, words: Vec<str>, size: f32, bold: bool, roo
     ends
 }
 
+/// `words`, with any too long for a line of its own cut into pieces that aren't.
+priv fn Widths.cut(widths: Widths, words: Vec<str>, size: f32, bold: bool, room: f32) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in words {
+        if widths.of(w, size, bold) <= room { out.push(w.clone()); continue }
+        let piece: str = ""
+        for c in w.chars() {
+            let longer = piece.clone()
+            longer.push_char(c)
+            if !piece.is_empty() && widths.of(longer, size, bold) > room {
+                out.push(piece.clone())
+                piece = ""
+            }
+            piece.push_char(c)
+        }
+        out.push(piece)
+    }
+    out
+}
+
 /// The lines `text` takes at `size` in `room`.
-pub fn Widths.wrapped(widths: Widths, text: str, size: f32, room: f32) -> Vec<str> {
-    let words = txt.words_of(text)
+pub fn Widths.wrapped(widths: Widths, text: str, size: f32, room: f32, bold: bool = false) -> Vec<str> {
+    let words = widths.cut(words_of(text), size, bold, room)
     let out: Vec<str> = []
     let from: u64 = 0
-    for until in widths.breaks(words, size, false, room) {
+    for until in widths.breaks(words, size, bold, room) {
         out.push(std.text.join(words.slice(from, until), " "))
         from = until
     }
@@ -62,11 +90,11 @@ pub fn Widths.wrapped(widths: Widths, text: str, size: f32, room: f32) -> Vec<st
 }
 
 /// The same, keeping the line breaks someone wrote.
-pub fn Widths.as_written(widths: Widths, text: str, size: f32, room: f32) -> Vec<str> {
+pub fn Widths.as_written(widths: Widths, text: str, size: f32, room: f32, bold: bool = false) -> Vec<str> {
     let out: Vec<str> = []
     if text.trim().is_empty() { return out }
     for part in text.trim().lines() {
-        let fits = widths.wrapped(part, size, room)
+        let fits = widths.wrapped(part, size, room, bold)
         if fits.is_empty() { out.push("") }
         for l in fits { out.push(l.clone()) }
     }

@@ -4,7 +4,7 @@ priv const SOUP: str = "{\"recipes\":[{\"id\":\"soup\",\"title\":\"Leek soup\",\
 
 /// An app opened at `place`, with every character 8 px wide.
 priv fn opened_at(app: str, place: str) -> Model {
-    let m = Model { page: kit.Page { width: 400.0, height: 800.0, widths: kit.Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } } }
+    let m = Model { page: kit.Page { width: 400.0, height: 800.0, widths: txt.Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } } }
     let _ = happened(mut m, 8, "{\"app\":\"$app\",\"seed\":\"abc\",\"waiting\":0}")
     let _ = happened(mut m, 17, "2026-12-08T18:00:00Z")
     let _ = happened(mut m, 2, place)

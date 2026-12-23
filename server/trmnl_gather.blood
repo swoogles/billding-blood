@@ -1,0 +1,193 @@
+/// What's on each screen, gathered from the other apps' tables, and drawn. Whatever can't be had is left out or said so:
+/// a display must never get an error instead of a picture.
+namespace billding
+
+priv const HOME_ZONE: str = "America/Denver"
+/// A display gives up after 15 seconds, and this may have to wake up first.
+priv const FEED_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 3000, headers_ms: 7000, total_ms: 8000, idle_ms: 5000 }
+priv const MAX_FEED: u64 = 8_388_608
+priv const FEED_SECONDS: i64 = 600
+priv const FIRMWARE_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 1000, headers_ms: 1500, total_ms: 1500, idle_ms: 1500 }
+priv const FIRMWARE_SECONDS: i64 = 21_600
+priv const FIRMWARE_URL: str = "https://api.github.com/repos/usetrmnl/trmnl-firmware/releases/latest"
+
+/// The time in Mountain time, where the display is.
+pub fn mountain_now() -> std.time.DateTime needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    txt.mountain(std.time.format_rfc3339(now)) ?? std.time.utc(now)
+}
+
+/// For what couldn't be had. The reason is already in the log.
+priv fn left_off<T>(what: str) -> Option<T> needs { std.sys.Stdio } {
+    log("warn", "trmnl-source-$what", "left off the display", "")
+    .None
+}
+
+priv fn groceries_now() -> Option<list.View> needs { Db, std.sys.Stdio } { try { .Some(view_list(GROCERIES, "")?) } catch { _ => left_off("groceries") } }
+
+/// Today's lunch until 1 PM, and then the next day's that has one.
+priv fn next_lunch(l: school.Lunch, at: std.time.DateTime) -> Option<(str, school.Day)> {
+    for d in l.days {
+        let .Some(date) = school.date_of(d.date) else { continue }
+        let away = txt.days_after(date, at.date)
+        if away < 0 || (away == 0 && at.time.hour.to_u64() >= 13) { continue }
+        let soon = txt.soon(date, at.date)
+        return .Some((if soon.is_empty() { std.time.weekday_long(std.time.weekday(date)) } else { soon }, d.clone()))
+    }
+    .None
+}
+
+/// The next buses to each place the family goes.
+pub fn next_buses(l: trmnl.Lineup, at: std.time.DateTime) -> Vec<panel.Buses> {
+    let out: Vec<panel.Buses> = []
+    let .Some(from) = bus.stop_named(l.busFrom) else { return out }
+    let now = bus.minute_of(at.time.hour.to_u64(), at.time.minute.to_u64())
+    let done: Vec<u64> = []
+    for name in [l.busTo.clone(), l.busAlsoTo.clone()] {
+        let .Some(to) = bus.stop_named(name) else { continue }
+        if done.contains(to) { continue }
+        done.push(to)
+        let rides = bus.upcoming(from, to, now, 6)
+        if !rides.is_empty() { out.push(panel.Buses { from, to, rides }) }
+    }
+    out
+}
+
+/// A feed's events for a week from `from`, a day's start, as last read.
+@derive(std.Json)
+priv struct FeedRead {
+    url: str,
+    from: i64,
+    events: Vec<ical.Event>,
+}
+
+priv struct FeedFailed { why: str }
+
+/// Reads the feed at `url`. Its address is private, so what went wrong never says it.
+priv fn read_feed(url: str, from: i64) -> Vec<ical.Event> needs { http.Client, std.sys.Fs } fails { FeedFailed } {
+    let ask = http.ClientRequest.get(url).with_timeout(FEED_PATIENCE).with_max_response_bytes(MAX_FEED)
+    let reply = http.execute_with_redirects(ask, http.RedirectConfig { max_redirects: 5 }) catch { e => fail FeedFailed { why: "no answer: ${e.describe().replace(url, "(the address)")}" } }
+    if !reply.is_ok() { fail FeedFailed { why: "HTTP ${reply.status}" } }
+    let text = std.text.from_utf8_lossy(reply.bytes())
+    if !ical.is_feed(text) { fail FeedFailed { why: "what came back isn't a calendar" } }
+    let zones = ical.Zones.read(text, HOME_ZONE) catch { _ => fail FeedFailed { why: "no time zones to read it with" } }
+    ical.events(text, zones, from, from + 8 * 86_400)
+}
+
+/// Whether there's a calendar at `url`. What it says is kept for the next wake.
+pub fn check_feed(url: str) -> bool needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let from = std.time.days_from_civil(mountain_now().date) * 86_400
+    let events = read_feed(url, from) catch { FeedFailed { why } => { log("warn", "trmnl-calendar-check", why, ical.host_of(url)); return false } }
+    Shelf.note("trmnl calendar", std.json.encode(FeedRead { url: url.clone(), from, events }), seconds_now())
+    true
+}
+
+/// The week ahead, or none when no calendar is connected. A slow or failing one is told from the last time it was read.
+priv fn week_ahead(at: std.time.DateTime) -> Option<panel.Calendar> needs { Db, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { DbFailed } {
+    let .Some(url) = calendar_url()? else { return .None }
+    let from = std.time.days_from_civil(at.date) * 86_400
+    let now = from + at.time.hour.to_i64() * 3600 + at.time.minute.to_i64() * 60
+    let had: Option<Vec<ical.Event>> = .None
+    if Shelf.noted("trmnl calendar") is .Some((text, when)) && (try std.json.decode<FeedRead>(text)).ok() is .Some(r) && r.url == url {
+        if r.from == from && seconds_now() - when < FEED_SECONDS { return .Some(panel.Calendar { days: ical.days(r.events, now, 7) }) }
+        had = .Some(r.events.clone())
+    }
+    let events = read_feed(url, from) catch { FeedFailed { why } => {
+        log("warn", "trmnl-calendar-fetch", why, ical.host_of(url))
+        let .Some(old) = had else { return .Some(panel.Calendar { note: "The calendar can't be reached right now." }) }
+        return .Some(panel.Calendar { days: ical.days(old, now, 7) })
+    } }
+    let days = ical.days(events, now, 7)
+    Shelf.note("trmnl calendar", std.json.encode(FeedRead { url: url.clone(), from, events }), seconds_now())
+    .Some(panel.Calendar { days })
+}
+
+/// Something the founding family wrote down.
+priv fn any_saying() -> Option<panel.Fun> needs { Db } fails { DbFailed } {
+    let found = Db.query("trmnl-saying", """
+        SELECT e.id::text, e.text, e.author_name, to_json(e.created_at)#>>'{}', c.id::text, c.name
+        FROM sayings.entries e JOIN sayings.families f ON f.id = e.family_id LEFT JOIN sayings.children c ON c.id = e.child_id
+        WHERE f.founding AND e.text <> '' ORDER BY random() LIMIT 1
+        """, [])?
+    if found.rows.is_empty() { return .None }
+    let row = found.rows[0]
+    let kid: Option<sayings.Kid> = if row[4] is .Some(_) { .Some(sayings.Kid { id: text_at(row, 4), name: text_at(row, 5) }) } else { .None }
+    .Some(.Saying(sayings.Saying { id: text_at(row, 0), text: text_at(row, 1), authorName: text_at(row, 2), createdAt: text_at(row, 3), kid }))
+}
+
+priv fn any_recipe() -> Option<panel.Fun> needs { Db, std.sys.Stdio } fails { DbFailed } {
+    let found = Db.query("trmnl-recipe", "SELECT id, title, ingredients FROM feasts.recipes ORDER BY random() LIMIT 1", [])?
+    if found.rows.is_empty() { return .None }
+    let row = found.rows[0]
+    .Some(.Recipe(feasts.Recipe { id: text_at(row, 0), title: text_at(row, 1), ingredients: parts_of<cookbook.Ingredient>(text_at(row, 0), text_at(row, 2)) }))
+}
+
+/// A saying or a recipe, and the other when there's none.
+priv fn some_fun() -> panel.Fun needs { Db, std.sys.Random, std.sys.Stdio } {
+    let toss: Vec<u8> = std.sys.Random.bytes(1) catch { _ => [0] }
+    let saying_first = toss[0] % 2 == 0
+    for turn in 0..2u64 {
+        let found: Option<panel.Fun> = try { if (turn == 0) == saying_first { any_saying()? } else { any_recipe()? } } catch { _ => left_off<panel.Fun>("fun") }
+        if found is .Some(f) { return f.clone() }
+    }
+    .Nothing
+}
+
+/// The fonts, from the files a page gets. They were there when the server started, or it wouldn't have.
+pub fn fonts_in(assets: Assets) -> Option<ink.Fonts> {
+    let .Some(regular) = assets.files.lookup("/fonts/LiberationSans-Regular.ttf") else { return .None }
+    let .Some(bold) = assets.files.lookup("/fonts/LiberationSans-Bold.ttf") else { return .None }
+    (try ink.Fonts.read(regular.plain.clone(), bold.plain.clone())).ok()
+}
+
+/// What a display that hasn't said has.
+pub const USUAL_SIZE: (u64, u64) = (800, 480)
+
+/// `screen` as a picture of `size`, with the settings `l`.
+pub fn picture_of(fonts: ink.Fonts, screen: str, l: trmnl.Lineup, size: (u64, u64)) -> Vec<u8>
+    needs { Db, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+{
+    let at = mountain_now()
+    let date = "${std.time.weekday_long(std.time.weekday(at.date))}, ${std.time.month_long(at.date.month)} ${at.date.day.to_u64()}"
+    let p = panel.Panel.blank(fonts, size)
+    if screen == "groceries" { p.groceries(groceries_now(), date) }
+    else if screen == "bus" { p.buses(next_buses(l, at), date) }
+    else if screen == "fun" { p.fun(some_fun(), date) }
+    else if screen == "message" {
+        let m = l.message ?? trmnl.Message {}
+        let kept: Option<Vec<u8>> = try { if m.photo { message_photo()? } else { .None } } catch { _ => left_off<Vec<u8>>("photo") }
+        let photo: Option<Vec<u8>> = if kept is .Some(bytes) { ink.photo(bytes, 800, 480) } else { .None }
+        p.message(m.text, photo, date)
+    }
+    else {
+        let menu: Option<school.Lunch> = try { .Some(lunch("")?) } catch { _ => left_off<school.Lunch>("lunch") }
+        p.glance(panel.Glance {
+            lunch: if menu is .Some(all) { next_lunch(all, at) } else { .None }, buses: next_buses(l, at),
+            now: dance.Now { day: std.time.days_from_civil(at.date), minute: at.time.hour.to_u64() * 60 + at.time.minute.to_u64() },
+            groceries: groceries_now(), calendar: try { week_ahead(at)? } catch { _ => left_off<panel.Calendar>("calendar") },
+        }, date)
+    }
+    p.png()
+}
+
+@derive(std.Json)
+priv struct Release { tag_name: str = "" }
+
+/// The newest firmware for these displays, if that's known. It's only to say when one is behind. Asked at most every six hours, even when it fails.
+pub fn latest_firmware(config: Config) -> Option<str> needs { Shelf, http.Client, std.sys.Clock, std.sys.Stdio } {
+    if is_local(config.base_domain) { return .None }
+    let had: str = ""
+    if Shelf.noted("trmnl firmware") is .Some((version, when)) {
+        if seconds_now() - when < FIRMWARE_SECONDS { return if version.is_empty() { .None } else { .Some(version.clone()) } }
+        had = version.clone()
+    }
+    let found = try {
+        let ask = http.ClientRequest.get(FIRMWARE_URL).with_header("Accept", "application/vnd.github+json")?.with_header("User-Agent", "trmnl-display-server")?
+        let reply = http.Client.execute(ask.with_timeout(FIRMWARE_PATIENCE))?
+        if reply.is_ok() { ((try reply.json<Release>()).ok() ?? Release {}).tag_name.clone() } else { "" }
+    } catch { _ => "" }
+    if found.is_empty() { log("info", "trmnl-firmware-check", "couldn't find out the newest firmware", ""); found = had }
+    if found.starts_with("v") { found = found[1..found.len()].clone() }
+    Shelf.note("trmnl firmware", found, seconds_now())
+    if found.is_empty() { .None } else { .Some(found) }
+}

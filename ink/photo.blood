@@ -1,0 +1,108 @@
+/// Photos in dots, and pictures as PNG files.
+namespace ink
+
+/// Photos bigger than this aren't opened: the server is small.
+pub const MOST_DOTS: u64 = 4_000_000
+
+/// A photo as `across` by `down` dots, its middle filling them all. None when it isn't a picture that can be read.
+pub fn photo(bytes: Vec<u8>, across: u64, down: u64) -> Option<Vec<u8>> {
+    let .Some(from) = (try image.decode(bytes.view_of(), image.Caps { max_pixels: MOST_DOTS })).ok() else { return .None }
+    let w = from.w.to_u64()
+    let h = from.h.to_u64()
+    if w == 0 || h == 0 { return .None }
+    // How much of it is shown, in its own dots.
+    let scale = std.f32.min(w.to_f32() / across.to_f32(), h.to_f32() / down.to_f32())
+    let left = (w.to_f32() - across.to_f32() * scale) / 2.0
+    let top = (h.to_f32() - down.to_f32() * scale) / 2.0
+    let gray: Vec<f32> = []
+    for y in 0..down {
+        let y0 = std.num.min((top + y.to_f32() * scale).to_u64(), h - 1)
+        let y1 = std.num.max(y0 + 1, std.num.min((top + (y + 1).to_f32() * scale).to_u64(), h))
+        for x in 0..across {
+            let x0 = std.num.min((left + x.to_f32() * scale).to_u64(), w - 1)
+            let x1 = std.num.max(x0 + 1, std.num.min((left + (x + 1).to_f32() * scale).to_u64(), w))
+            let sum: f32 = 0.0
+            for sy in y0..y1 { for sx in x0..x1 { sum += light(from.pixels, (sy * w + sx) * 4) } }
+            gray.push(sum / ((y1 - y0) * (x1 - x0)).to_f32())
+        }
+    }
+    .Some(dithered(mut gray, across, down))
+}
+
+/// How light a dot looks, on white where it's see-through.
+priv fn light(pixels: Vec<u8>, at: u64) -> f32 {
+    let l = pixels[at].to_f32() * 0.299 + pixels[at + 1].to_f32() * 0.587 + pixels[at + 2].to_f32() * 0.114
+    let a = pixels[at + 3].to_f32() / 255.0
+    l * a + 255.0 * (1.0 - a)
+}
+
+/// Grays as black and white dots, each passing what it couldn't show on to its neighbours (Floyd–Steinberg).
+priv fn dithered(mut gray: Vec<f32>, w: u64, h: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x
+            let white = gray[i] >= 128.0
+            out.push(if white { 0 } else { 1 })
+            let off = gray[i] - if white { 255.0 } else { 0.0 }
+            if x + 1 < w { gray[i + 1] = gray[i + 1] + off * 7.0 / 16.0 }
+            if y + 1 < h {
+                if x > 0 { gray[i + w - 1] = gray[i + w - 1] + off * 3.0 / 16.0 }
+                gray[i + w] = gray[i + w] + off * 5.0 / 16.0
+                if x + 1 < w { gray[i + w + 1] = gray[i + w + 1] + off / 16.0 }
+            }
+        }
+    }
+    out
+}
+
+/// Puts dots of `across` by `down` over the whole page.
+pub fn Page.lay(mut p: Page, dots: Vec<u8>, across: u64, down: u64) {
+    if across == 0 || dots.len() < across * down { return }
+    for y in 0..p.down {
+        let sy = (y.to_f32() - p.top) / p.scale * down.to_f32() / p.high
+        if sy < 0.0 || sy >= down.to_f32() { continue }
+        for x in 0..p.across {
+            let sx = (x.to_f32() - p.left) / p.scale * across.to_f32() / p.wide
+            if sx >= 0.0 && sx < across.to_f32() { p.dots[y * p.across + x] = dots[sy.to_u64() * across + sx.to_u64()] }
+        }
+    }
+}
+
+priv fn chunk(mut out: std.bytes.Bytes, kind: str, body: Vec<u8>) {
+    let all = std.bytes.Bytes.new()
+    all.push_str(kind)
+    all.push_bytes(body)
+    out.push_u32_be(body.len().to_u32())
+    out.push_bytes(all)
+    out.push_u32_be(std.hash.crc32(all))
+}
+
+pub fn Page.png(p: Page) -> Vec<u8> { png_of(p.dots, p.across, p.down) }
+
+/// Dots, 1 for black, as a PNG with one bit for each.
+pub fn png_of(dots: Vec<u8>, across: u64, down: u64) -> Vec<u8> {
+    let rows: Vec<u8> = []
+    for y in 0..down {
+        rows.push(0)
+        for b in 0..(across + 7) / 8 {
+            let eight: u8 = 0
+            for i in 0..8u64 {
+                let x = b * 8 + i
+                let white = x < across && dots[y * across + x] == 0
+                eight = eight * 2 + if white { 1 } else { 0 }
+            }
+            rows.push(eight)
+        }
+    }
+    let size = std.bytes.Bytes.new()
+    size.push_u32_be(across.to_u32())
+    size.push_u32_be(down.to_u32())
+    for b in [1u8, 0, 0, 0, 0] { size.push_byte(b) }
+    let out = std.bytes.Bytes.new()
+    for b in [137u8, 80, 78, 71, 13, 10, 26, 10] { out.push_byte(b) }
+    chunk(mut out, "IHDR", std.bytes.Bytes.into_vec(move size))
+    chunk(mut out, "IDAT", std.compress.deflate.deflate_zlib_level(rows.view_of(), 6))
+    chunk(mut out, "IEND", [])
+    std.bytes.Bytes.into_vec(move out)
+}

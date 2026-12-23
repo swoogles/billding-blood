@@ -10,6 +10,8 @@ fs.mkdirSync(dist, { recursive: true })
 for (const f of fs.readdirSync('web')) if (/\.(js|css)$/.test(f) && f !== 'sw.js') fs.copyFileSync(`web/${f}`, `${dist}/${f}`)
 for (const f of fs.readdirSync('web/vendor')) if (/\.(js|wgsl)$/.test(f)) fs.copyFileSync(`web/vendor/${f}`, `${dist}/${f}`)
 fs.cpSync('web/plays', `${dist}/plays`, { recursive: true })
+// The server draws with these, for the display.
+fs.cpSync('web/fonts', `${dist}/fonts`, { recursive: true })
 fs.copyFileSync('out/client.wasm', `${dist}/surface.wasm`)
 
 // The colors, from the one place they're written.

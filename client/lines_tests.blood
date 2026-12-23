@@ -18,7 +18,7 @@ priv fn does(mut m: Model, msg: LinesMsg) { update(mut m, .Lines(msg)) }
 
 /// Every character 8 px wide at 16 px.
 priv fn ready() -> Model {
-    let m = Model { page: kit.Page { width: 800.0, height: 600.0, widths: kit.Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } } }
+    let m = Model { page: kit.Page { width: 800.0, height: 600.0, widths: txt.Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } } }
     let _ = happened(mut m, 2, "{\"play\":\"x\",\"mine\":\"\",\"part\":\"BOB\",\"view\":\"cues\",\"from\":\"\",\"to\":\"\"}")
     hears(mut m, kit.Answer { key: "script /plays/x.txt", status: 200, body: SCRIPT })
     m

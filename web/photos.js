@@ -2,7 +2,7 @@
 // the server never carries them. Or sent together to be read, and not kept. Shown over the page.
 import { sendFile } from './files.js'
 
-const LONG_EDGE = 2000, READ_EDGE = 1568, GIVE_UP = 60_000
+const LONG_EDGE = 2000, READ_EDGE = 1568, ENCLOSED_EDGE = 1200, GIVE_UP = 60_000
 
 const chosen = new Map() // what forms had in them, until it's sent
 let count = 0
@@ -73,6 +73,25 @@ export async function sendPhotos(name, path) {
   } catch (err) {
     console.error(JSON.stringify({ stage, detail: String(err) }))
     return { status: 0, body: '' }
+  }
+}
+
+// Sends a request whose `body` names photos: the first of each goes in place of its name, small enough to go along.
+export async function enclosed({ key, method, path, body }) {
+  try {
+    const all = JSON.parse(body)
+    for (const [k, name] of Object.entries(all)) {
+      if (!chosen.has(name)) continue
+      const bytes = new Uint8Array(await (await small(taken(name)[0], ENCLOSED_EDGE)).arrayBuffer())
+      let s = ''
+      for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192))
+      all[k] = btoa(s)
+    }
+    const r = await fetch(path, { method, body: JSON.stringify(all), headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(GIVE_UP) })
+    return { key, status: r.status, body: await r.text() }
+  } catch (err) {
+    console.error(JSON.stringify({ stage: 'photo-enclose', detail: String(err) }))
+    return { key, status: 0, body: '' }
   }
 }
 

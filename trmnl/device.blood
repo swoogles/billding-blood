@@ -1,0 +1,114 @@
+/// The displays themselves, and what the page is told.
+namespace trmnl
+
+/// A display, as the page shows it. Until someone in the family takes it, it shows only its code.
+@derive(std.Json)
+pub struct Device {
+    pub friendlyId: str,
+    pub model: str = "",
+    pub firmware: str = "",
+    pub claimed: bool = false,
+    pub lastSeen: Option<str> = .None,
+    pub batteryVolts: Option<f64> = .None,
+    pub wifiRssi: Option<i64> = .None,
+    pub showing: Option<str> = .None,
+    pub batteryPercent: Option<u64> = .None,
+    pub charging: Option<bool> = .None,
+    pub width: Option<u64> = .None,
+    pub height: Option<u64> = .None,
+}
+
+/// Everything the page shows. `calendar` is where a connected calendar is, never its private address.
+@derive(std.Json)
+pub struct State {
+    pub config: Lineup = Lineup {},
+    pub devices: Vec<Device> = [],
+    pub publicUrl: str = "",
+    pub calendar: Option<str> = .None,
+    pub latestFirmware: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct CalendarLink { pub url: str }
+
+/// `mode` is "once", "hour" or "pin".
+@derive(std.Json)
+pub struct ShowNow { pub screen: str, pub mode: str }
+
+/// `photo` is a picture as base64, or "" for words alone.
+@derive(std.Json)
+pub struct NewMessage { pub text: str, pub photo: str = "" }
+
+/// What a display says about itself each time it wakes.
+pub struct Report {
+    pub volts: Option<f64> = .None,
+    pub rssi: Option<i64> = .None,
+    pub firmware: Option<str> = .None,
+    pub percent: Option<u64> = .None,
+    pub charging: Option<bool> = .None,
+    pub size: Option<(u64, u64)> = .None,
+}
+
+/// A battery's voltage at every 5% from empty, for displays that send nothing better.
+priv const VOLTS: [f64; 21] = [
+    3.27, 3.61, 3.69, 3.71, 3.73, 3.75, 3.77, 3.79, 3.80, 3.82, 3.84, 3.85, 3.87, 3.91, 3.95, 3.98, 4.02, 4.08, 4.11, 4.15, 4.20,
+]
+
+pub fn percent_of(volts: f64) -> u64 {
+    if volts <= VOLTS[0] { return 0 }
+    for i in 1..VOLTS.len {
+        if volts <= VOLTS[i] { return std.f64.floor((i - 1).to_f64() * 5.0 + 5.0 * (volts - VOLTS[i - 1]) / (VOLTS[i] - VOLTS[i - 1]) + 0.5).to_u64() }
+    }
+    100
+}
+
+/// A display's size from its headers, if it's one to believe.
+pub fn size_of(width: str, height: str) -> Option<(u64, u64)> {
+    let w = std.num.parse_u64(width) catch { _ => return .None }
+    let h = std.num.parse_u64(height) catch { _ => return .None }
+    if w < 100 || w > 2000 || h < 100 || h > 2000 { .None } else { .Some((w, h)) }
+}
+
+/// Reads what came with a wake. `header` gives one by name, or "".
+pub fn read_report(header: |str| -> str) -> Report {
+    let volts: Option<f64> = (try std.num.parse_f64(header("Battery-Voltage"))).ok()
+    if volts is .Some(v) && !(v > 0.0 && v < 10.0) { volts = .None }
+    let percent: Option<u64> = .None
+    if (try std.num.parse_f64(header("Percent-Charged"))).ok() is .Some(p) && p >= 0.0 && p <= 100.0 { percent = .Some(std.f64.floor(p + 0.5).to_u64()) }
+    else if volts is .Some(v) { percent = .Some(percent_of(v)) }
+    let battery = header("Battery-Charging")
+    let usb = header("USB-Connected")
+    let firmware = header("FW-Version")
+    Report {
+        volts, percent, rssi: (try std.num.parse_i64(header("RSSI"))).ok(),
+        firmware: if firmware.is_empty() { .None } else { .Some(firmware) },
+        charging: if !battery.is_empty() { .Some(battery == "1") } else if !usb.is_empty() { .Some(usb == "true") } else { .None },
+        size: size_of(header("Width"), header("Height")),
+    }
+}
+
+priv fn numbers_in(version: str) -> Vec<u64> {
+    let v = version.trim()
+    let out: Vec<u64> = []
+    for part in (if v.starts_with("v") { v[1..v.len()].clone() } else { v.clone() }).replace("-", ".").split(".") { out.push(std.num.parse_u64(part) ?? 0) }
+    out
+}
+
+/// Whether firmware `have` ("1.8.16" or "v1.8.16") is older than `latest`.
+pub fn is_behind(have: str, latest: str) -> bool {
+    if have.trim().is_empty() { return false }
+    let a = numbers_in(have)
+    let b = numbers_in(latest)
+    for i in 0..std.num.max(a.len(), b.len()) {
+        let x: u64 = if i < a.len() { a[i] } else { 0 }
+        let y: u64 = if i < b.len() { b[i] } else { 0 }
+        if x != y { return x < y }
+    }
+    false
+}
+
+/// Whether a display says it restarted because something went wrong.
+pub fn is_trouble(reset: str) -> bool {
+    let r = std.text.upper(reset)
+    r.contains("PANIC") || r.contains("WDT") || r.contains("BROWNOUT")
+}

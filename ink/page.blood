@@ -1,0 +1,194 @@
+/// The page being drawn on: text, lines and boxes, each dot black or white.
+namespace ink
+
+/// The two weights everything is written in, and how wide their characters are.
+pub struct Fonts {
+    pub regular: Font,
+    pub bold: Font,
+    pub widths: txt.Widths,
+}
+
+pub fn Fonts.read(move regular: Vec<u8>, move bold: Vec<u8>) -> Fonts fails { BadFont } {
+    let r = Font.read(move regular)?
+    let b = Font.read(move bold)?
+    // As the browser measures them: 1/64 of a dot at 16.
+    let widths = txt.Widths {
+        regular: txt.measured(|c: u32| -> u64 { std.f32.round(r.across(c) * 1024.0).to_u64() }),
+        bold: txt.measured(|c: u32| -> u64 { std.f32.round(b.across(c) * 1024.0).to_u64() }),
+    }
+    Fonts { regular: r, bold: b, widths }
+}
+
+/// `s` without what the font has no shape for, such as emoji.
+pub fn Fonts.writable(f: Fonts, s: str) -> str {
+    let out: str = ""
+    for c in s.chars() { if c == 10 || f.regular.has(c) { out.push_char(c) } }
+    out
+}
+
+/// How tall a line of text at `size` is.
+pub fn Fonts.line(f: Fonts, size: f32) -> f32 { std.f32.round(f.regular.line * size) }
+
+/// How text looks.
+@derive(Copy)
+pub struct Look { pub size: f32, pub bold: bool = false }
+
+/// Somewhere to write: its left, top, how wide, and where it has to end.
+@derive(Copy)
+pub struct Area { pub x: f32, pub y: f32, pub w: f32, pub bottom: f32 }
+
+/// A picture being drawn. Everything is placed as if it were `wide` by `high`, and scaled to the display's own dots.
+pub struct Page {
+    pub across: u64,
+    pub down: u64,
+    pub wide: f32,
+    pub high: f32,
+    /// 1 for black.
+    pub dots: Vec<u8>,
+    /// What's drawn next is black, or else white.
+    pub black: bool = true,
+    scale: f32,
+    left: f32,
+    top: f32,
+}
+
+/// An empty page laid out as `wide` by `high`, for a display of `across` by `down` dots, in the middle of it.
+pub fn Page.blank(wide: f32, high: f32, across: u64, down: u64) -> Page {
+    let scale = std.f32.min(across.to_f32() / wide, down.to_f32() / high)
+    Page {
+        across, down, wide, high, dots: [0 for _ in 0..across * down], scale,
+        left: std.f32.round((across.to_f32() - wide * scale) / 2.0), top: std.f32.round((down.to_f32() - high * scale) / 2.0),
+    }
+}
+
+/// A place as a dot on the display, kept on it.
+priv fn dot(at: f32, most: u64) -> u64 {
+    let r = std.f32.round(at)
+    if r <= 0.0 { 0 } else { std.num.min(r.to_u64(), most) }
+}
+
+pub fn Page.fill(mut p: Page, x: f32, y: f32, w: f32, h: f32) {
+    let x0 = dot(p.left + x * p.scale, p.across)
+    let x1 = dot(p.left + (x + w) * p.scale, p.across)
+    let y0 = dot(p.top + y * p.scale, p.down)
+    let y1 = dot(p.top + (y + h) * p.scale, p.down)
+    let ink: u8 = if p.black { 1 } else { 0 }
+    for row in y0..y1 { for at in row * p.across + x0..row * p.across + x1 { p.dots[at] = ink } }
+}
+
+/// The outline of a box, `line` thick, inside its edges.
+pub fn Page.frame(mut p: Page, x: f32, y: f32, w: f32, h: f32, line: f32) {
+    p.fill(x, y, w, line)
+    p.fill(x, y + h - line, w, line)
+    p.fill(x, y, line, h)
+    p.fill(x + w - line, y, line, h)
+}
+
+/// One line of text from `x`, sitting on `base`.
+pub fn Page.write(mut p: Page, f: Fonts, s: str, x: f32, base: f32, look: Look) {
+    let pen = p.left + x * p.scale
+    let size = look.size * p.scale
+    let y = std.f32.round(p.top + base * p.scale)
+    for c in s.chars() {
+        // Starting each on a whole dot draws the same letter the same way every time.
+        let edges = if look.bold { f.bold.edges(c) } else { f.regular.edges(c) }
+        p.stamp(edges, std.f32.round(pen), y, size)
+        let one: str = ""
+        one.push_char(c)
+        pen += f.widths.of(one, size, look.bold)
+    }
+}
+
+/// The same, ending at `x`.
+pub fn Page.write_to(mut p: Page, f: Fonts, s: str, x: f32, base: f32, look: Look) {
+    p.write(f, s, x - f.widths.of(s, look.size, look.bold), base, look)
+}
+
+/// How many lines of dots each row is judged by.
+priv const LINES: u64 = 4
+
+/// How much of a dot has to be covered to be drawn. Under half, since thin strokes vanish more easily than they clot.
+priv const ENOUGH: f32 = 0.44
+
+/// Fills a shape whose baseline starts at (`x`, `y`), drawn `size` dots to the em.
+priv fn Page.stamp(mut p: Page, edges: Vec<Edge>, x: f32, y: f32, size: f32) {
+    if edges.is_empty() { return }
+    let lo_x = edges[0].x0
+    let hi_x = lo_x
+    let lo_y = edges[0].y0
+    let hi_y = lo_y
+    for e in edges {
+        lo_x = std.f32.min(lo_x, std.f32.min(e.x0, e.x1))
+        hi_x = std.f32.max(hi_x, std.f32.max(e.x0, e.x1))
+        lo_y = std.f32.min(lo_y, std.f32.min(e.y0, e.y1))
+        hi_y = std.f32.max(hi_y, std.f32.max(e.y0, e.y1))
+    }
+    let left = std.f32.floor(x + lo_x * size)
+    let top = std.f32.floor(y - hi_y * size)
+    let w = (std.f32.ceil(x + hi_x * size) - left).to_u64() + 1
+    let h = (std.f32.ceil(y - lo_y * size) - top).to_u64() + 1
+    let ink: u8 = if p.black { 1 } else { 0 }
+    let covered: Vec<f32> = [0.0 for _ in 0..w]
+    let hits: Vec<(f32, i64)> = []
+    for row in 0..h {
+        for i in 0..w { covered[i] = 0.0 }
+        for l in 0..LINES {
+            // Its height in ems.
+            let at = (y - top - row.to_f32() - (l.to_f32() + 0.5) / LINES.to_f32()) / size
+            hits.clear()
+            for e in edges {
+                if (e.y0 <= at) == (e.y1 <= at) { continue }
+                let ex = e.x0 + (at - e.y0) * (e.x1 - e.x0) / (e.y1 - e.y0)
+                hits.push((x + ex * size - left, if e.y1 > e.y0 { 1 } else { -1 }))
+            }
+            hits.sort_by(|a: (f32, i64), b: (f32, i64)| -> Ordering { if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } })
+            let around: i64 = 0
+            for i in 0..hits.len() {
+                let (from, turn) = hits[i]
+                around += turn
+                if around != 0 && i + 1 < hits.len() { cover(mut covered, from, hits[i + 1].0) }
+            }
+        }
+        let dy = top + row.to_f32()
+        if dy < 0.0 || dy >= p.down.to_f32() { continue }
+        for i in 0..w {
+            let dx = left + i.to_f32()
+            if covered[i] < ENOUGH || dx < 0.0 || dx >= p.across.to_f32() { continue }
+            p.dots[dy.to_u64() * p.across + dx.to_u64()] = ink
+        }
+    }
+}
+
+/// Adds one of `LINES` lines of ink from `from` to `to`.
+priv fn cover(mut covered: Vec<f32>, from: f32, to: f32) {
+    let one = 1.0 / LINES.to_f32()
+    let i = std.f32.max(from, 0.0).to_u64()
+    while i < covered.len() && i.to_f32() < to {
+        let part = std.f32.min(to, i.to_f32() + 1.0) - std.f32.max(from, i.to_f32())
+        if part > 0.0 { covered[i] = covered[i] + part * one }
+        i += 1
+    }
+}
+
+/// `s` on as many lines as it takes and there's room for, at most `most`; the last ends in … if there was more. Gives where the next thing can go.
+pub fn Page.text(mut p: Page, f: Fonts, s: str, at: Area, look: Look, most: u64 = 99) -> f32 {
+    let high = f.line(look.size)
+    let room = std.num.max(1, std.f32.max(0.0, (at.bottom - at.y) / high).to_u64())
+    let all = f.widths.as_written(f.writable(s), look.size, at.w, look.bold)
+    let shown = std.num.min(all.len(), std.num.min(room, most))
+    for i in 0..shown {
+        let line = if i + 1 == shown && shown < all.len() { f.widths.fitted("${all[i]} ${all[i + 1]} …", look.size, look.bold, at.w) } else { all[i].clone() }
+        p.write(f, line, at.x, at.y + std.f32.round(f.regular.ascent * look.size) + i.to_f32() * high, look)
+    }
+    at.y + shown.to_f32() * high
+}
+
+/// The largest size from `most` down to `least` at which all of `s` fits in `w` by `h`.
+pub fn Fonts.fit(f: Fonts, s: str, w: f32, h: f32, most: f32, least: f32, bold: bool) -> f32 {
+    let size = most
+    while size > least {
+        if f.widths.as_written(s, size, w, bold).len().to_f32() * f.line(size) <= h { return size }
+        size -= 2.0
+    }
+    least
+}

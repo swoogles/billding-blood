@@ -1,0 +1,92 @@
+/// What TRMNL has on its screen.
+namespace client
+
+priv fn trmnl_button(key: str, label: str, msg: TrmnlMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Trmnl(msg), kind } }
+
+fn trmnl_actions() -> Vec<kit.Button<Msg>> { [trmnl_button("write", "Send a message", .Write, .Primary), trmnl_button("claim", "Claim a display", .ClaimCode, .Plain)] }
+
+priv fn Model.when_here(m: Model, iso: str) -> str { if m.page.local(iso) is .Some(at) { if txt.days_after(at.date, m.page.today()) == 0 { bus.clock(at.time.hour.to_u64() * 60 + at.time.minute.to_u64()) } else { txt.day_and_time(at) } } else { "" } }
+
+/// "Showing Groceries until 5:30 PM"
+priv fn pin_text(m: Model, p: trmnl.Pin) -> str {
+    let how = if p.once { "when it next wakes" } else if p.until is .Some(u) { "until ${m.when_here(u)}" } else { "until you change it" }
+    "Showing ${trmnl.title_of(p.screen)} $how"
+}
+
+priv fn signal(rssi: i64) -> str { if rssi >= -60 { "strong Wi-Fi" } else if rssi >= -70 { "good Wi-Fi" } else if rssi >= -80 { "weak Wi-Fi" } else { "very weak Wi-Fi" } }
+
+priv fn display_row(m: Model, i: u64) -> kit.Row<Msg> {
+    let d = m.trmnl.state.devices[i]
+    let showing = if d.showing is .Some(s) && trmnl.screen(s) is .Some(sc) { "Showing ${sc.title}" } else { "" }
+    let woke = if d.lastSeen is .Some(t) { "woke ${m.when_here(t)}" } else { "" }
+    let battery = if d.batteryPercent is .Some(n) { "battery $n%${if d.charging == .Some(true) { ", charging" } else { "" }}" } else if d.charging == .Some(true) { "charging" } else { "" }
+    let size = if d.width is .Some(w) && d.height is .Some(h) && (w, h) != (800, 480) { "$w × $h" } else { "" }
+    let about = txt.dotted([showing, woke, battery, if d.wifiRssi is .Some(r) { signal(r) } else { "" }, size, if d.firmware.is_empty() { "" } else { "firmware ${d.firmware}" }])
+    let head = if d.claimed { "TRMNL ${d.friendlyId}" } else { "New display with code ${d.friendlyId}" }
+    m.page.card_row(head, about, "", [if d.claimed { trmnl_button("forget-$i", "Forget", .Forget(i), .Quiet) } else { trmnl_button("claim-$i", "Claim it", .Claim(i), .Primary) }])
+}
+
+priv fn add_notes(m: Model, mut rows: Vec<kit.Row<Msg>>, text: str) { for r in m.page.note_rows<Msg>(text) { rows.push(r.clone()) } }
+
+priv fn setting_row(label: str, detail: str, msg: TrmnlMsg) -> kit.Row<Msg> { .Pick { label: label.clone(), after: "", detail: detail.clone(), chosen: false, msg: .Trmnl(msg), beside: .None } }
+
+/// A stop as Buses calls it, without what the setting adds.
+priv fn short_stop(name: str) -> str { if bus.stop_named(name) is .Some(id) { bus.name_of(id) } else { name.clone() } }
+
+priv fn trmnl_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let s = m.trmnl.state.clone()
+    let l = s.config.clone()
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("The display")]
+    if l.pin is .Some(p) { rows.push(m.page.card_row(pin_text(m, p), "", "", [trmnl_button("unpin", "Back to the rotation", .Unpin, .Plain)])) }
+    if l.message is .Some(msg) {
+        let words = if msg.text.is_empty() { "A photo" } else if msg.photo { "“${msg.text}” with a photo" } else { "“${msg.text}”" }
+        rows.push(m.page.card_row("Message", words, "From ${txt.first_name(msg.by)}", [trmnl_button("take-down", "Take it down", .TakeDown, .Quiet)]))
+    }
+    if s.devices.is_empty() {
+        add_notes(m, mut rows, "No display has checked in yet. When you set up its Wi-Fi, choose a custom server and enter ${s.publicUrl}. It then shows a code to claim it with here.")
+    }
+    for i in 0..s.devices.len() {
+        rows.push(display_row(m, i))
+        if s.devices[i].claimed && s.latestFirmware is .Some(v) && trmnl.is_behind(s.devices[i].firmware, v) {
+            rows.push(.Line { text: "Firmware $v is out", buttons: [trmnl_button("firmware-$i", "What's new", .Firmware, .Quiet)] })
+        }
+    }
+
+    rows.push(.Heading("Rotation"))
+    add_notes(m, mut rows, "Each time it wakes, it shows the next one that's allowed then.")
+    for i in 0..l.playlist.len() {
+        let slot = l.playlist[i]
+        rows.push(m.page.option_row(trmnl.title_of(slot.screen), slot.when(), slot.on, .Trmnl(.Toggle(i)), .Some(trmnl_button("change-$i", "Change", .Change(i), .Quiet))))
+    }
+    let all = trmnl.screens()
+    for i in 0..all.len() {
+        let there = false
+        for slot in l.playlist { if slot.screen == all[i].id { there = true } }
+        if !there { rows.push(kit.pick("Add ${all[i].title}", .Trmnl(.Add(i)))) }
+    }
+
+    rows.push(.Heading("Settings"))
+    rows.push(setting_row(every(l.refreshMinutes), "How often it wakes", .Every))
+    let press: str = ""
+    for (id, label) in trmnl.buttons() { if id == l.button { press = label.clone() } }
+    rows.push(setting_row(press, "When its button is pressed twice", .Button))
+    rows.push(setting_row("Buses from ${short_stop(l.busFrom)}", "To ${short_stop(l.busTo)}${if l.busAlsoTo.is_empty() { "" } else { " and ${short_stop(l.busAlsoTo)}" }}", .Stops))
+    if s.calendar is .Some(host) { rows.push(.Line { text: "Calendar from $host", buttons: [trmnl_button("disconnect", "Disconnect", .Disconnect, .Quiet)] }) }
+    else { rows.push(setting_row("Connect a calendar", "The glance then has the week ahead", .Connect)) }
+
+    rows.push(.Heading("Screens"))
+    add_notes(m, mut rows, "As the display draws them.")
+    let high = std.num.min(m.page.column() * 0.6, 300.0)
+    for i in 0..all.len() {
+        rows.push(.Picture { link: "/api/preview/${all[i].id}.png?v=${m.trmnl.version}", about: "${all[i].title}: ${all[i].about}", high })
+        rows.push(.Line { text: all[i].title.clone(), buttons: [trmnl_button("show-$i", "Show now", .Show(i), .Plain)] })
+        rows.push(.Gap)
+    }
+    rows
+}
+
+pub fn Model.lay_out_trmnl(mut m: Model) {
+    let rows: Vec<kit.Row<Msg>> = if m.page.stage == .Ready { trmnl_rows(m) } else { m.page.stage_rows("TRMNL", "Sign in to pick what the display shows.", .Page(.SignIn), .Page(.SignOut)) }
+    rows.push(.Gap)
+    m.show_rows(move rows)
+}

@@ -43,7 +43,6 @@ pub struct Bus {
     pub changing: u64 = 0,
     /// Whether to scroll to its bus once they're drawn.
     pub finding: bool = false,
-    pub wheel_offset: i64 = 0,
     pub wheels: str = "",
     pub saved: Vec<SavedTrip> = [],
     pub starred: Vec<u64> = [],

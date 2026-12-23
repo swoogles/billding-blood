@@ -1,0 +1,9 @@
+/// Pictures drawn on the server, in black and white, for a display that can't draw its own.
+Package {
+    name: "ink"
+    deps: [
+        Dep { name: "txt" }
+        Dep { name: "image", source: .Blood }
+    ]
+    caps: []
+}

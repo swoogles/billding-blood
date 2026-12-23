@@ -39,6 +39,29 @@ pub fn name_of(stop: u64) -> str {
     if stop < all.len() { all[stop].name.clone() } else { "" }
 }
 
+/// A stop as the Scala apps write it in settings both versions read: "Riverbend (Flag Stop)".
+pub fn full_name(stop: u64) -> str {
+    let all = stops()
+    if stop >= all.len() { return "" }
+    let s = all[stop]
+    if same(stop, FOUR_WAY) { "4-way (To Mountain)" } else if s.also.is_empty() { s.name.clone() } else if s.name == "Western" { "Western Colorado & Ohio" } else { "${s.name} (${s.also})" }
+}
+
+/// The stop that's written as `name`, with or without what's in brackets after it.
+pub fn stop_named(name: str) -> Option<u64> {
+    for id in stops_in_order() { if name == name_of(id) || name.starts_with("${name_of(id)} ") { return .Some(id) } }
+    .None
+}
+
+/// The next `count` rides after `now`, a minute of the buses' day, and how long until each. After the last, tomorrow's.
+pub fn upcoming(from: u64, to: u64, now: u64, count: u64) -> Vec<(Ride, u64)> {
+    let all = rides(from, to)
+    let out: Vec<(Ride, u64)> = []
+    for r in all { if r.leaves >= now && out.len() < count { out.push((r, r.leaves - now)) } }
+    for r in all { if r.leaves < now && out.len() < count { out.push((r, r.leaves + 1440 - now)) } }
+    out
+}
+
 pub fn Ride.name(r: Ride) -> str { "${name_of(r.from)} → ${name_of(r.to)}" }
 pub fn Ride.times(r: Ride) -> str { "${clock(r.leaves)} → ${clock(r.arrives)}" }
 

@@ -1,0 +1,34 @@
+namespace ink
+
+test "a picture comes back as it was drawn" {
+    let p = Page.blank(20.0, 10.0, 40, 20)
+    p.fill(0.0, 0.0, 10.0, 10.0)
+    assert p.dots[0] == 1 && p.dots[19] == 1 && p.dots[20] == 0 && p.dots[19 * 40 + 19] == 1
+    let .Some(back) = photo(p.png(), 40, 20) else { assert false; return }
+    assert back == p.dots
+}
+
+test "a page of another shape goes in the middle" {
+    let p = Page.blank(10.0, 10.0, 30, 10)
+    p.fill(0.0, 0.0, 10.0, 10.0)
+    assert p.dots[9] == 0 && p.dots[10] == 1 && p.dots[19] == 1 && p.dots[20] == 0
+}
+
+test "a photo fills the display with its middle" {
+    // Black, white, black: the white third is what shows.
+    let p = Page.blank(30.0, 10.0, 30, 10)
+    p.fill(0.0, 0.0, 10.0, 10.0)
+    p.fill(20.0, 0.0, 10.0, 10.0)
+    let .Some(middle) = photo(p.png(), 10, 10) else { assert false; return }
+    assert !middle.contains(1)
+}
+
+test "gray becomes dots" {
+    let gray: Vec<f32> = [64.0 for _ in 0..1600]
+    let black: u64 = 0
+    for d in dithered(mut gray, 40, 40) { black += d.to_u64() }
+    // Three in four, give or take the edges.
+    assert black > 1100 && black < 1300
+}
+
+test "what isn't a picture is refused" { assert photo(std.bytes.of_str("hello"), 10, 10) is .None }

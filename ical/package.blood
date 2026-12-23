@@ -1,0 +1,9 @@
+/// Calendar feeds (iCal): what's on in a stretch of days, with repeating events worked out.
+Package {
+    name: "ical"
+    deps: [
+        Dep { name: "txt" }
+        Dep { name: "time", source: .Blood, caps: [.Fs] }
+    ]
+    caps: [.Fs]
+}

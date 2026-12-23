@@ -2,7 +2,7 @@ namespace kit
 
 /// A page with every character 8 px wide at 16 px.
 priv fn page_of(width: f32) -> Page {
-    Page { width, height: 600.0, widths: Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } }
+    Page { width, height: 600.0, widths: txt.Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } }
 }
 
 test "lines break where the words stop fitting" {

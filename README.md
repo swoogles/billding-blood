@@ -1,17 +1,19 @@
 # billding-blood
 
-An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts, School, CB Buses, Secret Santa and Move the Butte, rewritten in [Blood](https://github.com/anomalyco/blood)
+An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts, School, CB Buses, Secret Santa, Move the Butte and TRMNL, rewritten in [Blood](https://github.com/anomalyco/blood)
 0.0.19, server and browser, to compare with the Scala version. It runs on Fly as `billding-blood`, beside it and on the same database:
 https://lines.blood.billdingsoftware.com, https://list.family.blood.billdingsoftware.com, https://sayings.blood.billdingsoftware.com,
 https://feasts.family.blood.billdingsoftware.com, https://school.family.blood.billdingsoftware.com,
-https://bus.blood.billdingsoftware.com, https://santa.blood.billdingsoftware.com and https://dance.blood.billdingsoftware.com.
+https://bus.blood.billdingsoftware.com, https://santa.blood.billdingsoftware.com, https://dance.blood.billdingsoftware.com and https://trmnl.blood.billdingsoftware.com.
 
 Shared by every app:
 
 - `kit/`: what every browser app is made of. `theme.blood` (letters, and the only place colors are written), `parts.blood` (the components),
   `page.blood` (forms, the box for adding things, the address, the device, who is signed in), `sound.blood` (something to listen to), `sync.blood` (changes
-  waiting to be sent), `stage.blood` (loading, signed out or failed, for an app with one view), `text.blood` (wrapping and fitting), `words.blood` (what a screen says, for screen readers)
-- `txt/`: text and date helpers for the server and the browser
+  waiting to be sent), `stage.blood` (loading, signed out or failed, for an app with one view), `pictures.blood` (pictures among the rows), `words.blood` (what a screen says, for screen readers)
+- `txt/`: text and date helpers for the server and the browser, and `widths.blood` (measuring, wrapping and fitting), for screens and for drawn pictures
+- `ink/`: drawing on the server in black and white: text, boxes and photos, as a PNG
+- `ical/`: reading calendar feeds, with their repeats and time zones
 - `cookbook/`: units, amounts and ingredient lines, for Lists and Feasts
 - `web/`: the page around every app (`page.html`, `page.css`, `page.js` and the scripts it uses), and Blood's browser host
   (`web/vendor`). `tools/site.mjs` makes each app's page, manifest and service worker from the same templates.
@@ -20,10 +22,11 @@ Shared by every app:
 
 One app's own:
 
-- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `santa/`, `dance/`: its rules, used by the server and the browser
+- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `santa/`, `dance/`, `trmnl/`: its rules, used by the server and the browser
 - `client/<app>.blood` and `<app>_view.blood`: what it knows, and what's on its screens (School is small enough for one file)
-- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa*.blood`, `server/dance.blood`: its routes and tables
+- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa*.blood`, `server/dance.blood`, `server/trmnl*.blood`: its routes and tables
 - `web/apps/<app>/`: its name, icons, and anything only its page does
+- `panel/`: what TRMNL's display shows, drawn with `ink` from what the other apps have. `blood test panel` leaves every screen in `out/panel` to look at.
 
 ## Shared first
 
@@ -180,6 +183,16 @@ bucket itself, through links signed here for one file and a short time. The buck
 the Scala app's `DanceApp.BrowserOrigins`, so a new app's goes there. `e2e/sayings.cjs` tries photos when the bucket's settings are
 in its environment.
 
+One small photo can also go along with what's written, straight to the server and not kept in the bucket: `Page.enclose`.
+
+## The display
+
+A TRMNL set to the custom server `https://trmnl.blood.billdingsoftware.com` asks what to show each time it wakes, and gets a 1-bit PNG
+(`server/trmnl.blood`). Its settings are the Scala app's own, so a display belongs to whichever version it's set to, and both pages change it.
+`/api/display` is also where every app's page keeps its display preferences: a request there is a display's when it has an `Access-Token`.
+The letters are Liberation Sans, in `web/fonts` with its license. Nothing a screen can't get stops the picture: it's left out, and logged
+as `trmnl-source-…`. The calendar's address is a secret: only its host is ever shown or logged.
+
 ## Sound
 
 `Page.load_sound` loads one thing to listen to, `Event.Sounded` says how it's going, and `Page.player` is its bar (`kit/sound.blood`,
@@ -213,6 +226,7 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 - In Move the Butte: adding videos, keeping them on the phone, slowing or looping them, editing formations, adding dates to a calendar, and choosing leaders.
   Open a piece's music and choose View formations to browse existing plans. See [CHOREOGRAPHY.md](CHOREOGRAPHY.md) for progress and verification.
   `dance/schedule.blood` is a copy of the Scala version's `Butte.scala`, so a change of schedule goes in both.
+- In TRMNL: updating the display's firmware, which the page only says is out.
 - In Secret Santa: sending the letters after a draw. A draw saved here is sent by the Scala app, which looks for assignments with
   `emailed_at` empty every few minutes, whichever version made them. **So on the live database, saving a draw is sending it**, and a sender here as
   well would write to some people twice: moving it means turning the Scala one off in the same step.

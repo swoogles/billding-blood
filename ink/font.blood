@@ -1,0 +1,263 @@
+/// Reading a TrueType font: how wide each character is, and the outline of its shape.
+namespace ink
+
+/// Why a font can't be used.
+pub struct BadFont { pub why: str }
+
+/// One font file. Its tables are read where they are.
+pub struct Font {
+    priv bytes: Vec<u8>,
+    priv shapes: u64,
+    priv places: u64,
+    priv long_places: bool,
+    priv letters: u64,
+    priv sizes: u64,
+    priv sized: u64,
+    priv glyphs: u64,
+    priv em: f32,
+    /// From the top of a line to its baseline, and to the next line, in ems.
+    pub ascent: f32,
+    pub line: f32,
+}
+
+/// One straight edge of a shape, in ems from the start of the baseline, up being positive.
+struct Edge { x0: f32, y0: f32, x1: f32, y1: f32 }
+
+/// How a piece of a composite shape is stretched and moved.
+priv struct Fit { xx: f32, xy: f32, yx: f32, yy: f32, dx: f32, dy: f32 }
+
+priv struct Dot { x: f32, y: f32, on: bool }
+
+// Past the end reads as 0, so a damaged font draws nothing instead of stopping the server.
+priv fn Font.u8_at(f: Font, at: u64) -> u64 { if at < f.bytes.len() { f.bytes[at].to_u64() } else { 0 } }
+
+priv fn Font.u16_at(f: Font, at: u64) -> u64 { f.u8_at(at) * 256 + f.u8_at(at + 1) }
+
+priv fn Font.u32_at(f: Font, at: u64) -> u64 { f.u16_at(at) * 65536 + f.u16_at(at + 2) }
+
+priv fn Font.i16_at(f: Font, at: u64) -> f32 {
+    let n = f.u16_at(at)
+    if n >= 32768 { 0.0 - (65536 - n).to_f32() } else { n.to_f32() }
+}
+
+priv fn Font.table(f: Font, tag: str) -> u64 fails { BadFont } {
+    for i in 0..f.u16_at(4) {
+        let at = 12 + i * 16
+        if at + 16 <= f.bytes.len() && std.text.from_utf8_lossy(f.bytes.slice(at, at + 4)) == tag { return f.u32_at(at + 8) }
+    }
+    fail BadFont { why: "it has no $tag table" }
+}
+
+pub fn Font.read(move bytes: Vec<u8>) -> Font fails { BadFont } {
+    let f = Font { bytes, shapes: 0, places: 0, long_places: false, letters: 0, sizes: 0, sized: 0, glyphs: 0, em: 1.0, ascent: 0.0, line: 0.0 }
+    let head = f.table("head")?
+    let across = f.table("hhea")?
+    let maps = f.table("cmap")?
+    f.em = f.u16_at(head + 18).to_f32()
+    if f.em < 1.0 { fail BadFont { why: "it has no size" } }
+    f.long_places = f.u16_at(head + 50) == 1
+    f.ascent = f.i16_at(across + 4) / f.em
+    f.line = f.ascent + (f.i16_at(across + 8) - f.i16_at(across + 6)) / f.em
+    f.sized = f.u16_at(across + 34)
+    f.glyphs = f.u16_at(f.table("maxp")? + 4)
+    f.shapes = f.table("glyf")?
+    f.places = f.table("loca")?
+    f.sizes = f.table("hmtx")?
+    for i in 0..f.u16_at(maps + 2) {
+        let at = maps + f.u32_at(maps + 4 + i * 8 + 4)
+        if f.u16_at(at) == 4 { f.letters = at }
+    }
+    if f.letters == 0 || f.sized == 0 { fail BadFont { why: "its characters are listed in a way this can't read" } }
+    f
+}
+
+/// Which shape draws character `c`, or 0 when the font has none.
+priv fn Font.glyph(f: Font, c: u32) -> u64 {
+    let code = c.to_u64()
+    if code > 0xffff { return 0 }
+    let runs = f.u16_at(f.letters + 6) / 2
+    let ends = f.letters + 14
+    let starts = ends + runs * 2 + 2
+    for i in 0..runs {
+        if f.u16_at(ends + i * 2) < code { continue }
+        let start = f.u16_at(starts + i * 2)
+        if start > code { return 0 }
+        let shift = f.u16_at(starts + runs * 2 + i * 2)
+        let offset_at = starts + runs * 4 + i * 2
+        let offset = f.u16_at(offset_at)
+        if offset == 0 { return (code + shift) % 65536 }
+        let g = f.u16_at(offset_at + offset + (code - start) * 2)
+        return if g == 0 { 0 } else { (g + shift) % 65536 }
+    }
+    0
+}
+
+pub fn Font.has(f: Font, c: u32) -> bool { f.glyph(c) != 0 }
+
+/// How far along the line the next character starts, in ems.
+pub fn Font.across(f: Font, c: u32) -> f32 {
+    let g = std.num.min(f.glyph(c), f.sized - 1)
+    f.u16_at(f.sizes + g * 4).to_f32() / f.em
+}
+
+fn Font.edges(f: Font, c: u32) -> Vec<Edge> {
+    let out: Vec<Edge> = []
+    let small = 1.0 / f.em
+    f.outline(f.glyph(c), Fit { xx: small, xy: 0.0, yx: 0.0, yy: small, dx: 0.0, dy: 0.0 }, 0, mut out)
+    out
+}
+
+priv fn Fit.of(t: Fit, x: f32, y: f32) -> (f32, f32) { (t.xx * x + t.yx * y + t.dx, t.xy * x + t.yy * y + t.dy) }
+
+priv fn Font.outline(f: Font, glyph: u64, t: Fit, deep: u64, mut out: Vec<Edge>) {
+    if glyph >= f.glyphs || deep > 4 { return }
+    let from = if f.long_places { f.u32_at(f.places + glyph * 4) } else { f.u16_at(f.places + glyph * 2) * 2 }
+    let until = if f.long_places { f.u32_at(f.places + glyph * 4 + 4) } else { f.u16_at(f.places + glyph * 2 + 2) * 2 }
+    if until <= from { return }
+    let at = f.shapes + from
+    let rings = f.u16_at(at)
+    if rings >= 32768 { f.composite(at + 10, t, deep, mut out) } else { f.simple(at, rings, t, mut out) }
+}
+
+/// A shape made of other shapes, such as é.
+priv fn Font.composite(f: Font, start: u64, t: Fit, deep: u64, mut out: Vec<Edge>) {
+    let at = start
+    for _ in 0..16 {
+        let flags = f.u16_at(at)
+        let part = f.u16_at(at + 2)
+        at += 4
+        let dx: f32 = 0.0
+        let dy: f32 = 0.0
+        if flags & 1 != 0 {
+            dx = f.i16_at(at)
+            dy = f.i16_at(at + 2)
+            at += 4
+        } else {
+            dx = signed_byte(f.u8_at(at))
+            dy = signed_byte(f.u8_at(at + 1))
+            at += 2
+        }
+        let xx: f32 = 1.0
+        let xy: f32 = 0.0
+        let yx: f32 = 0.0
+        let yy: f32 = 1.0
+        if flags & 8 != 0 {
+            xx = f.i16_at(at) / 16384.0
+            yy = xx
+            at += 2
+        } else if flags & 64 != 0 {
+            xx = f.i16_at(at) / 16384.0
+            yy = f.i16_at(at + 2) / 16384.0
+            at += 4
+        } else if flags & 128 != 0 {
+            xx = f.i16_at(at) / 16384.0
+            xy = f.i16_at(at + 2) / 16384.0
+            yx = f.i16_at(at + 4) / 16384.0
+            yy = f.i16_at(at + 6) / 16384.0
+            at += 8
+        }
+        let (mx, my) = t.of(dx, dy)
+        f.outline(part, Fit {
+            xx: t.xx * xx + t.yx * xy, xy: t.xy * xx + t.yy * xy, yx: t.xx * yx + t.yx * yy, yy: t.xy * yx + t.yy * yy, dx: mx, dy: my,
+        }, deep + 1, mut out)
+        if flags & 32 == 0 { return }
+    }
+}
+
+priv fn signed_byte(n: u64) -> f32 { if n >= 128 { 0.0 - (256 - n).to_f32() } else { n.to_f32() } }
+
+priv fn Font.simple(f: Font, at: u64, rings: u64, t: Fit, mut out: Vec<Edge>) {
+    if rings == 0 { return }
+    let ends: Vec<u64> = []
+    for i in 0..rings { ends.push(f.u16_at(at + 10 + i * 2)) }
+    let count = ends[rings - 1] + 1
+    let next = at + 10 + rings * 2
+    next += 2 + f.u16_at(next)
+    let flags: Vec<u64> = []
+    while flags.len() < count {
+        if next >= f.bytes.len() { return }
+        let flag = f.u8_at(next)
+        next += 1
+        flags.push(flag)
+        if flag & 8 != 0 {
+            for _ in 0..f.u8_at(next) { flags.push(flag) }
+            next += 1
+        }
+    }
+    let xs = f.along(mut next, flags, count, 2, 16)
+    let ys = f.along(mut next, flags, count, 4, 32)
+    let first: u64 = 0
+    for end in ends {
+        let ring: Vec<Dot> = []
+        for i in first..std.num.min(end + 1, count) {
+            let (x, y) = t.of(xs[i], ys[i])
+            ring.push(Dot { x, y, on: flags[i] & 1 != 0 })
+        }
+        first = end + 1
+        trace(ring, mut out)
+    }
+}
+
+/// Every point's place in one direction: each is stored as how far it is from the one before.
+priv fn Font.along(f: Font, mut next: u64, flags: Vec<u64>, count: u64, short: u64, same: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let v: f32 = 0.0
+    for i in 0..count {
+        if flags[i] & short != 0 {
+            let step = f.u8_at(next).to_f32()
+            next += 1
+            v = if flags[i] & same != 0 { v + step } else { v - step }
+        } else if flags[i] & same == 0 {
+            v += f.i16_at(next)
+            next += 2
+        }
+        out.push(v)
+    }
+    out
+}
+
+/// One closed outline, its curves as short straight edges.
+priv fn trace(ring: Vec<Dot>, mut out: Vec<Edge>) {
+    let n = ring.len()
+    if n < 2 { return }
+    let last = ring[n - 1]
+    let from: Dot = if ring[0].on { ring[0].clone() } else if last.on { last.clone() } else { between(last, ring[0]) }
+    let here = from.clone()
+    let bend: Option<Dot> = .None
+    for i in 0..n {
+        let d = ring[i]
+        if d.on {
+            curve(here, bend, d, mut out)
+            here = d.clone()
+            bend = .None
+        } else {
+            if bend is .Some(b) {
+                let mid = between(b, d)
+                curve(here, .Some(b.clone()), mid, mut out)
+                here = mid
+            }
+            bend = .Some(d.clone())
+        }
+    }
+    curve(here, bend, from, mut out)
+}
+
+priv fn between(a: Dot, b: Dot) -> Dot { Dot { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0, on: true } }
+
+/// How many straight edges a curve becomes. More can't be told apart even on a large display.
+priv const STEPS: u64 = 8
+
+priv fn curve(a: Dot, bend: Option<Dot>, b: Dot, mut out: Vec<Edge>) {
+    let .Some(c) = bend else { out.push(Edge { x0: a.x, y0: a.y, x1: b.x, y1: b.y }); return }
+    let x = a.x
+    let y = a.y
+    for i in 1..=STEPS {
+        let k = i.to_f32() / STEPS.to_f32()
+        let j = 1.0 - k
+        let nx = j * j * a.x + 2.0 * j * k * c.x + k * k * b.x
+        let ny = j * j * a.y + 2.0 * j * k * c.y + k * k * b.y
+        out.push(Edge { x0: x, y0: y, x1: nx, y1: ny })
+        x = nx
+        y = ny
+    }
+}
