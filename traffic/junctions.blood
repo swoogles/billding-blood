@@ -1,0 +1,61 @@
+/// Roads that bend and cross.
+namespace traffic
+
+fn right() -> f64 { 0.0 }
+fn left() -> f64 { std.f64.PI }
+fn down() -> f64 { std.f64.HALF_PI }
+fn up() -> f64 { 0.0 - std.f64.HALF_PI }
+
+/// A lane on its own, with cars at these places. `share` is how busy it is, next to the road's first.
+fn lane_along(move along: Vec<Path>, cars: Vec<f64>, limit: f64, share: f64) -> Lane {
+    let lane = Lane { length: long(along), open: true, paths: move along, cars: [], limit, share }
+    for s in cars { lane.cars.push(Car { id: 0, s, speed: limit }) }
+    lane
+}
+
+/// Lanes that aren't side by side. Drivers on those in `lines` give way before the first lane they cross: to everyone who's
+/// stopped there longer, or only until there's a gap.
+fn network(move lanes: Vec<Lane>, lines: Vec<(u64, bool)>, every: f64) -> Road {
+    let next_id: u64 = 0
+    for l in mut lanes {
+        for c in mut l.cars { c.id = next_id; next_id += 1 }
+        l.due = every / l.share
+    }
+    let crossings = crossings(lanes)
+    let r = Road { lanes: move lanes, crossings: move crossings, apart: true, uneven: true, next_id, every }
+    for (lane, stop) in lines {
+        let nearest = std.f64.INFINITY
+        for m in r.meetings(lane) { nearest = std.f64.min(nearest, m.mine) }
+        r.lanes[lane].line = .Some(Line { at: nearest - EDGE - SHORT, stop })
+    }
+    r
+}
+
+/// Straight, a broad bend to the left, and straight again.
+fn bend(limit: f64) -> Road {
+    let along = paths(Spot { x: 0.0, y: 0.0, turn: right() }, [(100.0, 0.0), (350.0 * std.f64.PI / 6.0, -1.0 / 350.0), (100.0, 0.0)])
+    network([lane_along(along, [338.0, 293.0, 220.0, 170.0, 120.0, 60.0, 15.0], limit, 1.0)], [], 3.5)
+}
+
+/// A ramp that turns left across one side of a road on to the other.
+fn ramp(limit: f64) -> Road {
+    let half = LANE_WIDTH / 2.0
+    let bend = 12.0
+    let main = paths(Spot { x: -100.0, y: half, turn: right() }, [(200.0, 0.0)])
+    let ramp = paths(Spot { x: half, y: bend - half + 80.0, turn: up() }, [(80.0, 0.0), (std.f64.HALF_PI * bend, -1.0 / bend), (100.0 + half - bend, 0.0)])
+    network([lane_along(main, [90.0, 70.0, 50.0, 30.0], limit, 1.0), lane_along(ramp, [50.0, 20.0], limit, 0.4)], [(1, false)], 3.5)
+}
+
+/// Two roads that cross, where everyone stops.
+fn four_way(limit: f64) -> Road {
+    let half = LANE_WIDTH / 2.0
+    let arm = 85.0
+    let straight: Vec<(f64, f64)> = [(arm * 2.0, 0.0)]
+    let lanes: Vec<Lane> = [
+        lane_along(paths(Spot { x: 0.0 - arm, y: half, turn: right() }, straight), [55.0, 25.0], limit, 1.0),
+        lane_along(paths(Spot { x: arm, y: 0.0 - half, turn: left() }, straight), [40.0], limit, 1.0),
+        lane_along(paths(Spot { x: half, y: arm, turn: up() }, straight), [50.0, 20.0], limit, 1.0),
+        lane_along(paths(Spot { x: 0.0 - half, y: 0.0 - arm, turn: down() }, straight), [30.0], limit, 1.0),
+    ]
+    network(move lanes, [(0, true), (1, true), (2, true), (3, true)], 12.0)
+}

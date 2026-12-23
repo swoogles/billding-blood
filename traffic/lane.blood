@@ -25,6 +25,9 @@ pub struct Car {
     /// The speed this driver wants, as a share of the limit.
     pub keen: f64 = 1.0,
     pub intent: Option<Intent> = .None,
+    /// Whether it may cross the line ahead, and the place it mustn't pass.
+    pub way: Turn = .Approaching,
+    pub stop: f64 = std.f64.INFINITY,
 }
 
 pub fn Car.may_change(c: Car) -> bool { c.cooldown <= 0.0 && c.intent is .None }
@@ -39,6 +42,12 @@ pub struct Lane {
     pub spread: f64 = 0.0,
     /// How many times a car has passed the counting line, at 0 or an open lane's end.
     pub passes: u64 = 0,
+    /// Where it runs.
+    pub paths: Vec<Path> = [],
+    pub line: Option<Line> = .None,
+    /// How busy it is next to the road's first lane, and the seconds until its next car arrives.
+    pub share: f64 = 1.0,
+    pub due: f64 = std.f64.INFINITY,
 }
 
 /// How much of the limit the driver after `count` others wants: spread evenly, in no obvious order.
@@ -46,7 +55,7 @@ fn keenness(count: u64, spread: f64) -> f64 { 1.0 - spread + 2.0 * spread * std.
 
 /// `count` cars the same distance apart. Their ids start at `first`.
 pub fn spaced(length: f64, count: u64, limit: f64, from: f64, spread: f64, first: u64) -> Lane {
-    let lane = Lane { length, cars: [], limit, spread }
+    let lane = Lane { length, cars: [], limit, spread, paths: ring(length) }
     for i in 0..count {
         let s = lane.at(from - length / count.to_f64() * i.to_f64())
         lane.cars.push(Car { id: first + i, s, speed: limit, keen: keenness(i, spread) })
@@ -88,11 +97,12 @@ fn Lane.room(l: Lane, s: f64, leader: Option<Car>) -> f64 {
 
 pub fn Lane.gap(l: Lane, i: u64) -> f64 { l.room(l.cars[i].s, l.leader(i)) }
 
-/// What car `i` does about the car ahead.
+/// What car `i` does about the car ahead, and anywhere it has to stop.
 pub fn Lane.pull(l: Lane, i: u64) -> f64 {
     let c = l.cars[i]
     let closing = if l.leader(i) is .Some(a) { c.speed - a.speed } else { 0.0 }
-    reaction(c.speed, l.limit * c.keen, closing, l.gap(i))
+    let behind = reaction(c.speed, l.limit * c.keen, closing, l.gap(i))
+    if c.stop == std.f64.INFINITY { behind } else { std.f64.min(behind, reaction(c.speed, l.limit * c.keen, c.speed, c.stop - c.s)) }
 }
 
 fn Lane.find(l: Lane, id: u64) -> Option<u64> {

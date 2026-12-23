@@ -266,6 +266,10 @@ that runs out by the database's clock, so the two versions can't both give it ou
   rings have the same laps as Scala's `traffic_compare_ring_traffic`: 7, 10 and 7 for 8, 16 and 22 cars. Change a constant in both.
 - A street is a road whose lanes are `open`, with the same drivers, folded into an S to fit a phone (`shape.blood`). Unlike Scala's, its cars never
   overlap: queues start as close as cars would stop, one arriving waits for room, and the speed limit is for everyone on it.
+- Roads that cross (`junctions.blood`, `giving_way.blood`) are open lanes too, each along its own path. In Scala they're a graph of sections, with
+  routes, merges and lane changes between them; none of its scenes uses those, so they aren't here. Who goes first is also this version's own:
+  a car waits for a gap in time, is let in after 12 seconds, or takes its turn at a four-way stop.
+- Pinching and dragging are in `web/drawing.js`, so any drawing has them.
 - It moves in steps of 0.1 s however often the screen is drawn; a car is drawn as far past its last step as the frame is.
 - A frame only redraws the cars. The rest of the screen is drawn again when `Model.road_news` changes.
 
@@ -275,7 +279,6 @@ that runs out by the database's clock, so the two versions can't both give it ou
 
 - In Feasts: reading a recipe from a link, deleting a recipe, and choosing which ingredients a step uses.
 - In School: reading a new month's menu, which the Scala app does; it shows here once it has.
-- In Traffic: road networks, and moving the view with two fingers.
 - In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
 - In Move the Butte: a map of the formations in step with a video, editing formations, making the Google calendars people can follow, and removing a video, all of which the Scala app does.

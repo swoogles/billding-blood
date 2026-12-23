@@ -140,7 +140,7 @@ test "the inner lane is shorter, and a car keeps its place round the loop when i
 
 test "nobody overlaps or goes missing through hundreds of lane changes" {
     for r in [selfish(10, 6), selfish(12, 8), Road { whimsy: MOST_WHIMSY, ..orderly(12, 8) }] {
-        let road = Road { lanes: r.lanes.clone(), ..r }
+        let road = r.clone()
         let count = road.count()
         assert stays_sound(mut road, 600)
         assert road.count() == count
@@ -334,7 +334,7 @@ test "a car on the ring is where its lane is, facing along it" {
     assert near(l.spot(100.0, 6.0).y, l.radius() - 6.0)
 }
 
-fn street(cars: Vec<(f64, f64)>, every: f64) -> Road { open_road(STREET, cars, limit(), every) }
+fn street(cars: Vec<(f64, f64)>, every: f64) -> Road { open_road(street_paths(), cars, limit(), every) }
 
 test "a street has no way round: the first car follows nobody and the last isn't followed" {
     let r = street([(200.0, 10.0), (100.0, 10.0)], 100.0)
@@ -387,14 +387,103 @@ test "nobody on any street touches the car ahead, however fast they come" {
     }
 }
 
-test "a street is all in one piece" {
-    let l = street([], 1.0).lanes[0].clone()
-    for i in 0..460 {
+test "every road is all in one piece" {
+    for scene in 0..scenes().len() { for l in start(scene, Rules {}).road.lanes { in_one_piece(l) } }
+}
+
+fn in_one_piece(l: Lane) {
+    for i in 0..(l.length - 1.0).to_u64() {
         let a = l.spot(i.to_f64(), 0.0)
         let b = l.spot(i.to_f64() + 1.0, 0.0)
         let far = std.f64.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y))
         assert far > 0.99 && far < 1.001
         // And it faces the way it goes.
         assert (b.x - a.x) * std.f64.cos(a.turn) + (b.y - a.y) * std.f64.sin(a.turn) > 0.99
+    }
+}
+
+/// Whether a car is where another crossing its lane would hit it: by its real size, not with the room drivers leave.
+fn in_the_way(c: Car, crossing: f64) -> bool { c.s > crossing - CAR_WIDTH / 2.0 && c.s - CAR_LENGTH < crossing + CAR_WIDTH / 2.0 }
+
+/// Runs a scene for ten minutes, in which nobody may touch anybody, and says how many got through on each lane.
+fn ten_minutes(id: str, limit: f64, every: Option<f64>, braking: bool) -> Vec<u64> {
+    let scene: u64 = 0
+    let all = scenes()
+    for i in 0..all.len() { if all[i].id == id { scene = i } }
+    let s = start(scene, Rules { limit })
+    s.rules.every = every
+    for step in 0..6000 {
+        if braking && step % 170 == 0 { s.road.brake_one() }
+        s.step()
+        for l in s.road.lanes { for i in 0..l.cars.len() { assert l.gap(i) > 0.0 } }
+        for c in s.road.crossings {
+            let a = [car for car in s.road.lanes[c.a].cars if in_the_way(car, c.at_a)].len()
+            let b = [car for car in s.road.lanes[c.b].cars if in_the_way(car, c.at_b)].len()
+            assert a == 0 || b == 0
+        }
+    }
+    [l.passes for l in s.road.lanes]
+}
+
+test "lanes cross where they're drawn crossing, and nowhere else" {
+    assert bend(limit()).crossings.is_empty()
+    let r = ramp(limit())
+    assert r.crossings.len() == 1
+    let c = r.crossings[0]
+    let (a, b) = (r.lanes[0].spot(c.at_a, 0.0), r.lanes[1].spot(c.at_b, 0.0))
+    assert (a.x - b.x).abs() < 0.5 && (a.y - b.y).abs() < 0.5
+    // Each lane of one road crosses both of the other, but not the one beside it.
+    assert four_way(limit()).crossings.len() == 4
+}
+
+test "the ramp waits for gaps, its cars get through, and nobody's hit" {
+    for kmh in [20.0f64, 50.0, 80.0] {
+        let through = ten_minutes("ramp", kmh, .None, false)
+        assert through[0] > 100
+        assert through[1] > 20
+    }
+}
+
+test "a ramp car stops for a stream of traffic" {
+    let s = start(12, Rules {})
+    let slowest = s.road.lanes[1].cars[0].speed
+    let id = s.road.lanes[1].cars[0].id
+    for _i in 0..300 { s.step(); if s.road.lanes[1].find(id) is .Some(i) { slowest = std.f64.min(slowest, s.road.lanes[1].cars[i].speed) } }
+    assert slowest < 2.0
+}
+
+test "at a four-way stop everyone gets a turn, however many come" {
+    for every in [1.0f64, 9.0] {
+        let through = ten_minutes("four-way", 50.0, .Some(every), false)
+        for n in through { assert n > 30 }
+        // Nobody's kept waiting for much longer than anyone else.
+        let sorted = through.clone()
+        sorted.sort()
+        if every == 1.0 { assert sorted[3] - sorted[0] < 5 }
+    }
+}
+
+test "braking a car now and then at a crossing gets nobody hit" {
+    assert ten_minutes("ramp", 50.0, .None, true)[1] > 0
+    assert ten_minutes("four-way", 50.0, .Some(3.0), true)[3] > 0
+}
+
+test "the soonest a car gets somewhere: pulling away, then at the limit" {
+    assert near(soonest(0.0, 10.0, 25.0), 5.0)
+    assert near(soonest(0.0, 10.0, 45.0), 7.0)
+    assert near(soonest(12.0, 10.0, 24.0), 2.0)
+}
+
+test "cars that come unevenly still come as often as they should" {
+    let r = network([lane_along(paths(Spot { x: 0.0, y: 0.0, turn: 0.0 }, [(300.0, 0.0)]), [], limit(), 1.0)], [], 5.0)
+    for _i in 0..20000 { r.step(STEP) }
+    assert r.next_id > 340 && r.next_id < 460
+}
+
+test "after 30 seconds the rings have as many laps as the Scala version's" {
+    for (cars, laps) in [(8u64, 7u64), (16, 10), (22, 7)] {
+        let r = ring_road(400.0, [cars], limit())
+        for _i in 0..300 { r.step(STEP) }
+        assert r.completed() == laps
     }
 }

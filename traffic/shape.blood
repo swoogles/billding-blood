@@ -2,47 +2,96 @@
 /// fits a phone with its cars as big as a ring's.
 namespace traffic
 
-/// How long a street is, how sharply it turns, and how long it runs straight between turns.
-pub const STREET: f64 = 460.0
-pub const BEND: f64 = 25.0
-pub const LEG: f64 = (STREET - 2.0 * std.f64.PI * BEND) / 3.0
-
 /// Where something on the road is, and which way it's going, in radians.
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Spot {
     pub x: f64,
     pub y: f64,
     pub turn: f64,
 }
 
-/// Ends up `far` to the right of where it was.
-fn Spot.beside(p: Spot, far: f64) -> Spot {
+/// `far` to the right of where it was.
+pub fn Spot.beside(p: Spot, far: f64) -> Spot {
     let (sin, cos) = std.f64.sin_cos(p.turn)
     Spot { x: p.x - far * sin, y: p.y + far * cos, turn: p.turn }
 }
 
-/// `far` round a circle about `x`, `y`, from the angle `from`, clockwise or not.
-fn round(x: f64, y: f64, r: f64, from: f64, far: f64, clockwise: bool) -> Spot {
-    let way: f64 = if clockwise { 1.0 } else { -1.0 }
-    let angle = from + way * far / r
-    let (sin, cos) = std.f64.sin_cos(angle)
-    Spot { x: x + r * cos, y: y + r * sin, turn: angle + way * std.f64.HALF_PI }
+/// A stretch of road that bends the same all along: `curve` is how far it turns to the right in each metre, and 0 is straight.
+@derive(Copy, Eq)
+pub struct Path {
+    pub from: Spot,
+    pub length: f64,
+    pub curve: f64,
 }
 
-fn along_street(s: f64) -> Spot {
-    let bend = std.f64.PI * BEND
-    let up = 0.0 - std.f64.HALF_PI
-    if s <= LEG { return Spot { x: s, y: 0.0, turn: 0.0 } }
-    if s <= LEG + bend { return round(LEG, BEND, BEND, up, s - LEG, true) }
-    if s <= 2.0 * LEG + bend { return Spot { x: 2.0 * LEG + bend - s, y: 2.0 * BEND, turn: std.f64.PI } }
-    if s <= 2.0 * (LEG + bend) { return round(0.0, 3.0 * BEND, BEND, up, s - 2.0 * LEG - bend, false) }
-    Spot { x: s - 2.0 * (LEG + bend), y: 4.0 * BEND, turn: 0.0 }
+pub fn Path.at(p: Path, s: f64) -> Spot {
+    let (sin, cos) = std.f64.sin_cos(p.from.turn)
+    if p.curve == 0.0 { return Spot { x: p.from.x + s * cos, y: p.from.y + s * sin, turn: p.from.turn } }
+    let turn = p.from.turn + p.curve * s
+    let (sin_there, cos_there) = std.f64.sin_cos(turn)
+    Spot { x: p.from.x + (sin_there - sin) / p.curve, y: p.from.y - (cos_there - cos) / p.curve, turn }
+}
+
+/// Stretches one after another, each a length and a curve, starting at `from`.
+fn paths(from: Spot, stretches: Vec<(f64, f64)>) -> Vec<Path> {
+    let out: Vec<Path> = []
+    let here = from
+    for (length, curve) in stretches {
+        let p = Path { from: here, length, curve }
+        out.push(p)
+        here = p.at(length)
+    }
+    out
+}
+
+fn long(all: Vec<Path>) -> f64 {
+    let sum: f64 = 0.0
+    for p in all { sum += p.length }
+    sum
+}
+
+/// Once round, starting at the right.
+fn ring(around: f64) -> Vec<Path> {
+    let r = around / std.f64.TAU
+    paths(Spot { x: r, y: 0.0, turn: std.f64.HALF_PI }, [(around / 2.0, 1.0 / r), (around / 2.0, 1.0 / r)])
+}
+
+/// An empty lane once round, for drawing.
+pub fn ring_lane(around: f64) -> Lane { Lane { length: around, cars: [], limit: 1.0, paths: ring(around) } }
+
+/// There, back, and there again.
+fn street_paths() -> Vec<Path> {
+    let bend = 25.0
+    let round = std.f64.PI * bend
+    let leg = (460.0 - 2.0 * round) / 3.0
+    paths(Spot { x: 0.0, y: 0.0, turn: 0.0 }, [(leg, 0.0), (round, 1.0 / bend), (leg, 0.0), (round, -1.0 / bend), (leg, 0.0)])
 }
 
 pub fn Lane.radius(l: Lane) -> f64 { l.length / std.f64.TAU }
 
 /// The place `s` along a lane, `inwards` metres to the right of its middle.
 pub fn Lane.spot(l: Lane, s: f64, inwards: f64) -> Spot {
-    let middle = if l.open { along_street(s) } else { round(0.0, 0.0, l.radius(), 0.0, s, true) }
-    middle.beside(inwards)
+    let left = l.at(s)
+    for i in 0..l.paths.len() {
+        let p = l.paths[i]
+        // Past its end, a road goes on as it was.
+        if left <= p.length || i + 1 == l.paths.len() { return p.at(left).beside(inwards) }
+        left -= p.length
+    }
+    Spot { x: 0.0, y: 0.0, turn: 0.0 }
+}
+
+/// The corners of a box around the middles of all the lanes.
+pub fn Road.extent(r: Road) -> (f64, f64, f64, f64) {
+    let (left, top, right, bottom) = (std.f64.INFINITY, std.f64.INFINITY, 0.0 - std.f64.INFINITY, 0.0 - std.f64.INFINITY)
+    for l in r.lanes {
+        for i in 0..=100 {
+            let p = l.spot(l.length * i.to_f64() / 100.0, 0.0)
+            left = std.f64.min(left, p.x)
+            top = std.f64.min(top, p.y)
+            right = std.f64.max(right, p.x)
+            bottom = std.f64.max(bottom, p.y)
+        }
+    }
+    (left, top, right, bottom)
 }

@@ -69,10 +69,42 @@ run(async person => {
   check('says so', /street/.test(await p.getAttribute('canvas.drawing', 'aria-label')))
   check('no lanes to change to', !(await tree(p)).includes('Force a change'))
   check('as often as the scene has it', await said(p, 'A car every') === '3.0 s')
-  await turn(p, 'A car every', 1.2)
-  await until('more often', async () => await said(p, 'A car every') === '1.2 s')
+  await turn(p, 'A car every', 1.5)
+  await until('more often', async () => await said(p, 'A car every') === '1.5 s')
   await until('they brake', async () => await dots(p, RED) > 100)
   await shot(p, 'traffic-street')
+
+  // Roads that cross, each drawn, and giving way.
+  for (const [name, shown] of [['A broad bend', 'traffic-bend'], ['Four-way stop', 'traffic-four'], ['Ramp on to a road', 'traffic-ramp']]) {
+    await tap(p, 'Scenes')
+    await p.click(`#form >> text=${name}`)
+    await until(name, has(p, name, 'got through'))
+    check(`${name}: no lanes to change to`, !(await tree(p)).includes('Force a change'))
+    await until(`${name}: and goes`, async () => { const a = await picture(p); await nap(50); return a !== await picture(p) })
+    await nap(1500)
+    await shot(p, shown)
+  }
+
+  // Looking closer: two fingers, one to move it, and back to all of it.
+  await tap(p, 'Pause')
+  await until('stopped', has(p, 'Go'))
+  const far = await picture(p)
+  const drag = (...moves) => p.evaluate(moves => {
+    const c = document.querySelector('canvas.drawing'), r = c.getBoundingClientRect()
+    c.setPointerCapture = () => {}
+    for (const [type, pointerId, x, y] of moves) c.dispatchEvent(new PointerEvent(type, { pointerId, clientX: r.left + x, clientY: r.top + y, bubbles: true }))
+  }, moves)
+  await drag(['pointerdown', 1, 100, 60], ['pointermove', 1, 180, 60], ['pointerup', 1, 180, 60])
+  check('one finger leaves all of it alone', far === await picture(p))
+  await drag(['pointerdown', 1, 180, 80], ['pointerdown', 2, 220, 80], ['pointermove', 1, 100, 80], ['pointermove', 2, 300, 80], ['pointerup', 1, 100, 80], ['pointerup', 2, 300, 80])
+  const near = await picture(p)
+  check('two fingers look closer', near !== far)
+  await shot(p, 'traffic-close')
+  await drag(['pointerdown', 1, 200, 80], ['pointermove', 1, 120, 80], ['pointerup', 1, 120, 80])
+  check('then one moves it', near !== await picture(p))
+  await p.click('text=Show all')
+  check('and all of it is back', far === await picture(p))
+  check('with nothing left to press', await p.isHidden('.whole'))
 
   await tap(p, 'Scenes')
   await p.click('#form >> text=2 lanes, standing waves')

@@ -1,0 +1,207 @@
+/// Lanes that cross, and who goes first where they do.
+namespace traffic
+
+/// How far along each of two lanes they cross.
+@derive(Copy, Eq)
+pub struct Crossing {
+    pub a: u64,
+    pub b: u64,
+    pub at_a: f64,
+    pub at_b: f64,
+}
+
+/// A line across a lane, where drivers let others go first.
+@derive(Copy, Eq)
+pub struct Line {
+    pub at: f64,
+    /// Everyone stops here, and goes in the order they came. Otherwise they only wait for a gap.
+    pub stop: bool,
+}
+
+/// How a driver is getting on with the [[Line]] ahead.
+@derive(Copy, Eq)
+pub enum Turn {
+    Approaching,
+    /// At the line, for so many seconds.
+    Waiting(f64),
+    /// It's theirs, until they're across.
+    Going,
+}
+
+/// Metres between the middle of a crossing and where a car there is in nobody's way.
+const EDGE: f64 = 4.0
+/// Seconds a driver leaves between crossing and anyone else doing it.
+const MARGIN: f64 = 1.0
+/// How near its line a car is when its driver looks for a gap.
+const LOOKING: f64 = 25.0
+/// How far short of the line cars stop.
+const SHORT: f64 = 1.0
+/// The seconds everyone stops for at least.
+const PAUSE: f64 = 0.5
+/// The seconds someone waits for a gap before those with right of way let them in.
+const COURTESY: f64 = 12.0
+const EVERY_SO_FAR: f64 = 0.5
+
+/// Where the middles of lanes cross. Two lanes do it once at most.
+fn crossings(lanes: Vec<Lane>) -> Vec<Crossing> {
+    let dots = [[l.spot(i.to_f64() * EVERY_SO_FAR, 0.0) for i in 0..(l.length / EVERY_SO_FAR).to_u64()] for l in lanes]
+    let out: Vec<Crossing> = []
+    for a in 0..lanes.len() {
+        for b in a + 1..lanes.len() {
+            let least = EVERY_SO_FAR * EVERY_SO_FAR
+            let best: Option<(u64, u64)> = .None
+            for i in 0..dots[a].len() {
+                let p = dots[a][i]
+                for j in 0..dots[b].len() {
+                    let q = dots[b][j]
+                    let far = (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y)
+                    if far < least { least = far; best = .Some((i, j)) }
+                }
+            }
+            if best is .Some((i, j)) { out.push(Crossing { a, b, at_a: i.to_f64() * EVERY_SO_FAR, at_b: j.to_f64() * EVERY_SO_FAR }) }
+        }
+    }
+    out
+}
+
+/// Another lane that crosses this one, and how far along each it does.
+@derive(Copy)
+struct Meeting { other: u64, mine: f64, theirs: f64 }
+
+fn Road.meetings(r: Road, lane: u64) -> Vec<Meeting> {
+    let out: Vec<Meeting> = []
+    for c in r.crossings {
+        if c.a == lane { out.push(Meeting { other: c.b, mine: c.at_a, theirs: c.at_b }) }
+        if c.b == lane { out.push(Meeting { other: c.a, mine: c.at_b, theirs: c.at_a }) }
+    }
+    out
+}
+
+/// The fewest seconds in which a car at `speed` gets `far`.
+pub fn soonest(speed: f64, limit: f64, far: f64) -> f64 {
+    if far <= 0.0 { return 0.0 }
+    if speed >= limit { return far / speed }
+    let gaining = (limit - speed) / PULL
+    let by_then = (speed + limit) / 2.0 * gaining
+    if far <= by_then { (std.f64.sqrt(speed * speed + 2.0 * PULL * far) - speed) / PULL } else { gaining + (far - by_then) / limit }
+}
+
+/// How far a car's front is from coming into the way at a crossing, and from its back being out of it.
+fn Car.until(c: Car, crossing: f64) -> (f64, f64) { (crossing - EDGE - c.s, crossing + EDGE + CAR_LENGTH - c.s) }
+
+/// Whether a car can cross with a second to spare before and after everyone on the lanes it crosses.
+fn Road.gap_for(r: Road, lane: u64, c: Car) -> bool {
+    let limit = r.lanes[lane].limit
+    for m in r.meetings(lane) {
+        let (near, far) = c.until(m.mine)
+        for o in r.lanes[m.other].cars {
+            let (their_near, their_far) = o.until(m.theirs)
+            // One who's stopping for us, or is past, is no trouble.
+            if their_far <= 0.0 || o.stop < std.f64.INFINITY && their_near > 0.0 { continue }
+            let before = their_far / std.f64.max(o.speed, 0.1) + MARGIN < soonest(c.speed, limit, near)
+            let after = their_near / std.f64.max(limit, o.speed) > soonest(c.speed, limit, far) + MARGIN
+            if !before && !after { return false }
+        }
+    }
+    true
+}
+
+/// Whether nobody's crossing in front of a lane where everyone stops.
+fn Road.quiet(r: Road, lane: u64) -> bool {
+    for m in r.meetings(lane) { for o in r.lanes[m.other].cars { if o.way == .Going && o.until(m.theirs).1 > 0.0 { return false } } }
+    true
+}
+
+/// Whether anyone on a lane this one crosses has waited longer than `waited`.
+fn Road.after_you(r: Road, lane: u64, waited: f64) -> bool {
+    for m in r.meetings(lane) {
+        for o in r.lanes[m.other].cars { if o.way is .Waiting(longer) { if longer > waited || longer == waited && m.other < lane { return true } } }
+    }
+    false
+}
+
+/// The first car waiting at a lane's line that has stopped for long enough and has somewhere to go, and how long it's been there.
+fn Road.next_up(r: Road, lane: u64) -> Option<(u64, f64)> {
+    let .Some(line) = r.lanes[lane].line else { return .None }
+    if !line.stop { return .None }
+    for i in 0..r.lanes[lane].cars.len() {
+        if r.lanes[lane].cars[i].way == .Going { continue }
+        if r.lanes[lane].cars[i].way is .Waiting(t) { if t >= PAUSE && r.room_beyond(lane, i) { return .Some((i, t)) } }
+        return .None
+    }
+    .None
+}
+
+/// Has whoever's turn it is where everyone stops go, and with them anyone who won't be in their way.
+fn Road.take_turns(mut r: Road) {
+    let begun = false
+    for lane in 0..r.lanes.len() {
+        if r.next_up(lane) is .Some((i, waited)) {
+            if r.quiet(lane) && !r.after_you(lane, waited) { r.lanes[lane].cars[i].way = .Going; begun = true }
+        }
+    }
+    if !begun { return }
+    for lane in 0..r.lanes.len() {
+        if r.next_up(lane) is .Some((i, _)) { if r.quiet(lane) { r.lanes[lane].cars[i].way = .Going } }
+    }
+}
+
+/// Whether there's room for one more car beyond everything the lane crosses.
+fn Road.room_beyond(r: Road, lane: u64, i: u64) -> bool {
+    let .Some(ahead) = r.lanes[lane].leader(i) else { return true }
+    for m in r.meetings(lane) { if ahead.s - CAR_LENGTH < m.mine + EDGE + CAR_LENGTH + SHORT { return false } }
+    true
+}
+
+/// Decides who may cross, and where everyone else has to stop.
+fn Road.give_way(mut r: Road, dt: f64) {
+    if r.crossings.is_empty() { return }
+    for lane in 0..r.lanes.len() {
+        // Only the first car that's still before the line looks for a gap.
+        let first = true
+        for i in 0..r.lanes[lane].cars.len() {
+            let c = r.lanes[lane].cars[i]
+            c.stop = r.blocked(lane, c)
+            if r.lanes[lane].line is .Some(line) {
+                let far = line.at - c.s
+                c.way = match c.way {
+                    .Going => .Going,
+                    .Waiting(t) => .Waiting(t + dt),
+                    .Approaching => if far < 0.0 { .Going } else if c.speed < 0.3 && far < SHORT * 3.0 { .Waiting(0.0) } else { .Approaching },
+                }
+                if c.way != .Going {
+                    if first && !line.stop && far < LOOKING && r.gap_for(lane, c) && r.room_beyond(lane, i) { c.way = .Going }
+                    first = false
+                }
+            }
+            r.lanes[lane].cars[i] = c
+        }
+    }
+    r.take_turns()
+    for l in mut r.lanes {
+        let .Some(line) = l.line else { continue }
+        for c in mut l.cars { if c.way != .Going { c.stop = line.at - SHORT + STANDING_GAP } }
+    }
+}
+
+/// Where a car has to stop to let another cross in front of it, though it needn't give way: someone was held up on the
+/// crossing, or has waited long enough to be let in by whoever can stop without trouble.
+fn Road.blocked(r: Road, lane: u64, c: Car) -> f64 {
+    let least = std.f64.INFINITY
+    for m in r.meetings(lane) {
+        let (near, _) = c.until(m.mine)
+        if near <= 0.0 { continue }
+        let easily = near > c.speed * c.speed / (2.0 * BRAKE) + SHORT
+        for o in r.lanes[m.other].cars {
+            let (_, their_far) = o.until(m.theirs)
+            if their_far <= 0.0 { continue }
+            let stop = match o.way {
+                .Going => soonest(o.speed, r.lanes[m.other].limit, their_far) > soonest(c.speed, r.lanes[lane].limit, near),
+                .Waiting(t) => r.lanes[lane].line is .None && t > COURTESY && easily,
+                .Approaching => false,
+            }
+            if stop { least = std.f64.min(least, m.mine - EDGE) }
+        }
+    }
+    least
+}

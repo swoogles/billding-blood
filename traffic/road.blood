@@ -26,9 +26,12 @@ pub struct Road {
     pub whimsy: f64 = 0.0,
     pub seed: u64 = FIRST_SEED,
     pub next_id: u64 = 0,
-    /// The seconds between cars arriving at the start of an open road, and until the next one.
+    /// The seconds between cars arriving at the start of its first lane, if that's open. If they come unevenly, that's on average.
     pub every: f64 = std.f64.INFINITY,
-    pub due: f64 = std.f64.INFINITY,
+    pub uneven: bool = false,
+    /// Its lanes go their own ways and cross, so nobody changes between them.
+    pub apart: bool = false,
+    pub crossings: Vec<Crossing> = [],
 }
 
 const FIRST_SEED: u64 = 0x5DEECE66D
@@ -50,24 +53,41 @@ pub fn ring_road(around: f64, cars: Vec<u64>, limit: f64) -> Road {
 }
 
 /// An open road, with a car arriving `every` so many seconds. `cars` are where its first ones are, the furthest on first, and their speeds.
-pub fn open_road(length: f64, cars: Vec<(f64, f64)>, limit: f64, every: f64) -> Road {
-    let lane = Lane { length, open: true, cars: [], limit }
+pub fn open_road(move along: Vec<Path>, cars: Vec<(f64, f64)>, limit: f64, every: f64) -> Road {
+    let lane = Lane { length: long(along), open: true, paths: move along, cars: [], limit, due: every }
     for (s, speed) in cars { lane.cars.push(Car { id: lane.cars.len(), s, speed }) }
     let next_id = lane.cars.len()
-    Road { lanes: [move lane], next_id, every, due: every }
+    Road { lanes: [move lane], next_id, every }
 }
 
 /// Changes how often cars arrive. One that was further off than that comes sooner.
-pub fn Road.set_arrivals(mut r: Road, every: f64) { r.every = every; r.due = std.f64.min(r.due, every) }
+pub fn Road.set_arrivals(mut r: Road, every: f64) {
+    if every == r.every { return }
+    r.every = every
+    for l in mut r.lanes { l.due = std.f64.min(l.due, every / l.share) }
+}
+
+/// The seconds from one arrival on a lane to the next.
+fn Road.wait(mut r: Road, lane: u64) -> f64 {
+    let usual = r.every / r.lanes[lane].share
+    if !r.uneven { return usual }
+    r.seed = stirred(r.seed)
+    0.0 - usual * std.f64.ln(1.0 - unit(r.seed))
+}
 
 fn Road.arrivals(mut r: Road, dt: f64) {
-    r.due -= dt
-    if r.due > 0.0 { return }
-    let came = false
-    for i in 0..r.lanes.len() { if r.lanes[i].open && r.lanes[i].arrive(r.next_id) { r.next_id += 1; came = true } }
-    // One waits for room. Any that would have come meanwhile went another way.
-    if came { r.due = std.f64.max(0.0, r.due + r.every) }
+    for i in 0..r.lanes.len() {
+        if !r.lanes[i].open { continue }
+        r.lanes[i].due -= dt
+        if r.lanes[i].due > 0.0 || !r.lanes[i].arrive(r.next_id) { continue }
+        r.next_id += 1
+        // One waits for room. Any that would have come meanwhile went another way.
+        r.lanes[i].due = std.f64.max(0.0, r.lanes[i].due + r.wait(i))
+    }
 }
+
+/// Whether there's another lane to change to.
+pub fn Road.has_choice(r: Road) -> bool { r.lanes.len() > 1 && !r.apart }
 
 pub fn Road.count(r: Road) -> u64 {
     let n: u64 = 0
@@ -135,6 +155,7 @@ pub fn Road.brake_one(mut r: Road) {
 
 fn Road.beside(r: Road, lane: u64) -> Vec<u64> {
     let out: Vec<u64> = []
+    if r.apart { return out }
     if lane > 0 { out.push(lane - 1) }
     if lane + 1 < r.lanes.len() { out.push(lane + 1) }
     out
@@ -305,7 +326,8 @@ fn Road.have_whims(mut r: Road, dt: f64) {
 /// Lane changes, then every car moves on by `dt`.
 pub fn Road.step(mut r: Road, dt: f64) {
     r.arrivals(dt)
-    if r.lanes.len() > 1 {
+    r.give_way(dt)
+    if r.has_choice() {
         for p in r.plans(true) { r.act(p) }
         for p in r.plans(false) {
             if r.signalling <= 0.0 { r.act(p) } else if r.lanes[p.from].find(p.id) is .Some(i) { r.lanes[p.from].cars[i].intent = .Some(Intent { to: p.to }) }

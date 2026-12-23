@@ -13,6 +13,9 @@ pub enum Start {
     Ring(Vec<u64>),
     /// Where cars are on a street, the furthest on first, and their speeds in km/h, and the seconds between more arriving.
     Street { cars: Vec<(f64, f64)>, every: f64 },
+    Bend,
+    Ramp,
+    FourWay,
 }
 
 /// Cars standing bumper to bumper, as close as they'd stop: where each queue's first one is, and how many it has.
@@ -35,6 +38,9 @@ pub fn scenes() -> Vec<Scene> {
         Scene { id: "street-one", name: "Street, just two cars", start: .Street { cars: [(160.0, 0.0), (60.0, 60.0)], every: 12.0 } },
         Scene { id: "street-queue", name: "Street, queue sets off", start: .Street { cars: queues([(125.0, 8)]), every: 10.0 } },
         Scene { id: "street-queues", name: "Street, two queues", start: .Street { cars: queues([(260.0, 8), (125.0, 7)]), every: 4.0 } },
+        Scene { id: "bend", name: "A broad bend", start: .Bend },
+        Scene { id: "ramp", name: "Ramp on to a road", start: .Ramp },
+        Scene { id: "four-way", name: "Four-way stop", start: .FourWay },
     ]
 }
 
@@ -68,9 +74,12 @@ pub struct Sim {
 pub fn start(i: u64, rules: Rules) -> Sim {
     let road = match scenes()[i].start {
         .Ring(cars) => ring_road(400.0, cars, from_kmh(45.0)),
-        .Street { cars, every } => open_road(STREET, [(s, from_kmh(speed)) for (s, speed) in cars], from_kmh(rules.limit), every),
+        .Street { cars, every } => open_road(street_paths(), [(s, from_kmh(speed)) for (s, speed) in cars], from_kmh(rules.limit), every),
+        .Bend => bend(from_kmh(rules.limit)),
+        .Ramp => ramp(from_kmh(rules.limit)),
+        .FourWay => four_way(from_kmh(rules.limit)),
     }
-    if road.lanes.len() > 1 { road.crossing = 2.0; road.signalling = 1.2 }
+    if road.has_choice() { road.crossing = 2.0; road.signalling = 1.2 }
     Sim { road: move road, rules: Rules { density: .None, every: .None, ..rules } }
 }
 
