@@ -8,6 +8,7 @@ run(async person => {
     'Run via PGHOST=127.0.0.1 node e2e/all.cjs positions')
   const path = '/api/dance/stage/uprising'
   const seed = structuredClone(blocking)
+  sheet.cues.push({ id: 'encore', name: 'Encore', at: 16 })
   seed.sections.first.subs[0].extra = 'Scala extension'
   sql(`INSERT INTO dance.stage_blocking (piece,body,updated_by) VALUES ('uprising','${JSON.stringify(seed)}','test');
        INSERT INTO dance.cue_sheets (piece,body,updated_by) VALUES ('uprising','${JSON.stringify(sheet)}','test');
@@ -29,6 +30,20 @@ run(async person => {
   }
   const base = await read()
   const first = edit(base, 'first', 4, 4)
+  const create = { ...first, cueTime: 16, movement: { cue: 'encore', at: 0, steps: [],
+    created: { counts: 4, subs: [], spots: base.sections.first.spots } } }
+  const partial = structuredClone(create)
+  delete partial.movement.created.spots['7']
+  assert.equal(await write(admin, partial), 400)
+  assert.equal(await write(admin, create), 204)
+  assert.equal(await write(admin, create), 204)
+  const competing = structuredClone(create)
+  competing.movement.created.spots['7'] = [4, 0]
+  assert.equal(await write(admin, competing), 409)
+  sql(`UPDATE dance.stage_blocking SET body=jsonb_set(body,'{sections,encore,extra}','true') WHERE piece='uprising'`)
+  create.movement.removing = true
+  assert.equal(await write(admin, create), 409)
+  assert.equal(sql("SELECT body#>>'{sections,encore,extra}' FROM dance.stage_blocking WHERE piece='uprising'"), 'true')
   const last = edit(base, 'last', 0, 3, 'lee@example.com')
   assert.equal(await write(guest, { ...first, owner: 'viewer@example.com' }), 403)
   assert.equal(await write(lee, first), 403)

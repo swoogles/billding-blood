@@ -41,7 +41,8 @@ export function closeStage() { document.querySelector('#formations')?.close() }
 
 export function stage({ body }, recover) {
   const model = JSON.parse(body)
-  const { title, people, forms, chapters, times } = model
+  const { title, people, times } = model
+  let { forms, chapters } = model
   let index = model.index
   const panel = document.createElement('dialog')
   panel.id = 'formations'
@@ -91,17 +92,21 @@ export function stage({ body }, recover) {
   moves.hidden = !model.editing
   function enable() {
     close.disabled = saving
-    copy.disabled = locked || saving || !showing || forms.length < 2
+    copy.disabled = locked || saving || (showing && forms.length < 2)
+    copy.textContent = showing ? 'Copy…' : 'Start section…'
     for (const b of [left, up, down, right]) b.disabled = locked || saving || !showing || !selected.size
     swap.disabled = left.disabled || selected.size !== 2
     undo.disabled = locked || saving || !model.undo
     redo.disabled = locked || saving || !model.redo
   }
-  function edit(action, x = 0, y = 0) {
-    if (locked || saving) return
+  function savingLocally() {
     saving = true
     enable()
     find('header small').textContent = 'Saving locally…'
+  }
+  function edit(action, x = 0, y = 0) {
+    if (locked || saving) return
+    savingLocally()
     pick(action, { index, x, y })
   }
   panel.oncancel = e => { if (saving) e.preventDefault() }
@@ -280,8 +285,7 @@ export function stage({ body }, recover) {
       hold(false)
       show(chapter, part)
       if (locked) return
-      saving = true
-      enable()
+      savingLocally()
       pick(action, { ...step, index, feel })
     },
     cancel() { hold(false); show(chapter, part) }
@@ -312,30 +316,35 @@ export function stage({ body }, recover) {
     box.className = 'copy-positions'
     box.innerHTML = `<h2>Copy positions</h2><p></p><form method="dialog"><button value="">Cancel</button></form>`
     const form = box.querySelector('form')
-    const whom = selected.size ? `${selected.size} selected` : 'Everyone'
-    box.querySelector('p').textContent = `${whom} · into ${chapters[chapter].name}, count ${chapters[chapter].starts[part]}`
-    for (const [action, i] of [['previous', index-1], ['next', index+1]]) {
+    const creating = !showing
+    const whom = !creating && selected.size ? `${selected.size} selected` : 'Everyone'
+    box.querySelector('p').textContent = `${whom} · into ${chapters[chapter].name}, count ${chapters[chapter].starts[part] ?? 0}`
+    for (const [action, i] of [['previous', index-1], ['next', creating ? index : index+1]]) {
       if (!forms[i]) continue
       const source = chapters.find(c => i >= c.first && i < c.first+c.starts.length)
       const button = document.createElement('button')
       button.value = action
-      button.append(preview(i, selected.size > 0), `Copy ${action} · ${source.name}, count ${source.starts[i-source.first]}`)
+      button.append(preview(i, !creating && selected.size > 0), `Copy ${action} · ${source.name}, count ${source.starts[i-source.first]}`)
       form.lastElementChild.before(button)
     }
     document.body.append(box)
     box.onclose = () => {
       box.remove()
-      if (box.returnValue && panel.open) edit(box.returnValue)
+      if (!box.returnValue || !panel.open || locked || saving) return
+      if (!creating) return edit(box.returnValue)
+      savingLocally()
+      pick('create', { value: chapters[chapter].id, index: box.returnValue === 'previous' ? index-1 : index })
     }
     box.showModal()
   }
   let chapter = -1, part = 0
   const sections = filmstrip(find('aside [role=group]'), c => show(c, 0))
   const parts = filmstrip(find('aside div:last-child'), j => show(chapter, j))
-  sections.set(chapters.map(({ name, first, starts }, c) => ({
+  const refreshSections = () => sections.set(chapters.map(({ name, first, starts }, c) => ({
     title: name, caption: `${times[c]} · ${starts.length || 'Empty'}`,
     preview: starts.length ? preview(first) : null
   })))
+  refreshSections()
   function show(c, j) {
     const current = chapters[c]
     if (!current) return
@@ -356,6 +365,7 @@ export function stage({ body }, recover) {
     find('nav small').textContent = starts.length ? `${index+1} of ${forms.length}` : 'No formation yet'
     for (const dot of dots) dot.style.display = starts.length ? '' : 'none'
     showing = starts.length ? forms[index] : null
+    pad.hidden = !model.editing || !showing
     updateTag()
     enable()
     if (!starts.length) { map.setAttribute('aria-label', `${name}: empty stage`); return }
@@ -367,11 +377,19 @@ export function stage({ body }, recover) {
       dots[n].setAttribute('transform', `translate(${x} ${y})`)
     })
   }
-  panel.committed = (i, form, history) => {
-    forms[i] = form
+  panel.committed = (i, sheet, history, movement) => {
     model.undo = !!history.past.length
     model.redo = !!history.future.length
     saving = false
+    if (movement.created) {
+      forms = sheet.plan.formations
+      chapters = sheet.chapters
+      chapter = -1
+      refreshSections()
+      show(chapters.findIndex(c => c.id === movement.cue), 0)
+      return
+    }
+    forms[i] = sheet.plan.formations[i]
     const c = chapters.findIndex(s => i >= s.first && i < s.first+s.starts.length)
     const j = i - chapters[c].first
     show(c, j)

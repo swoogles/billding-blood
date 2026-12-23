@@ -94,6 +94,7 @@ fn Model.stage_pick(mut m: Model, raw: str) {
         return
     }
     if m.dance.stage_forms.is_empty() { return }
+    if p.action == "create" { m.change_positions(p); return }
     if p.action == "start" { m.dance.glide = kit.Glide {}; return }
     if p.action == "pair" || p.action == "twist" || p.action == "finishTwist" {
         if p.action == "pair" { m.dance.twist = kit.Twist.start(p.x, p.y) }
@@ -195,6 +196,12 @@ priv fn Model.change_positions(mut m: Model, p: Pick) {
     let replay = p.action == "undo" || p.action == "redo"
     let redo = p.action == "redo"
     let previous: Option<dance.Movement> = if replay { work.history.next(redo) } else { .None }
+    if p.action == "create" || (previous is .Some(prior) && prior.created.is_some()) {
+        if !m.change_section(p, previous, work, b) {
+            m.page.ask(kit.Request { op: "stageNote", body: "Cannot change this section. Reopen to review it." })
+        }
+        return
+    }
     for chapter in work.sheet.chapters {
         for part in 0..chapter.starts.len() {
             let index = chapter.first + part
@@ -235,4 +242,55 @@ priv fn Model.change_positions(mut m: Model, p: Pick) {
         }
     }
     m.page.ask(kit.Request { op: "stageNote", body: "This formation changed. Reopen to review it." })
+}
+
+/// Rebuild the timeline from cue IDs after inserting or undoing a chapter.
+/// Empty chapters can share the same display index, so never address one by index.
+priv fn Model.change_section(mut m: Model, p: Pick, previous: Option<dance.Movement>, original: WorkingStage, base: dance.Blocking) -> bool {
+    let work = original.clone()
+    let b = base.clone()
+    let .Some(timing) = original.sheet.timing else { return false }
+    let cue = if previous is .Some(old) { old.cue.clone() } else { p.value.clone() }
+    for chapter in original.sheet.chapters {
+        if chapter.id != cue { continue }
+        let movement = if previous is .Some(old) { old.clone() } else {
+            if !chapter.starts.is_empty() || (p.index != chapter.first && p.index + 1 != chapter.first) { return false }
+            let .Some(form) = m.dance.stage_forms.get_view(p.index) else { return false }
+            let counts: i64 = 4
+            for source in work.sheet.chapters {
+                if p.index < source.first || p.index >= source.first + source.starts.len() { continue }
+                let .Some(s) = b.sections.get_view(source.id) else { return false }
+                let at = source.starts[p.index - source.first]
+                counts = s.counts
+                for i in 0..s.subs.len() { if s.subs[i].at == at { counts = s.subs[i].counts } }
+            }
+            let section = dance.SectionSpots { spots: form.dancers.clone(), counts }
+            dance.Movement { cue: cue.clone(), at: 0, steps: [], created: .Some(section) }
+        }
+        let .Some(section) = movement.created.clone() else { return false }
+        if movement.removing {
+            let .Some(current) = b.sections.remove(cue) else { return false }
+            if current.counts != section.counts || !current.subs.is_empty() || current.spots.len() != section.spots.len() { return false }
+            for id in section.spots.keys_view() {
+                if std.json.encode(current.spots.lookup(id)) != std.json.encode(section.spots.lookup(id)) { return false }
+            }
+        } else {
+            if b.sections.contains(cue) || b.sections.len() >= 200 { return false }
+            let _ = b.sections.insert(cue.clone(), section.clone())
+        }
+        let change = dance.PositionChange { owner: work.sheet.owner.clone(), cueTime: chapter.at, stage: b.stage, teams: b.teams.clone(), expected: section, movement }
+        if !change.valid_creation() { return false }
+        let chapters: Vec<dance.Chapter> = []
+        let .Some(plan) = b.plan(timing, mut chapters) else { return false }
+        if previous.is_some() { work.history.advance(p.action == "redo") } else { work.history.record(change.movement) }
+        let index = chapter.first
+        m.dance.stage_forms = plan.formations.clone()
+        work.sheet.plan = .Some(plan)
+        work.sheet.blocking = .Some(b)
+        work.sheet.chapters = chapters
+        m.page.ask(kit.Request { op: "stageChange", body: std.json.encode(StageCommit { document: work.clone(), change, index }) })
+        m.dance.working = .Some(work)
+        return true
+    }
+    false
 }

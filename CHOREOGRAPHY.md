@@ -24,6 +24,10 @@ Direct runs default to 8090. Scala reference uses 8186.
 
 ### Release log
 
+- 2026-12-23 Adjacent copy `cf4593e`, Fly v48 `01MAJB5W2PSE3Q5F2QKXDYA8PN`.
+  Health and twelve assets verified. Concurrent video changes through `9a9cb2c`
+  integrated before empty-section work.
+
 - 2026-12-23 Turn and pinch `454e5e9`, Fly v47 `01MAJB042M3P65EQQXFKZXEJK0`.
   Fly and HTTP healthy, twelve matching assets. 225 Blood tests passed.
 
@@ -173,6 +177,12 @@ Continue without routine approval. Keep production usable between releases.
   - [x] Copy positions from adjacent playable formations into an existing part,
     skipping empty cues and crossing sections. Preview selected-only or everyone;
     same conditional position save and Undo, no timing changes.
+  - [x] Start an empty cue from the previous or next playable pose and its
+    transition count. Requires existing playable blocking. Undo compares raw
+    JSON to preserve extensions and refuses to erase the last playable cue.
+    227 Blood tests, check, scoped lint, both builds; Chromium and WebKit
+    stage_edit, positions, stage and dance_music passed including offline
+    creation, reload, reconnect, Undo/Redo, conflicting insert and safe refusal.
 - [ ] **6 Timing and preview**: implement clock, timing and scrub checklist below.
   Preview immediately against music from the current rehearsal position.
 - [ ] **7 Offline and history**: finish queues, recovery and history below. Prove

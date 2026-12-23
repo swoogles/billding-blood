@@ -75,7 +75,7 @@ async function stageChange({ body }) {
       request: { path: panel.path + '/positions', body: JSON.stringify(change) }
     })
     panel.version = row.version
-    panel.committed(index, document.sheet.plan.formations[index], document.history)
+    panel.committed(index, document.sheet, document.history, change.movement)
   } catch {
     panel.failed('Not saved. Reopen to check your draft and device storage.')
   }

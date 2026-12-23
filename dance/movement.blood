@@ -17,6 +17,26 @@ pub struct Movement {
     pub cue: str,
     pub at: i64,
     pub steps: Vec<Step>,
+    pub created: Option<SectionSpots> = .None,
+    pub removing: bool = false,
+}
+
+/// A new section starts with one complete pose. Never accept a partial roster.
+pub fn PositionChange.valid_creation(c: PositionChange) -> bool {
+    let .Some(s) = c.movement.created else { return false }
+    if c.movement.at != 0 || !c.movement.steps.is_empty() || !s.subs.is_empty() { return false }
+    if s.counts < 1 || s.counts > 64 { return false }
+    if s.spots.is_empty() || s.spots.len() > 60 { return false }
+    let seen = Set.new<str>()
+    for group in c.teams.keys_view() {
+        let .Some(ids) = c.teams.lookup(group) else { return false }
+        for number in ids {
+            let id = "$number"
+            let .Some(p) = position(s.spots, id) else { return false }
+            if !c.stage.includes(p) || !seen.insert(id.clone()) { return false }
+        }
+    }
+    seen.len() == s.spots.len()
 }
 
 /// Compare one section and its roster. Names and other sections are independent.
@@ -52,7 +72,7 @@ pub fn PositionChange.result(c: PositionChange) -> Option<SectionSpots> {
 pub fn Movement.inverse(m: Movement) -> Movement {
     let steps: Vec<Step> = []
     for s in m.steps { steps.push(Step { id: s.id.clone(), before: s.after, after: s.before }) }
-    Movement { cue: m.cue.clone(), at: m.at, steps }
+    Movement { cue: m.cue.clone(), at: m.at, steps, created: m.created.clone(), removing: m.created.is_some() && !m.removing }
 }
 
 pub fn StageSize.includes(stage: StageSize, p: Spot) -> bool {
@@ -170,7 +190,7 @@ pub struct MovementHistory {
 }
 
 pub fn MovementHistory.record(mut h: MovementHistory, m: Movement) {
-    if m.steps.is_empty() { return }
+    if m.steps.is_empty() && m.created.is_none() { return }
     h.past.push(m.clone())
     h.future.clear()
 }

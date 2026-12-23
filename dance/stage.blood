@@ -101,6 +101,7 @@ pub struct StageSheet {
     pub plan: Option<StagePlan> = .None,
     pub canEdit: bool = false,
     pub positions: bool = false,
+    pub timing: Option<CueSheet> = .None,
     pub blocking: Option<Blocking> = .None,
     /// Derived from the same cue snapshot as plan. Never stored in Scala JSON.
     pub chapters: Vec<Chapter> = [],

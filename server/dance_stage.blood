@@ -19,6 +19,7 @@ fn stage_sheet(piece: str, can_edit: bool) -> dance.StageSheet needs { Db, std.s
         let sheet = if opt_at(row, 1) is .Some(cues) { sheet_in(cues)? } else { dance.first_sheet(piece) }
         out.plan = b.plan(sheet, mut out.chapters)
         out.positions = can_edit && out.plan.is_some()
+        if out.positions { out.timing = .Some(sheet) }
         out.blocking = .Some(b)
     }
     if out.plan.is_none() && opt_at(row, 2) is .Some(raw) {
@@ -38,7 +39,7 @@ priv fn stage_conflict() -> Refusal {
 fn save_positions(piece: str, me: str, c: dance.PositionChange) needs { Db } fails { DbFailed, Refusal } {
     let cue = c.movement.cue
     if cue.is_empty() || cue.len() > 64 { fail asks("Invalid cue.") }
-    let .Some(after) = c.result() else { fail asks("Check the dancers and the stage boundaries.") }
+    if c.movement.created.is_some() && !c.valid_creation() { fail asks("Check the roster and starting positions.") }
     all_or_nothing("stage-positions", || {
         let music = Db.query("stage-timing", "SELECT body::text FROM dance.cue_sheets WHERE piece = $$1 FOR SHARE", [t(piece)])?
         let .Some(body) = first_of(music) else { fail stage_conflict() }
@@ -57,6 +58,36 @@ fn save_positions(piece: str, me: str, c: dance.PositionChange) needs { Db } fai
         let .Some(raw) = first_of(row) else { fail stage_conflict() }
         let b = std.json.decode<dance.Blocking>(raw) catch { std.json.Bad { .. } => fail DbFailed {} }
         if b.stage.half_width != c.stage.half_width || b.stage.half_depth != c.stage.half_depth || b.stage.wing != c.stage.wing { fail stage_conflict() }
+        if c.movement.created is .Some(section) {
+            // Compare the full raw JSON before Undo, including any Scala extensions.
+            let state = Db.query("stage-presence", """
+                SELECT CASE WHEN body #> ARRAY['sections', $$2::text] IS NULL THEN 'empty'
+                  WHEN body #> ARRAY['sections', $$2::text] = $$3::text::jsonb THEN 'same'
+                  ELSE 'changed' END FROM dance.stage_blocking WHERE piece = $$1
+                """, [t(piece), t(cue), t(std.json.encode(section))])?
+            let status = first_of(state) ?? ""
+            if c.movement.removing {
+                if status == "empty" { return }
+                if status != "same" { fail stage_conflict() }
+                let remaining = b.clone()
+                let _ = remaining.sections.remove(cue)
+                let chapters: Vec<dance.Chapter> = []
+                if remaining.plan(sheet, mut chapters).is_none() { fail stage_conflict() }
+                let _ = Db.query("stage-undo-create", """
+                    UPDATE dance.stage_blocking SET body = body #- ARRAY['sections', $$2::text],
+                      updated_by = $$3, updated_at = now() WHERE piece = $$1
+                    """, [t(piece), t(cue), t(me)])?
+            } else {
+                if status == "same" { return }
+                if status != "empty" || b.sections.len() >= 200 { fail stage_conflict() }
+                let _ = Db.query("stage-create", """
+                    UPDATE dance.stage_blocking SET body = jsonb_set(body, ARRAY['sections', $$2::text], $$3::text::jsonb),
+                      updated_by = $$4, updated_at = now() WHERE piece = $$1
+                    """, [t(piece), t(cue), t(std.json.encode(section)), t(me)])?
+            }
+            return
+        }
+        let .Some(after) = c.result() else { fail asks("Check the dancers and the stage boundaries.") }
         let .Some(current) = b.sections.get_view(cue) else { fail stage_conflict() }
         let same = Db.query("stage-compare", """
             SELECT CASE WHEN $$1::text::jsonb = $$2::text::jsonb THEN 'retry'
