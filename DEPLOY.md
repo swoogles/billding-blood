@@ -1,6 +1,7 @@
 # Putting this on Fly, beside the Scala version
 
-Nothing here has been deployed. These are the steps, in order.
+Deployed 2026-12-22 as `billding-blood`, on the Scala apps' live database. These are the steps it took;
+for a new version, only step 5.
 
 1. **Database.** The Scala apps' own, or a copy of it (a Neon branch) to try things on first. Their
    migrations make the tables; nothing here changes the schema. On the live database this reads and
@@ -11,14 +12,15 @@ Nothing here has been deployed. These are the steps, in order.
      `https://auth.blood.billdingsoftware.com/callback/google`
    - GitHub (Settings, Developer settings, OAuth Apps):
      `https://auth.blood.billdingsoftware.com/callback/github`
-3. **App and secrets.** `fly apps create billding-blood`, then `fly secrets set` for `DATABASE_URL`,
+3. **App and secrets.** `fly apps create billding-blood`, then `fly secrets import` for `DATABASE_URL`
+   (without Neon's `channel_binding`, which Blood refuses),
    `AUTH_SIGNING_KEY` (from `openssl rand -base64 32`), `AUTH_ADMIN_EMAILS` (as the Scala apps have it), and the pair for each provider:
    `AUTH_GOOGLE_CLIENT_ID` and `AUTH_GOOGLE_CLIENT_SECRET`, `AUTH_GITHUB_CLIENT_ID` and
    `AUTH_GITHUB_CLIENT_SECRET`.
 4. **Address.** Every app keeps its subdomain, with `blood` before `billdingsoftware.com`:
    `lines.billdingsoftware.com` is `lines.blood.billdingsoftware.com` here. One wildcard covers them
-   all, and the sign-in site at `auth`: `fly certs add "*.blood.billdingsoftware.com"`, then the DNS records it asks for. An app two
+   all, and the sign-in site at `auth`: `fly certs add "*.blood.billdingsoftware.com"`, then the records it asks for, in Netlify DNS (`*.blood` and `_acme-challenge.blood`). An app two
    levels down needs a certificate of its own: `fly certs add "list.family.blood.billdingsoftware.com"`.
-5. **Deploy.** `./build.sh`, `./linux.sh`, then `fly deploy --local-only`: the image holds files built here.
+5. **Deploy.** `./build.sh`, `./linux.sh`, then `fly deploy --local-only --ha=false`: the image holds files built here.
 
 The server checks its settings at startup and says which one is wrong in its log.

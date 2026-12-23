@@ -1,4 +1,4 @@
-# Not deployed. DEPLOY.md has the steps that come first.
+# DEPLOY.md has the steps.
 app = "billding-blood"
 primary_region = "sjc"
 

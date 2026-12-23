@@ -1,7 +1,8 @@
 # billding-blood
 
 An experiment: billding-software's "Learn your lines" and Lists, rewritten in [Blood](https://github.com/anomalyco/blood)
-0.0.19, server and browser, to compare with the Scala version. Nothing here is deployed.
+0.0.19, server and browser, to compare with the Scala version. It runs on Fly as `billding-blood`, beside it and on the same database:
+https://lines.blood.billdingsoftware.com and https://list.family.blood.billdingsoftware.com.
 
 - `shared/`: the script parser and practice rules, used on both sides
 - `list/`: how Lists reads what's typed, adds amounts up, and orders a store; also used on both sides
