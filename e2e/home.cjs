@@ -50,6 +50,9 @@ run(async person => {
   await shot(p, 'home')
   await p.goto('http://localhost:8090/')
   check('the bare address leads there', p.url() === `${AUTH}/`, p.url())
+  await p.goto('http://lists.localhost:8090/')
+  check('and a short one to its app', p.url() === 'http://list.family.localhost:8090/', p.url())
+  await p.goto(`${AUTH}/`)
 
   // An admin's browser asks to be told when someone wants in.
   const lines = 'http://lines.localhost:8090'
@@ -196,6 +199,8 @@ run(async person => {
   check('a push says so, and leads there', shown.join() === 'Someone is asking to get in' && opened1.join() === '/auth/admin', { shown, opened1 })
   await p.goto('http://lines.localhost:8090/')
   await ready(p)
+  await until('settled', async () => (await tree(p)).includes('Add a script'))
+  await p.waitForLoadState('networkidle')
   await p.reload()
   await p.click('#apps button')
   // Safari only has pushes in an app on the Home Screen.

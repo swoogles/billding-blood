@@ -8,6 +8,12 @@ test "hosts pick the app, whatever the case or port" {
     assert site_of(hostname_of(""), "example.com") == .Unknown
 }
 
+test "a family app is found without its family" {
+    assert site_of("lists.example.com", "example.com") == .Short("list") && site_of("list.example.com", "example.com") == .Short("list")
+    assert site_of("feasts.example.com", "example.com") == .Short("feasts") && site_of("list.family.example.com", "example.com") == .App("list")
+    assert site_of("lines.example.com", "example.com") == .App("lines") && site_of("dance.example.com", "example.com") == .Unknown
+}
+
 test "ports are checked" {
     assert (try parse_port("8080")).ok() == .Some(8080)
     for bad in ["", "0", "65536", "-1", "http"] { assert (try parse_port(bad)).is_err() }

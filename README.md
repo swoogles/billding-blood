@@ -48,7 +48,7 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
 - The bar at the top of every app (`web/bar.js`, `web/bar.css`) lists the apps this person may open, from `/api/apps`, and has their account
   menu. A tap goes through the other app's own sign-in, which lets someone signed in straight past, so there's one sign-in for all of
   them. In a tab, an app opens where it was left.
-- `auth.<domain>` is the page of apps. The bare domain leads there.
+- `auth.<domain>` is the page of apps. The bare domain leads there, and `lists.<domain>` to `list.family.<domain>`.
 - `auth.<domain>/admin`, for the emails in `AUTH_ADMIN_EMAILS`, covers both versions, which go by the same `auth` tables
   (`elsewhere()` in `server/admin.blood` lists the apps only Scala has):
   - Who gets into each app (`policies`): anyone signed in, or only people in some groups and people let in one by one. A new group is made by

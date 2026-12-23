@@ -33,7 +33,7 @@ const ALERTS: u32 = 34
 const TO_ADMIN: u32 = 35
 
 @derive(Eq, Show)
-pub enum Site { Auth, App(str), Bare, Unknown }
+pub enum Site { Auth, App(str), Bare, Short(str), Unknown }
 
 /// The hostname without its port, lower-cased.
 pub fn hostname_of(host: str) -> str {
@@ -45,6 +45,8 @@ pub fn site_of(hostname: str, base_domain: str) -> Site {
     if hostname == "auth.$base_domain" { return .Auth }
     if hostname == base_domain || hostname == "www.$base_domain" { return .Bare }
     for a in apps() { if hostname == "${a.subdomain}.$base_domain" { return .App(a.name.clone()) } }
+    // What someone might type for an app that lives elsewhere: lists.<domain>, feasts.<domain>.
+    for a in apps() { if hostname == "${a.name}.$base_domain" || hostname == "${std.text.ascii_lower_str(a.short)}.$base_domain" { return .Short(a.name.clone()) } }
     .Unknown
 }
 
@@ -98,6 +100,7 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
             .Auth => try { auth_app(config, assets, req, route)? } catch { DbFailed {} => page_of(503, "Something went wrong", "", "<h1>Something went wrong</h1><p>Try again in a moment.</p>") },
             .App(name) => app_at(config, assets, req, route, name),
             .Bare => http.Response.status(302).with_header("Location", "${site_url(config, "auth")}/"),
+            .Short(name) => http.Response.status(302).with_header("Location", "${site_url(config, name)}/"),
             .Unknown => {
                 log("warn", "host", "no app serves this hostname", hostname)
                 http.Response.text(404, "No app is served at $hostname")
