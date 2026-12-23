@@ -19,7 +19,8 @@ for a new version, only step 5.
    `AUTH_GITHUB_CLIENT_SECRET`. For photos, the bucket's five (`AWS_*` and `BUCKET_NAME`), the same as the Scala app's.
 4. **Address.** Every app keeps its subdomain, with `blood` before `billdingsoftware.com`:
    `lines.billdingsoftware.com` is `lines.blood.billdingsoftware.com` here. One wildcard covers them
-   all, and the sign-in site at `auth`: `fly certs add "*.blood.billdingsoftware.com"`, then the records it asks for, in Netlify DNS (`*.blood` and `_acme-challenge.blood`). An app two
+   all, and the sign-in site at `auth`: `fly certs add "*.blood.billdingsoftware.com"`, then the records it asks for, in Netlify DNS (`*.blood` and `_acme-challenge.blood`). The wildcard leaves out `blood` itself, which leads to the page of apps:
+   it has its own certificate, and its own `A` and `AAAA` records. An app two
    levels down needs a certificate of its own: `fly certs add "list.family.blood.billdingsoftware.com"`, and the same for `feasts.family` and `school.family`.
 5. **Deploy.** `./build.sh`, `./linux.sh`, then `fly deploy --local-only --ha=false`: the image holds files built here.
 
