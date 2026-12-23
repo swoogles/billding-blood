@@ -1,6 +1,7 @@
 // Plays one thing at a time, for any app: see kit/sound.blood. It's kept on the device (files.js), and the lock screen,
 // headphones and speakers can work it.
-import { fetchFile, forgetFiles, keptFile } from './files.js'
+import { fetchFile, forgetFiles, keptFile, sendFile } from './files.js'
+import { beatsOf } from './tempo.js'
 
 const WHY = { 0: 'away', 401: 'signed-out', 409: 'changed' }
 
@@ -32,7 +33,7 @@ export function sounds({ said, pressed, trouble }) {
   }
 
   // An iPhone plays only what a finger began. One touch while something is loaded counts for everything after.
-  const touch = () => { if (touched || !url || !el?.paused) return; touched = true; el.load() }
+  const touch = () => { if (touched || !url || !el?.paused) return; touched = true; target ??= el.currentTime; el.load() }
   for (const e of ['touchend', 'pointerup', 'keydown']) addEventListener(e, touch, true)
 
   function empty() {
@@ -88,11 +89,25 @@ export function sounds({ said, pressed, trouble }) {
     })
   }
   const pause = () => el?.pause()
+  function seek(at) {
+    if (state !== 'ready') return
+    if (el.readyState > 0) el.currentTime = at
+    else target = at
+    say()
+  }
 
   return {
-    load, play, pause,
+    load, play, pause, seek,
     stop() { track = null; state = ''; empty(); if (navigator.mediaSession) navigator.mediaSession.metadata = null },
     forget: forgetFiles,
     busy: () => state === 'fetching' || (!!el && !el.paused),
   }
+}
+
+// Sends a song to where it's kept (sendFile), with its tempo measured here, where the file already is.
+export async function sendSound(file, path, most, soFar) {
+  if (file.size > most) return { status: 400, body: `That's over ${(most / 1e6).toFixed(1)} MB. Export it as an mp3 at 192 kbps and try again.` }
+  let beats = null
+  try { beats = await beatsOf(file) } catch (err) { console.error(JSON.stringify({ stage: 'tempo', type: file.type, detail: String(err) })) }
+  return sendFile(path, file, beats ?? {}, soFar)
 }

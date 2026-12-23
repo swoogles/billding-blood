@@ -69,14 +69,87 @@ pub fn CueSheet.after(s: CueSheet, from: Option<u64>) -> Option<u64> {
     out
 }
 
-/// The music for someone in `chosen`, or all of it when that's no piece. A piece with no song yet has nothing to play.
+/// The music for someone in `chosen`, or all of it when that's no piece. A piece with no song yet has nothing to play,
+/// but its leaders can add one.
 pub fn View.music_for(v: View, chosen: Vec<str>) -> Vec<Music> {
     let out: Vec<Music> = []
-    for one in v.music { if one.song is .Some(_) && (chosen.is_empty() || chosen.contains(one.piece) || v.leads.contains(one.piece)) { out.push(one.clone()) } }
+    for one in v.music { if v.leads.contains(one.piece) || one.song is .Some(_) && (chosen.is_empty() || chosen.contains(one.piece)) { out.push(one.clone()) } }
     out
 }
 
 pub fn View.music_of(v: View, piece: str) -> Option<Music> {
     for one in v.music { if one.piece == piece { return .Some(one.clone()) } }
     .None
+}
+
+pub const MAX_CUES: u64 = 200
+pub const MAX_CUE_NAME: u64 = 60
+/// As the Scala app takes: a 4-minute mp3 at 320 kbps.
+pub const MAX_SONG: u64 = 9_800_000
+
+/// How long a lead-in can be, in beats, and what to call it.
+pub fn lead_ins() -> Vec<(u64, str)> { [(0, "None"), (4, "Half an eight"), (8, "One eight"), (16, "Two eights")] }
+
+/// The beat nearest `t`.
+pub fn CueSheet.snap(s: CueSheet, t: f64) -> f64 { std.num.max(0.0, s.firstBeat + ((t - s.firstBeat) / s.beat()).round() * s.beat()) }
+
+/// Moves a cue by this many beats.
+pub fn CueSheet.nudge(mut s: CueSheet, i: u64, beats: f64) {
+    s.cues[i].at = std.num.max(0.0, s.cues[i].at + beats * s.beat())
+    s.in_order()
+}
+
+pub fn CueSheet.mark(mut s: CueSheet, id: str, t: f64) {
+    s.cues.push(Cue { id: id.clone(), name: "Cue ${s.cues.len() + 1}", at: s.snap(t) })
+    s.in_order()
+}
+
+priv fn CueSheet.in_order(mut s: CueSheet) { s.cues.sort_by() { a, b => if a.at < b.at { .Less } else if a.at > b.at { .Greater } else { a.id.cmp(b.id) } } }
+
+/// Tidies what a page sent, or says why it can't be kept. These are the Scala app's limits.
+pub fn CueSheet.tidy(mut s: CueSheet) -> Option<str> {
+    if s.cues.len() > MAX_CUES { return .Some("At most $MAX_CUES cues.") }
+    let known = false
+    for (beats, _) in lead_ins() { if beats == s.leadIn { known = true } }
+    if !known { return .Some("That lead-in isn't one of the choices.") }
+    let ids: Set<str> = Set.new()
+    for i in 0..s.cues.len() {
+        let name = s.cues[i].name.trim().clone()
+        if txt.count_chars(name) > MAX_CUE_NAME { return .Some("A cue's name is at most $MAX_CUE_NAME characters.") }
+        s.cues[i].name = if name.is_empty() { "Cue" } else { name }
+        if !(s.cues[i].at >= 0.0 && s.cues[i].at <= 3600.0) { return .Some("A cue is outside the song.") }
+        if s.cues[i].id.is_empty() || s.cues[i].id.len() > 64 || !ids.insert(s.cues[i].id.clone()) { return .Some("That cue isn't one.") }
+    }
+    s.in_order()
+    .None
+}
+
+/// A song that has been sent, a piece at a time, and what the page measured of it.
+@derive(std.Json)
+pub struct Upload {
+    pub name: str,
+    pub kind: str,
+    pub size: u64,
+    pub bpm: Option<f64> = .None,
+    pub firstBeat: Option<f64> = .None,
+}
+
+/// Why this isn't a song to keep, if it isn't.
+pub fn Upload.problem(u: Upload) -> Option<str> {
+    if u.size == 0 { return .Some("That file is empty.") }
+    if u.size > MAX_SONG { return .Some("That song is over 9.8 MB. Export it as an mp3 at 192 kbps and try again.") }
+    if u.kind.starts_with("audio/") { return .None }
+    let name = std.text.ascii_lower_str(u.name)
+    for end in [".mp3", ".m4a", ".aac", ".wav", ".ogg", ".oga", ".flac"] { if name.ends_with(end) { return .None } }
+    .Some("That doesn't look like a song. Send an mp3.")
+}
+
+/// Takes the tempo the page measured, if it makes sense.
+pub fn CueSheet.take_tempo(mut s: CueSheet, u: Upload) -> bool {
+    let .Some(bpm) = u.bpm else { return false }
+    let .Some(first) = u.firstBeat else { return false }
+    if !(bpm >= 40.0 && bpm <= 250.0 && first >= 0.0 && first < 10.0) { return false }
+    s.bpm = bpm
+    s.firstBeat = first
+    true
 }

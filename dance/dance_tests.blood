@@ -75,3 +75,32 @@ test "cues the Scala app keeps can be read" {
     let s = std.json.decode<CueSheet>("{\"cues\":[{\"id\":\"x\",\"name\":\"Lift\",\"at\":61.5}],\"bpm\":128,\"firstBeat\":0.334,\"leadIn\":4}") ?? CueSheet {}
     assert s.cues[0].at == 61.5 && s.bpm == 128.0 && s.leadIn == 4
 }
+
+test "a mark lands on the beat, and moves along it" {
+    let s = CueSheet { bpm: 120.0, firstBeat: 0.2 }
+    s.mark("b", 10.4)
+    s.mark("a", 3.0)
+    assert s.cues[0].id == "a" && s.cues[1].name == "Cue 1"
+    assert (s.cues[1].at - 10.2).abs() < 0.001
+    s.nudge(1, -1.0)
+    assert (s.cues[1].at - 9.7).abs() < 0.001
+    s.nudge(0, -20.0)
+    assert s.cues[0].at == 0.0
+}
+
+test "cues the Scala app would turn down aren't kept" {
+    let s = CueSheet { cues: [at("b", 9.0), Cue { id: "a", name: "  ", at: 1.0 }] }
+    assert s.tidy() is .None && s.cues[0].name == "Cue"
+    let bad: Vec<CueSheet> = [CueSheet { leadIn: 5 }, CueSheet { cues: [at("a", 1.0), at("a", 2.0)] }, CueSheet { cues: [at("a", -1.0)] }, CueSheet { cues: [at("a", 4000.0)] }]
+    for i in 0..bad.len() { assert bad[i].tidy() is .Some(_) }
+}
+
+test "a song is one by its kind or its name, and not too big" {
+    assert Upload { name: "a", kind: "audio/mpeg", size: 9 }.problem() is .None
+    assert Upload { name: "Song.MP3", kind: "", size: 9 }.problem() is .None
+    assert Upload { name: "a.pdf", kind: "application/pdf", size: 9 }.problem() is .Some(_)
+    assert Upload { name: "a.mp3", kind: "audio/mpeg", size: MAX_SONG + 1 }.problem() is .Some(_)
+    let s = CueSheet {}
+    assert !s.take_tempo(Upload { name: "a", kind: "", size: 1 }) && !s.take_tempo(Upload { name: "a", kind: "", size: 1, bpm: .Some(9.0), firstBeat: .Some(0.0) })
+    assert s.take_tempo(Upload { name: "a", kind: "", size: 1, bpm: .Some(99.5), firstBeat: .Some(0.1) }) && s.bpm == 99.5
+}

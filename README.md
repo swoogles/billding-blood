@@ -180,7 +180,8 @@ in its environment.
 `Page.load_sound` loads one thing to listen to, `Event.Sounded` says how it's going, and `Page.player` is its bar (`kit/sound.blood`,
 `web/sound.js`). It works from the lock screen, and is kept whole on the device by `web/files.js`, for anything too big for
 `Page.keep`. The server hands over a file at most a megabyte at a time (`song_piece` in `server/dance_music.blood`), since it has little
-memory and a phone in a studio may have little signal. Move the Butte's songs are for signed-in people only. Never commit one.
+memory and a phone in a studio may have little signal. `Page.send_sound` sends one the same way: the pieces gather in a row of their own until
+the last is there, so no request is ever larger than a megabyte. The page measures the tempo first (`web/tempo.js`), so nobody types it. Move the Butte's songs are for signed-in people only. Never commit one.
 
 ## Settings
 
@@ -204,7 +205,7 @@ memory and a phone in a studio may have little signal. Move the Butte's songs ar
 - In School: reading a new month's menu, which the Scala app does; it shows here once it has.
 - In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
-- In Move the Butte: adding videos, keeping them on the phone, slowing or looping them, uploading a song and marking its cues, formations, adding dates to a calendar, and choosing leaders.
+- In Move the Butte: adding videos, keeping them on the phone, slowing or looping them, formations, adding dates to a calendar, and choosing leaders.
   `dance/schedule.blood` is a copy of the Scala version's `Butte.scala`, so a change of schedule goes in both.
 - In Secret Santa: sending the letters after a draw. A draw saved here is sent by the Scala app, which looks for assignments with
   `emailed_at` empty every few minutes, whichever version made them. **So on the live database, saving a draw is sending it**, and a sender here as

@@ -13,6 +13,12 @@ export function hold(files) {
   return name
 }
 export const holding = () => chosen.size > 0
+// The files named `name`, which are off this page's hands.
+export function taken(name) {
+  const files = chosen.get(name) ?? []
+  chosen.delete(name)
+  return files
+}
 
 // At most LONG_EDGE on the longest side, as a JPEG, the right way up. A phone's own are big, and its
 // camera's format isn't one every browser shows. One this browser can't read goes as it is.
@@ -40,8 +46,7 @@ async function small(file) {
 // Sends the files named `name` to `path`, which says where each goes and then hears that it's there.
 // The last answer, or the first that isn't good.
 export async function sendPhotos(name, path) {
-  const files = chosen.get(name) ?? []
-  chosen.delete(name)
+  const files = taken(name)
   let stage = 'photo-shrink', answer = { status: 400, body: 'Choose the photos again.' }
   try {
     for (const file of files) {

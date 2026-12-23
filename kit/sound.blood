@@ -55,6 +55,18 @@ pub fn Page.play_from(mut p: Page, at: f64) {
     p.ask(Request { op: "sound", method: "play", body: std.json.encode(at) })
 }
 
+/// Goes to `at` seconds in, playing or not as it was.
+pub fn Page.seek_to(mut p: Page, at: f64) {
+    p.sound.at = std.num.max(0.0, if p.sound.length > 0.0 { std.num.min(at, p.sound.length) } else { at })
+    p.ask(Request { op: "sound", method: "seek", body: std.json.encode(p.sound.at) })
+}
+
+/// Sends a sound that a form had to `path`, a piece at a time, with its tempo: see sendFile in web/files.js for what the
+/// server is asked, and [[Answer]] `key` for how it went. `most` is how many bytes it may have.
+pub fn Page.send_sound(mut p: Page, key: str, path: str, sound: str, most: u64) {
+    p.ask(Request { op: "song", key: key.clone(), path: path.clone(), method: "$most", body: sound.clone() })
+}
+
 pub fn Page.stop_sound(mut p: Page) {
     if p.track.is_empty() { return }
     p.track = ""
@@ -62,18 +74,24 @@ pub fn Page.stop_sound(mut p: Page) {
     p.ask(Request { op: "sound", method: "stop" })
 }
 
-pub const PLAYER: f32 = 84.0
+pub const PLAYER: f32 = 90.0
 
-/// The bar for what's playing: how far along it is, what part that is, and one big button.
-pub fn Page.player<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, part: str, move press: Msg) {
+/// The bar for what's playing: how far along it is, what part that is, and one big button. `seek` says what a tap that
+/// far along the song does, from 0 to 1, if anything.
+pub fn Page.player<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, part: str, move press: Msg, seek: |f32| -> Option<Msg>) {
     let room = p.column()
     let half = room * 0.42
     let done: f32 = if p.sound.length > 0.0 { std.num.min(1.0f64, p.sound.at / p.sound.length).to_f32() } else { 0.0 }
     let track = v.style(ui.Style { bg: .Some(color(EDGE)), radius: 3.0 })
     let fill = v.style(ui.Style { bg: .Some(color(PURPLE)), radius: 3.0 })
-    v.col("player", ui.Box { w: px(room), h: px(PLAYER), gap: 8.0 }) { mut v =>
-        v.row("track", ui.Box { style: track, w: px(room), h: px(6.0) }) { mut v =>
-            v.row("done", ui.Box { style: fill, w: px(room * done), h: px(6.0) }) { mut _v => }
+    v.col("player", ui.Box { w: px(room), h: px(PLAYER) }) { mut v =>
+        // Taller than it looks, for a finger.
+        v.col("along", ui.Box { w: px(room), h: px(24.0), pad: ui.Insets.xy(0.0, 9.0) }) { mut v =>
+            // Before its children, since this goes to whatever was declared last.
+            v.on_drag { e => if e.kind == .Start { seek(e.ratio_x()) } else { .None } }
+            v.row("track", ui.Box { style: track, w: px(room), h: px(6.0) }) { mut v =>
+                v.row("done", ui.Box { style: fill, w: px(room * done), h: px(6.0) }) { mut _v => }
+            }
         }
         v.row("controls", ui.Box { w: px(room), h: px(60.0), gap: 8.0, align: .Center }) { mut v =>
             v.col("where", ui.Box { w: px(half - 8.0), h: px(SMALL_LINE + TEXT_LINE) }) { mut v =>

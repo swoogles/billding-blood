@@ -1,9 +1,20 @@
 // Move the Butte's rehearsal music in a browser: the song comes once, plays from a cue's lead-in, and plays with no signal.
+// Its leaders mark the cues and send the song.
 const { run, down, up, sql, check, until, tree, tap, shot, ready, signOut, nap, serverErrors } = require('./harness.cjs')
 
-const n = String(Date.now()).slice(-6), at = `${n}.example.com`, ANA = `ana@${at}`, OLD = `old@${at}`
+const n = String(Date.now()).slice(-6), at = `${n}.example.com`, ANA = `ana@${at}`, LEE = `lee@${at}`, OLD = `old@${at}`
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 
+const sheet = piece => JSON.parse(sql(`SELECT body FROM dance.cue_sheets WHERE piece = '${piece}'`) || '{}')
+// A minute of ticks, 100 to a minute with one at 0.35 seconds, as a WAV of over 2 MB.
+function ticks() {
+  const rate = 22050, all = Buffer.alloc(44 + rate * 2 * 60)
+  all.write('RIFF', 0); all.writeUInt32LE(all.length - 8, 4); all.write('WAVEfmt ', 8); all.writeUInt32LE(16, 16)
+  all.writeUInt16LE(1, 20); all.writeUInt16LE(1, 22); all.writeUInt32LE(rate, 24); all.writeUInt32LE(rate * 2, 28); all.writeUInt16LE(2, 32); all.writeUInt16LE(16, 34)
+  all.write('data', 36); all.writeUInt32LE(all.length - 44, 40)
+  for (let beat = 0.35; beat < 59; beat += 0.6) for (let i = 0; i < 900; i++) all.writeInt16LE(Math.round(20000 * Math.exp(-i / 200) * Math.sin(i / 3)), 44 + 2 * (Math.round(beat * rate) + i))
+  return all
+}
 // A minute of a buzz, as a WAV of over 2 MB, made by the database: nobody's song goes in here.
 const RATE = 22050, SIZE = RATE * 2 * 60
 function song(version, level) {
@@ -111,6 +122,61 @@ run(async person => {
 
   const old = await person('dance', OLD, '/?show=music&piece=roller-disco')
   await until("a piece with no song says so", has(old, "hasn't added this piece's song"))
+  // Those who lead a piece.
+  sql(`INSERT INTO dance.piece_leaders (piece, email, added_by) VALUES ('uprising', '${LEE}', 'test'), ('roller-disco', '${LEE}', 'test')`)
+  check('a dancer has nothing to change', !(await tree(old)).includes('Add the song'))
+  for (const [method, path, body] of [['PUT', 'uprising', { cues: [] }], ['PUT', 'uprising/song/x?from=0', 'x'], ['POST', 'uprising/song/x', { name: 'a.mp3', kind: 'audio/mpeg', size: 1 }]]) {
+    const got = (await old.api(method, `/api/dance/music/${path}`, body)).status()
+    check(`nor a way to ${method} ${path}`, got === 403, got)
+  }
+  const lee = await person('dance', LEE, '/?show=music&piece=uprising')
+  await watch(lee)
+  await lee.reload()
+  await until('a leader can edit', has(lee, 'Edit cues'))
+  await tap(lee, 'Edit cues')
+  await until('the cues', has(lee, 'Mark here', '0:20.5', 'Lead-in: One eight', '120 beats'))
+  await tap(lee, '+1 beat')
+  await until('a beat later', () => sheet('uprising').cues[0].at === 2.5)
+  await tap(lee, 'Ahead 8')
+  await tap(lee, 'Ahead 8')
+  await until('jumps ahead, not playing', async () => { const s = await now(lee); return !s.playing && s.at === 8 })
+  await tap(lee, 'Mark here')
+  await until('marks a cue there, in order', () => { const c = sheet('uprising').cues[1]; return c.name === 'Cue 4' && c.at === 8 })
+  await shot(lee, 'dance-music-marking')
+  // Halfway along the song.
+  const track = await lee.evaluate(() => { const { x, width, bottom } = document.getElementById('surface').getBoundingClientRect(); return { x: x + width / 2, y: bottom - 78 } })
+  await lee.mouse.click(track.x, track.y)
+  await until('a tap along the song goes there', async () => { const s = await now(lee); return s.at > 29 && s.at < 31 })
+  await tap(lee, 'Lead-in: One eight')
+  await lee.click('dialog >> text=Half an eight')
+  await until('a shorter lead-in', () => sheet('uprising').leadIn === 4)
+  // The second one's, which is the new cue.
+  await lee.evaluate(() => [...document.querySelectorAll('#access *')].filter(e => !e.children.length && ((e.getAttribute('aria-label') ?? '') + e.textContent).trim().startsWith('Edit'))[1].click())
+  await lee.fill('dialog input', 'Circle')
+  await lee.click('dialog [value=ok]')
+  await until('and a name', () => sheet('uprising').cues[1].name === 'Circle')
+  check('the tempo stays the song’s', sheet('uprising').bpm === 120)
+  await tap(lee, 'Done')
+  await until('done', has(lee, 'Circle', 'Edit cues'))
+
+  await lee.goto(`${lee.site}/?show=music&piece=roller-disco`)
+  const send = async (name, buffer) => {
+    await tap(lee, name)
+    await lee.setInputFiles('dialog input[type=file]', { name: 'Ticks.wav', mimeType: 'audio/wav', buffer })
+    await lee.click('dialog [value=ok]')
+  }
+  await until('a piece with no song', has(lee, 'Add the song'))
+  await send('Add the song', Buffer.alloc(9_900_000))
+  await until('one too big is turned down', has(lee, 'over 9.8 MB'))
+  const file = ticks()
+  await send('Add the song', file)
+  await until('a song is sent, and opens', has(lee, 'Edit cues', 'Play'))
+  check('whole', sql(`SELECT version || ' ' || size || ' ' || name FROM dance.piece_songs WHERE piece = 'roller-disco'`) === `${require('crypto').createHash('sha256').update(file).digest('hex').slice(0, 16)} ${file.length} Ticks.wav`)
+  check('with nothing left over', sql("SELECT count(*) FROM dance.piece_songs WHERE piece LIKE 'upload:%'") === '0')
+  const beats = sheet('roller-disco')
+  // Any beat will do for the first.
+  check('and its tempo measured', Math.abs(beats.bpm - 100) < 0.05 && Math.abs((beats.firstBeat + 0.25) % 0.6) < 0.03, beats)
+  await until('which dancers get', async () => { await old.reload(); await nap(300); return (await tree(old)).includes('Play') })
   check('no server errors', serverErrors().length === 0, serverErrors())
-  sql(`DELETE FROM dance.piece_songs WHERE uploaded_by = 'test'; DELETE FROM dance.cue_sheets WHERE updated_by = 'test'; DELETE FROM dance.dancers_seen WHERE email LIKE '%@${at}'`)
+  sql(`DELETE FROM dance.piece_songs WHERE uploaded_by IN ('test', '${LEE}'); DELETE FROM dance.cue_sheets WHERE updated_by IN ('test', '${LEE}'); DELETE FROM dance.piece_leaders WHERE email = '${LEE}'; DELETE FROM dance.dancers_seen WHERE email LIKE '%@${at}'`)
 })

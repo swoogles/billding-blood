@@ -1,4 +1,5 @@
-/// Rehearsal music in Move the Butte: big buttons for the key spots, each starting a few beats early.
+/// Rehearsal music in Move the Butte: big buttons for the key spots, each starting a few beats early. A piece's leaders
+/// mark the spots here, and send its song.
 namespace client
 
 fn Model.piece_playing(m: Model) -> Option<dance.Music> { if m.dance.place.screen == "music" { m.dance.view.music_of(m.dance.place.piece) } else { .None } }
@@ -8,7 +9,13 @@ fn Model.ready_music(mut m: Model) {
     if m.piece_playing() is .Some(one) && one.song is .Some(song) && m.is_dancer() {
         m.page.load_sound(kit.Track { key: "music-${one.piece}", version: song.version.clone(), path: "/api/dance/music/${one.piece}/song", size: song.size, title: dance.piece_name(one.piece), from: "Move the Butte" })
     } else { m.page.stop_sound() }
+    if !m.can_mark() { m.dance.marking = false }
 }
+
+/// Whether the music on screen is theirs to change.
+priv fn Model.leads_music(m: Model) -> bool { m.dance.place.screen == "music" && m.dance.view.leads.contains(m.dance.place.piece) }
+
+fn Model.can_mark(m: Model) -> bool { m.leads_music() && m.page.sound.is_ready() }
 
 /// The cue being danced, by place among the piece's.
 fn Model.cue_now(m: Model) -> Option<u64> { if m.page.sound.is_ready() && m.piece_playing() is .Some(one) { one.sheet.active(m.page.sound.at, m.dance.tapped) } else { .None } }
@@ -38,6 +45,76 @@ fn Model.music_key(mut m: Model, key: str) {
     else if key == "NextSound" && one.sheet.after(m.cue_now()) is .Some(i) { m.jump_to_cue(i) }
 }
 
+/// A leader's change to the cues: here at once, and at the server when it can be.
+priv fn Model.save_sheet(mut m: Model, sheet: dance.CueSheet) {
+    for i in 0..m.dance.view.music.len() { if m.dance.view.music[i].piece == m.dance.place.piece { m.dance.view.music[i].sheet = sheet.clone() } }
+    m.page.write("change", "PUT", "/api/dance/music/${m.dance.place.piece}", std.json.encode(sheet), "")
+    m.keep_dance()
+}
+
+fn Model.mark_music(mut m: Model, what: MarkMsg) {
+    if what is .Send {
+        m.page.show_form(kit.Form { id: "song", title: "${dance.piece_name(m.dance.place.piece)}'s song", ok: "Send it", about: "An mp3 of at most 9.8 MB. Only people signed in to Move the Butte can play it.", fields: [kit.Field { label: "The song", kind: "sound" }] })
+        return
+    }
+    if what is .Share { m.page.share("/?show=music&piece=${m.dance.place.piece}", "${dance.piece_name(m.dance.place.piece)} music"); return }
+    if !m.can_mark() { return }
+    let .Some(one) = m.piece_playing() else { return }
+    let s = one.sheet.clone()
+    let now = m.page.sound.at
+    match what {
+        .Start => m.dance.marking = !m.dance.marking,
+        .Here => {
+            if s.cues.len() >= dance.MAX_CUES { m.page.trouble = "At most ${dance.MAX_CUES} cues."; return }
+            s.mark(m.page.new_id(), now)
+            m.save_sheet(s)
+        },
+        .Move { cue, beats } => if cue < s.cues.len() { s.nudge(cue, beats.to_f64()); m.save_sheet(s) },
+        .Go(beats) => m.page.seek_to(now + beats.to_f64() * s.beat()),
+        .To(part) => m.page.seek_to(part.to_f64() * m.page.sound.length),
+        .Edit(i) => if i < s.cues.len() {
+            m.dance.editing = s.cues[i].id.clone()
+            m.page.show_form(kit.Form { id: "cue", title: "Cue at ${txt.minutes_and_tenths(s.cues[i].at)}", ok: "Save", extra: "Remove", fields: [kit.Field { label: "Name", value: s.cues[i].name.clone() }] })
+        },
+        .LeadIn => {
+            let choices: Vec<str> = []
+            for (_, name) in dance.lead_ins() { choices.push(name.clone()) }
+            m.page.show_form(kit.Form { id: "lead-in", title: "Lead-in before a cue", about: "Everyone in the piece gets this.", ok: "Save", fields: [kit.Field { label: "Lead-in", value: lead_in_name(s.leadIn), kind: "picker", choices }] })
+        },
+        .Send | .Share => {},
+    }
+}
+
+/// Whether the form was one of these.
+fn Model.music_filled(mut m: Model, f: kit.Filled) -> bool {
+    let text = f.values.get(0) ?? ""
+    if f.id == "song" {
+        if !text.is_empty() { m.page.send_sound("song", "/api/dance/music/${m.dance.place.piece}/song", text, dance.MAX_SONG) }
+        return true
+    }
+    if f.id != "cue" && f.id != "lead-in" { return false }
+    let .Some(one) = m.piece_playing() else { return true }
+    let s = one.sheet.clone()
+    if f.id == "lead-in" { for (beats, name) in dance.lead_ins() { if name == text { s.leadIn = beats } } }
+    else {
+        let kept: Vec<dance.Cue> = []
+        for c in s.cues {
+            if c.id != m.dance.editing { kept.push(c.clone()) }
+            else if !f.extra { kept.push(dance.Cue { id: c.id.clone(), name: if text.trim().is_empty() { c.name.clone() } else { txt.first_chars(text.trim(), dance.MAX_CUE_NAME) }, at: c.at }) }
+        }
+        s.cues = move kept
+    }
+    m.save_sheet(s)
+    true
+}
+
+priv fn lead_in_name(beats: u64) -> str {
+    for (n, name) in dance.lead_ins() { if n == beats { return name.clone() } }
+    ""
+}
+
+priv fn mark_button(key: str, label: str, msg: MarkMsg, kind: kit.Kind) -> kit.Button<Msg> { dance_button(key, label, .Mark(msg), kind) }
+
 fn music_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap]
     if m.page.stage == .SignedOut || m.page.sound.state == "signed-out" {
@@ -46,7 +123,11 @@ fn music_rows(m: Model) -> Vec<kit.Row<Msg>> {
         return rows
     }
     let .Some(one) = m.piece_playing() else { rows.push(.Note("There's no such piece.")); return rows }
-    if one.song is .None { m.say_note(mut rows, "A leader hasn't added this piece's song yet."); return rows }
+    if one.song is .None {
+        m.say_note(mut rows, if m.leads_music() { "This piece has no song yet." } else { "A leader hasn't added this piece's song yet." })
+        if m.leads_music() { rows.push(.Press(mark_button("send", "Add the song", .Send, .Primary))) }
+        return rows
+    }
     let s = m.page.sound.clone()
     if s.state == "fetching" { m.say_note(mut rows, "Getting the song… ${s.got}%. This happens once. After that it plays with no signal."); return rows }
     if s.state == "away" || s.state == "failed" {
@@ -57,11 +138,24 @@ fn music_rows(m: Model) -> Vec<kit.Row<Msg>> {
     if !s.is_ready() { rows.push(.Note("Opening the song…")); return rows }
     if !s.kept { m.say_note(mut rows, "This device had no room to keep the song, so it needs a connection next time.") }
     let on = m.cue_now()
+    if m.dance.marking {
+        if one.sheet.cues.is_empty() { m.say_note(mut rows, "Play the song, and tap Mark here at each key spot. It lands on the nearest beat.") }
+        for i in 0..one.sheet.cues.len() {
+            let c = one.sheet.cues[i]
+            rows.push(m.page.card_row("${txt.minutes_and_tenths(c.at)}${if on is .Some(n) && n == i { " · now" } else { "" }}", c.name, "", [
+                dance_button("play", "Play", .Cue(i), .Plain), mark_button("earlier", "−1 beat", .Move { cue: i, beats: -1 }, .Plain),
+                mark_button("later", "+1 beat", .Move { cue: i, beats: 1 }, .Plain), mark_button("edit", "Edit", .Edit(i), .Quiet)]))
+        }
+        rows.push(.Pick { label: "Lead-in: ${lead_in_name(one.sheet.leadIn)}", after: "", detail: "How much everyone hears before a cue", chosen: false, msg: .Dance(.Mark(.LeadIn)), beside: .None })
+        rows.push(.Pick { label: "Send a new version of the song", after: "", detail: "The tempo is ${(one.sheet.bpm + 0.5).to_u64()} beats a minute, measured from this one", chosen: false, msg: .Dance(.Mark(.Send)), beside: .None })
+        rows.push(kit.pick("Share a link to this music", .Dance(.Mark(.Share))))
+        return rows
+    }
     for i in 0..one.sheet.cues.len() {
         let c = one.sheet.cues[i]
         rows.push(.Jump { label: c.name.clone(), after: txt.minutes(c.at), on: if on is .Some(n) { n == i } else { false }, msg: .Dance(.Cue(i)) })
     }
-    if one.sheet.cues.is_empty() { m.say_note(mut rows, "The leaders haven't marked the key spots yet.") }
+    if one.sheet.cues.is_empty() { m.say_note(mut rows, if m.leads_music() { "No key spots yet. Tap Edit cues to mark them." } else { "The leaders haven't marked the key spots yet." }) }
     rows
 }
 
@@ -70,3 +164,26 @@ fn Model.has_player(m: Model) -> bool { m.dance_screen() == "music" && m.page.so
 
 /// What the player says is playing.
 fn Model.part_playing(m: Model) -> str { if m.cue_now() is .Some(i) && m.piece_playing() is .Some(one) { one.sheet.cues[i].name.clone() } else { "" } }
+
+priv const MARKING: f32 = 54.0
+
+fn Model.music_footer_height(m: Model) -> f32 { if !m.has_player() { 0.0 } else if m.dance.marking { kit.PLAYER + MARKING } else { kit.PLAYER } }
+
+fn music_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    if !m.has_player() { return }
+    if m.dance.marking {
+        let room = m.page.column()
+        let side: f32 = 92.0
+        v.row("marking", ui.Box { w: kit.px(room), h: kit.px(MARKING), gap: 8.0, align: .Center }) { mut v =>
+            m.page.button(mut v, look, mark_button("back", "Back 8", .Go(-8), .Plain), side, kit.TAP)
+            m.page.button(mut v, look, mark_button("here", "Mark here", .Here, .Chosen), room - 2.0 * side - 16.0, kit.TAP)
+            m.page.button(mut v, look, mark_button("ahead", "Ahead 8", .Go(8), .Plain), side, kit.TAP)
+        }
+    }
+    // Only a leader marking cues can jump about: a dancer's stray touch shouldn't.
+    m.page.player(mut v, look, m.part_playing(), .Dance(.Play), |part: f32| -> Option<Msg> { if m.dance.marking { .Some(.Dance(.Mark(.To(part)))) } else { .None } })
+}
+
+fn Model.music_other(m: Model) -> Option<kit.Button<Msg>> {
+    if m.dance_screen() == "music" && m.can_mark() { .Some(mark_button("marking", if m.dance.marking { "Done" } else { "Edit cues" }, .Start, .Plain)) } else { .None }
+}

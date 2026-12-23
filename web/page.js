@@ -11,8 +11,8 @@ import { homeScreen } from './home.js'
 import { installed, look as lookForRelease } from './install.js'
 import { listen } from './live.js'
 import { kept, outbox } from './outbox.js'
-import { holding, sendPhotos, showPhotos } from './photos.js'
-import { sounds } from './sound.js'
+import { holding, sendPhotos, showPhotos, taken } from './photos.js'
+import { sendSound, sounds } from './sound.js'
 import { scrolling } from './touch.js'
 
 // Numbered as in kit/page.blood.
@@ -263,10 +263,23 @@ const ops = {
       err => { console.warn(JSON.stringify({ stage: 'locate', detail: err.message })); answer(err.code === err.PERMISSION_DENIED ? 403 : 0) },
       { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 })
   },
+  async song(r) {
+    const [file] = taken(r.body)
+    if (!file) return
+    const bar = document.getElementById('progress'), soFar = done => progress(bar, `Sending the song… ${done}%`, done, 100)
+    fetching++
+    soFar(0)
+    const answer = await sendSound(file, r.path, Number(r.method), soFar)
+    fetching--
+    progress(bar, '', 0, 0)
+    if (answer.status === 200) say('The song is in')
+    tellJson(EVENT.answer, { key: r.key, ...answer })
+  },
   sound(r) {
     if (r.method === 'load') sound.load(JSON.parse(r.body))
     else if (r.method === 'play') sound.play(r.body ? Number(r.body) : undefined)
     else if (r.method === 'pause') sound.pause()
+    else if (r.method === 'seek') sound.seek(Number(r.body))
     else sound.stop()
   },
   awake: r => awake(r.method === 'on'),

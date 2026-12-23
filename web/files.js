@@ -34,12 +34,12 @@ export async function forgetFiles() {
   try { await ask('readwrite', files => files.clear()) } catch (err) { trouble('file-forget', '', err) }
 }
 
-async function piece(url, key) {
+async function piece(url, key, init = {}) {
   for (let turn = 1; ; turn++) {
     try {
-      const r = await fetch(url, { signal: AbortSignal.timeout(GIVE_UP) })
-      if (r.status < 500) return { status: r.status, type: r.headers.get('content-type') ?? '', bytes: r.ok ? await r.arrayBuffer() : null }
-      if (turn >= TRIES) return { status: r.status }
+      const r = await fetch(url, { ...init, signal: AbortSignal.timeout(GIVE_UP) })
+      if (r.status < 500) return { status: r.status, type: r.headers.get('content-type') ?? '', bytes: r.ok ? await r.arrayBuffer() : null, why: r.ok ? '' : await r.text() }
+      if (turn >= TRIES) return { status: r.status, why: await r.text() }
     } catch (err) {
       trouble('file-fetch', key, err)
       if (turn >= TRIES || !navigator.onLine) return { status: 0 }
@@ -71,4 +71,19 @@ export async function fetchFile({ key, version, path, size }, soFar) {
     await ask('readwrite', files => files.put({ version, type, bytes }, key))
   } catch (err) { kept = false; trouble('file-keep', key, err) }
   return { status: 200, blob, kept }
+}
+
+// Sends a file to `path` a piece at a time, as PUTs to <path>/<an id for this one>?from=<where the piece goes>, then a
+// POST there with `about`. Sending any of them twice must be harmless. Gives the last answer, as { status, body }.
+const PIECE = 1 << 20
+export async function sendFile(path, file, about, soFar) {
+  const to = `${path}/${crypto.randomUUID?.() ?? `${Date.now()}-${Math.floor(Math.random() * 1e9)}`}`
+  for (let at = 0; at < file.size; at += PIECE) {
+    soFar(Math.floor(100 * at / file.size))
+    const sent = await piece(`${to}?from=${at}`, file.name, { method: 'PUT', body: await file.slice(at, at + PIECE).arrayBuffer(), headers: { 'content-type': 'application/octet-stream' } })
+    if (sent.status >= 300 || !sent.status) return { status: sent.status, body: sent.why ?? '' }
+  }
+  soFar(100)
+  const last = await piece(to, file.name, { method: 'POST', body: JSON.stringify({ ...about, name: file.name, kind: file.type, size: file.size }), headers: { 'content-type': 'application/json' } })
+  return { status: last.status, body: last.bytes ? new TextDecoder().decode(last.bytes) : last.why ?? '' }
 }

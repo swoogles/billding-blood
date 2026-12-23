@@ -25,8 +25,9 @@ function take() {
   applying = true
   if (behind || !reg?.waiting) { location.reload(); return }
   reg.waiting.postMessage('ACTIVATE_UPDATE')
-  // The new release taking over reloads the page sooner.
-  setTimeout(() => location.reload(), 10_000)
+  // The new release taking over reloads the page sooner, except when Chrome now and then leaves it waiting. A reload
+  // lets it in.
+  setTimeout(() => location.reload(), 3_000)
 }
 
 // A release is ready: now, if nobody would notice, or when they say so.

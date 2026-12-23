@@ -19,7 +19,12 @@ pub enum DanceMsg {
     /// The music for one of the pieces, by place, one of its cues, and the button that plays and pauses.
     Music(u64), Cue(u64), Play,
     Reload,
+    Mark(MarkMsg),
 }
+
+/// What a leader does to a piece's music. Beats are counted from where it is; `To` is how far along the song, from 0 to 1.
+@derive(Copy)
+pub enum MarkMsg { Start, Here, Move { cue: u64, beats: i64 }, Go(i64), To(f32), Edit(u64), LeadIn, Send, Share }
 
 @derive(std.Json, Eq)
 pub struct DancePlace { pub screen: str = "", pub piece: str = "" }
@@ -38,6 +43,8 @@ pub struct Dance {
     /// The cue last tapped, and what the music screen said when it was last laid out.
     pub tapped: str = "",
     pub heard: str = "",
+    /// Whether a leader is marking cues.
+    pub marking: bool = false,
 }
 
 /// The moment in Mountain time.
@@ -78,7 +85,7 @@ priv fn Model.change_dance(mut m: Model, c: dance.Change) {
     }
 }
 
-priv fn Model.keep_dance(mut m: Model) {
+fn Model.keep_dance(mut m: Model) {
     let body = std.json.encode(m.dance.view)
     m.page.keep("view", body)
 }
@@ -133,6 +140,7 @@ priv fn Model.dance_answered(mut m: Model, a: kit.Answer) {
         m.page.written(a)
         if a.is_good() { m.take_dance(a.body) }
     }
+    if a.key == "song" { if a.is_good() { m.take_dance(a.body) } else { m.page.trouble = a.why() } }
     if m.page.is_due() { m.page.look_again("/api/dance") }
 }
 
@@ -141,6 +149,7 @@ priv fn Model.dance_go(mut m: Model, screen: str) { m.dance_go_to(DancePlace { s
 priv fn Model.dance_go_to(mut m: Model, place: DancePlace) {
     m.dance.place = place.clone()
     m.dance.tapped = ""
+    m.dance.marking = false
     let body = std.json.encode(m.dance.place)
     m.page.trouble = ""
     m.page.put_in_address(true, body)
@@ -177,6 +186,7 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         .Cue(i) => m.jump_to_cue(i),
         .Play => m.page.play_or_pause(),
         .Reload => m.ready_music(),
+        .Mark(what) => m.mark_music(what),
         .Past => m.dance.past = !m.dance.past,
         .Piece(i) => {
             let all = dance.pieces()
@@ -217,6 +227,7 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
 }
 
 priv fn Model.dance_filled(mut m: Model, f: kit.Filled) {
+    if m.music_filled(f) { return }
     let text = f.values.get(0) ?? ""
     let whose = f.values.get(1) ?? ""
     let id = if m.dance.editing.is_empty() { m.page.new_uuid() } else { m.dance.editing.clone() }

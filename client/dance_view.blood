@@ -126,12 +126,12 @@ pub fn Model.dance_header_height(m: Model) -> f32 { if m.dance_screen().is_empty
 priv fn dance_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     let screen = m.dance_screen()
     if screen.is_empty() { return }
-    m.page.header(mut v, look, dance_button("back", "Back", .Home, .Plain), if screen == "schedule" { "Schedule" } else if screen == "videos" { "Videos" } else if screen == "music" { dance.piece_name(m.dance.place.piece) } else { "Your pieces" }, .None)
+    m.page.header(mut v, look, dance_button("back", "Back", .Home, .Plain), if screen == "schedule" { "Schedule" } else if screen == "videos" { "Videos" } else if screen == "music" { dance.piece_name(m.dance.place.piece) } else { "Your pieces" }, m.music_other())
 }
 
-pub fn Model.dance_footer_height(m: Model) -> f32 { m.page.band_height(no_band()) + if m.has_player() { kit.PLAYER } else { 0.0 } }
+pub fn Model.dance_footer_height(m: Model) -> f32 { m.page.band_height(no_band()) + m.music_footer_height() }
 
 priv fn dance_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     m.page.band(mut v, look, no_band())
-    if m.has_player() { m.page.player(mut v, look, m.part_playing(), .Dance(.Play)) }
+    music_footer(m, mut v, look)
 }

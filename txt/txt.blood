@@ -114,3 +114,9 @@ pub fn minutes(seconds: f64) -> str {
     let all: u64 = if seconds > 0.0 { seconds.to_u64() } else { 0 }
     "${all / 60}:${if all % 60 < 10 { "0" } else { "" }}${all % 60}"
 }
+
+/// The same to a tenth, such as 1:05.3.
+pub fn minutes_and_tenths(seconds: f64) -> str {
+    let tenths: u64 = if seconds > 0.0 { (seconds * 10.0 + 0.5).to_u64() } else { 0 }
+    "${minutes((tenths / 10).to_f64())}.${tenths % 10}"
+}

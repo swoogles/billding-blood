@@ -15,9 +15,7 @@ fn dance_music() -> Vec<dance.Music> needs { Db, std.sys.Stdio } fails { DbFaile
     for row in found.rows {
         for i in 0..out.len() {
             if out[i].piece != text_at(row, 0) { continue }
-            if opt_at(row, 1) is .Some(body) {
-                out[i].sheet = std.json.decode<dance.CueSheet>(body) catch { e => { log("error", "dance-cues", "a piece's cues can't be read", "$e"); fail DbFailed {} } }
-            }
+            if opt_at(row, 1) is .Some(body) { out[i].sheet = sheet_in(body)? }
             if opt_at(row, 3) is .Some(version) { out[i].song = .Some(dance.Song { name: text_at(row, 2), version: version.clone(), size: number_at(row, 4) }) }
         }
     }
@@ -38,4 +36,81 @@ fn song_piece(req: http.Request) -> http.Response needs { Db, std.sys.Stdio } fa
         fail DbFailed {}
     } }
     http.Response.bytes(200, move bytes).with_content_type(text_at(found.rows[0], 0)).with_header("Cache-Control", "private, no-store")
+}
+
+fn sheet_in(body: str) -> dance.CueSheet needs { std.sys.Stdio } fails { DbFailed } {
+    std.json.decode<dance.CueSheet>(body) catch { e => {
+        // Going on with none would save over them.
+        log("error", "dance-cues", "a piece's cues can't be read", "$e")
+        fail DbFailed {}
+    } }
+}
+
+/// A piece's cues, held for this transaction to change.
+priv fn cues_to_change(piece: str, me: str) -> dance.CueSheet needs { Db, std.sys.Stdio } fails { DbFailed } {
+    let _ = Db.query("dance-cues-start", "INSERT INTO dance.cue_sheets (piece, body, updated_by) VALUES ($$1, $$2::text::jsonb, $$3) ON CONFLICT (piece) DO NOTHING",
+        [t(piece), t(std.json.encode(dance.first_sheet(piece))), t(me)])?
+    sheet_in(first_of(Db.query("dance-cues", "SELECT body::text FROM dance.cue_sheets WHERE piece = $$1 FOR UPDATE", [t(piece)])?) ?? "")?
+}
+
+priv fn keep_cues(piece: str, s: dance.CueSheet, me: str) needs { Db } fails { DbFailed } {
+    let _ = Db.query("dance-cues-save", "UPDATE dance.cue_sheets SET body = $$2::text::jsonb, updated_by = $$3, updated_at = now() WHERE piece = $$1", [t(piece), t(std.json.encode(s)), t(me)])?
+}
+
+/// Keeps a piece's cues as a leader has them. The tempo is the song's, so what's here stays.
+fn save_cues(piece: str, sent: dance.CueSheet, me: str) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    all_or_nothing("dance-cues", || {
+        let s = cues_to_change(piece, me)?
+        s.cues = sent.cues.clone()
+        s.leadIn = sent.leadIn
+        if s.tidy() is .Some(why) { fail asks(why) }
+        keep_cues(piece, s, me)?
+    })?
+}
+
+/// A song on its way is a row of its own under a name that's no piece's, until all of it is here.
+priv fn waiting_as(upload: str) -> str fails { Refusal } {
+    check_id(upload, "upload")?
+    "upload:$upload"
+}
+
+/// Takes the part of a song from `from` on. Sending one again is harmless.
+fn take_part(req: http.Request, me: str) needs { Db } fails { DbFailed, Refusal } {
+    let name = waiting_as(req.param(1) ?? "")?
+    let from = std.num.parse_u64(asked(query_of(req), "from")) catch { _ => fail asks("That request didn't make sense.") }
+    let part = req.body_bytes().to_vec()
+    if part.is_empty() || from > dance.MAX_SONG || from + part.len() > dance.MAX_SONG { fail asks("That song is over 9.8 MB. Export it as an mp3 at 192 kbps and try again.") }
+    let bytes = pg.Param.ext(pg.BYTEA, true, .Some(move part))
+    let done = if from == 0 {
+        Db.query("dance-song-start", """
+            INSERT INTO dance.piece_songs (piece, name, content_type, version, size, bytes, uploaded_by) VALUES ($$1, '', '', '', 0, $$2, $$3)
+            ON CONFLICT (piece) DO UPDATE SET bytes = excluded.bytes WHERE piece_songs.uploaded_by = excluded.uploaded_by
+            """, [t(name), bytes, t(me)])?
+    } else {
+        Db.query("dance-song-part", """
+            UPDATE dance.piece_songs SET bytes = substring(bytes FOR $$4::int) || $$2 WHERE piece = $$1 AND uploaded_by = $$3 AND length(bytes) >= $$4::int
+            """, [t(name), bytes, t(me), t("$from")])?
+    }
+    if done.rows_affected != 1 { fail Refusal { status: 409, why: "Part of the song is missing. Send it again." } }
+}
+
+/// The whole song is here: it's the piece's now, and so is its tempo.
+fn finish_song(piece: str, upload: str, about: dance.Upload, me: str) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let name = waiting_as(upload)?
+    if about.problem() is .Some(why) { fail asks(why) }
+    let kind = if about.kind.starts_with("audio/") && about.kind.len() < 100 { about.kind.clone() } else { "audio/mpeg" }
+    all_or_nothing("dance-song", || {
+        let there = Db.query("dance-song-whole", "SELECT 1 FROM dance.piece_songs WHERE piece = $$1 AND uploaded_by = $$2 AND length(bytes) = $$3::int", [t(name), t(me), t("${about.size}")])?
+        if there.rows.is_empty() { fail Refusal { status: 409, why: "Part of the song is missing. Send it again." } }
+        let _ = Db.query("dance-song-keep", """
+            INSERT INTO dance.piece_songs (piece, name, content_type, version, size, bytes, uploaded_by)
+            SELECT $$2, $$3, $$4, left(encode(sha256(bytes), 'hex'), 16), length(bytes), bytes, $$5 FROM dance.piece_songs WHERE piece = $$1
+            ON CONFLICT (piece) DO UPDATE SET name = excluded.name, content_type = excluded.content_type, version = excluded.version, size = excluded.size,
+                bytes = excluded.bytes, uploaded_by = excluded.uploaded_by, uploaded_at = now()
+            """, [t(name), t(piece), t(txt.first_chars(about.name, 200)), t(kind), t(me)])?
+        // And any that never got this far.
+        let _ = Db.query("dance-song-tidy", "DELETE FROM dance.piece_songs WHERE piece = $$1 OR piece LIKE 'upload:%' AND uploaded_at < now() - interval '1 day'", [t(name)])?
+        let s = cues_to_change(piece, me)?
+        if s.take_tempo(about) { keep_cues(piece, s, me)? } else { log("warn", "dance-tempo", "a song came with no tempo", "") }
+    })?
 }

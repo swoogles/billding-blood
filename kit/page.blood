@@ -15,7 +15,7 @@ priv const WIDEST: f32 = 720.0
 /// - share (a link in `path`, with `body` saying what it is), open (`path`, in a tab of its own)
 /// - locate (where this device is)
 /// - awake (keep the screen on when `method` is "on")
-/// - sound (see sound.blood)
+/// - sound and song (see sound.blood)
 /// - listen (hear about changes at `path`), news (say `body` for a few seconds), soon (say to look again shortly)
 /// - anything else, which the app's own script in web/apps carries out
 @derive(std.Json)
@@ -63,8 +63,9 @@ pub struct Form {
     pub danger: bool = false,
 }
 
-/// `kind` is text, note, long, number, date (as 2026-12-22), choice or photos. A text field's `choices` are
-/// offered as it's typed. Photos come back as a name for [[Page.send_photos]], or "" for none.
+/// `kind` is text, note, long, number, date (as 2026-12-22), choice, photos or sound. A text field's `choices` are
+/// offered as it's typed. Photos and a sound come back as a name for [[Page.send_photos]]
+/// or [[Page.send_sound]], or "" for none.
 @derive(std.Json)
 pub struct Field {
     pub label: str,
