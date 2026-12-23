@@ -31,7 +31,6 @@ priv fn all_recipe_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
                 rows.push(kit.pick(r.title, .Feasts(.Resume(i))))
             }
             if named { rows.push(.Heading("Recipes")) }
-            rows.push(.Line { text: "", buttons: [feast_button("new", "Add a recipe", .NewRecipe, .Primary), feast_button("tags", "Tags", .Tags, .Plain)] })
         }
     }
     let found = m.feasts.view.search(tag, typed)
@@ -79,7 +78,7 @@ priv fn ingredient_rows(m: Model, r: feasts.Recipe, mut rows: Vec<kit.Row<Msg>>)
 /// Deciding what to buy for it this time.
 priv fn buy_rows(m: Model, r: feasts.Recipe) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.text_row(r.title, true)]
-    for n in m.page.note_rows<Msg>("Turn off what you have already. This is only for this trip, so the recipe stays as it is.") { rows.push(n.clone()) }
+    for n in m.page.note_rows<Msg>("Select what you need for this trip. Your recipe stays the same.") { rows.push(n.clone()) }
     rows.push(.Gap)
     let cart: Vec<kit.Row<Msg>> = []
     for i in 0..m.feasts.picks.len() {
@@ -157,13 +156,16 @@ pub fn Model.lay_out_feasts(mut m: Model) {
     m.show_rows(move rows)
 }
 
-/// What can be done with the recipe on screen.
+/// Screen-wide actions stay within reach as the recipe scrolls.
 priv fn recipe_actions(m: Model) -> Vec<kit.Button<Msg>> {
     let out: Vec<kit.Button<Msg>> = []
+    if m.feast_screen().is_empty() && m.feasts.place.tag.is_empty() {
+        return [feast_button("new", "Add a recipe", .NewRecipe, .Primary), feast_button("tags", "Tags", .Tags, .Plain)]
+    }
     if m.feast_screen() == "buy" && m.recipe() is .Some(r) {
         let n = feasts.wanted(m.feasts.picks).len()
         let open = r.trip.any(|x: list.Need| -> bool { !x.checked })
-        if open { out.push(feast_button("add", if n == 0 { "Take it off Groceries" } else { "Save, with $n to buy" }, .AddThem, .Primary)) }
+        if open { out.push(feast_button("add", if n == 0 { "Take it off Groceries" } else { "Save, with $n to buy" }, .AddThem, if n == 0 { .Danger } else { .Primary })) }
         else if n > 0 { out.push(feast_button("add", "Add $n to Groceries", .AddThem, .Primary)) }
     }
     if m.feast_screen() != "recipe" { return out }
@@ -173,7 +175,7 @@ priv fn recipe_actions(m: Model) -> Vec<kit.Button<Msg>> {
 }
 
 pub fn Model.feasts_header_height(m: Model) -> f32 {
-    if m.feast_screen().is_empty() && (m.page.stage != .Ready || m.feasts.place.tag.is_empty()) { 0.0 } else { kit.HEADER + m.page.choices_height(recipe_actions(m).len()) }
+    if m.feast_screen().is_empty() && (m.page.stage != .Ready || m.feasts.place.tag.is_empty()) { 0.0 } else { kit.HEADER }
 }
 
 priv fn feasts_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
@@ -183,21 +185,26 @@ priv fn feasts_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     let back = if screen == "cook" || screen == "buy" { feast_button("back", "Recipe", .Leave, .Plain) } else { feast_button("back", "Recipes", .Home, .Plain) }
     let other: Option<kit.Button<Msg>> = if screen == "recipe" { .Some(feast_button("share", "Share", .Share, .Plain)) } else if screen == "buy" { .Some(feast_button("lists", "Groceries", .Lists, .Plain)) } else { .None }
     m.page.header(mut v, look, back, title, other)
-    m.page.choices(mut v, look, recipe_actions(m))
 }
 
-/// Only trouble goes at the bottom, over the bar for stepping through a recipe.
-priv fn feasts_band() -> Option<kit.Band<Msg>> { .None }
+priv fn feasts_band(m: Model, empty: bool) -> Option<kit.Band<Msg>> {
+    if empty && m.feast_screen() == "buy" {
+        return .Some(kit.Band { text: "Select an ingredient or add an item below.", buttons: [] })
+    }
+    .None
+}
 
 pub fn Model.feasts_footer_height(m: Model) -> f32 {
     if m.page.stage != .Ready { return 0.0 }
-    m.page.band_height(feasts_band()) + if m.feast_screen() == "cook" { kit.STEPS } else { 0.0 }
+    let buttons = recipe_actions(m)
+    m.page.band_height(feasts_band(m, buttons.is_empty())) + if m.feast_screen() == "cook" { kit.STEPS } else { m.page.choices_height(buttons.len()) }
 }
 
 priv fn feasts_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     if m.page.stage != .Ready { return }
-    m.page.band(mut v, look, feasts_band())
-    if m.feast_screen() != "cook" { return }
+    let buttons = recipe_actions(m)
+    m.page.band(mut v, look, feasts_band(m, buttons.is_empty()))
+    if m.feast_screen() != "cook" { m.page.choices(mut v, look, buttons); return }
     let .Some(r) = m.recipe() else { return }
     let at = m.cook_at()
     let count = if at == 0 { "Ingredients" } else { "$at of ${r.steps.len()}" }

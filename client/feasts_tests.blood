@@ -33,6 +33,7 @@ test "a link to a recipe opens it, from the device when there's no signal" {
     let m = opened_at("feasts", "{\"screen\":\"\",\"recipe\":\"soup\",\"tag\":\"\"}")
     recalled(mut m, "recipes", SOUP)
     assert m.feast_screen() == "recipe" && reads(m, "2 leeks") && reads(m, "1. Chop.")
+    assert m.header_height() == kit.HEADER && m.footer_height() == kit.CHOICES
     looked_up(mut m, 0, "")
     assert m.feast_screen() == "recipe" && m.page.trouble.is_empty()
 }
@@ -44,6 +45,10 @@ test "what's usually bought is on already, and one trip's changes leave the reci
     assert was_asked(m, "/api/groceries/live")
     update_feasts(mut m, .Choose)
     assert m.feast_screen() == "buy" && m.feasts.picks[0].on && !m.feasts.picks[1].on && reads(m, "Usually at home")
+    assert m.header_height() == kit.HEADER && m.footer_height() == kit.CHOICES
+    update_feasts(mut m, .Tick(0))
+    assert recipe_actions(m).is_empty() && m.footer_height() > 0.0
+    update_feasts(mut m, .Tick(0))
     update_feasts(mut m, .Tick(1))
     update_feasts(mut m, .Tweak(0))
     let _ = happened(mut m, 11, "{\"id\":\"tweak\",\"extra\":false,\"values\":[\"1 leek\"]}")
