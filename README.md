@@ -190,7 +190,7 @@ in its environment.
 - In School: reading a new month's menu, which the Scala app does; it shows here once it has.
 - In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
-- In Move the Butte: videos, the rehearsal music and its cues, formations, adding dates to a calendar, and choosing leaders.
+- In Move the Butte: adding videos, keeping them on the phone, slowing or looping them, the rehearsal music and its cues, formations, adding dates to a calendar, and choosing leaders.
   `dance/schedule.blood` is a copy of the Scala version's `Butte.scala`, so a change of schedule goes in both.
 - In Secret Santa: everything an organizer does (people, drawing names, letters, reminders, starting an exchange), which stays in
   the Scala app so nobody is ever written to twice. Nothing here sends Santa's email, so someone who saves a wish list here has

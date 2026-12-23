@@ -26,6 +26,8 @@ priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
     rows.push(kit.pick("Whole schedule", .Dance(.Schedule)))
     if m.dance.known { rows.push(.Pick { label: "Your pieces", after: "", detail: names_of(p.pieces), chosen: false, msg: .Dance(.Pieces), beside: .None }) }
     if !m.dance.known { return rows }
+    let videos = m.dance.view.videos_for(p.pieces).len()
+    if videos > 0 { rows.push(.Pick { label: "Videos", after: "  ($videos)", detail: "", chosen: false, msg: .Dance(.Videos), beside: .None }) }
     rows.push(.Heading("To-dos"))
     m.dance.shown = m.dance.view.todos_for(p.pieces)
     for i in 0..m.dance.shown.len() {
@@ -94,12 +96,22 @@ priv fn piece_rows(m: Model) -> Vec<kit.Row<Msg>> {
     rows
 }
 
-priv fn Model.dance_screen(m: Model) -> str { if m.dance.place.screen == "pieces" && !m.dance.known { "" } else { m.dance.place.screen.clone() } }
+priv fn video_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    let all = m.dance.view.videos_for(m.dance.view.prefs.pieces)
+    for i in 0..all.len() {
+        rows.push(.Pick { label: all[i].title.clone(), after: "", detail: txt.dotted([dance.piece_name(all[i].piece), if all[i].ready { "" } else { "Still being made" }]), chosen: false, msg: .Dance(.Watch(i)), beside: .None })
+    }
+    if all.is_empty() { rows.push(.Note("No videos yet.")) }
+    rows
+}
+
+priv fn Model.dance_screen(m: Model) -> str { if (m.dance.place.screen == "pieces" || m.dance.place.screen == "videos") && !m.dance.known { "" } else { m.dance.place.screen.clone() } }
 
 pub fn Model.lay_out_dance(mut m: Model) {
     m.page.show_bar(.Hidden, "", "")
     let screen = m.dance_screen()
-    let rows = if screen == "schedule" { schedule_rows(m) } else if screen == "pieces" { piece_rows(m) } else { dance_home(mut m) }
+    let rows = if screen == "schedule" { schedule_rows(m) } else if screen == "pieces" { piece_rows(m) } else if screen == "videos" { video_rows(m) } else { dance_home(mut m) }
     rows.push(.Gap)
     m.show_rows(move rows)
 }
@@ -109,7 +121,7 @@ pub fn Model.dance_header_height(m: Model) -> f32 { if m.dance_screen().is_empty
 priv fn dance_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     let screen = m.dance_screen()
     if screen.is_empty() { return }
-    m.page.header(mut v, look, dance_button("back", "Back", .Home, .Plain), if screen == "schedule" { "Schedule" } else { "Your pieces" }, .None)
+    m.page.header(mut v, look, dance_button("back", "Back", .Home, .Plain), if screen == "schedule" { "Schedule" } else if screen == "videos" { "Videos" } else { "Your pieces" }, .None)
 }
 
 pub fn Model.dance_footer_height(m: Model) -> f32 { m.page.band_height(no_band()) }

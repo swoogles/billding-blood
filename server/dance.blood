@@ -6,16 +6,19 @@ const DANCE_VIEW: u32 = 700
 const DANCE_CHANGE: u32 = 701
 const DANCE_POST: u32 = 702
 const DANCE_UNPOST: u32 = 703
+const DANCE_VIDEO: u32 = 704
 
 pub fn dance_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/dance", DANCE_VIEW)?
     work(mut b, .Post, "/api/dance/changes", DANCE_CHANGE)?
     work(mut b, .Put, "/api/dance/todos/{id}", DANCE_POST)?
     work(mut b, .Delete, "/api/dance/todos/{id}", DANCE_UNPOST)?
+    work(mut b, .Get, "/api/dance/videos/{id}/file", DANCE_VIDEO)?
 }
 
-pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> http.Response needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
     let me = canonical_email(who)
+    if route == DANCE_VIDEO { return video_file(config, req.param(0) ?? "")? }
     if route == DANCE_CHANGE {
         let c = sent<dance.Change>(req)?
         all_or_nothing("dance-change", || { change_prefs(me, c)? })?
@@ -32,7 +35,7 @@ pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> 
             INSERT INTO dance.dancers_seen AS s (email) VALUES ($$1) ON CONFLICT (email) DO UPDATE SET last_seen = now() WHERE s.last_seen < now() - interval '1 hour'
             """, [t(me)])?
     }
-    http.Response.json(200, dance.View { prefs: prefs_of(me, "")?, todos: dance_todos()?, leads })
+    http.Response.json(200, dance.View { prefs: prefs_of(me, "")?, todos: dance_todos()?, videos: dance_videos()?, leads })
 }
 
 /// Admins and people given the app lead every piece. Others lead those an admin made them leader of.
@@ -72,6 +75,25 @@ priv fn dance_todos() -> Vec<dance.Todo> needs { Db } fails { DbFailed } {
         out.push(dance.Todo { id: text_at(row, 0), text: text_at(row, 1), piece: opt_at(row, 2) })
     }
     out
+}
+
+/// In the leaders' order. The recordings themselves are in the bucket, where the Scala app makes them.
+priv fn dance_videos() -> Vec<dance.Video> needs { Db } fails { DbFailed } {
+    let out: Vec<dance.Video> = []
+    let found = Db.query("dance-videos", """
+        SELECT id, piece, title, (file_key IS NOT NULL)::int FROM dance.videos
+        WHERE removed_at IS NULL AND original_key IS NOT NULL AND state <> 'failed' ORDER BY position, created_at
+        """, [])?
+    for row in found.rows { out.push(dance.Video { id: text_at(row, 0), piece: text_at(row, 1), title: text_at(row, 2), ready: number_at(row, 3) == 1 }) }
+    out
+}
+
+/// Leads to the recording, for an hour.
+priv fn video_file(config: Config, id: str) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed, Refusal } {
+    let key = first_of(Db.query("dance-video", "SELECT file_key FROM dance.videos WHERE id = $$1 AND removed_at IS NULL AND file_key IS NOT NULL", [t(id)])?)
+    let .Some(there) = key else { fail Refusal { status: 404, why: "That video isn't ready." } }
+    let .Some(bucket) = config.bucket else { fail Refusal { status: 503, why: "Videos can't be reached from here." } }
+    see(bucket.link("GET", there, 3600, .None))
 }
 
 priv fn not_a_leader() -> Refusal { Refusal { status: 403, why: "Only that piece's leaders and admins can change its to-dos." } }

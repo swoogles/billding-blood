@@ -3,7 +3,7 @@ namespace client
 
 @derive(Copy)
 pub enum DanceMsg {
-    Home, Schedule, Pieces,
+    Home, Schedule, Pieces, Videos,
     Past,
     /// By place among the pieces, the leaders' to-dos on screen, and one's own.
     Piece(u64),
@@ -14,6 +14,8 @@ pub enum DanceMsg {
     /// The map for one of every date on the schedule.
     Map(u64),
     Official,
+    /// By place among the videos on screen.
+    Watch(u64),
 }
 
 @derive(std.Json, Eq)
@@ -152,6 +154,11 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         .Home => m.dance_go(""),
         .Schedule => m.dance_go("schedule"),
         .Pieces => m.dance_go("pieces"),
+        .Videos => m.dance_go("videos"),
+        .Watch(i) => {
+            let all = m.dance.view.videos_for(m.dance.view.prefs.pieces)
+            if i < all.len() && all[i].ready { m.page.open("/api/dance/videos/${all[i].id}/file") }
+        },
         .Past => m.dance.past = !m.dance.past,
         .Piece(i) => {
             let all = dance.pieces()

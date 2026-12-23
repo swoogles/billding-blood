@@ -17,7 +17,8 @@ const add = async (p, text, whose) => {
 run(async person => {
   sql(`INSERT INTO dance.piece_leaders (piece, email, added_by) VALUES ('uprising', '${LEE}', 'test');
     INSERT INTO dance.people (email, body) VALUES ('${OLD}', '{"pieces":["uprising"],"done":[],"own":[{"id":"a","text":"From before","done":true}]}');
-    INSERT INTO dance.todos (id, text, piece, added_by) VALUES ('${n}-a', 'Skates ${n}', 'roller-disco', 'test'), ('${n}-b', 'Bios ${n}', NULL, 'test')`)
+    INSERT INTO dance.todos (id, text, piece, added_by) VALUES ('${n}-a', 'Skates ${n}', 'roller-disco', 'test'), ('${n}-b', 'Bios ${n}', NULL, 'test');
+    INSERT INTO dance.videos (id, piece, title, original_key, file_key, state, added_by) VALUES ('${n}-v', 'uprising', 'Walk on ${n}', 'x', 'local/dance/none.mp4', 'ready', 'test'), ('${n}-w', 'uprising', 'Lifts ${n}', 'x', NULL, 'processing', 'test'), ('${n}-x', 'roller-disco', 'Spins ${n}', 'x', 'y', 'ready', 'test')`)
 
   const p = await person('dance')
   await clock(p)
@@ -52,6 +53,13 @@ run(async person => {
   await until('signing in brings them along', () => { const d = prefs(ANA); return d.pieces?.[0] === 'uprising' && d.own?.[0]?.text === 'Knee pads' && d.chosen })
   await until("and shows what leaders posted", has(p, `Bios ${n}`, 'Knee pads'))
   check("but not for a piece they aren't in", !(await tree(p)).includes(`Skates ${n}`))
+  await tap(p, 'Videos')
+  await until('the videos for their piece', has(p, `Walk on ${n}`, `Lifts ${n}`, 'Still being made'))
+  check('and no others', !(await tree(p)).includes(`Spins ${n}`))
+  const film = id => p.context().request.get(`${p.site}/api/dance/videos/${id}/file`, { maxRedirects: 0 }).then(r => r.status())
+  check('one opens where the bucket is known', await film(`${n}-v`) === (process.env.BUCKET_NAME ? 303 : 503), await film(`${n}-v`))
+  check("and one that isn't made doesn't", await film(`${n}-w`) === 404)
+  await p.goBack()
   await tap(p, `Bios ${n}`)
   await until('ticked', () => prefs(ANA).done.includes(`${n}-b`))
   check('known to the leaders', sql(`SELECT count(*) FROM dance.dancers_seen WHERE email = '${ANA}'`) === '1')
@@ -64,6 +72,9 @@ run(async person => {
   const lee = await person('dance', LEE)
   await clock(lee)
   await until('a leader', has(lee, `Skates ${n}`))
+  // Only what's near the screen can be pressed.
+  await lee.mouse.move(200, 500)
+  await lee.mouse.wheel(0, 3000)
   await add(lee, `Hair up ${n}`, 'Uprising dancers')
   await until('posts one', () => sql(`SELECT piece FROM dance.todos WHERE text = 'Hair up ${n}'`) === 'uprising')
   check('for that piece only', (await lee.api('PUT', `/api/dance/todos/${n}-a`, { text: 'x', piece: 'uprising' })).status() === 403 && (await lee.api('PUT', `/api/dance/todos/${n}-c`, { text: 'x', piece: 'roller-disco' })).status() === 403)
@@ -88,5 +99,5 @@ run(async person => {
   await until('and is sent', () => prefs(ANA).own[0].done === true, 40000)
   await until('nothing waiting', async () => await status(p) === '')
   check('no server errors', serverErrors().length === 0, serverErrors())
-  sql(`DELETE FROM dance.todos WHERE text LIKE '%${n}'; DELETE FROM dance.piece_leaders WHERE email = '${LEE}'; DELETE FROM dance.people WHERE email LIKE '%@${at}'; DELETE FROM dance.dancers_seen WHERE email LIKE '%@${at}'`)
+  sql(`DELETE FROM dance.todos WHERE text LIKE '%${n}'; DELETE FROM dance.videos WHERE added_by = 'test'; DELETE FROM dance.piece_leaders WHERE email = '${LEE}'; DELETE FROM dance.people WHERE email LIKE '%@${at}'; DELETE FROM dance.dancers_seen WHERE email LIKE '%@${at}'`)
 })
