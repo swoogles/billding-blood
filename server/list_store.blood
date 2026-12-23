@@ -17,7 +17,8 @@ priv fn maybe(s: Option<str>) -> pg.Param { if s is .Some(x) { pg.Param.text(x) 
 
 priv fn flag(on: bool) -> pg.Param { pg.Param.text(if on { "true" } else { "false" }) }
 
-priv fn array(items: Vec<str>) -> pg.Param {
+/// `items` as one Postgres text[] parameter.
+pub fn text_array(items: Vec<str>) -> pg.Param {
     let all: Vec<Option<str>> = []
     for i in items { all.push(.Some(i.clone())) }
     pg.Param.text(pg.encode_text_array(all.view_of()))
@@ -243,7 +244,7 @@ pub fn check_all(id: str, ids: Vec<str>, by: str) needs { Db } fails { DbFailed,
     exec("check-all", """
         UPDATE list.items SET checked = true, checked_by = $$3, checked_at = now()
         WHERE list_id = $$1 AND id = ANY ($$2::text::text[]) AND NOT checked AND $OPEN
-        """, [t(id), array(ids), t(by)])?
+        """, [t(id), text_array(ids), t(by)])?
 }
 
 /// A store by its saved spelling, whatever its capitals.
@@ -308,12 +309,12 @@ pub fn finish_trip(id: str, given: str, by: str) -> (str, u64) needs { Db } fail
         exec("history", """
             INSERT INTO list.history (trip_id, list_id, item_id, key, display_name, section, store)
             SELECT $$1, list_id, id, key, name, section, $$3 FROM list.items WHERE id = ANY ($$2::text::text[]) ORDER BY checked_at, id
-            """, [t(trip), array(ids), maybe(store)])?
+            """, [t(trip), text_array(ids), maybe(store)])?
         exec("check-events", """
             INSERT INTO list.check_events (trip_id, seq, item_key, section)
             SELECT $$1, row_number() OVER (ORDER BY checked_at, id) - 1, key, section FROM list.items WHERE id = ANY ($$2::text::text[])
-            """, [t(trip), array(ids)])?
-        exec("put-away", "UPDATE list.items SET bought_trip = $$1 WHERE id = ANY ($$2::text::text[])", [t(trip), array(ids)])?
+            """, [t(trip), text_array(ids)])?
+        exec("put-away", "UPDATE list.items SET bought_trip = $$1 WHERE id = ANY ($$2::text::text[])", [t(trip), text_array(ids)])?
         if store is .Some(s) { learn(s, checked, true)? }
         exec("end-trip", "UPDATE list.trips SET done_at = now() WHERE id = $$1", [t(trip)])?
         (trip, ids.len())

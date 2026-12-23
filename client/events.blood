@@ -33,6 +33,10 @@ pub fn happened(mut m: Model, kind: u32, text: str) -> bool {
         m.filled_in(filled)
     } else if kind == 12 {
         if m.lists.stage == .Open || m.lists.stage == .Index { m.refresh_lists() }
+    } else if kind == 13 {
+        m.list_changed()
+    } else if kind == 14 {
+        m.lists.news = []
     } else {
         return false
     }

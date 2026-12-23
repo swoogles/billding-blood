@@ -28,6 +28,14 @@
   .actions button[hidden] { display: none }
   .actions button[value=extra] { margin-left: auto; color: #a3302b }
   .actions button.primary { background: #3b3366; border-color: #3b3366; color: #fff }
+  #away, #news { position: fixed; left: 50%; transform: translateX(-50%); box-sizing: border-box; max-width: calc(100% - 32px); border-radius: 999px; padding: 8px 16px; font-size: 14px; z-index: 1; pointer-events: none }
+  #away { top: calc(6px + env(safe-area-inset-top)); background: #fff3cf; color: #5c4300; border: 1px solid #e6cf8a }
+  #away[hidden] { display: none }
+  #news { top: calc(52px + env(safe-area-inset-top)); background: #3b3366; color: #fff; font-size: 16px; box-shadow: 0 0 0 2px #fff, 0 4px 14px #0005; opacity: 0; transition: opacity .2s }
+  #news.show { opacity: 1 }
+  #news.pop { animation: pop .45s cubic-bezier(.3, 1.6, .5, 1) }
+  @keyframes pop { from { transform: translateX(-50%) scale(.6) } }
+  @media (prefers-reduced-motion: reduce) { #news.pop { animation: none } }
 </style>
 </head>
 <body>
@@ -37,6 +45,8 @@
   <div id="access"></div>
 </div>
 <p id="error" role="alert" hidden></p>
+<div id="away" role="status" hidden>Reconnecting · others' changes may be missing</div>
+<div id="news" role="status" aria-live="polite"></div>
 <form id="add" hidden>
   <input aria-label="Add to the list" placeholder="Add things, with commas between" autocomplete="off" enterkeyhint="done">
   <button>Add</button>

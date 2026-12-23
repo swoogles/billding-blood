@@ -1,0 +1,56 @@
+/// What to say when someone else adds things while you're shopping, as the Scala page does.
+namespace list
+
+/// Rows still to get that weren't there before, while the same trip goes on.
+pub fn added_during_trip(before: View, now: View) -> Vec<Row> {
+    let .Some(was) = before.trip else { return [] }
+    let .Some(is_now) = now.trip else { return [] }
+    if was.id != is_now.id { return [] }
+    let had: Vec<str> = []
+    for s in before.sections { for r in s.rows { had.push(r.id.clone()) } }
+    let out: Vec<Row> = []
+    for s in now.sections { for r in s.rows { if !r.checked && !had.contains(r.id) { out.push(r.clone()) } } }
+    out
+}
+
+/// "a", "a and b", or "a, b and c".
+priv fn in_words(names: Vec<str>) -> str {
+    if names.len() < 2 { return std.text.join(names, "") }
+    let last = names.len() - 1
+    "${std.text.join(names.slice(0, last), ", ")} and ${names[last]}"
+}
+
+/// "Ana added eggs and milk"; "Ana added 6 items" when there are many.
+pub fn say_added(rows: Vec<Row>) -> str {
+    let people: Vec<str> = []
+    for r in rows { if !people.contains(r.addedBy) { people.push(r.addedBy.clone()) } }
+    let out: Vec<str> = []
+    for who in people {
+        let names: Vec<str> = []
+        for r in rows { if r.addedBy == who { names.push(r.name.clone()) } }
+        out.push("$who added ${if names.len() > 4 { "${names.len()} items" } else { in_words(names) }}")
+    }
+    std.text.join(out, "; ")
+}
+
+priv fn by(id: str, who: str) -> Row { Row { id: id.clone(), name: id.clone(), addedBy: who.clone() } }
+
+priv fn during(trip: str, ids: Vec<str>) -> View {
+    let rows: Vec<Row> = []
+    for id in ids { rows.push(Row { id: id.clone(), name: id.clone(), checked: id == "ticked" }) }
+    let open: Option<Trip> = if trip.is_empty() { .None } else { .Some(Trip { id: trip.clone() }) }
+    View { list: Summary { id: "l", name: "L" }, sections: [Section { name: "", rows }], trip: open }
+}
+
+test "what others added is said by person, and counted when it's a lot" {
+    assert say_added([by("eggs", "Ana")]) == "Ana added eggs"
+    assert say_added([by("eggs", "Ana"), by("milk", "Ana"), by("tea", "Bo"), by("jam", "Ana")]) == "Ana added eggs, milk and jam; Bo added tea"
+    assert say_added([by("a", "Ana"), by("b", "Ana"), by("c", "Ana"), by("d", "Ana"), by("e", "Ana")]) == "Ana added 5 items"
+}
+
+test "only new, unchecked things in the same trip are news" {
+    let new = added_during_trip(during("t", ["a"]), during("t", ["a", "b", "ticked"]))
+    assert new.len() == 1 && new[0].id == "b"
+    assert added_during_trip(during("", ["a"]), during("t", ["a", "b"])).is_empty()
+    assert added_during_trip(during("t", ["a"]), during("u", ["a", "b"])).is_empty()
+}

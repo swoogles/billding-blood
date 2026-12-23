@@ -1,6 +1,6 @@
 /// Lists, at list.family.<domain>: the family's shopping lists. Every change answers with the list
 /// as it now is. Not here yet, from the Scala app: taking a recipe's items off, the "someone's
-/// shopping" notification, Siri, where stores are, and pushing changes to open pages.
+/// shopping" notification, Siri, and where stores are.
 namespace billding
 
 const LISTS: u32 = 30
@@ -87,14 +87,14 @@ priv fn answer_with(id: str, me: str) -> http.Response needs { Db } fails { DbFa
 }
 
 /// Answers a list request from `me`, who is allowed here.
-pub fn answer_list(req: http.Request, route: u32, me: str) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } {
+pub fn answer_list(req: http.Request, route: u32, me: str) -> http.Response needs { Db, Live, std.sys.Random, std.sys.Stdio } {
     try { act(req, route, me)? } catch {
         DbFailed {} => http.Response.text(500, "Something went wrong saving or loading that. Try again in a moment."),
         Refusal { status, why } => http.Response.text(status, why),
     }
 }
 
-priv fn act(req: http.Request, route: u32, me: str) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+priv fn act(req: http.Request, route: u32, me: str) -> http.Response needs { Db, Live, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
     let id = req.param(0) ?? ""
     if route == LISTS { return http.Response.json(200, all_lists()?) }
     if route == STORES { return http.Response.json(200, all_stores()?) }
@@ -112,19 +112,27 @@ priv fn act(req: http.Request, route: u32, me: str) -> http.Response needs { Db,
         let given = sent<list.DoneShopping>(req)?.tripId ?? new_nonce("list-done") ?? ""
         check_id(given, "trip")?
         let (trip, count) = finish_trip(id, given, me)?
+        Live.look(id)
         return http.Response.json(200, list.Done { tripId: trip, count, view: view_list(id, me)? })
     }
     if route == LIST_UNCHECK_ALL {
         let ids = uncheck_all(id)?
+        Live.look(id)
         return http.Response.json(200, list.Unchecked { ids, view: view_list(id, me)? })
     }
-    if route == TRIP_REOPEN { return answer_with(reopen_trip(id)?, me)? }
+    if route == TRIP_REOPEN {
+        let on = reopen_trip(id)?
+        Live.look(on)
+        return answer_with(on, me)?
+    }
     if route < ITEM_EDIT {
         change_one_list(req, route, id, me)?
+        Live.look(id)
         return answer_with(id, me)?
     }
     let on = list_of_item(id)?
     change_item(req, route, id, me)?
+    Live.look(on)
     answer_with(on, me)?
 }
 

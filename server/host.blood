@@ -20,6 +20,7 @@ const PROVIDER_CALLBACK: u32 = 16
 const DEV_LOGIN: u32 = 17
 const AUTH_LOG_OUT: u32 = 18
 const LIST_LINK: u32 = 19
+const LIST_LIVE: u32 = 20
 
 @derive(Copy, Eq, Show)
 pub enum Site { Auth, Lines, List, Www, Unknown }
@@ -49,7 +50,7 @@ pub fn home_url(config: Config) -> str {
     if is_local(config.base_domain) { "http://${config.base_domain}:${config.port}/" } else { "https://${config.base_domain}/" }
 }
 
-pub layer Apps(config: Config, assets: Assets): http.App needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/__health", HEALTH)?
         b.add(.Get, "/", PAGE)?
@@ -69,15 +70,18 @@ pub layer Apps(config: Config, assets: Assets): http.App needs { Db, http.Client
         b.add(.Get, "/logout", AUTH_LOG_OUT)?
         list_routes(mut b)?
         b.add(.Get, "/lists/{id}", LIST_LINK)?
+        b.add(.Get, "/api/lists/{id}/live", LIST_LIVE)?
         b.add(.Get, "/{name}", FILE)?
         b.add(.Get, "/{name}/{file}", NESTED_FILE)?
     }
 
-    fn handle(mut req: http.Request) -> http.Response {
+    fn handle(meta: http.RequestMeta, mut req: http.Request, body: http.CompletedBody) -> http.Outcome {
         let route = req.route_id()
-        if route == HEALTH { return http.Response.text(200, "ok") }
+        if route == HEALTH { return .Reply(http.Response.text(200, "ok")) }
         let hostname = hostname_of(req.header("Host") ?? "")
-        match site_of(hostname, config.base_domain) {
+        let site = site_of(hostname, config.base_domain)
+        if route == LIST_LIVE && site == .List { return list_live(config, meta, req) }
+        .Reply(match site {
             .Auth => auth_app(config, req, route),
             .Lines => lines_app(config, assets, req, route),
             .List => list_app(config, assets, req, route),
@@ -86,7 +90,7 @@ pub layer Apps(config: Config, assets: Assets): http.App needs { Db, http.Client
                 log("warn", "host", "no app serves this hostname", hostname)
                 http.Response.text(404, "No app is served at $hostname")
             },
-        }
+        })
     }
 }
 
@@ -121,20 +125,38 @@ priv fn front(config: Config, assets: Assets, req: http.Request, route: u32, app
 }
 
 priv fn list_app(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response
-    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    needs { Db, Live, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     if front(config, assets, req, route, "list", "/list.html") is .Some(done) { return done.clone() }
     // The Scala app's address for a list.
     if route == LIST_LINK { return see("/?list=${encoded(req.param(0) ?? "")}") }
     if route < LISTS && route != ME { return http.Response.status(404) }
-    let .Some(me) = signed_in(config, req, "list") else { return http.Response.text(401, "Sign in to see your lists.") }
-    if route == ME { return http.Response.json(200, lines.Me { email: me }) }
-    let allowed = may_use(config, me, "list", "family") catch { DbFailed {} => return http.Response.text(500, "Something went wrong. Try again in a moment.") }
+    if route == ME {
+        let .Some(who) = signed_in(config, req, "list") else { return http.Response.text(401, "Sign in to see your lists.") }
+        return http.Response.json(200, lines.Me { email: who })
+    }
+    let me = family_member(config, req) catch { NotAllowed { answer } => return answer }
+    answer_list(req, route, me)
+}
+
+/// What to say to someone who can't see the lists.
+priv struct NotAllowed { answer: http.Response }
+
+priv fn family_member(config: Config, req: http.Request) -> str needs { Db, std.sys.Clock, std.sys.Stdio } fails { NotAllowed } {
+    let .Some(me) = signed_in(config, req, "list") else { fail NotAllowed { answer: http.Response.text(401, "Sign in to see your lists.") } }
+    let allowed = may_use(config, me, "list", "family") catch { DbFailed {} => fail NotAllowed { answer: http.Response.text(500, "Something went wrong. Try again in a moment.") } }
     if !allowed {
         log("warn", "list-access", "signed in, but not in the family group", me)
-        return http.Response.text(403, "Lists is for the family. You're signed in as $me.")
+        fail NotAllowed { answer: http.Response.text(403, "Lists is for the family. You're signed in as $me.") }
     }
-    answer_list(req, route, me)
+    me
+}
+
+/// Keeps the request open, to tell the page about changes to one list.
+priv fn list_live(config: Config, meta: http.RequestMeta, req: http.Request) -> http.Outcome needs { Db, Live, std.sys.Clock, std.sys.Stdio } {
+    let _ = family_member(config, req) catch { NotAllowed { answer } => return .Reply(answer) }
+    Live.watch(meta.conn_id, req.param(0) ?? "") catch { DbFailed {} => return .Reply(http.Response.text(500, "Something went wrong. Try again in a moment.")) }
+    .Sse { head: http.ResponseHead.sse(), config: http.SseConfig { write_timeout_ms: 30_000 } }
 }
 
 priv fn lines_app(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response

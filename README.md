@@ -33,6 +33,16 @@ the migrations in `../billding-software`.
 `list/scala_tests.blood` holds what the Scala code answered for 402 inputs. Items merge by the key
 both versions work out, so a change to those rules must be made in both.
 
+## Live updates
+
+A page with a list open hears about changes over `/api/lists/{id}/live` (`server/live.blood`, `web/live.js`),
+with the Scala apps' rules: a beat every 10 seconds, a silent connection replaced after 25, a notice while
+reconnecting, and "Ana added eggs" during a trip. It's server-sent events, not a WebSocket: only the server talks.
+
+Changes made here are sent at once. Changes made in the Scala app are found by asking the database every
+3 seconds while a page is listening. The other way round, an open Scala page doesn't hear about changes made
+here until it next loads the list. A page stops listening a minute after it's hidden, or after 30 minutes untouched.
+
 ## Settings
 
 - `DATABASE_URL`: required
@@ -47,8 +57,7 @@ both versions work out, so a change to those rules must be made in both.
 ## Not done
 
 - In Lists: taking a recipe's items off, the "someone's shopping" notification, adding from Siri,
-  where stores are, and working offline. Changes made elsewhere show within 15 seconds, or on coming
-  back to the page, not at once.
+  where stores are, and working offline.
 - Signing in by emailed link, which the Scala apps have.
 - Signing out covers that app and the sign-in site, not other apps already signed in to. A copied cookie works until it expires, 30 days on.
 - Offline use and installing to the home screen, which the Scala app has.

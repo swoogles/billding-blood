@@ -1,0 +1,119 @@
+/// Tells open pages when their list changes, whoever changed it: here, or in the Scala app over the
+/// same tables. A page listens at /api/lists/{id}/live (server-sent events). It hears `changed` when
+/// it starts and after every change, meaning "load it again", and `beat` every 10 seconds, so a page
+/// that stops hearing beats knows its connection has died without saying so.
+namespace billding
+
+const BEAT_MS: u64 = 10_000
+/// How often to look for changes made elsewhere, while anyone is listening.
+priv const LOOK_MS: u64 = 3_000
+/// How long to leave the database alone after it couldn't be asked.
+priv const REST_MS: u64 = 15_000
+
+pub service Live {
+    /// Starts telling `conn` about a list.
+    fn watch(conn: http.ConnId, id: str) fails { DbFailed }
+    /// Tells everyone watching the list, if it's not as it last was. For just after a change here.
+    fn look(id: str)
+    fn tick(now_ms: u64)
+}
+
+/// What each watched list last looked like, and when the next things are due.
+priv struct Watched {
+    prints: Map<str, str> = Map.new<str, str>(),
+    beat_at: u64 = 0,
+    look_at: u64 = 0,
+}
+
+priv const EVERYONE: str = "everyone"
+
+priv fn topic_of(id: str) -> str { "list $id" }
+
+/// A short text for each list that is different after any change to what its page shows. `xmin` is
+/// the transaction that last wrote a row, so nothing has to be listed column by column.
+priv fn prints_of(ids: Vec<str>) -> Map<str, str> needs { Db } fails { DbFailed } {
+    let found = Db.query("live-look", """
+        SELECT l.id, md5(concat_ws('/', l.xmin,
+          (SELECT string_agg(i.id || ' ' || i.xmin, ',' ORDER BY i.id) FROM list.items i
+           WHERE i.list_id = l.id AND i.deleted_at IS NULL AND i.bought_trip IS NULL),
+          (SELECT string_agg(p.id || ' ' || p.xmin, ',' ORDER BY p.id) FROM list.parts p JOIN list.items i ON i.id = p.item_id
+           WHERE i.list_id = l.id AND i.deleted_at IS NULL AND i.bought_trip IS NULL),
+          (SELECT string_agg(t.id || ' ' || t.xmin, ',' ORDER BY t.id) FROM list.trips t WHERE t.list_id = l.id AND t.done_at IS NULL),
+          (SELECT string_agg(a.store || ' ' || a.key || ' ' || a.xmin, ',' ORDER BY a.store, a.key) FROM list.aisle_locks a),
+          (SELECT string_agg(s.store || ' ' || s.key, ',' ORDER BY s.store, s.key) FROM list.aisle_skips s)))
+        FROM list.lists l WHERE l.id = ANY ($$1::text::text[])
+        """, [text_array(ids)])?
+    let out = Map.new<str, str>()
+    for row in found.rows { out.insert(text_at(row, 0), text_at(row, 1)) }
+    out
+}
+
+/// Asks about `ids` and tells the pages watching any that changed.
+priv fn look_at(watched: Shared<Mutex<Watched>>, ids: Vec<str>) needs { Db, http.SseHub } fails { DbFailed } {
+    let now = prints_of(ids)?
+    for id in ids {
+        let print: str = now.lookup(id) ?? ""
+        let same = Shared.with_mutex(watched) { mut w =>
+            let was: str = w.prints.lookup(id) ?? ""
+            w.prints.insert(id.clone(), print.clone())
+            was == print
+        }
+        if !same { let _ = http.SseHub.publish(topic_of(id), http.SseFrame { event: "changed", data: "list" }) }
+    }
+}
+
+priv fn forget(move watched: Shared<Mutex<Watched>>) { Shared.release_mutex_with<Watched>(move watched) { move _w => } }
+
+pub layer Live.Hub: Live needs { Db, http.SseHub } {
+    let watched: Shared<Mutex<Watched>> = Shared.new_mutex<Watched>(Watched {})
+    defer forget(move watched)
+
+    fn watch(conn: http.ConnId, id: str) fails { DbFailed } {
+        let known = Shared.with_mutex(watched) { mut w => w.prints.lookup(id) is .Some(_) }
+        if !known {
+            let now = prints_of([id.clone()])?
+            Shared.with_mutex(watched) { mut w => w.prints.insert(id.clone(), now.lookup(id) ?? "") }
+        }
+        let _ = http.SseHub.subscribe(conn, topic_of(id))
+        let _ = http.SseHub.subscribe(conn, EVERYONE)
+        // It listens before it loads, so nothing is missed in between.
+        let _ = http.SseHub.push_to(conn, http.SseFrame { event: "changed", data: "hello" })
+        let _ = http.SseHub.push_to(conn, http.SseFrame { event: "beat", data: "1" })
+    }
+
+    fn look(id: str) {
+        if http.SseHub.subscriber_count(topic_of(id)) > 0 { look_at(watched, [id.clone()]) ?? () }
+    }
+
+    fn tick(now_ms: u64) {
+        let beat = Shared.with_mutex(watched) { mut w =>
+            let due = now_ms >= w.beat_at
+            if due { w.beat_at = now_ms + BEAT_MS }
+            due
+        }
+        if beat { let _ = http.SseHub.publish(EVERYONE, http.SseFrame { event: "beat", data: "1" }) }
+        let ids: Vec<str> = Shared.with_mutex(watched) { mut w =>
+            let out: Vec<str> = []
+            if now_ms >= w.look_at {
+                w.look_at = now_ms + LOOK_MS
+                out = w.prints.keys()
+            }
+            out
+        }
+        let still: Vec<str> = []
+        for id in ids {
+            if http.SseHub.subscriber_count(topic_of(id)) > 0 { still.push(id.clone()) }
+            else { Shared.with_mutex(watched) { mut w => let _ = w.prints.remove(id) } }
+        }
+        if still.is_empty() { return }
+        look_at(watched, still) catch { DbFailed {} => Shared.with_mutex(watched) { mut w => w.look_at = now_ms + REST_MS } }
+    }
+}
+
+/// Keeps [[Live]] going between requests.
+pub layer Ticks: http.Ticker needs { Live } {
+    fn on_tick(now_ms: u64) -> http.TickAction {
+        Live.tick(now_ms)
+        .Continue
+    }
+}

@@ -81,3 +81,32 @@ test "signed out and not allowed each say so" {
     m.answered(answer("lists", 401, ""))
     assert m.lists.stage == .SignedOut
 }
+
+test "a change made elsewhere loads the list again, after any change on its way from here" {
+    let m = shopping()
+    let _ = happened(mut m, 13, "")
+    assert m.outbox.len() == 1 && m.outbox[0].contains("\"view\"")
+    m.answered(answer("view", 200, VIEW))
+    m.outbox.clear()
+    update(mut m, .List(.Toggle { section: 0, item: 0 }))
+    let _ = happened(mut m, 13, "")
+    assert m.outbox.len() == 1
+    m.answered(answer("change", 200, VIEW))
+    assert m.outbox.len() == 2 && m.outbox[1].contains("\"view\"")
+}
+
+test "what someone else adds during a trip is said, but not what's added here" {
+    let m = shopping()
+    let _ = happened(mut m, 13, "")
+    m.answered(answer("view", 200, VIEW.replace("[{\"id\":\"1\"", "[{\"id\":\"9\",\"name\":\"Eggs\",\"addedBy\":\"Ana\"},{\"id\":\"seed-1\",\"name\":\"Jam\",\"addedBy\":\"Me\"},{\"id\":\"1\"")))
+    assert m.outbox[1].contains("Ana added Eggs") && !m.outbox[1].contains("Jam")
+    let _ = happened(mut m, 14, "")
+    assert m.lists.news.is_empty()
+}
+
+test "a reload with no answer keeps the list and is tried again" {
+    let m = shopping()
+    let _ = happened(mut m, 13, "")
+    m.answered(answer("view", 0, ""))
+    assert m.lists.stage == .Open && m.lists.trouble.is_empty() && m.outbox[1].contains("\"soon\"")
+}

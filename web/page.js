@@ -39,7 +39,7 @@ function setAddress(method, body) {
 async function answerTo({ key, method, path, body, tries }) {
   for (let turn = 1; ; turn++) {
     try {
-      const r = await fetch(path, { method, signal: AbortSignal.timeout(20000), ...(body && { body, headers: { 'content-type': 'application/json' } }) })
+      const r = await fetch(path, { method, signal: AbortSignal.timeout(15000), ...(body && { body, headers: { 'content-type': 'application/json' } }) })
       return { key, status: r.status, body: await r.text() }
     } catch (err) {
       console.error(JSON.stringify({ stage: `fetch-${key}`, path, turn, detail: String(err) }))

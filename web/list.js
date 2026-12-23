@@ -1,7 +1,8 @@
 // Lists: the box for adding things, forms, and looking again for other people's changes.
 import { begin, isFetching, tell } from './page.js'
+import { listen } from './live.js'
 
-const SEED = 8, TYPED = 9, ADD = 10, FILLED = 11, LOOK = 12
+const SEED = 8, TYPED = 9, ADD = 10, FILLED = 11, LOOK = 12, CHANGED = 13, NEWS_OVER = 14
 
 const bar = document.getElementById('add'), box = bar.querySelector('input')
 box.addEventListener('input', () => tell(TYPED, box.value))
@@ -59,13 +60,29 @@ dialog.addEventListener('close', () => {
   tell(FILLED, JSON.stringify({ id: asked.id, extra: dialog.returnValue === 'extra', values }))
 })
 
-// Someone else, or the Scala version, may have changed the list: look when coming back to the
-// page, and every 15 seconds while it's being used.
+// Other people's changes to the open list arrive as they happen.
+const reconnecting = document.getElementById('away')
+const live = listen({ changed: () => tell(CHANGED, ''), away: on => { reconnecting.hidden = !on } })
+
+// "Ana added eggs", with a pop, for a few seconds.
+const news = document.getElementById('news')
+let newsTimer = 0
+function say(text) {
+  news.textContent = text
+  news.classList.remove('pop')
+  void news.offsetWidth // so the animation runs again
+  news.classList.add('pop', 'show')
+  clearTimeout(newsTimer)
+  newsTimer = setTimeout(() => { news.classList.remove('show'); tell(NEWS_OVER, '') }, 8_000)
+}
+
+// The page of all lists isn't told of changes, nor is a list whose connection is down: look when
+// coming back, and every 15 seconds while the page is being used.
 let used = Date.now()
 for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { used = Date.now() }, true)
 const look = () => { if (document.visibilityState === 'visible' && !isFetching() && !dialog.open) tell(LOOK, '') }
 document.addEventListener('visibilitychange', () => { used = Date.now(); if (ready) look() })
-setInterval(() => { if (ready && Date.now() - used < 5 * 60_000) look() }, 15_000)
+setInterval(() => { if (ready && !live.connected() && Date.now() - used < 5 * 60_000) look() }, 15_000)
 
 // Keeps the box above a phone's keyboard.
 const fit = () => { document.body.style.height = `${visualViewport.height}px`; scrollTo(0, 0) }
@@ -79,6 +96,10 @@ begin({
     bar(r) { bar.hidden = r.method === 'hide'; if (bar.hidden) box.value = '' },
     typed(r) { box.value = r.body; tell(TYPED, box.value) },
     form: r => ask(JSON.parse(r.body)),
+    listen: r => live.to(r.path),
+    news: r => say(r.body),
+    // A reload that got no answer is tried again soon, so the old list isn't left on screen.
+    soon: () => setTimeout(() => tell(CHANGED, ''), 5_000),
     // What couldn't be added goes back in the box to try again.
     answered(r, answer) {
       if (r.key !== 'add' || (answer.status >= 200 && answer.status < 300)) return
