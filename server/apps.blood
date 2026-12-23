@@ -33,6 +33,7 @@ pub fn apps() -> Vec<AppInfo> {
         AppInfo { name: "sayings", subdomain: "sayings", group: "", title: "Sayings", short: "Sayings", about: "The funny and sweet things your kids say", more_for: "family", gives: "Lets them start a family (anyone signed in can join one by invite)", why_sign_in: "Sign in to see your family's sayings.", link: .Some(("invite", "invite")) },
         AppInfo { name: "santa", subdomain: "santa", group: "", title: "Secret Santa", short: "Santa", about: "Who you're Santa for, and everyone's wish lists", why_sign_in: "Sign in to see who you're Santa for.", link: .Some(("organize", "organize")) },
         AppInfo { name: "dance", subdomain: "dance", group: "", title: "Move the Butte", short: "Butte", about: "Countdown, schedule and to-dos for the show", gives: "Makes them a leader of every piece", why_sign_in: "Sign in to keep your pieces and to-dos." },
+        AppInfo { name: DISCUSS, subdomain: "discuss", group: "", title: "DistributedDiscussion", short: "Discuss", about: "Record a podcast together, a turn at a time", gives: "Lets them start discussions (anyone signed in can join one by invite)", why_sign_in: "Sign in to talk, and to hear the others.", link: .Some(("join", "join")) },
         AppInfo { name: "trmnl", subdomain: "trmnl", group: "family", title: "TRMNL", short: "TRMNL", about: "What the e-ink display by the door shows, and when", why_sign_in: "Sign in to pick what the display shows." },
         AppInfo { name: "help", subdomain: "help", group: "", invited: true, title: "Help", short: "Help", about: "Private check-ins, and what helps", why_sign_in: "Sign in to open your own." },
     ]
@@ -58,6 +59,10 @@ const SANTA_ROUTES: u32 = 600
 const DANCE_ROUTES: u32 = 700
 const TRMNL_ROUTES: u32 = 800
 const HELP_ROUTES: u32 = 900
+const DISCUSS_ROUTES: u32 = 1000
+
+/// Its name in the grants, which both versions go by.
+const DISCUSS: str = "distributeddiscussion"
 
 priv fn app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     lines_routes(mut b)?
@@ -69,6 +74,7 @@ priv fn app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     dance_routes(mut b)?
     trmnl_routes(mut b)?
     help_routes(mut b)?
+    discuss_routes(mut b)?
 }
 
 /// Answers a request to `app`'s own routes from `me`, who may use it.
@@ -86,16 +92,17 @@ priv fn answer_app(config: Config, assets: Assets, app: str, req: http.Request, 
     else if app == "dance" && route >= DANCE_ROUTES && route < DANCE_ROUTES + 100 { answer_dance(config, req, route, me)? }
     else if app == "trmnl" && route >= TRMNL_ROUTES && route < TRMNL_ROUTES + 100 { answer_trmnl(config, assets, req, route, me)? }
     else if app == "help" && route >= HELP_ROUTES && route < HELP_ROUTES + 100 { answer_help(config, req, route, me)? }
+    else if app == DISCUSS && route >= DISCUSS_ROUTES && route < DISCUSS_ROUTES + 100 { answer_discuss(config, req, route, me)? }
     else { http.Response.status(404) }
 }
 
 /// Whether `app` vouches for `email`, on their way to `back` in it: they have an invite, or somebody listed them.
 priv fn welcomes(app: str, back: str, email: str) -> bool needs { Db } fails { DbFailed } {
-    app == "sayings" && invite_is_open(back)? || app == "santa" && santa_knows(email)?
+    app == "sayings" && invite_is_open(back)? || app == "santa" && santa_knows(email)? || app == DISCUSS && way_in_is_open(back)?
 }
 
 /// A short text for each of `ids` in `app` that is different after any change to what its page shows.
 /// Only an app whose pages listen needs one.
 priv fn prints_of(app: str, ids: Vec<str>) -> Map<str, str> needs { Db } fails { DbFailed } {
-    if app == "list" { list_prints(ids)? } else { Map.new() }
+    if app == "list" { list_prints(ids)? } else if app == DISCUSS { talk_prints(ids)? } else { Map.new() }
 }

@@ -1,6 +1,6 @@
 // Plays one thing at a time, for any app: see kit/sound.blood. It's kept on the device (files.js), and the lock screen,
 // headphones and speakers can work it.
-import { fetchFile, forgetFiles, keptFile, sendFile } from './files.js'
+import { fetchFile, fetchWhole, forgetFiles, keptFile, sendFile } from './files.js'
 import { beatsOf } from './tempo.js'
 
 const WHY = { 0: 'away', 401: 'signed-out', 409: 'changed' }
@@ -9,7 +9,7 @@ const WHY = { 0: 'away', 401: 'signed-out', 409: 'changed' }
 export function sounds({ said, pressed, trouble }) {
   let el = null, track = null, state = '', got = 0, kept = true, url = '', touched = false, target = null
 
-  const say = () => said({ state, got, kept, at: target ?? el?.currentTime ?? 0, length: el?.duration > 0 && isFinite(el.duration) ? el.duration : 0, playing: !!el && !el.paused && !el.ended })
+  const say = () => said({ state, got, kept, at: target ?? el?.currentTime ?? 0, length: el?.duration > 0 && isFinite(el.duration) ? el.duration : track?.length ?? 0, playing: !!el && !el.paused && !el.ended })
 
   function player() {
     if (el) return el
@@ -57,11 +57,13 @@ export function sounds({ said, pressed, trouble }) {
     say()
   }
 
-  async function load(next) {
+  // `file` is what to play when it's on the page already.
+  async function load(next, file) {
     empty()
     track = next
     state = 'opening'
     kept = true
+    if (file) return use(file)
     const wanted = () => track === next
     // The copy here plays at once, even if there's a newer one to fetch.
     const had = await keptFile(next.key)
@@ -69,7 +71,7 @@ export function sounds({ said, pressed, trouble }) {
     if (had) use(had.blob)
     if (had?.version === next.version) return
     if (!had) { state = 'fetching'; got = 0; say() }
-    const { status, blob, kept: keeps } = await fetchFile(next, n => { got = n; if (wanted() && state === 'fetching') say() })
+    const { status, blob, kept: keeps } = await (next.whole ? fetchWhole : fetchFile)(next, n => { got = n; if (wanted() && state === 'fetching') say() })
     if (!wanted()) return
     if (blob) {
       kept = keeps

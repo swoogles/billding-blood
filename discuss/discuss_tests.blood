@@ -1,0 +1,30 @@
+namespace discuss
+
+test "everyone else who's there is named" {
+    assert View { others: ["Ana"] }.company() == "With Ana"
+    assert View { others: ["Ana", "Bo"] }.company() == "With Ana and Bo"
+    assert View { others: ["Ana", "Bo", "Cy"] }.company() == "With Ana, Bo and Cy"
+    assert View {}.company().starts_with("Nobody else")
+}
+
+test "only the turns that are in the episode count towards it" {
+    let v = View { turns: [Turn { id: "a", by: "Ana", seconds: 4.0 }, Turn { id: "b", by: "Bo", seconds: 8.0, state: "waiting" }, Turn { id: "c", by: "Bo", seconds: 2.5 }] }
+    assert v.length() == 6.5
+    assert Summary { id: "t", topic: "Tea", turns: 1, seconds: 65.0 }.said() == "1 turn · 1:05"
+}
+
+test "the stick is free for whoever isn't resting, and still theirs if they have it" {
+    assert Stick {}.is_free() && Stick { holder: "Me", mine: true, left: 9 }.is_free()
+    let ana = Stick { holder: "Ana", left: 12 }
+    assert !ana.is_free() && ana.until() == 12 && ana.wait(1) == "Ana is talking, for 1 second at most"
+    let resting = Stick { rest: 20 }
+    assert !resting.is_free() && resting.until() == 20 && resting.wait(20).contains("20 seconds")
+}
+
+priv fn sending(kind: str, size: u64, seconds: f64) -> Sending { Sending { kind: kind.clone(), size, seconds } }
+
+test "only a short recording can be sent" {
+    let s = sending("audio/webm", 9000, 30.2)
+    assert s.problem() is .None && s.ending() == "webm" && sending("audio/mp4", 9000, 4.0).ending() == "mp4"
+    for bad in [sending("text/html", 9000, 4.0), sending("audio/webm", 0, 4.0), sending("audio/webm", 9_000_000, 4.0), sending("audio/webm", 9000, 0.0), sending("audio/webm", 9000, 90.0)] { assert bad.problem() is .Some(_) }
+}

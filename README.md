@@ -1,15 +1,15 @@
 # billding-blood
 
-An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts, School, CB Buses, Secret Santa, Move the Butte, TRMNL and Help, rewritten in [Blood](https://github.com/anomalyco/blood)
+An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts, School, CB Buses, Secret Santa, Move the Butte, DistributedDiscussion, TRMNL and Help, rewritten in [Blood](https://github.com/anomalyco/blood)
 0.0.19, server and browser, to compare with the Scala version. It runs on Fly as `billding-blood`, beside it and on the same database:
 https://lines.blood.billdingsoftware.com, https://list.family.blood.billdingsoftware.com, https://sayings.blood.billdingsoftware.com,
 https://feasts.family.blood.billdingsoftware.com, https://school.family.blood.billdingsoftware.com,
-https://bus.blood.billdingsoftware.com, https://santa.blood.billdingsoftware.com, https://dance.blood.billdingsoftware.com, https://trmnl.blood.billdingsoftware.com and https://help.blood.billdingsoftware.com.
+https://bus.blood.billdingsoftware.com, https://santa.blood.billdingsoftware.com, https://dance.blood.billdingsoftware.com, https://discuss.blood.billdingsoftware.com, https://trmnl.blood.billdingsoftware.com and https://help.blood.billdingsoftware.com.
 
 Shared by every app:
 
 - `kit/`: what every browser app is made of. `theme.blood` (letters, and the only place colors are written), `parts.blood` (the components),
-  `page.blood` (forms, the box for adding things, the address, the device, who is signed in), `sound.blood` (something to listen to), `sync.blood` (changes
+  `page.blood` (forms, the box for adding things, the address, the device, who is signed in), `sound.blood` (something to listen to), `tape.blood` (recording from the microphone), `sync.blood` (changes
   waiting to be sent), `stage.blood` (loading, signed out or failed, for an app with one view), `pictures.blood` (pictures among the rows), `words.blood` (what a screen says, for screen readers)
 - `txt/`: text and date helpers for the server and the browser, and `widths.blood` (measuring, wrapping and fitting), for screens and for drawn pictures
 - `ink/`: drawing on the server in black and white: text, boxes and photos, as a PNG
@@ -23,9 +23,9 @@ Shared by every app:
 
 One app's own:
 
-- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `santa/`, `dance/`, `trmnl/`, `help/`: its rules, used by the server and the browser
+- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `santa/`, `dance/`, `discuss/`, `trmnl/`, `help/`: its rules, used by the server and the browser
 - `client/<app>.blood` and `<app>_view.blood`: what it knows, and what's on its screens (School is small enough for one file)
-- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa*.blood`, `server/dance.blood`, `server/trmnl*.blood`, `server/help.blood`: its routes and tables
+- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa*.blood`, `server/dance.blood`, `server/discuss.blood`, `server/trmnl*.blood`, `server/help.blood`: its routes and tables
 - `web/apps/<app>/`: its name, icons, and anything only its page does
 - `panel/`: what TRMNL's display shows, drawn with `ink` from what the other apps have. `blood test panel` leaves every screen in `out/panel` to look at.
 
@@ -248,7 +248,20 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 - `AUTH_DEV_LOGIN=true`: sign in by typing an email. It works only on localhost, needs no key or
   provider, and makes the server answer only this machine.
 
+## Recording
+
+`Page.open_tape` asks for the microphone, `Page.start_tape(most)` records, and `Event.Taped` says how it's going (`kit/tape.blood`,
+`web/tape.js`). The page holds the recording: a `kit.Track` with its `file` plays it, `Page.send_straight` sends it to the bucket, and
+`Page.drop_tape` throws it away. It's WebM, or MP4 on an iPhone that can't make that. A `Track` that's `whole` is fetched in one go from a link
+to the bucket. `Page.count_down` says how many seconds are left of something.
+
+DistributedDiscussion's turns go in the Scala app's `distributed_discussion.segments` as `waiting`. **The Scala app's server cleans them up** and
+joins them into the episode, looking every 10 seconds. Until then a turn plays as it was recorded. Who has the talking stick is a row
+that runs out by the database's clock, so the two versions can't both give it out.
+
 ## Not done
+
+- In DistributedDiscussion: joining by an id instead of a link, which only ever worked for people already in it.
 
 - In Feasts: reading a recipe from a link, deleting a recipe, and choosing which ingredients a step uses.
 - In School: reading a new month's menu, which the Scala app does; it shows here once it has.

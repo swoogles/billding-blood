@@ -35,6 +35,7 @@ const TO_ADMIN: u32 = 35
 const INSTALL_PAGE: u32 = 36
 const DISPLAY: u32 = 37
 const DISPLAY_SAVE: u32 = 38
+const DISCUSS_LIVE: u32 = 40
 
 @derive(Eq, Show)
 pub enum Site { Auth, App(str), Home, Bare, Short(str), Unknown }
@@ -105,6 +106,7 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
         app_routes(mut b)?
         work(mut b, .Get, "/api/lists/{id}/live", LIST_LIVE)?
         work(mut b, .Get, GROCERIES_CHANGES, GROCERIES_LIVE)?
+        work(mut b, .Get, "/api/talks/{id}/live", DISCUSS_LIVE)?
         b.add(.Get, "/{name}", FILE)?
         b.add(.Get, "/{name}/{file}", NESTED_FILE)?
     }
@@ -136,6 +138,7 @@ priv fn answer(config: Config, assets: Assets, req: http.Request) -> http.Outcom
     let site = site_of(hostname, config.base_domain)
     if route == LIST_LIVE && site == .App("list") { return live(config, req, "list", req.param(0) ?? "") }
     if route == GROCERIES_LIVE && site == .App("feasts") { return live(config, req, "feasts", GROCERIES) }
+    if route == DISCUSS_LIVE && site == .App(DISCUSS) { return live(config, req, DISCUSS, req.param(0) ?? "") }
     .Reply(match site {
         .Auth => try { auth_app(config, assets, req, route)? } catch { DbFailed {} => page_of(503, "Something went wrong", "", "<h1>Something went wrong</h1><p>Try again in a moment.</p>") },
         .App(name) => app_at(config, assets, req, route, name),
@@ -236,13 +239,13 @@ priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, na
 @derive(std.Json)
 priv struct Me { email: str }
 
-/// Keeps the request open, to tell the page about changes to a list, for someone who may use `name`.
+/// Keeps the request open, to tell the page about changes to a list, or to a discussion they're in, for someone who may use `name`.
 priv fn live(config: Config, req: http.Request, name: str, id: str) -> http.Outcome needs { Db, Live, std.sys.Clock, std.sys.Stdio } {
     let .Some(app) = app_called(name) else { return .Reply(http.Response.status(404)) }
     let topic = ""
     let refused: Option<http.Response> = try {
-        let _ = member(config, req, app)?
-        topic = Live.ready("list", id)?
+        let who = member(config, req, app)?
+        topic = if name == DISCUSS { Live.ready(name, their_talk(who, id)?)? } else { Live.ready("list", id)? }
         .None
     } catch {
         DbFailed {} => .Some(db_down()),

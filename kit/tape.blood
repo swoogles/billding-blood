@@ -1,0 +1,45 @@
+/// Recording from the microphone, one thing at a time: the page holds what was said until it's sent or thrown away.
+/// web/tape.js is the other half.
+///
+/// [[Page.open_tape]] asks to use the microphone, and [[Page.start_tape]] records once it may. [[Event.Taped]] says
+/// [[Page.tape]] is different. To hear it, load a [[Track]] with its `file`; to send it, give `file` to [[Page.send_straight]].
+namespace kit
+
+/// How it's going. `state` is "" for nothing, then asking (whether it may), open (it may, and nothing's recorded yet), recording
+/// and done, or one of refused (they, or their device, said no), missing (there's no microphone, or the browser can't) and failed.
+/// `at` is how many seconds there are so far, or in all. `file` names it once it's done.
+@derive(std.Json)
+pub struct Tape {
+    pub state: str = "",
+    pub at: f64 = 0.0,
+    pub file: str = "",
+}
+
+/// Whether it's being made ready, or made.
+pub fn Tape.is_running(t: Tape) -> bool { t.state == "asking" || t.state == "open" || t.state == "recording" }
+
+/// Why there's nothing recorded, if something went wrong.
+pub fn Tape.why(t: Tape) -> Option<str> {
+    if t.state == "refused" { .Some("Recording needs your microphone. Allow it for this site in your browser's settings, then try again.") }
+    else if t.state == "missing" { .Some("There's no microphone to record with here.") }
+    else if t.state == "failed" { .Some("That didn't record. Try again.") }
+    else { .None }
+}
+
+/// Asks to use the microphone, throwing away what was recorded before. The first time, the browser asks them.
+pub fn Page.open_tape(mut p: Page) {
+    p.tape = Tape { state: "asking" }
+    p.ask(Request { op: "tape", method: "open" })
+}
+
+/// Records, for `most` seconds at most.
+pub fn Page.start_tape(mut p: Page, most: u64) { p.ask(Request { op: "tape", method: "start", body: "$most" }) }
+
+pub fn Page.stop_tape(mut p: Page) { p.ask(Request { op: "tape", method: "stop" }) }
+
+/// Throws away what's recorded, and lets go of the microphone.
+pub fn Page.drop_tape(mut p: Page) {
+    if p.tape.state.is_empty() { return }
+    p.tape = Tape {}
+    p.ask(Request { op: "tape", method: "drop" })
+}

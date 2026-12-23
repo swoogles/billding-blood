@@ -32,7 +32,6 @@ pub struct Shown {
 /// The apps only the Scala version has.
 priv fn elsewhere() -> Vec<Grantable> {
     [
-        Grantable { name: "distributeddiscussion", title: "DistributedDiscussion", at: "discuss", anyone: true, gives: "Lets them start discussions (anyone signed in can join one by invite)" },
         Grantable { name: "openspaces", title: "OpenSpaces", at: "openspaces", anyone: true, gives: "Lets them propose, vote and sign up; without it they can only look" },
     ]
 }

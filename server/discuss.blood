@@ -1,0 +1,290 @@
+/// DistributedDiscussion, at discuss.<domain>, on the Scala app's `distributed_discussion` tables: a podcast recorded a turn at
+/// a time, by whoever has the talking stick. Anyone signed in may join a discussion by its link; starting one takes a grant.
+/// Only those in it see or hear anything of it.
+///
+/// Recordings go from the page straight to the bucket. The Scala app's server looks every 10 seconds for ones sent to either
+/// version, cleans them up, and joins them into the episode so far: this one has neither the memory nor ffmpeg.
+namespace billding
+
+const TALKS: u32 = 1000
+const TALK_NAME: u32 = 1001
+const TALK_START: u32 = 1002
+const TALK_JOIN: u32 = 1003
+// From here on, the address starts with a discussion they're in.
+const TALK_VIEW: u32 = 1010
+const TALK_INVITE: u32 = 1011
+const TALK_TAKE: u32 = 1012
+const TALK_GIVE: u32 = 1013
+const TALK_EPISODE: u32 = 1014
+const TALK_SOUND: u32 = 1015
+const TALK_SEND: u32 = 1016
+const TALK_SENT: u32 = 1017
+
+/// How long someone waits after a turn, and after giving the stick back unused when there are enough others to want it.
+const REST_SPOKEN: u64 = 30
+const REST_UNUSED: u64 = 60
+const ENOUGH: u64 = 3
+
+pub fn discuss_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Get, "/api/talks", TALKS)?
+    work(mut b, .Put, "/api/talks/name", TALK_NAME)?
+    work(mut b, .Post, "/api/talks", TALK_START)?
+    work(mut b, .Post, "/api/talks/join/{token}", TALK_JOIN)?
+    work(mut b, .Get, "/api/talks/{id}", TALK_VIEW)?
+    work(mut b, .Post, "/api/talks/{id}/invite", TALK_INVITE)?
+    work(mut b, .Post, "/api/talks/{id}/take", TALK_TAKE)?
+    work(mut b, .Post, "/api/talks/{id}/give", TALK_GIVE)?
+    work(mut b, .Get, "/api/talks/{id}/episode", TALK_EPISODE)?
+    work(mut b, .Get, "/api/talks/{id}/turns/{turn}", TALK_SOUND)?
+    work(mut b, .Post, "/api/talks/{id}/turns", TALK_SEND)?
+    work(mut b, .Put, "/api/talks/{id}/turns/{turn}", TALK_SENT)?
+}
+
+/// Someone asking: who they are in the `participants` table.
+struct Talker {
+    config: Config,
+    id: str,
+    me: str,
+}
+
+fn talk_sql(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult needs { Db } fails { DbFailed } { Db.query("discuss-$stage", sql, params)? }
+
+/// Everyone who comes is one, by a name from their email until they pick another.
+fn talker(config: Config, who: str) -> Talker needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let me = canonical_email(who)
+    let find = "SELECT id::text FROM distributed_discussion.participants WHERE email = $$1"
+    if first_of(talk_sql("me", find, [t(me)])?) is .Some(id) { return Talker { config: config.clone(), id: id.clone(), me } }
+    let fresh = fresh_id("discuss-me")?
+    let _ = talk_sql("new", "INSERT INTO distributed_discussion.participants (id, email, display_name) VALUES ($$1::uuid, $$2, $$3) ON CONFLICT (email) DO NOTHING", [t(fresh), t(me), t(txt.first_name(me))])?
+    // The other version may have been first.
+    Talker { config: config.clone(), id: first_of(talk_sql("me", find, [t(me)])?) ?? fresh, me }
+}
+
+pub fn answer_discuss(config: Config, req: http.Request, route: u32, who: str) -> http.Response
+    needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    let a = talker(config, who)?
+    let first = req.param(0) ?? ""
+    if route == TALKS { return a.home()? }
+    if route == TALK_NAME {
+        let name = text_of(sent<discuss.Rename>(req)?.name, "name", discuss.MAX_NAME)?
+        let _ = talk_sql("rename", "UPDATE distributed_discussion.participants SET display_name = $$2 WHERE id = $$1::uuid", [t(a.id), t(name)])?
+        return a.home()?
+    }
+    if route == TALK_START { return a.view(a.start(text_of(sent<discuss.Topic>(req)?.topic, "topic", discuss.MAX_TOPIC)?)?)? }
+    if route == TALK_JOIN { return a.view(a.join(first)?)? }
+    let talk = their_talk(who, first)?
+    if route == TALK_EPISODE {
+        if episode_of(talk)?.is_empty() { fail Refusal { status: 404, why: "There's no episode yet." } }
+        return see(a.bucket()?.link("GET", "discuss/$talk/episode_draft.mp3", 3600, .None))
+    }
+    let turn = std.text.ascii_lower_str(req.param(1) ?? "")
+    if route == TALK_SOUND { return see(a.bucket()?.link("GET", turn_key(talk, turn)?, 3600, .None)) }
+    if route == TALK_SEND {
+        let s = checked_sending(req)?
+        let id = fresh_id("discuss-turn")?
+        return http.Response.json(200, Ticket { id, url: a.bucket()?.link("PUT", "discuss/${raw_name(talk, id, s)}", 600, .Some(Upload { kind: s.kind.clone(), size: s.size })) })
+    }
+    if route == TALK_TAKE { a.take(talk)? }
+    else if route == TALK_GIVE { a.give(talk)? }
+    else if route == TALK_SENT { a.keep_turn(talk, turn, checked_sending(req)?)? }
+    else if route == TALK_INVITE && link_to(talk)?.is_empty() {
+        let _ = talk_sql("invite", "INSERT INTO distributed_discussion.invite_links (id, discussion_id, created_by, token) VALUES ($$1::uuid, $$2::uuid, $$3::uuid, $$4)",
+            [t(fresh_id("discuss-invite")?), t(talk), t(a.id), t(fresh_id("discuss-invite")?)])?
+    }
+    if route != TALK_VIEW { Live.look(DISCUSS, talk) }
+    a.view(talk)?
+}
+
+priv fn Talker.bucket(a: Talker) -> Bucket fails { Refusal } {
+    let .Some(b) = a.config.bucket else { fail Refusal { status: 503, why: "Recordings can't be reached from here." } }
+    b.clone()
+}
+
+/// The discussion `raw`, if `who` is in it.
+pub fn their_talk(who: str, raw: str) -> str needs { Db } fails { DbFailed, Refusal } {
+    if !is_uuid(raw) { fail no_such("discussion") }
+    let found = first_of(talk_sql("member", """
+        SELECT m.discussion_id::text FROM distributed_discussion.discussion_participants m JOIN distributed_discussion.participants p ON p.id = m.participant_id
+        WHERE m.discussion_id = $$1::uuid AND p.email = $$2
+        """, [t(raw), t(canonical_email(who))])?)
+    let .Some(id) = found else { fail Refusal { status: 403, why: "You aren't in this discussion. Ask someone in it for an invite link." } }
+    id.clone()
+}
+
+priv fn Talker.home(a: Talker) -> http.Response needs { Db } fails { DbFailed } {
+    let talks: Vec<discuss.Summary> = []
+    let found = talk_sql("home", """
+        SELECT d.id::text, d.topic, count(s.id), coalesce(sum(s.duration_seconds), 0) FROM distributed_discussion.discussions d
+          JOIN distributed_discussion.discussion_participants m ON m.discussion_id = d.id LEFT JOIN distributed_discussion.segments s ON s.discussion_id = d.id
+        WHERE m.participant_id = $$1::uuid GROUP BY d.id ORDER BY d.created_at DESC
+        """, [t(a.id)])?
+    for row in found.rows { talks.push(discuss.Summary { id: text_at(row, 0), topic: text_at(row, 1), turns: number_at(row, 2), seconds: seconds_at(row, 3) }) }
+    let name = first_of(talk_sql("name", "SELECT coalesce(display_name, '') FROM distributed_discussion.participants WHERE id = $$1::uuid", [t(a.id)])?) ?? ""
+    http.Response.json(200, discuss.Home { name, canStart: was_given(a.config, a.me, DISCUSS, "")?, talks })
+}
+
+priv fn seconds_at(row: Vec<Option<Vec<u8>>>, col: u64) -> f64 { std.num.parse_f64(text_at(row, col)) ?? 0.0 }
+
+priv fn Talker.view(a: Talker, talk: str) -> http.Response needs { Db } fails { DbFailed } {
+    let v = discuss.View { id: talk.clone(), episode: episode_of(talk)?, invite: "" }
+    v.topic = first_of(talk_sql("topic", "SELECT topic FROM distributed_discussion.discussions WHERE id = $$1::uuid", [t(talk)])?) ?? ""
+    let token = link_to(talk)?
+    if !token.is_empty() { v.invite = "${site_url(a.config, DISCUSS)}/join/$token" }
+    let others = talk_sql("others", """
+        SELECT coalesce(p.display_name, 'Someone') FROM distributed_discussion.discussion_participants m JOIN distributed_discussion.participants p ON p.id = m.participant_id
+        WHERE m.discussion_id = $$1::uuid AND p.id <> $$2::uuid ORDER BY m.joined_at
+        """, [t(talk), t(a.id)])?
+    for row in others.rows { v.others.push(text_at(row, 0)) }
+    let turns = talk_sql("turns", """
+        SELECT s.id::text, coalesce(p.display_name, 'Someone'), (p.id = $$2::uuid)::int, s.duration_seconds, to_json(s.created_at)#>>'{}', s.state
+        FROM distributed_discussion.segments s JOIN distributed_discussion.participants p ON p.id = s.participant_id WHERE s.discussion_id = $$1::uuid ORDER BY s.created_at, s.id
+        """, [t(talk), t(a.id)])?
+    for row in turns.rows { v.turns.push(discuss.Turn { id: text_at(row, 0), by: text_at(row, 1), mine: number_at(row, 2) == 1, seconds: seconds_at(row, 3), at: text_at(row, 4), state: text_at(row, 5) }) }
+    let held = talk_sql("stick", """
+        SELECT coalesce(p.display_name, 'Someone'), (p.id = $$2::uuid)::int, ceil(extract(epoch FROM k.expires_at - now()))::int
+        FROM distributed_discussion.sticks k JOIN distributed_discussion.participants p ON p.id = k.holder WHERE k.discussion_id = $$1::uuid AND k.expires_at > now()
+        """, [t(talk), t(a.id)])?
+    if !held.rows.is_empty() { v.stick = discuss.Stick { holder: text_at(held.rows[0], 0), mine: number_at(held.rows[0], 1) == 1, left: number_at(held.rows[0], 2) } }
+    v.stick.rest = a.rest(talk)?
+    http.Response.json(200, v)
+}
+
+/// The version of all its turns joined, which is there once one has been cleaned up. "" before.
+priv fn episode_of(talk: str) -> str needs { Db } fails { DbFailed } {
+    first_of(talk_sql("episode", "SELECT coalesce(left(md5(string_agg(id || ' ' || duration_seconds, ',' ORDER BY id)), 12), '') FROM distributed_discussion.segments WHERE discussion_id = $$1::uuid AND state = 'ready'", [t(talk)])?) ?? ""
+}
+
+/// The newest link to it, which works again and again.
+priv fn link_to(talk: str) -> str needs { Db } fails { DbFailed } {
+    first_of(talk_sql("link", "SELECT token FROM distributed_discussion.invite_links WHERE discussion_id = $$1::uuid ORDER BY created_at DESC LIMIT 1", [t(talk)])?) ?? ""
+}
+
+priv fn Talker.start(a: Talker, topic: str) -> str needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if !was_given(a.config, a.me, DISCUSS, "")? { fail Refusal { status: 403, why: "Starting discussions is by invitation for now." } }
+    let id = fresh_id("discuss-start")?
+    all_or_nothing("discuss-start", || {
+        let _ = talk_sql("start", "INSERT INTO distributed_discussion.discussions (id, topic, creator_id) VALUES ($$1::uuid, $$2, $$3::uuid)", [t(id), t(topic), t(a.id)])?
+        a.enter(id)?
+    })?
+    log("info", "discuss-start", "started", id)
+    id
+}
+
+priv fn Talker.enter(a: Talker, talk: str) needs { Db } fails { DbFailed } {
+    let _ = talk_sql("enter", "INSERT INTO distributed_discussion.discussion_participants (discussion_id, participant_id) VALUES ($$1::uuid, $$2::uuid) ON CONFLICT DO NOTHING", [t(talk), t(a.id)])?
+}
+
+/// The discussion a link is to, and whether it takes new people.
+priv fn talk_behind(token: str) -> Option<(str, bool)> needs { Db } fails { DbFailed } {
+    let found = talk_sql("token", """
+        SELECT d.id::text, (d.status NOT IN ('closed', 'published'))::int FROM distributed_discussion.invite_links l JOIN distributed_discussion.discussions d ON d.id = l.discussion_id
+        WHERE l.token = $$1
+        """, [t(token)])?
+    if found.rows.is_empty() { .None } else { .Some((text_at(found.rows[0], 0), number_at(found.rows[0], 1) == 1)) }
+}
+
+priv fn Talker.join(a: Talker, token: str) -> str needs { Db, Live, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let .Some((talk, open)) = talk_behind(token)? else { fail Refusal { status: 404, why: "That invite link isn't valid. Ask for a new one." } }
+    if !open { fail Refusal { status: 410, why: "That discussion isn't taking new people." } }
+    a.enter(talk)?
+    log("info", "discuss-join", "joined by invite", talk)
+    Live.look(DISCUSS, talk)
+    talk
+}
+
+/// Whether `back`, an address in this app, is an invite that still works.
+pub fn way_in_is_open(back: str) -> bool needs { Db } fails { DbFailed } {
+    let start = "/?join="
+    back.starts_with(start) && talk_behind(back[start.len()..].clone())? is .Some((_, true))
+}
+
+/// How many seconds they have to let others go first.
+priv fn Talker.rest(a: Talker, talk: str) -> u64 needs { Db } fails { DbFailed } {
+    let found = talk_sql("rest", """
+        SELECT ceil(extract(epoch FROM until - now()))::int FROM distributed_discussion.cooldowns
+        WHERE discussion_id = $$1::uuid AND participant_id = $$2::uuid AND until > now()
+        """, [t(talk), t(a.id)])?
+    if found.rows.is_empty() { 0 } else { number_at(found.rows[0], 0) }
+}
+
+priv fn Talker.wait(a: Talker, talk: str, seconds: u64) needs { Db } fails { DbFailed } {
+    let _ = talk_sql("wait", """
+        INSERT INTO distributed_discussion.cooldowns (discussion_id, participant_id, until) VALUES ($$1::uuid, $$2::uuid, now() + $$3::text::int * interval '1 second')
+        ON CONFLICT (discussion_id, participant_id) DO UPDATE SET until = excluded.until
+        """, [t(talk), t(a.id), t("$seconds")])?
+}
+
+/// Takes the stick to record with. Only one can have it: the row is claimed in one go, and an expired one is as good as none.
+/// The Scala app claims and starts apart, since its page asks for the microphone in between; here that's been asked already.
+priv fn Talker.take(a: Talker, talk: str) needs { Db } fails { DbFailed, Refusal } {
+    if a.rest(talk)? > 0 { fail Refusal { status: 429, why: "You spoke last; give someone else a turn first." } }
+    let got = talk_sql("take", """
+        INSERT INTO distributed_discussion.sticks AS k (discussion_id, holder, recording, since, expires_at)
+        VALUES ($$1::uuid, $$2::uuid, true, now(), now() + $$3::text::int * interval '1 second')
+        ON CONFLICT (discussion_id) DO UPDATE SET holder = excluded.holder, recording = true, since = excluded.since, expires_at = excluded.expires_at
+        WHERE k.expires_at <= now() OR k.holder = excluded.holder RETURNING 1
+        """, [t(talk), t(a.id), t("${discuss.LONGEST}")])?
+    if got.rows.is_empty() { fail Refusal { status: 409, why: "Someone else has the stick." } }
+}
+
+/// Whether they had it to let go of.
+priv fn Talker.let_go(a: Talker, talk: str) -> bool needs { Db } fails { DbFailed } {
+    talk_sql("give", "DELETE FROM distributed_discussion.sticks WHERE discussion_id = $$1::uuid AND holder = $$2::uuid", [t(talk), t(a.id)])?.rows_affected > 0
+}
+
+/// Gives it back unused, which costs a wait when others may want it, so nobody can hog it.
+priv fn Talker.give(a: Talker, talk: str) needs { Db } fails { DbFailed } {
+    if !a.let_go(talk)? { return }
+    let there = first_of(talk_sql("count", "SELECT (count(*) >= $$2::text::int)::int FROM distributed_discussion.discussion_participants WHERE discussion_id = $$1::uuid", [t(talk), t("$ENOUGH")])?)
+    if there == .Some("1") { a.wait(talk, REST_UNUSED)? }
+}
+
+priv fn checked_sending(req: http.Request) -> discuss.Sending fails { Refusal } {
+    let s = sent<discuss.Sending>(req)?
+    if s.problem() is .Some(why) { fail asks(why) }
+    s
+}
+
+/// What `segments.storage_key` calls a recording, which is where it is under discuss/.
+priv fn raw_name(talk: str, turn: str, s: discuss.Sending) -> str { "$talk/$turn.${s.ending()}" }
+
+/// Where to hear a turn: the cleaned-up one once there is one.
+priv fn turn_key(talk: str, turn: str) -> str needs { Db } fails { DbFailed, Refusal } {
+    if !is_uuid(turn) { fail no_such("recording") }
+    let found = talk_sql("sound", "SELECT state, storage_key FROM distributed_discussion.segments WHERE id = $$1::uuid AND discussion_id = $$2::uuid", [t(turn), t(talk)])?
+    if found.rows.is_empty() { fail no_such("recording") }
+    if text_at(found.rows[0], 0) == "ready" { "discuss/$talk/processed/$turn.mp3" } else { "discuss/${text_at(found.rows[0], 1)}" }
+}
+
+/// It's in the bucket: it waits for the Scala app's server to clean it up, and the stick is free. Saying so twice adds it once.
+priv fn Talker.keep_turn(a: Talker, talk: str, turn: str, s: discuss.Sending) needs { Db, http.Client, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if !is_uuid(turn) { fail no_such("recording") }
+    let name = raw_name(talk, turn, s)
+    if !a.bucket()?.has("discuss/$name") { fail asks("The recording didn't arrive. Try again.") }
+    all_or_nothing("discuss-turn", || {
+        let added = talk_sql("turn", """
+            INSERT INTO distributed_discussion.segments (id, discussion_id, participant_id, duration_seconds, storage_key, state)
+            VALUES ($$1::uuid, $$2::uuid, $$3::uuid, $$4::text::float8, $$5, 'waiting') ON CONFLICT (id) DO NOTHING
+            """, [t(turn), t(talk), t(a.id), t("${s.seconds}"), t(name)])?
+        if added.rows_affected > 0 {
+            let _ = a.let_go(talk)?
+            a.wait(talk, REST_SPOKEN)?
+        }
+    })?
+}
+
+/// For live updates. An expired stick counts as a change, and so does someone new or a new name.
+pub fn talk_prints(ids: Vec<str>) -> Map<str, str> needs { Db } fails { DbFailed } {
+    let found = talk_sql("look", """
+        SELECT d.id::text, md5(concat_ws('/',
+          (SELECT k.xmin || ' ' || (k.expires_at > now()) FROM distributed_discussion.sticks k WHERE k.discussion_id = d.id),
+          (SELECT string_agg(s.id || ' ' || s.xmin, ',' ORDER BY s.id) FROM distributed_discussion.segments s WHERE s.discussion_id = d.id),
+          (SELECT string_agg(p.id || ' ' || p.xmin, ',' ORDER BY p.id) FROM distributed_discussion.discussion_participants m
+             JOIN distributed_discussion.participants p ON p.id = m.participant_id WHERE m.discussion_id = d.id)))
+        FROM distributed_discussion.discussions d WHERE d.id::text = ANY ($$1::text::text[])
+        """, [text_array(ids)])?
+    let out = Map.new<str, str>()
+    for row in found.rows { out.insert(text_at(row, 0), text_at(row, 1)) }
+    out
+}

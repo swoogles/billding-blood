@@ -20,6 +20,9 @@ const icons = {
   sun: 'M12 8a4 4 0 1 0 .01 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M19 5l-1.4 1.4M6.4 17.6 5 19',
   cards: 'M12 20S3 14.5 3 8.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 9 1.5C21 14.5 12 20 12 20z',
   settings: 'M4 7h9m5 0h2M4 17h2m5 0h9M15.5 5a2 2 0 1 0 .01 0M8.5 15a2 2 0 1 0 .01 0',
+  record: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8',
+  stop: 'M6 6h12v12H6z',
+  send: 'M21 3 3 10l7 4 4 7zM21 3 10 14',
   menu: 'M4 6h16M4 12h16M4 18h16',
 }
 const alias = { new:'add', write:'edit', start:'groceries', cancel:'clear', focus:'lists', uncheck:'lists', part:'pieces', view:'change', from:'here', to:'here', past:'schedule', 'menu-page':'schedule', 'check-in':'sun', history:'now' }

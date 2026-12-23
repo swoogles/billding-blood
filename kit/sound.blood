@@ -6,16 +6,21 @@
 namespace kit
 
 /// What to play. `key` is what it's kept as, and `version` changes when it does. `path` answers with at most a megabyte
-/// of its `size` bytes, from the `from` in its query on, or 409 if `version` there isn't the one it has.
+/// of its `size` bytes, from the `from` in its query on, or 409 if `version` there isn't the one it has. When it's `whole`, `path` leads
+/// to all of it in one go. When `file` is a [[Tape]]'s, that's what's played, and it isn't kept.
 @derive(std.Json)
 pub struct Track {
     pub key: str,
     pub version: str,
-    pub path: str,
-    pub size: u64,
+    pub path: str = "",
+    pub size: u64 = 0,
     pub title: str,
     /// Below the title on a lock screen.
     pub from: str = "",
+    pub whole: bool = false,
+    pub file: str = "",
+    /// How long it is, for a recording that doesn't say itself.
+    pub length: f64 = 0.0,
 }
 
 /// How it's going. `state` is "" for nothing loaded, then opening, fetching (`got` percent so far) and ready, or one of

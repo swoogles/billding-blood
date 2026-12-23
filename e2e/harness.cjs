@@ -160,7 +160,7 @@ async function run(test, most = SUITE) {
   soon()
   try {
     await up()
-    const b = await pw[process.env.BROWSER ?? 'chromium'].launch({ timeout: LONG })
+    const b = await pw[process.env.BROWSER ?? 'chromium'].launch({ timeout: LONG, ...(process.env.BROWSER ? {} : { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] }) })
     await test(async (host, email, at = '/') => {
       const site = `http://${host}.localhost:${PORT}`
       const ctx = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2 })

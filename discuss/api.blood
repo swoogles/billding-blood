@@ -1,0 +1,75 @@
+/// What the server and page send each other. A "talk" is one discussion. Every change to one answers with the whole [[View]].
+/// The limits are the Scala app's too.
+namespace discuss
+
+pub const MAX_NAME: u64 = 60
+pub const MAX_TOPIC: u64 = 200
+/// The longest turn, in seconds, which is also how long someone has the stick.
+pub const LONGEST: u64 = 30
+/// Bytes. Half a minute is well under one megabyte.
+pub const MAX_SIZE: u64 = 5_000_000
+
+/// `seconds` is how long its turns are together.
+@derive(std.Json)
+pub struct Summary {
+    pub id: str,
+    pub topic: str,
+    pub turns: u64 = 0,
+    pub seconds: f64 = 0.0,
+}
+
+/// `name` is what others see them as.
+@derive(std.Json)
+pub struct Home {
+    pub name: str = "",
+    pub canStart: bool = false,
+    pub talks: Vec<Summary> = [],
+}
+
+/// Who may talk now. `holder` has the stick for `left` more seconds at most, or it's free when that's "". The reader
+/// has to let someone else go first for `rest` more seconds.
+@derive(std.Json)
+pub struct Stick {
+    pub holder: str = "",
+    pub mine: bool = false,
+    pub left: u64 = 0,
+    pub rest: u64 = 0,
+}
+
+/// `state` is waiting (to be cleaned up), ready, or raw (it couldn't be, so it's as it was recorded, and not in the episode).
+@derive(std.Json)
+pub struct Turn {
+    pub id: str,
+    pub by: str,
+    pub mine: bool = false,
+    pub seconds: f64,
+    /// When it was sent, as 2026-12-22T17:30:00Z.
+    pub at: str = "",
+    pub state: str = "ready",
+}
+
+/// Oldest turn first. `episode` is the version of all of them joined, or "" while there's none, and `invite` a link to it that's been made.
+@derive(std.Json)
+pub struct View {
+    pub id: str = "",
+    pub topic: str = "",
+    pub others: Vec<str> = [],
+    pub turns: Vec<Turn> = [],
+    pub stick: Stick = Stick {},
+    pub episode: str = "",
+    pub invite: str = "",
+}
+
+@derive(std.Json)
+pub struct Topic { pub topic: str }
+
+@derive(std.Json)
+pub struct Rename { pub name: str }
+
+/// A recording about to be sent, and again once it has been.
+@derive(std.Json)
+pub struct Sending {
+    pub kind: str,
+    pub size: u64,
+    pub seconds: f64,
+}

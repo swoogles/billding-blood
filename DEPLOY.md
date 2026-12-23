@@ -6,7 +6,7 @@ for a new version, only step 5.
 1. **Database.** The Scala apps' own, or a copy of it (a Neon branch) to try things on first. Their
    migrations make the tables; nothing here changes the schema. On the live database this reads and
    writes the family's real lists and recipes. A login limited to reading and writing the `auth` tables,
-   `lines.scripts`, `feasts.recipes` and the `list`, `sayings`, `secret_santa`, `dance`, `trmnl` and `help` tables, and to reading the `school` ones, keeps it out of everything else.
+   `lines.scripts`, `feasts.recipes` and the `list`, `sayings`, `secret_santa`, `dance`, `distributed_discussion`, `trmnl` and `help` tables, and to reading the `school` ones, keeps it out of everything else.
 2. **Sign-in credentials.** At least one of these. Every app shares them, so this is once only:
    - Google (console.cloud.google.com, OAuth client, Web application):
      `https://auth.blood.billdingsoftware.com/callback/google`

@@ -1,0 +1,6 @@
+/// DistributedDiscussion: a podcast recorded a turn at a time, and what the server and browser send each other.
+Package {
+    name: "discuss"
+    deps: [Dep { name: "txt" }]
+    caps: []
+}

@@ -17,10 +17,11 @@ import { kept, outbox } from './outbox.js'
 import { enclosed, holding, sendPhotos, sendToRead, showPhotos, taken } from './photos.js'
 import { sendSound, sounds } from './sound.js'
 import { snapshot } from './files.js'
+import { tapes } from './tape.js'
 import { scrolling } from './touch.js'
 
 // Numbered as in kit/page.blood.
-const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16, now: 17, sound: 20 }
+const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16, now: 17, sound: 20, tape: 21, count: 22 }
 
 let app, send, own, saved, changes, bridge
 
@@ -221,6 +222,7 @@ async function leave(path) {
     if (n && !confirm(`${n} ${n === 1 ? "change hasn't" : "changes haven't"} been saved yet. Sign out and lose ${n === 1 ? 'it' : 'them'}?`)) return
     changes.clear()
     saved.clear()
+    tape.drop()
     sound.stop()
     await sound.forget()
   }
@@ -229,6 +231,7 @@ async function leave(path) {
 }
 
 const sound = sounds({ said: now => tellJson(EVENT.sound, now), pressed: key => tell(EVENT.key, key), trouble: say })
+const tape = tapes({ said: now => tellJson(EVENT.tape, now) })
 const film = films({
   share: (path, text) => share(path, text), closed: () => tell(EVENT.key, 'FilmClosed'), saved: { get: k => saved.get(k), set: (k, v) => saved.set(k, v) },
   // So the page opens again as it was, and Back does too.
@@ -259,6 +262,7 @@ function pictures(all) {
     next.src = link
   })
 }
+let counting = 0
 const ops = {
   actions: r => dock.show(JSON.parse(r.body)),
   undo(r) {
@@ -369,7 +373,8 @@ const ops = {
     tellJson(EVENT.answer, { key: r.key, ...answer })
   },
   async straight(r) {
-    const [file] = taken(r.body), most = Number(r.method)
+    // A recording is held until the app is done with it, so sending can be tried again.
+    const file = tape.file(r.body) ?? taken(r.body)[0], most = Number(r.method)
     if (!file) return
     const bar = document.getElementById('progress'), soFar = done => progress(bar, `Sending… ${done}%. Keep this page open.`, done, 100)
     fetching++
@@ -384,11 +389,27 @@ const ops = {
   follow(r) { location.assign(`webcal://${location.host}${new URL(r.path, location.href).pathname}`) },
   call(r) { if (/^[+]?\d{3,15}$/.test(r.path)) location.assign(`tel:${r.path}`) },
   sound(r) {
-    if (r.method === 'load') sound.load(JSON.parse(r.body))
+    if (r.method === 'load') { const track = JSON.parse(r.body); sound.load(track, tape.file(track.file)) }
     else if (r.method === 'play') sound.play(r.body ? Number(r.body) : undefined)
     else if (r.method === 'pause') sound.pause()
     else if (r.method === 'seek') sound.seek(Number(r.body))
     else sound.stop()
+  },
+  tape(r) {
+    if (r.method === 'open') tape.open()
+    else if (r.method === 'start') tape.start(Number(r.body))
+    else if (r.method === 'stop') tape.stop()
+    else tape.drop()
+  },
+  count(r) {
+    clearInterval(counting)
+    const end = Date.now() + Number(r.body) * 1000
+    if (!Number(r.body)) return
+    counting = setInterval(() => {
+      const left = Math.max(0, Math.ceil((end - Date.now()) / 1000))
+      if (!left) clearInterval(counting)
+      tell(EVENT.count, String(left))
+    }, 1000)
   },
   film: r => r.body ? film.show(JSON.parse(r.body)) : film.close(),
   awake: r => awake(r.method === 'on'),
@@ -446,7 +467,7 @@ export function begin(settings) {
     signedOut: () => tellJson(EVENT.answer, { key: 'signed out', status: 401, body: '' }),
     changed: showStatus,
   })
-  installed(() => form.isOpen() || holding() || fetching > 0 || (!!box.value && bar.className !== 'search') || changes.count() > 0 || sound.busy() || film.busy() || !!own.busy?.())
+  installed(() => form.isOpen() || holding() || fetching > 0 || (!!box.value && bar.className !== 'search') || changes.count() > 0 || sound.busy() || film.busy() || tape.busy() || !!own.busy?.())
   const name = document.getElementById('current-app').textContent
   if (own.theme) document.documentElement.dataset.theme = own.theme
   let layout

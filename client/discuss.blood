@@ -1,0 +1,281 @@
+/// DistributedDiscussion: what it knows, and what happens to it. What it looks like is in discuss_view.blood.
+namespace client
+
+@derive(Copy)
+pub enum TalkMsg {
+    Home,
+    Start,
+    Rename,
+    /// These two are by place among the discussions, or the turns.
+    Open(u64),
+    Hear(u64),
+    Episode,
+    PlayPause,
+    /// How far along, from 0 to 1.
+    Seek(f32),
+    Record,
+    Stop,
+    Send,
+    Discard,
+    Invite,
+}
+
+/// `talk` is the discussion on screen, or "" for their own page, and `join` the invite link they came by.
+@derive(std.Json)
+pub struct TalkPlace {
+    pub talk: str = "",
+    pub join: str = "",
+}
+
+pub struct Talks {
+    pub place: TalkPlace = TalkPlace {},
+    pub home: discuss.Home = discuss.Home {},
+    pub view: discuss.View = discuss.View {},
+    /// Seconds until they may talk, as far as is known.
+    pub left: u64 = 0,
+    /// What's loaded to hear: "episode", "tape" for their own recording, a turn's id, or "". And whether to play it once it can be.
+    pub loaded: str = "",
+    pub play: bool = false,
+    /// Whether their recording is on its way.
+    pub sending: bool = false,
+    /// Why the link they came by didn't let them in.
+    pub refused: str = "",
+    /// What was last drawn of the recording or the player.
+    pub drawn: str = "",
+}
+
+priv fn Model.talk_path(m: Model) -> str { if m.talks.place.talk.is_empty() { "/api/talks" } else { "/api/talks/${m.talks.place.talk}" } }
+
+/// What it's kept as on the device.
+priv fn Model.talk_kept(m: Model) -> str { if m.talks.place.talk.is_empty() { "home" } else { "talk ${m.talks.place.talk}" } }
+
+/// `push` adds a step for the back button.
+priv fn Model.talk_go(mut m: Model, push: bool, move place: TalkPlace) {
+    m.page.put_in_address(push, std.json.encode(place))
+    m.talk_at(move place)
+}
+
+priv fn Model.talk_at(mut m: Model, move place: TalkPlace) {
+    if place.talk != m.talks.place.talk { m.leave_talk() }
+    m.talks.place = move place
+    m.talks.refused = ""
+    m.page.trouble = ""
+    m.page.stage = .Loading
+    m.page.look_away()
+    let kept = m.talk_kept()
+    m.page.recall(kept)
+    m.page.listen(if m.talks.place.talk.is_empty() { "" } else { "${m.talk_path()}/live" })
+    m.lay_out_talks()
+    m.page.scroll_to_top()
+}
+
+priv fn Model.leave_talk(mut m: Model) {
+    if m.page.tape.state == "recording" || m.page.tape.state == "done" { m.give_stick() }
+    m.page.drop_tape()
+    m.hush()
+    m.talks.sending = false
+    m.talks.left = 0
+    m.page.count_down(0)
+}
+
+/// The stick goes to whoever wants it next.
+priv fn Model.give_stick(mut m: Model) { m.do_now("talk", "POST", "${m.talk_path()}/give", "") }
+
+priv fn Model.hush(mut m: Model) {
+    m.talks.loaded = ""
+    m.talks.play = false
+    m.page.stop_sound()
+}
+
+/// Shows what the server or the device has, if it's of what's on screen.
+priv fn Model.take_talk(mut m: Model, body: str, keep: bool) {
+    if m.talks.place.talk.is_empty() {
+        let .Some(h) = (try std.json.decode<discuss.Home>(body)).ok() else { m.page.trouble = NONSENSE; return }
+        m.talks.home = h.clone()
+    } else {
+        let .Some(v) = (try std.json.decode<discuss.View>(body)).ok() else { m.page.trouble = NONSENSE; return }
+        if v.id != m.talks.place.talk { return }
+        m.talks.view = v.clone()
+        // Who had the stick when this was kept says nothing about now.
+        if !keep { m.talks.view.stick = discuss.Stick {} }
+        m.talks.left = m.talks.view.stick.until()
+        m.page.count_down(m.talks.left)
+        m.ready_episode()
+    }
+    m.page.stage = .Ready
+    if keep { m.page.keep(m.talk_kept(), body) }
+}
+
+/// Has the episode so far ready to play, unless they're hearing or recording something.
+priv fn Model.ready_episode(mut m: Model) {
+    if m.talks.view.episode.is_empty() || m.page.sound.playing || m.talks.play || !m.page.tape.state.is_empty() { return }
+    if m.talks.loaded.is_empty() || m.talks.loaded == "episode" { m.load_episode() }
+}
+
+priv fn Model.load_episode(mut m: Model) {
+    m.talks.loaded = "episode"
+    let v = m.talks.view.clone()
+    m.page.load_sound(kit.Track { key: "discuss-${v.id}", version: v.episode.clone(), path: "${m.talk_path()}/episode", title: v.topic.clone(), from: "Discuss", whole: true, length: v.length() })
+}
+
+/// Plays what `loaded` names, or pauses it. False when it isn't loaded yet.
+priv fn Model.play_loaded(mut m: Model, name: str) -> bool {
+    if m.talks.loaded != name || !m.page.sound.is_ready() { m.talks.play = true; return false }
+    m.page.play_or_pause()
+    true
+}
+
+/// What the page says, for DistributedDiscussion.
+pub fn talks_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(text) => {
+            let place = std.json.decode<TalkPlace>(text) catch { _ => return false }
+            m.page.ask_who()
+            if place.join.is_empty() { m.talk_at(move place) }
+            else {
+                m.do_now("joined", "POST", "/api/talks/join/${txt.url_part(place.join)}", "")
+                m.talks.place = move place
+            }
+        },
+        .Remembered(a) => {
+            if a.key != m.talk_kept() { return true }
+            if a.is_good() && m.page.stage == .Loading { m.take_talk(a.body, false) }
+            let path = m.talk_path()
+            m.page.look_again(path)
+        },
+        .Answered(a) => m.talk_answered(a),
+        .Filled(f) => {
+            let typed = (f.values.get(0) ?? "").trim()
+            if f.id == "topic" { if !typed.is_empty() { m.do_now("started", "POST", "/api/talks", std.json.encode(discuss.Topic { topic: typed })) } }
+            else if f.id == "name" { if !typed.is_empty() && typed != m.talks.home.name { m.do_now("talk", "PUT", "/api/talks/name", std.json.encode(discuss.Rename { name: typed })) } }
+            else if f.id == "leave" { m.talk_go(true, TalkPlace {}) }
+        },
+        .Look { .. } | .Changed => { if m.talks.place.join.is_empty() { let path = m.talk_path(); m.page.look_again(path) } },
+        .Counted(left) => {
+            m.talks.left = left
+            if left == 0 { let path = m.talk_path(); m.page.look_again(path) }
+        },
+        .Taped => m.talk_taped(),
+        .Sounded => m.talk_sounded(),
+        .Key(_) | .Typed(_) | .Added(_) | .NewsOver => return true,
+        _ => return false,
+    }
+    // These come four times a second.
+    if e is .Taped || e is .Sounded {
+        let now = "${m.page.tape.state} ${m.page.tape.at.to_u64()} ${m.page.sound.state} ${m.page.sound.got} ${m.page.sound.playing} ${m.page.trouble}"
+        if now == m.talks.drawn { return true }
+        m.talks.drawn = now
+    }
+    m.lay_out_talks()
+    true
+}
+
+/// The microphone is ready, so it's time to ask for the stick; or there's something recorded, to hear before it's sent.
+priv fn Model.talk_taped(mut m: Model) {
+    let tape = m.page.tape.clone()
+    if tape.state == "open" { m.do_now("take", "POST", "${m.talk_path()}/take", "") }
+    else if tape.state == "done" {
+        m.talks.loaded = "tape"
+        m.talks.play = false
+        m.page.load_sound(kit.Track { key: "tape", version: tape.file.clone(), file: tape.file.clone(), title: "Your recording", from: m.talks.view.topic.clone(), length: tape.at })
+    } else if tape.why() is .Some(why) {
+        // One that failed partway had the stick.
+        if tape.state == "failed" { m.give_stick() }
+        m.page.drop_tape()
+        m.page.trouble = why.clone()
+        m.ready_episode()
+    }
+}
+
+priv fn Model.talk_sounded(mut m: Model) {
+    if !m.talks.play { return }
+    let state = m.page.sound.state.clone()
+    if state == "ready" { m.talks.play = false; if !m.page.sound.playing { m.page.play_or_pause() } }
+    else if state == "away" || state == "failed" || state == "signed-out" {
+        m.hush()
+        m.page.trouble = if state == "away" { "No connection, and this isn't on this device yet." } else if state == "failed" { "That didn't play. Try again in a moment." } else { "Sign in to hear this." }
+    }
+}
+
+priv fn Model.talk_answered(mut m: Model, a: kit.Answer) {
+    if m.page.is_old_look(a) { return }
+    if a.status == 401 { m.page.signed_out(); return }
+    if a.is_look() {
+        if m.page.viewed(a, "No connection, and this isn't on this device yet.") is .Some(body) { m.take_talk(body, true) }
+    } else if a.key == "started" || a.key == "joined" {
+        if !a.is_good() {
+            if a.key == "joined" { m.talk_go(false, TalkPlace {}); m.talks.refused = a.why() } else { m.page.trouble = a.why() }
+            return
+        }
+        let .Some(v) = (try std.json.decode<discuss.View>(a.body)).ok() else { m.page.trouble = NONSENSE; return }
+        m.talk_go(a.key == "started", TalkPlace { talk: v.id.clone() })
+        m.take_talk(a.body, true)
+    } else if a.key == "take" {
+        let waiting = m.page.tape.state == "open"
+        if !a.is_good() {
+            m.page.drop_tape()
+            m.page.trouble = a.why()
+            m.page.sync.stale = true
+        } else if waiting { m.take_talk(a.body, true); m.page.start_tape(discuss.LONGEST) }
+        // They thought better of it meanwhile.
+        else { m.give_stick() }
+    } else if a.key == "sent" {
+        m.talks.sending = false
+        if !a.is_good() { m.page.trouble = if a.status == 0 { "No connection, so it wasn't sent. Your recording is still here." } else { a.why() }; return }
+        m.page.drop_tape()
+        m.hush()
+        m.take_talk(a.body, true)
+        m.page.say("Sent. It joins the episode once it's cleaned up.")
+    } else if a.key == "talk" || a.key == "link" {
+        if !a.is_good() { m.page.trouble = a.why(); return }
+        m.take_talk(a.body, true)
+        if a.key == "link" { m.pass_on_link() }
+    }
+    if m.page.is_due() { let path = m.talk_path(); m.page.look_again(path) }
+}
+
+priv fn Model.pass_on_link(mut m: Model) {
+    if m.talks.view.invite.is_empty() { return }
+    let link = m.talks.view.invite.clone()
+    m.page.share(link, "Join “${m.talks.view.topic}”, a podcast we're recording together")
+}
+
+pub fn update_talks(mut m: Model, msg: TalkMsg) {
+    m.page.trouble = ""
+    match msg {
+        .Home => {
+            if m.page.tape.state == "recording" || m.page.tape.state == "done" { m.page.confirm("leave", "Throw away your recording?", "It hasn't been sent.", "Throw it away") }
+            else { m.talk_go(true, TalkPlace {}); return }
+        },
+        .Start => m.page.show_form(kit.a_form("topic", "Start a discussion", "", "Start it", [kit.Field { label: "What should we talk about?" }])),
+        .Rename => m.page.show_form(kit.a_form("name", "Your name", "How others in a discussion see you.", "Save", [kit.Field { label: "Name", value: m.talks.home.name.clone() }])),
+        .Open(i) => { if i < m.talks.home.talks.len() { let talk = m.talks.home.talks[i].id.clone(); m.talk_go(true, TalkPlace { talk }); return } },
+        .Episode => { if !m.play_loaded("episode") { m.load_episode() } },
+        .Hear(i) => {
+            if i >= m.talks.view.turns.len() { return }
+            let turn = m.talks.view.turns[i].clone()
+            if !m.play_loaded(turn.id) {
+                m.talks.loaded = turn.id.clone()
+                m.page.load_sound(kit.Track { key: "discuss-${turn.id}", version: turn.state.clone(), path: "${m.talk_path()}/turns/${turn.id}", title: turn.by.clone(), from: m.talks.view.topic.clone(), whole: true, length: turn.seconds })
+            }
+        },
+        .PlayPause => m.page.play_or_pause(),
+        .Seek(part) => { if m.page.sound.length > 0.0 { m.page.seek_to(part.to_f64() * m.page.sound.length) } },
+        .Record => { m.hush(); m.page.open_tape() },
+        .Stop => m.page.stop_tape(),
+        .Discard => {
+            if m.page.tape.state == "done" || m.page.tape.state == "recording" { m.give_stick() }
+            m.page.drop_tape()
+            m.hush()
+            m.ready_episode()
+        },
+        .Send => {
+            if m.talks.sending || m.page.tape.state != "done" { return }
+            m.talks.sending = true
+            let file = m.page.tape.file.clone()
+            m.page.send_straight("sent", "${m.talk_path()}/turns", file, "{\"seconds\":${m.page.tape.at}}", discuss.MAX_SIZE)
+        },
+        .Invite => { if m.talks.view.invite.is_empty() { m.do_now("link", "POST", "${m.talk_path()}/invite", "") } else { m.pass_on_link() } },
+    }
+    m.lay_out_talks()
+}

@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 db="${1:-billding_blood}"
 scala="${2:-../billding-software}"
 psql -Atqc "SELECT 1 FROM pg_database WHERE datname = '$db'" postgres | grep -q 1 || createdb "$db"
-for schema in auth lines list sayings feasts school secret_santa dance trmnl help; do
+for schema in auth lines list sayings feasts school secret_santa dance trmnl help distributed_discussion; do
   if psql -Atqc "SELECT 1 FROM pg_namespace WHERE nspname = '$schema'" "$db" | grep -q 1; then echo "$schema: already there"; continue; fi
   files=$(find "$scala/platform" "$scala/apps" -path "*/src/main/resources/db/$schema/V*.sql" | sort -V)
   [ -n "$files" ] || { echo "$schema: no migrations found under $scala" >&2; exit 1; }

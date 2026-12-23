@@ -20,7 +20,8 @@ priv const WIDEST: f32 = 720.0
 /// - call (the phone number in `path`), file (send the one a form had, `body`, to `path`)
 /// - awake (keep the screen on when `method` is "on")
 /// - straight (send the file a form had, whose name is `body`, to where it's kept; `again` is what to say about it)
-/// - sound and song (see sound.blood), film (see film.blood)
+/// - sound and song (see sound.blood), film (see film.blood), tape (see tape.blood)
+/// - count (say how many seconds are left of `body`, each second)
 /// - listen (hear about changes at `path`), news (say `body` for a few seconds), soon (say to look again shortly)
 /// - anything else, which the app's own script in web/apps carries out
 @derive(std.Json)
@@ -140,6 +141,10 @@ pub enum Event {
     Tick,
     /// [[Page.sound]] is different: see sound.blood.
     Sounded,
+    /// [[Page.tape]] is different: see tape.blood.
+    Taped,
+    /// How many seconds are left of what [[Page.count_down]] was given. The last is 0.
+    Counted(u64),
     /// Everything needs placing again.
     Resized,
     /// Already dealt with.
@@ -210,6 +215,7 @@ pub struct Page {
     pub film: str = "",
     pub track: str = "",
     pub sound: Sound = Sound {},
+    pub tape: Tape = Tape {},
     pub list: ui.VList = ui.VList.from(0, 0, [], [], 1.0, 0.0),
     pub tops: Vec<f32> = [],
     pub bottom: f32 = 0.0,
@@ -280,6 +286,9 @@ pub fn Page.get(mut p: Page, key: str, path: str) {
 pub fn Page.snapshot(mut p: Page, key: str, path: str) {
     p.ask(Request { op: "snapshot", key: key.clone(), path: path.clone() })
 }
+
+/// Says each second how many are left, as [[Event.Counted]], down to 0. One count at a time: a new one takes the place of the last, and 0 stops it.
+pub fn Page.count_down(mut p: Page, seconds: u64) { p.ask(Request { op: "count", body: "$seconds" }) }
 
 /// Has the page keep something on the device, to show next time at once or with no signal.
 pub fn Page.keep(mut p: Page, key: str, body: str) { p.ask(Request { op: "keep", key: key.clone(), body: body.clone() }) }
@@ -523,6 +532,9 @@ pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
     } else if kind == 20 {
         p.sound = std.json.decode<Sound>(text) catch { _ => return .Bad }
         .Sounded
-    }
+    } else if kind == 21 {
+        p.tape = std.json.decode<Tape>(text) catch { _ => return .Bad }
+        .Taped
+    } else if kind == 22 { .Counted(std.num.parse_u64(text) catch { _ => return .Bad }) }
     else { .Own { kind, text: text.clone() } }
 }

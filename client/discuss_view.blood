@@ -1,0 +1,95 @@
+/// What's on DistributedDiscussion's screens, made of the parts in kit.
+namespace client
+
+priv fn talk_button(key: str, label: str, msg: TalkMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Talks(msg), kind } }
+
+priv fn talk_home_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Record a podcast together")]
+    let h = m.talks.home.clone()
+    if !m.talks.refused.is_empty() { for r in m.page.trouble_rows<Msg>(m.talks.refused) { rows.push(r.clone()) } }
+    rows.push(.Line { text: "Others see you as ${h.name}", buttons: [talk_button("name", "Change", .Rename, .Plain)] })
+    rows.push(.Gap)
+    rows.push(.Heading("Your discussions"))
+    if h.talks.is_empty() { m.say_note(mut rows, if h.canStart { "None yet. Start one, or open an invite link." } else { "None yet. To join one, open the invite link someone shared with you." }) }
+    for i in 0..h.talks.len() { rows.push(.Pick { label: h.talks[i].topic.clone(), after: "", detail: h.talks[i].said(), chosen: false, msg: .Talks(.Open(i)), beside: .None }) }
+    rows
+}
+
+/// How their own recording is going, or whose turn it is.
+priv fn Model.stick_row(m: Model) -> kit.Row<Msg> {
+    let tape = m.page.tape.clone()
+    let most = "Up to ${discuss.LONGEST} seconds."
+    let (says, about) = if tape.state == "asking" { ("Waiting for the microphone", "Allow it if your browser asks.") }
+        else if tape.state == "open" { ("Taking the stick…", most) }
+        else if tape.state == "recording" { ("Recording ${txt.minutes(tape.at)}", most) }
+        else if m.talks.sending { ("Sending…", "") }
+        else if tape.state == "done" { ("${txt.minutes(tape.at)} recorded", "Play it below, then send it. Nobody else hears it until you do.") }
+        else if !m.talks.view.stick.is_free() { (m.talks.view.stick.wait(m.talks.left), "") }
+        else { ("Your turn, if you like", "One person talks at a time. $most") }
+    .Text { lines: m.page.widths.as_written(says, kit.BIG_SIZE, m.page.column()), big: true, detail: m.page.widths.wrapped(about, kit.SMALL_SIZE, m.page.column()) }
+}
+
+/// What's beside something being loaded to play.
+priv fn Model.loading(m: Model, name: str) -> str {
+    if m.talks.loaded != name || !m.talks.play { "" } else if m.page.sound.state == "fetching" { "Loading… ${m.page.sound.got}%" } else { "Loading…" }
+}
+
+priv fn talk_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
+    let v = m.talks.view.clone()
+    // Not in the header, where a long one would be cut short.
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Text { lines: m.page.widths.as_written(v.topic, kit.BIG_SIZE, m.page.column()), big: true, detail: [] }]
+    m.say_note(mut rows, v.company())
+    rows.push(.Gap)
+    rows.push(m.stick_row())
+    if !v.episode.is_empty() {
+        rows.push(.Heading("Episode so far"))
+        rows.push(.Pick { label: "Everything, joined", after: " · ${txt.minutes(v.length())}", detail: txt.dotted(["Cleaned up, with the silences taken out", m.loading("episode")]), chosen: m.talks.loaded == "episode" && m.page.sound.playing, msg: .Talks(.Episode), beside: .None })
+    }
+    rows.push(.Heading("Turns"))
+    if v.turns.is_empty() { m.say_note(mut rows, "Nothing recorded yet. Take the stick and go first.") }
+    for i in 0..v.turns.len() {
+        let turn = v.turns[i].clone()
+        let sent = if m.page.local(turn.at) is .Some(at) { txt.day_and_time(at) } else { "" }
+        let state = if turn.state == "waiting" { "Being cleaned up" } else if turn.state == "raw" { "As recorded, and not in the episode" } else { "" }
+        rows.push(.Pick { label: if turn.mine { "You" } else { turn.by.clone() }, after: " · ${txt.minutes(turn.seconds)}", detail: txt.dotted([sent, state, m.loading(turn.id)]), chosen: m.talks.loaded == turn.id && m.page.sound.playing, msg: .Talks(.Hear(i)), beside: .None })
+    }
+    rows
+}
+
+fn talk_actions(m: Model) -> Vec<kit.Button<Msg>> {
+    if m.talks.place.talk.is_empty() { return if m.talks.home.canStart { [talk_button("new", "Start a discussion", .Start, .Primary)] } else { [] } }
+    if m.talks.sending { return [] }
+    let state = m.page.tape.state.clone()
+    if state == "asking" || state == "open" { return [talk_button("cancel", "Cancel", .Discard, .Plain)] }
+    if state == "recording" { return [talk_button("stop", "Stop", .Stop, .Danger), talk_button("cancel", "Throw away", .Discard, .Plain)] }
+    if state == "done" { return [talk_button("send", "Send", .Send, .Primary), talk_button("cancel", "Throw away", .Discard, .Plain)] }
+    let out: Vec<kit.Button<Msg>> = []
+    if m.talks.view.stick.is_free() { out.push(talk_button("record", "Record", .Record, .Primary)) }
+    out.push(talk_button("share", "Share invite", .Invite, .Plain))
+    out
+}
+
+pub fn Model.lay_out_talks(mut m: Model) {
+    m.page.show_bar(.Hidden, "", "")
+    let rows: Vec<kit.Row<Msg>> = if m.page.stage != .Ready { m.page.stage_rows("DistributedDiscussion", "Sign in to talk, and to hear the others.", .Page(.SignIn), .Page(.SignOut)) } else if m.talks.place.talk.is_empty() { talk_home_rows(mut m) } else { talk_rows(mut m) }
+    rows.push(.Gap)
+    m.show_rows(move rows)
+}
+
+pub fn Model.talks_header_height(m: Model) -> f32 { if m.talks.place.talk.is_empty() || m.page.stage == .SignedOut { 0.0 } else { kit.HEADER } }
+
+priv fn talks_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    if m.talks_header_height() == 0.0 { return }
+    m.page.header(mut v, look, talk_button("back", "Back", .Home, .Plain), "", .None)
+}
+
+priv fn Model.has_talk_player(m: Model) -> bool { m.page.stage == .Ready && !m.talks.loaded.is_empty() && m.page.sound.is_ready() && !m.page.tape.is_running() }
+
+pub fn Model.talks_footer_height(m: Model) -> f32 { m.page.band_height(no_band()) + if m.has_talk_player() { kit.PLAYER } else { 0.0 } }
+
+priv fn talks_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    m.page.band(mut v, look, no_band())
+    if !m.has_talk_player() { return }
+    let what = if m.talks.loaded == "episode" { "Episode so far" } else if m.talks.loaded == "tape" { "Your recording" } else if m.talks.view.find(m.talks.loaded) is .Some(turn) { if turn.mine { "You" } else { turn.by.clone() } } else { "" }
+    m.page.player(mut v, look, what, .Talks(.PlayPause), |part: f32| -> Option<Msg> { .Some(.Talks(.Seek(part))) })
+}
