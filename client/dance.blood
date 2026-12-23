@@ -31,7 +31,14 @@ pub enum DanceMsg {
 pub enum MarkMsg { Start, Here, Move { cue: u64, beats: i64 }, Go(i64), To(f32), Edit(u64), LeadIn, Send, Share }
 
 @derive(std.Json, Eq)
-pub struct DancePlace { pub screen: str = "", pub piece: str = "" }
+pub struct DancePlace {
+    pub screen: str = "",
+    pub piece: str = "",
+    /// The video being watched, and which part of it a link says, in seconds.
+    pub video: str = "",
+    pub from: str = "",
+    pub to: str = "",
+}
 
 pub struct Dance {
     pub place: DancePlace = DancePlace {},
@@ -134,6 +141,7 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
             m.page.trouble = ""
             if m.page.stage == .Loading && !m.dance.known { for key in ["dates", "mine", "view"] { m.page.recall(key) }; m.page.ask_who() }
             m.ready_music()
+            m.ready_film()
             m.ready_leaders()
             m.page.scroll_to_top()
         },
@@ -149,14 +157,22 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
                     m.dance.known = true
                     m.page.stage = .Ready
                     m.ready_music()
+                    m.ready_film()
                 }
                 m.page.look_again("/api/dance")
             }
         },
         .Answered(a) if a.key.starts_with("stage:") => m.stage_answer(a),
-        .Answered(a) => { m.dance_answered(a); m.ready_music() },
+        .Answered(a) => { m.dance_answered(a); m.ready_music(); m.ready_film() },
         .Sounded => if !m.music_sounded() { return true },
         .Key(key) if key.starts_with("Pick:") => { m.stage_pick(key[5..key.len()].clone()); return true },
+        .Key("FilmClosed") => {
+            // In the same place in the history, so that Back doesn't open it again.
+            m.page.film = ""
+            m.dance.place = DancePlace { screen: "videos" }
+            let body = std.json.encode(m.dance.place)
+            m.page.put_in_address(false, body)
+        },
         .Key("ReopenStage") => { update_dance(mut m, .Stage); return true },
         .Key(key) if key.ends_with("Sound") => m.music_key(key),
         .Filled(f) if f.id == "dancer" => {
@@ -213,6 +229,7 @@ priv fn Model.dance_go_to(mut m: Model, place: DancePlace) {
     m.page.trouble = ""
     m.page.put_in_address(true, body)
     m.ready_music()
+    m.ready_film()
     m.ready_leaders()
     m.page.scroll_to_top()
 }
@@ -274,7 +291,7 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         .Videos => m.dance_go("videos"),
         .Watch(i) => {
             let all = m.dance.view.videos_for(m.dance.view.prefs.pieces)
-            if i < all.len() && all[i].ready { m.page.open("/api/dance/videos/${all[i].id}/file") }
+            if i < all.len() && all[i].ready { m.dance_go_to(DancePlace { screen: "videos", video: all[i].id.clone() }) }
         },
         .Film => {
             let choices = m.whose(true)
@@ -361,6 +378,21 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         .NotLeader(i) => { if m.dance.board is .Some(b) && i < b.leaders.len() { m.change_leader(b.leaders[i].piece, b.leaders[i].email, false) } },
     }
     m.lay_out_dance()
+}
+
+/// Opens the video that the address names, once it's known, and closes any other.
+priv fn Model.ready_film(mut m: Model) {
+    let id = m.dance.place.video.clone()
+    if m.dance_screen() != "videos" || id.is_empty() { m.page.stop_watching(); return }
+    if !m.is_dancer() || m.page.film == "video-$id" { return }
+    for v in m.dance.view.videos {
+        if v.id != id || !v.ready { continue }
+        m.page.trouble = ""
+        let clip = kit.clip_in(m.dance.place.from, m.dance.place.to)
+        m.page.watch(kit.Film { key: "video-$id", version: v.version.clone(), path: "/api/dance/videos/$id/file", title: v.title.clone(), link: "/?show=videos&video=$id", clip })
+        return
+    }
+    m.page.trouble = "That video isn't here, or isn't ready yet."
 }
 
 /// Whether they're looking at a video that's still being made.

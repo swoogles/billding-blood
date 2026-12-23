@@ -20,7 +20,7 @@ priv const WIDEST: f32 = 720.0
 /// - call (the phone number in `path`), file (send the one a form had, `body`, to `path`)
 /// - awake (keep the screen on when `method` is "on")
 /// - straight (send the file a form had, whose name is `body`, to where it's kept; `again` is what to say about it)
-/// - sound and song (see sound.blood)
+/// - sound and song (see sound.blood), film (see film.blood)
 /// - listen (hear about changes at `path`), news (say `body` for a few seconds), soon (say to look again shortly)
 /// - anything else, which the app's own script in web/apps carries out
 @derive(std.Json)
@@ -206,6 +206,8 @@ pub struct Page {
     pub sync: Sync = Sync {},
     pub outbox: Vec<str> = [],
     /// What's loaded to play, as its key and version, and how that's going.
+    /// The key of the video being watched, if any.
+    pub film: str = "",
     pub track: str = "",
     pub sound: Sound = Sound {},
     pub list: ui.VList = ui.VList.from(0, 0, [], [], 1.0, 0.0),

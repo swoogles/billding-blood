@@ -130,3 +130,10 @@ test "an app with one view says why it has nothing, and keeps what it has" {
     assert p.viewed(Answer { key: p.sync.looking.clone(), status: 0, body: "" }, "Not here yet.") is .None
     assert p.stage == .Ready && p.trouble.is_empty()
 }
+
+test "a link says which part of a video, if it makes sense" {
+    let part = clip_in("56", "64.5")
+    assert part is .Some(p) && p.from == 56.0 && p.to is .Some(end) && end == 64.5
+    for (from, to) in [("56", ""), ("56", "56.2"), ("56", "40"), ("56", "soon"), ("56", "nan")] { assert clip_in(from, to) is .Some(p) && p.from == 56.0 && p.to is .None }
+    for wrong in ["", "soon", "-3", "nan", "inf", "1e99"] { assert clip_in(wrong, "9") is .None }
+}

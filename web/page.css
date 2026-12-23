@@ -123,3 +123,20 @@ main.front { flex: 1; min-height: 0; overflow-y: auto; box-sizing: border-box; w
 main.front h1 { font-size: 28px; margin: 0 0 8px }
 main.front h2 { font-size: 19px; margin: 24px 0 8px }
 main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16px system-ui; border: 0; border-radius: 10px; background: var(--purple); color: #fff }
+
+/* A video on top of the page (film.js). */
+/* From the top, so the video stays where it is as what's under it changes. */
+#film { width: min(100% - 16px, 900px); margin-top: max(8px, env(safe-area-inset-top)); max-height: calc(100dvh - 16px); padding: 12px }
+#film header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px }
+#film h2 { margin: 0; overflow-wrap: anywhere }
+#film video { display: block; width: 100%; max-height: 62dvh; border-radius: 10px; background: #000 }
+#film [hidden] { display: none }
+#film .part, #film footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px }
+#film footer { justify-content: space-between }
+#film .nudge { display: flex; align-items: center; gap: 4px }
+#film .nudge small { color: var(--soft); min-width: 34px }
+#film .nudge button { width: 44px; padding: 0; font-size: 20px }
+#film output { min-width: 54px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums }
+#film .speeds { display: flex; gap: 4px }
+#film .speeds button { min-width: 48px; padding: 0 8px }
+#film [aria-pressed=true] { background: var(--tint); border-color: var(--purple); font-weight: 700 }

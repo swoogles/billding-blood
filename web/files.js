@@ -93,14 +93,29 @@ export async function fetchFile({ key, version, path, size }, soFar) {
     soFar(Math.floor(100 * have / size))
   }
   const blob = new Blob(pieces, { type })
-  let kept = true
+  // Safari can't always keep a Blob.
+  return { status: 200, blob, kept: await keepFile(key, version, type, await blob.arrayBuffer()) }
+}
+
+async function keepFile(key, version, type, bytes) {
   try {
     // Asks that it not be cleared to make room. Not every browser has it, and it may say no.
     navigator.storage?.persist?.().catch(() => {})
-    const bytes = await blob.arrayBuffer() // Safari can't always keep a Blob
     await ask('readwrite', files => files.put({ version, type, bytes }, key))
-  } catch (err) { kept = false; trouble('file-keep', key, err) }
-  return { status: 200, blob, kept }
+    return true
+  } catch (err) { trouble('file-keep', key, err); return false }
+}
+
+// The same for a file that `path` leads to in the bucket, which comes in one go.
+export async function fetchWhole({ key, version, path }, soFar, stop) {
+  for (let turn = 1; ; turn++) {
+    const got = await take(path, soFar, stop)
+    if (got.status === 200) return { status: 200, blob: new Blob([got.bytes], { type: got.type }), kept: await keepFile(key, version, got.type, got.bytes) }
+    if (stop?.aborted) return { status: 0 }
+    trouble('file-whole', key, `answered ${got.status}`)
+    if (turn >= TRIES || !navigator.onLine || (got.status >= 400 && got.status < 500)) return { status: got.status }
+    await new Promise(go => setTimeout(go, turn * 1000))
+  }
 }
 
 // Sends a file to `path` a piece at a time, as PUTs to <path>/<an id for this one>?from=<where the piece goes>, then a
@@ -138,19 +153,21 @@ export async function sendStraight(path, file, about = {}, soFar = () => {}) {
   return said(await piece(`${path}/${id}`, name, { method: 'PUT', ...ask }))
 }
 
-// How the bucket answered, or 0 when it didn't. A big file takes as long as it takes, so this gives up only once no more of
+// Sends or fetches in one go. The status is how the bucket answered, or 0 when it didn't. A big file takes as long as it takes, so this gives up only once no more of
 // it goes for a while. `fetch` can't say how much has gone.
 const STALLED = 60_000
-function put(url, file, kind, soFar) {
+const put = (url, file, kind, soFar) => patient(x => { x.open('PUT', url); x.setRequestHeader('content-type', kind); return x.upload }, file, soFar).then(x => x.status)
+const take = (path, soFar, stop) => patient(x => { x.open('GET', path); x.responseType = 'arraybuffer'; return x }, null, soFar, stop)
+  .then(x => ({ status: x.status, bytes: x.response, type: x.getResponseHeader('content-type') ?? '' }))
+function patient(open, body, soFar, stop) {
   return new Promise(done => {
     const x = new XMLHttpRequest()
     let alarm
     const wait = () => { clearTimeout(alarm); alarm = setTimeout(() => x.abort(), STALLED) }
-    x.open('PUT', url)
-    x.setRequestHeader('content-type', kind)
-    x.upload.onprogress = e => { wait(); if (e.total) soFar(Math.floor(100 * e.loaded / e.total)) }
-    x.onloadend = () => { clearTimeout(alarm); done(x.status) }
+    open(x).onprogress = e => { wait(); if (e.total) soFar(Math.floor(100 * e.loaded / e.total)) }
+    x.onloadend = () => { clearTimeout(alarm); done(x) }
+    stop?.addEventListener('abort', () => x.abort())
     wait()
-    x.send(file)
+    x.send(body)
   })
 }

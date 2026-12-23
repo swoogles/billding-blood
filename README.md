@@ -198,6 +198,10 @@ on, and starts over if it's cut off. The server answers a POST with a `Ticket`, 
 Move the Butte's go in the Scala app's `dance.videos` as `processing`. **The Scala app's server makes them**: every minute it looks for
 new ones, puts the piece's song over each and makes it small (`VideoJobs`), as this server has neither the memory nor ffmpeg.
 
+`Page.watch` (`kit/film.blood`, `web/film.js`) plays one on top of the page. The device keeps the whole file the first time, so it opens
+with no signal, and a part of it can be repeated, moved half a second at either end, slowed down, and shared as a link. Safari takes about half a second
+to start again each time round.
+
 ## The display
 
 A TRMNL set to the custom server `https://trmnl.blood.billdingsoftware.com` asks what to show each time it wakes, and gets a 1-bit PNG
@@ -250,7 +254,7 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 - In School: reading a new month's menu, which the Scala app does; it shows here once it has.
 - In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
-- In Move the Butte: keeping videos on the phone, slowing or looping them, editing formations, making the Google calendars people can follow, and removing a video, all of which the Scala app does.
+- In Move the Butte: a map of the formations in step with a video, editing formations, making the Google calendars people can follow, and removing a video, all of which the Scala app does.
   Open a piece's music and choose View formations to browse existing plans. Leaders can nudge or swap dancers in existing cue-based formations. The device saves drafts and Undo history before sending changes. Review draft offers export and backup if another leader changed the same section. See [CHOREOGRAPHY.md](CHOREOGRAPHY.md) for progress and verification.
 - In Help: removing cards, friends, PDFs and older check-ins, turning a phone's notification on, and what agents can ask.
   An old PDF whose fonts keep their alphabet only inside themselves may have a few wrong letters in its passages.

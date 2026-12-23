@@ -1,0 +1,52 @@
+/// One video to watch at a time, on top of the page, with a part of it played round and round for learning it, slowly if need be.
+/// The page keeps the whole file on the device, so a loop goes back at once and needs no signal after the first time. web/film.js is the other half.
+///
+/// [[Page.watch]] opens it. Key("FilmClosed") says it was closed.
+namespace kit
+
+/// `key` is what it's kept as, and `version` changes when the file does. `path` answers with all of it, or leads to it.
+/// `clip` is where to begin, instead of where they left off. `link` is this app's page of it, which a link to a part of it adds to.
+@derive(std.Json)
+pub struct Film {
+    pub key: str,
+    pub version: str,
+    pub path: str,
+    pub title: str,
+    pub link: str,
+    pub clip: Option<Clip> = .None,
+}
+
+/// A moment in a video or, with `to`, a part to play round and round. In seconds.
+@derive(std.Json)
+pub struct Clip {
+    pub from: f64,
+    pub to: Option<f64> = .None,
+}
+
+/// The shortest part worth repeating. As in web/film.js.
+const SHORTEST: f64 = 0.5
+
+/// What a link's `from` and `to` say. Links can be typed by anyone: one that makes no sense is only where to begin, or nothing.
+pub fn clip_in(from: str, to: str) -> Option<Clip> {
+    let .Some(start) = seconds_in(from) else { return .None }
+    let end = seconds_in(to)
+    .Some(Clip { from: start, to: if end is .Some(e) && e >= start + SHORTEST { end } else { .None } })
+}
+
+priv fn seconds_in(text: str) -> Option<f64> {
+    let .Some(n) = (try std.num.parse_f64(text)).ok() else { return .None }
+    if n >= 0.0 && n < 86400.0 { .Some(n) } else { .None }
+}
+
+pub fn Page.watch(mut p: Page, f: Film) {
+    p.film = f.key.clone()
+    let body = std.json.encode(f)
+    p.ask(Request { op: "film", body })
+}
+
+/// Closes the one that's open, if any.
+pub fn Page.stop_watching(mut p: Page) {
+    if p.film.is_empty() { return }
+    p.film = ""
+    p.ask(Request { op: "film" })
+}

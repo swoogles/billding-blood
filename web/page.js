@@ -5,6 +5,7 @@ import { EV } from './abi.js'
 import { awake } from './awake.js'
 import { appBar } from './bar.js'
 import { bottomBar } from './bottom-bar.js'
+import { films } from './film.js'
 import { sendFile, sendStraight } from './files.js'
 import { forms } from './form.js'
 import { display } from './display.js'
@@ -228,6 +229,11 @@ async function leave(path) {
 }
 
 const sound = sounds({ said: now => tellJson(EVENT.sound, now), pressed: key => tell(EVENT.key, key), trouble: say })
+const film = films({
+  share: (path, text) => share(path, text), closed: () => tell(EVENT.key, 'FilmClosed'), saved: { get: k => saved.get(k), set: (k, v) => saved.set(k, v) },
+  // So the page opens again as it was, and Back does too.
+  moved(part) { setAddress('replace', JSON.stringify({ ...JSON.parse(placeInAddress()), from: part ? String(part[0]) : '', to: part ? String(part[1]) : '' })) },
+})
 
 const undo = document.getElementById('undo')
 const [restore, companion, dismiss] = undo.querySelectorAll('button')
@@ -384,6 +390,7 @@ const ops = {
     else if (r.method === 'seek') sound.seek(Number(r.body))
     else sound.stop()
   },
+  film: r => r.body ? film.show(JSON.parse(r.body)) : film.close(),
   awake: r => awake(r.method === 'on'),
   look: r => showPhotos(JSON.parse(r.body)),
   // With no signal, `online` does it.
@@ -439,7 +446,7 @@ export function begin(settings) {
     signedOut: () => tellJson(EVENT.answer, { key: 'signed out', status: 401, body: '' }),
     changed: showStatus,
   })
-  installed(() => form.isOpen() || holding() || fetching > 0 || (!!box.value && bar.className !== 'search') || changes.count() > 0 || sound.busy() || !!own.busy?.())
+  installed(() => form.isOpen() || holding() || fetching > 0 || (!!box.value && bar.className !== 'search') || changes.count() > 0 || sound.busy() || film.busy() || !!own.busy?.())
   const name = document.getElementById('current-app').textContent
   if (own.theme) document.documentElement.dataset.theme = own.theme
   let layout

@@ -16,6 +16,8 @@ pub struct Video {
     pub ready: bool = false,
     pub failed: bool = false,
     pub note: str = "",
+    /// Changes when it's made again.
+    pub version: str = "",
 }
 
 /// A recording a page is sending. `name` is its file's, and is the title when there's none.
