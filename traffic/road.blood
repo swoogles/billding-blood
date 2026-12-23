@@ -1,0 +1,301 @@
+/// A ring road of lanes side by side, the outermost first, and drivers who change between them (MOBIL).
+namespace traffic
+
+pub const LANE_WIDTH: f64 = 6.0
+/// The braking a driver may force on whoever they pull in front of.
+const HARD_BRAKING: f64 = 4.0
+/// How much a driver would rather be in the outer lane.
+const KEEP_OUT: f64 = 0.3
+/// The seconds before a driver who changed lanes may do it again.
+const COOLDOWN: f64 = 3.0
+/// Metres clear at each end of a car that goes where it isn't wanted.
+const SQUEEZE: f64 = 1.0
+/// How many times as long as they meant to signal an insistent driver waits for room.
+const PATIENCE: f64 = 2.0
+
+pub struct Road {
+    pub lanes: Vec<Lane>,
+    /// How much a driver minds what a change costs others.
+    pub politeness: f64 = 0.2,
+    /// How much better the other lane must be.
+    pub threshold: f64 = 0.2,
+    /// The seconds spent crossing between lanes, and signalling first. 0 is at once.
+    pub crossing: f64 = 0.0,
+    pub signalling: f64 = 0.0,
+    /// How many times a minute a driver changes lanes for no reason.
+    pub whimsy: f64 = 0.0,
+    pub seed: u64 = FIRST_SEED,
+    pub next_id: u64 = 0,
+}
+
+const FIRST_SEED: u64 = 0x5DEECE66D
+
+/// How far drivers on a road with more than one lane differ over the speed they want.
+const SPREAD: f64 = 0.15
+
+/// A ring `around` metres long at its outer lane, with this many cars in each lane.
+pub fn ring_road(around: f64, cars: Vec<u64>, limit: f64) -> Road {
+    let lanes: Vec<Lane> = []
+    let id: u64 = 0
+    for i in 0..cars.len() {
+        let length = around - std.f64.TAU * LANE_WIDTH * i.to_f64()
+        let from = if cars[i] == 0 || i % 2 == 0 { 0.0 } else { length / cars[i].to_f64() / 2.0 }
+        lanes.push(spaced(length, cars[i], limit, from, if cars.len() > 1 { SPREAD } else { 0.0 }, id))
+        id += cars[i]
+    }
+    Road { lanes: move lanes, next_id: id }
+}
+
+pub fn Road.count(r: Road) -> u64 {
+    let n: u64 = 0
+    for l in r.lanes { n += l.cars.len() }
+    n
+}
+
+/// How many times a car has passed the counting line.
+pub fn Road.completed(r: Road) -> u64 {
+    let n: u64 = 0
+    for l in r.lanes { n += l.passes }
+    n
+}
+
+pub fn Road.mean_speed(r: Road) -> f64 {
+    let all: f64 = 0.0
+    for l in r.lanes { for c in l.cars { all += c.speed } }
+    if r.count() == 0 { 0.0 } else { all / r.count().to_f64() }
+}
+
+/// Kilometres of lane.
+fn Road.kilometres(r: Road) -> f64 {
+    let all: f64 = 0.0
+    for l in r.lanes { all += l.length }
+    all / 1000.0
+}
+
+/// Cars to a kilometre of lane.
+pub fn Road.density(r: Road) -> f64 { r.count().to_f64() / r.kilometres() }
+
+pub fn Road.cars_for(r: Road, density: f64) -> u64 { std.f64.round(std.f64.max(0.0, density * r.kilometres())).to_u64() }
+
+pub fn Road.set_limit(mut r: Road, limit: f64) { for i in 0..r.lanes.len() { r.lanes[i].limit = limit } }
+
+/// Drivers' eagerness to change lanes, from 0 to 1, as how much better the other lane must be.
+pub fn threshold_for(eager: f64) -> f64 { 0.8 * (1.0 - std.f64.clamp(eager, 0.0, 1.0)) }
+
+pub const MOST_WHIMSY: f64 = 2.0
+
+/// The whimsy dial, from 0 to 1, as lane changes a minute.
+pub fn whimsy_for(dial: f64) -> f64 { MOST_WHIMSY * std.f64.clamp(dial, 0.0, 1.0) }
+
+/// Adds or takes one car, if there aren't as many as `density` asks for.
+pub fn Road.approach(mut r: Road, density: f64) {
+    let target = r.cars_for(density)
+    if target == r.count() { return }
+    let more = target > r.count()
+    let order = [i for i in 0..r.lanes.len()]
+    let crowds = [l.density() for l in r.lanes]
+    order.sort_by() { a, b => if crowds[a] == crowds[b] { .Equal } else if (crowds[a] < crowds[b]) == more { .Less } else { .Greater } }
+    for i in order {
+        if more {
+            if r.lanes[i].join(r.next_id) { r.next_id += 1; return }
+        } else if !r.lanes[i].cars.is_empty() { r.lanes[i].leave(); return }
+    }
+}
+
+/// Stops a car in the middle of the busiest lane.
+pub fn Road.brake_one(mut r: Road) {
+    let lane: u64 = 0
+    for i in 1..r.lanes.len() { if r.lanes[i].cars.len() > r.lanes[lane].cars.len() { lane = i } }
+    let n = r.lanes[lane].cars.len()
+    if n > 0 { r.lanes[lane].cars[n / 2].speed = 0.0 }
+}
+
+fn Road.beside(r: Road, lane: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if lane > 0 { out.push(lane - 1) }
+    if lane + 1 < r.lanes.len() { out.push(lane + 1) }
+    out
+}
+
+/// Where a place on one lane is on another: as far round.
+fn Road.across(r: Road, from: u64, to: u64, s: f64) -> f64 { r.lanes[to].at(r.lanes[to].length * (s / r.lanes[from].length)) }
+
+/// What everyone near would do, with a car where it is and with it in the lane beside.
+@derive(Copy)
+struct Change {
+    gain: f64
+    /// What it costs whoever is behind, before and after.
+    cost: f64
+    /// What it has the car it pulls in front of do.
+    behind: f64
+}
+
+fn Road.weigh(r: Road, from: u64, i: u64, to: u64) -> Change {
+    let c = r.lanes[from].cars[i]
+    let s = r.across(from, to, c.s)
+    let left = r.lanes[from].without(c.id)
+    let joined = r.lanes[to].clone()
+    joined.add(Car { s, ..c })
+    let old = r.lanes[from].follower(i)
+    let new = r.lanes[to].nearest(s, false)
+    let behind = joined.pull_of(new)
+    Change {
+        gain: joined.pull_of(.Some(c)) - r.lanes[from].pull(i)
+        cost: r.lanes[from].pull_of(old) - left.pull_of(old) + (r.lanes[to].pull_of(new) - behind)
+        behind
+    }
+}
+
+/// How much better off a driver is for a change, others' trouble included.
+fn Road.motive(r: Road, c: Change, from: u64, to: u64) -> f64 {
+    c.gain - r.politeness * c.cost + (if to < from { KEEP_OUT } else { 0.0 - KEEP_OUT })
+}
+
+fn Road.wants(r: Road, from: u64, i: u64, to: u64) -> bool {
+    let c = r.weigh(from, i, to)
+    c.behind > 0.0 - HARD_BRAKING && r.motive(c, from, to) > r.threshold
+}
+
+@derive(Copy)
+struct Plan { id: u64, from: u64, to: u64, motive: f64, insistent: bool }
+
+/// The best plan each car has, the keenest first.
+fn ranked(plans: Vec<Plan>) -> Vec<Plan> {
+    let out: Vec<Plan> = []
+    for p in plans {
+        let known = false
+        for i in 0..out.len() {
+            if out[i].id != p.id { continue }
+            known = true
+            if p.motive > out[i].motive { out[i] = p }
+        }
+        if !known { out.push(p) }
+    }
+    out.sort_by() { a, b => if a.motive > b.motive { .Less } else if a.motive < b.motive { .Greater } else { a.id.cmp(b.id) } }
+    out
+}
+
+/// What drivers who have signalled long enough meant to do, or what the rest would like to.
+fn Road.plans(r: Road, signalled: bool) -> Vec<Plan> {
+    let out: Vec<Plan> = []
+    for from in 0..r.lanes.len() {
+        for i in 0..r.lanes[from].cars.len() {
+            let c = r.lanes[from].cars[i]
+            if signalled {
+                let .Some(p) = c.intent else { continue }
+                if p.elapsed < r.signalling || p.to >= r.lanes.len() { continue }
+                out.push(Plan { id: c.id, from, to: p.to, motive: r.motive(r.weigh(from, i, p.to), from, p.to), insistent: p.insistent })
+            } else if c.may_change() {
+                for to in r.beside(from) {
+                    if r.wants(from, i, to) { out.push(Plan { id: c.id, from, to, motive: r.motive(r.weigh(from, i, to), from, to), insistent: false }) }
+                }
+            }
+        }
+    }
+    ranked(out)
+}
+
+fn Road.move_over(mut r: Road, from: u64, i: u64, to: u64) {
+    let c = r.lanes[from].cars[i]
+    let s = r.across(from, to, c.s)
+    let lateral = if r.crossing <= 0.0 { 0.0 } else { LANE_WIDTH * (from.to_f64() - to.to_f64()) }
+    r.lanes[from] = r.lanes[from].without(c.id)
+    r.lanes[to].add(Car { s, lateral, cooldown: COOLDOWN, intent: .None, ..c })
+}
+
+/// Does what was planned, if it's still a good idea now that others have moved.
+fn Road.act(mut r: Road, p: Plan) {
+    let .Some(i) = r.lanes[p.from].find(p.id) else { return }
+    let c = r.lanes[p.from].cars[i]
+    let good = if p.insistent { r.lanes[p.to].fits(r.across(p.from, p.to, c.s)) } else { r.wants(p.from, i, p.to) }
+    if good { r.move_over(p.from, i, p.to); return }
+    if p.insistent && c.intent is .Some(w) { if w.elapsed < r.signalling * PATIENCE { return } }
+    r.lanes[p.from].cars[i].intent = .None
+}
+
+/// Whether there's room for a car at `s`.
+fn Lane.fits(l: Lane, s: f64) -> bool {
+    let behind = if l.nearest(s, false) is .Some(c) { l.ahead(c.s, s) - CAR_LENGTH } else { l.length - CAR_LENGTH }
+    l.room(s, l.nearest(s, true)) > SQUEEZE && behind > SQUEEZE
+}
+
+/// Moves over whatever anyone thinks: at once, or after signalling.
+fn Road.insist(mut r: Road, from: u64, i: u64, to: u64) {
+    if r.signalling <= 0.0 { r.move_over(from, i, to) } else { r.lanes[from].cars[i].intent = .Some(Intent { to, insistent: true }) }
+}
+
+/// Has the car that will upset the lane beside it most change to it.
+pub fn Road.force_one(mut r: Road) {
+    let best: Option<(u64, u64, u64)> = .None
+    let least = std.f64.INFINITY
+    let least_id: u64 = 0
+    for from in 0..r.lanes.len() {
+        for i in 0..r.lanes[from].cars.len() {
+            let c = r.lanes[from].cars[i]
+            if c.intent is .Some(_) { continue }
+            for to in r.beside(from) {
+                if !r.lanes[to].fits(r.across(from, to, c.s)) { continue }
+                if r.signalling > 0.0 {
+                    // And there still will be once they've signalled, if nobody changes speed.
+                    let later = r.lanes[to].clone()
+                    for j in 0..later.cars.len() { later.cars[j].s = later.at(later.cars[j].s + later.cars[j].speed * r.signalling) }
+                    if !later.fits(r.across(from, to, c.s + c.speed * r.signalling)) { continue }
+                }
+                let behind = r.weigh(from, i, to).behind
+                if behind < least || behind == least && c.id < least_id { best = .Some((from, i, to)); least = behind; least_id = c.id }
+            }
+        }
+    }
+    if best is .Some((from, i, to)) { r.insist(from, i, to) }
+}
+
+/// The next number after `seed` (xorshift).
+@overflow(wrap)
+fn stirred(seed: u64) -> u64 {
+    let from = if seed == 0 { FIRST_SEED } else { seed }
+    let a = from ^ (from << 13)
+    let b = a ^ (a >> 7)
+    b ^ (b << 17)
+}
+
+/// A number as one from 0 up to 1.
+fn unit(seed: u64) -> f64 { (seed >> 11).to_f64() / 9007199254740992.0 }
+
+fn Road.have_whims(mut r: Road, dt: f64) {
+    let chance = r.whimsy * dt / 60.0
+    if chance <= 0.0 { return }
+    let asked: Vec<(u64, u64)> = []
+    for from in 0..r.lanes.len() { for c in r.lanes[from].cars { if c.may_change() { asked.push((from, c.id)) } } }
+    for (from, id) in asked {
+        let wanted = stirred(r.seed)
+        r.seed = stirred(wanted)
+        if unit(wanted) >= chance { continue }
+        let .Some(i) = r.lanes[from].find(id) else { continue }
+        let s = r.lanes[from].cars[i].s
+        let free = [to for to in r.beside(from) if r.lanes[to].fits(r.across(from, to, s))]
+        if free.is_empty() { continue }
+        let which = (unit(r.seed) * free.len().to_f64()).to_u64()
+        r.insist(from, i, free[std.num.min(which, free.len() - 1)])
+    }
+}
+
+/// Lane changes, then every car moves on by `dt`.
+pub fn Road.step(mut r: Road, dt: f64) {
+    if r.lanes.len() > 1 {
+        for p in r.plans(true) { r.act(p) }
+        for p in r.plans(false) {
+            if r.signalling <= 0.0 { r.act(p) } else if r.lanes[p.from].find(p.id) is .Some(i) { r.lanes[p.from].cars[i].intent = .Some(Intent { to: p.to }) }
+        }
+        r.have_whims(dt)
+    }
+    for l in 0..r.lanes.len() {
+        if r.crossing > 0.0 {
+            let over = LANE_WIDTH * dt / r.crossing
+            for i in 0..r.lanes[l].cars.len() {
+                let off = r.lanes[l].cars[i].lateral
+                if off.abs() >= 0.01 { r.lanes[l].cars[i].lateral = if off.abs() <= over { 0.0 } else if off < 0.0 { off + over } else { off - over } }
+            }
+        }
+        r.lanes[l].step(dt)
+    }
+}

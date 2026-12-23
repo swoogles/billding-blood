@@ -1,0 +1,98 @@
+/// Embouteillage: a road, running, and dials for how people drive on it. It's all on the device.
+namespace client
+
+@derive(Copy)
+pub enum RoadMsg { Run, Reset, Brake, Swerve, Scenes }
+
+/// One lane, with enough cars for a jam that stays once it has begun.
+const FIRST_SCENE: u64 = 1
+
+pub struct Roads {
+    pub sim: traffic.Sim = traffic.start(FIRST_SCENE, traffic.Rules {}),
+    /// Which of [[traffic.scenes]] it is.
+    pub scene: u64 = FIRST_SCENE,
+    pub running: bool = true,
+    /// What the readings and dials last said, to see when they change.
+    pub said: str = "",
+    pub dials: str = "",
+    /// What the road was last drawn as.
+    pub drawn: str = "",
+}
+
+@derive(std.Json)
+priv struct RoadPlace { scene: str = "" }
+
+/// Starts `scene` from its beginning, keeping how people drive but not how many there are.
+priv fn Model.start_road(mut m: Model, scene: u64) {
+    m.roads.sim = traffic.start(scene, m.roads.sim.rules)
+    m.roads.scene = scene
+}
+
+priv fn Model.run_road(mut m: Model, on: bool) {
+    m.roads.running = on
+    m.page.keep_moving(on)
+}
+
+pub fn update_roads(mut m: Model, msg: RoadMsg) {
+    match msg {
+        .Run => { let on = !m.roads.running; m.run_road(on) },
+        .Reset => { let scene = m.roads.scene; m.start_road(scene); m.run_road(true) },
+        .Brake => m.roads.sim.road.brake_one(),
+        .Swerve => m.roads.sim.road.force_one(),
+        .Scenes => {
+            let all = traffic.scenes()
+            let now = all[m.roads.scene].name.clone()
+            m.page.show_sheet("scene", "Scenes", "", now, [s.name.clone() for s in all])
+        },
+    }
+    m.lay_out_roads()
+    m.show_cars()
+}
+
+/// What the page says, for Embouteillage.
+pub fn roads_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(text) => {
+            let place = std.json.decode<RoadPlace>(text) catch { _ => return false }
+            let first = m.page.stage == .Loading
+            m.page.stage = .Ready
+            let all = traffic.scenes()
+            let scene: u64 = if place.scene.is_empty() { FIRST_SCENE } else { m.roads.scene }
+            for i in 0..all.len() { if all[i].id == place.scene { scene = i } }
+            if first || scene != m.roads.scene { m.start_road(scene) }
+            // Someone who'd rather things kept still starts it themselves.
+            if first { let on = m.page.motion != "Minimal"; m.run_road(on) }
+        },
+        .Frame(seconds) => {
+            m.roads.sim.run(seconds)
+            m.show_cars()
+            // The rest of the screen only has to be drawn when what it says changes.
+            if m.road_news() == m.roads.said { return true }
+            m.lay_out_roads()
+            m.page.repaint()
+            return true
+        },
+        .Dialed { key, at } => {
+            if key == "limit" { m.roads.sim.rules.limit = at }
+            else if key == "eager" { m.roads.sim.rules.eager = at / 100.0 }
+            else if key == "polite" { m.roads.sim.rules.polite = at / 100.0 }
+            else if key == "whimsy" { m.roads.sim.rules.whimsy = at / 100.0 }
+            else if key == "density" { m.roads.sim.rules.density = .Some(at) }
+        },
+        .Filled(f) => {
+            if f.id != "scene" || f.values.is_empty() { return true }
+            let all = traffic.scenes()
+            for i in 0..all.len() {
+                if all[i].name != f.values[0] { continue }
+                m.start_road(i)
+                m.run_road(true)
+                m.page.put_in_address(false, std.json.encode(RoadPlace { scene: all[i].id.clone() }))
+            }
+        },
+        .Key(_) | .Look { .. } | .Added(_) | .Typed(_) | .NewsOver | .Changed | .Remembered(_) | .Answered(_) => return true,
+        _ => return false,
+    }
+    m.lay_out_roads()
+    m.show_cars()
+    true
+}

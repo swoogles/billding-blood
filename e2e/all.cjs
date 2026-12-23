@@ -1,7 +1,7 @@
 // Every app in a browser, after ./build.sh and ./local-db.sh: several at once, each with a server and a copy of the database
 // of its own. `node e2e/all.cjs dance lists` runs just those. Says what failed, then how long each took.
 const { spawn, execFileSync } = require('child_process'), path = require('path')
-const SUITES = ['release', 'feasts', 'home', 'help', 'santa_organize', 'lists', 'sayings', 'trmnl', 'santa', 'dance_music', 'dance', 'dance_film', 'discuss', 'display', 'at_once', 'stage', 'install', 'lines', 'bus', 'school']
+const SUITES = ['release', 'feasts', 'home', 'help', 'santa_organize', 'lists', 'sayings', 'trmnl', 'santa', 'dance_music', 'dance', 'dance_film', 'discuss', 'display', 'at_once', 'stage', 'install', 'lines', 'bus', 'traffic', 'school']
 const from = process.env.DB ?? 'billding_blood', many = Number(process.env.JOBS ?? 5)
 const basePort = Number(process.env.E2E_PORT ?? 8101)
 const asked = process.argv.slice(2), todo = (asked.length ? asked : SUITES).map((name, i) => ({ name, port: basePort + i }))

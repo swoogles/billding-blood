@@ -1,0 +1,335 @@
+namespace traffic
+
+fn limit() -> f64 { from_kmh(45.0) }
+
+fn two(outer: u64, inner: u64) -> Road { ring_road(400.0, [outer, inner], limit()) }
+
+fn selfish(outer: u64, inner: u64) -> Road { Road { politeness: 0.0, threshold: 0.05, ..two(outer, inner) } }
+
+/// Nobody has reasons of their own to change lanes.
+fn orderly(outer: u64, inner: u64) -> Road { Road { threshold: 1000.0, ..two(outer, inner) } }
+
+fn run(mut r: Road, ticks: u64) { for _i in 0..ticks { r.step(STEP) } }
+
+fn hold(mut r: Road, density: f64, ticks: u64) {
+    for _i in 0..ticks {
+        r.approach(density)
+        r.step(STEP)
+    }
+}
+
+fn near(a: f64, b: f64) -> bool { (a - b).abs() < 0.000001 }
+
+fn kmh(r: Road) -> f64 { r.mean_speed() * 3.6 }
+
+/// Which lane each car is in, by id.
+fn places(r: Road) -> Map<u64, u64> {
+    let out: Map<u64, u64> = Map.new()
+    for i in 0..r.lanes.len() { for c in r.lanes[i].cars { out.insert(c.id, i) } }
+    out
+}
+
+/// How many lane changes there are in the next `ticks`.
+fn changes(mut r: Road, ticks: u64) -> u64 {
+    let n: u64 = 0
+    for _i in 0..ticks {
+        let was = places(r)
+        r.step(STEP)
+        for i in 0..r.lanes.len() { for c in r.lanes[i].cars { if (was.lookup(c.id) ?? i) != i { n += 1 } } }
+    }
+    n
+}
+
+/// The most speeds differ in one lane.
+fn uneven(r: Road) -> f64 {
+    let worst: f64 = 0.0
+    for l in r.lanes {
+        if l.cars.is_empty() { continue }
+        let slow = std.f64.INFINITY
+        let fast: f64 = 0.0
+        for c in l.cars { slow = std.f64.min(slow, c.speed); fast = std.f64.max(fast, c.speed) }
+        worst = std.f64.max(worst, fast - slow)
+    }
+    worst
+}
+
+/// Nobody overlaps, every metre is a car or a gap, and nobody is in two places.
+fn sound(r: Road) -> bool {
+    let ids: Set<u64> = Set.new()
+    for l in r.lanes {
+        let all: f64 = 0.0
+        for i in 0..l.cars.len() {
+            if l.gap(i) <= 0.0 { return false }
+            all += l.gap(i) + CAR_LENGTH
+            ids.insert(l.cars[i].id)
+        }
+        if !l.cars.is_empty() && !near(all, l.length) { return false }
+    }
+    ids.len() == r.count()
+}
+
+fn stays_sound(mut r: Road, ticks: u64) -> bool {
+    for _i in 0..ticks {
+        r.step(STEP)
+        if !sound(r) { return false }
+    }
+    true
+}
+
+test "one lane starts evenly spaced, and stays so" {
+    let r = ring_road(400.0, [8], limit())
+    for i in 0..8 { assert near(r.lanes[0].gap(i), 42.0) }
+    assert stays_sound(mut r, 300)
+    assert uneven(r) < 0.000001
+    for c in r.lanes[0].cars { assert c.keen == 1.0 }
+}
+
+test "the same laps as Scala's comparison" {
+    for (cars, laps) in [(8u64, 7u64), (16, 10), (22, 7)] {
+        let r = ring_road(400.0, [cars], limit())
+        run(mut r, 300)
+        assert r.completed() == laps
+    }
+}
+
+test "a car alone gets up to speed" {
+    let r = ring_road(400.0, [1], limit())
+    r.lanes[0].cars[0].speed = 0.0
+    run(mut r, 200)
+    assert r.lanes[0].cars[0].speed > 11.0
+}
+
+test "a stopped car sends a wave back through the rest" {
+    let r = ring_road(400.0, [16], limit())
+    r.brake_one()
+    let slowest: f64 = 100.0
+    for _i in 0..600 {
+        r.step(STEP)
+        assert sound(r)
+        slowest = std.f64.min(slowest, r.lanes[0].cars[9].speed)
+    }
+    assert slowest < limit() * 0.75
+}
+
+test "a wave at the density for one is still there a minute later" {
+    let r = ring_road(400.0, [22], limit())
+    r.brake_one()
+    run(mut r, 600)
+    assert uneven(r) > 5.0
+}
+
+test "fuller rings are slower, and too full ones seize" {
+    let last: f64 = 100.0
+    for n in [8u64, 16, 22] {
+        let r = ring_road(400.0, [n], limit())
+        run(mut r, 600)
+        assert kmh(r) < last
+        last = kmh(r)
+    }
+    assert last > 5.0
+    let r = ring_road(400.0, [30], limit())
+    run(mut r, 600)
+    assert kmh(r) < 5.0
+}
+
+test "the inner lane is shorter, and a car keeps its place round the loop when it crosses" {
+    let r = two(4, 4)
+    assert near(r.lanes[1].length, 400.0 - 2.0 * std.f64.PI * LANE_WIDTH)
+    assert near(r.across(0, 1, 100.0) / r.lanes[1].length, 0.25)
+}
+
+test "nobody overlaps or goes missing through hundreds of lane changes" {
+    for r in [selfish(10, 6), selfish(12, 8), Road { whimsy: MOST_WHIMSY, ..orderly(12, 8) }] {
+        let road = Road { lanes: r.lanes.clone(), ..r }
+        let count = road.count()
+        assert stays_sound(mut road, 600)
+        assert road.count() == count
+    }
+}
+
+test "a driver in a queue takes an empty lane, and one with nowhere to go stays put" {
+    let r = two(16, 0)
+    run(mut r, 300)
+    assert !r.lanes[1].cars.is_empty()
+    let packed = Road { politeness: 0.0, threshold: 0.0, ..two(24, 24) }
+    assert changes(mut packed, 1) == 0
+}
+
+test "nobody changes lanes twice within the cooldown" {
+    let r = selfish(14, 2)
+    let last: Map<u64, u64> = Map.new()
+    for t in 0..400 {
+        let was = places(r)
+        r.step(STEP)
+        let now = places(r)
+        for id in now.keys_view() {
+            if was.lookup(id) == now.lookup(id) { continue }
+            if last.lookup(id) is .Some(before) { assert t - before >= 30 }
+            last.insert(id, t)
+        }
+    }
+    assert last.len() > 0
+}
+
+test "polite drivers change lanes less than selfish ones" {
+    let rude = Road { politeness: 0.0, threshold: 0.1, ..two(12, 6) }
+    let kind = Road { politeness: 1.0, threshold: 0.1, ..two(12, 6) }
+    assert changes(mut rude, 400) > changes(mut kind, 400)
+}
+
+test "drivers who disagree about speed keep overtaking, and a jam stops them until it thins" {
+    let r = two(9, 5)
+    run(mut r, 1200)
+    assert changes(mut r, 300) > 0
+    let jam = two(21, 13)
+    assert jam.density() > 40.0
+    assert changes(mut jam, 1200) == 0
+    hold(mut jam, 20.0, 600)
+    assert changes(mut jam, 1200) > 0
+}
+
+test "forcing a change moves one car, into a gap it fits" {
+    let r = two(12, 8)
+    run(mut r, 100)
+    let was = places(r)
+    r.force_one()
+    let moved: u64 = 0
+    let now = places(r)
+    for id in now.keys_view() { if was.lookup(id) != now.lookup(id) { moved += 1 } }
+    assert moved == 1 && r.count() == 20 && sound(r)
+}
+
+test "a forced change starts a wave where traffic was smooth" {
+    let r = orderly(11, 7)
+    run(mut r, 400)
+    let before = uneven(r)
+    assert before < 2.0
+    let mean = r.mean_speed()
+    r.force_one()
+    let worst: f64 = 0.0
+    let slowest: f64 = 100.0
+    for _i in 0..300 {
+        r.step(STEP)
+        worst = std.f64.max(worst, uneven(r))
+        for l in r.lanes { for c in l.cars { slowest = std.f64.min(slowest, c.speed) } }
+    }
+    assert slowest < mean * 0.5
+    assert worst > 5.0 && worst > before * 4.0
+}
+
+test "and one that stands, in traffic that's dense enough" {
+    let r = orderly(21, 13)
+    run(mut r, 400)
+    r.force_one()
+    run(mut r, 1800)
+    assert uneven(r) > 5.0
+    assert kmh(r) > 5.0
+}
+
+test "a change that takes time starts beside the new lane and slides over" {
+    let r = Road { crossing: 1.0, ..two(12, 6) }
+    run(mut r, 100)
+    let was = places(r)
+    r.force_one()
+    let id: Option<u64> = .None
+    for i in 0..2 {
+        for c in r.lanes[i].cars {
+            if was.lookup(c.id) == .Some(i) { continue }
+            id = .Some(c.id)
+            assert near(c.lateral.abs(), LANE_WIDTH)
+        }
+    }
+    let .Some(who) = id else { assert false; return }
+    run(mut r, 20)
+    for l in r.lanes { for c in l.cars { if c.id == who { assert c.lateral.abs() < 0.01 } } }
+}
+
+test "a driver signals first, for as long as they should" {
+    let r = Road { signalling: 1.2, crossing: 2.0, ..two(12, 8) }
+    run(mut r, 100)
+    for i in 0..2 { for j in 0..r.lanes[i].cars.len() { r.lanes[i].cars[j].intent = .None } }
+    r.threshold = 1000.0
+    let was = places(r)
+    r.force_one()
+    assert places(r) == was
+    let waiting: u64 = 0
+    for l in r.lanes { for c in l.cars { if c.intent is .Some(_) { waiting += 1 } } }
+    assert waiting == 1
+    assert changes(mut r, 11) == 0
+    assert changes(mut r, 20) == 1
+}
+
+test "the density dial counts cars to a kilometre of lane, and gets there one car at a time" {
+    let r = two(9, 5)
+    r.approach(60.0)
+    assert r.count() == 15
+    r.approach(5.0)
+    assert r.count() == 14
+    for target in [40.0f64, 5.0, 60.0, 20.0] {
+        hold(mut r, target, 900)
+        assert r.count() == r.cars_for(target)
+    }
+    for _i in 0..900 { r.approach(70.0); r.step(STEP); assert sound(r) }
+    let keen: Set<u64> = Set.new()
+    for c in r.lanes[0].cars { keen.insert((c.keen * 1000.0).to_u64()) }
+    assert keen.len() > 1
+}
+
+test "whims happen with no reason, more the further the dial is turned, and the same way each time" {
+    let sensible = orderly(11, 7)
+    assert changes(mut sensible, 600) == 0
+    let gentle = Road { whimsy: 0.2, ..orderly(11, 7) }
+    let full = Road { whimsy: MOST_WHIMSY, ..orderly(11, 7) }
+    let again = Road { whimsy: MOST_WHIMSY, ..orderly(11, 7) }
+    let n = changes(mut full, 1200)
+    assert n > changes(mut gentle, 1200)
+    assert changes(mut again, 1200) == n
+    assert places(full) == places(again)
+    assert whimsy_for(2.0) == MOST_WHIMSY && whimsy_for(-1.0) == 0.0
+}
+
+test "a tally's rate is of late, once there's been long enough to say" {
+    let t = Tally {}
+    t.hear(1, 0.1)
+    assert t.total == 1 && t.rate(0.1) is .None
+    let busy = Tally {}
+    for i in 1..=20 { busy.hear(i, i.to_f64() * 0.5) }
+    assert near(busy.rate(10.0) ?? 0.0, 120.0)
+    busy.hear(20, 70.0)
+    assert busy.total == 20 && busy.rate(70.0) == .Some(0.0)
+}
+
+test "cars are colored by what they're doing" {
+    assert motion(10.0, 1.0) == .Gaining
+    assert motion(10.0, -1.0) == .Braking
+    assert motion(10.0, 0.1) == .Steady
+    assert motion(0.0, -3.0) == .Steady
+}
+
+test "every scene keeps moving, and is the same however its frames fall" {
+    for scene in 0..scenes().len() {
+        let smooth = start(scene, Rules {})
+        let jerky = start(scene, Rules {})
+        for _i in 0..3600 { smooth.run(1.0 / 60.0) }
+        for _i in 0..600 { jerky.run(0.1) }
+        while smooth.t < jerky.t - 0.05 { smooth.step() }
+        while jerky.t < smooth.t - 0.05 { jerky.step() }
+        assert smooth.tally.total == jerky.tally.total
+        assert near(smooth.road.mean_speed(), jerky.road.mean_speed())
+        assert kmh(smooth.road) > 5.0
+    }
+}
+
+test "a page left alone for an hour doesn't race to catch up" {
+    let s = start(0, Rules {})
+    s.run(3600.0)
+    assert s.t < 0.6
+}
+
+test "a car on the ring is where its lane is, facing along it" {
+    let l = spaced(400.0, 4, limit(), 0.0, 0.0, 0)
+    let a = l.spot(100.0, 0.0)
+    assert near(a.x, 0.0) && near(a.y, l.radius())
+    assert near(std.f64.cos(a.turn), -1.0)
+    assert near(l.spot(100.0, 6.0).y, l.radius() - 6.0)
+}

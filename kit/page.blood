@@ -23,6 +23,7 @@ priv const WIDEST: f32 = 720.0
 /// - sound and song (see sound.blood), film (see film.blood), tape (see tape.blood)
 /// - count (say how many seconds are left of `body`, each second)
 /// - listen (hear about changes at `path`), news (say `body` for a few seconds), soon (say to look again shortly)
+/// - drawing, boxes, moving, repaint and dials (see drawing.blood)
 /// - anything else, which the app's own script in web/apps carries out
 @derive(std.Json)
 pub struct Request {
@@ -145,6 +146,10 @@ pub enum Event {
     Taped,
     /// How many seconds are left of what [[Page.count_down]] was given. The last is 0.
     Counted(u64),
+    /// The screen is being drawn, this many seconds after it last was: see drawing.blood.
+    Frame(f64),
+    /// A [[Dial]] was turned to `at`.
+    Dialed { key: str, at: f64 },
     /// Everything needs placing again.
     Resized,
     /// Already dealt with.
@@ -536,5 +541,10 @@ pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
         p.tape = std.json.decode<Tape>(text) catch { _ => return .Bad }
         .Taped
     } else if kind == 22 { .Counted(std.num.parse_u64(text) catch { _ => return .Bad }) }
+    else if kind == 23 { .Frame(std.num.parse_f64(text) catch { _ => return .Bad }) }
+    else if kind == 24 {
+        let t = std.json.decode<Turned>(text) catch { _ => return .Bad }
+        .Dialed { key: t.key.clone(), at: t.at }
+    }
     else { .Own { kind, text: text.clone() } }
 }

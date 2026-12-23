@@ -1,0 +1,113 @@
+/// What Embouteillage has on its screen: the road, how it's going, and the dials.
+namespace client
+
+/// The least room a road gets, however many dials there are.
+const LEAST_ROAD: f32 = 240.0
+
+fn whole(n: f64) -> str { "${std.f64.round(n).to_i64()}" }
+
+/// How traffic is doing, in a line.
+pub fn Model.readings(m: Model) -> str {
+    let s = m.roads.sim
+    let rate = if s.tally.rate(s.t) is .Some(r) { "${whole(r)} a minute" } else { "" }
+    txt.dotted(["${txt.counted(s.tally.total, "lap")}", rate])
+}
+
+/// Everything that changes on screen while traffic runs, but for the traffic.
+pub fn Model.road_news(m: Model) -> str { "${m.readings()} ${m.roads.sim.road.count()}" }
+
+priv fn share_dial(key: str, label: str, at: f64, value: str) -> kit.Dial {
+    kit.Dial { key: key.clone(), label: label.clone(), value: value.clone(), least: 0.0, most: 100.0, step: 5.0, at: std.f64.round(at * 100.0) }
+}
+
+priv fn road_dials(s: traffic.Sim) -> Vec<kit.Dial> {
+    let r = s.rules
+    let out = [
+        kit.Dial { key: "limit", label: "Speed limit", value: "${whole(r.limit)} km/h", least: 20.0, most: 80.0, step: 5.0, at: r.limit },
+        kit.Dial { key: "density", label: "Cars", value: "${s.road.count()}", least: 5.0, most: 70.0, step: 1.0, at: std.f64.round(r.density ?? s.road.density()) },
+    ]
+    if s.road.lanes.len() < 2 { return out }
+    out.push(share_dial("eager", "Eagerness", r.eager, "${whole(r.eager * 100.0)}%"))
+    out.push(share_dial("polite", "Politeness", r.polite, "${whole(r.polite * 100.0)}%"))
+    out.push(share_dial("whimsy", "Whims", r.whimsy, if r.whimsy == 0.0 { "off" } else { "${whole(traffic.whimsy_for(r.whimsy) * 60.0)}/hour" }))
+    out
+}
+
+/// A whole circle, as a path.
+priv fn circle(r: f64) -> str { "M$r 0A$r $r 0 1 1 ${0.0 - r} 0A$r $r 0 1 1 $r 0" }
+
+/// The colors cars are drawn in: by what they're doing, then the windscreen and the signals.
+const GLASS: u64 = 3
+const BLINKER: u64 = 4
+
+priv fn round(r: f64, ink: u32, width: f32, dash: Vec<f32>) -> kit.Line { kit.Line { path: circle(r), ink: kit.css(ink), width, dash: dash.clone() } }
+
+priv fn ring_drawing(s: traffic.Sim) -> kit.Drawing {
+    let n = s.road.lanes.len().to_f64()
+    let outer = s.road.lanes[0].radius() + traffic.LANE_WIDTH / 2.0
+    let inner = outer - n * traffic.LANE_WIDTH
+    let lines: Vec<kit.Line> = [
+        round((outer + inner) / 2.0, kit.TARMAC, (outer - inner + 2.0).to_f32(), []),
+        round(outer - 0.3, kit.CARD, 0.4, []),
+        round(inner + 0.3, kit.CARD, 0.4, []),
+        kit.Line { path: "M$inner 0H$outer", ink: kit.css(kit.STRIPE), width: 1.5 },
+    ]
+    for i in 1..s.road.lanes.len() { lines.push(round(outer - i.to_f64() * traffic.LANE_WIDTH, kit.MARKING, 0.4, [3.0, 4.5])) }
+    let edge = (outer + 3.0).to_f32()
+    let inks = [kit.css(c) for c in [kit.CRUISING, kit.GAINING, kit.BRAKING, kit.TARMAC, kit.SIGNAL]]
+    kit.Drawing { about: "Cars going round a ring road, colored by what they're doing", frame: kit.Frame { x: 0.0 - edge, y: 0.0 - edge, wide: 2.0 * edge, high: 2.0 * edge }, lines, inks }
+}
+
+/// Draws the cars where they are now.
+pub fn Model.show_cars(mut m: Model) {
+    let boxes = kit.Boxes {}
+    for c in m.roads.sim.seen() {
+        let at = c.at
+        let (sin, cos) = std.f64.sin_cos(at.turn)
+        let ink: u64 = match c.motion { .Steady => 0, .Gaining => 1, .Braking => 2 }
+        boxes.add(at.x, at.y, at.turn, traffic.CAR_LENGTH, traffic.CAR_WIDTH, ink)
+        boxes.add(at.x + 1.4 * cos, at.y + 1.4 * sin, at.turn, 1.6, 3.0, GLASS)
+        if c.signal == 0.0 { continue }
+        for along in [3.2f64, -3.2] {
+            boxes.add(at.x + along * cos - 1.7 * c.signal * sin, at.y + along * sin + 1.7 * c.signal * cos, at.turn, 1.8, 1.4, BLINKER)
+        }
+    }
+    m.page.show_boxes(boxes)
+}
+
+pub fn Model.lay_out_roads(mut m: Model) {
+    if m.page.stage != .Ready { return }
+    let dials = road_dials(m.roads.sim)
+    let said = m.readings()
+    let turning = kit.DIAL * dials.len().to_f32()
+    // The road gets what the rest leaves, so all of it's in sight at once.
+    let rest: f32 = 60.0 + kit.TEXT_LINE + 14.0 + turning + 8.0
+    let high = std.num.max(LEAST_ROAD, std.num.min(m.page.height - rest, m.page.width))
+    let drawing = ring_drawing(m.roads.sim)
+    m.roads.said = m.road_news()
+    m.show_rows([.Title(traffic.scenes()[m.roads.scene].name.clone()), .Note(said), .Native(high), .Gap, .Native(turning)])
+    let drawn = "$high ${m.page.width} ${m.roads.scene}"
+    let moved = drawn != m.roads.drawn
+    if moved {
+        m.roads.drawn = drawn.clone()
+        m.page.show_drawing(60.0 + kit.TEXT_LINE, high, move drawing)
+    }
+    let as_text = std.json.encode(dials)
+    if as_text != m.roads.dials || moved {
+        m.roads.dials = as_text.clone()
+        m.page.show_dials(60.0 + kit.TEXT_LINE + high + 14.0, move dials)
+    }
+}
+
+priv fn road_button(key: str, label: str, msg: RoadMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Roads(msg), kind } }
+
+priv fn road_actions(m: Model) -> Vec<kit.Button<Msg>> {
+    let out = [
+        if m.roads.running { road_button("pause", "Pause", .Run, .Primary) } else { road_button("play", "Go", .Run, .Primary) },
+        road_button("reset", "Reset", .Reset, .Plain),
+        road_button("brake", "Brake a car", .Brake, .Plain),
+    ]
+    if m.roads.sim.road.lanes.len() > 1 { out.push(road_button("swerve", "Force a change", .Swerve, .Plain)) }
+    out.push(road_button("scenes", "Scenes", .Scenes, .Plain))
+    out
+}

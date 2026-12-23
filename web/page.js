@@ -8,6 +8,7 @@ import { bottomBar } from './bottom-bar.js'
 import { films } from './film.js'
 import { sendFile, sendStraight } from './files.js'
 import { forms } from './form.js'
+import { dials, drawing } from './drawing.js'
 import { display } from './display.js'
 import { progress } from './progress.js'
 import { homeScreen } from './home.js'
@@ -21,7 +22,7 @@ import { tapes } from './tape.js'
 import { scrolling } from './touch.js'
 
 // Numbered as in kit/page.blood.
-const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16, now: 17, sound: 20, tape: 21, count: 22 }
+const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16, now: 17, sound: 20, tape: 21, count: 22, frame: 23, dialed: 24 }
 
 let app, send, own, saved, changes, bridge
 
@@ -262,8 +263,19 @@ function pictures(all) {
     next.src = link
   })
 }
+// A frame of a moving drawing carries out what it's asked at once, and leaves the rest of the screen alone.
+const moving = drawing(native, seconds => {
+  if (!app.event(EVENT.frame, String(seconds))) return
+  app.requests().forEach(carry)
+})
+const turning = dials(native, (key, at) => tellJson(EVENT.dialed, { key, at }))
 let counting = 0
 const ops = {
+  drawing: r => moving.show(JSON.parse(r.body)),
+  boxes: r => moving.boxes(JSON.parse(r.body)),
+  moving: r => moving.run(r.method === 'on'),
+  repaint: () => send(),
+  dials: r => turning(JSON.parse(r.body)),
   actions: r => dock.show(JSON.parse(r.body)),
   undo(r) {
     undo.hidden = !r.body

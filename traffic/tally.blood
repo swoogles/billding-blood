@@ -1,0 +1,26 @@
+/// How many cars have got round, or through, and how many a minute lately.
+namespace traffic
+
+/// The seconds a rate looks back over, and how many must have passed before there is one.
+const WINDOW: f64 = 30.0
+const SETTLING: f64 = 5.0
+
+pub struct Tally {
+    pub total: u64 = 0,
+    began: f64 = 0.0,
+    /// When each of the last cars finished.
+    recent: Vec<f64> = [],
+}
+
+/// Hears that `total` have finished by `now`.
+pub fn Tally.hear(mut t: Tally, total: u64, now: f64) {
+    for _i in t.total..total { t.recent.push(now) }
+    t.total = std.num.max(t.total, total)
+    t.recent = [at for at in t.recent if at > now - WINDOW]
+}
+
+/// Cars a minute, once it's been long enough to say.
+pub fn Tally.rate(t: Tally, now: f64) -> Option<f64> {
+    let watched = now - t.began
+    if watched < SETTLING { .None } else { .Some(t.recent.len().to_f64() * 60.0 / std.f64.min(watched, WINDOW)) }
+}

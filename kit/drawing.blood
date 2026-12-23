@@ -1,0 +1,105 @@
+/// A drawing with things that move over it, and dials to turn. The page draws both itself, on top of the
+/// surface where rows leave room (`.Native`): Blood's own canvas shows nothing in a browser yet.
+namespace kit
+
+/// Part of a drawing that stays put. `path` is as in an SVG's `d`, in the drawing's own units, as `width` is.
+/// It's a line, or a shape filled in when `width` is 0.
+@derive(std.Json)
+pub struct Line {
+    pub path: str,
+    pub ink: str,
+    pub width: f32 = 0.0,
+    /// How long each dash and each gap is, if it's dashed.
+    pub dash: Vec<f32> = [],
+}
+
+/// The part of a drawing's own space to show: all of this, as big as fits.
+@derive(std.Json, Copy, Eq)
+pub struct Frame {
+    pub x: f32,
+    pub y: f32,
+    pub wide: f32,
+    pub high: f32,
+}
+
+@derive(std.Json)
+pub struct Drawing {
+    /// What it's of, for someone who can't see it.
+    pub about: str,
+    pub frame: Frame,
+    pub lines: Vec<Line>,
+    /// The colors [[Boxes]] go by.
+    pub inks: Vec<str>,
+}
+
+@derive(std.Json)
+priv struct PlacedDrawing {
+    top: f32,
+    high: f32,
+    drawing: Drawing,
+}
+
+/// Rounded boxes over a drawing, for one frame: six numbers each.
+pub struct Boxes { numbers: Vec<f32> = [] }
+
+/// Adds a box with its middle at `x`, `y`, turned by `turn` radians. `ink` is one of the drawing's.
+pub fn Boxes.add(mut b: Boxes, x: f64, y: f64, turn: f64, long: f64, wide: f64, ink: u64) {
+    for n in [x, y, turn, long, wide] { b.numbers.push((std.f64.round(n * 1000.0) / 1000.0).to_f32()) }
+    b.numbers.push(ink.to_f32())
+}
+
+/// Something to turn, from `least` to `most`. `value` is what to say it's at. Turning it is [[Event.Dialed]].
+@derive(std.Json)
+pub struct Dial {
+    pub key: str,
+    pub label: str,
+    pub value: str,
+    pub least: f64,
+    pub most: f64,
+    pub step: f64,
+    pub at: f64,
+}
+
+@derive(std.Json)
+priv struct PlacedDials {
+    top: f32,
+    wide: f32,
+    dials: Vec<Dial>,
+}
+
+/// How tall the row for each dial is.
+pub const DIAL: f32 = 44.0
+
+/// A color from the theme, as the page writes it.
+pub fn css(rgb: u32) -> str {
+    let digits = "0123456789abcdef"
+    let out = "#"
+    for i in 0..6 {
+        let at = ((rgb >> (20 - 4 * i).to_u32()) & 15).to_u64()
+        out.push(digits[at..at + 1])
+    }
+    out
+}
+
+/// Shows `d` in a row whose top is `top`.
+pub fn Page.show_drawing(mut p: Page, top: f32, high: f32, move d: Drawing) {
+    let body = std.json.encode(PlacedDrawing { top, high, drawing: move d })
+    p.ask(Request { op: "drawing", body })
+}
+
+pub fn Page.show_boxes(mut p: Page, b: Boxes) { p.ask(Request { op: "boxes", body: std.json.encode(b.numbers) }) }
+
+/// Has the page say [[Event.Frame]] each time the screen is drawn, or stop. A page that isn't seen says nothing.
+pub fn Page.keep_moving(mut p: Page, on: bool) { p.ask(Request { op: "moving", method: if on { "on" } else { "off" } }) }
+
+/// Draws the rest of the screen again too, after something changed during a frame.
+pub fn Page.repaint(mut p: Page) { p.ask(Request { op: "repaint" }) }
+
+/// Shows `dials` one below another from `top`.
+pub fn Page.show_dials(mut p: Page, top: f32, move dials: Vec<Dial>) {
+    let body = std.json.encode(PlacedDials { top, wide: p.column(), dials: move dials })
+    p.ask(Request { op: "dials", body })
+}
+
+@derive(std.Json)
+priv struct Turned { key: str, at: f64 }

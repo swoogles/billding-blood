@@ -1,0 +1,42 @@
+/// How one driver behaves: the intelligent driver model, and the step that moves a car.
+namespace traffic
+
+pub const CAR_LENGTH: f64 = 8.0
+pub const CAR_WIDTH: f64 = 4.0
+/// How hard a car can pull away, and how hard it brakes when it has a choice.
+const PULL: f64 = 2.0
+const BRAKE: f64 = 3.0
+/// The seconds a driver keeps to the car ahead, and the metres left when both have stopped.
+const HEADWAY: f64 = 1.0
+pub const STANDING_GAP: f64 = 6.0
+/// Keeps the sums finite when cars are nearly touching.
+const LEAST_GAP: f64 = 0.1
+
+/// The seconds in one step of a simulation. Results depend on it, so it's the same however often the screen is drawn.
+pub const STEP: f64 = 0.1
+
+pub fn from_kmh(kmh: f64) -> f64 { kmh / 3.6 }
+
+/// What a driver at `speed` who wants to go `wanted` does about a car `gap` ahead that they're closing on at `closing`.
+pub fn reaction(speed: f64, wanted: f64, closing: f64, gap: f64) -> f64 {
+    let room = std.f64.max(gap, LEAST_GAP)
+    let hoped = STANDING_GAP + std.f64.max(0.0, speed * HEADWAY + speed * closing / (2.0 * std.f64.sqrt(PULL * BRAKE)))
+    let eager = speed / wanted
+    let close = hoped / room
+    PULL * (1.0 - eager * eager * eager * eager - close * close)
+}
+
+/// A car's speed after `dt`, and how far it got. It stops instead of reversing.
+pub fn moved(speed: f64, pull: f64, dt: f64) -> (f64, f64) {
+    let next = speed + pull * dt
+    if next > 0.0 { return (next, (speed + next) / 2.0 * dt) }
+    (0.0, if pull < 0.0 { 0.0 - speed * speed / (2.0 * pull) } else { 0.0 })
+}
+
+/// What a car is doing, which is its color.
+@derive(Copy, Eq, Show)
+pub enum Motion { Steady, Gaining, Braking }
+
+pub fn motion(speed: f64, pull: f64) -> Motion {
+    if speed < 0.1 { .Steady } else if pull > 0.25 { .Gaining } else if pull < -0.25 { .Braking } else { .Steady }
+}

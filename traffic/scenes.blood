@@ -1,0 +1,116 @@
+/// The roads there are to watch, and running one: the same steps however often the screen is drawn.
+namespace traffic
+
+pub struct Scene {
+    /// Its name in an address.
+    pub id: str,
+    pub name: str,
+    /// Cars in each lane of a ring, the outer lane first.
+    cars: Vec<u64>,
+}
+
+pub fn scenes() -> Vec<Scene> {
+    [
+        Scene { id: "ring-8", name: "Ring road, 8 cars", cars: [8] },
+        Scene { id: "ring-16", name: "Ring road, 16 cars", cars: [16] },
+        Scene { id: "ring-22", name: "Ring road, 22 cars", cars: [22] },
+        Scene { id: "lanes-free", name: "2 lanes, flowing", cars: [9, 5] },
+        Scene { id: "lanes-waves", name: "2 lanes, standing waves", cars: [21, 13] },
+        Scene { id: "lanes-right", name: "2 lanes, all in the outer one", cars: [18, 2] },
+    ]
+}
+
+/// What drivers are told, as the dials have it: a speed limit in km/h, and shares from 0 to 1.
+@derive(Copy)
+pub struct Rules {
+    pub limit: f64 = 50.0,
+    pub eager: f64 = 0.5,
+    pub polite: f64 = 0.2,
+    pub whimsy: f64 = 0.0,
+    /// Cars to a kilometre of lane, once someone has asked for other than the scene has.
+    pub density: Option<f64> = .None,
+}
+
+/// A frame that took longer than this many steps loses the rest, so a slow phone runs slow instead of further behind.
+const MOST_STEPS: u64 = 5
+
+pub struct Sim {
+    pub road: Road,
+    pub rules: Rules,
+    /// Seconds since it began.
+    pub t: f64 = 0.0,
+    /// How far into the next step it is.
+    pub spare: f64 = 0.0,
+    pub tally: Tally = Tally {},
+}
+
+/// Starts scene `i` of [[scenes]], with as many cars as it has.
+pub fn start(i: u64, rules: Rules) -> Sim {
+    let scene = scenes()[i].clone()
+    let road = ring_road(400.0, scene.cars, from_kmh(45.0))
+    if scene.cars.len() > 1 { road.crossing = 2.0; road.signalling = 1.2 }
+    Sim { road: move road, rules: Rules { density: .None, ..rules } }
+}
+
+pub fn Sim.step(mut s: Sim) {
+    s.road.set_limit(from_kmh(s.rules.limit))
+    s.road.threshold = threshold_for(s.rules.eager)
+    s.road.politeness = s.rules.polite
+    s.road.whimsy = whimsy_for(s.rules.whimsy)
+    if s.rules.density is .Some(d) { s.road.approach(d) }
+    s.road.step(STEP)
+    s.t += STEP
+    s.tally.hear(s.road.completed(), s.t)
+}
+
+/// Runs for as long as a frame took.
+pub fn Sim.run(mut s: Sim, seconds: f64) {
+    s.spare = std.f64.min(s.spare + std.f64.max(0.0, seconds), STEP * MOST_STEPS.to_f64())
+    while s.spare >= STEP {
+        s.spare -= STEP
+        s.step()
+    }
+}
+
+/// Where something on the road is, in metres from the middle, and which way it's going, in radians.
+@derive(Copy)
+pub struct Spot {
+    pub x: f64,
+    pub y: f64,
+    pub turn: f64,
+}
+
+pub fn Lane.radius(l: Lane) -> f64 { l.length / std.f64.TAU }
+
+/// The place `s` round a ring, `inwards` metres from the middle of its lane.
+pub fn Lane.spot(l: Lane, s: f64, inwards: f64) -> Spot {
+    let angle = s / l.radius()
+    let (sin, cos) = std.f64.sin_cos(angle)
+    let r = l.radius() - inwards
+    Spot { x: r * cos, y: r * sin, turn: angle + std.f64.HALF_PI }
+}
+
+/// A car as it looks between two steps.
+@derive(Copy)
+pub struct Seen {
+    /// The middle of the car, not its front.
+    pub at: Spot,
+    pub motion: Motion,
+    /// Which side it's signalling to: -1 is the driver's left, 1 the right, and 0 neither, or between blinks.
+    pub signal: f64,
+}
+
+pub fn Sim.seen(s: Sim) -> Vec<Seen> {
+    let out: Vec<Seen> = []
+    for i in 0..s.road.lanes.len() {
+        let l = s.road.lanes[i]
+        for c in l.cars {
+            let signal: f64 = if c.intent is .Some(p) {
+                // On for the first half of each 0.4 seconds. Traffic goes clockwise, so inwards is right.
+                if std.f64.fract((p.elapsed + s.spare) / 0.4) >= 0.5 { 0.0 } else if p.to > i { 1.0 } else { -1.0 }
+            } else { 0.0 }
+            out.push(Seen { at: l.spot(c.s + c.speed * s.spare - CAR_LENGTH / 2.0, c.lateral), motion: motion(c.speed, c.pull), signal })
+        }
+    }
+    out
+}

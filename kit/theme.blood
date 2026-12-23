@@ -31,6 +31,15 @@ pub const GROUP2: u32 = 0xE0457B
 pub const GROUP3: u32 = 0x3FA34D
 pub const GROUP4: u32 = 0x9575CD
 
+/// A road, what's painted on it, and what the cars on it are doing.
+pub const TARMAC: u32 = 0x23282F
+pub const MARKING: u32 = 0xD8C56A
+pub const STRIPE: u32 = 0x5B9CFF
+pub const CRUISING: u32 = 0xE9EEF5
+pub const GAINING: u32 = 0x35C46A
+pub const BRAKING: u32 = 0xE8483C
+pub const SIGNAL: u32 = 0xFFC233
+
 /// Shared by canvas rows and the picker. The app supplies a stable
 /// position in its full set of categories, never the position on screen.
 pub fn accents() -> Vec<u32> {

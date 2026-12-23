@@ -23,9 +23,14 @@ const icons = {
   record: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8',
   stop: 'M6 6h12v12H6z',
   send: 'M21 3 3 10l7 4 4 7zM21 3 10 14',
+  pause: 'M8 5v14M16 5v14',
+  play: 'M7 4l12 8-12 8z',
+  reset: 'M4 4v5h5M4.6 9a8 8 0 1 1-.6 5',
+  brake: 'M8 3h8l5 5v8l-5 5H8l-5-5V8zM8 12h8',
+  swerve: 'M7 21v-6c0-4 10-3 10-8V3m-4 4 4-4 4 4',
   menu: 'M4 6h16M4 12h16M4 18h16',
 }
-const alias = { new:'add', write:'edit', start:'groceries', cancel:'clear', focus:'lists', uncheck:'lists', part:'pieces', view:'change', from:'here', to:'here', past:'schedule', 'menu-page':'schedule', 'check-in':'sun', history:'now' }
+const alias = { new:'add', write:'edit', start:'groceries', cancel:'clear', focus:'lists', uncheck:'lists', part:'pieces', view:'change', from:'here', to:'here', past:'schedule', 'menu-page':'schedule', 'check-in':'sun', history:'now', scenes:'lists' }
 
 export function bottomBar(run) {
   const dock = document.getElementById('dock')
