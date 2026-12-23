@@ -221,6 +221,7 @@ pub fn bus_heard(mut m: Model, e: kit.Event) -> bool {
             let first = m.page.stage == .Loading
             m.page.stage = .Ready
             if first { for key in ["saved", "starred", "recent"] { m.page.recall(key) } }
+            m.bus.before = .None
             if bus.read_trip(place.trip) is .Some(trip) { m.take_trip(trip.clone()) }
             else if !place.trip.is_empty() { m.take_trip([]); m.bus.note = "That trip isn't in this winter's timetable." }
             else if first { m.page.recall("trip") }
@@ -244,7 +245,11 @@ pub fn bus_heard(mut m: Model, e: kit.Event) -> bool {
             m.page.say("Saved on this device")
         },
         .Typed(_) => m.page.scroll_to_top(),
-        .Look { .. } | .Key(_) | .Added(_) | .NewsOver | .Changed => return true,
+        .Key(key) => {
+            if key == "Undo" { update_bus(mut m, .Undo); return true }
+            if key == "DismissUndo" { m.bus.before = .None }
+        },
+        .Look { .. } | .Added(_) | .NewsOver | .Changed => return true,
         _ => return false,
     }
     m.lay_out_bus()

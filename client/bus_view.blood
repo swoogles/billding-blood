@@ -32,11 +32,6 @@ priv fn trip_rows(m: Model) -> Vec<kit.Row<Msg>> {
     if end != start { rows.push(.Pick { label: "Go back to ${bus.name_of(start)}", after: "", detail: "", chosen: false, msg: .Bus(.GoBack), beside: .None }) }
     rows.push(kit.pick("Go on from ${bus.name_of(end)}", .Bus(.GoOn)))
     rows.push(kit.pick("Start somewhere else", .Bus(.NewRide)))
-    rows.push(.Heading("This trip"))
-    rows.push(.Pick { label: "Start it now", after: "", detail: "The next buses, with as long at each stop", chosen: false, msg: .Bus(.Now), beside: .None })
-    rows.push(kit.pick("Save it on this device", .Bus(.Save)))
-    rows.push(kit.pick("Send it to someone", .Bus(.Share)))
-    rows.push(kit.pick("Clear it", .Bus(.Clear)))
     for r in m.page.note_rows<Msg>("Mountain time, winter 2026-27. Not affiliated with the RTA.") { rows.push(r.clone()) }
     rows
 }
@@ -66,10 +61,9 @@ priv fn stop_row(m: Model, stop: bus.Stop) -> kit.Row<Msg> {
 priv fn pick_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap, .Title(if m.bus.from is .Some(_) { "Where to?" } else { "Where from?" })]
     m.add_note(mut rows)
-    let buttons: Vec<kit.Button<Msg>> = []
-    if m.bus.from is .Some(_) { buttons.push(bus_button("change", "Change", .ChangeStart, .Quiet)) } else { buttons.push(bus_button("here", "Nearest to me", .Here, .Primary)) }
-    if !m.bus.trip.is_empty() { buttons.push(bus_button("cancel", "Cancel", .Cancel, .Plain)) }
-    rows.push(.Line { text: if m.bus.from is .Some(from) { "From ${bus.name_of(from)}" } else { "" }, buttons: move buttons })
+    if m.bus.from is .Some(from) {
+        for r in m.page.note_rows<Msg>("From ${bus.name_of(from)}") { rows.push(r.clone()) }
+    }
     let all = bus.stops()
     let query = m.page.typed.trim().clone()
     let found = bus.found_stops(query)
@@ -108,6 +102,7 @@ priv fn pick_rows(m: Model) -> Vec<kit.Row<Msg>> {
 
 pub fn Model.lay_out_bus(mut m: Model) {
     if m.page.stage != .Ready { return }
+    m.page.offer_undo(if m.bus.before.is_none() { "" } else if m.bus.trip.is_empty() { "Trip cleared" } else { "Trip changed" })
     if m.bus.screen == .Pick { m.page.show_bar(.Search, "Search stops", "Stop, landmark or town") } else { m.page.show_bar(.Hidden, "", "") }
     let rows = match m.bus.screen { .Trip => trip_rows(m), .Times => times_rows(m), .Pick => pick_rows(m) }
     rows.push(.Gap)
@@ -121,10 +116,22 @@ pub fn Model.lay_out_bus(mut m: Model) {
     }
 }
 
-priv fn bus_band(m: Model) -> Option<kit.Band<Msg>> {
-    let undo: Vec<kit.Button<Msg>> = if m.bus.before is .Some(_) && m.bus.screen == .Trip { [bus_button("undo", "Undo", .Undo, .Plain)] } else { [] }
-    if !undo.is_empty() { .Some(kit.Band { text: "Trip changed", buttons: move undo }) }
-    else { .None }
+priv fn bus_actions(m: Model) -> Vec<kit.Button<Msg>> {
+    match m.bus.screen {
+        .Trip => [
+            bus_button("now", "Leave now", .Now, .Primary),
+            bus_button("save", "Save trip", .Save, .Plain),
+            bus_button("share", "Share trip", .Share, .Plain),
+            bus_button("clear", "Clear trip", .Clear, .Quiet),
+        ],
+        .Pick => {
+            let out = [if m.bus.from.is_some() { bus_button("change", "Change start", .ChangeStart, .Plain) }
+                else { bus_button("here", "Nearest to me", .Here, .Primary) }]
+            if !m.bus.trip.is_empty() { out.push(bus_button("cancel", "Cancel", .Cancel, .Plain)) }
+            out
+        },
+        .Times => [],
+    }
 }
 
 pub fn Model.bus_header_height(m: Model) -> f32 { if m.bus.screen == .Times { kit.HEADER } else { 0.0 } }
@@ -133,6 +140,13 @@ priv fn bus_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     if m.bus.screen == .Times { m.page.header(mut v, look, bus_button("back", "Back", .Cancel, .Plain), "Times", .Some(bus_button("remove", "Take it out", .Remove(m.bus.changing), .Quiet))) }
 }
 
-pub fn Model.bus_footer_height(m: Model) -> f32 { m.page.band_height(bus_band(m)) }
+pub fn Model.bus_footer_height(m: Model) -> f32 {
+    if m.page.stage != .Ready { return 0.0 }
+    m.page.band_height(no_band()) + m.page.choices_height(bus_actions(m).len())
+}
 
-priv fn bus_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) { m.page.band(mut v, look, bus_band(m)) }
+priv fn bus_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    if m.page.stage != .Ready { return }
+    m.page.band(mut v, look, no_band())
+    m.page.choices(mut v, look, bus_actions(m))
+}

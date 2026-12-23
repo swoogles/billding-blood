@@ -5,6 +5,7 @@ const has = (p, ...words) => async () => { const t = await tree(p); return words
 
 run(async person => {
   const p = await person('bus')
+  const undo = () => p.locator('#undo button').first().click()
   // 8:00 in the morning there, wherever this runs.
   const clock = async (q, iso) => { await q.clock.install({ time: new Date(iso) }); await q.reload() }
   await clock(p, '2026-12-23T15:00:00Z')
@@ -24,7 +25,7 @@ run(async person => {
   await shot(p, 'bus-trip')
   await tap(p, 'Later')
   await until('a later one', has(p, '8:41 AM → 9:47 AM'))
-  await tap(p, 'Undo')
+  await undo()
   await until('and back', has(p, '8:26 AM → 9:32 AM'))
   await tap(p, 'Go back to Rec Center')
   await until('the way home', has(p, 'Mountaineer Square → Rec Center', '9:45 AM → 10:31 AM', '13 min at Mountaineer Square'))
@@ -34,15 +35,19 @@ run(async person => {
   await tap(p, '9:11 AM')
   await until("says when the next one can't be made", has(p, '9:11 AM → 10:17 AM', 'Leaves before you arrive'))
   await shot(p, 'bus-missed')
-  await tap(p, 'Undo')
+  await undo()
 
-  await tap(p, 'Save it on this device')
+  await tap(p, 'Save trip')
   await p.waitForSelector('dialog[open] input')
   await p.fill('dialog[open] input', 'Ski day')
   await p.click('dialog[open] button:has-text("Save")')
   const link = p.url()
   check('the trip is in the address', /trip=18\.1\.506_1\.18\.585/.test(link), link)
-  await tap(p, 'Clear it')
+  await tap(p, 'Clear trip')
+  await until('Undo stays available on the stop picker', async () => await p.isVisible('#undo') && (await p.innerText('#undo')).includes('Trip cleared'))
+  await undo()
+  await until('clear can be undone', has(p, '8:26 AM → 9:32 AM', '9:45 AM → 10:31 AM'))
+  await tap(p, 'Clear trip')
   await until('kept under its name', has(p, 'Where from?', 'Ski day'))
   await tap(p, 'Ski day')
   await until('opens again', has(p, '8:26 AM → 9:32 AM', '9:45 AM → 10:31 AM'))
@@ -51,7 +56,7 @@ run(async person => {
   await clock(other, '2026-12-23T19:00:00Z')
   await other.goto(link)
   await until('the link opens it for someone else', has(other, '8:26 AM → 9:32 AM', 'Gone'))
-  await tap(other, 'Start it now')
+  await tap(other, 'Leave now')
   await until('and it can start now', has(other, '12:06 PM → 1:12 PM', '1:25 PM → 2:11 PM'))
   await other.goto(link.replace('18.1.506', '18.1.507'))
   await until("says when a trip isn't in the timetable", has(other, "isn't in this winter's timetable"))
