@@ -58,7 +58,8 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
 - The bar at the top of every app (`web/bar.js`, `web/bar.css`) lists the apps this person may open, from `/api/apps`, and has their account
   menu. A tap goes through the other app's own sign-in, which lets someone signed in straight past, so there's one sign-in for all of
   them. In a tab, an app opens where it was left.
-- `auth.<domain>` is the page of apps. The bare domain leads there, and `lists.<domain>` to `list.family.<domain>`.
+- The bare domain is the page of apps (`web/apps/home`), an app like the others but drawn with HTML (`web/front.html`), not by the Blood module.
+  `auth.<domain>` leads there once signed in, and `lists.<domain>` leads to `list.family.<domain>`.
 - `auth.<domain>/admin`, for the emails in `AUTH_ADMIN_EMAILS`, covers both versions, which go by the same `auth` tables
   (`elsewhere()` in `server/admin.blood` lists the apps only Scala has):
   - Who gets into each app (`policies`): anyone signed in, or only people in some groups and people let in one by one. A new group is made by
@@ -71,7 +72,10 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
   that has been added to the Home Screen. Pushes are empty; the words are in `web/sw.js`. The key they're signed with comes from `AUTH_SIGNING_KEY`,
   so changing that means turning them on again.
 - Every app installs (`web/home.js`): "Install this app" in the account menu, an offer on a phone from the second visit until it's answered, and
-  `auth.<domain>/install` for all of them. Chrome and Edge ask with one tap; other browsers have no way to, so it shows the steps for that browser.
+  `auth.<domain>/install` for all of them, the page of apps included. Chrome and Edge ask with one tap; other browsers have no way to, so it shows the steps for that browser.
+- New releases follow the Scala apps' rule (`web/install.js`). Each is fetched behind the one in use, and taken by itself when the app is opened, or
+  come back to after 30 seconds away, before it's touched. If someone is using the app it waits as "Update" in the bar. A request that fails also
+  has the page look for a release, since an old page is the likely reason. Nothing reloads while it would lose something (`busy`).
 - Emailed links go only to somebody known: an admin, someone with a grant or who has signed in before, or on their way to an open Sayings invite.
 - "Ask Claude about this screen", in an admin's account menu, opens a new Claude Code session on this repository with the screen's address
   in the prompt. A page can't pass a picture along, so the screenshot is attached there.
@@ -85,7 +89,7 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
 Then open http://lines.localhost:8090, http://list.family.localhost:8090, http://sayings.localhost:8090,
 http://feasts.family.localhost:8090 or http://school.family.localhost:8090 and sign in as any email. The `family` ones are
 for people with a grant: set `AUTH_ADMIN_EMAILS` to the email you'll type. Signing in happens at auth.localhost:8090,
-for every app, as in the Scala version. `blood test` runs the tests, and `e2e/all.sh` tries every app in a browser. `e2e/both.cjs` runs the Scala apps beside these on one
+for every app, as in the Scala version. `blood test` runs the tests, and `e2e/all.sh` tries every app in a browser. `e2e/release.cjs` puts out releases under open pages. `e2e/both.cjs` runs the Scala apps beside these on one
 database and checks that both let the same people in. Run
 `blood check` too: `blood test` skips drawing code that no test reaches.
 
@@ -126,8 +130,8 @@ recipe or adding one to Groceries waits the same way. School's lunches read offl
 - Lists that were never opened on the device can't be shown, only their names.
 - Ids are made on the page, so sending a change twice is harmless. A piece added offline may join an item someone
   else added; checking it off then checks off that item (`item_behind`).
-- `web/sw.js` keeps the page's files, all from one build. A new version loads the next time the app is opened, or
-  while it's out of sight with nothing typed or waiting (or, in Lines, being practiced).
+- `web/sw.js` keeps the page's files, all from one build. New releases are
+  described under "Getting around".
 - In a browser tab, Safari may clear what's kept after a week
   without a visit.
 - Signing out needs a connection, and clears what's kept.

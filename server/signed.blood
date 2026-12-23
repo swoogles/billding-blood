@@ -68,8 +68,11 @@ pub fn safe_return(raw: str) -> str {
 
 pub fn seconds_now() -> i64 needs { std.sys.Clock } { std.i64.div_floor(std.sys.Clock.wall().ns, 1000000000) }
 
+/// The page of apps, at the bare address: signed in to like an app, but nobody has to be let in.
+const HOME: str = "home"
+
 pub fn site_url(config: Config, app: str) -> str {
-    let host = "${subdomain_of(app)}.${config.base_domain}"
+    let host = if app == HOME { config.base_domain.clone() } else { "${subdomain_of(app)}.${config.base_domain}" }
     if is_local(config.base_domain) { "http://$host:${config.port}" } else { "https://$host" }
 }
 
@@ -143,7 +146,7 @@ pub fn page_of(status: u16, title: str, strip: str, content: str) -> http.Respon
     let html = """
         <!doctype html><html lang="en"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1"><title>${escaped(title)}</title>
-        <link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/bar.css"><link rel="stylesheet" href="/plain.css">
+        <link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/bar.css"><link rel="stylesheet" href="/cards.css"><link rel="stylesheet" href="/plain.css">
         </head><body>$strip<main>$content</main></body></html>
         """
     http.Response.text(status, html)

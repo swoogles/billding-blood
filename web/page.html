@@ -1,27 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>{{title}}</title>
-<meta name="description" content="{{description}}">
-<meta name="theme-color" content="{{purple}}">
-<link rel="icon" href="/icon.svg">
-<link rel="manifest" href="/app.webmanifest">
-<link rel="apple-touch-icon" href="/icon-180.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="{{short_name}}">
-<link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="/bar.css">
-<link rel="stylesheet" href="/page.css">
+{{>head}}
 </head>
 <body>
 <nav id="apps" aria-label="Apps">
   <div><a href="/" aria-current="page"><img src="/icon.svg" alt="">{{short_name}}</a></div>
-  <button type="button" popovertarget="account" aria-label="Account"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="9.5" r="3.2"/><path d="M5.6 19.2c1.2-2.8 3.6-4.2 6.4-4.2s5.2 1.4 6.4 4.2"/></svg></button>
-</nav>
-<div id="account" popover></div>
-<div id="offer" hidden><span></span><button type="button">Install</button><button type="button" aria-label="Not now">✕</button></div>
+{{>bar}}
 <div id="away" role="status" hidden></div>
 <div id="progress" hidden><span role="status"></span><div><div></div></div></div>
 <div id="words" class="unseen"></div>
@@ -54,14 +39,7 @@
   <button type="button">Close</button>
   <div></div>
 </dialog>
-<dialog id="install" aria-labelledby="install-title">
-  <button type="button" aria-label="Close">✕</button>
-  <img alt="" width="64" height="64">
-  <h2 id="install-title"></h2>
-  <p class="about">It gets its own icon, opens full screen, and works with no signal.</p>
-  <ol></ol>
-  <button type="button" class="primary">Install</button>
-</dialog>
+{{>install}}
 <script type="module" src="/app.js"></script>
 </body>
 </html>

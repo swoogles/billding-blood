@@ -5,6 +5,8 @@ namespace billding
 pub struct Place {
     pub name: str,
     pub title: str,
+    pub long: str,
+    pub about: str,
     pub url: str,
 }
 
@@ -32,9 +34,9 @@ pub fn menu_for(config: Config, app: str, who: Option<str>) -> Menu needs { Db }
     let auth = site_url(config, "auth")
     let places: Vec<Place> = []
     let inside = false
-    for a in open_to(config, who)? { if a.name == app { inside = true }; places.push(Place { name: a.name.clone(), title: a.short.clone(), url: "${site_url(config, a.name)}/" }) }
+    for a in open_to(config, who)? { if a.name == app { inside = true }; places.push(Place { name: a.name.clone(), title: a.short.clone(), long: a.title.clone(), about: a.about.clone(), url: "${site_url(config, a.name)}/" }) }
     let me = who ?? ""
-    let menu = Menu { admin: "", claude: "", home: "$auth/", who: me.clone(), ask: if inside || me.is_empty() { "" } else { "$auth/ask?app=$app" }, asking: 0, alerts: "", apps: places }
+    let menu = Menu { admin: "", claude: "", home: "${site_url(config, HOME)}/", who: me.clone(), ask: if inside || app == HOME || me.is_empty() { "" } else { "$auth/ask?app=$app" }, asking: 0, alerts: "", apps: places }
     if config.is_admin(me) {
         menu.admin = "$auth/admin"
         menu.claude = CLAUDE
@@ -55,27 +57,14 @@ pub fn app_strip(config: Config, who: str) -> str needs { Db } fails { DbFailed 
     out
 }
 
-/// The front page for someone signed in: their apps, and what else they can do here.
-pub fn front_page(config: Config, who: str) -> http.Response needs { Db } fails { DbFailed } {
-    let content: str = "<h1>Your apps</h1>"
-    for a in open_to(config, .Some(who.clone()))? {
-        content.push("<a class='card app' href='${way_in(config, a.name)}'><img src='/icon-${a.name}.svg' alt=''><span><b>${escaped(a.title)}</b><small>${escaped(a.about)}</small></span></a>")
-    }
-    content.push("<a class='card' href='/install'><b>Put them on your phone or computer</b><small>Each with its own icon, working with no signal</small></a>")
-    if config.is_admin(who) {
-        let n = waiting(config)?.len()
-        content.push("<h2>Admin</h2><a class='card' href='/admin'><b>Who can use what</b><small>${if n > 0 { "$n asking to get in" } else { "Who gets into each app, and who's asking" }}</small></a><a class='card' href='/admin/invite'><b>Invite people</b><small>By email, before they've signed in</small></a>")
-    }
-    content.push("<p class='who'>Signed in as ${escaped(who)}. <a href='/logout'>Sign out</a></p>")
-    page_of(200, "Billding Software", "", content)
-}
-
 /// The apps someone may open, each leading to itself with how to install it on whatever they're holding.
 pub fn install_page(config: Config, req: http.Request) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed } {
     let .Some(who) = signed_in(config, req, "auth") else { return see("/") }
-    let content: str = "<p><a href='/'>Your apps</a></p><h1>Install your apps</h1><p>Pick one, and it shows you how on this device. Come back here for the next.</p>"
+    let content: str = "<p><a href='${site_url(config, HOME)}/'>Your apps</a></p><h1>Install your apps</h1><p>Pick one, and it shows you how on this device. Come back here for the next.</p>"
+    let install = "$SIGN_IN?return=${encoded("/?install=1")}"
+    content.push("<a class='card app' href='${site_url(config, HOME)}$install'><img src='/icon-home.svg' alt=''><span><b>Billding Software</b><small>All your apps in one place</small></span></a>")
     for a in open_to(config, .Some(who.clone()))? {
-        content.push("<a class='card app' href='${way_in(config, a.name)}?return=${encoded("/?install=1")}'><img src='/icon-${a.name}.svg' alt=''><span><b>${escaped(a.title)}</b><small>Install</small></span></a>")
+        content.push("<a class='card app' href='${site_url(config, a.name)}$install'><img src='/icon-${a.name}.svg' alt=''><span><b>${escaped(a.title)}</b><small>Install</small></span></a>")
     }
     page_of(200, "Install your apps", app_strip(config, who)?, content)
 }

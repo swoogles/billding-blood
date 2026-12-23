@@ -81,3 +81,9 @@ dialog h2 { margin: 0 0 6px; font-size: 20px }
 #install li { padding: 6px 0 6px 4px }
 #install svg { width: 24px; height: 24px; vertical-align: -6px; fill: none; stroke: var(--purple); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
 #install .primary { width: 100%; margin-top: 16px }
+
+/* The page of apps. */
+main.front { flex: 1; min-height: 0; overflow-y: auto; box-sizing: border-box; width: 100%; padding: 24px max(20px, calc(50% - 220px)) calc(24px + env(safe-area-inset-bottom)); line-height: 1.5 }
+main.front h1 { font-size: 28px; margin: 0 0 8px }
+main.front h2 { font-size: 19px; margin: 24px 0 8px }
+main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16px system-ui; border: 0; border-radius: 10px; background: var(--purple); color: #fff }

@@ -7,7 +7,7 @@ import { appBar } from './bar.js'
 import { forms } from './form.js'
 import { display } from './display.js'
 import { homeScreen } from './home.js'
-import { installed } from './install.js'
+import { installed, look as lookForRelease } from './install.js'
 import { listen } from './live.js'
 import { kept, outbox } from './outbox.js'
 import { holding, sendPhotos, showPhotos } from './photos.js'
@@ -20,7 +20,10 @@ let app, send, own, saved, changes
 
 export function tell(kind, text) {
   if (!app) return
-  if (!app.event(kind, text)) console.error(JSON.stringify({ stage: 'app-event', kind, detail: text.slice(0, 200) }))
+  if (!app.event(kind, text)) {
+    console.error(JSON.stringify({ stage: 'app-event', kind, detail: text.slice(0, 200) }))
+    lookForRelease() // an answer an older page can't read
+  }
   send()
 }
 const tellJson = (kind, value) => tell(kind, JSON.stringify(value))
@@ -302,7 +305,7 @@ export function begin(settings) {
     layout = value
     if (app) tell(18, value)
   })
-  const fromAnotherApp = appBar(own.app, saved, leave, homeScreen(name, '/icon.svg'), preferences)
+  const fromAnotherApp = appBar(own.app, saved, leave, homeScreen(name, '/icon.svg'), { display: preferences })
   const left = sessionStorage.getItem(LEFT)
   if (left && !location.search && fromAnotherApp()) history.replaceState(null, '', left)
   keepPlace()
@@ -321,5 +324,5 @@ export function begin(settings) {
       changes.start()
     },
     onFrame() { app?.requests().forEach(r => queueMicrotask(() => carry(r))) },
-  }).catch(fail)
+  }).catch(err => { fail(err); lookForRelease() })
 }

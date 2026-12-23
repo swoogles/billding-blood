@@ -18,3 +18,7 @@
 /* How many are asking to get in, for an admin. */
 #apps button { position: relative }
 #apps button:not([data-asking=""])[data-asking]::after { content: attr(data-asking); position: absolute; top: 1px; right: 0; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: var(--red); color: #fff; font: 700 11px/18px system-ui, sans-serif }
+/* A new release, waiting for them to say so. */
+#apps button[popovertarget] { order: 1 }
+#apps #update { width: auto; height: 36px; margin: 0 4px; padding: 0 14px; background: var(--purple); color: #fff; font: 600 14px system-ui, sans-serif }
+#apps #update[hidden] { display: none }

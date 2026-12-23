@@ -21,17 +21,20 @@ async function setAlerts(on, key) {
   if (!on) await sub.unsubscribe()
 }
 
-export function appBar(here, saved, leave, home, display) {
+// `drew(menu, way, fresh)` runs when it has been drawn, with where each app is, and whether that's from the server just now.
+// It's given null when there's nothing to draw: they aren't kept here, and the server didn't say.
+export function appBar(here, saved, leave, home, { display, drew = () => {} } = {}) {
   let menu = null
 
-  function draw() {
+  function draw(fresh = false) {
     if (!menu) return
     // Through the app's sign-in, which lets someone signed in straight past. With no signal, the app itself.
     const way = a => menu.who && navigator.onLine ? `${a.url}auth/signin` : a.url
     const mark = document.querySelector('#apps button')
     mark.dataset.asking = menu.asking || ''
     mark.setAttribute('aria-label', menu.asking ? `Account, ${menu.asking} asking to get in` : 'Account')
-    strip.replaceChildren(...menu.apps.map(a => {
+    // The page of apps has them all on it already.
+    if (here !== 'home') strip.replaceChildren(...menu.apps.map(a => {
       const link = made('a', { href: a.name === here ? '/' : way(a) }, made('img', { src: `/icon-${a.name}.svg`, alt: '' }), a.title)
       if (a.name === here) link.setAttribute('aria-current', 'page')
       return link
@@ -61,14 +64,15 @@ export function appBar(here, saved, leave, home, display) {
     }).catch(err => console.error(JSON.stringify({ stage: 'alerts', detail: String(err) })))
     const install = home.offered() ? [made('button', { type: 'button', onclick: () => { account.hidePopover(); home.install() } }, 'Install this app')] : []
     account.replaceChildren(...menu.who
-      ? [made('p', {}, menu.who), made('a', { href: menu.home }, 'All apps'), ...(menu.admin ? [made('a', { href: menu.admin }, menu.asking ? `Who can use what (${menu.asking} asking)` : 'Who can use what'), made('a', { href: `${menu.admin}/invite` }, 'Invite people'), tell, about] : []), ...install, act('Sign out', '/auth/logout')]
+      ? [made('p', {}, menu.who), ...(here === 'home' ? [] : [made('a', { href: menu.home }, 'All apps')]), ...(menu.admin ? [made('a', { href: menu.admin }, menu.asking ? `Who can use what (${menu.asking} asking)` : 'Who can use what'), made('a', { href: `${menu.admin}/invite` }, 'Invite people'), tell, about] : []), ...install, act('Sign out', '/auth/logout')]
       : [act('Sign in', '/auth/signin'), ...install])
     if (menu.who && display) account.firstChild.after(display.panel)
+    drew(menu, way, fresh)
   }
-  function read(text, online = false) {
+  function read(text, fresh = false) {
     try { menu = JSON.parse(text) } catch (err) { console.error(JSON.stringify({ stage: 'bar', detail: String(err) })) }
-    display?.read(menu?.who || '', online)
-    draw()
+    display?.read(menu?.who || '', fresh)
+    draw(fresh)
   }
   async function ask() {
     try {
@@ -79,16 +83,20 @@ export function appBar(here, saved, leave, home, display) {
       read(text, true)
       // Signed in, but not let into this app.
       if (menu?.ask) location.replace(menu.ask)
-    } catch (err) { console.error(JSON.stringify({ stage: 'bar-apps', detail: String(err) })) }
+    } catch (err) {
+      console.error(JSON.stringify({ stage: 'bar-apps', detail: String(err) }))
+      if (!menu) drew(null)
+    }
   }
-  home.onChange(draw)
-  addEventListener('offline', draw)
+  home.onChange(() => draw())
+  addEventListener('offline', () => draw())
   addEventListener('online', ask)
   // An admin sees new requests on coming back.
   document.addEventListener('visibilitychange', () => { if (menu?.admin && document.visibilityState === 'visible' && navigator.onLine) ask() })
   const last = saved.get('apps')
   if (last) read(last)
   if (navigator.onLine) ask()
+  else if (!menu) drew(null)
 
   // Whether they came here from another of these apps.
   return () => {

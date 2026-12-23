@@ -1,7 +1,7 @@
 // Getting around, and who may use what: the bar in every app, the page of apps, and the admin's pages.
 const { mail, pushes, pushAt, run, down, sql, check, until, tree, tap, signOut, shot, ready, serverErrors } = require('./harness.cjs')
 
-const AUTH = 'http://auth.localhost:8090', NEW = 'new@example.com'
+const AUTH = 'http://auth.localhost:8090', HOME = 'http://localhost:8090/', NEW = 'new@example.com'
 const bar = p => p.$$eval('#apps a', all => all.map(a => a.textContent).join())
 const words = p => p.evaluate(() => document.body.innerText)
 const jump = (p, name) => p.click(`#apps a:has-text("${name}")`)
@@ -43,16 +43,19 @@ run(async person => {
   for (const other of p.context().pages()) if (other !== p) await other.close()
   await p.click('#apps button')
   await p.click('#account >> text=All apps')
-  await p.waitForURL(`${AUTH}/`)
-  const home = await words(p)
-  check('all of them', ['Learn your lines', 'Lists', 'Family Feasts', 'School', 'Sayings', 'Who can use what'].every(w => home.includes(w)), home)
+  await until('all of them, with nothing to sign', async () => { const home = await words(p); return p.url() === HOME && ['Learn your lines', 'Lists', 'Family Feasts', 'School', 'Sayings', 'Who can use what'].every(w => home.includes(w)) })
   check('with pictures', await p.$$eval('main img', all => all.length === 5 && all.every(i => i.naturalWidth > 0)))
   await shot(p, 'home')
-  await p.goto('http://localhost:8090/')
-  check('the bare address leads there', p.url() === `${AUTH}/`, p.url())
+  await p.goto(`${AUTH}/`)
+  check('the sign-in site leads there', p.url() === HOME, p.url())
+  await p.click('main >> text=Family Feasts')
+  await p.waitForURL('http://feasts.family.localhost:8090/')
   await p.goto('http://lists.localhost:8090/')
   check('and a short one to its app', p.url() === 'http://list.family.localhost:8090/', p.url())
   await p.goto(`${AUTH}/`)
+
+  // With WebKit, Playwright's own requests (not the pages') send localhost's cookie to lines.localhost too.
+  await p.context().clearCookies({ domain: 'localhost' })
 
   // An admin's browser asks to be told when someone wants in.
   const lines = 'http://lines.localhost:8090'

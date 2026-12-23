@@ -168,8 +168,8 @@ test "the bucket is optional, but not half set up" {
     assert (try parse_bucket(all, "")) is .Err(e) && e.why.contains("BUCKET_NAME")
 }
 
-test "the bare address leads home, like www" {
-    assert site_of("example.com", "example.com") == .Bare
+test "the page of apps is at the bare address" {
+    assert site_of("example.com", "example.com") == .Home && site_of("www.example.com", "example.com") == .Bare
 }
 
 test "a grant lets into its app, its group or everything" {

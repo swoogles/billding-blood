@@ -56,10 +56,10 @@ priv fn sign_in_page(config: Config, status: u16, ask: Ask, problem: str) -> htt
 
 priv fn no_app() -> Ask { Ask { app: "", back: "/", nonce: "", until: 0 } }
 
-/// This site's front page: the apps of whoever is signed in, or the ways to be.
-pub fn auth_home(config: Config, req: http.Request) -> http.Response needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
-    let .Some(email) = signed_in(config, req, "auth") else { return sign_in_page(config, 200, no_app(), "") }
-    front_page(config, email)?
+/// Nobody stays here: signed in, it's on to the page of apps.
+pub fn auth_home(config: Config, req: http.Request) -> http.Response needs { std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    if signed_in(config, req, "auth") is .None { return sign_in_page(config, 200, no_app(), "") }
+    see("${site_url(config, HOME)}$SIGN_IN")
 }
 
 /// An app sent someone here. Already signed in, they go straight back.
@@ -152,6 +152,6 @@ pub fn dev_login(config: Config, req: http.Request) -> http.Response needs { Db,
 pub fn auth_logout(config: Config, req: http.Request) -> http.Response {
     if from_elsewhere(req.header("Sec-Fetch-Site") ?? "", config.base_domain) { return see("/") }
     let app = asked(query_of(req), "app")
-    let next = if is_app(app) { "${site_url(config, app)}/" } else { "/" }
+    let next = if app == HOME || is_app(app) { "${site_url(config, app)}/" } else { "/" }
     see(next).with_added_header("Set-Cookie", cookie(config, "session", "", 0))
 }

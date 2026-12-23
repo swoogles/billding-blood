@@ -11,10 +11,17 @@ const steps = p => p.evaluate(() => { const d = document.getElementById('install
 
 run(async person => {
   const p = await person('lines', 'admin@example.com'), b = p.context().browser()
-  await p.goto('http://auth.localhost:8090/')
+  await p.goto('http://localhost:8090/')
   await p.click('text=Put them on your phone')
   await shot(p, 'install-all')
-  check('every app', await p.$$eval('main a.app', all => all.length) === 5)
+  check('every app', await p.$$eval('main a.app', all => all.length) === 6)
+  await p.click('main a.app:has-text("Billding Software")')
+  await until('the page of apps too', async () => p.url() === 'http://localhost:8090/' && (await steps(p)).includes('Install Billding'))
+  await shot(p, 'install-home')
+  const manifest = await (await p.context().request.get('http://localhost:8090/app.webmanifest')).json()
+  check('as an app of its own', manifest.name === 'Billding Software (Blood)' && manifest.start_url === '/' && manifest.display === 'standalone')
+  for (const i of manifest.icons) check(i.src, (await p.context().request.get(`http://localhost:8090${i.src}`)).ok())
+  await p.goto('http://auth.localhost:8090/install')
   await p.click('main a.app:has-text("Lists")')
   await until('opens it with how to', async () => p.url() === 'http://list.family.localhost:8090/' && (await steps(p)).includes('Install Lists'))
 

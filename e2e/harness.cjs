@@ -52,14 +52,17 @@ const pusher = http.createServer((q, r) => {
 })
 const pushAt = path => `http://127.0.0.1:${pusher.address().port}${path}`
 
-async function up() {
+let more = {}
+// `env` adds to the server's settings, from now on.
+async function up(env = {}) {
+  more = { ...more, ...env }
   if (!pusher.listening) await new Promise(r => pusher.listen(0, '127.0.0.1', r))
   if (!post.listening) await new Promise(r => post.listen(0, '127.0.0.1', r))
   log = ''
   server = spawn('./out/billding', {
     cwd: path.join(__dirname, '..'), stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, DATABASE_URL: `postgres://${process.env.USER}@127.0.0.1:5432/${DB}?sslmode=disable`, AUTH_DEV_LOGIN: 'true', PORT: '8090', AUTH_ADMIN_EMAILS: 'admin@example.com,ana@example.com',
-      AUTH_SMTP_HOST: '127.0.0.1', AUTH_SMTP_PORT: String(post.address().port), AUTH_SMTP_USER: 'post@example.com', AUTH_SMTP_PASSWORD: 'secret' },
+      AUTH_SMTP_HOST: '127.0.0.1', AUTH_SMTP_PORT: String(post.address().port), AUTH_SMTP_USER: 'post@example.com', AUTH_SMTP_PASSWORD: 'secret', ...more },
   })
   for (const s of [server.stdout, server.stderr]) s.on('data', d => { log += d })
   for (let i = 0; i < 50; i++) {

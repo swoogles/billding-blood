@@ -1,0 +1,9 @@
+{
+  "title": "Billding Software",
+  "name": "Billding Software (Blood)",
+  "short_name": "Billding",
+  "description": "All your apps in one place.",
+  "page": "front.html",
+  "files": ["bar.css", "bar.js", "cards.css", "home.js", "install.js", "outbox.js", "page.css", "theme.css"],
+  "offline": []
+}

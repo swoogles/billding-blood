@@ -9,16 +9,20 @@ self.addEventListener('notificationclick', e => {
 // Opens an app with no signal: keeps the page and its files on the device, all from one build.
 // build.sh fills in the two values. Everything else (the API, signing in) goes to the network.
 const VERSION = 'BUILD', FILES = ['FILES']
-const CACHE = `billding-${VERSION}`
+const CACHE = `release-${VERSION}`
 
-// Any file missing leaves the last version in place.
+// Any file missing leaves the last version in place. The page says when to take over (install.js),
+// unless it's from before pages could: those kept theirs as billding-.
 self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE)
     .then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
-    .then(() => self.skipWaiting())))
+    .then(() => caches.keys())
+    .then(all => all.some(k => k.startsWith('billding-')) && self.skipWaiting())))
+self.addEventListener('message', e => { if (e.data === 'ACTIVATE_UPDATE') self.skipWaiting() })
 
 self.addEventListener('activate', e => e.waitUntil(
-  caches.keys().then(all => Promise.all(all.filter(k => k.startsWith('billding-') && k !== CACHE).map(k => caches.delete(k))))))
+  caches.keys().then(all => Promise.all(all.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(() => self.clients.claim())))
 
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url)

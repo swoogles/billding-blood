@@ -29,7 +29,8 @@ const json = s => JSON.stringify(s).slice(1, -1)
 for (const app of fs.readdirSync('web/apps')) {
   const from = `web/apps/${app}`, to = `${dist}/${app}`
   const about = { ...colors, ...JSON.parse(fs.readFileSync(`${from}/app.json`, 'utf8')) }
-  const fill = (file, escape) => fs.readFileSync(`web/${file}`, 'utf8').replace(/\{\{(\w+)\}\}/g, (_, k) => {
+  const whole = file => fs.readFileSync(`web/${file}`, 'utf8').replace(/\{\{>(\w+)\}\}\n/g, (_, part) => fs.readFileSync(`web/parts/${part}.html`, 'utf8'))
+  const fill = (file, escape) => whole(file).replace(/\{\{(\w+)\}\}/g, (_, k) => {
     if (typeof about[k] !== 'string') throw Error(`${from}/app.json has no ${k}`)
     return escape(about[k])
   })
@@ -38,11 +39,13 @@ for (const app of fs.readdirSync('web/apps')) {
   for (const f of ['app.js', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) {
     if (!fs.existsSync(`${to}/${f}`)) throw Error(`${from} has no ${f}`)
   }
-  fs.writeFileSync(`${to}/index.html`, fill('page.html', html))
+  fs.writeFileSync(`${to}/index.html`, fill(about.page ?? 'page.html', html))
   fs.writeFileSync(`${to}/app.webmanifest`, fill('app.webmanifest', json))
   // The service worker's list of files, and a version that changes when any of them does.
+  // An app that isn't drawn by the Blood module names the few shared files it uses.
+  for (const f of about.files ?? []) if (!shared.some(([path]) => path === `/${f}`)) throw Error(`${from}/app.json names ${f}, which isn't there`)
   const files = [
-    ...shared,
+    ...shared.filter(([path]) => !about.files || path.startsWith('/icon-') || about.files.includes(path.slice(1))),
     ...list(app).filter(f => !f.endsWith('.png')).map(f => [f === 'index.html' ? '/' : `/${f}`, `${to}/${f}`]),
     ...about.offline.flatMap(dir => list(dir).map(f => [`/${dir}/${f}`, `${dist}/${dir}/${f}`])),
   ]

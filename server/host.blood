@@ -36,7 +36,7 @@ const DISPLAY: u32 = 37
 const DISPLAY_SAVE: u32 = 38
 
 @derive(Eq, Show)
-pub enum Site { Auth, App(str), Bare, Short(str), Unknown }
+pub enum Site { Auth, App(str), Home, Bare, Short(str), Unknown }
 
 /// The hostname without its port, lower-cased.
 pub fn hostname_of(host: str) -> str {
@@ -46,7 +46,8 @@ pub fn hostname_of(host: str) -> str {
 
 pub fn site_of(hostname: str, base_domain: str) -> Site {
     if hostname == "auth.$base_domain" { return .Auth }
-    if hostname == base_domain || hostname == "www.$base_domain" { return .Bare }
+    if hostname == base_domain { return .Home }
+    if hostname == "www.$base_domain" { return .Bare }
     for a in apps() { if hostname == "${a.subdomain}.$base_domain" { return .App(a.name.clone()) } }
     // What someone might type for an app that lives elsewhere: lists.<domain>, feasts.<domain>.
     for a in apps() { if hostname == "${a.name}.$base_domain" || hostname == "${std.text.ascii_lower_str(a.short)}.$base_domain" { return .Short(a.name.clone()) } }
@@ -105,7 +106,8 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
         .Reply(match site {
             .Auth => try { auth_app(config, assets, req, route)? } catch { DbFailed {} => page_of(503, "Something went wrong", "", "<h1>Something went wrong</h1><p>Try again in a moment.</p>") },
             .App(name) => app_at(config, assets, req, route, name),
-            .Bare => http.Response.status(302).with_header("Location", "${site_url(config, "auth")}/"),
+            .Home => home_at(config, assets, req, route),
+            .Bare => http.Response.status(302).with_header("Location", "${site_url(config, HOME)}/"),
             .Short(name) => http.Response.status(302).with_header("Location", "${site_url(config, name)}/"),
             .Unknown => {
                 log("warn", "host", "no app serves this hostname", hostname)
@@ -122,7 +124,7 @@ priv fn auth_app(config: Config, assets: Assets, req: http.Request, route: u32) 
     let first = req.param(0) ?? ""
     // Only what its pages look like: the apps' own files aren't for here.
     if route == FILE && (first.ends_with(".css") || first.starts_with("icon-") && first.ends_with(".svg")) { assets.answer("auth", "/$first", (req.header("Accept-Encoding") ?? "").contains("gzip")) }
-    else if route == PAGE { auth_home(config, req)? }
+    else if route == PAGE { auth_home(config, req) }
     else if route == ADMIN { admin_home(config, req, "")? }
     else if route == ADMIN_PERSON { admin_person(config, req, first)? }
     else if route == ADMIN_GRANT { change_grant(config, req)? }
@@ -145,29 +147,47 @@ priv fn auth_app(config: Config, assets: Assets, req: http.Request, route: u32) 
     else { http.Response.status(404) }
 }
 
-/// What every app answers the same way: its page and files, signing in and out, who is signed in, and
-/// turning away anyone who may not use it. The rest is the app's own.
+/// What the page of apps answers the same way as every app: its page and files, signing in and out, and the bar.
+priv fn common(config: Config, assets: Assets, req: http.Request, route: u32, name: str) -> Option<http.Response>
+    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+{
+    let takes_gzip = (req.header("Accept-Encoding") ?? "").contains("gzip")
+    if route == PAGE { .Some(assets.answer(name, "/index.html", takes_gzip)) }
+    else if route == FILE { .Some(assets.answer(name, "/${req.param(0) ?? ""}", takes_gzip)) }
+    else if route == APP_SIGN_IN { .Some(begin_ask(config, req, name)) }
+    else if route == APP_CALLBACK { .Some(finish_ask(config, req, name)) }
+    else if route == APP_LOG_OUT { .Some(leave(config, req, name)) }
+    else if route == APPS {
+        let menu = menu_for(config, name, signed_in(config, req, name)) catch { DbFailed {} => return .Some(db_down()) }
+        .Some(http.Response.json(200, menu))
+    }
+    else if route == ALERTS { .Some(set_alerts(config, req, name) catch { DbFailed {} => db_down() }) }
+    // A notification opens the app that asked for it, at this.
+    else if route == TO_ADMIN { .Some(see("${site_url(config, "auth")}/admin")) }
+    else { .None }
+}
+
+/// The page of apps, at the bare address.
+priv fn home_at(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response
+    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+{
+    if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
+    if route == INSTALL_PAGE { return see("${site_url(config, "auth")}/install") }
+    common(config, assets, req, route, HOME) ?? http.Response.status(404)
+}
+
+/// What every app answers the same way: the above, who is signed in, and turning away anyone who may
+/// not use it. The rest is the app's own.
 priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, name: str) -> http.Response
     needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     let .Some(app) = app_called(name) else { return http.Response.status(404) }
     let takes_gzip = (req.header("Accept-Encoding") ?? "").contains("gzip")
     let first = req.param(0) ?? ""
-    if route == PAGE { return assets.answer(name, "/index.html", takes_gzip) }
-    if route == FILE { return assets.answer(name, "/$first", takes_gzip) }
     if route == NESTED_FILE && app.link is .Some((folder, key)) && folder == first { return see("/?$key=${encoded(req.param(1) ?? "")}") }
     if route == NESTED_FILE { return assets.answer(name, "/$first/${req.param(1) ?? ""}", takes_gzip) }
     if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
-    if route == APP_SIGN_IN { return begin_ask(config, req, name) }
-    if route == APP_CALLBACK { return finish_ask(config, req, name) }
-    if route == APP_LOG_OUT { return leave(config, req, name) }
-    if route == APPS {
-        let menu = menu_for(config, name, signed_in(config, req, name)) catch { DbFailed {} => return db_down() }
-        return http.Response.json(200, menu)
-    }
-    if route == ALERTS { return set_alerts(config, req, name) catch { DbFailed {} => db_down() } }
-    // A notification opens the app that asked for it, at this.
-    if route == TO_ADMIN { return see("${site_url(config, "auth")}/admin") }
+    if common(config, assets, req, route, name) is .Some(answer) { return answer.clone() }
     if route == ME {
         let .Some(who) = signed_in(config, req, name) else { return http.Response.text(401, app.why_sign_in) }
         return http.Response.json(200, Me { email: who })
