@@ -49,6 +49,7 @@ run(async person => {
     await tap(dancer, 'View formations')
     await dialog.waitFor()
     assert.equal(await dialog.locator('nav strong').innerText(), 'Start')
+    assert.equal(await dialog.locator('.moves').isVisible(), false)
     const sky = dialog.locator('[data-dancer="7"]')
     assert.equal(await sky.getAttribute('transform'), 'translate(0 1.5)')
     await sky.click()

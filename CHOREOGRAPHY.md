@@ -4,12 +4,14 @@
 
 Base `1460e20`, plan `f85866d`. Use the isolated clone `../editor-main`
 directly on main; `../billding-editor` was the initial staging worktree. Plan extended `eaf0cd9`.
-Next: M3 durable drafts and history integration. Scala compatibility test `bdd8e9c`,
+Next: M4 separate relative trackpad. Preserve the one-commit-per-gesture
+boundary and keep live motion off the network. Scala compatibility test `bdd8e9c`,
 Blood models and cue timing `4127aa7`. `GET /api/dance/stage/{piece}` is a
 signed-in on-demand snapshot (no writes). Test DB `editor_stage_4127`.
 The local Scala host was exercised via Chromium; the actual editor still needs a
 synthetic playable song and a walkthrough (the music page mounts StageMap only once playable).
-No Blood formation writes enabled.
+Leader position edits enabled for existing playable blocking only. Uploaded
+plans remain read-only until imported. No schema changes.
 Local synthetic database `editor_1460e20` on 127.0.0.1:5432 from `./local-db.sh editor_1460e20`.
 Use `PGHOST=127.0.0.1 DB=editor_1460e20 node e2e/<suite>.cjs`.
 On this Mac `export NODE_PATH=$TMPDIR/opencode/editor/node_modules` (Playwright
@@ -21,6 +23,11 @@ using the isolated empty template database; the runner drops its own test copies
 Direct runs default to 8090. Scala reference uses 8186.
 
 ### Release log
+
+- 2026-12-23 Offline snapshots `882c5b4`, Fly v44 `01MAJ9GTCENKGX8YH3WV2G65BB`.
+  Passing Fly and HTTP checks and ten matching assets. Verified Chromium and
+  WebKit reopening and browsing with local server stopped. Snapshots use IndexedDB
+  keys including owner and path and share sign-out cleanup with rehearsal files.
 
 - 2026-12-23 Local conditional saves `c8dff70`, Fly v43
   `01MAJ9ASC5VKNZQ1ES3HFNSRQ1`. Health and nine stage assets verified.
@@ -94,7 +101,7 @@ Continue without routine approval. Keep production usable between releases.
   names/times, counts, empty states and stage miniatures above; lettered formations
   with counts/precise times below. Active indication, auto-center, retain scroll and
   selection, reduced motion, update changed thumbnails only. Reserve add/context actions.
-- [ ] **3 Safe editing**: taps including overlap chooser, multi-group toggles, partial
+- [x] **3 Basic editing**: taps including overlap chooser, multi-group toggles, partial
   and full counts, total and clear, highlights, single name follows dancer. Keep six
   selected through ten formations, section changes and previews. Move groups intact,
   swap exactly two. Gate production writes on leader authorization, durable sync,
@@ -115,14 +122,25 @@ Continue without routine approval. Keep production usable between releases.
     keys survive. Test lost response + retry, changed cues, removed roster, denied
     leader, conflicting edits and independent sections. No production write route
     until the safety gates are met.
-    `PUT /api/dance/stage/:piece/positions` requires dev_login; production
-    returns 404. Tested Chromium/WebKit positions: 204 retry without write,
+    `PUT /api/dance/stage/:piece/positions` checks authenticated account and
+    piece leadership. Tested Chromium/WebKit positions: 204 retry without write,
     409 on changed cue, roster, section or lost race, 403 on wrong user,
     independent changes both saved and unknown JSON fields preserved. 222
     Blood tests passed, check, scoped lint, both builds. `E2E_PORT` avoids
     colliding with another session using the harness default port 8101.
-  - [ ] Local transaction, recovery, visible conflict UI, pending/resend and
-    cross-section inverse replay. Test reload and failure before enabling edits.
+  - [x] Local transaction, recovery, visible conflict UI, pending/resend and
+    cross-section inverse replay. `node e2e/all.cjs stage_edit stage positions`
+    on isolated template (`PGHOST`, `DB`, `NODE_PATH`, `E2E_PORT` above).
+    Both browsers tested offline reload, mixed Undo/Redo across sections, restart,
+    reconnect, swap, intervening Scala-style change, review draft, archive and
+    reopen. `dance` and `dance_music` also passed; fixed test waiting for admin
+    before account data arrived. Blood 222 tests, check, scoped lint, both builds.
+    Drafts saved per account+piece via IndexedDB before conditional requests.
+    Conflicts pause that piece; export JSON or archive draft and reopen latest.
+    No automatic merge or backup import yet. Sign-out clears local data.
+    Current commits serialize the whole working document; profile larger pieces
+    and move toward incremental storage. Verify six selected through ten poses
+    and physical phone usability during trackpad work.
 - [ ] **4 Trackpad**: separate reusable indirect pointer surface. Match Scala thresholds;
   relative translation, sensitivity, velocity acceleration, half-square precision,
   edge nudges, optional live/release snap and haptics. Lock two fingers to rotation

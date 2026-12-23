@@ -35,5 +35,6 @@ export function filmstrip(row, choose) {
   }
   const resize = new ResizeObserver(() => center(active, false))
   resize.observe(row)
-  return { set, select, dispose: () => resize.disconnect() }
+  function replacePreview(i, node) { row.children[i]?.children[1].replaceWith(node) }
+  return { set, select, replacePreview, dispose: () => resize.disconnect() }
 }

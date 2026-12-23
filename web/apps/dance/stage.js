@@ -3,6 +3,7 @@ import { tell } from '/page.js'
 
 const pick = (action, data = {}) => tell(4, 'Pick:' + JSON.stringify({ action, ...data }))
 export function picks({ body }) { document.querySelector('#formations[open]')?.showPicks(JSON.parse(body).ids) }
+export function stageNote({ body }) { document.querySelector('#formations[open]')?.note(body) }
 
 // Blood supplies ordered formations, identities and group colors. SVG uses
 // stage units directly: the origin is center, positive y toward the audience.
@@ -37,18 +38,25 @@ export function floor(parent, { half_width: w, half_depth: d, wing }) {
 
 export function closeStage() { document.querySelector('#formations')?.close() }
 
-export function stage({ body }) {
+export function stage({ body }, recover) {
   const model = JSON.parse(body)
   const { title, people, forms, chapters, times } = model
   let index = model.index
   const panel = document.createElement('dialog')
   panel.id = 'formations'
+  panel.path = model.path
+  panel.version = model.version
   panel.setAttribute('aria-labelledby', 'piece-name')
   panel.innerHTML = `
-    <header><strong id="piece-name"></strong><button type="button">Close</button></header>
+    <header><strong id="piece-name"></strong><small role="status"></small><button type="button">Close</button></header>
     <main></main>
     <aside>
       <div class="selection"><output>0 selected</output><button>Clear</button></div>
+      <div class="moves" hidden>
+        <button aria-label="Move left">←</button><button aria-label="Move up">↑</button>
+        <button aria-label="Move down">↓</button><button aria-label="Move right">→</button>
+        <button>Swap</button><button>Undo</button><button>Redo</button>
+      </div>
       <div role="group" aria-label="Song sections"></div>
       <div role="group" aria-label="Section formations"></div>
     </aside>
@@ -63,6 +71,51 @@ export function stage({ body }) {
   find('header button').onclick = () => panel.close()
   const [prev, next] = panel.querySelectorAll('nav button')
   const names = find('input')
+  let saving = false, locked = !model.editing
+  const moves = find('.moves'), close = find('header button')
+  const review = document.createElement('button')
+  review.textContent = 'Drafts'
+  review.hidden = !model.backups
+  review.onclick = () => recover(panel).catch(() => panel.failed('Unable to read local drafts.'))
+  find('section').prepend(review)
+  const [left, up, down, right, swap, undo, redo] = moves.children
+  moves.hidden = !model.editing
+  function enable() {
+    close.disabled = saving
+    for (const b of [left, up, down, right]) b.disabled = locked || saving || !showing || !selected.size
+    swap.disabled = left.disabled || selected.size !== 2
+    undo.disabled = locked || saving || !model.undo
+    redo.disabled = locked || saving || !model.redo
+  }
+  function edit(action, x = 0, y = 0) {
+    if (locked || saving) return
+    saving = true
+    enable()
+    find('header small').textContent = 'Saving locally…'
+    pick(action, { index, x, y })
+  }
+  panel.oncancel = e => { if (saving) e.preventDefault() }
+  left.onclick = () => edit('move', -.5)
+  right.onclick = () => edit('move', .5)
+  up.onclick = () => edit('move', 0, -.5)
+  down.onclick = () => edit('move', 0, .5)
+  swap.onclick = () => edit('swap')
+  undo.onclick = () => edit('undo')
+  redo.onclick = () => edit('redo')
+  panel.note = message => {
+    saving = false
+    enable()
+    find('header small').textContent = message
+  }
+  panel.failed = message => { locked = true; panel.note(message) }
+  panel.sync = ({ conflict, pending }) => {
+    if (conflict) {
+      review.hidden = false
+      review.textContent = 'Review draft'
+      panel.failed(`${conflict}. Draft kept here.`)
+    }
+    else find('header small').textContent = pending ? `${pending} waiting to sync` : 'Saved'
+  }
   names.parentElement.lastChild.textContent = people.some(p => p.name) ? ' Show names' : ' Show group labels'
   const map = floor(find('main'), model.stage)
   const dots = people.map(p => {
@@ -123,6 +176,7 @@ export function stage({ body }) {
       entries[n].setAttribute('aria-pressed', String(selected.has(p.id)))
     })
     updateTag()
+    enable()
   }
   map.onclick = e => {
     if (!showing) return
@@ -180,6 +234,7 @@ export function stage({ body }) {
     for (const dot of dots) dot.style.display = starts.length ? '' : 'none'
     showing = starts.length ? forms[index] : null
     updateTag()
+    enable()
     if (!starts.length) { map.setAttribute('aria-label', `${name}: empty stage`); return }
     const form = forms[index]
     map.setAttribute('aria-label', `${form.name}. Audience below. ` + people.map(p =>
@@ -188,6 +243,17 @@ export function stage({ body }) {
       const [x, y] = form.dancers[p.id]
       dots[n].setAttribute('transform', `translate(${x} ${y})`)
     })
+  }
+  panel.committed = (i, form, history) => {
+    forms[i] = form
+    model.undo = !!history.past.length
+    model.redo = !!history.future.length
+    saving = false
+    const c = chapters.findIndex(s => i >= s.first && i < s.first+s.starts.length)
+    const j = i - chapters[c].first
+    show(c, j)
+    parts.replacePreview(j, preview(i))
+    if (!j) sections.replacePreview(c, preview(i))
   }
   names.onchange = () => people.forEach((p, n) => {
     const text = dots[n].querySelector('text')
@@ -198,6 +264,12 @@ export function stage({ body }) {
   prev.onclick = () => part ? show(chapter, part-1) : show(chapter-1, Math.max(0, (chapters[chapter-1]?.starts.length ?? 0)-1))
   next.onclick = () => part+1 < chapters[chapter].starts.length ? show(chapter, part+1) : show(chapter+1, 0)
   panel.onkeydown = e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault()
+      if (e.shiftKey) redo.click()
+      else undo.click()
+      return
+    }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault()
       if (e.key === 'ArrowLeft') prev.click()
@@ -207,6 +279,7 @@ export function stage({ body }) {
   panel.onclose = () => { sections.dispose(); parts.dispose(); panel.remove(); pick('close') }
   const start = chapters.findIndex(c => index >= c.first && index < c.first + c.starts.length)
   show(start, index - chapters[start].first)
+  if (model.conflict || model.pending) panel.sync(model)
   document.body.append(panel)
   panel.showModal()
 }

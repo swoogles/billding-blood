@@ -18,6 +18,7 @@ fn stage_sheet(piece: str, can_edit: bool) -> dance.StageSheet needs { Db, std.s
         let b = std.json.decode<dance.Blocking>(raw) catch { std.json.Bad { .. } => fail DbFailed {} }
         let sheet = if opt_at(row, 1) is .Some(cues) { sheet_in(cues)? } else { dance.first_sheet(piece) }
         out.plan = b.plan(sheet, mut out.chapters)
+        out.positions = can_edit && out.plan.is_some()
         out.blocking = .Some(b)
     }
     if out.plan.is_none() && opt_at(row, 2) is .Some(raw) {

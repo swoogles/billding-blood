@@ -10,6 +10,30 @@ priv struct StageView {
     pub index: u64,
     pub chapters: Vec<dance.Chapter>,
     pub times: Vec<str>,
+    pub path: str,
+    pub editing: bool,
+    pub undo: bool,
+    pub redo: bool,
+    pub version: str,
+    pub pending: u64,
+    pub conflict: str,
+    pub backups: u64,
+}
+
+@derive(std.Json)
+pub struct WorkingStage {
+    pub sheet: dance.StageSheet,
+    pub history: dance.MovementHistory = dance.MovementHistory {},
+}
+
+@derive(std.Json)
+priv struct OpenStage {
+    pub document: WorkingStage,
+    pub version: str = "",
+    pub pending: u64 = 0,
+    pub conflict: str = "",
+    pub backups: u64 = 0,
+    pub writable: bool = false,
 }
 
 fn Model.stage_answer(mut m: Model, a: kit.Answer) {
@@ -17,19 +41,28 @@ fn Model.stage_answer(mut m: Model, a: kit.Answer) {
     m.dance.fetching_stage = ""
     if !m.is_dancer() { return }
     if !a.is_good() { m.page.trouble = a.why(); return }
-    let .Some(sheet) = (try std.json.decode<dance.StageSheet>(a.body)).ok() else { m.page.trouble = NONSENSE; return }
+    let opened = std.json.decode<OpenStage>(a.body) catch { std.json.Bad { .. } => {
+        let .Some(raw) = (try std.json.decode<dance.StageSheet>(a.body)).ok() else { m.page.trouble = NONSENSE; return }
+        OpenStage { document: WorkingStage { sheet: raw } }
+    } }
+    let sheet = opened.document.sheet
     if sheet.piece != m.dance.place.piece { return }
     let .Some(plan) = sheet.plan else { m.page.say("No formations for this piece yet."); return }
     if plan.formations.is_empty() { m.page.trouble = NONSENSE; return }
     let chapters = if sheet.chapters.is_empty() { plan.chapters() } else { sheet.chapters.clone() }
     let times: Vec<str> = []
     for chapter in chapters { times.push(txt.minutes_and_tenths(chapter.at)) }
+    let editing = opened.writable && sheet.positions && sheet.canEdit && opened.conflict.is_empty()
+    let h = opened.document.history
     let view = StageView { title: dance.piece_name(sheet.piece), offline: a.status == 203, stage: plan.stage, people: plan.roster(), chapters, times,
-        index: plan.index_at(m.page.sound.at), forms: plan.formations }
+        path: "/api/dance/stage/${sheet.piece}", editing, undo: !h.past.is_empty(), redo: !h.future.is_empty(),
+        version: opened.version, pending: opened.pending, conflict: opened.conflict, backups: opened.backups,
+        index: plan.index_at(m.page.sound.at), forms: plan.formations.clone() }
     m.page.ask(kit.Request { op: "stage", body: std.json.encode(view) })
     m.dance.stage_people = view.people
     m.dance.stage_forms = view.forms
     m.dance.picked.ids.clear()
+    m.dance.working = if editing { .Some(opened.document.clone()) } else { .None }
 }
 
 @derive(std.Json)
@@ -50,12 +83,17 @@ priv struct Picks {
 fn Model.stage_pick(mut m: Model, raw: str) {
     let .Some(p) = (try std.json.decode<Pick>(raw)).ok() else { return }
     if p.action == "close" {
+        m.dance.working = .None
         m.dance.stage_people.clear()
         m.dance.stage_forms.clear()
         m.dance.picked.ids.clear()
         return
     }
     if m.dance.stage_forms.is_empty() { return }
+    if p.action == "move" || p.action == "swap" || p.action == "undo" || p.action == "redo" {
+        m.change_positions(p)
+        return
+    }
     let ids: Vec<str> = []
     let choices: Vec<str> = []
     if p.action == "clear" { m.dance.picked.ids.clear() }
@@ -91,4 +129,51 @@ fn Model.stage_pick(mut m: Model, raw: str) {
         return
     }
     m.page.ask(kit.Request { op: "picks", body: std.json.encode(Picks { ids: m.dance.picked.ids.clone() }) })
+}
+
+@derive(std.Json)
+priv struct StageCommit {
+    pub document: WorkingStage,
+    pub change: dance.PositionChange,
+    pub index: u64,
+}
+
+priv fn Model.change_positions(mut m: Model, p: Pick) {
+    let .Some(work) = m.dance.working.clone() else { return }
+    let .Some(b) = work.sheet.blocking.clone() else { return }
+    let .Some(plan) = work.sheet.plan.clone() else { return }
+    let replay = p.action == "undo" || p.action == "redo"
+    let redo = p.action == "redo"
+    let previous: Option<dance.Movement> = if replay { work.history.next(redo) } else { .None }
+    for chapter in work.sheet.chapters {
+        for part in 0..chapter.starts.len() {
+            let index = chapter.first + part
+            let at = chapter.starts[part]
+            if replay {
+                let .Some(old) = previous else { return }
+                if old.cue != chapter.id || old.at != at { continue }
+            } else if index != p.index { continue }
+            if index >= plan.formations.len() { return }
+            let .Some(expected) = b.sections.lookup(chapter.id) else { return }
+            let form = plan.formations[index]
+            let movement = if previous is .Some(old) { old.clone() } else {
+                let steps = if p.action == "swap" { form.swap(m.dance.picked.ids) }
+                    else { form.translate(b.stage, m.dance.picked.ids, dance.Spot { x: p.x, y: p.y }) }
+                if steps.is_empty() { m.page.ask(kit.Request { op: "stageNote", body: "No change" }); return }
+                dance.Movement { cue: chapter.id.clone(), at, steps }
+            }
+            let change = dance.PositionChange { owner: work.sheet.owner.clone(), cueTime: chapter.at, stage: b.stage, teams: b.teams.clone(), expected, movement }
+            let .Some(section) = change.result() else { break }
+            if !change.movement.apply(b.stage, mut plan.formations[index].dancers) { break }
+            let _ = b.sections.insert(chapter.id.clone(), section)
+            if replay { work.history.advance(redo) } else { work.history.record(change.movement) }
+            m.dance.stage_forms[index] = plan.formations[index].clone()
+            work.sheet.blocking = .Some(b)
+            work.sheet.plan = .Some(plan)
+            m.page.ask(kit.Request { op: "stageChange", body: std.json.encode(StageCommit { document: work.clone(), change, index }) })
+            m.dance.working = .Some(work)
+            return
+        }
+    }
+    m.page.ask(kit.Request { op: "stageNote", body: "This formation changed. Reopen to review it." })
 }

@@ -122,6 +122,10 @@ async function readSnapshot({ key, path }) {
     if (answer.status === 200) say("Couldn't save an offline copy on this device.")
   } finally {
     fetching--
+    if (own.snapshot && (answer.status === 200 || answer.status === 203)) {
+      try { answer.body = await own.snapshot(path, answer.body, answer.status === 203) }
+      catch { say('Local drafts unavailable. Reopen before editing.') }
+    }
     tellJson(EVENT.answer, answer)
   }
 }
@@ -210,6 +214,7 @@ setInterval(() => { if (!live.connected() && Date.now() - used < 5 * 60_000) loo
 // Signing out leaves nothing on the device.
 async function leave(path) {
   if (path === '/auth/logout') {
+    if (own.beforeLogout && !await own.beforeLogout()) return
     if (!navigator.onLine) { alert("You're offline. Connect to sign out."); return }
     const n = changes.count()
     if (n && !confirm(`${n} ${n === 1 ? "change hasn't" : "changes haven't"} been saved yet. Sign out and lose ${n === 1 ? 'it' : 'them'}?`)) return

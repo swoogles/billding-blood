@@ -6,6 +6,9 @@
 }
 #formations header, #formations nav { display:flex; align-items:center; justify-content:space-between; gap:8px }
 #formations header strong { font-size:20px }
+#formations header small { color:var(--soft); max-width:45% }
+#formations .moves:not([hidden]) { display:flex; gap:4px; overflow:auto; padding:3px 0 }
+#formations .moves button { min-width:44px; flex:1; padding:0 6px }
 #formations main { min-height:0; min-width:0 }
 #formations aside { min-width:0 }
 #formations aside div:last-child { min-height:87px }
@@ -31,6 +34,7 @@
 @media (orientation:landscape) and (max-height:520px) {
   #formations[open] { grid-template-columns:minmax(0,1fr) 40%; grid-template-rows:auto auto auto auto; column-gap:12px }
   #formations main { grid-area:1/1/5/2 }
+  #formations aside { min-height:0; overflow:auto }
   #formations section { overflow:auto; min-height:0 }
   #formations .filmstrip button { grid-template-rows:auto 25px auto }
   #formations .filmstrip canvas { height:25px }

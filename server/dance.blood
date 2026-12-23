@@ -49,11 +49,10 @@ pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> 
     }
     let leads = leads_of(config, who, me)?
     if route == DANCE_POSITION {
-        // Local only until durable drafts, conflict recovery and Undo are wired.
-        if !config.dev_login { return http.Response.status(404) }
         let piece = req.param(0) ?? ""
         if dance.piece(piece).is_none() { fail no_such("piece") }
         if !leads.contains(piece) { fail Refusal { status: 403, why: "Only this piece's leaders may move dancers." } }
+        if req.body_bytes().len() > 1048576 { fail asks("That section is too large.") }
         let change = sent<dance.PositionChange>(req)?
         if me != canonical_email(change.owner) { fail Refusal { status: 403, why: "This draft belongs to another account." } }
         save_positions(piece, me, change)?

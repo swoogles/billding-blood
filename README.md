@@ -239,7 +239,7 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 - In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
 - In Move the Butte: adding videos, keeping them on the phone, slowing or looping them, editing formations, and making the Google calendars people can follow, which the Scala app does.
-  Open a piece's music and choose View formations to browse existing plans. See [CHOREOGRAPHY.md](CHOREOGRAPHY.md) for progress and verification.
+  Open a piece's music and choose View formations to browse existing plans. Leaders can nudge or swap dancers in existing cue-based formations. The device saves drafts and Undo history before sending changes. Review draft offers export and backup if another leader changed the same section. See [CHOREOGRAPHY.md](CHOREOGRAPHY.md) for progress and verification.
   `dance/schedule.blood` is a copy of the Scala version's `Butte.scala`, so a change of schedule goes in both.
 - In Help: removing cards, friends, PDFs and older check-ins, turning a phone's notification on, and what agents can ask.
   An old PDF whose fonts keep their alphabet only inside themselves may have a few wrong letters in its passages.

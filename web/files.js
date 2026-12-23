@@ -42,6 +42,28 @@ export function snapshot(owner, path, body) {
   return ask('readwrite', files => body === null ? files.delete(key) : files.put(body, key))
 }
 
+// Run a synchronous read/modify/write under one IndexedDB transaction. Never
+// resolve on request success: quota failures can still abort the commit.
+export async function updateRecord(key, change) {
+  const db = await store()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('files', 'readwrite')
+    const files = tx.objectStore('files'), read = files.get(key)
+    let value, failure
+    read.onsuccess = () => {
+      try {
+        value = change(read.result)
+        if (value !== undefined) files.put(value, key)
+      } catch (error) { failure = error; tx.abort() }
+    }
+    tx.oncomplete = () => resolve(value)
+    tx.onabort = () => reject(failure ?? tx.error)
+  })
+}
+
+export function readRecord(key) { return ask('readonly', files => files.get(key)) }
+export function recordKeys() { return ask('readonly', files => files.getAllKeys()) }
+
 async function piece(url, key, init = {}, { tries = TRIES, giveUp = GIVE_UP } = {}) {
   for (let turn = 1; ; turn++) {
     try {
