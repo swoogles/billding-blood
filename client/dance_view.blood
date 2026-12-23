@@ -27,7 +27,12 @@ priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
     if !m.dance.known { return rows }
     let playable = m.dance.view.music_for(p.pieces)
     for i in 0..all_pieces.len() {
-        for one in playable { if one.piece == all_pieces[i].id { rows.push(kit.pick("${all_pieces[i].name} music", .Dance(.Music(i)))) } }
+        for one in playable {
+            if one.piece == all_pieces[i].id {
+                let what = if one.hasStage && one.song.is_none() { "formations" } else { "music" }
+                rows.push(kit.pick("${all_pieces[i].name} $what", .Dance(.Music(i))))
+            }
+        }
     }
     let videos = m.dance.view.videos_for(p.pieces).len()
     if videos > 0 { rows.push(.Pick { label: "Videos", after: "  ($videos)", detail: "", chosen: false, msg: .Dance(.Videos), beside: .None }) }

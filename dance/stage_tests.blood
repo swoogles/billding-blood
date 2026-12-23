@@ -31,9 +31,12 @@ test "Scala blocking defaults survive omitted fields and an unplayed sub" {
     assert first.counts == 4 && first.subs[0].counts == 2
     assert first.subs[1].at == 16 && b.names.get("7")? == "Sky"
     assert b.sections.get("last")?.subs.is_empty()
-    assert b.plan(CueSheet {}).is_none()
-    let cues = CueSheet { cues: [Cue { id: "last", at: 8.0, name: "Finish" }, Cue { id: "first", at: 0.0, name: "Start" }] }
-    let .Some(plan) = b.plan(cues) else { assert false; return }
+    let chapters: Vec<Chapter> = []
+    assert b.plan(CueSheet {}, mut chapters).is_none()
+    let cues = CueSheet { cues: [Cue { id: "last", at: 8.0, name: "Finish" }, Cue { id: "first", at: 0.0, name: "Start" }, Cue { id: "empty", at: 5.0, name: "Break" }] }
+    let .Some(plan) = b.plan(cues, mut chapters) else { assert false; return }
+    assert chapters[0].starts[1] == 4 && chapters[1].starts.is_empty()
+    assert chapters[2].first == 2 && chapters[2].name == "Finish"
     let f = plan.formations
     assert f.len() == 3 && f[2].name == "Finish"
     assert f[0].hold == 2.0 && f[0].transition == 1.0

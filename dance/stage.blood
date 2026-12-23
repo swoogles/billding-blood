@@ -100,11 +100,35 @@ pub struct StageSheet {
     pub plan: Option<StagePlan> = .None,
     pub canEdit: bool = false,
     pub blocking: Option<Blocking> = .None,
+    /// Derived from the same cue snapshot as plan. Never stored in Scala JSON.
+    pub chapters: Vec<Chapter> = [],
+}
+
+@derive(std.Json)
+pub struct Chapter {
+    pub id: str,
+    pub name: str,
+    pub at: f64,
+    pub first: u64,
+    pub starts: Vec<i64> = [],
+}
+
+/// Uploads have their own timeline, independent of the piece's configured cues.
+pub fn StagePlan.chapters(plan: StagePlan) -> Vec<Chapter> {
+    let out: Vec<Chapter> = []
+    let at: f64 = 0.0
+    for i in 0..plan.formations.len() {
+        let f = plan.formations[i]
+        out.push(Chapter { id: "upload-$i", name: f.name.clone(), at, first: i, starts: [0] })
+        at += f.hold + f.transition
+    }
+    out
 }
 
 /// Match Scala Blocking.plan. The *destination* owns the walk duration.
 /// Keep all the original sections, including those no longer reached by cues.
-pub fn Blocking.plan(b: Blocking, sheet: CueSheet) -> Option<StagePlan> {
+pub fn Blocking.plan(b: Blocking, sheet: CueSheet, mut chapters: Vec<Chapter>) -> Option<StagePlan> {
+    chapters.clear()
     let cues = sheet.cues.clone()
     cues.sort_by() { a, z => if a.at < z.at { .Less } else if a.at > z.at { .Greater } else { .Equal } }
     let forms: Vec<Formation> = []
@@ -113,6 +137,7 @@ pub fn Blocking.plan(b: Blocking, sheet: CueSheet) -> Option<StagePlan> {
     let beat = sheet.beat()
     for i in 0..cues.len() {
         let cue = cues[i]
+        chapters.push(Chapter { id: cue.id.clone(), name: cue.name.clone(), at: cue.at, first: forms.len() })
         let .Some(s) = b.sections.get_view(cue.id) else { continue }
         let parts = s.subs.clone()
         parts.push(Sub { at: 0, counts: s.counts, spots: s.spots.clone() })
@@ -121,6 +146,7 @@ pub fn Blocking.plan(b: Blocking, sheet: CueSheet) -> Option<StagePlan> {
             let start = cue.at + part.at.to_f64() * beat
             if i + 1 < cues.len() && start >= cues[i + 1].at - 0.01 { continue }
             times.push(start)
+            chapters[i].starts.push(part.at)
             walks.push(part.counts.to_f64() * beat)
             forms.push(Formation { name: cue.name.clone(), hold: 0.0, transition: 0.0, dancers: part.spots.clone() })
         }

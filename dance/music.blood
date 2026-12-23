@@ -33,6 +33,7 @@ pub struct Music {
     pub piece: str,
     pub sheet: CueSheet = CueSheet {},
     pub song: Option<Song> = .None,
+    pub hasStage: bool = false,
 }
 
 /// Until someone marks a piece: the official cut of Uprising was measured by hand.
@@ -73,7 +74,7 @@ pub fn CueSheet.after(s: CueSheet, from: Option<u64>) -> Option<u64> {
 /// but its leaders can add one.
 pub fn View.music_for(v: View, chosen: Vec<str>) -> Vec<Music> {
     let out: Vec<Music> = []
-    for one in v.music { if v.leads.contains(one.piece) || one.song is .Some(_) && (chosen.is_empty() || chosen.contains(one.piece)) { out.push(one.clone()) } }
+    for one in v.music { if v.leads.contains(one.piece) || (one.song.is_some() || one.hasStage) && (chosen.is_empty() || chosen.contains(one.piece)) { out.push(one.clone()) } }
     out
 }
 

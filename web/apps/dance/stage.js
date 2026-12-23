@@ -1,3 +1,5 @@
+import { filmstrip } from '/filmstrip.js'
+
 // Blood supplies ordered formations, identities and group colors. SVG uses
 // stage units directly: the origin is center, positive y toward the audience.
 const css = document.createElement('link')
@@ -33,7 +35,7 @@ export function closeStage() { document.querySelector('#formations')?.close() }
 
 export function stage({ body }) {
   const model = JSON.parse(body)
-  const { title, people, forms } = model
+  const { title, people, forms, chapters, times } = model
   let index = model.index
   const panel = document.createElement('dialog')
   panel.id = 'formations'
@@ -41,6 +43,10 @@ export function stage({ body }) {
   panel.innerHTML = `
     <header><strong id="piece-name"></strong><button type="button">Close</button></header>
     <main></main>
+    <aside>
+      <div role="group" aria-label="Song sections"></div>
+      <div role="group" aria-label="Section formations"></div>
+    </aside>
     <nav aria-label="Formations">
       <button aria-label="Previous formation">‹</button>
       <div aria-live="polite"><strong></strong><small></small></div>
@@ -65,14 +71,55 @@ export function stage({ body }) {
     find('ul').append(entry)
     return dot
   })
-  function show(i) {
-    if (i < 0 || i >= forms.length) return
-    index = i
-    const form = forms[i]
-    prev.disabled = i === 0
-    next.disabled = i === forms.length - 1
-    find('nav strong').textContent = form.name
-    find('nav small').textContent = `${i+1} of ${forms.length}`
+  const colors = getComputedStyle(document.documentElement)
+  const palette = people.map(p => colors.getPropertyValue(`--group${p.color}`))
+  function preview(i) {
+    const canvas = document.createElement('canvas')
+    canvas.width = 204
+    canvas.height = 76
+    const ctx = canvas.getContext('2d')
+    const { half_width: w, half_depth: d, wing } = model.stage
+    const scale = Math.min(98/(w+wing), 34/d)
+    ctx.translate(102, 38)
+    ctx.strokeStyle = colors.getPropertyValue('--soft')
+    ctx.strokeRect(-w*scale, -d*scale, w*2*scale, d*2*scale)
+    people.forEach((p, n) => {
+      const [x, y] = forms[i].dancers[p.id]
+      ctx.fillStyle = palette[n]
+      ctx.beginPath()
+      ctx.arc(x*scale, y*scale, 3.5, 0, 2*Math.PI)
+      ctx.fill()
+    })
+    return canvas
+  }
+  let chapter = -1, part = 0
+  const sections = filmstrip(find('aside div'), c => show(c, 0))
+  const parts = filmstrip(find('aside div:last-child'), j => show(chapter, j))
+  sections.set(chapters.map(({ name, first, starts }, c) => ({
+    title: name, caption: `${times[c]} · ${starts.length || 'Empty'}`,
+    preview: starts.length ? preview(first) : null
+  })))
+  function show(c, j) {
+    const current = chapters[c]
+    if (!current) return
+    const { first, starts, name } = current
+    if (chapter !== c) {
+      parts.set(starts.map((at, k) => ({
+        title: String.fromCharCode(65+k), caption: `Count ${at}`, preview: preview(first+k)
+      })))
+      sections.select(c)
+    }
+    chapter = c
+    part = j
+    parts.select(j)
+    index = first + j
+    prev.disabled = c === 0 && j === 0
+    next.disabled = c === chapters.length-1 && j+1 >= starts.length
+    find('nav strong').textContent = name
+    find('nav small').textContent = starts.length ? `${index+1} of ${forms.length}` : 'No formation yet'
+    for (const dot of dots) dot.style.display = starts.length ? '' : 'none'
+    if (!starts.length) { map.setAttribute('aria-label', `${name}: empty stage`); return }
+    const form = forms[index]
     map.setAttribute('aria-label', `${form.name}. Audience below. ` + people.map(p =>
       `${p.label} (#${p.id}) ${p.name}: ${form.dancers[p.id]?.join(', ')}`).join('; '))
     people.forEach((p, n) => {
@@ -86,16 +133,18 @@ export function stage({ body }) {
     text.textContent = label
     text.setAttribute('font-size', Math.min(.42, 1.4 / label.length))
   })
-  prev.onclick = () => show(index-1)
-  next.onclick = () => show(index+1)
+  prev.onclick = () => part ? show(chapter, part-1) : show(chapter-1, Math.max(0, (chapters[chapter-1]?.starts.length ?? 0)-1))
+  next.onclick = () => part+1 < chapters[chapter].starts.length ? show(chapter, part+1) : show(chapter+1, 0)
   panel.onkeydown = e => {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault()
-      show(index + (e.key === 'ArrowLeft' ? -1 : 1))
+      if (e.key === 'ArrowLeft') prev.click()
+      else next.click()
     }
   }
-  panel.onclose = () => panel.remove()
-  show(index)
+  panel.onclose = () => { sections.dispose(); parts.dispose(); panel.remove() }
+  const start = chapters.findIndex(c => index >= c.first && index < c.first + c.starts.length)
+  show(start, index - chapters[start].first)
   document.body.append(panel)
   panel.showModal()
 }

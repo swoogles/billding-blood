@@ -20,6 +20,13 @@ Run browser suites serially on 8090. Scala reference uses 8186.
 
 ### Release log
 
+- 2026-12-23 Stage viewer `68a529b`, Fly v34 `01MAHYPB7H27JS5H7WJKBDDBNP`.
+  Passing health checks, compared WASM, page.js, theme.css, dance app.js, stage.js,
+  stage.css and sw.js. Chromium and WebKit stage tests passed; inspected phone,
+  landscape and tablet screenshots. Chromium dance_music passed. View formations
+  works without a song from a music URL. Opens on the pose at the sampled time;
+  synchronized animation and offline access remain outstanding.
+
 - 2026-12-23 Stage API `42f1bc5`, Fly v33 `01MAHYCBKECVPWAC7PTJJHABX1`.
   Passing Fly check; dance health ok, anonymous stage GET 401. Verified dance
   service worker, WASM, CSS and form JS against build. No production test writes.

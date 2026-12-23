@@ -9,12 +9,16 @@ fn dance_music() -> Vec<dance.Music> needs { Db, std.sys.Stdio } fails { DbFaile
     let out: Vec<dance.Music> = []
     for p in dance.pieces() { out.push(dance.Music { piece: p.id.clone(), sheet: dance.first_sheet(p.id) }) }
     let found = Db.query("dance-music", """
-        SELECT p.piece, c.body::text, s.name, s.version, s.size FROM (SELECT piece FROM dance.cue_sheets UNION SELECT piece FROM dance.piece_songs) p
+        WITH stages AS (SELECT piece FROM dance.stage_plans UNION SELECT piece FROM dance.stage_blocking)
+        SELECT p.piece, c.body::text, s.name, s.version, s.size, a.piece
+        FROM (SELECT piece FROM dance.cue_sheets UNION SELECT piece FROM dance.piece_songs UNION SELECT piece FROM stages) p
+        LEFT JOIN stages a USING (piece)
         LEFT JOIN dance.cue_sheets c USING (piece) LEFT JOIN dance.piece_songs s USING (piece)
         """, [])?
     for row in found.rows {
         for i in 0..out.len() {
             if out[i].piece != text_at(row, 0) { continue }
+            out[i].hasStage = opt_at(row, 5).is_some()
             if opt_at(row, 1) is .Some(body) { out[i].sheet = sheet_in(body)? }
             if opt_at(row, 3) is .Some(version) { out[i].song = .Some(dance.Song { name: text_at(row, 2), version: version.clone(), size: number_at(row, 4) }) }
         }
