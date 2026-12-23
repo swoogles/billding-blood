@@ -23,6 +23,8 @@ pub const ROSE: u32 = 0xFFC6DE
 pub const AQUA: u32 = 0xA5E5DD
 pub const LIME: u32 = 0xE2EDAB
 pub const ORCHID: u32 = 0xF3C7FA
+pub const LAGOON: u32 = 0x007C85
+pub const CLOVER: u32 = 0x08633A
 
 /// Shared by canvas rows and the picker. The app supplies a stable
 /// position in its full set of categories, never the position on screen.

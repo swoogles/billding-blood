@@ -362,8 +362,13 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
         .Toggle { section, item } => toggle(mut m, section, item),
         .ChooseGroup => {
             let names = open_groups(m.lists.view)
+            let captions: Vec<str> = []
+            for section in m.lists.view.sections {
+                let left = remaining(section)
+                if left > 0 { captions.push("$left left") }
+            }
             m.page.show_form(kit.Form { id: "focus", title: "Go to a section", ok: "Go",
-                fields: [kit.Field { label: "Section", kind: "picker", tones: kit.choice_tones(names, list.sections()), choices: names, value: m.lists.group.clone() }] })
+                fields: [kit.Field { label: "Section", kind: "picker", tones: kit.choice_tones(names, list.sections()), captions, choices: names, value: m.lists.group.clone() }] })
         },
         .Move { section, item } => {
             if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }
@@ -396,7 +401,8 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
             let given = if m.lists.view.trip is .Some(t) { t.id.clone() } else { m.page.new_id() }
             let rows = list.checked_rows(m.lists.view)
             m.lists.undo = if rows.is_empty() { .None } else {
-                .Some(Undo { what: "Put away ${rows.len()}.", path: "/api/trips/$given/undo", rows, trip: m.lists.view.trip.clone() })
+                let count = if rows.len() == 1 { "1 checked item" } else { "${rows.len()} checked items" }
+                .Some(Undo { what: "Cleared $count. ${m.lists.view.list.open} left.", path: "/api/trips/$given/undo", rows, trip: m.lists.view.trip.clone() })
             }
             m.lists.asking = .None
             list.put_away_here(mut m.lists.view)

@@ -12,7 +12,7 @@ priv fn item_row(m: Model, r: list.Row, section: u64, item: u64, who: str) -> ki
         button("move", "Move", .Move { section, item }, .Quiet)
     } else { button("edit", "Edit", .Edit { section, item }, .Quiet) }
     let accent: Option<u64> = if list.is_store_like(m.lists.view.list.kind) { section_accent(r.section) } else { .None }
-    m.page.grouped_check(r.name, detail, r.checked, .Lists(.Toggle { section, item }), .Some(action), accent)
+    m.page.grouped_check(r.id, r.name, detail, r.checked, .Lists(.Toggle { section, item }), .Some(action), accent)
 }
 
 priv fn section_accent(name: str) -> Option<u64> {
@@ -21,12 +21,16 @@ priv fn section_accent(name: str) -> Option<u64> {
     .None
 }
 
+priv fn remaining(section: list.Section) -> u64 {
+    let n: u64 = 0
+    for r in section.rows { if !r.checked { n += 1 } }
+    n
+}
+
 priv fn open_groups(view: list.View) -> Vec<str> {
     let names: Vec<str> = []
     for section in view.sections {
-        for row in section.rows {
-            if !row.checked { names.push(section.name.clone()); break }
-        }
+        if remaining(section) > 0 { names.push(section.name.clone()) }
     }
     names
 }
@@ -52,31 +56,42 @@ priv fn index_rows(m: Model) -> Vec<kit.Row<Msg>> {
 priv fn open_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap]
     let done: Vec<kit.Row<Msg>> = []
+    let cleared: Vec<kit.Row<Msg>> = []
     let view = m.lists.view
-    let focused = m.page.layout == "Aisle" && list.is_store_like(view.list.kind)
+    let shopping = list.is_store_like(view.list.kind)
+    let focused = m.page.layout == "Aisle" && shopping
     let names = open_groups(view)
     if focused && names.len() > 1 {
-        rows.push(.Press(button("focus", "${m.lists.group} · Change section", .ChooseGroup, .Chosen)))
+        rows.push(.Press(button("focus", "Change section (${names.len()})", .ChooseGroup, .Chosen)))
     }
     for s in 0..view.sections.len() {
         let started = false
         let section = view.sections[s]
+        let left = remaining(section)
+        let complete = shopping && left == 0 && !section.rows.is_empty()
+        if complete { cleared.push(.Counted { name: section.name.clone(), left }) }
         let who = if view.list.kind == "gifts" && section.name != list.ANYONE { section.name.clone() } else { "" }
         for i in 0..section.rows.len() {
             let r = section.rows[i]
+            if complete { cleared.push(item_row(m, r, s, i, who)); continue }
             if r.checked { done.push(item_row(m, r, s, i, who)); continue }
             if focused && section.name != m.lists.group { continue }
-            if !started && !section.name.is_empty() { rows.push(.Heading(section.name.clone())) }
+            if !started && shopping { rows.push(.Counted { name: section.name.clone(), left }) }
+            else if !started && !section.name.is_empty() { rows.push(.Heading(section.name.clone())) }
             started = true
             rows.push(item_row(m, r, s, i, ""))
         }
     }
     if rows.len() == 1 {
-        for r in m.page.note_rows<Msg>(if done.is_empty() { "Nothing here yet. Type below to add something." } else { "Everything's checked off." }) { rows.push(r.clone()) }
+        for r in m.page.note_rows<Msg>(if done.is_empty() && cleared.is_empty() { "Nothing here yet. Type below to add something." } else { "Everything's checked off." }) { rows.push(r.clone()) }
     }
     if !done.is_empty() {
-        rows.push(.Heading("Done (${done.len()})"))
+        rows.push(.Heading(if shopping { "In cart · open sections (${done.len()})" } else { "Done (${done.len()})" }))
         for r in done { rows.push(r.clone()) }
+    }
+    if !cleared.is_empty() {
+        rows.push(.Heading("Completed sections"))
+        for r in cleared { rows.push(r.clone()) }
     }
     rows
 }
@@ -125,7 +140,7 @@ priv fn actions(m: Model) -> Vec<kit.Button<Msg>> {
     let shopping = view.trip is .Some(_)
     let out: Vec<kit.Button<Msg>> = [button("store", place, .PickStore, if shopping { .Chosen } else { .Plain })]
     if shopping || view.checked > 0 {
-        out.push(button("done", "${if shopping { "Done shopping" } else { "Put away" }} (${view.checked})", .Done, .Primary))
+        out.push(button("done", if shopping { "Finish trip" } else { "Clear checked" }, .Done, .Primary))
     }
     out
 }

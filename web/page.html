@@ -8,7 +8,12 @@
   <div><a href="/" aria-current="page"><img src="/icon.svg" alt="">{{short_name}}</a></div>
 {{>bar}}
 <div id="away" role="status" hidden></div>
-<div id="progress" hidden><span role="status"></span><div><div></div></div></div>
+<div id="progress" hidden>
+  <span role="status"></span>
+  <div id="progress-track" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100">
+    <div id="progress-fill"></div>
+  </div>
+</div>
 <div id="words" class="unseen"></div>
 <div id="trouble" class="unseen" role="alert"></div>
 <div id="surface" role="group" aria-label="{{title}}">

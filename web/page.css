@@ -4,21 +4,29 @@
 .display select { min-height:44px; font:inherit; color:inherit; background:var(--paper); border:1px solid var(--edge); border-radius:10px; padding:6px }
 #form .picker { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:14px }
 #form .picker button { padding:6px; overflow-wrap:anywhere }
+#form .picker button small { display:block; margin-top:3px; font-weight:400 }
 #form .picker button:disabled { color:var(--card); background:var(--purple) }
 #form .picker .recommended { outline:3px solid var(--purple); outline-offset:1px }
 #form .picker :is(p,.suggest) { grid-column:1/-1; margin:0 }
 [data-theme=pop] #form .picker button:not(:disabled) { background:var(--choice,var(--card)); border-width:2px; box-shadow:2px 2px var(--edge) }
 @media (prefers-reduced-motion: no-preference) {
-  [data-motion=Gentle] #progress div div { transition:width 160ms ease-out }
-  [data-motion=Playful] #progress div div { transition:width 360ms cubic-bezier(.17,.9,.4,1.35) }
+  [data-motion=Gentle] #progress-fill { transition:transform 320ms cubic-bezier(.2,.72,.22,1), background-color 320ms }
+  [data-motion=Playful] #progress-fill { transition:transform 420ms cubic-bezier(.22,.85,.25,1.06), background-color 380ms }
+  :root:not([data-motion=Minimal]) #progress.complete #progress-fill::after { animation:shine 650ms 240ms ease-out both }
+  :root:not([data-motion=Minimal]) #undo:not([hidden]) { animation:enter 170ms ease-out }
   [data-motion=Gentle] :is(dialog[open],#account:popover-open) { animation:enter 140ms ease-out }
   [data-motion=Playful] :is(dialog[open],#account:popover-open) { animation:enter 260ms cubic-bezier(.17,.9,.4,1.35) }
   [data-motion=Playful] button:active { transform:scale(.96) }
 }
 @keyframes enter { from { opacity:0; transform:translateY(12px) scale(.96) } to { opacity:1; transform:none } }
 #progress { display:flex; align-items:center; gap:12px; padding:8px 14px; background:var(--tint); color:var(--ink); font-size:14px; font-weight:650; border-bottom:1px solid var(--edge) }
-#progress > div { flex:1; background:var(--card); border:1px solid var(--edge); border-radius:9px; height:8px; overflow:hidden }
-#progress div div { background:var(--purple); height:100%; width:0 }
+#progress-track { flex:1; background:var(--card); border:1.5px solid var(--edge); border-radius:12px; height:11px; overflow:hidden }
+#progress-fill { position:relative; background:var(--purple); height:100%; width:100%; transform:scaleX(0); transform-origin:left; border-radius:inherit }
+#progress.almost #progress-fill { background-color:var(--lagoon) }
+#progress.complete #progress-fill { background-color:var(--clover) }
+#progress.complete span::before { content:'✓ '; color:var(--clover) }
+#progress-fill::after { content:''; position:absolute; inset:0; background:linear-gradient(110deg,transparent 32%,var(--card),transparent 68%); opacity:0 }
+@keyframes shine { from { transform:translateX(-90%); opacity:0 } 40% { opacity:.85 } to { transform:translateX(90%); opacity:0 } }
 #undo { display:flex; align-items:center; flex:none; gap:6px; padding:7px 8px 7px 16px; color:var(--ink); background:var(--tint); border-block:1px solid var(--edge) }
 #undo span { flex:1; min-width:0; font-size:15px; font-weight:600; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
 #undo button { min-width:44px; min-height:44px; background:var(--purple); color:var(--card); border:0; padding:0 18px; font:700 17px system-ui; border-radius:12px; cursor:pointer }

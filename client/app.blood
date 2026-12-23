@@ -90,7 +90,7 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let own = script_looks(mut v)
     v.col("page", ui.Box { style: look.page, w: .Fill, h: .Fill, align: .Center }) { mut v =>
         match m.app { .Lines => lines_header(m, mut v, look), .Lists => lists_header(m, mut v, look), .Sayings => sayings_header(m, mut v, look), .Feasts => feasts_header(m, mut v, look), .School => {} }
-        m.page.rows(mut v, |i: u64| -> bool { m.app == .Lines && m.is_current(i) }, |mut v: ui.View<Msg>, i: u64| {
+        m.page.rows(mut v, m.rows, |i: u64| -> bool { m.app == .Lines && m.is_current(i) }, |mut v: ui.View<Msg>, i: u64| {
             match m.app {
                 .Lines => draw_line_row(m, mut v, look, own, m.lines.rows[i]),
                 _ => m.page.draw_row(mut v, look, m.rows[i]),

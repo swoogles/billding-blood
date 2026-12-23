@@ -6,7 +6,7 @@ export function forms(filled) {
   let asked = null
   let picked = null
   // A single choice commits immediately. Suggestions only highlight a button.
-  function picker({ value, choices, suggest, tones = [] }) {
+  function picker({ value, choices, suggest, tones = [], captions = [] }) {
     const grid = document.createElement('div')
     grid.className = 'picker'
     const buttons = new Map()
@@ -16,6 +16,11 @@ export function forms(filled) {
       button.type = 'button'
       button.disabled = choice === value
       button.textContent = button.disabled ? `✓ ${choice}` : choice
+      if (captions[index]) {
+        const detail = document.createElement('small')
+        detail.textContent = captions[index]
+        button.append(detail)
+      }
       button.onclick = () => { picked = choice; dialog.close('ok') }
       buttons.set(choice, button)
       grid.append(button)

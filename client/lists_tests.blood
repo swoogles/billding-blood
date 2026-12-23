@@ -242,7 +242,10 @@ test "a list made with no signal opens empty, and isn't mistaken for one that's 
 test "Done shopping can be undone before the server has heard of it" {
     let m = shopping()
     update(mut m, .Lists(.Toggle { section: 0, item: 0 }))
+    assert actions(m)[1].label == "Finish trip"
+    assert remaining(m.lists.view.sections[0]) == 1
     update(mut m, .Lists(.Done))
+    assert m.page.undo_label == "Cleared 1 checked item. 1 left."
     assert m.lists.view.trip is .None && m.lists.view.checked == 0 && m.lists.view.list.open == 1
     update(mut m, .Lists(.Undo))
     assert writes(m)[2].contains("/api/trips/t/undo") && m.lists.view.trip is .Some(_) && m.lists.view.checked == 1

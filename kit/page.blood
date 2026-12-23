@@ -72,6 +72,8 @@ pub struct Field {
     pub suggest: str = "",
     /// Matching category colors from the theme, in the same order as choices.
     pub tones: Vec<u32> = [],
+    /// Optional secondary labels, kept separate from the values sent back.
+    pub captions: Vec<str> = [],
     pub hint: str = "",
 }
 
@@ -148,9 +150,10 @@ pub struct Page {
     pub app: str = "",
     pub theme: str = "",
     pub layout: str = "",
+    pub motion: str = "Gentle",
     pub progress_label: str = "",
     pub undo_label: str = "",
-    pub progress_percent: str = "0",
+    pub progress_counts: str = "0/0",
     pub width: f32 = 0.0,
     pub height: f32 = 0.0,
     pub widths: Widths = Widths { regular: [], bold: [] },
@@ -347,12 +350,11 @@ pub fn Page.offer_undo(mut p: Page, label: str) {
 
 /// The label is also the accessible description. An empty label hides the bar.
 pub fn Page.progress(mut p: Page, label: str, done: u64, total: u64) {
-    let percent = if total == 0 { 0 } else { std.num.min(done, total) * 100 / total }
-    let key = "$percent"
-    if label == p.progress_label && key == p.progress_percent { return }
+    let counts = "$done/$total"
+    if label == p.progress_label && counts == p.progress_counts { return }
     p.progress_label = label.clone()
-    p.progress_percent = key.clone()
-    p.ask(Request { op: "progress", key, body: label.clone() })
+    p.progress_counts = counts
+    p.ask(Request { op: "progress", key: "$done", method: "$total", body: label.clone() })
 }
 
 pub fn Page.scroll_to_row(mut p: Page, i: u64) { if i < p.tops.len() { let _ = p.list.scroll_to(ui.engine.units(p.tops[i])) } }
@@ -415,6 +417,9 @@ pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
         p.layout = text.clone()
         p.scroll_to_top()
         .Resized
+    } else if kind == 19 {
+        p.motion = text.clone()
+        .Nothing
     }
     else { .Own { kind, text: text.clone() } }
 }

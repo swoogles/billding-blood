@@ -1,6 +1,6 @@
 // Account-wide motion and an optional, app-defined set of layouts. Store a copy with
 // the rest of that person's offline data; signing out clears it.
-export function display(saved, layouts, changed) {
+export function display(saved, layouts, changed, motionChanged) {
   const panel = document.createElement('div')
   panel.className = 'display'
   const note = document.createElement('p')
@@ -21,7 +21,7 @@ export function display(saved, layouts, changed) {
   function apply(value) {
     document.documentElement.dataset.suggestions = value.suggestions ? 'on' : 'off'
     motion.value = ['Minimal', 'Playful'].includes(value.motion) ? value.motion : 'Gentle'
-    document.documentElement.dataset.motion = motion.value
+    applyMotion()
     if (layout) {
       layout.value = layouts.includes(value.layout) ? value.layout : layouts[0]
       if (lastLayout !== layout.value) changed(lastLayout = layout.value)
@@ -62,7 +62,13 @@ export function display(saved, layouts, changed) {
     }
   }
   addEventListener('offline', () => status())
-  reduced.addEventListener('change', () => status())
+  function applyMotion() {
+    const mode = reduced.matches ? 'Minimal' : motion.value || 'Gentle'
+    if (document.documentElement.dataset.motion === mode) return
+    document.documentElement.dataset.motion = mode
+    motionChanged(mode)
+  }
+  reduced.addEventListener('change', () => { applyMotion(); status() })
   document.addEventListener('visibilitychange', () => { if (!document.hidden) update() })
   return {
     panel,

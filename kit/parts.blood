@@ -18,6 +18,7 @@ pub enum Row<Msg> {
     Gap,
     Title(str),
     Heading(str),
+    Counted { name: str, left: u64 },
     Note(str),
     /// Something that went wrong.
     Trouble(str),
@@ -26,7 +27,7 @@ pub enum Row<Msg> {
     /// below, and `beside` is something else to do with it.
     Pick { label: str, after: str, detail: str, chosen: bool, msg: Msg, beside: Option<Button<Msg>> },
     /// Something to check off. Make it with [[Page.check_row]], which fits the text.
-    Check { name: Vec<str>, detail: Vec<str>, checked: bool, msg: Msg, beside: Option<Button<Msg>>, accent: Option<u64> },
+    Check { key: str, name: Vec<str>, detail: Vec<str>, checked: bool, msg: Msg, beside: Option<Button<Msg>>, accent: Option<u64> },
     /// Something to read, `big` when it's to be read from across a room. Make it with [[Page.text_row]].
     Text { lines: Vec<str>, big: bool },
     /// Something to read, in a box of its own. Make it with [[Page.card_row]], which fits the text.
@@ -39,7 +40,7 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
     match r {
         .Gap => 14.0,
         .Title(_) => 60.0,
-        .Heading(_) => 40.0,
+        .Heading(_) | .Counted { .. } => 40.0,
         .Note(_) | .Trouble(_) => TEXT_LINE,
         .Press(_) | .Line { .. } => 56.0,
         .Check { name, detail, .. } => {
@@ -75,14 +76,14 @@ pub fn pick<Msg>(label: str, move msg: Msg) -> Row<Msg> {
 
 /// Something to check off: its name and what's below it, however long, and what else to do with it.
 pub fn Page.check_row<Msg>(p: Page, name: str, detail: str, checked: bool, move msg: Msg, move beside: Option<Button<Msg>>) -> Row<Msg> {
-    p.grouped_check(name, detail, checked, move msg, move beside, .None)
+    p.grouped_check("", name, detail, checked, move msg, move beside, .None)
 }
 
-pub fn Page.grouped_check<Msg>(p: Page, name: str, detail: str, checked: bool, move msg: Msg, move beside: Option<Button<Msg>>, accent: Option<u64>) -> Row<Msg> {
+pub fn Page.grouped_check<Msg>(p: Page, key: str, name: str, detail: str, checked: bool, move msg: Msg, move beside: Option<Button<Msg>>, accent: Option<u64>) -> Row<Msg> {
     let room = p.column() - p.beside_width(beside) - 44.0
     let lines = p.widths.wrapped(name, TEXT_SIZE, room)
     if lines.is_empty() { lines.push("") }
-    .Check { name: lines, detail: p.widths.wrapped(detail, SMALL_SIZE, room), checked, msg: move msg, beside: move beside, accent }
+    .Check { key: key.clone(), name: lines, detail: p.widths.wrapped(detail, SMALL_SIZE, room), checked, msg: move msg, beside: move beside, accent }
 }
 
 /// `text` as as many rows as it takes.
@@ -147,6 +148,12 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
         .Gap => {},
         .Title(t) => v.text_box("t", p.widths.fitted(t, 30.0, true, room), px(room), .Fill, look.title),
         .Heading(t) => v.text_box("t", p.widths.fitted(t, HEAD_SIZE, true, room), px(room), .Fill, look.head),
+        .Counted { name, left } => {
+            let count = if left == 0 { "✓ Complete" } else { "$left left" }
+            let width = p.widths.of(count, SMALL_SIZE, false) + 12.0
+            v.text_box("section", p.widths.fitted(name, HEAD_SIZE, true, room - width), px(room - width), .Fill, look.head)
+            v.text_box("remaining", count, px(width), .Fill, look.count)
+        },
         .Note(t) => v.text_box("t", t, px(room), .Fill, look.soft),
         .Trouble(t) => v.text_box("t", t, px(room), .Fill, look.trouble),
         .Press(b) => p.button(mut v, look, b, p.button_width(b.label), TAP),
@@ -161,7 +168,7 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
                 if !detail.is_empty() { p.under(mut v, "detail", 13.0, p.widths.fitted(detail, SMALL_SIZE, false, room - 26.0), SMALL_LINE, look.small) }
             }
         },
-        .Check { name, detail, checked, msg, beside, accent } => {
+        .Check { name, detail, checked, msg, beside, accent, .. } => {
             let side = p.beside_width(beside)
             let style = if checked { look.done } else if accent is .Some(i) { look.accents.get(i) ?? look.item } else { look.item }
             v.col("check", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -213,17 +220,36 @@ pub fn Page.under<Msg>(p: Page, mut v: ui.View<Msg>, key: str, inset: f32, text:
 pub const HEADER: f32 = 60.0
 
 /// The rows on screen now, each drawn by `row` in a space of its own. `lit` says which to show as current.
-pub fn Page.rows<Msg>(p: Page, mut v: ui.View<Msg>, lit: |u64| -> bool, row: |mut ui.View<Msg>, u64| -> ()) {
+pub fn Page.rows<Msg>(p: Page, mut v: ui.View<Msg>, rows: Vec<Row<Msg>>, lit: |u64| -> bool, row: |mut ui.View<Msg>, u64| -> ()) {
     let room = p.column()
     let current = v.style(ui.Style { bg: .Some(color(TINT).with_alpha(0.45)) })
+    let glide = v.style(ui.Style {
+        animate: true, fade_enter: true, fade_exit: true,
+        transition: .Curve(if p.motion == "Playful" { ui.motion.MORPH.enter } else { ui.motion.GLIDE.enter }),
+    })
     v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
         let at = p.list.shown()
         v.list("rows", ui.Box { w: px(room), h: .Fill }, at) { mut v =>
             for i in at.first..at.end {
                 let tall = (if i + 1 < p.tops.len() { p.tops[i + 1] } else { p.bottom }) - p.tops[i]
-                v.row_ix(i, ui.Box { style: if lit(i) { current } else { ui.StyleId.none() }, w: px(room), h: px(tall), align: .Center }) { mut v => row(mut v, i) }
+                let key = if i < rows.len() && p.motion != "Minimal" { rows[i].motion_key() } else { "" }
+                if !key.is_empty() {
+                    v.row(key, ui.Box { style: glide, w: px(room), h: px(tall), align: .Center }) { mut v => row(mut v, i) }
+                } else {
+                    v.row_ix(i, ui.Box { style: if lit(i) { current } else { ui.StyleId.none() }, w: px(room), h: px(tall), align: .Center }) { mut v => row(mut v, i) }
+                }
             }
         }
+    }
+}
+
+/// Keep identities stable through insertions and sorting. Cross-fade between the
+/// active and completed groups so a row never flies across intervening items.
+priv fn Row.motion_key<Msg>(r: Row<Msg>) -> str {
+    match r {
+        .Check { key, checked, .. } if !key.is_empty() => if checked { "done:$key" } else { "open:$key" },
+        .Counted { name, left } => if left == 0 { "cleared:$name" } else { "group:$name" },
+        _ => "",
     }
 }
 

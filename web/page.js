@@ -6,6 +6,7 @@ import { awake } from './awake.js'
 import { appBar } from './bar.js'
 import { forms } from './form.js'
 import { display } from './display.js'
+import { progress } from './progress.js'
 import { homeScreen } from './home.js'
 import { installed, look as lookForRelease } from './install.js'
 import { listen } from './live.js'
@@ -196,12 +197,7 @@ const ops = {
     undo.hidden = !r.body
     undo.firstElementChild.textContent = r.body
   },
-  progress(r) {
-    const bar = document.getElementById('progress')
-    bar.hidden = !r.body
-    if (bar.firstElementChild.textContent !== r.body) bar.firstElementChild.textContent = r.body
-    bar.querySelector('div div').style.width = `${r.key}%`
-  },
+  progress: r => progress(document.getElementById('progress'), r.body, Number(r.key), Number(r.method)),
   fetch: fetchFor,
   url: r => setAddress(r.method, r.body),
   leave: r => leave(r.path),
@@ -304,6 +300,8 @@ export function begin(settings) {
   const preferences = display(saved, own.layouts, value => {
     layout = value
     if (app) tell(18, value)
+  }, mode => {
+    if (app) tell(19, mode)
   })
   const fromAnotherApp = appBar(own.app, saved, leave, homeScreen(name, '/icon.svg'), { display: preferences })
   const left = sessionStorage.getItem(LEFT)
@@ -316,6 +314,7 @@ export function begin(settings) {
       // A start for ids made on this page, that no other page has.
       app.event(EVENT.app, JSON.stringify({ app: own.app, theme: own.theme || '', seed: id(), waiting: changes.count() }))
       if (layout) app.event(18, layout)
+      app.event(19, document.documentElement.dataset.motion || (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Minimal' : 'Gentle'))
       app.event(EVENT.widths, widths())
       app.event(EVENT.clock, clock())
       sayNow()
