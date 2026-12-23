@@ -1,5 +1,18 @@
 namespace dance
 
+test "turn around a pair's centre and bound a pinch around the stage" {
+    let f = sample_pose()?
+    let ids: Vec<str> = ["7", "12"]
+    let stage = StageSize { half_width: 7.0, half_depth: 5.0, wing: 2.0 }
+    let centre = f.pivot(ids, false)
+    assert centre.x == 1.0 && centre.y == 0.5
+    let turn = f.transform(stage, ids, centre, 90.0, 1.0, true)
+    assert turn.len() == 2 && turn[0].after.x == -2.5 && turn[0].after.y == -0.5
+    let scale = f.transform(stage, ids, f.pivot(ids, true), 0.0, 4.0, true)
+    assert scale[0].after.y == 5.0 && scale[1].after.y == -5.0 && scale[1].after.x == 8.0
+    assert f.transform(stage, ids, centre, 0.0, 1.0, true).is_empty()
+}
+
 priv fn sample_pose() -> Formation fails { std.json.Bad } {
     std.json.decode<Formation>("""
         {"name":"Start","hold":2,"transition":1,"dancers":{"2":[-8.5,0],"7":[0,4],"12":[2,-3]}}

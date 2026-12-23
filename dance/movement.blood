@@ -68,6 +68,41 @@ priv fn position(spots: Map<str, Vec<f64>>, id: str) -> Option<Spot> {
 
 priv fn same(a: Spot, b: Spot) -> bool { a.x == b.x && a.y == b.y }
 
+pub fn Formation.pivot(f: Formation, ids: Vec<str>, around_stage: bool) -> Spot {
+    let centre = Spot { x: 0.0, y: 0.0 }
+    if around_stage || ids.is_empty() { return centre }
+    for id in ids {
+        let .Some(p) = position(f.dancers, id) else { continue }
+        centre.x += p.x
+        centre.y += p.y
+    }
+    Spot { x: centre.x / ids.len().to_f64(), y: centre.y / ids.len().to_f64() }
+}
+
+pub fn Formation.transform(f: Formation, stage: StageSize, ids: Vec<str>, pivot: Spot, degrees: f64, scale: f64, snap: bool) -> Vec<Step> {
+    if degrees == 0.0 && scale == 1.0 { return [] }
+    let radians = degrees * 3.141592653589793 / 180.0
+    let cos = std.f64.cos(radians) * scale
+    let sin = std.f64.sin(radians) * scale
+    let w = stage.half_width + stage.wing
+    let d = stage.half_depth
+    let steps: Vec<Step> = []
+    for id in ids {
+        let .Some(before) = position(f.dancers, id) else { return [] }
+        let dx = before.x - pivot.x
+        let dy = before.y - pivot.y
+        let x = std.num.clamp(pivot.x + dx*cos - dy*sin, -w, w)
+        let y = std.num.clamp(pivot.y + dx*sin + dy*cos, -d, d)
+        if snap {
+            x = std.num.clamp((x*2.0 + 0.5).floor()/2.0, -w, w)
+            y = std.num.clamp((y*2.0 + 0.5).floor()/2.0, -d, d)
+        }
+        let after = Spot { x, y }
+        if !same(before, after) { steps.push(Step { id: id.clone(), before, after }) }
+    }
+    steps
+}
+
 /// Validate every precondition before changing even one dancer. This is also
 /// the preflight for replaying history against a refreshed formation.
 pub fn Movement.apply(m: Movement, stage: StageSize, mut spots: Map<str, Vec<f64>>) -> bool {

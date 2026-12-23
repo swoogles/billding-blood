@@ -8,6 +8,52 @@ pub struct Feel {
     pub snapLive: bool = true,
     pub snapEnd: bool = true,
     pub buzz: bool = true,
+    pub turnSnap: bool = false,
+    pub snapTwist: bool = true,
+    pub aroundStage: bool = false,
+}
+
+@derive(Copy, std.Json)
+pub struct Twist {
+    pub angle: f64 = 0.0,
+    pub span: f64 = 20.0,
+    pub turning: bool = false,
+    pub scaling: bool = false,
+    pub degrees: f64 = 0.0,
+    pub scale: f64 = 1.0,
+}
+
+pub fn Twist.start(x: f64, y: f64) -> Twist {
+    Twist { angle: std.f64.atan2(y, x), span: std.num.max(20.0, std.f64.sqrt(x*x + y*y)) }
+}
+
+/// The first threshold crossed locks the gesture until a finger lifts.
+pub fn Twist.update(mut t: Twist, x: f64, y: f64, snap: bool) {
+    let raw = std.f64.atan2(y, x) - t.angle
+    let degrees = std.f64.atan2(std.f64.sin(raw), std.f64.cos(raw)) * 180.0 / 3.141592653589793
+    let scale = std.num.clamp(std.f64.sqrt(x*x + y*y) / t.span, 0.2, 4.0)
+    if !t.turning && !t.scaling {
+        if degrees > 8.0 || degrees < -8.0 { t.turning = true }
+        else if scale > 1.08 || scale < 0.92 { t.scaling = true }
+    }
+    if t.turning { t.degrees = if snap { (degrees / 15.0 + 0.5).floor() * 15.0 } else { degrees } }
+    if t.scaling { t.scale = scale }
+}
+
+test "two fingers lock to the first threshold and respect snap and scale limits" {
+    let a = Twist.start(100.0, 0.0)
+    a.update(105.0, 5.0, true)
+    assert !a.turning && !a.scaling
+    a.update(100.0, 18.0, true)
+    assert a.turning && a.degrees == 15.0
+    a.update(0.0, -400.0, true)
+    assert a.degrees == -90.0 && a.scale == 1.0
+    let b = Twist.start(100.0, 0.0)
+    b.update(110.0, 0.0, false)
+    b.update(0.0, 500.0, false)
+    assert b.scaling && b.scale == 4.0 && b.degrees == 0.0
+    b.update(0.0, 1.0, false)
+    assert b.scale == 0.2
 }
 
 @derive(Copy)

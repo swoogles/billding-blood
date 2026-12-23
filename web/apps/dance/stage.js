@@ -67,7 +67,7 @@ export function stage({ body }, recover) {
       <button aria-label="Next formation">›</button>
     </nav>
     <section>
-      <div class="pad" role="application" aria-label="Trackpad" tabindex="0" hidden>Slide to move · Tap an edge to nudge</div>
+      <div class="pad" role="application" aria-label="Trackpad" tabindex="0" hidden>Slide to move · Tap an edge to nudge<br>Two fingers to turn or pinch</div>
       <div class="preferences"><label><input type="checkbox"> Show names</label><button hidden>Pad settings</button></div>
       <ul></ul>
     </section>`
@@ -192,7 +192,8 @@ export function stage({ body }, recover) {
   panel.showPicks([])
   const pad = find('.pad'), settings = find('.preferences button:last-child')
   pad.hidden = settings.hidden = !model.editing
-  let feel = { speed: 4, boost: true, snapLive: true, snapEnd: true, buzz: true, ghost: true }
+  let feel = { speed: 4, boost: true, snapLive: true, snapEnd: true, buzz: true, ghost: true,
+    aroundStage: false, turnSnap: false, snapTwist: true }
   try { Object.assign(feel, JSON.parse(localStorage.getItem('dance.trackpad'))) } catch {}
   settings.onclick = () => {
     const box = document.createElement('dialog')
@@ -204,6 +205,9 @@ export function stage({ body }, recover) {
       <label><input name="snapEnd" type="checkbox"> Snap on release</label>
       <label><input name="buzz" type="checkbox"> Vibrate on steps</label>
       <label><input name="ghost" type="checkbox"> Show starting positions</label>
+      <label><input name="aroundStage" type="checkbox"> Use stage center as pivot</label>
+      <label><input name="turnSnap" type="checkbox"> Turn in 15° steps</label>
+      <label><input name="snapTwist" type="checkbox"> Snap after turning or pinching</label>
       <button>Done</button></form>`
     for (const input of box.querySelectorAll('input')) {
       if (input.type === 'checkbox') input.checked = feel[input.name]
@@ -218,16 +222,19 @@ export function stage({ body }, recover) {
     box.showModal()
   }
   const origins = svg(map, 'g', { 'pointer-events': 'none', opacity: .36 })
-  const instruction = pad.textContent
+  const instruction = pad.innerHTML
+  const pivot = svg(map, 'circle', { r: .25, fill: 'var(--card)', stroke: 'var(--purple)', 'stroke-width': .1, 'pointer-events': 'none' })
+  pivot.style.display = 'none'
   let lastStep
   function hold(on) {
     dragging = on
     pad.classList.toggle('moving', on)
     for (const el of panel.querySelectorAll('header,aside,nav,.preferences,ul')) el.inert = on
-    if (!on) { origins.replaceChildren(); pad.textContent = instruction }
+    if (!on) { origins.replaceChildren(); pivot.style.display = 'none'; pad.innerHTML = instruction }
   }
-  panel.preview = steps => {
+  panel.preview = data => {
     if (!dragging || !showing) return
+    const steps = data.steps ?? data
     const changed = new Map(steps.map(s => [s.id, [s.after.x, s.after.y]]))
     people.forEach(({ id }, n) => {
       if (!selected.has(id)) return
@@ -235,6 +242,14 @@ export function stage({ body }, recover) {
       dots[n].setAttribute('transform', `translate(${x} ${y})`)
       if (selected.size === 1) updateTag([x,y])
     })
+    if (data.twist) {
+      pivot.style.display = ''
+      pivot.setAttribute('cx', data.pivot.x)
+      pivot.setAttribute('cy', data.pivot.y)
+      const t = data.twist
+      pad.textContent = t.turning ? `Turn ${Math.round(t.degrees)}°` : t.scaling ? `Scale ${t.scale.toFixed(2)}×` : 'Turn or pinch…'
+      return
+    }
     const s = steps[0]
     const dx = s ? s.after.x-s.before.x : 0, dy = s ? s.after.y-s.before.y : 0
     pad.textContent = `${dx.toFixed(1)} across · ${dy.toFixed(1)} down`

@@ -47,6 +47,58 @@ run(async person => {
   await at(-.5, 1.5)
   await pad.press('ArrowRight')
   await at(0, 1.5)
+  await panel.getByText('Saved', { exact: true }).waitFor()
+  await btn('Pad settings').click()
+  await p.getByLabel('Use stage center as pivot').check()
+  await p.getByLabel('Turn in 15° steps').check()
+  await p.locator('.pad-settings button').click()
+  const box = await pad.boundingBox()
+  const cdp = process.env.BROWSER === 'webkit' ? null : await p.context().newCDPSession(p)
+  const touch = async (type, points) => {
+    const touchPoints = points.map(([id, x, y]) => ({ id, x: box.x+80+x, y: box.y+20+y }))
+    if (cdp) return cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+    // WebKit Playwright lacks multi-touch input. Synthetic pointers have no native capture.
+    await pad.evaluate((el, { type, touchPoints }) => {
+      const fire = (kind, {id, x, y}) => el.dispatchEvent(new PointerEvent(kind, {
+        pointerId: id, clientX: x, clientY: y, isPrimary: id === 1, pointerType: 'touch'
+      }))
+      el.setPointerCapture = () => {}
+      try {
+        if (type === 'touchEnd' || type === 'touchCancel') {
+          for (const point of el.last) fire(type === 'touchEnd' ? 'pointerup' : 'pointercancel', point)
+        } else for (const point of touchPoints) fire(type === 'touchStart' ? 'pointerdown' : 'pointermove', point)
+        el.last = touchPoints
+      } finally { delete el.setPointerCapture }
+    }, { type, touchPoints })
+  }
+  const pair = () => touch('touchStart', [[1,0,0],[2,40,0]])
+  const before = puts.length
+  await touch('touchStart', [[1,0,0],[2,10,0]])
+  await touch('touchEnd', [])
+  await at(0, 1.5)
+  await pair()
+  await touch('touchMove', [[1,0,0],[2,80,0]])
+  await at(0, 3)
+  await touch('touchCancel', [])
+  await at(0, 1.5)
+  await pair()
+  await touch('touchMove', [[1,0,0],[2,0,40]])
+  await pad.getByText('Turn 90°').waitFor()
+  assert.equal(puts.length, before)
+  await touch('touchEnd', [])
+  await at(-1.5, 0)
+  await panel.getByText('Saved', { exact: true }).waitFor()
+  assert.equal(puts.length, before + 1)
+  await btn('Undo').click()
+  await at(0, 1.5)
+  await pair()
+  await touch('touchMove', [[1,0,0],[2,80,0]])
+  await at(0, 3)
+  await touch('touchEnd', [])
+  await until('pinch saved', () => saved().first.spots['7'][1] === 3)
+  await btn('Undo').click()
+  await at(0, 1.5)
+  await cdp?.detach()
   for (const [width, height] of [[375,667],[844,390],[390,844]]) {
     await p.setViewportSize({ width, height })
     await shot(p, `pad-${width}`)

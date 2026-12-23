@@ -95,6 +95,18 @@ fn Model.stage_pick(mut m: Model, raw: str) {
     }
     if m.dance.stage_forms.is_empty() { return }
     if p.action == "start" { m.dance.glide = kit.Glide {}; return }
+    if p.action == "pair" || p.action == "twist" || p.action == "finishTwist" {
+        if p.action == "pair" { m.dance.twist = kit.Twist.start(p.x, p.y) }
+        else { m.dance.twist.update(p.x, p.y, p.feel.turnSnap) }
+        if p.action == "finishTwist" { m.change_positions(p); return }
+        let .Some(form) = m.dance.stage_forms.get_view(p.index) else { return }
+        let .Some(stage) = m.dance.stage_size else { return }
+        let pivot = form.pivot(m.dance.picked.ids, p.feel.aroundStage)
+        let twist = m.dance.twist
+        let steps = form.transform(stage, m.dance.picked.ids, pivot, twist.degrees, twist.scale, false)
+        m.page.ask(kit.Request { op: "stagePreview", body: std.json.encode(TwistPreview { pivot, twist, steps }) })
+        return
+    }
     if p.action == "slide" || p.action == "lift" || p.action == "edge" {
         m.slide_stage(p)
         return
@@ -163,6 +175,13 @@ priv fn Model.slide_stage(mut m: Model, p: Pick) {
 }
 
 @derive(std.Json)
+priv struct TwistPreview {
+    pub pivot: dance.Spot,
+    pub twist: kit.Twist,
+    pub steps: Vec<dance.Step>,
+}
+
+@derive(std.Json)
 priv struct StageCommit {
     pub document: WorkingStage,
     pub change: dance.PositionChange,
@@ -189,6 +208,10 @@ priv fn Model.change_positions(mut m: Model, p: Pick) {
             let form = plan.formations[index]
             let movement = if previous is .Some(old) { old.clone() } else {
                 let steps = if p.action == "swap" { form.swap(m.dance.picked.ids) }
+                    else if p.action == "finishTwist" {
+                        let pivot = form.pivot(m.dance.picked.ids, p.feel.aroundStage)
+                        form.transform(b.stage, m.dance.picked.ids, pivot, m.dance.twist.degrees, m.dance.twist.scale, p.feel.snapTwist)
+                    }
                     else { form.translate(b.stage, m.dance.picked.ids, dance.Spot { x: p.x, y: p.y }) }
                 if steps.is_empty() { m.page.ask(kit.Request { op: "stageNote", body: "No change" }); return }
                 dance.Movement { cue: chapter.id.clone(), at, steps }
