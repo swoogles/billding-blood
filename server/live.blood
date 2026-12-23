@@ -10,12 +10,17 @@ priv const LOOK_MS: u64 = 3_000
 /// How long to leave the database alone after it couldn't be asked.
 priv const REST_MS: u64 = 15_000
 
-pub service Live {
-    /// Starts telling `conn` about `id` in `app`.
-    fn watch(conn: http.ConnId, app: str, id: str) fails { DbFailed }
+pub shareable service Live {
+    /// Notes how `id` in `app` looks now, for a page about to watch it, and gives the topic to `start` with.
+    fn ready(app: str, id: str) -> str fails { DbFailed }
+    /// Starts telling `conn` about a topic. For the event loop, once the page has its answer: asks the database nothing.
+    fn start(conn: http.ConnId, topic: str)
     /// Tells everyone watching it, if it's not as it last was. For just after a change here.
     fn look(app: str, id: str)
-    fn tick(now_ms: u64)
+    /// Tells every page it's still connected, when that's due. Asks the database nothing.
+    fn beat(now_ms: u64)
+    /// Looks for changes made elsewhere, when that's due.
+    fn look_around(now_ms: u64)
 }
 
 /// What each thing being watched last looked like, by its topic, and when the next things are due.
@@ -57,13 +62,19 @@ pub layer Live.Hub: Live needs { Db, http.SseHub } {
     let watched: Shared<Mutex<Watched>> = Shared.new_mutex<Watched>(Watched {})
     defer forget(move watched)
 
-    fn watch(conn: http.ConnId, app: str, id: str) fails { DbFailed } {
+    fn ready(app: str, id: str) -> str fails { DbFailed } {
         let topic = topic_of(app, id)
         let known = Shared.with_mutex(watched) { mut w => w.prints.lookup(topic) is .Some(_) }
         if !known {
             let now = prints_of(app, [id.clone()])?
             Shared.with_mutex(watched) { mut w => w.prints.insert(topic.clone(), now.lookup(id) ?? "") }
         }
+        topic
+    }
+
+    fn start(conn: http.ConnId, topic: str) {
+        // It may have been forgotten since `ready`, with nobody watching. Then the first look says "changed" once more than it need.
+        Shared.with_mutex(watched) { mut w => if !w.prints.contains(topic) { w.prints.insert(topic.clone(), "") } }
         let _ = http.SseHub.subscribe(conn, topic)
         let _ = http.SseHub.subscribe(conn, EVERYONE)
         // It listens before it loads, so nothing is missed in between.
@@ -75,13 +86,16 @@ pub layer Live.Hub: Live needs { Db, http.SseHub } {
         if http.SseHub.subscriber_count(topic_of(app, id)) > 0 { look_at(watched, app, [id.clone()]) ?? () }
     }
 
-    fn tick(now_ms: u64) {
+    fn beat(now_ms: u64) {
         let beat = Shared.with_mutex(watched) { mut w =>
             let due = now_ms >= w.beat_at
             if due { w.beat_at = now_ms + BEAT_MS }
             due
         }
         if beat { let _ = http.SseHub.publish(EVERYONE, http.SseFrame { event: "beat", data: "1" }) }
+    }
+
+    fn look_around(now_ms: u64) {
         let topics: Vec<str> = Shared.with_mutex(watched) { mut w =>
             let out: Vec<str> = []
             if now_ms >= w.look_at {
@@ -103,10 +117,16 @@ pub layer Live.Hub: Live needs { Db, http.SseHub } {
     }
 }
 
-/// Keeps [[Live]] going between requests.
+/// Looks for changes made elsewhere, until it's cancelled. It has a thread to itself, so a slow database holds up no page.
+pub fn keep_looking() needs { Live, std.sys.Clock, std.tasks.Tasks } {
+    let wait = std.time.seconds(1)
+    while (try std.tasks.sleep(wait)).is_ok() { Live.look_around(std.sys.Clock.now() / 1_000_000) }
+}
+
+/// Keeps pages hearing beats.
 pub layer Ticks: http.Ticker needs { Live } {
     fn on_tick(now_ms: u64) -> http.TickAction {
-        Live.tick(now_ms)
+        Live.beat(now_ms)
         .Continue
     }
 }

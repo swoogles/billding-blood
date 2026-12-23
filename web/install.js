@@ -17,6 +17,9 @@ let openedAt = Date.now(), hiddenAt = 0, touchedAt = 0, lookedAt = 0, retry = 0
 const typing = () => !!document.activeElement?.matches('textarea, select, input:not([type=checkbox], [type=radio], [type=button], [type=submit])')
 const justOpened = () => touchedAt < openedAt && Date.now() - openedAt < JUST
 
+// Usually, a busy page is only loading something.
+async function settled() { for (let i = 0; i < 10 && busy(); i++) await new Promise(go => setTimeout(go, 150)) }
+
 function take() {
   if (applying) return
   applying = true
@@ -45,6 +48,7 @@ export async function look() {
   lookedAt = Date.now()
   try { await reg.update() } catch { return } // no signal: nothing to learn
   if (!behind && !(reg.active && (reg.waiting || reg.installing))) return
+  await settled()
   if (busy() || Date.now() - (sessionStorage.getItem(CAUGHT_UP) ?? 0) < ONCE) return
   sessionStorage.setItem(CAUGHT_UP, Date.now())
   wanted = true
@@ -67,8 +71,7 @@ export function installed(mayLose) {
   const workers = navigator.serviceWorker
   if (!workers) return
   button.onclick = async () => {
-    // Usually it's only loading something.
-    for (let i = 0; i < 10 && busy(); i++) await new Promise(go => setTimeout(go, 150))
+    await settled()
     if (!busy() || confirm("Update now? You'll lose your place, and anything you haven't saved.")) take()
   }
   for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { touchedAt = Date.now() }, true)

@@ -60,64 +60,93 @@ pub fn app_url(config: Config, app: str) -> str { url_of(config, "${subdomain_of
 
 priv fn url_of(config: Config, host: str) -> str { if is_local(config.base_domain) { "http://$host:${config.port}/" } else { "https://$host/" } }
 
+/// Asks a worker to answer a route: anything that waits, for the database or another server. The event loop is one
+/// thread, so whatever it does itself must be quick.
+pub fn work(mut b: http.RouterBuilder, method: http.Method, pattern: str, id: u32) fails { http.RouteConflict } {
+    b.add_with_plan(method, pattern, id, .Worker {})?
+}
+
+/// How a worker's answer says what its page will watch. It's taken off before anything is sent.
+priv const WATCHING: str = "X-Watching"
+
+/// The event loop's part: files, whether it's well, and what no route matches. The rest goes to [[Workers]].
 pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, Mail, Links, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/__health", HEALTH)?
-        b.add(.Get, "/", PAGE)?
-        b.add(.Get, "/api/me", ME)?
-        b.add(.Get, SIGN_IN, APP_SIGN_IN)?
-        b.add(.Get, CALLBACK, APP_CALLBACK)?
-        b.add(.Get, LOG_OUT, APP_LOG_OUT)?
-        b.add(.Get, "/login", LOGIN)?
-        b.add(.Get, "/login/{provider}", PROVIDER_START)?
-        b.add(.Get, "/callback/{provider}", PROVIDER_CALLBACK)?
-        b.add(.Post, "/dev-login", DEV_LOGIN)?
-        b.add(.Get, "/logout", AUTH_LOG_OUT)?
-        b.add(.Get, "/api/apps", APPS)?
-        b.add(.Get, "/api/display", DISPLAY)?
-        b.add(.Put, "/api/display", DISPLAY_SAVE)?
-        b.add(.Get, "/admin", ADMIN)?
-        b.add(.Get, "/admin/people/{id}", ADMIN_PERSON)?
-        b.add(.Post, "/admin/grants", ADMIN_GRANT)?
-        b.add(.Post, "/admin/dismiss", ADMIN_DISMISS)?
-        b.add(.Post, "/email/send", EMAIL_SEND)?
-        b.add(.Get, "/email/sign-in", EMAIL_PAGE)?
-        b.add(.Post, "/email/sign-in", EMAIL_USE)?
-        b.add(.Get, "/admin/invite", ADMIN_INVITE)?
-        b.add(.Post, "/admin/invite", ADMIN_INVITE_SEND)?
-        b.add(.Get, "/admin/apps/{name}", ADMIN_POLICY)?
-        b.add(.Post, "/admin/apps/{name}", ADMIN_POLICY_SAVE)?
-        b.add(.Get, "/ask", ASK_PAGE)?
-        b.add(.Get, "/install", INSTALL_PAGE)?
-        b.add(.Post, "/ask", ASK_SEND)?
-        b.add(.Post, "/api/alerts", ALERTS)?
-        b.add(.Get, "/auth/admin", TO_ADMIN)?
+        work(mut b, .Get, "/", PAGE)?
+        work(mut b, .Get, "/api/me", ME)?
+        work(mut b, .Get, SIGN_IN, APP_SIGN_IN)?
+        work(mut b, .Get, CALLBACK, APP_CALLBACK)?
+        work(mut b, .Get, LOG_OUT, APP_LOG_OUT)?
+        work(mut b, .Get, "/login", LOGIN)?
+        work(mut b, .Get, "/login/{provider}", PROVIDER_START)?
+        work(mut b, .Get, "/callback/{provider}", PROVIDER_CALLBACK)?
+        work(mut b, .Post, "/dev-login", DEV_LOGIN)?
+        work(mut b, .Get, "/logout", AUTH_LOG_OUT)?
+        work(mut b, .Get, "/api/apps", APPS)?
+        work(mut b, .Get, "/api/display", DISPLAY)?
+        work(mut b, .Put, "/api/display", DISPLAY_SAVE)?
+        work(mut b, .Get, "/admin", ADMIN)?
+        work(mut b, .Get, "/admin/people/{id}", ADMIN_PERSON)?
+        work(mut b, .Post, "/admin/grants", ADMIN_GRANT)?
+        work(mut b, .Post, "/admin/dismiss", ADMIN_DISMISS)?
+        work(mut b, .Post, "/email/send", EMAIL_SEND)?
+        work(mut b, .Get, "/email/sign-in", EMAIL_PAGE)?
+        work(mut b, .Post, "/email/sign-in", EMAIL_USE)?
+        work(mut b, .Get, "/admin/invite", ADMIN_INVITE)?
+        work(mut b, .Post, "/admin/invite", ADMIN_INVITE_SEND)?
+        work(mut b, .Get, "/admin/apps/{name}", ADMIN_POLICY)?
+        work(mut b, .Post, "/admin/apps/{name}", ADMIN_POLICY_SAVE)?
+        work(mut b, .Get, "/ask", ASK_PAGE)?
+        work(mut b, .Get, "/install", INSTALL_PAGE)?
+        work(mut b, .Post, "/ask", ASK_SEND)?
+        work(mut b, .Post, "/api/alerts", ALERTS)?
+        work(mut b, .Get, "/auth/admin", TO_ADMIN)?
         app_routes(mut b)?
-        b.add(.Get, "/api/lists/{id}/live", LIST_LIVE)?
-        b.add(.Get, GROCERIES_CHANGES, GROCERIES_LIVE)?
+        work(mut b, .Get, "/api/lists/{id}/live", LIST_LIVE)?
+        work(mut b, .Get, GROCERIES_CHANGES, GROCERIES_LIVE)?
         b.add(.Get, "/{name}", FILE)?
         b.add(.Get, "/{name}/{file}", NESTED_FILE)?
     }
 
-    fn handle(meta: http.RequestMeta, mut req: http.Request, body: http.CompletedBody) -> http.Outcome {
-        let route = req.route_id()
-        if route == HEALTH { return .Reply(http.Response.text(200, "ok")) }
-        let hostname = hostname_of(req.header("Host") ?? "")
-        let site = site_of(hostname, config.base_domain)
-        if route == LIST_LIVE && site == .App("list") { return live(config, meta, req, "list", req.param(0) ?? "") }
-        if route == GROCERIES_LIVE && site == .App("feasts") { return live(config, meta, req, "feasts", GROCERIES) }
-        .Reply(match site {
-            .Auth => try { auth_app(config, assets, req, route)? } catch { DbFailed {} => page_of(503, "Something went wrong", "", "<h1>Something went wrong</h1><p>Try again in a moment.</p>") },
-            .App(name) => app_at(config, assets, req, route, name),
-            .Home => home_at(config, assets, req, route),
-            .Bare => http.Response.status(302).with_header("Location", "${site_url(config, HOME)}/"),
-            .Short(name) => http.Response.status(302).with_header("Location", "${site_url(config, name)}/"),
-            .Unknown => {
-                log("warn", "host", "no app serves this hostname", hostname)
-                http.Response.text(404, "No app is served at $hostname")
-            },
-        })
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome { answer(config, assets, req) }
+
+    fn on_send(meta: http.RequestMeta, mut head: http.ResponseHead) {
+        let .Some(topic) = head.headers.get(WATCHING) else { return }
+        head.headers.remove(WATCHING)
+        Live.start(meta.conn_id, topic)
     }
+}
+
+/// Answers several requests at once, each on a thread of its own with the database to itself.
+pub layer Workers(config: Config, assets: Assets, conns: Conns): http.WorkerHandler needs {
+    Live, Mail, Links, http.Client, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio
+} {
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        provide { Db.One(conns) } { answer(config, assets, req) }
+    }
+}
+
+priv fn answer(config: Config, assets: Assets, req: http.Request) -> http.Outcome
+    needs { Db, Live, Mail, Links, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+{
+    let route = req.route_id()
+    if route == HEALTH { return .Reply(http.Response.text(200, "ok")) }
+    let hostname = hostname_of(req.header("Host") ?? "")
+    let site = site_of(hostname, config.base_domain)
+    if route == LIST_LIVE && site == .App("list") { return live(config, req, "list", req.param(0) ?? "") }
+    if route == GROCERIES_LIVE && site == .App("feasts") { return live(config, req, "feasts", GROCERIES) }
+    .Reply(match site {
+        .Auth => try { auth_app(config, assets, req, route)? } catch { DbFailed {} => page_of(503, "Something went wrong", "", "<h1>Something went wrong</h1><p>Try again in a moment.</p>") },
+        .App(name) => app_at(config, assets, req, route, name),
+        .Home => home_at(config, assets, req, route),
+        .Bare => http.Response.status(302).with_header("Location", "${site_url(config, HOME)}/"),
+        .Short(name) => http.Response.status(302).with_header("Location", "${site_url(config, name)}/"),
+        .Unknown => {
+            log("warn", "host", "no app serves this hostname", hostname)
+            http.Response.text(404, "No app is served at $hostname")
+        },
+    })
 }
 
 priv fn auth_app(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response
@@ -205,16 +234,18 @@ priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, na
 priv struct Me { email: str }
 
 /// Keeps the request open, to tell the page about changes to a list, for someone who may use `name`.
-priv fn live(config: Config, meta: http.RequestMeta, req: http.Request, name: str, id: str) -> http.Outcome needs { Db, Live, std.sys.Clock, std.sys.Stdio } {
+priv fn live(config: Config, req: http.Request, name: str, id: str) -> http.Outcome needs { Db, Live, std.sys.Clock, std.sys.Stdio } {
     let .Some(app) = app_called(name) else { return .Reply(http.Response.status(404)) }
+    let topic = ""
     let refused: Option<http.Response> = try {
         let _ = member(config, req, app)?
-        Live.watch(meta.conn_id, "list", id)?
+        topic = Live.ready("list", id)?
         .None
     } catch {
         DbFailed {} => .Some(db_down()),
         Refusal { status, why } => .Some(Refusal { status, why }.response()),
     }
     if refused is .Some(answer) { return .Reply(answer.clone()) }
-    .Sse { head: http.ResponseHead.sse(), config: http.SseConfig { write_timeout_ms: 30_000 } }
+    let head = http.ResponseHead.sse().with_header(WATCHING, topic) catch { _ => return .Reply(http.Response.status(404)) }
+    .Sse { head, config: http.SseConfig { write_timeout_ms: 30_000 } }
 }

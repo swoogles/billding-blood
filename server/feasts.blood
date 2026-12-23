@@ -11,9 +11,9 @@ const RECIPE_GROCERIES: u32 = 402
 const GROCERIES_CHANGES: str = "/api/groceries/live"
 
 pub fn feasts_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
-    b.add(.Get, "/api/recipes", RECIPES)?
-    b.add(.Put, "/api/recipes/{id}", RECIPE_SAVE)?
-    b.add(.Post, "/api/recipes/{id}/groceries", RECIPE_GROCERIES)?
+    work(mut b, .Get, "/api/recipes", RECIPES)?
+    work(mut b, .Put, "/api/recipes/{id}", RECIPE_SAVE)?
+    work(mut b, .Post, "/api/recipes/{id}/groceries", RECIPE_GROCERIES)?
 }
 
 pub fn answer_feasts(req: http.Request, route: u32, me: str) -> http.Response

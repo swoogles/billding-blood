@@ -28,29 +28,29 @@ const STORES: u32 = 221
 const ITEM_SUGGEST: u32 = 222
 
 pub fn list_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
-    b.add(.Get, "/api/lists", LISTS)?
-    b.add(.Post, "/api/lists", LIST_CREATE)?
-    b.add(.Get, "/api/lists/{id}", LIST_VIEW)?
-    b.add(.Put, "/api/lists/{id}", LIST_RENAME)?
-    b.add(.Put, "/api/lists/{id}/kind", LIST_KIND)?
-    b.add(.Post, "/api/lists/{id}/archive", LIST_ARCHIVE)?
-    b.add(.Post, "/api/lists/{id}/unarchive", LIST_UNARCHIVE)?
-    b.add(.Post, "/api/lists/{id}/items", LIST_ADD)?
-    b.add(.Post, "/api/lists/{id}/uncheck-all", LIST_UNCHECK_ALL)?
-    b.add(.Post, "/api/lists/{id}/check-all", LIST_CHECK_ALL)?
-    b.add(.Post, "/api/lists/{id}/trip", LIST_START)?
-    b.add(.Post, "/api/lists/{id}/done", LIST_DONE)?
-    b.add(.Get, "/api/lists/{id}/suggestions", LIST_SUGGEST)?
-    b.add(.Put, "/api/items/{id}", ITEM_EDIT)?
-    b.add(.Post, "/api/items/{id}/suggest-section", ITEM_SUGGEST)?
-    b.add(.Post, "/api/items/{id}/check", ITEM_CHECK)?
-    b.add(.Post, "/api/items/{id}/uncheck", ITEM_UNCHECK)?
-    b.add(.Delete, "/api/items/{id}", ITEM_REMOVE)?
-    b.add(.Post, "/api/items/{id}/restore", ITEM_RESTORE)?
-    b.add(.Put, "/api/items/{id}/aisle", ITEM_AISLE)?
-    b.add(.Post, "/api/items/{id}/skip-aisle", ITEM_SKIP_AISLE)?
-    b.add(.Post, "/api/trips/{id}/undo", TRIP_REOPEN)?
-    b.add(.Get, "/api/stores", STORES)?
+    work(mut b, .Get, "/api/lists", LISTS)?
+    work(mut b, .Post, "/api/lists", LIST_CREATE)?
+    work(mut b, .Get, "/api/lists/{id}", LIST_VIEW)?
+    work(mut b, .Put, "/api/lists/{id}", LIST_RENAME)?
+    work(mut b, .Put, "/api/lists/{id}/kind", LIST_KIND)?
+    work(mut b, .Post, "/api/lists/{id}/archive", LIST_ARCHIVE)?
+    work(mut b, .Post, "/api/lists/{id}/unarchive", LIST_UNARCHIVE)?
+    work(mut b, .Post, "/api/lists/{id}/items", LIST_ADD)?
+    work(mut b, .Post, "/api/lists/{id}/uncheck-all", LIST_UNCHECK_ALL)?
+    work(mut b, .Post, "/api/lists/{id}/check-all", LIST_CHECK_ALL)?
+    work(mut b, .Post, "/api/lists/{id}/trip", LIST_START)?
+    work(mut b, .Post, "/api/lists/{id}/done", LIST_DONE)?
+    work(mut b, .Get, "/api/lists/{id}/suggestions", LIST_SUGGEST)?
+    work(mut b, .Put, "/api/items/{id}", ITEM_EDIT)?
+    work(mut b, .Post, "/api/items/{id}/suggest-section", ITEM_SUGGEST)?
+    work(mut b, .Post, "/api/items/{id}/check", ITEM_CHECK)?
+    work(mut b, .Post, "/api/items/{id}/uncheck", ITEM_UNCHECK)?
+    work(mut b, .Delete, "/api/items/{id}", ITEM_REMOVE)?
+    work(mut b, .Post, "/api/items/{id}/restore", ITEM_RESTORE)?
+    work(mut b, .Put, "/api/items/{id}/aisle", ITEM_AISLE)?
+    work(mut b, .Post, "/api/items/{id}/skip-aisle", ITEM_SKIP_AISLE)?
+    work(mut b, .Post, "/api/trips/{id}/undo", TRIP_REOPEN)?
+    work(mut b, .Get, "/api/stores", STORES)?
 }
 
 priv fn check_kind(kind: str) fails { Refusal } {

@@ -9,11 +9,11 @@ const SCRIPT_UPDATE: u32 = 103
 const SCRIPT_DELETE: u32 = 104
 
 pub fn lines_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
-    b.add(.Get, "/api/mine", SCRIPTS)?
-    b.add(.Post, "/api/mine", SCRIPT_CREATE)?
-    b.add(.Get, "/api/mine/{id}", SCRIPT_GET)?
-    b.add(.Put, "/api/mine/{id}", SCRIPT_UPDATE)?
-    b.add(.Delete, "/api/mine/{id}", SCRIPT_DELETE)?
+    work(mut b, .Get, "/api/mine", SCRIPTS)?
+    work(mut b, .Post, "/api/mine", SCRIPT_CREATE)?
+    work(mut b, .Get, "/api/mine/{id}", SCRIPT_GET)?
+    work(mut b, .Put, "/api/mine/{id}", SCRIPT_UPDATE)?
+    work(mut b, .Delete, "/api/mine/{id}", SCRIPT_DELETE)?
 }
 
 pub fn answer_lines(req: http.Request, route: u32, owner: str) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {

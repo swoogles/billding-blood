@@ -9,8 +9,8 @@ const MENU_PDF: u32 = 501
 priv const YESTERDAY: str = "((now() AT TIME ZONE 'America/Denver')::date - 1)"
 
 pub fn school_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
-    b.add(.Get, "/api/lunch", LUNCH)?
-    b.add(.Get, "/menus/{month}/pdf", MENU_PDF)?
+    work(mut b, .Get, "/api/lunch", LUNCH)?
+    work(mut b, .Get, "/menus/{month}/pdf", MENU_PDF)?
 }
 
 pub fn answer_school(config: Config, req: http.Request, route: u32) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {

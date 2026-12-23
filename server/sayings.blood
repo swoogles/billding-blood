@@ -25,24 +25,24 @@ const PHOTO_ADD: u32 = 321
 priv const MAX_PHOTO: u64 = 9 * 1024 * 1024
 
 pub fn sayings_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
-    b.add(.Get, "/api/view", SAY_VIEW)?
-    b.add(.Get, "/api/view/{family}", SAY_VIEW_OF)?
-    b.add(.Post, "/api/families", FAMILY_START)?
-    b.add(.Get, "/api/invites/{token}", INVITE_INFO)?
-    b.add(.Post, "/api/invites/{token}/accept", INVITE_ACCEPT)?
-    b.add(.Get, "/photos/{id}", PHOTO)?
-    b.add(.Put, "/api/families/{family}", FAMILY_RENAME)?
-    b.add(.Post, "/api/families/{family}/kids", KID_ADD)?
-    b.add(.Put, "/api/families/{family}/kids/{kid}", KID_EDIT)?
-    b.add(.Delete, "/api/families/{family}/kids/{kid}", KID_REMOVE)?
-    b.add(.Post, "/api/families/{family}/members/remove", MEMBER_REMOVE)?
-    b.add(.Post, "/api/families/{family}/invites", INVITE_MAKE)?
-    b.add(.Delete, "/api/families/{family}/invites/{token}", INVITE_CANCEL)?
-    b.add(.Delete, "/api/families/{family}/shares/{direction}/{other}", SHARE_STOP)?
-    b.add(.Post, "/api/families/{family}/entries", SAYING_ADD)?
-    b.add(.Delete, "/api/families/{family}/entries/{entry}", SAYING_REMOVE)?
-    b.add(.Post, "/api/families/{family}/entries/{entry}/photos", PHOTO_SEND)?
-    b.add(.Put, "/api/families/{family}/entries/{entry}/photos/{id}", PHOTO_ADD)?
+    work(mut b, .Get, "/api/view", SAY_VIEW)?
+    work(mut b, .Get, "/api/view/{family}", SAY_VIEW_OF)?
+    work(mut b, .Post, "/api/families", FAMILY_START)?
+    work(mut b, .Get, "/api/invites/{token}", INVITE_INFO)?
+    work(mut b, .Post, "/api/invites/{token}/accept", INVITE_ACCEPT)?
+    work(mut b, .Get, "/photos/{id}", PHOTO)?
+    work(mut b, .Put, "/api/families/{family}", FAMILY_RENAME)?
+    work(mut b, .Post, "/api/families/{family}/kids", KID_ADD)?
+    work(mut b, .Put, "/api/families/{family}/kids/{kid}", KID_EDIT)?
+    work(mut b, .Delete, "/api/families/{family}/kids/{kid}", KID_REMOVE)?
+    work(mut b, .Post, "/api/families/{family}/members/remove", MEMBER_REMOVE)?
+    work(mut b, .Post, "/api/families/{family}/invites", INVITE_MAKE)?
+    work(mut b, .Delete, "/api/families/{family}/invites/{token}", INVITE_CANCEL)?
+    work(mut b, .Delete, "/api/families/{family}/shares/{direction}/{other}", SHARE_STOP)?
+    work(mut b, .Post, "/api/families/{family}/entries", SAYING_ADD)?
+    work(mut b, .Delete, "/api/families/{family}/entries/{entry}", SAYING_REMOVE)?
+    work(mut b, .Post, "/api/families/{family}/entries/{entry}/photos", PHOTO_SEND)?
+    work(mut b, .Put, "/api/families/{family}/entries/{entry}/photos/{id}", PHOTO_ADD)?
 }
 
 /// Someone asking, by the one spelling of their email, and whether they may start a family uninvited.

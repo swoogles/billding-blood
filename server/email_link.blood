@@ -17,7 +17,7 @@ pub struct EmailLink {
 }
 
 /// What's remembered about links: which were used, and how many were sent lately. A restart forgets it.
-pub service Links {
+pub shareable service Links {
     /// Whether this is the first use of `nonce`, which is good until `until`.
     fn first_use(nonce: str, until: i64, now: i64) -> bool
     /// Counts one more to `email`, unless that's too many: then, which limit it is.

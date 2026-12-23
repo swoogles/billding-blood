@@ -73,6 +73,8 @@ async function up(env = {}) {
   throw Error('server not up: ' + log)
 }
 const down = () => new Promise(r => { server.once('exit', r); server.kill('SIGKILL') })
+// As Fly stops it. Its exit code.
+const stop = () => new Promise(r => { server.once('exit', r); server.kill('SIGTERM'); setTimeout(() => r('still running'), 8000).unref() })
 
 function check(what, ok, got) {
   if (!ok) bad++
@@ -135,4 +137,4 @@ const shot = (p, name) => process.env.SHOTS ? p.screenshot({ path: `${process.en
 const ready = p => until('service worker ready', () => p.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active))
 const serverErrors = () => log.split('\n').filter(l => /"level":"error"/.test(l))
 
-module.exports = { mail, pushes, pushAt, run, up, down, sql, nap, check, until, tree, tap, signOut, status, shot, ready, serverErrors }
+module.exports = { mail, pushes, pushAt, run, up, down, stop, sql, nap, check, until, tree, tap, signOut, status, shot, ready, serverErrors }

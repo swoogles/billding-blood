@@ -45,6 +45,13 @@ A fix or an improvement should reach every app at once, so:
 - The database needs `auth` migration V8 from billding-software. For an existing local database, apply that migration with `search_path` set to `auth`. `local-db.sh` only initializes missing schemas.
 - Lists uses local rules and remembered corrections. With `ANTHROPIC_API_KEY` set, Move also offers an explicit Claude request for an existing item. It sends its name, current section and the available choices. Only a person's selection writes a change. `LLM_PROVIDER` defaults to `anthropic` (the only adapter); `LLM_MODEL_CHEAP` defaults to `claude-haiku-5-5`.
 
+### Answering several at once
+
+Six workers (`WORKERS` in `server/main.blood`) answer requests, each with the database to itself for as long as one takes (`Db.One`).
+One thread, the event loop, does everything else: files, live updates, and reading and writing. So a route that waits for anything, such as the
+database or another server, is added with `work(mut b, ...)`, and only one that can answer at once with `b.add(...)`. Whatever a
+layer remembers is behind a `Mutex`. `e2e/at_once.cjs` holds up some requests and checks that the others aren't.
+
 ### Adding an app
 
 1. `web/apps/<app>/`: `app.json`, `app.js`, `icon.svg`, then `node tools/icons.cjs <app>` for the PNGs.
@@ -186,6 +193,4 @@ in its environment.
 - Signing out covers that app and the sign-in site, not other apps already signed in to. A copied cookie works until it expires, 30 days on.
 - Text is drawn on a canvas, so it can't be selected or searched. Screen readers get all the words of a screen, then all
   its buttons, not one beside the other.
-- Requests are answered one at a time, so a slow query, or a slow reply from Google or GitHub
-  (given up on after 8 seconds each), holds up everyone.
 - Blood calls its own TLS and cryptography pre-alpha and unaudited, and sign-in depends on both.

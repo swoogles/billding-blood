@@ -33,11 +33,11 @@ pub fn parse_smtp(user: Option<str>, password: Option<str>, host: str, port: str
     }
 }
 
-pub service Mail {
+pub shareable service Mail {
     fn send(to: str, subject: str, text: str) fails { Upstream }
 }
 
-/// All of it: connecting, and every line back and forth. Every request waits behind this.
+/// All of it: connecting, and every line back and forth. One of the workers waits for it.
 priv const MAIL_PATIENCE_MS: u64 = 10_000
 
 pub layer Mail.Smtp(account: Option<Smtp>): Mail needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } {
