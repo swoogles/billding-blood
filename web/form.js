@@ -3,7 +3,7 @@ export function forms(filled) {
   const dialog = document.getElementById('form'), part = s => dialog.querySelector(s)
   let asked = null
 
-  // `kind` is text, note, long, number or choice.
+  // `kind` is text, note, long, number, date or choice.
   function field({ label, value, kind, choices, hint }, i) {
     const row = document.createElement('label')
     row.append(label)
@@ -12,6 +12,7 @@ export function forms(filled) {
     else input.placeholder = hint
     if (kind === 'long') input.className = 'long'
     if (kind === 'text') { input.maxLength = 200; input.autocomplete = 'off' }
+    if (kind === 'date') input.type = 'date'
     if (kind === 'number') { input.inputMode = 'numeric'; input.maxLength = 3 }
     if (kind === 'text' && choices.length) {
       const list = document.createElement('datalist')
@@ -39,6 +40,8 @@ export function forms(filled) {
       part('.about').hidden = !form.about
       part('.fields').replaceChildren(...form.fields.map(field))
       part('[value=ok]').textContent = form.ok
+      part('[value=ok]').className = form.danger ? 'danger' : 'primary'
+      part('[value=cancel]').autofocus = !!form.danger
       part('[value=extra]').textContent = form.extra
       part('[value=extra]').hidden = !form.extra
       dialog.returnValue = ''

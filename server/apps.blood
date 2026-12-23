@@ -12,12 +12,14 @@ pub struct AppInfo {
     /// What it's called, and what to say to someone who has to sign in.
     pub title: str,
     pub why_sign_in: str,
+    /// Its addresses that open one thing, /<folder>/<id>, and the part of the page's address that means the same.
+    pub link: Option<(str, str)> = .None,
 }
 
 pub fn apps() -> Vec<AppInfo> {
     [
         AppInfo { name: "lines", subdomain: "lines", group: "", title: "Learn your lines", why_sign_in: "Sign in to keep your own scripts." },
-        AppInfo { name: "list", subdomain: "list.family", group: "family", title: "Lists", why_sign_in: "Sign in to see your lists." },
+        AppInfo { name: "list", subdomain: "list.family", group: "family", title: "Lists", why_sign_in: "Sign in to see your lists.", link: .Some(("lists", "list")) },
     ]
 }
 
@@ -41,7 +43,7 @@ priv fn app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
 }
 
 /// Answers a request to `app`'s own routes from `me`, who may use it.
-priv fn answer_app(app: str, req: http.Request, route: u32, me: str) -> http.Response
+priv fn answer_app(config: Config, app: str, req: http.Request, route: u32, me: str) -> http.Response
     needs { Db, Live, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
 {
     if app == "lines" && route >= LINES_ROUTES && route < LINES_ROUTES + 100 { answer_lines(req, route, me)? }

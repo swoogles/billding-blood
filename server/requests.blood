@@ -28,6 +28,20 @@ pub fn text_of(raw: str, what: str, most: u64) -> str fails { Refusal } {
     s
 }
 
+/// A new random id, for a row or an invite link.
+pub fn fresh_id(stage: str) -> str needs { std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let .Some(id) = new_nonce(stage) else { fail DbFailed {} }
+    id.clone()
+}
+
+pub fn is_uuid(raw: str) -> bool { (try std.Uuid.parse(raw)).is_ok() }
+
+/// When a change was made, if the page says: one made with no signal gets here later.
+pub fn made_at(req: http.Request) -> Option<str> {
+    let raw = req.header("X-Made-At") ?? ""
+    if (try std.time.parse_rfc3339(raw)).is_ok() { .Some(raw) } else { .None }
+}
+
 /// An id made by a page: letters, digits, - and _.
 pub fn is_page_id(raw: str) -> bool {
     if raw.is_empty() || raw.len() > 64 { return false }

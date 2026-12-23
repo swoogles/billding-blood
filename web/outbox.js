@@ -44,9 +44,10 @@ export function outbox(app, { settled, signedOut, changed }) {
   // The changes this page is showing and hasn't heard back about, with any left from an earlier visit.
   let mine = queue()
 
-  async function attempt({ method, path, body }) {
+  // `at` is when it was made, which may be long before the server hears of it.
+  async function attempt({ method, path, body, at }) {
     try {
-      const r = await fetch(path, { method, signal: AbortSignal.timeout(GIVE_UP), ...(body && { body, headers: { 'content-type': 'application/json' } }) })
+      const r = await fetch(path, { method, signal: AbortSignal.timeout(GIVE_UP), headers: { 'x-made-at': at ?? '', ...(body && { 'content-type': 'application/json' }) }, ...(body && { body }) })
       return { status: r.status, body: await r.text() }
     } catch (err) { return { status: 0, body: '', why: String(err) } }
   }
@@ -107,7 +108,7 @@ export function outbox(app, { settled, signedOut, changed }) {
     // Sends what was left from an earlier visit.
     start() { started = true; flush() },
     add({ key, method, path, body, again }) {
-      const write = { id: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, key, method, path, body, again }
+      const write = { id: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, key, method, path, body, again, at: new Date().toISOString() }
       mine.push(write)
       store([...queue(), write])
       changed()

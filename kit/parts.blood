@@ -27,6 +27,8 @@ pub enum Row<Msg> {
     Pick { label: str, after: str, detail: str, chosen: bool, msg: Msg, beside: Option<Button<Msg>> },
     /// Something to check off. Make it with [[Page.check_row]], which fits the text.
     Check { name: Vec<str>, detail: Vec<str>, checked: bool, msg: Msg, beside: Button<Msg> },
+    /// Something to read, in a box of its own. Make it with [[Page.card_row]], which fits the text.
+    Card { head: Vec<str>, text: Vec<str>, foot: str, buttons: Vec<Button<Msg>> },
     /// Something said, with things to do about it.
     Line { text: str, buttons: Vec<Button<Msg>> },
 }
@@ -43,7 +45,27 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
             if below > 0.0 { below + 50.0 } else { TAP }
         },
         .Pick { detail, .. } => if detail.is_empty() { 52.0 } else { 70.0 },
+        .Card { head, text, .. } => card_inside(head.len(), text.len()) + 2.0 * CARD_PAD + 12.0,
     }
+}
+
+priv const CARD_PAD: f32 = 12.0
+
+/// How tall what's in a card is.
+priv fn card_inside(head: u64, text: u64) -> f32 { head.to_f32() * LABEL_LINE + text.to_f32() * TEXT_LINE + BAR_TAP + 6.0 }
+
+/// Something to read: a line about it, the text as it was written, and small print beside what else to do with it.
+pub fn Page.card_row<Msg>(p: Page, head: str, text: str, foot: str, move buttons: Vec<Button<Msg>>) -> Row<Msg> {
+    let room = p.column() - 2.0 * CARD_PAD
+    let lines: Vec<str> = []
+    if !text.trim().is_empty() {
+        for part in text.trim().lines() {
+            let fits = p.widths.wrapped(part, TEXT_SIZE, room)
+            if fits.is_empty() { lines.push("") }
+            for l in fits { lines.push(l.clone()) }
+        }
+    }
+    .Card { head: p.widths.wrapped(head, LABEL_SIZE, room), text: lines, foot: foot.clone(), buttons: move buttons }
 }
 
 /// A row to pick, with nothing else to it.
@@ -143,6 +165,18 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
                 }
                 for i in 1..name.len() { p.under(mut v, "name-$i", 32.0, name[i], TEXT_LINE, if checked { look.soft } else { look.body }) }
                 for i in 0..detail.len() { p.under(mut v, "detail-$i", 32.0, detail[i], SMALL_LINE, look.small) }
+            }
+        },
+        .Card { head, text, foot, buttons } => {
+            let inner = room - 2.0 * CARD_PAD
+            let side = p.taken(buttons)
+            v.col("card", ui.Box { style: look.card, w: px(room), h: px(card_inside(head.len(), text.len()) + 2.0 * CARD_PAD) }) { mut v =>
+                for i in 0..head.len() { v.text_box("head-$i", head[i], px(inner), px(LABEL_LINE), look.notice) }
+                for i in 0..text.len() { v.text_box("text-$i", text[i], px(inner), px(TEXT_LINE), look.body) }
+                v.row("foot", ui.Box { w: px(inner), h: px(BAR_TAP + 6.0), gap: 8.0, align: .Center }) { mut v =>
+                    v.text_box("by", p.widths.fitted(foot, SMALL_SIZE, false, inner - side), px(inner - side), px(SMALL_LINE), look.small)
+                    for i in 0..buttons.len() { p.button(mut v, look, buttons[i], p.button_width(buttons[i].label), BAR_TAP) }
+                }
             }
         },
         .Line { text, buttons } => {

@@ -99,11 +99,7 @@ priv fn library_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Learn your lines"), .Note("Pick a play, then your part."), .Heading("Your scripts")]
     for i in 0..m.lines.mine.len() {
         let title = m.lines.mine[i].title
-        rows.push(if m.lines.deleting == .Some(i) {
-            .Line { text: "Delete “$title”?", buttons: [press("yes", "Delete", .Delete(i), .Danger), press("no", "Keep", .KeepIt, .Plain)] }
-        } else {
-            .Pick { label: title.clone(), after: "", detail: "", chosen: false, msg: .Lines(.OpenMine(i)), beside: .Some(press("delete", "Delete", .AskDelete(i), .Plain)) }
-        })
+        rows.push(.Pick { label: title.clone(), after: "", detail: "", chosen: false, msg: .Lines(.OpenMine(i)), beside: .Some(press("delete", "Delete", .Delete(i), .Plain)) })
     }
     rows.push(match m.lines.mine_state {
         .Ready => .Press(press("add", "Add a script", .Add, .Primary)),

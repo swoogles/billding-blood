@@ -10,7 +10,8 @@ priv const WIDEST: f32 = 720.0
 /// - fetch, or write (a change the page keeps until the server has it): both come back as an [[Answer]]
 /// - url (put `body` in the address), or leave (go to another page of this site)
 /// - keep and recall: something kept on the device by `key`
-/// - form (show the [[Form]] in `body`), bar (the box for adding things), typed (put `body` in that box)
+/// - form (show the [[Form]] in `body`), bar (the box for adding things, or for searching), typed (put `body` in that box)
+/// - share (a link in `path`, with `body` saying what it is), open (`path`, in a tab of its own)
 /// - listen (hear about changes at `path`), news (say `body` for a few seconds), soon (say to look again shortly)
 /// - anything else, which the app's own script in web/apps carries out
 @derive(std.Json)
@@ -54,9 +55,11 @@ pub struct Form {
     pub about: str = "",
     /// Another thing to do instead, if any.
     pub extra: str = "",
+    /// Whether `ok` can't be undone.
+    pub danger: bool = false,
 }
 
-/// `kind` is text, note, long, number or choice. A text field's `choices` are offered as it's typed.
+/// `kind` is text, note, long, number, date (as 2026-12-22) or choice. A text field's `choices` are offered as it's typed.
 @derive(std.Json)
 pub struct Field {
     pub label: str,
@@ -118,6 +121,17 @@ pub enum Event {
 @derive(Copy)
 pub enum Act { SignIn, SignOut }
 
+/// What the box under the screen is for, if it's there.
+@derive(Copy, Eq, Show)
+pub enum Bar { Hidden, Add, Search }
+
+/// From `from`, in seconds since 1970, the reader's clock is `offset` seconds ahead of UTC.
+@derive(std.Json)
+priv struct Turn {
+    from: i64,
+    offset: i64,
+}
+
 /// What every app's screen has.
 pub struct Page {
     pub app: str = "",
@@ -128,9 +142,11 @@ pub struct Page {
     pub who: str = "",
     /// What went wrong, if something did. The band at the bottom says it.
     pub trouble: str = "",
-    /// What's in the box for adding things.
+    /// What's in the box under the screen.
     pub typed: str = "",
-    pub bar: bool = false,
+    pub bar: Bar = Bar.Hidden,
+    /// When the reader's clock changes, oldest first.
+    pub turns: Vec<Turn> = [],
     pub seed: str = "",
     pub made: u64 = 0,
     pub sync: Sync = Sync {},
@@ -155,6 +171,33 @@ pub fn Page.new_id(mut p: Page) -> str {
     "${p.seed}-${p.made}"
 }
 
+/// The same, for a table whose ids are UUIDs.
+pub fn Page.new_uuid(mut p: Page) -> str {
+    p.made += 1
+    let start = if p.seed.len() >= 24 { p.seed[0..24].clone() } else { "00000000-0000-4000-8000-" }
+    let end = "${p.made}"
+    while end.len() < 12 { end = "0$end" }
+    "$start$end"
+}
+
+/// A number below `most`, to pick something as if at random. Not for anything secret.
+pub fn Page.any_of(mut p: Page, most: u64) -> u64 {
+    p.made += 1
+    let n: u64 = 7
+    let from = "${p.made} ${p.seed}"
+    for i in 0..from.len() { n = (n * 131 + from.byte(i).to_u64()) % 1_000_003 }
+    if most == 0 { 0 } else { n % most }
+}
+
+/// An instant such as 2026-12-22T17:30:00Z, on the reader's clock.
+pub fn Page.local(p: Page, iso: str) -> Option<std.time.DateTime> {
+    let t = std.time.parse_rfc3339(iso) catch { _ => return .None }
+    let seconds = t.ns / 1_000_000_000
+    let offset: i64 = 0
+    for turn in p.turns { if turn.from <= seconds { offset = turn.offset } }
+    .Some(std.time.at_offset(t, offset))
+}
+
 /// Whether `id` was made on this page.
 pub fn Page.made_here(p: Page, id: str) -> bool { id.starts_with("${p.seed}-") }
 
@@ -173,6 +216,17 @@ pub fn Page.show_form(mut p: Page, form: Form) {
     p.ask(Request { op: "form", body })
 }
 
+/// Asks before doing something that can't be undone. A yes comes as [[Event.Filled]] with this `id`.
+pub fn Page.confirm(mut p: Page, id: str, title: str, about: str, yes: str) {
+    p.show_form(Form { id: id.clone(), title: title.clone(), about: about.clone(), ok: yes.clone(), fields: [], danger: true })
+}
+
+/// Passes on a link: the phone's share sheet where there is one, else copied.
+pub fn Page.share(mut p: Page, link: str, what: str) { p.ask(Request { op: "share", path: link.clone(), body: what.clone() }) }
+
+/// Opens an address of this site in a tab of its own.
+pub fn Page.open_tab(mut p: Page, path: str) { p.ask(Request { op: "open", path: path.clone() }) }
+
 /// Puts `place`, as JSON, in the address. `push` adds a step for the back button.
 pub fn Page.put_in_address(mut p: Page, push: bool, place: str) {
     p.ask(Request { op: "url", method: if push { "push" } else { "replace" }, body: place.clone() })
@@ -183,12 +237,12 @@ pub fn Page.listen(mut p: Page, path: str) { p.ask(Request { op: "listen", path:
 
 pub fn Page.say(mut p: Page, news: str) { p.ask(Request { op: "news", body: news.clone() }) }
 
-/// Shows the box for adding things, or hides it. `label` says what it's for, and `hint` is in it while it's empty.
-pub fn Page.show_bar(mut p: Page, on: bool, label: str, hint: str) {
-    if p.bar == on { return }
-    p.bar = on
+/// Shows the box for adding things or searching, or hides it. `label` says what it's for, and `hint` is in it while it's empty.
+pub fn Page.show_bar(mut p: Page, bar: Bar, label: str, hint: str) {
+    if p.bar == bar { return }
+    p.bar = bar
     p.typed = ""
-    p.ask(Request { op: "bar", method: if on { "show" } else { "hide" }, key: label.clone(), body: hint.clone() })
+    p.ask(Request { op: "bar", method: match bar { .Hidden => "hide", .Add => "add", .Search => "search" }, key: label.clone(), body: hint.clone() })
 }
 
 /// The page brings them back to where they are now.
@@ -284,5 +338,9 @@ pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
     } else if kind == 12 { .Look { back: text == "back" } }
     else if kind == 13 { .Changed }
     else if kind == 14 { .NewsOver }
+    else if kind == 16 {
+        p.turns = std.json.decode<Vec<Turn>>(text) catch { _ => return .Bad }
+        .Resized
+    }
     else { .Own { kind, text: text.clone() } }
 }

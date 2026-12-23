@@ -3,26 +3,6 @@
 /// `bought_trip`), and ids come from the page, so sending a change twice makes it once.
 namespace billding
 
-priv fn t(s: str) -> pg.Param { pg.Param.text(s) }
-
-priv fn maybe(s: Option<str>) -> pg.Param { if s is .Some(x) { pg.Param.text(x) } else { pg.Param.null() } }
-
-priv fn flag(on: bool) -> pg.Param { pg.Param.text(if on { "true" } else { "false" }) }
-
-/// `items` as one Postgres text[] parameter.
-pub fn text_array(items: Vec<str>) -> pg.Param {
-    let all: Vec<Option<str>> = []
-    for i in items { all.push(.Some(i.clone())) }
-    pg.Param.text(pg.encode_text_array(all.view_of()))
-}
-
-/// Column `col` of `row`, or none when it is null.
-priv fn opt_at(row: Vec<Option<Vec<u8>>>, col: u64) -> Option<str> {
-    if row[col] is .None { .None } else { .Some(text_at(row, col)) }
-}
-
-priv fn number_at(row: Vec<Option<Vec<u8>>>, col: u64) -> u64 { std.num.parse_u64(text_at(row, col)) ?? 0 }
-
 priv fn real_at(row: Vec<Option<Vec<u8>>>, col: u64) -> f64 { std.num.parse_f64(text_at(row, col)) ?? 0.0 }
 
 priv fn exec(stage: str, sql: str, params: Vec<pg.Param>) needs { Db } fails { DbFailed } { let _ = Db.query("list-$stage", sql, params)? }

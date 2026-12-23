@@ -14,7 +14,6 @@ const PROVIDER_START: u32 = 15
 const PROVIDER_CALLBACK: u32 = 16
 const DEV_LOGIN: u32 = 17
 const AUTH_LOG_OUT: u32 = 18
-const LIST_LINK: u32 = 19
 const LIST_LIVE: u32 = 20
 
 @derive(Eq, Show)
@@ -52,7 +51,6 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
         b.add(.Post, "/dev-login", DEV_LOGIN)?
         b.add(.Get, "/logout", AUTH_LOG_OUT)?
         app_routes(mut b)?
-        b.add(.Get, "/lists/{id}", LIST_LINK)?
         b.add(.Get, "/api/lists/{id}/live", LIST_LIVE)?
         b.add(.Get, "/{name}", FILE)?
         b.add(.Get, "/{name}/{file}", NESTED_FILE)?
@@ -102,6 +100,7 @@ priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, na
     let first = req.param(0) ?? ""
     if route == PAGE { return assets.answer(name, "/index.html", takes_gzip) }
     if route == FILE { return assets.answer(name, "/$first", takes_gzip) }
+    if route == NESTED_FILE && app.link is .Some((folder, key)) && folder == first { return see("/?$key=${encoded(req.param(1) ?? "")}") }
     if route == NESTED_FILE { return assets.answer(name, "/$first/${req.param(1) ?? ""}", takes_gzip) }
     if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
     if route == APP_SIGN_IN { return begin_ask(config, req, name) }
@@ -111,9 +110,7 @@ priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, na
         let .Some(who) = signed_in(config, req, name) else { return http.Response.text(401, app.why_sign_in) }
         return http.Response.json(200, Me { email: who })
     }
-    // The Scala app's address for a list.
-    if route == LIST_LINK && name == "list" { return see("/?list=${encoded(first)}") }
-    try { answer_app(name, req, route, member(config, req, app)?)? } catch {
+    try { answer_app(config, name, req, route, member(config, req, app)?)? } catch {
         DbFailed {} => db_down(),
         Refusal { status, why } => Refusal { status, why }.response(),
     }

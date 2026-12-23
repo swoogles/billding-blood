@@ -1,0 +1,26 @@
+/// Dates and times in words, the way Americans write them. For the reader's own time, use kit's `Page.local`.
+namespace txt
+
+/// "Dec 11, 2026"
+pub fn day(d: std.time.Date) -> str { "${std.time.month_short(d.month)} ${d.day.to_u64()}, ${d.year}" }
+
+/// "Dec 11, 2026, 5:30 PM"
+pub fn day_and_time(at: std.time.DateTime) -> str {
+    let hour = at.time.hour.to_u64()
+    let minute = at.time.minute.to_u64()
+    let shown: u64 = if hour % 12 == 0 { 12 } else { hour % 12 }
+    "${day(at.date)}, $shown:${if minute < 10 { "0" } else { "" }}$minute ${if hour < 12 { "AM" } else { "PM" }}"
+}
+
+/// How old someone born on `born` was on `on`: "2 years, 4 months old", or "5 months old" before
+/// their first birthday.
+pub fn age(born: std.time.Date, on: std.time.Date) -> str {
+    let months = (on.year.to_i64() - born.year.to_i64()) * 12 + on.month.to_i64() - born.month.to_i64()
+    if on.day < born.day { months -= 1 }
+    if months < 0 { return "before they were born" }
+    let y = (months / 12).to_u64()
+    let m = (months % 12).to_u64()
+    if y == 0 { "${counted(m, "month")} old" }
+    else if m == 0 { "${counted(y, "year")} old" }
+    else { "${counted(y, "year")}, ${counted(m, "month")} old" }
+}

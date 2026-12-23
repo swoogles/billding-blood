@@ -74,3 +74,15 @@ pub fn first_name(email: str) -> str {
 
 /// The parts that say something, with dots between.
 pub fn dotted(parts: Vec<str>) -> str { std.text.join(parts.filter(|p: str| -> bool { !p.is_empty() }), " · ") }
+
+/// "1 item", "3 items".
+pub fn counted(n: u64, one: str) -> str { "$n $one${if n == 1 { "" } else { "s" }}" }
+
+/// Whether what was typed in a search box is somewhere in one of `fields`, whatever the case or
+/// accents. A blank search finds everything.
+pub fn finds(query: str, fields: Vec<str>) -> bool {
+    let wanted = folded(query.trim())
+    if wanted.is_empty() { return true }
+    for f in fields { if folded(f).contains(wanted) { return true } }
+    false
+}

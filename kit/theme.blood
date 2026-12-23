@@ -69,6 +69,7 @@ pub struct Looks {
     pub danger: ui.StyleId,
     pub quiet: ui.StyleId,
     pub band: ui.StyleId,
+    pub card: ui.StyleId,
     /// Something to check off, and one that has been.
     pub item: ui.StyleId,
     pub done: ui.StyleId,
@@ -101,6 +102,7 @@ pub fn looks<Msg>(mut v: ui.View<Msg>) -> Looks {
             font: ui.Font.aligned(LABEL_SIZE, ui.FACE_REGULAR, .Center), color: .Some(color(SOFT)),
             bg: .Some(color(PAPER)), hover_bg: .Some(color(TINT)), radius: 8.0,
         }),
+        card: v.style(ui.Style { bg: .Some(color(CARD)), border: .Some(color(EDGE)), border_w: 1.0, radius: 12.0, pad: ui.Insets.xy(12.0, 12.0) }),
         band: v.style(ui.Style { bg: .Some(color(TINT)), radius: 10.0, pad: ui.Insets.xy(12.0, 0.0) }),
     }
 }

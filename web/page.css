@@ -7,6 +7,8 @@ body { display: flex; flex-direction: column }
 
 #add button, dialog button { min-height: 44px; padding: 0 18px; font: 500 15px system-ui; border: 1px solid var(--edge); border-radius: 10px; background: var(--card); color: inherit }
 dialog button.primary, #add button { background: var(--purple); border-color: var(--purple); color: #fff }
+dialog button.danger { background: var(--red); border-color: var(--red); color: #fff }
+#add.search button { display: none }
 #add input, .fields :is(input, select, textarea) { box-sizing: border-box; min-height: 44px; font: 16px system-ui, sans-serif; padding: 0 12px; border: 1px solid var(--edge); border-radius: 10px; background: var(--card); color: var(--ink) }
 .fields textarea { height: 90px; padding: 10px; line-height: 1.5 }
 .fields textarea.long { height: 40vh }

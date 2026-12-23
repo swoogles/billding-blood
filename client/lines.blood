@@ -41,9 +41,7 @@ pub enum LinesMsg {
     OpenPlay(u64),
     OpenMine(u64),
     Add,
-    AskDelete(u64),
     Delete(u64),
-    KeepIt,
     Home,
     Open(Picker),
     Choose(u64),
@@ -63,7 +61,8 @@ pub struct Lines {
     pub place: Place = Place {},
     pub mine: Vec<lines.MyScriptInfo> = [],
     pub mine_state: MineState = MineState.Loading,
-    pub deleting: Option<u64> = .None,
+    /// The script being asked about deleting.
+    pub deleting: str = "",
     pub script: lines.Script = lines.Script { title: "", blocks: [] },
     pub sections: Vec<lines.Section> = [],
     pub characters: Vec<str> = [],
@@ -219,7 +218,6 @@ pub fn Model.go(mut m: Model, move place: Place) {
     m.quiet()
     m.page.trouble = ""
     m.lines.picker = .Closed
-    m.lines.deleting = .None
     if place.play.is_empty() && place.mine.is_empty() {
         m.lines.screen = .Library
         if m.lines.mine_state == .Loading { m.page.recall("mine") }
@@ -351,13 +349,11 @@ pub fn update_lines(mut m: Model, msg: LinesMsg) {
             m.save_new_place()
         },
         .Add => m.add_script(),
-        .AskDelete(i) => { m.lines.deleting = .Some(i); m.place_lines() },
-        .KeepIt => { m.lines.deleting = .None; m.place_lines() },
         .Delete(i) => {
             if i >= m.lines.mine.len() { return }
-            m.lines.deleting = .None
-            let path = "/api/mine/${m.lines.mine[i].id}"
-            m.page.ask(kit.Request { op: "fetch", key: "deleted", method: "DELETE", path })
+            m.lines.deleting = m.lines.mine[i].id.clone()
+            let title = m.lines.mine[i].title.clone()
+            m.page.confirm("delete", "Delete “$title”?", "This can't be undone.", "Delete")
         },
         .Open(p) => {
             m.quiet()
@@ -414,7 +410,6 @@ priv fn Model.add_script(mut m: Model) {
 priv fn Model.take_mine(mut m: Model, body: str) {
     m.lines.mine = std.json.decode<Vec<lines.MyScriptInfo>>(body) ?? []
     m.lines.mine_state = .Ready
-    m.lines.deleting = .None
 }
 
 /// What a fetch came back with.
@@ -484,6 +479,12 @@ pub fn lines_heard(mut m: Model, e: kit.Event) -> bool {
         .Answered(a) => m.lines_answered(a),
         .Remembered(a) => m.lines_remembered(a),
         .Filled(f) => {
+            if f.id == "delete" {
+                let path = "/api/mine/${m.lines.deleting}"
+                m.page.ask(kit.Request { op: "fetch", key: "deleted", method: "DELETE", path })
+                return true
+            }
+            if f.id != "script" { return true }
             m.lines.draft = f.values.get(0) ?? ""
             if m.lines.draft.trim().is_empty() { return true }
             let body = std.json.encode(lines.SaveScript { text: m.lines.draft.clone() })

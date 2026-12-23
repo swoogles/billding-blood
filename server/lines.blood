@@ -20,15 +20,13 @@ pub fn answer_lines(req: http.Request, route: u32, owner: str) -> http.Response 
     if route == SCRIPTS { return list_scripts(owner)? }
     if route == SCRIPT_CREATE { return save_script(owner, .None, req)? }
     let id = req.param(0) ?? ""
-    if !is_id(id) { fail not_yours() }
+    if !is_uuid(id) { fail not_yours() }
     if route == SCRIPT_GET { get_script(owner, id)? }
     else if route == SCRIPT_UPDATE { save_script(owner, .Some(id), req)? }
     else { delete_script(owner, id)? }
 }
 
 priv fn not_yours() -> Refusal { Refusal { status: 404, why: "That isn't one of yours." } }
-
-priv fn is_id(raw: str) -> bool { (try std.Uuid.parse(raw)).is_ok() }
 
 priv fn list_scripts(owner: str) -> http.Response needs { Db } fails { DbFailed } {
     let sql = "SELECT id::text, title, to_json(updated_at)#>>'{}' FROM lines.scripts WHERE owner = $$1 ORDER BY updated_at DESC"
@@ -54,15 +52,7 @@ priv fn get_script(owner: str, id: str) -> http.Response needs { Db } fails { Db
 priv fn save_script(owner: str, id: Option<str>, req: http.Request) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
     let script = sent<lines.SaveScript>(req)?
     let checked = lines.check_script(script.text) catch { lines.Unusable { why } => fail asks(why) }
-    let key = if id is .Some(given) { given.clone() } else {
-        let fresh = std.Uuid.v4() catch {
-            e => {
-                log("error", "lines-create", "no random id", "$e")
-                fail DbFailed {}
-            },
-        }
-        fresh.text()
-    }
+    let key = if id is .Some(given) { given.clone() } else { fresh_id("lines-create")? }
     let sql = if id is .Some(_) {
         "UPDATE lines.scripts SET title = $$3, body = $$4, updated_at = now() WHERE id = $$1::uuid AND owner = $$2 RETURNING 1"
     } else {

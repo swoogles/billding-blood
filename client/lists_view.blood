@@ -70,7 +70,7 @@ priv fn list_rows(m: Model) -> Vec<kit.Row<Msg>> {
 }
 
 pub fn Model.lay_out_lists(mut m: Model) {
-    m.page.show_bar(m.lists.stage == .Open, "Add to the list", "Add things, with commas between")
+    m.page.show_bar(if m.lists.stage == .Open { .Add } else { .Hidden }, "Add to the list", "Add things, with commas between")
     let rows = list_rows(m)
     let heights: Vec<f32> = []
     for r in rows { heights.push(r.height()) }

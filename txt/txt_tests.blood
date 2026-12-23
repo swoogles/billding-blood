@@ -1,0 +1,22 @@
+namespace txt
+
+priv fn on(s: str) -> std.time.Date { std.time.parse_date(s) ?? std.time.civil_from_days(0) }
+
+test "ages, as the Scala apps say them" {
+    assert age(on("2024-03-15"), on("2026-07-20")) == "2 years, 4 months old"
+    assert age(on("2024-03-15"), on("2026-07-14")) == "2 years, 3 months old"
+    assert age(on("2024-03-15"), on("2024-04-15")) == "1 month old"
+    assert age(on("2024-03-15"), on("2025-03-15")) == "1 year old"
+    assert age(on("2024-03-15"), on("2024-03-01")) == "before they were born"
+}
+
+test "times in words" {
+    let t = std.time.parse_rfc3339("2025-06-01T00:05:15.123456+00:00") catch { _ => return }
+    assert day_and_time(std.time.at_offset(t, 0)) == "Jun 1, 2025, 12:05 AM"
+    assert day_and_time(std.time.at_offset(t, -6 * 3600)) == "May 31, 2025, 6:05 PM"
+}
+
+test "a search ignores case and accents; a blank one finds everything" {
+    assert finds(" CREME b", ["x", "Crème brûlée"]) && !finds("brulee creme", ["Crème brûlée"]) && finds(" ", ["x"])
+    assert counted(1, "photo") == "1 photo" && counted(0, "photo") == "0 photos"
+}

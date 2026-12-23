@@ -9,7 +9,7 @@ import { kept, outbox } from './outbox.js'
 import { scrolling } from './touch.js'
 
 // Numbered as in kit/page.blood.
-const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15 }
+const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16 }
 
 let app, send, own, saved, changes
 
@@ -29,6 +29,19 @@ function widths() {
     return codes.map(c => c < 32 ? 0 : Math.ceil(ink.measureText(String.fromCodePoint(c)).width * 64))
   }
   return JSON.stringify({ regular: measure(400), bold: measure(600) })
+}
+
+// When this device's clock changes, as [{ from, offset }] in seconds, for showing times in its own zone.
+function clock() {
+  const offset = ms => -60 * new Date(ms).getTimezoneOffset(), month = 30 * 86_400_000
+  const turns = [{ from: 0, offset: offset(0) }]
+  for (let at = 0, end = Date.now() + 24 * month; at < end; at += month) {
+    if (offset(at) === offset(at + month)) continue
+    let before = at, after = at + month
+    while (after - before > 1000) { const mid = (before + after) / 2; if (offset(mid) === offset(at)) before = mid; else after = mid }
+    turns.push({ from: Math.round(after / 1000), offset: offset(at + month) })
+  }
+  return JSON.stringify(turns)
 }
 
 // The address holds where someone is.
@@ -70,7 +83,7 @@ function fetchFor(r) {
   done.catch(err => console.error(JSON.stringify({ stage: `answer-${r.key}`, detail: String(err) })))
 }
 
-// The box for adding things.
+// The box for adding things, or for searching.
 const bar = document.getElementById('add'), box = bar.querySelector('input')
 box.addEventListener('input', () => tell(EVENT.typed, box.value))
 // Pasted lines are separate things; a one-line box would run them together.
@@ -83,6 +96,8 @@ box.addEventListener('paste', e => {
 })
 bar.addEventListener('submit', e => {
   e.preventDefault()
+  // What's found is already on screen: put the keyboard away.
+  if (bar.className === 'search') { box.blur(); return }
   const text = box.value
   if (!text.trim()) return
   box.value = ''
@@ -120,6 +135,23 @@ function say(text) {
   newsTimer = setTimeout(() => { news.classList.remove('show'); tell(EVENT.newsOver, '') }, 8_000)
 }
 
+// Passes on a link: the phone's share sheet where there is one, else copied, else shown to copy.
+async function share(url, text) {
+  try {
+    if (navigator.share) return await navigator.share({ title: document.title, text, url })
+  } catch (err) {
+    if (err.name === 'AbortError') return
+    console.error(JSON.stringify({ stage: 'share', detail: String(err) }))
+  }
+  try {
+    await navigator.clipboard.writeText(url)
+    say('Link copied')
+  } catch (err) {
+    console.error(JSON.stringify({ stage: 'share-copy', detail: String(err) }))
+    form.ask({ id: 'link', title: 'Copy this link', about: text, ok: 'Done', extra: '', fields: [{ label: 'Link', value: url, kind: 'text', choices: [], hint: '' }] })
+  }
+}
+
 // Time to look at the server again: 'back' when the page is shown again, and 'again' every 15 seconds
 // while it's being used and isn't told of changes.
 let used = Date.now()
@@ -147,7 +179,9 @@ const ops = {
   leave: r => leave(r.path),
   bar(r) {
     bar.hidden = r.method === 'hide'
-    if (bar.hidden) box.value = ''
+    bar.className = r.method
+    box.value = ''
+    box.enterKeyHint = r.method === 'search' ? 'search' : 'done'
     box.placeholder = r.body
     box.setAttribute('aria-label', r.key)
   },
@@ -155,6 +189,8 @@ const ops = {
   form: r => form.ask(JSON.parse(r.body)),
   listen: r => live.to(r.path),
   news: r => say(r.body),
+  share: r => share(r.path, r.body),
+  open: r => window.open(r.path, '_blank', 'noopener'),
   // With no signal, `online` does it.
   soon: () => setTimeout(() => { if (navigator.onLine) tell(EVENT.look, 'back') }, 5_000),
   write: r => changes.add(r),
@@ -183,7 +219,7 @@ scrolling(document.getElementById('surface'), { scrolled: down => tell(EVENT.scr
 // Keeps the box above a phone's keyboard.
 visualViewport?.addEventListener('resize', () => { document.body.style.height = `${visualViewport.height}px`; scrollTo(0, 0) })
 
-const id = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+const id = () => crypto.randomUUID?.() ?? '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16))
 
 // Starts an app. `keys` are what its address holds, `ops` does what only this app asks for, and
 // `busy` says when a reload would lose something.
@@ -200,7 +236,7 @@ export function begin(settings) {
     signedOut: () => tellJson(EVENT.answer, { key: 'signed out', status: 401, body: '' }),
     changed: showStatus,
   })
-  installed(() => form.isOpen() || !!box.value || changes.count() > 0 || !!own.busy?.())
+  installed(() => form.isOpen() || (!!box.value && bar.className !== 'search') || changes.count() > 0 || !!own.busy?.())
   start({
     captureScroll: true,
     onOpen(surface) {
@@ -208,6 +244,7 @@ export function begin(settings) {
       // A start for ids made on this page, that no other page has.
       app.event(EVENT.app, JSON.stringify({ app: own.app, seed: id(), waiting: changes.count() }))
       app.event(EVENT.widths, widths())
+      app.event(EVENT.clock, clock())
       app.event(EVENT.place, placeInAddress())
       showStatus()
       changes.start()

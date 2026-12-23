@@ -65,3 +65,26 @@ test "who is signed in comes from the device, then the server" {
     let _ = p.hear(3, "{\"key\":\"who\",\"status\":200,\"body\":\"{\\\"email\\\":\\\"d@e.f\\\"}\"}")
     assert p.who == "d@e.f"
 }
+
+test "a card keeps the lines someone wrote, and wraps the long ones" {
+    let p = page_of(400.0)
+    let one: Row<u64> = p.card_row("Today", "Moo", "by Ana", [])
+    let three: Row<u64> = p.card_row("Today", "Moo\n\nBaa", "by Ana", [])
+    assert three.height() == one.height() + 2.0 * TEXT_LINE
+}
+
+test "times are on the reader's clock, on either side of a change" {
+    let p = page_of(400.0)
+    let _ = p.hear(16, "[{\"from\":0,\"offset\":-25200},{\"from\":1772960400,\"offset\":-21600}]")
+    assert p.local("2026-03-08T08:59:00Z") is .Some(a) && txt.day_and_time(a) == "Mar 8, 2026, 1:59 AM"
+    assert p.local("2026-03-08T09:01:00Z") is .Some(b) && txt.day_and_time(b) == "Mar 8, 2026, 3:01 AM"
+    assert p.local("yesterday") is .None
+}
+
+test "ids for a table of UUIDs are UUIDs, each its own" {
+    let p = page_of(400.0)
+    p.seed = "0b7c1c9e-8a55-4d0c-9d55-3f1f0f6d2a11"
+    let a = p.new_uuid()
+    let b = p.new_uuid()
+    assert a != b && (try std.Uuid.parse(a)).is_ok() && a.starts_with("0b7c1c9e-8a55-4d0c-9d55-")
+}
