@@ -147,26 +147,30 @@ priv fn item_for(id: str, fresh: str, name: str, key: str, person: str, by: str)
 /// The list recipes add to.
 pub const GROCERIES: str = "groceries"
 
-/// Puts a recipe's ingredients on Groceries, each joining what's already there of it. What the recipe
-/// had there before and nobody has checked off is replaced, so adding it again never doubles it.
-pub fn add_recipe(recipe: str, title: str, chosen: Vec<cookbook.Ingredient>, by: str) needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+/// Makes `needs` what a recipe has on Groceries, each joining what's already there of it. What it had
+/// before is replaced, so sending it again never doubles it, except for what's in the cart: that
+/// stays, and isn't asked for again.
+pub fn set_recipe_needs(recipe: str, title: str, needs: Vec<list.Need>, by: str) needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
     all_or_nothing("list-add-recipe", || {
         let _ = lock_list(GROCERIES)?
+        let in_cart = column("in-cart", """
+            SELECT i.key FROM list.parts p JOIN list.items i ON i.id = p.item_id
+            WHERE i.list_id = $$1 AND p.recipe_id = $$2 AND i.checked AND i.deleted_at IS NULL AND i.bought_trip IS NULL
+            """, [t(GROCERIES), t(recipe)])?
         let before = column("clear-recipe", """
             DELETE FROM list.parts p USING list.items i
             WHERE p.item_id = i.id AND p.recipe_id = $$1 AND NOT i.checked AND i.deleted_at IS NULL AND i.bought_trip IS NULL RETURNING i.id
             """, [t(recipe)])?
-        for i in chosen {
-            let name = i.to_buy()
-            let key = list.key(name)
-            if key.is_empty() { continue }
+        for n in needs {
+            let key = n.item_key()
+            if key.is_empty() || in_cart.contains(key) { continue }
             let part = fresh_id("list-add-recipe")?
-            let item = item_for(GROCERIES, part, name, key, "", by)?
-            let amount: Option<str> = if i.amount is .Some(a) { .Some("$a") } else { .None }
+            let item = item_for(GROCERIES, part, n.name, key, "", by)?
+            let amount: Option<str> = if n.amount is .Some(a) { .Some("$a") } else { .None }
             exec("add-recipe-part", """
                 INSERT INTO list.parts (id, item_id, source, added_by, recipe_id, recipe_title, amount, unit)
                 VALUES ($$1, $$2, 'recipe', $$3, $$4, $$5, $$6::text::float8, $$7)
-                """, [t(part), t(item), t(by), t(recipe), t(title), maybe(amount), maybe(i.unit)])?
+                """, [t(part), t(item), t(by), t(recipe), t(title), maybe(amount), maybe(n.unit)])?
         }
         // A row it had before and no longer needs goes, unless something else is on it.
         exec("drop-empty", """
@@ -176,14 +180,20 @@ pub fn add_recipe(recipe: str, title: str, chosen: Vec<cookbook.Ingredient>, by:
     })?
 }
 
-/// How many things on Groceries each recipe has there.
-pub fn recipes_on_groceries() -> Map<str, u64> needs { Db } fails { DbFailed } {
+/// What each recipe has on Groceries, in the cart or still to get.
+pub fn needs_on_groceries() -> Map<str, Vec<list.Need>> needs { Db } fails { DbFailed } {
     let found = Db.query("list-recipes", """
-        SELECT p.recipe_id, count(DISTINCT i.id) FROM list.parts p JOIN list.items i ON i.id = p.item_id
-        WHERE i.list_id = $$1 AND p.recipe_id IS NOT NULL AND i.deleted_at IS NULL AND i.bought_trip IS NULL GROUP BY p.recipe_id
+        SELECT p.recipe_id, i.name, p.amount, p.unit, i.checked::int FROM list.parts p JOIN list.items i ON i.id = p.item_id
+        WHERE i.list_id = $$1 AND p.recipe_id IS NOT NULL AND i.deleted_at IS NULL AND i.bought_trip IS NULL ORDER BY p.added_at, i.name, p.id
         """, [t(GROCERIES)])?
-    let out = Map.new<str, u64>()
-    for row in found.rows { out.insert(text_at(row, 0), number_at(row, 1)) }
+    let out = Map.new<str, Vec<list.Need>>()
+    for row in found.rows {
+        let recipe = text_at(row, 0)
+        let amount: Option<f64> = if row[2] is .Some(_) { .Some(real_at(row, 2)) } else { .None }
+        let all = out.lookup(recipe) ?? []
+        all.push(list.Need { name: text_at(row, 1), amount, unit: opt_at(row, 3), checked: number_at(row, 4) == 1 })
+        out.insert(recipe, all)
+    }
     out
 }
 

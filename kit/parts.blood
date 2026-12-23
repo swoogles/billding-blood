@@ -26,10 +26,12 @@ pub enum Row<Msg> {
     /// One of many to choose from. `after` follows the label however long that is, `detail` goes
     /// below, and `beside` is something else to do with it.
     Pick { label: str, after: str, detail: str, chosen: bool, msg: Msg, beside: Option<Button<Msg>> },
-    /// Something to check off. Make it with [[Page.check_row]], which fits the text.
-    Check { key: str, name: Vec<str>, detail: Vec<str>, checked: bool, msg: Msg, beside: Option<Button<Msg>>, accent: Option<u64> },
-    /// Something to read, `big` when it's to be read from across a room. Make it with [[Page.text_row]].
-    Text { lines: Vec<str>, big: bool },
+    /// Something to check off. Make it with [[Page.check_row]], which fits the text. `below` is where it's from.
+    /// With `option`, being on means it's wanted, not done with: make that with [[Page.option_row]].
+    Check { key: str, name: Vec<str>, detail: Vec<str>, checked: bool, msg: Msg, beside: Option<Button<Msg>>, accent: Option<u64>, below: Option<Button<Msg>>, option: bool },
+    /// Something to read, `big` when it's to be read from across a room. `detail` goes below.
+    /// Make it with [[Page.text_row]] or [[Page.noted_row]].
+    Text { lines: Vec<str>, big: bool, detail: Vec<str> },
     /// Something to read, in a box of its own. Make it with [[Page.card_row]], which fits the text.
     Card { head: Vec<str>, text: Vec<str>, foot: str, buttons: Vec<Button<Msg>> },
     /// Something said, with things to do about it.
@@ -43,11 +45,11 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
         .Heading(_) | .Counted { .. } => 40.0,
         .Note(_) | .Trouble(_) => TEXT_LINE,
         .Press(_) | .Line { .. } => 56.0,
-        .Check { name, detail, .. } => {
-            let below = (name.len() - 1).to_f32() * TEXT_LINE + detail.len().to_f32() * SMALL_LINE
-            if below > 0.0 { below + 50.0 } else { TAP }
+        .Check { name, detail, below, option, .. } => {
+            let more = (name.len() - 1).to_f32() * TEXT_LINE + detail.len().to_f32() * SMALL_LINE + if below is .Some(_) { BAR_TAP } else { 0.0 }
+            if more > 0.0 { more + 50.0 } else if option { TAP + 6.0 } else { TAP }
         },
-        .Text { lines, big } => lines.len().to_f32() * (if big { BIG_LINE } else { TEXT_LINE }) + 8.0,
+        .Text { lines, big, detail } => lines.len().to_f32() * (if big { BIG_LINE } else { TEXT_LINE }) + detail.len().to_f32() * SMALL_LINE + 8.0,
         .Pick { detail, .. } => if detail.is_empty() { 52.0 } else { 70.0 },
         .Card { head, text, .. } => card_inside(head.len(), text.len()) + 2.0 * CARD_PAD + 12.0,
     }
@@ -66,7 +68,12 @@ pub fn Page.card_row<Msg>(p: Page, head: str, text: str, foot: str, move buttons
 
 /// Text to read, as it was written.
 pub fn Page.text_row<Msg>(p: Page, text: str, big: bool) -> Row<Msg> {
-    .Text { lines: p.widths.as_written(text, if big { BIG_SIZE } else { TEXT_SIZE }, p.column()), big }
+    .Text { lines: p.widths.as_written(text, if big { BIG_SIZE } else { TEXT_SIZE }, p.column()), big, detail: [] }
+}
+
+/// Text to read, with small print below it.
+pub fn Page.noted_row<Msg>(p: Page, text: str, detail: str) -> Row<Msg> {
+    .Text { lines: p.widths.as_written(text, TEXT_SIZE, p.column()), big: false, detail: p.widths.wrapped(detail, SMALL_SIZE, p.column()) }
 }
 
 /// A row to pick, with nothing else to it.
@@ -76,14 +83,20 @@ pub fn pick<Msg>(label: str, move msg: Msg) -> Row<Msg> {
 
 /// Something to check off: its name and what's below it, however long, and what else to do with it.
 pub fn Page.check_row<Msg>(p: Page, name: str, detail: str, checked: bool, move msg: Msg, move beside: Option<Button<Msg>>) -> Row<Msg> {
-    p.grouped_check("", name, detail, checked, move msg, move beside, .None)
+    p.grouped_check("", name, detail, checked, move msg, move beside, .None, .None)
 }
 
-pub fn Page.grouped_check<Msg>(p: Page, key: str, name: str, detail: str, checked: bool, move msg: Msg, move beside: Option<Button<Msg>>, accent: Option<u64>) -> Row<Msg> {
+pub fn Page.grouped_check<Msg>(p: Page, key: str, name: str, detail: str, checked: bool, move msg: Msg, move beside: Option<Button<Msg>>, accent: Option<u64>, move below: Option<Button<Msg>>) -> Row<Msg> {
     let room = p.column() - p.beside_width(beside) - 44.0
     let lines = p.widths.wrapped(name, TEXT_SIZE, room)
     if lines.is_empty() { lines.push("") }
-    .Check { key: key.clone(), name: lines, detail: p.widths.wrapped(detail, SMALL_SIZE, room), checked, msg: move msg, beside: move beside, accent }
+    .Check { key: key.clone(), name: lines, detail: p.widths.wrapped(detail, SMALL_SIZE, room), checked, msg: move msg, beside: move beside, accent, below: move below, option: false }
+}
+
+/// Something to turn on or off, which stands out while it's on.
+pub fn Page.option_row<Msg: std.Clone>(p: Page, name: str, detail: str, on: bool, move msg: Msg, move beside: Option<Button<Msg>>) -> Row<Msg> {
+    let room = p.column() - p.beside_width(beside) - 44.0
+    .Check { key: "", name: p.widths.wrapped(name, TEXT_SIZE, room), detail: p.widths.wrapped(detail, SMALL_SIZE, room), checked: on, msg: move msg, beside: move beside, accent: .None, below: .None, option: true }
 }
 
 /// `text` as as many rows as it takes.
@@ -168,23 +181,31 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
                 if !detail.is_empty() { p.under(mut v, "detail", 13.0, p.widths.fitted(detail, SMALL_SIZE, false, room - 26.0), SMALL_LINE, look.small) }
             }
         },
-        .Check { name, detail, checked, msg, beside, accent, .. } => {
+        .Check { name, detail, checked, msg, beside, accent, below, option, .. } => {
             let side = p.beside_width(beside)
-            let style = if checked { look.done } else if accent is .Some(i) { look.accents.get(i) ?? look.item } else { look.item }
+            let gone = checked != option
+            let style = if option && checked { look.chosen_row } else if gone { look.done } else if accent is .Some(i) { look.accents.get(i) ?? look.item } else { look.item }
             v.col("check", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 v.row("first", ui.Box { w: .Fill, h: px(TAP), align: .Center }) { mut v =>
                     v.button_box("open", "${if checked { "✓" } else { "○" }}  ${name[0]}", px(room - side), px(TAP), style, msg.clone())
                     v.describe_switch(checked)
                     if beside is .Some(b) { p.button(mut v, look, b, side, TAP) }
                 }
-                for i in 1..name.len() { p.under(mut v, "name-$i", 32.0, name[i], TEXT_LINE, if checked { look.soft } else { look.body }) }
+                for i in 1..name.len() { p.under(mut v, "name-$i", 32.0, name[i], TEXT_LINE, if gone { look.soft } else { look.body }) }
                 for i in 0..detail.len() { p.under(mut v, "detail-$i", 32.0, detail[i], SMALL_LINE, look.small) }
+                if below is .Some(b) {
+                    v.row("below", ui.Box { w: .Fill, h: px(BAR_TAP) }) { mut v =>
+                        v.text_box("in", "", px(14.0), px(BAR_TAP), look.small)
+                        p.button(mut v, look, b, std.num.min(p.button_width(b.label), room - 14.0), BAR_TAP)
+                    }
+                }
             }
         },
-        .Text { lines, big } => {
+        .Text { lines, big, detail } => {
             let tall: f32 = if big { BIG_LINE } else { TEXT_LINE }
             v.col("text", ui.Box { w: px(room), h: .Fill }) { mut v =>
                 for i in 0..lines.len() { v.text_box("$i", lines[i], px(room), px(tall), if big { look.big } else { look.body }) }
+                for i in 0..detail.len() { v.text_box("detail-$i", detail[i], px(room), px(SMALL_LINE), look.small) }
             }
         },
         .Card { head, text, foot, buttons } => {

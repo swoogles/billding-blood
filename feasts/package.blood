@@ -1,6 +1,6 @@
 /// Family Feasts: the family's recipes, and what the server and browser send each other.
 Package {
     name: "feasts"
-    deps: [Dep { name: "txt" }, Dep { name: "cookbook" }]
+    deps: [Dep { name: "txt" }, Dep { name: "cookbook" }, Dep { name: "list" }]
     caps: []
 }

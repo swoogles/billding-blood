@@ -1,6 +1,6 @@
 namespace client
 
-priv const SOUP: str = "{\"recipes\":[{\"id\":\"soup\",\"title\":\"Leek soup\",\"servings\":4,\"ingredients\":[{\"id\":\"i1\",\"name\":\"leeks\",\"amount\":2,\"onList\":true},{\"id\":\"i2\",\"name\":\"salt\",\"onList\":false}],\"steps\":[{\"id\":\"s1\",\"text\":\"Chop.\",\"uses\":[\"i1\"]},{\"id\":\"s2\",\"text\":\"Simmer.\"}],\"tags\":[\"dinner\"],\"createdBy\":\"Ana\"}],\"lists\":\"https://lists.example/\"}"
+priv const SOUP: str = "{\"recipes\":[{\"id\":\"soup\",\"title\":\"Leek soup\",\"servings\":4,\"ingredients\":[{\"id\":\"i1\",\"name\":\"leeks\",\"amount\":2,\"onList\":true},{\"id\":\"i2\",\"name\":\"salt\",\"onList\":false}],\"steps\":[{\"id\":\"s1\",\"text\":\"Chop.\",\"uses\":[\"i1\"]},{\"id\":\"s2\",\"text\":\"Simmer.\"}],\"tags\":[\"dinner\"],\"createdBy\":\"Ana\"}]}"
 
 /// An app opened at `place`, with every character 8 px wide.
 priv fn opened_at(app: str, place: str) -> Model {
@@ -37,15 +37,37 @@ test "a link to a recipe opens it, from the device when there's no signal" {
     assert m.feast_screen() == "recipe" && m.page.trouble.is_empty()
 }
 
-test "what's usually bought is picked already, and adding it shows at once" {
+test "what's usually bought is on already, and one trip's changes leave the recipe alone" {
     let m = opened_at("feasts", "{\"screen\":\"recipe\",\"recipe\":\"soup\",\"tag\":\"\"}")
     recalled(mut m, "recipes", SOUP)
     looked_up(mut m, 200, SOUP)
+    assert was_asked(m, "/api/groceries/live")
     update_feasts(mut m, .Choose)
-    assert m.feasts.chosen == ["i1"]
+    assert m.feast_screen() == "buy" && m.feasts.picks[0].on && !m.feasts.picks[1].on && reads(m, "Usually at home")
     update_feasts(mut m, .Tick(1))
+    update_feasts(mut m, .Tweak(0))
+    let _ = happened(mut m, 11, "{\"id\":\"tweak\",\"extra\":false,\"values\":[\"1 leek\"]}")
+    let _ = happened(mut m, 10, "crusty bread")
+    assert reads(m, "The recipe says 2 leeks") && reads(m, "Just for this trip")
     update_feasts(mut m, .AddThem)
-    assert reads(m, "On Groceries · 2 items") && was_asked(m, "/api/recipes/soup/groceries") && m.page.is_ahead()
+    assert was_asked(m, "/api/recipes/soup/groceries") && m.page.is_ahead() && m.feast_screen() == "recipe"
+    assert reads(m, "On Groceries · 3 items") && reads(m, "2 leeks · On Groceries as 1 leek") && reads(m, "Also for this trip") && reads(m, "crusty bread")
+}
+
+test "what happens on Groceries shows here, without undoing what's being decided" {
+    let m = opened_at("feasts", "{\"screen\":\"buy\",\"recipe\":\"soup\",\"tag\":\"\"}")
+    recalled(mut m, "recipes", SOUP)
+    let on = SOUP.replace("\"createdBy\"", "\"trip\":[{\"name\":\"Leeks\",\"amount\":2},{\"name\":\"bread\"}],\"createdBy\"")
+    looked_up(mut m, 200, on)
+    assert m.feasts.picks.len() == 3 && m.feasts.picks[2].on
+    update_feasts(mut m, .Tick(2))
+    let _ = happened(mut m, 13, "")
+    looked_up(mut m, 200, on.replace("\"amount\":2}", "\"amount\":2,\"checked\":true}"))
+    assert reads(m, "In the cart") && !m.feasts.picks[2].on && feasts.wanted(m.feasts.picks).is_empty()
+    update_feasts(mut m, .AddThem)
+    assert was_asked(m, "\\\"needs\\\":[]") && reads(m, "On Groceries · 1 item, 1 in the cart")
+    update_feasts(mut m, .Lists)
+    assert was_asked(m, "\"op\":\"visit\"") && was_asked(m, "/?list=groceries")
 }
 
 test "cooking goes a step at a time, keeps the screen on, and remembers its place" {

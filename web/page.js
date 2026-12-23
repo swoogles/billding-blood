@@ -17,7 +17,7 @@ import { scrolling } from './touch.js'
 // Numbered as in kit/page.blood.
 const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16, now: 17 }
 
-let app, send, own, saved, changes
+let app, send, own, saved, changes, bridge
 
 export function tell(kind, text) {
   if (!app) return
@@ -238,6 +238,13 @@ const ops = {
     if (url && /^https?:$/.test(url.protocol)) window.open(url, '_blank', 'noopener')
     else console.error(JSON.stringify({ stage: 'open', detail: r.path.slice(0, 200) }))
   },
+  // To another of these apps. A change on its way gets a moment to arrive, so it's there to see.
+  async visit(r) {
+    for (let i = 0; i < 20 && navigator.onLine && changes.count(); i++) await new Promise(done => setTimeout(done, 100))
+    const to = bridge.address(r.key, r.path)
+    if (to) location.assign(to)
+    else say("You haven't been let into that app.")
+  },
   awake: r => awake(r.method === 'on'),
   look: r => showPhotos(JSON.parse(r.body)),
   // With no signal, `online` does it.
@@ -303,9 +310,9 @@ export function begin(settings) {
   }, mode => {
     if (app) tell(19, mode)
   })
-  const fromAnotherApp = appBar(own.app, saved, leave, homeScreen(name, '/icon.svg'), { display: preferences })
+  bridge = appBar(own.app, saved, leave, homeScreen(name, '/icon.svg'), { display: preferences })
   const left = sessionStorage.getItem(LEFT)
-  if (left && !location.search && fromAnotherApp()) history.replaceState(null, '', left)
+  if (left && !location.search && bridge.fromAnotherApp()) history.replaceState(null, '', left)
   keepPlace()
   start({
     captureScroll: true,

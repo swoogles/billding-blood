@@ -18,13 +18,13 @@ priv fn names(v: View) -> str {
     std.text.join(out, " / ")
 }
 
-test "a row adds up its parts and says which recipes and people they're from" {
+test "a row adds up its parts and says which people and recipes they're from" {
     let lasagna = Amount { item: "Flour", typed: false, added_by: "me@x.y", recipe: .Some(RecipeRef { id: "r", title: "Lasagna" }), part: Part.parse("1 cup") }
     let amounts: Vec<Amount> = [amount("Flour", "2 cups", "ana.b@x.y"), lasagna]
     let v = draw(Summary { id: "l", name: "L" }, [item("Flour", "Pantry")], amounts, "ME@x.y", .None, Shop {})
     let r = v.sections[0].rows[0]
-    assert r.detail == "3 cups · Feasts: Lasagna · Ana"
-    assert r.recipes.len() == 1 && r.sources.len() == 1 && !r.askAisle
+    assert r.detail == "3 cups · Ana"
+    assert r.recipes.len() == 1 && r.sources == ["Lasagna"] && !r.askAisle
 }
 
 test "on a trip, aisles are headings and only unknown ones are asked for" {

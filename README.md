@@ -107,6 +107,20 @@ the migrations in `../billding-software`.
 `list/scala_tests.blood` holds what the Scala code answered for 402 inputs. Items merge by the key
 both versions work out, so a change to those rules must be made in both.
 
+## Lists and Feasts
+
+They work together without either keeping a copy of the other's facts, so there's nothing to sync and no loop:
+
+- A recipe and what it usually needs (`onList`) belong to Feasts. What to buy now belongs to Lists, in `list.items` and `list.parts`.
+- Feasts uses Lists, never the other way: `list/groceries.blood` and the groceries functions in `server/list_store.blood` are all it may ask for.
+  A recipe's `trip` is read from Groceries with every answer, and never stored.
+- Lists knows a recipe's id and title, and the address in Feasts that decides what it needs. An item for a recipe links there.
+- Deciding what to buy (`feasts/buying.blood`) changes one trip and never the recipe. What's in the cart stays whatever is decided, and
+  once a trip is put away the recipe starts from its usual needs again.
+- A Feasts page showing a recipe listens to Groceries, so what's checked off or removed in either version of Lists shows there.
+
+`Page.visit(app, path)` goes from any app to a place in another. The bar's own list of apps says where that is, and whether they may.
+
 ## Live updates
 
 A page with a list open hears about changes over `/api/lists/{id}/live`. Any app can do the same with `server/live.blood`
@@ -163,7 +177,7 @@ in its environment.
 
 ## Not done
 
-- In Feasts: reading a recipe from a link or photo, deleting a recipe, taking one's items off Groceries, and choosing which ingredients a step uses.
+- In Feasts: reading a recipe from a link or photo, deleting a recipe, and choosing which ingredients a step uses.
 - In School: reading a new month's menu, which the Scala app does; it shows here once it has.
 - In Lists: the "someone's shopping" notification, adding from Siri,
   and where stores are.

@@ -1,0 +1,77 @@
+/// Deciding what to buy for a recipe this time. A recipe says what it usually needs, and Groceries
+/// (in Lists) has what's needed now. Neither is a copy of the other, so changing one never changes the other.
+namespace feasts
+
+/// One line to decide on. `ingredient` is "" for something the recipe doesn't have, and `usual` is
+/// what the recipe says to buy.
+pub struct Pick {
+    pub ingredient: str = "",
+    pub usual: str = "",
+    /// Whether it's usually bought.
+    pub often: bool = false,
+    pub need: list.Need,
+    pub on: bool,
+}
+
+/// What an ingredient puts on Groceries.
+pub fn need_of(i: cookbook.Ingredient) -> list.Need { list.Need { name: i.to_buy(), amount: i.amount, unit: i.unit.clone() } }
+
+/// Every line to decide on: as things are on Groceries, or as usual when nothing is there for it.
+pub fn Recipe.picks(r: Recipe) -> Vec<Pick> {
+    let left = r.trip.clone()
+    let out: Vec<Pick> = []
+    for i in r.buyable() {
+        let need = need_of(i)
+        let pick = Pick { ingredient: i.id.clone(), usual: need.text(), often: i.onList, need: need.clone(), on: r.trip.is_empty() && i.onList }
+        for at in 0..left.len() {
+            if left[at].item_key() != need.item_key() { continue }
+            // Called what the recipe calls it, whatever the row it joined is called.
+            pick.need = list.Need { name: need.name.clone(), ..left[at].clone() }
+            pick.on = true
+            let _ = try left.remove(at)
+            break
+        }
+        out.push(pick)
+    }
+    for n in left { out.push(Pick { need: n.clone(), on: true }) }
+    out
+}
+
+/// How it stands with Groceries, for the recipe's own page.
+pub fn Pick.state(p: Pick) -> str {
+    if p.need.checked { "In the cart" }
+    else if p.on && !p.usual.is_empty() && p.need.text() != p.usual { "On Groceries as ${p.need.text()}" }
+    else if p.on { "On Groceries" }
+    else if p.often { "Not this time" }
+    else { "" }
+}
+
+/// What to say below it while deciding.
+pub fn Pick.about(p: Pick) -> str {
+    if p.usual.is_empty() { "Just for this trip" }
+    else if p.need.text() != p.usual { "The recipe says ${p.usual}" }
+    else if !p.on && !p.often { "Usually at home" }
+    else { "" }
+}
+
+/// What's been picked that isn't in the cart yet.
+pub fn wanted(picks: Vec<Pick>) -> Vec<list.Need> {
+    let out: Vec<list.Need> = []
+    for p in picks { if p.on && !p.need.checked { out.push(p.need.clone()) } }
+    out
+}
+
+/// Marks what got into the cart while someone was deciding, keeping what they've decided.
+pub fn note_cart(mut picks: Vec<Pick>, trip: Vec<list.Need>) {
+    for i in 0..picks.len() {
+        let key = picks[i].need.item_key()
+        picks[i].need.checked = trip.any(|n: list.Need| -> bool { n.checked && n.item_key() == key })
+    }
+}
+
+/// How many things are on Groceries for it, and how many of those are in the cart.
+pub fn Recipe.on_groceries(r: Recipe) -> str {
+    let cart = r.trip.filter(|n: list.Need| -> bool { n.checked }).len()
+    let all = txt.counted(r.trip.len(), "item")
+    if cart == 0 { all } else { "$all, $cart in the cart" }
+}

@@ -1,0 +1,23 @@
+/// What another app may ask of Groceries. Lists knows a recipe only by its id and title: what it's
+/// made of, and what it usually needs, stay with the app it came from.
+namespace list
+
+/// One thing a recipe has on Groceries, or wants there. It's `checked` once it's in the cart.
+@derive(std.Json)
+pub struct Need {
+    pub name: str,
+    pub amount: Option<f64> = .None,
+    pub unit: Option<str> = .None,
+    pub checked: bool = false,
+}
+
+/// "1½ cups broth"
+pub fn Need.text(n: Need) -> str { cookbook.Ingredient { id: "", name: n.name.clone(), amount: n.amount, unit: n.unit.clone() }.text() }
+
+pub fn Need.item_key(n: Need) -> str { key(n.name) }
+
+/// What someone typed, or nothing if there's nothing in it to buy.
+pub fn Need.read(text: str) -> Option<Need> {
+    let e = parse(text)
+    if e.key.is_empty() { .None } else { .Some(Need { name: e.name.clone(), amount: e.amount, unit: e.unit.clone() }) }
+}

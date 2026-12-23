@@ -13,11 +13,11 @@ pub enum FeastMsg {
     Edit,
     Share,
     Source,
-    /// Picking what to buy, and putting it on Groceries.
+    /// Deciding what to buy this time, line by line, and putting it on Groceries.
     Choose,
     Tick(u64),
+    Tweak(u64),
     AddThem,
-    NeverMind,
     Lists,
     Cook,
     Back,
@@ -26,7 +26,7 @@ pub enum FeastMsg {
     Done,
 }
 
-/// `screen` is "" for all the recipes, or tags, recipe or cook (of `recipe`).
+/// `screen` is "" for all the recipes, or tags, or recipe, buy or cook (of `recipe`). Lists links to buy.
 @derive(std.Json, Eq)
 pub struct FeastPlace {
     pub screen: str = "",
@@ -46,9 +46,13 @@ pub struct Feasts {
     pub view: feasts.View = feasts.View {},
     /// The recipes on screen that can be opened, in order.
     pub shown: Vec<str> = [],
-    /// Whether what to buy is being picked, and the ingredients that are.
-    pub choosing: bool = false,
-    pub chosen: Vec<str> = [],
+    /// What to buy for `picking`, a recipe, as decided so far; whether any of that was decided here; and the line being changed.
+    pub picking: str = "",
+    pub picks: Vec<feasts.Pick> = [],
+    pub decided: bool = false,
+    pub tweaking: u64 = 0,
+    /// Whether the page is hearing about changes to Groceries.
+    pub hearing: bool = false,
     /// What's being cooked, latest first. Kept on this device.
     pub cooking: Vec<Cooking> = [],
     /// The recipe whose form is open, "" for a new one, and what was typed in it.
@@ -62,7 +66,7 @@ pub fn Model.recipe(m: Model) -> Option<feasts.Recipe> { m.feasts.view.find(m.fe
 /// Goes to a screen. `push` adds a step for the back button.
 priv fn Model.feast_go(mut m: Model, push: bool, move place: FeastPlace) {
     m.page.trouble = ""
-    m.feasts.choosing = false
+    m.feasts.picking = ""
     let body = std.json.encode(place)
     m.feasts.place = move place
     m.page.put_in_address(push, body)
@@ -76,6 +80,18 @@ priv fn Model.take_recipes(mut m: Model, body: str) {
     m.feasts.view = v.clone()
     m.page.stage = .Ready
     m.keep_recipes()
+    // What changed on Groceries shows, but doesn't undo what's been decided here.
+    if !m.feasts.decided { m.feasts.picking = "" }
+    else if m.recipe() is .Some(r) { feasts.note_cart(mut m.feasts.picks, r.trip) }
+}
+
+/// Starts deciding what to buy for the recipe on screen, from how things are.
+pub fn Model.start_picking(mut m: Model) {
+    let .Some(r) = m.recipe() else { return }
+    if m.feasts.picking == r.id { return }
+    m.feasts.picking = r.id.clone()
+    m.feasts.picks = r.picks()
+    m.feasts.decided = false
 }
 
 priv fn Model.keep_recipes(mut m: Model) {
@@ -113,7 +129,7 @@ pub fn feasts_heard(mut m: Model, e: kit.Event) -> bool {
             // A link to a recipe names only the recipe.
             if !place.recipe.is_empty() && place.screen.is_empty() { place.screen = "recipe" }
             m.page.trouble = ""
-            m.feasts.choosing = false
+            m.feasts.picking = ""
             m.feasts.place = move place
             if m.page.stage == .Loading {
                 for key in ["cooking", "recipes"] { m.page.recall(key) }
@@ -139,7 +155,12 @@ pub fn feasts_heard(mut m: Model, e: kit.Event) -> bool {
             else if key == "ArrowLeft" || key == "SwipeRight" { update_feasts(mut m, .Back) }
             return true
         },
-        .Added(_) | .NewsOver | .Changed => return true,
+        .Added(text) => {
+            if m.feast_screen() != "buy" { return true }
+            for piece in list.split(text) { if list.Need.read(piece) is .Some(need) { m.feasts.picks.push(feasts.Pick { need, on: true }); m.feasts.decided = true } }
+        },
+        .Changed => m.page.look_again("/api/recipes"),
+        .NewsOver => return true,
         _ => return false,
     }
     m.lay_out_feasts()
@@ -176,6 +197,12 @@ priv fn Model.show_recipe_form(mut m: Model, about: str) {
 
 /// Saves what was typed in the form, or shows it again and says what's wrong.
 priv fn Model.recipe_filled(mut m: Model, f: kit.Filled) {
+    let at = m.feasts.tweaking
+    if f.id == "tweak" && at < m.feasts.picks.len() && list.Need.read(f.values.get(0) ?? "") is .Some(need) {
+        m.feasts.picks[at].need = need
+        m.feasts.picks[at].on = true
+        m.feasts.decided = true
+    }
     if f.id != "recipe" || f.values.len() < 7 { return }
     m.feasts.typed = f.values.clone()
     let seed = m.page.new_id()
@@ -215,7 +242,7 @@ pub fn update_feasts(mut m: Model, msg: FeastMsg) {
             return
         },
         .Leave => { m.feast_go(true, FeastPlace { screen: "recipe", recipe: here }); return },
-        .Lists => { let to = m.feasts.view.lists.clone(); if !to.is_empty() { m.page.open(to) }; return },
+        .Lists => { m.page.visit("list", "/?list=${list.GROCERIES}"); return },
         _ => {},
     }
     if msg is .NewRecipe {
@@ -236,22 +263,30 @@ pub fn update_feasts(mut m: Model, msg: FeastMsg) {
         },
         .Share => m.page.share("/recipes/${r.id}", r.title),
         .Source => { if r.sourceUrl is .Some(link) { m.page.open(link) } },
-        .Choose => { m.feasts.choosing = true; m.feasts.chosen = r.usual() },
-        .NeverMind => m.feasts.choosing = false,
+        .Choose => { m.feast_go(true, FeastPlace { screen: "buy", recipe: here }); return },
         .Tick(i) => {
-            let all = r.buyable()
-            if i >= all.len() { return }
-            let id = all[i].id.clone()
-            if m.feasts.chosen.contains(id) { m.feasts.chosen = m.feasts.chosen.filter(|x: str| -> bool { x != id }) } else { m.feasts.chosen.push(id) }
+            if i >= m.feasts.picks.len() { return }
+            m.feasts.picks[i].on = !m.feasts.picks[i].on
+            m.feasts.decided = true
+        },
+        .Tweak(i) => {
+            if i >= m.feasts.picks.len() { return }
+            m.feasts.tweaking = i
+            let p = m.feasts.picks[i].clone()
+            let about = if p.usual.is_empty() { "" } else { "Only for this trip. The recipe keeps saying ${p.usual}." }
+            m.page.show_form(kit.Form { id: "tweak", title: "What to buy", ok: "Save", about, fields: [kit.Field { label: "This time", value: p.need.text() }] })
         },
         .AddThem => {
-            if m.feasts.chosen.is_empty() { return }
-            m.feasts.choosing = false
-            let body = std.json.encode(feasts.AddGroceries { ingredients: m.feasts.chosen.clone() })
-            m.feasts.view.put_here(feasts.Recipe { groceries: m.feasts.chosen.len(), ..r })
+            let needs = feasts.wanted(m.feasts.picks)
+            let trip = r.trip.filter(|n: list.Need| -> bool { n.checked })
+            for n in needs { trip.push(n.clone()) }
+            m.feasts.view.put_here(feasts.Recipe { trip, ..r })
             m.keep_recipes()
             let path = "/api/recipes/$here/groceries"
-            m.page.write("groceries", "POST", path, body, "")
+            m.page.write("groceries", "POST", path, std.json.encode(feasts.AddGroceries { needs: .Some(needs) }), "")
+            // Going back from here is to where they came from, such as Lists.
+            m.feast_go(false, FeastPlace { screen: "recipe", recipe: here })
+            return
         },
         .Cook => {
             m.feast_go(true, FeastPlace { screen: "cook", recipe: here })

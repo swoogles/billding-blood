@@ -39,3 +39,15 @@ test "ingredients that are still there keep their ids and choices" {
 }
 
 test "tags are lowercase and each once" { assert read_tags("Dinner, slow  cooker,,dinner") == ["dinner", "slow cooker"] }
+
+test "what's bought starts as usual, then as it is on Groceries" {
+    let r = Recipe { id: "r", title: "Stew", ingredients: [
+        cookbook.Ingredient { id: "c", name: "chicken", amount: .Some(1.0), unit: .Some("lb") }, thing("k", "carrots"), cookbook.Ingredient { id: "s", name: "salt", onList: false },
+    ] }
+    assert wanted(r.picks()).len() == 2 && r.picks()[0].state() == "On Groceries"
+    r.trip = [list.Need { name: "Carrot", amount: .Some(3.0) }, list.Need { name: "bread", checked: true }]
+    let picks = r.picks()
+    assert picks.len() == 4 && picks[0].state() == "Not this time" && picks[1].state() == "On Groceries as 3 carrots" && picks[2].state().is_empty()
+    assert picks[3].state() == "In the cart" && wanted(picks).len() == 1 && r.on_groceries() == "2 items, 1 in the cart"
+    assert r.ingredients[0].onList
+}

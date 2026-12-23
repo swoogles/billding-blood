@@ -98,9 +98,16 @@ export function appBar(here, saved, leave, home, { display, drew = () => {} } = 
   if (navigator.onLine) ask()
   else if (!menu) drew(null)
 
+  // Where `path` is in another app they may open, or null when there's no such app for them.
+  function address(name, path) {
+    const app = menu?.apps.find(a => a.name === name)
+    if (!app) return null
+    return menu.who && navigator.onLine ? `${app.url}auth/signin?return=${encodeURIComponent(path)}` : new URL(path, app.url).href
+  }
   // Whether they came here from another of these apps.
-  return () => {
+  function fromAnotherApp() {
     const from = URL.canParse(document.referrer) ? new URL(document.referrer).origin : ''
     return from !== location.origin && !!menu?.apps.some(a => new URL(a.url).origin === from)
   }
+  return { address, fromAnotherApp }
 }

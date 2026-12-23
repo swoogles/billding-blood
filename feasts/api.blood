@@ -13,7 +13,7 @@ pub struct Step {
     pub uses: Vec<str> = [],
 }
 
-/// `groceries` is how many things on Groceries are there for it. Only the server sets that, and the two emails.
+/// `trip` is what Groceries has for it now. That's read from Lists every time and never kept here. Only the server sets it, and the two emails.
 @derive(std.Json)
 pub struct Recipe {
     pub id: str,
@@ -26,19 +26,22 @@ pub struct Recipe {
     pub tags: Vec<str> = [],
     pub createdBy: str = "",
     pub updatedBy: str = "",
-    pub groceries: u64 = 0,
+    pub trip: Vec<list.Need> = [],
 }
 
-/// Every recipe, newest first, and where Lists is.
+/// Every recipe, newest first.
 @derive(std.Json)
 pub struct View {
     pub recipes: Vec<Recipe> = [],
-    pub lists: str = "",
 }
 
-/// The ingredients, by id, to put on Groceries.
+/// What to have on Groceries for a recipe, in place of what it has there that isn't in the cart yet.
+/// `ingredients`, by id, is how pages asked before `needs`, and may still be waiting on a device.
 @derive(std.Json)
-pub struct AddGroceries { pub ingredients: Vec<str> }
+pub struct AddGroceries {
+    pub needs: Option<Vec<list.Need>> = .None,
+    pub ingredients: Vec<str> = [],
+}
 
 pub fn View.find(v: View, id: str) -> Option<Recipe> {
     for r in v.recipes { if r.id == id { return .Some(r.clone()) } }
@@ -55,13 +58,6 @@ pub fn View.put_here(mut v: View, r: Recipe) {
 
 /// The ingredients that can go on a list.
 pub fn Recipe.buyable(r: Recipe) -> Vec<cookbook.Ingredient> { r.ingredients.filter(|i: cookbook.Ingredient| -> bool { !i.to_buy().is_empty() }) }
-
-/// The ids of what's usually bought for it.
-pub fn Recipe.usual(r: Recipe) -> Vec<str> {
-    let out: Vec<str> = []
-    for i in r.buyable() { if i.onList { out.push(i.id.clone()) } }
-    out
-}
 
 /// What has to be bought comes first, otherwise in the recipe's order.
 pub fn groceries_first(all: Vec<cookbook.Ingredient>) -> Vec<cookbook.Ingredient> {

@@ -7,12 +7,16 @@ priv fn button(key: str, label: str, msg: ListMsg, kind: kit.Kind) -> kit.Button
 
 /// `who` is who it's for, when its heading doesn't say.
 priv fn item_row(m: Model, r: list.Row, section: u64, item: u64, who: str) -> kit.Row<Msg> {
-    let detail = txt.dotted([who.clone(), r.detail.clone(), r.note.clone()])
+    // What's in the cart is done with, so only what's still to get leads to its recipe.
+    let more = if r.recipes.len() > 1 { " and ${r.recipes.len() - 1} more" } else { "" }
+    let source = if r.recipes.is_empty() { "" } else { "For ${r.recipes[0].title}$more" }
+    let below: Option<kit.Button<Msg>> = if r.checked || r.recipes.is_empty() { .None } else { .Some(button("recipe", "$source ›", .Recipe { section, item }, .Quiet)) }
+    let detail = txt.dotted([who.clone(), r.detail.clone(), if r.checked { source } else { "" }, r.note.clone()])
     let action = if list.is_store_like(m.lists.view.list.kind) {
         button("move", "Move", .Move { section, item }, .Quiet)
     } else { button("edit", "Edit", .Edit { section, item }, .Quiet) }
     let accent: Option<u64> = if list.is_store_like(m.lists.view.list.kind) { section_accent(r.section) } else { .None }
-    m.page.grouped_check(r.id, r.name, detail, r.checked, .Lists(.Toggle { section, item }), .Some(action), accent)
+    m.page.grouped_check(r.id, r.name, detail, r.checked, .Lists(.Toggle { section, item }), .Some(action), accent, below)
 }
 
 priv fn section_accent(name: str) -> Option<u64> {
