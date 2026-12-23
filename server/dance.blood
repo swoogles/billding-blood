@@ -11,9 +11,11 @@ const DANCE_SONG: u32 = 705
 const DANCE_CUES: u32 = 706
 const DANCE_SONG_PART: u32 = 707
 const DANCE_SONG_DONE: u32 = 708
+const DANCE_STAGE: u32 = 709
 
 pub fn dance_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/dance", DANCE_VIEW)?
+    work(mut b, .Get, "/api/dance/stage/{piece}", DANCE_STAGE)?
     work(mut b, .Post, "/api/dance/changes", DANCE_CHANGE)?
     work(mut b, .Put, "/api/dance/todos/{id}", DANCE_POST)?
     work(mut b, .Delete, "/api/dance/todos/{id}", DANCE_UNPOST)?
@@ -33,6 +35,11 @@ pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> 
         all_or_nothing("dance-change", || { change_prefs(me, c)? })?
     }
     let leads = leads_of(config, who, me)?
+    if route == DANCE_STAGE {
+        let piece = req.param(0) ?? ""
+        if dance.piece(piece).is_none() { fail Refusal { status: 404, why: "Unknown piece." } }
+        return http.Response.json(200, stage_sheet(piece, leads.contains(piece))?).with_header("Cache-Control", "private, no-store")
+    }
     if route == DANCE_POST { post_todo(req.param(0) ?? "", sent<dance.Wording>(req)?, leads, me)? }
     else if route == DANCE_UNPOST {
         let id = req.param(0) ?? ""

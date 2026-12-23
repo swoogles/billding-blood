@@ -1,0 +1,25 @@
+namespace billding
+
+/// Read all three Scala documents in one database snapshot. Fetch on demand:
+/// the regular dance view must stay small even for pieces with large uploads.
+fn stage_sheet(piece: str, can_edit: bool) -> dance.StageSheet needs { Db, std.sys.Stdio } fails { DbFailed } {
+    let result = Db.query("dance-stage", """
+        SELECT b.body::text, c.body::text, p.body::text
+        FROM (SELECT $$1::text AS piece) requested
+        LEFT JOIN dance.stage_blocking b USING (piece)
+        LEFT JOIN dance.cue_sheets c USING (piece)
+        LEFT JOIN dance.stage_plans p USING (piece)
+        """, [t(piece)])?
+    let .Some(row) = result.rows.get_view(0) else { fail DbFailed {} }
+    let out = dance.StageSheet { piece: piece.clone(), canEdit: can_edit }
+    if opt_at(row, 0) is .Some(raw) {
+        let b = std.json.decode<dance.Blocking>(raw) catch { std.json.Bad { .. } => fail DbFailed {} }
+        let sheet = if opt_at(row, 1) is .Some(cues) { sheet_in(cues)? } else { dance.first_sheet(piece) }
+        out.plan = b.plan(sheet)
+        out.blocking = .Some(b)
+    }
+    if out.plan.is_none() && opt_at(row, 2) is .Some(raw) {
+        out.plan = .Some(std.json.decode<dance.StagePlan>(raw) catch { std.json.Bad { .. } => fail DbFailed {} })
+    }
+    out
+}

@@ -20,6 +20,8 @@ const blocking = { stage, teams, names: { 7: 'Sky' }, sections: {
   last: { spots, counts: 8 }
 } }
 
+module.exports = { upload, sheet, blocking }
+
 async function reference() {
   const local = ['-h', '127.0.0.1', '-p', '5432', db]
   execFileSync('createdb', local)
@@ -85,4 +87,4 @@ async function reference() {
     execFileSync('dropdb', ['--force', ...local])
   }
 }
-reference().catch(e => { console.error(e); process.exitCode = 1 })
+if (require.main === module) reference().catch(e => { console.error(e); process.exitCode = 1 })
