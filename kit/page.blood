@@ -1,0 +1,288 @@
+/// The page around an app, and what passes between them. The module can't reach the network, the
+/// address bar or the device's storage itself: it queues requests, and web/page.js carries them out
+/// and says what happened.
+namespace kit
+
+priv const MARGIN: f32 = 16.0
+priv const WIDEST: f32 = 720.0
+
+/// Something for the page to do. `op` is:
+/// - fetch, or write (a change the page keeps until the server has it): both come back as an [[Answer]]
+/// - url (put `body` in the address), or leave (go to another page of this site)
+/// - keep and recall: something kept on the device by `key`
+/// - form (show the [[Form]] in `body`), bar (the box for adding things), typed (put `body` in that box)
+/// - listen (hear about changes at `path`), news (say `body` for a few seconds), soon (say to look again shortly)
+/// - anything else, which the app's own script in web/apps carries out
+@derive(std.Json)
+pub struct Request {
+    pub op: str,
+    pub key: str = "",
+    pub method: str = "",
+    pub path: str = "",
+    pub body: str = "",
+    /// How many times to try when the server can't be reached. More than one only if doing it twice is harmless.
+    pub tries: u64 = 1,
+    /// What to put back in the box if it's turned down.
+    pub again: str = "",
+}
+
+/// How a fetch went. `status` is 0 when the server couldn't be reached. For something recalled, 404
+/// means it isn't on this device.
+@derive(std.Json)
+pub struct Answer {
+    pub key: str,
+    pub status: u64,
+    pub body: str,
+}
+
+pub fn Answer.is_good(a: Answer) -> bool { a.status >= 200 && a.status < 300 }
+
+/// What went wrong, for a person.
+pub fn Answer.why(a: Answer) -> str {
+    if a.status == 0 { "Couldn't reach the server. Try again." }
+    else if a.body.is_empty() || a.body.len() > 200 { "That didn't work (${a.status})." }
+    else { a.body.clone() }
+}
+
+/// A form for the page to show. It answers with [[Filled]].
+@derive(std.Json)
+pub struct Form {
+    pub id: str,
+    pub title: str,
+    pub fields: Vec<Field>,
+    pub ok: str,
+    pub about: str = "",
+    /// Another thing to do instead, if any.
+    pub extra: str = "",
+}
+
+/// `kind` is text, note, long, number or choice. A text field's `choices` are offered as it's typed.
+@derive(std.Json)
+pub struct Field {
+    pub label: str,
+    pub value: str = "",
+    pub kind: str = "text",
+    pub choices: Vec<str> = [],
+    pub hint: str = "",
+}
+
+@derive(std.Json)
+pub struct Filled {
+    pub id: str,
+    pub extra: bool,
+    pub values: Vec<str>,
+}
+
+/// Who is signed in.
+@derive(std.Json)
+pub struct Me { pub email: str }
+
+/// Which app the page is, a start for ids that no other page has, and how many changes are left from
+/// an earlier visit.
+@derive(std.Json)
+priv struct Hello {
+    app: str,
+    seed: str,
+    waiting: u64,
+}
+
+/// What the page says happened, that the app may care about.
+pub enum Event {
+    /// Where the address says someone is, as JSON.
+    Went(str),
+    Answered(Answer),
+    /// Something kept on the device from before.
+    Remembered(Answer),
+    Filled(Filled),
+    /// So far in the box for adding things, and sent from it.
+    Typed(str),
+    Added(str),
+    /// Time to look at the server again. `back` is when the page is shown again or the signal returns,
+    /// and not when some time has passed.
+    Look { back: bool },
+    /// The server says what's being listened to changed.
+    Changed,
+    NewsOver,
+    Key(str),
+    /// Everything needs placing again.
+    Resized,
+    /// Already dealt with.
+    Nothing,
+    /// One of the app's own.
+    Own { kind: u32, text: str },
+    /// It didn't make sense.
+    Bad,
+}
+
+/// What the shared parts of a screen ask for.
+@derive(Copy)
+pub enum Act { SignIn, SignOut }
+
+/// What every app's screen has.
+pub struct Page {
+    pub app: str = "",
+    pub width: f32 = 0.0,
+    pub height: f32 = 0.0,
+    pub widths: Widths = Widths { regular: [], bold: [] },
+    /// The email signed in here, once known.
+    pub who: str = "",
+    /// What went wrong, if something did. The band at the bottom says it.
+    pub trouble: str = "",
+    /// What's in the box for adding things.
+    pub typed: str = "",
+    pub bar: bool = false,
+    pub seed: str = "",
+    pub made: u64 = 0,
+    pub sync: Sync = Sync {},
+    pub outbox: Vec<str> = [],
+    pub list: ui.VList = ui.VList.from(0, 0, [], [], 1.0, 0.0),
+    pub tops: Vec<f32> = [],
+    pub bottom: f32 = 0.0,
+    /// How much of the height the bars above and below the list take.
+    pub bars: f32 = 0.0,
+}
+
+pub fn Page.ask(mut p: Page, r: Request) { p.outbox.push(std.json.encode(r)) }
+
+/// How wide the column everything is in is.
+pub fn Page.column(p: Page) -> f32 { std.num.max(120.0, std.num.min(p.width, WIDEST) - 2.0 * MARGIN) }
+
+pub fn Page.is_narrow(p: Page) -> bool { p.width < 620.0 }
+
+/// An id for something new, made here so sending it twice is harmless.
+pub fn Page.new_id(mut p: Page) -> str {
+    p.made += 1
+    "${p.seed}-${p.made}"
+}
+
+/// Whether `id` was made on this page.
+pub fn Page.made_here(p: Page, id: str) -> bool { id.starts_with("${p.seed}-") }
+
+pub fn Page.get(mut p: Page, key: str, path: str) {
+    p.ask(Request { op: "fetch", key: key.clone(), method: "GET", path: path.clone(), tries: 3 })
+}
+
+/// Has the page keep something on the device, to show next time at once or with no signal.
+pub fn Page.keep(mut p: Page, key: str, body: str) { p.ask(Request { op: "keep", key: key.clone(), body: body.clone() }) }
+
+/// Asks for what was kept. It comes as [[Event.Remembered]].
+pub fn Page.recall(mut p: Page, key: str) { p.ask(Request { op: "recall", key: key.clone() }) }
+
+pub fn Page.show_form(mut p: Page, form: Form) {
+    let body = std.json.encode(form)
+    p.ask(Request { op: "form", body })
+}
+
+/// Puts `place`, as JSON, in the address. `push` adds a step for the back button.
+pub fn Page.put_in_address(mut p: Page, push: bool, place: str) {
+    p.ask(Request { op: "url", method: if push { "push" } else { "replace" }, body: place.clone() })
+}
+
+/// Hears about changes at `path`, or stops when it's "".
+pub fn Page.listen(mut p: Page, path: str) { p.ask(Request { op: "listen", path: path.clone() }) }
+
+pub fn Page.say(mut p: Page, news: str) { p.ask(Request { op: "news", body: news.clone() }) }
+
+/// Shows the box for adding things, or hides it. `label` says what it's for, and `hint` is in it while it's empty.
+pub fn Page.show_bar(mut p: Page, on: bool, label: str, hint: str) {
+    if p.bar == on { return }
+    p.bar = on
+    p.typed = ""
+    p.ask(Request { op: "bar", method: if on { "show" } else { "hide" }, key: label.clone(), body: hint.clone() })
+}
+
+/// The page brings them back to where they are now.
+pub fn Page.sign_in(mut p: Page) { p.ask(Request { op: "leave", path: "/auth/signin" }) }
+
+pub fn Page.sign_out(mut p: Page) { p.ask(Request { op: "leave", path: "/auth/logout" }) }
+
+pub fn Page.act(mut p: Page, a: Act) { match a { .SignIn => p.sign_in(), .SignOut => p.sign_out() } }
+
+/// Finds out who is signed in: from the device at once, then from the server.
+pub fn Page.ask_who(mut p: Page) {
+    if p.who.is_empty() { p.recall("who") }
+    p.get("who", "/api/me")
+}
+
+/// Deals with `a` if it's about who is signed in.
+priv fn Page.took_who(mut p: Page, a: Answer, kept: bool) -> bool {
+    if a.key != "who" { return false }
+    if !a.is_good() { return true }
+    if kept { if p.who.is_empty() { p.who = a.body.clone() } }
+    else if (try std.json.decode<Me>(a.body)).ok() is .Some(me) { p.who = me.email.clone(); p.keep("who", me.email) }
+    true
+}
+
+/// Places rows of these heights between bars taking `bars` of the screen, scrolled to where they were.
+pub fn Page.place(mut p: Page, heights: Vec<f32>, bars: f32) {
+    let at = p.list.offset()
+    let units: Vec<i64> = []
+    let heads: Vec<bool> = []
+    let tops: Vec<f32> = []
+    let top: f32 = 0.0
+    for h in heights {
+        units.push(ui.engine.units(h))
+        heads.push(false)
+        tops.push(top)
+        top += h
+    }
+    p.bars = bars
+    p.list = ui.VList.from(heights.len(), 0, units, heads, std.num.max(1.0, p.height - bars), 120.0)
+    p.tops = move tops
+    p.bottom = top
+    let _ = p.list.scroll_to(at)
+}
+
+pub fn Page.scroll_to_top(mut p: Page) { let _ = p.list.scroll_to(0) }
+
+pub fn Page.scroll_to_row(mut p: Page, i: u64) { if i < p.tops.len() { let _ = p.list.scroll_to(ui.engine.units(p.tops[i])) } }
+
+pub fn Page.resize(mut p: Page, width: f32, height: f32) -> bool {
+    if p.width == width && p.height == height { return false }
+    p.width = width
+    p.height = height
+    true
+}
+
+priv fn Page.pressed(mut p: Page, key: str) -> Event {
+    let screenful = (p.height - p.bars) * 0.85
+    if key == "PageDown" { let _ = p.list.scroll_by(screenful); return .Nothing }
+    if key == "PageUp" { let _ = p.list.scroll_by(0.0 - screenful); return .Nothing }
+    .Key(key.clone())
+}
+
+/// Hears something from the page: deals with what's the same for every app, and hands on the rest.
+/// The kinds are numbered as in web/page.js; 5 and 6 are for an app's own.
+pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
+    if kind == 1 {
+        p.widths = std.json.decode<Widths>(text) catch { _ => return .Bad }
+        .Resized
+    } else if kind == 2 { .Went(text.clone()) }
+    else if kind == 3 || kind == 15 {
+        let a = std.json.decode<Answer>(text) catch { _ => return .Bad }
+        if p.took_who(a, kind == 15) { .Resized } else if kind == 15 { .Remembered(a) } else { .Answered(a) }
+    } else if kind == 4 { p.pressed(text) }
+    else if kind == 7 {
+        let down: i64 = std.num.parse_i64(text) catch { _ => return .Bad }
+        let _ = p.list.scroll_by(down.to_f32())
+        .Nothing
+    } else if kind == 8 {
+        let hello = std.json.decode<Hello>(text) catch { _ => return .Bad }
+        p.app = hello.app.clone()
+        p.seed = hello.seed.clone()
+        p.sync.waiting = hello.waiting
+        .Nothing
+    } else if kind == 9 {
+        p.typed = text.clone()
+        .Typed(text.clone())
+    } else if kind == 10 {
+        p.typed = ""
+        .Added(text.clone())
+    } else if kind == 11 {
+        let filled = std.json.decode<Filled>(text) catch { _ => return .Bad }
+        .Filled(filled)
+    } else if kind == 12 { .Look { back: text == "back" } }
+    else if kind == 13 { .Changed }
+    else if kind == 14 { .NewsOver }
+    else { .Own { kind, text: text.clone() } }
+}

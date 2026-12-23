@@ -1,0 +1,265 @@
+/// The components apps are made of. An app says what its rows, bars and buttons are; how they look,
+/// how tall they are and how they fit a narrow screen is decided here.
+namespace kit
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Plain, Primary, Chosen, Danger, Quiet }
+
+/// Something to press. `key` is its name among the ones beside it.
+pub struct Button<Msg> {
+    pub key: str,
+    pub label: str,
+    pub msg: Msg,
+    pub kind: Kind = Kind.Plain,
+}
+
+/// A row of a screen that isn't special to one app.
+pub enum Row<Msg> {
+    Gap,
+    Title(str),
+    Heading(str),
+    Note(str),
+    /// Something that went wrong.
+    Trouble(str),
+    Press(Button<Msg>),
+    /// One of many to choose from. `after` follows the label however long that is, `detail` goes
+    /// below, and `beside` is something else to do with it.
+    Pick { label: str, after: str, detail: str, chosen: bool, msg: Msg, beside: Option<Button<Msg>> },
+    /// Something to check off. Make it with [[Page.check_row]], which fits the text.
+    Check { name: Vec<str>, detail: Vec<str>, checked: bool, msg: Msg, beside: Button<Msg> },
+    /// Something said, with things to do about it.
+    Line { text: str, buttons: Vec<Button<Msg>> },
+}
+
+pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
+    match r {
+        .Gap => 14.0,
+        .Title(_) => 60.0,
+        .Heading(_) => 40.0,
+        .Note(_) | .Trouble(_) => TEXT_LINE,
+        .Press(_) | .Line { .. } => 56.0,
+        .Check { name, detail, .. } => {
+            let below = (name.len() - 1).to_f32() * TEXT_LINE + detail.len().to_f32() * SMALL_LINE
+            if below > 0.0 { below + 50.0 } else { TAP }
+        },
+        .Pick { detail, .. } => if detail.is_empty() { 52.0 } else { 70.0 },
+    }
+}
+
+/// A row to pick, with nothing else to it.
+pub fn pick<Msg>(label: str, move msg: Msg) -> Row<Msg> {
+    .Pick { label: label.clone(), after: "", detail: "", chosen: false, msg: move msg, beside: .None }
+}
+
+/// Something to check off: its name and what's below it, however long, and what else to do with it.
+pub fn Page.check_row<Msg>(p: Page, name: str, detail: str, checked: bool, move msg: Msg, move beside: Button<Msg>) -> Row<Msg> {
+    let room = p.column() - p.button_width(beside.label) - 44.0
+    let lines = p.widths.wrapped(name, TEXT_SIZE, room)
+    if lines.is_empty() { lines.push("") }
+    .Check { name: lines, detail: p.widths.wrapped(detail, SMALL_SIZE, room), checked, msg: move msg, beside: move beside }
+}
+
+/// `text` as as many rows as it takes.
+pub fn Page.note_rows<Msg>(p: Page, text: str) -> Vec<Row<Msg>> {
+    let out: Vec<Row<Msg>> = []
+    for line in p.widths.wrapped(text, TEXT_SIZE, p.column()) { out.push(.Note(line.clone())) }
+    out
+}
+
+pub fn Page.trouble_rows<Msg>(p: Page, text: str) -> Vec<Row<Msg>> {
+    let out: Vec<Row<Msg>> = []
+    for line in p.widths.wrapped(text, LABEL_SIZE, p.column()) { out.push(.Trouble(line.clone())) }
+    out
+}
+
+/// Who is signed in, and signing out.
+pub fn Page.account_row<Msg>(p: Page, move sign_out: Msg) -> Row<Msg> {
+    .Line { text: p.who.clone(), buttons: [Button { key: "sign-out", label: "Sign out", msg: move sign_out }] }
+}
+
+/// The whole screen for someone who isn't signed in to an app that needs it.
+pub fn Page.signed_out_rows<Msg: std.Clone>(p: Page, title: str, why: str, move sign_in: Msg) -> Vec<Row<Msg>> {
+    let out: Vec<Row<Msg>> = [.Gap, .Title(title.clone())]
+    for r in p.note_rows<Msg>(why) { out.push(r.clone()) }
+    out.push(.Gap)
+    out.push(.Press(Button { key: "sign-in", label: "Sign in", msg: move sign_in, kind: .Primary }))
+    out
+}
+
+/// The whole screen when there's nothing to show, and why. The way out is to sign in as someone else.
+pub fn Page.refused_rows<Msg: std.Clone>(p: Page, title: str, move sign_out: Msg) -> Vec<Row<Msg>> {
+    let out: Vec<Row<Msg>> = [.Gap, .Title(title.clone())]
+    for r in p.trouble_rows<Msg>(p.trouble) { out.push(r.clone()) }
+    out.push(p.account_row<Msg>(move sign_out))
+    out
+}
+
+pub fn Looks.of(look: Looks, kind: Kind) -> ui.StyleId {
+    match kind { .Plain => look.plain, .Primary => look.primary, .Chosen => look.chosen, .Danger => look.danger, .Quiet => look.quiet }
+}
+
+/// How wide a button with this label wants to be.
+pub fn Page.button_width(p: Page, label: str) -> f32 { std.num.max(TAP, p.widths.of(label, LABEL_SIZE, true) + 30.0) }
+
+pub fn Page.button<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, b: Button<Msg>, w: f32, h: f32) {
+    v.button_box(b.key, p.widths.fitted(b.label, LABEL_SIZE, true, w - 26.0), px(w), px(h), look.of(b.kind), b.msg.clone())
+}
+
+/// How much room `buttons` take beside something, with the gaps between.
+priv fn Page.taken<Msg>(p: Page, buttons: Vec<Button<Msg>>) -> f32 {
+    let sum: f32 = 0.0
+    for b in buttons { sum += p.button_width(b.label) + 8.0 }
+    sum
+}
+
+/// Draws `r`, which has a row of its own height to itself.
+pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, r: Row<Msg>) {
+    let room = p.column()
+    match r {
+        .Gap => {},
+        .Title(t) => v.text_box("t", p.widths.fitted(t, 30.0, true, room), px(room), .Fill, look.title),
+        .Heading(t) => v.text_box("t", p.widths.fitted(t, HEAD_SIZE, true, room), px(room), .Fill, look.head),
+        .Note(t) => v.text_box("t", t, px(room), .Fill, look.soft),
+        .Trouble(t) => v.text_box("t", t, px(room), .Fill, look.trouble),
+        .Press(b) => p.button(mut v, look, b, p.button_width(b.label), TAP),
+        .Pick { label, after, detail, chosen, msg, beside } => {
+            let side: f32 = if beside is .Some(b) { p.button_width(b.label) + 8.0 } else { 0.0 }
+            let cut = p.widths.fitted(label, LABEL_SIZE, true, room - side - 30.0 - p.widths.of(after, LABEL_SIZE, true))
+            v.col("pick", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.row("first", ui.Box { w: .Fill, h: px(TAP), gap: 8.0, align: .Center }) { mut v =>
+                    v.button_box("open", "$cut$after", px(room - side), px(TAP), if chosen { look.chosen_row } else { look.row }, msg.clone())
+                    if beside is .Some(b) { p.button(mut v, look, b, side - 8.0, TAP) }
+                }
+                if !detail.is_empty() { p.under(mut v, "detail", 13.0, p.widths.fitted(detail, SMALL_SIZE, false, room - 26.0), SMALL_LINE, look.small) }
+            }
+        },
+        .Check { name, detail, checked, msg, beside } => {
+            let side = p.button_width(beside.label)
+            v.col("check", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.row("first", ui.Box { w: .Fill, h: px(TAP), align: .Center }) { mut v =>
+                    v.button_box("open", "${if checked { "✓" } else { "○" }}  ${name[0]}", px(room - side), px(TAP), if checked { look.done } else { look.item }, msg.clone())
+                    v.describe_switch(checked)
+                    p.button(mut v, look, beside, side, TAP)
+                }
+                for i in 1..name.len() { p.under(mut v, "name-$i", 32.0, name[i], TEXT_LINE, if checked { look.soft } else { look.body }) }
+                for i in 0..detail.len() { p.under(mut v, "detail-$i", 32.0, detail[i], SMALL_LINE, look.small) }
+            }
+        },
+        .Line { text, buttons } => {
+            let side = p.taken(buttons)
+            v.row("line", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                v.text_box("text", p.widths.fitted(text, TEXT_SIZE, false, room - side), px(room - side), px(TAP), look.soft)
+                for i in 0..buttons.len() { p.button(mut v, look, buttons[i], p.button_width(buttons[i].label), TAP) }
+            }
+        },
+    }
+}
+
+/// A line of text beneath something, `inset` to line up with it.
+pub fn Page.under<Msg>(p: Page, mut v: ui.View<Msg>, key: str, inset: f32, text: str, height: f32, style: ui.StyleId) {
+    v.row(key, ui.Box { w: .Fill, h: px(height) }) { mut v =>
+        v.text_box("in", "", px(inset), px(height), style)
+        v.text_box("t", text, px(p.column() - inset), px(height), style)
+    }
+}
+
+pub const HEADER: f32 = 60.0
+
+/// The rows on screen now, each drawn by `row` in a space of its own. `lit` says which to show as current.
+pub fn Page.rows<Msg>(p: Page, mut v: ui.View<Msg>, lit: |u64| -> bool, row: |mut ui.View<Msg>, u64| -> ()) {
+    let room = p.column()
+    let current = v.style(ui.Style { bg: .Some(color(TINT).with_alpha(0.45)) })
+    v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+        let at = p.list.shown()
+        v.list("rows", ui.Box { w: px(room), h: .Fill }, at) { mut v =>
+            for i in at.first..at.end {
+                let tall = (if i + 1 < p.tops.len() { p.tops[i + 1] } else { p.bottom }) - p.tops[i]
+                v.row_ix(i, ui.Box { style: if lit(i) { current } else { ui.StyleId.none() }, w: px(room), h: px(tall), align: .Center }) { mut v => row(mut v, i) }
+            }
+        }
+    }
+}
+
+/// The bar at the top of a screen that isn't an app's first: the way back, where you are, and something else to do.
+pub fn Page.header<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, back: Button<Msg>, title: str, other: Option<Button<Msg>>) {
+    let room = p.column()
+    let left = room - p.button_width(back.label) - 10.0
+    if other is .Some(b) { left -= p.button_width(b.label) + 10.0 }
+    v.row("top", ui.Box { w: px(room), h: px(HEADER), gap: 10.0, align: .Center }) { mut v =>
+        p.button(mut v, look, back, p.button_width(back.label), BAR_TAP)
+        v.text_box("title", p.widths.fitted(title, HEAD_SIZE, true, left), px(left), px(BAR_TAP), look.head)
+        if other is .Some(b) { p.button(mut v, look, b, p.button_width(b.label), BAR_TAP) }
+    }
+}
+
+pub const CHOICES: f32 = 48.0
+
+/// How tall [[Page.choices]] is.
+pub fn Page.choices_height(p: Page, count: u64) -> f32 {
+    if count == 0 { 0.0 } else if p.is_narrow() && count > 2 { ((count + 1) / 2).to_f32() * CHOICES } else { CHOICES }
+}
+
+/// Buttons sharing the width evenly, two to a row on a phone.
+pub fn Page.choices<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, buttons: Vec<Button<Msg>>) {
+    if buttons.is_empty() { return }
+    let room = p.column()
+    let each: u64 = if p.is_narrow() && buttons.len() > 2 { 2 } else { buttons.len() }
+    let w = (room - 8.0 * (each - 1).to_f32()) / each.to_f32()
+    for r in 0..(buttons.len() + each - 1) / each {
+        v.row("choices-$r", ui.Box { w: px(room), h: px(CHOICES), gap: 8.0 }) { mut v =>
+            for i in r * each..std.num.min((r + 1) * each, buttons.len()) { p.button(mut v, look, buttons[i], w, BAR_TAP) }
+        }
+    }
+}
+
+/// As many of `buttons` as fit on one row, each as wide as its label.
+pub fn Page.offers<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, buttons: Vec<Button<Msg>>) {
+    let room = p.column()
+    v.row("offers", ui.Box { w: px(room), h: px(OFFERS), gap: 8.0 }) { mut v =>
+        let left = room
+        for i in 0..buttons.len() {
+            let w = std.num.min(p.button_width(buttons[i].label), room)
+            if w > left { break }
+            left -= w + 8.0
+            p.button(mut v, look, buttons[i], w, TAP)
+        }
+    }
+}
+
+pub const OFFERS: f32 = 52.0
+
+/// The band at the bottom: what just happened or needs an answer, with things to do about it.
+pub struct Band<Msg> {
+    pub text: str,
+    pub buttons: Vec<Button<Msg>> = [],
+}
+
+/// The band to show: trouble comes before what the app has to say.
+priv fn Page.band_lines<Msg>(p: Page, band: Option<Band<Msg>>) -> Vec<str> {
+    if !p.trouble.is_empty() { p.widths.wrapped(p.trouble, LABEL_SIZE, p.column() - 24.0) }
+    else if band is .Some(b) { p.widths.wrapped(b.text, LABEL_SIZE, p.column() - 24.0 - p.taken(b.buttons)) }
+    else { [] }
+}
+
+priv fn band_inside(lines: u64) -> f32 { std.num.max(50.0, lines.to_f32() * LABEL_LINE + 20.0) }
+
+pub fn Page.band_height<Msg>(p: Page, band: Option<Band<Msg>>) -> f32 {
+    let lines = p.band_lines(band).len()
+    if lines == 0 { 0.0 } else { band_inside(lines) + 6.0 }
+}
+
+pub fn Page.band<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, band: Option<Band<Msg>>) {
+    let lines = p.band_lines(band)
+    if lines.is_empty() { return }
+    let room = p.column()
+    let bad = !p.trouble.is_empty()
+    let side: f32 = if !bad && band is .Some(b) { p.taken(b.buttons) } else { 0.0 }
+    let tall = band_inside(lines.len())
+    v.row("band", ui.Box { style: look.band, w: px(room), h: px(tall), gap: 8.0, align: .Center }) { mut v =>
+        v.col("what", ui.Box { w: px(room - side - 24.0), h: px(lines.len().to_f32() * LABEL_LINE) }) { mut v =>
+            for i in 0..lines.len() { v.text_box("$i", lines[i], .Fill, px(LABEL_LINE), if bad { look.trouble } else { look.notice }) }
+        }
+        if !bad && band is .Some(b) { for i in 0..b.buttons.len() { p.button(mut v, look, b.buttons[i], p.button_width(b.buttons[i].label), BAR_TAP) } }
+    }
+    v.row("below", ui.Box { w: px(room), h: px(6.0) }) { mut _v => }
+}

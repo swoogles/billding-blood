@@ -3,14 +3,6 @@
 /// `bought_trip`), and ids come from the page, so sending a change twice makes it once.
 namespace billding
 
-/// Why something wasn't done, in words for the person asking.
-pub struct Refusal {
-    pub status: u16,
-    pub why: str,
-}
-
-priv fn no_such(what: str) -> Refusal { Refusal { status: 404, why: "No such $what." } }
-
 priv fn t(s: str) -> pg.Param { pg.Param.text(s) }
 
 priv fn maybe(s: Option<str>) -> pg.Param { if s is .Some(x) { pg.Param.text(x) } else { pg.Param.null() } }
@@ -104,7 +96,7 @@ priv fn open_trip(id: str) -> Option<list.Trip> needs { Db } fails { DbFailed } 
     let found = Db.query("list-trip", sql, [t(id)])?
     if found.rows.is_empty() { return .None }
     let row = found.rows[0]
-    .Some(list.Trip { id: text_at(row, 0), store: opt_at(row, 1), startedBy: list.first_name(text_at(row, 2)), startedAt: text_at(row, 3) })
+    .Some(list.Trip { id: text_at(row, 0), store: opt_at(row, 1), startedBy: txt.first_name(text_at(row, 2)), startedAt: text_at(row, 3) })
 }
 
 /// The list as `me` sees it.
@@ -381,4 +373,23 @@ pub fn suggestions(id: str) -> Vec<str> needs { Db } fails { DbFailed } {
           UNION ALL SELECT key, name, created_at FROM list.items WHERE list_id = $$1 AND deleted_at IS NULL)
         SELECT (array_agg(name ORDER BY at DESC))[1], count(*) AS n, max(at) AS last FROM seen GROUP BY key ORDER BY n DESC, last DESC LIMIT 300
         """, [t(id)])?
+}
+
+/// A short text for each list that is different after any change to what its page shows. `xmin` is
+/// the transaction that last wrote a row, so nothing has to be listed column by column.
+pub fn list_prints(ids: Vec<str>) -> Map<str, str> needs { Db } fails { DbFailed } {
+    let found = Db.query("live-look", """
+        SELECT l.id, md5(concat_ws('/', l.xmin,
+          (SELECT string_agg(i.id || ' ' || i.xmin, ',' ORDER BY i.id) FROM list.items i
+           WHERE i.list_id = l.id AND i.deleted_at IS NULL AND i.bought_trip IS NULL),
+          (SELECT string_agg(p.id || ' ' || p.xmin, ',' ORDER BY p.id) FROM list.parts p JOIN list.items i ON i.id = p.item_id
+           WHERE i.list_id = l.id AND i.deleted_at IS NULL AND i.bought_trip IS NULL),
+          (SELECT string_agg(t.id || ' ' || t.xmin, ',' ORDER BY t.id) FROM list.trips t WHERE t.list_id = l.id AND t.done_at IS NULL),
+          (SELECT string_agg(a.store || ' ' || a.key || ' ' || a.xmin, ',' ORDER BY a.store, a.key) FROM list.aisle_locks a),
+          (SELECT string_agg(s.store || ' ' || s.key, ',' ORDER BY s.store, s.key) FROM list.aisle_skips s)))
+        FROM list.lists l WHERE l.id = ANY ($$1::text::text[])
+        """, [text_array(ids)])?
+    let out = Map.new<str, str>()
+    for row in found.rows { out.insert(text_at(row, 0), text_at(row, 1)) }
+    out
 }

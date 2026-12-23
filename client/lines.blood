@@ -1,0 +1,514 @@
+/// Learn your lines: what it knows, and what happens to it. What it looks like is in lines_view.blood.
+namespace client
+
+pub const LINE: f32 = 29.0
+
+@derive(Copy, Eq, Show)
+pub enum Screen { Library, Loading, Practice }
+
+/// Which choice is open over the script.
+@derive(Copy, Eq, Show)
+pub enum Picker { Closed, Part, View, From, To }
+
+@derive(Copy, Eq, Show)
+pub enum MineState { Loading, SignedOut, Ready, Failed }
+
+/// Reading the other parts aloud: speaking a block, or waiting for the learner to say theirs.
+@derive(Copy, Eq, Show)
+pub enum Reading { Off, Speaking(u64), Waiting }
+
+/// One row on screen. A long line of script is several rows; `from..until` are its words.
+pub enum LineRow {
+    Kit(kit.Row<Msg>),
+    Heading { block: u64, from: u64, until: u64 },
+    Speaker { block: u64 },
+    Line { block: u64, line: u64, from: u64, until: u64 },
+}
+
+/// Where someone is, kept in the page's address so a reload or a link comes back to it.
+@derive(std.Json, Eq)
+pub struct Place {
+    pub play: str = "",
+    pub mine: str = "",
+    pub part: str = "",
+    pub view: str = "",
+    pub from: str = "",
+    pub to: str = "",
+}
+
+@derive(Copy)
+pub enum LinesMsg {
+    OpenPlay(u64),
+    OpenMine(u64),
+    Add,
+    AskDelete(u64),
+    Delete(u64),
+    KeepIt,
+    Home,
+    Open(Picker),
+    Choose(u64),
+    Reveal(u64),
+    ShowAll,
+    First,
+    Previous,
+    Next,
+    Last,
+    Read,
+    Hush,
+    SaidIt,
+}
+
+pub struct Lines {
+    pub screen: Screen = Screen.Library,
+    pub place: Place = Place {},
+    pub mine: Vec<lines.MyScriptInfo> = [],
+    pub mine_state: MineState = MineState.Loading,
+    pub deleting: Option<u64> = .None,
+    pub script: lines.Script = lines.Script { title: "", blocks: [] },
+    pub sections: Vec<lines.Section> = [],
+    pub characters: Vec<str> = [],
+    pub me: str = "",
+    pub view: lines.Practice = lines.Practice.Full,
+    pub from: Option<u64> = .None,
+    pub to: Option<u64> = .None,
+    pub span: lines.Span = lines.Span { from: 0, until: 0 },
+    /// The blocks where `me` speaks, and which of them is current.
+    pub my_lines: Vec<u64> = [],
+    pub at: Option<u64> = .None,
+    pub picker: Picker = Picker.Closed,
+    pub revealed: Set<u64> = Set.new<u64>(),
+    pub all_shown: bool = false,
+    pub reading: Reading = Reading.Off,
+    pub rows: Vec<LineRow> = [],
+    /// Your own script on screen, as it came, to tell whether the server's is any different.
+    pub opened: str = "",
+    /// A script being added, kept until the server has it so it can be put right and tried again.
+    pub draft: str = "",
+}
+
+/// One number for a word, to remember that it was tapped.
+pub fn word_key(block: u64, line: u64, word: u64) -> u64 { block * 16_777_216 + line * 4_096 + word }
+
+pub fn block_of(r: LineRow) -> Option<u64> {
+    match r {
+        .Heading { block, .. } | .Speaker { block } | .Line { block, .. } => .Some(block),
+        _ => .None,
+    }
+}
+
+pub fn Model.is_mine(m: Model, block: u64) -> bool { !m.lines.me.is_empty() && lines.has_speaker(m.lines.script.blocks[block], m.lines.me) }
+
+priv fn script_rows(m: Model, mut rows: Vec<LineRow>) {
+    let room = m.page.column() - 12.0
+    for b in m.lines.span.from..m.lines.span.until {
+        match m.lines.script.blocks[b] {
+            .Heading { text, .. } => {
+                rows.push(.Kit(.Gap))
+                let from: u64 = 0
+                for until in m.page.widths.breaks(txt.words_of(text), kit.HEAD_SIZE, true, room) {
+                    rows.push(.Heading { block: b, from, until })
+                    from = until
+                }
+            },
+            .Direction(text) => {
+                let from: u64 = 0
+                for until in m.page.widths.breaks(txt.words_of(text), kit.TEXT_SIZE, false, room) {
+                    rows.push(.Line { block: b, line: 0, from, until })
+                    from = until
+                }
+            },
+            .Speech { lines: said, .. } => {
+                rows.push(.Speaker { block: b })
+                for l in 0..said.len() {
+                    let from: u64 = 0
+                    for until in m.page.widths.breaks(txt.words_of(said[l]), kit.TEXT_SIZE, false, room) {
+                        rows.push(.Line { block: b, line: l, from, until })
+                        from = until
+                    }
+                }
+            },
+        }
+        rows.push(.Kit(.Gap))
+    }
+}
+
+pub fn Model.choices(m: Model) -> Vec<str> {
+    let out: Vec<str> = []
+    match m.lines.picker {
+        .Closed => {},
+        .Part => { for c in m.lines.characters { out.push(c.clone()) } },
+        .View => { for p in lines.PRACTICES { out.push(p.label()) } },
+        .From | .To => {
+            out.push(if m.lines.picker == .From { "The start" } else { "The end" })
+            for s in m.lines.sections { out.push(s.label.clone()) }
+        },
+    }
+    out
+}
+
+pub fn LineRow.height(r: LineRow) -> f32 {
+    match r {
+        .Kit(row) => row.height(),
+        .Heading { .. } => 32.0,
+        .Speaker { .. } => 24.0,
+        .Line { .. } => LINE,
+    }
+}
+
+/// Works out every row for what's on screen now, keeping the place someone has scrolled to.
+pub fn Model.place_lines(mut m: Model) {
+    let rows: Vec<LineRow> = []
+    match m.lines.screen {
+        .Loading => { rows.push(.Kit(.Gap)); rows.push(.Kit(.Note("Opening the script…"))) },
+        .Library => { for r in library_rows(m) { rows.push(.Kit(r.clone())) } },
+        .Practice => {
+            if m.lines.picker == .Closed { script_rows(m, mut rows) }
+            else { for r in choice_rows(m) { rows.push(.Kit(r.clone())) } }
+        },
+    }
+    let heights: Vec<f32> = []
+    for r in rows { heights.push(r.height()) }
+    m.lines.rows = move rows
+    m.place(heights)
+}
+
+/// Shows a different screen, from its top.
+priv fn Model.show_lines(mut m: Model) {
+    m.place_lines()
+    m.page.scroll_to_top()
+}
+
+/// Scrolls so `block` is at the top.
+pub fn Model.show_block(mut m: Model, block: u64) {
+    for i in 0..m.lines.rows.len() {
+        if block_of(m.lines.rows[i]) is .Some(b) && b >= block {
+            m.page.scroll_to_row(i)
+            return
+        }
+    }
+}
+
+/// The block at the top of the screen, to come back to after a new layout.
+priv fn top_block(m: Model) -> Option<u64> {
+    for i in m.page.list.shown().anchor..m.lines.rows.len() { if block_of(m.lines.rows[i]) is .Some(b) { return .Some(b) } }
+    .None
+}
+
+/// Lays out again after a change of size, which moves a script's lines onto different rows.
+pub fn Model.lay_out_lines(mut m: Model) {
+    let keep = top_block(m)
+    m.place_lines()
+    if keep is .Some(b) { m.show_block(b) }
+}
+
+/// Puts where we are in the page's address. `push` adds a step for the back button.
+pub fn Model.save_place(mut m: Model, push: bool) {
+    m.lines.place.part = m.lines.me.clone()
+    m.lines.place.view = if m.lines.view == .Full { "" } else { m.lines.view.id() }
+    m.lines.place.from = if m.lines.from is .Some(i) { "$i" } else { "" }
+    m.lines.place.to = if m.lines.to is .Some(i) { "$i" } else { "" }
+    let place = std.json.encode(m.lines.place)
+    m.page.put_in_address(push, place)
+}
+
+/// Where the script at a place comes from.
+priv fn Place.path(p: Place) -> str { if p.play.is_empty() { "/api/mine/${p.mine}" } else { "/plays/${p.play}.txt" } }
+
+/// Goes to `place`: the library, or a script to load first.
+pub fn Model.go(mut m: Model, move place: Place) {
+    m.quiet()
+    m.page.trouble = ""
+    m.lines.picker = .Closed
+    m.lines.deleting = .None
+    if place.play.is_empty() && place.mine.is_empty() {
+        m.lines.screen = .Library
+        if m.lines.mine_state == .Loading { m.page.recall("mine") }
+        m.load_mine()
+    } else {
+        m.lines.screen = .Loading
+        let path = place.path()
+        let key = "script $path"
+        // Your own may be on the device already. The plays are among the page's own files.
+        if place.play.is_empty() { m.page.recall(key) }
+        m.page.get(key, path)
+    }
+    m.lines.opened = ""
+    m.lines.place = move place
+    m.show_lines()
+}
+
+priv fn Model.load_mine(mut m: Model) { m.page.get("mine", "/api/mine") }
+
+priv fn section_at(raw: str, sections: Vec<lines.Section>) -> Option<u64> {
+    let i: u64 = std.num.parse_u64(raw) ?? sections.len()
+    if i < sections.len() { .Some(i) } else { .None }
+}
+
+/// Opens the script the page just loaded, at `m.lines.place`.
+pub fn Model.open(mut m: Model, text: str) {
+    m.lines.script = lines.parse(text)
+    m.lines.sections = m.lines.script.sections()
+    m.lines.characters = m.lines.script.characters()
+    m.lines.me = if m.lines.characters.contains(m.lines.place.part) { m.lines.place.part.clone() } else { "" }
+    m.lines.view = lines.Practice.from_id(m.lines.place.view)
+    m.lines.from = section_at(m.lines.place.from, m.lines.sections)
+    m.lines.to = section_at(m.lines.place.to, m.lines.sections)
+    m.lines.revealed.clear()
+    m.lines.all_shown = false
+    m.lines.screen = .Practice
+    m.lines.picker = if m.lines.me.is_empty() { .Part } else { .Closed }
+    m.settle()
+}
+
+/// Finds this part's lines in the chosen sections, and starts at the first.
+pub fn Model.settle(mut m: Model) {
+    m.lines.span = m.lines.script.span(m.lines.sections, m.lines.from, m.lines.to)
+    m.lines.my_lines = if m.lines.me.is_empty() { [] } else { m.lines.script.lines_of(m.lines.me, m.lines.span) }
+    m.lines.at = .None
+    m.show_lines()
+}
+
+/// Makes line `i` of this part current, with its cue at the top of the screen.
+pub fn Model.go_to(mut m: Model, i: u64) {
+    if i >= m.lines.my_lines.len() { return }
+    m.lines.at = .Some(i)
+    let block = m.lines.my_lines[i]
+    let cue: u64 = m.lines.script.cue_before(block, m.lines.me) ?? block
+    let top = std.num.max(cue, m.lines.span.from)
+    m.show_block(top)
+}
+
+/// The words of block `b` to say aloud, without its stage directions.
+priv fn aloud(s: lines.Script, b: u64) -> str {
+    let out: Vec<str> = []
+    if s.blocks[b] is .Speech { lines: said, .. } {
+        for line in said { if !lines.is_direction(line) { out.push(line.clone()) } }
+    }
+    std.text.join(out, " ")
+}
+
+/// Reads on from block `from` until this part's next line, or the end.
+pub fn Model.read_on(mut m: Model, from: u64) {
+    for b in from..m.lines.span.until {
+        if m.is_mine(b) {
+            for i in 0..m.lines.my_lines.len() { if m.lines.my_lines[i] == b { m.lines.at = .Some(i) } }
+            m.lines.reading = .Waiting
+            return
+        }
+        let text = aloud(m.lines.script, b)
+        if !text.is_empty() {
+            m.lines.reading = .Speaking(b)
+            m.show_block(b)
+            m.page.ask(kit.Request { op: "speak", body: text })
+            return
+        }
+    }
+    m.lines.reading = .Off
+}
+
+pub fn Model.quiet(mut m: Model) {
+    if m.lines.reading != .Off { m.page.ask(kit.Request { op: "hush" }) }
+    m.lines.reading = .Off
+}
+
+priv fn choose(mut m: Model, i: u64) {
+    let section: Option<u64> = if i == 0 { .None } else { .Some(i - 1) }
+    match m.lines.picker {
+        .Closed => return,
+        .Part => { if i < m.lines.characters.len() { m.lines.me = m.lines.characters[i].clone(); m.lines.revealed.clear() } },
+        .View => { if i < lines.PRACTICES.len() { m.lines.view = lines.PRACTICES[i]; m.lines.revealed.clear(); m.lines.all_shown = false } },
+        .From => {
+            m.lines.from = section
+            if section is .Some(f) && m.lines.to is .Some(t) && t < f { m.lines.to = section }
+        },
+        .To => {
+            m.lines.to = section
+            if section is .Some(t) && m.lines.from is .Some(f) && f > t { m.lines.from = section }
+        },
+    }
+    let was = m.lines.at
+    let same_lines = m.lines.picker == .View
+    m.lines.picker = .Closed
+    m.settle()
+    if same_lines && was is .Some(at) { m.go_to(at) }
+    m.save_place(false)
+}
+
+pub fn update_lines(mut m: Model, msg: LinesMsg) {
+    match msg {
+        .OpenPlay(i) => {
+            let id = lines.plays()[i].id.clone()
+            m.go(Place { play: id })
+            m.save_new_place()
+        },
+        .OpenMine(i) => {
+            let id = m.lines.mine[i].id.clone()
+            m.go(Place { mine: id })
+            m.save_new_place()
+        },
+        .Home => {
+            m.go(Place {})
+            m.save_new_place()
+        },
+        .Add => m.add_script(),
+        .AskDelete(i) => { m.lines.deleting = .Some(i); m.place_lines() },
+        .KeepIt => { m.lines.deleting = .None; m.place_lines() },
+        .Delete(i) => {
+            if i >= m.lines.mine.len() { return }
+            m.lines.deleting = .None
+            let path = "/api/mine/${m.lines.mine[i].id}"
+            m.page.ask(kit.Request { op: "fetch", key: "deleted", method: "DELETE", path })
+        },
+        .Open(p) => {
+            m.quiet()
+            m.lines.picker = if m.lines.picker == p { .Closed } else { p }
+            m.show_lines()
+            if m.lines.picker == .Closed && m.lines.at is .Some(at) { m.go_to(at) }
+        },
+        .Choose(i) => choose(mut m, i),
+        .Reveal(key) => { let _ = m.lines.revealed.insert(key) },
+        .ShowAll => { m.lines.all_shown = !m.lines.all_shown; m.lines.revealed.clear() },
+        .First => m.go_to(0),
+        .Previous => {
+            let to: u64 = if m.lines.at is .Some(i) && i > 0 { i - 1 } else { 0 }
+            m.go_to(to)
+        },
+        .Next => {
+            let to: u64 = if m.lines.at is .Some(i) { std.num.min(i + 1, m.lines.my_lines.len() - 1) } else { 0 }
+            m.go_to(to)
+        },
+        .Last => {
+            let count = m.lines.my_lines.len()
+            if count > 0 { m.go_to(count - 1) }
+        },
+        .Read => {
+            let start = if m.lines.at is .Some(i) { m.lines.script.cue_before(m.lines.my_lines[i], m.lines.me) ?? m.lines.span.from } else { m.lines.span.from }
+            let first = std.num.max(start, m.lines.span.from)
+            m.read_on(first)
+        },
+        .Hush => m.quiet(),
+        .SaidIt => {
+            if m.lines.reading == .Waiting && m.lines.at is .Some(i) {
+                let after = m.lines.my_lines[i] + 1
+                m.read_on(after)
+            }
+        },
+    }
+}
+
+pub fn Model.save_new_place(mut m: Model) {
+    let place = std.json.encode(m.lines.place)
+    m.page.put_in_address(true, place)
+}
+
+priv fn Model.add_script(mut m: Model) {
+    let value = m.lines.draft.clone()
+    m.page.show_form(kit.Form {
+        id: "script", title: "Add a script", ok: "Save",
+        about: "Start each speech with the speaker's name in capitals and a colon, like HAMLET: To be, or not to be.",
+        fields: [kit.Field { label: "Your script", value, kind: "long", hint: "# My play" }],
+    })
+}
+
+/// Your own scripts, from the server or the device.
+priv fn Model.take_mine(mut m: Model, body: str) {
+    m.lines.mine = std.json.decode<Vec<lines.MyScriptInfo>>(body) ?? []
+    m.lines.mine_state = .Ready
+    m.lines.deleting = .None
+}
+
+/// What a fetch came back with.
+pub fn Model.lines_answered(mut m: Model, a: kit.Answer) {
+    let good = a.is_good()
+    if a.key == "mine" {
+        if good {
+            m.take_mine(a.body)
+            m.page.keep("mine", a.body)
+            if m.page.who.is_empty() { m.page.ask_who() }
+        } else if a.status == 401 { m.lines.mine = []; m.lines.mine_state = .SignedOut }
+        // The ones kept on the device stay on screen.
+        else if m.lines.mine_state != .Ready { m.lines.mine_state = .Failed }
+        if m.lines.screen == .Library { m.place_lines() }
+    } else if a.key.starts_with("script ") {
+        // From before the last move to another script.
+        if m.lines.screen == .Library || a.key != "script ${m.lines.place.path()}" { return }
+        if good {
+            if m.lines.place.mine.is_empty() { m.open(a.body); return }
+            m.page.keep(a.key, a.body)
+            if a.body != m.lines.opened { m.open_mine(a) }
+        } else if m.lines.screen == .Loading {
+            m.fail_home(if a.status != 0 { a } else { kit.Answer { key: "", status: 404, body: "No connection, and that script isn't on this device yet." } })
+        }
+    } else if a.key == "saved" {
+        let kept: Option<lines.Saved> = if good { (try std.json.decode<lines.Saved>(a.body)).ok() } else { .None }
+        if kept is .Some(s) {
+            m.lines.draft = ""
+            m.go(Place { mine: s.id.clone() })
+            m.save_new_place()
+        } else {
+            m.page.trouble = a.why()
+            m.place_lines()
+        }
+    } else if a.key == "deleted" {
+        m.page.trouble = if good { "" } else { a.why() }
+        m.load_mine()
+        m.place_lines()
+    }
+}
+
+/// Something kept on this device from before.
+priv fn Model.lines_remembered(mut m: Model, a: kit.Answer) {
+    if a.key == "mine" {
+        if a.is_good() && m.lines.mine_state == .Loading { m.take_mine(a.body); m.place_lines() }
+    } else if a.key == "script ${m.lines.place.path()}" && m.lines.screen == .Loading && a.is_good() { m.open_mine(a) }
+}
+
+priv fn Model.open_mine(mut m: Model, a: kit.Answer) {
+    let kept: Option<lines.MyScript> = (try std.json.decode<lines.MyScript>(a.body)).ok()
+    if kept is .Some(s) { m.lines.opened = a.body.clone(); m.open(s.text) } else { m.fail_home(a) }
+}
+
+pub fn Model.fail_home(mut m: Model, a: kit.Answer) {
+    m.go(Place {})
+    m.page.trouble = a.why()
+    m.place_lines()
+}
+
+/// What the page says, for Learn your lines.
+pub fn lines_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(text) => {
+            let place = std.json.decode<Place>(text) catch { _ => return false }
+            m.go(move place)
+        },
+        .Answered(a) => m.lines_answered(a),
+        .Remembered(a) => m.lines_remembered(a),
+        .Filled(f) => {
+            m.lines.draft = f.values.get(0) ?? ""
+            if m.lines.draft.trim().is_empty() { return true }
+            let body = std.json.encode(lines.SaveScript { text: m.lines.draft.clone() })
+            m.page.ask(kit.Request { op: "fetch", key: "saved", method: "POST", path: "/api/mine", body })
+        },
+        .Look { back } => { if back && m.lines.screen == .Library { m.load_mine() } },
+        .Key(name) => line_key(mut m, name),
+        // Done speaking.
+        .Own { kind, .. } => {
+            if kind != 5 { return false }
+            if m.lines.reading is .Speaking(b) { m.read_on(b + 1) }
+        },
+        _ => {},
+    }
+    true
+}
+
+priv fn line_key(mut m: Model, name: str) {
+    if m.lines.screen != .Practice { return }
+    if name == "Escape" {
+        if m.lines.picker != .Closed && !m.lines.me.is_empty() { update_lines(mut m, .Open(m.lines.picker)) }
+    } else if m.lines.picker == .Closed {
+        if name == "ArrowLeft" { update_lines(mut m, .Previous) }
+        else if name == "ArrowRight" { update_lines(mut m, .Next) }
+        else if name == "Home" { update_lines(mut m, .First) }
+        else if name == "End" { update_lines(mut m, .Last) }
+    }
+}

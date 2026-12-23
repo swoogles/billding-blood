@@ -114,7 +114,7 @@ pub fn bring_back_here(mut v: View, rows: Vec<PlacedRow>) {
 pub fn edit_here(mut v: View, id: str, change: ItemEdit) {
     let .Some(was) = find_row(v, id) else { return }
     let r = was.row.clone()
-    if change.name is .Some(n) { r.name = squished(n) }
+    if change.name is .Some(n) { r.name = txt.squished(n) }
     if change.note is .Some(n) { r.note = n.trim() }
     if change.section is .Some(s) { r.section = s.clone() }
     if r.section != was.row.section && was.heading == was.row.section {

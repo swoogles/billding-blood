@@ -10,7 +10,7 @@ pub struct Part {
 
 /// Reads "1 1/2 cups" or "2".
 pub fn Part.parse(text: str) -> Part {
-    let ws = words_of(text)
+    let ws = txt.words_of(text)
     let n: u64 = 0
     while n < ws.len() && parse_amount(ws[n]) is .Some(_) { n += 1 }
     Part {
@@ -88,7 +88,7 @@ priv fn Measure.fits(m: Measure, n: f64) -> bool { m.is_clean(n) && m.snap(n) >=
 
 /// A unit's one spelling: "cups" is "cup", "Jars" is "jar".
 pub fn normal_unit(unit: str) -> str {
-    let text = squished(std.text.lower(unit))
+    let text = txt.squished(std.text.lower(unit))
     if match_unit(text) is .Some(u) { return u.clone() }
     if !text.is_empty() && !text.contains(" ") {
         if " pint pints pts ".contains(" $text ") { return "pt" }

@@ -1,0 +1,105 @@
+/// How every app looks: colors, letters and the shapes of things. web/page.css has the same colors.
+namespace kit
+
+pub const PAPER: u32 = 0xF7F5F0
+pub const CARD: u32 = 0xFFFFFF
+pub const EDGE: u32 = 0xD8D3C6
+pub const INK: u32 = 0x26232E
+pub const SOFT: u32 = 0x6B6675
+pub const PURPLE: u32 = 0x3B3366
+pub const TINT: u32 = 0xE9E5F5
+pub const RED: u32 = 0xA3302B
+
+/// Letter sizes: text to read, buttons and notices, and small print; and how tall a line of each is.
+pub const TEXT_SIZE: f32 = 17.0
+pub const LABEL_SIZE: f32 = 15.0
+pub const HEAD_SIZE: f32 = 19.0
+pub const SMALL_SIZE: f32 = 14.0
+pub const TEXT_LINE: f32 = 24.0
+pub const LABEL_LINE: f32 = 22.0
+pub const SMALL_LINE: f32 = 20.0
+
+/// How tall something to tap is: in a list, and in the bars above and below it.
+pub const TAP: f32 = 44.0
+pub const BAR_TAP: f32 = 40.0
+
+pub fn color(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+pub fn px(n: f32) -> ui.Sizing { ui.Sizing.Fixed { pt: n } }
+
+pub fn text_style(size: f32, face: u8, rgb: u32) -> ui.Style {
+    ui.Style { font: ui.Font.sized(size, face), color: .Some(color(rgb)), skip_text_measure: true }
+}
+
+pub fn centered_style(size: f32, rgb: u32) -> ui.Style {
+    ui.Style { font: ui.Font.aligned(size, ui.FACE_REGULAR, .Center), color: .Some(color(rgb)), skip_text_measure: true }
+}
+
+priv fn button_style(bg: u32, edge: u32, ink: u32, align: ui.TextAlign) -> ui.Style {
+    ui.Style {
+        font: ui.Font.aligned(LABEL_SIZE, ui.FACE_MEDIUM, align)
+        color: .Some(color(ink))
+        bg: .Some(color(bg))
+        hover_bg: .Some(ui.Color.mix_srgb(color(bg), color(PURPLE), 0.08))
+        border: .Some(color(edge))
+        border_w: 1.0
+        radius: 10.0
+        pad: ui.Insets.xy(12.0, 0.0)
+    }
+}
+
+/// The styles every frame uses, made once at its start.
+@derive(Copy)
+pub struct Looks {
+    pub page: ui.StyleId,
+    pub title: ui.StyleId,
+    pub head: ui.StyleId,
+    pub body: ui.StyleId,
+    pub soft: ui.StyleId,
+    pub notice: ui.StyleId,
+    pub trouble: ui.StyleId,
+    pub small: ui.StyleId,
+    pub count: ui.StyleId,
+    pub row: ui.StyleId,
+    pub chosen_row: ui.StyleId,
+    pub plain: ui.StyleId,
+    pub chosen: ui.StyleId,
+    pub primary: ui.StyleId,
+    pub danger: ui.StyleId,
+    pub quiet: ui.StyleId,
+    pub band: ui.StyleId,
+    /// Something to check off, and one that has been.
+    pub item: ui.StyleId,
+    pub done: ui.StyleId,
+}
+
+pub fn looks<Msg>(mut v: ui.View<Msg>) -> Looks {
+    let tap = ui.Style {
+        font: ui.Font.aligned(TEXT_SIZE, ui.FACE_REGULAR, .Left), color: .Some(color(INK)),
+        bg: .Some(color(PAPER)), hover_bg: .Some(color(TINT)), radius: 8.0, pad: ui.Insets.xy(8.0, 0.0),
+    }
+    Looks {
+        item: v.style(tap),
+        done: v.style(ui.Style { color: .Some(color(SOFT)), ..tap }),
+        page: v.style(ui.Style { bg: .Some(color(PAPER)) }),
+        title: v.style(text_style(30.0, ui.FACE_BOLD, INK)),
+        head: v.style(text_style(HEAD_SIZE, ui.FACE_SEMIBOLD, INK)),
+        body: v.style(text_style(TEXT_SIZE, ui.FACE_REGULAR, INK)),
+        soft: v.style(text_style(TEXT_SIZE, ui.FACE_REGULAR, SOFT)),
+        notice: v.style(text_style(LABEL_SIZE, ui.FACE_REGULAR, INK)),
+        trouble: v.style(text_style(LABEL_SIZE, ui.FACE_REGULAR, RED)),
+        small: v.style(text_style(SMALL_SIZE, ui.FACE_REGULAR, SOFT)),
+        count: v.style(centered_style(SMALL_SIZE, SOFT)),
+        row: v.style(button_style(CARD, EDGE, INK, .Left)),
+        chosen_row: v.style(button_style(TINT, PURPLE, PURPLE, .Left)),
+        plain: v.style(button_style(CARD, EDGE, INK, .Center)),
+        chosen: v.style(button_style(TINT, PURPLE, PURPLE, .Center)),
+        primary: v.style(button_style(PURPLE, PURPLE, 0xFFFFFF, .Center)),
+        danger: v.style(button_style(CARD, RED, RED, .Center)),
+        quiet: v.style(ui.Style {
+            font: ui.Font.aligned(LABEL_SIZE, ui.FACE_REGULAR, .Center), color: .Some(color(SOFT)),
+            bg: .Some(color(PAPER)), hover_bg: .Some(color(TINT)), radius: 8.0,
+        }),
+        band: v.style(ui.Style { bg: .Some(color(TINT)), radius: 10.0, pad: ui.Insets.xy(12.0, 0.0) }),
+    }
+}

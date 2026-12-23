@@ -1,0 +1,67 @@
+namespace kit
+
+/// A page with every character 8 px wide at 16 px.
+priv fn page_of(width: f32) -> Page {
+    Page { width, height: 600.0, widths: Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } }
+}
+
+test "lines break where the words stop fitting" {
+    let w = page_of(400.0).widths
+    let words: Vec<str> = ["aaaa", "bbbb", "cc", "dddddddddddd"]
+    let ends: Vec<u64> = [2, 3, 4]
+    assert w.breaks(words, 16.0, false, 80.0) == ends
+    assert w.fitted("aaaaaaaaaaaa", 16.0, true, 48.0) == "aaaaa…"
+}
+
+test "a change waits, and the server's copy isn't taken until it has it" {
+    let p = page_of(400.0)
+    p.write("change", "POST", "/x", "", "")
+    p.look("/all", true)
+    assert p.is_ahead() && p.sync.stale && p.sync.looking.is_empty()
+    p.written(Answer { key: "change", status: 200, body: "" })
+    assert p.is_due()
+    p.look("/all", true)
+    p.write("change", "POST", "/x", "", "")
+    let key = p.sync.looking.clone()
+    assert p.looked(Answer { key, status: 200, body: "old" }, true) is .TooSoon
+}
+
+test "a change that's turned down says why and asks for another look" {
+    let p = page_of(400.0)
+    p.write("change", "POST", "/x", "", "")
+    p.written(Answer { key: "change", status: 409, body: "Too late." })
+    assert p.trouble == "Too late." && p.is_due()
+    let none: Option<Band<u64>> = .None
+    assert p.band_height(none) > 0.0
+}
+
+test "long trouble takes as many lines as it needs" {
+    let p = page_of(400.0)
+    let none: Option<Band<u64>> = .None
+    p.trouble = "Short."
+    let one = p.band_height(none)
+    p.trouble = "This is a much longer thing to say about what went wrong, which can't fit on one line, or on two, of a phone's narrow screen at all."
+    assert p.band_height(none) > one
+}
+
+test "choices go two to a row on a phone" {
+    assert page_of(400.0).choices_height(4) == 2.0 * CHOICES
+    assert page_of(400.0).choices_height(2) == CHOICES
+    assert page_of(900.0).choices_height(4) == CHOICES
+}
+
+test "rows are as tall as what's in them" {
+    let p = page_of(400.0)
+    let short: Row<u64> = p.check_row("Eggs", "", false, 1, Button { key: "e", label: "Edit", msg: 2 })
+    let long: Row<u64> = p.check_row("Eggs from the farm stand past the second bridge, if it's open", "2 dozen", false, 1, Button { key: "e", label: "Edit", msg: 2 })
+    assert short.height() == TAP && long.height() > TAP + SMALL_LINE
+}
+
+test "who is signed in comes from the device, then the server" {
+    let p = page_of(400.0)
+    p.ask_who()
+    let _ = p.hear(15, "{\"key\":\"who\",\"status\":200,\"body\":\"a@b.c\"}")
+    assert p.who == "a@b.c"
+    let _ = p.hear(3, "{\"key\":\"who\",\"status\":200,\"body\":\"{\\\"email\\\":\\\"d@e.f\\\"}\"}")
+    assert p.who == "d@e.f"
+}

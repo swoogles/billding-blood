@@ -2,17 +2,37 @@
 /// someone adds takes signing in, and stays theirs alone.
 namespace billding
 
-priv const NOT_YOURS: str = "That isn't one of yours."
+const SCRIPTS: u32 = 100
+const SCRIPT_CREATE: u32 = 101
+const SCRIPT_GET: u32 = 102
+const SCRIPT_UPDATE: u32 = 103
+const SCRIPT_DELETE: u32 = 104
 
-priv fn plain(status: u16, message: str) -> http.Response { http.Response.text(status, message.clone()) }
+pub fn lines_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    b.add(.Get, "/api/mine", SCRIPTS)?
+    b.add(.Post, "/api/mine", SCRIPT_CREATE)?
+    b.add(.Get, "/api/mine/{id}", SCRIPT_GET)?
+    b.add(.Put, "/api/mine/{id}", SCRIPT_UPDATE)?
+    b.add(.Delete, "/api/mine/{id}", SCRIPT_DELETE)?
+}
 
-priv fn db_down() -> http.Response { plain(500, "Something went wrong saving or loading that. Try again in a moment.") }
+pub fn answer_lines(req: http.Request, route: u32, owner: str) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if route == SCRIPTS { return list_scripts(owner)? }
+    if route == SCRIPT_CREATE { return save_script(owner, .None, req)? }
+    let id = req.param(0) ?? ""
+    if !is_id(id) { fail not_yours() }
+    if route == SCRIPT_GET { get_script(owner, id)? }
+    else if route == SCRIPT_UPDATE { save_script(owner, .Some(id), req)? }
+    else { delete_script(owner, id)? }
+}
+
+priv fn not_yours() -> Refusal { Refusal { status: 404, why: "That isn't one of yours." } }
 
 priv fn is_id(raw: str) -> bool { (try std.Uuid.parse(raw)).is_ok() }
 
-pub fn list_scripts(owner: str) -> http.Response needs { Db } {
+priv fn list_scripts(owner: str) -> http.Response needs { Db } fails { DbFailed } {
     let sql = "SELECT id::text, title, to_json(updated_at)#>>'{}' FROM lines.scripts WHERE owner = $$1 ORDER BY updated_at DESC"
-    let found = Db.query("lines-list", sql, [pg.Param.text(owner)]) catch { DbFailed {} => return db_down() }
+    let found = Db.query("lines-list", sql, [pg.Param.text(owner)])?
     let out: Vec<lines.MyScriptInfo> = []
     for row in found.rows {
         out.push(lines.MyScriptInfo { id: text_at(row, 0), title: text_at(row, 1), updatedAt: text_at(row, 2) })
@@ -20,11 +40,10 @@ pub fn list_scripts(owner: str) -> http.Response needs { Db } {
     http.Response.json(200, out)
 }
 
-pub fn get_script(owner: str, id: str) -> http.Response needs { Db } {
-    if !is_id(id) { return plain(404, NOT_YOURS) }
+priv fn get_script(owner: str, id: str) -> http.Response needs { Db } fails { DbFailed, Refusal } {
     let sql = "SELECT id::text, title, body, to_json(updated_at)#>>'{}' FROM lines.scripts WHERE id = $$1::uuid AND owner = $$2"
-    let found = Db.query("lines-get", sql, [pg.Param.text(id), pg.Param.text(owner)]) catch { DbFailed {} => return db_down() }
-    if found.rows.is_empty() { return plain(404, NOT_YOURS) }
+    let found = Db.query("lines-get", sql, [pg.Param.text(id), pg.Param.text(owner)])?
+    if found.rows.is_empty() { fail not_yours() }
     let row = found.rows[0]
     http.Response.json(200, lines.MyScript {
         id: text_at(row, 0), title: text_at(row, 1), text: text_at(row, 2), updatedAt: text_at(row, 3),
@@ -32,15 +51,14 @@ pub fn get_script(owner: str, id: str) -> http.Response needs { Db } {
 }
 
 /// Saves the script in `req` as a new one, or over `id`.
-pub fn save_script(owner: str, id: Option<str>, req: http.Request) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } {
-    if id is .Some(given) && !is_id(given) { return plain(404, NOT_YOURS) }
-    let sent = req.json<lines.SaveScript>() catch { http.Answered { answer } => return answer }
-    let checked = lines.check_script(sent.text) catch { lines.Unusable { why } => return plain(400, why) }
+priv fn save_script(owner: str, id: Option<str>, req: http.Request) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let script = sent<lines.SaveScript>(req)?
+    let checked = lines.check_script(script.text) catch { lines.Unusable { why } => fail asks(why) }
     let key = if id is .Some(given) { given.clone() } else {
         let fresh = std.Uuid.v4() catch {
             e => {
                 log("error", "lines-create", "no random id", "$e")
-                return db_down()
+                fail DbFailed {}
             },
         }
         fresh.text()
@@ -50,16 +68,15 @@ pub fn save_script(owner: str, id: Option<str>, req: http.Request) -> http.Respo
     } else {
         "INSERT INTO lines.scripts (id, owner, title, body) VALUES ($$1::uuid, $$2, $$3, $$4) RETURNING 1"
     }
-    let params: Vec<pg.Param> = [pg.Param.text(key), pg.Param.text(owner), pg.Param.text(checked.title), pg.Param.text(sent.text)]
-    let done = Db.query("lines-save", sql, params) catch { DbFailed {} => return db_down() }
-    if done.rows.is_empty() { return plain(404, NOT_YOURS) }
+    let params: Vec<pg.Param> = [pg.Param.text(key), pg.Param.text(owner), pg.Param.text(checked.title), pg.Param.text(script.text)]
+    let done = Db.query("lines-save", sql, params)?
+    if done.rows.is_empty() { fail not_yours() }
     http.Response.json(200, lines.Saved { id: key, title: checked.title, characters: checked.characters })
 }
 
-pub fn delete_script(owner: str, id: str) -> http.Response needs { Db } {
-    if !is_id(id) { return plain(404, NOT_YOURS) }
+priv fn delete_script(owner: str, id: str) -> http.Response needs { Db } fails { DbFailed, Refusal } {
     let sql = "DELETE FROM lines.scripts WHERE id = $$1::uuid AND owner = $$2 RETURNING 1"
-    let gone = Db.query("lines-delete", sql, [pg.Param.text(id), pg.Param.text(owner)]) catch { DbFailed {} => return db_down() }
-    if gone.rows.is_empty() { return plain(404, NOT_YOURS) }
+    let gone = Db.query("lines-delete", sql, [pg.Param.text(id), pg.Param.text(owner)])?
+    if gone.rows.is_empty() { fail not_yours() }
     http.Response.text(200, "{}").with_content_type("application/json")
 }

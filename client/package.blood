@@ -2,6 +2,8 @@
 Package {
     name: "client"
     deps: [
+        Dep { name: "txt" }
+        Dep { name: "kit" }
         Dep { name: "lines" }
         Dep { name: "list" }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }

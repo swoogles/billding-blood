@@ -1,0 +1,75 @@
+/// The apps in the browser, one of which the page says it is. Each keeps its own state and rules, and
+/// says what its rows and bars are; this puts them on the one kind of screen there is, from kit.
+/// To add an app: a file with its state and rules, and a case in each `match` here.
+namespace client
+
+@derive(Copy, Eq, Show)
+pub enum App { Lines, Lists }
+
+pub struct Model {
+    pub page: kit.Page = kit.Page {},
+    pub app: App = App.Lines,
+    pub lines: Lines = Lines {},
+    pub lists: Lists = Lists {},
+}
+
+@derive(Copy)
+pub enum Msg {
+    Page(kit.Act),
+    Lines(LinesMsg),
+    Lists(ListMsg),
+}
+
+/// How tall the bars above and below the rows are.
+pub fn Model.header_height(m: Model) -> f32 { match m.app { .Lines => m.lines_header_height(), .Lists => m.lists_header_height() } }
+pub fn Model.footer_height(m: Model) -> f32 { match m.app { .Lines => m.lines_footer_height(), .Lists => m.lists_footer_height() } }
+
+pub fn Model.lay_out(mut m: Model) { match m.app { .Lines => m.lay_out_lines(), .Lists => m.lay_out_lists() } }
+
+/// Places rows this tall on the screen.
+pub fn Model.place(mut m: Model, heights: Vec<f32>) {
+    let bars = m.header_height() + m.footer_height()
+    m.page.place(heights, bars)
+}
+
+pub fn Model.resize(mut m: Model, width: f32, height: f32) { if m.page.resize(width, height) { m.lay_out() } }
+
+pub fn update(mut m: Model, msg: Msg) {
+    match msg {
+        .Page(what) => m.page.act(what),
+        .Lines(what) => update_lines(mut m, what),
+        .Lists(what) => update_lists(mut m, what),
+    }
+}
+
+/// Something happened on the page. False when it made no sense.
+pub fn happened(mut m: Model, kind: u32, text: str) -> bool {
+    let e = m.page.hear(kind, text)
+    m.app = if m.page.app == "list" { .Lists } else { .Lines }
+    match e {
+        .Nothing => true,
+        .Resized => { m.lay_out(); true },
+        .Bad => false,
+        _ => match m.app { .Lines => lines_heard(mut m, e), .Lists => lists_heard(mut m, e) },
+    }
+}
+
+pub fn draw(m: Model, mut v: ui.View<Msg>) {
+    let look = kit.looks(mut v)
+    let own = script_looks(mut v)
+    v.col("page", ui.Box { style: look.page, w: .Fill, h: .Fill, align: .Center }) { mut v =>
+        match m.app { .Lines => lines_header(m, mut v, look), .Lists => lists_header(m, mut v, look) }
+        m.page.rows(mut v, |i: u64| -> bool { m.app == .Lines && m.is_current(i) }, |mut v: ui.View<Msg>, i: u64| {
+            match m.app {
+                .Lines => draw_line_row(m, mut v, look, own, m.lines.rows[i]),
+                .Lists => m.page.draw_row(mut v, look, m.lists.rows[i]),
+            }
+        })
+        match m.app { .Lines => lines_footer(m, mut v, look), .Lists => lists_footer(m, mut v, look) }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    update(mut m, msg)
+    cmds
+}

@@ -1,18 +1,26 @@
-// What every app's page does for the Blood module: draws it, carries out what it asks (network,
-// address bar), and tells it what happened.
+// What every app's page does for the Blood module: draws it, carries out what it asks (kit/page.blood
+// lists the requests), and tells it what happened. An app adds only what no other app needs.
 import { start, fail } from './host.js'
 import { EV } from './abi.js'
+import { forms } from './form.js'
+import { installed } from './install.js'
+import { listen } from './live.js'
+import { kept, outbox } from './outbox.js'
+import { scrolling } from './touch.js'
 
-const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7 }
+// Numbered as in kit/page.blood.
+const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15 }
 
-let app, send, carryOut, placeKeys
+let app, send, own, saved, changes
 
 export function tell(kind, text) {
+  if (!app) return
   if (!app.event(kind, text)) console.error(JSON.stringify({ stage: 'app-event', kind, detail: text.slice(0, 200) }))
   send()
 }
+const tellJson = (kind, value) => tell(kind, JSON.stringify(value))
 
-// Character widths at 16 px, in 1/64 px, in the order client/page.blood reads them.
+// Character widths at 16 px, in 1/64 px, in the order kit/text.blood reads them.
 function widths() {
   const ink = document.createElement('canvas').getContext('2d')
   const codes = [...Array(0x250).keys(), ...Array.from({ length: 0x40 }, (_, i) => 0x2000 + i)]
@@ -23,18 +31,19 @@ function widths() {
   return JSON.stringify({ regular: measure(400), bold: measure(600) })
 }
 
+// The address holds where someone is.
 function placeInAddress() {
   const query = new URLSearchParams(location.search)
-  return JSON.stringify(Object.fromEntries(Object.entries(placeKeys).map(([k, q]) => [k, query.get(q) ?? ''])))
+  return JSON.stringify(Object.fromEntries(Object.entries(own.keys).map(([k, q]) => [k, query.get(q) ?? ''])))
 }
-
 function setAddress(method, body) {
   const place = JSON.parse(body), query = new URLSearchParams()
-  for (const [k, q] of Object.entries(placeKeys)) if (place[k]) query.set(q, place[k])
+  for (const [k, q] of Object.entries(own.keys)) if (place[k]) query.set(q, place[k])
   const url = query.size ? `?${query}` : location.pathname
   if (method === 'push') history.pushState(null, '', url)
   else history.replaceState(null, '', url)
 }
+addEventListener('popstate', () => tell(EVENT.place, placeInAddress()))
 
 async function answerTo({ key, method, path, body, tries }) {
   for (let turn = 1; ; turn++) {
@@ -48,97 +57,160 @@ async function answerTo({ key, method, path, body, tries }) {
     }
   }
 }
-
-// One at a time, in the order asked, so a later change never overtakes an earlier one.
+// Changes go one at a time, in the order asked, so a later one never overtakes an earlier one.
 let last = Promise.resolve(), fetching = 0
-export const isFetching = () => fetching > 0
 function fetchFor(r) {
   fetching++
-  last = last.then(async () => {
+  const go = async () => {
     const answer = await answerTo(r)
     fetching--
-    carryOut.answered?.(r, answer)
-    tell(EVENT.answer, JSON.stringify(answer))
-  }).catch(err => console.error(JSON.stringify({ stage: `answer-${r.key}`, detail: String(err) })))
+    tellJson(EVENT.answer, answer)
+  }
+  const done = r.method === 'GET' ? go() : last = last.then(go)
+  done.catch(err => console.error(JSON.stringify({ stage: `answer-${r.key}`, detail: String(err) })))
 }
 
+// The box for adding things.
+const bar = document.getElementById('add'), box = bar.querySelector('input')
+box.addEventListener('input', () => tell(EVENT.typed, box.value))
+// Pasted lines are separate things; a one-line box would run them together.
+box.addEventListener('paste', e => {
+  const text = e.clipboardData?.getData('text/plain') ?? ''
+  if (!/[\r\n]/.test(text.trim())) return
+  e.preventDefault()
+  box.setRangeText(text.trim().replace(/\s*[\r\n]+\s*/g, ', '), box.selectionStart, box.selectionEnd, 'end')
+  tell(EVENT.typed, box.value)
+})
+bar.addEventListener('submit', e => {
+  e.preventDefault()
+  const text = box.value
+  if (!text.trim()) return
+  box.value = ''
+  tell(EVENT.add, text)
+  box.focus()
+})
+
+const form = forms(answer => tellJson(EVENT.filled, answer))
+
+// Other people's changes arrive as they happen.
+let away = false
+const live = listen({ changed: () => tell(EVENT.changed, ''), away: on => { away = on; showStatus() } })
+
+const status = document.getElementById('away')
+function showStatus() {
+  const n = changes?.count() ?? 0
+  const text = !navigator.onLine ? (n ? `Offline · ${n} waiting to save` : 'Offline')
+    : n && changes.stuck() ? `${n} waiting to save`
+    : away ? "Reconnecting · others' changes may be missing" : ''
+  if (status.textContent !== text) status.textContent = text
+  status.hidden = !text
+}
+addEventListener('offline', showStatus)
+addEventListener('online', () => { showStatus(); tell(EVENT.look, 'back') })
+
+// "Ana added eggs", with a pop, for a few seconds.
+const news = document.getElementById('news')
+let newsTimer = 0
+function say(text) {
+  news.textContent = text
+  news.classList.remove('pop')
+  void news.offsetWidth // so the animation runs again
+  news.classList.add('pop', 'show')
+  clearTimeout(newsTimer)
+  newsTimer = setTimeout(() => { news.classList.remove('show'); tell(EVENT.newsOver, '') }, 8_000)
+}
+
+// Time to look at the server again: 'back' when the page is shown again, and 'again' every 15 seconds
+// while it's being used and isn't told of changes.
+let used = Date.now()
+for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { used = Date.now() }, true)
+const look = why => { if (document.visibilityState === 'visible' && !fetching && !form.isOpen()) tell(EVENT.look, why) }
+document.addEventListener('visibilitychange', () => { used = Date.now(); look('back') })
+setInterval(() => { if (!live.connected() && Date.now() - used < 5 * 60_000) look('again') }, 15_000)
+
+// Signing out leaves nothing on the device.
+function leave(path) {
+  if (path === '/auth/logout') {
+    if (!navigator.onLine) { alert("You're offline. Connect to sign out."); return }
+    const n = changes.count()
+    if (n && !confirm(`${n} ${n === 1 ? "change hasn't" : "changes haven't"} been saved yet. Sign out and lose ${n === 1 ? 'it' : 'them'}?`)) return
+    changes.clear()
+    saved.clear()
+  }
+  // Signing in comes back to where they are now.
+  location.assign(path === '/auth/signin' ? `${path}?return=${encodeURIComponent(location.pathname + location.search)}` : path)
+}
+
+const ops = {
+  fetch: fetchFor,
+  url: r => setAddress(r.method, r.body),
+  leave: r => leave(r.path),
+  bar(r) {
+    bar.hidden = r.method === 'hide'
+    if (bar.hidden) box.value = ''
+    box.placeholder = r.body
+    box.setAttribute('aria-label', r.key)
+  },
+  typed(r) { box.value = r.body; tell(EVENT.typed, box.value) },
+  form: r => form.ask(JSON.parse(r.body)),
+  listen: r => live.to(r.path),
+  news: r => say(r.body),
+  // With no signal, `online` does it.
+  soon: () => setTimeout(() => { if (navigator.onLine) tell(EVENT.look, 'back') }, 5_000),
+  write: r => changes.add(r),
+  keep: r => saved.set(r.key, r.body),
+  recall(r) {
+    const body = saved.get(r.key)
+    tellJson(EVENT.kept, { key: r.key, status: body === null ? 404 : 200, body: body ?? '' })
+  },
+}
 function carry(r) {
-  if (r.op === 'fetch') fetchFor(r)
-  else if (r.op === 'url') setAddress(r.method, r.body)
-  else if (r.op === 'leave') { if (carryOut.leaving?.(r.path) !== false) location.assign(r.path) }
-  else if (carryOut[r.op]) carryOut[r.op](r)
+  const op = ops[r.op] ?? own.ops?.[r.op]
+  if (op) op(r)
   else console.error(JSON.stringify({ stage: 'request', detail: `unknown op ${r.op}` }))
 }
 
-addEventListener('popstate', () => tell(EVENT.place, placeInAddress()))
 addEventListener('keydown', e => {
-  if (document.querySelector('dialog[open]') || e.target.matches?.('#add input') || e.metaKey || e.ctrlKey || e.altKey) return
+  if (form.isOpen() || e.target === box || e.metaKey || e.ctrlKey || e.altKey) return
   if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Escape'].includes(e.key)) {
     if (e.key !== 'Escape') { e.preventDefault(); e.stopPropagation() }
     tell(EVENT.key, e.key)
   }
 }, true)
 
-// Scrolling goes straight to the list, whole points at a time.
-const surface = document.getElementById('surface')
-let owed = 0
-function scroll(down) {
-  owed += down
-  const whole = Math.trunc(owed)
-  if (whole) { owed -= whole; tell(EVENT.scroll, String(whole)) }
-}
-surface.addEventListener('wheel', e => {
-  if (e.ctrlKey || e.metaKey) return
-  e.preventDefault()
-  e.stopPropagation()
-  scroll(e.deltaY * (e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? innerHeight : 1))
-}, { capture: true, passive: false })
+scrolling(document.getElementById('surface'), { scrolled: down => tell(EVENT.scroll, String(down)), cancel: () => send(EV.blur) })
 
-// Blood's page host has no touch scrolling. Once a finger moves, cancel the press it began and
-// scroll instead, carrying on a little after it lifts.
-let finger = null, glide = 0
-surface.addEventListener('pointerdown', e => {
-  cancelAnimationFrame(glide)
-  finger = e.pointerType === 'touch' && e.isPrimary ? { y: e.clientY, at: e.timeStamp, speed: 0, moving: false } : null
-}, true)
-surface.addEventListener('pointermove', e => {
-  if (!finger || !e.isPrimary) return
-  const dy = e.clientY - finger.y
-  if (!finger.moving && Math.abs(dy) < 8) return
-  e.stopPropagation()
-  if (!finger.moving) { finger.moving = true; send(EV.blur) }
-  finger.speed = dy / Math.max(1, e.timeStamp - finger.at)
-  finger.y = e.clientY
-  finger.at = e.timeStamp
-  scroll(-dy)
-}, true)
-surface.addEventListener('pointerup', e => {
-  if (!finger?.moving) { finger = null; return }
-  let speed = e.timeStamp - finger.at < 60 ? finger.speed : 0, last = performance.now()
-  finger = null
-  const step = now => {
-    const dt = Math.min(now - last, 40)
-    last = now
-    speed *= Math.exp(-dt / 325)
-    if (Math.abs(speed) < 0.03) return
-    scroll(-speed * dt)
-    glide = requestAnimationFrame(step)
-  }
-  glide = requestAnimationFrame(step)
-}, true)
+// Keeps the box above a phone's keyboard.
+visualViewport?.addEventListener('resize', () => { document.body.style.height = `${visualViewport.height}px`; scrollTo(0, 0) })
+
+const id = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
 
 // Starts an app. `keys` are what its address holds, `ops` does what only this app asks for, and
-// `first` runs before it's told where it is.
-export function begin({ keys, ops, first }) {
-  placeKeys = keys
-  carryOut = ops
+// `busy` says when a reload would lose something.
+export function begin(settings) {
+  own = settings
+  saved = kept(own.app)
+  // Changes wait on the device until the server has them.
+  changes = outbox(own.app, {
+    settled(write, answer) {
+      // What couldn't be added goes back in the box to try again.
+      if (write.again && answer.status >= 300) box.value = [write.again, box.value.trim()].filter(Boolean).join(', ')
+      tellJson(EVENT.answer, { key: write.key, ...answer })
+    },
+    signedOut: () => tellJson(EVENT.answer, { key: 'signed out', status: 401, body: '' }),
+    changed: showStatus,
+  })
+  installed(() => form.isOpen() || !!box.value || changes.count() > 0 || !!own.busy?.())
   start({
     captureScroll: true,
     onOpen(surface) {
       ({ app, send } = surface)
+      // A start for ids made on this page, that no other page has.
+      app.event(EVENT.app, JSON.stringify({ app: own.app, seed: id(), waiting: changes.count() }))
       app.event(EVENT.widths, widths())
-      first?.(app)
       app.event(EVENT.place, placeInAddress())
+      showStatus()
+      changes.start()
     },
     onFrame() { app?.requests().forEach(r => queueMicrotask(() => carry(r))) },
   }).catch(fail)

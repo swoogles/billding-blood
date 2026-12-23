@@ -4,11 +4,42 @@ An experiment: billding-software's "Learn your lines" and Lists, rewritten in [B
 0.0.19, server and browser, to compare with the Scala version. It runs on Fly as `billding-blood`, beside it and on the same database:
 https://lines.blood.billdingsoftware.com and https://list.family.blood.billdingsoftware.com.
 
-- `shared/`: the script parser and practice rules, used on both sides
-- `list/`: how Lists reads what's typed, adds amounts up, and orders a store; also used on both sides
-- `server/`: picks an app by subdomain, keeps scripts and lists in Postgres, serves the files
-- `client/`: both browser apps in one module, compiled to WebAssembly and drawn on a canvas
-- `web/`: the page around it, the plays, and Blood's browser host (`web/vendor`)
+Shared by every app:
+
+- `kit/`: what every browser app is made of. `theme.blood` (colors, letters), `parts.blood` (the components),
+  `page.blood` (forms, the box for adding things, the address, the device, who is signed in), `sync.blood` (changes
+  waiting to be sent), `text.blood` (wrapping and fitting)
+- `txt/`: text helpers for the server and the browser
+- `web/`: the page around every app (`page.html`, `page.css`, `page.js` and the scripts it uses), and Blood's browser host
+  (`web/vendor`). `tools/site.mjs` makes each app's page, manifest and service worker from the same templates.
+- `server/`: `host` and `apps` (which app a hostname is), `access` and sign-in, `requests` (checking and refusing), `live`, `db`, `log`
+- `e2e/harness.cjs`: browser tests
+
+One app's own:
+
+- `lines/`, `list/`: its rules, used by the server and the browser
+- `client/<app>.blood` and `<app>_view.blood`: what it knows, and what's on its screens
+- `server/lines.blood`, `server/list*.blood`: its routes and tables
+- `web/apps/<app>/`: its name, icons, and anything only its page does
+
+## Shared first
+
+A fix or an improvement should reach every app at once, so:
+
+- An app says what is on a screen (`kit.Row`, `kit.Button`, `kit.Band`, `kit.Form`); `kit` decides how it looks and fits.
+  An app sets no colors, sizes or styles for anything `kit` has. Lists draws nothing itself. Lines draws only its script and its step buttons.
+- Something a second app would want goes in `kit`, `txt`, `web/` or a shared server file the first time it's written.
+- If a component doesn't fit, give the component what's missing. Don't make a copy in the app.
+- Nothing in `kit`, `txt` or `web/*.js` names an app.
+
+### Adding an app
+
+1. `web/apps/<app>/`: `app.json`, `app.js`, `icon.svg`, then `node tools/icons.cjs <app>` for the PNGs.
+2. `server/apps.blood`: a line in `apps()`, its hundred route ids, and a case in `answer_app`; its routes in a file of its own.
+3. `client/app.blood`: a case in each `match`; its state and screens in two files of their own.
+4. `e2e/<app>.cjs`.
+
+Sign-in, access, offline, installing, live updates, forms, notices and new versions come with that.
 
 ## Run it
 
@@ -18,7 +49,8 @@ https://lines.blood.billdingsoftware.com and https://list.family.blood.billdings
 
 Then open http://lines.localhost:8090 or http://list.family.localhost:8090 and sign in as any email. Lists is
 for people with a grant: set `AUTH_ADMIN_EMAILS` to the email you'll type. Signing in happens at auth.localhost:8090,
-for every app, as in the Scala version. `blood test` runs the tests.
+for every app, as in the Scala version. `blood test` runs the tests, and `e2e/all.sh` tries every app in a browser. Run
+`blood check` too: `blood test` skips drawing code that no test reaches.
 
 `./linux.sh` builds for Linux x86_64, which Fly runs; `./linux.sh aarch64` for ARM. It needs Rust's
 toolchain, and Docker with an x86_64 image to take the C library from. DEPLOY.md has the steps for Fly.
@@ -35,8 +67,9 @@ both versions work out, so a change to those rules must be made in both.
 
 ## Live updates
 
-A page with a list open hears about changes over `/api/lists/{id}/live` (`server/live.blood`, `web/live.js`),
-with the Scala apps' rules: a beat every 10 seconds, a silent connection replaced after 25, a notice while
+A page with a list open hears about changes over `/api/lists/{id}/live`. Any app can do the same with `server/live.blood`
+and `web/live.js`: it needs a route, a case in `prints_of`, and `page.listen(path)`. They follow
+the Scala apps' rules: a beat every 10 seconds, a silent connection replaced after 25, a notice while
 reconnecting, and "Ana added eggs" during a trip. It's server-sent events, not a WebSocket: only the server talks.
 
 Changes made here are sent at once. Changes made in the Scala app are found by asking the database every
@@ -45,7 +78,8 @@ asking 30 minutes after the list last changed). A page stops listening a minute 
 
 ## With no signal
 
-Lists opens and works offline once it's been opened online on that device. Every change is drawn at once by
+Every app opens offline once it's been opened online on that device, and installs to the home screen. In Lines, every
+play works, and your own scripts that were opened there; adding and deleting scripts needs a connection. In Lists, every change is drawn at once by
 `list/local.blood`, kept on the device by `web/outbox.js`, and sent in order when there's a connection, even
 if the page was closed meanwhile. A strip at the top says how many are waiting. A change the server refuses is
 dropped and said, and the list loads again.
@@ -53,10 +87,10 @@ dropped and said, and the list loads again.
 - Lists that were never opened on the device can't be shown, only their names.
 - Ids are made on the page, so sending a change twice is harmless. A piece added offline may join an item someone
   else added; checking it off then checks off that item (`item_behind`).
-- `web/sw.js` keeps the page's files, all from one build. A new version loads the next time Lists is opened, or
-  while it's out of sight with nothing typed or waiting.
-- It installs to the home screen (`web/list.webmanifest`). In a browser tab, Safari may clear what's kept after a week
-  without a visit. The PNG icons are drawn from `web/list-icon.svg`, with square corners for iOS and the maskable one.
+- `web/sw.js` keeps the page's files, all from one build. A new version loads the next time the app is opened, or
+  while it's out of sight with nothing typed or waiting (or, in Lines, being practiced).
+- In a browser tab, Safari may clear what's kept after a week
+  without a visit.
 - Signing out needs a connection, and clears what's kept.
 
 ## Settings
@@ -76,7 +110,6 @@ dropped and said, and the list loads again.
   and where stores are.
 - Signing in by emailed link, which the Scala apps have.
 - Signing out covers that app and the sign-in site, not other apps already signed in to. A copied cookie works until it expires, 30 days on.
-- Lines offline, or on the home screen.
 - Script text is drawn on a canvas, so screen readers get the buttons but not the script, and it
   can't be selected or searched.
 - Requests are answered one at a time, so a slow query, or a slow reply from Google or GitHub

@@ -6,7 +6,7 @@ namespace list
 pub fn split(text: str) -> Vec<str> {
     let out: Vec<str> = []
     for piece in text.replace("\n", ",").replace("\r", ",").split(",") {
-        let p = unmarked(squished(piece))
+        let p = unmarked(txt.squished(piece))
         if !p.is_empty() && !is_link(p) { out.push(p) }
     }
     out
@@ -47,7 +47,7 @@ priv fn after_number(s: str) -> u64 {
     let n: u64 = 0
     while n < s.len() && n < 3 && s.byte(n) >= 48 && s.byte(n) <= 57 { n += 1 }
     if n == 0 || n > 2 || n + 1 >= s.len() { return 0 }
-    if (s.byte(n) == 46 || s.byte(n) == 41) && is_space(s.byte(n + 1)) { n + 1 } else { 0 }
+    if (s.byte(n) == 46 || s.byte(n) == 41) && txt.is_space(s.byte(n + 1)) { n + 1 } else { 0 }
 }
 
 /// A name to offer, and everything to add when it's picked, counting what was typed before it.
@@ -64,11 +64,11 @@ pub fn suggest(typed: str, known: Vec<str>, limit: u64) -> Vec<Suggestion> {
     let piece = std.text.trim_start(typed[cut..].clone())
     let colon: u64 = piece.find(":") ?? piece.len()
     let start: u64 = if colon == piece.len() { 0 } else { colon + 1 }
-    while start < piece.len() && is_space(piece.byte(start)) { start += 1 }
+    while start < piece.len() && txt.is_space(piece.byte(start)) { start += 1 }
     let numbered = start < piece.len() && is_number_start(piece[start..].clone())
     let from = start
     while from < piece.len() {
-        let found = matching(squished(std.text.lower(piece[from..].clone())), known, limit)
+        let found = matching(txt.squished(std.text.lower(piece[from..].clone())), known, limit)
         if !found.is_empty() {
             let out: Vec<Suggestion> = []
             for name in found {
@@ -80,8 +80,8 @@ pub fn suggest(typed: str, known: Vec<str>, limit: u64) -> Vec<Suggestion> {
         }
         if !numbered { return [] }
         // After a number, the name may start at any later word.
-        while from < piece.len() && !is_space(piece.byte(from)) { from += 1 }
-        while from < piece.len() && is_space(piece.byte(from)) { from += 1 }
+        while from < piece.len() && !txt.is_space(piece.byte(from)) { from += 1 }
+        while from < piece.len() && txt.is_space(piece.byte(from)) { from += 1 }
     }
     []
 }

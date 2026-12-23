@@ -13,6 +13,7 @@ pub struct Assets {
 
 pub fn mime_of(path: str) -> view str {
     if path.ends_with(".html") { "text/html; charset=utf-8" }
+    else if path.ends_with(".css") { "text/css; charset=utf-8" }
     else if path.ends_with(".js") { "text/javascript; charset=utf-8" }
     else if path.ends_with(".wasm") { "application/wasm" }
     else if path.ends_with(".svg") { "image/svg+xml" }
@@ -43,8 +44,10 @@ pub fn Assets.load(root: str) -> Assets needs { std.sys.Fs } fails { std.sys.IoE
     Assets { files }
 }
 
-pub fn Assets.answer(a: Assets, path: str, takes_gzip: bool) -> http.Response {
-    let .Some(asset) = a.files.lookup(path) else { return http.Response.status(404) }
+/// `path` on `app`'s site: the app's own file if it has one, else the one every app shares.
+pub fn Assets.answer(a: Assets, app: str, path: str, takes_gzip: bool) -> http.Response {
+    let own = "/$app$path"
+    let .Some(asset) = a.files.lookup(if a.files.contains(own) { own } else { path }) else { return http.Response.status(404) }
     let zipped = false
     let body: Vec<u8> = []
     if takes_gzip && asset.gzipped is .Some(z) {

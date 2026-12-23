@@ -10,7 +10,7 @@ struct State {
 @export("open_surface")
 pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
     std.hot.box_new<State>(State {
-        model: Model { width, height }
+        model: Model { page: kit.Page { width, height } }
         surface: ui.web.Surface.open<Msg>(width, height, reduced)
     })
 }
@@ -138,10 +138,8 @@ pub fn read_surface_surfaces(handle: u64, mut out: [ui.web.SurfaceWire]) -> u32 
     s.surface.copy_surfaces(mut out[0u64..len])
 }
 
-/// Something that happened on the page. The page steps the surface afterwards to show it.
-/// 1: character widths. 2: a place to go. 3: a fetch's answer. 4: a key. 5: done speaking.
-/// 6: a pasted script to save. 7: scrolled down this many points. For Lists only, 8: this is Lists,
-/// and a unique start for its ids. 9: typed so far. 10: typed, to add. 11: a form, filled in. 12: time to look again.
+/// Something that happened on the page, numbered as in kit/page.blood and web/page.js. The page
+/// steps the surface afterwards to show it.
 @export("app_event")
 pub fn app_event(handle: u64, kind: u32, data: [u8]) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
@@ -157,7 +155,7 @@ pub fn app_event(handle: u64, kind: u32, data: [u8]) -> bool {
 pub fn outbox_size(handle: u64) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
     defer { std.hot.box_put<State>(handle, move s) }
-    std.text.join(s.model.outbox, "\n").len().to_u32()
+    std.text.join(s.model.page.outbox, "\n").len().to_u32()
 }
 
 /// Copies the waiting requests, one JSON object to a line, and forgets them.
@@ -165,9 +163,9 @@ pub fn outbox_size(handle: u64) -> u32 {
 pub fn read_outbox(handle: u64, mut out: [u8]) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
     defer { std.hot.box_put<State>(handle, move s) }
-    let all = std.text.join(s.model.outbox, "\n")
+    let all = std.text.join(s.model.page.outbox, "\n")
     if all.len() > out.len() { return 0u32 }
     for i in 0..all.len() { out[i] = all.byte(i) }
-    s.model.outbox.clear()
+    s.model.page.outbox.clear()
     all.len().to_u32()
 }

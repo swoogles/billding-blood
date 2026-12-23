@@ -1,4 +1,4 @@
-// Opens Lists with no signal: keeps the page and its files on the device, all from one build.
+// Opens an app with no signal: keeps the page and its files on the device, all from one build.
 // build.sh fills in the two values. Everything else (the API, signing in) goes to the network.
 const VERSION = 'BUILD', FILES = ['FILES']
 const CACHE = `billding-${VERSION}`
@@ -15,6 +15,6 @@ self.addEventListener('activate', e => e.waitUntil(
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url)
   if (e.request.method !== 'GET' || url.origin !== location.origin || !FILES.includes(url.pathname)) return
-  // The page's address says which list (?list=…); it's the same page.
+  // What the address says after the ? is for the page.
   e.respondWith(caches.open(CACHE).then(c => c.match(url.pathname)).then(r => r ?? fetch(e.request)))
 })

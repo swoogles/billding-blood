@@ -1,0 +1,78 @@
+/// Keeping what's on screen and what's on the server together. A change is drawn at once and sent by
+/// the page when it can be. Until the server has them all, its copy isn't drawn over what's here.
+namespace kit
+
+pub struct Sync {
+    /// Changes the server doesn't have yet. The page keeps them until it does.
+    pub waiting: u64 = 0,
+    /// The key of the look at the server that's on its way, if any, and how many there have been.
+    pub looking: str = "",
+    pub looks: u64 = 0,
+    /// Whether that look may miss a change made here.
+    pub early: bool = false,
+    /// Whether to look again once nothing is on its way.
+    pub stale: bool = false,
+}
+
+/// How a look at the server went.
+pub enum Looked {
+    /// This is how things are now.
+    Now(str),
+    /// It may miss a change made here. Another look follows.
+    TooSoon,
+    /// The server says there's no such thing.
+    Gone(str),
+    /// It couldn't be had. Another look follows. The reason is "" when the server couldn't be reached.
+    Failed(str),
+}
+
+/// Whether what's here has changes the server doesn't.
+pub fn Page.is_ahead(p: Page) -> bool { p.sync.waiting > 0 }
+
+/// Sends a change, already made to what's on screen. Its [[Answer]] comes once the server has it.
+/// `again` is what goes back in the box if it's turned down.
+pub fn Page.write(mut p: Page, key: str, method: str, path: str, body: str, again: str) {
+    p.sync.waiting += 1
+    p.sync.early = true
+    p.trouble = ""
+    p.ask(Request { op: "write", key: key.clone(), method: method.clone(), path: path.clone(), body: body.clone(), again: again.clone() })
+}
+
+/// The server has a change, or turned it down.
+pub fn Page.written(mut p: Page, a: Answer) {
+    if p.sync.waiting > 0 { p.sync.waiting -= 1 }
+    if !a.is_good() { p.trouble = a.why(); p.sync.stale = true }
+}
+
+/// Looks at the server again for what's at `path`, once anything already on its way is back. `shown`
+/// is whether there's something on screen already that shouldn't lose its changes.
+pub fn Page.look(mut p: Page, path: str, shown: bool) {
+    if !p.sync.looking.is_empty() || (p.is_ahead() && shown) { p.sync.stale = true; return }
+    p.sync.looks += 1
+    p.sync.early = p.is_ahead()
+    p.sync.stale = p.sync.early
+    let key = "look ${p.sync.looks}"
+    p.sync.looking = key.clone()
+    p.get(key, path)
+}
+
+/// Whether it's time to look again: something was missed, and nothing is on its way.
+pub fn Page.is_due(p: Page) -> bool { p.sync.stale && !p.is_ahead() && p.sync.looking.is_empty() }
+
+/// Drops a look that's on its way, as when leaving for another screen.
+pub fn Page.look_away(mut p: Page) { p.sync.looking = "" }
+
+pub fn Answer.is_look(a: Answer) -> bool { a.key.starts_with("look ") }
+
+/// Whether `a` is a look from before the last move to another screen.
+pub fn Page.is_old_look(p: Page, a: Answer) -> bool { a.is_look() && a.key != p.sync.looking }
+
+pub fn Page.looked(mut p: Page, a: Answer, shown: bool) -> Looked {
+    p.sync.looking = ""
+    if p.sync.early && shown { p.sync.stale = true; return .TooSoon }
+    if a.is_good() { return .Now(a.body.clone()) }
+    if a.status == 404 && !p.sync.early { return .Gone(a.why()) }
+    p.ask(Request { op: "soon" })
+    p.sync.stale = p.is_ahead()
+    .Failed(if a.status == 0 { "" } else { a.why() })
+}

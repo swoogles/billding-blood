@@ -1,0 +1,9 @@
+/// What every app in the browser is made of: its look, its components, and how it talks to the page
+/// around it. A change here reaches every app. Nothing in here knows about any one of them.
+Package {
+    name: "kit"
+    deps: [
+        Dep { name: "txt" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

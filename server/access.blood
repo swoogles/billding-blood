@@ -9,3 +9,13 @@ pub fn may_use(config: Config, email: str, app: str, group: str) -> bool needs {
     let sql = "SELECT 1 FROM auth.grants WHERE email = $$1 AND target IN ('all', $$2, $$3)"
     !Db.query("grants-read", sql, [pg.Param.text(who), pg.Param.text("group:$group"), pg.Param.text("app:$app")])?.rows.is_empty()
 }
+
+/// Who is asking, once they're signed in and may use `app`.
+pub fn member(config: Config, req: http.Request, app: AppInfo) -> str needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let .Some(me) = signed_in(config, req, app.name) else { fail Refusal { status: 401, why: app.why_sign_in.clone() } }
+    if !app.group.is_empty() && !may_use(config, me, app.name, app.group)? {
+        log("warn", "${app.name}-access", "signed in, but not in the ${app.group} group", me)
+        fail Refusal { status: 403, why: "${app.title} is for the ${app.group}. You're signed in as $me." }
+    }
+    me
+}

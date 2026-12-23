@@ -1,7 +1,7 @@
 namespace billding
 
 test "hosts pick the app, whatever the case or port" {
-    assert site_of(hostname_of("Lines.Localhost:8090"), "localhost") == .Lines
+    assert site_of(hostname_of("Lines.Localhost:8090"), "localhost") == .App("lines")
     assert site_of("auth.example.com", "example.com") == .Auth
     assert site_of(hostname_of("www.example.com"), "example.com") == .Www
     assert site_of(hostname_of("lines.example.com.evil.com"), "example.com") == .Unknown
@@ -126,4 +126,20 @@ test "GitHub's primary verified email is the one used" {
 test "one spelling per mailbox" {
     assert canonical_email(" First.Last@GoogleMail.com ") == "firstlast@gmail.com"
     assert canonical_email("First.Last@Example.com") == "first.last@example.com"
+}
+
+test "every app's name, address and routes are its own" {
+    let all = apps()
+    for i in 0..all.len() {
+        assert is_app(all[i].name) && site_of("${all[i].subdomain}.example.com", "example.com") == .App(all[i].name.clone())
+        for j in 0..i { assert all[i].name != all[j].name && all[i].subdomain != all[j].subdomain }
+    }
+}
+
+test "an app's own file is served before the one every app shares" {
+    let files: Map<str, Asset> = Map.new()
+    for path in ["/page.js", "/lines/app.js", "/list/app.js"] { files.insert(path.clone(), Asset { mime: "", plain: std.bytes.of_str(path), gzipped: .None }) }
+    let a = Assets { files }
+    assert a.answer("lines", "/app.js", false).status == 200 && a.answer("lines", "/page.js", false).status == 200
+    assert a.answer("lines", "/icon.svg", false).status == 404
 }

@@ -1,0 +1,214 @@
+/// What's on Learn your lines' screens. A script's rows and the bar for stepping through it are its
+/// own; the rest is made of the parts in kit.
+namespace client
+
+@derive(Copy)
+priv struct ScriptLooks {
+    mine: ui.StyleId,
+    speaker: ui.StyleId,
+    my_speaker: ui.StyleId,
+    hidden: ui.StyleId,
+}
+
+priv fn script_looks(mut v: ui.View<Msg>) -> ScriptLooks {
+    ScriptLooks {
+        mine: v.style(kit.text_style(kit.TEXT_SIZE, ui.FACE_REGULAR, kit.PURPLE)),
+        speaker: v.style(kit.text_style(13.0, ui.FACE_SEMIBOLD, kit.SOFT)),
+        my_speaker: v.style(kit.text_style(13.0, ui.FACE_BOLD, kit.PURPLE)),
+        hidden: v.style(ui.Style {
+            font: ui.Font.sized(kit.TEXT_SIZE, ui.FACE_REGULAR)
+            color: .Some(kit.color(kit.PURPLE))
+            bg: .Some(kit.color(kit.TINT))
+            hover_bg: .Some(ui.Color.mix_srgb(kit.color(kit.TINT), kit.color(kit.PURPLE), 0.12))
+            radius: 5.0
+            pad: ui.Insets.zero()
+            text_align: .Some(.Center)
+        }),
+    }
+}
+
+/// Words `from..until` of `text`, as one string.
+priv fn stretch(text: str, from: u64, until: u64) -> str {
+    let all = txt.words_of(text)
+    let out: Vec<str> = []
+    for i in from..until { out.push(all[i].clone()) }
+    std.text.join(out, " ")
+}
+
+/// A line of the learner's own part: words shown, or hints to tap.
+priv fn practiced(m: Model, mut v: ui.View<Msg>, own: ScriptLooks, text: str, block: u64, line: u64, from: u64, until: u64) {
+    let words = lines.words(text, m.lines.view)
+    let space = m.page.widths.of(" ", kit.TEXT_SIZE, false)
+    v.row("words", ui.Box { w: .Fill, h: .Fill, gap: space, align: .Center }) { mut v =>
+        for i in from..until {
+            let word = words[i]
+            let w = m.page.widths.of(word.text, kit.TEXT_SIZE, false)
+            let key = word_key(block, line, i)
+            let covered = word.hint is .Some(_) && !m.lines.all_shown && !m.lines.revealed.contains(key)
+            if covered {
+                let hint = word.hint ?? ""
+                v.button_box("$i", hint, kit.px(w), kit.px(LINE - 5.0), own.hidden, .Lines(.Reveal(key)))
+            } else {
+                v.text_box("$i", word.text, kit.px(w + 2.0), kit.px(LINE), own.mine)
+            }
+        }
+    }
+}
+
+/// Draws `r`, which has a row of its own to itself.
+priv fn draw_line_row(m: Model, mut v: ui.View<Msg>, look: kit.Looks, own: ScriptLooks, r: LineRow) {
+    let room = m.page.column()
+    match r {
+        .Kit(row) => m.page.draw_row(mut v, look, row),
+        .Heading { block, from, until } => {
+            if m.lines.script.blocks[block] is .Heading { text, .. } { v.text_box("t", stretch(text, from, until), kit.px(room), .Fill, look.head) }
+        },
+        .Speaker { block } => {
+            if m.lines.script.blocks[block] is .Speech { speakers, .. } {
+                v.text_box("t", std.text.join(speakers, " & "), kit.px(room), .Fill, if m.is_mine(block) { own.my_speaker } else { own.speaker })
+            }
+        },
+        .Line { block, line, from, until } => {
+            match m.lines.script.blocks[block] {
+                .Direction(text) => v.text_box("t", stretch(text, from, until), kit.px(room), .Fill, look.soft),
+                .Speech { lines: said, .. } => {
+                    if lines.is_direction(said[line]) {
+                        v.text_box("t", stretch(said[line], from, until), kit.px(room), .Fill, look.soft)
+                    } else if m.is_mine(block) && m.lines.view != .Full {
+                        practiced(m, mut v, own, said[line], block, line, from, until)
+                    } else {
+                        v.text_box("t", stretch(said[line], from, until), kit.px(room), .Fill, if m.is_mine(block) { own.mine } else { look.body })
+                    }
+                },
+                .Heading { .. } => {},
+            }
+        },
+    }
+}
+
+/// Whether row `i` is part of the line someone is on.
+pub fn Model.is_current(m: Model, i: u64) -> bool {
+    m.lines.at is .Some(at) && block_of(m.lines.rows[i]) == .Some(m.lines.my_lines[at])
+}
+
+priv fn press(key: str, label: str, msg: LinesMsg, kind: kit.Kind) -> kit.Button<Msg> {
+    kit.Button { key: key.clone(), label: label.clone(), msg: .Lines(msg), kind }
+}
+
+priv fn library_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Learn your lines"), .Note("Pick a play, then your part."), .Heading("Your scripts")]
+    for i in 0..m.lines.mine.len() {
+        let title = m.lines.mine[i].title
+        rows.push(if m.lines.deleting == .Some(i) {
+            .Line { text: "Delete “$title”?", buttons: [press("yes", "Delete", .Delete(i), .Danger), press("no", "Keep", .KeepIt, .Plain)] }
+        } else {
+            .Pick { label: title.clone(), after: "", detail: "", chosen: false, msg: .Lines(.OpenMine(i)), beside: .Some(press("delete", "Delete", .AskDelete(i), .Plain)) }
+        })
+    }
+    rows.push(match m.lines.mine_state {
+        .Ready => .Press(press("add", "Add a script", .Add, .Primary)),
+        .Loading => .Note("Loading…"),
+        .SignedOut => .Press(kit.Button { key: "sign-in", label: "Sign in to add your own", msg: .Page(.SignIn), kind: .Primary }),
+        .Failed => .Trouble("Couldn't load your scripts."),
+    })
+    rows.push(.Heading("Plays"))
+    for i in 0..lines.plays().len() { rows.push(kit.pick(lines.plays()[i].title, .Lines(.OpenPlay(i)))) }
+    if m.lines.mine_state == .Ready { rows.push(m.page.account_row(.Page(.SignOut))) }
+    rows.push(.Gap)
+    rows
+}
+
+priv fn picked(m: Model, i: u64) -> bool {
+    match m.lines.picker {
+        .Part => m.lines.characters[i] == m.lines.me,
+        .View => lines.PRACTICES[i] == m.lines.view,
+        .From => if m.lines.from is .Some(f) { f + 1 == i } else { i == 0 },
+        .To => if m.lines.to is .Some(t) { t + 1 == i } else { i == 0 },
+        .Closed => false,
+    }
+}
+
+priv fn choice_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let choices = m.choices()
+    let rows: Vec<kit.Row<Msg>> = []
+    for i in 0..choices.len() {
+        rows.push(.Pick { label: choices[i].clone(), after: "", detail: "", chosen: picked(m, i), msg: .Lines(.Choose(i)), beside: .None })
+    }
+    rows
+}
+
+/// What can be chosen while practicing, as it is now.
+priv fn settings(m: Model) -> Vec<kit.Button<Msg>> {
+    let from = if m.lines.from is .Some(i) { "From: ${m.lines.sections[i].label}" } else { "From: the start" }
+    let to = if m.lines.to is .Some(i) { "To: ${m.lines.sections[i].label}" } else { "To: the end" }
+    [
+        press("part", "Part: ${m.lines.me}", .Open(.Part), .Plain),
+        press("view", "Show: ${m.lines.view.label()}", .Open(.View), .Plain),
+        press("from", from, .Open(.From), .Plain),
+        press("to", to, .Open(.To), .Plain),
+    ]
+}
+
+pub fn Model.lines_header_height(m: Model) -> f32 {
+    if m.lines.screen != .Practice { 0.0 } else if m.lines.picker != .Closed { kit.HEADER } else { kit.HEADER + m.page.choices_height(4) }
+}
+
+priv fn lines_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    if m.lines.screen != .Practice { return }
+    let title = match m.lines.picker {
+        .Closed => m.lines.script.title.clone(),
+        .Part => "Which part is yours?",
+        .View => "How to show your lines",
+        .From => "Start from",
+        .To => "Stop after",
+    }
+    let back = if m.lines.picker == .Closed || m.lines.me.is_empty() { press("home", "All plays", .Home, .Plain) } else { press("back", "Back", .Open(m.lines.picker), .Plain) }
+    m.page.header(mut v, look, back, title, .None)
+    if m.lines.picker == .Closed { m.page.choices(mut v, look, settings(m)) }
+}
+
+priv const STEP_BAR: f32 = 57.0
+priv const WIDE_BAR: f32 = 64.0
+priv const NAV: f32 = 278.0
+
+pub fn Model.lines_footer_height(m: Model) -> f32 {
+    if m.lines.screen != .Practice { m.page.band_height<Msg>(.None) }
+    else if m.lines.picker != .Closed || m.lines.me.is_empty() { 0.0 }
+    else if m.page.is_narrow() { 2.0 * STEP_BAR } else { WIDE_BAR }
+}
+
+priv fn stepping(m: Model, mut v: ui.View<Msg>, look: kit.Looks, w: f32) {
+    let count = if m.lines.at is .Some(i) { "${i + 1}/${m.lines.my_lines.len()}" } else { "${m.lines.my_lines.len()} lines" }
+    m.page.button(mut v, look, press("first", "«", .First, .Plain), kit.TAP, kit.TAP)
+    m.page.button(mut v, look, press("previous", "‹", .Previous, .Plain), kit.TAP, kit.TAP)
+    v.text_box("count", count, kit.px(w - 4.0 * kit.TAP - 24.0), kit.px(kit.TAP), look.count)
+    m.page.button(mut v, look, press("next", "›", .Next, .Plain), kit.TAP, kit.TAP)
+    m.page.button(mut v, look, press("last", "»", .Last, .Plain), kit.TAP, kit.TAP)
+}
+
+priv fn practicing(m: Model, mut v: ui.View<Msg>, look: kit.Looks, room: f32) {
+    let hidden = m.lines.view != .Full
+    let w = if hidden { (room - 6.0) / 2.0 } else { room }
+    if hidden { m.page.button(mut v, look, press("show", if m.lines.all_shown { "Hide my lines" } else { "Show my lines" }, .ShowAll, .Plain), w, kit.TAP) }
+    let read = match m.lines.reading {
+        .Off => press("read", "Read cues", .Read, .Primary),
+        .Speaking(_) => press("read", "Stop", .Hush, .Chosen),
+        .Waiting => press("read", "Said it: go on", .SaidIt, .Primary),
+    }
+    m.page.button(mut v, look, read, w, kit.TAP)
+}
+
+priv fn lines_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    if m.lines.screen != .Practice { m.page.band(mut v, look, .None); return }
+    if m.lines_footer_height() == 0.0 { return }
+    let room = m.page.column()
+    if m.page.is_narrow() {
+        v.row("steps", ui.Box { w: kit.px(room), h: kit.px(STEP_BAR), gap: 6.0, align: .Center }) { mut v => stepping(m, mut v, look, room) }
+        v.row("practice", ui.Box { w: kit.px(room), h: kit.px(STEP_BAR), gap: 6.0 }) { mut v => practicing(m, mut v, look, room) }
+    } else {
+        v.row("bottom", ui.Box { w: kit.px(room), h: kit.px(WIDE_BAR), gap: 6.0, align: .Center }) { mut v =>
+            stepping(m, mut v, look, NAV)
+            practicing(m, mut v, look, room - NAV - 6.0)
+        }
+    }
+}

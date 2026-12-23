@@ -1,0 +1,5 @@
+/// What every app does to text, on the server and in the browser. Look here before writing a string helper.
+Package {
+    name: "txt"
+    caps: []
+}

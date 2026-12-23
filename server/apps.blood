@@ -1,0 +1,56 @@
+/// The apps this serves. To add one: a line in [[apps]], its own file with its routes and answers, and
+/// a case in each `match`-like `if` below. Its page is a folder in web/apps. Signing in, access, page
+/// files and refusals are already done for it.
+namespace billding
+
+pub struct AppInfo {
+    pub name: str,
+    /// Where it lives under the base domain. Family apps are one level further down.
+    pub subdomain: str,
+    /// Who it's kept to, as in `auth.grants`; "" when anyone signed in may use it.
+    pub group: str,
+    /// What it's called, and what to say to someone who has to sign in.
+    pub title: str,
+    pub why_sign_in: str,
+}
+
+pub fn apps() -> Vec<AppInfo> {
+    [
+        AppInfo { name: "lines", subdomain: "lines", group: "", title: "Learn your lines", why_sign_in: "Sign in to keep your own scripts." },
+        AppInfo { name: "list", subdomain: "list.family", group: "family", title: "Lists", why_sign_in: "Sign in to see your lists." },
+    ]
+}
+
+pub fn app_called(name: str) -> Option<AppInfo> {
+    for a in apps() { if a.name == name { return .Some(a.clone()) } }
+    .None
+}
+
+/// Whether `name` is an app people sign in to.
+pub fn is_app(name: str) -> bool { app_called(name) is .Some(_) }
+
+pub fn subdomain_of(app: str) -> str { if app_called(app) is .Some(a) { a.subdomain.clone() } else { app.clone() } }
+
+/// Each app's route ids start at its own hundred.
+const LINES_ROUTES: u32 = 100
+const LIST_ROUTES: u32 = 200
+
+priv fn app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    lines_routes(mut b)?
+    list_routes(mut b)?
+}
+
+/// Answers a request to `app`'s own routes from `me`, who may use it.
+priv fn answer_app(app: str, req: http.Request, route: u32, me: str) -> http.Response
+    needs { Db, Live, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    if app == "lines" && route >= LINES_ROUTES && route < LINES_ROUTES + 100 { answer_lines(req, route, me)? }
+    else if app == "list" && route >= LIST_ROUTES && route < LIST_ROUTES + 100 { answer_list(req, route, me)? }
+    else { http.Response.status(404) }
+}
+
+/// A short text for each of `ids` in `app` that is different after any change to what its page shows.
+/// Only an app whose pages listen needs one.
+priv fn prints_of(app: str, ids: Vec<str>) -> Map<str, str> needs { Db } fails { DbFailed } {
+    if app == "list" { list_prints(ids)? } else { Map.new() }
+}

@@ -1,0 +1,122 @@
+namespace client
+
+priv const SCRIPT: str = """
+    # Two hander
+    ## ACT I
+    ANN: Good morning.
+    BOB: Is it? I hadn't
+    noticed, truly.
+    ANN: Look outside.
+    ## ACT II
+    BOB: (Sighs) Still raining.
+    """
+
+/// The page says a fetch came back.
+priv fn hears(mut m: Model, a: kit.Answer) { let _ = happened(mut m, 3, std.json.encode(a)) }
+
+priv fn does(mut m: Model, msg: LinesMsg) { update(mut m, .Lines(msg)) }
+
+/// Every character 8 px wide at 16 px.
+priv fn ready() -> Model {
+    let m = Model { page: kit.Page { width: 800.0, height: 600.0, widths: kit.Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } } }
+    let _ = happened(mut m, 2, "{\"play\":\"x\",\"mine\":\"\",\"part\":\"BOB\",\"view\":\"cues\",\"from\":\"\",\"to\":\"\"}")
+    hears(mut m, kit.Answer { key: "script /plays/x.txt", status: 200, body: SCRIPT })
+    m
+}
+
+test "a place loads its script, then opens on its part and view" {
+    let m = ready()
+    let mine: Vec<u64> = [2, 5]
+    assert m.page.outbox[0].contains("/plays/x.txt")
+    assert m.lines.screen == .Practice
+    assert m.lines.view == .Cues
+    assert m.lines.my_lines == mine
+    assert m.lines.picker == .Closed
+}
+
+test "stepping stops at either end of the part" {
+    let m = ready()
+    for msg in [LinesMsg.Previous, LinesMsg.Next, LinesMsg.Next, LinesMsg.Next] { does(mut m, msg) }
+    assert m.lines.at == .Some(1)
+    does(mut m, .First)
+    assert m.lines.at == .Some(0)
+}
+
+test "reading aloud says the others' lines and waits at mine" {
+    let m = ready()
+    does(mut m, .Read)
+    assert m.lines.reading == .Speaking(1)
+    assert m.page.outbox[m.page.outbox.len() - 1].contains("Good morning.")
+    let _ = happened(mut m, 5, "")
+    assert m.lines.reading == .Waiting
+    does(mut m, .SaidIt)
+    assert m.lines.reading == .Speaking(3)
+    let _ = happened(mut m, 5, "")
+    assert m.lines.reading == .Waiting && m.lines.at == .Some(1)
+    does(mut m, .SaidIt)
+    assert m.lines.reading == .Off
+}
+
+test "a missing script goes back to the library and says why" {
+    let m = Model { page: kit.Page { width: 400.0, height: 600.0 } }
+    m.go(Place { mine: "gone" })
+    hears(mut m, kit.Answer { key: "script /api/mine/gone", status: 404, body: "That isn't one of yours." })
+    assert m.lines.screen == .Library
+    assert m.page.trouble == "That isn't one of yours."
+}
+
+test "choosing an end before the start moves the start" {
+    let m = ready()
+    does(mut m, .Open(.From))
+    does(mut m, .Choose(2))
+    does(mut m, .Open(.To))
+    does(mut m, .Choose(1))
+    assert m.lines.from == .Some(0) && m.lines.to == .Some(0)
+    assert m.lines.my_lines.len() == 1
+}
+
+test "someone signed out is offered a way in, and a way out once in" {
+    let m = Model { page: kit.Page { width: 400.0, height: 600.0 } }
+    m.go(Place {})
+    hears(mut m, kit.Answer { key: "mine", status: 401, body: "" })
+    assert m.lines.mine_state == .SignedOut
+    update(mut m, .Page(.SignIn))
+    assert m.page.outbox[m.page.outbox.len() - 1].contains("/auth/signin")
+    hears(mut m, kit.Answer { key: "mine", status: 200, body: "[{\"id\":\"1\",\"title\":\"T\",\"updatedAt\":\"\"}]" })
+    assert m.lines.mine.len() == 1 && m.page.outbox[m.page.outbox.len() - 1].contains("/api/me")
+    hears(mut m, kit.Answer { key: "who", status: 200, body: "{\"email\":\"a@b.c\"}" })
+    assert m.page.who == "a@b.c"
+    update(mut m, .Page(.SignOut))
+    assert m.page.outbox[m.page.outbox.len() - 1].contains("/auth/logout")
+}
+
+test "with no signal, your own scripts open from the device" {
+    let m = Model { page: kit.Page { width: 400.0, height: 600.0 } }
+    m.go(Place {})
+    let _ = happened(mut m, 15, std.json.encode(kit.Answer { key: "mine", status: 200, body: "[{\"id\":\"1\",\"title\":\"T\",\"updatedAt\":\"\"}]" }))
+    hears(mut m, kit.Answer { key: "mine", status: 0, body: "" })
+    assert m.lines.mine.len() == 1 && m.lines.mine_state == .Ready
+    does(mut m, .OpenMine(0))
+    let saved = std.json.encode(lines.MyScript { id: "1", title: "T", text: SCRIPT, updatedAt: "" })
+    let _ = happened(mut m, 15, std.json.encode(kit.Answer { key: "script /api/mine/1", status: 200, body: saved }))
+    hears(mut m, kit.Answer { key: "script /api/mine/1", status: 0, body: "" })
+    assert m.lines.screen == .Practice
+}
+
+test "a script that's turned down is still there to put right" {
+    let m = Model { page: kit.Page { width: 400.0, height: 600.0 } }
+    m.go(Place {})
+    let _ = happened(mut m, 11, "{\"id\":\"script\",\"extra\":false,\"values\":[\"nonsense\"]}")
+    hears(mut m, kit.Answer { key: "saved", status: 400, body: "No one speaks in that." })
+    assert m.page.trouble == "No one speaks in that." && m.footer_height() > 0.0
+    does(mut m, .Add)
+    assert m.page.outbox[m.page.outbox.len() - 1].contains("nonsense")
+}
+
+test "a script that arrives after another was opened isn't shown" {
+    let m = Model { page: kit.Page { width: 400.0, height: 600.0 } }
+    m.go(Place { play: "x" })
+    m.go(Place { play: "y" })
+    hears(mut m, kit.Answer { key: "script /plays/x.txt", status: 200, body: SCRIPT })
+    assert m.lines.screen == .Loading
+}

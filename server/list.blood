@@ -3,28 +3,28 @@
 /// shopping" notification, Siri, and where stores are.
 namespace billding
 
-const LISTS: u32 = 30
-const LIST_CREATE: u32 = 31
-const LIST_VIEW: u32 = 32
-const LIST_RENAME: u32 = 33
-const LIST_KIND: u32 = 34
-const LIST_ARCHIVE: u32 = 35
-const LIST_UNARCHIVE: u32 = 36
-const LIST_ADD: u32 = 37
-const LIST_UNCHECK_ALL: u32 = 38
-const LIST_CHECK_ALL: u32 = 39
-const LIST_START: u32 = 40
-const LIST_DONE: u32 = 41
-const LIST_SUGGEST: u32 = 42
-const ITEM_EDIT: u32 = 43
-const ITEM_CHECK: u32 = 44
-const ITEM_UNCHECK: u32 = 45
-const ITEM_REMOVE: u32 = 46
-const ITEM_RESTORE: u32 = 47
-const ITEM_AISLE: u32 = 48
-const ITEM_SKIP_AISLE: u32 = 49
-const TRIP_REOPEN: u32 = 50
-const STORES: u32 = 51
+const LISTS: u32 = 200
+const LIST_CREATE: u32 = 201
+const LIST_VIEW: u32 = 202
+const LIST_RENAME: u32 = 203
+const LIST_KIND: u32 = 204
+const LIST_ARCHIVE: u32 = 205
+const LIST_UNARCHIVE: u32 = 206
+const LIST_ADD: u32 = 207
+const LIST_UNCHECK_ALL: u32 = 208
+const LIST_CHECK_ALL: u32 = 209
+const LIST_START: u32 = 210
+const LIST_DONE: u32 = 211
+const LIST_SUGGEST: u32 = 212
+const ITEM_EDIT: u32 = 213
+const ITEM_CHECK: u32 = 214
+const ITEM_UNCHECK: u32 = 215
+const ITEM_REMOVE: u32 = 216
+const ITEM_RESTORE: u32 = 217
+const ITEM_AISLE: u32 = 218
+const ITEM_SKIP_AISLE: u32 = 219
+const TRIP_REOPEN: u32 = 220
+const STORES: u32 = 221
 
 pub fn list_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     b.add(.Get, "/api/lists", LISTS)?
@@ -51,35 +51,9 @@ pub fn list_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     b.add(.Get, "/api/stores", STORES)?
 }
 
-priv fn asks(why: str) -> Refusal { Refusal { status: 400, why: why.clone() } }
-
-/// `raw` tidied, or why it can't be used.
-priv fn text_of(raw: str, what: str, most: u64) -> str fails { Refusal } {
-    let s = list.squished(raw)
-    if s.is_empty() { fail asks("Give it a $what.") }
-    if list.count_chars(s) > most { fail asks("Keep the $what under $most characters.") }
-    s
-}
-
-/// An id made by a page: letters, digits, - and _.
-pub fn is_page_id(raw: str) -> bool {
-    if raw.is_empty() || raw.len() > 64 { return false }
-    for i in 0..raw.len() {
-        let b = raw.byte(i)
-        if !(b == 45 || b == 95 || (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)) { return false }
-    }
-    true
-}
-
-priv fn check_id(raw: str, what: str) fails { Refusal } { if !is_page_id(raw) { fail asks("That $what id isn't one.") } }
-
 priv fn check_kind(kind: str) fails { Refusal } {
     for (k, _) in list.kinds() { if k == kind { return } }
     fail asks("That isn't a kind of list.")
-}
-
-priv fn sent<T: std.Json>(req: http.Request) -> T fails { Refusal } {
-    req.json<T>() catch { http.Answered { .. } => fail asks("That request didn't make sense.") }
 }
 
 priv fn answer_with(id: str, me: str) -> http.Response needs { Db } fails { DbFailed, Refusal } {
@@ -87,14 +61,7 @@ priv fn answer_with(id: str, me: str) -> http.Response needs { Db } fails { DbFa
 }
 
 /// Answers a list request from `me`, who is allowed here.
-pub fn answer_list(req: http.Request, route: u32, me: str) -> http.Response needs { Db, Live, std.sys.Random, std.sys.Stdio } {
-    try { act(req, route, me)? } catch {
-        DbFailed {} => http.Response.text(500, "Something went wrong saving or loading that. Try again in a moment."),
-        Refusal { status, why } => http.Response.text(status, why),
-    }
-}
-
-priv fn act(req: http.Request, route: u32, me: str) -> http.Response needs { Db, Live, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+pub fn answer_list(req: http.Request, route: u32, me: str) -> http.Response needs { Db, Live, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
     let id = req.param(0) ?? ""
     if route == LISTS { return http.Response.json(200, all_lists()?) }
     if route == STORES { return http.Response.json(200, all_stores()?) }
@@ -112,29 +79,29 @@ priv fn act(req: http.Request, route: u32, me: str) -> http.Response needs { Db,
         let given = sent<list.DoneShopping>(req)?.tripId ?? new_nonce("list-done") ?? ""
         check_id(given, "trip")?
         let (trip, count) = finish_trip(id, given, me)?
-        Live.look(id)
+        Live.look("list", id)
         return http.Response.json(200, list.Done { tripId: trip, count, view: view_list(id, me)? })
     }
     if route == LIST_UNCHECK_ALL {
         let ids = uncheck_all(id)?
-        Live.look(id)
+        Live.look("list", id)
         return http.Response.json(200, list.Unchecked { ids, view: view_list(id, me)? })
     }
     if route == TRIP_REOPEN {
         let on = reopen_trip(id)?
-        Live.look(on)
+        Live.look("list", on)
         return answer_with(on, me)?
     }
     if route < ITEM_EDIT {
         change_one_list(req, route, id, me)?
-        Live.look(id)
+        Live.look("list", id)
         return answer_with(id, me)?
     }
     // Editing or removing it would change what someone else added, so those are turned down instead.
     if route == ITEM_CHECK || route == ITEM_UNCHECK || route == ITEM_AISLE || route == ITEM_SKIP_AISLE { id = item_behind(id)? }
     let on = list_of_item(id)?
     change_item(req, route, id, me)?
-    Live.look(on)
+    Live.look("list", on)
     answer_with(on, me)?
 }
 
@@ -178,7 +145,7 @@ priv fn change_item(req: http.Request, route: u32, id: str, me: str) needs { Db 
         let change = sent<list.ItemEdit>(req)?
         if change.name is .Some(n) { change.name = .Some(text_of(n, "name", list.MAX_TEXT)?) }
         if change.note is .Some(n) {
-            if list.count_chars(n) > 500 { fail asks("Keep the note under 500 characters.") }
+            if txt.count_chars(n) > 500 { fail asks("Keep the note under 500 characters.") }
             change.note = .Some(n.trim())
         }
         if change.section is .Some(s) && !list.is_section(s) { fail asks("That isn't a section.") }

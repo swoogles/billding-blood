@@ -15,7 +15,8 @@ priv fn run() needs {
     let config = Config.from_env() catch { BadConfig { why } => fail stopped("config", why) }
     let database = pg.Config.from_url(config.database_url) catch { e => fail stopped("database-url", "$e") }
     let assets = Assets.load(config.web_dir) catch { e => fail stopped("files", "WEB_DIR ${config.web_dir}: $e") }
-    for page in ["/index.html", "/list.html"] {
+    for a in apps() {
+        let page = "/${a.name}/index.html"
         if assets.files.lookup(page) is .None { fail stopped("files", "WEB_DIR has no $page; run ./build.sh first") }
     }
 

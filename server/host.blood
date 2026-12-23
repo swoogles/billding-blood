@@ -5,11 +5,6 @@ const HEALTH: u32 = 1
 const PAGE: u32 = 2
 const FILE: u32 = 3
 const NESTED_FILE: u32 = 4
-const MINE_LIST: u32 = 5
-const MINE_CREATE: u32 = 6
-const MINE_GET: u32 = 7
-const MINE_UPDATE: u32 = 8
-const MINE_DELETE: u32 = 9
 const ME: u32 = 10
 const APP_SIGN_IN: u32 = 11
 const APP_CALLBACK: u32 = 12
@@ -22,8 +17,8 @@ const AUTH_LOG_OUT: u32 = 18
 const LIST_LINK: u32 = 19
 const LIST_LIVE: u32 = 20
 
-@derive(Copy, Eq, Show)
-pub enum Site { Auth, Lines, List, Www, Unknown }
+@derive(Eq, Show)
+pub enum Site { Auth, App(str), Www, Unknown }
 
 /// The hostname without its port, lower-cased.
 pub fn hostname_of(host: str) -> str {
@@ -32,18 +27,11 @@ pub fn hostname_of(host: str) -> str {
 }
 
 pub fn site_of(hostname: str, base_domain: str) -> Site {
-    if hostname == "auth.$base_domain" { .Auth }
-    else if hostname == "${subdomain_of("lines")}.$base_domain" { .Lines }
-    else if hostname == "${subdomain_of("list")}.$base_domain" { .List }
-    else if hostname == "www.$base_domain" { .Www }
-    else { .Unknown }
+    if hostname == "auth.$base_domain" { return .Auth }
+    if hostname == "www.$base_domain" { return .Www }
+    for a in apps() { if hostname == "${a.subdomain}.$base_domain" { return .App(a.name.clone()) } }
+    .Unknown
 }
-
-/// Where `app` lives under the base domain. Family apps are one level further down.
-pub fn subdomain_of(app: str) -> str { if app == "list" { "list.family" } else { app.clone() } }
-
-/// Whether `name` is an app people sign in to.
-pub fn is_app(name: str) -> bool { name == "lines" || name == "list" }
 
 /// Where someone's browser reaches `base_domain`, for redirects.
 pub fn home_url(config: Config) -> str {
@@ -54,11 +42,6 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/__health", HEALTH)?
         b.add(.Get, "/", PAGE)?
-        b.add(.Get, "/api/mine", MINE_LIST)?
-        b.add(.Post, "/api/mine", MINE_CREATE)?
-        b.add(.Get, "/api/mine/{id}", MINE_GET)?
-        b.add(.Put, "/api/mine/{id}", MINE_UPDATE)?
-        b.add(.Delete, "/api/mine/{id}", MINE_DELETE)?
         b.add(.Get, "/api/me", ME)?
         b.add(.Get, SIGN_IN, APP_SIGN_IN)?
         b.add(.Get, CALLBACK, APP_CALLBACK)?
@@ -68,7 +51,7 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
         b.add(.Get, "/callback/{provider}", PROVIDER_CALLBACK)?
         b.add(.Post, "/dev-login", DEV_LOGIN)?
         b.add(.Get, "/logout", AUTH_LOG_OUT)?
-        list_routes(mut b)?
+        app_routes(mut b)?
         b.add(.Get, "/lists/{id}", LIST_LINK)?
         b.add(.Get, "/api/lists/{id}/live", LIST_LIVE)?
         b.add(.Get, "/{name}", FILE)?
@@ -80,11 +63,10 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
         if route == HEALTH { return .Reply(http.Response.text(200, "ok")) }
         let hostname = hostname_of(req.header("Host") ?? "")
         let site = site_of(hostname, config.base_domain)
-        if route == LIST_LIVE && site == .List { return list_live(config, meta, req) }
+        if route == LIST_LIVE && site == .App("list") { return live(config, meta, req, "list") }
         .Reply(match site {
             .Auth => auth_app(config, req, route),
-            .Lines => lines_app(config, assets, req, route),
-            .List => list_app(config, assets, req, route),
+            .App(name) => app_at(config, assets, req, route, name),
             .Www => http.Response.status(302).with_header("Location", home_url(config)),
             .Unknown => {
                 log("warn", "host", "no app serves this hostname", hostname)
@@ -108,69 +90,47 @@ priv fn auth_app(config: Config, req: http.Request, route: u32) -> http.Response
     else { http.Response.status(404) }
 }
 
-/// What every app answers the same way: its page and files, and signing in and out.
-priv fn front(config: Config, assets: Assets, req: http.Request, route: u32, app: str, page: str) -> Option<http.Response>
-    needs { std.sys.Clock, std.sys.Random, std.sys.Stdio }
-{
-    let takes_gzip = (req.header("Accept-Encoding") ?? "").contains("gzip")
-    let first = req.param(0) ?? ""
-    if route == PAGE { .Some(assets.answer(page, takes_gzip)) }
-    else if route == FILE { .Some(assets.answer("/$first", takes_gzip)) }
-    else if route == NESTED_FILE { .Some(assets.answer("/$first/${req.param(1) ?? ""}", takes_gzip)) }
-    else if http.unmatched_response(req) is .Some(refusal) { .Some(refusal.clone()) }
-    else if route == APP_SIGN_IN { .Some(begin_ask(config, req, app)) }
-    else if route == APP_CALLBACK { .Some(finish_ask(config, req, app)) }
-    else if route == APP_LOG_OUT { .Some(leave(config, req, app)) }
-    else { .None }
-}
-
-priv fn list_app(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response
+/// What every app answers the same way: its page and files, signing in and out, who is signed in, and
+/// turning away anyone who may not use it. The rest is the app's own.
+priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, name: str) -> http.Response
     needs { Db, Live, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
-    if front(config, assets, req, route, "list", "/list.html") is .Some(done) { return done.clone() }
-    // The Scala app's address for a list.
-    if route == LIST_LINK { return see("/?list=${encoded(req.param(0) ?? "")}") }
-    if route < LISTS && route != ME { return http.Response.status(404) }
-    if route == ME {
-        let .Some(who) = signed_in(config, req, "list") else { return http.Response.text(401, "Sign in to see your lists.") }
-        return http.Response.json(200, lines.Me { email: who })
-    }
-    let me = family_member(config, req) catch { NotAllowed { answer } => return answer }
-    answer_list(req, route, me)
-}
-
-/// What to say to someone who can't see the lists.
-priv struct NotAllowed { answer: http.Response }
-
-priv fn family_member(config: Config, req: http.Request) -> str needs { Db, std.sys.Clock, std.sys.Stdio } fails { NotAllowed } {
-    let .Some(me) = signed_in(config, req, "list") else { fail NotAllowed { answer: http.Response.text(401, "Sign in to see your lists.") } }
-    let allowed = may_use(config, me, "list", "family") catch { DbFailed {} => fail NotAllowed { answer: http.Response.text(500, "Something went wrong. Try again in a moment.") } }
-    if !allowed {
-        log("warn", "list-access", "signed in, but not in the family group", me)
-        fail NotAllowed { answer: http.Response.text(403, "Lists is for the family. You're signed in as $me.") }
-    }
-    me
-}
-
-/// Keeps the request open, to tell the page about changes to one list.
-priv fn list_live(config: Config, meta: http.RequestMeta, req: http.Request) -> http.Outcome needs { Db, Live, std.sys.Clock, std.sys.Stdio } {
-    let _ = family_member(config, req) catch { NotAllowed { answer } => return .Reply(answer) }
-    Live.watch(meta.conn_id, req.param(0) ?? "") catch { DbFailed {} => return .Reply(http.Response.text(500, "Something went wrong. Try again in a moment.")) }
-    .Sse { head: http.ResponseHead.sse(), config: http.SseConfig { write_timeout_ms: 30_000 } }
-}
-
-priv fn lines_app(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response
-    needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
-{
-    if front(config, assets, req, route, "lines", "/index.html") is .Some(done) { return done.clone() }
-    if route >= LOGIN { return http.Response.status(404) }
+    let .Some(app) = app_called(name) else { return http.Response.status(404) }
+    let takes_gzip = (req.header("Accept-Encoding") ?? "").contains("gzip")
     let first = req.param(0) ?? ""
+    if route == PAGE { return assets.answer(name, "/index.html", takes_gzip) }
+    if route == FILE { return assets.answer(name, "/$first", takes_gzip) }
+    if route == NESTED_FILE { return assets.answer(name, "/$first/${req.param(1) ?? ""}", takes_gzip) }
+    if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
+    if route == APP_SIGN_IN { return begin_ask(config, req, name) }
+    if route == APP_CALLBACK { return finish_ask(config, req, name) }
+    if route == APP_LOG_OUT { return leave(config, req, name) }
+    if route == ME {
+        let .Some(who) = signed_in(config, req, name) else { return http.Response.text(401, app.why_sign_in) }
+        return http.Response.json(200, Me { email: who })
+    }
+    // The Scala app's address for a list.
+    if route == LIST_LINK && name == "list" { return see("/?list=${encoded(first)}") }
+    try { answer_app(name, req, route, member(config, req, app)?)? } catch {
+        DbFailed {} => db_down(),
+        Refusal { status, why } => Refusal { status, why }.response(),
+    }
+}
 
-    let .Some(owner) = signed_in(config, req, "lines") else { return http.Response.text(401, "Sign in to keep your own scripts.") }
-    if route == ME { return http.Response.json(200, lines.Me { email: owner.clone() }) }
-    if route == MINE_LIST { list_scripts(owner) }
-    else if route == MINE_CREATE { save_script(owner, .None, req) }
-    else if route == MINE_GET { get_script(owner, first) }
-    else if route == MINE_UPDATE { save_script(owner, .Some(first), req) }
-    else { delete_script(owner, first) }
+@derive(std.Json)
+priv struct Me { email: str }
+
+/// Keeps the request open, to tell the page about changes to one thing in `name`.
+priv fn live(config: Config, meta: http.RequestMeta, req: http.Request, name: str) -> http.Outcome needs { Db, Live, std.sys.Clock, std.sys.Stdio } {
+    let .Some(app) = app_called(name) else { return .Reply(http.Response.status(404)) }
+    let refused: Option<http.Response> = try {
+        let _ = member(config, req, app)?
+        Live.watch(meta.conn_id, name, req.param(0) ?? "")?
+        .None
+    } catch {
+        DbFailed {} => .Some(db_down()),
+        Refusal { status, why } => .Some(Refusal { status, why }.response()),
+    }
+    if refused is .Some(answer) { return .Reply(answer.clone()) }
+    .Sse { head: http.ResponseHead.sse(), config: http.SseConfig { write_timeout_ms: 30_000 } }
 }

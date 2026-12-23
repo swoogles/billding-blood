@@ -33,21 +33,6 @@ pub struct Shop {
     pub learned: Map<str, f64> = Map.new<str, f64>(),
 }
 
-/// "Jane" for jane.doe@example.com; the address itself when there's no name in it.
-pub fn first_name(email: str) -> str {
-    let name: str = ""
-    for c in email.chars() {
-        if c == 64 || c == 46 || c == 95 || c == 43 || c == 45 { break }
-        if std.text.is_alphanumeric(c) { std.text.push_scalar(mut name, c) }
-    }
-    if name.is_empty() { return email.clone() }
-    let first = first_chars(name, 1)
-    "${std.text.upper(first)}${name[first.len()..]}"
-}
-
-/// The parts that say something, with dots between.
-pub fn dotted(parts: Vec<str>) -> str { std.text.join(parts.filter(|p: str| -> bool { !p.is_empty() }), " · ") }
-
 priv fn push_new(mut out: Vec<str>, s: str) { if !s.is_empty() && !out.contains(s) { out.push(s.clone()) } }
 
 priv fn row_of(i: Item, amounts: Vec<Amount>, me: str, shop: Shop, shopping: bool) -> Row {
@@ -71,9 +56,9 @@ priv fn row_of(i: Item, amounts: Vec<Amount>, me: str, shop: Shop, shopping: boo
     // Under its "Aisle 3" heading a row needn't say so.
     if aisle is .Some(n) && (!shopping || i.checked) { detail.push("Aisle $n") }
     for s in sources { detail.push(s.clone()) }
-    for a in adders { if std.text.lower(a) != std.text.lower(me) { detail.push(first_name(a)) } }
+    for a in adders { if std.text.lower(a) != std.text.lower(me) { detail.push(txt.first_name(a)) } }
     Row {
-        id: i.id.clone(), name: i.name.clone(), amountText: amount, detail: dotted(detail), sources, addedBy: first_name(i.added_by),
+        id: i.id.clone(), name: i.name.clone(), amountText: amount, detail: txt.dotted(detail), sources, addedBy: txt.first_name(i.added_by),
         note: i.note.clone(), section: i.section.clone(), checked: i.checked, recipes, aisle,
         askAisle: shopping && aisle is .None && !shop.skips.contains(i.key),
     }

@@ -1,0 +1,44 @@
+// Puts together web/dist: the files every app shares, and a folder for each app in web/apps with its
+// page, manifest and service worker, all made from the same templates. The server looks in an app's
+// folder first, so /icon.svg or /sw.js is that app's own.
+import fs from 'node:fs'
+import { createHash } from 'node:crypto'
+
+const dist = 'web/dist'
+fs.rmSync(dist, { recursive: true, force: true })
+fs.mkdirSync(dist, { recursive: true })
+for (const f of fs.readdirSync('web')) if (/\.(js|css)$/.test(f) && f !== 'sw.js') fs.copyFileSync(`web/${f}`, `${dist}/${f}`)
+for (const f of fs.readdirSync('web/vendor')) if (/\.(js|wgsl)$/.test(f)) fs.copyFileSync(`web/vendor/${f}`, `${dist}/${f}`)
+fs.cpSync('web/plays', `${dist}/plays`, { recursive: true })
+fs.copyFileSync('out/client.wasm', `${dist}/surface.wasm`)
+
+const list = dir => fs.readdirSync(`${dist}/${dir}`, { withFileTypes: true }).filter(f => f.isFile()).map(f => f.name).sort()
+const shared = list('.').map(f => [`/${f}`, `${dist}/${f}`])
+const html = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
+const json = s => JSON.stringify(s).slice(1, -1)
+
+for (const app of fs.readdirSync('web/apps')) {
+  const from = `web/apps/${app}`, to = `${dist}/${app}`
+  const about = JSON.parse(fs.readFileSync(`${from}/app.json`, 'utf8'))
+  const fill = (file, escape) => fs.readFileSync(`web/${file}`, 'utf8').replace(/\{\{(\w+)\}\}/g, (_, k) => {
+    if (typeof about[k] !== 'string') throw Error(`${from}/app.json has no ${k}`)
+    return escape(about[k])
+  })
+  fs.mkdirSync(to)
+  for (const f of fs.readdirSync(from)) if (f !== 'app.json') fs.copyFileSync(`${from}/${f}`, `${to}/${f}`)
+  for (const f of ['app.js', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) {
+    if (!fs.existsSync(`${to}/${f}`)) throw Error(`${from} has no ${f}`)
+  }
+  fs.writeFileSync(`${to}/index.html`, fill('page.html', html))
+  fs.writeFileSync(`${to}/app.webmanifest`, fill('app.webmanifest', json))
+  // The service worker's list of files, and a version that changes when any of them does.
+  const files = [
+    ...shared,
+    ...list(app).filter(f => !f.endsWith('.png')).map(f => [f === 'index.html' ? '/' : `/${f}`, `${to}/${f}`]),
+    ...about.offline.flatMap(dir => list(dir).map(f => [`/${dir}/${f}`, `${dist}/${dir}/${f}`])),
+  ]
+  const hash = createHash('sha256')
+  for (const [path, file] of files) hash.update(path).update(fs.readFileSync(file))
+  fs.writeFileSync(`${to}/sw.js`, fs.readFileSync('web/sw.js', 'utf8')
+    .replace("'BUILD'", `'${hash.digest('hex').slice(0, 12)}'`).replace("['FILES']", JSON.stringify(files.map(([path]) => path))))
+}

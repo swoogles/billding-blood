@@ -1,0 +1,41 @@
+/// What every app does with a request: reading what was sent, checking it, and turning it down.
+namespace billding
+
+/// Why something wasn't done, in words for the person asking.
+pub struct Refusal {
+    pub status: u16,
+    pub why: str,
+}
+
+pub fn asks(why: str) -> Refusal { Refusal { status: 400, why: why.clone() } }
+
+pub fn no_such(what: str) -> Refusal { Refusal { status: 404, why: "No such $what." } }
+
+pub fn Refusal.response(r: Refusal) -> http.Response { http.Response.text(r.status, r.why.clone()) }
+
+/// The reason is already in the log.
+pub fn db_down() -> http.Response { http.Response.text(500, "Something went wrong saving or loading that. Try again in a moment.") }
+
+pub fn sent<T: std.Json>(req: http.Request) -> T fails { Refusal } {
+    req.json<T>() catch { http.Answered { .. } => fail asks("That request didn't make sense.") }
+}
+
+/// `raw` tidied, or why it can't be used.
+pub fn text_of(raw: str, what: str, most: u64) -> str fails { Refusal } {
+    let s = txt.squished(raw)
+    if s.is_empty() { fail asks("Give it a $what.") }
+    if txt.count_chars(s) > most { fail asks("Keep the $what under $most characters.") }
+    s
+}
+
+/// An id made by a page: letters, digits, - and _.
+pub fn is_page_id(raw: str) -> bool {
+    if raw.is_empty() || raw.len() > 64 { return false }
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        if !(b == 45 || b == 95 || (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)) { return false }
+    }
+    true
+}
+
+pub fn check_id(raw: str, what: str) fails { Refusal } { if !is_page_id(raw) { fail asks("That $what id isn't one.") } }

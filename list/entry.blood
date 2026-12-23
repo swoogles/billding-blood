@@ -10,69 +10,9 @@ pub struct Entry {
     pub unit: Option<str>,
 }
 
-pub fn is_space(b: u8) -> bool { b == 32 || (b >= 9 && b <= 13) }
-
-/// The words between the whitespace.
-pub fn words_of(s: str) -> Vec<str> {
-    let out: Vec<str> = []
-    let from: u64 = 0
-    for i in 0..=s.len() {
-        if i == s.len() || is_space(s.byte(i)) {
-            if i > from { out.push(s[from..i].clone()) }
-            from = i + 1
-        }
-    }
-    out
-}
-
-/// Trimmed, with every run of whitespace made one space.
-pub fn squished(s: str) -> str { std.text.join(words_of(s), " ") }
-
-/// The first `most` characters of `s`.
-pub fn first_chars(s: str, most: u64) -> str {
-    let out: str = ""
-    let n: u64 = 0
-    for c in s.chars() {
-        if n == most { return out }
-        std.text.push_scalar(mut out, c)
-        n += 1
-    }
-    out
-}
-
-pub fn count_chars(s: str) -> u64 {
-    let n: u64 = 0
-    for _c in s.chars() { n += 1 }
-    n
-}
-
-/// Accented letters, each followed by its letter without the accents (from Unicode's decompositions).
-priv const PLAIN: str = "ÀAÁAÂAÃAÄAÅAÇCÈEÉEÊEËEÌIÍIÎIÏIÑNÒOÓOÔOÕOÖOÙUÚUÛUÜUÝYàaáaâaãaäaåaçcèeéeêeëeìiíiîiïiñnòoóoôoõoöoùuúuûuüuýyÿyĀAāaĂAăaĄAąaĆCćcĈCĉcĊCċcČCčcĎDďdĒEēeĔEĕeĖEėeĘEęeĚEěeĜGĝgĞGğgĠGġgĢGģgĤHĥhĨIĩiĪIīiĬIĭiĮIįiİIĴJĵjĶKķkĹLĺlĻLļlĽLľlŃNńnŅNņnŇNňnŌOōoŎOŏoŐOőoŔRŕrŖRŗrŘRřrŚSśsŜSŝsŞSşsŠSšsŢTţtŤTťtŨUũuŪUūuŬUŭuŮUůuŰUűuŲUųuŴWŵwŶYŷyŸYŹZźzŻZżzŽZžzƠOơoƯUưuǍAǎaǏIǐiǑOǒoǓUǔuǕUǖuǗUǘuǙUǚuǛUǜuǞAǟaǠAǡaǢÆǣæǦGǧgǨKǩkǪOǫoǬOǭoǮƷǯʒǰjǴGǵgǸNǹnǺAǻaǼÆǽæǾØǿøȀAȁaȂAȃaȄEȅeȆEȇeȈIȉiȊIȋiȌOȍoȎOȏoȐRȑrȒRȓrȔUȕuȖUȗuȘSșsȚTțtȞHȟhȦAȧaȨEȩeȪOȫoȬOȭoȮOȯoȰOȱoȲYȳyΆΑΈΕΉΗΊΙΌΟΎΥΏΩΐιΪΙΫΥάαέεήηίιΰυϊιϋυόούυώωϓϒϔϒЀЕЁЕЃГЇІЌКЍИЎУЙИйиѐеёеѓгїіќкѝиўуѶѴѷѵӁЖӂжӐАӑаӒАӓаӖЕӗеӚӘӛәӜЖӝжӞЗӟзӢИӣиӤИӥиӦОӧоӪӨӫөӬЭӭэӮУӯуӰУӱуӲУӳуӴЧӵчӸЫӹыḀAḁaḂBḃbḄBḅbḆBḇbḈCḉcḊDḋdḌDḍdḎDḏdḐDḑdḒDḓdḔEḕeḖEḗeḘEḙeḚEḛeḜEḝeḞFḟfḠGḡgḢHḣhḤHḥhḦHḧhḨHḩhḪHḫhḬIḭiḮIḯiḰKḱkḲKḳkḴKḵkḶLḷlḸLḹlḺLḻlḼLḽlḾMḿmṀMṁmṂMṃmṄNṅnṆNṇnṈNṉnṊNṋnṌOṍoṎOṏoṐOṑoṒOṓoṔPṕpṖPṗpṘRṙrṚRṛrṜRṝrṞRṟrṠSṡsṢSṣsṤSṥsṦSṧsṨSṩsṪTṫtṬTṭtṮTṯtṰTṱtṲUṳuṴUṵuṶUṷuṸUṹuṺUṻuṼVṽvṾVṿvẀWẁwẂWẃwẄWẅwẆWẇwẈWẉwẊXẋxẌXẍxẎYẏyẐZẑzẒZẓzẔZẕzẖhẗtẘwẙyẛſẠAạaẢAảaẤAấaẦAầaẨAẩaẪAẫaẬAậaẮAắaẰAằaẲAẳaẴAẵaẶAặaẸEẹeẺEẻeẼEẽeẾEếeỀEềeỂEểeỄEễeỆEệeỈIỉiỊIịiỌOọoỎOỏoỐOốoỒOồoỔOổoỖOỗoỘOộoỚOớoỜOờoỞOởoỠOỡoỢOợoỤUụuỦUủuỨUứuỪUừuỬUửuỮUữuỰUựuỲYỳyỴYỵyỶYỷyỸYỹyἀαἁαἂαἃαἄαἅαἆαἇαἈΑἉΑἊΑἋΑἌΑἍΑἎΑἏΑἐεἑεἒεἓεἔεἕεἘΕἙΕἚΕἛΕἜΕἝΕἠηἡηἢηἣηἤηἥηἦηἧηἨΗἩΗἪΗἫΗἬΗἭΗἮΗἯΗἰιἱιἲιἳιἴιἵιἶιἷιἸΙἹΙἺΙἻΙἼΙἽΙἾΙἿΙὀοὁοὂοὃοὄοὅοὈΟὉΟὊΟὋΟὌΟὍΟὐυὑυὒυὓυὔυὕυὖυὗυὙΥὛΥὝΥὟΥὠωὡωὢωὣωὤωὥωὦωὧωὨΩὩΩὪΩὫΩὬΩὭΩὮΩὯΩὰαάαὲεέεὴηήηὶιίιὸοόοὺυύυὼωώωᾀαᾁαᾂαᾃαᾄαᾅαᾆαᾇαᾈΑᾉΑᾊΑᾋΑᾌΑᾍΑᾎΑᾏΑᾐηᾑηᾒηᾓηᾔηᾕηᾖηᾗηᾘΗᾙΗᾚΗᾛΗᾜΗᾝΗᾞΗᾟΗᾠωᾡωᾢωᾣωᾤωᾥωᾦωᾧωᾨΩᾩΩᾪΩᾫΩᾬΩᾭΩᾮΩᾯΩᾰαᾱαᾲαᾳαᾴαᾶαᾷαᾸΑᾹΑᾺΑΆΑᾼΑῂηῃηῄηῆηῇηῈΕΈΕῊΗΉΗῌΗῐιῑιῒιΐιῖιῗιῘΙῙΙῚΙΊΙῠυῡυῢυΰυῤρῥρῦυῧυῨΥῩΥῪΥΎΥῬΡῲωῳωῴωῶωῷωῸΟΌΟῺΩΏΩῼΩ"
-
-priv fn without_accents(c: u32) -> u32 {
-    if c < 0xC0 { return c }
-    let wanted = true
-    let found = false
-    for x in PLAIN.chars() {
-        if found { return x }
-        if wanted && x == c { found = true }
-        wanted = !wanted
-    }
-    c
-}
-
-/// Lowercase, without accents.
-pub fn folded(s: str) -> str {
-    let out: str = ""
-    for c in s.chars() {
-        if c < 0x300 || c > 0x36F { std.text.push_scalar(mut out, without_accents(c)) }
-    }
-    std.text.lower(out)
-}
-
 priv fn singular(w: str) -> str {
     let n = w.len()
-    if count_chars(w) <= 3 { w.clone() }
+    if txt.count_chars(w) <= 3 { w.clone() }
     else if w.ends_with("ies") { "${w[0..n - 3]}y" }
     else if w.ends_with("oes") || w.ends_with("ches") || w.ends_with("shes") || w.ends_with("xes") { w[0..n - 2].clone() }
     else if w.ends_with("ss") || w.ends_with("us") { w.clone() }
@@ -82,10 +22,10 @@ priv fn singular(w: str) -> str {
 
 pub fn key(name: str) -> str {
     let kept: str = ""
-    for c in folded(name).chars() {
+    for c in txt.folded(name).chars() {
         std.text.push_scalar(mut kept, if c == 38 || c == 39 || std.text.is_alphanumeric(c) { c } else { 32 })
     }
-    let ws = words_of(kept)
+    let ws = txt.words_of(kept)
     if ws.is_empty() { return "" }
     let last = singular(ws[ws.len() - 1])
     let _ = ws.try_pop()
@@ -147,7 +87,7 @@ priv fn digits(s: str) -> Option<f64> {
 priv fn plain_number(s: str) -> Option<f64> {
     let sides = s.split("/")
     if sides.len() == 2 {
-        let before = words_of(sides[0])
+        let before = txt.words_of(sides[0])
         let .Some(under) = digits(sides[1].trim()) else { return .None }
         if before.is_empty() || before.len() > 2 { return .None }
         let .Some(over) = digits(before[before.len() - 1]) else { return .None }
@@ -219,9 +159,9 @@ priv fn is_amount_word(w: str) -> bool {
 priv const SHOPPING_UNITS: str = " gallon gallons gal quart quarts qt pint pints pt jar jars bag bags box boxes bottle bottles carton cartons pack packs loaf loaves dozen bar bars tub tubs block blocks roll rolls container containers "
 
 pub fn parse(text: str) -> Entry {
-    let clean = squished(text)
+    let clean = txt.squished(text)
     let end: u64 = clean.find(",") ?? clean.len()
-    let ws = words_of(clean[0..end])
+    let ws = txt.words_of(clean[0..end])
     let from: u64 = 0
     while from < ws.len() && is_amount_word(ws[from]) { from += 1 }
     let amount = parse_amount(std.text.join(ws.slice(0, from), " "))
@@ -246,11 +186,11 @@ pub fn parse(text: str) -> Entry {
 /// "Ana: scarf" is the gift "scarf" for Ana; anything else has no person.
 pub fn for_whom(text: str) -> Option<(str, str)> {
     let at: u64 = text.find(":") ?? 0
-    if at == 0 || count_chars(text[0..at]) > 40 { return .None }
+    if at == 0 || txt.count_chars(text[0..at]) > 40 { return .None }
     let who = text[0..at].clone().trim()
     let what = text[at + 1..].clone().trim()
     if who.is_empty() || what.is_empty() || what.starts_with("//") { return .None }
-    let first = first_chars(who, 1)
+    let first = txt.first_chars(who, 1)
     let rest = who[first.len()..].clone()
     .Some(("${std.text.upper(first)}$rest", what))
 }
@@ -259,7 +199,7 @@ pub fn for_whom(text: str) -> Option<(str, str)> {
 /// say) and the entry. Only store lists read amounts: "Call the vet at 3" stays whole.
 pub fn read(kind: str, text: str, last_for: str) -> (str, Entry) {
     if is_store_like(kind) { return ("", parse(text)) }
-    let clean = squished(text)
+    let clean = txt.squished(text)
     if kind == "gifts" {
         if for_whom(clean) is .Some((who, what)) {
             let k = key(what)

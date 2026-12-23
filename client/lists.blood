@@ -1,27 +1,11 @@
-/// The Lists app: what's on screen, and what happens to it. The page around it holds the box for
-/// typing and the forms, which need a phone's own keyboard.
+/// The Lists app: what it knows, and what happens to it. What it looks like is in lists_view.blood.
 namespace client
 
 @derive(Copy, Eq, Show)
 pub enum Stage { Loading, SignedOut, Refused, Index, Open }
 
-/// One row of the screen, of a known height.
-pub enum ListRow {
-    Gap,
-    Title(str),
-    Heading(str),
-    Note(str),
-    Pick(u64),
-    Item { section: u64, item: u64, name: Vec<str>, detail: Vec<str> },
-    NewList,
-    SignIn,
-    Account,
-}
-
 @derive(Copy)
 pub enum ListMsg {
-    SignIn,
-    SignOut,
     Index,
     Pick(u64),
     NewList,
@@ -46,36 +30,10 @@ pub struct Undo {
     pub trip: Option<list.Trip> = .None,
 }
 
-/// A form for the page to show. It answers with [[Filled]].
 @derive(std.Json)
-pub struct Form {
-    pub id: str,
-    pub title: str,
-    pub fields: Vec<Field>,
-    pub ok: str,
-    /// Another thing to do instead, if any.
-    pub extra: str = "",
-}
-
-/// `kind` is text, note, number or choice. A text field's `choices` are offered as it's typed.
-@derive(std.Json)
-pub struct Field {
-    pub label: str,
-    pub value: str = "",
-    pub kind: str = "text",
-    pub choices: Vec<str> = [],
-}
-
-@derive(std.Json)
-pub struct Filled {
-    pub id: str,
-    pub extra: bool,
-    pub values: Vec<str>,
-}
+priv struct ListPlace { list: str }
 
 pub struct Lists {
-    /// Whether this page is the Lists app.
-    pub on: bool = false,
     pub stage: Stage = Stage.Loading,
     pub all: Vec<list.Summary> = [],
     pub id: str = "",
@@ -83,201 +41,28 @@ pub struct Lists {
     /// What this list has had before, and every store's name, to offer.
     pub known: Vec<str> = [],
     pub stores: Vec<str> = [],
-    pub typed: str = "",
-    /// Makes ids for new things: unique to this page, then counted.
-    pub seed: str = "",
-    pub made: u64 = 0,
-    /// Changes the server doesn't have yet. The page keeps them until it does. What's on screen has
-    /// them already, so until they've all gone the server's copy isn't drawn over it.
-    pub waiting: u64 = 0,
-    /// The key of the look at the server that's on its way, if any, and how many there have been.
-    pub looking: str = "",
-    pub looks: u64 = 0,
-    /// Whether that look may miss a change made here.
-    pub early: bool = false,
-    /// Whether to look again once nothing is on its way.
-    pub stale: bool = false,
     pub undo: Option<Undo> = .None,
     /// The item whose aisle to ask for, or whose form is open: its id and name.
     pub asking: Option<(str, str)> = .None,
     pub editing: str = "",
-    pub trouble: str = "",
     /// What others added in the last few seconds, said together.
     pub news: Vec<list.Row> = [],
-    pub rows: Vec<ListRow> = [],
-    pub bar: bool = false,
+    pub rows: Vec<kit.Row<Msg>> = [],
 }
 
-priv const NAME_SIZE: f32 = 17.0
-pub const NAME_LINE: f32 = 24.0
-pub const DETAIL_LINE: f32 = 20.0
-pub const BESIDE: f32 = 64.0
+pub fn Model.offers(m: Model) -> Vec<list.Suggestion> { list.suggest(m.page.typed, m.lists.known, 8) }
 
-pub fn ListRow.height(r: ListRow) -> f32 {
-    match r {
-        .Gap => 14.0,
-        .Title(_) => 60.0,
-        .Heading(_) => 38.0,
-        .Note(_) => 24.0,
-        .Pick(_) => 70.0,
-        .Item { name, detail, .. } => {
-            let below = (name.len() - 1).to_f32() * NAME_LINE + detail.len().to_f32() * DETAIL_LINE
-            if below > 0.0 { below + 50.0 } else { 44.0 }
-        },
-        .NewList | .SignIn | .Account => 56.0,
-    }
-}
-
-pub fn Lists.header_height(l: Lists) -> f32 {
-    if l.stage != .Open { 0.0 } else if l.has_actions() { 108.0 } else { 60.0 }
-}
-
-pub fn Lists.has_actions(l: Lists) -> bool {
-    list.is_store_like(l.view.list.kind) || (l.view.checked > 0 && l.view.list.kind == "packing")
-}
-
-pub fn Lists.has_band(l: Lists) -> bool { !l.trouble.is_empty() || l.asking is .Some(_) || l.undo is .Some(_) }
-
-pub fn Lists.offers(l: Lists) -> Vec<list.Suggestion> { list.suggest(l.typed, l.known, 8) }
-
-pub fn Lists.footer_height(l: Lists) -> f32 {
-    if l.stage != .Open && l.stage != .Index { return 0.0 }
-    let bands: f32 = if l.has_band() { 56.0 } else { 0.0 }
-    if l.stage == .Open && !l.offers().is_empty() { bands + 52.0 } else { bands }
-}
-
-priv fn Lists.new_id(mut l: Lists) -> str {
-    l.made += 1
-    "${l.seed}-${l.made}"
-}
-
-/// The lines `text` takes at `size` in `room`.
-priv fn wrapped(m: Model, text: str, size: f32, room: f32) -> Vec<str> {
-    let words = pieces(text)
-    let out: Vec<str> = []
-    let from: u64 = 0
-    for until in breaks(m.widths, words, size, false, room) {
-        out.push(std.text.join(words.slice(from, until), " "))
-        from = until
-    }
-    out
-}
-
-/// `who` is who it's for, when its heading doesn't say.
-priv fn item_row(m: Model, r: list.Row, section: u64, item: u64, who: str) -> ListRow {
-    let room = m.column() - BESIDE - 44.0
-    let detail = wrapped(m, list.dotted([who.clone(), r.detail.clone(), r.note.clone()]), 14.0, room)
-    let name = wrapped(m, r.name, NAME_SIZE, room)
-    if name.is_empty() { name.push("") }
-    .Item { section, item, name, detail }
-}
-
-priv fn list_rows(m: Model) -> Vec<ListRow> {
-    let rows: Vec<ListRow> = [.Gap]
-    let l = m.lists
-    match l.stage {
-        .Loading => rows.push(.Note("Loading…")),
-        .SignedOut => {
-            rows.push(.Title("Lists"))
-            rows.push(.Note("Sign in to see your lists."))
-            rows.push(.Gap)
-            rows.push(.SignIn)
-        },
-        .Refused => {
-            rows.push(.Title("Lists"))
-            for line in wrapped(m, l.trouble, 15.0, m.column() - 12.0) { rows.push(.Note(line.clone())) }
-            rows.push(.Account)
-        },
-        .Index => {
-            rows.push(.Title("Lists"))
-            let archived = false
-            for i in 0..l.all.len() {
-                if l.all[i].archived && !archived {
-                    archived = true
-                    rows.push(.NewList)
-                    rows.push(.Heading("Archived"))
-                }
-                rows.push(.Pick(i))
-            }
-            if !archived { rows.push(.NewList) }
-            rows.push(.Gap)
-            rows.push(.Account)
-        },
-        .Open => {
-            let done: Vec<ListRow> = []
-            for s in 0..l.view.sections.len() {
-                let started = false
-                let section = l.view.sections[s]
-                let who = if l.view.list.kind == "gifts" && section.name != list.ANYONE { section.name.clone() } else { "" }
-                for i in 0..section.rows.len() {
-                    let r = section.rows[i]
-                    if r.checked { done.push(item_row(m, r, s, i, who)); continue }
-                    if !started && !section.name.is_empty() { rows.push(.Heading(section.name.clone())) }
-                    started = true
-                    rows.push(item_row(m, r, s, i, ""))
-                }
-            }
-            if rows.len() == 1 { rows.push(.Note(if done.is_empty() { "Nothing here yet. Type below to add something." } else { "Everything's checked off." })) }
-            if !done.is_empty() {
-                rows.push(.Heading("Done (${done.len()})"))
-                for r in done { rows.push(r.clone()) }
-            }
-        },
-    }
-    rows.push(.Gap)
-    rows
-}
-
-/// Works out every row, keeping the place someone has scrolled to.
-pub fn Model.lay_out_lists(mut m: Model) {
-    let bar = m.lists.stage == .Open
-    if bar != m.lists.bar {
-        m.lists.bar = bar
-        m.ask(Request { op: "bar", method: if bar { "show" } else { "hide" } })
-    }
-    let at = m.list.offset()
-    let rows = list_rows(m)
-    let heights: Vec<i64> = []
-    let heads: Vec<bool> = []
-    for r in rows {
-        heights.push(ui.engine.units(r.height()))
-        heads.push(false)
-    }
-    let view = std.num.max(1.0, m.height - m.header_height() - m.footer_height())
-    m.list = ui.VList.from(rows.len(), 0, heights, heads, view, 120.0)
-    let _ = m.list.scroll_to(at)
-    m.lists.rows = move rows
-}
-
-priv fn Model.get(mut m: Model, key: str, path: str) {
-    m.ask(Request { op: "fetch", key: key.clone(), method: "GET", path: path.clone(), tries: 3 })
-}
-
-/// Sends a change, already made to what's on screen. The page keeps it until the server has it. Its
-/// answer is the list as it now is.
+/// Sends a change, already made to what's on screen. Its answer is the list as it now is.
 priv fn Model.change(mut m: Model, key: str, method: str, path: str, body: str) {
-    m.send(Request { op: "write", key: key.clone(), method: method.clone(), path: path.clone(), body: body.clone() })
-}
-
-priv fn Model.send(mut m: Model, r: Request) {
-    m.lists.waiting += 1
-    m.lists.early = true
-    m.lists.trouble = ""
-    m.ask(r)
+    m.page.write(key, method, path, body, "")
     m.keep_view()
 }
-
-/// Has the page keep something on the device, to show next time at once or with no signal.
-priv fn Model.keep(mut m: Model, key: str, body: str) { m.ask(Request { op: "keep", key: key.clone(), body: body.clone() }) }
-
-/// Asks for what was kept. It comes to [[Model.remembered]].
-priv fn Model.recall(mut m: Model, key: str) { m.ask(Request { op: "recall", key: key.clone() }) }
 
 /// Keeps the open list as it's drawn, and its line on the page of all lists.
 priv fn Model.keep_view(mut m: Model) {
     if m.lists.stage != .Open { return }
     let l = m.lists.view.list.clone()
-    m.keep("view ${l.id}", std.json.encode(m.lists.view))
+    m.page.keep("view ${l.id}", std.json.encode(m.lists.view))
     for i in 0..m.lists.all.len() {
         if m.lists.all[i].id != l.id { continue }
         let was = m.lists.all[i].clone()
@@ -290,72 +75,65 @@ priv fn Model.keep_view(mut m: Model) {
 
 priv fn Model.keep_all(mut m: Model) {
     let body = std.json.encode(m.lists.all)
-    m.keep("lists", body)
+    m.page.keep("lists", body)
 }
 
-/// Looks at the server again for what's on screen, once anything already on its way is back.
+/// Looks at the server again for what's on screen.
 pub fn Model.refresh_lists(mut m: Model) {
     if m.lists.stage == .SignedOut { return }
-    if !m.lists.looking.is_empty() || (m.lists.waiting > 0 && (m.lists.stage == .Open || m.lists.stage == .Index)) { m.lists.stale = true; return }
-    m.lists.looks += 1
-    m.lists.early = m.lists.waiting > 0
-    m.lists.stale = m.lists.early
     let path = if m.lists.id.is_empty() { "/api/lists" } else { "/api/lists/${m.lists.id}" }
-    let key = "look ${m.lists.looks}"
-    m.lists.looking = key.clone()
-    m.get(key, path)
+    let shown = m.is_shown()
+    m.page.look(path, shown)
 }
+
+/// Whether there's a list, or all of them, on screen.
+priv fn Model.is_shown(m: Model) -> bool { m.lists.stage == .Open || m.lists.stage == .Index }
 
 /// The server says the open list changed.
 pub fn Model.list_changed(mut m: Model) { if !m.lists.id.is_empty() && m.lists.stage == .Open { m.refresh_lists() } }
 
-priv fn Model.listen(mut m: Model, id: str) {
-    let path = if id.is_empty() { "" } else { "/api/lists/$id/live" }
-    m.ask(Request { op: "listen", path })
-}
+priv fn Model.listen_to(mut m: Model, id: str) { m.page.listen(if id.is_empty() { "" } else { "/api/lists/$id/live" }) }
 
 /// Forgets the last list and makes `id` the one on screen, still to be loaded.
 priv fn Model.open_list(mut m: Model, id: str) {
     m.lists.id = id.clone()
     m.lists.undo = .None
     m.lists.asking = .None
-    m.lists.trouble = ""
+    m.page.trouble = ""
     m.lists.known = []
-    m.lists.looking = ""
+    m.page.look_away()
     m.lists.stage = if id.is_empty() && !m.lists.all.is_empty() { .Index } else { .Loading }
     m.lists.news = []
-    m.listen("")
+    m.listen_to("")
     m.lay_out_lists()
-    let _ = m.list.scroll_to(0)
+    m.page.scroll_to_top()
 }
 
 priv fn Model.load_known(mut m: Model) {
     let id = m.lists.id.clone()
-    m.get("known $id", "/api/lists/$id/suggestions")
+    m.page.get("known $id", "/api/lists/$id/suggestions")
 }
 
 /// Goes to a list, or to all of them when `id` is empty.
 pub fn Model.go_to_list(mut m: Model, id: str) {
     m.open_list(id)
-    if m.lists.all.is_empty() { m.recall("lists") }
-    if m.who.is_empty() { m.recall("who") }
-    if !id.is_empty() { for key in ["view $id", "known $id", "stores"] { m.recall(key) } }
+    if m.lists.all.is_empty() { m.page.recall("lists") }
+    if !id.is_empty() { for key in ["view $id", "known $id", "stores"] { m.page.recall(key) } }
     m.refresh_lists()
-    m.get("who", "/api/me")
+    m.page.ask_who()
     if id.is_empty() { return }
     m.load_known()
-    m.get("stores", "/api/stores")
+    m.page.get("stores", "/api/stores")
     // So the page of all lists is there later, whatever the signal.
-    m.get("lists", "/api/lists")
+    m.page.get("lists", "/api/lists")
 }
 
 /// Something kept on this device from before. The server's answer replaces it when it comes.
-pub fn Model.remembered(mut m: Model, a: Answer) {
+pub fn Model.lists_remembered(mut m: Model, a: kit.Answer) {
+    if !a.is_good() { return }
     if a.key == "lists" && m.lists.all.is_empty() {
         m.lists.all = std.json.decode<Vec<list.Summary>>(a.body) ?? []
         if m.lists.id.is_empty() && m.lists.stage == .Loading { m.lists.stage = .Index }
-    } else if a.key == "who" && m.who.is_empty() {
-        m.who = a.body.clone()
     } else if a.key == "stores" && m.lists.stores.is_empty() {
         m.lists.stores = std.json.decode<Vec<str>>(a.body) ?? []
     } else if a.key == "known ${m.lists.id}" && m.lists.known.is_empty() {
@@ -367,16 +145,16 @@ pub fn Model.remembered(mut m: Model, a: Answer) {
 }
 
 priv fn Model.put_list_in_address(mut m: Model) {
-    let body = std.json.encode(Place { list: m.lists.id.clone() })
-    m.ask(Request { op: "url", method: "push", body })
+    let place = std.json.encode(ListPlace { list: m.lists.id.clone() })
+    m.page.put_in_address(true, place)
 }
 
 priv fn Model.show_view(mut m: Model, v: list.View) {
     if m.lists.stage == .Open { tell_added(mut m, v) }
     else {
-        m.lists.trouble = ""
+        m.page.trouble = ""
         let id = v.list.id.clone()
-        m.listen(id)
+        m.listen_to(id)
     }
     m.lists.view = v.clone()
     m.lists.stage = .Open
@@ -384,134 +162,137 @@ priv fn Model.show_view(mut m: Model, v: list.View) {
 
 /// Draws the server's copy of the list, unless changes it doesn't have yet are on screen.
 priv fn take_view(mut m: Model, v: list.View) {
-    if v.list.id != m.lists.id { m.lists.stale = true; return }
+    if v.list.id != m.lists.id { m.page.sync.stale = true; return }
     // The last change's answer will have them all.
-    if m.lists.waiting > 0 && m.lists.stage == .Open { return }
+    if m.page.is_ahead() && m.lists.stage == .Open { return }
     m.show_view(v)
     m.keep_view()
 }
 
 /// Says what someone else added during a trip: whoever is shopping may be past its aisle already.
-/// Things added on this page have ids made here.
 priv fn tell_added(mut m: Model, v: list.View) {
     let fresh = list.added_during_trip(m.lists.view, v).filter(|r: list.Row| -> bool {
-        !r.id.starts_with("${m.lists.seed}-")
+        !m.page.made_here(r.id)
     })
     if fresh.is_empty() { return }
     for r in fresh { m.lists.news.push(r.clone()) }
     let body = list.say_added(m.lists.news)
-    m.ask(Request { op: "news", body })
+    m.page.say(body)
 }
 
 /// A look at the server for what's on screen came back.
-priv fn looked(mut m: Model, a: Answer) {
-    m.lists.looking = ""
-    let shown = m.lists.stage == .Open || m.lists.stage == .Index
-    if m.lists.early && shown { m.lists.stale = true; return }
-    if a.status >= 200 && a.status < 300 {
-        if !m.lists.id.is_empty() {
-            if (try std.json.decode<list.View>(a.body)).ok() is .Some(v) { m.show_view(v); m.keep_view() }
-            else { m.lists.trouble = "The server's answer didn't make sense. Reload the page." }
-            return
-        }
-        if !shown { m.lists.trouble = "" }
-        m.lists.stage = .Index
-        take_all(mut m, a)
-    } else if a.status == 404 && !m.lists.early {
+priv fn looked(mut m: Model, a: kit.Answer) {
+    let shown = m.is_shown()
+    match m.page.looked(a, shown) {
+        .TooSoon => {},
+        .Now(body) => {
+            if !m.lists.id.is_empty() {
+                if (try std.json.decode<list.View>(body)).ok() is .Some(v) { m.show_view(v); m.keep_view() }
+                else { m.page.trouble = "The server's answer didn't make sense. Reload the page." }
+                return
+            }
+            if !shown { m.page.trouble = "" }
+            m.lists.stage = .Index
+            take_all(mut m, a)
+        },
         // There's no such list: show the ones there are.
-        m.lists.trouble = reason(a)
-        m.lists.id = ""
-        m.lists.stage = .Index
-        m.listen("")
-        m.refresh_lists()
-    } else {
+        .Gone(why) => {
+            m.page.trouble = why.clone()
+            m.lists.id = ""
+            m.lists.stage = .Index
+            m.listen_to("")
+            m.refresh_lists()
+        },
         // What's on screen stays until a later look gets an answer.
-        m.ask(Request { op: "soon" })
-        m.lists.stale = m.lists.waiting > 0
-        if shown { return }
-        m.lists.stage = if m.lists.id.is_empty() { .Index } else { .Refused }
-        m.lists.trouble = if a.status != 0 { reason(a) }
-            else if m.lists.id.is_empty() { "No connection, and your lists aren't on this device yet." }
-            else { "No connection, and this list isn't on this device yet." }
+        .Failed(why) => {
+            if shown { return }
+            m.lists.stage = if m.lists.id.is_empty() { .Index } else { .Refused }
+            m.page.trouble = if !why.is_empty() { why.clone() }
+                else if m.lists.id.is_empty() { "No connection, and your lists aren't on this device yet." }
+                else { "No connection, and this list isn't on this device yet." }
+        },
     }
 }
 
-priv fn take_all(mut m: Model, a: Answer) {
+priv fn take_all(mut m: Model, a: kit.Answer) {
     m.lists.all = std.json.decode<Vec<list.Summary>>(a.body) ?? []
     m.keep_all()
 }
 
 /// A change got its answer, or was turned down.
-priv fn changed(mut m: Model, a: Answer, good: bool) {
-    if m.lists.waiting > 0 { m.lists.waiting -= 1 }
-    if !good { m.lists.trouble = reason(a); m.lists.stale = true; return }
+priv fn changed(mut m: Model, a: kit.Answer) {
+    m.page.written(a)
+    if !a.is_good() { return }
     let view: Option<list.View> = if a.key == "done" {
         if (try std.json.decode<list.Done>(a.body)).ok() is .Some(d) { .Some(d.view.clone()) } else { .None }
     } else if a.key == "unchecked" {
         if (try std.json.decode<list.Unchecked>(a.body)).ok() is .Some(u) { .Some(u.view.clone()) } else { .None }
     } else { (try std.json.decode<list.View>(a.body)).ok() }
-    if view is .Some(v) { take_view(mut m, v) } else { m.lists.stale = true }
-    if a.key == "add" && m.lists.waiting == 0 && m.lists.stage == .Open { m.load_known() }
+    if view is .Some(v) { take_view(mut m, v) } else { m.page.sync.stale = true }
+    if a.key == "add" && !m.page.is_ahead() && m.lists.stage == .Open { m.load_known() }
 }
 
 /// What a fetch for Lists came back with, or a change once the server has it.
-pub fn Model.lists_answered(mut m: Model, a: Answer) {
-    let good = a.status >= 200 && a.status < 300
-    let is_look = a.key.starts_with("look ")
-    // From before the last move to another list.
-    if is_look && a.key != m.lists.looking { return }
+priv fn Model.lists_answered(mut m: Model, a: kit.Answer) {
+    let good = a.is_good()
+    if m.page.is_old_look(a) { return }
     if a.status == 401 {
         m.lists.stage = .SignedOut
-        m.lists.looking = ""
-        m.listen("")
+        m.page.look_away()
+        m.listen_to("")
     } else if a.status == 403 {
-        if !is_look && m.lists.waiting > 0 { m.lists.waiting -= 1 }
-        m.listen("")
+        if !a.is_look() { m.page.written(a) }
+        m.page.look_away()
+        m.listen_to("")
         m.lists.stage = .Refused
-        m.lists.looking = ""
-        m.lists.trouble = a.body.clone()
-    } else if is_look {
+        m.page.trouble = a.body.clone()
+    } else if a.is_look() {
         looked(mut m, a)
     } else if a.key == "lists" {
-        if good && m.lists.waiting == 0 { take_all(mut m, a) }
-    } else if a.key == "who" {
-        if good && (try std.json.decode<lines.Me>(a.body)).ok() is .Some(x) { m.who = x.email.clone(); m.keep("who", x.email) }
+        if good && !m.page.is_ahead() { take_all(mut m, a) }
     } else if a.key == "stores" {
-        if good { m.lists.stores = std.json.decode<Vec<str>>(a.body) ?? []; m.keep("stores", a.body) }
+        if good { m.lists.stores = std.json.decode<Vec<str>>(a.body) ?? []; m.page.keep("stores", a.body) }
     } else if a.key.starts_with("known ") {
-        if good && a.key == "known ${m.lists.id}" { m.lists.known = std.json.decode<Vec<str>>(a.body) ?? []; m.keep(a.key, a.body) }
+        if good && a.key == "known ${m.lists.id}" { m.lists.known = std.json.decode<Vec<str>>(a.body) ?? []; m.page.keep(a.key, a.body) }
     } else {
-        changed(mut m, a, good)
+        changed(mut m, a)
     }
-    if m.lists.stale && m.lists.waiting == 0 && m.lists.looking.is_empty() { m.refresh_lists() }
+    if m.page.is_due() { m.refresh_lists() }
     m.lay_out_lists()
+}
+
+/// What the page says, for Lists.
+pub fn lists_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(text) => {
+            let place = std.json.decode<ListPlace>(text) catch { _ => return false }
+            m.go_to_list(place.list)
+        },
+        .Answered(a) => m.lists_answered(a),
+        .Remembered(a) => m.lists_remembered(a),
+        .Filled(f) => m.filled_in(f),
+        .Typed(_) => m.lay_out_lists(),
+        .Added(text) => {
+            if m.lists.stage == .Open { m.add_pieces(list.split(text)); m.lay_out_lists() }
+        },
+        .Look { .. } => m.refresh_lists(),
+        .Changed => m.list_changed(),
+        .NewsOver => m.lists.news = [],
+        .Key(_) => {},
+        _ => return false,
+    }
+    true
 }
 
 /// Adds everything in `pieces`. If the server turns them down, the page puts the words back in the box.
 priv fn Model.add_pieces(mut m: Model, all: Vec<str>) {
     if all.is_empty() { return }
     let out: Vec<list.Piece> = []
-    for text in all { out.push(list.Piece { id: m.lists.new_id(), text: text.clone() }) }
-    m.lists.typed = ""
+    for text in all { out.push(list.Piece { id: m.page.new_id(), text: text.clone() }) }
     list.add_here(mut m.lists.view, out)
     let path = "/api/lists/${m.lists.id}/items"
-    m.send(Request { op: "write", key: "add", method: "POST", path, body: std.json.encode(list.AddItems { pieces: out }), again: std.text.join(all, ", ") })
-}
-
-pub fn Model.typed_to_lists(mut m: Model, text: str) {
-    m.lists.typed = text.clone()
-    m.lay_out_lists()
-}
-
-pub fn Model.add_typed(mut m: Model, text: str) {
-    if m.lists.stage != .Open { return }
-    m.add_pieces(list.split(text))
-    m.lay_out_lists()
-}
-
-priv fn Model.show_form(mut m: Model, form: Form) {
-    let body = std.json.encode(form)
-    m.ask(Request { op: "form", body })
+    m.page.write("add", "POST", path, std.json.encode(list.AddItems { pieces: out }), std.text.join(all, ", "))
+    m.keep_view()
 }
 
 priv fn kind_names() -> Vec<str> {
@@ -530,17 +311,12 @@ priv fn kind_name(id: str) -> str {
     "Shopping"
 }
 
-priv fn aisle_field(aisle: Option<u64>, store: str) -> Field {
-    Field { label: "Aisle at $store", value: if aisle is .Some(n) { "$n" } else { "" }, kind: "number" }
+priv fn aisle_field(aisle: Option<u64>, store: str) -> kit.Field {
+    kit.Field { label: "Aisle at $store", value: if aisle is .Some(n) { "$n" } else { "" }, kind: "number" }
 }
 
 pub fn update_lists(mut m: Model, msg: ListMsg) {
     match msg {
-        .SignIn => {
-            let back = if m.lists.id.is_empty() { "%2F" } else { "%2F%3Flist%3D${m.lists.id}" }
-            m.ask(Request { op: "leave", path: "/auth/signin?return=$back" })
-        },
-        .SignOut => m.ask(Request { op: "leave", path: "/auth/logout" }),
         .Index => { m.go_to_list(""); m.put_list_in_address() },
         .Pick(i) => {
             if i >= m.lists.all.len() { return }
@@ -548,36 +324,37 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
             m.go_to_list(id)
             m.put_list_in_address()
         },
-        .NewList => m.show_form(Form {
+        .NewList => m.page.show_form(kit.Form {
             id: "new", title: "New list", ok: "Make it",
-            fields: [Field { label: "Name" }, Field { label: "Kind", kind: "choice", value: "Shopping", choices: kind_names() }],
+            fields: [kit.Field { label: "Name" }, kit.Field { label: "Kind", kind: "choice", value: "Shopping", choices: kind_names() }],
         }),
         .Options => {
             let l = m.lists.view.list.clone()
-            m.show_form(Form {
+            m.page.show_form(kit.Form {
                 id: "options", title: "This list", ok: "Save", extra: if l.archived { "Bring back" } else { "Archive" },
-                fields: [Field { label: "Name", value: l.name }, Field { label: "Kind", kind: "choice", value: kind_name(l.kind), choices: kind_names() }],
+                fields: [kit.Field { label: "Name", value: l.name }, kit.Field { label: "Kind", kind: "choice", value: kind_name(l.kind), choices: kind_names() }],
             })
         },
         .Toggle { section, item } => toggle(mut m, section, item),
         .Edit { section, item } => {
+            if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }
             let r = m.lists.view.sections[section].rows[item].clone()
             m.lists.editing = r.id.clone()
-            let fields: Vec<Field> = [Field { label: "Name", value: r.name }, Field { label: "Note", kind: "note", value: r.note }]
+            let fields: Vec<kit.Field> = [kit.Field { label: "Name", value: r.name }, kit.Field { label: "Note", kind: "note", value: r.note }]
             if list.is_store_like(m.lists.view.list.kind) {
-                fields.push(Field { label: "Section", kind: "choice", value: r.section, choices: list.sections() })
+                fields.push(kit.Field { label: "Section", kind: "choice", value: r.section, choices: list.sections() })
                 if m.lists.view.store is .Some(s) { fields.push(aisle_field(r.aisle, s)) }
             }
-            m.show_form(Form { id: "item", title: "Edit", ok: "Save", extra: "Remove", fields })
+            m.page.show_form(kit.Form { id: "item", title: "Edit", ok: "Save", extra: "Remove", fields })
         },
         .PickStore => {
             let now = if m.lists.view.store is .Some(s) { s.clone() } else { "" }
-            m.show_form(Form {
-                id: "store", title: "Where are you shopping?", ok: "Go", fields: [Field { label: "Store", value: now, choices: m.lists.stores.clone() }],
+            m.page.show_form(kit.Form {
+                id: "store", title: "Where are you shopping?", ok: "Go", fields: [kit.Field { label: "Store", value: now, choices: m.lists.stores.clone() }],
             })
         },
         .Done => {
-            let given = if m.lists.view.trip is .Some(t) { t.id.clone() } else { m.lists.new_id() }
+            let given = if m.lists.view.trip is .Some(t) { t.id.clone() } else { m.page.new_id() }
             let rows = list.checked_rows(m.lists.view)
             m.lists.undo = if rows.is_empty() { .None } else {
                 .Some(Undo { what: "Put away ${rows.len()}.", path: "/api/trips/$given/undo", rows, trip: m.lists.view.trip.clone() })
@@ -610,7 +387,7 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
                 m.lists.editing = id.clone()
                 let title = name.clone()
                 let field = aisle_field(.None, s)
-                m.show_form(Form { id: "aisle", title, ok: "Save", fields: [field] })
+                m.page.show_form(kit.Form { id: "aisle", title, ok: "Save", fields: [field] })
             }
         },
         .SkipAisle => {
@@ -623,9 +400,9 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
             }
         },
         .Suggested(i) => {
-            let offers = m.lists.offers()
+            let offers = m.offers()
             if i >= offers.len() { return }
-            m.ask(Request { op: "typed", body: "" })
+            m.page.ask(kit.Request { op: "typed", body: "" })
             m.add_pieces(offers[i].pieces)
         },
     }
@@ -643,13 +420,13 @@ priv fn toggle(mut m: Model, section: u64, item: u64) {
 }
 
 /// Does what a form asked for.
-pub fn Model.filled_in(mut m: Model, f: Filled) {
+pub fn Model.filled_in(mut m: Model, f: kit.Filled) {
     let value = f.values.get(0) ?? ""
     let second = f.values.get(1) ?? ""
     let at = "/api/lists/${m.lists.id}"
     if f.id == "new" {
         if value.trim().is_empty() { return }
-        let made = list.NewList { id: m.lists.new_id(), name: list.squished(value), kind: kind_called(second) }
+        let made = list.NewList { id: m.page.new_id(), name: txt.squished(value), kind: kind_called(second) }
         m.open_list(made.id)
         m.put_list_in_address()
         let l = list.Summary { id: made.id.clone(), name: made.name.clone(), kind: made.kind.clone() }
@@ -665,7 +442,7 @@ pub fn Model.filled_in(mut m: Model, f: Filled) {
         } else {
             let was = m.lists.view.list.clone()
             if value.trim() != was.name && !value.trim().is_empty() {
-                m.lists.view.list.name = list.squished(value)
+                m.lists.view.list.name = txt.squished(value)
                 m.change("change", "PUT", at, std.json.encode(list.Rename { name: value }))
             }
             if kind_called(second) != was.kind {
@@ -675,13 +452,13 @@ pub fn Model.filled_in(mut m: Model, f: Filled) {
         }
     } else if f.id == "store" {
         if value.trim().is_empty() { return }
-        let store = list.squished(value)
-        let trip = list.StartTrip { id: m.lists.new_id(), store: store.clone() }
-        list.start_here(mut m.lists.view, list.Trip { id: trip.id.clone(), store: .Some(store.clone()), startedBy: list.first_name(m.who) })
+        let store = txt.squished(value)
+        let trip = list.StartTrip { id: m.page.new_id(), store: store.clone() }
+        list.start_here(mut m.lists.view, list.Trip { id: trip.id.clone(), store: .Some(store.clone()), startedBy: txt.first_name(m.page.who) })
         if !m.lists.stores.contains(store) {
             m.lists.stores.push(store)
             let body = std.json.encode(m.lists.stores)
-            m.keep("stores", body)
+            m.page.keep("stores", body)
         }
         m.change("change", "POST", "$at/trip", std.json.encode(trip))
     } else if f.id == "item" {
@@ -693,7 +470,7 @@ pub fn Model.filled_in(mut m: Model, f: Filled) {
     m.lay_out_lists()
 }
 
-priv fn edit_form(mut m: Model, f: Filled) {
+priv fn edit_form(mut m: Model, f: kit.Filled) {
     let id = m.lists.editing.clone()
     let .Some(was) = list.find_row(m.lists.view, id) else { return }
     let r = was.row.clone()
@@ -722,7 +499,7 @@ priv fn edit_form(mut m: Model, f: Filled) {
 priv fn set_aisle(mut m: Model, typed: str) {
     let .Some(store) = m.lists.view.store.clone() else { return }
     let aisle: Option<u64> = (try std.num.parse_u64(typed.trim())).ok()
-    if aisle is .None && !typed.trim().is_empty() { m.lists.trouble = "An aisle is a number."; return }
+    if aisle is .None && !typed.trim().is_empty() { m.page.trouble = "An aisle is a number."; return }
     list.aisle_here(mut m.lists.view, m.lists.editing, aisle)
     let path = "/api/items/${m.lists.editing}/aisle"
     m.change("change", "PUT", path, std.json.encode(list.SetAisle { store, aisle }))
