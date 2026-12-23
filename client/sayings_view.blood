@@ -37,7 +37,7 @@ priv fn add_card(mut m: Model, mut rows: Vec<kit.Row<Msg>>, s: sayings.Saying) {
 }
 
 priv fn home_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
-    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title(m.sayings.view.title()), say_press("write", if m.sayings.draft.is_empty() { "Write one down" } else { "Try again" }, .Write, .Primary)]
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title(m.sayings.view.title())]
     if m.sayings.view.find(m.sayings.saved) is .Some(s) {
         rows.push(.Heading("Saved"))
         add_card(mut m, mut rows, s)
@@ -201,6 +201,20 @@ priv fn sayings_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
 /// Only trouble goes at the bottom.
 pub fn no_band() -> Option<kit.Band<Msg>> { .None }
 
-pub fn Model.sayings_footer_height(m: Model) -> f32 { if m.page.stage != .Ready { 0.0 } else { m.page.band_height(no_band()) } }
+priv fn sayings_actions(m: Model) -> Vec<kit.Button<Msg>> {
+    if m.sayings.view.families.is_empty() || !m.sayings.place.invite.is_empty() { return [] }
+    let screen = m.say_screen()
+    if screen != "" && screen != "all" { return [] }
+    [say_button("write", if m.sayings.draft.is_empty() { "Write one down" } else { "Resume draft" }, .Write, .Primary)]
+}
 
-priv fn sayings_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) { if m.page.stage == .Ready { m.page.band(mut v, look, no_band()) } }
+pub fn Model.sayings_footer_height(m: Model) -> f32 {
+    if m.page.stage != .Ready { return 0.0 }
+    m.page.band_height(no_band()) + m.page.choices_height(sayings_actions(m).len())
+}
+
+priv fn sayings_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    if m.page.stage != .Ready { return }
+    m.page.band(mut v, look, no_band())
+    m.page.choices(mut v, look, sayings_actions(m))
+}
