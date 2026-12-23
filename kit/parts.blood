@@ -51,14 +51,17 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
         },
         .Text { lines, big, detail } => lines.len().to_f32() * (if big { BIG_LINE } else { TEXT_LINE }) + detail.len().to_f32() * SMALL_LINE + 8.0,
         .Pick { detail, .. } => if detail.is_empty() { 52.0 } else { 70.0 },
-        .Card { head, text, .. } => card_inside(head.len(), text.len()) + 2.0 * CARD_PAD + 12.0,
+        .Card { head, text, foot, buttons } => card_inside(head.len(), text.len(), foot_height(foot, buttons.len())) + 2.0 * CARD_PAD + 12.0,
     }
 }
 
 priv const CARD_PAD: f32 = 12.0
 
 /// How tall what's in a card is.
-priv fn card_inside(head: u64, text: u64) -> f32 { head.to_f32() * LABEL_LINE + text.to_f32() * TEXT_LINE + BAR_TAP + 6.0 }
+priv fn card_inside(head: u64, text: u64, foot: f32) -> f32 { head.to_f32() * LABEL_LINE + text.to_f32() * TEXT_LINE + foot }
+
+/// The line for small print and buttons is only as tall as what's in it.
+priv fn foot_height(foot: str, buttons: u64) -> f32 { if buttons > 0 { BAR_TAP + 6.0 } else if foot.is_empty() { 0.0 } else { SMALL_LINE + 6.0 } }
 
 /// Something to read: a line about it, the text as it was written, and small print beside what else to do with it.
 pub fn Page.card_row<Msg>(p: Page, head: str, text: str, foot: str, move buttons: Vec<Button<Msg>>) -> Row<Msg> {
@@ -211,10 +214,12 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
         .Card { head, text, foot, buttons } => {
             let inner = room - 2.0 * CARD_PAD
             let side = p.taken(buttons)
-            v.col("card", ui.Box { style: look.card, w: px(room), h: px(card_inside(head.len(), text.len()) + 2.0 * CARD_PAD) }) { mut v =>
+            let under = foot_height(foot, buttons.len())
+            v.col("card", ui.Box { style: look.card, w: px(room), h: px(card_inside(head.len(), text.len(), under) + 2.0 * CARD_PAD) }) { mut v =>
                 for i in 0..head.len() { v.text_box("head-$i", head[i], px(inner), px(LABEL_LINE), look.notice) }
                 for i in 0..text.len() { v.text_box("text-$i", text[i], px(inner), px(TEXT_LINE), look.body) }
-                v.row("foot", ui.Box { w: px(inner), h: px(BAR_TAP + 6.0), gap: 8.0, align: .Center }) { mut v =>
+                if under == 0.0 { return }
+                v.row("foot", ui.Box { w: px(inner), h: px(under), gap: 8.0, align: .Center }) { mut v =>
                     v.text_box("by", p.widths.fitted(foot, SMALL_SIZE, false, inner - side), px(inner - side), px(SMALL_LINE), look.small)
                     for i in 0..buttons.len() { p.button(mut v, look, buttons[i], p.button_width(buttons[i].label), BAR_TAP) }
                 }

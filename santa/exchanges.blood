@@ -1,0 +1,112 @@
+/// What someone may see of the gift exchanges they're in. Nothing here pairs a giver with their
+/// recipient but a person's own draw, which only they are sent.
+namespace santa
+
+pub const MAX_WISHES: u64 = 4000
+
+/// One year, from the day names were drawn to Christmas Day.
+@derive(std.Json)
+pub struct Season {
+    pub year: u64,
+    /// As 2026-12-02.
+    pub startedOn: str,
+    /// Until Christmas: 0 on the day and after.
+    pub daysLeft: u64 = 0,
+    /// Until the end of Christmas Day, Mountain time. After it a year is kept as it was.
+    pub active: bool = false,
+    /// Whether the person asking was drawn in it.
+    pub youreIn: bool = false,
+}
+
+/// Who someone gives to.
+@derive(std.Json)
+pub struct Recipient {
+    pub name: str,
+    pub wishes: Option<str> = .None,
+}
+
+/// A year's draw from one person's side. `recipient` is missing when they don't give in it.
+@derive(std.Json)
+pub struct Draw {
+    pub id: str,
+    pub budget: str = "",
+    pub recipient: Option<Recipient> = .None,
+    pub bought: bool = false,
+    pub receiving: bool = false,
+    pub myWishes: str = "",
+    pub season: Season,
+}
+
+/// How far someone has got: never who they have, nor what they wish for.
+@derive(std.Json)
+pub struct Progress {
+    pub name: str,
+    pub emailed: bool = false,
+    pub hasWishes: bool = false,
+    pub bought: bool = false,
+}
+
+@derive(std.Json)
+pub struct Exchange {
+    pub id: str,
+    pub name: str,
+    pub organizer: bool = false,
+    /// The years they were drawn in, and all its years, newest first.
+    pub draws: Vec<Draw> = [],
+    pub seasons: Vec<Season> = [],
+    /// Everyone in the latest draw.
+    pub board: Vec<Progress> = [],
+}
+
+@derive(std.Json)
+pub struct View {
+    /// How they signed in, which is how an organizer adds them.
+    pub email: str = "",
+    pub exchanges: Vec<Exchange> = [],
+}
+
+@derive(std.Json)
+pub struct Wishes { pub wishes: str }
+
+@derive(std.Json)
+pub struct Bought { pub bought: bool }
+
+/// "2 of 3 wish lists in · 1 of 3 gifts bought"
+pub fn Exchange.tally(e: Exchange) -> str {
+    let wishes: u64 = 0
+    let bought: u64 = 0
+    for p in e.board {
+        if p.hasWishes { wishes += 1 }
+        if p.bought { bought += 1 }
+    }
+    let all = e.board.len()
+    "$wishes of $all wish lists in · $bought of $all gifts bought"
+}
+
+pub fn Progress.said(p: Progress) -> str {
+    txt.dotted([if p.emailed { "Letter sent" } else { "Letter waiting" }, if p.hasWishes { "Wish list in" } else { "No wish list" }, if p.bought { "Bought" } else { "Not bought" }])
+}
+
+/// "Started Dec 2 · 3 days left"
+pub fn Season.said(s: Season) -> str {
+    if !s.active { return "Ended on Christmas Day" }
+    let started = if (try std.time.parse_date(s.startedOn)).ok() is .Some(d) { "Started ${txt.month_day(d)}" } else { "" }
+    txt.dotted([started, if s.daysLeft == 0 { "Today!" } else { "${txt.counted(s.daysLeft, "day")} left" }])
+}
+
+/// The web links in what someone wrote, each once, without the punctuation after them.
+pub fn links_in(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for word in txt.words_of(text) {
+        let from: u64 = word.find("https://") ?? (word.find("http://") ?? continue)
+        let link = word[from..].clone()
+        while link.ends_with(".") || link.ends_with(",") || link.ends_with(")") || link.ends_with("!") || link.ends_with("?") || link.ends_with(";") || link.ends_with(">") || link.ends_with("\"") {
+            link = link[0..link.len() - 1].clone()
+        }
+        if link.len() > 8 && !out.contains(link) { out.push(link) }
+    }
+    out
+}
+
+/// A link without what every link has, to show on a button.
+pub fn link_name(link: str) -> str { link.replace("https://", "").replace("http://", "").replace("www.", "") }

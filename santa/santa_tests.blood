@@ -1,0 +1,23 @@
+namespace santa
+
+test "links in a wish list" {
+    let found = links_in("Socks (https://www.example.com/socks?size=9).\nOr http://example.org, or https://www.example.com/socks?size=9")
+    assert found.len() == 2
+    assert found[0] == "https://www.example.com/socks?size=9"
+    assert found[1] == "http://example.org"
+    assert link_name(found[0]) == "example.com/socks?size=9"
+    assert links_in("no links, just https:// and hope").is_empty()
+}
+
+test "a season in words" {
+    assert Season { year: 2026, startedOn: "2026-12-02", daysLeft: 3, active: true }.said() == "Started Dec 2 · 3 days left"
+    assert Season { year: 2026, startedOn: "2026-12-02", daysLeft: 1, active: true }.said() == "Started Dec 2 · 1 day left"
+    assert Season { year: 2026, startedOn: "2026-12-02", active: true }.said() == "Started Dec 2 · Today!"
+    assert Season { year: 2025, startedOn: "2025-12-02" }.said() == "Ended on Christmas Day"
+}
+
+test "everyone's progress, counted" {
+    let e = Exchange { id: "x", name: "X", board: [Progress { name: "Ana", emailed: true, hasWishes: true, bought: true }, Progress { name: "Ben", hasWishes: true }] }
+    assert e.tally() == "2 of 2 wish lists in · 1 of 2 gifts bought"
+    assert e.board[1].said() == "Letter waiting · Wish list in · Not bought"
+}

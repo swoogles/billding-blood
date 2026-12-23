@@ -1,10 +1,10 @@
 # billding-blood
 
-An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts, School and CB Buses, rewritten in [Blood](https://github.com/anomalyco/blood)
+An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts, School, CB Buses and Secret Santa, rewritten in [Blood](https://github.com/anomalyco/blood)
 0.0.19, server and browser, to compare with the Scala version. It runs on Fly as `billding-blood`, beside it and on the same database:
 https://lines.blood.billdingsoftware.com, https://list.family.blood.billdingsoftware.com, https://sayings.blood.billdingsoftware.com,
-https://feasts.family.blood.billdingsoftware.com, https://school.family.blood.billdingsoftware.com and
-https://bus.blood.billdingsoftware.com.
+https://feasts.family.blood.billdingsoftware.com, https://school.family.blood.billdingsoftware.com,
+https://bus.blood.billdingsoftware.com and https://santa.blood.billdingsoftware.com.
 
 Shared by every app:
 
@@ -20,9 +20,9 @@ Shared by every app:
 
 One app's own:
 
-- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`: its rules, used by the server and the browser
+- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `santa/`: its rules, used by the server and the browser
 - `client/<app>.blood` and `<app>_view.blood`: what it knows, and what's on its screens (School is small enough for one file)
-- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`: its routes and tables
+- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa.blood`: its routes and tables
 - `web/apps/<app>/`: its name, icons, and anything only its page does
 
 ## Shared first
@@ -190,6 +190,9 @@ in its environment.
 - In School: reading a new month's menu, which the Scala app does; it shows here once it has.
 - In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
+- In Secret Santa: everything an organizer does (people, drawing names, letters, reminders, starting an exchange), which stays in
+  the Scala app so nobody is ever written to twice. Nothing here sends Santa's email, so someone who saves a wish list here has
+  a Santa who isn't told until they next change it in the Scala app, though they see it in either one.
 - In Lists: the "someone's shopping" notification, adding from Siri,
   and where stores are.
 - In Sayings: a saying that is only a photo can be read here but not written. Photos aren't kept on the device, and ones

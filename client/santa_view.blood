@@ -1,0 +1,87 @@
+/// What's on Secret Santa's screen, made of the parts in kit.
+namespace client
+
+priv fn santa_press(key: str, label: str, msg: SantaMsg, kind: kit.Kind) -> kit.Row<Msg> { .Press(kit.Button { key: key.clone(), label: label.clone(), msg: .Santa(msg), kind }) }
+
+/// A wish list, and its links to follow.
+priv fn add_wishes(mut m: Model, mut rows: Vec<kit.Row<Msg>>, head: str, text: str, foot: str) {
+    rows.push(m.page.card_row<Msg>(head, text, foot, []))
+    for link in santa.links_in(text) {
+        rows.push(kit.pick("Open ${santa.link_name(link)}", Msg.Santa(.Link(m.santa.links.len()))))
+        m.santa.links.push(link.clone())
+    }
+}
+
+priv fn add_draw(mut m: Model, mut rows: Vec<kit.Row<Msg>>, d: santa.Draw) {
+    let i = m.santa.shown.len()
+    m.santa.shown.push(d.clone())
+    let open = d.season.active
+    if d.recipient is .Some(r) {
+        rows.push(m.page.text_row<Msg>("You're Santa for ${r.name}.", true))
+        if !d.budget.is_empty() { rows.push(.Note("Up to ${d.budget}")) }
+        if r.wishes is .Some(w) && !w.trim().is_empty() { add_wishes(mut m, mut rows, "${r.name}'s wish list", w, "") }
+        else { m.say_note(mut rows, "${r.name} ${if open { "hasn't written a wish list yet" } else { "didn't write a wish list" }}.") }
+        if !open { rows.push(.Note(if d.bought { "You bought it." } else { "Not marked bought." })) }
+        else { rows.push(santa_press("bought $i", if d.bought { "Bought ✓ (undo)" } else { "I bought it" }, .Buy(i), if d.bought { .Plain } else { .Primary })) }
+    }
+    if d.receiving {
+        let empty = d.myWishes.trim().is_empty()
+        if !empty { add_wishes(mut m, mut rows, "Your wish list", d.myWishes, if open { "This is what your Santa sees" } else { "" }) }
+        else { rows.push(.Note(if open { "You haven't written a wish list yet." } else { "You didn't write a wish list." })) }
+        let again = m.santa.draft is .Some(_) && m.santa.draw == d.id
+        if open { rows.push(santa_press("write $i", if again { "Try again" } else if empty { "Write my wish list" } else { "Edit my wish list" }, .Write(i), if empty { .Primary } else { .Plain })) }
+    }
+}
+
+priv fn exchange_rows(mut m: Model, mut rows: Vec<kit.Row<Msg>>, at: u64) {
+    let e = m.santa.view.exchanges[at].clone()
+    rows.push(.Heading(e.name.clone()))
+    if e.seasons.is_empty() { m.say_note(mut rows, "Names haven't been drawn yet. You'll get an email from Santa when they are.") }
+    else {
+        let s = e.seasons[0]
+        rows.push(m.page.noted_row<Msg>(if s.active { "${s.year} Secret Santa is on" } else { "${s.year} Secret Santa" }, s.said()))
+        if s.active && !s.youreIn { m.say_note(mut rows, "You weren't in this draw as ${m.santa.view.email}. If you were drawn under another address, sign in with that one, or ask the organizer to change it.") }
+    }
+    for d in e.draws { if d.season.active { add_draw(mut m, mut rows, d) } }
+    if !e.board.is_empty() {
+        rows.push(.Heading("Everyone's progress, ${e.seasons[0].year}"))
+        m.say_note(mut rows, "${e.tally()}. Nobody sees who has whom.")
+        for p in e.board { rows.push(m.page.noted_row<Msg>(p.name, p.said())) }
+    }
+    if e.organizer {
+        rows.push(.Gap)
+        rows.push(.Pick { label: "Organize ${e.name}", after: "", detail: "People, drawing names and reminders, in the other version", chosen: false, msg: .Santa(.Organize(at)), beside: .None })
+    }
+}
+
+priv fn santa_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Secret Santa")]
+    if m.santa.view.exchanges.is_empty() { m.say_note(mut rows, "You're not in a gift exchange yet. When an organizer adds ${m.santa.view.email}, it'll show up here.") }
+    let count = m.santa.view.exchanges.len()
+    for i in 0..count { exchange_rows(mut m, mut rows, i) }
+    let old: Vec<(str, santa.Draw)> = []
+    for e in m.santa.view.exchanges { for d in e.draws { if !d.season.active { old.push((e.name.clone(), d.clone())) } } }
+    if old.is_empty() { return rows }
+    rows.push(.Gap)
+    rows.push(santa_press("past", if m.santa.past { "Hide past years" } else { "Past years" }, .Past, .Quiet))
+    if m.santa.past {
+        for o in old {
+            rows.push(.Heading("${o.0}, ${o.1.season.year}"))
+            add_draw(mut m, mut rows, o.1)
+        }
+    }
+    rows
+}
+
+pub fn Model.lay_out_santa(mut m: Model) {
+    m.page.show_bar(.Hidden, "", "")
+    m.santa.shown = []
+    m.santa.links = []
+    let rows: Vec<kit.Row<Msg>> = if m.page.stage != .Ready { m.page.stage_rows("Secret Santa", "Sign in to see who you're Santa for.", .Page(.SignIn), .Page(.SignOut)) } else { santa_rows(mut m) }
+    rows.push(.Gap)
+    m.show_rows(move rows)
+}
+
+pub fn Model.santa_footer_height(m: Model) -> f32 { if m.page.stage != .Ready { 0.0 } else { m.page.band_height(no_band()) } }
+
+priv fn santa_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) { if m.page.stage == .Ready { m.page.band(mut v, look, no_band()) } }

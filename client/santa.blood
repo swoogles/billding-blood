@@ -1,0 +1,115 @@
+/// Secret Santa: what it knows, and what happens to it. What it looks like is in santa_view.blood.
+namespace client
+
+@derive(Copy)
+pub enum SantaMsg {
+    /// These are by place among the draws, links and exchanges on screen.
+    Write(u64),
+    Buy(u64),
+    Link(u64),
+    Organize(u64),
+    Past,
+}
+
+pub struct Santa {
+    pub view: santa.View = santa.View {},
+    /// The draws and links on screen, in order.
+    pub shown: Vec<santa.Draw> = [],
+    pub links: Vec<str> = [],
+    pub past: bool = false,
+    /// The draw whose wish list or gift is being changed, and what was typed until the server has it.
+    pub draw: str = "",
+    pub draft: Option<str> = .None,
+}
+
+/// Names are drawn, and letters and reminders sent, by the Scala app only.
+priv const ORGANIZE: str = "https://santa.billdingsoftware.com/organize/"
+
+priv fn Model.take_santa(mut m: Model, body: str, keep: bool) {
+    let .Some(v) = (try std.json.decode<santa.View>(body)).ok() else { m.page.trouble = NONSENSE; return }
+    m.santa.view = v.clone()
+    m.page.stage = .Ready
+    if keep { m.page.keep("view", body) }
+}
+
+/// What the page says, for Secret Santa.
+pub fn santa_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(_) => if m.page.stage == .Loading { m.page.recall("view"); m.page.ask_who() },
+        .Remembered(a) => {
+            if a.is_good() && m.page.stage == .Loading { m.take_santa(a.body, false) }
+            m.page.look_again("/api/home")
+        },
+        .Answered(a) => m.santa_answered(a),
+        .Filled(f) => m.santa_filled(f),
+        .Look { back } => { if back { m.page.look_again("/api/home") } },
+        .Typed(_) | .Added(_) | .Key(_) | .NewsOver | .Changed => return true,
+        _ => return false,
+    }
+    m.lay_out_santa()
+    true
+}
+
+priv fn Model.santa_answered(mut m: Model, a: kit.Answer) {
+    if m.page.is_old_look(a) { return }
+    if a.status == 401 { m.page.signed_out(); return }
+    if a.is_look() {
+        if m.page.viewed(a, "No connection, and your exchanges aren't on this device yet.") is .Some(body) { m.take_santa(body, true) }
+    } else if a.key == "wishes" || a.key == "bought" {
+        if !a.is_good() {
+            m.page.trouble = if a.status == 0 { "No connection, so that wasn't saved. Try again when there is." } else { a.why() }
+            return
+        }
+        if a.key == "wishes" { m.santa.draft = .None }
+        m.take_santa(a.body, true)
+    }
+}
+
+/// The draw being changed, as the server last said it was.
+priv fn Model.santa_draw(m: Model) -> Option<santa.Draw> {
+    for e in m.santa.view.exchanges { for d in e.draws { if d.id == m.santa.draw { return .Some(d.clone()) } } }
+    .None
+}
+
+pub fn update_santa(mut m: Model, msg: SantaMsg) {
+    match msg {
+        .Past => m.santa.past = !m.santa.past,
+        .Link(i) => { if i < m.santa.links.len() { let link = m.santa.links[i].clone(); m.page.open(link) } },
+        .Organize(i) => { if i < m.santa.view.exchanges.len() { let id = m.santa.view.exchanges[i].id.clone(); m.page.open("$ORGANIZE$id") } },
+        .Write(i) => {
+            if i >= m.santa.shown.len() { return }
+            let d = m.santa.shown[i].clone()
+            if m.santa.draw != d.id { m.santa.draft = .None }
+            m.santa.draw = d.id.clone()
+            let value = if m.santa.draft is .Some(typed) { typed.clone() } else { d.myWishes.clone() }
+            m.page.show_form(kit.Form {
+                id: "wishes", title: "Your wish list", ok: "Save", fields: [kit.Field { label: "A few ideas, sizes, links: whatever helps", value, kind: "long" }],
+                about: "Only your Santa sees this, and the organizer, who can fill it in for you. They see it as soon as you save it, but aren't emailed.",
+            })
+        },
+        .Buy(i) => {
+            if i >= m.santa.shown.len() { return }
+            let d = m.santa.shown[i].clone()
+            if m.santa.draw != d.id { m.santa.draft = .None }
+            m.santa.draw = d.id.clone()
+            let name = if d.recipient is .Some(r) { r.name.clone() } else { "them" }
+            if d.bought { m.page.confirm("bought", "Mark your gift for $name as not bought?", "", "Not bought") }
+            else { m.page.confirm("bought", "Mark your gift for $name as bought?", "Everyone's progress will show that you've bought yours.", "Bought") }
+        },
+    }
+    m.lay_out_santa()
+}
+
+priv fn Model.santa_filled(mut m: Model, f: kit.Filled) {
+    let .Some(d) = m.santa_draw() else { return }
+    if f.id == "bought" { m.do_now("bought", "PUT", "/api/draws/${d.id}/bought", std.json.encode(santa.Bought { bought: !d.bought })) }
+    else if f.id == "wishes" {
+        let typed = f.values.get(0) ?? ""
+        if typed.trim() == d.myWishes.trim() { m.santa.draft = .None; return }
+        m.santa.draft = .Some(typed.clone())
+        if typed.trim().is_empty() { m.page.confirm("clear", "Clear your wish list?", "Your Santa will no longer see any ideas from you.", "Clear it") }
+        else { m.send_wishes(d.id, typed) }
+    } else if f.id == "clear" { m.send_wishes(d.id, "") }
+}
+
+priv fn Model.send_wishes(mut m: Model, draw: str, wishes: str) { m.do_now("wishes", "PUT", "/api/draws/$draw/wishes", std.json.encode(santa.Wishes { wishes: wishes.clone() })) }

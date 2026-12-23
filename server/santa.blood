@@ -1,0 +1,99 @@
+/// Secret Santa, at santa.<domain>, on the Scala app's `secret_santa` tables. Everyone sees only the exchanges
+/// they're in or run, their own draw, and how far each person has got.
+///
+/// Nothing here sends email. Drawing names, letters and reminders are the Scala app's alone, so nobody gets two.
+namespace billding
+
+const SANTA_VIEW: u32 = 600
+const SANTA_WISHES: u32 = 601
+const SANTA_BOUGHT: u32 = 602
+
+/// Christmas, like the season, is by Mountain time.
+priv const SANTA_TODAY: str = "(now() AT TIME ZONE 'America/Denver')::date"
+priv const CHRISTMAS: str = "make_date(d.year, 12, 25)"
+
+pub fn santa_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Get, "/api/home", SANTA_VIEW)?
+    work(mut b, .Put, "/api/draws/{id}/wishes", SANTA_WISHES)?
+    work(mut b, .Put, "/api/draws/{id}/bought", SANTA_BOUGHT)?
+}
+
+pub fn answer_santa(req: http.Request, route: u32, who: str) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let me = canonical_email(who)
+    if route != SANTA_VIEW {
+        let draw = req.param(0) ?? ""
+        still_open(draw)?
+        if route == SANTA_WISHES { save_wishes(me, draw, sent<santa.Wishes>(req)?.wishes)? } else { save_bought(me, draw, sent<santa.Bought>(req)?.bought)? }
+    }
+    http.Response.json(200, santa_view(me)?)
+}
+
+/// Refuses a change to a draw that isn't one, or whose season is over.
+priv fn still_open(draw: str) needs { Db } fails { DbFailed, Refusal } {
+    if !is_uuid(draw) { fail no_such("draw") }
+    let found = Db.query("santa-season", "SELECT d.year, ($SANTA_TODAY <= $CHRISTMAS)::int FROM secret_santa.draws d WHERE d.id = $$1::text::uuid", [t(draw)])?
+    if found.rows.is_empty() { fail no_such("draw") }
+    if number_at(found.rows[0], 1) == 0 { fail Refusal { status: 409, why: "The ${number_at(found.rows[0], 0)} Secret Santa ended on Christmas Day." } }
+}
+
+/// Their own list, in a draw they receive in. The same list again changes nothing. Their Santa isn't emailed,
+/// and `wishes_told_at` is left alone, so the Scala app still knows they haven't been.
+priv fn save_wishes(me: str, draw: str, wishes: str) needs { Db } fails { DbFailed, Refusal } {
+    if txt.count_chars(wishes) > santa.MAX_WISHES { fail asks("That's a very long list. Keep it under 4,000 characters.") }
+    let receives = Db.query("santa-receives", "SELECT 1 FROM secret_santa.assignments WHERE draw_id = $$1::text::uuid AND receiver_email = $$2", [t(draw), t(me)])?
+    if receives.rows.is_empty() { fail no_such("draw") }
+    let _ = Db.query("santa-wishes", """
+        INSERT INTO secret_santa.wishes AS w (draw_id, email, wishes, updated_at) VALUES ($$1::text::uuid, $$2, $$3, now())
+        ON CONFLICT (draw_id, email) DO UPDATE SET wishes = excluded.wishes, updated_at = now() WHERE btrim(w.wishes) <> btrim(excluded.wishes)
+        """, [t(draw), t(me), t(wishes)])?
+}
+
+priv fn save_bought(me: str, draw: str, bought: bool) needs { Db } fails { DbFailed, Refusal } {
+    let done = Db.query("santa-bought", """
+        UPDATE secret_santa.assignments SET bought_at = CASE WHEN $$3::text::boolean THEN coalesce(bought_at, now()) END
+        WHERE draw_id = $$1::text::uuid AND giver_email = $$2 RETURNING 1
+        """, [t(draw), t(me), flag(bought)])?
+    if done.rows.is_empty() { fail no_such("draw") }
+}
+
+priv fn santa_view(me: str) -> santa.View needs { Db } fails { DbFailed } {
+    let out = santa.View { email: me.clone() }
+    let found = Db.query("santa-exchanges", """
+        SELECT e.id, e.name, (e.organizer = $$1)::int FROM secret_santa.exchanges e
+        WHERE e.organizer = $$1 OR EXISTS (SELECT 1 FROM secret_santa.members m WHERE m.exchange_id = e.id AND m.email = $$1)
+          OR EXISTS (SELECT 1 FROM secret_santa.draws d JOIN secret_santa.assignments a ON a.draw_id = d.id
+                     WHERE d.exchange_id = e.id AND $$1 IN (a.giver_email, a.receiver_email))
+        ORDER BY e.created_at
+        """, [t(me)])?
+    for row in found.rows { out.exchanges.push(exchange_of(me, santa.Exchange { id: text_at(row, 0), name: text_at(row, 1), organizer: number_at(row, 2) == 1 })?) }
+    out
+}
+
+/// Fills in `e`'s years, and `me`'s own side of each.
+priv fn exchange_of(me: str, move e: santa.Exchange) -> santa.Exchange needs { Db } fails { DbFailed } {
+    let years = Db.query("santa-draws", """
+        SELECT d.id, d.year, to_char(d.drawn_at AT TIME ZONE 'America/Denver', 'YYYY-MM-DD'), greatest(0, $CHRISTMAS - $SANTA_TODAY), ($SANTA_TODAY <= $CHRISTMAS)::int,
+          d.budget, mine.receiver_name, theirs.wishes, (mine.bought_at IS NOT NULL)::int, (own.draw_id IS NOT NULL)::int, my.wishes
+        FROM secret_santa.draws d
+        LEFT JOIN secret_santa.assignments mine ON mine.draw_id = d.id AND mine.giver_email = $$2
+        LEFT JOIN secret_santa.wishes theirs ON theirs.draw_id = d.id AND theirs.email = mine.receiver_email
+        LEFT JOIN secret_santa.assignments own ON own.draw_id = d.id AND own.receiver_email = $$2
+        LEFT JOIN secret_santa.wishes my ON my.draw_id = d.id AND my.email = $$2
+        WHERE d.exchange_id = $$1::text::uuid ORDER BY d.year DESC
+        """, [t(e.id), t(me)])?
+    for row in years.rows {
+        let recipient: Option<santa.Recipient> = if opt_at(row, 6) is .Some(name) { .Some(santa.Recipient { name, wishes: opt_at(row, 7) }) } else { .None }
+        let receiving = number_at(row, 9) == 1
+        let season = santa.Season { year: number_at(row, 1), startedOn: text_at(row, 2), daysLeft: number_at(row, 3), active: number_at(row, 4) == 1, youreIn: receiving || recipient.is_some() }
+        e.seasons.push(season.clone())
+        if season.youreIn { e.draws.push(santa.Draw { id: text_at(row, 0), budget: text_at(row, 5), recipient, bought: number_at(row, 8) == 1, receiving, myWishes: text_at(row, 10), season }) }
+    }
+    if years.rows.is_empty() { return e }
+    let board = Db.query("santa-board", """
+        SELECT a.giver_name, (a.emailed_at IS NOT NULL)::int, (a.bought_at IS NOT NULL)::int,
+          EXISTS (SELECT 1 FROM secret_santa.wishes w WHERE w.draw_id = a.draw_id AND w.email = a.giver_email AND btrim(w.wishes) <> '')::int
+        FROM secret_santa.assignments a WHERE a.draw_id = $$1::text::uuid ORDER BY a.giver_name
+        """, [t(text_at(years.rows[0], 0))])?
+    for row in board.rows { e.board.push(santa.Progress { name: text_at(row, 0), emailed: number_at(row, 1) == 1, bought: number_at(row, 2) == 1, hasWishes: number_at(row, 3) == 1 }) }
+    e
+}

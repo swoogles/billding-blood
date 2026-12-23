@@ -36,7 +36,6 @@ priv fn elsewhere() -> Vec<Grantable> {
         Grantable { name: "distributeddiscussion", title: "DistributedDiscussion", at: "discuss", anyone: true, gives: "Lets them start discussions (anyone signed in can join one by invite)" },
         Grantable { name: "help", title: "Help", at: "help" },
         Grantable { name: "openspaces", title: "OpenSpaces", at: "openspaces", anyone: true, gives: "Lets them propose, vote and sign up; without it they can only look" },
-        Grantable { name: "santa", title: "Secret Santa", at: "santa", anyone: true, gives: "Anyone signed in can already open it" },
         Grantable { name: "trmnl", title: "TRMNL", at: "trmnl", group: "family" },
     ]
 }

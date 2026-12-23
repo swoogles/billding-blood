@@ -1,0 +1,6 @@
+/// Secret Santa: exchanges, draws and wish lists, and what the server and browser send each other.
+Package {
+    name: "santa"
+    deps: [Dep { name: "txt" }]
+    caps: []
+}

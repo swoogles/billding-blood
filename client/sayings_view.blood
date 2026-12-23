@@ -7,7 +7,7 @@ priv fn say_button(key: str, label: str, msg: SayMsg, kind: kit.Kind) -> kit.But
 
 priv fn say_press(key: str, label: str, msg: SayMsg, kind: kit.Kind) -> kit.Row<Msg> { .Press(say_button(key, label, msg, kind)) }
 
-priv fn Model.say_note(m: Model, mut rows: Vec<kit.Row<Msg>>, text: str) { for r in m.page.note_rows<Msg>(text) { rows.push(r.clone()) } }
+pub fn Model.say_note(m: Model, mut rows: Vec<kit.Row<Msg>>, text: str) { for r in m.page.note_rows<Msg>(text) { rows.push(r.clone()) } }
 
 /// What to say when passing on a link.
 priv fn link_words(kind: str, family: str) -> str {
@@ -199,7 +199,7 @@ priv fn sayings_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
 }
 
 /// Only trouble goes at the bottom.
-priv fn no_band() -> Option<kit.Band<Msg>> { .None }
+pub fn no_band() -> Option<kit.Band<Msg>> { .None }
 
 pub fn Model.sayings_footer_height(m: Model) -> f32 { if m.page.stage != .Ready { 0.0 } else { m.page.band_height(no_band()) } }
 

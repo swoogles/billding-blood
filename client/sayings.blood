@@ -116,7 +116,7 @@ priv fn Model.say_go(mut m: Model, push: bool, move place: SayPlace) {
 }
 
 /// Asks the server for something only it can do, now. The answer is the view as it then is.
-priv fn Model.do_now(mut m: Model, key: str, method: str, path: str, body: str) {
+pub fn Model.do_now(mut m: Model, key: str, method: str, path: str, body: str) {
     m.page.trouble = ""
     m.page.ask(kit.Request { op: "fetch", key: key.clone(), method: method.clone(), path: path.clone(), body: body.clone() })
 }
@@ -206,7 +206,7 @@ priv fn Model.sayings_answered(mut m: Model, a: kit.Answer) {
     if m.page.is_due() { m.refresh_sayings() }
 }
 
-priv const NONSENSE: str = "The server's answer didn't make sense. Reload the page."
+pub const NONSENSE: str = "The server's answer didn't make sense. Reload the page."
 
 priv fn Model.take_answer(mut m: Model, body: str) {
     if (try std.json.decode<sayings.View>(body)).ok() is .Some(v) { m.take_sayings(v) }
