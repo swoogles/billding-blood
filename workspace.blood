@@ -1,5 +1,5 @@
 Workspace {
-    members: ["txt", "kit", "cookbook", "lines", "list", "sayings", "feasts", "school", "bus", "santa", "dance", "trmnl", "ink", "ical", "panel", "server", "client"]
+    members: ["txt", "kit", "cookbook", "lines", "list", "sayings", "feasts", "school", "bus", "santa", "dance", "trmnl", "help", "ink", "ical", "pdftext", "panel", "server", "client"]
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }
     ]

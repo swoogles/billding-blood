@@ -7,8 +7,10 @@ const { spawn, execFileSync } = require('child_process')
 
 const DB = process.env.DB ?? 'billding_blood'
 const nap = ms => new Promise(r => setTimeout(r, ms))
-const sql = q => execFileSync('psql', ['-Atqc', q, DB], { encoding: 'utf8' }).trim()
+const sql = q => execFileSync('psql', ['-Atqc', q, DB], { encoding: 'utf8', maxBuffer: 1 << 26 }).trim()
 let server, log = '', bad = 0
+// For tests alone: the bytes 0 to 31.
+const HELP_DATA_KEY = Buffer.from([...Array(32).keys()]).toString('base64')
 
 // A mail server that keeps what it's sent, as { to, text }.
 const mail = []
@@ -62,7 +64,7 @@ async function up(env = {}) {
   server = spawn('./out/billding', {
     cwd: path.join(__dirname, '..'), stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, DATABASE_URL: `postgres://${process.env.USER}@127.0.0.1:5432/${DB}?sslmode=disable`, AUTH_DEV_LOGIN: 'true', PORT: '8090', AUTH_ADMIN_EMAILS: 'admin@example.com,ana@example.com',
-      AUTH_SMTP_HOST: '127.0.0.1', AUTH_SMTP_PORT: String(post.address().port), AUTH_SMTP_USER: 'post@example.com', AUTH_SMTP_PASSWORD: 'secret', ...more },
+      AUTH_SMTP_HOST: '127.0.0.1', AUTH_SMTP_PORT: String(post.address().port), AUTH_SMTP_USER: 'post@example.com', AUTH_SMTP_PASSWORD: 'secret', HELP_DATA_KEY, ...more },
   })
   for (const s of [server.stdout, server.stderr]) s.on('data', d => { log += d })
   for (let i = 0; i < 50; i++) {
@@ -144,8 +146,14 @@ const signOut = async p => {
   await p.click('#account >> text=Sign out')
 }
 const status = p => p.evaluate(() => { const e = document.getElementById('away'); return e.hidden ? '' : e.textContent })
-const shot = (p, name) => process.env.SHOTS ? p.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : null
+const shot = async (p, name) => {
+  if (!process.env.SHOTS) return
+  const before = p.log?.length ?? 0
+  await p.screenshot({ path: `${process.env.SHOTS}/${name}.png` })
+  // Playwright adds a stylesheet of its own to take one, which WebKit says our rules turn away.
+  if (p.log) p.log = p.log.filter((l, i) => i < before || !l.startsWith('Refused to apply a stylesheet'))
+}
 const ready = p => until('service worker ready', () => p.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active))
 const serverErrors = () => log.split('\n').filter(l => /"level":"error"/.test(l))
 
-module.exports = { mail, pushes, pushAt, run, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors }
+module.exports = { mail, pushes, pushAt, run, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors, HELP_DATA_KEY }

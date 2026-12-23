@@ -68,7 +68,7 @@ export function forms(filled) {
     return set
   }
 
-  // `kind` is text, note, long, number, date, choice, some, photos, pages or sound.
+  // `kind` is text, note, long, number, date, time, phone, choice, some, photos, pages, pdf or sound.
   function field({ label, value, kind, choices, hint }, i) {
     if (kind === 'some') return some(label, value, choices)
     const row = document.createElement('label')
@@ -78,10 +78,12 @@ export function forms(filled) {
     else input.placeholder = hint
     if (kind === 'long') input.className = 'long'
     if (kind === 'text') { input.maxLength = 200; input.autocomplete = 'off' }
-    if (kind === 'date') input.type = 'date'
+    if (kind === 'date' || kind === 'time') input.type = kind
+    if (kind === 'pdf') { input.type = 'file'; input.accept = 'application/pdf,.pdf'; input.required = true }
     if (kind === 'photos') { input.type = 'file'; input.accept = 'image/*'; input.multiple = true }
     if (kind === 'pages') { input.type = 'file'; input.accept = 'image/*,application/pdf'; input.multiple = true; input.required = true }
     if (kind === 'sound') { input.type = 'file'; input.accept = 'audio/*,.mp3,.m4a'; input.required = true }
+    if (kind === 'phone') { input.type = 'tel'; input.maxLength = 32 }
     if (kind === 'number') { input.inputMode = 'numeric'; input.maxLength = 3 }
     if (kind === 'text' && choices.length) {
       const list = document.createElement('datalist')

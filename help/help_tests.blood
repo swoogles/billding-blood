@@ -1,0 +1,103 @@
+namespace help
+
+test "a record from the Scala app reads, and comes back with nothing lost" {
+    let raw = "{\"revision\":\"r1\",\"library\":{\"branches\":[{\"label\":\"Good\",\"words\":[\"Calm\",\"Hopeful\",\"Grateful\",\"Excited\"]},{\"label\":\"Uneasy\",\"words\":[\"Worried\",\"Unsure\",\"Overwhelmed\",\"Restless\"]},{\"label\":\"Down\",\"words\":[\"Sad\",\"Lonely\",\"Hurt\",\"Drained\"]},{\"label\":\"Angry\",\"words\":[\"Frustrated\",\"Irritated\",\"Resentful\",\"Furious\"]}],\"friends\":[{\"name\":\"Ana\",\"phone\":\"+15550100\"}],\"cards\":[{\"text\":\"Go outside\",\"group\":2},{\"text\":\"Rest\",\"document\":\"d1\"}]},\"documents\":[{\"id\":\"d1\",\"name\":\"a.pdf\"}],\"moments\":[{\"word\":\"Calm\",\"group\":\"Good\",\"at\":1766500000000,\"prompt\":\"What?\",\"note\":\"This\"},{\"word\":\"Sad\",\"group\":\"Down\",\"at\":1766400000000}],\"reminder\":{\"time\":\"12:00\",\"zone\":\"America/Denver\",\"push\":true}}"
+    let s = std.json.decode<State>(raw) catch { _ => { assert false; return } }
+    assert s.library.cards[0].group == .Some(2) && s.library.cards[1].group is .None && s.library.cards[1].document == .Some("d1")
+    assert s.moments[0].at == 1766500000000 && s.moments[1].note is .None && s.reminder.is_some()
+    assert (try std.json.decode<State>(std.json.encode(s))).ok() == .Some(s)
+    assert (try std.json.decode<State>("{\"revision\":\"r\"}")).ok() == .Some(State { revision: "r" })
+}
+
+test "a record with something new in it is refused rather than cut down" {
+    assert (try std.json.decode<State>("{\"revision\":\"r\",\"mood\":1}")).is_err()
+    assert (try std.json.decode<State>("{\"revision\":\"r\",\"moments\":[{\"word\":\"Sad\",\"group\":\"Down\",\"at\":1,\"song\":\"x\"}]}")).is_err()
+}
+
+test "what can be kept in a library" {
+    let l = Library {}
+    assert l.problem([]) is .None
+    l.friends = [Friend { name: "Ana", phone: "+15550100" }]
+    l.cards = [Highlight { text: "Rest", group: .Some(3) }]
+    assert l.problem([]) is .None
+    l.cards[0].document = .Some("d1")
+    assert l.problem([]).is_some() && l.problem([Document { id: "d1", name: "a.pdf" }]) is .None
+    let bad = Library { cards: [Highlight { text: "x", group: .Some(4) }] }
+    assert bad.problem([]).is_some()
+    let same = Library {}
+    same.branches[1].words[2] = " worried "
+    assert same.problem([]).is_some()
+    let twins = Library {}
+    twins.branches[1].label = "good"
+    assert twins.problem([]).is_some()
+    assert Library { friends: [Friend { name: "Ana", phone: "555 0100" }] }.problem([]).is_some()
+    assert Library { friends: [Friend { name: " ", phone: "5550100" }] }.problem([]).is_some()
+}
+
+test "phone numbers as people write them" {
+    assert dialable(" (555) 010-0199 ") == .Some("5550100199") && dialable("+1 555.010.0199") == .Some("+15550100199")
+    assert dialable("12") is .None && dialable("1234567890123456") is .None && dialable("555-CALL") is .None && dialable("5+55") is .None && dialable("") is .None
+}
+
+test "cards that suit a feeling, or else any" {
+    let l = Library { cards: [Highlight { text: "low", group: .Some(2) }, Highlight { text: "any" }, Highlight { text: "any too" }] }
+    assert l.suggested(.Some(2), 5) == .Some(l.cards[0].clone()) && l.suited(.Some(0)).len() == 2 && l.suited(.None).len() == 3
+    assert l.suggested(.Some(0), 0) != l.suggested(.Some(0), 1) && Library {}.suggested(.None, 3) is .None
+}
+
+test "checking in, writing about it and taking it back" {
+    let s = State { revision: "r" }
+    assert s.record(2, " lonely ", 5) is .None && s.moments[0].word == "Lonely" && s.moments[0].group == "Down"
+    assert s.record(0, "Zesty", 9) is .None && s.moments[0].word == "Zesty" && s.moments.len() == 2
+    assert s.record(4, "Calm", 1).is_some() && s.record(0, " ", 1).is_some() && s.record(0, "A word that's far too long", 1).is_some()
+    assert s.write_note(5, " Why? ", "Because") is .None && s.moments[1].note == .Some("Because") && s.moments[1].prompt == .Some("Why?")
+    assert s.write_note(5, "Why?", "  ") is .None && s.moments[1].note is .None && s.moments[1].prompt is .None
+    assert s.write_note(6, "", "x").is_some()
+    s.forget(9)
+    assert s.moments.len() == 1 && s.moments[0].at == 5
+}
+
+test "every group has many different short words" {
+    let seen: Set<str> = Set.new()
+    for p in pools() {
+        assert p.len() >= 40
+        for w in p { assert is_short(w, MAX_WORD) && seen.insert(std.text.lower(w)) }
+    }
+    assert pools().len() == 4 && names().len() == 4 && group_prompts().len() == 4
+}
+
+test "a check-in's words hold still, and the next one's differ" {
+    let l = Library {}
+    l.branches[0].words = ["Zesty", "Snug", "Breezy", "Proud"]
+    let a = sample(l, 0, 42, [])
+    assert a == sample(l, 0, 42, []) && a.len() == 6
+    let own: u64 = 0
+    for w in a { if l.branches[0].words.contains(w) { own += 1 } }
+    assert own > 0
+    let seen: Set<str> = Set.new()
+    for i in 0..40 { for w in sample(Library {}, 2, seed_of(i, 20000), []) { let _ = seen.insert(w.clone()) } }
+    assert seen.len() > 30
+    let lately = sample(Library {}, 1, 7, [])
+    for w in sample(Library {}, 1, 7, lately) { assert !lately.contains(w) }
+}
+
+test "questions change, and a renamed group keeps its name" {
+    let first: Set<str> = Set.new()
+    let called: Set<str> = Set.new()
+    let after: Set<str> = Set.new()
+    for i in 0..60 {
+        let _ = first.insert(opening(i))
+        let _ = called.insert(name_of(0, "Good", i))
+        let _ = after.insert(prompt(3, "Annoyed", i))
+        assert name_of(0, "Joy", i) == "Joy" && !prompt(2, "Sad", i).contains("{word}")
+    }
+    assert first.len() > 12 && called.len() > 4 && after.len() > 20
+}
+
+test "passages for cards" {
+    let text = "A heading\n\nRest is not a reward. It is\nwhere you start! Too short.\n\nOne with no end to it\n\nRest is not a reward."
+    assert excerpts(text) == ["Rest is not a reward.", "It is where you start!", "One with no end to it"]
+    assert excerpts("") .is_empty()
+}
+
+test "times of day" { assert minutes_of("09:30") == .Some(570) && minutes_of("24:00") is .None && minutes_of("9:30") is .None && minutes_of("0a:30") is .None && minutes_of("+1:30") is .None }

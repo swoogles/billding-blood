@@ -1,0 +1,7 @@
+/// The words of a PDF, as somebody would read them. pkg/pdf's own way gives a font's glyph numbers, which are nonsense for
+/// most of what's made today.
+Package {
+    name: "pdftext"
+    deps: [Dep { name: "pdf", source: .Blood }]
+    caps: []
+}

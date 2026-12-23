@@ -1,0 +1,322 @@
+/// Help: checking in, and the cards, friends and PDFs that go with it. What's private stays off the device: nothing here is
+/// kept, so it needs a connection. What it looks like is in help_view.blood.
+namespace client
+
+@derive(Copy, Eq, Show)
+pub enum HelpTab { CheckIn, History, Cards, Files, Settings }
+
+@derive(Copy)
+pub enum HelpMsg {
+    Go(HelpTab),
+    Create,
+    /// A group, then a word, by place among the ones showing.
+    Group(u64), Word(u64),
+    OtherWords, OwnWord, Back,
+    AnotherCard, WriteNote, Undo, Done,
+    CallFriend, Later,
+    /// By place among the cards, the PDFs, the passages, the friends and the groups.
+    Card(u64), NewCard,
+    Upload, Open(u64), Passages(u64), Passage(u64), OwnPassage,
+    Friend(u64), NewFriend, Words(u64),
+    Reminder, NoReminder,
+}
+
+pub struct Help {
+    pub state: help.State = help.State { revision: "" },
+    pub tab: HelpTab = HelpTab.CheckIn,
+    /// The group picked, how often other words were asked for, and the words showing.
+    pub group: Option<u64> = .None,
+    pub turn: u64 = 0,
+    pub words: Vec<str> = [],
+    /// When the check-in just made was, how many there were before it, and which of the cards for it is up.
+    pub made: Option<i64> = .None,
+    pub before: u64 = 0,
+    pub card: u64 = 0,
+    /// Whether today's reminder was put off.
+    pub later: bool = false,
+    /// What the form that's open is about: a place in a list, or none for something new.
+    pub about: Option<u64> = .None,
+    /// The PDF whose passages are showing, and those.
+    pub reading: Option<help.Document> = .None,
+    pub passages: Vec<str> = [],
+    /// Whether a change is on its way, and what to say once it has worked.
+    pub busy: bool = false,
+    pub news: str = "",
+}
+
+priv const ANY_FEELING: str = "Any feeling"
+priv const LOG: str = "Log a feeling"
+priv const CALL: str = "Call a friend"
+priv const CARD: str = "Write a card"
+priv const PDF: str = "Upload a PDF"
+priv const NO_FRIENDS: str = "Add someone you trust first."
+
+priv fn Model.take_help(mut m: Model, s: help.State) {
+    m.help.state = s.clone()
+    m.page.stage = .Ready
+}
+
+/// What the page says, for Help.
+pub fn help_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(_) => { if m.page.stage == .Loading { m.page.ask_who(); m.page.look_again("/api/help") } },
+        .Answered(a) => {
+            if m.page.is_old_look(a) { return true }
+            if a.status == 401 { m.help = Help {}; m.page.signed_out() }
+            else if a.is_look() {
+                if m.page.viewed(a, "Help needs a connection. Nothing private is kept on this device.") is .Some(body) {
+                    if (try std.json.decode<help.State>(body)).ok() is .Some(s) { m.take_help(s) } else { m.page.trouble = NONSENSE }
+                }
+            }
+            else if a.key == "passages" { m.took_passages(a) }
+            else { m.help_changed(a) }
+            if m.page.is_due() { m.page.look_again("/api/help") }
+        },
+        .Filled(f) => m.help_filled(f),
+        .Look { back } => { if back && !m.help.busy { m.page.look_again("/api/help") } },
+        .Key(_) | .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
+        _ => return false,
+    }
+    m.lay_out_help()
+    true
+}
+
+/// Asks for a change to the copy that's on screen, and says `news` when it's made.
+priv fn Model.change_help(mut m: Model, key: str, c: help.Change, news: str) {
+    if m.help.busy { return }
+    m.page.trouble = ""
+    m.help.busy = true
+    m.help.news = news.clone()
+    // One already on its way would bring back how things were.
+    m.page.look_away()
+    m.page.ask(kit.Request { op: "fetch", key: key.clone(), method: "PUT", path: "/api/help/${m.help.state.revision}", body: std.json.encode(c) })
+}
+
+/// The answer to a change.
+priv fn Model.help_changed(mut m: Model, a: kit.Answer) {
+    m.help.busy = false
+    let news = std.mem.take(mut m.help.news)
+    if !a.is_good() {
+        m.page.trouble = a.why()
+        // It may have been made all the same, or there's a newer copy.
+        if a.status == 409 || a.status == 0 { m.page.look_again("/api/help") }
+        return
+    }
+    if a.key == "pdf" {
+        let .Some(got) = (try std.json.decode<help.Imported>(a.body)).ok() else { m.page.trouble = NONSENSE; return }
+        m.take_help(got.state)
+        m.help.tab = .Files
+        m.help.reading = .Some(got.document.clone())
+        m.help.passages = got.excerpts.clone()
+        m.page.scroll_to_top()
+        m.page.say("The PDF is in")
+        return
+    }
+    let .Some(s) = (try std.json.decode<help.State>(a.body)).ok() else { m.page.trouble = NONSENSE; return }
+    m.take_help(s)
+    if a.key == "record" && !s.moments.is_empty() {
+        m.help.made = .Some(s.moments[0].at)
+        m.help.before = s.moments.len() - 1
+        m.help.card = s.moments.len()
+        m.page.scroll_to_top()
+    }
+    if a.key == "undo" { m.start_over() }
+    if !news.is_empty() { m.page.say(news) }
+}
+
+priv fn Model.took_passages(mut m: Model, a: kit.Answer) {
+    m.help.busy = false
+    if !a.is_good() { m.help.reading = .None; m.page.trouble = a.why(); return }
+    m.help.passages = std.json.decode<Vec<str>>(a.body) catch { _ => { m.page.trouble = NONSENSE; return } }
+}
+
+/// Back to the first question.
+priv fn Model.start_over(mut m: Model) {
+    m.help.group = .None
+    m.help.turn = 0
+    m.help.made = .None
+    m.page.scroll_to_top()
+}
+
+priv fn Model.go_help(mut m: Model, tab: HelpTab) {
+    m.help.tab = tab
+    m.help.reading = .None
+    m.page.trouble = ""
+    m.start_over()
+}
+
+/// Today's seed: the same words and questions until the next check-in.
+fn Model.help_seed(m: Model) -> u64 {
+    let n = if m.help.made is .Some(_) { m.help.before } else { m.help.state.moments.len() }
+    help.seed_of(n, std.time.days_from_civil(m.page.today()))
+}
+
+/// The check-in just made.
+fn Model.made_moment(m: Model) -> Option<help.Moment> {
+    if m.help.made is .Some(at) { for x in m.help.state.moments { if x.at == at { return .Some(x.clone()) } } }
+    .None
+}
+
+fn Model.words_now(m: Model, group: u64) -> Vec<str> {
+    let recent: Vec<str> = []
+    for x in m.help.state.moments { if recent.len() < 5 { recent.push(x.word.clone()) } }
+    help.sample(m.help.state.library, group, help.seed_of(m.help.turn, (m.help_seed() % 1_000_000_007).to_i64()), recent)
+}
+
+fn millis_iso(at: i64) -> str { std.time.format_rfc3339(std.time.Timestamp { ns: at * 1_000_000 }) }
+
+/// Whether it's past the time they asked to be reminded, with no check-in yet today.
+fn Model.is_reminding(m: Model) -> bool {
+    let .Some(r) = m.help.state.reminder else { return false }
+    let .Some(now) = m.page.local(m.page.now) else { return false }
+    let .Some(at) = help.minutes_of(r.time) else { return false }
+    if m.help.later || now.time.hour.to_u64() * 60 + now.time.minute.to_u64() < at { return false }
+    if !m.help.state.moments.is_empty() && m.page.local(millis_iso(m.help.state.moments[0].at)) is .Some(last) { txt.days_after(now.date, last.date) != 0 } else { true }
+}
+
+priv fn Model.show_card_form(mut m: Model, title: str, text: str, group: Option<u64>) {
+    let names: Vec<str> = [ANY_FEELING]
+    for b in m.help.state.library.branches { names.push(b.label.clone()) }
+    let on = if group is .Some(g) && g + 1 < names.len() { names[g + 1].clone() } else { ANY_FEELING.clone() }
+    m.page.show_form(kit.a_form("card", title, "", "Save card", [
+        kit.Field { label: "Up to ${help.MAX_CARD} characters", kind: "note", value: text.clone(), hint: "One short thought or action…" },
+        kit.Field { label: "Show this when I feel", kind: "choice", value: on, choices: names },
+    ]))
+}
+
+priv fn Model.show_friend_form(mut m: Model, name: str, phone: str, about: str) {
+    m.page.show_form(kit.a_form("friend", if m.help.about is .None { "Add a friend" } else { "Edit friend" }, about, "Save friend", [
+        kit.Field { label: "Name", value: name.clone() }, kit.Field { label: "Phone number", value: phone.clone(), kind: "phone" },
+    ]))
+}
+
+/// Keeps the library as `l` has it, or says why not. True when it's on its way.
+priv fn Model.keep_library(mut m: Model, l: help.Library, news: str) -> Option<str> {
+    if l.problem(m.help.state.documents) is .Some(why) { return .Some(why) }
+    m.change_help("library", .Edit { library: l.clone() }, news)
+    .None
+}
+
+priv fn Model.call_friend(mut m: Model) {
+    let friends = m.help.state.library.friends.clone()
+    if friends.is_empty() { m.help.tab = .Settings; m.page.scroll_to_top(); m.page.say(NO_FRIENDS); return }
+    let names: Vec<str> = []
+    let phones: Vec<str> = []
+    for f in friends { names.push(f.name.clone()); phones.push(f.phone.clone()) }
+    m.page.show_form(kit.a_form("call", CALL, "", "", [kit.Field { label: CALL.clone(), kind: "sheet", choices: names, captions: phones }]))
+}
+
+/// Does what was filled in or picked.
+priv fn Model.help_filled(mut m: Model, f: kit.Filled) {
+    let first = (f.values.get(0) ?? "").trim()
+    let second = (f.values.get(1) ?? "").trim()
+    let l = m.help.state.library.clone()
+    m.page.trouble = ""
+    if f.id == "create" {
+        if first == LOG { m.go_help(.CheckIn) } else if first == CALL { m.call_friend() } else if first == PDF { update_help(mut m, .Upload) } else { update_help(mut m, .NewCard) }
+    }
+    else if f.id == "call" { for x in l.friends { if x.name == first { m.page.call(x.phone); return } } }
+    else if f.id == "word" {
+        if m.help.group is .Some(g) && !first.is_empty() {
+            if help.is_short(first, help.MAX_WORD) { m.change_help("record", .Record { group: g, word: first.clone() }, "") } else { m.page.trouble = "Use a word of up to ${help.MAX_WORD} characters." }
+        }
+    }
+    else if f.id == "note" {
+        let .Some(x) = m.made_moment() else { return }
+        if first.is_empty() { return }
+        if txt.count_chars(first) > help.MAX_NOTE { m.show_note_form(first, "Keep it to ${help.MAX_NOTE} characters."); return }
+        m.change_help("note", .Note { at: x.at, prompt: m.help_prompt(x), note: first.clone() }, "Kept with this check-in")
+    }
+    else if f.id == "card" {
+        let group: Option<u64> = .None
+        for i in 0..l.branches.len() { if l.branches[i].label == second { group = .Some(i) } }
+        let card = help.Highlight { text: first.clone(), group }
+        let title = if m.help.about is .None { "New card" } else { "Edit card" }
+        if m.help.about is .Some(i) && i < l.cards.len() { card.document = l.cards[i].document.clone(); l.cards[i] = card }
+        else {
+            if m.help.reading is .Some(d) { card.document = .Some(d.id.clone()) }
+            let all: Vec<help.Highlight> = [card]
+            for c in l.cards { all.push(c.clone()) }
+            l.cards = all
+        }
+        if m.keep_library(l, "Card saved") is .Some(why) { m.show_card_form(title, first, group); m.page.trouble = why }
+        else { m.help.reading = .None; m.help.tab = .Cards }
+    }
+    else if f.id == "friend" {
+        let phone = help.dialable(second) ?? ""
+        let friend = help.Friend { name: first.clone(), phone }
+        if m.help.about is .Some(i) && i < l.friends.len() { l.friends[i] = friend } else { l.friends.push(friend) }
+        if m.keep_library(l, "Saved") is .Some(why) { m.show_friend_form(first, second, why) }
+    }
+    else if f.id == "words" {
+        let .Some(i) = m.help.about else { return }
+        if f.values.len() < 5 || i >= l.branches.len() { return }
+        let words: Vec<str> = []
+        for n in 1..5 { words.push(f.values[n].trim().clone()) }
+        l.branches[i] = help.Branch { label: first.clone(), words }
+        if m.keep_library(l, "Saved") is .Some(why) { m.show_words_form(first, l.branches[i].words, why) }
+    }
+    else if f.id == "pdf" {
+        if first.is_empty() || m.help.busy { return }
+        m.help.busy = true
+        m.page.look_away()
+        m.page.send_file("pdf", "/api/help-files/${m.help.state.revision}", first, help.MAX_PDF)
+    }
+    else if f.id == "reminder" { m.change_help("reminder", .Daily { schedule: .Some(help.Schedule { time: first.clone(), zone: m.page.zone.clone() }) }, "Saved") }
+}
+
+/// What to think over after check-in `x`.
+fn Model.help_prompt(m: Model, x: help.Moment) -> str { if x.prompt is .Some(p) { p.clone() } else { help.prompt(m.help.group ?? 0, x.word, m.help_seed()) } }
+
+priv fn Model.show_note_form(mut m: Model, text: str, about: str) {
+    let .Some(x) = m.made_moment() else { return }
+    m.page.show_form(kit.a_form("note", m.help_prompt(x), about, "Keep note", [kit.Field { label: "A line or two, only if you want", kind: "note", value: text.clone() }]))
+}
+
+priv fn Model.show_words_form(mut m: Model, label: str, words: Vec<str>, about: str) {
+    let fields: Vec<kit.Field> = [kit.Field { label: "Group", value: label.clone() }]
+    for i in 0..words.len() { fields.push(kit.Field { label: "Word ${i + 1}", value: words[i].clone() }) }
+    m.page.show_form(kit.a_form("words", "Feeling words", about, "Save words", fields))
+}
+
+pub fn update_help(mut m: Model, msg: HelpMsg) {
+    let l = m.help.state.library.clone()
+    match msg {
+        .Go(tab) => m.go_help(tab),
+        .Create => m.page.show_sheet("create", "What would help?", "", "", [LOG.clone(), CALL.clone(), CARD.clone(), PDF.clone()]),
+        .Group(i) => { m.help.group = .Some(i); m.help.turn = 0; m.page.trouble = ""; m.page.scroll_to_top() },
+        .Word(i) => { if m.help.group is .Some(g) && i < m.help.words.len() { m.change_help("record", .Record { group: g, word: m.help.words[i].clone() }, "") } },
+        .OtherWords => m.help.turn += 1,
+        .OwnWord => m.page.show_form(kit.a_form("word", "Your own word", "", "Save", [kit.Field { label: "Up to ${help.MAX_WORD} characters" }])),
+        .Back | .Done => m.start_over(),
+        .AnotherCard => m.help.card += 1,
+        .WriteNote => m.show_note_form("", ""),
+        .Undo => { if m.help.made is .Some(at) { m.change_help("undo", .Forget { at }, "Taken back") } },
+        .CallFriend => m.call_friend(),
+        .Later => m.help.later = true,
+        .Card(i) => { if i < l.cards.len() { m.help.about = .Some(i); m.show_card_form("Edit card", l.cards[i].text, l.cards[i].group) } },
+        .NewCard => { m.help.about = .None; m.help.reading = .None; m.show_card_form("New card", "", .None) },
+        .Upload => m.page.show_form(kit.a_form("pdf", PDF, "Up to 5 MB and ${help.MAX_PAGES} pages. It's sealed before it's kept, and only you can open it.", "Upload", [kit.Field { label: "Choose a file", kind: "pdf" }])),
+        .Open(i) => { if i < m.help.state.documents.len() { m.page.open("/api/help-files/${m.help.state.documents[i].id}") } },
+        .Passages(i) => {
+            if i >= m.help.state.documents.len() || m.help.busy { return }
+            let d = m.help.state.documents[i].clone()
+            m.help.busy = true
+            m.help.passages = []
+            m.help.reading = .Some(d.clone())
+            m.page.scroll_to_top()
+            m.page.get("passages", "/api/help-files/${d.id}/excerpts")
+        },
+        .Passage(i) => { if i < m.help.passages.len() { m.help.about = .None; let text = m.help.passages[i].clone(); m.show_card_form("New card", text, .None) } },
+        .OwnPassage => { m.help.about = .None; m.show_card_form("New card", "", .None) },
+        .Friend(i) => { if i < l.friends.len() { m.help.about = .Some(i); m.show_friend_form(l.friends[i].name, l.friends[i].phone, "") } },
+        .NewFriend => { m.help.about = .None; m.show_friend_form("", "", "") },
+        .Words(i) => { if i < l.branches.len() { m.help.about = .Some(i); m.show_words_form(l.branches[i].label, l.branches[i].words, "") } },
+        .Reminder => {
+            let time = if m.help.state.reminder is .Some(r) { r.time.clone() } else { "12:00" }
+            m.page.show_form(kit.a_form("reminder", "Daily check-in", m.page.zone.replace("_", " "), "Save", [kit.Field { label: "Once a day, at", kind: "time", value: time }]))
+        },
+        .NoReminder => m.change_help("reminder", .Daily { schedule: .None }, "Turned off"),
+    }
+    m.lay_out_help()
+}

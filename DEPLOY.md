@@ -6,7 +6,7 @@ for a new version, only step 5.
 1. **Database.** The Scala apps' own, or a copy of it (a Neon branch) to try things on first. Their
    migrations make the tables; nothing here changes the schema. On the live database this reads and
    writes the family's real lists and recipes. A login limited to reading and writing the `auth` tables,
-   `lines.scripts`, `feasts.recipes` and the `list`, `sayings`, `secret_santa`, `dance` and `trmnl` tables, and to reading the `school` ones, keeps it out of everything else.
+   `lines.scripts`, `feasts.recipes` and the `list`, `sayings`, `secret_santa`, `dance`, `trmnl` and `help` tables, and to reading the `school` ones, keeps it out of everything else.
 2. **Sign-in credentials.** At least one of these. Every app shares them, so this is once only:
    - Google (console.cloud.google.com, OAuth client, Web application):
      `https://auth.blood.billdingsoftware.com/callback/google`
@@ -16,7 +16,7 @@ for a new version, only step 5.
    (without Neon's `channel_binding`, which Blood refuses),
    `AUTH_SIGNING_KEY` (from `openssl rand -base64 32`), `AUTH_ADMIN_EMAILS` (as the Scala apps have it), and the pair for each provider:
    `AUTH_GOOGLE_CLIENT_ID` and `AUTH_GOOGLE_CLIENT_SECRET`, `AUTH_GITHUB_CLIENT_ID` and
-   `AUTH_GITHUB_CLIENT_SECRET`. For photos, the bucket's five (`AWS_*` and `BUCKET_NAME`), the same as the Scala app's.
+   `AUTH_GITHUB_CLIENT_SECRET`. For photos, the bucket's five (`AWS_*` and `BUCKET_NAME`), the same as the Scala app's. For Help, `HELP_DATA_KEY`, which must be the Scala app's own.
 4. **Address.** Every app keeps its subdomain, with `blood` before `billdingsoftware.com`:
    `lines.billdingsoftware.com` is `lines.blood.billdingsoftware.com` here. One wildcard covers them
    all, and the sign-in site at `auth`: `fly certs add "*.blood.billdingsoftware.com"`, then the records it asks for, in Netlify DNS (`*.blood` and `_acme-challenge.blood`). The wildcard leaves out `blood` itself, which leads to the page of apps:

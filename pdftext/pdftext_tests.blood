@@ -1,0 +1,61 @@
+namespace pdftext
+
+/// A file of these objects, the first of them the root.
+priv fn file_of(objects: Vec<str>) -> Vec<u8> {
+    let out: str = "%PDF-1.4\n"
+    let at: Vec<u64> = []
+    for i in 0..objects.len() { at.push(out.len()); out.push("${i + 1} 0 obj\n${objects[i]}\nendobj\n") }
+    let table = out.len()
+    out.push("xref\n0 ${objects.len() + 1}\n0000000000 65535 f \n")
+    for a in at {
+        let n = "$a"
+        for _ in n.len()..10 { out.push("0") }
+        out.push("$n 00000 n \n")
+    }
+    out.push("trailer\n<</Size ${objects.len() + 1}/Root 1 0 R>>\nstartxref\n$table\n%%EOF\n")
+    std.bytes.of_str(out)
+}
+
+priv fn stream(s: str) -> str { "<</Length ${s.len()}>>\nstream\n$s\nendstream" }
+
+priv fn said(drawn: str, font: str, more: Vec<str>) -> str {
+    let objects: Vec<str> = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1/Resources<</Font<</F1 5 0 R>>/XObject<</X 6 0 R>>>>>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Contents 4 0 R>>", stream(drawn), font.clone()]
+    for m in more { objects.push(m.clone()) }
+    let data = file_of(objects)
+    let doc = pdf.parse_doc(data) catch { _ => return "no document" }
+    let pages = pdf.collect_pages(data, mut doc) catch { _ => return "no pages" }
+    read(data, move doc, pages, 100_000, 100_000).trim().clone()
+}
+
+priv const PLAIN: str = "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"
+
+test "where letters are says which are words, lines and paragraphs" {
+    assert said("BT /F1 10 Tf 50 700 Td (Rest is) Tj 0 -12 Td [(par) 20 (t of) -400 (work.)] TJ 0 -30 Td (Next.) Tj 100 0 Td (On) Tj ET", PLAIN, []) == "Rest is\npart of work.\n\nNext. On"
+    assert said("BT /F1 20 Tf 50 700 Td (Title) Tj /F1 10 Tf 0 -20 Td (Words) Tj ET", PLAIN, []) == "Title\n\nWords"
+    // A line that T* and ' begin, and one that's moved by the page's own matrix.
+    assert said("BT 12 TL /F1 10 Tf 50 700 Td (a) Tj T* (b) Tj (c) ' ET q 1 0 0 1 0 -100 cm BT /F1 10 Tf 50 700 Td (d) Tj ET Q", PLAIN, []) == "a\nb\nc\n\nd"
+}
+
+test "a font's own map says what its codes are" {
+    let map = "1 begincodespacerange <0000> <FFFF> endcodespacerange 2 beginbfchar <0003> <0020> <00C0> <FB01> endbfchar 2 beginbfrange <0044> <0046> <0061> <0050> <0051> [<0078> <D83DDE00>] endbfrange"
+    let font = "<</Type/Font/Subtype/Type0/Encoding/Identity-H/DescendantFonts[6 0 R]/ToUnicode 7 0 R>>"
+    let under = "<</Type/Font/Subtype/CIDFontType2/DW 500/W[68[600 600] 70 80 400]>>"
+    assert said("BT /F1 10 Tf 50 700 Td <00440045000300C0> Tj <00460050 0051 0099> Tj ET", font, [under.clone(), stream(map)]) == "ab ficx😀"
+    // One that doesn't say has nothing to read, rather than nonsense.
+    assert said("BT /F1 10 Tf 50 700 Td <00440045> Tj ET", "<</Type/Font/Subtype/Type0/DescendantFonts[6 0 R]>>", [under]) == ""
+}
+
+test "older fonts' letters" {
+    assert said("BT /F1 10 Tf 50 700 Td (caf\\216 \\(\\325\\)) Tj ET", "<</Type/Font/Subtype/Type1/Encoding/MacRomanEncoding>>", []) == "café (’)"
+    assert said("BT /F1 10 Tf 50 700 Td (\\223a\\001\\224) Tj ET", "<</Type/Font/Subtype/Type1/Encoding<</Differences[1/ffi 2/eacute.alt]>>>>", []) == "“affi”"
+    assert named("eacute") == .Some(233) && named("uni2019") == .Some(0x2019) && named("a") == .Some(97) && named("e.alt") == .Some(101) && named("nonesuch") is .None && named("") is .None && named(".notdef") is .None
+}
+
+test "drawings within a page are read, but not one within itself for ever" {
+    let form = "<</Type/XObject/Subtype/Form/Matrix[1 0 0 1 0 -50]/Length 49>>\nstream\nBT /F1 10 Tf 50 700 Td (inside) Tj ET /X Do      \nendstream"
+    assert said("BT /F1 10 Tf 50 700 Td (out) Tj ET /X Do", PLAIN, [form]).starts_with("out\n\ninside")
+}
+
+test "broken pieces end the reading, not the server" {
+    for s in ["(", "<4", "[", "(a\\", "BT /F1 Tf (a) Tj", "ID", "ID x", "1 0 0 cm Q Q Q", "BI /W 1 ID (Tj EI BT", "/Nope 1 Tf (a) Tj /Nope Do", "- + . Tm"] { assert said(s, PLAIN, []).len() < 20 }
+}

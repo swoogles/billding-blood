@@ -26,6 +26,8 @@ pub enum Row<Msg> {
     Note(str),
     /// Something that went wrong.
     Trouble(str),
+    /// A few big things to pick from, side by side, each in its own color.
+    Tiles { tiles: Vec<Button<Msg>>, tones: Vec<u32>, high: f32 },
     Press(Button<Msg>),
     /// One of many to choose from. `after` follows the label however long that is, `detail` goes
     /// below, and `beside` is something else to do with it.
@@ -49,6 +51,7 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
         .Gap => 14.0,
         .Native(h) => h,
         .Picture { high, .. } => high + 12.0,
+        .Tiles { high, .. } => high + TILE_GAP,
         .Title(_) => 60.0,
         .Heading(_) | .Counted { .. } => 40.0,
         .Note(_) | .Trouble(_) => TEXT_LINE,
@@ -66,6 +69,7 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
 
 priv const CARD_PAD: f32 = 12.0
 priv const JUMP: f32 = 64.0
+priv const TILE_GAP: f32 = 10.0
 
 /// How tall what's in a card is.
 priv fn card_inside(head: u64, text: u64, foot: f32) -> f32 { head.to_f32() * LABEL_LINE + text.to_f32() * TEXT_LINE + foot }
@@ -92,6 +96,21 @@ pub fn Page.noted_row<Msg>(p: Page, text: str, detail: str) -> Row<Msg> {
 /// A row to pick, with nothing else to it.
 pub fn pick<Msg>(label: str, move msg: Msg) -> Row<Msg> {
     .Pick { label: label.clone(), after: "", detail: "", chosen: false, msg: move msg, beside: .None }
+}
+
+/// Big things to pick from, two to a row. `tones` are their colors, starting over when there are more of them.
+pub fn tile_rows<Msg: std.Clone>(tiles: Vec<Button<Msg>>, tones: Vec<u32>, high: f32) -> Vec<Row<Msg>> {
+    let out: Vec<Row<Msg>> = []
+    for r in 0..(tiles.len() + 1) / 2 {
+        let two: Vec<Button<Msg>> = []
+        let their: Vec<u32> = []
+        for i in 2 * r..std.num.min(2 * r + 2, tiles.len()) {
+            two.push(tiles[i].clone())
+            their.push(tones[i % tones.len()])
+        }
+        out.push(.Tiles { tiles: two, tones: their, high })
+    }
+    out
 }
 
 /// Something to check off: its name and what's below it, however long, and what else to do with it.
@@ -183,6 +202,15 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
         .Note(t) => v.text_box("t", t, px(room), .Fill, look.soft),
         .Trouble(t) => v.text_box("t", t, px(room), .Fill, look.trouble),
         .Press(b) => p.button(mut v, look, b, p.button_width(b.label), TAP),
+        .Tiles { tiles, tones, high } => {
+            let w = (room - TILE_GAP) / 2.0
+            v.row("tiles", ui.Box { w: .Fill, h: px(high), gap: TILE_GAP }) { mut v =>
+                for i in 0..tiles.len() {
+                    let style = v.style(tile_style(tones[i]))
+                    v.button_box(tiles[i].key, p.widths.fitted(tiles[i].label, HEAD_SIZE, true, w - 26.0), px(w), px(high), style, tiles[i].msg.clone())
+                }
+            }
+        },
         .Pick { label, after, detail, chosen, msg, beside } => {
             let side: f32 = if beside is .Some(b) { p.button_width(b.label) + 8.0 } else { 0.0 }
             let cut = p.widths.fitted(label, LABEL_SIZE, true, room - side - 30.0 - p.widths.of(after, LABEL_SIZE, true))

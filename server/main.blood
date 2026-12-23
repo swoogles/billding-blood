@@ -23,6 +23,8 @@ priv fn run() needs {
         if assets.files.lookup(page) is .None { fail stopped("files", "WEB_DIR has no $page; run ./build.sh first") }
     }
 
+    if config.vault is .None { log("warn", "startup-help", "Help is waiting for HELP_DATA_KEY: 32 bytes in base64", "") }
+
     // Anyone can sign in as anyone: answer this machine only.
     let addr = if config.dev_login { http.LOOPBACK } else { http.ANY_ADDR }
     // Tests have services of their own on this machine. Anywhere else, only https and public addresses.

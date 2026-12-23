@@ -1,10 +1,10 @@
 # billding-blood
 
-An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts, School, CB Buses, Secret Santa, Move the Butte and TRMNL, rewritten in [Blood](https://github.com/anomalyco/blood)
+An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts, School, CB Buses, Secret Santa, Move the Butte, TRMNL and Help, rewritten in [Blood](https://github.com/anomalyco/blood)
 0.0.19, server and browser, to compare with the Scala version. It runs on Fly as `billding-blood`, beside it and on the same database:
 https://lines.blood.billdingsoftware.com, https://list.family.blood.billdingsoftware.com, https://sayings.blood.billdingsoftware.com,
 https://feasts.family.blood.billdingsoftware.com, https://school.family.blood.billdingsoftware.com,
-https://bus.blood.billdingsoftware.com, https://santa.blood.billdingsoftware.com, https://dance.blood.billdingsoftware.com and https://trmnl.blood.billdingsoftware.com.
+https://bus.blood.billdingsoftware.com, https://santa.blood.billdingsoftware.com, https://dance.blood.billdingsoftware.com, https://trmnl.blood.billdingsoftware.com and https://help.blood.billdingsoftware.com.
 
 Shared by every app:
 
@@ -14,17 +14,18 @@ Shared by every app:
 - `txt/`: text and date helpers for the server and the browser, and `widths.blood` (measuring, wrapping and fitting), for screens and for drawn pictures
 - `ink/`: drawing on the server in black and white: text, boxes and photos, as a PNG
 - `ical/`: reading calendar feeds, with their repeats and time zones
+- `pdftext/`: the words of a PDF, by each font's own map and where the letters are. `pkg/pdf`'s own way gives glyph numbers for most of what's made today
 - `cookbook/`: units, amounts and ingredient lines, for Lists and Feasts
 - `web/`: the page around every app (`page.html`, `page.css`, `page.js` and the scripts it uses), and Blood's browser host
   (`web/vendor`). `tools/site.mjs` makes each app's page, manifest and service worker from the same templates.
-- `server/`: `host` and `apps` (which app a hostname is), sign-in (`auth`, `gate`, `providers`, `email_link` with `mail`), who may use what (`access`, `people`, `admin`, `policies`, `invites`, `asking`, `alerts`), `menu` (the bar and the page of apps), `requests` (checking and refusing), `live`, `db`, `log`
+- `server/`: `host` and `apps` (which app a hostname is), sign-in (`auth`, `gate`, `providers`, `email_link` with `mail`), who may use what (`access`, `people`, `admin`, `policies`, `invites`, `asking`, `alerts`), `menu` (the bar and the page of apps), `requests` (checking and refusing), `live`, `db`, `vault` (sealing what's private), `log`
 - `e2e/harness.cjs`: browser tests
 
 One app's own:
 
-- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `santa/`, `dance/`, `trmnl/`: its rules, used by the server and the browser
+- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `santa/`, `dance/`, `trmnl/`, `help/`: its rules, used by the server and the browser
 - `client/<app>.blood` and `<app>_view.blood`: what it knows, and what's on its screens (School is small enough for one file)
-- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa*.blood`, `server/dance.blood`, `server/trmnl*.blood`: its routes and tables
+- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa*.blood`, `server/dance.blood`, `server/trmnl*.blood`, `server/help.blood`: its routes and tables
 - `web/apps/<app>/`: its name, icons, and anything only its page does
 - `panel/`: what TRMNL's display shows, drawn with `ink` from what the other apps have. `blood test panel` leaves every screen in `out/panel` to look at.
 
@@ -193,6 +194,19 @@ A TRMNL set to the custom server `https://trmnl.blood.billdingsoftware.com` asks
 The letters are Liberation Sans, in `web/fonts` with its license. Nothing a screen can't get stops the picture: it's left out, and logged
 as `trmnl-source-…`. The calendar's address is a secret: only its host is ever shown or logged.
 
+## Help, and what's sealed
+
+What Help keeps is sealed with AES-256-GCM (`server/vault.blood`) in the Scala app's own form, under the same `HELP_DATA_KEY`, so each version opens what
+the other sealed. **Never change or lose that key: nothing sealed with it can be read again without it.** Without it Help says it's waiting, and the other apps
+carry on. A record that doesn't open, or that has something this version doesn't know, is logged (never what's in it) and left as it is. So a field added to the Scala version's
+`State` has to be added to `help/model.blood` too, first.
+
+Nothing is kept on the device, so Help needs a connection. Each change names the copy it was made to, and one made to an old copy is refused.
+PDFs are read on the server, and go nowhere else. The Scala server sends the daily notification to a phone that was set up there; here the time can be
+changed or turned off, and Help asks when it's opened after that time. Moving a notified time earlier may miss the first day, as that server is already waiting for the old one.
+
+For any app: `Page.send_file` sends a file in pieces, `Page.call` calls a number, `kit.tile_rows` are big things to pick from, and forms have `time`, `phone` and `pdf` fields.
+
 ## Sound
 
 `Page.load_sound` loads one thing to listen to, `Event.Sounded` says how it's going, and `Page.player` is its bar (`kit/sound.blood`,
@@ -214,6 +228,7 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 - `AUTH_SMTP_USER` and `AUTH_SMTP_PASSWORD`: the account sign-in links are sent from, such as Gmail with an app password. Without them there are no links.
   Optional with them: `AUTH_SMTP_HOST` (smtp.gmail.com), `AUTH_EMAIL_FROM`, `AUTH_EMAIL_FROM_NAME`. All as in the Scala apps.
 - `SCHOOL_MENU_PAGE`: the school's own page of menus, for School to link to when the next one is missing. Optional.
+- `HELP_DATA_KEY`: what Help's records are sealed with, 32 bytes in base64, the same as the Scala app's
 - `AUTH_DEV_LOGIN=true`: sign in by typing an email. It works only on localhost, needs no key or
   provider, and makes the server answer only this machine.
 
@@ -226,6 +241,8 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 - In Move the Butte: adding videos, keeping them on the phone, slowing or looping them, editing formations, adding dates to a calendar, and choosing leaders.
   Open a piece's music and choose View formations to browse existing plans. See [CHOREOGRAPHY.md](CHOREOGRAPHY.md) for progress and verification.
   `dance/schedule.blood` is a copy of the Scala version's `Butte.scala`, so a change of schedule goes in both.
+- In Help: removing cards, friends, PDFs and older check-ins, turning a phone's notification on, and what agents can ask.
+  An old PDF whose fonts keep their alphabet only inside themselves may have a few wrong letters in its passages.
 - In TRMNL: updating the display's firmware, which the page only says is out.
 - In Secret Santa: sending the letters after a draw. A draw saved here is sent by the Scala app, which looks for assignments with
   `emailed_at` empty every few minutes, whichever version made them. **So on the live database, saving a draw is sending it**, and a sender here as

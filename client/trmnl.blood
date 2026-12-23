@@ -100,13 +100,6 @@ priv fn Model.set_lineup(mut m: Model, move l: trmnl.Lineup) -> bool {
     true
 }
 
-priv fn a_form(id: str, title: str, about: str, ok: str, move fields: Vec<kit.Field>) -> kit.Form { kit.Form { id: id.clone(), title: title.clone(), about: about.clone(), ok: ok.clone(), fields: move fields } }
-
-/// A few things to do or choose between, which happen as soon as one is picked.
-priv fn Model.show_sheet(mut m: Model, id: str, title: str, about: str, now: str, move choices: Vec<str>) {
-    m.page.show_form(a_form(id, title, about, "", [kit.Field { label: title.clone(), kind: "sheet", value: now.clone(), choices: move choices }]))
-}
-
 priv fn hours(from: u64, to: u64) -> Vec<str> {
     let out: Vec<str> = []
     for h in from..=to { out.push(trmnl.hour_text(h)) }
@@ -124,7 +117,7 @@ priv fn Model.show_when_form(mut m: Model, i: u64) {
     let names: Vec<str> = []
     let on: Vec<str> = []
     for d in 1..=7u64 { names.push(trmnl.day_name(d)); if s.days.contains(d) { on.push(trmnl.day_name(d)) } }
-    m.page.show_form(a_form("when", trmnl.title_of(s.screen), "Mountain time.", "Save", [
+    m.page.show_form(kit.a_form("when", trmnl.title_of(s.screen), "Mountain time.", "Save", [
         kit.Field { label: "From", kind: "choice", value: trmnl.hour_text(s.from), choices: hours(0, 23) },
         kit.Field { label: "Until", kind: "choice", value: trmnl.hour_text(s.until), choices: hours(1, 24) },
         kit.Field { label: "Days", kind: "some", value: std.text.join(on, ", "), choices: names },
@@ -136,7 +129,7 @@ priv fn Model.show_stops_form(mut m: Model, l: trmnl.Lineup, about: str) {
     for id in bus.stops_in_order() { names.push(bus.full_name(id)) }
     let also: Vec<str> = [NOWHERE]
     for n in names { also.push(n.clone()) }
-    m.page.show_form(a_form("stops", "Your buses", about, "Save", [
+    m.page.show_form(kit.a_form("stops", "Your buses", about, "Save", [
         kit.Field { label: "From", kind: "choice", value: l.busFrom.clone(), choices: names.clone() },
         kit.Field { label: "To", kind: "choice", value: l.busTo.clone(), choices: names },
         kit.Field { label: "And to, usually the other way", kind: "choice", value: if l.busAlsoTo.is_empty() { NOWHERE } else { l.busAlsoTo.clone() }, choices: also },
@@ -203,7 +196,7 @@ priv fn Model.claim(mut m: Model, code: str) {
 }
 
 priv fn Model.show_message_form(mut m: Model, text: str) {
-    m.page.show_form(a_form("message", "Send a message", "It stays up until you take it down or show something else.", "Send", [
+    m.page.show_form(kit.a_form("message", "Send a message", "It stays up until you take it down or show something else.", "Send", [
         kit.Field { label: "Message", kind: "note", value: text.clone() },
         kit.Field { label: "Photo", kind: "photos" },
     ]))
@@ -215,7 +208,7 @@ pub fn update_trmnl(mut m: Model, msg: TrmnlMsg) {
         .Unpin => m.tell_display("DELETE", "/api/show", "", "Back to the rotation"),
         .TakeDown => m.tell_display("DELETE", "/api/message", "", "Taken down"),
         .Write => m.show_message_form(""),
-        .ClaimCode => m.page.show_form(a_form("claim", "Claim a display", "A new display shows a code.", "Claim", [kit.Field { label: "Code on the display", hint: "K7Q2MX" }])),
+        .ClaimCode => m.page.show_form(kit.a_form("claim", "Claim a display", "A new display shows a code.", "Claim", [kit.Field { label: "Code on the display", hint: "K7Q2MX" }])),
         .Claim(i) => { if i < m.trmnl.state.devices.len() { let code = m.trmnl.state.devices[i].friendlyId.clone(); m.claim(code) } },
         .Forget(i) => {
             if i >= m.trmnl.state.devices.len() { return }
@@ -226,7 +219,7 @@ pub fn update_trmnl(mut m: Model, msg: TrmnlMsg) {
             m.trmnl.about = i
             let labels: Vec<str> = []
             for (_, label) in show_modes() { labels.push(label.clone()) }
-            m.show_sheet("show", "Show ${trmnl.screens()[i].title}", "", "", labels)
+            m.page.show_sheet("show", "Show ${trmnl.screens()[i].title}", "", "", labels)
         },
         .Add(i) => { l.playlist.push(trmnl.Slot { screen: trmnl.screens()[i].id.clone() }); let _ = m.set_lineup(l) },
         .Toggle(i) => { if i < l.playlist.len() { l.playlist[i].on = !l.playlist[i].on; let _ = m.set_lineup(l) } },
@@ -236,21 +229,21 @@ pub fn update_trmnl(mut m: Model, msg: TrmnlMsg) {
             let what: Vec<str> = [WHEN]
             if i > 0 { what.push(UP.clone()) }
             if i + 1 < l.playlist.len() { what.push(DOWN.clone()) }
-            m.show_sheet("slot", trmnl.title_of(l.playlist[i].screen), "", "", what)
+            m.page.show_sheet("slot", trmnl.title_of(l.playlist[i].screen), "", "", what)
         },
         .Every => {
             let all: Vec<str> = []
             for n in trmnl.sleeps() { all.push(every(n)) }
-            m.show_sheet("every", "How often it wakes", "More often is fresher. Less often makes the battery last longer.", every(l.refreshMinutes), all)
+            m.page.show_sheet("every", "How often it wakes", "More often is fresher. Less often makes the battery last longer.", every(l.refreshMinutes), all)
         },
         .Button => {
             let all: Vec<str> = []
             let now: str = ""
             for (id, label) in trmnl.buttons() { all.push(label.clone()); if id == l.button { now = label.clone() } }
-            m.show_sheet("button", "Pressing its button twice", "Pressing it once always shows the next screen.", now, all)
+            m.page.show_sheet("button", "Pressing its button twice", "Pressing it once always shows the next screen.", now, all)
         },
         .Stops => m.show_stops_form(l, "Both ways show side by side."),
-        .Connect => m.page.show_form(a_form("calendar", "Connect a calendar",
+        .Connect => m.page.show_form(kit.a_form("calendar", "Connect a calendar",
             "In Google Calendar on a computer: Settings, your calendar, Integrate calendar, then copy “Secret address in iCal format”. It's kept on the server and never shown again.", "Connect",
             [kit.Field { label: "Secret iCal address", hint: "https://" }])),
         .Disconnect => m.page.confirm("disconnect", "Disconnect the calendar?", "The glance goes back to its four squares.", "Disconnect"),

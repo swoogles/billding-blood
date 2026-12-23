@@ -1,0 +1,6 @@
+/// Help: private check-ins, cards to come back to, friends to call and PDFs, and what the server and browser send each other.
+Package {
+    name: "help"
+    deps: [Dep { name: "txt" }]
+    caps: []
+}

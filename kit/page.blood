@@ -16,6 +16,7 @@ priv const WIDEST: f32 = 720.0
 /// - locate (where this device is)
 /// - pictures (put the ones in `body` in their rows), native (scroll what's on top of the drawing to `body`)
 /// - enclose (as fetch, with the photo a form had in place of its name in `body`)
+/// - call (the phone number in `path`), file (send the one a form had, `body`, to `path`)
 /// - awake (keep the screen on when `method` is "on")
 /// - sound and song (see sound.blood)
 /// - listen (hear about changes at `path`), news (say `body` for a few seconds), soon (say to look again shortly)
@@ -65,9 +66,9 @@ pub struct Form {
     pub danger: bool = false,
 }
 
-/// `kind` is text, note, long, number, date (as 2026-12-22), choice, some (any of `choices`, with ", " between them), photos, pages (photos or PDFs) or sound. A text
+/// `kind` is text, note, long, number, date (as 2026-12-22), time (as 09:30), phone, choice, some (any of `choices`, with ", " between them), photos, pages (photos or PDFs), pdf or sound. A text
 /// field's `choices` are offered as it's typed. Files come back as a name for [[Page.send_photos]],
-/// [[Page.send_to_read]] or [[Page.send_sound]], or "" for none.
+/// [[Page.send_to_read]], [[Page.send_file]] or [[Page.send_sound]], or "" for none.
 @derive(std.Json)
 pub struct Field {
     pub label: str,
@@ -110,6 +111,7 @@ priv struct Hello {
     app: str,
     seed: str,
     theme: str = "",
+    zone: str = "",
     waiting: u64,
 }
 
@@ -168,6 +170,8 @@ priv struct Turn {
 pub struct Page {
     pub app: str = "",
     pub theme: str = "",
+    /// The reader's time zone, such as America/Denver.
+    pub zone: str = "",
     pub layout: str = "",
     pub motion: str = "Gentle",
     /// Scrolling already supplies intermediate positions, including touch inertia.
@@ -277,6 +281,13 @@ pub fn Page.show_form(mut p: Page, form: Form) {
     p.ask(Request { op: "form", body })
 }
 
+pub fn a_form(id: str, title: str, about: str, ok: str, move fields: Vec<Field>) -> Form { Form { id: id.clone(), title: title.clone(), about: about.clone(), ok: ok.clone(), fields: move fields } }
+
+/// A few things to do or choose between, which happen as soon as one is picked. `now` is the one it is already.
+pub fn Page.show_sheet(mut p: Page, id: str, title: str, about: str, now: str, move choices: Vec<str>) {
+    p.show_form(a_form(id, title, about, "", [Field { label: title.clone(), kind: "sheet", value: now.clone(), choices: move choices }]))
+}
+
 /// Asks before doing something that can't be undone. A yes comes as [[Event.Filled]] with this `id`.
 pub fn Page.confirm(mut p: Page, id: str, title: str, about: str, yes: str) {
     p.show_form(Form { id: id.clone(), title: title.clone(), about: about.clone(), ok: yes.clone(), fields: [], danger: true })
@@ -310,6 +321,15 @@ pub fn Page.send_photos(mut p: Page, key: str, path: str, photos: str) { p.ask(R
 pub fn Page.send_to_read(mut p: Page, key: str, path: str, pages: str, most: u64) {
     p.ask(Request { op: "read", key: key.clone(), path: path.clone(), method: "$most", body: pages.clone() })
 }
+
+/// Sends the file a form had to `path`, a piece at a time: see sendFile in web/files.js for what the server is asked, and
+/// [[Answer]] `key` for how it went. `most` is how many bytes it may have.
+pub fn Page.send_file(mut p: Page, key: str, path: str, file: str, most: u64) {
+    p.ask(Request { op: "file", key: key.clone(), path: path.clone(), method: "$most", body: file.clone() })
+}
+
+/// Has the phone call `number`, which is digits, perhaps after a +.
+pub fn Page.call(mut p: Page, number: str) { p.ask(Request { op: "call", path: number.clone() }) }
 
 /// Sends `body` to `path`. A photo in it is the name a form gave, and goes along, made small. The answer comes back as `key`.
 pub fn Page.enclose(mut p: Page, key: str, path: str, body: str) { p.ask(Request { op: "enclose", key: key.clone(), method: "POST", path: path.clone(), body: body.clone() }) }
@@ -450,6 +470,7 @@ pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
         let hello = std.json.decode<Hello>(text) catch { _ => return .Bad }
         p.app = hello.app.clone()
         p.theme = hello.theme.clone()
+        p.zone = hello.zone.clone()
         p.seed = hello.seed.clone()
         p.sync.waiting = hello.waiting
         .Nothing

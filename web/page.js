@@ -5,6 +5,7 @@ import { EV } from './abi.js'
 import { awake } from './awake.js'
 import { appBar } from './bar.js'
 import { bottomBar } from './bottom-bar.js'
+import { sendFile } from './files.js'
 import { forms } from './form.js'
 import { display } from './display.js'
 import { progress } from './progress.js'
@@ -317,6 +318,18 @@ const ops = {
     progress(bar, '', 0, 0)
     tellJson(EVENT.answer, { key: r.key, ...answer })
   },
+  async file(r) {
+    const [file] = taken(r.body), most = Number(r.method)
+    if (!file) return
+    const bar = document.getElementById('progress'), soFar = done => progress(bar, `Sending… ${done}%`, done, 100)
+    fetching++
+    soFar(0)
+    const answer = file.size > most ? { status: 400, body: `That's over ${Math.floor(most / (1 << 20))} MB.` } : await sendFile(r.path, file, {}, soFar, { tries: 1, giveUp: 60_000 })
+    fetching--
+    progress(bar, '', 0, 0)
+    tellJson(EVENT.answer, { key: r.key, ...answer })
+  },
+  call(r) { if (/^[+]?\d{3,15}$/.test(r.path)) location.assign(`tel:${r.path}`) },
   sound(r) {
     if (r.method === 'load') sound.load(JSON.parse(r.body))
     else if (r.method === 'play') sound.play(r.body ? Number(r.body) : undefined)
@@ -398,7 +411,7 @@ export function begin(settings) {
     onOpen(surface) {
       ({ app, send } = surface)
       // A start for ids made on this page, that no other page has.
-      app.event(EVENT.app, JSON.stringify({ app: own.app, theme: own.theme || '', seed: id(), waiting: changes.count() }))
+      app.event(EVENT.app, JSON.stringify({ app: own.app, theme: own.theme || '', zone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? '', seed: id(), waiting: changes.count() }))
       if (layout) app.event(18, layout)
       app.event(19, document.documentElement.dataset.motion || (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Minimal' : 'Gentle'))
       app.event(EVENT.widths, widths())

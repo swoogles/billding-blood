@@ -21,6 +21,8 @@ pub struct Config {
     pub bucket: Option<Bucket> = .None,
     /// The school's own page of menus, to link to. It says which school, so it's not written here.
     pub menu_page: str = "",
+    /// Opens what Help keeps. Without it Help says it's waiting, and the other apps carry on.
+    pub vault: Option<Vault> = .None,
 }
 
 pub struct OAuthClient {
@@ -109,6 +111,7 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         dev_login,
         smtp,
         bucket: parse_bucket([setting("AWS_ACCESS_KEY_ID"), setting("AWS_SECRET_ACCESS_KEY"), setting("AWS_ENDPOINT_URL_S3"), setting("AWS_REGION"), setting("BUCKET_NAME")], if is_local(base_domain) { "local/" } else { "" })?,
+        vault: parse_vault(setting("HELP_DATA_KEY") ?? ""),
         menu_page: parse_link(setting("SCHOOL_MENU_PAGE") ?? "")?,
         admins: parse_admins(setting("AUTH_ADMIN_EMAILS") ?? "")?,
     }

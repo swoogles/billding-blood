@@ -1,0 +1,32 @@
+/// Sealing what's too private to sit in the database as it is, with AES-256-GCM under a key the database doesn't have. It's
+/// the Scala apps' own form (platform/push/Vault.scala), so each opens what the other sealed: 12 random bytes, what was
+/// sealed, and a 16-byte tag. A label says whose it is and what for, and nothing opens under another.
+namespace billding
+
+/// Doesn't show its key, or let anything else have it.
+pub struct Vault { priv key: Vec<u8> }
+
+priv const NONCE: u64 = 12
+priv const TAG: u64 = 16
+
+/// The key as it's set: 32 bytes in base64. None if it isn't.
+pub fn parse_vault(raw: str) -> Option<Vault> {
+    let key = std.enc.base64_decode_vec(raw.trim(), .Standard) catch { _ => return .None }
+    if key.len() == 32 { .Some(Vault { key }) } else { .None }
+}
+
+pub fn Vault.seal(v: Vault, label: str, plain: [u8]) -> Vec<u8> needs { std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let nonce = std.sys.Random.bytes(NONCE) catch { e => { log("error", "vault-seal", "no random bytes", "$e"); fail DbFailed {} } }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(nonce)
+    std.crypto.aes_gcm_seal(v.key, nonce, std.bytes.of_str(label), plain, mut out) catch { _ => { log("error", "vault-seal", "couldn't be sealed", ""); fail DbFailed {} } }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// None when it was sealed with another key or label, or changed since.
+pub fn Vault.open(v: Vault, label: str, sealed: [u8]) -> Option<Vec<u8>> {
+    if sealed.len < NONCE + TAG { return .None }
+    let out = std.bytes.Bytes.new()
+    std.crypto.aes_gcm_open(v.key, sealed[0..NONCE], std.bytes.of_str(label), sealed[NONCE..sealed.len], mut out) catch { _ => return .None }
+    .Some(std.bytes.Bytes.into_vec(move out))
+}

@@ -1,0 +1,200 @@
+/// Help, at help.<domain>: private check-ins, cards, friends and PDFs, each person's own. They're sealed (vault.blood) in the
+/// Scala app's `help` tables, with its key, and only its server sends the daily notification. Nothing here is logged or
+/// kept on a device but how something failed. Not here yet, from the Scala app: removing cards, friends, PDFs and older check-ins, turning
+/// a phone's notification on, and what agents can ask.
+namespace billding
+
+const HELP_ALL: u32 = 900
+const HELP_CHANGE: u32 = 901
+const HELP_PART: u32 = 902
+const HELP_ADD: u32 = 903
+const HELP_PDF: u32 = 904
+const HELP_EXCERPTS: u32 = 905
+
+pub fn help_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Get, "/api/help", HELP_ALL)?
+    work(mut b, .Put, "/api/help/{revision}", HELP_CHANGE)?
+    // For the pieces of a PDF, {id} is the revision it is added to: a route's part has one name wherever it is.
+    work(mut b, .Put, "/api/help-files/{id}/{upload}", HELP_PART)?
+    work(mut b, .Post, "/api/help-files/{id}/{upload}", HELP_ADD)?
+    work(mut b, .Get, "/api/help-files/{id}", HELP_PDF)?
+    work(mut b, .Get, "/api/help-files/{id}/excerpts", HELP_EXCERPTS)?
+}
+
+/// What a page says about the PDF it sent.
+@derive(std.Json)
+priv struct SentPdf {
+    name: str,
+    size: u64,
+}
+
+pub fn answer_help(config: Config, req: http.Request, route: u32, me: str) -> http.Response
+    needs { Db, Shelf, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    let .Some(vault) = config.vault else { fail Refusal { status: 503, why: "Help is waiting for its encryption key." } }
+    let first = req.param(0) ?? ""
+    let upload = "$me/${req.param(1) ?? ""}"
+    let answer = if route == HELP_ALL { http.Response.json(200, own_help(vault, me)?) }
+    else if route == HELP_CHANGE {
+        let c = sent<help.Change>(req)?
+        http.Response.json(200, all_or_nothing("help-change", || {
+            let s = help_to_change(vault, me, first)?
+            make_change(mut s, c, me)?
+            save_help(vault, me, mut s)?
+            s
+        })?)
+    } else if route == HELP_PART {
+        check_id(req.param(1) ?? "", "upload")?
+        let from = std.num.parse_u64(asked(query_of(req), "from")) catch { _ => fail asks("That request didn't make sense.") }
+        if from + req.body_bytes().len() > help.MAX_PDF { fail bad_pdf() }
+        if !Shelf.put(upload, from, req.body_bytes(), seconds_now()) { fail Refusal { status: 409, why: "The PDF didn't all arrive. Try again." } }
+        http.Response.status(204)
+    } else if route == HELP_ADD { http.Response.json(200, keep_pdf(vault, me, first, upload, sent<SentPdf>(req)?)?) }
+    else {
+        if !is_uuid(first) { fail no_such("PDF") }
+        let bytes = pdf_of(vault, me, first)?
+        if route == HELP_EXCERPTS { http.Response.json(200, passages_in(bytes)?) }
+        else { http.Response.bytes(200, move bytes).with_content_type("application/pdf").with_header("Content-Disposition", "attachment; filename=\"document.pdf\"").with_header("X-Content-Type-Options", "nosniff") }
+    }
+    answer.with_header("Cache-Control", "private, no-store")
+}
+
+priv fn asked_of(why: Option<str>) fails { Refusal } { if why is .Some(w) { fail asks(w) } }
+
+priv fn make_change(mut s: help.State, c: help.Change, me: str) needs { Db, std.sys.Fs, std.sys.Clock } fails { DbFailed, Refusal } {
+    match c {
+        .Edit { library } => {
+            asked_of(library.problem(s.documents))?
+            s.library = library.clone()
+        },
+        .Record { group, word } => {
+            let at = std.sys.Clock.wall().ns / 1_000_000
+            // They're told apart by when they were.
+            if !s.moments.is_empty() && s.moments[0].at >= at { at = s.moments[0].at + 1 }
+            asked_of(s.record(group, word, at))?
+        },
+        .Forget { at } => s.forget(at),
+        .Note { at, prompt, note } => asked_of(s.write_note(at, prompt, note))?,
+        .Daily { schedule } => {
+            if schedule is .Some(d) {
+                let next = next_time(d.time, d.zone, seconds_now())?
+                // A phone that's notified stays so: its address is the Scala app's to give and take.
+                let _ = kept_help("daily", "UPDATE help.people SET next_prompt = to_timestamp($$2::text::float8) WHERE owner = $$1", [t(me), t("$next")])?
+                s.reminder = .Some(help.Reminder { time: d.time.clone(), zone: d.zone.clone(), push: if s.reminder is .Some(had) { had.push } else { false } })
+            } else {
+                let _ = kept_help("daily-off", "UPDATE help.people SET next_prompt = NULL, endpoint = NULL WHERE owner = $$1", [t(me)])?
+                s.reminder = .None
+            }
+        },
+    }
+}
+
+/// When it's next `time` in `zone` after `now`, in seconds.
+fn next_time(time_of_day: str, zone: str, now: i64) -> i64 needs { std.sys.Fs } fails { Refusal } {
+    let .Some(minutes) = help.minutes_of(time_of_day) else { fail asks("Choose a time.") }
+    if !time.is_valid_zone_name(zone) { fail asks("Check your time zone.") }
+    let there = time.load_system(zone) catch { _ => fail asks("Check your time zone.") }
+    let local = now + there.offset_at(now).offset_secs.to_i64()
+    let start = local - std.i64.rem_floor(local, 86_400) + minutes.to_i64() * 60
+    for days in 0..3i64 {
+        let on = start + days * 86_400
+        let at = on - (match there.resolve_local(on) {
+            .Unique(z) => z.offset_secs.to_i64(),
+            .Ambiguous { earlier, .. } => earlier.offset_secs.to_i64(),
+            .Gap { before, .. } => before.offset_secs.to_i64(),
+        })
+        if at > now { return at }
+    }
+    now + 86_400
+}
+
+priv fn kept_help(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult needs { Db } fails { DbFailed } { Db.query("help-$stage", sql, params)? }
+
+priv fn sealed_param(move bytes: Vec<u8>) -> pg.Param { pg.Param.ext(pg.BYTEA, true, .Some(move bytes)) }
+
+/// What's in column 0 of the first row, opened. None when there's no row. One that won't open is left as it is.
+priv fn opened_at(vault: Vault, label: str, found: pg.QueryResult, stage: str) -> Option<Vec<u8>> needs { std.sys.Stdio } fails { DbFailed } {
+    let .Some(hex) = first_of(found) else { return .None }
+    let sealed = std.enc.hex_decode_vec(hex) catch { std.Malformed { .. } => { log("error", stage, "the database's bytes can't be read", ""); fail DbFailed {} } }
+    let .Some(plain) = vault.open(label, sealed) else {
+        log("error", stage, "it doesn't open with this key", "")
+        fail DbFailed {}
+    }
+    .Some(plain)
+}
+
+priv fn seal_state(vault: Vault, me: str, s: help.State) -> pg.Param needs { std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    sealed_param(vault.seal("profile:$me", std.bytes.of_str(std.json.encode(s)))?)
+}
+
+/// `me`'s own, held until this transaction ends if it's to be `changed`.
+priv fn read_help(vault: Vault, me: str, changed: bool) -> Option<help.State> needs { Db, std.sys.Stdio } fails { DbFailed } {
+    let found = kept_help("read", "SELECT encode(content, 'hex') FROM help.people WHERE owner = $$1${if changed { " FOR UPDATE" } else { "" }}", [t(me)])?
+    let .Some(plain) = opened_at(vault, "profile:$me", found, "help-read")? else { return .None }
+    let s = std.json.decode<help.State>(std.text.from_utf8_lossy(plain)) catch { e => {
+        // What it was reading is private: only where it stopped is said.
+        log("error", "help-read", "a record can't be read, so it's left alone", "at byte ${e.at}")
+        fail DbFailed {}
+    } }
+    .Some(s)
+}
+
+/// Everything of `me`'s, which starts out as the usual words.
+priv fn own_help(vault: Vault, me: str) -> help.State needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    if read_help(vault, me, false)? is .Some(s) { return s }
+    let s = help.State { revision: fresh_id("help-new")? }
+    let _ = kept_help("new", "INSERT INTO help.people (owner, revision, content) VALUES ($$1, $$2::uuid, $$3) ON CONFLICT DO NOTHING", [t(me), t(s.revision), seal_state(vault, me, s)?])?
+    // Another page may have been first.
+    read_help(vault, me, false)? ?? s
+}
+
+/// What `me` has, to change and then [[save_help]] in the same transaction, if it's still the copy the page had.
+priv fn help_to_change(vault: Vault, me: str, revision: str) -> help.State needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if read_help(vault, me, true)? is .Some(s) && s.revision == revision { return s }
+    fail Refusal { status: 409, why: "This changed somewhere else. Here it is as it is now: try again." }
+}
+
+priv fn save_help(vault: Vault, me: str, mut s: help.State) needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    s.revision = fresh_id("help-change")?
+    let _ = kept_help("save", "UPDATE help.people SET revision = $$2::uuid, content = $$3 WHERE owner = $$1", [t(me), t(s.revision), seal_state(vault, me, s)?])?
+}
+
+priv fn bad_pdf() -> Refusal { asks("Choose an unlocked PDF up to 5 MB and ${help.MAX_PAGES} pages.") }
+
+/// Keeps a PDF that has all arrived, and finds what in it might do for a card.
+priv fn keep_pdf(vault: Vault, me: str, revision: str, upload: str, about: SentPdf) -> help.Imported
+    needs { Db, Shelf, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    let .Some(bytes) = Shelf.take(upload) else { fail Refusal { status: 409, why: "The PDF didn't all arrive. Try again." } }
+    if bytes.len() != about.size { fail Refusal { status: 409, why: "The PDF didn't all arrive. Try again." } }
+    let name = txt.first_chars(txt.squished(about.name), 160)
+    let excerpts = passages_in(bytes)?
+    let doc = help.Document { id: fresh_id("help-pdf")?, name: if name.is_empty() { "PDF" } else { name } }
+    let state = all_or_nothing("help-pdf", || {
+        let s = help_to_change(vault, me, revision)?
+        if s.documents.len() >= help.MAX_DOCUMENTS { fail asks("Keep it to ${help.MAX_DOCUMENTS} PDFs.") }
+        let _ = kept_help("pdf-save", "INSERT INTO help.documents (owner, id, content) VALUES ($$1, $$2::uuid, $$3)", [t(me), t(doc.id), sealed_param(vault.seal("pdf:$me:${doc.id}", bytes)?)])?
+        let all: Vec<help.Document> = [doc.clone()]
+        for d in s.documents { all.push(d.clone()) }
+        s.documents = all
+        save_help(vault, me, mut s)?
+        s
+    })?
+    help.Imported { state, document: doc, excerpts }
+}
+
+priv fn pdf_of(vault: Vault, me: str, id: str) -> Vec<u8> needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let found = kept_help("pdf", "SELECT encode(content, 'hex') FROM help.documents WHERE owner = $$1 AND id = $$2::uuid", [t(me), t(id)])?
+    let .Some(bytes) = opened_at(vault, "pdf:$me:${std.text.lower(id)}", found, "help-pdf")? else { fail no_such("PDF") }
+    bytes
+}
+
+/// Short passages from a PDF's first pages, or why it won't do. It's read here, and goes nowhere else.
+fn passages_in(bytes: [u8]) -> Vec<str> fails { Refusal } {
+    if bytes.len > help.MAX_PDF || !std.text.from_utf8_lossy(bytes[0..std.num.min(bytes.len, 5)]).starts_with("%PDF-") { fail bad_pdf() }
+    let doc = pdf.parse_doc(bytes) catch { _ => fail bad_pdf() }
+    let pages = pdf.collect_pages(bytes, mut doc) catch { _ => fail bad_pdf() }
+    if pages.is_empty() || pages.len() > help.MAX_PAGES { fail bad_pdf() }
+    // One whose words can't be got at, such as a scan, is still worth keeping.
+    help.excerpts(pdftext.read(bytes, move doc, pages[0..std.num.min(pages.len(), 10)], 16_777_216, 1_048_576))
+}

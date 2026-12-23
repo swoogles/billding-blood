@@ -89,6 +89,11 @@ priv fn button_style(bg: u32, edge: u32, ink: u32, align: ui.TextAlign) -> ui.St
     }
 }
 
+/// A big thing to pick, in a color of its own.
+pub fn tile_style(tone: u32) -> ui.Style {
+    ui.Style { font: ui.Font.aligned(HEAD_SIZE, ui.FACE_SEMIBOLD, .Center), radius: 18.0, ..button_style(tone, tone, INK, .Center) }
+}
+
 /// The styles every frame uses, made once at its start.
 pub struct Looks {
     pub page: ui.StyleId,

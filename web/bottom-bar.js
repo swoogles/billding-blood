@@ -17,9 +17,12 @@ const icons = {
   clear: 'M5 5l14 14M5 19 19 5',
   done: 'M4 13l5 5L20 6',
   tags: 'M3 3h9l10 10-9 9L3 12zM8 8h.1',
+  sun: 'M12 8a4 4 0 1 0 .01 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M19 5l-1.4 1.4M6.4 17.6 5 19',
+  cards: 'M12 20S3 14.5 3 8.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 9 1.5C21 14.5 12 20 12 20z',
+  settings: 'M4 7h9m5 0h2M4 17h2m5 0h9M15.5 5a2 2 0 1 0 .01 0M8.5 15a2 2 0 1 0 .01 0',
   menu: 'M4 6h16M4 12h16M4 18h16',
 }
-const alias = { new:'add', write:'edit', start:'groceries', cancel:'clear', focus:'lists', uncheck:'lists', part:'pieces', view:'change', from:'here', to:'here', past:'schedule', 'menu-page':'schedule' }
+const alias = { new:'add', write:'edit', start:'groceries', cancel:'clear', focus:'lists', uncheck:'lists', part:'pieces', view:'change', from:'here', to:'here', past:'schedule', 'menu-page':'schedule', 'check-in':'sun', history:'now' }
 
 export function bottomBar(run) {
   const dock = document.getElementById('dock')

@@ -1,0 +1,26 @@
+/// Short passages of a document that might do for a card.
+namespace help
+
+priv const SHORTEST: u64 = 12
+priv const MOST: u64 = 24
+
+/// Whole sentences, and paragraphs with no end to them, in the order they come.
+pub fn excerpts(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let part: str = ""
+    for line in text.lines() {
+        if line.trim().is_empty() { add_passage(mut out, part); part = ""; continue }
+        for word in txt.words_of(line) {
+            if !part.is_empty() { part.push(" ") }
+            part.push(word)
+            if word.ends_with(".") || word.ends_with("!") || word.ends_with("?") { add_passage(mut out, part); part = "" }
+        }
+    }
+    add_passage(mut out, part)
+    out
+}
+
+priv fn add_passage(mut out: Vec<str>, passage: str) {
+    let n = java_length(passage)
+    if n >= SHORTEST && n <= MAX_CARD && out.len() < MOST && !out.contains(passage) { out.push(passage.clone()) }
+}

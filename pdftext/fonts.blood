@@ -1,0 +1,132 @@
+/// What a font's codes stand for, and how wide they are.
+namespace pdftext
+
+/// Far more than any language's font has.
+priv const MOST_CODES: u64 = 70_000
+
+struct Font {
+    /// How many bytes a code takes.
+    bytes: u64 = 1,
+    /// Whether a code that isn't in `means` is its character in Windows' Latin letters.
+    latin: bool = true,
+    /// Whether those are the Mac's instead.
+    mac: bool = false,
+    means: Map<u32, str> = Map.new(),
+    /// In thousandths of the font's size.
+    widths: Map<u32, f64> = Map.new(),
+    usual: f64 = 500.0,
+}
+
+fn code_of(bytes: [u8]) -> u32 {
+    let n: u32 = 0
+    for i in 0..std.num.min(bytes.len, 4) { n = n * 256 + bytes[bytes.len - std.num.min(bytes.len, 4) + i].to_u32() }
+    n
+}
+
+/// Big-endian UTF-16, with `more` added to its last unit. Joined letters are taken apart.
+priv fn spelled(bytes: [u8], more: u32) -> str {
+    let units: Vec<u16> = []
+    if bytes.len == 1 { units.push(bytes[0].to_u16()) }
+    for i in 0..bytes.len / 2 { units.push(bytes[2 * i].to_u16() * 256 + bytes[2 * i + 1].to_u16()) }
+    if !units.is_empty() {
+        let last = units.len() - 1
+        units[last] = ((units[last].to_u32() + more) % 65_536).to_u16()
+    }
+    plain(std.utf16.utf16_to_utf8_lossy(units))
+}
+
+/// As it would be typed: no joined letters, odd spaces or invisible marks.
+priv fn plain(s: str) -> str {
+    let out: str = ""
+    for c in s.chars() {
+        if c == 0xFB00 { out.push("ff") } else if c == 0xFB01 { out.push("fi") } else if c == 0xFB02 { out.push("fl") } else if c == 0xFB03 { out.push("ffi") } else if c == 0xFB04 { out.push("ffl") }
+        else if c == 0xA0 || c >= 0x2000 && c <= 0x200A || c == 0x202F || c < 32 { out.push(" ") }
+        else if c == 0xAD || c >= 0x200B && c <= 0x200F || c == 0xFEFF {}
+        else { std.text.push_char(mut out, c) }
+    }
+    out
+}
+
+/// Reads a font's own map from its codes to characters.
+fn Font.learn(mut f: Font, map: [u8]) {
+    let at: u64 = 0
+    let held: Vec<Vec<u8>> = []
+    let mode: str = ""
+    // Inside a range's list of what each code is.
+    let listed: Option<u32> = .None
+    while next_token(map, mut at) is .Some(token) {
+        match token {
+            .Op(op) => {
+                held.clear()
+                listed = .None
+                mode = if op.starts_with("begin") { op.clone() } else { "" }
+            },
+            .Open => { if held.len() == 2 { listed = .Some(code_of(held[0])) } },
+            .Close => { held.clear(); listed = .None },
+            .Bytes(b) => {
+                if f.means.len() > MOST_CODES { return }
+                if listed is .Some(code) { f.means.insert(code, spelled(b, 0)); listed = .Some(code + 1); continue }
+                held.push(b.clone())
+                if mode == "begincodespacerange" {
+                    // One with letters of its own always takes a byte each, whatever its map says.
+                    if !f.latin && !b.is_empty() && b.len() <= 4 { f.bytes = b.len() }
+                    if held.len() == 2 { held.clear() }
+                } else if mode == "beginbfchar" && held.len() == 2 {
+                    f.means.insert(code_of(held[0]), spelled(held[1], 0))
+                    held.clear()
+                } else if mode == "beginbfrange" && held.len() == 3 {
+                    let from = code_of(held[0])
+                    let to = code_of(held[1])
+                    if to >= from && (to - from).to_u64() <= 65_536 { for i in 0..to - from + 1 { f.means.insert(from + i, spelled(held[2], i)) } }
+                    held.clear()
+                }
+            },
+            _ => {},
+        }
+    }
+}
+
+/// The character a font's drawing goes by, when it's one that's written with.
+fn named(glyph: str) -> Option<u32> {
+    // One drawn another way, as in a.alt.
+    let name: str = glyph[0..if (glyph.find(".") ?? 0) == 0 { glyph.len() } else { glyph.find(".") ?? 0 }].clone()
+    if name.len() == 1 { return .Some(name.byte(0).to_u32()) }
+    if name.len() == 7 && name.starts_with("uni") {
+        let bytes = std.enc.hex_decode_vec(std.text.lower(name[3..].clone())) catch { _ => return .None }
+        return .Some(code_of(bytes))
+    }
+    let from: u64 = " $GLYPHS".find(" $name=") ?? return .None
+    let rest = " $GLYPHS"[from + name.len() + 2..]
+    let end: u64 = rest.find(" ") ?? return .None
+    (try std.num.parse_u64(rest[0..end])).ok().map() { move n => n.to_u32() }
+}
+
+fn Font.letter(f: Font, code: u32) -> str {
+    if f.means.lookup(code) is .Some(s) { return s }
+    if !f.latin { return "" }
+    if code < 128 || code > 255 { return character(code) }
+    let i = (code - 128).to_u64()
+    // The Mac's own, or what Windows has where Latin-1 has nothing to show.
+    if f.mac { character(MAC[i]) } else if i < 32 { character(WINDOWS[i]) } else { character(code) }
+}
+
+fn character(code: u32) -> str {
+    let out: str = ""
+    if std.text.Char.check(code) is .Some(c) { std.text.push_char(mut out, c) }
+    plain(out)
+}
+
+/// About how wide a letter is in the fonts that every reader has, which files needn't give the widths of.
+fn guessed(code: u32) -> f64 {
+    let c = code.to_u8()
+    if c == 32 || c == '.' || c == ',' || c == 'i' || c == 'l' || c == 'j' || c == 't' || c == '\'' || c == ':' || c == ';' { 260.0 }
+    else if c == 'f' || c == 'r' || c == 'I' || c == '(' || c == ')' || c == '-' { 333.0 }
+    else if c == 'm' || c == 'w' || c == 'M' || c == 'W' { 800.0 } else if c >= 'A' && c <= 'Z' { 660.0 } else { 480.0 }
+}
+
+priv const MAC: [u32; 128] = [196, 197, 199, 201, 209, 214, 220, 225, 224, 226, 228, 227, 229, 231, 233, 232, 234, 235, 237, 236, 238, 239, 241, 243, 242, 244, 246, 245, 250, 249, 251, 252, 8224, 176, 162, 163, 167, 8226, 182, 223, 174, 169, 8482, 180, 168, 8800, 198, 216, 8734, 177, 8804, 8805, 165, 181, 8706, 8721, 8719, 960, 8747, 170, 186, 937, 230, 248, 191, 161, 172, 8730, 402, 8776, 8710, 171, 187, 8230, 160, 192, 195, 213, 338, 339, 8211, 8212, 8220, 8221, 8216, 8217, 247, 9674, 255, 376, 8260, 8364, 8249, 8250, 64257, 64258, 8225, 183, 8218, 8222, 8240, 194, 202, 193, 203, 200, 205, 206, 207, 204, 211, 212, 63743, 210, 218, 219, 217, 305, 710, 732, 175, 728, 729, 730, 184, 733, 731, 711]
+
+priv const WINDOWS: [u32; 32] = [0x20AC, 0x2022, 0x201A, 0x192, 0x201E, 0x2026, 0x2020, 0x2021, 0x2C6, 0x2030, 0x160, 0x2039, 0x152, 0x2022, 0x17D, 0x2022, 0x2022, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x2DC, 0x2122, 0x161, 0x203A, 0x153, 0x2022, 0x17E, 0x178]
+
+/// What the drawings of Latin letters are called, and their characters.
+priv const GLYPHS: str = "space=32 spacehackarabic=32 exclam=33 quotedbl=34 numbersign=35 dollar=36 percent=37 ampersand=38 quotesingle=39 parenleft=40 parenright=41 asterisk=42 plus=43 comma=44 hyphen=45 period=46 slash=47 zero=48 one=49 two=50 three=51 four=52 five=53 six=54 seven=55 eight=56 nine=57 colon=58 semicolon=59 less=60 equal=61 greater=62 question=63 at=64 bracketleft=91 backslash=92 bracketright=93 asciicircum=94 underscore=95 grave=96 braceleft=123 bar=124 verticalbar=124 braceright=125 asciitilde=126 controlDEL=127 nbspace=160 nonbreakingspace=160 exclamdown=161 cent=162 sterling=163 currency=164 yen=165 brokenbar=166 section=167 dieresis=168 copyright=169 ordfeminine=170 guillemotleft=171 logicalnot=172 sfthyphen=173 softhyphen=173 registered=174 macron=175 overscore=175 degree=176 plusminus=177 acute=180 mu=181 mu1=181 paragraph=182 middot=183 periodcentered=183 cedilla=184 ordmasculine=186 guillemotright=187 onequarter=188 onehalf=189 threequarters=190 questiondown=191 Agrave=192 Aacute=193 Acircumflex=194 Atilde=195 Adieresis=196 Aring=197 AE=198 Ccedilla=199 Egrave=200 Eacute=201 Ecircumflex=202 Edieresis=203 Igrave=204 Iacute=205 Icircumflex=206 Idieresis=207 Eth=208 Ntilde=209 Ograve=210 Oacute=211 Ocircumflex=212 Otilde=213 Odieresis=214 multiply=215 Oslash=216 Ugrave=217 Uacute=218 Ucircumflex=219 Udieresis=220 Yacute=221 Thorn=222 germandbls=223 agrave=224 aacute=225 acircumflex=226 atilde=227 adieresis=228 aring=229 ae=230 ccedilla=231 egrave=232 eacute=233 ecircumflex=234 edieresis=235 igrave=236 iacute=237 icircumflex=238 idieresis=239 eth=240 ntilde=241 ograve=242 oacute=243 ocircumflex=244 otilde=245 odieresis=246 divide=247 oslash=248 ugrave=249 uacute=250 ucircumflex=251 udieresis=252 yacute=253 thorn=254 ydieresis=255 Amacron=256 amacron=257 Abreve=258 abreve=259 Aogonek=260 aogonek=261 Cacute=262 cacute=263 Ccircumflex=264 ccircumflex=265 Cdot=266 Cdotaccent=266 cdot=267 cdotaccent=267 Ccaron=268 ccaron=269 Dcaron=270 dcaron=271 Dcroat=272 Dslash=272 dcroat=273 dmacron=273 Emacron=274 emacron=275 Ebreve=276 ebreve=277 Edot=278 Edotaccent=278 edot=279 edotaccent=279 Eogonek=280 eogonek=281 Ecaron=282 ecaron=283 Gcircumflex=284 gcircumflex=285 Gbreve=286 gbreve=287 Gdot=288 Gdotaccent=288 gdot=289 gdotaccent=289 Gcedilla=290 Gcommaaccent=290 gcedilla=291 gcommaaccent=291 Hcircumflex=292 hcircumflex=293 Hbar=294 hbar=295 Itilde=296 itilde=297 Imacron=298 imacron=299 Ibreve=300 ibreve=301 Iogonek=302 iogonek=303 Idot=304 Idotaccent=304 dotlessi=305 IJ=306 ij=307 Jcircumflex=308 jcircumflex=309 Kcedilla=310 Kcommaaccent=310 kcedilla=311 kcommaaccent=311 kgreenlandic=312 Lacute=313 lacute=314 Lcedilla=315 Lcommaaccent=315 lcedilla=316 lcommaaccent=316 Lcaron=317 lcaron=318 Ldot=319 Ldotaccent=319 ldot=320 ldotaccent=320 Lslash=321 lslash=322 Nacute=323 nacute=324 Ncedilla=325 Ncommaaccent=325 ncedilla=326 ncommaaccent=326 Ncaron=327 ncaron=328 napostrophe=329 quoterightn=329 Eng=330 eng=331 Omacron=332 omacron=333 Obreve=334 obreve=335 Odblacute=336 Ohungarumlaut=336 odblacute=337 ohungarumlaut=337 OE=338 oe=339 Racute=340 racute=341 Rcedilla=342 Rcommaaccent=342 rcedilla=343 rcommaaccent=343 Rcaron=344 rcaron=345 Sacute=346 sacute=347 Scircumflex=348 scircumflex=349 Scedilla=350 scedilla=351 Scaron=352 scaron=353 Tcedilla=354 Tcommaaccent=354 tcedilla=355 tcommaaccent=355 Tcaron=356 tcaron=357 Tbar=358 tbar=359 Utilde=360 utilde=361 Umacron=362 umacron=363 Ubreve=364 ubreve=365 Uring=366 uring=367 Udblacute=368 Uhungarumlaut=368 udblacute=369 uhungarumlaut=369 Uogonek=370 uogonek=371 Wcircumflex=372 wcircumflex=373 Ycircumflex=374 ycircumflex=375 Ydieresis=376 Zacute=377 zacute=378 Zdot=379 Zdotaccent=379 zdot=380 zdotaccent=380 Zcaron=381 zcaron=382 longs=383 slong=383 florin=402 circumflex=710 caron=711 breve=728 dotaccent=729 ring=730 ogonek=731 ilde=732 tilde=732 hungarumlaut=733 pi=960 endash=8211 emdash=8212 quoteleft=8216 quoteright=8217 quotesinglbase=8218 quotedblleft=8220 quotedblright=8221 quotedblbase=8222 dagger=8224 daggerdbl=8225 bullet=8226 ellipsis=8230 perthousand=8240 minute=8242 guilsinglleft=8249 guilsinglright=8250 fraction=8260 Euro=8364 euro=8364 trademark=8482 arrowleft=8592 arrowright=8594 partialdiff=8706 Delta=8710 increment=8710 product=8719 summation=8721 minus=8722 radical=8730 infinity=8734 integral=8747 approxequal=8776 notequal=8800 lessequal=8804 greaterequal=8805 lozenge=9674 apple=63743 ff=64256 fi=64257 fl=64258 ffi=64259 ffl=64260 "

@@ -1,0 +1,76 @@
+/// The pieces that a page's drawing commands and a font's character map are both written in.
+namespace pdftext
+
+enum Token { Num(f64), Bytes(Vec<u8>), Name(str), Op(str), Open, Close }
+
+fn is_space(b: u8) -> bool { b == 32 || b >= 9 && b <= 13 || b == 0 }
+
+priv fn is_mark(b: u8) -> bool { b == '(' || b == ')' || b == '<' || b == '>' || b == '[' || b == ']' || b == '{' || b == '}' || b == '/' || b == '%' }
+
+priv fn hex_of(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { .Some(b - '0') } else if b >= 'a' && b <= 'f' { .Some(b - 'a' + 10) } else if b >= 'A' && b <= 'F' { .Some(b - 'A' + 10) } else { .None }
+}
+
+/// The next one from `at`, which moves past it.
+fn next_token(data: [u8], mut at: u64) -> Option<Token> {
+    while at < data.len {
+        let b = data[at]
+        if is_space(b) { at += 1; continue }
+        if b == '%' { while at < data.len && data[at] != 10 && data[at] != 13 { at += 1 }; continue }
+        if b == '(' { return .Some(.Bytes(written(data, mut at))) }
+        if b == '<' && at + 1 < data.len && data[at + 1] == '<' || b == '>' && at + 1 < data.len && data[at + 1] == '>' { at += 2; return .Some(.Op("dict")) }
+        if b == '<' { return .Some(.Bytes(in_hex(data, mut at))) }
+        at += 1
+        if b == '[' { return .Some(.Open) }
+        if b == ']' { return .Some(.Close) }
+        if b != '/' && is_mark(b) { continue }
+        let from = if b == '/' { at } else { at - 1 }
+        while at < data.len && !is_space(data[at]) && !is_mark(data[at]) { at += 1 }
+        let word = std.text.from_utf8_lossy(data[from..at])
+        if b == '/' { return .Some(.Name(word)) }
+        if b >= '0' && b <= '9' || b == '-' || b == '+' || b == '.' {
+            let n = std.num.parse_f64(if b == '+' { word[1..].clone() } else { word.clone() }) catch { _ => 0.0 }
+            return .Some(.Num(n))
+        }
+        return .Some(.Op(word))
+    }
+    .None
+}
+
+priv fn in_hex(data: [u8], mut at: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let half: Option<u8> = .None
+    at += 1
+    while at < data.len && data[at] != '>' {
+        if hex_of(data[at]) is .Some(h) { if half is .Some(first) { out.push(first * 16 + h); half = .None } else { half = .Some(h) } }
+        at += 1
+    }
+    if half is .Some(first) { out.push(first * 16) }
+    at += 1
+    out
+}
+
+/// One in parentheses, which may hold more of them, and escapes.
+priv fn written(data: [u8], mut at: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let deep: u64 = 1
+    at += 1
+    while at < data.len {
+        let b = data[at]
+        at += 1
+        if b == '(' { deep += 1 }
+        if b == ')' { deep -= 1; if deep == 0 { return out } }
+        if b != '\\' || at >= data.len { out.push(b); continue }
+        let e = data[at]
+        at += 1
+        if e >= '0' && e <= '7' {
+            let n = (e - '0').to_u64()
+            for _ in 0..2 { if at < data.len && data[at] >= '0' && data[at] <= '7' { n = n * 8 + (data[at] - '0').to_u64(); at += 1 } else { break } }
+            out.push((n % 256).to_u8())
+        } else if e == 'n' { out.push(10) } else if e == 'r' { out.push(13) } else if e == 't' { out.push(9) } else if e == 'b' { out.push(8) } else if e == 'f' { out.push(12) }
+        // A line broken in the file isn't one in the text.
+        else if e == 13 { if at < data.len && data[at] == 10 { at += 1 } }
+        else if e != 10 { out.push(e) }
+    }
+    out
+}

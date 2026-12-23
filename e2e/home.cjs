@@ -24,7 +24,7 @@ run(async person => {
 
   // Only the current app's controls appear until All apps is opened.
   const p = await person('school.family', 'admin@example.com')
-  await until('every app', async () => await bar(p) === 'Lines,Lists,Feasts,School,Buses,Sayings,Santa,Butte,TRMNL')
+  await until('every app', async () => await bar(p) === 'Lines,Lists,Feasts,School,Buses,Sayings,Santa,Butte,TRMNL,Help')
   check('no app strip', await p.locator('#apps a').count() === 0)
   check('account pinned below content', await p.$eval('#apps button', b => b.getBoundingClientRect().bottom > innerHeight - 20))
   await shot(p, 'bar')
@@ -52,7 +52,7 @@ run(async person => {
   await p.click('#apps button')
   await p.click('#account >> text=All apps')
   await until('all of them, with nothing to sign', async () => { const home = await words(p); return p.url() === HOME && ['Learn your lines', 'Lists', 'Family Feasts', 'School', 'Sayings', 'Who can use what'].every(w => home.includes(w)) })
-  check('with pictures', await p.$$eval('main img', all => all.length === 9 && all.every(i => i.naturalWidth > 0)))
+  check('with pictures', await p.$$eval('main img', all => all.length === 10 && all.every(i => i.naturalWidth > 0)))
   await shot(p, 'home')
   await p.goto(`${AUTH}/`)
   check('the sign-in site leads there', p.url() === HOME, p.url())

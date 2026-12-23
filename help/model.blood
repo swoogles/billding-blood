@@ -1,0 +1,225 @@
+/// What one person keeps in Help. The names in JSON are the Scala app's: both read and write the same sealed records. A
+/// record with something in it that isn't known here can't be read, since saving it again would lose that.
+namespace help
+
+pub const MAX_WORD: u64 = 22
+pub const MAX_CARD: u64 = 220
+pub const MAX_NOTE: u64 = 500
+pub const MAX_PROMPT: u64 = 200
+pub const MAX_FRIENDS: u64 = 30
+pub const MAX_CARDS: u64 = 500
+pub const MAX_NAME: u64 = 48
+pub const MAX_DOCUMENTS: u64 = 50
+pub const MAX_PAGES: u64 = 100
+pub const MAX_PDF: u64 = 5_242_880
+
+/// A group of feelings, and the person's own four words for it.
+@derive(std.Json, Eq)
+@std.Json(deny_unknown_fields: true)
+pub struct Branch {
+    pub label: str,
+    pub words: Vec<str>,
+}
+
+@derive(std.Json, Eq)
+@std.Json(deny_unknown_fields: true)
+pub struct Friend {
+    pub name: str,
+    pub phone: str,
+}
+
+/// A card: something to read when feeling one of the groups, or any. `document` is the PDF it's from.
+@derive(std.Json, Eq)
+@std.Json(deny_unknown_fields: true)
+pub struct Highlight {
+    pub text: str,
+    pub group: Option<u64> = .None,
+    pub document: Option<str> = .None,
+}
+
+@derive(std.Json, Eq)
+@std.Json(deny_unknown_fields: true)
+pub struct Document {
+    pub id: str,
+    pub name: str,
+}
+
+/// A check-in. `at` is in milliseconds since 1970, and tells them apart.
+@derive(std.Json, Eq)
+@std.Json(deny_unknown_fields: true)
+pub struct Moment {
+    pub word: str,
+    pub group: str,
+    pub at: i64,
+    pub prompt: Option<str> = .None,
+    pub note: Option<str> = .None,
+}
+
+/// When to ask each day, as "12:00" in `zone`. `push` is whether a phone hears of it, which the Scala app does.
+@derive(std.Json, Eq)
+@std.Json(deny_unknown_fields: true)
+pub struct Reminder {
+    pub time: str,
+    pub zone: str,
+    pub push: bool,
+}
+
+@derive(std.Json, Eq)
+@std.Json(deny_unknown_fields: true)
+pub struct Library {
+    pub branches: Vec<Branch> = starting_branches(),
+    pub friends: Vec<Friend> = [],
+    pub cards: Vec<Highlight> = [],
+}
+
+/// All of it. `revision` changes with every change, and one made to an old copy is turned down.
+@derive(std.Json, Eq)
+@std.Json(deny_unknown_fields: true)
+pub struct State {
+    pub revision: str,
+    pub library: Library = Library {},
+    pub documents: Vec<Document> = [],
+    pub moments: Vec<Moment> = [],
+    pub reminder: Option<Reminder> = .None,
+}
+
+@derive(std.Json)
+pub struct Schedule {
+    pub time: str,
+    pub zone: str,
+}
+
+/// What a page asks for.
+@derive(std.Json)
+pub enum Change {
+    Edit { library: Library },
+    Record { group: u64, word: str },
+    Forget { at: i64 },
+    Note { at: i64, prompt: str, note: str },
+    /// None turns the reminder off.
+    Daily { schedule: Option<Schedule> },
+}
+
+/// A new PDF, kept, and what in it might do for a card.
+@derive(std.Json)
+pub struct Imported {
+    pub state: State,
+    pub document: Document,
+    pub excerpts: Vec<str>,
+}
+
+fn starting_branches() -> Vec<Branch> {
+    [
+        Branch { label: "Good", words: ["Calm", "Hopeful", "Grateful", "Excited"] },
+        Branch { label: "Uneasy", words: ["Worried", "Unsure", "Overwhelmed", "Restless"] },
+        Branch { label: "Down", words: ["Sad", "Lonely", "Hurt", "Drained"] },
+        Branch { label: "Angry", words: ["Frustrated", "Irritated", "Resentful", "Furious"] },
+    ]
+}
+
+/// The Scala app counts as Java does: what's past the first 65,536 characters counts twice.
+fn java_length(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() { n += if c > 0xFFFF { 2 } else { 1 } }
+    n
+}
+
+pub fn is_short(s: str, most: u64) -> bool { !s.trim().is_empty() && java_length(s) <= most }
+
+pub fn are_four(words: Vec<str>) -> bool {
+    let seen: Vec<str> = []
+    for w in words {
+        let plain = std.text.lower(w.trim())
+        if !is_short(w, MAX_WORD) || seen.contains(plain) { return false }
+        seen.push(plain)
+    }
+    seen.len() == 4
+}
+
+/// A phone number as people write it, as it's dialed. None if it isn't one.
+pub fn dialable(raw: str) -> Option<str> {
+    let out: str = ""
+    for c in raw.chars() {
+        if c >= '0' && c <= '9' { out.push_char(c) }
+        else if c == '+' && out.is_empty() { out.push("+") }
+        // Spaces, dots, brackets and the dashes phones put in.
+        else if !(c == ' ' || c == '.' || c == '(' || c == ')' || c == '-' || c == 0xA0 || c == 0x202F || (c >= 0x2010 && c <= 0x2013)) { return .None }
+    }
+    let digits = out.len() - if out.starts_with("+") { 1 } else { 0 }
+    if digits < 3 || digits > 15 { .None } else { .Some(out) }
+}
+
+/// Why these can't be kept, if they can't.
+pub fn Library.problem(l: Library, documents: Vec<Document>) -> Option<str> {
+    let labels: Vec<str> = []
+    for b in l.branches {
+        labels.push(b.label.clone())
+        if !are_four(b.words) { return .Some("Each group needs four different words of up to $MAX_WORD characters.") }
+    }
+    if !are_four(labels) { return .Some("The four groups need different names of up to $MAX_WORD characters.") }
+    if l.friends.len() > MAX_FRIENDS { return .Some("Keep it to $MAX_FRIENDS friends.") }
+    for f in l.friends {
+        if !is_short(f.name, MAX_NAME) { return .Some("Give them a name of up to $MAX_NAME characters.") }
+        if dialable(f.phone) != .Some(f.phone.clone()) { return .Some("That phone number doesn't look right.") }
+    }
+    if l.cards.len() > MAX_CARDS { return .Some("Keep it to $MAX_CARDS cards.") }
+    for c in l.cards {
+        if !is_short(c.text, MAX_CARD) { return .Some("Write between 1 and $MAX_CARD characters on a card.") }
+        if c.group is .Some(g) && g >= 4 { return .Some("Choose which feeling the card is for.") }
+        if c.document is .Some(id) {
+            let there = false
+            for d in documents { if d.id == id { there = true } }
+            if !there { return .Some("The PDF that card is from isn't here any more.") }
+        }
+    }
+    .None
+}
+
+/// The cards that suit a feeling: its own, or else those for any.
+pub fn Library.suited(l: Library, group: Option<u64>) -> Vec<Highlight> {
+    if group is .None { return l.cards.clone() }
+    let own = l.cards.filter { c => c.group == group }
+    if own.is_empty() { l.cards.filter { c => c.group is .None } } else { own }
+}
+
+/// The card to show at this turn.
+pub fn Library.suggested(l: Library, group: Option<u64>, turn: u64) -> Option<Highlight> {
+    let all = l.suited(group)
+    if all.is_empty() { .None } else { .Some(all[turn % all.len()].clone()) }
+}
+
+/// Adds a check-in. The word is one of the group's, or the person's own.
+pub fn State.record(mut s: State, group: u64, word: str, now: i64) -> Option<str> {
+    if group >= s.library.branches.len() { return .Some("Choose a feeling.") }
+    if !is_short(word, MAX_WORD) { return .Some("Use a word of up to $MAX_WORD characters.") }
+    let own = word.trim().clone()
+    for w in pool(s.library, group) { if std.text.lower(w) == std.text.lower(own) { own = w.clone(); break } }
+    let all: Vec<Moment> = [Moment { word: own, group: s.library.branches[group].label.clone(), at: now }]
+    for m in s.moments { all.push(m.clone()) }
+    s.moments = all
+    .None
+}
+
+/// Keeps a few words with the check-in at `at`, or takes them away when there are none.
+pub fn State.write_note(mut s: State, at: i64, prompt: str, note: str) -> Option<str> {
+    if java_length(note) > MAX_NOTE || java_length(prompt) > MAX_PROMPT { return .Some("Keep the note to $MAX_NOTE characters.") }
+    for i in 0..s.moments.len() {
+        if s.moments[i].at != at { continue }
+        let some = !note.trim().is_empty()
+        s.moments[i].prompt = if some { .Some(prompt.trim().clone()) } else { .None }
+        s.moments[i].note = if some { .Some(note.clone()) } else { .None }
+        return .None
+    }
+    .Some("That check-in isn't here any more.")
+}
+
+pub fn State.forget(mut s: State, at: i64) { s.moments = s.moments.filter { m => m.at != at } }
+
+/// A time of day, "09:30", in minutes.
+pub fn minutes_of(time: str) -> Option<u64> {
+    if time.len() != 5 || time.byte(2) != 58 { return .None }
+    for i in [0u64, 1, 3, 4] { if time.byte(i) < 48 || time.byte(i) > 57 { return .None } }
+    let h = std.num.parse_u64(time[0..2]) ?? 24
+    let m = std.num.parse_u64(time[3..5]) ?? 60
+    if h > 23 || m > 59 { .None } else { .Some(h * 60 + m) }
+}

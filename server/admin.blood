@@ -33,9 +33,7 @@ pub struct Shown {
 priv fn elsewhere() -> Vec<Grantable> {
     [
         Grantable { name: "distributeddiscussion", title: "DistributedDiscussion", at: "discuss", anyone: true, gives: "Lets them start discussions (anyone signed in can join one by invite)" },
-        Grantable { name: "help", title: "Help", at: "help" },
         Grantable { name: "openspaces", title: "OpenSpaces", at: "openspaces", anyone: true, gives: "Lets them propose, vote and sign up; without it they can only look" },
-        Grantable { name: "trmnl", title: "TRMNL", at: "trmnl", group: "family" },
     ]
 }
 
@@ -43,7 +41,7 @@ priv fn elsewhere() -> Vec<Grantable> {
 pub fn grantables() -> Vec<Grantable> {
     let all = elsewhere()
     for a in apps() {
-        let open = a.group.is_empty()
+        let open = a.group.is_empty() && !a.invited
         all.push(Grantable {
             name: a.name.clone(), title: a.title.clone(), group: if open { a.more_for.clone() } else { a.group.clone() },
             gives: if !open { "" } else if a.gives.is_empty() { "Anyone signed in can already open it" } else { a.gives.clone() }, anyone: open,

@@ -1,0 +1,276 @@
+namespace pdftext
+
+/// How deep one drawing may be inside another.
+priv const DEEPEST: u64 = 5
+
+/// Where things go: x' = a*x + c*y + e, y' = b*x + d*y + f.
+@derive(Copy)
+priv struct Matrix { a: f64 = 1.0, b: f64 = 0.0, c: f64 = 0.0, d: f64 = 1.0, e: f64 = 0.0, f: f64 = 0.0 }
+
+/// `m`, then `n`.
+priv fn Matrix.then(m: Matrix, n: Matrix) -> Matrix {
+    Matrix { a: m.a * n.a + m.b * n.c, b: m.a * n.b + m.b * n.d, c: m.c * n.a + m.d * n.c, d: m.c * n.b + m.d * n.d, e: m.e * n.a + m.f * n.c + n.e, f: m.e * n.b + m.f * n.d + n.f }
+}
+
+priv struct Reader {
+    doc: pdf.Doc,
+    out: str = "",
+    most: u64,
+    /// How many more bytes may be unpacked.
+    left: u64,
+    /// Where the last letters ended, and how big they were.
+    x: f64 = 0.0,
+    y: f64 = 0.0,
+    size: f64 = 0.0,
+}
+
+/// What `pages` say, with an empty line between paragraphs: at most about `most` bytes, unpacking no more than `unpacked`.
+/// Nothing for a page that can't be read, such as a scan, or for letters whose font doesn't say what they are.
+pub fn read(data: [u8], move doc: pdf.Doc, pages: [pdf.PageInfo], unpacked: u64, most: u64) -> str {
+    let r = Reader { doc: move doc, most, left: unpacked }
+    for p in pages {
+        r.page(data, p) catch { _ => {} }
+        r.out.push("\n\n")
+        r.size = 0.0
+    }
+    r.out
+}
+
+priv fn Reader.page(mut r: Reader, data: [u8], p: pdf.PageInfo) fails { pdf.Error } {
+    let page = pdf.get_obj(data, mut r.doc, p.obj_num)?
+    let has: Option<pdf.ObjId> = if r.entry(data, page, "Resources")? is .Some(own) { .Some(own) } else if p.inh_resources is .Some(id) { .Some(pdf.resolve_obj(data, mut r.doc, id)?) } else { .None }
+    let .Some(contents) = r.entry(data, page, "Contents")? else { return }
+    let all = std.bytes.Bytes.new()
+    if pdf.arena_get(r.doc.arena, contents) is .Array { .. } {
+        for part in r.items(contents) {
+            let id = pdf.resolve_obj(data, mut r.doc, part)?
+            all.push_bytes(r.unpacked(data, id)?)
+            all.push_byte(10)
+        }
+    } else { all.push_bytes(r.unpacked(data, contents)?) }
+    r.draw(data, all.view_of(), has, Matrix {}, 0)?
+}
+
+/// What `dict`, or a stream's, has under `key`.
+priv fn Reader.entry(mut r: Reader, data: [u8], dict: pdf.ObjId, key: str) -> Option<pdf.ObjId> fails { pdf.Error } {
+    let from = if pdf.arena_get(r.doc.arena, dict) is .Stream { dict: d, .. } { d } else { dict }
+    let .Some(id) = pdf.dict_get(data, r.doc.arena, r.doc.objstm_pool.view_of(), from, std.bytes.of_str(key)) else { return .None }
+    .Some(pdf.resolve_obj(data, mut r.doc, id)?)
+}
+
+priv fn Reader.items(r: Reader, list: pdf.ObjId) -> Vec<pdf.ObjId> {
+    let out: Vec<pdf.ObjId> = []
+    if pdf.arena_get(r.doc.arena, list) is .Array { start, len } { for i in 0..len.to_u64() { out.push(r.doc.arena.items()[start.to_u64() + i]) } }
+    out
+}
+
+priv fn Reader.number(mut r: Reader, data: [u8], id: pdf.ObjId) -> Option<f64> fails { pdf.Error } {
+    let at = pdf.resolve_obj(data, mut r.doc, id)?
+    match pdf.arena_get(r.doc.arena, at) {
+        .Int(n) => .Some(n.to_f64()),
+        .Real(span) => (try std.num.parse_f64(pdf.span_to_str_lossy(data, r.doc.arena.pool(), r.doc.objstm_pool.view_of(), span))).ok(),
+        _ => .None,
+    }
+}
+
+priv fn Reader.is_name(r: Reader, data: [u8], id: Option<pdf.ObjId>, name: str) -> bool {
+    if id is .Some(i) { pdf.obj_is_name(data, r.doc.arena, r.doc.objstm_pool.view_of(), i, std.bytes.of_str(name)) } else { false }
+}
+
+priv fn Reader.unpacked(mut r: Reader, data: [u8], id: pdf.ObjId) -> Vec<u8> fails { pdf.Error } {
+    let .Stream { dict, data_src: .Main, data_start, data_len } = pdf.arena_get(r.doc.arena, id) else { return [] }
+    if data_start + data_len > data.len { return [] }
+    let to = data_start + data_len
+    let out = pdf.decode_stream_with_dict(data, r.doc.arena, r.doc.objstm_pool.view_of(), dict, data[data_start..to], r.left) catch { e => {
+        // Some count the line's end after what's packed as part of it.
+        while to > data_start && (data[to - 1] == 10 || data[to - 1] == 13) { to -= 1 }
+        if to == data_start + data_len { fail e }
+        pdf.decode_stream_with_dict(data, r.doc.arena, r.doc.objstm_pool.view_of(), dict, data[data_start..to], r.left)?
+    } }
+    r.left -= std.num.min(r.left, out.len())
+    out
+}
+
+priv fn Reader.font(mut r: Reader, data: [u8], id: pdf.ObjId) -> Font fails { pdf.Error } {
+    let f = Font {}
+    let kind = r.entry(data, id, "Subtype")?
+    if r.is_name(data, kind, "Type0") {
+        f.latin = false
+        f.bytes = 2
+        f.usual = 1000.0
+        if r.entry(data, id, "DescendantFonts")? is .Some(list) && r.items(list).get_cloned(0) is .Some(first) {
+            let under = pdf.resolve_obj(data, mut r.doc, first)?
+            if r.entry(data, under, "DW")? is .Some(w) { f.usual = r.number(data, w)? ?? 1000.0 }
+            if r.entry(data, under, "W")? is .Some(w) { r.wide_widths(data, mut f, w)? }
+        }
+    } else { r.latin_letters(data, id, mut f)? }
+    if f.latin && r.entry(data, id, "Widths")? is .Some(list) {
+        let first = if r.entry(data, id, "FirstChar")? is .Some(n) { r.number(data, n)? ?? 0.0 } else { 0.0 }
+        let all = r.items(list)
+        for i in 0..std.num.min(all.len(), 256) { if r.number(data, all[i])? is .Some(w) { f.widths.insert(whole(first) + i.to_u32(), w) } }
+    }
+    if f.latin && f.widths.is_empty() { for code in 0..256u32 { f.widths.insert(code, guessed(code)) } }
+    if r.entry(data, id, "ToUnicode")? is .Some(map) { f.learn(r.unpacked(data, map)?) }
+    f
+}
+
+/// What a font of single bytes says its codes are: one of the usual sets of letters, and where it differs.
+priv fn Reader.latin_letters(mut r: Reader, data: [u8], font: pdf.ObjId, mut f: Font) fails { pdf.Error } {
+    let .Some(id) = r.entry(data, font, "Encoding")? else { return }
+    f.mac = r.is_name(data, .Some(id), "MacRomanEncoding")
+    if pdf.arena_get(r.doc.arena, id) is .Name(_) { return }
+    let base = r.entry(data, id, "BaseEncoding")?
+    f.mac = r.is_name(data, base, "MacRomanEncoding")
+    let .Some(list) = r.entry(data, id, "Differences")? else { return }
+    let code: u32 = 0
+    for one in r.items(list) {
+        let at = pdf.resolve_obj(data, mut r.doc, one)?
+        if pdf.arena_get(r.doc.arena, at) is .Name(span) {
+            let glyph = pdf.span_to_str_lossy(data, r.doc.arena.pool(), r.doc.objstm_pool.view_of(), span)
+            f.means.insert(code, if named(glyph) is .Some(c) { character(c) } else { "" })
+            code += 1
+        } else if r.number(data, at)? is .Some(n) { code = whole(n) }
+    }
+}
+
+/// A code, from a number that should be one.
+priv fn whole(n: f64) -> u32 { std.num.clamp(n, 0.0, 65_535.0).to_u32() }
+
+/// `list` is runs of either a code and a list of widths from it on, or two codes and the width of all between.
+priv fn Reader.wide_widths(mut r: Reader, data: [u8], mut f: Font, list: pdf.ObjId) fails { pdf.Error } {
+    let held: Vec<f64> = []
+    for id in r.items(list) {
+        let at = pdf.resolve_obj(data, mut r.doc, id)?
+        if pdf.arena_get(r.doc.arena, at) is .Array { .. } {
+            let from = whole(held.get_cloned(0) ?? 0.0)
+            let widths = r.items(at)
+            for i in 0..std.num.min(widths.len(), 65_536) { if r.number(data, widths[i])? is .Some(w) { f.widths.insert(from + i.to_u32(), w) } }
+            held.clear()
+        } else if r.number(data, at)? is .Some(n) {
+            held.push(n)
+            if held.len() == 3 {
+                for code in whole(held[0])..whole(held[1]) + 1 { f.widths.insert(code, held[2]) }
+                held.clear()
+            }
+        }
+    }
+}
+
+/// How letters are being set.
+priv struct Setting {
+    font: Option<u64> = .None,
+    size: f64 = 0.0,
+    /// Between letters, between words and between lines.
+    letters: f64 = 0.0,
+    words: f64 = 0.0,
+    lines: f64 = 0.0,
+    /// Where the next letter goes, and where its line began.
+    at: Matrix = Matrix {},
+    line: Matrix = Matrix {},
+}
+
+/// Follows the drawing commands in `what`, noting the letters.
+priv fn Reader.draw(mut r: Reader, data: [u8], what: [u8], has: Option<pdf.ObjId>, on: Matrix, deep: u64) fails { pdf.Error } {
+    let page = on
+    let saved: Vec<Matrix> = []
+    let fonts: Vec<Font> = []
+    let named: Map<str, u64> = Map.new()
+    let s = Setting {}
+    let held: Vec<Token> = []
+    let at: u64 = 0
+    while next_token(what, mut at) is .Some(token) {
+        if r.out.len() > r.most { return }
+        let .Op(op) = token else { if held.len() < 10_000 { held.push(token) }; continue }
+        let n: Vec<f64> = []
+        for h in held { if h is .Num(v) { n.push(v) } }
+        if op == "q" { if saved.len() < 1000 { saved.push(page) } }
+        else if op == "Q" { page = saved.pop() ?? page }
+        else if op == "cm" && n.len() == 6 { page = Matrix { a: n[0], b: n[1], c: n[2], d: n[3], e: n[4], f: n[5] }.then(page) }
+        else if op == "BT" { s.at = Matrix {}; s.line = Matrix {} }
+        else if op == "Tm" && n.len() == 6 { s.line = Matrix { a: n[0], b: n[1], c: n[2], d: n[3], e: n[4], f: n[5] }; s.at = s.line }
+        else if (op == "Td" || op == "TD") && n.len() == 2 { if op == "TD" { s.lines = -n[1] }; s.move_line(n[0], n[1]) }
+        else if op == "T*" { s.move_line(0.0, -s.lines) }
+        else if op == "TL" && n.len() == 1 { s.lines = n[0] }
+        else if op == "Tc" && n.len() == 1 { s.letters = n[0] }
+        else if op == "Tw" && n.len() == 1 { s.words = n[0] }
+        else if op == "Tf" && n.len() == 1 && held.get_cloned(0) is .Some(first) && first is .Name(name) {
+            s.size = n[0]
+            if named.lookup(name) is .Some(i) { s.font = .Some(i) }
+            else if r.resource(data, has, "Font", name)? is .Some(id) {
+                fonts.push(r.font(data, id)?)
+                named.insert(name.clone(), fonts.len() - 1)
+                s.font = .Some(fonts.len() - 1)
+            } else { s.font = .None }
+        }
+        else if op == "Tj" || op == "TJ" || op == "'" || op == "\"" {
+            if op == "\"" && n.len() == 2 { s.words = n[0]; s.letters = n[1] }
+            if op == "'" || op == "\"" { s.move_line(0.0, -s.lines) }
+            if s.font is .Some(i) {
+                for h in held {
+                    if h is .Bytes(codes) { r.show(mut s, page, fonts[i], codes) }
+                    else if h is .Num(back) && op == "TJ" { s.move_on(-back / 1000.0 * s.size) }
+                }
+            }
+        }
+        else if op == "Do" && deep < DEEPEST && held.get_cloned(0) is .Some(first) && first is .Name(name) {
+            if r.resource(data, has, "XObject", name)? is .Some(id) {
+                let kind = r.entry(data, id, "Subtype")?
+                if r.is_name(data, kind, "Form") {
+                    let inside = r.unpacked(data, id)?
+                    let own = r.entry(data, id, "Resources")?
+                    let m: Vec<f64> = []
+                    if r.entry(data, id, "Matrix")? is .Some(list) { for i in r.items(list) { m.push(r.number(data, i)? ?? 0.0) } }
+                    let placed = if m.len() == 6 { Matrix { a: m[0], b: m[1], c: m[2], d: m[3], e: m[4], f: m[5] }.then(page) } else { page }
+                    r.draw(data, inside, if own is .Some(_) { own } else { has }, placed, deep + 1)?
+                }
+            }
+        }
+        // A picture's own bytes, which mustn't be read as commands.
+        else if op == "ID" { while at < what.len && !(what[at] == 'E' && at + 1 < what.len && what[at + 1] == 'I' && is_space(what[at - 1]) && (at + 2 >= what.len || is_space(what[at + 2]))) { at += 1 } }
+        held.clear()
+    }
+}
+
+priv fn Reader.resource(mut r: Reader, data: [u8], has: Option<pdf.ObjId>, kind: str, name: str) -> Option<pdf.ObjId> fails { pdf.Error } {
+    let .Some(all) = has else { return .None }
+    let .Some(these) = r.entry(data, all, kind)? else { return .None }
+    r.entry(data, these, name)?
+}
+
+priv fn Setting.move_line(mut s: Setting, x: f64, y: f64) {
+    s.line = Matrix { e: x, f: y }.then(s.line)
+    s.at = s.line
+}
+
+priv fn Setting.move_on(mut s: Setting, x: f64) { s.at = Matrix { e: x }.then(s.at) }
+
+/// Notes letters, after a space, a new line or an empty one if where they are calls for it.
+priv fn Reader.show(mut r: Reader, mut s: Setting, page: Matrix, f: Font, codes: [u8]) {
+    let said: str = ""
+    let start = s.at.then(page)
+    for i in 0..codes.len / f.bytes {
+        let code = code_of(codes[i * f.bytes..(i + 1) * f.bytes])
+        // Letters set this far apart are words.
+        if i > 0 && s.letters > 0.2 * std.f64.abs(s.size) && !said.ends_with(" ") { said.push(" ") }
+        said.push(f.letter(code))
+        s.move_on((f.widths.lookup(code) ?? f.usual) / 1000.0 * s.size + s.letters + (if f.bytes == 1 && code == 32 { s.words } else { 0.0 }))
+    }
+    if said.is_empty() { return }
+    let size = std.num.max(std.f64.sqrt(start.c * start.c + start.d * start.d) * std.f64.abs(s.size), 0.01)
+    let up = start.f - r.y
+    let far = std.f64.abs(up)
+    let last = r.out.ends_with(" ") || r.out.ends_with("\n") || r.out.is_empty()
+    if r.size > 0.0 {
+        let big = std.num.max(size, r.size)
+        // Further off than the next line would be, or a line in other letters, as a heading is.
+        if far > 1.9 * big || far > 0.5 * big && std.num.min(size, r.size) < 0.8 * big { r.out.push("\n\n") }
+        else if far > 0.5 * big { r.out.push("\n") }
+        else if !last && !said.starts_with(" ") && (start.e - r.x > 0.2 * size || start.e < r.x - 2.0 * size) { r.out.push(" ") }
+    }
+    r.out.push(said)
+    // What comes after the last letter is a gap, not part of it.
+    let end = Matrix { e: -s.letters }.then(s.at).then(page)
+    r.x = end.e
+    r.y = end.f
+    r.size = size
+}
