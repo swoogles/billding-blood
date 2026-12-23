@@ -2,6 +2,7 @@
 // lists the requests), and tells it what happened. An app adds only what no other app needs.
 import { start, fail } from './host.js'
 import { EV } from './abi.js'
+import { awake } from './awake.js'
 import { forms } from './form.js'
 import { installed } from './install.js'
 import { listen } from './live.js'
@@ -10,7 +11,7 @@ import { holding, sendPhotos, showPhotos } from './photos.js'
 import { scrolling } from './touch.js'
 
 // Numbered as in kit/page.blood.
-const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16 }
+const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16, now: 17 }
 
 let app, send, own, saved, changes
 
@@ -137,7 +138,8 @@ function say(text) {
 }
 
 // Passes on a link: the phone's share sheet where there is one, else copied, else shown to copy.
-async function share(url, text) {
+async function share(path, text) {
+  const url = new URL(path, location.href).href
   try {
     if (navigator.share) return await navigator.share({ title: document.title, text, url })
   } catch (err) {
@@ -157,7 +159,8 @@ async function share(url, text) {
 // while it's being used and isn't told of changes.
 let used = Date.now()
 for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { used = Date.now() }, true)
-const look = why => { if (document.visibilityState === 'visible' && !fetching && !form.isOpen()) tell(EVENT.look, why) }
+const sayNow = () => app?.event(EVENT.now, new Date().toISOString())
+const look = why => { if (document.visibilityState === 'visible' && !fetching && !form.isOpen()) { sayNow(); tell(EVENT.look, why) } }
 document.addEventListener('visibilitychange', () => { used = Date.now(); look('back') })
 setInterval(() => { if (!live.connected() && Date.now() - used < 5 * 60_000) look('again') }, 15_000)
 
@@ -209,6 +212,13 @@ const ops = {
     say(answer.status === 200 ? 'Photos added' : "The photos weren't added")
     tellJson(EVENT.answer, { key: r.key, ...answer })
   },
+  // Links can be typed by anyone, so only ones to a page are opened.
+  open(r) {
+    const url = URL.canParse(r.path, location.href) ? new URL(r.path, location.href) : null
+    if (url && /^https?:$/.test(url.protocol)) window.open(url, '_blank', 'noopener')
+    else console.error(JSON.stringify({ stage: 'open', detail: r.path.slice(0, 200) }))
+  },
+  awake: r => awake(r.method === 'on'),
   look: r => showPhotos(JSON.parse(r.body)),
   // With no signal, `online` does it.
   soon: () => setTimeout(() => { if (navigator.onLine) tell(EVENT.look, 'back') }, 5_000),
@@ -233,7 +243,7 @@ addEventListener('keydown', e => {
   }
 }, true)
 
-scrolling(document.getElementById('surface'), { scrolled: down => tell(EVENT.scroll, String(down)), cancel: () => send(EV.blur) })
+scrolling(document.getElementById('surface'), { scrolled: down => tell(EVENT.scroll, String(down)), cancel: () => send(EV.blur), swiped: way => tell(EVENT.key, way) })
 
 // Keeps the box above a phone's keyboard.
 visualViewport?.addEventListener('resize', () => { document.body.style.height = `${visualViewport.height}px`; scrollTo(0, 0) })
@@ -264,6 +274,7 @@ export function begin(settings) {
       app.event(EVENT.app, JSON.stringify({ app: own.app, seed: id(), waiting: changes.count() }))
       app.event(EVENT.widths, widths())
       app.event(EVENT.clock, clock())
+      sayNow()
       app.event(EVENT.place, placeInAddress())
       showStatus()
       changes.start()

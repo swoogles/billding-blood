@@ -5,8 +5,8 @@ for a new version, only step 5.
 
 1. **Database.** The Scala apps' own, or a copy of it (a Neon branch) to try things on first. Their
    migrations make the tables; nothing here changes the schema. On the live database this reads and
-   writes the family's real lists and scripts. A login limited to reading and writing `auth.grants`
-   (read only), `lines.scripts` and the `list` tables keeps it out of everything else.
+   writes the family's real lists and recipes. A login limited to reading and writing `auth.grants`
+   (read only), `lines.scripts`, `feasts.recipes` and the `list` and `sayings` tables, and to reading the `school` ones, keeps it out of everything else.
 2. **Sign-in credentials.** At least one of these. Every app shares them, so this is once only:
    - Google (console.cloud.google.com, OAuth client, Web application):
      `https://auth.blood.billdingsoftware.com/callback/google`
@@ -20,7 +20,7 @@ for a new version, only step 5.
 4. **Address.** Every app keeps its subdomain, with `blood` before `billdingsoftware.com`:
    `lines.billdingsoftware.com` is `lines.blood.billdingsoftware.com` here. One wildcard covers them
    all, and the sign-in site at `auth`: `fly certs add "*.blood.billdingsoftware.com"`, then the records it asks for, in Netlify DNS (`*.blood` and `_acme-challenge.blood`). An app two
-   levels down needs a certificate of its own: `fly certs add "list.family.blood.billdingsoftware.com"`.
+   levels down needs a certificate of its own: `fly certs add "list.family.blood.billdingsoftware.com"`, and the same for `feasts.family` and `school.family`.
 5. **Deploy.** `./build.sh`, `./linux.sh`, then `fly deploy --local-only --ha=false`: the image holds files built here.
 
 The server checks its settings at startup and says which one is wrong in its log.

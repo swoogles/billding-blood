@@ -24,3 +24,30 @@ pub fn age(born: std.time.Date, on: std.time.Date) -> str {
     else if m == 0 { "${counted(y, "year")} old" }
     else { "${counted(y, "year")}, ${counted(m, "month")} old" }
 }
+
+/// "Dec 8"
+pub fn month_day(d: std.time.Date) -> str { "${std.time.month_short(d.month)} ${d.day.to_u64()}" }
+
+/// "Tue 8"
+pub fn weekday_day(d: std.time.Date) -> str { "${std.time.weekday_short(std.time.weekday(d))} ${d.day.to_u64()}" }
+
+/// How many days `d` is after `from`.
+pub fn days_after(d: std.time.Date, from: std.time.Date) -> i64 { std.time.days_from_civil(d) - std.time.days_from_civil(from) }
+
+/// The Monday of `d`'s week.
+pub fn monday_of(d: std.time.Date) -> std.time.Date {
+    let n = std.time.days_from_civil(d)
+    std.time.civil_from_days(n - ((n + 3) % 7 + 7) % 7)
+}
+
+/// "Today", "Tomorrow", or "".
+pub fn soon(d: std.time.Date, today: std.time.Date) -> str {
+    let n = days_after(d, today)
+    if n == 0 { "Today" } else if n == 1 { "Tomorrow" } else { "" }
+}
+
+/// "This week", "Next week" or "Week of Jan 4".
+pub fn week_of(d: std.time.Date, today: std.time.Date) -> str {
+    let n = days_after(monday_of(d), monday_of(today))
+    if n == 0 { "This week" } else if n == 7 { "Next week" } else { "Week of ${month_day(monday_of(d))}" }
+}

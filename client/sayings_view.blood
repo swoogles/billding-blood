@@ -168,31 +168,23 @@ priv fn invite_rows(m: Model) -> Vec<kit.Row<Msg>> {
 
 /// Whether there's a family on screen, and which part of it.
 priv fn Model.say_screen(m: Model) -> str {
-    if m.sayings.stage != .Ready || m.sayings.view.families.is_empty() || !m.sayings.place.invite.is_empty() { "" } else { m.sayings.place.screen.clone() }
+    if m.page.stage != .Ready || m.sayings.view.families.is_empty() || !m.sayings.place.invite.is_empty() { "" } else { m.sayings.place.screen.clone() }
 }
 
 pub fn Model.lay_out_sayings(mut m: Model) {
     let screen = m.say_screen()
     m.page.show_bar(if screen == "all" || screen == "theirs" { .Search } else { .Hidden }, "Search the sayings", "Search")
     m.sayings.shown = []
-    let rows: Vec<kit.Row<Msg>> = match m.sayings.stage {
-        .SignedOut => m.page.signed_out_rows("Sayings", if m.sayings.place.invite.is_empty() { "Sign in to see your family's sayings." } else { "You've been sent a link. Sign in to open it, with whatever account you like." }, .Page(.SignIn)),
-        .Failed => m.page.refused_rows("Sayings", .Page(.SignOut)),
-        .Loading => [.Gap, .Note("Loading…")],
-        .Ready => {
-            if !m.sayings.place.invite.is_empty() { invite_rows(m) }
-            else if m.sayings.view.families.is_empty() { welcome_rows(m) }
-            else if screen == "all" { found_rows(mut m, "") }
-            else if screen == "theirs" { let from = m.sayings.place.of.clone(); found_rows(mut m, from) }
-            else if screen == "settings" { settings_rows(m) }
-            else { home_rows(mut m) }
-        },
-    }
+    let why = if m.sayings.place.invite.is_empty() { "Sign in to see your family's sayings." } else { "You've been sent a link. Sign in to open it, with whatever account you like." }
+    let rows: Vec<kit.Row<Msg>> = if m.page.stage != .Ready { m.page.stage_rows("Sayings", why, .Page(.SignIn), .Page(.SignOut)) }
+        else if !m.sayings.place.invite.is_empty() { invite_rows(m) }
+        else if m.sayings.view.families.is_empty() { welcome_rows(m) }
+        else if screen == "all" { found_rows(mut m, "") }
+        else if screen == "theirs" { let from = m.sayings.place.of.clone(); found_rows(mut m, from) }
+        else if screen == "settings" { settings_rows(m) }
+        else { home_rows(mut m) }
     rows.push(.Gap)
-    let heights: Vec<f32> = []
-    for r in rows { heights.push(r.height()) }
-    m.sayings.rows = move rows
-    m.place(heights)
+    m.show_rows(move rows)
 }
 
 pub fn Model.sayings_header_height(m: Model) -> f32 { if m.say_screen().is_empty() { 0.0 } else { kit.HEADER } }
@@ -212,6 +204,6 @@ priv fn sayings_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
 /// Only trouble goes at the bottom.
 priv fn no_band() -> Option<kit.Band<Msg>> { .None }
 
-pub fn Model.sayings_footer_height(m: Model) -> f32 { if m.sayings.stage != .Ready { 0.0 } else { m.page.band_height(no_band()) } }
+pub fn Model.sayings_footer_height(m: Model) -> f32 { if m.page.stage != .Ready { 0.0 } else { m.page.band_height(no_band()) } }
 
-priv fn sayings_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) { if m.sayings.stage == .Ready { m.page.band(mut v, look, no_band()) } }
+priv fn sayings_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) { if m.page.stage == .Ready { m.page.band(mut v, look, no_band()) } }

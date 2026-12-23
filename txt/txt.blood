@@ -86,3 +86,25 @@ pub fn finds(query: str, fields: Vec<str>) -> bool {
     for f in fields { if folded(f).contains(wanted) { return true } }
     false
 }
+
+/// Whether some word in `text` starts with `typed`: "oil" finds "olive oil", not "boil". Give both [[folded]].
+pub fn starts_a_word(text: str, typed: str) -> bool {
+    let from: u64 = 0
+    while from <= text.len() {
+        let at: u64 = text.find_from(typed, from) catch { _ => return false }
+        let inside = false
+        let start = text[0..at].clone()
+        for c in start.chars() { inside = std.text.is_alphanumeric(c) }
+        if !inside { return true }
+        from = at + 1
+        while from < text.len() && !text.is_char_boundary(from) { from += 1 }
+    }
+    false
+}
+
+/// Every line of `text` with something on it, trimmed.
+pub fn lines_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in text.lines() { if !l.trim().is_empty() { out.push(l.trim()) } }
+    out
+}

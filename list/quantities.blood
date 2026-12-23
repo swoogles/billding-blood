@@ -12,9 +12,9 @@ pub struct Part {
 pub fn Part.parse(text: str) -> Part {
     let ws = txt.words_of(text)
     let n: u64 = 0
-    while n < ws.len() && parse_amount(ws[n]) is .Some(_) { n += 1 }
+    while n < ws.len() && cookbook.parse_amount(ws[n]) is .Some(_) { n += 1 }
     Part {
-        amount: parse_amount(std.text.join(ws.slice(0, n), " ")),
+        amount: cookbook.parse_amount(std.text.join(ws.slice(0, n), " ")),
         unit: if n < ws.len() { .Some(std.text.join(ws.slice(n, ws.len()), " ")) } else { .None },
     }
 }
@@ -62,15 +62,15 @@ priv fn measure(unit: str) -> Option<Measure> {
 priv fn away(a: f64, b: f64) -> f64 { std.f64.max(a - b, b - a) }
 
 priv fn Measure.is_clean(m: Measure, n: f64) -> bool {
-    m.cuts.is_empty() || !m.cuts.all(|d: f64| -> bool { away(n * d, rounded(n * d)) >= 0.01 * d })
+    m.cuts.is_empty() || !m.cuts.all(|d: f64| -> bool { away(n * d, cookbook.rounded(n * d)) >= 0.01 * d })
 }
 
 /// `n` moved to the nearest number that reads cleanly.
 priv fn Measure.snap(m: Measure, n: f64) -> f64 {
-    if m.cuts.is_empty() { return rounded(n) }
-    let best = rounded(n * m.cuts[0]) / m.cuts[0]
+    if m.cuts.is_empty() { return cookbook.rounded(n) }
+    let best = cookbook.rounded(n * m.cuts[0]) / m.cuts[0]
     for d in m.cuts {
-        let v = rounded(n * d) / d
+        let v = cookbook.rounded(n * d) / d
         if away(v, n) < away(best, n) { best = v }
     }
     best
@@ -89,7 +89,7 @@ priv fn Measure.fits(m: Measure, n: f64) -> bool { m.is_clean(n) && m.snap(n) >=
 /// A unit's one spelling: "cups" is "cup", "Jars" is "jar".
 pub fn normal_unit(unit: str) -> str {
     let text = txt.squished(std.text.lower(unit))
-    if match_unit(text) is .Some(u) { return u.clone() }
+    if cookbook.match_unit(text) is .Some(u) { return u.clone() }
     if !text.is_empty() && !text.contains(" ") {
         if " pint pints pts ".contains(" $text ") { return "pt" }
         if " quart quarts qts ".contains(" $text ") { return "qt" }
@@ -143,7 +143,7 @@ pub fn total(parts: Vec<Part>) -> str {
 priv fn size_of(unit: str) -> f64 { if measure(unit) is .Some(m) { m.factor } else { 1.0 } }
 
 priv fn show(g: Group, mut out: Vec<str>) {
-    if g.key == "count" { out.push(amount_text(g.sum)); return }
+    if g.key == "count" { out.push(cookbook.amount_text(g.sum)); return }
     let .Some(biggest) = measure(g.largest_unit) else { out.push(unit_text(g.sum, g.unit)); return }
     if g.same_unit { out.push(unit_text(g.sum / size_of(g.unit), g.unit)); return }
     let rungs: Vec<str> = if biggest.volume {
@@ -186,10 +186,10 @@ priv fn mixed(sum: f64, rungs: Vec<str>, mut out: Vec<str>) {
 priv fn unit_text(n: f64, unit: str) -> str {
     let kind = measure(unit)
     let amount = if kind is .Some(m) && m.metric {
-        let tenths: i64 = rounded(n * 10.0).to_i64()
+        let tenths: i64 = cookbook.rounded(n * 10.0).to_i64()
         if tenths % 10 == 0 { "${tenths / 10}" } else { "${tenths / 10}.${tenths % 10}" }
-    } else { amount_text(n) }
-    let name = if is_unit(unit) || kind is .Some(_) { unit_for(unit, n) }
+    } else { cookbook.amount_text(n) }
+    let name = if cookbook.is_unit(unit) || kind is .Some(_) { cookbook.unit_for(unit, n) }
         else if n <= 1.0 { unit.clone() }
         else if unit.ends_with("s") || unit.ends_with("x") || unit.ends_with("ch") || unit.ends_with("sh") { "${unit}es" }
         else { "${unit}s" }

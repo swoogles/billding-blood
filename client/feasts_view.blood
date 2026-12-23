@@ -1,0 +1,181 @@
+/// What's on Family Feasts' screens, made of the parts in kit.
+namespace client
+
+priv fn feast_button(key: str, label: str, msg: FeastMsg, kind: kit.Kind) -> kit.Button<Msg> {
+    kit.Button { key: key.clone(), label: label.clone(), msg: .Feasts(msg), kind }
+}
+
+priv fn feast_press(key: str, label: str, msg: FeastMsg, kind: kit.Kind) -> kit.Row<Msg> { .Press(feast_button(key, label, msg, kind)) }
+
+/// The screen, once there are recipes to show. A recipe that isn't there is "missing".
+pub fn Model.feast_screen(m: Model) -> str {
+    let screen = m.feasts.place.screen
+    if m.page.stage != .Ready { "" } else if (screen == "recipe" || screen == "cook") && m.recipe() is .None { "missing" } else { screen.clone() }
+}
+
+priv fn serves(r: feasts.Recipe) -> str { if r.servings is .Some(n) { "serves $n" } else { "" } }
+
+priv fn all_recipe_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    let tag = m.feasts.place.tag.clone()
+    let typed = m.page.typed.clone()
+    let searching = !typed.trim().is_empty()
+    if tag.is_empty() {
+        rows.push(.Title("Family Feasts"))
+        if !searching {
+            let named = false
+            for i in 0..m.feasts.cooking.len() {
+                let .Some(r) = m.feasts.view.find(m.feasts.cooking[i].recipe) else { continue }
+                if !named { rows.push(.Heading("Cooking now")) }
+                named = true
+                rows.push(kit.pick(r.title, .Feasts(.Resume(i))))
+            }
+            if named { rows.push(.Heading("Recipes")) }
+            rows.push(.Line { text: "", buttons: [feast_button("new", "Add a recipe", .NewRecipe, .Primary), feast_button("tags", "Tags", .Tags, .Plain)] })
+        }
+    }
+    let found = m.feasts.view.search(tag, typed)
+    if searching || found.is_empty() { rows.push(.Note(if searching { "${found.len()} found" } else { "No recipes yet." })) }
+    for r in found {
+        let on = if r.groceries > 0 { "on Groceries" } else { "" }
+        rows.push(.Pick {
+            label: r.title.clone(), after: "", detail: txt.dotted([txt.counted(r.ingredients.len(), "ingredient"), serves(r), on]),
+            chosen: false, msg: .Feasts(.Open(m.feasts.shown.len())), beside: .None,
+        })
+        m.feasts.shown.push(r.id.clone())
+    }
+    if tag.is_empty() && !searching {
+        rows.push(.Gap)
+        rows.push(m.page.account_row(.Page(.SignOut)))
+    }
+    rows
+}
+
+priv fn tag_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    let tags = m.feasts.view.tags()
+    if tags.is_empty() { rows.push(.Note("No recipe has a tag yet.")) }
+    for i in 0..tags.len() {
+        let (name, count) = tags[i].clone()
+        rows.push(.Pick { label: name.clone(), after: "  ($count)", detail: "", chosen: false, msg: .Feasts(.Tag(i)), beside: .None })
+    }
+    rows
+}
+
+/// The recipe's ingredients, to read or to pick from, and where it stands with Groceries.
+priv fn ingredient_rows(m: Model, r: feasts.Recipe, mut rows: Vec<kit.Row<Msg>>) {
+    rows.push(.Heading("Ingredients"))
+    if m.feasts.choosing {
+        let all = r.buyable()
+        for i in 0..all.len() { rows.push(m.page.check_row(all[i].text(), "", m.feasts.chosen.contains(all[i].id), .Feasts(.Tick(i)), .None)) }
+        rows.push(.Gap)
+        let n = m.feasts.chosen.len()
+        rows.push(.Line { text: if n == 0 { "Pick what to buy" } else { "" }, buttons: if n == 0 { [feast_button("cancel", "Cancel", .NeverMind, .Plain)] }
+            else { [feast_button("add", "Add $n to Groceries", .AddThem, .Primary), feast_button("cancel", "Cancel", .NeverMind, .Plain)] } })
+        return
+    }
+    for i in r.ingredients { rows.push(m.page.text_row(i.text(), false)) }
+    if r.groceries > 0 {
+        rows.push(.Line { text: "On Groceries · ${txt.counted(r.groceries, "item")}", buttons: [feast_button("change", "Change", .Choose, .Plain), feast_button("lists", "Open", .Lists, .Plain)] })
+    } else if !r.buyable().is_empty() { rows.push(feast_press("groceries", "Add to Groceries", .Choose, .Plain)) }
+}
+
+priv fn recipe_rows(m: Model, r: feasts.Recipe) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.text_row(r.title, true)]
+    let about = txt.dotted([serves(r), std.text.join(r.tags, ", ")])
+    if !about.is_empty() { for n in m.page.note_rows<Msg>(about) { rows.push(n.clone()) } }
+    if r.sourceUrl is .Some(_) { rows.push(feast_press("source", "Where it's from", .Source, .Quiet)) }
+    ingredient_rows(m, r, mut rows)
+    if !r.steps.is_empty() { rows.push(.Heading("Steps")) }
+    for i in 0..r.steps.len() { rows.push(m.page.text_row("${i + 1}. ${r.steps[i].text}", false)) }
+    if r.notes is .Some(n) {
+        rows.push(.Heading("Notes"))
+        rows.push(m.page.text_row(n, false))
+    }
+    rows.push(.Gap)
+    if !r.createdBy.is_empty() {
+        let edited = if r.updatedBy.is_empty() || r.updatedBy == r.createdBy { "" } else { ", last edited by ${r.updatedBy}" }
+        for n in m.page.note_rows<Msg>("Added by ${r.createdBy}$edited") { rows.push(n.clone()) }
+    }
+    rows
+}
+
+/// One thing at a time, big enough to read from the stove.
+priv fn cook_rows(m: Model, r: feasts.Recipe) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    let at = m.cook_at()
+    if at == 0 || at > r.steps.len() {
+        rows.push(.Heading("Get these out"))
+        for i in r.ingredients { rows.push(m.page.text_row(i.text(), true)) }
+    } else {
+        let step = r.steps[at - 1]
+        rows.push(m.page.text_row(step.text, true))
+        let used = r.ingredients.filter(|i: cookbook.Ingredient| -> bool { step.uses.contains(i.id) })
+        if !used.is_empty() { rows.push(.Heading("For this step")) }
+        for i in used { rows.push(m.page.text_row(i.text(), true)) }
+        if at == r.steps.len() {
+            rows.push(.Gap)
+            rows.push(.Note("That's the last step."))
+        }
+    }
+    rows
+}
+
+pub fn Model.lay_out_feasts(mut m: Model) {
+    let screen = m.feast_screen()
+    m.page.show_bar(if m.page.stage == .Ready && screen.is_empty() { .Search } else { .Hidden }, "Search the recipes", "Search titles and ingredients")
+    m.page.stay_awake(screen == "cook")
+    m.feasts.shown = []
+    let rows: Vec<kit.Row<Msg>> = if m.page.stage != .Ready { m.page.stage_rows("Family Feasts", "Sign in to see the family's recipes.", .Page(.SignIn), .Page(.SignOut)) }
+        else if screen == "tags" { tag_rows(m) }
+        else if screen == "missing" { [.Gap, .Note("That recipe isn't here any more.")] }
+        else if m.recipe() is .Some(r) && screen == "recipe" { recipe_rows(m, r) }
+        else if m.recipe() is .Some(r) && screen == "cook" { cook_rows(m, r) }
+        else { all_recipe_rows(mut m) }
+    rows.push(.Gap)
+    m.show_rows(move rows)
+}
+
+/// What can be done with the recipe on screen.
+priv fn recipe_actions(m: Model) -> Vec<kit.Button<Msg>> {
+    if m.feast_screen() != "recipe" { return [] }
+    let out: Vec<kit.Button<Msg>> = []
+    if m.recipe() is .Some(r) && !r.steps.is_empty() { out.push(feast_button("cook", "Cook", .Cook, .Primary)) }
+    out.push(feast_button("edit", "Edit", .Edit, .Plain))
+    out
+}
+
+pub fn Model.feasts_header_height(m: Model) -> f32 {
+    if m.feast_screen().is_empty() && (m.page.stage != .Ready || m.feasts.place.tag.is_empty()) { 0.0 } else { kit.HEADER + m.page.choices_height(recipe_actions(m).len()) }
+}
+
+priv fn feasts_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    if m.feasts_header_height() == 0.0 { return }
+    let screen = m.feast_screen()
+    let title = if screen == "tags" { "Tags" } else if screen == "cook" && m.recipe() is .Some(r) { r.title.clone() } else if screen.is_empty() { m.feasts.place.tag.clone() } else { "" }
+    let back = if screen == "cook" { feast_button("back", "Recipe", .Leave, .Plain) } else { feast_button("back", "Recipes", .Home, .Plain) }
+    let other: Option<kit.Button<Msg>> = if screen == "recipe" { .Some(feast_button("share", "Share", .Share, .Plain)) } else { .None }
+    m.page.header(mut v, look, back, title, other)
+    m.page.choices(mut v, look, recipe_actions(m))
+}
+
+/// Only trouble goes at the bottom, over the bar for stepping through a recipe.
+priv fn feasts_band() -> Option<kit.Band<Msg>> { .None }
+
+pub fn Model.feasts_footer_height(m: Model) -> f32 {
+    if m.page.stage != .Ready { return 0.0 }
+    m.page.band_height(feasts_band()) + if m.feast_screen() == "cook" { kit.STEPS } else { 0.0 }
+}
+
+priv fn feasts_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    if m.page.stage != .Ready { return }
+    m.page.band(mut v, look, feasts_band())
+    if m.feast_screen() != "cook" { return }
+    let .Some(r) = m.recipe() else { return }
+    let at = m.cook_at()
+    let count = if at == 0 { "Ingredients" } else { "$at of ${r.steps.len()}" }
+    let before: Vec<kit.Button<Msg>> = [feast_button("previous", "Back", if at == 0 { .Leave } else { .Back }, .Plain)]
+    let after: Vec<kit.Button<Msg>> = [if at >= r.steps.len() { feast_button("done", "Done", .Done, .Primary) } else { feast_button("next", "Next", .Next, .Primary) }]
+    let room = m.page.column()
+    v.row("steps", ui.Box { w: kit.px(room), h: kit.px(kit.STEPS), gap: kit.STEP_GAP, align: .Center }) { mut v => m.page.steps(mut v, look, before, count, after, 110.0, room) }
+}

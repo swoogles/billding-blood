@@ -20,3 +20,15 @@ test "a search ignores case and accents; a blank one finds everything" {
     assert finds(" CREME b", ["x", "Crème brûlée"]) && !finds("brulee creme", ["Crème brûlée"]) && finds(" ", ["x"])
     assert counted(1, "photo") == "1 photo" && counted(0, "photo") == "0 photos"
 }
+
+test "a word is found by how it starts" {
+    assert starts_a_word("olive oil", "oil") && starts_a_word("oil-free", "oil") && !starts_a_word("boiled", "oil")
+    assert starts_a_word("boil oil", "oil") && !starts_a_word("éoil", "oil")
+}
+
+test "days said by how near they are" {
+    let today = on("2026-12-08")
+    assert soon(on("2026-12-09"), today) == "Tomorrow" && soon(on("2026-12-10"), today) == ""
+    assert week_of(on("2026-12-07"), today) == "This week" && week_of(on("2026-12-18"), today) == "Next week" && week_of(on("2027-01-06"), today) == "Week of Jan 4"
+    assert weekday_day(today) == "Tue 8" && month_day(monday_of(on("2026-12-13"))) == "Dec 7"
+}

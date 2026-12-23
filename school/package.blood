@@ -1,0 +1,6 @@
+/// School: the lunch menu, and what the server and browser send each other.
+Package {
+    name: "school"
+    deps: [Dep { name: "txt" }]
+    caps: []
+}

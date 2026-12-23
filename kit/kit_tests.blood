@@ -52,8 +52,8 @@ test "choices go two to a row on a phone" {
 
 test "rows are as tall as what's in them" {
     let p = page_of(400.0)
-    let short: Row<u64> = p.check_row("Eggs", "", false, 1, Button { key: "e", label: "Edit", msg: 2 })
-    let long: Row<u64> = p.check_row("Eggs from the farm stand past the second bridge, if it's open", "2 dozen", false, 1, Button { key: "e", label: "Edit", msg: 2 })
+    let short: Row<u64> = p.check_row("Eggs", "", false, 1, .Some(Button { key: "e", label: "Edit", msg: 2 }))
+    let long: Row<u64> = p.check_row("Eggs from the farm stand past the second bridge, if it's open", "2 dozen", false, 1, .Some(Button { key: "e", label: "Edit", msg: 2 }))
     assert short.height() == TAP && long.height() > TAP + SMALL_LINE
 }
 
@@ -102,4 +102,31 @@ test "a screen's words are read out once, with a wrapped note as one paragraph" 
     p.place([14.0], 0.0)
     p.read_out(words)
     assert p.outbox.len() == 1
+}
+
+test "text keeps its lines, and big text takes more room" {
+    let p = page_of(400.0)
+    let small: Row<u64> = p.text_row("One\n\nTwo", false)
+    let big: Row<u64> = p.text_row("One\n\nTwo", true)
+    assert small.height() == 3.0 * TEXT_LINE + 8.0 && big.height() > small.height()
+}
+
+test "today is by the reader's clock" {
+    let p = page_of(400.0)
+    let _ = p.hear(16, "[{\"from\":0,\"offset\":-25200}]")
+    let _ = p.hear(17, "2026-12-23T03:00:00.123Z")
+    assert txt.month_day(p.today()) == "Dec 22"
+}
+
+test "an app with one view says why it has nothing, and keeps what it has" {
+    let p = page_of(400.0)
+    p.look_again("/api/view")
+    assert p.viewed(Answer { key: p.sync.looking.clone(), status: 0, body: "" }, "Not here yet.") is .None
+    assert p.stage == .Failed && p.trouble == "Not here yet."
+    p.look_again("/api/view")
+    assert p.viewed(Answer { key: p.sync.looking.clone(), status: 200, body: "x" }, "") == .Some("x") && p.trouble.is_empty()
+    p.stage = .Ready
+    p.look_again("/api/view")
+    assert p.viewed(Answer { key: p.sync.looking.clone(), status: 0, body: "" }, "Not here yet.") is .None
+    assert p.stage == .Ready && p.trouble.is_empty()
 }

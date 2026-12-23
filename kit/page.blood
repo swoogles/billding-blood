@@ -12,6 +12,7 @@ priv const WIDEST: f32 = 720.0
 /// - keep and recall: something kept on the device by `key`
 /// - form (show the [[Form]] in `body`), bar (the box for adding things, or for searching), typed (put `body` in that box)
 /// - share (a link in `path`, with `body` saying what it is), open (`path`, in a tab of its own)
+/// - awake (keep the screen on when `method` is "on")
 /// - listen (hear about changes at `path`), news (say `body` for a few seconds), soon (say to look again shortly)
 /// - anything else, which the app's own script in web/apps carries out
 @derive(std.Json)
@@ -122,6 +123,10 @@ pub enum Event {
 @derive(Copy)
 pub enum Act { SignIn, SignOut }
 
+/// Where an app is whose screens all come from one thing it looks at: see stage.blood.
+@derive(Copy, Eq, Show)
+pub enum Stage { Loading, SignedOut, Failed, Ready }
+
 /// What the box under the screen is for, if it's there.
 @derive(Copy, Eq, Show)
 pub enum Bar { Hidden, Add, Search }
@@ -150,6 +155,11 @@ pub struct Page {
     pub turns: Vec<Turn> = [],
     pub seed: str = "",
     pub made: u64 = 0,
+    /// The time when the page last said it, as 2026-12-22T17:30:00Z.
+    pub now: str = "",
+    /// Whether the screen is being kept on.
+    pub awake: bool = false,
+    pub stage: Stage = Stage.Loading,
     pub sync: Sync = Sync {},
     pub outbox: Vec<str> = [],
     pub list: ui.VList = ui.VList.from(0, 0, [], [], 1.0, 0.0),
@@ -204,6 +214,9 @@ pub fn Page.local(p: Page, iso: str) -> Option<std.time.DateTime> {
     .Some(std.time.at_offset(t, offset))
 }
 
+/// Today, where the reader is.
+pub fn Page.today(p: Page) -> std.time.Date { if p.local(p.now) is .Some(at) { at.date } else { std.time.civil_from_days(0) } }
+
 /// Whether `id` was made on this page.
 pub fn Page.made_here(p: Page, id: str) -> bool { id.starts_with("${p.seed}-") }
 
@@ -229,6 +242,16 @@ pub fn Page.confirm(mut p: Page, id: str, title: str, about: str, yes: str) {
 
 /// Passes on a link: the phone's share sheet where there is one, else copied.
 pub fn Page.share(mut p: Page, link: str, what: str) { p.ask(Request { op: "share", path: link.clone(), body: what.clone() }) }
+
+/// Opens a page, here or on another site, in a tab of its own.
+pub fn Page.open(mut p: Page, link: str) { p.ask(Request { op: "open", path: link.clone() }) }
+
+/// Keeps the screen on, or lets it turn off again.
+pub fn Page.stay_awake(mut p: Page, on: bool) {
+    if p.awake == on { return }
+    p.awake = on
+    p.ask(Request { op: "awake", method: if on { "on" } else { "off" } })
+}
 
 /// Sends photos a form had to `path`, whose last answer comes back as `key`. The server answers a POST
 /// there with a Ticket for one, and a PUT to `path`/<id> once it's kept.
@@ -355,6 +378,9 @@ pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
     else if kind == 16 {
         p.turns = std.json.decode<Vec<Turn>>(text) catch { _ => return .Bad }
         .Resized
+    } else if kind == 17 {
+        p.now = text.clone()
+        .Nothing
     }
     else { .Own { kind, text: text.clone() } }
 }

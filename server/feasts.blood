@@ -1,0 +1,78 @@
+/// Family Feasts, at feasts.family.<domain>: the family's recipes, in the same `feasts` table the Scala
+/// app uses. Every answer is the whole view, which a page keeps for when there's no signal. Not here yet,
+/// from the Scala app: reading a recipe from a link or photo, deleting one, and taking one off Groceries.
+namespace billding
+
+const RECIPES: u32 = 400
+const RECIPE_SAVE: u32 = 401
+const RECIPE_GROCERIES: u32 = 402
+
+pub fn feasts_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    b.add(.Get, "/api/recipes", RECIPES)?
+    b.add(.Put, "/api/recipes/{id}", RECIPE_SAVE)?
+    b.add(.Post, "/api/recipes/{id}/groceries", RECIPE_GROCERIES)?
+}
+
+pub fn answer_feasts(config: Config, req: http.Request, route: u32, me: str) -> http.Response
+    needs { Db, Live, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    let id = req.param(0) ?? ""
+    if route == RECIPE_SAVE {
+        check_id(id, "recipe")?
+        let r = sent<feasts.Recipe>(req)?
+        if r.problem() is .Some(why) { fail asks(why) }
+        save_recipe(id, r, me)?
+    } else if route == RECIPE_GROCERIES {
+        let wanted = sent<feasts.AddGroceries>(req)?.ingredients
+        let .Some(r) = feasts.View { recipes: all_recipes()? }.find(id) else { fail no_such("recipe") }
+        let chosen = r.buyable().filter(|i: cookbook.Ingredient| -> bool { wanted.contains(i.id) })
+        if chosen.is_empty() { fail asks("Pick at least one ingredient.") }
+        add_recipe(id, r.title, chosen, me)?
+        Live.look("list", GROCERIES)
+    }
+    http.Response.json(200, feasts.View { recipes: all_recipes()?, lists: app_url(config, "list") })
+}
+
+/// Every recipe, newest first.
+priv fn all_recipes() -> Vec<feasts.Recipe> needs { Db, std.sys.Stdio } fails { DbFailed } {
+    let on = recipes_on_groceries()?
+    let out: Vec<feasts.Recipe> = []
+    let found = Db.query("feasts-all", """
+        SELECT id, title, servings, ingredients, steps, notes, source_url, to_json(tags), created_by, updated_by
+        FROM feasts.recipes ORDER BY created_at DESC, id
+        """, [])?
+    for row in found.rows {
+        let id = text_at(row, 0)
+        out.push(feasts.Recipe {
+            title: text_at(row, 1), servings: if row[2] is .Some(_) { .Some(number_at(row, 2)) } else { .None },
+            ingredients: feasts.groceries_first(parts_of<cookbook.Ingredient>(id, text_at(row, 3))), steps: parts_of<feasts.Step>(id, text_at(row, 4)),
+            notes: opt_at(row, 5), sourceUrl: opt_at(row, 6), tags: words_at(row, 7),
+            createdBy: txt.first_name(text_at(row, 8)), updatedBy: txt.first_name(text_at(row, 9)), groceries: on.lookup(id) ?? 0, id,
+        })
+    }
+    out
+}
+
+/// The ingredients or steps in a recipe's JSON. One that can't be read is a fault to hear about, not a reason to show no recipes.
+priv fn parts_of<T: std.Json>(recipe: str, json: str) -> Vec<T> needs { std.sys.Stdio } {
+    std.json.decode<Vec<T>>(json) catch {
+        e => {
+            log("error", "feasts-read", "a recipe's ingredients or steps can't be read ($e)", recipe)
+            []
+        },
+    }
+}
+
+/// Saves a recipe whose id a page made, so sending it twice makes one.
+priv fn save_recipe(id: str, r: feasts.Recipe, by: str) needs { Db } fails { DbFailed } {
+    let servings: Option<str> = if r.servings is .Some(n) && n > 0 && n < 1000 { .Some("$n") } else { .None }
+    let _ = Db.query("feasts-save", """
+        INSERT INTO feasts.recipes (id, title, servings, ingredients, steps, notes, source_url, tags, created_by, updated_by)
+        VALUES ($$1, $$2, $$3::text::int, $$4::text::jsonb, $$5::text::jsonb, $$6, $$7, $$8::text::text[], $$9, $$9)
+        ON CONFLICT (id) DO UPDATE SET title = excluded.title, servings = excluded.servings, ingredients = excluded.ingredients, steps = excluded.steps,
+          notes = excluded.notes, source_url = excluded.source_url, tags = excluded.tags, updated_by = excluded.updated_by, updated_at = now()
+        """, [
+        t(id), t(txt.squished(r.title)), maybe(servings), t(std.json.encode(r.ingredients)), t(std.json.encode(r.steps)),
+        maybe(r.notes), maybe(r.sourceUrl), text_array(r.tags), t(by),
+    ])?
+}

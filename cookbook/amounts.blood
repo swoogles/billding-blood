@@ -1,0 +1,126 @@
+/// Units and amounts, the way a cookbook writes them. Lists and Feasts read them the same way, and
+/// must give exactly the answers the Scala apps' `Cookbook.scala` does.
+namespace cookbook
+
+priv const UNITS: str = " tsp tbsp cup oz lb g kg ml l clove can package bunch sprig pinch slice stick head stalk "
+
+pub fn is_unit(u: str) -> bool { u == "fl oz" || (!u.is_empty() && !u.contains(" ") && UNITS.contains(" $u ")) }
+
+/// Words people type that mean a unit: each unit, then its other spellings.
+priv fn aliases() -> Vec<(str, str)> { [
+    ("tsp", " teaspoon teaspoons tsps "), ("tbsp", " tablespoon tablespoons tbsps tbs "), ("cup", " cups c "),
+    ("oz", " ounce ounces ozs "), ("fl oz", " floz "), ("lb", " pound pounds lbs "), ("g", " gram grams "),
+    ("kg", " kilogram kilograms "), ("ml", " milliliter milliliters millilitre "), ("l", " liter liters litre litres "),
+    ("clove", " cloves "), ("can", " cans "), ("package", " packages pkg "), ("bunch", " bunches "), ("sprig", " sprigs "),
+    ("pinch", " pinches "), ("slice", " slices "), ("stick", " sticks "), ("head", " heads "), ("stalk", " stalks "),
+] }
+
+pub fn match_unit(word: str) -> Option<str> {
+    let w = std.text.lower(word)
+    if w.ends_with(".") { w = w[0..w.len() - 1].clone() }
+    if is_unit(w) { return .Some(w) }
+    if w == "fluid ounce" || w == "fluid ounces" { return .Some("fl oz") }
+    if w.is_empty() || w.contains(" ") { return .None }
+    for (unit, others) in aliases() { if others.contains(" $w ") { return .Some(unit.clone()) } }
+    .None
+}
+
+/// "cups" for 2 cups. Abbreviations stay as they are.
+pub fn unit_for(unit: str, amount: f64) -> str {
+    if amount <= 1.0 { return unit.clone() }
+    if unit == "bunch" || unit == "pinch" { return "${unit}es" }
+    if " lb cup clove can package sprig slice stick head stalk ".contains(" $unit ") { "${unit}s" } else { unit.clone() }
+}
+
+/// Fractions as one character, in the order they're tried.
+priv fn glyphs() -> Vec<(f64, u32)> { [
+    (1.0 / 2.0, 0xBD), (1.0 / 3.0, 0x2153), (2.0 / 3.0, 0x2154), (1.0 / 4.0, 0xBC), (3.0 / 4.0, 0xBE),
+    (1.0 / 5.0, 0x2155), (2.0 / 5.0, 0x2156), (3.0 / 5.0, 0x2157), (4.0 / 5.0, 0x2158),
+    (1.0 / 6.0, 0x2159), (5.0 / 6.0, 0x215A), (1.0 / 8.0, 0x215B), (3.0 / 8.0, 0x215C), (5.0 / 8.0, 0x215D), (7.0 / 8.0, 0x215E),
+] }
+
+priv fn is_glyph(c: u32) -> bool { c == 0xBD || c == 0xBC || c == 0xBE || (c >= 0x2153 && c <= 0x215E) }
+
+priv fn digits(s: str) -> Option<f64> {
+    if s.is_empty() || s.len() > 300 { return .None }
+    let n: f64 = 0.0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < 48 || b > 57 { return .None }
+        n = n * 10.0 + (b - 48).to_f64()
+    }
+    .Some(n)
+}
+
+/// "3", "1.5", ".5", "1/2" or "1 1/2".
+priv fn plain_number(s: str) -> Option<f64> {
+    let sides = s.split("/")
+    if sides.len() == 2 {
+        let before = txt.words_of(sides[0])
+        let .Some(under) = digits(sides[1].trim()) else { return .None }
+        if before.is_empty() || before.len() > 2 { return .None }
+        let .Some(over) = digits(before[before.len() - 1]) else { return .None }
+        let whole: Option<f64> = if before.len() == 2 { digits(before[0]) } else { .Some(0.0) }
+        let .Some(w) = whole else { return .None }
+        return .Some(w + over / under)
+    }
+    let halves = s.split(".")
+    if halves.len() == 1 { return digits(s) }
+    if halves.len() != 2 || digits(halves[1]) is .None || (!halves[0].is_empty() && digits(halves[0]) is .None) { return .None }
+    let n: f64 = std.num.parse_f64("0$s") ?? 0.0
+    .Some(n)
+}
+
+/// "1 1/2", "1.5", "1½", "½" and "3" are amounts.
+pub fn parse_amount(input: str) -> Option<f64> {
+    let rest: str = ""
+    let total: f64 = 0.0
+    let seen: str = ""
+    for c in input.chars() {
+        if !is_glyph(c) { std.text.push_scalar(mut rest, c); continue }
+        rest.push(" ")
+        let one = std.text.from_scalar(c)
+        if seen.contains(one) { continue }
+        seen.push(one)
+        for (value, glyph) in glyphs() { if glyph == c { total += value } }
+    }
+    let left = rest.trim()
+    if left.is_empty() {
+        if seen.is_empty() { return .None }
+    } else {
+        let .Some(n) = plain_number(left) else { return .None }
+        total += n
+    }
+    if !(total > 0.0) || !std.f64.is_finite(total) { return .None }
+    .Some(rounded(total * 1000.0) / 1000.0)
+}
+
+/// To the nearest whole number, halves up.
+pub fn rounded(x: f64) -> f64 { std.f64.floor(x + 0.5) }
+
+pub fn whole_text(x: f64) -> str { "${x.to_i64()}" }
+
+/// 1.5 reads as 1½, 0.333 as ⅓, 3 as 3.
+pub fn amount_text(a: f64) -> str {
+    let whole = std.f64.floor(a)
+    let fraction = a - whole
+    if fraction < 0.01 { return whole_text(whole) }
+    for (value, glyph) in glyphs() {
+        if std.f64.max(fraction - value, value - fraction) < 0.01 {
+            let g = std.text.from_scalar(glyph)
+            return if whole > 0.0 { "${whole_text(whole)}$g" } else { g }
+        }
+    }
+    let cents: i64 = rounded(a * 100.0).to_i64()
+    let part = cents % 100
+    if part == 0 { "${cents / 100}" }
+    else if part % 10 == 0 { "${cents / 100}.${part / 10}" }
+    else if part < 10 { "${cents / 100}.0$part" }
+    else { "${cents / 100}.$part" }
+}
+
+/// Whether `w` could be part of an amount: "1", "1/2", "½".
+pub fn is_amount_word(w: str) -> bool {
+    for c in w.chars() { if !(is_glyph(c) || c == 46 || c == 47 || (c >= 48 && c <= 57)) { return false } }
+    true
+}

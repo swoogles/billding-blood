@@ -1,7 +1,8 @@
 // Scrolling goes straight to the module's list, whole points at a time: `scrolled(points)`.
 // Blood's page host has no touch scrolling. Once a finger moves, `cancel` the press it began and
-// scroll instead, carrying on a little after it lifts.
-export function scrolling(surface, { scrolled, cancel }) {
+// scroll instead, carrying on a little after it lifts. A quick move sideways is `swiped('SwipeLeft')` or
+// 'SwipeRight', once it lifts.
+export function scrolling(surface, { scrolled, cancel, swiped }) {
   let owed = 0
   function scroll(down) {
     owed += down
@@ -18,14 +19,17 @@ export function scrolling(surface, { scrolled, cancel }) {
   let finger = null, glide = 0
   surface.addEventListener('pointerdown', e => {
     cancelAnimationFrame(glide)
-    finger = e.pointerType === 'touch' && e.isPrimary ? { y: e.clientY, at: e.timeStamp, speed: 0, moving: false } : null
+    finger = e.pointerType === 'touch' && e.isPrimary ? { x: e.clientX, y: e.clientY, at: e.timeStamp, speed: 0, moving: false } : null
   }, true)
   surface.addEventListener('pointermove', e => {
     if (!finger || !e.isPrimary) return
     const dy = e.clientY - finger.y
-    if (!finger.moving && Math.abs(dy) < 8) return
+    const dx = e.clientX - finger.x
+    if (!finger.moving && Math.max(Math.abs(dy), Math.abs(dx)) < 8) return
     e.stopPropagation()
+    if (!finger.moving && Math.abs(dx) > 1.5 * Math.abs(dy)) finger.sideways = true
     if (!finger.moving) { finger.moving = true; cancel() }
+    if (finger.sideways) return
     finger.speed = dy / Math.max(1, e.timeStamp - finger.at)
     finger.y = e.clientY
     finger.at = e.timeStamp
@@ -33,6 +37,12 @@ export function scrolling(surface, { scrolled, cancel }) {
   }, true)
   surface.addEventListener('pointerup', e => {
     if (!finger?.moving) { finger = null; return }
+    if (finger.sideways) {
+      const dx = e.clientX - finger.x
+      finger = null
+      if (Math.abs(dx) > 50) swiped(dx < 0 ? 'SwipeLeft' : 'SwipeRight')
+      return
+    }
     let speed = e.timeStamp - finger.at < 60 ? finger.speed : 0, last = performance.now()
     finger = null
     const step = now => {

@@ -26,7 +26,9 @@ pub enum Row<Msg> {
     /// below, and `beside` is something else to do with it.
     Pick { label: str, after: str, detail: str, chosen: bool, msg: Msg, beside: Option<Button<Msg>> },
     /// Something to check off. Make it with [[Page.check_row]], which fits the text.
-    Check { name: Vec<str>, detail: Vec<str>, checked: bool, msg: Msg, beside: Button<Msg> },
+    Check { name: Vec<str>, detail: Vec<str>, checked: bool, msg: Msg, beside: Option<Button<Msg>> },
+    /// Something to read, `big` when it's to be read from across a room. Make it with [[Page.text_row]].
+    Text { lines: Vec<str>, big: bool },
     /// Something to read, in a box of its own. Make it with [[Page.card_row]], which fits the text.
     Card { head: Vec<str>, text: Vec<str>, foot: str, buttons: Vec<Button<Msg>> },
     /// Something said, with things to do about it.
@@ -44,6 +46,7 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
             let below = (name.len() - 1).to_f32() * TEXT_LINE + detail.len().to_f32() * SMALL_LINE
             if below > 0.0 { below + 50.0 } else { TAP }
         },
+        .Text { lines, big } => lines.len().to_f32() * (if big { BIG_LINE } else { TEXT_LINE }) + 8.0,
         .Pick { detail, .. } => if detail.is_empty() { 52.0 } else { 70.0 },
         .Card { head, text, .. } => card_inside(head.len(), text.len()) + 2.0 * CARD_PAD + 12.0,
     }
@@ -57,15 +60,12 @@ priv fn card_inside(head: u64, text: u64) -> f32 { head.to_f32() * LABEL_LINE + 
 /// Something to read: a line about it, the text as it was written, and small print beside what else to do with it.
 pub fn Page.card_row<Msg>(p: Page, head: str, text: str, foot: str, move buttons: Vec<Button<Msg>>) -> Row<Msg> {
     let room = p.column() - 2.0 * CARD_PAD
-    let lines: Vec<str> = []
-    if !text.trim().is_empty() {
-        for part in text.trim().lines() {
-            let fits = p.widths.wrapped(part, TEXT_SIZE, room)
-            if fits.is_empty() { lines.push("") }
-            for l in fits { lines.push(l.clone()) }
-        }
-    }
-    .Card { head: p.widths.wrapped(head, LABEL_SIZE, room), text: lines, foot: foot.clone(), buttons: move buttons }
+    .Card { head: p.widths.wrapped(head, LABEL_SIZE, room), text: p.widths.as_written(text, TEXT_SIZE, room), foot: foot.clone(), buttons: move buttons }
+}
+
+/// Text to read, as it was written.
+pub fn Page.text_row<Msg>(p: Page, text: str, big: bool) -> Row<Msg> {
+    .Text { lines: p.widths.as_written(text, if big { BIG_SIZE } else { TEXT_SIZE }, p.column()), big }
 }
 
 /// A row to pick, with nothing else to it.
@@ -74,8 +74,8 @@ pub fn pick<Msg>(label: str, move msg: Msg) -> Row<Msg> {
 }
 
 /// Something to check off: its name and what's below it, however long, and what else to do with it.
-pub fn Page.check_row<Msg>(p: Page, name: str, detail: str, checked: bool, move msg: Msg, move beside: Button<Msg>) -> Row<Msg> {
-    let room = p.column() - p.button_width(beside.label) - 44.0
+pub fn Page.check_row<Msg>(p: Page, name: str, detail: str, checked: bool, move msg: Msg, move beside: Option<Button<Msg>>) -> Row<Msg> {
+    let room = p.column() - p.beside_width(beside) - 44.0
     let lines = p.widths.wrapped(name, TEXT_SIZE, room)
     if lines.is_empty() { lines.push("") }
     .Check { name: lines, detail: p.widths.wrapped(detail, SMALL_SIZE, room), checked, msg: move msg, beside: move beside }
@@ -127,6 +127,8 @@ pub fn Page.button<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, b:
     v.button_box(b.key, p.widths.fitted(b.label, LABEL_SIZE, true, w - 26.0), px(w), px(h), look.of(b.kind), b.msg.clone())
 }
 
+priv fn Page.beside_width<Msg>(p: Page, beside: Option<Button<Msg>>) -> f32 { if beside is .Some(b) { p.button_width(b.label) } else { 0.0 } }
+
 /// How much room `buttons` take beside something, with the gaps between.
 priv fn Page.taken<Msg>(p: Page, buttons: Vec<Button<Msg>>) -> f32 {
     let sum: f32 = 0.0
@@ -156,15 +158,21 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
             }
         },
         .Check { name, detail, checked, msg, beside } => {
-            let side = p.button_width(beside.label)
+            let side = p.beside_width(beside)
             v.col("check", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 v.row("first", ui.Box { w: .Fill, h: px(TAP), align: .Center }) { mut v =>
                     v.button_box("open", "${if checked { "✓" } else { "○" }}  ${name[0]}", px(room - side), px(TAP), if checked { look.done } else { look.item }, msg.clone())
                     v.describe_switch(checked)
-                    p.button(mut v, look, beside, side, TAP)
+                    if beside is .Some(b) { p.button(mut v, look, b, side, TAP) }
                 }
                 for i in 1..name.len() { p.under(mut v, "name-$i", 32.0, name[i], TEXT_LINE, if checked { look.soft } else { look.body }) }
                 for i in 0..detail.len() { p.under(mut v, "detail-$i", 32.0, detail[i], SMALL_LINE, look.small) }
+            }
+        },
+        .Text { lines, big } => {
+            let tall: f32 = if big { BIG_LINE } else { TEXT_LINE }
+            v.col("text", ui.Box { w: px(room), h: .Fill }) { mut v =>
+                for i in 0..lines.len() { v.text_box("$i", lines[i], px(room), px(tall), if big { look.big } else { look.body }) }
             }
         },
         .Card { head, text, foot, buttons } => {
@@ -245,6 +253,19 @@ pub fn Page.choices<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, b
         }
     }
 }
+
+pub const STEPS: f32 = 57.0
+
+/// What goes in a bar for stepping through something, `w` wide: how far along it is, between buttons that are each `each` wide.
+pub fn Page.steps<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, before: Vec<Button<Msg>>, count: str, after: Vec<Button<Msg>>, each: f32, w: f32) {
+    for i in 0..before.len() { p.button(mut v, look, before[i], each, TAP) }
+    let buttons = (before.len() + after.len()).to_f32()
+    v.text_box("count", count, px(w - buttons * (each + STEP_GAP)), px(TAP), look.count)
+    for i in 0..after.len() { p.button(mut v, look, after[i], each, TAP) }
+}
+
+/// The gap between what's in that bar.
+pub const STEP_GAP: f32 = 6.0
 
 /// As many of `buttons` as fit on one row, each as wide as its label.
 pub fn Page.offers<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, buttons: Vec<Button<Msg>>) {

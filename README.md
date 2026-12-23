@@ -1,15 +1,17 @@
 # billding-blood
 
-An experiment: billding-software's "Learn your lines", Lists and Sayings, rewritten in [Blood](https://github.com/anomalyco/blood)
+An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts and School, rewritten in [Blood](https://github.com/anomalyco/blood)
 0.0.19, server and browser, to compare with the Scala version. It runs on Fly as `billding-blood`, beside it and on the same database:
-https://lines.blood.billdingsoftware.com, https://list.family.blood.billdingsoftware.com and https://sayings.blood.billdingsoftware.com.
+https://lines.blood.billdingsoftware.com, https://list.family.blood.billdingsoftware.com, https://sayings.blood.billdingsoftware.com,
+https://feasts.family.blood.billdingsoftware.com and https://school.family.blood.billdingsoftware.com.
 
 Shared by every app:
 
 - `kit/`: what every browser app is made of. `theme.blood` (letters, and the only place colors are written), `parts.blood` (the components),
   `page.blood` (forms, the box for adding things, the address, the device, who is signed in), `sync.blood` (changes
-  waiting to be sent), `text.blood` (wrapping and fitting), `words.blood` (what a screen says, for screen readers)
-- `txt/`: text helpers for the server and the browser
+  waiting to be sent), `stage.blood` (loading, signed out or failed, for an app with one view), `text.blood` (wrapping and fitting), `words.blood` (what a screen says, for screen readers)
+- `txt/`: text and date helpers for the server and the browser
+- `cookbook/`: units, amounts and ingredient lines, for Lists and Feasts
 - `web/`: the page around every app (`page.html`, `page.css`, `page.js` and the scripts it uses), and Blood's browser host
   (`web/vendor`). `tools/site.mjs` makes each app's page, manifest and service worker from the same templates.
 - `server/`: `host` and `apps` (which app a hostname is), `access` and sign-in, `requests` (checking and refusing), `live`, `db`, `log`
@@ -17,9 +19,9 @@ Shared by every app:
 
 One app's own:
 
-- `lines/`, `list/`, `sayings/`: its rules, used by the server and the browser
-- `client/<app>.blood` and `<app>_view.blood`: what it knows, and what's on its screens
-- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`: its routes and tables
+- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`: its rules, used by the server and the browser
+- `client/<app>.blood` and `<app>_view.blood`: what it knows, and what's on its screens (School is small enough for one file)
+- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`: its routes and tables
 - `web/apps/<app>/`: its name, icons, and anything only its page does
 
 ## Shared first
@@ -27,7 +29,7 @@ One app's own:
 A fix or an improvement should reach every app at once, so:
 
 - An app says what is on a screen (`kit.Row`, `kit.Button`, `kit.Band`, `kit.Form`); `kit` decides how it looks and fits.
-  An app sets no colors, sizes or styles for anything `kit` has. Lists and Sayings draw nothing themselves. Lines draws only its script and its step buttons.
+  An app sets no colors, sizes or styles for anything `kit` has. Lines draws its script itself; no other app draws anything.
 - Something a second app would want goes in `kit`, `txt`, `web/` or a shared server file the first time it's written.
 - If a component doesn't fit, give the component what's missing. Don't make a copy in the app.
 - Nothing in `kit`, `txt` or `web/*.js` names an app.
@@ -47,7 +49,8 @@ Sign-in, access, offline, installing, screen readers, live updates, forms, notic
     ./build.sh
     DATABASE_URL="postgres://$USER@127.0.0.1:5432/billding_blood?sslmode=disable" AUTH_DEV_LOGIN=true ./out/billding
 
-Then open http://lines.localhost:8090, http://list.family.localhost:8090 or http://sayings.localhost:8090 and sign in as any email. Lists is
+Then open http://lines.localhost:8090, http://list.family.localhost:8090, http://sayings.localhost:8090,
+http://feasts.family.localhost:8090 or http://school.family.localhost:8090 and sign in as any email. The `family` ones are
 for people with a grant: set `AUTH_ADMIN_EMAILS` to the email you'll type. Signing in happens at auth.localhost:8090,
 for every app, as in the Scala version. `blood test` runs the tests, and `e2e/all.sh` tries every app in a browser. Run
 `blood check` too: `blood test` skips drawing code that no test reaches.
@@ -83,7 +86,8 @@ play works, and your own scripts that were opened there; adding and deleting scr
 `list/local.blood`, kept on the device by `web/outbox.js`, and sent in order when there's a connection, even
 if the page was closed meanwhile. A strip at the top says how many are waiting. A change the server refuses is
 dropped and said, and the list loads again. In Sayings, everything reads offline, and writing one down or deleting one
-waits the same way; families, kids, invites and sharing need a connection.
+waits the same way; families, kids, invites and sharing need a connection. In Feasts, everything works offline, and saving a
+recipe or adding one to Groceries waits the same way. School's lunches read offline, but not the PDFs.
 
 - Lists that were never opened on the device can't be shown, only their names.
 - Ids are made on the page, so sending a change twice is harmless. A piece added offline may join an item someone
@@ -112,12 +116,15 @@ in its environment.
 - `AUTH_GOOGLE_CLIENT_ID` and `_SECRET`, `AUTH_GITHUB_CLIENT_ID` and `_SECRET`: at least one pair
 - `AUTH_ADMIN_EMAILS`: people who may use every app, with commas between. Everyone else needs a row in
   `auth.grants`, which the Scala apps' admin page manages.
+- `SCHOOL_MENU_PAGE`: the school's own page of menus, for School to link to when the next one is missing. Optional.
 - `AUTH_DEV_LOGIN=true`: sign in by typing an email. It works only on localhost, needs no key or
   provider, and makes the server answer only this machine.
 
 ## Not done
 
-- In Lists: taking a recipe's items off, the "someone's shopping" notification, adding from Siri,
+- In Feasts: reading a recipe from a link or photo, deleting a recipe, taking one's items off Groceries, and choosing which ingredients a step uses.
+- In School: reading a new month's menu, which the Scala app does; it shows here once it has.
+- In Lists: the "someone's shopping" notification, adding from Siri,
   and where stores are.
 - In Sayings: a saying that is only a photo can be read here but not written. Photos aren't kept on the device, and ones
   chosen with no signal are sent only if the page stays open.

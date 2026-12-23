@@ -1,0 +1,45 @@
+/// For an app whose screens all come from one thing the server sends: loading it, showing what was
+/// kept of it, and what to say when it can't be had.
+namespace kit
+
+/// Looks at the server again, unless there's no one signed in to look for.
+pub fn Page.look_again(mut p: Page, path: str) {
+    if p.stage == .SignedOut { return }
+    let shown = p.stage == .Ready
+    p.look(path, shown)
+}
+
+/// The server says no one is signed in.
+pub fn Page.signed_out(mut p: Page) {
+    p.stage = .SignedOut
+    p.look_away()
+}
+
+/// Takes a look's answer: what it brought to draw, if anything. `missing` is what to say when there's
+/// no connection and nothing on this device.
+pub fn Page.viewed(mut p: Page, a: Answer, missing: str) -> Option<str> {
+    let shown = p.stage == .Ready
+    match p.looked(a, shown) {
+        .TooSoon => {},
+        .Now(body) => {
+            if !shown { p.trouble = "" }
+            return .Some(body.clone())
+        },
+        .Gone(why) | .Failed(why) => {
+            if !shown {
+                p.stage = .Failed
+                p.trouble = if why.is_empty() { missing.clone() } else { why.clone() }
+            }
+        },
+    }
+    .None
+}
+
+/// The whole screen until there's something to show. `why` is what signing in is for.
+pub fn Page.stage_rows<Msg: std.Clone>(p: Page, title: str, why: str, move sign_in: Msg, move sign_out: Msg) -> Vec<Row<Msg>> {
+    match p.stage {
+        .SignedOut => p.signed_out_rows(title, why, move sign_in),
+        .Failed => p.refused_rows(title, move sign_out),
+        .Loading | .Ready => [.Gap, .Note("Loading…")],
+    }
+}

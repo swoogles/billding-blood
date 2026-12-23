@@ -1,0 +1,271 @@
+/// The Family Feasts app: what it knows, and what happens to it. What it looks like is in feasts_view.blood.
+namespace client
+
+@derive(Copy)
+pub enum FeastMsg {
+    Home,
+    Tags,
+    /// These are by place in the list on screen.
+    Tag(u64),
+    Open(u64),
+    Resume(u64),
+    NewRecipe,
+    Edit,
+    Share,
+    Source,
+    /// Picking what to buy, and putting it on Groceries.
+    Choose,
+    Tick(u64),
+    AddThem,
+    NeverMind,
+    Lists,
+    Cook,
+    Back,
+    Next,
+    Leave,
+    Done,
+}
+
+/// `screen` is "" for all the recipes, or tags, recipe or cook (of `recipe`).
+@derive(std.Json, Eq)
+pub struct FeastPlace {
+    pub screen: str = "",
+    pub recipe: str = "",
+    pub tag: str = "",
+}
+
+/// A dish being cooked, and how far along: 0 is getting the ingredients out, then its steps from 1.
+@derive(std.Json)
+pub struct Cooking {
+    pub recipe: str,
+    pub at: u64 = 0,
+}
+
+pub struct Feasts {
+    pub place: FeastPlace = FeastPlace {},
+    pub view: feasts.View = feasts.View {},
+    /// The recipes on screen that can be opened, in order.
+    pub shown: Vec<str> = [],
+    /// Whether what to buy is being picked, and the ingredients that are.
+    pub choosing: bool = false,
+    pub chosen: Vec<str> = [],
+    /// What's being cooked, latest first. Kept on this device.
+    pub cooking: Vec<Cooking> = [],
+    /// The recipe whose form is open, "" for a new one, and what was typed in it.
+    pub editing: str = "",
+    pub typed: Vec<str> = [],
+}
+
+/// The recipe on screen.
+pub fn Model.recipe(m: Model) -> Option<feasts.Recipe> { m.feasts.view.find(m.feasts.place.recipe) }
+
+/// Goes to a screen. `push` adds a step for the back button.
+priv fn Model.feast_go(mut m: Model, push: bool, move place: FeastPlace) {
+    m.page.trouble = ""
+    m.feasts.choosing = false
+    let body = std.json.encode(place)
+    m.feasts.place = move place
+    m.page.put_in_address(push, body)
+    m.lay_out_feasts()
+    m.page.scroll_to_top()
+}
+
+priv fn Model.take_recipes(mut m: Model, body: str) {
+    if m.page.is_ahead() && m.page.stage == .Ready { m.page.sync.stale = true; return }
+    let .Some(v) = (try std.json.decode<feasts.View>(body)).ok() else { m.page.trouble = NONSENSE; return }
+    m.feasts.view = v.clone()
+    m.page.stage = .Ready
+    m.keep_recipes()
+}
+
+priv fn Model.keep_recipes(mut m: Model) {
+    let body = std.json.encode(m.feasts.view)
+    m.page.keep("recipes", body)
+}
+
+priv fn Model.keep_cooking(mut m: Model) {
+    let body = std.json.encode(m.feasts.cooking)
+    m.page.keep("cooking", body)
+}
+
+/// How far along the dish on screen is.
+pub fn Model.cook_at(m: Model) -> u64 {
+    for c in m.feasts.cooking { if c.recipe == m.feasts.place.recipe { return c.at } }
+    0
+}
+
+/// Puts the dish on screen first among what's being cooked, at `at`.
+priv fn Model.cook_to(mut m: Model, at: u64) {
+    let id = m.feasts.place.recipe.clone()
+    let all: Vec<Cooking> = [Cooking { recipe: id.clone(), at }]
+    for c in m.feasts.cooking { if c.recipe != id { all.push(Cooking { recipe: c.recipe.clone(), at: c.at }) } }
+    m.feasts.cooking = all
+    m.keep_cooking()
+    m.lay_out_feasts()
+    m.page.scroll_to_top()
+}
+
+/// What the page says, for Family Feasts.
+pub fn feasts_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(text) => {
+            let place = std.json.decode<FeastPlace>(text) catch { _ => return false }
+            // A link to a recipe names only the recipe.
+            if !place.recipe.is_empty() && place.screen.is_empty() { place.screen = "recipe" }
+            m.page.trouble = ""
+            m.feasts.choosing = false
+            m.feasts.place = move place
+            if m.page.stage == .Loading {
+                for key in ["cooking", "recipes"] { m.page.recall(key) }
+                m.page.ask_who()
+            }
+            m.lay_out_feasts()
+            m.page.scroll_to_top()
+            return true
+        },
+        .Answered(a) => m.feasts_answered(a),
+        .Remembered(a) => {
+            if a.key == "recipes" {
+                if a.is_good() && m.page.stage == .Loading { m.take_recipes(a.body) }
+                m.page.look_again("/api/recipes")
+            } else if a.key == "cooking" && a.is_good() { m.feasts.cooking = std.json.decode<Vec<Cooking>>(a.body) ?? [] }
+        },
+        .Filled(f) => m.recipe_filled(f),
+        .Typed(_) => {},
+        .Look { back } => { if back { m.page.look_again("/api/recipes") } },
+        .Key(key) => {
+            if m.feast_screen() != "cook" { return true }
+            if key == "ArrowRight" || key == "SwipeLeft" { update_feasts(mut m, .Next) }
+            else if key == "ArrowLeft" || key == "SwipeRight" { update_feasts(mut m, .Back) }
+            return true
+        },
+        .Added(_) | .NewsOver | .Changed => return true,
+        _ => return false,
+    }
+    m.lay_out_feasts()
+    true
+}
+
+priv fn Model.feasts_answered(mut m: Model, a: kit.Answer) {
+    if m.page.is_old_look(a) { return }
+    if a.status == 401 { m.page.signed_out(); return }
+    if a.is_look() {
+        if m.page.viewed(a, "No connection, and the recipes aren't on this device yet.") is .Some(body) { m.take_recipes(body) }
+    } else {
+        m.page.written(a)
+        if a.is_good() { m.take_recipes(a.body) }
+    }
+    if m.page.is_due() { m.page.look_again("/api/recipes") }
+}
+
+priv fn Model.show_recipe_form(mut m: Model, about: str) {
+    let v = m.feasts.typed.clone()
+    m.page.show_form(kit.Form {
+        id: "recipe", title: if m.feasts.editing.is_empty() { "New recipe" } else { "Edit recipe" }, ok: "Save", about: about.clone(),
+        fields: [
+            kit.Field { label: "Title", value: v[0].clone() },
+            kit.Field { label: "Serves", kind: "number", value: v[1].clone() },
+            kit.Field { label: "Ingredients, one to a line", kind: "long", value: v[2].clone(), hint: "1 1/2 cups flour, sifted" },
+            kit.Field { label: "Steps, with a blank line between", kind: "long", value: v[3].clone() },
+            kit.Field { label: "Notes", kind: "note", value: v[4].clone() },
+            kit.Field { label: "Tags, with commas between", value: v[5].clone(), hint: "dinner, soup" },
+            kit.Field { label: "Link to where it's from", value: v[6].clone() },
+        ],
+    })
+}
+
+/// Saves what was typed in the form, or shows it again and says what's wrong.
+priv fn Model.recipe_filled(mut m: Model, f: kit.Filled) {
+    if f.id != "recipe" || f.values.len() < 7 { return }
+    m.feasts.typed = f.values.clone()
+    let seed = m.page.new_id()
+    let was = m.feasts.view.find(m.feasts.editing) ?? feasts.Recipe { id: seed.clone(), title: "", createdBy: txt.first_name(m.page.who) }
+    let servings: Option<u64> = (try std.num.parse_u64(f.values[1].trim())).ok()
+    if servings == .Some(0) { servings = .None }
+    let ingredients = feasts.read_ingredients(f.values[2], was.ingredients, seed)
+    let r = feasts.Recipe {
+        title: txt.squished(f.values[0]), servings, ingredients: feasts.groceries_first(ingredients),
+        steps: feasts.read_steps(f.values[3], was.steps, seed), notes: feasts.some_text(f.values[4]), tags: feasts.read_tags(f.values[5]),
+        sourceUrl: feasts.some_text(f.values[6]), updatedBy: txt.first_name(m.page.who), ..was
+    }
+    if r.problem() is .Some(why) { m.show_recipe_form(why); return }
+    m.feasts.view.put_here(r)
+    m.keep_recipes()
+    let path = "/api/recipes/${r.id}"
+    m.page.write("recipe", "PUT", path, std.json.encode(r), "")
+    if m.feasts.editing.is_empty() { m.feast_go(true, FeastPlace { screen: "recipe", recipe: r.id.clone() }) }
+}
+
+pub fn update_feasts(mut m: Model, msg: FeastMsg) {
+    let here = m.feasts.place.recipe.clone()
+    match msg {
+        .Home => { m.feast_go(true, FeastPlace {}); return },
+        .Tags => { m.feast_go(true, FeastPlace { screen: "tags" }); return },
+        .Tag(i) => {
+            let tags = m.feasts.view.tags()
+            if i < tags.len() { let (name, _) = tags[i].clone(); m.feast_go(true, FeastPlace { tag: name.clone() }) }
+            return
+        },
+        .Open(i) => {
+            if i < m.feasts.shown.len() { let id = m.feasts.shown[i].clone(); m.feast_go(true, FeastPlace { screen: "recipe", recipe: id }) }
+            return
+        },
+        .Resume(i) => {
+            if i < m.feasts.cooking.len() { let id = m.feasts.cooking[i].recipe.clone(); m.feast_go(true, FeastPlace { screen: "cook", recipe: id }) }
+            return
+        },
+        .Leave => { m.feast_go(true, FeastPlace { screen: "recipe", recipe: here }); return },
+        .Lists => { let to = m.feasts.view.lists.clone(); if !to.is_empty() { m.page.open(to) }; return },
+        _ => {},
+    }
+    if msg is .NewRecipe {
+        m.feasts.editing = ""
+        m.feasts.typed = ["", "", "", "", "", "", ""]
+        m.show_recipe_form("")
+        return
+    }
+    let .Some(r) = m.recipe() else { return }
+    match msg {
+        .Edit => {
+            m.feasts.editing = r.id.clone()
+            m.feasts.typed = [
+                r.title.clone(), if r.servings is .Some(n) { "$n" } else { "" }, feasts.ingredients_text(r.ingredients), feasts.steps_text(r.steps),
+                (r.notes ?? "").clone(), std.text.join(r.tags, ", "), (r.sourceUrl ?? "").clone(),
+            ]
+            m.show_recipe_form("")
+        },
+        .Share => m.page.share("/recipes/${r.id}", r.title),
+        .Source => { if r.sourceUrl is .Some(link) { m.page.open(link) } },
+        .Choose => { m.feasts.choosing = true; m.feasts.chosen = r.usual() },
+        .NeverMind => m.feasts.choosing = false,
+        .Tick(i) => {
+            let all = r.buyable()
+            if i >= all.len() { return }
+            let id = all[i].id.clone()
+            if m.feasts.chosen.contains(id) { m.feasts.chosen = m.feasts.chosen.filter(|x: str| -> bool { x != id }) } else { m.feasts.chosen.push(id) }
+        },
+        .AddThem => {
+            if m.feasts.chosen.is_empty() { return }
+            m.feasts.choosing = false
+            let body = std.json.encode(feasts.AddGroceries { ingredients: m.feasts.chosen.clone() })
+            m.feasts.view.put_here(feasts.Recipe { groceries: m.feasts.chosen.len(), ..r })
+            m.keep_recipes()
+            let path = "/api/recipes/$here/groceries"
+            m.page.write("groceries", "POST", path, body, "")
+        },
+        .Cook => {
+            m.feast_go(true, FeastPlace { screen: "cook", recipe: here })
+            let at = m.cook_at()
+            m.cook_to(at)
+        },
+        .Back => { let at = m.cook_at(); if at > 0 { m.cook_to(at - 1) } },
+        .Next => { let at = m.cook_at(); if at < r.steps.len() { m.cook_to(at + 1) } },
+        .Done => {
+            m.feasts.cooking = m.feasts.cooking.filter(|c: Cooking| -> bool { c.recipe != here })
+            m.keep_cooking()
+            m.feast_go(true, FeastPlace { screen: "recipe", recipe: here })
+        },
+        _ => {},
+    }
+    m.lay_out_feasts()
+}

@@ -34,6 +34,7 @@ pub fn Row.add_to<Msg>(r: Row<Msg>, mut out: Vec<Words>) {
         .Heading(t) => add_words(mut out, "heading", t),
         .Note(t) => add_words(mut out, "note", t),
         .Trouble(t) => add_words(mut out, "trouble", t),
+        .Text { lines, .. } => add_words(mut out, "text", std.text.join(lines, " ")),
         .Pick { label, detail, .. } => if !detail.is_empty() { add_words(mut out, "text", "$label: $detail") },
         .Check { name, detail, .. } => {
             if name.len() > 1 || !detail.is_empty() { add_words(mut out, "text", txt.dotted([std.text.join(name, " "), std.text.join(detail, " ")])) }

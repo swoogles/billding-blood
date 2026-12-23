@@ -61,6 +61,18 @@ pub fn Widths.wrapped(widths: Widths, text: str, size: f32, room: f32) -> Vec<st
     out
 }
 
+/// The same, keeping the line breaks someone wrote.
+pub fn Widths.as_written(widths: Widths, text: str, size: f32, room: f32) -> Vec<str> {
+    let out: Vec<str> = []
+    if text.trim().is_empty() { return out }
+    for part in text.trim().lines() {
+        let fits = widths.wrapped(part, size, room)
+        if fits.is_empty() { out.push("") }
+        for l in fits { out.push(l.clone()) }
+    }
+    out
+}
+
 /// `label`, cut with an ellipsis to fit `room`.
 pub fn Widths.fitted(widths: Widths, label: str, size: f32, bold: bool, room: f32) -> str {
     if widths.of(label, size, bold) <= room { return label.clone() }

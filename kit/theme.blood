@@ -16,6 +16,9 @@ pub const TEXT_SIZE: f32 = 17.0
 pub const LABEL_SIZE: f32 = 15.0
 pub const HEAD_SIZE: f32 = 19.0
 pub const SMALL_SIZE: f32 = 14.0
+/// Text to read from across a room, as while cooking.
+pub const BIG_SIZE: f32 = 23.0
+pub const BIG_LINE: f32 = 33.0
 pub const TEXT_LINE: f32 = 24.0
 pub const LABEL_LINE: f32 = 22.0
 pub const SMALL_LINE: f32 = 20.0
@@ -56,6 +59,7 @@ pub struct Looks {
     pub title: ui.StyleId,
     pub head: ui.StyleId,
     pub body: ui.StyleId,
+    pub big: ui.StyleId,
     pub soft: ui.StyleId,
     pub notice: ui.StyleId,
     pub trouble: ui.StyleId,
@@ -87,6 +91,7 @@ pub fn looks<Msg>(mut v: ui.View<Msg>) -> Looks {
         title: v.style(text_style(30.0, ui.FACE_BOLD, INK)),
         head: v.style(text_style(HEAD_SIZE, ui.FACE_SEMIBOLD, INK)),
         body: v.style(text_style(TEXT_SIZE, ui.FACE_REGULAR, INK)),
+        big: v.style(text_style(BIG_SIZE, ui.FACE_REGULAR, INK)),
         soft: v.style(text_style(TEXT_SIZE, ui.FACE_REGULAR, SOFT)),
         notice: v.style(text_style(LABEL_SIZE, ui.FACE_REGULAR, INK)),
         trouble: v.style(text_style(LABEL_SIZE, ui.FACE_REGULAR, RED)),

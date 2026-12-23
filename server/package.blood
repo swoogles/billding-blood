@@ -7,6 +7,9 @@ Package {
         Dep { name: "lines" }
         Dep { name: "list" }
         Dep { name: "sayings" }
+        Dep { name: "cookbook" }
+        Dep { name: "feasts" }
+        Dep { name: "school" }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "pg", source: .Blood, caps: [.Clock, .Fs, .Net, .Random] }
     ]

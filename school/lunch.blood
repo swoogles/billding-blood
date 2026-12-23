@@ -1,0 +1,93 @@
+/// Lunches by day, the same JSON as the Scala app's, and how they read as a list.
+namespace school
+
+/// One weekday on a menu. `date` is as 2026-12-08. A day with no school has no items.
+@derive(std.Json)
+pub struct Day {
+    pub date: str,
+    pub noSchool: bool = false,
+    pub items: Vec<str> = [],
+    pub vegetarian: bool = false,
+    pub allergens: Vec<str> = [],
+    pub note: Option<str> = .None,
+}
+
+/// A month's menu that's been read. `month` is as 2026-12.
+@derive(std.Json)
+pub struct Menu {
+    pub month: str,
+    pub sourceUrl: str = "",
+    pub dailyNote: Option<str> = .None,
+    pub readAt: str = "",
+}
+
+/// Days from yesterday on, the months they're from, and the school's own page of menus.
+@derive(std.Json)
+pub struct Lunch {
+    pub days: Vec<Day> = [],
+    pub menus: Vec<Menu> = [],
+    pub menuPage: str = "",
+}
+
+/// A line of the list. `soon` is "Today", "Tomorrow" or "".
+pub enum Entry {
+    Week(str),
+    Lunch { day: Day, label: str, soon: str },
+    /// Days with no school, one after another with nothing but weekends between.
+    Off { text: str, note: str },
+}
+
+pub fn date_of(s: str) -> Option<std.time.Date> { (try std.time.parse_date(s)).ok() }
+
+/// From `today` on: a heading for each week, its lunches, and each stretch without school.
+pub fn Lunch.entries(l: Lunch, today: std.time.Date) -> Vec<Entry> {
+    let out: Vec<Entry> = []
+    let last_week: str = ""
+    let i: u64 = 0
+    while i < l.days.len() {
+        let d = l.days[i]
+        i += 1
+        let .Some(date) = date_of(d.date) else { continue }
+        if txt.days_after(date, today) < 0 { continue }
+        if !d.noSchool {
+            let week = txt.week_of(date, today)
+            if week != last_week { out.push(.Week(week.clone())); last_week = week }
+            out.push(.Lunch { day: d.clone(), label: txt.weekday_day(date), soon: txt.soon(date, today) })
+            continue
+        }
+        let end = date
+        let note: str = (d.note ?? "").clone()
+        while i < l.days.len() && l.days[i].noSchool {
+            let .Some(next) = date_of(l.days[i].date) else { break }
+            if txt.days_after(next, end) > 3 { break }
+            end = next
+            if note.is_empty() { note = (l.days[i].note ?? "").clone() }
+            i += 1
+        }
+        let text = if txt.days_after(end, date) == 0 { "${std.time.weekday_short(std.time.weekday(date))}, ${txt.month_day(date)}: no school" }
+            else { "${txt.month_day(date)} – ${txt.month_day(end)}: no school" }
+        out.push(.Off { text, note })
+    }
+    out
+}
+
+/// The name of a month such as 2026-12.
+pub fn month_name(month: str) -> str { if date_of("$month-01") is .Some(d) { std.time.month_long(d.month) } else { month.clone() } }
+
+/// The month whose menu should be found now, when a week or less is left.
+pub fn Lunch.missing(l: Lunch, today: std.time.Date) -> Option<str> {
+    for d in l.days { if date_of(d.date) is .Some(at) && txt.days_after(at, today) > 7 { return .None } }
+    let next = today
+    if !l.menus.is_empty() && date_of("${l.menus[l.menus.len() - 1].month}-01") is .Some(last) { next = std.time.add_months(last, 1) }
+    .Some(std.time.month_long(next.month))
+}
+
+/// What the menu now showing says is served every day.
+pub fn Lunch.daily_note(l: Lunch, today: std.time.Date) -> str {
+    for d in l.days {
+        if !(date_of(d.date) is .Some(at)) || txt.days_after(at, today) < 0 { continue }
+        for m in l.menus { if d.date.starts_with(m.month) { return (m.dailyNote ?? "").clone() } }
+        break
+    }
+    if l.menus.is_empty() { "" } else { l.menus[l.menus.len() - 1].dailyNote.clone() ?? "" }
+}

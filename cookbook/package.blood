@@ -1,0 +1,6 @@
+/// Cookbook: units, amounts and ingredient lines, for recipes and for shopping lists.
+Package {
+    name: "cookbook"
+    deps: [Dep { name: "txt" }]
+    caps: []
+}

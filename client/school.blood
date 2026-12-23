@@ -1,0 +1,117 @@
+/// The School app: the lunch menu, what's known of it and what's on screen, made of the parts in kit.
+namespace client
+
+@derive(Copy)
+pub enum SchoolMsg {
+    /// Shows or hides what's in a lunch, by place among the days.
+    Day(u64),
+    MenuPage,
+    Menu(u64),
+}
+
+pub struct School {
+    pub lunch: school.Lunch = school.Lunch {},
+    /// The days on screen, and the date of the one whose allergens are showing.
+    pub shown: Vec<str> = [],
+    pub open: str = "",
+}
+
+priv fn Model.take_lunch(mut m: Model, body: str) {
+    let .Some(l) = (try std.json.decode<school.Lunch>(body)).ok() else { m.page.trouble = NONSENSE; return }
+    m.school.lunch = l.clone()
+    m.page.stage = .Ready
+}
+
+/// What the page says, for School.
+pub fn school_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(_) => { if m.page.stage == .Loading { m.page.recall("lunch"); m.page.ask_who() } },
+        .Remembered(a) => {
+            if a.key == "lunch" {
+                if a.is_good() && m.page.stage == .Loading { m.take_lunch(a.body) }
+                m.page.look_again("/api/lunch")
+            }
+        },
+        .Answered(a) => {
+            if m.page.is_old_look(a) { return true }
+            if a.status == 401 { m.page.signed_out() }
+            else if a.is_look() && m.page.viewed(a, "No connection, and the menu isn't on this device yet.") is .Some(body) {
+                m.take_lunch(body)
+                m.page.keep("lunch", body)
+            }
+            if m.page.is_due() { m.page.look_again("/api/lunch") }
+        },
+        .Look { back } => { if back { m.page.look_again("/api/lunch") } },
+        .Key(_) | .Typed(_) | .Added(_) | .Filled(_) | .NewsOver | .Changed => return true,
+        _ => return false,
+    }
+    m.lay_out_school()
+    true
+}
+
+pub fn update_school(mut m: Model, msg: SchoolMsg) {
+    match msg {
+        .Day(i) => {
+            if i >= m.school.shown.len() { return }
+            m.school.open = if m.school.open == m.school.shown[i] { "" } else { m.school.shown[i].clone() }
+        },
+        .MenuPage => { let link = m.school.lunch.menuPage.clone(); m.page.open(link) },
+        .Menu(i) => { if i < m.school.lunch.menus.len() { let month = m.school.lunch.menus[i].month.clone(); m.page.open("/menus/$month/pdf") } },
+    }
+    m.lay_out_school()
+}
+
+priv fn school_button(key: str, label: str, msg: SchoolMsg, kind: kit.Kind) -> kit.Button<Msg> {
+    kit.Button { key: key.clone(), label: label.clone(), msg: .School(msg), kind }
+}
+
+/// One day's lunch, with its allergens when asked for.
+priv fn day_row(m: Model, i: u64, d: school.Day, label: str, soon: str) -> kit.Row<Msg> {
+    let open = m.school.open == d.date
+    let text = std.text.join(d.items, "\n")
+    if open { text = "$text\n\nAllergens: ${std.text.join(d.allergens, ", ")}" }
+    let foot = txt.dotted([if d.vegetarian { "Vegetarian" } else { "" }, (d.note ?? "").clone()])
+    let buttons: Vec<kit.Button<Msg>> = if d.allergens.is_empty() { [] } else { [school_button("allergens", if open { "Hide" } else { "Allergens" }, .Day(i), .Quiet)] }
+    m.page.card_row(txt.dotted([label.clone(), soon.clone()]), text, foot, buttons)
+}
+
+priv fn lunch_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
+    let today = m.page.today()
+    let l = m.school.lunch.clone()
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("School lunch")]
+    if l.missing(today) is .Some(month) {
+        for r in m.page.note_rows<Msg>("$month's menu isn't in yet.") { rows.push(r.clone()) }
+        if !l.menuPage.is_empty() { rows.push(.Press(school_button("menu-page", "Open the menu page", .MenuPage, .Plain))) }
+    }
+    let daily = l.daily_note(today)
+    if !daily.is_empty() { for r in m.page.note_rows<Msg>(daily) { rows.push(r.clone()) } }
+    for e in l.entries(today) {
+        match e {
+            .Week(name) => rows.push(.Heading(name.clone())),
+            .Lunch { day, label, soon } => {
+                rows.push(day_row(m, m.school.shown.len(), day, label, soon))
+                m.school.shown.push(day.date.clone())
+            },
+            .Off { text, note } => { for r in m.page.note_rows<Msg>(txt.dotted([text.clone(), note.clone()])) { rows.push(r.clone()) }; rows.push(.Gap) },
+        }
+    }
+    if !l.menus.is_empty() { rows.push(.Heading("The school's own menus")) }
+    for i in 0..l.menus.len() { rows.push(kit.pick("${school.month_name(l.menus[i].month)} (PDF)", .School(.Menu(i)))) }
+    rows.push(.Gap)
+    rows.push(m.page.account_row(.Page(.SignOut)))
+    rows
+}
+
+pub fn Model.lay_out_school(mut m: Model) {
+    m.school.shown = []
+    let rows: Vec<kit.Row<Msg>> = if m.page.stage == .Ready { lunch_rows(mut m) } else { m.page.stage_rows("School", "Sign in to see the lunch menu.", .Page(.SignIn), .Page(.SignOut)) }
+    rows.push(.Gap)
+    m.show_rows(move rows)
+}
+
+/// Only trouble goes at the bottom.
+priv fn school_band() -> Option<kit.Band<Msg>> { .None }
+
+pub fn Model.school_footer_height(m: Model) -> f32 { if m.page.stage != .Ready { 0.0 } else { m.page.band_height(school_band()) } }
+
+priv fn school_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) { if m.page.stage == .Ready { m.page.band(mut v, look, school_band()) } }

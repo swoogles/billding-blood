@@ -1,9 +1,6 @@
 /// The Sayings app: what it knows, and what happens to it. What it looks like is in sayings_view.blood.
 namespace client
 
-@derive(Copy, Eq, Show)
-pub enum SayStage { Loading, SignedOut, Failed, Ready }
-
 @derive(Copy)
 pub enum SayMsg {
     Home,
@@ -42,7 +39,6 @@ pub struct SayPlace {
 }
 
 pub struct Sayings {
-    pub stage: SayStage = SayStage.Loading,
     pub place: SayPlace = SayPlace {},
     pub view: sayings.View = sayings.View {},
     /// The sayings on screen that can be tapped, in order.
@@ -66,14 +62,11 @@ pub struct Sayings {
     /// What the link someone opened offers, and the family to use it for.
     pub invite: Option<sayings.InviteInfo> = .None,
     pub into: str = "",
-    pub rows: Vec<kit.Row<Msg>> = [],
 }
 
 priv fn Model.refresh_sayings(mut m: Model) {
-    if m.sayings.stage == .SignedOut { return }
     let path = if m.sayings.view.family.is_empty() { "/api/view" } else { "/api/view/${m.sayings.view.family}" }
-    let shown = m.sayings.stage == .Ready
-    m.page.look(path, shown)
+    m.page.look_again(path)
 }
 
 priv fn Model.show_family(mut m: Model, v: sayings.View) {
@@ -83,13 +76,13 @@ priv fn Model.show_family(mut m: Model, v: sayings.View) {
         m.page.recall("kid ${v.family}")
     }
     m.sayings.view = v.clone()
-    m.sayings.stage = .Ready
+    m.page.stage = .Ready
     if m.sayings.view.find(m.sayings.picked) is .None { m.pick_another() }
 }
 
 /// Draws the server's copy and keeps it, unless changes it doesn't have yet are on screen.
 priv fn Model.take_sayings(mut m: Model, v: sayings.View) {
-    if m.page.is_ahead() && m.sayings.stage == .Ready { m.page.sync.stale = true; return }
+    if m.page.is_ahead() && m.page.stage == .Ready { m.page.sync.stale = true; return }
     m.show_family(v)
     m.keep_sayings()
 }
@@ -151,7 +144,7 @@ pub fn sayings_heard(mut m: Model, e: kit.Event) -> bool {
             m.sayings.fresh = .None
             m.sayings.place = move place
             // The server is asked once it's known which family was on screen last.
-            if m.sayings.stage == .Loading { for key in ["name", "view"] { m.page.recall(key) }; m.page.ask_who() }
+            if m.page.stage == .Loading { for key in ["name", "view"] { m.page.recall(key) }; m.page.ask_who() }
             m.lay_out_sayings()
             m.page.scroll_to_top()
             return true
@@ -159,7 +152,7 @@ pub fn sayings_heard(mut m: Model, e: kit.Event) -> bool {
         .Answered(a) => m.sayings_answered(a),
         .Remembered(a) => {
             if a.key == "view" {
-                if a.is_good() && m.sayings.stage == .Loading && (try std.json.decode<sayings.View>(a.body)).ok() is .Some(v) { m.show_family(v) }
+                if a.is_good() && m.page.stage == .Loading && (try std.json.decode<sayings.View>(a.body)).ok() is .Some(v) { m.show_family(v) }
                 m.refresh_sayings()
             } else if a.is_good() && a.key == "name" { m.sayings.name = a.body.clone() }
             else if a.is_good() && a.key == "kid ${m.sayings.view.family}" { m.sayings.kid = a.body.clone() }
@@ -177,21 +170,11 @@ pub fn sayings_heard(mut m: Model, e: kit.Event) -> bool {
 priv fn Model.sayings_answered(mut m: Model, a: kit.Answer) {
     if m.page.is_old_look(a) { return }
     if a.status == 401 {
-        m.sayings.stage = .SignedOut
-        m.page.look_away()
+        m.page.signed_out()
         return
     }
     if a.is_look() {
-        let shown = m.sayings.stage == .Ready
-        match m.page.looked(a, shown) {
-            .TooSoon => {},
-            .Now(body) => m.take_answer(body),
-            .Gone(why) | .Failed(why) => {
-                if shown { return }
-                m.sayings.stage = .Failed
-                m.page.trouble = if why.is_empty() { "No connection, and your sayings aren't on this device yet." } else { why.clone() }
-            },
-        }
+        if m.page.viewed(a, "No connection, and your sayings aren't on this device yet.") is .Some(body) { m.take_answer(body) }
     } else if a.key == "invite" {
         if (try std.json.decode<sayings.InviteInfo>(a.body)).ok() is .Some(i) && a.is_good() { m.sayings.invite = .Some(i.clone()) } else { m.page.trouble = a.why() }
     } else if a.key == "photos" {

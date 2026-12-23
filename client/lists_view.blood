@@ -8,7 +8,7 @@ priv fn button(key: str, label: str, msg: ListMsg, kind: kit.Kind) -> kit.Button
 /// `who` is who it's for, when its heading doesn't say.
 priv fn item_row(m: Model, r: list.Row, section: u64, item: u64, who: str) -> kit.Row<Msg> {
     let detail = txt.dotted([who.clone(), r.detail.clone(), r.note.clone()])
-    m.page.check_row(r.name, detail, r.checked, .Lists(.Toggle { section, item }), button("edit", "Edit", .Edit { section, item }, .Quiet))
+    m.page.check_row(r.name, detail, r.checked, .Lists(.Toggle { section, item }), .Some(button("edit", "Edit", .Edit { section, item }, .Quiet)))
 }
 
 priv fn index_rows(m: Model) -> Vec<kit.Row<Msg>> {
@@ -72,10 +72,7 @@ priv fn list_rows(m: Model) -> Vec<kit.Row<Msg>> {
 pub fn Model.lay_out_lists(mut m: Model) {
     m.page.show_bar(if m.lists.stage == .Open { .Add } else { .Hidden }, "Add to the list", "Add things, with commas between")
     let rows = list_rows(m)
-    let heights: Vec<f32> = []
-    for r in rows { heights.push(r.height()) }
-    m.lists.rows = move rows
-    m.place(heights)
+    m.show_rows(move rows)
 }
 
 /// What can be done with the whole list.

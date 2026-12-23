@@ -134,6 +134,9 @@ pub fn text_array(items: Vec<str>) -> pg.Param {
     pg.Param.text(pg.encode_text_array(all.view_of()))
 }
 
+/// A list of words that `to_json` made of a text[] column.
+pub fn words_at(row: Vec<Option<Vec<u8>>>, col: u64) -> Vec<str> { std.json.decode<Vec<str>>(text_at(row, col)) ?? [] }
+
 /// Column `col` of `row`, or none when it is null.
 pub fn opt_at(row: Vec<Option<Vec<u8>>>, col: u64) -> Option<str> {
     if row[col] is .None { .None } else { .Some(text_at(row, col)) }

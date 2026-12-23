@@ -189,23 +189,20 @@ priv fn lines_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     if m.lines.picker == .Closed { m.page.choices(mut v, look, settings(m)) }
 }
 
-priv const STEP_BAR: f32 = 57.0
 priv const WIDE_BAR: f32 = 64.0
 priv const NAV: f32 = 278.0
 
 pub fn Model.lines_footer_height(m: Model) -> f32 {
     if m.lines.screen != .Practice { m.page.band_height<Msg>(.None) }
     else if m.lines.picker != .Closed || m.lines.me.is_empty() { 0.0 }
-    else if m.page.is_narrow() { 2.0 * STEP_BAR } else { WIDE_BAR }
+    else if m.page.is_narrow() { 2.0 * kit.STEPS } else { WIDE_BAR }
 }
 
 priv fn stepping(m: Model, mut v: ui.View<Msg>, look: kit.Looks, w: f32) {
     let count = if m.lines.at is .Some(i) { "${i + 1}/${m.lines.my_lines.len()}" } else { "${m.lines.my_lines.len()} lines" }
-    m.page.button(mut v, look, press("first", "«", .First, .Plain), kit.TAP, kit.TAP)
-    m.page.button(mut v, look, press("previous", "‹", .Previous, .Plain), kit.TAP, kit.TAP)
-    v.text_box("count", count, kit.px(w - 4.0 * kit.TAP - 24.0), kit.px(kit.TAP), look.count)
-    m.page.button(mut v, look, press("next", "›", .Next, .Plain), kit.TAP, kit.TAP)
-    m.page.button(mut v, look, press("last", "»", .Last, .Plain), kit.TAP, kit.TAP)
+    let before: Vec<kit.Button<Msg>> = [press("first", "«", .First, .Plain), press("previous", "‹", .Previous, .Plain)]
+    let after: Vec<kit.Button<Msg>> = [press("next", "›", .Next, .Plain), press("last", "»", .Last, .Plain)]
+    m.page.steps(mut v, look, before, count, after, kit.TAP, w)
 }
 
 priv fn practicing(m: Model, mut v: ui.View<Msg>, look: kit.Looks, room: f32) {
@@ -225,10 +222,10 @@ priv fn lines_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     if m.lines_footer_height() == 0.0 { return }
     let room = m.page.column()
     if m.page.is_narrow() {
-        v.row("steps", ui.Box { w: kit.px(room), h: kit.px(STEP_BAR), gap: 6.0, align: .Center }) { mut v => stepping(m, mut v, look, room) }
-        v.row("practice", ui.Box { w: kit.px(room), h: kit.px(STEP_BAR), gap: 6.0 }) { mut v => practicing(m, mut v, look, room) }
+        v.row("steps", ui.Box { w: kit.px(room), h: kit.px(kit.STEPS), gap: kit.STEP_GAP, align: .Center }) { mut v => stepping(m, mut v, look, room) }
+        v.row("practice", ui.Box { w: kit.px(room), h: kit.px(kit.STEPS), gap: kit.STEP_GAP }) { mut v => practicing(m, mut v, look, room) }
     } else {
-        v.row("bottom", ui.Box { w: kit.px(room), h: kit.px(WIDE_BAR), gap: 6.0, align: .Center }) { mut v =>
+        v.row("bottom", ui.Box { w: kit.px(room), h: kit.px(WIDE_BAR), gap: kit.STEP_GAP, align: .Center }) { mut v =>
             stepping(m, mut v, look, NAV)
             practicing(m, mut v, look, room - NAV - 6.0)
         }

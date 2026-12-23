@@ -1,0 +1,93 @@
+/// Turning what's typed in the form into a recipe's parts, and back.
+namespace feasts
+
+pub fn ingredients_text(all: Vec<cookbook.Ingredient>) -> str {
+    let out: Vec<str> = []
+    for i in all { out.push(i.text()) }
+    std.text.join(out, "\n")
+}
+
+pub fn steps_text(all: Vec<Step>) -> str {
+    let out: Vec<str> = []
+    for s in all { out.push(s.text.clone()) }
+    std.text.join(out, "\n\n")
+}
+
+/// One ingredient to a line. A line that hasn't changed is the ingredient it was, and one with the same name
+/// keeps its id, which steps use, and whether it's usually bought. `seed` starts the ids of new ones.
+pub fn read_ingredients(block: str, old: Vec<cookbook.Ingredient>, seed: str) -> Vec<cookbook.Ingredient> {
+    let typed = txt.lines_of(block)
+    let taken: Vec<str> = []
+    let same: Vec<Option<cookbook.Ingredient>> = []
+    for l in typed {
+        let hit: Option<cookbook.Ingredient> = .None
+        for i in old { if hit is .None && !taken.contains(i.id) && i.text() == txt.squished(l) { hit = .Some(i.clone()) } }
+        if hit is .Some(i) { taken.push(i.id.clone()) }
+        same.push(hit)
+    }
+    let out: Vec<cookbook.Ingredient> = []
+    for n in 0..typed.len() {
+        if same[n] is .Some(i) { out.push(i.clone()); continue }
+        let i = cookbook.read_ingredient(typed[n], "$seed-i$n")
+        if i.name.is_empty() { continue }
+        for was in old {
+            if taken.contains(was.id) || std.text.lower(was.name) != std.text.lower(i.name) { continue }
+            taken.push(was.id.clone())
+            i.id = was.id.clone()
+            i.onList = was.onList
+            break
+        }
+        out.push(i)
+    }
+    out
+}
+
+/// `line` without a "2." or "2)" in front, if it has one.
+priv fn unnumbered(line: str) -> Option<str> {
+    let l = line.trim()
+    let n: u64 = 0
+    while n < l.len() && l.byte(n) >= 48 && l.byte(n) <= 57 { n += 1 }
+    if n == 0 || n + 1 >= l.len() || (l.byte(n) != 46 && l.byte(n) != 41) || !txt.is_space(l.byte(n + 1)) { return .None }
+    .Some(l[n + 1..].clone().trim())
+}
+
+/// Steps have a blank line between them, or numbers in front. A step keeps its id and what it uses when it
+/// hasn't changed, or was changed where it stands.
+pub fn read_steps(block: str, old: Vec<Step>, seed: str) -> Vec<Step> {
+    let texts: Vec<str> = []
+    let open = false
+    for line in block.lines() {
+        if line.trim().is_empty() { open = false; continue }
+        if unnumbered(line) is .Some(rest) { texts.push(rest.clone()); open = true; continue }
+        if open { texts[texts.len() - 1] = "${texts[texts.len() - 1]}\n${line.trim()}" } else { texts.push(line.trim()) }
+        open = true
+    }
+    let taken: Vec<str> = []
+    let same: Vec<Option<Step>> = []
+    for t in texts {
+        let hit: Option<Step> = .None
+        for s in old { if hit is .None && !taken.contains(s.id) && s.text.trim() == t { hit = .Some(s.clone()) } }
+        if hit is .Some(s) { taken.push(s.id.clone()) }
+        same.push(hit)
+    }
+    let out: Vec<Step> = []
+    for n in 0..texts.len() {
+        if same[n] is .Some(s) { out.push(s.clone()) }
+        else if n < old.len() && !taken.contains(old[n].id) { out.push(Step { id: old[n].id.clone(), text: texts[n].clone(), uses: old[n].uses.clone() }) }
+        else { out.push(Step { id: "$seed-s$n", text: texts[n].clone() }) }
+    }
+    out
+}
+
+/// Lowercase, with commas between, each once.
+pub fn read_tags(typed: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in typed.split(",") {
+        let tag = txt.squished(std.text.lower(t))
+        if !tag.is_empty() && !out.contains(tag) { out.push(tag) }
+    }
+    out
+}
+
+/// `s`, or none when there's nothing in it.
+pub fn some_text(s: str) -> Option<str> { if s.trim().is_empty() { .None } else { .Some(s.trim()) } }

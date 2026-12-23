@@ -1,0 +1,32 @@
+namespace school
+
+priv fn lunch(d: str) -> Day { Day { date: d.clone(), items: ["Chili"] } }
+priv fn off(d: str) -> Day { Day { date: d.clone(), noSchool: true } }
+priv fn on(s: str) -> std.time.Date { date_of(s) ?? std.time.civil_from_days(0) }
+
+priv fn said(l: Lunch, today: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in l.entries(on(today)) {
+        out.push(match e { .Week(w) => w.clone(), .Lunch { label, soon, .. } => txt.dotted([label.clone(), soon.clone()]), .Off { text, .. } => text.clone() })
+    }
+    out
+}
+
+test "drops the past, heads each week, and folds days off across weekends" {
+    let l = Lunch { days: [
+        lunch("2026-12-07"), lunch("2026-12-08"), lunch("2026-12-09"), lunch("2026-12-14"),
+        off("2026-12-24"), off("2026-12-25"), off("2026-12-28"), off("2026-12-31"),
+        lunch("2027-01-04"), lunch("2027-01-13"),
+    ] }
+    assert said(l, "2026-12-08") == ["This week", "Tue 8 · Today", "Wed 9 · Tomorrow", "Next week", "Mon 14", "Dec 24 – Dec 31: no school", "Week of Jan 4", "Mon 4", "Week of Jan 11", "Wed 13"]
+}
+
+test "a lone day off reads as its weekday" {
+    assert said(Lunch { days: [off("2027-01-15"), lunch("2027-01-18")] }, "2027-01-14")[0] == "Fri, Jan 15: no school"
+}
+
+test "the next month is asked for when a week or less is left" {
+    let l = Lunch { days: [lunch("2026-12-18")], menus: [Menu { month: "2026-12", dailyNote: .Some("Milk") }] }
+    assert l.missing(on("2026-12-08")) is .None && l.missing(on("2026-12-12")) == .Some("January")
+    assert l.daily_note(on("2026-12-12")) == "Milk" && Lunch {}.missing(on("2026-12-12")) == .Some("December")
+}

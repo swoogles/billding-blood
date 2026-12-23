@@ -47,7 +47,6 @@ pub struct Lists {
     pub editing: str = "",
     /// What others added in the last few seconds, said together.
     pub news: Vec<list.Row> = [],
-    pub rows: Vec<kit.Row<Msg>> = [],
 }
 
 pub fn Model.offers(m: Model) -> Vec<list.Suggestion> { list.suggest(m.page.typed, m.lists.known, 8) }

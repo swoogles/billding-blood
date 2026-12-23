@@ -1,0 +1,98 @@
+namespace client
+
+priv const SOUP: str = "{\"recipes\":[{\"id\":\"soup\",\"title\":\"Leek soup\",\"servings\":4,\"ingredients\":[{\"id\":\"i1\",\"name\":\"leeks\",\"amount\":2,\"onList\":true},{\"id\":\"i2\",\"name\":\"salt\",\"onList\":false}],\"steps\":[{\"id\":\"s1\",\"text\":\"Chop.\",\"uses\":[\"i1\"]},{\"id\":\"s2\",\"text\":\"Simmer.\"}],\"tags\":[\"dinner\"],\"createdBy\":\"Ana\"}],\"lists\":\"https://lists.example/\"}"
+
+/// An app opened at `place`, with every character 8 px wide.
+priv fn opened_at(app: str, place: str) -> Model {
+    let m = Model { page: kit.Page { width: 400.0, height: 800.0, widths: kit.Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } } }
+    let _ = happened(mut m, 8, "{\"app\":\"$app\",\"seed\":\"abc\",\"waiting\":0}")
+    let _ = happened(mut m, 17, "2026-12-08T18:00:00Z")
+    let _ = happened(mut m, 2, place)
+    m
+}
+
+/// What was kept comes back, or nothing was, which starts a look at the server.
+priv fn recalled(mut m: Model, key: str, body: str) {
+    let status: u64 = if body.is_empty() { 404 } else { 200 }
+    let _ = happened(mut m, 15, std.json.encode(kit.Answer { key: key.clone(), status, body: body.clone() }))
+}
+
+priv fn looked_up(mut m: Model, status: u64, body: str) {
+    let _ = happened(mut m, 3, std.json.encode(kit.Answer { key: m.page.sync.looking.clone(), status, body: body.clone() }))
+}
+
+priv fn was_asked(m: Model, what: str) -> bool { m.page.outbox.any(|r: str| -> bool { r.contains(what) }) }
+
+priv fn reads(m: Model, what: str) -> bool {
+    let words: Vec<kit.Words> = []
+    for r in m.rows { r.add_to(mut words) }
+    words.any(|w: kit.Words| -> bool { w.text.contains(what) })
+}
+
+test "a link to a recipe opens it, from the device when there's no signal" {
+    let m = opened_at("feasts", "{\"screen\":\"\",\"recipe\":\"soup\",\"tag\":\"\"}")
+    recalled(mut m, "recipes", SOUP)
+    assert m.feast_screen() == "recipe" && reads(m, "2 leeks") && reads(m, "1. Chop.")
+    looked_up(mut m, 0, "")
+    assert m.feast_screen() == "recipe" && m.page.trouble.is_empty()
+}
+
+test "what's usually bought is picked already, and adding it shows at once" {
+    let m = opened_at("feasts", "{\"screen\":\"recipe\",\"recipe\":\"soup\",\"tag\":\"\"}")
+    recalled(mut m, "recipes", SOUP)
+    looked_up(mut m, 200, SOUP)
+    update_feasts(mut m, .Choose)
+    assert m.feasts.chosen == ["i1"]
+    update_feasts(mut m, .Tick(1))
+    update_feasts(mut m, .AddThem)
+    assert reads(m, "On Groceries · 2 items") && was_asked(m, "/api/recipes/soup/groceries") && m.page.is_ahead()
+}
+
+test "cooking goes a step at a time, keeps the screen on, and remembers its place" {
+    let m = opened_at("feasts", "{\"screen\":\"recipe\",\"recipe\":\"soup\",\"tag\":\"\"}")
+    recalled(mut m, "recipes", SOUP)
+    update_feasts(mut m, .Cook)
+    assert m.page.awake && reads(m, "2 leeks") && m.footer_height() == kit.STEPS
+    let _ = happened(mut m, 4, "SwipeLeft")
+    assert m.cook_at() == 1 && reads(m, "Chop.") && reads(m, "2 leeks")
+    let _ = happened(mut m, 4, "ArrowRight")
+    let _ = happened(mut m, 4, "ArrowRight")
+    assert m.cook_at() == 2 && reads(m, "last step")
+    update_feasts(mut m, .Leave)
+    assert !m.page.awake
+    update_feasts(mut m, .Home)
+    assert reads(m, "Cooking now")
+    update_feasts(mut m, .Resume(0))
+    assert m.cook_at() == 2
+    update_feasts(mut m, .Done)
+    assert m.feasts.cooking.is_empty() && m.feast_screen() == "recipe"
+}
+
+test "a recipe needs a title, and keeps what was typed until it has one" {
+    let m = opened_at("feasts", "{\"screen\":\"\",\"recipe\":\"\",\"tag\":\"\"}")
+    recalled(mut m, "recipes", SOUP)
+    update_feasts(mut m, .NewRecipe)
+    m.page.outbox.clear()
+    let _ = happened(mut m, 11, "{\"id\":\"recipe\",\"extra\":false,\"values\":[\" \",\"\",\"1 egg\",\"Boil it.\",\"\",\"\",\"\"]}")
+    assert was_asked(m, "needs a title") && was_asked(m, "Boil it.") && !m.page.is_ahead()
+    let _ = happened(mut m, 11, "{\"id\":\"recipe\",\"extra\":false,\"values\":[\"Egg\",\"1\",\"1 egg\",\"Boil it.\",\"\",\"Quick\",\"\"]}")
+    assert m.page.is_ahead() && m.feast_screen() == "recipe" && reads(m, "1 egg") && m.feasts.view.recipes.len() == 2 && reads(m, "quick")
+}
+
+test "lunch shows from today on, and says when the next menu is missing" {
+    let m = opened_at("school", "{}")
+    recalled(mut m, "lunch", "")
+    looked_up(mut m, 200, "{\"days\":[{\"date\":\"2026-12-07\",\"items\":[\"Old\"]},{\"date\":\"2026-12-08\",\"items\":[\"Chili\"],\"allergens\":[\"milk\"],\"vegetarian\":true}],\"menus\":[{\"month\":\"2026-12\"}],\"menuPage\":\"https://school.example/\"}")
+    assert reads(m, "Tue 8 · Today") && reads(m, "Chili") && !reads(m, "Old") && reads(m, "January's menu") && !reads(m, "Allergens: milk")
+    update_school(mut m, .Day(0))
+    assert reads(m, "Allergens: milk")
+    update_school(mut m, .Menu(0))
+    assert was_asked(m, "/menus/2026-12/pdf")
+}
+
+test "School and Feasts ask people to sign in" {
+    let m = opened_at("school", "{}")
+    recalled(mut m, "lunch", "")
+    looked_up(mut m, 401, "")
+    assert m.page.stage == .SignedOut && reads(m, "Sign in to see the lunch menu.")
+}

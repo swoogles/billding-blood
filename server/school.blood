@@ -1,0 +1,52 @@
+/// School, at school.family.<domain>: the lunch menu, from the same `school` tables the Scala app fills.
+/// Reading a new month's menu is still done there.
+namespace billding
+
+const LUNCH: u32 = 500
+const MENU_PDF: u32 = 501
+
+/// The school's day, and not the server's.
+priv const YESTERDAY: str = "((now() AT TIME ZONE 'America/Denver')::date - 1)"
+
+pub fn school_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    b.add(.Get, "/api/lunch", LUNCH)?
+    b.add(.Get, "/menus/{month}/pdf", MENU_PDF)?
+}
+
+pub fn answer_school(config: Config, req: http.Request, route: u32) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if route == MENU_PDF { return menu_pdf(req.param(0) ?? "")? }
+    http.Response.json(200, lunch(config.menu_page)?)
+}
+
+priv fn lunch(menu_page: str) -> school.Lunch needs { Db } fails { DbFailed } {
+    let out = school.Lunch { menuPage: menu_page.clone() }
+    let days = Db.query("school-days", """
+        SELECT day, no_school::int, to_json(items), vegetarian::int, to_json(allergens), note FROM school.lunch_days WHERE day >= $YESTERDAY ORDER BY day
+        """, [])?
+    for row in days.rows {
+        out.days.push(school.Day {
+            date: text_at(row, 0), noSchool: number_at(row, 1) == 1, items: words_at(row, 2),
+            vegetarian: number_at(row, 3) == 1, allergens: words_at(row, 4), note: opt_at(row, 5),
+        })
+    }
+    // The latest month too, to know which comes next.
+    let menus = Db.query("school-menus", """
+        SELECT to_char(month, 'YYYY-MM'), source_url, daily_note, to_json(read_at)#>>'{}' FROM school.menus
+        WHERE month >= date_trunc('month', $YESTERDAY) OR month = (SELECT max(month) FROM school.menus) ORDER BY month
+        """, [])?
+    for row in menus.rows { out.menus.push(school.Menu { month: text_at(row, 0), sourceUrl: text_at(row, 1), dailyNote: opt_at(row, 2), readAt: text_at(row, 3) }) }
+    out
+}
+
+priv fn menu_pdf(month: str) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if school.date_of("$month-01") is .None { fail no_such("menu") }
+    let found = Db.query("school-pdf", "SELECT replace(encode(pdf, 'base64'), E'\\n', '') FROM school.menus WHERE month = $$1::text::date", [t("$month-01")])?
+    let .Some(text) = first_of(found) else { fail no_such("menu") }
+    let pdf = std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard) catch {
+        _ => {
+            log("error", "school-pdf", "the menu's PDF can't be read", month)
+            fail DbFailed {}
+        },
+    }
+    http.Response.bytes(200, move pdf).with_content_type("application/pdf").with_header("Content-Disposition", "inline; filename=\"lunch-$month.pdf\"")
+}

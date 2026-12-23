@@ -1,0 +1,112 @@
+/// Recipes, as the Scala app stores and sends them.
+namespace feasts
+
+pub const MAX_TITLE: u64 = 200
+pub const MAX_TEXT: u64 = 20000
+pub const MAX_PARTS: u64 = 200
+
+/// `uses` holds the ids of the ingredients this step needs, to show beside it while cooking.
+@derive(std.Json)
+pub struct Step {
+    pub id: str,
+    pub text: str,
+    pub uses: Vec<str> = [],
+}
+
+/// `groceries` is how many things on Groceries are there for it. Only the server sets that, and the two emails.
+@derive(std.Json)
+pub struct Recipe {
+    pub id: str,
+    pub title: str,
+    pub servings: Option<u64> = .None,
+    pub ingredients: Vec<cookbook.Ingredient> = [],
+    pub steps: Vec<Step> = [],
+    pub notes: Option<str> = .None,
+    pub sourceUrl: Option<str> = .None,
+    pub tags: Vec<str> = [],
+    pub createdBy: str = "",
+    pub updatedBy: str = "",
+    pub groceries: u64 = 0,
+}
+
+/// Every recipe, newest first, and where Lists is.
+@derive(std.Json)
+pub struct View {
+    pub recipes: Vec<Recipe> = [],
+    pub lists: str = "",
+}
+
+/// The ingredients, by id, to put on Groceries.
+@derive(std.Json)
+pub struct AddGroceries { pub ingredients: Vec<str> }
+
+pub fn View.find(v: View, id: str) -> Option<Recipe> {
+    for r in v.recipes { if r.id == id { return .Some(r.clone()) } }
+    .None
+}
+
+/// Shows `r` as it's been changed here, or as a new one.
+pub fn View.put_here(mut v: View, r: Recipe) {
+    for i in 0..v.recipes.len() { if v.recipes[i].id == r.id { v.recipes[i] = r.clone(); return } }
+    let all: Vec<Recipe> = [r.clone()]
+    for x in v.recipes { all.push(x.clone()) }
+    v.recipes = all
+}
+
+/// The ingredients that can go on a list.
+pub fn Recipe.buyable(r: Recipe) -> Vec<cookbook.Ingredient> { r.ingredients.filter(|i: cookbook.Ingredient| -> bool { !i.to_buy().is_empty() }) }
+
+/// The ids of what's usually bought for it.
+pub fn Recipe.usual(r: Recipe) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in r.buyable() { if i.onList { out.push(i.id.clone()) } }
+    out
+}
+
+/// What has to be bought comes first, otherwise in the recipe's order.
+pub fn groceries_first(all: Vec<cookbook.Ingredient>) -> Vec<cookbook.Ingredient> {
+    let out = all.filter(|i: cookbook.Ingredient| -> bool { i.onList })
+    for i in all { if !i.onList { out.push(i.clone()) } }
+    out
+}
+
+/// Every tag, by name, and how many recipes have it.
+pub fn View.tags(v: View) -> Vec<(str, u64)> {
+    let counts = Map.new<str, u64>()
+    for r in v.recipes { for t in r.tags { counts.insert(t.clone(), (counts.lookup(t) ?? 0) + 1) } }
+    let names: Vec<str> = []
+    for k in counts.keys_view() { names.push(k.clone()) }
+    names.sort_by(|a: str, b: str| -> std.Ordering { std.text.cmp(std.text.lower(a), std.text.lower(b)) })
+    let out: Vec<(str, u64)> = []
+    for n in names { out.push((n.clone(), counts.lookup(n) ?? 0)) }
+    out
+}
+
+/// Recipes with `tag` ("" for any) that have every word of `query` starting a word in the title or an
+/// ingredient. The ones with them all in the title come first.
+pub fn View.search(v: View, tag: str, query: str) -> Vec<Recipe> {
+    let words = txt.words_of(txt.folded(query))
+    let first: Vec<Recipe> = []
+    let rest: Vec<Recipe> = []
+    for r in v.recipes {
+        if !tag.is_empty() && !r.tags.contains(tag) { continue }
+        let title = txt.folded(r.title)
+        let all = title.clone()
+        for i in r.ingredients { all.push("\n"); all.push(txt.folded(i.name)) }
+        if words.any(|w: str| -> bool { !txt.starts_a_word(all, w) }) { continue }
+        if words.any(|w: str| -> bool { !txt.starts_a_word(title, w) }) { rest.push(r.clone()) } else { first.push(r.clone()) }
+    }
+    for r in rest { first.push(r.clone()) }
+    first
+}
+
+/// What's wrong with a recipe someone wrote, if anything. The page asks before sending it, and the server again.
+pub fn Recipe.problem(r: Recipe) -> Option<str> {
+    if r.title.trim().is_empty() { return .Some("A recipe needs a title.") }
+    if txt.count_chars(r.title) > MAX_TITLE { return .Some("Keep the title under $MAX_TITLE characters.") }
+    if r.ingredients.len() > MAX_PARTS || r.steps.len() > MAX_PARTS { return .Some("At most $MAX_PARTS ingredients and $MAX_PARTS steps.") }
+    let long = (r.notes ?? "").len() + (r.sourceUrl ?? "").len()
+    for i in r.ingredients { long += i.name.len() + (i.prep ?? "").len() }
+    for s in r.steps { long += s.text.len() }
+    if long > MAX_TEXT { .Some("That's too long for one recipe.") } else { .None }
+}

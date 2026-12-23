@@ -1,0 +1,19 @@
+namespace cookbook
+
+test "a line comes apart, and reads the same put back together" {
+    let i = read_ingredient("1 1/2 cups flour, sifted", "a")
+    assert i.name == "flour" && i.amount == .Some(1.5) && i.unit == .Some("cup") && i.prep == .Some("sifted") && i.onList
+    assert i.text() == "1½ cups flour, sifted"
+    assert read_ingredient("2 lbs. ground beef", "a").text() == "2 lbs ground beef"
+    assert read_ingredient("3 eggs", "a").text() == "3 eggs" && read_ingredient("cloves", "a").name == "cloves"
+}
+
+test "what most kitchens have isn't bought, but peppers are" {
+    assert !read_ingredient("1 tsp Salt", "a").onList && !read_ingredient("olive oil", "a").onList
+    assert read_ingredient("2 bell peppers", "a").onList && read_ingredient("watermelon", "a").onList
+}
+
+test "on a list it's only the name" {
+    let i = Ingredient { id: "a", name: "onions, <red>", prep: .Some("diced") }
+    assert i.to_buy() == "onions red"
+}

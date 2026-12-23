@@ -1,0 +1,55 @@
+/// Ingredient lines, as recipes keep them and as they go on a shopping list.
+namespace cookbook
+
+/// One line of a recipe, stored as the Scala app stores it. `name` is the thing itself ("yellow onion"), and `prep` is how
+/// it's cut or treated, which never goes on a list. `onList` is whether it usually has to be bought.
+@derive(std.Json)
+pub struct Ingredient {
+    pub id: str,
+    pub name: str,
+    pub amount: Option<f64> = .None,
+    pub unit: Option<str> = .None,
+    pub prep: Option<str> = .None,
+    pub onList: bool = true,
+}
+
+/// "1½ cups flour, sifted"
+pub fn Ingredient.text(i: Ingredient) -> str {
+    let parts: Vec<str> = []
+    if i.amount is .Some(a) { parts.push(amount_text(a)) }
+    if i.unit is .Some(u) && !u.is_empty() { parts.push(if i.amount is .Some(a) { unit_for(u, a) } else { u.clone() }) }
+    if !i.name.is_empty() { parts.push(i.name.clone()) }
+    let line = std.text.join(parts, " ")
+    if i.prep is .Some(p) && !p.is_empty() { "$line, $p" } else { line }
+}
+
+/// Its name on a shopping list, which keeps commas for telling things apart; "" when there's nothing to buy.
+pub fn Ingredient.to_buy(i: Ingredient) -> str { txt.squished(i.name.replace(",", " ").replace("<", " ").replace(">", " ")) }
+
+/// Whether `line` is something most kitchens have already.
+priv fn is_pantry(line: str) -> bool {
+    let kept: str = " "
+    for c in std.text.lower(line).chars() { std.text.push_scalar(mut kept, if c == 95 || std.text.is_alphanumeric(c) { c } else { 32 }) }
+    kept.push(" ")
+    for w in ["salt", "pepper", "water", "oil"] { if kept.contains(" $w ") { return true } }
+    false
+}
+
+/// Pulls "1 1/2 cups flour, sifted" apart, as well as it can.
+pub fn read_ingredient(line: str, id: str) -> Ingredient {
+    let end: u64 = line.find(",") ?? line.len()
+    let prep: str = if end < line.len() { line[end + 1..].clone().trim() } else { "" }
+    let ws = txt.words_of(line[0..end])
+    let from: u64 = 0
+    while from < ws.len() && is_amount_word(ws[from]) { from += 1 }
+    let amount = parse_amount(std.text.join(ws.slice(0, from), " "))
+    let unit: Option<str> = .None
+    if ws.len() - from > 1 && match_unit(ws[from]) is .Some(u) {
+        unit = .Some(u.clone())
+        from += 1
+    }
+    Ingredient {
+        id: id.clone(), name: std.text.join(ws.slice(from, ws.len()), " "), amount, unit,
+        prep: if prep.is_empty() { .None } else { .Some(prep) }, onList: !is_pantry(line),
+    }
+}

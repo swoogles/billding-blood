@@ -411,7 +411,7 @@ priv fn scala_answers() -> Vec<str> { [
 priv fn ours(f: Vec<str>) -> str {
     if f[0] == "entry" {
         let e = parse(f[1])
-        let amount = if e.amount is .Some(a) { whole_text(rounded(a * 1000.0)) } else { "-" }
+        let amount = if e.amount is .Some(a) { cookbook.whole_text(cookbook.rounded(a * 1000.0)) } else { "-" }
         "${e.name}|${e.key}|$amount|${e.unit ?? "-"}|${guess(e.key)}"
     } else if f[0] == "total" {
         let parts: Vec<Part> = []

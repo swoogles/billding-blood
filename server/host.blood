@@ -33,9 +33,12 @@ pub fn site_of(hostname: str, base_domain: str) -> Site {
 }
 
 /// Where someone's browser reaches `base_domain`, for redirects.
-pub fn home_url(config: Config) -> str {
-    if is_local(config.base_domain) { "http://${config.base_domain}:${config.port}/" } else { "https://${config.base_domain}/" }
-}
+pub fn home_url(config: Config) -> str { url_of(config, config.base_domain) }
+
+/// Where someone's browser reaches an app, to link from one to another.
+pub fn app_url(config: Config, app: str) -> str { url_of(config, "${subdomain_of(app)}.${config.base_domain}") }
+
+priv fn url_of(config: Config, host: str) -> str { if is_local(config.base_domain) { "http://$host:${config.port}/" } else { "https://$host/" } }
 
 pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {

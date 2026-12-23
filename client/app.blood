@@ -4,14 +4,18 @@
 namespace client
 
 @derive(Copy, Eq, Show)
-pub enum App { Lines, Lists, Sayings }
+pub enum App { Lines, Lists, Sayings, Feasts, School }
 
 pub struct Model {
     pub page: kit.Page = kit.Page {},
     pub app: App = App.Lines,
+    /// What's on screen, for every app but Lines, which has rows of its own kind.
+    pub rows: Vec<kit.Row<Msg>> = [],
     pub lines: Lines = Lines {},
     pub lists: Lists = Lists {},
     pub sayings: Sayings = Sayings {},
+    pub feasts: Feasts = Feasts {},
+    pub school: School = School {},
 }
 
 @derive(Copy)
@@ -20,18 +24,28 @@ pub enum Msg {
     Lines(LinesMsg),
     Lists(ListMsg),
     Sayings(SayMsg),
+    Feasts(FeastMsg),
+    School(SchoolMsg),
 }
 
 /// How tall the bars above and below the rows are.
-pub fn Model.header_height(m: Model) -> f32 { match m.app { .Lines => m.lines_header_height(), .Lists => m.lists_header_height(), .Sayings => m.sayings_header_height() } }
-pub fn Model.footer_height(m: Model) -> f32 { match m.app { .Lines => m.lines_footer_height(), .Lists => m.lists_footer_height(), .Sayings => m.sayings_footer_height() } }
+pub fn Model.header_height(m: Model) -> f32 { match m.app { .Lines => m.lines_header_height(), .Lists => m.lists_header_height(), .Sayings => m.sayings_header_height(), .Feasts => m.feasts_header_height(), .School => 0.0 } }
+pub fn Model.footer_height(m: Model) -> f32 { match m.app { .Lines => m.lines_footer_height(), .Lists => m.lists_footer_height(), .Sayings => m.sayings_footer_height(), .Feasts => m.feasts_footer_height(), .School => m.school_footer_height() } }
 
-pub fn Model.lay_out(mut m: Model) { match m.app { .Lines => m.lay_out_lines(), .Lists => m.lay_out_lists(), .Sayings => m.lay_out_sayings() } }
+pub fn Model.lay_out(mut m: Model) { match m.app { .Lines => m.lay_out_lines(), .Lists => m.lay_out_lists(), .Sayings => m.lay_out_sayings(), .Feasts => m.lay_out_feasts(), .School => m.lay_out_school() } }
 
 /// Places rows this tall on the screen.
 pub fn Model.place(mut m: Model, heights: Vec<f32>) {
     let bars = m.header_height() + m.footer_height()
     m.page.place(heights, bars)
+}
+
+/// Puts these rows on the screen.
+pub fn Model.show_rows(mut m: Model, move rows: Vec<kit.Row<Msg>>) {
+    let heights: Vec<f32> = []
+    for r in rows { heights.push(r.height()) }
+    m.rows = move rows
+    m.place(heights)
 }
 
 pub fn Model.resize(mut m: Model, width: f32, height: f32) { if m.page.resize(width, height) { m.lay_out() } }
@@ -42,18 +56,21 @@ pub fn update(mut m: Model, msg: Msg) {
         .Lines(what) => update_lines(mut m, what),
         .Lists(what) => update_lists(mut m, what),
         .Sayings(what) => update_sayings(mut m, what),
+        .Feasts(what) => update_feasts(mut m, what),
+        .School(what) => update_school(mut m, what),
     }
 }
 
 /// Something happened on the page. False when it made no sense.
 pub fn happened(mut m: Model, kind: u32, text: str) -> bool {
     let e = m.page.hear(kind, text)
-    m.app = if m.page.app == "list" { .Lists } else if m.page.app == "sayings" { .Sayings } else { .Lines }
+    m.app = if m.page.app == "list" { .Lists } else if m.page.app == "sayings" { .Sayings }
+        else if m.page.app == "feasts" { .Feasts } else if m.page.app == "school" { .School } else { .Lines }
     match e {
         .Nothing => true,
         .Resized => { m.lay_out(); true },
         .Bad => false,
-        _ => match m.app { .Lines => lines_heard(mut m, e), .Lists => lists_heard(mut m, e), .Sayings => sayings_heard(mut m, e) },
+        _ => match m.app { .Lines => lines_heard(mut m, e), .Lists => lists_heard(mut m, e), .Sayings => sayings_heard(mut m, e), .Feasts => feasts_heard(mut m, e), .School => school_heard(mut m, e) },
     }
 }
 
@@ -63,8 +80,7 @@ pub fn Model.read_out(mut m: Model) {
     let words: Vec<kit.Words> = []
     match m.app {
         .Lines => lines_words(m, mut words),
-        .Lists => { for r in m.lists.rows { r.add_to(mut words) } },
-        .Sayings => { for r in m.sayings.rows { r.add_to(mut words) } },
+        _ => { for r in m.rows { r.add_to(mut words) } },
     }
     m.page.read_out(words)
 }
@@ -73,15 +89,14 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let look = kit.looks(mut v)
     let own = script_looks(mut v)
     v.col("page", ui.Box { style: look.page, w: .Fill, h: .Fill, align: .Center }) { mut v =>
-        match m.app { .Lines => lines_header(m, mut v, look), .Lists => lists_header(m, mut v, look), .Sayings => sayings_header(m, mut v, look) }
+        match m.app { .Lines => lines_header(m, mut v, look), .Lists => lists_header(m, mut v, look), .Sayings => sayings_header(m, mut v, look), .Feasts => feasts_header(m, mut v, look), .School => {} }
         m.page.rows(mut v, |i: u64| -> bool { m.app == .Lines && m.is_current(i) }, |mut v: ui.View<Msg>, i: u64| {
             match m.app {
                 .Lines => draw_line_row(m, mut v, look, own, m.lines.rows[i]),
-                .Lists => m.page.draw_row(mut v, look, m.lists.rows[i]),
-                .Sayings => m.page.draw_row(mut v, look, m.sayings.rows[i]),
+                _ => m.page.draw_row(mut v, look, m.rows[i]),
             }
         })
-        match m.app { .Lines => lines_footer(m, mut v, look), .Lists => lists_footer(m, mut v, look), .Sayings => sayings_footer(m, mut v, look) }
+        match m.app { .Lines => lines_footer(m, mut v, look), .Lists => lists_footer(m, mut v, look), .Sayings => sayings_footer(m, mut v, look), .Feasts => feasts_footer(m, mut v, look), .School => school_footer(m, mut v, look) }
     }
 }
 

@@ -20,6 +20,8 @@ pub fn apps() -> Vec<AppInfo> {
     [
         AppInfo { name: "lines", subdomain: "lines", group: "", title: "Learn your lines", why_sign_in: "Sign in to keep your own scripts." },
         AppInfo { name: "list", subdomain: "list.family", group: "family", title: "Lists", why_sign_in: "Sign in to see your lists.", link: .Some(("lists", "list")) },
+        AppInfo { name: "feasts", subdomain: "feasts.family", group: "family", title: "Family Feasts", why_sign_in: "Sign in to see the family's recipes.", link: .Some(("recipes", "recipe")) },
+        AppInfo { name: "school", subdomain: "school.family", group: "family", title: "School", why_sign_in: "Sign in to see the lunch menu." },
         AppInfo { name: "sayings", subdomain: "sayings", group: "", title: "Sayings", why_sign_in: "Sign in to see your family's sayings.", link: .Some(("invite", "invite")) },
     ]
 }
@@ -38,11 +40,15 @@ pub fn subdomain_of(app: str) -> str { if app_called(app) is .Some(a) { a.subdom
 const LINES_ROUTES: u32 = 100
 const LIST_ROUTES: u32 = 200
 const SAYINGS_ROUTES: u32 = 300
+const FEASTS_ROUTES: u32 = 400
+const SCHOOL_ROUTES: u32 = 500
 
 priv fn app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     lines_routes(mut b)?
     list_routes(mut b)?
     sayings_routes(mut b)?
+    feasts_routes(mut b)?
+    school_routes(mut b)?
 }
 
 /// Answers a request to `app`'s own routes from `me`, who may use it.
@@ -52,6 +58,8 @@ priv fn answer_app(config: Config, app: str, req: http.Request, route: u32, me: 
     if app == "lines" && route >= LINES_ROUTES && route < LINES_ROUTES + 100 { answer_lines(req, route, me)? }
     else if app == "list" && route >= LIST_ROUTES && route < LIST_ROUTES + 100 { answer_list(req, route, me)? }
     else if app == "sayings" && route >= SAYINGS_ROUTES && route < SAYINGS_ROUTES + 100 { answer_sayings(config, req, route, me)? }
+    else if app == "feasts" && route >= FEASTS_ROUTES && route < FEASTS_ROUTES + 100 { answer_feasts(config, req, route, me)? }
+    else if app == "school" && route >= SCHOOL_ROUTES && route < SCHOOL_ROUTES + 100 { answer_school(config, req, route)? }
     else { http.Response.status(404) }
 }
 

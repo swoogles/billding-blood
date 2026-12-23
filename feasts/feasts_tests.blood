@@ -1,0 +1,41 @@
+namespace feasts
+
+priv fn thing(id: str, name: str) -> cookbook.Ingredient { cookbook.Ingredient { id: id.clone(), name: name.clone() } }
+
+test "search matches the start of words in titles and ingredients, titles first" {
+    let v = View { recipes: [
+        Recipe { id: "1", title: "Boiled eggs", ingredients: [thing("i", "egg")] },
+        Recipe { id: "2", title: "Salad", ingredients: [thing("i", "olive oil")], tags: ["dinner"] },
+        Recipe { id: "3", title: "Oil-free jalapeño poppers" },
+    ] }
+    let oil = v.search("", "oil")
+    assert oil.len() == 2 && oil[0].id == "3" && oil[1].id == "2"
+    assert v.search("", "jalapeno").len() == 1 && v.search("", " ").len() == 3 && v.search("dinner", "").len() == 1
+    assert v.tags() == [("dinner", 1u64)]
+}
+
+test "steps split on blank lines or numbers, and keep their ids and what they use" {
+    let before: Vec<Step> = [Step { id: "a", text: "Chop", uses: ["onion"] }, Step { id: "b", text: "Fry" }]
+    let after = read_steps("Chop finely\n\nFry\n\nServe", before, "n")
+    assert after.len() == 3 && after[0].id == "a" && after[0].uses.len() == 1 && after[0].text == "Chop finely" && after[1].id == "b" && after[2].id == "n-s2"
+    let moved = read_steps("Wash\n\nChop\n\nFry", before, "n")
+    assert moved[0].uses.is_empty() && moved[1].id == "a" && moved[2].id == "b"
+    let numbered = read_steps("1. Chop\n2) Fry\nand turn", [], "n")
+    assert numbered.len() == 2 && numbered[1].text == "Fry\nand turn"
+    assert read_steps("350 degrees for an hour", [], "n")[0].text == "350 degrees for an hour"
+}
+
+test "ingredients that are still there keep their ids and choices" {
+    let old: Vec<cookbook.Ingredient> = [
+        cookbook.Ingredient { id: "a", name: "flour", amount: .Some(2.0), unit: .Some("cup"), onList: false },
+        cookbook.Ingredient { id: "b", name: "onions, red" },
+    ]
+    let text = ingredients_text(old)
+    assert text == "2 cups flour\nonions, red"
+    let kept = read_ingredients(text, old, "n")
+    assert kept.len() == 2 && kept[1].name == "onions, red" && !kept[0].onList
+    let changed = read_ingredients("3 cups Flour\n\n2 eggs", old, "n")
+    assert changed.len() == 2 && changed[0].id == "a" && !changed[0].onList && changed[0].amount == .Some(3.0) && changed[1].id == "n-i1"
+}
+
+test "tags are lowercase and each once" { assert read_tags("Dinner, slow  cooker,,dinner") == ["dinner", "slow cooker"] }

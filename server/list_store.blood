@@ -128,6 +128,65 @@ pub fn view_list(id: str, me: str) -> list.View needs { Db } fails { DbFailed, R
     list.draw(summary, items, amounts, me, trip, shop)
 }
 
+/// The unchecked item on `id` with this key, for `person`, or a new one called `fresh`.
+priv fn item_for(id: str, fresh: str, name: str, key: str, person: str, by: str) -> str needs { Db } fails { DbFailed } {
+    let same = first_of(Db.query("list-same", """
+        SELECT id FROM list.items WHERE list_id = $$1 AND key = $$2 AND lower(grp) = lower($$3) AND NOT checked AND $OPEN
+        ORDER BY created_at LIMIT 1
+        """, [t(id), t(key), t(person)])?)
+    if same is .Some(found) { return found.clone() }
+    let picked = first_of(Db.query("list-section", "SELECT section FROM list.section_overrides WHERE key = $$1", [t(key)])?)
+    let section = if picked is .Some(s) { s.clone() } else { list.guess(key) }
+    exec("add-item", """
+        INSERT INTO list.items (id, list_id, name, key, section, added_by, grp, created_at)
+        VALUES ($$1, $$2, $$3, $$4, $$5, $$6, $$7, clock_timestamp())
+        """, [t(fresh), t(id), t(name), t(key), t(section), t(by), t(person)])?
+    fresh.clone()
+}
+
+/// The list recipes add to.
+pub const GROCERIES: str = "groceries"
+
+/// Puts a recipe's ingredients on Groceries, each joining what's already there of it. What the recipe
+/// had there before and nobody has checked off is replaced, so adding it again never doubles it.
+pub fn add_recipe(recipe: str, title: str, chosen: Vec<cookbook.Ingredient>, by: str) needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    all_or_nothing("list-add-recipe", || {
+        let _ = lock_list(GROCERIES)?
+        let before = column("clear-recipe", """
+            DELETE FROM list.parts p USING list.items i
+            WHERE p.item_id = i.id AND p.recipe_id = $$1 AND NOT i.checked AND i.deleted_at IS NULL AND i.bought_trip IS NULL RETURNING i.id
+            """, [t(recipe)])?
+        for i in chosen {
+            let name = i.to_buy()
+            let key = list.key(name)
+            if key.is_empty() { continue }
+            let part = fresh_id("list-add-recipe")?
+            let item = item_for(GROCERIES, part, name, key, "", by)?
+            let amount: Option<str> = if i.amount is .Some(a) { .Some("$a") } else { .None }
+            exec("add-recipe-part", """
+                INSERT INTO list.parts (id, item_id, source, added_by, recipe_id, recipe_title, amount, unit)
+                VALUES ($$1, $$2, 'recipe', $$3, $$4, $$5, $$6::text::float8, $$7)
+                """, [t(part), t(item), t(by), t(recipe), t(title), maybe(amount), maybe(i.unit)])?
+        }
+        // A row it had before and no longer needs goes, unless something else is on it.
+        exec("drop-empty", """
+            UPDATE list.items i SET deleted_at = now()
+            WHERE i.id = ANY ($$1::text::text[]) AND i.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM list.parts p WHERE p.item_id = i.id)
+            """, [text_array(before)])?
+    })?
+}
+
+/// How many things on Groceries each recipe has there.
+pub fn recipes_on_groceries() -> Map<str, u64> needs { Db } fails { DbFailed } {
+    let found = Db.query("list-recipes", """
+        SELECT p.recipe_id, count(DISTINCT i.id) FROM list.parts p JOIN list.items i ON i.id = p.item_id
+        WHERE i.list_id = $$1 AND p.recipe_id IS NOT NULL AND i.deleted_at IS NULL AND i.bought_trip IS NULL GROUP BY p.recipe_id
+        """, [t(GROCERIES)])?
+    let out = Map.new<str, u64>()
+    for row in found.rows { out.insert(text_at(row, 0), number_at(row, 1)) }
+    out
+}
+
 /// Each piece joins the unchecked item with its name on this list, or starts a new row.
 pub fn add_items(id: str, pieces: Vec<list.Piece>, by: str) needs { Db } fails { DbFailed, Refusal } {
     all_or_nothing("list-add", || {
@@ -139,19 +198,7 @@ pub fn add_items(id: str, pieces: Vec<list.Piece>, by: str) needs { Db } fails {
             if entry.key.is_empty() { continue }
             let seen = Db.query("list-seen", "SELECT 1 FROM list.parts WHERE id = $$1 UNION ALL SELECT 1 FROM list.items WHERE id = $$1", [t(piece.id)])?
             if !seen.rows.is_empty() { continue }
-            let same = first_of(Db.query("list-same", """
-                SELECT id FROM list.items WHERE list_id = $$1 AND key = $$2 AND lower(grp) = lower($$3) AND NOT checked AND $OPEN
-                ORDER BY created_at LIMIT 1
-                """, [t(id), t(entry.key), t(person)])?)
-            if same is .None {
-                let picked = first_of(Db.query("list-section", "SELECT section FROM list.section_overrides WHERE key = $$1", [t(entry.key)])?)
-                let section = if picked is .Some(s) { s.clone() } else { list.guess(entry.key) }
-                exec("add-item", """
-                    INSERT INTO list.items (id, list_id, name, key, section, added_by, grp, created_at)
-                    VALUES ($$1, $$2, $$3, $$4, $$5, $$6, $$7, clock_timestamp())
-                    """, [t(piece.id), t(id), t(entry.name), t(entry.key), t(section), t(by), t(person)])?
-            }
-            let item: str = same ?? piece.id
+            let item = item_for(id, piece.id, entry.name, entry.key, person, by)?
             let amount: Option<str> = if entry.amount is .Some(a) { .Some("$a") } else { .None }
             exec("add-part", """
                 INSERT INTO list.parts (id, item_id, source, added_by, amount, unit) VALUES ($$1, $$2, 'manual', $$3, $$4::text::float8, $$5)
