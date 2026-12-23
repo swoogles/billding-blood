@@ -63,6 +63,8 @@ pub struct View {
     /// How they signed in, which is how an organizer adds them.
     pub email: str = "",
     pub exchanges: Vec<Exchange> = [],
+    /// Whether they may start one: only the site's admins, for now.
+    pub canStart: bool = false,
 }
 
 @derive(std.Json)
@@ -71,15 +73,17 @@ pub struct Wishes { pub wishes: str }
 @derive(std.Json)
 pub struct Bought { pub bought: bool }
 
+pub fn Exchange.tally(e: Exchange) -> str { tally_of(e.board) }
+
 /// "2 of 3 wish lists in · 1 of 3 gifts bought"
-pub fn Exchange.tally(e: Exchange) -> str {
+pub fn tally_of(board: Vec<Progress>) -> str {
     let wishes: u64 = 0
     let bought: u64 = 0
-    for p in e.board {
+    for p in board {
         if p.hasWishes { wishes += 1 }
         if p.bought { bought += 1 }
     }
-    let all = e.board.len()
+    let all = board.len()
     "$wishes of $all wish lists in · $bought of $all gifts bought"
 }
 

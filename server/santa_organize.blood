@@ -1,0 +1,354 @@
+/// Running a gift exchange. Only its organizer gets in, and is never told who has whom; to anyone else there's no
+/// such exchange.
+///
+/// A draw saved here is sent by the Scala app, which looks every few minutes for assignments with no letter
+/// yet. Nothing here sends one, or some people would get two.
+namespace billding
+
+/// The letters are the Scala app's, so they lead there. Only for showing one.
+priv const LETTERS_LEAD_TO: str = "https://santa.billdingsoftware.com"
+
+pub fn organizer_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Post, "/api/exchanges", SANTA_START)?
+    work(mut b, .Get, "/api/exchanges/{id}", SANTA_ORGANIZE)?
+    work(mut b, .Put, "/api/exchanges/{id}", SANTA_ABOUT)?
+    work(mut b, .Put, "/api/exchanges/{id}/members", SANTA_MEMBERS)?
+    work(mut b, .Put, "/api/exchanges/{id}/email", SANTA_EMAIL)?
+    work(mut b, .Put, "/api/exchanges/{id}/never-pairs", SANTA_NEVER)?
+    work(mut b, .Post, "/api/exchanges/{id}/practice", SANTA_PRACTICE)?
+    work(mut b, .Post, "/api/exchanges/{id}/draws", SANTA_DRAW)?
+    work(mut b, .Put, "/api/draws/{id}/wishes-for", SANTA_WISHES_FOR)?
+    work(mut b, .Post, "/api/draws/{id}/remind", SANTA_REMIND)?
+}
+
+/// Everything but a practice draw answers with the organizer's page as it then is.
+pub fn answer_organizer(config: Config, req: http.Request, route: u32, me: str) -> http.Response
+    needs { Db, Post, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    let id = req.param(0) ?? ""
+    let said = ""
+    let problems: Vec<str> = []
+    if route == SANTA_START {
+        if !config.is_admin(me) { fail Refusal { status: 403, why: "Only the site's admins can start a gift exchange for now." } }
+        id = start_exchange(me, sent<santa.About>(req)?)?
+        log("info", "santa-start", "a gift exchange was started", "")
+    } else if route == SANTA_WISHES_FOR || route == SANTA_REMIND {
+        let draw = id.clone()
+        id = exchange_of_draw(me, draw)?
+        still_open(draw)?
+        said = if route == SANTA_REMIND { remind(config, draw)? } else { wishes_for(config, draw, sent<santa.WishesFor>(req)?)? }
+    } else {
+        organizes(me, id)?
+        if route == SANTA_ABOUT { save_about(id, sent<santa.About>(req)?)?; said = "Saved." }
+        else if route == SANTA_MEMBERS {
+            problems = save_members(id, sent<santa.Lines>(req)?.lines)?
+            if problems.is_empty() { said = "Saved." }
+        }
+        else if route == SANTA_EMAIL { said = change_email(id, sent<santa.NewEmail>(req)?)? }
+        else if route == SANTA_NEVER { save_never(id, sent<santa.Never>(req)?.pairs)?; said = "Saved." }
+        else if route == SANTA_PRACTICE { return http.Response.json(200, practice(me, id, sent<santa.DrawAsk>(req)?)?) }
+        else if route == SANTA_DRAW { said = draw_for_real(me, id, sent<santa.DrawAsk>(req)?)? }
+    }
+    let out = organizer_view(me, id)?
+    out.said = said
+    out.problems = move problems
+    http.Response.json(200, out)
+}
+
+priv fn organizes(me: str, exchange: str) needs { Db } fails { DbFailed, Refusal } {
+    if !is_uuid(exchange) || Db.query("santa-organizes", "SELECT 1 FROM secret_santa.exchanges WHERE id = $$1::text::uuid AND organizer = $$2", [t(exchange), t(me)])?.rows.is_empty() { fail no_such("exchange") }
+}
+
+/// The exchange a draw is in, if `me` runs it.
+priv fn exchange_of_draw(me: str, draw: str) -> str needs { Db } fails { DbFailed, Refusal } {
+    if !is_uuid(draw) { fail no_such("draw") }
+    let found = Db.query("santa-draw-of", "SELECT e.id FROM secret_santa.draws d JOIN secret_santa.exchanges e ON e.id = d.exchange_id WHERE d.id = $$1::text::uuid AND e.organizer = $$2", [t(draw), t(me)])?
+    let .Some(id) = first_of(found) else { fail no_such("draw") }
+    id.clone()
+}
+
+/// One change to an exchange at a time, until the transaction ends.
+priv fn hold_exchange(exchange: str) needs { Db } fails { DbFailed } {
+    let _ = Db.query("santa-hold", "SELECT 1 FROM secret_santa.exchanges WHERE id = $$1::text::uuid FOR UPDATE", [t(exchange)])?
+}
+
+priv fn budget_of(raw: str) -> str { txt.first_chars(txt.squished(raw), 40) }
+
+priv fn start_exchange(me: str, a: santa.About) -> str needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let name = text_of(a.name, "name", 100)?
+    let id = fresh_id("santa-start")?
+    let _ = Db.query("santa-start", "INSERT INTO secret_santa.exchanges (id, name, organizer, budget) VALUES ($$1::text::uuid, $$2, $$3, $$4)", [t(id), t(name), t(me), t(budget_of(a.budget))])?
+    id
+}
+
+priv fn save_about(exchange: str, a: santa.About) needs { Db } fails { DbFailed, Refusal } {
+    let name = text_of(a.name, "name", 100)?
+    let _ = Db.query("santa-about", "UPDATE secret_santa.exchanges SET name = $$2, budget = $$3 WHERE id = $$1::text::uuid", [t(exchange), t(name), t(budget_of(a.budget))])?
+}
+
+/// The people in a list typed or pasted, one to a line as `name, email, household`, and what's wrong with each line
+/// that isn't one.
+pub fn parse_members(lines: str) -> (Vec<santa.Member>, Vec<str>) {
+    let people: Vec<santa.Member> = []
+    let problems: Vec<str> = []
+    let again: Vec<str> = []
+    let n: u64 = 0
+    for line in lines.lines() {
+        n += 1
+        if line.trim().is_empty() { continue }
+        let parts: Vec<str> = []
+        for part in line.split(",") { parts.push(txt.squished(part)) }
+        if parts.len() != 3 { problems.push("Line $n: expected name, email, household but found ${txt.counted(parts.len(), "part")}."); continue }
+        if parts[0].is_empty() || parts[2].is_empty() { problems.push("Line $n: the name and household can't be blank."); continue }
+        let email = canonical_email(parts[1])
+        if !looks_like_email(email) { problems.push("Line $n: the email address doesn't look right."); continue }
+        let known = false
+        for p in people { if p.email == email { known = true } }
+        if !known { people.push(santa.Member { name: parts[0].clone(), email, household: parts[2].clone() }) }
+        else if !again.contains(email) {
+            problems.push("Line $n: ${parts[0]}'s email is already in the list.")
+            again.push(email)
+        }
+    }
+    (people, problems)
+}
+
+/// Replaces the list, or changes nothing and says what's wrong with it: a slip never drops someone without a word.
+priv fn save_members(exchange: str, lines: str) -> Vec<str> needs { Db } fails { DbFailed } {
+    let (people, problems) = parse_members(lines)
+    all_or_nothing("santa-members", || {
+        hold_exchange(exchange)?
+        // Someone already drawn can't go, or their draw would point at nobody.
+        let drawn = Db.query("santa-drawn", """
+            SELECT a.giver_email, (array_agg(a.giver_name ORDER BY d.year DESC))[1], max(d.year) FROM secret_santa.assignments a JOIN secret_santa.draws d ON d.id = a.draw_id
+            WHERE d.exchange_id = $$1::text::uuid GROUP BY a.giver_email ORDER BY 2
+            """, [t(exchange)])?
+        for row in drawn.rows {
+            let listed = false
+            for p in people { if p.email == text_at(row, 0) { listed = true } }
+            if !listed { problems.push("${text_at(row, 1)} (${text_at(row, 0)}) is in the ${text_at(row, 2)} draw. To give them a new address, use Change someone's email.") }
+        }
+        if problems.is_empty() {
+            let emails: Vec<str> = []
+            let names: Vec<str> = []
+            let homes: Vec<str> = []
+            for p in people { emails.push(p.email.clone()); names.push(p.name.clone()); homes.push(p.household.clone()) }
+            let _ = Db.query("santa-members-clear", "DELETE FROM secret_santa.members WHERE exchange_id = $$1::text::uuid", [t(exchange)])?
+            let _ = Db.query("santa-members-save", """
+                INSERT INTO secret_santa.members (exchange_id, email, name, household)
+                SELECT $$1::text::uuid, x.email, x.name, x.household FROM unnest($$2::text[], $$3::text[], $$4::text[]) AS x (email, name, household)
+                """, [t(exchange), text_array(emails), text_array(names), text_array(homes)])?
+        }
+    })?
+    problems
+}
+
+/// Moves someone to a new address everywhere in the exchange: the list, every draw, their wishes and reminders, and
+/// who mustn't have whom.
+priv fn change_email(exchange: str, change: santa.NewEmail) -> str needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let from = canonical_email(change.from)
+    let to = canonical_email(change.to)
+    if !looks_like_email(to) { fail asks("That new email address doesn't look right.") }
+    all_or_nothing("santa-email", || {
+        hold_exchange(exchange)?
+        let of = "draw_id IN (SELECT id FROM secret_santa.draws WHERE exchange_id = $$1::text::uuid)"
+        let taken = Db.query("santa-email-taken", """
+            SELECT 1 FROM secret_santa.members WHERE exchange_id = $$1::text::uuid AND email = $$2
+            UNION ALL SELECT 1 FROM secret_santa.assignments WHERE $of AND $$2 IN (giver_email, receiver_email)
+            """, [t(exchange), t(to)])?
+        if !taken.rows.is_empty() { fail Refusal { status: 409, why: "$to is already in this exchange." } }
+        let all: Vec<pg.Param> = [t(exchange), t(from), t(to)]
+        let listed = Db.query("santa-email-member", "UPDATE secret_santa.members SET email = $$3 WHERE exchange_id = $$1::text::uuid AND email = $$2 RETURNING 1", all)?
+        let gave = Db.query("santa-email-giver", "UPDATE secret_santa.assignments SET giver_email = $$3 WHERE $of AND giver_email = $$2 RETURNING 1", all)?
+        if listed.rows.is_empty() && gave.rows.is_empty() { fail Refusal { status: 404, why: "That person isn't in this exchange." } }
+        let _ = Db.query("santa-email-receiver", "UPDATE secret_santa.assignments SET receiver_email = $$3 WHERE $of AND receiver_email = $$2", all)?
+        let _ = Db.query("santa-email-wishes", "UPDATE secret_santa.wishes SET email = $$3 WHERE $of AND email = $$2", all)?
+        let _ = Db.query("santa-email-nudges", "UPDATE secret_santa.nudges SET email = $$3 WHERE $of AND email = $$2", all)?
+        let _ = Db.query("santa-email-never", """
+            UPDATE secret_santa.never_pairs SET giver_email = CASE giver_email WHEN $$2 THEN $$3 ELSE giver_email END, receiver_email = CASE receiver_email WHEN $$2 THEN $$3 ELSE receiver_email END
+            WHERE exchange_id = $$1::text::uuid AND $$2 IN (giver_email, receiver_email)
+            """, all)?
+    })?
+    log("info", "santa-email", "someone's email was changed in an exchange", "")
+    "Changed to $to."
+}
+
+/// Replaces the pairs among the people listed. A rule about someone taken off the list stays, in case they're back.
+priv fn save_never(exchange: str, pairs: Vec<santa.NeverPair>) needs { Db } fails { DbFailed, Refusal } {
+    let givers: Vec<str> = []
+    let receivers: Vec<str> = []
+    all_or_nothing("santa-never", || {
+        hold_exchange(exchange)?
+        let listed: Vec<str> = []
+        for p in people_in(exchange)? { listed.push(p.email.clone()) }
+        for p in pairs {
+            let giver = canonical_email(p.giver)
+            let receiver = canonical_email(p.receiver)
+            if giver == receiver || !listed.contains(giver) || !listed.contains(receiver) { fail asks("Pick two different people from the list.") }
+            givers.push(giver)
+            receivers.push(receiver)
+        }
+        let _ = Db.query("santa-never-clear", "DELETE FROM secret_santa.never_pairs WHERE exchange_id = $$1::text::uuid AND giver_email = ANY ($$2::text[]) AND receiver_email = ANY ($$2::text[])", [t(exchange), text_array(listed)])?
+        let _ = Db.query("santa-never-save", """
+            INSERT INTO secret_santa.never_pairs (exchange_id, giver_email, receiver_email)
+            SELECT $$1::text::uuid, x.giver, x.receiver FROM unnest($$2::text[], $$3::text[]) AS x (giver, receiver) ON CONFLICT DO NOTHING
+            """, [t(exchange), text_array(givers), text_array(receivers)])?
+    })?
+}
+
+/// The organizer saving someone's list for them, from wherever they posted it. Their Santa is told as if they'd saved it.
+priv fn wishes_for(config: Config, draw: str, w: santa.WishesFor) -> str needs { Db, Post, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let done = save_wishes(config, canonical_email(w.email), draw, w.wishes)?
+    log("info", "santa-wishes-for", "the organizer saved a wish list for someone", if done.changed { "changed" } else { "the same" })
+    if !done.changed { "That's the list they already had." } else if done.told { "Saved. Their Santa is being emailed." } else { "Saved. Their Santa can see it now." }
+}
+
+/// Emails whoever is behind: with no wish list yet, or a recipient whose list is in and nothing bought. Each is noted in
+/// `nudges` as it's picked, and nobody hears the same thing again for 20 hours, from either version.
+priv fn remind(config: Config, draw: str) -> str needs { Db, Post, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if config.smtp is .None { fail Refusal { status: 503, why: "Sending email isn't set up on the server." } }
+    let behind = all_or_nothing("santa-remind", || {
+        // Locked, so two taps can't both pick someone.
+        let _ = Db.query("santa-remind-hold", "SELECT 1 FROM secret_santa.draws WHERE id = $$1::text::uuid FOR UPDATE", [t(draw)])?
+        Db.query("santa-remind", """
+            WITH pairs AS (SELECT a.*, EXISTS (SELECT 1 FROM secret_santa.wishes w WHERE w.draw_id = a.draw_id AND w.email = a.receiver_email AND btrim(w.wishes) <> '') AS listed
+                FROM secret_santa.assignments a WHERE a.draw_id = $$1::text::uuid),
+            behind AS (SELECT 'wishes' AS kind, receiver_email AS email, receiver_name AS name, '' AS recipient FROM pairs WHERE NOT listed
+                UNION ALL SELECT 'buy', giver_email, giver_name, receiver_name FROM pairs WHERE listed AND bought_at IS NULL),
+            picked AS (SELECT b.*, NOT EXISTS (SELECT 1 FROM secret_santa.nudges n WHERE n.draw_id = $$1::text::uuid AND n.email = b.email AND n.kind = b.kind AND n.sent_at > now() - interval '20 hours') AS due FROM behind b),
+            noted AS (INSERT INTO secret_santa.nudges (draw_id, email, kind) SELECT $$1::text::uuid, email, kind FROM picked WHERE due)
+            SELECT kind, email, name, recipient, due::int FROM picked ORDER BY name
+            """, [t(draw)])?
+    })?
+    let where = site_url(config, "santa")
+    let count: u64 = 0
+    for row in behind.rows {
+        if number_at(row, 4) == 0 { continue }
+        count += 1
+        let to = text_at(row, 1)
+        let name = text_at(row, 2)
+        let recipient = text_at(row, 3)
+        if text_at(row, 0) == "wishes" { from_santa("santa-remind", to, name, "what would you like?", "Your Secret Santa doesn't know what you'd like yet. Add a few ideas at $where.") }
+        else { from_santa("santa-remind", to, name, "$recipient's list is in", "$recipient's wish list is in, and your gift isn't marked bought yet.\nSee their list at $where, and press \"I bought it\" once you have.") }
+    }
+    let skipped = behind.rows.len() - count
+    log("info", "santa-remind", "reminders going out", "$count, and $skipped reminded lately")
+    if behind.rows.is_empty() { return "Nobody is behind." }
+    let lately = if skipped > 0 { " $skipped already sent in the last day." } else { "" }
+    "Sending ${txt.counted(count, "reminder")}.$lately"
+}
+
+priv fn people_in(exchange: str) -> Vec<santa.Member> needs { Db } fails { DbFailed } {
+    let out: Vec<santa.Member> = []
+    for row in Db.query("santa-members", "SELECT name, email, household FROM secret_santa.members WHERE exchange_id = $$1::text::uuid ORDER BY household, name", [t(exchange)])?.rows {
+        out.push(santa.Member { name: text_at(row, 0), email: text_at(row, 1), household: text_at(row, 2) })
+    }
+    out
+}
+
+priv fn never_pairs(exchange: str) -> Vec<santa.NeverPair> needs { Db } fails { DbFailed } {
+    pairs_in(Db.query("santa-never-pairs", "SELECT giver_email, receiver_email FROM secret_santa.never_pairs WHERE exchange_id = $$1::text::uuid ORDER BY 1, 2", [t(exchange)])?)
+}
+
+priv fn pairs_in(found: pg.QueryResult) -> Vec<santa.NeverPair> {
+    let out: Vec<santa.NeverPair> = []
+    for row in found.rows { out.push(santa.NeverPair { giver: text_at(row, 0), receiver: text_at(row, 1) }) }
+    out
+}
+
+/// The year a draw is for: this one through Christmas Day, then the next.
+priv const DRAW_YEAR: str = "extract(year FROM $SANTA_TODAY + 6)::int"
+
+/// A draw made but not saved: the exchange's name and budget, the year, who's in it, and who has whom by place in that.
+priv struct Drawn { name: str, budget: str, year: u64, people: Vec<santa.Member>, pairs: Vec<(u64, u64)> }
+
+priv fn make_draw(exchange: str, avoid_last_year: bool) -> Drawn needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let row = Db.query("santa-draw-for", "SELECT name, budget, $DRAW_YEAR FROM secret_santa.exchanges WHERE id = $$1::text::uuid", [t(exchange)])?.rows[0].clone()
+    let year = text_at(row, 2)
+    let avoid = never_pairs(exchange)?
+    if avoid_last_year {
+        let last = Db.query("santa-last-pairs", """
+            SELECT giver_email, receiver_email FROM secret_santa.assignments
+            WHERE draw_id = (SELECT id FROM secret_santa.draws WHERE exchange_id = $$1::text::uuid AND year < $$2::text::int ORDER BY year DESC LIMIT 1)
+            """, [t(exchange), t(year)])?
+        for p in pairs_in(last) { avoid.push(p.clone()) }
+    }
+    let people = people_in(exchange)?
+    let from: u64 = 0
+    let bytes = std.sys.Random.bytes(8) catch { e => { log("error", "santa-draw", "no random numbers", "$e"); fail DbFailed {} } }
+    for b in bytes { from = from << 8 | b.to_u64() }
+    let r = std.rand.seeded(from)
+    let pairs = santa.draw_names(people, avoid, mut r) catch { santa.CantDraw { why } => fail asks(why) }
+    Drawn { name: text_at(row, 0), budget: text_at(row, 1), year: number_at(row, 2), people, pairs }
+}
+
+/// Drawn, shown and thrown away. The real one is made fresh.
+priv fn practice(me: str, exchange: str, ask: santa.DrawAsk) -> santa.Practice needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let d = make_draw(exchange, ask.avoidLastYear)?
+    let pairs: Vec<santa.NamePair> = []
+    for (g, to) in d.pairs { pairs.push(santa.NamePair { giver: d.people[g].name.clone(), receiver: d.people[to].name.clone() }) }
+    let letter = santa.letter(ask.letter, pairs[0].giver, pairs[0].receiver, d.budget, LETTERS_LEAD_TO)
+    santa.Practice { pairs, letter }
+}
+
+/// Saving this is what sends it: see the top of the file. Once saved it can't be undone.
+priv fn draw_for_real(me: str, exchange: str, ask: santa.DrawAsk) -> str needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let known = false
+    for l in santa.letters() { if l.0 == ask.letter { known = true } }
+    if !known { fail asks("Pick a letter.") }
+    let id = fresh_id("santa-draw")?
+    let count = all_or_nothing("santa-draw", || {
+        hold_exchange(exchange)?
+        let d = make_draw(exchange, ask.avoidLastYear)?
+        if ask.confirm.trim() != d.name.trim() { fail asks("Type the exchange's name, ${d.name}, to confirm.") }
+        let made = Db.query("santa-draw-save", """
+            INSERT INTO secret_santa.draws (id, exchange_id, year, letter, budget, drawn_by) VALUES ($$1::text::uuid, $$2::text::uuid, $$3::text::int, $$4, $$5, $$6)
+            ON CONFLICT (exchange_id, year) DO NOTHING RETURNING 1
+            """, [t(id), t(exchange), t("${d.year}"), t(ask.letter), t(d.budget), t(me)])?
+        if made.rows.is_empty() { fail Refusal { status: 409, why: "Names were already drawn for ${d.year}." } }
+        let all: Vec<Vec<str>> = [[], [], [], []]
+        for (g, to) in d.pairs {
+            all[0].push(d.people[g].email.clone())
+            all[1].push(d.people[g].name.clone())
+            all[2].push(d.people[to].email.clone())
+            all[3].push(d.people[to].name.clone())
+        }
+        let _ = Db.query("santa-draw-pairs", """
+            INSERT INTO secret_santa.assignments (draw_id, giver_email, giver_name, receiver_email, receiver_name)
+            SELECT $$1::text::uuid, x.* FROM unnest($$2::text[], $$3::text[], $$4::text[], $$5::text[]) AS x
+            """, [t(id), text_array(all[0]), text_array(all[1]), text_array(all[2]), text_array(all[3])])?
+        d.pairs.len()
+    })?
+    log("info", "santa-draw", "names drawn", "$count letters for the Scala app to send")
+    "Names drawn. Letters go out soon."
+}
+
+priv fn organizer_view(me: str, exchange: str) -> santa.Organizer needs { Db } fails { DbFailed, Refusal } {
+    let found = Db.query("santa-organizer", "SELECT name, budget, $DRAW_YEAR FROM secret_santa.exchanges WHERE id = $$1::text::uuid AND organizer = $$2", [t(exchange), t(me)])?
+    if found.rows.is_empty() { fail no_such("exchange") }
+    let row = found.rows[0].clone()
+    let out = santa.Organizer { id: exchange.clone(), name: text_at(row, 0), budget: text_at(row, 1), drawYear: number_at(row, 2), members: people_in(exchange)? }
+    let listed: Vec<str> = []
+    for p in out.members { listed.push(p.email.clone()) }
+    for p in never_pairs(exchange)? { if listed.contains(p.giver) && listed.contains(p.receiver) { out.never.push(p.clone()) } }
+    let years = Db.query("santa-organizer-draws", """
+        SELECT d.id, d.year, to_char(d.drawn_at AT TIME ZONE 'America/Denver', 'YYYY-MM-DD'), greatest(0, $CHRISTMAS - $SANTA_TODAY), ($SANTA_TODAY <= $CHRISTMAS)::int
+        FROM secret_santa.draws d WHERE d.exchange_id = $$1::text::uuid ORDER BY d.year DESC
+        """, [t(exchange)])?
+    for y in years.rows {
+        let status = santa.Status { id: text_at(y, 0), season: santa.Season { year: number_at(y, 1), startedOn: text_at(y, 2), daysLeft: number_at(y, 3), active: number_at(y, 4) == 1 } }
+        // Each as a giver, with their own list.
+        let people = Db.query("santa-organizer-people", """
+            SELECT a.giver_name, (a.emailed_at IS NOT NULL)::int, (a.bought_at IS NOT NULL)::int, a.giver_email, w.wishes
+            FROM secret_santa.assignments a LEFT JOIN secret_santa.wishes w ON w.draw_id = a.draw_id AND w.email = a.giver_email
+            WHERE a.draw_id = $$1::text::uuid ORDER BY a.giver_name
+            """, [t(status.id)])?
+        for p in people.rows {
+            let wishes = text_at(p, 4)
+            status.people.push(santa.Person { email: text_at(p, 3), progress: santa.Progress { name: text_at(p, 0), emailed: number_at(p, 1) == 1, bought: number_at(p, 2) == 1, hasWishes: !wishes.trim().is_empty() }, wishes })
+        }
+        if out.lastYear is .None && status.season.year < out.drawYear { out.lastYear = .Some(status.season.year) }
+        out.draws.push(status)
+    }
+    out
+}

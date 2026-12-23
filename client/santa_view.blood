@@ -50,7 +50,7 @@ priv fn exchange_rows(mut m: Model, mut rows: Vec<kit.Row<Msg>>, at: u64) {
     }
     if e.organizer {
         rows.push(.Gap)
-        rows.push(.Pick { label: "Organize ${e.name}", after: "", detail: "People, drawing names and reminders, in the other version", chosen: false, msg: .Santa(.Organize(at)), beside: .None })
+        rows.push(.Pick { label: "Organize ${e.name}", after: "", detail: "People, drawing names and reminders", chosen: false, msg: .Santa(.Organize(at)), beside: .None })
     }
 }
 
@@ -59,6 +59,8 @@ priv fn santa_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
     if m.santa.view.exchanges.is_empty() { m.say_note(mut rows, "You're not in a gift exchange yet. When an organizer adds ${m.santa.view.email}, it'll show up here.") }
     let count = m.santa.view.exchanges.len()
     for i in 0..count { exchange_rows(mut m, mut rows, i) }
+    if m.santa.view.canStart { rows.push(.Gap); rows.push(run_press("start", "Start a gift exchange", .Start, .Plain)) }
+    if m.santa.run.again { rows.push(run_press("again", "Try again", .Again, .Primary)) }
     let old: Vec<(str, santa.Draw)> = []
     for e in m.santa.view.exchanges { for d in e.draws { if !d.season.active { old.push((e.name.clone(), d.clone())) } } }
     if old.is_empty() { return rows }
@@ -77,9 +79,16 @@ pub fn Model.lay_out_santa(mut m: Model) {
     m.page.show_bar(.Hidden, "", "")
     m.santa.shown = []
     m.santa.links = []
-    let rows: Vec<kit.Row<Msg>> = if m.page.stage != .Ready { m.page.stage_rows("Secret Santa", "Sign in to see who you're Santa for.", .Page(.SignIn), .Page(.SignOut)) } else { santa_rows(mut m) }
+    let rows: Vec<kit.Row<Msg>> = if m.page.stage != .Ready { m.page.stage_rows("Secret Santa", "Sign in to see who you're Santa for.", .Page(.SignIn), .Page(.SignOut)) } else if m.santa.place.organize.is_empty() { santa_rows(mut m) } else { run_rows(m) }
     rows.push(.Gap)
     m.show_rows(move rows)
+}
+
+pub fn Model.santa_header_height(m: Model) -> f32 { if m.santa.place.organize.is_empty() || m.page.stage != .Ready { 0.0 } else { kit.HEADER } }
+
+priv fn santa_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    if m.santa_header_height() == 0.0 { return }
+    m.page.header(mut v, look, kit.Button { key: "back", label: "Santa", msg: Msg.Santa(.Home) }, if m.santa.run.now is .Some(o) { o.name.clone() } else { "Organize" }, .None)
 }
 
 pub fn Model.santa_footer_height(m: Model) -> f32 { if m.page.stage != .Ready { 0.0 } else { m.page.band_height(no_band()) } }

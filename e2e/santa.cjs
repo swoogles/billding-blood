@@ -24,6 +24,8 @@ run(async person => {
   const ana = await person('santa', ANA), ben = await person('santa', BEN)
   await until('who she gives to', has(ana, `Cousins ${n}`, `${year} Secret Santa is on`, "You're Santa for ben.", 'Up to $50', "hasn't written a wish list yet", '0 of 3 wish lists in · 0 of 3 gifts bought', 'Organize'))
   await until('who he does', has(ben, "You're Santa for cam."))
+  const refused = await Promise.all([['GET', ''], ['PUT', '/members', { lines: '' }], ['POST', '/draws', { letter: 'hr', confirm: `Cousins ${n}` }], ['POST', '/practice', { letter: 'hr' }]].map(([how, what, body]) => ben.api(how, `/api/exchanges/${X}${what}`, body)))
+  check('only its organizer gets in', refused.every(r => r.status() === 404) && (await ben.api('POST', `/api/draws/${NOW}/remind`)).status() === 404 && (await ben.api('PUT', `/api/draws/${NOW}/wishes-for`, { email: CAM, wishes: 'x' })).status() === 404)
   check('and no organizing', !(await tree(ben)).includes('Organize'))
   const sent = await (await ben.api('GET', '/api/home')).text()
   check('nobody else has whom, nor emails', !sent.includes(ANA) && !sent.includes(CAM) && (sent.match(/"recipient"/g) ?? []).length === 1 && !sent.includes('Strangers'), sent)

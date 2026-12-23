@@ -9,9 +9,18 @@ pub enum SantaMsg {
     Link(u64),
     Organize(u64),
     Past,
+    Home,
+    /// What an organizer does: see santa_organize.blood.
+    Run(RunMsg),
 }
 
+/// `organize` is the exchange being run, or "" for their own page.
+@derive(std.Json)
+pub struct SantaPlace { pub organize: str = "" }
+
 pub struct Santa {
+    pub place: SantaPlace = SantaPlace {},
+    pub run: Running = Running {},
     pub view: santa.View = santa.View {},
     /// The draws and links on screen, in order.
     pub shown: Vec<santa.Draw> = [],
@@ -22,8 +31,24 @@ pub struct Santa {
     pub draft: Option<str> = .None,
 }
 
-/// Names are drawn, and letters and reminders sent, by the Scala app only.
-priv const ORGANIZE: str = "https://santa.billdingsoftware.com/organize/"
+/// Goes to their own page, or to running an exchange. `push` adds a step for the back button, and `look` loads it.
+pub fn Model.santa_go(mut m: Model, push: bool, move place: SantaPlace, look: bool) {
+    let body = std.json.encode(place)
+    m.santa_at(move place)
+    m.page.put_in_address(push, body)
+    if !look { return }
+    if m.santa.place.organize.is_empty() { m.page.look_again("/api/home") } else { m.look_at_exchange() }
+}
+
+priv fn Model.santa_at(mut m: Model, move place: SantaPlace) {
+    m.page.trouble = ""
+    m.page.offer_undo("")
+    let changes = m.santa.run.changes
+    if place.organize != m.santa.place.organize { m.santa.run = Running { changes: changes + 1 } }
+    m.santa.place = move place
+    m.lay_out_santa()
+    m.page.scroll_to_top()
+}
 
 priv fn Model.take_santa(mut m: Model, body: str, keep: bool) {
     let .Some(v) = (try std.json.decode<santa.View>(body)).ok() else { m.page.trouble = NONSENSE; return }
@@ -35,15 +60,21 @@ priv fn Model.take_santa(mut m: Model, body: str, keep: bool) {
 /// What the page says, for Secret Santa.
 pub fn santa_heard(mut m: Model, e: kit.Event) -> bool {
     match e {
-        .Went(_) => if m.page.stage == .Loading { m.page.recall("view"); m.page.ask_who() },
+        .Went(text) => {
+            let place = std.json.decode<SantaPlace>(text) catch { _ => return false }
+            m.santa_at(move place)
+            if m.page.stage == .Loading { m.page.recall("view"); m.page.ask_who() }
+            m.look_at_exchange()
+        },
         .Remembered(a) => {
             if a.is_good() && m.page.stage == .Loading { m.take_santa(a.body, false) }
             m.page.look_again("/api/home")
         },
         .Answered(a) => m.santa_answered(a),
         .Filled(f) => m.santa_filled(f),
-        .Look { back } => { if back { m.page.look_again("/api/home") } },
-        .Typed(_) | .Added(_) | .Key(_) | .NewsOver | .Changed => return true,
+        .Look { back } => { if back { m.page.look_again("/api/home"); m.look_at_exchange() } },
+        .Key(key) => { if key == "Undo" || key == "DismissUndo" { m.run_undo(key == "Undo") } },
+        .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
         _ => return false,
     }
     m.lay_out_santa()
@@ -53,6 +84,7 @@ pub fn santa_heard(mut m: Model, e: kit.Event) -> bool {
 priv fn Model.santa_answered(mut m: Model, a: kit.Answer) {
     if m.page.is_old_look(a) { return }
     if a.status == 401 { m.page.signed_out(); return }
+    if m.run_answered(a) { return }
     if a.is_look() {
         if m.page.viewed(a, "No connection, and your exchanges aren't on this device yet.") is .Some(body) { m.take_santa(body, true) }
     } else if a.key == "wishes" || a.key == "bought" {
@@ -75,7 +107,9 @@ pub fn update_santa(mut m: Model, msg: SantaMsg) {
     match msg {
         .Past => m.santa.past = !m.santa.past,
         .Link(i) => { if i < m.santa.links.len() { let link = m.santa.links[i].clone(); m.page.open(link) } },
-        .Organize(i) => { if i < m.santa.view.exchanges.len() { let id = m.santa.view.exchanges[i].id.clone(); m.page.open("$ORGANIZE$id") } },
+        .Organize(i) => { if i < m.santa.view.exchanges.len() { let organize = m.santa.view.exchanges[i].id.clone(); m.santa_go(true, SantaPlace { organize }, true) } },
+        .Home => m.santa_go(true, SantaPlace {}, true),
+        .Run(what) => update_running(mut m, what),
         .Write(i) => {
             if i >= m.santa.shown.len() { return }
             let d = m.santa.shown[i].clone()
@@ -101,6 +135,7 @@ pub fn update_santa(mut m: Model, msg: SantaMsg) {
 }
 
 priv fn Model.santa_filled(mut m: Model, f: kit.Filled) {
+    if m.run_filled(f) { return }
     let .Some(d) = m.santa_draw() else { return }
     if f.id == "bought" { m.do_now("bought", "PUT", "/api/draws/${d.id}/bought", std.json.encode(santa.Bought { bought: !d.bought })) }
     else if f.id == "wishes" {

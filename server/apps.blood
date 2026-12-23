@@ -29,7 +29,7 @@ pub fn apps() -> Vec<AppInfo> {
         AppInfo { name: "school", subdomain: "school.family", group: "family", title: "School", short: "School", about: "What's for lunch at school", why_sign_in: "Sign in to see the lunch menu." },
         AppInfo { name: "bus", subdomain: "bus", group: "", title: "CB Buses", short: "Buses", about: "Gunnison Valley bus times and trips", why_sign_in: "Nothing here needs signing in." },
         AppInfo { name: "sayings", subdomain: "sayings", group: "", title: "Sayings", short: "Sayings", about: "The funny and sweet things your kids say", more_for: "family", gives: "Lets them start a family (anyone signed in can join one by invite)", why_sign_in: "Sign in to see your family's sayings.", link: .Some(("invite", "invite")) },
-        AppInfo { name: "santa", subdomain: "santa", group: "", title: "Secret Santa", short: "Santa", about: "Who you're Santa for, and everyone's wish lists", why_sign_in: "Sign in to see who you're Santa for." },
+        AppInfo { name: "santa", subdomain: "santa", group: "", title: "Secret Santa", short: "Santa", about: "Who you're Santa for, and everyone's wish lists", why_sign_in: "Sign in to see who you're Santa for.", link: .Some(("organize", "organize")) },
         AppInfo { name: "dance", subdomain: "dance", group: "", title: "Move the Butte", short: "Butte", about: "Countdown, schedule and to-dos for the show", gives: "Makes them a leader of every piece", why_sign_in: "Sign in to keep your pieces and to-dos." },
     ]
 }

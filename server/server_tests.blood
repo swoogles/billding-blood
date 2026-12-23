@@ -280,3 +280,13 @@ test "subjects that aren't plain letters" {
     let long = header_text("é é é é é é é é é é é é é é é é é é é é é é é é é é é é é é")
     for line in long.split("\r\n ") { assert line.len() <= 75 && line.starts_with("=?UTF-8?B?") }
 }
+
+test "the people in an exchange, as typed" {
+    let (people, none) = parse_members("Ana, Ana@Example.com, A\n\n  Ben,ben@example.com,B  \n")
+    assert none.is_empty() && people.len() == 2
+    assert people[0].email == "ana@example.com" && people[1].name == "Ben" && people[1].household == "B"
+    let (good, bad) = parse_members("Ana, ana@example.com, A\nBen, not-an-email, B\nCal, cal@example.com\nana, ANA@example.com, C\n, x@example.com, D")
+    assert good.len() == 1 && bad.len() == 4
+    assert bad[0].starts_with("Line 2: the email") && !bad[0].contains("not-an-email")
+    assert bad[1].starts_with("Line 3: expected") && bad[2].starts_with("Line 4: ana's email") && bad[3].starts_with("Line 5: the name")
+}

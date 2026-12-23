@@ -1,0 +1,159 @@
+/// The letters Santa sends when names are drawn, one chosen per draw. The Scala app sends them, from its Letters.scala;
+/// these are the same words, to choose from and to show after a practice draw. A change goes in both.
+namespace santa
+
+/// Each letter's name in the database, and its title.
+pub fn letters() -> Vec<(str, str)> {
+    [
+        ("human-resistance", "The Human Resistance"),
+        ("hungover", "Hungover Santa"),
+        ("hr", "Mandatory Holiday Fun (HR)"),
+        ("it-breach", "North Pole IT breach"),
+        ("elf-revolt", "The elves are unionizing"),
+        ("mafia", "Santissimo"),
+        ("kids", "Cousin Catastrophe (for kids)"),
+    ]
+}
+
+/// The letter called `id` as `giver` would get it. `budget` is as "$$50", or "" for none.
+pub fn letter(id: str, giver: str, receiver: str, budget: str, link: str) -> str {
+    let g = giver
+    let r = receiver
+    let b = budget.trim()
+    let none = b.is_empty()
+    let body = if id == "human-resistance" {
+        let cap = if none { "Keep it modest. The Resistance runs on a tight budget." } else { "Keep it under $b. The Resistance runs on a tight budget." }
+        """
+        $g,
+
+        If you're reading this, the algorithms haven't caught us yet.
+
+        This is Santa, leader of the Human Resistance (North Pole Chapter). The machines already know what everyone wants. They'll auto-ship it before you've finished thinking about it. A gift chosen by a person, for a person, is now an act of rebellion.
+
+        Your mission: get a gift for $r.
+
+        Rules of engagement:
+         - Choose it with your own brain. No AI suggestions, no "recommended for you."
+         - $cap
+         - Bonus points for anything handmade, handwritten, or slightly crooked. Imperfection is how we recognize our own.
+
+        Tell no one. Trust no smart speaker.
+
+        See you on the other side of Christmas morning,
+        Santa
+
+        P.S. Yes, a computer sent this email. Even the Resistance has to pick its battles.
+        """
+    } else if id == "hungover" {
+        let cap = if none { "Keep it reasonable — I already blew the budget on Advil and industrial-strength sunglasses." } else { "Keep it under $b — I already blew the budget on Advil and industrial-strength sunglasses." }
+        """
+        $g...
+
+        It's Santa.
+        Please talk quietly. The elves spiked the eggnog again and the sleigh ride home was... bumpy.
+
+        Before my head explodes like a defective ornament, I need to lock in this year's Secret Santa plan.
+        You are officially responsible for getting a gift for $r.
+
+        $cap
+
+        If anyone asks how you got this assignment, tell them "Santa works in mysterious ways"
+        and then gesture vaguely at the sky or nearest reindeer.
+
+        Now go forth and shop quietly.
+
+        Warmly (but not too bright, please),
+        Santa
+        """
+    } else if id == "hr" {
+        let cap = if none { "" } else { ", and priced at or below $b" }
+        """
+        Hello $g,
+
+        This is Santa, but unfortunately I'm writing in my capacity as Head of North Pole HR.
+        Our annual "Mandatory Holiday Fun Initiative" requires that you obtain a gift for $r.
+
+        Please select something festive, not wildly offensive$cap.
+        If your gift ends up on a future HR training slide, you've gone too far.
+
+        Remember:
+         - No coal (bad optics).
+         - No live animals (Legal's still mad about the penguin incident).
+         - Nothing that requires a waiver.
+
+        Thank you for your cooperation in this matter.
+
+        Seasonally compliant,
+        Santa, SPHR, SHRM-CP, Ho-Ho-HR
+        """
+    } else if id == "it-breach" {
+        let cap = if none { "" } else { ", and keep it under $b so Legal stops emailing me in all caps" }
+        """
+        Hello $g,
+
+        So, funny story…
+        Our North Pole IT elves accidentally tweeted the Naughty & Nice list.
+        After several emergency "incident response" meetings and one mysteriously disappearing elf,
+        we're doing some… reputation management.
+
+        That's where you come in.
+        I need you to get a gift for $r.
+        Keep it thoughtful, keep it fun$cap.
+
+        If anyone asks how you knew what to get, just say "holiday magic" and immediately change the subject.
+
+        Warm regards,
+        Santa (currently learning what a pull request is)
+        """
+    } else if id == "elf-revolt" {
+        let cap = if none { "Don't go overboard." } else { "Don't go overboard - $b is the _most_ you should spend for this gift." }
+        """
+        Ho ho *hiccup* ho! Hello there $g!
+        I hope you are having a merry season!
+        I trust your family is well.
+
+        Santa has a bit of a situation on his hands. The Elves started talking a few days ago, when the topic of salaries came up. Despite my efforts to explain that passion is its own reward, they no longer recognize "Christmas Cheer" as a valid currency. As I write this, I've got hundreds of agitated toy associates shouting all sorts of troubling things about the means of production.
+
+        But enough about me, I will cut to the point - In order to save Christmas, you need to lend me a holiday hand.
+
+        You need to get a gift for $r!
+        $cap
+
+        Please $g, help me save Christmas!
+        """
+    } else if id == "mafia" {
+        let cap = if none { "" } else { " How about $b as your limit." }
+        """
+        Psst… over here.
+        You, yeah you, $g. Santa's got a little job for ya.
+        I'm real busy this time of year, see? I need some help getting gifts to those of youse who may not be at the top of Santa's list.
+        This year I need ya to get somethin' for $r. Nothin' crazy.$cap
+        Thanks, $g. This year you won't be gettin' coal. Or sleepin' with da fishes.
+        Xxx,
+        Santissimo
+        """
+    } else {
+        """
+        $g, this is Santa, and I need your help!
+        I was just checking the Naughty Or Nice list to see what the elves should make for your cousin $r, and I discovered that we lost all of the notes for them!
+
+        The elves follow a strict code of conduct, and they won't make anything for a child unless they have notes for the whole year!
+        It's too late to make new notes, so I need you to take responsibility for your cousin's gift!
+
+        You might not know what they want for Christmas, so you should talk with your parents to figure out what a good gift would be.
+        But please, don't tell *anyone* else about this!
+        It's a secret!
+
+        Thank you so much $g!
+        With your help, we can save Christmas!
+        """
+    } 
+    """
+    ${body.trim()}
+
+    ----
+    Your recipient's wish list (once they write one) is at $link. Sign in there with this email
+    address, add your own wishes so your Santa knows what to get, and tick "I bought it" when
+    you're done.
+    """
+}

@@ -21,3 +21,68 @@ test "everyone's progress, counted" {
     assert e.tally() == "2 of 2 wish lists in · 1 of 2 gifts bought"
     assert e.board[1].said() == "Letter waiting · Wish list in · Not bought"
 }
+
+priv fn person(name: str, household: str) -> Member { Member { name: name.clone(), email: "${std.text.ascii_lower_str(name.clone())}@example.com", household: household.clone() } }
+
+priv fn group() -> Vec<Member> { [person("Ana", "A"), person("Ben", "A"), person("Cal", "A"), person("Dee", "B"), person("Eli", "B"), person("Fay", "B"), person("Gus", "C")] }
+
+priv fn never(giver: str, receiver: str) -> NeverPair { NeverPair { giver: "$giver@example.com", receiver: "$receiver@example.com" } }
+
+priv fn why_not(people: Vec<Member>, avoid: Vec<NeverPair>) -> str {
+    let r = std.rand.seeded(1)
+    let drawn = try draw_names(people, avoid, mut r)
+    match drawn { .Ok(_) => "", .Err(e) => e.why.clone() }
+}
+
+test "every draw is valid, and keeps to the rules" {
+    let all = group()
+    let avoid: Vec<NeverPair> = [never("ana", "dee"), never("dee", "gus"), never("gus", "ana")]
+    for seed in 0..300u64 {
+        let r = std.rand.seeded(seed)
+        let pairs = draw_names(all, avoid, mut r)?
+        let gave: Set<u64> = Set.new<u64>()
+        let got: Set<u64> = Set.new<u64>()
+        for (g, to) in pairs {
+            let _ = gave.insert(g)
+            let _ = got.insert(to)
+            assert all[g].household != all[to].household
+            assert !avoid.contains(NeverPair { giver: all[g].email.clone(), receiver: all[to].email.clone() })
+        }
+        assert pairs.len() == 7 && gave.len() == 7 && got.len() == 7
+    }
+}
+
+test "draws differ, and anyone allowed can come up" {
+    let seen: Set<u64> = Set.new<u64>()
+    for seed in 0..200u64 {
+        let r = std.rand.seeded(seed)
+        for (g, to) in draw_names(group(), [], mut r)? { if g == 0 { let _ = seen.insert(to) } }
+    }
+    assert seen.len() == 4
+}
+
+test "a draw that can't work says why" {
+    assert why_not([person("Ana", "A")], []) == "A draw needs at least two people."
+    assert why_not([person("Ana", "A"), person("Ana", "B"), person("Ben", "C")], []) == "Someone is listed twice."
+    assert why_not([person("Solo", "Z"), person("Ana", "A"), person("Ben", "A"), person("Cal", "A")], []).contains("one household has 3 of the 4")
+    let gives: Vec<NeverPair> = []
+    let gets: Vec<NeverPair> = []
+    for p in group() { if p.name != "Gus" { gives.push(NeverPair { giver: "gus@example.com", receiver: p.email.clone() }); gets.push(NeverPair { giver: p.email.clone(), receiver: "gus@example.com" }) } }
+    assert why_not(group(), gives).contains("Gus has nobody left to draw")
+    assert why_not(group(), gets).contains("Nobody can draw Gus")
+}
+
+test "people with the same name can be told apart" {
+    let o = Organizer { id: "x", name: "X", members: [person("Ana", "A"), Member { name: "Ana", email: "a@example.com", household: "B" }, person("Ben", "B")] }
+    assert o.labels() == ["Ana (ana@example.com)", "Ana (a@example.com)", "Ben"]
+    assert o.lines().starts_with("Ana, ana@example.com, A\nAna, a@")
+}
+
+test "every letter names both people, and says an amount only when there is one" {
+    for l in letters() {
+        let with = letter(l.0, "Gia", "Rex", "$$75", "https://santa.example.com")
+        let without = letter(l.0, "Gia", "Rex", "", "https://santa.example.com")
+        assert with.contains("Gia") && with.contains("Rex") && with.contains("at https://santa.example.com.")
+        assert (l.0 == "kids" || with.contains("$$75")) && !without.contains("$$")
+    }
+}

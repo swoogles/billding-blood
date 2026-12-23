@@ -1,0 +1,300 @@
+/// Running a gift exchange: the organizer's screen in Secret Santa. It's only ever the server's latest, and
+/// nothing on it works offline.
+namespace client
+
+@derive(Copy)
+pub enum RunMsg {
+    About,
+    People,
+    Email,
+    AddNever,
+    /// By place: a never-pair, and someone in the draw that's on.
+    DropNever(u64),
+    Person(u64),
+    Letter,
+    AvoidLast,
+    Practice,
+    Pairs,
+    Draw,
+    Remind,
+    /// The last form again, with what was typed.
+    Again,
+    Start,
+}
+
+pub struct Running {
+    pub now: Option<santa.Organizer> = .None,
+    /// How many changes were asked for: an answer from before the last one is old.
+    pub changes: u64 = 0,
+    /// The form on screen or last sent, and whether what it asked for wasn't done.
+    pub form: Option<kit.Form> = .None,
+    pub again: bool = false,
+    /// Whose wish list a form is for.
+    pub person: str = "",
+    pub letter: str = "human-resistance",
+    pub repeat: bool = false,
+    pub practice: Option<santa.Practice> = .None,
+    pub shown: bool = false,
+    /// The pairs before one was dropped, to put back.
+    pub before: Vec<santa.NeverPair> = [],
+}
+
+priv fn Model.run_path(m: Model) -> str { "/api/exchanges/${m.santa.place.organize}" }
+
+/// Loads the exchange the address names, if it's one to run.
+pub fn Model.look_at_exchange(mut m: Model) {
+    if m.santa.place.organize.is_empty() { return }
+    let path = m.run_path()
+    m.page.get("exchange ${m.santa.run.changes}", path)
+}
+
+/// Asks for a change. The answer is the exchange as it then is.
+priv fn Model.run_change(mut m: Model, method: str, path: str, body: str) {
+    m.santa.run.changes += 1
+    // Putting a pair back now would undo this too.
+    m.santa.run.before = []
+    m.page.offer_undo("")
+    m.do_now(if path == "/api/exchanges" { "started" } else { "changed" }, method, path, body)
+}
+
+/// Whether `a` was for this screen.
+pub fn Model.run_answered(mut m: Model, a: kit.Answer) -> bool {
+    if a.key == "practice" {
+        if !a.is_good() { m.santa.run.practice = .None; m.page.trouble = a.why(); return true }
+        m.santa.run.practice = (try std.json.decode<santa.Practice>(a.body)).ok()
+        m.santa.run.shown = false
+        return true
+    }
+    let looked = a.key.starts_with("exchange ")
+    if !looked && a.key != "changed" && a.key != "started" { return false }
+    if looked && a.key != "exchange ${m.santa.run.changes}" { return true }
+    if !a.is_good() {
+        // Looking again in the background can fail quietly.
+        if looked && m.santa.run.now is .Some(_) { return true }
+        m.page.trouble = if a.status == 0 { "No connection. Running an exchange needs one." } else { a.why() }
+        if !looked && m.santa.run.form is .Some(_) { m.santa.run.again = true }
+        return true
+    }
+    let .Some(o) = (try std.json.decode<santa.Organizer>(a.body)).ok() else { m.page.trouble = NONSENSE; return true }
+    if a.key == "started" { m.santa_go(false, SantaPlace { organize: o.id.clone() }, false) }
+    if o.id != m.santa.place.organize { return true }
+    if !looked {
+        m.santa.run.again = !o.problems.is_empty()
+        if o.problems.is_empty() { m.santa.run.form = .None }
+        if !o.said.is_empty() { m.page.say(o.said) }
+        // It was drawn from who was in it before.
+        m.santa.run.practice = .None
+    }
+    m.santa.run.now = .Some(o.clone())
+    true
+}
+
+/// Shows a form, and remembers it in case what it asks for isn't done.
+priv fn Model.run_form(mut m: Model, form: kit.Form) {
+    m.santa.run.again = false
+    m.santa.run.form = .Some(form.clone())
+    m.page.show_form(form)
+}
+
+/// The draw that's on, if there is one.
+priv fn running_draw(o: santa.Organizer) -> Option<santa.Status> {
+    if !o.draws.is_empty() && o.draws[0].season.active { .Some(o.draws[0].clone()) } else { .None }
+}
+
+priv fn letter_title(id: str) -> str {
+    for l in santa.letters() { if l.0 == id { return l.1.clone() } }
+    ""
+}
+
+priv const BOTH: str = "Both ways"
+priv const ONE_WAY: str = "Only that way"
+
+pub fn update_running(mut m: Model, msg: RunMsg) {
+    if msg is .Start {
+        m.run_form(kit.Form { id: "start", title: "Start a gift exchange", ok: "Start it", fields: about_fields("", "") })
+        return
+    }
+    let .Some(o) = m.santa.run.now.clone() else { return }
+    match msg {
+        .About => m.run_form(kit.Form { id: "about", title: "Name and limit", ok: "Save", fields: about_fields(o.name, o.budget) }),
+        .People => m.run_form(kit.Form {
+            id: "people", title: "People", ok: "Save", about: "One to a line: name, email, household. They sign in with that email, and nobody draws someone from their own household.",
+            fields: [kit.Field { label: "Everyone in it", value: o.lines(), kind: "long", hint: "Ana, ana@example.com, Smith" }],
+        }),
+        .Email => m.run_form(kit.Form {
+            id: "email", title: "Change someone's email", ok: "Change", about: "For someone who signs in with a different address. Their draws and wish lists move with them.",
+            fields: [kit.Field { label: "Who", value: if o.members.is_empty() { "" } else { o.labels()[0].clone() }, kind: "choice", choices: o.labels() }, kit.Field { label: "New email" }],
+        }),
+        .AddNever => {
+            let names = o.labels()
+            if names.len() < 2 { return }
+            m.run_form(kit.Form {
+                id: "never", title: "Never pair", ok: "Add", fields: [
+                    kit.Field { label: "This person", value: names[0].clone(), kind: "choice", choices: names.clone() },
+                    kit.Field { label: "won't draw", value: names[1].clone(), kind: "choice", choices: names.clone() },
+                    kit.Field { label: "And the other way round?", value: BOTH, kind: "choice", choices: [BOTH, ONE_WAY] },
+                ],
+            })
+        },
+        .DropNever(i) => {
+            if i >= o.never.len() { return }
+            let left: Vec<santa.NeverPair> = []
+            for at in 0..o.never.len() { if at != i { left.push(o.never[at].clone()) } }
+            m.save_never_pairs(left)
+            m.santa.run.before = o.never.clone()
+            m.page.offer_undo("${o.name_of(o.never[i].giver)} may draw ${o.name_of(o.never[i].receiver)} again")
+        },
+        .Person(i) => {
+            let .Some(d) = running_draw(o) else { return }
+            if i >= d.people.len() { return }
+            let p = d.people[i].clone()
+            m.santa.run.person = p.email.clone()
+            m.run_form(kit.Form {
+                id: "wishes-for", title: "${p.progress.name}'s wish list", ok: "Save", about: "Fill it in for them from wherever they posted it. Their Santa is told, as if they'd saved it themselves.",
+                fields: [kit.Field { label: "What they'd like", value: p.wishes.clone(), kind: "long", hint: "Paste what they posted" }],
+            })
+        },
+        .Letter => {
+            let titles: Vec<str> = []
+            for l in santa.letters() { titles.push(l.1.clone()) }
+            m.run_form(kit.Form { id: "letter", title: "Santa's letter", ok: "Choose", fields: [kit.Field { label: "Letter", value: letter_title(m.santa.run.letter), kind: "picker", choices: titles }] })
+        },
+        .AvoidLast => { m.santa.run.repeat = !m.santa.run.repeat; m.santa.run.practice = .None },
+        .Practice => { let path = "${m.run_path()}/practice"; let body = std.json.encode(m.draw_ask("")); m.do_now("practice", "POST", path, body) },
+        .Pairs => m.santa.run.shown = !m.santa.run.shown,
+        .Draw => m.run_form(kit.Form {
+            id: "draw", title: "Draw names for ${o.drawYear}?", ok: "Draw names and email everyone", danger: true,
+            about: "Santa emails each of the ${o.members.len()} people who they give to, starting in a few minutes. It can't be undone.",
+            fields: [kit.Field { label: "Type “${o.name}” to confirm" }],
+        }),
+        .Remind => m.page.confirm("remind", "Remind everyone who's behind?", "It emails whoever has no wish list yet, or hasn't bought a gift though their person's list is in. Nobody gets the same reminder twice in a day.", "Send reminders"),
+        .Again => { if m.santa.run.form is .Some(form) { let f = form.clone(); m.page.show_form(f) } },
+        .Start => {},
+    }
+}
+
+priv fn about_fields(name: str, budget: str) -> Vec<kit.Field> {
+    [kit.Field { label: "Name", value: name.clone(), hint: "Cousins" }, kit.Field { label: "Spending limit, if there is one", value: budget.clone(), hint: "$$50" }]
+}
+
+priv fn Model.draw_ask(m: Model, confirm: str) -> santa.DrawAsk { santa.DrawAsk { letter: m.santa.run.letter.clone(), avoidLastYear: !m.santa.run.repeat, confirm: confirm.clone() } }
+
+priv fn Model.save_never_pairs(mut m: Model, pairs: Vec<santa.NeverPair>) {
+    let path = "${m.run_path()}/never-pairs"
+    m.run_change("PUT", path, std.json.encode(santa.Never { pairs: pairs.clone() }))
+}
+
+/// Puts back a never-pair just dropped, or stops offering to.
+pub fn Model.run_undo(mut m: Model, really: bool) {
+    let before = std.mem.take(mut m.santa.run.before)
+    m.page.offer_undo("")
+    if really && !before.is_empty() { m.save_never_pairs(before) }
+}
+
+/// The email behind one of the labels a form offered.
+priv fn labelled(o: santa.Organizer, label: str) -> str {
+    let labels = o.labels()
+    for i in 0..labels.len() { if labels[i] == label { return o.members[i].email.clone() } }
+    ""
+}
+
+/// Does what a form here asked for. False when it wasn't one of these.
+pub fn Model.run_filled(mut m: Model, f: kit.Filled) -> bool {
+    let first = f.values.get(0) ?? ""
+    let second = f.values.get(1) ?? ""
+    let at = m.run_path()
+    if f.id == "remind" {
+        let .Some(o) = m.santa.run.now.clone() else { return true }
+        if running_draw(o) is .Some(d) { m.santa.run.form = .None; m.run_change("POST", "/api/draws/${d.id}/remind", "") }
+        return true
+    }
+    let .Some(form) = m.santa.run.form.clone() else { return false }
+    if form.id != f.id { return false }
+    // What was typed is kept until it's done, but for the name that confirms a draw.
+    if f.id != "draw" { for i in 0..form.fields.len() { form.fields[i].value = f.values.get(i) ?? "" } }
+    m.santa.run.form = .Some(form)
+    if f.id == "start" { m.run_change("POST", "/api/exchanges", std.json.encode(santa.About { name: first, budget: second })); return true }
+    let .Some(o) = m.santa.run.now.clone() else { return true }
+    if f.id == "about" { m.run_change("PUT", at, std.json.encode(santa.About { name: first, budget: second })) }
+    else if f.id == "people" { m.run_change("PUT", "$at/members", std.json.encode(santa.Lines { lines: first })) }
+    else if f.id == "email" { m.run_change("PUT", "$at/email", std.json.encode(santa.NewEmail { from: labelled(o, first), to: second })) }
+    else if f.id == "never" {
+        let pairs = o.never.clone()
+        let giver = labelled(o, first)
+        let receiver = labelled(o, second)
+        pairs.push(santa.NeverPair { giver: giver.clone(), receiver: receiver.clone() })
+        if (f.values.get(2) ?? "") == BOTH { pairs.push(santa.NeverPair { giver: receiver, receiver: giver }) }
+        m.save_never_pairs(pairs)
+    }
+    else if f.id == "wishes-for" { if running_draw(o) is .Some(d) { let email = m.santa.run.person.clone(); m.run_change("PUT", "/api/draws/${d.id}/wishes-for", std.json.encode(santa.WishesFor { email, wishes: first })) } }
+    else if f.id == "letter" {
+        for l in santa.letters() { if l.1 == first { m.santa.run.letter = l.0.clone() } }
+        m.santa.run.practice = .None
+    } else if f.id == "draw" { let body = std.json.encode(m.draw_ask(first)); m.run_change("POST", "$at/draws", body) }
+    true
+}
+
+// What's on the screen.
+
+priv fn run_button(key: str, label: str, msg: RunMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Santa(.Run(msg)), kind } }
+
+priv fn run_press(key: str, label: str, msg: RunMsg, kind: kit.Kind) -> kit.Row<Msg> { .Press(run_button(key, label, msg, kind)) }
+
+priv fn run_pick(label: str, detail: str, msg: RunMsg) -> kit.Row<Msg> { .Pick { label: label.clone(), after: "", detail: detail.clone(), chosen: false, msg: .Santa(.Run(msg)), beside: .None } }
+
+priv fn draw_rows(m: Model, mut rows: Vec<kit.Row<Msg>>, o: santa.Organizer) {
+    rows.push(.Heading("Draw names for ${o.drawYear}"))
+    if o.members.len() < 2 { m.say_note(mut rows, "Add at least two people first."); return }
+    rows.push(run_pick("Letter: ${letter_title(m.santa.run.letter)}", "What Santa writes to everyone", .Letter))
+    if o.lastYear is .Some(y) { rows.push(m.page.option_row<Msg>("Don't repeat anyone's $y pair", "", !m.santa.run.repeat, .Santa(.Run(.AvoidLast)), .None)) }
+    rows.push(run_press("practice", if m.santa.run.practice is .Some(_) { "Practice again" } else { "Practice draw" }, .Practice, .Primary))
+    if m.santa.run.practice is .Some(p) {
+        m.say_note(mut rows, "Only practice: nothing is saved or sent, and the real draw is made fresh. This is the letter one person would get.")
+        rows.push(m.page.card_row<Msg>("", p.letter, "", []))
+        rows.push(run_press("pairs", if m.santa.run.shown { "Hide the practice pairs" } else { "Show the ${p.pairs.len()} practice pairs" }, .Pairs, .Quiet))
+        if m.santa.run.shown { for pair in p.pairs { rows.push(m.page.text_row<Msg>("${pair.giver} gives to ${pair.receiver}", false)) } }
+    }
+    rows.push(run_press("draw", "Draw names for real…", .Draw, .Danger))
+}
+
+pub fn run_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    let .Some(o) = m.santa.run.now else {
+        if m.page.trouble.is_empty() { rows.push(.Note("Loading…")) }
+        return rows
+    }
+    for p in o.problems { for r in m.page.trouble_rows<Msg>(p) { rows.push(r.clone()) } }
+    if m.santa.run.again {
+        if !o.problems.is_empty() { rows.push(.Note("Nothing was saved.")) }
+        rows.push(run_press("again", if o.problems.is_empty() { "Try again" } else { "Fix the list" }, .Again, .Primary))
+    }
+    if running_draw(o) is .Some(d) {
+        rows.push(m.page.noted_row<Msg>("${d.season.year} Secret Santa is on", d.season.said()))
+        m.say_note(mut rows, "${d.tally()}. Nobody sees who has whom, you included.")
+        let waiting: u64 = 0
+        for p in d.people { if !p.progress.emailed { waiting += 1 } }
+        if waiting > 0 { m.say_note(mut rows, "${txt.counted(waiting, "letter")} still to go out. Santa sends one every couple of minutes.") }
+        rows.push(run_press("remind", "Remind whoever's behind", .Remind, .Plain))
+        rows.push(.Gap)
+        for i in 0..d.people.len() { rows.push(run_pick(d.people[i].progress.name, d.people[i].progress.said(), .Person(i))) }
+        m.say_note(mut rows, "Press someone to see or fill in their wish list.")
+    }
+    if o.can_draw() { draw_rows(m, mut rows, o) }
+    rows.push(.Heading("People (${o.members.len()})"))
+    for p in o.members { rows.push(m.page.noted_row<Msg>(p.name, "${p.email} · ${p.household}")) }
+    rows.push(run_press("people", if o.members.is_empty() { "Add people" } else { "Edit the list" }, .People, if o.members.is_empty() { .Primary } else { .Plain }))
+    if !o.members.is_empty() { rows.push(run_press("email", "Change someone's email", .Email, .Plain)) }
+    if o.members.len() > 1 {
+        rows.push(.Heading("Never pair"))
+        m.say_note(mut rows, "People who mustn't draw each other, on top of households.")
+        for i in 0..o.never.len() { rows.push(.Line { text: "${o.name_of(o.never[i].giver)} won't draw ${o.name_of(o.never[i].receiver)}", buttons: [run_button("drop $i", "Remove", .DropNever(i), .Quiet)] }) }
+        rows.push(run_press("never", "Add a pair", .AddNever, .Plain))
+    }
+    rows.push(.Heading("The exchange"))
+    rows.push(run_pick(o.name, if o.budget.is_empty() { "No spending limit" } else { "Up to ${o.budget}" }, .About))
+    for d in o.draws { if !d.season.active {
+        rows.push(.Heading("${d.season.year}"))
+        rows.push(.Note("${d.tally()}."))
+    } }
+    rows
+}

@@ -22,7 +22,7 @@ One app's own:
 
 - `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `santa/`, `dance/`: its rules, used by the server and the browser
 - `client/<app>.blood` and `<app>_view.blood`: what it knows, and what's on its screens (School is small enough for one file)
-- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa.blood`, `server/dance.blood`: its routes and tables
+- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa*.blood`, `server/dance.blood`: its routes and tables
 - `web/apps/<app>/`: its name, icons, and anything only its page does
 
 ## Shared first
@@ -58,7 +58,7 @@ layer remembers is behind a `Mutex`. `e2e/at_once.cjs` holds up some requests an
 `Mail.send` waits for the mail server, for when the answer depends on it, such as a sign-in link. Anything else goes through
 `Post.leave` (`server/mail.blood`): it's sent in the background, and what's left still goes when the server is told to stop. One that
 fails is logged and not tried again. Where both versions could send the same email, a column in the shared database says it's been
-sent, set in the transaction that decides to: `wishes_told_at` for a Santa whose person changed their wish list.
+sent, set in the transaction that decides to: `wishes_told_at` for a Santa whose person changed their wish list, and `nudges` for reminders.
 
 ### Adding an app
 
@@ -199,8 +199,10 @@ in its environment.
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
 - In Move the Butte: adding videos, keeping them on the phone, slowing or looping them, the rehearsal music and its cues, formations, adding dates to a calendar, and choosing leaders.
   `dance/schedule.blood` is a copy of the Scala version's `Butte.scala`, so a change of schedule goes in both.
-- In Secret Santa: everything an organizer does (people, drawing names, letters, reminders, starting an exchange), which stays in
-  the Scala app so nobody is ever written to twice.
+- In Secret Santa: sending the letters after a draw. A draw saved here is sent by the Scala app, which looks for assignments with
+  `emailed_at` empty every few minutes, whichever version made them. **So on the live database, saving a draw is sending it**, and a sender here as
+  well would write to some people twice: moving it means turning the Scala one off in the same step.
+  `santa/letters.blood` is a copy of the Scala version's `Letters.scala`, to choose from and show after a practice draw.
 - In Lists: the "someone's shopping" notification, adding from Siri,
   and where stores are.
 - In Sayings: a saying that is only a photo can be read here but not written. Photos aren't kept on the device, and ones

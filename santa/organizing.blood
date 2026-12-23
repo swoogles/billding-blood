@@ -1,0 +1,174 @@
+/// Running an exchange: who's in it, who mustn't have whom, and drawing names. An organizer sees how far
+/// everyone has got, and never who has whom.
+namespace santa
+
+@derive(std.Json, std.Eq)
+pub struct Member {
+    pub name: str,
+    /// How they sign in.
+    pub email: str,
+    /// Nobody draws someone from their own.
+    pub household: str,
+}
+
+/// `giver` won't draw `receiver`, by email. Both ways is two of these.
+@derive(std.Json, std.Eq)
+pub struct NeverPair {
+    pub giver: str,
+    pub receiver: str,
+}
+
+/// Someone in a draw, as its organizer sees them.
+@derive(std.Json)
+pub struct Person {
+    pub email: str,
+    pub progress: Progress,
+    /// Their list, which the organizer may fill in for them.
+    pub wishes: str = "",
+}
+
+@derive(std.Json)
+pub struct Status {
+    pub id: str,
+    pub season: Season,
+    pub people: Vec<Person> = [],
+}
+
+@derive(std.Json)
+pub struct Organizer {
+    pub id: str,
+    pub name: str,
+    pub budget: str = "",
+    pub members: Vec<Member> = [],
+    /// Newest first.
+    pub draws: Vec<Status> = [],
+    pub never: Vec<NeverPair> = [],
+    /// The year names can be drawn for: this one, or the next once Christmas is over.
+    pub drawYear: u64 = 0,
+    /// The year whose pairs that draw avoids, if there is one. Never the pairs.
+    pub lastYear: Option<u64> = .None,
+    /// What the change just asked for did, and why it wasn't saved, if it wasn't.
+    pub said: str = "",
+    pub problems: Vec<str> = [],
+}
+
+@derive(std.Json)
+pub struct About { pub name: str, pub budget: str = "" }
+
+/// One person to a line: name, email, household.
+@derive(std.Json)
+pub struct Lines { pub lines: str }
+
+@derive(std.Json)
+pub struct NewEmail { pub from: str, pub to: str }
+
+@derive(std.Json)
+pub struct Never { pub pairs: Vec<NeverPair> }
+
+@derive(std.Json)
+pub struct WishesFor { pub email: str, pub wishes: str }
+
+/// `confirm` is the exchange's name, typed, for the real draw. A practice one needs none.
+@derive(std.Json)
+pub struct DrawAsk {
+    pub letter: str,
+    pub avoidLastYear: bool = true,
+    pub confirm: str = "",
+}
+
+@derive(std.Json)
+pub struct NamePair { pub giver: str, pub receiver: str }
+
+/// A practice draw, which is kept nowhere: its pairs, and the letter as one of them would get it.
+@derive(std.Json)
+pub struct Practice { pub pairs: Vec<NamePair>, pub letter: str }
+
+/// Whether this year's names are still to be drawn.
+pub fn Organizer.can_draw(o: Organizer) -> bool {
+    for d in o.draws { if d.season.year == o.drawYear { return false } }
+    true
+}
+
+pub fn Organizer.name_of(o: Organizer, email: str) -> str {
+    for p in o.members { if p.email == email { return p.name.clone() } }
+    email.clone()
+}
+
+/// What to call each member when choosing one: their name, and their email too when someone else has the same name.
+pub fn Organizer.labels(o: Organizer) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in o.members {
+        let same: u64 = 0
+        for q in o.members { if q.name == p.name { same += 1 } }
+        out.push(if same > 1 { "${p.name} (${p.email})" } else { p.name.clone() })
+    }
+    out
+}
+
+/// The members as they're typed.
+pub fn Organizer.lines(o: Organizer) -> str {
+    let out: Vec<str> = []
+    for p in o.members { out.push("${p.name}, ${p.email}, ${p.household}") }
+    std.text.join(out, "\n")
+}
+
+pub fn Status.tally(s: Status) -> str {
+    let board: Vec<Progress> = []
+    for p in s.people { board.push(p.progress.clone()) }
+    tally_of(board)
+}
+
+/// Why names can't be drawn.
+pub struct CantDraw { pub why: str }
+
+priv const TRIES: u64 = 10_000
+
+/// A random draw, as each giver's place in `people` and their recipient's: everyone gives once and receives once,
+/// never within a household, and never as `avoid` rules out. Picking at random can leave the last ones with nobody
+/// they may have, so then it starts over.
+pub fn draw_names(people: Vec<Member>, avoid: Vec<NeverPair>, mut r: std.rand.Rng) -> Vec<(u64, u64)> fails { CantDraw } {
+    let count = people.len()
+    if count < 2 { fail CantDraw { why: "A draw needs at least two people." } }
+    let homes: Map<str, u64> = Map.new<str, u64>()
+    let emails: Set<str> = Set.new<str>()
+    let largest: u64 = 0
+    for p in people {
+        let n = (homes.lookup(p.household) ?? 0) + 1
+        homes.insert(p.household.clone(), n)
+        largest = std.num.max(largest, n)
+        if !emails.insert(p.email.clone()) { fail CantDraw { why: "Someone is listed twice." } }
+    }
+    if largest * 2 > count { fail CantDraw { why: "Can't draw: one household has $largest of the $count people, so some of them would have to draw each other." } }
+    // Whom each may have.
+    let may: Vec<Vec<bool>> = []
+    for g in people {
+        let row: Vec<bool> = []
+        for to in people { row.push(g.household != to.household && !avoid.contains(NeverPair { giver: g.email.clone(), receiver: to.email.clone() })) }
+        if !row.contains(true) { fail CantDraw { why: "${g.name} has nobody left to draw: everyone outside their household is ruled out." } }
+        may.push(move row)
+    }
+    for to in 0..count {
+        let any = false
+        for g in 0..count { if may[g][to] { any = true } }
+        if !any { fail CantDraw { why: "Nobody can draw ${people[to].name}: everyone outside their household is ruled out." } }
+    }
+    for _ in 0..TRIES {
+        let givers: Vec<u64> = []
+        let open: Vec<u64> = []
+        for i in 0..count { givers.push(i); open.push(i) }
+        r.shuffle(mut givers)
+        let pairs: Vec<(u64, u64)> = []
+        for g in givers {
+            let able: Vec<u64> = []
+            for to in open { if may[g][to] { able.push(to) } }
+            if able.is_empty() { break }
+            let to = able[r.below(able.len())]
+            pairs.push((g, to))
+            let left: Vec<u64> = []
+            for o in open { if o != to { left.push(o) } }
+            open = move left
+        }
+        if pairs.len() == count { return pairs }
+    }
+    fail CantDraw { why: if avoid.is_empty() { "Couldn't find a draw that works." } else { "Couldn't find a draw that keeps to these rules. Allow last year's pairs, or remove a never-pair." } }
+}
