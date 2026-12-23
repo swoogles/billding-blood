@@ -20,7 +20,10 @@
 #formations button:disabled { opacity:.4 }
 #formations label:not([hidden]) { display:flex; align-items:center; justify-content:center; min-height:44px; gap:6px }
 #formations input { width:20px; height:20px; accent-color:var(--purple) }
-#formations .preferences { display:flex; align-items:center; justify-content:center; gap:8px }
+#formations .preferences { display:flex; align-items:center; justify-content:center; gap:6px; flex-wrap:wrap }
+.copy-positions form { display:grid; gap:10px }
+.copy-positions button { display:flex; align-items:center; justify-content:center; gap:8px }
+.copy-positions canvas { width:102px; height:38px }
 #formations .preferences button { padding:0 8px }
 #formations .pad:not([hidden]) { display:grid; place-content:center; text-align:center; height:clamp(78px,16dvh,176px); border:1px dashed var(--soft); background:var(--tint); color:var(--purple); border-radius:16px; font-size:14px; touch-action:none; user-select:none; -webkit-user-select:none; cursor:grab }
 #formations .pad.moving { border-style:solid; background:var(--lilac); cursor:grabbing }

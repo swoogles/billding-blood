@@ -78,6 +78,10 @@ export function stage({ body }, recover) {
   const names = find('input')
   let saving = false, locked = !model.editing
   const moves = find('.moves'), close = find('header button')
+  const copy = document.createElement('button')
+  copy.textContent = 'Copy…'
+  copy.hidden = !model.editing
+  find('.preferences').prepend(copy)
   const review = document.createElement('button')
   review.textContent = 'Drafts'
   review.hidden = !model.backups
@@ -87,6 +91,7 @@ export function stage({ body }, recover) {
   moves.hidden = !model.editing
   function enable() {
     close.disabled = saving
+    copy.disabled = locked || saving || !showing || forms.length < 2
     for (const b of [left, up, down, right]) b.disabled = locked || saving || !showing || !selected.size
     swap.disabled = left.disabled || selected.size !== 2
     undo.disabled = locked || saving || !model.undo
@@ -283,7 +288,7 @@ export function stage({ body }, recover) {
   })
   const colors = getComputedStyle(document.documentElement)
   const palette = people.map(p => colors.getPropertyValue(`--group${p.color}`))
-  function preview(i) {
+  function preview(i, partial = false) {
     const canvas = document.createElement('canvas')
     canvas.width = 204
     canvas.height = 76
@@ -294,13 +299,35 @@ export function stage({ body }, recover) {
     ctx.strokeStyle = colors.getPropertyValue('--soft')
     ctx.strokeRect(-w*scale, -d*scale, w*2*scale, d*2*scale)
     people.forEach((p, n) => {
-      const [x, y] = forms[i].dancers[p.id]
+      const [x, y] = partial && !selected.has(p.id) ? showing.dancers[p.id] : forms[i].dancers[p.id]
       ctx.fillStyle = palette[n]
       ctx.beginPath()
       ctx.arc(x*scale, y*scale, 3.5, 0, 2*Math.PI)
       ctx.fill()
     })
     return canvas
+  }
+  copy.onclick = () => {
+    const box = document.createElement('dialog')
+    box.className = 'copy-positions'
+    box.innerHTML = `<h2>Copy positions</h2><p></p><form method="dialog"><button value="">Cancel</button></form>`
+    const form = box.querySelector('form')
+    const whom = selected.size ? `${selected.size} selected` : 'Everyone'
+    box.querySelector('p').textContent = `${whom} · into ${chapters[chapter].name}, count ${chapters[chapter].starts[part]}`
+    for (const [action, i] of [['previous', index-1], ['next', index+1]]) {
+      if (!forms[i]) continue
+      const source = chapters.find(c => i >= c.first && i < c.first+c.starts.length)
+      const button = document.createElement('button')
+      button.value = action
+      button.append(preview(i, selected.size > 0), `Copy ${action} · ${source.name}, count ${source.starts[i-source.first]}`)
+      form.lastElementChild.before(button)
+    }
+    document.body.append(box)
+    box.onclose = () => {
+      box.remove()
+      if (box.returnValue && panel.open) edit(box.returnValue)
+    }
+    box.showModal()
   }
   let chapter = -1, part = 0
   const sections = filmstrip(find('aside [role=group]'), c => show(c, 0))

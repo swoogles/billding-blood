@@ -148,6 +148,19 @@ pub fn Formation.swap(f: Formation, ids: Vec<str>) -> Vec<Step> {
     [Step { id: ids[0].clone(), before: a, after: b }, Step { id: ids[1].clone(), before: b, after: a }]
 }
 
+/// Copy positions only. The destination keeps its own cue and walk timing.
+pub fn Formation.copy_positions(f: Formation, source: Formation, ids: Vec<str>, stage: StageSize) -> Vec<Step> {
+    let steps: Vec<Step> = []
+    for id in f.dancers.keys_view() {
+        if !ids.is_empty() && !ids.contains(id) { continue }
+        let .Some(before) = position(f.dancers, id) else { return [] }
+        let .Some(after) = position(source.dancers, id) else { return [] }
+        if !stage.includes(after) { return [] }
+        if !same(before, after) { steps.push(Step { id: id.clone(), before, after }) }
+    }
+    steps
+}
+
 /// The stacks contain the original forward operations. A failed precondition
 /// leaves both stacks untouched for conflict recovery.
 @derive(std.Json)

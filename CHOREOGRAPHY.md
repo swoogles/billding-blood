@@ -24,6 +24,9 @@ Direct runs default to 8090. Scala reference uses 8186.
 
 ### Release log
 
+- 2026-12-23 Turn and pinch `454e5e9`, Fly v47 `01MAJB042M3P65EQQXFKZXEJK0`.
+  Fly and HTTP healthy, twelve matching assets. 225 Blood tests passed.
+
 - 2026-12-23 One-finger trackpad `98e2dc4`, Fly v46 `01MAJAHS0DSPB6DC5GAB6YJEKR`.
   Fly and HTTP healthy, twelve matching assets.
 
@@ -167,6 +170,9 @@ Continue without routine approval. Keep production usable between releases.
     pointer cancels. This differs from Scala's automatic slide continuation.
 - [ ] **5 Lifecycle**: contextual sheets and all creation/copy/reset operations below.
   A leader can build an entire piece from scratch or from an upload.
+  - [x] Copy positions from adjacent playable formations into an existing part,
+    skipping empty cues and crossing sections. Preview selected-only or everyone;
+    same conditional position save and Undo, no timing changes.
 - [ ] **6 Timing and preview**: implement clock, timing and scrub checklist below.
   Preview immediately against music from the current rehearsal position.
 - [ ] **7 Offline and history**: finish queues, recovery and history below. Prove

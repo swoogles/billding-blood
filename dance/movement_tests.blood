@@ -1,5 +1,19 @@
 namespace dance
 
+test "copy selected positions leaves other dancers alone and skips unchanged spots" {
+    let source = sample_pose()?
+    let dest = sample_pose()?
+    let stage = StageSize { half_width: 7.0, half_depth: 5.0, wing: 2.0 }
+    let _ = source.dancers.insert("2", [0.0, 1.0])
+    let _ = source.dancers.insert("7", [1.5, 2.0])
+    let edit = Movement { cue: "last", at: 0, steps: dest.copy_positions(source, ["7"], stage) }
+    assert edit.steps.len() == 1 && edit.apply(stage, mut dest.dancers)
+    assert dest.dancers.get("2")?[0] == -8.5 && dest.dancers.get("7")?[0] == 1.5
+    assert dest.copy_positions(source, ["7"], stage).is_empty()
+    let rest = dest.copy_positions(source, [], stage)
+    assert rest.len() == 1 && rest[0].id == "2"
+}
+
 test "turn around a pair's centre and bound a pinch around the stage" {
     let f = sample_pose()?
     let ids: Vec<str> = ["7", "12"]
