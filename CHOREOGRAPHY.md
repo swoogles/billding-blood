@@ -4,7 +4,7 @@
 
 Base `1460e20`, plan `f85866d`. Use the isolated clone `../editor-main`
 directly on main; `../billding-editor` was the initial staging worktree. Plan extended `eaf0cd9`.
-Next: M3 safe editing, local conditional-save tests and draft integration. Scala compatibility test `bdd8e9c`,
+Next: M3 durable drafts and history integration. Scala compatibility test `bdd8e9c`,
 Blood models and cue timing `4127aa7`. `GET /api/dance/stage/{piece}` is a
 signed-in on-demand snapshot (no writes). Test DB `editor_stage_4127`.
 The local Scala host was exercised via Chromium; the actual editor still needs a
@@ -16,7 +16,7 @@ On this Mac `export NODE_PATH=$TMPDIR/opencode/editor/node_modules` (Playwright
 1.49.1 for cached browsers), `BROWSER=webkit` for WebKit, `SHOTS` for screenshots.
 Use a fresh DB per Feasts run (existing groceries change which item appears first).
 Concurrent changes through `f49debe` include a parallel harness and leader/calendar
-features. Run `PGHOST=127.0.0.1 DB=editor_selection_41 node e2e/all.cjs stage dance dance_music`
+features. Run `PGHOST=127.0.0.1 DB=editor_selection_41 E2E_PORT=9121 node e2e/all.cjs stage positions dance dance_music`
 using the isolated empty template database; the runner drops its own test copies.
 Direct runs default to 8090. Scala reference uses 8186.
 
@@ -100,17 +100,23 @@ Continue without routine approval. Keep production usable between releases.
     roster, highlight and following name. Selection survives chapter and part
     changes including empty chapters; closing clears it. 220 Blood tests, check,
     scoped lint, both builds, stage/dance/dance_music in Chromium and WebKit.
-  - [x] `dance/movement.blood` pure translation/swap, bounds and no-op tests.
+  - [x] `c4c52b1` `dance/movement.blood` pure translation/swap, bounds and no-op tests.
     Serializable cross-section history uses cue ID/count and before/after points,
     checks all affected people before replay. `blood test dance/movement_tests.blood`,
     check and scoped lint passed. Not yet connected to browser or persistence.
-  - [ ] Verify identity against group and stage changes; keep original section
+  - [x] Verify identity against group and stage changes; keep original section
     plus target cue and part for conditional writes.
-  - [ ] Exercise conditional writes locally as two leaders plus a Scala writer:
+  - [x] Exercise conditional writes locally as two leaders plus a simulated Scala writer:
     compare section and roster under lock; patch only changed spots so optional
     keys survive. Test lost response + retry, changed cues, removed roster, denied
     leader, conflicting edits and independent sections. No production write route
     until the safety gates are met.
+    `PUT /api/dance/stage/:piece/positions` requires dev_login; production
+    returns 404. Tested Chromium/WebKit positions: 204 retry without write,
+    409 on changed cue, roster, section or lost race, 403 on wrong user,
+    independent changes both saved and unknown JSON fields preserved. 222
+    Blood tests passed, check, scoped lint, both builds. `E2E_PORT` avoids
+    colliding with another session using the harness default port 8101.
   - [ ] Local transaction, recovery, visible conflict UI, pending/resend and
     cross-section inverse replay. Test reload and failure before enabling edits.
 - [ ] **4 Trackpad**: separate reusable indirect pointer surface. Match Scala thresholds;

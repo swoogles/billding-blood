@@ -19,6 +19,36 @@ pub struct Movement {
     pub steps: Vec<Step>,
 }
 
+/// Compare one section and its roster. Names and other sections are independent.
+@derive(std.Json)
+pub struct PositionChange {
+    pub owner: str,
+    pub cueTime: f64,
+    pub stage: StageSize,
+    pub teams: Map<str, Vec<i64>>,
+    pub expected: SectionSpots,
+    pub movement: Movement,
+}
+
+/// Work on a copy so failed preconditions cannot partially apply. The raw
+/// array order is significant: the database path is not the display index.
+pub fn PositionChange.result(c: PositionChange) -> Option<SectionSpots> {
+    let s = c.expected.clone()
+    let m = c.movement
+    if m.at == 0 {
+        if !m.apply(c.stage, mut s.spots) { return .None }
+    } else {
+        let found = false
+        for sub in mut s.subs {
+            if sub.at != m.at { continue }
+            if found || !m.apply(c.stage, mut sub.spots) { return .None }
+            found = true
+        }
+        if !found { return .None }
+    }
+    .Some(s)
+}
+
 pub fn Movement.inverse(m: Movement) -> Movement {
     let steps: Vec<Step> = []
     for s in m.steps { steps.push(Step { id: s.id.clone(), before: s.after, after: s.before }) }

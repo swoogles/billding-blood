@@ -3,7 +3,8 @@
 const { spawn, execFileSync } = require('child_process'), path = require('path')
 const SUITES = ['release', 'feasts', 'home', 'help', 'santa_organize', 'lists', 'sayings', 'trmnl', 'santa', 'dance_music', 'dance', 'display', 'at_once', 'stage', 'install', 'lines', 'bus', 'school']
 const from = process.env.DB ?? 'billding_blood', many = Number(process.env.JOBS ?? 5)
-const asked = process.argv.slice(2), todo = (asked.length ? asked : SUITES).map((name, i) => ({ name, port: 8101 + i }))
+const basePort = Number(process.env.E2E_PORT ?? 8101)
+const asked = process.argv.slice(2), todo = (asked.length ? asked : SUITES).map((name, i) => ({ name, port: basePort + i }))
 const times = [], began = Date.now()
 
 async function one({ name, port }) {
