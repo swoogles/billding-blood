@@ -2,7 +2,8 @@
 
 ## Resume here
 
-Base `1460e20`, branch `choreography` in `../billding-editor`. Groceries first.
+Base `1460e20`, plan `f85866d`. Use the isolated clone `../editor-main`
+directly on main; `../billding-editor` was the initial staging worktree. Groceries first.
 Local synthetic database `editor_1460e20` on 127.0.0.1:5432 from `./local-db.sh editor_1460e20`.
 Use `PGHOST=127.0.0.1 DB=editor_1460e20 node e2e/<suite>.cjs`.
 Update this section and the checklist each increment. Record commit, release, verification, outstanding risks and next action.
@@ -48,12 +49,29 @@ Continue without routine approval. Keep production usable between releases.
   edge nudges, optional live/release snap and haptics. Lock two fingers to rotation
   or scale around selection or stage center; optional 15° steps and half-square
   finish, visible pivot/live feedback, constrain stage/wings, handle extra pointers,
-  interruptions and cancel. Persist device preferences.
+  interruptions and cancel. Persist device preferences. Integrate ghosts. Ship
+  each interaction family. Verify group precision and comfort against Scala on phone.
+- [ ] **5 Lifecycle**: contextual sheets and all creation/copy/reset operations below.
+  A leader can build an entire piece from scratch or from an upload.
+- [ ] **6 Timing and preview**: implement clock, timing and scrub checklist below.
+  Preview immediately against music from the current rehearsal position.
+- [ ] **7 Offline and history**: finish queues, recovery and history below. Prove
+  offline edit → close → reopen → continue → safe sync, including interrupted saves.
+- [ ] **8 Named selections**: integrate shared subsets below; handle roster changes
+  safely. Reuse across a whole piece without reselecting members.
+- [ ] **9 Visualization**: paths and timed warnings below in playback and scrubbing.
+  Inspect individual transitions before rehearsal.
+- [ ] **10 Video**: existing and new rehearsal footage, offline where practical,
+  speed/loop controls, synchronized follow-self stage, edit at current video time.
+  Move between footage, stage and editing without losing place.
+- [ ] **11 Refinement**: compare workflows directly with Scala; resolve parity gaps,
+  accidental gestures and accessibility issues. Refine shortcuts, layouts, motion,
+  responsiveness and battery usage continuously. Demonstrate an improved phone
+  workflow from media through precise editing, review, sharing and later resumption.
 
 ## Cross-cutting requirements and remaining releases
 
-The supplied milestone list stops during 4. These requirements apply throughout;
-sequence remaining releases by dependency. No generation tools (circles, arcs,
+These requirements apply throughout. No generation tools (circles, arcs,
 lines, distribution, alignment, mirroring or choreography suggestions).
 
 - [ ] Round-trip Scala → Blood → Scala losslessly. Scala owns migrations; coordinate
@@ -87,3 +105,17 @@ lines, distribution, alignment, mirroring or choreography suggestions).
   and clock. Blood owns rules, state, geometry, timing, validation and persistence
   decisions; JS bridges browser facilities. Exercise offline, permissions, concurrent
   edits, crash recovery and device layouts before marking each relevant slice done.
+
+## Verification matrix (add evidence as each lands)
+
+- [ ] Blood: conversions, translation/bounds, rotation/scale, snapping/rounding,
+  gesture thresholds, persistent selections, memberships, copying, timing,
+  interpolation, Undo/Redo, serialization, conflicts and authorization.
+- [ ] Chromium and WebKit: open choreography, select one and several groups, retain
+  across sections, pad move, multi-pointer rotate/scale, selection-only copy,
+  add/remove sub-formations, edit timing, music preview, scrub, cross-section
+  Undo/Redo, pending reload, offline reconnect, concurrent leaders, denied writes.
+- [ ] Inspect screenshots and actual hit targets on portrait/landscape phones and
+  larger displays. Measure maximum roster and many formations. No full editor or
+  unrelated thumbnail rebuilds on movement, mid-gesture writes, repeated expensive
+  animation serialization, clock drift or layout jumps as controls change.
