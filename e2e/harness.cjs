@@ -143,12 +143,14 @@ async function until(what, f, ms = WAIT) {
 }
 class Stopped extends Error {}
 
-// What the page last open says, to see why something never came.
-let last
+// What each page still open says, to see why something never came.
+const pages = []
 const describe = async () => {
-  if (!last || last.isClosed()) return
-  const words = await Promise.race([tree(last).catch(() => last.evaluate(() => document.body.innerText)), nap(1000)]).catch(() => '')
-  console.log(`  at ${last.url()}\n  it says: ${(words ?? '').replace(/\s*\n\s*/g, ' | ').slice(0, 600)}\n  its console: ${last.log.slice(-4).join(' | ')}`)
+  for (const p of pages) {
+    if (p.isClosed()) continue
+    const words = await Promise.race([Promise.all([status(p).catch(() => ''), tree(p).catch(() => p.evaluate(() => document.body.innerText))]).then(all => all.filter(Boolean).join(' | ')), nap(1000)]).catch(() => '')
+    console.log(`  ${p.who ?? 'nobody'} at ${p.url()}\n    it says: ${(words ?? '').replace(/\s*\n\s*/g, ' | ').slice(0, 600)}\n    its console: ${p.log.slice(-4).join(' | ')}`)
+  }
 }
 
 // Runs `test(person)`, where `person(app host, email, path)` is a page signed in as them.
@@ -164,7 +166,9 @@ async function run(test, most = SUITE) {
       const ctx = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2 })
       ctx.setDefaultTimeout(WAIT)
       ctx.setDefaultNavigationTimeout(LONG)
-      const p = last = await ctx.newPage()
+      const p = await ctx.newPage()
+      pages.push(p)
+      p.who = email
       p.log = []
       // Playwright waits for ever on a page that has frozen.
       const ask = p.evaluate.bind(p)
@@ -173,7 +177,7 @@ async function run(test, most = SUITE) {
         const frozen = new Promise((_, no) => { timer = setTimeout(() => no(new Stopped(`the page didn't answer in ${LONG}ms`)), LONG) })
         return Promise.race([ask(...a), frozen]).finally(() => clearTimeout(timer))
       }
-      p.on('console', m => { if (m.type() === 'error') p.log.push(m.text().slice(0, 220)) })
+      p.on('console', m => { if (m.type() === 'error' || process.env.CHATTY) p.log.push(m.text().slice(0, 220)) })
       // What WebKit says of a request to our own site that leaving the page cut short.
       const cut = e => /due to access control checks/.test(e) && String(e).includes('localhost')
       p.on('pageerror', e => { if (cut(e)) return; p.log.push('PAGEERROR ' + e); check('no page errors', false, String(e)) })

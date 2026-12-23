@@ -12,6 +12,8 @@ run(async person => {
   await ready(p)
   await p.reload()
   await until('reopened from the device', async () => (await tree(p)).includes('kale') && await p.evaluate(() => !!navigator.serviceWorker.controller))
+  // A change whose answer the reload cut off is sent again, and would count below.
+  await until('nothing left to send', () => p.evaluate(() => !localStorage.getItem('list.outbox')))
 
   await down()
   await tap(p, 'kale')

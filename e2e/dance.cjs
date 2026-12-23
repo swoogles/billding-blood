@@ -125,11 +125,8 @@ run(async person => {
   check('only admins say who leads', (await lee.api('GET', '/api/dance/leaders')).status() === 403 && (await p.api('POST', '/api/dance/leaders', { piece: 'uprising', email: ANA })).status() === 403)
   check("and nobody else is offered it", !(await tree(lee)).includes('Who leads'))
   const admin = await person('dance', 'admin@example.com')
-  await until('admin data loaded', has(admin, 'Whole schedule', 'Uprising music'))
-  await admin.mouse.move(200, 500)
-  await admin.mouse.wheel(0, 3000)
-  await until('leader management visible', has(admin, 'Who leads each piece'))
-  await tap(admin, 'Who leads each piece')
+  await until('an admin', has(admin, 'To-dos'))
+  await reach(admin, 'Who leads each piece')
   await until('sees who leads', has(admin, LEE, 'Nobody yet'))
   await shot(admin, 'dance-leaders')
   await tap(admin, 'Add a leader')
@@ -152,8 +149,6 @@ run(async person => {
   await lee.click('dialog [value=ok]')
   await until('it says how much has gone', async () => /Sending… \d+%\. Keep this page open/.test(await lee.innerText('#progress')))
   await shot(lee, 'dance-video-sending')
-  // The page's clock stands still here, and it waits a moment after being cut off.
-  await lee.clock.runFor(5000)
   const added = () => sql(`SELECT id || '|' || piece || '|' || state || '|' || added_by || '|' || original_key || '|' || (position = (SELECT max(position) FROM dance.videos)) FROM dance.videos WHERE title = 'turns from ${n}'`).split('|')
   await until('and gets there though it was cut off, to wait its turn', () => added().slice(1, 4).join() === `uprising,processing,${LEE}` && added()[5] === 'true', LONG)
   hold.slow = 0
