@@ -77,6 +77,7 @@ run(async person => {
       ink.fillText = function (text, x, y, w) {
         if (text === 'Bakery') positions.heading = y
         if (text.includes('Bagels')) positions.item = y
+        if (text === 'Start shopping') positions.action = y
         draw.call(this, text, x, y, w)
       }
       const samples = []
@@ -84,7 +85,7 @@ run(async person => {
         delete positions.heading
         delete positions.item
         document.getElementById('surface').dispatchEvent(new WheelEvent('wheel', { deltaY }))
-        if (deltaY !== 900) samples.push([positions.heading, positions.item])
+        if (deltaY !== 900) samples.push([positions.heading, positions.item, positions.action])
         await new Promise(requestAnimationFrame)
       }
       ink.fillText = draw
@@ -93,6 +94,9 @@ run(async person => {
     check('heading and item follow each scroll immediately in both directions',
       offsets.every(([h, i], n) => [h, i].every((y, j) =>
         Math.abs(offsets[0][j] - y - [0, 32, 62, 32, 0, -1, -1][n]) < 1)), offsets)
+    const bottom = await p.locator('#surface').evaluate(el => el.clientHeight)
+    check('shopping action stays at the bottom while scrolling',
+      offsets.every(([, , y]) => y === offsets[0][2] && y > bottom - 48), offsets)
     // Verify that the actual canvas row travels through multiple positions.
     await p.evaluate(() => {
       const ink = document.getElementById('labels').getContext('2d')

@@ -42,18 +42,15 @@ priv fn open_groups(view: list.View) -> Vec<str> {
 priv fn index_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Lists")]
     let archived = false
-    let new_list: kit.Row<Msg> = .Press(button("new", "New list", .NewList, .Primary))
     for i in 0..m.lists.all.len() {
         let l = m.lists.all[i]
         if l.archived && !archived {
             archived = true
-            rows.push(new_list.clone())
             rows.push(.Heading("Archived"))
         }
         let after = if l.open == 0 { "" } else { "  (${l.open})" }
         rows.push(.Pick { label: l.name.clone(), after, detail: l.preview.clone(), chosen: false, msg: .Lists(.Pick(i)), beside: .None })
     }
-    if !archived { rows.push(new_list.clone()) }
     rows
 }
 
@@ -64,10 +61,6 @@ priv fn open_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let view = m.lists.view
     let shopping = list.is_store_like(view.list.kind)
     let focused = m.page.layout == "Aisle" && shopping
-    let names = open_groups(view)
-    if focused && names.len() > 1 {
-        rows.push(.Press(button("focus", "Change section (${names.len()})", .ChooseGroup, .Chosen)))
-    }
     for s in 0..view.sections.len() {
         let started = false
         let section = view.sections[s]
@@ -132,6 +125,8 @@ pub fn Model.lay_out_lists(mut m: Model) {
 
 /// What can be done with the whole list.
 priv fn actions(m: Model) -> Vec<kit.Button<Msg>> {
+    if m.lists.stage == .Index { return [button("new", "New list", .NewList, .Primary)] }
+    if m.lists.stage != .Open { return [] }
     let view = m.lists.view
     if view.list.kind == "packing" {
         return if view.checked > 0 { [button("uncheck", "Uncheck all (${view.checked})", .UncheckAll, .Plain)] } else { [] }
@@ -142,15 +137,19 @@ priv fn actions(m: Model) -> Vec<kit.Button<Msg>> {
         if t.startedBy == txt.first_name(m.page.who) { "At $store" } else { "${t.startedBy} at $store" }
     } else { "Start shopping" }
     let shopping = view.trip is .Some(_)
-    let out: Vec<kit.Button<Msg>> = [button("store", place, .PickStore, if shopping { .Chosen } else { .Plain })]
+    let finished = view.list.open == 0 && view.checked > 0
+    let out: Vec<kit.Button<Msg>> = [button("store", place, .PickStore, if shopping { .Chosen } else if finished { .Plain } else { .Primary })]
+    if m.page.layout == "Aisle" && open_groups(view).len() > 1 {
+        out.push(button("focus", "Change section", .ChooseGroup, if shopping { .Primary } else { .Plain }))
+    }
     if shopping || view.checked > 0 {
-        out.push(button("done", if shopping { "Finish trip" } else { "Clear checked" }, .Done, .Primary))
+        out.push(button("done", if shopping { "Finish trip" } else { "Clear checked" }, .Done, if finished { .Primary } else { .Plain }))
     }
     out
 }
 
 pub fn Model.lists_header_height(m: Model) -> f32 {
-    if m.lists.stage != .Open { 0.0 } else { kit.HEADER + m.page.choices_height(actions(m).len()) }
+    if m.lists.stage != .Open { 0.0 } else { kit.HEADER }
 }
 
 priv fn lists_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
@@ -158,7 +157,6 @@ priv fn lists_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     let l = m.lists.view.list
     let options: Option<kit.Button<Msg>> = if l.groceries { .None } else { .Some(button("options", "Options", .Options, .Plain)) }
     m.page.header(mut v, look, button("all", "Lists", .Index, .Plain), l.name, options)
-    m.page.choices(mut v, look, actions(m))
 }
 
 /// A question never takes the place of the separate Undo action.
@@ -178,12 +176,13 @@ priv fn offer_buttons(m: Model) -> Vec<kit.Button<Msg>> {
 
 pub fn Model.lists_footer_height(m: Model) -> f32 {
     if m.lists.stage != .Open && m.lists.stage != .Index { return 0.0 }
-    m.page.band_height(lists_band(m)) + if offer_buttons(m).is_empty() { 0.0 } else { kit.OFFERS }
+    m.page.band_height(lists_band(m)) + m.page.choices_height(actions(m).len()) + if offer_buttons(m).is_empty() { 0.0 } else { kit.OFFERS }
 }
 
 priv fn lists_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     if m.lists.stage != .Open && m.lists.stage != .Index { return }
     m.page.band(mut v, look, lists_band(m))
+    m.page.choices(mut v, look, actions(m))
     let offers = offer_buttons(m)
     if !offers.is_empty() { m.page.offers(mut v, look, offers) }
 }
