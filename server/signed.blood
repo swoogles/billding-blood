@@ -126,15 +126,28 @@ pub fn new_nonce(stage: str) -> Option<str> needs { std.sys.Random, std.sys.Stdi
     .Some(fresh.text())
 }
 
-pub fn page(status: u16, content: str) -> http.Response {
+/// `s` as text on a page made here, or in an attribute.
+pub fn escaped(s: str) -> str {
+    let out: str = ""
+    for c in s.chars() {
+        if c == '<' { out.push("&lt;") } else if c == '>' { out.push("&gt;") } else if c == '&' { out.push("&amp;") }
+        else if c == '"' { out.push("&quot;") } else if c == 39 { out.push("&#39;") } else { out.push_char(c) }
+    }
+    out
+}
+
+pub fn page(status: u16, content: str) -> http.Response { page_of(status, "Sign in", "", content) }
+
+/// A page made here, with `strip` above it.
+pub fn page_of(status: u16, title: str, strip: str, content: str) -> http.Response {
     let html = """
         <!doctype html><html lang="en"><head><meta charset="utf-8">
-        <meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in</title>
-        <link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/plain.css">
-        </head><body><main>$content</main></body></html>
+        <meta name="viewport" content="width=device-width,initial-scale=1"><title>${escaped(title)}</title>
+        <link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/bar.css"><link rel="stylesheet" href="/plain.css">
+        </head><body>$strip<main>$content</main></body></html>
         """
     http.Response.text(status, html)
         .with_content_type("text/html; charset=utf-8")
         .with_header("Cache-Control", "no-store")
-        .with_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+        .with_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'")
 }

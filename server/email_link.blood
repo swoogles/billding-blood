@@ -1,0 +1,137 @@
+/// Signing in by a link sent to an email address, for people without a Google or GitHub account.
+/// The rules are the Scala apps': a link goes only to somebody already known here, it works once and
+/// for 15 minutes, and opening it asks before signing in, since mail scanners open links too.
+namespace billding
+
+const LINK_SECONDS: i64 = 900
+priv const LINK_MINUTES: i64 = 15
+
+/// `browser` is the nonce of the browser that asked. The link works in others too: people read email on a phone.
+@derive(std.Json)
+pub struct EmailLink {
+    pub email: str,
+    pub ask: Ask,
+    pub nonce: str,
+    pub browser: str,
+    pub until: i64,
+}
+
+/// What's remembered about links: which were used, and how many were sent lately. A restart forgets it.
+pub service Links {
+    /// Whether this is the first use of `nonce`, which is good until `until`.
+    fn first_use(nonce: str, until: i64, now: i64) -> bool
+    /// Counts one more to `email`, unless that's too many: then, which limit it is.
+    fn count(email: str, now: i64) -> Option<str>
+}
+
+pub struct LinkBook {
+    pub used: Map<str, i64> = Map.new<str, i64>(),
+    /// Who was sent one in the last hour, and when.
+    pub sent: Vec<(str, i64)> = [],
+}
+
+pub fn LinkBook.use_up(mut b: LinkBook, nonce: str, until: i64, now: i64) -> bool {
+    for old in b.used.keys() { if (b.used.lookup(old) ?? 0) < now { let _ = b.used.remove(old) } }
+    if b.used.contains(nonce) { return false }
+    b.used.insert(nonce.clone(), until)
+    true
+}
+
+/// One a minute and five an hour to an address, and fifty an hour in all: this can't be used to
+/// pester anyone, or to use up what the account may send in a day.
+pub fn LinkBook.count_one(mut b: LinkBook, email: str, now: i64) -> Option<str> {
+    let lately: Vec<(str, i64)> = []
+    let theirs: u64 = 0
+    let just_now = false
+    for (who, at) in b.sent {
+        if at <= now - 3600 { continue }
+        lately.push((who.clone(), at))
+        if who == email { theirs += 1; if at > now - 60 { just_now = true } }
+    }
+    b.sent = move lately
+    if just_now { return .Some("one a minute to an address") }
+    if theirs >= 5 { return .Some("five an hour to an address") }
+    if b.sent.len() >= 50 { return .Some("fifty an hour in all") }
+    b.sent.push((email.clone(), now))
+    .None
+}
+
+priv fn drop_book(move book: Shared<Mutex<LinkBook>>) { Shared.release_mutex_with<LinkBook>(move book) { move _b => } }
+
+pub layer Links.Kept: Links {
+    let book: Shared<Mutex<LinkBook>> = Shared.new_mutex<LinkBook>(LinkBook {})
+    defer drop_book(move book)
+
+    fn first_use(nonce: str, until: i64, now: i64) -> bool { Shared.with_mutex(book) { mut b => b.use_up(nonce, until, now) } }
+    fn count(email: str, now: i64) -> Option<str> { Shared.with_mutex(book) { mut b => b.count_one(email, now) } }
+}
+
+/// Whether to send `email` a link for what they asked for. It must be open to them, and they must be
+/// known: bots put strangers' addresses in forms like this one.
+priv fn may_get_link(config: Config, email: str, ask: Ask) -> bool needs { Db } fails { DbFailed } {
+    if app_called(ask.app) is .Some(app) && !app.group.is_empty() && !may_use(config, email, app.name, app.group)? { return false }
+    config.is_admin(email) || !targets_of(email)?.is_empty() || has_signed_in(email)? || welcomes(ask.app, ask.back)?
+}
+
+/// Sends a link, or doesn't; the page says the same, so it can't be asked who may use what.
+pub fn send_link(config: Config, req: http.Request) -> http.Response needs { Db, Mail, Links, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    if config.smtp is .None { return http.Response.status(404) }
+    let .Some(pending) = pending_in(config, req, asked(query_of(req), "pending")) else { return sign_in_page(config, 400, no_app(), STALE) }
+    let email = canonical_email(asked(http.Form.parse(std.text.from_utf8_lossy(req.body_bytes())), "email"))
+    if !looks_like_email(email) { return sign_in_page(config, 400, pending.ask, "That doesn't look like an email address.") }
+    let now = seconds_now()
+    if !may_get_link(config, email, pending.ask)? { log("info", "email-link", "not sent", "nobody known, or it's not open to them") }
+    else if Links.count(email, now) is .Some(limit) { log("warn", "email-link", "not sent", limit) }
+    else {
+        let .Some(nonce) = new_nonce("email-link") else { return sign_in_page(config, 500, pending.ask, "Something went wrong. Try again in a moment.") }
+        let link = EmailLink { email: email.clone(), ask: pending.ask.clone(), nonce, browser: pending.nonce.clone(), until: now + LINK_SECONDS }
+        let what = if app_called(pending.ask.app) is .Some(a) { a.title.clone() } else { "Billding Software" }
+        let text = """
+            Here's your link to sign in to $what as $email:
+
+            ${site_url(config, "auth")}/email/sign-in?token=${sealed(config.signing_key, "email", link)}
+
+            It works once, for the next $LINK_MINUTES minutes. If you didn't ask for it, ignore this email: nobody can sign in as you without the link.
+            """
+        Mail.send(email, "Sign in to $what", text) catch {
+            Upstream { stage, why } => {
+                log("error", "email-link-$stage", "mail not sent", why)
+                return sign_in_page(config, 503, pending.ask, "Email isn't going out right now. Try another way, or again in a few minutes.")
+            },
+        }
+        log("info", "email-link", "sent", "")
+    }
+    page(200, "<h1>Check your email</h1><p>If <b>${escaped(email)}</b> can use this, a link to sign in is on its way. It works for $LINK_MINUTES minutes, in any browser.</p><p>Nothing after a few minutes? Look in your spam folder.</p>")
+}
+
+priv fn bad_link() -> http.Response {
+    page(400, "<h1>That link doesn't work</h1><p>It may be too old, or already used. A link works once, for $LINK_MINUTES minutes.</p><a class='go' href='/'>Get a new one</a>")
+}
+
+priv fn link_in(config: Config, token: str) -> Option<EmailLink> needs { std.sys.Clock } {
+    let .Some(l) = opened<EmailLink>(config.signing_key, "email", token) else { return .None }
+    if l.until < seconds_now() { .None } else { .Some(l) }
+}
+
+/// What the link opens. It names the account, in case the link was sent by someone else for theirs.
+pub fn link_page(config: Config, req: http.Request) -> http.Response needs { std.sys.Clock } {
+    let token = asked(query_of(req), "token")
+    let .Some(l) = link_in(config, token) else { return bad_link() }
+    let what = if app_called(l.ask.app) is .Some(a) { " to ${a.title}" } else { "" }
+    page(200, "<h1>Sign in$what?</h1><p>You'll be signed in as <b>${escaped(l.email)}</b>.</p><form method='post' action='/email/sign-in'><input type='hidden' name='token' value='${escaped(token)}'><button>Sign in</button></form>")
+}
+
+pub fn use_link(config: Config, req: http.Request) -> http.Response needs { Db, Links, std.sys.Clock, std.sys.Stdio } {
+    if from_elsewhere(req.header("Sec-Fetch-Site") ?? "", config.base_domain) { return bad_link() }
+    let form = http.Form.parse(std.text.from_utf8_lossy(req.body_bytes()))
+    let .Some(l) = link_in(config, asked(form, "token")) else { return bad_link() }
+    if !Links.first_use(l.nonce, l.until, seconds_now()) {
+        log("warn", "email-link", "refused", "already used")
+        return bad_link()
+    }
+    let by = Identity { provider: "email", subject: l.email.clone(), email: l.email.clone() }
+    let answer = signed_in_as(config, l.ask, by)
+    if l.ask.app.is_empty() || std.crypto.ct_eq(l.browser, cookie_in(config, req, "login")) { return answer }
+    // The app is waiting in another browser: here it starts over, and finds them signed in.
+    answer.with_header("Location", "${site_url(config, l.ask.app)}$SIGN_IN?return=${encoded(l.ask.back)}")
+}

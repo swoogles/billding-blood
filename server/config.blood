@@ -14,6 +14,8 @@ pub struct Config {
     pub dev_login: bool,
     /// People who may use every app, by their one spelling.
     pub admins: Vec<str> = [],
+    /// Sends sign-in links. Without it there are none.
+    pub smtp: Option<Smtp> = .None,
     /// Where files are kept, such as photos. Without it there's no adding any.
     pub bucket: Option<Bucket> = .None,
     /// The school's own page of menus, to link to. It says which school, so it's not written here.
@@ -88,8 +90,10 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
     let dev_login = parse_dev_login(setting("AUTH_DEV_LOGIN"), base_domain)?
     let google = parse_client("GOOGLE", setting("AUTH_GOOGLE_CLIENT_ID"), setting("AUTH_GOOGLE_CLIENT_SECRET"))?
     let github = parse_client("GITHUB", setting("AUTH_GITHUB_CLIENT_ID"), setting("AUTH_GITHUB_CLIENT_SECRET"))?
-    if google is .None && github is .None && !dev_login {
-        fail BadConfig { why: "no way to sign in: set AUTH_GOOGLE_CLIENT_ID/SECRET or AUTH_GITHUB_CLIENT_ID/SECRET, or locally AUTH_DEV_LOGIN=true" }
+    let smtp = parse_smtp(setting("AUTH_SMTP_USER"), setting("AUTH_SMTP_PASSWORD"), setting("AUTH_SMTP_HOST") ?? "smtp.gmail.com", setting("AUTH_SMTP_PORT") ?? "465",
+        setting("AUTH_EMAIL_FROM"), setting("AUTH_EMAIL_FROM_NAME") ?? "Billding Software", is_local(base_domain))?
+    if google is .None && github is .None && smtp is .None && !dev_login {
+        fail BadConfig { why: "no way to sign in: set AUTH_GOOGLE_CLIENT_ID/SECRET, AUTH_GITHUB_CLIENT_ID/SECRET or AUTH_SMTP_USER/PASSWORD, or locally AUTH_DEV_LOGIN=true" }
     }
     let .Some(database_url) = setting("DATABASE_URL") else { fail BadConfig { why: "DATABASE_URL is not set" } }
     Config {
@@ -101,6 +105,7 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         google,
         github,
         dev_login,
+        smtp,
         bucket: parse_bucket([setting("AWS_ACCESS_KEY_ID"), setting("AWS_SECRET_ACCESS_KEY"), setting("AWS_ENDPOINT_URL_S3"), setting("AWS_REGION"), setting("BUCKET_NAME")], if is_local(base_domain) { "local/" } else { "" })?,
         menu_page: parse_link(setting("SCHOOL_MENU_PAGE") ?? "")?,
         admins: parse_admins(setting("AUTH_ADMIN_EMAILS") ?? "")?,

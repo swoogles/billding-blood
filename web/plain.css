@@ -1,8 +1,25 @@
 /* Pages the server draws itself, such as signing in. The colors are in /theme.css. */
 body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 system-ui, sans-serif }
-main { max-width: 360px; margin: 0 auto; padding: 48px 20px }
+main { max-width: 440px; margin: 0 auto; padding: 32px 20px }
 h1 { font-size: 28px; margin: 0 0 8px }
 a.go, button { box-sizing: border-box; display: block; width: 100%; margin: 12px 0; padding: 12px; font: 500 16px system-ui; text-align: center; text-decoration: none; background: var(--purple); color: #fff; border: 0; border-radius: 10px }
 input { box-sizing: border-box; width: 100%; padding: 12px; font: 16px system-ui; border: 1px solid var(--soft); border-radius: 10px }
 a { color: var(--purple) }
 .bad { color: var(--red) }
+h2 { font-size: 19px; margin: 24px 0 8px }
+h1.email { font-size: 22px; overflow-wrap: anywhere }
+small { display: block; color: var(--soft); font-size: 14px }
+.card { display: block; margin: 10px 0; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: inherit; text-decoration: none; overflow-wrap: anywhere }
+a.card:hover { border-color: var(--purple) }
+.app { display: flex; align-items: center; gap: 14px }
+.app img { width: 44px; height: 44px; border-radius: 10px }
+.card button { margin: 8px 0 0 }
+button.plain { background: var(--card); color: var(--ink); border: 1px solid var(--edge) }
+.switch { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--edge) }
+.switch span { flex: 1 }
+.switch button { width: 72px; margin: 0 }
+details { margin-top: 24px }
+summary { padding: 10px 0; color: var(--purple); cursor: pointer }
+.choice { display: flex; align-items: center; gap: 10px; min-height: 40px }
+.choice input { width: auto }
+.who { margin-top: 28px; color: var(--soft); overflow-wrap: anywhere }

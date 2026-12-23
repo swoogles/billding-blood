@@ -135,7 +135,6 @@ priv fn library_rows(m: Model) -> Vec<kit.Row<Msg>> {
     })
     rows.push(.Heading("Plays"))
     for i in 0..lines.plays().len() { rows.push(kit.pick(lines.plays()[i].title, .Lines(.OpenPlay(i)))) }
-    if m.lines.mine_state == .Ready { rows.push(m.page.account_row(.Page(.SignOut))) }
     rows.push(.Gap)
     rows
 }

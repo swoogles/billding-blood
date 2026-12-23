@@ -26,8 +26,6 @@ priv fn index_rows(m: Model) -> Vec<kit.Row<Msg>> {
         rows.push(.Pick { label: l.name.clone(), after, detail: l.preview.clone(), chosen: false, msg: .Lists(.Pick(i)), beside: .None })
     }
     if !archived { rows.push(new_list.clone()) }
-    rows.push(.Gap)
-    rows.push(m.page.account_row(.Page(.SignOut)))
     rows
 }
 

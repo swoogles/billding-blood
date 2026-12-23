@@ -3,6 +3,7 @@
 import { start, fail } from './host.js'
 import { EV } from './abi.js'
 import { awake } from './awake.js'
+import { appBar } from './bar.js'
 import { forms } from './form.js'
 import { installed } from './install.js'
 import { listen } from './live.js'
@@ -57,8 +58,12 @@ function setAddress(method, body) {
   const url = query.size ? `?${query}` : location.pathname
   if (method === 'push') history.pushState(null, '', url)
   else history.replaceState(null, '', url)
+  keepPlace()
 }
-addEventListener('popstate', () => tell(EVENT.place, placeInAddress()))
+// Another app is a tap away, so coming back from one finds this one as it was left, in this tab.
+// It's kept as it changes: Safari loses what's written while a page is closing.
+const LEFT = 'left at', keepPlace = () => sessionStorage.setItem(LEFT, location.search)
+addEventListener('popstate', () => { keepPlace(); tell(EVENT.place, placeInAddress()) })
 
 async function answerTo({ key, method, path, body, tries }) {
   for (let turn = 1; ; turn++) {
@@ -266,6 +271,10 @@ export function begin(settings) {
     changed: showStatus,
   })
   installed(() => form.isOpen() || holding() || fetching > 0 || (!!box.value && bar.className !== 'search') || changes.count() > 0 || !!own.busy?.())
+  const fromAnotherApp = appBar(own.app, saved, leave)
+  const left = sessionStorage.getItem(LEFT)
+  if (left && !location.search && fromAnotherApp()) history.replaceState(null, '', left)
+  keepPlace()
   start({
     captureScroll: true,
     onOpen(surface) {

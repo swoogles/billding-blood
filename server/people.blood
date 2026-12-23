@@ -1,0 +1,97 @@
+/// Everyone who has signed in or been given something, in the tables the Scala apps keep them in.
+namespace billding
+
+/// Who a provider says someone is. `subject` is its own lasting id for the account.
+pub struct Identity {
+    pub provider: str,
+    pub subject: str,
+    pub email: str,
+    pub login: Option<str> = .None,
+    pub name: Option<str> = .None,
+}
+
+pub struct Person {
+    pub email: str,
+    /// The ways they've signed in: "google", "github", "email".
+    pub methods: Vec<str>,
+    pub github: str,
+    /// When they last did, in words, or "" for never.
+    pub seen: str,
+    pub targets: Vec<str>,
+}
+
+/// Someone signed in whom an app turned away.
+pub struct Asking {
+    pub email: str,
+    pub app: str,
+    pub when: str,
+}
+
+pub fn remember(who: Identity) needs { Db } fails { DbFailed } {
+    let sql = """
+        INSERT INTO auth.identities (provider, subject, email, login, name) VALUES ($$1, $$2, $$3, $$4, $$5)
+        ON CONFLICT (provider, subject) DO UPDATE SET email = EXCLUDED.email, login = EXCLUDED.login,
+          name = coalesce(EXCLUDED.name, auth.identities.name), last_seen = now()
+        """
+    let _ = Db.query("identity-save", sql, [t(who.provider), t(who.subject), t(canonical_email(who.email)), maybe(who.login), maybe(who.name)])?
+}
+
+pub fn has_signed_in(email: str) -> bool needs { Db } fails { DbFailed } {
+    !Db.query("identity-known", "SELECT 1 FROM auth.identities WHERE email = $$1 LIMIT 1", [t(canonical_email(email))])?.rows.is_empty()
+}
+
+pub fn note_request(email: str, app: str) needs { Db } fails { DbFailed } {
+    let sql = "INSERT INTO auth.access_requests (email, app) VALUES ($$1, $$2) ON CONFLICT (email, app) DO UPDATE SET requested_at = now()"
+    let _ = Db.query("request-save", sql, [t(canonical_email(email)), t(app)])?
+}
+
+pub fn forget_request(email: str, app: str) needs { Db } fails { DbFailed } {
+    let _ = Db.query("request-dismiss", "DELETE FROM auth.access_requests WHERE email = $$1 AND app = $$2", [t(canonical_email(email)), t(app)])?
+}
+
+pub fn give(email: str, target: str, by: str) needs { Db } fails { DbFailed } {
+    let sql = "INSERT INTO auth.grants (email, target, granted_by) VALUES ($$1, $$2, $$3) ON CONFLICT (email, target) DO NOTHING"
+    let _ = Db.query("grant-add", sql, [t(canonical_email(email)), t(target), t(canonical_email(by))])?
+}
+
+pub fn take_back(email: str, target: str) needs { Db } fails { DbFailed } {
+    let _ = Db.query("grant-remove", "DELETE FROM auth.grants WHERE email = $$1 AND target = $$2", [t(canonical_email(email)), t(target)])?
+}
+
+/// How long ago `at` was, in Postgres.
+priv fn ago_sql(at: str) -> str {
+    """
+    CASE WHEN $at > now() - interval '2 minutes' THEN 'just now'
+      WHEN $at > now() - interval '1 hour' THEN floor(extract(epoch FROM now() - $at) / 60) || ' minutes ago'
+      WHEN $at > now() - interval '1 day' THEN floor(extract(epoch FROM now() - $at) / 3600) || ' hours ago'
+      WHEN $at > now() - interval '7 days' THEN floor(extract(epoch FROM now() - $at) / 86400) || ' days ago'
+      ELSE to_char($at, 'Mon FMDD, YYYY') END
+    """
+}
+
+/// Everyone an admin may want to look after, the last seen first.
+pub fn people(admins: Vec<str>) -> Vec<Person> needs { Db } fails { DbFailed } {
+    let sql = """
+        SELECT w.email, to_json(coalesce(i.methods, '{}')), i.github, ${ago_sql("i.seen")},
+          to_json(array(SELECT g.target FROM auth.grants g WHERE g.email = w.email ORDER BY g.target))
+        FROM (SELECT email FROM auth.identities UNION SELECT email FROM auth.grants
+          UNION SELECT email FROM auth.access_requests UNION SELECT unnest($$1::text[])) w
+        LEFT JOIN (SELECT email, array_agg(DISTINCT provider) AS methods, max(last_seen) AS seen,
+            (array_agg(login ORDER BY last_seen DESC) FILTER (WHERE provider = 'github' AND login IS NOT NULL))[1] AS github
+          FROM auth.identities GROUP BY email) i ON i.email = w.email
+        ORDER BY i.seen DESC NULLS LAST, w.email
+        """
+    let out: Vec<Person> = []
+    for row in Db.query("people", sql, [text_array(admins)])?.rows {
+        out.push(Person { email: text_at(row, 0), methods: words_at(row, 1), github: text_at(row, 2), seen: text_at(row, 3), targets: words_at(row, 4) })
+    }
+    out
+}
+
+pub fn asking() -> Vec<Asking> needs { Db } fails { DbFailed } {
+    let out: Vec<Asking> = []
+    for row in Db.query("requests", "SELECT email, app, ${ago_sql("requested_at")} FROM auth.access_requests ORDER BY requested_at DESC", [])?.rows {
+        out.push(Asking { email: text_at(row, 0), app: text_at(row, 1), when: text_at(row, 2) })
+    }
+    out
+}

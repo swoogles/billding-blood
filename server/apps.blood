@@ -11,18 +11,23 @@ pub struct AppInfo {
     pub group: str,
     /// What it's called, and what to say to someone who has to sign in.
     pub title: str,
+    pub short: str,
+    pub about: str,
     pub why_sign_in: str,
     /// Its addresses that open one thing, /<folder>/<id>, and the part of the page's address that means the same.
     pub link: Option<(str, str)> = .None,
+    /// For an app anyone signed in may use: the group whose people may do more in it, and what.
+    pub more_for: str = "",
+    pub gives: str = "",
 }
 
 pub fn apps() -> Vec<AppInfo> {
     [
-        AppInfo { name: "lines", subdomain: "lines", group: "", title: "Learn your lines", why_sign_in: "Sign in to keep your own scripts." },
-        AppInfo { name: "list", subdomain: "list.family", group: "family", title: "Lists", why_sign_in: "Sign in to see your lists.", link: .Some(("lists", "list")) },
-        AppInfo { name: "feasts", subdomain: "feasts.family", group: "family", title: "Family Feasts", why_sign_in: "Sign in to see the family's recipes.", link: .Some(("recipes", "recipe")) },
-        AppInfo { name: "school", subdomain: "school.family", group: "family", title: "School", why_sign_in: "Sign in to see the lunch menu." },
-        AppInfo { name: "sayings", subdomain: "sayings", group: "", title: "Sayings", why_sign_in: "Sign in to see your family's sayings.", link: .Some(("invite", "invite")) },
+        AppInfo { name: "lines", subdomain: "lines", group: "", title: "Learn your lines", short: "Lines", about: "Memorize a part: first letters, blank lines with cues, cues read aloud", why_sign_in: "Sign in to keep your own scripts." },
+        AppInfo { name: "list", subdomain: "list.family", group: "family", title: "Lists", short: "Lists", about: "The family's shopping lists", why_sign_in: "Sign in to see your lists.", link: .Some(("lists", "list")) },
+        AppInfo { name: "feasts", subdomain: "feasts.family", group: "family", title: "Family Feasts", short: "Feasts", about: "Our recipes, to cook from and shop for", why_sign_in: "Sign in to see the family's recipes.", link: .Some(("recipes", "recipe")) },
+        AppInfo { name: "school", subdomain: "school.family", group: "family", title: "School", short: "School", about: "What's for lunch at school", why_sign_in: "Sign in to see the lunch menu." },
+        AppInfo { name: "sayings", subdomain: "sayings", group: "", title: "Sayings", short: "Sayings", about: "The funny and sweet things your kids say", more_for: "family", gives: "Lets them start a family (anyone signed in can join one by invite)", why_sign_in: "Sign in to see your family's sayings.", link: .Some(("invite", "invite")) },
     ]
 }
 
@@ -62,6 +67,9 @@ priv fn answer_app(config: Config, app: str, req: http.Request, route: u32, me: 
     else if app == "school" && route >= SCHOOL_ROUTES && route < SCHOOL_ROUTES + 100 { answer_school(config, req, route)? }
     else { http.Response.status(404) }
 }
+
+/// Whether `app` vouches for whoever is on their way to `back` in it, such as by an invite.
+priv fn welcomes(app: str, back: str) -> bool needs { Db } fails { DbFailed } { app == "sayings" && invite_is_open(back)? }
 
 /// A short text for each of `ids` in `app` that is different after any change to what its page shows.
 /// Only an app whose pages listen needs one.

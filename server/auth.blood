@@ -1,5 +1,5 @@
 /// The auth site, at auth.<domain>: the one place people sign in, with Google or GitHub, for every
-/// app. Each provider needs to know only this site's address.
+/// app, or by an emailed link (email_link.blood). Each provider needs to know only this site's address.
 namespace billding
 
 @derive(Copy, Eq, Show)
@@ -44,6 +44,9 @@ priv fn sign_in_page(config: Config, status: u16, ask: Ask, problem: str) -> htt
             content.push("<a class=\"go\" href=\"/login/${p.id()}?pending=$pending\">Continue with ${p.label()}</a>")
         }
     }
+    if config.smtp is .Some(_) {
+        content.push("<form method='post' action='/email/send?pending=$pending'><label>Or get a link by email<input type='email' name='email' autocomplete='email' placeholder='you@example.com' required></label><button class='plain'>Email me a link</button></form>")
+    }
     if config.dev_login {
         content.push("<form method=\"post\" action=\"/dev-login?pending=$pending\"><label>Email (this Mac only)<input type=\"email\" name=\"email\" required></label><button>Sign in</button></form>")
     }
@@ -53,14 +56,10 @@ priv fn sign_in_page(config: Config, status: u16, ask: Ask, problem: str) -> htt
 
 priv fn no_app() -> Ask { Ask { app: "", back: "/", nonce: "", until: 0 } }
 
-/// This site's front page: who is signed in, or the ways to be.
-pub fn auth_home(config: Config, req: http.Request) -> http.Response needs { std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+/// This site's front page: the apps of whoever is signed in, or the ways to be.
+pub fn auth_home(config: Config, req: http.Request) -> http.Response needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
     let .Some(email) = signed_in(config, req, "auth") else { return sign_in_page(config, 200, no_app(), "") }
-    let shown: str = ""
-    for c in email.chars() {
-        if c == '<' { shown.push("&lt;") } else if c == '&' { shown.push("&amp;") } else { shown.push_char(c) }
-    }
-    page(200, "<h1>Signed in</h1><p>You're signed in as $shown.</p><a class=\"go\" href=\"/logout\">Sign out</a>")
+    front_page(config, email)?
 }
 
 /// An app sent someone here. Already signed in, they go straight back.
@@ -109,8 +108,10 @@ pub fn begin_provider(config: Config, req: http.Request, id: str) -> http.Respon
 }
 
 /// Signs `email` in here, and sends it on to whichever app asked.
-priv fn signed_in_as(config: Config, ask: Ask, email: str) -> http.Response needs { std.sys.Clock } {
-    let who = canonical_email(email)
+priv fn signed_in_as(config: Config, ask: Ask, by: Identity) -> http.Response needs { Db, std.sys.Clock } {
+    let who = canonical_email(by.email)
+    // The admin page lists people from this. Losing it is in the log, and no reason to keep them out.
+    remember(by) ?? ()
     send_back(config, ask, who)
         .with_added_header("Set-Cookie", session_cookie(config, "auth", who))
         .with_added_header("Set-Cookie", cookie(config, "login", "", 0))
@@ -118,7 +119,7 @@ priv fn signed_in_as(config: Config, ask: Ask, email: str) -> http.Response need
 
 /// The browser, back from a provider with a code.
 pub fn finish_provider(config: Config, req: http.Request, id: str) -> http.Response
-    needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     let .Some(p) = provider_named(id) else { return http.Response.status(404) }
     let .Some(client) = config.client_of(p) else { return http.Response.status(404) }
@@ -129,22 +130,22 @@ pub fn finish_provider(config: Config, req: http.Request, id: str) -> http.Respo
         log("info", "sign-in-refused", "no code came back", p.id())
         return sign_in_page(config, 400, pending.ask, "You weren't signed in. Try again if you meant to.")
     }
-    let email = verified_email(p, client, code, callback_url(config, p)) catch {
+    let by = verified_identity(p, client, code, callback_url(config, p)) catch {
         Upstream { stage, why } => {
             log("error", "sign-in-${p.id()}-$stage", "provider call failed", why)
             return sign_in_page(config, 502, pending.ask, "${p.label()} didn't confirm who you are. Try again in a moment.")
         },
     }
-    signed_in_as(config, pending.ask, email)
+    signed_in_as(config, pending.ask, by)
 }
 
 /// Local development only: signs in as whatever email is typed.
-pub fn dev_login(config: Config, req: http.Request) -> http.Response needs { std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+pub fn dev_login(config: Config, req: http.Request) -> http.Response needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
     if !config.dev_login { return http.Response.status(404) }
     let .Some(pending) = pending_in(config, req, asked(query_of(req), "pending")) else { return sign_in_page(config, 400, no_app(), STALE) }
     let email = asked(http.Form.parse(std.text.from_utf8_lossy(req.body_bytes())), "email").trim()
     if !email.contains("@") { return sign_in_page(config, 400, pending.ask, "Type an email address.") }
-    signed_in_as(config, pending.ask, email)
+    signed_in_as(config, pending.ask, Identity { provider: "dev", subject: canonical_email(email), email })
 }
 
 /// Signs out here, and goes back to the app that sent them.

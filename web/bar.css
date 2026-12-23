@@ -1,0 +1,16 @@
+/* The bar at the top of every app and page: one tap to any other app. The colors are in /theme.css. */
+#apps { flex: none; display: flex; align-items: center; box-sizing: border-box; padding: env(safe-area-inset-top) 6px 0; background: var(--card); border-bottom: 1px solid var(--edge) }
+#apps div { flex: 1; display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none }
+#apps div::-webkit-scrollbar { display: none }
+#apps a { flex: 0 0 auto; min-width: 58px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 52px; padding: 0 6px; color: var(--soft); font: 500 12px system-ui, sans-serif; text-decoration: none; border-bottom: 3px solid transparent }
+#apps a[aria-current] { color: var(--purple); font-weight: 700; border-color: var(--purple) }
+#apps img { width: 24px; height: 24px; border-radius: 6px }
+#apps button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--soft) }
+@media (hover: hover) { #apps a:hover, #apps button:hover { background: var(--tint) } }
+@media (min-width: 700px) { #apps a { flex-direction: row; gap: 8px; height: 46px; padding: 0 14px; font-size: 14px } }
+
+/* Who is signed in, and what they can do about it. */
+#account { position: fixed; inset: calc(56px + env(safe-area-inset-top)) 8px auto auto; box-sizing: border-box; min-width: 220px; max-width: calc(100% - 16px); margin: 0; padding: 6px; border: 1px solid var(--edge); border-radius: 14px; background: var(--card); color: var(--ink); box-shadow: 0 8px 24px #0003 }
+#account p { margin: 0; padding: 8px 12px; color: var(--soft); font-size: 14px; overflow-wrap: anywhere }
+#account :is(a, button) { display: flex; align-items: center; box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: inherit; font: 500 16px system-ui, sans-serif; text-decoration: none }
+#account :is(a, button):hover { background: var(--tint) }

@@ -17,6 +17,7 @@ priv struct TokenReply {
 
 @derive(std.Json)
 priv struct GoogleUser {
+    sub: str,
     email: Option<str>,
     email_verified: Option<bool>,
 }
@@ -76,8 +77,15 @@ priv fn asked_as(stage: str, url: str, token: str) -> http.ClientResponse needs 
     call(stage, req)?
 }
 
-/// Trades a provider's code for the verified email behind it.
-pub fn verified_email(p: Provider, client: OAuthClient, code: str, callback: str) -> str needs { http.Client } fails { Upstream } {
+@derive(std.Json)
+priv struct GitHubUser {
+    id: u64,
+    login: str,
+    name: Option<str>,
+}
+
+/// Trades a provider's code for who is behind it, by an email it has verified.
+pub fn verified_identity(p: Provider, client: OAuthClient, code: str, callback: str) -> Identity needs { http.Client } fails { Upstream } {
     match p {
         .Google => {
             let token = token_for("https://oauth2.googleapis.com/token", client, code, callback)?
@@ -85,14 +93,18 @@ pub fn verified_email(p: Provider, client: OAuthClient, code: str, callback: str
             let user = reply.json<GoogleUser>() catch { _ => fail failed("userinfo", "unreadable reply") }
             if user.email_verified != .Some(true) { fail failed("userinfo", "no verified email on this account") }
             let .Some(email) = user.email else { fail failed("userinfo", "no email on this account") }
-            email.clone()
+            Identity { provider: "google", subject: user.sub.clone(), email: email.clone() }
         },
         .GitHub => {
             let token = token_for("https://github.com/login/oauth/access_token", client, code, callback)?
             let reply = asked_as("emails", "https://api.github.com/user/emails", token)?
             let emails = reply.json<Vec<GitHubEmail>>() catch { _ => fail failed("emails", "unreadable reply") }
-            for e in emails { if e.primary && e.verified { return e.email.clone() } }
-            fail failed("emails", "no verified primary email on this account")
+            let email: str = ""
+            for e in emails { if e.primary && e.verified { email = e.email.clone() } }
+            if email.is_empty() { fail failed("emails", "no verified primary email on this account") }
+            let account = asked_as("user", "https://api.github.com/user", token)?
+            let user = account.json<GitHubUser>() catch { _ => fail failed("user", "unreadable reply") }
+            Identity { provider: "github", subject: "${user.id}", email, login: .Some(user.login.clone()), name: user.name.clone() }
         },
     }
 }

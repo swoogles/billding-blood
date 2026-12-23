@@ -35,10 +35,10 @@ dialog h2 { margin: 0 0 6px; font-size: 20px }
 #add input { flex: 1; min-width: 0 }
 
 /* A strip above the canvas: offline, reconnecting, changes waiting. */
-#away { padding: calc(6px + env(safe-area-inset-top)) 16px 6px; text-align: center; font-size: 14px; background: #fff3cf; color: #5c4300; border-bottom: 1px solid #e6cf8a }
+#away { padding: 6px 16px; text-align: center; font-size: 14px; background: #fff3cf; color: #5c4300; border-bottom: 1px solid #e6cf8a }
 
 /* Something that just happened, for a few seconds. */
-#news { position: fixed; left: 50%; top: calc(52px + env(safe-area-inset-top)); transform: translateX(-50%); box-sizing: border-box; max-width: calc(100% - 32px); border-radius: 999px; padding: 8px 16px; z-index: 1; pointer-events: none; background: var(--purple); color: #fff; box-shadow: 0 0 0 2px #fff, 0 4px 14px #0005; opacity: 0; transition: opacity .2s }
+#news { position: fixed; left: 50%; top: calc(104px + env(safe-area-inset-top)); transform: translateX(-50%); box-sizing: border-box; max-width: calc(100% - 32px); border-radius: 999px; padding: 8px 16px; z-index: 1; pointer-events: none; background: var(--purple); color: #fff; box-shadow: 0 0 0 2px #fff, 0 4px 14px #0005; opacity: 0; transition: opacity .2s }
 #news.show { opacity: 1 }
 #news.pop { animation: pop .45s cubic-bezier(.3, 1.6, .5, 1) }
 @keyframes pop { from { transform: translateX(-50%) scale(.6) } }

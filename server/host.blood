@@ -14,10 +14,18 @@ const PROVIDER_START: u32 = 15
 const PROVIDER_CALLBACK: u32 = 16
 const DEV_LOGIN: u32 = 17
 const AUTH_LOG_OUT: u32 = 18
+const APPS: u32 = 19
 const LIST_LIVE: u32 = 20
+const ADMIN: u32 = 21
+const ADMIN_PERSON: u32 = 22
+const ADMIN_GRANT: u32 = 23
+const ADMIN_DISMISS: u32 = 24
+const EMAIL_SEND: u32 = 25
+const EMAIL_PAGE: u32 = 26
+const EMAIL_USE: u32 = 27
 
 @derive(Eq, Show)
-pub enum Site { Auth, App(str), Www, Unknown }
+pub enum Site { Auth, App(str), Bare, Unknown }
 
 /// The hostname without its port, lower-cased.
 pub fn hostname_of(host: str) -> str {
@@ -27,20 +35,17 @@ pub fn hostname_of(host: str) -> str {
 
 pub fn site_of(hostname: str, base_domain: str) -> Site {
     if hostname == "auth.$base_domain" { return .Auth }
-    if hostname == "www.$base_domain" { return .Www }
+    if hostname == base_domain || hostname == "www.$base_domain" { return .Bare }
     for a in apps() { if hostname == "${a.subdomain}.$base_domain" { return .App(a.name.clone()) } }
     .Unknown
 }
-
-/// Where someone's browser reaches `base_domain`, for redirects.
-pub fn home_url(config: Config) -> str { url_of(config, config.base_domain) }
 
 /// Where someone's browser reaches an app, to link from one to another.
 pub fn app_url(config: Config, app: str) -> str { url_of(config, "${subdomain_of(app)}.${config.base_domain}") }
 
 priv fn url_of(config: Config, host: str) -> str { if is_local(config.base_domain) { "http://$host:${config.port}/" } else { "https://$host/" } }
 
-pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, Mail, Links, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/__health", HEALTH)?
         b.add(.Get, "/", PAGE)?
@@ -53,6 +58,14 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
         b.add(.Get, "/callback/{provider}", PROVIDER_CALLBACK)?
         b.add(.Post, "/dev-login", DEV_LOGIN)?
         b.add(.Get, "/logout", AUTH_LOG_OUT)?
+        b.add(.Get, "/api/apps", APPS)?
+        b.add(.Get, "/admin", ADMIN)?
+        b.add(.Get, "/admin/people/{id}", ADMIN_PERSON)?
+        b.add(.Post, "/admin/grants", ADMIN_GRANT)?
+        b.add(.Post, "/admin/dismiss", ADMIN_DISMISS)?
+        b.add(.Post, "/email/send", EMAIL_SEND)?
+        b.add(.Get, "/email/sign-in", EMAIL_PAGE)?
+        b.add(.Post, "/email/sign-in", EMAIL_USE)?
         app_routes(mut b)?
         b.add(.Get, "/api/lists/{id}/live", LIST_LIVE)?
         b.add(.Get, "/{name}", FILE)?
@@ -66,9 +79,9 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
         let site = site_of(hostname, config.base_domain)
         if route == LIST_LIVE && site == .App("list") { return live(config, meta, req, "list") }
         .Reply(match site {
-            .Auth => auth_app(config, assets, req, route),
+            .Auth => try { auth_app(config, assets, req, route)? } catch { DbFailed {} => page_of(503, "Something went wrong", "", "<h1>Something went wrong</h1><p>Try again in a moment.</p>") },
             .App(name) => app_at(config, assets, req, route, name),
-            .Www => http.Response.status(302).with_header("Location", home_url(config)),
+            .Bare => http.Response.status(302).with_header("Location", "${site_url(config, "auth")}/"),
             .Unknown => {
                 log("warn", "host", "no app serves this hostname", hostname)
                 http.Response.text(404, "No app is served at $hostname")
@@ -78,13 +91,20 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
 }
 
 priv fn auth_app(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response
-    needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    needs { Db, Mail, Links, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed }
 {
     if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
     let first = req.param(0) ?? ""
     // Only what its pages look like: the apps' own files aren't for here.
-    if route == FILE && (first == "theme.css" || first == "plain.css") { assets.answer("auth", "/$first", (req.header("Accept-Encoding") ?? "").contains("gzip")) }
-    else if route == PAGE { auth_home(config, req) }
+    if route == FILE && (first.ends_with(".css") || first.starts_with("icon-") && first.ends_with(".svg")) { assets.answer("auth", "/$first", (req.header("Accept-Encoding") ?? "").contains("gzip")) }
+    else if route == PAGE { auth_home(config, req)? }
+    else if route == ADMIN { admin_home(config, req, "")? }
+    else if route == ADMIN_PERSON { admin_person(config, req, first)? }
+    else if route == ADMIN_GRANT { change_grant(config, req)? }
+    else if route == ADMIN_DISMISS { dismiss_request(config, req)? }
+    else if route == EMAIL_SEND { send_link(config, req)? }
+    else if route == EMAIL_PAGE { link_page(config, req) }
+    else if route == EMAIL_USE { use_link(config, req) }
     else if route == LOGIN { login(config, req) }
     else if route == PROVIDER_START { begin_provider(config, req, first) }
     else if route == PROVIDER_CALLBACK { finish_provider(config, req, first) }
@@ -109,6 +129,10 @@ priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, na
     if route == APP_SIGN_IN { return begin_ask(config, req, name) }
     if route == APP_CALLBACK { return finish_ask(config, req, name) }
     if route == APP_LOG_OUT { return leave(config, req, name) }
+    if route == APPS {
+        let menu = menu_for(config, signed_in(config, req, name)) catch { DbFailed {} => return db_down() }
+        return http.Response.json(200, menu)
+    }
     if route == ME {
         let .Some(who) = signed_in(config, req, name) else { return http.Response.text(401, app.why_sign_in) }
         return http.Response.json(200, Me { email: who })

@@ -14,7 +14,7 @@ Shared by every app:
 - `cookbook/`: units, amounts and ingredient lines, for Lists and Feasts
 - `web/`: the page around every app (`page.html`, `page.css`, `page.js` and the scripts it uses), and Blood's browser host
   (`web/vendor`). `tools/site.mjs` makes each app's page, manifest and service worker from the same templates.
-- `server/`: `host` and `apps` (which app a hostname is), `access` and sign-in, `requests` (checking and refusing), `live`, `db`, `log`
+- `server/`: `host` and `apps` (which app a hostname is), sign-in (`auth`, `gate`, `providers`, `email_link` with `mail`), who may use what (`access`, `people`, `admin`), `menu` (the bar and the page of apps), `requests` (checking and refusing), `live`, `db`, `log`
 - `e2e/harness.cjs`: browser tests
 
 One app's own:
@@ -41,7 +41,19 @@ A fix or an improvement should reach every app at once, so:
 3. `client/app.blood`: a case in each `match`; its state and screens in two files of their own.
 4. `e2e/<app>.cjs`, and its name in `e2e/all.sh` and `local-db.sh`.
 
-Sign-in, access, offline, installing, screen readers, live updates, forms, notices and new versions come with that.
+The bar, sign-in, access, offline, installing, screen readers, live updates, forms, notices and new versions come with that.
+
+## Getting around, and who may use what
+
+- The bar at the top of every app (`web/bar.js`, `web/bar.css`) lists the apps this person may open, from `/api/apps`, and has their account
+  menu. A tap goes through the other app's own sign-in, which lets someone signed in straight past, so there's one sign-in for all of
+  them. In a tab, an app opens where it was left.
+- `auth.<domain>` is the page of apps. The bare domain leads there.
+- `auth.<domain>/admin`, for the emails in `AUTH_ADMIN_EMAILS`: who is asking to get in, everyone who has signed in, and a switch for each app and
+  group. It covers both versions, which go by the same `auth` tables. `elsewhere()` in `server/admin.blood` lists the apps only Scala has.
+- Emailed links go only to somebody known: an admin, someone with a grant or who has signed in before, or on their way to an open Sayings invite.
+- "Ask Claude about this screen", in an admin's account menu, opens a new Claude Code session on this repository with the screen's address
+  in the prompt. A page can't pass a picture along, so the screenshot is attached there.
 
 ## Run it
 
@@ -115,7 +127,9 @@ in its environment.
   apps keep files in; all five or none. Without it there are no photos. Locally, files go under `local/` in it.
 - `AUTH_GOOGLE_CLIENT_ID` and `_SECRET`, `AUTH_GITHUB_CLIENT_ID` and `_SECRET`: at least one pair
 - `AUTH_ADMIN_EMAILS`: people who may use every app, with commas between. Everyone else needs a row in
-  `auth.grants`, which the Scala apps' admin page manages.
+  `auth.grants`, which either version's admin page manages.
+- `AUTH_SMTP_USER` and `AUTH_SMTP_PASSWORD`: the account sign-in links are sent from, such as Gmail with an app password. Without them there are no links.
+  Optional with them: `AUTH_SMTP_HOST` (smtp.gmail.com), `AUTH_EMAIL_FROM`, `AUTH_EMAIL_FROM_NAME`. All as in the Scala apps.
 - `SCHOOL_MENU_PAGE`: the school's own page of menus, for School to link to when the next one is missing. Optional.
 - `AUTH_DEV_LOGIN=true`: sign in by typing an email. It works only on localhost, needs no key or
   provider, and makes the server answer only this machine.
@@ -128,7 +142,6 @@ in its environment.
   and where stores are.
 - In Sayings: a saying that is only a photo can be read here but not written. Photos aren't kept on the device, and ones
   chosen with no signal are sent only if the page stays open.
-- Signing in by emailed link, which the Scala apps have.
 - Signing out covers that app and the sign-in site, not other apps already signed in to. A copied cookie works until it expires, 30 days on.
 - Text is drawn on a canvas, so it can't be selected or searched. Screen readers get all the words of a screen, then all
   its buttons, not one beside the other.

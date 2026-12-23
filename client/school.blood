@@ -97,8 +97,6 @@ priv fn lunch_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
     }
     if !l.menus.is_empty() { rows.push(.Heading("The school's own menus")) }
     for i in 0..l.menus.len() { rows.push(kit.pick("${school.month_name(l.menus[i].month)} (PDF)", .School(.Menu(i)))) }
-    rows.push(.Gap)
-    rows.push(m.page.account_row(.Page(.SignOut)))
     rows
 }
 

@@ -112,8 +112,6 @@ priv fn settings_rows(m: Model) -> Vec<kit.Row<Msg>> {
     m.say_note(mut rows, "Sayings is invite-only. Send a friend a link to start their own family's.")
     rows.push(say_press("friend", "Invite a friend", .InviteFriend, .Plain))
     if v.canStart { rows.push(say_press("another-family", "Start another family", .NewFamily, .Plain)) }
-    rows.push(.Gap)
-    rows.push(m.page.account_row(.Page(.SignOut)))
     rows
 }
 
@@ -124,7 +122,6 @@ priv fn welcome_rows(m: Model) -> Vec<kit.Row<Msg>> {
     rows.push(.Gap)
     if m.sayings.view.canStart { rows.push(say_press("start", "Start your family's sayings", .NewFamily, .Primary)) }
     else { m.say_note(mut rows, "Sayings is invite-only. Ask someone in your family for a link to join, or a friend for a link to start your own.") }
-    rows.push(m.page.account_row(.Page(.SignOut)))
     rows
 }
 

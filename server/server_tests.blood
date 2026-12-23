@@ -3,7 +3,7 @@ namespace billding
 test "hosts pick the app, whatever the case or port" {
     assert site_of(hostname_of("Lines.Localhost:8090"), "localhost") == .App("lines")
     assert site_of("auth.example.com", "example.com") == .Auth
-    assert site_of(hostname_of("www.example.com"), "example.com") == .Www
+    assert site_of(hostname_of("www.example.com"), "example.com") == .Bare
     assert site_of(hostname_of("lines.example.com.evil.com"), "example.com") == .Unknown
     assert site_of(hostname_of(""), "example.com") == .Unknown
 }
@@ -95,9 +95,9 @@ priv fn replying(url: str, status: u16, body: str) -> http.StubRoute {
     http.StubRoute { method: .None, matcher: .Url { url: url.clone() }, reply: .Ok { status, body: std.bytes.of_str(body) } }
 }
 
-priv fn ask(p: Provider, move routes: Vec<http.StubRoute>) -> Result<str, Upstream> {
+priv fn ask(p: Provider, move routes: Vec<http.StubRoute>) -> Result<Identity, Upstream> {
     provide { http.Client.Stub(http.ClientStubConfig { routes }) } {
-        try verified_email(p, OAuthClient { id: "i", secret: "s" }, "code", "http://x/cb")
+        try verified_identity(p, OAuthClient { id: "i", secret: "s" }, "code", "http://x/cb")
     }
 }
 
@@ -107,7 +107,7 @@ priv const GOOGLE_USER: str = "https://openidconnect.googleapis.com/v1/userinfo"
 test "only an email Google has verified counts" {
     let token = "{\"access_token\":\"t0k\",\"expires_in\":3599}"
     let good = ask(.Google, [replying(GOOGLE_TOKEN, 200, token), replying(GOOGLE_USER, 200, "{\"sub\":\"1\",\"email\":\"A@b.c\",\"email_verified\":true}")])
-    assert good.ok() == .Some("A@b.c")
+    assert good is .Ok(who) && who.email == "A@b.c" && who.subject == "1"
     let unverified = ask(.Google, [replying(GOOGLE_TOKEN, 200, token), replying(GOOGLE_USER, 200, "{\"sub\":\"1\",\"email\":\"a@b.c\",\"email_verified\":false}")])
     assert unverified.is_err()
     let refused = ask(.Google, [replying(GOOGLE_TOKEN, 400, "{\"error\":\"invalid_grant\"}")])
@@ -117,7 +117,8 @@ test "only an email Google has verified counts" {
 test "GitHub's primary verified email is the one used" {
     let token = replying("https://github.com/login/oauth/access_token", 200, "{\"access_token\":\"t\"}")
     let emails = "[{\"email\":\"old@b.c\",\"primary\":false,\"verified\":true},{\"email\":\"me@b.c\",\"primary\":true,\"verified\":true}]"
-    assert ask(.GitHub, [token, replying("https://api.github.com/user/emails", 200, emails)]).ok() == .Some("me@b.c")
+    let account = replying("https://api.github.com/user", 200, "{\"id\":7,\"login\":\"me\",\"name\":null}")
+    assert ask(.GitHub, [token, replying("https://api.github.com/user/emails", 200, emails), account]) is .Ok(who) && who.email == "me@b.c" && who.subject == "7" && who.login == .Some("me")
     // GitHub answers a bad code with 200 and an error.
     let refused = ask(.GitHub, [replying("https://github.com/login/oauth/access_token", 200, "{\"error\":\"bad_verification_code\"}")])
     assert refused is .Err(e) && e.why.contains("bad_verification_code")
@@ -160,3 +161,59 @@ test "the bucket is optional, but not half set up" {
     all[4] = .None
     assert (try parse_bucket(all, "")) is .Err(e) && e.why.contains("BUCKET_NAME")
 }
+
+test "the bare address leads home, like www" {
+    assert site_of("example.com", "example.com") == .Bare
+}
+
+test "a grant lets into its app, its group or everything" {
+    assert lets_into(["app:list"], "list", "family") && lets_into(["group:family"], "list", "family") && lets_into(["all"], "list", "family")
+    assert !lets_into([], "list", "family") && !lets_into(["app:lines", "group:other"], "list", "family") && !lets_into(["group:"], "help", "")
+}
+
+test "only targets the table takes are given" {
+    for good in ["all", "group:family", "app:list", "app:a-2"] { assert is_target(good) }
+    for bad in ["", "All", "app:", "group:Family", "user:me", "app:a b", "app:a'", "family"] { assert !is_target(bad) }
+}
+
+test "an email has to look like one" {
+    for good in ["a@b.co", "first.last+tag@mail.example.com"] { assert looks_like_email(good) }
+    for bad in ["", "a", "@b.co", "a@b", "a@.co", "a@b.", "a b@c.co", "a@b@c.co", "a@b.co,c@d.co", "a@b.co\r\nBcc: x@y.z"] { assert !looks_like_email(bad) }
+}
+
+test "anything someone holds can be taken back, even for an app this doesn't know" {
+    let held: Vec<str> = ["app:new-thing", "group:family"]
+    let all = offers(held)
+    assert all[all.len() - 1].target == "app:new-thing" && all.len() == offers([]).len() + 1
+}
+
+test "text can't become part of the page" {
+    assert escaped("<b a='1' c=\"2\">&") == "&lt;b a=&#39;1&#39; c=&quot;2&quot;&gt;&amp;"
+}
+
+test "a link works once" {
+    let b = LinkBook {}
+    assert b.use_up("one", 100, 50) && !b.use_up("one", 100, 60) && b.use_up("two", 200, 150)
+    assert b.used.len() == 1
+}
+
+test "nobody is sent links over and over" {
+    let b = LinkBook {}
+    assert b.count_one("a@b.co", 1000) is .None && b.count_one("a@b.co", 1030) is .Some(_) && b.count_one("c@d.co", 1030) is .None
+    for i in 1..5 { assert b.count_one("a@b.co", 1000 + i.to_i64() * 100) is .None }
+    assert b.count_one("a@b.co", 1500) is .Some(_) && b.count_one("a@b.co", 4700) is .None
+    let c = LinkBook {}
+    for i in 0..50 { assert c.count_one("p$i@b.co", 1000) is .None }
+    assert c.count_one("last@b.co", 1000) is .Some(_)
+}
+
+test "mail settings go together, and only over TLS" {
+    assert (try parse_smtp(.None, .None, "smtp.gmail.com", "465", .None, "B", false)).ok() is .Some(.None)
+    assert (try parse_smtp(.Some("a@b.co"), .None, "smtp.gmail.com", "465", .None, "B", false)).is_err()
+    assert (try parse_smtp(.Some("a@b.co"), .Some("p"), "smtp.gmail.com", "587", .None, "B", false)).is_err()
+    assert (try parse_smtp(.Some("a@b.co"), .Some("p"), "127.0.0.1", "2525", .None, "B", false)).is_err()
+    let good = (try parse_smtp(.Some("a@b.co"), .Some("ab cd"), "smtp.gmail.com", "465", .Some("hi@b.co"), "B", false)).ok()
+    assert good is .Some(.Some(s)) && s.password == "abcd" && s.from == "hi@b.co" && !s.plain
+}
+
+test "base64 as mail wants it" { assert in_base64(std.bytes.of_str("\0me\0pw")) == "AG1lAHB3" && in_base64(std.bytes.of_str("")) == "" }

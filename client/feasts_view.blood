@@ -44,10 +44,6 @@ priv fn all_recipe_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
         })
         m.feasts.shown.push(r.id.clone())
     }
-    if tag.is_empty() && !searching {
-        rows.push(.Gap)
-        rows.push(m.page.account_row(.Page(.SignOut)))
-    }
     rows
 }
 

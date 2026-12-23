@@ -1,5 +1,5 @@
 // Lists in a browser: working with no signal, two people, two tabs, and signing out.
-const { run, up, down, sql, nap, check, until, tree, tap, status, shot, ready } = require('./harness.cjs')
+const { run, up, down, sql, nap, check, until, tree, tap, signOut, status, shot, ready } = require('./harness.cjs')
 
 run(async person => {
   const id = 'off' + Date.now()
@@ -78,11 +78,11 @@ run(async person => {
   // Signing out.
   await p.context().setOffline(true); await add(p, 'gone'); await nap(300)
   let said = []; p.on('dialog', d => { said.push(d.message()); d.accept() })
-  await tap(p, 'Lists'); await until('sign out is there', async () => (await tree(p)).includes('Sign out'))
-  await tap(p, 'Sign out'); await until('refuses offline', () => said.length === 1); check('why', /offline/.test(said[0]), said)
+  await tap(p, 'Lists')
+  await signOut(p); await until('refuses offline', () => said.length === 1); check('why', /offline/.test(said[0]), said)
   await down(); await p.context().setOffline(false); await nap(300)
   // The server is down but the phone has signal: warns before dropping it.
-  await tap(p, 'Sign out'); await until('warns first', () => said.length === 2); check('which', /1 change hasn't/.test(said[1]), said)
+  await signOut(p); await until('warns first', () => said.length === 2); check('which', /1 change hasn't/.test(said[1]), said)
   await up()
   await p.goto(p.site + '/'); check('kept copies are gone', await p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('list.')).length) <= 4, await p.evaluate(() => Object.keys(localStorage)))
   check('"gone" never sent', sql(`SELECT count(*) FROM list.items WHERE name='gone'`) === '0')

@@ -1,0 +1,142 @@
+/// Sending email, through an account such as Gmail's with an app password: the settings and the account
+/// the Scala apps use.
+namespace billding
+
+pub struct Smtp {
+    pub host: str,
+    pub port: u16,
+    pub user: str,
+    pub password: str,
+    /// The address it's from: the account's own, or one it may send as.
+    pub from: str,
+    pub from_name: str,
+    /// Without TLS, to a mail server on this machine. For tests.
+    pub plain: bool = false,
+}
+
+/// The settings, if there are any. A user and a password go together.
+pub fn parse_smtp(user: Option<str>, password: Option<str>, host: str, port: str, from: Option<str>, from_name: str, local: bool) -> Option<Smtp> fails { BadConfig } {
+    match (user, password) {
+        (.None, .None) => .None,
+        (.Some(_), .None) => fail BadConfig { why: "AUTH_SMTP_USER is set but AUTH_SMTP_PASSWORD is not" },
+        (.None, .Some(_)) => fail BadConfig { why: "AUTH_SMTP_PASSWORD is set but AUTH_SMTP_USER is not" },
+        (.Some(u), .Some(p)) => {
+            let plain = local && host == "127.0.0.1"
+            let n: u64 = std.num.parse_u64(port) ?? 0
+            if n == 0 || n > 65535 || n != 465 && !plain { fail BadConfig { why: "AUTH_SMTP_PORT must be 465: mail is only sent over TLS from the first byte" } }
+            let sender = from ?? u
+            if !looks_like_email(sender) { fail BadConfig { why: "AUTH_EMAIL_FROM (or AUTH_SMTP_USER) isn't an email address (length ${sender.len()})" } }
+            for c in from_name.chars() { if c < 32 || c > 126 || c == '"' || c == 92 { fail BadConfig { why: "AUTH_EMAIL_FROM_NAME must be plain letters without quotes" } } }
+            // Google shows app passwords in groups of four; the spaces aren't part of them.
+            .Some(Smtp { host: host.clone(), port: n.to_u16(), user: u.clone(), password: p.replace(" ", ""), from: sender.clone(), from_name: from_name.clone(), plain })
+        },
+    }
+}
+
+pub service Mail {
+    fn send(to: str, subject: str, text: str) fails { Upstream }
+}
+
+/// All of it: connecting, and every line back and forth. Every request waits behind this.
+priv const MAIL_PATIENCE_MS: u64 = 10_000
+
+pub layer Mail.Smtp(account: Option<Smtp>): Mail needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } {
+    fn send(to: str, subject: str, text: str) fails { Upstream } {
+        let .Some(a) = account else { fail Upstream { stage: "settings", why: "no mail account is set" } }
+        let until = http.read_deadline(std.sys.Clock.now(), MAIL_PATIENCE_MS)
+        let whole = message(a, to, subject, text)?
+        let socket = open_mail(a, until)?
+        let said = try converse(mut socket, a, to, whole, until)
+        socket.close()
+        match said { .Ok(_) => {}, .Err(e) => fail Upstream { stage: e.stage.clone(), why: e.why.clone() } }
+    }
+}
+
+priv fn mail_failed(stage: str, why: str) -> Upstream { Upstream { stage: stage.clone(), why: why.clone() } }
+
+priv fn open_mail(a: Smtp, until: u64) -> http.Socket needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } fails { Upstream } {
+    let found = std.sys.Dns.resolve(a.host) catch { e => fail mail_failed("dns", "$e") }
+    let address: Option<std.sys.Ipv4Addr> = .None
+    for f in found { if address is .None { address = (try std.sys.Ipv4Addr.parse(f)).ok() } }
+    let .Some(ip) = address else { fail mail_failed("dns", "no IPv4 address for ${a.host}") }
+    // Everything that can fail without a connection goes first, so there's none to close.
+    let name = tls.ServerName.parse(a.host) catch { _ => fail mail_failed("tls", "not a server name: ${a.host}") }
+    let roots = tls.TrustStore.system() catch { e => fail mail_failed("tls", "$e") }
+    let random = std.sys.Random.bytes(32) catch { e => fail mail_failed("tls", "$e") }
+    let seed: [u8; 32] = [0; 32]
+    for i in 0..32 { seed[i] = random[i] }
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.v4(ip, a.port), .Some(std.os.Timespec { sec: 4, nsec: 0 })) catch { e => fail mail_failed("connect", "$e") }
+    let ready = try std.sys.Net.set_nonblocking(fd, true)
+    if ready is .Err(e) {
+        let why = "$e"
+        std.sys.Net.close(move fd) ?? ()
+        fail mail_failed("connect", why)
+    }
+    if a.plain { return http.Socket.from_fd(move fd) catch { e => fail mail_failed("connect", "$e") } }
+    let shake = tls.io.Handshake.client_manual(tls.ClientConfig { server_name: move name, roots: move roots }, move fd, seed, std.sys.Clock.wall())
+    http.Socket.handshake(move shake, until) catch {
+        std.sys.IoError { path, kind } => fail mail_failed("tls", "$path: $kind"),
+        tls.Error.Cert { fault, depth } => fail mail_failed("tls", "certificate $depth above the server's refused: $fault"),
+        tls.Error.Alert { code, .. } => fail mail_failed("tls", "the server refused, alert $code"),
+        _ => fail mail_failed("tls", "the handshake failed"),
+    }
+}
+
+/// The server's reply, once it's all in. Anything but `want` ends it: the reply says why, never the password.
+priv fn hear_mail(mut s: http.Socket, stage: str, want: str, until: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Upstream } {
+    loop {
+        let line = s.read_line_str(2000, until) catch { std.sys.IoError { path, kind } => fail mail_failed(stage, "$path: $kind"), _ => fail mail_failed(stage, "the connection broke") }
+        let .Some(said) = line else { fail mail_failed(stage, "the server hung up") }
+        if said.len() > 3 && said.byte(3) == '-' { continue }
+        if !said.starts_with(want) { fail mail_failed(stage, said) }
+        return
+    }
+}
+
+priv fn tell_mail(mut s: http.Socket, stage: str, line: str, want: str, until: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Upstream } {
+    s.write_all(std.bytes.of_str("$line\r\n"), until) catch { std.sys.IoError { path, kind } => fail mail_failed(stage, "$path: $kind"), _ => fail mail_failed(stage, "the connection broke") }
+    hear_mail(mut s, stage, want, until)?
+}
+
+priv fn converse(mut s: http.Socket, a: Smtp, to: str, message: str, until: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Upstream } {
+    hear_mail(mut s, "greeting", "220", until)?
+    tell_mail(mut s, "hello", "EHLO billding", "250", until)?
+    let secret: Vec<u8> = [0]
+    for b in std.bytes.of_str(a.user) { secret.push(b) }
+    secret.push(0)
+    for b in std.bytes.of_str(a.password) { secret.push(b) }
+    tell_mail(mut s, "sign-in", "AUTH PLAIN ${in_base64(secret)}", "235", until)?
+    tell_mail(mut s, "from", "MAIL FROM:<${a.from}>", "250", until)?
+    tell_mail(mut s, "to", "RCPT TO:<$to>", "250", until)?
+    tell_mail(mut s, "data", "DATA", "354", until)?
+    tell_mail(mut s, "message", "$message\r\n.", "250", until)?
+    // It's sent; how the goodbye goes doesn't matter.
+    tell_mail(mut s, "goodbye", "QUIT", "221", until) ?? ()
+}
+
+pub fn in_base64(bytes: [u8]) -> str {
+    let out: Vec<u8> = []
+    for _ in 0..std.enc.base64_encoded_len(bytes.len, .Standard) { out.push(0) }
+    let _ = std.enc.base64_encode_into(bytes, .Standard, mut out)
+    std.text.from_utf8_lossy(out)
+}
+
+/// The email as it's sent. In base64 no line is too long, and none can be taken for the end.
+priv fn message(a: Smtp, to: str, subject: str, text: str) -> str needs { std.sys.Clock, std.sys.Random } fails { Upstream } {
+    let id = std.Uuid.v4() catch { e => fail mail_failed("message", "$e") }
+    let host = a.from[(a.from.find("@") ?? 0) + 1..]
+    let out: str = "From: \"${a.from_name}\" <${a.from}>\r\nTo: <$to>\r\nSubject: $subject\r\nDate: ${mail_date()}\r\nMessage-ID: <${id.text()}@$host>\r\n"
+    out.push("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n")
+    let body = in_base64(std.bytes.of_str(text.replace("\n", "\r\n")))
+    let at: u64 = 0
+    while at < body.len() {
+        let end = std.num.min(at + 76, body.len())
+        out.push("\r\n")
+        out.push(body[at..end])
+        at = end
+    }
+    out
+}
+
+/// Now, as mail headers write it.
+priv fn mail_date() -> str needs { std.sys.Clock } { std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%a, %d %b %Y %H:%M:%S +0000") }

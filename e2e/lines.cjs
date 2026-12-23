@@ -1,5 +1,5 @@
 // Learn your lines in a browser: a play, scripts of your own, and working with no signal.
-const { run, up, down, sql, nap, check, until, tree, tap, status, shot, ready, serverErrors } = require('./harness.cjs')
+const { run, up, down, sql, nap, check, until, tree, tap, signOut, status, shot, ready, serverErrors } = require('./harness.cjs')
 
 const SCRIPT = `# Two hander ${Date.now()}\n## ACT I\nANN: Good morning.\nBOB: Is it? I hadn't noticed.\nANN: Look outside.\nBOB: Still raining.`
 const TITLE = SCRIPT.split('\n')[0].slice(2)
@@ -63,8 +63,8 @@ run(async person => {
   await p.click('dialog button.danger')
   await until('deleted', () => sql(`SELECT count(*) FROM lines.scripts WHERE title = '${TITLE}'`) === '0')
   await until('and gone from the screen', async () => !(await tree(p)).includes(TITLE))
-  await Promise.all([p.waitForNavigation(), tap(p, 'Sign out')])
+  await Promise.all([p.waitForNavigation(), signOut(p)])
   await until('signed out', async () => (await tree(p)).includes('Sign in to add your own'))
-  check('nothing left on the device', await p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('lines.')).length) === 0, await p.evaluate(() => Object.keys(localStorage)))
+  check('nothing left on the device', await p.evaluate(() => Object.keys(localStorage).join() === 'lines.kept.apps' && JSON.parse(localStorage['lines.kept.apps']).who === ''), await p.evaluate(() => Object.keys(localStorage)))
   check('no server errors', serverErrors().length === 0, serverErrors())
 })

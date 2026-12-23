@@ -142,6 +142,13 @@ pub fn remove_family_member(family: str, who: str) needs { Db } fails { DbFailed
     })?
 }
 
+/// Whether `back`, an address in the app, is an invite that can still be used.
+pub fn invite_is_open(back: str) -> bool needs { Db } fails { DbFailed } {
+    let start = "/?invite="
+    if !back.starts_with(start) { return false }
+    !say("invite-open", "SELECT 1 FROM sayings.invites WHERE token = $$1 AND used_at IS NULL AND expires_at > now()", [t(back[start.len()..].clone())])?.rows.is_empty()
+}
+
 /// An invite link, good for 14 days.
 pub fn make_invite(family: str, kind: str, me: str) -> str needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
     let token = fresh_id("sayings-invite")?

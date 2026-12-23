@@ -2,17 +2,47 @@
 // the canvas through its buttons. Needs Playwright, at PLAYWRIGHT if it isn't installed here;
 // BROWSER=webkit runs it as Safari would, and SHOTS=<folder> keeps screenshots.
 const pw = require(process.env.PLAYWRIGHT ?? 'playwright'), path = require('path')
+const net = require('net')
 const { spawn, execFileSync } = require('child_process')
 
 const nap = ms => new Promise(r => setTimeout(r, ms))
 const sql = q => execFileSync('psql', ['-Atqc', q, 'billding_blood'], { encoding: 'utf8' }).trim()
 let server, log = '', bad = 0
 
+// A mail server that keeps what it's sent, as { to, text }.
+const mail = []
+const post = net.createServer(s => {
+  let got = '', to = '', data = false
+  s.write('220 test\r\n')
+  s.on('error', () => {})
+  s.on('data', d => {
+    got += d
+    for (let end; (end = got.indexOf(data ? '\r\n.\r\n' : '\r\n')) >= 0;) {
+      const line = got.slice(0, end)
+      got = got.slice(end + (data ? 5 : 2))
+      if (data) {
+        const [head, ...body] = line.split('\r\n\r\n')
+        mail.push({ to, head, text: Buffer.from(body.join('').replace(/\s/g, ''), 'base64').toString() })
+        data = false
+        s.write('250 kept\r\n')
+      } else if (/^EHLO/.test(line)) s.write('250-test\r\n250 AUTH PLAIN\r\n')
+      else if (/^AUTH/.test(line)) s.write(line === 'AUTH PLAIN ' + Buffer.from('\0post@example.com\0secret').toString('base64') ? '235 in\r\n' : '535 no\r\n')
+      else if (/^MAIL FROM:<post@example.com>$/.test(line)) s.write('250 ok\r\n')
+      else if (/^RCPT/.test(line)) { to = line.slice(9, -1); s.write('250 ok\r\n') }
+      else if (line === 'DATA') { data = true; s.write('354 go on\r\n') }
+      else if (line === 'QUIT') s.end('221 bye\r\n')
+      else s.write('500 what\r\n')
+    }
+  })
+})
+
 async function up() {
+  if (!post.listening) await new Promise(r => post.listen(0, '127.0.0.1', r))
   log = ''
   server = spawn('./out/billding', {
     cwd: path.join(__dirname, '..'), stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, DATABASE_URL: `postgres://${process.env.USER}@127.0.0.1:5432/billding_blood?sslmode=disable`, AUTH_DEV_LOGIN: 'true', PORT: '8090', AUTH_ADMIN_EMAILS: 'admin@example.com,ana@example.com' },
+    env: { ...process.env, DATABASE_URL: `postgres://${process.env.USER}@127.0.0.1:5432/billding_blood?sslmode=disable`, AUTH_DEV_LOGIN: 'true', PORT: '8090', AUTH_ADMIN_EMAILS: 'admin@example.com,ana@example.com',
+      AUTH_SMTP_HOST: '127.0.0.1', AUTH_SMTP_PORT: String(post.address().port), AUTH_SMTP_USER: 'post@example.com', AUTH_SMTP_PASSWORD: 'secret' },
   })
   for (const s of [server.stdout, server.stderr]) s.on('data', d => { log += d })
   for (let i = 0; i < 50; i++) {
@@ -53,8 +83,8 @@ async function run(test) {
       if (email) {
         await p.goto(`${site}/auth/signin?return=${encodeURIComponent(at)}`)
         await shot(p, 'sign-in')
-        await p.fill('input[type=email]', email)
-        await p.click('form button')
+        await p.fill('form[action^="/dev-login"] input', email)
+        await p.click('form[action^="/dev-login"] button')
         await p.waitForURL(u => u.host.startsWith(host))
       } else await p.goto(site + at)
       p.site = site
@@ -75,9 +105,14 @@ const tap = (p, name) => p.evaluate(n => {
   if (!e) throw Error('no ' + n)
   e.click()
 }, name)
+// Through the bar's account menu.
+const signOut = async p => {
+  if (!await p.isVisible('#account')) await p.click('[aria-label=Account]')
+  await p.click('#account >> text=Sign out')
+}
 const status = p => p.evaluate(() => { const e = document.getElementById('away'); return e.hidden ? '' : e.textContent })
 const shot = (p, name) => process.env.SHOTS ? p.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : null
 const ready = p => until('service worker ready', () => p.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active))
 const serverErrors = () => log.split('\n').filter(l => /"level":"error"/.test(l))
 
-module.exports = { run, up, down, sql, nap, check, until, tree, tap, status, shot, ready, serverErrors }
+module.exports = { mail, run, up, down, sql, nap, check, until, tree, tap, signOut, status, shot, ready, serverErrors }

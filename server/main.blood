@@ -28,7 +28,7 @@ priv fn run() needs {
     let listener = http.listen_on(addr, config.port) catch { e => fail stopped("listen", "port ${config.port}: $e") }
     log("info", "startup", "serving http://lines.${config.base_domain}:${config.port}", "${assets.files.len()} files")
 
-    provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()), Db.Postgres(database), http.SseHub.MemoryWithKey(hub_key, http.SseHubConfig {}), http.WorkerLane.None, http.PipeLane.None, Live.Hub, Ticks, Apps(config, assets) } {
+    provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()), Db.Postgres(database), Mail.Smtp(config.smtp), Links.Kept, http.SseHub.MemoryWithKey(hub_key, http.SseHubConfig {}), http.WorkerLane.None, http.PipeLane.None, Live.Hub, Ticks, Apps(config, assets) } {
         let ended: Option<str> = try {
             let (server, handle) = http.BoundServer.from_listener(move listener, http.BoundAddr.Tcp { addr, port: config.port }, http.ServerConfig { tick_ms: .Some(1000) })
             defer http.ServerHandle.release(move handle)
