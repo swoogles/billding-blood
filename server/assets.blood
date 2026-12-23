@@ -16,6 +16,7 @@ pub fn mime_of(path: str) -> view str {
     else if path.ends_with(".js") { "text/javascript; charset=utf-8" }
     else if path.ends_with(".wasm") { "application/wasm" }
     else if path.ends_with(".svg") { "image/svg+xml" }
+    else if path.ends_with(".webmanifest") { "application/manifest+json" }
     else if path.ends_with(".png") { "image/png" }
     else if path.ends_with(".txt") || path.ends_with(".wgsl") { "text/plain; charset=utf-8" }
     else { "application/octet-stream" }

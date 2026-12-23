@@ -55,6 +55,8 @@ dropped and said, and the list loads again.
   else added; checking it off then checks off that item (`item_behind`).
 - `web/sw.js` keeps the page's files, all from one build. A new version loads the next time Lists is opened, or
   while it's out of sight with nothing typed or waiting.
+- It installs to the home screen (`web/list.webmanifest`). In a browser tab, Safari may clear what's kept after a week
+  without a visit. The PNG icons are drawn from `web/list-icon.svg`, with square corners for iOS and the maskable one.
 - Signing out needs a connection, and clears what's kept.
 
 ## Settings
@@ -74,7 +76,7 @@ dropped and said, and the list loads again.
   and where stores are.
 - Signing in by emailed link, which the Scala apps have.
 - Signing out covers that app and the sign-in site, not other apps already signed in to. A copied cookie works until it expires, 30 days on.
-- Installing to the home screen, which the Scala apps have, and using lines offline.
+- Lines offline, or on the home screen.
 - Script text is drawn on a canvas, so screen readers get the buttons but not the script, and it
   can't be selected or searched.
 - Requests are answered one at a time, so a slow query, or a slow reply from Google or GitHub

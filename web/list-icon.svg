@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- A list with its first two things checked off. -->
+  <rect width="512" height="512" rx="112" fill="#3b3366"/>
+  <g fill="none" stroke="#f7f5f0" stroke-width="30" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M122 166l24 24 44-52M122 266l24 24 44-52" stroke="#ffd479"/>
+    <circle cx="156" cy="366" r="26" stroke-width="22"/>
+    <path d="M250 166h140M250 266h140" stroke="#9d94cc"/>
+    <path d="M250 366h140"/>
+  </g>
+</svg>

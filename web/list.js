@@ -152,6 +152,9 @@ begin({
   },
 })
 
+// On the home screen, asks for what's kept here to be spared when the device clears up.
+if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) navigator.storage?.persist?.().catch(() => {})
+
 // Opens the app with no signal (sw.js). A new version is ready the next time the page is opened, or
 // comes in while it's out of sight with nothing half typed.
 if ('serviceWorker' in navigator) {
