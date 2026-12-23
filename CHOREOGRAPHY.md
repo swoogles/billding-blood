@@ -4,7 +4,7 @@
 
 Base `1460e20`, plan `f85866d`. Use the isolated clone `../editor-main`
 directly on main; `../billding-editor` was the initial staging worktree. Plan extended `eaf0cd9`.
-Next: M4 separate relative trackpad. Preserve the one-commit-per-gesture
+Next: M4 two-finger rotation and scaling. Preserve the one-commit-per-gesture
 boundary and keep live motion off the network. Scala compatibility test `bdd8e9c`,
 Blood models and cue timing `4127aa7`. `GET /api/dance/stage/{piece}` is a
 signed-in on-demand snapshot (no writes). Test DB `editor_stage_4127`.
@@ -23,6 +23,9 @@ using the isolated empty template database; the runner drops its own test copies
 Direct runs default to 8090. Scala reference uses 8186.
 
 ### Release log
+
+- 2026-12-23 Leader editing `795c743`, Fly v45 `01MAJA776R2A3QAAA5J4PXZ65E`.
+  Health passing, unsigned stage request 401, eleven matching assets.
 
 - 2026-12-23 Offline snapshots `882c5b4`, Fly v44 `01MAJ9GTCENKGX8YH3WV2G65BB`.
   Passing Fly and HTTP checks and ten matching assets. Verified Chromium and
@@ -148,6 +151,11 @@ Continue without routine approval. Keep production usable between releases.
   finish, visible pivot/live feedback, constrain stage/wings, handle extra pointers,
   interruptions and cancel. Persist device preferences. Integrate ghosts. Ship
   each interaction family. Verify group precision and comfort against Scala on phone.
+  - [x] One pointer: shared `kit/trackpad.blood` and `web/trackpad.js`,
+    edge taps, keyboard arrows, speed, boost, snap, starting positions and
+    optional vibration. Chromium/WebKit `stage_edit` verifies live preview,
+    cancellation on blur, one PUT on release, Undo, edge nudge and keyboard.
+    Inspected 375×667, 390×844 and 844×390. Physical device testing pending.
 - [ ] **5 Lifecycle**: contextual sheets and all creation/copy/reset operations below.
   A leader can build an entire piece from scratch or from an upload.
 - [ ] **6 Timing and preview**: implement clock, timing and scrub checklist below.

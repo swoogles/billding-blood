@@ -20,6 +20,12 @@
 #formations button:disabled { opacity:.4 }
 #formations label:not([hidden]) { display:flex; align-items:center; justify-content:center; min-height:44px; gap:6px }
 #formations input { width:20px; height:20px; accent-color:var(--purple) }
+#formations .preferences { display:flex; align-items:center; justify-content:center; gap:8px }
+#formations .preferences button { padding:0 8px }
+#formations .pad:not([hidden]) { display:grid; place-content:center; text-align:center; height:clamp(78px,16dvh,176px); border:1px dashed var(--soft); background:var(--tint); color:var(--purple); border-radius:16px; font-size:14px; touch-action:none; user-select:none; -webkit-user-select:none; cursor:grab }
+#formations .pad.moving { border-style:solid; background:var(--lilac); cursor:grabbing }
+.pad-settings label { display:flex; align-items:center; gap:12px; min-height:44px }
+.pad-settings input { accent-color:var(--purple) }
 #formations ul { display:none; margin:0; list-style:none; padding:0; overflow:auto; max-height:18dvh; font-size:14px }
 #formations section:has(:checked) ul { display:flex; flex-wrap:wrap; gap:8px }
 #formations li { overflow-wrap:anywhere }
@@ -31,12 +37,28 @@
 #formations [aria-pressed=mixed] { background:var(--tint) }
 #formations .picked circle { stroke:var(--violet); stroke-width:.16; r:.5 }
 #formations main svg { cursor:pointer; touch-action:manipulation }
+@media (orientation:portrait) and (max-height:760px) {
+  #formations[open] { grid-template-rows:auto minmax(125px,1fr) auto auto auto }
+  #formations aside { overflow:auto; max-height:39dvh }
+  #formations .filmstrip button { grid-template-rows:auto 24px auto }
+  #formations .filmstrip canvas { height:24px }
+  #formations aside div:last-child { min-height:68px }
+  #formations .pad:not([hidden]) { height:80px }
+  #formations ul { max-height:10dvh }
+}
 @media (orientation:landscape) and (max-height:520px) {
-  #formations[open] { grid-template-columns:minmax(0,1fr) 40%; grid-template-rows:auto auto auto auto; column-gap:12px }
+  #formations[open] { grid-template-columns:minmax(0,1fr) 42%; grid-template-rows:auto minmax(60px,1fr) auto auto; column-gap:12px }
   #formations main { grid-area:1/1/5/2 }
   #formations aside { min-height:0; overflow:auto }
   #formations section { overflow:auto; min-height:0 }
   #formations .filmstrip button { grid-template-rows:auto 25px auto }
   #formations .filmstrip canvas { height:25px }
   #formations aside div:last-child { min-height:74px }
+  #formations section { max-height:40dvh }
+  #formations aside { display:grid; grid-template-columns:1fr 1fr; grid-auto-rows:max-content }
+  #formations .pad:not([hidden]) { height:70px }
+  #formations aside div:last-child { min-height:66px }
+  #formations aside > :is(.selection,.moves) { padding-block:0 }
+  #formations aside > :is(.selection,.moves) { grid-column:1/-1 }
+  #formations aside > [role=group] { min-width:0 }
 }

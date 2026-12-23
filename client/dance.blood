@@ -54,6 +54,8 @@ pub struct Dance {
     pub stage_forms: Vec<dance.Formation> = [],
     pub picked: kit.Selection = kit.Selection {},
     pub working: Option<WorkingStage> = .None,
+    pub glide: kit.Glide = kit.Glide {},
+    pub stage_size: Option<dance.StageSize> = .None,
     /// The date being put in a calendar, the piece getting a leader, and who leads. That's never kept on the device.
     pub saving: u64 = 0,
     pub leading: str = "",

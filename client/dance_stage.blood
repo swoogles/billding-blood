@@ -60,6 +60,7 @@ fn Model.stage_answer(mut m: Model, a: kit.Answer) {
         index: plan.index_at(m.page.sound.at), forms: plan.formations.clone() }
     m.page.ask(kit.Request { op: "stage", body: std.json.encode(view) })
     m.dance.stage_people = view.people
+    m.dance.stage_size = .Some(view.stage)
     m.dance.stage_forms = view.forms
     m.dance.picked.ids.clear()
     m.dance.working = if editing { .Some(opened.document.clone()) } else { .None }
@@ -73,6 +74,9 @@ struct Pick {
     pub x: f64 = 0.0,
     pub y: f64 = 0.0,
     pub reach: f64 = 0.0,
+    pub width: f64 = 1.0,
+    pub ms: f64 = 1.0,
+    pub feel: kit.Feel = kit.Feel {},
 }
 
 @derive(std.Json)
@@ -90,6 +94,11 @@ fn Model.stage_pick(mut m: Model, raw: str) {
         return
     }
     if m.dance.stage_forms.is_empty() { return }
+    if p.action == "start" { m.dance.glide = kit.Glide {}; return }
+    if p.action == "slide" || p.action == "lift" || p.action == "edge" {
+        m.slide_stage(p)
+        return
+    }
     if p.action == "move" || p.action == "swap" || p.action == "undo" || p.action == "redo" {
         m.change_positions(p)
         return
@@ -129,6 +138,28 @@ fn Model.stage_pick(mut m: Model, raw: str) {
         return
     }
     m.page.ask(kit.Request { op: "picks", body: std.json.encode(Picks { ids: m.dance.picked.ids.clone() }) })
+}
+
+priv fn Model.slide_stage(mut m: Model, p: Pick) {
+    let .Some(form) = m.dance.stage_forms.get_view(p.index) else { return }
+    let finish = p.action != "slide"
+    let .Some(stage) = m.dance.stage_size else { return }
+    if p.action == "edge" { m.dance.glide = kit.nudge(p.x, p.y) }
+    else { m.dance.glide.slide(p.feel, p.width, p.x, p.y, p.ms) }
+    let g = m.dance.glide
+    let steps = form.translate(stage, m.dance.picked.ids, dance.Spot { x: g.x, y: g.y })
+    if steps.is_empty() { m.dance.glide = kit.Glide {} }
+    else {
+        let s = steps[0]
+        m.dance.glide = kit.Glide { x: s.after.x - s.before.x, y: s.after.y - s.before.y }
+    }
+    let delta = m.dance.glide.shown(if finish { p.feel.snapEnd } else { p.feel.snapLive })
+    if finish {
+        m.change_positions(Pick { action: "move", index: p.index, x: delta.x, y: delta.y })
+    } else {
+        let shown = form.translate(stage, m.dance.picked.ids, dance.Spot { x: delta.x, y: delta.y })
+        m.page.ask(kit.Request { op: "stagePreview", body: std.json.encode(shown) })
+    }
 }
 
 @derive(std.Json)

@@ -1,0 +1,52 @@
+/// One-finger travel in workspace units, independent of the stage and browser.
+namespace kit
+
+@derive(std.Json, Copy)
+pub struct Feel {
+    pub speed: u64 = 4,
+    pub boost: bool = true,
+    pub snapLive: bool = true,
+    pub snapEnd: bool = true,
+    pub buzz: bool = true,
+}
+
+@derive(Copy)
+pub struct Glide {
+    pub x: f64 = 0.0,
+    pub y: f64 = 0.0,
+}
+
+/// Match Scala math.round on negative ties.
+pub fn half_square(x: f64) -> f64 { (2.0 * x + 0.5).floor() / 2.0 }
+
+pub fn Glide.slide(mut g: Glide, feel: Feel, width: f64, dx: f64, dy: f64, ms: f64) {
+    let speed = std.num.clamp(feel.speed, 2, 14).to_f64()
+    let boost = if feel.boost { 1.0 + std.num.min(2.5, std.f64.sqrt(dx * dx + dy * dy) / std.num.max(ms, 1.0) * 1.2) } else { 1.0 }
+    let rate = speed * 2.0 * boost / std.num.max(width, 1.0)
+    g.x += dx * rate
+    g.y += dy * rate
+}
+
+pub fn Glide.shown(g: Glide, snap: bool) -> Glide {
+    if snap { Glide { x: half_square(g.x), y: half_square(g.y) } } else { g }
+}
+
+pub fn nudge(x: f64, y: f64) -> Glide {
+    let closest = std.num.min(std.num.min(x, 1.0 - x), std.num.min(y, 1.0 - y))
+    if closest >= 0.25 || closest < 0.0 { return Glide {} }
+    if closest == x { Glide { x: -0.5 } }
+    else if closest == 1.0 - x { Glide { x: 0.5 } }
+    else if closest == y { Glide { y: -0.5 } }
+    else { Glide { y: 0.5 } }
+}
+
+test "trackpad travel, acceleration cap, half steps and nearest edge match Scala" {
+    let g = Glide {}
+    g.slide(Feel { boost: false }, 320.0, 40.0, -10.0, 1.0)
+    assert g.x == 1.0 && g.y == -0.25
+    assert g.shown(true).y == 0.0 && half_square(0.25) == 0.5
+    g.slide(Feel {}, 320.0, 40.0, 0.0, 0.0)
+    assert g.x == 4.5
+    assert nudge(0.01, 0.1).x == -0.5 && nudge(0.8, 0.95).y == 0.5
+    assert nudge(0.25, 0.5).x == 0.0
+}

@@ -1,4 +1,5 @@
 import { filmstrip } from '/filmstrip.js'
+import { trackpad } from '/trackpad.js'
 import { tell } from '/page.js'
 
 const pick = (action, data = {}) => tell(4, 'Pick:' + JSON.stringify({ action, ...data }))
@@ -65,7 +66,11 @@ export function stage({ body }, recover) {
       <div aria-live="polite"><strong></strong><small></small></div>
       <button aria-label="Next formation">›</button>
     </nav>
-    <section><label><input type="checkbox"> Show names</label><ul></ul></section>`
+    <section>
+      <div class="pad" role="application" aria-label="Trackpad" tabindex="0" hidden>Slide to move · Tap an edge to nudge</div>
+      <div class="preferences"><label><input type="checkbox"> Show names</label><button hidden>Pad settings</button></div>
+      <ul></ul>
+    </section>`
   const find = s => panel.querySelector(s)
   find('header strong').textContent = title + (model.offline ? ' · Offline copy' : '')
   find('header button').onclick = () => panel.close()
@@ -77,7 +82,7 @@ export function stage({ body }, recover) {
   review.textContent = 'Drafts'
   review.hidden = !model.backups
   review.onclick = () => recover(panel).catch(() => panel.failed('Unable to read local drafts.'))
-  find('section').prepend(review)
+  find('.preferences').prepend(review)
   const [left, up, down, right, swap, undo, redo] = moves.children
   moves.hidden = !model.editing
   function enable() {
@@ -147,12 +152,12 @@ export function stage({ body }, recover) {
   const tag = svg(map, 'g', { 'pointer-events': 'none' })
   const back = svg(tag, 'rect', { height: .95, y: -.62, rx: .22, fill: 'var(--purple)' })
   const label = svg(tag, 'text', { y: .04, fill: 'var(--card)', 'font-size': .56 })
-  let selected = new Set(), showing
-  function updateTag() {
+  let selected = new Set(), showing, dragging = false
+  function updateTag(override) {
     const one = selected.size === 1 && people.find(p => selected.has(p.id))
     tag.style.display = one && showing ? '' : 'none'
     if (!one || !showing) return
-    const [x, y] = showing.dancers[one.id]
+    const [x, y] = override ?? showing.dancers[one.id]
     const { half_width, wing, half_depth } = model.stage
     label.textContent = one.name || one.label
     const width = Math.min(2*(half_width+wing), label.getComputedTextLength()+.6)
@@ -179,12 +184,88 @@ export function stage({ body }, recover) {
     enable()
   }
   map.onclick = e => {
-    if (!showing) return
+    if (!showing || dragging) return
     const inverse = map.getScreenCTM().inverse()
     const { x, y } = new DOMPoint(e.clientX, e.clientY).matrixTransform(inverse)
     pick('tap', { x, y, index, reach: 22*inverse.a })
   }
   panel.showPicks([])
+  const pad = find('.pad'), settings = find('.preferences button:last-child')
+  pad.hidden = settings.hidden = !model.editing
+  let feel = { speed: 4, boost: true, snapLive: true, snapEnd: true, buzz: true, ghost: true }
+  try { Object.assign(feel, JSON.parse(localStorage.getItem('dance.trackpad'))) } catch {}
+  settings.onclick = () => {
+    const box = document.createElement('dialog')
+    box.className = 'pad-settings'
+    box.innerHTML = `<h2>Trackpad</h2><form method="dialog">
+      <label>Speed <input type="range" min="2" max="14" name="speed"></label>
+      <label><input name="boost" type="checkbox"> Fast swipes go further</label>
+      <label><input name="snapLive" type="checkbox"> Snap while sliding</label>
+      <label><input name="snapEnd" type="checkbox"> Snap on release</label>
+      <label><input name="buzz" type="checkbox"> Vibrate on steps</label>
+      <label><input name="ghost" type="checkbox"> Show starting positions</label>
+      <button>Done</button></form>`
+    for (const input of box.querySelectorAll('input')) {
+      if (input.type === 'checkbox') input.checked = feel[input.name]
+      else input.value = feel.speed
+      input.oninput = () => {
+        feel[input.name] = input.type === 'checkbox' ? input.checked : Number(input.value)
+        try { localStorage.setItem('dance.trackpad', JSON.stringify(feel)) } catch { panel.note('Settings last until closing') }
+      }
+    }
+    document.body.append(box)
+    box.onclose = () => box.remove()
+    box.showModal()
+  }
+  const origins = svg(map, 'g', { 'pointer-events': 'none', opacity: .36 })
+  const instruction = pad.textContent
+  let lastStep
+  function hold(on) {
+    dragging = on
+    pad.classList.toggle('moving', on)
+    for (const el of panel.querySelectorAll('header,aside,nav,.preferences,ul')) el.inert = on
+    if (!on) { origins.replaceChildren(); pad.textContent = instruction }
+  }
+  panel.preview = steps => {
+    if (!dragging || !showing) return
+    const changed = new Map(steps.map(s => [s.id, [s.after.x, s.after.y]]))
+    people.forEach(({ id }, n) => {
+      if (!selected.has(id)) return
+      const [x,y] = changed.get(id) ?? showing.dancers[id]
+      dots[n].setAttribute('transform', `translate(${x} ${y})`)
+      if (selected.size === 1) updateTag([x,y])
+    })
+    const s = steps[0]
+    const dx = s ? s.after.x-s.before.x : 0, dy = s ? s.after.y-s.before.y : 0
+    pad.textContent = `${dx.toFixed(1)} across · ${dy.toFixed(1)} down`
+    const tick = `${Math.round(dx*2)},${Math.round(dy*2)}`
+    if (feel.buzz && tick !== lastStep) navigator.vibrate?.(6)
+    lastStep = tick
+  }
+  const disposePad = trackpad(pad, {
+    begin() {
+      if (saving || locked || !showing) return false
+      if (!selected.size) { panel.note('Select dancers first'); return false }
+      hold(true)
+      lastStep = '0,0'
+      if (feel.ghost) for (const id of selected) {
+        const [cx,cy] = showing.dancers[id]
+        svg(origins, 'circle', { cx, cy, r: .42, fill: 'var(--purple)' })
+      }
+      pick('start')
+      return true
+    },
+    change: (action, step) => pick(action, { ...step, index, feel }),
+    finish(action, step) {
+      hold(false)
+      show(chapter, part)
+      if (locked) return
+      saving = true
+      enable()
+      pick(action, { ...step, index, feel })
+    },
+    cancel() { hold(false); show(chapter, part) }
+  })
   const colors = getComputedStyle(document.documentElement)
   const palette = people.map(p => colors.getPropertyValue(`--group${p.color}`))
   function preview(i) {
@@ -264,6 +345,12 @@ export function stage({ body }, recover) {
   prev.onclick = () => part ? show(chapter, part-1) : show(chapter-1, Math.max(0, (chapters[chapter-1]?.starts.length ?? 0)-1))
   next.onclick = () => part+1 < chapters[chapter].starts.length ? show(chapter, part+1) : show(chapter+1, 0)
   panel.onkeydown = e => {
+    if (dragging) { e.preventDefault(); return }
+    if (e.target === pad && e.key.startsWith('Arrow')) {
+      e.preventDefault()
+      ;({ ArrowLeft: left, ArrowRight: right, ArrowUp: up, ArrowDown: down })[e.key]?.click()
+      return
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault()
       if (e.shiftKey) redo.click()
@@ -276,7 +363,7 @@ export function stage({ body }, recover) {
       else next.click()
     }
   }
-  panel.onclose = () => { sections.dispose(); parts.dispose(); panel.remove(); pick('close') }
+  panel.onclose = () => { disposePad(); sections.dispose(); parts.dispose(); panel.remove(); pick('close') }
   const start = chapters.findIndex(c => index >= c.first && index < c.first + c.starts.length)
   show(start, index - chapters[start].first)
   if (model.conflict || model.pending) panel.sync(model)

@@ -96,4 +96,5 @@ async function beforeLogout() {
 
 local.start()
 begin({ app: 'dance', keys: { screen: 'show', piece: 'piece' }, snapshot, beforeLogout,
-  busy: () => local.busy() || !!active(), ops: { stage: r => stage(r, recover), closeStage, picks, stageChange, stageNote } })
+  busy: () => local.busy() || !!active(), ops: { stage: r => stage(r, recover), closeStage, picks, stageChange, stageNote,
+    stagePreview: r => active()?.preview(JSON.parse(r.body)) } })

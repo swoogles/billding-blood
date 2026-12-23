@@ -19,6 +19,44 @@ run(async person => {
   const saved = () => JSON.parse(sql("SELECT body FROM dance.stage_blocking WHERE piece='uprising'")).sections
   await open()
   await sky.click()
+  const pad = panel.locator('.pad')
+  await btn('Pad settings').click()
+  await p.getByLabel('Fast swipes go further').uncheck()
+  await p.locator('.pad-settings button').click()
+  const puts = []
+  p.on('request', r => { if (r.url().endsWith('/positions')) puts.push(r) })
+  const drag = async () => {
+    const { x, y, width, height } = await pad.boundingBox()
+    await p.mouse.move(x + width/2, y + height/2)
+    await p.mouse.down()
+    await p.mouse.move(x + width*.625, y + height/2, { steps: 6 })
+    await at(1, 1.5)
+    assert.equal(puts.length, 0)
+  }
+  await drag()
+  await p.evaluate(() => window.dispatchEvent(new Event('blur')))
+  await p.mouse.up()
+  await at(0, 1.5)
+  await drag()
+  await p.mouse.up()
+  await panel.getByText('Saved', { exact: true }).waitFor()
+  assert.equal(puts.length, 1)
+  await btn('Undo').click()
+  await at(0, 1.5)
+  await pad.click({ position: { x: 8, y: 40 } })
+  await at(-.5, 1.5)
+  await pad.press('ArrowRight')
+  await at(0, 1.5)
+  for (const [width, height] of [[375,667],[844,390],[390,844]]) {
+    await p.setViewportSize({ width, height })
+    await shot(p, `pad-${width}`)
+    await panel.getByLabel('Show names').check()
+    for (const el of [pad, panel.locator('main')]) {
+      const box = await el.boundingBox()
+      assert.ok(box.height >= 70 && box.y >= 0 && box.y + box.height <= height, JSON.stringify(box))
+    }
+    await panel.getByLabel('Show names').uncheck()
+  }
   await btn('Move right').click()
   await at(.5, 1.5)
   await until('first saved', () => saved().first.spots['7'][0] === .5)
