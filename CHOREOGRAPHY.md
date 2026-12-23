@@ -3,9 +3,27 @@
 ## Resume here
 
 Base `1460e20`, plan `f85866d`. Use the isolated clone `../editor-main`
-directly on main; `../billding-editor` was the initial staging worktree. Groceries first.
+directly on main; `../billding-editor` was the initial staging worktree. Plan extended `eaf0cd9`.
+Next: port the verified wire examples to Blood, then the read-only endpoint and stage.
+The local Scala host was exercised via Chromium; the actual editor still needs a
+synthetic playable song and a walkthrough (the music page mounts StageMap only once playable).
+No Blood formation UI or writes deployed yet.
 Local synthetic database `editor_1460e20` on 127.0.0.1:5432 from `./local-db.sh editor_1460e20`.
 Use `PGHOST=127.0.0.1 DB=editor_1460e20 node e2e/<suite>.cjs`.
+On this Mac `export NODE_PATH=$TMPDIR/opencode/editor/node_modules` (Playwright
+1.49.1 for cached browsers), `BROWSER=webkit` for WebKit, `SHOTS` for screenshots.
+Use a fresh DB per Feasts run (existing groceries change which item appears first).
+Run browser suites serially on 8090. Scala reference uses 8186.
+
+### Release log
+
+- 2026-12-23 Groceries `fce77ce`, Fly v32 `01MAHY0JETWN7XXQE8VFTTSW8Q`.
+  Fly check passing, Lists `/__health` ok; compared surface.wasm, page.css, form.js
+  and sw.js byte-for-byte. 165 Blood tests, check, both builds, Chromium/WebKit
+  display + feasts passed. Phone screenshots caught and verified fix for dark
+  detail backgrounds. Lint exits 1 with existing warnings including silent catches.
+  Sheet uses native shared form picker and resolves item ID after live changes.
+  Store-like lists get ⋯; wrapped check targets shared across apps.
 Update this section and the checklist each increment. Record commit, release, verification, outstanding risks and next action.
 
 Every session: load the Blood skill; read README.md and DEPLOY.md. Check worktrees,
@@ -20,7 +38,7 @@ Continue without routine approval. Keep production usable between releases.
 
 ## Release checklist
 
-- [ ] Independent Groceries release BEFORE dance work: full check target including
+- [x] Independent Groceries release BEFORE dance work: full check target including
   informational attribution; ⋯ shared sheet for recipe(s), move, edit, aisle and
   remove. Preserve Undo, relationships, offline sync. No swipe actions.
 - [ ] **0 Compatibility**: inventory Scala behavior, contracts, validation, permissions,
@@ -119,3 +137,51 @@ lines, distribution, alignment, mirroring or choreography suggestions).
   larger displays. Measure maximum roster and many formations. No full editor or
   unrelated thumbnail rebuilds on movement, mid-gesture writes, repeated expensive
   animation serialization, clock drift or layout jumps as controls change.
+
+## Reference notebook — Scala c720242
+
+`node e2e/stage-reference.cjs` passed against the locally staged Scala host with
+a fresh disposable DB. Tests unauthenticated denial, signed-in viewer read and
+403 on write, admin section write preserving siblings, cue precedence, missing
+defaults, note, names, wing positions, sub timing and orphan retention. Inspected
+390×844 Scala home: Home/Practice, raised round +, Pieces/Schedule, icons above
+labels, active pill. Keep `web/bottom-bar.js` in charge of actions and scrolling,
+`bar.js` for Account, `kit` for shared controls. Avoid `touch.js` scroll capture
+on the pad. `web/sound.js` owns media; expose frame samples through the page
+bridge. Blood `client/dance_music` already owns cue selection and player state.
+
+- V12 `dance.stage_plans`, V13 `stage_blocking`, V7 `cue_sheets`: one row per
+  piece, JSONB body, updated_by/at. V8 piece_leaders. Scala StagePlans GET
+  `/api/stage/:piece` returns piece, plan, canEdit, blocking. Unknown piece 404.
+  PUT/DELETE base upload, PUT blocking, PUT names, PUT/DELETE sections/:cue.
+  1 MiB input. Missing blocking for section/names 409. Leaders.need checks piece;
+  admins and explicit app grantees lead all. Reuse Blood server/dance `leads_of`;
+  signed-in read independent of chosen pieces. Never trust cached canEdit.
+  Scala jsonb_set replaces section or names without version check. Blood must
+  compare expected subtree and roster atomically, retain other keys, surface
+  mismatch with draft intact; timestamps alone conflict across unrelated edits.
+- StageSize half_width/half_depth positive ≤30, wing defaults 0 (0–10); new
+  stage 7/5/2. Origin center, +u right, +v down. StageMap viewBox starts
+  (-w-wing,-d-.3), size (2(w+wing),2d+1.4). CSS in dance/server/src/main/tailwind.
+  Group color order by smallest ID then name; label = team + sorted 1-based rank.
+  Blocking: 1–60 unique numeric dancers, ≤5 groups (12 chars), names ≤24 trimmed,
+  ≤200 sections keyed by cue ID (1–64). Exact roster of [u,v] pairs per part,
+  wing/floor tolerance .01. Up to 25 subs plus A, distinct starts 1–512.
+  Counts 1–64, default A=4/sub=2. Upload ≤500 formations with hold and transition
+  in seconds; preserve optional note. Upload validation differs from blocking.
+- Blocking.moments sorts cues and subs, excludes starts ≥ next cue minus .01s
+  without removing stored data. Any playable moment supersedes upload. Start
+  in first pose; following target's counts × beat clipped at next movement,
+  linear interpolation after hold. Import samples at cue + .01. Editor room
+  floor(delta/beat − .01), min 1, last 128. Shift carries later starts and
+  packs to one-count gaps. New roster uses centered 1.5-unit rows; grid reset
+  uses aspect ratio and numeric order. Scala debounces names/sections 700ms.
+- FormationEditor hit radius max(.55, fingertip), ambiguity .6. Trackpad defaults
+  8 units/width (2× speed), boost 1+min(2.5,1.2×pixels/max(1,ms)), snap .5.
+  Tap travel <10px; nearest edge <25%. Lock rotation first above 8°, otherwise
+  pinch above 8% change, minimum initial distance 20px, scale .2–4. Remaining
+  finger resumes without tap. Strip centers inline, respects reduced motion.
+  Scala Music samples currentTime; Main adds video songOffset, subtracts on
+  seek. Clip loops at end, Playback samples every 2s, VideoFiles invalidates
+  by version. Blood currently lists videos and signs downloads; needs offset,
+  looping, clock and offline cache integration. No new generation tools.
