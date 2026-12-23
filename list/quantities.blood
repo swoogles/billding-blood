@@ -1,0 +1,197 @@
+/// How much of one thing a list needs, added up from its parts. The same rules as the Scala app's
+/// `Quantities.scala`: volume never turns into mass, unknown units add only to themselves, and
+/// totals that can't combine stand side by side ("2 cups + 200 g").
+namespace list
+
+pub struct Part {
+    pub amount: Option<f64>,
+    pub unit: Option<str>,
+}
+
+/// Reads "1 1/2 cups" or "2".
+pub fn Part.parse(text: str) -> Part {
+    let ws = words_of(text)
+    let n: u64 = 0
+    while n < ws.len() && parse_amount(ws[n]) is .Some(_) { n += 1 }
+    Part {
+        amount: parse_amount(std.text.join(ws.slice(0, n), " ")),
+        unit: if n < ws.len() { .Some(std.text.join(ws.slice(n, ws.len()), " ")) } else { .None },
+    }
+}
+
+/// A unit that converts. `factor` is its size in millilitres or grams; it reads well between
+/// `least` and `most`, as a whole number of `1/cuts` (none: rounded to a whole number).
+priv struct Measure {
+    volume: bool,
+    metric: bool,
+    factor: f64,
+    least: f64,
+    most: f64,
+    cuts: Vec<f64>,
+}
+
+priv const GALLON: f64 = 3785.411784
+priv const POUND: f64 = 453.59237
+priv const ANY: f64 = 1.0e300
+
+priv fn us(volume: bool, factor: f64, least: f64, most: f64, move cuts: Vec<f64>) -> Option<Measure> {
+    .Some(Measure { volume, metric: false, factor, least, most, cuts })
+}
+
+priv fn metric(volume: bool, factor: f64, least: f64, most: f64, move cuts: Vec<f64>) -> Option<Measure> {
+    .Some(Measure { volume, metric: true, factor, least, most, cuts })
+}
+
+priv fn measure(unit: str) -> Option<Measure> {
+    if unit == "tsp" { us(true, GALLON / 768.0, 0.0, 6.0, [1.0, 2.0, 3.0, 4.0, 8.0]) }
+    else if unit == "tbsp" { us(true, GALLON / 256.0, 1.0, 8.0, [1.0, 2.0]) }
+    else if unit == "fl oz" { us(true, GALLON / 128.0, 1.0, ANY, [1.0, 2.0, 3.0, 4.0]) }
+    else if unit == "cup" { us(true, GALLON / 16.0, 0.25, ANY, [1.0, 2.0, 3.0, 4.0]) }
+    else if unit == "pt" { us(true, GALLON / 8.0, 1.0, ANY, [1.0, 2.0, 3.0, 4.0]) }
+    else if unit == "qt" { us(true, GALLON / 4.0, 1.0, ANY, [1.0, 2.0, 4.0]) }
+    else if unit == "gal" { us(true, GALLON, 1.0, ANY, [1.0, 2.0, 4.0]) }
+    else if unit == "ml" { metric(true, 1.0, 0.0, 1000.0, []) }
+    else if unit == "l" { metric(true, 1000.0, 1.0, ANY, [10.0]) }
+    else if unit == "oz" { us(false, POUND / 16.0, 0.0, 16.0, [1.0, 2.0, 4.0]) }
+    else if unit == "lb" { us(false, POUND, 1.0, ANY, [1.0, 2.0, 4.0]) }
+    else if unit == "g" { metric(false, 1.0, 0.0, 1000.0, []) }
+    else if unit == "kg" { metric(false, 1000.0, 1.0, ANY, [10.0]) }
+    else { .None }
+}
+
+priv fn away(a: f64, b: f64) -> f64 { std.f64.max(a - b, b - a) }
+
+priv fn Measure.is_clean(m: Measure, n: f64) -> bool {
+    m.cuts.is_empty() || !m.cuts.all(|d: f64| -> bool { away(n * d, rounded(n * d)) >= 0.01 * d })
+}
+
+/// `n` moved to the nearest number that reads cleanly.
+priv fn Measure.snap(m: Measure, n: f64) -> f64 {
+    if m.cuts.is_empty() { return rounded(n) }
+    let best = rounded(n * m.cuts[0]) / m.cuts[0]
+    for d in m.cuts {
+        let v = rounded(n * d) / d
+        if away(v, n) < away(best, n) { best = v }
+    }
+    best
+}
+
+/// The biggest clean number that isn't above `n`.
+priv fn Measure.floor_clean(m: Measure, n: f64) -> f64 {
+    if m.cuts.is_empty() { return std.f64.floor(n) }
+    let best: f64 = 0.0
+    for d in m.cuts { best = std.f64.max(best, std.f64.floor(n * d + 0.01 * d) / d) }
+    best
+}
+
+priv fn Measure.fits(m: Measure, n: f64) -> bool { m.is_clean(n) && m.snap(n) >= m.least && m.snap(n) <= m.most }
+
+/// A unit's one spelling: "cups" is "cup", "Jars" is "jar".
+pub fn normal_unit(unit: str) -> str {
+    let text = squished(std.text.lower(unit))
+    if match_unit(text) is .Some(u) { return u.clone() }
+    if !text.is_empty() && !text.contains(" ") {
+        if " pint pints pts ".contains(" $text ") { return "pt" }
+        if " quart quarts qts ".contains(" $text ") { return "qt" }
+        if " gallon gallons gals ".contains(" $text ") { return "gal" }
+    }
+    if text == "fl. oz" || text == "fl oz." || text == "fl. oz." || text == "fluid oz" { return "fl oz" }
+    if text.len() > 3 && text.ends_with("s") && !text.ends_with("ss") { text[0..text.len() - 1].clone() } else { text }
+}
+
+/// Parts of one kind: every volume, every weight, every plain count, or one unknown unit.
+priv struct Group {
+    key: str,
+    unit: str,
+    /// In millilitres or grams for volume and weight.
+    sum: f64,
+    same_unit: bool,
+    largest: f64,
+    largest_unit: str,
+}
+
+pub fn total(parts: Vec<Part>) -> str {
+    let groups: Vec<Group> = []
+    for p in parts {
+        let n = p.amount ?? 0.0
+        if !(n > 0.0) { continue }
+        let unit = if p.unit is .Some(u) && !u.trim().is_empty() { normal_unit(u) } else { "" }
+        let base = n
+        let key = if unit.is_empty() { "count" } else { "unit $unit" }
+        if measure(unit) is .Some(m) {
+            base = n * m.factor
+            key = if m.volume { "volume" } else { "mass" }
+        }
+        let at: u64 = groups.len()
+        for i in 0..groups.len() { if groups[i].key == key { at = i } }
+        if at == groups.len() {
+            groups.push(Group { key, unit: unit.clone(), sum: base, same_unit: true, largest: base, largest_unit: unit })
+        } else {
+            groups[at].sum += base
+            if groups[at].unit != unit { groups[at].same_unit = false }
+            if base > groups[at].largest {
+                groups[at].largest = base
+                groups[at].largest_unit = unit
+            }
+        }
+    }
+    let out: Vec<str> = []
+    for g in groups { show(g, mut out) }
+    std.text.join(out, " + ")
+}
+
+priv fn size_of(unit: str) -> f64 { if measure(unit) is .Some(m) { m.factor } else { 1.0 } }
+
+priv fn show(g: Group, mut out: Vec<str>) {
+    if g.key == "count" { out.push(amount_text(g.sum)); return }
+    let .Some(biggest) = measure(g.largest_unit) else { out.push(unit_text(g.sum, g.unit)); return }
+    if g.same_unit { out.push(unit_text(g.sum / size_of(g.unit), g.unit)); return }
+    let rungs: Vec<str> = if biggest.volume {
+        if biggest.metric { ["l", "ml"] } else { ["gal", "qt", "cup", "tbsp", "tsp"] }
+    } else if biggest.metric { ["kg", "g"] } else { ["lb", "oz"] }
+    for u in rungs {
+        if measure(u) is .Some(m) && m.fits(g.sum / m.factor) { out.push(unit_text(m.snap(g.sum / m.factor), u)); return }
+    }
+    mixed(g.sum, rungs, mut out)
+}
+
+/// No one unit reads cleanly: the most of the largest unit that fits, then the rest in a smaller one.
+priv fn mixed(sum: f64, rungs: Vec<str>, mut out: Vec<str>) {
+    let at: u64 = rungs.len() - 1
+    for i in 0..rungs.len() {
+        if measure(rungs[i]) is .Some(m) {
+            let n = sum / m.factor
+            if n >= std.f64.max(m.least, 0.000000001) && m.floor_clean(n) > 0.0 { at = i; break }
+        }
+    }
+    let .Some(first) = measure(rungs[at]) else { return }
+    let whole = first.floor_clean(sum / first.factor)
+    if whole > 0.0 { out.push(unit_text(whole, rungs[at])) }
+    let rest = sum - whole * first.factor
+    let smaller = rungs.slice(at + 1, rungs.len())
+    if smaller.is_empty() || rest / size_of(smaller[smaller.len() - 1]) < 0.01 { return }
+    for strict in [true, false] {
+        for u in smaller {
+            if measure(u) is .Some(m) {
+                let n = rest / m.factor
+                if if strict { m.fits(n) } else { n >= m.least } {
+                    if m.snap(n) > 0.0 { out.push(unit_text(m.snap(n), u)) }
+                    return
+                }
+            }
+        }
+    }
+}
+
+priv fn unit_text(n: f64, unit: str) -> str {
+    let kind = measure(unit)
+    let amount = if kind is .Some(m) && m.metric {
+        let tenths: i64 = rounded(n * 10.0).to_i64()
+        if tenths % 10 == 0 { "${tenths / 10}" } else { "${tenths / 10}.${tenths % 10}" }
+    } else { amount_text(n) }
+    let name = if is_unit(unit) || kind is .Some(_) { unit_for(unit, n) }
+        else if n <= 1.0 { unit.clone() }
+        else if unit.ends_with("s") || unit.ends_with("x") || unit.ends_with("ch") || unit.ends_with("sh") { "${unit}es" }
+        else { "${unit}s" }
+    "$amount $name"
+}

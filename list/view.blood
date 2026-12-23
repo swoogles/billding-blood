@@ -1,0 +1,118 @@
+/// Putting a list together for the page: rows with their totals and details, under their headings.
+namespace list
+
+/// An item as the database has it. Items come in the order they were added.
+pub struct Item {
+    pub id: str,
+    pub name: str,
+    pub key: str,
+    pub section: str,
+    pub note: str,
+    pub added_by: str,
+    pub checked: bool,
+    pub person: str,
+    /// When it was checked off, in microseconds, or 0.
+    pub checked_at: i64,
+}
+
+/// One amount of an item, typed by someone or from a recipe.
+pub struct Amount {
+    pub item: str,
+    pub typed: bool,
+    pub added_by: str,
+    pub recipe: Option<RecipeRef>,
+    pub part: Part,
+}
+
+/// What a store list needs to know about its store.
+pub struct Shop {
+    pub store: Option<str> = .None,
+    pub aisles: Map<str, u64> = Map.new<str, u64>(),
+    /// Keys never to ask an aisle for.
+    pub skips: Vec<str> = [],
+    pub learned: Map<str, f64> = Map.new<str, f64>(),
+}
+
+/// "Jane" for jane.doe@example.com; the address itself when there's no name in it.
+pub fn first_name(email: str) -> str {
+    let name: str = ""
+    for c in email.chars() {
+        if c == 64 || c == 46 || c == 95 || c == 43 || c == 45 { break }
+        if std.text.is_alphanumeric(c) { std.text.push_scalar(mut name, c) }
+    }
+    if name.is_empty() { return email.clone() }
+    let first = first_chars(name, 1)
+    "${std.text.upper(first)}${name[first.len()..]}"
+}
+
+/// The parts that say something, with dots between.
+pub fn dotted(parts: Vec<str>) -> str { std.text.join(parts.filter(|p: str| -> bool { !p.is_empty() }), " · ") }
+
+priv fn push_new(mut out: Vec<str>, s: str) { if !s.is_empty() && !out.contains(s) { out.push(s.clone()) } }
+
+priv fn row_of(i: Item, amounts: Vec<Amount>, me: str, shop: Shop, shopping: bool) -> Row {
+    let parts: Vec<Part> = []
+    let sources: Vec<str> = []
+    let recipes: Vec<RecipeRef> = []
+    let recipe_ids: Vec<str> = []
+    let adders: Vec<str> = [i.added_by.clone()]
+    for a in amounts {
+        if a.item != i.id { continue }
+        parts.push(a.part.clone())
+        if a.typed { push_new(mut adders, a.added_by) }
+        if a.recipe is .Some(r) {
+            push_new(mut sources, r.title)
+            if !recipe_ids.contains(r.id) { recipe_ids.push(r.id.clone()); recipes.push(r.clone()) }
+        }
+    }
+    let aisle = shop.aisles.lookup(i.key)
+    let amount = total(parts)
+    let detail: Vec<str> = [amount.clone()]
+    // Under its "Aisle 3" heading a row needn't say so.
+    if aisle is .Some(n) && (!shopping || i.checked) { detail.push("Aisle $n") }
+    for s in sources { detail.push(s.clone()) }
+    for a in adders { if std.text.lower(a) != std.text.lower(me) { detail.push(first_name(a)) } }
+    Row {
+        id: i.id.clone(), name: i.name.clone(), amountText: amount, detail: dotted(detail), sources, addedBy: first_name(i.added_by),
+        note: i.note.clone(), section: i.section.clone(), checked: i.checked, recipes, aisle,
+        askAisle: shopping && aisle is .None && !shop.skips.contains(i.key),
+    }
+}
+
+/// The whole list as `me` sees it. A trip at a store puts items with an aisle under it.
+pub fn draw(summary: Summary, items: Vec<Item>, amounts: Vec<Amount>, me: str, trip: Option<Trip>, shop: Shop) -> View {
+    let store_like = is_store_like(summary.kind)
+    let shopping = store_like && trip is .Some(t) && t.store is .Some(_)
+    let order: Vec<Item> = items.clone()
+    if store_like || summary.kind == "packing" {
+        order.sort_by(|a: Item, b: Item| -> std.Ordering { std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) })
+    } else if summary.kind == "todo" {
+        // Done ones last, in the order they were done.
+        order.sort_by_key(|i: Item| -> i64 { if i.checked { i.checked_at + 1 } else { 0 } })
+    } else {
+        order.sort_by_key(|i: Item| -> str { let who = std.text.lower(i.person.trim()); if who.is_empty() { "1" } else { "0$who" } })
+    }
+    let headings: Vec<Section> = []
+    let rows: Vec<Row> = []
+    let checked: u64 = 0
+    let last: str = ""
+    for i in order {
+        if i.checked { checked += 1 }
+        let row = row_of(i, amounts, me, shop, shopping)
+        if summary.kind == "gifts" {
+            let who = std.text.lower(i.person.trim())
+            if headings.is_empty() || who != last {
+                headings.push(Section { name: if who.is_empty() { ANYONE.clone() } else { i.person.trim() }, rows: [] })
+                last = who
+            }
+            headings[headings.len() - 1].rows.push(row)
+        } else {
+            rows.push(row)
+        }
+    }
+    if store_like { headings = grouped(rows, shop.learned, shopping) }
+    else if !rows.is_empty() { headings.push(Section { name: "", rows }) }
+    let l = summary.clone()
+    l.open = items.len() - checked
+    View { list: l, sections: headings, trip: if store_like { trip.clone() } else { .None }, checked, store: if store_like { shop.store.clone() } else { .None } }
+}

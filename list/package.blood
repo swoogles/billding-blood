@@ -1,0 +1,5 @@
+/// Lists: how shopping lists are read, added up and ordered, and what the server and browser send each other.
+Package {
+    name: "list"
+    caps: []
+}

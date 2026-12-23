@@ -1,0 +1,183 @@
+/// Lists, at list.family.<domain>: the family's shopping lists. Every change answers with the list
+/// as it now is. Not here yet, from the Scala app: taking a recipe's items off, the "someone's
+/// shopping" notification, Siri, where stores are, and pushing changes to open pages.
+namespace billding
+
+const LISTS: u32 = 30
+const LIST_CREATE: u32 = 31
+const LIST_VIEW: u32 = 32
+const LIST_RENAME: u32 = 33
+const LIST_KIND: u32 = 34
+const LIST_ARCHIVE: u32 = 35
+const LIST_UNARCHIVE: u32 = 36
+const LIST_ADD: u32 = 37
+const LIST_UNCHECK_ALL: u32 = 38
+const LIST_CHECK_ALL: u32 = 39
+const LIST_START: u32 = 40
+const LIST_DONE: u32 = 41
+const LIST_SUGGEST: u32 = 42
+const ITEM_EDIT: u32 = 43
+const ITEM_CHECK: u32 = 44
+const ITEM_UNCHECK: u32 = 45
+const ITEM_REMOVE: u32 = 46
+const ITEM_RESTORE: u32 = 47
+const ITEM_AISLE: u32 = 48
+const ITEM_SKIP_AISLE: u32 = 49
+const TRIP_REOPEN: u32 = 50
+const STORES: u32 = 51
+
+pub fn list_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    b.add(.Get, "/api/lists", LISTS)?
+    b.add(.Post, "/api/lists", LIST_CREATE)?
+    b.add(.Get, "/api/lists/{id}", LIST_VIEW)?
+    b.add(.Put, "/api/lists/{id}", LIST_RENAME)?
+    b.add(.Put, "/api/lists/{id}/kind", LIST_KIND)?
+    b.add(.Post, "/api/lists/{id}/archive", LIST_ARCHIVE)?
+    b.add(.Post, "/api/lists/{id}/unarchive", LIST_UNARCHIVE)?
+    b.add(.Post, "/api/lists/{id}/items", LIST_ADD)?
+    b.add(.Post, "/api/lists/{id}/uncheck-all", LIST_UNCHECK_ALL)?
+    b.add(.Post, "/api/lists/{id}/check-all", LIST_CHECK_ALL)?
+    b.add(.Post, "/api/lists/{id}/trip", LIST_START)?
+    b.add(.Post, "/api/lists/{id}/done", LIST_DONE)?
+    b.add(.Get, "/api/lists/{id}/suggestions", LIST_SUGGEST)?
+    b.add(.Put, "/api/items/{id}", ITEM_EDIT)?
+    b.add(.Post, "/api/items/{id}/check", ITEM_CHECK)?
+    b.add(.Post, "/api/items/{id}/uncheck", ITEM_UNCHECK)?
+    b.add(.Delete, "/api/items/{id}", ITEM_REMOVE)?
+    b.add(.Post, "/api/items/{id}/restore", ITEM_RESTORE)?
+    b.add(.Put, "/api/items/{id}/aisle", ITEM_AISLE)?
+    b.add(.Post, "/api/items/{id}/skip-aisle", ITEM_SKIP_AISLE)?
+    b.add(.Post, "/api/trips/{id}/undo", TRIP_REOPEN)?
+    b.add(.Get, "/api/stores", STORES)?
+}
+
+priv fn asks(why: str) -> Refusal { Refusal { status: 400, why: why.clone() } }
+
+/// `raw` tidied, or why it can't be used.
+priv fn text_of(raw: str, what: str, most: u64) -> str fails { Refusal } {
+    let s = list.squished(raw)
+    if s.is_empty() { fail asks("Give it a $what.") }
+    if list.count_chars(s) > most { fail asks("Keep the $what under $most characters.") }
+    s
+}
+
+/// An id made by a page: letters, digits, - and _.
+pub fn is_page_id(raw: str) -> bool {
+    if raw.is_empty() || raw.len() > 64 { return false }
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        if !(b == 45 || b == 95 || (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)) { return false }
+    }
+    true
+}
+
+priv fn check_id(raw: str, what: str) fails { Refusal } { if !is_page_id(raw) { fail asks("That $what id isn't one.") } }
+
+priv fn check_kind(kind: str) fails { Refusal } {
+    for (k, _) in list.kinds() { if k == kind { return } }
+    fail asks("That isn't a kind of list.")
+}
+
+priv fn sent<T: std.Json>(req: http.Request) -> T fails { Refusal } {
+    req.json<T>() catch { http.Answered { .. } => fail asks("That request didn't make sense.") }
+}
+
+priv fn answer_with(id: str, me: str) -> http.Response needs { Db } fails { DbFailed, Refusal } {
+    http.Response.json(200, view_list(id, me)?)
+}
+
+/// Answers a list request from `me`, who is allowed here.
+pub fn answer_list(req: http.Request, route: u32, me: str) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } {
+    try { act(req, route, me)? } catch {
+        DbFailed {} => http.Response.text(500, "Something went wrong saving or loading that. Try again in a moment."),
+        Refusal { status, why } => http.Response.text(status, why),
+    }
+}
+
+priv fn act(req: http.Request, route: u32, me: str) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let id = req.param(0) ?? ""
+    if route == LISTS { return http.Response.json(200, all_lists()?) }
+    if route == STORES { return http.Response.json(200, all_stores()?) }
+    if route == LIST_VIEW { return answer_with(id, me)? }
+    if route == LIST_SUGGEST { return http.Response.json(200, suggestions(id)?) }
+    if route == LIST_CREATE {
+        let l = sent<list.NewList>(req)?
+        check_id(l.id, "list")?
+        check_kind(l.kind)?
+        l.name = text_of(l.name, "name", 60)?
+        create_list(l)?
+        return answer_with(l.id, me)?
+    }
+    if route == LIST_DONE {
+        let given = sent<list.DoneShopping>(req)?.tripId ?? new_nonce("list-done") ?? ""
+        check_id(given, "trip")?
+        let (trip, count) = finish_trip(id, given, me)?
+        return http.Response.json(200, list.Done { tripId: trip, count, view: view_list(id, me)? })
+    }
+    if route == LIST_UNCHECK_ALL {
+        let ids = uncheck_all(id)?
+        return http.Response.json(200, list.Unchecked { ids, view: view_list(id, me)? })
+    }
+    if route == TRIP_REOPEN { return answer_with(reopen_trip(id)?, me)? }
+    if route < ITEM_EDIT {
+        change_one_list(req, route, id, me)?
+        return answer_with(id, me)?
+    }
+    let on = list_of_item(id)?
+    change_item(req, route, id, me)?
+    answer_with(on, me)?
+}
+
+priv fn change_one_list(req: http.Request, route: u32, id: str, me: str) needs { Db } fails { DbFailed, Refusal } {
+    if route == LIST_RENAME {
+        rename_list(id, text_of(sent<list.Rename>(req)?.name, "name", 60)?)?
+    } else if route == LIST_KIND {
+        let kind = sent<list.SetKind>(req)?.kind
+        check_kind(kind)?
+        set_kind(id, kind)?
+    } else if route == LIST_ARCHIVE { set_archived(id, true)? }
+    else if route == LIST_UNARCHIVE { set_archived(id, false)? }
+    else if route == LIST_ADD {
+        let pieces = sent<list.AddItems>(req)?.pieces
+        if pieces.len() > list.MAX_PIECES { fail asks("At most ${list.MAX_PIECES} at once.") }
+        let tidy: Vec<list.Piece> = []
+        for p in pieces {
+            check_id(p.id, "item")?
+            tidy.push(list.Piece { id: p.id.clone(), text: text_of(p.text, "name", list.MAX_TEXT)? })
+        }
+        add_items(id, tidy, me)?
+    } else if route == LIST_CHECK_ALL {
+        let ids = sent<list.ItemIds>(req)?.ids
+        if ids.len() > 2000 { fail asks("Too many at once.") }
+        for i in ids { check_id(i, "item")? }
+        check_all(id, ids, me)?
+    } else {
+        let trip = sent<list.StartTrip>(req)?
+        check_id(trip.id, "trip")?
+        trip.store = text_of(trip.store, "store name", 60)?
+        start_trip(id, trip, me)?
+    }
+}
+
+priv fn change_item(req: http.Request, route: u32, id: str, me: str) needs { Db } fails { DbFailed, Refusal } {
+    if route == ITEM_CHECK { check_item(id, true, me)? }
+    else if route == ITEM_UNCHECK { check_item(id, false, me)? }
+    else if route == ITEM_REMOVE { remove_item(id, true)? }
+    else if route == ITEM_RESTORE { remove_item(id, false)? }
+    else if route == ITEM_EDIT {
+        let change = sent<list.ItemEdit>(req)?
+        if change.name is .Some(n) { change.name = .Some(text_of(n, "name", list.MAX_TEXT)?) }
+        if change.note is .Some(n) {
+            if list.count_chars(n) > 500 { fail asks("Keep the note under 500 characters.") }
+            change.note = .Some(n.trim())
+        }
+        if change.section is .Some(s) && !list.is_section(s) { fail asks("That isn't a section.") }
+        edit_item(id, change)?
+    } else if route == ITEM_AISLE {
+        let to = sent<list.SetAisle>(req)?
+        if to.aisle is .Some(n) && (n < 1 || n > list.MAX_AISLE) { fail asks("Aisles go from 1 to ${list.MAX_AISLE}.") }
+        set_aisle(id, text_of(to.store, "store name", 60)?, to.aisle)?
+    } else {
+        skip_aisle(id, text_of(sent<list.SkipAisle>(req)?.store, "store name", 60)?)?
+    }
+}

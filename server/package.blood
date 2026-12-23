@@ -4,6 +4,7 @@ Package {
     entry: "billding.main"
     deps: [
         Dep { name: "lines" }
+        Dep { name: "list" }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "pg", source: .Blood, caps: [.Clock, .Fs, .Net, .Random] }
     ]

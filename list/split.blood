@@ -1,0 +1,107 @@
+/// Cutting up what was typed, and what to offer while it is.
+namespace list
+
+/// Commas and new lines part the pieces; bullets, boxes and list numbers in front go, and so do
+/// empty pieces and bare links.
+pub fn split(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for piece in text.replace("\n", ",").replace("\r", ",").split(",") {
+        let p = unmarked(squished(piece))
+        if !p.is_empty() && !is_link(p) { out.push(p) }
+    }
+    out
+}
+
+priv fn is_link(p: str) -> bool {
+    let low = std.text.lower(p)
+    (low.starts_with("http://") || low.starts_with("https://")) && !p.contains(" ")
+}
+
+priv const BULLETS: str = "-*+•·◦▪▫‣⁃–—○●□■▢☐☑☒✓✔✗✘"
+
+/// `piece` without the marks in front of it: "- [ ] eggs" is "eggs".
+priv fn unmarked(piece: str) -> str {
+    let s = piece.clone()
+    loop {
+        let from: u64 = 0
+        for c in s.chars() {
+            let one = std.text.from_scalar(c)
+            if !BULLETS.contains(one) { break }
+            from += one.len()
+        }
+        if from == 0 { from = after_box(s) }
+        if from == 0 { from = after_number(s) }
+        if from == 0 { return s }
+        s = s[from..].clone().trim()
+    }
+}
+
+/// Past "[ ]", "[x]" or "[]", or 0.
+priv fn after_box(s: str) -> u64 {
+    for mark in ["[]", "[ ]", "[x]", "[X]", "[✓]"] { if s.starts_with(mark) { return mark.len() } }
+    0
+}
+
+/// Past "1. " or "12) ", or 0.
+priv fn after_number(s: str) -> u64 {
+    let n: u64 = 0
+    while n < s.len() && n < 3 && s.byte(n) >= 48 && s.byte(n) <= 57 { n += 1 }
+    if n == 0 || n > 2 || n + 1 >= s.len() { return 0 }
+    if (s.byte(n) == 46 || s.byte(n) == 41) && is_space(s.byte(n + 1)) { n + 1 } else { 0 }
+}
+
+/// A name to offer, and everything to add when it's picked, counting what was typed before it.
+pub struct Suggestion {
+    pub name: str,
+    pub pieces: Vec<str>,
+}
+
+/// Names from `known` (best first) that go on from the last piece typed. An amount or a person in
+/// front stays: "2 cups fl" offers flour, "Ana: sc" a scarf.
+pub fn suggest(typed: str, known: Vec<str>, limit: u64) -> Vec<Suggestion> {
+    let cut: u64 = 0
+    for i in 0..typed.len() { if typed.byte(i) == 44 || typed.byte(i) == 10 || typed.byte(i) == 13 { cut = i + 1 } }
+    let piece = std.text.trim_start(typed[cut..].clone())
+    let colon: u64 = piece.find(":") ?? piece.len()
+    let start: u64 = if colon == piece.len() { 0 } else { colon + 1 }
+    while start < piece.len() && is_space(piece.byte(start)) { start += 1 }
+    let numbered = start < piece.len() && is_number_start(piece[start..].clone())
+    let from = start
+    while from < piece.len() {
+        let found = matching(squished(std.text.lower(piece[from..].clone())), known, limit)
+        if !found.is_empty() {
+            let out: Vec<Suggestion> = []
+            for name in found {
+                let pieces = split(typed[0..cut].clone())
+                pieces.push("${piece[0..from]}$name")
+                out.push(Suggestion { name: name.clone(), pieces })
+            }
+            return out
+        }
+        if !numbered { return [] }
+        // After a number, the name may start at any later word.
+        while from < piece.len() && !is_space(piece.byte(from)) { from += 1 }
+        while from < piece.len() && is_space(piece.byte(from)) { from += 1 }
+    }
+    []
+}
+
+priv fn is_number_start(s: str) -> bool {
+    for c in s.chars() { return (c >= 48 && c <= 57) || c == 0xBC || c == 0xBD || c == 0xBE || c == 0x2153 || c == 0x2154 || c == 0x215B }
+    false
+}
+
+/// Names that start with `want`, then names with a later word that does.
+priv fn matching(want: str, known: Vec<str>, limit: u64) -> Vec<str> {
+    let first: Vec<str> = []
+    let later: Vec<str> = []
+    if want.is_empty() { return first }
+    for name in known {
+        let low = std.text.lower(name)
+        if low == want { continue }
+        if low.starts_with(want) { first.push(name.clone()) } else if low.contains(" $want") { later.push(name.clone()) }
+    }
+    for name in later { first.push(name.clone()) }
+    first.truncate(limit)
+    first
+}

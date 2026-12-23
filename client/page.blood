@@ -2,7 +2,9 @@
 /// speech or the address bar itself: it queues requests, and the page carries them out.
 namespace client
 
-/// Something for the page to do. `op` is fetch, speak, hush, url, paste, or leave (go to another page of this site).
+/// Something for the page to do. `op` is fetch, url, or leave (go to another page of this site); for
+/// lines also speak, hush and paste; for lists also bar (show or hide the box for adding things),
+/// typed (put `body` in it) and form.
 @derive(std.Json)
 pub struct Request {
     pub op: str,
@@ -10,6 +12,10 @@ pub struct Request {
     pub method: str = "",
     pub path: str = "",
     pub body: str = "",
+    /// How many times to try when the server can't be reached. More than one only if doing it twice is harmless.
+    pub tries: u64 = 1,
+    /// What to put back in the box if it fails.
+    pub again: str = "",
 }
 
 /// How a fetch went. `status` is 0 when the server couldn't be reached.
@@ -29,6 +35,8 @@ pub struct Place {
     pub view: str = "",
     pub from: str = "",
     pub to: str = "",
+    /// Which list, in Lists.
+    pub list: str = "",
 }
 
 /// Character widths the page measured, in 1/64 px at 16 px.

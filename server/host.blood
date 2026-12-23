@@ -19,9 +19,10 @@ const PROVIDER_START: u32 = 15
 const PROVIDER_CALLBACK: u32 = 16
 const DEV_LOGIN: u32 = 17
 const AUTH_LOG_OUT: u32 = 18
+const LIST_LINK: u32 = 19
 
 @derive(Copy, Eq, Show)
-pub enum Site { Auth, Lines, Www, Unknown }
+pub enum Site { Auth, Lines, List, Www, Unknown }
 
 /// The hostname without its port, lower-cased.
 pub fn hostname_of(host: str) -> str {
@@ -30,11 +31,18 @@ pub fn hostname_of(host: str) -> str {
 }
 
 pub fn site_of(hostname: str, base_domain: str) -> Site {
-    if hostname == "auth.$base_domain" { .Auth } else if hostname == "lines.$base_domain" { .Lines } else if hostname == "www.$base_domain" { .Www } else { .Unknown }
+    if hostname == "auth.$base_domain" { .Auth }
+    else if hostname == "${subdomain_of("lines")}.$base_domain" { .Lines }
+    else if hostname == "${subdomain_of("list")}.$base_domain" { .List }
+    else if hostname == "www.$base_domain" { .Www }
+    else { .Unknown }
 }
 
+/// Where `app` lives under the base domain. Family apps are one level further down.
+pub fn subdomain_of(app: str) -> str { if app == "list" { "list.family" } else { app.clone() } }
+
 /// Whether `name` is an app people sign in to.
-pub fn is_app(name: str) -> bool { name == "lines" }
+pub fn is_app(name: str) -> bool { name == "lines" || name == "list" }
 
 /// Where someone's browser reaches `base_domain`, for redirects.
 pub fn home_url(config: Config) -> str {
@@ -59,6 +67,8 @@ pub layer Apps(config: Config, assets: Assets): http.App needs { Db, http.Client
         b.add(.Get, "/callback/{provider}", PROVIDER_CALLBACK)?
         b.add(.Post, "/dev-login", DEV_LOGIN)?
         b.add(.Get, "/logout", AUTH_LOG_OUT)?
+        list_routes(mut b)?
+        b.add(.Get, "/lists/{id}", LIST_LINK)?
         b.add(.Get, "/{name}", FILE)?
         b.add(.Get, "/{name}/{file}", NESTED_FILE)?
     }
@@ -70,6 +80,7 @@ pub layer Apps(config: Config, assets: Assets): http.App needs { Db, http.Client
         match site_of(hostname, config.base_domain) {
             .Auth => auth_app(config, req, route),
             .Lines => lines_app(config, assets, req, route),
+            .List => list_app(config, assets, req, route),
             .Www => http.Response.status(302).with_header("Location", home_url(config)),
             .Unknown => {
                 log("warn", "host", "no app serves this hostname", hostname)
@@ -93,20 +104,45 @@ priv fn auth_app(config: Config, req: http.Request, route: u32) -> http.Response
     else { http.Response.status(404) }
 }
 
+/// What every app answers the same way: its page and files, and signing in and out.
+priv fn front(config: Config, assets: Assets, req: http.Request, route: u32, app: str, page: str) -> Option<http.Response>
+    needs { std.sys.Clock, std.sys.Random, std.sys.Stdio }
+{
+    let takes_gzip = (req.header("Accept-Encoding") ?? "").contains("gzip")
+    let first = req.param(0) ?? ""
+    if route == PAGE { .Some(assets.answer(page, takes_gzip)) }
+    else if route == FILE { .Some(assets.answer("/$first", takes_gzip)) }
+    else if route == NESTED_FILE { .Some(assets.answer("/$first/${req.param(1) ?? ""}", takes_gzip)) }
+    else if http.unmatched_response(req) is .Some(refusal) { .Some(refusal.clone()) }
+    else if route == APP_SIGN_IN { .Some(begin_ask(config, req, app)) }
+    else if route == APP_CALLBACK { .Some(finish_ask(config, req, app)) }
+    else if route == APP_LOG_OUT { .Some(leave(config, req, app)) }
+    else { .None }
+}
+
+priv fn list_app(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response
+    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+{
+    if front(config, assets, req, route, "list", "/list.html") is .Some(done) { return done.clone() }
+    // The Scala app's address for a list.
+    if route == LIST_LINK { return see("/?list=${encoded(req.param(0) ?? "")}") }
+    if route < LISTS && route != ME { return http.Response.status(404) }
+    let .Some(me) = signed_in(config, req, "list") else { return http.Response.text(401, "Sign in to see your lists.") }
+    if route == ME { return http.Response.json(200, lines.Me { email: me }) }
+    let allowed = may_use(config, me, "list", "family") catch { DbFailed {} => return http.Response.text(500, "Something went wrong. Try again in a moment.") }
+    if !allowed {
+        log("warn", "list-access", "signed in, but not in the family group", me)
+        return http.Response.text(403, "Lists is for the family. You're signed in as $me.")
+    }
+    answer_list(req, route, me)
+}
+
 priv fn lines_app(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response
     needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
-    let takes_gzip = (req.header("Accept-Encoding") ?? "").contains("gzip")
-    if route == PAGE { return assets.answer("/index.html", takes_gzip) }
-    let first = req.param(0) ?? ""
-    if route == FILE { return assets.answer("/$first", takes_gzip) }
-    if route == NESTED_FILE { return assets.answer("/$first/${req.param(1) ?? ""}", takes_gzip) }
-    if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
-
-    if route == APP_SIGN_IN { return begin_ask(config, req, "lines") }
-    if route == APP_CALLBACK { return finish_ask(config, req, "lines") }
-    if route == APP_LOG_OUT { return leave(config, req, "lines") }
+    if front(config, assets, req, route, "lines", "/index.html") is .Some(done) { return done.clone() }
     if route >= LOGIN { return http.Response.status(404) }
+    let first = req.param(0) ?? ""
 
     let .Some(owner) = signed_in(config, req, "lines") else { return http.Response.text(401, "Sign in to keep your own scripts.") }
     if route == ME { return http.Response.json(200, lines.Me { email: owner.clone() }) }

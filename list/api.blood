@@ -1,0 +1,146 @@
+/// What the Lists server and page send each other: the same JSON as the Scala app's `Api.scala`.
+namespace list
+
+/// The list that is always there. It can't be renamed, archived or changed to another kind.
+const GROCERIES: str = "groceries"
+const MAX_TEXT: u64 = 200
+const MAX_PIECES: u64 = 100
+const MAX_AISLE: u64 = 999
+/// The heading for gifts with no person's name in front.
+const ANYONE: str = "Anyone"
+
+/// The sections of a shop, in the order a walk usually goes.
+pub fn sections() -> Vec<str> { [
+    "Produce", "Bakery", "Meat & Seafood", "Dairy & Eggs", "Frozen", "Pantry", "Snacks", "Beverages",
+    "Household", "Personal care", "Other",
+] }
+
+/// What a new list can be: its kind, and that kind's name.
+pub fn kinds() -> Vec<(str, str)> { [("shopping", "Shopping"), ("packing", "Packing"), ("gifts", "Gifts"), ("todo", "To-do")] }
+
+/// Whether lists of `kind` have sections, aisles and trips.
+pub fn is_store_like(kind: str) -> bool { kind == "groceries" || kind == "shopping" }
+
+@derive(std.Json)
+pub struct Summary {
+    pub id: str,
+    pub name: str,
+    pub groceries: bool = false,
+    pub archived: bool = false,
+    pub open: u64 = 0,
+    pub kind: str = "shopping",
+    pub preview: str = "",
+}
+
+@derive(std.Json)
+pub struct RecipeRef {
+    pub id: str,
+    pub title: str,
+}
+
+/// One row, ready to draw. `askAisle` says to ask for its aisle when it's checked off.
+@derive(std.Json)
+pub struct Row {
+    pub id: str,
+    pub name: str,
+    pub amountText: str = "",
+    pub detail: str = "",
+    pub sources: Vec<str> = [],
+    pub addedBy: str = "",
+    pub note: str = "",
+    pub section: str = "",
+    pub checked: bool = false,
+    pub recipes: Vec<RecipeRef> = [],
+    pub aisle: Option<u64> = .None,
+    pub askAisle: bool = false,
+}
+
+@derive(std.Json)
+pub struct Section {
+    pub name: str,
+    pub rows: Vec<Row>,
+}
+
+@derive(std.Json)
+pub struct Trip {
+    pub id: str,
+    pub store: Option<str> = .None,
+    pub startedBy: str = "",
+    pub startedAt: str = "",
+}
+
+/// A whole list in the order to draw it. `store` is the open trip's, else the last trip's.
+@derive(std.Json)
+pub struct View {
+    pub list: Summary,
+    pub sections: Vec<Section> = [],
+    pub trip: Option<Trip> = .None,
+    pub checked: u64 = 0,
+    pub store: Option<str> = .None,
+}
+
+/// One thing typed, with an id made by the page so that sending it twice adds it once.
+@derive(std.Json)
+pub struct Piece {
+    pub id: str,
+    pub text: str,
+}
+
+@derive(std.Json)
+pub struct AddItems { pub pieces: Vec<Piece> }
+
+/// Only the fields given change.
+@derive(std.Json)
+pub struct ItemEdit {
+    pub name: Option<str> = .None,
+    pub note: Option<str> = .None,
+    pub section: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct NewList {
+    pub id: str,
+    pub name: str,
+    pub kind: str = "shopping",
+}
+
+@derive(std.Json)
+pub struct Rename { pub name: str }
+
+@derive(std.Json)
+pub struct SetKind { pub kind: str }
+
+@derive(std.Json)
+pub struct ItemIds { pub ids: Vec<str> }
+
+@derive(std.Json)
+pub struct Unchecked {
+    pub ids: Vec<str>,
+    pub view: View,
+}
+
+@derive(std.Json)
+pub struct StartTrip {
+    pub id: str,
+    pub store: str,
+}
+
+@derive(std.Json)
+pub struct DoneShopping { pub tripId: Option<str> = .None }
+
+@derive(std.Json)
+pub struct Done {
+    pub tripId: str,
+    pub count: u64,
+    pub view: View,
+}
+
+/// Locks an item's aisle at a store; no aisle unlocks it.
+@derive(std.Json)
+pub struct SetAisle {
+    pub store: str,
+    pub aisle: Option<u64> = .None,
+}
+
+@derive(std.Json)
+pub struct SkipAisle { pub store: str }

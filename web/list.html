@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lists</title>
+<meta name="description" content="The family's shopping lists.">
+<meta name="theme-color" content="#3b3366">
+<link rel="icon" href="icon.svg">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #f7f5f0; color: #26232e; font: 16px system-ui, sans-serif; overscroll-behavior: none }
+  body { display: flex; flex-direction: column }
+  #surface { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; outline: none }
+  #error { position: fixed; inset: auto 16px 16px; margin: 0; padding: 12px; background: #fff; color: #a3302b; border: 1px solid; border-radius: 10px }
+  dialog { box-sizing: border-box; width: min(100% - 32px, 640px); border: 1px solid #d8d3c6; border-radius: 14px; padding: 20px }
+  dialog::backdrop { background: #0006 }
+  dialog h2 { margin: 0 0 6px; font-size: 20px }
+  #add { display: flex; gap: 8px; box-sizing: border-box; width: min(100%, 720px); margin: 0 auto; padding: 8px 16px calc(8px + env(safe-area-inset-bottom)) }
+  #add[hidden] { display: none }
+  #add input { flex: 1; min-width: 0 }
+  input, select { box-sizing: border-box; min-height: 44px; font: 16px system-ui, sans-serif; padding: 0 12px; border: 1px solid #d8d3c6; border-radius: 10px; background: #fff; color: inherit }
+  #add button { min-height: 44px; padding: 0 18px; font: 500 15px system-ui; border: 0; border-radius: 10px; background: #3b3366; color: #fff }
+  .fields label { display: block; margin-top: 12px; color: #6b6675 }
+  .fields input, .fields select, .fields textarea { display: block; width: 100%; margin-top: 4px; color: #26232e }
+  textarea { box-sizing: border-box; width: 100%; height: 90px; font: 16px/1.5 system-ui, sans-serif; padding: 10px; border: 1px solid #d8d3c6; border-radius: 10px }
+  .actions { display: flex; gap: 8px; margin-top: 12px }
+  .actions button { min-height: 44px; padding: 0 18px; font: 500 15px system-ui; border: 1px solid #d8d3c6; border-radius: 10px; background: #fff; color: inherit }
+  .actions button[hidden] { display: none }
+  .actions button[value=extra] { margin-left: auto; color: #a3302b }
+  .actions button.primary { background: #3b3366; border-color: #3b3366; color: #fff }
+</style>
+</head>
+<body>
+<div id="surface" role="group" aria-label="Lists">
+  <canvas id="back" aria-hidden="true"></canvas>
+  <canvas id="labels" aria-hidden="true"></canvas>
+  <div id="access"></div>
+</div>
+<p id="error" role="alert" hidden></p>
+<form id="add" hidden>
+  <input aria-label="Add to the list" placeholder="Add things, with commas between" autocomplete="off" enterkeyhint="done">
+  <button>Add</button>
+</form>
+<dialog id="form" aria-labelledby="form-title">
+  <form method="dialog">
+    <h2 id="form-title"></h2>
+    <div class="fields"></div>
+    <div class="actions"><button class="primary" value="ok">Save</button><button value="cancel" formnovalidate>Cancel</button><button value="extra"></button></div>
+  </form>
+</dialog>
+<script type="module" src="list.js"></script>
+</body>
+</html>

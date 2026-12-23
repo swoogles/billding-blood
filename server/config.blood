@@ -12,6 +12,8 @@ pub struct Config {
     pub github: Option<OAuthClient>,
     /// Local development only: sign in by typing an email.
     pub dev_login: bool,
+    /// People who may use every app, by their one spelling.
+    pub admins: Vec<str> = [],
 }
 
 pub struct OAuthClient {
@@ -95,7 +97,20 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         google,
         github,
         dev_login,
+        admins: parse_admins(setting("AUTH_ADMIN_EMAILS") ?? "")?,
     }
+}
+
+/// Emails with commas between, as in the Scala apps' setting of the same name.
+pub fn parse_admins(raw: str) -> Vec<str> fails { BadConfig } {
+    let out: Vec<str> = []
+    for one in raw.split(",") {
+        let email = canonical_email(one)
+        if email.is_empty() { continue }
+        if !email.contains("@") { fail BadConfig { why: "AUTH_ADMIN_EMAILS has something that isn't an email (${email.len()} characters)" } }
+        out.push(email)
+    }
+    out
 }
 
 /// One spelling per mailbox: Gmail ignores dots before the @, and googlemail.com is gmail.com.

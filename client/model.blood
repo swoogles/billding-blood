@@ -62,6 +62,7 @@ pub enum Msg {
     Read,
     Hush,
     SaidIt,
+    List(ListMsg),
 }
 
 pub struct Model {
@@ -96,6 +97,7 @@ pub struct Model {
     pub tops: Vec<f32> = [],
     pub list: ui.VList = ui.VList.from(0, 0, [], [], 1.0, 0.0),
     pub outbox: Vec<str> = [],
+    pub lists: Lists = Lists {},
 }
 
 pub fn Model.ask(mut m: Model, r: Request) { m.outbox.push(std.json.encode(r)) }
@@ -105,10 +107,12 @@ pub fn Model.column(m: Model) -> f32 { std.num.max(120.0, std.num.min(m.width, W
 pub fn Model.is_narrow(m: Model) -> bool { m.width < 620.0 }
 
 pub fn Model.header_height(m: Model) -> f32 {
+    if m.lists.on { return m.lists.header_height() }
     if m.screen != .Practice { 0.0 } else if m.picker != .Closed { 60.0 } else if m.is_narrow() { 156.0 } else { 108.0 }
 }
 
 pub fn Model.footer_height(m: Model) -> f32 {
+    if m.lists.on { return m.lists.footer_height() }
     if m.screen != .Practice || m.picker != .Closed || m.me.is_empty() { 0.0 } else if m.is_narrow() { 114.0 } else { 64.0 }
 }
 
@@ -283,6 +287,7 @@ priv fn top_block(m: Model) -> Option<u64> {
 }
 
 pub fn Model.lay_out_in_place(mut m: Model) {
+    if m.lists.on { m.lay_out_lists(); return }
     let keep = top_block(m)
     m.lay_out()
     if keep is .Some(b) { m.show_block(b) }
@@ -307,6 +312,7 @@ pub fn Model.save_place(mut m: Model, push: bool) {
 
 /// Goes to `place`: the library, or a script to load first.
 pub fn Model.go(mut m: Model, move place: Place) {
+    if m.lists.on { m.go_to_list(place.list); return }
     m.quiet()
     m.trouble = ""
     m.picker = .Closed
@@ -420,6 +426,7 @@ priv fn choose(mut m: Model, i: u64) {
 
 pub fn update(mut m: Model, msg: Msg) {
     match msg {
+        .List(what) => update_lists(mut m, what),
         .OpenPlay(i) => {
             let id = lines.plays()[i].id.clone()
             m.go(Place { play: id })
@@ -488,6 +495,7 @@ pub fn Model.save_new_place(mut m: Model) {
 
 /// What the page's fetch came back with.
 pub fn Model.answered(mut m: Model, a: Answer) {
+    if m.lists.on { m.lists_answered(a); return }
     let good = a.status >= 200 && a.status < 300
     if a.key == "mine" {
         m.mine = std.json.decode<Vec<lines.MyScriptInfo>>(if good { a.body } else { "[]" }) ?? []
@@ -520,7 +528,7 @@ pub fn Model.answered(mut m: Model, a: Answer) {
 }
 
 priv fn reason(a: Answer) -> str {
-    if a.status == 0 { "Couldn't reach the server. Check your connection and try again." }
+    if a.status == 0 { "Couldn't reach the server. Try again." }
     else if a.body.is_empty() || a.body.len() > 200 { "That didn't work (${a.status})." }
     else { a.body.clone() }
 }

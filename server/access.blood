@@ -1,0 +1,11 @@
+/// Who may use an app kept to some people. The Scala apps own `auth.grants` and its admin pages;
+/// this only reads it, on every request, so taking someone off works at once.
+namespace billding
+
+/// Whether `email` may use `app`, which belongs to `group`.
+pub fn may_use(config: Config, email: str, app: str, group: str) -> bool needs { Db } fails { DbFailed } {
+    let who = canonical_email(email)
+    if config.admins.contains(who) { return true }
+    let sql = "SELECT 1 FROM auth.grants WHERE email = $$1 AND target IN ('all', $$2, $$3)"
+    !Db.query("grants-read", sql, [pg.Param.text(who), pg.Param.text("group:$group"), pg.Param.text("app:$app")])?.rows.is_empty()
+}

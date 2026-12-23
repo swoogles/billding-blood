@@ -69,7 +69,8 @@ pub fn safe_return(raw: str) -> str {
 pub fn seconds_now() -> i64 needs { std.sys.Clock } { std.i64.div_floor(std.sys.Clock.wall().ns, 1000000000) }
 
 pub fn site_url(config: Config, app: str) -> str {
-    if is_local(config.base_domain) { "http://$app.${config.base_domain}:${config.port}" } else { "https://$app.${config.base_domain}" }
+    let host = "${subdomain_of(app)}.${config.base_domain}"
+    if is_local(config.base_domain) { "http://$host:${config.port}" } else { "https://$host" }
 }
 
 /// Each cookie stays on the hostname that set it, so no app sees another's.

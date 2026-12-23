@@ -1,0 +1,45 @@
+namespace list
+
+priv fn row(name: str, section: str, aisle: Option<u64>) -> Row { Row { id: name.clone(), name: name.clone(), section: section.clone(), aisle } }
+
+priv fn headings(sections: Vec<Section>) -> str {
+    let out: Vec<str> = []
+    for s in sections { out.push(s.name.clone()) }
+    std.text.join(out, ", ")
+}
+
+test "a new store walks the fixed order, and an unknown section counts as Other" {
+    let rows: Vec<Row> = [row("salt", "Pantry", .None), row("x", "Garden", .None), row("kale", "Produce", .None), row("rice", "Pantry", .None)]
+    let got = grouped(rows, Map.new(), true)
+    assert headings(got) == "Produce, Pantry, Other"
+    assert got[1].rows.len() == 2 && got[1].rows[0].name == "salt"
+}
+
+test "learned order wins, and a section not seen yet follows its usual neighbour" {
+    let learned: Map<str, f64> = Map.new()
+    learned.insert("Frozen", 0.0)
+    learned.insert("Produce", 1.0)
+    let rows: Vec<Row> = [row("kale", "Produce", .None), row("bun", "Bakery", .None), row("peas", "Frozen", .None), row("salt", "Pantry", .None)]
+    assert headings(grouped(rows, learned, false)) == "Frozen, Pantry, Produce, Bakery"
+}
+
+test "aisles run in number order from where their first section would be" {
+    let rows: Vec<Row> = [row("salt", "Pantry", .Some(5)), row("soap", "Household", .Some(2)), row("kale", "Produce", .None), row("tape", "Other", .None)]
+    assert headings(grouped(rows, Map.new(), true)) == "Produce, Aisle 2, Aisle 5, Other"
+    assert headings(grouped(rows, Map.new(), false)) == "Produce, Pantry, Household, Other"
+}
+
+test "a trip teaches the order sections were first checked off" {
+    let got = ranks(["Frozen", "Produce", "Frozen", "Pantry"])
+    assert got.len() == 3 && got[1].0 == "Produce" && got[1].1 == 0.5 && got[2].1 == 1.0
+    assert ranks(["Frozen", "Frozen"]).is_empty()
+}
+
+test "a gift's person carries on to the next pieces" {
+    let (who, gift) = read("gifts", "ana: scarf", "")
+    assert who == "Ana" && gift.name == "scarf" && gift.key == "scarf"
+    let (still, lego) = read("gifts", "2 legos", who)
+    assert still == "Ana" && lego.name == "2 legos" && lego.amount is .None
+    let (_, call) = read("todo", "Call the vet at 3", "")
+    assert call.name == "Call the vet at 3"
+}

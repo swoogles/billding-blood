@@ -7,57 +7,102 @@ pub struct DbFailed {}
 
 pub service Db {
     fn query(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult fails { DbFailed }
+    /// Until `end`, queries are one transaction, and fail rather than carry on over a new connection.
+    fn begin(stage: str) fails { DbFailed }
+    fn end(stage: str, keep: bool) fails { DbFailed }
 }
 
-priv fn close_held(move held: Shared<Mutex<Option<pg.Conn>>>) needs { std.sys.Net, std.sys.Poll } {
-    Shared.release_mutex_with<Option<pg.Conn>>(move held) { move slot =>
-        match move slot {
-            .Some(c) => pg.Conn.close(move c),
-            .None => {},
-        }
+/// Runs `body` as one transaction: all of it happens, or none.
+@inline
+pub fn all_or_nothing<T>(stage: str, body: || -> T from { body } fails E) -> T needs { Db } fails { DbFailed, E } {
+    Db.begin(stage)?
+    let kept = false
+    defer { if !kept { Db.end(stage, false) ?? () } }
+    let out: T = body()?
+    kept = true
+    Db.end(stage, true)?
+    out
+}
+
+/// The connection between queries, and whether it's part way through a transaction.
+priv linear struct Held {
+    conn: Option<pg.Conn>,
+    in_tx: bool,
+}
+
+priv fn close_held(move held: Shared<Mutex<Held>>) needs { std.sys.Net, std.sys.Poll } {
+    Shared.release_mutex_with<Held>(move held) { move slot =>
+        let Held { conn, .. } = move slot
+        close_if_open(move conn)
     }
+}
+
+priv fn close_if_open(move conn: Option<pg.Conn>) needs { std.sys.Net, std.sys.Poll } {
+    match move conn { .Some(c) => pg.Conn.close(move c), .None => {} }
 }
 
 pub layer Db.Postgres(config: pg.Config): Db needs {
     std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio
 } {
-    let held: Shared<Mutex<Option<pg.Conn>>> = Shared.new_mutex<Option<pg.Conn>>(.None)
+    let held: Shared<Mutex<Held>> = Shared.new_mutex<Held>(Held { conn: .None, in_tx: false })
     defer close_held(move held)
 
+    fn begin(stage: str) fails { DbFailed } {
+        let _ = run_one(config, held, stage, "BEGIN", [])?
+        Shared.with_mutex(held) { mut h => h.in_tx = true }
+    }
+
+    fn end(stage: str, keep: bool) fails { DbFailed } {
+        defer Shared.with_mutex(held) { mut h => h.in_tx = false }
+        let _ = run_one(config, held, stage, if keep { "COMMIT" } else { "ROLLBACK" }, [])?
+    }
+
     fn query(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult fails { DbFailed } {
-        let taken = Shared.with_mutex(held) { mut slot => std.mem.replace(mut slot, .None) }
-        let conn = open_or_reuse(config, move taken, stage)?
-        let result = try conn.query(sql, params.view_of(), 0, .None)
-        if conn.is_closed() {
-            pg.Conn.close(move conn)
-        } else {
-            Shared.with_mutex(held) { mut slot =>
-                let before = std.mem.replace(mut slot, .Some(move conn))
-                match move before { .Some(c) => pg.Conn.close(move c), .None => {} }
-            }
-        }
-        match move result {
-            .Ok(r) => r,
-            .Err(e) => {
-                log("error", "db-$stage", "query failed", "$e")
-                fail DbFailed {}
-            },
-        }
+        run_one(config, held, stage, sql, params)?
+    }
+}
+
+priv fn run_one(config: pg.Config, held: Shared<Mutex<Held>>, stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio }
+    fails { DbFailed }
+{
+    let in_tx = Shared.with_mutex(held) { mut h => h.in_tx }
+    let taken = Shared.with_mutex(held) { mut h => std.mem.replace(mut h.conn, .None) }
+    let conn = open_or_reuse(config, move taken, in_tx, stage)?
+    let result = try conn.query(sql, params.view_of(), 0, .None)
+    if conn.is_closed() {
+        pg.Conn.close(move conn)
+    } else {
+        Shared.with_mutex(held) { mut h => close_if_open(std.mem.replace(mut h.conn, .Some(move conn))) }
+    }
+    match move result {
+        .Ok(r) => r,
+        .Err(e) => {
+            log("error", "db-$stage", "query failed", "$e")
+            fail DbFailed {}
+        },
     }
 }
 
 /// The held connection if the server hasn't hung up on it, else a new one.
-priv fn open_or_reuse(config: pg.Config, move held: Option<pg.Conn>, stage: str) -> pg.Conn
+priv fn open_or_reuse(config: pg.Config, move held: Option<pg.Conn>, in_tx: bool, stage: str) -> pg.Conn
     needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio }
     fails { DbFailed }
 {
     match move held {
         .Some(c) => {
-            let alive = (try c.poll_notification()).is_ok() && !c.is_closed()
+            if in_tx { return c }
+            // One still in a transaction is left over from something that went wrong.
+            let alive = (try c.poll_notification()).is_ok() && !c.is_closed() && c.tx_status() is .Idle
             if alive { return c }
             pg.Conn.close(move c)
         },
-        .None => {},
+        .None => {
+            if in_tx {
+                log("error", "db-$stage", "the connection dropped part way through a transaction", "")
+                fail DbFailed {}
+            }
+        },
     }
     pg.connect(config) catch {
         e => {
@@ -71,3 +116,6 @@ priv fn open_or_reuse(config: pg.Config, move held: Option<pg.Conn>, stage: str)
 pub fn text_at(row: Vec<Option<Vec<u8>>>, col: u64) -> str {
     if row[col] is .Some(bytes) { std.text.from_utf8_lossy(bytes) } else { "" }
 }
+
+/// The first column of the first row, if there is one.
+pub fn first_of(found: pg.QueryResult) -> Option<str> { if found.rows.is_empty() { .None } else { .Some(text_at(found.rows[0], 0)) } }

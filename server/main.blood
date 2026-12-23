@@ -14,9 +14,10 @@ priv fn run() needs {
 } fails { NotStarted } {
     let config = Config.from_env() catch { BadConfig { why } => fail stopped("config", why) }
     let database = pg.Config.from_url(config.database_url) catch { e => fail stopped("database-url", "$e") }
-    let applied = migrate(database) catch { e => fail stopped("migrate", "$e") }
     let assets = Assets.load(config.web_dir) catch { e => fail stopped("files", "WEB_DIR ${config.web_dir}: $e") }
-    if assets.files.lookup("/index.html") is .None { fail stopped("files", "WEB_DIR has no index.html; run ./build.sh first") }
+    for page in ["/index.html", "/list.html"] {
+        if assets.files.lookup(page) is .None { fail stopped("files", "WEB_DIR has no $page; run ./build.sh first") }
+    }
 
     // Anyone can sign in as anyone: answer this machine only.
     let addr = if config.dev_login { http.LOOPBACK } else { http.ANY_ADDR }
@@ -24,7 +25,7 @@ priv fn run() needs {
     defer { std.sys.Net.close(move listener) ?? () }
     let signals = std.sys.Signals.open([std.sys.Signal.Term, std.sys.Signal.Int]) catch { e => fail stopped("signals", "$e") }
     defer { std.sys.Signals.close(move signals) ?? () }
-    log("info", "startup", "serving http://lines.${config.base_domain}:${config.port}", "$applied migrations applied, ${assets.files.len()} files")
+    log("info", "startup", "serving http://lines.${config.base_domain}:${config.port}", "${assets.files.len()} files")
 
     provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()), Db.Postgres(database), Apps(config, assets) } {
         let ended: Option<str> = try {

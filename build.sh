@@ -14,7 +14,7 @@ if [ -z "${BLOOD_WASM_LD:-}" ] && ! command -v wasm-ld >/dev/null && [ -x "$rust
 "$blood" build client --cdylib --target wasm32-unknown-unknown --dev --opt s -o out/client.wasm
 rm -rf web/dist
 mkdir -p web/dist
-cp web/index.html web/app.js web/icon.svg web/vendor/*.js web/vendor/ui.wgsl web/dist/
+cp web/*.html web/*.js web/icon.svg web/vendor/*.js web/vendor/ui.wgsl web/dist/
 cp -R web/plays web/dist/plays
 cp out/client.wasm web/dist/surface.wasm
 find web/dist -type f ! -name '*.gz' -exec gzip -9kn {} +

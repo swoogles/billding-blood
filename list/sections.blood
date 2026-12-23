@@ -1,0 +1,160 @@
+/// Which section something is in, and the order sections come in at a store. The same rules as the
+/// Scala app's `SectionGuess` and `Walk`.
+namespace list
+
+/// Words that say which section a thing is in.
+priv fn keywords() -> Vec<(str, str)> { [
+    ("Produce", """
+        apple, banana, orange, lemon, lime, grape, berry, strawberry, blueberry, raspberry
+        avocado, tomato, potato, onion, garlic, shallot, carrot, celery, lettuce, spinach
+        kale, arugula, cucumber, zucchini, squash, pepper, jalapeno, broccoli, cauliflower, cabbage
+        mushroom, cilantro, parsley, basil, mint, dill, thyme, rosemary, ginger, scallion
+        leek, corn, pear, peach, plum, melon, watermelon, cantaloupe, mango, pineapple
+        kiwi, cherry, fruit, salad, greens, herb, beet, radish, asparagus, green bean
+        pea, sweet potato, yam, chive
+        """),
+    ("Bakery", """
+        bread, bagel, bun, roll, tortilla, pita, croissant, muffin, baguette, naan
+        cake, loaf, english muffin
+        """),
+    ("Meat & Seafood", """
+        chicken, beef, pork, turkey, bacon, sausage, ham, steak, ground, lamb
+        salmon, tuna steak, shrimp, fish, cod, tilapia, halibut, crab, scallop, meat
+        chorizo, prosciutto, salami, brisket
+        """),
+    ("Dairy & Eggs", """
+        milk, egg, cheese, butter, yogurt, yoghurt, cream, sour cream, half and half, cheddar
+        mozzarella, parmesan, feta, ricotta, cottage cheese, cream cheese, kefir, oat milk, almond milk
+        """),
+    ("Frozen", """
+        frozen, ice cream, popsicle, pizza, waffle, ice
+        """),
+    ("Pantry", """
+        flour, sugar, salt, rice, pasta, spaghetti, noodle, bean, lentil, oil
+        olive oil, vinegar, sauce, soup, broth, stock, cereal, oat, oatmeal, honey
+        syrup, peanut butter, jam, jelly, spice, cinnamon, cumin, paprika, oregano, vanilla
+        baking, yeast, can, canned, tomato paste, black pepper, peppercorn, ketchup, mustard, mayo
+        mayonnaise, salsa, quinoa, breadcrumb, cornstarch, coconut milk, tuna
+        """),
+    ("Snacks", """
+        chip, cracker, cookie, pretzel, popcorn, nut, almond, cashew, granola, candy
+        chocolate, snack, bar
+        """),
+    ("Beverages", """
+        water, juice, soda, coffee, tea, beer, wine, seltzer, sparkling, kombucha
+        lemonade, drink
+        """),
+    ("Household", """
+        paper towel, toilet paper, napkin, trash bag, garbage bag, foil, plastic wrap, detergent, soap, dish
+        sponge, cleaner, bleach, battery, light bulb, ziploc, laundry, dishwasher
+        """),
+    ("Personal care", """
+        shampoo, conditioner, toothpaste, toothbrush, floss, deodorant, lotion, sunscreen, razor, tissue
+        vitamin, medicine, bandage, diaper, wipe, body wash, tampon, pad
+        """),
+] }
+
+/// Words that make a tomato a can or jar off the shelf rather than a fresh one.
+priv fn shelf_words() -> Vec<str> { [
+    "canned", "can", "jarred", "jar", "crushed", "diced", "paste", "sauce", "puree", "pureed", "stewed", "whole peeled",
+    "peeled", "sun dried", "sundried", "fire roasted", "san marzano", "passata", "strained",
+] }
+
+/// A guess from an item's key. The word that names a thing usually comes last, so the match that
+/// ends latest wins ("tortilla chip" is Snacks), then the longest ("peanut butter" beats "butter").
+pub fn guess(key: str) -> str {
+    let padded = " $key "
+    if padded.contains(" frozen ") { return "Frozen" }
+    if padded.contains(" tomato") { for w in shelf_words() { if padded.contains(" $w ") { return "Pantry" } } }
+    let best = "Other"
+    let best_end: u64 = 0
+    let best_length: u64 = 0
+    for (section, lines) in keywords() {
+        for line in lines.split("\n") {
+            for word in line.split(",") {
+                let phrase = list.key(word)
+                if phrase.is_empty() { continue }
+                let at: u64 = std.text.rfind(padded, " $phrase ") ?? padded.len()
+                if at == padded.len() { continue }
+                let end = at + phrase.len()
+                if end > best_end || (end == best_end && phrase.len() > best_length) {
+                    best = section.clone()
+                    best_end = end
+                    best_length = phrase.len()
+                }
+            }
+        }
+    }
+    best
+}
+
+pub fn is_section(s: str) -> bool { sections().contains(s) }
+
+/// What one trip teaches: sections in the order they were first checked off, from 0 to 1. A trip
+/// through fewer than two teaches nothing.
+pub fn ranks(checked: Vec<str>) -> Vec<(str, f64)> {
+    let firsts: Vec<str> = []
+    for s in checked { if !firsts.contains(s) { firsts.push(s.clone()) } }
+    let out: Vec<(str, f64)> = []
+    if firsts.len() < 2 { return out }
+    for i in 0..firsts.len() { out.push((firsts[i].clone(), i.to_f64() / (firsts.len() - 1).to_f64())) }
+    out
+}
+
+/// Where each of [[sections]] comes at a store. One it hasn't learned follows the section before it.
+pub fn positions(learned: Map<str, f64>) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let after: f64 = -1.0
+    for s in sections() {
+        let at = learned.lookup(s) ?? after
+        out.push(at)
+        after = at + 0.001
+    }
+    out
+}
+
+priv struct Placed {
+    at: f64,
+    /// Aisles come before a section at the same place, lowest number first; a section's is 0.
+    is_section: bool,
+    aisle: u64,
+    section: Section,
+}
+
+/// Rows, already in order, under their headings in walk order. With `by_aisle`, rows with an aisle
+/// come under "Aisle N", where the earliest of their sections would be but after any lower aisle.
+pub fn grouped(rows: Vec<Row>, learned: Map<str, f64>, by_aisle: bool) -> Vec<Section> {
+    let names = sections()
+    let at = positions(learned)
+    let placed: Vec<Placed> = []
+    for r in rows {
+        let i: u64 = names.index_of(r.section) ?? names.len() - 1
+        let aisle: u64 = if by_aisle { r.aisle ?? 0 } else { 0 }
+        let heading = if aisle > 0 { "Aisle $aisle" } else { names[i].clone() }
+        let found: Option<u64> = .None
+        for j in 0..placed.len() { if placed[j].section.name == heading { found = .Some(j) } }
+        if found is .Some(j) {
+            placed[j].at = std.f64.min(placed[j].at, at[i])
+            placed[j].section.rows.push(r.clone())
+        } else {
+            placed.push(Placed { at: at[i], is_section: aisle == 0, aisle, section: Section { name: heading, rows: [r.clone()] } })
+        }
+    }
+    // Aisles in number order, each no earlier than the one before.
+    placed.sort_by_key(|p: Placed| -> u64 { p.aisle })
+    let floor: f64 = -10.0
+    for i in 0..placed.len() {
+        if placed[i].is_section { continue }
+        floor = std.f64.max(floor, placed[i].at)
+        placed[i].at = floor
+    }
+    placed.sort_by(|a: Placed, b: Placed| -> std.Ordering {
+        if a.at < b.at { std.Ordering.Less } else if a.at > b.at { std.Ordering.Greater }
+        else if a.is_section != b.is_section { if b.is_section { std.Ordering.Less } else { std.Ordering.Greater } }
+        else if a.aisle < b.aisle { std.Ordering.Less } else if a.aisle > b.aisle { std.Ordering.Greater }
+        else { std.Ordering.Equal }
+    })
+    let out: Vec<Section> = []
+    for p in placed { out.push(p.section.clone()) }
+    out
+}

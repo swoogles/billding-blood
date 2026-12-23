@@ -1,0 +1,83 @@
+namespace client
+
+priv const VIEW: str = """
+    {"list":{"id":"a","name":"Shop","kind":"shopping"},"checked":0,"store":"Clark's","trip":{"id":"t","store":"Clark's","startedBy":"Ana"},
+     "sections":[{"name":"Produce","rows":[{"id":"1","name":"Kale","askAisle":true},{"id":"2","name":"Plums"}]}]}
+    """
+
+/// A list on screen, every character 8 px wide at 16 px.
+priv fn shopping() -> Model {
+    let m = Model { width: 400.0, height: 600.0, widths: Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } }
+    let _ = happened(mut m, 8, "seed")
+    let _ = happened(mut m, 2, "{\"list\":\"a\"}")
+    m.answered(Answer { key: "view", status: 200, body: VIEW })
+    m.outbox.clear()
+    m
+}
+
+priv fn answer(key: str, status: u64, body: str) -> Answer { Answer { key: key.clone(), status, body: body.clone() } }
+
+test "checking something off shows at once, and only the last answer is drawn" {
+    let m = shopping()
+    update(mut m, .List(.Toggle { section: 0, item: 0 }))
+    update(mut m, .List(.Toggle { section: 0, item: 1 }))
+    assert m.lists.view.checked == 2 && m.outbox.len() == 2 && m.outbox[0].contains("/api/items/1/check")
+    m.answered(answer("change", 200, VIEW))
+    assert m.lists.view.checked == 2
+    m.answered(answer("change", 200, VIEW))
+    assert m.lists.view.checked == 0
+}
+
+test "an unknown aisle is asked for when its item is checked off, until it's skipped" {
+    let m = shopping()
+    update(mut m, .List(.Toggle { section: 0, item: 1 }))
+    assert m.lists.asking is .None
+    update(mut m, .List(.Toggle { section: 0, item: 0 }))
+    assert m.lists.asking is .Some(_) && m.footer_height() > 0.0
+    update(mut m, .List(.SkipAisle))
+    assert m.lists.asking is .None && m.outbox[2].contains("/api/items/1/skip-aisle")
+}
+
+test "a change that fails says why and loads the list again" {
+    let m = shopping()
+    update(mut m, .List(.Toggle { section: 0, item: 0 }))
+    m.outbox.clear()
+    m.answered(answer("change", 0, ""))
+    assert m.lists.trouble.contains("reach the server") && m.outbox.len() == 1 && m.outbox[0].contains("\"view\"")
+    m.answered(answer("view", 200, VIEW))
+    assert m.lists.view.checked == 0 && !m.lists.trouble.is_empty()
+}
+
+test "an answer about another list is not drawn over this one" {
+    let m = shopping()
+    let _ = happened(mut m, 2, "{\"list\":\"b\"}")
+    m.answered(answer("view", 200, VIEW))
+    assert m.lists.stage == .Loading
+}
+
+test "what's typed is offered from before, and added in pieces with their own ids" {
+    let m = shopping()
+    m.answered(answer("known a", 200, "[\"flour\",\"milk\"]"))
+    let _ = happened(mut m, 9, "eggs, 2 cups fl")
+    assert m.lists.offers().len() == 1
+    update(mut m, .List(.Suggested(0)))
+    let sent = m.outbox[m.outbox.len() - 1].clone()
+    assert sent.contains("seed-1") && sent.contains("seed-2") && sent.contains("2 cups flour") && sent.contains("eggs, 2 cups flour")
+}
+
+test "removing an item can be undone" {
+    let m = shopping()
+    update(mut m, .List(.Edit { section: 0, item: 1 }))
+    m.filled_in(Filled { id: "item", extra: true, values: [] })
+    assert m.outbox[1].contains("DELETE")
+    update(mut m, .List(.Undo))
+    assert m.outbox[2].contains("/api/items/2/restore") && m.lists.undo is .None
+}
+
+test "signed out and not allowed each say so" {
+    let m = shopping()
+    m.answered(answer("view", 403, "Lists is for the family."))
+    assert m.lists.stage == .Refused && m.lists.trouble == "Lists is for the family."
+    m.answered(answer("lists", 401, ""))
+    assert m.lists.stage == .SignedOut
+}

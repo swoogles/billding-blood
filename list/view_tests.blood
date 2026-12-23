@@ -1,0 +1,54 @@
+namespace list
+
+priv fn item(name: str, section: str) -> Item {
+    Item { id: name.clone(), name: name.clone(), key: key(name), section: section.clone(), note: "", added_by: "me@x.y", checked: false, person: "", checked_at: 0 }
+}
+
+priv fn amount(id: str, text: str, by: str) -> Amount {
+    Amount { item: id.clone(), typed: true, added_by: by.clone(), recipe: .None, part: Part.parse(text) }
+}
+
+priv fn names(v: View) -> str {
+    let out: Vec<str> = []
+    for s in v.sections {
+        let rows: Vec<str> = []
+        for r in s.rows { rows.push(r.name.clone()) }
+        out.push("${s.name}: ${std.text.join(rows, ", ")}")
+    }
+    std.text.join(out, " / ")
+}
+
+test "a row adds up its parts and says which recipes and people they're from" {
+    let lasagna = Amount { item: "Flour", typed: false, added_by: "me@x.y", recipe: .Some(RecipeRef { id: "r", title: "Lasagna" }), part: Part.parse("1 cup") }
+    let amounts: Vec<Amount> = [amount("Flour", "2 cups", "ana.b@x.y"), lasagna]
+    let v = draw(Summary { id: "l", name: "L" }, [item("Flour", "Pantry")], amounts, "ME@x.y", .None, Shop {})
+    let r = v.sections[0].rows[0]
+    assert r.detail == "3 cups · Lasagna · Ana"
+    assert r.recipes.len() == 1 && r.sources.len() == 1 && !r.askAisle
+}
+
+test "on a trip, aisles are headings and only unknown ones are asked for" {
+    let shop = Shop { store: .Some("Clark's") }
+    shop.aisles.insert("salt", 4)
+    shop.skips.push("rice")
+    let items: Vec<Item> = [item("Salt", "Pantry"), item("Rice", "Pantry"), item("Kale", "Produce")]
+    let trip = Trip { id: "t", store: .Some("Clark's") }
+    let v = draw(Summary { id: "l", name: "L" }, items, [], "me@x.y", .Some(trip), shop)
+    assert names(v) == "Produce: Kale / Aisle 4: Salt / Pantry: Rice"
+    assert v.sections[0].rows[0].askAisle && !v.sections[1].rows[0].askAisle && !v.sections[2].rows[0].askAisle
+    let after = draw(Summary { id: "l", name: "L" }, items, [], "me@x.y", .None, shop)
+    assert names(after) == "Produce: Kale / Pantry: Rice, Salt" && after.sections[1].rows[1].detail == "Aisle 4"
+}
+
+test "gifts go by person with Anyone last, and to-dos keep their order with done ones after" {
+    let a = item("scarf", "Other"); a.person = "Ben"
+    let b = item("lego", "Other")
+    let c = item("book", "Other"); c.person = "ana"
+    let d = item("hat", "Other"); d.person = "ben"
+    assert names(draw(Summary { id: "l", name: "L", kind: "gifts" }, [a, b, c, d], [], "", .None, Shop {})) == "ana: book / Ben: scarf, hat / Anyone: lego"
+    let first = item("zip", "Other"); first.checked = true; first.checked_at = 9
+    let second = item("mow", "Other"); second.checked = true; second.checked_at = 5
+    let v = draw(Summary { id: "l", name: "L", kind: "todo" }, [first, second, item("b", "Other"), item("a", "Other")], [], "", .None, Shop {})
+    assert names(v) == ": b, a, mow, zip"
+    assert v.checked == 2 && v.list.open == 2
+}

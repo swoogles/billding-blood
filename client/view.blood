@@ -290,6 +290,7 @@ priv fn footer(m: Model, mut v: ui.View<Msg>, look: Looks, room: f32) {
 }
 
 pub fn draw(m: Model, mut v: ui.View<Msg>) {
+    if m.lists.on { draw_lists(m, mut v); return }
     let look = looks(mut v)
     let room = m.column()
     let page = v.style(ui.Style { bg: .Some(color(PAPER)) })

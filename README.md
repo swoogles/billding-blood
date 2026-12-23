@@ -1,24 +1,36 @@
 # billding-blood
 
-An experiment: billding-software's "Learn your lines", rewritten in [Blood](https://github.com/anomalyco/blood)
+An experiment: billding-software's "Learn your lines" and Lists, rewritten in [Blood](https://github.com/anomalyco/blood)
 0.0.19, server and browser, to compare with the Scala version. Nothing here is deployed.
 
 - `shared/`: the script parser and practice rules, used on both sides
-- `server/`: picks an app by subdomain, keeps people's scripts in Postgres, serves the files
-- `client/`: the browser app, compiled to WebAssembly and drawn on a canvas
+- `list/`: how Lists reads what's typed, adds amounts up, and orders a store; also used on both sides
+- `server/`: picks an app by subdomain, keeps scripts and lists in Postgres, serves the files
+- `client/`: both browser apps in one module, compiled to WebAssembly and drawn on a canvas
 - `web/`: the page around it, the plays, and Blood's browser host (`web/vendor`)
 
 ## Run it
 
-    createdb billding_blood
+    ./local-db.sh
     ./build.sh
     DATABASE_URL="postgres://$USER@127.0.0.1:5432/billding_blood?sslmode=disable" AUTH_DEV_LOGIN=true ./out/billding
 
-Then open http://lines.localhost:8090 and sign in as any email. Signing in happens at auth.localhost:8090,
+Then open http://lines.localhost:8090 or http://list.family.localhost:8090 and sign in as any email. Lists is
+for people with a grant: set `AUTH_ADMIN_EMAILS` to the email you'll type. Signing in happens at auth.localhost:8090,
 for every app, as in the Scala version. `blood test` runs the tests.
 
 `./linux.sh` builds for Linux x86_64, which Fly runs; `./linux.sh aarch64` for ARM. It needs Rust's
 toolchain, and Docker with an x86_64 image to take the C library from. DEPLOY.md has the steps for Fly.
+
+## The database
+
+The Scala apps own the schema: their migrations make and change every table, and nothing here does.
+Both versions can use one database, so choosing one later means moving no data. Until then, a
+migration over there must keep this version working too. `local-db.sh` builds a local database from
+the migrations in `../billding-software`.
+
+`list/scala_tests.blood` holds what the Scala code answered for 402 inputs. Items merge by the key
+both versions work out, so a change to those rules must be made in both.
 
 ## Settings
 
@@ -26,11 +38,16 @@ toolchain, and Docker with an x86_64 image to take the C library from. DEPLOY.md
 - `PORT` (8090), `BASE_DOMAIN` (localhost), `WEB_DIR` (web/dist)
 - `AUTH_SIGNING_KEY`: signs sessions; at least 32 random bytes in base64. Changing it signs everyone out.
 - `AUTH_GOOGLE_CLIENT_ID` and `_SECRET`, `AUTH_GITHUB_CLIENT_ID` and `_SECRET`: at least one pair
+- `AUTH_ADMIN_EMAILS`: people who may use every app, with commas between. Everyone else needs a row in
+  `auth.grants`, which the Scala apps' admin page manages.
 - `AUTH_DEV_LOGIN=true`: sign in by typing an email. It works only on localhost, needs no key or
   provider, and makes the server answer only this machine.
 
 ## Not done
 
+- In Lists: taking a recipe's items off, the "someone's shopping" notification, adding from Siri,
+  where stores are, and working offline. Changes made elsewhere show within 15 seconds, or on coming
+  back to the page, not at once.
 - Signing in by emailed link, which the Scala apps have.
 - Signing out covers that app and the sign-in site, not other apps already signed in to. A copied cookie works until it expires, 30 days on.
 - Offline use and installing to the home screen, which the Scala app has.

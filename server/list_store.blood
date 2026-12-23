@@ -1,0 +1,375 @@
+/// The lists in the database: the same `list` tables the Scala app uses and migrates, read and
+/// written the same way, so both can run at once. Nothing someone can undo is deleted (`deleted_at`,
+/// `bought_trip`), and ids come from the page, so sending a change twice makes it once.
+namespace billding
+
+/// Why something wasn't done, in words for the person asking.
+pub struct Refusal {
+    pub status: u16,
+    pub why: str,
+}
+
+priv fn no_such(what: str) -> Refusal { Refusal { status: 404, why: "No such $what." } }
+
+priv fn t(s: str) -> pg.Param { pg.Param.text(s) }
+
+priv fn maybe(s: Option<str>) -> pg.Param { if s is .Some(x) { pg.Param.text(x) } else { pg.Param.null() } }
+
+priv fn flag(on: bool) -> pg.Param { pg.Param.text(if on { "true" } else { "false" }) }
+
+priv fn array(items: Vec<str>) -> pg.Param {
+    let all: Vec<Option<str>> = []
+    for i in items { all.push(.Some(i.clone())) }
+    pg.Param.text(pg.encode_text_array(all.view_of()))
+}
+
+/// Column `col` of `row`, or none when it is null.
+priv fn opt_at(row: Vec<Option<Vec<u8>>>, col: u64) -> Option<str> {
+    if row[col] is .None { .None } else { .Some(text_at(row, col)) }
+}
+
+priv fn number_at(row: Vec<Option<Vec<u8>>>, col: u64) -> u64 { std.num.parse_u64(text_at(row, col)) ?? 0 }
+
+priv fn real_at(row: Vec<Option<Vec<u8>>>, col: u64) -> f64 { std.num.parse_f64(text_at(row, col)) ?? 0.0 }
+
+priv fn exec(stage: str, sql: str, params: Vec<pg.Param>) needs { Db } fails { DbFailed } { let _ = Db.query("list-$stage", sql, params)? }
+
+/// The first column of every row.
+priv fn column(stage: str, sql: str, params: Vec<pg.Param>) -> Vec<str> needs { Db } fails { DbFailed } {
+    let out: Vec<str> = []
+    for row in Db.query("list-$stage", sql, params)?.rows { out.push(text_at(row, 0)) }
+    out
+}
+
+priv const OPEN: str = "deleted_at IS NULL AND bought_trip IS NULL"
+
+priv const SUMMARY: str = """
+    SELECT l.id, l.name, l.kind, l.archived::int,
+      (SELECT count(*) FROM list.items i WHERE i.list_id = l.id AND i.deleted_at IS NULL AND i.bought_trip IS NULL AND NOT i.checked),
+      (SELECT string_agg(x.name, ', ' ORDER BY x.created_at, x.id) FROM (
+         SELECT i.name, i.created_at, i.id FROM list.items i
+         WHERE i.list_id = l.id AND i.deleted_at IS NULL AND i.bought_trip IS NULL AND NOT i.checked
+         ORDER BY i.created_at, i.id LIMIT 4) x)
+    FROM list.lists l
+    """
+
+priv fn summary_of(row: Vec<Option<Vec<u8>>>) -> list.Summary {
+    let kind = text_at(row, 2)
+    list.Summary {
+        id: text_at(row, 0), name: text_at(row, 1), groceries: kind == "groceries", archived: number_at(row, 3) == 1,
+        open: number_at(row, 4), kind, preview: text_at(row, 5),
+    }
+}
+
+/// Groceries first, then by name, with archived ones last.
+pub fn all_lists() -> Vec<list.Summary> needs { Db } fails { DbFailed } {
+    let out: Vec<list.Summary> = []
+    let found = Db.query("list-lists", "$SUMMARY ORDER BY l.archived, l.kind <> 'groceries', lower(l.name)", [])?
+    for row in found.rows { out.push(summary_of(row)) }
+    out
+}
+
+priv fn find_list(id: str) -> list.Summary needs { Db } fails { DbFailed, Refusal } {
+    let found = Db.query("list-find", "$SUMMARY WHERE l.id = $$1", [t(id)])?
+    if found.rows.is_empty() { fail no_such("list") }
+    summary_of(found.rows[0])
+}
+
+/// Changes to one list take turns, here and in the Scala app, so two quick adds of flour make one row.
+priv fn lock_list(id: str) -> str needs { Db } fails { DbFailed, Refusal } {
+    let found = Db.query("list-lock", "SELECT kind FROM list.lists WHERE id = $$1 FOR UPDATE", [t(id)])?
+    let .Some(kind) = first_of(found) else { fail no_such("list") }
+    kind.clone()
+}
+
+pub fn create_list(l: list.NewList) needs { Db } fails { DbFailed } {
+    exec("create", "INSERT INTO list.lists (id, name, kind) VALUES ($$1, $$2, $$3) ON CONFLICT (id) DO NOTHING", [t(l.id), t(l.name), t(l.kind)])?
+}
+
+/// Sets one column of a list. Groceries stays as it is.
+priv fn change_list(id: str, column: str, value: pg.Param) needs { Db } fails { DbFailed, Refusal } {
+    if find_list(id)?.groceries { fail Refusal { status: 400, why: "Groceries is always here, just as it is." } }
+    exec("change", "UPDATE list.lists SET $column WHERE id = $$1", [t(id), value.clone()])?
+}
+
+pub fn rename_list(id: str, name: str) needs { Db } fails { DbFailed, Refusal } { change_list(id, "name = $$2", t(name))? }
+
+pub fn set_kind(id: str, kind: str) needs { Db } fails { DbFailed, Refusal } { change_list(id, "kind = $$2", t(kind))? }
+
+pub fn set_archived(id: str, on: bool) needs { Db } fails { DbFailed, Refusal } { change_list(id, "archived = $$2::boolean", flag(on))? }
+
+priv fn open_trip(id: str) -> Option<list.Trip> needs { Db } fails { DbFailed } {
+    let sql = "SELECT id, store, started_by, to_json(started_at)#>>'{}' FROM list.trips WHERE list_id = $$1 AND done_at IS NULL"
+    let found = Db.query("list-trip", sql, [t(id)])?
+    if found.rows.is_empty() { return .None }
+    let row = found.rows[0]
+    .Some(list.Trip { id: text_at(row, 0), store: opt_at(row, 1), startedBy: list.first_name(text_at(row, 2)), startedAt: text_at(row, 3) })
+}
+
+/// The list as `me` sees it.
+pub fn view_list(id: str, me: str) -> list.View needs { Db } fails { DbFailed, Refusal } {
+    let summary = find_list(id)?
+    let items: Vec<list.Item> = []
+    let found = Db.query("list-items", """
+        SELECT id, name, key, section, note, added_by, checked::int, grp, COALESCE((extract(epoch FROM checked_at) * 1000000)::bigint, 0)
+        FROM list.items WHERE list_id = $$1 AND $OPEN ORDER BY created_at, id
+        """, [t(id)])?
+    for row in found.rows {
+        items.push(list.Item {
+            id: text_at(row, 0), name: text_at(row, 1), key: text_at(row, 2), section: text_at(row, 3), note: text_at(row, 4),
+            added_by: text_at(row, 5), checked: number_at(row, 6) == 1, person: text_at(row, 7), checked_at: number_at(row, 8).to_i64(),
+        })
+    }
+    let amounts: Vec<list.Amount> = []
+    let parts = Db.query("list-parts", """
+        SELECT p.item_id, p.source, p.added_by, p.recipe_id, p.recipe_title, p.amount, p.unit
+        FROM list.parts p JOIN list.items i ON i.id = p.item_id
+        WHERE i.list_id = $$1 AND i.deleted_at IS NULL AND i.bought_trip IS NULL ORDER BY p.added_at, p.id
+        """, [t(id)])?
+    for row in parts.rows {
+        let recipe: Option<list.RecipeRef> = if row[3] is .Some(_) && row[4] is .Some(_) {
+            .Some(list.RecipeRef { id: text_at(row, 3), title: text_at(row, 4) })
+        } else { .None }
+        let amount: Option<f64> = if row[5] is .Some(_) { .Some(real_at(row, 5)) } else { .None }
+        amounts.push(list.Amount {
+            item: text_at(row, 0), typed: text_at(row, 1) == "manual", added_by: text_at(row, 2), recipe,
+            part: list.Part { amount, unit: opt_at(row, 6) },
+        })
+    }
+    if !list.is_store_like(summary.kind) { return list.draw(summary, items, amounts, me, .None, list.Shop {}) }
+    let trip = open_trip(id)?
+    let shop = list.Shop {}
+    if trip is .Some(at) { shop.store = at.store.clone() }
+    if shop.store is .None {
+        shop.store = first_of(Db.query("list-last-store", """
+            SELECT store FROM list.trips WHERE list_id = $$1 AND done_at IS NOT NULL AND store IS NOT NULL ORDER BY done_at DESC LIMIT 1
+            """, [t(id)])?)
+    }
+    if shop.store is .Some(store) {
+        let known = Db.query("list-aisles", "SELECT key, aisle FROM list.aisle_locks WHERE store = $$1", [t(store)])?
+        for row in known.rows { shop.aisles.insert(text_at(row, 0), number_at(row, 1)) }
+        let learned = Db.query("list-learned", "SELECT section, avg_rank FROM list.store_orders WHERE store = $$1", [t(store)])?
+        for row in learned.rows { shop.learned.insert(text_at(row, 0), real_at(row, 1)) }
+        if trip is .Some(_) { shop.skips = column("skips", "SELECT key FROM list.aisle_skips WHERE store = $$1", [t(store)])? }
+    }
+    list.draw(summary, items, amounts, me, trip, shop)
+}
+
+/// Each piece joins the unchecked item with its name on this list, or starts a new row.
+pub fn add_items(id: str, pieces: Vec<list.Piece>, by: str) needs { Db } fails { DbFailed, Refusal } {
+    all_or_nothing("list-add", || {
+        let kind = lock_list(id)?
+        let person: str = ""
+        for piece in pieces {
+            let (who, entry) = list.read(kind, piece.text, person)
+            person = who
+            if entry.key.is_empty() { continue }
+            let seen = Db.query("list-seen", "SELECT 1 FROM list.parts WHERE id = $$1 UNION ALL SELECT 1 FROM list.items WHERE id = $$1", [t(piece.id)])?
+            if !seen.rows.is_empty() { continue }
+            let same = first_of(Db.query("list-same", """
+                SELECT id FROM list.items WHERE list_id = $$1 AND key = $$2 AND lower(grp) = lower($$3) AND NOT checked AND $OPEN
+                ORDER BY created_at LIMIT 1
+                """, [t(id), t(entry.key), t(person)])?)
+            if same is .None {
+                let picked = first_of(Db.query("list-section", "SELECT section FROM list.section_overrides WHERE key = $$1", [t(entry.key)])?)
+                let section = if picked is .Some(s) { s.clone() } else { list.guess(entry.key) }
+                exec("add-item", """
+                    INSERT INTO list.items (id, list_id, name, key, section, added_by, grp, created_at)
+                    VALUES ($$1, $$2, $$3, $$4, $$5, $$6, $$7, clock_timestamp())
+                    """, [t(piece.id), t(id), t(entry.name), t(entry.key), t(section), t(by), t(person)])?
+            }
+            let item: str = same ?? piece.id
+            let amount: Option<str> = if entry.amount is .Some(a) { .Some("$a") } else { .None }
+            exec("add-part", """
+                INSERT INTO list.parts (id, item_id, source, added_by, amount, unit) VALUES ($$1, $$2, 'manual', $$3, $$4::text::float8, $$5)
+                """, [t(piece.id), t(item), t(by), maybe(amount), maybe(entry.unit)])?
+        }
+    })?
+}
+
+/// The list an item is on, and its key; removed and bought items count, for undo.
+priv fn find_item(id: str) -> (str, str) needs { Db } fails { DbFailed, Refusal } {
+    let found = Db.query("list-item", "SELECT list_id, key FROM list.items WHERE id = $$1", [t(id)])?
+    if found.rows.is_empty() { fail no_such("item") }
+    (text_at(found.rows[0], 0), text_at(found.rows[0], 1))
+}
+
+pub fn list_of_item(id: str) -> str needs { Db } fails { DbFailed, Refusal } { let (on, _) = find_item(id)?; on }
+
+/// A section someone picks is remembered for that name.
+pub fn edit_item(id: str, change: list.ItemEdit) needs { Db } fails { DbFailed, Refusal } {
+    all_or_nothing("list-edit", || {
+        let found = Db.query("list-item", "SELECT key FROM list.items WHERE id = $$1 AND deleted_at IS NULL", [t(id)])?
+        let .Some(old) = first_of(found) else { fail no_such("item") }
+        let key = if change.name is .Some(n) { list.key(n) } else { old.clone() }
+        if change.name is .Some(n) { exec("rename-item", "UPDATE list.items SET name = $$2, key = $$3 WHERE id = $$1", [t(id), t(n), t(key)])? }
+        if change.note is .Some(n) { exec("note", "UPDATE list.items SET note = $$2 WHERE id = $$1", [t(id), t(n)])? }
+        if change.section is .Some(s) {
+            exec("set-section", "UPDATE list.items SET section = $$2 WHERE id = $$1", [t(id), t(s)])?
+            exec("remember-section", """
+                INSERT INTO list.section_overrides (key, section) VALUES ($$1, $$2)
+                ON CONFLICT (key) DO UPDATE SET section = excluded.section, updated_at = now()
+                """, [t(key), t(s)])?
+        }
+    })?
+}
+
+pub fn check_item(id: str, on: bool, by: str) needs { Db } fails { DbFailed, Refusal } {
+    let done = Db.query("list-check", """
+        UPDATE list.items SET checked = $$2::boolean,
+          checked_by = CASE WHEN NOT $$2::boolean THEN NULL WHEN checked THEN checked_by ELSE $$3 END,
+          checked_at = CASE WHEN NOT $$2::boolean THEN NULL WHEN checked THEN checked_at ELSE now() END
+        WHERE id = $$1 AND $OPEN RETURNING 1
+        """, [t(id), flag(on), t(by)])?
+    if done.rows.is_empty() { fail no_such("item") }
+}
+
+pub fn remove_item(id: str, gone: bool) needs { Db } fails { DbFailed, Refusal } {
+    let to = if gone { "COALESCE(deleted_at, now())" } else { "NULL" }
+    let done = Db.query("list-remove", "UPDATE list.items SET deleted_at = $to WHERE id = $$1 RETURNING 1", [t(id)])?
+    if done.rows.is_empty() { fail no_such("item") }
+}
+
+/// Unticks everything, for a packing list's next trip; the ids it unticked, for undo.
+pub fn uncheck_all(id: str) -> Vec<str> needs { Db } fails { DbFailed, Refusal } {
+    let _ = find_list(id)?
+    column("uncheck-all", """
+        UPDATE list.items SET checked = false, checked_by = NULL, checked_at = NULL WHERE list_id = $$1 AND checked AND $OPEN RETURNING id
+        """, [t(id)])?
+}
+
+pub fn check_all(id: str, ids: Vec<str>, by: str) needs { Db } fails { DbFailed, Refusal } {
+    let _ = find_list(id)?
+    exec("check-all", """
+        UPDATE list.items SET checked = true, checked_by = $$3, checked_at = now()
+        WHERE list_id = $$1 AND id = ANY ($$2::text::text[]) AND NOT checked AND $OPEN
+        """, [t(id), array(ids), t(by)])?
+}
+
+/// A store by its saved spelling, whatever its capitals.
+priv fn store_named(name: str) -> str needs { Db } fails { DbFailed } {
+    first_of(Db.query("list-store", "SELECT name FROM list.stores WHERE lower(name) = lower($$1)", [t(name)])?) ?? name
+}
+
+pub fn all_stores() -> Vec<str> needs { Db } fails { DbFailed } { column("stores", "SELECT name FROM list.stores ORDER BY lower(name)", [])? }
+
+/// Starts shopping at a store, saving it if it's new. A trip already open moves there.
+pub fn start_trip(id: str, trip: list.StartTrip, by: str) needs { Db } fails { DbFailed, Refusal } {
+    all_or_nothing("list-start-trip", || {
+        let _ = lock_list(id)?
+        exec("add-store", "INSERT INTO list.stores (name, created_by) VALUES ($$1, $$2) ON CONFLICT DO NOTHING", [t(trip.store), t(by)])?
+        let store = store_named(trip.store)?
+        if open_trip(id)? is .Some(already) {
+            exec("move-trip", "UPDATE list.trips SET store = $$2 WHERE id = $$1", [t(already.id), t(store)])?
+        } else {
+            exec("start-trip", "INSERT INTO list.trips (id, list_id, store, started_by) VALUES ($$1, $$2, $$3, $$4) ON CONFLICT (id) DO NOTHING",
+                [t(trip.id), t(id), t(store), t(by)])?
+        }
+    })?
+}
+
+/// Adds one trip's lesson to the store's running averages, or takes it back out.
+priv fn learn(store: str, checked: Vec<str>, forward: bool) needs { Db } fails { DbFailed } {
+    for (section, rank) in list.ranks(checked) {
+        exec("learn", if forward { """
+            INSERT INTO list.store_orders (store, section, avg_rank, samples) VALUES ($$1, $$2, $$3::text::float8, 1)
+            ON CONFLICT (store, section) DO UPDATE SET
+              avg_rank = (store_orders.avg_rank * store_orders.samples + excluded.avg_rank) / (store_orders.samples + 1),
+              samples = store_orders.samples + 1
+            """ } else { """
+            UPDATE list.store_orders SET
+              avg_rank = CASE WHEN samples > 1 THEN (avg_rank * samples - $$3::text::float8) / (samples - 1) ELSE avg_rank END,
+              samples = samples - 1
+            WHERE store = $$1 AND section = $$2
+            """ }, [t(store), t(section), t("$rank")])?
+    }
+    if !forward { exec("unlearn", "DELETE FROM list.store_orders WHERE store = $$1 AND samples <= 0", [t(store)])? }
+}
+
+/// Puts what's checked away under a trip: the open one, or a new one called `given`. How many
+/// things that was. Sent again for a trip that's done, it does nothing.
+pub fn finish_trip(id: str, given: str, by: str) -> (str, u64) needs { Db } fails { DbFailed, Refusal } {
+    all_or_nothing("list-done", || {
+        let _ = lock_list(id)?
+        let trip = given.clone()
+        let store: Option<str> = .None
+        if open_trip(id)? is .Some(open) {
+            trip = open.id.clone()
+            store = open.store.clone()
+        } else {
+            let done = Db.query("list-trip-done", "SELECT 1 FROM list.trips WHERE id = $$1 AND list_id = $$2 AND done_at IS NOT NULL", [t(given), t(id)])?
+            if !done.rows.is_empty() { return (trip, 0) }
+            exec("new-trip", "INSERT INTO list.trips (id, list_id, store, started_by) VALUES ($$1, $$2, NULL, $$3)", [t(trip), t(id), t(by)])?
+        }
+        let bought = Db.query("list-bought", "SELECT id, section FROM list.items WHERE list_id = $$1 AND checked AND $OPEN ORDER BY checked_at, id FOR UPDATE", [t(id)])?
+        let ids: Vec<str> = []
+        let checked: Vec<str> = []
+        for row in bought.rows { ids.push(text_at(row, 0)); checked.push(text_at(row, 1)) }
+        exec("history", """
+            INSERT INTO list.history (trip_id, list_id, item_id, key, display_name, section, store)
+            SELECT $$1, list_id, id, key, name, section, $$3 FROM list.items WHERE id = ANY ($$2::text::text[]) ORDER BY checked_at, id
+            """, [t(trip), array(ids), maybe(store)])?
+        exec("check-events", """
+            INSERT INTO list.check_events (trip_id, seq, item_key, section)
+            SELECT $$1, row_number() OVER (ORDER BY checked_at, id) - 1, key, section FROM list.items WHERE id = ANY ($$2::text::text[])
+            """, [t(trip), array(ids)])?
+        exec("put-away", "UPDATE list.items SET bought_trip = $$1 WHERE id = ANY ($$2::text::text[])", [t(trip), array(ids)])?
+        if store is .Some(s) { learn(s, checked, true)? }
+        exec("end-trip", "UPDATE list.trips SET done_at = now() WHERE id = $$1", [t(trip)])?
+        (trip, ids.len())
+    })?
+}
+
+/// Undoes [[finish_trip]]: its things come back checked, and what it taught the store is taken back.
+/// The trip opens again unless another has started. Returns the list it was on.
+pub fn reopen_trip(trip: str) -> str needs { Db } fails { DbFailed, Refusal } {
+    all_or_nothing("list-undo-done", || {
+        let found = Db.query("list-find-trip", "SELECT list_id, store, (done_at IS NOT NULL)::int FROM list.trips WHERE id = $$1 FOR UPDATE", [t(trip)])?
+        if found.rows.is_empty() { fail no_such("trip") }
+        let id = text_at(found.rows[0], 0)
+        if number_at(found.rows[0], 2) == 0 { return id }
+        let store = opt_at(found.rows[0], 1)
+        if store is .Some(s) {
+            learn(s, column("lesson", "SELECT section FROM list.check_events WHERE trip_id = $$1 ORDER BY seq", [t(trip)])?, false)?
+        }
+        exec("take-back", "UPDATE list.items SET bought_trip = NULL WHERE bought_trip = $$1", [t(trip)])?
+        exec("unhistory", "DELETE FROM list.history WHERE trip_id = $$1", [t(trip)])?
+        exec("uncheck-events", "DELETE FROM list.check_events WHERE trip_id = $$1", [t(trip)])?
+        if store is .None { exec("drop-trip", "DELETE FROM list.trips WHERE id = $$1", [t(trip)])? }
+        else if open_trip(id)? is .None { exec("reopen-trip", "UPDATE list.trips SET done_at = NULL WHERE id = $$1", [t(trip)])? }
+        id
+    })?
+}
+
+/// Locks an item's aisle at a store, or unlocks it. Either way an earlier Skip there is forgotten.
+pub fn set_aisle(item: str, store: str, aisle: Option<u64>) needs { Db } fails { DbFailed, Refusal } {
+    all_or_nothing("list-set-aisle", || {
+        let (_, key) = find_item(item)?
+        let at = store_named(store)?
+        exec("unskip", "DELETE FROM list.aisle_skips WHERE store = $$1 AND key = $$2", [t(at), t(key)])?
+        if aisle is .Some(n) {
+            exec("lock-aisle", """
+                INSERT INTO list.aisle_locks (store, key, aisle) VALUES ($$1, $$2, $$3::text::int)
+                ON CONFLICT (store, key) DO UPDATE SET aisle = excluded.aisle
+                """, [t(at), t(key), t("$n")])?
+        } else {
+            exec("unlock-aisle", "DELETE FROM list.aisle_locks WHERE store = $$1 AND key = $$2", [t(at), t(key)])?
+        }
+    })?
+}
+
+/// Never ask for this item's aisle at this store again.
+pub fn skip_aisle(item: str, store: str) needs { Db } fails { DbFailed, Refusal } {
+    let (_, key) = find_item(item)?
+    exec("skip-aisle", "INSERT INTO list.aisle_skips (store, key) VALUES ($$1, $$2) ON CONFLICT DO NOTHING", [t(store_named(store)?), t(key)])?
+}
+
+/// What this list has had before, most often first, then latest.
+pub fn suggestions(id: str) -> Vec<str> needs { Db } fails { DbFailed } {
+    column("suggestions", """
+        WITH seen AS (
+          SELECT key, display_name AS name, bought_at AS at FROM list.history WHERE list_id = $$1
+          UNION ALL SELECT key, name, created_at FROM list.items WHERE list_id = $$1 AND deleted_at IS NULL)
+        SELECT (array_agg(name ORDER BY at DESC))[1], count(*) AS n, max(at) AS last FROM seen GROUP BY key ORDER BY n DESC, last DESC LIMIT 300
+        """, [t(id)])?
+}

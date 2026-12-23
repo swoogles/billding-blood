@@ -1,0 +1,164 @@
+/// Draws the Lists app.
+namespace client
+
+priv fn plain(size: f32, face: u8, rgb: u32) -> ui.Style { text_style(size, face, rgb) }
+
+/// The styles only Lists uses.
+@derive(Copy)
+priv struct ListLooks {
+    item: ui.StyleId,
+    done: ui.StyleId,
+    name: ui.StyleId,
+    done_name: ui.StyleId,
+    detail: ui.StyleId,
+    quiet: ui.StyleId,
+    band: ui.StyleId,
+}
+
+priv fn list_looks(mut v: ui.View<Msg>) -> ListLooks {
+    let tap = ui.Style {
+        font: ui.Font.aligned(17.0, ui.FACE_REGULAR, .Left), color: .Some(color(INK)),
+        bg: .Some(color(PAPER)), hover_bg: .Some(color(TINT)), radius: 8.0, pad: ui.Insets.xy(8.0, 0.0),
+    }
+    ListLooks {
+        item: v.style(tap),
+        done: v.style(ui.Style { color: .Some(color(SOFT)), ..tap }),
+        name: v.style(plain(17.0, ui.FACE_REGULAR, INK)),
+        done_name: v.style(plain(17.0, ui.FACE_REGULAR, SOFT)),
+        detail: v.style(plain(14.0, ui.FACE_REGULAR, SOFT)),
+        quiet: v.style(ui.Style {
+            font: ui.Font.aligned(15.0, ui.FACE_REGULAR, .Center), color: .Some(color(SOFT)), bg: .Some(color(PAPER)), hover_bg: .Some(color(TINT)), radius: 8.0,
+        }),
+        band: v.style(ui.Style { bg: .Some(color(TINT)), radius: 10.0, pad: ui.Insets.xy(12.0, 0.0) }),
+    }
+}
+
+priv fn item(m: Model, mut v: ui.View<Msg>, own: ListLooks, r: ListRow, room: f32) {
+    let .Item { section, item, name, detail } = r else { return }
+    if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }
+    let checked = m.lists.view.sections[section].rows[item].checked
+    let look = if checked { own.done } else { own.item }
+    v.col("item", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("first", ui.Box { w: .Fill, h: px(44.0), align: .Center }) { mut v =>
+            v.button_box("check", "${if checked { "✓" } else { "○" }}  ${name[0]}", px(room - BESIDE), px(44.0), look, .List(.Toggle { section, item }))
+            v.describe_switch(checked)
+            v.button_box("edit", "Edit", px(BESIDE), px(44.0), own.quiet, .List(.Edit { section, item }))
+        }
+        for i in 1..name.len() { under(mut v, "name-$i", 32.0, name[i], NAME_LINE, room, if checked { own.done_name } else { own.name }) }
+        for i in 0..detail.len() { under(mut v, "detail-$i", 32.0, detail[i], DETAIL_LINE, room, own.detail) }
+    }
+}
+
+/// A line of text beneath a name, `inset` to line up with it.
+priv fn under(mut v: ui.View<Msg>, key: str, inset: f32, text: str, height: f32, room: f32, style: ui.StyleId) {
+    v.row(key, ui.Box { w: .Fill, h: px(height) }) { mut v =>
+        v.text_box("in", "", px(inset), px(height), style)
+        v.text_box("t", text, px(room - inset), px(height), style)
+    }
+}
+
+priv fn draw_list_row(m: Model, mut v: ui.View<Msg>, look: Looks, own: ListLooks, r: ListRow, room: f32) {
+    match r {
+        .Gap => {},
+        .Title(t) => v.text_box("t", t, px(room), .Fill, look.title),
+        .Heading(t) => v.text_box("t", fitted(m, t, room * 0.79), px(room), .Fill, look.head),
+        .Note(t) => v.text_box("t", t, px(room), .Fill, look.soft),
+        .Item { .. } => item(m, mut v, own, r, room),
+        .Pick(i) => {
+            if i >= m.lists.all.len() { return }
+            let l = m.lists.all[i]
+            let count = if l.open == 0 { "" } else { "  (${l.open})" }
+            v.col("pick", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.button_box("open", "${fitted(m, l.name, room - 90.0)}$count", px(room), px(44.0), look.row, .List(.Pick(i)))
+                under(mut v, "preview", 13.0, fitted(m, l.preview, room - 40.0), DETAIL_LINE, room, own.detail)
+            }
+        },
+        .NewList => v.button_box("new", "New list", px(120.0), px(44.0), look.primary, .List(.NewList)),
+        .SignIn => v.button_box("sign-in", "Sign in", px(120.0), px(44.0), look.primary, .List(.SignIn)),
+        .Account => {
+            v.text_box("who", fitted(m, m.who, room - 118.0), px(room - 118.0), px(44.0), look.soft)
+            v.button_box("sign-out", "Sign out", px(110.0), px(44.0), look.button, .List(.SignOut))
+        },
+    }
+}
+
+priv fn list_header(m: Model, mut v: ui.View<Msg>, look: Looks, room: f32) {
+    let l = m.lists
+    let options = !l.view.list.groceries
+    let side: f32 = if options { 196.0 } else { 98.0 }
+    v.row("top", ui.Box { w: px(room), h: px(60.0), gap: 10.0, align: .Center }) { mut v =>
+        v.button_box("all", "Lists", px(88.0), px(40.0), look.button, .List(.Index))
+        v.text_box("title", fitted(m, l.view.list.name, (room - side) * 0.79), px(room - side), px(40.0), look.head)
+        if options { v.button_box("options", "Options", px(88.0), px(40.0), look.button, .List(.Options)) }
+    }
+    if !l.has_actions() { return }
+    v.row("actions", ui.Box { w: px(room), h: px(48.0), gap: 8.0 }) { mut v =>
+        if l.view.list.kind == "packing" {
+            v.button_box("uncheck", "Uncheck all (${l.view.checked})", px(170.0), px(40.0), look.button, .List(.UncheckAll))
+            return
+        }
+        let half = (room - 8.0) / 2.0
+        let place = if l.view.trip is .Some(t) {
+            let store = t.store ?? "a store"
+            if t.startedBy == list.first_name(m.who) { "At $store" } else { "${t.startedBy} at $store" }
+        } else { "Start shopping" }
+        v.button_box("store", fitted(m, place, half - 26.0), px(half), px(40.0), if l.view.trip is .Some(_) { look.chosen } else { look.button }, .List(.PickStore))
+        if l.view.trip is .Some(_) || l.view.checked > 0 {
+            let what = if l.view.trip is .Some(_) { "Done shopping" } else { "Put away" }
+            v.button_box("done", fitted(m, "$what (${l.view.checked})", half - 26.0), px(half), px(40.0), look.primary, .List(.Done))
+        }
+    }
+}
+
+priv fn list_footer(m: Model, mut v: ui.View<Msg>, look: Looks, own: ListLooks, room: f32) {
+    let l = m.lists
+    if l.has_band() {
+        let asks = l.trouble.is_empty() && l.asking is .Some(_)
+        let undoes = l.trouble.is_empty() && !asks
+        let side: f32 = if asks { 158.0 } else if undoes { 86.0 } else { 0.0 }
+        let what = if !l.trouble.is_empty() { l.trouble.clone() } else if l.asking is .Some((_, name)) { "Aisle for $name?" }
+            else if l.undo is .Some(u) { u.what.clone() } else { "" }
+        v.row("band", ui.Box { style: own.band, w: px(room), h: px(50.0), gap: 8.0, align: .Center }) { mut v =>
+            v.text_box("what", fitted(m, what, room - side - 32.0), px(room - side - 32.0), px(40.0), if l.trouble.is_empty() { look.body } else { look.trouble })
+            if asks {
+                v.button_box("aisle", "Aisle", px(74.0), px(40.0), look.primary, .List(.SetAisle))
+                v.button_box("skip", "Skip", px(68.0), px(40.0), look.button, .List(.SkipAisle))
+            } else if undoes {
+                v.button_box("undo", "Undo", px(78.0), px(40.0), look.button, .List(.Undo))
+            }
+        }
+        v.row("below", ui.Box { w: px(room), h: px(6.0) }) { mut _v => }
+    }
+    let offers = if l.stage == .Open { l.offers() } else { [] }
+    if offers.is_empty() { return }
+    v.row("offers", ui.Box { w: px(room), h: px(52.0), gap: 8.0 }) { mut v =>
+        let left = room
+        for i in 0..offers.len() {
+            let label = fitted(m, offers[i].name, room - 30.0)
+            let w = std.num.max(56.0, m.widths.of(label, 15.0, true) + 28.0)
+            if w > left { break }
+            left -= w + 8.0
+            v.button_box("offer-$i", label, px(w), px(44.0), look.chosen, .List(.Suggested(i)))
+        }
+    }
+}
+
+pub fn draw_lists(m: Model, mut v: ui.View<Msg>) {
+    let look = looks(mut v)
+    let own = list_looks(mut v)
+    let room = m.column()
+    let page = v.style(ui.Style { bg: .Some(color(PAPER)) })
+    v.col("page", ui.Box { style: page, w: .Fill, h: .Fill, align: .Center }) { mut v =>
+        if m.lists.stage == .Open { list_header(m, mut v, look, room) }
+        v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            let at = m.list.shown()
+            v.list("rows", ui.Box { w: px(room), h: .Fill }, at) { mut v =>
+                for i in at.first..at.end {
+                    let r = m.lists.rows[i]
+                    v.row_ix(i, ui.Box { w: px(room), h: px(r.height()), align: .Center }) { mut v => draw_list_row(m, mut v, look, own, r, room) }
+                }
+            }
+        }
+        if m.footer_height() > 0.0 { list_footer(m, mut v, look, own, room) }
+    }
+}

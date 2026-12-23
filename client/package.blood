@@ -1,8 +1,9 @@
-/// Learn your lines, in the browser. Compiles to WebAssembly.
+/// The apps in the browser: the page says which. Compiles to WebAssembly.
 Package {
     name: "client"
     deps: [
         Dep { name: "lines" }
+        Dep { name: "list" }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.web", source: .Blood }
     ]

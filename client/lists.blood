@@ -1,0 +1,556 @@
+/// The Lists app: what's on screen, and what happens to it. The page around it holds the box for
+/// typing and the forms, which need a phone's own keyboard.
+namespace client
+
+@derive(Copy, Eq, Show)
+pub enum Stage { Loading, SignedOut, Refused, Index, Open }
+
+/// One row of the screen, of a known height.
+pub enum ListRow {
+    Gap,
+    Title(str),
+    Heading(str),
+    Note(str),
+    Pick(u64),
+    Item { section: u64, item: u64, name: Vec<str>, detail: Vec<str> },
+    NewList,
+    SignIn,
+    Account,
+}
+
+@derive(Copy)
+pub enum ListMsg {
+    SignIn,
+    SignOut,
+    Index,
+    Pick(u64),
+    NewList,
+    Options,
+    Toggle { section: u64, item: u64 },
+    Edit { section: u64, item: u64 },
+    PickStore,
+    Done,
+    UncheckAll,
+    Undo,
+    SetAisle,
+    SkipAisle,
+    Suggested(u64),
+}
+
+/// How to take back the last change.
+pub struct Undo {
+    pub what: str,
+    pub path: str,
+    pub body: str,
+}
+
+/// A form for the page to show. It answers with [[Filled]].
+@derive(std.Json)
+pub struct Form {
+    pub id: str,
+    pub title: str,
+    pub fields: Vec<Field>,
+    pub ok: str,
+    /// Another thing to do instead, if any.
+    pub extra: str = "",
+}
+
+/// `kind` is text, note, number or choice. A text field's `choices` are offered as it's typed.
+@derive(std.Json)
+pub struct Field {
+    pub label: str,
+    pub value: str = "",
+    pub kind: str = "text",
+    pub choices: Vec<str> = [],
+}
+
+@derive(std.Json)
+pub struct Filled {
+    pub id: str,
+    pub extra: bool,
+    pub values: Vec<str>,
+}
+
+pub struct Lists {
+    /// Whether this page is the Lists app.
+    pub on: bool = false,
+    pub stage: Stage = Stage.Loading,
+    pub all: Vec<list.Summary> = [],
+    pub id: str = "",
+    pub view: list.View = list.View { list: list.Summary { id: "", name: "" } },
+    /// What this list has had before, and every store's name, to offer.
+    pub known: Vec<str> = [],
+    pub stores: Vec<str> = [],
+    pub typed: str = "",
+    /// Makes ids for new things: unique to this page, then counted.
+    pub seed: str = "",
+    pub made: u64 = 0,
+    /// Changes and reloads not answered yet. Only the last answer is drawn, so quick taps don't flicker.
+    pub waiting: u64 = 0,
+    pub stale: bool = false,
+    pub undo: Option<Undo> = .None,
+    /// The item whose aisle to ask for, or whose form is open: its id and name.
+    pub asking: Option<(str, str)> = .None,
+    pub editing: str = "",
+    pub trouble: str = "",
+    pub rows: Vec<ListRow> = [],
+    pub bar: bool = false,
+}
+
+priv const NAME_SIZE: f32 = 17.0
+pub const NAME_LINE: f32 = 24.0
+pub const DETAIL_LINE: f32 = 20.0
+pub const BESIDE: f32 = 64.0
+
+pub fn ListRow.height(r: ListRow) -> f32 {
+    match r {
+        .Gap => 14.0,
+        .Title(_) => 60.0,
+        .Heading(_) => 38.0,
+        .Note(_) => 24.0,
+        .Pick(_) => 70.0,
+        .Item { name, detail, .. } => {
+            let below = (name.len() - 1).to_f32() * NAME_LINE + detail.len().to_f32() * DETAIL_LINE
+            if below > 0.0 { below + 50.0 } else { 44.0 }
+        },
+        .NewList | .SignIn | .Account => 56.0,
+    }
+}
+
+pub fn Lists.header_height(l: Lists) -> f32 {
+    if l.stage != .Open { 0.0 } else if l.has_actions() { 108.0 } else { 60.0 }
+}
+
+pub fn Lists.has_actions(l: Lists) -> bool {
+    list.is_store_like(l.view.list.kind) || (l.view.checked > 0 && l.view.list.kind == "packing")
+}
+
+pub fn Lists.has_band(l: Lists) -> bool { !l.trouble.is_empty() || l.asking is .Some(_) || l.undo is .Some(_) }
+
+pub fn Lists.offers(l: Lists) -> Vec<list.Suggestion> { list.suggest(l.typed, l.known, 6) }
+
+pub fn Lists.footer_height(l: Lists) -> f32 {
+    if l.stage != .Open && l.stage != .Index { return 0.0 }
+    let bands: f32 = if l.has_band() { 56.0 } else { 0.0 }
+    if l.stage == .Open && !l.offers().is_empty() { bands + 52.0 } else { bands }
+}
+
+priv fn Lists.new_id(mut l: Lists) -> str {
+    l.made += 1
+    "${l.seed}-${l.made}"
+}
+
+/// The lines `text` takes at `size` in `room`.
+priv fn wrapped(m: Model, text: str, size: f32, room: f32) -> Vec<str> {
+    let words = pieces(text)
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for until in breaks(m.widths, words, size, false, room) {
+        out.push(std.text.join(words.slice(from, until), " "))
+        from = until
+    }
+    out
+}
+
+priv fn item_row(m: Model, r: list.Row, section: u64, item: u64) -> ListRow {
+    let room = m.column() - BESIDE - 44.0
+    let detail = wrapped(m, list.dotted([r.detail.clone(), r.note.clone()]), 14.0, room)
+    let name = wrapped(m, r.name, NAME_SIZE, room)
+    if name.is_empty() { name.push("") }
+    .Item { section, item, name, detail }
+}
+
+priv fn list_rows(m: Model) -> Vec<ListRow> {
+    let rows: Vec<ListRow> = [.Gap]
+    let l = m.lists
+    match l.stage {
+        .Loading => rows.push(.Note("Loading…")),
+        .SignedOut => {
+            rows.push(.Title("Lists"))
+            rows.push(.Note("Sign in to see your lists."))
+            rows.push(.Gap)
+            rows.push(.SignIn)
+        },
+        .Refused => {
+            rows.push(.Title("Lists"))
+            for line in wrapped(m, l.trouble, 15.0, m.column() - 12.0) { rows.push(.Note(line.clone())) }
+            rows.push(.Account)
+        },
+        .Index => {
+            rows.push(.Title("Lists"))
+            let archived = false
+            for i in 0..l.all.len() {
+                if l.all[i].archived && !archived {
+                    archived = true
+                    rows.push(.NewList)
+                    rows.push(.Heading("Archived"))
+                }
+                rows.push(.Pick(i))
+            }
+            if !archived { rows.push(.NewList) }
+            rows.push(.Gap)
+            rows.push(.Account)
+        },
+        .Open => {
+            let done: Vec<ListRow> = []
+            for s in 0..l.view.sections.len() {
+                let started = false
+                let section = l.view.sections[s]
+                for i in 0..section.rows.len() {
+                    let r = section.rows[i]
+                    if r.checked { done.push(item_row(m, r, s, i)); continue }
+                    if !started && !section.name.is_empty() { rows.push(.Heading(section.name.clone())) }
+                    started = true
+                    rows.push(item_row(m, r, s, i))
+                }
+            }
+            if rows.len() == 1 { rows.push(.Note(if done.is_empty() { "Nothing here yet. Type below to add something." } else { "Everything's checked off." })) }
+            if !done.is_empty() {
+                rows.push(.Heading("Checked off (${done.len()})"))
+                for r in done { rows.push(r.clone()) }
+            }
+        },
+    }
+    rows.push(.Gap)
+    rows
+}
+
+/// Works out every row, keeping the place someone has scrolled to.
+pub fn Model.lay_out_lists(mut m: Model) {
+    let bar = m.lists.stage == .Open
+    if bar != m.lists.bar {
+        m.lists.bar = bar
+        m.ask(Request { op: "bar", method: if bar { "show" } else { "hide" } })
+    }
+    let at = m.list.offset()
+    let rows = list_rows(m)
+    let heights: Vec<i64> = []
+    let heads: Vec<bool> = []
+    for r in rows {
+        heights.push(ui.engine.units(r.height()))
+        heads.push(false)
+    }
+    let view = std.num.max(1.0, m.height - m.header_height() - m.footer_height())
+    m.list = ui.VList.from(rows.len(), 0, heights, heads, view, 120.0)
+    let _ = m.list.scroll_to(at)
+    m.lists.rows = move rows
+}
+
+priv fn Model.get(mut m: Model, key: str, path: str) {
+    m.ask(Request { op: "fetch", key: key.clone(), method: "GET", path: path.clone(), tries: 3 })
+}
+
+/// Sends a change to the open list. Its answer is the list as it now is.
+priv fn Model.change(mut m: Model, key: str, method: str, path: str, body: str) {
+    m.lists.waiting += 1
+    m.lists.trouble = ""
+    m.ask(Request { op: "fetch", key: key.clone(), method: method.clone(), path: path.clone(), body: body.clone(), tries: 3 })
+}
+
+/// Loads what's on screen again, unless a change is about to answer with it anyway.
+pub fn Model.refresh_lists(mut m: Model) {
+    if m.lists.waiting > 0 { return }
+    if m.lists.id.is_empty() { m.get("lists", "/api/lists"); return }
+    m.lists.waiting = 1
+    let path = "/api/lists/${m.lists.id}"
+    m.get("view", path)
+}
+
+/// Forgets the last list and makes `id` the one on screen, still to be loaded.
+priv fn Model.open_list(mut m: Model, id: str) {
+    m.lists.id = id.clone()
+    m.lists.undo = .None
+    m.lists.asking = .None
+    m.lists.trouble = ""
+    m.lists.known = []
+    m.lists.waiting = 0
+    m.lists.stage = .Loading
+    m.lay_out_lists()
+    let _ = m.list.scroll_to(0)
+}
+
+priv fn Model.load_known(mut m: Model) {
+    let id = m.lists.id.clone()
+    m.get("known $id", "/api/lists/$id/suggestions")
+}
+
+/// Goes to a list, or to all of them when `id` is empty.
+pub fn Model.go_to_list(mut m: Model, id: str) {
+    m.open_list(id)
+    m.refresh_lists()
+    if m.who.is_empty() { m.get("who", "/api/me") }
+    if id.is_empty() { return }
+    m.load_known()
+    m.get("stores", "/api/stores")
+}
+
+priv fn Model.put_list_in_address(mut m: Model) {
+    let body = std.json.encode(Place { list: m.lists.id.clone() })
+    m.ask(Request { op: "url", method: "push", body })
+}
+
+priv fn take_view(mut m: Model, v: list.View) {
+    if m.lists.waiting > 0 || v.list.id != m.lists.id { return }
+    m.lists.view = v.clone()
+    m.lists.stage = .Open
+}
+
+/// What a fetch for Lists came back with.
+pub fn Model.lists_answered(mut m: Model, a: Answer) {
+    let good = a.status >= 200 && a.status < 300
+    let of_view = a.key != "lists" && a.key != "stores" && a.key != "who" && !a.key.starts_with("known")
+    if of_view && m.lists.waiting > 0 { m.lists.waiting -= 1 }
+    if a.status == 401 {
+        m.lists.stage = .SignedOut
+    } else if a.status == 403 {
+        m.lists.stage = .Refused
+        m.lists.trouble = a.body.clone()
+    } else if !good {
+        if !of_view && a.key != "lists" { return }
+        // Looking again on a timer: the next look will do.
+        if a.key == "view" && m.lists.stage == .Open && a.status != 404 { return }
+        m.lists.trouble = reason(a)
+        // Loading a list that isn't there, or nothing at all yet: show the lists instead.
+        if a.key == "view" && a.status == 404 { m.lists.id = ""; m.lists.stage = .Index; m.refresh_lists() }
+        else if m.lists.stage == .Loading { m.lists.stage = if m.lists.id.is_empty() { .Index } else { .Refused } }
+        else if a.key != "view" && of_view { m.lists.stale = true }
+    } else if a.key == "lists" {
+        m.lists.all = std.json.decode<Vec<list.Summary>>(a.body) ?? []
+        if m.lists.id.is_empty() { m.lists.stage = .Index }
+    } else if a.key == "who" {
+        m.who = if (try std.json.decode<lines.Me>(a.body)).ok() is .Some(x) { x.email.clone() } else { "" }
+    } else if a.key == "stores" {
+        m.lists.stores = std.json.decode<Vec<str>>(a.body) ?? []
+    } else if a.key == "known ${m.lists.id}" {
+        m.lists.known = std.json.decode<Vec<str>>(a.body) ?? []
+    } else if a.key == "done" {
+        if (try std.json.decode<list.Done>(a.body)).ok() is .Some(d) && d.view.list.id == m.lists.id {
+            take_view(mut m, d.view)
+            if d.count > 0 { m.lists.undo = .Some(Undo { what: "Put away ${d.count}.", path: "/api/trips/${d.tripId}/undo", body: "" }) }
+        }
+    } else if a.key == "unchecked" {
+        if (try std.json.decode<list.Unchecked>(a.body)).ok() is .Some(u) && u.view.list.id == m.lists.id {
+            take_view(mut m, u.view)
+            let body = std.json.encode(list.ItemIds { ids: u.ids.clone() })
+            m.lists.undo = .Some(Undo { what: "Unchecked ${u.ids.len()}.", path: "/api/lists/${m.lists.id}/check-all", body })
+        }
+    } else if of_view {
+        if (try std.json.decode<list.View>(a.body)).ok() is .Some(v) { take_view(mut m, v) }
+        else { m.lists.trouble = "The server's answer didn't make sense. Reload the page." }
+    }
+    if a.key == "add" && good { m.load_known() }
+    if m.lists.stale && m.lists.waiting == 0 {
+        m.lists.stale = false
+        m.refresh_lists()
+    }
+    m.lay_out_lists()
+}
+
+/// Adds everything in `pieces`. If it can't be sent, the page puts the words back to try again.
+priv fn Model.add_pieces(mut m: Model, all: Vec<str>) {
+    if all.is_empty() { return }
+    let out: Vec<list.Piece> = []
+    for text in all { out.push(list.Piece { id: m.lists.new_id(), text: text.clone() }) }
+    m.lists.typed = ""
+    m.lists.waiting += 1
+    m.lists.trouble = ""
+    let path = "/api/lists/${m.lists.id}/items"
+    m.ask(Request { op: "fetch", key: "add", method: "POST", path, body: std.json.encode(list.AddItems { pieces: out }), tries: 3, again: std.text.join(all, ", ") })
+}
+
+pub fn Model.typed_to_lists(mut m: Model, text: str) {
+    m.lists.typed = text.clone()
+    m.lay_out_lists()
+}
+
+pub fn Model.add_typed(mut m: Model, text: str) {
+    if m.lists.stage != .Open { return }
+    m.add_pieces(list.split(text))
+    m.lay_out_lists()
+}
+
+priv fn Model.show_form(mut m: Model, form: Form) {
+    let body = std.json.encode(form)
+    m.ask(Request { op: "form", body })
+}
+
+priv fn kind_names() -> Vec<str> {
+    let out: Vec<str> = []
+    for (_, name) in list.kinds() { out.push(name.clone()) }
+    out
+}
+
+priv fn kind_called(name: str) -> str {
+    for (id, n) in list.kinds() { if n == name { return id.clone() } }
+    "shopping"
+}
+
+priv fn kind_name(id: str) -> str {
+    for (k, n) in list.kinds() { if k == id { return n.clone() } }
+    "Shopping"
+}
+
+priv fn aisle_field(aisle: Option<u64>, store: str) -> Field {
+    Field { label: "Aisle at $store", value: if aisle is .Some(n) { "$n" } else { "" }, kind: "number" }
+}
+
+pub fn update_lists(mut m: Model, msg: ListMsg) {
+    match msg {
+        .SignIn => {
+            let back = if m.lists.id.is_empty() { "%2F" } else { "%2F%3Flist%3D${m.lists.id}" }
+            m.ask(Request { op: "leave", path: "/auth/signin?return=$back" })
+        },
+        .SignOut => m.ask(Request { op: "leave", path: "/auth/logout" }),
+        .Index => { m.go_to_list(""); m.put_list_in_address() },
+        .Pick(i) => {
+            if i >= m.lists.all.len() { return }
+            let id = m.lists.all[i].id.clone()
+            m.go_to_list(id)
+            m.put_list_in_address()
+        },
+        .NewList => m.show_form(Form {
+            id: "new", title: "New list", ok: "Make it",
+            fields: [Field { label: "Name" }, Field { label: "Kind", kind: "choice", value: "Shopping", choices: kind_names() }],
+        }),
+        .Options => {
+            let l = m.lists.view.list.clone()
+            m.show_form(Form {
+                id: "options", title: "This list", ok: "Save", extra: if l.archived { "Bring back" } else { "Archive" },
+                fields: [Field { label: "Name", value: l.name }, Field { label: "Kind", kind: "choice", value: kind_name(l.kind), choices: kind_names() }],
+            })
+        },
+        .Toggle { section, item } => toggle(mut m, section, item),
+        .Edit { section, item } => {
+            let r = m.lists.view.sections[section].rows[item].clone()
+            m.lists.editing = r.id.clone()
+            let fields: Vec<Field> = [Field { label: "Name", value: r.name }, Field { label: "Note", kind: "note", value: r.note }]
+            if list.is_store_like(m.lists.view.list.kind) {
+                fields.push(Field { label: "Section", kind: "choice", value: r.section, choices: list.sections() })
+                if m.lists.view.store is .Some(s) { fields.push(aisle_field(r.aisle, s)) }
+            }
+            m.show_form(Form { id: "item", title: "Edit", ok: "Save", extra: "Remove", fields })
+        },
+        .PickStore => {
+            let now = if m.lists.view.store is .Some(s) { s.clone() } else { "" }
+            m.show_form(Form {
+                id: "store", title: "Where are you shopping?", ok: "Go", fields: [Field { label: "Store", value: now, choices: m.lists.stores.clone() }],
+            })
+        },
+        .Done => {
+            let given = if m.lists.view.trip is .Some(t) { t.id.clone() } else { m.lists.new_id() }
+            m.lists.undo = .None
+            m.lists.asking = .None
+            let path = "/api/lists/${m.lists.id}/done"
+            m.change("done", "POST", path, std.json.encode(list.DoneShopping { tripId: .Some(given) }))
+        },
+        .UncheckAll => {
+            m.lists.undo = .None
+            let path = "/api/lists/${m.lists.id}/uncheck-all"
+            m.change("unchecked", "POST", path, "")
+        },
+        .Undo => {
+            let last = std.mem.replace(mut m.lists.undo, .None)
+            if last is .Some(u) { m.change("change", "POST", u.path, u.body) }
+        },
+        .SetAisle => {
+            if m.lists.asking is .Some((id, name)) && m.lists.view.store is .Some(s) {
+                m.lists.editing = id.clone()
+                let title = name.clone()
+                let field = aisle_field(.None, s)
+                m.show_form(Form { id: "aisle", title, ok: "Save", fields: [field] })
+            }
+        },
+        .SkipAisle => {
+            if m.lists.asking is .Some((id, _)) && m.lists.view.store is .Some(s) {
+                let path = "/api/items/$id/skip-aisle"
+                let body = std.json.encode(list.SkipAisle { store: s.clone() })
+                m.lists.asking = .None
+                m.change("change", "POST", path, body)
+            }
+        },
+        .Suggested(i) => {
+            let offers = m.lists.offers()
+            if i >= offers.len() { return }
+            m.ask(Request { op: "typed", body: "" })
+            m.add_pieces(offers[i].pieces)
+        },
+    }
+    m.lay_out_lists()
+}
+
+/// Checks an item off, or back on: at once here, then at the server.
+priv fn toggle(mut m: Model, section: u64, item: u64) {
+    if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }
+    let r = m.lists.view.sections[section].rows[item].clone()
+    m.lists.view.sections[section].rows[item].checked = !r.checked
+    if r.checked { m.lists.view.checked -= 1 } else { m.lists.view.checked += 1 }
+    m.lists.undo = .None
+    m.lists.asking = if !r.checked && r.askAisle { .Some((r.id.clone(), r.name.clone())) } else { .None }
+    m.change("change", "POST", "/api/items/${r.id}/${if r.checked { "uncheck" } else { "check" }}", "")
+}
+
+/// Does what a form asked for.
+pub fn Model.filled_in(mut m: Model, f: Filled) {
+    let value = f.values.get(0) ?? ""
+    let second = f.values.get(1) ?? ""
+    let at = "/api/lists/${m.lists.id}"
+    if f.id == "new" {
+        if value.trim().is_empty() { return }
+        let made = list.NewList { id: m.lists.new_id(), name: value, kind: kind_called(second) }
+        m.open_list(made.id)
+        m.put_list_in_address()
+        m.change("change", "POST", "/api/lists", std.json.encode(made))
+    } else if f.id == "options" {
+        if f.extra {
+            m.change("change", "POST", if m.lists.view.list.archived { "$at/unarchive" } else { "$at/archive" }, "")
+        } else {
+            let was = m.lists.view.list.clone()
+            if value.trim() != was.name { m.change("change", "PUT", at, std.json.encode(list.Rename { name: value })) }
+            if kind_called(second) != was.kind { m.change("change", "PUT", "$at/kind", std.json.encode(list.SetKind { kind: kind_called(second) })) }
+        }
+    } else if f.id == "store" {
+        if value.trim().is_empty() { return }
+        let trip = list.StartTrip { id: m.lists.new_id(), store: value }
+        m.change("change", "POST", "$at/trip", std.json.encode(trip))
+        m.get("stores", "/api/stores")
+    } else if f.id == "item" {
+        edit_form(mut m, f)
+    } else if f.id == "aisle" {
+        m.lists.asking = .None
+        set_aisle(mut m, value)
+    }
+    m.lay_out_lists()
+}
+
+priv fn edit_form(mut m: Model, f: Filled) {
+    let id = m.lists.editing.clone()
+    let was: Option<list.Row> = .None
+    for s in m.lists.view.sections { for r in s.rows { if r.id == id { was = .Some(r.clone()) } } }
+    let .Some(r) = was else { return }
+    if f.extra {
+        m.lists.asking = .None
+        m.lists.undo = .Some(Undo { what: "Removed ${r.name}.", path: "/api/items/$id/restore", body: "" })
+        m.change("change", "DELETE", "/api/items/$id", "")
+        return
+    }
+    let name = f.values.get(0) ?? r.name
+    let note = f.values.get(1) ?? r.note
+    let section = f.values.get(2) ?? r.section
+    let edit = list.ItemEdit {}
+    if name.trim() != r.name && !name.trim().is_empty() { edit.name = .Some(name) }
+    if note.trim() != r.note { edit.note = .Some(note) }
+    if section != r.section { edit.section = .Some(section) }
+    if edit.name is .Some(_) || edit.note is .Some(_) || edit.section is .Some(_) {
+        m.change("change", "PUT", "/api/items/$id", std.json.encode(edit))
+    }
+    let was_aisle = if r.aisle is .Some(n) { "$n" } else { "" }
+    if f.values.len() > 3 && f.values[3].trim() != was_aisle { set_aisle(mut m, f.values[3]) }
+}
+
+priv fn set_aisle(mut m: Model, typed: str) {
+    let .Some(store) = m.lists.view.store.clone() else { return }
+    let aisle: Option<u64> = (try std.num.parse_u64(typed.trim())).ok()
+    if aisle is .None && !typed.trim().is_empty() { m.lists.trouble = "An aisle is a number."; return }
+    let path = "/api/items/${m.lists.editing}/aisle"
+    m.change("change", "PUT", path, std.json.encode(list.SetAisle { store, aisle }))
+}
