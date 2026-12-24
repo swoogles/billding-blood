@@ -159,7 +159,8 @@ export const CAMERAS = ['Top', 'Balcony', 'Front row', 'Wings', 'My view', 'Dire
 // `source` gives, each frame: spots() as [x, y] or null for each person, picked(id), me() and label(i); playing() and
 // moment() ([formation, how far walked]) while it plays; time() for the ribbons. `tap(x, y, reach)` is a tap on the
 // floor in stage units, or on a dancer, who is given as their own spot.
-export function stage3d(holder, { stage, people, source, tap }) {
+// `keep` keeps each picture until the next, so it can be copied, as a recording does; `scale` fixes its pixels to a dot.
+export function stage3d(holder, { stage, people, source, tap, keep = false, scale = 0 }) {
   const canvas = document.createElement('canvas')
   canvas.className = 'stage3d'
   canvas.tabIndex = 0
@@ -168,7 +169,7 @@ export function stage3d(holder, { stage, people, source, tap }) {
   const tags = document.createElement('div')
   tags.className = 'stage3d-tags'
   holder.append(canvas, tags)
-  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false })
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: keep })
   if (!gl) { canvas.remove(); tags.remove(); return null }
   const { half_width: w, half_depth: d, wing } = stage
   const shown = programs(gl, COMMON, SHADERS)
@@ -311,10 +312,10 @@ export function stage3d(holder, { stage, people, source, tap }) {
     if (!alive) return
     frame = requestAnimationFrame(draw)
     if (!canvas.isConnected) { stop(); return }
-    if (document.hidden || !canvas.clientWidth) return
+    if ((document.hidden && !keep) || !canvas.clientWidth) return
     const seconds = Math.min(.1, (time - before) / 1000)
     before = time
-    const k = Math.min(devicePixelRatio, 2), cw = Math.round(canvas.clientWidth * k), ch = Math.round(canvas.clientHeight * k)
+    const k = scale || Math.min(devicePixelRatio, 2), cw = Math.round(canvas.clientWidth * k), ch = Math.round(canvas.clientHeight * k)
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch }
     // Wide enough across on a tall phone.
     view.focal = Math.min(Math.sqrt(cw * ch) * .95, cw * .95)

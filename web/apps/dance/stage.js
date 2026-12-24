@@ -1,6 +1,7 @@
 import { filmstrip } from '/filmstrip.js'
 import { trackpad } from '/trackpad.js'
 import { tell, soundNow } from '/page.js'
+import { keptFile } from '/files.js'
 import { stage3d, pathsThrough, CAMERAS } from '/stage3d.js'
 
 const pick = (action, data = {}) => tell(4, 'Pick:' + JSON.stringify({ action, ...data }))
@@ -324,6 +325,112 @@ export function stage({ body }, recover) {
         panel.note(err?.name === 'NotAllowedError' ? 'The camera is turned off for this app' : 'No camera here')
       })
     if (!navigator.mediaDevices) { box.close(); panel.note('No camera here') }
+  }
+  // A clip to send: the 3D stage from the director's chair, with the song, from the formation on screen to the end.
+  const recording = document.createElement('button')
+  recording.textContent = 'Record a clip'
+  recording.onclick = fromMore(() => recordClip())
+  items.append(recording)
+  let taping = null
+  async function recordClip() {
+    if (taping || !forms.length) return
+    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { panel.note("This device can't record a clip"); return }
+    if (playing) stopPlaying()
+    const W = 1280, H = 720, from = spans[index]?.arrive ?? 0, end = songEnd()
+    const holder = document.createElement('div')
+    holder.className = 'clip-stage'
+    holder.style.cssText = `position:fixed;left:-${W * 2}px;top:0;width:${W}px;height:${H}px`
+    document.body.append(holder)
+    let t = from
+    const scene = stage3d(holder, { stage: model.stage, people, keep: true, scale: 1, tap() {},
+      source: { spots: () => spotsAt(t), picked: () => false, me: () => me.value || null, label: n => people[n].id, playing: () => true, moment: () => momentAt(spans, t), time: () => t } })
+    if (!scene) { holder.remove(); panel.note("This device can't record a clip"); return }
+    scene.choose('Director')
+    // The song, when it's on the device or can be fetched; else the clip is silent.
+    const audio = new AudioContext(), out = audio.createMediaStreamDestination()
+    let song = null
+    try {
+      const kept = await keptFile(`music-${piece}`)
+      const blob = kept?.blob ?? (navigator.onLine ? await (await fetch(`/api/dance/music/${piece}/song`, { signal: AbortSignal.timeout(20_000) })).blob() : null)
+      if (blob?.size) song = await audio.decodeAudioData(await blob.arrayBuffer())
+    } catch (err) { console.error(JSON.stringify({ stage: 'clip-song', detail: String(err) })) }
+    // Each frame: the 3D picture, the dancers' numbers, the formation, and the time, onto one canvas that's recorded.
+    const paper = document.createElement('canvas')
+    paper.width = W
+    paper.height = H
+    const ctx = paper.getContext('2d')
+    const stream = paper.captureStream(30)
+    for (const track of out.stream.getAudioTracks()) stream.addTrack(track)
+    const type = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) ?? ''
+    const recorder = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 4_000_000 } : {})
+    const parts = []
+    recorder.ondataavailable = e => { if (e.data.size) parts.push(e.data) }
+    const bar = document.createElement('div')
+    bar.className = 'clip-bar'
+    bar.innerHTML = '<span><b>●</b> Recording <output>0:00</output></span><button type="button">Stop</button>'
+    panel.append(bar)
+    let frame = 0, began = 0
+    const source = song ? audio.createBufferSource() : null
+    if (source) { source.buffer = song; source.connect(out); source.connect(audio.destination) }
+    const finish = () => {
+      if (!taping) return
+      taping = null
+      cancelAnimationFrame(frame)
+      try { source?.stop() } catch {}
+      recorder.stop()
+    }
+    bar.querySelector('button').onclick = finish
+    recorder.onstop = () => {
+      scene.dispose()
+      holder.remove()
+      bar.remove()
+      audio.close()
+      const blob = new Blob(parts, { type: recorder.mimeType || 'video/webm' })
+      if (!blob.size) { panel.note("This device couldn't record the clip"); return }
+      const file = new File([blob], `${title} formations.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`, { type: blob.type })
+      if (navigator.canShare?.({ files: [file] })) navigator.share({ files: [file], title: `${title} formations` }).catch(() => save(file))
+      else save(file)
+      panel.note(song ? 'Clip made' : 'Clip made, without the song')
+    }
+    const save = file => {
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(file)
+      a.download = file.name
+      document.body.append(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
+    }
+    function paint() {
+      frame = requestAnimationFrame(paint)
+      t = from + (song ? audio.currentTime - began : (performance.now() - began) / 1000)
+      if (t >= end) { finish(); return }
+      ctx.drawImage(scene.canvas, 0, 0, W, H)
+      ctx.textAlign = 'center'
+      ctx.font = '700 18px system-ui, sans-serif'
+      for (const p of people) {
+        const at = scene.where(p.id)
+        if (!at) continue
+        ctx.fillStyle = 'rgba(0,0,0,.55)'
+        ctx.beginPath(); ctx.roundRect(at.x - 16, at.y - 62, 32, 24, 8); ctx.fill()
+        ctx.fillStyle = '#fff'
+        ctx.fillText(p.id, at.x, at.y - 44)
+      }
+      const [i, walking] = momentAt(spans, t)
+      ctx.textAlign = 'left'
+      ctx.fillStyle = '#fff'
+      ctx.font = '700 34px system-ui, sans-serif'
+      ctx.fillText(title, 36, 60)
+      ctx.font = '500 24px system-ui, sans-serif'
+      ctx.fillStyle = 'rgba(255,255,255,.8)'
+      ctx.fillText(`${songClock(t)} · ${walking ? `walking to ${nameOf(i + 1)}` : nameOf(i)}`, 36, 96)
+      bar.querySelector('output').textContent = songClock(t - from)
+    }
+    taping = { finish }
+    recorder.start(1000)
+    if (source) { await audio.resume(); began = audio.currentTime; source.start(0, Math.max(0, from)) }
+    else began = performance.now()
+    paint()
   }
   const naming = document.createElement('button')
   naming.textContent = 'Names…'
@@ -1113,7 +1220,7 @@ export function stage({ body }, recover) {
     }
   }
   // One closing after another has opened mustn't forget the new one.
-  panel.onclose = () => { scene?.dispose(); scene = null; stopPlaying(); disposePad(); sections.dispose(); parts.dispose(); panel.remove(); if (!document.querySelector('#formations')) pick('close') }
+  panel.onclose = () => { taping?.finish(); scene?.dispose(); scene = null; stopPlaying(); disposePad(); sections.dispose(); parts.dispose(); panel.remove(); if (!document.querySelector('#formations')) pick('close') }
   drawTimeline()
   try { if (localStorage.getItem('dance.3d') === '1') requestAnimationFrame(() => panel.open && threeD(true)) } catch {}
   const start = chapters.findIndex(c => index >= c.first && index < c.first + c.starts.length)

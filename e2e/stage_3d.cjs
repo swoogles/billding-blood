@@ -69,6 +69,22 @@ run(async person => {
   await shot(dancer, 'stage-3d-director')
   await dialog.getByRole('button', { name: 'Stop playing' }).click()
 
+  // A clip to send: recorded from the director's chair, saved as a video file.
+  await dancer.evaluate(() => { navigator.canShare = () => false })
+  await dialog.getByRole('button', { name: 'More…' }).click()
+  await dialog.getByRole('button', { name: 'Record a clip' }).click()
+  await dialog.locator('.clip-bar').waitFor()
+  await until('recording', async () => (await dialog.locator('.clip-bar output').innerText()) !== '0:00', 4000)
+  // Some test browsers can't encode video at all: they say so rather than hand over an empty file.
+  const downloaded = dancer.waitForEvent('download', { timeout: 8000 }).catch(() => null)
+  await dialog.locator('.clip-bar').getByRole('button', { name: 'Stop' }).click()
+  const file = await Promise.race([downloaded, until('or says it could not', async () => /couldn't record/.test(await dialog.locator('header small').innerText()), 8000).then(() => null)])
+  if (file) {
+    const size = require('fs').statSync(await file.path()).size
+    check('a video of it', /formations\.(webm|mp4)$/.test(file.suggestedFilename()) && size > 5000, `${file.suggestedFilename()} ${size}`)
+  } else check('said it could not', !!process.env.BROWSER)
+  await until('the bar goes', async () => !(await dialog.locator('.clip-bar').count()))
+
   // It stays 3D for next time, until switched back.
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   await tap(dancer, 'View formations')

@@ -206,8 +206,13 @@ page measures it from the kept song file when it has one.
   you?"): speaks "downstage left, 4 counts" (stage directions from the dancer's side) 1.6 s
   before each of your walks, "Hold. <formation>" when you stay, and clicks each count of the
   walk (higher on the last) with WebAudio.
-  Roadmap next: export a 3D clip with music; a video's line-up kept on the server (asks
-  first: shared DB).
+- [x] V24 Record a clip (More…): a hidden 1280×720 3D stage from the Director's chair, with the
+  song decoded from the device's kept copy (or fetched), composited with numbers, title and
+  song time onto a canvas, recorded with MediaRecorder (mp4 where supported, else webm) from
+  the formation on screen to the end or Stop; shared via the share sheet, else downloaded.
+  Playwright's WebKit encodes nothing: the app then says it couldn't, rather than save an
+  empty file. Not yet tried in real Safari.
+  Roadmap next: a video's line-up kept on the server (asks first: shared DB).
 
 Next ideas (not started): formation names/notes; copy a formation to another section;
 mirror is excluded (no generation tools); per-dancer counts view; music-screen mini stage;

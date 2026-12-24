@@ -231,3 +231,9 @@
 /* The mirror: the floor turned over left to right, its words turned back so they read. */
 #formations.mirrored main > svg { transform:scaleX(-1) }
 #formations.mirrored main > svg text { transform:scaleX(-1); transform-box:fill-box; transform-origin:center }
+
+/* While a clip records. */
+#formations .clip-bar { position:fixed; z-index:5; left:50%; transform:translateX(-50%); top:max(12px, env(safe-area-inset-top)); display:flex; align-items:center; gap:12px;
+  padding:6px 6px 6px 14px; border-radius:22px; background:#1b1626ee; color:#fff; font-weight:600; box-shadow:0 8px 24px #0005; animation:lift .3s ease-out }
+#formations .clip-bar b { color:#ff4d5e; animation:breathe 1.2s ease-in-out infinite }
+#formations .clip-bar button { min-height:36px; padding:0 14px; border-radius:18px; background:#fff; color:#1b1626 }
