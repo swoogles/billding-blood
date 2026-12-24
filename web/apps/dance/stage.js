@@ -1,6 +1,7 @@
 import { filmstrip } from '/filmstrip.js'
 import { trackpad } from '/trackpad.js'
 import { tell, soundNow } from '/page.js'
+import { stage3d, pathsThrough, CAMERAS } from '/stage3d.js'
 
 const pick = (action, data = {}) => tell(4, 'Pick:' + JSON.stringify({ action, ...data }))
 export function picks({ body }) { document.querySelector('#formations[open]')?.showPicks(JSON.parse(body).ids) }
@@ -382,6 +383,80 @@ export function stage({ body }, recover) {
     if (playing) stopPlaying()
     step(dx < 0 ? 1 : -1)
   })
+  // The stage in 3D, from any seat, or from where this person stands. It draws what the flat stage has.
+  const stageMain = find('main')
+  const turn = document.createElement('button')
+  turn.type = 'button'
+  turn.className = 'view-toggle'
+  turn.textContent = '3D'
+  turn.setAttribute('aria-label', 'Stage in 3D')
+  turn.setAttribute('aria-pressed', 'false')
+  const cams = document.createElement('div')
+  cams.className = 'cameras'
+  cams.hidden = true
+  cams.setAttribute('role', 'group')
+  cams.setAttribute('aria-label', 'Camera')
+  for (const name of CAMERAS) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.textContent = name
+    b.onclick = () => camera(name)
+    cams.append(b)
+  }
+  const ribbonBox = document.createElement('label')
+  ribbonBox.innerHTML = '<input type="checkbox" name="ribbons"> Ribbons'
+  cams.append(ribbonBox)
+  stageMain.append(turn, cams)
+  let scene = null, liveTime = 0, liveMoment = [0, 0], ribbonsStale = true
+  const spotOf = dot => dot.style.display === 'none' ? null : (dot.getAttribute('transform') ?? '').match(/-?[\d.]+(?:e-?\d+)?/g)?.map(Number) ?? null
+  // Where everyone is `t` seconds into the song, as the flat stage would draw them then.
+  const spotsAt = t => {
+    const [i, walking] = momentAt(spans, t), to = forms[i + 1]?.dancers
+    return people.map(p => forms[i]?.dancers[p.id] ? between(forms[i].dancers[p.id], to?.[p.id], walking) : null)
+  }
+  function threeD(on) {
+    if (on && !scene) {
+      const holder = document.createElement('div')
+      holder.className = 'stage3d-holder'
+      stageMain.append(holder)
+      scene = stage3d(holder, { stage: model.stage, people, tap: (x, y, reach) => { if (showing && !dragging) pick('tap', { x, y, index, reach }) },
+        source: { spots: () => dots.map(spotOf), picked: id => selected.has(id), me: () => me.value || null, label: n => dots[n].querySelector('text').textContent,
+          playing: () => !!playing, moment: () => liveMoment, time: () => liveTime } })
+      if (!scene) { holder.remove(); panel.note("3D isn't available on this device"); return }
+      scene.holder = holder
+      scene.onchange(markCamera)
+      let wanted = 'Balcony'
+      try { wanted = localStorage.getItem('dance.camera') || wanted } catch {}
+      camera(CAMERAS.includes(wanted) ? wanted : 'Balcony')
+      ribbons()
+    }
+    if (!on && scene) { scene.dispose(); scene.holder.remove(); scene = null }
+    panel.classList.toggle('in-3d', on)
+    turn.setAttribute('aria-pressed', String(on))
+    turn.textContent = on ? '2D' : '3D'
+    turn.setAttribute('aria-label', on ? 'Flat stage' : 'Stage in 3D')
+    cams.hidden = !on
+    try { localStorage.setItem('dance.3d', on ? '1' : '0') } catch {}
+  }
+  function camera(name) {
+    if (!scene) return
+    if (name === 'My view' && !me.value) { more.showModal(); me.focus(); panel.note('Choose which one you are first'); return }
+    scene.choose(name)
+    markCamera(name)
+    try { localStorage.setItem('dance.camera', name) } catch {}
+  }
+  function markCamera(name) { for (const b of cams.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.textContent === name)) }
+  function ribbons() {
+    const on = ribbonBox.firstChild.checked
+    scene?.showRibbons(on)
+    if (!scene || !on || !ribbonsStale || !forms.length) return
+    const end = songEnd()
+    scene.ribbons(pathsThrough(people, end, spotsAt, Math.max(.1, end / 600)), end)
+    ribbonsStale = false
+  }
+  ribbonBox.firstChild.onchange = ribbons
+  turn.onclick = () => threeD(!scene)
+  panel.view3d = () => scene
   map.onclick = e => {
     if (swiped) { swiped = false; return }
     if (!showing || dragging) return
@@ -664,6 +739,8 @@ export function stage({ body }, recover) {
       return [x, y]
     })
     drawTails(now)
+    liveTime = t
+    liveMoment = [i, walking]
     find('nav small').textContent = `${songClock(t)}${walking ? ` · walking to ${nameOf(i + 1)}` : ''}`
     placeHead(t)
   }
@@ -774,7 +851,7 @@ export function stage({ body }, recover) {
   })))
   refreshSections()
   // Where each dot is drawn now, to glide from.
-  const drawn = () => dots.map(d => (d.getAttribute('transform') ?? '').match(/[-\d.e]+/g)?.map(Number))
+  const drawn = () => dots.map(d => (d.getAttribute('transform') ?? '').match(/-?[\d.]+(?:e-?\d+)?/g)?.map(Number))
   function show(c, j, glide = false) {
     const current = chapters[c]
     if (!current) return
@@ -796,6 +873,7 @@ export function stage({ body }, recover) {
       (walk && index ? ` · Walk ${walk} counts` : '') : 'No formation yet'
     for (const dot of dots) dot.style.display = starts.length ? '' : 'none'
     showing = starts.length ? forms[index] : null
+    if (!playing) { liveTime = spans[index]?.arrive ?? current.at; liveMoment = [index, 0] }
     placeHead(starts.length ? spans[index]?.arrive ?? current.at : current.at)
     pad.hidden = !model.editing || !showing || !!playing
     updateTag()
@@ -818,6 +896,8 @@ export function stage({ body }, recover) {
     panel.classList.toggle('one-letter', starts.length <= 1)
   }
   panel.committed = (i, sheet, history, movement, timing, close) => {
+    ribbonsStale = true
+    setTimeout(() => ribbons())
     if (close) passes = close
     if (timing) { spans = timing; drawTimeline() }
     model.undo = !!history.past.length
@@ -901,8 +981,9 @@ export function stage({ body }, recover) {
     }
   }
   // One closing after another has opened mustn't forget the new one.
-  panel.onclose = () => { stopPlaying(); disposePad(); sections.dispose(); parts.dispose(); panel.remove(); if (!document.querySelector('#formations')) pick('close') }
+  panel.onclose = () => { scene?.dispose(); scene = null; stopPlaying(); disposePad(); sections.dispose(); parts.dispose(); panel.remove(); if (!document.querySelector('#formations')) pick('close') }
   drawTimeline()
+  try { if (localStorage.getItem('dance.3d') === '1') requestAnimationFrame(() => panel.open && threeD(true)) } catch {}
   const start = chapters.findIndex(c => index >= c.first && index < c.first + c.starts.length)
   show(start, index - chapters[start].first)
   if (model.conflict || model.pending) panel.sync(model)

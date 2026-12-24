@@ -1,6 +1,7 @@
 // Draws the highway at dusk with WebGL2. Where each car is comes from one small list a step; the graphics chip looks up
 // the road and works out the rest, so nothing here is done car by car.
 import { STRETCH, ground, spot } from '/road.js'
+import { programs as compile, buffer as fill, layout as arrange, box, seeing } from '/view3d.js'
 
 const WIDE = 2048 // of the texture that has the road's points
 const LAMPS = 8 // pieces of road from one street lamp to the next
@@ -357,15 +358,6 @@ const GLOW = `in vec4 tint; out vec4 c; uniform float mirror;
     if (mirror > .5) { vec2 q = (gl_PointCoord-.5)*2.; q.x *= 4.; if (q.y < 0.) q.y *= 3.5; float f = max(0.,1.-length(q)); c = vec4(tint.rgb*f*f*1.5,1.); return; }
     float r = length(gl_PointCoord-.5)*2., f = max(0.,1.-r); c = vec4(mix(tint.rgb,vec3(dot(tint.rgb,vec3(.5))),smoothstep(.72,1.,f)*.5)*(f*f*f*.75+smoothstep(.70,.92,f)*.9),1.); }`
 
-// A box whose top may be smaller than its bottom, for every part of a car.
-function box(out, kind, look, [x0, x1, y0, y1, z0], [X0, X1, Y0, Y1, z1]) {
-  const a = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [X0, Y0, z1], [X1, Y0, z1], [X1, Y1, z1], [X0, Y1, z1]]
-  for (const f of [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]]) {
-    const [p, q, , s] = f.map(i => a[i]), u = q.map((v, i) => v - p[i]), w = s.map((v, i) => v - p[i])
-    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1
-    for (const i of [0, 1, 2, 0, 2, 3]) out.push(...a[f[i]], look, ...n.map(v => v / l), kind)
-  }
-}
 const same = (w, y0, y1, z0, z1, k = 1) => [[-w, w, y0, y1, z0], [-w * k, w * k, y0, y1, z1]]
 function wheels(out, kind, w, r, ...ys) {
   for (const y of ys) for (const s of [-1, 1]) for (const [k, b, t] of [[1, .28, .72], [.62, 0, 1]]) {
@@ -432,39 +424,10 @@ function pillars(road) {
 export function scene(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' })
   if (!gl) return null
-  const programs = {}
-  for (const [name, [vertex, fragment]] of Object.entries(SHADERS)) {
-    const program = gl.createProgram()
-    for (const [type, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment === 'GLOW' ? GLOW : fragment]]) {
-      const s = gl.createShader(type)
-      gl.shaderSource(s, COMMON + text)
-      gl.compileShader(s)
-      gl.attachShader(program, s)
-      program[type] = s
-    }
-    gl.linkProgram(program)
-    programs[name] = { program, at: {} }
-  }
-  // Asked for only now, so the browser can work on all of them at once.
-  for (const [name, { program, at }] of Object.entries(programs)) {
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(`${name}: ${gl.getShaderInfoLog(program[gl.VERTEX_SHADER]) || gl.getShaderInfoLog(program[gl.FRAGMENT_SHADER]) || gl.getProgramInfoLog(program)}`)
-    for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) { const { name: u } = gl.getActiveUniform(program, i); at[u] = gl.getUniformLocation(program, u) }
-  }
+  const programs = compile(gl, COMMON, Object.fromEntries(Object.entries(SHADERS).map(([name, [vertex, fragment]]) => [name, [vertex, fragment === 'GLOW' ? GLOW : fragment]])))
 
-  const buffer = data => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); if (data) gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b }
-  // `parts` are [place, buffer, numbers, bytes to the next, bytes in, one for each of these].
-  const layout = parts => {
-    const v = gl.createVertexArray()
-    gl.bindVertexArray(v)
-    for (const [i, b, size, stride, from, every] of parts) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, b)
-      gl.enableVertexAttribArray(i)
-      gl.vertexAttribPointer(i, size, gl.FLOAT, false, stride, from)
-      gl.vertexAttribDivisor(i, every)
-    }
-    gl.bindVertexArray(null)
-    return v
-  }
+  const buffer = data => fill(gl, data)
+  const layout = parts => arrange(gl, parts)
   const shape = vehicles(), body = buffer(shape), list = buffer(), one = buffer(), spans = buffer(), props = buffer(), posts = buffer()
   const each = b => [[1, b, 4, 32, 0, 1], [2, b, 4, 32, 16, 1]]
   const cube = []
@@ -547,8 +510,7 @@ export function scene(canvas) {
     draw(frame, view, part, now, picked) {
       const { width, height } = canvas, { eye, ahead, side, up, focal } = view
       const near = Math.min(20, Math.max(.25, (eye[2] - ground(eye[0], eye[1])) * .08)), end = 60000
-      const a = 2 * focal / width, b = 2 * focal / height, c = (end + near) / (end - near), d = -2 * end * near / (end - near)
-      const seen = new Float32Array([0, 1, 2].flatMap(i => [side[i] * a, up[i] * b + ahead[i] * view.lift, ahead[i] * c, ahead[i]]).concat([0, 0, d, 0]))
+      const seen = seeing(view, width, height, near, end)
       const use = name => {
         const { program, at } = programs[name]
         gl.useProgram(program)

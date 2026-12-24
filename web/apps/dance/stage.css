@@ -173,3 +173,25 @@
   #formations *, #formations *::before { animation:none !important; transition:none !important }
 }
 :root[data-motion=Minimal] #formations *, :root[data-motion=Minimal] #formations *::before { animation:none !important; transition:none !important }
+
+/* The stage in 3D: a canvas over the flat one, the camera's seats along its foot, and a switch in its corner. */
+#formations main { position:relative }
+#formations.in-3d main > svg { visibility:hidden }
+#formations .stage3d-holder { position:absolute; inset:0; border-radius:14px; overflow:hidden; background:#08060d; animation:fade-in .35s ease-out }
+#formations .stage3d, #film .stage3d { display:block; width:100%; height:100%; touch-action:none; cursor:grab; outline:none }
+.stage3d-tags { position:absolute; inset:0; pointer-events:none; overflow:hidden }
+.stage3d-tags span { position:absolute; left:0; top:0; padding:1px 6px; border-radius:8px; font:700 11px system-ui; color:#fff;
+  background:color-mix(in srgb, var(--group) 70%, #000); white-space:nowrap; will-change:transform }
+.stage3d-tags span.picked { background:var(--violet); box-shadow:0 0 0 2px #fff4 }
+.stage3d-tags span.me { background:#e0a92e; color:#221 }
+#formations .view-toggle, #film .view-toggle { position:absolute; z-index:2; top:6px; right:6px; min-height:36px; height:36px; padding:0 12px; border-radius:18px;
+  font-weight:700; background:color-mix(in srgb, var(--card) 85%, transparent); backdrop-filter:blur(6px) }
+#formations.in-3d .view-toggle, #film .in-3d .view-toggle { background:#fff2; color:#fff; border-color:#fff4 }
+#formations .cameras:not([hidden]), #film .cameras:not([hidden]) { position:absolute; z-index:2; left:6px; right:6px; bottom:6px; display:flex; gap:6px; overflow-x:auto;
+  scrollbar-width:none; animation:lift .3s ease-out }
+#formations .cameras button, #film .cameras button { flex:none; min-height:32px; height:32px; padding:0 11px; border-radius:16px; font-size:13px; color:#fff;
+  background:#ffffff1f; border:1px solid #ffffff33; backdrop-filter:blur(6px) }
+#formations .cameras [aria-pressed=true], #film .cameras [aria-pressed=true] { background:#fff; color:#1b1626 }
+#formations .cameras label:not([hidden]), #film .cameras label { flex:none; display:flex; align-items:center; gap:6px; min-height:32px; padding:0 10px;
+  border-radius:16px; color:#fff; font-size:13px; background:#ffffff1f; border:1px solid #ffffff33 }
+#formations .cameras input, #film .cameras input { width:16px; height:16px }

@@ -6,6 +6,7 @@ import { kept } from '/outbox.js'
 import { device, copy } from '/report.js'
 import { highway, spot, ground, across, LANES, RAISED, STRETCH } from '/road.js'
 import { scene } from '/scene.js'
+import { aim, seen as onScreen } from '/view3d.js'
 import { noise } from '/noise.js'
 
 const RELEASE = 'APP-RELEASE' // the commit, from tools/site.mjs
@@ -196,8 +197,7 @@ function look(seconds) {
     eye = [now.x + Math.sin(yaw) * c * now.far, now.y - Math.cos(yaw) * c * now.far, now.z + Math.sin(pitch) * now.far]
   }
   eye[2] = Math.max(eye[2], ground(eye[0], eye[1]) + RAISED + .7)
-  const c = Math.cos(pitch), s = Math.sin(pitch), a = [-Math.sin(yaw), Math.cos(yaw)]
-  Object.assign(view, { eye, away: car ? 0 : now.far, ahead: [a[0] * c, a[1] * c, -s], side: [a[1], -a[0], 0], up: [a[0] * s, a[1] * s, c] })
+  Object.assign(view, aim(eye, yaw, pitch), { away: car ? 0 : now.far })
 }
 
 // Where number `i` of the frame is now, as the graphics chip has it.
@@ -208,8 +208,8 @@ function place(i) {
 }
 // Where something is on the screen, in the page's own dots, and how far away.
 function seen(p) {
-  const d = p.map((v, i) => v - view.eye[i]), dot = q => d[0] * q[0] + d[1] * q[1] + d[2] * q[2], deep = dot(view.ahead), k = view.focal / canvas.width * canvas.clientWidth / deep
-  return deep > .5 ? { x: canvas.clientWidth / 2 + dot(view.side) * k, y: canvas.clientHeight / 2 * (1 - view.lift) - dot(view.up) * k, deep } : null
+  const at = onScreen(view, p, canvas)
+  return at && at.deep > .5 ? at : null
 }
 function carAt(x, y, wanted = () => true) {
   let best = null, least = 34

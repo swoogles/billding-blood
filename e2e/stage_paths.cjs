@@ -23,6 +23,7 @@ run(async person => {
   const warning = dialog.locator('.close-passes')
   check('nothing close where they start', await warning.isHidden())
   await dancer.keyboard.press('ArrowRight')
+  check('they walk there rather than jump', await dialog.locator('[data-dancer="1"] .body').evaluate(el => el.getAnimations().length) > 0)
   await until('the crossing is said', async () => /A1 \(#1\) and A2 \(#2\) pass 0\.2 apart/.test(await warning.innerText()))
   check('and marked where it happens', await dialog.locator('.warned circle').count() === 1)
 

@@ -1,7 +1,7 @@
 // Every app in a browser, after ./build.sh and ./local-db.sh: several at once, each with a server and a copy of the database
 // of its own. `node e2e/all.cjs dance lists` runs just those. Says what failed, then how long each took.
 const { spawn, execFileSync } = require('child_process'), path = require('path')
-const SUITES = ['release', 'trouble', 'feasts', 'home', 'help', 'santa_organize', 'lists', 'sayings', 'trmnl', 'santa', 'dance_music', 'dance', 'dance_film', 'dance_film_song', 'discuss', 'openspaces', 'display', 'at_once', 'stage', 'stage_play', 'stage_paths', 'stage_names', 'stage_start', 'install', 'lines', 'bus', 'traffic', 'highway', 'physics', 'highlights', 'school']
+const SUITES = ['release', 'trouble', 'feasts', 'home', 'help', 'santa_organize', 'lists', 'sayings', 'trmnl', 'santa', 'dance_music', 'dance', 'dance_film', 'dance_film_song', 'discuss', 'openspaces', 'display', 'at_once', 'stage', 'stage_play', 'stage_paths', 'stage_names', 'stage_start', 'stage_3d', 'install', 'lines', 'bus', 'traffic', 'highway', 'physics', 'highlights', 'school']
 const from = process.env.DB ?? 'billding_blood', many = Number(process.env.JOBS ?? 5)
 const basePort = Number(process.env.E2E_PORT ?? 8101)
 const asked = process.argv.slice(2), todo = (asked.length ? asked : SUITES).map((name, i) => ({ name, port: basePort + i }))

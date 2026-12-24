@@ -175,6 +175,18 @@ page measures it from the kept song file when it has one.
   a soft shadow, comet tails while playing, a ripple from everyone as each formation lands.
   Note: e2e screenshots lag one build (the service worker serves the old assets first).
 
+- [x] V20 Real 3D stage (own WebGL2, no Three.js). `web/view3d.js` is shared with the traffic
+  simulator (its camera `aim/orbit`, `seeing` matrix, `seen` projection, `programs`,
+  `buffer`, `layout`, `box`; plus `lathe`, `ease`); traffic now imports it.
+  `web/apps/dance/stage3d.js`: lit floor with boards, wings, glowing front lip, coloured
+  light pools, a cyclorama, a follow light on the picked; lathe figures in group colours;
+  shadows, breathing pick rings, gold "me" rings; HTML number tags. Cameras: Top, Balcony,
+  Front row, Wings, My view (over your own shoulder, drag to turn), Director (overhead as a
+  formation lands, low and to one side on each walk), and Free (drag/pinch/wheel). Ribbons:
+  everyone's path through the song rising with time, with a bead at now. Taps pick dancers
+  or send the floor point as the flat stage's `tap`, so trackpad editing works in 3D. The
+  device remembers 3D and the seat. Fixed: the glide never ran (number regex matched "e").
+
 Next ideas (not started): formation names/notes; copy a formation to another section;
 mirror is excluded (no generation tools); per-dancer counts view; music-screen mini stage;
 keyboard shortcuts for play (Space) and scrub;.
