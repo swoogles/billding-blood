@@ -182,10 +182,11 @@ priv fn cook_beside(m: Model, r: feasts.Recipe) -> Vec<kit.Row<Msg>> {
 priv const COOK_EDGE: f32 = 14.0
 
 priv fn cook_list(p: kit.Page, title: str, items: Vec<cookbook.Ingredient>, size: f32, room: f32, soft: bool) -> Vec<kit.Part> {
-    let heading = p.sized(if title.is_empty() { "." } else { title.clone() }, 16.0, room, true, true)
+    let heading = p.label(title, 18.0, room)
     // With no title, its items still line up with the ones beside them.
     let out: Vec<kit.Part> = [if title.is_empty() { .Space(heading.height()) } else { heading }]
-    for i in items { out.push(p.sized(i.text(), size, room, !soft, soft)) }
+    let column = p.amount_column([i.measure() for i in items], size)
+    for i in items { out.push(p.measured_part(i.measure(), i.what(), size, room, column, soft)) }
     out
 }
 

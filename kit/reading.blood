@@ -8,6 +8,10 @@ pub enum Part {
     Words { lines: Vec<str>, size: f32, bold: bool, soft: bool },
     /// Code, in its colors. Make it with [[Page.code]]. `cell` is how wide a letter is.
     Code { lines: Vec<Vec<txt.Bit>>, size: f32, cell: f32 },
+    /// The name of what follows, in the app's own color. Make it with [[Page.label]].
+    Label { text: str, size: f32 },
+    /// How much in a `column` that wide, then what, as in a section: see [[Page.measured_part]].
+    Measured { amount: str, column: f32, lines: Vec<str>, size: f32, soft: bool },
 }
 
 /// The gap between two columns.
@@ -22,11 +26,13 @@ pub fn Part.height(p: Part) -> f32 {
         .Space(h) => h,
         .Words { lines, size, .. } => lines.len().to_f32() * words_line(size) + 8.0,
         .Code { lines, size, .. } => lines.len().to_f32() * code_line(size) + 2.0 * CODE_PAD,
+        .Label { size, .. } => words_line(size) + 8.0,
+        .Measured { lines, size, .. } => lines.len().to_f32() * words_line(size) + 8.0,
     }
 }
 
 /// How large its letters are.
-pub fn Part.size(p: Part) -> f32 { match p { .Words { size, .. } => size, .Code { size, .. } => size, .Space(_) => 0.0 } }
+pub fn Part.size(p: Part) -> f32 { match p { .Words { size, .. } | .Code { size, .. } | .Label { size, .. } | .Measured { size, .. } => size, .Space(_) => 0.0 } }
 
 /// How tall these are, one under another.
 pub fn parts_height(parts: Vec<Part>) -> f32 {
@@ -39,6 +45,24 @@ pub fn parts_height(parts: Vec<Part>) -> f32 {
 pub fn Page.sized(p: Page, text: str, size: f32, room: f32, bold: bool = false, soft: bool = false) -> Part {
     .Words { lines: p.widths.as_written(text, size, room, bold), size, bold, soft }
 }
+
+/// The name of what follows.
+pub fn Page.label(p: Page, text: str, size: f32, room: f32) -> Part { .Label { text: p.widths.fitted(text, size, true, room), size } }
+
+/// How wide a column must be for the widest of `amounts` at `size`.
+pub fn Page.amount_column(p: Page, amounts: Vec<str>, size: f32) -> f32 {
+    let widest: f32 = 0.0
+    for a in amounts { widest = std.num.max(widest, std.f32.ceil(p.widths.of(a, size, true))) }
+    widest
+}
+
+/// `amount` in a `column` that wide, then `what` in the rest of `room`.
+pub fn Page.measured_part(p: Page, amount: str, what: str, size: f32, room: f32, column: f32, soft: bool = false) -> Part {
+    let rest = room - (if column > 0.0 { column + AMOUNT_GAP } else { 0.0 })
+    .Measured { amount: amount.clone(), column, lines: p.widths.wrapped(what, size, rest), size, soft }
+}
+
+priv const AMOUNT_GAP: f32 = 10.0
 
 /// Code as large as its lines, `room` and `high` allow, from `least` to `most`. Lines too long even for `least` carry on below.
 pub fn Page.code(p: Page, code: str, room: f32, high: f32, least: f32, most: f32) -> Part {
@@ -69,8 +93,20 @@ priv fn draw_part<Msg>(mut v: ui.View<Msg>, look: Looks, part: Part, room: f32) 
     match part {
         .Space(_) => {},
         .Words { lines, size, bold, soft } => {
-            let style = v.style(text_style(size, if bold { ui.FACE_BOLD } else { ui.FACE_REGULAR }, if soft { SOFT } else { INK }))
+            let style = v.style(text_style(size, if bold { ui.FACE_BOLD } else { ui.FACE_REGULAR }, if soft { SOFT } else { look.ink }))
             for i in 0..lines.len() { v.text_box("$i", lines[i], px(room), px(words_line(size)), style) }
+        },
+        .Label { text, size } => v.text_box("label", text, px(room), px(words_line(size)), v.style(text_style(size, ui.FACE_BOLD, look.accent))),
+        .Measured { amount, column, lines, size, soft } => {
+            let line = words_line(size)
+            let words = v.style(text_style(size, ui.FACE_REGULAR, if soft { SOFT } else { look.ink }))
+            let much = v.style(ui.Style { font: ui.Font.aligned(size, ui.FACE_BOLD, .Right), color: .Some(color(if soft { SOFT } else { look.ink })), skip_text_measure: true })
+            v.row("measured", ui.Box { w: px(room), h: .Fill, gap: if column > 0.0 { AMOUNT_GAP } else { 0.0 } }) { mut v =>
+                if column > 0.0 { v.text_box("amount", amount, px(column), px(line), much) }
+                v.col("what", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    for i in 0..lines.len() { v.text_box("$i", lines[i], .Fill, px(line), words) }
+                }
+            }
         },
         .Code { lines, size, cell } => {
             let tall = code_line(size)
@@ -96,5 +132,7 @@ pub fn Part.add_to(p: Part, mut out: Vec<Words>) {
         .Space(_) => {},
         .Words { lines, bold, .. } => add_words(mut out, if bold { "heading" } else { "text" }, std.text.join(lines, " ")),
         .Code { lines, .. } => for l in lines { add_words(mut out, "text", txt.line_of(l)) },
+        .Label { text, .. } => add_words(mut out, "heading", text),
+        .Measured { amount, lines, .. } => add_words(mut out, "text", txt.squished("$amount ${std.text.join(lines, " ")}")),
     }
 }

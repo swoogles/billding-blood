@@ -178,6 +178,9 @@ pub struct Looks {
     pub chip_words: Vec<ui.StyleId>,
     /// A title that may take several lines.
     pub display: ui.StyleId,
+    /// The colors of words, and of the app.
+    pub ink: u32,
+    pub accent: u32,
 }
 
 /// An app's own paper and accent: the color it's known by, on its primary buttons, step numbers and
@@ -232,15 +235,15 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str, tone: str = "") -> Looks {
         trouble: v.style(text_style(LABEL_SIZE, ui.FACE_REGULAR, RED)),
         small: v.style(text_style(SMALL_SIZE, ui.FACE_REGULAR, SOFT)),
         count: v.style(centered_style(SMALL_SIZE, SOFT)),
-        row: v.style(button_style(CARD, edge, ink, .Left)),
-        chosen_row: v.style(button_style(highlight, chosen_ink, chosen_ink, .Left)),
-        jump: v.style(ui.Style { font: ui.Font.aligned(BIG_SIZE, ui.FACE_SEMIBOLD, .Left), ..button_style(CARD, edge, ink, .Left) }),
-        jump_on: v.style(ui.Style { font: ui.Font.aligned(BIG_SIZE, ui.FACE_SEMIBOLD, .Left), ..button_style(highlight, chosen_ink, chosen_ink, .Left) }),
-        plain: v.style(button_style(CARD, edge, ink, .Center)),
-        chosen: v.style(button_style(highlight, chosen_ink, chosen_ink, .Center)),
-        primary: v.style(button_style(accent, accent, CARD, .Center)),
-        big_primary: v.style(ui.Style { font: ui.Font.aligned(BIG_SIZE, ui.FACE_SEMIBOLD, .Center), ..button_style(accent, accent, CARD, .Center) }),
-        danger: v.style(button_style(CARD, RED, RED, .Center)),
+        row: v.style(bold_if(pop, button_style(CARD, edge, ink, .Left))),
+        chosen_row: v.style(bold_if(pop, button_style(highlight, chosen_ink, chosen_ink, .Left))),
+        jump: v.style(bold_if(pop, ui.Style { font: ui.Font.aligned(BIG_SIZE, ui.FACE_SEMIBOLD, .Left), ..button_style(CARD, edge, ink, .Left) })),
+        jump_on: v.style(bold_if(pop, ui.Style { font: ui.Font.aligned(BIG_SIZE, ui.FACE_SEMIBOLD, .Left), ..button_style(highlight, chosen_ink, chosen_ink, .Left) })),
+        plain: v.style(bold_if(pop, button_style(CARD, edge, ink, .Center))),
+        chosen: v.style(bold_if(pop, button_style(highlight, chosen_ink, chosen_ink, .Center))),
+        primary: v.style(bold_if(pop, button_style(accent, accent, CARD, .Center))),
+        big_primary: v.style(bold_if(pop, ui.Style { font: ui.Font.aligned(BIG_SIZE, ui.FACE_SEMIBOLD, .Center), ..button_style(accent, accent, CARD, .Center) })),
+        danger: v.style(bold_if(pop, button_style(CARD, RED, RED, .Center))),
         quiet: v.style(ui.Style {
             font: ui.Font.aligned(LABEL_SIZE, ui.FACE_REGULAR, .Center), color: .Some(color(SOFT)),
             bg: .Some(color(paper)), hover_bg: .Some(color(highlight)), radius: 8.0,
@@ -248,15 +251,15 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str, tone: str = "") -> Looks {
         card: v.style(ui.Style { bg: .Some(color(CARD)), border: .Some(color(edge)), border_w: 1.0, radius: 12.0, pad: ui.Insets.xy(12.0, 12.0) }),
         code: v.style(ui.Style { bg: .Some(color(CODE_PAPER)), radius: 14.0, pad: ui.Insets.xy(14.0, 14.0) }),
         line: v.style(ui.Style { bg: .Some(color(edge)) }),
-        cell: v.style(ui.Style { pad: ui.Insets.xy(12.0, 10.0), ..button_style(CARD, edge, ink, .Left) }),
-        chosen_cell: v.style(ui.Style { pad: ui.Insets.xy(12.0, 10.0), ..button_style(highlight, chosen_ink, chosen_ink, .Left) }),
+        cell: v.style(bold_if(pop, ui.Style { pad: ui.Insets.xy(12.0, 10.0), ..button_style(CARD, edge, ink, .Left) })),
+        chosen_cell: v.style(bold_if(pop, ui.Style { pad: ui.Insets.xy(12.0, 10.0), ..button_style(highlight, chosen_ink, chosen_ink, .Left) })),
         open_cell: v.style(button_style(paper, edge, SOFT, .Left)),
         words: v.style(ui.Style { border_w: 0.0, radius: 0.0, pad: ui.Insets.xy(0.0, 0.0), ..button_style(CARD, CARD, ink, .Left) }),
         chosen_words: v.style(ui.Style { border_w: 0.0, radius: 0.0, pad: ui.Insets.xy(0.0, 0.0), ..button_style(highlight, highlight, chosen_ink, .Left) }),
         band: v.style(ui.Style { bg: .Some(color(highlight)), radius: 10.0, pad: ui.Insets.xy(12.0, 0.0) }),
         frame: [v.style(ui.Style { bg: .Some(color(edge)), radii: .Some(corners(top, bottom, SECTION_RADIUS)) }) for (top, bottom) in PIECES],
         inside: [v.style(ui.Style { bg: .Some(color(CARD)), radii: .Some(corners(top, bottom, SECTION_RADIUS - edge_w)) }) for (top, bottom) in PIECES],
-        shadow: v.style(ui.Style { bg: .Some(color(edge)), radius: 2.0 }),
+        shadow: v.style(ui.Style { bg: .Some(color(edge)) }),
         divider: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(edge, if pop { 0.18 } else { 0.6 })) }),
         edge_w,
         shadowed: pop,
@@ -269,7 +272,14 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str, tone: str = "") -> Looks {
         chips: [v.style(ui.Style { bg: .Some(color(rgb)), border: .Some(color(edge)), border_w: if pop { 2.0 } else { 0.0 }, corners: .Capsule }) for rgb in chip_tones(pop, accent)],
         chip_words: [v.style(centered_bold(SMALL_SIZE, if i == 0 { CARD } else { ink })) for i in 0..chip_tones(pop, accent).len()],
         display: v.style(text_style(DISPLAY_SIZE, if pop { ui.FACE_BOLD } else { ui.FACE_SEMIBOLD }, ink)),
+        ink,
+        accent,
     }
+}
+
+/// Bold buttons stand up off the page: a thick edge, and a hard shadow under it.
+priv fn bold_if(pop: bool, style: ui.Style) -> ui.Style {
+    if pop { ui.Style { border_w: 2.0, shadow_dy: 3.0, shadow_blur: 0.6, shadow_alpha: 0.9, radius: 12.0, ..style } } else { style }
 }
 
 /// How much two colors stand apart, from 1 to 21, as WCAG measures it: 4.5 is enough for text.

@@ -1,5 +1,5 @@
 // Family Feasts in a browser: finding a recipe, putting it on Groceries, cooking from it with no signal, and writing one.
-const { run, up, down, sql, nap, check, until, tree, tap, status, shot, ready, serverErrors, PORT, LONG } = require('./harness.cjs')
+const { run, up, down, sql, nap, check, until, tree, tap, reach, status, shot, ready, serverErrors, PORT, LONG } = require('./harness.cjs')
 const http = require('http'), crypto = require('crypto')
 
 const n = String(Date.now()).slice(-6), id = 'soup' + n, SOUP = `Leek soup ${n}`
@@ -9,6 +9,8 @@ const onList = () => sql(`SELECT string_agg(i.name || ' ' || coalesce(p.amount::
 
 run(async person => {
   sql(`INSERT INTO list.lists (id, name, kind) VALUES ('groceries', 'Groceries', 'groceries') ON CONFLICT DO NOTHING`)
+  // What runs before ours left behind, when they ran on the database this copies, would push ours off the screen.
+  sql(`DELETE FROM list.parts WHERE recipe_id ~ '^(soup|curry)[0-9]{6}$'; DELETE FROM list.items WHERE name ~ '[0-9]{6}$'; DELETE FROM feasts.recipes WHERE id ~ '^(soup|curry)[0-9]{6}$'`)
   // As the Scala app writes them: what's missing is left out.
   sql(`INSERT INTO feasts.recipes (id, title, servings, ingredients, steps, notes, source_url, tags, created_by, updated_by) VALUES ('${id}', '${SOUP}', 4,
     '[{"id":"s","name":"salt","onList":false},{"id":"l","name":"leeks${n}","amount":2,"prep":"sliced thin"},{"id":"b","name":"broth${n}","amount":1.5,"unit":"cup"}]',
@@ -61,11 +63,13 @@ run(async person => {
   // Shopping: over to the recipe, change what it needs, and back.
   const shopper = await person('list.family', 'admin@example.com', '/?list=groceries')
   await until('the list', has(shopper, `For ${SOUP}`))
-  await tap(shopper, `For ${SOUP}`)
+  // Below what was on Groceries already.
+  await reach(shopper, `For ${SOUP}`)
   await until('attribution checks off without leaving Groceries', async () => shopper.url().includes('list.family') && await shopper.isVisible('#undo'))
   await shopper.click('#undo button:text-is("Undo")')
   await until('undo restores the trip', has(p, '3 items, 1 in the cart'))
-  await tap(shopper, '⋯')
+  // The ⋯ of the thing that's for the soup, just before what it's for.
+  await shopper.evaluate(soup => { const all = [...document.querySelectorAll('#access button')], at = all.findIndex(e => (e.getAttribute('aria-label') ?? '').includes(soup)); all.slice(0, at).reverse().find(e => e.getAttribute('aria-label') === '⋯').click() }, `For ${SOUP}`)
   await shopper.click('#form.sheet button:text-is("Open recipe")')
   await until('straight to what it needs', async () => shopper.url().includes('feasts.family') && await has(shopper, 'Save, with 2 to buy', 'In the cart')())
   await tap(shopper, `broth${n}`); await tap(shopper, 'Save, with 1 to buy')
