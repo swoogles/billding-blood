@@ -98,6 +98,11 @@ export function stage({ body }, recover) {
   const copy = document.createElement('button')
   copy.hidden = !model.editing
   find('.preferences').prepend(copy)
+  const naming = document.createElement('button')
+  naming.textContent = 'Names…'
+  naming.hidden = !model.editing
+  naming.onclick = () => { if (!locked && !saving && !playing) pick('names') }
+  find('.preferences').prepend(naming)
   const review = document.createElement('button')
   review.textContent = 'Drafts'
   review.hidden = !model.backups
@@ -108,7 +113,7 @@ export function stage({ body }, recover) {
   function enable() {
     close.disabled = saving
     playButton.disabled = saving || dragging || !forms.length
-    copy.disabled = locked || saving || !!playing
+    copy.disabled = naming.disabled = locked || saving || !!playing
     copy.textContent = showing ? 'Formation…' : 'Start section…'
     for (const b of [left, up, down, right]) b.disabled = locked || saving || !!playing || !showing || !selected.size
     swap.disabled = left.disabled || selected.size !== 2
@@ -622,6 +627,21 @@ export function stage({ body }, recover) {
     show(c, j)
     parts.replacePreview(j, preview(i))
     if (!j) sections.replacePreview(c, preview(i))
+  }
+  panel.renamed = fresh => {
+    saving = false
+    for (const p of fresh) {
+      const n = people.findIndex(q => q.id === p.id)
+      if (n < 0) continue
+      people[n].name = p.name
+      dots[n].querySelector('title').textContent = `${p.name || p.label} · #${p.id}`
+      entries[n].textContent = `${p.label} (#${p.id})${p.name ? ' · ' + p.name : ''}`
+    }
+    names.parentElement.lastChild.textContent = people.some(p => p.name) ? ' Show names' : ' Show group labels'
+    names.onchange()
+    updateTag()
+    enable()
+    find('header small').textContent = 'Names saved locally'
   }
   names.onchange = () => people.forEach((p, n) => {
     const text = dots[n].querySelector('text')

@@ -175,6 +175,13 @@ fn Model.stage_pick(mut m: Model, raw: str) {
     if p.action == "create" || p.action == "append" || p.action == "removePart" || p.action == "timing" { m.change_positions(p); return }
     if p.action == "start" { m.dance.glide = kit.Glide {}; return }
     if p.action == "play" { m.play_stage(p.index); return }
+    if p.action == "names" {
+        if m.dance.working.is_none() { return }
+        let fields: Vec<kit.Field> = []
+        for person in m.dance.stage_people { fields.push(kit.Field { label: "${person.label} (#${person.id})", value: person.name.clone(), hint: "Name" }) }
+        m.page.show_form(kit.Form { id: "names", title: "Name the dancers", ok: "Save", about: "At most ${dance.MAX_NAME} characters. Leave one empty for no name.", fields })
+        return
+    }
     if p.action == "pause" { m.page.pause_sound(); return }
     if p.action == "pair" || p.action == "twist" || p.action == "finishTwist" {
         if p.action == "pair" { m.dance.twist = kit.Twist.start(p.x, p.y) }
@@ -423,4 +430,31 @@ priv fn Model.change_section(mut m: Model, p: Pick, previous: Option<dance.Movem
         return true
     }
     false
+}
+
+@derive(std.Json)
+priv struct StageNames {
+    pub document: WorkingStage,
+    pub change: dance.NamesChange,
+    pub people: Vec<dance.Dancer>,
+}
+
+/// A leader's names for the dancers, in the order the form had them: kept on the device first, then sent.
+fn Model.rename_dancers(mut m: Model, f: kit.Filled) {
+    let .Some(work) = m.dance.working.clone() else { return }
+    let .Some(b) = work.sheet.blocking.clone() else { return }
+    let .Some(plan) = work.sheet.plan.clone() else { return }
+    let typed = Map.new<str, str>()
+    for i in 0..m.dance.stage_people.len() { typed.insert(m.dance.stage_people[i].id.clone(), f.values.get_cloned(i) ?? "") }
+    let names = dance.tidy_names(typed)
+    if dance.names_problem(names, b.teams) is .Some(why) { m.page.ask(kit.Request { op: "stageNote", body: why }); return }
+    if std.json.encode(names) == std.json.encode(dance.tidy_names(b.names)) { m.page.ask(kit.Request { op: "stageNote", body: "No change" }); return }
+    let change = dance.NamesChange { owner: work.sheet.owner.clone(), expected: b.names.clone(), names: names.clone() }
+    b.names = names.clone()
+    plan.names = names.clone()
+    m.dance.stage_people = plan.roster()
+    work.sheet.blocking = .Some(b)
+    work.sheet.plan = .Some(plan)
+    m.page.ask(kit.Request { op: "stageNames", body: std.json.encode(StageNames { document: work.clone(), change, people: m.dance.stage_people.clone() }) })
+    m.dance.working = .Some(work)
 }

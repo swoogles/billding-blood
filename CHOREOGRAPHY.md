@@ -129,8 +129,9 @@ page measures it from the kept song file when it has one.
   in, selected only when some are selected. `dance/paths.blood` finds pairs closer than 0.6
   on the walk (closed form) or standing; warning line names the closest, marks it on the
   stage, Select them, hide per formation. Scala has neither paths nor checks.
-- [ ] V9 Name dancers (Scala `PUT /api/stage/:piece/names`, ≤24 chars, blank removes; 700ms
-  debounce there). One input per dancer.
+- [x] V9 Names… (leaders): kit form with one field per dancer; `dance/names.blood` tidies and
+  checks; queued with the draft to `PUT /api/dance/stage/{piece}/names`, which compares the
+  names under lock (retry is a no-op, another leader's change is 409). e2e `stage_names`.
 - [ ] V12 Spread into grid (Scala `Blocking.grid`: number order, ~√(n·w/d) columns, half
   squares when gap ≥ 1), selected only when some are selected, from the formation menu.
 - [ ] V13 Start a piece from scratch (groups + counts, ≤60, rows 1.5 apart) or from the upload

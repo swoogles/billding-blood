@@ -1,0 +1,19 @@
+namespace dance
+
+test "names are trimmed, blanks are no name, and only the piece's dancers have one" {
+    let teams = Map.new<str, Vec<i64>>()
+    teams.insert("A", [1, 2])
+    teams.insert("B", [7])
+    let sent = Map.new<str, str>()
+    sent.insert("1", "  Sky ")
+    sent.insert("2", "   ")
+    sent.insert("7", "River")
+    let kept = tidy_names(sent)
+    assert kept.len() == 2 && kept.get("1")? == "Sky" && kept.get("7")? == "River"
+    assert names_problem(kept, teams).is_none()
+    kept.insert("9", "Nobody")
+    assert names_problem(kept, teams) is .Some(_)
+    let long = Map.new<str, str>()
+    long.insert("1", "A name that goes on and on")
+    assert names_problem(long, teams) is .Some(_)
+}

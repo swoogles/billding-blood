@@ -81,6 +81,23 @@ async function stageChange({ body }) {
   }
 }
 
+// New names go the same way as moves: kept with the draft first, then sent in order.
+async function stageNames({ body }) {
+  const panel = active()
+  if (!panel) return
+  const { document, change, people } = JSON.parse(body)
+  try {
+    const row = await local.save(panel.path, {
+      owner: change.owner, version: panel.version, document,
+      request: { path: panel.path + '/names', body: JSON.stringify(change) }
+    })
+    panel.version = row.version
+    panel.renamed(people)
+  } catch {
+    panel.failed('Not saved. Reopen to check your draft and device storage.')
+  }
+}
+
 async function beforeLogout() {
   if (local.busy()) return false
   try {
@@ -96,5 +113,5 @@ async function beforeLogout() {
 
 local.start()
 begin({ app: 'dance', keys: { screen: 'show', piece: 'piece', video: 'video', from: 'from', to: 'to' }, snapshot, beforeLogout,
-  busy: () => local.busy() || !!active(), ops: { stage: r => stage(r, recover), filmStage, stagePlay, closeStage, picks, stageChange, stageNote,
+  busy: () => local.busy() || !!active(), ops: { stage: r => stage(r, recover), filmStage, stagePlay, closeStage, picks, stageChange, stageNames, stageNote,
     stagePreview: r => active()?.preview(JSON.parse(r.body)) } })

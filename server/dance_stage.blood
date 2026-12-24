@@ -1,6 +1,7 @@
 namespace billding
 
 const DANCE_POSITION: u32 = 730
+const DANCE_NAMES: u32 = 731
 
 /// Read all three Scala documents in one database snapshot. Fetch on demand:
 /// the regular dance view must stay small even for pieces with large uploads.
@@ -162,5 +163,28 @@ fn save_positions(piece: str, me: str, c: dance.PositionChange) needs { Db } fai
             RETURNING piece
             """, [t(piece), t(cue), t(index), t(std.json.encode(patch)), t(me)])?
         if changed.rows.is_empty() { fail stage_conflict() }
+    })?
+}
+
+/// Renames the piece's dancers, as Scala's `PUT names` does, but only if the names are still the ones the leader saw.
+/// Sending the same again changes nothing.
+fn save_names(piece: str, me: str, c: dance.NamesChange) needs { Db } fails { DbFailed, Refusal } {
+    let names = dance.tidy_names(c.names)
+    all_or_nothing("stage-names", || {
+        let row = Db.query("stage-names-lock", "SELECT body::text FROM dance.stage_blocking WHERE piece = $$1 FOR UPDATE", [t(piece)])?
+        let .Some(raw) = first_of(row) else { fail Refusal { status: 409, why: "Start this piece's formations first." } }
+        let b = std.json.decode<dance.Blocking>(raw) catch { std.json.Bad { .. } => fail DbFailed {} }
+        if dance.names_problem(names, b.teams) is .Some(why) { fail asks(why) }
+        let same = Db.query("stage-names-compare", """
+            SELECT CASE WHEN COALESCE(body->'names', '{}'::jsonb) = $$2::text::jsonb THEN 'retry'
+                        WHEN COALESCE(body->'names', '{}'::jsonb) = $$3::text::jsonb THEN 'ok' ELSE 'conflict' END
+            FROM dance.stage_blocking WHERE piece = $$1
+            """, [t(piece), t(std.json.encode(names)), t(std.json.encode(dance.tidy_names(c.expected)))])?
+        let status = first_of(same) ?? ""
+        if status == "retry" { return }
+        if status != "ok" { fail Refusal { status: 409, why: "Another leader changed the names. Reopen to see them." } }
+        let _ = Db.query("stage-names", """
+            UPDATE dance.stage_blocking SET body = jsonb_set(body, '{names}', $$2::text::jsonb), updated_by = $$3, updated_at = now() WHERE piece = $$1
+            """, [t(piece), t(std.json.encode(names)), t(me)])?
     })?
 }
