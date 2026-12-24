@@ -25,8 +25,7 @@
       <button id="follow" title="Tap a star to choose it, or press here to follow the first one">Follow a star</button>
       <button id="launch" aria-pressed="false">+ Launch</button>
       <select id="mass" aria-label="Launch mass relative to one starting body"><option value="1">1× mass</option><option value="10">10× mass</option><option value="100">100× mass</option></select>
-      <button id="bench" title="Times Fast and Fine at this size, in about a minute">Benchmark</button>
-      <button id="results" hidden>Copy results</button>
+      <button id="bench" title="Times Fast and Fine with as many bodies as this can run, in a minute or two">Benchmark</button>
     </div>
     <span id="guide" hidden>Drag to launch · Tap to place at rest</span>
     <div id="inspection" hidden><span id="details" hidden></span><button id="edit">Edit star</button></div>
@@ -40,12 +39,24 @@
     <label><input id="tree" type="checkbox"> Show octree</label>
     <label><input id="merge" type="checkbox"> Merge on contact</label>
   </aside>
+  <div id="benching" role="status" hidden>
+    <strong id="stage"></strong>
+    <progress id="done" max="1" value="0" aria-label="Benchmark progress"></progress>
+    <span>Leave it alone until it says it's finished.</span>
+    <button id="stop">Stop</button>
+  </div>
   <section>
     <p>Tap a star to follow · Drag to orbit · Scroll or pinch to zoom</p>
     <button id="play">Pause</button><button id="step">Step</button><button id="reset">Restart</button><button id="home">Fit view</button>
     <button id="toggle" aria-controls="settings" aria-expanded="false">Controls</button>
   </section>
 </main>
+<dialog id="report" aria-labelledby="report-title">
+  <h2 id="report-title"></h2>
+  <p id="report-about"></p>
+  <dl id="report-rows"></dl>
+  <div class="buttons"><button id="report-close">Close</button><button id="results">Copy results</button></div>
+</dialog>
 <dialog id="editor" aria-labelledby="editor-title">
   <form id="orbit">
     <h2 id="editor-title">Edit star</h2>

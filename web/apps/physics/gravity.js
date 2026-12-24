@@ -55,7 +55,7 @@ fn gravity(@builtin(global_invocation_id) id: vec3u) {
 // Knowing how each cell's mass is spread, the GPU can take a wider opening angle than Blood and
 // still be closer to exact gravity (e2e/physics_gpu.cjs). Keyed by Blood's angle.
 const ANGLES = { 0.5:.78, 0.85:.95 }
-const LEAVES = [8, 16, 32], TRIALS = 4
+const LEAVES = [16, 32, 64], TRIALS = 4
 
 // `batch` targets go in each submission, so a phone's GPU can draw the screen
 // in between instead of being held by one long job. A multiple of 64. `adapt` tunes it as it runs.

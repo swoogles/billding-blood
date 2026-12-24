@@ -159,6 +159,10 @@ Pixel 10 Pro report: rapid native gravity solver picker flicker followed by an a
 - [x] Pixel 10 Pro, 1M, read as Fine then Fast: at 9ae479f 645.8 ms (tree 105 + GPU 473 + other 68) and 456.0 (203 + 172 + 81); at 53394f9 493.4 (110 + 291 + 92, t 1.048) and 444.8 (205 + 165 + 75, t 0.324). Tree time jumps between about 105 and 205 ms, and was the higher one early in a run, so it isn't bodies drifting out of order. CPU speed or heat suspected.
 - [x] The GPU's tree comes from one radix sort of 42-bit places (`places`, `read_cells`), not a partition a level. Same cell counts. M1 Max in Node, 1M: tree 59.5 to 29.2 ms, heap 345 to 211 MiB. Cells stop at 14 levels, so coincident bodies share a leaf. Blood's own solver keeps the old tree.
 - [x] Reports to paste instead of screenshots (`bench.js`). Tapping the blue text copies the setup and recent step times. Benchmark runs Fast, Fine and Fast again at the chosen size, each from a restart and measured once warmed up, then Copy results. The version in it is the last commit to touch Physics (`tools/site.mjs`). `e2e/physics_bench.cjs`.
+- [x] Pixel 10 Pro benchmark at 0ba517f, 1M, medians: Fast 209 ms (tree 54 + GPU 107 + other 49), Fine 294 (53 + 177 + 55), Fast again 222 (58 + 109 + 51). Leaf 32 won both, so the trial is now 16, 32 and 64. GPU time climbs from about 98 to 120 ms within each Fast run and resets on restart, so it follows the scene, not heat.
+- [x] The benchmark shows its progress, pauses when it's done and opens its results. It always runs the biggest scene in the menu, or 100k without WebGPU.
+- [ ] Steps are about 18 ms apart beyond their own time on the Pixel: start the next one before the frame is handed over.
+- [ ] Aim: 1M at 15 steps/s on the Pixel, then 2M (`SLOTS` allows 1,048,576). Move sort, tree and integration to the GPU a piece at a time, checking long-run accuracy in f32.
 - [ ] Next: "other" (readback check, integrate, f64 to f32 frame), 75 to 92 ms on the Pixel at 1M.
 - [ ] Compare native picker behavior, process memory, GPU process and thermal logs on controlled Android test hardware.
 

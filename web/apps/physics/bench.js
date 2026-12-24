@@ -15,6 +15,10 @@ export function recorder() {
     frame(now) { frames.push(now); if (frames.length > 3600) frames.shift() },
     count: () => steps.length,
     seconds: () => (performance.now()-began)/1000,
+    brief() {
+      const span = steps.length > 1 ? (steps.at(-1).at-steps[0].at)/1000 : 0
+      return span ? `${ms(middle(steps.map(s => s.all)))} ms/step · ${(steps.slice(1).reduce((n,s) => n+s.n, 0)/span).toFixed(1)} steps/s` : 'not measured'
+    },
     summary() {
       if (steps.length < 2) return 'not enough steps yet'
       const first = steps[0], last = steps.at(-1), span = (last.at-first.at)/1000

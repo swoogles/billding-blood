@@ -411,7 +411,7 @@ function fail(message) { stopBench(message); worker.terminate(); $('stats').valu
 worker.onerror = e => fail(e.message)
 worker.onmessage = ({ data }) => {
   if (data.reduce) {
-    stopBench('not enough memory')
+    stopBench('there was not enough memory')
     pending = false
     play(false)
     $('count').value = '25000'
@@ -512,42 +512,60 @@ $('gpu-note').onclick = async () => {
 }
 for (const id of ['theta','solver','gravity','speed','merge','tree']) $(id).addEventListener('change', () => record.clear())
 
-// Fast, Fine, then Fast again: if the last differs from the first, the device has slowed down.
+// Pauses when it has what it needs. Fast, Fine, then Fast again: if the last differs from the first, the device has slowed down.
 let bench = null
 function stopBench(why) { if (bench) bench.stopped ??= why }
 async function benchmark() {
   const run = bench = { stopped:null }
   const before = ['theta','speed'].map(id => [id,$(id).value]), checks = ['merge','tree'].map(id => [id,$(id).checked])
-  const wasRunning = running, results = []
+  const results = [], rows = []
   let lock
   try { lock = await navigator.wakeLock?.request('screen') } catch {} // low battery, or not allowed
-  $('results').hidden = true
+  $('bench').disabled = true
+  $('benching').hidden = false
+  settings(false)
   for (const [id] of checks) $(id).checked = false
   updateSolver()
   $('speed').value = '1'
-  const until = async (label, enough) => {
+  // `far` is how much of this part is done, from 0 to 1. Warming up is the first third of a mode.
+  const until = async (label, far, enough) => {
     while (!run.stopped && !enough()) {
-      $('bench').textContent = `${label} · stop`
+      $('stage').textContent = label
+      $('done').value = far()
       await new Promise(r => setTimeout(r, 200))
     }
   }
+  // The most this can run is what's worth timing: the biggest scene there is, or without WebGPU the
+  // biggest that finishes in a minute or two.
+  if ($('count').disabled) $('scene').value = 'pair'
+  const slow = () => latest?.unavailable || solver.value === 'cpu'
+  const frontier = () => slow() ? '100000' : $('count').options[$('count').options.length-1].value
+  $('count').value = frontier()
   const plan = [['Fast','0.85'],['Fine','0.5'],['Fast again','0.85']]
-  for (const [i,[name,theta]] of plan.entries()) {
-    if (run.stopped) break
+  for (let i = 0; i < plan.length && !run.stopped; i++) {
+    const [name,theta] = plan[i]
     $('theta').value = theta
     restart()
     play(true)
     // Let Auto pick a solver and the GPU a leaf size before measuring.
     let tick = 0
-    await until(`${name} ${i+1}/3: warming up`, () => {
+    await until(`${name}, ${i+1} of 3: warming up`, () => (i + Math.min(1, tick/14)/3)/3, () => {
       if (reset || !latest?.tick) return false
       tick = latest.tick
       const gpuDone = latest.backend === 'WebGPU' && latest.leaf && tick >= 5
       const cpuDone = latest.backend === 'Blood' && (tick >= 40 || tick >= 5 && (latest.unavailable || solver.value === 'cpu'))
-      return gpuDone || cpuDone || record.seconds() > 90
+      return gpuDone || cpuDone || slow() && $('count').value !== frontier() || record.seconds() > 90
     })
+    // WebGPU can turn out not to work once it's tried.
+    if (!run.stopped && slow() && $('count').value !== frontier()) {
+      $('count').value = frontier()
+      results.length = rows.length = 0
+      i = -1
+      continue
+    }
     record.clear()
-    await until(`${name} ${i+1}/3: measuring`, () => record.seconds() >= 12 && record.count() >= 20 || record.seconds() > 45)
+    await until(`${name}, ${i+1} of 3: measuring`, () => (i + 1/3 + Math.min(1, record.seconds()/12, record.count()/20)*2/3)/3, () => record.seconds() >= 12 && record.count() >= 20 || record.seconds() > 45)
+    rows.push([name, record.brief()])
     results.push(`${name}${run.stopped ? ` (stopped: ${run.stopped})` : ''}\n${record.summary()}`)
   }
   const report = `${await setup()}\nBenchmark: each mode restarts the scene, warms up, then is measured for 12 s or 20 steps\n\n${results.join('\n\n')}`
@@ -555,19 +573,24 @@ async function benchmark() {
   for (const [id,value] of checks) $(id).checked = value
   updateSolver()
   record.clear()
-  play(wasRunning)
+  play(false)
   lock?.release().catch(() => {})
   bench = null
-  $('bench').textContent = 'Benchmark'
-  $('results').hidden = false
-  $('results').textContent = 'Copy results'
+  $('bench').disabled = false
+  $('benching').hidden = true
+  $('report-title').textContent = run.stopped ? 'Benchmark stopped' : 'Benchmark finished'
+  $('report-about').textContent = `${chosen('scene')} · ${latest?.count.toLocaleString('en-US')} bodies · ${run.stopped ? `because ${run.stopped}` : 'paused'}`
+  $('report-rows').replaceChildren(...rows.flatMap(row => row.map((text,k) => Object.assign(document.createElement(k ? 'dd' : 'dt'), { textContent:text }))))
   $('results').onclick = () => hand($('results'), report, () => 'Copy results')
+  $('report').showModal()
 }
-$('bench').onclick = () => bench ? stopBench('by hand') : benchmark()
+$('report-close').onclick = () => $('report').close()
+$('bench').onclick = benchmark
+$('stop').onclick = () => stopBench('you stopped it')
 // Touching the experiment ends it. Setting a control from here doesn't fire these.
-$('settings').addEventListener('change', () => stopBench('a setting was changed'))
-$('scene').addEventListener('change', () => stopBench('the scene was changed'))
-for (const id of ['play','step','reset','launch']) $(id).addEventListener('click', () => stopBench(`${id} was pressed`))
+$('settings').addEventListener('change', () => stopBench('you changed a setting'))
+$('scene').addEventListener('change', () => stopBench('you changed the scene'))
+for (const id of ['play','step','reset','launch']) $(id).addEventListener('click', () => stopBench(`you pressed ${$(id).textContent.trim()}`))
 
 // What the GPU is doing, once a second: its choice, where a step's time goes, and any freezes.
 let building = 0, waiting = 0, frozen = 0
