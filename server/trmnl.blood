@@ -91,7 +91,7 @@ pub fn answer_display(config: Config, assets: Assets, req: http.Request, route: 
         return http.Response.json(500, WakeReply { status: 500, error: .Some("The server can't draw.") })
     }
     try {
-        if route == TRMNL_SETUP { first_call(config, fonts, req)? } else if route == TRMNL_LOG { take_log(req)? } else { wake(config, fonts, req)? }
+        if route == TRMNL_SETUP { first_call(config, fonts, req)? } else if route == TRMNL_LOG { take_log(req)? } else { wake(config, assets, fonts, req)? }
     } catch {
         // It keeps what it's showing, and asks again.
         DbFailed {} => http.Response.json(500, WakeReply { status: 500, error: .Some("Something went wrong. Try again in a few minutes.") }),
@@ -116,7 +116,7 @@ priv fn first_call(config: Config, fonts: ink.Fonts, req: http.Request) -> http.
 }
 
 /// Each time a display wakes: what to show, and when to wake next.
-priv fn wake(config: Config, fonts: ink.Fonts, req: http.Request) -> http.Response
+priv fn wake(config: Config, assets: Assets, fonts: ink.Fonts, req: http.Request) -> http.Response
     needs { Db, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed }
 {
     let .Some(d) = display_with(req.header("Access-Token") ?? "")? else {
@@ -135,7 +135,7 @@ priv fn wake(config: Config, fonts: ink.Fonts, req: http.Request) -> http.Respon
         let turn = take_turn(d, pressed)?
         l = turn.lineup ?? l
         showing = turn.screen.clone()
-        picture = picture_of(fonts, showing, l, size)
+        picture = picture_of(assets, fonts, showing, l, size)
     } else { picture = claim_picture(config, fonts, d.code, size) }
     let (image_url, filename) = offer(config, picture)?
     saw(d.mac, report, showing)?
@@ -180,7 +180,7 @@ pub fn answer_trmnl(config: Config, assets: Assets, req: http.Request, route: u3
     if route == TRMNL_PREVIEW {
         let .Some(screen) = trmnl.screen(named.replace(".png", "")) else { fail no_such("screen") }
         let .Some(fonts) = fonts_in(assets) else { fail Refusal { status: 500, why: "There are no fonts to draw with." } }
-        return png_reply(picture_of(fonts, screen.id, lineup()?, USUAL_SIZE))
+        return png_reply(picture_of(assets, fonts, screen.id, lineup()?, USUAL_SIZE))
     }
     if route == TRMNL_CONFIG {
         let l = sent<trmnl.Lineup>(req)?

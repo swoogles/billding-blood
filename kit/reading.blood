@@ -1,0 +1,90 @@
+/// Things to read and nothing to press: words at any size, and code. They go one under another, or in two columns
+/// side by side where there's room, as on a tablet on its side: [[Page.is_wide]].
+namespace kit
+
+pub enum Part {
+    Space(f32),
+    /// Words at a size of their own. Make it with [[Page.sized]].
+    Words { lines: Vec<str>, size: f32, bold: bool, soft: bool },
+    /// Code, in its colors. Make it with [[Page.code]]. `cell` is how wide a letter is.
+    Code { lines: Vec<Vec<txt.Bit>>, size: f32, cell: f32 },
+}
+
+/// The gap between two columns.
+pub const BETWEEN: f32 = 40.0
+priv const CODE_PAD: f32 = 14.0
+
+priv fn words_line(size: f32) -> f32 { std.f32.round(size * 1.35) }
+priv fn code_line(size: f32) -> f32 { std.f32.round(size * 1.5) }
+
+pub fn Part.height(p: Part) -> f32 {
+    match p {
+        .Space(h) => h,
+        .Words { lines, size, .. } => lines.len().to_f32() * words_line(size) + 8.0,
+        .Code { lines, size, .. } => lines.len().to_f32() * code_line(size) + 2.0 * CODE_PAD,
+    }
+}
+
+/// How tall these are, one under another.
+pub fn parts_height(parts: Vec<Part>) -> f32 {
+    let sum: f32 = 0.0
+    for p in parts { sum += p.height() }
+    sum
+}
+
+/// `text` as it was written, at `size`, in lines `room` wide.
+pub fn Page.sized(p: Page, text: str, size: f32, room: f32, bold: bool = false, soft: bool = false) -> Part {
+    .Words { lines: p.widths.as_written(text, size, room, bold), size, bold, soft }
+}
+
+/// Code as large as its lines, `room` and `high` allow, from 12 to 20, or 26 on a tablet on its side. Lines too long even for the smallest carry on below.
+pub fn Page.code(p: Page, code: str, room: f32, high: f32) -> Part {
+    let inner = room - 2.0 * CODE_PAD
+    let across = txt.longest(code).to_f32()
+    let count = code.lines().len().to_f32()
+    let cell = p.widths.mono.to_f32() / 1024.0
+    let size: f32 = if p.is_wide() { 26.0 } else { 20.0 }
+    while size > 12.0 && (across * cell * size > inner || count * code_line(size) + 2.0 * CODE_PAD > high) { size -= 1.0 }
+    .Code { lines: txt.code_lines(code, std.f32.floor(inner / (cell * size)).to_u64()), size, cell: cell * size }
+}
+
+/// Draws `parts` one under another, `room` wide.
+pub fn draw_parts<Msg>(mut v: ui.View<Msg>, look: Looks, key: str, parts: Vec<Part>, room: f32) {
+    v.col(key, ui.Box { w: px(room), h: px(parts_height(parts)) }) { mut v =>
+        for i in 0..parts.len() { v.col_ix(i, ui.Box { w: px(room), h: px(parts[i].height()) }) { mut v => draw_part(mut v, look, parts[i], room) } }
+    }
+}
+
+priv fn draw_part<Msg>(mut v: ui.View<Msg>, look: Looks, part: Part, room: f32) {
+    match part {
+        .Space(_) => {},
+        .Words { lines, size, bold, soft } => {
+            let style = v.style(text_style(size, if bold { ui.FACE_BOLD } else { ui.FACE_REGULAR }, if soft { SOFT } else { INK }))
+            for i in 0..lines.len() { v.text_box("$i", lines[i], px(room), px(words_line(size)), style) }
+        },
+        .Code { lines, size, cell } => {
+            let tall = code_line(size)
+            let tones = [v.style(text_style(size, ui.FACE_MONO, rgb)) for rgb in [CODE_INK, CODE_WORD, CODE_NAME, CODE_TEXT, CODE_NUMBER, CODE_COMMENT]]
+            v.col("code", ui.Box { style: look.code, w: px(room), h: px(part.height()) }) { mut v =>
+                for i in 0..lines.len() {
+                    v.row("$i", ui.Box { w: .Fill, h: px(tall) }) { mut v =>
+                        let at: u64 = 0
+                        for b in lines[i] {
+                            if b.at > at { v.text_box("before-${b.at}", "", px((b.at - at).to_f32() * cell), px(tall), look.small) }
+                            v.text_box("${b.at}", b.text, px(b.letters().to_f32() * cell), px(tall), tones[b.tone.place()])
+                            at = b.at + b.letters()
+                        }
+                    }
+                }
+            }
+        },
+    }
+}
+
+pub fn Part.add_to(p: Part, mut out: Vec<Words>) {
+    match p {
+        .Space(_) => {},
+        .Words { lines, bold, .. } => add_words(mut out, if bold { "heading" } else { "text" }, std.text.join(lines, " ")),
+        .Code { lines, .. } => for l in lines { add_words(mut out, "text", txt.line_of(l)) },
+    }
+}

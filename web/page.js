@@ -44,7 +44,9 @@ function widths() {
     ink.font = `${weight} 16px system-ui,sans-serif`
     return codes.map(c => c < 32 ? 0 : Math.ceil(ink.measureText(String.fromCodePoint(c)).width * 64))
   }
-  return JSON.stringify({ regular: measure(400), bold: measure(600) })
+  const regular = measure(400), bold = measure(600)
+  ink.font = '400 16px ui-monospace,SFMono-Regular,Menlo,monospace'
+  return JSON.stringify({ regular, bold, mono: Math.ceil(ink.measureText('m'.repeat(64)).width) })
 }
 
 // When this device's clock changes, as [{ from, offset }] in seconds, for showing times in its own zone.

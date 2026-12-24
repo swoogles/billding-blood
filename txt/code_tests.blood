@@ -1,0 +1,21 @@
+namespace txt
+
+priv fn said(line: str) -> str { std.text.join(["${b.tone}:${b.text}".replace("Tone.", "") for b in bits(line)], " ") }
+
+test "the parts of a line" {
+    assert said("    pub fn at(p: Path) -> f64 {") == "Word:pub Word:fn Plain:at Plain:( Plain:p Plain:: Name:Path Plain:) Plain:-> Plain:f64 Plain:{"
+    assert said("let x = 1.5 // half of 3") == "Word:let Plain:x Plain:= Number:1.5 Comment:// Comment:half Comment:of Comment:3"
+    assert said("a.match == \"no $${b(\"x\")} way\")") == "Plain:a Plain:. Plain:match Plain:== Text:\"no Text:$${b(\"x\")} Text:way\" Plain:)"
+    assert line_of(bits("  f(a, b)")) == "f(a, b)"
+    assert bits("    x")[0].at == 4 && bits("").is_empty()
+}
+
+test "a long line carries on further in" {
+    let cut = code_lines("  let total = first + second\nok", 16)
+    assert [line_of(l) for l in cut] == ["let total =", "first +", "second", "ok"]
+    assert cut[1][0].at == 5 && cut[0][0].at == 2
+    // A name is only cut from what it's in when there's no room for both.
+    assert code_lines("go(something.very.long)", 12).len() == 3
+    assert longest("ab\nabcd\n") == 4
+    for l in cut { for b in l { assert b.at + b.text.len() <= 16 } }
+}

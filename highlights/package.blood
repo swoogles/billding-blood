@@ -1,0 +1,6 @@
+/// Blood highlights: small pieces of this repository worth showing. They're written in posts/, one file each, and
+/// tools/highlights.mjs checks them and puts them together.
+Package {
+    name: "highlights"
+    caps: []
+}

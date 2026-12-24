@@ -38,6 +38,10 @@ pub enum Row<Msg> {
     /// Something to read, `big` when it's to be read from across a room. `detail` goes below.
     /// Make it with [[Page.text_row]] or [[Page.noted_row]].
     Text { lines: Vec<str>, big: bool, detail: Vec<str> },
+    /// Words of any size, or code: see reading.blood.
+    Read(Part),
+    /// Two columns of those side by side, `left_wide` and `right_wide`, each in the middle of `high`.
+    Columns { left: Vec<Part>, left_wide: f32, right: Vec<Part>, right_wide: f32, high: f32 },
     /// Something to read, in a box of its own. Make it with [[Page.card_row]], which fits the text.
     Card { head: Vec<str>, text: Vec<str>, foot: str, buttons: Vec<Button<Msg>> },
     /// Somewhere to jump to, big enough to hit without looking for long. `after` is beside it, and `on` says it's where they are.
@@ -62,6 +66,8 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
             if more > 0.0 { more + 50.0 } else if option { TAP + 6.0 } else { TAP }
         },
         .Text { lines, big, detail } => lines.len().to_f32() * (if big { BIG_LINE } else { TEXT_LINE }) + detail.len().to_f32() * SMALL_LINE + 8.0,
+        .Read(part) => part.height(),
+        .Columns { high, .. } => high,
         .Pick { detail, .. } => if detail.is_empty() { 52.0 } else { 70.0 },
         .Card { head, text, foot, buttons } => card_inside(head.len(), text.len(), foot_height(foot, buttons.len())) + 2.0 * CARD_PAD + 12.0,
     }
@@ -251,6 +257,13 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
             v.col("text", ui.Box { w: px(room), h: .Fill }) { mut v =>
                 for i in 0..lines.len() { v.text_box("$i", lines[i], px(room), px(tall), if big { look.big } else { look.body }) }
                 for i in 0..detail.len() { v.text_box("detail-$i", detail[i], px(room), px(SMALL_LINE), look.small) }
+            }
+        },
+        .Read(part) => draw_parts(mut v, look, "read", [part.clone()], room),
+        .Columns { left, left_wide, right, right_wide, .. } => {
+            v.row("columns", ui.Box { w: px(room), h: .Fill, gap: room - left_wide - right_wide, align: .Center }) { mut v =>
+                draw_parts(mut v, look, "left", left, left_wide)
+                draw_parts(mut v, look, "right", right, right_wide)
             }
         },
         .Card { head, text, foot, buttons } => {

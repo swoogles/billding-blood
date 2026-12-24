@@ -13,6 +13,7 @@ Package {
         Dep { name: "santa" }
         Dep { name: "dance" }
         Dep { name: "bus" }
+        Dep { name: "highlights" }
         Dep { name: "trmnl" }
         Dep { name: "help" }
         Dep { name: "discuss" }

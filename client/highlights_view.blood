@@ -1,0 +1,71 @@
+/// What's on Highlights' screens, made of the parts in kit.
+namespace client
+
+priv fn high_button(key: str, label: str, msg: HighMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Highs(msg), kind } }
+
+/// "Traffic · Dec 23, 2026"
+priv fn from_when(h: highlights.Highlight) -> str { txt.dotted([h.app.clone(), if (try std.time.parse_date(h.date)).ok() is .Some(d) { txt.day(d) } else { "" }]) }
+
+/// One of them, filling the screen: on a tablet on its side, the words are beside the code.
+priv fn one_rows(m: Model, h: highlights.Highlight) -> Vec<kit.Row<Msg>> {
+    let p = m.page
+    let high = p.height - m.footer_height()
+    let wide = p.is_wide()
+    let room = p.column()
+    // Bigger where there's more to fill.
+    let big: f32 = if wide { 1.5 } else if p.width >= 700.0 { 1.25 } else { 1.0 }
+    let words_wide: f32 = if wide { std.f32.floor((room - kit.BETWEEN) * 0.38) } else { room }
+    let words: Vec<kit.Part> = [
+        p.sized(from_when(h), 15.0 * big, words_wide, false, true),
+        p.sized(h.title, 27.0 * big, words_wide, true),
+        .Space(4.0),
+        p.sized(h.about, 17.0 * big, words_wide),
+    ]
+    if wide {
+        let code_wide = room - kit.BETWEEN - words_wide
+        let code: Vec<kit.Part> = [p.code(h.code, code_wide, high - 32.0), .Space(8.0), p.sized(h.file, 14.0, code_wide, false, true)]
+        return [.Columns { left_wide: words_wide, right_wide: code_wide, high: std.num.max(high, std.num.max(kit.parts_height(words), kit.parts_height(code))), left: words, right: code }]
+    }
+    let code: Vec<kit.Part> = [.Space(10.0), p.code(h.code, room, high - kit.parts_height(words) - 60.0), .Space(8.0), p.sized(h.file, 14.0, room, false, true)]
+    let tall = kit.parts_height(words) + kit.parts_height(code)
+    // In the middle when there's room to spare, a little above it.
+    let out: Vec<kit.Row<Msg>> = [.Read(.Space(std.num.max(14.0, (high - tall) * 0.4)))]
+    for part in words { out.push(.Read(part.clone())) }
+    for part in code { out.push(.Read(part.clone())) }
+    out
+}
+
+priv fn all_high_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    for i in 0..m.highs.all.len() {
+        let h = m.highs.all[i]
+        rows.push(.Pick { label: h.title.clone(), after: "", detail: from_when(h), chosen: h.id == m.highs.place.show, msg: .Highs(.Open(i)), beside: .None })
+    }
+    rows.push(.Gap)
+    rows
+}
+
+pub fn Model.lay_out_highs(mut m: Model) {
+    let one = m.page.stage == .Ready && m.highs.place.screen != "all"
+    m.page.widest = if one && m.page.is_wide() { kit.WIDE } else { kit.WIDEST }
+    let rows: Vec<kit.Row<Msg>> = if m.page.stage != .Ready { m.page.stage_rows("Blood highlights", "Nothing here needs signing in.", .Page(.SignIn), .Page(.SignOut)) }
+        else if !one { all_high_rows(m) }
+        else if m.highlight() is .Some(h) { one_rows(m, h) }
+        else { [.Gap, .Note("Nothing written up yet.")] }
+    m.show_rows(move rows)
+}
+
+pub fn Model.highs_header_height(m: Model) -> f32 { if m.page.stage == .Ready && m.highs.place.screen == "all" { kit.HEADER } else { 0.0 } }
+
+priv fn highs_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    if m.highs_header_height() > 0.0 { m.page.header(mut v, look, high_button("back", "Back", .Close, .Plain), "Blood highlights", .None) }
+}
+
+pub fn Model.highs_bottom_bar(m: Model) -> kit.BottomBar<Msg> {
+    if m.highs.place.screen == "all" || m.highs.all.is_empty() { return kit.BottomBar {} }
+    let count = "${highlights.place_of(m.highs.all, m.highs.place.show) + 1} of ${m.highs.all.len()}"
+    kit.BottomBar {
+        actions: [high_button("source", "See the source", .Source, .Primary), high_button("share", "Share", .Share, .Plain), high_button("all", "All of them", .All, .Plain)],
+        steps: .Some(kit.StepBar { before: [high_button("previous", "Back", .Back, .Plain)], count, after: [high_button("next", "Next", .Next, .Primary)], button_width: 110.0 }),
+    }
+}

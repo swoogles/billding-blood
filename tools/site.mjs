@@ -3,6 +3,7 @@
 // folder first, so /icon.svg or /sw.js is that app's own.
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
+import { highlights } from './highlights.mjs'
 
 const dist = 'web/dist'
 fs.rmSync(dist, { recursive: true, force: true })
@@ -38,6 +39,7 @@ for (const app of fs.readdirSync('web/apps')) {
   })
   fs.mkdirSync(to)
   for (const f of fs.readdirSync(from)) if (f !== 'app.json') fs.copyFileSync(`${from}/${f}`, `${to}/${f}`)
+  if (app === 'highlights') fs.writeFileSync(`${to}/highlights.json`, JSON.stringify(highlights()))
   for (const f of ['app.js', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) {
     if (!fs.existsSync(`${to}/${f}`)) throw Error(`${from} has no ${f}`)
   }

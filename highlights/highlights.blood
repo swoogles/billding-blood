@@ -1,0 +1,25 @@
+/// What the build makes of highlights/posts, for the app and the display.
+namespace highlights
+
+@derive(std.Json)
+pub struct Highlight {
+    pub id: str,
+    pub title: str,
+    /// Which app it's from.
+    pub app: str,
+    /// When it was written up, as 2026-12-23.
+    pub date: str,
+    pub about: str,
+    pub code: str,
+    /// Where it is here, and on GitHub as it was then.
+    pub file: str,
+    pub link: str,
+}
+
+pub fn read(json: str) -> Vec<Highlight> fails { std.json.Bad } { std.json.decode<Vec<Highlight>>(json)? }
+
+/// Where the one called `id` is, or the newest.
+pub fn place_of(all: Vec<Highlight>, id: str) -> u64 {
+    for i in 0..all.len() { if all[i].id == id { return i } }
+    0
+}

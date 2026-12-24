@@ -1,18 +1,19 @@
 # billding-blood
 
-An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts, School, CB Buses, Traffic, Secret Santa, Move the Butte, DistributedDiscussion, TRMNL and Help, rewritten in [Blood](https://github.com/anomalyco/blood)
+An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts, School, CB Buses, Traffic, Highlights, Secret Santa, Move the Butte, DistributedDiscussion, TRMNL and Help, rewritten in [Blood](https://github.com/anomalyco/blood)
 0.0.19, server and browser, to compare with the Scala version. It runs on Fly as `billding-blood`, beside it and on the same database:
 https://lines.blood.billdingsoftware.com, https://list.family.blood.billdingsoftware.com, https://sayings.blood.billdingsoftware.com,
 https://feasts.family.blood.billdingsoftware.com, https://school.family.blood.billdingsoftware.com,
-https://bus.blood.billdingsoftware.com, https://traffic.blood.billdingsoftware.com, https://santa.blood.billdingsoftware.com, https://dance.blood.billdingsoftware.com, https://discuss.blood.billdingsoftware.com, https://trmnl.blood.billdingsoftware.com and https://help.blood.billdingsoftware.com.
+https://bus.blood.billdingsoftware.com, https://traffic.blood.billdingsoftware.com, https://highlights.blood.billdingsoftware.com, https://santa.blood.billdingsoftware.com, https://dance.blood.billdingsoftware.com, https://discuss.blood.billdingsoftware.com, https://trmnl.blood.billdingsoftware.com and https://help.blood.billdingsoftware.com.
 
 Shared by every app:
 
 - `kit/`: what every browser app is made of. `theme.blood` (letters, and the only place colors are written), `parts.blood` (the components),
   `page.blood` (forms, the box for adding things, the address, the device, who is signed in), `sound.blood` (something to listen to), `tape.blood` (recording from the microphone), `sync.blood` (changes
   waiting to be sent), `stage.blood` (loading, signed out or failed, for an app with one view), `pictures.blood` (pictures among the rows), `drawing.blood` (a drawing with things moving over it, and dials to turn: `web/drawing.js` draws them, since Blood's own canvas shows nothing in a browser yet),
+  `reading.blood` (words at any size, and code in its colors, in two columns on a tablet on its side),
   `words.blood` (what a screen says, for screen readers)
-- `txt/`: text and date helpers for the server and the browser, and `widths.blood` (measuring, wrapping and fitting), for screens and for drawn pictures
+- `txt/`: text and date helpers for the server and the browser, `code.blood` (the parts of a line of Blood) and `widths.blood` (measuring, wrapping and fitting), for screens and for drawn pictures
 - `ink/`: drawing on the server in black and white: text, boxes and photos, as a PNG
 - `ical/`: reading calendar feeds, with their repeats and time zones, and writing them
 - `pdftext/`: the words of a PDF, by each font's own map and where the letters are. `pkg/pdf`'s own way gives glyph numbers for most of what's made today
@@ -24,7 +25,7 @@ Shared by every app:
 
 One app's own:
 
-- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `traffic/`, `santa/`, `dance/`, `discuss/`, `trmnl/`, `help/`: its rules, used by the server and the browser
+- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `traffic/`, `highlights/`, `santa/`, `dance/`, `discuss/`, `trmnl/`, `help/`: its rules, used by the server and the browser
 - `client/<app>.blood` and `<app>_view.blood`: what it knows, and what's on its screens (School is small enough for one file)
 - `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa*.blood`, `server/dance.blood`, `server/discuss.blood`, `server/trmnl*.blood`, `server/help.blood`: its routes and tables
 - `web/apps/<app>/`: its name, icons, and anything only its page does
@@ -259,6 +260,14 @@ to the bucket. `Page.count_down` says how many seconds are left of something.
 DistributedDiscussion's turns go in the Scala app's `distributed_discussion.segments` as `waiting`. **The Scala app's server cleans them up** and
 joins them into the episode, looking every 10 seconds. Until then a turn plays as it was recorded. Who has the talking stick is a row
 that runs out by the database's clock, so the two versions can't both give it out.
+
+## Highlights
+
+Pieces of this repository that show what Blood does well, one to a screen. Every agent adds to it: AGENTS.md says when and how.
+Each is a file in `highlights/posts`. `tools/highlights.mjs`, which `./build.sh` runs, checks that its code is in the file it names at the commit it
+names, and stops the build if not. It puts them in `highlights.json`, one of the page's files, so there's no table and they read offline.
+`txt/code.blood` colors the code and `kit/reading.blood` fits it to the screen. The display draws them too, in TRMNL's Fun screen: a screen of
+their own would be a setting the Scala page doesn't know, and it stops on those.
 
 ## Traffic
 

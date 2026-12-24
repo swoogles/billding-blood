@@ -27,6 +27,7 @@ pub struct Glance {
 pub enum Fun {
     Saying(sayings.Saying),
     Recipe(feasts.Recipe),
+    Highlight(highlights.Highlight),
     Nothing,
 }
 
@@ -320,11 +321,38 @@ pub fn Panel.fun(mut p: Panel, f: Fun, date: str) {
                 y = p.text("• ${r.ingredients[i].text()}", if i < half { EDGE } else { EDGE * 2.0 + w }, y, w, plain(24.0), HIGH - 6.0, 2)
             }
         },
+        .Highlight(h) => {
+            p.bar("Blood highlight", h.app)
+            let w = WIDE - 2.0 * EDGE
+            let y = p.text(p.fonts.writable(h.title), EDGE, BAR + 14.0, w, heavy(32.0), HIGH, 2) + 4.0
+            y = p.text(p.fonts.writable(h.about), EDGE, y, w, plain(20.0), HIGH, 5) + 12.0
+            p.page.fill(EDGE, y, w, 2.0)
+            p.code(p.fonts.writable(h.code), y + 10.0)
+        },
         .Nothing => {
             p.bar("Fun", date)
             let _ = p.text("Write down a saying or add a recipe, and it shows up here.", EDGE, BAR + 40.0, WIDE - 2.0 * EDGE, plain(32.0))
         },
     }
+}
+
+/// Code from `top` down, as large as it fits, each line as far in as it was written.
+priv fn Panel.code(mut p: Panel, code: str, top: f32) {
+    let w = WIDE - 2.0 * EDGE
+    let lines = code.lines()
+    let size: f32 = 24.0
+    while size > 13.0 && !p.holds(lines, plain(size), w, HIGH - top - 10.0) { size -= 1.0 }
+    let base = top + p.fonts.regular.ascent * size
+    for l in lines {
+        if base > HIGH - 8.0 { return }
+        p.write(p.fitted(l, plain(size), w), EDGE, base, plain(size))
+        base += p.fonts.line(size)
+    }
+}
+
+priv fn Panel.holds(p: Panel, lines: Vec<str>, look: ink.Look, w: f32, h: f32) -> bool {
+    for l in lines { if p.wide(l, look) > w { return false } }
+    lines.len().to_f32() * p.fonts.line(look.size) <= h
 }
 
 /// A photo with any words in a band along the bottom, or the words alone, as large as they fit. `photo` is dots, 800 by 480.

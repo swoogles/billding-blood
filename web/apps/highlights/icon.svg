@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#1f1b33"/>
+  <!-- a drop, in braces -->
+  <path d="M32 14c6 9 10 14 10 20a10 10 0 0 1-20 0c0-6 4-11 10-20z" fill="#e8483c"/>
+  <path d="M27.500 34a5 5 0 0 0 4 5" fill="none" stroke="#ff9eb5" stroke-width="2.500" stroke-linecap="round"/>
+  <path d="M18 14c-5 0-5 3-5 8 0 6-1 9-5 10 4 1 5 4 5 10 0 5 0 8 5 8M46 14c5 0 5 3 5 8 0 6 1 9 5 10-4 1-5 4-5 10 0 5 0 8-5 8" fill="none" stroke="#f5d98b" stroke-width="3.500" stroke-linecap="round"/>
+</svg>

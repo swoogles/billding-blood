@@ -73,6 +73,17 @@ test "every screen" {
         p = Panel.blank(f, og)
         p.fun(.Recipe(r), date)
         save(p, "recipe")?
+        for h in [
+            highlights.Highlight { id: "a", title: "A driver can't be waiting and going at once", app: "Traffic", date: "2026-12-23", file: "", link: "",
+                about: "A driver coming to a crossing is in one of three states. The seconds spent waiting live inside the one state where they mean something.",
+                code: "pub enum Turn {\n    Approaching,\n    /// At the line, for so many seconds.\n    Waiting(f64),\n    /// It's theirs, until they're across.\n    Going,\n}" },
+            highlights.Highlight { id: "b", title: "Long lines", app: "Lists", date: "2026-12-23", file: "", link: "", about: "One line far too long for the display.",
+                code: "for choice in [\"Produce\", \"invented\"] {\n    let body = std.json.encode(DecisionReply { stop_reason: \"end_turn\", content: [AnswerBlock { text: .Some(std.json.encode(Decision { choice: choice.clone() })) }] })\n}" },
+        ] {
+            p = Panel.blank(f, og)
+            p.fun(.Highlight(h.clone()), date)
+            save(p, "highlight-${h.id}")?
+        }
         p = Panel.blank(f, og)
         p.message("Dinner is at 6. Don't forget your boots! 🥾", .None, date)
         save(p, "message")?

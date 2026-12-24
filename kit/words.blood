@@ -38,6 +38,11 @@ pub fn Row.add_to<Msg>(r: Row<Msg>, mut out: Vec<Words>) {
         .Note(t) => add_words(mut out, "note", t),
         .Trouble(t) => add_words(mut out, "trouble", t),
         .Text { lines, detail, .. } => add_words(mut out, "text", txt.dotted([std.text.join(lines, " "), std.text.join(detail, " ")])),
+        .Read(part) => part.add_to(mut out),
+        .Columns { left, right, .. } => {
+            for p in left { p.add_to(mut out) }
+            for p in right { p.add_to(mut out) }
+        },
         .Pick { label, detail, .. } => if !detail.is_empty() { add_words(mut out, "text", "$label: $detail") },
         .Check { name, detail, .. } => {
             if name.len() > 1 || !detail.is_empty() { add_words(mut out, "text", txt.dotted([std.text.join(name, " "), std.text.join(detail, " ")])) }

@@ -1,0 +1,152 @@
+/// A piece of Blood's code to show someone: what each part of a line is, and lines cut to fit.
+namespace txt
+
+@derive(Copy, Eq, Show)
+pub enum Tone {
+    Plain,
+    /// One of the language's own words.
+    Word,
+    /// A type, a case of one, or a constant.
+    Name,
+    Text,
+    Number,
+    Comment,
+}
+
+/// Its place among them, to look up a color by.
+pub fn Tone.place(t: Tone) -> u64 { match t { .Plain => 0, .Word => 1, .Name => 2, .Text => 3, .Number => 4, .Comment => 5 } }
+
+/// Some of a line, all in one tone, starting `at` so many letters across.
+@derive(Eq, Show)
+pub struct Bit {
+    pub text: str,
+    pub tone: Tone,
+    pub at: u64,
+}
+
+pub fn Bit.letters(b: Bit) -> u64 { across(b.text) }
+
+const WORDS: [str; 44] = [
+    "assert", "break", "catch", "const", "continue", "defer", "else", "ensures", "enum", "errdefer", "fail", "fails", "false", "fn", "for",
+    "fork", "from", "if", "impl", "in", "is", "layer", "let", "linear", "loop", "match", "move", "mut", "namespace", "needs", "priv",
+    "provide", "pub", "return", "service", "shareable", "struct", "test", "trait", "true", "try", "type", "view", "while",
+]
+
+fn is_word(s: str) -> bool {
+    for w in WORDS { if w == s { return true } }
+    false
+}
+
+fn is_letter(c: u32) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c > 127 }
+fn is_digit(c: u32) -> bool { c >= '0' && c <= '9' }
+
+/// Where the string that starts at `from` ends. What's put into one, "like ${this}", is part of it.
+fn string_end(cs: Vec<std.text.Char>, from: u64) -> u64 {
+    let depth: u64 = 0
+    let i = from + 1
+    while i < cs.len() {
+        if cs[i] == '\\' { i += 2; continue }
+        if cs[i] == '{' && (cs[i - 1] == '$' || depth > 0) { depth += 1 }
+        else if cs[i] == '}' && depth > 0 { depth -= 1 }
+        else if cs[i] == '"' && depth == 0 { return i + 1 }
+        i += 1
+    }
+    cs.len()
+}
+
+fn spelled(cs: Vec<std.text.Char>, from: u64, until: u64) -> str {
+    let out: str = ""
+    for i in from..until { out.push_char(cs[i]) }
+    out
+}
+
+/// The parts of a line, without the spaces between them.
+pub fn bits(line: str) -> Vec<Bit> {
+    let cs: Vec<std.text.Char> = []
+    for c in line.chars() { cs.push(c) }
+    let out: Vec<Bit> = []
+    let i: u64 = 0
+    while i < cs.len() {
+        let from = i
+        let c = cs[i]
+        if c == ' ' { i += 1; continue }
+        if c == '/' && i + 1 < cs.len() && cs[i + 1] == '/' || c == 0x2026 {
+            add_words_of(cs, from, cs.len(), .Comment, mut out)
+            break
+        }
+        let tone: Tone = .Plain
+        if c == '"' { i = string_end(cs, i); tone = .Text }
+        else if is_digit(c) { while i < cs.len() && (is_letter(cs[i]) || is_digit(cs[i]) || cs[i] == '.' && i + 1 < cs.len() && is_digit(cs[i + 1])) { i += 1 }; tone = .Number }
+        else if is_letter(c) || c == '@' {
+            i += 1
+            while i < cs.len() && (is_letter(cs[i]) || is_digit(cs[i])) { i += 1 }
+            let word = spelled(cs, from, i)
+            if c == '@' || is_word(word) && (from == 0 || cs[from - 1] != '.') { tone = .Word } else if c >= 'A' && c <= 'Z' { tone = .Name }
+        } else { while i < cs.len() && cs[i] != ' ' && cs[i] != '"' && cs[i] != '@' && !is_letter(cs[i]) && !is_digit(cs[i]) && !(cs[i] == '/' && i > from) { i += 1 } }
+        add_words_of(cs, from, i, tone, mut out)
+    }
+    out
+}
+
+/// A string or a comment goes in word by word, so it can be carried on below.
+fn add_words_of(cs: Vec<std.text.Char>, from: u64, until: u64, tone: Tone, mut out: Vec<Bit>) {
+    let at = from
+    for i in from..=until {
+        if i < until && cs[i] != ' ' { continue }
+        if i > at { out.push(Bit { text: spelled(cs, at, i), tone, at }) }
+        at = i + 1
+    }
+}
+
+/// What a line says, with its spaces back.
+pub fn line_of(parts: Vec<Bit>) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    for b in parts {
+        if b.at > at && !out.is_empty() { out.push(" ") }
+        out.push(b.text)
+        at = b.at + across(b.text)
+    }
+    out
+}
+
+/// How many letters across `line` is.
+fn across(line: str) -> u64 {
+    let n: u64 = 0
+    for _ in line.chars() { n += 1 }
+    n
+}
+
+pub fn longest(code: str) -> u64 {
+    let most: u64 = 0
+    for l in code.lines() { most = std.num.max(most, across(l)) }
+    most
+}
+
+/// `code`'s lines, with any over `room` letters carried on below, further in than it began. They're cut at a space when that will do.
+pub fn code_lines(code: str, room: u64) -> Vec<Vec<Bit>> {
+    let out: Vec<Vec<Bit>> = []
+    for l in code.lines() {
+        let all = bits(l)
+        let line: Vec<Bit> = []
+        // How far what's left has moved back.
+        let back: u64 = 0
+        let inset: u64 = if all.is_empty() { 0 } else { std.num.min(all[0].at + 4, room / 3) }
+        for i in 0..all.len() {
+            let b = all[i]
+            let end = b.at + across(b.text)
+            // Up to the next space, unless even a line to itself wouldn't hold that.
+            let whole = end
+            for j in i + 1..all.len() { if all[j].at != whole { break }; whole = all[j].at + across(all[j].text) }
+            let until = if whole - b.at > room - inset { end } else { whole }
+            if until - back > room && !line.is_empty() {
+                out.push(line.clone())
+                line = []
+                back = b.at - std.num.min(inset, b.at)
+            }
+            line.push(Bit { text: b.text.clone(), tone: b.tone, at: b.at - back })
+        }
+        out.push(line)
+    }
+    out
+}

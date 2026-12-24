@@ -1,0 +1,76 @@
+/// Blood highlights: pieces of these apps' own code worth showing, one to a screen.
+namespace client
+
+@derive(Copy)
+pub enum HighMsg { Next, Back, All, Open(u64), Close, Source, Share }
+
+/// `show` is which one, or "" for the newest. `screen` is "all" for the list of them.
+@derive(std.Json)
+pub struct HighPlace { pub show: str = "", pub screen: str = "" }
+
+pub struct Highs {
+    pub all: Vec<highlights.Highlight> = [],
+    pub place: HighPlace = HighPlace {},
+}
+
+/// The one on screen.
+pub fn Model.highlight(m: Model) -> Option<highlights.Highlight> { m.highs.all.get_cloned(highlights.place_of(m.highs.all, m.highs.place.show)) }
+
+priv fn Model.high_go(mut m: Model, push: bool, move place: HighPlace) {
+    let body = std.json.encode(place)
+    m.highs.place = move place
+    m.page.put_in_address(push, body)
+    m.lay_out_highs()
+    m.page.scroll_to_top()
+}
+
+/// To the one at `i`, going round at either end.
+priv fn Model.high_to(mut m: Model, push: bool, i: u64) {
+    let n = m.highs.all.len()
+    if n > 0 { let show = m.highs.all[i % n].id.clone(); m.high_go(push, HighPlace { show }) }
+}
+
+pub fn update_highs(mut m: Model, msg: HighMsg) {
+    let at = highlights.place_of(m.highs.all, m.highs.place.show)
+    let show = m.highs.place.show.clone()
+    match msg {
+        .Next => m.high_to(false, at + 1),
+        .Back => m.high_to(false, at + std.num.max(m.highs.all.len(), 1) - 1),
+        .All => m.high_go(true, HighPlace { show, screen: "all" }),
+        .Open(i) => m.high_to(true, i),
+        .Close => m.high_go(true, HighPlace { show }),
+        .Source => if m.highlight() is .Some(h) { m.page.open(h.link) },
+        .Share => if m.highlight() is .Some(h) { m.page.share("/?show=${h.id}", h.title) },
+    }
+}
+
+/// What the page says, for Highlights.
+pub fn highs_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(text) => {
+            m.highs.place = std.json.decode<HighPlace>(text) catch { _ => return false }
+            if m.page.stage == .Loading { m.page.get("highlights", "/highlights.json") }
+            m.lay_out_highs()
+            m.page.scroll_to_top()
+            return true
+        },
+        .Answered(a) => {
+            if a.key != "highlights" { return true }
+            let read: Option<Vec<highlights.Highlight>> = if a.is_good() { (try highlights.read(a.body)).ok() } else { .None }
+            if read is .Some(all) { m.highs.all = all.clone(); m.page.stage = .Ready; m.page.trouble = "" }
+            else if m.page.stage != .Ready { m.page.stage = .Failed; m.page.trouble = if a.is_good() { NONSENSE } else { a.why() } }
+        },
+        .Look { back } => { if back { m.page.get("highlights", "/highlights.json") }; return true },
+        .Key(key) => {
+            if m.page.stage != .Ready { return true }
+            if m.highs.place.screen == "all" { if key == "Escape" { update_highs(mut m, .Close) } }
+            else if key == "ArrowRight" || key == "SwipeLeft" { update_highs(mut m, .Next) }
+            else if key == "ArrowLeft" || key == "SwipeRight" { update_highs(mut m, .Back) }
+            return true
+        },
+        .Added(_) | .Typed(_) | .Filled(_) | .NewsOver | .Changed | .Remembered(_) => return true,
+        _ => return false,
+    }
+    m.lay_out_highs()
+    true
+}

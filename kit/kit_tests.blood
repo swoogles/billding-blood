@@ -137,3 +137,13 @@ test "a link says which part of a video, if it makes sense" {
     for (from, to) in [("56", ""), ("56", "56.2"), ("56", "40"), ("56", "soon"), ("56", "nan")] { assert clip_in(from, to) is .Some(p) && p.from == 56.0 && p.to is .None }
     for wrong in ["", "soon", "-3", "nan", "inf", "1e99"] { assert clip_in(wrong, "9") is .None }
 }
+
+test "code is as large as fits, and a tablet on its side has room for two columns" {
+    let p = page_of(400.0)
+    p.widths.mono = 640
+    assert p.code("let a = 1", 368.0, 400.0) is .Code { size, .. } && size == 20.0
+    let long = p.code("let a = one_thing_after_another(until, it, is, far, too, long)", 368.0, 400.0)
+    assert long is .Code { size: least, lines, .. } && least == 12.0 && lines.len() == 2
+    assert parts_height([.Space(10.0), long]) == 10.0 + 2.0 * 18.0 + 28.0
+    assert !p.is_wide() && page_of(1000.0).is_wide()
+}

@@ -124,12 +124,20 @@ priv fn any_recipe() -> Option<panel.Fun> needs { Db, std.sys.Stdio } fails { Db
     .Some(.Recipe(feasts.Recipe { id: text_at(row, 0), title: text_at(row, 1), ingredients: parts_of<cookbook.Ingredient>(text_at(row, 0), text_at(row, 2)) }))
 }
 
-/// A saying or a recipe, and the other when there's none.
-priv fn some_fun() -> panel.Fun needs { Db, std.sys.Random, std.sys.Stdio } {
-    let toss: Vec<u8> = std.sys.Random.bytes(1) catch { _ => [0] }
-    let saying_first = toss[0] % 2 == 0
-    for turn in 0..2u64 {
-        let found: Option<panel.Fun> = try { if (turn == 0) == saying_first { any_saying()? } else { any_recipe()? } } catch { _ => left_off<panel.Fun>("fun") }
+/// One of the highlights, which come with the page's files.
+priv fn any_highlight(assets: Assets, toss: u64) -> Option<panel.Fun> needs { std.sys.Stdio } {
+    let .Some(file) = assets.files.lookup("/highlights/highlights.json") else { return left_off("highlights") }
+    let all = highlights.read(std.text.from_utf8_lossy(file.plain)) catch { _ => return left_off("highlights") }
+    if all.is_empty() { .None } else { .Some(.Highlight(all[toss % all.len()].clone())) }
+}
+
+/// A saying, a recipe or a highlight, or another of them when there's none of that.
+priv fn some_fun(assets: Assets) -> panel.Fun needs { Db, std.sys.Random, std.sys.Stdio } {
+    let toss: Vec<u8> = std.sys.Random.bytes(2) catch { _ => [0, 0] }
+    for turn in 0..3u64 {
+        let found: Option<panel.Fun> = try {
+            match (toss[0].to_u64() + turn) % 3 { 0 => any_saying()?, 1 => any_recipe()?, _ => any_highlight(assets, toss[1].to_u64()) }
+        } catch { _ => left_off<panel.Fun>("fun") }
         if found is .Some(f) { return f.clone() }
     }
     .Nothing
@@ -146,7 +154,7 @@ pub fn fonts_in(assets: Assets) -> Option<ink.Fonts> {
 pub const USUAL_SIZE: (u64, u64) = (800, 480)
 
 /// `screen` as a picture of `size`, with the settings `l`.
-pub fn picture_of(fonts: ink.Fonts, screen: str, l: trmnl.Lineup, size: (u64, u64)) -> Vec<u8>
+pub fn picture_of(assets: Assets, fonts: ink.Fonts, screen: str, l: trmnl.Lineup, size: (u64, u64)) -> Vec<u8>
     needs { Db, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     let at = mountain_now()
@@ -154,7 +162,7 @@ pub fn picture_of(fonts: ink.Fonts, screen: str, l: trmnl.Lineup, size: (u64, u6
     let p = panel.Panel.blank(fonts, size)
     if screen == "groceries" { p.groceries(groceries_now(), date) }
     else if screen == "bus" { p.buses(next_buses(l, at), date) }
-    else if screen == "fun" { p.fun(some_fun(), date) }
+    else if screen == "fun" { p.fun(some_fun(assets), date) }
     else if screen == "message" {
         let m = l.message ?? trmnl.Message {}
         let kept: Option<Vec<u8>> = try { if m.photo { message_photo()? } else { .None } } catch { _ => left_off<Vec<u8>>("photo") }

@@ -40,6 +40,15 @@ pub const GAINING: u32 = 0x35C46A
 pub const BRAKING: u32 = 0xE8483C
 pub const SIGNAL: u32 = 0xFFC233
 
+/// Code, on its own dark paper.
+pub const CODE_PAPER: u32 = 0x1F1B33
+pub const CODE_INK: u32 = 0xE9E5F5
+pub const CODE_WORD: u32 = 0xFF9EB5
+pub const CODE_NAME: u32 = 0x8FE3CF
+pub const CODE_TEXT: u32 = 0xF5D98B
+pub const CODE_NUMBER: u32 = 0xB9A6FF
+pub const CODE_COMMENT: u32 = 0xA39CC0
+
 /// Shared by canvas rows and the picker. The app supplies a stable
 /// position in its full set of categories, never the position on screen.
 pub fn accents() -> Vec<u32> {
@@ -127,6 +136,7 @@ pub struct Looks {
     pub quiet: ui.StyleId,
     pub band: ui.StyleId,
     pub card: ui.StyleId,
+    pub code: ui.StyleId,
     /// Something to check off, and one that has been.
     pub item: ui.StyleId,
     pub continued: ui.StyleId,
@@ -191,6 +201,7 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str) -> Looks {
             bg: .Some(color(paper)), hover_bg: .Some(color(highlight)), radius: 8.0,
         }),
         card: v.style(ui.Style { bg: .Some(color(CARD)), border: .Some(color(edge)), border_w: 1.0, radius: 12.0, pad: ui.Insets.xy(12.0, 12.0) }),
+        code: v.style(ui.Style { bg: .Some(color(CODE_PAPER)), radius: 14.0, pad: ui.Insets.xy(14.0, 14.0) }),
         band: v.style(ui.Style { bg: .Some(color(highlight)), radius: 10.0, pad: ui.Insets.xy(12.0, 0.0) }),
     }
 }

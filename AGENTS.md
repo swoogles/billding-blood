@@ -1,0 +1,30 @@
+# For every agent working here
+
+- Read README.md first: what's shared, and how to add an app. DEPLOY.md has the steps for Fly.
+- Other agents push to `main` too. Work in a worktree, fetch and rebase before pushing or deploying, and deploy only what's on `main`.
+- This repository is public: no secrets, family details or real people in code, tests or commits.
+
+## Post a highlight when Blood shines
+
+https://highlights.blood.billdingsoftware.com shows small pieces of this repository that show off the Blood language. **Adding to it is part
+of finishing a piece of work, and nobody will remind you.** Before you say something is done, look back over what you wrote. If a piece of it is a
+technique worth stealing, or models something so cleanly that the code is its own explanation, post it. One or two for a milestone is right,
+and none is fine when nothing stands out. Not every commit has one.
+
+What makes a good one:
+
+- It shows something about the *language*: an enum that makes a wrong state impossible, `needs` and `fails` saying what a function touches, a `match`
+  that reads like the rule, a linear type, a comprehension, a test that states a promise. Clever arithmetic isn't one.
+- It isn't what another one already shows. Read the titles in `highlights/posts` first.
+- Someone who has never seen this repository gets it from a phone, in half a minute.
+
+How:
+
+1. Commit and push the code first, so the link has a commit to point at.
+2. Add `highlights/posts/<date>-<what-it-shows>.md`, in the shape of the ones there: a title that says the idea in plain words, `app:`,
+   `source: <file>@<commit>`, a few sentences (70 words at most) on what it's for and what Blood does for it, then the code in one ```` ```blood ```` block.
+   Copy the code exactly, 18 lines at most. A line of just `…` stands for some left out.
+3. `node tools/highlights.mjs` checks that the code is in that file at that commit, and works out the link's line numbers.
+4. Say only what's true of the code shown. Commit, push, and deploy it with your next release, or now if there won't be one.
+
+They also come up on the family's e-ink display, among the sayings and recipes.

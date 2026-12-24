@@ -13,7 +13,7 @@ pub fn screens() -> Vec<Screen> {
         Screen { id: "glance", title: "Family glance", about: "The calendar, lunch, the next bus, dance and groceries" },
         Screen { id: "groceries", title: "Groceries", about: "What's still to buy, from Lists" },
         Screen { id: "bus", title: "Next bus", about: "The next few buses from your stop, each way" },
-        Screen { id: "fun", title: "Fun", about: "A saying or a recipe" },
+        Screen { id: "fun", title: "Fun", about: "A saying, a recipe or a Blood highlight" },
         Screen { id: "message", title: "Message", about: "Your message or photo" },
     ]
 }

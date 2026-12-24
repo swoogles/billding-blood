@@ -4,7 +4,9 @@
 namespace kit
 
 priv const MARGIN: f32 = 16.0
-priv const WIDEST: f32 = 720.0
+/// As wide as is good for reading, and for things side by side.
+pub const WIDEST: f32 = 720.0
+pub const WIDE: f32 = 1200.0
 
 /// Something for the page to do. `op` is:
 /// - fetch, or write (a change the page keeps until the server has it): both come back as an [[Answer]]
@@ -196,6 +198,8 @@ pub struct Page {
     pub progress_counts: str = "0/0",
     pub width: f32 = 0.0,
     pub height: f32 = 0.0,
+    /// How wide the column may get. A screen made for a tablet on its side asks for more: see [[Page.is_wide]].
+    pub widest: f32 = WIDEST,
     pub widths: txt.Widths = txt.Widths { regular: [], bold: [] },
     /// The email signed in here, once known.
     pub who: str = "",
@@ -239,7 +243,10 @@ pub struct Page {
 pub fn Page.ask(mut p: Page, r: Request) { p.outbox.push(std.json.encode(r)) }
 
 /// How wide the column everything is in is.
-pub fn Page.column(p: Page) -> f32 { std.num.max(120.0, std.num.min(p.width, WIDEST) - 2.0 * MARGIN) }
+pub fn Page.column(p: Page) -> f32 { std.num.max(120.0, std.num.min(p.width, p.widest) - 2.0 * MARGIN) }
+
+/// Whether there's room for things side by side, as on a tablet on its side. A phone on its side is too short for that.
+pub fn Page.is_wide(p: Page) -> bool { p.width > p.height && p.width >= 800.0 && p.height >= 480.0 }
 
 pub fn Page.is_narrow(p: Page) -> bool { p.width < 620.0 }
 
