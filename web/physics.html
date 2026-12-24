@@ -16,11 +16,13 @@
       <option value="binary">Binary stars</option>
     </select>
     <output id="stats">Starting gravity engine…</output>
+    <span id="rate"></span>
   </header>
   <aside>
     <label>Gravity <output id="strength">1.0</output><input id="gravity" type="range" min="0" max="3" step="0.1" value="1"></label>
     <label>Speed <select id="speed"><option value="0.25">¼×</option><option selected value="1">1×</option><option value="2">2×</option></select></label>
-    <label>Bodies <select id="count"><option>256</option><option selected>1536</option><option>4000</option></select></label>
+    <label>Bodies <select id="count"><option>256</option><option selected>1536</option><option>4000</option><option value="10000">10,000</option><option value="25000">25,000</option></select></label>
+    <label>Octree <select id="theta" title="A larger opening angle groups more distant bodies together, trading accuracy for speed."><option value="0.5">Fine · 0.5</option><option value="0.85">Fast · 0.85</option></select></label>
     <label><input id="tree" type="checkbox"> Show octree</label>
   </aside>
   <section>

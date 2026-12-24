@@ -65,10 +65,14 @@ enum Visit {
     Use { next: u64 }
 }
 
-fn visit(cell: Cell, distance_squared: f64, theta: f64) -> Visit {
+fn visit(cell: Cell, p: Point, distance_squared: f64, theta: f64) -> Visit {
     if cell.count == 1 { return .Use { next: cell.end } }
     let width = 2.0 * cell.half
     if width * width < theta * theta * distance_squared {
+        // Above 1/sqrt(3), distance alone cannot exclude the body's own cube.
+        if theta > 0.57 && std.f64.abs(p.x - cell.center.x) <= cell.half
+            && std.f64.abs(p.y - cell.center.y) <= cell.half
+            && std.f64.abs(p.z - cell.center.z) <= cell.half { return .Open }
         return .Use { next: cell.end }
     }
     .Open
@@ -83,7 +87,7 @@ fn force(tree: Vec<Cell>, p: Point, theta: f64) -> Point {
         let y = c.mean.y - p.y
         let z = c.mean.z - p.z
         let r2 = x*x + y*y + z*z
-        match visit(c, r2, theta) {
+        match visit(c, p, r2, theta) {
             .Open => { i += 1 }
             .Use { next } => {
                 let softened = r2 + 0.0004
@@ -123,10 +127,10 @@ pub fn advance(mut bodies: [f64], mut boxes: [f64], dt: f64, gravity: f64, theta
         i += 1
     }
     if i < boxes.len() / 4 { boxes[i*4+3] = 0.0 }
+    if dt == 0.0 { return tree.len().to_u32() }
     let kick = gravity * dt / n.to_f64()
     for i in 0..n {
-        // At theta <= 0.5 a cell containing p can never pass the opening test.
-        let a = force(tree, points[i], std.f64.min(theta, 0.5))
+        let a = force(tree, points[i], theta)
         let j = i * 6
         bodies[j+3] += kick * a.x
         bodies[j+4] += kick * a.y

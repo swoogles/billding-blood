@@ -10,6 +10,7 @@ let yaw = -.46, tilt = .63, zoom = 1
 let running = !matchMedia('(prefers-reduced-motion: reduce)').matches
 let pending = false, reset = true, singles = 0, latest, spare, dirty = true
 let last = 0, credit = 0
+let refresh = false, elapsed = 0, ticks = 0, compute = 0, measuredAt = 0
 function play(value) {
   running = value
   $('play').textContent = running ? 'Pause' : 'Play'
@@ -17,6 +18,9 @@ function play(value) {
 play(running)
 function restart() {
   reset = true
+  ticks = compute = measuredAt = 0
+  zoom = 1
+  $('rate').textContent = ''
   singles = credit = 0
   $('count').disabled = $('scene').value === 'binary'
 }
@@ -24,7 +28,7 @@ $('reset').onclick = $('scene').onchange = $('count').onchange = restart
 $('play').onclick = () => play(!running)
 $('step').onclick = () => { play(false); singles++ }
 $('gravity').oninput = () => { $('strength').value = Number($('gravity').value).toFixed(1) }
-$('tree').onchange = () => { dirty = true }
+$('tree').onchange = () => { dirty = refresh = true }
 $('home').onclick = () => {
   yaw = -.46; tilt = .63
   zoom = latest ? 1 / Math.max(.6, latest.frame[latest.count * 6 + 3]) : 1
@@ -64,7 +68,7 @@ const stars = ['#68d9ff', '#ffa060'].map(color => {
   c.fillRect(0, 0, 48, 48)
   return tile
 })
-function draw({ frame: f, count, cells }) {
+function draw({ frame: f, count, boxLength }) {
   const w = canvas.clientWidth, h = canvas.clientHeight, d = Math.min(devicePixelRatio, 2)
   if (canvas.width !== Math.round(w*d) || canvas.height !== Math.round(h*d)) {
     canvas.width = Math.round(w*d); canvas.height = Math.round(h*d)
@@ -82,7 +86,7 @@ function draw({ frame: f, count, cells }) {
     ctx.strokeStyle = '#85cdff38'
     ctx.lineWidth = .7
     ctx.beginPath()
-    for (let i = count*6, end = i + Math.min(cells, 4096)*4; i < end; i += 4) {
+    for (let i = count*6, end = i + boxLength; i < end; i += 4) {
       const r = f[i+3]
       if (!r) break
       if (r * scale < 14) continue
@@ -101,7 +105,7 @@ function draw({ frame: f, count, cells }) {
   ctx.globalCompositeOperation = 'lighter'
   for (let i = 0; i < count; i++) {
     const j = i*6, [x,y,k] = project(f[j], f[j+1], f[j+2])
-    const size = (count === 2 ? 96 : count > 2000 ? 10 : 14) * k
+    const size = (count === 2 ? 96 : Math.max(4, Math.min(14, 630 / Math.sqrt(count)))) * k
     if (k) ctx.drawImage(stars[i%2], x-size/2, y-size/2, size, size)
   }
   ctx.globalCompositeOperation = 'source-over'
@@ -114,20 +118,32 @@ worker.onmessage = ({ data }) => {
   spare = latest?.frame.buffer
   latest = data
   dirty = true
+  if (data.steps) {
+    elapsed = data.ms / data.steps
+    ticks += data.steps
+    compute += data.ms
+  }
   $('stats').value = `${data.count} bodies · ${data.cells} cells · t ${(data.tick*.004).toFixed(3)}`
 }
 function animate(now) {
+  if (!measuredAt) measuredAt = now
+  if (now - measuredAt >= 1000) {
+    $('rate').textContent = ticks ? `${(ticks*1000/(now-measuredAt)).toFixed(1)} steps/s · ${(compute/ticks).toFixed(1)} ms/step` : 'Paused'
+    ticks = compute = 0
+    measuredAt = now
+  }
   if (dirty && latest) { draw(latest); dirty = false }
   if (running) credit = Math.min(3, credit + (now-last)*.06*Number($('speed').value))
   last = now
-  if (!pending && (reset || singles || (running && credit >= 1))) {
+  if (!pending && (reset || refresh || singles || (running && credit >= 1))) {
     const scene = $('scene').value, count = scene === 'binary' ? 2 : Number($('count').value)
-    const steps = reset ? 0 : singles ? 1 : Math.floor(credit)
+    const steps = reset || refresh ? 0 : singles ? 1 : Math.min(elapsed > 12 ? 1 : 3, Math.floor(credit))
     if (steps && singles) singles--
     else credit -= steps
-    worker.postMessage({ scene, count, reset, steps, gravity: Number($('gravity').value), buffer: spare }, spare ? [spare] : [])
+    worker.postMessage({ scene, count, reset, steps, gravity: Number($('gravity').value),
+      theta: Number($('theta').value), showTree: $('tree').checked, buffer: spare }, spare ? [spare] : [])
     pending = true
-    reset = false
+    reset = refresh = false
     spare = undefined
   }
   requestAnimationFrame(animate)

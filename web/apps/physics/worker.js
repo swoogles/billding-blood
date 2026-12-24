@@ -1,6 +1,7 @@
+const capacity = 25000
 const engine = WebAssembly.instantiateStreaming(fetch('/physics.wasm')).then(({ instance }) => {
   const e = instance.exports
-  return { e, p: e.blood_alloc(4000 * 48, 16), q: e.blood_alloc(4096 * 32, 16) }
+  return { e, p: e.blood_alloc(capacity * 48, 16), q: e.blood_alloc(capacity * 32, 16) }
 })
 
 // Dimensionless preview presets. Every restart uses the same initial conditions.
@@ -27,20 +28,25 @@ let tick = 0
 onmessage = async ({ data }) => {
   try {
     const { e, p, q } = await engine
-    const { count, scene, steps, gravity, reset, buffer } = data
+    const { count, scene, steps, gravity, reset, buffer, theta, showTree } = data
+    if (!Number.isInteger(count) || count < 1 || count > capacity) throw Error('Invalid body count')
     const n = count * 6
     if (reset) {
       tick = 0
       seed(new Float64Array(e.memory.buffer, p, n), scene)
     }
     let cells
+    const start = performance.now()
+    const boxLength = showTree ? 4 * count : 4
     for (let i = 0; i < Math.max(1, steps); i++) {
-      cells = e.advance(p, n, q, 4096 * 4, steps ? .004 : 0, gravity, .5)
+      cells = e.advance(p, n, q, boxLength, steps ? .004 : 0, gravity, theta)
     }
     tick += steps
-    const frame = new Float32Array(buffer ?? new ArrayBuffer((4000 * 6 + 4096 * 4) * 4))
+    const ms = performance.now() - start
+    const length = (n + boxLength) * 4
+    const frame = new Float32Array(buffer?.byteLength >= length ? buffer : new ArrayBuffer(length))
     frame.set(new Float64Array(e.memory.buffer, p, n))
-    frame.set(new Float64Array(e.memory.buffer, q, Math.min(cells, 4096) * 4), n)
-    postMessage({ frame, cells, tick, count }, [frame.buffer])
+    frame.set(new Float64Array(e.memory.buffer, q, boxLength), n)
+    postMessage({ frame, cells, tick, count, boxLength, steps, ms }, [frame.buffer])
   } catch (error) { postMessage({ error: error.message }) }
 }

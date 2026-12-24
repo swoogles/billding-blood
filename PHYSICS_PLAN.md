@@ -1,6 +1,6 @@
 # Physics Sandbox: browser rewrite
 
-**Start here:** 0.5. The first interactive version runs. Measure it before changing renderers. See the handoff log for implementation details.
+**Start here:** 0.5. Worker timings are below. Measure end-to-end rendering and interaction on physical phones before changing renderers.
 
 Build an interactive 3D gravity sandbox inside `billding-blood`. The first playable milestone is a binary star system you can orbit, pause, and step through. The main performance milestone is the original 4,000-body grazing collision. All simulation, editing, rendering, and recording should run in the browser, including offline after initial installation. Proposed host: `physics.blood.billdingsoftware.com`.
 
@@ -97,4 +97,15 @@ Remaining checks from the preview:
 
 - [ ] **0.2a** Force a missing Wasm response and verify the visible startup error.
 - [ ] **0.3a** Profile memory, snapshot order and input latency over a sustained 4,000-body run.
-- [ ] **3.4a** Compare octree forces with independent direct sums and expose opening angle. Tree construction, traversal and visualization already exist.
+- [x] **3.4a** Compare octree forces with independent direct sums and expose opening angle. Tree construction, traversal and visualization already exist.
+
+2026-12-23 | Physics web | 3.4a complete; 0.5 partial. Fast (0.85) and Fine (0.5) modes, live steps/s and worker ms/step, 10,000 and 25,000 bodies. The overlay now accepts up to one internal cell per body. `blood test physics` (4), check, lint, build and Chromium `e2e/physics.cjs` passed. The independent 256-point fixture checks relative RMS error below 2% at 0.5 and 7% at 0.85; other distributions still need measurements. No additional highlight: this extends the existing octree post with numerical checks.
+
+Median worker ms per step on M1 Max, `node e2e/physics_bench.cjs` and `BROWSER=webkit node e2e/physics_bench.cjs`. First 5 steps discarded, next 20 timed, initial grazing encounter, tree overlay off. Excludes presentation, buffer transfer and worker scheduling. Physical phones unmeasured.
+
+| Bodies | Chromium Fine | Chromium Fast | WebKit Fine | WebKit Fast |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,536 | 3.2 | 1.9 | 3 | 2 |
+| 4,000 | 12.5 | 6.2 | 11 | 6 |
+| 10,000 | 43.6 | 19.1 | 39 | 17 |
+| 25,000 | 145 | 56.4 | 127 | 52 |

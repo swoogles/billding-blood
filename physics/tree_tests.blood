@@ -4,11 +4,50 @@ test "a distant cluster can be one mass, but never the cluster we are inside" {
     let points = [Point { x: -1.0 }, Point { x: 1.0 }]
     let cells: Vec<Cell> = []
     grow(mut cells, points, Point {}, 1.0, 0)
-    assert visit(cells[0], 100.0, 0.5) is .Use { next: 3 }
-    assert visit(cells[0], 1.0, 0.5) is .Open
+    assert visit(cells[0], Point { x: 10.0 }, 100.0, 0.5) is .Use { next: 3 }
+    assert visit(cells[0], points[0], 1.0, 0.5) is .Open
+    assert visit(cells[0], Point { x: 1.0, y: 1.0, z: 1.0 }, 11.0, 0.85) is .Open
     let a = force(cells, points[0], 0.5)
     assert std.f64.abs(a.x - 0.25) < 0.0001
     assert a.y == 0.0 && a.z == 0.0
+}
+
+test "opening angle trades accuracy for speed within a measured error budget" {
+    let points: Vec<Point> = []
+    for i in 0..256 {
+        points.push(Point {
+            x: (i * 71 % 257).to_f64() / 257.0
+            y: (i * 43 % 251).to_f64() / 251.0
+            z: (i * 23 % 241).to_f64() / 241.0
+        })
+    }
+    let cells: Vec<Cell> = []
+    grow(mut cells, points, Point {}, 1.0, 0)
+    let angles: Vec<f64> = [0.0, 0.5, 0.85]
+    for theta in angles {
+        let error = 0.0
+        let total = 0.0
+        for p in points {
+            let exact = Point {}
+            for q in points {
+                let x = q.x - p.x
+                let y = q.y - p.y
+                let z = q.z - p.z
+                let d = std.f64.sqrt(x*x + y*y + z*z + 0.0004)
+                exact.x += x / (d*d*d)
+                exact.y += y / (d*d*d)
+                exact.z += z / (d*d*d)
+            }
+            let a = force(cells, p, theta)
+            let x = a.x - exact.x
+            let y = a.y - exact.y
+            let z = a.z - exact.z
+            error += x*x + y*y + z*z
+            total += exact.x*exact.x + exact.y*exact.y + exact.z*exact.z
+        }
+        let limit = if theta == 0.0 { 1e-12 } else if theta == 0.5 { 0.02 } else { 0.07 }
+        assert std.f64.sqrt(error / total) < limit
+    }
 }
 
 test "coincident particles terminate and exert no force on each other" {
