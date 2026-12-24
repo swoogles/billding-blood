@@ -1,0 +1,100 @@
+# Physics Sandbox: browser rewrite
+
+**Start here:** 0.5. The first interactive version runs. Measure it before changing renderers. See the handoff log for implementation details.
+
+Build an interactive 3D gravity sandbox inside `billding-blood`. The first playable milestone is a binary star system you can orbit, pause, and step through. The main performance milestone is the original 4,000-body grazing collision. All simulation, editing, rendering, and recording should run in the browser, including offline after initial installation. Proposed host: `physics.blood.billdingsoftware.com`.
+
+## How to pick up work
+
+1. Read the latest handoff below, the repository README (especially “Shared first” and “Adding an app”), and the relevant source files. Check the working tree for concurrent changes.
+2. Pick one unclaimed task whose prerequisites are complete. Append your name/session, date, and task ID to the handoff log before starting. Coordinate edits to shared files. Split oversized tasks into smaller numbered checkboxes.
+3. Verify the task against its check below. For Blood changes run focused `blood test` during development, then `blood check` and `blood lint` for affected packages. Use `./build.sh` for integration and the app's browser tests for UI work.
+4. Tick only verified tasks. Update “Start here” and append evidence, blockers, and the next useful task. Leave incomplete work unchecked and release the claim when stopping. Record changes to the proposed architecture here.
+5. At each milestone review `AGENTS.md` and the titles in `highlights/posts/`. For a new Blood technique, push the source first, quote it exactly in a post pointing to that commit, run `node tools/highlights.mjs`, then publish with the release. Log the post and verify it at https://highlights.blood.billdingsoftware.com. If there is no new technique, record that decision.
+
+## Reference material
+
+- Target: `~/Repositories/billding-blood`. Work in a separate worktree. See `workspace.blood`, `build.sh`, `tools/site.mjs`, `web/page.js`, `client/app.blood`, `server/apps.blood`, `e2e/harness.cjs`, and `DEPLOY.md`.
+- Original: `~/Repositories/Physics`. Keep this checkout intact as a reference. Read `SCENARIOS.md`, `configs/`, `src/Physics/{ScenarioSpec,ScenarioBuilder,Simulation,Interactions,ArrivalSchedule}.cpp`, and `STREAMING_RECORDER.md`.
+- From the original checkout, if built: `./build/PhysicsSandbox --config configs/pair-grazing.properties --seed 48192 --print-setup`. Capture resolved groups and diagnostics as fixtures. Use recorded JSON sidecars for longer-run comparisons. Document units, defaults, and RNG differences before interpreting discrepancies.
+
+## Experience and architecture
+
+Open to a moving scene. Keep the viewport prominent, playback below it, and scenario settings in a collapsible inspector. Show body count, merges, simulated time, and FPS. Live controls take effect at a simulation step boundary. Initial-condition changes preview values and offer a restart. Camera movement must never change physics.
+
+| Proposed location | Responsibility |
+| --- | --- |
+| `physics/` | Pure Blood package: vectors, particle state, gravity, integration, collisions, octree, scenarios, arrivals, diagnostics. Test natively and in Wasm. |
+| `physics_worker/` | Separate Blood Wasm entry point for stepping, commands, and snapshots. |
+| `client/physics.blood`, `client/physics_view.blood` | State and controls using shared `kit` components and accessible descriptions. |
+| `web/apps/physics/` | App metadata, icons, worker host, WebGL2 renderer, camera, input, local presets. Start with locally bundled Three.js and custom particle shaders. |
+| `server/physics.blood` | Existing authentication/access conventions, optional account saves and sharing. No simulation compute. |
+| `e2e/physics.cjs` | Browser integration and regression tests. |
+
+Validate the worker and renderer choices in Phase 0. The existing build uses `wasm32-unknown-unknown --dev --opt s` with documented compiler workarounds. Keep extra Wasm, renderer assets, and worker scripts specific to Physics so other apps avoid downloading them. Use transferable packed buffers for snapshots, bounded queues, and separate simulation and display clocks. Keep physical coordinates in double precision; convert to camera-relative floats for the GPU.
+
+## Phase 0 — Browser integration
+
+- [ ] **0.1** Verify shared menu navigation to Physics and back to another app. Server registration, generated icons, custom page and `e2e/all.cjs` entry are in place. No database or shared client dispatch needed.
+- [x] **0.2** Build a separate Blood Wasm worker module. Update workspace, build, and site packaging. Verify a browser worker loads it, advances a counter and returns the value. Startup error check: 0.2a.
+- [x] **0.3** Send 4,000 moving XYZ positions from the worker through reusable buffers. Verify playback, pause and resume. Sustained profiling: 0.3a.
+- [ ] **0.4** Mount the WebGL2 viewport alongside the Blood UI. Draw the points with depth, orbit, pan, zoom, touch gestures, and resizing. Verify input stays with the intended surface and unsupported browsers get a clear message.
+- [ ] **0.5** Measure desktop and mobile frame rate, worker step time, memory, and control responsiveness. Record browser/device details and any unavailable coverage. Confirm orbit and pause remain usable under load before scaling up.
+
+## Phase 1 — First playable orbit
+
+- [ ] **1.1** Define 3D vectors, stable body IDs, mass, radius, position, velocity, acceleration, units, and seeded generation. Test vector operations and repeatable initial states.
+- [ ] **1.2** Implement direct pairwise gravity with configurable softening. Test analytical forces, symmetry, and coincident positions.
+- [ ] **1.3** Implement fixed-step leapfrog or velocity Verlet. Measure orbital period, radius, momentum, and energy drift for an isolated binary. Document tolerances and test convergence as the timestep shrinks.
+- [ ] **1.4** Connect binary and three-body presets to the worker and renderer. Add play, pause, single-step, restart, and playback speed. Check one step advances exactly one tick and equal tick counts agree at different display rates.
+
+## Phase 2 — Interactive sandbox
+
+- [ ] **2.1** Add selection, inspector, body following, center-of-mass tracking, automatic framing, and perspective/orthographic modes. Check camera changes leave state untouched.
+- [ ] **2.2** Add an empty sandbox, selectable placement plane, drag-to-set velocity, numeric XYZ editing, deletion, and group insertion. Verify an out-of-plane launch from two camera angles.
+- [ ] **2.3** Add live gravity, damping, and collision controls. Separate restart-only settings such as initial separation, count, spin, and seed. Verify edits apply at the advertised time.
+- [ ] **2.4** Implement collision detection and optional merging. Test mass and linear momentum conservation, deterministic merge order, and selection after a merge.
+- [ ] **2.5** Add toggleable trails, velocity vectors, axes, and live graphs for energy, momentum, RMS radius, and merge count. Bound history and verify diagnostics on a known orbit.
+
+## Phase 3 — Original scenarios and scale
+
+- [ ] **3.1** Capture reference fixtures. Import `.properties` into a versioned scenario model. Report unsupported settings and test units, automatic timestep selection, and seed handling.
+- [ ] **3.2** Port cluster and pair generators. Verify `cold-collapse`, `spinning-disk`, `pair-grazing`, and `pair-accretion` against setup diagnostics.
+- [ ] **3.3** Port chaotic, diamond, and explicit arrangements. Check `chaotic.properties` and `explicit-example.properties`, including per-group virial settings. Add editable seeds and Randomize.
+- [ ] **3.4** Add a 3D Barnes–Hut octree, adjustable opening angle, and optional tree visualization. Compare force error and runtime with direct gravity across fixed seeds, including dense clusters and coincident bodies.
+- [ ] **3.5** Offer Scientific and Cinematic modes. Default Scientific to natural evolution without forced merges, damping, or containment. Expose cinematic collision-radius ramps, merge targets, jump limits, damping, and boundary forces. Test each independently. Define legacy frame-based rules in simulation ticks so display FPS cannot change outcomes.
+- [ ] **3.6** Port population-triggered group arrivals. Verify replenishment respects the configured population cap and accounts for added mass and momentum.
+- [ ] **3.7** Benchmark the original 4,000-body grazing pass at `octree_theta=0.5`. Record hardware, browser, step throughput, FPS, memory, and input latency. Compare initial diagnostics and trajectory statistics with C++; chaotic runs can diverge. Set device-specific defaults from measurements.
+
+Performance targets to investigate: 100–500 bodies with direct gravity, 1,000–4,000 with the octree, then 10,000–25,000 after profiling. Consider parallelism or WebGPU for 50,000+ only after measuring bottlenecks. These are unverified targets.
+
+## Phase 4 — Save, share, and release
+
+- [ ] **4.1** Save locally and import/export versioned scenarios and snapshots. Preserve seed, resolved settings, engine version, and current state for resume. Test round trips, malformed input, and size limits.
+- [ ] **4.2** Support reproducible preset URLs such as `/?scenario=pair-grazing&seed=48192`. Verify a fresh browser reconstructs the same starting configuration for the same version.
+- [ ] **4.3** Add optional account sync and explicit sharing through existing server policies. Verify ownership, unauthorized access denial, and offline edits.
+- [ ] **4.4** Cache all app assets including worker Wasm and renderer dependencies. Reload offline and exercise presets, editing, playback, and local saves. Check keyboard, screen reader, touch, and small-screen behavior.
+- [ ] **4.5** Run the full build and browser suite. Verify host routing, DNS, certificate, and deployment requirements in `DEPLOY.md`. With release approval, deploy and smoke-test Physics and existing apps.
+
+## Phase 5 — Recording and exploration
+
+- [ ] **5.1** Export high-resolution stills and browser-native video with run metadata. Verify playback and provide a clear fallback for unsupported recording formats.
+- [ ] **5.2** Add bounded checkpoints and timeline scrubbing. Compare restored state with uninterrupted playback at the same tick.
+- [ ] **5.3** Run cancellable parameter sweeps locally. Compare seeded variations, adapt original scoring ideas, and save interesting runs to a gallery. Verify a selected result can be reproduced.
+- [ ] **5.4** Add solar system, asteroid belt, slingshot, and ring formation examples with documented units and editable starting conditions.
+
+Future ideas after gravity: electric and magnetic fields, springs, cloth, rigid bodies, fluids, user-defined force fields, and guided experiments.
+
+## Handoff log
+
+Append one line per claim or update: `date | agent/session | task ID | claimed/done/blocked/released | checks and results | next step`.
+
+2026-12-23 | Physics web | c2ebaef | First playable preview. `physics/tree.blood` contains the engine and Wasm entry point. `web/physics.html` uses the site's custom page option. `web/apps/physics/` handles the worker, deterministic preview presets, native controls, shared account bar and 3D projection onto Canvas 2D. WebGL is deferred pending measurements. One request at a time, two transferable snapshots. Equal masses, dimensionless units, fixed step 0.004, opening angle 0.5. The tree overlay shows internal cells large enough to see, capped at 4,096. These presets still need comparison with the original configurations. Three Blood tests passed: distant/near cells and analytical force, coincident points, and a binary orbit. `blood check physics` and `blood lint physics` passed.
+
+2026-12-23 | Physics web | `node e2e/physics.cjs` passed in Chromium at phone viewport size. Checked restart, single step, pause, changing the octree overlay, 4,000 bodies moving, and binary preset. `./build.sh` and `./linux.sh` passed sequentially. Highlight: `2026-12-23-skip-a-whole-cluster.md`, “When a thousand stars count as one”.
+
+Remaining checks from the preview:
+
+- [ ] **0.2a** Force a missing Wasm response and verify the visible startup error.
+- [ ] **0.3a** Profile memory, snapshot order and input latency over a sustained 4,000-body run.
+- [ ] **3.4a** Compare octree forces with independent direct sums and expose opening angle. Tree construction, traversal and visualization already exist.
