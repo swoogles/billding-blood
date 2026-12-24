@@ -506,7 +506,7 @@ function buildQuadBuckets(data, count, clipCount, field, pointerFocus, part) {
   return { order, baseFirst, ovFirst }
 }
 
-export async function renderer(back, fail, overlay = null, plain = false) { // billding: `plain` draws without the graphics chip
+export async function renderer(back, fail, overlay = null, plain = false) { // billding: `plain` draws without WebGPU
   if (!plain && typeof navigator !== 'undefined' && navigator.gpu) {
     let device = null
     let destroyed = false

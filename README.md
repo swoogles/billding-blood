@@ -100,8 +100,10 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
   so changing that means turning them on again.
 - Every app installs (`web/home.js`): "Install this app" in the account menu, an offer on a phone from the second visit until it's answered, and
   `auth.<domain>/install` for all of them, the page of apps included. Chrome and Edge ask with one tap; other browsers have no way to, so it shows the steps for that browser.
-- A page that can't draw doesn't stay empty (`web/trouble.js`). If the device takes the graphics chip away, it goes on without it. After anything worse, it opens itself again once, then offers to.
-  Either way the server logs `browser:graphics-lost`, `browser:page-broken` or `browser:page-unopened`, with the app, screen size and browser (`server/trouble.blood`). `e2e/trouble.cjs` breaks a page on purpose.
+- Pages are drawn without WebGPU (`plain: true` in `web/page.js`). Safari's hands back an old picture when a canvas is copied, which covered every word
+  wherever a strip lay on the page. Playwright's WebKit and the iPad simulator have no WebGPU, so neither showed it; a `WKWebView` on a Mac does.
+- A page that can't draw doesn't stay empty (`web/trouble.js`). It opens itself again once, then offers to. The server logs `browser:page-blank`,
+  `browser:page-broken` or `browser:page-unopened`, with the app, screen size and browser (`server/trouble.blood`). `e2e/trouble.cjs` breaks a page on purpose.
 - A page can also go blank with nothing failing, so every two seconds it checks that it's in view and has words on it. If not, it repairs itself and logs `browser:page-blank` with what it saw.
   Zooming must never change the page's size: `visualViewport.height` shrinks with it, so multiply by its `scale`.
 - New releases follow the Scala apps' rule (`web/install.js`). Each is fetched behind the one in use, and taken by itself when the app is opened, or

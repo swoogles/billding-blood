@@ -21,7 +21,7 @@ import { snapshot } from './files.js'
 import { tapes } from './tape.js'
 import { timers } from './timers.js'
 import { scrolling } from './touch.js'
-import { broken, lost, plain, unopened, watchOver } from './trouble.js'
+import { broken, unopened, watchOver } from './trouble.js'
 
 // Numbered as in kit/page.blood.
 const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16, now: 17, sound: 20, tape: 21, count: 22, frame: 23, dialed: 24, timed: 25 }
@@ -507,8 +507,9 @@ export function begin(settings) {
   const stopped = err => { broken(err, mayLose); return true }
   start({
     captureScroll: true,
-    plain: plain(),
-    onTrouble: lost,
+    // Safari's WebGPU copies an old picture over the words when a strip lies on the page. These pages don't need it, and
+    // without it every browser draws them the same way.
+    plain: true,
     onFail: stopped,
     onOpen(surface) {
       ({ app, send } = surface)

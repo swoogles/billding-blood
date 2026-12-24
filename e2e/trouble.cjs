@@ -1,16 +1,13 @@
-// A page that can't draw doesn't stay empty: without the graphics chip it goes on where it was, and after anything worse it
-// opens itself again.
-// Playwright's own Chromium has no graphics chip to lose.
-if (require('fs').existsSync('/Applications/Google Chrome.app')) process.env.CHROME = '1'
+// A page doesn't stay empty: emptied or squeezed, it draws itself again, and when it can't draw at all it opens itself again.
 const { run, sql, nap, check, until, tree, serverErrors } = require('./harness.cjs')
-const text = s => `Step ${s} says stir`
+const text = s => `Step ${s} says stir${s === 2 ? ' for 5 minutes' : ''}`
 run(async person => {
   sql(`INSERT INTO feasts.recipes (id,title,servings,ingredients,steps,tags,created_by,updated_by) VALUES ('soup','Plain soup',2,'[{"id":"a","name":"water"}]','${JSON.stringify([1, 2, 3].map(n => ({ id: `s${n}`, text: text(n), uses: [] })))}','{}','a@example.com','a@example.com') ON CONFLICT DO NOTHING`)
   const p = await person('feasts.family', 'admin@example.com')
   await p.setViewportSize({ width: 1180, height: 820 })
   await p.addInitScript(() => {
-    const ask = globalThis.GPUAdapter?.prototype.requestDevice
-    if (ask) GPUAdapter.prototype.requestDevice = async function (...a) { return globalThis.chip = await ask.apply(this, a) }
+    globalThis.asked = 0
+    Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => { globalThis.asked++; return null } } })
   })
   const at = n => until(`step ${n} is there`, async () => (await tree(p)).includes(text(n)))
   // The buttons are there for a screen reader even when nothing is drawn, so look at the canvases too.
@@ -27,19 +24,14 @@ run(async person => {
   await p.keyboard.press('ArrowRight')
   await at(2)
 
-  const chip = await p.evaluate(() => !!globalThis.chip)
-  if (process.env.CHROME && !process.env.BROWSER) check('drawing with the graphics chip', chip)
-  if (chip) {
-    await p.evaluate(() => { globalThis.stayed = true; chip.destroy() })
-    await said('graphics-lost')
-    await until('still drawn', drawn)
-    await at(2)
-    await p.keyboard.press('ArrowRight')
-    await at(3)
-    check('on the same page, with nothing said', await p.evaluate(() => globalThis.stayed && document.getElementById('error').hidden))
-    await p.keyboard.press('ArrowLeft')
-    await at(2)
-  }
+  // Safari's WebGPU blanked the words wherever a strip lay on the page, and no other browser does, so none is asked for it.
+  check('drawn without WebGPU', await p.evaluate(() => globalThis.asked) === 0)
+  await p.keyboard.press('ArrowRight')
+  await at(3)
+  await until('the timer it left is offered', async () => (await tree(p)).includes('Start 5 min'))
+  check('words under the strip', await drawn())
+  await p.keyboard.press('ArrowLeft')
+  await at(2)
 
   // Nothing fails here, and the page still has to come back.
   if (!process.env.BROWSER) {
@@ -53,6 +45,7 @@ run(async person => {
   }
   const quiet = () => serverErrors().filter(l => l.includes('browser:page-blank')).length
   check('a page that is fine is left alone', quiet() === 0, serverErrors())
+  await nap(700) // until the step has slid in, as sliding draws it again anyway
   await p.evaluate(() => { globalThis.stayed = true; const c = document.getElementById('labels'); c.getContext('2d').clearRect(0, 0, 9999, 9999) })
   await until('an emptied page is drawn again', drawn, 4000)
   await said('page-blank')

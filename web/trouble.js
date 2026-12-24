@@ -1,9 +1,6 @@
-// When the page can't draw: it says so in the server's log, and opens itself again where it was. Drawing without the
-// graphics chip is slower and doesn't break, so after any trouble this tab does.
-const PLAIN = 'draws without the graphics chip', REOPENED = 'opened itself again at'
+// When the page can't draw: it says so in the server's log, and opens itself again where it was.
+const REOPENED = 'opened itself again at'
 const AGAIN = 60_000 // broken twice within this, opening again won't help
-
-export const plain = () => !!sessionStorage.getItem(PLAIN)
 
 export function report(stage, err) {
   const detail = String(err?.stack ?? err).slice(0, 600)
@@ -12,15 +9,9 @@ export function report(stage, err) {
   fetch('/api/trouble', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ stage, detail, size }) }).catch(() => {}) // no signal: it's in the console
 }
 
-// The graphics chip was taken away, and the page has gone on without it.
-export function lost(stage, err) {
-  sessionStorage.setItem(PLAIN, '1')
-  report(stage, err)
-}
-
 // Nothing more can be drawn. `mayLose()` says when opening again would lose something.
 export function broken(err, mayLose) {
-  lost('page-broken', err)
+  report('page-broken', err)
   const last = Number(sessionStorage.getItem(REOPENED) ?? 0)
   if (Date.now() - last > AGAIN && !mayLose()) {
     sessionStorage.setItem(REOPENED, Date.now())
