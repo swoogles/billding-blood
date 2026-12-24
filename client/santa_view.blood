@@ -17,7 +17,7 @@ priv fn add_draw(mut m: Model, mut rows: Vec<kit.Row<Msg>>, d: santa.Draw) {
     m.santa.shown.push(d.clone())
     let open = d.season.active
     if d.recipient is .Some(r) {
-        rows.push(m.page.text_row<Msg>("You're Santa for ${r.name}.", true))
+        rows.push(m.page.display_row<Msg>("You're Santa for ${r.name}."))
         if !d.budget.is_empty() { rows.push(.Note("Up to ${d.budget}")) }
         if r.wishes is .Some(w) && !w.trim().is_empty() { add_wishes(mut m, mut rows, "${r.name}'s wish list", w, "") }
         else { m.say_note(mut rows, "${r.name} ${if open { "hasn't written a wish list yet. You'll get an email when they do" } else { "didn't write a wish list" }}.") }
@@ -44,9 +44,9 @@ priv fn exchange_rows(mut m: Model, mut rows: Vec<kit.Row<Msg>>, at: u64) {
     }
     for d in e.draws { if d.season.active { add_draw(mut m, mut rows, d) } }
     if !e.board.is_empty() {
-        rows.push(.Heading("Everyone's progress, ${e.seasons[0].year}"))
+        rows.push(.Gap)
         m.say_note(mut rows, "${e.tally()}. Nobody sees who has whom.")
-        for p in e.board { rows.push(m.page.noted_row<Msg>(p.name, p.said())) }
+        for r in m.page.measured_rows<Msg>("Everyone's progress, ${e.seasons[0].year}", "", [kit.Measure { amount: "", what: p.name.clone(), detail: p.said() } for p in e.board], false) { rows.push(r.clone()) }
     }
     if e.organizer {
         rows.push(.Gap)

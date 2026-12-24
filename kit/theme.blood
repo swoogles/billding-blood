@@ -199,9 +199,12 @@ pub struct Looks {
     pub chip_words: Vec<ui.StyleId>,
     /// A title that may take several lines.
     pub display: ui.StyleId,
-    /// The colors of words, and of the app.
+    /// Something said, as on a card of [[Page.quote_row]].
+    pub quote: ui.StyleId,
+    /// The colors of words, of the app, and of its highlight.
     pub ink: u32,
     pub accent: u32,
+    pub wash: u32,
 }
 
 /// An app's own color: on its primary buttons, step numbers and section names, and the browser's bar. `paper` is
@@ -319,8 +322,10 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str, tone: str = "") -> Looks {
         chips: [v.style(ui.Style { bg: .Some(color(rgb)), border: .Some(color(edge)), border_w: if pop { 2.0 } else { 0.0 }, corners: .Capsule }) for rgb in chip_tones(pop, accent)],
         chip_words: [v.style(centered_bold(SMALL_SIZE, if i == 0 { CARD } else { ink })) for i in 0..chip_tones(pop, accent).len()],
         display: v.style(text_style(DISPLAY_SIZE, if pop { ui.FACE_BOLD } else { ui.FACE_SEMIBOLD }, ink)),
+        quote: v.style(text_style(22.0, ui.FACE_BOLD, if pop { accent } else { ink })),
         ink,
         accent,
+        wash: highlight,
     }
 }
 

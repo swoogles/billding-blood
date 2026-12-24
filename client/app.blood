@@ -160,7 +160,7 @@ pub fn Model.read_out(mut m: Model) {
 
 pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let look = kit.looks(mut v, m.page.theme, m.page.accent)
-    let own = script_looks(mut v)
+    let own = script_looks(mut v, look)
     v.col("page", ui.Box { style: look.page, w: .Fill, h: .Fill, align: .Center }) { mut v =>
         match m.app { .Lines => lines_header(m, mut v, look), .Lists => lists_header(m, mut v, look), .Sayings => sayings_header(m, mut v, look), .Feasts => feasts_header(m, mut v, look), .School | .Trmnl | .Help | .Traffic => {}, .Santa => santa_header(m, mut v, look), .Bus => bus_header(m, mut v, look), .Dance => dance_header(m, mut v, look), .Discuss => talks_header(m, mut v, look), .Spaces => spaces_header(m, mut v, look), .Highlights => highs_header(m, mut v, look) }
         m.page.rows(mut v, m.rows, |i: u64| -> bool { m.app == .Lines && m.is_current(i) }, |mut v: ui.View<Msg>, i: u64| {

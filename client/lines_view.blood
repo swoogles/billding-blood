@@ -10,16 +10,17 @@ priv struct ScriptLooks {
     hidden: ui.StyleId,
 }
 
-priv fn script_looks(mut v: ui.View<Msg>) -> ScriptLooks {
+/// A script in the app's own color: your lines, your name above them, and the words still hidden.
+priv fn script_looks(mut v: ui.View<Msg>, look: kit.Looks) -> ScriptLooks {
     ScriptLooks {
-        mine: v.style(kit.text_style(kit.TEXT_SIZE, ui.FACE_REGULAR, kit.PURPLE)),
+        mine: v.style(kit.text_style(kit.TEXT_SIZE, ui.FACE_REGULAR, look.accent)),
         speaker: v.style(kit.text_style(13.0, ui.FACE_SEMIBOLD, kit.SOFT)),
-        my_speaker: v.style(kit.text_style(13.0, ui.FACE_BOLD, kit.PURPLE)),
+        my_speaker: v.style(kit.text_style(13.0, ui.FACE_BOLD, look.accent)),
         hidden: v.style(ui.Style {
             font: ui.Font.sized(kit.TEXT_SIZE, ui.FACE_REGULAR)
-            color: .Some(kit.color(kit.PURPLE))
-            bg: .Some(kit.color(kit.TINT))
-            hover_bg: .Some(ui.Color.mix_srgb(kit.color(kit.TINT), kit.color(kit.PURPLE), 0.12))
+            color: .Some(kit.color(look.accent))
+            bg: .Some(kit.color(look.wash))
+            hover_bg: .Some(ui.Color.mix_srgb(kit.color(look.wash), kit.color(look.accent), 0.12))
             radius: 5.0
             pad: ui.Insets.zero()
             text_align: .Some(.Center)

@@ -53,7 +53,8 @@ pub enum Row<Msg> {
     /// instead, with a line between them.
     Columns { left: Vec<Part>, left_wide: f32, right: Vec<Part>, right_wide: f32, high: f32, lined: bool },
     /// Something to read, in a box of its own. Make it with [[Page.card_row]], which fits the text.
-    Card { head: Vec<str>, text: Vec<str>, foot: str, buttons: Vec<Button<Msg>> },
+    /// `big` text is something said, to be read first: make that with [[Page.quote_row]].
+    Card { head: Vec<str>, text: Vec<str>, foot: str, buttons: Vec<Button<Msg>>, big: bool = false },
     /// Somewhere to jump to, big enough to hit without looking for long. `after` is beside it, and `on` says it's where they are.
     Jump { label: str, after: str, on: bool, msg: Msg },
     /// A row of a timetable: what it's for, then a cell for each column, `None` where there's nothing. It wants a wide screen.
@@ -102,7 +103,7 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
         .Read(part) => part.height(),
         .Columns { high, .. } => high,
         .Pick { detail, .. } => if detail.is_empty() { 52.0 } else { 70.0 },
-        .Card { head, text, foot, buttons } => card_inside(head.len(), text.len(), foot_height(foot, buttons.len())) + 2.0 * CARD_PAD + 12.0,
+        .Card { head, text, foot, buttons, big } => card_inside(head.len(), text.len(), foot_height(foot, buttons.len()), big) + 2.0 * CARD_PAD + 12.0,
         _ => 0.0,
     }
 }
@@ -132,7 +133,16 @@ pub fn Page.table_row<Msg: std.Clone>(p: Page, head: str, cells: Vec<Option<(But
 }
 
 /// How tall what's in a card is.
-priv fn card_inside(head: u64, text: u64, foot: f32) -> f32 { head.to_f32() * LABEL_LINE + text.to_f32() * TEXT_LINE + foot }
+priv fn card_inside(head: u64, text: u64, foot: f32, big: bool) -> f32 { head.to_f32() * LABEL_LINE + text.to_f32() * (if big { QUOTE_LINE } else { TEXT_LINE }) + foot + if big { 6.0 } else { 0.0 } }
+
+/// Something said, large, in a card with what's known of it above, and small print beside what else to do with it.
+pub fn Page.quote_row<Msg>(p: Page, head: str, text: str, foot: str, move buttons: Vec<Button<Msg>>) -> Row<Msg> {
+    let room = p.column() - 2.0 * CARD_PAD
+    .Card { head: p.widths.wrapped(head, SMALL_SIZE, room), text: p.widths.as_written(text, QUOTE_SIZE, room, true), foot: foot.clone(), buttons: move buttons, big: true }
+}
+
+priv const QUOTE_SIZE: f32 = 22.0
+priv const QUOTE_LINE: f32 = 30.0
 
 /// The line for small print and buttons is only as tall as what's in it.
 priv fn foot_height(foot: str, buttons: u64) -> f32 { if buttons > 0 { BAR_TAP + 6.0 } else if foot.is_empty() { 0.0 } else { SMALL_LINE + 6.0 } }
@@ -337,17 +347,18 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
             let between = room - left_wide - right_wide
             v.row("columns", ui.Box { w: px(room), h: .Fill, gap: if lined { (between - 1.0) / 2.0 } else { between }, align: if lined { .Start } else { .Center } }) { mut v =>
                 draw_parts(mut v, look, "left", left, left_wide)
-                if lined { v.col("line", ui.Box { style: look.line, w: px(1.0), h: .Fill }) { mut v => } }
+                if lined { v.col("line", ui.Box { style: look.line, w: px(1.0), h: .Fill }) { _ => } }
                 draw_parts(mut v, look, "right", right, right_wide)
             }
         },
-        .Card { head, text, foot, buttons } => {
+        .Card { head, text, foot, buttons, big } => {
             let inner = room - 2.0 * CARD_PAD
             let side = p.taken(buttons)
             let under = foot_height(foot, buttons.len())
-            v.col("card", ui.Box { style: look.card, w: px(room), h: px(card_inside(head.len(), text.len(), under) + 2.0 * CARD_PAD) }) { mut v =>
-                for i in 0..head.len() { v.text_box("head-$i", head[i], px(inner), px(LABEL_LINE), look.notice) }
-                for i in 0..text.len() { v.text_box("text-$i", text[i], px(inner), px(TEXT_LINE), look.body) }
+            v.col("card", ui.Box { style: look.card, w: px(room), h: px(card_inside(head.len(), text.len(), under, big) + 2.0 * CARD_PAD) }) { mut v =>
+                for i in 0..head.len() { v.text_box("head-$i", head[i], px(inner), px(LABEL_LINE), if big { look.small } else { look.notice }) }
+                if big { v.col("before", ui.Box { w: px(inner), h: px(6.0) }) { _ => } }
+                for i in 0..text.len() { v.text_box("text-$i", text[i], px(inner), px(if big { QUOTE_LINE } else { TEXT_LINE }), if big { look.quote } else { look.body }) }
                 if under == 0.0 { return }
                 v.row("foot", ui.Box { w: px(inner), h: px(under), gap: 8.0, align: .Center }) { mut v =>
                     v.text_box("by", p.widths.fitted(foot, SMALL_SIZE, false, inner - side), px(inner - side), px(SMALL_LINE), look.small)

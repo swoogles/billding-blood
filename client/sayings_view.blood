@@ -33,7 +33,7 @@ priv fn add_card(mut m: Model, mut rows: Vec<kit.Row<Msg>>, s: sayings.Saying) {
     if !s.photos.is_empty() { buttons.push(say_button("photos", txt.counted(s.photos.len(), "photo"), .Photos(i), .Plain)) }
     if s.from is .None && !s.createdAt.is_empty() && m.sayings.view.canAddPhotos { buttons.push(say_button("add-photos", if s.photos.is_empty() { "Add photo" } else { "Add" }, .AddPhotos(i), .Quiet)) }
     if s.mine { buttons.push(say_button("delete", "Delete", .Delete(i), .Quiet)) }
-    rows.push(m.page.card_row(when_said(m, s), s.text, if s.authorName.is_empty() { "" } else { "written by ${s.authorName}" }, buttons))
+    rows.push(m.page.quote_row(when_said(m, s), s.text, if s.authorName.is_empty() { "" } else { "written by ${s.authorName}" }, buttons))
 }
 
 priv fn home_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
