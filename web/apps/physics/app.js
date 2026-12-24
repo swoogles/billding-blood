@@ -484,7 +484,7 @@ function dispatch() {
 // What the GPU is doing, once a second: its choice, where a step's time goes, and any freezes.
 let building = 0, waiting = 0, frozen = 0
 function describe() {
-  const parts = [latest?.gpuNote, latest?.walk]
+  const parts = [latest?.gpuNote, latest?.leaf]
   if (waiting && ticks) parts.push(`Each step: tree ${(building/ticks).toFixed(0)} + GPU ${(waiting/ticks).toFixed(0)} + other ${((compute-building-waiting)/ticks).toFixed(0)} ms`)
   if (latest?.stalls || frozen) parts.push(`Freezes: GPU ${latest.stalls}, screen ${frozen}`)
   const note = parts.filter(Boolean).join(' · ')

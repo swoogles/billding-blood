@@ -87,7 +87,7 @@ onmessage = async ({ data }) => {
     if (eligible && !gpu) {
       try {
         if (typeof createGravity === 'undefined') importScripts('/gravity.js')
-        gpu = await createGravity(e,capacity,data.batch ?? (data.mobile ? 4096 : Infinity),data.leaf,data.mobile && !data.batch,data.walk,data.crowd)
+        gpu = await createGravity(e,capacity,data.batch ?? (data.mobile ? 4096 : Infinity),data.leaf,data.mobile && !data.batch)
         gpuNote = `WebGPU ready: ${gpu.chip}`
       } catch (error) {
         unavailable = true
@@ -140,7 +140,7 @@ onmessage = async ({ data }) => {
     const frame = new Float32Array(buffer?.byteLength >= length ? buffer : new ArrayBuffer(length))
     frame.set(new Float64Array(e.memory.buffer, p, n))
     frame.set(new Float64Array(e.memory.buffer, q, boxLength), n)
-    postMessage({ frame, cells, tick, count, boxLength, steps, ms, tree, wait, stalls:gpu?.stalls ?? 0, walk:gpu?.walk, unit, merges, backend, unavailable, gpuNote, full: count >= capacity }, [frame.buffer])
+    postMessage({ frame, cells, tick, count, boxLength, steps, ms, tree, wait, stalls:gpu?.stalls ?? 0, leaf:gpu?.leaf, unit, merges, backend, unavailable, gpuNote, full: count >= capacity }, [frame.buffer])
   } catch (error) {
     if (capacity > 101000 || data.count > 100000) {
       console.warn('Too many bodies:', error.message)

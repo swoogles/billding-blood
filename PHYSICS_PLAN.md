@@ -152,8 +152,10 @@ Pixel 10 Pro report: rapid native gravity solver picker flicker followed by an a
 - [x] 250k, 500k and 1M are in the ordinary Bodies menu everywhere, at the owner's request; `?lab=1` is gone. Auto goes straight to WebGPU above 100k, and Blood takes over without it. Phones tune the GPU batch towards 10 ms. Drawing is capped near 60 fps, and at 10 once there's nothing new to show.
 - [x] The 507 ms `Blood` report was another browser without WebGPU. Pixel 10 Pro, Chrome (`img-tec d-series`): 100k 111.8 ms at dcab114; 500k at bcc0ce7 377.4 ms = tree 53 + GPU 230 + other 94. No freezes seen since dcab114. 1M runs but struggles.
 - [x] Bodies are sorted into tree order on restart (`sort_bodies`). M1 Max, 500k: "other" about 12 to 5 ms.
-- [ ] Shared walks (`together`, up to 8 neighbors a walk) are 2x slower than one walk each on the M1 Max: 500k GPU 45 against 23 ms. The first ten steps time both and the header says which won. Delete it if the Pixel agrees.
-- [ ] Choose the leaf size from numbers measured on the Pixel.
+- [x] Shared walks (up to 8 neighbors a walk) were built, measured and deleted. 2x slower on the M1 Max and 13x on the Pixel (1775 against 136 ms at 1M).
+- [x] Pixel 10 Pro at 4d7c369, 1M: 360.2 ms = tree 117 + GPU 177 + other 66 at t 0.392; 764.1 ms = tree 110 + GPU 566 + other 89 at t 0.844. The slower one is probably Fine, not confirmed.
+- [ ] Each scene size and opening angle times leaves of 8, 16 and 32 over its first 12 GPU steps, and the header shows the result. M1 Max, 500k Fast: 55.5, 54.3 and 49.2 ms, same error. Get the Pixel's numbers.
+- [ ] Cheaper Fine: RMS error at 500k is 1.85% on Fast (0.85) and 0.36% on Fine (0.5), for over twice the GPU time. Try quadrupole moments with a wider angle.
 - [ ] Compare native picker behavior, process memory, GPU process and thermal logs on controlled Android test hardware.
 
 2026-12-23 | Phone layout | The Controls button opens a scrollable panel above playback on narrow or short screens. `e2e/physics_phone.cjs` verifies the last control, editor and account menu in five portrait and landscape viewports in Chromium and WebKit. Physical phone verification still needed. Browser-only change.
