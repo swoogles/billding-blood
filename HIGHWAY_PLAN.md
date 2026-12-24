@@ -12,7 +12,10 @@ The front page of https://traffic.blood.billdingsoftware.com since 2026-12-24. T
 
 ## How it works
 
-- `highway/` moves the cars. Each knows the one ahead and the one behind in its lane, so a step costs the same for each car however many there are. The drivers are `traffic.Driver`, the same formula as the small roads with gentler numbers, which is what lets a jam travel. A closed lane is a barrier standing in the lane like a car, so nothing else has to know about it.
+- Two roads: the winding loop, and a ring road on pillars 7.5 m up that bridges every arm of it. Where there's room (from about 10,000 cars), up to 12 crossings are full cloverleafs: a ramp round the outside for each right turn, and a loop for each left. `road.js` finds them by sliding each ramp's ends along both roads until a bend of a set size joins them, and drops a crossing whose ramps would touch a road.
+- `highway/` moves the cars. Each knows the one ahead and the one behind in its lane, so a step costs the same for each car however many there are. The drivers are `traffic.Driver`, the same formula as the small roads with gentler numbers, which is what lets a jam travel. A closed lane is a barrier standing in the lane like a car, so nothing else has to know about it. Each lane has its own length; a ramp is a lane too, whose length round is far more than itself, so whoever is first on it sees a clear road. `ramps.blood` moves people onto a ramp at a place in the outermost lane, has those who'll take it move over in time and slow down, and lets the first one off into a gap at the far end, where the next one along slows to let them in. 7% of drivers take a ramp when they come to one; Flood sends 95% down the one tapped.
+- Rain makes everyone slower and leaves more room (`wet` in `Rule`). The road turns dark and shiny, lamps and lights are streaked in it, and drops fall around whoever is looking.
+- `noise.js` makes the sound with no recordings: tyres and rumble from the cars near by, horns from those standing still, rain, and your own engine while riding.
 - `web/apps/traffic/drive.js` runs that in a worker, 10 steps a second, asked for by the page.
 - `road.js` lays out the loop. It gets longer and winds more with more cars, so traffic is as dense at any size.
 - `scene.js` draws with WebGL2. The road's points are a texture, and each car is 8 numbers: where on the road, how far it went, what it's doing. The graphics chip places it between two steps. Cars within about 650 m are whole; the rest are their lights.
@@ -35,10 +38,12 @@ From experiments with 4,000 cars at 108 km/h: up to 28 cars to a kilometre of la
 ## Next
 
 - [ ] The Pixel's numbers. If drawing is the limit: fewer triangles for cars past 150 m, then a lower resolution while moving.
-- [ ] Ramps on and off, and flooding one.
-- [ ] Bridges and a full interchange. The road is one loop today, so this needs a network of them.
-- [ ] Sound: a hum that follows the traffic, and horns in a jam.
-- [ ] Rain, with lights reflected in the road.
+- [x] Ramps on and off, and flooding one.
+- [x] Bridges and full interchanges.
+- [x] Sound: a hum that follows the traffic, and horns in a jam.
+- [x] Rain, with lights reflected in the road.
+- [ ] Interchanges at 1,000 and 3,000 cars: the arms of the loop are too close together for a cloverleaf, so those have bridges only.
+- [ ] Drivers who know where they're going, rather than a chance at each ramp.
 
 ## Testing
 

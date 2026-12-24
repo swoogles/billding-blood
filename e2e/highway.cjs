@@ -1,4 +1,4 @@
-// The living highway in a browser: it runs, each kind of trouble, riding along, the biggest sizes, the benchmark and no signal.
+// The living highway in a browser: it runs, each kind of trouble, a flooded ramp, rain and sound, riding along, the biggest sizes, the benchmark and no signal.
 // BENCH=1 waits for the whole benchmark, which takes about a minute.
 const { run, check, until, tap, shot, down, nap, serverErrors } = require('./harness.cjs')
 
@@ -9,9 +9,9 @@ run(async person => {
   const standing = async () => Number((await flow()).match(/([\d,]+) standing/)?.[1].replace(',', '') ?? NaN)
   const tool = name => p.click(`[data-tool=${name}]`)
   // Taps down the middle of the picture until something answers.
-  const touch = async (what, ready) => {
-    for (let y = 300; y < 560; y += 12) {
-      await p.mouse.click(200, y)
+  const touch = async (what, ready, xs = [200]) => {
+    for (let y = 300; y < 560; y += 12) for (const x of xs) {
+      await p.mouse.click(x, y)
       await nap(180)
       if (await ready()) return check(what, true)
     }
@@ -29,6 +29,23 @@ run(async person => {
   await touch('closing a lane', async () => (await said()).includes('Lane closed'))
   await shot(p, 'highway-closed')
   await p.click('#clear')
+
+  await p.click('#junction')
+  check('goes to an interchange', /nterchange/.test(await said()), await said())
+  await nap(2500)
+  await tool('flood')
+  await touch('flooding a ramp', async () => (await said()).includes('Everyone wants'), [60, 130, 200, 270, 340])
+  await nap(4000)
+  await shot(p, 'highway-flood')
+  await p.click('#clear')
+  await p.click('#rain')
+  check('it rains', await p.getAttribute('#rain', 'aria-pressed') === 'true' && (await said()).includes('slows down'))
+  await nap(2000)
+  await shot(p, 'highway-rain')
+  await p.click('#rain')
+  await p.click('#sound')
+  check('and can be heard', await p.getAttribute('#sound', 'aria-pressed') === 'true')
+  await p.click('#sound')
 
   await p.click('#play')
   await nap(300)
@@ -63,7 +80,7 @@ run(async person => {
   for (const [width, height] of [[320, 568], [740, 360], [1280, 800], [400, 860]]) {
     await p.setViewportSize({ width, height })
     await nap(300)
-    const fits = await p.evaluate(() => [...document.querySelectorAll('#highway section button, #more')].every(b => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= document.getElementById('dock').getBoundingClientRect().top && b.scrollWidth <= b.clientWidth + 1 }))
+    const fits = await p.evaluate(() => [...document.querySelectorAll('#highway section button, #more, #weather button')].every(b => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= document.getElementById('dock').getBoundingClientRect().top && b.scrollWidth <= b.clientWidth + 1 }))
     check(`fits ${width} by ${height}`, fits)
     await shot(p, `highway-${width}`)
   }

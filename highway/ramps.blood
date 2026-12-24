@@ -1,0 +1,218 @@
+/// How people get from one road to another. A ramp is one lane. It starts at a place in the outermost lane of one road and ends at a
+/// place in the outermost lane of another, and near both ends it runs beside them.
+namespace highway
+
+/// What the numbers for each ramp are: the lane it leaves and where, the lane it joins and where, and the share of drivers who take it.
+const RAMPS: u64 = 5
+const FROM: u64 = 0
+const LEAVE: u64 = 1
+const TO: u64 = 2
+const JOIN: u64 = 3
+const SHARE: u64 = 4
+
+/// Who was near the start of each ramp, in each of the four lanes beside it, and near its end.
+const NEARS: u64 = 5
+const END: u64 = 4
+
+/// How far ahead drivers start moving over for their exit, and slowing down for it.
+const SIGNS: f64 = 450.0
+const SLOWING: f64 = 160.0
+/// Metres before the end of a ramp: where drivers first see who's on the road they're joining, where they
+/// speed up, where they may move over, and where they wait for a gap, still clear of those going past.
+const LOOK: f64 = 130.0
+const RUN_UP: f64 = 100.0
+const ALONGSIDE: f64 = 54.0
+const WAIT: f64 = 30.0
+/// How hard someone on a ramp brakes to fall in behind another.
+const COURTESY: f64 = 2.0
+/// Metres of the start of a ramp where a car would still be in the way of those who stay on the road.
+const MOUTH: f64 = 26.0
+/// The steps until drivers think again about where they're going.
+const MINDS: u32 = 1500
+
+/// Whether a driver takes this ramp when they get to it.
+fn takes(cars: [f64], links: [u32], ramps: [f64], ramp: u64, car: u32, tick: u32) -> bool {
+    links[link(car, KIND)] != BARRIER && chance(car.to_u64() * 131 + ramp * 7919 + (tick / MINDS).to_u64() * 104729) < ramps[ramp * RAMPS + SHARE]
+}
+
+/// The first one at or ahead of `s` in a lane, starting with whoever was there last time.
+fn whoever(cars: [f64], links: [u32], lanes: [u32], ways: [f64], mut near: [u32], at: u64, lane: u32, s: f64) -> u32 {
+    let some = lanes[lane.to_u64()]
+    if some == NOBODY { return NOBODY }
+    let last = near[at]
+    let start = if last != NOBODY && links[link(last, LANE)] == lane { last } else { some }
+    near[at] = first_from(cars, links, start, s, ways[way(lane, ROUND)])
+    near[at]
+}
+
+/// Lets people onto a ramp and off the end of it, and has those who want it move over in time.
+fn on_and_off(mut cars: [f64], mut links: [u32], mut lanes: [u32], ways: [f64], ramps: [f64], mut near: [u32], ramp: u64, rule: Rule, tick: u32) {
+    let row = ramp * RAMPS
+    let (from, leaves, to) = (ramps[row + FROM].to_u32(), ramps[row + LEAVE], ramps[row + TO].to_u32())
+    let lane = (lanes.len() / 2 - ramps.len() / RAMPS + ramp).to_u32()
+    let around = ways[way(from, ROUND)]
+
+    // Whoever has just come past the start of it.
+    let first = whoever(cars, links, lanes, ways, mut near, ramp * NEARS, from, leaves)
+    if first != NOBODY {
+        let past = onward(leaves, cars[cell(first, S)], around)
+        if past < 5.0 && takes(cars, links, ramps, ramp, first, tick) && way_in(cars, links, lanes, lane) > past + 1.0 {
+            let tail = last_on(cars, links, lanes, lane)
+            leave(mut links, mut lanes, first)
+            // The last on a ramp has the first ahead of it, all the way round.
+            join(mut links, mut lanes, first, lane.to_u64(), if tail == NOBODY { NOBODY } else { links[link(tail, BEHIND)] })
+            cars[cell(first, S)] = past
+        }
+    }
+
+    // Whoever is first on the ramp, if there's a gap beside them.
+    let front = front_of(cars, links, lanes, lane)
+    if front != NOBODY && links[link(front, KIND)] != BARRIER && cars[cell(front, HOLD)] <= 0.0 {
+        let left = ways[way(lane, LONG)] - cars[cell(front, S)]
+        if left < ALONGSIDE {
+            let s = std.f64.rem_euclid(ramps[row + JOIN] - left, ways[way(to, ROUND)])
+            let ahead = whoever(cars, links, lanes, ways, mut near, ramp * NEARS + END, to, s)
+            if fits(cars, links, ways, front, to, s, ahead, rule) {
+                let behind = if ahead == NOBODY { NOBODY } else { links[link(ahead, BEHIND)] }
+                leave(mut links, mut lanes, front)
+                join(mut links, mut lanes, front, to.to_u64(), behind)
+                cars[cell(front, S)] = s
+                cars[cell(front, LATERAL)] -= apart(left) / LANE_WIDTH
+                cars[cell(front, COOLDOWN)] = COOLING
+            }
+        }
+    }
+
+    // And those further back who still have lanes to cross.
+    for step in 1..SIDE {
+        let (here, over) = (from + step.to_u32(), from + step.to_u32() - 1)
+        let car = whoever(cars, links, lanes, ways, mut near, ramp * NEARS + step, here, leaves)
+        let beside = whoever(cars, links, lanes, ways, mut near, ramp * NEARS + step - 1, over, leaves)
+        if car == NOBODY || beside == NOBODY { continue }
+        for _ in 0..lanes[lanes.len() / 2 + here.to_u64()] {
+            car = links[link(car, BEHIND)]
+            let s = cars[cell(car, S)]
+            if onward(s, leaves, around) > SIGNS { break }
+            if !takes(cars, links, ramps, ramp, car, tick) { continue }
+            cars[cell(car, COOLDOWN)] = std.f64.max(1.0, cars[cell(car, COOLDOWN)])
+            if cars[cell(car, LATERAL)] != 0.0 || cars[cell(car, HOLD)] > 0.0 { continue }
+            beside = first_from(cars, links, beside, s, around, BEHIND)
+            if let_in(cars, links, ways, car, beside, rule).is_some() {
+                let next = links[link(car, AHEAD)]
+                change(mut cars, mut links, mut lanes, car, over.to_u64(), beside)
+                beside = car
+                if next == car { break }
+                car = next
+            }
+        }
+    }
+}
+
+/// Everyone near the ends of a ramp minds more than the car in front.
+fn mind(mut cars: [f64], mut links: [u32], lanes: [u32], ways: [f64], ramps: [f64], mut near: [u32], ramp: u64, rule: Rule, tick: u32) {
+    let row = ramp * RAMPS
+    let (from, leaves, to) = (ramps[row + FROM].to_u32(), ramps[row + LEAVE], ramps[row + TO].to_u32())
+    let lane = (lanes.len() / 2 - ramps.len() / RAMPS + ramp).to_u32()
+
+    // Those about to leave slow down for the bend, and wait on the road if the ramp is full.
+    let car = whoever(cars, links, lanes, ways, mut near, ramp * NEARS, from, leaves)
+    if car != NOBODY {
+        let room = way_in(cars, links, lanes, lane)
+        for _ in 0..lanes[lanes.len() / 2 + from.to_u64()] {
+            car = links[link(car, BEHIND)]
+            let left = onward(cars[cell(car, S)], leaves, ways[way(from, ROUND)])
+            if left > SLOWING { break }
+            if !takes(cars, links, ramps, ramp, car, tick) { continue }
+            cars[cell(car, COOLDOWN)] = std.f64.max(1.0, cars[cell(car, COOLDOWN)])
+            slow(mut cars, car, ways[way(lane, FASTEST)] * cars[cell(car, KEEN)], left)
+            if room < 1000.0 {
+                let tail = last_on(cars, links, lanes, lane)
+                cars[cell(car, PULL)] = std.f64.min(cars[cell(car, PULL)], heed(cars, links, ways, car, cars[cell(tail, SPEED)], left + room, rule))
+            }
+            if room <= 5.0 { stop(mut cars, car, left) }
+        }
+    }
+
+    // Whoever is first on the ramp looks for a gap, and waits at the end of it if there's none.
+    let front = front_of(cars, links, lanes, lane)
+    if front == NOBODY || links[link(front, KIND)] == BARRIER { return }
+    let left = ways[way(lane, LONG)] - cars[cell(front, S)]
+    if left > LOOK { return }
+    let around = ways[way(to, ROUND)]
+    let s = std.f64.rem_euclid(ramps[row + JOIN] - left, around)
+    let ahead = whoever(cars, links, lanes, ways, mut near, ramp * NEARS + END, to, s)
+    if !fits(cars, links, ways, front, to, s, ahead, rule) { stop(mut cars, front, left - WAIT) }
+    if ahead == NOBODY { return }
+    let room = onward(s, cars[cell(ahead, S)], around) - length(cars, links, ahead)
+    // Fall in behind them, but there's no use slowing to less than their pace before the place to wait.
+    if room > CLEAR && cars[cell(front, SPEED)] > cars[cell(ahead, SPEED)] {
+        let behind_them = heed(cars, links, ways, front, cars[cell(ahead, SPEED)], room, rule)
+        cars[cell(front, PULL)] = std.f64.min(cars[cell(front, PULL)], std.f64.max(behind_them, 0.0 - COURTESY))
+    }
+    // The next one along lets them in, so a jam closes like a zip. Anyone too close to leave them room goes on past, or both would wait.
+    let behind = links[link(ahead, BEHIND)]
+    let back = onward(cars[cell(behind, S)], s, around) - length(cars, links, front)
+    if left < ALONGSIDE + 20.0 && back > CLEAR && back < 80.0 && links[link(behind, KIND)] != BARRIER {
+        let kind = heed(cars, links, ways, behind, cars[cell(front, SPEED)], back, rule)
+        cars[cell(behind, PULL)] = std.f64.min(cars[cell(behind, PULL)], std.f64.max(kind, 0.0 - POLITE))
+    }
+}
+
+/// Whether there's room for `car` at `s` in lane `to`, behind `ahead`.
+fn fits(cars: [f64], links: [u32], ways: [f64], car: u32, to: u32, s: f64, ahead: u32, rule: Rule) -> bool {
+    if ahead == NOBODY { return true }
+    let around = ways[way(to, ROUND)]
+    let behind = links[link(ahead, BEHIND)]
+    let room = onward(s, cars[cell(ahead, S)], around) - length(cars, links, ahead)
+    let back = onward(cars[cell(behind, S)], s, around) - length(cars, links, car)
+    if room <= CLEAR || back <= CLEAR { return false }
+    if heed(cars, links, ways, car, cars[cell(ahead, SPEED)], room, rule) <= 0.0 - 2.0 * POLITE { return false }
+    links[link(behind, KIND)] == BARRIER || heed(cars, links, ways, behind, cars[cell(car, SPEED)], back, rule) > 0.0 - POLITE
+}
+
+/// The last one onto a ramp, and the first who'll come off it.
+fn last_on(cars: [f64], links: [u32], lanes: [u32], lane: u32) -> u32 {
+    let some = lanes[lane.to_u64()]
+    if some == NOBODY { return NOBODY }
+    // Nobody is before the start of it.
+    let q = some
+    for _ in 0..lanes[lanes.len() / 2 + lane.to_u64()] {
+        let behind = links[link(q, BEHIND)]
+        if cars[cell(behind, S)] >= cars[cell(q, S)] { return q }
+        q = behind
+    }
+    q
+}
+
+fn front_of(cars: [f64], links: [u32], lanes: [u32], lane: u32) -> u32 {
+    let tail = last_on(cars, links, lanes, lane)
+    if tail == NOBODY { NOBODY } else { links[link(tail, BEHIND)] }
+}
+
+/// The metres free at the start of a ramp, or none while the last one onto it is standing in its mouth.
+fn way_in(cars: [f64], links: [u32], lanes: [u32], lane: u32) -> f64 {
+    let tail = last_on(cars, links, lanes, lane)
+    if tail == NOBODY { return 1000.0 }
+    let room = cars[cell(tail, S)] - length(cars, links, tail)
+    if room < MOUTH && cars[cell(tail, SPEED)] < 4.0 { 0.0 } else { std.f64.max(0.0, room) }
+}
+
+/// Brakes gently enough to be down to `speed` in `left` metres, once that takes some braking.
+fn slow(mut cars: [f64], car: u32, speed: f64, left: f64) {
+    let now = cars[cell(car, SPEED)]
+    if now <= speed { return }
+    let need = (now * now - speed * speed) / (2.0 * std.f64.max(left, 4.0))
+    if need > 1.2 { cars[cell(car, PULL)] = std.f64.min(cars[cell(car, PULL)], 0.0 - std.f64.min(need, HARD)) }
+}
+
+/// Stops `car` before it has gone `left` metres.
+fn stop(mut cars: [f64], car: u32, left: f64) {
+    slow(mut cars, car, 0.0, left - 1.0)
+    cars[cell(car, FAR)] = std.f64.min(cars[cell(car, FAR)], std.f64.max(0.0, left - 0.3))
+}
+
+/// How far a ramp still is from the lane it joins, `left` metres from its end. road.js draws the same.
+fn apart(left: f64) -> f64 {
+    let t = std.f64.clamp(left / 90.0, 0.0, 1.0)
+    8.9 * t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}

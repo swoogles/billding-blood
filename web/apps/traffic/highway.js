@@ -4,8 +4,9 @@ import { installed } from '/install.js'
 import { homeScreen } from '/home.js'
 import { kept } from '/outbox.js'
 import { device, copy } from '/report.js'
-import { highway, spot, ground, across, LANES, RAISED } from '/road.js'
+import { highway, spot, ground, across, LANES, RAISED, STRETCH } from '/road.js'
 import { scene } from '/scene.js'
+import { noise } from '/noise.js'
 
 const RELEASE = 'APP-RELEASE' // the commit, from tools/site.mjs
 const SIZES = [1000, 3000, 10000, 30000, 100000, 300000, 1000000]
@@ -14,7 +15,8 @@ const STEP = 100 // milliseconds of traffic at a time
 const TOOLS = {
   brake: ['Brake', 'Tap a car to make it brake hard'],
   stall: ['Stall', 'Tap a car to break it down. Tap it again to fix it'],
-  close: ['Close lane', 'Tap a lane to close it. Tap the barrier to open it'],
+  close: ['Close', 'Tap a lane or a ramp to close it. Tap the barrier to open it'],
+  flood: ['Flood', 'Tap a ramp to send everyone down it. Tap it again to stop'],
   ride: ['Ride', 'Tap a car to ride along'],
 }
 
@@ -25,6 +27,7 @@ document.getElementById('dock').insertAdjacentHTML('beforebegin', `<main id="hig
   <canvas tabindex="0" aria-label="A highway at dusk, in 3D. Drag to move, pinch or scroll to zoom, twist to turn, and drag two fingers up or down to tilt. Arrow keys move and plus and minus zoom."></canvas>
   <header><h1>Embouteillage</h1><output id="flow" aria-live="off">Getting everyone on the road…</output><button id="speed-note" title="Copy a report of how this is running"></button></header>
   <button id="more" aria-controls="dials-panel" aria-expanded="false">Settings</button>
+  <div id="weather"><button id="rain" aria-pressed="false">Rain</button><button id="sound" aria-pressed="false">Sound</button></div>
   <aside id="dials-panel" aria-label="Settings" hidden>
     <label>Cars <select id="cars">${SIZES.map(n => `<option value="${n}"${n === 10000 ? ' selected' : ''}>${n.toLocaleString('en-US')}</option>`).join('')}</select></label>
     <label>Traffic <select id="density"><option value="light">Light</option><option value="busy" selected>Busy</option><option value="heavy">Heavy</option></select></label>
@@ -38,7 +41,7 @@ document.getElementById('dock').insertAdjacentHTML('beforebegin', `<main id="hig
   <div id="riding" hidden><button id="seat">Driver's seat</button><button id="slam">Brake!</button><button id="out">Get out</button></div>
   <section aria-label="What to do">
     <div id="tools" role="group" aria-label="What a tap does">${Object.entries(TOOLS).map(([k, [name]]) => `<button data-tool="${k}" aria-pressed="${k === 'brake'}">${name}</button>`).join('')}</div>
-    <div id="moves"><button id="play">Pause</button><button id="find">Find a jam</button><button id="whole">See it all</button><button id="clear">Clear up</button></div>
+    <div id="moves"><button id="play">Pause</button><button id="find">Find jam</button><button id="junction">Junction</button><button id="whole">See all</button><button id="clear">Clear up</button></div>
   </section>
   <div id="timing" role="status" hidden><strong></strong><progress max="1" value="0" aria-label="Benchmark progress"></progress><span>Leave it alone until it says it's finished.</span><button>Stop</button></div>
   <dialog id="report" aria-labelledby="report-name"><h2 id="report-name">Benchmark finished</h2><pre></pre><div><button id="report-copy">Copy results</button><button id="report-close">Close</button></div></dialog>
@@ -51,13 +54,14 @@ try { picture = scene(canvas) } catch (error) { trouble = error.message; console
 
 const worker = new Worker('/drive.js')
 let road, round = 0, frame = null, next = null, began = 0, lasts = STEP, asked = false, spare = [], acts = [], waiting = []
+let flooded = null, raining = false, sound = null
 let playing = true, tool = 'brake', restless = !calm, still = false
 let picked = null, chosenAt = 0, ride = null
 
 // ---- Traffic ----
 
 const limit = () => Number($('limit').value) / 3.6
-const orders = () => ({ limit: limit(), eager: Number($('eager').value) / 100 })
+const orders = () => ({ limit: limit(), eager: Number($('eager').value) / 100, wet: raining ? 1 : 0 })
 function begin() {
   const count = Number($('cars').value)
   road = highway(count / LANES / DENSITY[$('density').value] * 1000)
@@ -67,10 +71,11 @@ function begin() {
   acts = []
   waiting = []
   spare = []
+  flooded = null
   round++
   asked = true
   $('flow').textContent = 'Getting everyone on the road…'
-  worker.postMessage({ start: true, round, count, lanes: LANES, around: road.around, segment: road.segment, close: near(), ...orders() })
+  worker.postMessage({ start: true, round, count, ways: road.ways, ramps: road.ramps, segment: road.segment, close: near(), ...orders() })
   riding()
 }
 const near = () => picture.close(view.eye, Math.min(650, 300 + 200 * Math.min(2, devicePixelRatio)))
@@ -118,15 +123,25 @@ function say() {
 // ---- Looking ----
 
 // What we look at, from which way and how far. `goal` is where that's heading.
-const view = { eye: [0, 0, 100], ahead: [0, 1, 0], side: [1, 0, 0], up: [0, 0, 1], focal: 600 }
+const view = { eye: [0, 0, 100], ahead: [0, 1, 0], side: [1, 0, 0], up: [0, 0, 1], focal: 600, wet: 0 }
 let goal = { x: 0, y: 0, yaw: 0, pitch: .3, far: 700 }, now = { ...goal, z: 0 }, turned = { yaw: 0, pitch: .2, far: 15 }, seat = false
 const FIELDS = ['x', 'y', 'yaw', 'pitch', 'far']
 const widest = () => road.reach * 3.2
 
+// Over an interchange, looking `yaw`.
+function over([x, y], yaw) { return { x, y, yaw, pitch: .62, far: 400 } }
 function opening() {
+  if (road.centers.length) {
+    // The one with the most of the town between it and the sunset, a little to one side of the sun.
+    goal = over([...road.centers].sort((a, b) => b[0] * .8 - b[1] * .6 - a[0] * .8 + a[1] * .6)[0], .65)
+    goal.pitch = .42
+    now = { ...goal, z: ground(goal.x, goal.y) + RAISED }
+    return
+  }
   // Low over the road, looking along it into the sunset.
   let best = 0, most = -Infinity, yaw = 0
-  for (let i = 0; i < road.n; i += 8) {
+  const { first, n } = road.roads[0]
+  for (let i = first; i < first + n - 60; i += 8) {
     const a = spot(road, i, 0), b = spot(road, i + 60, 0), dx = b.at[0] - a.at[0], dy = b.at[1] - a.at[1], far = Math.hypot(dx, dy)
     for (const way of [1, -1]) {
       const score = (dx * -.8 + dy * .6) * way / far + 2 * far / (60 * road.segment) + .3 * (a.at[0] * .8 - a.at[1] * .6) / road.reach
@@ -145,6 +160,7 @@ function everything() {
 
 function look(seconds) {
   const { width, height } = canvas
+  view.wet = Math.abs(raining - view.wet) < .01 ? Number(raining) : view.wet + (raining - view.wet) * (1 - Math.exp(-seconds * 1.6))
   // As much to see on a tall phone as on a wide screen.
   view.focal = Math.sqrt(width * height)
   // The controls cover the bottom, so what's looked at goes above them.
@@ -208,15 +224,18 @@ function carAt(x, y, wanted = () => true) {
   }
   return best
 }
-function laneAt(x, y) {
+const middleOf = i => [...road.points.subarray(i * 4, i * 4 + 3)]
+function laneAt(x, y, rampsOnly = false) {
   let best = null, least = 60
-  for (let i = 0; i < road.n; i++) {
+  for (const r of road.roads) for (let k = 0; k < r.n; k++) {
+    const i = r.first + k
     const middle = seen([road.points[i * 4], road.points[i * 4 + 1], road.points[i * 4 + 2]])
     if (!middle || Math.hypot(middle.x - x, middle.y - y) > 70 + 22 * view.focal / middle.deep) continue
-    for (let lane = 0; lane < LANES; lane++) {
-      const s = seen(spot(road, i, across(lane)).at)
+    for (let lane = 0; lane < (r.ramp ? 1 : LANES); lane++) {
+      if (rampsOnly && !r.ramp) continue
+      const s = seen(r.ramp ? middleOf(i) : spot(road, i, across(lane)).at)
       const off = s && Math.hypot(s.x - x, s.y - y) + s.deep * .002
-      if (s && off < least) { least = off; best = { lane, s: lane < LANES / 2 ? i * road.segment : (road.n - i) % road.n * road.segment } }
+      if (s && off < least) { least = off; best = { lane: r.lane + lane, s: (r.ramp || lane < LANES / 2 ? k : (r.n - k) % r.n) * road.segment } }
     }
   }
   return best
@@ -243,6 +262,15 @@ function tap(x, y) {
     const at = laneAt(x, y)
     if (!at) return hint('Tap on the road itself')
     return act(at, ok => hint(ok ? 'Lane closed. Watch them squeeze over' : 'No room there. Try a gap between cars'))
+  }
+  if (tool === 'flood') {
+    if (!road.centers.length) return hint('No ramps here. They need 10,000 cars or more')
+    const at = laneAt(x, y, true)
+    if (!at) return hint(TOOLS.flood[1])
+    const ramp = at.lane - LANES * 2
+    flooded = flooded === ramp ? null : ramp
+    act({ flood: flooded })
+    return hint(flooded === null ? 'Back to normal. Give it a while to clear' : 'Everyone wants that ramp now. Watch it back up')
   }
   const i = carAt(x, y, c => c.kind !== 3)
   if (i === null) return hint(TOOLS[tool][1])
@@ -273,10 +301,11 @@ function riding() { $('riding').hidden = ride === null; $('seat').textContent = 
 
 // Goes to wherever the most cars are standing still.
 function findJam() {
-  const wide = 300 / road.segment, bins = new Map(), f = frame.frame
+  // A stretch at a time, which is always all one road.
+  const bins = new Map(), f = frame.frame
   for (let i = 0; i < frame.here; i++) {
     if (f[i * 8 + 6] > 2.5 || Math.floor(f[i * 8 + 4]) % 8 === 3) continue
-    const k = Math.floor(f[i * 8] / wide) * f[i * 8 + 5]
+    const k = Math.floor(f[i * 8] / STRETCH) * f[i * 8 + 5]
     const b = bins.get(k) ?? { n: 0, sum: 0 }
     b.n++
     b.sum += f[i * 8]
@@ -291,6 +320,20 @@ function findJam() {
   while (goal.yaw - now.yaw > Math.PI) goal.yaw -= 2 * Math.PI
   while (goal.yaw - now.yaw < -Math.PI) goal.yaw += 2 * Math.PI
   hint(`${worst.n} cars at a standstill here`)
+}
+
+// Goes to the nearest interchange, or on to the next one from there.
+let visited = -1
+function junction() {
+  const all = road.centers
+  if (!all.length) return hint('No interchange here. It needs 10,000 cars or more')
+  leave()
+  const far = c => Math.hypot(c[0] - now.x, c[1] - now.y)
+  const nearest = all.reduce((best, c, i) => far(c) < far(all[best]) ? i : best, 0)
+  visited = far(all[nearest]) < 250 ? (nearest + 1) % all.length : nearest
+  restless = !calm
+  goal = over(all[visited], goal.yaw)
+  hint(all.length > 1 ? `Interchange ${visited + 1} of ${all.length}` : 'The interchange')
 }
 
 function choose(name) {
@@ -310,7 +353,20 @@ function play(on) {
 $('play').onclick = () => play(!playing)
 $('find').onclick = () => { if (frame) findJam() }
 $('whole').onclick = everything
-$('clear').onclick = () => { act({ clear: true }); hint('Everything cleared away') }
+$('junction').onclick = () => { if (frame) junction() }
+$('rain').onclick = () => {
+  raining = !raining
+  $('rain').setAttribute('aria-pressed', raining)
+  if (!playing) act({})
+  hint(raining ? 'Everyone slows down and leaves more room' : 'Drying up')
+}
+$('sound').onclick = () => {
+  sound ??= noise()
+  if (!sound) return hint('This browser has no sound')
+  sound.turn(!sound.on)
+  $('sound').setAttribute('aria-pressed', sound.on)
+}
+$('clear').onclick = () => { flooded = null; act({ clear: true }); hint('Everything cleared away') }
 $('seat').onclick = () => { seat = !seat; now.riding = undefined; turned = { yaw: 0, pitch: .2, far: 15 }; riding() }
 $('slam').onclick = () => { act({ hold: ride, seconds: 5 }); hint('Sorry, everyone behind') }
 $('out').onclick = leave
@@ -400,7 +456,9 @@ let before = 0, checked = 0
 function paint(seconds, at) {
   fit()
   look(seconds)
+  sound?.listen(frame.near, place, { ...view, own: ride !== null && frame.rider >= 0 ? frame.frame[frame.rider * 8 + 6] : null, still: !playing })
   const i = ride === null && performance.now() - chosenAt < 5000 && picked !== null ? frame.picked : -1
+  view.flooded = flooded
   return picture.draw(frame, view, at, performance.now() / 1000 % 1000, i >= 0 ? frame.frame.subarray(i * 8, i * 8 + 8) : null)
 }
 function tick(time) {
@@ -420,7 +478,7 @@ function tick(time) {
   }
   paint(seconds, playing ? part() : still)
 }
-document.addEventListener('visibilitychange', () => { drawn = [] })
+document.addEventListener('visibilitychange', () => { drawn = []; sound?.hide(document.hidden) })
 
 // ---- Benchmark ----
 
@@ -489,7 +547,7 @@ $('bench').onclick = async () => {
   $('cars').value = kept
   restart(true)
   if (stopped) return hint('Benchmark stopped')
-  const text = `${await about()}\nBenchmark: ${$('density').selectedOptions[0].text} traffic, ${$('limit').value} km/h, each view for 4 s\n\n${lines.join('\n')}${error ? `\nEnded early: ${error}` : ''}\n`
+  const text = `${await about()}\nBenchmark: ${$('density').selectedOptions[0].text} traffic, ${$('limit').value} km/h${raining ? ', in the rain' : ''}, each view for 4 s\n\n${lines.join('\n')}${error ? `\nEnded early: ${error}` : ''}\n`
   const dialog = $('report')
   dialog.querySelector('pre').textContent = text
   $('report-copy').textContent = 'Copy results'
@@ -503,7 +561,7 @@ async function about() {
 }
 $('speed-note').onclick = async () => {
   if (!frame) return
-  const text = `${await about()}\n${$('flow').textContent} · ${$('density').value}, ${$('limit').value} km/h\n${$('speed-note').textContent} · ${frame.near} whole cars · from ${Math.round(now.far)} m\n`
+  const text = `${await about()}\n${$('flow').textContent} · ${$('density').value}, ${$('limit').value} km/h${raining ? ', in the rain' : ''}\n${$('speed-note').textContent} · ${frame.near} whole cars · from ${Math.round(now.far)} m\n`
   hint(await copy(text) ? 'Report copied' : 'Could not copy the report')
 }
 

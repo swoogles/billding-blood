@@ -1,6 +1,6 @@
 // Draws the highway at dusk with WebGL2. Where each car is comes from one small list a step; the graphics chip looks up
 // the road and works out the rest, so nothing here is done car by car.
-import { STRETCH, ground } from '/road.js'
+import { STRETCH, ground, spot } from '/road.js'
 
 const WIDE = 2048 // of the texture that has the road's points
 const LAMPS = 8 // pieces of road from one street lamp to the next
@@ -11,13 +11,15 @@ precision highp int;
 uniform highp sampler2D road;
 uniform mat4 seen;
 uniform vec3 eye;
-uniform float pieces, segment, focal, haze, part, now;
+uniform float pieces, segment, focal, haze, part, now, wet;
 const vec2 SUN = vec2(-.8,.6);
 vec3 sky(vec3 d) {
   float h = max(d.z,0.), s = max(dot(normalize(d.xy+1e-5),SUN),0.);
   vec3 low = mix(vec3(.17,.11,.21),vec3(1.05,.42,.13),pow(s,4.));
   vec3 c = mix(low,vec3(.13,.09,.22),smoothstep(0.,.2,h));
-  return mix(c,vec3(.018,.026,.075),smoothstep(.1,.65,h));
+  c = mix(c,vec3(.018,.026,.075),smoothstep(.1,.65,h));
+  // Under rain clouds the sunset is only a glow.
+  return mix(c,vec3(.075,.085,.115)+c*.16,wet*.88);
 }
 vec3 air(vec3 c, vec3 p) {
   float far = length(p);
@@ -26,7 +28,10 @@ vec3 air(vec3 c, vec3 p) {
 float hash(vec2 p) { p = fract(p*vec2(.1031,.1030)); p += dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }
 `
 const PLACE = `
-vec3 point(float i) { int k = int(mod(i,pieces)); return texelFetch(road,ivec2(k%${WIDE},k/${WIDE}),0).xyz; }
+vec4 data(float i) { int k = int(clamp(i,0.,pieces-1.)); return texelFetch(road,ivec2(k%${WIDE},k/${WIDE}),0); }
+vec3 point(float i) { return data(i).xyz; }
+// How deep the road is there, and the other thing its points say (road.js).
+vec2 extra(float i) { float w = data(i).w, d = floor(w/256.); return vec2(d/10.,w-d*256.-32.); }
 // A place on the road from where we are, and which way the road runs there (road.js has the same).
 void place(float along, float x, out vec3 p, out vec3 way, out vec3 right) {
   float k = floor(along), t = along-k;
@@ -67,6 +72,13 @@ bool braking() { return mod(state,2.) > .5; }
 bool blinks(float side) { return fract(now*1.4+luck) < .5 && mod(floor(state/(side > 0. ? 4. : 2.)),2.) > .5; }
 `
 
+// Puts a light `high` over the road at p, or where its reflection meets the wet road. That's a little nearer, so the road doesn't hide
+// the end of the streak.
+const MIRROR = high => `if (mirror > .5) {
+        if (p.z > -.2) { gl_Position = vec4(2.,2.,2.,1.); return; }
+        float eye_ = -p.z; p.z -= ${high}; p *= eye_/(eye_+${high})*.86;
+      } else p.z += ${high};`
+
 const SHADERS = {
   sky: [`out vec2 v;
     void main() { v = vec2(gl_VertexID%2,gl_VertexID/2)*4.-1.; gl_Position = vec4(v,1.,1.); }`,
@@ -84,7 +96,7 @@ const SHADERS = {
         col = mix(col,mix(vec3(.10,.075,.15),vec3(.95,.34,.2),lit)*(1.-.6*smoothstep(.1,.6,d.z)),cloud*.7);
         vec2 q = d.xy/(1.+d.z)*170.; vec2 cell = floor(q);
         float star = step(.988,hash(cell+50.))*smoothstep(.35,.05,length(fract(q)-.5));
-        col += star*smoothstep(.18,.6,d.z)*(1.-cloud)*.7;
+        col += star*smoothstep(.18,.6,d.z)*(1.-cloud)*(1.-wet)*.7;
       }
       c = vec4(col,1.);
     }`],
@@ -106,29 +118,44 @@ const SHADERS = {
       c = vec4(air(col,p),1.);
     }`],
   road: [`${PLACE}
-    layout(location=0) in vec2 span; out vec3 p; out vec2 v; out float down;
+    layout(location=0) in vec3 span; out vec3 p; out vec2 v; out float down, past; flat out float ramp;
     void main() {
       int corner = gl_VertexID%6, strip = gl_VertexID/6;
       float end = corner == 1 || corner == 2 || corner == 4 ? 1. : 0., over = corner == 2 || corner == 4 || corner == 5 ? 1. : 0.;
       int k = strip+int(over);
-      float x = k < 2 ? -18.6 : 18.6;
-      down = k == 0 || k == 3 ? 1. : 0.;
+      // Down one side, across the top, up the other side and back underneath.
+      ramp = span.z;
+      float x = (k == 0 || k == 1 || k == 4 ? -1. : 1.)*(ramp > .5 ? 3.2 : 18.6);
+      down = k == 0 || k > 2 ? 1. : 0.;
       v = vec2(span.x+span.y*end,x);
+      vec2 more = extra(v.x);
+      past = ramp > .5 ? more.y : 1000.;
       vec3 way, right;
       place(v.x,x,p,way,right);
-      p.z -= down*9.;
-      gl_Position = seen*vec4(p,1.);
+      p.z -= down*more.x;
+      // A ramp is over the edge of the road beside it, not in it.
+      gl_Position = seen*vec4(p*(1.-min(ramp,1.)*.0004),1.);
     }`,
   `${PLACE}
-    in vec3 p; in vec2 v; in float down; out vec4 c;
+    in vec3 p; in vec2 v; in float down, past; flat in float ramp; out vec4 c;
+    float puff(vec2 p) { vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+      return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y); }
     float line(float x, float half_) { float w = fwidth(v.y)*.75; return smoothstep(half_+w,max(half_-w,0.),abs(x))*min(1.,half_/w); }
     void main() {
       float x = abs(v.y), far = length(p);
+      if (past+v.y < -.6) discard;
       vec3 col = vec3(.040,.042,.054);
       if (down > .001) { c = vec4(air(vec3(.05,.045,.06)*(1.-down*.7),p),1.); return; }
       float speckle = hash(floor(vec2(v.x*segment,v.y)*26.));
       col *= .95+.1*speckle*exp(-far*.06);
       float metres = v.x*segment;
+      if (ramp > .5) {
+        float out_ = smoothstep(.2,1.2,past+v.y);
+        col += (v.y < 0. ? vec3(.40,.36,.24) : vec3(.34))*line(x-2.3,.1)*out_;
+        col = mix(col,vec3(.13,.12,.15),smoothstep(2.8,2.9,x)*out_);
+        // The one everyone has been sent down has arrows painted on it.
+        if (ramp > 1.5) col += vec3(.75,.30,.04)*step(fract(metres/9.-x*.12),.3)*step(x,1.7)*smoothstep(.2,1.2,past+v.y);
+      } else {
       float dash = smoothstep(.0,.03,fract(metres/12.))*smoothstep(.36,.33,fract(metres/12.));
       dash = mix(dash,.33,clamp(fwidth(metres)*.12,0.,1.));
       float lanes = 0.;
@@ -138,7 +165,17 @@ const SHADERS = {
       // The wall down the middle, and one along each side.
       col = mix(col,vec3(.13,.12,.14),line(x,.42));
       col = mix(col,vec3(.11,.105,.13),smoothstep(18.1,18.2,x));
-      col += col*lamplight(v.x,v.y)*vec3(6.6,4.3,2.2)+vec3(.030,.017,.006)*lamplight(v.x,v.y);
+      }
+      col *= 1.-.45*wet;
+      float light = lamplight(v.x,v.y)*(ramp > .5 ? .7 : 1.);
+      col += col*light*vec3(6.6,4.3,2.2)+vec3(.030,.017,.006)*light;
+      if (wet > 0.) {
+        // Water lies in patches, and gives back the sky and the lamps.
+        vec3 d = p/far;
+        float pool = smoothstep(.35,.75,puff(vec2(metres*.09,v.y*.5))*.65+puff(vec2(metres*.5,v.y*1.7))*.35);
+        float shine = (.05+.75*pow(1.-max(-d.z,0.),4.))*(.45+.55*pool)*wet;
+        col = mix(col,sky(vec3(d.xy,max(-d.z,.02)))*1.1+vec3(.20,.115,.045)*light*(.4+.6*pool),shine);
+      }
       c = vec4(air(col,p),1.);
     }`],
   props: [`${PLACE}${GROUND}
@@ -147,7 +184,7 @@ const SHADERS = {
     void main() {
       tree = how.z; luck = vec2(how.w,hash(where.xy)); size = vec3(where.zw,how.x);
       float c = cos(how.y), s = sin(how.y);
-      vec3 q = corner.xyz; if (tree > .5 && q.z > .5) q.xy *= .04;
+      vec3 q = corner.xyz; if (tree > .5 && tree < 1.5 && q.z > .5) q.xy *= .04;
       box = q*size;
       p = vec3(mat2(c,s,-s,c)*box.xy+where.xy-eye.xy,ground(where.xy)-3.+box.z-eye.z);
       int face = int(corner.w);
@@ -156,6 +193,7 @@ const SHADERS = {
     }`,
   `in vec3 p, n, box; flat in vec2 luck; flat in float tree; in vec3 size; out vec4 c;
     void main() {
+      if (tree > 1.5) { c = vec4(air(vec3(.10,.092,.115)*(.75+n.x*.2+n.y*.15)*(.35+.65*box.z/size.z),p),1.); return; }
       if (tree > .5) { c = vec4(air(vec3(.014,.030,.027)*(.5+box.z/size.z+n.x*.2),p),1.); return; }
       vec3 col = mix(vec3(.05,.045,.065),vec3(.085,.06,.06),luck.y)*(1.+n.y*.25-n.x*.25);
       if (n.z < .5) {
@@ -169,29 +207,36 @@ const SHADERS = {
       c = vec4(air(col,p),1.);
     }`],
   posts: [`${PLACE}
-    layout(location=0) in vec4 corner; layout(location=1) in float lamp; out vec3 p; out float lit;
+    layout(location=0) in vec4 corner; layout(location=1) in vec2 lamp; out vec3 p; out float lit;
     void main() {
       vec3 at, way, right;
-      place(lamp*${LAMPS}.,0.,at,way,right);
+      place(lamp.x*${LAMPS}.,0.,at,way,right);
+      if (extra(lamp.x*${LAMPS}.).y > .5 && lamp.y < .5) { gl_Position = vec4(2.,2.,2.,1.); return; }
       int piece = int(corner.w);
       // A post, and an arm to each side.
       vec3 q = corner.xyz;
       vec3 b = piece == 0 ? vec3(q.x*.22,q.y*.22,q.z*11.) : vec3(q.x*6.4,q.y*.14,10.9+q.z*.14);
+      // On a ramp there's one at the side, leaning over it.
+      if (lamp.y > .5) b = piece == 0 ? vec3(3.05+q.x*.18,q.y*.18,q.z*8.) : vec3(2.3+q.x*1.6,q.y*.12,7.9+q.z*.12);
       lit = piece == 0 ? .5 : 1.;
       p = at+right*b.x+way*b.y+vec3(0,0,b.z);
       gl_Position = seen*vec4(p,1.);
     }`,
   `in vec3 p; in float lit; out vec4 c; void main() { c = vec4(air(vec3(.13,.11,.12)*lit,p),1.); }`],
   lamps: [`${PLACE}
-    out vec4 tint;
+    uniform float ramp, mirror; out vec4 tint;
     void main() {
       vec3 p, way, right;
-      place(float(gl_VertexID/2)*${LAMPS}.,gl_VertexID%2 == 0 ? 3.1 : -3.1,p,way,right);
-      p.z += 10.85;
+      float along = float(gl_VertexID/2)*${LAMPS}.;
+      place(along,ramp > .5 ? 1.6 : gl_VertexID%2 == 0 ? 3.1 : -3.1,p,way,right);
+      vec2 more = extra(along);
+      if (ramp < .5 ? more.y > .5 : gl_VertexID%2 > 0 || more.y < 4.) { gl_Position = vec4(2.,2.,2.,1.); return; }
+      ${MIRROR('(ramp > .5 ? 7.85 : 10.85)')}
       float far = length(p), wide = 5.*focal/far;
       gl_Position = seen*vec4(p,1.);
       gl_PointSize = clamp(wide,1.6,150.);
       tint = vec4(1.,.62,.27,1.)*(.07+.73*smoothstep(2.,18.,wide))*exp(-far/haze);
+      if (mirror > .5) { gl_PointSize = clamp(wide*3.,4.,260.); tint *= .30*wet*smoothstep(5.,28.,wide); }
     }`, `GLOW`],
   cars: [`${PLACE}${CAR}
     layout(location=0) in vec4 corner; layout(location=3) in vec4 face;
@@ -253,7 +298,7 @@ const SHADERS = {
       c = vec4((vec3(.30,.27,.21)*front+vec3(.50,.022,.012)*back)*edge*how.z,1.);
     }`],
   lights: [`${PLACE}${CAR}
-    out vec4 tint;
+    uniform float mirror; out vec4 tint;
     void main() {
       car();
       int i = gl_VertexID;
@@ -273,16 +318,28 @@ const SHADERS = {
         big = 2.; color = vec3(1.,.5,.04)*(blinks(1.) || blinks(-1.) ? 1.2 : 0.);
         half_ += .12;
       }
-      vec3 p = at+way*(front ? .5 : -.5)*size+right*half_*s+up*high;
+      vec3 p = at+way*(front ? .5 : -.5)*size+right*half_*s;
+      if (mirror > .5) { ${MIRROR('high')} } else p += up*high;
       if (i >= 4 && blinks(1.) && blinks(-1.)) { p = at+way*(front ? .5 : -.5)*size+up*(high+.5); big = 4.; }
       float far = length(p), facing = smoothstep(-.12,.35,dot(out_,-p/far)), wide = big*focal/far;
-      p *= 1.-min(.35/far,.3);
+      if (mirror < .5) p *= 1.-min(.35/far,.3);
       gl_Position = seen*vec4(p,1.);
       gl_PointSize = clamp(wide,3.,90.);
       // From far away a light is smaller than a dot, so it's a fainter one.
       tint = vec4(color,1.)*facing*mix(1.15,1.,smoothstep(1.,9.,wide))*exp(-far/haze/3.);
+      if (mirror > .5) { gl_PointSize = clamp(wide*4.5,4.,220.); tint *= .55*wet*smoothstep(3.,16.,wide); }
       if (dot(tint.rgb,vec3(1.)) < .008) gl_Position = vec4(2.,2.,2.,1.);
     }`, `GLOW`],
+  rain: [`out float lit;
+    void main() {
+      float id = float(gl_VertexID/2), tail = float(gl_VertexID%2);
+      vec3 box = vec3(34.,34.,22.), start = vec3(hash(vec2(id,1.3)),hash(vec2(id,7.7)),hash(vec2(id,3.1)));
+      // Drops stay where they are as we move through them, and blow a little sideways.
+      vec3 fall = vec3(2.2,1.1,-(17.+4.*start.x));
+      vec3 p = (fract(start+(fall*now-mod(eye,box))/box)-.5)*box-fall*tail*.05;
+      lit = (1.-smoothstep(5.,17.,length(p)))*smoothstep(.4,1.5,length(p));
+      gl_Position = seen*vec4(p,1.);
+    }`, `in float lit; out vec4 c; void main() { c = vec4(vec3(.30,.32,.37)*lit*wet,1.); }`],
   ring: [`${PLACE}${CAR}
     out vec2 v;
     void main() {
@@ -294,8 +351,11 @@ const SHADERS = {
   `in vec2 v; out vec4 c;
     void main() { float r = length(v), w = fwidth(r); float a = smoothstep(.80-w,.80+w,r)*smoothstep(1.,1.-2.*w,r); c = vec4(vec3(.35,.95,1.)*a,1.); }`],
 }
-const GLOW = `in vec4 tint; out vec4 c;
-  void main() { float r = length(gl_PointCoord-.5)*2., f = max(0.,1.-r); c = vec4(mix(tint.rgb,vec3(dot(tint.rgb,vec3(.5))),smoothstep(.72,1.,f)*.5)*(f*f*f*.75+smoothstep(.70,.92,f)*.9),1.); }`
+const GLOW = `in vec4 tint; out vec4 c; uniform float mirror;
+  void main() {
+    // On a wet road a light is a streak towards whoever is looking.
+    if (mirror > .5) { vec2 q = (gl_PointCoord-.5)*2.; q.x *= 4.; if (q.y < 0.) q.y *= 3.5; float f = max(0.,1.-length(q)); c = vec4(tint.rgb*f*f*1.5,1.); return; }
+    float r = length(gl_PointCoord-.5)*2., f = max(0.,1.-r); c = vec4(mix(tint.rgb,vec3(dot(tint.rgb,vec3(.5))),smoothstep(.72,1.,f)*.5)*(f*f*f*.75+smoothstep(.70,.92,f)*.9),1.); }`
 
 // A box whose top may be smaller than its bottom, for every part of a car.
 function box(out, kind, look, [x0, x1, y0, y1, z0], [X0, X1, Y0, Y1, z1]) {
@@ -346,6 +406,27 @@ function vehicles() {
   }
   box(out, 3, 6, [-1.5, 1.5, -.5, .5, 0], [-1.3, 1.3, -.495, .495, 1.25])
   return new Float32Array(out)
+}
+
+// A ramp has lamps of its own once it's clear of the roads'.
+const lampOn = (road, i) => road.points[i * 4 + 3] % 256 - 32 >= 4
+
+// What holds up the ring road, in the same shape as the houses and trees: two under each deck, wherever they'd stand on nothing but grass.
+function pillars(road) {
+  const taken = new Set(), key = (x, y) => Math.floor(x / 12) * 100003 + Math.floor(y / 12), out = []
+  for (const r of road.roads) {
+    if (r === road.roads[1]) continue
+    for (let i = r.first; i < r.first + r.n; i++) for (const off of r.ramp ? [0] : [-12, 0, 12]) for (const part of [0, .5]) {
+      const [x, y] = spot(road, i + part, off).at
+      for (const dx of [-8, 0, 8]) for (const dy of [-8, 0, 8]) taken.add(key(x + dx, y + dy))
+    }
+  }
+  const ring = road.roads[1]
+  for (let i = ring.first + 4; i < ring.first + ring.n; i += 6) for (const side of [-10, 10]) {
+    const { at: [x, y, z], way } = spot(road, i, side)
+    if (!taken.has(key(x, y))) out.push(x, y, 2.4, 1.6, z - 1.4 - ground(x, y) + 3, -Math.atan2(way[1], way[0]) + Math.PI / 2, 2, 0)
+  }
+  return out
 }
 
 export function scene(canvas) {
@@ -399,9 +480,9 @@ export function scene(canvas) {
   const ways = {
     none: gl.createVertexArray(),
     land: layout([[0, buffer(new Float32Array(land)), 2, 0, 0, 0]]),
-    road: layout([[0, spans, 2, 0, 0, 1]]),
+    road: layout([[0, spans, 3, 0, 0, 1]]),
     props: layout([[0, buffer(new Float32Array(cube)), 4, 0, 0, 0], ...each(props)]),
-    posts: layout([[0, buffer(new Float32Array(post)), 4, 0, 0, 0], [1, posts, 1, 0, 0, 1]]),
+    posts: layout([[0, buffer(new Float32Array(post)), 4, 0, 0, 0], [1, posts, 2, 0, 0, 1]]),
     cars: layout([[0, body, 4, 32, 0, 0], [3, body, 4, 32, 16, 0], ...each(list)]),
     each: layout(each(list)),
     one: layout(each(one)),
@@ -412,7 +493,7 @@ export function scene(canvas) {
   gl.blendFunc(gl.ONE, gl.ONE)
 
   const texture = gl.createTexture()
-  let road, stretches, things = 0, shown = null
+  let road, stretches, runs, things = 0, shown = null
 
   return {
     gl,
@@ -425,17 +506,22 @@ export function scene(canvas) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, WIDE, high, 0, gl.RGBA, gl.FLOAT, all)
       for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST)
       for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE)
-      stretches = new Float32Array(road.n / STRETCH * 3)
+      // A stretch is 32 points of the list, all of one road. The ones between roads are out of the way.
+      stretches = new Float32Array(road.n / STRETCH * 3).fill(1e9)
+      runs = Array(road.n / STRETCH).fill(null)
       const paved = new Set(), key = (x, y) => Math.floor(x / 40) * 100003 + Math.floor(y / 40)
-      for (let i = 0; i < road.n; i++) {
+      for (const r of road.roads) for (let i = r.first; i < r.first + r.n; i++) {
         const x = road.points[i * 4], y = road.points[i * 4 + 1]
         for (let dx = -1; dx < 2; dx++) for (let dy = -1; dy < 2; dy++) paved.add(key(x + dx * 40, y + dy * 40))
-        if (i % STRETCH === STRETCH / 2) stretches.set(road.points.subarray(i * 4, i * 4 + 3), (i - STRETCH / 2) / STRETCH * 3)
+        if (i % STRETCH) continue
+        const long = Math.min(STRETCH, r.first + r.n - i), middle = i + (long >> 1)
+        stretches.set(road.points.subarray(middle * 4, middle * 4 + 3), i / STRETCH * 3)
+        runs[i / STRETCH] = { long, ramp: r.ramp ? 1 : 0, exit: r.lane - road.roads[0].lane - 16 }
       }
       let state = 4711
       const luck = () => (state = Math.imul(1664525, state) + 1013904223 >>> 0) / 4294967296
-      const put = [], reach = road.reach
-      for (let tries = 0; tries < 60000 && put.length < 9000 * 8; tries++) {
+      const put = pillars(road), reach = road.reach, most = put.length + 9000 * 8
+      for (let tries = 0; tries < 60000 && put.length < most; tries++) {
         const town = tries % 5 === 0, tree = !town && tries % 5 !== 1
         const r = town ? reach * .33 * Math.sqrt(luck()) : reach * 1.2 * Math.sqrt(luck()), a = luck() * 2 * Math.PI
         let x = r * Math.cos(a), y = r * Math.sin(a)
@@ -468,7 +554,7 @@ export function scene(canvas) {
         gl.useProgram(program)
         if (at.seen) gl.uniformMatrix4fv(at.seen, false, seen)
         if (at.eye) gl.uniform3fv(at.eye, eye)
-        for (const [k, v] of [['pieces', road.n], ['segment', road.segment], ['focal', focal], ['haze', Math.max(5200, view.away * 3)], ['part', part], ['now', now]]) if (at[k]) gl.uniform1f(at[k], v)
+        for (const [k, v] of [['pieces', road.n], ['segment', road.segment], ['focal', focal], ['haze', Math.max(5200, view.away * 3) * (1 - .55 * view.wet)], ['part', part], ['now', now], ['wet', view.wet], ['mirror', 0]]) if (at[k]) gl.uniform1f(at[k], v)
         return at
       }
       gl.viewport(0, 0, width, height)
@@ -491,8 +577,9 @@ export function scene(canvas) {
         const along = x * ahead[0] + y * ahead[1] + z * ahead[2], away = Math.hypot(x, y, z)
         if (away > slack && Math.sqrt(Math.max(0, away * away - along * along)) - cone * along > slack * open) continue
         const step = away < 700 ? 1 : away < 2200 ? 2 : away < 6000 ? 4 : 8
-        for (let k = 0; k < STRETCH; k += step) pieces.push(i * STRETCH + k, step)
-        if (away < 900) for (let k = 0; k < STRETCH / LAMPS; k++) lamps.push(i * STRETCH / LAMPS + k)
+        const { long, ramp, exit } = runs[i], marked = ramp && exit === view.flooded ? 2 : ramp
+        for (let k = 0; k < long; k += step) pieces.push(i * STRETCH + k, Math.min(step, long - k), marked)
+        if (away < 900) for (let k = 0; k < long; k += LAMPS) if (!ramp || lampOn(road, i * STRETCH + k)) lamps.push((i * STRETCH + k) / LAMPS, ramp)
       }
 
       // What's solid, the nearest things first so what they hide costs nothing.
@@ -503,13 +590,13 @@ export function scene(canvas) {
       gl.bindVertexArray(ways.posts)
       gl.bindBuffer(gl.ARRAY_BUFFER, posts)
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lamps), gl.DYNAMIC_DRAW)
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 60, lamps.length)
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 60, lamps.length / 2)
       gl.disable(gl.CULL_FACE)
       use('road')
       gl.bindVertexArray(ways.road)
       gl.bindBuffer(gl.ARRAY_BUFFER, spans)
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pieces), gl.DYNAMIC_DRAW)
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, pieces.length / 2)
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 24, pieces.length / 3)
       gl.enable(gl.CULL_FACE)
       use('props')
       gl.bindVertexArray(ways.props)
@@ -543,15 +630,33 @@ export function scene(canvas) {
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 1)
       }
       gl.disable(gl.POLYGON_OFFSET_FILL)
-      use('lamps')
+      const lit = use('lamps')
       gl.bindVertexArray(ways.none)
-      gl.drawArrays(gl.POINTS, 0, road.n / LAMPS * 2)
-      use('lights')
+      for (const mirror of view.wet > 0 ? [1, 0] : [0]) {
+        gl.uniform1f(lit.mirror, mirror)
+        for (const r of road.roads) {
+          // Beside a ramp it would mostly shine on grass.
+          if (mirror && r.ramp) continue
+          gl.uniform1f(lit.ramp, r.ramp ? 1 : 0)
+          gl.drawArrays(gl.POINTS, r.first / LAMPS * 2, Math.ceil(r.n / LAMPS) * 2)
+        }
+      }
+      const shining = use('lights')
       gl.bindVertexArray(ways.each)
+      if (view.wet > 0) {
+        gl.uniform1f(shining.mirror, 1)
+        gl.drawArraysInstanced(gl.POINTS, 0, 4, frame.near)
+        gl.uniform1f(shining.mirror, 0)
+      }
       gl.drawArraysInstanced(gl.POINTS, 0, 6, frame.here)
+      if (view.wet > 0) {
+        use('rain')
+        gl.bindVertexArray(ways.none)
+        gl.drawArrays(gl.LINES, 0, 7000)
+      }
       gl.enable(gl.CULL_FACE)
       gl.bindVertexArray(null)
-      return { pieces: pieces.length / 2, cars: frame.near }
+      return { pieces: pieces.length / 3, cars: frame.near }
     },
     // Waits until everything asked for has been drawn, for timing it.
     settle() { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)) },

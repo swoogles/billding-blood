@@ -22,15 +22,17 @@ const used = [...fs.readdirSync('web').filter(f => f.endsWith('.css')).map(f => 
 for (const [, name] of used) if (!colors[name]) throw Error(`kit/theme.blood has no color for --${name}`)
 fs.writeFileSync(`${dist}/theme.css`, `:root { ${Object.entries(colors).map(([k, v]) => `--${k}: ${v}`).join('; ')} }\n`)
 
+// Not what Finder leaves behind.
+const apps = fs.readdirSync('web/apps', { withFileTypes: true }).filter(f => f.isDirectory()).map(f => f.name)
 // Every app's icon under its own name, for the bar that every app has.
-for (const app of fs.readdirSync('web/apps')) fs.copyFileSync(`web/apps/${app}/icon.svg`, `${dist}/icon-${app}.svg`)
+for (const app of apps) fs.copyFileSync(`web/apps/${app}/icon.svg`, `${dist}/icon-${app}.svg`)
 
 const list = dir => fs.readdirSync(`${dist}/${dir}`, { withFileTypes: true }).filter(f => f.isFile()).map(f => f.name).sort()
 const shared = list('.').map(f => [`/${f}`, `${dist}/${f}`])
 const html = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
 const json = s => JSON.stringify(s).slice(1, -1)
 
-for (const app of fs.readdirSync('web/apps')) {
+for (const app of apps) {
   const from = `web/apps/${app}`, to = `${dist}/${app}`
   const about = { ...colors, ...JSON.parse(fs.readFileSync(`${from}/app.json`, 'utf8')) }
   const whole = file => fs.readFileSync(`web/${file}`, 'utf8').replace(/\{\{>(\w+)\}\}\n/g, (_, part) => fs.readFileSync(`web/parts/${part}.html`, 'utf8'))
