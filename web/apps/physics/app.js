@@ -2,9 +2,19 @@ import { appBar } from '/bar.js'
 import { installed } from '/install.js'
 import { homeScreen } from '/home.js'
 import { kept } from '/outbox.js'
+import { starField } from './stars.js'
 
 const $ = id => document.getElementById(id)
 const canvas = $('space'), ctx = canvas.getContext('2d')
+const gpu = $('stars')
+let renderStars, arrived = 0, blendTime = 0, frames = 0
+function startGraphics() {
+  try { renderStars = starField(gpu) }
+  catch (error) { console.warn('Using canvas stars', error); renderStars = null }
+}
+startGraphics()
+gpu.onwebglcontextlost = e => { e.preventDefault(); renderStars = null; dirty = true }
+gpu.onwebglcontextrestored = () => { startGraphics(); dirty = true }
 const worker = new Worker('/worker.js')
 let yaw = -.46, tilt = .63, zoom = 1
 let running = !matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -13,12 +23,14 @@ let last = 0, credit = 0
 let refresh = false, elapsed = 0, ticks = 0, compute = 0, measuredAt = 0
 function play(value) {
   running = value
+  dirty = true
+  blendTime = 0
   $('play').textContent = running ? 'Pause' : 'Play'
 }
 play(running)
 function restart() {
   reset = true
-  ticks = compute = measuredAt = 0
+  frames = ticks = compute = measuredAt = 0
   zoom = 1
   $('rate').textContent = ''
   singles = credit = 0
@@ -68,10 +80,12 @@ const stars = ['#68d9ff', '#ffa060'].map(color => {
   c.fillRect(0, 0, 48, 48)
   return tile
 })
-function draw({ frame: f, count, boxLength }) {
+function draw(snapshot, alpha) {
+  const { frame: f, count, boxLength } = snapshot
   const w = canvas.clientWidth, h = canvas.clientHeight, d = Math.min(devicePixelRatio, 2)
   if (canvas.width !== Math.round(w*d) || canvas.height !== Math.round(h*d)) {
     canvas.width = Math.round(w*d); canvas.height = Math.round(h*d)
+    gpu.width = canvas.width; gpu.height = canvas.height
   }
   ctx.setTransform(d, 0, 0, d, 0, 0)
   ctx.clearRect(0, 0, w, h)
@@ -102,10 +116,12 @@ function draw({ frame: f, count, boxLength }) {
     }
     ctx.stroke()
   }
+  const diameter = count === 2 ? 96 : Math.max(4, Math.min(14, 630 / Math.sqrt(count)))
+  if (renderStars) return renderStars(snapshot, [a,b,c,s], scale, zoom, diameter*d, alpha)
   ctx.globalCompositeOperation = 'lighter'
   for (let i = 0; i < count; i++) {
     const j = i*6, [x,y,k] = project(f[j], f[j+1], f[j+2])
-    const size = (count === 2 ? 96 : Math.max(4, Math.min(14, 630 / Math.sqrt(count)))) * k
+    const size = diameter * k
     if (k) ctx.drawImage(stars[i%2], x-size/2, y-size/2, size, size)
   }
   ctx.globalCompositeOperation = 'source-over'
@@ -115,6 +131,10 @@ worker.onerror = e => fail(e.message)
 worker.onmessage = ({ data }) => {
   if (data.error) return fail(data.error)
   pending = false
+  const now = performance.now()
+  blendTime = running && data.steps && latest?.count === data.count && latest.tick < data.tick
+    ? Math.min(150, now - arrived) : 0
+  arrived = now
   spare = latest?.frame.buffer
   latest = data
   dirty = true
@@ -124,17 +144,10 @@ worker.onmessage = ({ data }) => {
     compute += data.ms
   }
   $('stats').value = `${data.count} bodies · ${data.cells} cells · t ${(data.tick*.004).toFixed(3)}`
+  // A slow solve can finish between display frames. Start the next one immediately.
+  if (!document.hidden) dispatch()
 }
-function animate(now) {
-  if (!measuredAt) measuredAt = now
-  if (now - measuredAt >= 1000) {
-    $('rate').textContent = ticks ? `${(ticks*1000/(now-measuredAt)).toFixed(1)} steps/s · ${(compute/ticks).toFixed(1)} ms/step` : 'Paused'
-    ticks = compute = 0
-    measuredAt = now
-  }
-  if (dirty && latest) { draw(latest); dirty = false }
-  if (running) credit = Math.min(3, credit + (now-last)*.06*Number($('speed').value))
-  last = now
+function dispatch() {
   if (!pending && (reset || refresh || singles || (running && credit >= 1))) {
     const scene = $('scene').value, count = scene === 'binary' ? 2 : Number($('count').value)
     const steps = reset || refresh ? 0 : singles ? 1 : Math.min(elapsed > 12 ? 1 : 3, Math.floor(credit))
@@ -146,6 +159,24 @@ function animate(now) {
     reset = refresh = false
     spare = undefined
   }
+}
+function animate(now) {
+  if (!measuredAt) measuredAt = now
+  if (now - measuredAt >= 1000) {
+    const seconds = (now-measuredAt)/1000
+    $('rate').textContent = ticks ? `${Math.round(frames/seconds)} fps · ${(ticks/seconds).toFixed(1)} steps/s · ${(compute/ticks).toFixed(1)} ms/step` : 'Paused'
+    frames = ticks = compute = 0
+    measuredAt = now
+  }
+  if (dirty && latest) {
+    const alpha = renderStars && blendTime ? Math.min(1, Math.max(0, (now-arrived)/blendTime)) : 1
+    draw(latest, alpha)
+    frames++
+    dirty = alpha < 1
+  }
+  if (running) credit = Math.min(3, credit + (now-last)*.06*Number($('speed').value))
+  last = now
+  dispatch()
   requestAnimationFrame(animate)
 }
 requestAnimationFrame(animate)

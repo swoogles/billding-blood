@@ -1,6 +1,6 @@
 # Physics Sandbox: browser rewrite
 
-**Start here:** 0.5. Worker timings are below. Measure end-to-end rendering and interaction on physical phones before changing renderers.
+**Start here:** 0.5. Compare physical phone FPS and steps/s after the WebGL release with the original report below. Profile sustained runs, particularly while orbiting and showing the tree.
 
 Build an interactive 3D gravity sandbox inside `billding-blood`. The first playable milestone is a binary star system you can orbit, pause, and step through. The main performance milestone is the original 4,000-body grazing collision. All simulation, editing, rendering, and recording should run in the browser, including offline after initial installation. Proposed host: `physics.blood.billdingsoftware.com`.
 
@@ -109,3 +109,7 @@ Median worker ms per step on M1 Max, `node e2e/physics_bench.cjs` and `BROWSER=w
 | 4,000 | 12.5 | 6.2 | 11 | 6 |
 | 10,000 | 43.6 | 19.1 | 39 | 17 |
 | 25,000 | 145 | 56.4 | 127 | 52 |
+
+2026-12-23 | WebGL milestone | User's phone before GPU rendering: 10,000 smooth, 25,000 struggling. Added WebGL2 point sprites, interpolation between completed snapshots, immediate worker dispatch when simulation time is owed, and a draw-rate meter. Canvas 2D remains the fallback and draws the octree. FPS measures submitted draws, steps/s counts actual physics ticks. No change to force calculations. No new Blood technique to highlight.
+
+M1 Max at 390×844 CSS pixels, device scale 2, Fast mode, initial grazing encounter, first second with tree hidden: WebKit 59 fps / 58 steps/s at 10k, 58 fps / 20 steps/s at 25k; Chromium 59 / 50.2 and 58 / 17.7. Both passed `e2e/physics.cjs`. These are short desktop samples; physical phone performance after this release remains unmeasured.
