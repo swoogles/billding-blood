@@ -172,6 +172,7 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
         .Answered(a) if a.key.starts_with("stage:") => m.stage_answer(a),
         .Answered(a) if a.key.starts_with("filmstage:") => { m.film_stage_answer(a); return true },
         .Answered(a) if a.key.starts_with("stage-start:") => m.started_formations(a),
+        .Answered(a) if a.key == "lineup" => { if !a.is_good() { m.page.say("Lined up on this device only: it couldn't be kept for everyone.") }; return true },
         .Answered(a) => { m.dance_answered(a); m.ready_music(); m.ready_film() },
         .Sounded => if !m.music_sounded() { return true },
         .Key(key) if key.starts_with("Pick:") => { m.stage_pick(key[5..key.len()].clone()); return true },

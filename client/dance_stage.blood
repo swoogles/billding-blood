@@ -59,6 +59,10 @@ priv struct FilmStage {
     pub spans: Vec<dance.Span>,
     /// What to call each formation: its cue, and a letter after the first in a cue.
     pub labels: Vec<str>,
+    /// Where its stage is in the picture, as a leader said, for everyone; empty when nobody has.
+    pub lineup: Vec<f64>,
+    /// Whether lining it up here keeps it for everyone.
+    pub shares: bool,
 }
 
 /// "Chorus", "Chorus B", "Chorus C", in the order they're danced.
@@ -91,7 +95,8 @@ fn Model.film_stage_answer(mut m: Model, a: kit.Answer) {
     let .Some(offset) = v.songOffset else { return }
     if plan.formations.is_empty() || v.piece != sheet.piece { return }
     let chapters = if sheet.chapters.is_empty() { plan.chapters() } else { sheet.chapters.clone() }
-    let view = FilmStage { film: "video-${v.id}", piece: v.piece.clone(), offset, stage: plan.stage, people: plan.roster(), spans: plan.spans(), labels: formation_labels(plan, chapters), forms: plan.formations.clone() }
+    let view = FilmStage { film: "video-${v.id}", piece: v.piece.clone(), offset, stage: plan.stage, people: plan.roster(), spans: plan.spans(), labels: formation_labels(plan, chapters), forms: plan.formations.clone(),
+        lineup: v.lineup.clone(), shares: m.is_dancer() && m.dance.view.leads.contains(v.piece) }
     m.page.ask(kit.Request { op: "filmStage", body: std.json.encode(view) })
 }
 
@@ -238,6 +243,7 @@ struct Pick {
     pub feel: kit.Feel = kit.Feel {},
     pub target: i64 = 0,
     pub counts: i64 = 0,
+    pub corners: Vec<f64> = [],
 }
 
 @derive(std.Json)
@@ -248,6 +254,7 @@ priv struct Picks {
 fn Model.stage_pick(mut m: Model, raw: str) {
     let .Some(p) = (try std.json.decode<Pick>(raw)).ok() else { return }
     if p.action == "open" { m.open_stage(p.value, p.x); return }
+    if p.action == "lineup" { m.share_lineup(p.value, p.corners); return }
     if p.action == "close" {
         m.dance.working = .None
         m.dance.stage_people.clear()
@@ -552,4 +559,16 @@ fn Model.rename_dancers(mut m: Model, f: kit.Filled) {
     work.sheet.plan = .Some(plan)
     m.page.ask(kit.Request { op: "stageNames", body: std.json.encode(StageNames { document: work.clone(), change, people: m.dance.stage_people.clone() }) })
     m.dance.working = .Some(work)
+}
+
+/// A leader lined a video up with its stage: kept for everyone who watches it.
+priv fn Model.share_lineup(mut m: Model, id: str, corners: Vec<f64>) {
+    let l = dance.Lineup { corners: corners.clone() }
+    if l.problem().is_some() { return }
+    for i in 0..m.dance.view.videos.len() {
+        if m.dance.view.videos[i].id != id { continue }
+        if !m.dance.view.leads.contains(m.dance.view.videos[i].piece) { return }
+        m.dance.view.videos[i].lineup = corners.clone()
+    }
+    m.page.ask(kit.Request { op: "fetch", key: "lineup", method: "PUT", path: "/api/dance/videos/$id/lineup", body: std.json.encode(l) })
 }

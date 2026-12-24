@@ -212,7 +212,12 @@ page measures it from the kept song file when it has one.
   the formation on screen to the end or Stop; shared via the share sheet, else downloaded.
   Playwright's WebKit encodes nothing: the app then says it couldn't, rather than save an
   empty file. Not yet tried in real Safari.
-  Roadmap next: a video's line-up kept on the server (asks first: shared DB).
+- [x] V25 A leader's line-up is kept for everyone: `dance.video_lineups` (Scala migration
+  V16__video_lineups.sql, only Blood reads/writes it; applied by hand to local billding_blood),
+  `PUT /api/dance/videos/{id}/lineup` (leaders, eight numbers in or near the picture), corners
+  come with each video. A device's own line-up wins over the shared one; a dancer's stays on
+  their device. Until the Scala app has run V16 on a database, the videos go without line-ups
+  (`to_regclass` check) and a leader's save says "this device only".
 
 Next ideas (not started): formation names/notes; copy a formation to another section;
 mirror is excluded (no generation tools); per-dancer counts view; music-screen mini stage;

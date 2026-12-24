@@ -1335,7 +1335,8 @@ export function filmStage({ body }) {
 
   // On the video: everyone's spots on the picture once its stage corners are tapped (floorSpots), kept per video.
   for (const old of panel.querySelectorAll('.film-spots, .film-lineup')) old.remove()
-  const marks = floorSpots(panel, video, { stage: model.stage, people, keep: `dance.lineup.${model.film}`,
+  const marks = floorSpots(panel, video, { stage: model.stage, people, keep: `dance.lineup.${model.film}`, given: model.lineup,
+    made: corners => { if (model.shares) pick('lineup', { value: model.film.replace(/^video-/, ''), corners }) },
     spots: () => current, followed: () => followed, told: text => { caption.textContent = text }, changed: () => { last = ''; onVideo.setAttribute('aria-pressed', String(marks.on)) } })
   const paintVideo = () => marks.paint()
   onVideo.onclick = () => marks.lined ? marks.show(!marks.on) : lineUp.click()
@@ -1348,7 +1349,9 @@ export function filmStage({ body }) {
 // Everyone's spots drawn over a picture of the floor, a video or a live camera, where their feet should be. The stage's
 // four corners, tapped once on the picture, give the floor's homography; it's kept on the device under `keep`.
 // `spots()` and `followed()` say what to draw, `told` passes on a note, and `changed` hears that what shows changed.
-export function floorSpots(host, media, { stage, people, keep, spots, followed, told = () => {}, changed = () => {} }) {
+// `given` is a line-up kept for everyone (eight numbers), used when this device hasn't made its own, and `made` hears
+// the corners of one made here.
+export function floorSpots(host, media, { stage, people, keep, spots, followed, given = [], made = () => {}, told = () => {}, changed = () => {} }) {
   let lineup = null, on = false, catching = null
   try { lineup = keep ? JSON.parse(localStorage.getItem(keep)) : null } catch {}
   on = !!lineup?.h
@@ -1359,6 +1362,10 @@ export function floorSpots(host, media, { stage, people, keep, spots, followed, 
   host.append(banner)
   const { half_width: w, half_depth: d } = stage
   const CORNERS = [['back left', -w, -d], ['back right', w, -d], ['front right', w, d], ['front left', -w, d]]
+  if (!lineup?.h && given?.length === 8) {
+    const h = homography(CORNERS.map(([, x, y]) => [x, y]), [0, 2, 4, 6].map(i => [given[i], given[i + 1]]))
+    if (h) { lineup = { h, shared: true }; on = true }
+  }
   // Where the picture is inside the media's box, which keeps its shape with bars at the sides or top.
   function picture() {
     const vw = media.videoWidth || 16, vh = media.videoHeight || 9, W = media.clientWidth, H = media.clientHeight
@@ -1414,12 +1421,15 @@ export function floorSpots(host, media, { stage, people, keep, spots, followed, 
     catching.push([(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height])
     if (catching.length < 4) { ask(); changed(); return }
     const h = homography(CORNERS.map(([, x, y]) => [x, y]), catching)
+    const tapped = catching
     catching = null
     banner.hidden = true
     if (!h) { told("Those corners don't make a stage; try again"); changed(); return }
+    const corners = tapped.flat().map(n => Math.round(n * 10000) / 10000)
     lineup = { h }
     try { if (keep) localStorage.setItem(keep, JSON.stringify(lineup)) } catch {}
     on = true
+    made(corners)
     changed()
   })
   return {

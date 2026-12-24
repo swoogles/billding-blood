@@ -76,8 +76,30 @@ run(async person => {
   await shot(p, 'film-spots')
   await film(p, 'v.currentTime = 0')
   await until('and they move with it', async () => { const now = await skyAt(); return now && Math.hypot(now.x - sky.x, now.y - sky.y) > 5 })
+  check("a dancer's own line-up stays on their device", sql(`SELECT count(*) FROM dance.video_lineups WHERE video_id = '${id}'`) === '0')
   await p.locator('#film').getByRole('button', { name: 'Spots on video' }).click()
   await until('put away', async () => !(await p.locator('#film .film-spots').isVisible()))
+
+  // A leader's is kept for everyone: someone who has never lined it up sees the spots straight away.
+  const lead = await person('dance', 'admin@example.com', `/?show=videos&video=${id}`)
+  await until("the leader's video", async () => await lead.locator('#film .film-stage svg').count() === 1, LONG)
+  await film(lead, 'v.pause() ?? (v.currentTime = 1.5)')
+  await lead.locator('#film').getByRole('button', { name: 'Line up the stage' }).click()
+  const theirs = lead.locator('#film .film-spots')
+  await until('their picture to tap on', async () => (await theirs.boundingBox())?.width > 100)
+  const box = await theirs.boundingBox()
+  for (const [k, [u, v]] of [[.3, .3], [.7, .3], [.9, .9], [.1, .9]].entries()) {
+    await until(`the leader asked for corner ${k + 1}`, async () => (await lead.innerText('#film .film-lineup')).includes(`${k + 1} of 4`))
+    await lead.mouse.click(box.x + box.width * u, box.y + box.height * v)
+  }
+  await until('kept for everyone', () => sql(`SELECT count(*) FROM dance.video_lineups WHERE video_id = '${id}'`) === '1')
+  const corners = JSON.parse(sql(`SELECT corners FROM dance.video_lineups WHERE video_id = '${id}'`))
+  check('as the four corners tapped', corners.length === 8 && Math.abs(corners[0] - .3) < .02 && Math.abs(corners[5] - .9) < .02, corners)
+  const bea = await person('dance', `bea@${n}.example.com`, `/?show=videos&video=${id}`)
+  sql(`INSERT INTO dance.people (email, body) VALUES ('bea@${n}.example.com', '{"pieces":["uprising"],"chosen":true}') ON CONFLICT DO NOTHING`)
+  await bea.reload()
+  await until('and someone new sees the spots without lining it up', async () => await bea.locator('#film .film-spots polygon').count() > 3, LONG)
+  check('nobody asked them for corners', !(await bea.locator('#film .film-lineup').isVisible()))
 
   // And the stage beside it in 3D.
   await p.locator('#film').getByRole('button', { name: 'Stage in 3D' }).click()

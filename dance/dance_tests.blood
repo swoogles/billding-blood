@@ -172,3 +172,9 @@ test "a video's row says where in the song it begins, and at which cue" {
     assert Video { id: "v", piece: "uprising", title: "Being made" }.in_song(sheet, .None).is_empty()
     assert Video { id: "v", piece: "uprising", title: "Unmatched", ready: true }.in_song(sheet, .Some(9.0)) == "Not lined up with the song"
 }
+
+test "a line-up is a stage's four corners in or near the picture" {
+    assert Lineup { corners: [0.3, 0.3, 0.7, 0.3, 0.9, 0.9, 0.1, 0.9] }.problem().is_none()
+    assert Lineup { corners: [0.3, 0.3, 0.7, 0.3] }.problem().is_some()
+    assert Lineup { corners: [0.3, 0.3, 0.7, 0.3, 0.9, 0.9, 0.1, 9.0] }.problem().is_some()
+}

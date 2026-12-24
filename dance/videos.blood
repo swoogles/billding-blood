@@ -21,6 +21,22 @@ pub struct Video {
     /// How far into the piece's song the recording begins, as the Scala app's server found by listening: song time is
     /// video time plus this. Below zero when the song starts later in the recording; none when it wasn't found.
     pub songOffset: Option<f64> = .None,
+    /// Where its stage is in the picture, if a leader has said: the four corners (back left, back right, front right,
+    /// front left) as fractions across and down, eight numbers.
+    pub lineup: Vec<f64> = [],
+}
+
+/// A leader's line-up for one video.
+@derive(std.Json)
+pub struct Lineup {
+    pub corners: Vec<f64> = [],
+}
+
+/// What's wrong with a line-up: eight numbers, each in or near the picture.
+pub fn Lineup.problem(l: Lineup) -> Option<str> {
+    if l.corners.len() != 8 { return .Some("A stage has four corners.") }
+    for c in l.corners { if !(c >= -1.0 && c <= 2.0) { return .Some("Those corners aren't in the picture.") } }
+    .None
 }
 
 /// A recording a page is sending. `name` is its file's, and is the title when there's none.
