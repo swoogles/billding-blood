@@ -134,8 +134,12 @@ page measures it from the kept song file when it has one.
   names under lock (retry is a no-op, another leader's change is 409). e2e `stage_names`.
 - [x] V12 Spread into grid (Scala `Blocking.grid`: number order, ~√(n·w/d) columns, half
   squares when gap ≥ 1), selected only when some are selected, from the formation menu.
-- [ ] V13 Start a piece from scratch (groups + counts, ≤60, rows 1.5 apart) or from the upload
+- [x] V13 Start a piece from scratch (groups + counts, ≤60, rows 1.5 apart) or from the upload
   (`Blocking.from`, sample each cue at +0.01), and "Start this piece over…" keeping names.
+  `dance/blocking.blood` (groups line "Girls 6, Boys 4", Scala `problems`), `PUT
+  /api/dance/stage/{piece}/blocking` insert-if-none or replace-if-seen. Leaders with no
+  blocking get the Make form when opening formations ("Just look" keeps the upload view).
+  Fixed: a late close of an old panel cleared the new panel's state.
 - [x] V14 "Which one are you?" select in the editor and tap-to-follow on the video stage share
   `dance.me.<piece>` on the device; that dot grows (video also tags their name).
 - [ ] V15 Video "Resume at m:ss" label; printable stage sheet (Scala `/stage-sheet.pdf`).

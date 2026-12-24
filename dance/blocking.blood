@@ -1,0 +1,147 @@
+/// Starting a piece's formations, as the Scala app's editor does: groups of dancers in rows in the first section, or a
+/// copy of the uploaded plan at each cue. And what it checks before keeping a whole set.
+namespace dance
+
+pub const MAX_DANCERS: u64 = 60
+pub const MAX_GROUPS: u64 = 5
+pub const MAX_GROUP_NAME: u64 = 12
+pub const MAX_SUBS: u64 = 25
+
+/// A new piece's stage, as Scala's.
+pub fn new_stage() -> StageSize { StageSize { half_width: 7.0, half_depth: 5.0, wing: 2.0 } }
+
+/// A leader starting a piece's formations, or starting them over: `replacing` is the set they saw, and empty when there
+/// was none, so nobody's work is replaced unseen.
+@derive(std.Json)
+pub struct BlockingStart {
+    pub owner: str,
+    pub blocking: Blocking,
+    pub replacing: str = "",
+}
+
+/// A group of dancers and how many are in it.
+@derive(std.Json)
+pub struct Group {
+    pub name: str,
+    pub count: u64,
+}
+
+/// "Girls 6, Boys 4" is two groups. A group without a number has one dancer.
+pub fn groups_in(text: str) -> Result<Vec<Group>, str> {
+    let out: Vec<Group> = []
+    let names: Set<str> = Set.new()
+    for raw in text.split(",") {
+        let part = raw.trim()
+        if part.is_empty() { continue }
+        let words = part.split(" ").filter { w => !w.is_empty() }
+        let count: u64 = 1
+        let name = part.clone()
+        if words.len() > 1 && (try std.num.parse_u64(words[words.len() - 1])).ok() is .Some(n) {
+            count = n
+            name = std.text.join(words.slice(0, words.len() - 1), " ")
+        }
+        if count == 0 { return .Err("Each group needs at least one dancer.") }
+        if txt.count_chars(name) > MAX_GROUP_NAME { return .Err("A group's name is at most $MAX_GROUP_NAME characters.") }
+        if !names.insert(std.text.ascii_lower_str(name)) { return .Err("Two groups can't have the same name.") }
+        out.push(Group { name, count })
+    }
+    if out.is_empty() { return .Err("Name at least one group, such as \"Girls 6, Boys 4\".") }
+    if out.len() > MAX_GROUPS { return .Err("At most $MAX_GROUPS groups.") }
+    let total: u64 = 0
+    for g in out { total += g.count }
+    if total > MAX_DANCERS { return .Err("At most $MAX_DANCERS dancers.") }
+    .Ok(out)
+}
+
+/// The groups numbered on from one another, everyone in rows 1.5 apart across the stage, in the first section, as
+/// Scala's `Blocking.start`.
+pub fn start_blocking(stage: StageSize, groups: Vec<Group>, first: str) -> Blocking {
+    let teams = Map.new<str, Vec<i64>>()
+    let next: i64 = 1
+    for g in groups {
+        let ids: Vec<i64> = []
+        for _ in 0..g.count { ids.push(next); next += 1 }
+        teams.insert(g.name.clone(), ids)
+    }
+    let all = (next - 1).to_u64()
+    let per_row = std.num.max(1, std.num.min(all, (stage.half_width * 2.0 / 1.5).floor().to_u64()))
+    let rows = (all + per_row - 1) / per_row
+    let spots = Map.new<str, Vec<f64>>()
+    for i in 0..all {
+        let r = i / per_row
+        let in_row = if r + 1 == rows { all - r * per_row } else { per_row }
+        let k = i % per_row
+        let v = half_round((r.to_f64() - (rows.to_f64() - 1.0) / 2.0) * 1.5)
+        let u = half_round((k.to_f64() - (in_row.to_f64() - 1.0) / 2.0) * 1.5)
+        spots.insert("${i + 1}", [u, v])
+    }
+    let sections = Map.new<str, SectionSpots>()
+    sections.insert(first.clone(), SectionSpots { spots })
+    Blocking { stage, teams, sections }
+}
+
+/// Each cue's section starts where the uploaded plan has everyone just after it, as Scala's `Blocking.from`.
+pub fn from_upload(plan: StagePlan, sheet: CueSheet) -> Blocking {
+    let sections = Map.new<str, SectionSpots>()
+    for cue in sheet.cues {
+        let spots = Map.new<str, Vec<f64>>()
+        let at = plan.spots_at(cue.at + 0.01)
+        for id in at.keys_view() { if at.get_view(id) is .Some(p) { spots.insert(id.clone(), [p.x, p.y]) } }
+        sections.insert(cue.id.clone(), SectionSpots { spots })
+    }
+    Blocking { stage: plan.stage, teams: plan.teams.clone(), sections, names: tidy_names(plan.names) }
+}
+
+/// Math.round, to the nearest half: halves go up.
+priv fn half_round(x: f64) -> f64 { (x * 2.0 + 0.5).floor() / 2.0 }
+
+/// Why a whole set of formations can't be kept, if it can't: Scala's `Blocking.problems`.
+pub fn Blocking.problem(b: Blocking) -> Option<str> {
+    let ids: Set<str> = Set.new()
+    let count: u64 = 0
+    for team in b.teams.keys_view() {
+        if team.trim().is_empty() || txt.count_chars(team) > MAX_GROUP_NAME { return .Some("A group needs a short name.") }
+        for n in b.teams.get(team) ?? [] {
+            count += 1
+            if !ids.insert("$n") { return .Some("A dancer is in two groups.") }
+        }
+    }
+    if count == 0 { return .Some("There are no dancers.") }
+    if count > MAX_DANCERS { return .Some("At most $MAX_DANCERS dancers.") }
+    if b.teams.len() > MAX_GROUPS { return .Some("At most $MAX_GROUPS groups.") }
+    let s = b.stage
+    if !(s.half_width > 0.0 && s.half_width <= 30.0 && s.half_depth > 0.0 && s.half_depth <= 30.0 && s.wing >= 0.0 && s.wing <= 10.0) { return .Some("The stage size isn't sensible.") }
+    if b.sections.len() > MAX_CUES { return .Some("At most $MAX_CUES sections.") }
+    if names_problem(b.names, b.teams) is .Some(why) { return .Some(why.clone()) }
+    for cue in b.sections.keys_view() {
+        if cue.is_empty() || cue.len() > 64 { return .Some("A section has a bad id.") }
+        let .Some(section) = b.sections.get_view(cue) else { continue }
+        if section.subs.len() > MAX_SUBS { return .Some("At most $MAX_SUBS formations in a section.") }
+        let starts: Set<i64> = Set.new()
+        for sub in section.subs {
+            if sub.at < 1 || sub.at > 512 { return .Some("A formation starts outside its section.") }
+            if !starts.insert(sub.at) { return .Some("Two formations start on the same count.") }
+            if spots_problem(b, sub.spots, sub.counts) is .Some(why) { return .Some(why.clone()) }
+        }
+        if spots_problem(b, section.spots, section.counts) is .Some(why) { return .Some(why.clone()) }
+    }
+    .None
+}
+
+priv fn spots_problem(b: Blocking, spots: Map<str, Vec<f64>>, counts: i64) -> Option<str> {
+    let w = b.stage.half_width + b.stage.wing + 0.01
+    let d = b.stage.half_depth + 0.01
+    let placed: u64 = 0
+    for team in b.teams.keys_view() {
+        for n in b.teams.get(team) ?? [] {
+            let .Some(p) = spots.get_view("$n") else { return .Some("A formation doesn't place every dancer.") }
+            if p.len() != 2 { return .Some("A formation doesn't place every dancer.") }
+            if p[0] != p[0] || p[1] != p[1] { return .Some("A spot isn't a number.") }
+            if p[0].abs() > w || p[1].abs() > d { return .Some("Someone is off the stage.") }
+            placed += 1
+        }
+    }
+    if spots.len() != placed { return .Some("A formation places someone who isn't in the piece.") }
+    if counts < 1 || counts > 64 { return .Some("The counts must be between 1 and 64.") }
+    .None
+}

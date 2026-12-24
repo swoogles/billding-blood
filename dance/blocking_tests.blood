@@ -1,0 +1,55 @@
+namespace dance
+
+priv fn some_groups(text: str) -> Vec<Group> { groups_in(text).ok() ?? [] }
+
+test "groups are read from a line, with their sizes, and the limits are said" {
+    let groups = some_groups("Girls 6, Boys 4,  Soloist ")
+    assert groups.len() == 3 && groups[0].name == "Girls" && groups[0].count == 6
+    assert groups[2].name == "Soloist" && groups[2].count == 1
+    assert some_groups("Front row 2")[0].name == "Front row"
+    assert groups_in("").is_err() && groups_in("A 0").is_err() && groups_in("A 2, a 3").is_err()
+    assert groups_in("A 30, B 31").is_err() && groups_in("A, B, C, D, E, F").is_err()
+}
+
+test "a new piece numbers its groups on, and stands everyone in centred rows on half squares" {
+    let b = start_blocking(new_stage(), some_groups("A 6, B 4"), "intro")
+    assert b.teams.get("A")? == [1, 2, 3, 4, 5, 6] && b.teams.get("B")? == [7, 8, 9, 10]
+    let spots = b.sections.get("intro")?.spots
+    // Nine fit across 14 squares 1.5 apart, so ten make a row of nine and a row of one.
+    assert spots.get("1")?[0] == -6.0 && spots.get("1")?[1] == -0.5
+    assert spots.get("9")?[0] == 6.0 && spots.get("10")?[0] == 0.0 && spots.get("10")?[1] == 1.0
+    assert b.problem().is_none()
+}
+
+test "starting from the upload samples it just after each cue" {
+    let raw = """
+        {"stage":{"half_width":7,"half_depth":5},"teams":{"A":[1]},"names":{"1":" Sky "},"formations":[
+          {"name":"One","hold":2,"transition":2,"dancers":{"1":[0,0]}},
+          {"name":"Two","hold":0,"transition":0,"dancers":{"1":[4,0]}}]}
+        """
+    let plan = std.json.decode<StagePlan>(raw)?
+    let sheet = CueSheet { cues: [Cue { id: "a", name: "A", at: 0.0 }, Cue { id: "b", name: "B", at: 3.0 }] }
+    let b = from_upload(plan, sheet)
+    assert b.sections.get("a")?.spots.get("1")?[0] == 0.0
+    let mid = b.sections.get("b")?.spots.get("1")?[0]
+    assert mid > 2.0 && mid < 2.1 && b.names.get("1")? == "Sky"
+    assert b.problem().is_none()
+}
+
+test "a set of formations that Scala would refuse is refused" {
+    let b = start_blocking(new_stage(), some_groups("A 2"), "intro")
+    let off = b.clone()
+    off.sections.insert("x", SectionSpots { spots: b.sections.get("intro")?.spots, counts: 0 })
+    assert off.problem() is .Some(_)
+    let missing = b.clone()
+    let partial = Map.new<str, Vec<f64>>()
+    partial.insert("1", [0.0, 0.0])
+    missing.sections.insert("y", SectionSpots { spots: partial })
+    assert missing.problem() is .Some(_)
+    let far = b.clone()
+    let away = Map.new<str, Vec<f64>>()
+    away.insert("1", [20.0, 0.0])
+    away.insert("2", [0.0, 0.0])
+    far.sections.insert("z", SectionSpots { spots: away })
+    assert far.problem() is .Some(_)
+}

@@ -71,6 +71,8 @@ pub struct Dance {
     /// Where in the song the formations were opened, in seconds.
     pub stage_at: f64 = 0.0,
     pub stage_piece: str = "",
+    /// What a leader is starting formations from, while they say how.
+    pub starting: Option<OpenStage> = .None,
     /// The date being put in a calendar, the piece getting a leader, and who leads. That's never kept on the device.
     pub saving: u64 = 0,
     pub leading: str = "",
@@ -167,6 +169,7 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
         },
         .Answered(a) if a.key.starts_with("stage:") => m.stage_answer(a),
         .Answered(a) if a.key.starts_with("filmstage:") => { m.film_stage_answer(a); return true },
+        .Answered(a) if a.key.starts_with("stage-start:") => m.started_formations(a),
         .Answered(a) => { m.dance_answered(a); m.ready_music(); m.ready_film() },
         .Sounded => if !m.music_sounded() { return true },
         .Key(key) if key.starts_with("Pick:") => { m.stage_pick(key[5..key.len()].clone()); return true },
@@ -180,6 +183,10 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
         .Key("ReopenStage") => { update_dance(mut m, .Stage); return true },
         .Key(key) if key.ends_with("Sound") => m.music_key(key),
         .Filled(f) if f.id == "names" => { m.rename_dancers(f); return true },
+        .Filled(f) if f.id == "make" || f.id == "restart" => {
+            if f.id == "restart" { m.page.ask(kit.Request { op: "closeStage" }) }
+            m.start_formations(f, f.id == "restart")
+        },
         .Filled(f) if f.id == "dancer" => {
             if f.values.get_cloned(0) is .Some(id) { m.stage_pick(std.json.encode(Pick { action: "one", value: id })) }
             return true

@@ -55,7 +55,7 @@ export function floor(parent, { half_width: w, half_depth: d, wing }) {
   return map
 }
 
-export function closeStage() { document.querySelector('#formations')?.close() }
+export function closeStage() { for (const panel of document.querySelectorAll('#formations')) panel.close() }
 
 export function stage({ body }, recover) {
   const model = JSON.parse(body)
@@ -111,6 +111,17 @@ export function stage({ body }, recover) {
   me.value = people.some(p => p.id === whoAmI(piece)) ? whoAmI(piece) : ''
   me.onchange = () => { iAm(piece, me.value); markMe() }
   find('.preferences').append(me)
+  // Starting over replaces everything, so not while changes are still on their way.
+  let unsent = model.pending
+  const restart = document.createElement('button')
+  restart.textContent = 'Start over…'
+  restart.hidden = !model.editing
+  restart.onclick = () => {
+    if (locked || saving || playing) return
+    if (unsent) { panel.note('Wait until your changes are sent'); return }
+    pick('restart')
+  }
+  find('.preferences').append(restart)
   const naming = document.createElement('button')
   naming.textContent = 'Names…'
   naming.hidden = !model.editing
@@ -126,7 +137,7 @@ export function stage({ body }, recover) {
   function enable() {
     close.disabled = saving
     playButton.disabled = saving || dragging || !forms.length
-    copy.disabled = naming.disabled = locked || saving || !!playing
+    copy.disabled = naming.disabled = restart.disabled = locked || saving || !!playing
     copy.textContent = showing ? 'Formation…' : 'Start section…'
     for (const b of [left, up, down, right]) b.disabled = locked || saving || !!playing || !showing || !selected.size
     swap.disabled = left.disabled || selected.size !== 2
@@ -164,6 +175,7 @@ export function stage({ body }, recover) {
       panel.failed(`${conflict}. Draft kept here.`)
     }
     else find('header small').textContent = pending ? `${pending} waiting to sync` : 'Saved'
+    unsent = pending
   }
   names.parentElement.lastChild.textContent = people.some(p => p.name) ? ' Show names' : ' Show group labels'
   const map = floor(find('main'), model.stage)
@@ -690,7 +702,8 @@ export function stage({ body }, recover) {
       else next.click()
     }
   }
-  panel.onclose = () => { stopPlaying(); disposePad(); sections.dispose(); parts.dispose(); panel.remove(); pick('close') }
+  // One closing after another has opened mustn't forget the new one.
+  panel.onclose = () => { stopPlaying(); disposePad(); sections.dispose(); parts.dispose(); panel.remove(); if (!document.querySelector('#formations')) pick('close') }
   drawTimeline()
   const start = chapters.findIndex(c => index >= c.first && index < c.first + c.starts.length)
   show(start, index - chapters[start].first)

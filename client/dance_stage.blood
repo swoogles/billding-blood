@@ -31,7 +31,7 @@ pub struct WorkingStage {
 }
 
 @derive(std.Json)
-priv struct OpenStage {
+pub struct OpenStage {
     pub document: WorkingStage,
     pub version: str = "",
     pub pending: u64 = 0,
@@ -114,8 +114,97 @@ fn Model.stage_answer(mut m: Model, a: kit.Answer) {
     if !m.is_dancer() { return }
     if !a.is_good() { m.page.trouble = a.why(); return }
     let .Some(opened) = opened_stage(a.body) else { m.page.trouble = NONSENSE; return }
+    if a.key != "stage:${opened.document.sheet.piece}" { return }
+    // A leader with no formations of their own yet is offered a start.
     let sheet = opened.document.sheet
-    if a.key != "stage:${sheet.piece}" { return }
+    if sheet.canEdit && sheet.blocking.is_none() && m.offer_start(opened) { return }
+    m.show_stage(opened, a.status == 203)
+}
+
+priv const FROM_UPLOAD: str = "The uploaded formations"
+priv const FROM_GROUPS: str = "Groups of dancers"
+
+/// Says whether it asked how to start. It can't before the song's sections are marked: formations belong to them.
+priv fn Model.offer_start(mut m: Model, opened: OpenStage) -> bool {
+    let sheet = opened.document.sheet
+    let .Some(music) = m.dance.view.music_of(sheet.piece) else { return false }
+    if music.sheet.cues.is_empty() {
+        if sheet.plan.is_none() { m.page.say("Mark this song's sections first: tap Edit cues.") }
+        return sheet.plan.is_none()
+    }
+    m.dance.starting = .Some(opened.clone())
+    let fields: Vec<kit.Field> = []
+    if sheet.plan.is_some() { fields.push(kit.Field { label: "Start from", kind: "choice", value: FROM_UPLOAD, choices: [FROM_UPLOAD, FROM_GROUPS] }) }
+    fields.push(kit.Field { label: "Groups", hint: "Girls 6, Boys 4" })
+    m.page.show_form(kit.Form { id: "make", title: "Make formations", ok: "Make", extra: if sheet.plan.is_some() { "Just look" } else { "" }, fields,
+        about: "Each group's dancers are numbered on from the one before, and stand in rows in the first section. Name them after." })
+    true
+}
+
+/// Starts the formations as the form says, or opens the upload to look at.
+fn Model.start_formations(mut m: Model, f: kit.Filled, over: bool) {
+    let .Some(opened) = std.mem.replace(mut m.dance.starting, .None) else { return }
+    let sheet = opened.document.sheet
+    if f.extra { m.show_stage(opened, false); return }
+    let .Some(music) = m.dance.view.music_of(sheet.piece) else { return }
+    let cues = music.sheet.clone()
+    cues.cues.sort_by() { a, z => if a.at < z.at { .Less } else if a.at > z.at { .Greater } else { .Equal } }
+    let .Some(first) = cues.cues.get_view(0) else { return }
+    let upload = !over && sheet.plan.is_some() && (f.values.get_cloned(0) ?? "") == FROM_UPLOAD
+    let current = sheet.blocking.clone()
+    let b = if upload && sheet.plan is .Some(plan) { dance.from_upload(plan, cues) } else {
+        let text = f.values.get_cloned(f.values.len() - 1) ?? ""
+        let groups = match dance.groups_in(text) { .Ok(g) => g, .Err(why) => { m.page.trouble = why.clone(); return } }
+        let stage = if current is .Some(old) { old.stage } else if sheet.plan is .Some(plan) { plan.stage } else { dance.new_stage() }
+        let fresh = dance.start_blocking(stage, groups, first.id)
+        // Names stay with the numbers that are still in the piece.
+        if current is .Some(old) {
+            let kept = Map.new<str, str>()
+            for id in old.names.keys_view() { if dance.names_problem(single(id, old.names), fresh.teams).is_none() { kept.insert(id.clone(), old.names.get(id) ?? "") } }
+            fresh.names = dance.tidy_names(kept)
+        }
+        fresh
+    }
+    if b.problem() is .Some(why) { m.page.trouble = why.clone(); return }
+    let replacing = if current is .Some(old) { std.json.encode(old) } else { "" }
+    let start = dance.BlockingStart { owner: sheet.owner.clone(), blocking: b, replacing }
+    m.page.trouble = ""
+    m.page.ask(kit.Request { op: "fetch", key: "stage-start:${sheet.piece}", method: "PUT", path: "/api/dance/stage/${sheet.piece}/blocking", body: std.json.encode(start) })
+}
+
+priv fn single(id: str, names: Map<str, str>) -> Map<str, str> {
+    let one = Map.new<str, str>()
+    one.insert(id.clone(), names.get(id) ?? "")
+    one
+}
+
+/// The formations were started: open them.
+fn Model.started_formations(mut m: Model, a: kit.Answer) {
+    if !a.is_good() { m.page.trouble = a.why(); return }
+    m.page.say("Formations made")
+    m.open_stage(a.key[12..a.key.len()].clone(), m.dance.stage_at)
+}
+
+/// A leader starting over: the groups as they are, to change.
+priv fn Model.offer_restart(mut m: Model) {
+    let .Some(work) = m.dance.working.clone() else { return }
+    let .Some(b) = work.sheet.blocking else { return }
+    let .Some(plan) = work.sheet.plan else { return }
+    let groups: Vec<str> = []
+    let seen: Vec<str> = []
+    for person in plan.roster() {
+        if seen.contains(person.group) { continue }
+        seen.push(person.group.clone())
+        groups.push("${person.group} ${(b.teams.get(person.group) ?? []).len()}")
+    }
+    m.dance.starting = .Some(OpenStage { document: work.clone() })
+    m.page.show_form(kit.Form { id: "restart", title: "Start this piece over", ok: "Start over", mild: false,
+        about: "Every formation in every section is replaced by rows in the first section. Names stay with their numbers. This can't be undone.",
+        fields: [kit.Field { label: "Groups", value: std.text.join(groups, ", ") }] })
+}
+
+priv fn Model.show_stage(mut m: Model, opened: OpenStage, offline: bool) {
+    let sheet = opened.document.sheet
     let .Some(plan) = sheet.plan else { m.page.say("No formations for this piece yet."); return }
     if plan.formations.is_empty() { m.page.trouble = NONSENSE; return }
     let chapters = if sheet.chapters.is_empty() { plan.chapters() } else { sheet.chapters.clone() }
@@ -123,9 +212,9 @@ fn Model.stage_answer(mut m: Model, a: kit.Answer) {
     for chapter in chapters { times.push(txt.minutes_and_tenths(chapter.at)) }
     let editing = opened.writable && sheet.positions && sheet.canEdit && opened.conflict.is_empty()
     let h = opened.document.history
-    let view = StageView { title: dance.piece_name(sheet.piece), offline: a.status == 203, stage: plan.stage, people: plan.roster(), chapters, times,
+    let view = StageView { title: dance.piece_name(sheet.piece), offline, stage: plan.stage, people: plan.roster(), chapters, times,
         path: "/api/dance/stage/${sheet.piece}", editing, undo: !h.past.is_empty(), redo: !h.future.is_empty(),
-        version: opened.version, pending: opened.pending, conflict: opened.conflict, backups: opened.backups,
+        version: opened.version.clone(), pending: opened.pending, conflict: opened.conflict.clone(), backups: opened.backups,
         index: plan.index_at(m.dance.stage_at), spans: plan.spans(), length: m.song_length(sheet.piece), passes: dance.passes_of(plan.formations), forms: plan.formations.clone() }
     m.page.ask(kit.Request { op: "stage", body: std.json.encode(view) })
     m.dance.stage_people = view.people
@@ -175,6 +264,7 @@ fn Model.stage_pick(mut m: Model, raw: str) {
     if p.action == "create" || p.action == "append" || p.action == "removePart" || p.action == "timing" { m.change_positions(p); return }
     if p.action == "start" { m.dance.glide = kit.Glide {}; return }
     if p.action == "play" { m.play_stage(p.index); return }
+    if p.action == "restart" { m.offer_restart(); return }
     if p.action == "names" {
         if m.dance.working.is_none() { return }
         let fields: Vec<kit.Field> = []

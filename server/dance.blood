@@ -30,6 +30,7 @@ pub fn dance_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/dance/stage/{piece}", DANCE_STAGE)?
     work(mut b, .Put, "/api/dance/stage/{piece}/positions", DANCE_POSITION)?
     work(mut b, .Put, "/api/dance/stage/{piece}/names", DANCE_NAMES)?
+    work(mut b, .Put, "/api/dance/stage/{piece}/blocking", DANCE_BLOCKING)?
     work(mut b, .Post, "/api/dance/changes", DANCE_CHANGE)?
     work(mut b, .Put, "/api/dance/todos/{id}", DANCE_POST)?
     work(mut b, .Delete, "/api/dance/todos/{id}", DANCE_UNPOST)?
@@ -58,6 +59,16 @@ pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> 
         all_or_nothing("dance-change", || { change_prefs(me, c)? })?
     }
     let leads = leads_of(config, who, me)?
+    if route == DANCE_BLOCKING {
+        let piece = req.param(0) ?? ""
+        if dance.piece(piece).is_none() { fail no_such("piece") }
+        if !leads.contains(piece) { fail Refusal { status: 403, why: "Only this piece's leaders may start its formations." } }
+        if req.body_bytes().len() > 1048576 { fail asks("Those formations are too large.") }
+        let start = sent<dance.BlockingStart>(req)?
+        if me != canonical_email(start.owner) { fail Refusal { status: 403, why: "This draft belongs to another account." } }
+        save_start(piece, me, start)?
+        return http.Response.no_content()
+    }
     if route == DANCE_NAMES {
         let piece = req.param(0) ?? ""
         if dance.piece(piece).is_none() { fail no_such("piece") }

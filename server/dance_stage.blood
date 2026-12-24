@@ -2,6 +2,7 @@ namespace billding
 
 const DANCE_POSITION: u32 = 730
 const DANCE_NAMES: u32 = 731
+const DANCE_BLOCKING: u32 = 732
 
 /// Read all three Scala documents in one database snapshot. Fetch on demand:
 /// the regular dance view must stay small even for pieces with large uploads.
@@ -186,5 +187,27 @@ fn save_names(piece: str, me: str, c: dance.NamesChange) needs { Db } fails { Db
         let _ = Db.query("stage-names", """
             UPDATE dance.stage_blocking SET body = jsonb_set(body, '{names}', $$2::text::jsonb), updated_by = $$3, updated_at = now() WHERE piece = $$1
             """, [t(piece), t(std.json.encode(names)), t(me)])?
+    })?
+}
+
+/// Starts a piece's formations, or starts them over when the leader saw the ones there now. Sending the same again
+/// changes nothing.
+fn save_start(piece: str, me: str, s: dance.BlockingStart) needs { Db } fails { DbFailed, Refusal } {
+    if s.blocking.problem() is .Some(why) { fail asks(why) }
+    let sent = std.json.encode(s.blocking)
+    all_or_nothing("stage-start", || {
+        let row = Db.query("stage-start-lock", "SELECT body::text FROM dance.stage_blocking WHERE piece = $$1 FOR UPDATE", [t(piece)])?
+        let changed = Refusal { status: 409, why: "Another leader changed these formations. Reopen to see them." }
+        if first_of(row) is .Some(raw) {
+            let current = std.json.encode(std.json.decode<dance.Blocking>(raw) catch { std.json.Bad { .. } => fail DbFailed {} })
+            if current == sent { return }
+            if s.replacing.is_empty() { fail changed }
+            let seen = std.json.encode(std.json.decode<dance.Blocking>(s.replacing) catch { std.json.Bad { .. } => fail asks("That isn't a set of formations.") })
+            if seen != current { fail changed }
+            let _ = Db.query("stage-restart", "UPDATE dance.stage_blocking SET body = $$2::text::jsonb, updated_by = $$3, updated_at = now() WHERE piece = $$1", [t(piece), t(sent), t(me)])?
+            return
+        }
+        if !s.replacing.is_empty() { fail changed }
+        let _ = Db.query("stage-start", "INSERT INTO dance.stage_blocking (piece, body, updated_by) VALUES ($$1, $$2::text::jsonb, $$3)", [t(piece), t(sent), t(me)])?
     })?
 }
