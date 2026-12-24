@@ -156,7 +156,8 @@
 #formations .trails line { stroke-dasharray:.06 .035; animation:walk-dash 1.2s linear infinite }
 #formations .trails circle { animation:fade-in .4s ease-out both }
 #formations .warned circle { transform-box:fill-box; transform-origin:center; animation:warn 1.4s ease-in-out infinite }
-#formations main > svg > rect:nth-of-type(2) { filter:drop-shadow(0 .06px .2px color-mix(in srgb, var(--ink) 25%, transparent)) }
+#formations .disc, #film .film-stage g[data-dancer] circle { filter:drop-shadow(0 .05px .06px color-mix(in srgb, var(--ink) 35%, transparent)) }
+#formations .wings { opacity:.85 }
 
 @keyframes breathe { 0%,100% { transform:scale(.85); opacity:.22 } 50% { transform:scale(1.1); opacity:.38 } }
 @keyframes pop-in { from { transform:scale(.6); opacity:0 } }

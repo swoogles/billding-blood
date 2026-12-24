@@ -44,8 +44,12 @@ function svg(parent, tag, attrs, text) {
 export function floor(parent, { half_width: w, half_depth: d, wing }) {
   const width = 2 * (w + wing)
   const map = svg(parent, 'svg', { viewBox: `${-w-wing-.5} ${-d-.5} ${width+1} ${2*d+1.6}`, role: 'img' })
-  svg(map, 'rect', { x: -w-wing, y: -d, width, height: 2*d, fill: 'var(--tint)' })
-  svg(map, 'rect', { x: -w, y: -d, width: 2*w, height: 2*d, fill: 'var(--card)', stroke: 'var(--soft)', 'stroke-width': .05 })
+  // Lit from the front: the floor brightens toward the audience, and the front edge is drawn as a lip.
+  const glow = svg(svg(map, 'defs', {}), 'linearGradient', { id: 'floor-light', x1: 0, y1: 0, x2: 0, y2: 1 })
+  svg(glow, 'stop', { offset: '0%', 'stop-color': 'var(--tint)' })
+  svg(glow, 'stop', { offset: '100%', 'stop-color': 'var(--card)' })
+  svg(map, 'rect', { x: -w-wing, y: -d, width, height: 2*d, fill: 'var(--tint)', class: 'wings' })
+  svg(map, 'rect', { x: -w, y: -d, width: 2*w, height: 2*d, fill: 'url(#floor-light)', stroke: 'var(--soft)', 'stroke-width': .05, class: 'floor' })
   // Uploaded stage dimensions have no upper bound. Limit grid density.
   const step = Math.max(1, Math.ceil(Math.max(w, d) / 30))
   for (let i = -30; i <= 30; i++) {
@@ -53,6 +57,7 @@ export function floor(parent, { half_width: w, half_depth: d, wing }) {
     if (Math.abs(n) < w) svg(map, 'line', { x1: n, x2: n, y1: -d, y2: d, ...line })
     if (Math.abs(n) < d) svg(map, 'line', { x1: -w, x2: w, y1: n, y2: n, ...line })
   }
+  svg(map, 'line', { x1: -w, x2: w, y1: d, y2: d, stroke: 'var(--purple)', 'stroke-width': .12, 'stroke-linecap': 'round', class: 'lip' })
   svg(map, 'text', { y: d+.78, 'font-size': .48, 'letter-spacing': .12, fill: 'var(--soft)' }, 'AUDIENCE')
   return map
 }
@@ -269,6 +274,9 @@ export function stage({ body }, recover) {
   svg(arrow, 'path', { d: 'M0 0L10 5L0 10z', fill: 'var(--purple)' })
   const trails = svg(map, 'g', { 'pointer-events': 'none', class: 'trails' })
   const warned = svg(map, 'g', { 'pointer-events': 'none', class: 'warned' })
+  // While playing, each dancer leaves a short fading tail, and a ring spreads from everyone as a formation lands.
+  const tails = svg(map, 'g', { 'pointer-events': 'none', class: 'tails' })
+  const ripples = svg(map, 'g', { 'pointer-events': 'none', class: 'ripples' })
   // A soft light on the stage follows whoever is picked.
   const light = svg(svg(map, 'defs', {}), 'radialGradient', { id: 'spot-light' })
   svg(light, 'stop', { offset: '0%', 'stop-color': 'var(--violet)', 'stop-opacity': .32 })
@@ -605,8 +613,10 @@ export function stage({ body }, recover) {
     if (t === null) { stopPlaying(); return }
     const i = momentAt(spans, t)[0]
     if (i !== playing.shown) {
+      const landed = playing.shown >= 0
       playing.shown = i
       showFormation(i)
+      if (landed) ripple(i)
     }
     drawAt(t)
     playFrame = requestAnimationFrame(playTick)
@@ -615,18 +625,45 @@ export function stage({ body }, recover) {
     const c = chapters.findIndex(c => i >= c.first && i < c.first + c.starts.length)
     if (c >= 0) show(c, i - chapters[c].first, glide)
   }
+  function ripple(i) {
+    if (calm()) return
+    people.forEach((p, n) => {
+      const at = forms[i].dancers[p.id]
+      if (!at) return
+      const ring = svg(ripples, 'circle', { cx: at[0], cy: at[1], r: .45, fill: 'none', stroke: `var(--group${p.color})`, 'stroke-width': .08 })
+      ring.style.transformBox = 'fill-box'
+      ring.style.transformOrigin = 'center'
+      ring.animate([{ transform: 'scale(1)', opacity: .9 }, { transform: 'scale(3)', opacity: 0 }], { duration: 650, easing: 'ease-out' }).onfinish = () => ring.remove()
+    })
+  }
+  // Where each dot was a moment ago, for its tail.
+  let trail = []
+  function drawTails(now) {
+    if (calm() || !playing) { tails.replaceChildren(); trail = []; return }
+    trail.push(now)
+    if (trail.length > 8) trail.shift()
+    tails.replaceChildren()
+    const from = trail[0]
+    people.forEach((p, n) => {
+      const a = from[n], b = now[n]
+      if (!a || !b || Math.hypot(b[0] - a[0], b[1] - a[1]) < .05) return
+      svg(tails, 'line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: `var(--group${p.color})`, 'stroke-width': .5, 'stroke-linecap': 'round', opacity: .28 })
+    })
+  }
   // Everyone where they are `t` seconds into the song, between formations if they're walking.
   function drawAt(t) {
     const [i, walking] = momentAt(spans, t)
     for (const dot of dots) dot.style.display = ''
     const to = forms[i + 1]?.dancers
-    people.forEach((p, n) => {
+    const now = people.map((p, n) => {
       const at = forms[i].dancers[p.id]
-      if (!at) return
+      if (!at) return null
       const [x, y] = between(at, to?.[p.id], walking)
       dots[n].setAttribute('transform', `translate(${x} ${y})`)
       if (selected.size === 1 && selected.has(p.id)) updateTag([x, y])
+      return [x, y]
     })
+    drawTails(now)
     find('nav small').textContent = `${songClock(t)}${walking ? ` · walking to ${nameOf(i + 1)}` : ''}`
     placeHead(t)
   }
@@ -725,6 +762,7 @@ export function stage({ body }, recover) {
     playButton.textContent = '▶'
     playButton.setAttribute('aria-label', 'Play from here')
     panel.classList.remove('playing')
+    drawTails()
     show(chapter, part, true)
   }
   let chapter = -1, part = 0

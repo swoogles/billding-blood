@@ -171,6 +171,9 @@ page measures it from the kept song file when it has one.
   picked dots pop and breathe, a light follows the picked, paths' dashes walk, close passes
   pulse, timeline ticks light as reached with a glowing playhead, "✓ Saved" lifts and fades,
   trackpad text becomes ✥ after three uses. Off under reduced motion or the Minimal setting.
+  Then: floor lit from the front (gradient + purple lip at the audience edge), dancers with
+  a soft shadow, comet tails while playing, a ripple from everyone as each formation lands.
+  Note: e2e screenshots lag one build (the service worker serves the old assets first).
 
 Next ideas (not started): formation names/notes; copy a formation to another section;
 mirror is excluded (no generation tools); per-dancer counts view; music-screen mini stage;
