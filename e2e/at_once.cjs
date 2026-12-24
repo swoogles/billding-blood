@@ -1,8 +1,7 @@
 // Someone's slow request holds up nobody else's, open pages hear beats meanwhile, and stopping is quick.
-const { run, sql, nap, check, until, stop, serverErrors } = require('./harness.cjs')
+const { run, sql, nap, check, until, stop, serverErrors, DB } = require('./harness.cjs')
 const { spawn } = require('child_process')
 
-const DB = process.env.DB ?? 'billding_blood'
 // Holds a table for a while, so whoever asks about it waits.
 const hold = (table, seconds) => spawn('psql', ['-Xqc', `BEGIN; LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(${seconds}); COMMIT`, DB], { stdio: 'ignore' })
 const timed = async f => { const began = Date.now(), answer = await f(); return { ms: Date.now() - began, status: answer.status() } }

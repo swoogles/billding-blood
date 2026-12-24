@@ -5,8 +5,15 @@ const pw = require(process.env.PLAYWRIGHT ?? 'playwright'), path = require('path
 const net = require('net'), http = require('http'), crypto = require('crypto')
 const { spawn, execFileSync } = require('child_process')
 
-// all.cjs gives each test its own of both, so several run at once.
-const DB = process.env.DB ?? 'billding_blood', PORT = process.env.PORT ?? '8090'
+// all.cjs gives each test its own of both, so several run at once. A test run by itself makes its own too, and
+// drops the database after: other agents test on the same Postgres, and the local database is for trying things by hand.
+const copies = require('./copies.cjs')
+const DB = process.env.DB ?? copies.copy(copies.named(path.basename(require.main?.filename ?? 'solo', '.cjs')))
+const PORT = process.env.PORT ?? copies.port()
+if (!process.env.DB) {
+  process.on('exit', () => { server?.kill('SIGKILL'); copies.drop(DB) })
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(130))
+}
 // How long anything may take, in ms. Nine waits in ten are over in 200 and the longest take 3000, so what isn't there by
 // then isn't coming. SLOW=3 gives a slower computer three times as long.
 const SLOW = Number(process.env.SLOW ?? 1), WAIT = 3000 * SLOW, LONG = 6000 * SLOW, STUCK = 10_000 * SLOW, SUITE = 40_000 * SLOW
@@ -192,7 +199,8 @@ async function run(test, most = SUITE) {
       p.api = (method, path, data) => ctx.request.fetch(site + path, { method, data })
       return p
     })
-    await b.close()
+    // A browser can hang on closing when the machine is busy, after every check is done; leaving takes it down anyway.
+    await Promise.race([b.close(), nap(3000)])
   } catch (e) {
     bad++
     console.log(`stopped after "${past}":`, e instanceof Stopped ? e.message : e, log.split('\n').filter(l => !/"level":"info"/.test(l)).slice(-5).join('\n'))
@@ -205,10 +213,14 @@ async function run(test, most = SUITE) {
 
 // Everything a screen reader is told: the words, then the buttons.
 const tree = p => p.evaluate(() => [...document.querySelectorAll('#words *, #trouble, #actions button')].map(e => e.textContent).join('\n') + '\n' + document.getElementById('access').innerText + [...document.querySelectorAll('#access [aria-label], #native [aria-valuetext]')].map(e => e.getAttribute('aria-valuetext') ?? e.getAttribute('aria-label')).join('\n'))
-const tap = (p, name) => p.evaluate(n => {
-  const e = [...document.querySelectorAll('#access *, #actions span')].find(e => !e.children.length && ((e.getAttribute('aria-label') ?? '') + e.textContent).includes(n))
-  if (!e) throw Error('no ' + n)
-  e.click()
+// Something coming in with its screen can be pressed from its second frame, so this waits a moment for it.
+const tap = (p, name) => p.evaluate(async n => {
+  for (let tries = 0; ; tries++) {
+    const e = [...document.querySelectorAll('#access *, #actions span')].find(e => !e.children.length && ((e.getAttribute('aria-label') ?? '') + e.textContent).includes(n))
+    if (e) return e.click()
+    if (tries >= 30) throw Error('no ' + n)
+    await new Promise(next => requestAnimationFrame(next))
+  }
 }, name)
 // Only what's near the screen can be pressed: these scroll to it first, and back to the top.
 const reach = async (p, name, down = true, press = true) => {
@@ -237,4 +249,4 @@ const shot = async (p, name) => {
 const ready = p => until('service worker ready', () => p.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active))
 const serverErrors = () => log.split('\n').filter(l => /"level":"error"/.test(l))
 
-module.exports = { held, hold, mail, pushes, pushAt, run, scalaUp, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors, HELP_DATA_KEY, PORT, LONG }
+module.exports = { held, hold, mail, pushes, pushAt, run, scalaUp, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors, HELP_DATA_KEY, DB, PORT, LONG }
