@@ -1011,9 +1011,14 @@ export function filmStage({ body }) {
   const row = document.createElement('div')
   row.className = 'film-stage-row'
   row.append(caption, open)
+  // The stage in 3D beside the video, and everyone's spots drawn on the video itself once its corners are shown.
+  const tools = document.createElement('div')
+  tools.className = 'film-tools'
+  const chip = (text, label) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (label) b.setAttribute('aria-label', label); tools.append(b); return b }
+  const solid = chip('3D', 'Stage in 3D'), onVideo = chip('Spots on video'), lineUp = chip('Line up…', 'Line up the stage')
   const holder = document.createElement('div')
   holder.className = 'film-stage'
-  slot.replaceChildren(row, holder)
+  slot.replaceChildren(row, tools, holder)
   const map = floor(holder, model.stage)
   map.setAttribute('aria-label', 'Where everyone is, in step with the video. Audience below.')
   const dots = people.map(p => {
@@ -1031,16 +1036,20 @@ export function filmStage({ body }) {
   const tag = svg(map, 'g', { 'pointer-events': 'none' })
   const back = svg(tag, 'rect', { height: .95, y: -.62, rx: .22, fill: 'var(--purple)' })
   const label = svg(tag, 'text', { y: .04, fill: 'var(--card)', 'font-size': .56 })
-  let last = '', frame = 0
+  let last = '', frame = 0, current = people.map(() => null), moment = [0, 0], songAt = 0
   function draw() {
     if (!slot.isConnected || !holder.isConnected) return
     frame = requestAnimationFrame(draw)
     const t = video.currentTime + offset
-    const key = `${t.toFixed(3)} ${followed}`
+    const key = `${t.toFixed(3)} ${followed} ${video.clientWidth}x${video.clientHeight} ${spotsOn} ${catching?.length}`
     if (key === last) return
     last = key
     const [i, part] = momentAt(spans, t)
+    moment = [i, part]
+    songAt = Math.max(0, t)
     const from = forms[i].dancers, to = forms[i + 1]?.dancers
+    current = people.map(p => from[p.id] ? between(from[p.id], to?.[p.id], part) : null)
+    paintVideo()
     caption.textContent = t < 0 ? `Before the song · ${labels[0]}` : part ? `${labels[i]} → ${labels[i + 1]}` : labels[i]
     people.forEach((p, n) => {
       const a = from[p.id]
@@ -1061,6 +1070,153 @@ export function filmStage({ body }) {
     })
     tag.style.display = followed && people.some(p => p.id === followed && from[p.id]) ? '' : 'none'
   }
+
+  // 3D: the same spots, from any seat. A tap follows whoever is nearest.
+  let scene = null
+  solid.onclick = () => {
+    if (scene) { scene.dispose(); scene = null; map.style.visibility = ''; holder.classList.remove('in-3d') }
+    else {
+      scene = stage3d(holder, { stage: model.stage, people,
+        tap: (x, y, reach) => {
+          let best = null, least = Math.max(reach, 1)
+          current.forEach((at, n) => { const far = at && Math.hypot(at[0] - x, at[1] - y); if (at && far <= least) { least = far; best = people[n].id } })
+          followed = best && best !== followed ? best : null
+          iAm(model.piece, followed)
+          last = ''
+        },
+        source: { spots: () => current, picked: id => id === followed, me: () => followed, label: n => people[n].id,
+          playing: () => !video.paused, moment: () => moment, time: () => songAt } })
+      if (!scene) { caption.textContent = "3D isn't available on this device"; return }
+      scene.choose('Balcony')
+      map.style.visibility = 'hidden'
+      holder.classList.add('in-3d')
+    }
+    solid.setAttribute('aria-pressed', String(!!scene))
+  }
+
+  // On the video: the stage's corners, tapped once on a frame of it, say where each stage spot is in the picture
+  // (a homography for the floor), so everyone's spot can be drawn where their feet should be.
+  const keep = `dance.lineup.${model.film}`
+  let lineup = null, spotsOn = false, catching = null
+  try { lineup = JSON.parse(localStorage.getItem(keep)) } catch {}
+  spotsOn = !!lineup?.h
+  // Drawn again when the formations change: the old picture's parts go.
+  for (const old of panel.querySelectorAll('.film-spots, .film-lineup')) old.remove()
+  const over = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  over.classList.add('film-spots')
+  over.setAttribute('aria-hidden', 'true')
+  panel.append(over)
+  const banner = document.createElement('div')
+  banner.className = 'film-lineup'
+  banner.hidden = true
+  panel.append(banner)
+  const { half_width: w, half_depth: d } = model.stage
+  const CORNERS = [['back left', -w, -d], ['back right', w, -d], ['front right', w, d], ['front left', -w, d]]
+  // Where the picture is inside the video's box, which keeps its shape with bars at the sides or top.
+  function picture() {
+    const vw = video.videoWidth || 16, vh = video.videoHeight || 9, W = video.clientWidth, H = video.clientHeight
+    const k = Math.min(W / vw, H / vh), pr = panel.getBoundingClientRect(), vr = video.getBoundingClientRect()
+    return { left: vr.left - pr.left + panel.scrollLeft - panel.clientLeft + (W - vw * k) / 2, top: vr.top - pr.top + panel.scrollTop - panel.clientTop + (H - vh * k) / 2, width: vw * k, height: vh * k }
+  }
+  function paintVideo() {
+    const showing = (spotsOn && lineup) || catching
+    over.style.display = showing ? '' : 'none'
+    over.style.pointerEvents = catching ? 'auto' : 'none'
+    if (!showing) return
+    const box = picture()
+    Object.assign(over.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` })
+    over.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`)
+    over.replaceChildren()
+    const at = (u, v) => [u * box.width, v * box.height]
+    if (catching) {
+      catching.forEach(([u, v], k) => {
+        const [x, y] = at(u, v)
+        svg(over, 'circle', { cx: x, cy: y, r: 9, fill: 'none', stroke: '#fff', 'stroke-width': 3 })
+        svg(over, 'text', { x, y: y - 14, fill: '#fff', 'font-size': 13, 'font-weight': 700, 'text-anchor': 'middle' }, k + 1)
+      })
+      return
+    }
+    const to = (x, y) => { const [u, v] = homographyAt(lineup.h, x, y); return at(u, v) }
+    svg(over, 'polygon', { points: CORNERS.map(([, x, y]) => to(x, y).join(',')).join(' '), fill: 'none', stroke: '#fff', 'stroke-opacity': .35, 'stroke-width': 1.5, 'stroke-dasharray': '6 5' })
+    people.forEach((p, n) => {
+      const spot = current[n]
+      if (!spot) return
+      const ring = Array.from({ length: 20 }, (_, k) => { const a = k / 20 * 2 * Math.PI; return to(spot[0] + Math.cos(a) * .45, spot[1] + Math.sin(a) * .45).join(',') }).join(' ')
+      const mine = p.id === followed
+      svg(over, 'polygon', { points: ring, fill: `var(--group${p.color})`, 'fill-opacity': mine ? .35 : .18, stroke: `var(--group${p.color})`, 'stroke-width': mine ? 4 : 2.5 })
+      const [x, y] = to(spot[0], spot[1] - .45)
+      svg(over, 'text', { x, y: y - 6, fill: '#fff', stroke: '#000', 'stroke-width': 3, 'paint-order': 'stroke', 'font-size': mine ? 15 : 12, 'font-weight': 800, 'text-anchor': 'middle' }, mine ? (p.name || p.label) : p.id)
+    })
+  }
+  onVideo.onclick = () => {
+    if (!lineup) { lineUp.click(); return }
+    spotsOn = !spotsOn
+    onVideo.setAttribute('aria-pressed', String(spotsOn))
+    last = ''
+  }
+  lineUp.onclick = () => {
+    video.pause()
+    catching = []
+    spotsOn = false
+    ask()
+    last = ''
+  }
+  function ask() {
+    banner.hidden = false
+    const k = catching.length
+    banner.innerHTML = k < 4 ? `<span>Tap the <b>${CORNERS[k][0]}</b> corner of the stage <small>(${k + 1} of 4, as the camera sees it)</small></span>` +
+      '<button type="button" value="back">Back</button><button type="button" value="cancel">Cancel</button>' : ''
+    banner.onclick = e => {
+      const b = e.target.closest('button')
+      if (b?.value === 'cancel') { catching = null; banner.hidden = true; last = '' }
+      if (b?.value === 'back') { catching.pop(); ask(); last = '' }
+    }
+  }
+  over.addEventListener('click', e => {
+    if (!catching) return
+    const r = over.getBoundingClientRect()
+    catching.push([(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height])
+    last = ''
+    if (catching.length < 4) { ask(); return }
+    const h = homography(CORNERS.map(([, x, y]) => [x, y]), catching)
+    catching = null
+    banner.hidden = true
+    if (!h) { caption.textContent = "Those corners don't make a stage; try again"; return }
+    lineup = { h }
+    try { localStorage.setItem(keep, JSON.stringify(lineup)) } catch {}
+    spotsOn = true
+    onVideo.setAttribute('aria-pressed', 'true')
+    last = ''
+  })
+  onVideo.setAttribute('aria-pressed', String(spotsOn))
   draw()
-  panel.addEventListener('close', () => cancelAnimationFrame(frame), { once: true })
+  panel.addEventListener('close', () => { cancelAnimationFrame(frame); scene?.dispose(); over.remove(); banner.remove() }, { once: true })
+}
+
+// The homography taking four stage points to four points of the picture (0 to 1 across and down): eight equations
+// solved by elimination, with the last entry fixed at 1. Null when the points are in a line.
+export function homography(from, to) {
+  const a = [], b = []
+  from.forEach(([x, y], k) => {
+    const [u, v] = to[k]
+    a.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u)
+    a.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v)
+  })
+  for (let c = 0; c < 8; c++) {
+    let p = c
+    for (let r = c + 1; r < 8; r++) if (Math.abs(a[r][c]) > Math.abs(a[p][c])) p = r
+    if (Math.abs(a[p][c]) < 1e-9) return null
+    ;[a[c], a[p]] = [a[p], a[c]]; [b[c], b[p]] = [b[p], b[c]]
+    for (let r = 0; r < 8; r++) {
+      if (r === c) continue
+      const f = a[r][c] / a[c][c]
+      for (let k = c; k < 8; k++) a[r][k] -= f * a[c][k]
+      b[r] -= f * b[c]
+    }
+  }
+  return [...b.map((v, i) => v / a[i][i]), 1]
+}
+export function homographyAt(h, x, y) {
+  const z = h[6] * x + h[7] * y + h[8]
+  return [(h[0] * x + h[1] * y + h[2]) / z, (h[3] * x + h[4] * y + h[5]) / z]
 }

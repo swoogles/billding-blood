@@ -195,3 +195,19 @@
 #formations .cameras label:not([hidden]), #film .cameras label { flex:none; display:flex; align-items:center; gap:6px; min-height:32px; padding:0 10px;
   border-radius:16px; color:#fff; font-size:13px; background:#ffffff1f; border:1px solid #ffffff33 }
 #formations .cameras input, #film .cameras input { width:16px; height:16px }
+
+/* Beside the video: 3D, spots drawn on the picture, and lining the picture up with the stage. */
+#film .film-tools { display:flex; gap:6px; margin-top:8px; overflow-x:auto; scrollbar-width:none }
+#film .film-tools button { flex:none; min-height:34px; padding:0 12px; border-radius:17px; font-size:14px }
+#film .film-tools [aria-pressed=true] { background:var(--purple); color:var(--card); border-color:var(--purple) }
+#film .film-stage { position:relative; border-radius:12px; overflow:hidden }
+#film .film-stage.in-3d { background:#08060d }
+#film .film-stage.in-3d > svg { visibility:hidden }
+#film .film-stage .stage3d { position:absolute; inset:0 }
+#film .film-stage .stage3d-tags { position:absolute; inset:0 }
+#film .film-spots { position:absolute; z-index:3; overflow:visible; cursor:crosshair }
+#film .film-spots polygon { transition:none }
+#film .film-lineup:not([hidden]) { position:absolute; z-index:4; left:50%; transform:translateX(-50%); top:max(16px, env(safe-area-inset-top)); display:flex; align-items:center; gap:8px;
+  padding:8px 10px 8px 14px; border-radius:14px; background:#1b1626e6; color:#fff; font-size:14px; box-shadow:0 8px 24px #0006; width:max-content; max-width:calc(100% - 24px); animation:lift .3s ease-out }
+#film .film-lineup small { opacity:.7 }
+#film .film-lineup button { min-height:34px; padding:0 10px; font-size:13px; background:#ffffff1f; color:#fff; border-color:#ffffff44 }

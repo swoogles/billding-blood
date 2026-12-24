@@ -187,6 +187,15 @@ page measures it from the kept song file when it has one.
   or send the floor point as the flat stage's `tap`, so trackpad editing works in 3D. The
   device remembers 3D and the seat. Fixed: the glide never ran (number regex matched "e").
 
+- [x] V21 Spots on the video: "Line up…" asks for the stage's four corners on a paused frame
+  (back left, back right, front right, front left), solves the floor homography (8×8
+  elimination, `homography`/`homographyAt` in stage.js), keeps it per video on the device,
+  and draws each dancer's ring and number (the followed one by name) where their feet should
+  be, in step with the video. The video's stage can also switch to 3D (tap follows).
+- [x] Every app's bar: Update is always there (`web/install.js`, `web/parts/bar.html`). A tap
+  looks for a release and takes it; with nothing newer it says "Up to date"; if the server's
+  sw.js VERSION isn't the kept cache, it unregisters, clears caches and reloads from the server.
+
 Next ideas (not started): formation names/notes; copy a formation to another section;
 mirror is excluded (no generation tools); per-dancer counts view; music-screen mini stage;
 keyboard shortcuts for play (Space) and scrub;.

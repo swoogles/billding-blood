@@ -1,6 +1,7 @@
 // Opening with no signal (sw.js), and new releases, by the Scala apps' rule. A release is fetched
 // behind the one in use, and taken when the app has just been opened or come back to, before it's
-// touched. One that arrives while someone is using the app waits as "Update" in the bar.
+// touched. One that arrives while someone is using the app waits as "Update" in the bar, which is always there: a tap
+// looks for a release and takes it, and when the server's release is somehow not the one kept here, starts afresh.
 const AWAY = 30_000 // out of sight this long, coming back is like opening it
 const JUST = 15_000 // how long after opening it still counts as just opened
 const BETWEEN = 30_000 // at most this often, a request that fails has us look for a release
@@ -9,6 +10,19 @@ const CAUGHT_UP = 'caught up at'
 
 const log = (stage, err) => console.error(JSON.stringify({ stage, detail: String(err) }))
 const button = document.getElementById('update')
+const words = button?.querySelector('span')
+// What the button says for a moment, then back to Update.
+let saying = 0
+function say(text, state = '') {
+  clearTimeout(saying)
+  words.textContent = text
+  button.classList.toggle('checking', state === 'checking')
+  if (state !== 'checking') saying = setTimeout(() => { words.textContent = 'Update'; button.classList.remove('checking') }, 2_500)
+}
+function offered(on) {
+  button.classList.toggle('ready', on)
+  button.setAttribute('aria-label', on ? 'Update now, a new release is ready' : 'Check for updates')
+}
 let reg = null, busy = () => false, applying = false, wanted = false
 // Another tab took the release: this one is still the old code, with nothing left waiting.
 let behind = false
@@ -35,7 +49,7 @@ function ready() {
   clearTimeout(retry)
   // The first visit's own release isn't an update.
   if (applying || !(behind || reg?.waiting && navigator.serviceWorker.controller)) return
-  button.hidden = false
+  offered(true)
   if (wanted && !busy()) take()
   else if (justOpened()) {
     if (!busy() && !typing()) take()
@@ -64,14 +78,48 @@ window.fetch = async (...args) => {
   return r
 }
 
+// Looks for a release now, and waits for it to arrive. 'same' when this is the newest, 'failed' when it couldn't tell,
+// else there's one to take. If what the server has isn't what's kept here, and nothing new installs, what's kept is
+// thrown away so the reload starts from the server.
+async function newest() {
+  const until = (p, ms) => Promise.race([p, new Promise(go => setTimeout(go, ms))])
+  try {
+    if (reg) {
+      await until(reg.update(), 15_000)
+      const coming = reg.installing
+      if (coming) await until(new Promise(go => coming.addEventListener('statechange', () => coming.state !== 'installing' && go())), 20_000)
+      if (reg.waiting && navigator.serviceWorker.controller) { offered(true); return 'take' }
+    }
+    const text = await (await fetch('/sw.js', { cache: 'no-store', signal: AbortSignal.timeout(10_000) })).text()
+    const version = text.match(/const VERSION = '([^']*)'/)?.[1]
+    if (!version) return 'failed'
+    const kept = await caches.keys()
+    if (kept.includes(`release-${version}`) || !reg) return 'same'
+    await reg.unregister()
+    await Promise.all(kept.map(k => caches.delete(k)))
+    behind = true
+    return 'take'
+  } catch (err) { log('update-check', err); return 'failed' }
+}
+
 // `mayLose()` says when a reload would lose something.
 export function installed(mayLose) {
   busy = mayLose
   // On the home screen, asks for what's kept here to be spared when the device clears up.
   if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) navigator.storage?.persist?.().catch(() => {})
   const workers = navigator.serviceWorker
+  // With nothing kept on the device, the page itself is the newest there is.
+  button.onclick = () => location.reload()
   if (!workers) return
   button.onclick = async () => {
+    if (button.classList.contains('checking')) return
+    if (!behind && !reg?.waiting) {
+      if (!navigator.onLine) { say('No signal'); return }
+      say('Checking', 'checking')
+      const fresh = await newest()
+      if (fresh === 'same') { say('Up to date'); return }
+      if (fresh === 'failed') { say('Try again'); return }
+    }
     await settled()
     if (!busy() || confirm("Update now? You'll lose your place, and anything you haven't saved.")) take()
   }

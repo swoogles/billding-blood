@@ -58,6 +58,35 @@ run(async person => {
   await until('followed', async () => (await p.locator('#film [data-dancer="7"]').getAttribute('class')) === 'picked')
   check('their name shows', /Sky/.test(await p.locator('#film .film-stage').innerHTML()))
 
+  // Lined up with the picture: the stage's corners tapped on one frame, then everyone's spot is drawn where their feet
+  // should be. A camera in the audience sees the back of the stage narrower.
+  await film(p, 'v.pause() ?? (v.currentTime = 1.5)')
+  await p.locator('#film').getByRole('button', { name: 'Line up the stage' }).click()
+  const spots = p.locator('#film .film-spots')
+  await until('the picture to tap on', async () => (await spots.boundingBox())?.width > 100)
+  const pic = await spots.boundingBox()
+  for (const [k, [u, v]] of [[.3, .3], [.7, .3], [.9, .9], [.1, .9]].entries()) {
+    await until(`asks for corner ${k + 1}`, async () => (await p.innerText('#film .film-lineup')).includes(`${k + 1} of 4`))
+    await p.mouse.click(pic.x + pic.width * u, pic.y + pic.height * v)
+  }
+  await until('everyone on the video', async () => await p.locator('#film .film-spots polygon').count() > 3)
+  const skyAt = () => p.evaluate(() => { const t = [...document.querySelectorAll('#film .film-spots text')].find(t => t.textContent === 'Sky'); const r = t?.getBoundingClientRect(); return r && { x: r.x, y: r.y } })
+  const sky = await skyAt()
+  check('the one followed, by name, inside the stage on the picture', sky && sky.x > pic.x + pic.width * .1 && sky.x < pic.x + pic.width * .9 && sky.y > pic.y + pic.height * .2 && sky.y < pic.y + pic.height * .9, JSON.stringify([sky, pic]))
+  await shot(p, 'film-spots')
+  await film(p, 'v.currentTime = 0')
+  await until('and they move with it', async () => { const now = await skyAt(); return now && Math.hypot(now.x - sky.x, now.y - sky.y) > 5 })
+  await p.locator('#film').getByRole('button', { name: 'Spots on video' }).click()
+  await until('put away', async () => !(await p.locator('#film .film-spots').isVisible()))
+
+  // And the stage beside it in 3D.
+  await p.locator('#film').getByRole('button', { name: 'Stage in 3D' }).click()
+  await p.locator('#film canvas.stage3d').waitFor()
+  await nap(600)
+  await shot(p, 'film-3d')
+  await p.locator('#film').getByRole('button', { name: 'Stage in 3D' }).click()
+  await until('flat again', async () => !(await p.locator('#film canvas.stage3d').count()))
+
   await p.evaluate(() => { navigator.share = async it => { window.shared = it } })
   await film(p, 'v.currentTime = 4')
   await nap(100)

@@ -25,7 +25,7 @@ async function release() {
 }
 const now = p => p.evaluate(() => document.documentElement.dataset.release)
 const is = (p, want) => async () => await now(p) === String(want)
-const waiting = p => p.isVisible('#update')
+const waiting = p => p.evaluate(() => document.getElementById('update').classList.contains('ready'))
 // Out of sight for a minute, by the page's clock, and back.
 const away = (p, ms = 60_000) => p.evaluate(ms => {
   const see = state => { Object.defineProperty(document, 'visibilityState', { value: state, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }
@@ -53,6 +53,9 @@ run(async person => {
     await ready(p)
     await until('and will work with no signal', () => p.evaluate(() => !!navigator.serviceWorker.controller))
     check('with nothing to update', !await waiting(p) && await is(p, n)())
+    // The bar's Update is always there, and says so when there's nothing newer.
+    await p.click('#update')
+    await until('up to date', async () => (await p.innerText('#update')).includes('Up to date'))
 
     await release()
     await p.reload()
@@ -72,6 +75,14 @@ run(async person => {
     check('nor on a glance away', await is(p, n - 1)())
     await p.click('#update')
     await until('until they say so', is(p, n))
+
+    // A tap on Update finds a release nobody has looked for yet, and takes it.
+    await until('loaded', loaded)
+    await p.keyboard.press('Shift')
+    await release()
+    check('not known yet', !await waiting(p))
+    await p.click('#update')
+    await until('Update looks, and moves to it', is(p, n))
 
     // Left open, and come back to.
     await until('loaded', loaded)

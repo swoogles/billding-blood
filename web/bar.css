@@ -32,7 +32,11 @@
 /* How many are asking to get in, for an admin. */
 #apps button { position: relative }
 #apps button:not([data-asking=""])[data-asking]::after { content: attr(data-asking); position: absolute; top: 1px; right: 0; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: var(--red); color: #fff; font: 700 11px/18px system-ui, sans-serif }
-/* A new release, waiting for them to say so. */
+/* Always there: a tap looks for a new release and takes it. One already waiting fills it in. */
 #apps button[popovertarget] { order: 1 }
-#apps #update { width: auto; height: 36px; margin: 0 4px; padding: 0 14px; background: var(--purple); color: #fff; font: 600 14px system-ui, sans-serif }
-#apps #update[hidden] { display: none }
+#apps #update.ready svg { background: var(--purple); color: var(--card); border-radius: 50%; padding: 3px; box-sizing: border-box; animation: update-ready 1.6s ease-out 2 }
+#apps #update.ready { color: var(--purple) }
+#apps #update.checking svg { animation: update-spin .9s linear infinite }
+@keyframes update-spin { to { transform: rotate(360deg) } }
+@keyframes update-ready { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--purple) 50%, transparent) } to { box-shadow: 0 0 0 10px transparent } }
+@media (prefers-reduced-motion: reduce) { #apps #update svg { animation: none !important } }
