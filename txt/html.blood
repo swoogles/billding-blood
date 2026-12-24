@@ -1,0 +1,157 @@
+/// Reading a web page someone sent a link to: its words, and what sites put in scripts for search engines. A forgiving
+/// scan, not a parser: a page that breaks the rules still gives up what it can.
+namespace txt
+
+/// Whether a person never reads what's inside this element.
+priv fn is_unseen(name: str) -> bool {
+    match name { "script" | "style" | "noscript" | "svg" | "template" | "iframe" | "head" | "object" => true, _ => false }
+}
+
+/// Whether this element starts a new line where it opens and closes.
+priv fn is_block(name: str) -> bool {
+    match name {
+        "p" | "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "div" | "tr" | "section" | "article" | "header" | "footer" | "figcaption"
+            | "caption" | "dt" | "dd" | "blockquote" | "pre" | "ul" | "ol" | "table" | "br" | "hr" | "main" | "aside" | "nav" | "form" => true,
+        _ => false,
+    }
+}
+
+/// The element named at `at`, just past a `<`, lower case, and whether it closes one.
+priv fn tag_at(low: str, at: u64) -> (str, bool) {
+    let i = at
+    let closing = i < low.len() && low.byte(i) == 47
+    if closing { i += 1 }
+    let from = i
+    while i < low.len() && (std.text.is_ascii_lower(low.byte(i)) || (low.byte(i) >= 48 && low.byte(i) <= 57)) { i += 1 }
+    (low[from..i].clone(), closing)
+}
+
+/// Where the `>` that ends the tag starting at `at` is, skipping any inside quotes; or the end of the page.
+priv fn tag_end(html: str, at: u64) -> u64 {
+    let i = at
+    let quote: u8 = 0
+    while i < html.len() {
+        let b = html.byte(i)
+        if quote != 0 { if b == quote { quote = 0 } }
+        else if b == 34 || b == 39 { quote = b }
+        else if b == 62 { return i }
+        i += 1
+    }
+    html.len()
+}
+
+/// Just past the `</name>` that closes an element opened before `from`, or the end of the page if there's none.
+priv fn past_close(low: str, from: u64, name: str) -> u64 {
+    let at = low.find_from("</$name", from) catch { NotFound { .. } => return low.len() }
+    std.num.min(tag_end(low, at) + 1, low.len())
+}
+
+/// The words a person sees on the page, one line per paragraph, heading or list item. Scripts, styles and the head are
+/// left out. `most` is how many bytes it may be.
+pub fn html_text(html: str, most: u64) -> str {
+    let low = std.text.ascii_lower_str(html)
+    let raw: str = ""
+    let i: u64 = 0
+    let from: u64 = 0
+    while i < html.len() {
+        if html.byte(i) != 60 { i += 1; continue }
+        raw.push(html[from..i])
+        if low[i..].starts_with("<!--") {
+            let end = low.find_from("-->", i + 4) catch { NotFound { .. } => low.len() }
+            i = std.num.min(end + 3, low.len())
+        } else {
+            let (name, closing) = tag_at(low, i + 1)
+            let end = std.num.min(tag_end(html, i) + 1, html.len())
+            if !closing && is_unseen(name) && !html[i..end].ends_with("/>") { i = past_close(low, end, name) }
+            else {
+                if is_block(name) { raw.push("\n") } else if name == "td" || name == "th" { raw.push(" ") }
+                i = end
+            }
+        }
+        from = i
+    }
+    raw.push(html[from..])
+    let lines: Vec<str> = []
+    for l in unescape_html(raw).lines() {
+        let line = squished(l)
+        if !line.is_empty() { lines.push(line) }
+    }
+    let text = std.text.join(lines, "\n")
+    if text.len() <= most { text } else { text[..text.floor_char_boundary(most)].clone() }
+}
+
+/// What's inside each `<script>` whose type is `kind`, such as application/ld+json, in order.
+pub fn html_scripts(html: str, kind: str) -> Vec<str> {
+    let low = std.text.ascii_lower_str(html)
+    let out: Vec<str> = []
+    let at: u64 = 0
+    loop {
+        let open = low.find_from("<script", at) catch { NotFound { .. } => return out }
+        let end = std.num.min(tag_end(low, open) + 1, low.len())
+        let close = low.find_from("</script", end) catch { NotFound { .. } => low.len() }
+        let tag = low[open..end].clone().replace("'", "\"").replace(" ", "")
+        if tag.contains("type=\"$kind\"") || tag.contains("type=$kind") { out.push(html[end..close].clone().trim()) }
+        at = close
+        if at >= low.len() { return out }
+    }
+}
+
+/// `s` as it reads with its tags taken out and its entities, such as &amp;, made characters again, on one line.
+pub fn html_words(s: str) -> str {
+    if !s.contains("<") && !s.contains("&") { return squished(s) }
+    let out: str = ""
+    let i: u64 = 0
+    let from: u64 = 0
+    while i < s.len() {
+        if s.byte(i) != 60 { i += 1; continue }
+        out.push(s[from..i])
+        out.push(" ")
+        i = std.num.min(tag_end(s, i) + 1, s.len())
+        from = i
+    }
+    out.push(s[from..])
+    squished(unescape_html(out))
+}
+
+/// The characters some entities stand for, beyond numbered ones. Others are left as they are.
+priv fn named_entity(name: str) -> Option<u32> {
+    match name {
+        "amp" => .Some(38), "lt" => .Some(60), "gt" => .Some(62), "quot" => .Some(34), "apos" => .Some(39), "nbsp" => .Some(32),
+        "ndash" => .Some(8211), "mdash" => .Some(8212), "hellip" => .Some(8230), "deg" => .Some(176), "times" => .Some(215),
+        "lsquo" => .Some(8216), "rsquo" => .Some(8217), "ldquo" => .Some(8220), "rdquo" => .Some(8221), "frac12" => .Some(189),
+        "frac14" => .Some(188), "frac34" => .Some(190), "frac13" => .Some(8531), "frac23" => .Some(8532), "eacute" => .Some(233),
+        "egrave" => .Some(232), "ntilde" => .Some(241), "uuml" => .Some(252), "ouml" => .Some(246), "auml" => .Some(228),
+        "ccedil" => .Some(231), "copy" => .Some(169), "reg" => .Some(174), "trade" => .Some(8482), "bull" => .Some(8226),
+        "middot" => .Some(183), "frasl" => .Some(8260), "shy" => .Some(173), "zwj" => .Some(8205), "zwnj" => .Some(8204),
+        _ => .None,
+    }
+}
+
+/// The character an entity's name, between `&` and `;`, stands for.
+priv fn entity(name: str) -> Option<u32> {
+    if name.starts_with("#x") || name.starts_with("#X") { return (try std.num.parse_u64_radix(name[2..], 16)).ok().map { move n => n.to_u32() } }
+    if name.starts_with("#") { return (try std.num.parse_u64(name[1..])).ok().map { move n => n.to_u32() } }
+    named_entity(name)
+}
+
+/// `s` with its entities, such as &amp; or &#189;, made the characters they stand for.
+pub fn unescape_html(s: str) -> str {
+    if !s.contains("&") { return s.clone() }
+    let out: str = ""
+    let i: u64 = 0
+    let from: u64 = 0
+    while i < s.len() {
+        if s.byte(i) != 38 { i += 1; continue }
+        let semi = s.find_from(";", i) catch { NotFound { .. } => break }
+        if semi - i > 10 { i += 1; continue }
+        let .Some(c) = entity(s[i + 1..semi]) else { i += 1; continue }
+        out.push(s[from..i])
+        // A number that isn't a character becomes the one that says so.
+        let ok = c > 0 && c < 1_114_112 && (c < 55_296 || c > 57_343)
+        std.text.push_scalar(mut out, if ok { c } else { 65_533 })
+        i = semi + 1
+        from = i
+    }
+    out.push(s[from..])
+    out
+}

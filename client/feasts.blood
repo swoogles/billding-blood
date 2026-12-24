@@ -75,7 +75,7 @@ pub struct Feasts {
     /// The recipe whose form is open, "" for a new one, and what was typed in it.
     pub editing: str = "",
     pub typed: Vec<str> = [],
-    /// Whether photos are being read, and the recipe that was in them until it's saved.
+    /// Whether photos or a page are being read, and the recipe that was in them until it's saved.
     pub reading: bool = false,
     pub draft: Option<feasts.Draft> = .None,
     /// Whether the form that's open is about that one.
@@ -86,6 +86,7 @@ priv const LENGTHS: [str; 9] = ["1 minute", "3 minutes", "5 minutes", "10 minute
 priv const ANOTHER: str = "Another length"
 
 priv const FROM_PHOTOS: str = "From photos or a PDF"
+priv const FROM_LINK: str = "From a link"
 priv const BY_HAND: str = "Type it in"
 
 /// The recipe on screen.
@@ -232,6 +233,7 @@ pub fn feasts_heard(mut m: Model, e: kit.Event) -> bool {
 /// What was in the photos opens in the form, unless they've gone elsewhere meanwhile: then it waits among the recipes.
 priv fn Model.photos_read(mut m: Model, a: kit.Answer) {
     m.feasts.reading = false
+    m.page.progress("", 0, 0)
     if a.status == 401 { m.page.signed_out(); return }
     if !a.is_good() { m.page.trouble = if a.status == 0 { "The connection dropped, so the recipe wasn't read. Try again." } else { a.why() }; return }
     let .Some(d) = (try std.json.decode<feasts.Draft>(a.body)).ok() else { m.page.trouble = NONSENSE; return }
@@ -319,12 +321,24 @@ priv fn Model.recipe_filled(mut m: Model, f: kit.Filled) {
             m.feasts.drafting = false
             m.feasts.typed = ["", "", "", "", "", "", ""]
             m.show_recipe_form("")
+        } else if how == FROM_LINK {
+            m.page.show_form(kit.Form {
+                id: "link", title: "Read a recipe", ok: "Read it", about: "Paste the link to a recipe page. Claude reads it, and you check it before it's saved.",
+                fields: [kit.Field { label: "Link", kind: "link", hint: "https://" }],
+            })
         } else if how == FROM_PHOTOS {
             m.page.show_form(kit.Form {
                 id: "pages", title: "Read a recipe", ok: "Read it", about: "Up to ${feasts.MAX_PHOTOS} photos, screenshots or PDFs of one recipe. Claude reads them, and you check it before it's saved.",
                 fields: [kit.Field { label: "Photos or a PDF", kind: "pages" }],
             })
         }
+        return
+    }
+    if f.id == "link" && !(f.values.get(0) ?? "").trim().is_empty() {
+        m.feasts.reading = true
+        m.page.trouble = ""
+        m.page.enclose("read", "/api/recipe-link/${m.page.new_id()}", std.json.encode(feasts.Link { url: f.values[0].trim() }))
+        m.page.progress("Reading it. This can take up to a minute.", 1, 2)
         return
     }
     if f.id == "pages" && !(f.values.get(0) ?? "").is_empty() {
@@ -378,7 +392,7 @@ pub fn update_feasts(mut m: Model, msg: FeastMsg) {
         _ => {},
     }
     if msg is .NewRecipe {
-        m.page.show_form(kit.Form { id: "how", title: "Add a recipe", ok: "", fields: [kit.Field { label: "How", kind: "sheet", choices: [FROM_PHOTOS, BY_HAND] }] })
+        m.page.show_form(kit.Form { id: "how", title: "Add a recipe", ok: "", fields: [kit.Field { label: "How", kind: "sheet", choices: [FROM_LINK, FROM_PHOTOS, BY_HAND] }] })
         return
     }
     if msg is .Check { m.check_draft(); return }

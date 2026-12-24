@@ -59,7 +59,7 @@ priv fn to_claude(url: str, key: str, move body: Vec<u8>) -> http.ClientRequest 
 }
 
 /// Fly closes a request that says nothing for a minute, so this gives up before then.
-priv const READING_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 4000, headers_ms: 54_000, total_ms: 55_000, idle_ms: 54_000 }
+const READING_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 4000, headers_ms: 54_000, total_ms: 55_000, idle_ms: 54_000 }
 
 @derive(std.Json)
 priv struct Used { input_tokens: u64 = 0, output_tokens: u64 = 0 }
@@ -88,13 +88,14 @@ priv fn push_base64(mut out: std.bytes.Bytes, bytes: [u8]) {
 }
 
 /// What it says to `prompt` about `files`, which lie end to end in `bytes`, each a kind and a size. `stage` is what it's for, in the log.
-pub fn Classifier.read_files(c: Classifier, stage: str, prompt: str, bytes: [u8], files: Vec<(str, u64)>) -> str
+/// `patience` is how long it waits, less when something else took part of the minute first.
+pub fn Classifier.read_files(c: Classifier, stage: str, prompt: str, bytes: [u8], files: Vec<(str, u64)>, patience: http.ClientTimeout = READING_PATIENCE) -> str
     needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal }
 {
-    match c { .Anthropic { key, model, url } => read_with_claude(url, key, model, stage, prompt, bytes, files)? }
+    match c { .Anthropic { key, model, url } => read_with_claude(url, key, model, stage, prompt, bytes, files, patience)? }
 }
 
-priv fn read_with_claude(url: str, key: str, model: str, stage: str, prompt: str, bytes: [u8], files: Vec<(str, u64)>) -> str
+priv fn read_with_claude(url: str, key: str, model: str, stage: str, prompt: str, bytes: [u8], files: Vec<(str, u64)>, patience: http.ClientTimeout) -> str
     needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal }
 {
     let body = std.bytes.Bytes.with_capacity(bytes.len() / 3 * 4 + 16_384)
@@ -114,7 +115,7 @@ priv fn read_with_claude(url: str, key: str, model: str, stage: str, prompt: str
         log("error", stage, "the request to Claude couldn't be made: $e", about)
         fail Refusal { status: 500, why: SORRY }
     } }
-    let reply = http.Client.execute(ready.with_timeout(READING_PATIENCE)) catch { e => {
+    let reply = http.Client.execute(ready.with_timeout(patience)) catch { e => {
         log("error", stage, "no answer from Claude: ${e.describe()}", about)
         fail Refusal { status: 504, why: "Claude took too long, or couldn't be reached. Try again, or with fewer photos." }
     } }

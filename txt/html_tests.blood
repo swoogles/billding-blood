@@ -1,0 +1,33 @@
+namespace txt
+
+priv const PAGE: str = """
+    <!DOCTYPE html><html><head><title>Soup | A Site</title><style>p { color: red }</style>
+    <script type="application/ld+json">{"@type":"Recipe","name":"Soup"}</script></head>
+    <body><nav>Home</nav><!-- <p>hidden</p> -->
+    <h1>Leek &amp; potato soup</h1><p>Serves&nbsp;4. Takes <b>40</b> minutes &ndash; easy.</p>
+    <ul><li>2 leeks</li><li>&frac12; cup cream</li></ul>
+    <table><tr><td>Fat</td><td>3g</td></tr></table>
+    <script>var x = "<p>not this</p>";</script><svg><text>icon</text></svg>
+    <p data-x='a > b'>Last  line</p></body></html>
+    """
+
+test "a page's words are what a person sees, a line per paragraph" {
+    assert html_text(PAGE, 10_000) == "Home\nLeek & potato soup\nServes 4. Takes 40 minutes – easy.\n2 leeks\n½ cup cream\nFat 3g\nLast line"
+}
+
+test "a page's words stop at the size asked for, on a whole character" {
+    let text = html_text("<p>½½½</p>", 3)
+    assert text == "½"
+}
+
+test "the scripts of one kind, in order, and only those" {
+    let found = html_scripts("$PAGE<SCRIPT type='application/ld+json'> [1] </SCRIPT>", "application/ld+json")
+    assert found.len() == 2 && found[0] == "{\"@type\":\"Recipe\",\"name\":\"Soup\"}" && found[1] == "[1]"
+    assert html_scripts("<script type=\"text/javascript\">x</script>", "application/ld+json").is_empty()
+}
+
+test "words in a field keep no markup and read their entities" {
+    assert html_words("Bake at 350&#176;F <a href=\"/x\">until</a>&#x20;golden&hellip;") == "Bake at 350°F until golden…"
+    assert html_words("  plain   words ") == "plain words"
+    assert unescape_html("&bogus; &amp &#0; AT&T") == "&bogus; &amp � AT&T"
+}

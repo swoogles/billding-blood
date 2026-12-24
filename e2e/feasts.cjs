@@ -191,7 +191,13 @@ run(async person => {
   check('with no key, it says so', (await p.api('PUT', '/api/recipe-photos/abc?from=0', 'x')).status() === 403)
   const heard = []
   let reply = { status: 529, body: { error: { message: 'Overloaded' } } }
+  const stew = `<html><head><script type="application/ld+json">{"@graph":[{"@type":"Recipe","name":"Stew","recipeIngredient":["1 leek"],"recipeInstructions":[{"@type":"HowToStep","text":"Stew it."}]}]}</script></head><body><p>Subscribe to read more.</p></body></html>`
   const claude = http.createServer((q, r) => {
+    if (q.method === 'GET') {
+      if (q.url === '/old-stew') return r.writeHead(301, { location: '/stew' }).end()
+      if (q.url === '/stew') return r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(stew)
+      return r.writeHead(404).end()
+    }
     let body = ''
     q.on('data', d => { body += d }).on('end', () => { heard.push({ key: q.headers['x-api-key'], ...JSON.parse(body) }); setTimeout(() => r.writeHead(reply.status, { 'content-type': 'application/json' }).end(JSON.stringify(reply.body)), 600) })
   })
@@ -230,6 +236,28 @@ run(async person => {
   await tap(p, `Chili ${n}`)
   await fill('Serves', '5'); await p.click('dialog [value=ok]')
   await until('saved, with what each step uses', () => sql(`SELECT servings::text || jsonb_array_length(steps->0->'uses') || (ingredients->0->>'unit') FROM feasts.recipes WHERE title = 'Chili ${n}'`) === '52lb')
+
+  // A link, read the same way. The stand-in serves the page too, by way of a redirect.
+  const site = `http://127.0.0.1:${claude.address().port}`, before = heard.length
+  reply.body.content[1].text = '```json\n' + JSON.stringify({ title: `Stew ${n}`, ingredients: [{ amount: 1, name: 'leek' }], steps: [{ text: 'Stew it.', uses: [0] }] }) + '\n```'
+  const link = async to => {
+    await tap(p, 'Add a recipe')
+    await p.locator('dialog button', { hasText: 'From a link' }).click()
+    await p.locator('dialog').getByLabel('Link').fill(to)
+    await shot(p, 'feasts-link')
+    await p.click('dialog [value=ok]')
+  }
+  await tap(p, 'Recipes')
+  await link(`${site}/gone`)
+  await until('says when the page is gone', has(p, 'says that page does not exist', SOUP))
+  check('without asking Claude', heard.length === before, heard.length)
+  await link(`${site}/old-stew`)
+  await until('the page, read to check first', async () => await p.locator('dialog').getByLabel('Title').inputValue().catch(() => '') === `Stew ${n}`)
+  const [asked] = heard[before].messages[0].content
+  check('Claude got the recipe data the site publishes, not the page around it', heard[before].messages[0].content.length === 1 && asked.text.includes('"recipeIngredient":["1 leek"]') && !asked.text.includes('Subscribe'), asked.text.slice(-300))
+  check('and it keeps where it came from', await p.locator('dialog').getByLabel("Link to where it's from").inputValue() === `${site}/stew`)
+  await p.click('dialog [value=ok]')
+  await until('saved like any other', () => sql(`SELECT source_url FROM feasts.recipes WHERE title = 'Stew ${n}'`) === `${site}/stew`)
   claude.close()
   check('only the busy one was an error', serverErrors().length === 1 && serverErrors()[0].includes('recipe-read'), serverErrors())
   check('the key is never logged', !serverErrors().join().includes('stub-key'))

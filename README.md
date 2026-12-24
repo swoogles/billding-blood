@@ -13,7 +13,7 @@ Shared by every app:
   waiting to be sent), `stage.blood` (loading, signed out or failed, for an app with one view), `pictures.blood` (pictures among the rows), `drawing.blood` (a drawing with things moving over it, and dials to turn: `web/drawing.js` draws them, since Blood's own canvas shows nothing in a browser yet),
   `reading.blood` (words at any size, and code in its colors, in two columns on a tablet on its side),
   `words.blood` (what a screen says, for screen readers)
-- `txt/`: text and date helpers for the server and the browser, `code.blood` (the parts of a line of Blood) and `widths.blood` (measuring, wrapping and fitting), for screens and for drawn pictures
+- `txt/`: text and date helpers for the server and the browser, `code.blood` (the parts of a line of Blood) and `widths.blood` (measuring, wrapping and fitting), for screens and for drawn pictures, and `html.blood` (the words on a web page, and its scripts for search engines)
 - `ink/`: drawing on the server in black and white: text, boxes and photos, as a PNG
 - `ical/`: reading calendar feeds, with their repeats and time zones, and writing them
 - `pdftext/`: the words of a PDF, by each font's own map and where the letters are. `pkg/pdf`'s own way gives glyph numbers for most of what's made today
@@ -308,7 +308,8 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
   rooms for topics by itself, every half hour, for both.
 - In DistributedDiscussion: joining by an id instead of a link, which only ever worked for people already in it.
 
-- In Feasts: reading a recipe from a link, deleting a recipe, and choosing which ingredients a step uses.
+- In Feasts: deleting a recipe, and choosing which ingredients a step uses. A recipe is read from a link only over https, since
+  this server's client won't follow plain http.
 - In School: reading a new month's menu, which the Scala app does; it shows here once it has.
 - In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.

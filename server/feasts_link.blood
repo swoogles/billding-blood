@@ -1,0 +1,96 @@
+/// Reading a recipe from a link someone shares, as the Scala app does: the page is fetched here, boiled down to the site's
+/// recipe data or its words, and read by Claude like photos are. Only public sites can be reached: the client this server
+/// is given refuses private addresses at every redirect, except on a laptop.
+namespace billding
+
+/// Sites show a phone browser their normal page.
+priv const PHONE_BROWSER: str = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
+
+/// Fly closes a request that says nothing for a minute, so fetching the page and reading it share one.
+priv const PAGE_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 6000, headers_ms: 10_000, total_ms: 12_000, idle_ms: 10_000 }
+priv const LINK_READING_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 4000, headers_ms: 40_000, total_ms: 42_000, idle_ms: 40_000 }
+
+/// The recipe at `link`, to be checked and then saved like any other.
+fn read_link(c: Classifier, id: str, link: str) -> feasts.Draft
+    needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal }
+{
+    check_id(id, "recipe")?
+    let (url, host, page) = fetch_recipe_page(link.trim())?
+    let about = match page { .Structured { data } => "$host, its recipe data, ${data.len()} bytes", .Words { text } => "$host, its words, ${text.len()} bytes" }
+    log("info", "recipe-link", "read the page", about)
+    let reply = c.read_files("recipe-link", feasts.page_prompt(url, page), [], [], LINK_READING_PATIENCE)?
+    if feasts.unavailable_in(reply, host) is .Some(why) {
+        log("warn", "recipe-link", "Claude found no whole recipe", about)
+        fail Refusal { status: 422, why }
+    }
+    match feasts.read_reply(reply, id) {
+        .Ok(d) => {
+            let draft = d.clone()
+            if draft.recipe.sourceUrl is .None { draft.recipe.sourceUrl = .Some(url.clone()) }
+            draft
+        },
+        .Err(why) => { log("warn", "recipe-link", "the reply held no recipe", about); fail Refusal { status: 422, why } },
+    }
+}
+
+/// The page a link leads to, after up to five redirects: its address, its site's name, and what to read on it.
+priv fn fetch_recipe_page(link: str) -> (str, str, feasts.PageText) needs { http.Client, std.sys.Stdio } fails { Refusal } {
+    if link.is_empty() || link.len() > 2000 { fail asks("That doesn't look like a web address. Copy the whole link and try again.") }
+    let low = std.text.ascii_lower_str(link)
+    if !low.starts_with("https://") && !low.starts_with("http://") { fail asks("Only web links (https) can be read.") }
+    let start = http.parse_url(link) catch { _ => fail asks("That doesn't look like a web address. Copy the whole link and try again.") }
+    let host = feasts.bare_host(start.host)
+    let ask = http.ClientRequest.get(link).with_timeout(PAGE_PATIENCE).with_max_response_bytes(feasts.MAX_PAGE)
+        .with_header("User-Agent", PHONE_BROWSER) catch { _ => fail asks("That doesn't look like a web address.") }
+    let ask = ask.with_header("Accept", "text/html,application/xhtml+xml") catch { _ => fail asks("That doesn't look like a web address.") }
+    let ask = ask.with_header("Accept-Language", "en-US,en;q=0.9") catch { _ => fail asks("That doesn't look like a web address.") }
+    let reply = http.execute_with_redirects(ask, http.RedirectConfig { max_redirects: 5 }) catch { e => fail unreachable(host, e) }
+    let at = http.parse_url(reply.url) catch { http.BadUrl { .. } => start.clone() }
+    let landed = feasts.bare_host(at.host)
+    let path = (at.target.split("?").get_cloned(0) ?? "").clone()
+    let upstream = "HTTP ${reply.status} from $landed$path${if landed != host { " (sent on from $host)" } else { "" }}"
+    if feasts.refusal_for(host, reply.status, path) is .Some(why) { log("warn", "recipe-link", "the site said no", upstream); fail Refusal { status: 422, why } }
+    let kind = std.text.ascii_lower_str(reply.header("content-type") ?? "")
+    if !kind.is_empty() && !kind.contains("html") && !kind.contains("xml") {
+        log("warn", "recipe-link", "not a web page: $kind", upstream)
+        fail Refusal { status: 422, why: "That link is not a web page (it might be a PDF or image). Use From photos for those." }
+    }
+    if feasts.is_sign_in_page(landed, path) { log("warn", "recipe-link", "sent to sign in", upstream); fail Refusal { status: 422, why: feasts.signing_in(host) } }
+    match feasts.page_text(host, path, html_of(reply.bytes(), kind)) {
+        .Ok(page) => (reply.url.clone(), host, page),
+        .Err(why) => { log("warn", "recipe-link", "nothing to read", upstream); fail Refusal { status: 422, why } },
+    }
+}
+
+/// A page's bytes as text: as UTF-8, unless it says it's in the older Western encoding.
+priv fn html_of(bytes: [u8], kind: str) -> str {
+    if kind.contains("charset=iso-8859-1") || kind.contains("charset=windows-1252") || kind.contains("charset=latin1") {
+        let out: str = ""
+        for b in bytes { std.text.push_char(mut out, std.text.windows_1252_char(b)) }
+        return out
+    }
+    std.text.from_utf8_lossy(bytes)
+}
+
+/// What to tell someone when the site couldn't be reached at all.
+priv fn unreachable(host: str, e: http.ClientError) -> Refusal needs { std.sys.Stdio } {
+    log("warn", "recipe-link", "couldn't fetch the page: ${e.describe()}", host)
+    let screenshots = "Take screenshots of the recipe instead and use From photos."
+    let why = match e {
+        .Request { method: _, url: _, kind } => match kind {
+            .InvalidUrl { detail: _ } => "That doesn't look like a web address. Copy the whole link and try again.",
+            .Insecure | .Downgrade { target: _ } => "$host only opens without a secure connection, which the app doesn't use. $screenshots",
+            .Dns { host: _, detail: _ } => "Could not find $host. Check the link is complete and try again.",
+            .Connect { detail } if detail.contains("private address") => "That link does not point to a public website.",
+            .Timeout { phase: _ } => "$host took too long to respond. Try again, or take screenshots of the recipe and use From photos.",
+            .TooManyRedirects { max: _ } => "$host kept redirecting. $screenshots",
+            .BadRedirect { detail: _ } => "$host sent a broken redirect. $screenshots",
+            _ => "Could not open $host. Check the link is complete and try again.",
+        },
+        .Response { method: _, url: _, status: _, headers: _, body: _, kind } => match kind {
+            .BodyTooLarge { seen: _, max: _ } => "That page from $host is too big to read. $screenshots",
+            _ => "Could not read the page from $host. Try again.",
+        },
+    }
+    Refusal { status: 422, why }
+}

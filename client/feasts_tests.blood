@@ -150,3 +150,19 @@ test "when photos can't be read, it says why and the recipes are still there" {
     let _ = happened(mut m, 3, std.json.encode(kit.Answer { key: "read", status: 503, body: "Claude is busy right now. Try again in a minute." }))
     assert m.page.trouble.contains("busy") && reads(m, "Leek soup") && recipe_actions(m).len() == 2
 }
+
+test "a recipe read from a link is checked like one from photos, and keeps where it came from" {
+    let m = opened_at("feasts", "{\"screen\":\"\",\"recipe\":\"\",\"tag\":\"\"}")
+    recalled(mut m, "recipes", SOUP)
+    looked_up(mut m, 200, SOUP)
+    update_feasts(mut m, .NewRecipe)
+    let _ = happened(mut m, 11, "{\"id\":\"how\",\"extra\":false,\"values\":[\"$FROM_LINK\"]}")
+    let _ = happened(mut m, 11, "{\"id\":\"link\",\"extra\":false,\"values\":[\" https://example.com/chili \"]}")
+    assert was_asked(m, "/api/recipe-link/") && was_asked(m, "https://example.com/chili\\\"") && m.feasts.reading && was_asked(m, "up to a minute")
+    let body = "{\"recipe\":{\"id\":\"ln1\",\"title\":\"Chili\",\"sourceUrl\":\"https://example.com/chili\",\"steps\":[{\"id\":\"ln1-s1\",\"text\":\"Brown it.\"}]}}"
+    let _ = happened(mut m, 3, std.json.encode(kit.Answer { key: "read", status: 200, body }))
+    assert !m.feasts.reading && reads(m, "Read but not saved yet") && m.page.progress_label.is_empty()
+    let _ = happened(mut m, 11, "{\"id\":\"recipe\",\"extra\":false,\"values\":[\"Chili\",\"\",\"beef\",\"Brown it.\",\"\",\"\",\"https://example.com/chili\"]}")
+    let .Some(r) = m.feasts.view.find("ln1") else { assert false; return }
+    assert r.sourceUrl == .Some("https://example.com/chili")
+}
