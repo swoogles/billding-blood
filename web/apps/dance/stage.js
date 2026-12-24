@@ -201,6 +201,53 @@ export function stage({ body }, recover) {
     frame.contentWindow.onafterprint = done
     setTimeout(() => { frame.contentWindow.focus(); frame.contentWindow.print(); if (!('onafterprint' in frame.contentWindow)) done() }, 100)
   }
+  // The real floor through the phone's camera, with everyone's spot drawn where they stand, in step with the stage.
+  const live = document.createElement('button')
+  live.textContent = 'Live floor'
+  live.onclick = fromMore(() => liveFloor())
+  items.append(live)
+  function liveFloor() {
+    const box = document.createElement('dialog')
+    box.className = 'live-floor'
+    box.setAttribute('aria-label', 'Live floor')
+    box.innerHTML = `<video autoplay playsinline muted></video>
+      <header><div><strong></strong><small></small></div><button type="button">Close</button></header>
+      <footer><button type="button" aria-label="Previous formation">‹</button><button type="button" class="go" aria-label="Play from here">▶</button><button type="button" aria-label="Next formation">›</button><button type="button" class="again">Line up</button></footer>`
+    panel.append(box)
+    const video = box.querySelector('video'), [shut] = box.querySelectorAll('header button'), [back, go, on, again] = box.querySelectorAll('footer button')
+    const marks = floorSpots(box, video, { stage: model.stage, people, keep: `dance.livefloor.${piece}`,
+      spots: () => dots.map(spotOf), followed: () => me.value || null, told: text => { box.querySelector('small').textContent = text } })
+    let stream = null, frame = 0
+    const tick = () => {
+      frame = requestAnimationFrame(tick)
+      box.querySelector('strong').textContent = find('nav strong').textContent
+      if (!marks.catching) box.querySelector('small').textContent = find('nav small').textContent
+      go.textContent = playButton.textContent
+      go.setAttribute('aria-label', playButton.getAttribute('aria-label'))
+      marks.paint()
+    }
+    back.onclick = () => { if (playing) stopPlaying(); step(-1) }
+    on.onclick = () => { if (playing) stopPlaying(); step(1) }
+    go.onclick = () => playButton.click()
+    again.onclick = () => marks.lineUp()
+    shut.onclick = () => box.close()
+    box.onclose = () => { cancelAnimationFrame(frame); stream?.getTracks().forEach(t => t.stop()); marks.dispose(); box.remove() }
+    box.showModal()
+    tick()
+    navigator.mediaDevices?.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false })
+      .then(s => {
+        if (!box.open) { s.getTracks().forEach(t => t.stop()); return }
+        stream = s
+        video.srcObject = s
+        video.onloadedmetadata = () => { if (!marks.lined) marks.lineUp() }
+      })
+      .catch(err => {
+        console.error(JSON.stringify({ stage: 'live-floor', detail: String(err) }))
+        box.close()
+        panel.note(err?.name === 'NotAllowedError' ? 'The camera is turned off for this app' : 'No camera here')
+      })
+    if (!navigator.mediaDevices) { box.close(); panel.note('No camera here') }
+  }
   const naming = document.createElement('button')
   naming.textContent = 'Names…'
   naming.hidden = !model.editing
@@ -1041,7 +1088,7 @@ export function filmStage({ body }) {
     if (!slot.isConnected || !holder.isConnected) return
     frame = requestAnimationFrame(draw)
     const t = video.currentTime + offset
-    const key = `${t.toFixed(3)} ${followed} ${video.clientWidth}x${video.clientHeight} ${spotsOn} ${catching?.length}`
+    const key = `${t.toFixed(3)} ${followed} ${video.clientWidth}x${video.clientHeight} ${marks.state}`
     if (key === last) return
     last = key
     const [i, part] = momentAt(spans, t)
@@ -1094,32 +1141,41 @@ export function filmStage({ body }) {
     solid.setAttribute('aria-pressed', String(!!scene))
   }
 
-  // On the video: the stage's corners, tapped once on a frame of it, say where each stage spot is in the picture
-  // (a homography for the floor), so everyone's spot can be drawn where their feet should be.
-  const keep = `dance.lineup.${model.film}`
-  let lineup = null, spotsOn = false, catching = null
-  try { lineup = JSON.parse(localStorage.getItem(keep)) } catch {}
-  spotsOn = !!lineup?.h
-  // Drawn again when the formations change: the old picture's parts go.
+  // On the video: everyone's spots on the picture once its stage corners are tapped (floorSpots), kept per video.
   for (const old of panel.querySelectorAll('.film-spots, .film-lineup')) old.remove()
-  const over = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  over.classList.add('film-spots')
-  over.setAttribute('aria-hidden', 'true')
-  panel.append(over)
+  const marks = floorSpots(panel, video, { stage: model.stage, people, keep: `dance.lineup.${model.film}`,
+    spots: () => current, followed: () => followed, told: text => { caption.textContent = text }, changed: () => { last = ''; onVideo.setAttribute('aria-pressed', String(marks.on)) } })
+  const paintVideo = () => marks.paint()
+  onVideo.onclick = () => marks.lined ? marks.show(!marks.on) : lineUp.click()
+  lineUp.onclick = () => { video.pause(); marks.lineUp() }
+  onVideo.setAttribute('aria-pressed', String(marks.on))
+  draw()
+  panel.addEventListener('close', () => { cancelAnimationFrame(frame); scene?.dispose(); marks.dispose() }, { once: true })
+}
+
+// Everyone's spots drawn over a picture of the floor, a video or a live camera, where their feet should be. The stage's
+// four corners, tapped once on the picture, give the floor's homography; it's kept on the device under `keep`.
+// `spots()` and `followed()` say what to draw, `told` passes on a note, and `changed` hears that what shows changed.
+export function floorSpots(host, media, { stage, people, keep, spots, followed, told = () => {}, changed = () => {} }) {
+  let lineup = null, on = false, catching = null
+  try { lineup = keep ? JSON.parse(localStorage.getItem(keep)) : null } catch {}
+  on = !!lineup?.h
+  const over = svg(host, 'svg', { class: 'film-spots', 'aria-hidden': 'true' })
   const banner = document.createElement('div')
   banner.className = 'film-lineup'
   banner.hidden = true
-  panel.append(banner)
-  const { half_width: w, half_depth: d } = model.stage
+  host.append(banner)
+  const { half_width: w, half_depth: d } = stage
   const CORNERS = [['back left', -w, -d], ['back right', w, -d], ['front right', w, d], ['front left', -w, d]]
-  // Where the picture is inside the video's box, which keeps its shape with bars at the sides or top.
+  // Where the picture is inside the media's box, which keeps its shape with bars at the sides or top.
   function picture() {
-    const vw = video.videoWidth || 16, vh = video.videoHeight || 9, W = video.clientWidth, H = video.clientHeight
-    const k = Math.min(W / vw, H / vh), pr = panel.getBoundingClientRect(), vr = video.getBoundingClientRect()
-    return { left: vr.left - pr.left + panel.scrollLeft - panel.clientLeft + (W - vw * k) / 2, top: vr.top - pr.top + panel.scrollTop - panel.clientTop + (H - vh * k) / 2, width: vw * k, height: vh * k }
+    const vw = media.videoWidth || 16, vh = media.videoHeight || 9, W = media.clientWidth, H = media.clientHeight
+    const fill = getComputedStyle(media).objectFit === 'cover'
+    const k = (fill ? Math.max : Math.min)(W / vw, H / vh), hr = host.getBoundingClientRect(), mr = media.getBoundingClientRect()
+    return { left: mr.left - hr.left + host.scrollLeft - host.clientLeft + (W - vw * k) / 2, top: mr.top - hr.top + host.scrollTop - host.clientTop + (H - vh * k) / 2, width: vw * k, height: vh * k }
   }
-  function paintVideo() {
-    const showing = (spotsOn && lineup) || catching
+  function paint() {
+    const showing = (on && lineup) || catching
     over.style.display = showing ? '' : 'none'
     over.style.pointerEvents = catching ? 'auto' : 'none'
     if (!showing) return
@@ -1138,59 +1194,52 @@ export function filmStage({ body }) {
     }
     const to = (x, y) => { const [u, v] = homographyAt(lineup.h, x, y); return at(u, v) }
     svg(over, 'polygon', { points: CORNERS.map(([, x, y]) => to(x, y).join(',')).join(' '), fill: 'none', stroke: '#fff', 'stroke-opacity': .35, 'stroke-width': 1.5, 'stroke-dasharray': '6 5' })
+    const now = spots(), mine = followed()
     people.forEach((p, n) => {
-      const spot = current[n]
+      const spot = now[n]
       if (!spot) return
       const ring = Array.from({ length: 20 }, (_, k) => { const a = k / 20 * 2 * Math.PI; return to(spot[0] + Math.cos(a) * .45, spot[1] + Math.sin(a) * .45).join(',') }).join(' ')
-      const mine = p.id === followed
-      svg(over, 'polygon', { points: ring, fill: `var(--group${p.color})`, 'fill-opacity': mine ? .35 : .18, stroke: `var(--group${p.color})`, 'stroke-width': mine ? 4 : 2.5 })
+      const me = p.id === mine
+      svg(over, 'polygon', { points: ring, fill: `var(--group${p.color})`, 'fill-opacity': me ? .35 : .18, stroke: `var(--group${p.color})`, 'stroke-width': me ? 4 : 2.5 })
       const [x, y] = to(spot[0], spot[1] - .45)
-      svg(over, 'text', { x, y: y - 6, fill: '#fff', stroke: '#000', 'stroke-width': 3, 'paint-order': 'stroke', 'font-size': mine ? 15 : 12, 'font-weight': 800, 'text-anchor': 'middle' }, mine ? (p.name || p.label) : p.id)
+      svg(over, 'text', { x, y: y - 6, fill: '#fff', stroke: '#000', 'stroke-width': 3, 'paint-order': 'stroke', 'font-size': me ? 15 : 12, 'font-weight': 800, 'text-anchor': 'middle' }, me ? (p.name || p.label) : p.id)
     })
-  }
-  onVideo.onclick = () => {
-    if (!lineup) { lineUp.click(); return }
-    spotsOn = !spotsOn
-    onVideo.setAttribute('aria-pressed', String(spotsOn))
-    last = ''
-  }
-  lineUp.onclick = () => {
-    video.pause()
-    catching = []
-    spotsOn = false
-    ask()
-    last = ''
   }
   function ask() {
     banner.hidden = false
     const k = catching.length
-    banner.innerHTML = k < 4 ? `<span>Tap the <b>${CORNERS[k][0]}</b> corner of the stage <small>(${k + 1} of 4, as the camera sees it)</small></span>` +
-      '<button type="button" value="back">Back</button><button type="button" value="cancel">Cancel</button>' : ''
+    banner.innerHTML = `<span>Tap the <b>${CORNERS[k][0]}</b> corner of the stage <small>(${k + 1} of 4, as the camera sees it)</small></span>` +
+      '<button type="button" value="back">Back</button><button type="button" value="cancel">Cancel</button>'
     banner.onclick = e => {
       const b = e.target.closest('button')
-      if (b?.value === 'cancel') { catching = null; banner.hidden = true; last = '' }
-      if (b?.value === 'back') { catching.pop(); ask(); last = '' }
+      if (b?.value === 'cancel') { catching = null; banner.hidden = true; changed() }
+      if (b?.value === 'back') { catching.pop(); ask(); changed() }
     }
   }
   over.addEventListener('click', e => {
     if (!catching) return
     const r = over.getBoundingClientRect()
     catching.push([(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height])
-    last = ''
-    if (catching.length < 4) { ask(); return }
+    if (catching.length < 4) { ask(); changed(); return }
     const h = homography(CORNERS.map(([, x, y]) => [x, y]), catching)
     catching = null
     banner.hidden = true
-    if (!h) { caption.textContent = "Those corners don't make a stage; try again"; return }
+    if (!h) { told("Those corners don't make a stage; try again"); changed(); return }
     lineup = { h }
-    try { localStorage.setItem(keep, JSON.stringify(lineup)) } catch {}
-    spotsOn = true
-    onVideo.setAttribute('aria-pressed', 'true')
-    last = ''
+    try { if (keep) localStorage.setItem(keep, JSON.stringify(lineup)) } catch {}
+    on = true
+    changed()
   })
-  onVideo.setAttribute('aria-pressed', String(spotsOn))
-  draw()
-  panel.addEventListener('close', () => { cancelAnimationFrame(frame); scene?.dispose(); over.remove(); banner.remove() }, { once: true })
+  return {
+    paint,
+    lineUp() { catching = []; on = false; ask(); changed() },
+    show(yes) { on = yes && !!lineup; changed() },
+    get on() { return on },
+    get lined() { return !!lineup },
+    get catching() { return !!catching },
+    get state() { return `${on} ${catching?.length}` },
+    dispose() { over.remove(); banner.remove() },
+  }
 }
 
 // The homography taking four stage points to four points of the picture (0 to 1 across and down): eight equations

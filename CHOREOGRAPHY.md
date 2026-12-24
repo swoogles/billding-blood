@@ -196,6 +196,13 @@ page measures it from the kept song file when it has one.
   looks for a release and takes it; with nothing newer it says "Up to date"; if the server's
   sw.js VERSION isn't the kept cache, it unregisters, clears caches and reloads from the server.
 
+- [x] V22 Live floor: More… → Live floor opens the phone's camera full screen; the first time
+  it asks for the floor's four corners, then draws everyone's spot (yours by name) where
+  they stand, stepping ‹ › and playing with the formations. Kept per piece on the device;
+  Line up redoes it. The video and the camera share `floorSpots` in stage.js.
+  Roadmap next: rehearsal coach (spoken cues and counts for your dancer), mirror mode,
+  export a 3D clip with music, a video's line-up kept on the server (asks first: shared DB).
+
 Next ideas (not started): formation names/notes; copy a formation to another section;
 mirror is excluded (no generation tools); per-dancer counts view; music-screen mini stage;
 keyboard shortcuts for play (Space) and scrub;.

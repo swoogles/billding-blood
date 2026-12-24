@@ -1,7 +1,7 @@
 // Every app in a browser, after ./build.sh and ./local-db.sh: several at once, each with a server and a copy of the database
 // of its own. `node e2e/all.cjs dance lists` runs just those. Says what failed, then how long each took.
 const { spawn } = require('child_process'), path = require('path')
-const SUITES = ['release', 'trouble', 'feasts', 'turning', 'home', 'help', 'santa_organize', 'lists', 'sayings', 'trmnl', 'santa', 'dance_music', 'dance', 'dance_film', 'dance_film_song', 'discuss', 'openspaces', 'display', 'at_once', 'stage', 'stage_play', 'stage_paths', 'stage_names', 'stage_start', 'stage_3d', 'install', 'lines', 'bus', 'traffic', 'highway', 'physics', 'highlights', 'school']
+const SUITES = ['release', 'trouble', 'feasts', 'turning', 'home', 'help', 'santa_organize', 'lists', 'sayings', 'trmnl', 'santa', 'dance_music', 'dance', 'dance_film', 'dance_film_song', 'discuss', 'openspaces', 'display', 'at_once', 'stage', 'stage_play', 'stage_paths', 'stage_names', 'stage_start', 'stage_3d', 'stage_live', 'install', 'lines', 'bus', 'traffic', 'highway', 'physics', 'highlights', 'school']
 // Each run's copies and ports are its own (copies.cjs), so another run at the same time, by anyone, is no trouble.
 const copies = require('./copies.cjs')
 const from = process.env.DB ?? copies.FROM, many = Number(process.env.JOBS ?? 5)
