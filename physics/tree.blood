@@ -135,9 +135,12 @@ pub fn advance(mut bodies: [f64], mut boxes: [f64], dt: f64, gravity: f64, theta
     let high = tree.len() * 4294967296
     if dt == 0.0 { return high + n }
     let kick = gravity * dt
-    for i in 0..n {
-        let a = force(tree, points[i], theta)
-        let j = i * 8
+    // Neighbors walk similar paths. Solve in leaf order against the frozen
+    // tree, but write back to the original slots so contact order stays fixed.
+    for leaf in tree {
+        if leaf.count != 1 { continue }
+        let a = force(tree, leaf.mean, theta)
+        let j = leaf.mean.slot * 8
         bodies[j+3] += kick * a.x
         bodies[j+4] += kick * a.y
         bodies[j+5] += kick * a.z
