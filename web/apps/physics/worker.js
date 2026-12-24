@@ -36,6 +36,8 @@ function seed(data, scene) {
 
 let tick = 0, count = 0, serial = 0, merges = 0, unit = 1
 let gpu, unavailable = !navigator.gpu
+// Why the GPU is or isn't in use, for the controls. A phone has no console to read.
+let gpuNote = unavailable ? 'WebGPU is off: this browser does not offer it here' : ''
 const profile = new Map()
 onmessage = async ({ data }) => {
   try {
@@ -84,8 +86,10 @@ onmessage = async ({ data }) => {
       try {
         if (typeof createGravity === 'undefined') importScripts('/gravity.js')
         gpu = await createGravity(e,capacity,data.mobile ? 4096 : Infinity)
+        gpuNote = `WebGPU ready: ${gpu.chip}`
       } catch (error) {
         unavailable = true
+        gpuNote = `WebGPU failed to start: ${error.message}`
         console.warn('Using Blood gravity:', error.message)
       }
     }
@@ -97,6 +101,7 @@ onmessage = async ({ data }) => {
         try { solved = await gpu(p,count,q,boxLength,theta,gravity) }
         catch (error) {
           unavailable = true
+          gpuNote = `WebGPU stopped (${gpu.chip}): ${error.message}`
           gpu.dispose()
           gpu = null
           console.warn('Using Blood gravity:', error.message)
@@ -106,7 +111,9 @@ onmessage = async ({ data }) => {
             times.gpu.push(performance.now()-begin)
             if (times.gpu.length === 6) {
               const median = samples => samples.slice(1).sort((a,b)=>a-b)[Math.floor((samples.length-1)/2)]
-              times.faster = median(times.gpu) < median(times.cpu)
+              const c = median(times.cpu), g = median(times.gpu)
+              times.faster = g < c
+              gpuNote = `Auto chose ${g < c ? 'WebGPU' : 'Blood'}: CPU ${c.toFixed(0)} ms, GPU ${g.toFixed(0)} ms (${gpu.chip})`
             }
           }
           cells = solved
@@ -133,7 +140,7 @@ onmessage = async ({ data }) => {
     const frame = new Float32Array(buffer?.byteLength >= length ? buffer : new ArrayBuffer(length))
     frame.set(new Float64Array(e.memory.buffer, p, n))
     frame.set(new Float64Array(e.memory.buffer, q, boxLength), n)
-    postMessage({ frame, cells, tick, count, boxLength, steps, ms, unit, merges, backend, unavailable, full: count >= capacity }, [frame.buffer])
+    postMessage({ frame, cells, tick, count, boxLength, steps, ms, unit, merges, backend, unavailable, gpuNote, full: count >= capacity }, [frame.buffer])
   } catch (error) {
     if (capacity > 101000 || data.count > 100000) {
       console.warn('Leaving desktop lab:', error.message)

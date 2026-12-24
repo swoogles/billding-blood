@@ -36,8 +36,9 @@ fn gravity(@builtin(global_invocation_id) id: vec3u) {
 // `batch` targets go in each submission, so a phone's GPU can draw the screen
 // in between instead of being held by one long job. A multiple of 64.
 async function createGravity(e, capacity, batch) {
-  const adapter = await navigator.gpu.requestAdapter()
-  if (!adapter) throw Error('No WebGPU adapter')
+  // The second try accepts OpenGL ES drivers, for phones whose Vulkan one is refused.
+  const adapter = await navigator.gpu.requestAdapter() ?? await navigator.gpu.requestAdapter({ featureLevel:'compatibility' })
+  if (!adapter) throw Error('the browser found no GPU it will use')
   const device = await adapter.requestDevice()
   let failed
   device.lost.then(info => { failed = Error(info.message || 'GPU disconnected') })
@@ -95,6 +96,7 @@ async function createGravity(e, capacity, batch) {
     e.integrate(p,count*8,targets,count*4,.004,gravity)
     return cells
   }
+  solve.chip = [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(' ') || 'unnamed GPU'
   solve.dispose = () => device.destroy()
   return solve
 }

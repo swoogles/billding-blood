@@ -146,6 +146,7 @@ Pixel 10 Pro report: rapid native gravity solver picker flicker followed by an a
 - [x] `physics-gpu-running` in localStorage marks a GPU run. Left behind by a crash, it starts the next visit on the CPU with a notice; the GPU can be chosen again.
 - [x] Wasm heap is flat over 600 CPU steps at 10k, with and without merging, and 1,500 WebGPU steps at 50k. GPU process memory not measured.
 - [x] Separate bug: Safari's engine crashed when a page closed during a step, handling the BigInt from `advance`. It now returns an f64 (`PACK`). Desktop WebKit: 2 of 3 reload sessions crashed before, none in 72 reloads after. Not an explanation for the Pixel, which runs Chrome.
+- [x] The controls say why WebGPU is or isn't in use (`#gpu-note`): not offered, failed to start, stopped, or Auto's CPU and GPU times. Without a core adapter, compatibility mode is tried. The owner reports 100k smooth in real time on the Pixel 10 Pro in Chrome, and no crash since 9c55eb6. Another browser on the same phone did not use WebGPU. Exact step times not recorded.
 - [ ] Compare native picker behavior, process memory, GPU process and thermal logs on controlled Android test hardware.
 
 2026-12-23 | Phone layout | The Controls button opens a scrollable panel above playback on narrow or short screens. `e2e/physics_phone.cjs` verifies the last control, editor and account menu in five portrait and landscape viewports in Chromium and WebKit. Physical phone verification still needed. Browser-only change.

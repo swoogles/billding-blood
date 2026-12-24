@@ -459,6 +459,7 @@ worker.onmessage = ({ data }) => {
     if (solver.value === 'gpu') solver.value = 'cpu'
     gpuOption.disabled = true
   }
+  if ($('gpu-note').textContent !== data.gpuNote) $('gpu-note').textContent = data.gpuNote
   dirty = true
   if (data.steps) {
     elapsed = data.ms / data.steps
