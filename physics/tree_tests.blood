@@ -1,0 +1,30 @@
+namespace physics
+
+test "a distant cluster can be one mass, but never the cluster we are inside" {
+    let points = [Point { x: -1.0 }, Point { x: 1.0 }]
+    let cells: Vec<Cell> = []
+    grow(mut cells, points, Point {}, 1.0, 0)
+    assert visit(cells[0], 100.0, 0.5) is .Use { next: 3 }
+    assert visit(cells[0], 1.0, 0.5) is .Open
+    let a = force(cells, points[0], 0.5)
+    assert std.f64.abs(a.x - 0.25) < 0.0001
+    assert a.y == 0.0 && a.z == 0.0
+}
+
+test "coincident particles terminate and exert no force on each other" {
+    let cells: Vec<Cell> = []
+    grow(mut cells, [Point {}, Point {}], Point {}, 1.0, 0)
+    assert cells.len() == 27
+    assert force(cells, Point {}, 0.5).x == 0.0
+}
+
+test "the binary returns to its starting side after one orbit" {
+    let bodies: Vec<f64> = [-0.5, 0.0, 0.0, 0.0, -0.5, 0.0, 0.5, 0.0, 0.0, 0.0, 0.5, 0.0]
+    let boxes: Vec<f64> = []
+    for _ in 0..1571 {
+        let _ = advance(mut bodies, mut boxes, 0.004, 1.0, 0.5)
+    }
+    assert std.f64.abs(bodies[0] + 0.5) < 0.001
+    assert std.f64.abs(bodies[1]) < 0.01
+    assert bodies[3] + bodies[9] == 0.0
+}

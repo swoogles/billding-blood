@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{>head}}
+<link rel="stylesheet" href="/space.css">
+</head>
+<body>
+<main>
+  <canvas id="space" aria-label="3D gravity simulation. Drag to orbit, pinch or scroll to zoom."></canvas>
+  <header>
+    <small>PHYSICS SANDBOX</small>
+    <select id="scene" aria-label="Scenario">
+      <option value="pair">Grazing encounter</option>
+      <option value="disk">Spinning disk</option>
+      <option value="collapse">Cold collapse</option>
+      <option value="binary">Binary stars</option>
+    </select>
+    <output id="stats">Starting gravity engine…</output>
+  </header>
+  <aside>
+    <label>Gravity <output id="strength">1.0</output><input id="gravity" type="range" min="0" max="3" step="0.1" value="1"></label>
+    <label>Speed <select id="speed"><option value="0.25">¼×</option><option selected value="1">1×</option><option value="2">2×</option></select></label>
+    <label>Bodies <select id="count"><option>256</option><option selected>1536</option><option>4000</option></select></label>
+    <label><input id="tree" type="checkbox"> Show octree</label>
+  </aside>
+  <section>
+    <p>Drag to orbit · Scroll or pinch to zoom</p>
+    <button id="play">Pause</button><button id="step">Step</button><button id="reset">Restart</button><button id="home">Fit view</button>
+  </section>
+</main>
+<footer id="dock">
+<div id="controls">
+{{>bar}}
+{{>install}}
+<script type="module" src="/app.js"></script>
+</body>
+</html>

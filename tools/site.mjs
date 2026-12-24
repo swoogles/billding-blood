@@ -38,6 +38,7 @@ for (const app of fs.readdirSync('web/apps')) {
     return escape(about[k])
   })
   fs.mkdirSync(to)
+  if (app === 'physics') fs.copyFileSync('out/physics.wasm', `${to}/physics.wasm`)
   for (const f of fs.readdirSync(from)) if (f !== 'app.json') fs.copyFileSync(`${from}/${f}`, `${to}/${f}`)
   if (app === 'highlights') fs.writeFileSync(`${to}/highlights.json`, JSON.stringify(highlights()))
   for (const f of ['app.js', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) {

@@ -10,6 +10,7 @@ blood="${BLOOD:-$HOME/.blood/bin/blood}"
 mkdir -p out
 rust_ld="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/gcc-ld/wasm-ld"
 if [ -z "${BLOOD_WASM_LD:-}" ] && ! command -v wasm-ld >/dev/null && [ -x "$rust_ld" ]; then export BLOOD_WASM_LD="$rust_ld"; fi
+"$blood" build physics --cdylib --target wasm32-unknown-unknown --dev --opt s -o out/physics.wasm
 "$blood" build server --release -o out/billding
 "$blood" build client --cdylib --target wasm32-unknown-unknown --dev --opt s -o out/client.wasm
 node tools/site.mjs

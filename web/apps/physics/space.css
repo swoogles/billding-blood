@@ -1,0 +1,28 @@
+body { background:#071020; }
+main { position:relative; flex:1; min-height:0; overflow:hidden; color:#e2f3ff; font:15px system-ui; background:radial-gradient(ellipse at center,#101e36,#050917 75%) }
+#space { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:grab }
+#space:active { cursor:grabbing }
+main header, main aside, main section { position:absolute; display:flex; gap:10px; align-items:center }
+main header { top:24px; left:24px; align-items:start; flex-direction:column; gap:5px }
+main small { font:600 11px system-ui; letter-spacing:3px; color:#8de6ff }
+main select, main button { font:inherit; color:inherit; border:1px solid #344964; background:#101d32; padding:7px; border-radius:8px; cursor:pointer }
+main #scene { font:bold clamp(18px,3vw,30px) system-ui; margin-left:-5px; padding:0; background:#0a1324; border:0 }
+#stats, main p { color:#a7bdd7; font:13px ui-monospace,monospace; margin:0 }
+main aside { top:24px; right:24px; padding:16px; border:1px solid #293950; border-radius:14px; background:#0b1426db; flex-direction:column; align-items:stretch }
+main label { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+main label:first-child { display:grid; grid-template-columns:auto auto }
+main input { accent-color:#88e7ff; margin:0 }
+#gravity { grid-column:1/3; width:130px }
+main section { bottom:18px; left:50%; transform:translateX(-50%); justify-content:center; flex-wrap:wrap; width:100%; gap:6px }
+main p { width:100%; text-align:center; padding-bottom:6px }
+main button { padding:10px 16px }
+main button:hover { border-color:#88e7ff }
+#play { background:#9aeaff; color:#091323; font-weight:700 }
+@media(max-width:680px),(max-height:520px){
+  main header { top:12px; left:12px }
+  main aside { top:auto; bottom:64px; left:8px; right:8px; flex-direction:row; flex-wrap:wrap; justify-content:center; padding:6px; font-size:13px }
+  main p { display:none }
+  #gravity { width:84px }
+  main button { padding:8px 10px }
+  main section { bottom:12px }
+}

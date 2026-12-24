@@ -1,0 +1,9 @@
+{
+  "title": "Physics Sandbox",
+  "name": "Physics Sandbox (Blood)",
+  "short_name": "Physics",
+  "description": "Fly through a gravitational simulation and watch its octree change.",
+  "page": "physics.html",
+  "files": ["bar.css", "bar.js", "home.js", "install.js", "outbox.js", "page.css", "theme.css"],
+  "offline": []
+}

@@ -1,0 +1,137 @@
+namespace physics
+
+@derive(Copy)
+struct Point {
+    x: f64 = 0.0
+    y: f64 = 0.0
+    z: f64 = 0.0
+}
+
+struct Cell {
+    center: Point
+    half: f64
+    mean: Point
+    count: u64
+    end: u64
+}
+
+// Each plane contributes one bit to the address of a child.
+fn octant(p: Point, center: Point) -> u64 {
+    let i: u64 = 0
+    if p.x >= center.x { i += 1 }
+    if p.y >= center.y { i += 2 }
+    if p.z >= center.z { i += 4 }
+    i
+}
+
+fn offset(i: u64, bit: u64, h: f64) -> f64 {
+    if (i / bit) % 2 == 0 { -h } else { h }
+}
+
+// Preorder layout: end points just past all descendants.
+fn grow(mut cells: Vec<Cell>, points: [Point], center: Point, half: f64, depth: u64) {
+    let here = cells.len()
+    let mean = Point {}
+    let n = points.len()
+    for p in points {
+        mean.x += p.x
+        mean.y += p.y
+        mean.z += p.z
+    }
+    mean.x /= n.to_f64()
+    mean.y /= n.to_f64()
+    mean.z /= n.to_f64()
+    cells.push(Cell { center, half, mean, count: n, end: here + 1 })
+    if n == 1 { return }
+    if depth == 24 {
+        for p in points { cells.push(Cell { center: p, half: 0.0, mean: p, count: 1, end: cells.len() + 1 }) }
+    } else {
+        let children: Vec<Vec<Point>> = []
+        for _ in 0..8 { children.push([]) }
+        for p in points { children[octant(p, center)].push(p) }
+        let h = half / 2.0
+        for i in 0..8 {
+            if children[i].is_empty() { continue }
+            let c = Point { x: center.x + offset(i, 1, h), y: center.y + offset(i, 2, h), z: center.z + offset(i, 4, h) }
+            grow(mut cells, children[i], c, h, depth + 1)
+        }
+    }
+    cells[here].end = cells.len()
+}
+
+@derive(Copy)
+enum Visit {
+    Open
+    Use { next: u64 }
+}
+
+fn visit(cell: Cell, distance_squared: f64, theta: f64) -> Visit {
+    if cell.count == 1 { return .Use { next: cell.end } }
+    let width = 2.0 * cell.half
+    if width * width < theta * theta * distance_squared {
+        return .Use { next: cell.end }
+    }
+    .Open
+}
+
+fn force(tree: Vec<Cell>, p: Point, theta: f64) -> Point {
+    let a = Point {}
+    let i: u64 = 0
+    while i < tree.len() {
+        let .Some(c) = tree.get_view(i) else { break }
+        let x = c.mean.x - p.x
+        let y = c.mean.y - p.y
+        let z = c.mean.z - p.z
+        let r2 = x*x + y*y + z*z
+        match visit(c, r2, theta) {
+            .Open => { i += 1 }
+            .Use { next } => {
+                let softened = r2 + 0.0004
+                let scale = c.count.to_f64() / (softened * std.f64.sqrt(softened))
+                a.x += x * scale
+                a.y += y * scale
+                a.z += z * scale
+                i = next
+            }
+        }
+    }
+    a
+}
+
+// Equal mass, total mass 1. Velocities are staggered half a tick behind positions.
+@export("advance")
+pub fn advance(mut bodies: [f64], mut boxes: [f64], dt: f64, gravity: f64, theta: f64) -> u32 {
+    let n = bodies.len() / 6
+    if n == 0 { return 0 }
+    let points: Vec<Point> = []
+    let half = 1.0
+    for i in 0..n {
+        let j = i * 6
+        points.push(Point { x: bodies[j], y: bodies[j+1], z: bodies[j+2] })
+        for k in 0..3 { half = std.f64.max(half, std.f64.abs(bodies[j+k])) }
+    }
+    let tree: Vec<Cell> = []
+    grow(mut tree, points, Point {}, half, 0)
+    let i: u64 = 0
+    for c in tree {
+        if c.count == 1 { continue }
+        if i >= boxes.len() / 4 { break }
+        boxes[i*4] = c.center.x
+        boxes[i*4+1] = c.center.y
+        boxes[i*4+2] = c.center.z
+        boxes[i*4+3] = c.half
+        i += 1
+    }
+    if i < boxes.len() / 4 { boxes[i*4+3] = 0.0 }
+    let kick = gravity * dt / n.to_f64()
+    for i in 0..n {
+        // At theta <= 0.5 a cell containing p can never pass the opening test.
+        let a = force(tree, points[i], std.f64.min(theta, 0.5))
+        let j = i * 6
+        bodies[j+3] += kick * a.x
+        bodies[j+4] += kick * a.y
+        bodies[j+5] += kick * a.z
+        for k in 0..3 { bodies[j+k] += dt * bodies[j+k+3] }
+    }
+    tree.len().to_u32()
+}

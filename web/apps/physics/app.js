@@ -1,0 +1,144 @@
+import { appBar } from '/bar.js'
+import { installed } from '/install.js'
+import { homeScreen } from '/home.js'
+import { kept } from '/outbox.js'
+
+const $ = id => document.getElementById(id)
+const canvas = $('space'), ctx = canvas.getContext('2d')
+const worker = new Worker('/worker.js')
+let yaw = -.46, tilt = .63, zoom = 1
+let running = !matchMedia('(prefers-reduced-motion: reduce)').matches
+let pending = false, reset = true, singles = 0, latest, spare, dirty = true
+let last = 0, credit = 0
+function play(value) {
+  running = value
+  $('play').textContent = running ? 'Pause' : 'Play'
+}
+play(running)
+function restart() {
+  reset = true
+  singles = credit = 0
+  $('count').disabled = $('scene').value === 'binary'
+}
+$('reset').onclick = $('scene').onchange = $('count').onchange = restart
+$('play').onclick = () => play(!running)
+$('step').onclick = () => { play(false); singles++ }
+$('gravity').oninput = () => { $('strength').value = Number($('gravity').value).toFixed(1) }
+$('tree').onchange = () => { dirty = true }
+$('home').onclick = () => {
+  yaw = -.46; tilt = .63
+  zoom = latest ? 1 / Math.max(.6, latest.frame[latest.count * 6 + 3]) : 1
+  dirty = true
+}
+function magnify(factor) {
+  zoom = Math.min(15, Math.max(.04, zoom * factor))
+  dirty = true
+}
+canvas.onwheel = e => { e.preventDefault(); magnify(Math.exp(-e.deltaY * .001)) }
+const touches = new Map()
+canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); touches.set(e.pointerId, e) }
+canvas.onlostpointercapture = e => touches.delete(e.pointerId)
+canvas.onpointermove = e => {
+  const prev = touches.get(e.pointerId)
+  if (!prev) return
+  const other = [...touches.values()].find(t => t !== prev)
+  if (other) {
+    const span = t => Math.max(1, Math.hypot(t.clientX - other.clientX, t.clientY - other.clientY))
+    magnify(span(e) / span(prev))
+  } else {
+    yaw += (e.clientX - prev.clientX) * .008
+    tilt += (e.clientY - prev.clientY) * .008
+  }
+  touches.set(e.pointerId, e)
+  dirty = true
+}
+new ResizeObserver(() => { dirty = true }).observe(canvas)
+
+// Additive sprites keep the densest parts of each cloud luminous.
+const stars = ['#68d9ff', '#ffa060'].map(color => {
+  const tile = document.createElement('canvas')
+  tile.width = tile.height = 48
+  const c = tile.getContext('2d'), g = c.createRadialGradient(24, 24, 0, 24, 24, 24)
+  for (const [r, ink] of [[0, 'white'], [.13, color], [.2, color+'88'], [.45, color+'28'], [1, color+'00']]) g.addColorStop(r, ink)
+  c.fillStyle = g
+  c.fillRect(0, 0, 48, 48)
+  return tile
+})
+function draw({ frame: f, count, cells }) {
+  const w = canvas.clientWidth, h = canvas.clientHeight, d = Math.min(devicePixelRatio, 2)
+  if (canvas.width !== Math.round(w*d) || canvas.height !== Math.round(h*d)) {
+    canvas.width = Math.round(w*d); canvas.height = Math.round(h*d)
+  }
+  ctx.setTransform(d, 0, 0, d, 0, 0)
+  ctx.clearRect(0, 0, w, h)
+  const a = Math.cos(yaw), b = Math.sin(yaw), c = Math.cos(tilt), s = Math.sin(tilt)
+  const scale = Math.min(w * .39, h * .42) * zoom
+  function project(x, y, z) {
+    const v = x*b + y*a, depth = 4 - (v*s + z*c) * Math.min(1, zoom)
+    const k = 4 / Math.max(.1, depth)
+    return [w/2 + (x*a-y*b)*scale*k, h*.47 - (v*c-z*s)*scale*k, depth > .1 ? k : 0]
+  }
+  if ($('tree').checked) {
+    ctx.strokeStyle = '#85cdff38'
+    ctx.lineWidth = .7
+    ctx.beginPath()
+    for (let i = count*6, end = i + Math.min(cells, 4096)*4; i < end; i += 4) {
+      const r = f[i+3]
+      if (!r) break
+      if (r * scale < 14) continue
+      const corners = []
+      for (let j = 0; j < 8; j++) {
+        const p = project(f[i]+(j&1?r:-r), f[i+1]+(j&2?r:-r), f[i+2]+(j&4?r:-r))
+        corners.push(p)
+        for (const bit of [1,2,4]) if (j & bit) {
+          const q = corners[j-bit]
+          if (p[2] && q[2]) { ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]) }
+        }
+      }
+    }
+    ctx.stroke()
+  }
+  ctx.globalCompositeOperation = 'lighter'
+  for (let i = 0; i < count; i++) {
+    const j = i*6, [x,y,k] = project(f[j], f[j+1], f[j+2])
+    const size = (count === 2 ? 96 : count > 2000 ? 10 : 14) * k
+    if (k) ctx.drawImage(stars[i%2], x-size/2, y-size/2, size, size)
+  }
+  ctx.globalCompositeOperation = 'source-over'
+}
+function fail(message) { $('stats').value = `Simulation stopped: ${message}`; pending = true; play(false) }
+worker.onerror = e => fail(e.message)
+worker.onmessage = ({ data }) => {
+  if (data.error) return fail(data.error)
+  pending = false
+  spare = latest?.frame.buffer
+  latest = data
+  dirty = true
+  $('stats').value = `${data.count} bodies · ${data.cells} cells · t ${(data.tick*.004).toFixed(3)}`
+}
+function animate(now) {
+  if (dirty && latest) { draw(latest); dirty = false }
+  if (running) credit = Math.min(3, credit + (now-last)*.06*Number($('speed').value))
+  last = now
+  if (!pending && (reset || singles || (running && credit >= 1))) {
+    const scene = $('scene').value, count = scene === 'binary' ? 2 : Number($('count').value)
+    const steps = reset ? 0 : singles ? 1 : Math.floor(credit)
+    if (steps && singles) singles--
+    else credit -= steps
+    worker.postMessage({ scene, count, reset, steps, gravity: Number($('gravity').value), buffer: spare }, spare ? [spare] : [])
+    pending = true
+    reset = false
+    spare = undefined
+  }
+  requestAnimationFrame(animate)
+}
+requestAnimationFrame(animate)
+installed(() => false)
+const saved = kept('physics')
+appBar('physics', saved, path => {
+  if (path === '/auth/logout') {
+    if (!navigator.onLine) return alert("You're offline. Connect to sign out.")
+    saved.clear()
+  }
+  location.assign(path)
+}, homeScreen('Physics', '/icon.svg'))
