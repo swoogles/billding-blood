@@ -2,7 +2,7 @@
 // opens itself again.
 // Playwright's own Chromium has no graphics chip to lose.
 if (require('fs').existsSync('/Applications/Google Chrome.app')) process.env.CHROME = '1'
-const { run, sql, check, until, tree, serverErrors } = require('./harness.cjs')
+const { run, sql, nap, check, until, tree, serverErrors } = require('./harness.cjs')
 const text = s => `Step ${s} says stir`
 run(async person => {
   sql(`INSERT INTO feasts.recipes (id,title,servings,ingredients,steps,tags,created_by,updated_by) VALUES ('soup','Plain soup',2,'[{"id":"a","name":"water"}]','${JSON.stringify([1, 2, 3].map(n => ({ id: `s${n}`, text: text(n), uses: [] })))}','{}','a@example.com','a@example.com') ON CONFLICT DO NOTHING`)
@@ -40,6 +40,26 @@ run(async person => {
     await p.keyboard.press('ArrowLeft')
     await at(2)
   }
+
+  // Nothing fails here, and the page still has to come back.
+  if (!process.env.BROWSER) {
+    const cdp = await p.context().newCDPSession(p), size = () => p.evaluate(() => [visualViewport.scale, document.getElementById('surface').clientHeight])
+    const [, before] = await size()
+    await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 })
+    await until('zoomed in', async () => (await size())[0] === 2)
+    await until('at the same size', async () => (await size())[1] === before)
+    await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 })
+    await until('and out', async () => (await size())[0] === 1)
+  }
+  const quiet = () => serverErrors().filter(l => l.includes('browser:page-blank')).length
+  check('a page that is fine is left alone', quiet() === 0, serverErrors())
+  await p.evaluate(() => { globalThis.stayed = true; const c = document.getElementById('labels'); c.getContext('2d').clearRect(0, 0, 9999, 9999) })
+  await until('an emptied page is drawn again', drawn, 4000)
+  await said('page-blank')
+  await nap(700) // until it has seen that it's well again
+  await p.evaluate(() => { document.body.style.height = '90px' })
+  await until('a squeezed one opens out', () => p.evaluate(() => document.getElementById('surface').clientHeight > 600), 4000)
+  check('without opening again', await p.evaluate(() => globalThis.stayed && document.getElementById('error').hidden))
 
   const breakIt = () => p.evaluate(() => { globalThis.stayed = true; CanvasRenderingContext2D.prototype.fillText = () => { throw Error('no ink') } })
   await breakIt()

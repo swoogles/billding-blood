@@ -107,12 +107,15 @@ run(async person => {
   await shot(p, 'feasts-cook-long')
   // Timers: the step says 8 minutes, and moving on without starting it offers it.
   const strip = page => page.locator('#timers li').evaluateAll(all => all.map(li => [li.querySelector('span').textContent, li.querySelector('time').textContent].join(' | ')))
+  // What the page plays, and whether it's really playing.
+  await p.evaluate(() => { const play = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { globalThis.bell = this; return play.call(this) } })
   check('the step has its timer ready', await p.isVisible('#actions >> text=Start 8 min'))
   await p.keyboard.press('ArrowRight')
   await until('offered on moving on', has(p, 'Start 8 min', 'Start 1 min', 'No'))
   await shot(p, 'feasts-timer-offer')
   await tap(p, 'Start 8 min')
   await until('counting down', async () => /^Step 1: Cook the onion.* \| (8:00|7:5\d)$/.test((await strip(p)).join()))
+  await until('a ding says it will be heard', () => p.evaluate(() => globalThis.bell && !bell.error && bell.duration > 0.5 && !document.querySelector('#timers p:not([hidden])')))
   check('and no longer offered', !(await tree(p)).includes('Start '), await tree(p))
   await p.click('#actions >> text=Set a timer')
   await p.click('dialog button:text-is("Another length")')
@@ -135,11 +138,21 @@ run(async person => {
 
   // As if eight minutes went by, with a reload on the way.
   await p.evaluate(() => { const k = 'feasts.kept.timers', all = JSON.parse(localStorage[k]); all[0].end = Date.now() + 1500; localStorage[k] = JSON.stringify(all) })
+  await p.addInitScript(() => { const play = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { globalThis.bell = this; return play.call(this) } })
   await p.reload()
   await until("still there after a reload", async () => (await strip(p)).length === 2)
   await until('rings when it ends', async () => (await p.textContent('#timers [role=alert]')).startsWith("Time's up: Step 1") && (await strip(p))[0].endsWith('| Done'), 4000)
   await shot(p, 'feasts-timer-done')
+  await p.click('#timers .up span')
+  await until('and is heard', () => p.evaluate(async () => {
+    if (!globalThis.bell || bell.paused || bell.muted || bell.volume < 1 || !bell.loop || !(bell.currentTime > 0)) return false
+    const heard = await new OfflineAudioContext(1, 1, 22050).decodeAudioData(await (await fetch(bell.src)).arrayBuffer())
+    return Math.max(...heard.getChannelData(0)) > 0.5
+  }))
+  const ends = await p.locator('#timers .up').evaluate(li => { const [row, stop, more] = [li, li.querySelector('.stop'), li.lastElementChild].map(e => e.getBoundingClientRect()); return { left: stop.left - row.left, right: row.right - more.right, apart: more.left - stop.right } })
+  check('Stop and +1 min are at opposite ends', ends.left < 8 && ends.right < 8 && ends.apart > 100, ends)
   await p.click('#timers .up button:text-is("+1 min")')
+  await until('quiet again', () => p.evaluate(() => bell.paused))
   await until('a minute more', async () => /\| (1:00|0:5\d)$/.test((await strip(p))[0]))
   await until('with sound, once touched', async () => !await p.isVisible('#timers p'))
   await stop(0); await stop(0); await stop(0); await stop(0)

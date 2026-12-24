@@ -2,6 +2,7 @@
 // They're kept on the device by when they end, so a reload or a trip to another page loses nothing. They can only ring while
 // the page is open, so the screen is kept on until they're done.
 import { awake } from './awake.js'
+import { bell } from './bell.js'
 
 const KEPT = 'timers', RING_FOR = 5 * 60_000, SURE = 3_000
 
@@ -10,53 +11,16 @@ const clock = ms => {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`
 }
 
-// A bell, over and over. Browsers allow sound only once someone has touched the page.
-function bell() {
-  let ctx = null, ringing = 0
-  function strike() {
-    navigator.vibrate?.([200, 100, 200])
-    if (ctx?.state !== 'running') return
-    for (const [at, pitch] of [[0, 880], [0.18, 1175], [0.36, 880], [0.54, 1175]]) {
-      const tone = ctx.createOscillator(), loud = ctx.createGain(), t = ctx.currentTime + at
-      tone.frequency.value = pitch
-      loud.gain.setValueAtTime(0.0001, t)
-      loud.gain.exponentialRampToValueAtTime(0.6, t + 0.01)
-      loud.gain.exponentialRampToValueAtTime(0.0001, t + 0.17)
-      tone.connect(loud).connect(ctx.destination)
-      tone.start(t)
-      tone.stop(t + 0.18)
-    }
-  }
-  // An iPhone set to silent still rings, as its own timers do.
-  const category = type => { if (navigator.audioSession) navigator.audioSession.type = type }
-  return {
-    allow() {
-      if (!window.AudioContext) return
-      ctx ??= new AudioContext()
-      if (ctx.state !== 'running') ctx.resume().catch(err => console.warn(JSON.stringify({ stage: 'timer-sound', detail: String(err) })))
-    },
-    canRing: () => ctx?.state === 'running',
-    ring(on) {
-      if (on === !!ringing) return
-      clearInterval(ringing)
-      ringing = 0
-      navigator.vibrate?.(0)
-      category(on ? 'playback' : 'auto')
-      if (on) { strike(); ringing = setInterval(strike, 1500) }
-    },
-    rest() { if (ctx?.state === 'running') ctx.suspend() },
-  }
-}
-
 export function timers(strip, { saved, changed }) {
-  const [list, hint, said] = strip.children, sound = bell(), rows = new Map()
+  const [list, hint, said] = strip.children, sound = bell(() => showHint()), rows = new Map()
   let all = [], ticking = 0
   try { all = JSON.parse(saved.get(KEPT) ?? '[]') } catch (err) { console.error(JSON.stringify({ stage: 'timers-kept', detail: String(err) })) }
 
   function row(timer) {
     const li = document.createElement('li')
-    li.innerHTML = '<span></span><time role="timer"></time><button type="button">+1 min</button><button type="button" class="stop">Stop</button>'
-    const [label, , more, stop] = li.children
+    li.innerHTML = '<button type="button" class="stop">Stop</button><span></span><time role="timer"></time><button type="button">+1 min</button>'
+    // At opposite ends, so that reaching for one never hits the other.
+    const [stop, label, , more] = li.children
     label.textContent = timer.label
     more.setAttribute('aria-label', `One more minute: ${timer.label}`)
     more.onclick = () => { timer.end = Math.max(timer.end, Date.now()) + 60_000; timer.told = false; keep() }
@@ -75,6 +39,7 @@ export function timers(strip, { saved, changed }) {
     return li
   }
 
+  function showHint() { hint.hidden = !all.length || sound.canRing() }
   function draw() {
     const now = Date.now()
     for (const [timer, li] of rows) if (!all.includes(timer)) { li.remove(); rows.delete(timer) }
@@ -88,7 +53,7 @@ export function timers(strip, { saved, changed }) {
       if (left <= 0 && !timer.told) { timer.told = true; said.textContent = `Time's up: ${timer.label}`; saved.set(KEPT, JSON.stringify(all)) }
     }
     sound.ring(all.some(t => t.end <= now && now - t.end < RING_FOR))
-    hint.hidden = !all.length || sound.canRing()
+    showHint()
     strip.hidden = !all.length
   }
 
@@ -102,10 +67,10 @@ export function timers(strip, { saved, changed }) {
     clearInterval(ticking)
     ticking = all.length ? setInterval(draw, 250) : 0
     awake(all.length > 0, 'timers')
-    if (!all.length) { said.textContent = ''; sound.rest() }
+    if (!all.length) { said.textContent = '' }
     draw()
   }
-  for (const e of ['pointerup', 'touchend', 'keydown']) addEventListener(e, () => { if (all.length) sound.allow() }, true)
+  for (const e of ['pointerup', 'touchend', 'keydown']) addEventListener(e, () => { if (all.length) sound.touched() }, true)
   document.addEventListener('visibilitychange', () => { if (all.length) draw() })
 
   return {
@@ -115,7 +80,7 @@ export function timers(strip, { saved, changed }) {
     add(key, label, seconds) {
       all = all.filter(t => t.key !== key)
       all.push({ key, label, end: Date.now() + seconds * 1000 })
-      sound.allow()
+      sound.ding()
       keep()
     },
     clear() { all = []; keep() },

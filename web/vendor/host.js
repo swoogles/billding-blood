@@ -1265,7 +1265,7 @@ export async function start(opts = {}) {
     teardown.announce = announcer.announce
     if (!showShapes) applyShapesVis()
     if (!showLabels) applyLabelsVis()
-    opts.onOpen?.({ app: ui.app, send }) // billding
+    opts.onOpen?.({ app: ui.app, send, frame: () => lastFrame }) // billding
     resize()
     return teardown
   } catch (err) {

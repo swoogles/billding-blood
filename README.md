@@ -102,6 +102,8 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
   `auth.<domain>/install` for all of them, the page of apps included. Chrome and Edge ask with one tap; other browsers have no way to, so it shows the steps for that browser.
 - A page that can't draw doesn't stay empty (`web/trouble.js`). If the device takes the graphics chip away, it goes on without it. After anything worse, it opens itself again once, then offers to.
   Either way the server logs `browser:graphics-lost`, `browser:page-broken` or `browser:page-unopened`, with the app, screen size and browser (`server/trouble.blood`). `e2e/trouble.cjs` breaks a page on purpose.
+- A page can also go blank with nothing failing, so every two seconds it checks that it's in view and has words on it. If not, it repairs itself and logs `browser:page-blank` with what it saw.
+  Zooming must never change the page's size: `visualViewport.height` shrinks with it, so multiply by its `scale`.
 - New releases follow the Scala apps' rule (`web/install.js`). Each is fetched behind the one in use, and taken by itself when the app is opened, or
   come back to after 30 seconds away, before it's touched. If someone is using the app it waits as "Update" in the bar. A request that fails also
   has the page look for a release, since an old page is the likely reason. Nothing reloads while it would lose something (`busy`).
@@ -254,7 +256,7 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 
 ## Recording
 
-`Page.start_timer` counts down in a strip over the bar, in any app (`kit/timers.blood`, `web/timers.js`). Timers are kept on the device and survive a reload, but only ring while the page is open.
+`Page.start_timer` counts down in a strip over the bar, in any app (`kit/timers.blood`, `web/timers.js`). Timers are kept on the device and survive a reload, but only ring while the page is open. `web/bell.js` makes the sound, and dings when one starts, which is how a browser lets it ring later.
 `cookbook/times.blood` finds the waits in a recipe's steps. Of "8 to 10 minutes" it takes the 8.
 
 `Page.open_tape` asks for the microphone, `Page.start_tape(most)` records, and `Event.Taped` says how it's going (`kit/tape.blood`,

@@ -46,6 +46,8 @@
 #undo button:last-child { padding:0; font-size:24px; color:inherit; background:transparent }
 #undo button:focus-visible { outline:3px solid var(--ink); outline-offset:2px }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper); color: var(--ink); font: 16px system-ui, sans-serif; overscroll-behavior: none }
+/* The canvas can't be zoomed, so a stray pinch or double tap beside it would leave no way back. */
+html, body, #dock, #dock *, dialog, dialog * { touch-action: pan-x pan-y }
 body { display: flex; flex-direction: column; box-sizing:border-box; padding-top:env(safe-area-inset-top) }
 [hidden] { display: none !important }
 #stage { position:relative; flex:1; min-height:0; overflow:hidden }
@@ -105,8 +107,8 @@ dialog h2 { margin: 0 0 6px; font-size: 20px }
 
 /* Timers, above the bottom bar: side by side where there's room. */
 #timers { max-height:40dvh; overflow-y:auto; padding:6px 8px; background:var(--tint); border-bottom:1px solid var(--edge) }
-#timers ul { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr)); gap:6px; margin:0; padding:0; list-style:none }
-#timers li { display:flex; align-items:center; gap:8px; min-width:0; padding:4px 4px 4px 12px; border-radius:12px; background:var(--card); color:var(--ink) }
+#timers ul { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr)); gap:6px 28px; margin:0; padding:0; list-style:none }
+#timers li { display:flex; align-items:center; gap:8px; min-width:0; padding:4px; border-radius:12px; background:var(--card); color:var(--ink) }
 #timers span { flex:1; min-width:0; font-size:14px; line-height:1.25; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere }
 #timers time { font-size:24px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap }
 #timers button { flex:none; min-width:60px; min-height:44px; padding:0 10px; font:600 15px system-ui; border:1px solid var(--edge); border-radius:10px; background:var(--card); color:inherit; cursor:pointer }

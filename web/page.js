@@ -21,7 +21,7 @@ import { snapshot } from './files.js'
 import { tapes } from './tape.js'
 import { timers } from './timers.js'
 import { scrolling } from './touch.js'
-import { broken, lost, plain, unopened } from './trouble.js'
+import { broken, lost, plain, unopened, watchOver } from './trouble.js'
 
 // Numbered as in kit/page.blood.
 const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16, now: 17, sound: 20, tape: 21, count: 22, frame: 23, dialed: 24, timed: 25 }
@@ -456,7 +456,7 @@ addEventListener('keydown', e => {
     if (!e.repeat) restore.click()
     return
   }
-  if (form.isOpen() || e.target === box || e.target.closest?.('dialog,#native,#account') || e.metaKey || e.ctrlKey || e.altKey) return
+  if (form.isOpen() || e.target === box || e.target.closest?.('dialog[open],#native,#account') || e.metaKey || e.ctrlKey || e.altKey) return
   if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Escape'].includes(e.key)) {
     if (e.key !== 'Escape') { e.preventDefault(); e.stopPropagation() }
     tell(EVENT.key, e.key)
@@ -465,8 +465,11 @@ addEventListener('keydown', e => {
 
 scrolling(document.getElementById('surface'), { scrolled: down => { dock.scroll(down); tell(EVENT.scroll, String(down)) }, cancel: () => send(EV.blur), swiped: way => tell(EVENT.key, way) })
 
-// Keeps the box above a phone's keyboard.
-visualViewport?.addEventListener('resize', () => { document.body.style.height = `${visualViewport.height}px`; scrollTo(0, 0) })
+// Keeps the box above a phone's keyboard. Zooming in makes the view smaller too, and must not: the page would be squeezed out of sight.
+const fit = () => { document.body.style.height = `${Math.round(visualViewport.height * visualViewport.scale)}px`; scrollTo(0, 0) }
+visualViewport?.addEventListener('resize', fit)
+// Safari's own pinch, which it doesn't always leave to touch-action.
+document.addEventListener('gesturestart', e => e.preventDefault())
 
 const id = () => crypto.randomUUID?.() ?? '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16))
 
@@ -500,7 +503,8 @@ export function begin(settings) {
   const left = sessionStorage.getItem(LEFT)
   if (left && !location.search && bridge.fromAnotherApp()) history.replaceState(null, '', left)
   keepPlace()
-  const stopped = err => { broken(err, () => tape.busy() || holding()); return true }
+  const mayLose = () => tape.busy() || holding()
+  const stopped = err => { broken(err, mayLose); return true }
   start({
     captureScroll: true,
     plain: plain(),
@@ -508,6 +512,7 @@ export function begin(settings) {
     onFail: stopped,
     onOpen(surface) {
       ({ app, send } = surface)
+      watchOver({ frame: surface.frame, mayLose, repair() { document.body.style.height = ''; send() } })
       // A start for ids made on this page, that no other page has.
       app.event(EVENT.app, JSON.stringify({ app: own.app, theme: own.theme || '', zone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? '', seed: id(), waiting: changes.count() }))
       if (layout) app.event(18, layout)
