@@ -13,6 +13,15 @@ function startGraphics() {
   catch (error) { console.warn('Using canvas stars', error); renderStars = null }
 }
 startGraphics()
+// Very large scenes are deliberately opt-in: a million bodies can exceed
+// a gigabyte including Wasm, GPU buffers and browser presentation memory.
+if (new URLSearchParams(location.search).get('lab') === '1') {
+  $('lab').hidden = false
+  if (navigator.gpu && renderStars) {
+    $('lab').textContent = 'Desktop lab · Above 100k requires WebGPU. Allow 1 GB+ for 1M. Merging and tree overlay disabled above 100k.'
+    for (const n of [250000,500000,1000000]) $('count').add(new Option(n.toLocaleString('en-US'),String(n)))
+  } else $('lab').textContent = 'Desktop lab needs WebGPU and WebGL2. Standard scenes are available.'
+}
 gpu.onwebglcontextlost = e => { e.preventDefault(); renderStars = null; dirty = true }
 gpu.onwebglcontextrestored = () => { startGraphics(); dirty = true }
 const worker = new Worker('/worker.js')
@@ -23,6 +32,7 @@ let last = 0, credit = 0
 let refresh = false, elapsed = 0, ticks = 0, compute = 0, measuredAt = 0
 let tracked = -1, trackedId = 0, tap, pick, displayed, prior, current
 let aligned, previousSlot = new Uint32Array(101001)
+let large = false, preferences
 let aiming = false, drag, launches = [], origin = [0,0,0]
 function arm(value) {
   aiming = value
@@ -139,6 +149,24 @@ function restart() {
   $('rate').textContent = ''
   singles = credit = 0
   $('count').disabled = ['binary','empty'].includes($('scene').value)
+  const requested = $('count').disabled ? 0 : Number($('count').value)
+  const nextLarge = requested > 100000
+  if (nextLarge && !large) {
+    preferences = { solver:$('solver').value, tree:$('tree').checked, merge:$('merge').checked }
+    $('solver').value = 'gpu'
+    $('tree').checked = $('merge').checked = false
+  } else if (!nextLarge && large) {
+    $('solver').value = preferences.solver
+    $('tree').checked = preferences.tree
+    $('merge').checked = preferences.merge
+  }
+  large = nextLarge
+  $('tree').disabled = $('merge').disabled = large
+  $('solver').disabled = large || $('merge').checked
+  if (previousSlot.length !== Math.max(101001,requested+1001)) {
+    previousSlot = new Uint32Array(Math.max(101001,requested+1001))
+    spare = null
+  }
 }
 $('reset').onclick = $('scene').onchange = $('count').onchange = restart
 $('play').onclick = () => play(!running)
@@ -227,7 +255,7 @@ function draw(snapshot, alpha) {
   // picking against the same interpolation as the GPU, even when paused.
   if (snapshot !== displayed) {
     const n = count*8
-    if (!current || current.length < n) {
+    if (!current || current.length < n || (snapshot.tick === 0 && current.length > Math.max(808000, n))) {
       current = new Float32Array(n)
       prior = new Float32Array(n)
     }
@@ -327,7 +355,7 @@ function draw(snapshot, alpha) {
     }
     ctx.stroke()
   }
-  const diameter = snapshot.unit >= .5 ? 52 : Math.max(2.5, Math.min(14, 630*Math.sqrt(snapshot.unit)))
+  const diameter = snapshot.unit >= .5 ? 52 : Math.max(snapshot.unit < 1e-5 ? 1.3 : 2.5, Math.min(14, 630*Math.sqrt(snapshot.unit)))
   if (renderStars) return renderStars(snapshot, [a,b,c,s], scale, zoom, diameter*d, alpha, center, remapped ? prior : null)
   ctx.globalCompositeOperation = 'lighter'
   for (let i = 0; i < count; i++) {
@@ -340,13 +368,22 @@ function draw(snapshot, alpha) {
 function fail(message) { $('stats').value = `Simulation stopped: ${message}`; pending = true; play(false) }
 worker.onerror = e => fail(e.message)
 worker.onmessage = ({ data }) => {
+  if (data.reduce) {
+    pending = false
+    play(false)
+    $('count').value = '25000'
+    restart()
+    $('solver').value = 'cpu'
+    $('lab').textContent = 'GPU could not run that scene. Returned to 25k on the CPU, paused.'
+    return
+  }
   if (data.error) return fail(data.error)
   pending = false
   const now = performance.now()
   blendTime = running && data.steps && latest?.count >= data.count && latest.tick < data.tick
     ? Math.min(450, now - arrived) : 0
   arrived = now
-  spare = latest?.frame.buffer
+  spare = latest?.frame.byteLength > Math.max(101000, data.count+1000)*48 ? null : latest?.frame.buffer
   latest = data
   // A recycled buffer can still contain old IDs beyond the live prefix.
   if (trackedId && (tracked >= data.count || data.frame[tracked*8+7] !== trackedId)) {
@@ -359,13 +396,16 @@ worker.onmessage = ({ data }) => {
   $('launch').disabled = data.full
   $('solver').querySelector('[value=gpu]').disabled = data.unavailable
   if (data.unavailable && $('solver').value === 'gpu') $('solver').value = 'cpu'
-  $('solver').disabled = $('merge').checked
+  $('solver').disabled = large || $('merge').checked
   $('launch').textContent = data.full ? 'At capacity' : '+ Launch'
   dirty = true
   if (data.steps) {
     elapsed = data.ms / data.steps
     ticks += data.steps
     compute += data.ms
+  } else if (!data.tick) {
+    frames = ticks = compute = measuredAt = 0
+    $('rate').textContent = ''
   }
   const metric = data.merges ? `${data.merges} merged` : `${data.cells} cells`
   $('stats').value = `${data.count} ${data.count === 1 ? 'body' : 'bodies'} · ${metric} · t ${(data.tick*.004).toFixed(3)}`
@@ -379,6 +419,7 @@ function dispatch() {
     const steps = reset || edit || refresh || launches.length ? 0 : singles ? 1 : Math.min(elapsed > 12 ? 1 : 3, Math.floor(credit))
     if (steps && singles) singles--
     else credit -= steps
+    if (reset && spare?.byteLength > (count+1000)*48) spare = null
     worker.postMessage({ scene, count, reset, steps, gravity: Number($('gravity').value),
       followed: trackedId, merging: $('merge').checked, solver:$('solver').value, launch: launches.shift(), edit,
       theta: Number($('theta').value), showTree: $('tree').checked, buffer: spare }, spare ? [spare] : [])

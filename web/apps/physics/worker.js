@@ -1,8 +1,16 @@
-const capacity = 101000
-const engine = WebAssembly.instantiateStreaming(fetch('/physics.wasm')).then(({ instance }) => {
-  const e = instance.exports
-  return { e, p: e.blood_alloc(capacity * 64, 16), q: e.blood_alloc(capacity * 32, 16) }
-})
+const compiled = WebAssembly.compileStreaming(fetch('/physics.wasm'))
+let engine, capacity
+async function allocate(size) {
+  if (engine && capacity === size) return
+  gpu?.dispose()
+  gpu = null
+  engine = null
+  const e = (await WebAssembly.instantiate(await compiled)).exports
+  const p = e.blood_alloc(size * 64, 16), q = e.blood_alloc(size * 32, 16)
+  if (!p || !q) throw Error('Insufficient simulation memory')
+  capacity = size
+  engine = { e, p, q }
+}
 
 // Dimensionless preview presets. Every restart uses the same initial conditions.
 function seed(data, scene) {
@@ -31,16 +39,17 @@ let gpu, unavailable = !navigator.gpu
 const profile = new Map()
 onmessage = async ({ data }) => {
   try {
-    const { e, p, q } = await engine
     const { scene, steps, gravity, reset, buffer, theta, showTree, launch, merging } = data
     if (reset) {
       count = scene === 'empty' ? 0 : data.count
-      if (!Number.isInteger(count) || count < 0 || count > capacity) throw Error('Invalid body count')
+      if (!Number.isInteger(count) || count < 0 || count > 1000000) throw Error('Invalid body count')
+      await allocate(Math.max(101000,count+1000))
       tick = merges = 0
       serial = count
       unit = 1/Math.max(1, count)
-      seed(new Float64Array(e.memory.buffer, p, count*8), scene)
     }
+    const { e, p, q } = engine
+    if (reset) seed(new Float64Array(e.memory.buffer, p, count*8), scene)
     if (data.edit) {
       const bodies = new Float64Array(e.memory.buffer, p, count*8)
       const { id, remove, changes } = data.edit
@@ -68,11 +77,12 @@ onmessage = async ({ data }) => {
     const key = `${scene}:${data.count}:${theta}:${!!showTree}`
     if (!profile.has(key)) profile.set(key, { cpu:[], gpu:[] })
     const times = profile.get(key)
-    const auto = data.solver === 'auto' && count >= 10000
+    const large = capacity > 101000
+    const auto = !large && data.solver === 'auto' && count >= 10000
     const eligible = steps && !merging && !unavailable && count > 0 && (auto || data.solver === 'gpu')
     if (eligible && !gpu) {
       try {
-        importScripts('/gravity.js')
+        if (typeof createGravity === 'undefined') importScripts('/gravity.js')
         gpu = await createGravity(e,capacity)
       } catch (error) {
         unavailable = true
@@ -87,6 +97,7 @@ onmessage = async ({ data }) => {
         try { solved = await gpu(p,count,q,boxLength,theta,gravity) }
         catch (error) {
           unavailable = true
+          gpu.dispose()
           gpu = null
           console.warn('Using Blood gravity:', error.message)
         }
@@ -102,6 +113,10 @@ onmessage = async ({ data }) => {
           backend = 'WebGPU'
           continue
         }
+      }
+      if (large && steps) {
+        postMessage({ reduce:true })
+        return
       }
       const result = e.advance(p, count*8, q, boxLength, steps ? .004 : 0, gravity, theta, contact, data.followed ?? 0)
       if (sample && times.cpu.length < 4) times.cpu.push(performance.now()-begin)
@@ -119,5 +134,10 @@ onmessage = async ({ data }) => {
     frame.set(new Float64Array(e.memory.buffer, p, n))
     frame.set(new Float64Array(e.memory.buffer, q, boxLength), n)
     postMessage({ frame, cells, tick, count, boxLength, steps, ms, unit, merges, backend, unavailable, full: count >= capacity }, [frame.buffer])
-  } catch (error) { postMessage({ error: error.message }) }
+  } catch (error) {
+    if (capacity > 101000 || data.count > 100000) {
+      console.warn('Leaving desktop lab:', error.message)
+      postMessage({ reduce:true })
+    } else postMessage({ error: error.message })
+  }
 }

@@ -57,7 +57,7 @@ async function createGravity(e, capacity) {
   const packed = e.blood_alloc(maxCells*32,16), targets = e.blood_alloc(capacity*16,16)
   if (!packed || !targets) throw Error('Cannot allocate GPU staging memory')
   const settings = new Uint32Array(4)
-  return async (p, count, q, boxLength, theta, gravity) => {
+  const solve = async (p, count, q, boxLength, theta, gravity) => {
     if (failed) throw failed
     const cells = e.pack_tree(p,count*8,q,boxLength,packed,maxCells*8,targets,count*4)
     if (!cells) return 0 // Unusually deep tree: solve this tick on the CPU.
@@ -88,4 +88,6 @@ async function createGravity(e, capacity) {
     e.integrate(p,count*8,targets,count*4,.004,gravity)
     return cells
   }
+  solve.dispose = () => device.destroy()
+  return solve
 }
