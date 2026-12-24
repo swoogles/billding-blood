@@ -2,5 +2,5 @@
 Package {
     name: "highway"
     deps: [Dep { name: "traffic" }]
-    ffi: Ffi { symbols: ["fill", "drive", "show", "block", "unblock"] }
+    ffi: Ffi { symbols: ["fill", "drive", "show", "block", "unblock", "bound"] }
 }

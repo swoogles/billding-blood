@@ -1,8 +1,9 @@
 // Runs the traffic (highway/highway.blood) off the page's own thread, a step at a time as the page asks.
 const compiled = WebAssembly.compileStreaming(fetch('/highway.wasm'))
 const SPARE = 64, FOREVER = 1e9
-const COLUMNS = 9, HOLD = 4, RINGS = 16, WAYS = 4, RAMPS = 5, NEARS = 5, SHARE = 4 // as in highway.blood and ramps.blood
-const USUAL = .07, FLOODED = .95 // of drivers who take a ramp when they come to it
+const COLUMNS = 11, HOLD = 4, TRIP = 10, RINGS = 16, WAYS = 4, RAMPS = 6, NEARS = 5, SHARE = 4, SENT = 5 // as in highway.blood and ramps.blood
+// The chance that a driver going past a ramp means to take it, and the share sent down a flooded one whatever they meant to do.
+const USUAL = .07, FLOODED = .95
 let own, count, room, lanes, segment, tick
 
 async function start(data) {
@@ -28,10 +29,19 @@ async function start(data) {
   while (tick < 400 && performance.now() - began < 500) step(data)
 }
 
-// Sends nearly everyone down one ramp, or lets them all choose again.
+// Sends nearly everyone down one ramp, or lets them all go where they meant to.
 function flood(ramp) {
   const shares = new Float64Array(own.e.memory.buffer, own.ramps, own.exits * RAMPS)
-  for (let i = 0; i < own.exits; i++) shares[i * RAMPS + SHARE] = i === ramp ? FLOODED : USUAL
+  for (let i = 0; i < own.exits; i++) { shares[i * RAMPS + SHARE] = USUAL; shares[i * RAMPS + SENT] = i === ramp ? FLOODED : 0 }
+}
+
+// Where someone riding along is going: the ramp they're on, or the one they'll take and how far it is to it.
+function bound(car) {
+  const { e } = own, lane = new Uint32Array(e.memory.buffer, own.links, room * 4)[car * 4]
+  if (car >= count || lane === 0xffffffff) return null
+  if (lane >= RINGS) return { on: lane - RINGS }
+  const exit = e.bound(own.cars, room * COLUMNS, own.links, room * 4, own.ways, lanes * WAYS, own.ramps, own.exits * RAMPS, car)
+  return exit < 0 ? {} : { exit, far: new Float64Array(e.memory.buffer, own.cars, room * COLUMNS)[car * COLUMNS + TRIP] }
 }
 
 function step({ limit, eager, wet }) {
@@ -77,6 +87,6 @@ onmessage = async ({ data }) => {
     frame.set(new Float32Array(e.memory.buffer, own.out, here * 8))
     who.set(new Uint32Array(e.memory.buffer, own.who, here))
     const [mean, standing] = new Float64Array(e.memory.buffer, own.news, 2)
-    postMessage({ round: data.round, moved: data.steps > 0, frame, who, near, here, count, mean, standing, tick, done, ms: performance.now() - began }, [frame.buffer, who.buffer])
+    postMessage({ round: data.round, moved: data.steps > 0, frame, who, near, here, count, mean, standing, tick, done, bound: data.ride == null ? null : bound(data.ride), ms: performance.now() - began }, [frame.buffer, who.buffer])
   } catch (error) { own = null; postMessage({ round: data.round, error: String(error.message ?? error) }) }
 }

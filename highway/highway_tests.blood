@@ -5,7 +5,7 @@ struct Made { cars: Vec<f64>, links: Vec<u32>, lanes: Vec<u32>, news: Vec<f64>, 
 /// One road, or two with a ramp each way between them.
 fn made(count: u32, around: f64, roads: u64 = 1, share: f64 = 0.0) -> Made {
     let rings = roads * 8
-    let ramps: Vec<f64> = if roads == 1 { [] } else { [0.0, 500.0, 8.0, 900.0, share, 8.0, 1500.0, 0.0, 1200.0, share] }
+    let ramps: Vec<f64> = if roads == 1 { [] } else { [0.0, 500.0, 8.0, 900.0, share, 0.0, 8.0, 1500.0, 0.0, 1200.0, share, 0.0] }
     let n = rings + ramps.len() / RAMPS
     let ways: Vec<f64> = []
     for lane in 0..n {
@@ -29,6 +29,22 @@ fn Made.run(mut m: Made, steps: u32) {
 }
 
 fn Made.on(m: Made, lane: u64) -> u32 { m.lanes[m.lanes.len() / 2 + lane] }
+
+/// Runs `steps`, and says how many came into `lane` and the most that were in it at once.
+fn Made.onto(mut m: Made, lane: u32, steps: u32) -> (u64, u32) {
+    let was = [m.links[i * LINKS + LANE] for i in 0..m.links.len() / LINKS]
+    let (came, most) = (0u64, 0u32)
+    for _ in 0..steps {
+        m.run(1)
+        for i in 0..was.len() {
+            let now = m.links[i * LINKS + LANE]
+            if now == lane && was[i] != lane { came += 1 }
+            was[i] = now
+        }
+        most = std.num.max(most, m.on(lane.to_u64()))
+    }
+    (came, most)
+}
 
 /// Going round each lane from car to car is once round the road, meets everyone, and nobody overlaps.
 fn Made.sound(m: Made) -> bool {
@@ -159,14 +175,46 @@ test "with no reason to, nobody takes a ramp" {
     assert m.on(16) == 0 && m.on(17) == 0
 }
 
-test "a flooded ramp fills up, and empties again" {
+test "drivers know where they're going: everyone on a ramp meant to take it, and those who mean to get there" {
+    let m = made(700, 3000.0, 2, 0.25)
+    let meant: Set<u32> = Set.new()
+    let took: Set<u32> = Set.new()
+    for _ in 0..1500 {
+        m.run(1)
+        for i in 0..700 {
+            let (car, lane) = (i.to_u32(), m.links[i * LINKS + LANE])
+            if lane >= 16 {
+                assert m.cars[cell(car, EXIT)] == (lane - 16).to_f64()
+                took.insert(car)
+            } else if m.cars[cell(car, EXIT)] != UNPLANNED && m.cars[cell(car, TRIP)] < 100.0 { meant.insert(car) }
+        }
+    }
+    // Nearly everyone who was close to their exit got onto it.
+    let missed = [car for car in meant.items_view() if !took.contains(car)]
+    assert took.len() > 60 && missed.len() * 10 < meant.len() && m.sound()
+}
+
+test "each exit is taken about as often as its share says, whichever is nearest" {
+    let m = made(700, 3000.0, 2, 0.25)
+    let (first, either) = (0u64, 0u64)
+    for i in 0..700 {
+        let car = i.to_u32()
+        if m.links[i * LINKS + LANE] / 4 != 0 { continue }
+        either += 1
+        if plan(mut m.cars, m.links, m.ways, m.ramps, car) == 0.0 && m.cars[cell(car, TRIP)] < 3000.0 { first += 1 }
+    }
+    // One exit off this side, so a quarter take it the first time they get there.
+    assert either > 100 && first.to_f64() > 0.17 * either.to_f64() && first.to_f64() < 0.33 * either.to_f64()
+}
+
+test "a flooded ramp takes nearly everyone who comes to it, fills up, and empties again" {
     let m = made(700, 3000.0, 2, 0.05)
     m.run(400)
-    let before = m.on(16)
-    m.ramps[SHARE] = 0.95
-    m.run(900)
-    assert m.on(16) > before + 8 && m.sound()
-    m.ramps[SHARE] = 0.0
+    let (usual, before) = m.onto(16, 900)
+    m.ramps[SENT] = 0.95
+    let (sent, most) = m.onto(16, 900)
+    assert sent > 4 * usual && most > before + 8 && m.sound()
+    m.ramps[SENT] = 0.0
     m.run(3000)
     assert m.on(16) < 4 && m.sound()
 }

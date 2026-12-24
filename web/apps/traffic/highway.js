@@ -26,7 +26,7 @@ document.body.classList.add('highway')
 document.getElementById('stage').hidden = true
 document.getElementById('dock').insertAdjacentHTML('beforebegin', `<main id="highway">
   <canvas tabindex="0" aria-label="A highway at dusk, in 3D. Drag to move, pinch or scroll to zoom, twist to turn, and drag two fingers up or down to tilt. Arrow keys move and plus and minus zoom."></canvas>
-  <header><h1>Embouteillage</h1><output id="flow" aria-live="off">Getting everyone on the road…</output><button id="speed-note" title="Copy a report of how this is running"></button></header>
+  <header><h1>Embouteillage</h1><output id="flow" aria-live="off">Getting everyone on the road…</output><output id="bound" aria-live="off"></output><button id="speed-note" title="Copy a report of how this is running"></button></header>
   <button id="more" aria-controls="dials-panel" aria-expanded="false">Settings</button>
   <div id="weather"><button id="rain" aria-pressed="false">Rain</button><button id="sound" aria-pressed="false">Sound</button></div>
   <aside id="dials-panel" aria-label="Settings" hidden>
@@ -86,7 +86,7 @@ function ask(steps) {
   asked = true
   const old = spare.pop()
   waiting = acts.map(a => a.then)
-  worker.postMessage({ round, steps, close: near(), acts: acts.map(({ then, ...a }) => a), ...old, ...orders() }, old ? [old.frame.buffer, old.who.buffer] : [])
+  worker.postMessage({ round, steps, ride, close: near(), acts: acts.map(({ then, ...a }) => a), ...old, ...orders() }, old ? [old.frame.buffer, old.who.buffer] : [])
   acts = []
 }
 worker.onmessage = ({ data }) => {
@@ -119,6 +119,16 @@ function say() {
   said = performance.now()
   $('flow').textContent = `${frame.count.toLocaleString('en-US')} cars · ${Math.round(frame.mean * 3.6)} km/h · ${frame.standing.toLocaleString('en-US')} standing still`
   $('speed-note').textContent = `${Math.round(fps())} fps · ${middle(steps).toFixed(1)} ms a step`
+  $('bound').textContent = ride === null ? '' : going(frame.bound)
+}
+// Where whoever we're riding with is going.
+function going(bound) {
+  if (!bound) return ''
+  const ramp = road.roads[2 + (bound.on ?? bound.exit)], to = ramp && (ramp.to < LANES ? 'the highway' : 'the ring road')
+  if (bound.on !== undefined) return `On the ramp to ${to}`
+  if (!ramp) return 'Nowhere to turn off'
+  const far = bound.far < 950 ? `${Math.max(50, Math.round(bound.far / 50) * 50)} m` : `${(bound.far / 1000).toFixed(bound.far < 9950 ? 1 : 0)} km`
+  return `To ${to} at interchange ${ramp.junction + 1} · ${far}`
 }
 
 // ---- Looking ----

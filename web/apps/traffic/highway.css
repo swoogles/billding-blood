@@ -6,6 +6,8 @@ body.highway { --card:#17131f; --paper:#241d30; --ink:#fdf1e4; --soft:#cdbfd0; -
 #highway header { position:absolute; top:max(10px,env(safe-area-inset-top)); left:14px; max-width:calc(100% - 130px); pointer-events:none; text-shadow:0 1px 6px #000a }
 #highway h1 { margin:0; font:800 clamp(20px,5.4vw,28px)/1.15 system-ui,sans-serif; letter-spacing:-.02em }
 #flow { display:block; font-size:14px; font-variant-numeric:tabular-nums; margin-top:2px }
+#bound { display:block; font-size:13px; color:#ffd9ab; margin-top:2px }
+#bound:empty { display:none }
 #highway button, #highway select { font:600 14px system-ui,sans-serif; color:inherit; background:#17131fd9; border:1px solid #ffffff2b; border-radius:12px; min-height:44px; padding:0 12px; cursor:pointer }
 #highway button:focus-visible, #highway select:focus-visible, #highway a:focus-visible { outline:2px solid #ffb45e; outline-offset:1px }
 #highway #speed-note { pointer-events:auto; background:none; border:0; padding:0 8px 0 0; min-height:32px; font:12px ui-monospace,monospace; color:#ffd9ab; text-shadow:inherit }

@@ -65,7 +65,7 @@ export function highway(total) {
     if (!centers.length) first = i
     last = i
     centers.push(crossings[i])
-    ramps.push(...made)
+    ramps.push(...made.map(r => ({ ...r, junction: centers.length - 1 })))
   }
   // Below about 10,000 cars the loop is round lobes with no straight arms, so no whole cloverleaf fits. Each crossing gets what does.
   const used = []
@@ -77,7 +77,7 @@ export function highway(total) {
     // Looking at its ramps, which may be some way from where the roads cross.
     const free = made.flatMap(r => r.free)
     centers.push([0, 1].map(k => free.reduce((sum, p) => sum + p[k], 0) / free.length))
-    ramps.push(...made)
+    ramps.push(...made.map(r => ({ ...r, junction: centers.length - 1 })))
   }
   // Nothing on the lower road may stick up through a bridge.
   const under = new Set(), cell = (x, y) => Math.floor(x / 40) * 100003 + Math.floor(y / 40)
@@ -102,9 +102,9 @@ export function highway(total) {
     delete r.depth
   }
   // What highway/highway.blood wants to know: for each lane how long it is, how far round, how fast it may be taken and where its road
-  // starts, and for each ramp where it leaves and joins.
+  // starts, and for each ramp where it leaves and joins, and two shares drive.js sets.
   const lanes = roads.flatMap(r => Array(r.ramp ? 1 : LANES).fill([r.n * segment, r.n * segment + (r.ramp ? 2000 : 0), r.fast ?? 100, r.first]))
-  return { n: next, segment, points, reach, roads, centers, crossings, around: roads.slice(0, 2).reduce((sum, r) => sum + r.n, 0) * segment, ways: new Float64Array(lanes.flat()), ramps: new Float64Array(ramps.flatMap(r => [r.from, r.leave, r.to, r.join, 0])) }
+  return { n: next, segment, points, reach, roads, centers, crossings, around: roads.slice(0, 2).reduce((sum, r) => sum + r.n, 0) * segment, ways: new Float64Array(lanes.flat()), ramps: new Float64Array(ramps.flatMap(r => [r.from, r.leave, r.to, r.join, 0, 0])) }
 }
 
 // ---- Interchanges ----

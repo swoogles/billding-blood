@@ -56,6 +56,7 @@ run(async person => {
 
   await tool('ride')
   await touch('riding along', () => p.isVisible('#riding'))
+  await until('and knowing where they are going', async () => /^(To the (highway|ring road) at interchange \d+ · [\d.]+ k?m|On the ramp to)/.test(await p.textContent('#bound')))
   await p.click('#seat')
   check('in the seat', await p.textContent('#seat') === 'From behind')
   await nap(600)

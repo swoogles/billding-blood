@@ -4,8 +4,9 @@ namespace highway
 
 /// What the numbers for each vehicle are. `S` is how far along its lane its front is, and `LATERAL` how many lanes it still is from
 /// the middle of its own. `HOLD` is the seconds it will go on braking for, `FAR` how far it went in the last step, and `YIELD` who it's
-/// letting in from the next lane, if anyone (`letting`).
-const COLUMNS: u64 = 9
+/// letting in from the next lane, if anyone (`letting`). `EXIT` is the ramp it's going to take and `TRIP` how far it still has to go to
+/// the start of it (`plan`).
+const COLUMNS: u64 = 11
 const S: u64 = 0
 const SPEED: u64 = 1
 const PULL: u64 = 2
@@ -16,6 +17,10 @@ const COOLDOWN: u64 = 5
 const KEEN: u64 = 6
 const FAR: u64 = 7
 const YIELD: u64 = 8
+const EXIT: u64 = 9
+const TRIP: u64 = 10
+/// The `EXIT` of someone who hasn't thought yet about where they're going, or has nowhere to go.
+const UNPLANNED: f64 = -1.0
 /// The graphics chip gets 8 numbers for each (`show`).
 const SHOWN: u64 = 8
 
@@ -185,7 +190,7 @@ fn fill(mut cars: [f64], mut links: [u32], mut lanes: [u32], ways: [f64], rings:
             // Trucks keep out of the fastest lane.
             let kind = if luck < 0.12 && !is_fastest(lane.to_u64()) { TRUCK } else if luck > 0.86 { VAN } else { CAR }
             let keen = if kind == TRUCK { 0.78 + 0.06 * chance(id * 3 + 1) } else { 0.88 + 0.24 * chance(id * 3 + 1) }
-            let numbers: [f64; 9] = [space * (i.to_f64() + 0.25 * chance(id * 3 + 2)), 0.0, 0.0, 0.0, 0.0, COOLING * chance(id), keen, 0.0, 0.0]
+            let numbers: [f64; 11] = [space * (i.to_f64() + 0.25 * chance(id * 3 + 2)), 0.0, 0.0, 0.0, 0.0, COOLING * chance(id), keen, 0.0, 0.0, UNPLANNED, 0.0]
             for c in 0..COLUMNS { cars[cell(car, c)] = numbers[c] }
             // As fast as the room ahead allows, so nobody starts by braking.
             let room = std.f64.max(0.0, space * 0.75 - 9.0)
@@ -293,8 +298,10 @@ fn drive(mut cars: [f64], mut links: [u32], mut lanes: [u32], ways: [f64], ramps
     }
     for ramp in 0..ramps.len() / RAMPS { mind(mut cars, mut links, lanes, ways, ramps, mut near, ramp, rule, tick) }
     let (sum, standing, moving) = (0.0f64, 0.0f64, 0.0f64)
+    let roads = (lanes.len() / 2 - ramps.len() / RAMPS).to_u32()
     for car in 0..all {
-        if links[link(car, LANE)] == NOBODY || links[link(car, KIND)] == BARRIER { continue }
+        let lane = links[link(car, LANE)]
+        if lane == NOBODY || links[link(car, KIND)] == BARRIER { continue }
         let (speed, wish) = traffic.moved(cars[cell(car, SPEED)], cars[cell(car, PULL)], dt)
         let room = cars[cell(car, FAR)]
         let far = std.f64.min(wish, room)
@@ -304,6 +311,11 @@ fn drive(mut cars: [f64], mut links: [u32], mut lanes: [u32], ways: [f64], ramps
         cars[cell(car, S)] = if s >= around { s - around } else { s }
         cars[cell(car, SPEED)] = now
         cars[cell(car, FAR)] = far
+        if lane < roads && cars[cell(car, EXIT)] != UNPLANNED {
+            cars[cell(car, TRIP)] -= far
+            // Someone who couldn't get over in time, or onto a full ramp, thinks again.
+            if cars[cell(car, TRIP)] < 0.0 - MISSED { cars[cell(car, EXIT)] = UNPLANNED }
+        }
         cars[cell(car, HOLD)] = std.f64.max(0.0, cars[cell(car, HOLD)] - dt)
         cars[cell(car, COOLDOWN)] = std.f64.max(0.0, cars[cell(car, COOLDOWN)] - dt)
         let asked = cars[cell(car, YIELD)].to_u64()
@@ -386,7 +398,7 @@ fn block(mut cars: [f64], mut links: [u32], mut lanes: [u32], ways: [f64], car: 
         long = std.f64.min(most, room - 4.0)
         front = std.f64.rem_euclid(back + std.f64.clamp(onward(back, s, around), long + 2.0, room - 2.0), around)
     }
-    let numbers: [f64; 9] = [front, 0.0, 0.0, 0.0, 0.0, 0.0, long, 0.0, 0.0]
+    let numbers: [f64; 11] = [front, 0.0, 0.0, 0.0, 0.0, 0.0, long, 0.0, 0.0, UNPLANNED, 0.0]
     for c in 0..COLUMNS { cars[cell(car, c)] = numbers[c] }
     links[link(car, KIND)] = BARRIER
     join(mut links, mut lanes, car, lane.to_u64(), follower)
