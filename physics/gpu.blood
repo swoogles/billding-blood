@@ -4,13 +4,13 @@ namespace physics
 // self-interaction with two integer compares, and adds up a nearby leaf body by body.
 // `slots` keeps where each one came from.
 @export("pack_tree")
-pub fn pack_tree(bodies: [f64], mut boxes: [f64], mut nodes: [f32], mut targets: [f32], mut slots: [u32], leaf: u32) -> u32 {
+pub fn pack_tree(bodies: [f64], mut boxes: [f64], mut nodes: [f32], mut targets: [f32], mut slots: [u32], leaf: u32, mut shapes: [f32]) -> u32 {
     let n = bodies.len() / 8
     let points = Vec.with_capacity<Point>(n)
     let order = Vec.with_capacity<Point>(n)
     let tree = Vec.with_capacity<Cell>(if leaf > 1 { n/2 + 64 } else { 2*n })
     build_tree(bodies, mut points, mut tree, mut order, mut boxes, leaf.to_u64())
-    if nodes.len() < tree.len()*8 || targets.len() < n*4 || slots.len() < n { return 0 }
+    if nodes.len() < tree.len()*8 || targets.len() < n*4 || slots.len() < n || shapes.len() < tree.len()*8 { return 0 }
     let first: u64 = 0
     let i: u64 = 0
     for cell in tree {
@@ -35,7 +35,65 @@ pub fn pack_tree(bodies: [f64], mut boxes: [f64], mut nodes: [f32], mut targets:
         slots[k] = p.slot.to_u32()
         k += 1
     }
+    shape_cells(tree, order, nodes, mut shapes)
     tree.len().to_u32()
+}
+
+// How a cell's mass is spread about its center of mass: the sums of m*x*x, m*y*y, m*z*z, m*x*y,
+// m*x*z and m*y*z. Children come after their parent, so going backwards has them ready, and moving
+// a child's sums to its parent's center only adds the child's own mass there.
+fn shape_cells(tree: Vec<Cell>, order: Vec<Point>, nodes: [f32], mut shapes: [f32]) {
+    let i = tree.len()
+    while i > 0 {
+        i -= 1
+        let end = tree[i].end
+        let mean = tree[i].mean
+        let s = Spread {}
+        if end == i + 1 {
+            let first = nodes[i*8+6].to_u64()
+            for k in first..first+tree[i].count { spread(mut s, order[k], mean) }
+        } else {
+            let j = i + 1
+            while j < end {
+                spread(mut s, tree[j].mean, mean)
+                s.xx += shapes[j*8].to_f64()
+                s.yy += shapes[j*8+1].to_f64()
+                s.zz += shapes[j*8+2].to_f64()
+                s.xy += shapes[j*8+4].to_f64()
+                s.xz += shapes[j*8+5].to_f64()
+                s.yz += shapes[j*8+6].to_f64()
+                j = tree[j].end
+            }
+        }
+        shapes[i*8] = s.xx.to_f32()
+        shapes[i*8+1] = s.yy.to_f32()
+        shapes[i*8+2] = s.zz.to_f32()
+        shapes[i*8+4] = s.xy.to_f32()
+        shapes[i*8+5] = s.xz.to_f32()
+        shapes[i*8+6] = s.yz.to_f32()
+    }
+}
+
+@derive(Copy)
+struct Spread {
+    xx: f64 = 0.0
+    yy: f64 = 0.0
+    zz: f64 = 0.0
+    xy: f64 = 0.0
+    xz: f64 = 0.0
+    yz: f64 = 0.0
+}
+
+fn spread(mut s: Spread, p: Point, center: Point) {
+    let x = p.x - center.x
+    let y = p.y - center.y
+    let z = p.z - center.z
+    s.xx += p.mass*x*x
+    s.yy += p.mass*y*y
+    s.zz += p.mass*z*z
+    s.xy += p.mass*x*y
+    s.xz += p.mass*x*z
+    s.yz += p.mass*y*z
 }
 
 // Keep positions, velocities and the integrator in double precision.

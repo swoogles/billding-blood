@@ -5,8 +5,10 @@ run(async person => {
   const p = await person('physics')
   await until('ready', async () => (await p.locator('#stats').textContent()).includes('bodies'))
   await p.click('#play')
-  for (const count of [10000,25000,50000,100000]) {
-    const sample = await p.evaluate(async ({count,mobile}) => {
+  const runs = [10000,25000,50000,100000].map(count => ['pair',count,.85])
+  for (const scene of ['pair','disk','collapse']) for (const theta of [.5,.85]) runs.push([scene,50000,theta])
+  for (const [scene,count,theta] of runs) {
+    const sample = await p.evaluate(async ({scene,count,theta,mobile}) => {
       const w = new Worker('/worker.js')
       const results = {}
       let exact, initial
@@ -19,7 +21,7 @@ run(async person => {
             const result = await new Promise((resolve,reject) => {
               w.onmessage = ({data}) => data.error ? reject(Error(data.error)) : resolve(data)
               w.onerror = e => reject(Error(e.message))
-              w.postMessage({mobile,scene:'pair',count,reset:i<0,solver,theta:.85,steps:i<0?0:1,gravity:1,buffer},buffer?[buffer]:[])
+              w.postMessage({mobile,scene,count,reset:i<0,solver,theta,steps:i<0?0:1,gravity:1,buffer},buffer?[buffer]:[])
             })
             if (i>=0 && solver === 'gpu' && result.backend !== 'WebGPU') throw Error('WebGPU unavailable or failed')
             frame = result.frame
@@ -50,8 +52,8 @@ run(async person => {
         }
         return results
       } finally { w.terminate() }
-    }, {count,mobile:!!process.env.MOBILE})
-    console.log(count, sample)
+    }, {scene,count,theta,mobile:!!process.env.MOBILE})
+    console.log(scene, count, theta, JSON.stringify(sample))
     check('the GPU is at least as close to exact gravity as the CPU', sample.gpuError < sample.cpuError*1.05)
   }
 }, 120000)

@@ -7,6 +7,8 @@ struct Settings { count: u32, cells: u32, theta2: f32, start: u32 }
 @group(0) @binding(1) var<storage, read> bodies: array<vec4f>;
 @group(0) @binding(2) var<storage, read_write> result: array<vec4f>;
 @group(0) @binding(3) var<uniform> settings: Settings;
+struct Shape { along: vec4f, across: vec4f }
+@group(0) @binding(4) var<storage, read> shapes: array<Shape>;
 
 @compute @workgroup_size(64)
 fn gravity(@builtin(global_invocation_id) id: vec3u) {
@@ -25,7 +27,13 @@ fn gravity(@builtin(global_invocation_id) id: vec3u) {
     let next = u32(cell.links.y);
     if (!inside && cell.links.x < settings.theta2*r2) {
       let inv = inverseSqrt(r2 + 0.0004);
-      a += d * (cell.mean.w * inv * inv * inv);
+      let inv2 = inv * inv;
+      // The pull of the whole mass at its center, then what its spread adds: the second-order
+      // term of the same softened force. The first-order one is zero about the center of mass.
+      let s = shapes[i];
+      let sd = s.along.xyz*d + vec3f(s.across.x*d.y + s.across.y*d.z, s.across.x*d.x + s.across.z*d.z, s.across.y*d.x + s.across.z*d.y);
+      let sum = s.along.x + s.along.y + s.along.z;
+      a += inv * inv2 * (d * (cell.mean.w + inv2 * (7.5*dot(d,sd)*inv2 - 1.5*sum)) - 3.*inv2*sd);
       i = next;
     } else {
       i++;
@@ -44,6 +52,9 @@ fn gravity(@builtin(global_invocation_id) id: vec3u) {
 
 // Bodies per leaf. More makes a smaller tree to build, send and walk, but more pairs to add up.
 // Which is fastest depends on the GPU, the scene and the opening angle, so each is timed.
+// Knowing how each cell's mass is spread, the GPU can take a wider opening angle than Blood and
+// still be closer to exact gravity (e2e/physics_gpu.cjs). Keyed by Blood's angle.
+const ANGLES = { 0.5:.78, 0.85:.95 }
 const LEAVES = [8, 16, 32], TRIALS = 4
 
 // `batch` targets go in each submission, so a phone's GPU can draw the screen
@@ -65,13 +76,14 @@ async function createGravity(e, capacity, batch, leaf = null, adapt = false) {
   const input = make(capacity*16, usage.STORAGE | usage.COPY_DST)
   const output = make(capacity*16, usage.STORAGE | usage.COPY_SRC)
   const staging = make(capacity*16, usage.MAP_READ | usage.COPY_DST)
+  const spread = make(maxCells*32, usage.STORAGE | usage.COPY_DST)
   const params = make(16, usage.UNIFORM | usage.COPY_DST)
   const group = device.createBindGroup({
     layout:pipeline.getBindGroupLayout(0),
-    entries:[nodes,input,output,params].map((buffer,binding) => ({binding,resource:{buffer}}))
+    entries:[nodes,input,output,params,spread].map((buffer,binding) => ({binding,resource:{buffer}}))
   })
-  const packed = e.blood_alloc(maxCells*32,16), targets = e.blood_alloc(capacity*16,16), slots = e.blood_alloc(capacity*4,16)
-  if (!packed || !targets || !slots) throw Error('Cannot allocate GPU staging memory')
+  const packed = e.blood_alloc(maxCells*32,16), targets = e.blood_alloc(capacity*16,16), slots = e.blood_alloc(capacity*4,16), shapes = e.blood_alloc(maxCells*32,16)
+  if (!shapes || !packed || !targets || !slots) throw Error('Cannot allocate GPU staging memory')
   const settings = new Uint32Array(4)
   // Chrome may only notice finished work when the page sends something more, so a page with
   // nothing to draw can wait forever. An empty submission is enough to make it look.
@@ -95,14 +107,15 @@ async function createGravity(e, capacity, batch, leaf = null, adapt = false) {
     const turn = trial.times.reduce((n,t) => n+t.length, 0) % LEAVES.length
     const size = trial.best ?? LEAVES[turn]
     const began = performance.now()
-    const cells = e.pack_tree(p,count*8,q,boxLength,packed,maxCells*8,targets,count*4,slots,count,size)
+    const cells = e.pack_tree(p,count*8,q,boxLength,packed,maxCells*8,targets,count*4,slots,count,size,shapes,maxCells*8)
     if (!cells) return 0 // Unusually deep tree: solve this tick on the CPU.
     const built = performance.now()
     const bytes = count*16
     settings[0] = count
     settings[1] = cells
-    new Float32Array(settings.buffer)[2] = theta*theta
+    new Float32Array(settings.buffer)[2] = (ANGLES[theta] ?? theta)**2
     device.queue.writeBuffer(nodes,0,e.memory.buffer,packed,cells*32)
+    device.queue.writeBuffer(spread,0,e.memory.buffer,shapes,cells*32)
     device.queue.writeBuffer(input,0,e.memory.buffer,targets,bytes)
     for (let start = 0; start < count; start += batch) {
       const part = Math.min(batch,count-start)

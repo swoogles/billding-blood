@@ -154,8 +154,9 @@ Pixel 10 Pro report: rapid native gravity solver picker flicker followed by an a
 - [x] Bodies are sorted into tree order on restart (`sort_bodies`). M1 Max, 500k: "other" about 12 to 5 ms.
 - [x] Shared walks (up to 8 neighbors a walk) were built, measured and deleted. 2x slower on the M1 Max and 13x on the Pixel (1775 against 136 ms at 1M).
 - [x] Pixel 10 Pro at 4d7c369, 1M: 360.2 ms = tree 117 + GPU 177 + other 66 at t 0.392; 764.1 ms = tree 110 + GPU 566 + other 89 at t 0.844. The slower one is probably Fine, not confirmed.
-- [ ] Each scene size and opening angle times leaves of 8, 16 and 32 over its first 12 GPU steps, and the header shows the result. M1 Max, 500k Fast: 55.5, 54.3 and 49.2 ms, same error. Get the Pixel's numbers.
-- [ ] Cheaper Fine: RMS error at 500k is 1.85% on Fast (0.85) and 0.36% on Fine (0.5), for over twice the GPU time. Try quadrupole moments with a wider angle.
+- [x] Each scene size and opening angle times leaves of 8, 16 and 32 over its first 12 GPU steps, and the header shows the result. Pixel 10 Pro, 1M: 16 wins both times (8: 547, 16: 497, 32: 543 ms, probably Fine; 243, 212, 231, probably Fast).
+- [x] Second moments (`shape_cells`, `Shape`): the softened force to second order for each accepted cell. The GPU's angles are 0.78 for Fine and 0.95 for Fast (`ANGLES`); Blood keeps 0.5 and 0.85. 0.85 and 1.1 were faster but lost to the CPU's accuracy on Cold collapse. M1 Max, 1M: Fine GPU about 100 to 49 ms, Fast unchanged near 36. RMS error at 500k: Fine 0.36% to 0.20%, Fast 1.85% to 0.58%.
+- [ ] Pixel at 9ae479f, 1M: 645.8 ms = tree 105 + GPU 473 + other 68, then 456.0 = tree 203 + GPU 172 + other 81. Tree time doubled between them; perhaps heat, or bodies drifting out of memory order since restart. Next: build the tree faster (Morton keys, fewer copies), and re-sort now and then.
 - [ ] Compare native picker behavior, process memory, GPU process and thermal logs on controlled Android test hardware.
 
 2026-12-23 | Phone layout | The Controls button opens a scrollable panel above playback on narrow or short screens. `e2e/physics_phone.cjs` verifies the last control, editor and account menu in five portrait and landscape viewports in Chromium and WebKit. Physical phone verification still needed. Browser-only change.
