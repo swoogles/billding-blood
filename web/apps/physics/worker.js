@@ -39,6 +39,20 @@ onmessage = async ({ data }) => {
       unit = 1/Math.max(1, count)
       seed(new Float64Array(e.memory.buffer, p, count*8), scene)
     }
+    if (data.edit) {
+      const bodies = new Float64Array(e.memory.buffer, p, count*8)
+      const { id, remove, changes } = data.edit
+      for (let j = 0; j < bodies.length; j += 8) {
+        if (bodies[j+7] !== id) continue
+        if (remove) {
+          bodies.copyWithin(j, j+8)
+          count--
+        } else {
+          for (const [i,v] of changes) bodies[j+i] = i === 6 ? v*unit : v
+        }
+        break
+      }
+    }
     if (launch && count < capacity) {
       new Float64Array(e.memory.buffer, p+count*64, 8).set([...launch.pose, unit*launch.mass, ++serial])
       count++

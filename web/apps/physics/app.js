@@ -53,9 +53,64 @@ function follow(index) {
   trail.length = 0
   $('follow').textContent = index < 0 ? 'Follow a star' : `Release star #${trackedId} ×`
   $('details').hidden = index < 0
+  $('inspection').hidden = index < 0
   dirty = true
 }
 $('follow').onclick = () => follow(tracked < 0 ? 0 : -1)
+const fields = [...$('orbit').querySelectorAll('input')]
+let edit, opening = false, original
+$('edit').onclick = () => {
+  play(false)
+  arm(false)
+  opening = true
+  showEditor()
+}
+function showEditor() {
+  if (!opening || pending || reset || singles || launches.length || edit) return
+  opening = false
+  if (tracked < 0) return
+  $('editor-title').textContent = `Edit star #${trackedId}`
+  $('invalid').textContent = ''
+  $('remove').textContent = 'Delete'
+  original = fields.map((field,i) => {
+    const v = latest.frame[tracked*8+i] / (i === 6 ? latest.unit : 1)
+    field.value = String(Number(v.toPrecision(7)))
+    return field.value
+  })
+  $('editor').showModal()
+}
+$('cancel').onclick = () => $('editor').close()
+$('remove').onclick = () => {
+  if ($('remove').textContent === 'Delete') {
+    $('remove').textContent = 'Confirm'
+    return
+  }
+  edit = { id:trackedId, remove:true }
+  follow(-1)
+  $('editor').close()
+  dispatch()
+}
+$('orbit').onsubmit = e => {
+  e.preventDefault()
+  const changes = []
+  for (const [i,field] of fields.entries()) {
+    // Preserve the worker's full precision for untouched components.
+    if (field.value === original[i]) continue
+    const text = field.value.trim().replace(',', '.')
+    const v = Number(text)
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) || !Number.isFinite(v)
+        || Math.abs(v) > 1e6 || (i === 6 && v < .000001)) {
+      $('invalid').textContent = i === 6 ? 'Mass must be between 0.000001 and 1,000,000.' : 'Enter a number between −1,000,000 and 1,000,000.'
+      field.focus()
+      return
+    }
+    changes.push([i,v])
+  }
+  edit = { id:trackedId, changes }
+  trail.length = 0
+  $('editor').close()
+  dispatch()
+}
 canvas.onkeydown = e => {
   if (e.key === 'Escape') { arm(false); follow(-1) }
   if (!latest?.count) return
@@ -73,6 +128,7 @@ function play(value) {
 }
 play(running)
 function restart() {
+  opening = false
   follow(-1)
   launches = []
   arm($('scene').value === 'empty')
@@ -218,7 +274,7 @@ function draw(snapshot, alpha) {
   }
   if (tracked >= 0) {
     const speed = Math.hypot(current[j+3],current[j+4],current[j+5])
-    $('details').textContent = `XYZ ${center.map(n => n.toFixed(2)).join('  ')}\nSpeed ${speed.toFixed(3)} · Mass ${Math.round(current[j+6]/snapshot.unit)}×`
+    $('details').textContent = `XYZ ${center.map(n => n.toFixed(2)).join('  ')}\nSpeed ${speed.toFixed(3)} · Mass ${Number((current[j+6]/snapshot.unit).toPrecision(6))}×`
     if (trail.at(-1)?.tick !== snapshot.tick) {
       trail.push({ tick: snapshot.tick, position: [current[j],current[j+1],current[j+2]] })
       if (trail.length > 180) trail.shift()
@@ -310,19 +366,21 @@ worker.onmessage = ({ data }) => {
   }
   const metric = data.merges ? `${data.merges} merged` : `${data.cells} cells`
   $('stats').value = `${data.count} ${data.count === 1 ? 'body' : 'bodies'} · ${metric} · t ${(data.tick*.004).toFixed(3)}`
+  showEditor()
   // A slow solve can finish between display frames. Start the next one immediately.
   if (!document.hidden) dispatch()
 }
 function dispatch() {
-  if (!pending && (reset || refresh || launches.length || singles || (running && credit >= 1))) {
+  if (!pending && (reset || edit || refresh || launches.length || singles || (running && credit >= 1))) {
     const scene = $('scene').value, count = scene === 'binary' ? 2 : Number($('count').value)
-    const steps = reset || refresh || launches.length ? 0 : singles ? 1 : Math.min(elapsed > 12 ? 1 : 3, Math.floor(credit))
+    const steps = reset || edit || refresh || launches.length ? 0 : singles ? 1 : Math.min(elapsed > 12 ? 1 : 3, Math.floor(credit))
     if (steps && singles) singles--
     else credit -= steps
     worker.postMessage({ scene, count, reset, steps, gravity: Number($('gravity').value),
-      followed: trackedId, merging: $('merge').checked, launch: launches.shift(),
+      followed: trackedId, merging: $('merge').checked, launch: launches.shift(), edit,
       theta: Number($('theta').value), showTree: $('tree').checked, buffer: spare }, spare ? [spare] : [])
     pending = true
+    edit = null
     reset = refresh = false
     spare = undefined
   }

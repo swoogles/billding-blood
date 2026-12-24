@@ -25,7 +25,7 @@
       <select id="mass" aria-label="Launch mass relative to one starting body"><option value="1">1× mass</option><option value="10">10× mass</option><option value="100">100× mass</option></select>
     </div>
     <span id="guide" hidden>Drag to launch · Tap to place at rest</span>
-    <span id="details" hidden></span>
+    <div id="inspection" hidden><span id="details" hidden></span><button id="edit">Edit star</button></div>
   </header>
   <aside>
     <label>Gravity <output id="strength">1.0</output><input id="gravity" type="range" min="0" max="3" step="0.1" value="1"></label>
@@ -40,6 +40,29 @@
     <button id="play">Pause</button><button id="step">Step</button><button id="reset">Restart</button><button id="home">Fit view</button>
   </section>
 </main>
+<dialog id="editor" aria-labelledby="editor-title">
+  <form id="orbit">
+    <h2 id="editor-title">Edit star</h2>
+    <div>Paused · World coordinates</div>
+    <fieldset><legend>Position</legend>
+      <label>X<input name="x" required></label>
+      <label>Y<input name="y" required></label>
+      <label>Z<input name="z" required></label>
+    </fieldset>
+    <fieldset><legend>Velocity</legend>
+      <label>VX<input name="vx" required></label>
+      <label>VY<input name="vy" required></label>
+      <label>VZ<input name="vz" required></label>
+    </fieldset>
+    <label>Mass × starting body<input name="mass" required></label>
+    <div id="invalid" role="alert"></div>
+    <div class="buttons">
+      <button type="button" id="remove">Delete</button>
+      <button type="button" id="cancel">Cancel</button>
+      <button type="submit">Apply</button>
+    </div>
+  </form>
+</dialog>
 <footer id="dock">
 <div id="controls">
 {{>bar}}
