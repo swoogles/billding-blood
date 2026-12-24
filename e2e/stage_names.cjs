@@ -25,6 +25,14 @@ run(async person => {
   await until('saved', async () => { const n = names(); return n['2'] === 'River' && !('7' in n) })
   check('shows on the stage', /River/.test(await panel.locator('[data-dancer="2"] title').textContent()))
 
+  // A blank slate: everyone in rows, in number order, as Scala's grid.
+  const spots = () => JSON.parse(sql("SELECT body->'sections'->'first'->'spots' FROM dance.stage_blocking WHERE piece='uprising'"))
+  await panel.getByRole('button', { name: 'Formation…' }).click()
+  await p.getByRole('button', { name: 'Spread into grid · Everyone' }).click()
+  await until('spread', async () => JSON.stringify(spots()) === JSON.stringify({ 2: [-4.5, 0], 7: [0, 0], 12: [4.5, 0] }))
+  await panel.getByRole('button', { name: 'Undo', exact: true }).click()
+  await until('and back', async () => JSON.stringify(spots()['7']) === '[0,1.5]')
+
   // Another leader renamed someone meanwhile: this draft stops, and keeps what was typed.
   sql(`UPDATE dance.stage_blocking SET body = jsonb_set(body, '{names}', '{"12":"Elsewhere"}') WHERE piece='uprising'`)
   await panel.getByRole('button', { name: 'Names…' }).click()

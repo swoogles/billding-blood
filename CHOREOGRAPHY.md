@@ -132,12 +132,12 @@ page measures it from the kept song file when it has one.
 - [x] V9 Names… (leaders): kit form with one field per dancer; `dance/names.blood` tidies and
   checks; queued with the draft to `PUT /api/dance/stage/{piece}/names`, which compares the
   names under lock (retry is a no-op, another leader's change is 409). e2e `stage_names`.
-- [ ] V12 Spread into grid (Scala `Blocking.grid`: number order, ~√(n·w/d) columns, half
+- [x] V12 Spread into grid (Scala `Blocking.grid`: number order, ~√(n·w/d) columns, half
   squares when gap ≥ 1), selected only when some are selected, from the formation menu.
 - [ ] V13 Start a piece from scratch (groups + counts, ≤60, rows 1.5 apart) or from the upload
   (`Blocking.from`, sample each cue at +0.01), and "Start this piece over…" keeping names.
-- [ ] V14 "Which one are you?" on the stage and video (Scala `dance.stage.me.<piece>`), dot
-  grows and tags; Blood film already follows a tapped dancer — share the same memory.
+- [x] V14 "Which one are you?" select in the editor and tap-to-follow on the video stage share
+  `dance.me.<piece>` on the device; that dot grows (video also tags their name).
 - [ ] V15 Video "Resume at m:ss" label; printable stage sheet (Scala `/stage-sheet.pdf`).
 - [x] V10 Unmatched video says so in its row ("Not lined up with the song"); leaders also see `note`.
 - [x] V11 Scrub: the editor's song bar (formation ticks, cue lines, shaded walks, playhead); drag to

@@ -287,6 +287,33 @@ pub fn Formation.translate(f: Formation, stage: StageSize, ids: Vec<str>, offset
     steps
 }
 
+/// Everyone in `ids` in rows across the stage in number order, 1 at the back on the left, spread evenly over the floor
+/// so each is easy to tap, as Scala's `Blocking.grid`. Spots land on half squares when there's room for it.
+pub fn Formation.grid(f: Formation, stage: StageSize, ids: Vec<str>) -> Vec<Step> {
+    let ds = ids.clone()
+    ds.sort_by() { a, b =>
+        let x = (try std.num.parse_i64(a)).ok() ?? std.i64.MAX
+        let y = (try std.num.parse_i64(b)).ok() ?? std.i64.MAX
+        if x == y { a.cmp(b) } else { x.cmp(y) }
+    }
+    let n = std.num.max(1, ds.len())
+    let w = stage.half_width * 2.0
+    let d = stage.half_depth * 2.0
+    let cols = std.num.min(n, std.num.max(1, std.f64.sqrt(n.to_f64() * w / d).ceil().to_u64()))
+    let rows = (n + cols - 1) / cols
+    let du = w / cols.to_f64()
+    let dv = d / rows.to_f64()
+    let steps: Vec<Step> = []
+    for i in 0..ds.len() {
+        let .Some(before) = position(f.dancers, ds[i]) else { return [] }
+        let after = Spot { x: half_snap(-stage.half_width + ((i % cols).to_f64() + 0.5) * du, du), y: half_snap(-stage.half_depth + ((i / cols).to_f64() + 0.5) * dv, dv) }
+        if !same(before, after) { steps.push(Step { id: ds[i].clone(), before, after }) }
+    }
+    steps
+}
+
+priv fn half_snap(x: f64, gap: f64) -> f64 { if gap >= 1.0 { (x * 2.0 + 0.5).floor() / 2.0 } else { x } }
+
 pub fn Formation.swap(f: Formation, ids: Vec<str>) -> Vec<Step> {
     if ids.len() != 2 { return [] }
     let .Some(a) = position(f.dancers, ids[0]) else { return [] }

@@ -7,6 +7,11 @@ export function picks({ body }) { document.querySelector('#formations[open]')?.s
 export function stageNote({ body }) { document.querySelector('#formations[open]')?.note(body) }
 export function stagePlay({ body }) { document.querySelector('#formations[open]')?.play(JSON.parse(body)) }
 
+// Which dancer this person is in a piece, remembered on the device for the stage and the videos alike.
+const meKey = piece => `dance.me.${piece}`
+function whoAmI(piece) { try { return localStorage.getItem(meKey(piece)) } catch { return null } }
+function iAm(piece, id) { try { id ? localStorage.setItem(meKey(piece), id) : localStorage.removeItem(meKey(piece)) } catch {} }
+
 // Which formation the dancers are on at `t` seconds into the song, and how far they are on their walk to the next:
 // as dance.StagePlan.moment_at, over the spans Blood worked out.
 function momentAt(spans, t) {
@@ -85,7 +90,7 @@ export function stage({ body }, recover) {
     <p class="close-passes" role="status" hidden><span></span><button type="button">Select them</button><button type="button" aria-label="Hide this warning">✕</button></p>
     <section>
       <div class="pad" role="application" aria-label="Trackpad" tabindex="0" hidden>Slide to move · Tap an edge to nudge<br>Two fingers to turn or pinch</div>
-      <div class="preferences"><label><input type="checkbox"> Show names</label><label><input type="checkbox" name="paths"> Paths</label><button hidden>Pad settings</button></div>
+      <div class="preferences"><label><input type="checkbox"> Show names</label><label><input type="checkbox" name="paths"> Paths</label><button class="pad-settings-button" hidden>Pad settings</button></div>
       <ul></ul>
     </section>`
   const find = s => panel.querySelector(s)
@@ -98,6 +103,14 @@ export function stage({ body }, recover) {
   const copy = document.createElement('button')
   copy.hidden = !model.editing
   find('.preferences').prepend(copy)
+  const piece = model.path.split('/').pop()
+  const me = document.createElement('select')
+  me.setAttribute('aria-label', 'Which one are you?')
+  me.add(new Option('Which one are you?', ''))
+  for (const p of people) me.add(new Option(`${p.name || p.label} (#${p.id})`, p.id))
+  me.value = people.some(p => p.id === whoAmI(piece)) ? whoAmI(piece) : ''
+  me.onchange = () => { iAm(piece, me.value); markMe() }
+  find('.preferences').append(me)
   const naming = document.createElement('button')
   naming.textContent = 'Names…'
   naming.hidden = !model.editing
@@ -227,7 +240,7 @@ export function stage({ body }, recover) {
     pick('tap', { x, y, index, reach: 22*inverse.a })
   }
   panel.showPicks([])
-  const pad = find('.pad'), settings = find('.preferences button:last-child')
+  const pad = find('.pad'), settings = find('.pad-settings-button')
   pad.hidden = settings.hidden = !model.editing
   let feel = { speed: 4, boost: true, snapLive: true, snapEnd: true, buzz: true, ghost: true,
     aroundStage: false, turnSnap: false, snapTwist: true }
@@ -374,6 +387,10 @@ export function stage({ body }, recover) {
         form.lastElementChild.before(timing)
         for (const b of form.querySelectorAll('button:not([value=timing])')) b.formNoValidate = true
       }
+      const spread = document.createElement('button')
+      spread.value = 'grid'
+      spread.textContent = `Spread into grid · ${whom}`
+      form.lastElementChild.before(spread)
       const add = document.createElement('button')
       add.value = 'append'
       add.textContent = 'Add formation after the last'
@@ -628,6 +645,8 @@ export function stage({ body }, recover) {
     parts.replacePreview(j, preview(i))
     if (!j) sections.replacePreview(c, preview(i))
   }
+  function markMe() { people.forEach((p, n) => dots[n].classList.toggle('me', p.id === me.value)) }
+  markMe()
   panel.renamed = fresh => {
     saving = false
     for (const p of fresh) {
@@ -639,6 +658,7 @@ export function stage({ body }, recover) {
     }
     names.parentElement.lastChild.textContent = people.some(p => p.name) ? ' Show names' : ' Show group labels'
     names.onchange()
+    for (const [n, p] of people.entries()) me.options[n + 1].textContent = `${p.name || p.label} (#${p.id})`
     updateTag()
     enable()
     find('header small').textContent = 'Names saved locally'
@@ -687,9 +707,7 @@ export function filmStage({ body }) {
   const panel = document.querySelector('#film[open]'), slot = panel?.querySelector('.beside'), video = panel?.querySelector('video')
   if (!slot || !video) return
   const { people, forms, spans, labels, offset } = model
-  const remembered = `dance.follow.${model.piece}`
-  let followed = null
-  try { followed = localStorage.getItem(remembered) } catch {}
+  let followed = whoAmI(model.piece)
   const caption = document.createElement('p')
   caption.className = 'film-stage-caption'
   caption.setAttribute('aria-live', 'off')
@@ -713,7 +731,7 @@ export function filmStage({ body }) {
     svg(dot, 'title', {}, `${p.name || p.label} · #${p.id}`)
     dot.onclick = () => {
       followed = followed === p.id ? null : p.id
-      try { followed ? localStorage.setItem(remembered, followed) : localStorage.removeItem(remembered) } catch {}
+      iAm(model.piece, followed)
       last = ''
     }
     return dot

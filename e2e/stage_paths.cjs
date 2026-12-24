@@ -42,4 +42,12 @@ run(async person => {
   await tap(dancer, 'View formations')
   await dialog.waitFor()
   check('paths stay on', await dialog.getByLabel('Paths').isChecked())
+
+  // Which one they are stands out, on every visit.
+  await dialog.getByLabel('Which one are you?').selectOption('2')
+  check('their dot stands out', await dialog.locator('[data-dancer="2"]').getAttribute('class') === 'me')
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await tap(dancer, 'View formations')
+  await dialog.waitFor()
+  check('and still does', await dialog.locator('[data-dancer="2"]').getAttribute('class') === 'me')
 })

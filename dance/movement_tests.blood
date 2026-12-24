@@ -107,3 +107,17 @@ test "history reopens, crosses sections and protects intersecting remote changes
     assert !redo.apply(stage, mut a.dancers)
     assert a.dancers.get("2")?[0] == -8.5 && h.future.len() == 2
 }
+
+test "spreading into a grid puts dancers in number order across rows, on half squares" {
+    let dancers = Map.new<str, Vec<f64>>()
+    for id in ["10", "2", "1", "3", "4"] { dancers.insert(id.clone(), [0.0, 0.0]) }
+    let f = Formation { name: "Pile", hold: 0.0, transition: 0.0, dancers }
+    let stage = StageSize { half_width: 7.0, half_depth: 5.0 }
+    let steps = f.grid(stage, ["10", "2", "1", "3", "4"])
+    // Five on a 14 by 10 floor: three across, two rows.
+    assert steps.len() == 5 && steps[0].id == "1" && steps[4].id == "10"
+    assert steps[0].after.x == -4.5 && steps[0].after.y == -2.5
+    assert steps[1].after.x == 0.0 && steps[2].after.x == 4.5
+    assert steps[3].after.y == 2.5 && steps[3].after.x == -4.5
+    assert f.grid(stage, ["1"]).is_empty()
+}
