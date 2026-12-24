@@ -1,6 +1,6 @@
 # Physics Sandbox: browser rewrite
 
-**Start here:** Mobile crash investigation below. Phones have the full app again; get WebGPU results from the owner's Pixel 10 Pro, who has accepted the risk of crashes on it.
+**Start here:** `PHYSICS_HANDOFF.md`. It has the current state, how a step works, and what to do next.
 
 Build an interactive 3D gravity sandbox inside `billding-blood`. The first playable milestone is a binary star system you can orbit, pause, and step through. The main performance milestone is the original 4,000-body grazing collision. All simulation, editing, rendering, and recording should run in the browser, including offline after initial installation. Proposed host: `physics.blood.billdingsoftware.com`.
 
@@ -161,9 +161,9 @@ Pixel 10 Pro report: rapid native gravity solver picker flicker followed by an a
 - [x] Reports to paste instead of screenshots (`bench.js`). Tapping the blue text copies the setup and recent step times. Benchmark runs Fast, Fine and Fast again at the chosen size, each from a restart and measured once warmed up, then Copy results. The version in it is the last commit to touch Physics (`tools/site.mjs`). `e2e/physics_bench.cjs`.
 - [x] Pixel 10 Pro benchmark at 0ba517f, 1M, medians: Fast 209 ms (tree 54 + GPU 107 + other 49), Fine 294 (53 + 177 + 55), Fast again 222 (58 + 109 + 51). Leaf 32 won both, so the trial is now 16, 32 and 64. GPU time climbs from about 98 to 120 ms within each Fast run and resets on restart, so it follows the scene, not heat.
 - [x] The benchmark shows its progress, pauses when it's done and opens its results. It always runs the biggest scene in the menu, or 100k without WebGPU.
-- [ ] Steps are about 18 ms apart beyond their own time on the Pixel: start the next one before the frame is handed over.
-- [ ] Aim: 1M at 15 steps/s on the Pixel, then 2M (`SLOTS` allows 1,048,576). Move sort, tree and integration to the GPU a piece at a time, checking long-run accuracy in f32.
-- [ ] Next: "other" (readback check, integrate, f64 to f32 frame), 75 to 92 ms on the Pixel at 1M.
+- [x] Big scenes hand over each step while the GPU works on the next, and `integrate` checks the GPU's answers itself. M1 Max, 1M Fast: 11.8 to 14.2 steps/s. Restarting and pausing above 100k no longer build Blood's old tree. Pixel not measured yet.
+- [x] GPU radix sort (`sort.js`), timed and checked by the benchmark. M1 Max, 1M pairs with 32-bit keys: 5.4 to 7.9 ms.
+- [ ] Get the Pixel's sort time, then move integration, drawing, sort and tree to the GPU a piece at a time. Aim for 1M at 15 steps/s, then 2M. Details in `PHYSICS_HANDOFF.md`.
 - [ ] Compare native picker behavior, process memory, GPU process and thermal logs on controlled Android test hardware.
 
 2026-12-23 | Phone layout | The Controls button opens a scrollable panel above playback on narrow or short screens. `e2e/physics_phone.cjs` verifies the last control, editor and account menu in five portrait and landscape viewports in Chromium and WebKit. Physical phone verification still needed. Browser-only change.
