@@ -58,12 +58,26 @@ test "coincident particles terminate and exert no force on each other" {
 }
 
 test "the binary returns to its starting side after one orbit" {
-    let bodies: Vec<f64> = [-0.5, 0.0, 0.0, 0.0, -0.5, 0.0, 0.5, 0.0, 0.0, 0.0, 0.5, 0.0]
+    let bodies: Vec<f64> = [-0.5, 0.0, 0.0, 0.0, -0.5, 0.0, 0.5, 1.0, 0.5, 0.0, 0.0, 0.0, 0.5, 0.0, 0.5, 2.0]
     let boxes: Vec<f64> = []
     for _ in 0..1571 {
-        let _ = advance(mut bodies, mut boxes, 0.004, 1.0, 0.5)
+        let _ = advance(mut bodies, mut boxes, 0.004, 1.0, 0.5, 0.0, 0.0)
     }
     assert std.f64.abs(bodies[0] + 0.5) < 0.001
     assert std.f64.abs(bodies[1]) < 0.01
-    assert bodies[3] + bodies[9] == 0.0
+    assert bodies[3] + bodies[11] == 0.0
+}
+
+test "a merger keeps mass, momentum and the followed star across a cell boundary" {
+    let bodies: Vec<f64> = [
+        -0.001, 0.0, 0.0, 3.0, 0.0, 0.0, 1.0, 1.0,
+         0.001, 0.0, 0.0, -1.0, 0.0, 0.0, 3.0, 2.0,
+         0.9, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 3.0,
+    ]
+    let boxes: Vec<f64> = []
+    let result = advance(mut bodies, mut boxes, 0.004, 0.0, 0.5, 0.01, 2.0)
+    assert result % 4294967296 == 2
+    assert bodies[6] == 4.0 && bodies[3] == 0.0
+    assert std.f64.abs(bodies[0] - 0.0005) < 1e-10
+    assert bodies[7] == 2.0 && bodies[15] == 3.0
 }

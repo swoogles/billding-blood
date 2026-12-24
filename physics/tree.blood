@@ -5,6 +5,8 @@ struct Point {
     x: f64 = 0.0
     y: f64 = 0.0
     z: f64 = 0.0
+    mass: f64 = 1.0
+    slot: u64 = 0
 }
 
 struct Cell {
@@ -31,16 +33,18 @@ fn offset(i: u64, bit: u64, h: f64) -> f64 {
 // Preorder layout: end points just past all descendants.
 fn grow(mut cells: Vec<Cell>, points: [Point], center: Point, half: f64, depth: u64) {
     let here = cells.len()
-    let mean = Point {}
+    let mean = Point { mass: 0.0 }
     let n = points.len()
     for p in points {
-        mean.x += p.x
-        mean.y += p.y
-        mean.z += p.z
+        mean.x += p.x * p.mass
+        mean.y += p.y * p.mass
+        mean.z += p.z * p.mass
+        mean.mass += p.mass
     }
-    mean.x /= n.to_f64()
-    mean.y /= n.to_f64()
-    mean.z /= n.to_f64()
+    mean.x /= mean.mass
+    mean.y /= mean.mass
+    mean.z /= mean.mass
+    if n == 1 { mean = points[0] }
     cells.push(Cell { center, half, mean, count: n, end: here + 1 })
     if n == 1 { return }
     if depth == 24 {
@@ -91,7 +95,7 @@ fn force(tree: Vec<Cell>, p: Point, theta: f64) -> Point {
             .Open => { i += 1 }
             .Use { next } => {
                 let softened = r2 + 0.0004
-                let scale = c.count.to_f64() / (softened * std.f64.sqrt(softened))
+                let scale = c.mean.mass / (softened * std.f64.sqrt(softened))
                 a.x += x * scale
                 a.y += y * scale
                 a.z += z * scale
@@ -102,19 +106,20 @@ fn force(tree: Vec<Cell>, p: Point, theta: f64) -> Point {
     a
 }
 
-// Equal mass, total mass 1. Velocities are staggered half a tick behind positions.
+// XYZ, velocity, mass, stable id. Velocities are staggered half a tick behind positions.
+// Return the cell count above the live body count in a packed pair of u32s.
 @export("advance")
-pub fn advance(mut bodies: [f64], mut boxes: [f64], dt: f64, gravity: f64, theta: f64) -> u32 {
-    let n = bodies.len() / 6
+pub fn advance(mut bodies: [f64], mut boxes: [f64], dt: f64, gravity: f64, theta: f64, contact: f64, followed: f64) -> u64 {
+    let n = bodies.len() / 8
     if n == 0 { return 0 }
-    let points: Vec<Point> = []
+    let points = Vec.with_capacity<Point>(n)
     let half = 1.0
     for i in 0..n {
-        let j = i * 6
-        points.push(Point { x: bodies[j], y: bodies[j+1], z: bodies[j+2] })
+        let j = i * 8
+        points.push(Point { x: bodies[j], y: bodies[j+1], z: bodies[j+2], mass: bodies[j+6], slot: i })
         for k in 0..3 { half = std.f64.max(half, std.f64.abs(bodies[j+k])) }
     }
-    let tree: Vec<Cell> = []
+    let tree = Vec.with_capacity<Cell>(2*n)
     grow(mut tree, points, Point {}, half, 0)
     let i: u64 = 0
     for c in tree {
@@ -127,15 +132,17 @@ pub fn advance(mut bodies: [f64], mut boxes: [f64], dt: f64, gravity: f64, theta
         i += 1
     }
     if i < boxes.len() / 4 { boxes[i*4+3] = 0.0 }
-    if dt == 0.0 { return tree.len().to_u32() }
-    let kick = gravity * dt / n.to_f64()
+    let high = tree.len() * 4294967296
+    if dt == 0.0 { return high + n }
+    let kick = gravity * dt
     for i in 0..n {
         let a = force(tree, points[i], theta)
-        let j = i * 6
+        let j = i * 8
         bodies[j+3] += kick * a.x
         bodies[j+4] += kick * a.y
         bodies[j+5] += kick * a.z
         for k in 0..3 { bodies[j+k] += dt * bodies[j+k+3] }
     }
-    tree.len().to_u32()
+    if contact > 0.0 { return high + merge_contacts(mut bodies, points, tree, contact, followed) }
+    high + n
 }

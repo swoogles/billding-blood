@@ -1,0 +1,56 @@
+namespace physics
+
+// Contacts use the same start-of-step positions as the gravity tree. Skip
+// entire cubes outside the contact distance, even for very dense presets.
+fn partner(tree: Vec<Cell>, p: Point, distance: f64, bodies: [f64]) -> Option<u64> {
+    let i: u64 = 0
+    while i < tree.len() {
+        let .Some(c) = tree.get_view(i) else { break }
+        let reach = c.half + distance
+        if std.f64.abs(c.center.x - p.x) > reach ||
+            std.f64.abs(c.center.y - p.y) > reach ||
+            std.f64.abs(c.center.z - p.z) > reach {
+            i = c.end
+            continue
+        }
+        if c.count == 1 && c.mean.slot > p.slot && bodies[c.mean.slot*8+6] > 0.0 {
+            let x = c.mean.x - p.x
+            let y = c.mean.y - p.y
+            let z = c.mean.z - p.z
+            if x*x + y*y + z*z <= distance*distance { return .Some(c.mean.slot) }
+        }
+        i += 1
+    }
+    .None
+}
+
+// Each body can join one pair per tick. The lower slot survives, so a
+// forward scan never revisits an aggregate. Compact only after all queries.
+fn merge_contacts(mut bodies: [f64], points: [Point], tree: Vec<Cell>, distance: f64, followed: f64) -> u64 {
+    let live: u64 = 0
+    for p in points {
+        let a = p.slot * 8
+        let m = bodies[a+6]
+        if m == 0.0 { continue }
+        if partner(tree, p, distance, bodies) is .Some(slot) {
+            let b = slot * 8
+            let n = bodies[b+6]
+            for k in 0..6 {
+                bodies[a+k] = (m*bodies[a+k] + n*bodies[b+k]) / (m+n)
+            }
+            bodies[a+6] = m+n
+            if bodies[b+7] == followed { bodies[a+7] = followed }
+            bodies[b+6] = 0.0
+        }
+        live += 1
+    }
+    if live < points.len() {
+        let dest: u64 = 0
+        for i in 0..points.len() {
+            if bodies[i*8+6] == 0.0 { continue }
+            for k in 0..8 { bodies[dest+k] = bodies[i*8+k] }
+            dest += 8
+        }
+    }
+    live
+}

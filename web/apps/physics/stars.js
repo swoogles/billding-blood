@@ -15,6 +15,8 @@ export function starField(canvas) {
   shader(gl.VERTEX_SHADER, `#version 300 es
     layout(location=0) in vec3 previous;
     layout(location=1) in vec3 current;
+    layout(location=2) in vec2 body;
+    uniform float unitMass;
     uniform vec4 rotation;
     uniform vec4 view;
     uniform vec2 timing;
@@ -27,8 +29,8 @@ export function starField(canvas) {
       float k = 4. / max(.1, depth);
       vec2 xy = vec2(p.x*rotation.x - p.y*rotation.y, v*rotation.z - p.z*rotation.w);
       gl_Position = vec4(xy * view.z * k * 2. / view.xy + vec2(0.,.06), depth > .1 ? 0. : 2., 1.);
-      gl_PointSize = timing.y * k;
-      color = gl_VertexID % 2 == 0 ? vec3(.41,.85,1.) : vec3(1.,.63,.38);
+      gl_PointSize = timing.y * k * clamp(pow(body.x/unitMass, 0.333), 1., 5.);
+      color = int(body.y) % 2 == 1 ? vec3(.41,.85,1.) : vec3(1.,.63,.38);
     }`)
   shader(gl.FRAGMENT_SHADER, `#version 300 es
     precision mediump float;
@@ -48,19 +50,23 @@ export function starField(canvas) {
   const view = gl.getUniformLocation(program, 'view')
   const timing = gl.getUniformLocation(program, 'timing')
   const focus = gl.getUniformLocation(program, 'focus')
+  const unit = gl.getUniformLocation(program, 'unitMass')
   const buffers = [gl.createBuffer(), gl.createBuffer()]
   let last
   return (snapshot, camera, scale, zoom, size, alpha, center) => {
     const { frame, count } = snapshot
+    if (!count) { gl.clear(gl.COLOR_BUFFER_BIT); last = null; return }
     if (last !== snapshot) {
       buffers.reverse()
       gl.bindBuffer(gl.ARRAY_BUFFER, buffers[1])
-      gl.bufferData(gl.ARRAY_BUFFER, frame.subarray(0, count * 6), gl.DYNAMIC_DRAW)
+      gl.bufferData(gl.ARRAY_BUFFER, frame.subarray(0, count * 8), gl.DYNAMIC_DRAW)
       for (let i = 0; i < 2; i++) {
         gl.bindBuffer(gl.ARRAY_BUFFER, buffers[last?.count === count ? i : 1])
         gl.enableVertexAttribArray(i)
-        gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, 0)
+        gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 32, 0)
       }
+      gl.enableVertexAttribArray(2)
+      gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24)
       last = snapshot
     }
     gl.viewport(0, 0, canvas.width, canvas.height)
@@ -69,6 +75,7 @@ export function starField(canvas) {
     gl.uniform4f(view, canvas.clientWidth, canvas.clientHeight, scale, Math.min(1, zoom))
     gl.uniform2f(timing, alpha, size)
     gl.uniform3fv(focus, center)
+    gl.uniform1f(unit, snapshot.unit)
     gl.drawArrays(gl.POINTS, 0, count)
   }
 }

@@ -11,6 +11,11 @@ main #scene { font:bold clamp(18px,3vw,30px) system-ui; margin-left:-5px; paddin
 #stats, main p { color:#a7bdd7; font:13px ui-monospace,monospace; margin:0 }
 #rate { font:12px ui-monospace,monospace; color:#8de6ff }
 #follow { font-size:13px; padding:7px 12px; min-height:36px }
+.tools { display:flex; align-items:center; gap:5px; pointer-events:auto }
+main .tools :is(button,select) { font-size:13px; min-height:36px; padding:6px 8px }
+#launch[aria-pressed=true] { background:#ffbc72; color:#071020 }
+#guide { font-size:13px; color:#ffcf94 }
+#space.aim { cursor:crosshair }
 #details { color:#ffe3b8; font:12px ui-monospace,monospace; white-space:pre; line-height:1.4; background:#071020bf; border-radius:5px; padding:4px }
 #space:focus-visible { outline:2px solid #8de6ff; outline-offset:-2px }
 @media(max-height:520px) {

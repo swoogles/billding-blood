@@ -1,15 +1,17 @@
-const capacity = 25000
+const capacity = 26000
 const engine = WebAssembly.instantiateStreaming(fetch('/physics.wasm')).then(({ instance }) => {
   const e = instance.exports
-  return { e, p: e.blood_alloc(capacity * 48, 16), q: e.blood_alloc(capacity * 32, 16) }
+  return { e, p: e.blood_alloc(capacity * 64, 16), q: e.blood_alloc(capacity * 32, 16) }
 })
 
 // Dimensionless preview presets. Every restart uses the same initial conditions.
 function seed(data, scene) {
   let state = 48192
   const random = () => ((state = (Math.imul(1664525, state) + 1013904223) >>> 0) / 4294967296)
-  for (let i = 0; i < data.length; i += 6) {
-    const side = i % 12 ? -1 : 1
+  for (let i = 0; i < data.length; i += 8) {
+    const side = i % 16 ? -1 : 1
+    data[i+6] = 8/data.length
+    data[i+7] = i/8+1
     if (scene === 'binary') {
       data.set([side * .5, 0, 0, 0, side * .5, 0], i)
       continue
@@ -24,29 +26,41 @@ function seed(data, scene) {
   }
 }
 
-let tick = 0
+let tick = 0, count = 0, serial = 0, merges = 0, unit = 1
 onmessage = async ({ data }) => {
   try {
     const { e, p, q } = await engine
-    const { count, scene, steps, gravity, reset, buffer, theta, showTree } = data
-    if (!Number.isInteger(count) || count < 1 || count > capacity) throw Error('Invalid body count')
-    const n = count * 6
+    const { scene, steps, gravity, reset, buffer, theta, showTree, launch, merging } = data
     if (reset) {
-      tick = 0
-      seed(new Float64Array(e.memory.buffer, p, n), scene)
+      count = scene === 'empty' ? 0 : data.count
+      if (!Number.isInteger(count) || count < 0 || count > capacity) throw Error('Invalid body count')
+      tick = merges = 0
+      serial = count
+      unit = 1/Math.max(1, count)
+      seed(new Float64Array(e.memory.buffer, p, count*8), scene)
+    }
+    if (launch && count < capacity) {
+      new Float64Array(e.memory.buffer, p+count*64, 8).set([...launch.pose, unit*launch.mass, ++serial])
+      count++
     }
     let cells
     const start = performance.now()
-    const boxLength = showTree ? 4 * count : 4
+    const boxLength = showTree ? 4 * Math.max(1,count) : 4
+    const contact = merging ? Math.min(.035, .07*Math.cbrt(unit)) : 0
     for (let i = 0; i < Math.max(1, steps); i++) {
-      cells = e.advance(p, n, q, boxLength, steps ? .004 : 0, gravity, theta)
+      const result = e.advance(p, count*8, q, boxLength, steps ? .004 : 0, gravity, theta, contact, data.followed ?? 0)
+      cells = Number(result >> 32n)
+      const live = Number(result & 0xffffffffn)
+      merges += count-live
+      count = live
     }
     tick += steps
     const ms = performance.now() - start
+    const n = count * 8
     const length = (n + boxLength) * 4
     const frame = new Float32Array(buffer?.byteLength >= length ? buffer : new ArrayBuffer(length))
     frame.set(new Float64Array(e.memory.buffer, p, n))
     frame.set(new Float64Array(e.memory.buffer, q, boxLength), n)
-    postMessage({ frame, cells, tick, count, boxLength, steps, ms }, [frame.buffer])
+    postMessage({ frame, cells, tick, count, boxLength, steps, ms, unit, merges, full: count >= capacity }, [frame.buffer])
   } catch (error) { postMessage({ error: error.message }) }
 }

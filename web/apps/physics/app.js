@@ -21,19 +21,43 @@ let running = !matchMedia('(prefers-reduced-motion: reduce)').matches
 let pending = false, reset = true, singles = 0, latest, spare, dirty = true
 let last = 0, credit = 0
 let refresh = false, elapsed = 0, ticks = 0, compute = 0, measuredAt = 0
-let tracked = -1, tap, pick, displayed, prior, current
+let tracked = -1, trackedId = 0, tap, pick, displayed, prior, current
+let aiming = false, drag, launches = [], origin = [0,0,0]
+function arm(value) {
+  aiming = value
+  drag = null
+  dirty = true
+  $('guide').hidden = !value
+  $('launch').setAttribute('aria-pressed', String(value))
+  canvas.classList.toggle('aim', value)
+}
+$('launch').onclick = () => arm(!aiming)
+// The launch plane passes through the camera focus. Its basis is the
+// inverse of the two screen axes used by project() and the vertex shader.
+function launch(start, end) {
+  const w = canvas.clientWidth, h = canvas.clientHeight
+  const scale = Math.min(w*.39,h*.42)*zoom
+  const a = Math.cos(yaw), b = Math.sin(yaw), c = Math.cos(tilt), s = Math.sin(tilt)
+  const world = (x,y) => [(x*a+y*b*c)/scale, (-x*b+y*a*c)/scale, -y*s/scale]
+  const position = world(start[0]-w/2, h*.47-start[1]).map((v,i) => v+origin[i])
+  const velocity = world(end[0]-start[0],start[1]-end[1])
+  launches.push({ pose:[...position,...velocity], mass:Number($('mass').value) })
+  arm(false)
+}
 const trail = []
 function follow(index) {
+  trackedId = index < 0 ? 0 : latest?.frame[index*8+7] ?? 0
+  if (!trackedId) index = -1
   tracked = index
   trail.length = 0
-  $('follow').textContent = index < 0 ? 'Follow a star' : `Release star #${index+1} ×`
+  $('follow').textContent = index < 0 ? 'Follow a star' : `Release star #${trackedId} ×`
   $('details').hidden = index < 0
   dirty = true
 }
 $('follow').onclick = () => follow(tracked < 0 ? 0 : -1)
 canvas.onkeydown = e => {
-  if (!latest) return
-  if (e.key === 'Escape') follow(-1)
+  if (e.key === 'Escape') { arm(false); follow(-1) }
+  if (!latest?.count) return
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault()
     const delta = e.key === 'ArrowLeft' ? -1 : 1
@@ -49,13 +73,15 @@ function play(value) {
 play(running)
 function restart() {
   follow(-1)
+  launches = []
+  arm($('scene').value === 'empty')
   pick = null
   reset = true
   frames = ticks = compute = measuredAt = 0
   zoom = 1
   $('rate').textContent = ''
   singles = credit = 0
-  $('count').disabled = $('scene').value === 'binary'
+  $('count').disabled = ['binary','empty'].includes($('scene').value)
 }
 $('reset').onclick = $('scene').onchange = $('count').onchange = restart
 $('play').onclick = () => play(!running)
@@ -65,7 +91,7 @@ $('tree').onchange = () => { dirty = refresh = true }
 $('home').onclick = () => {
   follow(-1)
   yaw = -.46; tilt = .63
-  zoom = latest ? 1 / Math.max(.6, latest.frame[latest.count * 6 + 3]) : 1
+  zoom = latest?.count ? 1 / Math.max(.6, latest.frame[latest.count * 8 + 3]) : 1
   dirty = true
 }
 function magnify(factor) {
@@ -74,23 +100,37 @@ function magnify(factor) {
 }
 canvas.onwheel = e => { e.preventDefault(); magnify(Math.exp(-e.deltaY * .001)) }
 const touches = new Map()
+function local(e) {
+  const rect = canvas.getBoundingClientRect()
+  return [e.clientX-rect.left,e.clientY-rect.top]
+}
 canvas.onpointerdown = e => {
   canvas.setPointerCapture(e.pointerId)
   tap = touches.size === 0 && e.button === 0 ? e : null
   touches.set(e.pointerId, e)
+  if (aiming && tap) {
+    drag = { start:local(e), end:local(e), id:e.pointerId }
+    dirty = true
+  } else if (drag) { drag = null; dirty = true }
 }
 canvas.onpointerup = e => {
-  if (tap?.pointerId === e.pointerId && Math.hypot(e.clientX-tap.clientX, e.clientY-tap.clientY) < 8) {
+  if (drag?.id === e.pointerId) {
+    launch(drag.start, tap ? drag.start : local(e))
+  } else if (tap?.pointerId === e.pointerId && Math.hypot(e.clientX-tap.clientX, e.clientY-tap.clientY) < 8) {
     const rect = canvas.getBoundingClientRect()
     pick?.(e.clientX-rect.left, e.clientY-rect.top)
   }
   tap = null
 }
-canvas.onlostpointercapture = e => touches.delete(e.pointerId)
+canvas.onlostpointercapture = e => {
+  touches.delete(e.pointerId)
+  if (drag?.id === e.pointerId) { drag = null; dirty = true }
+}
 canvas.onpointermove = e => {
   const prev = touches.get(e.pointerId)
   if (!prev) return
   if (tap && Math.hypot(e.clientX-tap.clientX, e.clientY-tap.clientY) >= 8) tap = null
+  if (drag?.id === e.pointerId) { drag.end = local(e); dirty = true; return }
   const other = [...touches.values()].find(t => t !== prev)
   if (other) {
     const span = t => Math.max(1, Math.hypot(t.clientX - other.clientX, t.clientY - other.clientY))
@@ -128,8 +168,8 @@ function draw(snapshot, alpha) {
   // The worker reuses transferred buffers. Keep the two displayed poses for
   // picking against the same interpolation as the GPU, even when paused.
   if (snapshot !== displayed) {
-    const n = count*6
-    if (current?.length !== n) {
+    const n = count*8
+    if (!current || current.length < n) {
       current = new Float32Array(n)
       prior = new Float32Array(n)
     }
@@ -142,8 +182,9 @@ function draw(snapshot, alpha) {
   }
   const at = j => prior[j] + (current[j]-prior[j])*alpha
   if (tracked >= count) follow(-1)
-  const j = tracked*6
+  const j = tracked*8
   const center = tracked < 0 ? [0,0,0] : [at(j), at(j+1), at(j+2)]
+  origin = center
   function project(x, y, z) {
     x -= center[0]; y -= center[1]; z -= center[2]
     const v = x*b + y*a, depth = 4 - (v*s + z*c) * Math.min(1, zoom)
@@ -153,7 +194,7 @@ function draw(snapshot, alpha) {
   pick = (x, y) => {
     let closest = -1, best = (count === 2 ? 36 : 22) ** 2
     for (let i = 0; i < count; i++) {
-      const k = i*6
+      const k = i*8
       const [u,v,visible] = project(at(k), at(k+1), at(k+2))
       const distance = (x-u)**2 + (y-v)**2
       if (visible && distance < best) { closest = i; best = distance }
@@ -162,7 +203,7 @@ function draw(snapshot, alpha) {
   }
   if (tracked >= 0) {
     const speed = Math.hypot(current[j+3],current[j+4],current[j+5])
-    $('details').textContent = `XYZ ${center.map(n => n.toFixed(2)).join('  ')}\nSpeed ${speed.toFixed(3)}`
+    $('details').textContent = `XYZ ${center.map(n => n.toFixed(2)).join('  ')}\nSpeed ${speed.toFixed(3)} · Mass ${Math.round(current[j+6]/snapshot.unit)}×`
     if (trail.at(-1)?.tick !== snapshot.tick) {
       trail.push({ tick: snapshot.tick, position: [current[j],current[j+1],current[j+2]] })
       if (trail.length > 180) trail.shift()
@@ -187,7 +228,7 @@ function draw(snapshot, alpha) {
     ctx.strokeStyle = '#85cdff38'
     ctx.lineWidth = .7
     ctx.beginPath()
-    for (let i = count*6, end = i + boxLength; i < end; i += 4) {
+    for (let i = count*8, end = i + boxLength; i < end; i += 4) {
       const r = f[i+3]
       if (!r) break
       if (r * scale < 14) continue
@@ -203,13 +244,25 @@ function draw(snapshot, alpha) {
     }
     ctx.stroke()
   }
-  const diameter = count === 2 ? 96 : Math.max(4, Math.min(14, 630 / Math.sqrt(count)))
+  if (drag) {
+    const [x,y] = drag.start, [u,v] = drag.end, angle = Math.atan2(v-y,u-x)
+    ctx.strokeStyle = '#ffca81'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.arc(x,y,7,0,2*Math.PI)
+    ctx.moveTo(x,y); ctx.lineTo(u,v)
+    for (const side of [-.45,.45]) {
+      ctx.moveTo(u,v); ctx.lineTo(u-13*Math.cos(angle+side),v-13*Math.sin(angle+side))
+    }
+    ctx.stroke()
+  }
+  const diameter = snapshot.unit >= .5 ? 52 : Math.max(4, Math.min(14, 630*Math.sqrt(snapshot.unit)))
   if (renderStars) return renderStars(snapshot, [a,b,c,s], scale, zoom, diameter*d, alpha, center)
   ctx.globalCompositeOperation = 'lighter'
   for (let i = 0; i < count; i++) {
-    const j = i*6, [x,y,k] = project(f[j], f[j+1], f[j+2])
-    const size = diameter * k
-    if (k) ctx.drawImage(stars[i%2], x-size/2, y-size/2, size, size)
+    const j = i*8, [x,y,k] = project(f[j], f[j+1], f[j+2])
+    const size = diameter * k * Math.min(5,Math.cbrt(f[j+6]/snapshot.unit))
+    if (k) ctx.drawImage(stars[(f[j+7]-1)%2], x-size/2, y-size/2, size, size)
   }
   ctx.globalCompositeOperation = 'source-over'
 }
@@ -224,23 +277,35 @@ worker.onmessage = ({ data }) => {
   arrived = now
   spare = latest?.frame.buffer
   latest = data
+  // A recycled buffer can still contain old IDs beyond the live prefix.
+  if (trackedId && (tracked >= data.count || data.frame[tracked*8+7] !== trackedId)) {
+    let i = 0
+    while (i < data.count && data.frame[i*8+7] !== trackedId) i++
+    if (i === data.count) follow(-1)
+    else tracked = i
+  }
+  $('follow').disabled = !data.count
+  $('launch').disabled = data.full
+  $('launch').textContent = data.full ? 'At capacity' : '+ Launch'
   dirty = true
   if (data.steps) {
     elapsed = data.ms / data.steps
     ticks += data.steps
     compute += data.ms
   }
-  $('stats').value = `${data.count} bodies · ${data.cells} cells · t ${(data.tick*.004).toFixed(3)}`
+  const metric = data.merges ? `${data.merges} merged` : `${data.cells} cells`
+  $('stats').value = `${data.count} ${data.count === 1 ? 'body' : 'bodies'} · ${metric} · t ${(data.tick*.004).toFixed(3)}`
   // A slow solve can finish between display frames. Start the next one immediately.
   if (!document.hidden) dispatch()
 }
 function dispatch() {
-  if (!pending && (reset || refresh || singles || (running && credit >= 1))) {
+  if (!pending && (reset || refresh || launches.length || singles || (running && credit >= 1))) {
     const scene = $('scene').value, count = scene === 'binary' ? 2 : Number($('count').value)
-    const steps = reset || refresh ? 0 : singles ? 1 : Math.min(elapsed > 12 ? 1 : 3, Math.floor(credit))
+    const steps = reset || refresh || launches.length ? 0 : singles ? 1 : Math.min(elapsed > 12 ? 1 : 3, Math.floor(credit))
     if (steps && singles) singles--
     else credit -= steps
     worker.postMessage({ scene, count, reset, steps, gravity: Number($('gravity').value),
+      followed: trackedId, merging: $('merge').checked, launch: launches.shift(),
       theta: Number($('theta').value), showTree: $('tree').checked, buffer: spare }, spare ? [spare] : [])
     pending = true
     reset = refresh = false
