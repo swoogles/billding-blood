@@ -184,3 +184,16 @@ test "the GPU's tree holds every body once, and its cells add up" {
         assert first == nodes[i*8+7] && mass == nodes[i*8+3]
     }
 }
+
+test "a body without a finite answer from the GPU stays put" {
+    let bodies: Vec<f64> = []
+    for _ in 0..3 {
+        for _ in 0..8 { bodies.push(0.0) }
+    }
+    let zero: f32 = 0.0
+    let answers: Vec<f32> = [1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, zero / zero, 0.0, 0.0, 1.0]
+    let slots: Vec<u32> = [2, 0, 1]
+    assert integrate(mut bodies, answers, slots, 0.5, 1.0) == 2
+    assert bodies[16] == 0.25 && bodies[19] == 0.5
+    assert bodies[0] == 0.0 && bodies[8] == 0.0
+}

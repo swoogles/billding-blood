@@ -39,7 +39,12 @@ let gpu, unavailable = !navigator.gpu
 // Why the GPU is or isn't in use, for the controls. A phone has no console to read.
 let gpuNote = unavailable ? 'WebGPU is off: this browser does not offer it here' : ''
 const profile = new Map()
-onmessage = async ({ data }) => {
+// What the page hasn't been shown yet: the state after the last step.
+let report = null
+// A step waits on the GPU, and the page can ask for the next one meanwhile. Take them in turn.
+let turn = Promise.resolve()
+onmessage = ({ data }) => { turn = turn.then(() => handle(data)) }
+async function handle(data) {
   try {
     const { scene, steps, gravity, reset, buffer, theta, showTree, launch, merging } = data
     if (reset) {
@@ -71,6 +76,13 @@ onmessage = async ({ data }) => {
       new Float64Array(e.memory.buffer, p+count*64, 8).set([...launch.pose, unit*launch.mass, ++serial])
       count++
     }
+    const show = about => {
+      const n = count * 8, length = (n + boxLength) * 4
+      const frame = new Float32Array(buffer?.byteLength >= length ? buffer : new ArrayBuffer(length))
+      frame.set(new Float64Array(e.memory.buffer, p, n))
+      frame.set(new Float64Array(e.memory.buffer, q, boxLength), n)
+      postMessage({ ...about, frame, boxLength }, [frame.buffer])
+    }
     let cells, backend = 'Blood', tree = 0, wait = 0
     const start = performance.now()
     const boxLength = showTree ? 4 * Math.max(1,count) : 4
@@ -95,12 +107,22 @@ onmessage = async ({ data }) => {
         console.warn('Using Blood gravity:', error.message)
       }
     }
+    // While a big scene plays, hand over the last step's result as the GPU works on this one. The
+    // page is a step behind until it pauses, and asks once more then.
+    let shown = false
+    const during = data.playing && large && steps === 1 && report ? () => { shown = true; show(report) } : null
     for (let i = 0; i < Math.max(1, steps); i++) {
+      // Nothing moves, so there's no need for a tree, and a million bodies' would take 200 MB.
+      if (!steps && large) {
+        cells = reset ? 0 : report?.cells ?? 0
+        backend = reset ? 'Blood' : report?.backend ?? 'Blood'
+        break
+      }
       const begin = performance.now()
       const sample = eligible && auto && times.gpu.length < 6
       if (eligible && gpu && (!auto || (sample ? times.cpu.length >= 4 : times.faster))) {
         let solved = 0
-        try { solved = await gpu(p,count,q,boxLength,theta,gravity) }
+        try { solved = await gpu(p,count,q,boxLength,theta,gravity,during) }
         catch (error) {
           unavailable = true
           gpuNote = `WebGPU stopped (${gpu.chip}): ${error.message}`
@@ -135,12 +157,10 @@ onmessage = async ({ data }) => {
     }
     tick += steps
     const ms = performance.now() - start
-    const n = count * 8
-    const length = (n + boxLength) * 4
-    const frame = new Float32Array(buffer?.byteLength >= length ? buffer : new ArrayBuffer(length))
-    frame.set(new Float64Array(e.memory.buffer, p, n))
-    frame.set(new Float64Array(e.memory.buffer, q, boxLength), n)
-    postMessage({ frame, cells, tick, count, boxLength, steps, ms, tree, wait, stalls:gpu?.stalls ?? 0, leaf:gpu?.leaf, unit, merges, backend, unavailable, gpuNote, full: count >= capacity }, [frame.buffer])
+    const about = { cells, tick, count, steps, ms, tree, wait, stalls:gpu?.stalls ?? 0, leaf:gpu?.leaf, unit, merges, backend, unavailable, gpuNote, full: count >= capacity }
+    if (!shown) show(about)
+    // Already shown, so its time has been counted.
+    report = shown ? about : { ...about, steps:0 }
   } catch (error) {
     if (capacity > 101000 || data.count > 100000) {
       console.warn('Too many bodies:', error.message)

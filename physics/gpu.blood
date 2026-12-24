@@ -200,17 +200,25 @@ pub fn pack_tree(bodies: [f64], mut boxes: [f64], mut nodes: [f32], mut targets:
     count.cells.to_u32()
 }
 
-// Keep positions, velocities and the integrator in double precision.
+// Keep positions, velocities and the integrator in double precision. The shader marks each answer
+// with a 1. A body without one, or with one that isn't finite, stays put; returns how many.
 @export("integrate")
-pub fn integrate(mut bodies: [f64], accelerations: [f32], slots: [u32], dt: f64, gravity: f64) {
+pub fn integrate(mut bodies: [f64], accelerations: [f32], slots: [u32], dt: f64, gravity: f64) -> u32 {
+    let missing: u32 = 0
     for i in 0..bodies.len()/8 {
         let a = Point {
             x: accelerations[i*4].to_f64()
             y: accelerations[i*4+1].to_f64()
             z: accelerations[i*4+2].to_f64()
         }
+        let sum = a.x + a.y + a.z
+        if accelerations[i*4+3] != 1.0 || sum - sum != 0.0 {
+            missing += 1
+            continue
+        }
         step_body(mut bodies, slots[i].to_u64()*8, a, dt, gravity)
     }
+    missing
 }
 
 // Put the bodies in tree order, so neighbors in space are neighbors in memory.

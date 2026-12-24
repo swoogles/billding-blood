@@ -27,6 +27,7 @@ run(async person => {
   if (process.env.SHOT) await p.screenshot({path:process.env.SHOT+'-finished.png'})
   await p.click('#results')
   await until('copies all three', async () => /(1,000,000|100,000) bodies[\s\S]*\nFast\n[\s\S]*\nFine\n[\s\S]*\nFast again\n/.test(await copied()))
+  if (await p.evaluate(() => !!navigator.gpu)) check('sorts correctly on the GPU',/GPU sort of 1,000,000 keys, 8 passes: private [\d.]+ ms, workgroup [\d.]+ ms$/.test(await copied()))
   check('nothing left out',!/not enough|stopped|NaN|undefined/.test(await copied()))
   console.log(await copied())
 },400000)

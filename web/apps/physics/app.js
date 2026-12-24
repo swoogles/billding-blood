@@ -121,7 +121,7 @@ $('edit').onclick = () => {
   showEditor()
 }
 function showEditor() {
-  if (!opening || pending || reset || singles || launches.length || edit) return
+  if (!opening || pending || reset || refresh || singles || launches.length || edit) return
   opening = false
   if (tracked < 0) return
   $('editor-title').textContent = `Edit star #${trackedId}`
@@ -176,6 +176,8 @@ canvas.onkeydown = e => {
   }
 }
 function play(value) {
+  // A big scene shows each step while the next is worked out (worker.js), so catch up.
+  if (running && !value && large) refresh = true
   running = value
   dirty = true
   blendTime = 0
@@ -458,7 +460,7 @@ worker.onmessage = ({ data }) => {
     frames = ticks = compute = building = waiting = measuredAt = 0
     $('rate').textContent = ''
   }
-  const metric = data.merges ? `${data.merges} merged` : `${data.cells} cells`
+  const metric = !data.cells ? 'no tree yet' : data.merges ? `${data.merges} merged` : `${data.cells} cells`
   $('stats').value = `${data.count} ${data.count === 1 ? 'body' : 'bodies'} · ${metric} · t ${(data.tick*.004).toFixed(3)}`
   showEditor()
   // A slow solve can finish between display frames. Start the next one immediately.
@@ -484,7 +486,7 @@ function dispatch() {
     markGpu(running && solver.value !== 'cpu' && !$('merge').checked && (count >= 10000 || solver.value === 'gpu'))
     worker.postMessage({ scene, count, reset, steps, gravity: Number($('gravity').value),
       followed: trackedId, merging: $('merge').checked, mobile, solver:solver.value, launch: launches.shift(), edit,
-      theta: Number($('theta').value), showTree: $('tree').checked, buffer: spare }, spare ? [spare] : [])
+      theta: Number($('theta').value), playing:running && !singles, showTree: $('tree').checked, buffer: spare }, spare ? [spare] : [])
     pending = true
     edit = null
     reset = refresh = false
@@ -568,7 +570,17 @@ async function benchmark() {
     rows.push([name, record.brief()])
     results.push(`${name}${run.stopped ? ` (stopped: ${run.stopped})` : ''}\n${record.summary()}`)
   }
-  const report = `${await setup()}\nBenchmark: each mode restarts the scene, warms up, then is measured for 12 s or 20 steps\n\n${results.join('\n\n')}`
+  play(false)
+  let sorting = ''
+  if (!run.stopped && !slow()) {
+    // Groundwork for keeping everything on the GPU: how fast can this one sort?
+    $('stage').textContent = 'Last bit: sorting on the GPU'
+    $('done').value = 1
+    while (pending || refresh) await new Promise(r => setTimeout(r, 50))
+    const { probeSort } = await import('/sort.js')
+    sorting = `\n\nGPU sort of ${latest.count.toLocaleString('en-US')} keys, 8 passes: ${await probeSort(latest.count).catch(error => error.message)}`
+  }
+  const report = `${await setup()}\nBenchmark: each mode restarts the scene, warms up, then is measured for 12 s or 20 steps\n\n${results.join('\n\n')}${sorting}`
   for (const [id,value] of before) $(id).value = value
   for (const [id,value] of checks) $(id).checked = value
   updateSolver()

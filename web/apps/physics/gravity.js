@@ -99,7 +99,7 @@ async function createGravity(e, capacity, batch, leaf = null, adapt = false) {
     if (nudges && performance.now()-began > 1000) solve.stalls++
   }
   const trials = new Map()
-  const solve = async (p, count, q, boxLength, theta, gravity) => {
+  const solve = async (p, count, q, boxLength, theta, gravity, during) => {
     if (failed) throw failed
     const key = `${count}:${theta}`
     if (!trials.has(key)) trials.set(key, { times:LEAVES.map(() => []), best:leaf })
@@ -130,6 +130,8 @@ async function createGravity(e, capacity, batch, leaf = null, adapt = false) {
       if (start+part === count) encoder.copyBufferToBuffer(output,0,staging,0,bytes)
       device.queue.submit([encoder.finish()])
     }
+    // The CPU has nothing to do until the GPU answers, and the bodies don't change before then.
+    during?.()
     await finished(bytes, 10 + Math.ceil(count/50000))
     solve.tree = built-began
     solve.wait = performance.now()-built
@@ -147,13 +149,10 @@ async function createGravity(e, capacity, batch, leaf = null, adapt = false) {
     solve.leaf = trial.note
     try {
       if (failed) throw failed
-      const a = new Float32Array(staging.getMappedRange(0,bytes))
-      for (let i=0; i<a.length; i+=4) {
-        if (a[i+3] !== 1 || !Number.isFinite(a[i]+a[i+1]+a[i+2])) throw Error('Invalid acceleration')
-      }
-      new Float32Array(e.memory.buffer,targets,count*4).set(a)
+      new Float32Array(e.memory.buffer,targets,count*4).set(new Float32Array(staging.getMappedRange(0,bytes)))
     } finally { staging.unmap() }
-    e.integrate(p,count*8,targets,count*4,slots,count,.004,gravity)
+    const missing = e.integrate(p,count*8,targets,count*4,slots,count,.004,gravity)
+    if (missing) throw Error(`no valid answer for ${missing} bodies`)
     return cells
   }
   solve.stalls = 0
