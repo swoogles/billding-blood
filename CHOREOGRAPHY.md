@@ -24,6 +24,11 @@ Direct runs default to 8090. Scala reference uses 8186.
 
 ### Release log
 
+- 2026-12-24 Video song clock + editor play `f0986a1`, Fly image
+  `deployment-01MAKKEBYE6GJJZ87GA74EKAWP`. Health 200, six web assets match.
+  Chromium+WebKit dance_film_song, stage_play; Chromium stage, stage_edit, positions,
+  dance_music, dance_film. 88 Blood tests.
+
 - 2026-12-23 Add/remove `347638a`, Fly v51 `01MAJC1536CSZF0J3HJH9VNWFE`.
   Health and twelve matching assets. Integrated schedule `128260d` for the
   following timing work. Synthetic template editor_counts_52 includes Scala
@@ -118,13 +123,14 @@ page measures it from the kept song file when it has one.
 - [x] V6 Formations editor plays: play/pause with the rehearsal song (or silently) from the
   shown formation, dots walk on the song clock, filmstrips follow, stop leaves you editing
   the formation on screen.
-- [ ] V7 Music screen: cue ticks and the current formation on the player bar; whole-song
-  position always visible.
+- [ ] V7 Music screen: cue ticks and the current formation on the player bar. (Editor now
+  always shows the whole-song position.)
 - [ ] V8 Paths: each selected dancer's walk into the shown formation (and optional ghosts of
   the previous one); close-pass/overlap warnings, dismissible.
 - [ ] V9 Name dancers and change the roster safely (Scala `PUT names`), within limits.
-- [ ] V10 Unmatched video says so in the player, and leaders can see why (`note`).
-- [ ] V11 Scrub: drag along the song bar in the editor to see the formation at any moment.
+- [x] V10 Unmatched video says so in its row ("Not lined up with the song"); leaders also see `note`.
+- [x] V11 Scrub: the editor's song bar (formation ticks, cue lines, shaded walks, playhead); drag to
+  see any moment, release opens the nearest formation.
 
 ## Release checklist
 

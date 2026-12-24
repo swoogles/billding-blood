@@ -19,6 +19,8 @@ priv struct StageView {
     pub conflict: str,
     pub backups: u64,
     pub spans: Vec<dance.Span>,
+    /// The song's length when the page has it, else 0.
+    pub length: f64,
 }
 
 @derive(std.Json)
@@ -92,6 +94,11 @@ fn Model.film_stage_answer(mut m: Model, a: kit.Answer) {
     m.page.ask(kit.Request { op: "filmStage", body: std.json.encode(view) })
 }
 
+/// How long a piece's song is, when it's the one on the page.
+priv fn Model.song_length(m: Model, piece: str) -> f64 {
+    if m.page.sound.is_ready() && m.piece_playing() is .Some(one) && one.piece == piece { m.page.sound.length } else { 0.0 }
+}
+
 /// Opens a piece's formations on the one danced at `at` seconds into its song.
 fn Model.open_stage(mut m: Model, piece: str, at: f64) {
     if !m.is_dancer() || !m.dance.fetching_stage.is_empty() || dance.piece(piece).is_none() { return }
@@ -118,7 +125,7 @@ fn Model.stage_answer(mut m: Model, a: kit.Answer) {
     let view = StageView { title: dance.piece_name(sheet.piece), offline: a.status == 203, stage: plan.stage, people: plan.roster(), chapters, times,
         path: "/api/dance/stage/${sheet.piece}", editing, undo: !h.past.is_empty(), redo: !h.future.is_empty(),
         version: opened.version, pending: opened.pending, conflict: opened.conflict, backups: opened.backups,
-        index: plan.index_at(m.dance.stage_at), spans: plan.spans(), forms: plan.formations.clone() }
+        index: plan.index_at(m.dance.stage_at), spans: plan.spans(), length: m.song_length(sheet.piece), forms: plan.formations.clone() }
     m.page.ask(kit.Request { op: "stage", body: std.json.encode(view) })
     m.dance.stage_people = view.people
     m.dance.stage_piece = sheet.piece.clone()

@@ -31,6 +31,20 @@ run(async person => {
   await dialog.getByRole('button', { name: 'Stop playing' }).click()
   await until('stopped on B, to edit', async () => /2 of 3/.test(await small()) && await sky.getAttribute('transform') === 'translate(2 0)')
 
+  // Dragging along the song shows any moment; letting go opens the formation nearest then. The bar is 16 s long:
+  // the last formation is reached at 12, and a little after.
+  const bar = await dialog.locator('.timeline').boundingBox()
+  const x = t => bar.x + bar.width * t / 16, y = bar.y + bar.height / 2
+  await dancer.mouse.move(x(.5), y)
+  await dancer.mouse.down()
+  await dancer.mouse.move(x(2.5), y, { steps: 4 })
+  const near = async (x, y) => { const [a, b] = (await sky.getAttribute('transform')).match(/[-\d.]+/g).map(Number); return Math.abs(a - x) < .1 && Math.abs(b - y) < .1 }
+  await until('halfway, while dragging', async () => await near(1, .75) && /walking to Start B/.test(await small()))
+  await dancer.mouse.move(x(2.8), y)
+  await dancer.mouse.up()
+  await until('let go nearer B, on B', async () => /2 of 3/.test(await small()) && await sky.getAttribute('transform') === 'translate(2 0)')
+  await shot(dancer, 'stage-timeline')
+
   // Closing while it plays stops it.
   await play.click()
   await dialog.getByRole('button', { name: 'Stop playing' }).waitFor()

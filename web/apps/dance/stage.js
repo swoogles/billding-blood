@@ -81,6 +81,7 @@ export function stage({ body }, recover) {
       <button class="play" aria-label="Play from here">▶</button>
       <button aria-label="Next formation">›</button>
     </nav>
+    <div class="timeline" role="slider" tabindex="0" aria-label="Where in the song"><span class="now"></span></div>
     <section>
       <div class="pad" role="application" aria-label="Trackpad" tabindex="0" hidden>Slide to move · Tap an edge to nudge<br>Two fingers to turn or pinch</div>
       <div class="preferences"><label><input type="checkbox"> Show names</label><button hidden>Pad settings</button></div>
@@ -423,12 +424,22 @@ export function stage({ body }, recover) {
     if (!playing || !panel.open) return
     const t = clockNow()
     if (t === null) { stopPlaying(); return }
-    const [i, walking] = momentAt(spans, t)
+    const i = momentAt(spans, t)[0]
     if (i !== playing.shown) {
       playing.shown = i
-      const c = chapters.findIndex(c => i >= c.first && i < c.first + c.starts.length)
-      if (c >= 0) show(c, i - chapters[c].first)
+      showFormation(i)
     }
+    drawAt(t)
+    playFrame = requestAnimationFrame(playTick)
+  }
+  const showFormation = i => {
+    const c = chapters.findIndex(c => i >= c.first && i < c.first + c.starts.length)
+    if (c >= 0) show(c, i - chapters[c].first)
+  }
+  // Everyone where they are `t` seconds into the song, between formations if they're walking.
+  function drawAt(t) {
+    const [i, walking] = momentAt(spans, t)
+    for (const dot of dots) dot.style.display = ''
     const to = forms[i + 1]?.dancers
     people.forEach((p, n) => {
       const at = forms[i].dancers[p.id]
@@ -438,8 +449,45 @@ export function stage({ body }, recover) {
       if (selected.size === 1 && selected.has(p.id)) updateTag([x, y])
     })
     find('nav small').textContent = `${songClock(t)}${walking ? ` · walking to ${nameOf(i + 1)}` : ''}`
-    playFrame = requestAnimationFrame(playTick)
+    placeHead(t)
   }
+  // The whole song along the bottom: a tick where each formation is reached, its walk shaded before it. Dragging
+  // along it shows any moment, and letting go opens the formation nearest then.
+  const timeline = find('.timeline'), head = timeline.querySelector('.now')
+  const songEnd = () => Math.max(model.length || 0, (spans.at(-1)?.arrive ?? 0) + 4, ...chapters.map(c => c.at + 4))
+  function drawTimeline() {
+    for (const old of timeline.querySelectorAll('i,b')) old.remove()
+    const all = songEnd(), at = (el, a, b = a) => { el.style.left = `${a / all * 100}%`; el.style.width = b > a ? `${(b - a) / all * 100}%` : ''; timeline.append(el) }
+    spans.forEach((span, k) => {
+      if (k && span.arrive > spans[k - 1].leave) at(document.createElement('b'), spans[k - 1].leave, span.arrive)
+      at(document.createElement('i'), span.arrive)
+    })
+    for (const c of chapters) { const cue = document.createElement('i'); cue.className = 'cue'; at(cue, c.at) }
+    timeline.setAttribute('aria-valuemin', 0)
+    timeline.setAttribute('aria-valuemax', Math.round(all))
+  }
+  function placeHead(t) {
+    head.style.left = `${Math.max(0, Math.min(1, t / songEnd())) * 100}%`
+    timeline.setAttribute('aria-valuenow', Math.round(t))
+    timeline.setAttribute('aria-valuetext', songClock(t))
+  }
+  let scrubbing = false
+  const timeAt = e => { const box = timeline.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * songEnd() }
+  timeline.onpointerdown = e => {
+    if (dragging || saving || !forms.length) return
+    stopPlaying()
+    scrubbing = true
+    timeline.setPointerCapture(e.pointerId)
+    drawAt(timeAt(e))
+  }
+  timeline.onpointermove = e => { if (scrubbing) drawAt(timeAt(e)) }
+  timeline.onpointerup = e => {
+    if (!scrubbing) return
+    scrubbing = false
+    const [i, walking] = momentAt(spans, timeAt(e))
+    showFormation(walking > .5 ? i + 1 : i)
+  }
+  timeline.onpointercancel = () => { if (scrubbing) { scrubbing = false; show(chapter, part) } }
   function nameOf(k) {
     const c = chapters.find(c => k >= c.first && k < c.first + c.starts.length)
     return !c ? '' : c.starts.length > 1 ? `${c.name} ${String.fromCharCode(65 + k - c.first)}` : c.name
@@ -483,6 +531,7 @@ export function stage({ body }, recover) {
       (walk && index ? ` · Walk ${walk} counts` : '') : 'No formation yet'
     for (const dot of dots) dot.style.display = starts.length ? '' : 'none'
     showing = starts.length ? forms[index] : null
+    placeHead(starts.length ? spans[index]?.arrive ?? current.at : current.at)
     pad.hidden = !model.editing || !showing || !!playing
     updateTag()
     enable()
@@ -495,8 +544,8 @@ export function stage({ body }, recover) {
       dots[n].setAttribute('transform', `translate(${x} ${y})`)
     })
   }
-  panel.committed = (i, sheet, history, movement, timeline) => {
-    if (timeline) spans = timeline
+  panel.committed = (i, sheet, history, movement, timing) => {
+    if (timing) { spans = timing; drawTimeline() }
     model.undo = !!history.past.length
     model.redo = !!history.future.length
     saving = false
@@ -548,6 +597,7 @@ export function stage({ body }, recover) {
     }
   }
   panel.onclose = () => { stopPlaying(); disposePad(); sections.dispose(); parts.dispose(); panel.remove(); pick('close') }
+  drawTimeline()
   const start = chapters.findIndex(c => index >= c.first && index < c.first + c.starts.length)
   show(start, index - chapters[start].first)
   if (model.conflict || model.pending) panel.sync(model)
