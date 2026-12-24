@@ -95,6 +95,7 @@ pub fn Model.place(mut m: Model, heights: Vec<f32>) {
 pub fn Model.show_rows(mut m: Model, move rows: Vec<kit.Row<Msg>>) {
     let heights: Vec<f32> = []
     for r in rows { heights.push(r.height()) }
+    m.page.tags = kit.share_tags(rows)
     m.rows = move rows
     m.place(heights)
 }

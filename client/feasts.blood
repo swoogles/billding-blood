@@ -80,6 +80,8 @@ pub struct Feasts {
     pub draft: Option<feasts.Draft> = .None,
     /// Whether the form that's open is about that one.
     pub drafting: bool = false,
+    /// How far in the screen on show is: see [[Model.feast_scene]].
+    pub depth: u64 = 0,
 }
 
 priv const LENGTHS: [str; 9] = ["1 minute", "3 minutes", "5 minutes", "10 minutes", "15 minutes", "20 minutes", "30 minutes", "45 minutes", "1 hour"]

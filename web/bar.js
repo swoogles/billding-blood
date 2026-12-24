@@ -98,10 +98,21 @@ export function appBar(here, saved, leave, home, { display, drew = () => {} } = 
     if (!app) return null
     return menu.who && navigator.onLine ? `${app.url}auth/signin?return=${encodeURIComponent(path)}` : new URL(path, app.url).href
   }
-  // Whether they came here from another of these apps.
-  function fromAnotherApp() {
+  // The app called `name`, if they may open it.
+  const app = name => menu?.apps.find(a => a.name === name) ?? null
+  // The app they came here from, if it's another of these, with the page of apps as "All apps". On a first visit
+  // there's no list of apps yet, so it's any page of this site, with no name.
+  function cameFrom() {
     const from = URL.canParse(document.referrer) ? new URL(document.referrer).origin : ''
-    return from !== location.origin && !!menu && (new URL(menu.home).origin === from || menu.apps.some(a => new URL(a.url).origin === from))
+    // Signing in isn't coming from an app.
+    if (!from || from === location.origin || new URL(from).hostname.startsWith('auth.')) return null
+    if (!menu) {
+      const site = host => host.endsWith('localhost') ? 'localhost' : host.split('.').slice(-2).join('.')
+      return site(new URL(from).hostname) === site(location.hostname) ? {} : null
+    }
+    if (new URL(menu.home).origin === from) return { title: 'All apps' }
+    return menu.apps.find(a => new URL(a.url).origin === from) ?? null
   }
-  return { address, fromAnotherApp }
+  const fromAnotherApp = () => !!cameFrom()
+  return { address, app, cameFrom, fromAnotherApp }
 }

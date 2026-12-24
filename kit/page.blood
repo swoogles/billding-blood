@@ -176,6 +176,10 @@ pub enum Stage { Loading, SignedOut, Failed, Ready }
 @derive(Copy, Eq, Show)
 pub enum Bar { Hidden, Add, Search }
 
+/// How a screen was come to, which says where its rows come in from: see [[Page.turn]].
+@derive(Copy, Eq, Show)
+pub enum Way { Here, Forward, Back }
+
 /// From `from`, in seconds since 1970, the reader's clock is `offset` seconds ahead of UTC.
 @derive(std.Json)
 priv struct Turn {
@@ -193,6 +197,11 @@ pub struct Page {
     pub motion: str = "Gentle",
     /// Scrolling already supplies intermediate positions, including touch inertia.
     pub scrolling: bool = false,
+    /// The screen on show, for an app that goes between them with [[Page.turn]], and the way it was come to.
+    pub scene: str = "",
+    pub way: Way = Way.Here,
+    /// What each row says, when no other row on its screen says the same: see [[share_tags]].
+    pub tags: Vec<str> = [],
     pub progress_label: str = "",
     pub undo_label: str = "",
     pub undo_action: str = "",
@@ -455,6 +464,15 @@ pub fn Page.place(mut p: Page, heights: Vec<f32>, bars: f32) {
 
 pub fn Page.scroll_to_top(mut p: Page) { let _ = p.list.scroll_to(0) }
 
+/// Goes to the screen `scene` names. Something said on both screens moves from where it was to where it is now,
+/// and the rest of the last one fades as this one's rows come in: from below going `Forward`, from above going `Back`.
+/// The same screen again changes nothing.
+pub fn Page.turn(mut p: Page, scene: str, way: Way) {
+    if scene == p.scene { return }
+    p.scene = scene.clone()
+    p.way = way
+}
+
 /// A persistent action independent of prompts, sync status and scroll position.
 /// The app owns the inverse and handles Key("Undo") / Key("DismissUndo").
 /// Supply "" when leaving the affected screen or once the inverse is invalid.
@@ -509,7 +527,10 @@ pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
         let a = std.json.decode<Answer>(text) catch { _ => return .Bad }
         if p.took_who(a, kind == 15) { .Resized } else if kind == 15 { .Remembered(a) } else { .Answered(a) }
     } else if kind == 4 { p.pressed(text) }
-    else if kind == 7 {
+    else if kind == 7 && text == "end" {
+        p.scrolling = false
+        .Nothing
+    } else if kind == 7 {
         let down: i64 = std.num.parse_i64(text) catch { _ => return .Bad }
         p.scrolling = true
         let _ = p.list.scroll_by(down.to_f32())

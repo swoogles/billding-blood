@@ -34,18 +34,32 @@ const icons = {
 }
 const alias = { new:'add', write:'edit', start:'groceries', cancel:'clear', focus:'lists', uncheck:'lists', part:'pieces', view:'change', from:'here', to:'here', past:'schedule', 'menu-page':'schedule', 'check-in':'sun', history:'now', scenes:'lists', all:'lists', 'timer-0':'timer', 'timer-1':'timer', topics:'lists', propose:'add', in:'done', out:'clear' }
 
+// How the buttons move when the screen changes: as kit's own glide on the canvas.
+const GLIDE = 'cubic-bezier(.2,.72,.22,1)'
+const moving = () => document.documentElement.dataset.motion !== 'Minimal' && !matchMedia('(prefers-reduced-motion: reduce)').matches
+
 export function bottomBar(run) {
   const dock = document.getElementById('dock')
   const row = document.getElementById('actions')
+  // A button on both screens is the same one, so it slides to its new place; a new one rises in, and one
+  // that's gone fades where it was.
   function show(actions) {
     const focused = document.activeElement?.dataset.action
+    const was = new Map([...row.children].map(b => [b.dataset.action, b]))
+    const alone = was.size === 1
+    const glide = moving() && was.size > 0
+    const from = new Map(glide ? [...was].map(([key, b]) => [key, b.getBoundingClientRect()]) : [])
     const buttons = actions.map(({key, label, primary, chosen, danger}) => {
-      const b = document.createElement('button')
+      const b = was.get(key) ?? document.createElement('button')
+      was.delete(key)
       b.type = 'button'
       b.dataset.action = key
       b.className = primary ? 'primary' : chosen ? 'chosen' : danger ? 'danger' : ''
       const icon = icons[alias[key] ?? key] ?? icons.menu
-      b.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${icon}"/></svg><span></span>`
+      if (b.icon !== icon) {
+        b.icon = icon
+        b.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${icon}"/></svg><span></span>`
+      }
       b.lastChild.textContent = label
       b.title = label
       b.onclick = () => run(key)
@@ -54,6 +68,27 @@ export function bottomBar(run) {
     row.replaceChildren(...buttons)
     row.scrollLeft = 0
     if (focused) buttons.find(b => b.dataset.action === focused)?.focus({preventScroll:true})
+    if (!glide) return
+    buttons.forEach((b, i) => {
+      const before = from.get(b.dataset.action), now = b.getBoundingClientRect()
+      if (!before) b.animate([{ opacity: 0, transform: 'translateY(12px) scale(.9)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: 30 * i, easing: GLIDE, fill: 'backwards' })
+      else if (before.left !== now.left || before.width !== now.width) {
+        b.animate([{ transform: `translateX(${before.left - now.left}px) scaleX(${before.width / Math.max(1, now.width)})` }, { transform: 'none' }], { duration: 280, easing: GLIDE })
+      }
+    })
+    for (const [key, b] of was) leaving(b, from.get(key), alone)
+  }
+  // What's gone fades out where it stood, looking as it did, out of the way of presses and screen readers.
+  function leaving(b, at, alone) {
+    if (!at?.width) return
+    const gone = document.createElement('div')
+    gone.className = alone ? 'gone alone' : 'gone'
+    gone.inert = true
+    Object.assign(gone.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px` })
+    b.onclick = null
+    gone.append(b)
+    dock.append(gone)
+    gone.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(8px) scale(.92)' }], { duration: 200, easing: 'ease-in', fill: 'forwards' }).finished.then(() => gone.remove(), () => gone.remove())
   }
   function scroll(delta) {
     const direction = delta > 0 ? 'down' : 'up'

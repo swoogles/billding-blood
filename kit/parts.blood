@@ -235,19 +235,32 @@ priv fn Page.taken<Msg>(p: Page, buttons: Vec<Button<Msg>>) -> f32 {
 /// Draws `r`, which has a row of its own height to itself.
 pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, r: Row<Msg>) {
     let room = p.column()
+    let leaf = p.leaf(r)
     match r {
         .Gap | .Native(_) | .Picture { .. } => {},
-        .Title(t) => v.text_box("t", p.widths.fitted(t, 30.0, true, room), px(room), .Fill, look.title),
-        .Heading(t) => v.text_box("t", p.widths.fitted(t, HEAD_SIZE, true, room), px(room), .Fill, look.head),
+        .Title(t) => {
+            v.text_box("t", p.widths.fitted(t, 30.0, true, room), px(room), .Fill, look.title)
+            tag_last(mut v, leaf)
+        },
+        .Heading(t) => {
+            v.text_box("t", p.widths.fitted(t, HEAD_SIZE, true, room), px(room), .Fill, look.head)
+            tag_last(mut v, leaf)
+        },
         .Counted { name, left } => {
             let count = if left == 0 { "✓ Complete" } else { "$left left" }
             let width = p.widths.of(count, SMALL_SIZE, false) + 12.0
             v.text_box("section", p.widths.fitted(name, HEAD_SIZE, true, room - width), px(room - width), .Fill, look.head)
             v.text_box("remaining", count, px(width), .Fill, look.count)
         },
-        .Note(t) => v.text_box("t", t, px(room), .Fill, look.soft),
+        .Note(t) => {
+            v.text_box("t", t, px(room), .Fill, look.soft)
+            tag_last(mut v, leaf)
+        },
         .Trouble(t) => v.text_box("t", t, px(room), .Fill, look.trouble),
-        .Press(b) => p.button(mut v, look, b, p.button_width(b.label), TAP),
+        .Press(b) => {
+            p.button(mut v, look, b, p.button_width(b.label), TAP)
+            tag_last(mut v, leaf)
+        },
         .Tiles { tiles, tones, high } => {
             let w = (room - TILE_GAP) / 2.0
             v.row("tiles", ui.Box { w: .Fill, h: px(high), gap: TILE_GAP }) { mut v =>
@@ -263,6 +276,7 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
             v.col("pick", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 v.row("first", ui.Box { w: .Fill, h: px(TAP), gap: 8.0, align: .Center }) { mut v =>
                     v.button_box("open", "$cut$after", px(room - side), px(TAP), if chosen { look.chosen_row } else { look.row }, msg.clone())
+                    tag_last(mut v, leaf)
                     if beside is .Some(b) { p.button(mut v, look, b, side - 8.0, TAP) }
                 }
                 if !detail.is_empty() { p.under(mut v, "detail", 13.0, p.widths.fitted(detail, SMALL_SIZE, false, room - 26.0), SMALL_LINE, look.small) }
@@ -276,6 +290,7 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
                 v.row("first", ui.Box { w: .Fill, h: px(TAP), align: .Center }) { mut v =>
                     v.button_box("open", "${if checked { "✓" } else { "○" }}  ${name[0]}", px(room - side), px(TAP), style, msg.clone())
                     v.describe_switch(checked)
+                    tag_last(mut v, leaf)
                     if beside is .Some(b) { p.button(mut v, look, b, side, TAP) }
                 }
                 for i in 1..name.len() {
@@ -295,7 +310,10 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
         .Text { lines, big, detail } => {
             let tall: f32 = if big { BIG_LINE } else { TEXT_LINE }
             v.col("text", ui.Box { w: px(room), h: .Fill }) { mut v =>
-                for i in 0..lines.len() { v.text_box("$i", lines[i], px(room), px(tall), if big { look.big } else { look.body }) }
+                for i in 0..lines.len() {
+                    v.text_box("$i", lines[i], px(room), px(tall), if big { look.big } else { look.body })
+                    if i == 0 { tag_last(mut v, leaf) }
+                }
                 for i in 0..detail.len() { v.text_box("detail-$i", detail[i], px(room), px(SMALL_LINE), look.small) }
             }
         },
@@ -326,6 +344,7 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
             let side: f32 = 52.0
             v.row("jump", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center }) { mut v =>
                 v.button_box("go", p.widths.fitted(label, BIG_SIZE, true, room - side - 34.0), px(room - side - 8.0), px(JUMP), if on { look.jump_on } else { look.jump }, msg.clone())
+                tag_last(mut v, leaf)
                 v.text_box("at", after, px(side), px(SMALL_LINE), look.count)
             }
         },
@@ -385,13 +404,16 @@ pub fn Page.under<Msg>(p: Page, mut v: ui.View<Msg>, key: str, inset: f32, text:
 pub const HEADER: f32 = 60.0
 
 /// The rows on screen now, each drawn by `row` in a space of its own. `lit` says which to show as current.
+/// In an app that goes between screens with [[Page.turn]], each screen's rows are its own, so they come and go
+/// with it, and a row saying what one on the last screen said moves from there.
 pub fn Page.rows<Msg>(p: Page, mut v: ui.View<Msg>, rows: Vec<Row<Msg>>, lit: |u64| -> bool, row: |mut ui.View<Msg>, u64| -> ()) {
     let room = p.column()
     let current = v.style(ui.Style { bg: .Some(color(TINT).with_alpha(0.45)) })
     let glide = if p.scrolling { v.style(ui.Style { transition: .Snap }) } else { v.style(ui.Style {
         animate: true, fade_enter: true, fade_exit: true,
-        transition: .Curve(if p.motion == "Playful" { ui.motion.MORPH.enter } else { ui.motion.GLIDE.enter }),
+        transition: p.spring(),
     }) }
+    let turning = p.is_turning()
     v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
         let at = p.list.shown()
         v.list("rows", ui.Box { w: px(room), h: .Fill }, at) { mut v =>
@@ -400,12 +422,75 @@ pub fn Page.rows<Msg>(p: Page, mut v: ui.View<Msg>, rows: Vec<Row<Msg>>, lit: |u
                 let key = if i < rows.len() && p.motion != "Minimal" { rows[i].motion_key() } else { "" }
                 if !key.is_empty() {
                     v.row(key, ui.Box { style: glide, w: px(room), h: px(tall), align: .Center }) { mut v => row(mut v, i) }
+                } else if turning {
+                    // A row is known by what it says, so on the same screen it moves to where that is now, as a search narrows.
+                    let tag = if i < p.tags.len() { p.tags[i].clone() } else { "" }
+                    let style = if p.scrolling { glide } else { v.style(ui.Style {
+                        animate: true, fade_enter: true, fade_exit: true, opacity_window: THROUGH, enter_dy: p.rise(i - at.first),
+                        transition: if tag.is_empty() { p.spring() } else { p.carry() },
+                    }) }
+                    v.row(if tag.is_empty() { "${p.scene}/$i" } else { "${p.scene}:$tag" }, ui.Box { style: if lit(i) { current } else { style }, w: px(room), h: px(tall), align: .Center }) { mut v =>
+                        if !tag.is_empty() { v.shared(tag) }
+                        row(mut v, i)
+                    }
                 } else {
                     v.row_ix(i, ui.Box { style: if lit(i) { current } else { ui.StyleId.none() }, w: px(room), h: px(tall), align: .Center }) { mut v => row(mut v, i) }
                 }
             }
         }
     }
+}
+
+/// Whether screens come and go as they're turned between, rather than changing where they stand.
+pub fn Page.is_turning(p: Page) -> bool { !p.scene.is_empty() && p.motion != "Minimal" }
+
+/// How things on the screen move: with a little bounce for someone who chose Playful.
+priv fn Page.spring(p: Page) -> ui.Transition { .Curve(if p.motion == "Playful" { ui.motion.MORPH.enter } else { ui.motion.GLIDE.enter }) }
+
+/// How something on both screens goes from one place to the other: a little slower than what's around it, so the eye follows it there.
+priv fn Page.carry(p: Page) -> ui.Transition {
+    .Curve(if p.motion == "Playful" { ui.motion.Spring { duration: 0.42, bounce: 0.18 } } else { ui.motion.Spring { duration: 0.38, bounce: 0.0 } })
+}
+
+/// What comes in with a screen shows once what it takes the place of has mostly faded, so the two aren't read over each other.
+priv const THROUGH: ui.OpacityWindow = ui.OpacityWindow { start: 0.45, end: 1.0 }
+
+/// How far below its place row `k` from the top of a new screen starts, or above it going back: a little further
+/// for each, so they spread as they come and settle together.
+priv fn Page.rise(p: Page, k: u64) -> f32 {
+    let far = 14.0 + 5.0 * std.num.min(k, 8).to_f32()
+    match p.way { .Forward => far, .Back => 0.0 - far, .Here => 0.0 }
+}
+
+/// What a row says, for finding it on another screen: "" for one that says nothing of its own.
+pub fn Row.said<Msg>(r: Row<Msg>) -> str {
+    match r {
+        .Title(t) | .Heading(t) | .Note(t) => t.clone(),
+        .Pick { label, .. } | .Jump { label, .. } => label.clone(),
+        .Press(b) => b.label.clone(),
+        .Text { lines, .. } => std.text.join(lines, " "),
+        .Check { name, .. } => std.text.join(name, " "),
+        _ => "",
+    }
+}
+
+/// What each of `rows` says, or "" where another of them says the same, since then it can't be told which one moved.
+pub fn share_tags<Msg>(rows: Vec<Row<Msg>>) -> Vec<str> {
+    let said = [r.said() for r in rows]
+    let times: Map<str, u64> = Map.new()
+    for s in said { if !s.is_empty() { times.insert(s.clone(), (times.lookup(s) ?? 0) + 1) } }
+    [if (times.lookup(s) ?? 0) == 1 { s.clone() } else { "" } for s in said]
+}
+
+/// Tags what was declared last with `tag`, if there is one: see [[Page.leaf]].
+priv fn tag_last<Msg>(mut v: ui.View<Msg>, tag: str) { if !tag.is_empty() { v.shared(tag) } }
+
+/// What the words of `r` that say it go by, when they may be the same as words on another screen: they go there
+/// from where they are, and leave nothing behind. The row around them goes by what it says, and carries the rest.
+priv fn Page.leaf<Msg>(p: Page, r: Row<Msg>) -> str {
+    if !p.is_turning() { return "" }
+    let said = r.said()
+    if !said.is_empty() && p.tags.contains(said) { "$said/leaf" } else { "" }
 }
 
 /// Keep identities stable through insertions and sorting. Cross-fade between the
@@ -423,9 +508,21 @@ pub fn Page.header<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, ba
     let room = p.column()
     let left = room - p.button_width(back.label) - 10.0
     if other is .Some(b) { left -= p.button_width(b.label) + 10.0 }
-    v.row("top", ui.Box { w: px(room), h: px(HEADER), gap: 10.0, align: .Center }) { mut v =>
+    let turning = p.is_turning()
+    // Coming and going with its screen. Its title is the same thing as a row saying it, and moves there and back.
+    let coming = if turning { v.style(ui.Style { fade_enter: true, fade_exit: true, opacity_window: THROUGH, enter_dy: -10.0, transition: p.spring() }) } else { ui.StyleId.none() }
+    v.row("top", ui.Box { style: coming, w: px(room), h: px(HEADER), gap: 10.0, align: .Center }) { mut v =>
         p.button(mut v, look, back, p.button_width(back.label), BAR_TAP)
-        v.text_box("title", p.widths.fitted(title, HEAD_SIZE, true, left), px(left), px(BAR_TAP), look.head)
+        if turning {
+            let fading = v.style(ui.Style { fade_enter: true, fade_exit: true, opacity_window: THROUGH, transition: p.carry() })
+            v.row("title/$title", ui.Box { style: fading, w: px(left), h: px(BAR_TAP), align: .Center }) { mut v =>
+                if !title.is_empty() { v.shared(title) }
+                v.text_box("t", p.widths.fitted(title, HEAD_SIZE, true, left), px(left), px(BAR_TAP), look.head)
+                if !title.is_empty() { v.shared("$title/leaf") }
+            }
+        } else {
+            v.text_box("title", p.widths.fitted(title, HEAD_SIZE, true, left), px(left), px(BAR_TAP), look.head)
+        }
         if other is .Some(b) { p.button(mut v, look, b, p.button_width(b.label), BAR_TAP) }
     }
 }
@@ -456,7 +553,14 @@ pub const STEPS: f32 = 57.0
 pub fn Page.steps<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, before: Vec<Button<Msg>>, count: str, after: Vec<Button<Msg>>, each: f32, w: f32) {
     for i in 0..before.len() { p.button(mut v, look, before[i], each, TAP) }
     let buttons = (before.len() + after.len()).to_f32()
-    v.text_box("count", count, px(w - buttons * (each + STEP_GAP)), px(TAP), look.count)
+    let wide = w - buttons * (each + STEP_GAP)
+    if p.is_turning() {
+        // A new count rolls in the way the screen turned, over the last one fading.
+        let rolling = v.style(ui.Style { fade_enter: true, fade_exit: true, opacity_window: THROUGH, enter_dy: p.rise(0) * 0.6, transition: p.spring() })
+        v.row("count/$count", ui.Box { style: rolling, w: px(wide), h: px(TAP), align: .Center }) { mut v =>
+            v.text_box("t", count, px(wide), px(TAP), look.count)
+        }
+    } else { v.text_box("count", count, px(wide), px(TAP), look.count) }
     for i in 0..after.len() { p.button(mut v, look, after[i], each, TAP) }
 }
 

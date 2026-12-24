@@ -199,7 +199,30 @@ priv fn to_do(p: kit.Page, step: str, last: bool, size: f32, room: f32) -> Vec<k
     out
 }
 
+/// The screen on show, by name, and how far in it is: the recipes, then the tags, a tag's recipes, a recipe, and
+/// deciding what to buy or cooking it, a step at a time. Going further in is forward, and coming out is back.
+pub fn Model.feast_scene(m: Model) -> (str, u64) {
+    let screen = m.feast_screen()
+    let id = m.feasts.place.recipe.clone()
+    if m.page.stage != .Ready { ("stage", 0) }
+    else if screen.is_empty() { if m.feasts.place.tag.is_empty() { ("recipes", 0) } else { ("tag:${m.feasts.place.tag}", 2) } }
+    else if screen == "tags" { ("tags", 1) }
+    else if screen == "recipe" { ("recipe:$id", 3) }
+    else if screen == "buy" { ("buy:$id", 4) }
+    else if screen == "cook" { ("cook:$id:${m.cook_at()}", 4 + m.cook_at()) }
+    else { (screen.clone(), 3) }
+}
+
+/// Turns to the screen on show, if it isn't already, the way it lies from the last one.
+priv fn Model.turn_feasts(mut m: Model) {
+    let (scene, depth) = m.feast_scene()
+    if scene == m.page.scene { return }
+    m.page.turn(scene, if depth > m.feasts.depth { .Forward } else if depth < m.feasts.depth { .Back } else { .Here })
+    m.feasts.depth = depth
+}
+
 pub fn Model.lay_out_feasts(mut m: Model) {
+    m.turn_feasts()
     let screen = m.feast_screen()
     if screen == "buy" {
         m.start_picking()

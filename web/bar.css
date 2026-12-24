@@ -5,16 +5,19 @@
 #actions { display:flex; flex:1 1 120px; min-width:0; overflow-x:auto; scroll-snap-type:x proximity; scrollbar-width:none; padding-block:4px }
 #actions:empty, #controls:has(#add:not([hidden]), #actions:not(:empty)) #current-app { display:none }
 #controls:has(#actions:not(:empty)) #add { flex-basis:100% }
-#actions button, #apps button, #current-app { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:54px; padding:2px 4px; background:none; color:var(--soft); border:0; border-radius:12px; cursor:pointer; font:600 12px/1.1 system-ui,sans-serif; text-align:center; text-decoration:none }
-#actions button { flex:1 0 60px; min-width:60px; scroll-snap-align:start; overflow-wrap:anywhere }
-#actions span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
-#actions svg { width:23px; height:23px; padding:2px 10px; border-radius:20px }
-#actions .primary { color:var(--purple); font-weight:750; flex-grow:1.4 }
-#actions .primary svg { background:var(--purple); color:var(--card); padding:8px; border-radius:50%; box-shadow:0 2px 4px #0002 }
-#actions .chosen svg, body:has(#account:popover-open) #apps svg { background:var(--tint) }
-#actions button:only-child { flex-direction:row; gap:10px; font-size:15px }
-#actions button:only-child svg { flex:none }
-#actions .danger { color:var(--red) }
+#actions button, .gone button, #apps button, #current-app { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:54px; padding:2px 4px; background:none; color:var(--soft); border:0; border-radius:12px; cursor:pointer; font:600 12px/1.1 system-ui,sans-serif; text-align:center; text-decoration:none }
+:is(#actions,.gone) button { flex:1 0 60px; min-width:60px; scroll-snap-align:start; overflow-wrap:anywhere }
+:is(#actions,.gone) span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+:is(#actions,.gone) svg { width:23px; height:23px; padding:2px 10px; border-radius:20px }
+:is(#actions,.gone) .primary { color:var(--purple); font-weight:750; flex-grow:1.4 }
+:is(#actions,.gone) .primary svg { background:var(--purple); color:var(--card); padding:8px; border-radius:50%; box-shadow:0 2px 4px #0002 }
+:is(#actions,.gone) .chosen svg, body:has(#account:popover-open) #apps svg { background:var(--tint) }
+#actions button:only-child, .gone.alone button { flex-direction:row; gap:10px; font-size:15px }
+#actions button:only-child svg, .gone.alone svg { flex:none }
+:is(#actions,.gone) .danger { color:var(--red) }
+/* A button that's gone, fading out where it was. */
+#dock > .gone { position:fixed; display:flex; margin:0; pointer-events:none; z-index:2 }
+#dock > .gone button { flex:1 }
 #apps button, #current-app { min-width:56px }
 #current-app img { width:25px; height:25px; border-radius:6px }
 #dock :is(button,a):focus-visible { outline:2px solid var(--purple); outline-offset:-2px }

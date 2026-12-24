@@ -166,3 +166,20 @@ test "a recipe read from a link is checked like one from photos, and keeps where
     let .Some(r) = m.feasts.view.find("ln1") else { assert false; return }
     assert r.sourceUrl == .Some("https://example.com/chili")
 }
+
+test "going further in turns forward, and coming out turns back, by whatever way it's done" {
+    let m = opened_at("feasts", "{\"screen\":\"\",\"recipe\":\"\",\"tag\":\"\"}")
+    recalled(mut m, "recipes", SOUP)
+    assert m.page.scene == "recipes"
+    update_feasts(mut m, .Open(0))
+    assert m.page.scene == "recipe:soup" && m.page.way == .Forward
+    update_feasts(mut m, .Cook)
+    assert m.page.scene == "cook:soup:0" && m.page.way == .Forward
+    let _ = happened(mut m, 4, "ArrowRight")
+    assert m.page.scene == "cook:soup:1" && m.page.way == .Forward
+    let _ = happened(mut m, 4, "SwipeRight")
+    assert m.page.scene == "cook:soup:0" && m.page.way == .Back
+    // The browser's own Back.
+    let _ = happened(mut m, 2, "{\"screen\":\"\",\"recipe\":\"\",\"tag\":\"\"}")
+    assert m.page.scene == "recipes" && m.page.way == .Back
+}

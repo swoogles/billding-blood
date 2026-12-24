@@ -22,6 +22,7 @@ import { tapes } from './tape.js'
 import { timers } from './timers.js'
 import { scrolling } from './touch.js'
 import { broken, unopened, watchOver } from './trouble.js'
+import * as crossing from './crossing.js'
 
 // Numbered as in kit/page.blood.
 const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16, now: 17, sound: 20, tape: 21, count: 22, frame: 23, dialed: 24, timed: 25 }
@@ -342,11 +343,14 @@ const ops = {
     else console.error(JSON.stringify({ stage: 'open', detail: r.path.slice(0, 200) }))
   },
   // To another of these apps. A change on its way gets a moment to arrive, so it's there to see.
+  // The way there shows at once, while that change arrives.
   async visit(r) {
+    const there = bridge.app(r.key)
+    if (!there) { say("You haven't been let into that app."); return }
+    const shown = crossing.leave(there)
     for (let i = 0; i < 20 && navigator.onLine && changes.count(); i++) await new Promise(done => setTimeout(done, 100))
-    const to = bridge.address(r.key, r.path)
-    if (to) location.assign(to)
-    else say("You haven't been let into that app.")
+    await shown
+    location.assign(bridge.address(r.key, r.path))
   },
   // The place goes to the app on this page, and nowhere else.
   locate(r) {
@@ -465,7 +469,10 @@ addEventListener('keydown', e => {
   }
 }, true)
 
-scrolling(document.getElementById('surface'), { scrolled: down => { dock.scroll(down); tell(EVENT.scroll, String(down)) }, cancel: () => send(EV.blur), swiped: way => tell(EVENT.key, way) })
+// Once scrolling stops, rows can come and go with the screen again.
+let settling = 0
+const settled = () => { clearTimeout(settling); settling = setTimeout(() => tell(EVENT.scroll, 'end'), 160) }
+scrolling(document.getElementById('surface'), { scrolled: down => { dock.scroll(down); tell(EVENT.scroll, String(down)); settled() }, cancel: () => send(EV.blur), swiped: way => tell(EVENT.key, way) })
 
 // Keeps the box above a phone's keyboard. Zooming in makes the view smaller too, and must not: the page would be squeezed out of sight.
 const fit = () => { document.body.style.height = `${Math.round(visualViewport.height * visualViewport.scale)}px`; scrollTo(0, 0) }
@@ -505,8 +512,9 @@ export function begin(settings) {
   const left = sessionStorage.getItem(LEFT)
   if (left && !location.search && bridge.fromAnotherApp()) history.replaceState(null, '', left)
   keepPlace()
+  const arrived = crossing.arrive(bridge.cameFrom(), bridge.app(own.app)?.long || name)
   const mayLose = () => tape.busy() || holding()
-  const stopped = err => { broken(err, mayLose); return true }
+  const stopped = err => { arrived(); broken(err, mayLose); return true }
   start({
     captureScroll: true,
     // Safari's WebGPU copies an old picture over the words when a strip lies on the page. These pages don't need it, and
@@ -527,7 +535,9 @@ export function begin(settings) {
       showStatus()
       clocks.begin()
       changes.start()
+      // Once what it opened on is drawn.
+      requestAnimationFrame(() => requestAnimationFrame(arrived))
     },
     onFrame() { app?.requests().forEach(r => queueMicrotask(() => carry(r))) },
-  }).catch(err => { if (/^Graphics/.test(err.message)) stopped(err); else unopened(err); lookForRelease() })
+  }).catch(err => { arrived(); if (/^Graphics/.test(err.message)) stopped(err); else unopened(err); lookForRelease() })
 }

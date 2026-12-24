@@ -30,6 +30,12 @@
   [data-motion=Playful] button:active { transform:scale(.96) }
 }
 @keyframes enter { from { opacity:0; transform:translateY(12px) scale(.96) } to { opacity:1; transform:none } }
+/* On the way to another app: web/crossing.js. */
+#crossing { position:fixed; inset:0; z-index:10; display:grid; place-items:center; background:color-mix(in srgb, var(--paper) 55%, transparent) }
+#crossing > div { display:flex; flex-direction:column; align-items:center; gap:6px; min-width:180px; padding:26px 34px 22px; border:1px solid var(--edge); border-radius:28px; background:var(--card); color:var(--ink); box-shadow:0 18px 48px #0003 }
+#crossing img { width:72px; height:72px; border-radius:18px; margin-bottom:6px }
+#crossing b { font:700 22px system-ui,sans-serif }
+#crossing small { color:var(--soft); font:500 14px system-ui,sans-serif }
 #progress { display:flex; align-items:center; gap:12px; padding:8px 14px; background:var(--tint); color:var(--ink); font-size:14px; font-weight:650; border-bottom:1px solid var(--edge) }
 #progress-track { flex:1; background:var(--card); border:1.5px solid var(--edge); border-radius:12px; height:11px; overflow:hidden }
 #progress-fill { position:relative; background:var(--purple); height:100%; width:100%; transform:scaleX(0); transform-origin:left; border-radius:inherit }
