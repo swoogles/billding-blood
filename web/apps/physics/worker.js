@@ -70,7 +70,7 @@ onmessage = async ({ data }) => {
       new Float64Array(e.memory.buffer, p+count*64, 8).set([...launch.pose, unit*launch.mass, ++serial])
       count++
     }
-    let cells, backend = 'Blood'
+    let cells, backend = 'Blood', tree = 0, wait = 0
     const start = performance.now()
     const boxLength = showTree ? 4 * Math.max(1,count) : 4
     const contact = merging ? Math.min(.035, .07*Math.cbrt(unit)) : 0
@@ -85,7 +85,7 @@ onmessage = async ({ data }) => {
     if (eligible && !gpu) {
       try {
         if (typeof createGravity === 'undefined') importScripts('/gravity.js')
-        gpu = await createGravity(e,capacity,data.mobile ? 4096 : Infinity)
+        gpu = await createGravity(e,capacity,data.batch ?? (data.mobile ? 4096 : Infinity),data.leaf)
         gpuNote = `WebGPU ready: ${gpu.chip}`
       } catch (error) {
         unavailable = true
@@ -117,6 +117,8 @@ onmessage = async ({ data }) => {
             }
           }
           cells = solved
+          tree += gpu.tree
+          wait += gpu.wait
           backend = 'WebGPU'
           continue
         }
@@ -140,7 +142,7 @@ onmessage = async ({ data }) => {
     const frame = new Float32Array(buffer?.byteLength >= length ? buffer : new ArrayBuffer(length))
     frame.set(new Float64Array(e.memory.buffer, p, n))
     frame.set(new Float64Array(e.memory.buffer, q, boxLength), n)
-    postMessage({ frame, cells, tick, count, boxLength, steps, ms, unit, merges, backend, unavailable, gpuNote, full: count >= capacity }, [frame.buffer])
+    postMessage({ frame, cells, tick, count, boxLength, steps, ms, tree, wait, stalls:gpu?.stalls ?? 0, unit, merges, backend, unavailable, gpuNote, full: count >= capacity }, [frame.buffer])
   } catch (error) {
     if (capacity > 101000 || data.count > 100000) {
       console.warn('Leaving desktop lab:', error.message)

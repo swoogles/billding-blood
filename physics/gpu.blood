@@ -1,17 +1,20 @@
 namespace physics
 
-// One target per leaf, in traversal order. A cell owns a contiguous interval
-// of targets. The shader can reject self-interaction with two integer compares.
+// Bodies go out in tree order, so a cell owns a contiguous run of them. The shader rejects
+// self-interaction with two integer compares, and adds up a nearby leaf body by body.
+// `slots` keeps where each one came from.
 @export("pack_tree")
-pub fn pack_tree(bodies: [f64], mut boxes: [f64], mut nodes: [f32], mut targets: [f32]) -> u32 {
+pub fn pack_tree(bodies: [f64], mut boxes: [f64], mut nodes: [f32], mut targets: [f32], mut slots: [u32], leaf: u32) -> u32 {
     let n = bodies.len() / 8
     let points = Vec.with_capacity<Point>(n)
+    let order = Vec.with_capacity<Point>(n)
     let tree = Vec.with_capacity<Cell>(2*n)
-    build_tree(bodies, mut points, mut tree, mut boxes)
-    if nodes.len() < tree.len()*8 || targets.len() < n*4 { return 0 }
+    build_tree(bodies, mut points, mut tree, mut order, mut boxes, leaf.to_u64())
+    if nodes.len() < tree.len()*8 || targets.len() < n*4 || slots.len() < n { return 0 }
     let first: u64 = 0
-    let j: u64 = 0
+    let i: u64 = 0
     for cell in tree {
+        let j = i * 8
         nodes[j] = cell.mean.x.to_f32()
         nodes[j+1] = cell.mean.y.to_f32()
         nodes[j+2] = cell.mean.z.to_f32()
@@ -20,27 +23,30 @@ pub fn pack_tree(bodies: [f64], mut boxes: [f64], mut nodes: [f32], mut targets:
         nodes[j+5] = cell.end.to_f32()
         nodes[j+6] = first.to_f32()
         nodes[j+7] = (first+cell.count).to_f32()
-        if cell.count == 1 {
-            targets[first*4] = nodes[j]
-            targets[first*4+1] = nodes[j+1]
-            targets[first*4+2] = nodes[j+2]
-            targets[first*4+3] = cell.mean.slot.to_f32()
-            first += 1
-        }
-        j += 8
+        i += 1
+        if cell.end == i { first += cell.count }
+    }
+    let k: u64 = 0
+    for p in order {
+        targets[k*4] = p.x.to_f32()
+        targets[k*4+1] = p.y.to_f32()
+        targets[k*4+2] = p.z.to_f32()
+        targets[k*4+3] = p.mass.to_f32()
+        slots[k] = p.slot.to_u32()
+        k += 1
     }
     tree.len().to_u32()
 }
 
 // Keep positions, velocities and the integrator in double precision.
 @export("integrate")
-pub fn integrate(mut bodies: [f64], accelerations: [f32], dt: f64, gravity: f64) {
+pub fn integrate(mut bodies: [f64], accelerations: [f32], slots: [u32], dt: f64, gravity: f64) {
     for i in 0..bodies.len()/8 {
         let a = Point {
             x: accelerations[i*4].to_f64()
             y: accelerations[i*4+1].to_f64()
             z: accelerations[i*4+2].to_f64()
         }
-        step_body(mut bodies, i*8, a, dt, gravity)
+        step_body(mut bodies, slots[i].to_u64()*8, a, dt, gravity)
     }
 }

@@ -42,6 +42,23 @@ run(async person => {
   await phone.tap('#toggle')
   await phone.selectOption('#solver','auto')
   check('the GPU can be chosen again',await phone.inputValue('#solver') === 'auto')
+  // A GPU that only reports finished work when it's sent something more.
+  const fs = require('fs'), real = fs.readFileSync('web/apps/physics/gravity.js','utf8')
+  await phone.route('**/gravity.js', r => r.fulfill({contentType:'text/javascript',body:`
+    if (self.GPUBuffer) {
+      let wake = []
+      const map = GPUBuffer.prototype.mapAsync, submit = GPUQueue.prototype.submit
+      GPUBuffer.prototype.mapAsync = function(...a) { const done = map.apply(this,a); return new Promise(r => wake.push(r)).then(() => done) }
+      GPUQueue.prototype.submit = function(list) { submit.call(this,list); if (!list.length) { for (const r of wake) r(); wake = [] } }
+    }\n` + real}))
+  await phone.reload()
+  await ready()
+  await phone.tap('#toggle')
+  await phone.selectOption('#solver','gpu').catch(() => {}) // WebKit has none
+  await until('keeps going when the GPU goes quiet',async () => Number((await phone.locator('#stats').textContent()).split('t ').pop()) > .04,6000)
+  await until('and says which solver ran',async () => /^(WebGPU|Blood)/.test(await phone.textContent('#rate')),6000)
+  console.log(await phone.textContent('#rate'),await phone.textContent('#gpu-note'))
+  await phone.unroute('**/gravity.js')
   await phone.route('**/gravity.js', r => r.fulfill({contentType:'text/javascript',body:"async function createGravity() { throw Error('driver says no') }"}))
   await phone.reload()
   await ready()

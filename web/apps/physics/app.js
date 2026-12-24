@@ -459,14 +459,15 @@ worker.onmessage = ({ data }) => {
     if (solver.value === 'gpu') solver.value = 'cpu'
     gpuOption.disabled = true
   }
-  if ($('gpu-note').textContent !== data.gpuNote) $('gpu-note').textContent = data.gpuNote
   dirty = true
   if (data.steps) {
     elapsed = data.ms / data.steps
     ticks += data.steps
     compute += data.ms
+    building += data.tree
+    waiting += data.wait
   } else if (!data.tick) {
-    frames = ticks = compute = measuredAt = 0
+    frames = ticks = compute = building = waiting = measuredAt = 0
     $('rate').textContent = ''
   }
   const metric = data.merges ? `${data.merges} merged` : `${data.cells} cells`
@@ -498,22 +499,46 @@ function dispatch() {
     spare = undefined
   }
 }
+// What the GPU is doing, once a second: its choice, where a step's time goes, and any freezes.
+let building = 0, waiting = 0, frozen = 0
+function describe() {
+  const parts = [latest?.gpuNote]
+  if (waiting && ticks) parts.push(`Each step: tree ${(building/ticks).toFixed(0)} + GPU ${(waiting/ticks).toFixed(0)} + other ${((compute-building-waiting)/ticks).toFixed(0)} ms`)
+  if (latest?.stalls || frozen) parts.push(`Freezes: GPU ${latest.stalls}, screen ${frozen}`)
+  const note = parts.filter(Boolean).join(' · ')
+  if ($('gpu-note').textContent !== note) $('gpu-note').textContent = note
+}
+function earn(now) {
+  if (running && last) credit = Math.min(3, credit + (now-last)*.06*Number($('speed').value))
+  last = now
+}
+// The browser can stop asking for frames. Physics carries on without them.
+setInterval(() => {
+  const now = performance.now()
+  if (document.hidden || !running || !last || now-last < 500) return
+  if (now-shown > 500) { frozen++; shown = Infinity }
+  earn(now)
+  dispatch()
+}, 250)
+let shown = 0
 function animate(now) {
+  shown = now
   if (!measuredAt) measuredAt = now
   if (now - measuredAt >= 1000) {
     const seconds = (now-measuredAt)/1000
     $('rate').textContent = ticks ? `${latest.backend} · ${Math.round(frames/seconds)} fps · ${(ticks/seconds).toFixed(1)} steps/s · ${(compute/ticks).toFixed(1)} ms/step` : running ? 'Computing…' : 'Paused'
-    frames = ticks = compute = 0
+    describe()
+    frames = ticks = compute = building = waiting = 0
     measuredAt = now
   }
   if (dirty && latest) {
     const alpha = renderStars && blendTime ? Math.min(1, Math.max(0, (now-arrived)/blendTime)) : 1
     draw(latest, alpha)
     frames++
-    dirty = alpha < 1
+    // Keep drawing during playback: Chrome's graphics process can doze off otherwise.
+    dirty = alpha < 1 || running
   }
-  if (running && last) credit = Math.min(3, credit + (now-last)*.06*Number($('speed').value))
-  last = now
+  earn(now)
   dispatch()
   requestAnimationFrame(animate)
 }

@@ -22,20 +22,32 @@ fn gravity(@builtin(global_invocation_id) id: vec3u) {
     let first = u32(cell.links.z);
     let end = u32(cell.links.w);
     let inside = target_id >= first && target_id < end;
-    if (end == first + 1u || (!inside && cell.links.x < settings.theta2*r2)) {
+    let next = u32(cell.links.y);
+    if (!inside && cell.links.x < settings.theta2*r2) {
       let inv = inverseSqrt(r2 + 0.0004);
       a += d * (cell.mean.w * inv * inv * inv);
-      i = u32(cell.links.y);
+      i = next;
     } else {
       i++;
+      if (next == i) { // a leaf: its own pull on itself comes to zero
+        for (var j = first; j < end; j++) {
+          let b = bodies[j];
+          let e = b.xyz - p.xyz;
+          let inv = inverseSqrt(dot(e,e) + 0.0004);
+          a += e * (b.w * inv * inv * inv);
+        }
+      }
     }
   }
-  result[u32(p.w)] = vec4f(a,1.);
+  result[target_id] = vec4f(a,1.);
 }`
+
+// Bodies per leaf. More makes a smaller tree to build, send and walk, but more pairs to add up.
+const LEAF = 8
 
 // `batch` targets go in each submission, so a phone's GPU can draw the screen
 // in between instead of being held by one long job. A multiple of 64.
-async function createGravity(e, capacity, batch) {
+async function createGravity(e, capacity, batch, leaf = LEAF) {
   // The second try accepts OpenGL ES drivers, for phones whose Vulkan one is refused.
   const adapter = await navigator.gpu.requestAdapter() ?? await navigator.gpu.requestAdapter({ featureLevel:'compatibility' })
   if (!adapter) throw Error('the browser found no GPU it will use')
@@ -58,13 +70,28 @@ async function createGravity(e, capacity, batch) {
     layout:pipeline.getBindGroupLayout(0),
     entries:[nodes,input,output,params].map((buffer,binding) => ({binding,resource:{buffer}}))
   })
-  const packed = e.blood_alloc(maxCells*32,16), targets = e.blood_alloc(capacity*16,16)
-  if (!packed || !targets) throw Error('Cannot allocate GPU staging memory')
+  const packed = e.blood_alloc(maxCells*32,16), targets = e.blood_alloc(capacity*16,16), slots = e.blood_alloc(capacity*4,16)
+  if (!packed || !targets || !slots) throw Error('Cannot allocate GPU staging memory')
   const settings = new Uint32Array(4)
+  // Chrome may only notice finished work when the page sends something more, so a page with
+  // nothing to draw can wait forever. An empty submission is enough to make it look.
+  const finished = async bytes => {
+    const began = performance.now()
+    let nudges = 0, nudge, late
+    try {
+      await Promise.race([staging.mapAsync(GPUMapMode.READ,0,bytes), new Promise((_,reject) => {
+        nudge = setInterval(() => { nudges++; device.queue.submit([]) }, 5)
+        late = setTimeout(() => reject(Error('no answer from the GPU for 10 seconds')), 10000)
+      })])
+    } finally { clearInterval(nudge); clearTimeout(late) }
+    if (nudges && performance.now()-began > 1000) solve.stalls++
+  }
   const solve = async (p, count, q, boxLength, theta, gravity) => {
     if (failed) throw failed
-    const cells = e.pack_tree(p,count*8,q,boxLength,packed,maxCells*8,targets,count*4)
+    const began = performance.now()
+    const cells = e.pack_tree(p,count*8,q,boxLength,packed,maxCells*8,targets,count*4,slots,count,leaf)
     if (!cells) return 0 // Unusually deep tree: solve this tick on the CPU.
+    const built = performance.now()
     const bytes = count*16
     settings[0] = count
     settings[1] = cells
@@ -84,7 +111,9 @@ async function createGravity(e, capacity, batch) {
       if (start+size === count) encoder.copyBufferToBuffer(output,0,staging,0,bytes)
       device.queue.submit([encoder.finish()])
     }
-    await staging.mapAsync(GPUMapMode.READ,0,bytes)
+    await finished(bytes)
+    solve.tree = built-began
+    solve.wait = performance.now()-built
     try {
       if (failed) throw failed
       const a = new Float32Array(staging.getMappedRange(0,bytes))
@@ -93,9 +122,10 @@ async function createGravity(e, capacity, batch) {
       }
       new Float32Array(e.memory.buffer,targets,count*4).set(a)
     } finally { staging.unmap() }
-    e.integrate(p,count*8,targets,count*4,.004,gravity)
+    e.integrate(p,count*8,targets,count*4,slots,count,.004,gravity)
     return cells
   }
+  solve.stalls = 0
   solve.chip = [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(' ') || 'unnamed GPU'
   solve.dispose = () => device.destroy()
   return solve
