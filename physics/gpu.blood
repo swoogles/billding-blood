@@ -1,81 +1,87 @@
 namespace physics
 
-// Bodies go out in tree order, so a cell owns a contiguous run of them. The shader rejects
-// self-interaction with two integer compares, and adds up a nearby leaf body by body.
-// `slots` keeps where each one came from.
-@export("pack_tree")
-pub fn pack_tree(bodies: [f64], mut boxes: [f64], mut nodes: [f32], mut targets: [f32], mut slots: [u32], leaf: u32, mut shapes: [f32]) -> u32 {
-    let n = bodies.len() / 8
-    let points = Vec.with_capacity<Point>(n)
-    let order = Vec.with_capacity<Point>(n)
-    let tree = Vec.with_capacity<Cell>(if leaf > 1 { n/2 + 64 } else { 2*n })
-    build_tree(bodies, mut points, mut tree, mut order, mut boxes, leaf.to_u64())
-    if nodes.len() < tree.len()*8 || targets.len() < n*4 || slots.len() < n || shapes.len() < tree.len()*8 { return 0 }
-    let first: u64 = 0
-    let i: u64 = 0
-    for cell in tree {
-        let j = i * 8
-        nodes[j] = cell.mean.x.to_f32()
-        nodes[j+1] = cell.mean.y.to_f32()
-        nodes[j+2] = cell.mean.z.to_f32()
-        nodes[j+3] = cell.mean.mass.to_f32()
-        nodes[j+4] = (4.0*cell.half*cell.half).to_f32()
-        nodes[j+5] = cell.end.to_f32()
-        nodes[j+6] = first.to_f32()
-        nodes[j+7] = (first+cell.count).to_f32()
-        i += 1
-        if cell.end == i { first += cell.count }
-    }
-    let k: u64 = 0
-    for p in order {
-        targets[k*4] = p.x.to_f32()
-        targets[k*4+1] = p.y.to_f32()
-        targets[k*4+2] = p.z.to_f32()
-        targets[k*4+3] = p.mass.to_f32()
-        slots[k] = p.slot.to_u32()
-        k += 1
-    }
-    shape_cells(tree, order, nodes, mut shapes)
-    tree.len().to_u32()
+// The GPU's tree. A body's place in the octree is one number: three bits a level, most significant
+// first. Sorting those puts every cell's bodies in one run, so the tree is read off the sorted list
+// without moving a body. The body's slot rides along in the low bits.
+const LEVELS: u64 = 14
+const SLOTS: u64 = 1048576
+const DIGIT: u64 = 2048
+
+// Every third bit, for a number of up to 14 bits.
+fn thin(v: u64) -> u64 {
+    let x = v
+    x = (x | (x << 16)) & 0x0000ff0000ff
+    x = (x | (x << 8)) & 0x00f00f00f00f
+    x = (x | (x << 4)) & 0x0c30c30c30c3
+    (x | (x << 2)) & 0x249249249249
 }
 
-// How a cell's mass is spread about its center of mass: the sums of m*x*x, m*y*y, m*z*z, m*x*y,
-// m*x*z and m*y*z. Children come after their parent, so going backwards has them ready, and moving
-// a child's sums to its parent's center only adds the child's own mass there.
-fn shape_cells(tree: Vec<Cell>, order: Vec<Point>, nodes: [f32], mut shapes: [f32]) {
-    let i = tree.len()
-    while i > 0 {
-        i -= 1
-        let end = tree[i].end
-        let mean = tree[i].mean
-        let s = Spread {}
-        if end == i + 1 {
-            let first = nodes[i*8+6].to_u64()
-            for k in first..first+tree[i].count { spread(mut s, order[k], mean) }
-        } else {
-            let j = i + 1
-            while j < end {
-                spread(mut s, tree[j].mean, mean)
-                s.xx += shapes[j*8].to_f64()
-                s.yy += shapes[j*8+1].to_f64()
-                s.zz += shapes[j*8+2].to_f64()
-                s.xy += shapes[j*8+4].to_f64()
-                s.xz += shapes[j*8+5].to_f64()
-                s.yz += shapes[j*8+6].to_f64()
-                j = tree[j].end
-            }
+// Eleven bits at a time from the least significant. Four passes cover all 42 bits of place.
+fn sort_places(mut places: Vec<u64>) {
+    let n = places.len()
+    let other = Vec.with_capacity<u64>(n)
+    for x in places { other.push(x) }
+    let ends: Vec<u64> = []
+    for _ in 0..4*DIGIT { ends.push(0) }
+    for x in places {
+        let key = x / SLOTS
+        ends[key % DIGIT] += 1
+        ends[DIGIT + (key >> 11) % DIGIT] += 1
+        ends[2*DIGIT + (key >> 22) % DIGIT] += 1
+        ends[3*DIGIT + (key >> 33) % DIGIT] += 1
+    }
+    for pass in 0..4 {
+        let total: u64 = 0
+        for i in pass*DIGIT..(pass+1)*DIGIT {
+            let size = ends[i]
+            ends[i] = total
+            total += size
         }
-        shapes[i*8] = s.xx.to_f32()
-        shapes[i*8+1] = s.yy.to_f32()
-        shapes[i*8+2] = s.zz.to_f32()
-        shapes[i*8+4] = s.xy.to_f32()
-        shapes[i*8+5] = s.xz.to_f32()
-        shapes[i*8+6] = s.yz.to_f32()
+    }
+    scatter(places, mut other, mut ends, 0)
+    scatter(other, mut places, mut ends, 1)
+    scatter(places, mut other, mut ends, 2)
+    scatter(other, mut places, mut ends, 3)
+}
+
+fn scatter(from: [u64], mut to: [u64], mut ends: [u64], pass: u64) {
+    let shift = 20 + 11*pass
+    for x in from {
+        let k = pass*DIGIT + (x >> shift) % DIGIT
+        to[ends[k]] = x
+        ends[k] += 1
     }
 }
 
-@derive(Copy)
-struct Spread {
+fn places(bodies: [f64], half: f64) -> Vec<u64> {
+    let n = bodies.len() / 8
+    let all = Vec.with_capacity<u64>(n)
+    let scale = 8192.0 / half
+    for i in 0..n {
+        let j = i * 8
+        let x = std.num.min(((bodies[j] + half) * scale).to_u64(), 16383)
+        let y = std.num.min(((bodies[j+1] + half) * scale).to_u64(), 16383)
+        let z = std.num.min(((bodies[j+2] + half) * scale).to_u64(), 16383)
+        all.push((thin(x) + 2*thin(y) + 4*thin(z)) * SLOTS + i)
+    }
+    sort_places(mut all)
+    all
+}
+
+fn reach(bodies: [f64]) -> f64 {
+    let half = 1.0
+    for i in 0..bodies.len()/8 {
+        for k in 0..3 { half = std.f64.max(half, std.f64.abs(bodies[i*8+k])) }
+    }
+    half
+}
+
+// Mass, and mass times position, and times each product of two coordinates. These add up.
+struct Sums {
+    m: f64 = 0.0
+    x: f64 = 0.0
+    y: f64 = 0.0
+    z: f64 = 0.0
     xx: f64 = 0.0
     yy: f64 = 0.0
     zz: f64 = 0.0
@@ -84,16 +90,114 @@ struct Spread {
     yz: f64 = 0.0
 }
 
-fn spread(mut s: Spread, p: Point, center: Point) {
-    let x = p.x - center.x
-    let y = p.y - center.y
-    let z = p.z - center.z
-    s.xx += p.mass*x*x
-    s.yy += p.mass*y*y
-    s.zz += p.mass*z*z
-    s.xy += p.mass*x*y
-    s.xz += p.mass*x*z
-    s.yz += p.mass*y*z
+// Writes the cell that owns places[first..end], then its children, and returns its sums.
+fn read_cells(places: [u64], bodies: [f64], mut nodes: [f32], mut shapes: [f32], mut targets: [f32], mut slots: [u32], mut boxes: [f64], mut count: Counts, first: u64, end: u64, level: u64, center: Point, half: f64, leaf: u64) -> Sums {
+    let here = count.cells
+    count.cells += 1
+    if count.cells * 8 > nodes.len() || count.cells * 8 > shapes.len() { return Sums {} }
+    if end - first > 1 && count.boxes * 4 + 4 <= boxes.len() {
+        let b = count.boxes * 4
+        boxes[b] = center.x
+        boxes[b+1] = center.y
+        boxes[b+2] = center.z
+        boxes[b+3] = half
+        count.boxes += 1
+    }
+    let s = Sums {}
+    if end - first <= leaf || level == LEVELS {
+        for k in first..end {
+            let slot = places[k] % SLOTS
+            let j = slot * 8
+            let x = bodies[j]
+            let y = bodies[j+1]
+            let z = bodies[j+2]
+            let m = bodies[j+6]
+            targets[k*4] = x.to_f32()
+            targets[k*4+1] = y.to_f32()
+            targets[k*4+2] = z.to_f32()
+            targets[k*4+3] = m.to_f32()
+            slots[k] = slot.to_u32()
+            s.m += m
+            s.x += m*x
+            s.y += m*y
+            s.z += m*z
+            s.xx += m*x*x
+            s.yy += m*y*y
+            s.zz += m*z*z
+            s.xy += m*x*y
+            s.xz += m*x*z
+            s.yz += m*y*z
+        }
+    } else {
+        let shift = 20 + 3*(LEVELS - 1 - level)
+        let h = half / 2.0
+        let start = first
+        while start < end {
+            let i = (places[start] >> shift) % 8
+            // The end of this child's run, by halving.
+            let stop = start + 1
+            let high = end
+            while stop < high {
+                let middle = (stop + high) / 2
+                if (places[middle] >> shift) % 8 == i { stop = middle + 1 } else { high = middle }
+            }
+            let c = Point { x: center.x + offset(i, 1, h), y: center.y + offset(i, 2, h), z: center.z + offset(i, 4, h) }
+            let t = read_cells(places, bodies, mut nodes, mut shapes, mut targets, mut slots, mut boxes, mut count, start, stop, level + 1, c, h, leaf)
+            s.m += t.m
+            s.x += t.x
+            s.y += t.y
+            s.z += t.z
+            s.xx += t.xx
+            s.yy += t.yy
+            s.zz += t.zz
+            s.xy += t.xy
+            s.xz += t.xz
+            s.yz += t.yz
+            start = stop
+        }
+    }
+    let x = s.x / s.m
+    let y = s.y / s.m
+    let z = s.z / s.m
+    let j = here * 8
+    nodes[j] = x.to_f32()
+    nodes[j+1] = y.to_f32()
+    nodes[j+2] = z.to_f32()
+    nodes[j+3] = s.m.to_f32()
+    nodes[j+4] = (4.0*half*half).to_f32()
+    nodes[j+5] = count.cells.to_f32()
+    nodes[j+6] = first.to_f32()
+    nodes[j+7] = end.to_f32()
+    // How the mass is spread about its own center.
+    shapes[j] = (s.xx - s.x*x).to_f32()
+    shapes[j+1] = (s.yy - s.y*y).to_f32()
+    shapes[j+2] = (s.zz - s.z*z).to_f32()
+    shapes[j+4] = (s.xy - s.x*y).to_f32()
+    shapes[j+5] = (s.xz - s.x*z).to_f32()
+    shapes[j+6] = (s.yz - s.y*z).to_f32()
+    s
+}
+
+@derive(Copy)
+struct Counts {
+    cells: u64 = 0
+    boxes: u64 = 0
+}
+
+// Bodies go out in tree order, so a cell owns a contiguous run of them. The shader rejects
+// self-interaction with two integer compares, and adds up a nearby leaf body by body.
+// `slots` keeps where each one came from. Returns the number of cells, or 0 if they don't fit.
+@export("pack_tree")
+pub fn pack_tree(bodies: [f64], mut boxes: [f64], mut nodes: [f32], mut targets: [f32], mut slots: [u32], leaf: u32, mut shapes: [f32]) -> u32 {
+    let n = bodies.len() / 8
+    if n == 0 || n > SLOTS || targets.len() < n*4 || slots.len() < n { return 0 }
+    let half = reach(bodies)
+    let sorted = places(bodies, half)
+    let count = Counts {}
+    let _ = read_cells(sorted, bodies, mut nodes, mut shapes, mut targets, mut slots, mut boxes, mut count, 0, n, 0, Point {}, half, leaf.to_u64())
+    if count.boxes * 4 + 4 <= boxes.len() { boxes[count.boxes*4+3] = 0.0 }
+    if count.cells * 8 > nodes.len() || count.cells * 8 > shapes.len() { return 0 }
+    count.cells.to_u32()
 }
 
 // Keep positions, velocities and the integrator in double precision.
@@ -112,17 +216,13 @@ pub fn integrate(mut bodies: [f64], accelerations: [f32], slots: [u32], dt: f64,
 // Put the bodies in tree order, so neighbors in space are neighbors in memory.
 @export("sort_bodies")
 pub fn sort_bodies(mut bodies: [f64]) {
-    let n = bodies.len() / 8
-    let points = Vec.with_capacity<Point>(n)
-    let order = Vec.with_capacity<Point>(n)
-    let tree = Vec.with_capacity<Cell>(n/2 + 64)
-    let boxes: Vec<f64> = []
-    build_tree(bodies, mut points, mut tree, mut order, mut boxes, 8)
+    if bodies.len() / 8 > SLOTS { return }
+    let sorted = places(bodies, reach(bodies))
     let before = Vec.with_capacity<f64>(bodies.len())
     for x in bodies { before.push(x) }
     let j: u64 = 0
-    for p in order {
-        for k in 0..8 { bodies[j+k] = before[p.slot*8+k] }
+    for place in sorted {
+        for k in 0..8 { bodies[j+k] = before[(place % SLOTS)*8+k] }
         j += 8
     }
 }

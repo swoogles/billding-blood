@@ -30,8 +30,7 @@ fn offset(i: u64, bit: u64, h: f64) -> f64 {
     if (i / bit) % 2 == 0 { -h } else { h }
 }
 
-// Splits until a cell holds at most `leaf` bodies, and lists the bodies in tree order.
-fn grow(mut cells: Vec<Cell>, mut order: Vec<Point>, points: [Point], center: Point, half: f64, leaf: u64) {
+fn grow(mut cells: Vec<Cell>, points: [Point], center: Point, half: f64, depth: u64) {
     if points.is_empty() { return }
     let first = Vec.with_capacity<Point>(points.len())
     let second = Vec.with_capacity<Point>(points.len())
@@ -41,27 +40,25 @@ fn grow(mut cells: Vec<Cell>, mut order: Vec<Point>, points: [Point], center: Po
     }
     let ends: Vec<u64> = []
     for _ in 0..192 { ends.push(0) }
-    partition(mut cells, mut order, mut first, mut second, mut ends, center, half, 0, leaf)
+    partition(mut cells, mut first, mut second, mut ends, center, half, depth)
 }
 
 // A level reads one buffer and writes the other. Siblings have disjoint
 // ranges, so all descendants share these two allocations.
-fn partition(mut cells: Vec<Cell>, mut order: Vec<Point>, mut points: [Point], mut scratch: [Point], mut ends: [u64], center: Point, half: f64, depth: u64, leaf: u64) {
+fn partition(mut cells: Vec<Cell>, mut points: [Point], mut scratch: [Point], mut ends: [u64], center: Point, half: f64, depth: u64) {
     let here = cells.len()
     let n = points.len()
     if n == 1 {
-        order.push(points[0])
         cells.push(Cell { center, half, mean: points[0], count: 1, end: here + 1 })
         return
     }
     let base = depth * 8
-    let split = n > leaf && depth < 24
-    if split {
+    if depth < 24 {
         for i in 0..8 { ends[base+i] = 0 }
     }
     let mean = Point { mass: 0.0 }
     for p in points {
-        if split { ends[base+octant(p, center)] += 1 }
+        if depth < 24 { ends[base+octant(p, center)] += 1 }
         mean.x += p.x * p.mass
         mean.y += p.y * p.mass
         mean.z += p.z * p.mass
@@ -71,13 +68,8 @@ fn partition(mut cells: Vec<Cell>, mut order: Vec<Point>, mut points: [Point], m
     mean.y /= mean.mass
     mean.z /= mean.mass
     cells.push(Cell { center, half, mean, count: n, end: here + 1 })
-    if n <= leaf {
-        for p in points { order.push(p) }
-    } else if depth == 24 {
-        for p in points {
-            order.push(p)
-            cells.push(Cell { center: p, half: 0.0, mean: p, count: 1, end: cells.len() + 1 })
-        }
+    if depth == 24 {
+        for p in points { cells.push(Cell { center: p, half: 0.0, mean: p, count: 1, end: cells.len() + 1 }) }
     } else {
         let offset_in_level: u64 = 0
         for i in 0..8 {
@@ -96,7 +88,7 @@ fn partition(mut cells: Vec<Cell>, mut order: Vec<Point>, mut points: [Point], m
             let stop = ends[base+i]
             if stop == start { continue }
             let c = Point { x: center.x + offset(i, 1, h), y: center.y + offset(i, 2, h), z: center.z + offset(i, 4, h) }
-            partition(mut cells, mut order, mut scratch[start..stop], mut points[start..stop], mut ends, c, h, depth + 1, leaf)
+            partition(mut cells, mut scratch[start..stop], mut points[start..stop], mut ends, c, h, depth + 1)
             start = stop
         }
     }
@@ -146,7 +138,7 @@ fn force(tree: Vec<Cell>, p: Point, theta: f64) -> Point {
     a
 }
 
-fn build_tree(bodies: [f64], mut points: Vec<Point>, mut tree: Vec<Cell>, mut order: Vec<Point>, mut boxes: [f64], leaf: u64) {
+fn build_tree(bodies: [f64], mut points: Vec<Point>, mut tree: Vec<Cell>, mut boxes: [f64]) {
     let n = bodies.len() / 8
     let half = 1.0
     for i in 0..n {
@@ -154,7 +146,7 @@ fn build_tree(bodies: [f64], mut points: Vec<Point>, mut tree: Vec<Cell>, mut or
         points.push(Point { x: bodies[j], y: bodies[j+1], z: bodies[j+2], mass: bodies[j+6], slot: i })
         for k in 0..3 { half = std.f64.max(half, std.f64.abs(bodies[j+k])) }
     }
-    grow(mut tree, mut order, points, Point {}, half, leaf)
+    grow(mut tree, points, Point {}, half, 0)
     let i: u64 = 0
     for c in tree {
         if c.count == 1 { continue }
@@ -180,8 +172,7 @@ pub fn advance(mut bodies: [f64], mut boxes: [f64], dt: f64, gravity: f64, theta
     if n == 0 { return 0.0 }
     let points = Vec.with_capacity<Point>(n)
     let tree = Vec.with_capacity<Cell>(2*n)
-    let order = Vec.with_capacity<Point>(n)
-    build_tree(bodies, mut points, mut tree, mut order, mut boxes, 1)
+    build_tree(bodies, mut points, mut tree, mut boxes)
     let high = tree.len() * PACK
     if dt == 0.0 { return (high + n).to_f64() }
     // Neighbors walk similar paths. Solve in leaf order against the frozen

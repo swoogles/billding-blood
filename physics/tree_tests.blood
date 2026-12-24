@@ -25,14 +25,13 @@ test "GPU leaves link to original slots and their parent spans both" {
     assert pack_tree(bodies, mut boxes, mut nodes, mut targets, mut slots, 2, mut shapes) == 1
     assert shapes[0] == 0.75
     assert nodes[3] == 4.0 && nodes[5] == 1.0 && nodes[6] == 0.0 && nodes[7] == 2.0
-    assert slots[0] == 0 && slots[1] == 1 && targets[3] == 3.0
+    assert slots[0] == 1 && slots[1] == 0 && targets[3] == 1.0
 }
 
 test "a distant cluster can be one mass, but never the cluster we are inside" {
     let points = [Point { x: -1.0 }, Point { x: 1.0 }]
     let cells: Vec<Cell> = []
-    let order: Vec<Point> = []
-    grow(mut cells, mut order, points, Point {}, 1.0, 1)
+    grow(mut cells, points, Point {}, 1.0, 0)
     assert visit(cells[0], Point { x: 10.0 }, 100.0, 0.5) is .Use { next: 3 }
     assert visit(cells[0], points[0], 1.0, 0.5) is .Open
     assert visit(cells[0], Point { x: 1.0, y: 1.0, z: 1.0 }, 11.0, 0.85) is .Open
@@ -51,8 +50,7 @@ test "opening angle trades accuracy for speed within a measured error budget" {
         })
     }
     let cells: Vec<Cell> = []
-    let order: Vec<Point> = []
-    grow(mut cells, mut order, points, Point {}, 1.0, 1)
+    grow(mut cells, points, Point {}, 1.0, 0)
     let angles: Vec<f64> = [0.0, 0.5, 0.85]
     for theta in angles {
         let error = 0.0
@@ -82,8 +80,7 @@ test "opening angle trades accuracy for speed within a measured error budget" {
 
 test "coincident particles terminate and exert no force on each other" {
     let cells: Vec<Cell> = []
-    let order: Vec<Point> = []
-    grow(mut cells, mut order, [Point {}, Point {}], Point {}, 1.0, 1)
+    grow(mut cells, [Point {}, Point {}], Point {}, 1.0, 0)
     assert cells.len() == 27
     assert force(cells, Point {}, 0.5).x == 0.0
 }
@@ -128,4 +125,62 @@ test "sorting puts neighbors together and keeps each body whole" {
     let ids = 0.0
     for i in 0..10 { ids += bodies[i*8+7] }
     assert ids == 55.0
+}
+
+test "a place interleaves three coordinates, and sorting orders them all" {
+    assert thin(16383) == 0x9249249249
+    assert thin(5) == 65
+    let all: Vec<u64> = []
+    for i in 0..5000 { all.push((i * 2654435761 % 4398046511104) * SLOTS + i) }
+    sort_places(mut all)
+    let seen: u64 = 0
+    for i in 0..5000 {
+        if i > 0 { assert all[i-1] < all[i] }
+        seen += all[i] % SLOTS
+    }
+    assert seen == 12497500
+}
+
+test "the GPU's tree holds every body once, and its cells add up" {
+    let bodies: Vec<f64> = []
+    for i in 0..500 {
+        bodies.push((i * 71 % 257).to_f64() / 257.0 - 0.5)
+        bodies.push((i * 43 % 251).to_f64() / 251.0 - 0.5)
+        bodies.push((i * 23 % 241).to_f64() / 241.0 - 0.5)
+        for _ in 0..3 { bodies.push(0.0) }
+        bodies.push(2.0)
+        bodies.push(i.to_f64())
+    }
+    let nodes: Vec<f32> = []
+    let shapes: Vec<f32> = []
+    for _ in 0..4000 {
+        nodes.push(0.0)
+        shapes.push(0.0)
+    }
+    let targets: Vec<f32> = []
+    let slots: Vec<u32> = []
+    for _ in 0..500 {
+        for _ in 0..4 { targets.push(0.0) }
+        slots.push(0)
+    }
+    let boxes: Vec<f64> = []
+    let cells = pack_tree(bodies, mut boxes, mut nodes, mut targets, mut slots, 8, mut shapes).to_u64()
+    assert cells > 1 && nodes[3] == 1000.0 && nodes[5] == cells.to_f32()
+    let seen: u64 = 0
+    for slot in slots { seen += slot.to_u64() }
+    assert seen == 124750
+    for i in 0..cells {
+        let end = nodes[i*8+5].to_u64()
+        if end == i + 1 { continue }
+        let mass: f32 = 0.0
+        let first = nodes[i*8+6]
+        let j = i + 1
+        while j < end {
+            assert nodes[j*8+6] == first
+            mass += nodes[j*8+3]
+            first = nodes[j*8+7]
+            j = nodes[j*8+5].to_u64()
+        }
+        assert first == nodes[i*8+7] && mass == nodes[i*8+3]
+    }
 }
