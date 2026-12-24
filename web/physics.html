@@ -28,7 +28,7 @@
     <span id="guide" hidden>Drag to launch · Tap to place at rest</span>
     <div id="inspection" hidden><span id="details" hidden></span><button id="edit">Edit star</button></div>
   </header>
-  <aside>
+  <aside id="settings" aria-label="Simulation controls">
     <label>Gravity <output id="strength">1.0</output><input id="gravity" type="range" min="0" max="3" step="0.1" value="1"></label>
     <label>Speed <select id="speed"><option value="0.25">¼×</option><option selected value="1">1×</option><option value="2">2×</option></select></label>
     <label>Bodies <select id="count"><option>256</option><option selected>1536</option><option>4000</option><option value="10000">10,000</option><option value="25000">25,000</option><option value="50000">50,000</option><option value="100000">100,000</option></select></label>
@@ -40,6 +40,7 @@
   <section>
     <p>Tap a star to follow · Drag to orbit · Scroll or pinch to zoom</p>
     <button id="play">Pause</button><button id="step">Step</button><button id="reset">Restart</button><button id="home">Fit view</button>
+    <button id="toggle" aria-controls="settings" aria-expanded="false">Controls</button>
   </section>
 </main>
 <dialog id="editor" aria-labelledby="editor-title">

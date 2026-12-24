@@ -5,6 +5,35 @@ import { kept } from '/outbox.js'
 import { starField } from './stars.js'
 
 const $ = id => document.getElementById(id)
+// Mobile browser chrome and the software keyboard can shrink the visual
+// viewport without resizing the layout viewport.
+function sizePage() {
+  const viewport = window.visualViewport
+  const height = viewport?.height ?? innerHeight, top = viewport?.offsetTop ?? 0
+  const style = document.documentElement.style
+  style.setProperty('--visible-height', `${height}px`)
+  style.setProperty('--visible-top', `${top}px`)
+  style.setProperty('--bottom-gap', `${Math.max(0,innerHeight-height-top)}px`)
+}
+sizePage()
+window.addEventListener('resize', sizePage)
+window.visualViewport?.addEventListener('resize', sizePage)
+window.visualViewport?.addEventListener('scroll', sizePage)
+function settings(open) {
+  $('settings').classList.toggle('open',open)
+  $('toggle').setAttribute('aria-expanded',String(open))
+  $('toggle').textContent = open ? 'Done' : 'Controls'
+}
+$('toggle').onclick = () => settings(!$('settings').classList.contains('open'))
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && $('settings').classList.contains('open')) {
+    settings(false)
+    $('toggle').focus()
+  }
+})
+document.addEventListener('pointerdown', e => {
+  if (!$('settings').contains(e.target) && !$('toggle').contains(e.target) && !e.target.closest('section')) settings(false)
+})
 const canvas = $('space'), ctx = canvas.getContext('2d')
 const gpu = $('stars')
 let renderStars, arrived = 0, blendTime = 0, frames = 0
