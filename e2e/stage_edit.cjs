@@ -58,6 +58,7 @@ run(async person => {
   await panel.getByText('Start', { exact: true }).first().click()
   await sky.click()
   const pad = panel.locator('.pad')
+  await btn('More…').click()
   await btn('Pad settings').click()
   await p.getByLabel('Fast swipes go further').uncheck()
   await p.locator('.pad-settings button').click()
@@ -87,6 +88,7 @@ run(async person => {
   await pad.press('ArrowRight')
   await at(0, 1.5)
   await panel.getByText('Saved', { exact: true }).waitFor()
+  await btn('More…').click()
   await btn('Pad settings').click()
   await p.getByLabel('Use stage center as pivot').check()
   await p.getByLabel('Turn in 15° steps').check()
@@ -159,12 +161,18 @@ run(async person => {
   for (const [width, height] of [[375,667],[844,390],[390,844]]) {
     await p.setViewportSize({ width, height })
     await shot(p, `pad-${width}`)
+    // The stage keeps its room on a tall phone, however many controls there are.
+    if (height > 800) assert.ok((await panel.locator('main').boundingBox()).height >= 180)
+    await btn('More…').click()
     await panel.getByLabel('Show names').check()
+    await btn('Done').click()
     for (const el of [pad, panel.locator('main')]) {
       const box = await el.boundingBox()
       assert.ok(box.height >= 70 && box.y >= 0 && box.y + box.height <= height, JSON.stringify(box))
     }
+    await btn('More…').click()
     await panel.getByLabel('Show names').uncheck()
+    await btn('Done').click()
   }
   await btn('Move right').click()
   await at(.5, 1.5)

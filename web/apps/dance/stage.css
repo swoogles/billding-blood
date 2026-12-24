@@ -33,7 +33,7 @@
 .pad-settings label { display:flex; align-items:center; gap:12px; min-height:44px }
 .pad-settings input { accent-color:var(--purple) }
 #formations ul { display:none; margin:0; list-style:none; padding:0; overflow:auto; max-height:18dvh; font-size:14px }
-#formations section:has(:checked) ul { display:flex; flex-wrap:wrap; gap:8px }
+#formations.with-names ul { display:flex; flex-wrap:wrap; gap:8px }
 #formations li { overflow-wrap:anywhere }
 #formations li button { padding:4px 8px }
 #formations .selection { display:flex; align-items:center; gap:6px; overflow-x:auto; padding-block:3px; white-space:nowrap; font-size:14px }
@@ -94,3 +94,8 @@
   #film:has(.film-stage) video { max-height:36dvh }
   #film .film-stage { height:min(30dvh, 62vw) }
 }
+.stage-more .more-items { display:grid; gap:8px; margin-bottom:10px }
+.stage-more label { display:flex; align-items:center; gap:10px; min-height:44px }
+.stage-more input { width:20px; height:20px; accent-color:var(--purple) }
+.stage-more select { min-height:44px; font:inherit }
+.stage-more form { display:flex; justify-content:flex-end }

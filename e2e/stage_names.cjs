@@ -15,6 +15,7 @@ run(async person => {
     await panel.locator('.moves').waitFor()
   }
   await open()
+  await panel.getByRole('button', { name: 'More…' }).click()
   await panel.getByRole('button', { name: 'Names…' }).click()
   const form = p.locator('#form[open]')
   await form.waitFor()
@@ -35,6 +36,7 @@ run(async person => {
 
   // Another leader renamed someone meanwhile: this draft stops, and keeps what was typed.
   sql(`UPDATE dance.stage_blocking SET body = jsonb_set(body, '{names}', '{"12":"Elsewhere"}') WHERE piece='uprising'`)
+  await panel.getByRole('button', { name: 'More…' }).click()
   await panel.getByRole('button', { name: 'Names…' }).click()
   await form.waitFor()
   await form.getByLabel('B1 (#12)').fill('Mine')

@@ -92,14 +92,20 @@ export function stage({ body }, recover) {
     <p class="close-passes" role="status" hidden><span></span><button type="button">Select them</button><button type="button" aria-label="Hide this warning">✕</button></p>
     <section>
       <div class="pad" role="application" aria-label="Trackpad" tabindex="0" hidden>Slide to move · Tap an edge to nudge<br>Two fingers to turn or pinch</div>
-      <div class="preferences"><label><input type="checkbox"> Show names</label><label><input type="checkbox" name="paths"> Paths</label><button class="pad-settings-button" hidden>Pad settings</button></div>
+      <div class="preferences"><label><input type="checkbox" name="paths"> Paths</label><button type="button" class="more-button">More…</button></div>
       <ul></ul>
-    </section>`
+    </section>
+    <dialog class="stage-more" aria-label="More"><div class="more-items"><label><input type="checkbox" name="names"> Show names</label><button class="pad-settings-button" hidden>Pad settings</button></div>
+      <form method="dialog"><button>Done</button></form></dialog>`
   const find = s => panel.querySelector(s)
   find('header strong').textContent = title + (model.offline ? ' · Offline copy' : '')
   find('header button').onclick = () => panel.close()
   const [prev, playButton, next] = panel.querySelectorAll('nav button')
-  const names = find('input'), pathsBox = find('input[name=paths]')
+  const names = find('input[name=names]'), pathsBox = find('input[name=paths]')
+  // What's used now and then waits in a sheet, so the stage keeps its room on a phone.
+  const more = find('.stage-more'), items = find('.more-items')
+  find('.more-button').onclick = () => more.showModal()
+  const fromMore = f => () => { more.close(); f() }
   let saving = false, locked = !model.editing, playing = null, playFrame = 0
   const moves = find('.moves'), close = find('header button')
   const copy = document.createElement('button')
@@ -112,22 +118,22 @@ export function stage({ body }, recover) {
   for (const p of people) me.add(new Option(`${p.name || p.label} (#${p.id})`, p.id))
   me.value = people.some(p => p.id === whoAmI(piece)) ? whoAmI(piece) : ''
   me.onchange = () => { iAm(piece, me.value); markMe() }
-  find('.preferences').append(me)
+  items.prepend(me)
   // Starting over replaces everything, so not while changes are still on their way.
   let unsent = model.pending
   const restart = document.createElement('button')
   restart.textContent = 'Start over…'
   restart.hidden = !model.editing
-  restart.onclick = () => {
+  restart.onclick = fromMore(() => {
     if (locked || saving || playing) return
     if (unsent) { panel.note('Wait until your changes are sent'); return }
     pick('restart')
-  }
-  find('.preferences').append(restart)
+  })
+  items.append(restart)
   const printing = document.createElement('button')
   printing.textContent = 'Print'
-  printing.onclick = () => printSheet()
-  find('.preferences').append(printing)
+  printing.onclick = fromMore(() => printSheet())
+  items.append(printing)
   // Every formation on paper, in order, with who's who: for the studio wall, or a dancer's own copy.
   function printSheet() {
     const colors = getComputedStyle(document.documentElement)
@@ -168,8 +174,8 @@ export function stage({ body }, recover) {
   const naming = document.createElement('button')
   naming.textContent = 'Names…'
   naming.hidden = !model.editing
-  naming.onclick = () => { if (!locked && !saving && !playing) pick('names') }
-  find('.preferences').prepend(naming)
+  naming.onclick = fromMore(() => { if (!locked && !saving && !playing) pick('names') })
+  items.append(naming)
   const review = document.createElement('button')
   review.textContent = 'Drafts'
   review.hidden = !model.backups
@@ -300,7 +306,7 @@ export function stage({ body }, recover) {
   let feel = { speed: 4, boost: true, snapLive: true, snapEnd: true, buzz: true, ghost: true,
     aroundStage: false, turnSnap: false, snapTwist: true }
   try { Object.assign(feel, JSON.parse(localStorage.getItem('dance.trackpad'))) } catch {}
-  settings.onclick = () => {
+  settings.onclick = fromMore(() => {
     const box = document.createElement('dialog')
     box.className = 'pad-settings'
     box.innerHTML = `<h2>Trackpad</h2><form method="dialog">
@@ -325,7 +331,7 @@ export function stage({ body }, recover) {
     document.body.append(box)
     box.onclose = () => box.remove()
     box.showModal()
-  }
+  })
   const origins = svg(map, 'g', { 'pointer-events': 'none', opacity: .36 })
   const instruction = pad.innerHTML
   const pivot = svg(map, 'circle', { r: .25, fill: 'var(--card)', stroke: 'var(--purple)', 'stroke-width': .1, 'pointer-events': 'none' })
@@ -718,6 +724,7 @@ export function stage({ body }, recover) {
     enable()
     find('header small').textContent = 'Names saved locally'
   }
+  names.addEventListener('change', () => panel.classList.toggle('with-names', names.checked))
   names.onchange = () => people.forEach((p, n) => {
     const text = dots[n].querySelector('text')
     const label = names.checked ? (p.name && p.name.length <= 4 ? p.name : p.label.length <= 4 ? p.label : p.id) : p.id

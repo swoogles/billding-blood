@@ -45,6 +45,7 @@ run(async person => {
 
   // On paper: every formation, with who's who.
   check('the song time of each', /1 of 2 · 0:00/.test(await dialog.locator('nav small').innerText()), await dialog.locator('nav small').innerText())
+  await dialog.getByRole('button', { name: 'More…' }).click()
   await dialog.getByRole('button', { name: 'Print', exact: true }).click()
   const printed = await dancer.waitForFunction(() => {
     const doc = document.querySelector('#formations iframe')?.contentDocument
@@ -55,7 +56,9 @@ run(async person => {
   check("and who's who", /A1/.test(roster) && /B1/.test(roster), roster)
 
   // Which one they are stands out, on every visit.
+  await dialog.getByRole('button', { name: 'More…' }).click()
   await dialog.getByLabel('Which one are you?').selectOption('2')
+  await dialog.getByRole('button', { name: 'Done' }).click()
   check('their dot stands out', await dialog.locator('[data-dancer="2"]').getAttribute('class') === 'me')
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   await tap(dancer, 'View formations')

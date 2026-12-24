@@ -30,6 +30,7 @@ run(async person => {
   await panel.getByRole('button', { name: 'Close', exact: true }).click()
   await view()
   await panel.locator('.moves').waitFor()
+  await panel.getByRole('button', { name: 'More…' }).click()
   await panel.getByRole('button', { name: 'Start over…' }).click()
   await form.waitFor()
   check('with the groups as they are', await form.getByLabel('Groups').inputValue() === 'Girls 3, Boys 2')

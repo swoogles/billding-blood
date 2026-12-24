@@ -150,6 +150,16 @@ page measures it from the kept song file when it has one.
 - [x] V11 Scrub: the editor's song bar (formation ticks, cue lines, shaded walks, playhead); drag to
   see any moment, release opens the nearest formation.
 
+- [x] V16 Phone editor kept its stage: occasional controls (Show names, Which one are you?,
+  Names…, Pad settings, Print, Start over…) moved to a More… sheet; visible row is
+  Formation… · Paths · More… (+ Drafts when relevant). Fixed the roster list showing
+  whenever any option was `:checked`. stage_edit asserts the map ≥180px at 390×844.
+
+Next ideas (not started): formation names/notes; copy a formation to another section;
+mirror is excluded (no generation tools); per-dancer counts view; music-screen mini stage;
+keyboard shortcuts for play (Space) and scrub; video list showing the song end time once
+the device has measured the video.
+
 ## Release checklist
 
 - [x] Independent Groceries release BEFORE dance work: full check target including

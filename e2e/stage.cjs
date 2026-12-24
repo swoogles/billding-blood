@@ -79,7 +79,9 @@ run(async person => {
     await dialog.getByText('1 selected').waitFor()
     await dialog.getByText('Clear', { exact: true }).click()
     await dialog.getByText('0 selected').waitFor()
+    await dialog.getByRole('button', { name: 'More…' }).click()
     await dialog.getByText('Show names').click()
+    await dialog.getByRole('button', { name: 'Done' }).click()
     assert.equal(await sky.locator('text').textContent(), 'Sky')
     for (const [width, height] of [[844, 390], [1024, 768]]) {
       await dancer.setViewportSize({ width, height })
