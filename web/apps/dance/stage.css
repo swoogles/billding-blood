@@ -227,3 +227,7 @@
 .live-floor .film-lineup:not([hidden]) { position:absolute; z-index:4; left:50%; transform:translateX(-50%); top:max(70px, calc(env(safe-area-inset-top) + 60px)); display:flex; align-items:center; gap:8px;
   padding:8px 10px 8px 14px; border-radius:14px; background:#1b1626e6; color:#fff; font-size:14px; width:max-content; max-width:calc(100% - 24px) }
 .live-floor .film-lineup button { min-height:34px; font-size:13px }
+
+/* The mirror: the floor turned over left to right, its words turned back so they read. */
+#formations.mirrored main > svg { transform:scaleX(-1) }
+#formations.mirrored main > svg text { transform:scaleX(-1); transform-box:fill-box; transform-origin:center }

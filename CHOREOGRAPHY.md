@@ -200,8 +200,14 @@ page measures it from the kept song file when it has one.
   it asks for the floor's four corners, then draws everyone's spot (yours by name) where
   they stand, stepping ‹ › and playing with the formations. Kept per piece on the device;
   Line up redoes it. The video and the camera share `floorSpots` in stage.js.
-  Roadmap next: rehearsal coach (spoken cues and counts for your dancer), mirror mode,
-  export a 3D clip with music, a video's line-up kept on the server (asks first: shared DB).
+- [x] V23 Mirror, as in the studio (More…): the flat floor flips left to right with its words
+  turned back; taps, arrow nudges, trackpad slides/edges/twists are flipped before Blood sees
+  them, so editing goes the way it looks. Coach me while it plays (More…, needs "Which one are
+  you?"): speaks "downstage left, 4 counts" (stage directions from the dancer's side) 1.6 s
+  before each of your walks, "Hold. <formation>" when you stay, and clicks each count of the
+  walk (higher on the last) with WebAudio.
+  Roadmap next: export a 3D clip with music; a video's line-up kept on the server (asks
+  first: shared DB).
 
 Next ideas (not started): formation names/notes; copy a formation to another section;
 mirror is excluded (no generation tools); per-dancer counts view; music-screen mini stage;

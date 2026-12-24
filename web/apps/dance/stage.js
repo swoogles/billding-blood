@@ -201,6 +201,83 @@ export function stage({ body }, recover) {
     frame.contentWindow.onafterprint = done
     setTimeout(() => { frame.contentWindow.focus(); frame.contentWindow.print(); if (!('onafterprint' in frame.contentWindow)) done() }, 100)
   }
+  // As the studio mirror shows it: left and right swapped, and dragging still goes the way it looks.
+  const mirrorBox = document.createElement('label')
+  mirrorBox.innerHTML = '<input type="checkbox" name="mirror"> Mirror, as in the studio'
+  items.append(mirrorBox)
+  let mirrored = false
+  try { mirrored = localStorage.getItem('dance.mirror') === '1' } catch {}
+  mirrorBox.firstChild.checked = mirrored
+  const flip = x => mirrored ? -x : x
+  mirrorBox.firstChild.onchange = () => {
+    mirrored = mirrorBox.firstChild.checked
+    panel.classList.toggle('mirrored', mirrored)
+    try { localStorage.setItem('dance.mirror', mirrored ? '1' : '0') } catch {}
+  }
+  panel.classList.toggle('mirrored', mirrored)
+  // The coach: while it plays, says where this person goes next a moment before they walk, and counts the walk.
+  const coachBox = document.createElement('label')
+  coachBox.innerHTML = '<input type="checkbox" name="coach"> Coach me while it plays'
+  items.append(coachBox)
+  try { coachBox.firstChild.checked = localStorage.getItem('dance.coach') === '1' } catch {}
+  coachBox.firstChild.onchange = () => {
+    if (coachBox.firstChild.checked && !me.value) { coachBox.firstChild.checked = false; me.focus(); panel.note('Choose which one you are first'); return }
+    try { localStorage.setItem('dance.coach', coachBox.firstChild.checked ? '1' : '0') } catch {}
+    if (coachBox.firstChild.checked) say('Coach on')
+  }
+  const coaching = () => coachBox.firstChild.checked && !!me.value
+  function say(words) {
+    if (!window.speechSynthesis) return
+    speechSynthesis.cancel()
+    const u = new SpeechSynthesisUtterance(words)
+    u.rate = 1.1
+    speechSynthesis.speak(u)
+  }
+  let sound = null
+  function click(high) {
+    try {
+      sound ??= new AudioContext()
+      const o = sound.createOscillator(), g = sound.createGain(), at = sound.currentTime
+      o.frequency.value = high ? 1320 : 880
+      g.gain.setValueAtTime(.0001, at)
+      g.gain.exponentialRampToValueAtTime(.25, at + .005)
+      g.gain.exponentialRampToValueAtTime(.0001, at + .09)
+      o.connect(g).connect(sound.destination)
+      o.start(at)
+      o.stop(at + .1)
+    } catch {}
+  }
+  // Stage directions, from the dancer's side: their left is the audience's right.
+  function area([x, y]) {
+    const { half_width: w, half_depth: d } = model.stage
+    const across = x > w / 3 ? 'stage left' : x < -w / 3 ? 'stage right' : ''
+    const deep = y > d / 3 ? 'downstage' : y < -d / 3 ? 'upstage' : ''
+    return deep && across ? `${deep} ${across.slice(6)}` : deep ? `${deep} center` : across || 'center stage'
+  }
+  // What the coach has said this time through: the walks called, and the count last clicked.
+  let called = new Set(), counted = ''
+  function coach(t) {
+    if (!coaching()) return
+    const id = me.value
+    for (let k = 0; k + 1 < spans.length; k++) {
+      const a = forms[k]?.dancers[id], b = forms[k + 1]?.dancers[id]
+      if (!a || !b) continue
+      const leave = spans[k].leave, arrive = spans[k + 1].arrive, walk = arrive - leave
+      const far = Math.hypot(b[0] - a[0], b[1] - a[1])
+      const c = chapters.find(c => k + 1 >= c.first && k + 1 < c.first + c.starts.length)
+      const counts = c?.walks?.[k + 1 - c.first] || Math.max(1, Math.round(walk * 2))
+      if (!called.has(k) && t >= leave - 1.6 && t < arrive) {
+        called.add(k)
+        say(far < .3 ? `Hold. ${nameOf(k + 1)}` : `${area(b)}, ${counts} counts`)
+      }
+      if (far >= .3 && t >= leave && t < arrive && walk > 0) {
+        const n = Math.floor((t - leave) / (walk / counts))
+        const key = `${k}:${n}`
+        if (key !== counted && n < counts) { counted = key; click(n === counts - 1) }
+      }
+    }
+  }
+
   // The real floor through the phone's camera, with everyone's spot drawn where they stand, in step with the stage.
   const live = document.createElement('button')
   live.textContent = 'Live floor'
@@ -288,7 +365,7 @@ export function stage({ body }, recover) {
   panel.oncancel = e => { if (saving) e.preventDefault() }
   // Arrow keys on the trackpad nudge half a step, as tapping its edges does.
   const nudges = { ArrowLeft: [-.5, 0], ArrowRight: [.5, 0], ArrowUp: [0, -.5], ArrowDown: [0, .5] }
-  const nudge = key => { if (showing && selected.size) edit('move', ...nudges[key]) }
+  const nudge = key => { if (showing && selected.size) { const [x, y] = nudges[key]; edit('move', flip(x), y) } }
   swap.onclick = () => edit('swap')
   undo.onclick = () => edit('undo')
   redo.onclick = () => edit('redo')
@@ -507,9 +584,11 @@ export function stage({ body }, recover) {
   map.onclick = e => {
     if (swiped) { swiped = false; return }
     if (!showing || dragging) return
-    const inverse = map.getScreenCTM().inverse()
-    const { x, y } = new DOMPoint(e.clientX, e.clientY).matrixTransform(inverse)
-    pick('tap', { x, y, index, reach: 22*inverse.a })
+    const ctm = map.getScreenCTM(), inverse = ctm.inverse()
+    let { x, y } = new DOMPoint(e.clientX, e.clientY).matrixTransform(inverse)
+    // Whether the browser counts the mirror's CSS in where things are on screen differs: undone here if it doesn't.
+    if (mirrored && ctm.a > 0) x = -x
+    pick('tap', { x, y, index, reach: 22*Math.abs(inverse.a) })
   }
   panel.showPicks([])
   const pad = find('.pad'), settings = find('.pad-settings-button')
@@ -584,6 +663,8 @@ export function stage({ body }, recover) {
     if (feel.buzz && tick !== lastStep) navigator.vibrate?.(6)
     lastStep = tick
   }
+  // In the mirror, what's on the right is the stage's left: a finger's way across, or the edge it taps, swaps.
+  const mirror = (action, step) => !mirrored || !step ? step : action === 'edge' ? { ...step, x: 1 - step.x } : { ...step, x: -step.x }
   const disposePad = trackpad(pad, {
     begin() {
       if (saving || locked || playing || !showing) return false
@@ -597,13 +678,13 @@ export function stage({ body }, recover) {
       pick('start')
       return true
     },
-    change: (action, step) => pick(action, { ...step, index, feel }),
+    change: (action, step) => pick(action, { ...mirror(action, step), index, feel }),
     finish(action, step) {
       hold(false)
       show(chapter, part)
       if (locked) return
       savingLocally()
-      pick(action, { ...step, index, feel })
+      pick(action, { ...mirror(action, step), index, feel })
     },
     cancel() { hold(false); show(chapter, part) }
   })
@@ -711,6 +792,9 @@ export function stage({ body }, recover) {
   panel.play = ({ from, heard }) => {
     if (!panel.open || saving || dragging) return
     playing = { from, heard, began: performance.now(), shown: -1 }
+    // Anything already under way when it starts has been said.
+    called = new Set(spans.map((s, k) => k).filter(k => spans[k + 1] && spans[k].leave - 1.6 < from))
+    counted = ''
     playButton.textContent = '❚❚'
     playButton.setAttribute('aria-label', 'Stop playing')
     panel.classList.add('playing')
@@ -741,6 +825,7 @@ export function stage({ body }, recover) {
       if (landed) ripple(i)
     }
     drawAt(t)
+    coach(t)
     playFrame = requestAnimationFrame(playTick)
   }
   const showFormation = (i, glide = false) => {
