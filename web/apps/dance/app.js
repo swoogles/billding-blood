@@ -1,5 +1,5 @@
 import { begin, tell } from '/page.js'
-import { stage, closeStage, picks, stageNote, filmStage, stagePlay } from './stage.js'
+import { stage, closeStage, picks, stageNote, filmStage, filmLineup, stagePlay } from './stage.js'
 import { drafts } from '/drafts.js'
 import { kept } from '/outbox.js'
 
@@ -113,5 +113,5 @@ async function beforeLogout() {
 
 local.start()
 begin({ app: 'dance', keys: { screen: 'show', piece: 'piece', video: 'video', from: 'from', to: 'to' }, snapshot, beforeLogout,
-  busy: () => local.busy() || !!active(), ops: { stage: r => stage(r, recover), filmStage, stagePlay, closeStage, picks, stageChange, stageNames, stageNote,
+  busy: () => local.busy() || !!active(), ops: { stage: r => stage(r, recover), filmStage, filmLineup, stagePlay, closeStage, picks, stageChange, stageNames, stageNote,
     stagePreview: r => active()?.preview(JSON.parse(r.body)) } })

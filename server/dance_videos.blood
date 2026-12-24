@@ -123,3 +123,11 @@ fn remove_video(id: str, leads: Vec<str>) needs { Db } fails { DbFailed, Refusal
     need_lead(piece, leads)?
     let _ = Db.query("dance-video-remove", "UPDATE dance.videos SET removed_at = now() WHERE id = $$1 AND removed_at IS NULL", [t(id)])?
 }
+
+/// A leader throws a video's line-up away, for everyone. Throwing it away twice is the same as once.
+fn unline_video(id: str, leads: Vec<str>) needs { Db } fails { DbFailed, Refusal } {
+    let .Some(piece) = first_of(Db.query("dance-video-whose", "SELECT piece FROM dance.videos WHERE id = $$1", [t(id)])?) else { fail no_such("video") }
+    need_lead(piece, leads)?
+    if !lineups_kept()? { return }
+    let _ = Db.query("dance-video-unline", "DELETE FROM dance.video_lineups WHERE video_id = $$1", [t(id)])?
+}

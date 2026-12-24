@@ -93,7 +93,12 @@ fn Model.is_dancer(m: Model) -> bool { m.page.stage == .Ready }
 priv fn Model.take_dance(mut m: Model, body: str) {
     let .Some(v) = (try std.json.decode<dance.View>(body)).ok() else { m.page.trouble = NONSENSE; return }
     if m.page.is_ahead() && m.dance.known { m.page.sync.stale = true; return }
+    let before = if m.watching() is .Some(w) { w.lineup.clone() } else { [] }
     m.dance.view = v.clone()
+    // The one open shows a line-up made or thrown away elsewhere since the kept list.
+    if m.watching() is .Some(w) && w.lineup != before {
+        m.page.ask(kit.Request { op: "filmLineup", body: std.json.encode(FilmLineup { film: "video-${w.id}", lineup: w.lineup.clone() }) })
+    }
     m.dance.known = true
     m.page.stage = .Ready
     m.page.keep("view", body)
@@ -515,4 +520,11 @@ priv fn Model.dance_filled(mut m: Model, f: kit.Filled) {
     if !there { m.dance.view.todos.push(dance.Todo { id: id.clone(), text: w.text.clone(), piece: w.piece.clone() }) }
     m.page.write("post", "PUT", "/api/dance/todos/$id", std.json.encode(w), "")
     m.keep_dance()
+}
+
+/// A video's line-up kept for everyone, for the one open.
+@derive(std.Json)
+priv struct FilmLineup {
+    pub film: str,
+    pub lineup: Vec<f64>,
 }

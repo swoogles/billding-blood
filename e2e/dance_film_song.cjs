@@ -85,6 +85,19 @@ run(async person => {
   check("a dancer's own line-up stays on their device", sql(`SELECT count(*) FROM dance.video_lineups WHERE video_id = '${id}'`) === '0')
   await p.locator('#film').getByRole('button', { name: 'Spots on video' }).click()
   await until('put away', async () => !(await p.locator('#film .film-spots').isVisible()))
+  // Off stays off after a reload; Clear throws a wrong line-up away for good.
+  await p.reload()
+  await until('the video again', async () => await p.locator('#film .film-stage svg').count() === 1, LONG)
+  await nap(400)
+  check('still off', !(await p.locator('#film .film-spots').isVisible()) && await p.locator('#film').getByRole('button', { name: 'Spots on video' }).getAttribute('aria-pressed') === 'false')
+  p.once('dialog', d => d.accept())
+  await p.locator('#film').getByRole('button', { name: 'Clear the line-up' }).click()
+  await until('cleared', async () => !(await p.locator('#film').getByRole('button', { name: 'Clear the line-up' }).isVisible()))
+  check('and kept nowhere here', await p.evaluate(id => !localStorage.getItem(`dance.lineup.video-${id}`), id))
+  await p.reload()
+  await until('the video once more', async () => await p.locator('#film .film-stage svg').count() === 1, LONG)
+  await nap(400)
+  check('no spots after a reload', !(await p.locator('#film .film-spots').isVisible()) && !(await p.locator('#film').getByRole('button', { name: 'Clear the line-up' }).isVisible()))
 
   // A leader's is kept for everyone: someone who has never lined it up sees the spots straight away.
   const lead = await person('dance', 'admin@example.com', `/?show=videos&video=${id}`)
@@ -107,6 +120,15 @@ run(async person => {
   await until('and someone new sees the spots without lining it up', async () => await bea.locator('#film .film-spots polygon').count() > 3, LONG)
   check('nobody asked them for corners', !(await bea.locator('#film .film-lineup').isVisible()))
 
+  // The leader clears it for everyone: the row goes, and the spots with it.
+  lead.once('dialog', d => d.accept())
+  await lead.locator('#film').getByRole('button', { name: 'Clear the line-up' }).click()
+  await until('gone for everyone', () => sql(`SELECT count(*) FROM dance.video_lineups WHERE video_id = '${id}'`) === '0')
+  await bea.reload()
+  await until('the video for them again', async () => await bea.locator('#film .film-stage svg').count() === 1, LONG)
+  await nap(400)
+  await until('and no spots for them either', async () => await bea.locator('#film .film-spots polygon').count() === 0 || !(await bea.locator('#film .film-spots').isVisible()))
+
   // And the stage beside it in 3D.
   await p.locator('#film').getByRole('button', { name: 'Stage in 3D' }).click()
   await p.locator('#film canvas.stage3d').waitFor()
@@ -116,7 +138,7 @@ run(async person => {
   await until('flat again', async () => !(await p.locator('#film canvas.stage3d').count()))
 
   await p.evaluate(() => { navigator.share = async it => { window.shared = it } })
-  await film(p, 'v.currentTime = 4')
+  await film(p, 'v.pause() ?? (v.currentTime = 4)')
   await nap(100)
   await p.locator('#film').getByRole('button', { name: 'Repeat from here', exact: true }).click()
   await p.locator('#film').getByRole('button', { name: 'Share this part', exact: true }).click()

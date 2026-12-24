@@ -223,6 +223,12 @@ page measures it from the kept song file when it has one.
   way; switching to flat is remembered on that device (`dance.film3d`). Without WebGL2 it stays
   flat and the 3D button is hidden.
 
+- [x] V27 A wrong line-up is easy to throw away: Clear (beside Line up…) forgets this device's,
+  stops showing the shared one here, and for a leader deletes it for everyone
+  (`DELETE /api/dance/videos/{id}/lineup`). Spots turned off stay off after a reload
+  (`dance.lineup.<film>.off`). A shared line-up made or cleared elsewhere reaches an open video
+  when the fresh list arrives (`filmLineup`).
+
 Next ideas (not started): formation names/notes; copy a formation to another section;
 mirror is excluded (no generation tools); per-dancer counts view; music-screen mini stage;
 keyboard shortcuts for play (Space) and scrub;.

@@ -561,14 +561,16 @@ fn Model.rename_dancers(mut m: Model, f: kit.Filled) {
     m.dance.working = .Some(work)
 }
 
-/// A leader lined a video up with its stage: kept for everyone who watches it.
+/// A leader lined a video up with its stage, or threw that away (no corners): for everyone who watches it.
 priv fn Model.share_lineup(mut m: Model, id: str, corners: Vec<f64>) {
     let l = dance.Lineup { corners: corners.clone() }
-    if l.problem().is_some() { return }
+    let gone = corners.is_empty()
+    if !gone && l.problem().is_some() { return }
     for i in 0..m.dance.view.videos.len() {
         if m.dance.view.videos[i].id != id { continue }
         if !m.dance.view.leads.contains(m.dance.view.videos[i].piece) { return }
         m.dance.view.videos[i].lineup = corners.clone()
     }
+    if gone { m.page.ask(kit.Request { op: "fetch", key: "lineup", method: "DELETE", path: "/api/dance/videos/$id/lineup" }); return }
     m.page.ask(kit.Request { op: "fetch", key: "lineup", method: "PUT", path: "/api/dance/videos/$id/lineup", body: std.json.encode(l) })
 }

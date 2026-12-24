@@ -1233,6 +1233,15 @@ export function stage({ body }, recover) {
 // Where everyone is while a video plays, on the song's clock: song time is the video's plus `offset`. Blood gives each
 // formation's span (dance.StagePlan.spans); between one's `leave` and the next one's `arrive` they walk in a straight
 // line, as dance.StagePlan.spots_at. Tapping a dancer follows them, and is remembered for the piece.
+// The video's spots on its picture, while one is open.
+let filmMarks = null
+
+// A newer list of videos came, with a different line-up kept for everyone for the one open.
+export function filmLineup({ body }) {
+  const { film, lineup } = JSON.parse(body)
+  if (filmMarks?.film === film) filmMarks.marks.share(lineup)
+}
+
 export function filmStage({ body }) {
   const model = JSON.parse(body)
   const panel = document.querySelector('#film[open]'), slot = panel?.querySelector('.beside'), video = panel?.querySelector('video')
@@ -1254,7 +1263,7 @@ export function filmStage({ body }) {
   const tools = document.createElement('div')
   tools.className = 'film-tools'
   const chip = (text, label) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (label) b.setAttribute('aria-label', label); tools.append(b); return b }
-  const solid = chip('3D', 'Stage in 3D'), onVideo = chip('Spots on video'), lineUp = chip('Line up…', 'Line up the stage')
+  const solid = chip('3D', 'Stage in 3D'), onVideo = chip('Spots on video'), lineUp = chip('Line up…', 'Line up the stage'), discard = chip('Clear', 'Clear the line-up')
   const holder = document.createElement('div')
   holder.className = 'film-stage'
   slot.replaceChildren(row, tools, holder)
@@ -1341,8 +1350,16 @@ export function filmStage({ body }) {
   // On the video: everyone's spots on the picture once its stage corners are tapped (floorSpots), kept per video.
   for (const old of panel.querySelectorAll('.film-spots, .film-lineup')) old.remove()
   const marks = floorSpots(panel, video, { stage: model.stage, people, keep: `dance.lineup.${model.film}`, given: model.lineup,
-    made: corners => { if (model.shares) pick('lineup', { value: model.film.replace(/^video-/, ''), corners }) },
-    spots: () => current, followed: () => followed, told: text => { caption.textContent = text }, changed: () => { last = ''; onVideo.setAttribute('aria-pressed', String(marks.on)) } })
+    made: corners => { if (model.shares) { model.lineup = corners; pick('lineup', { value: model.film.replace(/^video-/, ''), corners }) } },
+    cleared: () => { if (model.shares) { model.lineup = []; pick('lineup', { value: model.film.replace(/^video-/, ''), corners: [] }) } },
+    spots: () => current, followed: () => followed, told: text => { caption.textContent = text }, changed: () => { last = ''; onVideo.setAttribute('aria-pressed', String(marks.on)); discard.hidden = !marks.lined } })
+  discard.hidden = !marks.lined
+  filmMarks = { film: model.film, marks }
+  discard.onclick = () => {
+    if (!confirm(model.shares && model.lineup?.length ? 'Clear the line-up for everyone? The spots go until it is lined up again.' : 'Clear the line-up? The spots go until it is lined up again.')) return
+    marks.clear()
+    caption.textContent = 'Line-up cleared'
+  }
   const paintVideo = () => marks.paint()
   onVideo.onclick = () => marks.lined ? marks.show(!marks.on) : lineUp.click()
   lineUp.onclick = () => { video.pause(); marks.lineUp() }
@@ -1356,10 +1373,16 @@ export function filmStage({ body }) {
 // `spots()` and `followed()` say what to draw, `told` passes on a note, and `changed` hears that what shows changed.
 // `given` is a line-up kept for everyone (eight numbers), used when this device hasn't made its own, and `made` hears
 // the corners of one made here.
-export function floorSpots(host, media, { stage, people, keep, spots, followed, given = [], made = () => {}, told = () => {}, changed = () => {} }) {
-  let lineup = null, on = false, catching = null
+// `cleared` hears that it was thrown away. Off stays off, and a line-up thrown away stays away on this device until a
+// different one is kept for everyone.
+export function floorSpots(host, media, { stage, people, keep, spots, followed, given = [], made = () => {}, cleared = () => {}, told = () => {}, changed = () => {} }) {
+  let lineup = null, on = false, catching = null, off = false
+  const store = (key, value) => { try { if (!keep) return; value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value) } catch {} }
   try { lineup = keep ? JSON.parse(localStorage.getItem(keep)) : null } catch {}
-  on = !!lineup?.h
+  try { off = !!keep && localStorage.getItem(`${keep}.off`) === '1' } catch {}
+  const dropped = lineup?.dropped ?? null
+  if (!lineup?.h) lineup = null
+  on = !!lineup && !off
   const over = svg(host, 'svg', { class: 'film-spots', 'aria-hidden': 'true' })
   const banner = document.createElement('div')
   banner.className = 'film-lineup'
@@ -1367,10 +1390,12 @@ export function floorSpots(host, media, { stage, people, keep, spots, followed, 
   host.append(banner)
   const { half_width: w, half_depth: d } = stage
   const CORNERS = [['back left', -w, -d], ['back right', w, -d], ['front right', w, d], ['front left', -w, d]]
-  if (!lineup?.h && given?.length === 8) {
+  const fromGiven = () => {
+    if (lineup || given?.length !== 8 || JSON.stringify(given) === JSON.stringify(dropped)) return
     const h = homography(CORNERS.map(([, x, y]) => [x, y]), [0, 2, 4, 6].map(i => [given[i], given[i + 1]]))
-    if (h) { lineup = { h, shared: true }; on = true }
+    if (h) { lineup = { h, shared: true }; on = !off }
   }
+  fromGiven()
   // Where the picture is inside the media's box, which keeps its shape with bars at the sides or top.
   function picture() {
     const vw = media.videoWidth || 16, vh = media.videoHeight || 9, W = media.clientWidth, H = media.clientHeight
@@ -1432,7 +1457,8 @@ export function floorSpots(host, media, { stage, people, keep, spots, followed, 
     if (!h) { told("Those corners don't make a stage; try again"); changed(); return }
     const corners = tapped.flat().map(n => Math.round(n * 10000) / 10000)
     lineup = { h }
-    try { if (keep) localStorage.setItem(keep, JSON.stringify(lineup)) } catch {}
+    store(keep, JSON.stringify(lineup))
+    store(`${keep}.off`, null)
     on = true
     made(corners)
     changed()
@@ -1440,9 +1466,29 @@ export function floorSpots(host, media, { stage, people, keep, spots, followed, 
   return {
     paint,
     lineUp() { catching = []; on = false; ask(); changed() },
-    show(yes) { on = yes && !!lineup; changed() },
+    show(yes) { on = yes && !!lineup; store(`${keep}.off`, on ? null : '1'); changed() },
+    // Throws it away: this device's, and the one kept for everyone is no longer shown here.
+    clear() {
+      const shared = !!lineup?.shared
+      lineup = null
+      on = false
+      catching = null
+      banner.hidden = true
+      store(keep, given?.length === 8 ? JSON.stringify({ dropped: given }) : null)
+      store(`${keep}.off`, null)
+      cleared(shared)
+      changed()
+    },
     get on() { return on },
     get lined() { return !!lineup },
+    // The one kept for everyone changed while this was open: shown unless this device has its own.
+    share(next = []) {
+      if (JSON.stringify(next) === JSON.stringify(given ?? [])) return
+      given = next
+      if (lineup?.shared) { lineup = null; on = false }
+      fromGiven()
+      changed()
+    },
     get catching() { return !!catching },
     get state() { return `${on} ${catching?.length}` },
     dispose() { over.remove(); banner.remove() },
