@@ -90,3 +90,11 @@ fn swap_videos(id: str, other: str, leads: Vec<str>) needs { Db, std.sys.Stdio }
         if moved.rows_affected != 2 { fail no_such("video") }
     })?
 }
+
+/// Takes one off the list, as the Scala app does: the row stays, marked removed, and so do its files. Removing it twice
+/// is the same as once.
+fn remove_video(id: str, leads: Vec<str>) needs { Db } fails { DbFailed, Refusal } {
+    let .Some(piece) = first_of(Db.query("dance-video-whose", "SELECT piece FROM dance.videos WHERE id = $$1", [t(id)])?) else { fail no_such("video") }
+    need_lead(piece, leads)?
+    let _ = Db.query("dance-video-remove", "UPDATE dance.videos SET removed_at = now() WHERE id = $$1 AND removed_at IS NULL", [t(id)])?
+}

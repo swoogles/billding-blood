@@ -155,6 +155,10 @@ page measures it from the kept song file when it has one.
   Formation… · Paths · More… (+ Drafts when relevant). Fixed the roster list showing
   whenever any option was `:checked`. stage_edit asserts the map ≥180px at 390×844.
 
+- [x] V17 Leaders remove a video (Edit → Remove, confirmed; `DELETE /api/dance/videos/{id}`
+  sets `removed_at` as Scala does). Move up is now a choice in the Edit form. Space plays
+  and stops the formations when focus isn't on a control.
+
 Next ideas (not started): formation names/notes; copy a formation to another section;
 mirror is excluded (no generation tools); per-dancer counts view; music-screen mini stage;
 keyboard shortcuts for play (Space) and scrub; video list showing the song end time once

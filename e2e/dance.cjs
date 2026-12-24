@@ -192,7 +192,9 @@ run(async person => {
   await until('on screen too', has(lee, `Turns ${n}`))
   const order = () => sql(`SELECT string_agg(id, ',' ORDER BY position, created_at) FROM dance.videos WHERE id IN ('${id}', '${n}-x')`)
   await lee.evaluate(t => [...document.querySelectorAll('#access [role=button], #access button')].filter(e => (e.getAttribute('aria-label') ?? e.textContent).includes(t)).at(-1).click(), 'Edit')
-  await lee.click('dialog [value=extra]')
+  await lee.waitForSelector('dialog[open] select')
+  await lee.selectOption('dialog[open] select >> nth=0', 'Move up')
+  await lee.click('dialog [value=ok]')
   await until('and a place further up', () => order() === `${id},${n}-x`)
   const film2 = { piece: 'uprising', title: 'x', kind: 'video/mp4', size: 5 }, none = '00000000-0000-4000-8000-000000000000'
   check("not for a piece they don't lead", (await lee.api('POST', '/api/dance/videos', { ...film2, piece: 'roller-disco' })).status() === 403 && (await lee.api('POST', `/api/dance/videos/${n}-x`, { piece: 'uprising', title: 'x' })).status() === 403 &&
@@ -200,6 +202,13 @@ run(async person => {
   check("nor one that isn't a video, or is too big", (await lee.api('POST', '/api/dance/videos', { ...film2, kind: 'text/html' })).status() === 400 && (await lee.api('POST', '/api/dance/videos', { ...film2, size: 2_000_000_001 })).status() === 400)
   check("nor one that didn't arrive", (await lee.api('PUT', `/api/dance/videos/${none}`, film2)).status() === 400)
   check('saying so twice adds it once', (await lee.api('PUT', `/api/dance/videos/${id}`, { ...film2, title: 'Again' })).status() === 200 && sql(`SELECT title FROM dance.videos WHERE id = '${id}'`) === `Turns ${n}`)
+  // Removing one takes it off the list, and keeps the row as the Scala app does.
+  await lee.evaluate(t => [...document.querySelectorAll('#access [role=button], #access button')].filter(e => (e.getAttribute('aria-label') ?? e.textContent).includes(t)).at(-1).click(), 'Edit')
+  await lee.click('dialog [value=extra]')
+  await until('asks first', async () => /Remove this video\?/.test(await lee.innerText('dialog[open]')))
+  await lee.click('dialog[open] [value=ok]')
+  await until('gone from the list', () => sql(`SELECT count(*) FROM dance.videos WHERE removed_at IS NOT NULL AND (id = '${id}' OR id LIKE '${n}-%')`) === '1')
+  check("not for a piece they don't lead", (await old.api('DELETE', `/api/dance/videos/${id}`)).status() === 403)
   sql(`UPDATE dance.videos SET state = 'failed', file_key = NULL WHERE id = '${n}-w'`)
   const seen = async who => (await (await who.api('GET', '/api/dance')).json()).videos.some(v => v.id === `${n}-w`)
   check('one that failed is only for its leaders to know', await seen(lee) && !await seen(old))

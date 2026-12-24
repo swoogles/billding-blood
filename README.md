@@ -314,8 +314,11 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
 - In School: reading a new month's menu, which the Scala app does; it shows here once it has.
 - In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
-- In Move the Butte: a map of the formations in step with a video, editing formations, making the Google calendars people can follow, and removing a video, all of which the Scala app does.
-  Open a piece's music and choose View formations to browse existing plans. Leaders can nudge or swap dancers in existing cue-based formations. The device saves drafts and Undo history before sending changes. Review draft offers export and backup if another leader changed the same section. See [CHOREOGRAPHY.md](CHOREOGRAPHY.md) for progress and verification.
+- In Move the Butte: making the Google calendars people can follow, which the Scala app does. A video lined up with its song (`song_offset`, found by the
+  Scala app's server) shows where it is in the whole song, its cues, and everyone's spots in step; Open formations goes to the editor at that moment.
+  Leaders make a piece's formations from groups of dancers or the upload, move, swap, turn and pinch dancers, add and time formations, name dancers,
+  spread a grid, and start over; anyone can play the formations on the song's clock, drag along the song, see paths and close passes, and print them.
+  The device saves drafts and Undo history before sending changes. See [CHOREOGRAPHY.md](CHOREOGRAPHY.md) for progress and verification.
 - In Help: removing cards, friends, PDFs and older check-ins, turning a phone's notification on, and what agents can ask.
   An old PDF whose fonts keep their alphabet only inside themselves may have a few wrong letters in its passages.
 - In TRMNL: updating the display's firmware, which the page only says is out.

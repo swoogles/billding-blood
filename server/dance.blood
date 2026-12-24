@@ -19,6 +19,7 @@ const DANCE_FILM: u32 = 714
 const DANCE_FILM_THERE: u32 = 715
 const DANCE_FILM_EDIT: u32 = 716
 const DANCE_FILM_MOVE: u32 = 717
+const DANCE_FILM_GONE: u32 = 719
 
 pub fn dance_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/dance", DANCE_VIEW)?
@@ -39,6 +40,7 @@ pub fn dance_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Put, "/api/dance/videos/{id}", DANCE_FILM_THERE)?
     work(mut b, .Post, "/api/dance/videos/{id}", DANCE_FILM_EDIT)?
     work(mut b, .Post, "/api/dance/videos/{id}/swap/{other}", DANCE_FILM_MOVE)?
+    work(mut b, .Delete, "/api/dance/videos/{id}", DANCE_FILM_GONE)?
     work(mut b, .Get, "/api/dance/music/{piece}/song", DANCE_SONG)?
     work(mut b, .Put, "/api/dance/music/{piece}", DANCE_CUES)?
     work(mut b, .Put, "/api/dance/music/{piece}/song/{upload}", DANCE_SONG_PART)?
@@ -100,6 +102,7 @@ pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> 
     if route == DANCE_FILM_THERE { add_video(config, req.param(0) ?? "", sent<dance.NewVideo>(req)?, leads, me)? }
     else if route == DANCE_FILM_EDIT { reword_video(req.param(0) ?? "", sent<dance.VideoWords>(req)?, leads)? }
     else if route == DANCE_FILM_MOVE { swap_videos(req.param(0) ?? "", req.param(1) ?? "", leads)? }
+    else if route == DANCE_FILM_GONE { remove_video(req.param(0) ?? "", leads)? }
     else if route == DANCE_POST { post_todo(req.param(0) ?? "", sent<dance.Wording>(req)?, leads, me)? }
     else if route == DANCE_UNPOST {
         let id = req.param(0) ?? ""

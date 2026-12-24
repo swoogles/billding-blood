@@ -281,6 +281,8 @@ priv fn Model.change_leader(mut m: Model, piece: str, email: str, on: bool) {
 }
 
 priv const JUST_ME: str = "Just me"
+priv const STAY: str = "Where it is"
+priv const MOVE_UP: str = "Move up"
 
 /// The pieces a to-do can be for, by name: those someone leads, or for their own, those they're in, or none.
 priv fn Model.whose(m: Model, leading: bool) -> Vec<str> {
@@ -316,7 +318,10 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
             if i >= all.len() { return }
             m.dance.editing = all[i].id.clone()
             m.dance.above = if i > 0 { all[i - 1].id.clone() } else { "" }
-            m.page.show_form(kit.Form { id: "video", title: "Edit the video", ok: "Save", extra: if i > 0 { "Move up" } else { "" }, mild: true, fields: [kit.Field { label: "Title", value: all[i].title.clone() }, kit.Field { label: "Piece", value: dance.piece_name(all[i].piece), kind: "choice", choices: m.whose(true) }] })
+            let fields: Vec<kit.Field> = [kit.Field { label: "Title", value: all[i].title.clone() }]
+            if i > 0 { fields.push(kit.Field { label: "Place in the list", kind: "choice", value: STAY, choices: [STAY, MOVE_UP] }) }
+            fields.push(kit.Field { label: "Piece", value: dance.piece_name(all[i].piece), kind: "choice", choices: m.whose(true) })
+            m.page.show_form(kit.Form { id: "video", title: "Edit the video", ok: "Save", extra: "Remove", fields })
         },
         .Music(i) => { let all = dance.pieces(); if i < all.len() { m.dance_go_to(DancePlace { screen: "music", piece: all[i].id.clone() }) } },
         .Cue(i) => m.jump_to_cue(i),
@@ -434,8 +439,9 @@ priv fn Model.awaits_video(m: Model) -> bool {
 
 /// Whether the form was one of these.
 priv fn Model.video_filled(mut m: Model, f: kit.Filled) -> bool {
-    if f.id != "film" && f.id != "video" { return false }
+    if f.id != "film" && f.id != "video" && f.id != "remove-video" { return false }
     m.page.trouble = ""
+    if f.id == "remove-video" { m.page.ask(kit.Request { op: "fetch", key: "video", method: "DELETE", path: "/api/dance/videos/${m.dance.editing}" }); return true }
     let piece = piece_called(f.values.get(f.values.len() - 1) ?? "") ?? ""
     if f.id == "film" {
         // The kind, size and name are the page's to say.
@@ -444,10 +450,14 @@ priv fn Model.video_filled(mut m: Model, f: kit.Filled) -> bool {
         return true
     }
     let path = "/api/dance/videos/${m.dance.editing}"
-    if f.extra { m.page.ask(kit.Request { op: "fetch", key: "video", method: "POST", path: "$path/swap/${m.dance.above}", body: "{}" }); return true }
+    if f.extra {
+        m.page.confirm("remove-video", "Remove this video?", "Nobody will see it in the list any more.", "Remove")
+        return true
+    }
     let w = dance.VideoWords { piece, title: (f.values.get(0) ?? "").trim().clone() }
     if w.problem() is .Some(why) { m.page.trouble = why.clone(); return true }
-    m.page.ask(kit.Request { op: "fetch", key: "video", method: "POST", path, body: std.json.encode(w) })
+    m.page.ask(kit.Request { op: "fetch", key: "video", method: "POST", path: path.clone(), body: std.json.encode(w) })
+    if f.values.len() == 3 && (f.values.get(1) ?? "") == MOVE_UP { m.page.ask(kit.Request { op: "fetch", key: "video", method: "POST", path: "$path/swap/${m.dance.above}", body: "{}" }) }
     true
 }
 

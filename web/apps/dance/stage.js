@@ -746,6 +746,11 @@ export function stage({ body }, recover) {
       else undo.click()
       return
     }
+    if (e.key === ' ' && !e.target.closest('button,input,select,textarea,.pad,.timeline')) {
+      e.preventDefault()
+      playButton.click()
+      return
+    }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault()
       if (e.key === 'ArrowLeft') prev.click()
