@@ -48,6 +48,13 @@ pub fn Page.code(p: Page, code: str, room: f32, high: f32) -> Part {
     .Code { lines: txt.code_lines(code, std.f32.floor(inner / (cell * size)).to_u64()), size, cell: cell * size }
 }
 
+/// The largest size, from `least` to `most`, at which something is no taller than `high`. At `least` it may be taller, and scrolls.
+pub fn largest(least: f32, most: f32, high: f32, tall_at: |f32| -> f32) -> f32 {
+    let size = most
+    while size > least && tall_at(size) > high { size -= 1.0 }
+    std.num.max(least, size)
+}
+
 /// Draws `parts` one under another, `room` wide.
 pub fn draw_parts<Msg>(mut v: ui.View<Msg>, look: Looks, key: str, parts: Vec<Part>, room: f32) {
     v.col(key, ui.Box { w: px(room), h: px(parts_height(parts)) }) { mut v =>

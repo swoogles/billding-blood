@@ -145,5 +145,7 @@ test "code is as large as fits, and a tablet on its side has room for two column
     let long = p.code("let a = one_thing_after_another(until, it, is, far, too, long)", 368.0, 400.0)
     assert long is .Code { size: least, lines, .. } && least == 12.0 && lines.len() == 2
     assert parts_height([.Space(10.0), long]) == 10.0 + 2.0 * 18.0 + 28.0
+    assert largest(10.0, 30.0, 40.0, |size: f32| -> f32 { size * 2.0 }) == 20.0
+    assert largest(10.0, 30.0, 5.0, |size: f32| -> f32 { size * 2.0 }) == 10.0
     assert !p.is_wide() && page_of(1000.0).is_wide()
 }

@@ -24,7 +24,7 @@ priv fn one_rows(m: Model, h: highlights.Highlight) -> Vec<kit.Row<Msg>> {
     if wide {
         let code_wide = room - kit.BETWEEN - words_wide
         let code: Vec<kit.Part> = [p.code(h.code, code_wide, high - 32.0), .Space(8.0), p.sized(h.file, 14.0, code_wide, false, true)]
-        return [.Columns { left_wide: words_wide, right_wide: code_wide, high: std.num.max(high, std.num.max(kit.parts_height(words), kit.parts_height(code))), left: words, right: code }]
+        return [.Columns { left_wide: words_wide, right_wide: code_wide, high: std.num.max(high, std.num.max(kit.parts_height(words), kit.parts_height(code))), left: words, right: code, lined: false }]
     }
     let code: Vec<kit.Part> = [.Space(10.0), p.code(h.code, room, high - kit.parts_height(words) - 60.0), .Space(8.0), p.sized(h.file, 14.0, room, false, true)]
     let tall = kit.parts_height(words) + kit.parts_height(code)

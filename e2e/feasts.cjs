@@ -13,6 +13,11 @@ run(async person => {
   sql(`INSERT INTO feasts.recipes (id, title, servings, ingredients, steps, notes, source_url, tags, created_by, updated_by) VALUES ('${id}', '${SOUP}', 4,
     '[{"id":"s","name":"salt","onList":false},{"id":"l","name":"leeks${n}","amount":2,"prep":"sliced thin"},{"id":"b","name":"broth${n}","amount":1.5,"unit":"cup"}]',
     '[{"id":"1","text":"Soften the leeks.","uses":["l","s"]},{"id":"2","text":"Add the broth and simmer."}]', 'Better the next day.', 'https://example.com/soup', '{dinner,soup}', 'ana@example.com', 'bo@example.com')`)
+  // One as long as real ones are, to see that it fits a tablet.
+  const things = ['2 lb|chicken thighs', '1 tbsp|olive oil', '1|yellow onion|diced', '4 cloves|garlic|minced', '1 tbsp|grated ginger', '2 tsp|ground cumin', '2 tsp|ground coriander', '1 tsp|turmeric', '1 can|crushed tomatoes', '1 can|coconut milk', '2 cups|baby spinach', '1½ tsp|salt', '1|lime|cut into wedges', '1 cup|basmati rice', '1|bay leaf']
+    .map((t, i) => { const [unit, name, prep] = t.split('|'); return { id: `i${i}`, name: `${unit} ${name}`, prep } })
+  sql(`INSERT INTO feasts.recipes (id, title, servings, ingredients, steps, tags, created_by, updated_by) VALUES ('curry${n}', 'Weeknight curry ${n}', 6, '${JSON.stringify(things)}',
+    '[{"id":"1","text":"Heat the oil in a wide pot over medium heat. Cook the onion with half the salt until soft and golden at the edges, about 8 minutes, then stir in the garlic, ginger, cumin, coriander and turmeric and cook until it smells wonderful, about a minute more.","uses":["i1","i2","i3","i4","i5","i6","i7","i11"]},{"id":"2","text":"Add the tomatoes.","uses":["i8"]}]', '{dinner}', 'ana@example.com', 'ana@example.com')`)
   const stranger = await person('feasts.family', `cy${n}@example.com`)
   await until("someone who isn't family is turned away", () => stranger.url() === `http://auth.localhost:${PORT}/ask?app=feasts`)
 
@@ -82,6 +87,29 @@ run(async person => {
   await tap(p, 'Next')
   await until('a step, and what it uses', has(p, 'Soften the leeks.', 'For this step', `2 leeks${n}`))
   await shot(p, 'feasts-cook')
+  // On its side, what goes in is beside what to do, and turning it back is as before.
+  const upright = p.viewportSize()
+  for (const [name, width, height] of [['tablet', 1180, 820], ['sideways', 844, 390]]) {
+    await p.setViewportSize({ width, height })
+    await until(`ingredients beside the step on a ${name}`, has(p, 'For this step', `2 leeks${n}`, 'Everything else', 'salt', 'Soften the leeks.'))
+    await shot(p, `feasts-cook-${name}`)
+    await p.keyboard.press('ArrowLeft'); await until('all of them', has(p, 'Get these out', 'salt', `2 leeks${n}`)); await shot(p, `feasts-cook-${name}-out`)
+    await p.keyboard.press('ArrowRight')
+  }
+  await p.setViewportSize({ width: 1180, height: 820 })
+  await p.goto(`${p.site}/?recipe=curry${n}`)
+  await until('the long one', has(p, '1. Heat the oil'))
+  await tap(p, 'Cook')
+  await until('a long list, all of it', has(p, 'Get these out', 'chicken thighs', 'basmati rice'))
+  await shot(p, 'feasts-cook-long-out')
+  await p.keyboard.press('ArrowRight')
+  await until('a long step, beside all of it', has(p, 'For this step', 'turmeric', 'Everything else', 'basmati rice', 'Heat the oil'))
+  await shot(p, 'feasts-cook-long')
+  await p.goto(`${p.site}/?recipe=${id}`)
+  await until('back to the soup', has(p, '1. Soften the leeks.'))
+  await tap(p, 'Cook')
+  await p.setViewportSize(upright)
+  await until('upright again', async () => !(await tree(p)).includes('Everything else') && await has(p, 'For this step')())
   await p.keyboard.press('ArrowRight')
   await until('the last step', has(p, 'Add the broth', "That's the last step."))
   await p.reload()

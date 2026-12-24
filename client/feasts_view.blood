@@ -135,6 +135,70 @@ priv fn cook_rows(m: Model, r: feasts.Recipe) -> Vec<kit.Row<Msg>> {
     rows
 }
 
+/// The same on its side, as a tablet stands in a kitchen: what goes in on the left, what to do on the right, as large as fits.
+priv fn cook_beside(m: Model, r: feasts.Recipe) -> Vec<kit.Row<Msg>> {
+    let p = m.page
+    let room = p.column()
+    let high = p.height - kit.HEADER - m.footer_height() - 2.0 * COOK_EDGE
+    let at = m.cook_at()
+    let getting = at == 0 || at > r.steps.len()
+    let left_wide = std.f32.floor((room - kit.BETWEEN) * if getting { 0.5 } else { 0.38 })
+    let right_wide = room - kit.BETWEEN - left_wide
+    let (left, right) = if getting {
+        // The whole list, in two columns.
+        let half = (r.ingredients.len() + 1) / 2
+        let first = r.ingredients.slice(0, half)
+        let second = r.ingredients.slice(half, r.ingredients.len())
+        // One size for both, and lines that line up.
+        let size = kit.largest(18.0, 34.0, high, |size: f32| -> f32 {
+            std.num.max(kit.parts_height(cook_list(p, "", first, size, left_wide, false)), kit.parts_height(cook_list(p, "", second, size, right_wide, false)))
+        })
+        let all = cook_list(p, "Get these out", first, size, left_wide, false)
+        let rest = cook_list(p, "", second, size, right_wide, false)
+        let (tall, short) = (kit.parts_height(all), kit.parts_height(rest))
+        if tall > short { rest.push(.Space(tall - short)) } else { all.push(.Space(short - tall)) }
+        (all, rest)
+    } else {
+        let step = r.steps[at - 1]
+        let used = r.ingredients.filter(|i: cookbook.Ingredient| -> bool { step.uses.contains(i.id) })
+        let others = r.ingredients.filter(|i: cookbook.Ingredient| -> bool { !step.uses.contains(i.id) })
+        let last = at == r.steps.len()
+        let size = kit.largest(16.0, 30.0, high, |size: f32| -> f32 { kit.parts_height(goes_in(p, used, others, size, left_wide)) })
+        let list = goes_in(p, used, others, size, left_wide)
+        let size = kit.largest(20.0, 46.0, high, |size: f32| -> f32 { kit.parts_height(to_do(p, step.text, last, size, right_wide)) })
+        let doing = to_do(p, step.text, last, size, right_wide)
+        (list, doing)
+    }
+    let tall = std.num.max(high, std.num.max(kit.parts_height(left), kit.parts_height(right)))
+    [.Read(.Space(COOK_EDGE)), .Columns { left, left_wide, right, right_wide, high: tall, lined: !getting }]
+}
+
+priv const COOK_EDGE: f32 = 14.0
+
+priv fn cook_list(p: kit.Page, title: str, items: Vec<cookbook.Ingredient>, size: f32, room: f32, soft: bool) -> Vec<kit.Part> {
+    let heading = p.sized(if title.is_empty() { "." } else { title.clone() }, 16.0, room, true, true)
+    // With no title, its items still line up with the ones beside them.
+    let out: Vec<kit.Part> = [if title.is_empty() { .Space(heading.height()) } else { heading }]
+    for i in items { out.push(p.sized(i.text(), size, room, !soft, soft)) }
+    out
+}
+
+/// What this step uses, large, then the rest.
+priv fn goes_in(p: kit.Page, used: Vec<cookbook.Ingredient>, others: Vec<cookbook.Ingredient>, size: f32, room: f32) -> Vec<kit.Part> {
+    if used.is_empty() { return cook_list(p, "Ingredients", others, size, room, true) }
+    let out = cook_list(p, "For this step", used, size, room, false)
+    if others.is_empty() { return out }
+    out.push(.Space(size * 0.6))
+    for part in cook_list(p, "Everything else", others, std.num.max(16.0, size * 0.7), room, true) { out.push(part.clone()) }
+    out
+}
+
+priv fn to_do(p: kit.Page, step: str, last: bool, size: f32, room: f32) -> Vec<kit.Part> {
+    let out: Vec<kit.Part> = [p.sized(step, size, room, true)]
+    if last { out.push(p.sized("That's the last step.", 18.0, room, false, true)) }
+    out
+}
+
 pub fn Model.lay_out_feasts(mut m: Model) {
     let screen = m.feast_screen()
     if screen == "buy" {
@@ -147,15 +211,17 @@ pub fn Model.lay_out_feasts(mut m: Model) {
         m.page.listen(if hearing { "/api/groceries/live" } else { "" })
     }
     m.page.stay_awake(screen == "cook")
+    let beside = screen == "cook" && m.page.is_sideways()
+    m.page.widest = if beside { 1600.0 } else { kit.WIDEST }
     m.feasts.shown = []
     let rows: Vec<kit.Row<Msg>> = if m.page.stage != .Ready { m.page.stage_rows("Family Feasts", "Sign in to see the family's recipes.", .Page(.SignIn), .Page(.SignOut)) }
         else if screen == "tags" { tag_rows(m) }
         else if screen == "missing" { [.Gap, .Note("That recipe isn't here any more.")] }
         else if m.recipe() is .Some(r) && screen == "recipe" { recipe_rows(m, r) }
         else if m.recipe() is .Some(r) && screen == "buy" { buy_rows(m, r) }
-        else if m.recipe() is .Some(r) && screen == "cook" { cook_rows(m, r) }
+        else if m.recipe() is .Some(r) && screen == "cook" { if beside { cook_beside(m, r) } else { cook_rows(m, r) } }
         else { all_recipe_rows(mut m) }
-    rows.push(.Gap)
+    if !beside { rows.push(.Gap) }
     m.show_rows(move rows)
 }
 

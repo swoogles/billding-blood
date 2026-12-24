@@ -40,8 +40,9 @@ pub enum Row<Msg> {
     Text { lines: Vec<str>, big: bool, detail: Vec<str> },
     /// Words of any size, or code: see reading.blood.
     Read(Part),
-    /// Two columns of those side by side, `left_wide` and `right_wide`, each in the middle of `high`.
-    Columns { left: Vec<Part>, left_wide: f32, right: Vec<Part>, right_wide: f32, high: f32 },
+    /// Two columns of those side by side, `left_wide` and `right_wide`, each in the middle of `high`. `lined` ones start at the top
+    /// instead, with a line between them.
+    Columns { left: Vec<Part>, left_wide: f32, right: Vec<Part>, right_wide: f32, high: f32, lined: bool },
     /// Something to read, in a box of its own. Make it with [[Page.card_row]], which fits the text.
     Card { head: Vec<str>, text: Vec<str>, foot: str, buttons: Vec<Button<Msg>> },
     /// Somewhere to jump to, big enough to hit without looking for long. `after` is beside it, and `on` says it's where they are.
@@ -260,9 +261,11 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
             }
         },
         .Read(part) => draw_parts(mut v, look, "read", [part.clone()], room),
-        .Columns { left, left_wide, right, right_wide, .. } => {
-            v.row("columns", ui.Box { w: px(room), h: .Fill, gap: room - left_wide - right_wide, align: .Center }) { mut v =>
+        .Columns { left, left_wide, right, right_wide, lined, .. } => {
+            let between = room - left_wide - right_wide
+            v.row("columns", ui.Box { w: px(room), h: .Fill, gap: if lined { (between - 1.0) / 2.0 } else { between }, align: if lined { .Start } else { .Center } }) { mut v =>
                 draw_parts(mut v, look, "left", left, left_wide)
+                if lined { v.col("line", ui.Box { style: look.line, w: px(1.0), h: .Fill }) { mut v => } }
                 draw_parts(mut v, look, "right", right, right_wide)
             }
         },

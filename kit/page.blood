@@ -248,6 +248,9 @@ pub fn Page.column(p: Page) -> f32 { std.num.max(120.0, std.num.min(p.width, p.w
 /// Whether there's room for things side by side, as on a tablet on its side. A phone on its side is too short for that.
 pub fn Page.is_wide(p: Page) -> bool { p.width > p.height && p.width >= 800.0 && p.height >= 480.0 }
 
+/// Whether it's on its side, a phone too. There's less room than [[Page.is_wide]] promises, so it's for words, which can scroll.
+pub fn Page.is_sideways(p: Page) -> bool { p.width > p.height && p.width >= 640.0 }
+
 pub fn Page.is_narrow(p: Page) -> bool { p.width < 620.0 }
 
 /// An id for something new, made here so sending it twice is harmless.

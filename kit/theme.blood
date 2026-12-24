@@ -137,6 +137,8 @@ pub struct Looks {
     pub band: ui.StyleId,
     pub card: ui.StyleId,
     pub code: ui.StyleId,
+    /// The line between two columns.
+    pub line: ui.StyleId,
     /// Something to check off, and one that has been.
     pub item: ui.StyleId,
     pub continued: ui.StyleId,
@@ -202,6 +204,7 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str) -> Looks {
         }),
         card: v.style(ui.Style { bg: .Some(color(CARD)), border: .Some(color(edge)), border_w: 1.0, radius: 12.0, pad: ui.Insets.xy(12.0, 12.0) }),
         code: v.style(ui.Style { bg: .Some(color(CODE_PAPER)), radius: 14.0, pad: ui.Insets.xy(14.0, 14.0) }),
+        line: v.style(ui.Style { bg: .Some(color(edge)) }),
         band: v.style(ui.Style { bg: .Some(color(highlight)), radius: 10.0, pad: ui.Insets.xy(12.0, 0.0) }),
     }
 }
