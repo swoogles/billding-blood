@@ -10,6 +10,8 @@ priv fn help_pick(label: str, detail: str, msg: HelpMsg) -> kit.Row<Msg> { .Pick
 /// Pleasant, uneasy, low, angry.
 priv fn feeling_tones() -> Vec<u32> { [kit.APRICOT, kit.SKY, kit.LILAC, kit.CORAL] }
 
+fn feeling_ink(group: u64) -> u32 { feeling_tones()[group % 4] }
+
 priv fn tab_kind(m: Model, t: HelpTab) -> kit.Kind { if m.help.tab == t { .Chosen } else { .Plain } }
 
 fn help_actions(m: Model) -> Vec<kit.Button<Msg>> {
@@ -26,6 +28,30 @@ priv fn card_source(m: Model, c: help.Highlight) -> str {
 }
 
 priv fn feeling_of(m: Model, c: help.Highlight) -> str { if c.group is .Some(g) && g < m.help.state.library.branches.len() { m.help.state.library.branches[g].label.clone() } else { "Any feeling" } }
+
+priv fn chosen_if(on: bool) -> kit.Kind { if on { .Chosen } else { .Plain } }
+
+priv fn way_name(w: help.Way) -> str {
+    match w { .Through => "Punch through", .Rise => "Rise", .Sink => "Sink", .Doors => "Doors", .Arrive => "Arrive", .Return => "Return" }
+}
+
+/// Which way to go down, and whether it's heard.
+priv fn help_lab_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let ways = help.ways()
+    let first: Vec<kit.Button<Msg>> = [help_button("way-own", "Each its own", .Style(ways.len()), chosen_if(m.help.way is .None))]
+    let second: Vec<kit.Button<Msg>> = []
+    for i in 0..ways.len() {
+        let b = help_button("way-$i", way_name(ways[i]), .Style(i), chosen_if(m.help.way == .Some(ways[i])))
+        if i < 2 { first.push(b) } else { second.push(b) }
+    }
+    second.push(help_button("sound", if m.help.sound { "Sound on" } else { "Sound off" }, .Sound, .Quiet))
+    let rows: Vec<kit.Row<Msg>> = []
+    for r in m.page.note_rows<Msg>("Lab · Nothing is sent or kept. Pick how the page goes down.") { rows.push(r.clone()) }
+    rows.push(.Line { text: "", buttons: first })
+    rows.push(.Line { text: "", buttons: second })
+    rows.push(.Gap)
+    rows
+}
 
 priv fn help_check_in_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
     let l = m.help.state.library.clone()
@@ -58,6 +84,7 @@ priv fn help_check_in_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
         rows.push(help_link("back", "Back", .Back))
         return rows
     }
+    if m.help.lab { for r in help_lab_rows(m) { rows.push(r.clone()) } }
     if m.is_reminding() {
         let card = l.suggested(.None, (std.time.days_from_civil(m.page.today())).to_u64())
         rows.push(m.page.card_row("Have a moment?", if card is .Some(c) { c.text.clone() } else { "Time for your daily check-in." }, "", [help_button("later", "Not now", .Later, .Quiet)]))

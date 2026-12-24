@@ -1,0 +1,56 @@
+namespace help
+
+/// `b` over `a`, brought within one octave.
+priv fn interval(a: f64, b: f64) -> f64 {
+    let r = if b > a { b / a } else { a / b }
+    loop (r: f64 = r) { if r < 2.0 { return r }; continue(r / 2.0) }
+}
+
+priv fn has(chord: Vec<f64>, ratio: f64) -> bool {
+    for n in chord { if (interval(chord[0], n) - ratio).abs() < 0.01 { return true } }
+    false
+}
+
+priv fn loudest(parts: Vec<Part>) -> f64 {
+    let most = 0.0
+    for p in parts { most = std.num.max(most, p.loud) }
+    most
+}
+
+priv fn last_chord(parts: Vec<Part>) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for p in parts { if p.voice == .Pad { out = p.notes.clone() } }
+    out
+}
+
+test "each feeling has its own way down, and the lab can pick any" {
+    assert way_for(0) == .Rise && way_for(1) == .Doors && way_for(2) == .Sink && way_for(3) == .Through
+    assert into_words(2, 0).way == .Sink && into_words(2, 0, .Some(.Rise)).way == .Rise
+    for w in ways() { assert w != .Arrive && w != .Return }
+}
+
+test "nothing hurries someone who's low, and nothing for them is louder than for someone glad" {
+    for g in 0..4u64 { assert into_words(2, 0).seconds >= into_words(g, 0).seconds }
+    assert loudest(into_words(2, 0).parts) <= loudest(into_words(0, 0).parts)
+    assert loudest(into_words(3, 0).parts) <= loudest(into_words(0, 0).parts) + 0.1
+}
+
+test "the chords a feeling settles on are major, never minor" {
+    for g in 0..3u64 {
+        let chord = last_chord(into_words(g, 0).parts)
+        assert has(chord, 1.26) && !has(chord, 1.189)
+    }
+    // Anger settles on open ground, with no third at all.
+    let ground = last_chord(into_words(3, 0).parts)
+    assert has(ground, 1.498) && !has(ground, 1.26) && !has(ground, 1.189)
+}
+
+test "turned off, nothing is heard" {
+    for g in 0..4u64 { assert into_words(g, 0, .None, false).parts.is_empty() && onto_word(g, 0, false).parts.is_empty() }
+    assert back_up(0).parts.is_empty()
+}
+
+test "the page reads a move as JSON" {
+    let raw = std.json.encode(into_words(0, 7))
+    assert raw.contains("\"way\":\"Rise\"") && raw.contains("\"ink\":7") && raw.contains("\"voice\":\"Bell\"")
+}

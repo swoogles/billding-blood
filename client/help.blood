@@ -19,6 +19,8 @@ pub enum HelpMsg {
     Upload, Open(u64), Passages(u64), Passage(u64), OwnPassage,
     Friend(u64), NewFriend, Words(u64),
     Reminder, NoReminder,
+    /// In the lab: a way to go down, by place in help.ways(), past the end for each feeling's own; and sound on or off.
+    Style(u64), Sound,
 }
 
 pub struct Help {
@@ -42,7 +44,15 @@ pub struct Help {
     /// Whether a change is on its way, and what to say once it has worked.
     pub busy: bool = false,
     pub news: str = "",
+    /// The lab (`?lab=1`): check-ins move in 3D and are heard, and nothing is sent or kept. `way` is the one being
+    /// tried, or none for each feeling's own.
+    pub lab: bool = false,
+    pub way: Option<help.Way> = .None,
+    pub sound: bool = true,
 }
+
+@derive(std.Json)
+priv struct HelpPlace { lab: str = "" }
 
 priv const ANY_FEELING: str = "Any feeling"
 priv const LOG: str = "Log a feeling"
@@ -59,7 +69,12 @@ priv fn Model.take_help(mut m: Model, s: help.State) {
 /// What the page says, for Help.
 pub fn help_heard(mut m: Model, e: kit.Event) -> bool {
     match e {
-        .Went(_) => { if m.page.stage == .Loading { m.page.ask_who(); m.page.look_again("/api/help") } },
+        .Went(text) => {
+            let place = std.json.decode<HelpPlace>(text) catch { std.json.Bad { .. } => HelpPlace {} }
+            m.help.lab = !place.lab.is_empty()
+            if m.help.lab { if m.page.stage != .Ready { m.take_help(help.State { revision: "lab" }) } }
+            else if m.page.stage == .Loading { m.page.ask_who(); m.page.look_again("/api/help") }
+        },
         .Answered(a) => {
             if m.page.is_old_look(a) { return true }
             if a.status == 401 { m.help = Help {}; m.page.signed_out() }
@@ -73,7 +88,7 @@ pub fn help_heard(mut m: Model, e: kit.Event) -> bool {
             if m.page.is_due() { m.page.look_again("/api/help") }
         },
         .Filled(f) => m.help_filled(f),
-        .Look { back } => { if back && !m.help.busy { m.page.look_again("/api/help") } },
+        .Look { back } => { if back && !m.help.busy && !m.help.lab { m.page.look_again("/api/help") } },
         .Key(_) | .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
         _ => return false,
     }
@@ -87,9 +102,30 @@ priv fn Model.change_help(mut m: Model, key: str, c: help.Change, news: str) {
     m.page.trouble = ""
     m.help.busy = true
     m.help.news = news.clone()
+    if m.help.lab { let a = m.change_here(key, c); m.help_changed(a); return }
     // One already on its way would bring back how things were.
     m.page.look_away()
     m.page.ask(kit.Request { op: "fetch", key: key.clone(), method: "PUT", path: "/api/help/${m.help.state.revision}", body: std.json.encode(c) })
+}
+
+/// A change made only on this page, in the lab, answered as the server would.
+priv fn Model.change_here(mut m: Model, key: str, c: help.Change) -> kit.Answer {
+    let s = m.help.state.clone()
+    let now = ((try std.time.parse_rfc3339(m.page.now)).ok() ?? std.time.Timestamp { ns: 0 }).ns / 1_000_000
+    let why: Option<str> = match c {
+        .Edit { library } => { s.library = library.clone(); .None },
+        .Record { group, word } => s.record(group, word, now),
+        .Forget { at } => { s.forget(at); .None },
+        .Note { at, prompt, note } => s.write_note(at, prompt, note),
+        .Daily { .. } => .Some("The lab has no reminders."),
+    }
+    if why is .Some(w) { return kit.Answer { key: key.clone(), status: 400, body: w.clone() } }
+    kit.Answer { key: key.clone(), status: 200, body: std.json.encode(s) }
+}
+
+/// Has the page move, and be heard, as the lab is set to. Only the lab does.
+priv fn Model.move_help(mut m: Model, how: help.Move) {
+    if m.help.lab { m.page.ask(kit.Request { op: "depth", body: std.json.encode(how) }) }
 }
 
 /// The answer to a change.
@@ -119,8 +155,10 @@ priv fn Model.help_changed(mut m: Model, a: kit.Answer) {
         m.help.before = s.moments.len() - 1
         m.help.card = s.moments.len()
         m.page.scroll_to_top()
+        let g = m.help.group ?? 0
+        m.move_help(help.onto_word(g, feeling_ink(g), m.help.sound))
     }
-    if a.key == "undo" { m.start_over() }
+    if a.key == "undo" { m.go_back_up() }
     if !news.is_empty() { m.page.say(news) }
 }
 
@@ -136,6 +174,12 @@ priv fn Model.start_over(mut m: Model) {
     m.help.turn = 0
     m.help.made = .None
     m.page.scroll_to_top()
+}
+
+/// Back to the first question from a group's words or a check-in, rising out of it in the lab.
+priv fn Model.go_back_up(mut m: Model) {
+    if m.help.group is .Some(g) { m.move_help(help.back_up(feeling_ink(g))) }
+    m.start_over()
 }
 
 priv fn Model.go_help(mut m: Model, tab: HelpTab) {
@@ -284,11 +328,17 @@ pub fn update_help(mut m: Model, msg: HelpMsg) {
     match msg {
         .Go(tab) => m.go_help(tab),
         .Create => m.page.show_sheet("create", "What would help?", "", "", [LOG.clone(), CALL.clone(), CARD.clone(), PDF.clone()]),
-        .Group(i) => { m.help.group = .Some(i); m.help.turn = 0; m.page.trouble = ""; m.page.scroll_to_top() },
+        .Group(i) => {
+            m.help.group = .Some(i)
+            m.help.turn = 0
+            m.page.trouble = ""
+            m.page.scroll_to_top()
+            m.move_help(help.into_words(i, feeling_ink(i), m.help.way, m.help.sound))
+        },
         .Word(i) => { if m.help.group is .Some(g) && i < m.help.words.len() { m.change_help("record", .Record { group: g, word: m.help.words[i].clone() }, "") } },
         .OtherWords => m.help.turn += 1,
         .OwnWord => m.page.show_form(kit.a_form("word", "Your own word", "", "Save", [kit.Field { label: "Up to ${help.MAX_WORD} characters" }])),
-        .Back | .Done => m.start_over(),
+        .Back | .Done => m.go_back_up(),
         .AnotherCard => m.help.card += 1,
         .WriteNote => m.show_note_form("", ""),
         .Undo => { if m.help.made is .Some(at) { m.change_help("undo", .Forget { at }, "Taken back") } },
@@ -317,6 +367,8 @@ pub fn update_help(mut m: Model, msg: HelpMsg) {
             m.page.show_form(kit.a_form("reminder", "Daily check-in", m.page.zone.replace("_", " "), "Save", [kit.Field { label: "Once a day, at", kind: "time", value: time }]))
         },
         .NoReminder => m.change_help("reminder", .Daily { schedule: .None }, "Turned off"),
+        .Style(i) => m.help.way = help.ways().get_cloned(i),
+        .Sound => m.help.sound = !m.help.sound,
     }
     m.lay_out_help()
 }

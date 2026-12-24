@@ -1,0 +1,109 @@
+/// How a check-in moves from one question to the next, and what it sounds like as it does. The page draws and plays it
+/// (web/apps/help/depths.js and chimes.js); what suits each feeling is decided here.
+namespace help
+
+/// How the page goes. Through breaks the page and falls to the next one below, Rise lifts the tile and carries you up
+/// on it, Sink lowers you slowly into the next one, and Doors open the page on what's behind it. Arrive and Return are
+/// the small steps after: on to the word picked, and back up to the first question.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Way { Through, Rise, Sink, Doors, Arrive, Return }
+
+/// Bell is struck and rings away, Pad swells and holds, Breath is air through a filter, and Thump is a soft drum.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Voice { Bell, Pad, Breath, Thump }
+
+/// One sound, `at` seconds in. A Pad's notes sound together, a Bell's one after another, `gap` apart.
+@derive(std.Json)
+pub struct Part {
+    pub voice: Voice,
+    pub at: f64 = 0.0,
+    pub notes: Vec<f64> = [],
+    pub gap: f64 = 0.0,
+    pub hold: f64 = 1.0,
+    pub loud: f64 = 0.5,
+}
+
+/// All of one step: how, how long for, the feeling's color, and what's heard.
+@derive(std.Json)
+pub struct Move {
+    pub way: Way,
+    pub seconds: f64,
+    pub ink: u32,
+    pub parts: Vec<Part>,
+}
+
+/// The ways to try in the lab. None is each feeling's own.
+pub fn ways() -> Vec<Way> { [.Through, .Rise, .Sink, .Doors] }
+
+/// Each feeling's own: the good ones lift you, uneasy ones open slowly onto something steady, low ones let you down
+/// gently, and anger gets to break through.
+pub fn way_for(group: u64) -> Way {
+    match group {
+        0 => .Rise,
+        1 => .Doors,
+        2 => .Sink,
+        _ => .Through,
+    }
+}
+
+/// Slower for the heavier feelings, so nothing hurries someone who's low.
+priv fn seconds_for(group: u64) -> f64 {
+    match group {
+        0 => 1.2,
+        1 => 1.6,
+        2 => 2.0,
+        _ => 1.4,
+    }
+}
+
+/// None of these is sad on purpose. Low feelings get a warm major chord, held and quiet, never a falling minor one;
+/// anger gets its weight heard once, then air that cools, then ground.
+priv fn sound_for(group: u64) -> Vec<Part> {
+    match group {
+        // C E G C, climbing, over a soft C major.
+        0 => [
+            Part { voice: .Bell, notes: [523.25, 659.25, 783.99, 1046.5], gap: 0.09, hold: 1.4, loud: 0.45 },
+            Part { voice: .Pad, at: 0.1, notes: [261.63, 329.63, 392.0], hold: 1.2, loud: 0.22 },
+        ],
+        // A breath in, then D with G in it, settling on D major.
+        1 => [
+            Part { voice: .Breath, hold: 1.4, loud: 0.3 },
+            Part { voice: .Pad, at: 0.2, notes: [146.83, 196.0, 220.0], hold: 0.9, loud: 0.25 },
+            Part { voice: .Pad, at: 0.95, notes: [146.83, 185.0, 220.0, 293.66], hold: 1.8, loud: 0.28 },
+        ],
+        // F, low and open, with one soft bell over it.
+        2 => [
+            Part { voice: .Pad, notes: [87.31, 130.81, 220.0, 392.0], hold: 2.6, loud: 0.3 },
+            Part { voice: .Bell, at: 0.9, notes: [349.23], hold: 2.4, loud: 0.2 },
+        ],
+        // A muffled drum, the air cooling, and an open E underneath.
+        _ => [
+            Part { voice: .Thump, hold: 0.6, loud: 0.55 },
+            Part { voice: .Breath, at: 0.15, hold: 1.6, loud: 0.22 },
+            Part { voice: .Pad, at: 0.6, notes: [82.41, 123.47, 164.81], hold: 2.0, loud: 0.25 },
+        ],
+    }
+}
+
+/// The note that marks a word picked: up a fourth when it's good, and one low bell for the rest.
+priv fn landing_sound(group: u64) -> Vec<Part> {
+    match group {
+        0 => [Part { voice: .Bell, notes: [783.99, 1046.5], gap: 0.08, hold: 1.2, loud: 0.35 }],
+        1 => [Part { voice: .Bell, notes: [440.0], hold: 1.6, loud: 0.25 }],
+        2 => [Part { voice: .Bell, notes: [349.23], hold: 2.2, loud: 0.2 }],
+        _ => [Part { voice: .Bell, notes: [329.63], hold: 1.6, loud: 0.25 }],
+    }
+}
+
+/// From the feelings down to a group's words. `way` overrides the group's own, in the lab.
+pub fn into_words(group: u64, ink: u32, way: Option<Way> = .None, sound: bool = true) -> Move {
+    Move { way: way ?? way_for(group), seconds: seconds_for(group), ink, parts: if sound { sound_for(group) } else { [] } }
+}
+
+/// From a group's words to the check-in just made.
+pub fn onto_word(group: u64, ink: u32, sound: bool = true) -> Move {
+    Move { way: .Arrive, seconds: 0.7, ink, parts: if sound { landing_sound(group) } else { [] } }
+}
+
+/// Back up to the first question, with nothing to hear.
+pub fn back_up(ink: u32) -> Move { Move { way: .Return, seconds: 0.8, ink, parts: [] } }
