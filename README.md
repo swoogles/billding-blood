@@ -95,15 +95,16 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
     is set up, and there are buttons to text or email them yourself.
   - Who is asking to get in, and everyone who has signed in, with a switch for each app and group.
 - Someone an app turns away is sent to `auth.<domain>/ask` to say how they know the owner. Admins see how many are asking on the bar in every app, and
-  "Tell me when someone asks" in its account menu turns on notifications for that phone or computer (`alerts`). An iPhone only allows them in an app
-  that has been added to the Home Screen. Pushes are empty; the words are in `web/sw.js`. The key they're signed with comes from `AUTH_SIGNING_KEY`,
+  "Notify me of requests and breakages" in its account menu turns on notifications for that phone or computer (`alerts`). An iPhone only allows them in an
+  app that has been added to the Home Screen. Pushes are empty: `web/sw.js` asks `/api/alerts` what one was about. The key they're signed with comes from `AUTH_SIGNING_KEY`,
   so changing that means turning them on again.
 - Every app installs (`web/home.js`): "Install this app" in the account menu, an offer on a phone from the second visit until it's answered, and
   `auth.<domain>/install` for all of them, the page of apps included. Chrome and Edge ask with one tap; other browsers have no way to, so it shows the steps for that browser.
 - Pages are drawn without WebGPU (`plain: true` in `web/page.js`). Safari's hands back an old picture when a canvas is copied, which covered every word
   wherever a strip lay on the page. Playwright's WebKit and the iPad simulator have no WebGPU, so neither showed it; a `WKWebView` on a Mac does.
 - A page that can't draw doesn't stay empty (`web/trouble.js`). It opens itself again once, then offers to. The server logs `browser:page-blank`,
-  `browser:page-broken` or `browser:page-unopened`, with the app, screen size and browser (`server/trouble.blood`). `e2e/trouble.cjs` breaks a page on purpose.
+  `browser:page-broken` or `browser:page-unopened`, with the app, screen size and browser (`server/trouble.blood`). `e2e/trouble.cjs` breaks a page on purpose. From someone signed in, it's also kept in
+  `auth.breakages`, never with who, and admins are notified: once a day at most for each kind of thing in each app. `auth.<domain>/admin` lists them under "What broke".
 - A page can also go blank with nothing failing, so every two seconds it checks that it's in view and has words on it. If not, it repairs itself and logs `browser:page-blank` with what it saw.
   Zooming must never change the page's size: `visualViewport.height` shrinks with it, so multiply by its `scale`.
 - New releases follow the Scala apps' rule (`web/install.js`). Each is fetched behind the one in use, and taken by itself when the app is opened, or

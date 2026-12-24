@@ -1,5 +1,5 @@
 // A page doesn't stay empty: emptied or squeezed, it draws itself again, and when it can't draw at all it opens itself again.
-const { run, sql, nap, check, until, tree, serverErrors } = require('./harness.cjs')
+const { run, sql, nap, check, until, tree, shot, pushes, pushAt, serverErrors, PORT } = require('./harness.cjs')
 const text = s => `Step ${s} says stir${s === 2 ? ' for 5 minutes' : ''}`
 run(async person => {
   sql(`INSERT INTO feasts.recipes (id,title,servings,ingredients,steps,tags,created_by,updated_by) VALUES ('soup','Plain soup',2,'[{"id":"a","name":"water"}]','${JSON.stringify([1, 2, 3].map(n => ({ id: `s${n}`, text: text(n), uses: [] })))}','{}','a@example.com','a@example.com') ON CONFLICT DO NOTHING`)
@@ -18,6 +18,9 @@ run(async person => {
     return n > 2000 && document.querySelectorAll('#access *').length > 2
   })
   const said = stage => until(`the log says ${stage}`, () => serverErrors().some(l => l.includes(`browser:${stage}`) && l.includes('feasts, 1180x820')))
+  sql('DELETE FROM auth.breakages; DELETE FROM auth.access_requests; DELETE FROM auth.request_alerts')
+  const api = p.context().request, send = (who, stage) => who.post(p.site + '/api/trouble', { data: { stage, detail: 'x', size: '1x1' } })
+  check('told at /mine', (await api.post(p.site + '/api/alerts', { data: { endpoint: pushAt('/mine'), on: true } })).status() === 204)
   await p.goto(p.site + '/?show=cook&recipe=soup')
   await until('cook mode', async () => (await tree(p)).includes('water'))
   await p.keyboard.press('ArrowRight')
@@ -67,4 +70,25 @@ run(async person => {
   await until('the second time, it says so', () => p.isVisible('#error >> text=Open it again'))
   await p.click('#error >> text=Open it again')
   await until('and opens when pressed', drawn)
+  // An admin is told once a day of each thing, however often it happens, and not of what a stranger sends or only the log is for.
+  const kept = () => sql('SELECT stage FROM auth.breakages ORDER BY stage')
+  await until('kept', () => kept() === 'page-blank\npage-broken')
+  check('some more than once', Number(sql('SELECT max(times) FROM auth.breakages')) > 1)
+  check('told of each once', pushes.length === 2 && pushes.every(x => x.path === '/mine' && x.genuine), pushes)
+  const news = async () => (await (await api.get(p.site + '/api/alerts')).json()).title
+  check('says what broke', await news() === 'A page stopped working in Family Feasts', await news())
+  const stranger = await p.context().browser().newContext()
+  await send(stranger.request, 'timer-sound')
+  await send(api, 'something-else')
+  check('nothing more kept', kept() === 'page-blank\npage-broken', kept())
+  check('nor told to a stranger', (await stranger.request.get(p.site + '/api/alerts')).status() === 401)
+  sql(`UPDATE auth.breakages SET told_at = now() - interval '25 hours', times = 2 WHERE stage = 'page-blank'`)
+  await send(api, 'page-blank')
+  check('told again the next day', pushes.length === 3, pushes)
+  await p.goto(`http://auth.localhost:${PORT}/admin`)
+  const page = await p.innerText('body')
+  check('and the admin page has it', page.includes('A page went blank in Family Feasts') && page.includes('3 times, last just now'), page)
+  await shot(p, 'what-broke')
+  sql(`INSERT INTO auth.access_requests (email, app) VALUES ('new@example.com', 'list')`)
+  check('then of someone asking', await news() === 'Someone is asking to get in')
 })

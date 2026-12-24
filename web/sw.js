@@ -1,6 +1,10 @@
-// Someone is asking to be let in. The message is empty, so the words are here (server/alerts.blood).
+// Someone is asking to be let in, or a page broke. The message is empty, so this asks what it was (server/trouble.blood).
+// Something has to be shown either way, or the browser stops letting messages in.
 self.addEventListener('push', e => e.waitUntil(
-  self.registration.showNotification('Someone is asking to get in', { body: 'See who, and how they know you.', tag: 'asking', icon: '/icon-192.png' })))
+  fetch('/api/alerts', { signal: AbortSignal.timeout(10_000) })
+    .then(r => r.ok ? r.json() : Promise.reject(Error(`HTTP ${r.status}`)))
+    .catch(err => { console.error(JSON.stringify({ stage: 'push-news', detail: String(err) })); return { title: 'Your apps need a look', body: 'Someone is asking to get in, or a page broke.', tag: 'news' } })
+    .then(({ title, body, tag }) => self.registration.showNotification(title, { body, tag, icon: '/icon-192.png' }))))
 self.addEventListener('notificationclick', e => {
   e.notification.close()
   e.waitUntil(self.clients.openWindow('/auth/admin'))

@@ -37,6 +37,7 @@ const DISPLAY: u32 = 37
 const DISPLAY_SAVE: u32 = 38
 const DISCUSS_LIVE: u32 = 40
 const TROUBLE: u32 = 41
+const NEWS: u32 = 42
 
 @derive(Eq, Show)
 pub enum Site { Auth, App(str), Home, Bare, Short(str), Unknown }
@@ -103,6 +104,7 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
         work(mut b, .Get, "/install", INSTALL_PAGE)?
         work(mut b, .Post, "/ask", ASK_SEND)?
         work(mut b, .Post, "/api/alerts", ALERTS)?
+        work(mut b, .Get, "/api/alerts", NEWS)?
         work(mut b, .Post, "/api/trouble", TROUBLE)?
         work(mut b, .Get, "/auth/admin", TO_ADMIN)?
         app_routes(mut b)?
@@ -186,7 +188,7 @@ priv fn auth_app(config: Config, assets: Assets, req: http.Request, route: u32) 
 
 /// What the page of apps answers the same way as every app: its page and files, signing in and out, and the bar.
 priv fn common(config: Config, assets: Assets, req: http.Request, route: u32, name: str) -> Option<http.Response>
-    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     let takes_gzip = (req.header("Accept-Encoding") ?? "").contains("gzip")
     if route == PAGE { .Some(assets.answer(name, "/index.html", takes_gzip)) }
@@ -198,7 +200,8 @@ priv fn common(config: Config, assets: Assets, req: http.Request, route: u32, na
         let menu = menu_for(config, name, signed_in(config, req, name)) catch { DbFailed {} => return .Some(db_down()) }
         .Some(http.Response.json(200, menu))
     }
-    else if route == TROUBLE { .Some(note_trouble(req, name)) }
+    else if route == TROUBLE { .Some(note_trouble(config, req, name)) }
+    else if route == NEWS { .Some(news(config, req, name) catch { DbFailed {} => db_down() }) }
     else if route == ALERTS { .Some(set_alerts(config, req, name) catch { DbFailed {} => db_down() }) }
     // A notification opens the app that asked for it, at this.
     else if route == TO_ADMIN { .Some(see("${site_url(config, "auth")}/admin")) }
@@ -207,7 +210,7 @@ priv fn common(config: Config, assets: Assets, req: http.Request, route: u32, na
 
 /// The page of apps, at the bare address.
 priv fn home_at(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response
-    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
     if route == INSTALL_PAGE { return see("${site_url(config, "auth")}/install") }

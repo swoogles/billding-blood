@@ -8,7 +8,7 @@ const made = (tag, about, ...inside) => {
   return e
 }
 
-// Whether this browser tells an admin when someone asks to get in, and turning that on or off.
+// Whether this browser tells an admin when someone asks to get in or a page breaks, and turning that on or off.
 const registration = async () => window.PushManager ? await navigator.serviceWorker?.getRegistration() : null
 const listening = async () => Notification.permission === 'granted' && !!await (await registration())?.pushManager.getSubscription()
 async function setAlerts(on, key) {
@@ -46,7 +46,7 @@ export function appBar(here, saved, leave, home, { display, drew = () => {} } = 
     if (menu.alerts) registration().then(async r => {
       if (!r) return
       const on = await listening()
-      tell.textContent = on ? 'Stop telling me who asks' : 'Tell me when someone asks'
+      tell.textContent = on ? 'Stop notifying me' : 'Notify me of requests and breakages'
       tell.hidden = false
       tell.onclick = async () => {
         try { await setAlerts(!on, menu.alerts) } catch (err) {

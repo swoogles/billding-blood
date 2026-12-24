@@ -205,11 +205,17 @@ run(async person => {
   check('and only ours', (await words(asked)).includes("doesn't work"))
 
   // What a push shows, and where a tap on it leads. A browser without a screen has no notifications to look at.
-  const heard = {}, shown = [], opened1 = [], self = { addEventListener: (what, f) => { heard[what] = f }, registration: { showNotification: async title => shown.push(title) }, clients: { openWindow: async to => opened1.push(to) } }
-  new Function('self', await (await p.context().request.get(`http://lines.localhost:${PORT}/sw.js`)).text())(self)
-  heard.push({ waitUntil() {} })
-  heard.notificationclick({ notification: { close() {} }, waitUntil() {} })
-  check('a push says so, and leads there', shown.join() === 'Someone is asking to get in' && opened1.join() === '/auth/admin', { shown, opened1 })
+  const heard = {}, shown = [], opened1 = [], waits = [], waitUntil = w => waits.push(w)
+  const self = { addEventListener: (what, f) => { heard[what] = f }, registration: { showNotification: async title => shown.push(title) }, clients: { openWindow: async to => opened1.push(to) } }
+  const heardWith = async fetch => {
+    new Function('self', 'fetch', await (await p.context().request.get(`http://lines.localhost:${PORT}/sw.js`)).text())(self, fetch)
+    heard.push({ waitUntil })
+    await Promise.all(waits)
+  }
+  await heardWith(async () => ({ ok: true, json: async () => ({ title: 'A page went blank in Lists', body: 'x', tag: 'x' }) }))
+  await heardWith(async () => { throw Error('no signal') })
+  heard.notificationclick({ notification: { close() {} }, waitUntil })
+  check('a push says what the server says, or something, and leads there', shown.join() === 'A page went blank in Lists,Your apps need a look' && opened1.join() === '/auth/admin', { shown, opened1 })
   await p.goto(`http://lines.localhost:${PORT}/`)
   await ready(p)
   await until('settled', async () => (await tree(p)).includes('Add a script'))
@@ -217,7 +223,7 @@ run(async person => {
   await p.reload()
   await p.click('#apps button')
   // Safari only has pushes in an app on the Home Screen.
-  if ((process.env.BROWSER ?? 'chromium') === 'chromium') await until('offers to tell them', async () => await p.isVisible('#account >> text=Tell me when someone asks'))
+  if ((process.env.BROWSER ?? 'chromium') === 'chromium') await until('offers to tell them', async () => await p.isVisible('#account >> text=Notify me of requests and breakages'))
   await shot(p, 'account')
   await p.keyboard.press('Escape')
 

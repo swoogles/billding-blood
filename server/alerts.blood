@@ -1,5 +1,5 @@
-/// Telling an admin's phone or computer that someone is asking to get in, through its browser's own push
-/// service. What's sent is empty, so nothing about anyone passes through there: web/sw.js has the words.
+/// Telling an admin's phone or computer that someone is asking to get in, or that a page broke, through its browser's
+/// own push service. What's sent is empty, so nothing about anyone passes through there: web/sw.js asks here for the words.
 namespace billding
 
 /// A browser wanting to be told, or no longer.

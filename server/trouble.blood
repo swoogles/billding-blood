@@ -1,13 +1,78 @@
-/// What went wrong in someone's browser, which only they would see otherwise.
+/// What went wrong in someone's browser, which only they would see otherwise. It's logged, and an admin is told.
 namespace billding
 
 @derive(std.Json)
 priv struct Trouble { stage: str, detail: str, size: str = "" }
 
-/// Puts it in the log with which app, screen and browser, and not who. Anyone can send one, so it's kept short.
-priv fn note_trouble(req: http.Request, app: str) -> http.Response needs { std.sys.Stdio } {
+/// What broke, as an admin reads it. None for anything that's only worth a line in the log.
+priv fn broken_words(stage: str) -> Option<str> {
+    match stage {
+        "page-blank" => .Some("A page went blank"),
+        "page-broken" => .Some("A page stopped working"),
+        "page-unopened" => .Some("A page didn't open"),
+        "timer-sound" => .Some("A timer made no sound"),
+        _ => .None,
+    }
+}
+
+/// Puts it in the log with which app, screen and browser, and not who. Anyone can send one, so it's kept short, and
+/// only one from somebody signed in is kept and told of.
+priv fn note_trouble(config: Config, req: http.Request, app: str) -> http.Response needs { Db, http.Client, std.sys.Clock, std.sys.Stdio } {
     let trouble = sent<Trouble>(req) catch { Refusal { status, why } => return Refusal { status, why }.response() }
     let browser = cut_to(req.header("User-Agent") ?? "", 200)
-    log("error", "browser:${cut_to(trouble.stage, 40)}", "$app, ${cut_to(trouble.size, 40)}, $browser", cut_to(trouble.detail, 600))
+    let size = cut_to(trouble.size, 40)
+    let detail = cut_to(trouble.detail, 600)
+    log("error", "browser:${cut_to(trouble.stage, 40)}", "$app, $size, $browser", detail)
+    if broken_words(trouble.stage) is .Some(_) && signed_in(config, req, app) is .Some(_) {
+        // What's in the way of telling anyone is in the log too.
+        try { if keep_breakage(app, trouble.stage, size, browser, detail)? { tell_admins(config)? } } catch { DbFailed {} => {} }
+    }
     http.Response.status(204)
+}
+
+/// Keeps it, and gives whether to tell of it: once a day at most for the same thing in the same app.
+priv fn keep_breakage(app: str, stage: str, size: str, browser: str, detail: str) -> bool needs { Db } fails { DbFailed } {
+    let sql = """
+        INSERT INTO auth.breakages AS b (app, stage, size, browser, detail) VALUES ($$1, $$2, $$3, $$4, $$5)
+        ON CONFLICT (app, stage) DO UPDATE SET size = EXCLUDED.size, browser = EXCLUDED.browser, detail = EXCLUDED.detail, times = b.times + 1,
+          last_at = now(), told_at = CASE WHEN b.told_at < now() - interval '1 day' THEN now() ELSE b.told_at END
+        RETURNING told_at = now()
+        """
+    first_of(Db.query("breakage-save", sql, [t(app), t(stage), t(size), t(browser), t(detail)])?) == .Some("t")
+}
+
+/// What a notification says.
+@derive(std.Json)
+priv struct News { title: str, body: str, tag: str }
+
+/// Pushes are empty, so the browser asks what one was about: whichever is newer, something that broke or someone asking.
+pub fn news(config: Config, req: http.Request, app: str) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed } {
+    let .Some(me) = signed_in(config, req, app) else { return http.Response.text(401, "Sign in first.") }
+    if !config.is_admin(me) { return http.Response.text(403, "Only an admin is told.") }
+    let sql = """
+        SELECT app, stage FROM auth.breakages
+        WHERE told_at > coalesce((SELECT max(requested_at) FROM auth.access_requests), '-infinity') ORDER BY told_at DESC LIMIT 1
+        """
+    for row in Db.query("news", sql, [])?.rows {
+        let stage = text_at(row, 1)
+        return http.Response.json(200, News { title: "${broken_words(stage) ?? "Something broke"} in ${title_of(text_at(row, 0))}", body: "See what happened.", tag: "$stage-${text_at(row, 0)}" })
+    }
+    http.Response.json(200, News { title: "Someone is asking to get in", body: "See who, and how they know you.", tag: "asking" })
+}
+
+priv fn title_of(app: str) -> str { if app_called(app) is .Some(a) { a.title.clone() } else { "All apps" } }
+
+/// A card for each thing that broke in the last month, the latest first.
+pub fn breakage_cards() -> str needs { Db } fails { DbFailed } {
+    let sql = """
+        SELECT app, stage, times, ${ago_sql("last_at")}, size, browser, detail FROM auth.breakages
+        WHERE last_at > now() - interval '30 days' ORDER BY last_at DESC
+        """
+    let out: str = ""
+    for row in Db.query("breakages", sql, [])?.rows {
+        let times = std.num.parse_u64(text_at(row, 2)) ?? 1
+        out.push("<div class='card'><b>${escaped(broken_words(text_at(row, 1)) ?? text_at(row, 1))} in ${escaped(title_of(text_at(row, 0)))}</b><small>${txt.counted(times, "time")}, last ${text_at(row, 3)}</small>")
+        out.push("<small>${escaped(text_at(row, 4))}, ${escaped(text_at(row, 5))}</small><p class='said'>${escaped(text_at(row, 6))}</p></div>")
+    }
+    out
 }
