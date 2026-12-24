@@ -1,5 +1,5 @@
 import { begin, tell } from '/page.js'
-import { stage, closeStage, picks, stageNote } from './stage.js'
+import { stage, closeStage, picks, stageNote, filmStage, stagePlay } from './stage.js'
 import { drafts } from '/drafts.js'
 import { kept } from '/outbox.js'
 
@@ -68,14 +68,14 @@ async function recover(panel) {
 async function stageChange({ body }) {
   const panel = active()
   if (!panel) return
-  const { document, change, index } = JSON.parse(body)
+  const { document, change, index, spans } = JSON.parse(body)
   try {
     const row = await local.save(panel.path, {
       owner: change.owner, version: panel.version, document,
       request: { path: panel.path + '/positions', body: JSON.stringify(change) }
     })
     panel.version = row.version
-    panel.committed(index, document.sheet, document.history, change.movement)
+    panel.committed(index, document.sheet, document.history, change.movement, spans)
   } catch {
     panel.failed('Not saved. Reopen to check your draft and device storage.')
   }
@@ -96,5 +96,5 @@ async function beforeLogout() {
 
 local.start()
 begin({ app: 'dance', keys: { screen: 'show', piece: 'piece', video: 'video', from: 'from', to: 'to' }, snapshot, beforeLogout,
-  busy: () => local.busy() || !!active(), ops: { stage: r => stage(r, recover), closeStage, picks, stageChange, stageNote,
+  busy: () => local.busy() || !!active(), ops: { stage: r => stage(r, recover), filmStage, stagePlay, closeStage, picks, stageChange, stageNote,
     stagePreview: r => active()?.preview(JSON.parse(r.body)) } })

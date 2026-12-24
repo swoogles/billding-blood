@@ -19,6 +19,60 @@ function make(tag, about = {}, ...inside) {
 }
 const button = (text, onclick, about) => make('button', { type: 'button', textContent: text, onclick, ...about })
 
+// Where the video is in the longer thing it's part of, such as the song it was danced to (kit.Within): a bar for the
+// whole of it with the video's stretch and the marks on it, and the marks the video reaches as buttons that go there.
+// `go(t, play)` moves the video to its own time `t`.
+function within({ name, offset, length, track, marks }, video, go) {
+  let whole = length > 0 ? length : 0
+  const now = make('strong'), mark = make('span'), cover = make('small')
+  const stretch = make('span', { className: 'covered' }), head = make('span', { className: 'now' })
+  const bar = make('div', { className: 'track' }, stretch, head)
+  const ticks = marks.map(m => bar.appendChild(make('i', { title: m.name })))
+  const jumps = make('div', { className: 'marks', role: 'group', label: `Go to a part of the ${name.toLowerCase()}` })
+  const el = make('div', { className: 'within', role: 'group', label: `Where this is in the ${name.toLowerCase()}` },
+    make('p', {}, now, mark, cover), bar, jumps)
+  bar.setAttribute('aria-hidden', 'true')
+  if (!whole && track) keptFile(track).then(kept => {
+    if (!kept) return
+    const audio = new Audio(), url = URL.createObjectURL(kept.blob)
+    audio.preload = 'metadata'
+    audio.onloadedmetadata = () => { if (isFinite(audio.duration)) whole = audio.duration; URL.revokeObjectURL(url); drawn = '' }
+    audio.onerror = () => URL.revokeObjectURL(url)
+    audio.src = url
+  })
+  const at = t => t < 0 ? `−${clock(-t)}` : clock(t)
+  let drawn = '', reach = []
+  bar.onclick = e => {
+    const box = bar.getBoundingClientRect(), t = (e.clientX - box.left) / box.width * span()
+    const d = video.duration || 0
+    go(Math.max(0, Math.min(d, t - offset)), !video.paused)
+  }
+  // How long the bar stands for: the whole song once it's known, else as far as anything on it.
+  const span = () => Math.max(whole, offset + (video.duration || 0), ...marks.map(m => m.at + 4), 1)
+  function draw() {
+    const d = video.duration || 0, t = offset + video.currentTime, all = span()
+    const key = `${Math.round(t * 10)} ${d} ${all}`
+    if (key === drawn) return
+    const first = drawn === '' || !drawn.endsWith(` ${d} ${all}`)
+    drawn = key
+    const current = marks.filter(m => m.at <= t + .05).pop()
+    now.textContent = t < 0 ? `Before the ${name.toLowerCase()} ` : `${name} ${at(t)} `
+    mark.textContent = current && t >= 0 ? `${current.name} ` : ''
+    head.style.left = `${Math.max(0, Math.min(100, t / all * 100))}%`
+    if (!first || !d) return
+    const a = Math.max(0, offset), b = Math.min(all, offset + d)
+    cover.textContent = `This video is ${at(a)}–${at(b)} of ${whole ? clock(whole) : `the ${name.toLowerCase()}`}`
+    stretch.style.left = `${a / all * 100}%`
+    stretch.style.width = `${Math.max(0, b - a) / all * 100}%`
+    marks.forEach((m, i) => { ticks[i].style.left = `${m.at / all * 100}%`; ticks[i].classList.toggle('out', m.at < a || m.at > b) })
+    const inside = marks.filter(m => m.at >= a - .05 && m.at <= b)
+    if (inside.map(m => m.at).join() === reach.join()) return
+    reach = inside.map(m => m.at)
+    jumps.replaceChildren(...inside.map(m => button(m.name, () => go(Math.max(0, m.at - offset), true), { label: `${m.name}, ${name.toLowerCase()} ${clock(m.at)}` })))
+  }
+  return { el, draw }
+}
+
 // `share` passes on a link, `closed` hears it was closed, `moved` which part is playing (or null), and `saved` keeps where they were.
 export function films({ share, closed, moved, saved }) {
   let open = null
@@ -70,7 +124,8 @@ export function films({ share, closed, moved, saved }) {
       const to = new URL(film.link, location.href)
       to.searchParams.set('from', a)
       if (b !== undefined) to.searchParams.set('to', b)
-      share(to.pathname + to.search, `${film.title} · ${b === undefined ? `from ${clock(a)}` : `${clock(a)}–${clock(b)}`}`)
+      const w = film.within, inWhole = w && w.offset + a >= 0 ? ` (${w.name.toLowerCase()} ${clock(w.offset + a)}${b === undefined ? '' : `–${clock(w.offset + b)}`})` : ''
+      share(to.pathname + to.search, `${film.title} · ${b === undefined ? `from ${clock(a)}` : `${clock(a)}–${clock(b)}`}${inWhole}`)
     }
     for (const [rate, text] of SPEEDS) {
       const b = button(text, () => { video.playbackRate = rate; for (const o of speeds.children) o.setAttribute('aria-pressed', o === b) }, { label: `${text} speed` })
@@ -78,9 +133,14 @@ export function films({ share, closed, moved, saved }) {
       speeds.append(b)
     }
 
+    const whole = film.within ? within(film.within, video, (t, go) => { jump(t); if (go) play() }) : null
+    if (whole) part.before(whole.el)
+    // Room for what the app shows in step with the video, such as where everyone is.
+    part.before(make('div', { className: 'beside' }))
+
     // Checked at every frame, since `timeupdate` comes only a few times a second. It leaves a paused video wherever it's put.
     const round = () => { if (loop && !video.paused && video.currentTime >= loop[1]) jump(loop[0]) }
-    const tick = () => { round(); frame = requestAnimationFrame(tick) }
+    const tick = () => { round(); whole?.draw(); frame = requestAnimationFrame(tick) }
     video.ontimeupdate = () => { round(); keep() }
     video.onended = () => { if (loop) { jump(loop[0]); play() } else saved.set(place, '') }
     video.onpause = () => keep(true)

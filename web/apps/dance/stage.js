@@ -1,10 +1,23 @@
 import { filmstrip } from '/filmstrip.js'
 import { trackpad } from '/trackpad.js'
-import { tell } from '/page.js'
+import { tell, soundNow } from '/page.js'
 
 const pick = (action, data = {}) => tell(4, 'Pick:' + JSON.stringify({ action, ...data }))
 export function picks({ body }) { document.querySelector('#formations[open]')?.showPicks(JSON.parse(body).ids) }
 export function stageNote({ body }) { document.querySelector('#formations[open]')?.note(body) }
+export function stagePlay({ body }) { document.querySelector('#formations[open]')?.play(JSON.parse(body)) }
+
+// Which formation the dancers are on at `t` seconds into the song, and how far they are on their walk to the next:
+// as dance.StagePlan.moment_at, over the spans Blood worked out.
+function momentAt(spans, t) {
+  let i = 0
+  for (let k = 0; k < spans.length; k++) if (spans[k].arrive <= t) i = k
+  if (i + 1 >= spans.length || t <= spans[i].leave) return [i, 0]
+  const walk = spans[i + 1].arrive - spans[i].leave
+  return walk > 0 ? [i, Math.min(1, (t - spans[i].leave) / walk)] : [i + 1, 0]
+}
+const between = (a, b, part) => b && part ? [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part] : a
+const songClock = t => { const s = Math.max(0, Math.floor(t)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 
 // Blood supplies ordered formations, identities and group colors. SVG uses
 // stage units directly: the origin is center, positive y toward the audience.
@@ -42,7 +55,7 @@ export function closeStage() { document.querySelector('#formations')?.close() }
 export function stage({ body }, recover) {
   const model = JSON.parse(body)
   const { title, people, times } = model
-  let { forms, chapters } = model
+  let { forms, chapters, spans } = model
   let index = model.index
   const panel = document.createElement('dialog')
   panel.id = 'formations'
@@ -65,6 +78,7 @@ export function stage({ body }, recover) {
     <nav aria-label="Formations">
       <button aria-label="Previous formation">‹</button>
       <div aria-live="polite"><strong></strong><small></small></div>
+      <button class="play" aria-label="Play from here">▶</button>
       <button aria-label="Next formation">›</button>
     </nav>
     <section>
@@ -75,9 +89,9 @@ export function stage({ body }, recover) {
   const find = s => panel.querySelector(s)
   find('header strong').textContent = title + (model.offline ? ' · Offline copy' : '')
   find('header button').onclick = () => panel.close()
-  const [prev, next] = panel.querySelectorAll('nav button')
+  const [prev, playButton, next] = panel.querySelectorAll('nav button')
   const names = find('input')
-  let saving = false, locked = !model.editing
+  let saving = false, locked = !model.editing, playing = null, playFrame = 0
   const moves = find('.moves'), close = find('header button')
   const copy = document.createElement('button')
   copy.hidden = !model.editing
@@ -91,12 +105,13 @@ export function stage({ body }, recover) {
   moves.hidden = !model.editing
   function enable() {
     close.disabled = saving
-    copy.disabled = locked || saving
+    playButton.disabled = saving || dragging || !forms.length
+    copy.disabled = locked || saving || !!playing
     copy.textContent = showing ? 'Formation…' : 'Start section…'
-    for (const b of [left, up, down, right]) b.disabled = locked || saving || !showing || !selected.size
+    for (const b of [left, up, down, right]) b.disabled = locked || saving || !!playing || !showing || !selected.size
     swap.disabled = left.disabled || selected.size !== 2
-    undo.disabled = locked || saving || !model.undo
-    redo.disabled = locked || saving || !model.redo
+    undo.disabled = locked || saving || !!playing || !model.undo
+    redo.disabled = locked || saving || !!playing || !model.redo
   }
   function savingLocally() {
     saving = true
@@ -104,7 +119,7 @@ export function stage({ body }, recover) {
     find('header small').textContent = 'Saving locally…'
   }
   function edit(action, x = 0, y = 0) {
-    if (locked || saving) return
+    if (locked || saving || playing) return
     savingLocally()
     pick(action, { index, x, y })
   }
@@ -268,7 +283,7 @@ export function stage({ body }, recover) {
   }
   const disposePad = trackpad(pad, {
     begin() {
-      if (saving || locked || !showing) return false
+      if (saving || locked || playing || !showing) return false
       if (!selected.size) { panel.note('Select dancers first'); return false }
       hold(true)
       lastStep = '0,0'
@@ -379,6 +394,65 @@ export function stage({ body }, recover) {
     }
     box.showModal()
   }
+  // Playing: the dots walk on the song's clock, the song's own when it's on the page, else a silent one. The strips
+  // follow, and stopping leaves the formation danced then on screen, to edit.
+  playButton.onclick = () => {
+    if (playing) { stopPlaying(); return }
+    if (saving || dragging || !forms.length) return
+    pick('play', { index: Math.max(0, Math.min(index, forms.length - 1)) })
+  }
+  panel.play = ({ from, heard }) => {
+    if (!panel.open || saving || dragging) return
+    playing = { from, heard, began: performance.now(), shown: -1 }
+    playButton.textContent = '❚❚'
+    playButton.setAttribute('aria-label', 'Stop playing')
+    pad.hidden = true
+    enable()
+    cancelAnimationFrame(playFrame)
+    playFrame = requestAnimationFrame(playTick)
+  }
+  function clockNow() {
+    const since = (performance.now() - playing.began) / 1000
+    if (!playing.heard) return since > 1 + (spans.at(-1)?.arrive ?? 0) - playing.from + 2 ? null : playing.from + since
+    const now = soundNow()
+    // The song is given a moment to start, and stopping it elsewhere stops this.
+    if (!now || (!now.playing && since > 1.5)) return null
+    return now.playing ? now.at : playing.from
+  }
+  function playTick() {
+    if (!playing || !panel.open) return
+    const t = clockNow()
+    if (t === null) { stopPlaying(); return }
+    const [i, walking] = momentAt(spans, t)
+    if (i !== playing.shown) {
+      playing.shown = i
+      const c = chapters.findIndex(c => i >= c.first && i < c.first + c.starts.length)
+      if (c >= 0) show(c, i - chapters[c].first)
+    }
+    const to = forms[i + 1]?.dancers
+    people.forEach((p, n) => {
+      const at = forms[i].dancers[p.id]
+      if (!at) return
+      const [x, y] = between(at, to?.[p.id], walking)
+      dots[n].setAttribute('transform', `translate(${x} ${y})`)
+      if (selected.size === 1 && selected.has(p.id)) updateTag([x, y])
+    })
+    find('nav small').textContent = `${songClock(t)}${walking ? ` · walking to ${nameOf(i + 1)}` : ''}`
+    playFrame = requestAnimationFrame(playTick)
+  }
+  function nameOf(k) {
+    const c = chapters.find(c => k >= c.first && k < c.first + c.starts.length)
+    return !c ? '' : c.starts.length > 1 ? `${c.name} ${String.fromCharCode(65 + k - c.first)}` : c.name
+  }
+  function stopPlaying() {
+    cancelAnimationFrame(playFrame)
+    if (!playing) return
+    if (playing.heard) pick('pause')
+    playing = null
+    playButton.textContent = '▶'
+    playButton.setAttribute('aria-label', 'Play from here')
+    show(chapter, part)
+  }
   let chapter = -1, part = 0
   const sections = filmstrip(find('aside [role=group]'), c => show(c, 0))
   const parts = filmstrip(find('aside div:last-child'), j => show(chapter, j))
@@ -409,7 +483,7 @@ export function stage({ body }, recover) {
       (walk && index ? ` · Walk ${walk} counts` : '') : 'No formation yet'
     for (const dot of dots) dot.style.display = starts.length ? '' : 'none'
     showing = starts.length ? forms[index] : null
-    pad.hidden = !model.editing || !showing
+    pad.hidden = !model.editing || !showing || !!playing
     updateTag()
     enable()
     if (!starts.length) { map.setAttribute('aria-label', `${name}: empty stage`); return }
@@ -421,7 +495,8 @@ export function stage({ body }, recover) {
       dots[n].setAttribute('transform', `translate(${x} ${y})`)
     })
   }
-  panel.committed = (i, sheet, history, movement) => {
+  panel.committed = (i, sheet, history, movement, timeline) => {
+    if (timeline) spans = timeline
     model.undo = !!history.past.length
     model.redo = !!history.future.length
     saving = false
@@ -472,10 +547,86 @@ export function stage({ body }, recover) {
       else next.click()
     }
   }
-  panel.onclose = () => { disposePad(); sections.dispose(); parts.dispose(); panel.remove(); pick('close') }
+  panel.onclose = () => { stopPlaying(); disposePad(); sections.dispose(); parts.dispose(); panel.remove(); pick('close') }
   const start = chapters.findIndex(c => index >= c.first && index < c.first + c.starts.length)
   show(start, index - chapters[start].first)
   if (model.conflict || model.pending) panel.sync(model)
   document.body.append(panel)
   panel.showModal()
+}
+
+// Where everyone is while a video plays, on the song's clock: song time is the video's plus `offset`. Blood gives each
+// formation's span (dance.StagePlan.spans); between one's `leave` and the next one's `arrive` they walk in a straight
+// line, as dance.StagePlan.spots_at. Tapping a dancer follows them, and is remembered for the piece.
+export function filmStage({ body }) {
+  const model = JSON.parse(body)
+  const panel = document.querySelector('#film[open]'), slot = panel?.querySelector('.beside'), video = panel?.querySelector('video')
+  if (!slot || !video) return
+  const { people, forms, spans, labels, offset } = model
+  const remembered = `dance.follow.${model.piece}`
+  let followed = null
+  try { followed = localStorage.getItem(remembered) } catch {}
+  const caption = document.createElement('p')
+  caption.className = 'film-stage-caption'
+  caption.setAttribute('aria-live', 'off')
+  // The whole editor, on the formation danced now. The video waits underneath.
+  const open = document.createElement('button')
+  open.type = 'button'
+  open.textContent = 'Open formations'
+  open.onclick = () => { video.pause(); pick('open', { value: model.piece, x: Math.max(0, video.currentTime + offset) }) }
+  const row = document.createElement('div')
+  row.className = 'film-stage-row'
+  row.append(caption, open)
+  const holder = document.createElement('div')
+  holder.className = 'film-stage'
+  slot.replaceChildren(row, holder)
+  const map = floor(holder, model.stage)
+  map.setAttribute('aria-label', 'Where everyone is, in step with the video. Audience below.')
+  const dots = people.map(p => {
+    const dot = svg(map, 'g', { 'data-dancer': p.id })
+    svg(dot, 'circle', { r: .43, fill: `var(--group${p.color})`, stroke: 'var(--ink)', 'stroke-width': .04 })
+    svg(dot, 'text', { y: .15, 'font-weight': 700, 'font-size': .42 }, p.id)
+    svg(dot, 'title', {}, `${p.name || p.label} · #${p.id}`)
+    dot.onclick = () => {
+      followed = followed === p.id ? null : p.id
+      try { followed ? localStorage.setItem(remembered, followed) : localStorage.removeItem(remembered) } catch {}
+      last = ''
+    }
+    return dot
+  })
+  const tag = svg(map, 'g', { 'pointer-events': 'none' })
+  const back = svg(tag, 'rect', { height: .95, y: -.62, rx: .22, fill: 'var(--purple)' })
+  const label = svg(tag, 'text', { y: .04, fill: 'var(--card)', 'font-size': .56 })
+  let last = '', frame = 0
+  function draw() {
+    if (!slot.isConnected || !holder.isConnected) return
+    frame = requestAnimationFrame(draw)
+    const t = video.currentTime + offset
+    const key = `${t.toFixed(3)} ${followed}`
+    if (key === last) return
+    last = key
+    const [i, part] = momentAt(spans, t)
+    const from = forms[i].dancers, to = forms[i + 1]?.dancers
+    caption.textContent = t < 0 ? `Before the song · ${labels[0]}` : part ? `${labels[i]} → ${labels[i + 1]}` : labels[i]
+    people.forEach((p, n) => {
+      const a = from[p.id]
+      if (!a) { dots[n].style.display = 'none'; return }
+      dots[n].style.display = ''
+      const [x, y] = between(a, to?.[p.id], part)
+      dots[n].setAttribute('transform', `translate(${x} ${y})`)
+      dots[n].classList.toggle('picked', p.id === followed)
+      dots[n].style.opacity = followed && p.id !== followed ? .55 : ''
+      if (p.id !== followed) return
+      label.textContent = p.name || p.label
+      const { half_width, wing, half_depth } = model.stage
+      const width = Math.min(2 * (half_width + wing), label.getComputedTextLength() + .6)
+      back.setAttribute('width', width)
+      back.setAttribute('x', -width / 2)
+      const bound = half_width + wing - width / 2
+      tag.setAttribute('transform', `translate(${Math.max(-bound, Math.min(x, bound))} ${y + (y < -half_depth + 1.4 ? 1.25 : -1)})`)
+    })
+    tag.style.display = followed && people.some(p => p.id === followed && from[p.id]) ? '' : 'none'
+  }
+  draw()
+  panel.addEventListener('close', () => cancelAnimationFrame(frame), { once: true })
 }

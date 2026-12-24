@@ -18,6 +18,7 @@ priv struct StageView {
     pub pending: u64,
     pub conflict: str,
     pub backups: u64,
+    pub spans: Vec<dance.Span>,
 }
 
 @derive(std.Json)
@@ -36,17 +37,77 @@ priv struct OpenStage {
     pub writable: bool = false,
 }
 
+/// A leader's copy comes with their draft around it.
+priv fn opened_stage(body: str) -> Option<OpenStage> {
+    if (try std.json.decode<OpenStage>(body)).ok() is .Some(opened) { return .Some(opened.clone()) }
+    let .Some(raw) = (try std.json.decode<dance.StageSheet>(body)).ok() else { return .None }
+    .Some(OpenStage { document: WorkingStage { sheet: raw } })
+}
+
+/// Where everyone is, in step with a video: the formations on the song's clock, and how far into the song the video begins.
+@derive(std.Json)
+priv struct FilmStage {
+    pub film: str,
+    pub piece: str,
+    pub offset: f64,
+    pub stage: dance.StageSize,
+    pub people: Vec<dance.Dancer>,
+    pub forms: Vec<dance.Formation>,
+    pub spans: Vec<dance.Span>,
+    /// What to call each formation: its cue, and a letter after the first in a cue.
+    pub labels: Vec<str>,
+}
+
+/// "Chorus", "Chorus B", "Chorus C", in the order they're danced.
+fn formation_labels(plan: dance.StagePlan, chapters: Vec<dance.Chapter>) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in plan.formations { out.push(f.name.clone()) }
+    for c in chapters {
+        for k in 1..c.starts.len() {
+            let i = c.first + k
+            if i < out.len() { out[i] = "${c.name} ${part_letter(k)}" }
+        }
+    }
+    out
+}
+
+/// A formation's letter within its cue: A is the first.
+fn part_letter(k: u64) -> str {
+    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    if k < letters.len() { letters[k..k + 1].clone() } else { "${k + 1}" }
+}
+
+fn Model.film_stage_answer(mut m: Model, a: kit.Answer) {
+    if m.dance.fetching_stage != a.key { return }
+    m.dance.fetching_stage = ""
+    if !a.is_good() { return }
+    let .Some(opened) = opened_stage(a.body) else { return }
+    let sheet = opened.document.sheet
+    let .Some(plan) = sheet.plan else { return }
+    let .Some(v) = m.watching() else { return }
+    let .Some(offset) = v.songOffset else { return }
+    if plan.formations.is_empty() || v.piece != sheet.piece { return }
+    let chapters = if sheet.chapters.is_empty() { plan.chapters() } else { sheet.chapters.clone() }
+    let view = FilmStage { film: "video-${v.id}", piece: v.piece.clone(), offset, stage: plan.stage, people: plan.roster(), spans: plan.spans(), labels: formation_labels(plan, chapters), forms: plan.formations.clone() }
+    m.page.ask(kit.Request { op: "filmStage", body: std.json.encode(view) })
+}
+
+/// Opens a piece's formations on the one danced at `at` seconds into its song.
+fn Model.open_stage(mut m: Model, piece: str, at: f64) {
+    if !m.is_dancer() || !m.dance.fetching_stage.is_empty() || dance.piece(piece).is_none() { return }
+    m.dance.stage_at = at
+    m.dance.fetching_stage = "stage:$piece"
+    m.page.snapshot(m.dance.fetching_stage, "/api/dance/stage/$piece")
+}
+
 fn Model.stage_answer(mut m: Model, a: kit.Answer) {
     if m.dance.fetching_stage != a.key { return }
     m.dance.fetching_stage = ""
     if !m.is_dancer() { return }
     if !a.is_good() { m.page.trouble = a.why(); return }
-    let opened = std.json.decode<OpenStage>(a.body) catch { std.json.Bad { .. } => {
-        let .Some(raw) = (try std.json.decode<dance.StageSheet>(a.body)).ok() else { m.page.trouble = NONSENSE; return }
-        OpenStage { document: WorkingStage { sheet: raw } }
-    } }
+    let .Some(opened) = opened_stage(a.body) else { m.page.trouble = NONSENSE; return }
     let sheet = opened.document.sheet
-    if sheet.piece != m.dance.place.piece { return }
+    if a.key != "stage:${sheet.piece}" { return }
     let .Some(plan) = sheet.plan else { m.page.say("No formations for this piece yet."); return }
     if plan.formations.is_empty() { m.page.trouble = NONSENSE; return }
     let chapters = if sheet.chapters.is_empty() { plan.chapters() } else { sheet.chapters.clone() }
@@ -57,9 +118,10 @@ fn Model.stage_answer(mut m: Model, a: kit.Answer) {
     let view = StageView { title: dance.piece_name(sheet.piece), offline: a.status == 203, stage: plan.stage, people: plan.roster(), chapters, times,
         path: "/api/dance/stage/${sheet.piece}", editing, undo: !h.past.is_empty(), redo: !h.future.is_empty(),
         version: opened.version, pending: opened.pending, conflict: opened.conflict, backups: opened.backups,
-        index: plan.index_at(m.page.sound.at), forms: plan.formations.clone() }
+        index: plan.index_at(m.dance.stage_at), spans: plan.spans(), forms: plan.formations.clone() }
     m.page.ask(kit.Request { op: "stage", body: std.json.encode(view) })
     m.dance.stage_people = view.people
+    m.dance.stage_piece = sheet.piece.clone()
     m.dance.stage_size = .Some(view.stage)
     m.dance.stage_forms = view.forms
     m.dance.picked.ids.clear()
@@ -88,16 +150,24 @@ priv struct Picks {
 
 fn Model.stage_pick(mut m: Model, raw: str) {
     let .Some(p) = (try std.json.decode<Pick>(raw)).ok() else { return }
+    if p.action == "open" { m.open_stage(p.value, p.x); return }
     if p.action == "close" {
         m.dance.working = .None
         m.dance.stage_people.clear()
         m.dance.stage_forms.clear()
         m.dance.picked.ids.clear()
+        // A video underneath shows any change made meanwhile.
+        if m.watching() is .Some(v) && v.songOffset.is_some() && m.dance.fetching_stage.is_empty() {
+            m.dance.fetching_stage = "filmstage:${v.piece}"
+            m.page.snapshot(m.dance.fetching_stage, "/api/dance/stage/${v.piece}")
+        }
         return
     }
     if m.dance.stage_forms.is_empty() { return }
     if p.action == "create" || p.action == "append" || p.action == "removePart" || p.action == "timing" { m.change_positions(p); return }
     if p.action == "start" { m.dance.glide = kit.Glide {}; return }
+    if p.action == "play" { m.play_stage(p.index); return }
+    if p.action == "pause" { m.page.pause_sound(); return }
     if p.action == "pair" || p.action == "twist" || p.action == "finishTwist" {
         if p.action == "pair" { m.dance.twist = kit.Twist.start(p.x, p.y) }
         else { m.dance.twist.update(p.x, p.y, p.feel.turnSnap) }
@@ -155,6 +225,23 @@ fn Model.stage_pick(mut m: Model, raw: str) {
     m.page.ask(kit.Request { op: "picks", body: std.json.encode(Picks { ids: m.dance.picked.ids.clone() }) })
 }
 
+/// Says where playing starts, and whether the song is heard: it is when this piece's song is ready on the page.
+@derive(std.Json, Copy)
+priv struct StagePlay {
+    pub from: f64,
+    pub heard: bool,
+}
+
+priv fn Model.play_stage(mut m: Model, index: u64) {
+    let spans = dance.spans_of(m.dance.stage_forms)
+    let music = m.dance.view.music_of(m.dance.stage_piece)
+    let beat = if music is .Some(one) { one.sheet.beat() } else { 0.5 }
+    let from = dance.play_from(spans, index, beat)
+    let heard = m.page.sound.is_ready() && m.piece_playing() is .Some(one) && one.piece == m.dance.stage_piece
+    if heard { m.page.play_from(from) }
+    m.page.ask(kit.Request { op: "stagePlay", body: std.json.encode(StagePlay { from, heard }) })
+}
+
 priv fn Model.slide_stage(mut m: Model, p: Pick) {
     let .Some(form) = m.dance.stage_forms.get_view(p.index) else { return }
     let finish = p.action != "slide"
@@ -189,6 +276,7 @@ priv struct StageCommit {
     pub document: WorkingStage,
     pub change: dance.PositionChange,
     pub index: u64,
+    pub spans: Vec<dance.Span>,
 }
 
 priv fn Model.change_positions(mut m: Model, p: Pick) {
@@ -242,7 +330,7 @@ priv fn Model.change_positions(mut m: Model, p: Pick) {
             m.dance.stage_forms[index] = plan.formations[index].clone()
             work.sheet.blocking = .Some(b)
             work.sheet.plan = .Some(plan)
-            m.page.ask(kit.Request { op: "stageChange", body: std.json.encode(StageCommit { document: work.clone(), change, index }) })
+            m.page.ask(kit.Request { op: "stageChange", body: std.json.encode(StageCommit { document: work.clone(), change, index, spans: dance.spans_of(m.dance.stage_forms) }) })
             m.dance.working = .Some(work)
             return
         }
@@ -321,7 +409,7 @@ priv fn Model.change_section(mut m: Model, p: Pick, previous: Option<dance.Movem
         work.sheet.plan = .Some(plan)
         work.sheet.blocking = .Some(b)
         work.sheet.chapters = chapters
-        m.page.ask(kit.Request { op: "stageChange", body: std.json.encode(StageCommit { document: work.clone(), change, index }) })
+        m.page.ask(kit.Request { op: "stageChange", body: std.json.encode(StageCommit { document: work.clone(), change, index, spans: dance.spans_of(m.dance.stage_forms) }) })
         m.dance.working = .Some(work)
         return true
     }

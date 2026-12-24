@@ -18,6 +18,9 @@ pub struct Video {
     pub note: str = "",
     /// Changes when it's made again.
     pub version: str = "",
+    /// How far into the piece's song the recording begins, as the Scala app's server found by listening: song time is
+    /// video time plus this. Below zero when the song starts later in the recording; none when it wasn't found.
+    pub songOffset: Option<f64> = .None,
 }
 
 /// A recording a page is sending. `name` is its file's, and is the title when there's none.
@@ -71,4 +74,14 @@ pub fn View.videos_for(v: View, chosen: Vec<str>) -> Vec<Video> {
     let out: Vec<Video> = []
     for one in v.videos { if chosen.is_empty() || chosen.contains(one.piece) || v.leads.contains(one.piece) { out.push(one.clone()) } }
     out
+}
+
+/// Where in its piece's song a video begins, for its row: "Song from 1:05 · Chorus". Nothing when that isn't known.
+pub fn Video.in_song(v: Video, sheet: CueSheet) -> str {
+    let .Some(offset) = v.songOffset else { return "" }
+    if offset <= 0.05 { return "Song from the start" }
+    let at: Option<u64> = .None
+    for i in 0..sheet.cues.len() { if sheet.cues[i].at <= offset + 0.05 { at = .Some(i) } }
+    let cue = if at is .Some(i) { " · ${sheet.cues[i].name}" } else { "" }
+    "Song from ${txt.minutes(offset)}$cue"
 }

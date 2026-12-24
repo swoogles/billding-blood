@@ -68,6 +68,9 @@ pub struct Dance {
     pub glide: kit.Glide = kit.Glide {},
     pub twist: kit.Twist = kit.Twist {},
     pub stage_size: Option<dance.StageSize> = .None,
+    /// Where in the song the formations were opened, in seconds.
+    pub stage_at: f64 = 0.0,
+    pub stage_piece: str = "",
     /// The date being put in a calendar, the piece getting a leader, and who leads. That's never kept on the device.
     pub saving: u64 = 0,
     pub leading: str = "",
@@ -163,6 +166,7 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
             }
         },
         .Answered(a) if a.key.starts_with("stage:") => m.stage_answer(a),
+        .Answered(a) if a.key.starts_with("filmstage:") => { m.film_stage_answer(a); return true },
         .Answered(a) => { m.dance_answered(a); m.ready_music(); m.ready_film() },
         .Sounded => if !m.music_sounded() { return true },
         .Key(key) if key.starts_with("Pick:") => { m.stage_pick(key[5..key.len()].clone()); return true },
@@ -309,10 +313,7 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         .Music(i) => { let all = dance.pieces(); if i < all.len() { m.dance_go_to(DancePlace { screen: "music", piece: all[i].id.clone() }) } },
         .Cue(i) => m.jump_to_cue(i),
         .Play => m.page.play_or_pause(),
-        .Stage => if m.is_dancer() && m.dance.fetching_stage.is_empty() && m.piece_playing() is .Some(one) {
-            m.dance.fetching_stage = "stage:${one.piece}"
-            m.page.snapshot(m.dance.fetching_stage, "/api/dance/stage/${one.piece}")
-        },
+        .Stage => if m.piece_playing() is .Some(one) { m.open_stage(one.piece, m.page.sound.at) },
         .Reload => m.ready_music(),
         .Mark(what) => m.mark_music(what),
         .Past => m.dance.past = !m.dance.past,
@@ -389,10 +390,32 @@ priv fn Model.ready_film(mut m: Model) {
         if v.id != id || !v.ready { continue }
         m.page.trouble = ""
         let clip = kit.clip_in(m.dance.place.from, m.dance.place.to)
-        m.page.watch(kit.Film { key: "video-$id", version: v.version.clone(), path: "/api/dance/videos/$id/file", title: v.title.clone(), link: "/?show=videos&video=$id", clip })
+        m.page.watch(kit.Film { key: "video-$id", version: v.version.clone(), path: "/api/dance/videos/$id/file", title: v.title.clone(), link: "/?show=videos&video=$id", clip, within: m.song_of(v) })
+        if v.songOffset.is_some() {
+            m.dance.fetching_stage = "filmstage:${v.piece}"
+            m.page.snapshot(m.dance.fetching_stage, "/api/dance/stage/${v.piece}")
+        }
         return
     }
     m.page.trouble = "That video isn't here, or isn't ready yet."
+}
+
+/// The video open on screen, if any.
+fn Model.watching(m: Model) -> Option<dance.Video> {
+    if m.dance_screen() != "videos" || m.dance.place.video.is_empty() { return .None }
+    for v in m.dance.view.videos { if v.id == m.dance.place.video { return .Some(v.clone()) } }
+    .None
+}
+
+/// Where a video is in its piece's song, with the song's cues, when the Scala app's server found the song in it.
+priv fn Model.song_of(m: Model, v: dance.Video) -> Option<kit.Within> {
+    let .Some(offset) = v.songOffset else { return .None }
+    let marks: Vec<kit.Mark> = []
+    let track = if m.dance.view.music_of(v.piece) is .Some(one) {
+        for c in one.sheet.cues { marks.push(kit.Mark { at: c.at, name: c.name.clone() }) }
+        if one.song.is_some() { "music-${v.piece}" } else { "" }
+    } else { "" }
+    .Some(kit.Within { name: "Song", offset, track, marks })
 }
 
 /// Whether they're looking at a video that's still being made.

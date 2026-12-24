@@ -55,6 +55,67 @@ pub fn StagePlan.index_at(plan: StagePlan, seconds: f64) -> u64 {
     index
 }
 
+/// When formation `index` is reached and when its dancers set off for the next one, in seconds into the song.
+@derive(std.Json, Copy)
+pub struct Span {
+    pub arrive: f64,
+    pub leave: f64,
+}
+
+/// Every formation's span, in order. The first is there from the start of the song; the last is held to the end.
+pub fn StagePlan.spans(plan: StagePlan) -> Vec<Span> { spans_of(plan.formations) }
+
+pub fn spans_of(forms: Vec<Formation>) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let at: f64 = 0.0
+    for f in forms {
+        out.push(Span { arrive: at, leave: at + f.hold })
+        at += f.hold + f.transition
+    }
+    out
+}
+
+/// Where to start playing to see formation `index` danced: a couple of beats before its dancers set off from the one before.
+pub fn play_from(spans: Vec<Span>, index: u64, beat: f64) -> f64 {
+    if index == 0 || index > spans.len() { return 0.0 }
+    std.num.max(0.0, spans[index - 1].leave - 2.0 * beat)
+}
+
+/// Where the dancers are at a moment: on `index`, or `part` of the way from it to `index + 1`.
+@derive(std.Json, Copy)
+pub struct Moment {
+    pub index: u64,
+    pub part: f64 = 0.0,
+}
+
+pub fn StagePlan.moment_at(plan: StagePlan, seconds: f64) -> Moment {
+    let spans = plan.spans()
+    let index: u64 = 0
+    for i in 0..spans.len() { if spans[i].arrive <= seconds { index = i } }
+    if index + 1 >= spans.len() || seconds <= spans[index].leave { return Moment { index } }
+    let walk = spans[index + 1].arrive - spans[index].leave
+    if walk <= 0.0 { return Moment { index: index + 1 } }
+    Moment { index, part: std.num.min(1.0, (seconds - spans[index].leave) / walk) }
+}
+
+/// Each dancer's spot at a moment, walking in a straight line between formations.
+pub fn StagePlan.spots_at(plan: StagePlan, seconds: f64) -> Map<str, Spot> {
+    let out = Map.new<str, Spot>()
+    let m = plan.moment_at(seconds)
+    let .Some(from) = plan.formations.get_view(m.index) else { return out }
+    let to = plan.formations.get_view(m.index + 1)
+    for id in from.dancers.keys_view() {
+        let .Some(a) = from.dancers.get_view(id) else { continue }
+        if a.len() != 2 { continue }
+        let spot = Spot { x: a[0], y: a[1] }
+        if m.part > 0.0 && to is .Some(next) && next.dancers.get_view(id) is .Some(b) && b.len() == 2 {
+            spot = Spot { x: a[0] + (b[0] - a[0]) * m.part, y: a[1] + (b[1] - a[1]) * m.part }
+        }
+        out.insert(id.clone(), spot)
+    }
+    out
+}
+
 @derive(std.Json)
 pub struct Formation {
     pub name: str,

@@ -97,6 +97,35 @@ Always ship each usable improvement immediately: `./build.sh`, `./linux.sh`,
 live assets to local build each time. Production shares real Scala data; no test writes.
 Continue without routine approval. Keep production usable between releases.
 
+## Video, song clock and editor push (started 2026-12-24)
+
+Owner's asks: keep building the formation editor and music-timed animation; a video should
+show the formation moving with it (the Scala version does); always show where a video is in the
+whole song, even when it is only a part of it. Song time = video time + `dance.videos.song_offset`
+(Scala AudioSync; NULL when unmatched, then no stage). No song length is stored anywhere: the
+page measures it from the kept song file when it has one.
+
+- [x] V1 Server reads `song_offset` into `dance.Video.songOffset`.
+- [x] V2 Shared film player (`kit.Within`, `web/film.js`): song time and current cue, bar for the
+  whole song with the video's stretch, cue ticks and playhead, cue buttons inside the stretch,
+  tap the bar to seek, shared-link text includes song time.
+- [x] V3 Stage in step with the video (`dance.StagePlan.spans/moment_at/spots_at`, `filmStage`
+  op in `web/apps/dance/stage.js`), caption "Chorus → Chorus B", tap a dancer to follow
+  (remembered per piece on the device).
+- [x] V4 Video rows say "Song from 1:05 · Chorus".
+- [ ] V5 From a video: open the full formations editor at the current song time (pause the video),
+  and come back to the same place.
+- [ ] V6 Formations editor plays: play/pause with the rehearsal song (or silently) from the
+  shown formation, dots walk on the song clock, filmstrips follow, stop leaves you editing
+  the formation on screen.
+- [ ] V7 Music screen: cue ticks and the current formation on the player bar; whole-song
+  position always visible.
+- [ ] V8 Paths: each selected dancer's walk into the shown formation (and optional ghosts of
+  the previous one); close-pass/overlap warnings, dismissible.
+- [ ] V9 Name dancers and change the roster safely (Scala `PUT names`), within limits.
+- [ ] V10 Unmatched video says so in the player, and leaders can see why (`note`).
+- [ ] V11 Scrub: drag along the song bar in the editor to see the formation at any moment.
+
 ## Release checklist
 
 - [x] Independent Groceries release BEFORE dance work: full check target including

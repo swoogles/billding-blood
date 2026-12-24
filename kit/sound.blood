@@ -54,6 +54,8 @@ pub fn Page.load_sound(mut p: Page, t: Track) {
 /// Plays on from where it is, or pauses.
 pub fn Page.play_or_pause(mut p: Page) { p.ask(Request { op: "sound", method: if p.sound.playing { "pause" } else { "play" } }) }
 
+pub fn Page.pause_sound(mut p: Page) { if p.sound.playing { p.ask(Request { op: "sound", method: "pause" }) } }
+
 /// Plays from `at` seconds in.
 pub fn Page.play_from(mut p: Page, at: f64) {
     p.sound.at = at

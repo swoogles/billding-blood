@@ -164,4 +164,15 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film output { min-width: 54px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums }
 #film .speeds { display: flex; gap: 4px }
 #film .speeds button { min-width: 48px; padding: 0 8px }
+#film .within { margin-top: 10px }
+#film .within p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 6px; font-variant-numeric: tabular-nums }
+#film .within p small { margin-left: auto; color: var(--soft) }
+#film .track { position: relative; height: 18px; border-radius: 9px; background: var(--tint); cursor: pointer; touch-action: manipulation }
+#film .track .covered { position: absolute; top: 0; bottom: 0; border-radius: 9px; background: var(--lilac, var(--edge)); outline: 1px solid var(--purple) }
+#film .track i { position: absolute; top: 3px; bottom: 3px; width: 2px; margin-left: -1px; background: var(--ink); opacity: .8 }
+#film .track i.out { opacity: .3 }
+#film .track .now { position: absolute; top: -3px; bottom: -3px; width: 4px; margin-left: -2px; border-radius: 2px; background: var(--purple) }
+#film .marks { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; scrollbar-width: none }
+#film .marks button { flex: none; padding: 0 10px; font-size: 14px }
+#film .beside:empty { display: none }
 #film [aria-pressed=true] { background: var(--tint); border-color: var(--purple); font-weight: 700 }

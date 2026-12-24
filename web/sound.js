@@ -103,6 +103,8 @@ export function sounds({ said, pressed, trouble }) {
     stop() { track = null; state = ''; empty(); if (navigator.mediaSession) navigator.mediaSession.metadata = null },
     forget: forgetFiles,
     busy: () => state === 'fetching' || (!!el && !el.paused),
+    // Where it is right now, for drawing in step with it: `timeupdate` comes only a few times a second.
+    now: () => state === 'ready' && el ? { at: el.currentTime, playing: !el.paused && !el.ended } : null,
   }
 }
 

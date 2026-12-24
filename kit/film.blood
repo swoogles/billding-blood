@@ -14,6 +14,25 @@ pub struct Film {
     pub title: str,
     pub link: str,
     pub clip: Option<Clip> = .None,
+    pub within: Option<Within> = .None,
+}
+
+/// The longer thing a film is a part of, such as the song a rehearsal was danced to, so the page can say where in it
+/// the film is. `offset` is its time at the film's start, and below zero when it starts later in the film. `length` is
+/// 0 when unknown: then it's measured from `track`, a file kept on the device, if it's there. `marks` are named moments in it.
+@derive(std.Json)
+pub struct Within {
+    pub name: str,
+    pub offset: f64,
+    pub length: f64 = 0.0,
+    pub track: str = "",
+    pub marks: Vec<Mark> = [],
+}
+
+@derive(std.Json)
+pub struct Mark {
+    pub at: f64,
+    pub name: str,
 }
 
 /// A moment in a video or, with `to`, a part to play round and round. In seconds.

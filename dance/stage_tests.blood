@@ -49,3 +49,25 @@ test "Scala blocking defaults survive omitted fields and an unplayed sub" {
     assert people[2].label == "B1" && people[2].color == 1
     assert b.sections.get("first")?.subs.len() == 2
 }
+
+test "dancers hold each formation, then walk in a straight line to the next" {
+    let raw = """
+        {"stage":{"half_width":7,"half_depth":5},"teams":{"A":[1]},"formations":[
+          {"name":"One","hold":2,"transition":1,"dancers":{"1":[0,0]}},
+          {"name":"Two","hold":5,"transition":4,"dancers":{"1":[2,-4]}},
+          {"name":"Three","hold":0,"transition":0,"dancers":{"1":[-2,0]}}]}
+        """
+    let plan = std.json.decode<StagePlan>(raw)?
+    let spans = plan.spans()
+    assert spans[1].arrive == 3.0 && spans[1].leave == 8.0 && spans[2].arrive == 12.0
+    assert plan.moment_at(0.0).index == 0 && plan.moment_at(2.0).part == 0.0
+    let walking = plan.moment_at(2.5)
+    assert walking.index == 0 && walking.part == 0.5
+    let halfway = plan.spots_at(2.5).get("1")?
+    assert halfway.x == 1.0 && halfway.y == -2.0
+    assert plan.spots_at(10.0).get("1")?.x == 0.0
+    let end = plan.moment_at(99.0)
+    assert end.index == 2 && end.part == 0.0
+    assert plan.spots_at(99.0).get("1")?.x == -2.0
+    assert play_from(spans, 0, 0.5) == 0.0 && play_from(spans, 1, 0.5) == 1.0 && play_from(spans, 2, 0.5) == 7.0
+}

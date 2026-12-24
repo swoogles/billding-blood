@@ -6,14 +6,14 @@ namespace billding
 fn dance_videos(leads: Vec<str>) -> Vec<dance.Video> needs { Db } fails { DbFailed } {
     let out: Vec<dance.Video> = []
     let found = Db.query("dance-videos", """
-        SELECT id, piece, title, (file_key IS NOT NULL)::int, (state = 'failed')::int, note, left(md5(file_key || ' ' || size), 12) FROM dance.videos
+        SELECT id, piece, title, (file_key IS NOT NULL)::int, (state = 'failed')::int, note, left(md5(file_key || ' ' || size), 12), song_offset FROM dance.videos
         WHERE removed_at IS NULL AND original_key IS NOT NULL ORDER BY position, created_at
         """, [])?
     for row in found.rows {
         let failed = number_at(row, 4) == 1
         let theirs = leads.contains(text_at(row, 1))
         if failed && !theirs { continue }
-        out.push(dance.Video { id: text_at(row, 0), piece: text_at(row, 1), title: text_at(row, 2), ready: number_at(row, 3) == 1, failed, note: if theirs { text_at(row, 5) } else { "" }, version: opt_at(row, 6) ?? "" })
+        out.push(dance.Video { id: text_at(row, 0), piece: text_at(row, 1), title: text_at(row, 2), ready: number_at(row, 3) == 1, failed, note: if theirs { text_at(row, 5) } else { "" }, version: opt_at(row, 6) ?? "", songOffset: if opt_at(row, 7) is .Some(o) { (try std.num.parse_f64(o)).ok() } else { .None } })
     }
     out
 }

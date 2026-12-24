@@ -237,6 +237,8 @@ async function leave(path) {
 }
 
 const sound = sounds({ said: now => tellJson(EVENT.sound, now), pressed: key => tell(EVENT.key, key), trouble: say })
+// Where the sound playing is, this frame, for an app drawing in step with it.
+export const soundNow = () => sound.now()
 const tape = tapes({ said: now => tellJson(EVENT.tape, now) })
 const film = films({
   share: (path, text) => share(path, text), closed: () => tell(EVENT.key, 'FilmClosed'), saved: { get: k => saved.get(k), set: (k, v) => saved.set(k, v) },

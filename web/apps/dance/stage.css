@@ -68,3 +68,14 @@
   #formations aside > :is(.selection,.moves) { grid-column:1/-1 }
   #formations aside > [role=group] { min-width:0 }
 }
+#film .film-stage-row { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px }
+#film .film-stage-caption { margin:0; font-weight:600; overflow-wrap:anywhere }
+#film .film-stage-row button { flex:none; padding:0 10px }
+#film .film-stage { height:min(34dvh, 60vw) }
+#film .film-stage svg { width:100%; height:100%; overflow:visible; text-anchor:middle }
+#film .film-stage g[data-dancer] { cursor:pointer }
+#film .film-stage .picked circle { stroke:var(--violet); stroke-width:.16; r:.5 }
+@media (min-width:760px) and (orientation:landscape) {
+  #film:has(.film-stage) video { max-height:46dvh }
+  #film .film-stage { height:30dvh }
+}
