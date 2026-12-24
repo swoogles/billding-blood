@@ -1,4 +1,4 @@
 Package {
     name: "physics"
-    ffi: Ffi { symbols: ["advance", "pack_tree", "integrate"] }
+    ffi: Ffi { symbols: ["advance", "pack_tree", "integrate", "sort_bodies"] }
 }

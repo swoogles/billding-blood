@@ -2,17 +2,20 @@ namespace physics
 
 // Bodies go out in tree order, so a cell owns a contiguous run of them. The shader rejects
 // self-interaction with two integer compares, and adds up a nearby leaf body by body.
-// `slots` keeps where each one came from.
+// `slots` keeps where each one came from. `groups` lists the runs of up to `crowd` neighbors that
+// can share one walk, as first and end, and closes with an empty run.
 @export("pack_tree")
-pub fn pack_tree(bodies: [f64], mut boxes: [f64], mut nodes: [f32], mut targets: [f32], mut slots: [u32], leaf: u32) -> u32 {
+pub fn pack_tree(bodies: [f64], mut boxes: [f64], mut nodes: [f32], mut targets: [f32], mut slots: [u32], leaf: u32, mut groups: [u32], crowd: u32) -> u32 {
     let n = bodies.len() / 8
     let points = Vec.with_capacity<Point>(n)
     let order = Vec.with_capacity<Point>(n)
     let tree = Vec.with_capacity<Cell>(if leaf > 1 { n/2 + 64 } else { 2*n })
     build_tree(bodies, mut points, mut tree, mut order, mut boxes, leaf.to_u64())
-    if nodes.len() < tree.len()*8 || targets.len() < n*4 || slots.len() < n { return 0 }
+    if nodes.len() < tree.len()*8 || targets.len() < n*4 || slots.len() < n || groups.len() < n*2 + 2 { return 0 }
     let first: u64 = 0
     let i: u64 = 0
+    let g: u64 = 0
+    let grouped: u64 = 0
     for cell in tree {
         let j = i * 8
         nodes[j] = cell.mean.x.to_f32()
@@ -23,9 +26,17 @@ pub fn pack_tree(bodies: [f64], mut boxes: [f64], mut nodes: [f32], mut targets:
         nodes[j+5] = cell.end.to_f32()
         nodes[j+6] = first.to_f32()
         nodes[j+7] = (first+cell.count).to_f32()
+        if i >= grouped && (cell.count <= crowd.to_u64() || cell.end == i + 1) {
+            groups[g] = first.to_u32()
+            groups[g+1] = (first+cell.count).to_u32()
+            g += 2
+            grouped = cell.end
+        }
         i += 1
         if cell.end == i { first += cell.count }
     }
+    groups[g] = 0
+    groups[g+1] = 0
     let k: u64 = 0
     for p in order {
         targets[k*4] = p.x.to_f32()
@@ -48,5 +59,23 @@ pub fn integrate(mut bodies: [f64], accelerations: [f32], slots: [u32], dt: f64,
             z: accelerations[i*4+2].to_f64()
         }
         step_body(mut bodies, slots[i].to_u64()*8, a, dt, gravity)
+    }
+}
+
+// Put the bodies in tree order, so neighbors in space are neighbors in memory.
+@export("sort_bodies")
+pub fn sort_bodies(mut bodies: [f64]) {
+    let n = bodies.len() / 8
+    let points = Vec.with_capacity<Point>(n)
+    let order = Vec.with_capacity<Point>(n)
+    let tree = Vec.with_capacity<Cell>(n/2 + 64)
+    let boxes: Vec<f64> = []
+    build_tree(bodies, mut points, mut tree, mut order, mut boxes, 8)
+    let before = Vec.with_capacity<f64>(bodies.len())
+    for x in bodies { before.push(x) }
+    let j: u64 = 0
+    for p in order {
+        for k in 0..8 { bodies[j+k] = before[p.slot*8+k] }
+        j += 8
     }
 }

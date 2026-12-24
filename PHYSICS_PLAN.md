@@ -150,7 +150,9 @@ Pixel 10 Pro report: rapid native gravity solver picker flicker followed by an a
 - [x] Pixel 10 Pro, Chrome, 100k Fast at a4ba697: 60 fps drawn, 7.0 steps/s, 129.4 ms/step. Playback froze until the screen was held. Suspected, not confirmed on the phone: with nothing left to draw, Chrome didn't notice the finished GPU work. `gravity.js` now sends empty submissions while it waits and gives up after 10 s; the page draws throughout playback and has a timer behind requestAnimationFrame. `e2e/physics_safety.cjs` fakes a GPU that goes quiet, and fails without the nudge.
 - [x] GPU leaves hold up to 8 bodies, summed directly (`pack_tree`, `LEAF`), and physics.wasm is built at `--opt 3`. M1 Max, `MOBILE=1`, 100k: 22.4 to 15.4 ms/step, RMS error against exact gravity 2.05% either way. 16 was slower (17.9).
 - [x] 250k, 500k and 1M are in the ordinary Bodies menu everywhere, at the owner's request; `?lab=1` is gone. Auto goes straight to WebGPU above 100k, and Blood takes over without it. Phones tune the GPU batch towards 10 ms. Drawing is capped near 60 fps, and at 10 once there's nothing new to show.
-- [ ] Pixel 10 Pro at 100k after dcab114: `Blood · 119 fps · 2.0 steps/s · 507 ms/step`, so on the CPU, reason unknown. `#gpu-note` is now in the header so a screenshot shows it.
+- [x] The 507 ms `Blood` report was another browser without WebGPU. Pixel 10 Pro, Chrome (`img-tec d-series`): 100k 111.8 ms at dcab114; 500k at bcc0ce7 377.4 ms = tree 53 + GPU 230 + other 94. No freezes seen since dcab114. 1M runs but struggles.
+- [x] Bodies are sorted into tree order on restart (`sort_bodies`). M1 Max, 500k: "other" about 12 to 5 ms.
+- [ ] Shared walks (`together`, up to 8 neighbors a walk) are 2x slower than one walk each on the M1 Max: 500k GPU 45 against 23 ms. The first ten steps time both and the header says which won. Delete it if the Pixel agrees.
 - [ ] Choose the leaf size from numbers measured on the Pixel.
 - [ ] Compare native picker behavior, process memory, GPU process and thermal logs on controlled Android test hardware.
 
