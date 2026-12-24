@@ -4,7 +4,7 @@ namespace client
 priv fn talk_button(key: str, label: str, msg: TalkMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Talks(msg), kind } }
 
 priv fn talk_home_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
-    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Record a podcast together")]
+    let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.display_row("Record a podcast together")]
     let h = m.talks.home.clone()
     if !m.talks.refused.is_empty() { for r in m.page.trouble_rows<Msg>(m.talks.refused) { rows.push(r.clone()) } }
     rows.push(.Line { text: "Others see you as ${h.name}", buttons: [talk_button("name", "Change", .Rename, .Plain)] })

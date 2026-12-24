@@ -72,7 +72,9 @@ priv fn day_row(m: Model, i: u64, d: school.Day, label: str, soon: str) -> kit.R
     if open { text = "$text\n\nAllergens: ${std.text.join(d.allergens, ", ")}" }
     let foot = txt.dotted([if d.vegetarian { "Vegetarian" } else { "" }, (d.note ?? "").clone()])
     let buttons: Vec<kit.Button<Msg>> = if d.allergens.is_empty() { [] } else { [school_button("allergens", if open { "Hide" } else { "Allergens" }, .Day(i), .Quiet)] }
-    m.page.card_row(txt.dotted([label.clone(), soon.clone()]), text, foot, buttons)
+    // Today's is the one to see at a glance.
+    if soon == "Today" && !open { m.page.quote_row(txt.dotted([label.clone(), soon.clone()]), text, foot, buttons) }
+    else { m.page.card_row(txt.dotted([label.clone(), soon.clone()]), text, foot, buttons) }
 }
 
 fn school_actions(m: Model) -> Vec<kit.Button<Msg>> {

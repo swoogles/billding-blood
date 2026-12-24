@@ -38,7 +38,7 @@ priv fn topics_rows(m: Model) -> Vec<kit.Row<Msg>> {
         let i = m.topic_at(next.id)
         m.say_note(mut rows, if fresh.len() == 1 { "One topic to weigh in on. You'll see who else is interested after." } else { "${fresh.len()} topics to weigh in on, one at a time. You'll see who else is interested after." })
         rows.push(.Gap)
-        rows.push(m.page.card_row<Msg>(txt.dotted([next.leader(), e.place(next.slot)]), next.title, "", [space_button("in", "Interested", .In(i), .Primary), space_button("out", "Not for me", .Out(i), .Plain)]))
+        rows.push(m.page.quote_row<Msg>(txt.dotted([next.leader(), e.place(next.slot)]), next.title, "", [space_button("in", "Interested", .In(i), .Primary), space_button("out", "Not for me", .Out(i), .Plain)]))
     }
     let said = if e.may_join() { e.those(false) } else { e.topics.clone() }
     if !said.is_empty() && e.may_join() { rows.push(.Heading("You've weighed in")) }
