@@ -142,7 +142,9 @@ page measures it from the kept song file when it has one.
   Fixed: a late close of an old panel cleared the new panel's state.
 - [x] V14 "Which one are you?" select in the editor and tap-to-follow on the video stage share
   `dance.me.<piece>` on the device; that dot grows (video also tags their name).
-- [ ] V15 Video "Resume at m:ss" label; printable stage sheet (Scala `/stage-sheet.pdf`).
+- [x] V15 Print: every formation (cue, letter, count, song time) two to a row, with the
+  roster, through a hidden iframe. Editor label shows each formation's song time. Phone
+  portrait video+stage sized to share the screen. (Video already resumes where left.)
 - [x] V10 Unmatched video says so in its row ("Not lined up with the song"); leaders also see `note`.
 - [x] V11 Scrub: the editor's song bar (formation ticks, cue lines, shaded walks, playhead); drag to
   see any moment, release opens the nearest formation.

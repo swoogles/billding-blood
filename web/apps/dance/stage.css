@@ -90,3 +90,7 @@
 #formations .close-passes button { flex:none; padding:0 8px; font-size:14px }
 #formations .me circle, #film .film-stage .me circle { r:.55; stroke:var(--ink); stroke-width:.12 }
 #formations .preferences select { min-height:44px; max-width:14em; font:inherit; font-size:14px }
+@media (orientation:portrait) {
+  #film:has(.film-stage) video { max-height:36dvh }
+  #film .film-stage { height:min(30dvh, 62vw) }
+}

@@ -31,6 +31,8 @@ css.rel = 'stylesheet'
 css.href = '/stage.css'
 document.head.append(css)
 
+const escape = text => String(text).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+
 function svg(parent, tag, attrs, text) {
   const el = document.createElementNS('http://www.w3.org/2000/svg', tag)
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v)
@@ -122,6 +124,47 @@ export function stage({ body }, recover) {
     pick('restart')
   }
   find('.preferences').append(restart)
+  const printing = document.createElement('button')
+  printing.textContent = 'Print'
+  printing.onclick = () => printSheet()
+  find('.preferences').append(printing)
+  // Every formation on paper, in order, with who's who: for the studio wall, or a dancer's own copy.
+  function printSheet() {
+    const colors = getComputedStyle(document.documentElement)
+    const vars = ['--tint', '--card', '--soft', '--edge', '--ink', '--purple', '--violet', ...people.map(p => `--group${p.color}`)]
+    const root = vars.map(v => `${v}:${colors.getPropertyValue(v)}`).join(';')
+    const cards = []
+    chapters.forEach(c => c.starts.forEach((count, k) => {
+      const i = c.first + k, holder = document.createElement('div')
+      const map = floor(holder, model.stage)
+      for (const p of people) {
+        const at = forms[i].dancers[p.id]
+        if (!at) continue
+        const dot = svg(map, 'g', { transform: `translate(${at[0]} ${at[1]})` })
+        svg(dot, 'circle', { r: .43, fill: `var(--group${p.color})`, stroke: 'var(--ink)', 'stroke-width': .04 })
+        svg(dot, 'text', { y: .15, 'font-weight': 700, 'font-size': .42, 'text-anchor': 'middle' }, p.id)
+      }
+      const title = `${c.name}${c.starts.length > 1 ? ' ' + String.fromCharCode(65 + k) : ''}`
+      cards.push(`<section><h2>${escape(title)} <small>${k ? `count ${count} · ` : ''}${songClock(spans[i]?.arrive ?? c.at)}</small></h2>${holder.innerHTML}</section>`)
+    }))
+    const who = people.map(p => `<li><b style="background:var(--group${p.color})">${p.id}</b> ${escape(p.name || p.label)}${p.name ? ` · ${escape(p.label)}` : ''}</li>`).join('')
+    const frame = document.createElement('iframe')
+    frame.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0'
+    panel.append(frame)
+    const doc = frame.contentDocument
+    doc.open()
+    doc.write(`<!doctype html><html><head><title>${escape(title)} formations</title><style>
+      :root{${root}} body{font:12px system-ui,sans-serif;margin:12mm;color:#000}
+      h1{font-size:18px;margin:0 0 6px} ul{display:flex;flex-wrap:wrap;gap:4px 14px;padding:0;margin:0 0 10px;list-style:none}
+      li b{display:inline-block;min-width:18px;text-align:center;border-radius:9px;margin-right:3px}
+      main{display:grid;grid-template-columns:1fr 1fr;gap:8mm} section{break-inside:avoid}
+      h2{font-size:13px;margin:0 0 2px} h2 small{font-weight:400;color:#555} svg{width:100%;height:auto;text-anchor:middle}
+    </style></head><body><h1>${escape(title)}</h1><ul>${who}</ul><main>${cards.join('')}</main></body></html>`)
+    doc.close()
+    const done = () => setTimeout(() => frame.remove(), 1000)
+    frame.contentWindow.onafterprint = done
+    setTimeout(() => { frame.contentWindow.focus(); frame.contentWindow.print(); if (!('onafterprint' in frame.contentWindow)) done() }, 100)
+  }
   const naming = document.createElement('button')
   naming.textContent = 'Names…'
   naming.hidden = !model.editing
@@ -613,7 +656,7 @@ export function stage({ body }, recover) {
     next.disabled = c === chapters.length-1 && j+1 >= starts.length
     find('nav strong').textContent = name
     const walk = current.walks?.[j]
-    find('nav small').textContent = starts.length ? `${index+1} of ${forms.length}` +
+    find('nav small').textContent = starts.length ? `${index+1} of ${forms.length} · ${songClock(spans[index]?.arrive ?? current.at)}` +
       (walk && index ? ` · Walk ${walk} counts` : '') : 'No formation yet'
     for (const dot of dots) dot.style.display = starts.length ? '' : 'none'
     showing = starts.length ? forms[index] : null

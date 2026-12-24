@@ -43,6 +43,17 @@ run(async person => {
   await dialog.waitFor()
   check('paths stay on', await dialog.getByLabel('Paths').isChecked())
 
+  // On paper: every formation, with who's who.
+  check('the song time of each', /1 of 2 · 0:00/.test(await dialog.locator('nav small').innerText()), await dialog.locator('nav small').innerText())
+  await dialog.getByRole('button', { name: 'Print', exact: true }).click()
+  const printed = await dancer.waitForFunction(() => {
+    const doc = document.querySelector('#formations iframe')?.contentDocument
+    return doc?.querySelectorAll('section').length ? [doc.querySelectorAll('section svg').length, doc.querySelector('h2').textContent, doc.querySelector('ul').textContent] : null
+  })
+  const [maps, first, roster] = await printed.jsonValue()
+  check('a map for each formation', maps === 2 && /^Start/.test(first), first)
+  check("and who's who", /A1/.test(roster) && /B1/.test(roster), roster)
+
   // Which one they are stands out, on every visit.
   await dialog.getByLabel('Which one are you?').selectOption('2')
   check('their dot stands out', await dialog.locator('[data-dancer="2"]').getAttribute('class') === 'me')
