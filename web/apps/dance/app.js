@@ -112,6 +112,6 @@ async function beforeLogout() {
 }
 
 local.start()
-begin({ app: 'dance', keys: { screen: 'show', piece: 'piece', video: 'video', from: 'from', to: 'to' }, snapshot, beforeLogout,
+begin({ app: 'dance', theme: 'pop', accent: 'fuchsia', keys: { screen: 'show', piece: 'piece', video: 'video', from: 'from', to: 'to' }, snapshot, beforeLogout,
   busy: () => local.busy() || !!active(), ops: { stage: r => stage(r, recover), filmStage, filmLineup, stagePlay, closeStage, picks, stageChange, stageNames, stageNote,
     stagePreview: r => active()?.preview(JSON.parse(r.body)) } })

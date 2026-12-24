@@ -23,7 +23,7 @@ function speak(text) {
 }
 
 begin({
-  app: 'lines',
+  app: 'lines', accent: 'gold',
   keys: { play: 'play', mine: 'mine', part: 'as', view: 'view', from: 'from', to: 'to' },
   ops: { speak: r => speak(r.body), hush },
   // Reloading would lose someone's place in their part.

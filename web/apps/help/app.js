@@ -13,7 +13,7 @@ if (lab) {
 }
 
 begin({
-  app: 'help',
+  app: 'help', accent: 'lagoon',
   keys: { lab: 'lab' },
   ops: {
     depth(r) {

@@ -55,7 +55,7 @@ function wheel(i, {route, name, times}) {
   return frame
 }
 
-begin({ app: 'bus', keys: { trip: 'trip' }, ops: {
+begin({ app: 'bus', accent: 'slate', keys: { trip: 'trip' }, ops: {
   wheels(r) {
     const rides = JSON.parse(r.body)
     while (layer.children.length > rides.length) layer.lastChild.remove()

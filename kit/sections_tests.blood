@@ -49,3 +49,20 @@ test "what's chosen is in the app's color, unless that's too hard to read on the
     assert contrast(TOMATO, SUN) < 4.5
     assert contrast(INK, CARD) > 12.0
 }
+
+test "white reads on every app's own color, and its color reads on its paper" {
+    for t in TONES {
+        assert contrast(t.accent, CARD) >= 4.5
+        assert contrast(t.accent, t.paper) >= 4.5 && contrast(t.accent, t.pop_paper) >= 4.5
+    }
+}
+
+test "an app that asks for no color, or one there isn't, has the family's own" {
+    assert tones("", "") == (PAPER, PURPLE) && tones("pop", "plaid") == (LILAC, VIOLET)
+    assert tones("pop", "clover") == (SPRING, CLOVER_GREEN)
+}
+
+test "a highlight is a wash of the app's own color over its paper, light enough to read ink on" {
+    assert mixed(0x000000, 0xFFFFFF, 0.5) == 0x808080 && mixed(PAPER, CRAYON, 0.0) == PAPER
+    for t in TONES { assert contrast(INK, mixed(t.paper, t.accent, WASH)) >= 7.0 }
+}

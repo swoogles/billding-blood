@@ -25,9 +25,30 @@ pub const LIME: u32 = 0xE2EDAB
 pub const ORCHID: u32 = 0xF3C7FA
 pub const LAGOON: u32 = 0x007C85
 pub const CLOVER: u32 = 0x08633A
-/// Family Feasts' own: a tomato on peach paper.
-pub const TOMATO: u32 = 0xE5432D
+/// Each app's own color, and the paper under it: see [[TONES]].
+pub const TOMATO: u32 = 0xC93520
 pub const PEACH: u32 = 0xFFF4E6
+pub const CLOVER_GREEN: u32 = 0x18794E
+pub const SPRING: u32 = 0xEAF6EE
+pub const HOLLY: u32 = 0xB8233A
+pub const SNOW: u32 = 0xFFF3F3
+pub const FUCHSIA: u32 = 0xB0177A
+pub const BLUSH: u32 = 0xFFEFF7
+pub const ORCHID_INK: u32 = 0x7A3BAE
+pub const PETAL: u32 = 0xF6F0FF
+pub const CRAYON: u32 = 0x1D5FB4
+pub const SKY_PAPER: u32 = 0xEDF4FF
+pub const STAGE_GOLD: u32 = 0x86650A
+pub const PLAYBILL: u32 = 0xFAF6EA
+pub const INDIGO: u32 = 0x3B4BB0
+pub const MIST: u32 = 0xF2F3FA
+pub const TEAL_PAPER: u32 = 0xEEF6F6
+pub const AMBER: u32 = 0xA9520A
+pub const PARCHMENT: u32 = 0xFCF6EC
+pub const SLATE: u32 = 0x35577D
+pub const FROST: u32 = 0xEFF3F7
+pub const GRAPHITE: u32 = 0x3A3D42
+pub const NEWSPRINT: u32 = 0xF3F3F0
 pub const GROUP0: u32 = 0x2E9BD6
 pub const GROUP1: u32 = 0xE08A00
 pub const GROUP2: u32 = 0xE0457B
@@ -183,13 +204,37 @@ pub struct Looks {
     pub accent: u32,
 }
 
-/// An app's own paper and accent: the color it's known by, on its primary buttons, step numbers and
-/// section names. `accent` is what it asks for in `begin`, and the page around it takes the same.
+/// An app's own color: on its primary buttons, step numbers and section names, and the browser's bar. `paper` is
+/// under it, and `pop_paper` under it with `theme: 'pop'`. Each is white text's background somewhere, so each is dark
+/// enough to read white on.
+pub struct Tone {
+    pub name: str,
+    pub accent: u32,
+    pub paper: u32,
+    pub pop_paper: u32,
+}
+
+/// Every app's color, by the name it asks for in `begin`. tools/site.mjs reads these lines for the page around it.
+pub const TONES: Vec<Tone> = [
+    Tone { name: "tomato", accent: TOMATO, paper: PAPER, pop_paper: PEACH },
+    Tone { name: "clover", accent: CLOVER_GREEN, paper: SPRING, pop_paper: SPRING },
+    Tone { name: "holly", accent: HOLLY, paper: SNOW, pop_paper: SNOW },
+    Tone { name: "fuchsia", accent: FUCHSIA, paper: BLUSH, pop_paper: BLUSH },
+    Tone { name: "orchid", accent: ORCHID_INK, paper: PETAL, pop_paper: PETAL },
+    Tone { name: "crayon", accent: CRAYON, paper: SKY_PAPER, pop_paper: SKY_PAPER },
+    Tone { name: "gold", accent: STAGE_GOLD, paper: PLAYBILL, pop_paper: PLAYBILL },
+    Tone { name: "indigo", accent: INDIGO, paper: MIST, pop_paper: MIST },
+    Tone { name: "lagoon", accent: LAGOON, paper: TEAL_PAPER, pop_paper: TEAL_PAPER },
+    Tone { name: "amber", accent: AMBER, paper: PARCHMENT, pop_paper: PARCHMENT },
+    Tone { name: "slate", accent: SLATE, paper: FROST, pop_paper: FROST },
+    Tone { name: "graphite", accent: GRAPHITE, paper: NEWSPRINT, pop_paper: NEWSPRINT },
+]
+
+/// An app's paper and accent, for the `accent` it asks for, or the family's own when it asks for none.
 pub fn tones(theme: str, accent: str) -> (u32, u32) {
     let pop = theme == "pop"
-    if accent == "tomato" { (if pop { PEACH } else { PAPER }, TOMATO) }
-    else if pop { (LILAC, VIOLET) }
-    else { (PAPER, PURPLE) }
+    for t in TONES { if t.name == accent { return (if pop { t.pop_paper } else { t.paper }, t.accent) } }
+    if pop { (LILAC, VIOLET) } else { (PAPER, PURPLE) }
 }
 
 pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str, tone: str = "") -> Looks {
@@ -197,19 +242,21 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str, tone: str = "") -> Looks {
     let (paper, accent) = tones(theme, tone)
     let ink = if pop { PLUM } else { INK }
     let edge = if pop { PLUM } else { EDGE }
-    let highlight = if pop { SUN } else { TINT }
+    // A wash of the app's own color, or Pop's sunshine.
+    let wash = if accent == PURPLE { TINT } else { mixed(paper, accent, WASH) }
+    let highlight = if pop { SUN } else { wash }
     let edge_w: f32 = if pop { 2.0 } else { 1.0 }
     // What's chosen is in the accent on the highlight, unless the two are too alike to read.
     let chosen_ink = if contrast(accent, highlight) >= 4.5 { accent } else { ink }
     let tap = ui.Style {
         font: ui.Font.aligned(TEXT_SIZE, ui.FACE_REGULAR, .Left), color: .Some(color(ink)),
-        bg: .Some(color(if pop { CARD } else { paper })), hover_bg: .Some(color(if pop { MINT } else { TINT })),
+        bg: .Some(color(if pop { CARD } else { paper })), hover_bg: .Some(color(if pop { MINT } else { wash })),
         border: .Some(color(edge)), border_w: if pop { 2.0 } else { 0.0 },
         radius: if pop { 14.0 } else { 8.0 }, pad: ui.Insets.xy(8.0, 0.0),
     }
     let continuation = ui.Style {
         font: ui.Font.aligned(TEXT_SIZE, ui.FACE_REGULAR, .Left), color: .Some(color(SOFT)),
-        bg: .Some(color(paper)), hover_bg: .Some(color(if pop { MINT } else { TINT })),
+        bg: .Some(color(paper)), hover_bg: .Some(color(if pop { MINT } else { wash })),
         pad: ui.Insets.xy(32.0, 0.0),
     }
     let styles: Vec<ui.StyleId> = []
@@ -227,7 +274,7 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str, tone: str = "") -> Looks {
         done: v.style(ui.Style { color: .Some(color(SOFT)), ..tap }),
         page: v.style(ui.Style { bg: .Some(color(paper)) }),
         title: v.style(text_style(30.0, ui.FACE_BOLD, ink)),
-        head: v.style(text_style(HEAD_SIZE, ui.FACE_SEMIBOLD, ink)),
+        head: v.style(text_style(HEAD_SIZE, ui.FACE_SEMIBOLD, if pop { ink } else { accent })),
         body: v.style(text_style(TEXT_SIZE, ui.FACE_REGULAR, ink)),
         big: v.style(text_style(BIG_SIZE, ui.FACE_REGULAR, ink)),
         soft: v.style(text_style(TEXT_SIZE, ui.FACE_REGULAR, SOFT)),
@@ -248,7 +295,7 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str, tone: str = "") -> Looks {
             font: ui.Font.aligned(LABEL_SIZE, ui.FACE_REGULAR, .Center), color: .Some(color(SOFT)),
             bg: .Some(color(paper)), hover_bg: .Some(color(highlight)), radius: 8.0,
         }),
-        card: v.style(ui.Style { bg: .Some(color(CARD)), border: .Some(color(edge)), border_w: 1.0, radius: 12.0, pad: ui.Insets.xy(12.0, 12.0) }),
+        card: v.style(bold_if(pop, ui.Style { bg: .Some(color(CARD)), border: .Some(color(edge)), border_w: 1.0, radius: 12.0, pad: ui.Insets.xy(12.0, 12.0) })),
         code: v.style(ui.Style { bg: .Some(color(CODE_PAPER)), radius: 14.0, pad: ui.Insets.xy(14.0, 14.0) }),
         line: v.style(ui.Style { bg: .Some(color(edge)) }),
         cell: v.style(bold_if(pop, ui.Style { pad: ui.Insets.xy(12.0, 10.0), ..button_style(CARD, edge, ink, .Left) })),
@@ -282,6 +329,20 @@ priv fn bold_if(pop: bool, style: ui.Style) -> ui.Style {
     if pop { ui.Style { border_w: 2.0, shadow_dy: 3.0, shadow_blur: 0.6, shadow_alpha: 0.9, radius: 12.0, ..style } } else { style }
 }
 
+/// How much of an app's color washes its highlight. tools/site.mjs mixes `--tint` the same way.
+pub const WASH: f32 = 0.16
+
+/// `a` with `t` of `b` mixed in, channel by channel.
+pub fn mixed(a: u32, b: u32, t: f32) -> u32 {
+    let out: u32 = 0
+    for shift in [16u32, 8u32, 0u32] {
+        let x = ((a >> shift) & 255u32).to_f32()
+        let y = ((b >> shift) & 255u32).to_f32()
+        out = out | (std.f32.round(x + (y - x) * t).to_u32() << shift)
+    }
+    out
+}
+
 /// How much two colors stand apart, from 1 to 21, as WCAG measures it: 4.5 is enough for text.
 pub fn contrast(a: u32, b: u32) -> f32 {
     let (x, y) = (luminance(a), luminance(b))
@@ -311,7 +372,7 @@ priv fn corners(top: bool, bottom: bool, r: f32) -> ui.CornerRadii {
 
 /// The chips' colors: the app's own, then others to tell them apart.
 priv fn chip_tones(pop: bool, accent: u32) -> Vec<u32> {
-    let others: Vec<u32> = if pop { [APRICOT, ROSE, SKY, MINT, LIME, ORCHID] } else { [TINT] }
+    let others: Vec<u32> = if pop { [APRICOT, ROSE, SKY, MINT, LIME, ORCHID] } else { [mixed(PAPER, accent, WASH)] }
     let out: Vec<u32> = [accent]
     for rgb in others { out.push(rgb) }
     out
