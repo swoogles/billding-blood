@@ -125,9 +125,19 @@ page measures it from the kept song file when it has one.
   the formation on screen.
 - [ ] V7 Music screen: cue ticks and the current formation on the player bar. (Editor now
   always shows the whole-song position.)
-- [ ] V8 Paths: each selected dancer's walk into the shown formation (and optional ghosts of
-  the previous one); close-pass/overlap warnings, dismissible.
-- [ ] V9 Name dancers and change the roster safely (Scala `PUT names`), within limits.
+- [x] V8 Paths toggle (remembered): ghost of the previous formation and an arrow for each walk
+  in, selected only when some are selected. `dance/paths.blood` finds pairs closer than 0.6
+  on the walk (closed form) or standing; warning line names the closest, marks it on the
+  stage, Select them, hide per formation. Scala has neither paths nor checks.
+- [ ] V9 Name dancers (Scala `PUT /api/stage/:piece/names`, ≤24 chars, blank removes; 700ms
+  debounce there). One input per dancer.
+- [ ] V12 Spread into grid (Scala `Blocking.grid`: number order, ~√(n·w/d) columns, half
+  squares when gap ≥ 1), selected only when some are selected, from the formation menu.
+- [ ] V13 Start a piece from scratch (groups + counts, ≤60, rows 1.5 apart) or from the upload
+  (`Blocking.from`, sample each cue at +0.01), and "Start this piece over…" keeping names.
+- [ ] V14 "Which one are you?" on the stage and video (Scala `dance.stage.me.<piece>`), dot
+  grows and tags; Blood film already follows a tapped dancer — share the same memory.
+- [ ] V15 Video "Resume at m:ss" label; printable stage sheet (Scala `/stage-sheet.pdf`).
 - [x] V10 Unmatched video says so in its row ("Not lined up with the song"); leaders also see `note`.
 - [x] V11 Scrub: the editor's song bar (formation ticks, cue lines, shaded walks, playhead); drag to
   see any moment, release opens the nearest formation.

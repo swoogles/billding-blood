@@ -68,14 +68,14 @@ async function recover(panel) {
 async function stageChange({ body }) {
   const panel = active()
   if (!panel) return
-  const { document, change, index, spans } = JSON.parse(body)
+  const { document, change, index, spans, passes } = JSON.parse(body)
   try {
     const row = await local.save(panel.path, {
       owner: change.owner, version: panel.version, document,
       request: { path: panel.path + '/positions', body: JSON.stringify(change) }
     })
     panel.version = row.version
-    panel.committed(index, document.sheet, document.history, change.movement, spans)
+    panel.committed(index, document.sheet, document.history, change.movement, spans, passes)
   } catch {
     panel.failed('Not saved. Reopen to check your draft and device storage.')
   }

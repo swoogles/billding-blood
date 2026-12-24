@@ -1,0 +1,64 @@
+/// Who comes close to whom on the way into a formation, so a leader can check a crossing before rehearsal. Everyone
+/// walks in a straight line at an even pace, as the stage plays it, and someone standing still is in the way too.
+namespace dance
+
+/// Centre to centre, in stage units. A dancer is drawn a little under one unit across, so closer than this they'd brush.
+pub const CLOSE: f64 = 0.6
+
+/// Two dancers at their closest on the walk in: `part` of the way along it, `gap` apart, around (`x`, `y`). A `part`
+/// of 1 is where they end up, standing too close in the formation itself.
+@derive(std.Json)
+pub struct Pass {
+    pub a: str,
+    pub b: str,
+    pub part: f64,
+    pub gap: f64,
+    pub x: f64,
+    pub y: f64,
+}
+
+/// At most this many are said for one formation, closest first.
+pub const MOST_PASSES: u64 = 12
+
+/// The pairs who come within [[CLOSE]] walking from `from` to `to`, closest first. Two already that close as they
+/// set off were said for the formation before, unless they come closer still.
+pub fn close_passes(from: Formation, to: Formation) -> Vec<Pass> {
+    let ids: Vec<str> = []
+    for id in to.dancers.keys_view() { if spot_in(from.dancers, id).is_some() && spot_in(to.dancers, id).is_some() { ids.push(id.clone()) } }
+    let out: Vec<Pass> = []
+    for i in 0..ids.len() {
+        for j in (i + 1)..ids.len() {
+            let .Some(a0) = spot_in(from.dancers, ids[i]) else { continue }
+            let .Some(a1) = spot_in(to.dancers, ids[i]) else { continue }
+            let .Some(b0) = spot_in(from.dancers, ids[j]) else { continue }
+            let .Some(b1) = spot_in(to.dancers, ids[j]) else { continue }
+            // Their difference moves in a straight line too, so the closest moment has a formula.
+            let px = a0.x - b0.x
+            let py = a0.y - b0.y
+            let vx = (a1.x - b1.x) - px
+            let vy = (a1.y - b1.y) - py
+            let vv = vx * vx + vy * vy
+            let part = if vv < 0.000001 { 1.0 } else { std.num.clamp(-(px * vx + py * vy) / vv, 0.0, 1.0) }
+            let gap = std.f64.sqrt((px + vx * part) * (px + vx * part) + (py + vy * part) * (py + vy * part))
+            if gap >= CLOSE || part < 0.001 { continue }
+            let x = (a0.x + (a1.x - a0.x) * part + b0.x + (b1.x - b0.x) * part) / 2.0
+            let y = (a0.y + (a1.y - a0.y) * part + b0.y + (b1.y - b0.y) * part) / 2.0
+            out.push(Pass { a: ids[i].clone(), b: ids[j].clone(), part, gap, x, y })
+        }
+    }
+    out.sort_by() { p, q => if p.gap < q.gap { .Less } else if p.gap > q.gap { .Greater } else { .Equal } }
+    if out.len() > MOST_PASSES { out.slice(0, MOST_PASSES) } else { out }
+}
+
+/// For each formation, the close passes on the walk into it. The first has no walk, only how they stand.
+pub fn passes_of(forms: Vec<Formation>) -> Vec<Vec<Pass>> {
+    let out: Vec<Vec<Pass>> = []
+    for i in 0..forms.len() { out.push(close_passes(forms[if i == 0 { 0 } else { i - 1 }], forms[i])) }
+    out
+}
+
+priv fn spot_in(spots: Map<str, Vec<f64>>, id: str) -> Option<Spot> {
+    let .Some(v) = spots.get_view(id) else { return .None }
+    if v.len() != 2 { return .None }
+    .Some(Spot { x: v[0], y: v[1] })
+}

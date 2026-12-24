@@ -21,6 +21,7 @@ priv struct StageView {
     pub spans: Vec<dance.Span>,
     /// The song's length when the page has it, else 0.
     pub length: f64,
+    pub passes: Vec<Vec<dance.Pass>>,
 }
 
 @derive(std.Json)
@@ -125,7 +126,7 @@ fn Model.stage_answer(mut m: Model, a: kit.Answer) {
     let view = StageView { title: dance.piece_name(sheet.piece), offline: a.status == 203, stage: plan.stage, people: plan.roster(), chapters, times,
         path: "/api/dance/stage/${sheet.piece}", editing, undo: !h.past.is_empty(), redo: !h.future.is_empty(),
         version: opened.version, pending: opened.pending, conflict: opened.conflict, backups: opened.backups,
-        index: plan.index_at(m.dance.stage_at), spans: plan.spans(), length: m.song_length(sheet.piece), forms: plan.formations.clone() }
+        index: plan.index_at(m.dance.stage_at), spans: plan.spans(), length: m.song_length(sheet.piece), passes: dance.passes_of(plan.formations), forms: plan.formations.clone() }
     m.page.ask(kit.Request { op: "stage", body: std.json.encode(view) })
     m.dance.stage_people = view.people
     m.dance.stage_piece = sheet.piece.clone()
@@ -284,6 +285,7 @@ priv struct StageCommit {
     pub change: dance.PositionChange,
     pub index: u64,
     pub spans: Vec<dance.Span>,
+    pub passes: Vec<Vec<dance.Pass>>,
 }
 
 priv fn Model.change_positions(mut m: Model, p: Pick) {
@@ -337,7 +339,7 @@ priv fn Model.change_positions(mut m: Model, p: Pick) {
             m.dance.stage_forms[index] = plan.formations[index].clone()
             work.sheet.blocking = .Some(b)
             work.sheet.plan = .Some(plan)
-            m.page.ask(kit.Request { op: "stageChange", body: std.json.encode(StageCommit { document: work.clone(), change, index, spans: dance.spans_of(m.dance.stage_forms) }) })
+            m.page.ask(kit.Request { op: "stageChange", body: std.json.encode(StageCommit { document: work.clone(), change, index, spans: dance.spans_of(m.dance.stage_forms), passes: dance.passes_of(m.dance.stage_forms) }) })
             m.dance.working = .Some(work)
             return
         }
@@ -416,7 +418,7 @@ priv fn Model.change_section(mut m: Model, p: Pick, previous: Option<dance.Movem
         work.sheet.plan = .Some(plan)
         work.sheet.blocking = .Some(b)
         work.sheet.chapters = chapters
-        m.page.ask(kit.Request { op: "stageChange", body: std.json.encode(StageCommit { document: work.clone(), change, index, spans: dance.spans_of(m.dance.stage_forms) }) })
+        m.page.ask(kit.Request { op: "stageChange", body: std.json.encode(StageCommit { document: work.clone(), change, index, spans: dance.spans_of(m.dance.stage_forms), passes: dance.passes_of(m.dance.stage_forms) }) })
         m.dance.working = .Some(work)
         return true
     }

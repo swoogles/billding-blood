@@ -85,3 +85,6 @@
 #formations .timeline i.cue { top:0; bottom:0; background:var(--ink); opacity:.55 }
 #formations .timeline .now { position:absolute; z-index:1; top:-4px; bottom:-4px; width:6px; margin-left:-3px; border-radius:3px; background:var(--purple); box-shadow:0 0 0 2px var(--card) }
 #formations .timeline:focus-visible { outline:2px solid var(--purple); outline-offset:2px }
+#formations .close-passes:not([hidden]) { display:flex; align-items:center; gap:6px; margin:0 0 4px; font-size:14px; color:var(--ink) }
+#formations .close-passes span { flex:1; min-width:0 }
+#formations .close-passes button { flex:none; padding:0 8px; font-size:14px }

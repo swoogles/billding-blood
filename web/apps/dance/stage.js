@@ -55,7 +55,7 @@ export function closeStage() { document.querySelector('#formations')?.close() }
 export function stage({ body }, recover) {
   const model = JSON.parse(body)
   const { title, people, times } = model
-  let { forms, chapters, spans } = model
+  let { forms, chapters, spans, passes } = model
   let index = model.index
   const panel = document.createElement('dialog')
   panel.id = 'formations'
@@ -82,16 +82,17 @@ export function stage({ body }, recover) {
       <button aria-label="Next formation">›</button>
     </nav>
     <div class="timeline" role="slider" tabindex="0" aria-label="Where in the song"><span class="now"></span></div>
+    <p class="close-passes" role="status" hidden><span></span><button type="button">Select them</button><button type="button" aria-label="Hide this warning">✕</button></p>
     <section>
       <div class="pad" role="application" aria-label="Trackpad" tabindex="0" hidden>Slide to move · Tap an edge to nudge<br>Two fingers to turn or pinch</div>
-      <div class="preferences"><label><input type="checkbox"> Show names</label><button hidden>Pad settings</button></div>
+      <div class="preferences"><label><input type="checkbox"> Show names</label><label><input type="checkbox" name="paths"> Paths</label><button hidden>Pad settings</button></div>
       <ul></ul>
     </section>`
   const find = s => panel.querySelector(s)
   find('header strong').textContent = title + (model.offline ? ' · Offline copy' : '')
   find('header button').onclick = () => panel.close()
   const [prev, playButton, next] = panel.querySelectorAll('nav button')
-  const names = find('input')
+  const names = find('input'), pathsBox = find('input[name=paths]')
   let saving = false, locked = !model.editing, playing = null, playFrame = 0
   const moves = find('.moves'), close = find('header button')
   const copy = document.createElement('button')
@@ -148,6 +149,11 @@ export function stage({ body }, recover) {
   }
   names.parentElement.lastChild.textContent = people.some(p => p.name) ? ' Show names' : ' Show group labels'
   const map = floor(find('main'), model.stage)
+  // Under the dots: where each came from, the way they walk, and where two come close on the way.
+  const arrow = svg(svg(map, 'defs', {}), 'marker', { id: 'walk-end', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 4, markerHeight: 4, orient: 'auto' })
+  svg(arrow, 'path', { d: 'M0 0L10 5L0 10z', fill: 'var(--purple)' })
+  const trails = svg(map, 'g', { 'pointer-events': 'none', class: 'trails' })
+  const warned = svg(map, 'g', { 'pointer-events': 'none', class: 'warned' })
   const dots = people.map(p => {
     const dot = svg(map, 'g', { 'data-dancer': p.id })
     svg(dot, 'circle', { r: .43, fill: `var(--group${p.color})`, stroke: 'var(--ink)', 'stroke-width': .04 })
@@ -207,6 +213,7 @@ export function stage({ body }, recover) {
     })
     updateTag()
     enable()
+    panel.redrawTrails?.()
   }
   map.onclick = e => {
     if (!showing || dragging) return
@@ -409,6 +416,7 @@ export function stage({ body }, recover) {
     playButton.setAttribute('aria-label', 'Stop playing')
     pad.hidden = true
     enable()
+    drawTrails()
     cancelAnimationFrame(playFrame)
     playFrame = requestAnimationFrame(playTick)
   }
@@ -488,6 +496,50 @@ export function stage({ body }, recover) {
     showFormation(walking > .5 ? i + 1 : i)
   }
   timeline.onpointercancel = () => { if (scrubbing) { scrubbing = false; show(chapter, part) } }
+  try { pathsBox.checked = localStorage.getItem('dance.paths') === '1' } catch {}
+  pathsBox.onchange = () => {
+    try { localStorage.setItem('dance.paths', pathsBox.checked ? '1' : '0') } catch {}
+    drawTrails()
+  }
+  const hidden = new Set()
+  const warning = find('.close-passes'), [selectClose, hideClose] = warning.querySelectorAll('button')
+  const nameFor = id => { const p = people.find(p => p.id === id); return p ? `${p.name || p.label} (#${id})` : `#${id}` }
+  // The walk into the formation on screen, for everyone or only those selected, and the close passes on it.
+  function drawTrails() {
+    trails.replaceChildren()
+    warned.replaceChildren()
+    const here = playing || !showing ? [] : passes?.[index] ?? []
+    const shown = here.length && !hidden.has(index)
+    warning.hidden = !shown
+    if (shown) {
+      const first = here[0]
+      warning.firstChild.textContent = `⚠ ${nameFor(first.a)} and ${nameFor(first.b)} ${first.part >= .999 ? 'stand' : 'pass'} ${first.gap.toFixed(1)} apart` +
+        (here.length > 1 ? `, and ${here.length - 1} more close` : '')
+      for (const p of here) svg(warned, 'circle', { cx: p.x, cy: p.y, r: .62, fill: 'none', stroke: 'var(--red, #c62828)', 'stroke-width': .09, 'stroke-dasharray': '.18 .1' })
+    }
+    if (!pathsBox.checked || playing || !showing || index === 0) return
+    const before = forms[index - 1].dancers
+    for (const p of people) {
+      if (selected.size && !selected.has(p.id)) continue
+      const a = before[p.id], b = showing.dancers[p.id]
+      if (!a || !b) continue
+      svg(trails, 'circle', { cx: a[0], cy: a[1], r: .36, fill: `var(--group${p.color})`, opacity: .35 })
+      const far = Math.hypot(b[0] - a[0], b[1] - a[1])
+      if (far < 1) continue
+      // Stopping at the dot's edge, so the arrow shows.
+      const end = (far - .5) / far
+      svg(trails, 'line', { x1: a[0], y1: a[1], x2: a[0] + (b[0] - a[0]) * end, y2: a[1] + (b[1] - a[1]) * end,
+        stroke: 'var(--purple)', 'stroke-width': .07, 'marker-end': 'url(#walk-end)', opacity: .8 })
+    }
+  }
+  selectClose.onclick = () => {
+    const here = passes?.[index] ?? []
+    const ids = [...new Set(here.flatMap(p => [p.a, p.b]))]
+    pick('clear')
+    for (const id of ids) pick('one', { value: id })
+  }
+  hideClose.onclick = () => { hidden.add(index); drawTrails() }
+  panel.redrawTrails = drawTrails
   function nameOf(k) {
     const c = chapters.find(c => k >= c.first && k < c.first + c.starts.length)
     return !c ? '' : c.starts.length > 1 ? `${c.name} ${String.fromCharCode(65 + k - c.first)}` : c.name
@@ -535,7 +587,7 @@ export function stage({ body }, recover) {
     pad.hidden = !model.editing || !showing || !!playing
     updateTag()
     enable()
-    if (!starts.length) { map.setAttribute('aria-label', `${name}: empty stage`); return }
+    if (!starts.length) { map.setAttribute('aria-label', `${name}: empty stage`); drawTrails(); return }
     const form = forms[index]
     map.setAttribute('aria-label', `${form.name}. Audience below. ` + people.map(p =>
       `${p.label} (#${p.id}) ${p.name}: ${form.dancers[p.id]?.join(', ')}`).join('; '))
@@ -543,8 +595,10 @@ export function stage({ body }, recover) {
       const [x, y] = form.dancers[p.id]
       dots[n].setAttribute('transform', `translate(${x} ${y})`)
     })
+    drawTrails()
   }
-  panel.committed = (i, sheet, history, movement, timing) => {
+  panel.committed = (i, sheet, history, movement, timing, close) => {
+    if (close) passes = close
     if (timing) { spans = timing; drawTimeline() }
     model.undo = !!history.past.length
     model.redo = !!history.future.length

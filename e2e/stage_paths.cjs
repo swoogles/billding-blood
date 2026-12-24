@@ -1,0 +1,45 @@
+// Paths and close passes: the walk into a formation drawn from where each dancer was, and a warning when two come
+// close on the way, which picks them out or can be put away.
+const { run, sql, tap, until, tree, shot, check } = require('./harness.cjs')
+
+const stage = { half_width: 7, half_depth: 5, wing: 2 }
+const blocking = { stage, teams: { A: [1, 2], B: [3] }, sections: {
+  first: { spots: { 1: [-2, 0], 2: [2, .2], 3: [0, -4] }, subs: [{ at: 4, spots: { 1: [2, 0], 2: [-2, .2], 3: [0, -4] } }] },
+} }
+const sheet = { bpm: 120, firstBeat: 0, leadIn: 8, cues: [{ id: 'first', at: 0, name: 'Start' }] }
+
+run(async person => {
+  const seed = (table, data) => sql(`INSERT INTO dance.${table}(piece,body,updated_by) VALUES ('uprising','${JSON.stringify(data)}','paths-fixture')`)
+  seed('stage_blocking', blocking)
+  seed('cue_sheets', sheet)
+  const dancer = await person('dance', 'paths@example.com')
+  await dancer.reload()
+  await until('the piece', async () => (await tree(dancer)).includes('Uprising'))
+  await tap(dancer, 'Uprising')
+  await until('its formations', async () => (await tree(dancer)).includes('View formations'))
+  await tap(dancer, 'View formations')
+  const dialog = dancer.locator('#formations[open]')
+  await dialog.waitFor()
+  const warning = dialog.locator('.close-passes')
+  check('nothing close where they start', await warning.isHidden())
+  await dialog.getByRole('button', { name: 'Next formation' }).click()
+  await until('the crossing is said', async () => /A1 \(#1\) and A2 \(#2\) pass 0\.2 apart/.test(await warning.innerText()))
+  check('and marked where it happens', await dialog.locator('.warned circle').count() === 1)
+
+  await dialog.getByText('Paths').click()
+  check('a path for each who walks', await dialog.locator('.trails line').count() === 2)
+  check('and where each was', await dialog.locator('.trails circle').count() === 3)
+  await shot(dancer, 'stage-paths')
+  await warning.getByRole('button', { name: 'Select them' }).click()
+  await dialog.getByText('2 selected').waitFor()
+  check('only the selected walks', await dialog.locator('.trails line').count() === 2 && await dialog.locator('.trails circle').count() === 2)
+  await warning.getByRole('button', { name: 'Hide this warning' }).click()
+  await until('put away', () => warning.isHidden())
+  await dialog.getByRole('button', { name: 'Previous formation' }).click()
+  check('no path into the first', await dialog.locator('.trails line').count() === 0)
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  await tap(dancer, 'View formations')
+  await dialog.waitFor()
+  check('paths stay on', await dialog.getByLabel('Paths').isChecked())
+})
