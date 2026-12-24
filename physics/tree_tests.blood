@@ -1,5 +1,22 @@
 namespace physics
 
+test "GPU leaves link to original slots and their parent spans both" {
+    let bodies: Vec<f64> = [
+        0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0, 1.0,
+        -0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0,
+    ]
+    let nodes: Vec<f32> = []
+    for _ in 0..24 { nodes.push(0.0) }
+    let targets: Vec<f32> = [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
+    let boxes: Vec<f64> = []
+    assert pack_tree(bodies, mut boxes, mut nodes, mut targets) == 3
+    assert nodes[0] == 0.25 && nodes[3] == 4.0
+    assert nodes[5] == 3.0 && nodes[6] == 0.0 && nodes[7] == 2.0
+    assert targets[3] == 1.0 && targets[7] == 0.0
+    assert nodes[14] == 0.0 && nodes[15] == 1.0
+    assert nodes[22] == 1.0 && nodes[23] == 2.0
+}
+
 test "a distant cluster can be one mass, but never the cluster we are inside" {
     let points = [Point { x: -1.0 }, Point { x: 1.0 }]
     let cells: Vec<Cell> = []

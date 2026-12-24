@@ -1,0 +1,46 @@
+namespace physics
+
+// One target per leaf, in traversal order. A cell owns a contiguous interval
+// of targets. The shader can reject self-interaction with two integer compares.
+@export("pack_tree")
+pub fn pack_tree(bodies: [f64], mut boxes: [f64], mut nodes: [f32], mut targets: [f32]) -> u32 {
+    let n = bodies.len() / 8
+    let points = Vec.with_capacity<Point>(n)
+    let tree = Vec.with_capacity<Cell>(2*n)
+    build_tree(bodies, mut points, mut tree, mut boxes)
+    if nodes.len() < tree.len()*8 || targets.len() < n*4 { return 0 }
+    let first: u64 = 0
+    let j: u64 = 0
+    for cell in tree {
+        nodes[j] = cell.mean.x.to_f32()
+        nodes[j+1] = cell.mean.y.to_f32()
+        nodes[j+2] = cell.mean.z.to_f32()
+        nodes[j+3] = cell.mean.mass.to_f32()
+        nodes[j+4] = (4.0*cell.half*cell.half).to_f32()
+        nodes[j+5] = cell.end.to_f32()
+        nodes[j+6] = first.to_f32()
+        nodes[j+7] = (first+cell.count).to_f32()
+        if cell.count == 1 {
+            targets[first*4] = nodes[j]
+            targets[first*4+1] = nodes[j+1]
+            targets[first*4+2] = nodes[j+2]
+            targets[first*4+3] = cell.mean.slot.to_f32()
+            first += 1
+        }
+        j += 8
+    }
+    tree.len().to_u32()
+}
+
+// Keep positions, velocities and the integrator in double precision.
+@export("integrate")
+pub fn integrate(mut bodies: [f64], accelerations: [f32], dt: f64, gravity: f64) {
+    for i in 0..bodies.len()/8 {
+        let a = Point {
+            x: accelerations[i*4].to_f64()
+            y: accelerations[i*4+1].to_f64()
+            z: accelerations[i*4+2].to_f64()
+        }
+        step_body(mut bodies, i*8, a, dt, gravity)
+    }
+}

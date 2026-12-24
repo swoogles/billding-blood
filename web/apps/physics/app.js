@@ -22,7 +22,7 @@ let pending = false, reset = true, singles = 0, latest, spare, dirty = true
 let last = 0, credit = 0
 let refresh = false, elapsed = 0, ticks = 0, compute = 0, measuredAt = 0
 let tracked = -1, trackedId = 0, tap, pick, displayed, prior, current
-let aligned, previousSlot = new Uint32Array(26001)
+let aligned, previousSlot = new Uint32Array(101001)
 let aiming = false, drag, launches = [], origin = [0,0,0]
 function arm(value) {
   aiming = value
@@ -327,7 +327,7 @@ function draw(snapshot, alpha) {
     }
     ctx.stroke()
   }
-  const diameter = snapshot.unit >= .5 ? 52 : Math.max(4, Math.min(14, 630*Math.sqrt(snapshot.unit)))
+  const diameter = snapshot.unit >= .5 ? 52 : Math.max(2.5, Math.min(14, 630*Math.sqrt(snapshot.unit)))
   if (renderStars) return renderStars(snapshot, [a,b,c,s], scale, zoom, diameter*d, alpha, center, remapped ? prior : null)
   ctx.globalCompositeOperation = 'lighter'
   for (let i = 0; i < count; i++) {
@@ -344,7 +344,7 @@ worker.onmessage = ({ data }) => {
   pending = false
   const now = performance.now()
   blendTime = running && data.steps && latest?.count >= data.count && latest.tick < data.tick
-    ? Math.min(150, now - arrived) : 0
+    ? Math.min(450, now - arrived) : 0
   arrived = now
   spare = latest?.frame.buffer
   latest = data
@@ -357,6 +357,9 @@ worker.onmessage = ({ data }) => {
   }
   $('follow').disabled = !data.count
   $('launch').disabled = data.full
+  $('solver').querySelector('[value=gpu]').disabled = data.unavailable
+  if (data.unavailable && $('solver').value === 'gpu') $('solver').value = 'cpu'
+  $('solver').disabled = $('merge').checked
   $('launch').textContent = data.full ? 'At capacity' : '+ Launch'
   dirty = true
   if (data.steps) {
@@ -377,7 +380,7 @@ function dispatch() {
     if (steps && singles) singles--
     else credit -= steps
     worker.postMessage({ scene, count, reset, steps, gravity: Number($('gravity').value),
-      followed: trackedId, merging: $('merge').checked, launch: launches.shift(), edit,
+      followed: trackedId, merging: $('merge').checked, solver:$('solver').value, launch: launches.shift(), edit,
       theta: Number($('theta').value), showTree: $('tree').checked, buffer: spare }, spare ? [spare] : [])
     pending = true
     edit = null
@@ -389,7 +392,7 @@ function animate(now) {
   if (!measuredAt) measuredAt = now
   if (now - measuredAt >= 1000) {
     const seconds = (now-measuredAt)/1000
-    $('rate').textContent = ticks ? `${Math.round(frames/seconds)} fps · ${(ticks/seconds).toFixed(1)} steps/s · ${(compute/ticks).toFixed(1)} ms/step` : 'Paused'
+    $('rate').textContent = ticks ? `${latest.backend} · ${Math.round(frames/seconds)} fps · ${(ticks/seconds).toFixed(1)} steps/s · ${(compute/ticks).toFixed(1)} ms/step` : running ? 'Computing…' : 'Paused'
     frames = ticks = compute = 0
     measuredAt = now
   }

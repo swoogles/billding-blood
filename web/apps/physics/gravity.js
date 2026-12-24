@@ -1,0 +1,91 @@
+// Loaded only by the simulation worker. Blood builds the same preorder tree
+// for either solver. Each GPU invocation walks it for one target.
+const gravityShader = `
+struct Cell { mean: vec4f, links: vec4f }
+struct Settings { count: u32, cells: u32, theta2: f32 }
+@group(0) @binding(0) var<storage, read> tree: array<Cell>;
+@group(0) @binding(1) var<storage, read> bodies: array<vec4f>;
+@group(0) @binding(2) var<storage, read_write> result: array<vec4f>;
+@group(0) @binding(3) var<uniform> settings: Settings;
+
+@compute @workgroup_size(64)
+fn gravity(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= settings.count) { return; }
+  let p = bodies[id.x];
+  var a = vec3f(0.);
+  var i = 0u;
+  while (i < settings.cells) {
+    let cell = tree[i];
+    let d = cell.mean.xyz - p.xyz;
+    let r2 = dot(d,d);
+    let first = u32(cell.links.z);
+    let end = u32(cell.links.w);
+    let inside = id.x >= first && id.x < end;
+    if (end == first + 1u || (!inside && cell.links.x < settings.theta2*r2)) {
+      let inv = inverseSqrt(r2 + 0.0004);
+      a += d * (cell.mean.w * inv * inv * inv);
+      i = u32(cell.links.y);
+    } else {
+      i++;
+    }
+  }
+  result[u32(p.w)] = vec4f(a,1.);
+}`
+
+async function createGravity(e, capacity) {
+  const adapter = await navigator.gpu.requestAdapter()
+  if (!adapter) throw Error('No WebGPU adapter')
+  const device = await adapter.requestDevice()
+  let failed
+  device.lost.then(info => { failed = Error(info.message || 'GPU disconnected') })
+  device.onuncapturederror = event => { failed = event.error }
+  const pipeline = await device.createComputePipelineAsync({
+    layout: 'auto', compute: { module: device.createShaderModule({ code: gravityShader }), entryPoint:'gravity' },
+  })
+  const usage = GPUBufferUsage
+  const make = (size, flags) => device.createBuffer({ size, usage:flags })
+  const maxCells = capacity * 3
+  const nodes = make(maxCells*32, usage.STORAGE | usage.COPY_DST)
+  const input = make(capacity*16, usage.STORAGE | usage.COPY_DST)
+  const output = make(capacity*16, usage.STORAGE | usage.COPY_SRC)
+  const staging = make(capacity*16, usage.MAP_READ | usage.COPY_DST)
+  const params = make(16, usage.UNIFORM | usage.COPY_DST)
+  const group = device.createBindGroup({
+    layout:pipeline.getBindGroupLayout(0),
+    entries:[nodes,input,output,params].map((buffer,binding) => ({binding,resource:{buffer}}))
+  })
+  const packed = e.blood_alloc(maxCells*32,16), targets = e.blood_alloc(capacity*16,16)
+  if (!packed || !targets) throw Error('Cannot allocate GPU staging memory')
+  const settings = new Uint32Array(4)
+  return async (p, count, q, boxLength, theta, gravity) => {
+    if (failed) throw failed
+    const cells = e.pack_tree(p,count*8,q,boxLength,packed,maxCells*8,targets,count*4)
+    if (!cells) return 0 // Unusually deep tree: solve this tick on the CPU.
+    const bytes = count*16
+    settings[0] = count
+    settings[1] = cells
+    new Float32Array(settings.buffer)[2] = theta*theta
+    device.queue.writeBuffer(params,0,settings)
+    device.queue.writeBuffer(nodes,0,e.memory.buffer,packed,cells*32)
+    device.queue.writeBuffer(input,0,e.memory.buffer,targets,bytes)
+    const encoder = device.createCommandEncoder()
+    const pass = encoder.beginComputePass()
+    pass.setPipeline(pipeline)
+    pass.setBindGroup(0,group)
+    pass.dispatchWorkgroups(Math.ceil(count/64))
+    pass.end()
+    encoder.copyBufferToBuffer(output,0,staging,0,bytes)
+    device.queue.submit([encoder.finish()])
+    await staging.mapAsync(GPUMapMode.READ,0,bytes)
+    try {
+      if (failed) throw failed
+      const a = new Float32Array(staging.getMappedRange(0,bytes))
+      for (let i=0; i<a.length; i+=4) {
+        if (a[i+3] !== 1 || !Number.isFinite(a[i]+a[i+1]+a[i+2])) throw Error('Invalid acceleration')
+      }
+      new Float32Array(e.memory.buffer,targets,count*4).set(a)
+    } finally { staging.unmap() }
+    e.integrate(p,count*8,targets,count*4,.004,gravity)
+    return cells
+  }
+}

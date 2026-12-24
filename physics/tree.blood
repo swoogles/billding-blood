@@ -30,12 +30,35 @@ fn offset(i: u64, bit: u64, h: f64) -> f64 {
     if (i / bit) % 2 == 0 { -h } else { h }
 }
 
-// Preorder layout: end points just past all descendants.
 fn grow(mut cells: Vec<Cell>, points: [Point], center: Point, half: f64, depth: u64) {
+    if points.is_empty() { return }
+    let first = Vec.with_capacity<Point>(points.len())
+    let second = Vec.with_capacity<Point>(points.len())
+    for point in points {
+        first.push(point)
+        second.push(point)
+    }
+    let ends: Vec<u64> = []
+    for _ in 0..192 { ends.push(0) }
+    partition(mut cells, mut first, mut second, mut ends, center, half, depth)
+}
+
+// A level reads one buffer and writes the other. Siblings have disjoint
+// ranges, so all descendants share these two allocations.
+fn partition(mut cells: Vec<Cell>, mut points: [Point], mut scratch: [Point], mut ends: [u64], center: Point, half: f64, depth: u64) {
     let here = cells.len()
-    let mean = Point { mass: 0.0 }
     let n = points.len()
+    if n == 1 {
+        cells.push(Cell { center, half, mean: points[0], count: 1, end: here + 1 })
+        return
+    }
+    let base = depth * 8
+    if depth < 24 {
+        for i in 0..8 { ends[base+i] = 0 }
+    }
+    let mean = Point { mass: 0.0 }
     for p in points {
+        if depth < 24 { ends[base+octant(p, center)] += 1 }
         mean.x += p.x * p.mass
         mean.y += p.y * p.mass
         mean.z += p.z * p.mass
@@ -44,20 +67,29 @@ fn grow(mut cells: Vec<Cell>, points: [Point], center: Point, half: f64, depth: 
     mean.x /= mean.mass
     mean.y /= mean.mass
     mean.z /= mean.mass
-    if n == 1 { mean = points[0] }
     cells.push(Cell { center, half, mean, count: n, end: here + 1 })
-    if n == 1 { return }
     if depth == 24 {
         for p in points { cells.push(Cell { center: p, half: 0.0, mean: p, count: 1, end: cells.len() + 1 }) }
     } else {
-        let children: Vec<Vec<Point>> = []
-        for _ in 0..8 { children.push([]) }
-        for p in points { children[octant(p, center)].push(p) }
-        let h = half / 2.0
+        let offset_in_level: u64 = 0
         for i in 0..8 {
-            if children[i].is_empty() { continue }
+            let size = ends[base+i]
+            ends[base+i] = offset_in_level
+            offset_in_level += size
+        }
+        for p in points {
+            let k = base+octant(p, center)
+            scratch[ends[k]] = p
+            ends[k] += 1
+        }
+        let h = half / 2.0
+        let start: u64 = 0
+        for i in 0..8 {
+            let stop = ends[base+i]
+            if stop == start { continue }
             let c = Point { x: center.x + offset(i, 1, h), y: center.y + offset(i, 2, h), z: center.z + offset(i, 4, h) }
-            grow(mut cells, children[i], c, h, depth + 1)
+            partition(mut cells, mut scratch[start..stop], mut points[start..stop], mut ends, c, h, depth + 1)
+            start = stop
         }
     }
     cells[here].end = cells.len()
@@ -106,20 +138,14 @@ fn force(tree: Vec<Cell>, p: Point, theta: f64) -> Point {
     a
 }
 
-// XYZ, velocity, mass, stable id. Velocities are staggered half a tick behind positions.
-// Return the cell count above the live body count in a packed pair of u32s.
-@export("advance")
-pub fn advance(mut bodies: [f64], mut boxes: [f64], dt: f64, gravity: f64, theta: f64, contact: f64, followed: f64) -> u64 {
+fn build_tree(bodies: [f64], mut points: Vec<Point>, mut tree: Vec<Cell>, mut boxes: [f64]) {
     let n = bodies.len() / 8
-    if n == 0 { return 0 }
-    let points = Vec.with_capacity<Point>(n)
     let half = 1.0
     for i in 0..n {
         let j = i * 8
         points.push(Point { x: bodies[j], y: bodies[j+1], z: bodies[j+2], mass: bodies[j+6], slot: i })
         for k in 0..3 { half = std.f64.max(half, std.f64.abs(bodies[j+k])) }
     }
-    let tree = Vec.with_capacity<Cell>(2*n)
     grow(mut tree, points, Point {}, half, 0)
     let i: u64 = 0
     for c in tree {
@@ -132,20 +158,34 @@ pub fn advance(mut bodies: [f64], mut boxes: [f64], dt: f64, gravity: f64, theta
         i += 1
     }
     if i < boxes.len() / 4 { boxes[i*4+3] = 0.0 }
+}
+
+// XYZ, velocity, mass, stable id. Velocities are staggered half a tick behind positions.
+// Return the cell count above the live body count in a packed pair of u32s.
+@export("advance")
+pub fn advance(mut bodies: [f64], mut boxes: [f64], dt: f64, gravity: f64, theta: f64, contact: f64, followed: f64) -> u64 {
+    let n = bodies.len() / 8
+    if n == 0 { return 0 }
+    let points = Vec.with_capacity<Point>(n)
+    let tree = Vec.with_capacity<Cell>(2*n)
+    build_tree(bodies, mut points, mut tree, mut boxes)
     let high = tree.len() * 4294967296
     if dt == 0.0 { return high + n }
-    let kick = gravity * dt
     // Neighbors walk similar paths. Solve in leaf order against the frozen
     // tree, but write back to the original slots so contact order stays fixed.
     for leaf in tree {
         if leaf.count != 1 { continue }
         let a = force(tree, leaf.mean, theta)
-        let j = leaf.mean.slot * 8
-        bodies[j+3] += kick * a.x
-        bodies[j+4] += kick * a.y
-        bodies[j+5] += kick * a.z
-        for k in 0..3 { bodies[j+k] += dt * bodies[j+k+3] }
+        step_body(mut bodies, leaf.mean.slot * 8, a, dt, gravity)
     }
     if contact > 0.0 { return high + merge_contacts(mut bodies, points, tree, contact, followed) }
     high + n
+}
+
+fn step_body(mut bodies: [f64], j: u64, a: Point, dt: f64, gravity: f64) {
+    let kick = gravity * dt
+    bodies[j+3] += kick * a.x
+    bodies[j+4] += kick * a.y
+    bodies[j+5] += kick * a.z
+    for k in 0..3 { bodies[j+k] += dt * bodies[j+k+3] }
 }

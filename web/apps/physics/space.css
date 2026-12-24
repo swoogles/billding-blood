@@ -10,6 +10,7 @@ main select, main button { font:inherit; color:inherit; border:1px solid #344964
 main #scene { font:bold clamp(18px,3vw,30px) system-ui; margin-left:-5px; padding:0; background:#0a1324; border:0 }
 #stats, main p { color:#a7bdd7; font:13px ui-monospace,monospace; margin:0 }
 #rate { font:12px ui-monospace,monospace; color:#8de6ff }
+@media(max-width:380px) { #rate { font-size:10px } main header { max-width:calc(100% - 24px) } }
 #follow { font-size:13px; padding:7px 12px; min-height:36px }
 .tools { display:flex; align-items:center; gap:5px; pointer-events:auto }
 main .tools :is(button,select) { font-size:13px; min-height:36px; padding:6px 8px }

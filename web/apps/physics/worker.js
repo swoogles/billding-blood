@@ -1,4 +1,4 @@
-const capacity = 26000
+const capacity = 101000
 const engine = WebAssembly.instantiateStreaming(fetch('/physics.wasm')).then(({ instance }) => {
   const e = instance.exports
   return { e, p: e.blood_alloc(capacity * 64, 16), q: e.blood_alloc(capacity * 32, 16) }
@@ -27,6 +27,8 @@ function seed(data, scene) {
 }
 
 let tick = 0, count = 0, serial = 0, merges = 0, unit = 1
+let gpu, unavailable = !navigator.gpu
+const profile = new Map()
 onmessage = async ({ data }) => {
   try {
     const { e, p, q } = await engine
@@ -57,12 +59,53 @@ onmessage = async ({ data }) => {
       new Float64Array(e.memory.buffer, p+count*64, 8).set([...launch.pose, unit*launch.mass, ++serial])
       count++
     }
-    let cells
+    let cells, backend = 'Blood'
     const start = performance.now()
     const boxLength = showTree ? 4 * Math.max(1,count) : 4
     const contact = merging ? Math.min(.035, .07*Math.cbrt(unit)) : 0
+    // Auto compares complete step times, including tree upload and readback.
+    // Merging still needs the CPU tree and stays entirely in Blood.
+    const key = `${scene}:${data.count}:${theta}:${!!showTree}`
+    if (!profile.has(key)) profile.set(key, { cpu:[], gpu:[] })
+    const times = profile.get(key)
+    const auto = data.solver === 'auto' && count >= 10000
+    const eligible = steps && !merging && !unavailable && count > 0 && (auto || data.solver === 'gpu')
+    if (eligible && !gpu) {
+      try {
+        importScripts('/gravity.js')
+        gpu = await createGravity(e,capacity)
+      } catch (error) {
+        unavailable = true
+        console.warn('Using Blood gravity:', error.message)
+      }
+    }
     for (let i = 0; i < Math.max(1, steps); i++) {
+      const begin = performance.now()
+      const sample = eligible && auto && times.gpu.length < 6
+      if (eligible && gpu && (!auto || (sample ? times.cpu.length >= 4 : times.faster))) {
+        let solved = 0
+        try { solved = await gpu(p,count,q,boxLength,theta,gravity) }
+        catch (error) {
+          unavailable = true
+          gpu = null
+          console.warn('Using Blood gravity:', error.message)
+        }
+        if (solved) {
+          if (sample) {
+            times.gpu.push(performance.now()-begin)
+            if (times.gpu.length === 6) {
+              const median = samples => samples.slice(1).sort((a,b)=>a-b)[Math.floor((samples.length-1)/2)]
+              times.faster = median(times.gpu) < median(times.cpu)
+            }
+          }
+          cells = solved
+          backend = 'WebGPU'
+          continue
+        }
+      }
       const result = e.advance(p, count*8, q, boxLength, steps ? .004 : 0, gravity, theta, contact, data.followed ?? 0)
+      if (sample && times.cpu.length < 4) times.cpu.push(performance.now()-begin)
+      backend = 'Blood'
       cells = Number(result >> 32n)
       const live = Number(result & 0xffffffffn)
       merges += count-live
@@ -75,6 +118,6 @@ onmessage = async ({ data }) => {
     const frame = new Float32Array(buffer?.byteLength >= length ? buffer : new ArrayBuffer(length))
     frame.set(new Float64Array(e.memory.buffer, p, n))
     frame.set(new Float64Array(e.memory.buffer, q, boxLength), n)
-    postMessage({ frame, cells, tick, count, boxLength, steps, ms, unit, merges, full: count >= capacity }, [frame.buffer])
+    postMessage({ frame, cells, tick, count, boxLength, steps, ms, unit, merges, backend, unavailable, full: count >= capacity }, [frame.buffer])
   } catch (error) { postMessage({ error: error.message }) }
 }
