@@ -37,7 +37,9 @@ run(async person => {
 
   await ready(p)
   await p.waitForLoadState('networkidle')
-  check('nothing on the console', p.log.length === 0, p.log)
+  // Leaving a page that fast can cut off its menu's request.
+  const odd = p.log.filter(l => !/"bar-apps".*(Failed to fetch|Load failed)/.test(l))
+  check('nothing on the console', odd.length === 0, odd)
 
   // The display's turn for fun is a saying, a recipe or one of these, by chance; with no sayings or recipes it's one of these.
   const family = await person('trmnl', 'admin@example.com')
