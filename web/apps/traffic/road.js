@@ -67,6 +67,18 @@ export function highway(total) {
     centers.push(crossings[i])
     ramps.push(...made)
   }
+  // Below about 10,000 cars the loop is round lobes with no straight arms, so no whole cloverleaf fits. Each crossing gets what does.
+  const used = []
+  if (!centers.length) for (const c of crossings) {
+    if (used.some(d => Math.hypot(c[0] - d[0], c[1] - d[1]) < 400)) continue
+    const made = cloverleaf(low, high, c, segment, ramps)
+    if (!made) continue
+    used.push(c)
+    // Looking at its ramps, which may be some way from where the roads cross.
+    const free = made.flatMap(r => r.free)
+    centers.push([0, 1].map(k => free.reduce((sum, p) => sum + p[k], 0) / free.length))
+    ramps.push(...made)
+  }
   // Nothing on the lower road may stick up through a bridge.
   const under = new Set(), cell = (x, y) => Math.floor(x / 40) * 100003 + Math.floor(y / 40)
   for (const [x, y] of crossings) for (const dx of [-40, 0, 40]) for (const dy of [-40, 0, 40]) under.add(cell(x + dx, y + dy))
@@ -170,29 +182,40 @@ function finished(a, b, from, to, line, segment) {
 }
 
 // Every way from each road to the other: right turns round the outside, and left turns by going three quarters of the way round to the right.
-function cloverleaf(low, high, center, segment) {
+// Given the ramps `taken` already, it makes whichever ways fit, tighter if they must, rather than all or none.
+function cloverleaf(low, high, center, segment, taken) {
+  const some = !!taken
   const all = [going(low, center, 1), going(low, center, -1), going(high, center, 1), going(high, center, -1)]
   const near = [low, high].map(r => r.at.filter(p => Math.abs(p[0] - center[0]) < 700 && Math.abs(p[1] - center[1]) < 700))
   const apart = (line, others, least) => line.every(p => others.every(q => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 > least * least))
-  const clear = r => near.every(road => apart(r.free, road, CLEAR - 1.5))
+  // Where the roads cross at a slant, a ramp running beside one may come up against the other, which it may only pass under at the bridge.
+  const off = (line, road) => apart(line.filter(p => Math.hypot(p[0] - center[0], p[1] - center[1]) > 60), road, CLEAR - 1.5)
+  const beside = r => off(r.at.slice(0, PEEL + PAD), near[r.to < LANES ? 0 : 1]) && off(r.at.slice(-CLOSE - PAD), near[r.from < LANES ? 0 : 1])
+  const clear = r => near.every(road => apart(r.free, road, CLEAR - 1.5)) && (!some || (beside(r) && taken.every(t => apart(r.at, t.at, 11))))
   const ramps = [], loops = []
+  // How fast each may be taken goes with the square root of how tight it is.
   for (const a of all) for (const b of all) {
     if (a.road === b.road || wrap(a.pose(0, 0).heading - b.pose(0, 0).heading) > 0) continue
-    const loop = joined(a, b, 75, -75, segment, 50, 0, 1)
-    if (!loop || !clear(loop)) return null
-    loops.push({ ...loop, fast: 13 })
+    let made = null
+    for (const [radius, start] of some ? [[50, 75], [42, 65], [35, 55]] : [[50, 75]]) {
+      const r = joined(a, b, start, -start, segment, radius, 0, 1)
+      if (r && clear(r)) { made = { ...r, fast: 13 * Math.sqrt(radius / 50) }; break }
+    }
+    if (made) loops.push(made)
+    else if (!some) return null
   }
   for (const a of all) for (const b of all) {
     if (a.road === b.road || wrap(a.pose(0, 0).heading - b.pose(0, 0).heading) < 0) continue
     let made = null
-    for (let straight = 60; straight < 330 && !made; straight += 15) {
-      const r = joined(a, b, -200 - straight * .3, 200 + straight * .3, segment, 75, straight, 2)
-      if (r && loops.every(l => apart(r.free, l.free, 11))) made = r
+    for (const radius of some ? [75, 60, 48] : [75]) for (let straight = 60; straight < 330 && !made; straight += 15) {
+      const r = joined(a, b, -200 - straight * .3, 200 + straight * .3, segment, radius, straight, 2)
+      if (r && (some ? [...loops, ...ramps] : loops).every(l => apart(r.free, l.free, 11)) && (!some || clear(r))) made = { ...r, fast: 21 * Math.sqrt(radius / 75) }
     }
-    if (!made || !clear(made)) return null
-    ramps.push({ ...made, fast: 21 })
+    if (made && clear(made)) ramps.push(made)
+    else if (!some) return null
   }
   const out = [...loops, ...ramps]
+  if (!out.length) return null
   // On solid ground, except where another road runs underneath.
   for (const r of out) r.depth = r.at.map(([x, y, z]) => near[0].some(q => z - q[2] > 4 && Math.hypot(q[0] - x, q[1] - y) < 27) ? 1.5 : Math.max(2, z - ground(x, y) + 1.5))
   return out

@@ -264,7 +264,7 @@ function tap(x, y) {
     return act(at, ok => hint(ok ? 'Lane closed. Watch them squeeze over' : 'No room there. Try a gap between cars'))
   }
   if (tool === 'flood') {
-    if (!road.centers.length) return hint('No ramps here. They need 10,000 cars or more')
+    if (!road.centers.length) return hint('No room for ramps here. Try lighter traffic or more cars')
     const at = laneAt(x, y, true)
     if (!at) return hint(TOOLS.flood[1])
     const ramp = at.lane - LANES * 2
@@ -326,7 +326,7 @@ function findJam() {
 let visited = -1
 function junction() {
   const all = road.centers
-  if (!all.length) return hint('No interchange here. It needs 10,000 cars or more')
+  if (!all.length) return hint('No room for an interchange here. Try lighter traffic or more cars')
   leave()
   const far = c => Math.hypot(c[0] - now.x, c[1] - now.y)
   const nearest = all.reduce((best, c, i) => far(c) < far(all[best]) ? i : best, 0)

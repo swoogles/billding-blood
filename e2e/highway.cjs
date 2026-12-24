@@ -81,6 +81,13 @@ run(async person => {
     await p.selectOption('#cars', String(n))
     await until(`${n} cars`, async () => new RegExp(`^${n.toLocaleString('en-US')} cars · [1-9]`).test(await flow()), 15000)
   }
+  // Too small for a whole cloverleaf, but the ramps that fit are there.
+  await p.selectOption('#cars', '3000')
+  await until('3,000 cars', async () => /^3,000 cars · [1-9]/.test(await flow()), 15000)
+  await p.click('#more')
+  await p.click('#junction')
+  check('a small highway has an interchange too', /nterchange/.test(await said()), await said())
+  await p.click('#more')
 
   for (const [width, height] of [[320, 568], [740, 360], [1280, 800], [400, 860]]) {
     await p.setViewportSize({ width, height })
