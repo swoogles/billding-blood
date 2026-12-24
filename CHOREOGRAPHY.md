@@ -219,6 +219,10 @@ page measures it from the kept song file when it has one.
   their device. Until the Scala app has run V16 on a database, the videos go without line-ups
   (`to_regclass` check) and a leader's save says "this device only".
 
+- [x] V26 The video's stage opens in 3D (Balcony) for everyone, so a shared link shows it that
+  way; switching to flat is remembered on that device (`dance.film3d`). Without WebGL2 it stays
+  flat and the 3D button is hidden.
+
 Next ideas (not started): formation names/notes; copy a formation to another section;
 mirror is excluded (no generation tools); per-dancer counts view; music-screen mini stage;
 keyboard shortcuts for play (Space) and scrub;.

@@ -29,6 +29,12 @@ run(async person => {
   await until('it plays', () => film(p, 'v.currentTime > .2'), LONG)
   await until('says which part of the song it is', async () => /This video is 0:01–0:21 of the song/.test(await said(p)))
   await until('the stage, in step', async () => await p.locator('#film .film-stage svg').count() === 1)
+  // In 3D to start with, so whoever a link is sent to sees it that way; the flat stage is a tap away, and remembered.
+  await p.locator('#film canvas.stage3d').waitFor()
+  check('3D at first', await p.locator('#film').getByRole('button', { name: 'Stage in 3D' }).getAttribute('aria-pressed') === 'true')
+  await shot(p, 'film-3d-first')
+  await p.locator('#film').getByRole('button', { name: 'Stage in 3D' }).click()
+  await until('flat when asked', async () => !(await p.locator('#film canvas.stage3d').count()) && await p.locator('#film [data-dancer="7"]').isVisible())
 
   // Song 2.5 s: halfway through the walk from Start to its B, between 2 and 3 s.
   await film(p, 'v.pause() ?? (v.currentTime = 1.5)')

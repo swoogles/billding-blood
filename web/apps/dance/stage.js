@@ -1312,9 +1312,11 @@ export function filmStage({ body }) {
 
   // 3D: the same spots, from any seat. A tap follows whoever is nearest.
   let scene = null
-  solid.onclick = () => {
-    if (scene) { scene.dispose(); scene = null; map.style.visibility = ''; holder.classList.remove('in-3d') }
-    else {
+  // 3D unless this device was switched to the flat stage, so a shared link shows it in 3D.
+  solid.onclick = () => { threeD(!scene); try { localStorage.setItem('dance.film3d', scene ? '1' : '0') } catch {} }
+  function threeD(on) {
+    if (!on && scene) { scene.dispose(); scene = null; map.style.visibility = ''; holder.classList.remove('in-3d') }
+    else if (on && !scene) {
       scene = stage3d(holder, { stage: model.stage, people,
         tap: (x, y, reach) => {
           let best = null, least = Math.max(reach, 1)
@@ -1325,13 +1327,16 @@ export function filmStage({ body }) {
         },
         source: { spots: () => current, picked: id => id === followed, me: () => followed, label: n => people[n].id,
           playing: () => !video.paused, moment: () => moment, time: () => songAt } })
-      if (!scene) { caption.textContent = "3D isn't available on this device"; return }
+      if (!scene) { if (on !== 'quietly') caption.textContent = "3D isn't available on this device"; solid.hidden = on === 'quietly'; return }
       scene.choose('Balcony')
       map.style.visibility = 'hidden'
       holder.classList.add('in-3d')
     }
     solid.setAttribute('aria-pressed', String(!!scene))
   }
+  let flat = false
+  try { flat = localStorage.getItem('dance.film3d') === '0' } catch {}
+  if (!flat) threeD('quietly')
 
   // On the video: everyone's spots on the picture once its stage corners are tapped (floorSpots), kept per video.
   for (const old of panel.querySelectorAll('.film-spots, .film-lineup')) old.remove()
