@@ -1,6 +1,6 @@
 # Physics Sandbox: browser rewrite
 
-**Start here:** 2.2c for group insertion and launch planes or 0.5 to measure sustained phone performance with and without contact merging.
+**Start here:** 0.5d. Measure sustained performance at 100k and the GPU accuracy envelope; see the latest handoff.
 
 Build an interactive 3D gravity sandbox inside `billding-blood`. The first playable milestone is a binary star system you can orbit, pause, and step through. The main performance milestone is the original 4,000-body grazing collision. All simulation, editing, rendering, and recording should run in the browser, including offline after initial installation. Proposed host: `physics.blood.billdingsoftware.com`.
 
@@ -128,4 +128,7 @@ M1 Max at 390×844 CSS pixels, device scale 2, Fast mode, initial grazing encoun
 
 - [ ] **0.5a** Benchmark compact tree nodes and reusable partition buffers with the same comparison. Measure sustained thermal performance on phones.
 - [ ] **0.5b** Prototype splitting force queries across workers. Measure snapshot transfer and synchronization overhead before adding a parallel mode. Keep the serial fallback.
-- [ ] **0.5c** Investigate a WebGPU compute path for large scenes, retaining the Blood implementation as the reference. Compare numerical error, energy drift and momentum over time. Use tolerance tests for different precision.
+- [x] **0.5c** WebGPU compute path for large scenes with Blood as reference. Measure one-step force accuracy and time.
+- [ ] **0.5d** Compare long-run energy drift and momentum; test physical phones, device loss and sustained frame times. Measure performance at 250k and beyond.
+
+2026-12-23 | 5c833fa | 50k and 100k live body presets. Blood partitions with two reusable buffers, packs leaf intervals, and integrates in f64. WebGPU walks the tree in f32. Auto samples both paths at 10k+, with CPU fallback for unavailable GPU, unusually deep trees and merging. Choose Blood CPU to avoid switching precision. `blood test physics` (6), check, lint, Chromium and WebKit E2E passed. `e2e/physics_gpu.cjs` on M1 Max Chromium, grazing preset Fast, 9 timed ticks after 3 warmup: CPU/GPU ms 10k 20/4.1, 25k 50.8/6.2, 50k 107.8/10.9, 100k 233.1/18.4. Relative RMS error in the initial velocity change below 0.000001 for all four. Highlight: two-buffers-for-a-tree.
