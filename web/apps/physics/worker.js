@@ -80,12 +80,13 @@ onmessage = async ({ data }) => {
     if (!profile.has(key)) profile.set(key, { cpu:[], gpu:[] })
     const times = profile.get(key)
     const large = capacity > 101000
+    // Four steps on the CPU to compare with would take too long above 100k.
     const auto = !large && data.solver === 'auto' && count >= 10000
-    const eligible = steps && !merging && !unavailable && count > 0 && (auto || data.solver === 'gpu')
+    const eligible = steps && !merging && !unavailable && count > 0 && (auto || data.solver === 'gpu' || large && data.solver === 'auto')
     if (eligible && !gpu) {
       try {
         if (typeof createGravity === 'undefined') importScripts('/gravity.js')
-        gpu = await createGravity(e,capacity,data.batch ?? (data.mobile ? 4096 : Infinity),data.leaf)
+        gpu = await createGravity(e,capacity,data.batch ?? (data.mobile ? 4096 : Infinity),data.leaf,data.mobile && !data.batch)
         gpuNote = `WebGPU ready: ${gpu.chip}`
       } catch (error) {
         unavailable = true
@@ -123,10 +124,6 @@ onmessage = async ({ data }) => {
           continue
         }
       }
-      if (large && steps) {
-        postMessage({ reduce:true })
-        return
-      }
       const result = e.advance(p, count*8, q, boxLength, steps ? .004 : 0, gravity, theta, contact, data.followed ?? 0)
       if (sample && times.cpu.length < 4) times.cpu.push(performance.now()-begin)
       backend = 'Blood'
@@ -145,8 +142,8 @@ onmessage = async ({ data }) => {
     postMessage({ frame, cells, tick, count, boxLength, steps, ms, tree, wait, stalls:gpu?.stalls ?? 0, unit, merges, backend, unavailable, gpuNote, full: count >= capacity }, [frame.buffer])
   } catch (error) {
     if (capacity > 101000 || data.count > 100000) {
-      console.warn('Leaving desktop lab:', error.message)
-      postMessage({ reduce:true })
+      console.warn('Too many bodies:', error.message)
+      postMessage({ reduce:error.message })
     } else postMessage({ error: error.message })
   }
 }

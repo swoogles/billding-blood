@@ -24,7 +24,7 @@ run(async person => {
   await ready()
   check('starts playing on Auto',await phone.textContent('#play') === 'Pause' && await phone.inputValue('#solver') === 'auto')
   await phone.tap('#toggle')
-  check('up to 100k bodies',await phone.locator('#count').evaluate(e=>Math.max(...Array.from(e.options,o=>+o.value)) === 100000))
+  check('up to a million bodies',await phone.locator('#count').evaluate(e=>Math.max(...Array.from(e.options,o=>+o.value)) === 1000000))
   await phone.selectOption('#theta','0.85')
   await phone.selectOption('#count','50000')
   await until('50k playing',async () => /^(WebGPU|Blood)/.test(await phone.textContent('#rate')) && (await phone.locator('#stats').textContent()).startsWith('50000'),6000)

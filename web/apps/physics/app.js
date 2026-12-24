@@ -64,15 +64,6 @@ function startGraphics() {
   catch (error) { console.warn('Using canvas stars', error); renderStars = null }
 }
 startGraphics()
-// Very large scenes are deliberately opt-in: a million bodies can exceed
-// a gigabyte including Wasm, GPU buffers and browser presentation memory.
-if (new URLSearchParams(location.search).get('lab') === '1') {
-  $('lab').hidden = false
-  if (!mobile && navigator.gpu && renderStars) {
-    $('lab').textContent = 'Desktop lab · Above 100k requires WebGPU. Allow 1 GB+ for 1M. Merging and tree overlay disabled above 100k.'
-    for (const n of [250000,500000,1000000]) $('count').add(new Option(n.toLocaleString('en-US'),String(n)))
-  } else $('lab').textContent = mobile ? 'Desktop lab is disabled on mobile.' : 'Desktop lab needs WebGPU and WebGL2. Standard scenes are available.'
-}
 gpu.onwebglcontextlost = e => { e.preventDefault(); renderStars = null; dirty = true }
 gpu.onwebglcontextrestored = () => { startGraphics(); dirty = true }
 const worker = new Worker('/worker.js')
@@ -83,7 +74,7 @@ let last = 0, credit = 0
 let refresh = false, elapsed = 0, ticks = 0, compute = 0, measuredAt = 0
 let tracked = -1, trackedId = 0, tap, pick, displayed, prior, current
 let aligned, previousSlot = new Uint32Array(101001)
-let large = false, preferences
+let large = false
 let aiming = false, drag, launches = [], origin = [0,0,0]
 function arm(value) {
   aiming = value
@@ -201,19 +192,10 @@ function restart() {
   singles = credit = 0
   $('count').disabled = ['binary','empty'].includes($('scene').value)
   const requested = $('count').disabled ? 0 : Number($('count').value)
-  const nextLarge = requested > 100000
-  if (nextLarge && !large) {
-    preferences = { solver:solver.value, tree:$('tree').checked, merge:$('merge').checked }
-    solver.value = 'gpu'
-    $('tree').checked = $('merge').checked = false
-  } else if (!nextLarge && large) {
-    solver.value = preferences.solver
-    $('tree').checked = preferences.tree
-    $('merge').checked = preferences.merge
-  }
-  large = nextLarge
-  $('tree').disabled = $('merge').disabled = large
-  updateSolver()
+  // Hundreds of thousands of boxes are too many to draw.
+  large = requested > 100000
+  if (large) $('tree').checked = false
+  $('tree').disabled = large
   if (previousSlot.length !== Math.max(101001,requested+1001)) {
     previousSlot = new Uint32Array(Math.max(101001,requested+1001))
     spare = null
@@ -221,7 +203,7 @@ function restart() {
 }
 $('reset').onclick = $('scene').onchange = $('count').onchange = restart
 function updateSolver() {
-  const disabled = large || $('merge').checked
+  const disabled = $('merge').checked
   if (solver.disabled !== disabled) solver.disabled = disabled
 }
 $('merge').onchange = updateSolver
@@ -429,8 +411,8 @@ worker.onmessage = ({ data }) => {
     play(false)
     $('count').value = '25000'
     restart()
-    solver.value = 'cpu'
-    $('lab').textContent = 'GPU could not run that scene. Returned to 25k on the CPU, paused.'
+    $('lab').hidden = false
+    $('lab').textContent = `Not enough memory for that many bodies (${data.reduce}). Back to 25,000, paused.`
     return
   }
   if (data.error) return fail(data.error)
@@ -520,7 +502,7 @@ setInterval(() => {
   earn(now)
   dispatch()
 }, 250)
-let shown = 0
+let shown = 0, drawn = 0
 function animate(now) {
   shown = now
   if (!measuredAt) measuredAt = now
@@ -531,12 +513,14 @@ function animate(now) {
     frames = ticks = compute = building = waiting = 0
     measuredAt = now
   }
-  if (dirty && latest) {
+  // Leave the GPU time for gravity: at most about 60 pictures a second, and ten once they'd all be the
+  // same. Never none, or Chrome's graphics process can doze off.
+  if (latest && now-drawn > (dirty ? 12 : running ? 100 : Infinity)) {
+    drawn = now
     const alpha = renderStars && blendTime ? Math.min(1, Math.max(0, (now-arrived)/blendTime)) : 1
     draw(latest, alpha)
     frames++
-    // Keep drawing during playback: Chrome's graphics process can doze off otherwise.
-    dirty = alpha < 1 || running
+    dirty = alpha < 1
   }
   earn(now)
   dispatch()

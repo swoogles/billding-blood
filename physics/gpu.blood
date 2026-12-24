@@ -8,7 +8,7 @@ pub fn pack_tree(bodies: [f64], mut boxes: [f64], mut nodes: [f32], mut targets:
     let n = bodies.len() / 8
     let points = Vec.with_capacity<Point>(n)
     let order = Vec.with_capacity<Point>(n)
-    let tree = Vec.with_capacity<Cell>(2*n)
+    let tree = Vec.with_capacity<Cell>(if leaf > 1 { n/2 + 64 } else { 2*n })
     build_tree(bodies, mut points, mut tree, mut order, mut boxes, leaf.to_u64())
     if nodes.len() < tree.len()*8 || targets.len() < n*4 || slots.len() < n { return 0 }
     let first: u64 = 0

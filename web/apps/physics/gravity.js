@@ -46,8 +46,8 @@ fn gravity(@builtin(global_invocation_id) id: vec3u) {
 const LEAF = 8
 
 // `batch` targets go in each submission, so a phone's GPU can draw the screen
-// in between instead of being held by one long job. A multiple of 64.
-async function createGravity(e, capacity, batch, leaf = LEAF) {
+// in between instead of being held by one long job. A multiple of 64. `adapt` tunes it as it runs.
+async function createGravity(e, capacity, batch, leaf = LEAF, adapt = false) {
   // The second try accepts OpenGL ES drivers, for phones whose Vulkan one is refused.
   const adapter = await navigator.gpu.requestAdapter() ?? await navigator.gpu.requestAdapter({ featureLevel:'compatibility' })
   if (!adapter) throw Error('the browser found no GPU it will use')
@@ -60,7 +60,7 @@ async function createGravity(e, capacity, batch, leaf = LEAF) {
   })
   const usage = GPUBufferUsage
   const make = (size, flags) => device.createBuffer({ size, usage:flags })
-  const maxCells = capacity * 3
+  const maxCells = leaf > 1 ? capacity : capacity * 3
   const nodes = make(maxCells*32, usage.STORAGE | usage.COPY_DST)
   const input = make(capacity*16, usage.STORAGE | usage.COPY_DST)
   const output = make(capacity*16, usage.STORAGE | usage.COPY_SRC)
@@ -75,13 +75,13 @@ async function createGravity(e, capacity, batch, leaf = LEAF) {
   const settings = new Uint32Array(4)
   // Chrome may only notice finished work when the page sends something more, so a page with
   // nothing to draw can wait forever. An empty submission is enough to make it look.
-  const finished = async bytes => {
+  const finished = async (bytes, seconds) => {
     const began = performance.now()
     let nudges = 0, nudge, late
     try {
       await Promise.race([staging.mapAsync(GPUMapMode.READ,0,bytes), new Promise((_,reject) => {
         nudge = setInterval(() => { nudges++; device.queue.submit([]) }, 5)
-        late = setTimeout(() => reject(Error('no answer from the GPU for 10 seconds')), 10000)
+        late = setTimeout(() => reject(Error(`no answer from the GPU for ${seconds} seconds`)), seconds*1000)
       })])
     } finally { clearInterval(nudge); clearTimeout(late) }
     if (nudges && performance.now()-began > 1000) solve.stalls++
@@ -111,9 +111,11 @@ async function createGravity(e, capacity, batch, leaf = LEAF) {
       if (start+size === count) encoder.copyBufferToBuffer(output,0,staging,0,bytes)
       device.queue.submit([encoder.finish()])
     }
-    await finished(bytes)
+    await finished(bytes, 10 + Math.ceil(count/50000))
     solve.tree = built-began
     solve.wait = performance.now()-built
+    // Aim for 10 ms a submission: short enough to draw in between, long enough to be worth sending.
+    if (adapt && count > batch) batch = 64*Math.round(Math.min(batch*2, Math.max(1024, count*10/solve.wait))/64)
     try {
       if (failed) throw failed
       const a = new Float32Array(staging.getMappedRange(0,bytes))

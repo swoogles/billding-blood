@@ -1,7 +1,7 @@
-// Opt-in desktop stress test. Needs WebGPU and over 1 GB of free memory.
+// Stress test of the biggest scenes. Needs WebGPU and over 1 GB of free memory.
 const {run,check,until} = require('./harness.cjs')
 run(async person => {
-  const page = await person('physics', undefined, '/?lab=1')
+  const page = await person('physics', undefined, '/')
   await page.setViewportSize({width:1250,height:780})
   const stats = () => page.locator('#stats').textContent()
   const rate = () => page.locator('#rate').textContent()
@@ -14,7 +14,6 @@ run(async person => {
       return line.startsWith(`${count} bodies`) && Number(line.split('t ').pop()) >= .048 && (await rate()).startsWith('WebGPU')
     },30000)
     console.log(await stats(),await rate())
-    check('no CPU-only merging at this scale',await page.locator('#merge').isDisabled())
   }
   await page.click('#play')
   await page.click('#follow')
