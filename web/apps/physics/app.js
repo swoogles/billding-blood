@@ -3,8 +3,10 @@ import { installed } from '/install.js'
 import { homeScreen } from '/home.js'
 import { kept } from '/outbox.js'
 import { starField } from './stars.js'
+import { recorder, device, copy } from '/bench.js'
 
 const $ = id => document.getElementById(id)
+const RELEASE = 'PHYSICS-RELEASE' // the commit, from tools/site.mjs
 // Phones get smaller GPU batches (gravity.js) and no million-body lab.
 const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
   || (navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches)
@@ -75,6 +77,7 @@ let refresh = false, elapsed = 0, ticks = 0, compute = 0, measuredAt = 0
 let tracked = -1, trackedId = 0, tap, pick, displayed, prior, current
 let aligned, previousSlot = new Uint32Array(101001)
 let large = false
+const record = recorder()
 let aiming = false, drag, launches = [], origin = [0,0,0]
 function arm(value) {
   aiming = value
@@ -189,6 +192,7 @@ function restart() {
   frames = ticks = compute = measuredAt = 0
   zoom = 1
   $('rate').textContent = ''
+  record.clear()
   singles = credit = 0
   $('count').disabled = ['binary','empty'].includes($('scene').value)
   const requested = $('count').disabled ? 0 : Number($('count').value)
@@ -403,10 +407,11 @@ function draw(snapshot, alpha) {
   }
   ctx.globalCompositeOperation = 'source-over'
 }
-function fail(message) { worker.terminate(); $('stats').value = `Simulation stopped: ${message}`; pending = true; play(false) }
+function fail(message) { stopBench(message); worker.terminate(); $('stats').value = `Simulation stopped: ${message}`; pending = true; play(false) }
 worker.onerror = e => fail(e.message)
 worker.onmessage = ({ data }) => {
   if (data.reduce) {
+    stopBench('not enough memory')
     pending = false
     play(false)
     $('count').value = '25000'
@@ -448,6 +453,7 @@ worker.onmessage = ({ data }) => {
     compute += data.ms
     building += data.tree
     waiting += data.wait
+    record.step(data)
   } else if (!data.tick) {
     frames = ticks = compute = building = waiting = measuredAt = 0
     $('rate').textContent = ''
@@ -460,7 +466,11 @@ worker.onmessage = ({ data }) => {
 }
 document.addEventListener('visibilitychange', () => {
   last = credit = 0
-  if (document.hidden) markGpu(false)
+  record.clear()
+  if (document.hidden) {
+    markGpu(false)
+    stopBench('the page was hidden')
+  }
 })
 window.addEventListener('pagehide', () => markGpu(false))
 function dispatch() {
@@ -481,14 +491,92 @@ function dispatch() {
     spare = undefined
   }
 }
+// Everything needed to compare two runs, as text.
+const chosen = id => $(id).selectedOptions[0].textContent
+const setup = async () => [
+  `Physics Sandbox ${RELEASE} · ${new Date().toISOString()}`,
+  await device(),
+  [latest?.gpuNote, `solver ${chosen('solver')}`, renderStars ? 'WebGL' : 'Canvas 2D', `freezes: GPU ${latest?.stalls ?? 0}, screen ${frozen}`].filter(Boolean).join(' · '),
+  `${chosen('scene')} · ${latest?.count.toLocaleString('en-US')} bodies · gravity ${$('gravity').value} · speed ${chosen('speed')}${$('merge').checked ? ' · merging' : ''}${$('tree').checked ? ' · octree shown' : ''}`,
+].join('\n')
+let told = 0
+async function hand(button, text, label) {
+  const ok = await copy(text)
+  told = performance.now()+1500
+  button.textContent = ok ? 'Copied' : 'Copying was refused'
+  setTimeout(() => { button.textContent = label() }, 1500)
+}
+$('gpu-note').onclick = async () => {
+  const now = $('gpu-note').textContent
+  hand($('gpu-note'), `${await setup()}\n\n${chosen('theta')}, ${running ? 'playing' : 'paused'}\n${record.summary()}`, () => now)
+}
+for (const id of ['theta','solver','gravity','speed','merge','tree']) $(id).addEventListener('change', () => record.clear())
+
+// Fast, Fine, then Fast again: if the last differs from the first, the device has slowed down.
+let bench = null
+function stopBench(why) { if (bench) bench.stopped ??= why }
+async function benchmark() {
+  const run = bench = { stopped:null }
+  const before = ['theta','speed'].map(id => [id,$(id).value]), checks = ['merge','tree'].map(id => [id,$(id).checked])
+  const wasRunning = running, results = []
+  let lock
+  try { lock = await navigator.wakeLock?.request('screen') } catch {} // low battery, or not allowed
+  $('results').hidden = true
+  for (const [id] of checks) $(id).checked = false
+  updateSolver()
+  $('speed').value = '1'
+  const until = async (label, enough) => {
+    while (!run.stopped && !enough()) {
+      $('bench').textContent = `${label} · stop`
+      await new Promise(r => setTimeout(r, 200))
+    }
+  }
+  const plan = [['Fast','0.85'],['Fine','0.5'],['Fast again','0.85']]
+  for (const [i,[name,theta]] of plan.entries()) {
+    if (run.stopped) break
+    $('theta').value = theta
+    restart()
+    play(true)
+    // Let Auto pick a solver and the GPU a leaf size before measuring.
+    let tick = 0
+    await until(`${name} ${i+1}/3: warming up`, () => {
+      if (reset || !latest?.tick) return false
+      tick = latest.tick
+      const gpuDone = latest.backend === 'WebGPU' && latest.leaf && tick >= 5
+      const cpuDone = latest.backend === 'Blood' && (tick >= 40 || tick >= 5 && (latest.unavailable || solver.value === 'cpu'))
+      return gpuDone || cpuDone || record.seconds() > 90
+    })
+    record.clear()
+    await until(`${name} ${i+1}/3: measuring`, () => record.seconds() >= 12 && record.count() >= 20 || record.seconds() > 45)
+    results.push(`${name}${run.stopped ? ` (stopped: ${run.stopped})` : ''}\n${record.summary()}`)
+  }
+  const report = `${await setup()}\nBenchmark: each mode restarts the scene, warms up, then is measured for 12 s or 20 steps\n\n${results.join('\n\n')}`
+  for (const [id,value] of before) $(id).value = value
+  for (const [id,value] of checks) $(id).checked = value
+  updateSolver()
+  record.clear()
+  play(wasRunning)
+  lock?.release().catch(() => {})
+  bench = null
+  $('bench').textContent = 'Benchmark'
+  $('results').hidden = false
+  $('results').textContent = 'Copy results'
+  $('results').onclick = () => hand($('results'), report, () => 'Copy results')
+}
+$('bench').onclick = () => bench ? stopBench('by hand') : benchmark()
+// Touching the experiment ends it. Setting a control from here doesn't fire these.
+$('settings').addEventListener('change', () => stopBench('a setting was changed'))
+$('scene').addEventListener('change', () => stopBench('the scene was changed'))
+for (const id of ['play','step','reset','launch']) $(id).addEventListener('click', () => stopBench(`${id} was pressed`))
+
 // What the GPU is doing, once a second: its choice, where a step's time goes, and any freezes.
 let building = 0, waiting = 0, frozen = 0
 function describe() {
   const parts = [latest?.gpuNote, latest?.leaf]
   if (waiting && ticks) parts.push(`Each step: tree ${(building/ticks).toFixed(0)} + GPU ${(waiting/ticks).toFixed(0)} + other ${((compute-building-waiting)/ticks).toFixed(0)} ms`)
   if (latest?.stalls || frozen) parts.push(`Freezes: GPU ${latest.stalls}, screen ${frozen}`)
-  const note = parts.filter(Boolean).join(' · ')
-  if ($('gpu-note').textContent !== note) $('gpu-note').textContent = note
+  const note = [...parts.filter(Boolean), 'Tap to copy'].join(' · ')
+  if (performance.now() > told && $('gpu-note').textContent !== note) $('gpu-note').textContent = note
 }
 function earn(now) {
   if (running && last) credit = Math.min(3, credit + (now-last)*.06*Number($('speed').value))
@@ -520,6 +608,7 @@ function animate(now) {
     const alpha = renderStars && blendTime ? Math.min(1, Math.max(0, (now-arrived)/blendTime)) : 1
     draw(latest, alpha)
     frames++
+    record.frame(now)
     dirty = alpha < 1
   }
   earn(now)
@@ -527,7 +616,7 @@ function animate(now) {
   requestAnimationFrame(animate)
 }
 requestAnimationFrame(animate)
-installed(() => false)
+installed(() => !!bench)
 const saved = kept('physics')
 appBar('physics', saved, path => {
   if (path === '/auth/logout') {

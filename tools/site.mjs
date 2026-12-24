@@ -3,6 +3,7 @@
 // folder first, so /icon.svg or /sw.js is that app's own.
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { highlights } from './highlights.mjs'
 
 const dist = 'web/dist'
@@ -40,6 +41,12 @@ for (const app of fs.readdirSync('web/apps')) {
   fs.mkdirSync(to)
   if (app === 'physics') fs.copyFileSync('out/physics.wasm', `${to}/physics.wasm`)
   for (const f of fs.readdirSync(from)) if (f !== 'app.json') fs.copyFileSync(`${from}/${f}`, `${to}/${f}`)
+  // Its reports say which version they're from: the last commit to touch it, with a + for later changes.
+  if (app === 'physics') {
+    const paths = ['--', 'physics', 'web/apps/physics', 'web/physics.html'], git = (...args) => execFileSync('git', [...args, ...paths], { encoding: 'utf8' }).trim()
+    const file = `${to}/app.js`, release = git('log', '-1', '--format=%h') + (git('status', '--porcelain') ? '+' : '')
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('PHYSICS-RELEASE', release))
+  }
   if (app === 'highlights') fs.writeFileSync(`${to}/highlights.json`, JSON.stringify(highlights()))
   for (const f of ['app.js', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) {
     if (!fs.existsSync(`${to}/${f}`)) throw Error(`${from} has no ${f}`)

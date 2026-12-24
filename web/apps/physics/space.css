@@ -73,5 +73,7 @@ main button:hover { border-color:#88e7ff }
 #editor #remove { margin-right:auto; color:#ffb09e }
 #invalid { color:#ffb09e; margin-top:8px }
 #lab { color:#ffcf94; font:12px system-ui; max-width:min(340px,85vw) }
-#gpu-note { font:12px system-ui; color:#8de6ff; max-width:300px; overflow-wrap:anywhere; user-select:text }
+main #gpu-note { font:12px system-ui; color:#8de6ff; max-width:320px; overflow-wrap:anywhere; text-align:left; padding:6px 8px; background:#101d32b0; pointer-events:auto }
+main #results { background:#9aeaff; color:#091323 }
+#bench { font-variant-numeric:tabular-nums }
 #gpu-note:empty { display:none }

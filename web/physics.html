@@ -19,12 +19,14 @@
     </select>
     <output id="stats">Starting gravity engine…</output>
     <span id="rate"></span>
-    <span id="gpu-note"></span>
+    <button id="gpu-note" title="Copy a report of what's running"></button>
     <span id="lab" hidden></span>
     <div class="tools">
       <button id="follow" title="Tap a star to choose it, or press here to follow the first one">Follow a star</button>
       <button id="launch" aria-pressed="false">+ Launch</button>
       <select id="mass" aria-label="Launch mass relative to one starting body"><option value="1">1× mass</option><option value="10">10× mass</option><option value="100">100× mass</option></select>
+      <button id="bench" title="Times Fast and Fine at this size, in about a minute">Benchmark</button>
+      <button id="results" hidden>Copy results</button>
     </div>
     <span id="guide" hidden>Drag to launch · Tap to place at rest</span>
     <div id="inspection" hidden><span id="details" hidden></span><button id="edit">Edit star</button></div>

@@ -1,32 +1,28 @@
-// Run individually, e.g. BROWSER=webkit node e2e/physics_bench.cjs.
-// Compare the same initial encounter on every run, independent of display refresh.
-const { run, until } = require('./harness.cjs')
-
+// The benchmark and the reports it copies. Takes about a minute.
+const {run,check,until} = require('./harness.cjs')
 run(async person => {
-  const page = await person('physics')
-  await until('ready', async () => (await page.locator('#stats').textContent()).includes('bodies'))
-  await page.click('#play')
-  for (const count of [1536, 4000, 10000, 25000]) {
-    for (const theta of [.5, .85]) {
-      const result = await page.evaluate(async ({ count, theta }) => {
-        const worker = new Worker('/worker.js')
-        const times = []
-        let buffer
-        try {
-          for (let i = 0; i < 25; i++) {
-            const data = await new Promise((resolve, reject) => {
-              worker.onmessage = ({ data }) => data.error ? reject(Error(data.error)) : resolve(data)
-              worker.onerror = e => reject(Error(e.message))
-              worker.postMessage({ count, theta, buffer, gravity: 1, scene: 'pair', steps: 1, reset: i === 0 }, buffer ? [buffer] : [])
-            })
-            buffer = data.frame.buffer
-            if (i >= 5) times.push(data.ms)
-          }
-        } finally { worker.terminate() }
-        times.sort((a,b) => a-b)
-        return { count, theta, medianMs: (times[9]+times[10])/2, p95Ms: times[18] }
-      }, { count, theta })
-      console.log(result)
-    }
-  }
-}, 120000)
+  const p = await person('physics')
+  // What's copied, without asking for the real clipboard.
+  await p.evaluate(() => { window.copied = ''; Object.defineProperty(navigator,'clipboard',{value:{writeText:async t => { window.copied = t }}}) })
+  const copied = () => p.evaluate(() => window.copied)
+  await until('ready', async () => (await p.locator('#stats').textContent()).includes('bodies'))
+  await until('has a report', async () => (await p.textContent('#gpu-note')).includes('Tap to copy'))
+  await p.click('#gpu-note')
+  await until('copies what is running', async () => /Physics Sandbox [0-9a-f]{7}[\s\S]*1,536 bodies[\s\S]*Fine, playing[\s\S]*ms\/step/.test(await copied()))
+  await p.click('#bench')
+  await until('starts', async () => /Fast 1\/3/.test(await p.textContent('#bench')))
+  await p.click('#bench')
+  await until('can be stopped', async () => await p.textContent('#bench') === 'Benchmark')
+  check('settings are back',await p.inputValue('#theta') === '0.5')
+  await p.click('#toggle')
+  await p.selectOption('#count','50000')
+  await p.click('#toggle')
+  await p.click('#bench')
+  for (const part of ['Fine 2/3','Fast again 3/3']) await until(part, async () => (await p.textContent('#bench')).startsWith(part),40000)
+  await until('finishes', async () => await p.textContent('#bench') === 'Benchmark',40000)
+  if (process.env.SHOT) { await p.setViewportSize({width:412,height:820}); await p.screenshot({path:process.env.SHOT}) }
+  await p.click('#results')
+  await until('copies all three', async () => /50,000 bodies[\s\S]*\nFast\n[\s\S]*\nFine\n[\s\S]*\nFast again\n/.test(await copied()))
+  check('nothing left out',!/not enough|stopped|NaN|undefined/.test(await copied()))
+  console.log(await copied())
+},200000)
