@@ -22,6 +22,7 @@ let pending = false, reset = true, singles = 0, latest, spare, dirty = true
 let last = 0, credit = 0
 let refresh = false, elapsed = 0, ticks = 0, compute = 0, measuredAt = 0
 let tracked = -1, trackedId = 0, tap, pick, displayed, prior, current
+let aligned, previousSlot = new Uint32Array(26001)
 let aiming = false, drag, launches = [], origin = [0,0,0]
 function arm(value) {
   aiming = value
@@ -165,6 +166,7 @@ function draw(snapshot, alpha) {
   ctx.clearRect(0, 0, w, h)
   const a = Math.cos(yaw), b = Math.sin(yaw), c = Math.cos(tilt), s = Math.sin(tilt)
   const scale = Math.min(w * .39, h * .42) * zoom
+  let remapped = false
   // The worker reuses transferred buffers. Keep the two displayed poses for
   // picking against the same interpolation as the GPU, even when paused.
   if (snapshot !== displayed) {
@@ -177,7 +179,20 @@ function draw(snapshot, alpha) {
     prior = current
     current = old
     current.set(f.subarray(0, n))
-    if (!displayed || displayed.count !== count || snapshot.tick === 0) prior.set(current)
+    if (!displayed || snapshot.tick === 0) prior.set(current)
+    else if (displayed.count > count) {
+      // A merge compacts the live prefix. Interpolate by ID so an unrelated
+      // star never flies across the viewport to fill a vacated slot.
+      if (!aligned || aligned.length < n) aligned = new Float32Array(n)
+      previousSlot.fill(0)
+      for (let i = 0; i < displayed.count*8; i += 8) previousSlot[prior[i+7]] = i+1
+      for (let i = 0; i < n; i += 8) {
+        const from = (previousSlot[current[i+7]] || 0)-1
+        for (let k = 0; k < 3; k++) aligned[i+k] = from < 0 ? current[i+k] : prior[from+k]
+      }
+      prior.set(aligned.subarray(0,n))
+      remapped = true
+    }
     displayed = snapshot
   }
   const at = j => prior[j] + (current[j]-prior[j])*alpha
@@ -257,7 +272,7 @@ function draw(snapshot, alpha) {
     ctx.stroke()
   }
   const diameter = snapshot.unit >= .5 ? 52 : Math.max(4, Math.min(14, 630*Math.sqrt(snapshot.unit)))
-  if (renderStars) return renderStars(snapshot, [a,b,c,s], scale, zoom, diameter*d, alpha, center)
+  if (renderStars) return renderStars(snapshot, [a,b,c,s], scale, zoom, diameter*d, alpha, center, remapped ? prior : null)
   ctx.globalCompositeOperation = 'lighter'
   for (let i = 0; i < count; i++) {
     const j = i*8, [x,y,k] = project(f[j], f[j+1], f[j+2])
@@ -272,7 +287,7 @@ worker.onmessage = ({ data }) => {
   if (data.error) return fail(data.error)
   pending = false
   const now = performance.now()
-  blendTime = running && data.steps && latest?.count === data.count && latest.tick < data.tick
+  blendTime = running && data.steps && latest?.count >= data.count && latest.tick < data.tick
     ? Math.min(150, now - arrived) : 0
   arrived = now
   spare = latest?.frame.buffer

@@ -53,15 +53,19 @@ export function starField(canvas) {
   const unit = gl.getUniformLocation(program, 'unitMass')
   const buffers = [gl.createBuffer(), gl.createBuffer()]
   let last
-  return (snapshot, camera, scale, zoom, size, alpha, center) => {
+  return (snapshot, camera, scale, zoom, size, alpha, center, remapped) => {
     const { frame, count } = snapshot
     if (!count) { gl.clear(gl.COLOR_BUFFER_BIT); last = null; return }
     if (last !== snapshot) {
       buffers.reverse()
+      if (remapped) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0])
+        gl.bufferData(gl.ARRAY_BUFFER, remapped.subarray(0, count*8), gl.DYNAMIC_DRAW)
+      }
       gl.bindBuffer(gl.ARRAY_BUFFER, buffers[1])
       gl.bufferData(gl.ARRAY_BUFFER, frame.subarray(0, count * 8), gl.DYNAMIC_DRAW)
       for (let i = 0; i < 2; i++) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffers[last?.count === count ? i : 1])
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffers[remapped || last?.count === count ? i : 1])
         gl.enableVertexAttribArray(i)
         gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 32, 0)
       }

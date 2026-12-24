@@ -1,6 +1,6 @@
 # Physics Sandbox: browser rewrite
 
-**Start here:** 0.5. Compare physical phone FPS and steps/s after the WebGL release with the original report below. Profile sustained runs, particularly while orbiting and showing the tree.
+**Start here:** 2.2b for numeric edits or 0.5 to measure sustained phone performance with and without contact merging.
 
 Build an interactive 3D gravity sandbox inside `billding-blood`. The first playable milestone is a binary star system you can orbit, pause, and step through. The main performance milestone is the original 4,000-body grazing collision. All simulation, editing, rendering, and recording should run in the browser, including offline after initial installation. Proposed host: `physics.blood.billdingsoftware.com`.
 
@@ -52,9 +52,11 @@ Validate the worker and renderer choices in Phase 0. The existing build uses `wa
 
 - [x] **2.1a** Tap a star to follow it, inspect XYZ and speed, draw its recent path and release without advancing a paused simulation.
 - [ ] **2.1b** Add center-of-mass tracking, automatic framing, and perspective/orthographic modes. Check camera changes leave state untouched.
-- [ ] **2.2** Add an empty sandbox, selectable placement plane, drag-to-set velocity, numeric XYZ editing, deletion, and group insertion. Verify an out-of-plane launch from two camera angles.
+- [x] **2.2a** Empty sandbox, placement on the camera plane through the focus, drag-to-set velocity and selectable launch mass.
+- [ ] **2.2b** Add numeric XYZ editing, deletion, selectable world planes and group insertion. Verify an out-of-plane launch from two camera angles.
 - [ ] **2.3** Add live gravity, damping, and collision controls. Separate restart-only settings such as initial separation, count, spin, and seed. Verify edits apply at the advertised time.
-- [ ] **2.4** Implement collision detection and optional merging. Test mass and linear momentum conservation, deterministic merge order, and selection after a merge.
+- [x] **2.4a** Implement optional octree contact merging. Check mass, linear momentum and selection after merging.
+- [ ] **2.4b** Test competing simultaneous partners and fast bodies that cross between snapshots. Consider swept collision detection.
 - [ ] **2.5** Add toggleable trails, velocity vectors, axes, and live graphs for energy, momentum, RMS radius, and merge count. Bound history and verify diagnostics on a known orbit.
 
 ## Phase 3 — Original scenarios and scale
@@ -116,3 +118,5 @@ Median worker ms per step on M1 Max, `node e2e/physics_bench.cjs` and `BROWSER=w
 M1 Max at 390×844 CSS pixels, device scale 2, Fast mode, initial grazing encounter, first second with tree hidden: WebKit 59 fps / 58 steps/s at 10k, 58 fps / 20 steps/s at 25k; Chromium 59 / 50.2 and 58 / 17.7. Both passed `e2e/physics.cjs`. These are short desktop samples; physical phone performance after this release remains unmeasured.
 
 2026-12-23 | 2.1a complete | WebKit and Chromium passed `e2e/physics.cjs`, including orbit vs tap, keyboard selection and paused time. Chromium touch emulation at 25k verified pinch and tap separately. Tracking uses the particle's fixed array index and keeps up to 180 displayed snapshots of its path. Introduce stable identities before insertion, deletion or merging. Browser-only change, no new Blood highlight. Next: 2.1b or 1.1 for editable bodies.
+
+2026-12-23 | 2.2a and 2.4a | `1ee4d90` adds eight-number records (XYZ, velocity, mass, ID), mass-weighted octree centers, launching and opt-in inelastic merging. Stable IDs replace array-index tracking. The contact cutoff is fixed per preset; the tree checks starting positions and pairs each body at most once per tick. Capacity is 26,000 live bodies. Blood: 5 tests, check and lint passed. Chromium and WebKit: placed a body, launched a 10× body and verified the 11× survivor retained the followed ID. Highlight: `only-if-stars-touch`, validated with `node tools/highlights.mjs`.
