@@ -1,4 +1,5 @@
-// The roads and everyone on them are in the app itself, so it needs nothing from the server.
-import { begin } from '/page.js'
-
-begin({ app: 'traffic', keys: { scene: 'scene' } })
+// The highway is the front page. A scene in the address is one of the small roads, which the Blood module draws (client/traffic.blood).
+if (new URLSearchParams(location.search).get('scene')) {
+  const { begin } = await import('/page.js')
+  begin({ app: 'traffic', keys: { scene: 'scene' } })
+} else await import('/highway.js')

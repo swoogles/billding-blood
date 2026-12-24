@@ -1,0 +1,6 @@
+/// A long highway with as many cars as the phone can take. The page keeps the arrays; this moves what's in them.
+Package {
+    name: "highway"
+    deps: [Dep { name: "traffic" }]
+    ffi: Ffi { symbols: ["fill", "drive", "show", "block", "unblock"] }
+}

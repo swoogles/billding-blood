@@ -1,0 +1,17 @@
+/// What the page calls.
+namespace highway
+
+@export("fill")
+pub fn on_fill(mut cars: [f64], mut links: [u32], mut lanes: [u32], count: u32, around: f64, limit: f64) { fill(mut cars, mut links, mut lanes, count, around, limit) }
+
+@export("drive")
+pub fn on_drive(mut cars: [f64], mut links: [u32], mut lanes: [u32], around: f64, limit: f64, eager: f64, tick: u32, dt: f64, mut news: [f64]) { drive(mut cars, mut links, mut lanes, around, limit, eager, tick, dt, mut news) }
+
+@export("show")
+pub fn on_show(cars: [f64], links: [u32], lanes: u32, around: f64, segment: f64, close: [u32], mut out: [f32], mut who: [u32]) -> u32 { show(cars, links, lanes, around, segment, close, mut out, mut who) }
+
+@export("block")
+pub fn on_block(mut cars: [f64], mut links: [u32], mut lanes: [u32], car: u32, lane: u32, s: f64, most: f64, around: f64) -> f64 { block(mut cars, mut links, mut lanes, car, lane, s, most, around) }
+
+@export("unblock")
+pub fn on_unblock(mut links: [u32], mut lanes: [u32], car: u32) { unblock(mut links, mut lanes, car) }

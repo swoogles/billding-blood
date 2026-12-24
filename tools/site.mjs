@@ -40,12 +40,14 @@ for (const app of fs.readdirSync('web/apps')) {
   })
   fs.mkdirSync(to)
   if (app === 'physics') fs.copyFileSync('out/physics.wasm', `${to}/physics.wasm`)
+  if (app === 'traffic') fs.copyFileSync('out/highway.wasm', `${to}/highway.wasm`)
   for (const f of fs.readdirSync(from)) if (f !== 'app.json') fs.copyFileSync(`${from}/${f}`, `${to}/${f}`)
   // Its reports say which version they're from: the last commit to touch it, with a + for later changes.
-  if (app === 'physics') {
-    const paths = ['--', 'physics', 'web/apps/physics', 'web/physics.html'], git = (...args) => execFileSync('git', [...args, ...paths], { encoding: 'utf8' }).trim()
-    const file = `${to}/app.js`, release = git('log', '-1', '--format=%h') + (git('status', '--porcelain') ? '+' : '')
-    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('PHYSICS-RELEASE', release))
+  const reports = { physics: ['app.js', 'physics', 'web/apps/physics', 'web/physics.html'], traffic: ['highway.js', 'highway', 'traffic', 'web/apps/traffic'] }[app]
+  if (reports) {
+    const [name, ...paths] = reports, git = (...args) => execFileSync('git', [...args, '--', ...paths], { encoding: 'utf8' }).trim()
+    const file = `${to}/${name}`, release = git('log', '-1', '--format=%h') + (git('status', '--porcelain') ? '+' : '')
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('APP-RELEASE', release))
   }
   if (app === 'highlights') fs.writeFileSync(`${to}/highlights.json`, JSON.stringify(highlights()))
   for (const f of ['app.js', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) {

@@ -4,6 +4,6 @@
   "short_name": "Physics",
   "description": "Fly through a gravitational simulation and watch its octree change.",
   "page": "physics.html",
-  "files": ["bar.css", "bar.js", "home.js", "install.js", "outbox.js", "page.css", "theme.css"],
+  "files": ["bar.css", "bar.js", "home.js", "install.js", "outbox.js", "page.css", "report.js", "theme.css"],
   "offline": []
 }

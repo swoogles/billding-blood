@@ -1,0 +1,289 @@
+/// Two carriageways of lanes, each closing on itself. Every vehicle knows the one ahead and the one behind, so a step costs the same
+/// for each however many there are.
+namespace highway
+
+/// What the numbers for each vehicle are. `S` is how far along its lane its front is, and `LATERAL` how many lanes it still is from
+/// the middle of its own. `HOLD` is the seconds it will go on braking for, and `FAR` how far it went in the last step.
+const COLUMNS: u64 = 8
+const S: u64 = 0
+const SPEED: u64 = 1
+const PULL: u64 = 2
+const LATERAL: u64 = 3
+const HOLD: u64 = 4
+const COOLDOWN: u64 = 5
+/// The share of the limit its driver wants. For a barrier, how long it is.
+const KEEN: u64 = 6
+const FAR: u64 = 7
+
+/// And who it's next to.
+const LINKS: u64 = 4
+const LANE: u64 = 0
+const AHEAD: u64 = 1
+const BEHIND: u64 = 2
+const KIND: u64 = 3
+
+const NOBODY: u32 = 0xFFFFFFFF
+
+const CAR: u32 = 0
+const VAN: u32 = 1
+const TRUCK: u32 = 2
+const BARRIER: u32 = 3
+
+const LANE_WIDTH: f64 = 3.6
+const MEDIAN: f64 = 5.0
+/// How hard someone brakes who was told to, and the most a driver may ask of whoever they pull in front of.
+const HARD: f64 = 7.0
+const POLITE: f64 = 3.0
+/// The seconds spent moving over, and before doing it again.
+const CROSSING: f64 = 2.8
+const COOLING: f64 = 5.0
+/// How much a driver would rather be in the outer lane, and how much better another must be.
+const KEEP_OUT: f64 = 0.08
+const WORTH_IT: f64 = 0.15
+/// Metres clear at each end of someone who moves over.
+const CLEAR: f64 = 1.5
+/// Each driver looks at the lane beside once in this many turns.
+const TURNS: u64 = 5
+
+fn cell(car: u32, column: u64) -> u64 { car.to_u64() * COLUMNS + column }
+
+fn link(car: u32, which: u64) -> u64 { car.to_u64() * LINKS + which }
+
+/// Highway drivers are gentler than those in town, which is what lets a jam travel.
+fn driver(kind: u32) -> traffic.Driver {
+    if kind == TRUCK { traffic.Driver { pull: 0.7, brake: 2.0, headway: 1.5, standing: 3.0 } }
+    else { traffic.Driver { pull: 1.2, brake: 2.0, headway: 1.1, standing: 2.5 } }
+}
+
+fn length(cars: [f64], links: [u32], car: u32) -> f64 {
+    let kind = links[link(car, KIND)]
+    if kind == CAR { 4.6 } else if kind == VAN { 5.8 } else if kind == TRUCK { 16.0 } else { cars[cell(car, KEEN)] }
+}
+
+/// How far it is, going forwards, round a lane.
+fn onward(from: f64, to: f64, around: f64) -> f64 { if to < from { to - from + around } else { to - from } }
+
+/// The road between `car` and the back of `leader`, wherever that is.
+fn gap(cars: [f64], links: [u32], car: u32, leader: u32, around: f64) -> f64 {
+    let far = if car == leader { around } else { onward(cars[cell(car, S)], cars[cell(leader, S)], around) }
+    far - length(cars, links, leader)
+}
+
+fn pull(cars: [f64], links: [u32], car: u32, leader: u32, around: f64, limit: f64) -> f64 {
+    let speed = cars[cell(car, SPEED)]
+    driver(links[link(car, KIND)]).react(speed, limit * cars[cell(car, KEEN)], speed - cars[cell(leader, SPEED)], gap(cars, links, car, leader, around))
+}
+
+/// Puts `car` in a lane in front of `follower`. `lanes` has someone in each lane, then how many are in each.
+fn join(mut links: [u32], mut lanes: [u32], car: u32, lane: u64, follower: u32) {
+    links[link(car, LANE)] = lane.to_u32()
+    lanes[lanes.len() / 2 + lane] += 1
+    if follower == NOBODY {
+        lanes[lane] = car
+        links[link(car, AHEAD)] = car
+        links[link(car, BEHIND)] = car
+        return
+    }
+    let leader = links[link(follower, AHEAD)]
+    links[link(car, AHEAD)] = leader
+    links[link(car, BEHIND)] = follower
+    links[link(follower, AHEAD)] = car
+    links[link(leader, BEHIND)] = car
+}
+
+fn leave(mut links: [u32], mut lanes: [u32], car: u32) {
+    let lane = links[link(car, LANE)].to_u64()
+    let (ahead, behind) = (links[link(car, AHEAD)], links[link(car, BEHIND)])
+    links[link(behind, AHEAD)] = ahead
+    links[link(ahead, BEHIND)] = behind
+    lanes[lanes.len() / 2 + lane] -= 1
+    if lanes[lane] == car { lanes[lane] = if ahead == car { NOBODY } else { ahead } }
+    links[link(car, LANE)] = NOBODY
+}
+
+/// The first car at or ahead of `s`, looking forwards from `near`, which is in the same lane.
+fn first_from(cars: [f64], links: [u32], near: u32, s: f64, around: f64) -> u32 {
+    let q = near
+    loop {
+        let behind = links[link(q, BEHIND)]
+        if behind == q || onward(s, cars[cell(q, S)], around) <= onward(s, cars[cell(behind, S)], around) { return q }
+        q = links[link(q, AHEAD)]
+    }
+}
+
+/// A number from 0 up to 1 that looks random, the same for the same `n`.
+@overflow(wrap)
+fn chance(n: u64) -> f64 {
+    let a = (n + 1) * 0x9E3779B97F4A7C15
+    let b = (a ^ (a >> 30)) * 0xBF58476D1CE4E5B9
+    let c = (b ^ (b >> 27)) * 0x94D049BB133111EB
+    ((c ^ (c >> 31)) >> 11).to_f64() / 9007199254740992.0
+}
+
+/// Spreads `count` vehicles over the lanes. The rest of `cars` is spare, for barriers.
+fn fill(mut cars: [f64], mut links: [u32], mut lanes: [u32], count: u32, around: f64, limit: f64) {
+    let n = lanes.len() / 2
+    for i in 0..lanes.len() { lanes[i] = if i < n { NOBODY } else { 0 } }
+    for i in 0..links.len() { links[i] = NOBODY }
+    let car: u32 = 0
+    for lane in 0..n {
+        let here = count.to_u64() / n + (if lane < count.to_u64() % n { 1 } else { 0 })
+        let space = around / std.f64.max(1.0, here.to_f64())
+        for i in 0..here {
+            let id = car.to_u64()
+            let luck = chance(id * 3)
+            // Trucks keep out of the fastest lane.
+            let kind = if luck < 0.12 && lane % (n / 2) + 1 < n / 2 { TRUCK } else if luck > 0.86 { VAN } else { CAR }
+            let keen = if kind == TRUCK { 0.78 + 0.06 * chance(id * 3 + 1) } else { 0.88 + 0.24 * chance(id * 3 + 1) }
+            let numbers: [f64; 8] = [space * (i.to_f64() + 0.25 * chance(id * 3 + 2)), 0.0, 0.0, 0.0, 0.0, COOLING * chance(id), keen, 0.0]
+            for c in 0..COLUMNS { cars[cell(car, c)] = numbers[c] }
+            // As fast as the room ahead allows, so nobody starts by braking.
+            let room = std.f64.max(0.0, space * 0.75 - 9.0)
+            cars[cell(car, SPEED)] = std.f64.min(limit * keen * 0.9, room / 1.3)
+            links[link(car, KIND)] = kind
+            join(mut links, mut lanes, car, lane, if i == 0 { NOBODY } else { car - 1 })
+            car += 1
+        }
+    }
+}
+
+/// Everyone in lane `from` whose turn it is considers moving to lane `to`, and does if it's safe and worth it (MOBIL).
+fn move_over(mut cars: [f64], mut links: [u32], mut lanes: [u32], from: u64, to: u64, fastest: bool, around: f64, limit: f64, eager: f64, turn: u64) {
+    let (car, beside) = (lanes[from], lanes[to])
+    if car == NOBODY || beside == NOBODY { return }
+    let bias = if to < from { KEEP_OUT } else { 0.0 - KEEP_OUT }
+    for _ in 0..lanes[lanes.len() / 2 + from] {
+        let next = links[link(car, AHEAD)]
+        let kind = links[link(car, KIND)]
+        if (car.to_u64() + turn) % TURNS == 0 && kind != BARRIER && !(kind == TRUCK && fastest) && cars[cell(car, COOLDOWN)] <= 0.0 && cars[cell(car, HOLD)] <= 0.0 {
+            let s = cars[cell(car, S)]
+            beside = first_from(cars, links, beside, s, around)
+            let behind = links[link(beside, BEHIND)]
+            let back = onward(cars[cell(behind, S)], s, around) - length(cars, links, car)
+            if gap(cars, links, car, beside, around) > CLEAR && back > CLEAR {
+                let gain = pull(cars, links, car, beside, around, limit) - pull(cars, links, car, next, around, limit)
+                let theirs = if links[link(behind, KIND)] == BARRIER { 0.0 } else { pull(cars, links, behind, car, around, limit) }
+                let cost = std.f64.max(0.0, cars[cell(behind, PULL)] - theirs)
+                if theirs > 0.0 - POLITE && gain - 0.2 * cost + bias > WORTH_IT / std.f64.max(0.05, eager) {
+                    leave(mut links, mut lanes, car)
+                    join(mut links, mut lanes, car, to, behind)
+                    cars[cell(car, LATERAL)] += from.to_f64() - to.to_f64()
+                    cars[cell(car, COOLDOWN)] = COOLING
+                }
+            }
+        }
+        car = next
+    }
+}
+
+/// Moves everyone on by `dt`. `news` gets how fast they go on average, and how many are standing still.
+fn drive(mut cars: [f64], mut links: [u32], mut lanes: [u32], around: f64, limit: f64, eager: f64, tick: u32, dt: f64, mut news: [f64]) {
+    let n = lanes.len() / 2
+    let side = n / 2
+    for from in 0..n {
+        // Outwards one step and inwards the next, and never over the median.
+        let out = tick % 2 == 0
+        if if out { from % side == 0 } else { from % side + 1 == side } { continue }
+        let to = if out { from - 1 } else { from + 1 }
+        move_over(mut cars, mut links, mut lanes, from, to, to % side + 1 == side, around, limit, eager, tick.to_u64() / 2)
+    }
+    let all = (links.len() / LINKS).to_u32()
+    for car in 0..all {
+        if links[link(car, LANE)] == NOBODY || links[link(car, KIND)] == BARRIER { continue }
+        let wish = pull(cars, links, car, links[link(car, AHEAD)], around, limit)
+        cars[cell(car, PULL)] = if cars[cell(car, HOLD)] > 0.0 { std.f64.min(wish, 0.0 - HARD) } else { wish }
+        // Nobody drives through anyone, whatever the numbers say.
+        cars[cell(car, FAR)] = std.f64.max(0.0, gap(cars, links, car, links[link(car, AHEAD)], around) - 0.5)
+    }
+    let (sum, standing, moving) = (0.0f64, 0.0f64, 0.0f64)
+    for car in 0..all {
+        if links[link(car, LANE)] == NOBODY || links[link(car, KIND)] == BARRIER { continue }
+        let (speed, wish) = traffic.moved(cars[cell(car, SPEED)], cars[cell(car, PULL)], dt)
+        let room = cars[cell(car, FAR)]
+        let far = std.f64.min(wish, room)
+        let now = if wish > room { std.f64.min(speed, far / dt) } else { speed }
+        let s = cars[cell(car, S)] + far
+        cars[cell(car, S)] = if s >= around { s - around } else { s }
+        cars[cell(car, SPEED)] = now
+        cars[cell(car, FAR)] = far
+        cars[cell(car, HOLD)] = std.f64.max(0.0, cars[cell(car, HOLD)] - dt)
+        cars[cell(car, COOLDOWN)] = std.f64.max(0.0, cars[cell(car, COOLDOWN)] - dt)
+        cars[cell(car, LATERAL)] = nearer(cars[cell(car, LATERAL)], dt / CROSSING)
+        sum += now
+        moving += 1.0
+        if now < 1.5 { standing += 1.0 }
+    }
+    news[0] = if moving > 0.0 { sum / moving } else { 0.0 }
+    news[1] = standing
+}
+
+/// `off` moved towards 0 by `step`.
+fn nearer(off: f64, step: f64) -> f64 { if off.abs() <= step { 0.0 } else if off > 0.0 { off - step } else { off + step } }
+
+/// Metres to the right of the median's middle, as the outward carriageway goes. The other one is on the left, coming back.
+fn beside(lane: f64, side: f64) -> f64 {
+    if lane < side { MEDIAN / 2.0 + LANE_WIDTH * (side - 0.5 - lane) } else { 0.0 - MEDIAN / 2.0 - LANE_WIDTH * (2.0 * side - 0.5 - lane) }
+}
+
+/// Lists everyone for the graphics chip, 8 numbers each, and who they are in `who`. Those in a stretch marked in `close` come first,
+/// and it says how many. The fraction of the fifth number is its luck, for its color. `segment` is how long each piece of road is, and a stretch is 32 of them.
+fn show(cars: [f64], links: [u32], lanes: u32, around: f64, segment: f64, close: [u32], mut out: [f32], mut who: [u32]) -> u32 {
+    let all = (links.len() / LINKS).to_u32()
+    let side = lanes.to_f64() / 2.0
+    let here: u64 = 0
+    for car in 0..all { if links[link(car, LANE)] != NOBODY { here += 1 } }
+    let near: u64 = 0
+    let past = here
+    for car in 0..all {
+        let lane = links[link(car, LANE)]
+        if lane == NOBODY { continue }
+        let kind = links[link(car, KIND)]
+        let way: f64 = if lane.to_f64() < side { 1.0 } else { -1.0 }
+        let (speed, far, off) = (cars[cell(car, SPEED)], cars[cell(car, FAR)], cars[cell(car, LATERAL)])
+        // Its middle, where it was before the last step.
+        let was = cars[cell(car, S)] - far - length(cars, links, car) / 2.0
+        let along = std.f64.rem_euclid(if way > 0.0 { was } else { around - was }, around)
+        let piece = std.f64.min(std.f64.floor(along / segment), std.f64.floor(around / segment + 0.5) - 1.0)
+        let slot = if close[piece.to_u64() / 32] != 0 { near += 1; near - 1 } else { past -= 1; past }
+        let x = beside(lane.to_f64() + off, side)
+        // How far it moved across in the last step.
+        let slide = if off > 0.0 { traffic.STEP / CROSSING } else if off < 0.0 { 0.0 - traffic.STEP / CROSSING } else { 0.0 }
+        let across = x - beside(lane.to_f64() + off + slide, side)
+        let held = cars[cell(car, HOLD)]
+        let braking: u32 = if cars[cell(car, PULL)] < -0.7 || speed < 1.0 || held > 0.0 { 1 } else { 0 }
+        // Lanes count from the outside in, so someone who still has some to lose is moving out, to their right.
+        let blinking: u32 = if held > 60.0 { 6 } else if off > 0.0 { 4 } else if off < 0.0 { 2 } else { 0 }
+        let numbers: [f64; 8] = [
+            piece, along - piece * segment, far * way, x,
+            (kind + 8 * (braking + blinking)).to_f64() + 0.99 * chance(car.to_u64() + 77), way,
+            if kind == BARRIER { cars[cell(car, KEEN)] } else { speed }, across,
+        ]
+        for c in 0..COLUMNS { out[slot * COLUMNS + c] = numbers[c].to_f32() }
+        who[slot] = car
+    }
+    near.to_u32()
+}
+
+/// Closes a lane from `s` on, with a barrier in the spare place `car`. It fits what room there is, up to `most` metres. Says how long it is.
+fn block(mut cars: [f64], mut links: [u32], mut lanes: [u32], car: u32, lane: u32, s: f64, most: f64, around: f64) -> f64 {
+    let some = lanes[lane.to_u64()]
+    let long = most
+    let follower = NOBODY
+    let front = s
+    if some != NOBODY {
+        let leader = first_from(cars, links, some, s, around)
+        follower = links[link(leader, BEHIND)]
+        let back = cars[cell(follower, S)]
+        let room = gap(cars, links, follower, leader, around)
+        if room < 6.0 { return 0.0 }
+        long = std.f64.min(most, room - 4.0)
+        front = std.f64.rem_euclid(back + std.f64.clamp(onward(back, s, around), long + 2.0, room - 2.0), around)
+    }
+    let numbers: [f64; 8] = [front, 0.0, 0.0, 0.0, 0.0, 0.0, long, 0.0]
+    for c in 0..COLUMNS { cars[cell(car, c)] = numbers[c] }
+    links[link(car, KIND)] = BARRIER
+    join(mut links, mut lanes, car, lane.to_u64(), follower)
+    long
+}
+
+fn unblock(mut links: [u32], mut lanes: [u32], car: u32) { if links[link(car, LANE)] != NOBODY { leave(mut links, mut lanes, car) } }

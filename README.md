@@ -291,6 +291,7 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
 
 ## Traffic
 
+- The front page is the living highway: up to a million cars in 3D. `HIGHWAY_PLAN.md` says how it works and what's next. The rest of this is the small roads.
 - `traffic/` is the Scala version's `TrackLane`, `TrackRoad` and `MOBIL` in plain metres and seconds, with its specs' behaviors as tests. After 30 seconds its
   rings have the same laps as Scala's `traffic_compare_ring_traffic`: 7, 10 and 7 for 8, 16 and 22 cars. Change a constant in both.
 - A street is a road whose lanes are `open`, with the same drivers, folded into an S to fit a phone (`shape.blood`). Unlike Scala's, its cars never

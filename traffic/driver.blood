@@ -17,14 +17,25 @@ pub const STEP: f64 = 0.1
 
 pub fn from_kmh(kmh: f64) -> f64 { kmh / 3.6 }
 
+/// What sort of driver someone is. These are the ones on small roads.
+@derive(Copy)
+pub struct Driver {
+    pub pull: f64 = PULL,
+    pub brake: f64 = BRAKE,
+    pub headway: f64 = HEADWAY,
+    pub standing: f64 = STANDING_GAP,
+}
+
 /// What a driver at `speed` who wants to go `wanted` does about a car `gap` ahead that they're closing on at `closing`.
-pub fn reaction(speed: f64, wanted: f64, closing: f64, gap: f64) -> f64 {
+pub fn Driver.react(d: Driver, speed: f64, wanted: f64, closing: f64, gap: f64) -> f64 {
     let room = std.f64.max(gap, LEAST_GAP)
-    let hoped = STANDING_GAP + std.f64.max(0.0, speed * HEADWAY + speed * closing / (2.0 * std.f64.sqrt(PULL * BRAKE)))
+    let hoped = d.standing + std.f64.max(0.0, speed * d.headway + speed * closing / (2.0 * std.f64.sqrt(d.pull * d.brake)))
     let eager = speed / wanted
     let close = hoped / room
-    PULL * (1.0 - eager * eager * eager * eager - close * close)
+    d.pull * (1.0 - eager * eager * eager * eager - close * close)
 }
+
+pub fn reaction(speed: f64, wanted: f64, closing: f64, gap: f64) -> f64 { Driver {}.react(speed, wanted, closing, gap) }
 
 /// A car's speed after `dt`, and how far it got. It stops instead of reversing.
 pub fn moved(speed: f64, pull: f64, dt: f64) -> (f64, f64) {

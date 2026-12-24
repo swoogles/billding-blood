@@ -3,10 +3,11 @@ import { installed } from '/install.js'
 import { homeScreen } from '/home.js'
 import { kept } from '/outbox.js'
 import { starField } from './stars.js'
-import { recorder, device, copy } from '/bench.js'
+import { recorder } from '/bench.js'
+import { device, copy } from '/report.js'
 
 const $ = id => document.getElementById(id)
-const RELEASE = 'PHYSICS-RELEASE' // the commit, from tools/site.mjs
+const RELEASE = 'APP-RELEASE' // the commit, from tools/site.mjs
 // Phones get smaller GPU batches (gravity.js) and no million-body lab.
 const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
   || (navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches)

@@ -1,0 +1,39 @@
+body.highway { --card:#17131f; --paper:#241d30; --ink:#fdf1e4; --soft:#cdbfd0; --edge:#ffffff2b; --tint:#3a2c48; --purple:#ff9d4d; background:#0c0a16; height:100dvh; max-height:var(--visible-height,100dvh); display:flex; flex-direction:column; overflow:hidden; padding-inline:env(safe-area-inset-left) env(safe-area-inset-right) }
+#highway { position:relative; flex:1; min-height:0; overflow:hidden; color:#fdf1e4; font:15px system-ui,sans-serif; background:linear-gradient(#0b0d20,#3a2036 60%,#c0562a) }
+#highway canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:grab; outline:0 }
+#highway canvas:active { cursor:grabbing }
+#highway canvas:focus-visible { box-shadow:inset 0 0 0 2px #ffb45e }
+#highway header { position:absolute; top:max(10px,env(safe-area-inset-top)); left:14px; max-width:calc(100% - 130px); pointer-events:none; text-shadow:0 1px 6px #000a }
+#highway h1 { margin:0; font:800 clamp(20px,5.4vw,28px)/1.15 system-ui,sans-serif; letter-spacing:-.02em }
+#flow { display:block; font-size:14px; font-variant-numeric:tabular-nums; margin-top:2px }
+#highway button, #highway select { font:600 14px system-ui,sans-serif; color:inherit; background:#17131fd9; border:1px solid #ffffff2b; border-radius:12px; min-height:44px; padding:0 12px; cursor:pointer }
+#highway button:focus-visible, #highway select:focus-visible, #highway a:focus-visible { outline:2px solid #ffb45e; outline-offset:1px }
+#highway #speed-note { pointer-events:auto; background:none; border:0; padding:0 8px 0 0; min-height:32px; font:12px ui-monospace,monospace; color:#ffd9ab; text-shadow:inherit }
+#more { position:absolute; top:max(10px,env(safe-area-inset-top)); right:12px }
+#dials-panel { position:absolute; top:calc(max(10px,env(safe-area-inset-top)) + 52px); right:12px; box-sizing:border-box; width:min(300px,100% - 24px); max-height:calc(100% - 74px); overflow-y:auto; overscroll-behavior:contain; display:grid; gap:10px; padding:14px; border:1px solid #ffffff2b; border-radius:16px; background:#17131ff2; z-index:2 }
+#dials-panel[hidden], #riding[hidden], #timing[hidden] { display:none }
+#dials-panel label { display:grid; grid-template-columns:1fr auto; align-items:center; gap:4px 10px }
+#dials-panel input { grid-column:1/3; width:100%; height:28px; margin:0; accent-color:#ff9d4d }
+#dials-panel a { color:#ffd9ab; min-height:44px; display:flex; align-items:center; justify-content:center }
+#highway section { position:absolute; bottom:10px; left:50%; transform:translateX(-50%); width:min(460px,100% - 16px); display:grid; gap:6px }
+#tools, #moves { display:grid; grid-template-columns:repeat(4,1fr); gap:6px }
+#highway section button { padding:0 4px; font-size:clamp(12px,3.4vw,14px) }
+#tools { background:#17131fd9; border:1px solid #ffffff2b; border-radius:14px; padding:3px; gap:3px }
+#highway #tools button { background:none; border-color:transparent; border-radius:11px }
+#highway #tools button[aria-pressed=true] { background:#ff9d4d; color:#1c0f05 }
+#riding { position:absolute; bottom:122px; left:50%; transform:translateX(-50%); display:flex; gap:6px; white-space:nowrap }
+#highway #slam { background:#c5281c; border-color:#ff8a78 }
+#hint { position:absolute; bottom:176px; left:50%; transform:translateX(-50%); margin:0; box-sizing:border-box; width:max-content; max-width:calc(100% - 32px); padding:8px 14px; border-radius:20px; background:#17131fd9; font-size:14px; text-align:center; opacity:0; transition:opacity .3s; pointer-events:none }
+#hint.on { opacity:1 }
+#timing { position:absolute; bottom:10px; left:50%; transform:translateX(-50%); box-sizing:border-box; width:min(420px,100% - 16px); display:grid; gap:8px; padding:14px; border-radius:16px; border:1px solid #ffffff2b; background:#17131ff2; z-index:3 }
+#timing progress { width:100%; accent-color:#ff9d4d }
+.timing #highway :is(section,#more,#riding,#hint) { display:none }
+#report { box-sizing:border-box; width:min(560px,100% - 16px); max-height:85dvh; margin:auto; padding:18px; border-radius:16px; border:1px solid #ffffff2b; background:#17131f; color:#fdf1e4 }
+#report h2 { margin:0 0 10px; font-size:20px }
+#report pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.5 ui-monospace,monospace; margin:0 0 14px; user-select:text }
+#report div { display:flex; gap:8px }
+@media (max-height:560px) {
+  #highway section { width:min(700px,100% - 16px); grid-template-columns:1fr 1fr }
+  #riding { bottom:66px }
+  #hint { bottom:118px }
+}

@@ -15,7 +15,7 @@ const turn = (p, name, to) => p.getByRole('slider', { name }).evaluate((e, v) =>
 const said = (p, name) => p.getByRole('slider', { name }).getAttribute('aria-valuetext')
 
 run(async person => {
-  const p = await person('traffic')
+  const p = await person('traffic', undefined, '/?scene=ring-16')
   await until('opens without signing in', has(p, 'Ring road, 16 cars', 'Pause', 'Brake a car'))
   await until('and goes', async () => { const a = await picture(p); await nap(50); return a !== await picture(p) })
   check('says what it is', /ring road/.test(await p.getAttribute('canvas.drawing', 'aria-label')))

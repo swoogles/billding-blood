@@ -4,6 +4,9 @@ namespace client
 @derive(Copy)
 pub enum RoadMsg { Run, Reset, Brake, Swerve, Scenes }
 
+/// The front page, which isn't drawn here (web/apps/traffic/highway.js).
+const HIGHWAY: str = "Living highway, in 3D"
+
 /// One lane, with enough cars for a jam that stays once it has begun.
 const FIRST_SCENE: u64 = 1
 
@@ -42,7 +45,9 @@ pub fn update_roads(mut m: Model, msg: RoadMsg) {
         .Scenes => {
             let all = traffic.scenes()
             let now = all[m.roads.scene].name.clone()
-            m.page.show_sheet("scene", "Scenes", "", now, [s.name.clone() for s in all])
+            let names: Vec<str> = [HIGHWAY.clone()]
+            for s in all { names.push(s.name.clone()) }
+            m.page.show_sheet("scene", "Scenes", "", now, names)
         },
     }
     m.lay_out_roads()
@@ -82,6 +87,7 @@ pub fn roads_heard(mut m: Model, e: kit.Event) -> bool {
         },
         .Filled(f) => {
             if f.id != "scene" || f.values.is_empty() { return true }
+            if f.values[0] == HIGHWAY { m.page.visit("traffic", "/"); return true }
             let all = traffic.scenes()
             for i in 0..all.len() {
                 if all[i].name != f.values[0] { continue }
