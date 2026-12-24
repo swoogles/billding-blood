@@ -25,6 +25,9 @@ pub const LIME: u32 = 0xE2EDAB
 pub const ORCHID: u32 = 0xF3C7FA
 pub const LAGOON: u32 = 0x007C85
 pub const CLOVER: u32 = 0x08633A
+/// Family Feasts' own: a tomato on peach paper.
+pub const TOMATO: u32 = 0xE5432D
+pub const PEACH: u32 = 0xFFF4E6
 pub const GROUP0: u32 = 0x2E9BD6
 pub const GROUP1: u32 = 0xE08A00
 pub const GROUP2: u32 = 0xE0457B
@@ -153,15 +156,48 @@ pub struct Looks {
     pub open_cell: ui.StyleId,
     pub words: ui.StyleId,
     pub chosen_words: ui.StyleId,
+    /// A section's card, in pieces from top to bottom: see [[Row.Section]]. `frame` is its edge and the shadow it casts,
+    /// `inside` what's within, each with its corners rounded where the piece is the top, the bottom or both.
+    pub frame: Vec<ui.StyleId>,
+    pub inside: Vec<ui.StyleId>,
+    pub shadow: ui.StyleId,
+    pub divider: ui.StyleId,
+    /// How wide a section's edge is, and whether it casts a shadow.
+    pub edge_w: f32,
+    pub shadowed: bool,
+    pub section: ui.StyleId,
+    pub aside: ui.StyleId,
+    pub amount: ui.StyleId,
+    pub big_amount: ui.StyleId,
+    /// A step's number, and the circle it's in.
+    pub number: ui.StyleId,
+    pub circle: ui.StyleId,
+    /// The first chip is the app's own color; the rest go through `accents()` when bold. `chip_words` are what's
+    /// on them, in the same order.
+    pub chips: Vec<ui.StyleId>,
+    pub chip_words: Vec<ui.StyleId>,
+    /// A title that may take several lines.
+    pub display: ui.StyleId,
 }
 
-pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str) -> Looks {
+/// An app's own paper and accent: the color it's known by, on its primary buttons, step numbers and
+/// section names. `accent` is what it asks for in `begin`, and the page around it takes the same.
+pub fn tones(theme: str, accent: str) -> (u32, u32) {
     let pop = theme == "pop"
-    let paper = if pop { LILAC } else { PAPER }
-    let accent = if pop { VIOLET } else { PURPLE }
+    if accent == "tomato" { (if pop { PEACH } else { PAPER }, TOMATO) }
+    else if pop { (LILAC, VIOLET) }
+    else { (PAPER, PURPLE) }
+}
+
+pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str, tone: str = "") -> Looks {
+    let pop = theme == "pop"
+    let (paper, accent) = tones(theme, tone)
     let ink = if pop { PLUM } else { INK }
     let edge = if pop { PLUM } else { EDGE }
     let highlight = if pop { SUN } else { TINT }
+    let edge_w: f32 = if pop { 2.0 } else { 1.0 }
+    // What's chosen is in the accent on the highlight, unless the two are too alike to read.
+    let chosen_ink = if contrast(accent, highlight) >= 4.5 { accent } else { ink }
     let tap = ui.Style {
         font: ui.Font.aligned(TEXT_SIZE, ui.FACE_REGULAR, .Left), color: .Some(color(ink)),
         bg: .Some(color(if pop { CARD } else { paper })), hover_bg: .Some(color(if pop { MINT } else { TINT })),
@@ -197,11 +233,11 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str) -> Looks {
         small: v.style(text_style(SMALL_SIZE, ui.FACE_REGULAR, SOFT)),
         count: v.style(centered_style(SMALL_SIZE, SOFT)),
         row: v.style(button_style(CARD, edge, ink, .Left)),
-        chosen_row: v.style(button_style(highlight, accent, accent, .Left)),
+        chosen_row: v.style(button_style(highlight, chosen_ink, chosen_ink, .Left)),
         jump: v.style(ui.Style { font: ui.Font.aligned(BIG_SIZE, ui.FACE_SEMIBOLD, .Left), ..button_style(CARD, edge, ink, .Left) }),
-        jump_on: v.style(ui.Style { font: ui.Font.aligned(BIG_SIZE, ui.FACE_SEMIBOLD, .Left), ..button_style(highlight, accent, accent, .Left) }),
+        jump_on: v.style(ui.Style { font: ui.Font.aligned(BIG_SIZE, ui.FACE_SEMIBOLD, .Left), ..button_style(highlight, chosen_ink, chosen_ink, .Left) }),
         plain: v.style(button_style(CARD, edge, ink, .Center)),
-        chosen: v.style(button_style(highlight, accent, accent, .Center)),
+        chosen: v.style(button_style(highlight, chosen_ink, chosen_ink, .Center)),
         primary: v.style(button_style(accent, accent, CARD, .Center)),
         big_primary: v.style(ui.Style { font: ui.Font.aligned(BIG_SIZE, ui.FACE_SEMIBOLD, .Center), ..button_style(accent, accent, CARD, .Center) }),
         danger: v.style(button_style(CARD, RED, RED, .Center)),
@@ -213,10 +249,64 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str) -> Looks {
         code: v.style(ui.Style { bg: .Some(color(CODE_PAPER)), radius: 14.0, pad: ui.Insets.xy(14.0, 14.0) }),
         line: v.style(ui.Style { bg: .Some(color(edge)) }),
         cell: v.style(ui.Style { pad: ui.Insets.xy(12.0, 10.0), ..button_style(CARD, edge, ink, .Left) }),
-        chosen_cell: v.style(ui.Style { pad: ui.Insets.xy(12.0, 10.0), ..button_style(highlight, accent, accent, .Left) }),
+        chosen_cell: v.style(ui.Style { pad: ui.Insets.xy(12.0, 10.0), ..button_style(highlight, chosen_ink, chosen_ink, .Left) }),
         open_cell: v.style(button_style(paper, edge, SOFT, .Left)),
         words: v.style(ui.Style { border_w: 0.0, radius: 0.0, pad: ui.Insets.xy(0.0, 0.0), ..button_style(CARD, CARD, ink, .Left) }),
-        chosen_words: v.style(ui.Style { border_w: 0.0, radius: 0.0, pad: ui.Insets.xy(0.0, 0.0), ..button_style(highlight, highlight, accent, .Left) }),
+        chosen_words: v.style(ui.Style { border_w: 0.0, radius: 0.0, pad: ui.Insets.xy(0.0, 0.0), ..button_style(highlight, highlight, chosen_ink, .Left) }),
         band: v.style(ui.Style { bg: .Some(color(highlight)), radius: 10.0, pad: ui.Insets.xy(12.0, 0.0) }),
+        frame: [v.style(ui.Style { bg: .Some(color(edge)), radii: .Some(corners(top, bottom, SECTION_RADIUS)) }) for (top, bottom) in PIECES],
+        inside: [v.style(ui.Style { bg: .Some(color(CARD)), radii: .Some(corners(top, bottom, SECTION_RADIUS - edge_w)) }) for (top, bottom) in PIECES],
+        shadow: v.style(ui.Style { bg: .Some(color(edge)), radius: 2.0 }),
+        divider: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(edge, if pop { 0.18 } else { 0.6 })) }),
+        edge_w,
+        shadowed: pop,
+        section: v.style(text_style(if pop { 20.0 } else { SMALL_SIZE }, ui.FACE_BOLD, if pop { ink } else { accent })),
+        aside: v.style(ui.Style { font: ui.Font.aligned(SMALL_SIZE, ui.FACE_REGULAR, .Right), color: .Some(color(SOFT)), skip_text_measure: true }),
+        amount: v.style(ui.Style { font: ui.Font.aligned(TEXT_SIZE, ui.FACE_BOLD, .Right), color: .Some(color(if pop { ink } else { accent })), skip_text_measure: true }),
+        big_amount: v.style(ui.Style { font: ui.Font.aligned(BIG_SIZE, ui.FACE_BOLD, .Right), color: .Some(color(if pop { ink } else { accent })), skip_text_measure: true }),
+        number: v.style(centered_bold(SMALL_SIZE, if pop { ink } else { CARD })),
+        circle: v.style(ui.Style { bg: .Some(color(if pop { SUN } else { accent })), border: .Some(color(edge)), border_w: if pop { 2.0 } else { 0.0 }, corners: .Circle }),
+        chips: [v.style(ui.Style { bg: .Some(color(rgb)), border: .Some(color(edge)), border_w: if pop { 2.0 } else { 0.0 }, corners: .Capsule }) for rgb in chip_tones(pop, accent)],
+        chip_words: [v.style(centered_bold(SMALL_SIZE, if i == 0 { CARD } else { ink })) for i in 0..chip_tones(pop, accent).len()],
+        display: v.style(text_style(DISPLAY_SIZE, if pop { ui.FACE_BOLD } else { ui.FACE_SEMIBOLD }, ink)),
     }
+}
+
+/// How much two colors stand apart, from 1 to 21, as WCAG measures it: 4.5 is enough for text.
+pub fn contrast(a: u32, b: u32) -> f32 {
+    let (x, y) = (luminance(a), luminance(b))
+    (std.num.max(x, y) + 0.05) / (std.num.min(x, y) + 0.05)
+}
+
+priv fn luminance(rgb: u32) -> f32 {
+    let c = color(rgb)
+    0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+}
+
+/// Letters for a title that may take several lines, and how tall each is.
+pub const DISPLAY_SIZE: f32 = 29.0
+pub const DISPLAY_LINE: f32 = 34.0
+priv const SECTION_RADIUS: f32 = 18.0
+/// A section's pieces: the top and bottom at once, the top, the middle, the bottom.
+priv const PIECES: Vec<(bool, bool)> = [(true, true), (true, false), (false, false), (false, true)]
+
+/// Which of a section's styles is for a piece that is the `top`, the `bottom`, both or neither.
+priv fn piece(top: bool, bottom: bool) -> u64 { if top && bottom { 0 } else if top { 1 } else if bottom { 3 } else { 2 } }
+
+priv fn corners(top: bool, bottom: bool, r: f32) -> ui.CornerRadii {
+    let t: f32 = if top { r } else { 0.0 }
+    let b: f32 = if bottom { r } else { 0.0 }
+    ui.CornerRadii { tl: t, tr: t, br: b, bl: b }
+}
+
+/// The chips' colors: the app's own, then others to tell them apart.
+priv fn chip_tones(pop: bool, accent: u32) -> Vec<u32> {
+    let others: Vec<u32> = if pop { [APRICOT, ROSE, SKY, MINT, LIME, ORCHID] } else { [TINT] }
+    let out: Vec<u32> = [accent]
+    for rgb in others { out.push(rgb) }
+    out
+}
+
+priv fn centered_bold(size: f32, rgb: u32) -> ui.Style {
+    ui.Style { font: ui.Font.aligned(size, ui.FACE_BOLD, .Center), color: .Some(color(rgb)), skip_text_measure: true }
 }

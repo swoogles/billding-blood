@@ -62,9 +62,22 @@ pub enum Row<Msg> {
     TableHead(Vec<str>),
     /// Something said, with things to do about it.
     Line { text: str, buttons: Vec<Button<Msg>> },
+    /// A title that takes the lines it needs. Make it with [[Page.display_row]].
+    Display(Vec<str>),
+    /// Small facts side by side, a line of them at a time. Make it with [[Page.chips_row]].
+    Chips(Vec<Vec<str>>),
+    /// The top of a section's card: its name, and something across from it. Make one, with what's in it, with
+    /// [[Page.measured_rows]] or [[Page.numbered_rows]].
+    Section { title: str, aside: str },
+    /// Something in a section: how much in a `column` that wide, then what. `top` and `bottom` say whether it's
+    /// the top or bottom piece of the card, `first` whether it's the first thing in it.
+    Measured { amount: str, column: f32, lines: Vec<str>, detail: Vec<str>, big: bool, top: bool, first: bool, bottom: bool },
+    /// The `n`th step in a section.
+    Numbered { n: u64, lines: Vec<str>, top: bool, first: bool, bottom: bool },
 }
 
 pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
+    if r.shaped_height() is .Some(h) { return h }
     match r {
         .Gap => 14.0,
         .Native(h) => h,
@@ -90,6 +103,7 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
         .Columns { high, .. } => high,
         .Pick { detail, .. } => if detail.is_empty() { 52.0 } else { 70.0 },
         .Card { head, text, foot, buttons } => card_inside(head.len(), text.len(), foot_height(foot, buttons.len())) + 2.0 * CARD_PAD + 12.0,
+        _ => 0.0,
     }
 }
 
@@ -236,6 +250,7 @@ priv fn Page.taken<Msg>(p: Page, buttons: Vec<Button<Msg>>) -> f32 {
 pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, r: Row<Msg>) {
     let room = p.column()
     let leaf = p.leaf(r)
+    if p.draw_shaped(mut v, look, r, leaf) { return }
     match r {
         .Gap | .Native(_) | .Picture { .. } => {},
         .Title(t) => {
@@ -390,6 +405,7 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
                 for i in 0..buttons.len() { p.button(mut v, look, buttons[i], p.button_width(buttons[i].label), TAP) }
             }
         },
+        _ => {},
     }
 }
 
@@ -470,7 +486,7 @@ pub fn Row.said<Msg>(r: Row<Msg>) -> str {
         .Press(b) => b.label.clone(),
         .Text { lines, .. } => std.text.join(lines, " "),
         .Check { name, .. } => std.text.join(name, " "),
-        _ => "",
+        _ => r.shaped_said() ?? "",
     }
 }
 

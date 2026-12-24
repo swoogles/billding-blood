@@ -23,6 +23,19 @@ pub fn Ingredient.text(i: Ingredient) -> str {
     if i.prep is .Some(p) && !p.is_empty() { "$line, $p" } else { line }
 }
 
+/// How much of it, as "1½ cups", or "" when it doesn't say.
+pub fn Ingredient.measure(i: Ingredient) -> str {
+    let parts: Vec<str> = []
+    if i.amount is .Some(a) { parts.push(amount_text(a)) }
+    if i.unit is .Some(u) && !u.is_empty() { parts.push(if i.amount is .Some(a) { unit_for(u, a) } else { u.clone() }) }
+    std.text.join(parts, " ")
+}
+
+/// What it is, without how much: "flour, sifted".
+pub fn Ingredient.what(i: Ingredient) -> str {
+    if i.prep is .Some(p) && !p.is_empty() { if i.name.is_empty() { p.clone() } else { "${i.name}, $p" } } else { i.name.clone() }
+}
+
 /// Its name on a shopping list, which keeps commas for telling things apart; "" when there's nothing to buy.
 pub fn Ingredient.to_buy(i: Ingredient) -> str { txt.squished(i.name.replace(",", " ").replace("<", " ").replace(">", " ")) }
 

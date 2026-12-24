@@ -15,6 +15,7 @@ pub fn Model.feast_screen(m: Model) -> str {
 
 priv fn serves(r: feasts.Recipe) -> str { if r.servings is .Some(n) { "serves $n" } else { "" } }
 
+
 priv fn all_recipe_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap]
     let tag = m.feasts.place.tag.clone()
@@ -62,17 +63,22 @@ priv fn tag_rows(m: Model) -> Vec<kit.Row<Msg>> {
 }
 
 /// The recipe's ingredients, and where each stands with Groceries.
+/// What goes in it, how much of each lined up down the side.
+priv fn measures(r: feasts.Recipe) -> Vec<kit.Measure> { [kit.Measure { amount: i.measure(), what: i.what() } for i in r.ingredients] }
+
+/// How many of something, said in words.
+priv fn many(n: u64, one: str) -> str { if n == 1 { "1 $one" } else { "$n ${one}s" } }
+
 priv fn ingredient_rows(m: Model, r: feasts.Recipe, mut rows: Vec<kit.Row<Msg>>) {
-    rows.push(.Heading("Ingredients"))
     let picks: Vec<feasts.Pick> = if r.trip.is_empty() { [] } else { r.picks() }
-    for i in r.ingredients {
-        let state = ""
-        for p in picks { if p.ingredient == i.id { state = p.state() } }
-        rows.push(m.page.noted_row(i.text(), state))
+    let items = measures(r)
+    for n in 0..r.ingredients.len() {
+        for p in picks { if p.ingredient == r.ingredients[n].id { items[n].detail = p.state() } }
     }
+    for row in m.page.measured_rows<Msg>("Ingredients", many(items.len(), "item"), items, false) { rows.push(row.clone()) }
     let extra = picks.filter(|p: feasts.Pick| -> bool { p.ingredient.is_empty() })
-    if !extra.is_empty() { rows.push(.Heading("Also for this trip")) }
-    for p in extra { rows.push(m.page.noted_row(p.need.text(), p.state())) }
+    let also = [kit.Measure { amount: "", what: p.need.text(), detail: p.state() } for p in extra]
+    for row in m.page.measured_rows<Msg>("Also for this trip", "", also, false) { rows.push(row.clone()) }
     if !r.trip.is_empty() {
         rows.push(.Heading("On Groceries · ${r.on_groceries()}"))
     }
@@ -80,7 +86,7 @@ priv fn ingredient_rows(m: Model, r: feasts.Recipe, mut rows: Vec<kit.Row<Msg>>)
 
 /// Deciding what to buy for it this time.
 priv fn buy_rows(m: Model, r: feasts.Recipe) -> Vec<kit.Row<Msg>> {
-    let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.text_row(r.title, true)]
+    let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.display_row(r.title)]
     for n in m.page.note_rows<Msg>("Select what you need for this trip. Your recipe stays the same.") { rows.push(n.clone()) }
     rows.push(.Gap)
     let cart: Vec<kit.Row<Msg>> = []
@@ -95,13 +101,14 @@ priv fn buy_rows(m: Model, r: feasts.Recipe) -> Vec<kit.Row<Msg>> {
 }
 
 priv fn recipe_rows(m: Model, r: feasts.Recipe) -> Vec<kit.Row<Msg>> {
-    let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.text_row(r.title, true)]
-    let about = txt.dotted([serves(r), std.text.join(r.tags, ", ")])
-    if !about.is_empty() { for n in m.page.note_rows<Msg>(about) { rows.push(n.clone()) } }
+    let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.display_row(r.title)]
+    let chips: Vec<str> = [serves(r)]
+    for t in r.tags { chips.push(t.clone()) }
+    if chips.any(|c: str| -> bool { !c.is_empty() }) { rows.push(m.page.chips_row(chips)) }
     if r.sourceUrl is .Some(_) { rows.push(feast_press("source", "Where it's from", .Source, .Quiet)) }
     ingredient_rows(m, r, mut rows)
-    if !r.steps.is_empty() { rows.push(.Heading("Steps")) }
-    for i in 0..r.steps.len() { rows.push(m.page.text_row("${i + 1}. ${r.steps[i].text}", false)) }
+    let steps = [s.text.clone() for s in r.steps]
+    for row in m.page.numbered_rows<Msg>("Steps", many(steps.len(), "step"), steps) { rows.push(row.clone()) }
     if r.notes is .Some(n) {
         rows.push(.Heading("Notes"))
         rows.push(m.page.text_row(n, false))
@@ -119,14 +126,13 @@ priv fn cook_rows(m: Model, r: feasts.Recipe) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap]
     let at = m.cook_at()
     if at == 0 || at > r.steps.len() {
-        rows.push(.Heading("Get these out"))
-        for i in r.ingredients { rows.push(m.page.text_row(i.text(), true)) }
+        for row in m.page.measured_rows<Msg>("Get these out", many(r.ingredients.len(), "item"), measures(r), true) { rows.push(row.clone()) }
     } else {
         let step = r.steps[at - 1]
         rows.push(m.page.text_row(step.text, true))
-        let used = r.ingredients.filter(|i: cookbook.Ingredient| -> bool { step.uses.contains(i.id) })
-        if !used.is_empty() { rows.push(.Heading("For this step")) }
-        for i in used { rows.push(m.page.text_row(i.text(), true)) }
+        rows.push(.Gap)
+        let used = [kit.Measure { amount: i.measure(), what: i.what() } for i in r.ingredients if step.uses.contains(i.id)]
+        for row in m.page.measured_rows<Msg>("For this step", "", used, true) { rows.push(row.clone()) }
         if at == r.steps.len() {
             rows.push(.Gap)
             rows.push(.Note("That's the last step."))

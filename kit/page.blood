@@ -118,6 +118,7 @@ priv struct Hello {
     app: str,
     seed: str,
     theme: str = "",
+    accent: str = "",
     zone: str = "",
     waiting: u64,
 }
@@ -191,6 +192,8 @@ priv struct Turn {
 pub struct Page {
     pub app: str = "",
     pub theme: str = "",
+    /// The app's own color, by name: see [[tones]].
+    pub accent: str = "",
     /// The reader's time zone, such as America/Denver.
     pub zone: str = "",
     pub layout: str = "",
@@ -539,6 +542,7 @@ pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
         let hello = std.json.decode<Hello>(text) catch { _ => return .Bad }
         p.app = hello.app.clone()
         p.theme = hello.theme.clone()
+        p.accent = hello.accent.clone()
         p.zone = hello.zone.clone()
         p.seed = hello.seed.clone()
         p.sync.waiting = hello.waiting

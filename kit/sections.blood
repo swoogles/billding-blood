@@ -1,0 +1,264 @@
+/// Parts that give a screen some shape: a title that takes the lines it needs, chips of small facts, and sections,
+/// each a card of its own with a heading and things measured or numbered in it. A section is drawn a row at a time,
+/// each row a piece of the card, so its rows still come and go, and move between screens, one by one.
+namespace kit
+
+/// Room around what's in a section, its edge as wide as it may be, and the shadow it casts below and to the right.
+priv const INSET: f32 = 16.0
+priv const EDGE_ROOM: f32 = 2.0
+priv const CAST: f32 = 3.0
+priv const SECTION_GAP: f32 = 14.0
+priv const SECTION_HEAD: f32 = 44.0
+priv const NUMBER: f32 = 28.0
+priv const COLUMN_GAP: f32 = 10.0
+priv const CHIP_HIGH: f32 = 30.0
+priv const CHIP_GAP: f32 = 6.0
+priv const CHIP_PAD: f32 = 24.0
+/// Above and below each thing in a section.
+priv const ITEM_PAD: f32 = 8.0
+
+/// Something in a section: how much, if it says, then what.
+pub struct Measure {
+    pub amount: str,
+    pub what: str,
+    /// Small print below it.
+    pub detail: str = "",
+}
+
+/// A title as long as it is, over as many lines as it takes.
+pub fn Page.display_row<Msg>(p: Page, title: str) -> Row<Msg> {
+    .Display(p.widths.wrapped(title, DISPLAY_SIZE, p.column(), true))
+}
+
+/// Small facts side by side, starting new lines as they need to. The first is in the app's own color.
+pub fn Page.chips_row<Msg>(p: Page, chips: Vec<str>) -> Row<Msg> {
+    let lines: Vec<Vec<str>> = []
+    let line: Vec<str> = []
+    let used: f32 = 0.0
+    for c in chips {
+        if c.is_empty() { continue }
+        let w = chip_width(p, c)
+        if !line.is_empty() && used + CHIP_GAP + w > p.column() {
+            lines.push(std.mem.take(mut line))
+            used = 0.0
+        }
+        used += (if line.is_empty() { 0.0 } else { CHIP_GAP }) + w
+        line.push(c.clone())
+    }
+    if !line.is_empty() { lines.push(line) }
+    .Chips(lines)
+}
+
+priv fn chip_width(p: Page, chip: str) -> f32 { std.f32.ceil(p.widths.of(chip, SMALL_SIZE, true)) + CHIP_PAD }
+
+/// How much room is left for words in a section, once its edges, shadow and anything beside them are taken.
+priv fn Page.section_room(p: Page, beside: f32) -> f32 { p.column() - CAST - 2.0 * (EDGE_ROOM + INSET) - (if beside > 0.0 { beside + COLUMN_GAP } else { 0.0 }) }
+
+/// A section of things measured: `title` at the top, `aside` across from it, and the amounts lined up in a column as
+/// wide as the widest. `big` is for reading from across a room. Nothing at all when there's nothing in it.
+pub fn Page.measured_rows<Msg>(p: Page, title: str, aside: str, items: Vec<Measure>, big: bool) -> Vec<Row<Msg>> {
+    let out: Vec<Row<Msg>> = []
+    if items.is_empty() { return out }
+    let size: f32 = if big { BIG_SIZE } else { TEXT_SIZE }
+    let column: f32 = 0.0
+    for i in items { if !i.amount.is_empty() { column = std.num.max(column, std.f32.ceil(p.widths.of(i.amount, size, true))) } }
+    column = std.num.min(column, std.f32.floor(p.column() * 0.3))
+    let room = p.section_room(column)
+    if !title.is_empty() { out.push(.Section { title: title.clone(), aside: aside.clone() }) }
+    for n in 0..items.len() {
+        let i = items[n]
+        let lines = p.widths.wrapped(i.what, size, room)
+        if lines.is_empty() { lines.push("") }
+        out.push(.Measured {
+            amount: p.widths.fitted(i.amount, size, true, column), column, lines, detail: p.widths.wrapped(i.detail, SMALL_SIZE, room),
+            big, top: n == 0 && title.is_empty(), first: n == 0, bottom: n + 1 == items.len(),
+        })
+    }
+    out
+}
+
+/// A section of steps, numbered from 1.
+pub fn Page.numbered_rows<Msg>(p: Page, title: str, aside: str, steps: Vec<str>) -> Vec<Row<Msg>> {
+    let out: Vec<Row<Msg>> = []
+    if steps.is_empty() { return out }
+    let room = p.section_room(NUMBER)
+    if !title.is_empty() { out.push(.Section { title: title.clone(), aside: aside.clone() }) }
+    for n in 0..steps.len() {
+        out.push(.Numbered { n: n + 1, lines: p.widths.wrapped(steps[n], TEXT_SIZE, room), top: n == 0 && title.is_empty(), first: n == 0, bottom: n + 1 == steps.len() })
+    }
+    out
+}
+
+/// How much taller a piece is for being the top or bottom of its section.
+priv fn ends(top: bool, bottom: bool) -> f32 { (if top { EDGE_ROOM } else { 0.0 }) + if bottom { EDGE_ROOM + CAST + SECTION_GAP } else { 0.0 } }
+
+priv fn measured_height(lines: u64, detail: u64, big: bool) -> f32 {
+    lines.to_f32() * (if big { BIG_LINE } else { TEXT_LINE }) + detail.to_f32() * SMALL_LINE + 2.0 * ITEM_PAD
+}
+
+priv fn numbered_height(lines: u64) -> f32 { std.num.max(lines.to_f32() * TEXT_LINE, NUMBER) + 2.0 * ITEM_PAD }
+
+/// How tall one of the parts here is, or `None` for one that isn't.
+pub fn Row.shaped_height<Msg>(r: Row<Msg>) -> Option<f32> {
+    match r {
+        .Display(lines) => .Some(lines.len().to_f32() * DISPLAY_LINE + 10.0),
+        .Chips(lines) => .Some(lines.len().to_f32() * (CHIP_HIGH + CHIP_GAP) + 10.0),
+        .Section { .. } => .Some(SECTION_HEAD + EDGE_ROOM),
+        .Measured { lines, detail, big, top, bottom, .. } => .Some(measured_height(lines.len(), detail.len(), big) + ends(top, bottom)),
+        .Numbered { lines, top, bottom, .. } => .Some(numbered_height(lines.len()) + ends(top, bottom)),
+        _ => .None,
+    }
+}
+
+/// An empty space, `w` by `h`.
+priv fn space<Msg>(mut v: ui.View<Msg>, key: str, w: ui.Sizing, h: ui.Sizing) { v.col(key, ui.Box { w, h }) { _ => } }
+
+/// One piece of a section's card, `inner` tall inside its edges, with what `r` says in it. The edge closes
+/// over the top of the top piece and under the bottom one, and the shadow falls to the right and below.
+priv fn Page.draw_piece<Msg>(p: Page, mut v: ui.View<Msg>, look: Looks, r: Row<Msg>, leaf: str, inner: f32, top: bool, bottom: bool) {
+    let room = p.column()
+    let k = piece(top, bottom)
+    let e = look.edge_w
+    let cast: f32 = if look.shadowed { CAST } else { 0.0 }
+    let framed = inner + (if top { EDGE_ROOM } else { 0.0 }) + if bottom { EDGE_ROOM } else { 0.0 }
+    v.col("piece", ui.Box { w: px(room), h: .Fill }) { mut v =>
+        v.row("framed", ui.Box { w: px(room), h: px(framed) }) { mut v =>
+            v.col("frame", ui.Box { style: look.frame[k], w: px(room - CAST), h: px(framed) }) { mut v =>
+                if top { space(mut v, "over", .Fill, px(EDGE_ROOM)) }
+                v.row("sides", ui.Box { w: .Fill, h: px(inner) }) { mut v =>
+                    space(mut v, "left", px(e), .Fill)
+                    v.col("inside", ui.Box { style: look.inside[k], w: .Fill, h: .Fill }) { mut v => p.fill_piece(mut v, look, r, leaf) }
+                    space(mut v, "right", px(e), .Fill)
+                }
+                if bottom { space(mut v, "under", .Fill, px(EDGE_ROOM)) }
+            }
+            if cast > 0.0 {
+                v.col("cast", ui.Box { w: px(cast), h: px(framed) }) { mut v =>
+                    if top { space(mut v, "drop", px(cast), px(cast)) }
+                    v.col("shade", ui.Box { style: look.shadow, w: px(cast), h: .Fill }) { _ => }
+                }
+            }
+        }
+        if bottom && cast > 0.0 {
+            v.row("below", ui.Box { w: px(room), h: px(cast) }) { mut v =>
+                space(mut v, "drop", px(cast), px(cast))
+                v.col("shade", ui.Box { style: look.shadow, w: px(room - cast), h: px(cast) }) { _ => }
+            }
+        }
+    }
+}
+
+/// Draws one of the parts here, if `r` is one, and says whether it was.
+pub fn Page.draw_shaped<Msg>(p: Page, mut v: ui.View<Msg>, look: Looks, r: Row<Msg>, leaf: str) -> bool {
+    match r {
+        .Display(lines) => draw_display(mut v, look, p.column(), lines, leaf),
+        .Chips(lines) => p.draw_chips(mut v, look, lines),
+        .Section { .. } => p.draw_piece(mut v, look, r, leaf, SECTION_HEAD, true, false),
+        .Measured { lines, detail, big, top, bottom, .. } => p.draw_piece(mut v, look, r, leaf, measured_height(lines.len(), detail.len(), big), top, bottom),
+        .Numbered { lines, top, bottom, .. } => p.draw_piece(mut v, look, r, leaf, numbered_height(lines.len()), top, bottom),
+        _ => return false,
+    }
+    true
+}
+
+priv fn draw_display<Msg>(mut v: ui.View<Msg>, look: Looks, room: f32, lines: Vec<str>, leaf: str) {
+    v.col("display", ui.Box { w: px(room), h: .Fill }) { mut v =>
+        for i in 0..lines.len() {
+            v.text_box("$i", lines[i], px(room), px(DISPLAY_LINE), look.display)
+            if i == 0 && !leaf.is_empty() { v.shared(leaf) }
+        }
+    }
+}
+
+priv fn Page.draw_chips<Msg>(p: Page, mut v: ui.View<Msg>, look: Looks, lines: Vec<Vec<str>>) {
+    let room = p.column()
+    let n: u64 = 0
+    v.col("chips", ui.Box { w: px(room), h: .Fill, gap: CHIP_GAP }) { mut v =>
+        for l in 0..lines.len() {
+            v.row("line-$l", ui.Box { w: px(room), h: px(CHIP_HIGH), gap: CHIP_GAP }) { mut v =>
+                for c in lines[l] {
+                    let k = if n == 0 { 0 } else { 1 + (n - 1) % (look.chips.len() - 1) }
+                    let w = chip_width(p, c)
+                    v.col("chip-$n", ui.Box { style: look.chips[k], w: px(w), h: px(CHIP_HIGH), align: .Center }) { mut v =>
+                        v.text_box("t", c, px(w), px(CHIP_HIGH), look.chip_words[k])
+                    }
+                    n += 1
+                }
+            }
+        }
+    }
+}
+
+/// What's inside a piece of a section's card.
+priv fn Page.fill_piece<Msg>(p: Page, mut v: ui.View<Msg>, look: Looks, r: Row<Msg>, leaf: str) {
+    match r {
+        .Section { title, aside } => {
+            let w = p.column() - CAST - 2.0 * (EDGE_ROOM + INSET)
+            let side: f32 = if aside.is_empty() { 0.0 } else { std.f32.ceil(p.widths.of(aside, SMALL_SIZE, false)) + 4.0 }
+            space(mut v, "over", .Fill, px(12.0))
+            v.row("head", ui.Box { w: .Fill, h: px(26.0), align: .Center }) { mut v =>
+                space(mut v, "in", px(INSET), .Fill)
+                v.text_box("t", p.widths.fitted(title, 20.0, true, w - side), px(w - side), px(26.0), look.section)
+                if !leaf.is_empty() { v.shared(leaf) }
+                v.text_box("aside", aside, px(side), px(26.0), look.aside)
+            }
+        },
+        .Measured { amount, column, lines, detail, big, first, .. } => {
+            let line: f32 = if big { BIG_LINE } else { TEXT_LINE }
+            let w = p.section_room(column)
+            if first { space(mut v, "over", .Fill, px(ITEM_PAD)) } else { rule(mut v, look) }
+            v.row("item", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                space(mut v, "in", px(INSET), .Fill)
+                if column > 0.0 {
+                    v.text_box("amount", amount, px(column), px(line), if big { look.big_amount } else { look.amount })
+                    space(mut v, "gap", px(COLUMN_GAP), .Fill)
+                }
+                v.col("what", ui.Box { w: px(w), h: .Fill }) { mut v =>
+                    for i in 0..lines.len() {
+                        v.text_box("$i", lines[i], px(w), px(line), if big { look.big } else { look.body })
+                        if i == 0 && !leaf.is_empty() { v.shared(leaf) }
+                    }
+                    for i in 0..detail.len() { v.text_box("detail-$i", detail[i], px(w), px(SMALL_LINE), look.small) }
+                }
+            }
+        },
+        .Numbered { n, lines, first, .. } => {
+            let w = p.section_room(NUMBER)
+            if first { space(mut v, "over", .Fill, px(ITEM_PAD)) } else { rule(mut v, look) }
+            v.row("step", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                space(mut v, "in", px(INSET), .Fill)
+                v.col("n", ui.Box { style: look.circle, w: px(NUMBER), h: px(NUMBER), align: .Center }) { mut v =>
+                    v.text_box("t", "$n", px(NUMBER), px(NUMBER), look.number)
+                }
+                space(mut v, "gap", px(COLUMN_GAP), .Fill)
+                v.col("what", ui.Box { w: px(w), h: .Fill }) { mut v =>
+                    for i in 0..lines.len() {
+                        v.text_box("$i", lines[i], px(w), px(TEXT_LINE), look.body)
+                        if i == 0 && !leaf.is_empty() { v.shared(leaf) }
+                    }
+                }
+            }
+        },
+        _ => {},
+    }
+}
+
+/// The line between two things in a section, in the room above the second.
+priv fn rule<Msg>(mut v: ui.View<Msg>, look: Looks) {
+    v.row("rule", ui.Box { w: .Fill, h: px(ITEM_PAD) }) { mut v =>
+        space(mut v, "in", px(INSET), .Fill)
+        v.col("line", ui.Box { style: look.divider, w: .Fill, h: px(1.5) }) { _ => }
+        space(mut v, "out", px(INSET), .Fill)
+    }
+}
+
+/// What one of the parts here says, or `None` for one that isn't.
+pub fn Row.shaped_said<Msg>(r: Row<Msg>) -> Option<str> {
+    match r {
+        .Display(lines) => .Some(std.text.join(lines, " ")),
+        .Section { title, .. } => .Some(title.clone()),
+        .Measured { amount, lines, .. } => .Some(txt.squished("$amount ${std.text.join(lines, " ")}")),
+        .Numbered { n, lines, .. } => .Some("$n. ${std.text.join(lines, " ")}"),
+        _ => .None,
+    }
+}

@@ -1,0 +1,51 @@
+namespace kit
+
+/// A phone-sized page with every character 8 px wide.
+priv fn narrow() -> Page { Page { width: 400.0, height: 800.0, widths: txt.Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } } }
+
+priv fn words_of(rows: Vec<Row<u64>>) -> Vec<str> {
+    let out: Vec<Words> = []
+    for r in rows { r.add_to(mut out) }
+    [w.text.clone() for w in out]
+}
+
+test "a section is one card: its heading opens it, and only its last row closes it and casts the shadow" {
+    let rows = narrow().measured_rows<u64>("Ingredients", "3 items", [Measure { amount: "1 lb", what: "chicken" }, Measure { amount: "", what: "lime" }, Measure { amount: "2 tbsp", what: "flour" }], false)
+    assert rows.len() == 4
+    assert rows[0] is .Section { title, .. } && title == "Ingredients"
+    let flags = [match r { .Measured { top, first, bottom, .. } => "$top $first $bottom", _ => "" } for r in rows.slice(1, 4)]
+    assert flags == ["false true false", "false false false", "false false true"]
+    // The last is taller by the card's edge, its shadow and the room before what follows.
+    assert rows[3].height() > rows[2].height()
+}
+
+test "without a heading the first thing opens the card, and an empty section isn't there at all" {
+    let rows = narrow().numbered_rows<u64>("", "", ["Chop.", "Simmer."])
+    assert rows[0] is .Numbered { top, first, .. } && top && first
+    assert narrow().measured_rows<u64>("Also for this trip", "", [], false).is_empty()
+}
+
+test "amounts line up in a column as wide as the widest of them" {
+    let rows = narrow().measured_rows<u64>("", "", [Measure { amount: "1 lb", what: "chicken" }, Measure { amount: "1½ tsp", what: "turmeric" }], false)
+    let columns = [match r { .Measured { column, .. } => column, _ => 0.0 } for r in rows]
+    assert columns[0] == columns[1] && columns[0] == 6.0 * 8.0 * TEXT_SIZE / 16.0
+}
+
+test "it reads out as it did before it had a shape: how much, what, then how it stands" {
+    let rows = narrow().measured_rows<u64>("Ingredients", "2 items", [Measure { amount: "2", what: "leeks, sliced thin", detail: "On Groceries" }], false)
+    for s in narrow().numbered_rows<u64>("Steps", "", ["Soften the leeks."]) { rows.push(s.clone()) }
+    assert words_of(rows) == ["Ingredients · 2 items", "2 leeks, sliced thin · On Groceries", "Steps", "1. Soften the leeks."]
+}
+
+test "chips start a new line when the next won't fit" {
+    let p = Page { width: 200.0, ..narrow() }
+    let row = p.chips_row<u64>(["serves 4", "dinner", "chicken", "stir-fry", ""])
+    assert row is .Chips(lines) && lines.len() > 1 && lines[0][0] == "serves 4"
+    assert words_of([row]) == ["serves 4, dinner, chicken, stir-fry"]
+}
+
+test "what's chosen is in the app's color, unless that's too hard to read on the highlight" {
+    assert contrast(VIOLET, SUN) >= 4.5
+    assert contrast(TOMATO, SUN) < 4.5
+    assert contrast(INK, CARD) > 12.0
+}

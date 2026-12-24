@@ -501,6 +501,7 @@ export function begin(settings) {
   installed(() => form.isOpen() || holding() || fetching > 0 || (!!box.value && bar.className !== 'search') || changes.count() > 0 || sound.busy() || film.busy() || tape.busy() || clocks.busy() || !!own.busy?.())
   const name = document.getElementById('current-app').textContent
   if (own.theme) document.documentElement.dataset.theme = own.theme
+  if (own.accent) document.documentElement.dataset.accent = own.accent
   let layout
   const preferences = display(saved, own.layouts, value => {
     layout = value
@@ -525,7 +526,7 @@ export function begin(settings) {
       ({ app, send } = surface)
       watchOver({ frame: surface.frame, mayLose, repair() { document.body.style.height = ''; send() } })
       // A start for ids made on this page, that no other page has.
-      app.event(EVENT.app, JSON.stringify({ app: own.app, theme: own.theme || '', zone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? '', seed: id(), waiting: changes.count() }))
+      app.event(EVENT.app, JSON.stringify({ app: own.app, theme: own.theme || '', accent: own.accent || '', zone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? '', seed: id(), waiting: changes.count() }))
       if (layout) app.event(18, layout)
       app.event(19, document.documentElement.dataset.motion || (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Minimal' : 'Gentle'))
       app.event(EVENT.widths, widths())
