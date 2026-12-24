@@ -50,7 +50,8 @@ Validate the worker and renderer choices in Phase 0. The existing build uses `wa
 
 ## Phase 2 — Interactive sandbox
 
-- [ ] **2.1** Add selection, inspector, body following, center-of-mass tracking, automatic framing, and perspective/orthographic modes. Check camera changes leave state untouched.
+- [x] **2.1a** Tap a star to follow it, inspect XYZ and speed, draw its recent path and release without advancing a paused simulation.
+- [ ] **2.1b** Add center-of-mass tracking, automatic framing, and perspective/orthographic modes. Check camera changes leave state untouched.
 - [ ] **2.2** Add an empty sandbox, selectable placement plane, drag-to-set velocity, numeric XYZ editing, deletion, and group insertion. Verify an out-of-plane launch from two camera angles.
 - [ ] **2.3** Add live gravity, damping, and collision controls. Separate restart-only settings such as initial separation, count, spin, and seed. Verify edits apply at the advertised time.
 - [ ] **2.4** Implement collision detection and optional merging. Test mass and linear momentum conservation, deterministic merge order, and selection after a merge.
@@ -113,3 +114,5 @@ Median worker ms per step on M1 Max, `node e2e/physics_bench.cjs` and `BROWSER=w
 2026-12-23 | WebGL milestone | User's phone before GPU rendering: 10,000 smooth, 25,000 struggling. Added WebGL2 point sprites, interpolation between completed snapshots, immediate worker dispatch when simulation time is owed, and a draw-rate meter. Canvas 2D remains the fallback and draws the octree. FPS measures submitted draws, steps/s counts actual physics ticks. No change to force calculations. No new Blood technique to highlight.
 
 M1 Max at 390×844 CSS pixels, device scale 2, Fast mode, initial grazing encounter, first second with tree hidden: WebKit 59 fps / 58 steps/s at 10k, 58 fps / 20 steps/s at 25k; Chromium 59 / 50.2 and 58 / 17.7. Both passed `e2e/physics.cjs`. These are short desktop samples; physical phone performance after this release remains unmeasured.
+
+2026-12-23 | 2.1a complete | WebKit and Chromium passed `e2e/physics.cjs`, including orbit vs tap, keyboard selection and paused time. Chromium touch emulation at 25k verified pinch and tap separately. Tracking uses the particle's fixed array index and keeps up to 180 displayed snapshots of its path. Introduce stable identities before insertion, deletion or merging. Browser-only change, no new Blood highlight. Next: 2.1b or 1.1 for editable bodies.

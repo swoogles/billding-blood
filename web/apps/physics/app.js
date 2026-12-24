@@ -21,6 +21,25 @@ let running = !matchMedia('(prefers-reduced-motion: reduce)').matches
 let pending = false, reset = true, singles = 0, latest, spare, dirty = true
 let last = 0, credit = 0
 let refresh = false, elapsed = 0, ticks = 0, compute = 0, measuredAt = 0
+let tracked = -1, tap, pick, displayed, prior, current
+const trail = []
+function follow(index) {
+  tracked = index
+  trail.length = 0
+  $('follow').textContent = index < 0 ? 'Follow a star' : `Release star #${index+1} ×`
+  $('details').hidden = index < 0
+  dirty = true
+}
+$('follow').onclick = () => follow(tracked < 0 ? 0 : -1)
+canvas.onkeydown = e => {
+  if (!latest) return
+  if (e.key === 'Escape') follow(-1)
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault()
+    const delta = e.key === 'ArrowLeft' ? -1 : 1
+    follow((latest.count + (tracked < 0 ? 0 : tracked + delta)) % latest.count)
+  }
+}
 function play(value) {
   running = value
   dirty = true
@@ -29,6 +48,8 @@ function play(value) {
 }
 play(running)
 function restart() {
+  follow(-1)
+  pick = null
   reset = true
   frames = ticks = compute = measuredAt = 0
   zoom = 1
@@ -42,6 +63,7 @@ $('step').onclick = () => { play(false); singles++ }
 $('gravity').oninput = () => { $('strength').value = Number($('gravity').value).toFixed(1) }
 $('tree').onchange = () => { dirty = refresh = true }
 $('home').onclick = () => {
+  follow(-1)
   yaw = -.46; tilt = .63
   zoom = latest ? 1 / Math.max(.6, latest.frame[latest.count * 6 + 3]) : 1
   dirty = true
@@ -52,11 +74,23 @@ function magnify(factor) {
 }
 canvas.onwheel = e => { e.preventDefault(); magnify(Math.exp(-e.deltaY * .001)) }
 const touches = new Map()
-canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); touches.set(e.pointerId, e) }
+canvas.onpointerdown = e => {
+  canvas.setPointerCapture(e.pointerId)
+  tap = touches.size === 0 && e.button === 0 ? e : null
+  touches.set(e.pointerId, e)
+}
+canvas.onpointerup = e => {
+  if (tap?.pointerId === e.pointerId && Math.hypot(e.clientX-tap.clientX, e.clientY-tap.clientY) < 8) {
+    const rect = canvas.getBoundingClientRect()
+    pick?.(e.clientX-rect.left, e.clientY-rect.top)
+  }
+  tap = null
+}
 canvas.onlostpointercapture = e => touches.delete(e.pointerId)
 canvas.onpointermove = e => {
   const prev = touches.get(e.pointerId)
   if (!prev) return
+  if (tap && Math.hypot(e.clientX-tap.clientX, e.clientY-tap.clientY) >= 8) tap = null
   const other = [...touches.values()].find(t => t !== prev)
   if (other) {
     const span = t => Math.max(1, Math.hypot(t.clientX - other.clientX, t.clientY - other.clientY))
@@ -91,10 +125,63 @@ function draw(snapshot, alpha) {
   ctx.clearRect(0, 0, w, h)
   const a = Math.cos(yaw), b = Math.sin(yaw), c = Math.cos(tilt), s = Math.sin(tilt)
   const scale = Math.min(w * .39, h * .42) * zoom
+  // The worker reuses transferred buffers. Keep the two displayed poses for
+  // picking against the same interpolation as the GPU, even when paused.
+  if (snapshot !== displayed) {
+    const n = count*6
+    if (current?.length !== n) {
+      current = new Float32Array(n)
+      prior = new Float32Array(n)
+    }
+    const old = prior
+    prior = current
+    current = old
+    current.set(f.subarray(0, n))
+    if (!displayed || displayed.count !== count || snapshot.tick === 0) prior.set(current)
+    displayed = snapshot
+  }
+  const at = j => prior[j] + (current[j]-prior[j])*alpha
+  if (tracked >= count) follow(-1)
+  const j = tracked*6
+  const center = tracked < 0 ? [0,0,0] : [at(j), at(j+1), at(j+2)]
   function project(x, y, z) {
+    x -= center[0]; y -= center[1]; z -= center[2]
     const v = x*b + y*a, depth = 4 - (v*s + z*c) * Math.min(1, zoom)
     const k = 4 / Math.max(.1, depth)
     return [w/2 + (x*a-y*b)*scale*k, h*.47 - (v*c-z*s)*scale*k, depth > .1 ? k : 0]
+  }
+  pick = (x, y) => {
+    let closest = -1, best = (count === 2 ? 36 : 22) ** 2
+    for (let i = 0; i < count; i++) {
+      const k = i*6
+      const [u,v,visible] = project(at(k), at(k+1), at(k+2))
+      const distance = (x-u)**2 + (y-v)**2
+      if (visible && distance < best) { closest = i; best = distance }
+    }
+    follow(closest)
+  }
+  if (tracked >= 0) {
+    const speed = Math.hypot(current[j+3],current[j+4],current[j+5])
+    $('details').textContent = `XYZ ${center.map(n => n.toFixed(2)).join('  ')}\nSpeed ${speed.toFixed(3)}`
+    if (trail.at(-1)?.tick !== snapshot.tick) {
+      trail.push({ tick: snapshot.tick, position: [current[j],current[j+1],current[j+2]] })
+      if (trail.length > 180) trail.shift()
+    }
+    ctx.beginPath()
+    for (const point of trail) {
+      const [u,v,k] = project(...(point.tick === snapshot.tick ? center : point.position))
+      if (k) ctx.lineTo(u,v)
+    }
+    ctx.lineWidth = 1.6
+    ctx.strokeStyle = '#fff3afcb'
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(w/2, h*.47, count === 2 ? 26 : 12, 0, Math.PI*2)
+    ctx.strokeStyle = '#fff3af'
+    ctx.shadowColor = '#071020'
+    ctx.shadowBlur = 4
+    ctx.stroke()
+    ctx.shadowBlur = 0
   }
   if ($('tree').checked) {
     ctx.strokeStyle = '#85cdff38'
@@ -117,7 +204,7 @@ function draw(snapshot, alpha) {
     ctx.stroke()
   }
   const diameter = count === 2 ? 96 : Math.max(4, Math.min(14, 630 / Math.sqrt(count)))
-  if (renderStars) return renderStars(snapshot, [a,b,c,s], scale, zoom, diameter*d, alpha)
+  if (renderStars) return renderStars(snapshot, [a,b,c,s], scale, zoom, diameter*d, alpha, center)
   ctx.globalCompositeOperation = 'lighter'
   for (let i = 0; i < count; i++) {
     const j = i*6, [x,y,k] = project(f[j], f[j+1], f[j+2])

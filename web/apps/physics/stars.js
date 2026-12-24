@@ -18,9 +18,10 @@ export function starField(canvas) {
     uniform vec4 rotation;
     uniform vec4 view;
     uniform vec2 timing;
+    uniform vec3 focus;
     out vec3 color;
     void main() {
-      vec3 p = mix(previous, current, timing.x);
+      vec3 p = mix(previous, current, timing.x) - focus;
       float v = dot(p.xy, rotation.yx);
       float depth = 4. - (v*rotation.w + p.z*rotation.z)*view.w;
       float k = 4. / max(.1, depth);
@@ -46,9 +47,10 @@ export function starField(canvas) {
   const rotation = gl.getUniformLocation(program, 'rotation')
   const view = gl.getUniformLocation(program, 'view')
   const timing = gl.getUniformLocation(program, 'timing')
+  const focus = gl.getUniformLocation(program, 'focus')
   const buffers = [gl.createBuffer(), gl.createBuffer()]
   let last
-  return (snapshot, camera, scale, zoom, size, alpha) => {
+  return (snapshot, camera, scale, zoom, size, alpha, center) => {
     const { frame, count } = snapshot
     if (last !== snapshot) {
       buffers.reverse()
@@ -66,6 +68,7 @@ export function starField(canvas) {
     gl.uniform4fv(rotation, camera)
     gl.uniform4f(view, canvas.clientWidth, canvas.clientHeight, scale, Math.min(1, zoom))
     gl.uniform2f(timing, alpha, size)
+    gl.uniform3fv(focus, center)
     gl.drawArrays(gl.POINTS, 0, count)
   }
 }

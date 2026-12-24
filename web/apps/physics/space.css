@@ -10,6 +10,13 @@ main select, main button { font:inherit; color:inherit; border:1px solid #344964
 main #scene { font:bold clamp(18px,3vw,30px) system-ui; margin-left:-5px; padding:0; background:#0a1324; border:0 }
 #stats, main p { color:#a7bdd7; font:13px ui-monospace,monospace; margin:0 }
 #rate { font:12px ui-monospace,monospace; color:#8de6ff }
+#follow { font-size:13px; padding:7px 12px; min-height:36px }
+#details { color:#ffe3b8; font:12px ui-monospace,monospace; white-space:pre; line-height:1.4; background:#071020bf; border-radius:5px; padding:4px }
+#space:focus-visible { outline:2px solid #8de6ff; outline-offset:-2px }
+@media(max-height:520px) {
+  main header #follow { pointer-events:auto }
+  #details { font-size:11px }
+}
 @media(max-height:520px) and (min-width:560px) {
   main header { pointer-events:none }
   main #scene { pointer-events:auto }

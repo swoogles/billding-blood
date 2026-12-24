@@ -7,7 +7,7 @@
 <body>
 <main>
   <canvas id="stars" aria-hidden="true"></canvas>
-  <canvas id="space" aria-label="3D gravity simulation. Drag to orbit, pinch or scroll to zoom."></canvas>
+  <canvas id="space" tabindex="0" aria-label="3D gravity simulation. Tap a body to follow. Arrow keys cycle bodies, Escape releases. Drag to orbit, pinch or scroll to zoom."></canvas>
   <header>
     <small>PHYSICS SANDBOX</small>
     <select id="scene" aria-label="Scenario">
@@ -18,6 +18,8 @@
     </select>
     <output id="stats">Starting gravity engine…</output>
     <span id="rate"></span>
+    <button id="follow" title="Tap a star to choose it, or press here to follow the first one">Follow a star</button>
+    <span id="details" hidden></span>
   </header>
   <aside>
     <label>Gravity <output id="strength">1.0</output><input id="gravity" type="range" min="0" max="3" step="0.1" value="1"></label>
@@ -27,7 +29,7 @@
     <label><input id="tree" type="checkbox"> Show octree</label>
   </aside>
   <section>
-    <p>Drag to orbit · Scroll or pinch to zoom</p>
+    <p>Tap a star to follow · Drag to orbit · Scroll or pinch to zoom</p>
     <button id="play">Pause</button><button id="step">Step</button><button id="reset">Restart</button><button id="home">Fit view</button>
   </section>
 </main>
