@@ -35,18 +35,15 @@ function seed(data, scene) {
 }
 
 let tick = 0, count = 0, serial = 0, merges = 0, unit = 1
-const mobileAgent = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
-let gpu, unavailable = mobileAgent || !navigator.gpu
+let gpu, unavailable = !navigator.gpu
 const profile = new Map()
 onmessage = async ({ data }) => {
   try {
     const { scene, steps, gravity, reset, buffer, theta, showTree, launch, merging } = data
-    const mobile = mobileAgent || data.mobile
-    if (mobile) unavailable = true
     if (reset) {
       count = scene === 'empty' ? 0 : data.count
-      if (!Number.isInteger(count) || count < 0 || count > (mobile ? 10000 : 1000000)) throw Error('Invalid body count')
-      await allocate(mobile ? 10000 : Math.max(101000,count+1000))
+      if (!Number.isInteger(count) || count < 0 || count > 1000000) throw Error('Invalid body count')
+      await allocate(Math.max(101000,count+1000))
       tick = merges = 0
       serial = count
       unit = 1/Math.max(1, count)
@@ -82,11 +79,11 @@ onmessage = async ({ data }) => {
     const times = profile.get(key)
     const large = capacity > 101000
     const auto = !large && data.solver === 'auto' && count >= 10000
-    const eligible = !mobile && steps && !merging && !unavailable && count > 0 && (auto || data.solver === 'gpu')
+    const eligible = steps && !merging && !unavailable && count > 0 && (auto || data.solver === 'gpu')
     if (eligible && !gpu) {
       try {
         if (typeof createGravity === 'undefined') importScripts('/gravity.js')
-        gpu = await createGravity(e,capacity)
+        gpu = await createGravity(e,capacity,data.mobile ? 4096 : Infinity)
       } catch (error) {
         unavailable = true
         console.warn('Using Blood gravity:', error.message)
@@ -124,8 +121,8 @@ onmessage = async ({ data }) => {
       const result = e.advance(p, count*8, q, boxLength, steps ? .004 : 0, gravity, theta, contact, data.followed ?? 0)
       if (sample && times.cpu.length < 4) times.cpu.push(performance.now()-begin)
       backend = 'Blood'
-      cells = Number(result >> 32n)
-      const live = Number(result & 0xffffffffn)
+      cells = Math.floor(result / 2097152)
+      const live = result % 2097152
       merges += count-live
       count = live
     }

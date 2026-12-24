@@ -160,17 +160,21 @@ fn build_tree(bodies: [f64], mut points: Vec<Point>, mut tree: Vec<Cell>, mut bo
     if i < boxes.len() / 4 { boxes[i*4+3] = 0.0 }
 }
 
+// More than the most bodies there can be.
+const PACK: u64 = 2097152
+
 // XYZ, velocity, mass, stable id. Velocities are staggered half a tick behind positions.
-// Return the cell count above the live body count in a packed pair of u32s.
+// Returns cells * PACK + live bodies. An f64 holds it exactly, and unlike a u64 doesn't reach
+// JavaScript as a BigInt, which crashes Safari when the page closes during a step.
 @export("advance")
-pub fn advance(mut bodies: [f64], mut boxes: [f64], dt: f64, gravity: f64, theta: f64, contact: f64, followed: f64) -> u64 {
+pub fn advance(mut bodies: [f64], mut boxes: [f64], dt: f64, gravity: f64, theta: f64, contact: f64, followed: f64) -> f64 {
     let n = bodies.len() / 8
-    if n == 0 { return 0 }
+    if n == 0 { return 0.0 }
     let points = Vec.with_capacity<Point>(n)
     let tree = Vec.with_capacity<Cell>(2*n)
     build_tree(bodies, mut points, mut tree, mut boxes)
-    let high = tree.len() * 4294967296
-    if dt == 0.0 { return high + n }
+    let high = tree.len() * PACK
+    if dt == 0.0 { return (high + n).to_f64() }
     // Neighbors walk similar paths. Solve in leaf order against the frozen
     // tree, but write back to the original slots so contact order stays fixed.
     for leaf in tree {
@@ -178,8 +182,8 @@ pub fn advance(mut bodies: [f64], mut boxes: [f64], dt: f64, gravity: f64, theta
         let a = force(tree, leaf.mean, theta)
         step_body(mut bodies, leaf.mean.slot * 8, a, dt, gravity)
     }
-    if contact > 0.0 { return high + merge_contacts(mut bodies, points, tree, contact, followed) }
-    high + n
+    if contact > 0.0 { return (high + merge_contacts(mut bodies, points, tree, contact, followed)).to_f64() }
+    (high + n).to_f64()
 }
 
 fn step_body(mut bodies: [f64], j: u64, a: Point, dt: f64, gravity: f64) {

@@ -1,6 +1,6 @@
 # Physics Sandbox: browser rewrite
 
-**Start here:** Mobile crash investigation below. Keep mobile GPU paths off while the cause remains unknown. Use desktop or disposable test devices for diagnosis.
+**Start here:** Mobile crash investigation below. Phones have the full app again; get WebGPU results from the owner's Pixel 10 Pro, who has accepted the risk of crashes on it.
 
 Build an interactive 3D gravity sandbox inside `billding-blood`. The first playable milestone is a binary star system you can orbit, pause, and step through. The main performance milestone is the original 4,000-body grazing collision. All simulation, editing, rendering, and recording should run in the browser, including offline after initial installation. Proposed host: `physics.blood.billdingsoftware.com`.
 
@@ -140,8 +140,12 @@ M1 Max at 390×844 CSS pixels, device scale 2, Fast mode, initial grazing encoun
 
 Pixel 10 Pro report: rapid native gravity solver picker flicker followed by an apparent device crash. Repeated disabled writes were present on every worker response. Cause of the crash unconfirmed. No physical device logs or verified hardware reproduction. Browser-only containment; no new Blood highlight.
 
-- [x] Remove per-frame picker writes. Restrict mobile to a static CPU label, 10k capacity, 2D canvas, paused start, no desktop lab or WebGPU, and pause on hide.
-- [x] `e2e/physics_safety.cjs`: verify zero solver mutations during steady playback and mobile restrictions in Chromium and WebKit emulation.
-- [ ] Compare native picker behavior, process memory, GPU process and thermal logs on controlled Android test hardware. Avoid reenabling mobile acceleration until independently validated.
+- [x] Remove per-frame picker writes. `e2e/physics_safety.cjs` checks for none during playback.
+- [x] Safe mode (10k, CPU, Canvas 2D) shipped in b98339e and was then withdrawn at the owner's request: 50k had been comfortable. Phones have WebGL, WebGPU, Auto and 100k again. The million-body lab stays desktop only.
+- [x] Phones submit GPU work 4,096 targets at a time (`gravity.js`). M1 Max, `MOBILE=1 node e2e/physics_gpu.cjs`: 50k 12.1 ms against 10.4 in one batch, same error.
+- [x] `physics-gpu-running` in localStorage marks a GPU run. Left behind by a crash, it starts the next visit on the CPU with a notice; the GPU can be chosen again.
+- [x] Wasm heap is flat over 600 CPU steps at 10k, with and without merging, and 1,500 WebGPU steps at 50k. GPU process memory not measured.
+- [x] Separate bug: Safari's engine crashed when a page closed during a step, handling the BigInt from `advance`. It now returns an f64 (`PACK`). Desktop WebKit: 2 of 3 reload sessions crashed before, none in 72 reloads after. Not an explanation for the Pixel, which runs Chrome.
+- [ ] Compare native picker behavior, process memory, GPU process and thermal logs on controlled Android test hardware.
 
 2026-12-23 | Phone layout | The Controls button opens a scrollable panel above playback on narrow or short screens. `e2e/physics_phone.cjs` verifies the last control, editor and account menu in five portrait and landscape viewports in Chromium and WebKit. Physical phone verification still needed. Browser-only change.

@@ -6,7 +6,7 @@ run(async person => {
   await until('ready', async () => (await p.locator('#stats').textContent()).includes('bodies'))
   await p.click('#play')
   for (const count of [10000,25000,50000,100000]) {
-    const sample = await p.evaluate(async count => {
+    const sample = await p.evaluate(async ({count,mobile}) => {
       const w = new Worker('/worker.js')
       const results = {}
       let reference, initial
@@ -19,7 +19,7 @@ run(async person => {
             const result = await new Promise((resolve,reject) => {
               w.onmessage = ({data}) => data.error ? reject(Error(data.error)) : resolve(data)
               w.onerror = e => reject(Error(e.message))
-              w.postMessage({scene:'pair',count,reset:i<0,solver,theta:.85,steps:i<0?0:1,gravity:1,buffer},buffer?[buffer]:[])
+              w.postMessage({mobile,scene:'pair',count,reset:i<0,solver,theta:.85,steps:i<0?0:1,gravity:1,buffer},buffer?[buffer]:[])
             })
             if (i>=0 && solver === 'gpu' && result.backend !== 'WebGPU') throw Error('WebGPU unavailable or failed')
             frame = result.frame
@@ -42,7 +42,7 @@ run(async person => {
         }
         return results
       } finally { w.terminate() }
-    }, count)
+    }, {count,mobile:!!process.env.MOBILE})
     console.log(count, sample)
     check('relative RMS velocity change error under 0.1%', sample.relativeKickError < .001)
   }

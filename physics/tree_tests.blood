@@ -93,7 +93,7 @@ test "a merger keeps mass, momentum and the followed star across a cell boundary
     ]
     let boxes: Vec<f64> = []
     let result = advance(mut bodies, mut boxes, 0.004, 0.0, 0.5, 0.01, 2.0)
-    assert result % 4294967296 == 2
+    assert result.to_u64() % PACK == 2
     assert bodies[6] == 4.0 && bodies[3] == 0.0
     assert std.f64.abs(bodies[0] - 0.0005) < 1e-10
     assert bodies[7] == 2.0 && bodies[15] == 3.0

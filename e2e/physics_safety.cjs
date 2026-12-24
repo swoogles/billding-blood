@@ -18,25 +18,27 @@ run(async person => {
     userAgent:'Mozilla/5.0 (Linux; Android 16; Pixel 10 Pro) AppleWebKit/537.36 Chrome/145.0.0.0 Mobile Safari/537.36'
   })
   const phone = await mobile.newPage()
-  const requests = []
-  phone.on('request', request => requests.push(request.url()))
-  await phone.addInitScript(() => {
-    window.glAttempts = 0
-    const get = HTMLCanvasElement.prototype.getContext
-    HTMLCanvasElement.prototype.getContext = function(name,...args) {
-      if (name.startsWith('webgl')) window.glAttempts++
-      return get.call(this,name,...args)
-    }
-  })
-  await phone.goto(new URL('/?lab=1',page.url()).href)
-  await until('mobile ready',async () => (await phone.locator('#stats').textContent()).includes('1536 bodies'))
-  check('starts paused',await phone.textContent('#play') === 'Play')
+  const ready = () => until('phone ready',async () => (await phone.locator('#stats').textContent()).includes('bodies'))
+  const mark = () => phone.evaluate(() => localStorage.getItem('physics-gpu-running'))
+  await phone.goto(new URL('/',page.url()).href)
+  await ready()
+  check('starts playing on Auto',await phone.textContent('#play') === 'Pause' && await phone.inputValue('#solver') === 'auto')
   await phone.tap('#toggle')
-  check('no solver picker',await phone.locator('#solver').count() === 0)
-  check('mobile lab unavailable',await phone.locator('#count').evaluate(e=>Math.max(...Array.from(e.options,o=>+o.value)) === 10000))
-  await phone.selectOption('#count','10000')
-  await phone.tap('#play')
-  await until('CPU playback',async () => (await phone.textContent('#rate')).includes('Blood'),6000)
-  check('no WebGL or WebGPU solver',await phone.evaluate(()=>!window.glAttempts) && !requests.some(url=>url.endsWith('/gravity.js')))
+  check('up to 100k bodies',await phone.locator('#count').evaluate(e=>Math.max(...Array.from(e.options,o=>+o.value)) === 100000))
+  await phone.selectOption('#theta','0.85')
+  await phone.selectOption('#count','50000')
+  await until('50k playing',async () => /^(WebGPU|Blood)/.test(await phone.textContent('#rate')) && (await phone.locator('#stats').textContent()).startsWith('50000'),6000)
+  console.log(await phone.textContent('#rate'))
+  check('notes a GPU run under way',await mark() === '1')
+  await phone.reload()
+  await ready()
+  check('leaving normally is not a crash',await phone.inputValue('#solver') === 'auto')
+  await phone.evaluate(() => addEventListener('pagehide', () => localStorage.setItem('physics-gpu-running','1')))
+  await phone.reload()
+  await ready()
+  check('after a crash, starts on the CPU and says so',await phone.inputValue('#solver') === 'cpu' && await phone.isVisible('#lab'))
+  await phone.tap('#toggle')
+  await phone.selectOption('#solver','auto')
+  check('the GPU can be chosen again',await phone.inputValue('#solver') === 'auto')
   await mobile.close()
 })

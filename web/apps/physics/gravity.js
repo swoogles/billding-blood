@@ -2,7 +2,7 @@
 // for either solver. Each GPU invocation walks it for one target.
 const gravityShader = `
 struct Cell { mean: vec4f, links: vec4f }
-struct Settings { count: u32, cells: u32, theta2: f32 }
+struct Settings { count: u32, cells: u32, theta2: f32, start: u32 }
 @group(0) @binding(0) var<storage, read> tree: array<Cell>;
 @group(0) @binding(1) var<storage, read> bodies: array<vec4f>;
 @group(0) @binding(2) var<storage, read_write> result: array<vec4f>;
@@ -10,8 +10,9 @@ struct Settings { count: u32, cells: u32, theta2: f32 }
 
 @compute @workgroup_size(64)
 fn gravity(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= settings.count) { return; }
-  let p = bodies[id.x];
+  let target_id = id.x + settings.start;
+  if (target_id >= settings.count) { return; }
+  let p = bodies[target_id];
   var a = vec3f(0.);
   var i = 0u;
   while (i < settings.cells) {
@@ -20,7 +21,7 @@ fn gravity(@builtin(global_invocation_id) id: vec3u) {
     let r2 = dot(d,d);
     let first = u32(cell.links.z);
     let end = u32(cell.links.w);
-    let inside = id.x >= first && id.x < end;
+    let inside = target_id >= first && target_id < end;
     if (end == first + 1u || (!inside && cell.links.x < settings.theta2*r2)) {
       let inv = inverseSqrt(r2 + 0.0004);
       a += d * (cell.mean.w * inv * inv * inv);
@@ -32,7 +33,9 @@ fn gravity(@builtin(global_invocation_id) id: vec3u) {
   result[u32(p.w)] = vec4f(a,1.);
 }`
 
-async function createGravity(e, capacity) {
+// `batch` targets go in each submission, so a phone's GPU can draw the screen
+// in between instead of being held by one long job. A multiple of 64.
+async function createGravity(e, capacity, batch) {
   const adapter = await navigator.gpu.requestAdapter()
   if (!adapter) throw Error('No WebGPU adapter')
   const device = await adapter.requestDevice()
@@ -65,17 +68,21 @@ async function createGravity(e, capacity) {
     settings[0] = count
     settings[1] = cells
     new Float32Array(settings.buffer)[2] = theta*theta
-    device.queue.writeBuffer(params,0,settings)
     device.queue.writeBuffer(nodes,0,e.memory.buffer,packed,cells*32)
     device.queue.writeBuffer(input,0,e.memory.buffer,targets,bytes)
-    const encoder = device.createCommandEncoder()
-    const pass = encoder.beginComputePass()
-    pass.setPipeline(pipeline)
-    pass.setBindGroup(0,group)
-    pass.dispatchWorkgroups(Math.ceil(count/64))
-    pass.end()
-    encoder.copyBufferToBuffer(output,0,staging,0,bytes)
-    device.queue.submit([encoder.finish()])
+    for (let start = 0; start < count; start += batch) {
+      const size = Math.min(batch,count-start)
+      settings[3] = start
+      device.queue.writeBuffer(params,0,settings)
+      const encoder = device.createCommandEncoder()
+      const pass = encoder.beginComputePass()
+      pass.setPipeline(pipeline)
+      pass.setBindGroup(0,group)
+      pass.dispatchWorkgroups(Math.ceil(size/64))
+      pass.end()
+      if (start+size === count) encoder.copyBufferToBuffer(output,0,staging,0,bytes)
+      device.queue.submit([encoder.finish()])
+    }
     await staging.mapAsync(GPUMapMode.READ,0,bytes)
     try {
       if (failed) throw failed

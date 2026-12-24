@@ -5,20 +5,26 @@ import { kept } from '/outbox.js'
 import { starField } from './stars.js'
 
 const $ = id => document.getElementById(id)
-// Restrict mobile until the Android crash has been diagnosed on hardware.
-// Do this before creating a graphics context or starting the worker.
+// Phones get smaller GPU batches (gravity.js) and no million-body lab.
 const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
   || (navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches)
 const solver = $('solver')
 const gpuOption = solver.querySelector('[value=gpu]')
-if (mobile) {
+// Left behind only if the page dies while the GPU is computing. The next visit
+// then starts on the CPU; choosing Auto or WebGPU again is still allowed.
+const GPU_RUN = 'physics-gpu-running'
+let marked = false
+function markGpu(on) {
+  if (marked === on) return
+  marked = on
+  try { on ? localStorage.setItem(GPU_RUN, '1') : localStorage.removeItem(GPU_RUN) } catch {} // storage is off
+}
+let crashed = false
+try { crashed = !!localStorage.getItem(GPU_RUN); localStorage.removeItem(GPU_RUN) } catch {}
+if (crashed) {
   solver.value = 'cpu'
-  const notice = document.createElement('span')
-  notice.textContent = 'Blood CPU · Mobile safe mode'
-  document.querySelector('main small').textContent = 'PHYSICS · MOBILE SAFE MODE'
-  solver.closest('label').replaceWith(notice)
-  for (const option of [...$('count').options]) if (Number(option.value) > 10000) option.remove()
-  $('count').value = '1536'
+  $('lab').hidden = false
+  $('lab').textContent = 'The last GPU run ended unexpectedly, so this one uses Blood CPU. Pick Auto under Controls to try the GPU again.'
 }
 // Mobile browser chrome and the software keyboard can shrink the visual
 // viewport without resizing the layout viewport.
@@ -54,7 +60,6 @@ const canvas = $('space'), ctx = canvas.getContext('2d')
 const gpu = $('stars')
 let renderStars, arrived = 0, blendTime = 0, frames = 0
 function startGraphics() {
-  if (mobile) return
   try { renderStars = starField(gpu) }
   catch (error) { console.warn('Using canvas stars', error); renderStars = null }
 }
@@ -72,7 +77,7 @@ gpu.onwebglcontextlost = e => { e.preventDefault(); renderStars = null; dirty = 
 gpu.onwebglcontextrestored = () => { startGraphics(); dirty = true }
 const worker = new Worker('/worker.js')
 let yaw = -.46, tilt = .63, zoom = 1
-let running = !mobile && !matchMedia('(prefers-reduced-motion: reduce)').matches
+let running = !matchMedia('(prefers-reduced-motion: reduce)').matches
 let pending = false, reset = true, singles = 0, latest, spare, dirty = true
 let last = 0, credit = 0
 let refresh = false, elapsed = 0, ticks = 0, compute = 0, measuredAt = 0
@@ -216,7 +221,6 @@ function restart() {
 }
 $('reset').onclick = $('scene').onchange = $('count').onchange = restart
 function updateSolver() {
-  if (mobile) return
   const disabled = large || $('merge').checked
   if (solver.disabled !== disabled) solver.disabled = disabled
 }
@@ -451,7 +455,7 @@ worker.onmessage = ({ data }) => {
   }
   // A native Android picker can rebuild while open even when assigned
   // the same disabled flag. Only touch options on a capability transition.
-  if (!mobile && data.unavailable && !gpuOption.disabled) {
+  if (data.unavailable && !gpuOption.disabled) {
     if (solver.value === 'gpu') solver.value = 'cpu'
     gpuOption.disabled = true
   }
@@ -468,22 +472,24 @@ worker.onmessage = ({ data }) => {
   $('stats').value = `${data.count} ${data.count === 1 ? 'body' : 'bodies'} · ${metric} · t ${(data.tick*.004).toFixed(3)}`
   showEditor()
   // A slow solve can finish between display frames. Start the next one immediately.
-  if (!mobile && !document.hidden) dispatch()
+  if (!document.hidden) dispatch()
 }
 document.addEventListener('visibilitychange', () => {
   last = credit = 0
-  if (mobile && document.hidden) play(false)
+  if (document.hidden) markGpu(false)
 })
+window.addEventListener('pagehide', () => markGpu(false))
 function dispatch() {
   if (document.hidden) return
   if (!pending && (reset || edit || refresh || launches.length || singles || (running && credit >= 1))) {
     const scene = $('scene').value, count = scene === 'binary' ? 2 : Number($('count').value)
-    const steps = reset || edit || refresh || launches.length ? 0 : singles ? 1 : Math.min(mobile || elapsed > 12 ? 1 : 3, Math.floor(credit))
+    const steps = reset || edit || refresh || launches.length ? 0 : singles ? 1 : Math.min(elapsed > 12 ? 1 : 3, Math.floor(credit))
     if (steps && singles) singles--
     else credit -= steps
     if (reset && spare?.byteLength > (count+1000)*48) spare = null
+    markGpu(running && solver.value !== 'cpu' && !$('merge').checked && (count >= 10000 || solver.value === 'gpu'))
     worker.postMessage({ scene, count, reset, steps, gravity: Number($('gravity').value),
-      followed: trackedId, merging: $('merge').checked, mobile, solver:mobile ? 'cpu' : solver.value, launch: launches.shift(), edit,
+      followed: trackedId, merging: $('merge').checked, mobile, solver:solver.value, launch: launches.shift(), edit,
       theta: Number($('theta').value), showTree: $('tree').checked, buffer: spare }, spare ? [spare] : [])
     pending = true
     edit = null
@@ -505,7 +511,7 @@ function animate(now) {
     frames++
     dirty = alpha < 1
   }
-  if (running && last) credit = Math.min(mobile ? 1 : 3, credit + (now-last)*(mobile ? .015 : .06)*Number($('speed').value))
+  if (running && last) credit = Math.min(3, credit + (now-last)*.06*Number($('speed').value))
   last = now
   dispatch()
   requestAnimationFrame(animate)
