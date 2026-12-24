@@ -35,6 +35,36 @@ pub fn Driver.react(d: Driver, speed: f64, wanted: f64, closing: f64, gap: f64) 
     d.pull * (1.0 - eager * eager * eager * eager - close * close)
 }
 
+/// How much a driver who sees why the gap is short goes by that, rather than by the gap alone.
+const CALM: f64 = 0.99
+/// Braking gentler than this is left as it is: the calm answer would be within a third of a m/s² of it, and it's worked out for every car at every step.
+const MILD: f64 = -0.5
+
+/// What a driver does who looks at what the one ahead is doing, not only how far away they are. Someone at about their speed who has
+/// just pulled in is no emergency, so they ease back instead of braking as if a wall had appeared, but someone braking hard ahead still
+/// is (Kesting, Treiber and Helbing's enhanced driver). `their_pull` is how hard the one ahead is speeding up, or braking.
+pub fn Driver.calm(d: Driver, speed: f64, wanted: f64, theirs: f64, their_pull: f64, gap: f64) -> f64 {
+    let usual = d.react(speed, wanted, speed - theirs, gap)
+    // Easing off is easing off either way. Only braking hard is worth a second look.
+    if usual > MILD { return usual }
+    let lead = std.f64.min(their_pull, d.pull)
+    let room = std.f64.max(gap, LEAST_GAP)
+    // The braking that keeps them apart if the one ahead goes on as they are.
+    let under = theirs * theirs - 2.0 * room * lead
+    let closing = std.f64.max(0.0, speed - theirs)
+    let enough = if theirs * (speed - theirs) <= 0.0 - 2.0 * room * lead && under > 0.000001 { speed * speed * lead / under }
+        else { lead - closing * closing / (2.0 * room) }
+    if usual >= enough { return usual }
+    (1.0 - CALM) * usual + CALM * (enough + d.brake * soft((usual - enough) / d.brake))
+}
+
+/// Close to `tanh`, within 2%, for a fraction of the cost: it's worked out for every car at every step.
+fn soft(x: f64) -> f64 {
+    if x <= -3.0 { return -1.0 }
+    if x >= 3.0 { return 1.0 }
+    x * (27.0 + x * x) / (27.0 + 9.0 * x * x)
+}
+
 pub fn reaction(speed: f64, wanted: f64, closing: f64, gap: f64) -> f64 { Driver {}.react(speed, wanted, closing, gap) }
 
 /// A car's speed after `dt`, and how far it got. It stops instead of reversing.

@@ -487,3 +487,18 @@ test "after 30 seconds the rings have as many laps as the Scala version's" {
         assert r.completed() == laps
     }
 }
+
+test "someone who pulls in close at your speed makes you ease back, not brake hard" {
+    let d = Driver { pull: 1.2, brake: 2.0, headway: 1.1, standing: 2.5 }
+    // Both at 25 m/s, 8 metres apart.
+    assert d.react(25.0, 30.0, 0.0, 8.0) < -10.0
+    assert d.calm(25.0, 30.0, 25.0, 0.0, 8.0) > -2.5
+}
+
+test "but a car stopped ahead, or one braking hard, is still an emergency" {
+    let d = Driver { pull: 1.2, brake: 2.0, headway: 1.1, standing: 2.5 }
+    assert d.calm(25.0, 30.0, 0.0, 0.0, 40.0) < -7.0
+    assert d.calm(25.0, 30.0, 25.0, -7.0, 10.0) < -6.0
+    // And with nobody near, it's the same as ever.
+    assert (d.calm(20.0, 30.0, 20.0, 0.0, 400.0) - d.react(20.0, 30.0, 0.0, 400.0)).abs() < 0.001
+}

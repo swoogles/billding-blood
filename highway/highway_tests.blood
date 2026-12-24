@@ -114,7 +114,7 @@ test "a lane can be closed when it's empty" {
 test "everyone is listed once, those close by first" {
     let m = made(500, 4096.0)
     m.run(100)
-    let out: Vec<f32> = [0.0 for _ in 0..504 * COLUMNS]
+    let out: Vec<f32> = [0.0 for _ in 0..504 * SHOWN]
     let who: Vec<u32> = [0 for _ in 0..504]
     // The first of four stretches of 32 pieces, 8 metres each... there are 16.
     let close: Vec<u32> = [if i == 0 { 1 } else { 0 } for i in 0..16]
@@ -124,8 +124,8 @@ test "everyone is listed once, those close by first" {
     for i in 0..500 {
         assert !seen[who[i].to_u64()]
         seen[who[i].to_u64()] = true
-        assert (out[i * COLUMNS] < 32.0) == (i < near)
-        assert out[i * COLUMNS + 1] >= 0.0 && out[i * COLUMNS + 1] <= 8.001
+        assert (out[i * SHOWN] < 32.0) == (i < near)
+        assert out[i * SHOWN + 1] >= 0.0 && out[i * SHOWN + 1] <= 8.001
     }
 }
 
@@ -188,4 +188,24 @@ test "in the rain everyone is slower" {
     dry.run(900)
     wet.run(900)
     assert wet.news[0] < dry.news[0] * 0.92 && wet.sound()
+}
+
+test "someone joining from a ramp is drawn beside the lane they join, on its own side of the median" {
+    // The outermost lane each way, and someone still most of two lanes out to the right.
+    assert beside(0.0, -1.7) > beside(0.0, 0.0) && beside(0.0, 0.0) > 0.0
+    assert beside(4.0, -1.7) < beside(4.0, 0.0) && beside(4.0, 0.0) < 0.0
+    assert (beside(4.0, -1.0) - (beside(4.0, 0.0) - LANE_WIDTH)).abs() < 0.001
+}
+
+test "a closed lane empties into the others a car at a time, in busy traffic" {
+    let m = made(900, 3000.0)
+    m.run(600)
+    assert block(mut m.cars, mut m.links, mut m.lanes, m.ways, 900, 1, 900.0, 30.0) > 1.0
+    let fronts: Set<u32> = Set.new()
+    for _ in 0..120 {
+        m.run(10)
+        fronts.insert(m.links[link(900, BEHIND)])
+    }
+    // Two minutes, and whoever is at the front keeps changing: they get let in, one every few seconds.
+    assert fronts.len() > 15 && m.sound()
 }

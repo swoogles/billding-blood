@@ -77,7 +77,8 @@ fn on_and_off(mut cars: [f64], mut links: [u32], mut lanes: [u32], ways: [f64], 
                 leave(mut links, mut lanes, front)
                 join(mut links, mut lanes, front, to.to_u64(), behind)
                 cars[cell(front, S)] = s
-                cars[cell(front, LATERAL)] -= apart(left) / LANE_WIDTH
+                // Where its middle is, which is where it's drawn. A truck's is a long way back.
+                cars[cell(front, LATERAL)] -= apart(left + length(cars, links, front) / 2.0) / LANE_WIDTH
                 cars[cell(front, COOLDOWN)] = COOLING
             }
         }
@@ -127,7 +128,7 @@ fn mind(mut cars: [f64], mut links: [u32], lanes: [u32], ways: [f64], ramps: [f6
             slow(mut cars, car, ways[way(lane, FASTEST)] * cars[cell(car, KEEN)], left)
             if room < 1000.0 {
                 let tail = last_on(cars, links, lanes, lane)
-                cars[cell(car, PULL)] = std.f64.min(cars[cell(car, PULL)], heed(cars, links, ways, car, cars[cell(tail, SPEED)], left + room, rule))
+                cars[cell(car, PULL)] = std.f64.min(cars[cell(car, PULL)], heed(cars, links, ways, car, cars[cell(tail, SPEED)], cars[cell(tail, PULL)], left + room, rule))
             }
             if room <= 5.0 { stop(mut cars, car, left) }
         }
@@ -146,14 +147,14 @@ fn mind(mut cars: [f64], mut links: [u32], lanes: [u32], ways: [f64], ramps: [f6
     let room = onward(s, cars[cell(ahead, S)], around) - length(cars, links, ahead)
     // Fall in behind them, but there's no use slowing to less than their pace before the place to wait.
     if room > CLEAR && cars[cell(front, SPEED)] > cars[cell(ahead, SPEED)] {
-        let behind_them = heed(cars, links, ways, front, cars[cell(ahead, SPEED)], room, rule)
+        let behind_them = heed(cars, links, ways, front, cars[cell(ahead, SPEED)], cars[cell(ahead, PULL)], room, rule)
         cars[cell(front, PULL)] = std.f64.min(cars[cell(front, PULL)], std.f64.max(behind_them, 0.0 - COURTESY))
     }
     // The next one along lets them in, so a jam closes like a zip. Anyone too close to leave them room goes on past, or both would wait.
     let behind = links[link(ahead, BEHIND)]
     let back = onward(cars[cell(behind, S)], s, around) - length(cars, links, front)
     if left < ALONGSIDE + 20.0 && back > CLEAR && back < 80.0 && links[link(behind, KIND)] != BARRIER {
-        let kind = heed(cars, links, ways, behind, cars[cell(front, SPEED)], back, rule)
+        let kind = heed(cars, links, ways, behind, cars[cell(front, SPEED)], cars[cell(front, PULL)], back, rule)
         cars[cell(behind, PULL)] = std.f64.min(cars[cell(behind, PULL)], std.f64.max(kind, 0.0 - POLITE))
     }
 }
@@ -166,8 +167,9 @@ fn fits(cars: [f64], links: [u32], ways: [f64], car: u32, to: u32, s: f64, ahead
     let room = onward(s, cars[cell(ahead, S)], around) - length(cars, links, ahead)
     let back = onward(cars[cell(behind, S)], s, around) - length(cars, links, car)
     if room <= CLEAR || back <= CLEAR { return false }
-    if heed(cars, links, ways, car, cars[cell(ahead, SPEED)], room, rule) <= 0.0 - 2.0 * POLITE { return false }
-    links[link(behind, KIND)] == BARRIER || heed(cars, links, ways, behind, cars[cell(car, SPEED)], back, rule) > 0.0 - POLITE
+    let mine = heed(cars, links, ways, car, cars[cell(ahead, SPEED)], cars[cell(ahead, PULL)], room, rule)
+    if mine <= 0.0 - 2.0 * POLITE { return false }
+    links[link(behind, KIND)] == BARRIER || heed(cars, links, ways, behind, cars[cell(car, SPEED)], mine, back, rule) > 0.0 - POLITE
 }
 
 /// The last one onto a ramp, and the first who'll come off it.

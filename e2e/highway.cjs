@@ -69,9 +69,14 @@ run(async person => {
 
   await p.click('#more')
   await p.selectOption('#density', 'heavy')
-  await until('heavy traffic jams by itself', async () => await standing() > 5, 20000)
+  await p.click('#more')
+  // Jams start by themselves in heavy traffic too, but only after a couple of minutes.
+  await tool('brake')
+  await touch('braking in heavy traffic', async () => (await said()).includes('braking'))
+  await until('and that jams', async () => await standing() > 5, 20000)
   await p.click('#find')
   check('and that can be found', (await said()).includes('standstill'), await said())
+  await p.click('#more')
   for (const n of [100000, 1000000, 1000]) {
     await p.selectOption('#cars', String(n))
     await until(`${n} cars`, async () => new RegExp(`^${n.toLocaleString('en-US')} cars · [1-9]`).test(await flow()), 15000)
