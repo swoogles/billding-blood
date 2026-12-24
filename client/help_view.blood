@@ -59,14 +59,14 @@ priv fn help_check_in_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap]
     if m.made_moment() is .Some(x) {
         for r in m.page.note_rows<Msg>("Check-in saved") { rows.push(r.clone()) }
-        rows.push(.Title(x.word.clone()))
+        rows.push(m.page.hero_row(x.word, ""))
         rows.push(m.page.text_row(m.help_prompt(x), true))
         if x.note is .Some(n) { rows.push(m.page.noted_row(n, "Kept with this check-in")) }
         else { rows.push(.Press(help_button("note", "Write a note", .WriteNote, .Plain))) }
         rows.push(.Gap)
         if l.suggested(m.help.group, m.help.card) is .Some(c) {
             let more: Vec<kit.Button<Msg>> = if l.suited(m.help.group).len() < 2 { [] } else { [help_button("another", "Another card", .AnotherCard, .Quiet)] }
-            rows.push(m.page.card_row("", c.text, card_source(m, c), more))
+            rows.push(m.page.quote_row("", c.text, card_source(m, c), more))
         } else { rows.push(m.page.card_row("", "You can take a moment here.", "", [])) }
         rows.push(.Press(help_button("done", "Done", .Done, .Primary)))
         rows.push(help_link("undo", "Undo check-in", .Undo))
@@ -87,7 +87,7 @@ priv fn help_check_in_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
     if m.help.lab { for r in help_lab_rows(m) { rows.push(r.clone()) } }
     if m.is_reminding() {
         let card = l.suggested(.None, (std.time.days_from_civil(m.page.today())).to_u64())
-        rows.push(m.page.card_row("Have a moment?", if card is .Some(c) { c.text.clone() } else { "Time for your daily check-in." }, "", [help_button("later", "Not now", .Later, .Quiet)]))
+        rows.push(m.page.quote_row("Have a moment?", if card is .Some(c) { c.text.clone() } else { "Time for your daily check-in." }, "", [help_button("later", "Not now", .Later, .Quiet)]))
     }
     rows.push(m.page.text_row(help.opening(seed), true))
     for r in m.page.note_rows<Msg>(help.nudge(seed)) { rows.push(r.clone()) }

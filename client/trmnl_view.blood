@@ -15,15 +15,16 @@ priv fn pin_text(m: Model, p: trmnl.Pin) -> str {
 
 priv fn signal(rssi: i64) -> str { if rssi >= -60 { "strong Wi-Fi" } else if rssi >= -70 { "good Wi-Fi" } else if rssi >= -80 { "weak Wi-Fi" } else { "very weak Wi-Fi" } }
 
-priv fn display_row(m: Model, i: u64) -> kit.Row<Msg> {
+/// A display in a card, with what it last said of itself in chips below.
+priv fn add_display(m: Model, mut rows: Vec<kit.Row<Msg>>, i: u64) {
     let d = m.trmnl.state.devices[i]
     let showing = if d.showing is .Some(s) && trmnl.screen(s) is .Some(sc) { "Showing ${sc.title}" } else { "" }
     let woke = if d.lastSeen is .Some(t) { "woke ${m.when_here(t)}" } else { "" }
     let battery = if d.batteryPercent is .Some(n) { "battery $n%${if d.charging == .Some(true) { ", charging" } else { "" }}" } else if d.charging == .Some(true) { "charging" } else { "" }
     let size = if d.width is .Some(w) && d.height is .Some(h) && (w, h) != (800, 480) { "$w × $h" } else { "" }
-    let about = txt.dotted([showing, woke, battery, if d.wifiRssi is .Some(r) { signal(r) } else { "" }, size, if d.firmware.is_empty() { "" } else { "firmware ${d.firmware}" }])
     let head = if d.claimed { "TRMNL ${d.friendlyId}" } else { "New display with code ${d.friendlyId}" }
-    m.page.card_row(head, about, "", [if d.claimed { trmnl_button("forget-$i", "Forget", .Forget(i), .Quiet) } else { trmnl_button("claim-$i", "Claim it", .Claim(i), .Primary) }])
+    rows.push(m.page.card_row(head, showing, "", [if d.claimed { trmnl_button("forget-$i", "Forget", .Forget(i), .Quiet) } else { trmnl_button("claim-$i", "Claim it", .Claim(i), .Primary) }]))
+    rows.push(m.page.chips_row([woke, battery, if d.wifiRssi is .Some(r) { signal(r) } else { "" }, size, if d.firmware.is_empty() { "" } else { "firmware ${d.firmware}" }]))
 }
 
 priv fn add_notes(m: Model, mut rows: Vec<kit.Row<Msg>>, text: str) { for r in m.page.note_rows<Msg>(text) { rows.push(r.clone()) } }
@@ -40,13 +41,13 @@ priv fn trmnl_rows(m: Model) -> Vec<kit.Row<Msg>> {
     if l.pin is .Some(p) { rows.push(m.page.card_row(pin_text(m, p), "", "", [trmnl_button("unpin", "Back to the rotation", .Unpin, .Plain)])) }
     if l.message is .Some(msg) {
         let words = if msg.text.is_empty() { "A photo" } else if msg.photo { "“${msg.text}” with a photo" } else { "“${msg.text}”" }
-        rows.push(m.page.card_row("Message", words, "From ${txt.first_name(msg.by)}", [trmnl_button("take-down", "Take it down", .TakeDown, .Quiet)]))
+        rows.push(m.page.quote_row("Message", words, "From ${txt.first_name(msg.by)}", [trmnl_button("take-down", "Take it down", .TakeDown, .Quiet)]))
     }
     if s.devices.is_empty() {
         add_notes(m, mut rows, "No display has checked in yet. When you set up its Wi-Fi, choose a custom server and enter ${s.publicUrl}. It then shows a code to claim it with here.")
     }
     for i in 0..s.devices.len() {
-        rows.push(display_row(m, i))
+        add_display(m, mut rows, i)
         if s.devices[i].claimed && s.latestFirmware is .Some(v) && trmnl.is_behind(s.devices[i].firmware, v) {
             rows.push(.Line { text: "Firmware $v is out", buttons: [trmnl_button("firmware-$i", "What's new", .Firmware, .Quiet)] })
         }
