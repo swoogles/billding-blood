@@ -4,23 +4,32 @@
   margin:0; border:none; border-radius:0; background:var(--paper);
   padding:max(8px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom));
 }
-#formations header, #formations nav { display:flex; align-items:center; justify-content:space-between; gap:8px }
+#formations header { display:flex; align-items:center; justify-content:space-between; gap:8px }
 #formations header strong { font-size:20px }
 #formations header small { color:var(--soft); max-width:45% }
-#formations .moves:not([hidden]) { display:flex; gap:4px; overflow:auto; padding:3px 0 }
-#formations .moves button { min-width:44px; flex:1; padding:0 6px }
 #formations main { min-height:0; min-width:0 }
 #formations aside { min-width:0 }
-#formations aside div:last-child { min-height:87px }
 #formations svg { width:100%; height:100%; overflow:visible; text-anchor:middle }
-#formations nav { text-align:center }
-#formations nav strong { display:block; overflow-wrap:anywhere }
-#formations nav small { display:block; color:var(--soft) }
-#formations nav button { font-size:28px; min-width:52px }
+/* Play, then where in the song: the formation's name over the whole song's line. */
+#formations nav { display:flex; align-items:center; gap:10px; padding-top:4px }
+#formations nav .play { flex:none; width:52px; height:52px; min-height:0; padding:0; border-radius:50%; border:0; font-size:22px;
+  background:var(--purple); color:var(--card); box-shadow:0 4px 14px color-mix(in srgb, var(--purple) 35%, transparent);
+  transition:transform .15s ease, box-shadow .2s ease }
+#formations nav .play:active { transform:scale(.92) }
+#formations.playing nav .play { animation:ring 1.2s ease-out infinite }
+#formations .where { flex:1; min-width:0 }
+#formations .where > div:first-child { display:flex; align-items:baseline; gap:8px; min-width:0; padding:0 2px }
+#formations nav strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:17px }
+#formations nav small { color:var(--soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums }
 #formations button:disabled { opacity:.4 }
 #formations label:not([hidden]) { display:flex; align-items:center; justify-content:center; min-height:44px; gap:6px }
 #formations input { width:20px; height:20px; accent-color:var(--purple) }
-#formations .preferences { display:flex; align-items:center; justify-content:center; gap:6px; flex-wrap:wrap }
+#formations .preferences { display:flex; align-items:center; justify-content:center; gap:6px; flex-wrap:wrap; padding-top:6px }
+#formations .history:not([hidden]) { display:inline-flex; margin-right:auto }
+#formations .history button { min-width:46px; font-size:22px; padding:0 }
+#formations .history button:first-child { border-radius:12px 0 0 12px }
+#formations .history button:last-child { border-radius:0 12px 12px 0; border-left:0 }
+#formations .preferences .more-button { margin-left:auto }
 .copy-positions form { display:grid; gap:10px }
 .copy-positions button { display:flex; align-items:center; justify-content:center; gap:8px }
 .copy-positions canvas { width:102px; height:38px }
@@ -28,45 +37,82 @@
 .copy-positions label:not([hidden]) { display:flex; align-items:center; gap:8px; margin-bottom:6px }
 .copy-positions input, .copy-positions select { width:5em; min-height:44px; font:inherit }
 #formations .preferences button { padding:0 8px }
-#formations .pad:not([hidden]) { display:grid; place-content:center; text-align:center; height:clamp(78px,16dvh,176px); border:1px dashed var(--soft); background:var(--tint); color:var(--purple); border-radius:16px; font-size:14px; touch-action:none; user-select:none; -webkit-user-select:none; cursor:grab }
-#formations .pad.moving { border-style:solid; background:var(--lilac); cursor:grabbing }
+#formations .pad:not([hidden]) { display:grid; place-content:center; text-align:center; height:clamp(78px,16dvh,176px); border:1px dashed var(--soft);
+  background:radial-gradient(circle at 50% 50%, var(--card), var(--tint) 70%); color:var(--purple); border-radius:18px; font-size:14px;
+  touch-action:none; user-select:none; -webkit-user-select:none; cursor:grab; transition:background-color .2s, border-color .2s, box-shadow .2s }
+#formations .pad.moving { border-style:solid; border-color:var(--purple); background:var(--lilac); cursor:grabbing; box-shadow:inset 0 0 0 3px color-mix(in srgb, var(--purple) 25%, transparent) }
+#formations .pad .sign { font-size:30px; opacity:.45 }
 .pad-settings label { display:flex; align-items:center; gap:12px; min-height:44px }
 .pad-settings input { accent-color:var(--purple) }
 #formations ul { display:none; margin:0; list-style:none; padding:0; overflow:auto; max-height:18dvh; font-size:14px }
 #formations.with-names ul { display:flex; flex-wrap:wrap; gap:8px }
 #formations li { overflow-wrap:anywhere }
 #formations li button { padding:4px 8px }
-#formations .selection { display:flex; align-items:center; gap:6px; overflow-x:auto; padding-block:3px; white-space:nowrap; font-size:14px }
-#formations .selection button { padding:0 10px; font-size:14px }
-#formations .selection button:last-child { margin-left:auto }
-#formations [aria-pressed=true] { background:var(--purple); color:var(--card) }
-#formations [aria-pressed=mixed] { background:var(--tint) }
-#formations .picked circle { stroke:var(--violet); stroke-width:.16; r:.5 }
+/* Who's picked: a count that can be cleared, the groups as chips filled as far as they're picked, and Swap for two. */
+#formations .selection { display:flex; align-items:center; gap:6px; overflow-x:auto; padding-block:4px; white-space:nowrap; font-size:14px; scrollbar-width:none }
+#formations .picked-count { display:inline-flex; align-items:center; flex:none; height:36px; padding:0 4px 0 12px; border-radius:18px; color:var(--soft);
+  transition:background-color .2s, color .2s }
+#formations .picked-count.some { background:var(--purple); color:var(--card); font-weight:600 }
+#formations .picked-count button { min-height:0; width:28px; height:28px; padding:0; border:0; border-radius:50%; background:transparent; color:inherit; font-size:13px;
+  transition:opacity .2s, transform .2s }
+#formations .picked-count:not(.some) button { opacity:0; transform:scale(.4); pointer-events:none; width:8px }
+#formations .chips { display:inline-flex; gap:6px }
+@property --fill { syntax:'<percentage>'; inherits:false; initial-value:0% }
+#formations .chips button { min-height:36px; padding:0 12px; border-radius:18px; font-size:14px; border:1.5px solid var(--group);
+  background:linear-gradient(90deg, color-mix(in srgb, var(--group) 32%, var(--card)) var(--fill), var(--card) var(--fill));
+  transition:--fill .3s ease, box-shadow .2s }
+#formations .chips button[aria-pressed=true] { box-shadow:0 0 0 2px color-mix(in srgb, var(--group) 45%, transparent); font-weight:600 }
+#formations .swap:not([hidden]) { margin-left:auto; flex:none; min-height:36px; padding:0 14px; border-radius:18px; background:var(--purple); color:var(--card);
+  border-color:var(--purple); font-weight:600; animation:pop-in .22s cubic-bezier(.3,1.5,.6,1) }
+#formations li [aria-pressed=true] { background:var(--purple); color:var(--card) }
+
+/* The dancers: a halo breathes around whoever is picked, and the light follows them. */
+#formations .halo { display:none; opacity:.3; transform-box:fill-box; transform-origin:center }
+#formations .picked .halo { display:block; animation:breathe 1.8s ease-in-out infinite }
+#formations .disc { transform-box:fill-box; transform-origin:center; transition:r .15s ease, stroke-width .15s ease }
+#formations .picked .disc { stroke:var(--violet); stroke-width:.16; r:.5 }
+#formations .spot { opacity:0; transition:transform .45s cubic-bezier(.3,.7,.2,1), opacity .3s }
+#formations .spot.on { opacity:1 }
+#formations.playing .halo { animation:none }
+
+/* A section's formations as letters. */
+#formations .letters { display:flex; justify-content:center; gap:6px; overflow-x:auto; padding:2px 0 4px; scrollbar-width:none; min-height:40px }
+#formations.one-letter .letters { display:none }
+#formations .letters button { flex:none; min-height:36px; height:36px; padding:0 14px; border-radius:18px; display:inline-flex; align-items:center; gap:6px; transition:background-color .2s, color .2s, transform .2s }
+#formations .letters small { color:var(--soft); font-size:12px }
+#formations .letters [aria-current] { background:var(--purple); color:var(--card); border-color:var(--purple); transform:translateY(-1px) }
+#formations .letters [aria-current] small { color:inherit; opacity:.8 }
+#formations .filmstrip button { border-radius:14px; transition:transform .25s ease, box-shadow .25s ease, background-color .25s }
+#formations .filmstrip button[aria-current] { transform:translateY(-2px); box-shadow:0 6px 16px color-mix(in srgb, var(--purple) 22%, transparent) }
+
+/* The status line lifts in each new word; Saved gets a tick and then steps back. */
+#formations header small.said { animation:lift .3s ease-out }
+#formations header small.ok::before { content:'✓ '; color:var(--purple); font-weight:700 }
+#formations header small.ok.said { animation:lift .3s ease-out, settle 2.4s 1s ease forwards }
 #formations main svg { cursor:pointer; touch-action:manipulation }
 @media (orientation:portrait) and (max-height:760px) {
   #formations[open] { grid-template-rows:auto minmax(125px,1fr) auto auto auto auto }
   #formations aside { overflow:auto; max-height:39dvh }
   #formations .filmstrip button { grid-template-rows:auto 24px auto }
   #formations .filmstrip canvas { height:24px }
-  #formations aside div:last-child { min-height:68px }
   #formations .pad:not([hidden]) { height:80px }
   #formations ul { max-height:10dvh }
 }
 @media (orientation:landscape) and (max-height:520px) {
   #formations[open] { grid-template-columns:minmax(0,1fr) 42%; grid-template-rows:auto minmax(60px,1fr) auto auto auto; column-gap:12px }
+  #formations nav .play { width:44px; height:44px }
   #formations main { grid-area:1/1/6/2 }
   #formations aside { min-height:0; overflow:auto }
   #formations section { overflow:auto; min-height:0 }
   #formations .filmstrip button { grid-template-rows:auto 25px auto }
   #formations .filmstrip canvas { height:25px }
-  #formations aside div:last-child { min-height:74px }
   #formations section { max-height:40dvh }
-  #formations aside { display:grid; grid-template-columns:1fr 1fr; grid-auto-rows:max-content }
+
   #formations .pad:not([hidden]) { height:70px }
-  #formations aside div:last-child { min-height:66px }
-  #formations aside > :is(.selection,.moves) { padding-block:0 }
-  #formations aside > :is(.selection,.moves) { grid-column:1/-1 }
-  #formations aside > [role=group] { min-width:0 }
+  #formations aside > .selection { padding-block:0 }
+  #formations .preferences { flex-wrap:nowrap; gap:4px }
+  #formations .preferences button { font-size:14px; padding:0 8px }
+  #formations .history button { min-width:38px; font-size:18px }
 }
 #film .film-stage-row { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px }
 #film .film-stage-caption { margin:0; font-weight:600; overflow-wrap:anywhere }
@@ -79,16 +125,22 @@
   #film:has(.film-stage) video { max-height:46dvh }
   #film .film-stage { height:30dvh }
 }
-#formations .timeline { position:relative; height:22px; margin:4px 2px 6px; border-radius:6px; background:var(--tint); touch-action:none; cursor:ew-resize }
-#formations .timeline b { position:absolute; top:6px; bottom:6px; background:var(--soft); opacity:.35 }
-#formations .timeline i { position:absolute; top:5px; bottom:5px; width:2px; margin-left:-1px; background:var(--purple); opacity:.7 }
-#formations .timeline i.cue { top:0; bottom:0; background:var(--ink); opacity:.55 }
-#formations .timeline .now { position:absolute; z-index:1; top:-4px; bottom:-4px; width:6px; margin-left:-3px; border-radius:3px; background:var(--purple); box-shadow:0 0 0 2px var(--card) }
+#formations .timeline { position:relative; height:24px; margin:4px 2px 2px; border-radius:12px; background:var(--tint); touch-action:none; cursor:ew-resize }
+#formations .timeline b { position:absolute; top:8px; bottom:8px; background:var(--soft); opacity:.3; border-radius:4px; transition:background-color .3s, opacity .3s }
+#formations .timeline i { position:absolute; top:6px; bottom:6px; width:2px; margin-left:-1px; border-radius:1px; background:var(--purple); opacity:.4; transition:opacity .3s, transform .3s }
+#formations .timeline i.cue { top:2px; bottom:2px; background:var(--ink); opacity:.35 }
+#formations .timeline i.past { opacity:.95 }
+#formations .timeline i.cue.past { opacity:.7 }
+#formations .timeline b.past { background:var(--purple); opacity:.4 }
+#formations .timeline .now { position:absolute; z-index:1; top:-3px; bottom:-3px; width:8px; margin-left:-4px; border-radius:4px; background:var(--purple);
+  box-shadow:0 0 0 2px var(--card), 0 0 12px color-mix(in srgb, var(--purple) 60%, transparent); transition:left .3s cubic-bezier(.3,.7,.2,1) }
+#formations.playing .timeline .now, #formations .timeline:active .now { transition:none }
+#formations.playing .timeline .now { animation:glow 1s ease-in-out infinite }
 #formations .timeline:focus-visible { outline:2px solid var(--purple); outline-offset:2px }
 #formations .close-passes:not([hidden]) { display:flex; align-items:center; gap:6px; margin:0 0 4px; font-size:14px; color:var(--ink) }
 #formations .close-passes span { flex:1; min-width:0 }
 #formations .close-passes button { flex:none; padding:0 8px; font-size:14px }
-#formations .me circle, #film .film-stage .me circle { r:.55; stroke:var(--ink); stroke-width:.12 }
+#formations .me .disc, #film .film-stage .me circle { r:.55; stroke:var(--ink); stroke-width:.12 }
 #formations .preferences select { min-height:44px; max-width:14em; font:inherit; font-size:14px }
 @media (orientation:portrait) {
   #film:has(.film-stage) video { max-height:36dvh }
@@ -99,3 +151,24 @@
 .stage-more input { width:20px; height:20px; accent-color:var(--purple) }
 .stage-more select { min-height:44px; font:inherit }
 .stage-more form { display:flex; justify-content:flex-end }
+
+/* Paths draw in, then their dashes walk; a close pass pulses. */
+#formations .trails line { stroke-dasharray:.06 .035; animation:walk-dash 1.2s linear infinite }
+#formations .trails circle { animation:fade-in .4s ease-out both }
+#formations .warned circle { transform-box:fill-box; transform-origin:center; animation:warn 1.4s ease-in-out infinite }
+#formations main > svg > rect:nth-of-type(2) { filter:drop-shadow(0 .06px .2px color-mix(in srgb, var(--ink) 25%, transparent)) }
+
+@keyframes breathe { 0%,100% { transform:scale(.85); opacity:.22 } 50% { transform:scale(1.1); opacity:.38 } }
+@keyframes pop-in { from { transform:scale(.6); opacity:0 } }
+@keyframes lift { from { transform:translateY(4px); opacity:0 } }
+@keyframes settle { to { opacity:.45 } }
+@keyframes ring { from { box-shadow:0 0 0 0 color-mix(in srgb, var(--purple) 45%, transparent) } to { box-shadow:0 0 0 12px transparent } }
+@keyframes glow { 0%,100% { box-shadow:0 0 0 2px var(--card), 0 0 6px color-mix(in srgb, var(--purple) 50%, transparent) } 50% { box-shadow:0 0 0 2px var(--card), 0 0 16px var(--purple) } }
+@keyframes walk-dash { to { stroke-dashoffset:-.19 } }
+@keyframes fade-in { from { opacity:0 } }
+@keyframes warn { 0%,100% { transform:scale(1); opacity:1 } 50% { transform:scale(1.18); opacity:.55 } }
+
+@media (prefers-reduced-motion: reduce) {
+  #formations *, #formations *::before { animation:none !important; transition:none !important }
+}
+:root[data-motion=Minimal] #formations *, :root[data-motion=Minimal] #formations *::before { animation:none !important; transition:none !important }

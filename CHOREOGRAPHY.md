@@ -162,6 +162,16 @@ page measures it from the kept song file when it has one.
 - [x] V18 Video rows show the whole stretch of song once this device has opened the video
   ("Song 0:08–2:00 · Chorus"): film.js reports its length as Key("FilmLength:<key> <s>").
 
+- [x] V19 Fewer rows, more motion (user picked layout B + C). Arrow buttons gone (trackpad
+  edges and arrow keys nudge); Swap appears only for exactly two picked; Clear is the ✕ on
+  the "N selected" pill; group chips fill as they're picked; Undo/Redo sit in the bottom row;
+  ‹ › gone: Play is a round button beside the timeline, and a sideways swipe on the stage or
+  ←/→ steps formations; a section's formations are letter chips. Motion: dots glide between
+  formations (Web Animations on an inner `.body`, so `transform` stays exact for tests),
+  picked dots pop and breathe, a light follows the picked, paths' dashes walk, close passes
+  pulse, timeline ticks light as reached with a glowing playhead, "✓ Saved" lifts and fades,
+  trackpad text becomes ✥ after three uses. Off under reduced motion or the Minimal setting.
+
 Next ideas (not started): formation names/notes; copy a formation to another section;
 mirror is excluded (no generation tools); per-dancer counts view; music-screen mini stage;
 keyboard shortcuts for play (Space) and scrub;.

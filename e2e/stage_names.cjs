@@ -12,7 +12,7 @@ run(async person => {
   const open = async () => {
     await until('formation viewer ready', async () => (await tree(p)).includes('View formations'))
     await tap(p, 'View formations')
-    await panel.locator('.moves').waitFor()
+    await panel.locator('.history').waitFor()
   }
   await open()
   await panel.getByRole('button', { name: 'More…' }).click()

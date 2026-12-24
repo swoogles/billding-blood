@@ -22,7 +22,7 @@ run(async person => {
   await dialog.waitFor()
   const warning = dialog.locator('.close-passes')
   check('nothing close where they start', await warning.isHidden())
-  await dialog.getByRole('button', { name: 'Next formation' }).click()
+  await dancer.keyboard.press('ArrowRight')
   await until('the crossing is said', async () => /A1 \(#1\) and A2 \(#2\) pass 0\.2 apart/.test(await warning.innerText()))
   check('and marked where it happens', await dialog.locator('.warned circle').count() === 1)
 
@@ -35,7 +35,13 @@ run(async person => {
   check('only the selected walks', await dialog.locator('.trails line').count() === 2 && await dialog.locator('.trails circle').count() === 2)
   await warning.getByRole('button', { name: 'Hide this warning' }).click()
   await until('put away', () => warning.isHidden())
-  await dialog.getByRole('button', { name: 'Previous formation' }).click()
+  // A swipe to the right across the stage goes back one.
+  const floor = await dialog.locator('main svg').boundingBox()
+  await dancer.mouse.move(floor.x + floor.width * .3, floor.y + floor.height / 2)
+  await dancer.mouse.down()
+  await dancer.mouse.move(floor.x + floor.width * .7, floor.y + floor.height / 2, { steps: 5 })
+  await dancer.mouse.up()
+  await until('back on the first', async () => /1 of 2/.test(await dialog.locator('nav small').innerText()))
   check('no path into the first', await dialog.locator('.trails line').count() === 0)
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   await dialog.waitFor({ state: 'hidden' })

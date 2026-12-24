@@ -57,6 +57,33 @@ export function floor(parent, { half_width: w, half_depth: d, wing }) {
   return map
 }
 
+// A section's formations as letters under its card: A, B, C, each with its count. Same shape as a filmstrip, so the
+// editor uses either alike.
+function letters(row, choose) {
+  let active
+  function select(i) {
+    if (active === row.children[i]) return
+    active?.removeAttribute('aria-current')
+    active = row.children[i]
+    active?.setAttribute('aria-current', 'true')
+    active?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'instant' })
+  }
+  function set(cards) {
+    active = null
+    row.replaceChildren(...cards.map(({ title, caption }, i) => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      const name = document.createElement('strong'), detail = document.createElement('small')
+      name.textContent = title
+      detail.textContent = caption
+      button.append(name, detail)
+      button.onclick = () => choose(i)
+      return button
+    }))
+  }
+  return { set, select, replacePreview() {}, dispose() {} }
+}
+
 export function closeStage() { for (const panel of document.querySelectorAll('#formations')) panel.close() }
 
 export function stage({ body }, recover) {
@@ -73,26 +100,21 @@ export function stage({ body }, recover) {
     <header><strong id="piece-name"></strong><small role="status"></small><button type="button">Close</button></header>
     <main></main>
     <aside>
-      <div class="selection"><output>0 selected</output><button>Clear</button></div>
-      <div class="moves" hidden>
-        <button aria-label="Move left">←</button><button aria-label="Move up">↑</button>
-        <button aria-label="Move down">↓</button><button aria-label="Move right">→</button>
-        <button>Swap</button><button>Undo</button><button>Redo</button>
-      </div>
+      <div class="selection"><span class="picked-count"><output>0 selected</output><button type="button" aria-label="Clear">✕</button></span><span class="chips"></span><button type="button" class="swap" hidden><span aria-hidden="true">⇄ </span>Swap</button></div>
       <div role="group" aria-label="Song sections"></div>
-      <div role="group" aria-label="Section formations"></div>
+      <div role="group" aria-label="Section formations" class="letters"></div>
     </aside>
     <nav aria-label="Formations">
-      <button aria-label="Previous formation">‹</button>
-      <div aria-live="polite"><strong></strong><small></small></div>
-      <button class="play" aria-label="Play from here">▶</button>
-      <button aria-label="Next formation">›</button>
+      <button type="button" class="play" aria-label="Play from here">▶</button>
+      <div class="where">
+        <div aria-live="polite"><strong></strong><small></small></div>
+        <div class="timeline" role="slider" tabindex="0" aria-label="Where in the song"><span class="now"></span></div>
+      </div>
     </nav>
-    <div class="timeline" role="slider" tabindex="0" aria-label="Where in the song"><span class="now"></span></div>
     <p class="close-passes" role="status" hidden><span></span><button type="button">Select them</button><button type="button" aria-label="Hide this warning">✕</button></p>
     <section>
       <div class="pad" role="application" aria-label="Trackpad" tabindex="0" hidden>Slide to move · Tap an edge to nudge<br>Two fingers to turn or pinch</div>
-      <div class="preferences"><label><input type="checkbox" name="paths"> Paths</label><button type="button" class="more-button">More…</button></div>
+      <div class="preferences"><span class="history" hidden><button type="button" aria-label="Undo">↶</button><button type="button" aria-label="Redo">↷</button></span><label><input type="checkbox" name="paths"> Paths</label><button type="button" class="more-button">More…</button></div>
       <ul></ul>
     </section>
     <dialog class="stage-more" aria-label="More"><div class="more-items"><label><input type="checkbox" name="names"> Show names</label><button class="pad-settings-button" hidden>Pad settings</button></div>
@@ -100,17 +122,19 @@ export function stage({ body }, recover) {
   const find = s => panel.querySelector(s)
   find('header strong').textContent = title + (model.offline ? ' · Offline copy' : '')
   find('header button').onclick = () => panel.close()
-  const [prev, playButton, next] = panel.querySelectorAll('nav button')
+  const playButton = find('nav .play')
+  // Animations are for people who want them: the app's Minimal setting or the device's reduced motion turns them off.
+  const calm = () => document.documentElement.dataset.motion === 'Minimal' || matchMedia('(prefers-reduced-motion: reduce)').matches
   const names = find('input[name=names]'), pathsBox = find('input[name=paths]')
   // What's used now and then waits in a sheet, so the stage keeps its room on a phone.
   const more = find('.stage-more'), items = find('.more-items')
   find('.more-button').onclick = () => more.showModal()
   const fromMore = f => () => { more.close(); f() }
   let saving = false, locked = !model.editing, playing = null, playFrame = 0
-  const moves = find('.moves'), close = find('header button')
+  const history = find('.history'), close = find('header button')
   const copy = document.createElement('button')
   copy.hidden = !model.editing
-  find('.preferences').prepend(copy)
+  history.after(copy)
   const piece = model.path.split('/').pop()
   const me = document.createElement('select')
   me.setAttribute('aria-label', 'Which one are you?')
@@ -181,15 +205,17 @@ export function stage({ body }, recover) {
   review.hidden = !model.backups
   review.onclick = () => recover(panel).catch(() => panel.failed('Unable to read local drafts.'))
   find('.preferences').prepend(review)
-  const [left, up, down, right, swap, undo, redo] = moves.children
-  moves.hidden = !model.editing
+  const [undo, redo] = history.children, swap = find('.swap')
+  history.hidden = !model.editing
   function enable() {
     close.disabled = saving
     playButton.disabled = saving || dragging || !forms.length
     copy.disabled = naming.disabled = restart.disabled = locked || saving || !!playing
     copy.textContent = showing ? 'Formation…' : 'Start section…'
-    for (const b of [left, up, down, right]) b.disabled = locked || saving || !!playing || !showing || !selected.size
-    swap.disabled = left.disabled || selected.size !== 2
+    // Swap is there only when it can be used: two dancers picked, on a formation, by a leader.
+    const still = locked || saving || !!playing || !showing
+    swap.hidden = !model.editing || selected.size !== 2
+    swap.disabled = still
     undo.disabled = locked || saving || !!playing || !model.undo
     redo.disabled = locked || saving || !!playing || !model.redo
   }
@@ -198,19 +224,29 @@ export function stage({ body }, recover) {
     enable()
     find('header small').textContent = 'Saving locally…'
   }
+  // What the last change was, so the dots can glide into place after the ones that jump.
+  let lastAction = ''
   function edit(action, x = 0, y = 0) {
     if (locked || saving || playing) return
+    lastAction = action
     savingLocally()
     pick(action, { index, x, y })
   }
   panel.oncancel = e => { if (saving) e.preventDefault() }
-  left.onclick = () => edit('move', -.5)
-  right.onclick = () => edit('move', .5)
-  up.onclick = () => edit('move', 0, -.5)
-  down.onclick = () => edit('move', 0, .5)
+  // Arrow keys on the trackpad nudge half a step, as tapping its edges does.
+  const nudges = { ArrowLeft: [-.5, 0], ArrowRight: [.5, 0], ArrowUp: [0, -.5], ArrowDown: [0, .5] }
+  const nudge = key => { if (showing && selected.size) edit('move', ...nudges[key]) }
   swap.onclick = () => edit('swap')
   undo.onclick = () => edit('undo')
   redo.onclick = () => edit('redo')
+  // The status line says each new thing with a little lift, and Saved with a tick that fades.
+  const status = find('header small')
+  new MutationObserver(() => {
+    status.classList.toggle('ok', status.textContent === 'Saved')
+    status.classList.remove('said')
+    void status.offsetWidth
+    status.classList.add('said')
+  }).observe(status, { childList: true, characterData: true, subtree: true })
   panel.note = message => {
     saving = false
     enable()
@@ -233,10 +269,18 @@ export function stage({ body }, recover) {
   svg(arrow, 'path', { d: 'M0 0L10 5L0 10z', fill: 'var(--purple)' })
   const trails = svg(map, 'g', { 'pointer-events': 'none', class: 'trails' })
   const warned = svg(map, 'g', { 'pointer-events': 'none', class: 'warned' })
+  // A soft light on the stage follows whoever is picked.
+  const light = svg(svg(map, 'defs', {}), 'radialGradient', { id: 'spot-light' })
+  svg(light, 'stop', { offset: '0%', 'stop-color': 'var(--violet)', 'stop-opacity': .32 })
+  svg(light, 'stop', { offset: '100%', 'stop-color': 'var(--violet)', 'stop-opacity': 0 })
+  const spot = svg(map, 'circle', { r: 3, fill: 'url(#spot-light)', class: 'spot', 'pointer-events': 'none' })
   const dots = people.map(p => {
     const dot = svg(map, 'g', { 'data-dancer': p.id })
-    svg(dot, 'circle', { r: .43, fill: `var(--group${p.color})`, stroke: 'var(--ink)', 'stroke-width': .04 })
-    svg(dot, 'text', { y: .15, 'font-weight': 700, 'font-size': .42 }, p.id)
+    // The body moves by animation, the dot by its transform, so the transform always says where they stand.
+    const body = svg(dot, 'g', { class: 'body' })
+    svg(body, 'circle', { r: .7, class: 'halo', fill: `var(--group${p.color})` })
+    svg(body, 'circle', { r: .43, class: 'disc', fill: `var(--group${p.color})`, stroke: 'var(--ink)', 'stroke-width': .04 })
+    svg(body, 'text', { y: .15, 'font-weight': 700, 'font-size': .42 }, p.id)
     svg(dot, 'title', {}, `${p.name || p.label} · #${p.id}`)
     const entry = document.createElement('li')
     const toggle = document.createElement('button')
@@ -247,14 +291,15 @@ export function stage({ body }, recover) {
     find('ul').append(entry)
     return dot
   })
-  const groups = new Map(), clear = find('.selection button')
+  const groups = new Map(), clear = find('.picked-count button'), chips = find('.chips')
   clear.onclick = () => pick('clear')
   for (const p of people) {
     if (!groups.has(p.group)) {
       const button = document.createElement('button')
-      button.style.borderBottom = `4px solid var(--group${p.color})`
+      button.type = 'button'
+      button.style.setProperty('--group', `var(--group${p.color})`)
       button.onclick = () => pick('group', { value: p.group })
-      clear.before(button)
+      chips.append(button)
       groups.set(p.group, { button, members: [] })
     }
     groups.get(p.group).members.push(p.id)
@@ -263,6 +308,9 @@ export function stage({ body }, recover) {
   const back = svg(tag, 'rect', { height: .95, y: -.62, rx: .22, fill: 'var(--purple)' })
   const label = svg(tag, 'text', { y: .04, fill: 'var(--card)', 'font-size': .56 })
   let selected = new Set(), showing, dragging = false
+  let feel = { speed: 4, boost: true, snapLive: true, snapEnd: true, buzz: true, ghost: true,
+    aroundStage: false, turnSnap: false, snapTwist: true }
+  try { Object.assign(feel, JSON.parse(localStorage.getItem('dance.trackpad'))) } catch {}
   function updateTag(override) {
     const one = selected.size === 1 && people.find(p => selected.has(p.id))
     tag.style.display = one && showing ? '' : 'none'
@@ -276,25 +324,58 @@ export function stage({ body }, recover) {
     const bound = half_width+wing-width/2
     tag.setAttribute('transform', `translate(${Math.max(-bound, Math.min(x, bound))} ${y + (y < -half_depth+1.4 ? 1.25 : -1)})`)
   }
+  // The light sits over the middle of those picked, and leaves when nobody is.
+  function placeSpot(at) {
+    const spots = at ?? (showing ? [...selected].map(id => showing.dancers[id]).filter(Boolean) : [])
+    if (!spots.length) { spot.classList.remove('on'); return }
+    const xs = spots.map(s => s[0]), ys = spots.map(s => s[1])
+    const reach = Math.max(1.6, (Math.max(...xs) - Math.min(...xs)) / 2 + 1.4, (Math.max(...ys) - Math.min(...ys)) / 2 + 1.4)
+    spot.style.transform = `translate(${(Math.max(...xs) + Math.min(...xs)) / 2}px, ${(Math.max(...ys) + Math.min(...ys)) / 2}px) scale(${reach / 3})`
+    spot.classList.add('on')
+  }
   const entries = panel.querySelectorAll('li button')
   panel.showPicks = ids => {
+    const before = selected
     selected = new Set(ids)
     find('output').textContent = `${ids.length} selected`
+    find('.picked-count').classList.toggle('some', ids.length > 0)
     clear.disabled = !ids.length
     for (const [name, { button, members }] of groups) {
       const count = members.filter(id => selected.has(id)).length
       button.textContent = `${name} ${count}/${members.length}`
+      button.style.setProperty('--fill', `${count / members.length * 100}%`)
       button.setAttribute('aria-pressed', count === members.length ? 'true' : count ? 'mixed' : 'false')
     }
+    let added = false
     people.forEach((p, n) => {
-      dots[n].classList.toggle('picked', selected.has(p.id))
-      entries[n].setAttribute('aria-pressed', String(selected.has(p.id)))
+      const now = selected.has(p.id)
+      dots[n].classList.toggle('picked', now)
+      entries[n].setAttribute('aria-pressed', String(now))
+      if (now && !before.has(p.id)) {
+        added = true
+        if (!calm()) dots[n].querySelector('.disc').animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'ease-out' })
+      }
     })
+    if (added && feel.buzz) navigator.vibrate?.(8)
+    placeSpot()
     updateTag()
     enable()
     panel.redrawTrails?.()
   }
+  // A sideways swipe across the stage goes to the next or previous formation; a tap picks.
+  let swipe = null, swiped = false
+  map.addEventListener('pointerdown', e => { swipe = { x: e.clientX, y: e.clientY }; swiped = false })
+  map.addEventListener('pointerup', e => {
+    if (!swipe || dragging || scrubbing) return
+    const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y
+    swipe = null
+    if (Math.abs(dx) < 48 || Math.abs(dy) > Math.abs(dx) * .6) return
+    swiped = true
+    if (playing) stopPlaying()
+    step(dx < 0 ? 1 : -1)
+  })
   map.onclick = e => {
+    if (swiped) { swiped = false; return }
     if (!showing || dragging) return
     const inverse = map.getScreenCTM().inverse()
     const { x, y } = new DOMPoint(e.clientX, e.clientY).matrixTransform(inverse)
@@ -303,9 +384,6 @@ export function stage({ body }, recover) {
   panel.showPicks([])
   const pad = find('.pad'), settings = find('.pad-settings-button')
   pad.hidden = settings.hidden = !model.editing
-  let feel = { speed: 4, boost: true, snapLive: true, snapEnd: true, buzz: true, ghost: true,
-    aroundStage: false, turnSnap: false, snapTwist: true }
-  try { Object.assign(feel, JSON.parse(localStorage.getItem('dance.trackpad'))) } catch {}
   settings.onclick = fromMore(() => {
     const box = document.createElement('dialog')
     box.className = 'pad-settings'
@@ -333,7 +411,13 @@ export function stage({ body }, recover) {
     box.showModal()
   })
   const origins = svg(map, 'g', { 'pointer-events': 'none', opacity: .36 })
-  const instruction = pad.innerHTML
+  // Once someone has used the trackpad a few times, its instructions step back to a sign; they come back while moving.
+  const taught = pad.innerHTML
+  let uses = 0
+  try { uses = Number(localStorage.getItem('dance.pad.uses')) || 0 } catch {}
+  pad.setAttribute('aria-description', pad.textContent)
+  const instruction = () => uses >= 3 ? '<span class="sign" aria-hidden="true">✥</span>' : taught
+  pad.innerHTML = instruction()
   const pivot = svg(map, 'circle', { r: .25, fill: 'var(--card)', stroke: 'var(--purple)', 'stroke-width': .1, 'pointer-events': 'none' })
   pivot.style.display = 'none'
   let lastStep
@@ -341,7 +425,8 @@ export function stage({ body }, recover) {
     dragging = on
     pad.classList.toggle('moving', on)
     for (const el of panel.querySelectorAll('header,aside,nav,.preferences,ul')) el.inert = on
-    if (!on) { origins.replaceChildren(); pivot.style.display = 'none'; pad.innerHTML = instruction }
+    if (!on) { origins.replaceChildren(); pivot.style.display = 'none'; pad.innerHTML = instruction() }
+    else { uses++; try { localStorage.setItem('dance.pad.uses', uses) } catch {} }
   }
   panel.preview = data => {
     if (!dragging || !showing) return
@@ -353,6 +438,7 @@ export function stage({ body }, recover) {
       dots[n].setAttribute('transform', `translate(${x} ${y})`)
       if (selected.size === 1) updateTag([x,y])
     })
+    placeSpot(people.filter(p => selected.has(p.id)).map(p => changed.get(p.id) ?? showing.dancers[p.id]))
     if (data.twist) {
       pivot.style.display = ''
       pivot.setAttribute('cx', data.pivot.x)
@@ -497,6 +583,8 @@ export function stage({ body }, recover) {
     playing = { from, heard, began: performance.now(), shown: -1 }
     playButton.textContent = '❚❚'
     playButton.setAttribute('aria-label', 'Stop playing')
+    panel.classList.add('playing')
+    spot.classList.remove('on')
     pad.hidden = true
     enable()
     drawTrails()
@@ -523,9 +611,9 @@ export function stage({ body }, recover) {
     drawAt(t)
     playFrame = requestAnimationFrame(playTick)
   }
-  const showFormation = i => {
+  const showFormation = (i, glide = false) => {
     const c = chapters.findIndex(c => i >= c.first && i < c.first + c.starts.length)
-    if (c >= 0) show(c, i - chapters[c].first)
+    if (c >= 0) show(c, i - chapters[c].first, glide)
   }
   // Everyone where they are `t` seconds into the song, between formations if they're walking.
   function drawAt(t) {
@@ -548,7 +636,7 @@ export function stage({ body }, recover) {
   const songEnd = () => Math.max(model.length || 0, (spans.at(-1)?.arrive ?? 0) + 4, ...chapters.map(c => c.at + 4))
   function drawTimeline() {
     for (const old of timeline.querySelectorAll('i,b')) old.remove()
-    const all = songEnd(), at = (el, a, b = a) => { el.style.left = `${a / all * 100}%`; el.style.width = b > a ? `${(b - a) / all * 100}%` : ''; timeline.append(el) }
+    const all = songEnd(), at = (el, a, b = a) => { el.style.left = `${a / all * 100}%`; el.style.width = b > a ? `${(b - a) / all * 100}%` : ''; el.dataset.at = a; timeline.append(el) }
     spans.forEach((span, k) => {
       if (k && span.arrive > spans[k - 1].leave) at(document.createElement('b'), spans[k - 1].leave, span.arrive)
       at(document.createElement('i'), span.arrive)
@@ -559,6 +647,8 @@ export function stage({ body }, recover) {
   }
   function placeHead(t) {
     head.style.left = `${Math.max(0, Math.min(1, t / songEnd())) * 100}%`
+    // What's been reached lights up.
+    for (const tick of timeline.querySelectorAll('i,b')) tick.classList.toggle('past', Number(tick.dataset.at) <= t + .01)
     timeline.setAttribute('aria-valuenow', Math.round(t))
     timeline.setAttribute('aria-valuetext', songClock(t))
   }
@@ -576,7 +666,7 @@ export function stage({ body }, recover) {
     if (!scrubbing) return
     scrubbing = false
     const [i, walking] = momentAt(spans, timeAt(e))
-    showFormation(walking > .5 ? i + 1 : i)
+    showFormation(walking > .5 ? i + 1 : i, true)
   }
   timeline.onpointercancel = () => { if (scrubbing) { scrubbing = false; show(chapter, part) } }
   try { pathsBox.checked = localStorage.getItem('dance.paths') === '1' } catch {}
@@ -612,7 +702,7 @@ export function stage({ body }, recover) {
       // Stopping at the dot's edge, so the arrow shows.
       const end = (far - .5) / far
       svg(trails, 'line', { x1: a[0], y1: a[1], x2: a[0] + (b[0] - a[0]) * end, y2: a[1] + (b[1] - a[1]) * end,
-        stroke: 'var(--purple)', 'stroke-width': .07, 'marker-end': 'url(#walk-end)', opacity: .8 })
+        stroke: 'var(--purple)', 'stroke-width': .07, 'marker-end': 'url(#walk-end)', opacity: .8, pathLength: 1 })
     }
   }
   selectClose.onclick = () => {
@@ -634,23 +724,27 @@ export function stage({ body }, recover) {
     playing = null
     playButton.textContent = '▶'
     playButton.setAttribute('aria-label', 'Play from here')
-    show(chapter, part)
+    panel.classList.remove('playing')
+    show(chapter, part, true)
   }
   let chapter = -1, part = 0
-  const sections = filmstrip(find('aside [role=group]'), c => show(c, 0))
-  const parts = filmstrip(find('aside div:last-child'), j => show(chapter, j))
+  const sections = filmstrip(find('aside [role=group]'), c => show(c, 0, true))
+  const parts = letters(find('.letters'), j => show(chapter, j, true))
   const refreshSections = () => sections.set(chapters.map(({ name, first, starts }, c) => ({
     title: name, caption: `${times[c]} · ${starts.length || 'Empty'}`,
     preview: starts.length ? preview(first) : null
   })))
   refreshSections()
-  function show(c, j) {
+  // Where each dot is drawn now, to glide from.
+  const drawn = () => dots.map(d => (d.getAttribute('transform') ?? '').match(/[-\d.e]+/g)?.map(Number))
+  function show(c, j, glide = false) {
     const current = chapters[c]
     if (!current) return
+    const was = glide && !playing && !dragging && !calm() ? drawn() : null
     const { first, starts, name } = current
     if (chapter !== c) {
       parts.set(starts.map((at, k) => ({
-        title: String.fromCharCode(65+k), caption: `Count ${at}`, preview: preview(first+k)
+        title: String.fromCharCode(65+k), caption: `Count ${at}`
       })))
       sections.select(c)
     }
@@ -658,8 +752,6 @@ export function stage({ body }, recover) {
     part = j
     parts.select(j)
     index = first + j
-    prev.disabled = c === 0 && j === 0
-    next.disabled = c === chapters.length-1 && j+1 >= starts.length
     find('nav strong').textContent = name
     const walk = current.walks?.[j]
     find('nav small').textContent = starts.length ? `${index+1} of ${forms.length} · ${songClock(spans[index]?.arrive ?? current.at)}` +
@@ -677,8 +769,15 @@ export function stage({ body }, recover) {
     people.forEach((p, n) => {
       const [x, y] = form.dancers[p.id]
       dots[n].setAttribute('transform', `translate(${x} ${y})`)
+      // They walk there, a little apart, rather than jump.
+      const from = was?.[n]
+      if (from && dots[n].style.display !== 'none' && (from[0] !== x || from[1] !== y))
+        dots[n].firstChild.animate([{ transform: `translate(${from[0] - x}px, ${from[1] - y}px)` }, { transform: 'none' }],
+          { duration: 380, delay: Math.min(n * 12, 160), easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'backwards' })
     })
+    placeSpot()
     drawTrails()
+    panel.classList.toggle('one-letter', starts.length <= 1)
   }
   panel.committed = (i, sheet, history, movement, timing, close) => {
     if (close) passes = close
@@ -695,14 +794,17 @@ export function stage({ body }, recover) {
       const starts = chapters[c].starts
       const target = movement.timing?.find(t => t.at === movement.at)?.to ?? movement.at
       const focus = movement.removing ? starts.filter(at => at < movement.at).length-1 : starts.indexOf(target)
-      show(c, Math.max(0, focus))
+      show(c, Math.max(0, focus), lastAction === 'undo' || lastAction === 'redo')
+      lastAction = ''
       if (movement.timing?.length > 1) find('nav small').textContent += ` · ${movement.timing.length} formations adjusted`
       return
     }
     forms[i] = sheet.plan.formations[i]
     const c = chapters.findIndex(s => i >= s.first && i < s.first+s.starts.length)
     const j = i - chapters[c].first
-    show(c, j)
+    show(c, j, ['undo', 'redo', 'swap', 'grid', 'previous', 'next', 'move'].includes(lastAction))
+    lastAction = ''
+
     parts.replacePreview(j, preview(i))
     if (!j) sections.replacePreview(c, preview(i))
   }
@@ -731,13 +833,16 @@ export function stage({ body }, recover) {
     text.textContent = label
     text.setAttribute('font-size', Math.min(.42, 1.4 / label.length))
   })
-  prev.onclick = () => part ? show(chapter, part-1) : show(chapter-1, Math.max(0, (chapters[chapter-1]?.starts.length ?? 0)-1))
-  next.onclick = () => part+1 < chapters[chapter].starts.length ? show(chapter, part+1) : show(chapter+1, 0)
+  // One formation on, or back, crossing into the next section or the one before.
+  function step(by) {
+    if (by < 0) part ? show(chapter, part-1, true) : show(chapter-1, Math.max(0, (chapters[chapter-1]?.starts.length ?? 0)-1), true)
+    else part+1 < chapters[chapter].starts.length ? show(chapter, part+1, true) : show(chapter+1, 0, true)
+  }
   panel.onkeydown = e => {
     if (dragging) { e.preventDefault(); return }
     if (e.target === pad && e.key.startsWith('Arrow')) {
       e.preventDefault()
-      ;({ ArrowLeft: left, ArrowRight: right, ArrowUp: up, ArrowDown: down })[e.key]?.click()
+      nudge(e.key)
       return
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -753,8 +858,8 @@ export function stage({ body }, recover) {
     }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault()
-      if (e.key === 'ArrowLeft') prev.click()
-      else next.click()
+      if (playing) stopPlaying()
+      step(e.key === 'ArrowLeft' ? -1 : 1)
     }
   }
   // One closing after another has opened mustn't forget the new one.

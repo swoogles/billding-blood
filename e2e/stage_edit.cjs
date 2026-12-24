@@ -13,7 +13,7 @@ run(async person => {
   const open = async () => {
     await until('formation viewer ready', async () => (await tree(p)).includes('View formations'))
     await tap(p, 'View formations')
-    await panel.locator('.moves').waitFor()
+    await panel.locator('.history').waitFor()
   }
   const btn = name => panel.getByRole('button', { name, exact: true })
   const sky = panel.locator('[data-dancer="7"]')
@@ -174,14 +174,14 @@ run(async person => {
     await panel.getByLabel('Show names').uncheck()
     await btn('Done').click()
   }
-  await btn('Move right').click()
+  await pad.press('ArrowRight')
   await at(.5, 1.5)
   await until('first saved', () => saved().first.spots['7'][0] === .5)
   await shot(p, 'editing-stage')
   await ready(p)
   await down()
   await panel.getByText('Finish', { exact: true }).first().click()
-  await btn('Move down').click()
+  await pad.press('ArrowDown')
   await at(0, 2)
   await panel.getByText('1 waiting to sync').waitFor()
   await btn('Undo').click()
