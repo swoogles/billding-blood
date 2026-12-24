@@ -1,10 +1,10 @@
 # billding-blood
 
-An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts, School, CB Buses, Traffic, Highlights, Secret Santa, Move the Butte, DistributedDiscussion, TRMNL and Help, rewritten in [Blood](https://github.com/anomalyco/blood)
+An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts, School, CB Buses, Traffic, Highlights, Secret Santa, Move the Butte, DistributedDiscussion, OpenSpaces, TRMNL and Help, rewritten in [Blood](https://github.com/anomalyco/blood)
 0.0.19, server and browser, to compare with the Scala version. It runs on Fly as `billding-blood`, beside it and on the same database:
 https://lines.blood.billdingsoftware.com, https://list.family.blood.billdingsoftware.com, https://sayings.blood.billdingsoftware.com,
 https://feasts.family.blood.billdingsoftware.com, https://school.family.blood.billdingsoftware.com,
-https://bus.blood.billdingsoftware.com, https://traffic.blood.billdingsoftware.com, https://highlights.blood.billdingsoftware.com, https://santa.blood.billdingsoftware.com, https://dance.blood.billdingsoftware.com, https://discuss.blood.billdingsoftware.com, https://trmnl.blood.billdingsoftware.com and https://help.blood.billdingsoftware.com.
+https://bus.blood.billdingsoftware.com, https://traffic.blood.billdingsoftware.com, https://highlights.blood.billdingsoftware.com, https://santa.blood.billdingsoftware.com, https://dance.blood.billdingsoftware.com, https://discuss.blood.billdingsoftware.com, https://openspaces.blood.billdingsoftware.com, https://trmnl.blood.billdingsoftware.com and https://help.blood.billdingsoftware.com.
 
 Shared by every app:
 
@@ -25,9 +25,9 @@ Shared by every app:
 
 One app's own:
 
-- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `traffic/`, `highlights/`, `santa/`, `dance/`, `discuss/`, `trmnl/`, `help/`: its rules, used by the server and the browser
+- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `traffic/`, `highlights/`, `santa/`, `dance/`, `discuss/`, `openspaces/`, `trmnl/`, `help/`: its rules, used by the server and the browser
 - `client/<app>.blood` and `<app>_view.blood`: what it knows, and what's on its screens (School is small enough for one file)
-- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa*.blood`, `server/dance.blood`, `server/discuss.blood`, `server/trmnl*.blood`, `server/help.blood`: its routes and tables
+- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa*.blood`, `server/dance.blood`, `server/discuss.blood`, `server/openspaces.blood`, `server/trmnl*.blood`, `server/help.blood`: its routes and tables
 - `web/apps/<app>/`: its name, icons, and anything only its page does
 - `panel/`: what TRMNL's display shows, drawn with `ink` from what the other apps have. `blood test panel` leaves every screen in `out/panel` to look at.
 
@@ -271,6 +271,16 @@ DistributedDiscussion's turns go in the Scala app's `distributed_discussion.segm
 joins them into the episode, looking every 10 seconds. Until then a turn plays as it was recorded. Who has the talking stick is a row
 that runs out by the database's clock, so the two versions can't both give it out.
 
+## OpenSpaces
+
+- Every change to the event goes through `Goer.change`: one transaction that first takes the lock the Scala app takes, then checks the tables, then writes.
+  So two people can't get one room at one time, whichever version they're in. The Scala app's server keeps the event in memory, and triggers on its
+  tables tell it to load it again. The same counts (`openspaces.changes`) tell this version's pages.
+- It writes both of the Scala app's logs, `discussion_events` and `confirmed_actions`, in the shapes its classes have.
+- Someone is known by their GitHub login if they've ever signed in with GitHub, else by their email. Pages are sent names, never either of those.
+- Anyone signed in may look. Proposing and voting take a grant, and "Ask to take part" leads to the same page as asking for any app.
+- `Page.table_row` and `.TableHead` (`kit/parts.blood`) make a timetable of any width, for a wide screen; a phone gets the same thing as a list.
+
 ## Highlights
 
 Pieces of this repository that show what Blood does well, one to a screen. Every agent adds to it: AGENTS.md says when and how.
@@ -294,6 +304,8 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
 
 ## Not done
 
+- In OpenSpaces: activities, lightning talks, hackathon projects, moving topics between rooms, Slack threads, weather and locations. The Scala app finds
+  rooms for topics by itself, every half hour, for both.
 - In DistributedDiscussion: joining by an id instead of a link, which only ever worked for people already in it.
 
 - In Feasts: reading a recipe from a link, deleting a recipe, and choosing which ingredients a step uses.

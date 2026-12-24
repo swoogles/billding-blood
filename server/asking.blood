@@ -20,7 +20,7 @@ pub fn cut_to(text: str, most: u64) -> str {
 priv fn asker(config: Config, req: http.Request) -> Result<(AppInfo, str), http.Response> needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
     let .Some(app) = app_called(asked(query_of(req), "app")) else { return .Err(see("/")) }
     let .Some(me) = signed_in(config, req, "auth") else { return .Err(sign_in_page(config, 200, no_app(), "")) }
-    if gets_in(config, me, app.name)? { return .Err(see(way_in(config, app.name))) }
+    if grantable(app.name) is .Some(g) && has_all_of(config, me, g)? { return .Err(see(way_in(config, app.name))) }
     .Ok((app, me))
 }
 
@@ -28,7 +28,8 @@ pub fn ask_page(config: Config, req: http.Request) -> http.Response needs { Db, 
     let (app, me) = match asker(config, req)? { .Ok(found) => found, .Err(answer) => return answer }
     let said = first_of(Db.query("request-read", "SELECT reason FROM auth.access_requests WHERE email = $$1 AND app = $$2", [t(me), t(app.name)])?) ?? ""
     let content: str = ""
-    if said.is_empty() { content.push("<h1>Ask to use ${escaped(app.title)}</h1><p>It's only for people Bill has let in.</p>") }
+    let open = gets_in(config, me, app.name)?
+    if said.is_empty() { content.push("<h1>Ask to use ${escaped(app.title)}</h1><p>${if open { "Anyone can look around. Doing more is" } else { "It's only" }} for people Bill has let in.</p>") }
     else { content.push("<h1>You've asked to use ${escaped(app.title)}</h1><p>Bill has been told. Once you're let in, <a href='${way_in(config, app.name)}'>open it</a>.</p>") }
     let shown = sealed(config.signing_key, "asking", AskShown { who: me.clone(), until: seconds_now() + SESSION_SECONDS })
     content.push("<form method='post' action='/ask?app=${app.name}'><input type='hidden' name='shown' value='$shown'><label>How do you know Bill?<textarea name='why' rows='3' maxlength='$WHY_AT_MOST' required placeholder='Who you are, and what you want to use it for'>${escaped(said)}</textarea></label>")

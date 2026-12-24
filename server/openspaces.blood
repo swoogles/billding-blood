@@ -1,0 +1,224 @@
+/// OpenSpaces, at openspaces.<domain>, on the Scala app's `openspaces` tables: a conference whose topics and schedule are made by
+/// the people there. Anyone signed in may look. Proposing and voting take a grant.
+///
+/// The Scala app's server keeps the event in memory, and loads it again when `openspaces.changes` says something moved, which
+/// triggers see to. Both take the same lock before changing anything, so no two topics get one room at one time.
+namespace billding
+
+const EVENT: u32 = 1100
+const TOPIC_NEW: u32 = 1101
+const TOPIC_VOTE: u32 = 1102
+const TOPIC_NAME: u32 = 1103
+
+/// Its name in the grants, and what its pages listen to: there's one event.
+const OPENSPACES: str = "openspaces"
+const THE_EVENT: str = "event"
+
+pub fn openspaces_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Get, "/api/event", EVENT)?
+    work(mut b, .Post, "/api/event/topics", TOPIC_NEW)?
+    work(mut b, .Put, "/api/event/topics/{id}/vote", TOPIC_VOTE)?
+    work(mut b, .Put, "/api/event/topics/{id}/title", TOPIC_NAME)?
+}
+
+/// Someone asking. `me` is who they are in every one of its tables: their GitHub login if they've ever signed in with it, else their email.
+struct Goer {
+    config: Config,
+    email: str,
+    me: str,
+}
+
+fn event_sql(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult needs { Db } fails { DbFailed } { Db.query("openspaces-$stage", sql, params)? }
+
+fn goer(config: Config, who: str) -> Goer needs { Db } fails { DbFailed } {
+    let email = canonical_email(who)
+    let login = first_of(event_sql("me", "SELECT login FROM auth.identities WHERE email = $$1 AND provider = 'github' AND login IS NOT NULL ORDER BY last_seen DESC LIMIT 1", [t(email)])?)
+    Goer { config: config.clone(), me: login ?? email.clone(), email }
+}
+
+pub fn answer_openspaces(config: Config, req: http.Request, route: u32, who: str) -> http.Response needs { Db, Live, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let a = goer(config, who)?
+    if route == EVENT { return http.Response.json(200, a.event()?) }
+    if !a.may_join()? { fail Refusal { status: 403, why: "You can look around. To propose and vote, ask to take part." } }
+    let id = req.param(0) ?? ""
+    if route == TOPIC_NEW { a.propose(sent<openspaces.Proposal>(req)?)? }
+    else if route == TOPIC_VOTE { a.vote(id, sent<openspaces.Vote>(req)?.interested)? }
+    else if route == TOPIC_NAME { a.rename(id, checked_title(sent<openspaces.Title>(req)?.title)?)? }
+    Live.look(OPENSPACES, THE_EVENT)
+    http.Response.json(200, a.event()?)
+}
+
+priv fn Goer.may_join(a: Goer) -> bool needs { Db } fails { DbFailed } { was_given(a.config, a.email, OPENSPACES, "")? }
+
+priv fn checked_title(raw: str) -> str fails { Refusal } {
+    let title = txt.squished(raw)
+    if openspaces.title_problem(title) is .Some(why) { fail asks(why) }
+    title
+}
+
+/// Someone's name as others see it. Until they have one it's what they're known by, and nobody's email is for everyone to see.
+priv fn shown_as(name: str) -> str { if name.contains("@") { txt.first_name(name) } else { name.clone() } }
+
+/// `u`'s name, in SQL.
+priv const NAME: str = "coalesce(nullif(trim(u.display_name), ''), u.github_username)"
+
+priv fn Goer.event(a: Goer) -> openspaces.Event needs { Db } fails { DbFailed } {
+    let e = openspaces.Event { name: shown_as(a.own_name()?) }
+    if !a.may_join()? { e.ask = "${site_url(a.config, "auth")}/ask?app=$OPENSPACES" }
+    for row in event_sql("rooms", "SELECT id, name, capacity FROM openspaces.rooms ORDER BY id", [])?.rows {
+        e.rooms.push(openspaces.Room { id: number_at(row, 0), name: text_at(row, 1), seats: number_at(row, 2) })
+    }
+    let slots = """
+        SELECT id, room_id, to_char(start_time, 'YYYY-MM-DD"T"HH24:MI'), to_char(end_time, 'YYYY-MM-DD"T"HH24:MI')
+        FROM openspaces.time_slots ORDER BY start_time, end_time, room_id
+        """
+    for row in event_sql("slots", slots, [])?.rows {
+        let s = openspaces.Slot { id: number_at(row, 0), room: number_at(row, 1), start: text_at(row, 2), end: text_at(row, 3) }
+        if s.is_sound() { e.slots.push(s) }
+    }
+    let topics = """
+        SELECT d.id::text, d.topic, (SELECT $NAME FROM openspaces.users u WHERE u.github_username = d.facilitator), (d.facilitator = $$1)::int, d.time_slot_id, d.is_locked_timeslot::int,
+          (SELECT v.position FROM openspaces.topic_votes v WHERE v.topic_id = d.id AND v.github_username = $$1),
+          (SELECT to_json(array_agg($NAME ORDER BY v.first_voted_at, u.github_username)) FROM openspaces.topic_votes v JOIN openspaces.users u USING (github_username)
+             WHERE v.topic_id = d.id AND v.position = 'Interested')
+        FROM openspaces.discussions d WHERE d.deleted_at IS NULL ORDER BY d.created_at, d.id
+        """
+    for row in event_sql("topics", topics, [t(a.me)])?.rows {
+        e.topics.push(openspaces.Topic {
+            id: text_at(row, 0), title: text_at(row, 1), by: shown_as(text_at(row, 2)), mine: number_at(row, 3) == 1, slot: number_at(row, 4), locked: number_at(row, 5) == 1,
+            stand: match text_at(row, 6) { "Interested" => .In, "NotInterested" => .Out, _ => .Unsaid },
+            people: [shown_as(name) for name in words_at(row, 7)],
+        })
+    }
+    e
+}
+
+/// What sign-in says they're called now, else what this app has, else what they're known by.
+priv fn Goer.own_name(a: Goer) -> str needs { Db } fails { DbFailed } {
+    first_of(event_sql("name", """
+        SELECT coalesce((SELECT trim(name) FROM auth.identities WHERE email = $$1 AND trim(name) <> '' ORDER BY last_seen DESC LIMIT 1),
+          (SELECT $NAME FROM openspaces.users u WHERE u.github_username = $$2), $$2)
+        """, [t(a.email), t(a.me)])?) ?? a.me.clone()
+}
+
+/// Makes a change to the event, all of it or none, with nobody else changing it meanwhile in either version. `change` looks at the tables for itself.
+priv fn Goer.change(a: Goer, stage: str, change: || -> () from { change } fails E) needs { Db } fails { DbFailed, E } {
+    let name = a.own_name()?
+    all_or_nothing("openspaces-$stage", || {
+        let _ = event_sql("patience", "SET LOCAL lock_timeout = '5s'", [])?
+        let _ = event_sql("lock", "SELECT pg_advisory_xact_lock(hashtext('openspaces board'))", [])?
+        let _ = event_sql("person", """
+            INSERT INTO openspaces.users AS u (github_username, display_name) VALUES ($$1, $$2)
+            ON CONFLICT (github_username) DO UPDATE SET display_name = EXCLUDED.display_name WHERE u.display_name IS DISTINCT FROM EXCLUDED.display_name
+            """, [t(a.me), t(name)])?
+        change()?
+    })?
+}
+
+/// Adds to both logs, in the Scala app's own words: what was asked, and what came of it. `asked` and `came` are SQL for JSON about topic `$$1` and person `$$2`.
+priv fn Goer.note(a: Goer, id: str, kind: str, asked: str, outcome: str, came: str) needs { Db } fails { DbFailed } {
+    let _ = event_sql("asked", "INSERT INTO openspaces.discussion_events (event_type, topic_id, payload, actor) SELECT '$kind', $$1::bigint, jsonb_build_object('$kind', $asked), $$2::text", [t(id), t(a.me)])?
+    let _ = event_sql("came", "INSERT INTO openspaces.confirmed_actions (entity_type, action_type, payload, actor) SELECT 'Discussion', '$outcome', jsonb_build_object('$outcome', $came), $$2::text WHERE $$1::bigint IS NOT NULL", [t(id), t(a.me)])?
+}
+
+/// Where a topic is, as JSON.
+priv const PLACE: str = """
+    (SELECT jsonb_build_object('room', jsonb_build_object('id', r.id, 'name', r.name, 'capacity', r.capacity),
+       'timeSlot', jsonb_build_object('startTime', to_char(s.start_time, 'YYYY-MM-DD"T"HH24:MI'), 'endTime', to_char(s.end_time, 'YYYY-MM-DD"T"HH24:MI')))
+     FROM openspaces.discussions d JOIN openspaces.time_slots s ON s.id = d.time_slot_id JOIN openspaces.rooms r ON r.id = s.room_id WHERE d.id = $1::bigint)
+    """
+
+/// Adds a topic, which they lead and are interested in. One that's there already was sent twice.
+priv fn Goer.propose(a: Goer, p: openspaces.Proposal) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    check_id(p.id, "topic")?
+    let title = checked_title(p.title)?
+    let slot: Option<str> = if p.slot == 0 { .None } else { .Some("${p.slot}") }
+    a.change("propose", || {
+        // Their own ids can't be anyone else's topic.
+        let id = first_of(event_sql("id", "SELECT (hashtextextended($$1, 0) & 9223372036854775807)::text", [t("${a.me} ${p.id}")])?) ?? ""
+        let there = event_sql("there", "SELECT count(*), coalesce(sum((id = $$1::bigint)::int), 0) FROM openspaces.discussions WHERE deleted_at IS NULL OR id = $$1::bigint", [t(id)])?.rows[0].clone()
+        if number_at(there, 1) > 0 { return }
+        if number_at(there, 0) >= openspaces.MOST { fail Refusal { status: 409, why: "There are ${openspaces.MOST} topics already, which is as many as fit." } }
+        if slot is .Some(_) {
+            let free = event_sql("free", """
+                SELECT (NOT EXISTS (SELECT 1 FROM openspaces.discussions d WHERE d.time_slot_id = s.id AND d.deleted_at IS NULL))::int
+                FROM openspaces.time_slots s WHERE s.id = $$1::int
+                """, [maybe(slot)])?
+            match first_of(free) {
+                .None => fail no_such("time"),
+                .Some("0") => fail Refusal { status: 409, why: "Someone just took that spot. Pick another." },
+                .Some(_) => {},
+            }
+        }
+        let _ = event_sql("add", """
+            INSERT INTO openspaces.discussions (id, topic, facilitator, glyphicon, room_id, time_slot_id)
+            VALUES ($$1::bigint, $$2, $$3, $$4, (SELECT room_id FROM openspaces.time_slots WHERE id = $$5::int), $$5::int)
+            """, [t(id), t(title), t(a.me), t(ICONS[title.len() % ICONS.len()]), maybe(slot)])?
+        a.say_so(id, true)?
+        let kind = if slot is .Some(_) { "AddWithRoomSlot" } else { "Add" }
+        let asked = "jsonb_build_object('topic', (SELECT topic FROM openspaces.discussions WHERE id = $$1::bigint), 'facilitator', $$2::text${if slot is .Some(_) { ", 'roomSlot', $PLACE" } else { "" }})"
+        a.note(id, kind, asked, "AddResult", """
+            jsonb_build_object('discussion', (SELECT jsonb_strip_nulls(jsonb_build_object('topic', d.topic, 'facilitator', d.facilitator, 'id', d.id, 'glyphicon', jsonb_build_object('name', d.glyphicon),
+              'interestedParties', jsonb_build_array(jsonb_build_object('voter', d.facilitator, 'position', 'Interested')), 'roomSlot', $PLACE, 'lockedTimeslot', false,
+              'createdAtEpochMs', floor(extract(epoch FROM d.created_at) * 1000)::bigint)) FROM openspaces.discussions d WHERE d.id = $$1::bigint))
+            """)?
+    })?
+    log("info", "openspaces-propose", "a topic was proposed", "")
+}
+
+/// The Scala app shows none of these, but keeps one for every topic.
+priv const ICONS: Vec<str> = ["glyphicons-basic-65-lightbulb.svg", "glyphicons-basic-72-book.svg", "glyphicons-basic-61-compass.svg", "glyphicons-basic-75-cup.svg", "glyphicons-basic-62-presentation.svg"]
+
+priv fn Goer.say_so(a: Goer, id: str, interested: bool) needs { Db } fails { DbFailed } {
+    let _ = event_sql("vote", """
+        INSERT INTO openspaces.topic_votes (topic_id, github_username, position) VALUES ($$1::bigint, $$2, $$3)
+        ON CONFLICT (topic_id, github_username) DO UPDATE SET position = EXCLUDED.position
+        """, [t(id), t(a.me), t(if interested { "Interested" } else { "NotInterested" })])?
+}
+
+/// Whether they lead the topic called `id`, if there is one.
+priv fn Goer.leads(a: Goer, id: str) -> bool needs { Db } fails { DbFailed, Refusal } {
+    let found = first_of(event_sql("leads", "SELECT (facilitator = $$2)::int FROM openspaces.discussions WHERE id::text = $$1 AND deleted_at IS NULL", [t(id), t(a.me)])?)
+    let .Some(leads) = found else { fail Refusal { status: 404, why: "That topic is gone." } }
+    leads == "1"
+}
+
+/// Counts them in or out. Whoever leads a topic and doesn't want it any more hands it to whoever has wanted it longest.
+priv fn Goer.vote(a: Goer, id: str, interested: bool) needs { Db } fails { DbFailed, Refusal } {
+    a.change("vote", || {
+        let leads = a.leads(id)?
+        let next = first_of(event_sql("next", """
+            SELECT github_username FROM openspaces.topic_votes WHERE topic_id = $$1::bigint AND position = 'Interested' AND github_username <> $$2 ORDER BY first_voted_at, github_username LIMIT 1
+            """, [t(id), t(a.me)])?)
+        a.say_so(id, interested)?
+        let said = "jsonb_build_object('topic', $$1::bigint, 'feedback', jsonb_build_object('voter', $$2::text, 'position', '${if interested { "Interested" } else { "NotInterested" }}'))"
+        match openspaces.leaving(leads && !interested, next) {
+            .Carries => a.note(id, "Vote", said, "Vote", said)?,
+            .HandsTo(who) => {
+                let _ = event_sql("hand-on", "UPDATE openspaces.discussions SET facilitator = $$2, updated_at = now() WHERE id = $$1::bigint", [t(id), t(who)])?
+                a.note(id, "Vote", said, "FacilitatorChanged", "(SELECT jsonb_build_object('topicId', d.id, 'newFacilitator', d.facilitator, 'newDisplayName', u.display_name) FROM openspaces.discussions d JOIN openspaces.users u ON u.github_username = d.facilitator WHERE d.id = $$1::bigint)")?
+            },
+            .Ends => {
+                let _ = event_sql("end", "UPDATE openspaces.discussions SET deleted_at = now(), updated_at = now() WHERE id = $$1::bigint", [t(id)])?
+                a.note(id, "Vote", said, "Delete", "jsonb_build_object('topic', $$1::bigint)")?
+            },
+        }
+    })?
+}
+
+priv fn Goer.rename(a: Goer, id: str, title: str) needs { Db } fails { DbFailed, Refusal } {
+    a.change("rename", || {
+        if !a.leads(id)? { fail Refusal { status: 403, why: "Only whoever leads a topic can rename it." } }
+        let _ = event_sql("title", "UPDATE openspaces.discussions SET topic = $$2, updated_at = now() WHERE id = $$1::bigint", [t(id), t(title)])?
+        let now = "'topicId', $$1::bigint, 'newTopic', (SELECT topic FROM openspaces.discussions WHERE id = $$1::bigint)"
+        a.note(id, "Rename", "jsonb_build_object($now, 'requester', $$2::text)", "Rename", "jsonb_build_object($now)")?
+    })?
+}
+
+/// For live updates: how many times each part of it has changed.
+pub fn event_prints(ids: Vec<str>) -> Map<str, str> needs { Db } fails { DbFailed } {
+    let now = first_of(event_sql("look", "SELECT string_agg(part || ' ' || version, ',' ORDER BY part) FROM openspaces.changes", [])?) ?? ""
+    let out = Map.new<str, str>()
+    for id in ids { out.insert(id.clone(), now.clone()) }
+    out
+}

@@ -1,0 +1,67 @@
+/// What the server and page send each other. Every change to the event answers with the whole [[Event]].
+/// The limits are the Scala app's too.
+namespace openspaces
+
+pub const SHORTEST: u64 = 5
+pub const LONGEST: u64 = 100
+/// How many topics there may be.
+pub const MOST: u64 = 200
+
+@derive(std.Json)
+pub struct Room {
+    pub id: u64,
+    pub name: str,
+    pub seats: u64 = 0,
+}
+
+/// A room for a while. The times are the conference's own, as 2026-03-03T09:00, wherever the reader is.
+@derive(std.Json)
+pub struct Slot {
+    pub id: u64,
+    pub room: u64,
+    pub start: str,
+    pub end: str,
+}
+
+/// What someone has said about a topic.
+@derive(std.Json, Copy, Eq, Show)
+pub enum Stand { Unsaid, In, Out }
+
+/// `mine` is whether the reader leads it. `people` are the names of everyone interested, in the order they said so. `slot` is 0 until it has a place.
+@derive(std.Json)
+pub struct Topic {
+    pub id: str,
+    pub title: str,
+    pub by: str,
+    pub mine: bool = false,
+    pub people: Vec<str> = [],
+    pub stand: Stand = Stand.Unsaid,
+    pub slot: u64 = 0,
+    pub locked: bool = false,
+}
+
+/// `name` is what others see the reader as. `ask` is where to ask to take part, for someone who may only look, or "".
+@derive(std.Json)
+pub struct Event {
+    pub name: str = "",
+    pub ask: str = "",
+    pub rooms: Vec<Room> = [],
+    /// Earliest first, and then by room.
+    pub slots: Vec<Slot> = [],
+    /// Oldest first.
+    pub topics: Vec<Topic> = [],
+}
+
+/// `id` is made by the page, so sending it twice proposes one topic. `slot` is 0 to leave its place for later.
+@derive(std.Json)
+pub struct Proposal {
+    pub id: str,
+    pub title: str,
+    pub slot: u64 = 0,
+}
+
+@derive(std.Json)
+pub struct Vote { pub interested: bool }
+
+@derive(std.Json)
+pub struct Title { pub title: str }

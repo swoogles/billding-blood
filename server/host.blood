@@ -36,6 +36,7 @@ const INSTALL_PAGE: u32 = 36
 const DISPLAY: u32 = 37
 const DISPLAY_SAVE: u32 = 38
 const DISCUSS_LIVE: u32 = 40
+const EVENT_LIVE: u32 = 43
 const TROUBLE: u32 = 41
 const NEWS: u32 = 42
 
@@ -111,6 +112,7 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
         work(mut b, .Get, "/api/lists/{id}/live", LIST_LIVE)?
         work(mut b, .Get, GROCERIES_CHANGES, GROCERIES_LIVE)?
         work(mut b, .Get, "/api/talks/{id}/live", DISCUSS_LIVE)?
+        work(mut b, .Get, "/api/event/live", EVENT_LIVE)?
         b.add(.Get, "/{name}", FILE)?
         b.add(.Get, "/{name}/{file}", NESTED_FILE)?
     }
@@ -142,6 +144,7 @@ priv fn answer(config: Config, assets: Assets, req: http.Request) -> http.Outcom
     let site = site_of(hostname, config.base_domain)
     if route == LIST_LIVE && site == .App("list") { return live(config, req, "list", req.param(0) ?? "") }
     if route == GROCERIES_LIVE && site == .App("feasts") { return live(config, req, "feasts", GROCERIES) }
+    if route == EVENT_LIVE && site == .App(OPENSPACES) { return live(config, req, OPENSPACES, THE_EVENT) }
     if route == DISCUSS_LIVE && site == .App(DISCUSS) { return live(config, req, DISCUSS, req.param(0) ?? "") }
     .Reply(match site {
         .Auth => try { auth_app(config, assets, req, route)? } catch { DbFailed {} => page_of(503, "Something went wrong", "", "<h1>Something went wrong</h1><p>Try again in a moment.</p>") },
@@ -251,7 +254,7 @@ priv fn live(config: Config, req: http.Request, name: str, id: str) -> http.Outc
     let topic = ""
     let refused: Option<http.Response> = try {
         let who = member(config, req, app)?
-        topic = if name == DISCUSS { Live.ready(name, their_talk(who, id)?)? } else { Live.ready("list", id)? }
+        topic = Live.ready(if name == DISCUSS || name == OPENSPACES { name } else { "list" }, if name == DISCUSS { their_talk(who, id)? } else { id })?
         .None
     } catch {
         DbFailed {} => .Some(db_down()),

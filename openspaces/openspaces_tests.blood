@@ -1,0 +1,51 @@
+namespace openspaces
+
+priv fn event() -> Event {
+    Event {
+        name: "Ana",
+        rooms: [Room { id: 0, name: "King", seats: 30 }, Room { id: 1, name: "Hawk", seats: 15 }],
+        slots: [
+            Slot { id: 7, room: 0, start: "2026-03-03T09:00", end: "2026-03-03T09:50" },
+            Slot { id: 8, room: 1, start: "2026-03-03T09:00", end: "2026-03-03T09:50" },
+            Slot { id: 9, room: 0, start: "2026-03-03T13:20", end: "2026-03-03T14:10" },
+        ],
+        topics: [
+            Topic { id: "a", title: "Tea or coffee", by: "Ana", mine: true, people: ["Ana", "Bo", "Cy"], stand: .In, slot: 7 },
+            Topic { id: "b", title: "Naming things", by: "Bo", people: ["Bo"] },
+        ],
+    }
+}
+
+test "leaving a topic hands it on, or ends it when nobody else wants it" {
+    assert leaving(false, .Some("Bo")) == .Carries
+    assert leaving(true, .Some("Bo")) == .HandsTo("Bo")
+    assert leaving<str>(true, .None) == .Ends
+    let e = event()
+    vote_here(mut e, "a", false)
+    assert e.find("a") is .Some(t) && t.by == "Bo" && !t.mine && t.stand == .Out && t.people == ["Bo", "Cy"]
+    propose_here(mut e, Proposal { id: "c", title: "Only mine" })
+    vote_here(mut e, "c", false)
+    assert e.find("c") is .None && e.topics.len() == 2
+}
+
+test "voting twice counts once, and the count waits until they've said" {
+    let e = event()
+    assert e.those(true).len() == 1 && e.topics[1].pull() == ""
+    vote_here(mut e, "b", true)
+    vote_here(mut e, "b", true)
+    assert e.topics[1].people == ["Bo", "Ana"] && e.topics[1].pull() == "2 interested" && e.those(true).is_empty()
+}
+
+test "the schedule goes by time, then room" {
+    let e = event()
+    assert [s.len() for s in e.sittings()] == [2, 1]
+    assert e.place(7) == "Tue 3, 9:00 in King" && e.place(0) == "" && e.slots[2].times() == "1:20 to 2:10"
+    assert e.at(7) is .Some(t) && t.id == "a" && e.at(8) is .None && e.at(0) is .None
+    assert e.now_at("2026-03-03T09:49") == 0 && e.now_at("2026-03-03T09:50") == 1 && e.now_at("2027-01-01T00:00") == 0
+    assert e.slots[0].is_sound() && !Slot { id: 1, room: 0, start: "soon", end: "" }.is_sound()
+}
+
+test "a title says enough and no more" {
+    assert title_problem("Tea?") is .Some(_) && title_problem("  Tea?  ") is .Some(_) && title_problem("Teas?") is .None
+    assert title_problem("x".repeat(100)) is .None && title_problem("x".repeat(101)) is .Some(_)
+}

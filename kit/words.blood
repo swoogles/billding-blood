@@ -52,6 +52,11 @@ pub fn Row.add_to<Msg>(r: Row<Msg>, mut out: Vec<Words>) {
             add_words(mut out, "text", std.text.join(text, " "))
             add_words(mut out, "text", foot)
         },
+        .TableHead(names) => add_words(mut out, "note", std.text.join(names, ", ")),
+        .Table { head, cells } => {
+            add_words(mut out, "text", head)
+            for c in cells { if c is .Some(c) && (c.lines.len() > 1 || !c.detail.is_empty()) { add_words(mut out, "text", txt.dotted([std.text.join(c.lines, " "), c.detail.clone()])) } }
+        },
         .Line { text, .. } => add_words(mut out, "text", text),
     }
 }

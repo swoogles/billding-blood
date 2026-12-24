@@ -1,0 +1,200 @@
+/// OpenSpaces: what it knows, and what happens to it. What it looks like is in openspaces_view.blood.
+namespace client
+
+@derive(Copy)
+pub enum SpaceMsg {
+    Topics,
+    Schedule,
+    /// Back from a topic to whichever of those they came from.
+    Back,
+    /// These are by place among the topics.
+    Open(u64),
+    In(u64),
+    Out(u64),
+    Rename(u64),
+    Propose,
+    /// In one of the free rooms at one time, by its place among them all.
+    ProposeAt(u64),
+    /// In one slot, by its id.
+    ProposeIn(u64),
+    /// Ask to take part.
+    Ask,
+}
+
+/// `screen` is "schedule", or "" for the topics, and `topic` the one that's open over it.
+@derive(std.Json)
+pub struct SpacePlace {
+    pub screen: str = "",
+    pub topic: str = "",
+}
+
+pub struct Spaces {
+    pub place: SpacePlace = SpacePlace {},
+    pub event: openspaces.Event = openspaces.Event {},
+    /// The topic being given up or renamed, and the free slots being picked from.
+    pub about: str = "",
+    pub free: Vec<openspaces.Slot> = [],
+    /// What was last proposed, to offer again should it be turned down.
+    pub proposed: str = "",
+    /// Whether to go to what's on now, once the schedule is drawn.
+    pub to_now: bool = false,
+}
+
+priv const EVENT_PATH: str = "/api/event"
+
+/// `push` adds a step for the back button.
+priv fn Model.space_go(mut m: Model, push: bool, move place: SpacePlace) {
+    m.page.put_in_address(push, std.json.encode(place))
+    m.space_at(move place)
+}
+
+priv fn Model.space_at(mut m: Model, move place: SpacePlace) {
+    m.spaces.to_now = place.screen == "schedule" && place.topic.is_empty()
+    m.spaces.place = move place
+    m.page.trouble = ""
+    m.lay_out_spaces()
+    m.page.scroll_to_top()
+    m.go_to_now()
+}
+
+/// Scrolls the schedule to what's on or next, the first time there is one to scroll.
+priv fn Model.go_to_now(mut m: Model) {
+    if !m.spaces.to_now || m.page.stage != .Ready { return }
+    m.spaces.to_now = false
+    let at = m.sitting_row(m.spaces.event.now_at(openspaces.conference_time(m.page.now)))
+    if at > 0 { m.page.scroll_to_row(at) }
+}
+
+priv fn Model.take_event(mut m: Model, body: str, keep: bool) {
+    let .Some(e) = (try std.json.decode<openspaces.Event>(body)).ok() else { m.page.trouble = NONSENSE; return }
+    m.spaces.event = e.clone()
+    m.page.stage = .Ready
+    if keep { m.page.keep("event", body) }
+    let topic = m.spaces.place.topic.clone()
+    if keep && !topic.is_empty() && e.find(topic) is .None {
+        m.space_go(false, SpacePlace { screen: m.spaces.place.screen.clone() })
+        m.page.say("That topic is gone.")
+    }
+}
+
+/// What the page says, for OpenSpaces.
+pub fn spaces_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(text) => {
+            let place = std.json.decode<SpacePlace>(text) catch { _ => return false }
+            if m.page.stage == .Loading {
+                m.page.recall("event")
+                m.page.ask_who()
+                m.page.listen("$EVENT_PATH/live")
+            }
+            m.space_at(move place)
+        },
+        .Remembered(a) => {
+            if a.key != "event" { return true }
+            if a.is_good() && m.page.stage == .Loading { m.take_event(a.body, false) }
+            m.page.look_again(EVENT_PATH)
+        },
+        .Answered(a) => m.space_answered(a),
+        .Filled(f) => m.space_filled(f),
+        .Look { .. } | .Changed => m.page.look_again(EVENT_PATH),
+        .Key(_) | .Typed(_) | .Added(_) | .NewsOver => return true,
+        _ => return false,
+    }
+    m.lay_out_spaces()
+    m.go_to_now()
+    true
+}
+
+priv fn Model.space_answered(mut m: Model, a: kit.Answer) {
+    if m.page.is_old_look(a) { return }
+    if a.status == 401 { m.page.signed_out(); return }
+    if a.is_look() {
+        if m.page.viewed(a, "No connection, and the event isn't on this device yet.") is .Some(body) { m.take_event(body, true) }
+    } else {
+        m.page.written(a)
+        if a.is_good() && !m.page.is_ahead() { m.take_event(a.body, true) }
+        else if a.key == "propose" && !a.is_good() { let title = m.spaces.proposed.clone(); m.ask_for_topic("propose", title, a.why()) }
+    }
+    if m.page.is_due() { m.page.look_again(EVENT_PATH) }
+}
+
+/// Draws a change at once, and keeps it in case they leave before the server has it.
+priv fn Model.space_changed(mut m: Model) { m.page.keep("event", std.json.encode(m.spaces.event)) }
+
+/// Asks what a new topic is, or what to call one. `why` is what was wrong with the last try.
+priv fn Model.ask_for_topic(mut m: Model, id: str, title: str, why: str) {
+    let renaming = id == "title"
+    let hint = "It could be a question, a story, or something to work out together."
+    m.page.show_form(kit.a_form(id, if renaming { "Rename the topic" } else { "Propose a topic" }, if why.is_empty() { if renaming { "" } else { hint } } else { why }, if renaming { "Save" } else { "Propose it" },
+        [kit.Field { label: "What should we talk about?", value: title.clone() }]))
+}
+
+/// Proposals for a slot say which in the form's own name.
+priv const AT: str = "propose at "
+
+priv fn Model.space_filled(mut m: Model, f: kit.Filled) {
+    let said = (f.values.get(0) ?? "").trim()
+    if f.id == "sure" { m.vote(m.spaces.about.clone(), false) }
+    else if f.id == "room" {
+        for s in m.spaces.free { if m.free_label(s) == said { let id = s.id; m.ask_for_topic("$AT$id", "", ""); return } }
+    } else if !said.is_empty() {
+        if openspaces.title_problem(said) is .Some(why) { m.ask_for_topic(f.id, said, why); return }
+        if f.id == "title" {
+            for i in 0..m.spaces.event.topics.len() { if m.spaces.event.topics[i].id == m.spaces.about { m.spaces.event.topics[i].title = said.clone() } }
+            m.page.write("title", "PUT", "$EVENT_PATH/topics/${m.spaces.about}/title", std.json.encode(openspaces.Title { title: said }), "")
+        } else {
+            let slot: u64 = if f.id.starts_with(AT) { std.num.parse_u64(f.id[AT.len()..]) ?? 0 } else { 0 }
+            let p = openspaces.Proposal { id: m.page.new_id(), title: said.clone(), slot }
+            m.spaces.proposed = said.clone()
+            openspaces.propose_here(mut m.spaces.event, p)
+            m.page.write("propose", "POST", "$EVENT_PATH/topics", std.json.encode(p), "")
+            m.page.say(if slot == 0 { "Proposed. It gets a room and time as people say they're interested." } else { "Proposed for ${m.spaces.event.place(slot)}." })
+        }
+        m.space_changed()
+    }
+}
+
+priv fn Model.free_label(m: Model, s: openspaces.Slot) -> str { m.spaces.event.room(s.room) }
+
+priv fn Model.vote(mut m: Model, id: str, interested: bool) {
+    openspaces.vote_here(mut m.spaces.event, id, interested)
+    m.page.write("vote", "PUT", "$EVENT_PATH/topics/$id/vote", std.json.encode(openspaces.Vote { interested }), "")
+    m.space_changed()
+    if m.spaces.event.find(id) is .None && m.spaces.place.topic == id { m.space_go(false, SpacePlace { screen: m.spaces.place.screen.clone() }) }
+}
+
+/// Says a topic isn't for them. Whoever leads it is asked first, since it goes to someone else, or away.
+priv fn Model.turn_down(mut m: Model, t: openspaces.Topic) {
+    let (title, about, yes) = match t.without(m.spaces.event.name) {
+        .Carries => { m.vote(t.id, false); return },
+        .HandsTo(next) => ("Hand it to $next?", "You lead “${t.title}”, and $next has been interested the longest.", "Hand it over"),
+        .Ends => ("Drop “${t.title}”?", "You lead it, and nobody else has said they're interested, so it goes away.", "Drop it"),
+    }
+    m.spaces.about = t.id.clone()
+    m.page.confirm("sure", title, about, yes)
+}
+
+pub fn update_spaces(mut m: Model, msg: SpaceMsg) {
+    m.page.trouble = ""
+    let topics = m.spaces.event.topics.clone()
+    match msg {
+        .Topics => { m.space_go(true, SpacePlace {}); return },
+        .Schedule => { m.space_go(true, SpacePlace { screen: "schedule" }); return },
+        .Back => { m.space_go(true, SpacePlace { screen: m.spaces.place.screen.clone() }); return },
+        .Open(i) => { if i < topics.len() { m.space_go(true, SpacePlace { screen: m.spaces.place.screen.clone(), topic: topics[i].id.clone() }); return } },
+        .In(i) => { if i < topics.len() { m.vote(topics[i].id, true) } },
+        .Out(i) => { if i < topics.len() { m.turn_down(topics[i]) } },
+        .Rename(i) => { if i < topics.len() { m.spaces.about = topics[i].id.clone(); m.ask_for_topic("title", topics[i].title, "") } },
+        .Propose => m.ask_for_topic("propose", "", ""),
+        .ProposeAt(i) => {
+            let all = m.spaces.event.sittings()
+            if i >= all.len() { return }
+            m.spaces.free = all[i].filter(|s: openspaces.Slot| -> bool { m.spaces.event.at(s.id) is .None })
+            let names = [m.free_label(s) for s in m.spaces.free]
+            if !names.is_empty() { m.page.show_sheet("room", "Which room?", "${all[i][0].day()}, ${all[i][0].times()}", "", names) }
+        },
+        .ProposeIn(id) => m.ask_for_topic("$AT$id", "", ""),
+        .Ask => { let link = m.spaces.event.ask.clone(); m.page.open(link) },
+    }
+    m.lay_out_spaces()
+}

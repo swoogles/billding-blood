@@ -146,6 +146,13 @@ pub struct Looks {
     pub secondary: ui.StyleId,
     pub done: ui.StyleId,
     pub accents: Vec<ui.StyleId>,
+    /// A place in a timetable, and what it says.
+    pub cell: ui.StyleId,
+    pub chosen_cell: ui.StyleId,
+    /// One with nothing in it yet.
+    pub open_cell: ui.StyleId,
+    pub words: ui.StyleId,
+    pub chosen_words: ui.StyleId,
 }
 
 pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str) -> Looks {
@@ -205,6 +212,11 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str) -> Looks {
         card: v.style(ui.Style { bg: .Some(color(CARD)), border: .Some(color(edge)), border_w: 1.0, radius: 12.0, pad: ui.Insets.xy(12.0, 12.0) }),
         code: v.style(ui.Style { bg: .Some(color(CODE_PAPER)), radius: 14.0, pad: ui.Insets.xy(14.0, 14.0) }),
         line: v.style(ui.Style { bg: .Some(color(edge)) }),
+        cell: v.style(ui.Style { pad: ui.Insets.xy(12.0, 10.0), ..button_style(CARD, edge, ink, .Left) }),
+        chosen_cell: v.style(ui.Style { pad: ui.Insets.xy(12.0, 10.0), ..button_style(highlight, accent, accent, .Left) }),
+        open_cell: v.style(button_style(paper, edge, SOFT, .Left)),
+        words: v.style(ui.Style { border_w: 0.0, radius: 0.0, pad: ui.Insets.xy(0.0, 0.0), ..button_style(CARD, CARD, ink, .Left) }),
+        chosen_words: v.style(ui.Style { border_w: 0.0, radius: 0.0, pad: ui.Insets.xy(0.0, 0.0), ..button_style(highlight, highlight, accent, .Left) }),
         band: v.style(ui.Style { bg: .Some(color(highlight)), radius: 10.0, pad: ui.Insets.xy(12.0, 0.0) }),
     }
 }

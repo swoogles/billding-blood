@@ -149,3 +149,10 @@ test "code is as large as fits, and a tablet on its side has room for two column
     assert largest(10.0, 30.0, 5.0, |size: f32| -> f32 { size * 2.0 }) == 10.0
     assert !p.is_wide() && page_of(1000.0).is_wide()
 }
+
+test "a timetable's row is as tall as its longest cell" {
+    let p = page_of(1200.0)
+    let short = p.table_row<u64>("9:00", [.Some((Button { key: "a", label: "Tea", msg: 1 }, "")), .None])
+    let long = p.table_row<u64>("9:00", [.Some((Button { key: "a", label: "word ".repeat(60), msg: 1 }, "Ana")), .None])
+    assert short.height() < long.height()
+}

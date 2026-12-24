@@ -27,13 +27,6 @@ pub fn emails_in(text: str) -> (Vec<str>, Vec<str>) {
     (good, bad)
 }
 
-/// Where an app only the Scala version has is: beside this version's own domain.
-priv fn elsewhere_url(config: Config, subdomain: str) -> str {
-    if is_local(config.base_domain) { return "http://$subdomain.${config.base_domain}:8080/" }
-    let base = if config.base_domain.starts_with("blood.") { config.base_domain[6..].clone() } else { config.base_domain.clone() }
-    "https://$subdomain.$base/"
-}
-
 /// Each app that `targets` let someone into who couldn't get in without, as its title and address.
 pub fn opened_by(config: Config, targets: Vec<str>, chosen: Vec<(str, Policy)>) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
@@ -41,7 +34,7 @@ pub fn opened_by(config: Config, targets: Vec<str>, chosen: Vec<(str, Policy)>) 
         let p = policy_among(chosen, g.name)
         let named = targets.contains("app:${g.name}") || !g.group.is_empty() && targets.contains("group:${g.group}")
         if !(if p.anyone { named } else { p.lets_in(targets, g.name) }) { continue }
-        out.push((g.title.clone(), if g.at.is_empty() { "${site_url(config, g.name)}/" } else { elsewhere_url(config, g.at) }))
+        out.push((g.title.clone(), "${site_url(config, g.name)}/"))
     }
     out
 }

@@ -13,6 +13,15 @@ pub struct Button<Msg> {
     pub kind: Kind = Kind.Plain,
 }
 
+/// Something in a timetable to press, however long its name. Make it with [[Page.table_row]].
+pub struct Cell<Msg> {
+    pub key: str,
+    pub lines: Vec<str>,
+    pub detail: str,
+    pub kind: Kind,
+    pub msg: Msg,
+}
+
 /// A row of a screen that isn't special to one app.
 pub enum Row<Msg> {
     Gap,
@@ -47,6 +56,10 @@ pub enum Row<Msg> {
     Card { head: Vec<str>, text: Vec<str>, foot: str, buttons: Vec<Button<Msg>> },
     /// Somewhere to jump to, big enough to hit without looking for long. `after` is beside it, and `on` says it's where they are.
     Jump { label: str, after: str, on: bool, msg: Msg },
+    /// A row of a timetable: what it's for, then a cell for each column, `None` where there's nothing. It wants a wide screen.
+    Table { head: str, cells: Vec<Option<Cell<Msg>>> },
+    /// What a timetable's columns are.
+    TableHead(Vec<str>),
     /// Something said, with things to do about it.
     Line { text: str, buttons: Vec<Button<Msg>> },
 }
@@ -62,6 +75,12 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
         .Note(_) | .Trouble(_) => TEXT_LINE,
         .Press(_) | .Line { .. } => 56.0,
         .Jump { .. } => JUMP + 8.0,
+        .Table { cells, .. } => {
+            let tall: f32 = TAP
+            for c in cells { if c is .Some(c) { tall = std.num.max(tall, c.lines.len().to_f32() * LABEL_LINE + (if c.detail.is_empty() { 0.0 } else { SMALL_LINE }) + 2.0 * CELL_PAD) } }
+            tall + TABLE_GAP
+        },
+        .TableHead(_) => TEXT_LINE + 8.0,
         .Check { name, detail, below, option, .. } => {
             let more = (name.len() - 1).to_f32() * TEXT_LINE + detail.len().to_f32() * SMALL_LINE + if below is .Some(_) { BAR_TAP } else { 0.0 }
             if more > 0.0 { more + 50.0 } else if option { TAP + 6.0 } else { TAP }
@@ -77,6 +96,26 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
 priv const CARD_PAD: f32 = 12.0
 priv const JUMP: f32 = 64.0
 priv const TILE_GAP: f32 = 10.0
+
+priv const TABLE_GAP: f32 = 10.0
+priv const TABLE_LEFT: f32 = 140.0
+priv const CELL_PAD: f32 = 10.0
+
+/// How wide each of a timetable's `n` columns is.
+priv fn Page.cell_width(p: Page, n: u64) -> f32 { std.f32.floor((p.column() - TABLE_LEFT) / std.num.max(n, 1).to_f32() - TABLE_GAP) }
+
+/// A row of a timetable. Each cell is something to press and small print about it.
+pub fn Page.table_row<Msg: std.Clone>(p: Page, head: str, cells: Vec<Option<(Button<Msg>, str)>>) -> Row<Msg> {
+    let room = p.cell_width(cells.len()) - 24.0
+    let out: Vec<Option<Cell<Msg>>> = []
+    for c in cells {
+        out.push(match c {
+            .Some((b, detail)) => .Some(Cell { key: b.key.clone(), lines: p.widths.wrapped(b.label, LABEL_SIZE, room), detail: p.widths.fitted(detail, SMALL_SIZE, false, room), kind: b.kind, msg: b.msg.clone() }),
+            .None => .None,
+        })
+    }
+    .Table { head: head.clone(), cells: out }
+}
 
 /// How tall what's in a card is.
 priv fn card_inside(head: u64, text: u64, foot: f32) -> f32 { head.to_f32() * LABEL_LINE + text.to_f32() * TEXT_LINE + foot }
@@ -288,6 +327,41 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
             v.row("jump", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center }) { mut v =>
                 v.button_box("go", p.widths.fitted(label, BIG_SIZE, true, room - side - 34.0), px(room - side - 8.0), px(JUMP), if on { look.jump_on } else { look.jump }, msg.clone())
                 v.text_box("at", after, px(side), px(SMALL_LINE), look.count)
+            }
+        },
+        .TableHead(names) => {
+            let w = p.cell_width(names.len())
+            v.row("heads", ui.Box { w: .Fill, h: .Fill, gap: TABLE_GAP }) { mut v =>
+                v.text_box("corner", "", px(TABLE_LEFT), px(TEXT_LINE), look.small)
+                for i in 0..names.len() { v.text_box("$i", p.widths.fitted(names[i], LABEL_SIZE, false, w), px(w), px(TEXT_LINE), look.notice) }
+            }
+        },
+        .Table { head, cells } => {
+            let w = p.cell_width(cells.len())
+            let tall = r.height() - TABLE_GAP
+            v.row("cells", ui.Box { w: .Fill, h: px(tall), gap: TABLE_GAP }) { mut v =>
+                v.text_box("head", p.widths.fitted(head, LABEL_SIZE, false, TABLE_LEFT), px(TABLE_LEFT), px(TAP), look.notice)
+                for i in 0..cells.len() {
+                    match cells[i] {
+                        .Some(c) => {
+                            // Its first line is the button. Pressing anywhere in it does the same.
+                            let on = c.kind == .Chosen
+                            if c.lines.len() == 1 && c.detail.is_empty() { v.button_box("cell-$i", c.lines[0], px(w), px(tall), if c.kind == .Quiet { look.open_cell } else { look.of(c.kind) }, c.msg.clone()) }
+                            else {
+                                v.col("cell-$i", ui.Box { style: if on { look.chosen_cell } else { look.cell }, w: px(w), h: px(tall) }) { mut v =>
+                                    for j in 0..c.lines.len() {
+                                        let style = if on { look.chosen_words } else { look.words }
+                                        if j == 0 { v.button_box("open", c.lines[j], px(w - 24.0), px(LABEL_LINE), style, c.msg.clone()) }
+                                        else { v.text_box("line-$j", c.lines[j], px(w - 24.0), px(LABEL_LINE), style) }
+                                    }
+                                    if !c.detail.is_empty() { v.text_box("detail", c.detail, px(w - 24.0), px(SMALL_LINE), look.small) }
+                                }
+                                v.on_click(c.msg.clone())
+                            }
+                        },
+                        .None => v.text_box("none-$i", "", px(w), px(tall), look.small),
+                    }
+                }
             }
         },
         .Line { text, buttons } => {

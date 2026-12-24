@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Notes stuck on a schedule, with a space still open. -->
+  <rect width="512" height="512" rx="112" fill="#2f6b4f"/>
+  <rect x="104" y="104" width="140" height="140" rx="20" fill="#f7d774"/>
+  <rect x="268" y="104" width="140" height="140" rx="20" fill="#f7f5f0"/>
+  <rect x="104" y="268" width="140" height="140" rx="20" fill="#f3a683"/>
+  <rect x="279" y="279" width="118" height="118" rx="14" fill="none" stroke="#f7f5f0" stroke-width="16" stroke-dasharray="30 20"/>
+  <path d="M132 152 h84 M132 184 h56 M296 152 h84 M296 184 h56 M132 316 h84 M132 348 h56" stroke="#2b2438" stroke-width="14" stroke-linecap="round" opacity=".55"/>
+</svg>

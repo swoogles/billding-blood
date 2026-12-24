@@ -1,0 +1,144 @@
+/// What's on OpenSpaces' screens, made of the parts in kit.
+namespace client
+
+priv fn space_button(key: str, label: str, msg: SpaceMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Spaces(msg), kind } }
+
+/// Its place among the topics, which is what messages go by.
+priv fn Model.topic_at(m: Model, id: str) -> u64 {
+    for i in 0..m.spaces.event.topics.len() { if m.spaces.event.topics[i].id == id { return i } }
+    m.spaces.event.topics.len()
+}
+
+/// Whether the reader may say what they think of it. One proposed here can't be yet, until the server has it.
+priv fn Model.may_say(m: Model, t: openspaces.Topic) -> bool { m.spaces.event.may_join() && !m.page.made_here(t.id) }
+
+/// How many are interested, unless it would sway someone who's yet to say.
+priv fn Model.pull(m: Model, t: openspaces.Topic) -> str { if m.spaces.event.may_join() { t.pull() } else { "${t.people.len()} interested" } }
+
+/// A topic to open, and what's known about it.
+priv fn Model.topic_row(m: Model, t: openspaces.Topic, about: str) -> kit.Row<Msg> {
+    .Pick { label: t.title.clone(), after: "", detail: txt.dotted([about.clone(), t.leader(), m.pull(t)]), chosen: t.stand == .In, msg: .Spaces(.Open(m.topic_at(t.id))), beside: .None }
+}
+
+/// For someone who may only look.
+priv fn Model.ask_rows(m: Model, mut rows: Vec<kit.Row<Msg>>) {
+    if m.spaces.event.may_join() { return }
+    rows.push(.Line { text: "You can look around.", buttons: [space_button("ask", "Ask to take part", .Ask, .Primary)] })
+}
+
+/// One they haven't said anything about yet comes by itself, so each gets a fair look.
+priv fn topics_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let e = m.spaces.event.clone()
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Topics")]
+    m.ask_rows(mut rows)
+    if e.topics.is_empty() { m.say_note(mut rows, if e.may_join() { "Nobody has proposed anything yet. Go first." } else { "Nobody has proposed anything yet." }); return rows }
+    let fresh: Vec<openspaces.Topic> = if e.may_join() { e.those(true) } else { [] }
+    if !fresh.is_empty() {
+        let next = fresh[0].clone()
+        let i = m.topic_at(next.id)
+        m.say_note(mut rows, if fresh.len() == 1 { "One topic to weigh in on. You'll see who else is interested after." } else { "${fresh.len()} topics to weigh in on, one at a time. You'll see who else is interested after." })
+        rows.push(.Gap)
+        rows.push(m.page.card_row<Msg>(txt.dotted([next.leader(), e.place(next.slot)]), next.title, "", [space_button("in", "Interested", .In(i), .Primary), space_button("out", "Not for me", .Out(i), .Plain)]))
+    }
+    let said = if e.may_join() { e.those(false) } else { e.topics.clone() }
+    if !said.is_empty() && e.may_join() { rows.push(.Heading("You've weighed in")) }
+    for t in said { rows.push(m.topic_row(t, if t.stand == .Out { "Not for you" } else { e.place(t.slot) })) }
+    rows
+}
+
+/// One time across a wide screen, a column to a room.
+priv fn Model.sitting_across(m: Model, slots: Vec<openspaces.Slot>) -> kit.Row<Msg> {
+    let e = m.spaces.event.clone()
+    let cells: Vec<Option<(kit.Button<Msg>, str)>> = []
+    for r in e.rooms {
+        let cell: Option<(kit.Button<Msg>, str)> = .None
+        for s in slots {
+            if s.room != r.id { continue }
+            if e.at(s.id) is .Some(t) { cell = .Some((space_button("slot-${s.id}", t.title, .Open(m.topic_at(t.id)), if t.stand == .In { .Chosen } else { .Plain }), txt.dotted([t.leader(), m.pull(t)]))) }
+            else if e.may_join() { cell = .Some((space_button("slot-${s.id}", "Free", .ProposeIn(s.id), .Quiet), "")) }
+        }
+        cells.push(cell)
+    }
+    m.page.table_row(slots[0].times(), cells)
+}
+
+/// The schedule, and which row each sitting starts at.
+priv fn sitting_rows(m: Model) -> (Vec<kit.Row<Msg>>, Vec<u64>) {
+    let e = m.spaces.event.clone()
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Schedule")]
+    let starts: Vec<u64> = []
+    m.ask_rows(mut rows)
+    let all = e.sittings()
+    if all.is_empty() { m.say_note(mut rows, "The rooms and times aren't set yet.") }
+    let day = ""
+    for i in 0..all.len() {
+        let first = all[i][0].clone()
+        starts.push(rows.len())
+        if first.date() != day {
+            day = first.date()
+            rows.push(.Heading(first.full_day()))
+            if m.page.is_wide() { rows.push(.TableHead([r.name.clone() for r in e.rooms])) }
+        }
+        if m.page.is_wide() { rows.push(m.sitting_across(all[i])); continue }
+        let taken: Vec<kit.Row<Msg>> = []
+        for s in all[i] { if e.at(s.id) is .Some(t) { taken.push(m.topic_row(t, e.room(s.room))) } }
+        let free = all[i].len() - taken.len()
+        let left = if free == 0 { "" } else if free == 1 { "1 room free" } else { "$free rooms free" }
+        let some = !taken.is_empty()
+        if some { rows.push(.Note(first.times())) }
+        for r in taken { rows.push(r.clone()) }
+        if free > 0 { rows.push(.Line { text: if some { left } else { "${first.times()} · $left" }, buttons: if e.may_join() { [space_button("take-$i", "Propose", .ProposeAt(i), .Plain)] } else { [] } }) }
+    }
+    (rows, starts)
+}
+
+/// The row where a sitting starts.
+pub fn Model.sitting_row(m: Model, i: u64) -> u64 {
+    let (_, starts) = sitting_rows(m)
+    starts.get(i) ?? 0
+}
+
+priv fn topic_rows(m: Model, t: openspaces.Topic) -> Vec<kit.Row<Msg>> {
+    let e = m.spaces.event.clone()
+    let place = e.place(t.slot)
+    let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.text_row<Msg>(t.title, true)]
+    m.say_note(mut rows, if t.mine { "You lead this one." } else { "Led by ${t.by}" })
+    m.say_note(mut rows, if place.is_empty() { "No room or time yet." } else { place })
+    if t.mine && !m.page.made_here(t.id) { rows.push(.Press(space_button("rename", "Rename", .Rename(m.topic_at(t.id)), .Plain))) }
+    m.ask_rows(mut rows)
+    if t.stand == .Unsaid && e.may_join() { m.say_note(mut rows, "You'll see who's interested once you've said."); return rows }
+    rows.push(.Heading("${t.people.len()} interested"))
+    m.say_note(mut rows, if t.people.is_empty() { "Nobody yet." } else { std.text.join(t.people, ", ") })
+    rows
+}
+
+fn spaces_actions(m: Model) -> Vec<kit.Button<Msg>> {
+    let place = m.spaces.place.clone()
+    if m.spaces.event.find(place.topic) is .Some(t) {
+        if !m.may_say(t) { return [] }
+        let i = m.topic_at(t.id)
+        return [space_button("in", "Interested", .In(i), if t.stand == .In { .Chosen } else { .Plain }), space_button("out", "Not for me", .Out(i), if t.stand == .Out { .Chosen } else { .Plain })]
+    }
+    let on_schedule = place.screen == "schedule"
+    let out = [space_button("topics", "Topics", .Topics, if on_schedule { .Plain } else { .Chosen }), space_button("schedule", "Schedule", .Schedule, if on_schedule { .Chosen } else { .Plain })]
+    if m.spaces.event.may_join() { out.push(space_button("propose", "Propose", .Propose, .Primary)) }
+    out
+}
+
+pub fn Model.lay_out_spaces(mut m: Model) {
+    let on_schedule = m.spaces.place.screen == "schedule" && m.spaces.place.topic.is_empty()
+    m.page.widest = if on_schedule && m.page.is_wide() { 1600.0 } else { kit.WIDEST }
+    let rows: Vec<kit.Row<Msg>> = if m.page.stage != .Ready { m.page.stage_rows("OpenSpaces", "Sign in to see the topics and the schedule.", .Page(.SignIn), .Page(.SignOut)) }
+        else if m.spaces.event.find(m.spaces.place.topic) is .Some(t) { topic_rows(m, t) }
+        else if m.spaces.place.screen == "schedule" { let (all, _) = sitting_rows(m); all }
+        else { topics_rows(m) }
+    rows.push(.Gap)
+    m.show_rows(move rows)
+}
+
+pub fn Model.spaces_header_height(m: Model) -> f32 { if m.spaces.place.topic.is_empty() || m.page.stage != .Ready { 0.0 } else { kit.HEADER } }
+
+priv fn spaces_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
+    if m.spaces_header_height() == 0.0 { return }
+    m.page.header(mut v, look, space_button("back", if m.spaces.place.screen == "schedule" { "Schedule" } else { "Topics" }, .Back, .Plain), "", .None)
+}

@@ -19,13 +19,13 @@ run(async person => {
 
   // Somebody signed out sees the apps open to anyone.
   const anyone = await person('lines')
-  await until('signed out, two apps', async () => await bar(anyone) === 'Lines,Buses,Traffic,Highlights,Sayings,Santa,Butte,Discuss')
+  await until('signed out, two apps', async () => await bar(anyone) === 'Lines,Buses,Traffic,Highlights,Sayings,Santa,Butte,Discuss,OpenSpaces')
   await anyone.click('#apps button')
   check('a way in', await anyone.isVisible('#account >> text=Sign in'))
 
   // Only the current app's controls appear until All apps is opened.
   const p = await person('school.family', 'admin@example.com')
-  await until('every app', async () => await bar(p) === 'Lines,Lists,Feasts,School,Buses,Traffic,Highlights,Sayings,Santa,Butte,Discuss,TRMNL,Help')
+  await until('every app', async () => await bar(p) === 'Lines,Lists,Feasts,School,Buses,Traffic,Highlights,Sayings,Santa,Butte,Discuss,OpenSpaces,TRMNL,Help')
   check('no app strip', await p.locator('#apps a').count() === 0)
   check('account pinned below content', await p.$eval('#apps button', b => b.getBoundingClientRect().bottom > innerHeight - 20))
   await shot(p, 'bar')
@@ -54,7 +54,7 @@ run(async person => {
   await p.click('#apps button')
   await p.click('#account >> text=All apps')
   await until('all of them, with nothing to sign', async () => { const home = await words(p); return p.url() === HOME && ['Learn your lines', 'Lists', 'Family Feasts', 'School', 'Sayings', 'Who can use what'].every(w => home.includes(w)) })
-  check('with pictures', await p.$$eval('main img', all => all.length === 13 && all.every(i => i.naturalWidth > 0)))
+  check('with pictures', await p.$$eval('main img', all => all.length === 14 && all.every(i => i.naturalWidth > 0)))
   await shot(p, 'home')
   await p.goto(`${AUTH}/`)
   check('the sign-in site leads there', p.url() === HOME, p.url())
@@ -109,7 +109,7 @@ run(async person => {
   check('and told', mail.length === 1 && mail[0].to === NEW && mail[0].text.includes(`Lists: http://list.family.localhost:${PORT}/`), mail)
   mail.length = 0
   await n.goto(`http://list.family.localhost:${PORT}/`)
-  await until('they can', async () => (await tree(n)).includes('New list') && await bar(n) === 'Lines,Lists,Buses,Traffic,Highlights,Sayings,Santa,Butte,Discuss')
+  await until('they can', async () => (await tree(n)).includes('New list') && await bar(n) === 'Lines,Lists,Buses,Traffic,Highlights,Sayings,Santa,Butte,Discuss,OpenSpaces')
 
   // A switch for each thing they can be given.
   await p.click(`a.card:has-text("${NEW}")`)
@@ -138,7 +138,7 @@ run(async person => {
   check('or texted', decodeURIComponent(await p.getAttribute('a[href^="sms:"] >> nth=1', 'href')).includes('Sign in as pal@example.com.'))
   mail.length = 0
   const pal = await person('school.family', 'pal@example.com')
-  await until('straight in', async () => await bar(pal) === 'Lines,School,Buses,Traffic,Highlights,Sayings,Santa,Butte,Discuss' && pal.url().startsWith('http://school'))
+  await until('straight in', async () => await bar(pal) === 'Lines,School,Buses,Traffic,Highlights,Sayings,Santa,Butte,Discuss,OpenSpaces' && pal.url().startsWith('http://school'))
 
   // Who gets into an app: a new group instead of the family.
   sql(`INSERT INTO auth.grants VALUES ('fam@example.com', 'group:family', 'test'), ('friend@example.com', 'group:friends', 'test')`)
@@ -236,7 +236,7 @@ run(async person => {
   await ready(p)
   check('no server errors', serverErrors().length === 0, serverErrors())
   await Promise.all([p.waitForNavigation(), signOut(p)])
-  await until('signed out', async () => await bar(p) === 'Lines,Buses,Traffic,Highlights,Sayings,Santa,Butte,Discuss')
+  await until('signed out', async () => await bar(p) === 'Lines,Buses,Traffic,Highlights,Sayings,Santa,Butte,Discuss,OpenSpaces')
 
   // What's kept to open with no signal comes back if the browser throws it away.
   const kept = q => q.evaluate(async () => (await (await caches.open((await caches.keys())[0])).keys()).length)
@@ -248,8 +248,8 @@ run(async person => {
   check('thrown away', all > 20 && await kept(last) === 0, all)
   await last.reload()
   await until('and kept again', async () => await kept(last) === all)
-  await until('the bar', async () => await bar(last) === 'Lines,Buses,Traffic,Highlights,Sayings,Santa,Butte,Discuss')
+  await until('the bar', async () => await bar(last) === 'Lines,Buses,Traffic,Highlights,Sayings,Santa,Butte,Discuss,OpenSpaces')
   await down()
   await last.reload()
-  await until('the bar with the server gone', async () => await bar(last) === 'Lines,Buses,Traffic,Highlights,Sayings,Santa,Butte,Discuss')
+  await until('the bar with the server gone', async () => await bar(last) === 'Lines,Buses,Traffic,Highlights,Sayings,Santa,Butte,Discuss,OpenSpaces')
 })

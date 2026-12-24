@@ -36,6 +36,7 @@ pub fn apps() -> Vec<AppInfo> {
         AppInfo { name: "santa", subdomain: "santa", group: "", title: "Secret Santa", short: "Santa", about: "Who you're Santa for, and everyone's wish lists", why_sign_in: "Sign in to see who you're Santa for.", link: .Some(("organize", "organize")) },
         AppInfo { name: "dance", subdomain: "dance", group: "", title: "Move the Butte", short: "Butte", about: "Countdown, schedule and to-dos for the show", gives: "Makes them a leader of every piece", why_sign_in: "Sign in to keep your pieces and to-dos." },
         AppInfo { name: DISCUSS, subdomain: "discuss", group: "", title: "DistributedDiscussion", short: "Discuss", about: "Record a podcast together, a turn at a time", gives: "Lets them start discussions (anyone signed in can join one by invite)", why_sign_in: "Sign in to talk, and to hear the others.", link: .Some(("join", "join")) },
+        AppInfo { name: OPENSPACES, subdomain: "openspaces", group: "", title: "OpenSpaces", short: "OpenSpaces", about: "A conference whose topics and schedule are made by the people there", gives: "Lets them propose, vote and sign up; without it they can only look", why_sign_in: "Sign in to see the topics and the schedule." },
         AppInfo { name: "trmnl", subdomain: "trmnl", group: "family", title: "TRMNL", short: "TRMNL", about: "What the e-ink display by the door shows, and when", why_sign_in: "Sign in to pick what the display shows." },
         AppInfo { name: "help", subdomain: "help", group: "", invited: true, title: "Help", short: "Help", about: "Private check-ins, and what helps", why_sign_in: "Sign in to open your own." },
     ]
@@ -62,6 +63,7 @@ const DANCE_ROUTES: u32 = 700
 const TRMNL_ROUTES: u32 = 800
 const HELP_ROUTES: u32 = 900
 const DISCUSS_ROUTES: u32 = 1000
+const OPENSPACES_ROUTES: u32 = 1100
 
 /// Its name in the grants, which both versions go by.
 const DISCUSS: str = "distributeddiscussion"
@@ -77,6 +79,7 @@ priv fn app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     trmnl_routes(mut b)?
     help_routes(mut b)?
     discuss_routes(mut b)?
+    openspaces_routes(mut b)?
 }
 
 /// Answers a request to `app`'s own routes from `me`, who may use it.
@@ -95,6 +98,7 @@ priv fn answer_app(config: Config, assets: Assets, app: str, req: http.Request, 
     else if app == "trmnl" && route >= TRMNL_ROUTES && route < TRMNL_ROUTES + 100 { answer_trmnl(config, assets, req, route, me)? }
     else if app == "help" && route >= HELP_ROUTES && route < HELP_ROUTES + 100 { answer_help(config, req, route, me)? }
     else if app == DISCUSS && route >= DISCUSS_ROUTES && route < DISCUSS_ROUTES + 100 { answer_discuss(config, req, route, me)? }
+    else if app == OPENSPACES && route >= OPENSPACES_ROUTES && route < OPENSPACES_ROUTES + 100 { answer_openspaces(config, req, route, me)? }
     else { http.Response.status(404) }
 }
 
@@ -106,5 +110,5 @@ priv fn welcomes(app: str, back: str, email: str) -> bool needs { Db } fails { D
 /// A short text for each of `ids` in `app` that is different after any change to what its page shows.
 /// Only an app whose pages listen needs one.
 priv fn prints_of(app: str, ids: Vec<str>) -> Map<str, str> needs { Db } fails { DbFailed } {
-    if app == "list" { list_prints(ids)? } else if app == DISCUSS { talk_prints(ids)? } else { Map.new() }
+    if app == "list" { list_prints(ids)? } else if app == DISCUSS { talk_prints(ids)? } else if app == OPENSPACES { event_prints(ids)? } else { Map.new() }
 }

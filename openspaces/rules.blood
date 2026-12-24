@@ -1,0 +1,146 @@
+/// What may be proposed, what a vote does, and how the schedule is laid out.
+namespace openspaces
+
+pub fn title_problem(title: str) -> Option<str> {
+    let n = txt.count_chars(title.trim())
+    if n < SHORTEST { .Some("Say a little more: at least $SHORTEST characters.") }
+    else if n > LONGEST { .Some("Keep it under $LONGEST characters.") }
+    else { .None }
+}
+
+/// What becomes of a topic when someone says it isn't for them. `Next` is whoever else has been interested longest.
+@derive(Eq, Show)
+pub enum Leaving<Next> {
+    /// They don't lead it, so it goes on as it was.
+    Carries,
+    HandsTo(Next),
+    /// They led it, and nobody else wants it.
+    Ends,
+}
+
+pub fn leaving<Next>(leads: bool, move next: Option<Next>) -> Leaving<Next> {
+    match (leads, move next) {
+        (false, _) => .Carries,
+        (true, .Some(who)) => .HandsTo(who),
+        (true, .None) => .Ends,
+    }
+}
+
+/// What happens to `t` if the reader, who is called `me`, says it isn't for them.
+pub fn Topic.without(t: Topic, me: str) -> Leaving<str> {
+    let others = t.people.filter(|p: str| -> bool { p != me })
+    leaving(t.mine, if others.is_empty() { .None } else { .Some(others[0].clone()) })
+}
+
+pub fn Event.may_join(e: Event) -> bool { e.ask.is_empty() }
+
+pub fn Event.find(e: Event, id: str) -> Option<Topic> {
+    for t in e.topics { if t.id == id { return .Some(t.clone()) } }
+    .None
+}
+
+/// The topic that has `slot`.
+pub fn Event.at(e: Event, slot: u64) -> Option<Topic> {
+    for t in e.topics { if slot != 0 && t.slot == slot { return .Some(t.clone()) } }
+    .None
+}
+
+/// The topics the reader has said this about.
+pub fn Event.those(e: Event, unsaid: bool) -> Vec<Topic> { e.topics.filter(|t: Topic| -> bool { (t.stand == .Unsaid) == unsaid }) }
+
+pub fn Event.slot(e: Event, id: u64) -> Option<Slot> {
+    for s in e.slots { if s.id == id { return .Some(s.clone()) } }
+    .None
+}
+
+pub fn Event.room(e: Event, id: u64) -> str {
+    for r in e.rooms { if r.id == id { return r.name.clone() } }
+    ""
+}
+
+/// "Tue 3, 9:00 in King", or "" for no slot there is.
+pub fn Event.place(e: Event, slot: u64) -> str {
+    let .Some(s) = e.slot(slot) else { return "" }
+    "${s.day()}, ${clock(s.start)} in ${e.room(s.room)}"
+}
+
+/// "9:00", from 2026-03-03T09:00.
+pub fn clock(at: str) -> str {
+    let .Some(hour) = (try std.num.parse_u64(at[11..13])).ok() else { return "" }
+    "${if hour % 12 == 0 { 12u64 } else { hour % 12 }}:${at[14..16]}"
+}
+
+pub fn Slot.date(s: Slot) -> str { s.start[0..10].clone() }
+
+/// "Tue 3"
+pub fn Slot.day(s: Slot) -> str { if (try std.time.parse_date(s.date())).ok() is .Some(d) { txt.weekday_day(d) } else { "" } }
+
+/// "9:00 to 9:50"
+pub fn Slot.times(s: Slot) -> str { "${clock(s.start)} to ${clock(s.end)}" }
+
+/// Whether it's from the database as it should be, so nothing else has to doubt it.
+pub fn Slot.is_sound(s: Slot) -> bool { s.start.len() == 16 && s.end.len() == 16 && !s.day().is_empty() && !clock(s.start).is_empty() && !clock(s.end).is_empty() }
+
+/// The slots at one time, a room each.
+pub fn Event.sittings(e: Event) -> Vec<Vec<Slot>> {
+    let out: Vec<Vec<Slot>> = []
+    for s in e.slots {
+        let last = out.len()
+        if last > 0 && out[last - 1][0].start == s.start && out[last - 1][0].end == s.end { out[last - 1].push(s.clone()) } else { out.push([s.clone()]) }
+    }
+    out
+}
+
+/// Which of [[Event.sittings]] is on or comes next at `now`, in the conference's own time. The first, once it's all over.
+pub fn Event.now_at(e: Event, now: str) -> u64 {
+    let all = e.sittings()
+    for i in 0..all.len() { if all[i][0].end > now { return i } }
+    0
+}
+
+/// Draws a vote before the server has it. The server decides, and what it says replaces this.
+pub fn vote_here(mut e: Event, id: str, interested: bool) {
+    let me = e.name.clone()
+    let ends = false
+    for i in 0..e.topics.len() {
+        let t = e.topics[i].clone()
+        if t.id != id { continue }
+        let after: Leaving<str> = if interested { .Carries } else { t.without(me) }
+        t.people = t.people.filter(|p: str| -> bool { p != me })
+        t.stand = if interested { .In } else { .Out }
+        if interested { t.people.push(me.clone()) }
+        match after {
+            .Carries => {},
+            .HandsTo(next) => { t.by = next.clone(); t.mine = false },
+            .Ends => ends = true,
+        }
+        e.topics[i] = t
+    }
+    if ends { e.topics = e.topics.filter(|t: Topic| -> bool { t.id != id }) }
+}
+
+/// Draws a new topic, the reader's own, before the server has it.
+pub fn propose_here(mut e: Event, p: Proposal) {
+    let me = e.name.clone()
+    e.topics.push(Topic { id: p.id.clone(), title: p.title.clone(), by: me.clone(), mine: true, people: [me], stand: .In, slot: p.slot })
+}
+
+/// "You", or whose it is.
+pub fn Topic.leader(t: Topic) -> str { if t.mine { "You" } else { t.by.clone() } }
+
+/// How many want to come, once the reader has said: before that it would sway them.
+pub fn Topic.pull(t: Topic) -> str { if t.stand == .Unsaid { "" } else { "${t.people.len()} interested" } }
+
+/// "Tue, Mar 3"
+pub fn Slot.full_day(s: Slot) -> str {
+    let .Some(d) = (try std.time.parse_date(s.date())).ok() else { return "" }
+    "${std.time.weekday_short(std.time.weekday(d))}, ${txt.month_day(d)}"
+}
+
+/// `at` on the conference's clock as [[Slot]]s have it, 2026-03-03T09:00. It's in Colorado.
+pub fn conference_time(now: str) -> str {
+    let .Some(at) = txt.mountain(now) else { return "" }
+    "${std.time.format_date(at.date)}T${two(at.time.hour.to_u64())}:${two(at.time.minute.to_u64())}"
+}
+
+priv fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }

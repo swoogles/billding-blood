@@ -1,0 +1,6 @@
+/// OpenSpaces: a conference whose topics and schedule are made by the people there, and what the server and browser send each other.
+Package {
+    name: "openspaces"
+    deps: [Dep { name: "txt" }]
+    caps: []
+}

@@ -18,8 +18,6 @@ pub struct Grantable {
     pub gives: str = "",
     /// Whether it was made for anyone signed in.
     pub anyone: bool = false,
-    /// The subdomain of one only the Scala version has.
-    pub at: str = "",
 }
 
 /// A form an admin was shown, so that no other site can send one for them.
@@ -29,16 +27,9 @@ pub struct Shown {
     pub until: i64,
 }
 
-/// The apps only the Scala version has.
-priv fn elsewhere() -> Vec<Grantable> {
-    [
-        Grantable { name: "openspaces", title: "OpenSpaces", at: "openspaces", anyone: true, gives: "Lets them propose, vote and sign up; without it they can only look" },
-    ]
-}
-
 /// Every app, by title.
 pub fn grantables() -> Vec<Grantable> {
-    let all = elsewhere()
+    let all: Vec<Grantable> = []
     for a in apps() {
         let open = a.group.is_empty() && !a.invited
         all.push(Grantable {
@@ -60,11 +51,14 @@ pub fn waiting(config: Config) -> Vec<Asking> needs { Db } fails { DbFailed } {
     let out: Vec<Asking> = []
     for a in asking()? {
         let .Some(g) = grantable(a.app) else { continue }
-        // The Scala version also notes people here whom an app itself keeps waiting, though they get in.
-        let done = if g.anyone && policy_of(a.app)?.anyone { was_given(config, a.email, a.app, g.group)? } else { gets_in(config, a.email, a.app)? }
-        if !done { out.push(a.clone()) }
+        if !has_all_of(config, a.email, g)? { out.push(a.clone()) }
     }
     out
+}
+
+/// Whether `email` can do everything in `g` that being let in gives. An app open to anyone may let some do more.
+pub fn has_all_of(config: Config, email: str, g: Grantable) -> bool needs { Db } fails { DbFailed } {
+    if g.anyone && policy_of(g.name)?.anyone { was_given(config, email, g.name, g.group)? } else { gets_in(config, email, g.name)? }
 }
 
 /// Everything that can be given, broadest first, and anything in `held` that this doesn't know.
