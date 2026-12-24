@@ -159,10 +159,12 @@ page measures it from the kept song file when it has one.
   sets `removed_at` as Scala does). Move up is now a choice in the Edit form. Space plays
   and stops the formations when focus isn't on a control.
 
+- [x] V18 Video rows show the whole stretch of song once this device has opened the video
+  ("Song 0:08–2:00 · Chorus"): film.js reports its length as Key("FilmLength:<key> <s>").
+
 Next ideas (not started): formation names/notes; copy a formation to another section;
 mirror is excluded (no generation tools); per-dancer counts view; music-screen mini stage;
-keyboard shortcuts for play (Space) and scrub; video list showing the song end time once
-the device has measured the video.
+keyboard shortcuts for play (Space) and scrub;.
 
 ## Release checklist
 

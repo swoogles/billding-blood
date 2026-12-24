@@ -130,7 +130,8 @@ priv fn video_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let all = m.dance.view.videos_for(m.dance.view.prefs.pieces)
     for i in 0..all.len() {
         let going = if all[i].failed || all[i].ready { all[i].note.clone() } else { "Still being made" }
-        let song = if m.dance.view.music_of(all[i].piece) is .Some(one) { all[i].in_song(one.sheet) } else { all[i].in_song(dance.CueSheet {}) }
+        let long = m.film_long(all[i].id)
+        let song = if m.dance.view.music_of(all[i].piece) is .Some(one) { all[i].in_song(one.sheet, long) } else { all[i].in_song(dance.CueSheet {}, long) }
         rows.push(.Pick { label: all[i].title.clone(), after: "", detail: txt.dotted([dance.piece_name(all[i].piece), move song, move going]), chosen: false, msg: .Dance(.Watch(i)),
             beside: if m.is_dancer() && m.dance.view.leads.contains(all[i].piece) { .Some(dance_button("retitle", "Edit", .Retitle(i), .Quiet)) } else { .None } })
     }

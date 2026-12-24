@@ -73,8 +73,9 @@ function within({ name, offset, length, track, marks }, video, go) {
   return { el, draw }
 }
 
-// `share` passes on a link, `closed` hears it was closed, `moved` which part is playing (or null), and `saved` keeps where they were.
-export function films({ share, closed, moved, saved }) {
+// `share` passes on a link, `closed` hears it was closed, `moved` which part is playing (or null), `measured` how long
+// it is, and `saved` keeps where they were.
+export function films({ share, closed, moved, measured, saved }) {
   let open = null
 
   function show(film) {
@@ -158,6 +159,7 @@ export function films({ share, closed, moved, saved }) {
       note.textContent = "This browser can't play it."
     }
     video.onloadedmetadata = () => {
+      if (isFinite(video.duration)) measured?.(film.key, video.duration)
       if (loop && loop[1] > video.duration) set(loop[0] + SHORTEST < video.duration ? [loop[0], video.duration] : null)
       jump(film.clip?.from ?? Number(saved.get(place) || 0))
       play()

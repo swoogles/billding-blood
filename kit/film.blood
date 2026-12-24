@@ -1,7 +1,7 @@
 /// One video to watch at a time, on top of the page, with a part of it played round and round for learning it, slowly if need be.
 /// The page keeps the whole file on the device, so a loop goes back at once and needs no signal after the first time. web/film.js is the other half.
 ///
-/// [[Page.watch]] opens it. Key("FilmClosed") says it was closed.
+/// [[Page.watch]] opens it. Key("FilmClosed") says it was closed, and Key("FilmLength:<key> <seconds>") how long one is, once it's open.
 namespace kit
 
 /// `key` is what it's kept as, and `version` changes when the file does. `path` answers with all of it, or leads to it.
@@ -68,4 +68,13 @@ pub fn Page.stop_watching(mut p: Page) {
     if p.film.is_empty() { return }
     p.film = ""
     p.ask(Request { op: "film" })
+}
+
+/// What Key("FilmLength:...") says: which film, and how long it is.
+pub fn film_length(key: str) -> Option<(str, f64)> {
+    if !key.starts_with("FilmLength:") { return .None }
+    let rest = key[11..key.len()].clone()
+    let .Some(space) = (try rest.find(" ")).ok() else { return .None }
+    let .Some(seconds) = seconds_in(rest[space + 1..rest.len()].clone()) else { return .None }
+    .Some((rest[0..space].clone(), seconds))
 }

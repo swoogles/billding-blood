@@ -68,6 +68,7 @@ run(async person => {
 
   await p.locator('#film').getByRole('button', { name: 'Close', exact: true }).click()
   await until('closed', async () => !(await p.locator('#film').count()))
+  await until('and the list knows where it ends in the song', has(p, 'Song 0:01–0:'))
   await tap(p, `Lined up ${n}`)
   await until('still following', async () => (await p.locator('#film [data-dancer="7"]').getAttribute('class')) === 'picked', LONG)
 })

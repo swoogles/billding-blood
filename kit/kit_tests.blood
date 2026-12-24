@@ -156,3 +156,9 @@ test "a timetable's row is as tall as its longest cell" {
     let long = p.table_row<u64>("9:00", [.Some((Button { key: "a", label: "word ".repeat(60), msg: 1 }, "Ana")), .None])
     assert short.height() < long.height()
 }
+
+test "a film's length comes with its key" {
+    let .Some((key, seconds)) = film_length("FilmLength:video-1 112.5") else { assert false; return }
+    assert key == "video-1" && seconds == 112.5
+    assert film_length("FilmLength:video-1").is_none() && film_length("FilmLength:video-1 soon").is_none() && film_length("Other").is_none()
+}

@@ -165,8 +165,10 @@ test "a video says why it can't be taken" {
 test "a video's row says where in the song it begins, and at which cue" {
     let sheet = CueSheet { cues: [Cue { id: "a", name: "Intro", at: 0.0 }, Cue { id: "b", name: "Chorus", at: 60.0 }] }
     let v = Video { id: "v", piece: "uprising", title: "Full cast", songOffset: .Some(65.4) }
-    assert v.in_song(sheet) == "Song from 1:05 · Chorus"
-    assert Video { id: "v", piece: "uprising", title: "Start", songOffset: .Some(-3.0) }.in_song(sheet) == "Song from the start"
-    assert Video { id: "v", piece: "uprising", title: "Being made" }.in_song(sheet).is_empty()
-    assert Video { id: "v", piece: "uprising", title: "Unmatched", ready: true }.in_song(sheet) == "Not lined up with the song"
+    assert v.in_song(sheet, .None) == "Song from 1:05 · Chorus"
+    assert v.in_song(sheet, .Some(112.0)) == "Song 1:05–2:57 · Chorus"
+    assert Video { id: "v", piece: "uprising", title: "Start", songOffset: .Some(-3.0) }.in_song(sheet, .None) == "Song from the start"
+    assert Video { id: "v", piece: "uprising", title: "Start", songOffset: .Some(-3.0) }.in_song(sheet, .Some(60.0)).starts_with("Song 0:00–0:57")
+    assert Video { id: "v", piece: "uprising", title: "Being made" }.in_song(sheet, .None).is_empty()
+    assert Video { id: "v", piece: "uprising", title: "Unmatched", ready: true }.in_song(sheet, .Some(9.0)) == "Not lined up with the song"
 }

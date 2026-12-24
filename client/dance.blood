@@ -70,6 +70,8 @@ pub struct Dance {
     pub stage_size: Option<dance.StageSize> = .None,
     /// Where in the song the formations were opened, in seconds.
     pub stage_at: f64 = 0.0,
+    /// How long each video watched here is, by id, measured by the page as it opened.
+    pub lengths: Vec<(str, f64)> = [],
     pub stage_piece: str = "",
     /// What a leader is starting formations from, while they say how.
     pub starting: Option<OpenStage> = .None,
@@ -179,6 +181,11 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
             m.dance.place = DancePlace { screen: "videos" }
             let body = std.json.encode(m.dance.place)
             m.page.put_in_address(false, body)
+        },
+        .Key(key) if key.starts_with("FilmLength:") => {
+            let .Some((film, seconds)) = kit.film_length(key) else { return true }
+            let id = film.strip_prefix("video-") ?? ""
+            if !id.is_empty() && m.film_long(id).is_none() { m.dance.lengths.push((id.clone(), seconds)) }
         },
         .Key("ReopenStage") => { update_dance(mut m, .Stage); return true },
         .Key(key) if key.ends_with("Sound") => m.music_key(key),
@@ -411,6 +418,12 @@ priv fn Model.ready_film(mut m: Model) {
         return
     }
     m.page.trouble = "That video isn't here, or isn't ready yet."
+}
+
+/// How long a video is, once it's been opened on this device.
+fn Model.film_long(m: Model, id: str) -> Option<f64> {
+    for (one, seconds) in m.dance.lengths { if one == id { return .Some(seconds) } }
+    .None
 }
 
 /// The video open on screen, if any.

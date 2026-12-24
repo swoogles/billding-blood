@@ -76,13 +76,18 @@ pub fn View.videos_for(v: View, chosen: Vec<str>) -> Vec<Video> {
     out
 }
 
-/// Where in its piece's song a video begins, for its row: "Song from 1:05 · Chorus". One that's ready but wasn't
-/// lined up with the song keeps the room's own sound, and has no formations to follow.
-pub fn Video.in_song(v: Video, sheet: CueSheet) -> str {
+/// Where in its piece's song a video begins, for its row: "Song from 1:05 · Chorus", or "Song 1:05–2:57 · Chorus" once
+/// this device knows how long the video is (`length`, in seconds). One that's ready but wasn't lined up with the song
+/// keeps the room's own sound, and has no formations to follow.
+pub fn Video.in_song(v: Video, sheet: CueSheet, length: Option<f64>) -> str {
     let .Some(offset) = v.songOffset else { return if v.ready && !v.failed { "Not lined up with the song" } else { "" } }
-    if offset <= 0.05 { return "Song from the start" }
     let at: Option<u64> = .None
     for i in 0..sheet.cues.len() { if sheet.cues[i].at <= offset + 0.05 { at = .Some(i) } }
     let cue = if at is .Some(i) { " · ${sheet.cues[i].name}" } else { "" }
+    let start = std.num.max(0.0f64, offset)
+    if length is .Some(long) {
+        return "Song ${txt.minutes(start)}–${txt.minutes(std.num.max(start, offset + long))}$cue"
+    }
+    if offset <= 0.05 { return "Song from the start" }
     "Song from ${txt.minutes(offset)}$cue"
 }
