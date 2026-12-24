@@ -30,6 +30,15 @@ pub fn Page.display_row<Msg>(p: Page, title: str) -> Row<Msg> {
     .Display(p.widths.wrapped(title, DISPLAY_SIZE, p.column(), true))
 }
 
+/// A figure to see from across a room, and what it's of, each cut to fit.
+pub fn Page.hero_row<Msg>(p: Page, big: str, about: str) -> Row<Msg> {
+    .Hero { big: p.widths.fitted(big, HERO_SIZE, true, p.column()), about: p.widths.fitted(about, HEAD_SIZE, false, p.column()) }
+}
+
+priv const HERO_SIZE: f32 = 46.0
+priv const HERO_LINE: f32 = 54.0
+priv const HERO_ABOUT: f32 = 26.0
+
 /// Small facts side by side, starting new lines as they need to. The first is in the app's own color.
 pub fn Page.chips_row<Msg>(p: Page, chips: Vec<str>) -> Row<Msg> {
     let lines: Vec<Vec<str>> = []
@@ -102,6 +111,7 @@ priv fn numbered_height(lines: u64) -> f32 { std.num.max(lines.to_f32() * TEXT_L
 pub fn Row.shaped_height<Msg>(r: Row<Msg>) -> Option<f32> {
     match r {
         .Display(lines) => .Some(lines.len().to_f32() * DISPLAY_LINE + 10.0),
+        .Hero { about, .. } => .Some(HERO_LINE + (if about.is_empty() { 0.0 } else { HERO_ABOUT }) + 8.0),
         .Chips(lines) => .Some(lines.len().to_f32() * (CHIP_HIGH + CHIP_GAP) + 10.0),
         .Section { .. } => .Some(SECTION_HEAD + EDGE_ROOM),
         .Measured { lines, detail, big, top, bottom, .. } => .Some(measured_height(lines.len(), detail.len(), big) + ends(top, bottom)),
@@ -152,6 +162,14 @@ priv fn Page.draw_piece<Msg>(p: Page, mut v: ui.View<Msg>, look: Looks, r: Row<M
 pub fn Page.draw_shaped<Msg>(p: Page, mut v: ui.View<Msg>, look: Looks, r: Row<Msg>, leaf: str) -> bool {
     match r {
         .Display(lines) => draw_display(mut v, look, p.column(), lines, leaf),
+        .Hero { big, about } => {
+            let room = p.column()
+            v.col("hero", ui.Box { w: px(room), h: .Fill }) { mut v =>
+                v.text_box("big", big, px(room), px(HERO_LINE), look.hero)
+                if !leaf.is_empty() { v.shared(leaf) }
+                if !about.is_empty() { v.text_box("about", about, px(room), px(HERO_ABOUT), look.head) }
+            }
+        },
         .Chips(lines) => p.draw_chips(mut v, look, lines),
         .Section { .. } => p.draw_piece(mut v, look, r, leaf, SECTION_HEAD, true, false),
         .Measured { lines, detail, big, top, bottom, .. } => p.draw_piece(mut v, look, r, leaf, measured_height(lines.len(), detail.len(), big), top, bottom),
@@ -256,6 +274,7 @@ priv fn rule<Msg>(mut v: ui.View<Msg>, look: Looks) {
 pub fn Row.shaped_said<Msg>(r: Row<Msg>) -> Option<str> {
     match r {
         .Display(lines) => .Some(std.text.join(lines, " ")),
+        .Hero { big, .. } => .Some(big.clone()),
         .Section { title, .. } => .Some(title.clone()),
         .Measured { amount, lines, .. } => .Some(txt.squished("$amount ${std.text.join(lines, " ")}")),
         .Numbered { n, lines, .. } => .Some("$n. ${std.text.join(lines, " ")}"),

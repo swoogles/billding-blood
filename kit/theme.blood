@@ -201,6 +201,8 @@ pub struct Looks {
     pub display: ui.StyleId,
     /// Something said, as on a card of [[Page.quote_row]].
     pub quote: ui.StyleId,
+    /// A figure to see from across a room: see [[Page.hero_row]].
+    pub hero: ui.StyleId,
     /// The colors of words, of the app, and of its highlight.
     pub ink: u32,
     pub accent: u32,
@@ -323,6 +325,7 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str, tone: str = "") -> Looks {
         chip_words: [v.style(centered_bold(SMALL_SIZE, if i == 0 { CARD } else { ink })) for i in 0..chip_tones(pop, accent).len()],
         display: v.style(text_style(DISPLAY_SIZE, if pop { ui.FACE_BOLD } else { ui.FACE_SEMIBOLD }, ink)),
         quote: v.style(text_style(22.0, ui.FACE_BOLD, if pop { accent } else { ink })),
+        hero: v.style(text_style(46.0, ui.FACE_BOLD, accent)),
         ink,
         accent,
         wash: highlight,

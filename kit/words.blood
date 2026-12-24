@@ -59,6 +59,10 @@ pub fn Row.add_to<Msg>(r: Row<Msg>, mut out: Vec<Words>) {
         },
         .Line { text, .. } => add_words(mut out, "text", text),
         .Display(lines) => add_words(mut out, "title", std.text.join(lines, " ")),
+        .Hero { big, about } => {
+            add_words(mut out, "title", big)
+            add_words(mut out, "text", about)
+        },
         .Chips(lines) => add_words(mut out, "note", std.text.join([std.text.join(l, ", ") for l in lines], ", ")),
         .Section { title, aside } => add_words(mut out, "heading", txt.dotted([title.clone(), aside.clone()])),
         .Measured { detail, .. } => add_words(mut out, "text", txt.dotted([r.said(), std.text.join(detail, " ")])),

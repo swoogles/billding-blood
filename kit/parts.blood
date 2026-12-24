@@ -75,6 +75,8 @@ pub enum Row<Msg> {
     Measured { amount: str, column: f32, lines: Vec<str>, detail: Vec<str>, big: bool, top: bool, first: bool, bottom: bool },
     /// The `n`th step in a section.
     Numbered { n: u64, lines: Vec<str>, top: bool, first: bool, bottom: bool },
+    /// A figure to see from across a room, in the app's own color, and what it's of. Make it with [[Page.hero_row]].
+    Hero { big: str, about: str },
 }
 
 pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {

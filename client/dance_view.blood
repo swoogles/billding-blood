@@ -8,9 +8,8 @@ priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap]
     if m.dance.dates.is_known() {
         let count = m.dance.dates.countdown(now)
-        rows.push(.Title(count.big.clone()))
-        m.say_note(mut rows, count.about)
-        if !count.when.is_empty() { m.say_note(mut rows, count.when) }
+        rows.push(m.page.hero_row(count.big, count.about))
+        if !count.when.is_empty() { rows.push(m.page.chips_row(count.when.split(" · "))) }
     } else { m.no_dates(mut rows) }
     let p = m.dance.view.prefs.clone()
     if m.dance.known && p.needs_pieces() {
