@@ -1,0 +1,49 @@
+/// Hali's photos. The pictures are in the bucket; the album is the list of them, newest first, kept beside them.
+namespace hali
+
+pub const MOST: u64 = 2000
+pub const MAX_PHOTO: u64 = 9_437_184
+
+/// One photo: its id in the bucket, and when it was added, in milliseconds since 1970.
+@derive(std.Json, Eq)
+pub struct Photo {
+    pub id: str,
+    pub at: i64,
+}
+
+@derive(std.Json, Eq)
+pub struct Album {
+    pub photos: Vec<Photo> = [],
+}
+
+/// Puts `p` first. One already there stays where it is, so sending it twice adds it once.
+pub fn Album.add(mut a: Album, p: Photo) -> Option<str> {
+    for x in a.photos { if x.id == p.id { return .None } }
+    if a.photos.len() >= MOST { return .Some("The album holds $MOST photos. Remove some first.") }
+    let all: Vec<Photo> = [p.clone()]
+    for x in a.photos { all.push(x.clone()) }
+    a.photos = all
+    .None
+}
+
+/// Takes `id` out. True if it was there.
+pub fn Album.remove(mut a: Album, id: str) -> bool {
+    let before = a.photos.len()
+    a.photos = a.photos.filter { x => x.id != id }
+    a.photos.len() != before
+}
+
+/// Whether `id` is one the server made: 32 hex digits, which is all a key in the bucket may have after its folder.
+pub fn is_id(id: str) -> bool {
+    if id.len() != 32 { return false }
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        if !(c >= 48 && c <= 57 || c >= 97 && c <= 102) { return false }
+    }
+    true
+}
+
+/// Where a photo is kept in the bucket, and the album itself.
+pub fn photo_key(id: str) -> str { "hali/photos/$id" }
+
+pub const ALBUM_KEY: str = "hali/album.json"

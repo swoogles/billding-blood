@@ -61,6 +61,7 @@ body { display: flex; flex-direction: column; box-sizing:border-box; padding-top
 #native { position:absolute; inset:0; pointer-events:none }
 #native img { position:absolute; left:50%; transform:translateX(-50%); max-width:min(100% - 32px,688px); object-fit:contain; box-sizing:border-box; border:6px solid #2b2b2b; border-radius:10px; background:#fff }
 #native img:not([src]) { width:100% }
+#native img.photo { border:0; border-radius:18px; background:transparent; box-shadow:0 6px 22px rgb(0 0 0 / .16) }
 .drawing { position:absolute; left:0; width:100%; pointer-events:auto; touch-action:pan-y }
 .whole { position:absolute; right:12px; min-height:44px; padding:0 14px; border:0; border-radius:12px; background:var(--purple); color:#fff; font:600 15px system-ui; pointer-events:auto }
 .whole[hidden] { display:none }

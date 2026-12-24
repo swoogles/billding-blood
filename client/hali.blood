@@ -1,0 +1,126 @@
+/// Hali: a few sweet things for one person. For now, favorite photos, newest first, added from a phone.
+namespace client
+
+@derive(Copy)
+pub enum HaliMsg {
+    AddPhotos,
+    /// All of them over the page, from the one at this place.
+    Look(u64),
+    Edit,
+    /// A photo to take out, by place.
+    Remove(u64),
+    More,
+}
+
+pub struct Hali {
+    pub album: hali.Album = hali.Album {},
+    /// Whether each photo has a Remove under it, how many are showing, and the photo a question is about.
+    pub editing: bool = false,
+    pub shown: u64 = SHOWN,
+    pub about: str = "",
+    pub busy: bool = false,
+}
+
+/// How many photos show at first, and each time more are asked for.
+priv const SHOWN: u64 = 24
+
+priv fn Model.take_album(mut m: Model, body: str) {
+    let .Some(a) = (try std.json.decode<hali.Album>(body)).ok() else { m.page.trouble = NONSENSE; return }
+    m.hali.album = a.clone()
+    m.page.stage = .Ready
+}
+
+pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(_) => { if m.page.stage == .Loading { m.page.ask_who(); m.page.look_again("/api/hali") } },
+        .Answered(a) => {
+            if m.page.is_old_look(a) { return true }
+            if a.status == 401 { m.hali = Hali {}; m.page.signed_out() }
+            else if a.is_look() { if m.page.viewed(a, "Hali needs a connection to show its photos.") is .Some(body) { m.take_album(body) } }
+            else {
+                m.hali.busy = false
+                if !a.is_good() { m.page.trouble = if a.status == 0 { "No connection, so that didn't happen. Try again." } else { a.why() } }
+                else {
+                    m.take_album(a.body)
+                    if a.key == "photos" { m.page.scroll_to_top(); m.page.say("Added") }
+                    if a.key == "remove" { m.page.say("Removed") }
+                }
+            }
+            if m.page.is_due() { m.page.look_again("/api/hali") }
+        },
+        .Filled(f) => {
+            let first = (f.values.get(0) ?? "").trim()
+            if f.id == "photos" && !first.is_empty() { m.hali.busy = true; m.page.send_photos("photos", "/api/hali/photos", first) }
+            else if f.id == "remove" && first == REMOVE && !m.hali.about.is_empty() {
+                m.hali.busy = true
+                m.page.ask(kit.Request { op: "fetch", key: "remove", method: "DELETE", path: "/api/hali/photos/${m.hali.about}" })
+            }
+        },
+        .Look { back } => { if back && !m.hali.busy { m.page.look_again("/api/hali") } },
+        .Key(_) | .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
+        _ => return false,
+    }
+    m.lay_out_hali()
+    true
+}
+
+priv const REMOVE: str = "Remove it"
+
+priv fn photo_link(p: hali.Photo) -> str { "/api/hali/photos/${p.id}" }
+
+pub fn update_hali(mut m: Model, msg: HaliMsg) {
+    let all = m.hali.album.photos.clone()
+    match msg {
+        .AddPhotos => m.page.show_form(kit.a_form("photos", "Add photos", "Pick one or a few. They're made smaller on the way, and only the people let into Hali can see them.", "Add", [kit.Field { label: "Photos", kind: "photos" }])),
+        .Look(i) => {
+            let links: Vec<str> = []
+            // From the one tapped on, then round to the rest.
+            for k in 0..all.len() { links.push(photo_link(all[(i + k) % all.len()])) }
+            if !links.is_empty() { m.page.show_photos(links) }
+        },
+        .Edit => m.hali.editing = !m.hali.editing,
+        .Remove(i) => {
+            if i >= all.len() { return }
+            m.hali.about = all[i].id.clone()
+            m.page.show_sheet("remove", "Remove this photo?", "It's gone for good.", "", [REMOVE.clone()])
+        },
+        .More => m.hali.shown += SHOWN,
+    }
+    m.lay_out_hali()
+}
+
+priv fn hali_button(key: str, label: str, msg: HaliMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Hali(msg), kind } }
+
+fn hali_actions(m: Model) -> Vec<kit.Button<Msg>> {
+    let out: Vec<kit.Button<Msg>> = [hali_button("add", "Add photos", .AddPhotos, .Primary)]
+    if !m.hali.album.photos.is_empty() {
+        out.push(hali_button("look", "See them big", .Look(0), .Plain))
+        out.push(hali_button("edit", if m.hali.editing { "Done" } else { "Edit" }, .Edit, if m.hali.editing { .Chosen } else { .Plain }))
+    }
+    out
+}
+
+priv fn hali_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let all = m.hali.album.photos
+    let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.hero_row("Hali", if all.is_empty() { "" } else if all.len() == 1 { "One favorite" } else { "${all.len()} favorites" })]
+    if all.is_empty() {
+        for r in m.page.note_rows<Msg>("No photos yet. Add a favorite or two with Add photos, right from your phone.") { rows.push(r.clone()) }
+        return rows
+    }
+    rows.push(.Gap)
+    let tall = std.num.clamp(m.page.height * 0.6, 260.0, 640.0)
+    for i in 0..std.num.min(all.len(), m.hali.shown) {
+        let when = if m.page.local(millis_iso(all[i].at)) is .Some(at) { txt.day_and_time(at) } else { "" }
+        rows.push(.Photo { link: photo_link(all[i]), about: "A favorite photo, added $when", high: if i == 0 { tall } else { tall * 0.8 } })
+        if m.hali.editing { rows.push(.Line { text: when, buttons: [hali_button("remove-$i", "Remove", .Remove(i), .Quiet)] }) }
+        else { rows.push(.Line { text: "", buttons: [hali_button("look-$i", "See it big", .Look(i), .Quiet)] }) }
+    }
+    if all.len() > m.hali.shown { rows.push(.Press(hali_button("more", "Show more", .More, .Plain))) }
+    rows
+}
+
+pub fn Model.lay_out_hali(mut m: Model) {
+    let rows: Vec<kit.Row<Msg>> = if m.page.stage != .Ready { m.page.stage_rows("Hali", "A few sweet things. Sign in to see them.", .Page(.SignIn), .Page(.SignOut)) } else { hali_rows(m) }
+    rows.push(.Gap)
+    m.show_rows(move rows)
+}

@@ -16,6 +16,7 @@ Package {
         Dep { name: "highlights" }
         Dep { name: "trmnl" }
         Dep { name: "help" }
+        Dep { name: "hali" }
         Dep { name: "discuss" }
         Dep { name: "openspaces" }
         Dep { name: "pdf", source: .Blood }

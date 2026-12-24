@@ -7,13 +7,18 @@ priv struct Placed {
     about: str,
     top: f32,
     high: f32,
+    photo: bool,
 }
 
 /// Puts the pictures in `rows` where those rows are, when either changed. Needs doing before [[Page.read_out]].
 pub fn Page.place_pictures<Msg>(mut p: Page, rows: Vec<Row<Msg>>) {
     if p.has_news() {
         let all: Vec<Placed> = []
-        for i in 0..rows.len() { if rows[i] is .Picture { link, about, high } && i < p.tops.len() { all.push(Placed { link: link.clone(), about: about.clone(), top: p.tops[i], high }) } }
+        for i in 0..rows.len() {
+            if i >= p.tops.len() { break }
+            if rows[i] is .Picture { link, about, high } { all.push(Placed { link: link.clone(), about: about.clone(), top: p.tops[i], high, photo: false }) }
+            if rows[i] is .Photo { link, about, high } { all.push(Placed { link: link.clone(), about: about.clone(), top: p.tops[i], high, photo: true }) }
+        }
         let body = std.json.encode(all)
         if body != p.pictures {
             p.pictures = body.clone()

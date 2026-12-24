@@ -30,7 +30,7 @@ pub fn add_words(mut out: Vec<Words>, kind: str, text: str) {
 pub fn Row.add_to<Msg>(r: Row<Msg>, mut out: Vec<Words>) {
     match r {
         // A picture's own words are with it.
-        .Gap | .Native(_) | .Picture { .. } | .Press(_) | .Tiles { .. } => {},
+        .Gap | .Native(_) | .Picture { .. } | .Photo { .. } | .Press(_) | .Tiles { .. } => {},
         .Jump { label, on, .. } => if on { add_words(mut out, "text", "Now: $label") },
         .Title(t) => add_words(mut out, "title", t),
         .Heading(t) => add_words(mut out, "heading", t),

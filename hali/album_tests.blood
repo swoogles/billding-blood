@@ -1,0 +1,32 @@
+namespace hali
+
+priv const A: str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+priv const B: str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+priv const C: str = "cccccccccccccccccccccccccccccccc"
+
+test "the newest photo comes first, and one sent twice is added once" {
+    let a = Album {}
+    assert a.add(Photo { id: A, at: 1 }) is .None
+    assert a.add(Photo { id: B, at: 2 }) is .None
+    assert a.add(Photo { id: A, at: 3 }) is .None
+    assert a.photos.len() == 2 && a.photos[0].id == B && a.photos[1].at == 1
+}
+
+test "a photo can be taken out, and taking out one that isn't there changes nothing" {
+    let a = Album { photos: [Photo { id: A, at: 1 }, Photo { id: B, at: 2 }] }
+    assert a.remove(A) && a.photos.len() == 1
+    assert !a.remove(C) && a.photos.len() == 1
+}
+
+test "the album has room for so many, and says so" {
+    let a = Album {}
+    for i in 0..MOST { a.photos.push(Photo { id: "$i", at: 0 }) }
+    assert a.add(Photo { id: "new", at: 1 }).is_some() && a.photos.len() == MOST
+}
+
+test "only an id the server makes can name a key in the bucket" {
+    assert is_id("0123456789abcdef0123456789abcdef")
+    assert !is_id("0123456789ABCDEF0123456789abcdef") && !is_id("../album.json") && !is_id("") && !is_id("0123456789abcdef0123456789abcde/")
+    assert photo_key("0123456789abcdef0123456789abcdef") == "hali/photos/0123456789abcdef0123456789abcdef"
+    assert (try std.json.decode<Album>(std.json.encode(Album { photos: [Photo { id: "x", at: 5 }] }))).ok() == .Some(Album { photos: [Photo { id: "x", at: 5 }] })
+}

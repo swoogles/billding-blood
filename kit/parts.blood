@@ -29,6 +29,8 @@ pub enum Row<Msg> {
     Native(f32),
     /// A picture from `link`, `high` tall at most. `about` says what's in it.
     Picture { link: str, about: str, high: f32 },
+    /// A photo, the same, with soft rounded corners and nothing around it.
+    Photo { link: str, about: str, high: f32 },
     Title(str),
     Heading(str),
     Counted { name: str, left: u64 },
@@ -84,7 +86,7 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
     match r {
         .Gap => 14.0,
         .Native(h) => h,
-        .Picture { high, .. } => high + 12.0,
+        .Picture { high, .. } | .Photo { high, .. } => high + 12.0,
         .Tiles { high, .. } => high + TILE_GAP,
         .Title(_) => 60.0,
         .Heading(_) | .Counted { .. } => 40.0,
@@ -264,7 +266,7 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
     let leaf = p.leaf(r)
     if p.draw_shaped(mut v, look, r, leaf) { return }
     match r {
-        .Gap | .Native(_) | .Picture { .. } => {},
+        .Gap | .Native(_) | .Picture { .. } | .Photo { .. } => {},
         .Title(t) => {
             v.text_box("t", p.widths.fitted(t, 30.0, true, room), px(room), .Fill, look.title)
             tag_last(mut v, leaf)

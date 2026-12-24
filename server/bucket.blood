@@ -89,5 +89,26 @@ pub fn Bucket.has(b: Bucket, key: str) -> bool needs { http.Client, std.sys.Cloc
     status >= 200 && status < 300
 }
 
+/// A small file, or None when there isn't one. Any other answer fails, so what couldn't be read is never written over.
+pub fn Bucket.read(b: Bucket, key: str) -> Option<Vec<u8>> needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let req = http.ClientRequest.new(.Get, b.link("GET", key, 60, .None)).with_timeout(PATIENCE_THERE)
+    let .Some(reply) = (try http.Client.execute(req)).ok() else { log("error", "bucket-read", "no answer", key); fail away() }
+    if reply.status == 404 { return .None }
+    if !reply.is_ok() { log("error", "bucket-read", "the bucket answered ${reply.status}", key); fail away() }
+    let out: Vec<u8> = []
+    for x in reply.bytes() { out.push(x) }
+    .Some(out)
+}
+
+/// Writes a small file, all of it, or fails.
+pub fn Bucket.write(b: Bucket, key: str, kind: str, move bytes: Vec<u8>) needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let url = b.link("PUT", key, 60, .Some(Upload { kind: kind.clone(), size: bytes.len() }))
+    let .Some(req) = (try http.ClientRequest.new(.Put, url).with_bytes_body(move bytes).with_header("Content-Type", kind)).ok() else { fail away() }
+    let status = if (try http.Client.execute(req.with_timeout(PATIENCE_THERE))).ok() is .Some(reply) { reply.status } else { 0 }
+    if status < 200 || status > 299 { log("error", "bucket-write", "the bucket answered $status", key); fail away() }
+}
+
+priv fn away() -> Refusal { Refusal { status: 503, why: "Couldn't reach where photos are kept. Try again." } }
+
 /// Deletes a file. If that fails it's logged and left: nothing points at it any more.
 pub fn Bucket.drop_file(b: Bucket, key: str) needs { http.Client, std.sys.Clock, std.sys.Stdio } { let _ = b.ask("bucket-delete", .Delete, "DELETE", key) }

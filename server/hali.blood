@@ -1,0 +1,70 @@
+/// Hali, at hali.<domain>: a few sweet things for one person, kept to whoever an admin lets in. Its photos are in the
+/// bucket, and so is the album that lists them (hali/album.blood), so it needs no tables of its own.
+namespace billding
+
+const HALI_ALL: u32 = 1200
+const HALI_SEND: u32 = 1201
+const HALI_ADD: u32 = 1202
+const HALI_PHOTO: u32 = 1203
+const HALI_REMOVE: u32 = 1204
+
+pub fn hali_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Get, "/api/hali", HALI_ALL)?
+    work(mut b, .Post, "/api/hali/photos", HALI_SEND)?
+    work(mut b, .Put, "/api/hali/photos/{id}", HALI_ADD)?
+    work(mut b, .Get, "/api/hali/photos/{id}", HALI_PHOTO)?
+    work(mut b, .Delete, "/api/hali/photos/{id}", HALI_REMOVE)?
+}
+
+pub fn answer_hali(config: Config, req: http.Request, route: u32, me: str) -> http.Response
+    needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    let .Some(b) = config.bucket else { fail Refusal { status: 503, why: "Photos aren't set up here." } }
+    let id = req.param(0) ?? ""
+    if route == HALI_PHOTO {
+        if !hali.is_id(id) { fail no_such("photo") }
+        return see(b.link("GET", hali.photo_key(id), 3600, .None)).with_header("Cache-Control", "private, max-age=3000")
+    }
+    let answer = if route == HALI_ALL { http.Response.json(200, album_of(b)?) }
+    else if route == HALI_SEND {
+        let up = sent<Upload>(req)?
+        check_photo(up)?
+        let fresh = std.text.ascii_lower_str(fresh_id("hali-photo")?.replace("-", ""))
+        http.Response.json(200, Ticket { id: fresh.clone(), url: b.link("PUT", hali.photo_key(fresh), 600, .Some(up.clone())) })
+    } else if route == HALI_ADD {
+        // It's in the bucket: now it's in the album.
+        check_photo(sent<Upload>(req)?)?
+        if !hali.is_id(id) { fail no_such("photo") }
+        if !b.has(hali.photo_key(id)) { fail asks("The photo didn't arrive. Try again.") }
+        let a = album_of(b)?
+        if a.add(hali.Photo { id: id.clone(), at: (std.sys.Clock.wall().ns / 1_000_000) }) is .Some(why) { fail asks(why) }
+        keep_album(b, a)?
+        log("info", "hali-photo", "added", me)
+        http.Response.json(200, a)
+    } else {
+        if !hali.is_id(id) { fail no_such("photo") }
+        let a = album_of(b)?
+        if a.remove(id) {
+            keep_album(b, a)?
+            b.drop_file(hali.photo_key(id))
+            log("info", "hali-photo", "removed", me)
+        }
+        http.Response.json(200, a)
+    }
+    answer.with_header("Cache-Control", "private, no-store")
+}
+
+priv fn check_photo(up: Upload) fails { Refusal } {
+    if !up.kind.starts_with("image/") || up.kind.len() > 60 || up.kind.contains("\n") { fail asks("Photos must be images.") }
+    if up.size == 0 || up.size > hali.MAX_PHOTO { fail asks("Each photo must be under 9 MB.") }
+}
+
+priv fn album_of(b: Bucket) -> hali.Album needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let .Some(bytes) = b.read(hali.ALBUM_KEY)? else { return hali.Album {} }
+    let text = std.text.from_utf8(bytes) catch { std.Malformed { .. } => { log("error", "hali-album", "not text", ""); fail Refusal { status: 500, why: "The album couldn't be read." } } }
+    std.json.decode<hali.Album>(text) catch { std.json.Bad { .. } => { log("error", "hali-album", "not an album", ""); fail Refusal { status: 500, why: "The album couldn't be read." } } }
+}
+
+priv fn keep_album(b: Bucket, a: hali.Album) needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    b.write(hali.ALBUM_KEY, "application/json", std.bytes.of_str(std.json.encode(a)))?
+}

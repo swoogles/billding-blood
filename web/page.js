@@ -258,9 +258,10 @@ const native = document.getElementById('native')
 // Each stays up until the one that takes its place has arrived.
 function pictures(all) {
   while (native.children.length > all.length) native.lastChild.remove()
-  all.forEach(({ link, about, top, high }, i) => {
+  all.forEach(({ link, about, top, high, photo }, i) => {
     const img = native.children[i] ?? native.appendChild(document.createElement('img'))
     img.alt = about
+    img.classList.toggle('photo', !!photo)
     img.style.top = `${top}px`
     img.style.height = `${high}px`
     if (img.link === link) return
