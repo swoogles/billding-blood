@@ -113,9 +113,9 @@ page measures it from the kept song file when it has one.
   op in `web/apps/dance/stage.js`), caption "Chorus → Chorus B", tap a dancer to follow
   (remembered per piece on the device).
 - [x] V4 Video rows say "Song from 1:05 · Chorus".
-- [ ] V5 From a video: open the full formations editor at the current song time (pause the video),
+- [x] V5 From a video: open the full formations editor at the current song time (pause the video),
   and come back to the same place.
-- [ ] V6 Formations editor plays: play/pause with the rehearsal song (or silently) from the
+- [x] V6 Formations editor plays: play/pause with the rehearsal song (or silently) from the
   shown formation, dots walk on the song clock, filmstrips follow, stop leaves you editing
   the formation on screen.
 - [ ] V7 Music screen: cue ticks and the current formation on the player bar; whole-song
