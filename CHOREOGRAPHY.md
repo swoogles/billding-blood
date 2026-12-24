@@ -123,8 +123,9 @@ page measures it from the kept song file when it has one.
 - [x] V6 Formations editor plays: play/pause with the rehearsal song (or silently) from the
   shown formation, dots walk on the song clock, filmstrips follow, stop leaves you editing
   the formation on screen.
-- [ ] V7 Music screen: cue ticks and the current formation on the player bar. (Editor now
-  always shows the whole-song position.)
+- [x] V7 Music player bar (`kit` `Page.player` marks) shows each cue as a tick; the editor
+  and the video show whole-song position. (Current formation on the music screen: open
+  View formations and press Play.)
 - [x] V8 Paths toggle (remembered): ghost of the previous formation and an arrow for each walk
   in, selected only when some are selected. `dance/paths.blood` finds pairs closer than 0.6
   on the walk (closed form) or standing; warning line names the closest, marks it on the

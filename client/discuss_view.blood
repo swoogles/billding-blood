@@ -91,5 +91,5 @@ priv fn talks_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
     m.page.band(mut v, look, no_band())
     if !m.has_talk_player() { return }
     let what = if m.talks.loaded == "episode" { "Episode so far" } else if m.talks.loaded == "tape" { "Your recording" } else if m.talks.view.find(m.talks.loaded) is .Some(turn) { if turn.mine { "You" } else { turn.by.clone() } } else { "" }
-    m.page.player(mut v, look, what, .Talks(.PlayPause), |part: f32| -> Option<Msg> { .Some(.Talks(.Seek(part))) })
+    m.page.player(mut v, look, what, [], .Talks(.PlayPause), |part: f32| -> Option<Msg> { .Some(.Talks(.Seek(part))) })
 }

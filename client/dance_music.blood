@@ -184,7 +184,9 @@ fn music_footer(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
         }
     }
     // Only a leader marking cues can jump about: a dancer's stray touch shouldn't.
-    m.page.player(mut v, look, m.part_playing(), .Dance(.Play), |part: f32| -> Option<Msg> { if m.dance.marking { .Some(.Dance(.Mark(.To(part)))) } else { .None } })
+    let marks: Vec<f64> = []
+    if m.piece_playing() is .Some(one) { for c in one.sheet.cues { marks.push(c.at) } }
+    m.page.player(mut v, look, m.part_playing(), marks, .Dance(.Play), |part: f32| -> Option<Msg> { if m.dance.marking { .Some(.Dance(.Mark(.To(part)))) } else { .None } })
 }
 
 fn Model.music_other(m: Model) -> Option<kit.Button<Msg>> {
