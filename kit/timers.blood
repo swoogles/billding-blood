@@ -1,0 +1,20 @@
+/// Timers that count down in a strip above the bottom bar, and ring until they're stopped. The page runs them, so they carry on
+/// whatever the app is showing, and through a reload. They need the page open to ring. web/timers.js is the other half.
+///
+/// [[Page.start_timer]] starts one. [[Event.Timed]] says [[Page.timers]] is different.
+namespace kit
+
+@derive(std.Json)
+pub struct Timer {
+    /// Only one runs for each.
+    pub key: str,
+    pub label: str,
+}
+
+pub fn Page.start_timer(mut p: Page, key: str, label: str, seconds: u64) {
+    if !p.has_timer(key) { p.timers.push(Timer { key: key.clone(), label: label.clone() }) }
+    p.ask(Request { op: "timer", key: key.clone(), method: "$seconds", body: label.clone() })
+}
+
+/// Whether one is running for `key`, or ringing.
+pub fn Page.has_timer(p: Page, key: str) -> bool { p.timers.any(|t: Timer| -> bool { t.key == key }) }

@@ -26,6 +26,12 @@ pub enum FeastMsg {
     Next,
     Leave,
     Done,
+    /// Starts the timer the step on screen calls for, or the one before did, by place among its waits.
+    Time(u64),
+    TimeOffered(u64),
+    NotTimed,
+    /// A timer of any length.
+    AnyTimer,
 }
 
 /// `screen` is "" for all the recipes, or tags, or recipe, buy or cook (of `recipe`). Lists links to buy.
@@ -41,6 +47,14 @@ pub struct FeastPlace {
 pub struct Cooking {
     pub recipe: str,
     pub at: u64 = 0,
+    /// The steps whose timers were started, or turned down, so they aren't offered again.
+    pub timed: Vec<str> = [],
+}
+
+/// Timers a step called for that weren't started before moving on.
+pub struct Offer {
+    pub recipe: str,
+    pub step: u64,
 }
 
 pub struct Feasts {
@@ -57,6 +71,7 @@ pub struct Feasts {
     pub hearing: bool = false,
     /// What's being cooked, latest first. Kept on this device.
     pub cooking: Vec<Cooking> = [],
+    pub offer: Option<Offer> = .None,
     /// The recipe whose form is open, "" for a new one, and what was typed in it.
     pub editing: str = "",
     pub typed: Vec<str> = [],
@@ -66,6 +81,9 @@ pub struct Feasts {
     /// Whether the form that's open is about that one.
     pub drafting: bool = false,
 }
+
+priv const LENGTHS: [str; 9] = ["1 minute", "3 minutes", "5 minutes", "10 minutes", "15 minutes", "20 minutes", "30 minutes", "45 minutes", "1 hour"]
+priv const ANOTHER: str = "Another length"
 
 priv const FROM_PHOTOS: str = "From photos or a PDF"
 priv const BY_HAND: str = "Type it in"
@@ -123,12 +141,45 @@ pub fn Model.cook_at(m: Model) -> u64 {
 /// Puts the dish on screen first among what's being cooked, at `at`.
 priv fn Model.cook_to(mut m: Model, at: u64) {
     let id = m.feasts.place.recipe.clone()
-    let all: Vec<Cooking> = [Cooking { recipe: id.clone(), at }]
-    for c in m.feasts.cooking { if c.recipe != id { all.push(Cooking { recipe: c.recipe.clone(), at: c.at }) } }
+    let all: Vec<Cooking> = [Cooking { recipe: id.clone(), at, timed: m.timed_steps() }]
+    for c in m.feasts.cooking { if c.recipe != id { all.push(c.clone()) } }
     m.feasts.cooking = all
     m.keep_cooking()
     m.lay_out_feasts()
     m.page.scroll_to_top()
+}
+
+/// The steps of the dish on screen whose timers are dealt with.
+priv fn Model.timed_steps(m: Model) -> Vec<str> {
+    for c in m.feasts.cooking { if c.recipe == m.feasts.place.recipe { return c.timed.clone() } }
+    []
+}
+
+priv fn Model.note_timed(mut m: Model, step: str) {
+    for i in 0..m.feasts.cooking.len() {
+        if m.feasts.cooking[i].recipe == m.feasts.place.recipe && !m.feasts.cooking[i].timed.contains(step) { m.feasts.cooking[i].timed.push(step.clone()) }
+    }
+    m.keep_cooking()
+}
+
+pub fn timer_key(r: feasts.Recipe, step: str, i: u64) -> str { "${r.id}/$step/$i" }
+
+/// Starts the timer for wait `i` of step `n`, counted from 1.
+priv fn Model.time_step(mut m: Model, r: feasts.Recipe, n: u64, i: u64) {
+    if n == 0 || n > r.steps.len() { return }
+    let step = r.steps[n - 1]
+    let waits = cookbook.waits_in(step.text)
+    if i >= waits.len() { return }
+    m.page.start_timer(timer_key(r, step.id, i), "Step $n: ${waits[i].about}", waits[i].seconds)
+    m.note_timed(step.id)
+}
+
+/// Leaving step `n`: offers its timers, if it has any and they weren't dealt with. An older offer waits until there's a newer one.
+priv fn Model.leave_step(mut m: Model, r: feasts.Recipe, n: u64) {
+    if n == 0 || n > r.steps.len() { return }
+    let step = r.steps[n - 1]
+    if cookbook.waits_in(step.text).is_empty() || m.timed_steps().contains(step.id) { return }
+    m.feasts.offer = .Some(Offer { recipe: r.id.clone(), step: n })
 }
 
 /// What the page says, for Family Feasts.
@@ -170,6 +221,7 @@ pub fn feasts_heard(mut m: Model, e: kit.Event) -> bool {
             for piece in list.split(text) { if list.Need.read(piece) is .Some(need) { m.feasts.picks.push(feasts.Pick { need, on: true }); m.feasts.decided = true } }
         },
         .Changed => m.page.look_again("/api/recipes"),
+        .Timed => {},
         .NewsOver => return true,
         _ => return false,
     }
@@ -234,6 +286,12 @@ priv fn Model.show_recipe_form(mut m: Model, about: str) {
     })
 }
 
+priv fn Model.ask_length(mut m: Model, about: str) {
+    m.page.show_form(kit.a_form("length", "Set a timer", about, "Start", [
+        kit.Field { label: "Minutes", hint: "25, or 1 hour 10 minutes" }, kit.Field { label: "What it's for, if you like", hint: "Rice" },
+    ]))
+}
+
 /// Saves what was typed in the form, or shows it again and says what's wrong.
 priv fn Model.recipe_filled(mut m: Model, f: kit.Filled) {
     let at = m.feasts.tweaking
@@ -241,6 +299,18 @@ priv fn Model.recipe_filled(mut m: Model, f: kit.Filled) {
         m.feasts.picks[at].need = need
         m.feasts.picks[at].on = true
         m.feasts.decided = true
+    }
+    if f.id == "timer" {
+        let picked = f.values.get(0) ?? ""
+        if picked == ANOTHER { m.ask_length(""); return }
+        if cookbook.typed_wait(picked) is .Some(seconds) { let key = m.page.new_id(); m.page.start_timer(key, "${cookbook.wait_text(seconds)} timer", seconds) }
+        return
+    }
+    if f.id == "length" && f.values.len() == 2 {
+        let .Some(seconds) = cookbook.typed_wait(f.values[0]) else { m.ask_length("Type a length such as 25, or 1 hour 10 minutes."); return }
+        let key = m.page.new_id()
+        m.page.start_timer(key, if f.values[1].trim().is_empty() { "${cookbook.wait_text(seconds)} timer" } else { txt.squished(f.values[1]) }, seconds)
+        return
     }
     if f.id == "how" {
         let how = (f.values.get(0) ?? "").clone()
@@ -352,9 +422,21 @@ pub fn update_feasts(mut m: Model, msg: FeastMsg) {
             let at = m.cook_at()
             m.cook_to(at)
         },
-        .Back => { let at = m.cook_at(); if at > 0 { m.cook_to(at - 1) } },
-        .Next => { let at = m.cook_at(); if at < r.steps.len() { m.cook_to(at + 1) } },
+        .Back => { m.feasts.offer = .None; let at = m.cook_at(); if at > 0 { m.cook_to(at - 1) } },
+        .Next => { let at = m.cook_at(); if at < r.steps.len() { m.leave_step(r, at); m.cook_to(at + 1) } },
+        .Time(i) => { let at = m.cook_at(); m.time_step(r, at, i) },
+        .TimeOffered(i) => { if m.feasts.offer.clone() is .Some(o) { m.time_step(r, o.step, i) }; m.feasts.offer = .None },
+        .NotTimed => {
+            if m.feasts.offer.clone() is .Some(o) && o.step <= r.steps.len() { m.note_timed(r.steps[o.step - 1].id) }
+            m.feasts.offer = .None
+        },
+        .AnyTimer => {
+            let choices = [l.clone() for l in LENGTHS]
+            choices.push(ANOTHER.clone())
+            m.page.show_form(kit.Form { id: "timer", title: "Set a timer", ok: "", fields: [kit.Field { label: "How long", kind: "picker", choices }] })
+        },
         .Done => {
+            m.leave_step(r, m.cook_at())
             m.feasts.cooking = m.feasts.cooking.filter(|c: Cooking| -> bool { c.recipe != here })
             m.keep_cooking()
             m.feast_go(true, FeastPlace { screen: "recipe", recipe: here })

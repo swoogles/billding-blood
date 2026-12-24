@@ -855,18 +855,18 @@ export async function start(opts = {}) {
       startupLoss ??= err
       return
     }
-    failRuntime(err, true)
+    drawPlainly(err) // billding: it stays open
   }
   const [wasmRes, renRes] = await Promise.allSettled([
     load('surface.wasm').then(r => r.arrayBuffer()),
-    renderer(back, onDeviceLost, overlayBack),
+    renderer(back, onDeviceLost, overlayBack, opts.plain), // billding
   ])
   let destroyRenderer = renRes.status === 'fulfilled' ? renRes.value[2] : () => {}
   if (wasmRes.status === 'rejected') { destroyRenderer(); removeCreatedOverlays(); throw wasmRes.reason }
   if (renRes.status === 'rejected') { removeCreatedOverlays(); throw renRes.reason }
   if (startupLoss) { destroyRenderer(); removeCreatedOverlays(); throw startupLoss }
   const bytes = wasmRes.value
-  const [kind, draw] = renRes.value
+  let [kind, draw] = renRes.value
   let width = 0, height = fixedHeight || posFinite(surface.clientHeight) || 134
   let scale = 1, serial = 0, sendSeq = 0, raf = 0, timer = 0, pointer = null, pointerCaptured = false
   let detachWindowPointer = null, observer = null, sync = null, tornDown = false
@@ -919,6 +919,17 @@ export async function start(opts = {}) {
     lastInterleaved = !!draw(frame, width, height, scale, { baseInk: ink, overlayInk, showShapes, showLabels })
   }
 
+  // billding: a tablet can take the graphics chip away at any time. The app hasn't noticed, so only what draws it changes.
+  async function drawPlainly(err) {
+    if (tornDown || kind !== 'WebGPU') return
+    opts.onTrouble?.('graphics-lost', err)
+    destroyRenderer()
+    try {
+      ;[kind, draw, destroyRenderer] = await renderer(el('back'), () => {}, el('overlay'), true)
+    } catch (again) { failRuntime(again, true); return }
+    send()
+  }
+
   function releasePointer() {
     if (detachWindowPointer) {
       const detach = detachWindowPointer
@@ -960,6 +971,7 @@ export async function start(opts = {}) {
     lastInterleaved = false
     if (forceTeardown || ui?.dead) teardown()
     else clearSchedule()
+    if (opts.onFail?.(err)) return // billding
     fail(err)
   }
 
@@ -1228,6 +1240,8 @@ export async function start(opts = {}) {
     observer = new ResizeObserver(resize)
     observer.observe(surface)
     listen(window, 'resize', resize)
+    // billding: words are lost with the chip too, and come back empty.
+    for (const c of [labelsEl, overlayLabels]) listen(c, 'contextrestored', () => send())
     listen(window, 'pagehide', e => {
       if (e.persisted) return
       teardown()

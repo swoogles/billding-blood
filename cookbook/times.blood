@@ -1,0 +1,141 @@
+/// How long things take, as a recipe's steps say it: "simmer for 8 to 10 minutes".
+namespace cookbook
+
+/// A time to wait, and the sentence that says so.
+@derive(Eq, Show)
+pub struct Wait {
+    pub seconds: u64,
+    pub about: str,
+}
+
+priv const MINUTE: f64 = 60.0
+priv const HOUR: f64 = 3600.0
+
+/// Every wait in `text` that a timer is good for: from a minute to a day. Of "8 to 10 minutes" it's the 8, when to look.
+pub fn waits_in(text: str) -> Vec<Wait> {
+    let out: Vec<Wait> = []
+    for sentence in sentences(text) {
+        let ws = time_words(sentence)
+        let i: u64 = 0
+        while i < ws.len() {
+            let .Some((seconds, next)) = span_at(ws, i) else { i += 1; continue }
+            // "Stir every 5 minutes" and "30 minutes before serving" aren't waits.
+            let often = i > 0 && (ws[i - 1] == "every" || ws[i - 1] == "each")
+            let ahead = next < ws.len() && (ws[next] == "before" || ws[next] == "ahead")
+            if !often && !ahead && seconds >= MINUTE && seconds <= 24.0 * HOUR { out.push(Wait { seconds: rounded(seconds).to_u64(), about: sentence.clone() }) }
+            i = next
+        }
+    }
+    out
+}
+
+/// What someone types for a timer: "25" is minutes, and "1 hour 10 minutes" is what it says.
+pub fn typed_wait(text: str) -> Option<u64> {
+    let found: Vec<Wait> = if parse_amount(text) is .Some(_) { waits_in("$text minutes") } else { waits_in(text) }
+    if found.is_empty() { .None } else { .Some(found[0].seconds) }
+}
+
+/// "1 hr 15 min"
+pub fn wait_text(seconds: u64) -> str {
+    let parts: Vec<str> = []
+    if seconds >= 3600 { parts.push("${seconds / 3600} hr") }
+    if seconds / 60 % 60 > 0 { parts.push("${seconds / 60 % 60} min") }
+    if seconds % 60 > 0 { parts.push("${seconds % 60} sec") }
+    std.text.join(parts, " ")
+}
+
+priv fn sentences(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.lines() {
+        for part in line.replace("! ", ". ").split(". ") {
+            let s = part.trim()
+            if s.ends_with(".") { s = s[0..s.len() - 1].clone() }
+            if !s.is_empty() { out.push(s) }
+        }
+    }
+    out
+}
+
+/// Its words in small letters, with dashes and numbers standing alone: "(8–10min)" is 8, -, 10, min.
+priv fn time_words(sentence: str) -> Vec<str> {
+    let apart: str = ""
+    let digit = false
+    for c in std.text.lower(sentence).chars() {
+        let dash = c == 45 || c == 0x2013 || c == 0x2014
+        if dash { apart.push(" - ") }
+        else if c == 40 || c == 41 || c == 44 || c == 59 || c == 58 { apart.push(" ") }
+        else {
+            if digit && c >= 97 && c <= 122 { apart.push(" ") }
+            std.text.push_scalar(mut apart, c)
+        }
+        digit = c >= 48 && c <= 57
+    }
+    txt.words_of(apart)
+}
+
+priv fn spelled(w: str) -> Option<f64> {
+    let words: Vec<(str, f64)> = [
+        ("a", 1.0), ("an", 1.0), ("one", 1.0), ("two", 2.0), ("three", 3.0), ("four", 4.0), ("five", 5.0), ("six", 6.0), ("seven", 7.0), ("eight", 8.0),
+        ("nine", 9.0), ("ten", 10.0), ("twelve", 12.0), ("fifteen", 15.0), ("twenty", 20.0), ("thirty", 30.0), ("forty", 40.0), ("fifty", 50.0),
+    ]
+    for (word, n) in words { if word == w { return .Some(n) } }
+    .None
+}
+
+priv fn word_at(ws: Vec<str>, i: u64) -> str { if i < ws.len() { ws[i].clone() } else { "" } }
+
+priv fn is_half(ws: Vec<str>, i: u64) -> bool { word_at(ws, i) == "and" && word_at(ws, i + 1) == "a" && word_at(ws, i + 2) == "half" }
+
+/// A number at `i`, and where it ends: "10", "1 1/2", "ten", "half an", "one and a half".
+priv fn number_at(ws: Vec<str>, i: u64) -> Option<(f64, u64)> {
+    let w = word_at(ws, i)
+    if w == "half" {
+        let after = word_at(ws, i + 1)
+        return .Some((0.5, if after == "a" || after == "an" || after == "-" { i + 2 } else { i + 1 }))
+    }
+    let n: f64 = 0.0
+    let next = i + 1
+    if spelled(w) is .Some(s) { n = s }
+    else if is_amount_word(w) && parse_amount(w) is .Some(a) {
+        n = a
+        if next < ws.len() && is_amount_word(ws[next]) && parse_amount("$w ${ws[next]}") is .Some(both) { n = both; next += 1 }
+    } else { return .None }
+    if is_half(ws, next) { n += 0.5; next += 3 }
+    .Some((n, next))
+}
+
+/// How many seconds one of these is.
+priv fn unit_of(word: str) -> Option<f64> {
+    let w = if word.ends_with(".") { word[0..word.len() - 1].clone() } else { word.clone() }
+    if " minute minutes min mins m ".contains(" $w ") { .Some(MINUTE) }
+    else if " hour hours hr hrs h ".contains(" $w ") { .Some(HOUR) }
+    else if " second seconds sec secs ".contains(" $w ") { .Some(1.0) }
+    else { .None }
+}
+
+/// A number and its unit at `i`, in seconds, with the unit and where it ends.
+priv fn one_span(ws: Vec<str>, i: u64) -> Option<(f64, f64, u64)> {
+    let .Some((n, next)) = number_at(ws, i) else { return .None }
+    let between = word_at(ws, next)
+    if (between == "-" || between == "to" || between == "or") && number_at(ws, next + 1) is .Some((most, after)) {
+        // "forty-five" is one number.
+        if most < n { n += most }
+        next = after
+    }
+    let skip = word_at(ws, next)
+    if skip == "-" || skip == "more" || skip == "additional" || skip == "full" { next += 1 }
+    let word = word_at(ws, next)
+    if word.is_empty() { return .None }
+    let .Some(unit) = unit_of(word) else { return .None }
+    next += 1
+    if is_half(ws, next) { n += 0.5; next += 3 }
+    .Some((n * unit, unit, next))
+}
+
+/// The same, with a smaller one after it: "1 hour and 15 minutes".
+priv fn span_at(ws: Vec<str>, i: u64) -> Option<(f64, u64)> {
+    let .Some((seconds, unit, next)) = one_span(ws, i) else { return .None }
+    let from = if word_at(ws, next) == "and" { next + 1 } else { next }
+    if one_span(ws, from) is .Some((more, smaller, after)) && smaller < unit { return .Some((seconds + more, after)) }
+    .Some((seconds, next))
+}

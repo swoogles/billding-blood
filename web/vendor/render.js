@@ -506,8 +506,8 @@ function buildQuadBuckets(data, count, clipCount, field, pointerFocus, part) {
   return { order, baseFirst, ovFirst }
 }
 
-export async function renderer(back, fail, overlay = null) {
-  if (typeof navigator !== 'undefined' && navigator.gpu) {
+export async function renderer(back, fail, overlay = null, plain = false) { // billding: `plain` draws without the graphics chip
+  if (!plain && typeof navigator !== 'undefined' && navigator.gpu) {
     let device = null
     let destroyed = false
     try {

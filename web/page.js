@@ -1,6 +1,6 @@
 // What every app's page does for the Blood module: draws it, carries out what it asks (kit/page.blood
 // lists the requests), and tells it what happened. An app adds only what no other app needs.
-import { start, fail } from './host.js'
+import { start } from './host.js'
 import { EV } from './abi.js'
 import { awake } from './awake.js'
 import { appBar } from './bar.js'
@@ -19,12 +19,14 @@ import { enclosed, holding, sendPhotos, sendToRead, showPhotos, taken } from './
 import { sendSound, sounds } from './sound.js'
 import { snapshot } from './files.js'
 import { tapes } from './tape.js'
+import { timers } from './timers.js'
 import { scrolling } from './touch.js'
+import { broken, lost, plain, unopened } from './trouble.js'
 
 // Numbered as in kit/page.blood.
-const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16, now: 17, sound: 20, tape: 21, count: 22, frame: 23, dialed: 24 }
+const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16, now: 17, sound: 20, tape: 21, count: 22, frame: 23, dialed: 24, timed: 25 }
 
-let app, send, own, saved, changes, bridge
+let app, send, own, saved, changes, bridge, clocks
 
 export function tell(kind, text) {
   if (!app) return
@@ -224,6 +226,7 @@ async function leave(path) {
     const n = changes.count()
     if (n && !confirm(`${n} ${n === 1 ? "change hasn't" : "changes haven't"} been saved yet. Sign out and lose ${n === 1 ? 'it' : 'them'}?`)) return
     changes.clear()
+    clocks.clear()
     saved.clear()
     tape.drop()
     sound.stop()
@@ -425,6 +428,7 @@ const ops = {
       tell(EVENT.count, String(left))
     }, 1000)
   },
+  timer: r => clocks.add(r.key, r.body, Number(r.method)),
   film: r => r.body ? film.show(JSON.parse(r.body)) : film.close(),
   awake: r => awake(r.method === 'on'),
   look: r => showPhotos(JSON.parse(r.body)),
@@ -481,7 +485,8 @@ export function begin(settings) {
     signedOut: () => tellJson(EVENT.answer, { key: 'signed out', status: 401, body: '' }),
     changed: showStatus,
   })
-  installed(() => form.isOpen() || holding() || fetching > 0 || (!!box.value && bar.className !== 'search') || changes.count() > 0 || sound.busy() || film.busy() || tape.busy() || !!own.busy?.())
+  clocks = timers(document.getElementById('timers'), { saved, changed: now => tellJson(EVENT.timed, now) })
+  installed(() => form.isOpen() || holding() || fetching > 0 || (!!box.value && bar.className !== 'search') || changes.count() > 0 || sound.busy() || film.busy() || tape.busy() || clocks.busy() || !!own.busy?.())
   const name = document.getElementById('current-app').textContent
   if (own.theme) document.documentElement.dataset.theme = own.theme
   let layout
@@ -495,8 +500,12 @@ export function begin(settings) {
   const left = sessionStorage.getItem(LEFT)
   if (left && !location.search && bridge.fromAnotherApp()) history.replaceState(null, '', left)
   keepPlace()
+  const stopped = err => { broken(err, () => tape.busy() || holding()); return true }
   start({
     captureScroll: true,
+    plain: plain(),
+    onTrouble: lost,
+    onFail: stopped,
     onOpen(surface) {
       ({ app, send } = surface)
       // A start for ids made on this page, that no other page has.
@@ -508,8 +517,9 @@ export function begin(settings) {
       sayNow()
       app.event(EVENT.place, placeInAddress())
       showStatus()
+      clocks.begin()
       changes.start()
     },
     onFrame() { app?.requests().forEach(r => queueMicrotask(() => carry(r))) },
-  }).catch(err => { fail(err); lookForRelease() })
+  }).catch(err => { if (/^Graphics/.test(err.message)) stopped(err); else unopened(err); lookForRelease() })
 }

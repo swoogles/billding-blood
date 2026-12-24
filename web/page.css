@@ -65,7 +65,8 @@ body { display: flex; flex-direction: column; box-sizing:border-box; padding-top
 .ride-wheel > div { position:relative; height:100%; box-sizing:border-box; padding:44px 0; overflow-y:auto; scroll-snap-type:y mandatory; overscroll-behavior:contain; scrollbar-width:none; font:650 18px/44px system-ui; font-variant-numeric:tabular-nums; text-align:center; cursor:pointer; user-select:none; mask-image:linear-gradient(transparent,#000 34%,#000 66%,transparent) }
 .ride-wheel > div > div { scroll-snap-align:center; height:44px }
 .ride-wheel:focus-within { outline:3px solid var(--purple) }
-#error { position: fixed; inset: auto 16px 16px; margin: 0; padding: 12px; background: var(--card); color: var(--red); border: 1px solid; border-radius: 10px }
+#error { position: fixed; inset: auto 16px 16px; margin: 0; padding: 12px; background: var(--card); color: var(--red); border: 1px solid; border-radius: 10px; z-index: 9 }
+#error button { min-height: 44px; margin-left: 8px; padding: 0 18px; font: 500 15px system-ui; border: 1px solid; border-radius: 10px; background: none; color: inherit }
 
 #add button, dialog button { min-height: 44px; padding: 0 18px; font: 500 15px system-ui; border: 1px solid var(--edge); border-radius: 10px; background: var(--card); color: inherit }
 dialog button.primary, #add button { background: var(--purple); border-color: var(--purple); color: #fff }
@@ -101,6 +102,21 @@ dialog h2 { margin: 0 0 6px; font-size: 20px }
 #add { display:flex; gap:6px; min-width:0; flex:1; padding:6px 0 }
 #add button { padding-inline:12px }
 #add input { flex: 1; min-width: 0 }
+
+/* Timers, above the bottom bar: side by side where there's room. */
+#timers { max-height:40dvh; overflow-y:auto; padding:6px 8px; background:var(--tint); border-bottom:1px solid var(--edge) }
+#timers ul { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr)); gap:6px; margin:0; padding:0; list-style:none }
+#timers li { display:flex; align-items:center; gap:8px; min-width:0; padding:4px 4px 4px 12px; border-radius:12px; background:var(--card); color:var(--ink) }
+#timers span { flex:1; min-width:0; font-size:14px; line-height:1.25; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere }
+#timers time { font-size:24px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap }
+#timers button { flex:none; min-width:60px; min-height:44px; padding:0 10px; font:600 15px system-ui; border:1px solid var(--edge); border-radius:10px; background:var(--card); color:inherit; cursor:pointer }
+#timers .up { background:var(--red); color:var(--card) }
+#timers .up time { font-size:18px }
+#timers .up button { color:var(--ink) }
+#timers p { margin:6px 4px 0; font-size:13px; color:var(--soft) }
+#timers button:focus-visible { outline:3px solid var(--purple); outline-offset:1px }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion=Minimal]) #timers .up { animation:ringing 1.5s ease-in-out infinite } }
+@keyframes ringing { 50% { opacity:.72 } }
 
 /* A strip above the canvas: offline, reconnecting, changes waiting. */
 #away { padding: 6px 16px; text-align: center; font-size: 14px; background: #fff3cf; color: #5c4300; border-bottom: 1px solid #e6cf8a }

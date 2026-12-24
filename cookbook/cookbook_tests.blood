@@ -17,3 +17,24 @@ test "on a list it's only the name" {
     let i = Ingredient { id: "a", name: "onions, <red>", prep: .Some("diced") }
     assert i.to_buy() == "onions red"
 }
+
+test "a step says how long, however it's written" {
+    let cases: Vec<(str, Vec<u64>)> = [
+        ("Simmer for 10 minutes.", [600]), ("Bake 8-10 min, until golden", [480]), ("Bake 8–10min", [480]), ("Rest (about 8 to 10 minutes)", [480]),
+        ("Roast for 1 1/2 hours", [5400]), ("Roast for 1½ hours", [5400]), ("Braise 1 hour and 15 minutes", [4500]), ("Braise 1 hr 15 min", [4500]),
+        ("Chill half an hour", [1800]), ("Chill for an hour and a half", [5400]), ("Rest one and a half hours", [5400]), ("Give it a 30-minute rest", [1800]),
+        ("Cook forty-five minutes", [2700]), ("Cook 5 more minutes", [300]), ("Sear 90 seconds a side", [90]), ("Cook 3 minutes. Flip, and cook 2 minutes more.", [180, 120]),
+        ("Blend 30 seconds", []), ("Stir every 5 minutes", []), ("Take it out 30 minutes before serving", []), ("Heat to 350F, then add 2 eggs", []),
+        ("Add 1 can of beans", []), ("Cure for 3 days", []), ("", []),
+    ]
+    let wrong: Vec<str> = []
+    for (text, seconds) in cases { if [w.seconds for w in waits_in(text)] != seconds { wrong.push(text.clone()) } }
+    assert wrong == []
+    assert waits_in("Chop it. Simmer the sauce for 10 minutes. Serve.") == [Wait { seconds: 600, about: "Simmer the sauce for 10 minutes" }]
+}
+
+test "a typed length is minutes unless it says" {
+    assert typed_wait("25") == .Some(1500) && typed_wait("1 hour 10 minutes") == .Some(4200) && typed_wait("90 seconds") == .Some(90)
+    assert typed_wait("") is .None && typed_wait("soon") is .None
+    assert wait_text(600) == "10 min" && wait_text(4500) == "1 hr 15 min" && wait_text(3600) == "1 hr" && wait_text(90) == "1 min 30 sec"
+}

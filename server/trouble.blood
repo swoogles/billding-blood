@@ -1,0 +1,13 @@
+/// What went wrong in someone's browser, which only they would see otherwise.
+namespace billding
+
+@derive(std.Json)
+priv struct Trouble { stage: str, detail: str, size: str = "" }
+
+/// Puts it in the log with which app, screen and browser, and not who. Anyone can send one, so it's kept short.
+priv fn note_trouble(req: http.Request, app: str) -> http.Response needs { std.sys.Stdio } {
+    let trouble = sent<Trouble>(req) catch { Refusal { status, why } => return Refusal { status, why }.response() }
+    let browser = cut_to(req.header("User-Agent") ?? "", 200)
+    log("error", "browser:${cut_to(trouble.stage, 40)}", "$app, ${cut_to(trouble.size, 40)}, $browser", cut_to(trouble.detail, 600))
+    http.Response.status(204)
+}

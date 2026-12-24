@@ -1,6 +1,6 @@
 // What every app's browser test shares: a server on the local database, people signed in, and reading
 // the canvas through its buttons. Needs Playwright, at PLAYWRIGHT if it isn't installed here;
-// BROWSER=webkit runs it as Safari would, and SHOTS=<folder> keeps screenshots.
+// BROWSER=webkit runs it as Safari would, CHROME=1 in the Chrome installed here, which has the graphics chip, and SHOTS=<folder> keeps screenshots.
 const pw = require(process.env.PLAYWRIGHT ?? 'playwright'), path = require('path')
 const net = require('net'), http = require('http'), crypto = require('crypto')
 const { spawn, execFileSync } = require('child_process')
@@ -160,7 +160,7 @@ async function run(test, most = SUITE) {
   soon()
   try {
     await up()
-    const b = await pw[process.env.BROWSER ?? 'chromium'].launch({ timeout: LONG, ...(process.env.BROWSER ? {} : { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] }) })
+    const b = await pw[process.env.BROWSER ?? 'chromium'].launch({ timeout: LONG, ...(process.env.CHROME && !process.env.BROWSER ? { channel: 'chrome' } : {}), ...(process.env.BROWSER ? {} : { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] }) })
     await test(async (host, email, at = '/') => {
       const site = `http://${host}.localhost:${PORT}`
       const ctx = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2 })

@@ -225,6 +225,19 @@ pub fn Model.lay_out_feasts(mut m: Model) {
     m.show_rows(move rows)
 }
 
+/// A button for each timer step `n` calls for that isn't running, two at most.
+priv fn wait_buttons(m: Model, r: feasts.Recipe, n: u64, msg: |u64| -> FeastMsg) -> Vec<kit.Button<Msg>> {
+    let out: Vec<kit.Button<Msg>> = []
+    if n == 0 || n > r.steps.len() { return out }
+    let step = r.steps[n - 1]
+    let waits = cookbook.waits_in(step.text)
+    for i in 0..std.num.min(waits.len(), 2) {
+        if m.page.has_timer(timer_key(r, step.id, i)) { continue }
+        out.push(feast_button("timer-$i", "Start ${cookbook.wait_text(waits[i].seconds)}", msg(i), .Primary))
+    }
+    out
+}
+
 /// Screen-wide actions stay within reach as the recipe scrolls.
 priv fn recipe_actions(m: Model) -> Vec<kit.Button<Msg>> {
     let out: Vec<kit.Button<Msg>> = []
@@ -268,6 +281,13 @@ priv fn feasts_band(m: Model, empty: bool) -> Option<kit.Band<Msg>> {
     if empty && m.feast_screen() == "buy" {
         return .Some(kit.Band { text: "Select an ingredient or add an item below.", buttons: [] })
     }
+    let screen = m.feast_screen()
+    if (screen == "cook" || screen == "recipe") && m.feasts.offer is .Some(o) && m.recipe() is .Some(r) && r.id == o.recipe && o.step <= r.steps.len() {
+        let buttons = wait_buttons(m, r, o.step, |i: u64| -> FeastMsg { .TimeOffered(i) })
+        if buttons.is_empty() { return .None }
+        buttons.push(feast_button("not-timed", "No", .NotTimed, .Plain))
+        return .Some(kit.Band { text: "Step ${o.step} has a timer.", buttons })
+    }
     .None
 }
 
@@ -280,5 +300,7 @@ pub fn Model.feasts_bottom_bar(m: Model) -> kit.BottomBar<Msg> {
     let count = if at == 0 { "Ingredients" } else { "$at of ${r.steps.len()}" }
     let before: Vec<kit.Button<Msg>> = [feast_button("previous", "Back", if at == 0 { .Leave } else { .Back }, .Plain)]
     let after: Vec<kit.Button<Msg>> = [if at >= r.steps.len() { feast_button("done", "Done", .Done, .Primary) } else { feast_button("next", "Next", .Next, .Primary) }]
-    kit.BottomBar { status, steps: .Some(kit.StepBar { before, count, after, button_width: 110.0 }) }
+    let actions = wait_buttons(m, r, at, |i: u64| -> FeastMsg { .Time(i) })
+    actions.push(feast_button("timer", if actions.is_empty() { "Set a timer" } else { "Other timer" }, .AnyTimer, .Plain))
+    kit.BottomBar { status, actions, steps: .Some(kit.StepBar { before, count, after, button_width: 110.0 }) }
 }

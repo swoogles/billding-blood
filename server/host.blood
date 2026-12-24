@@ -36,6 +36,7 @@ const INSTALL_PAGE: u32 = 36
 const DISPLAY: u32 = 37
 const DISPLAY_SAVE: u32 = 38
 const DISCUSS_LIVE: u32 = 40
+const TROUBLE: u32 = 41
 
 @derive(Eq, Show)
 pub enum Site { Auth, App(str), Home, Bare, Short(str), Unknown }
@@ -102,6 +103,7 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
         work(mut b, .Get, "/install", INSTALL_PAGE)?
         work(mut b, .Post, "/ask", ASK_SEND)?
         work(mut b, .Post, "/api/alerts", ALERTS)?
+        work(mut b, .Post, "/api/trouble", TROUBLE)?
         work(mut b, .Get, "/auth/admin", TO_ADMIN)?
         app_routes(mut b)?
         work(mut b, .Get, "/api/lists/{id}/live", LIST_LIVE)?
@@ -196,6 +198,7 @@ priv fn common(config: Config, assets: Assets, req: http.Request, route: u32, na
         let menu = menu_for(config, name, signed_in(config, req, name)) catch { DbFailed {} => return .Some(db_down()) }
         .Some(http.Response.json(200, menu))
     }
+    else if route == TROUBLE { .Some(note_trouble(req, name)) }
     else if route == ALERTS { .Some(set_alerts(config, req, name) catch { DbFailed {} => db_down() }) }
     // A notification opens the app that asked for it, at this.
     else if route == TO_ADMIN { .Some(see("${site_url(config, "auth")}/admin")) }
