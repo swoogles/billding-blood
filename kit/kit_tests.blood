@@ -141,8 +141,8 @@ test "a link says which part of a video, if it makes sense" {
 test "code is as large as fits, and a tablet on its side has room for two columns" {
     let p = page_of(400.0)
     p.widths.mono = 640
-    assert p.code("let a = 1", 368.0, 400.0) is .Code { size, .. } && size == 20.0
-    let long = p.code("let a = one_thing_after_another(until, it, is, far, too, long)", 368.0, 400.0)
+    assert p.code("let a = 1", 368.0, 400.0, 12.0, 20.0) is .Code { size, .. } && size == 20.0
+    let long = p.code("let a = one_thing_after_another(until, it, is, far, too, long)", 368.0, 400.0, 12.0, 20.0)
     assert long is .Code { size: least, lines, .. } && least == 12.0 && lines.len() == 2
     assert parts_height([.Space(10.0), long]) == 10.0 + 2.0 * 18.0 + 28.0
     assert largest(10.0, 30.0, 40.0, |size: f32| -> f32 { size * 2.0 }) == 20.0

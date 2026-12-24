@@ -26,7 +26,7 @@ run(async person => {
   await until('one from the list', has(p, all[1].title))
 
   // Every one, on each kind of screen, to look at.
-  for (const [name, width, height] of [['phone', 390, 760], ['tablet', 1180, 760]]) {
+  for (const [name, width, height] of [['phone', 390, 760], ['tablet', 1180, 760], ['laptop', 1728, 960]]) {
     await p.setViewportSize({ width, height })
     for (const h of all) {
       await p.goto(`${p.site}/?show=${h.id}`)

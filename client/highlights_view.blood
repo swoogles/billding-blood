@@ -6,33 +6,64 @@ priv fn high_button(key: str, label: str, msg: HighMsg, kind: kit.Kind) -> kit.B
 /// "Traffic · Dec 23, 2026"
 priv fn from_when(h: highlights.Highlight) -> str { txt.dotted([h.app.clone(), if (try std.time.parse_date(h.date)).ok() is .Some(d) { txt.day(d) } else { "" }]) }
 
-/// One of them, filling the screen: on a tablet on its side, the words are beside the code.
+/// What one is about, `room` wide, `big` times the size it is on a phone.
+priv fn high_words(p: kit.Page, h: highlights.Highlight, room: f32, big: f32) -> Vec<kit.Part> {
+    [
+        p.sized(from_when(h), 15.0 * big, room, false, true),
+        p.sized(h.title, 27.0 * big, room, true),
+        .Space(4.0),
+        p.sized(h.about, 17.0 * big, room),
+    ]
+}
+
+/// The largest the words may be, `room` wide and no taller than `high`.
+priv fn high_words_in(p: kit.Page, h: highlights.Highlight, room: f32, high: f32) -> Vec<kit.Part> {
+    // In tenths of a size.
+    let tenths = kit.largest(12.0, 24.0, high) { t => kit.parts_height(high_words(p, h, room, t / 10.0)) }
+    high_words(p, h, room, tenths / 10.0)
+}
+
+priv const LARGEST_CODE: f32 = 40.0
+
+/// One on a laptop, or a tablet on its side: the words beside the code, or above it when it has long lines, whichever lets the code be larger.
+priv fn wide_rows(p: kit.Page, h: highlights.Highlight, high: f32) -> Vec<kit.Row<Msg>> {
+    let whole = p.column()
+    let room = whole - kit.BETWEEN
+    let tall = high - 32.0
+    let left = std.f32.floor(room * 0.32)
+    let code = p.code(h.code, room - left, tall - 30.0, 12.0, LARGEST_CODE)
+    let across = p.code(h.code, whole, tall * 0.55, 16.0, LARGEST_CODE)
+    if across.size() > code.size() * 1.1 { return stacked(high_words_in(p, h, whole, tall - across.height() - 60.0), across, p.sized(h.file, 16.0, whole, false, true), high) }
+    // Short lines leave more for the words.
+    for share in [0.38f32, 0.44, 0.5] {
+        let wider = std.f32.floor(room * share)
+        let same = p.code(h.code, room - wider, tall - 30.0, 12.0, LARGEST_CODE)
+        if same.size() >= code.size() { left = wider; code = same }
+    }
+    let words = high_words_in(p, h, left, tall)
+    let right: Vec<kit.Part> = [code, .Space(8.0), p.sized(h.file, 16.0, room - left, false, true)]
+    [.Columns { left_wide: left, right_wide: room - left, high: std.num.max(high, std.num.max(kit.parts_height(words), kit.parts_height(right))), left: words, right, lined: false }]
+}
+
+/// The words, the code under them, and which file it's in. They're in the middle when there's room to spare, or a little above it.
+priv fn stacked(words: Vec<kit.Part>, code: kit.Part, file: kit.Part, high: f32) -> Vec<kit.Row<Msg>> {
+    let parts = words.clone()
+    let under: Vec<kit.Part> = [.Space(10.0), code.clone(), .Space(8.0), file.clone()]
+    for part in under { parts.push(part.clone()) }
+    let out: Vec<kit.Row<Msg>> = [.Read(.Space(std.num.max(14.0, (high - kit.parts_height(parts)) * 0.4)))]
+    for part in parts { out.push(.Read(part.clone())) }
+    out
+}
+
+/// One of them, filling the screen.
 priv fn one_rows(m: Model, h: highlights.Highlight) -> Vec<kit.Row<Msg>> {
     let p = m.page
     let high = p.height - m.footer_height()
-    let wide = p.is_wide()
+    if p.is_wide() { return wide_rows(p, h, high) }
     let room = p.column()
     // Bigger where there's more to fill.
-    let big: f32 = if wide { 1.5 } else if p.width >= 700.0 { 1.25 } else { 1.0 }
-    let words_wide: f32 = if wide { std.f32.floor((room - kit.BETWEEN) * 0.38) } else { room }
-    let words: Vec<kit.Part> = [
-        p.sized(from_when(h), 15.0 * big, words_wide, false, true),
-        p.sized(h.title, 27.0 * big, words_wide, true),
-        .Space(4.0),
-        p.sized(h.about, 17.0 * big, words_wide),
-    ]
-    if wide {
-        let code_wide = room - kit.BETWEEN - words_wide
-        let code: Vec<kit.Part> = [p.code(h.code, code_wide, high - 32.0), .Space(8.0), p.sized(h.file, 14.0, code_wide, false, true)]
-        return [.Columns { left_wide: words_wide, right_wide: code_wide, high: std.num.max(high, std.num.max(kit.parts_height(words), kit.parts_height(code))), left: words, right: code, lined: false }]
-    }
-    let code: Vec<kit.Part> = [.Space(10.0), p.code(h.code, room, high - kit.parts_height(words) - 60.0), .Space(8.0), p.sized(h.file, 14.0, room, false, true)]
-    let tall = kit.parts_height(words) + kit.parts_height(code)
-    // In the middle when there's room to spare, a little above it.
-    let out: Vec<kit.Row<Msg>> = [.Read(.Space(std.num.max(14.0, (high - tall) * 0.4)))]
-    for part in words { out.push(.Read(part.clone())) }
-    for part in code { out.push(.Read(part.clone())) }
-    out
+    let words = high_words(p, h, room, if p.width >= 700.0 { 1.25 } else { 1.0 })
+    stacked(words, p.code(h.code, room, high - kit.parts_height(words) - 60.0, 12.0, 20.0), p.sized(h.file, 14.0, room, false, true), high)
 }
 
 priv fn all_high_rows(m: Model) -> Vec<kit.Row<Msg>> {
@@ -47,7 +78,7 @@ priv fn all_high_rows(m: Model) -> Vec<kit.Row<Msg>> {
 
 pub fn Model.lay_out_highs(mut m: Model) {
     let one = m.page.stage == .Ready && m.highs.place.screen != "all"
-    m.page.widest = if one && m.page.is_wide() { kit.WIDE } else { kit.WIDEST }
+    m.page.widest = if one && m.page.is_wide() { m.page.width } else { kit.WIDEST }
     let rows: Vec<kit.Row<Msg>> = if m.page.stage != .Ready { m.page.stage_rows("Blood highlights", "Nothing here needs signing in.", .Page(.SignIn), .Page(.SignOut)) }
         else if !one { all_high_rows(m) }
         else if m.highlight() is .Some(h) { one_rows(m, h) }

@@ -6,7 +6,6 @@ namespace kit
 priv const MARGIN: f32 = 16.0
 /// As wide as is good for reading, and for things side by side.
 pub const WIDEST: f32 = 720.0
-pub const WIDE: f32 = 1200.0
 
 /// Something for the page to do. `op` is:
 /// - fetch, or write (a change the page keeps until the server has it): both come back as an [[Answer]]

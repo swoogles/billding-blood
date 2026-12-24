@@ -25,6 +25,9 @@ pub fn Part.height(p: Part) -> f32 {
     }
 }
 
+/// How large its letters are.
+pub fn Part.size(p: Part) -> f32 { match p { .Words { size, .. } => size, .Code { size, .. } => size, .Space(_) => 0.0 } }
+
 /// How tall these are, one under another.
 pub fn parts_height(parts: Vec<Part>) -> f32 {
     let sum: f32 = 0.0
@@ -37,14 +40,14 @@ pub fn Page.sized(p: Page, text: str, size: f32, room: f32, bold: bool = false, 
     .Words { lines: p.widths.as_written(text, size, room, bold), size, bold, soft }
 }
 
-/// Code as large as its lines, `room` and `high` allow, from 12 to 20, or 26 on a tablet on its side. Lines too long even for the smallest carry on below.
-pub fn Page.code(p: Page, code: str, room: f32, high: f32) -> Part {
+/// Code as large as its lines, `room` and `high` allow, from `least` to `most`. Lines too long even for `least` carry on below.
+pub fn Page.code(p: Page, code: str, room: f32, high: f32, least: f32, most: f32) -> Part {
     let inner = room - 2.0 * CODE_PAD
     let across = txt.longest(code).to_f32()
     let count = code.lines().len().to_f32()
     let cell = p.widths.mono.to_f32() / 1024.0
-    let size: f32 = if p.is_wide() { 26.0 } else { 20.0 }
-    while size > 12.0 && (across * cell * size > inner || count * code_line(size) + 2.0 * CODE_PAD > high) { size -= 1.0 }
+    let size = most
+    while size > least && (across * cell * size > inner || count * code_line(size) + 2.0 * CODE_PAD > high) { size -= 1.0 }
     .Code { lines: txt.code_lines(code, std.f32.floor(inner / (cell * size)).to_u64()), size, cell: cell * size }
 }
 
