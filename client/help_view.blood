@@ -46,7 +46,7 @@ priv fn help_lab_rows(m: Model) -> Vec<kit.Row<Msg>> {
     }
     second.push(help_button("sound", if m.help.sound { "Sound on" } else { "Sound off" }, .Sound, .Quiet))
     let rows: Vec<kit.Row<Msg>> = []
-    for r in m.page.note_rows<Msg>("Lab · Nothing is sent or kept. Pick how the page goes down.") { rows.push(r.clone()) }
+    for r in m.page.note_rows<Msg>("Lab · Nothing is sent or kept. Try each way down.") { rows.push(r.clone()) }
     rows.push(.Line { text: "", buttons: first })
     rows.push(.Line { text: "", buttons: second })
     rows.push(.Gap)
@@ -145,6 +145,8 @@ priv fn help_settings_rows(m: Model) -> Vec<kit.Row<Msg>> {
         rows.push(help_pick(bus.clock(minutes), txt.dotted([r.zone.replace("_", " "), if r.push { "A phone is notified" } else { "While Help is open" }]), .Reminder))
         rows.push(help_link("no-reminder", "Turn it off", .NoReminder))
     } else { rows.push(help_pick("Set a time", "Help asks when it's open after that", .Reminder)) }
+    rows.push(.Heading("Sounds"))
+    rows.push(help_pick(if m.help.sound { "On" } else { "Off" }, "A bell, a chord or a breath as you check in, to suit the feeling", .Sound))
     rows.push(.Heading("Friends to call"))
     for i in 0..s.library.friends.len() { rows.push(help_pick(s.library.friends[i].name, s.library.friends[i].phone, .Friend(i))) }
     rows.push(.Press(help_button("new-friend", "Add a friend", .NewFriend, .Plain)))

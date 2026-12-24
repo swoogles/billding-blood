@@ -44,10 +44,11 @@ pub struct Help {
     /// Whether a change is on its way, and what to say once it has worked.
     pub busy: bool = false,
     pub news: str = "",
-    /// The lab (`?lab=1`): check-ins move in 3D and are heard, and nothing is sent or kept. `way` is the one being
-    /// tried, or none for each feeling's own.
+    /// The lab (`?lab=1`): nothing is sent or kept, and any way down can be tried. `way` is the one being tried, or
+    /// none for each feeling's own.
     pub lab: bool = false,
     pub way: Option<help.Way> = .None,
+    /// Whether check-ins are heard.
     pub sound: bool = true,
 }
 
@@ -60,6 +61,8 @@ priv const CALL: str = "Call a friend"
 priv const CARD: str = "Write a card"
 priv const PDF: str = "Upload a PDF"
 priv const NO_FRIENDS: str = "Add someone you trust first."
+/// Whether check-ins are heard, kept on the device: it's how this phone or computer is, not something private.
+priv const SOUND: str = "sound"
 
 priv fn Model.take_help(mut m: Model, s: help.State) {
     m.help.state = s.clone()
@@ -72,6 +75,7 @@ pub fn help_heard(mut m: Model, e: kit.Event) -> bool {
         .Went(text) => {
             let place = std.json.decode<HelpPlace>(text) catch { std.json.Bad { .. } => HelpPlace {} }
             m.help.lab = !place.lab.is_empty()
+            if m.page.stage != .Ready { m.page.recall(SOUND) }
             if m.help.lab { if m.page.stage != .Ready { m.take_help(help.State { revision: "lab" }) } }
             else if m.page.stage == .Loading { m.page.ask_who(); m.page.look_again("/api/help") }
         },
@@ -87,6 +91,7 @@ pub fn help_heard(mut m: Model, e: kit.Event) -> bool {
             else { m.help_changed(a) }
             if m.page.is_due() { m.page.look_again("/api/help") }
         },
+        .Remembered(a) => { if a.key == SOUND && a.is_good() { m.help.sound = a.body != "off" } },
         .Filled(f) => m.help_filled(f),
         .Look { back } => { if back && !m.help.busy && !m.help.lab { m.page.look_again("/api/help") } },
         .Key(_) | .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
@@ -123,10 +128,9 @@ priv fn Model.change_here(mut m: Model, key: str, c: help.Change) -> kit.Answer 
     kit.Answer { key: key.clone(), status: 200, body: std.json.encode(s) }
 }
 
-/// Has the page move, and be heard, as the lab is set to. Only the lab does.
-priv fn Model.move_help(mut m: Model, how: help.Move) {
-    if m.help.lab { m.page.ask(kit.Request { op: "depth", body: std.json.encode(how) }) }
-}
+/// Has the page move from one question to the next, and be heard unless sound is off. The page leaves the moving out
+/// for someone who wants little motion.
+priv fn Model.move_help(mut m: Model, how: help.Move) { m.page.ask(kit.Request { op: "depth", body: std.json.encode(how) }) }
 
 /// The answer to a change.
 priv fn Model.help_changed(mut m: Model, a: kit.Answer) {
@@ -368,7 +372,10 @@ pub fn update_help(mut m: Model, msg: HelpMsg) {
         },
         .NoReminder => m.change_help("reminder", .Daily { schedule: .None }, "Turned off"),
         .Style(i) => m.help.way = help.ways().get_cloned(i),
-        .Sound => m.help.sound = !m.help.sound,
+        .Sound => {
+            m.help.sound = !m.help.sound
+            m.page.keep(SOUND, if m.help.sound { "on" } else { "off" })
+        },
     }
     m.lay_out_help()
 }

@@ -165,6 +165,11 @@ export function depths(surface) {
     canvas.width = Math.round(W * scale)
     canvas.height = Math.round(H * scale)
     document.body.append(canvas)
+    // Whatever happens, the page is never left covered.
+    try { await run(move, turnNow, W, H) } finally { if (turnNow === running) canvas.remove() }
+  }
+
+  async function run(move, turnNow, W, H) {
     const from = before, spot = press ?? { x: W / 2, y: H / 2 }
     const tile = tileAt(from, spot.x, spot.y)
     before = null
@@ -177,17 +182,16 @@ export function depths(surface) {
     if (turnNow !== running) return
     load(1, picture())
     const started = performance.now(), length = move.seconds * 1000
-    await new Promise(done => {
+    await new Promise((done, failed) => {
       const frame = () => {
         if (turnNow !== running) return done()
         const t = Math.min(1, (performance.now() - started) / length)
         ctx.now = (performance.now() - started) / 1000
-        draw(scene(t, ctx, true), ctx)
+        try { draw(scene(t, ctx, true), ctx) } catch (err) { return failed(err) }
         if (t < 1) requestAnimationFrame(frame); else done()
       }
       requestAnimationFrame(frame)
     })
-    if (turnNow === running) canvas.remove()
   }
 
   function draw({ eye, quads, sky, ripple = [0, 0, 0] }, ctx) {
