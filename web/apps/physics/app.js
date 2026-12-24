@@ -5,6 +5,21 @@ import { kept } from '/outbox.js'
 import { starField } from './stars.js'
 
 const $ = id => document.getElementById(id)
+// Restrict mobile until the Android crash has been diagnosed on hardware.
+// Do this before creating a graphics context or starting the worker.
+const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+  || (navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches)
+const solver = $('solver')
+const gpuOption = solver.querySelector('[value=gpu]')
+if (mobile) {
+  solver.value = 'cpu'
+  const notice = document.createElement('span')
+  notice.textContent = 'Blood CPU · Mobile safe mode'
+  document.querySelector('main small').textContent = 'PHYSICS · MOBILE SAFE MODE'
+  solver.closest('label').replaceWith(notice)
+  for (const option of [...$('count').options]) if (Number(option.value) > 10000) option.remove()
+  $('count').value = '1536'
+}
 // Mobile browser chrome and the software keyboard can shrink the visual
 // viewport without resizing the layout viewport.
 function sizePage() {
@@ -20,6 +35,7 @@ window.addEventListener('resize', sizePage)
 window.visualViewport?.addEventListener('resize', sizePage)
 window.visualViewport?.addEventListener('scroll', sizePage)
 function settings(open) {
+  if ($('settings').classList.contains('open') === open) return
   $('settings').classList.toggle('open',open)
   $('toggle').setAttribute('aria-expanded',String(open))
   $('toggle').textContent = open ? 'Done' : 'Controls'
@@ -38,6 +54,7 @@ const canvas = $('space'), ctx = canvas.getContext('2d')
 const gpu = $('stars')
 let renderStars, arrived = 0, blendTime = 0, frames = 0
 function startGraphics() {
+  if (mobile) return
   try { renderStars = starField(gpu) }
   catch (error) { console.warn('Using canvas stars', error); renderStars = null }
 }
@@ -46,16 +63,16 @@ startGraphics()
 // a gigabyte including Wasm, GPU buffers and browser presentation memory.
 if (new URLSearchParams(location.search).get('lab') === '1') {
   $('lab').hidden = false
-  if (navigator.gpu && renderStars) {
+  if (!mobile && navigator.gpu && renderStars) {
     $('lab').textContent = 'Desktop lab · Above 100k requires WebGPU. Allow 1 GB+ for 1M. Merging and tree overlay disabled above 100k.'
     for (const n of [250000,500000,1000000]) $('count').add(new Option(n.toLocaleString('en-US'),String(n)))
-  } else $('lab').textContent = 'Desktop lab needs WebGPU and WebGL2. Standard scenes are available.'
+  } else $('lab').textContent = mobile ? 'Desktop lab is disabled on mobile.' : 'Desktop lab needs WebGPU and WebGL2. Standard scenes are available.'
 }
 gpu.onwebglcontextlost = e => { e.preventDefault(); renderStars = null; dirty = true }
 gpu.onwebglcontextrestored = () => { startGraphics(); dirty = true }
 const worker = new Worker('/worker.js')
 let yaw = -.46, tilt = .63, zoom = 1
-let running = !matchMedia('(prefers-reduced-motion: reduce)').matches
+let running = !mobile && !matchMedia('(prefers-reduced-motion: reduce)').matches
 let pending = false, reset = true, singles = 0, latest, spare, dirty = true
 let last = 0, credit = 0
 let refresh = false, elapsed = 0, ticks = 0, compute = 0, measuredAt = 0
@@ -181,23 +198,29 @@ function restart() {
   const requested = $('count').disabled ? 0 : Number($('count').value)
   const nextLarge = requested > 100000
   if (nextLarge && !large) {
-    preferences = { solver:$('solver').value, tree:$('tree').checked, merge:$('merge').checked }
-    $('solver').value = 'gpu'
+    preferences = { solver:solver.value, tree:$('tree').checked, merge:$('merge').checked }
+    solver.value = 'gpu'
     $('tree').checked = $('merge').checked = false
   } else if (!nextLarge && large) {
-    $('solver').value = preferences.solver
+    solver.value = preferences.solver
     $('tree').checked = preferences.tree
     $('merge').checked = preferences.merge
   }
   large = nextLarge
   $('tree').disabled = $('merge').disabled = large
-  $('solver').disabled = large || $('merge').checked
+  updateSolver()
   if (previousSlot.length !== Math.max(101001,requested+1001)) {
     previousSlot = new Uint32Array(Math.max(101001,requested+1001))
     spare = null
   }
 }
 $('reset').onclick = $('scene').onchange = $('count').onchange = restart
+function updateSolver() {
+  if (mobile) return
+  const disabled = large || $('merge').checked
+  if (solver.disabled !== disabled) solver.disabled = disabled
+}
+$('merge').onchange = updateSolver
 $('play').onclick = () => play(!running)
 $('step').onclick = () => { play(false); singles++ }
 $('gravity').oninput = () => { $('strength').value = Number($('gravity').value).toFixed(1) }
@@ -394,7 +417,7 @@ function draw(snapshot, alpha) {
   }
   ctx.globalCompositeOperation = 'source-over'
 }
-function fail(message) { $('stats').value = `Simulation stopped: ${message}`; pending = true; play(false) }
+function fail(message) { worker.terminate(); $('stats').value = `Simulation stopped: ${message}`; pending = true; play(false) }
 worker.onerror = e => fail(e.message)
 worker.onmessage = ({ data }) => {
   if (data.reduce) {
@@ -402,7 +425,7 @@ worker.onmessage = ({ data }) => {
     play(false)
     $('count').value = '25000'
     restart()
-    $('solver').value = 'cpu'
+    solver.value = 'cpu'
     $('lab').textContent = 'GPU could not run that scene. Returned to 25k on the CPU, paused.'
     return
   }
@@ -421,12 +444,17 @@ worker.onmessage = ({ data }) => {
     if (i === data.count) follow(-1)
     else tracked = i
   }
-  $('follow').disabled = !data.count
-  $('launch').disabled = data.full
-  $('solver').querySelector('[value=gpu]').disabled = data.unavailable
-  if (data.unavailable && $('solver').value === 'gpu') $('solver').value = 'cpu'
-  $('solver').disabled = large || $('merge').checked
-  $('launch').textContent = data.full ? 'At capacity' : '+ Launch'
+  if ($('follow').disabled !== !data.count) $('follow').disabled = !data.count
+  if ($('launch').disabled !== data.full) {
+    $('launch').disabled = data.full
+    $('launch').textContent = data.full ? 'At capacity' : '+ Launch'
+  }
+  // A native Android picker can rebuild while open even when assigned
+  // the same disabled flag. Only touch options on a capability transition.
+  if (!mobile && data.unavailable && !gpuOption.disabled) {
+    if (solver.value === 'gpu') solver.value = 'cpu'
+    gpuOption.disabled = true
+  }
   dirty = true
   if (data.steps) {
     elapsed = data.ms / data.steps
@@ -440,17 +468,22 @@ worker.onmessage = ({ data }) => {
   $('stats').value = `${data.count} ${data.count === 1 ? 'body' : 'bodies'} · ${metric} · t ${(data.tick*.004).toFixed(3)}`
   showEditor()
   // A slow solve can finish between display frames. Start the next one immediately.
-  if (!document.hidden) dispatch()
+  if (!mobile && !document.hidden) dispatch()
 }
+document.addEventListener('visibilitychange', () => {
+  last = credit = 0
+  if (mobile && document.hidden) play(false)
+})
 function dispatch() {
+  if (document.hidden) return
   if (!pending && (reset || edit || refresh || launches.length || singles || (running && credit >= 1))) {
     const scene = $('scene').value, count = scene === 'binary' ? 2 : Number($('count').value)
-    const steps = reset || edit || refresh || launches.length ? 0 : singles ? 1 : Math.min(elapsed > 12 ? 1 : 3, Math.floor(credit))
+    const steps = reset || edit || refresh || launches.length ? 0 : singles ? 1 : Math.min(mobile || elapsed > 12 ? 1 : 3, Math.floor(credit))
     if (steps && singles) singles--
     else credit -= steps
     if (reset && spare?.byteLength > (count+1000)*48) spare = null
     worker.postMessage({ scene, count, reset, steps, gravity: Number($('gravity').value),
-      followed: trackedId, merging: $('merge').checked, solver:$('solver').value, launch: launches.shift(), edit,
+      followed: trackedId, merging: $('merge').checked, mobile, solver:mobile ? 'cpu' : solver.value, launch: launches.shift(), edit,
       theta: Number($('theta').value), showTree: $('tree').checked, buffer: spare }, spare ? [spare] : [])
     pending = true
     edit = null
@@ -472,7 +505,7 @@ function animate(now) {
     frames++
     dirty = alpha < 1
   }
-  if (running) credit = Math.min(3, credit + (now-last)*.06*Number($('speed').value))
+  if (running && last) credit = Math.min(mobile ? 1 : 3, credit + (now-last)*(mobile ? .015 : .06)*Number($('speed').value))
   last = now
   dispatch()
   requestAnimationFrame(animate)

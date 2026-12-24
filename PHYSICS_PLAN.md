@@ -1,6 +1,6 @@
 # Physics Sandbox: browser rewrite
 
-**Start here:** 0.5d. Measure sustained performance at 100k and the GPU accuracy envelope; see the latest handoff.
+**Start here:** Mobile crash investigation below. Keep mobile GPU paths off while the cause remains unknown. Use desktop or disposable test devices for diagnosis.
 
 Build an interactive 3D gravity sandbox inside `billding-blood`. The first playable milestone is a binary star system you can orbit, pause, and step through. The main performance milestone is the original 4,000-body grazing collision. All simulation, editing, rendering, and recording should run in the browser, including offline after initial installation. Proposed host: `physics.blood.billdingsoftware.com`.
 
@@ -135,5 +135,13 @@ M1 Max at 390×844 CSS pixels, device scale 2, Fast mode, initial grazing encoun
 2026-12-23 | 5c833fa | 50k and 100k live body presets. Blood partitions with two reusable buffers, packs leaf intervals, and integrates in f64. WebGPU walks the tree in f32. Auto samples both paths at 10k+, with CPU fallback for unavailable GPU, unusually deep trees and merging. Choose Blood CPU to avoid switching precision. `blood test physics` (6), check, lint, Chromium and WebKit E2E passed. `e2e/physics_gpu.cjs` on M1 Max Chromium, grazing preset Fast, 9 timed ticks after 3 warmup: CPU/GPU ms 10k 20/4.1, 25k 50.8/6.2, 50k 107.8/10.9, 100k 233.1/18.4. Relative RMS error in the initial velocity change below 0.000001 for all four. Highlight: two-buffers-for-a-tree.
 
 2026-12-23 | 0.5e | `/?lab=1` exposes desktop stress scenes on browsers with WebGL2 and WebGPU. Additional memory is allocated on selection. Budget over 1 GB for 1M; leave the ordinary UI at 100k. Above 100k, merging and box drawing are disabled; GPU failure returns to 25k paused. `e2e/physics_lab.cjs` passed on M1 Max Chromium: short Fast-mode samples approximately 20, 9 and 5 physics steps/s respectively. Interpolation keeps the camera responsive. Confirmed star tracking at 1M and return to 10k. No new Blood code in this milestone. Future optimization: profile the tree rebuild, readback and frame copies separately.
+
+### Mobile crash investigation
+
+Pixel 10 Pro report: rapid native gravity solver picker flicker followed by an apparent device crash. Repeated disabled writes were present on every worker response. Cause of the crash unconfirmed. No physical device logs or verified hardware reproduction. Browser-only containment; no new Blood highlight.
+
+- [x] Remove per-frame picker writes. Restrict mobile to a static CPU label, 10k capacity, 2D canvas, paused start, no desktop lab or WebGPU, and pause on hide.
+- [x] `e2e/physics_safety.cjs`: verify zero solver mutations during steady playback and mobile restrictions in Chromium and WebKit emulation.
+- [ ] Compare native picker behavior, process memory, GPU process and thermal logs on controlled Android test hardware. Avoid reenabling mobile acceleration until independently validated.
 
 2026-12-23 | Phone layout | The Controls button opens a scrollable panel above playback on narrow or short screens. `e2e/physics_phone.cjs` verifies the last control, editor and account menu in five portrait and landscape viewports in Chromium and WebKit. Physical phone verification still needed. Browser-only change.
