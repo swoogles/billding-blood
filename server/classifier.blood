@@ -123,7 +123,7 @@ priv fn read_with_claude(url: str, key: str, model: str, stage: str, prompt: str
     if !reply.is_ok() {
         let said = (try reply.json<ClaudeRefusal>()).ok() ?? ClaudeRefusal {}
         log("error", stage, "Claude answered HTTP ${reply.status}: ${txt.first_chars(said.error.message, 300)}", about)
-        if reply.status == 429 || reply.status >= 500 { fail Refusal { status: 503, why: "Claude is busy right now. Try again in a minute." } }
+        if reply.status == 429 || reply.status >= 500 || is_unpaid(said.error.message) { fail claude_refused(reply.status, said.error.message) }
         if reply.status == 400 || reply.status == 413 { fail Refusal { status: 422, why: "Claude couldn't open that. Try a clearer photo, or fewer at a time." } }
         fail Refusal { status: 502, why: SORRY }
     }
@@ -176,11 +176,22 @@ priv fn write_with_claude(url: str, key: str, model: str, stage: str, task: str,
     if !reply.is_ok() {
         let said = (try reply.json<ClaudeRefusal>()).ok() ?? ClaudeRefusal {}
         log("error", stage, "Claude answered HTTP ${reply.status}: ${txt.first_chars(said.error.message, 300)}", model)
-        fail Refusal { status: if reply.status == 429 || reply.status >= 500 { 503 } else { 502 }, why: "Claude is busy right now. Try again in a minute." }
+        fail claude_refused(reply.status, said.error.message)
     }
     let data = reply.json<ReadReply>() catch { _ => { log("error", stage, "Claude's answer makes no sense", model); fail Refusal { status: 502, why: SORRY } } }
     if data.stop_reason != "end_turn" { log("warn", stage, "Claude stopped with ${data.stop_reason}", model); fail Refusal { status: 502, why: SORRY } }
     let out: str = ""
     for b in data.content { if b.text is .Some(text) { out.push(text) } }
     out
+}
+
+/// Whether Claude turned a request down because the account has run out of credit.
+priv fn is_unpaid(message: str) -> bool { message.contains("credit balance") }
+
+/// What to tell someone when Claude said no: only "busy" when it is.
+priv fn claude_refused(status: u16, message: str) -> Refusal {
+    if is_unpaid(message) { Refusal { status: 503, why: "Claude is paused: the Anthropic account behind this server is out of credit. Add some at console.anthropic.com, then try again." } }
+    else if status == 429 || status >= 500 { Refusal { status: 503, why: "Claude is busy right now. Try again in a minute." } }
+    else if status == 401 || status == 403 { Refusal { status: 503, why: "Claude didn't accept this server's key. It needs a new one." } }
+    else { Refusal { status: 502, why: SORRY } }
 }

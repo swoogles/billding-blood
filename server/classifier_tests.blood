@@ -34,3 +34,9 @@ test "files are sent as base64, however long" {
     push_base64(mut out, bytes)
     assert (try std.enc.base64_decode_vec(out.view_of(), .Standard)).ok() == .Some(bytes)
 }
+
+test "Claude's no says why, and only says busy when it is" {
+    assert claude_refused(400, "Your credit balance is too low to access the Anthropic API.").why.contains("out of credit")
+    assert claude_refused(529, "Overloaded").why.contains("busy") && claude_refused(429, "").why.contains("busy")
+    assert claude_refused(401, "invalid x-api-key").why.contains("key") && !claude_refused(400, "bad request").why.contains("busy")
+}
