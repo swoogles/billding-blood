@@ -18,12 +18,17 @@ const HALI_CALENDAR_REMOVE: u32 = 1209
 const HALI_TRY: u32 = 1210
 const HALI_CALENDAR_NAME: u32 = 1211
 const HALI_PICK: u32 = 1212
+const HALI_CHANGE: u32 = 1214
+const HALI_HIDE: u32 = 1215
+const HALI_ALWAYS: u32 = 1216
+/// Anyone Hali is for may ask to be told when something new is added.
+const HALI_WATCH: u32 = 1217
 /// Anyone may ask Hali to look at the calendars, since all it does is look, at most so often. A clock elsewhere asks
 /// each hour, so the server, which sleeps when nobody is using it, still notices what's new.
 pub const HALI_LOOK: u32 = 1213
 priv const PICKS_KEY: str = "hali/picks.json"
 /// How far ahead Claude reads for what might be fun, and how often the calendars are looked at for it.
-priv const LOOK_DAYS: i64 = 120
+priv const LOOK_DAYS: i64 = 365
 priv const LOOK_SECONDS: i64 = 20 * 60
 /// The most events Claude reads at once.
 priv const MOST_READ: u64 = 60
@@ -51,18 +56,27 @@ pub fn hali_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Put, "/api/hali/calendars/{id}", HALI_CALENDAR_NAME)?
     work(mut b, .Post, "/api/hali/picks/{id}", HALI_PICK)?
     work(mut b, .Post, "/api/hali/look", HALI_LOOK)?
+    work(mut b, .Post, "/api/hali/plans/{id}", HALI_CHANGE)?
+    work(mut b, .Delete, "/api/hali/plans/{id}", HALI_HIDE)?
+    work(mut b, .Put, "/api/hali/always", HALI_ALWAYS)?
+    work(mut b, .Post, "/api/hali/watch", HALI_WATCH)?
 }
 
 pub fn answer_hali(config: Config, req: http.Request, route: u32, me: str) -> http.Response
-    needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+    needs { Db, Post, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
 {
     let id = req.param(0) ?? ""
-    if route >= HALI_PLANS && route <= HALI_PICK && route != HALI_CARD && route != HALI_PLANS && !config.is_admin(me) { fail Refusal { status: 403, why: "Only an admin can do that." } }
+    let open_to_all = route == HALI_CARD || route == HALI_PLANS || route == HALI_WATCH || route == HALI_LOOK
+    if route >= HALI_PLANS && route <= HALI_WATCH && !open_to_all && !config.is_admin(me) { fail Refusal { status: 403, why: "Only an admin can do that." } }
+    if route == HALI_WATCH { watch(config, sent<hali.Watching>(req)?, me)?; return private(move http.Response.json(200, horizon(config, me)?)) }
+    if route == HALI_CHANGE { change_plan(config, id, sent<hali.Change>(req)?, me)?; return private(move http.Response.json(200, horizon(config, me)?)) }
+    if route == HALI_HIDE { hide_plan(config, id, me)?; return private(move http.Response.json(200, horizon(config, me)?)) }
+    if route == HALI_ALWAYS { always_ask(config, sent<hali.Words>(req)?.words)?; look_around(config, true); return private(move http.Response.json(200, horizon(config, me)?)) }
     if route == HALI_PLANS { return private(move http.Response.json(200, horizon(config, me)?)) }
     if route == HALI_CARD { return private(move http.Response.json(200, card_for(config, id, me)?)) }
     if route == HALI_CALENDARS { return private(move http.Response.json(200, calendar_list(config)?)) }
     if route == HALI_CALENDAR_ADD { let asked = sent<CalendarAsked>(req)?; add_calendar(config, asked.url, asked.name, me)?; return private(move http.Response.json(200, calendar_list(config)?)) }
-    if route == HALI_PICK { decide(config, id, sent<hali.Choice>(req)?.add, me)?; return private(move http.Response.json(200, horizon(config, me)?)) }
+    if route == HALI_PICK { decide(config, id, sent<hali.Choice>(req)?, me)?; return private(move http.Response.json(200, horizon(config, me)?)) }
     if route == HALI_CALENDAR_NAME { name_calendar(config, id, sent<hali.Naming>(req)?.name)?; return private(move http.Response.json(200, calendar_list(config)?)) }
     if route == HALI_CALENDAR_REMOVE { remove_calendar(config, id, me)?; return private(move http.Response.json(200, calendar_list(config)?)) }
     if route == HALI_TRY { return private(move http.Response.json(200, trial_card(config, sent<hali.Trial>(req)?, me)?)) }
@@ -279,17 +293,123 @@ priv fn horizon(config: Config, me: str) -> hali.Horizon needs { Shelf, http.Cli
     let picks = picks_of(config)
     for u in calendars {
         let .Some(r) = tagged_in(u, today) else { unread += 1; continue }
-        for p in r.plans { all.push(p.clone()) }
+        // Tagged ones show unless an admin took them out; the rest only once an admin added them.
+        for p in r.plans { if picks.state_of(p.id) != .Some(.Skipped) { all.push(p.clone()) } }
         for p in r.others { if picks.state_of(p.id) == .Some(.Added) { all.push(p.clone()) } }
     }
     let plans = hali.ahead(all, now)
-    if config.bucket is .Some(b) {
-        let kept = cards_of(b)
-        // Cards made before they had films are made again.
-        for p in mut plans { for k in kept { if k.key == p.key && k.card.stage is .Some(_) { p.card = .Some(k.card.clone()) } } }
-    }
     let admin = config.is_admin(me)
-    hali.Horizon { plans, calendars: calendars.len(), unread, cards: config.classifier.is_some() && config.bucket.is_some(), admin, suggested: if admin { picks.waiting() } else { [] } }
+    let kept: Vec<KeptCard> = if config.bucket is .Some(b) { cards_of(b) } else { [] }
+    for p in mut plans {
+        // Cards made before they had films are made again.
+        for k in kept { if k.key == p.key && k.card.stage is .Some(_) { p.card = .Some(k.card.clone()) } }
+        let said = picks.pick_of(p.id)
+        if said is .Some(k) {
+            if p.card is .Some(seen) {
+                let c = seen.clone()
+                if !k.headline.is_empty() { c.headline = k.headline.clone() }
+                if !k.line.is_empty() { c.line = k.line.clone() }
+                p.card = .Some(c)
+            }
+            if admin { p.context = k.context.clone() }
+        }
+        // What it says on the calendar, and what an admin said of it, are for making its card, not for showing.
+        if !admin { p.note = "" }
+    }
+    let watching = picks.watchers.any { w => w.email == canonical_email(me) }
+    hali.Horizon {
+        plans, calendars: calendars.len(), unread, cards: config.classifier.is_some() && config.bucket.is_some(), admin,
+        suggested: if admin { picks.waiting() } else { [] }, let_go: if admin { picks.let_go(now) } else { [] }, always: if admin { picks.always.clone() } else { [] },
+        push_key: push_public(config), watching,
+    }
+}
+
+/// The plan `key` as it is now, for an admin to change.
+priv fn plan_at(config: Config, key: str, me: str) -> hali.Plan needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    for x in horizon(config, me)?.plans { if x.key == key { return x.clone() } }
+    fail no_such("plan")
+}
+
+/// What an admin changed about the plan `key`. Saying what it's really about makes its card again, with that; otherwise
+/// the card's words are as they wrote them, or Claude's when they left them empty.
+priv fn change_plan(config: Config, key: str, ch: hali.Change, me: str) needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let p = plan_at(config, key, me)?
+    if p.id.is_empty() { fail asks("That one can't be changed.") }
+    let context = txt.first_chars(ch.context.trim(), 800)
+    let picks = picks_of(config)
+    picks.keep(p)
+    let again = context != p.context
+    let had_card = p.card is .Some(_)
+    let _ = picks.change(p.id) { mut k =>
+        k.context = context.clone()
+        // A card made again isn't news to anyone watching.
+        if had_card { k.told = true }
+        k.headline = if again { "" } else { txt.first_chars(txt.squished(ch.headline), 60) }
+        k.line = if again { "" } else { txt.first_chars(txt.squished(ch.line), 160) }
+    }
+    keep_picks(config, picks)?
+    if again {
+        forget_card(config, key)?
+        let _ = card_for(config, key, me)?
+    }
+    log("info", "hali-change", if again { "made again" } else { "words changed" }, me)
+}
+
+/// Takes the plan `key` out of Hali. It stays on its calendar, and can be put back.
+priv fn hide_plan(config: Config, key: str, me: str) needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let p = plan_at(config, key, me)?
+    if p.id.is_empty() { fail asks("That one can't be taken out.") }
+    let picks = picks_of(config)
+    picks.keep(p)
+    let _ = picks.decide(p.id, false)
+    keep_picks(config, picks)?
+    log("info", "hali-hide", "taken out", me)
+}
+
+priv fn always_ask(config: Config, words: Vec<str>) needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let picks = picks_of(config)
+    picks.always = []
+    for w in words { let t = txt.first_chars(txt.squished(w), 40); if !t.is_empty() && picks.always.len() < 20 && !picks.always.contains(t) { picks.always.push(t) } }
+    keep_picks(config, picks)?
+}
+
+/// A browser of someone Hali is for, to be told when something new is added, or no longer.
+priv fn watch(config: Config, w: hali.Watching, me: str) needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    if push_origin(w.endpoint, is_local(config.base_domain)) is .None { fail asks("This browser's notifications aren't supported.") }
+    let picks = picks_of(config)
+    picks.watchers = picks.watchers.filter { x => x.endpoint != w.endpoint }
+    if w.on { picks.watchers.push(hali.Watcher { endpoint: w.endpoint.clone(), email: canonical_email(me) }) }
+    keep_picks(config, picks)?
+}
+
+/// Tells whoever wants to know that `p` has its card now, the first time it does.
+priv fn tell_watchers(config: Config, p: hali.Plan, card: hali.Card) needs { Shelf, http.Client, std.sys.Clock, std.sys.Stdio } {
+    if p.id.is_empty() { return }
+    let picks = picks_of(config)
+    if picks.pick_of(p.id) is .Some(k) && k.told { return }
+    picks.keep(p)
+    let _ = picks.change(p.id) { mut k => k.told = true }
+    if (try keep_picks(config, picks)).is_err() { return }
+    if picks.watchers.is_empty() { return }
+    Shelf.note(HALI_ADDED, std.json.encode(Added { id: p.id.clone(), headline: "${card.emoji} ${card.headline}" }), seconds_now())
+    let gone: Vec<str> = []
+    for w in picks.watchers { if !tell_browser(config, w.endpoint, "hali-told") { gone.push(w.endpoint.clone()) } }
+    if gone.is_empty() { return }
+    let still = picks_of(config)
+    still.watchers = still.watchers.filter { w => !gone.contains(w.endpoint) }
+    if (try keep_picks(config, still)).is_err() { log("warn", "hali-told", "a gone browser wasn't forgotten", "") }
+}
+
+pub const HALI_ADDED: str = "hali added"
+
+/// What's new, for the browsers told of it.
+@derive(std.Json)
+pub struct Added { pub id: str, pub headline: str }
+
+priv fn forget_card(config: Config, key: str) needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let .Some(b) = config.bucket else { return }
+    let kept = cards_of(b).filter { k => k.key != key }
+    b.write(CARDS_KEY, "application/json", std.bytes.of_str(std.json.encode(kept)))?
 }
 
 /// What's been decided and read. What can't be read is none: Claude reads the calendars again.
@@ -305,9 +425,12 @@ priv fn keep_picks(config: Config, p: hali.Picks) needs { http.Client, std.sys.C
     b.write(PICKS_KEY, "application/json", std.bytes.of_str(std.json.encode(p)))?
 }
 
-priv fn decide(config: Config, id: str, add: bool, me: str) needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+priv fn decide(config: Config, id: str, ch: hali.Choice, me: str) needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let add = ch.add
     let p = picks_of(config)
     if !p.decide(id, add) { fail no_such("suggestion") }
+    let context = txt.first_chars(ch.context.trim(), 800)
+    if add && !context.is_empty() { let _ = p.change(id) { mut k => k.context = context.clone() } }
     keep_picks(config, p)?
     log("info", "hali-pick", if add { "added" } else { "let go" }, me)
 }
@@ -338,15 +461,17 @@ priv struct AllPicked { picks: Vec<Picked> }
 /// Looks at the calendars for anything new, unless that was done in the last while: Claude reads what it hasn't, and
 /// what might be fun is put to the admins, whose phones are told. Those who haven't decided in a day and a half are
 /// written to.
-pub fn look_around(config: Config) needs { Db, Post, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+/// `now` looks whenever it was last done.
+pub fn look_around(config: Config, now_please: bool = false) needs { Db, Post, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let (today, now) = home_now()
-    if Shelf.noted(LOOKED) is .Some((_, when)) && seconds_now() - when < LOOK_SECONDS { return }
+    if !now_please && Shelf.noted(LOOKED) is .Some((_, when)) && seconds_now() - when < LOOK_SECONDS { return }
     Shelf.note(LOOKED, "", seconds_now())
     let .Some(c) = config.classifier else { return }
     if config.bucket is .None { return }
     let p = picks_of(config)
     p.tidy(now)
     let fresh: Vec<(hali.Plan, str)> = []
+    let found: u64 = 0
     // Each of these has said what went wrong in the log already: it's looked at again next time.
     let calendars = try { calendars_of(config)? } catch { Refusal { why, .. } => { log("warn", "hali-pick", "the calendars weren't there", why); return } }
     let names = try { calendar_list(config)? } catch { Refusal { why, .. } => { log("warn", "hali-pick", "no names for the calendars", why); [] } }
@@ -356,12 +481,17 @@ pub fn look_around(config: Config) needs { Db, Post, Shelf, http.Client, std.sys
         let called: str = ""
         for n in names { if n.id == id { called = if n.name.is_empty() { n.host.clone() } else { n.name.clone() } } }
         for o in r.others {
+            // One with a word an admin always wants asked about is put to them as it is, whatever Claude would think.
+            if o.end > now && p.state_of(o.id) is .None && hali.always_asked(p.always, o.title, o.note, o.place) is .Some(w) {
+                p.picks.push(hali.Pick { id: o.id.clone(), title: o.title.clone(), start: o.start, end: o.end, all_day: o.all_day, place: o.place.clone(), calendar: called.clone(), why: "It says $w", found: now })
+                found += 1
+                continue
+            }
             let again = false
             for (f, _) in fresh { if f.id == o.id { again = true } }
             if o.end > now && !p.has_read(o.id) && fresh.len() < MOST_READ && !again { fresh.push((o.clone(), called.clone())) }
         }
     }
-    let found: u64 = 0
     if !fresh.is_empty() {
         let input: str = ""
         for i in 0..fresh.len() {
@@ -476,7 +606,8 @@ priv fn card_for(config: Config, key: str, me: str) -> hali.Plan needs { Shelf, 
     for x in all { if x.key == key { found = .Some(x.clone()) } }
     let .Some(p) = found else { fail no_such("plan") }
     if p.card is .Some(_) { return p }
-    let safe = write_card(c, p)?
+    let said = if picks_of(config).pick_of(p.id) is .Some(k) { k.context.clone() } else { "" }
+    let safe = write_card(c, p, said)?
     // Only cards for plans still ahead are kept.
     let kept: Vec<KeptCard> = [KeptCard { key: key.clone(), card: safe.clone() }]
     let current: Set<str> = Set.new()
@@ -484,7 +615,9 @@ priv fn card_for(config: Config, key: str, me: str) -> hali.Plan needs { Shelf, 
     for k in cards_of(b) { if k.key != key && current.contains(k.key) { kept.push(k.clone()) } }
     b.write(CARDS_KEY, "application/json", std.bytes.of_str(std.json.encode(kept)))?
     log("info", "hali-card", "made one", me)
+    tell_watchers(config, p, safe)
     p.card = .Some(safe)
+    if !config.is_admin(me) { p.note = "" }
     p
 }
 
@@ -495,19 +628,20 @@ priv fn trial_card(config: Config, t: hali.Trial, me: str) -> hali.Plan needs { 
     if title.is_empty() || txt.count_chars(title) > 120 || txt.count_chars(t.note) > 800 { fail asks("Give it a name of up to 120 characters, and a note of up to 800.") }
     let (today, _) = home_now()
     let p = hali.plan_of(title, t.note, "", today + 7 * 86_400, today + 8 * 86_400, true)
-    p.card = .Some(write_card(c, p)?)
+    p.card = .Some(write_card(c, p, "")?)
     log("info", "hali-card-try", "made one", me)
     p
 }
 
 /// What Claude makes of `p`, made safe to show.
-priv fn write_card(c: Classifier, p: hali.Plan) -> hali.Card needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+/// `said` is what an admin says it's really about, which Claude trusts over anything else.
+priv fn write_card(c: Classifier, p: hali.Plan, said: str) -> hali.Card needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
     let (_, now) = home_now()
     let at = std.time.utc(std.time.Timestamp { ns: p.start * 1_000_000_000 })
     let hour = at.time.hour.to_u64()
     let part = if p.all_day { "all day" } else if hour < 5 { "late at night" } else if hour < 12 { "in the morning" } else if hour < 17 { "in the afternoon" } else if hour < 21 { "in the evening" } else { "at night" }
     let day = "${std.time.weekday_long(std.time.weekday(at.date))} ${std.time.month_long(at.date.month)} ${at.date.day.to_u64()}, $part${if p.all_day { "" } else { " (${hour}:${if at.time.minute.to_u64() < 10 { "0" } else { "" }}${at.time.minute.to_u64()})" }}"
-    let input = "Plan: ${p.title}\nWhen: $day, ${std.text.ascii_lower_str(hali.until(p, now))}\nWhere: ${if p.place.is_empty() { "(not said)" } else { p.place.clone() }}\nNotes: ${txt.first_chars(p.note, 800)}"
+    let input = "Plan: ${p.title}\nWhen: $day, ${std.text.ascii_lower_str(hali.until(p, now))}\nWhere: ${if p.place.is_empty() { "(not said)" } else { p.place.clone() }}\nNotes: ${txt.first_chars(p.note, 800)}${if said.is_empty() { "" } else { "\nWhat it's really about, from her husband, which matters more than anything above: $said" }}"
     let written = c.write("hali-card", CARD_TASK, input, CARD_SHAPE, 12_000)?
     let .Some(card) = (try std.json.decode<hali.Card>(written)).ok() else { log("error", "hali-card", "Claude's card makes no sense", ""); fail Refusal { status: 502, why: "That card didn't come out right. Try again." } }
     let .Some(safe) = card.checked() else { fail Refusal { status: 502, why: "That card didn't come out right. Try again." } }

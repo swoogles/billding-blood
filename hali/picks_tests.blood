@@ -35,3 +35,20 @@ test "what's over is forgotten, and each event is read once" {
 test "each time a repeating event comes round is its own" {
     assert event_id("u1", 10) == event_id("u1", 10) && event_id("u1", 10) != event_id("u1", 20) && event_id("u1", 10) != event_id("u2", 10)
 }
+
+test "a friend's name is always asked about, however it's written" {
+    assert always_asked(["Steve", " "], "Spokane meetup with steve", "", "") == .Some("Steve")
+    assert always_asked(["Steve"], "Lunch", "with STEVE and co", "") == .Some("Steve") && always_asked(["Steve"], "Lunch", "", "") is .None
+    assert always_asked([], "Steve", "", "") is .None
+}
+
+test "saying something about a plan keeps one for it, once, and what was let go can be found to put back" {
+    let p = some_picks()
+    let plan = plan_of("Skating", "", "", 10 * HOUR, 12 * HOUR, false)
+    plan.id = "s"
+    p.keep(plan); p.keep(plan)
+    assert p.picks.filter { k => k.id == "s" }.len() == 1 && p.state_of("s") == .Some(.Added)
+    assert p.change("s", { mut k => k.context = "a surprise" }) && (p.pick_of("s") ?? Pick { id: "", title: "", start: 0, end: 0 }).context == "a surprise"
+    let _ = p.decide("b", false)
+    assert p.let_go(0).map { k => k.id.clone() } == ["b"] && p.let_go(1000 * HOUR).is_empty()
+}

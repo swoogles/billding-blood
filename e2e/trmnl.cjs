@@ -86,6 +86,8 @@ run(async person => {
   check('Hali can be pinned too', (await p.api('POST', '/api/show', { screen: 'hali', mode: 'pin' })).status() === 200)
   const hali = await wake(setup.api_key)
   check("and shows Hali's code", sql('SELECT showing FROM trmnl.devices') === 'hali' && (await picture(hali.image_url)).ok)
+  const pair = await fetch(`${AT}/pair`, { redirect: 'manual' })
+  check('whose code looks like the display\'s own, and goes on to Hali, for anyone', pair.status >= 301 && pair.status <= 308 && /^http:\/\/hali\./.test(pair.headers.get('location')), pair.headers.get('location'))
   check('until it is let go', (await p.api('DELETE', '/api/show')).status() === 200 && !lineup().pin)
 
   await p.locator('#actions button', { hasText: 'Send a message' }).click()

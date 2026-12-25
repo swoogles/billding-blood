@@ -150,7 +150,7 @@ pub fn picture_of(config: Config, assets: Assets, fonts: ink.Fonts, screen: str,
     if screen == "groceries" { p.groceries(groceries_now(), date) }
     else if screen == "bus" { p.buses(next_buses(l, at), date) }
     else if screen == "fun" { p.fun(some_fun(assets), date) }
-    else if screen == "hali" { p.hali("${site_url(config, "hali")}/") }
+    else if screen == "hali" { p.hali("${site_url(config, "trmnl")}/pair") }
     else if screen == "message" {
         let m = l.message ?? trmnl.Message {}
         let kept: Option<Vec<u8>> = try { if m.photo { message_photo()? } else { .None } } catch { _ => left_off<Vec<u8>>("photo") }

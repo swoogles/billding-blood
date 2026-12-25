@@ -100,3 +100,10 @@ test "a card with no film of its own still has one" {
     let s = plain_stage("", ["#zzz"])
     assert s.checked() is .Some(c) && c.things.len() == 4 && s.palette[0] == "#2b1a4a" && s.things[3].glyph == "✨"
 }
+
+test "the welcome film plays as it was written: nothing is left out, and nothing moves differently" {
+    let w = welcome_stage()
+    let .Some(c) = w.checked() else { assert false; return }
+    assert c.things.len() == w.things.len() && c.palette == w.palette
+    for i in 0..w.things.len() { assert c.things[i].keys == w.things[i].keys && c.things[i].glyph == w.things[i].glyph && c.things[i].path == w.things[i].path }
+}

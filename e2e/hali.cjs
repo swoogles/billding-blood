@@ -1,5 +1,6 @@
-// Hali in a browser: what's coming up from two calendars, only what's tagged, each with a card Claude makes and that
-// opens over the page; adding photos from a phone, seeing them big, taking one out; and that nobody else gets in.
+// Hali in a browser: a welcome the first few visits; what's coming up from two calendars, each with a card Claude makes
+// and that opens over the page; what Claude spots put to an admin, who adds it with what it's really about, changes it,
+// or takes it out; being told of something new, by a link straight to it; and that nobody else gets in.
 const http = require('http')
 const { held, run, up, down, sql, pushes, pushAt, check, until, tree, tap, shot, serverErrors } = require('./harness.cjs')
 
@@ -12,6 +13,8 @@ const films = require('./hali-films.cjs')
 const CARD = { emoji: '⛸️', headline: 'Ice, cocoa and you', line: 'Mittens on: the pond is waiting.', colors: ['#1b2a4a', '#9fd3ff', '#f4fbff'], stage: films.coast }
 
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
+// The `n`th button called exactly `name`.
+const press = (p, name, n = 0) => p.evaluate(([name, n]) => [...document.querySelectorAll('#access *')].filter(e => !e.children.length && ((e.getAttribute('aria-label') ?? '') + e.textContent).trim() === name)[n].click(), [name, n])
 
 run(async person => {
   const asked = [], judged = []
@@ -47,6 +50,17 @@ run(async person => {
   const p = await person('hali', 'admin@example.com')
   check('an admin asks to be told', (await p.api('POST', '/api/alerts', { endpoint: pushAt('/hali'), on: true })).status() === 204)
   await until("what's coming up", has(p, 'Coming up', '2 fun things ahead', 'In 3 days', 'Skating', 'Concert'))
+  await until('the first visits begin with a welcome', has(p, 'Welcome', 'Hi Hali', 'Got it'))
+  check('and the photos are put away for now', !(await tree(p)).includes('Photos'))
+  await press(p, 'Watch')
+  await until('whose own film plays first', () => p.evaluate(() => document.querySelector('.hali-reel .stage h2')?.textContent === 'Hi Hali'))
+  await p.waitForTimeout(800)
+  await shot(p, 'hali-welcome')
+  await p.click('.hali-reel .away')
+  await press(p, 'Got it')
+  await until('until it is put away', async () => !(await tree(p)).includes('Hi Hali'))
+  await p.reload()
+  await until('for good', async () => { const t = await tree(p); return t.includes('Skating') && !t.includes('Hi Hali') })
   check('a calendar is only for admins to change', (await stranger.api('GET', '/api/hali/calendars')).status() === 403)
   await p.locator('#actions button', { hasText: 'Calendars' }).click()
   await until('the calendars by their own names, and how to find an address', has(p, 'Calendars', 'Mine', '127.0.0.1', '2 plans ahead', "in the server's settings", 'Secret address in iCal format'))
@@ -136,40 +150,67 @@ run(async person => {
   const t2 = await tree(p)
   check('nothing else suggested', !t2.includes('Car service') && !t2.includes('Dentist'))
   await p.evaluate(() => [...document.querySelectorAll('#access *')].find(e => !e.children.length && ((e.getAttribute('aria-label') ?? '') + e.textContent).includes('Not this one')).click())
-  await until('one let go', async () => !(await tree(p)).includes('Anniversary dinner') && (await tree(p)).includes('Wine tasting'))
-  await p.evaluate(() => [...document.querySelectorAll('#access *')].find(e => !e.children.length && ((e.getAttribute('aria-label') ?? '') + e.textContent).trim() === 'Add').click())
+  await until('one let go, and kept aside', async () => { const h = await (await p.api('GET', '/api/hali/plans')).json(); return h.suggested.length === 1 && h.suggested[0].title === 'Wine tasting' && h.let_go.some(k => k.title === 'Anniversary dinner') })
+  // Someone Hali is for asks to be told of anything new.
+  sql(`INSERT INTO auth.grants VALUES ('her@example.com', 'app:hali', 'test')`)
+  const her = await person('hali', 'her@example.com')
+  await until('she sees what is coming up, and can ask to be told of more', has(her, 'Skating', 'Tell me about new ones'))
+  check('but not what Claude spotted', !(await tree(her)).includes('Might be fun'))
+  check('and is told', (await her.api('POST', '/api/hali/watch', { endpoint: pushAt('/her'), on: true })).status() === 200)
+  await press(p, 'Add')
+  await p.fill('dialog textarea', 'A surprise for her birthday')
+  await p.click('dialog [value=ok]')
   await until('one added, and it is coming up with its card', async () => { const t = await tree(p); return !t.includes('Might be fun') && t.includes('Wine tasting!') })
+  check('made from what the admin said it is really about', asked.some(a => a.messages[0].content.includes('Wine tasting') && a.messages[0].content.includes('A surprise for her birthday')))
+  check('which only an admin sees', (await tree(p)).includes('You said: A surprise for her birthday'))
   check('another look so soon reads nothing again', (await p.api('POST', '/api/hali/look')).status() === 204 && judged.length === 1, judged.length)
   check('the calendars are looked at without anyone signed in', (await stranger.api('POST', '/api/hali/look')).status() === 204)
 
-  await p.locator('#actions button', { hasText: 'Photos' }).click()
-  await until('an empty album', has(p, 'Photos', 'No photos yet'))
-  await shot(p, 'hali-empty')
-  const picture = { name: 'sunset.png', mimeType: 'image/png', buffer: await p.screenshot() }
-  await p.locator('#actions button', { hasText: 'Add photos' }).click()
-  await p.setInputFiles('dialog input[type=file]', [picture, picture])
-  await p.click('dialog [value=ok]')
-  await until('both are in', has(p, '2 favorites'), 15_000)
-  await until('and showing', () => p.evaluate(() => [...document.querySelectorAll('#native img.photo')].filter(i => i.complete && i.naturalWidth > 100).length === 2))
-  await shot(p, 'hali-photos')
-  check('kept in the bucket, with the album beside them', [...held.keys()].filter(k => k.includes('hali/photos/')).length === 2 && [...held.keys()].some(k => k.endsWith('hali/album.json')))
+  await until('she is told it is there', () => pushes.some(x => x.path === '/her' && x.genuine))
+  const hers = await (await her.api('GET', '/api/alerts')).json()
+  check('with a link straight to it', hers.title === 'Something new to look forward to' && hers.body.includes('Wine tasting!') && hers.url.includes('?plan='), hers)
+  const plans = await (await her.api('GET', '/api/hali/plans')).json()
+  check('and what the calendar says, and the admin said, are never sent to her', plans.plans.every(x => !x.note && !x.context), plans.plans.map(x => [x.note, x.context]))
+  await her.goto(hers.url)
+  await until('the link opens it in the scroll through', () => her.evaluate(() => [...document.querySelectorAll('.hali-reel .stage')].some(s => s.style.visibility === 'visible' && s.querySelector('h2').textContent === 'Wine tasting!')))
+  check('and leaves the address plain', !her.url().includes('plan='), her.url())
 
-  const album = await (await p.api('GET', '/api/hali')).json()
-  check('newest first', album.photos.length === 2 && album.photos[0].at >= album.photos[1].at, album)
-  check('not something else', (await p.api('POST', '/api/hali/photos', { kind: 'text/html', size: 5 })).status() === 400)
-  check("nor one that didn't arrive", (await p.api('PUT', `/api/hali/photos/${'0'.repeat(32)}`, { kind: 'image/png', size: 5 })).status() === 400)
+  // An admin changes what Claude wrote, or what it's about, or takes it out.
+  await press(p, 'Change')
+  await p.fill('dialog input >> nth=0', 'Skates and cocoa')
+  await p.click('dialog [value=ok]')
+  await until('its words changed', has(p, 'Skates and cocoa'))
+  const before = asked.length
+  check('without Claude', asked.length === before)
+  await press(p, 'Change')
+  await p.fill('dialog textarea', 'At the outdoor rink downtown, with friends')
+  await p.click('dialog [value=ok]')
+  await until('what it is really about makes its card again', async () => { const t = await tree(p); return t.includes('You said: At the outdoor rink') && t.includes('Ice, cocoa and you') })
+  check('from that', asked.length === before + 1 && asked[asked.length - 1].messages[0].content.includes('outdoor rink downtown'))
+  check('and that is not news to her', pushes.filter(x => x.path === '/her').length === 1)
+  await press(p, 'Take out', 1)
+  await p.click('#form.sheet button:has-text("Take it out")')
+  await until('one taken out, though it stays on its calendar', async () => { const t = await tree(p); return t.includes('Taken out') && t.includes('Anniversary dinner') && !t.includes('In 6 days') })
+  await her.reload()
+  await until('taken out for her too', async () => { const t = await tree(her); return t.includes('Skating') && !t.includes('Movie night') })
+  await p.mouse.move(200, 400); await p.mouse.wheel(0, 3000); await p.waitForTimeout(400)
+  await press(p, 'Put back')
+  await until('and put back', async () => (await (await p.api('GET', '/api/hali/plans')).json()).plans.some(x => x.title === 'Movie night'))
+
+  // Some words always come to an admin, whatever Claude would think.
+  await p.locator('#actions button', { hasText: 'Calendars' }).click()
+  await until('words to always ask about', has(p, 'Always ask about', 'Nothing yet'))
+  await press(p, 'Change')
+  await p.fill('dialog input', 'service, Steve')
+  await p.click('dialog [value=ok]')
+  await p.locator('#actions button', { hasText: 'Coming up' }).click()
+  await until('an event with one is put to the admin as it is', has(p, 'Might be fun', 'Car service', 'It says service'))
+  check('without Claude reading it again', judged.length === 1, judged.length)
+
+  // Photos are put away, but still kept safely.
+  check('a photo must be a photo', (await p.api('POST', '/api/hali/photos', { kind: 'text/html', size: 5 })).status() === 400)
   const sly = (await p.api('GET', '/api/hali/photos/..%2Falbum.json')).status()
   check('nor a key of its own making', sly >= 400 && sly < 500, sly)
-
-  await tap(p, 'See it big')
-  await until('it opens', () => p.evaluate(() => document.querySelector('#photos img')?.complete && document.querySelector('#photos img').naturalWidth > 100))
-  await p.click('#photos button')
-
-  await p.locator('#actions button', { hasText: 'Edit' }).click()
-  await tap(p, 'Remove')
-  await p.click('#form.sheet button:has-text("Remove it")')
-  await until('one taken out', has(p, 'One favorite'), 15_000)
-  check('and gone from the bucket', [...held.keys()].filter(k => k.includes('hali/photos/')).length === 1)
   check('nothing went wrong', serverErrors().length === 0, serverErrors())
   elsewhere.close()
 })

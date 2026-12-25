@@ -40,6 +40,8 @@ pub struct Plan {
     pub place: str = "",
     pub note: str = "",
     pub card: Option<Card> = .None,
+    /// What an admin said it's really about: only admins are told.
+    pub context: str = "",
 }
 
 /// What a page is told: the plans, how many calendars there are, how many couldn't be read just now, and whether cards
@@ -52,13 +54,31 @@ pub struct Horizon {
     pub cards: bool = false,
     /// Whether the one asking may change which calendars are read.
     pub admin: bool = false,
-    /// For an admin: what Claude thought might be fun, waiting for them (picks.blood).
+    /// For an admin: what Claude thought might be fun, waiting for them (picks.blood), what's been let go and could be
+    /// put back, and the words they always want asked about.
     pub suggested: Vec<Pick> = [],
+    pub let_go: Vec<Pick> = [],
+    pub always: Vec<str> = [],
+    /// What a browser needs to be told of something new, or "" when it can't be.
+    pub push_key: str = "",
+    /// Whether the one asking is told when something is added.
+    pub watching: bool = false,
 }
 
-/// An admin adding what Claude suggested, or letting it go.
+/// An admin adding what Claude suggested, with what it's really about if they like, or letting it go.
 @derive(std.Json)
-pub struct Choice { pub add: bool }
+pub struct Choice { pub add: bool, pub context: str = "" }
+
+/// An admin's changes to a plan: what it's about, for Claude to make its card again, or its card's words.
+@derive(std.Json)
+pub struct Change { pub context: str = "", pub headline: str = "", pub line: str = "" }
+
+@derive(std.Json)
+pub struct Words { pub words: Vec<str> }
+
+/// A browser asking to be told when something new is added, or no longer.
+@derive(std.Json)
+pub struct Watching { pub endpoint: str, pub on: bool }
 
 /// A calendar, as an admin sees it: never its address, which is as good as a password. `id` names it for removing.
 @derive(std.Json)

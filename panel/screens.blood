@@ -391,93 +391,30 @@ pub fn Panel.message(mut p: Panel, text: str, photo: Option<Vec<u8>>, date: str)
 @derive(Copy)
 priv struct Squares { x: f32, y: f32, each: f32 }
 
-/// Where Hali's code goes: on the left, with room for 4 squares of white around it and a frame.
+/// Where Hali's code goes: on the left under the bar, with room for 4 squares of white around it.
 priv fn placed(q: ink.Qr) -> Squares {
-    let m = std.f32.floor(HIGH / (q.size.to_f32() + 10.0))
+    let room = HIGH - BAR
+    let m = std.f32.floor(room / (q.size.to_f32() + 8.0))
     let s = q.size.to_f32() * m
-    Squares { x: (HIGH - s) / 2.0, y: (HIGH - s) / 2.0, each: m }
+    Squares { x: EDGE + 4.0 * m, y: BAR + (room - s) / 2.0, each: m }
 }
 
-/// The squares in the middle left white for a heart, `side` on a side, or 0 when something fixed is there, as in bigger codes.
-priv fn hole(q: ink.Qr) -> u64 {
-    let side = q.size / 4 | 1
-    let from = (q.size - side) / 2
-    for y in from..from + side { for x in from..from + side { if q.fixed[y * q.size + x] { return 0 } } }
-    side
-}
-
-priv fn in_hole(q: ink.Qr, side: u64, x: u64, y: u64) -> bool {
-    let from = (q.size - side) / 2
-    x >= from && x < from + side && y >= from && y < from + side
-}
-
-/// Whether (`x`, `y`) is part of one of the small squares.
-priv fn near(small: Vec<(u64, u64)>, x: u64, y: u64) -> bool {
-    for (sx, sy) in small { if x + 2 >= sx && x <= sx + 2 && y + 2 >= sy && y <= sy + 2 { return true } }
-    false
-}
-
-/// A QR code made to look friendly: round dots, rounded finders, and a heart in the middle, which the code's error correction reads past.
-priv fn Panel.qr(mut p: Panel, q: ink.Qr, at: Squares) {
-    let m = at.each
-    let side = hole(q)
-    let small = q.small_squares()
-    for y in 0..q.size {
-        for x in 0..q.size {
-            if !q.at(x, y) || q.in_finder(x, y) || in_hole(q, side, x, y) || near(small, x, y) { continue }
-            // Nearly as wide as a square: smaller dots are harder to read from a blurry photo.
-            p.page.disc(at.x + (x.to_f32() + 0.5) * m, at.y + (y.to_f32() + 0.5) * m, m * 0.96)
-        }
-    }
-    // Solid, or a reader can't find them among the dots.
-    for (sx, sy) in small {
-        let x = at.x + sx.to_f32() * m
-        let y = at.y + sy.to_f32() * m
-        p.page.rounded(x - 2.0 * m, y - 2.0 * m, 5.0 * m, 5.0 * m, 1.6 * m)
-        p.page.black = false
-        p.page.rounded(x - m, y - m, 3.0 * m, 3.0 * m, 0.9 * m)
-        p.page.black = true
-        p.page.disc(x + 0.5 * m, y + 0.5 * m, m)
-    }
-    // Their middles are only a little round: some readers measure a finder corner to corner too.
-    let far = (q.size - 7).to_f32() * m
-    for (fx, fy) in [(0.0f32, 0.0f32), (far, 0.0), (0.0, far)] {
-        p.page.rounded(at.x + fx, at.y + fy, 7.0 * m, 7.0 * m, 2.2 * m)
-        p.page.black = false
-        p.page.rounded(at.x + fx + m, at.y + fy + m, 5.0 * m, 5.0 * m, 1.4 * m)
-        p.page.black = true
-        p.page.rounded(at.x + fx + 2.0 * m, at.y + fy + 2.0 * m, 3.0 * m, 3.0 * m, 1.0 * m)
-    }
-    if side > 0 {
-        let middle = q.size.to_f32() * m / 2.0
-        p.page.heart(at.x + middle, at.y + middle, (side.to_f32() - 1.6) * m)
-    }
-}
-
-/// Hali's QR code, framed, with a few words beside it. `link` is where it goes.
+/// Hali's QR code, dressed as a dull setup screen so that what it opens is a surprise. `link` is where it goes, and
+/// isn't shown: it reads as the display's, not hers.
 pub fn Panel.hali(mut p: Panel, link: str) {
+    p.bar("Link display", "TRMNL")
     let .Some(q) = ink.Qr.of(link) else {
-        let _ = p.text(link, EDGE, BAR, WIDE - 2.0 * EDGE, heavy(40.0))
+        let _ = p.text(link, EDGE, BAR + 60.0, WIDE - 2.0 * EDGE, plain(30.0))
         return
     }
     let at = placed(q)
     let m = at.each
-    let s = q.size.to_f32() * m
-    let edge = 4.5 * m
-    p.page.rounded(at.x - edge, at.y - edge, s + 2.0 * edge, s + 2.0 * edge, 3.0 * m)
-    p.page.black = false
-    p.page.rounded(at.x - edge + 3.0, at.y - edge + 3.0, s + 2.0 * edge - 6.0, s + 2.0 * edge - 6.0, 3.0 * m - 3.0)
-    p.page.black = true
-    p.qr(q, at)
-    let x = HIGH + EDGE
+    for y in 0..q.size { for x in 0..q.size { if q.at(x, y) { p.page.fill(at.x + x.to_f32() * m, at.y + y.to_f32() * m, m, m) } } }
+    let x = at.x + q.size.to_f32() * m + 4.0 * m + EDGE
     let w = WIDE - x - EDGE
-    p.write("Hali", x, 190.0, heavy(112.0))
-    p.page.heart(x + p.wide("Hali", heavy(112.0)) + 30.0, 120.0, 40.0)
-    let y = p.text("Scan me.", x + 4.0, 226.0, w, heavy(36.0))
-    let _ = p.text("Something made just for you.", x + 4.0, y + 6.0, w, plain(30.0))
-    let shown = link.replace("https://", "").replace("http://", "")
-    if shown.ends_with("/") { shown = shown[0..shown.len() - 1].clone() }
-    p.write(p.fitted(shown, plain(17.0), w), x + 4.0, HIGH - 36.0, plain(17.0))
+    let y = p.text("Scan code to link this display", x, BAR + 110.0, w, heavy(34.0))
+    let _ = p.text("Open the link on your phone to finish setup.", x, y + 18.0, w, plain(24.0))
+    p.write("Waiting for link...", x, HIGH - 40.0, plain(18.0))
 }
 
 /// What a display nobody has claimed shows: where to go, and its code to type there.

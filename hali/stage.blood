@@ -161,6 +161,23 @@ priv fn seed_of(what: str, i: u64) -> f64 { (std.hash.xxh64(std.bytes.of_str(wha
 
 priv const ROUND: str = "M-50 0 A50 50 0 1 0 50 0 A50 50 0 1 0 -50 0 Z"
 
+/// The first film anyone sees here, before any plan's: a letter rising out of a warm glow, hearts drifting up past it,
+/// and a ribbon drawing itself underneath.
+pub fn welcome_stage() -> Stage {
+    Stage { about: "A love letter rising, with hearts", palette: ["#3b1f5c", "#ff8fb8", "#fff3f8", "#ffd27a"], sky: [0, 1], things: [
+        Thing { what: "glow", kind: .Shape, path: ROUND, color: 3, size: 140.0, opacity: 0.25, depth: 0.1,
+            keys: [Key { at: 0.0, x: 50.0, y: 150.0, scale: 0.4 }, Key { at: 0.6, x: 50.0, y: 90.0, scale: 1.4 }] },
+        Thing { what: "stars", kind: .Shape, path: ROUND, color: 2, size: 1.2, many: 40, area: [0.0, 0.0, 100.0, 120.0], speed: 2.0, depth: 0.3,
+            keys: [Key { at: 0.0, x: 0.0, y: 0.0, fade: 0.2 }, Key { at: 0.7, x: 0.0, y: -8.0 }] },
+        Thing { what: "hearts", kind: .Glyph, glyph: "💗", size: 6.0, many: 12, area: [5.0, 60.0, 90.0, 120.0], sway: 4.0, speed: 1.2, depth: 0.7,
+            keys: [Key { at: 0.0, x: 0.0, y: 40.0, fade: 0.0 }, Key { at: 0.4, x: 0.0, y: 0.0 }, Key { at: 1.0, x: 0.0, y: -60.0, fade: 0.0 }] },
+        Thing { what: "ribbon", kind: .Line, path: "M-50 0 C-30 -30 -10 30 0 0 C10 -30 30 30 50 0", color: 1, size: 70.0, width: 3.0, depth: 0.9,
+            keys: [Key { at: 0.2, x: 50.0, y: 118.0, drawn: 0.0 }, Key { at: 0.6, x: 50.0, y: 112.0, drawn: 1.0 }] },
+        Thing { what: "letter", kind: .Glyph, glyph: "💌", size: 36.0, depth: 1.0, sway: 1.5,
+            keys: [Key { at: 0.0, x: 50.0, y: 140.0, scale: 0.3, fade: 0.0, turn: 12.0 }, Key { at: 0.45, x: 50.0, y: 82.0, turn: -6.0 }, Key { at: 1.0, x: 50.0, y: 70.0, scale: 1.15 }] },
+    ] }
+}
+
 /// A quiet scene for a card that has none of its own yet: its glow coming up under a sky of stars, and its emoji rising
 /// into it with a few sparkles.
 pub fn plain_stage(emoji: str, colors: Vec<str>) -> Stage {

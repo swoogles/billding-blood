@@ -1,6 +1,8 @@
 /// Plans nobody had to tag: Claude reads what's on the calendars as it comes, and whatever looks like something fun to
-/// look forward to is put to an admin, who adds it or doesn't. Each event is read once. What's put to an admin waits
-/// for them, and after a day and a half they're written to as well.
+/// look forward to is put to an admin, who adds it or doesn't. Each event is read once, but one with a word an admin
+/// always wants asked about is put to them without Claude. What's put to an admin waits for them, and after a day and a
+/// half they're written to as well. What an admin says about a plan, and any words of its card they changed, are kept
+/// here too, by the event, so they last however its card is made again.
 namespace hali
 
 /// Put to an admin and waiting, added by them, or let go.
@@ -24,7 +26,18 @@ pub struct Pick {
     /// When it was put to an admin, and whether they've been written to about it.
     pub found: i64 = 0,
     pub mailed: bool = false,
+    /// What an admin says it's really about, for Claude: only admins see it.
+    pub context: str = "",
+    /// The card's headline and line as an admin changed them, or "" for Claude's.
+    pub headline: str = "",
+    pub line: str = "",
+    /// Whether whoever wants to know has been told it's there.
+    pub told: bool = false,
 }
+
+/// A browser to tell when something new is added, and whose it is.
+@derive(std.Json, Eq)
+pub struct Watcher { pub endpoint: str, pub email: str }
 
 /// An event read already, and when it starts, so it's forgotten once it's over.
 @derive(std.Json, Eq)
@@ -35,6 +48,9 @@ pub struct Read { pub id: str, pub start: i64 }
 pub struct Picks {
     pub picks: Vec<Pick> = [],
     pub read: Vec<Read> = [],
+    /// Words an admin always wants asked about, such as a friend's name.
+    pub always: Vec<str> = [],
+    pub watchers: Vec<Watcher> = [],
 }
 
 /// How long an admin has to decide before they're written to.
@@ -48,6 +64,38 @@ pub fn Picks.has_read(p: Picks, id: str) -> bool { p.read.any { r => r.id == id 
 pub fn Picks.state_of(p: Picks, id: str) -> Option<PickState> {
     for k in p.picks { if k.id == id { return .Some(k.state) } }
     .None
+}
+
+/// The decision about the event `id`, if there's been one.
+pub fn Picks.pick_of(p: Picks, id: str) -> Option<Pick> {
+    for k in p.picks { if k.id == id { return .Some(k.clone()) } }
+    .None
+}
+
+/// The one for `plan`, made as added if there was none, for saying something about it.
+pub fn Picks.keep(mut p: Picks, plan: Plan) {
+    if plan.id.is_empty() || p.pick_of(plan.id) is .Some(_) { return }
+    p.picks.push(Pick { id: plan.id.clone(), title: plan.title.clone(), start: plan.start, end: plan.end, all_day: plan.all_day, place: plan.place.clone(), state: .Added })
+}
+
+/// Changes the one `id`, if it's there.
+pub fn Picks.change(mut p: Picks, id: str, with: |mut Pick|) -> bool {
+    for k in mut p.picks { if k.id == id { with(mut k); return true } }
+    false
+}
+
+/// The first of `words` in what an event says, whatever its case, or None.
+pub fn always_asked(words: Vec<str>, title: str, note: str, place: str) -> Option<str> {
+    let all = std.text.ascii_lower_str("$title\n$note\n$place")
+    for w in words { if !w.trim().is_empty() && all.contains(std.text.ascii_lower_str(w.trim())) { return .Some(w.trim()) } }
+    .None
+}
+
+/// Those let go and still ahead, soonest first, for putting back.
+pub fn Picks.let_go(p: Picks, now: i64) -> Vec<Pick> {
+    let out = p.picks.filter { k => k.state == .Skipped && k.end > now }
+    out.sort_by() { a, b => a.start.cmp(b.start) }
+    out
 }
 
 /// Those waiting for an admin, soonest first.

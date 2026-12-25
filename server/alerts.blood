@@ -100,6 +100,16 @@ pub fn tell_admins(config: Config) needs { Db, http.Client, std.sys.Clock, std.s
     }
 }
 
+/// Tells one browser, through its push service, that there's news for it. False when it's gone for good and should be
+/// forgotten. One that can't be told now is only logged.
+pub fn tell_browser(config: Config, endpoint: str, stage: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    let .Some(origin) = push_origin(endpoint, is_local(config.base_domain)) else { return false }
+    let status: u16 = push_to(config, endpoint, origin) catch { Upstream { why, .. } => { log("error", stage, "not told", why); return true } }
+    if status == 404 || status == 410 { return false }
+    if status >= 300 { log("error", stage, "not told", "$origin answered $status") } else { log("info", stage, "told", origin) }
+    true
+}
+
 priv fn forget_device(endpoint: str) needs { Db } fails { DbFailed } { let _ = Db.query("alerts-drop", "DELETE FROM auth.request_alerts WHERE endpoint = $$1", [t(endpoint)])? }
 
 /// An admin's browser, from the bar in any app, asking to be told or not.

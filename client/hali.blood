@@ -1,5 +1,5 @@
-/// Hali: a few sweet things for one person. What's coming up that's fun, each with its own card, and favorite photos,
-/// newest first, added from a phone.
+/// Hali: a few sweet things for one person. What's coming up that's fun, each with its own card and film. Favorite
+/// photos are here too, newest first, but their tab is put away for now. The first few visits begin with a welcome.
 namespace client
 
 @derive(Copy, Eq)
@@ -15,8 +15,13 @@ pub enum HaliMsg {
     AddPhotos,
     /// For admins: which calendars are read, and a card for a plan typed in.
     AddCalendar, RemoveCalendar(u64), NameCalendar(u64), TryCard,
-    /// For admins: what Claude suggested, by place, added or let go.
-    Pick(u64, bool),
+    /// For admins: what Claude suggested, by place, added or let go; a plan, by place, to change or take out; one taken
+    /// out, by place, to put back; and the words always asked about.
+    Pick(u64, bool), Change(u64), Hide(u64), PutBack(u64), Always,
+    /// Being told when something new is added, or no longer.
+    Watch,
+    /// The welcome's film, or putting the welcome away.
+    Welcome, Welcomed,
     /// All of them over the page, from the one at this place.
     Look(u64),
     Edit,
@@ -43,7 +48,18 @@ pub struct Hali {
     pub shown: u64 = SHOWN,
     pub about: str = "",
     pub busy: bool = false,
+    /// The event a link asked to open, until it's there to open.
+    pub wanted: str = "",
+    /// Whether this visit begins with the welcome, and how much has been seen of Hali on this device.
+    pub welcoming: bool = false,
+    pub seen: u64 = 0,
 }
+
+/// Visits count one and opening the scroll through two, and once this much has been seen the welcome stays away.
+priv const SEEN_ENOUGH: u64 = 5
+
+@derive(std.Json)
+priv struct Placed { plan: str = "" }
 
 /// How many photos show at first, and each time more are asked for.
 priv const SHOWN: u64 = 24
@@ -63,7 +79,16 @@ pub fn hali_ticked(mut m: Model) {
 
 pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
     match e {
-        .Went(_) => { if m.page.stage == .Loading { m.page.ask_who(); m.page.look_again("/api/hali"); m.page.get("plans", "/api/hali/plans") } },
+        .Went(text) => {
+            if (try std.json.decode<Placed>(text)).ok() is .Some(at) && !at.plan.is_empty() { m.hali.wanted = at.plan.clone() }
+            if m.page.stage == .Loading { m.page.ask_who(); m.page.recall(WELCOME); m.page.look_again("/api/hali"); m.page.get("plans", "/api/hali/plans") }
+        },
+        .Remembered(a) => {
+            if a.key != WELCOME { return false }
+            m.hali.seen = if a.status == 200 { a.body.trim().parse_u64() ?? SEEN_ENOUGH } else { 0 }
+            m.hali.welcoming = m.hali.seen < SEEN_ENOUGH
+            if m.hali.welcoming { m.saw(1) }
+        },
         .Answered(a) => {
             if m.page.is_old_look(a) { return true }
             if a.status == 401 { m.hali = Hali {}; m.page.signed_out() }
@@ -73,6 +98,7 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
                     m.hali.horizon = h
                     m.update_reel()
                     m.make_next_card()
+                    m.open_wanted()
                     // Opening Hali has the calendars looked through, at most so often, so an admin hears of what's new.
                     if !m.hali.looked {
                         m.hali.looked = true
@@ -88,9 +114,17 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
                 } else if !a.is_good() { m.page.trouble = a.why() }
             }
             else if a.key == "looked" { m.page.get("plans", "/api/hali/plans") }
-            else if a.key == "pick" {
+            else if a.key == "pick" || a.key == "change" || a.key == "hide" || a.key == "always" || a.key == "watch" {
                 m.hali.busy = false
-                if a.is_good() && (try std.json.decode<hali.Horizon>(a.body)).ok() is .Some(h) { m.hali.horizon = h; m.update_reel(); m.make_next_card() } else { m.page.trouble = a.why() }
+                if a.is_good() && (try std.json.decode<hali.Horizon>(a.body)).ok() is .Some(h) {
+                    m.hali.horizon = h
+                    m.update_reel()
+                    m.make_next_card()
+                    if a.key == "change" { m.page.say("Saved") }
+                    else if a.key == "hide" { m.page.say("Taken out. It's still on the calendar.") }
+                    else if a.key == "always" { m.page.say("Saved") }
+                    else if a.key == "watch" { m.page.say(if m.hali.horizon.watching { "You'll hear when something new is added" } else { "You won't be told any more" }) }
+                } else { m.page.trouble = a.why() }
             }
             else if a.key == "try" {
                 m.hali.busy = false
@@ -129,6 +163,27 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
                 m.hali.busy = true
                 m.page.ask(kit.Request { op: "fetch", key: "calendar", method: "DELETE", path: "/api/hali/calendars/${m.hali.about}" })
             }
+            else if f.id == "pick-add" && !m.hali.about.is_empty() {
+                m.hali.busy = true
+                m.page.say("Added. Its card is on its way.")
+                m.page.ask(kit.Request { op: "fetch", key: "pick", method: "POST", path: "/api/hali/picks/${m.hali.about}", body: std.json.encode(hali.Choice { add: true, context: first.clone() }) })
+            }
+            else if f.id == "plan-change" && !m.hali.about.is_empty() {
+                let again = m.hali.horizon.plans.any { p => p.key == m.hali.about && p.context.trim() != first }
+                m.hali.busy = true
+                if again { m.page.say("Claude is making its card and film again. That takes about half a minute…") }
+                m.page.ask(kit.Request { op: "fetch", key: "change", method: "POST", path: "/api/hali/plans/${m.hali.about}", body: std.json.encode(hali.Change { context: first.clone(), headline: (f.values.get(1) ?? "").clone(), line: (f.values.get(2) ?? "").clone() }), patience: CLAUDE_PATIENCE })
+            }
+            else if f.id == "plan-hide" && first == HIDE && !m.hali.about.is_empty() {
+                m.hali.busy = true
+                m.page.ask(kit.Request { op: "fetch", key: "hide", method: "DELETE", path: "/api/hali/plans/${m.hali.about}" })
+            }
+            else if f.id == "always" {
+                let words: Vec<str> = []
+                for w in first.split(",") { if !w.trim().is_empty() { words.push(w.trim()) } }
+                m.hali.busy = true
+                m.page.ask(kit.Request { op: "fetch", key: "always", method: "PUT", path: "/api/hali/always", body: std.json.encode(hali.Words { words }), patience: CLAUDE_PATIENCE })
+            }
             else if f.id == "try" && !first.is_empty() {
                 m.hali.busy = true
                 m.page.say("Claude is making its card and film. That takes about half a minute…")
@@ -150,11 +205,18 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
 
 priv const REMOVE: str = "Remove it"
 priv const REMOVE_CALENDAR: str = "Stop reading it"
+priv const HIDE: str = "Take it out"
+/// What's kept on the device: how much of Hali has been seen there.
+priv const WELCOME: str = "welcome"
 /// Claude takes half a minute or so over a card with its film, and the server waits up to 90 seconds for it.
 priv const CLAUDE_PATIENCE: u64 = 95
 
 @derive(std.Json)
 priv struct CalendarAsked { url: str, name: str }
+
+/// What the page needs to have this browser told of new plans, or no longer.
+@derive(std.Json)
+priv struct Watch { key: str, on: bool }
 
 /// What to call a calendar here: its name, or where it's from when it has none.
 priv fn calendar_title(c: hali.Calendar) -> str { if c.name.is_empty() { c.host.clone() } else { c.name.clone() } }
@@ -171,11 +233,37 @@ priv fn Model.shown_of(m: Model, p: hali.Plan) -> Shown {
     Shown { key: p.key.clone(), title: p.title.clone(), until: hali.until(p, m.home_seconds()), when: when_of(p), place: p.place.clone(), card, moving: film.moving() }
 }
 
-/// Every plan over the whole page, from the one at `start`.
+/// Every plan over the whole page, from the one at `start`, after the welcome's film while there is one.
 priv fn Model.open_reel(mut m: Model, start: u64) {
     let r = m.reel()
-    r.start = start
+    r.start = if m.hali.welcoming { start + 1 } else { start }
+    m.saw(2)
     if !r.plans.is_empty() { m.page.ask(kit.Request { op: "reel", body: std.json.encode(r) }) }
+}
+
+/// Counts what's been seen on this device, for when the welcome should stay away.
+priv fn Model.saw(mut m: Model, much: u64) {
+    m.hali.seen += much
+    m.page.keep(WELCOME, "${m.hali.seen}")
+}
+
+/// Opens the plan a link asked for, once the plans are here: a notification of something new links to it.
+priv fn Model.open_wanted(mut m: Model) {
+    if m.hali.wanted.is_empty() { return }
+    let want = m.hali.wanted.clone()
+    m.hali.wanted = ""
+    m.page.put_in_address(false, "{}")
+    let plans = m.hali.horizon.plans
+    for i in 0..plans.len() { if plans[i].id == want || plans[i].key == want { m.open_reel(i); return } }
+    m.page.say("That one isn't coming up any more")
+}
+
+/// The welcome, as the scroll through shows it.
+priv fn welcome_shown() -> Shown {
+    let stage = hali.welcome_stage()
+    Shown { key: "welcome", title: "Welcome", until: "", when: "", place: "",
+        card: .Some(hali.Card { emoji: "💌", headline: "Hi Hali", line: "Fun things coming up, each with its own little film. Keep scrolling.", colors: stage.palette.clone() }),
+        moving: (stage.checked() ?? stage).moving() }
 }
 
 /// Those ahead, then those tried, each tried one known apart from any other tried with the same words.
@@ -191,6 +279,7 @@ priv fn every_plan(h: Hali) -> Vec<hali.Plan> {
 
 priv fn Model.reel(m: Model) -> Reel {
     let plans: Vec<Shown> = []
+    if m.hali.welcoming { plans.push(welcome_shown()) }
     for p in every_plan(m.hali) { plans.push(m.shown_of(p)) }
     Reel { plans }
 }
@@ -253,12 +342,49 @@ pub fn update_hali(mut m: Model, msg: HaliMsg) {
         .Open(i) => m.open_reel(i),
         .Pick(i, add) => {
             let .Some(k) = m.hali.horizon.suggested.get_cloned(i) else { return }
+            m.hali.about = k.id.clone()
+            if add {
+                m.page.show_form(kit.a_form("pick-add", "Add ${k.title}", "Claude makes its card and film from what the calendar says. If that gives the wrong idea, say what it's really about. Only you see this.", "Add", [
+                    kit.Field { label: "What it's really about", kind: "note", hint: "Optional. A weekend away with old friends, a surprise…" },
+                ]))
+                return
+            }
             m.hali.busy = true
-            m.page.say(if add { "Added. Its card is on its way." } else { "Let go" })
-            m.page.ask(kit.Request { op: "fetch", key: "pick", method: "POST", path: "/api/hali/picks/${k.id}", body: std.json.encode(hali.Choice { add }) })
+            m.page.say("Let go")
+            m.page.ask(kit.Request { op: "fetch", key: "pick", method: "POST", path: "/api/hali/picks/${k.id}", body: std.json.encode(hali.Choice { add: false }) })
         },
+        .Change(i) => {
+            let .Some(p) = m.hali.horizon.plans.get_cloned(i) else { return }
+            m.hali.about = p.key.clone()
+            let (headline, line) = if p.card is .Some(c) { (c.headline.clone(), c.line.clone()) } else { ("", "") }
+            m.page.show_form(kit.a_form("plan-change", "Change ${p.title}", "Say what it's really about and Claude makes its card and film again. Or only change its words. Only you see what it's about.", "Save", [
+                kit.Field { label: "What it's really about", kind: "note", value: p.context.clone(), hint: "A weekend away with old friends, a surprise…" },
+                kit.Field { label: "Headline", value: headline, hint: "Leave it empty for Claude's" },
+                kit.Field { label: "Line", value: line, hint: "Leave it empty for Claude's" },
+            ]))
+        },
+        .Hide(i) => {
+            let .Some(p) = m.hali.horizon.plans.get_cloned(i) else { return }
+            m.hali.about = p.key.clone()
+            m.page.show_sheet("plan-hide", "Take ${p.title} out of Hali?", "It stays on the calendar. You can put it back under Taken out.", "", [HIDE.clone()])
+        },
+        .PutBack(i) => {
+            let .Some(k) = m.hali.horizon.let_go.get_cloned(i) else { return }
+            m.hali.busy = true
+            m.page.say("Put back")
+            m.page.ask(kit.Request { op: "fetch", key: "pick", method: "POST", path: "/api/hali/picks/${k.id}", body: std.json.encode(hali.Choice { add: true, context: k.context.clone() }) })
+        },
+        .Always => m.page.show_form(kit.a_form("always", "Always ask about", "Events that mention any of these come to you as they are, without Claude deciding. Only you see this.", "Save", [
+            kit.Field { label: "Words, with commas between", value: std.text.join(m.hali.horizon.always, ", "), hint: "A friend's name, a place…" },
+        ])),
+        .Watch => {
+            m.hali.busy = true
+            m.page.ask(kit.Request { op: "watch", body: std.json.encode(Watch { key: m.hali.horizon.push_key.clone(), on: !m.hali.horizon.watching }) })
+        },
+        .Welcome => m.open_reel(0) ,
+        .Welcomed => { m.hali.welcoming = false; m.hali.seen = SEEN_ENOUGH; m.page.keep(WELCOME, "$SEEN_ENOUGH"); m.update_reel() },
         .Reel => m.open_reel(0),
-        .AddCalendar => m.page.show_form(kit.a_form("calendar", "Add a calendar", "Paste its secret address in iCal format. It's kept sealed, and only events with #hali in them are ever shown.", "Add", [
+        .AddCalendar => m.page.show_form(kit.a_form("calendar", "Add a calendar", "Paste its secret address in iCal format. It's kept sealed. Claude reads what's on it and asks you before anything is shown.", "Add", [
             kit.Field { label: "Secret address", hint: "https://calendar.google.com/calendar/ical/…/basic.ics" },
             kit.Field { label: "Name", hint: "Leave empty to use the calendar's own" },
         ])),
@@ -299,8 +425,9 @@ priv fn hali_button(key: str, label: str, msg: HaliMsg, kind: kit.Kind) -> kit.B
 priv fn tab_of(m: Model, t: HaliTab) -> kit.Kind { if m.hali.tab == t { .Chosen } else { .Plain } }
 
 fn hali_actions(m: Model) -> Vec<kit.Button<Msg>> {
-    let out: Vec<kit.Button<Msg>> = [hali_button("ahead", "Coming up", .Go(.Ahead), tab_of(m, .Ahead)), hali_button("photos", "Photos", .Go(.Photos), tab_of(m, .Photos))]
-    if m.hali.horizon.admin { out.push(hali_button("calendars", "Calendars", .Go(.Calendars), tab_of(m, .Calendars))) }
+    // Photos are put away until there are enough of them.
+    let out: Vec<kit.Button<Msg>> = []
+    if m.hali.horizon.admin { out.push(hali_button("ahead", "Coming up", .Go(.Ahead), tab_of(m, .Ahead))); out.push(hali_button("calendars", "Calendars", .Go(.Calendars), tab_of(m, .Calendars))) }
     if m.hali.tab != .Photos { return out }
     out.push(hali_button("add", "Add photos", .AddPhotos, .Primary))
     if !m.hali.album.photos.is_empty() {
@@ -314,12 +441,16 @@ priv fn ahead_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let h = m.hali.horizon
     let now = m.home_seconds()
     let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.hero_row("Coming up", if h.plans.is_empty() { "" } else if h.plans.len() == 1 { "One fun thing ahead" } else { "${h.plans.len()} fun things ahead" })]
-    if !h.plans.is_empty() || !m.hali.tried.is_empty() || h.admin {
-        let buttons: Vec<kit.Button<Msg>> = []
-        if !h.plans.is_empty() || !m.hali.tried.is_empty() { buttons.push(hali_button("reel", "Scroll through", .Reel, .Primary)) }
-        if h.admin { buttons.push(hali_button("try-here", "Try a card", .TryCard, .Plain)) }
-        rows.push(.Line { text: "", buttons })
+    if m.hali.welcoming {
+        rows.push(m.page.quote_row("Welcome", "💌 Hi Hali\nThis little page keeps the fun things coming up, each with its own tiny film. Tap Watch, then scroll slowly to see them play.", "", [
+            hali_button("welcome", "Watch", .Welcome, .Primary), hali_button("welcomed", "Got it", .Welcomed, .Quiet),
+        ]))
     }
+    let buttons: Vec<kit.Button<Msg>> = []
+    if !h.plans.is_empty() || !m.hali.tried.is_empty() { buttons.push(hali_button("reel", "Scroll through", .Reel, if m.hali.welcoming { .Plain } else { .Primary })) }
+    if !h.push_key.is_empty() { buttons.push(hali_button("watch", if h.watching { "Stop telling me" } else { "Tell me about new ones" }, .Watch, .Quiet)) }
+    if h.admin { buttons.push(hali_button("try-here", "Try a card", .TryCard, .Plain)) }
+    if !buttons.is_empty() { rows.push(.Line { text: "", buttons }) }
     if !h.suggested.is_empty() {
         rows.push(.Heading("Might be fun"))
         for r in m.page.note_rows<Msg>("Claude spotted these on the calendars. Add one and it gets its card here; let it go and she never sees it. Only you see this.") { rows.push(r.clone()) }
@@ -340,9 +471,19 @@ priv fn ahead_rows(m: Model) -> Vec<kit.Row<Msg>> {
     for i in 0..h.plans.len() {
         let p = h.plans[i]
         let head = txt.dotted([hali.until(p, now), when_of(p)])
-        let foot = txt.dotted([p.place.clone(), if p.card is .None && h.cards && !m.hali.stuck { "Making its card…" } else { "" }])
+        let foot = txt.dotted([p.place.clone(), if p.card is .None && h.cards && !m.hali.stuck { "Making its card…" } else { "" }, if h.admin && !p.context.is_empty() { "You said: ${p.context}" } else { "" }])
         let text = if p.card is .Some(c) { "${c.emoji} ${c.headline}\n${c.line}\n\n${p.title}" } else { p.title.clone() }
-        rows.push(if i == 0 { m.page.quote_row(head, text, foot, [hali_button("open-$i", "Open", .Open(i), .Primary)]) } else { m.page.card_row(head, text, foot, [hali_button("open-$i", "Open", .Open(i), .Plain)]) })
+        let buttons: Vec<kit.Button<Msg>> = [hali_button("open-$i", "Open", .Open(i), if i == 0 { .Primary } else { .Plain })]
+        if h.admin && !p.id.is_empty() { buttons.push(hali_button("change-$i", "Change", .Change(i), .Quiet)); buttons.push(hali_button("hide-$i", "Take out", .Hide(i), .Quiet)) }
+        rows.push(if i == 0 { m.page.quote_row(head, text, foot, buttons) } else { m.page.card_row(head, text, foot, buttons) })
+    }
+    if !h.let_go.is_empty() {
+        rows.push(.Heading("Taken out"))
+        for r in m.page.note_rows<Msg>("Let go or taken out, and still ahead. Only you see these.") { rows.push(r.clone()) }
+        for i in 0..h.let_go.len() {
+            let k = h.let_go[i]
+            rows.push(m.page.card_row(txt.dotted([pick_when(k), k.calendar.clone()]), k.title, "", [hali_button("put-back-$i", "Put back", .PutBack(i), .Quiet)]))
+        }
     }
     if !m.hali.tried.is_empty() {
         rows.push(.Heading("Tried"))
@@ -370,6 +511,10 @@ priv fn calendar_rows(m: Model) -> Vec<kit.Row<Msg>> {
         rows.push(m.page.card_row(status, calendar_title(c), from, buttons))
     }
     rows.push(.Line { text: "", buttons: [hali_button("add-calendar", "Add a calendar", .AddCalendar, .Primary), hali_button("try", "Try a card", .TryCard, .Plain)] })
+    rows.push(.Heading("Always ask about"))
+    let always = m.hali.horizon.always
+    for r in m.page.note_rows<Msg>("Events that mention any of these come to you as they are, without Claude deciding.") { rows.push(r.clone()) }
+    rows.push(.Line { text: if always.is_empty() { "Nothing yet" } else { std.text.join(always, ", ") }, buttons: [hali_button("always", "Change", .Always, .Quiet)] })
     rows.push(.Heading("Finding a calendar's secret address"))
     for r in m.page.note_rows<Msg>("The Calendar app doesn't show it, and a link to Google Calendar opens the app, so type the address yourself. On an iPhone: turn on Settings, Safari, Request Desktop Website for all websites, open a private tab, and type calendar.google.com/calendar/r/settings. If the app still opens, offload it for a minute in Settings, General, iPhone Storage: your events stay in your account. On Android: turn off Open supported links under Settings, Apps, Google Calendar, Open by default, then use Chrome's Desktop site.") { rows.push(r.clone()) }
     for r in m.page.note_rows<Msg>("Then pick the calendar under Settings for my calendars, then Integrate calendar, and copy the Secret address in iCal format. It's like a password for that calendar: paste it only here. Reset there makes an old one stop working.") { rows.push(r.clone()) }

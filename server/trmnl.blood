@@ -16,6 +16,8 @@ const TRMNL_NO_CALENDAR: u32 = 810
 const TRMNL_CLAIM: u32 = 811
 const TRMNL_FORGET: u32 = 812
 const TRMNL_PREVIEW: u32 = 813
+/// Where the Hali screen's code goes: it reads as the display's own, and takes whoever scans it on to Hali.
+pub const TRMNL_PAIR: u32 = 814
 
 pub fn trmnl_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/setup", TRMNL_SETUP)?
@@ -32,6 +34,7 @@ pub fn trmnl_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Post, "/api/devices/{code}/claim", TRMNL_CLAIM)?
     work(mut b, .Delete, "/api/devices/{code}", TRMNL_FORGET)?
     work(mut b, .Get, "/api/preview/{screen}", TRMNL_PREVIEW)?
+    work(mut b, .Get, "/pair", TRMNL_PAIR)?
 }
 
 /// Whether a display asks this, and not a page. Every app's page has settings of its own at the path a display wakes with.
