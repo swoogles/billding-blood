@@ -8,6 +8,11 @@ pub const MOST_PLANS: u64 = 40
 @derive(std.Json, Copy, Eq, Show)
 pub enum Scene { Confetti, Hearts, Stars, Snow, Bubbles, Fireflies, Petals, Sunburst }
 
+/// How a card arrives. Classic floats in over its scene, Ticket tears open, Trip flies a little plane across a map,
+/// Candle glows in by candlelight, Party bursts out of a popper, and Postcard turns over to show what's written on it.
+@derive(std.Json, Copy, Eq, Show)
+pub enum Look { Classic, Ticket, Trip, Candle, Party, Postcard }
+
 /// A card for one plan. `colors` are the sky, the glow and the words, as #rrggbb.
 @derive(std.Json, Eq)
 pub struct Card {
@@ -16,6 +21,7 @@ pub struct Card {
     pub line: str,
     pub scene: Scene,
     pub colors: Vec<str>,
+    pub look: Look = Look.Classic,
 }
 
 /// Something fun ahead. Times are seconds since 1970 as a clock at home counts them. `key` changes whenever what it
@@ -40,6 +46,26 @@ pub struct Horizon {
     pub calendars: u64 = 0,
     pub unread: u64 = 0,
     pub cards: bool = false,
+    /// Whether the one asking may change which calendars are read.
+    pub admin: bool = false,
+}
+
+/// A calendar, as an admin sees it: never its address, which is as good as a password. `id` names it for removing.
+@derive(std.Json)
+pub struct Calendar {
+    pub id: str,
+    pub host: str,
+    /// From the server's own settings, which only a deploy changes.
+    pub fixed: bool = false,
+    /// How many plans it has ahead, or None when it couldn't be read just now.
+    pub tagged: Option<u64> = .None,
+}
+
+/// A plan to try a card on, without a calendar.
+@derive(std.Json)
+pub struct Trial {
+    pub title: str,
+    pub note: str = "",
 }
 
 /// Whether an event is one for here.
@@ -98,7 +124,7 @@ pub fn Card.checked(c: Card) -> Option<Card> {
     let colors: Vec<str> = []
     let fallbacks = ["#2b1a4a", "#ffb3c7", "#fff7fb"]
     for i in 0..fallbacks.len() { colors.push(if c.colors.get_cloned(i) is .Some(x) && is_color(x) { std.text.ascii_lower_str(x) } else { fallbacks[i].clone() }) }
-    .Some(Card { emoji: first_chars(c.emoji.trim(), 8), headline, line: first_chars(c.line.trim(), 160), scene: c.scene, colors })
+    .Some(Card { emoji: first_chars(c.emoji.trim(), 8), headline, line: first_chars(c.line.trim(), 160), scene: c.scene, colors, look: c.look })
 }
 
 priv fn is_color(x: str) -> bool {

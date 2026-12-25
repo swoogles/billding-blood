@@ -14,3 +14,26 @@
 @keyframes hali-out { to { opacity:0; transform:scale(1.04) } }
 @keyframes hali-pop { from { opacity:0; transform:scale(.2) rotate(-20deg) } }
 @keyframes hali-up { from { opacity:0; transform:translateY(18px) } }
+
+/* Each look. The words sit on paper for a ticket and a postcard, and straight on the sky otherwise. */
+.hali-card .stub, .hali-card .stamp { display:none }
+.hali-card.look-Ticket .paper, .hali-card.look-Postcard .paper { position:relative; display:flex; max-width:min(600px, 90vw); margin:0 auto; background:var(--ink); color:var(--sky); border-radius:14px; box-shadow:0 18px 50px rgb(0 0 0 / .45) }
+.hali-card.look-Ticket .paper { animation:hali-slide 600ms cubic-bezier(.2,1.2,.4,1) both; -webkit-mask:radial-gradient(circle 14px at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 14px at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat }
+.hali-card.look-Ticket .stub { display:grid; place-items:center; width:64px; border-left:3px dashed color-mix(in srgb, var(--sky) 40%, transparent); animation:hali-tear 900ms ease-in 1600ms both }
+.hali-card.look-Ticket .stub span { writing-mode:vertical-rl; font-weight:800; letter-spacing:.2em; text-transform:uppercase; font-size:13px }
+.hali-card.look-Ticket h2, .hali-card.look-Postcard h2 { text-shadow:none }
+.hali-card.look-Ticket .when, .hali-card.look-Postcard .when { background:var(--sky); color:var(--ink) }
+.hali-card.look-Postcard { perspective:1200px }
+.hali-card.look-Postcard .paper { animation:hali-turn 1100ms cubic-bezier(.3,1.2,.4,1) 200ms both; background:repeating-linear-gradient(transparent 0 31px, color-mix(in srgb, var(--sky) 12%, transparent) 31px 32px), var(--ink) }
+.hali-card.look-Postcard .stamp { display:grid; place-items:center; position:absolute; top:14px; right:14px; width:54px; height:62px; font-size:30px; background:var(--glow); border:3px dotted var(--ink); outline:2px solid var(--glow); transform:rotate(6deg) }
+.hali-card.look-Postcard .emoji { display:none }
+.hali-card.look-Postcard .words { padding-top:88px }
+.hali-card.look-Candle { background:#120a06 }
+.hali-card.look-Candle .words > * { animation-duration:1600ms }
+.hali-card.look-Candle .emoji { animation:hali-glow 2400ms ease-out both; filter:drop-shadow(0 0 30px var(--glow)) }
+.hali-card.look-Trip .words { animation:hali-up 600ms ease-out 1900ms both }
+.hali-card.look-Party .emoji { animation:hali-pop 700ms cubic-bezier(.2,1.8,.4,1) 250ms both }
+@keyframes hali-slide { from { opacity:0; transform:translateX(-60vw) rotate(-8deg) } }
+@keyframes hali-tear { to { transform:translate(40px, 70vh) rotate(38deg); opacity:0 } }
+@keyframes hali-turn { from { transform:rotateY(180deg) scale(.7); opacity:.2 } }
+@keyframes hali-glow { from { opacity:0; filter:drop-shadow(0 0 0 var(--glow)) } }

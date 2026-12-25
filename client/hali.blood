@@ -3,7 +3,7 @@
 namespace client
 
 @derive(Copy, Eq)
-pub enum HaliTab { Ahead, Photos }
+pub enum HaliTab { Ahead, Photos, Calendars }
 
 @derive(Copy)
 pub enum HaliMsg {
@@ -11,6 +11,8 @@ pub enum HaliMsg {
     /// A plan's card over the whole page, by place.
     Open(u64),
     AddPhotos,
+    /// For admins: which calendars are read, and a card for a plan typed in.
+    AddCalendar, RemoveCalendar(u64), TryCard,
     /// All of them over the page, from the one at this place.
     Look(u64),
     Edit,
@@ -26,6 +28,7 @@ pub struct Hali {
     pub making: str = "",
     pub stuck: bool = false,
     pub album: hali.Album = hali.Album {},
+    pub calendars: Vec<hali.Calendar> = [],
     /// Whether each photo has a Remove under it, how many are showing, and the photo a question is about.
     pub editing: bool = false,
     pub shown: u64 = SHOWN,
@@ -52,6 +55,17 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
             else if a.key == "plans" {
                 if a.is_good() && (try std.json.decode<hali.Horizon>(a.body)).ok() is .Some(h) { m.hali.horizon = h; m.make_next_card() }
             }
+            else if a.key == "calendars" || a.key == "calendar" {
+                m.hali.busy = false
+                if a.is_good() && (try std.json.decode<Vec<hali.Calendar>>(a.body)).ok() is .Some(all) {
+                    m.hali.calendars = all
+                    if a.key == "calendar" { m.page.say("Saved"); m.page.get("plans", "/api/hali/plans") }
+                } else if !a.is_good() { m.page.trouble = a.why() }
+            }
+            else if a.key == "try" {
+                m.hali.busy = false
+                if a.is_good() && (try std.json.decode<hali.Plan>(a.body)).ok() is .Some(p) { m.open_plan(p) } else { m.page.trouble = a.why() }
+            }
             else if a.key == "card" {
                 m.hali.making = ""
                 if a.is_good() && (try std.json.decode<hali.Plan>(a.body)).ok() is .Some(p) {
@@ -72,7 +86,20 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
         },
         .Filled(f) => {
             let first = (f.values.get(0) ?? "").trim()
-            if f.id == "photos" && !first.is_empty() { m.hali.busy = true; m.page.send_photos("photos", "/api/hali/photos", first) }
+            if f.id == "calendar" && !first.is_empty() {
+                m.hali.busy = true
+                m.page.ask(kit.Request { op: "fetch", key: "calendar", method: "POST", path: "/api/hali/calendars", body: std.json.encode(CalendarAsked { url: first.clone() }) })
+            }
+            else if f.id == "calendar-remove" && first == REMOVE_CALENDAR && !m.hali.about.is_empty() {
+                m.hali.busy = true
+                m.page.ask(kit.Request { op: "fetch", key: "calendar", method: "DELETE", path: "/api/hali/calendars/${m.hali.about}" })
+            }
+            else if f.id == "try" && !first.is_empty() {
+                m.hali.busy = true
+                m.page.say("Asking Claude for a card…")
+                m.page.ask(kit.Request { op: "fetch", key: "try", method: "POST", path: "/api/hali/try", body: std.json.encode(hali.Trial { title: first.clone(), note: (f.values.get(1) ?? "").clone() }) })
+            }
+            else if f.id == "photos" && !first.is_empty() { m.hali.busy = true; m.page.send_photos("photos", "/api/hali/photos", first) }
             else if f.id == "remove" && first == REMOVE && !m.hali.about.is_empty() {
                 m.hali.busy = true
                 m.page.ask(kit.Request { op: "fetch", key: "remove", method: "DELETE", path: "/api/hali/photos/${m.hali.about}" })
@@ -87,6 +114,16 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
 }
 
 priv const REMOVE: str = "Remove it"
+priv const REMOVE_CALENDAR: str = "Stop reading it"
+
+@derive(std.Json)
+priv struct CalendarAsked { url: str }
+
+/// Shows `p`'s card over the whole page.
+priv fn Model.open_plan(mut m: Model, p: hali.Plan) {
+    let shown = Shown { title: p.title.clone(), until: hali.until(p, m.home_seconds()), when: when_of(p), place: p.place.clone(), card: p.card.clone() }
+    m.page.ask(kit.Request { op: "card", body: std.json.encode(shown) })
+}
 
 /// Asks for the card of the soonest plan that has none, one at a time.
 priv fn Model.make_next_card(mut m: Model) {
@@ -128,12 +165,23 @@ priv fn photo_link(p: hali.Photo) -> str { "/api/hali/photos/${p.id}" }
 pub fn update_hali(mut m: Model, msg: HaliMsg) {
     let all = m.hali.album.photos.clone()
     match msg {
-        .Go(tab) => { m.hali.tab = tab; m.hali.editing = false; m.page.scroll_to_top() },
-        .Open(i) => {
-            let .Some(p) = m.hali.horizon.plans.get_cloned(i) else { return }
-            let shown = Shown { title: p.title.clone(), until: hali.until(p, m.home_seconds()), when: when_of(p), place: p.place.clone(), card: p.card.clone() }
-            m.page.ask(kit.Request { op: "card", body: std.json.encode(shown) })
+        .Go(tab) => {
+            m.hali.tab = tab
+            m.hali.editing = false
+            m.page.scroll_to_top()
+            if tab == .Calendars { m.page.get("calendars", "/api/hali/calendars") }
         },
+        .Open(i) => { if m.hali.horizon.plans.get_cloned(i) is .Some(p) { m.open_plan(p) } },
+        .AddCalendar => m.page.show_form(kit.a_form("calendar", "Add a calendar", "Paste its secret address in iCal format. It's kept sealed, and only events with #hali in them are ever shown.", "Add", [kit.Field { label: "Secret address", hint: "https://calendar.google.com/calendar/ical/…/basic.ics" }])),
+        .RemoveCalendar(i) => {
+            let .Some(c) = m.hali.calendars.get_cloned(i) else { return }
+            m.hali.about = c.id.clone()
+            m.page.show_sheet("calendar-remove", "Stop reading ${c.host}?", "Its plans leave Hali. You can add it again later.", "", [REMOVE_CALENDAR.clone()])
+        },
+        .TryCard => m.page.show_form(kit.a_form("try", "Try a card", "Write a plan as you would on the calendar. Claude makes its card, which opens here and isn't kept.", "Make it", [
+            kit.Field { label: "What", hint: "Dinner at our favorite place" },
+            kit.Field { label: "Notes", kind: "note", hint: "What's in the event's description" },
+        ])),
         .AddPhotos => m.page.show_form(kit.a_form("photos", "Add photos", "Pick one or a few. They're made smaller on the way, and only the people let into Hali can see them.", "Add", [kit.Field { label: "Photos", kind: "photos" }])),
         .Look(i) => {
             let links: Vec<str> = []
@@ -158,6 +206,7 @@ priv fn tab_of(m: Model, t: HaliTab) -> kit.Kind { if m.hali.tab == t { .Chosen 
 
 fn hali_actions(m: Model) -> Vec<kit.Button<Msg>> {
     let out: Vec<kit.Button<Msg>> = [hali_button("ahead", "Coming up", .Go(.Ahead), tab_of(m, .Ahead)), hali_button("photos", "Photos", .Go(.Photos), tab_of(m, .Photos))]
+    if m.hali.horizon.admin { out.push(hali_button("calendars", "Calendars", .Go(.Calendars), tab_of(m, .Calendars))) }
     if m.hali.tab != .Photos { return out }
     out.push(hali_button("add", "Add photos", .AddPhotos, .Primary))
     if !m.hali.album.photos.is_empty() {
@@ -187,8 +236,24 @@ priv fn ahead_rows(m: Model) -> Vec<kit.Row<Msg>> {
     rows
 }
 
+priv fn calendar_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Calendars")]
+    for r in m.page.note_rows<Msg>("Only you see this. Hali reads these, and shows only events with #hali in their description or name.") { rows.push(r.clone()) }
+    for i in 0..m.hali.calendars.len() {
+        let c = m.hali.calendars[i]
+        let status = if c.tagged is .Some(n) { if n == 1 { "1 plan ahead" } else { "$n plans ahead" } } else { "Couldn't be read just now" }
+        let buttons: Vec<kit.Button<Msg>> = if c.fixed { [] } else { [hali_button("remove-calendar-$i", "Remove", .RemoveCalendar(i), .Quiet)] }
+        rows.push(m.page.card_row(c.host, status, if c.fixed { "In the server's settings" } else { "" }, buttons))
+    }
+    rows.push(.Line { text: "", buttons: [hali_button("add-calendar", "Add a calendar", .AddCalendar, .Primary), hali_button("try", "Try a card", .TryCard, .Plain)] })
+    rows.push(.Heading("Finding a calendar's secret address"))
+    for r in m.page.note_rows<Msg>("The Calendar app doesn't show it, but a browser does. Open calendar.google.com and ask for the desktop site: in Safari, aA then Request Desktop Website; in Chrome, ⋮ then Desktop site. Then Settings, the calendar on the left, Integrate calendar, and copy the Secret address in iCal format. It's like a password for that calendar: paste it only here. Reset there makes an old one stop working.") { rows.push(r.clone()) }
+    rows
+}
+
 priv fn hali_rows(m: Model) -> Vec<kit.Row<Msg>> {
     if m.hali.tab == .Ahead { return ahead_rows(m) }
+    if m.hali.tab == .Calendars { return calendar_rows(m) }
     let all = m.hali.album.photos
     let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.hero_row("Photos", if all.is_empty() { "" } else if all.len() == 1 { "One favorite" } else { "${all.len()} favorites" })]
     if all.is_empty() {

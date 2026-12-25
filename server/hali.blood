@@ -1,6 +1,7 @@
 /// Hali, at hali.<domain>: a few sweet things for one person, kept to whoever an admin lets in. Its photos are in the
 /// bucket, and so is the album that lists them (hali/album.blood), so it needs no tables of its own. What's coming up is
-/// read from a few calendars (HALI_CALENDARS): only events with #hali written in them, each with a card Claude makes
+/// read from a few calendars, those in HALI_CALENDARS and those an admin adds in the app, which are sealed (vault.blood)
+/// in the bucket: only events with #hali written in them, each with a card Claude makes
 /// once and the bucket keeps. Nothing else in those calendars is kept or shown.
 namespace billding
 
@@ -11,6 +12,13 @@ const HALI_PHOTO: u32 = 1203
 const HALI_REMOVE: u32 = 1204
 const HALI_PLANS: u32 = 1205
 const HALI_CARD: u32 = 1206
+const HALI_CALENDARS: u32 = 1207
+const HALI_CALENDAR_ADD: u32 = 1208
+const HALI_CALENDAR_REMOVE: u32 = 1209
+const HALI_TRY: u32 = 1210
+priv const CALENDARS_KEY: str = "hali/calendars.sealed"
+priv const CALENDARS_LABEL: str = "hali:calendars"
+priv const MOST_CALENDARS: u64 = 8
 
 /// How long a calendar is trusted before it's read again, and how far ahead it's read.
 priv const CALENDAR_SECONDS: i64 = 600
@@ -25,14 +33,23 @@ pub fn hali_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Delete, "/api/hali/photos/{id}", HALI_REMOVE)?
     work(mut b, .Get, "/api/hali/plans", HALI_PLANS)?
     work(mut b, .Post, "/api/hali/cards/{id}", HALI_CARD)?
+    work(mut b, .Get, "/api/hali/calendars", HALI_CALENDARS)?
+    work(mut b, .Post, "/api/hali/calendars", HALI_CALENDAR_ADD)?
+    work(mut b, .Delete, "/api/hali/calendars/{id}", HALI_CALENDAR_REMOVE)?
+    work(mut b, .Post, "/api/hali/try", HALI_TRY)?
 }
 
 pub fn answer_hali(config: Config, req: http.Request, route: u32, me: str) -> http.Response
     needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
 {
     let id = req.param(0) ?? ""
-    if route == HALI_PLANS { return http.Response.json(200, horizon(config)?).with_header("Cache-Control", "private, no-store") }
-    if route == HALI_CARD { return http.Response.json(200, card_for(config, id, me)?).with_header("Cache-Control", "private, no-store") }
+    if route >= HALI_PLANS && route <= HALI_TRY && route != HALI_CARD && route != HALI_PLANS && !config.is_admin(me) { fail Refusal { status: 403, why: "Only an admin can do that." } }
+    if route == HALI_PLANS { return private(move http.Response.json(200, horizon(config, me)?)) }
+    if route == HALI_CARD { return private(move http.Response.json(200, card_for(config, id, me)?)) }
+    if route == HALI_CALENDARS { return private(move http.Response.json(200, calendar_list(config)?)) }
+    if route == HALI_CALENDAR_ADD { add_calendar(config, sent<CalendarAsked>(req)?.url, me)?; return private(move http.Response.json(200, calendar_list(config)?)) }
+    if route == HALI_CALENDAR_REMOVE { remove_calendar(config, id, me)?; return private(move http.Response.json(200, calendar_list(config)?)) }
+    if route == HALI_TRY { return private(move http.Response.json(200, trial_card(config, sent<hali.Trial>(req)?, me)?)) }
     let .Some(b) = config.bucket else { fail Refusal { status: 503, why: "Photos aren't set up here." } }
     if route == HALI_PHOTO {
         if !hali.is_id(id) { fail no_such("photo") }
@@ -65,6 +82,74 @@ pub fn answer_hali(config: Config, req: http.Request, route: u32, me: str) -> ht
         http.Response.json(200, a)
     }
     answer.with_header("Cache-Control", "private, no-store")
+}
+
+priv fn private(move r: http.Response) -> http.Response { r.with_header("Cache-Control", "private, no-store") }
+
+@derive(std.Json)
+priv struct CalendarAsked { url: str }
+
+/// What names a calendar without saying its address.
+priv fn calendar_id(url: str) -> str { "${std.hash.xxh64(std.bytes.of_str(url), 11)}" }
+
+/// Those an admin added, opened. None sealed, or none that open, is none.
+priv fn added_calendars(config: Config) -> Vec<str> needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let .Some(b) = config.bucket else { return [] }
+    let .Some(v) = config.vault else { return [] }
+    let .Some(sealed) = b.read(CALENDARS_KEY)? else { return [] }
+    let .Some(plain) = v.open(CALENDARS_LABEL, sealed) else { log("error", "hali-calendars", "they don't open", ""); return [] }
+    let .Some(text) = (try std.text.from_utf8(plain)).ok() else { return [] }
+    (try std.json.decode<Vec<str>>(text)).ok() ?? []
+}
+
+priv fn keep_calendars(config: Config, all: Vec<str>) needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let .Some(b) = config.bucket else { fail Refusal { status: 503, why: "There's nowhere to keep them here." } }
+    let .Some(v) = config.vault else { fail Refusal { status: 503, why: "Calendars can only be kept sealed, and there's no key to seal them with." } }
+    b.write(CALENDARS_KEY, "application/octet-stream", v.seal(CALENDARS_LABEL, std.bytes.of_str(std.json.encode(all)))?)?
+}
+
+/// Every calendar read: the server's own first.
+priv fn calendars_of(config: Config) -> Vec<str> needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let all = config.hali_calendars.clone()
+    for u in added_calendars(config)? { if !all.contains(u) { all.push(u.clone()) } }
+    all
+}
+
+priv fn calendar_list(config: Config) -> Vec<hali.Calendar> needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let (today, _) = home_now()
+    let out: Vec<hali.Calendar> = []
+    for u in calendars_of(config)? {
+        let tagged: Option<u64> = if tagged_in(u, today) is .Some(plans) { .Some(plans.len()) } else { .None }
+        out.push(hali.Calendar { id: calendar_id(u), host: ical.host_of(u), fixed: config.hali_calendars.contains(u), tagged })
+    }
+    out
+}
+
+/// Adds the calendar at `raw` once it's been read: one that can't be isn't kept.
+priv fn add_calendar(config: Config, raw: str, me: str) needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let .Some(url) = feed_addresses(raw, is_local(config.base_domain)).get_cloned(0) else { fail asks("That isn't a calendar's address. It starts with https:// and ends with .ics.") }
+    let all = added_calendars(config)?
+    if all.contains(url) || config.hali_calendars.contains(url) { return }
+    if all.len() >= MOST_CALENDARS { fail asks("That's as many calendars as Hali reads.") }
+    let (today, _) = home_now()
+    let _ = feed_events(url, today, today + 86_400) catch { FeedFailed { why } => {
+        log("warn", "hali-calendar-add", why, ical.host_of(url))
+        fail asks("That address didn't answer with a calendar. Check it's the secret address in iCal format, all of it.")
+    } }
+    all.push(url.clone())
+    keep_calendars(config, all)?
+    log("info", "hali-calendar-add", "added", "$me ${ical.host_of(url)}")
+}
+
+priv fn remove_calendar(config: Config, id: str, me: str) needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let all = added_calendars(config)?
+    let kept = all.filter { u => calendar_id(u) != id }
+    if kept.len() == all.len() {
+        for u in config.hali_calendars { if calendar_id(u) == id { fail asks("That one is in the server's settings, so only a deploy can take it out.") } }
+        return
+    }
+    keep_calendars(config, kept)?
+    log("info", "hali-calendar-remove", "removed", me)
 }
 
 priv fn check_photo(up: Upload) fails { Refusal } {
@@ -104,8 +189,8 @@ priv fn home_now() -> (i64, i64) needs { std.sys.Clock } {
 
 /// What's tagged in the calendar at `url`, the `i`th, read again once what's kept is old. A slow or failing one is told
 /// from the last time, and None when there was none.
-priv fn tagged_in(url: str, i: u64, today: i64) -> Option<Vec<hali.Plan>> needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
-    let name = "hali calendar $i"
+priv fn tagged_in(url: str, today: i64) -> Option<Vec<hali.Plan>> needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let name = "hali calendar ${calendar_id(url)}"
     let had: Option<Vec<hali.Plan>> = .None
     if Shelf.noted(name) is .Some((text, when)) && (try std.json.decode<CalendarRead>(text)).ok() is .Some(r) && r.url == url {
         if seconds_now() - when < CALENDAR_SECONDS { return .Some(r.plans.clone()) }
@@ -121,19 +206,20 @@ priv fn tagged_in(url: str, i: u64, today: i64) -> Option<Vec<hali.Plan>> needs 
     .Some(plans)
 }
 
-priv fn horizon(config: Config) -> hali.Horizon needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+priv fn horizon(config: Config, me: str) -> hali.Horizon needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
     let (today, now) = home_now()
     let all: Vec<hali.Plan> = []
     let unread: u64 = 0
-    for i in 0..config.hali_calendars.len() {
-        if tagged_in(config.hali_calendars[i], i, today) is .Some(plans) { for p in plans { all.push(p.clone()) } } else { unread += 1 }
+    let calendars = calendars_of(config)?
+    for u in calendars {
+        if tagged_in(u, today) is .Some(plans) { for p in plans { all.push(p.clone()) } } else { unread += 1 }
     }
     let plans = hali.ahead(all, now)
     if config.bucket is .Some(b) {
         let kept = cards_of(b)
         for p in mut plans { for k in kept { if k.key == p.key { p.card = .Some(k.card.clone()) } } }
     }
-    hali.Horizon { plans, calendars: config.hali_calendars.len(), unread, cards: config.classifier.is_some() && config.bucket.is_some() }
+    hali.Horizon { plans, calendars: calendars.len(), unread, cards: config.classifier.is_some() && config.bucket.is_some(), admin: config.is_admin(me) }
 }
 
 /// The cards made so far. What can't be read counts as none: they're made again.
@@ -148,31 +234,31 @@ priv const CARD_TASK: str = """
     forward to it every time they see it. Be warm, playful and specific to this plan, using what its notes say; never
     generic, never cheesy, never about chores. Choose an emoji that fits, a headline of at most six words, one line of
     at most twenty words that builds happy anticipation, a scene for the animation behind the card, and three colors as
-    #rrggbb: a deep sky, a bright glow, and a light color for the words that reads clearly on the sky. Don't give the
-    date or how long until it: those are shown beside the card.
+    #rrggbb: a deep sky, a bright glow, and a light color for the words that reads clearly on the sky. Pick the look
+    that suits it best: Ticket for a concert, show, game or film; Trip for travel or a getaway; Candle for a dinner,
+    date night or anything cozy and romantic; Party for a celebration, birthday or gathering; Postcard for a day out,
+    a visit or an outing; Classic for anything else. Don't give the date or how long until it: those are shown beside
+    the card.
     """
 
 priv const CARD_SHAPE: str = """
     {"type":"object","properties":{"emoji":{"type":"string"},"headline":{"type":"string"},"line":{"type":"string"},
      "scene":{"type":"string","enum":["Confetti","Hearts","Stars","Snow","Bubbles","Fireflies","Petals","Sunburst"]},
-     "colors":{"type":"array","items":{"type":"string"}}},
-     "required":["emoji","headline","line","scene","colors"],"additionalProperties":false}
+     "colors":{"type":"array","items":{"type":"string"}},
+     "look":{"type":"string","enum":["Classic","Ticket","Trip","Candle","Party","Postcard"]}},
+     "required":["emoji","headline","line","scene","colors","look"],"additionalProperties":false}
     """
 
 /// The plan `key` with its card, made now if it has none.
 priv fn card_for(config: Config, key: str, me: str) -> hali.Plan needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
     let .Some(c) = config.classifier else { fail Refusal { status: 503, why: "Cards need Claude, which isn't set up here." } }
     let .Some(b) = config.bucket else { fail Refusal { status: 503, why: "Cards need somewhere to be kept." } }
-    let all = horizon(config)?.plans
+    let all = horizon(config, me)?.plans
     let found: Option<hali.Plan> = .None
     for x in all { if x.key == key { found = .Some(x.clone()) } }
     let .Some(p) = found else { fail no_such("plan") }
     if p.card is .Some(_) { return p }
-    let (_, now) = home_now()
-    let input = "Plan: ${p.title}\nWhen: ${hali.until(p, now)}${if p.all_day { ", all day" } else { "" }}\nWhere: ${if p.place.is_empty() { "(not said)" } else { p.place.clone() }}\nNotes: ${txt.first_chars(p.note, 800)}"
-    let written = c.write("hali-card", CARD_TASK, input, CARD_SHAPE)?
-    let .Some(card) = (try std.json.decode<hali.Card>(written)).ok() else { log("error", "hali-card", "Claude's card makes no sense", ""); fail Refusal { status: 502, why: "That card didn't come out right. Try again." } }
-    let .Some(safe) = card.checked() else { fail Refusal { status: 502, why: "That card didn't come out right. Try again." } }
+    let safe = write_card(c, p)?
     // Only cards for plans still ahead are kept.
     let kept: Vec<KeptCard> = [KeptCard { key: key.clone(), card: safe.clone() }]
     let current: Set<str> = Set.new()
@@ -182,4 +268,26 @@ priv fn card_for(config: Config, key: str, me: str) -> hali.Plan needs { Shelf, 
     log("info", "hali-card", "made one", me)
     p.card = .Some(safe)
     p
+}
+
+/// A card for a plan someone typed in, to see what they're like. It isn't kept.
+priv fn trial_card(config: Config, t: hali.Trial, me: str) -> hali.Plan needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let .Some(c) = config.classifier else { fail Refusal { status: 503, why: "Cards need Claude, which isn't set up here." } }
+    let title = t.title.trim()
+    if title.is_empty() || txt.count_chars(title) > 120 || txt.count_chars(t.note) > 800 { fail asks("Give it a name of up to 120 characters, and a note of up to 800.") }
+    let (today, _) = home_now()
+    let p = hali.plan_of(title, t.note, "", today + 7 * 86_400, today + 8 * 86_400, true)
+    p.card = .Some(write_card(c, p)?)
+    log("info", "hali-card-try", "made one", me)
+    p
+}
+
+/// What Claude makes of `p`, made safe to show.
+priv fn write_card(c: Classifier, p: hali.Plan) -> hali.Card needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let (_, now) = home_now()
+    let input = "Plan: ${p.title}\nWhen: ${hali.until(p, now)}${if p.all_day { ", all day" } else { "" }}\nWhere: ${if p.place.is_empty() { "(not said)" } else { p.place.clone() }}\nNotes: ${txt.first_chars(p.note, 800)}"
+    let written = c.write("hali-card", CARD_TASK, input, CARD_SHAPE)?
+    let .Some(card) = (try std.json.decode<hali.Card>(written)).ok() else { log("error", "hali-card", "Claude's card makes no sense", ""); fail Refusal { status: 502, why: "That card didn't come out right. Try again." } }
+    let .Some(safe) = card.checked() else { fail Refusal { status: 502, why: "That card didn't come out right. Try again." } }
+    safe
 }

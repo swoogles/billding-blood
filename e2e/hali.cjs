@@ -7,7 +7,7 @@ const { held, run, up, down, check, until, tree, tap, shot, serverErrors } = req
 const day = n => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}` }
 const event = (uid, n, title, about) => `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART;VALUE=DATE:${day(n)}\r\nDTEND;VALUE=DATE:${day(n + 1)}\r\nSUMMARY:${title}\r\nDESCRIPTION:${about}\r\nEND:VEVENT\r\n`
 const calendar = (...events) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${events.join('')}END:VCALENDAR\r\n`
-const CARD = { emoji: '⛸️', headline: 'Ice, cocoa and you', line: 'Mittens on: the pond is waiting.', scene: 'Snow', colors: ['#1b2a4a', '#9fd3ff', '#f4fbff'] }
+const CARD = { emoji: '⛸️', headline: 'Ice, cocoa and you', line: 'Mittens on: the pond is waiting.', scene: 'Snow', colors: ['#1b2a4a', '#9fd3ff', '#f4fbff'], look: 'Ticket' }
 
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 
@@ -24,28 +24,45 @@ run(async person => {
   })
   await new Promise(r => elsewhere.listen(0, '127.0.0.1', r))
   const at = `http://127.0.0.1:${elsewhere.address().port}`
-  await down(); await up({ HALI_CALENDARS: `${at}/mine.ics, ${at}/hers.ics`, ANTHROPIC_API_KEY: 'stub-key', ANTHROPIC_URL: `${at}/v1/messages` })
+  await down(); await up({ HALI_CALENDARS: `${at}/mine.ics`, ANTHROPIC_API_KEY: 'stub-key', ANTHROPIC_URL: `${at}/v1/messages` })
 
   const stranger = await person('hali', 'fam@example.com')
   await until('somebody else is turned away', () => stranger.url().includes('/ask'))
   check('and so is what they ask for', (await stranger.api('GET', '/api/hali')).status() === 403)
 
   const p = await person('hali', 'admin@example.com')
-  await until("what's coming up, from both calendars", has(p, 'Coming up', '2 fun things ahead', 'In 3 days', 'Skating', 'Concert'))
+  await until("what's coming up", has(p, 'Coming up', '2 fun things ahead', 'In 3 days', 'Skating', 'Concert'))
+  check('a calendar is only for admins to change', (await stranger.api('GET', '/api/hali/calendars')).status() === 403)
+  await p.locator('#actions button', { hasText: 'Calendars' }).click()
+  await until('the calendars, and how to find an address', has(p, 'Calendars', '127.0.0.1', '2 plans ahead', "In the server's settings", 'Secret address in iCal format'))
+  check('without saying any address', !(await tree(p)).includes('mine.ics'))
+  await tap(p, 'Add a calendar'); await p.fill('dialog input', 'https://127.0.0.1:1/nothing.ics'); await p.click('dialog [value=ok]')
+  await until("one that isn't there isn't kept", has(p, "didn't answer with a calendar"))
+  await tap(p, 'Add a calendar'); await p.fill('dialog input', `${at}/hers.ics`); await p.click('dialog [value=ok]')
+  await until('another is added', async () => (await tree(p)).includes('1 plan ahead'))
+  check('and kept sealed', [...held.entries()].some(([k, v]) => k.endsWith('hali/calendars.sealed') && !v.bytes.toString('latin1').includes('hers.ics')))
+  await tap(p, 'Try a card'); await p.fill('dialog input', 'Dinner out'); await p.click('dialog [value=ok]')
+  await until('a card to try opens over everything', () => p.evaluate(() => document.querySelector('.hali-card.look-Ticket h2')?.textContent === 'Ice, cocoa and you'))
+  check('written from what was typed', asked.some(a => a.messages[0].content.includes('Dinner out')))
+  await p.waitForTimeout(2600)
+  await shot(p, 'hali-ticket')
+  await p.click('.hali-card')
+  await until('and goes away', () => p.evaluate(() => !document.querySelector('.hali-card')))
+  await p.locator('#actions button', { hasText: 'Coming up' }).click()
   const t = await tree(p)
   check("only what's tagged, nothing that's over, and the tag never shows", !t.includes('Dentist') && !t.includes('Picnic') && !t.toLowerCase().includes('#hali'), t)
   await until('each gets its card', has(p, 'Ice, cocoa and you'), 15_000)
-  check('one card for each plan, written from what it says', asked.length === 2 && asked.some(a => a.messages[0].content.includes('Bring cocoa')) && !JSON.stringify(asked).includes('Dentist'), asked.length)
+  check('one card for each plan, written from what it says, with what is on both calendars once, and the one tried', asked.length === 3 && asked.some(a => a.messages[0].content.includes('Bring cocoa')) && !JSON.stringify(asked).includes('Dentist'), asked.length)
   await shot(p, 'hali-ahead')
   await tap(p, 'Open')
   await until('and it opens over everything', () => p.evaluate(() => document.querySelector('.hali-card h2')?.textContent === 'Ice, cocoa and you'))
   await p.waitForTimeout(1500)
   await shot(p, 'hali-card')
   await p.click('.hali-card')
-  await until('and goes away', () => p.evaluate(() => !document.querySelector('.hali-card')))
+  await until('and it goes away', () => p.evaluate(() => !document.querySelector('.hali-card')))
   await p.reload()
   await until('cards are kept, not made again', has(p, 'Ice, cocoa and you'))
-  check('so Claude was asked no more', asked.length === 2, asked.length)
+  check('so Claude was asked no more', asked.length === 3, asked.length)
 
   await p.locator('#actions button', { hasText: 'Photos' }).click()
   await until('an empty album', has(p, 'Photos', 'No photos yet'))
