@@ -70,7 +70,12 @@ run(async person => {
 
   await tap(p, 'Scroll through')
   await until('every plan in a scroll through, each with its animation', () => p.evaluate(() => document.querySelectorAll('.hali-reel .stage').length === 2 && document.querySelectorAll('.hali-reel .stage .art svg').length === 2))
-  const scrollTo = g => p.evaluate(g => { const s = document.querySelector('.hali-reel .scroller'); s.scrollTop = g * 2.2 * innerHeight }, g).then(() => p.waitForTimeout(150))
+  // Scrolls, then waits for the frame drawn after it, and the one after that.
+  const scrollTo = g => p.evaluate(g => new Promise(done => {
+    const s = document.querySelector('.hali-reel .scroller')
+    s.addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(done)), { once: true })
+    s.scrollTop = g * 2.2 * innerHeight
+  }), g)
   const showing = () => p.evaluate(() => [...document.querySelectorAll('.hali-reel .stage')].filter(s => s.style.visibility === 'visible' && +s.style.opacity > .5).map(s => s.querySelector('h2').textContent))
   const art = () => p.evaluate(() => [...document.querySelectorAll('.hali-reel .stage')].find(s => s.style.visibility === 'visible').querySelector('svg').innerHTML)
   const headline = i => p.evaluate(i => +document.querySelectorAll('.hali-reel .stage h2')[i].style.opacity, i)
