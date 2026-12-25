@@ -8,8 +8,10 @@ pub enum HaliTab { Ahead, Photos, Calendars }
 @derive(Copy)
 pub enum HaliMsg {
     Go(HaliTab),
-    /// A plan's card over the whole page, by place.
+    /// A plan's card over the whole page, by place: those tried come after those ahead.
     Open(u64),
+    /// Every plan over the page, one after another as it's scrolled.
+    Reel,
     AddPhotos,
     /// For admins: which calendars are read, and a card for a plan typed in.
     AddCalendar, RemoveCalendar(u64), TryCard,
@@ -29,6 +31,9 @@ pub struct Hali {
     pub stuck: bool = false,
     pub album: hali.Album = hali.Album {},
     pub calendars: Vec<hali.Calendar> = [],
+    /// Cards tried this visit, newest last. They aren't kept anywhere.
+    pub tried: Vec<hali.Plan> = [],
+    pub ticks: u64 = 0,
     /// Whether each photo has a Remove under it, how many are showing, and the photo a question is about.
     pub editing: bool = false,
     pub shown: u64 = SHOWN,
@@ -45,6 +50,13 @@ priv fn Model.take_album(mut m: Model, body: str) {
     m.page.stage = .Ready
 }
 
+/// Every 15 seconds while the page is seen. Plans are looked at again each minute, so one written in between others
+/// takes its place while the page is open.
+pub fn hali_ticked(mut m: Model) {
+    m.hali.ticks += 1
+    if m.hali.ticks % 4 == 0 && !m.hali.busy && m.page.stage != .Loading { m.page.get("plans", "/api/hali/plans") }
+}
+
 pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
     match e {
         .Went(_) => { if m.page.stage == .Loading { m.page.ask_who(); m.page.look_again("/api/hali"); m.page.get("plans", "/api/hali/plans") } },
@@ -53,7 +65,7 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
             if a.status == 401 { m.hali = Hali {}; m.page.signed_out() }
             else if a.is_look() { if m.page.viewed(a, "Hali needs a connection to show its photos.") is .Some(body) { m.take_album(body) } }
             else if a.key == "plans" {
-                if a.is_good() && (try std.json.decode<hali.Horizon>(a.body)).ok() is .Some(h) { m.hali.horizon = h; m.make_next_card() }
+                if a.is_good() && (try std.json.decode<hali.Horizon>(a.body)).ok() is .Some(h) { m.hali.horizon = h; m.update_reel(); m.make_next_card() }
             }
             else if a.key == "calendars" || a.key == "calendar" {
                 m.hali.busy = false
@@ -64,12 +76,13 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
             }
             else if a.key == "try" {
                 m.hali.busy = false
-                if a.is_good() && (try std.json.decode<hali.Plan>(a.body)).ok() is .Some(p) { m.open_plan(p) } else { m.page.trouble = a.why() }
+                if a.is_good() && (try std.json.decode<hali.Plan>(a.body)).ok() is .Some(p) { m.hali.tried.push(p.clone()); m.update_reel(); m.open_plan(p) } else { m.page.trouble = a.why() }
             }
             else if a.key == "card" {
                 m.hali.making = ""
                 if a.is_good() && (try std.json.decode<hali.Plan>(a.body)).ok() is .Some(p) {
                     for x in mut m.hali.horizon.plans { if x.key == p.key { x.card = p.card.clone() } }
+                    m.update_reel()
                     m.make_next_card()
                 } else { m.hali.stuck = true }
             }
@@ -119,11 +132,35 @@ priv const REMOVE_CALENDAR: str = "Stop reading it"
 @derive(std.Json)
 priv struct CalendarAsked { url: str }
 
-/// Shows `p`'s card over the whole page.
-priv fn Model.open_plan(mut m: Model, p: hali.Plan) {
-    let shown = Shown { title: p.title.clone(), until: hali.until(p, m.home_seconds()), when: when_of(p), place: p.place.clone(), card: p.card.clone() }
-    m.page.ask(kit.Request { op: "card", body: std.json.encode(shown) })
+@derive(std.Json)
+priv struct Reel { plans: Vec<Shown> }
+
+priv fn Model.shown_of(m: Model, p: hali.Plan) -> Shown {
+    Shown { key: p.key.clone(), title: p.title.clone(), until: hali.until(p, m.home_seconds()), when: when_of(p), place: p.place.clone(), card: p.card.clone() }
 }
+
+/// Shows `p`'s card over the whole page.
+priv fn Model.open_plan(mut m: Model, p: hali.Plan) { m.page.ask(kit.Request { op: "card", body: std.json.encode(m.shown_of(p)) }) }
+
+/// Those ahead, then those tried, each tried one known apart from any other tried with the same words.
+priv fn every_plan(h: Hali) -> Vec<hali.Plan> {
+    let all = h.horizon.plans.clone()
+    for i in 0..h.tried.len() {
+        let p = h.tried[i].clone()
+        p.key = "tried-$i-${p.key}"
+        all.push(p)
+    }
+    all
+}
+
+priv fn Model.reel(m: Model) -> Reel {
+    let plans: Vec<Shown> = []
+    for p in every_plan(m.hali) { plans.push(m.shown_of(p)) }
+    Reel { plans }
+}
+
+/// Tells the scroll through, if it's open, how the plans are now.
+priv fn Model.update_reel(mut m: Model) { m.page.ask(kit.Request { op: "reel-update", body: std.json.encode(m.reel()) }) }
 
 /// Asks for the card of the soonest plan that has none, one at a time.
 priv fn Model.make_next_card(mut m: Model) {
@@ -153,6 +190,8 @@ priv fn when_of(p: hali.Plan) -> str {
 /// What the page needs to show a card over everything.
 @derive(std.Json)
 priv struct Shown {
+    /// What it's known by while the scroll through is open, so a plan that changes or comes keeps its place.
+    key: str = "",
     title: str,
     until: str,
     when: str,
@@ -171,7 +210,11 @@ pub fn update_hali(mut m: Model, msg: HaliMsg) {
             m.page.scroll_to_top()
             if tab == .Calendars { m.page.get("calendars", "/api/hali/calendars") }
         },
-        .Open(i) => { if m.hali.horizon.plans.get_cloned(i) is .Some(p) { m.open_plan(p) } },
+        .Open(i) => { if every_plan(m.hali).get_cloned(i) is .Some(p) { m.open_plan(p) } },
+        .Reel => {
+            let r = m.reel()
+            if !r.plans.is_empty() { m.page.ask(kit.Request { op: "reel", body: std.json.encode(r) }) }
+        },
         .AddCalendar => m.page.show_form(kit.a_form("calendar", "Add a calendar", "Paste its secret address in iCal format. It's kept sealed, and only events with #hali in them are ever shown.", "Add", [kit.Field { label: "Secret address", hint: "https://calendar.google.com/calendar/ical/…/basic.ics" }])),
         .RemoveCalendar(i) => {
             let .Some(c) = m.hali.calendars.get_cloned(i) else { return }
@@ -220,6 +263,12 @@ priv fn ahead_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let h = m.hali.horizon
     let now = m.home_seconds()
     let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.hero_row("Coming up", if h.plans.is_empty() { "" } else if h.plans.len() == 1 { "One fun thing ahead" } else { "${h.plans.len()} fun things ahead" })]
+    if !h.plans.is_empty() || !m.hali.tried.is_empty() || h.admin {
+        let buttons: Vec<kit.Button<Msg>> = []
+        if !h.plans.is_empty() || !m.hali.tried.is_empty() { buttons.push(hali_button("reel", "Scroll through", .Reel, .Primary)) }
+        if h.admin { buttons.push(hali_button("try-here", "Try a card", .TryCard, .Plain)) }
+        rows.push(.Line { text: "", buttons })
+    }
     if h.plans.is_empty() {
         let why = if h.calendars == 0 { "Nothing on the horizon yet. Once calendars are connected, anything with #hali in its description shows up here." }
             else { "Nothing on the horizon yet. Write #hali in an event's description, in any of the calendars, and it shows up here." }
@@ -231,6 +280,16 @@ priv fn ahead_rows(m: Model) -> Vec<kit.Row<Msg>> {
         let foot = txt.dotted([p.place.clone(), if p.card is .None && h.cards && !m.hali.stuck { "Making its card…" } else { "" }])
         let text = if p.card is .Some(c) { "${c.emoji} ${c.headline}\n${c.line}\n\n${p.title}" } else { p.title.clone() }
         rows.push(if i == 0 { m.page.quote_row(head, text, foot, [hali_button("open-$i", "Open", .Open(i), .Primary)]) } else { m.page.card_row(head, text, foot, [hali_button("open-$i", "Open", .Open(i), .Plain)]) })
+    }
+    if !m.hali.tried.is_empty() {
+        rows.push(.Heading("Tried"))
+        for r in m.page.note_rows<Msg>("Cards tried here, to see what they're like. They go once the page is closed, and show after what's ahead when scrolling through.") { rows.push(r.clone()) }
+        for k in 0..m.hali.tried.len() {
+            let p = m.hali.tried[k]
+            let i = h.plans.len() + k
+            let text = if p.card is .Some(c) { "${c.emoji} ${c.headline}\n${c.line}\n\n${p.title}" } else { p.title.clone() }
+            rows.push(m.page.card_row("", text, "", [hali_button("open-$i", "Open", .Open(i), .Plain)]))
+        }
     }
     if h.unread > 0 { for r in m.page.note_rows<Msg>(if h.unread == 1 { "One calendar couldn't be read just now." } else { "${h.unread} calendars couldn't be read just now." }) { rows.push(r.clone()) } }
     rows

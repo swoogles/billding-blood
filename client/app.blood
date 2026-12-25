@@ -142,7 +142,11 @@ pub fn happened(mut m: Model, kind: u32, text: str) -> bool {
         .Nothing => true,
         .Resized => { m.lay_out(); true },
         // Only these change with the clock.
-        .Tick => { if m.app == .Bus || m.app == .Dance || m.app == .Help { m.lay_out() }; true },
+        .Tick => {
+            if m.app == .Bus || m.app == .Dance || m.app == .Help { m.lay_out() }
+            if m.app == .Hali { hali_ticked(mut m) }
+            true
+        },
         .Bad => false,
         _ => match m.app { .Lines => lines_heard(mut m, e), .Lists => lists_heard(mut m, e), .Sayings => sayings_heard(mut m, e), .Feasts => feasts_heard(mut m, e), .School => school_heard(mut m, e), .Bus => bus_heard(mut m, e), .Santa => santa_heard(mut m, e), .Dance => dance_heard(mut m, e), .Trmnl => trmnl_heard(mut m, e), .Help => help_heard(mut m, e), .Hali => hali_heard(mut m, e), .Discuss => talks_heard(mut m, e), .Spaces => spaces_heard(mut m, e), .Traffic => roads_heard(mut m, e), .Highlights => highs_heard(mut m, e) },
     }

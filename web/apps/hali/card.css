@@ -37,3 +37,43 @@
 @keyframes hali-tear { to { transform:translate(40px, 70vh) rotate(38deg); opacity:0 } }
 @keyframes hali-turn { from { transform:rotateY(180deg) scale(.7); opacity:.2 } }
 @keyframes hali-glow { from { opacity:0; filter:drop-shadow(0 0 0 var(--glow)) } }
+
+/* The scroll through: plans held one over another while the scroller in front moves them (reel.js). */
+html.hali-reeling { overflow:hidden }
+.hali-reel { position:fixed; inset:0; z-index:1000; background:#000; color:#fff; font-family:system-ui, sans-serif }
+.hali-reel .stages, .hali-reel .stage { position:absolute; inset:0 }
+.hali-reel .stages { perspective:1400px; overflow:hidden }
+.hali-reel .stage { backface-visibility:hidden }
+.hali-reel .stage { background:radial-gradient(120% 70% at 50% 25%, color-mix(in srgb, var(--glow) 28%, var(--sky)), var(--sky) 55%, color-mix(in srgb, var(--sky) 55%, #000)); color:var(--ink); will-change:opacity, transform; overflow:hidden }
+.hali-reel .stage.look-Candle { background:radial-gradient(90% 60% at 50% 50%, color-mix(in srgb, var(--glow) 18%, #1a0e08), #0b0604) }
+.hali-reel .art { position:absolute; inset:0 }
+.hali-reel .art svg { width:100% !important; height:100% !important }
+.hali-reel .soon { position:absolute; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; top:max(18px, env(safe-area-inset-top)); left:18px; margin:0; padding:7px 13px; border-radius:999px; background:color-mix(in srgb, var(--sky) 70%, transparent); backdrop-filter:blur(6px); font-weight:700; font-size:15px }
+.hali-reel .words { position:absolute; left:0; right:0; bottom:0; padding:90px 26px max(42px, env(safe-area-inset-bottom)); text-align:center; background:linear-gradient(transparent, color-mix(in srgb, var(--sky) 88%, #000) 45%) }
+.hali-reel .words > * { margin:0 auto; max-width:560px; will-change:opacity, transform }
+.hali-reel .emoji { font-size:54px; line-height:1.1 }
+.hali-reel h2 { font-size:clamp(30px, 8.5vw, 46px); line-height:1.08; margin:10px auto 10px; text-wrap:balance; text-shadow:0 2px 18px rgb(0 0 0 / .35) }
+.hali-reel .line { font-size:19px; line-height:1.4; opacity:.92; text-wrap:pretty }
+.hali-reel .what { margin-top:14px; font-size:15px; opacity:.75 }
+.hali-reel .scroller { position:absolute; inset:0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; scrollbar-width:none; outline:none }
+.hali-reel .scroller::-webkit-scrollbar { display:none }
+.hali-reel .track { width:1px }
+.hali-reel .dots { position:absolute; right:12px; top:50%; transform:translateY(-50%); margin:0; padding:0; list-style:none; display:grid; gap:8px; pointer-events:none }
+.hali-reel .dots li { width:7px; height:7px; border-radius:50%; background:rgb(255 255 255 / .45); transition:transform 200ms, background 200ms }
+.hali-reel .dots li.on { background:#fff; transform:scale(1.5) }
+.hali-reel .controls { position:absolute; z-index:5; top:max(14px, env(safe-area-inset-top)); right:14px; display:flex; gap:8px }
+.hali-reel .controls button { padding:9px 15px; border:0; border-radius:999px; background:rgb(0 0 0 / .4); color:#fff; font:600 15px system-ui; backdrop-filter:blur(6px) }
+.hali-reel .soon { z-index:4; max-width:calc(100% - 240px) }
+.hali-reel .soon .new { display:none; margin-right:6px; padding:1px 7px; border-radius:999px; background:var(--glow); color:var(--sky); font-size:12px; text-transform:uppercase; letter-spacing:.08em }
+.hali-reel .stage.fresh .soon .new { display:inline-block }
+.hali-reel .dots li.fresh { background:#ffd166 }
+.hali-reel .named { position:absolute; z-index:5; left:50%; top:max(64px, calc(env(safe-area-inset-top) + 50px)); transform:translateX(-50%); margin:0; padding:8px 14px; border-radius:14px; background:rgb(0 0 0 / .55); color:#fff; font:15px system-ui; white-space:nowrap; max-width:90vw; overflow:hidden; text-overflow:ellipsis; opacity:0; pointer-events:none; backdrop-filter:blur(6px) }
+.hali-reel .named.on { animation:hali-named 2600ms ease both }
+@keyframes hali-named { 0% { opacity:0; translate:0 -8px } 12%, 80% { opacity:1; translate:0 0 } 100% { opacity:0 } }
+/* Where the words sit: low over a fade, high with the picture moved down, or on a frosted panel. */
+.hali-reel[data-words=high] .words { top:0; bottom:auto; padding:max(86px, calc(env(safe-area-inset-top) + 72px)) 26px 90px; background:linear-gradient(color-mix(in srgb, var(--sky) 88%, #000) 55%, transparent) }
+.hali-reel[data-words=high] .art { top:22% }
+.hali-reel[data-words=panel] .words { left:14px; right:14px; bottom:max(18px, env(safe-area-inset-bottom)); padding:22px 20px 24px; border-radius:24px; background:color-mix(in srgb, var(--sky) 62%, transparent); backdrop-filter:blur(14px) saturate(1.3); box-shadow:0 10px 40px rgb(0 0 0 / .35); border:1px solid color-mix(in srgb, var(--ink) 18%, transparent) }
+.hali-reel[data-words=panel] .art { bottom:18% }
+.hali-reel .hint { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); margin:0; font-size:13px; letter-spacing:.15em; text-transform:uppercase; color:#fff; opacity:0; transition:opacity 300ms; pointer-events:none; animation:hali-nudge 1.6s ease-in-out infinite }
+@keyframes hali-nudge { 50% { translate:0 6px } }
