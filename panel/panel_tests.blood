@@ -56,10 +56,17 @@ test "every screen" {
         p = Panel.blank(f, (1872, 1404))
         p.glance(g, date)
         save(p, "glance-large")?
-        g.corners = [.Saying(.Some(sayings.Saying { id: "s", text: "When I grow up I want to be a mom and a dinosaur.", authorName: "Ana", kid: .Some(sayings.Kid { id: "k", name: "Sam" }) })), .Dance, .Buses, .Saying(.None)]
+        let long = sayings.Saying { id: "l", text: "And then the dragon went to the store, and the store was closed, so he went home and had soup and then he went to bed and dreamed about the store being open, and it was.", authorName: "Ana", createdAt: "2026-03-02T18:00:00Z", kid: .Some(sayings.Kid { id: "k", name: "Sam" }) }
+        let short = sayings.Saying { id: "s", text: "When I grow up I want to be a mom and a dinosaur.", authorName: "Ana", createdAt: "2026-11-02T18:00:00Z", kid: .Some(sayings.Kid { id: "k", name: "Sam" }) }
+        g.corners = [.Saying([long, short.clone()]), .Dance, .Buses, .Saying([])]
         p = Panel.blank(f, og)
         p.glance(g, date)
         save(p, "glance-saying")?
+        // The long one is passed over for the one that's easy to read.
+        g.corners = [.Saying([short]), .Dance, .Buses, .Saying([])]
+        let q = Panel.blank(f, og)
+        q.glance(g, date)
+        assert q.page.dots == p.page.dots
         p = Panel.blank(f, og)
         p.groceries(.Some(groceries()), date)
         save(p, "groceries")?

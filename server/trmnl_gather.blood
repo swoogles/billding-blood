@@ -93,21 +93,25 @@ priv fn week_ahead(at: std.time.DateTime) -> Option<panel.Calendar> needs { Db, 
 
 /// Something the founding family wrote down.
 priv fn any_saying() -> Option<panel.Fun> needs { Db } fails { DbFailed } {
-    let .Some(s) = a_saying("")? else { return .None }
+    let .Some(s) = (some_sayings("", 1, 100_000)?).get_cloned(0) else { return .None }
     .Some(.Saying(s))
 }
 
-/// Something the founding family wrote down, by the child `child` when that isn't "".
-priv fn a_saying(child: str) -> Option<sayings.Saying> needs { Db } fails { DbFailed } {
+/// Up to `most` things the founding family wrote down, at random, by the child `child` when that isn't "", and none
+/// longer than `longest` letters.
+priv fn some_sayings(child: str, most: u64, longest: u64) -> Vec<sayings.Saying> needs { Db } fails { DbFailed } {
     let found = Db.query("trmnl-saying", """
         SELECT e.id::text, e.text, e.author_name, to_json(e.created_at)#>>'{}', c.id::text, c.name
         FROM sayings.entries e JOIN sayings.families f ON f.id = e.family_id LEFT JOIN sayings.children c ON c.id = e.child_id
-        WHERE f.founding AND e.text <> '' AND ($$1 = '' OR c.id::text = $$1) ORDER BY random() LIMIT 1
-        """, [t(child)])?
-    if found.rows.is_empty() { return .None }
-    let row = found.rows[0]
-    let kid: Option<sayings.Kid> = if row[4] is .Some(_) { .Some(sayings.Kid { id: text_at(row, 4), name: text_at(row, 5) }) } else { .None }
-    .Some(sayings.Saying { id: text_at(row, 0), text: text_at(row, 1), authorName: text_at(row, 2), createdAt: text_at(row, 3), kid })
+        WHERE f.founding AND e.text <> '' AND ($$1 = '' OR c.id::text = $$1) AND char_length(e.text) <= $$3::int
+        ORDER BY random() LIMIT $$2::int
+        """, [t(child), t("$most"), t("$longest")])?
+    let out: Vec<sayings.Saying> = []
+    for row in found.rows {
+        let kid: Option<sayings.Kid> = if row[4] is .Some(_) { .Some(sayings.Kid { id: text_at(row, 4), name: text_at(row, 5) }) } else { .None }
+        out.push(sayings.Saying { id: text_at(row, 0), text: text_at(row, 1), authorName: text_at(row, 2), createdAt: text_at(row, 3), kid })
+    }
+    out
 }
 
 /// The children in the founding family's sayings.
@@ -126,7 +130,8 @@ priv fn corners_of(l: trmnl.Lineup) -> Vec<panel.Corner> needs { Db, std.sys.Std
         out.push(if c == "dance" { .Dance } else if c == "buses" { .Buses } else if c == "groceries" { .Groceries }
             else if c.starts_with("saying") {
                 let kid = if c.starts_with("saying:") { c[7..c.len()].clone() } else { "" }
-                .Saying(try { a_saying(kid)? } catch { _ => left_off<sayings.Saying>("saying") })
+                // A dozen to choose from, since the display passes over any too long for a quarter. None could fit past this.
+                .Saying(try { some_sayings(kid, 12, 240)? } catch { _ => left_off<Vec<sayings.Saying>>("saying") ?? [] })
             }
             else { .Lunch })
     }

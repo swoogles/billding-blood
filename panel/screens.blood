@@ -26,8 +26,12 @@ pub struct Glance {
     pub corners: Vec<Corner> = [.Lunch, .Dance, .Buses, .Groceries],
 }
 
-/// What a quarter of the glance shows. A saying is the one picked for it, or none when there's none to pick.
-pub enum Corner { Lunch, Dance, Buses, Groceries, Saying(Option<sayings.Saying>) }
+/// What a quarter of the glance shows. A saying is a few to pick from, in the order to try them: the first that's
+/// easy to read in a quarter shows.
+pub enum Corner { Lunch, Dance, Buses, Groceries, Saying(Vec<sayings.Saying>) }
+
+/// The smallest a saying in a quarter is written: one that only fits smaller is too long for it.
+priv const SAYING_LEAST: f32 = 20.0
 
 pub enum Fun {
     Saying(sayings.Saying),
@@ -114,21 +118,39 @@ pub fn Panel.glance(mut p: Panel, g: Glance, date: str) {
     }
 }
 
-/// A saying in a quarter: as big as it fits, and who said it.
-priv fn Panel.saying_corner(mut p: Panel, said: Option<sayings.Saying>, x: f32, top: f32, w: f32, bottom: f32) {
-    let .Some(s) = said else {
+/// A saying in a quarter, as big as it fits: who said it, and when, small at the end of its heading. Of `all`, the first
+/// that's easy to read there, or the shortest when none is.
+priv fn Panel.saying_corner(mut p: Panel, all: Vec<sayings.Saying>, x: f32, top: f32, w: f32, bottom: f32) {
+    if all.is_empty() {
         let y = p.heading("Overheard", x, top, w)
         let _ = p.text("Nothing written down yet.", x, y, w, plain(20.0), bottom)
         return
     }
-    let y = p.heading(if s.kid is .Some(k) { "${k.name} said" } else { "Overheard" }, x, top, w)
+    let room = bottom - top - 30.0
+    let chosen = all[0].clone()
+    let found = false
+    for s in all {
+        if found { continue }
+        let tall = room - if s.kid is .Some(_) { 0.0 } else { 26.0 }
+        if p.fits(p.fonts.writable("“${s.text.trim()}”"), w, tall, SAYING_LEAST) { chosen = s.clone(); found = true }
+        else if txt.count_chars(s.text) < txt.count_chars(chosen.text) { chosen = s.clone() }
+    }
+    let s = chosen
+    let when = if txt.mountain(s.createdAt) is .Some(at) { "${std.time.month_short(at.date.month)} ${at.date.year}" } else { "" }
+    let small = plain(15.0)
+    let beside = if when.is_empty() { 0.0 } else { p.wide(when, small) + 10.0 }
+    let y = p.heading(if s.kid is .Some(k) { "${k.name} said" } else { "Overheard" }, x, top, w - beside)
+    if !when.is_empty() { p.page.write_to(p.fonts, when, x + w, top + 15.0, small) }
     let by = if s.kid is .Some(_) { "" } else { "— ${s.authorName}" }
-    let room = bottom - y - if by.is_empty() { 0.0 } else { 26.0 }
+    let tall = bottom - y - if by.is_empty() { 0.0 } else { 26.0 }
     let words = p.fonts.writable("“${s.text.trim()}”")
-    let size = p.fonts.fit(words, w, room, 34.0, 16.0, true)
-    let _ = p.text(words, x, y, w, heavy(size), y + room)
+    let size = p.fonts.fit(words, w, tall, 34.0, 14.0, true)
+    let _ = p.text(words, x, y, w, heavy(size), y + tall)
     if !by.is_empty() { p.page.write_to(p.fonts, p.fitted(by, plain(17.0), w), x + w, bottom, plain(17.0)) }
 }
+
+/// Whether all of `s` fits in `w` by `h`, in bold of `size`.
+priv fn Panel.fits(p: Panel, s: str, w: f32, h: f32, size: f32) -> bool { p.fonts.widths.as_written(s, size, w, true).len().to_f32() * p.fonts.line(size) <= h }
 
 priv fn Panel.calendar(mut p: Panel, c: Calendar, x: f32, top: f32, w: f32, bottom: f32) {
     let y = p.heading("Calendar", x, top, w)
