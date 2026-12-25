@@ -17,6 +17,16 @@ const HALI_CALENDAR_ADD: u32 = 1208
 const HALI_CALENDAR_REMOVE: u32 = 1209
 const HALI_TRY: u32 = 1210
 const HALI_CALENDAR_NAME: u32 = 1211
+const HALI_PICK: u32 = 1212
+/// Anyone may ask Hali to look at the calendars, since all it does is look, at most so often. A clock elsewhere asks
+/// each hour, so the server, which sleeps when nobody is using it, still notices what's new.
+pub const HALI_LOOK: u32 = 1213
+priv const PICKS_KEY: str = "hali/picks.json"
+/// How far ahead Claude reads for what might be fun, and how often the calendars are looked at for it.
+priv const LOOK_DAYS: i64 = 120
+priv const LOOK_SECONDS: i64 = 20 * 60
+/// The most events Claude reads at once.
+priv const MOST_READ: u64 = 60
 priv const CALENDARS_KEY: str = "hali/calendars.sealed"
 priv const CALENDARS_LABEL: str = "hali:calendars"
 priv const MOST_CALENDARS: u64 = 8
@@ -39,17 +49,20 @@ pub fn hali_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Delete, "/api/hali/calendars/{id}", HALI_CALENDAR_REMOVE)?
     work(mut b, .Post, "/api/hali/try", HALI_TRY)?
     work(mut b, .Put, "/api/hali/calendars/{id}", HALI_CALENDAR_NAME)?
+    work(mut b, .Post, "/api/hali/picks/{id}", HALI_PICK)?
+    work(mut b, .Post, "/api/hali/look", HALI_LOOK)?
 }
 
 pub fn answer_hali(config: Config, req: http.Request, route: u32, me: str) -> http.Response
     needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
 {
     let id = req.param(0) ?? ""
-    if route >= HALI_PLANS && route <= HALI_CALENDAR_NAME && route != HALI_CARD && route != HALI_PLANS && !config.is_admin(me) { fail Refusal { status: 403, why: "Only an admin can do that." } }
+    if route >= HALI_PLANS && route <= HALI_PICK && route != HALI_CARD && route != HALI_PLANS && !config.is_admin(me) { fail Refusal { status: 403, why: "Only an admin can do that." } }
     if route == HALI_PLANS { return private(move http.Response.json(200, horizon(config, me)?)) }
     if route == HALI_CARD { return private(move http.Response.json(200, card_for(config, id, me)?)) }
     if route == HALI_CALENDARS { return private(move http.Response.json(200, calendar_list(config)?)) }
     if route == HALI_CALENDAR_ADD { let asked = sent<CalendarAsked>(req)?; add_calendar(config, asked.url, asked.name, me)?; return private(move http.Response.json(200, calendar_list(config)?)) }
+    if route == HALI_PICK { decide(config, id, sent<hali.Choice>(req)?.add, me)?; return private(move http.Response.json(200, horizon(config, me)?)) }
     if route == HALI_CALENDAR_NAME { name_calendar(config, id, sent<hali.Naming>(req)?.name)?; return private(move http.Response.json(200, calendar_list(config)?)) }
     if route == HALI_CALENDAR_REMOVE { remove_calendar(config, id, me)?; return private(move http.Response.json(200, calendar_list(config)?)) }
     if route == HALI_TRY { return private(move http.Response.json(200, trial_card(config, sent<hali.Trial>(req)?, me)?)) }
@@ -215,6 +228,8 @@ priv struct CalendarRead {
     /// Its own name, or "".
     name: str = "",
     plans: Vec<hali.Plan>,
+    /// What else is on in the next while, for Claude to look through.
+    others: Vec<hali.Plan> = [],
 }
 
 @derive(std.Json)
@@ -245,8 +260,13 @@ priv fn tagged_in(url: str, today: i64) -> Option<CalendarRead> needs { Shelf, h
         return had
     } }
     let plans: Vec<hali.Plan> = []
-    for e in read.events { if hali.is_tagged(e.title, e.about) { plans.push(hali.plan_of(e.title, e.about, e.place, e.start, e.end, e.all_day)) } }
-    let r = CalendarRead { url: url.clone(), name: read.name.clone(), plans }
+    let others: Vec<hali.Plan> = []
+    for e in read.events {
+        let p = hali.plan_of(e.title, e.about, e.place, e.start, e.end, e.all_day)
+        p.id = hali.event_id(e.uid, e.start)
+        if hali.is_tagged(e.title, e.about) { plans.push(p) } else if e.start < today + LOOK_DAYS * 86_400 { others.push(p) }
+    }
+    let r = CalendarRead { url: url.clone(), name: read.name.clone(), plans, others }
     Shelf.note(note, std.json.encode(r), seconds_now())
     .Some(r)
 }
@@ -256,8 +276,11 @@ priv fn horizon(config: Config, me: str) -> hali.Horizon needs { Shelf, http.Cli
     let all: Vec<hali.Plan> = []
     let unread: u64 = 0
     let calendars = calendars_of(config)?
+    let picks = picks_of(config)
     for u in calendars {
-        if tagged_in(u, today) is .Some(r) { for p in r.plans { all.push(p.clone()) } } else { unread += 1 }
+        let .Some(r) = tagged_in(u, today) else { unread += 1; continue }
+        for p in r.plans { all.push(p.clone()) }
+        for p in r.others { if picks.state_of(p.id) == .Some(.Added) { all.push(p.clone()) } }
     }
     let plans = hali.ahead(all, now)
     if config.bucket is .Some(b) {
@@ -265,7 +288,125 @@ priv fn horizon(config: Config, me: str) -> hali.Horizon needs { Shelf, http.Cli
         // Cards made before they had films are made again.
         for p in mut plans { for k in kept { if k.key == p.key && k.card.stage is .Some(_) { p.card = .Some(k.card.clone()) } } }
     }
-    hali.Horizon { plans, calendars: calendars.len(), unread, cards: config.classifier.is_some() && config.bucket.is_some(), admin: config.is_admin(me) }
+    let admin = config.is_admin(me)
+    hali.Horizon { plans, calendars: calendars.len(), unread, cards: config.classifier.is_some() && config.bucket.is_some(), admin, suggested: if admin { picks.waiting() } else { [] } }
+}
+
+/// What's been decided and read. What can't be read is none: Claude reads the calendars again.
+priv fn picks_of(config: Config) -> hali.Picks needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    let .Some(b) = config.bucket else { return hali.Picks {} }
+    let .Some(bytes) = (try b.read(PICKS_KEY)).ok() ?? .None else { return hali.Picks {} }
+    let .Some(text) = (try std.text.from_utf8(bytes)).ok() else { return hali.Picks {} }
+    (try std.json.decode<hali.Picks>(text)).ok() ?? hali.Picks {}
+}
+
+priv fn keep_picks(config: Config, p: hali.Picks) needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let .Some(b) = config.bucket else { fail Refusal { status: 503, why: "There's nowhere to keep that here." } }
+    b.write(PICKS_KEY, "application/json", std.bytes.of_str(std.json.encode(p)))?
+}
+
+priv fn decide(config: Config, id: str, add: bool, me: str) needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let p = picks_of(config)
+    if !p.decide(id, add) { fail no_such("suggestion") }
+    keep_picks(config, p)?
+    log("info", "hali-pick", if add { "added" } else { "let go" }, me)
+}
+
+priv const PICK_TASK: str = """
+    You help someone notice the fun plans on their family's calendars that his wife would love to look forward to, so
+    each can get a delightful animated card in a little app made just for her. Read the events and pick only those
+    clearly worth that: a date night or dinner out, a concert, show, game or film, a trip, getaway or weekend away, a
+    party, wedding, birthday or celebration, a day out or adventure, a visit with friends or family she'd be excited
+    about, a special holiday tradition. Never pick appointments, work, meetings, school or childcare logistics, routine
+    lessons and practices, chores, errands, bills, reminders, deadlines, or anything stressful or sad. When unsure,
+    leave it out: a missed one can be added by hand, but a dull one is noise. For each you pick, give its number and
+    why in at most eight words.
+    """
+
+priv const PICK_SHAPE: str = """
+    {"type":"object","properties":{"picks":{"type":"array","items":{"type":"object","properties":{
+      "n":{"type":"integer"},"why":{"type":"string"}},"required":["n","why"],"additionalProperties":false}}},
+     "required":["picks"],"additionalProperties":false}
+    """
+
+@derive(std.Json)
+priv struct Picked { n: u64, why: str }
+
+@derive(std.Json)
+priv struct AllPicked { picks: Vec<Picked> }
+
+/// Looks at the calendars for anything new, unless that was done in the last while: Claude reads what it hasn't, and
+/// what might be fun is put to the admins, whose phones are told. Those who haven't decided in a day and a half are
+/// written to.
+pub fn look_around(config: Config) needs { Db, Post, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let (today, now) = home_now()
+    if Shelf.noted(LOOKED) is .Some((_, when)) && seconds_now() - when < LOOK_SECONDS { return }
+    Shelf.note(LOOKED, "", seconds_now())
+    let .Some(c) = config.classifier else { return }
+    if config.bucket is .None { return }
+    let p = picks_of(config)
+    p.tidy(now)
+    let fresh: Vec<(hali.Plan, str)> = []
+    // Each of these has said what went wrong in the log already: it's looked at again next time.
+    let calendars = try { calendars_of(config)? } catch { Refusal { why, .. } => { log("warn", "hali-pick", "the calendars weren't there", why); return } }
+    let names = try { calendar_list(config)? } catch { Refusal { why, .. } => { log("warn", "hali-pick", "no names for the calendars", why); [] } }
+    for u in calendars {
+        let .Some(r) = tagged_in(u, today) else { continue }
+        let id = calendar_id(u)
+        let called: str = ""
+        for n in names { if n.id == id { called = if n.name.is_empty() { n.host.clone() } else { n.name.clone() } } }
+        for o in r.others {
+            let again = false
+            for (f, _) in fresh { if f.id == o.id { again = true } }
+            if o.end > now && !p.has_read(o.id) && fresh.len() < MOST_READ && !again { fresh.push((o.clone(), called.clone())) }
+        }
+    }
+    let found: u64 = 0
+    if !fresh.is_empty() {
+        let input: str = ""
+        for i in 0..fresh.len() {
+            let (o, _) = fresh[i]
+            input.push("${i + 1}. ${o.title}${if o.place.is_empty() { "" } else { " at ${o.place}" }}, ${day_of(o)}${if o.note.is_empty() { "" } else { ". ${txt.first_chars(o.note.replace("\n", " "), 200)}" }}\n")
+        }
+        let written = try { c.judge("hali-pick", PICK_TASK, input, PICK_SHAPE)? } catch { Refusal { why, .. } => { log("warn", "hali-pick", "Claude didn't read them", why); return } }
+        let .Some(all) = (try std.json.decode<AllPicked>(written)).ok() else { log("error", "hali-pick", "Claude's picks make no sense", ""); return }
+        for (o, _) in fresh { p.read.push(hali.Read { id: o.id.clone(), start: o.start }) }
+        for k in all.picks {
+            let .Some((o, called)) = fresh.get_cloned(k.n - 1) else { continue }
+            if p.state_of(o.id) is .Some(_) { continue }
+            p.picks.push(hali.Pick { id: o.id.clone(), title: o.title.clone(), start: o.start, end: o.end, all_day: o.all_day, place: o.place.clone(), calendar: called, why: txt.first_chars(k.why.trim(), 80), found: now })
+            found += 1
+        }
+        log("info", "hali-pick", "read ${fresh.len()}, picked $found", "")
+    }
+    let due = p.to_mail(now)
+    if (try keep_picks(config, p)).is_err() { return }
+    if found > 0 {
+        let first: str = ""
+        for k in p.waiting() { if k.found == now && first.is_empty() { first = k.title.clone() } }
+        Shelf.note(PICK_NEWS, if found == 1 { first } else { "$first and ${found - 1} more" }, seconds_now())
+        try { tell_admins(config)? } catch { DbFailed {} => log("warn", "hali-pick", "the admins weren't told", "") }
+    }
+    if !due.is_empty() { write_to_admins(config, due) }
+}
+
+priv const LOOKED: str = "hali looked"
+pub const PICK_NEWS: str = "hali news"
+
+priv fn write_to_admins(config: Config, due: Vec<hali.Pick>) needs { Post } {
+    let list: str = ""
+    for k in due { list.push("- ${k.title}, ${day_of_pick(k)}${if k.calendar.is_empty() { "" } else { " (${k.calendar})" }}\n  ${k.why}\n") }
+    let text = "Claude spotted ${if due.len() == 1 { "something" } else { "a few things" }} on the calendars that might be fun for Hali, and nobody has decided yet:\n\n$list\nAdd them, or let them go: ${site_url(config, "hali")}/"
+    for a in config.admins { Post.leave(Letter { name: "Hali", to: a.clone(), subject: "Something fun to add to Hali?", text: text.clone(), stage: "hali-pick-mail" }) }
+}
+
+priv fn day_of(p: hali.Plan) -> str { day_at(p.start, p.all_day) }
+priv fn day_of_pick(k: hali.Pick) -> str { day_at(k.start, k.all_day) }
+
+priv fn day_at(start: i64, all_day: bool) -> str {
+    let at = std.time.utc(std.time.Timestamp { ns: start * 1_000_000_000 })
+    let day = "${std.time.weekday_long(std.time.weekday(at.date))} ${std.time.month_long(at.date.month)} ${at.date.day.to_u64()}"
+    if all_day { day } else { "$day at ${at.time.hour.to_u64()}:${if at.time.minute.to_u64() < 10 { "0" } else { "" }}${at.time.minute.to_u64()}" }
 }
 
 /// The cards made so far. What can't be read counts as none: they're made again.

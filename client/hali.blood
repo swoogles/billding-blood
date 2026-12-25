@@ -15,6 +15,8 @@ pub enum HaliMsg {
     AddPhotos,
     /// For admins: which calendars are read, and a card for a plan typed in.
     AddCalendar, RemoveCalendar(u64), NameCalendar(u64), TryCard,
+    /// For admins: what Claude suggested, by place, added or let go.
+    Pick(u64, bool),
     /// All of them over the page, from the one at this place.
     Look(u64),
     Edit,
@@ -34,6 +36,8 @@ pub struct Hali {
     /// Cards tried this visit, newest last. They aren't kept anywhere.
     pub tried: Vec<hali.Plan> = [],
     pub ticks: u64 = 0,
+    /// Whether the calendars have been looked through for what's new this visit.
+    pub looked: bool = false,
     /// Whether each photo has a Remove under it, how many are showing, and the photo a question is about.
     pub editing: bool = false,
     pub shown: u64 = SHOWN,
@@ -65,7 +69,16 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
             if a.status == 401 { m.hali = Hali {}; m.page.signed_out() }
             else if a.is_look() { if m.page.viewed(a, "Hali needs a connection to show its photos.") is .Some(body) { m.take_album(body) } }
             else if a.key == "plans" {
-                if a.is_good() && (try std.json.decode<hali.Horizon>(a.body)).ok() is .Some(h) { m.hali.horizon = h; m.update_reel(); m.make_next_card() }
+                if a.is_good() && (try std.json.decode<hali.Horizon>(a.body)).ok() is .Some(h) {
+                    m.hali.horizon = h
+                    m.update_reel()
+                    m.make_next_card()
+                    // Opening Hali has the calendars looked through, at most so often, so an admin hears of what's new.
+                    if !m.hali.looked {
+                        m.hali.looked = true
+                        m.page.ask(kit.Request { op: "fetch", key: "looked", method: "POST", path: "/api/hali/look", body: "{}", patience: CLAUDE_PATIENCE })
+                    }
+                }
             }
             else if a.key == "calendars" || a.key == "calendar" {
                 m.hali.busy = false
@@ -73,6 +86,11 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
                     m.hali.calendars = all
                     if a.key == "calendar" { m.page.say("Saved"); m.page.get("plans", "/api/hali/plans") }
                 } else if !a.is_good() { m.page.trouble = a.why() }
+            }
+            else if a.key == "looked" { m.page.get("plans", "/api/hali/plans") }
+            else if a.key == "pick" {
+                m.hali.busy = false
+                if a.is_good() && (try std.json.decode<hali.Horizon>(a.body)).ok() is .Some(h) { m.hali.horizon = h; m.update_reel(); m.make_next_card() } else { m.page.trouble = a.why() }
             }
             else if a.key == "try" {
                 m.hali.busy = false
@@ -199,6 +217,8 @@ priv fn Model.home_seconds(m: Model) -> i64 {
 }
 
 /// When a plan is, in words: "Sat Jan 9" or "Sat Jan 9, 7:30p".
+priv fn pick_when(k: hali.Pick) -> str { when_of(hali.Plan { key: "", title: "", start: k.start, end: k.end, all_day: k.all_day }) }
+
 priv fn when_of(p: hali.Plan) -> str {
     let at = std.time.utc(std.time.Timestamp { ns: p.start * 1_000_000_000 })
     let day = "${std.time.weekday_short(std.time.weekday(at.date))} ${txt.month_day(at.date)}"
@@ -231,6 +251,12 @@ pub fn update_hali(mut m: Model, msg: HaliMsg) {
             if tab == .Calendars { m.page.get("calendars", "/api/hali/calendars") }
         },
         .Open(i) => m.open_reel(i),
+        .Pick(i, add) => {
+            let .Some(k) = m.hali.horizon.suggested.get_cloned(i) else { return }
+            m.hali.busy = true
+            m.page.say(if add { "Added. Its card is on its way." } else { "Let go" })
+            m.page.ask(kit.Request { op: "fetch", key: "pick", method: "POST", path: "/api/hali/picks/${k.id}", body: std.json.encode(hali.Choice { add }) })
+        },
         .Reel => m.open_reel(0),
         .AddCalendar => m.page.show_form(kit.a_form("calendar", "Add a calendar", "Paste its secret address in iCal format. It's kept sealed, and only events with #hali in them are ever shown.", "Add", [
             kit.Field { label: "Secret address", hint: "https://calendar.google.com/calendar/ical/…/basic.ics" },
@@ -294,9 +320,21 @@ priv fn ahead_rows(m: Model) -> Vec<kit.Row<Msg>> {
         if h.admin { buttons.push(hali_button("try-here", "Try a card", .TryCard, .Plain)) }
         rows.push(.Line { text: "", buttons })
     }
+    if !h.suggested.is_empty() {
+        rows.push(.Heading("Might be fun"))
+        for r in m.page.note_rows<Msg>("Claude spotted these on the calendars. Add one and it gets its card here; let it go and she never sees it. Only you see this.") { rows.push(r.clone()) }
+        for i in 0..h.suggested.len() {
+            let k = h.suggested[i]
+            rows.push(m.page.card_row(txt.dotted([pick_when(k), k.calendar.clone()]), k.title, txt.dotted([k.place.clone(), k.why.clone()]), [
+                hali_button("add-pick-$i", "Add", .Pick(i, true), .Primary), hali_button("skip-pick-$i", "Not this one", .Pick(i, false), .Quiet),
+            ]))
+        }
+        if !h.plans.is_empty() { rows.push(.Heading("Coming up")) }
+    }
     if h.plans.is_empty() {
-        let why = if h.calendars == 0 { "Nothing on the horizon yet. Once calendars are connected, anything with #hali in its description shows up here." }
-            else { "Nothing on the horizon yet. Write #hali in an event's description, in any of the calendars, and it shows up here." }
+        let why = if h.calendars == 0 { "Nothing on the horizon yet. Once calendars are connected, whatever looks fun on them shows up here." }
+            else if h.admin { "Nothing on the horizon yet. Claude looks through the calendars each hour and asks you about anything that looks fun. Writing #hali in an event adds it straight away." }
+            else { "Nothing on the horizon yet." }
         for r in m.page.note_rows<Msg>(why) { rows.push(r.clone()) }
     }
     for i in 0..h.plans.len() {
@@ -322,7 +360,7 @@ priv fn ahead_rows(m: Model) -> Vec<kit.Row<Msg>> {
 
 priv fn calendar_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Calendars")]
-    for r in m.page.note_rows<Msg>("Only you see this. Hali reads these, and shows only events with #hali in their description or name.") { rows.push(r.clone()) }
+    for r in m.page.note_rows<Msg>("Only you see this. Claude looks through what's on these whenever Hali is opened, and asks you about anything that looks fun. An event with #hali in its description or name is added straight away.") { rows.push(r.clone()) }
     for i in 0..m.hali.calendars.len() {
         let c = m.hali.calendars[i]
         let status = if c.tagged is .Some(n) { if n == 1 { "1 plan ahead" } else { "$n plans ahead" } } else { "Couldn't be read just now" }

@@ -1,13 +1,13 @@
-// Someone is asking to be let in, or a page broke. The message is empty, so this asks what it was (server/trouble.blood).
+// Someone is asking to be let in, a page broke, or Hali found something fun. The message is empty, so this asks what it was (server/trouble.blood).
 // Something has to be shown either way, or the browser stops letting messages in.
 self.addEventListener('push', e => e.waitUntil(
   fetch('/api/alerts', { signal: AbortSignal.timeout(10_000) })
     .then(r => r.ok ? r.json() : Promise.reject(Error(`HTTP ${r.status}`)))
     .catch(err => { console.error(JSON.stringify({ stage: 'push-news', detail: String(err) })); return { title: 'Your apps need a look', body: 'Someone is asking to get in, or a page broke.', tag: 'news' } })
-    .then(({ title, body, tag }) => self.registration.showNotification(title, { body, tag, icon: '/icon-192.png' }))))
+    .then(({ title, body, tag, url }) => self.registration.showNotification(title, { body, tag, icon: '/icon-192.png', data: { url } }))))
 self.addEventListener('notificationclick', e => {
   e.notification.close()
-  e.waitUntil(self.clients.openWindow('/auth/admin'))
+  e.waitUntil(self.clients.openWindow(e.notification.data?.url || '/auth/admin'))
 })
 
 // Opens an app with no signal: keeps the page and its files on the device, all from one build.

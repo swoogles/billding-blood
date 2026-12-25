@@ -31,6 +31,8 @@ pub struct Card {
 @derive(std.Json, Eq)
 pub struct Plan {
     pub key: str,
+    /// The event it's from ([[event_id]]), or "" for one typed in.
+    pub id: str = "",
     pub title: str,
     pub start: i64,
     pub end: i64,
@@ -50,7 +52,13 @@ pub struct Horizon {
     pub cards: bool = false,
     /// Whether the one asking may change which calendars are read.
     pub admin: bool = false,
+    /// For an admin: what Claude thought might be fun, waiting for them (picks.blood).
+    pub suggested: Vec<Pick> = [],
 }
+
+/// An admin adding what Claude suggested, or letting it go.
+@derive(std.Json)
+pub struct Choice { pub add: bool }
 
 /// A calendar, as an admin sees it: never its address, which is as good as a password. `id` names it for removing.
 @derive(std.Json)

@@ -1,0 +1,79 @@
+/// Plans nobody had to tag: Claude reads what's on the calendars as it comes, and whatever looks like something fun to
+/// look forward to is put to an admin, who adds it or doesn't. Each event is read once. What's put to an admin waits
+/// for them, and after a day and a half they're written to as well.
+namespace hali
+
+/// Put to an admin and waiting, added by them, or let go.
+@derive(std.Json, Copy, Eq, Show)
+pub enum PickState { Suggested, Added, Skipped }
+
+/// An event Claude thought might be fun. `id` is the event's own, from its calendar, so editing it keeps what was decided.
+@derive(std.Json, Eq)
+pub struct Pick {
+    pub id: str,
+    pub title: str,
+    pub start: i64,
+    pub end: i64,
+    pub all_day: bool = false,
+    pub place: str = "",
+    /// The calendar it's on, as it's called.
+    pub calendar: str = "",
+    /// Why Claude thought so, in a few words.
+    pub why: str = "",
+    pub state: PickState = PickState.Suggested,
+    /// When it was put to an admin, and whether they've been written to about it.
+    pub found: i64 = 0,
+    pub mailed: bool = false,
+}
+
+/// An event read already, and when it starts, so it's forgotten once it's over.
+@derive(std.Json, Eq)
+pub struct Read { pub id: str, pub start: i64 }
+
+/// Everything decided, and every event read.
+@derive(std.Json)
+pub struct Picks {
+    pub picks: Vec<Pick> = [],
+    pub read: Vec<Read> = [],
+}
+
+/// How long an admin has to decide before they're written to.
+pub const MAIL_AFTER: i64 = 36 * 3600
+
+/// The event `uid` at `start`: each time a repeating one comes round is its own.
+pub fn event_id(uid: str, start: i64) -> str { "${std.hash.xxh64(std.bytes.of_str("$uid\n$start"), 5)}" }
+
+pub fn Picks.has_read(p: Picks, id: str) -> bool { p.read.any { r => r.id == id } }
+
+pub fn Picks.state_of(p: Picks, id: str) -> Option<PickState> {
+    for k in p.picks { if k.id == id { return .Some(k.state) } }
+    .None
+}
+
+/// Those waiting for an admin, soonest first.
+pub fn Picks.waiting(p: Picks) -> Vec<Pick> {
+    let out = p.picks.filter { k => k.state == .Suggested }
+    out.sort_by() { a, b => a.start.cmp(b.start) }
+    out
+}
+
+/// Settles the one `id`: added, or let go. Whether there was one waiting or decided to change.
+pub fn Picks.decide(mut p: Picks, id: str, add: bool) -> bool {
+    for k in mut p.picks { if k.id == id { k.state = if add { .Added } else { .Skipped }; return true } }
+    false
+}
+
+/// Those waiting long enough that an admin should be written to, and not yet. Marks them written to.
+pub fn Picks.to_mail(mut p: Picks, now: i64) -> Vec<Pick> {
+    let out: Vec<Pick> = []
+    for k in mut p.picks {
+        if k.state == .Suggested && !k.mailed && now - k.found >= MAIL_AFTER && k.end > now { k.mailed = true; out.push(k.clone()) }
+    }
+    out
+}
+
+/// Forgets what's over by `now`.
+pub fn Picks.tidy(mut p: Picks, now: i64) {
+    p.picks = p.picks.filter { k => k.end > now }
+    p.read = p.read.filter { r => r.start > now - 86_400 }
+}

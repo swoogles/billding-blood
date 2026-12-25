@@ -1,0 +1,37 @@
+namespace hali
+
+priv const HOUR: i64 = 3600
+
+priv fn some_picks() -> Picks {
+    Picks { picks: [
+        Pick { id: "b", title: "Concert", start: 900 * HOUR, end: 903 * HOUR, found: 10 * HOUR },
+        Pick { id: "a", title: "Dinner out", start: 100 * HOUR, end: 102 * HOUR, found: 10 * HOUR },
+        Pick { id: "c", title: "Picnic", start: 5 * HOUR, end: 6 * HOUR, found: 1 * HOUR },
+    ], read: [Read { id: "a", start: 100 * HOUR }, Read { id: "x", start: 1 * HOUR }] }
+}
+
+test "what's waiting, soonest first, until it's decided" {
+    let p = some_picks()
+    assert p.waiting().map { k => k.id.clone() } == ["c", "a", "b"]
+    assert p.decide("a", true) && p.decide("b", false) && !p.decide("nope", true)
+    assert p.waiting().map { k => k.id.clone() } == ["c"] && p.state_of("a") == .Some(.Added) && p.state_of("b") == .Some(.Skipped) && p.state_of("z") is .None
+}
+
+test "an admin is written to after a day and a half, once, and not about what's over or decided" {
+    let p = some_picks()
+    assert p.to_mail(40 * HOUR).is_empty()
+    let _ = p.decide("b", false)
+    let due = p.to_mail(47 * HOUR)
+    assert due.map { k => k.id.clone() } == ["a"] && p.to_mail(48 * HOUR).is_empty()
+}
+
+test "what's over is forgotten, and each event is read once" {
+    let p = some_picks()
+    assert p.has_read("a") && !p.has_read("b")
+    p.tidy(50 * HOUR)
+    assert p.picks.map { k => k.id.clone() } == ["b", "a"] && p.read.map { r => r.id.clone() } == ["a"]
+}
+
+test "each time a repeating event comes round is its own" {
+    assert event_id("u1", 10) == event_id("u1", 10) && event_id("u1", 10) != event_id("u1", 20) && event_id("u1", 10) != event_id("u2", 10)
+}

@@ -156,6 +156,11 @@ priv fn suggest_section(config: Config, id: str) -> http.Response needs { Db, ht
 }
 
 /// What it writes for `input`, as JSON in the shape `schema` gives. `stage` is what it's for, in the log.
+/// Like [[Classifier.write]], by the model for quick decisions, for reading a lot cheaply.
+pub fn Classifier.judge(c: Classifier, stage: str, task: str, input: str, schema: str, most: u64 = 2048) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    match c { .Anthropic { key, url, model, .. } => write_with_claude(url, key, model, stage, task, input, schema, most)? }
+}
+
 /// `most` is the most tokens it may write.
 pub fn Classifier.write(c: Classifier, stage: str, task: str, input: str, schema: str, most: u64 = 1024) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
     match c { .Anthropic { key, url, creative, .. } => write_with_claude(url, key, creative, stage, task, input, schema, most)? }

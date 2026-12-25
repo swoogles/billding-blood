@@ -1,7 +1,7 @@
 // Hali in a browser: what's coming up from two calendars, only what's tagged, each with a card Claude makes and that
 // opens over the page; adding photos from a phone, seeing them big, taking one out; and that nobody else gets in.
 const http = require('http')
-const { held, run, up, down, check, until, tree, tap, shot, serverErrors } = require('./harness.cjs')
+const { held, run, up, down, sql, pushes, pushAt, check, until, tree, tap, shot, serverErrors } = require('./harness.cjs')
 
 // A day `n` from today, as a calendar writes it.
 const day = n => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}` }
@@ -14,14 +14,20 @@ const CARD = { emoji: '⛸️', headline: 'Ice, cocoa and you', line: 'Mittens o
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 
 run(async person => {
-  const asked = []
+  const asked = [], judged = []
   const elsewhere = http.createServer((q, r) => {
-    if (q.url === '/mine.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(named('Mine', event('a', 3, 'Skating', 'Bring cocoa\\n#hali'), event('b', 2, 'Dentist', 'forms'), event('c', 9, 'Concert', '#hali front row'), event('d', -3, 'Picnic', '#hali')))
+    if (q.url === '/mine.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(named('Mine', event('a', 3, 'Skating', 'Bring cocoa\\n#hali'), event('b', 2, 'Dentist', 'forms'), event('c', 9, 'Concert', '#hali front row'), event('d', -3, 'Picnic', '#hali'), event('e', 12, 'Anniversary dinner', 'table for two'), event('f', 15, 'Wine tasting', ''), event('g', 13, 'Car service', '')))
     if (q.url === '/hers.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(named('Hers', event('z', 9, 'Concert', 'tickets in email #HALI')))
     if (q.url === '/ours.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(calendar(event('m', 6, 'Movie night', 'popcorn #hali')))
     let body = ''
     q.on('data', d => { body += d }).on('end', () => {
       const sent = JSON.parse(body), title = /Plan: (.*)/.exec(sent.messages[0].content)?.[1] ?? ''
+      // Reading the calendars for what might be fun: whichever lines are dinners or tastings.
+      if (sent.system.includes('notice the fun plans')) {
+        judged.push(sent)
+        const picks = sent.messages[0].content.split('\n').map(l => /^(\d+)\. (.*)/.exec(l)).filter(m => m && /Anniversary|Wine/.test(m[2])).map(m => ({ n: +m[1], why: 'a night out for two' }))
+        return r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({ picks }) }], stop_reason: 'end_turn', usage: {} }))
+      }
       asked.push(sent)
       // Each plan gets a card of its own, so the scroll through can tell them apart.
       const card = title === 'Skating' || title === 'Dinner out' ? CARD : { ...CARD, headline: `${title}!`, stage: title === 'Concert' ? films.concert : films.dinner }
@@ -37,7 +43,9 @@ run(async person => {
   await until('somebody else is turned away', () => stranger.url().includes('/ask'))
   check('and so is what they ask for', (await stranger.api('GET', '/api/hali')).status() === 403)
 
+  sql('DELETE FROM auth.request_alerts')
   const p = await person('hali', 'admin@example.com')
+  check('an admin asks to be told', (await p.api('POST', '/api/alerts', { endpoint: pushAt('/hali'), on: true })).status() === 204)
   await until("what's coming up", has(p, 'Coming up', '2 fun things ahead', 'In 3 days', 'Skating', 'Concert'))
   check('a calendar is only for admins to change', (await stranger.api('GET', '/api/hali/calendars')).status() === 403)
   await p.locator('#actions button', { hasText: 'Calendars' }).click()
@@ -66,6 +74,7 @@ run(async person => {
   await until('each gets its card', has(p, 'Ice, cocoa and you'), 15_000)
   check('one card for each plan, written from what it says, with what is on both calendars once, and the one tried', asked.length === 3 && asked.some(a => a.messages[0].content.includes('Bring cocoa')) && !JSON.stringify(asked).includes('Dentist'), asked.length)
   await shot(p, 'hali-ahead')
+  await p.mouse.move(200, 400); await p.mouse.wheel(0, 700); await p.waitForTimeout(300)
   await tap(p, 'Open')
   await until('and it opens over everything', () => p.evaluate(() => document.querySelector('.hali-reel .stage h2')?.textContent === 'Ice, cocoa and you'))
   await p.waitForTimeout(1500)
@@ -116,6 +125,22 @@ run(async person => {
   await shot(p, 'hali-reel-new')
   await p.click('.hali-reel .away')
   await until('and it closes', () => p.evaluate(() => !document.querySelector('.hali-reel')))
+
+  // Nobody has to tag anything: Claude reads the calendars and asks an admin about what might be fun.
+  await until('what Claude thinks might be fun is put to an admin', has(p, 'Might be fun', 'Anniversary dinner', 'Wine tasting', 'a night out for two', 'Mine'))
+  const read = judged[0]?.messages[0].content ?? ''
+  check('read with the cheap model, everything that is on but nothing tagged', judged[0]?.model === 'claude-haiku-5-5' && read.includes('Car service') && read.includes('Dentist') && !read.includes('Skating'), read)
+  check('and their phone is told', pushes.some(x => x.path === '/hali' && x.genuine))
+  const news = await (await p.api('GET', '/api/alerts')).json()
+  check('that Hali found something, which opens Hali', news.title === 'Something fun for Hali?' && news.body.includes('Anniversary dinner and 1 more') && news.url.startsWith('http://hali.'), news)
+  const t2 = await tree(p)
+  check('nothing else suggested', !t2.includes('Car service') && !t2.includes('Dentist'))
+  await p.evaluate(() => [...document.querySelectorAll('#access *')].find(e => !e.children.length && ((e.getAttribute('aria-label') ?? '') + e.textContent).includes('Not this one')).click())
+  await until('one let go', async () => !(await tree(p)).includes('Anniversary dinner') && (await tree(p)).includes('Wine tasting'))
+  await p.evaluate(() => [...document.querySelectorAll('#access *')].find(e => !e.children.length && ((e.getAttribute('aria-label') ?? '') + e.textContent).trim() === 'Add').click())
+  await until('one added, and it is coming up with its card', async () => { const t = await tree(p); return !t.includes('Might be fun') && t.includes('Wine tasting!') })
+  check('another look so soon reads nothing again', (await p.api('POST', '/api/hali/look')).status() === 204 && judged.length === 1, judged.length)
+  check('the calendars are looked at without anyone signed in', (await stranger.api('POST', '/api/hali/look')).status() === 204)
 
   await p.locator('#actions button', { hasText: 'Photos' }).click()
   await until('an empty album', has(p, 'Photos', 'No photos yet'))

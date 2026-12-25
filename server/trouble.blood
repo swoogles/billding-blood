@@ -43,12 +43,16 @@ priv fn keep_breakage(app: str, stage: str, size: str, browser: str, detail: str
 
 /// What a notification says.
 @derive(std.Json)
-priv struct News { title: str, body: str, tag: str }
+priv struct News { title: str, body: str, tag: str, url: str = "" }
 
 /// Pushes are empty, so the browser asks what one was about: whichever is newer, something that broke or someone asking.
-pub fn news(config: Config, req: http.Request, app: str) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed } {
+pub fn news(config: Config, req: http.Request, app: str) -> http.Response needs { Db, Shelf, std.sys.Clock } fails { DbFailed } {
     let .Some(me) = signed_in(config, req, app) else { return http.Response.text(401, "Sign in first.") }
     if !config.is_admin(me) { return http.Response.text(403, "Only an admin is told.") }
+    // Hali's news is only in the server's memory, and only while it's news.
+    if Shelf.noted(PICK_NEWS) is .Some((what, when)) && seconds_now() - when < 600 {
+        return http.Response.json(200, News { title: "Something fun for Hali?", body: "$what. Add it, or let it go.", tag: "hali-picks", url: "${site_url(config, "hali")}/" })
+    }
     let sql = """
         SELECT app, stage FROM auth.breakages
         WHERE told_at > coalesce((SELECT max(requested_at) FROM auth.access_requests), '-infinity') ORDER BY told_at DESC LIMIT 1
