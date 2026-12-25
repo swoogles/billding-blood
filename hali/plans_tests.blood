@@ -1,0 +1,48 @@
+namespace hali
+
+priv const DAY: i64 = 86_400
+
+test "only what's tagged, however it's written, in the words or the name" {
+    assert is_tagged("Skating", "Bring cocoa #hali") && is_tagged("Skating #Hali", "") && is_tagged("x", "#HALI")
+    assert !is_tagged("Dentist", "") && !is_tagged("Hali's dentist", "remember the forms")
+}
+
+test "the tag doesn't show" {
+    assert untagged("Bring cocoa #hali") == "Bring cocoa" && untagged("#Hali Skating") == "Skating" && untagged("a #hali b #HALI") == "a b"
+    assert plan_of("#hali", "", "", 0, 0, true).title == "Something fun"
+}
+
+test "a plan's key changes with what it says, so its card is made again" {
+    let a = plan_of("Skating", "cocoa #hali", "pond", 10, 20, false)
+    assert plan_of("Skating", "cocoa #hali", "pond", 10, 20, false).key == a.key
+    assert plan_of("Skating", "cocoa and socks #hali", "pond", 10, 20, false).key != a.key && plan_of("Skating", "cocoa #hali", "pond", 99, 109, false).key != a.key
+}
+
+test "soonest first, nothing that's over, and one on two calendars once" {
+    let now: i64 = 100 * DAY
+    let all: Vec<Plan> = [
+        plan_of("Concert", "#hali", "", now + 9 * DAY, now + 9 * DAY + 7200, false),
+        plan_of("concert", "#hali on hers too", "", now + 9 * DAY, now + 9 * DAY + 7200, false),
+        plan_of("Picnic", "#hali", "", now - DAY, now - DAY + 3600, false),
+        plan_of("Weekend away", "#hali", "", now - DAY, now + DAY, true),
+        plan_of("Skating", "#hali", "", now + 2 * DAY, now + 3 * DAY, true),
+    ]
+    let shown = ahead(all, now)
+    assert shown.len() == 3 && shown[0].title == "Weekend away" && shown[1].title == "Skating" && shown[2].title == "Concert"
+}
+
+priv fn evening(d: i64) -> Plan { plan_of("x", "", "", 100 * DAY + d * DAY + 19 * 3600, 100 * DAY + d * DAY + 21 * 3600, false) }
+
+test "how long until it, in words" {
+    let now: i64 = 100 * DAY + 10 * 3600
+    assert until(evening(0), now) == "Today" && until(evening(1), now) == "Tomorrow" && until(evening(5), now) == "In 5 days"
+    assert until(evening(21), now) == "In 3 weeks" && until(evening(120), now) == "In 4 months"
+    assert until(plan_of("x", "", "", now - 60, now + 60, false), now) == "Happening now"
+}
+
+test "a card is made safe before it's shown" {
+    let c = Card { emoji: " ⛸️ ", headline: " Ice and cocoa ", line: "Soon.", scene: .Snow, colors: ["#AABBCC", "red", "#123"] }
+    let .Some(ok) = c.checked() else { assert false; return }
+    assert ok.headline == "Ice and cocoa" && ok.emoji == "⛸️" && ok.colors == ["#aabbcc", "#ffb3c7", "#fff7fb"]
+    assert Card { emoji: "", headline: "  ", line: "", scene: .Stars, colors: [] }.checked() is .None
+}

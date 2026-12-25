@@ -23,6 +23,8 @@ pub struct Config {
     pub menu_page: str = "",
     /// Opens what Help keeps. Without it Help says it's waiting, and the other apps carry on.
     pub vault: Option<Vault> = .None,
+    /// Calendars Hali reads for what's tagged for it, by their private addresses.
+    pub hali_calendars: Vec<str> = [],
 }
 
 pub struct OAuthClient {
@@ -114,6 +116,7 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         vault: parse_vault(setting("HELP_DATA_KEY") ?? ""),
         menu_page: parse_link(setting("SCHOOL_MENU_PAGE") ?? "")?,
         admins: parse_admins(setting("AUTH_ADMIN_EMAILS") ?? "")?,
+        hali_calendars: feed_addresses(setting("HALI_CALENDARS") ?? "", is_local(base_domain)),
     }
 }
 

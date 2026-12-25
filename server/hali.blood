@@ -1,5 +1,7 @@
 /// Hali, at hali.<domain>: a few sweet things for one person, kept to whoever an admin lets in. Its photos are in the
-/// bucket, and so is the album that lists them (hali/album.blood), so it needs no tables of its own.
+/// bucket, and so is the album that lists them (hali/album.blood), so it needs no tables of its own. What's coming up is
+/// read from a few calendars (HALI_CALENDARS): only events with #hali written in them, each with a card Claude makes
+/// once and the bucket keeps. Nothing else in those calendars is kept or shown.
 namespace billding
 
 const HALI_ALL: u32 = 1200
@@ -7,6 +9,13 @@ const HALI_SEND: u32 = 1201
 const HALI_ADD: u32 = 1202
 const HALI_PHOTO: u32 = 1203
 const HALI_REMOVE: u32 = 1204
+const HALI_PLANS: u32 = 1205
+const HALI_CARD: u32 = 1206
+
+/// How long a calendar is trusted before it's read again, and how far ahead it's read.
+priv const CALENDAR_SECONDS: i64 = 600
+priv const AHEAD_DAYS: i64 = 400
+priv const CARDS_KEY: str = "hali/cards.json"
 
 pub fn hali_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/hali", HALI_ALL)?
@@ -14,13 +23,17 @@ pub fn hali_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Put, "/api/hali/photos/{id}", HALI_ADD)?
     work(mut b, .Get, "/api/hali/photos/{id}", HALI_PHOTO)?
     work(mut b, .Delete, "/api/hali/photos/{id}", HALI_REMOVE)?
+    work(mut b, .Get, "/api/hali/plans", HALI_PLANS)?
+    work(mut b, .Post, "/api/hali/cards/{id}", HALI_CARD)?
 }
 
 pub fn answer_hali(config: Config, req: http.Request, route: u32, me: str) -> http.Response
-    needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+    needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
 {
-    let .Some(b) = config.bucket else { fail Refusal { status: 503, why: "Photos aren't set up here." } }
     let id = req.param(0) ?? ""
+    if route == HALI_PLANS { return http.Response.json(200, horizon(config)?).with_header("Cache-Control", "private, no-store") }
+    if route == HALI_CARD { return http.Response.json(200, card_for(config, id, me)?).with_header("Cache-Control", "private, no-store") }
+    let .Some(b) = config.bucket else { fail Refusal { status: 503, why: "Photos aren't set up here." } }
     if route == HALI_PHOTO {
         if !hali.is_id(id) { fail no_such("photo") }
         return see(b.link("GET", hali.photo_key(id), 3600, .None)).with_header("Cache-Control", "private, max-age=3000")
@@ -67,4 +80,106 @@ priv fn album_of(b: Bucket) -> hali.Album needs { http.Client, std.sys.Clock, st
 
 priv fn keep_album(b: Bucket, a: hali.Album) needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
     b.write(hali.ALBUM_KEY, "application/json", std.bytes.of_str(std.json.encode(a)))?
+}
+
+/// One calendar's tagged plans as last read.
+@derive(std.Json)
+priv struct CalendarRead {
+    url: str,
+    plans: Vec<hali.Plan>,
+}
+
+@derive(std.Json)
+priv struct KeptCard {
+    key: str,
+    card: hali.Card,
+}
+
+/// Today's start and now, by the clock at home.
+priv fn home_now() -> (i64, i64) needs { std.sys.Clock } {
+    let at = mountain_now()
+    let today = std.time.days_from_civil(at.date) * 86_400
+    (today, today + at.time.hour.to_i64() * 3600 + at.time.minute.to_i64() * 60)
+}
+
+/// What's tagged in the calendar at `url`, the `i`th, read again once what's kept is old. A slow or failing one is told
+/// from the last time, and None when there was none.
+priv fn tagged_in(url: str, i: u64, today: i64) -> Option<Vec<hali.Plan>> needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let name = "hali calendar $i"
+    let had: Option<Vec<hali.Plan>> = .None
+    if Shelf.noted(name) is .Some((text, when)) && (try std.json.decode<CalendarRead>(text)).ok() is .Some(r) && r.url == url {
+        if seconds_now() - when < CALENDAR_SECONDS { return .Some(r.plans.clone()) }
+        had = .Some(r.plans.clone())
+    }
+    let events = feed_events(url, today - 86_400, today + AHEAD_DAYS * 86_400) catch { FeedFailed { why } => {
+        log("warn", "hali-calendar", why, ical.host_of(url))
+        return had
+    } }
+    let plans: Vec<hali.Plan> = []
+    for e in events { if hali.is_tagged(e.title, e.about) { plans.push(hali.plan_of(e.title, e.about, e.place, e.start, e.end, e.all_day)) } }
+    Shelf.note(name, std.json.encode(CalendarRead { url: url.clone(), plans: plans.clone() }), seconds_now())
+    .Some(plans)
+}
+
+priv fn horizon(config: Config) -> hali.Horizon needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let (today, now) = home_now()
+    let all: Vec<hali.Plan> = []
+    let unread: u64 = 0
+    for i in 0..config.hali_calendars.len() {
+        if tagged_in(config.hali_calendars[i], i, today) is .Some(plans) { for p in plans { all.push(p.clone()) } } else { unread += 1 }
+    }
+    let plans = hali.ahead(all, now)
+    if config.bucket is .Some(b) {
+        let kept = cards_of(b)
+        for p in mut plans { for k in kept { if k.key == p.key { p.card = .Some(k.card.clone()) } } }
+    }
+    hali.Horizon { plans, calendars: config.hali_calendars.len(), unread, cards: config.classifier.is_some() && config.bucket.is_some() }
+}
+
+/// The cards made so far. What can't be read counts as none: they're made again.
+priv fn cards_of(b: Bucket) -> Vec<KeptCard> needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    let .Some(bytes) = (try b.read(CARDS_KEY)).ok() ?? .None else { return [] }
+    let .Some(text) = (try std.text.from_utf8(bytes)).ok() else { return [] }
+    (try std.json.decode<Vec<KeptCard>>(text)).ok() ?? []
+}
+
+priv const CARD_TASK: str = """
+    You make one small, delightful card for a fun plan someone has coming up, so that it makes them smile and look
+    forward to it every time they see it. Be warm, playful and specific to this plan, using what its notes say; never
+    generic, never cheesy, never about chores. Choose an emoji that fits, a headline of at most six words, one line of
+    at most twenty words that builds happy anticipation, a scene for the animation behind the card, and three colors as
+    #rrggbb: a deep sky, a bright glow, and a light color for the words that reads clearly on the sky. Don't give the
+    date or how long until it: those are shown beside the card.
+    """
+
+priv const CARD_SHAPE: str = """
+    {"type":"object","properties":{"emoji":{"type":"string"},"headline":{"type":"string"},"line":{"type":"string"},
+     "scene":{"type":"string","enum":["Confetti","Hearts","Stars","Snow","Bubbles","Fireflies","Petals","Sunburst"]},
+     "colors":{"type":"array","items":{"type":"string"}}},
+     "required":["emoji","headline","line","scene","colors"],"additionalProperties":false}
+    """
+
+/// The plan `key` with its card, made now if it has none.
+priv fn card_for(config: Config, key: str, me: str) -> hali.Plan needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let .Some(c) = config.classifier else { fail Refusal { status: 503, why: "Cards need Claude, which isn't set up here." } }
+    let .Some(b) = config.bucket else { fail Refusal { status: 503, why: "Cards need somewhere to be kept." } }
+    let all = horizon(config)?.plans
+    let found: Option<hali.Plan> = .None
+    for x in all { if x.key == key { found = .Some(x.clone()) } }
+    let .Some(p) = found else { fail no_such("plan") }
+    if p.card is .Some(_) { return p }
+    let (_, now) = home_now()
+    let input = "Plan: ${p.title}\nWhen: ${hali.until(p, now)}${if p.all_day { ", all day" } else { "" }}\nWhere: ${if p.place.is_empty() { "(not said)" } else { p.place.clone() }}\nNotes: ${txt.first_chars(p.note, 800)}"
+    let written = c.write("hali-card", CARD_TASK, input, CARD_SHAPE)?
+    let .Some(card) = (try std.json.decode<hali.Card>(written)).ok() else { log("error", "hali-card", "Claude's card makes no sense", ""); fail Refusal { status: 502, why: "That card didn't come out right. Try again." } }
+    let .Some(safe) = card.checked() else { fail Refusal { status: 502, why: "That card didn't come out right. Try again." } }
+    // Only cards for plans still ahead are kept.
+    let kept: Vec<KeptCard> = [KeptCard { key: key.clone(), card: safe.clone() }]
+    let current: Set<str> = Set.new()
+    for x in all { let _ = current.insert(x.key.clone()) }
+    for k in cards_of(b) { if k.key != key && current.contains(k.key) { kept.push(k.clone()) } }
+    b.write(CARDS_KEY, "application/json", std.bytes.of_str(std.json.encode(kept)))?
+    log("info", "hali-card", "made one", me)
+    p.card = .Some(safe)
+    p
 }

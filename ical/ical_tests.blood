@@ -55,6 +55,24 @@ test "single events, whole days, zones and folded text" {
     }
 }
 
+test "what's written in an event, and where it is, come with it, lines and all" {
+    provide { std.sys.SystemFs } {
+        let f = feed("""
+            BEGIN:VEVENT
+            UID:skate-1
+            DTSTART;VALUE=DATE:20270109
+            SUMMARY:Skating
+            LOCATION:The pond\\, by the bridge
+            DESCRIPTION:Bring cocoa.\\nWarm socks\\; mittens. #h
+             ali
+            END:VEVENT
+            """)
+        let all = events(f, Zones.read(f, "America/Denver")?, at("2027-01-01", 0, 0), at("2027-02-01", 0, 0))
+        assert all.len() == 1 && all[0].uid == "skate-1" && all[0].place == "The pond, by the bridge"
+        assert all[0].about == "Bring cocoa.\nWarm socks; mittens. #hali"
+    }
+}
+
 test "repeats, with one moved, one skipped and an end" {
     provide { std.sys.SystemFs } {
         let f = feed("""

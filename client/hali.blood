@@ -1,8 +1,15 @@
-/// Hali: a few sweet things for one person. For now, favorite photos, newest first, added from a phone.
+/// Hali: a few sweet things for one person. What's coming up that's fun, each with its own card, and favorite photos,
+/// newest first, added from a phone.
 namespace client
+
+@derive(Copy, Eq)
+pub enum HaliTab { Ahead, Photos }
 
 @derive(Copy)
 pub enum HaliMsg {
+    Go(HaliTab),
+    /// A plan's card over the whole page, by place.
+    Open(u64),
     AddPhotos,
     /// All of them over the page, from the one at this place.
     Look(u64),
@@ -13,6 +20,11 @@ pub enum HaliMsg {
 }
 
 pub struct Hali {
+    pub tab: HaliTab = HaliTab.Ahead,
+    pub horizon: hali.Horizon = hali.Horizon {},
+    /// The plan whose card is being made, and whether making one failed this visit, so it isn't asked again and again.
+    pub making: str = "",
+    pub stuck: bool = false,
     pub album: hali.Album = hali.Album {},
     /// Whether each photo has a Remove under it, how many are showing, and the photo a question is about.
     pub editing: bool = false,
@@ -32,11 +44,21 @@ priv fn Model.take_album(mut m: Model, body: str) {
 
 pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
     match e {
-        .Went(_) => { if m.page.stage == .Loading { m.page.ask_who(); m.page.look_again("/api/hali") } },
+        .Went(_) => { if m.page.stage == .Loading { m.page.ask_who(); m.page.look_again("/api/hali"); m.page.get("plans", "/api/hali/plans") } },
         .Answered(a) => {
             if m.page.is_old_look(a) { return true }
             if a.status == 401 { m.hali = Hali {}; m.page.signed_out() }
             else if a.is_look() { if m.page.viewed(a, "Hali needs a connection to show its photos.") is .Some(body) { m.take_album(body) } }
+            else if a.key == "plans" {
+                if a.is_good() && (try std.json.decode<hali.Horizon>(a.body)).ok() is .Some(h) { m.hali.horizon = h; m.make_next_card() }
+            }
+            else if a.key == "card" {
+                m.hali.making = ""
+                if a.is_good() && (try std.json.decode<hali.Plan>(a.body)).ok() is .Some(p) {
+                    for x in mut m.hali.horizon.plans { if x.key == p.key { x.card = p.card.clone() } }
+                    m.make_next_card()
+                } else { m.hali.stuck = true }
+            }
             else {
                 m.hali.busy = false
                 if !a.is_good() { m.page.trouble = if a.status == 0 { "No connection, so that didn't happen. Try again." } else { a.why() } }
@@ -56,7 +78,7 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
                 m.page.ask(kit.Request { op: "fetch", key: "remove", method: "DELETE", path: "/api/hali/photos/${m.hali.about}" })
             }
         },
-        .Look { back } => { if back && !m.hali.busy { m.page.look_again("/api/hali") } },
+        .Look { back } => { if back && !m.hali.busy { m.page.look_again("/api/hali"); m.page.get("plans", "/api/hali/plans") } },
         .Key(_) | .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
         _ => return false,
     }
@@ -66,11 +88,52 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
 
 priv const REMOVE: str = "Remove it"
 
+/// Asks for the card of the soonest plan that has none, one at a time.
+priv fn Model.make_next_card(mut m: Model) {
+    if !m.hali.horizon.cards || m.hali.stuck || !m.hali.making.is_empty() { return }
+    for p in m.hali.horizon.plans {
+        if p.card is .None {
+            m.hali.making = p.key.clone()
+            m.page.ask(kit.Request { op: "fetch", key: "card", method: "POST", path: "/api/hali/cards/${p.key}", body: "{}" })
+            return
+        }
+    }
+}
+
+/// Now, as the clock at home counts it.
+priv fn Model.home_seconds(m: Model) -> i64 {
+    let .Some(at) = m.page.local(m.page.now) else { return 0 }
+    std.time.days_from_civil(at.date) * 86_400 + at.time.hour.to_i64() * 3600 + at.time.minute.to_i64() * 60
+}
+
+/// When a plan is, in words: "Sat Jan 9" or "Sat Jan 9, 7:30p".
+priv fn when_of(p: hali.Plan) -> str {
+    let at = std.time.utc(std.time.Timestamp { ns: p.start * 1_000_000_000 })
+    let day = "${std.time.weekday_short(std.time.weekday(at.date))} ${txt.month_day(at.date)}"
+    if p.all_day { day } else { "$day, ${bus.clock(at.time.hour.to_u64() * 60 + at.time.minute.to_u64())}" }
+}
+
+/// What the page needs to show a card over everything.
+@derive(std.Json)
+priv struct Shown {
+    title: str,
+    until: str,
+    when: str,
+    place: str,
+    card: Option<hali.Card>,
+}
+
 priv fn photo_link(p: hali.Photo) -> str { "/api/hali/photos/${p.id}" }
 
 pub fn update_hali(mut m: Model, msg: HaliMsg) {
     let all = m.hali.album.photos.clone()
     match msg {
+        .Go(tab) => { m.hali.tab = tab; m.hali.editing = false; m.page.scroll_to_top() },
+        .Open(i) => {
+            let .Some(p) = m.hali.horizon.plans.get_cloned(i) else { return }
+            let shown = Shown { title: p.title.clone(), until: hali.until(p, m.home_seconds()), when: when_of(p), place: p.place.clone(), card: p.card.clone() }
+            m.page.ask(kit.Request { op: "card", body: std.json.encode(shown) })
+        },
         .AddPhotos => m.page.show_form(kit.a_form("photos", "Add photos", "Pick one or a few. They're made smaller on the way, and only the people let into Hali can see them.", "Add", [kit.Field { label: "Photos", kind: "photos" }])),
         .Look(i) => {
             let links: Vec<str> = []
@@ -91,8 +154,12 @@ pub fn update_hali(mut m: Model, msg: HaliMsg) {
 
 priv fn hali_button(key: str, label: str, msg: HaliMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Hali(msg), kind } }
 
+priv fn tab_of(m: Model, t: HaliTab) -> kit.Kind { if m.hali.tab == t { .Chosen } else { .Plain } }
+
 fn hali_actions(m: Model) -> Vec<kit.Button<Msg>> {
-    let out: Vec<kit.Button<Msg>> = [hali_button("add", "Add photos", .AddPhotos, .Primary)]
+    let out: Vec<kit.Button<Msg>> = [hali_button("ahead", "Coming up", .Go(.Ahead), tab_of(m, .Ahead)), hali_button("photos", "Photos", .Go(.Photos), tab_of(m, .Photos))]
+    if m.hali.tab != .Photos { return out }
+    out.push(hali_button("add", "Add photos", .AddPhotos, .Primary))
     if !m.hali.album.photos.is_empty() {
         out.push(hali_button("look", "See them big", .Look(0), .Plain))
         out.push(hali_button("edit", if m.hali.editing { "Done" } else { "Edit" }, .Edit, if m.hali.editing { .Chosen } else { .Plain }))
@@ -100,9 +167,30 @@ fn hali_actions(m: Model) -> Vec<kit.Button<Msg>> {
     out
 }
 
+priv fn ahead_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let h = m.hali.horizon
+    let now = m.home_seconds()
+    let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.hero_row("Coming up", if h.plans.is_empty() { "" } else if h.plans.len() == 1 { "One fun thing ahead" } else { "${h.plans.len()} fun things ahead" })]
+    if h.plans.is_empty() {
+        let why = if h.calendars == 0 { "Nothing on the horizon yet. Once calendars are connected, anything with #hali in its description shows up here." }
+            else { "Nothing on the horizon yet. Write #hali in an event's description, in any of the calendars, and it shows up here." }
+        for r in m.page.note_rows<Msg>(why) { rows.push(r.clone()) }
+    }
+    for i in 0..h.plans.len() {
+        let p = h.plans[i]
+        let head = txt.dotted([hali.until(p, now), when_of(p)])
+        let foot = txt.dotted([p.place.clone(), if p.card is .None && h.cards && !m.hali.stuck { "Making its card…" } else { "" }])
+        let text = if p.card is .Some(c) { "${c.emoji} ${c.headline}\n${c.line}\n\n${p.title}" } else { p.title.clone() }
+        rows.push(if i == 0 { m.page.quote_row(head, text, foot, [hali_button("open-$i", "Open", .Open(i), .Primary)]) } else { m.page.card_row(head, text, foot, [hali_button("open-$i", "Open", .Open(i), .Plain)]) })
+    }
+    if h.unread > 0 { for r in m.page.note_rows<Msg>(if h.unread == 1 { "One calendar couldn't be read just now." } else { "${h.unread} calendars couldn't be read just now." }) { rows.push(r.clone()) } }
+    rows
+}
+
 priv fn hali_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    if m.hali.tab == .Ahead { return ahead_rows(m) }
     let all = m.hali.album.photos
-    let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.hero_row("Hali", if all.is_empty() { "" } else if all.len() == 1 { "One favorite" } else { "${all.len()} favorites" })]
+    let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.hero_row("Photos", if all.is_empty() { "" } else if all.len() == 1 { "One favorite" } else { "${all.len()} favorites" })]
     if all.is_empty() {
         for r in m.page.note_rows<Msg>("No photos yet. Add a favorite or two with Add photos, right from your phone.") { rows.push(r.clone()) }
         return rows

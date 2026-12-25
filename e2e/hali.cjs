@@ -1,15 +1,54 @@
-// Hali in a browser: adding photos from a phone, seeing them big, taking one out, and that nobody else gets in.
-const { held, run, check, until, tree, tap, shot, serverErrors } = require('./harness.cjs')
+// Hali in a browser: what's coming up from two calendars, only what's tagged, each with a card Claude makes and that
+// opens over the page; adding photos from a phone, seeing them big, taking one out; and that nobody else gets in.
+const http = require('http')
+const { held, run, up, down, check, until, tree, tap, shot, serverErrors } = require('./harness.cjs')
+
+// A day `n` from today, as a calendar writes it.
+const day = n => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}` }
+const event = (uid, n, title, about) => `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART;VALUE=DATE:${day(n)}\r\nDTEND;VALUE=DATE:${day(n + 1)}\r\nSUMMARY:${title}\r\nDESCRIPTION:${about}\r\nEND:VEVENT\r\n`
+const calendar = (...events) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${events.join('')}END:VCALENDAR\r\n`
+const CARD = { emoji: '⛸️', headline: 'Ice, cocoa and you', line: 'Mittens on: the pond is waiting.', scene: 'Snow', colors: ['#1b2a4a', '#9fd3ff', '#f4fbff'] }
 
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 
 run(async person => {
+  const asked = []
+  const elsewhere = http.createServer((q, r) => {
+    if (q.url === '/mine.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(calendar(event('a', 3, 'Skating', 'Bring cocoa\\n#hali'), event('b', 2, 'Dentist', 'forms'), event('c', 9, 'Concert', '#hali front row'), event('d', -3, 'Picnic', '#hali')))
+    if (q.url === '/hers.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(calendar(event('z', 9, 'Concert', 'tickets in email #HALI')))
+    let body = ''
+    q.on('data', d => { body += d }).on('end', () => {
+      asked.push(JSON.parse(body))
+      r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(CARD) }], stop_reason: 'end_turn', usage: {} }))
+    })
+  })
+  await new Promise(r => elsewhere.listen(0, '127.0.0.1', r))
+  const at = `http://127.0.0.1:${elsewhere.address().port}`
+  await down(); await up({ HALI_CALENDARS: `${at}/mine.ics, ${at}/hers.ics`, ANTHROPIC_API_KEY: 'stub-key', ANTHROPIC_URL: `${at}/v1/messages` })
+
   const stranger = await person('hali', 'fam@example.com')
   await until('somebody else is turned away', () => stranger.url().includes('/ask'))
   check('and so is what they ask for', (await stranger.api('GET', '/api/hali')).status() === 403)
 
   const p = await person('hali', 'admin@example.com')
-  await until('an empty album', has(p, 'Hali', 'No photos yet'))
+  await until("what's coming up, from both calendars", has(p, 'Coming up', '2 fun things ahead', 'In 3 days', 'Skating', 'Concert'))
+  const t = await tree(p)
+  check("only what's tagged, nothing that's over, and the tag never shows", !t.includes('Dentist') && !t.includes('Picnic') && !t.toLowerCase().includes('#hali'), t)
+  await until('each gets its card', has(p, 'Ice, cocoa and you'), 15_000)
+  check('one card for each plan, written from what it says', asked.length === 2 && asked.some(a => a.messages[0].content.includes('Bring cocoa')) && !JSON.stringify(asked).includes('Dentist'), asked.length)
+  await shot(p, 'hali-ahead')
+  await tap(p, 'Open')
+  await until('and it opens over everything', () => p.evaluate(() => document.querySelector('.hali-card h2')?.textContent === 'Ice, cocoa and you'))
+  await p.waitForTimeout(1500)
+  await shot(p, 'hali-card')
+  await p.click('.hali-card')
+  await until('and goes away', () => p.evaluate(() => !document.querySelector('.hali-card')))
+  await p.reload()
+  await until('cards are kept, not made again', has(p, 'Ice, cocoa and you'))
+  check('so Claude was asked no more', asked.length === 2, asked.length)
+
+  await p.locator('#actions button', { hasText: 'Photos' }).click()
+  await until('an empty album', has(p, 'Photos', 'No photos yet'))
   await shot(p, 'hali-empty')
   const picture = { name: 'sunset.png', mimeType: 'image/png', buffer: await p.screenshot() }
   await p.locator('#actions button', { hasText: 'Add photos' }).click()
@@ -37,4 +76,5 @@ run(async person => {
   await until('one taken out', has(p, 'One favorite'), 15_000)
   check('and gone from the bucket', [...held.keys()].filter(k => k.includes('hali/photos/')).length === 1)
   check('nothing went wrong', serverErrors().length === 0, serverErrors())
+  elsewhere.close()
 })

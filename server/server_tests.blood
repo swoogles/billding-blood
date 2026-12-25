@@ -294,3 +294,10 @@ test "the people in an exchange, as typed" {
     assert bad[0].starts_with("Line 2: the email") && !bad[0].contains("not-an-email")
     assert bad[1].starts_with("Line 3: expected") && bad[2].starts_with("Line 4: ana's email") && bad[3].starts_with("Line 5: the name")
 }
+
+test "Hali's calendars: any number of private addresses, and nothing that isn't one" {
+    let all = feed_addresses(" webcal://cal.example.com/a.ics,https://cal.example.com/b.ics\nhttp://cal.example.com/c.ics  https://cal.example.com/b.ics ", false)
+    assert all == ["https://cal.example.com/a.ics", "https://cal.example.com/b.ics"]
+    assert feed_addresses("http://127.0.0.1:9/x.ics", false).is_empty() && feed_addresses("http://127.0.0.1:9/x.ics", true) == ["http://127.0.0.1:9/x.ics"]
+    assert feed_addresses("", false).is_empty()
+}

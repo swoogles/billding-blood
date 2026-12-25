@@ -2,10 +2,7 @@
 /// a display must never get an error instead of a picture.
 namespace billding
 
-priv const HOME_ZONE: str = "America/Denver"
 /// A display gives up after 15 seconds, and this may have to wake up first.
-priv const FEED_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 3000, headers_ms: 7000, total_ms: 8000, idle_ms: 5000 }
-priv const MAX_FEED: u64 = 8_388_608
 priv const FEED_SECONDS: i64 = 600
 priv const FIRMWARE_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 1000, headers_ms: 1500, total_ms: 1500, idle_ms: 1500 }
 priv const FIRMWARE_SECONDS: i64 = 21_600
@@ -63,18 +60,8 @@ priv struct FeedRead {
     events: Vec<ical.Event>,
 }
 
-priv struct FeedFailed { why: str }
-
-/// Reads the feed at `url`. Its address is private, so what went wrong never says it.
-priv fn read_feed(url: str, from: i64) -> Vec<ical.Event> needs { http.Client, std.sys.Fs } fails { FeedFailed } {
-    let ask = http.ClientRequest.get(url).with_timeout(FEED_PATIENCE).with_max_response_bytes(MAX_FEED)
-    let reply = http.execute_with_redirects(ask, http.RedirectConfig { max_redirects: 5 }) catch { e => fail FeedFailed { why: "no answer: ${e.describe().replace(url, "(the address)")}" } }
-    if !reply.is_ok() { fail FeedFailed { why: "HTTP ${reply.status}" } }
-    let text = std.text.from_utf8_lossy(reply.bytes())
-    if !ical.is_feed(text) { fail FeedFailed { why: "what came back isn't a calendar" } }
-    let zones = ical.Zones.read(text, HOME_ZONE) catch { _ => fail FeedFailed { why: "no time zones to read it with" } }
-    ical.events(text, zones, from, from + 8 * 86_400)
-}
+/// Reads the feed at `url`, for the week ahead.
+priv fn read_feed(url: str, from: i64) -> Vec<ical.Event> needs { http.Client, std.sys.Fs } fails { FeedFailed } { feed_events(url, from, from + 8 * 86_400)? }
 
 /// Whether there's a calendar at `url`. What it says is kept for the next wake.
 pub fn check_feed(url: str) -> bool needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {

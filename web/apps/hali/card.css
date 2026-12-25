@@ -1,0 +1,16 @@
+/* A plan's card over everything (card.js). Its colors are the card's own, which Claude chose. */
+.hali-card { position:fixed; inset:0; z-index:60; display:grid; place-items:center; background:var(--sky); color:var(--ink); cursor:pointer; overflow:hidden; animation:hali-in 380ms ease-out both }
+.hali-card canvas { position:absolute; inset:0; width:100%; height:100% }
+.hali-card .words { position:relative; text-align:center; padding:24px; max-width:min(560px, 88vw) }
+.hali-card .emoji { font-size:clamp(72px, 22vw, 140px); line-height:1.1; animation:hali-pop 900ms cubic-bezier(.2,1.6,.4,1) 120ms both; filter:drop-shadow(0 8px 24px rgb(0 0 0 / .3)) }
+.hali-card h2 { margin:.3em 0 .2em; font-size:clamp(30px, 8vw, 52px); line-height:1.1; text-shadow:0 2px 18px rgb(0 0 0 / .35); animation:hali-up 700ms ease-out 450ms both }
+.hali-card .line { font-size:clamp(18px, 4.6vw, 24px); line-height:1.35; opacity:.95; animation:hali-up 700ms ease-out 700ms both }
+.hali-card .when { display:inline-block; margin-top:1.2em; padding:.45em 1em; border-radius:999px; background:var(--glow); color:var(--sky); font-weight:700; font-size:17px; animation:hali-up 700ms ease-out 950ms both }
+.hali-card .what { margin-top:.8em; font-size:15px; opacity:.8; animation:hali-up 700ms ease-out 1100ms both }
+.hali-card .away { position:absolute; bottom:calc(18px + env(safe-area-inset-bottom)); width:100%; text-align:center; font-size:13px; opacity:.6 }
+.hali-card.leaving { animation:hali-out 280ms ease-in both }
+.hali-card.still, .hali-card.still * { animation:none !important }
+@keyframes hali-in { from { opacity:0 } }
+@keyframes hali-out { to { opacity:0; transform:scale(1.04) } }
+@keyframes hali-pop { from { opacity:0; transform:scale(.2) rotate(-20deg) } }
+@keyframes hali-up { from { opacity:0; transform:translateY(18px) } }

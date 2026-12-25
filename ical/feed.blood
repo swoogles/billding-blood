@@ -8,6 +8,10 @@ pub struct Event {
     pub start: i64,
     pub end: i64,
     pub all_day: bool,
+    /// The feed's own id for it, what's written in it, and where it is.
+    pub uid: str = "",
+    pub about: str = "",
+    pub place: str = "",
 }
 
 /// The time zones a feed names, and home's.
@@ -106,12 +110,17 @@ fn duration(value: str) -> i64 {
 }
 
 /// Text as it was before a feed's own marks were put in.
-priv fn plain(value: str) -> str { txt.squished(value.replace("\\n", " ").replace("\\N", " ").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")) }
+priv fn plain(value: str) -> str { txt.squished(unmarked(value).replace("\n", " ")) }
+
+/// The same, keeping its lines.
+priv fn unmarked(value: str) -> str { value.replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\").trim() }
 
 /// An event as it's written, before its repeats are worked out.
 priv struct Written {
     uid: str,
     title: str,
+    about: str,
+    place: str,
     start: Moment,
     lasts: i64,
     rule: str,
@@ -131,6 +140,8 @@ priv fn Zones.moments(z: Zones, l: Line) -> Vec<i64> {
 priv fn Zones.read_event(z: Zones, block: str) -> Option<Written> {
     let uid: str = ""
     let title: str = ""
+    let about: str = ""
+    let place: str = ""
     let start: Option<Moment> = .None
     let end: Option<Moment> = .None
     let lasts: Option<i64> = .None
@@ -148,6 +159,8 @@ priv fn Zones.read_event(z: Zones, block: str) -> Option<Written> {
         let .Some(l) = read_line(raw) else { continue }
         if l.name == "UID" { uid = l.value.clone() }
         else if l.name == "SUMMARY" { title = plain(l.value) }
+        else if l.name == "DESCRIPTION" { about = unmarked(l.value) }
+        else if l.name == "LOCATION" { place = plain(l.value) }
         else if l.name == "STATUS" { cancelled = std.text.upper(l.value) == "CANCELLED" }
         else if l.name == "DTSTART" { start = moment(l.value, l.zone) }
         else if l.name == "DTEND" { end = moment(l.value, l.zone) }
@@ -160,7 +173,7 @@ priv fn Zones.read_event(z: Zones, block: str) -> Option<Written> {
     let .Some(from) = start else { return .None }
     let long: i64 = if end is .Some(e) { z.at_home(e) - z.at_home(from) } else if lasts is .Some(n) { n } else if from.all_day { 86_400 } else { 0 }
     .Some(Written {
-        uid, title: if title.is_empty() { "(busy)" } else { title }, start: from.clone(), lasts: std.num.max(long, 0), rule, without, also, replaces, cancelled,
+        uid, title: if title.is_empty() { "(busy)" } else { title }, about, place, start: from.clone(), lasts: std.num.max(long, 0), rule, without, also, replaces, cancelled,
     })
 }
 
@@ -189,7 +202,7 @@ pub fn events(feed: str, zones: Zones, from: i64, until: i64) -> Vec<Event> {
         for s in starts {
             let over = s + w.lasts
             if s >= until || over < from || (over == from && w.lasts > 0) || w.without.contains(s) { continue }
-            out.push(("${w.uid} $s", w.replaces is .Some(_), Event { title: w.title.clone(), start: s, end: over, all_day: w.start.all_day }))
+            out.push(("${w.uid} $s", w.replaces is .Some(_), Event { title: w.title.clone(), start: s, end: over, all_day: w.start.all_day, uid: w.uid.clone(), about: w.about.clone(), place: w.place.clone() }))
         }
     }
     let kept: Vec<Event> = []

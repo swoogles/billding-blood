@@ -1,0 +1,32 @@
+/// Reading someone's calendar from its private address, for any app. The address is as good as a password, so nothing
+/// logged or said ever has it.
+namespace billding
+
+/// The clock at home, which a feed's events are told by.
+pub const FEED_HOME: str = "America/Denver"
+priv const FEED_WAIT: http.ClientTimeout = http.ClientTimeout { connect_ms: 3000, headers_ms: 7000, total_ms: 8000, idle_ms: 5000 }
+priv const MOST_FEED: u64 = 8_388_608
+
+pub struct FeedFailed { pub why: str }
+
+/// The events at `url` on between `from` and `until`, by the clock at home.
+pub fn feed_events(url: str, from: i64, until: i64) -> Vec<ical.Event> needs { http.Client, std.sys.Fs } fails { FeedFailed } {
+    let ask = http.ClientRequest.get(url).with_timeout(FEED_WAIT).with_max_response_bytes(MOST_FEED)
+    let reply = http.execute_with_redirects(ask, http.RedirectConfig { max_redirects: 5 }) catch { e => fail FeedFailed { why: "no answer: ${e.describe().replace(url, "(the address)")}" } }
+    if !reply.is_ok() { fail FeedFailed { why: "HTTP ${reply.status}" } }
+    let text = std.text.from_utf8_lossy(reply.bytes())
+    if !ical.is_feed(text) { fail FeedFailed { why: "what came back isn't a calendar" } }
+    let zones = ical.Zones.read(text, FEED_HOME) catch { _ => fail FeedFailed { why: "no time zones to read it with" } }
+    ical.events(text, zones, from, until)
+}
+
+/// The addresses in a setting: any number, apart by spaces, commas or new lines. One that isn't an https address is left
+/// out, except one on this machine when it's `local`, for tests.
+pub fn feed_addresses(raw: str, local: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in raw.replace(",", " ").replace("\n", " ").split(" ") {
+        let a: Option<str> = if local && part.starts_with("http://127.0.0.1:") { .Some(part.clone()) } else { ical.address(part) }
+        if a is .Some(x) && !out.contains(x) { out.push(x) }
+    }
+    out
+}

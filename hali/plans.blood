@@ -1,0 +1,115 @@
+/// What's coming up that's fun: events in a few calendars with #hali written in them, each with a card Claude made for it.
+namespace hali
+
+pub const TAG: str = "#hali"
+pub const MOST_PLANS: u64 = 40
+
+/// What moves behind a card when it's opened.
+@derive(std.Json, Copy, Eq, Show)
+pub enum Scene { Confetti, Hearts, Stars, Snow, Bubbles, Fireflies, Petals, Sunburst }
+
+/// A card for one plan. `colors` are the sky, the glow and the words, as #rrggbb.
+@derive(std.Json, Eq)
+pub struct Card {
+    pub emoji: str,
+    pub headline: str,
+    pub line: str,
+    pub scene: Scene,
+    pub colors: Vec<str>,
+}
+
+/// Something fun ahead. Times are seconds since 1970 as a clock at home counts them. `key` changes whenever what it
+/// says does, so its card is made again.
+@derive(std.Json, Eq)
+pub struct Plan {
+    pub key: str,
+    pub title: str,
+    pub start: i64,
+    pub end: i64,
+    pub all_day: bool,
+    pub place: str = "",
+    pub note: str = "",
+    pub card: Option<Card> = .None,
+}
+
+/// What a page is told: the plans, how many calendars there are, how many couldn't be read just now, and whether cards
+/// can be made.
+@derive(std.Json)
+pub struct Horizon {
+    pub plans: Vec<Plan> = [],
+    pub calendars: u64 = 0,
+    pub unread: u64 = 0,
+    pub cards: bool = false,
+}
+
+/// Whether an event is one for here.
+pub fn is_tagged(title: str, about: str) -> bool { std.text.ascii_lower_str(about).contains(TAG) || std.text.ascii_lower_str(title).contains(TAG) }
+
+/// `text` with the tag taken out, however it's written.
+pub fn untagged(text: str) -> str {
+    let low = std.text.ascii_lower_str(text)
+    let out: str = ""
+    let at: u64 = 0
+    while (try low.find_from(TAG, at)) is .Ok(i) {
+        out.push(text[at..i])
+        at = i + TAG.len()
+    }
+    out.push(text[at..text.len()])
+    out.replace("  ", " ").trim()
+}
+
+/// A plan from what an event says.
+pub fn plan_of(title: str, about: str, place: str, start: i64, end: i64, all_day: bool) -> Plan {
+    let name = untagged(title)
+    let note = untagged(about)
+    let key = std.hash.xxh64(std.bytes.of_str("$name\n$start\n$all_day\n$place\n$note"), 7)
+    Plan { key: "$key", title: if name.is_empty() { "Something fun" } else { name }, start, end, all_day, place: place.clone(), note }
+}
+
+/// Those not over by `now`, soonest first, each once: the same plan on two calendars, by its name and when it starts, is one.
+pub fn ahead(all: Vec<Plan>, now: i64) -> Vec<Plan> {
+    let seen: Set<str> = Set.new()
+    let out: Vec<Plan> = []
+    let sorted = all.clone()
+    sorted.sort_by() { a, b => if a.start != b.start { a.start.cmp(b.start) } else { a.key.cmp(b.key) } }
+    for p in sorted {
+        if p.end <= now && !(p.end == p.start && p.start >= now) { continue }
+        if !seen.insert("${std.text.ascii_lower_str(p.title)} ${p.start}") { continue }
+        if out.len() < MOST_PLANS { out.push(p.clone()) }
+    }
+    out
+}
+
+/// How long until `p`, from `now`: Happening now, Today, Tomorrow, In 5 days, In 3 weeks, In 4 months.
+pub fn until(p: Plan, now: i64) -> str {
+    if p.start <= now && now < p.end { return "Happening now" }
+    let days = std.i64.div_floor(p.start, 86_400) - std.i64.div_floor(now, 86_400)
+    if days <= 0 { "Today" }
+    else if days == 1 { "Tomorrow" }
+    else if days < 14 { "In $days days" }
+    else if days < 60 { "In ${days / 7} weeks" }
+    else { "In ${(days + 15) / 30} months" }
+}
+
+/// A card as Claude made it, made safe to show: short words, real colors, or none at all.
+pub fn Card.checked(c: Card) -> Option<Card> {
+    let headline = first_chars(c.headline.trim(), 60)
+    if headline.is_empty() { return .None }
+    let colors: Vec<str> = []
+    let fallbacks = ["#2b1a4a", "#ffb3c7", "#fff7fb"]
+    for i in 0..fallbacks.len() { colors.push(if c.colors.get_cloned(i) is .Some(x) && is_color(x) { std.text.ascii_lower_str(x) } else { fallbacks[i].clone() }) }
+    .Some(Card { emoji: first_chars(c.emoji.trim(), 8), headline, line: first_chars(c.line.trim(), 160), scene: c.scene, colors })
+}
+
+priv fn is_color(x: str) -> bool {
+    if x.len() != 7 || x.byte(0) != 35 { return false }
+    for i in 1..7 { let b = std.text.ascii_lower_str(x).byte(i); if !(b >= 48 && b <= 57 || b >= 97 && b <= 102) { return false } }
+    true
+}
+
+priv fn first_chars(s: str, most: u64) -> str {
+    let out: str = ""
+    let n: u64 = 0
+    for c in s.chars() { if n == most { break }; out.push_char(c); n += 1 }
+    out
+}
