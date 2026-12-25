@@ -7,7 +7,8 @@ const { held, run, up, down, check, until, tree, tap, shot, serverErrors } = req
 const day = n => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}` }
 const event = (uid, n, title, about) => `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART;VALUE=DATE:${day(n)}\r\nDTEND;VALUE=DATE:${day(n + 1)}\r\nSUMMARY:${title}\r\nDESCRIPTION:${about}\r\nEND:VEVENT\r\n`
 const calendar = (...events) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${events.join('')}END:VCALENDAR\r\n`
-const CARD = { emoji: '⛸️', headline: 'Ice, cocoa and you', line: 'Mittens on: the pond is waiting.', scene: 'Snow', colors: ['#1b2a4a', '#9fd3ff', '#f4fbff'], look: 'Ticket' }
+const films = require('./hali-films.cjs')
+const CARD = { emoji: '⛸️', headline: 'Ice, cocoa and you', line: 'Mittens on: the pond is waiting.', colors: ['#1b2a4a', '#9fd3ff', '#f4fbff'], stage: films.coast }
 
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 
@@ -22,7 +23,7 @@ run(async person => {
       const sent = JSON.parse(body), title = /Plan: (.*)/.exec(sent.messages[0].content)?.[1] ?? ''
       asked.push(sent)
       // Each plan gets a card of its own, so the scroll through can tell them apart.
-      const card = title === 'Skating' || title === 'Dinner out' ? CARD : { ...CARD, headline: `${title}!`, look: title === 'Concert' ? 'Party' : 'Candle' }
+      const card = title === 'Skating' || title === 'Dinner out' ? CARD : { ...CARD, headline: `${title}!`, stage: title === 'Concert' ? films.concert : films.dinner }
       r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(card) }], stop_reason: 'end_turn', usage: {} }))
     })
   })
@@ -46,12 +47,13 @@ run(async person => {
   await until('another is added', async () => (await tree(p)).includes('1 plan ahead'))
   check('and kept sealed', [...held.entries()].some(([k, v]) => k.endsWith('hali/calendars.sealed') && !v.bytes.toString('latin1').includes('hers.ics')))
   await tap(p, 'Try a card'); await p.fill('dialog input', 'Dinner out'); await p.click('dialog [value=ok]')
-  await until('a card to try opens over everything', () => p.evaluate(() => document.querySelector('.hali-card.look-Ticket h2')?.textContent === 'Ice, cocoa and you'))
-  check('written from what was typed', asked.some(a => a.messages[0].content.includes('Dinner out')))
+  await until('a card to try opens over everything, its own film playing', () => p.evaluate(() => document.querySelector('.hali-reel .stage h2')?.textContent === 'Ice, cocoa and you'))
+  check('written from what was typed, and when', asked.some(a => a.messages[0].content.includes('Dinner out') && /When: \w+day \w+ \d+, all day, in 7 days/.test(a.messages[0].content)), asked.map(a => a.messages[0].content))
+  check('with room for its film', asked.every(a => a.max_tokens >= 8000 && a.output_config.format.schema.properties.stage))
   await p.waitForTimeout(2600)
   await shot(p, 'hali-ticket')
-  await p.click('.hali-card')
-  await until('and goes away', () => p.evaluate(() => !document.querySelector('.hali-card')))
+  await p.click('.hali-reel .away')
+  await until('and goes away', () => p.evaluate(() => !document.querySelector('.hali-reel')))
   await p.locator('#actions button', { hasText: 'Coming up' }).click()
   const t = await tree(p)
   check("only what's tagged, nothing that's over, and the tag never shows", !t.includes('Dentist') && !t.includes('Picnic') && !t.toLowerCase().includes('#hali'), t)
@@ -59,17 +61,17 @@ run(async person => {
   check('one card for each plan, written from what it says, with what is on both calendars once, and the one tried', asked.length === 3 && asked.some(a => a.messages[0].content.includes('Bring cocoa')) && !JSON.stringify(asked).includes('Dentist'), asked.length)
   await shot(p, 'hali-ahead')
   await tap(p, 'Open')
-  await until('and it opens over everything', () => p.evaluate(() => document.querySelector('.hali-card h2')?.textContent === 'Ice, cocoa and you'))
+  await until('and it opens over everything', () => p.evaluate(() => document.querySelector('.hali-reel .stage h2')?.textContent === 'Ice, cocoa and you'))
   await p.waitForTimeout(1500)
   await shot(p, 'hali-card')
-  await p.click('.hali-card')
-  await until('and it goes away', () => p.evaluate(() => !document.querySelector('.hali-card')))
+  await p.click('.hali-reel .away')
+  await until('and it goes away', () => p.evaluate(() => !document.querySelector('.hali-reel')))
   await p.reload()
   await until('cards are kept, not made again', has(p, 'Ice, cocoa and you'))
   check('so Claude was asked no more', asked.length === 3, asked.length)
 
   await tap(p, 'Scroll through')
-  await until('every plan in a scroll through, each with its animation', () => p.evaluate(() => document.querySelectorAll('.hali-reel .stage').length === 2 && document.querySelectorAll('.hali-reel .stage .art svg').length === 2))
+  await until('every plan in a scroll through', () => p.evaluate(() => document.querySelectorAll('.hali-reel .stage').length === 2))
   // Scrolls, then waits for the frame drawn after it, and the one after that.
   const scrollTo = g => p.evaluate(g => new Promise(done => {
     const s = document.querySelector('.hali-reel .scroller')
@@ -77,7 +79,7 @@ run(async person => {
     s.scrollTop = g * 2.2 * innerHeight
   }), g)
   const showing = () => p.evaluate(() => [...document.querySelectorAll('.hali-reel .stage')].filter(s => s.style.visibility === 'visible' && +s.style.opacity > .5).map(s => s.querySelector('h2').textContent))
-  const art = () => p.evaluate(() => [...document.querySelectorAll('.hali-reel .stage')].find(s => s.style.visibility === 'visible').querySelector('svg').innerHTML)
+  const art = () => p.evaluate(() => document.querySelector('.hali-reel canvas').toDataURL())
   const headline = i => p.evaluate(i => +document.querySelectorAll('.hali-reel .stage h2')[i].style.opacity, i)
   check('it starts on what comes first, its words still to come', (await showing())[0] === 'Ice, cocoa and you' && await headline(0) < .1)
   const first = await art()
@@ -91,16 +93,18 @@ run(async person => {
   await scrollTo(.5)
   check('and scrolling back plays it backwards', (await art()) !== first && (await showing())[0] === 'Ice, cocoa and you')
   await scrollTo(1.3)
-  const was = await p.evaluate(() => localStorage.getItem('hali.arrangement') ?? 'Drift')
+  const was = await p.evaluate(() => localStorage.getItem('hali.arrangement') ?? '0')
   await p.click('.hali-reel .shuffle')
-  await until('Shuffle arranges them another way, and says how', () => p.evaluate(was => { const name = document.querySelector('.hali-reel .named b')?.textContent; return name && name !== was && localStorage.getItem('hali.arrangement') === name }, was))
+  await until('Shuffle arranges them another way, and says how', () => p.evaluate(was => document.querySelector('.hali-reel .named b')?.textContent && localStorage.getItem('hali.arrangement') !== was, was))
+  await scrollTo(.9)
+  await scrollTo(1.3)
   check('still on the same plan', (await showing())[0] === 'Concert!')
   await p.api('POST', '/api/hali/calendars', { url: `${at}/ours.ics` })
   await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await until('a plan written in between takes its place', () => p.evaluate(() => [...document.querySelectorAll('.hali-reel .stage h2')].map(h => h.textContent).join('|').startsWith('Ice, cocoa and you|Movie night')))
   check('without moving the one being looked at', (await showing())[0] === 'Concert!')
   check('and says what came', await p.evaluate(() => document.querySelector('.hali-reel .named').textContent.includes('Movie night')))
-  await until('its card comes in where it is', () => p.evaluate(() => document.querySelectorAll('.hali-reel .stage h2')[1].textContent === 'Movie night!' && document.querySelectorAll('.hali-reel .stage')[1].querySelector('.art svg')))
+  await until('its card comes in where it is', () => p.evaluate(() => document.querySelectorAll('.hali-reel .stage h2')[1].textContent === 'Movie night!'))
   await scrollTo(1.2)
   check('marked new when it shows', (await showing())[0] === 'Movie night!' && await p.evaluate(() => document.querySelectorAll('.hali-reel .stage')[1].classList.contains('fresh')))
   await shot(p, 'hali-reel-new')

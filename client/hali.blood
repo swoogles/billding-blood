@@ -76,7 +76,7 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
             }
             else if a.key == "try" {
                 m.hali.busy = false
-                if a.is_good() && (try std.json.decode<hali.Plan>(a.body)).ok() is .Some(p) { m.hali.tried.push(p.clone()); m.update_reel(); m.open_plan(p) } else { m.page.trouble = a.why() }
+                if a.is_good() && (try std.json.decode<hali.Plan>(a.body)).ok() is .Some(p) { m.hali.tried.push(p.clone()); m.open_reel(m.hali.horizon.plans.len() + m.hali.tried.len() - 1) } else { m.page.trouble = a.why() }
             }
             else if a.key == "card" {
                 m.hali.making = ""
@@ -133,14 +133,23 @@ priv const REMOVE_CALENDAR: str = "Stop reading it"
 priv struct CalendarAsked { url: str }
 
 @derive(std.Json)
-priv struct Reel { plans: Vec<Shown> }
+priv struct Reel { plans: Vec<Shown>, start: u64 = 0 }
 
 priv fn Model.shown_of(m: Model, p: hali.Plan) -> Shown {
-    Shown { key: p.key.clone(), title: p.title.clone(), until: hali.until(p, m.home_seconds()), when: when_of(p), place: p.place.clone(), card: p.card.clone() }
+    let plain = if p.card is .Some(c) { hali.plain_stage(c.emoji, c.colors) } else { hali.plain_stage("", []) }
+    let own: Option<hali.Stage> = if p.card is .Some(c) { c.stage.clone() } else { .None }
+    let stage = own ?? plain
+    let film = stage.checked() ?? plain.checked() ?? plain
+    let card: Option<hali.Card> = if p.card is .Some(c) { let words = c.clone(); words.stage = .None; .Some(words) } else { .None }
+    Shown { key: p.key.clone(), title: p.title.clone(), until: hali.until(p, m.home_seconds()), when: when_of(p), place: p.place.clone(), card, moving: film.moving() }
 }
 
-/// Shows `p`'s card over the whole page.
-priv fn Model.open_plan(mut m: Model, p: hali.Plan) { m.page.ask(kit.Request { op: "card", body: std.json.encode(m.shown_of(p)) }) }
+/// Every plan over the whole page, from the one at `start`.
+priv fn Model.open_reel(mut m: Model, start: u64) {
+    let r = m.reel()
+    r.start = start
+    if !r.plans.is_empty() { m.page.ask(kit.Request { op: "reel", body: std.json.encode(r) }) }
+}
 
 /// Those ahead, then those tried, each tried one known apart from any other tried with the same words.
 priv fn every_plan(h: Hali) -> Vec<hali.Plan> {
@@ -196,7 +205,9 @@ priv struct Shown {
     until: str,
     when: str,
     place: str,
+    /// Its words: its film is in `moving`.
     card: Option<hali.Card>,
+    moving: hali.Moving,
 }
 
 priv fn photo_link(p: hali.Photo) -> str { "/api/hali/photos/${p.id}" }
@@ -210,11 +221,8 @@ pub fn update_hali(mut m: Model, msg: HaliMsg) {
             m.page.scroll_to_top()
             if tab == .Calendars { m.page.get("calendars", "/api/hali/calendars") }
         },
-        .Open(i) => { if every_plan(m.hali).get_cloned(i) is .Some(p) { m.open_plan(p) } },
-        .Reel => {
-            let r = m.reel()
-            if !r.plans.is_empty() { m.page.ask(kit.Request { op: "reel", body: std.json.encode(r) }) }
-        },
+        .Open(i) => m.open_reel(i),
+        .Reel => m.open_reel(0),
         .AddCalendar => m.page.show_form(kit.a_form("calendar", "Add a calendar", "Paste its secret address in iCal format. It's kept sealed, and only events with #hali in them are ever shown.", "Add", [kit.Field { label: "Secret address", hint: "https://calendar.google.com/calendar/ical/…/basic.ics" }])),
         .RemoveCalendar(i) => {
             let .Some(c) = m.hali.calendars.get_cloned(i) else { return }

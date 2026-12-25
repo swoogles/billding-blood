@@ -53,6 +53,7 @@ for (const app of apps) {
   fs.mkdirSync(to)
   if (app === 'physics') fs.copyFileSync('out/physics.wasm', `${to}/physics.wasm`)
   if (app === 'traffic') fs.copyFileSync('out/highway.wasm', `${to}/highway.wasm`)
+  if (app === 'hali') fs.copyFileSync('out/reel.wasm', `${to}/reel.wasm`)
   for (const f of fs.readdirSync(from)) if (f !== 'app.json') fs.copyFileSync(`${from}/${f}`, `${to}/${f}`)
   // Its reports say which version they're from: the last commit to touch it, with a + for later changes.
   const reports = { physics: ['app.js', 'physics', 'web/apps/physics', 'web/physics.html'], traffic: ['highway.js', 'highway', 'traffic', 'web/apps/traffic'] }[app]

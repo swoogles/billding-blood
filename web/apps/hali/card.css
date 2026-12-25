@@ -1,79 +1,30 @@
-/* A plan's card over everything (card.js). Its colors are the card's own, which Claude chose. */
-.hali-card { position:fixed; inset:0; z-index:60; display:grid; place-items:center; background:var(--sky); color:var(--ink); cursor:pointer; overflow:hidden; animation:hali-in 380ms ease-out both }
-.hali-card canvas { position:absolute; inset:0; width:100%; height:100% }
-.hali-card .words { position:relative; text-align:center; padding:24px; max-width:min(560px, 88vw) }
-.hali-card .emoji { font-size:clamp(72px, 22vw, 140px); line-height:1.1; animation:hali-pop 900ms cubic-bezier(.2,1.6,.4,1) 120ms both; filter:drop-shadow(0 8px 24px rgb(0 0 0 / .3)) }
-.hali-card h2 { margin:.3em 0 .2em; font-size:clamp(30px, 8vw, 52px); line-height:1.1; text-shadow:0 2px 18px rgb(0 0 0 / .35); animation:hali-up 700ms ease-out 450ms both }
-.hali-card .line { font-size:clamp(18px, 4.6vw, 24px); line-height:1.35; opacity:.95; animation:hali-up 700ms ease-out 700ms both }
-.hali-card .when { display:inline-block; margin-top:1.2em; padding:.45em 1em; border-radius:999px; background:var(--glow); color:var(--sky); font-weight:700; font-size:17px; animation:hali-up 700ms ease-out 950ms both }
-.hali-card .what { margin-top:.8em; font-size:15px; opacity:.8; animation:hali-up 700ms ease-out 1100ms both }
-.hali-card .away { position:absolute; bottom:calc(18px + env(safe-area-inset-bottom)); width:100%; text-align:center; font-size:13px; opacity:.6 }
-.hali-card.leaving { animation:hali-out 280ms ease-in both }
-.hali-card.still, .hali-card.still * { animation:none !important }
-@keyframes hali-in { from { opacity:0 } }
-@keyframes hali-out { to { opacity:0; transform:scale(1.04) } }
-@keyframes hali-pop { from { opacity:0; transform:scale(.2) rotate(-20deg) } }
-@keyframes hali-up { from { opacity:0; transform:translateY(18px) } }
-
-/* Each look. The words sit on paper for a ticket and a postcard, and straight on the sky otherwise. */
-.hali-card .stub, .hali-card .stamp { display:none }
-.hali-card.look-Ticket .paper, .hali-card.look-Postcard .paper { position:relative; display:flex; max-width:min(600px, 90vw); margin:0 auto; background:var(--ink); color:var(--sky); border-radius:14px; box-shadow:0 18px 50px rgb(0 0 0 / .45) }
-.hali-card.look-Ticket .paper { animation:hali-slide 600ms cubic-bezier(.2,1.2,.4,1) both; -webkit-mask:radial-gradient(circle 14px at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 14px at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat }
-.hali-card.look-Ticket .stub { display:grid; place-items:center; width:64px; border-left:3px dashed color-mix(in srgb, var(--sky) 40%, transparent); animation:hali-tear 900ms ease-in 1600ms both }
-.hali-card.look-Ticket .stub span { writing-mode:vertical-rl; font-weight:800; letter-spacing:.2em; text-transform:uppercase; font-size:13px }
-.hali-card.look-Ticket h2, .hali-card.look-Postcard h2 { text-shadow:none }
-.hali-card.look-Ticket .when, .hali-card.look-Postcard .when { background:var(--sky); color:var(--ink) }
-.hali-card.look-Postcard { perspective:1200px }
-.hali-card.look-Postcard .paper { animation:hali-turn 1100ms cubic-bezier(.3,1.2,.4,1) 200ms both; background:repeating-linear-gradient(transparent 0 31px, color-mix(in srgb, var(--sky) 12%, transparent) 31px 32px), var(--ink) }
-.hali-card.look-Postcard .stamp { display:grid; place-items:center; position:absolute; top:14px; right:14px; width:54px; height:62px; font-size:30px; background:var(--glow); border:3px dotted var(--ink); outline:2px solid var(--glow); transform:rotate(6deg) }
-.hali-card.look-Postcard .emoji { display:none }
-.hali-card.look-Postcard .words { padding-top:88px }
-.hali-card.look-Candle { background:#120a06 }
-.hali-card.look-Candle .words > * { animation-duration:1600ms }
-.hali-card.look-Candle .emoji { animation:hali-glow 2400ms ease-out both; filter:drop-shadow(0 0 30px var(--glow)) }
-.hali-card.look-Trip .words { animation:hali-up 600ms ease-out 1900ms both }
-.hali-card.look-Party .emoji { animation:hali-pop 700ms cubic-bezier(.2,1.8,.4,1) 250ms both }
-@keyframes hali-slide { from { opacity:0; transform:translateX(-60vw) rotate(-8deg) } }
-@keyframes hali-tear { to { transform:translate(40px, 70vh) rotate(38deg); opacity:0 } }
-@keyframes hali-turn { from { transform:rotateY(180deg) scale(.7); opacity:.2 } }
-@keyframes hali-glow { from { opacity:0; filter:drop-shadow(0 0 0 var(--glow)) } }
-
-/* The scroll through: plans held one over another while the scroller in front moves them (reel.js). */
+/* The scroll through: every plan's film painted on one canvas (reel.js), its words over it, and a scroller in front. */
 html.hali-reeling { overflow:hidden }
 .hali-reel { position:fixed; inset:0; z-index:1000; background:#000; color:#fff; font-family:system-ui, sans-serif }
-.hali-reel .stages, .hali-reel .stage { position:absolute; inset:0 }
-.hali-reel .stages { perspective:1400px; overflow:hidden }
-.hali-reel .stage { backface-visibility:hidden }
-.hali-reel .stage { background:radial-gradient(120% 70% at 50% 25%, color-mix(in srgb, var(--glow) 28%, var(--sky)), var(--sky) 55%, color-mix(in srgb, var(--sky) 55%, #000)); color:var(--ink); will-change:opacity, transform; overflow:hidden }
-.hali-reel .stage.look-Candle { background:radial-gradient(90% 60% at 50% 50%, color-mix(in srgb, var(--glow) 18%, #1a0e08), #0b0604) }
-.hali-reel .art { position:absolute; inset:0 }
-.hali-reel .art svg { width:100% !important; height:100% !important }
-.hali-reel .soon { position:absolute; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; top:max(18px, env(safe-area-inset-top)); left:18px; margin:0; padding:7px 13px; border-radius:999px; background:color-mix(in srgb, var(--sky) 70%, transparent); backdrop-filter:blur(6px); font-weight:700; font-size:15px }
-.hali-reel .words { position:absolute; left:0; right:0; bottom:0; padding:90px 26px max(42px, env(safe-area-inset-bottom)); text-align:center; background:linear-gradient(transparent, color-mix(in srgb, var(--sky) 88%, #000) 45%) }
+.hali-reel canvas { position:absolute; inset:0; width:100%; height:100% }
+.hali-reel .stages, .hali-reel .stage { position:absolute; inset:0; pointer-events:none }
+.hali-reel .stages { overflow:hidden }
+.hali-reel .stage { color:var(--ink); will-change:opacity, transform }
+.hali-reel .soon { position:absolute; z-index:4; top:max(18px, env(safe-area-inset-top)); left:18px; margin:0; padding:7px 13px; max-width:calc(100% - 240px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-radius:999px; background:color-mix(in srgb, var(--sky) 70%, transparent); backdrop-filter:blur(6px); font-weight:700; font-size:15px }
+.hali-reel .soon .new { display:none; margin-right:6px; padding:1px 7px; border-radius:999px; background:#ffd166; color:#222; font-size:12px; text-transform:uppercase; letter-spacing:.08em }
+.hali-reel .stage.fresh .soon .new { display:inline-block }
+.hali-reel .words { position:absolute; left:0; right:0; bottom:0; padding:80px 26px max(42px, env(safe-area-inset-bottom)); text-align:center; background:linear-gradient(transparent, color-mix(in srgb, var(--sky) 85%, #000) 45%) }
 .hali-reel .words > * { margin:0 auto; max-width:560px; will-change:opacity, transform }
-.hali-reel .emoji { font-size:54px; line-height:1.1 }
-.hali-reel h2 { font-size:clamp(30px, 8.5vw, 46px); line-height:1.08; margin:10px auto 10px; text-wrap:balance; text-shadow:0 2px 18px rgb(0 0 0 / .35) }
+.hali-reel .emoji { font-size:46px; line-height:1.1 }
+.hali-reel h2 { font-size:clamp(30px, 8.5vw, 46px); line-height:1.08; margin:8px auto 10px; text-wrap:balance; text-shadow:0 2px 18px rgb(0 0 0 / .35) }
 .hali-reel .line { font-size:19px; line-height:1.4; opacity:.92; text-wrap:pretty }
 .hali-reel .what { margin-top:14px; font-size:15px; opacity:.75 }
 .hali-reel .scroller { position:absolute; inset:0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; scrollbar-width:none; outline:none }
 .hali-reel .scroller::-webkit-scrollbar { display:none }
 .hali-reel .track { width:1px }
-.hali-reel .dots { position:absolute; right:12px; top:50%; transform:translateY(-50%); margin:0; padding:0; list-style:none; display:grid; gap:8px; pointer-events:none }
+.hali-reel .dots { position:absolute; z-index:5; right:12px; top:50%; transform:translateY(-50%); margin:0; padding:0; list-style:none; display:grid; gap:8px; pointer-events:none }
 .hali-reel .dots li { width:7px; height:7px; border-radius:50%; background:rgb(255 255 255 / .45); transition:transform 200ms, background 200ms }
 .hali-reel .dots li.on { background:#fff; transform:scale(1.5) }
+.hali-reel .dots li.fresh { background:#ffd166 }
 .hali-reel .controls { position:absolute; z-index:5; top:max(14px, env(safe-area-inset-top)); right:14px; display:flex; gap:8px }
 .hali-reel .controls button { padding:9px 15px; border:0; border-radius:999px; background:rgb(0 0 0 / .4); color:#fff; font:600 15px system-ui; backdrop-filter:blur(6px) }
-.hali-reel .soon { z-index:4; max-width:calc(100% - 240px) }
-.hali-reel .soon .new { display:none; margin-right:6px; padding:1px 7px; border-radius:999px; background:var(--glow); color:var(--sky); font-size:12px; text-transform:uppercase; letter-spacing:.08em }
-.hali-reel .stage.fresh .soon .new { display:inline-block }
-.hali-reel .dots li.fresh { background:#ffd166 }
 .hali-reel .named { position:absolute; z-index:5; left:50%; top:max(64px, calc(env(safe-area-inset-top) + 50px)); transform:translateX(-50%); margin:0; padding:8px 14px; border-radius:14px; background:rgb(0 0 0 / .55); color:#fff; font:15px system-ui; white-space:nowrap; max-width:90vw; overflow:hidden; text-overflow:ellipsis; opacity:0; pointer-events:none; backdrop-filter:blur(6px) }
 .hali-reel .named.on { animation:hali-named 2600ms ease both }
 @keyframes hali-named { 0% { opacity:0; translate:0 -8px } 12%, 80% { opacity:1; translate:0 0 } 100% { opacity:0 } }
-/* Where the words sit: low over a fade, high with the picture moved down, or on a frosted panel. */
-.hali-reel[data-words=high] .words { top:0; bottom:auto; padding:max(86px, calc(env(safe-area-inset-top) + 72px)) 26px 90px; background:linear-gradient(color-mix(in srgb, var(--sky) 88%, #000) 55%, transparent) }
-.hali-reel[data-words=high] .art { top:22% }
-.hali-reel[data-words=panel] .words { left:14px; right:14px; bottom:max(18px, env(safe-area-inset-bottom)); padding:22px 20px 24px; border-radius:24px; background:color-mix(in srgb, var(--sky) 62%, transparent); backdrop-filter:blur(14px) saturate(1.3); box-shadow:0 10px 40px rgb(0 0 0 / .35); border:1px solid color-mix(in srgb, var(--ink) 18%, transparent) }
-.hali-reel[data-words=panel] .art { bottom:18% }
-.hali-reel .hint { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); margin:0; font-size:13px; letter-spacing:.15em; text-transform:uppercase; color:#fff; opacity:0; transition:opacity 300ms; pointer-events:none; animation:hali-nudge 1.6s ease-in-out infinite }
+.hali-reel .hint { position:absolute; z-index:5; left:50%; bottom:14px; transform:translateX(-50%); margin:0; font-size:13px; letter-spacing:.15em; text-transform:uppercase; color:#fff; opacity:0; transition:opacity 300ms; pointer-events:none; animation:hali-nudge 1.6s ease-in-out infinite }
 @keyframes hali-nudge { 50% { translate:0 6px } }

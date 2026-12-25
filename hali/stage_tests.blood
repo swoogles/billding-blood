@@ -1,0 +1,102 @@
+namespace hali
+
+priv fn moon() -> Thing {
+    Thing { what: "moon", kind: .Shape, path: "M0 -50 A50 50 0 1 1 0 50 A30 30 0 1 0 0 -50 Z", color: 1, size: 30.0, depth: 0.2,
+        keys: [Key { at: 0.0, x: 50.0, y: 120.0, fade: 0.0 }, Key { at: 0.8, x: 70.0, y: 40.0 }] }
+}
+
+priv fn night() -> Stage {
+    Stage { palette: ["#101030", "#FFE9A8", "#334"], sky: [0, 2], things: [
+        moon(),
+        Thing { what: "stars", kind: .Glyph, glyph: "✨", many: 20, area: [0.0, 0.0, 100.0, 80.0], size: 4.0, keys: [Key { at: 0.0, x: 0.0, y: 0.0 }] },
+        Thing { what: "road", kind: .Line, path: "M-50 0 C-20 -30 20 30 50 0", size: 90.0, keys: [Key { at: 0.0, x: 50.0, y: 150.0, drawn: 0.0 }, Key { at: 0.6, x: 50.0, y: 150.0 }] },
+    ] }
+}
+
+test "a scene plays as it was written, its colors made plain" {
+    let .Some(s) = night().checked() else { assert false; return }
+    assert s.things.len() == 3 && s.palette == ["#101030", "#ffe9a8"] && s.sky == [0, 1]
+}
+
+test "what can't be drawn is left out, and numbers stay in their ranges" {
+    let s = night()
+    s.things.push(Thing { kind: .Shape, path: "<script>", keys: [Key { at: 0.0, x: 0.0, y: 0.0 }] })
+    s.things.push(Thing { kind: .Shape, path: "M0 0 L1 1", keys: [] })
+    s.things.push(Thing { kind: .Glyph, glyph: "far too many", keys: [Key { at: 0.0, x: 0.0, y: 0.0 }] })
+    s.things.push(Thing { kind: .Shape, path: "M0 0 L9 9 Z", color: 40, size: 9999.0, many: 500, keys: [Key { at: 0.9, x: -900.0, y: 0.0 }, Key { at: 0.1, x: 0.0, y: 0.0, turn: 1e9 }] })
+    let .Some(c) = s.checked() else { assert false; return }
+    assert c.things.len() == 4
+    let big = c.things[3]
+    assert big.color == 0 && big.size == 220.0 && big.many == 60 && big.keys[0].at == 0.1 && big.keys[0].turn == 1440.0 && big.keys[1].x == -60.0
+    assert (Stage { palette: ["#000000"], sky: [], things: night().things }).checked() is .None
+    assert (Stage { palette: ["#000000", "#ffffff"], sky: [], things: [] }).checked() is .None
+}
+
+test "only path data is a path" {
+    assert is_path("M0 0 L10 10 Z") && is_path("m-1.5,2e1 c 1 2 3 4 5 6z") && !is_path("") && !is_path("L0 0") && !is_path("M0 0 url(x)")
+}
+
+priv fn track_of(s: Stage) -> Vec<f32> { if s.checked() is .Some(c) { c.moving().track } else { [] } }
+
+priv fn played(s: Stage, through: f64, next: Option<Stage>, hand: f64, how: Arrangement) -> Vec<f32> {
+    let a = track_of(s)
+    let b: Vec<f32> = if next is .Some(n) { track_of(n) } else { [] }
+    let out: Vec<f32> = [0.0 for _ in 0..OUT_HEAD + 200 * MARK]
+    let n = frame(a, through, b, hand, how, mut out)
+    out.truncate(OUT_HEAD + n.to_u64() * MARK)
+    out
+}
+
+/// The first mark's number `v`.
+priv fn mark(out: Vec<f32>, i: u64, v: u64) -> f64 { out[OUT_HEAD + i * MARK + v].to_f64() }
+
+test "a mark for every thing, and each of many" {
+    assert (played(night(), 0.0, .None, 0.0, .Drift).len() - OUT_HEAD) / MARK == 22
+}
+
+/// How high the moon is, and how much it shows.
+priv fn moon_at(f: f64) -> (f64, f64) { let o = played(night(), f, .None, 0.0, .Drift); (mark(o, 0, 5), mark(o, 0, 8)) }
+
+test "scrolling moves a thing from one key to the next, easing, and stops at the last" {
+    assert moon_at(0.0) == (120.0, 0.0)
+    let (y, shows) = moon_at(0.3)
+    assert y < 120.0 && y > 40.0 && shows > 0.0 && shows < 1.0
+    assert moon_at(0.6).0 == 40.0 && moon_at(1.0).0 == 40.0
+}
+
+test "a line draws itself on" {
+    let o = played(night(), 0.0, .None, 0.0, .Drift)
+    assert mark(o, 21, 9) == 0.0 && mark(played(night(), 0.5, .None, 0.0, .Drift), 21, 9) == 1.0
+}
+
+test "the words come in a line at a time" {
+    let o = played(night(), 0.2, .None, 0.0, .Drift)
+    assert o[7] == 1.0 && o[8] > 0.0 && o[8] < 1.0 && o[10] == 0.0
+}
+
+test "the same every time, so scrolling back shows what was there" {
+    assert played(night(), 0.37, .None, 0.0, .Burst) == played(night(), 0.37, .None, 0.0, .Burst)
+}
+
+test "the next comes in as this one gives way, each arrangement its own way" {
+    for how in [Arrangement.Drift, .Burst, .Tide, .Bloom, .Rise] {
+        let o = played(night(), 0.9, .Some(night()), 0.5, how)
+        let marks = (o.len() - OUT_HEAD) / MARK
+        assert marks == 44 && mark(o, 0, 0) == 0.0 && mark(o, 43, 0) == 1.0
+        let still = played(night(), 0.9, .None, 0.0, how)
+        assert mark(o, 0, 4) != mark(still, 0, 4) || mark(o, 0, 5) != mark(still, 0, 5) || mark(o, 0, 8) != mark(still, 0, 8)
+    }
+    let done = played(night(), 0.9, .Some(night()), 1.0, .Drift)
+    assert mark(done, 0, 8) == 0.0 && done[SIDE + 3] == 1.0
+}
+
+test "never more marks than there's room for" {
+    let a = track_of(night())
+    let out: Vec<f32> = [0.0 for _ in 0..OUT_HEAD + 5 * MARK]
+    assert frame(a, 0.5, a, 0.5, .Drift, mut out) == 5
+}
+
+test "a card with no film of its own still has one" {
+    let s = plain_stage("", ["#zzz"])
+    assert s.checked() is .Some(c) && c.things.len() == 4 && s.palette[0] == "#2b1a4a" && s.things[3].glyph == "✨"
+}

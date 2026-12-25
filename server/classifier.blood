@@ -156,15 +156,17 @@ priv fn suggest_section(config: Config, id: str) -> http.Response needs { Db, ht
 }
 
 /// What it writes for `input`, as JSON in the shape `schema` gives. `stage` is what it's for, in the log.
-pub fn Classifier.write(c: Classifier, stage: str, task: str, input: str, schema: str) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
-    match c { .Anthropic { key, url, creative, .. } => write_with_claude(url, key, creative, stage, task, input, schema)? }
+/// `most` is the most tokens it may write.
+pub fn Classifier.write(c: Classifier, stage: str, task: str, input: str, schema: str, most: u64 = 1024) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    match c { .Anthropic { key, url, creative, .. } => write_with_claude(url, key, creative, stage, task, input, schema, most)? }
 }
 
-priv const WRITING_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 4000, headers_ms: 40_000, total_ms: 45_000, idle_ms: 40_000 }
+/// Long enough for a card with its film.
+priv const WRITING_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 4000, headers_ms: 85_000, total_ms: 90_000, idle_ms: 85_000 }
 
-priv fn write_with_claude(url: str, key: str, model: str, stage: str, task: str, input: str, schema: str) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+priv fn write_with_claude(url: str, key: str, model: str, stage: str, task: str, input: str, schema: str, most: u64) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
     let body = """
-        {"model":${std.json.encode(model)},"max_tokens":1024,"system":${std.json.encode(task)},
+        {"model":${std.json.encode(model)},"max_tokens":$most,"system":${std.json.encode(task)},
          "messages":[{"role":"user","content":${std.json.encode(input)}}],
          "output_config":{"effort":"low","format":{"type":"json_schema","schema":$schema}}}
         """

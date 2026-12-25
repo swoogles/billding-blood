@@ -217,7 +217,8 @@ priv fn horizon(config: Config, me: str) -> hali.Horizon needs { Shelf, http.Cli
     let plans = hali.ahead(all, now)
     if config.bucket is .Some(b) {
         let kept = cards_of(b)
-        for p in mut plans { for k in kept { if k.key == p.key { p.card = .Some(k.card.clone()) } } }
+        // Cards made before they had films are made again.
+        for p in mut plans { for k in kept { if k.key == p.key && k.card.stage is .Some(_) { p.card = .Some(k.card.clone()) } } }
     }
     hali.Horizon { plans, calendars: calendars.len(), unread, cards: config.classifier.is_some() && config.bucket.is_some(), admin: config.is_admin(me) }
 }
@@ -231,22 +232,53 @@ priv fn cards_of(b: Bucket) -> Vec<KeptCard> needs { http.Client, std.sys.Clock,
 
 priv const CARD_TASK: str = """
     You make one small, delightful card for a fun plan someone has coming up, so that it makes them smile and look
-    forward to it every time they see it. Be warm, playful and specific to this plan, using what its notes say; never
-    generic, never cheesy, never about chores. Choose an emoji that fits, a headline of at most six words, one line of
-    at most twenty words that builds happy anticipation, a scene for the animation behind the card, and three colors as
-    #rrggbb: a deep sky, a bright glow, and a light color for the words that reads clearly on the sky. Pick the look
-    that suits it best: Ticket for a concert, show, game or film; Trip for travel or a getaway; Candle for a dinner,
-    date night or anything cozy and romantic; Party for a celebration, birthday or gathering; Postcard for a day out,
-    a visit or an outing; Classic for anything else. Don't give the date or how long until it: those are shown beside
-    the card.
+    forward to it every time they see it, and you compose the little animated film that plays behind it. Be warm,
+    playful and specific to this plan, using what its notes say, where it is, and when; never generic, never cheesy,
+    never about chores. Give an emoji that fits, a headline of at most six words, and one line of at most twenty words
+    that builds happy anticipation. Don't give the date or how long until it: those are shown beside the card. Give
+    three colors as #rrggbb: a deep sky, a bright glow, and a light color for the words that reads clearly on the sky.
+
+    The film, `stage`, plays as the card is scrolled, from 0 when it comes up to 1, and must be made only for this
+    plan: someone who knows the plan should recognise it with the words hidden. The scene is 100 wide and 200 tall,
+    x to the right and y down. The words cover the bottom third (y 135 to 200), so the story happens between y 10 and
+    130, with its main thing around y 60 to 110.
+    Tell it in three beats: at 0 a calm opening, by about 0.5 the main thing happens (something arrives, lights up,
+    rises, opens, is drawn), and by 0.9 a happy payoff. Show where and when it is: the place's own landmark, skyline,
+    coast or room if it's known; dusk or a night sky with a moon for an evening, sunrise or bright day for a morning or
+    afternoon; snow in winter, blossom in spring, warm light in summer, leaves in autumn.
+
+    It's built from 8 to 16 things, back to front. Each is a Shape (a filled path), a Line (a stroked path that can
+    draw itself on as `drawn` goes from 0 to 1, for routes, writing, outlines, steam, music), or a Glyph (one emoji,
+    used sparingly). A path is SVG path data using only M L H V C S Q T A Z, in a box from -50 to 50 around the thing's
+    own middle; it's drawn `size` wide. Draw clear silhouettes of real things particular to this plan, with curves
+    where they help: a guitar, a plate of pasta, a skyline, a ferris wheel, a mountain ridge, a ticket, a tent, a cake.
+    Keep paths under 600 characters. `color` is an index into `palette`, 3 to 6 colors as #rrggbb, and `sky` is two
+    indexes, the sky's top and bottom. `many` (up to 40) scatters copies of a small thing over `area` [x, y, wide,
+    high] for stars, snow, confetti, lanterns, bubbles or petals; their keys then move them all together from where
+    each was put, so keys for those start at x 0, y 0. Otherwise `many` is 1, `area` is [0, 0, 100, 140], and keys
+    say where its middle is. Keys (1 to 5, `at` from 0 to 1, in order) give x, y, scale, turn in degrees, fade from 0
+    to 1, and drawn; it eases from one to the next and stays at the last. `sway` (0 to 8) gently wobbles it, `speed`
+    how often. `depth` from 0 for far things to 1 for near ones. `opacity` from 0 to 1; `width` is a line's width in
+    scene units (1 to 4). Nothing important smaller than 3 wide, and keep it uncluttered: a few bold things in motion
+    read better than many small ones. Give `what` a word or two naming each thing, and `about` one sentence for
+    someone who can't see the film.
     """
 
 priv const CARD_SHAPE: str = """
     {"type":"object","properties":{"emoji":{"type":"string"},"headline":{"type":"string"},"line":{"type":"string"},
-     "scene":{"type":"string","enum":["Confetti","Hearts","Stars","Snow","Bubbles","Fireflies","Petals","Sunburst"]},
      "colors":{"type":"array","items":{"type":"string"}},
-     "look":{"type":"string","enum":["Classic","Ticket","Trip","Candle","Party","Postcard"]}},
-     "required":["emoji","headline","line","scene","colors","look"],"additionalProperties":false}
+     "stage":{"type":"object","properties":{
+       "about":{"type":"string"},
+       "palette":{"type":"array","items":{"type":"string"}},
+       "sky":{"type":"array","items":{"type":"integer"}},
+       "things":{"type":"array","items":{"type":"object","properties":{
+         "what":{"type":"string"},"kind":{"type":"string","enum":["Shape","Line","Glyph"]},"path":{"type":"string"},"glyph":{"type":"string"},
+         "color":{"type":"integer"},"size":{"type":"number"},"opacity":{"type":"number"},"many":{"type":"integer"},
+         "area":{"type":"array","items":{"type":"number"}},"sway":{"type":"number"},"speed":{"type":"number"},"depth":{"type":"number"},"width":{"type":"number"},
+         "keys":{"type":"array","items":{"type":"object","properties":{"at":{"type":"number"},"x":{"type":"number"},"y":{"type":"number"},"scale":{"type":"number"},"turn":{"type":"number"},"fade":{"type":"number"},"drawn":{"type":"number"}},"required":["at","x","y","scale","turn","fade","drawn"],"additionalProperties":false}}},
+         "required":["what","kind","path","glyph","color","size","opacity","many","area","sway","speed","depth","width","keys"],"additionalProperties":false}}},
+       "required":["about","palette","sky","things"],"additionalProperties":false}},
+     "required":["emoji","headline","line","colors","stage"],"additionalProperties":false}
     """
 
 /// The plan `key` with its card, made now if it has none.
@@ -285,8 +317,12 @@ priv fn trial_card(config: Config, t: hali.Trial, me: str) -> hali.Plan needs { 
 /// What Claude makes of `p`, made safe to show.
 priv fn write_card(c: Classifier, p: hali.Plan) -> hali.Card needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
     let (_, now) = home_now()
-    let input = "Plan: ${p.title}\nWhen: ${hali.until(p, now)}${if p.all_day { ", all day" } else { "" }}\nWhere: ${if p.place.is_empty() { "(not said)" } else { p.place.clone() }}\nNotes: ${txt.first_chars(p.note, 800)}"
-    let written = c.write("hali-card", CARD_TASK, input, CARD_SHAPE)?
+    let at = std.time.utc(std.time.Timestamp { ns: p.start * 1_000_000_000 })
+    let hour = at.time.hour.to_u64()
+    let part = if p.all_day { "all day" } else if hour < 5 { "late at night" } else if hour < 12 { "in the morning" } else if hour < 17 { "in the afternoon" } else if hour < 21 { "in the evening" } else { "at night" }
+    let day = "${std.time.weekday_long(std.time.weekday(at.date))} ${std.time.month_long(at.date.month)} ${at.date.day.to_u64()}, $part${if p.all_day { "" } else { " (${hour}:${if at.time.minute.to_u64() < 10 { "0" } else { "" }}${at.time.minute.to_u64()})" }}"
+    let input = "Plan: ${p.title}\nWhen: $day, ${std.text.ascii_lower_str(hali.until(p, now))}\nWhere: ${if p.place.is_empty() { "(not said)" } else { p.place.clone() }}\nNotes: ${txt.first_chars(p.note, 800)}"
+    let written = c.write("hali-card", CARD_TASK, input, CARD_SHAPE, 12_000)?
     let .Some(card) = (try std.json.decode<hali.Card>(written)).ok() else { log("error", "hali-card", "Claude's card makes no sense", ""); fail Refusal { status: 502, why: "That card didn't come out right. Try again." } }
     let .Some(safe) = card.checked() else { fail Refusal { status: 502, why: "That card didn't come out right. Try again." } }
     safe

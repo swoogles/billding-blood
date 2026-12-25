@@ -1,0 +1,7 @@
+/// What the page calls.
+namespace reel
+
+/// Writes into `out` what to paint as scene `a` is `through` of the way scrolled, with `b` coming in by `hand` in
+/// arrangement `how`, and gives how many marks (hali/frame.blood).
+@export("frame")
+pub fn on_frame(a: [f32], through: f64, b: [f32], hand: f64, how: u32, mut out: [f32]) -> u32 { hali.frame(a, through, b, hand, hali.arrangement_of(how), mut out) }

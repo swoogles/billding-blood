@@ -1,0 +1,147 @@
+/// What the page paints for one moment of the scroll through: the scene being looked at, how far through it is, and the
+/// next coming in as it gives way, in one of five arrangements. It runs in the browser, as reel.wasm, each time the page
+/// is scrolled, and only writes numbers: for each scene its sky and words, then a mark for every thing to draw.
+namespace hali
+
+/// Numbers for each scene: how much its sky shows and where; how much its words show, moved how far across and down
+/// (as shares of the screen) and how big; how far in each of its four lines of words is; and how much it's darkened.
+pub const SIDE: u64 = 12
+pub const OUT_HEAD: u64 = 2 * SIDE
+/// Numbers for each mark: which scene, its kind, its art, its color, where, how big, its turn in radians, how much it
+/// shows, how much of a line is drawn, and how wide a line is.
+pub const MARK: u64 = 11
+
+/// How one scene gives way to the next: rising away as the next drifts up, bursting out as the next gathers in, both
+/// sliding along with what's near moving most, shrinking away as the next blooms out, or the next rising over it.
+@derive(Copy, Eq, Show)
+pub enum Arrangement { Drift, Burst, Tide, Bloom, Rise }
+
+pub fn arrangement_of(n: u32) -> Arrangement {
+    if n == 1 { .Burst } else if n == 2 { .Tide } else if n == 3 { .Bloom } else if n == 4 { .Rise } else { .Drift }
+}
+
+/// How much of its scroll a scene takes to play: the rest is for reading it.
+const PLAYS: f64 = 0.75
+/// When each line of words comes in, as how far through its scroll it is.
+const WORDS: [f64; 8] = [0.04, 0.16, 0.12, 0.26, 0.24, 0.38, 0.34, 0.48]
+const TAU: f64 = 6.283185307179586
+
+/// Writes the moment `through` of the way into scene `a`, with `b` coming in by `hand`, and gives how many marks.
+pub fn frame(a: [f32], through: f64, b: [f32], hand: f64, how: Arrangement, mut out: [f32]) -> u32 {
+    if out.len < OUT_HEAD { return 0 }
+    let h = ease(clamp(hand))
+    let f = clamp(through)
+    write_side(mut out, 0, f, h, how, false)
+    let n = write_things(a, f, 0.0, h, how, false, mut out, 0)
+    if h > 0.0 && b.len >= HEAD {
+        write_side(mut out, SIDE, 0.0, h, how, true)
+        return write_things(b, h * 0.06, 1.0, h, how, true, mut out, n).to_u32()
+    }
+    for i in SIDE..OUT_HEAD { out[i] = 0.0 }
+    n.to_u32()
+}
+
+priv fn write_side(mut out: [f32], at: u64, f: f64, h: f64, how: Arrangement, entering: bool) {
+    let u = if entering { 1.0 - h } else { h }
+    let sign = if entering { 1.0 } else { -1.0 }
+    // The words going clear out before the next scene is far in, so they're never read over it.
+    let shown = if entering { h } else { clamp(1.0 - 1.6 * h) }
+    // sky alpha, sky across, sky down, words alpha, words across, words down, words size, dim
+    let (sky, sky_x, sky_y, words, words_x, words_y, size, dim): (f64, f64, f64, f64, f64, f64, f64, f64) = match how {
+        .Drift => (if entering { h } else { 1.0 }, 0.0, 0.0, shown, 0.0, sign * 0.08 * u, 1.0, 0.0),
+        .Burst => (if entering { h } else { 1.0 }, 0.0, 0.0, shown * shown, 0.0, 0.0, if entering { 1.0 - 0.3 * u } else { 1.0 + 0.3 * u }, 0.0),
+        .Tide => (1.0, sign * u, 0.0, 1.0, sign * u, 0.0, 1.0, 0.0),
+        .Bloom => (if entering { h } else { 1.0 }, 0.0, 0.0, shown, 0.0, 0.0, if entering { 0.6 + 0.4 * h } else { 1.0 - 0.4 * h }, 0.0),
+        .Rise => (1.0, 0.0, if entering { u } else { 0.0 }, if entering { 1.0 } else { shown }, 0.0, if entering { u } else { -0.04 * h }, 1.0, if entering { 0.0 } else { 0.55 * h }),
+    }
+    let row = [sky, sky_x, sky_y, words, words_x, words_y, size]
+    for i in 0..7 { out[at + i] = row[i].to_f32() }
+    for l in 0..4 { out[at + 7 + l] = clamp((f - WORDS[l * 2]) / (WORDS[l * 2 + 1] - WORDS[l * 2])).to_f32() }
+    out[at + 11] = dim.to_f32()
+}
+
+/// Writes a mark for every thing in `track`, after the `n` already written, and gives how many there are then.
+priv fn write_things(track: [f32], f: f64, which: f64, h: f64, how: Arrangement, entering: bool, mut out: [f32], n: u64) -> u64 {
+    if track.len < HEAD { return n }
+    let p = clamp(f / PLAYS)
+    let count = track[0].to_f64().to_u64()
+    let written = n
+    for i in 0..count {
+        let base = HEAD + i * STRIDE
+        if base + STRIDE > track.len { break }
+        let many = std.f64.max(1.0, at(track, base + 3)).to_u64()
+        let seed = at(track, base + 4)
+        let (kx, ky, ks, kt, kf, kd) = key_at(track, base, p)
+        let first_x = at(track, base + THING + 1)
+        let first_y = at(track, base + THING + 2)
+        for j in 0..many {
+            if (written + 1) * MARK + OUT_HEAD > out.len { return written }
+            let one = many == 1
+            let phase = seed + j.to_f64() * 1.7
+            let x = if one { kx } else { at(track, base + 5) + chance(seed, j, 0) * at(track, base + 7) + kx - first_x }
+            let y = if one { ky } else { at(track, base + 6) + chance(seed, j, 1) * at(track, base + 8) + ky - first_y }
+            x += at(track, base + 11) * std.f64.sin(p * at(track, base + 12) * TAU + phase)
+            y += at(track, base + 11) * 0.5 * std.f64.cos(p * at(track, base + 12) * TAU * 1.3 + phase)
+            let size = at(track, base + 9) / 100.0 * ks * (if one { 1.0 } else { 0.55 + 0.9 * chance(seed, j, 2) })
+            let turn = (kt + if one { 0.0 } else { chance(seed, j, 3) * 360.0 }) / 360.0 * TAU
+            let twinkle = if one { 1.0 } else { 0.7 + 0.3 * std.f64.sin(p * at(track, base + 12) * 9.0 + phase * 2.0) }
+            let alpha = at(track, base + 10) * kf * twinkle
+            let (mx, my, ms, ma, mt) = moved(how, entering, at(track, base + 13), h, x, y, size, alpha, turn)
+            let row = [which, at(track, base + 0), at(track, base + 1), at(track, base + 2), mx, my, ms, mt, ma, kd, at(track, base + 14)]
+            let at = OUT_HEAD + written * MARK
+            for k in 0..MARK { out[at + k] = row[k].to_f32() }
+            written += 1
+        }
+    }
+    written
+}
+
+/// Where a thing is `p` of the way through, easing from one key to the next.
+priv fn key_at(track: [f32], base: u64, p: f64) -> (f64, f64, f64, f64, f64, f64) {
+    let keys = std.f64.max(1.0, track[base + 15].to_f64()).to_u64()
+    let last = keys - 1
+    let from: u64 = 0
+    while from < last && at(track, base + THING + (from + 1) * KEY + 0) <= p { from += 1 }
+    if from == last || p <= at(track, base + THING + (0) * KEY + 0) {
+        let k = if p <= at(track, base + THING + (0) * KEY + 0) { 0 } else { last }
+        return (at(track, base + THING + (k) * KEY + 1), at(track, base + THING + (k) * KEY + 2), at(track, base + THING + (k) * KEY + 3), at(track, base + THING + (k) * KEY + 4), at(track, base + THING + (k) * KEY + 5), at(track, base + THING + (k) * KEY + 6))
+    }
+    let span = at(track, base + THING + (from + 1) * KEY + 0) - at(track, base + THING + (from) * KEY + 0)
+    let u = if span > 0.0 { ease((p - at(track, base + THING + (from) * KEY + 0)) / span) } else { 1.0 }
+    let a = base + THING + from * KEY
+    let b = a + KEY
+    (mixed(track, a, b, 1, u), mixed(track, a, b, 2, u), mixed(track, a, b, 3, u), mixed(track, a, b, 4, u), mixed(track, a, b, 5, u), mixed(track, a, b, 6, u))
+}
+
+/// Where a mark goes as its scene gives way (`entering` false) or comes in, `h` of the way, by how near it is.
+pub fn moved(how: Arrangement, entering: bool, near: f64, h: f64, x: f64, y: f64, size: f64, alpha: f64, turn: f64) -> (f64, f64, f64, f64, f64) {
+    let u = if entering { 1.0 - h } else { h }
+    match how {
+        .Drift => (x, y + (if entering { 1.0 } else { -1.0 }) * (40.0 + 90.0 * near) * u, size, alpha * (if entering { h } else { 1.0 - h }), turn),
+        .Burst => {
+            let out = 1.0 + u * (if entering { 1.5 } else { 1.0 } + 2.0 * near)
+            (50.0 + (x - 50.0) * out, 90.0 + (y - 90.0) * out, size * (if entering { 1.0 - 0.5 * u } else { 1.0 + u }), alpha * (if entering { h } else { (1.0 - h) * (1.0 - h) }), turn)
+        },
+        .Tide => (x + (if entering { 1.0 } else { -1.0 }) * (100.0 + 70.0 * near) * u, y, size, alpha, turn),
+        .Bloom => {
+            let k = if entering { 0.4 + 0.6 * h } else { 1.0 - 0.6 * h }
+            (50.0 + (x - 50.0) * k, 90.0 + (y - 90.0) * k, size * k, alpha * (if entering { h } else { 1.0 - h }), turn + u * 1.2 * (near - 0.5))
+        },
+        .Rise => if entering { (x, y + (200.0 + 60.0 * near) * u, size, alpha, turn) } else { (x, y - 30.0 * near * h, size, alpha, turn) },
+    }
+}
+
+priv fn at(track: [f32], i: u64) -> f64 { track[i].to_f64() }
+priv fn mixed(track: [f32], a: u64, b: u64, v: u64, u: f64) -> f64 { at(track, a + v) + (at(track, b + v) - at(track, a + v)) * u }
+
+priv fn clamp(x: f64) -> f64 { if x > 0.0 { if x < 1.0 { x } else { 1.0 } } else { 0.0 } }
+priv fn ease(x: f64) -> f64 { x * x * (3.0 - 2.0 * x) }
+
+/// The same number between 0 and 1 for the same thing, copy and use, every time.
+@overflow(wrap)
+priv fn chance(seed: f64, copy: u64, use: u64) -> f64 {
+    let z = seed.to_u64() * 0x9E3779B97F4A7C15 + copy * 0xBF58476D1CE4E5B9 + use * 0x94D049BB133111EB + 1
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+    ((z ^ (z >> 31)) >> 11).to_f64() / 9007199254740992.0
+}

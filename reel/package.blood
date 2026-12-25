@@ -1,0 +1,6 @@
+/// Hali's scroll through, as the page plays it: hali/frame.blood, built for the browser.
+Package {
+    name: "reel"
+    deps: [Dep { name: "hali" }]
+    ffi: Ffi { symbols: ["frame"] }
+}

@@ -19,9 +19,11 @@ pub struct Card {
     pub emoji: str,
     pub headline: str,
     pub line: str,
-    pub scene: Scene,
+    pub scene: Scene = Scene.Stars,
     pub colors: Vec<str>,
     pub look: Look = Look.Classic,
+    /// Its own film, made for it (stage.blood). Cards made before there were any have none.
+    pub stage: Option<Stage> = .None,
 }
 
 /// Something fun ahead. Times are seconds since 1970 as a clock at home counts them. `key` changes whenever what it
@@ -124,7 +126,7 @@ pub fn Card.checked(c: Card) -> Option<Card> {
     let colors: Vec<str> = []
     let fallbacks = ["#2b1a4a", "#ffb3c7", "#fff7fb"]
     for i in 0..fallbacks.len() { colors.push(if c.colors.get_cloned(i) is .Some(x) && is_color(x) { std.text.ascii_lower_str(x) } else { fallbacks[i].clone() }) }
-    .Some(Card { emoji: first_chars(c.emoji.trim(), 8), headline, line: first_chars(c.line.trim(), 160), scene: c.scene, colors, look: c.look })
+    .Some(Card { emoji: first_chars(c.emoji.trim(), 8), headline, line: first_chars(c.line.trim(), 160), scene: c.scene, colors, look: c.look, stage: if c.stage is .Some(st) { st.checked() } else { .None } })
 }
 
 priv fn is_color(x: str) -> bool {
