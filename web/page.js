@@ -83,10 +83,10 @@ function setAddress(method, body) {
 const LEFT = 'left at', keepPlace = () => sessionStorage.setItem(LEFT, location.search)
 addEventListener('popstate', () => { keepPlace(); tell(EVENT.place, placeInAddress()) })
 
-async function answerTo({ key, method, path, body, tries }) {
+async function answerTo({ key, method, path, body, tries, patience }) {
   for (let turn = 1; ; turn++) {
     try {
-      const r = await fetch(path, { method, signal: AbortSignal.timeout(15000), ...(body && { body, headers: { 'content-type': 'application/json' } }) })
+      const r = await fetch(path, { method, signal: AbortSignal.timeout((patience || 15) * 1000), ...(body && { body, headers: { 'content-type': 'application/json' } }) })
       return { key, status: r.status, body: await r.text() }
     } catch (err) {
       console.error(JSON.stringify({ stage: `fetch-${key}`, path, turn, detail: String(err) }))

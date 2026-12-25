@@ -24,7 +24,8 @@ run(async person => {
       asked.push(sent)
       // Each plan gets a card of its own, so the scroll through can tell them apart.
       const card = title === 'Skating' || title === 'Dinner out' ? CARD : { ...CARD, headline: `${title}!`, stage: title === 'Concert' ? films.concert : films.dinner }
-      r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(card) }], stop_reason: 'end_turn', usage: {} }))
+      // Claude takes a while over a film: the one tried takes longer than the page usually waits.
+      setTimeout(() => r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(card) }], stop_reason: 'end_turn', usage: {} })), title === 'Dinner out' ? 16_000 : 0)
     })
   })
   await new Promise(r => elsewhere.listen(0, '127.0.0.1', r))
@@ -47,7 +48,7 @@ run(async person => {
   await until('another is added', async () => (await tree(p)).includes('1 plan ahead'))
   check('and kept sealed', [...held.entries()].some(([k, v]) => k.endsWith('hali/calendars.sealed') && !v.bytes.toString('latin1').includes('hers.ics')))
   await tap(p, 'Try a card'); await p.fill('dialog input', 'Dinner out'); await p.click('dialog [value=ok]')
-  await until('a card to try opens over everything, its own film playing', () => p.evaluate(() => document.querySelector('.hali-reel .stage h2')?.textContent === 'Ice, cocoa and you'))
+  await until('a card to try opens over everything, its own film playing, however long Claude takes', () => p.evaluate(() => document.querySelector('.hali-reel .stage h2')?.textContent === 'Ice, cocoa and you'), 25_000)
   check('written from what was typed, and when', asked.some(a => a.messages[0].content.includes('Dinner out') && /When: \w+day \w+ \d+, all day, in 7 days/.test(a.messages[0].content)), asked.map(a => a.messages[0].content))
   check('with room for its film', asked.every(a => a.max_tokens >= 8000 && a.output_config.format.schema.properties.stage))
   await p.waitForTimeout(2600)

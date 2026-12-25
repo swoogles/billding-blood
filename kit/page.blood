@@ -38,6 +38,8 @@ pub struct Request {
     pub tries: u64 = 1,
     /// What to put back in the box if it's turned down.
     pub again: str = "",
+    /// How many seconds to wait for an answer, when it's more than the usual 15: Claude writing something, say.
+    pub patience: u64 = 0,
 }
 
 /// How a fetch went. `status` is 0 when the server couldn't be reached. For something recalled, 404
