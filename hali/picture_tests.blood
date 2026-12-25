@@ -1,0 +1,12 @@
+namespace hali
+
+test "only a JPEG or PNG is a photo" {
+    assert picture_kind([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0]) == .Some("image/jpeg")
+    assert picture_kind([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]) == .Some("image/png")
+    assert picture_kind(std.bytes.of_str("<html>hello</html>")) is .None && picture_kind([0xff, 0xd8]) is .None
+}
+
+test "a photo is kept by its event, and nothing else can be named" {
+    assert picture_key(event_id("u", 1)) == .Some("hali/pictures/${event_id("u", 1)}")
+    assert picture_key("../album.json") is .None && picture_key("") is .None && picture_key("12/3") is .None
+}

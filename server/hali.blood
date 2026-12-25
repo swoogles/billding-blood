@@ -317,7 +317,7 @@ priv fn horizon(config: Config, me: str) -> hali.Horizon needs { Shelf, http.Cli
                 if !k.line.is_empty() { c.line = k.line.clone() }
                 p.card = .Some(c)
             }
-            if admin { p.context = k.context.clone() }
+            if admin { p.context = k.context.clone(); p.picture = k.picture }
         }
         // What it says on the calendar, and what an admin said of it, are for making its card, not for showing.
         if !admin { p.note = "" }
@@ -344,20 +344,23 @@ priv fn change_plan(config: Config, key: str, ch: hali.Change, me: str) needs { 
     let context = txt.first_chars(ch.context.trim(), 800)
     let picks = picks_of(config)
     picks.keep(p)
-    let again = context != p.context
+    let pictured = !ch.picture.is_empty()
+    let unpictured = ch.unpicture && !pictured && p.picture
+    let again = context != p.context || pictured || unpictured
     let had_card = p.card is .Some(_)
+    if pictured { keep_picture(config, p.id, ch.picture)? }
+    if unpictured && config.bucket is .Some(b) && hali.picture_key(p.id) is .Some(at) { b.drop_file(at) }
     let _ = picks.change(p.id) { mut k =>
         k.context = context.clone()
+        if pictured { k.picture = true } else if unpictured { k.picture = false }
         // A card made again isn't news to anyone watching.
         if had_card { k.told = true }
         k.headline = if again { "" } else { txt.first_chars(txt.squished(ch.headline), 60) }
         k.line = if again { "" } else { txt.first_chars(txt.squished(ch.line), 160) }
     }
     keep_picks(config, picks)?
-    if again {
-        forget_card(config, key)?
-        let _ = card_for(config, key, me)?
-    }
+    // The page asks for its new card, which takes Claude a while.
+    if again { forget_card(config, key)? }
     log("info", "hali-change", if again { "made again" } else { "words changed" }, me)
 }
 
@@ -436,6 +439,16 @@ pub const HALI_ADDED: str = "hali added"
 @derive(std.Json)
 pub struct Added { pub id: str, pub headline: str }
 
+/// Keeps the photo an admin gave the event `id`, sent as a page sends one.
+priv fn keep_picture(config: Config, id: str, sent: str) needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let .Some(b) = config.bucket else { fail Refusal { status: 503, why: "There's nowhere to keep that here." } }
+    let .Some(at) = hali.picture_key(id) else { fail asks("That one can't have a photo.") }
+    let .Some(bytes) = (try std.enc.base64_decode_vec(std.bytes.of_str(sent), .Standard)).ok() else { fail asks("That photo didn't arrive whole. Try again.") }
+    if bytes.len() > hali.MOST_PICTURE { fail asks("That photo is too big.") }
+    let .Some(kind) = hali.picture_kind(bytes) else { fail asks("That photo couldn't be read. Try a JPEG or PNG.") }
+    b.write(at, kind, move bytes)?
+}
+
 priv fn forget_card(config: Config, key: str) needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
     let .Some(b) = config.bucket else { return }
     let kept = cards_of(b).filter { k => k.key != key }
@@ -461,6 +474,10 @@ priv fn decide(config: Config, id: str, ch: hali.Choice, me: str) needs { http.C
     if !p.decide(id, add) { fail no_such("suggestion") }
     let context = txt.first_chars(ch.context.trim(), 800)
     if add && !context.is_empty() { let _ = p.change(id) { mut k => k.context = context.clone() } }
+    if add && !ch.picture.is_empty() {
+        keep_picture(config, id, ch.picture)?
+        let _ = p.change(id) { mut k => k.picture = true }
+    }
     keep_picks(config, p)?
     log("info", "hali-pick", if add { "added" } else { "let go" }, me)
 }
@@ -639,8 +656,9 @@ priv fn card_for(config: Config, key: str, me: str) -> hali.Plan needs { Shelf, 
     for x in all { if x.key == key { found = .Some(x.clone()) } }
     let .Some(p) = found else { fail no_such("plan") }
     if p.card is .Some(_) { return p }
-    let said = if picks_of(config).pick_of(p.id) is .Some(k) { k.context.clone() } else { "" }
-    let safe = write_card(c, p, said)?
+    let said = picks_of(config).pick_of(p.id) ?? hali.Pick { id: "", title: "", start: 0, end: 0 }
+    let picture: Vec<u8> = if said.picture && hali.picture_key(p.id) is .Some(at) { b.read(at)? ?? [] } else { [] }
+    let safe = write_card(c, p, said.context, picture)?
     // Only cards for plans still ahead are kept.
     let kept: Vec<KeptCard> = [KeptCard { key: key.clone(), card: safe.clone() }]
     let current: Set<str> = Set.new()
@@ -661,21 +679,24 @@ priv fn trial_card(config: Config, t: hali.Trial, me: str) -> hali.Plan needs { 
     if title.is_empty() || txt.count_chars(title) > 120 || txt.count_chars(t.note) > 800 { fail asks("Give it a name of up to 120 characters, and a note of up to 800.") }
     let (today, _) = home_now()
     let p = hali.plan_of(title, t.note, "", today + 7 * 86_400, today + 8 * 86_400, true)
-    p.card = .Some(write_card(c, p, "")?)
+    p.card = .Some(write_card(c, p, "", [])?)
     log("info", "hali-card-try", "made one", me)
     p
 }
 
 /// What Claude makes of `p`, made safe to show.
-/// `said` is what an admin says it's really about, which Claude trusts over anything else.
-priv fn write_card(c: Classifier, p: hali.Plan, said: str) -> hali.Card needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+/// `said` is what an admin says it's really about, which Claude trusts over anything else, and `picture` a photo they
+/// gave of someone or somewhere in it.
+priv fn write_card(c: Classifier, p: hali.Plan, said: str, picture: Vec<u8>) -> hali.Card needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
     let (_, now) = home_now()
     let at = std.time.utc(std.time.Timestamp { ns: p.start * 1_000_000_000 })
     let hour = at.time.hour.to_u64()
     let part = if p.all_day { "all day" } else if hour < 5 { "late at night" } else if hour < 12 { "in the morning" } else if hour < 17 { "in the afternoon" } else if hour < 21 { "in the evening" } else { "at night" }
     let day = "${std.time.weekday_long(std.time.weekday(at.date))} ${std.time.month_long(at.date.month)} ${at.date.day.to_u64()}, $part${if p.all_day { "" } else { " (${hour}:${if at.time.minute.to_u64() < 10 { "0" } else { "" }}${at.time.minute.to_u64()})" }}"
     let input = "Plan: ${p.title}\nWhen: $day, ${std.text.ascii_lower_str(hali.until(p, now))}\nWhere: ${if p.place.is_empty() { "(not said)" } else { p.place.clone() }}\nNotes: ${txt.first_chars(p.note, 800)}${if said.is_empty() { "" } else { "\nWhat it's really about, from her husband, which matters more than anything above: $said" }}"
-    let written = c.write("hali-card", CARD_TASK, input, CARD_SHAPE, 12_000)?
+    let kind = hali.picture_kind(picture) ?? ""
+    let seen = if kind.is_empty() { "" } else { "\nThe photo, from her husband, shows someone or somewhere this plan is about. Draw from it what makes it theirs: the place, its colors and light, what people wear, their hair, pets, landmarks, the mood. Show people as simple figures, never as a likeness, and don't describe anyone's face or body." }
+    let written = c.write("hali-card", CARD_TASK, "$input$seen", CARD_SHAPE, 12_000, if kind.is_empty() { [] } else { picture.clone() }, kind)?
     let .Some(card) = (try std.json.decode<hali.Card>(written)).ok() else { log("error", "hali-card", "Claude's card makes no sense", ""); fail Refusal { status: 502, why: "That card didn't come out right. Try again." } }
     let .Some(safe) = card.checked() else { fail Refusal { status: 502, why: "That card didn't come out right. Try again." } }
     safe

@@ -162,20 +162,25 @@ pub fn Classifier.judge(c: Classifier, stage: str, task: str, input: str, schema
 }
 
 /// `most` is the most tokens it may write.
-pub fn Classifier.write(c: Classifier, stage: str, task: str, input: str, schema: str, most: u64 = 1024) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
-    match c { .Anthropic { key, url, creative, .. } => write_with_claude(url, key, creative, stage, task, input, schema, most)? }
+/// `picture`, a JPEG or PNG of `kind`, is looked at along with `input`.
+pub fn Classifier.write(c: Classifier, stage: str, task: str, input: str, schema: str, most: u64 = 1024, picture: Vec<u8> = [], kind: str = "") -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    match c { .Anthropic { key, url, creative, .. } => write_with_claude(url, key, creative, stage, task, input, schema, most, picture, kind)? }
 }
 
 /// Long enough for a card with its film.
 priv const WRITING_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 4000, headers_ms: 85_000, total_ms: 90_000, idle_ms: 85_000 }
 
-priv fn write_with_claude(url: str, key: str, model: str, stage: str, task: str, input: str, schema: str, most: u64) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
-    let body = """
-        {"model":${std.json.encode(model)},"max_tokens":$most,"system":${std.json.encode(task)},
-         "messages":[{"role":"user","content":${std.json.encode(input)}}],
-         "output_config":{"effort":"low","format":{"type":"json_schema","schema":$schema}}}
-        """
-    let ready = to_claude(url, key, std.bytes.of_str(body)) catch { e => { log("error", stage, "the request to Claude couldn't be made: $e", model); fail Refusal { status: 500, why: SORRY } } }
+priv fn write_with_claude(url: str, key: str, model: str, stage: str, task: str, input: str, schema: str, most: u64, picture: Vec<u8> = [], kind: str = "") -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let body = std.bytes.Bytes.with_capacity(picture.len() / 3 * 4 + input.len() + schema.len() + 4096)
+    body.push_str("{\"model\":${std.json.encode(model)},\"max_tokens\":$most,\"system\":${std.json.encode(task)},\"messages\":[{\"role\":\"user\",\"content\":")
+    if picture.is_empty() { body.push_str(std.json.encode(input)) }
+    else {
+        body.push_str("[{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":${std.json.encode(kind)},\"data\":\"")
+        push_base64(mut body, picture)
+        body.push_str("\"}},{\"type\":\"text\",\"text\":${std.json.encode(input)}}]")
+    }
+    body.push_str("}],\"output_config\":{\"effort\":\"low\",\"format\":{\"type\":\"json_schema\",\"schema\":$schema}}}")
+    let ready = to_claude(url, key, std.bytes.Bytes.into_vec(move body)) catch { e => { log("error", stage, "the request to Claude couldn't be made: $e", model); fail Refusal { status: 500, why: SORRY } } }
     let reply = http.Client.execute(ready.with_timeout(WRITING_PATIENCE)) catch { e => {
         log("error", stage, "no answer from Claude: ${e.describe()}", model)
         fail Refusal { status: 504, why: "Claude took too long. Try again." }

@@ -1,0 +1,20 @@
+/// A photo an admin gives a plan, of someone or somewhere in it, which Claude looks at as it makes the card: the film
+/// is drawn, never the photo, so it shapes the colors, the place, what people wear, and not a likeness.
+namespace hali
+
+/// The most a photo may be. Pages make them smaller than this on the way.
+pub const MOST_PICTURE: u64 = 3_000_000
+
+/// What a photo is, from its first bytes, if it's one Claude can look at.
+pub fn picture_kind(bytes: [u8]) -> Option<str> {
+    if bytes.len() > 8 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff { return .Some("image/jpeg") }
+    if bytes.len() > 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4e && bytes[3] == 0x47 { return .Some("image/png") }
+    .None
+}
+
+/// Where the event `id`'s photo is kept. An event's id is only digits ([[event_id]]), so it can't name anything else.
+pub fn picture_key(id: str) -> Option<str> {
+    if id.is_empty() || id.len() > 24 { return .None }
+    for i in 0..id.len() { let b = id.byte(i); if b < 48 || b > 57 { return .None } }
+    .Some("hali/pictures/$id")
+}

@@ -12,6 +12,8 @@ const named = (name, ...events) => calendar(...events).replace('VERSION:2.0\r\n'
 const films = require('./hali-films.cjs')
 const CARD = { emoji: '⛸️', headline: 'Ice, cocoa and you', line: 'Mittens on: the pond is waiting.', colors: ['#1b2a4a', '#9fd3ff', '#f4fbff'], stage: films.coast }
 
+// What a request to Claude says in words: with a photo, its content is the photo and then the words.
+const words = a => { const c = a.messages[0].content; return typeof c === 'string' ? c : c.find(x => x.type === 'text').text }
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 // The `n`th button called exactly `name`.
 const press = (p, name, n = 0) => p.evaluate(([name, n]) => [...document.querySelectorAll('#access *')].filter(e => !e.children.length && ((e.getAttribute('aria-label') ?? '') + e.textContent).trim() === name)[n].click(), [name, n])
@@ -24,7 +26,7 @@ run(async person => {
     if (q.url === '/ours.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(calendar(event('m', 6, 'Movie night', 'popcorn #hali')))
     let body = ''
     q.on('data', d => { body += d }).on('end', () => {
-      const sent = JSON.parse(body), title = /Plan: (.*)/.exec(sent.messages[0].content)?.[1] ?? ''
+      const sent = JSON.parse(body), title = /Plan: (.*)/.exec(words(sent))?.[1] ?? ''
       // Reading the calendars for what might be fun: whichever lines are dinners or tastings.
       if (sent.system.includes('notice the fun plans')) {
         judged.push(sent)
@@ -77,7 +79,7 @@ run(async person => {
   check('and kept sealed', [...held.entries()].some(([k, v]) => k.endsWith('hali/calendars.sealed') && !v.bytes.toString('latin1').includes('hers.ics')))
   await tap(p, 'Try a card'); await p.fill('dialog input', 'Dinner out'); await p.click('dialog [value=ok]')
   await until('a card to try opens over everything, its own film playing, however long Claude takes', () => p.evaluate(() => document.querySelector('.hali-reel .stage h2')?.textContent === 'Ice, cocoa and you'), 25_000)
-  check('written from what was typed, and when', asked.some(a => a.messages[0].content.includes('Dinner out') && /When: \w+day \w+ \d+, all day, in 7 days/.test(a.messages[0].content)), asked.map(a => a.messages[0].content))
+  check('written from what was typed, and when', asked.some(a => words(a).includes('Dinner out') && /When: \w+day \w+ \d+, all day, in 7 days/.test(a.messages[0].content)), asked.map(words))
   check('with room for its film', asked.every(a => a.max_tokens >= 8000 && a.output_config.format.schema.properties.stage))
   await p.waitForTimeout(2600)
   await shot(p, 'hali-ticket')
@@ -87,7 +89,7 @@ run(async person => {
   const t = await tree(p)
   check("only what's tagged, nothing that's over, and the tag never shows", !t.includes('Dentist') && !t.includes('Picnic') && !t.toLowerCase().includes('#hali'), t)
   await until('each gets its card', has(p, 'Ice, cocoa and you'), 15_000)
-  check('one card for each plan, written from what it says, with what is on both calendars once, and the one tried', asked.length === 3 && asked.some(a => a.messages[0].content.includes('Bring cocoa')) && !JSON.stringify(asked).includes('Dentist'), asked.length)
+  check('one card for each plan, written from what it says, with what is on both calendars once, and the one tried', asked.length === 3 && asked.some(a => words(a).includes('Bring cocoa')) && !JSON.stringify(asked).includes('Dentist'), asked.length)
   await shot(p, 'hali-ahead')
   await p.mouse.move(200, 400); await p.mouse.wheel(0, 700); await p.waitForTimeout(300)
   await tap(p, 'Open')
@@ -160,10 +162,16 @@ run(async person => {
   check('and is told', (await her.api('POST', '/api/hali/watch', { endpoint: pushAt('/her'), on: true })).status() === 200)
   await press(p, 'Add')
   await p.fill('dialog textarea', 'A surprise for her birthday')
+  await p.setInputFiles('dialog input[type=file]', { name: 'us.png', mimeType: 'image/png', buffer: await p.screenshot() })
   await p.click('dialog [value=ok]')
   await until('one added, and it is coming up with its card', async () => { const t = await tree(p); return !t.includes('Might be fun') && t.includes('Wine tasting!') })
-  check('made from what the admin said it is really about', asked.some(a => a.messages[0].content.includes('Wine tasting') && a.messages[0].content.includes('A surprise for her birthday')))
-  check('which only an admin sees', (await tree(p)).includes('You said: A surprise for her birthday'))
+  check('made from what the admin said it is really about', asked.some(a => words(a).includes('Wine tasting') && words(a).includes('A surprise for her birthday')))
+  check('which only an admin sees', (await tree(p)).includes('You said: A surprise for her birthday') && (await tree(p)).includes('With your photo'))
+  const seen = asked.find(a => words(a).includes('Wine tasting'))
+  check('and with the photo they gave, which Claude looks at', Array.isArray(seen.messages[0].content) && seen.messages[0].content[0].type === 'image' && seen.messages[0].content[0].source.data.length > 1000 && words(seen).includes('never as a likeness'))
+  check('kept beside it in the bucket', [...held.keys()].some(k => /hali\/pictures\/\d+$/.test(k)))
+  const wine = (await (await p.api('GET', '/api/hali/plans')).json()).plans.find(x => x.title === 'Wine tasting')
+  check('but never something else', (await p.api('POST', `/api/hali/plans/${wine.key}`, { context: wine.context, picture: Buffer.from('<html> not a photo').toString('base64') })).status() === 400)
   check('another look so soon reads nothing again', (await p.api('POST', '/api/hali/look')).status() === 204 && judged.length === 1, judged.length)
   check('the calendars are looked at without anyone signed in', (await stranger.api('POST', '/api/hali/look')).status() === 204)
 
@@ -187,7 +195,7 @@ run(async person => {
   await p.fill('dialog textarea', 'At the outdoor rink downtown, with friends')
   await p.click('dialog [value=ok]')
   await until('what it is really about makes its card again', async () => { const t = await tree(p); return t.includes('You said: At the outdoor rink') && t.includes('Ice, cocoa and you') })
-  check('from that', asked.length === before + 1 && asked[asked.length - 1].messages[0].content.includes('outdoor rink downtown'))
+  check('from that', asked.length === before + 1 && words(asked[asked.length - 1]).includes('outdoor rink downtown'))
   check('and that is not news to her', pushes.filter(x => x.path === '/her').length === 1)
   await press(p, 'Take out', 1)
   await p.click('#form.sheet button:has-text("Take it out")')

@@ -40,8 +40,9 @@ pub struct Plan {
     pub place: str = "",
     pub note: str = "",
     pub card: Option<Card> = .None,
-    /// What an admin said it's really about: only admins are told.
+    /// What an admin said it's really about, and whether they gave a photo: only admins are told.
     pub context: str = "",
+    pub picture: bool = false,
 }
 
 /// What a page is told: the plans, how many calendars there are, how many couldn't be read just now, and whether cards
@@ -67,11 +68,12 @@ pub struct Horizon {
 
 /// An admin adding what Claude suggested, with what it's really about if they like, or letting it go.
 @derive(std.Json)
-pub struct Choice { pub add: bool, pub context: str = "" }
+pub struct Choice { pub add: bool, pub context: str = "", pub picture: str = "" }
 
-/// An admin's changes to a plan: what it's about, for Claude to make its card again, or its card's words.
+/// An admin's changes to a plan: what it's about, or a photo for it, for Claude to make its card again, or its card's
+/// words. A photo is a JPEG or PNG in base64, as a page sends one; `unpicture` takes the one it had away.
 @derive(std.Json)
-pub struct Change { pub context: str = "", pub headline: str = "", pub line: str = "" }
+pub struct Change { pub context: str = "", pub headline: str = "", pub line: str = "", pub picture: str = "", pub unpicture: bool = false }
 
 @derive(std.Json)
 pub struct Words { pub words: Vec<str> }

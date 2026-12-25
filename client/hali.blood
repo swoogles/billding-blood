@@ -118,7 +118,7 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
                     m.hali.horizon = h
                     m.update_reel()
                     m.make_next_card()
-                    if a.key == "change" { m.page.say("Saved") }
+                    if a.key == "change" { m.page.say(if (m.hali.horizon.plans.any { p => p.card is .None }) { "Saved. Claude is making its card and film again…" } else { "Saved" }) }
                     else if a.key == "find" { m.page.scroll_to_top(); m.page.say("Found: it's under Might be fun") }
                     else if a.key == "hide" { m.page.say("Taken out. It's still on the calendar.") }
                     else if a.key == "always" { m.page.say("Saved") }
@@ -165,13 +165,13 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
             else if f.id == "pick-add" && !m.hali.about.is_empty() {
                 m.hali.busy = true
                 m.page.say("Added. Its card is on its way.")
-                m.page.ask(kit.Request { op: "fetch", key: "pick", method: "POST", path: "/api/hali/picks/${m.hali.about}", body: std.json.encode(hali.Choice { add: true, context: first.clone() }) })
+                m.page.enclose("pick", "/api/hali/picks/${m.hali.about}", std.json.encode(hali.Choice { add: true, context: first.clone(), picture: (f.values.get(1) ?? "").clone() }))
             }
             else if f.id == "plan-change" && !m.hali.about.is_empty() {
-                let again = m.hali.horizon.plans.any { p => p.key == m.hali.about && p.context.trim() != first }
+                let picture = (f.values.get(3) ?? "").clone()
+                let unpicture = (f.values.get(4) ?? "") == TAKE_PICTURE
                 m.hali.busy = true
-                if again { m.page.say("Claude is making its card and film again. That takes about half a minute…") }
-                m.page.ask(kit.Request { op: "fetch", key: "change", method: "POST", path: "/api/hali/plans/${m.hali.about}", body: std.json.encode(hali.Change { context: first.clone(), headline: (f.values.get(1) ?? "").clone(), line: (f.values.get(2) ?? "").clone() }), patience: CLAUDE_PATIENCE })
+                m.page.enclose("change", "/api/hali/plans/${m.hali.about}", std.json.encode(hali.Change { context: first.clone(), headline: (f.values.get(1) ?? "").clone(), line: (f.values.get(2) ?? "").clone(), picture, unpicture }))
             }
             else if f.id == "plan-hide" && first == HIDE && !m.hali.about.is_empty() {
                 m.hali.busy = true
@@ -209,6 +209,8 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
 priv const REMOVE: str = "Remove it"
 priv const REMOVE_CALENDAR: str = "Stop reading it"
 priv const HIDE: str = "Take it out"
+priv const KEEP_PICTURE: str = "Keep the photo"
+priv const TAKE_PICTURE: str = "Take the photo away"
 /// What's kept on the device: how much of Hali has been seen there.
 priv const WELCOME: str = "future-fun"
 /// Claude takes half a minute or so over a card with its film, and the server waits up to 90 seconds for it.
@@ -331,8 +333,9 @@ pub fn update_hali(mut m: Model, msg: HaliMsg) {
             let .Some(k) = m.hali.horizon.suggested.get_cloned(i) else { return }
             m.hali.about = k.id.clone()
             if add {
-                m.page.show_form(kit.a_form("pick-add", "Add ${k.title}", "Claude makes its card and film from what the calendar says. If that gives the wrong idea, say what it's really about. Only you see this.", "Add", [
+                m.page.show_form(kit.a_form("pick-add", "Add ${k.title}", "Claude makes its card and film from what the calendar says. If that gives the wrong idea, say what it's really about, or add a photo of who or where it's about: the film takes its look from it. Only you see these.", "Add", [
                     kit.Field { label: "What it's really about", kind: "note", hint: "Optional. A weekend away with old friends, a surprise…" },
+                    kit.Field { label: "A photo", kind: "photos" },
                 ]))
                 return
             }
@@ -344,11 +347,14 @@ pub fn update_hali(mut m: Model, msg: HaliMsg) {
             let .Some(p) = m.hali.horizon.plans.get_cloned(i) else { return }
             m.hali.about = p.key.clone()
             let (headline, line) = if p.card is .Some(c) { (c.headline.clone(), c.line.clone()) } else { ("", "") }
-            m.page.show_form(kit.a_form("plan-change", "Change ${p.title}", "Say what it's really about and Claude makes its card and film again. Or only change its words. Only you see what it's about.", "Save", [
+            let fields: Vec<kit.Field> = [
                 kit.Field { label: "What it's really about", kind: "note", value: p.context.clone(), hint: "A weekend away with old friends, a surprise…" },
                 kit.Field { label: "Headline", value: headline, hint: "Leave it empty for Claude's" },
                 kit.Field { label: "Line", value: line, hint: "Leave it empty for Claude's" },
-            ]))
+                kit.Field { label: if p.picture { "Another photo" } else { "A photo" }, kind: "photos" },
+            ]
+            if p.picture { fields.push(kit.Field { label: "Its photo", kind: "choice", choices: [KEEP_PICTURE.clone(), TAKE_PICTURE.clone()], value: KEEP_PICTURE.clone() }) }
+            m.page.show_form(kit.a_form("plan-change", "Change ${p.title}", "Say what it's really about, or add a photo of who or where it's about, and Claude makes its card and film again: the film takes its look from the photo. Or only change its words. Only you see these.", "Save", fields))
         },
         .Hide(i) => {
             let .Some(p) = m.hali.horizon.plans.get_cloned(i) else { return }
@@ -454,7 +460,7 @@ priv fn ahead_rows(m: Model) -> Vec<kit.Row<Msg>> {
     for i in 0..h.plans.len() {
         let p = h.plans[i]
         let head = txt.dotted([hali.until(p, now), when_of(p)])
-        let foot = txt.dotted([p.place.clone(), if p.card is .None && h.cards && !m.hali.stuck { "Making its card…" } else { "" }, if h.admin && !p.context.is_empty() { "You said: ${p.context}" } else { "" }])
+        let foot = txt.dotted([p.place.clone(), if p.card is .None && h.cards && !m.hali.stuck { "Making its card…" } else { "" }, if h.admin && !p.context.is_empty() { "You said: ${p.context}" } else { "" }, if h.admin && p.picture { "With your photo" } else { "" }])
         let text = if p.card is .Some(c) { "${c.emoji} ${c.headline}\n${c.line}\n\n${p.title}" } else { p.title.clone() }
         let buttons: Vec<kit.Button<Msg>> = [hali_button("open-$i", "Open", .Open(i), if i == 0 { .Primary } else { .Plain })]
         if h.admin && !p.id.is_empty() { buttons.push(hali_button("change-$i", "Change", .Change(i), .Quiet)); buttons.push(hali_button("hide-$i", "Take out", .Hide(i), .Quiet)) }

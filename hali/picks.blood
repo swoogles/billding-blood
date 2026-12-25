@@ -33,6 +33,8 @@ pub struct Pick {
     pub line: str = "",
     /// Whether whoever wants to know has been told it's there.
     pub told: bool = false,
+    /// Whether an admin gave a photo of someone or somewhere in it, for Claude to make its card from (picture.blood).
+    pub picture: bool = false,
 }
 
 /// A browser to tell when something new is added, and whose it is.
