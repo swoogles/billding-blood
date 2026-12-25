@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hali · Openings</title>
+<link rel="stylesheet" href="./card.css">
+<style>
+  body { background:#15132e; color:#fff2c7; margin:0; font:17px/1.5 system-ui; }
+  main { max-width:360px; margin:18vh auto; padding:24px }
+  h1 { font:italic 44px Georgia; margin:0 }
+  button { cursor:pointer }
+  nav {position:fixed; top:max(14px,env(safe-area-inset-top)); left:12px; z-index:1001; display:flex; border-radius:40px; background:#100d2299; padding:3px}
+  nav button { color:white; padding:9px min(3vw,16px); font:600 14px system-ui; background:none; border:none; border-radius:30px }
+  nav [aria-pressed=true] { background:#fff2c7; color:#311827 }
+  body:has(.hali-reel:not(.welcoming)) nav {display:none}
+</style>
+<main><h1>Three horizons</h1><p>Tap a sky above to play it. Each opens into a pair of sample events. Close the reel to try another.</p>
+<p id="status" role="status"></p></main>
+<nav aria-label="Play an opening"><button>Sunrise</button><button>Stars</button><button>Lake</button></nav>
+<script type="module">
+import { showReel } from './reel.js'
+const films = fetch('./films.json').then(r => r.json())
+const event = fetch('./event.json').then(r => r.json())
+const buttons = [...document.querySelectorAll('nav button')]
+async function play(i) {
+  const data = await films
+  const moving = await event
+  const plans = [
+    {key:'a', until:'Friday', title:'A night at the movies', moving,
+      card:{emoji:'🎟️',headline:'A night at the movies',line:'You pick the film. I’ll get the popcorn.'}},
+    {key:'b', until:'Sunday', title:'Coffee for two', moving:{...moving, palette:['#12354a','#499999','#fff3cc'],art:moving.art.map(x=>x==='🎟️'?'☕':x)},
+      card:{emoji:'☕',headline:'Coffee for two',line:'A slow morning by the water.'}}
+  ]
+  buttons.forEach((b,j) => b.setAttribute('aria-pressed',j===i))
+  history.replaceState(null,'',`#${buttons[i].textContent.toLowerCase()}`)
+  await showReel({plans, opening:data[i]})
+}
+buttons.forEach((b,i) => b.onclick = () => play(i))
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  document.querySelector('#status').textContent='Reduced motion is on. The reel will skip straight to events.'
+} else play(Math.max(0, buttons.findIndex(b => '#'+b.textContent.toLowerCase()===location.hash)))
+</script>

@@ -3,4 +3,5 @@ Package {
     name: "hali"
     deps: []
     caps: []
+    test_caps: [.Fs]
 }

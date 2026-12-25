@@ -1,4 +1,4 @@
-// Hali in a browser: a welcome the first few visits; what's coming up from two calendars, each with a card Claude makes
+// Hali in a browser: a sunrise on the first visit; what's coming up from two calendars, each with a card Claude makes
 // and that opens over the page; what Claude spots put to an admin, who adds it with what it's really about, changes it,
 // or takes it out; being told of something new, by a link straight to it; and that nobody else gets in.
 const http = require('http')
@@ -50,17 +50,18 @@ run(async person => {
   const p = await person('hali', 'admin@example.com')
   check('an admin asks to be told', (await p.api('POST', '/api/alerts', { endpoint: pushAt('/hali'), on: true })).status() === 204)
   await until("what's coming up", has(p, 'Coming up', '2 fun things ahead', 'In 3 days', 'Skating', 'Concert'))
-  await until('the first visits begin with a welcome', has(p, 'Welcome', 'Hi Hali', 'Got it'))
+  await until('the first visit begins at sunrise', () => p.evaluate(() => document.querySelector('.hali-reel .opening')?.innerText.trim() === 'Future Fun'))
   check('and the photos are put away for now', !(await tree(p)).includes('Photos'))
-  await press(p, 'Watch')
-  await until('whose own film plays first', () => p.evaluate(() => document.querySelector('.hali-reel .stage h2')?.textContent === 'Hi Hali'))
-  await p.waitForTimeout(800)
+  await p.waitForTimeout(3200)
   await shot(p, 'hali-welcome')
+  await until('sunrise flows into the first plan automatically', () => p.evaluate(() => {
+    const first = document.querySelector('.hali-reel .stage h2')
+    return !document.querySelector('.opening') && first?.textContent === 'Ice, cocoa and you' && first.style.opacity === '1'
+  }), 12000)
   await p.click('.hali-reel .away')
-  await press(p, 'Got it')
-  await until('until it is put away', async () => !(await tree(p)).includes('Hi Hali'))
   await p.reload()
-  await until('for good', async () => { const t = await tree(p); return t.includes('Skating') && !t.includes('Hi Hali') })
+  await until('the next visit goes straight to the list', has(p, 'Skating', 'Concert'))
+  check('the opening stays away', !await p.locator('.hali-reel').count())
   check('a calendar is only for admins to change', (await stranger.api('GET', '/api/hali/calendars')).status() === 403)
   await p.locator('#actions button', { hasText: 'Calendars' }).click()
   await until('the calendars by their own names, and how to find an address', has(p, 'Calendars', 'Mine', '127.0.0.1', '2 plans ahead', "in the server's settings", 'Secret address in iCal format'))

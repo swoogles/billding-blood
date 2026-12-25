@@ -25,11 +25,18 @@ const chosen = () => { try { const n = +localStorage.getItem('hali.arrangement')
 const still = () => document.documentElement.dataset.motion === 'Minimal' || matchMedia('(prefers-reduced-motion: reduce)').matches
 
 let open = null
+let pending = null
 
-export async function showReel({ plans, start = 0 }) {
+export async function showReel({ plans, start = 0, opening }) {
   if (!plans?.length) return
   open?.close()
+  // A card can finish loading while the player itself is still downloading.
+  const request = pending = { plans }
   const e = await blood()
+  if (pending !== request) return
+  pending = null
+  plans = request.plans
+  if (!plans?.length) return
   const box = document.createElement('div')
   box.className = 'hali-reel'
   box.setAttribute('role', 'dialog')
@@ -40,6 +47,7 @@ export async function showReel({ plans, start = 0 }) {
   const canvas = box.querySelector('canvas'), g = canvas.getContext('2d'), stages = box.querySelector('.stages'), scroller = box.querySelector('.scroller'), track = box.querySelector('.track'), dots = box.querySelector('.dots'), named = box.querySelector('.named')
   const out = e.blood_alloc(ROOM * 4, 16)
   let how = chosen(), shown = [], screen = innerHeight, wide = innerWidth
+  let intro, progress = 0, timer = 0
 
   const say = (bold, rest) => {
     named.innerHTML = '<b></b> <span></span>'
@@ -93,9 +101,9 @@ export async function showReel({ plans, start = 0 }) {
   function draw() {
     if (!shown.length) return
     const calm = still()
-    const g0 = scroller.scrollTop / (LENGTH * screen), at = Math.min(shown.length - 1, Math.floor(g0)), f = g0 - at
+    const g0 = intro ? progress - 1 : scroller.scrollTop / (LENGTH * screen), at = Math.min(shown.length - 1, Math.floor(g0)), f = g0 - at
     const hand = at + 1 < shown.length ? between(f, HANDOVER, 1) : 0
-    const a = shown[at], b = hand > 0 ? shown[at + 1] : null
+    const a = at < 0 ? intro : shown[at], b = hand > 0 ? shown[at + 1] : null
     const through = calm ? 1 : f
     const n = e.frame(a.at, a.length, through, b ? b.at : a.at, b ? b.length : 0, calm ? (hand > .5 ? 1 : 0) : hand, calm ? 0 : how, out, ROOM)
     const o = new Float32Array(e.memory.buffer, out, HEAD + n * MARK)
@@ -113,7 +121,7 @@ export async function showReel({ plans, start = 0 }) {
       g.restore()
       if (o[h + 11] > 0) { g.globalAlpha = o[h + 11]; g.fillStyle = '#000'; g.fillRect(0, 0, wide, screen); g.globalAlpha = 1 }
     }
-    shown.forEach((s, j) => {
+    function words(s, j) {
       const h = j === at ? 0 : j === at + 1 && b ? SIDE : -1, st = s.stage.style
       if (h < 0) { st.visibility = 'hidden'; return }
       st.visibility = 'visible'
@@ -122,7 +130,9 @@ export async function showReel({ plans, start = 0 }) {
       st.zIndex = h ? 2 : 1
       s.words.forEach((w, l) => { const r = calm && h === 0 ? 1 : o[h + 7 + l]; w.style.opacity = r; w.style.transform = `translateY(${(1 - r) * 24}px) scale(${.92 + .08 * r})` })
       if (h === 0 && f > .3) s.stage.classList.remove('fresh')
-    })
+    }
+    if (intro) words(intro, -1)
+    shown.forEach(words)
     ;[...dots.children].forEach((d, j) => d.classList.toggle('on', j === (hand > .5 ? at + 1 : at)))
     box.querySelector('.hint').style.opacity = g0 < .03 && !calm ? 1 : 0
   }
@@ -154,6 +164,43 @@ export async function showReel({ plans, start = 0 }) {
     g.restore()
   }
 
+  if (opening && !still() && !start) {
+    intro = { stage: document.createElement('section') }
+    fill(intro, {moving: opening.moving, title: opening.headline, card: {emoji:'', headline:opening.headline, line:''}}, false)
+    intro.stage.classList.add('opening')
+    stages.append(intro.stage)
+    box.classList.add('welcoming')
+    const closeButton = box.querySelector('.away')
+    closeButton.setAttribute('aria-label', 'Close')
+    closeButton.textContent = '×'
+    const skip = document.createElement('button')
+    skip.className = 'skip'
+    skip.textContent = '↓'
+    skip.setAttribute('aria-label', 'Skip to upcoming events')
+    box.append(skip)
+    const began = performance.now()
+    let skipped
+    const play = now => {
+      const elapsed = Math.max(0, now - began) + (skipped ? Math.max(0, now - skipped) * 5 : 0)
+      // Blood has already played the first 6% of the incoming film during the blend.
+      progress = elapsed < 6800 ? elapsed / 6800 : 1.06 + (elapsed - 6800) / 3400
+      if (progress < 1.5) {
+        draw()
+        timer = requestAnimationFrame(play)
+      } else {
+        intro.stage.remove()
+        intro = null
+        skip.remove()
+        box.classList.remove('welcoming')
+        closeButton.textContent = 'Close'
+        scroller.scrollTop = LENGTH * screen * 0.5
+        scroller.focus({ preventScroll: true })
+        draw()
+      }
+    }
+    skip.onclick = () => { skipped = performance.now(); skip.hidden = true }
+    timer = requestAnimationFrame(play)
+  }
   document.body.append(box)
   document.documentElement.classList.add('hali-reeling')
   scroller.focus({ preventScroll: true })
@@ -180,6 +227,7 @@ export async function showReel({ plans, start = 0 }) {
   const arrange = n => { how = n; try { localStorage.setItem('hali.arrangement', String(n)) } catch {}; say(...ARRANGEMENTS[n]); draw() }
 
   const close = () => {
+    cancelAnimationFrame(timer)
     box.remove(); document.documentElement.classList.remove('hali-reeling')
     removeEventListener('keydown', key, true); removeEventListener('resize', size)
     if (open?.box === box) open = null
@@ -198,6 +246,7 @@ function lengthOf(d) {
 }
 
 export function updateReel({ plans }) {
+  if (pending) pending.plans = plans
   if (!open) return
   if (!plans?.length) open.close()
   else open.take(plans)

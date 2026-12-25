@@ -1,5 +1,11 @@
 /* The scroll through: every plan's film painted on one canvas (reel.js), its words over it, and a scroller in front. */
 html.hali-reeling { overflow:hidden }
+.hali-reel.welcoming :is(.scroller, .dots, .hint, .shuffle) { display:none }
+.hali-reel .opening .soon { display:none }
+.hali-reel .opening .words { top:14%; bottom:auto; background:none; padding:0; color:#fff4d9 }
+.hali-reel .opening h2 { font:italic 400 min(12vw,6vh)/1.15 Georgia,serif; letter-spacing:-.045em }
+.hali-reel .opening .line { font:400 min(5vw,2.7vh)/1.3 Georgia,serif }
+.hali-reel .skip { position:absolute; z-index:5; bottom:max(28px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); white-space:nowrap; border:1px solid #fff6; border-radius:40px; padding:13px 22px; color:#fff; background:#171224bb; font:600 15px system-ui }
 .hali-reel { position:fixed; inset:0; z-index:1000; background:#000; color:#fff; font-family:system-ui, sans-serif }
 .hali-reel canvas { position:absolute; inset:0; width:100%; height:100% }
 .hali-reel .stages, .hali-reel .stage { position:absolute; inset:0; pointer-events:none }

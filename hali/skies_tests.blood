@@ -1,0 +1,24 @@
+namespace hali
+
+test "all opening layers survive validation and play into a plan" {
+    let films: Vec<Opening> = []
+    let .Some(next) = plain_stage("🎟️", ["#362044","#eb6e74","#fff4de"]).checked() else { assert false; return }
+    let event = next.moving()
+    for sky in [Sky.Sandstone, Sky.Stars, Sky.Lake] {
+        let scene = opening(sky)
+        let .Some(ok) = scene.checked() else { assert false; return }
+        assert ok.things.len() == scene.things.len()
+        let .Some(film) = sky.film() else { assert false; return }
+        let buf: Vec<f32> = [0.0 for _ in 0..OUT_HEAD + 800 * MARK]
+        for i in 0..5 {
+            let n = frame(film.moving.track, 0.89, event.track, 0.5, arrangement_of(i.to_u32()), mut buf)
+            assert n > 100
+        }
+        films.push(film)
+    }
+    provide { std.sys.SystemFs } {
+        std.sys.Fs.make_dir_all("out/skies")?
+        std.sys.write_text("out/skies/films.json", std.json.encode(films))?
+        std.sys.write_text("out/skies/event.json", std.json.encode(event))?
+    }
+}

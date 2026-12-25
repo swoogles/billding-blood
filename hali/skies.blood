@@ -1,0 +1,82 @@
+namespace hali
+
+@derive(Copy, Eq)
+pub enum Sky { Sandstone, Stars, Lake }
+
+@derive(std.Json)
+pub struct Opening {
+    pub headline: str,
+    pub moving: Moving,
+}
+
+pub fn Sky.film(s: Sky) -> Option<Opening> {
+    let .Some(scene) = opening(s).checked() else { return .None }
+    .Some(Opening { headline: "Future Fun", moving: scene.moving() })
+}
+
+priv fn drift(path: str, color: u64, dx: f64, dy: f64, opacity: f64) -> Thing {
+    Thing { kind: .Shape, path: path.clone(), size: 100.0, color, opacity,
+        keys: [Key { at: 0.0, x: 0.0, y: 0.0 }, Key { at: 1.0, x: dx, y: dy }] }
+}
+
+// Each cut of paper shares the same camera move, including during the handover.
+priv fn portrait(mut layers: Vec<Thing>, color: u64, path: str, opacity: f64) {
+    layers.push(Thing { kind: .Shape, color, path: path.clone(), opacity, size: 100.0, depth: 0.94,
+        keys: [Key { at: 0.0, x: -9.0, y: 95.0, scale: 1.18 }, Key { at: 1.0, x: 0.0, y: 104.0 }] })
+}
+
+priv fn together(mut t: Vec<Thing>) {
+    // Seen from behind, with the light catching the hair and collars.
+    portrait(mut t, 0, "M-120 140V102L4 89 9 66Q10 51 16 48L28 42Q30 33 26 29L24 26 24 28Q21 23 22 18L20 21Q20 14 24 10L21 12Q25 3 35 4L32 2Q43 2 47 11L47 8Q50 13 48 21L47 20Q47 26 43 31Q41 34 42 41L53 47 61 45 78 48Q88 49 91 64L97 92 220 105V140Z", 1.0)
+    portrait(mut t, 3, "M28 30Q30 32 33 32L32 31Q37 33 39 31L38 33Q41 32 42 30Q40 35 42 40L29 40Q30 34 28 30Z", 0.75)
+    portrait(mut t, 3, "M-8 130L8 69Q10 51 16 49L26 45 29 39 42 39 46 44 58 50 62 126Z", 1.0)
+    portrait(mut t, 2, "M17 59q-8-8 1-3q4-10 3 1q10-2 1 3q6 9-3 2q-7 8-2-3M34 75q-13-4 0-4q-4-13 3-2q10-7 4 3q13 4-1 4q0 11-4 1q-11 7-2-2M35 51q-8-5 0-3q0-8 3 0q9-3 2 3q5 8-3 2q-6 6-2-2M12 87q-9-7 1-4q1-12 4-1q11-2 3 4q4 11-4 3q-8 8-4-2M23 66q7-10 8-9q-1 6-8 9M25 69q4-5 2 6M43 60q-9 0-11 6M22 91q3-8 9-8M22 78q6-1 6 4M46 85q-8 2-5 6", 0.78)
+    portrait(mut t, 4, "M44 130L48 65Q49 54 55 52L65 47 77 47 87 52Q93 57 95 77L110 132Z", 1.0)
+    portrait(mut t, 0, "M5 130Q18 86 16 68Q12 92 12 111L26 105 17 114 44 120 49 66 51 83 54 67 53 108 88 110 86 64 93 100 99 94 115 130ZM24 46Q37 43 45 46Q36 40 24 46M52 61L79 67 86 57 80 69Z", 0.36)
+    portrait(mut t, 0, "M47 41C54 35 46 30 50 23Q53 13 63 14Q76 13 77 29C78 42 92 39 95 34Q93 41 86 42Q97 44 105 37Q100 46 89 46C97 52 102 46 109 47Q101 53 93 52Q97 57 104 56Q96 61 88 54Q90 59 95 61C72 58 84 45 71 41Q72 51 80 54Q71 52 70 47Q70 58 81 62Q69 62 63 53C65 61 61 65 67 70Q58 67 57 59Q57 65 60 68C43 59 58 46 51 38Z", 1.0)
+    portrait(mut t, 3, "M51 31Q50 12 66 15Q75 17 76 29C78 44 91 39 94 37Q89 46 78 40Q84 49 97 45Q82 52 73 37C66 29 68 24 60 23Q54 23 51 31M54 53Q54 40 58 33Q55 54 62 61Q55 58 54 53M64 27Q74 37 67 46Q69 34 64 27M71 46Q77 56 86 58Q75 56 71 46M26 13Q28 5 39 6Q31 7 26 13M34 13Q41 5 45 14Q41 8 34 13", 0.47)
+    portrait(mut t, 2, "M21 19Q21 8 32 4Q23 9 21 19M35 3Q49 4 48 18Q45 6 35 3M29 39L42 38 44 41 41 39ZM9 64Q10 50 25 46Q12 51 9 64M50 28Q51 12 66 14Q53 15 50 28M69 15Q75 16 77 28Q74 18 69 15M78 33Q84 43 93 37Q85 45 78 33M53 60L78 66 85 59 78 67ZM87 55Q95 61 95 78Q93 63 87 55", 0.92)
+}
+
+pub fn opening(s: Sky) -> Stage {
+    let palette: Vec<str> = match s {
+        .Sandstone => ["#352036","#ffbf71","#fff2c7","#ef8256","#548ba5","#a34543"],
+        .Stars => ["#15132e","#c88bbb","#fff1ba","#ec8867","#6389bb","#49356c"],
+        .Lake => ["#10253e","#79ded4","#fff3cc","#f28a63","#559db9","#27617a"],
+    }
+    let t: Vec<Thing> = []
+    t.push(Thing { kind: .Shape, path: ROUND, color: 2, many: 60, area: [0.0,0.0,100.0,95.0], size: 0.68, speed: 1.4,
+        keys: [Key { at: 0.0, x: 0.0, y: 0.0 }, Key { at: 1.0, x: 3.0, y: -5.0, fade: if s == .Sandstone { 0.05 } else { 1.0 } }] })
+    if s == .Stars {
+        t.push(Thing { kind: .Line, path: "M-5 83L16 68 29 72 38 61 49 64 57 76 72 58 88 63 107 49", color: 2, size: 100.0, width: 0.32,
+            keys: [Key { at: 0.08, x: 0.0, y: 0.0, drawn: 0.0 }, Key { at: 0.9, x: 0.0, y: 0.0 }] })
+        t.push(drift("M16 65l.6 2.4 2 .6-2 .5-.6 3-.6-3-2-.5 2-.6ZM29 70l2 2-2 2-2-2ZM38 57l1 3 3 1-3 1-1 3-1-3-3-1 3-1ZM49 62l2 2-2 2-2-2ZM57 71l1 4 4 1-4 1-1 4-1-4-4-1 4-1ZM72 55l1 2 2 1-2 1-1 3-1-3-2-1 2-1ZM88 61l2 2-2 2-2-2Z", 2, 0.0, 0.0, 1.0))
+        t.push(drift("M-30 47L0 56-2 56Z", 2, 136.0, 43.0, 0.75))
+    } else {
+        for i in 0..3 {
+            let lake = s == .Lake
+            let x: f64 = if lake { 65.0 } else { 50.0 }
+            t.push(Thing { kind: .Shape, path: ROUND, size: 72.0 - i.to_f64() * 24.0, opacity: if i == 2 { 1.0 } else { 0.14 }, color: 2, depth: 0.12,
+                keys: [Key { at: 0.0, x, y: if lake { 81.0 } else { 104.0 } }, Key { at: 1.0, x, y: if lake { 62.0 } else { 73.0 } }] })
+        }
+    }
+    t.push(drift("M-180 75L0 84 16 76 31 90 38 86 51 93 64 87 69 88 83 75 104 85 260 66V250H-180Z", 5, -3.0, 4.0, 0.64))
+    if s == .Sandstone {
+        t.push(drift("M-170 51L4 68 13 87 16 86 22 93 28 84 31 85 31 91 40 101 52 105 64 98 71 96 85 81 88 82 97 68 220 52V240H-170Z", 5, -5.0, 6.0, 1.0))
+        t.push(drift("M4 68L13 87 16 86 22 93 24 102 13 92 16 93ZM28 84L31 85 31 91 40 101 32 98ZM71 96L85 81 88 82 80 94 83 87ZM90 82L97 68 102 68ZM0 99L31 108 7 104Z", 3, -5.0, 6.0, 1.0))
+    } else {
+        t.push(drift("M-170 87L10 89 28 101 54 96 70 100 93 84 240 71V235H-170Z", 5, 5.0, 3.0, 1.0))
+        t.push(drift("M-180 106H240V240H-180Z", 4, 0.0, 0.0, 0.73))
+        t.push(drift("M48 108H77L61 109ZM52 111H84L67 112ZM40 115H79L61 116ZM60 119H95L73 120ZM2 124H39L17 125ZM17 111H41L26 112ZM79 131H111L82 132Z", 2, -9.0, 3.0, 0.77))
+    }
+    if s == .Lake {
+        t.push(drift("M94 111H106L103 113H97ZM100 110H95L100 99ZM101 110V101Q105 106 105 110ZM96 114H105L101 115Z", 2, -21.0, -2.0, 0.9))
+    } else {
+        t.push(drift("M-200 88L0 102 18 124 39 137 72 133 97 114 250 91V260H-200Z", 0, -6.0, 9.0, 0.84))
+    }
+    if s == .Sandstone {
+        t.push(drift("M-20 62Q-16 60-14 64Q-12 59-8 60Q-12 61-14 66Q-17 62-20 62M-5 58Q-2 56 0 59Q2 55 5 56Q2 57 0 61Q-2 58-5 58", 0, 98.0, -4.0, 0.9))
+    }
+    together(mut t)
+    Stage { palette, sky: [0,1], things: t }
+}
