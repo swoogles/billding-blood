@@ -183,3 +183,55 @@ test "going further in turns forward, and coming out turns back, by whatever way
     let _ = happened(mut m, 2, "{\"screen\":\"\",\"recipe\":\"\",\"tag\":\"\"}")
     assert m.page.scene == "recipes" && m.page.way == .Back
 }
+
+/// Whether a row with a box to tick says `what`, as screen readers hear the box itself.
+priv fn ticks(m: Model, what: str) -> bool {
+    m.rows.any(|r: kit.Row<Msg>| -> bool { r is .Check { name, .. } && std.text.join(name, " ").contains(what) })
+}
+
+/// Whether there's a button on the screen saying `what`.
+priv fn offers(m: Model, what: str) -> bool { m.rows.any(|r: kit.Row<Msg>| -> bool { r is .Press(b) && b.label == what }) }
+
+test "a recipe's ingredients are changed one at a time, for every trip" {
+    let m = opened_at("feasts", "{\"screen\":\"recipe\",\"recipe\":\"soup\",\"tag\":\"\"}")
+    recalled(mut m, "recipes", SOUP)
+    looked_up(mut m, 200, SOUP)
+    assert happened(mut m, 4, "Action:edit")
+    assert m.feast_screen() == "edit" && ticks(m, "2 leeks") && reads(m, "Usually at home") && recipe_actions(m)[0].label == "Done"
+    m.page.outbox.clear()
+    update_feasts(mut m, .Usual(1))
+    let .Some(r) = m.recipe() else { assert false; return }
+    assert r.ingredients[1].onList && was_asked(m, "/api/recipes/soup") && m.page.is_ahead()
+    update_feasts(mut m, .Ingredient(0))
+    assert was_asked(m, "Take it out") && m.feasts.ingredient == "i1"
+    let _ = happened(mut m, 11, "{\"id\":\"ingredient\",\"extra\":false,\"values\":[\"3\",\"\",\"\",\"\",\"Buy it\"]}")
+    assert was_asked(m, "needs a name")
+    let _ = happened(mut m, 11, "{\"id\":\"ingredient\",\"extra\":false,\"values\":[\"3\",\"\",\"leeks\",\"sliced\",\"Usually at home\"]}")
+    assert ticks(m, "3 leeks, sliced") && m.feast_screen() == "edit"
+    let _ = happened(mut m, 10, "1 cup cream")
+    let .Some(more) = m.recipe() else { assert false; return }
+    // What's bought comes first, so the leeks, now usually at home, are last.
+    assert ticks(m, "1 cup cream") && more.ingredients.len() == 3 && more.ingredients[2].id == "i1"
+    update_feasts(mut m, .Ingredient(2))
+    let _ = happened(mut m, 11, "{\"id\":\"ingredient\",\"extra\":true,\"values\":[\"3\",\"\",\"leeks\",\"sliced\",\"Usually at home\"]}")
+    let .Some(after) = m.recipe() else { assert false; return }
+    assert !ticks(m, "leeks") && after.ingredients.len() == 2 && after.steps[0].uses.is_empty()
+    update_feasts(mut m, .Leave)
+    assert m.feast_screen() == "recipe" && reads(m, "1 cup cream")
+}
+
+test "what to buy this trip can be saved to the recipe too" {
+    let m = opened_at("feasts", "{\"screen\":\"buy\",\"recipe\":\"soup\",\"tag\":\"\"}")
+    recalled(mut m, "recipes", SOUP)
+    looked_up(mut m, 200, SOUP)
+    update_feasts(mut m, .Tweak(0))
+    assert was_asked(m, "Every trip")
+    let _ = happened(mut m, 11, "{\"id\":\"tweak\",\"extra\":true,\"values\":[\"3 leeks\"]}")
+    let .Some(r) = m.recipe() else { assert false; return }
+    assert r.ingredients[0].amount == .Some(3.0) && r.ingredients[0].name == "leeks" && m.feasts.picks[0].on && !reads(m, "The recipe says")
+    update_feasts(mut m, .Tweak(0))
+    let _ = happened(mut m, 11, "{\"id\":\"tweak\",\"extra\":false,\"values\":[\"1 leek\"]}")
+    let .Some(still) = m.recipe() else { assert false; return }
+    assert reads(m, "The recipe says 3 leeks") && still.ingredients[0].amount == .Some(3.0)
+    assert offers(m, "Change what it usually needs")
+}

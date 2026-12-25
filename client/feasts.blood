@@ -12,7 +12,12 @@ pub enum FeastMsg {
     NewRecipe,
     /// Back to checking a recipe that was read from photos.
     Check,
+    /// Changing the recipe for good: an ingredient by place, whether it's usually bought, the rest of it, or all of it as text.
     Edit,
+    Ingredient(u64),
+    Usual(u64),
+    Details,
+    AsText,
     Share,
     Source,
     /// Deciding what to buy this time, line by line, and putting it on Groceries.
@@ -34,7 +39,7 @@ pub enum FeastMsg {
     AnyTimer,
 }
 
-/// `screen` is "" for all the recipes, or tags, or recipe, buy or cook (of `recipe`). Lists links to buy.
+/// `screen` is "" for all the recipes, or tags, or recipe, edit, buy or cook (of `recipe`). Lists links to buy.
 @derive(std.Json, Eq)
 pub struct FeastPlace {
     pub screen: str = "",
@@ -75,6 +80,8 @@ pub struct Feasts {
     /// The recipe whose form is open, "" for a new one, and what was typed in it.
     pub editing: str = "",
     pub typed: Vec<str> = [],
+    /// The ingredient whose form is open, by id.
+    pub ingredient: str = "",
     /// Whether photos or a page are being read, and the recipe that was in them until it's saved.
     pub reading: bool = false,
     pub draft: Option<feasts.Draft> = .None,
@@ -220,6 +227,15 @@ pub fn feasts_heard(mut m: Model, e: kit.Event) -> bool {
             return true
         },
         .Added(text) => {
+            if m.feast_screen() == "edit" && m.recipe() is .Some(r) {
+                let i = cookbook.read_ingredient(text, m.page.new_id())
+                if i.name.is_empty() { return true }
+                let more = r.with_ingredient(i)
+                if more.problem() is .Some(why) { m.page.trouble = why; return true }
+                m.save_recipe(more)
+                m.lay_out_feasts()
+                return true
+            }
             if m.feast_screen() != "buy" { return true }
             for piece in list.split(text) { if list.Need.read(piece) is .Some(need) { m.feasts.picks.push(feasts.Pick { need, on: true }); m.feasts.decided = true } }
         },
@@ -290,6 +306,73 @@ priv fn Model.show_recipe_form(mut m: Model, about: str) {
     })
 }
 
+/// Everything but the ingredients, which are changed one at a time.
+priv fn Model.show_details_form(mut m: Model, about: str) {
+    let v = m.feasts.typed.clone()
+    m.page.show_form(kit.Form {
+        id: "details", title: "Edit recipe", ok: "Save", about: about.clone(),
+        fields: [
+            kit.Field { label: "Title", value: v[0].clone() },
+            kit.Field { label: "Serves", kind: "number", value: v[1].clone() },
+            kit.Field { label: "Steps, with a blank line between", kind: "long", value: v[3].clone() },
+            kit.Field { label: "Notes", kind: "note", value: v[4].clone() },
+            kit.Field { label: "Tags, with commas between", value: v[5].clone(), hint: "dinner, soup" },
+            kit.Field { label: "Link to where it's from", value: v[6].clone() },
+        ],
+    })
+}
+
+/// One ingredient's form, with `typed` in it.
+priv fn Model.show_ingredient_form(mut m: Model, typed: Vec<str>, about: str) {
+    m.page.show_form(kit.Form {
+        id: "ingredient", title: "Ingredient", ok: "Save", about: about.clone(), extra: "Take it out",
+        fields: [
+            kit.Field { label: "Amount", value: typed[0].clone(), hint: "1 1/2" },
+            kit.Field { label: "Unit", value: typed[1].clone(), hint: "cup", choices: cookbook.units() },
+            kit.Field { label: "What it is", value: typed[2].clone(), hint: "yellow onion" },
+            kit.Field { label: "Cut or cooked how, if at all", value: typed[3].clone(), hint: "chopped" },
+            kit.Field { label: "When it goes on Groceries", kind: "choice", value: typed[4].clone(), choices: [feasts.BUY_IT, feasts.AT_HOME] },
+        ],
+    })
+}
+
+/// Saves a change to the recipe someone made here.
+priv fn Model.save_recipe(mut m: Model, r: feasts.Recipe) {
+    let changed = feasts.Recipe { updatedBy: txt.first_name(m.page.who), ..r.clone() }
+    m.feasts.view.put_here(changed)
+    m.keep_recipes()
+    let path = "/api/recipes/${changed.id}"
+    m.page.write("recipe", "PUT", path, std.json.encode(changed), "")
+}
+
+/// What the ingredient form said, saved to the recipe on screen; or the form again, saying what's wrong.
+priv fn Model.ingredient_filled(mut m: Model, f: kit.Filled) {
+    let .Some(r) = m.recipe() else { return }
+    let .Some(was) = r.ingredients.find(|i: cookbook.Ingredient| -> bool { i.id == m.feasts.ingredient }) else { return }
+    if f.extra { m.save_recipe(r.without_ingredient(was.id)); return }
+    match feasts.read_ingredient_form(f.values, was) {
+        .Ok(i) => m.save_recipe(r.with_ingredient(i)),
+        .Err(why) => m.show_ingredient_form(f.values, why),
+    }
+}
+
+/// What to buy this time, from the tweak form, and for good when that's asked for.
+priv fn Model.tweak_filled(mut m: Model, f: kit.Filled) {
+    let at = m.feasts.tweaking
+    if at >= m.feasts.picks.len() { return }
+    let .Some(need) = list.Need.read(f.values.get(0) ?? "") else { return }
+    m.feasts.picks[at].need = need.clone()
+    m.feasts.picks[at].on = true
+    m.feasts.decided = true
+    if !f.extra { return }
+    let .Some(r) = m.recipe() else { return }
+    let .Some(was) = r.ingredients.find(|i: cookbook.Ingredient| -> bool { i.id == m.feasts.picks[at].ingredient }) else { return }
+    let now = feasts.bought_as(was, need)
+    m.feasts.picks[at].usual = feasts.need_of(now).text()
+    m.feasts.picks[at].often = true
+    m.save_recipe(r.with_ingredient(now))
+}
+
 priv fn Model.ask_length(mut m: Model, about: str) {
     m.page.show_form(kit.a_form("length", "Set a timer", about, "Start", [
         kit.Field { label: "Minutes", hint: "25, or 1 hour 10 minutes" }, kit.Field { label: "What it's for, if you like", hint: "Rice" },
@@ -298,11 +381,20 @@ priv fn Model.ask_length(mut m: Model, about: str) {
 
 /// Saves what was typed in the form, or shows it again and says what's wrong.
 priv fn Model.recipe_filled(mut m: Model, f: kit.Filled) {
-    let at = m.feasts.tweaking
-    if f.id == "tweak" && at < m.feasts.picks.len() && list.Need.read(f.values.get(0) ?? "") is .Some(need) {
-        m.feasts.picks[at].need = need
-        m.feasts.picks[at].on = true
-        m.feasts.decided = true
+    if f.id == "tweak" { m.tweak_filled(f); return }
+    if f.id == "ingredient" { m.ingredient_filled(f); return }
+    if f.id == "details" && f.values.len() == 6 {
+        let .Some(r) = m.recipe() else { return }
+        let v = f.values
+        m.feasts.typed = [v[0].clone(), v[1].clone(), feasts.ingredients_text(r.ingredients), v[2].clone(), v[3].clone(), v[4].clone(), v[5].clone()]
+        let servings: Option<u64> = (try std.num.parse_u64(v[1].trim())).ok()
+        let changed = feasts.Recipe {
+            title: txt.squished(v[0]), servings: if servings == .Some(0) { .None } else { servings }, steps: feasts.read_steps(v[2], r.steps, m.page.new_id()),
+            notes: feasts.some_text(v[3]), tags: feasts.read_tags(v[4]), sourceUrl: feasts.some_text(v[5]), ..r
+        }
+        if changed.problem() is .Some(why) { m.show_details_form(why); return }
+        m.save_recipe(changed)
+        return
     }
     if f.id == "timer" {
         let picked = f.values.get(0) ?? ""
@@ -400,7 +492,23 @@ pub fn update_feasts(mut m: Model, msg: FeastMsg) {
     if msg is .Check { m.check_draft(); return }
     let .Some(r) = m.recipe() else { return }
     match msg {
-        .Edit => {
+        .Edit => { m.feast_go(true, FeastPlace { screen: "edit", recipe: here }); return },
+        .Ingredient(n) => {
+            if n >= r.ingredients.len() { return }
+            m.feasts.ingredient = r.ingredients[n].id.clone()
+            m.show_ingredient_form(feasts.ingredient_typed(r.ingredients[n]), "This changes the recipe, for every trip.")
+        },
+        .Usual(n) => {
+            if n >= r.ingredients.len() { return }
+            let i = r.ingredients[n].clone()
+            m.save_recipe(r.with_ingredient(cookbook.Ingredient { onList: !i.onList, ..i }))
+        },
+        .Details => {
+            m.feasts.editing = r.id.clone()
+            m.feasts.typed = typed_of(r)
+            m.show_details_form("")
+        },
+        .AsText => {
             m.feasts.editing = r.id.clone()
             m.feasts.drafting = false
             m.feasts.typed = typed_of(r)
@@ -418,8 +526,12 @@ pub fn update_feasts(mut m: Model, msg: FeastMsg) {
             if i >= m.feasts.picks.len() { return }
             m.feasts.tweaking = i
             let p = m.feasts.picks[i].clone()
-            let about = if p.usual.is_empty() { "" } else { "Only for this trip. The recipe keeps saying ${p.usual}." }
-            m.page.show_form(kit.Form { id: "tweak", title: "What to buy", ok: "Save", about, fields: [kit.Field { label: "This time", value: p.need.text() }] })
+            let about = if p.usual.is_empty() { "" } else { "The recipe says ${p.usual}. Save it for this trip only, or to the recipe for every trip." }
+            m.page.show_form(kit.Form {
+                id: "tweak", title: "What to buy", ok: if p.ingredient.is_empty() { "Save" } else { "This trip" }, about,
+                extra: if p.ingredient.is_empty() { "" } else { "Every trip" }, mild: true,
+                fields: [kit.Field { label: "What to buy", value: p.need.text() }],
+            })
         },
         .AddThem => {
             let needs = feasts.wanted(m.feasts.picks)

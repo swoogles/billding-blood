@@ -1,0 +1,51 @@
+/// Changing a recipe one ingredient at a time. Whatever's changed here is the recipe from now on, for every trip.
+namespace feasts
+
+/// What an ingredient's form offers for whether it goes on Groceries.
+pub const BUY_IT: str = "Buy it"
+pub const AT_HOME: str = "Usually at home"
+
+/// An ingredient as its form has it: amount, unit, name, how it's cut or cooked, and whether it's bought.
+pub fn ingredient_typed(i: cookbook.Ingredient) -> Vec<str> {
+    [
+        if i.amount is .Some(a) { cookbook.amount_text(a) } else { "" }, (i.unit ?? "").clone(), i.name.clone(), (i.prep ?? "").clone(),
+        if i.onList { BUY_IT } else { AT_HOME },
+    ]
+}
+
+/// The ingredient its form says, as `was` with what was typed; or what's wrong with it.
+pub fn read_ingredient_form(values: Vec<str>, was: cookbook.Ingredient) -> Result<cookbook.Ingredient, str> {
+    if values.len() < 5 { return .Err("That form didn't make sense.") }
+    let name = txt.squished(values[2])
+    if name.is_empty() { return .Err("An ingredient needs a name.") }
+    let typed = txt.squished(values[0])
+    let amount = cookbook.parse_amount(typed)
+    if !typed.is_empty() && amount is .None { return .Err("Write the amount as a number, such as 2, 1/2 or 1 1/2.") }
+    let unit = txt.squished(values[1])
+    .Ok(cookbook.Ingredient {
+        name, amount, unit: if unit.is_empty() { .None } else { .Some(cookbook.match_unit(unit) ?? unit) },
+        prep: some_text(values[3]), onList: values[4] != AT_HOME, ..was.clone()
+    })
+}
+
+/// The recipe with `i` in place of the ingredient with its id, or added at the end.
+pub fn Recipe.with_ingredient(r: Recipe, i: cookbook.Ingredient) -> Recipe {
+    let all = r.ingredients.clone()
+    let found = false
+    for n in 0..all.len() { if all[n].id == i.id { all[n] = i.clone(); found = true } }
+    if !found { all.push(i.clone()) }
+    Recipe { ingredients: groceries_first(all), ..r.clone() }
+}
+
+/// The recipe without the ingredient `id`, which its steps stop using too.
+pub fn Recipe.without_ingredient(r: Recipe, id: str) -> Recipe {
+    let steps: Vec<Step> = []
+    for s in r.steps { steps.push(Step { uses: s.uses.filter(|u: str| -> bool { u != id }), ..s.clone() }) }
+    Recipe { ingredients: r.ingredients.filter(|i: cookbook.Ingredient| -> bool { i.id != id }), steps, ..r.clone() }
+}
+
+/// `i`, bought as `need` from now on. It keeps its own name when that's the same thing, since a list drops what tells it apart.
+pub fn bought_as(i: cookbook.Ingredient, need: list.Need) -> cookbook.Ingredient {
+    let same = need.item_key() == need_of(i).item_key()
+    cookbook.Ingredient { name: if same { i.name.clone() } else { need.name.clone() }, amount: need.amount, unit: need.unit.clone(), onList: true, ..i.clone() }
+}

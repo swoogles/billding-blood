@@ -51,3 +51,30 @@ test "what's bought starts as usual, then as it is on Groceries" {
     assert picks[3].state() == "In the cart" && wanted(picks).len() == 1 && r.on_groceries() == "2 items, 1 in the cart"
     assert r.ingredients[0].onList
 }
+
+test "an ingredient's form reads back as the ingredient, keeping its id" {
+    let i = cookbook.Ingredient { id: "o", name: "yellow onion", amount: .Some(1.5), unit: .Some("cup"), prep: .Some("chopped") }
+    let typed = ingredient_typed(i)
+    assert typed.len() == 5 && typed[1] == "cup" && typed[2] == "yellow onion" && typed[3] == "chopped" && typed[4] == BUY_IT
+    let .Ok(same) = read_ingredient_form(typed, i) else { assert false; return }
+    assert same.id == "o" && same.text() == i.text() && same.onList
+    let .Ok(home) = read_ingredient_form(["2", "Tablespoons", " olive  oil ", "", AT_HOME], i) else { assert false; return }
+    assert home.text() == "2 tbsp olive oil" && !home.onList && home.prep is .None
+    assert read_ingredient_form(["", "", " ", "", BUY_IT], i).is_err() && read_ingredient_form(["lots", "", "salt", "", BUY_IT], i).is_err()
+}
+
+test "taking an ingredient out takes it out of the steps too, and one put back stays where it is" {
+    let r = Recipe { id: "r", title: "Stew", ingredients: [thing("a", "beef"), thing("b", "carrots")], steps: [Step { id: "s", text: "Brown", uses: ["a", "b"] }] }
+    let less = r.without_ingredient("a")
+    assert less.ingredients.len() == 1 && less.steps[0].uses == ["b"]
+    let home = r.with_ingredient(cookbook.Ingredient { id: "a", name: "beef", onList: false })
+    assert home.ingredients.len() == 2 && home.ingredients[0].id == "b" && !home.ingredients[1].onList
+    assert r.with_ingredient(thing("c", "stock")).ingredients.len() == 3
+}
+
+test "what's bought this time can become what the recipe says" {
+    let i = cookbook.Ingredient { id: "o", name: "onions, red", amount: .Some(2.0), onList: false }
+    let more = bought_as(i, list.Need { name: "onions red", amount: .Some(3.0) })
+    assert more.name == "onions, red" && more.amount == .Some(3.0) && more.onList && more.id == "o"
+    assert bought_as(i, list.Need { name: "shallots", amount: .Some(1.0), unit: .Some("lb") }).text() == "1 lb shallots"
+}
