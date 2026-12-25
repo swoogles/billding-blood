@@ -51,6 +51,44 @@ pub struct Picks {
     /// Words an admin always wants asked about, such as a friend's name.
     pub always: Vec<str> = [],
     pub watchers: Vec<Watcher> = [],
+    /// Which of Claude's instructions the events were read by: when they change, everything is read again.
+    pub rules: u64 = 0,
+}
+
+/// Puts to an admin the events a search found, by what each says, as they are: those let go come back, and those
+/// added or waiting stay as they were. How many are waiting for them now because of it.
+pub fn Picks.found(mut p: Picks, events: Vec<Pick>, now: i64) -> u64 {
+    let n: u64 = 0
+    for e in events {
+        let state = p.state_of(e.id)
+        if state == .Some(.Added) { continue }
+        n += 1
+        if state == .Some(.Suggested) { continue }
+        if state == .Some(.Skipped) { let _ = p.change(e.id) { mut k => k.state = .Suggested; k.why = "You looked for it"; k.found = now; k.mailed = true }; continue }
+        let k = e.clone()
+        k.state = .Suggested
+        k.why = "You looked for it"
+        k.found = now
+        // Nobody needs reminding of what they went looking for.
+        k.mailed = true
+        p.picks.push(k)
+    }
+    n
+}
+
+/// Whether an event says all of `words`, whatever their case.
+pub fn says_all(words: str, title: str, note: str, place: str) -> bool {
+    let all = std.text.ascii_lower_str("$title\n$note\n$place")
+    let any = false
+    for w in words.split(" ") { if !w.trim().is_empty() { any = true; if !all.contains(std.text.ascii_lower_str(w.trim())) { return false } } }
+    any
+}
+
+/// Has everything read again when Claude's instructions are `rules` now: what was decided stays decided.
+pub fn Picks.read_by(mut p: Picks, rules: u64) {
+    if p.rules == rules { return }
+    p.read = []
+    p.rules = rules
 }
 
 /// How long an admin has to decide before they're written to.

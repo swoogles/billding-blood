@@ -17,7 +17,7 @@ pub enum HaliMsg {
     AddCalendar, RemoveCalendar(u64), NameCalendar(u64), TryCard,
     /// For admins: what Claude suggested, by place, added or let go; a plan, by place, to change or take out; one taken
     /// out, by place, to put back; and the words always asked about.
-    Pick(u64, bool), Change(u64), Hide(u64), PutBack(u64), Always,
+    Pick(u64, bool), Change(u64), Hide(u64), PutBack(u64), Always, Find,
     /// Being told when something new is added, or no longer.
     Watch,
     /// The welcome's film, or putting the welcome away.
@@ -114,13 +114,14 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
                 } else if !a.is_good() { m.page.trouble = a.why() }
             }
             else if a.key == "looked" { m.page.get("plans", "/api/hali/plans") }
-            else if a.key == "pick" || a.key == "change" || a.key == "hide" || a.key == "always" || a.key == "watch" {
+            else if a.key == "pick" || a.key == "find" || a.key == "change" || a.key == "hide" || a.key == "always" || a.key == "watch" {
                 m.hali.busy = false
                 if a.is_good() && (try std.json.decode<hali.Horizon>(a.body)).ok() is .Some(h) {
                     m.hali.horizon = h
                     m.update_reel()
                     m.make_next_card()
                     if a.key == "change" { m.page.say("Saved") }
+                    else if a.key == "find" { m.page.scroll_to_top(); m.page.say("Found: it's under Might be fun") }
                     else if a.key == "hide" { m.page.say("Taken out. It's still on the calendar.") }
                     else if a.key == "always" { m.page.say("Saved") }
                     else if a.key == "watch" { m.page.say(if m.hali.horizon.watching { "You'll hear when something new is added" } else { "You won't be told any more" }) }
@@ -177,6 +178,10 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
             else if f.id == "plan-hide" && first == HIDE && !m.hali.about.is_empty() {
                 m.hali.busy = true
                 m.page.ask(kit.Request { op: "fetch", key: "hide", method: "DELETE", path: "/api/hali/plans/${m.hali.about}" })
+            }
+            else if f.id == "find" && !first.is_empty() {
+                m.hali.busy = true
+                m.page.ask(kit.Request { op: "fetch", key: "find", method: "POST", path: "/api/hali/find", body: std.json.encode(hali.Words { words: [first.clone()] }) })
             }
             else if f.id == "always" {
                 let words: Vec<str> = []
@@ -374,6 +379,9 @@ pub fn update_hali(mut m: Model, msg: HaliMsg) {
             m.page.say("Put back")
             m.page.ask(kit.Request { op: "fetch", key: "pick", method: "POST", path: "/api/hali/picks/${k.id}", body: std.json.encode(hali.Choice { add: true, context: k.context.clone() }) })
         },
+        .Find => m.page.show_form(kit.a_form("find", "Find an event", "For one Claude didn't think was fun. Whatever on the calendars says this comes to you under Might be fun.", "Find", [
+            kit.Field { label: "What it says", hint: "A name, a place, a word in its title" },
+        ])),
         .Always => m.page.show_form(kit.a_form("always", "Always ask about", "Events that mention any of these come to you as they are, without Claude deciding. Only you see this.", "Save", [
             kit.Field { label: "Words, with commas between", value: std.text.join(m.hali.horizon.always, ", "), hint: "A friend's name, a place…" },
         ])),
@@ -449,7 +457,7 @@ priv fn ahead_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let buttons: Vec<kit.Button<Msg>> = []
     if !h.plans.is_empty() || !m.hali.tried.is_empty() { buttons.push(hali_button("reel", "Scroll through", .Reel, if m.hali.welcoming { .Plain } else { .Primary })) }
     if !h.push_key.is_empty() { buttons.push(hali_button("watch", if h.watching { "Stop telling me" } else { "Tell me about new ones" }, .Watch, .Quiet)) }
-    if h.admin { buttons.push(hali_button("try-here", "Try a card", .TryCard, .Plain)) }
+    if h.admin { buttons.push(hali_button("find", "Find an event", .Find, .Plain)); buttons.push(hali_button("try-here", "Try a card", .TryCard, .Plain)) }
     if !buttons.is_empty() { rows.push(.Line { text: "", buttons }) }
     if !h.suggested.is_empty() {
         rows.push(.Heading("Might be fun"))

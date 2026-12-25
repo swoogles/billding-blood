@@ -19,7 +19,7 @@ const press = (p, name, n = 0) => p.evaluate(([name, n]) => [...document.querySe
 run(async person => {
   const asked = [], judged = []
   const elsewhere = http.createServer((q, r) => {
-    if (q.url === '/mine.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(named('Mine', event('a', 3, 'Skating', 'Bring cocoa\\n#hali'), event('b', 2, 'Dentist', 'forms'), event('c', 9, 'Concert', '#hali front row'), event('d', -3, 'Picnic', '#hali'), event('e', 12, 'Anniversary dinner', 'table for two'), event('f', 15, 'Wine tasting', ''), event('g', 13, 'Car service', '')))
+    if (q.url === '/mine.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(named('Mine', event('a', 3, 'Skating', 'Bring cocoa\\n#hali'), event('b', 2, 'Dentist', 'forms'), event('c', 9, 'Concert', '#hali front row'), event('d', -3, 'Picnic', '#hali'), event('e', 12, 'Anniversary dinner', 'table for two'), event('f', 15, 'Wine tasting', ''), event('g', 13, 'Car service', ''), event('j', 20, 'Josh Johnson - band camp', '')))
     if (q.url === '/hers.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(named('Hers', event('z', 9, 'Concert', 'tickets in email #HALI')))
     if (q.url === '/ours.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(calendar(event('m', 6, 'Movie night', 'popcorn #hali')))
     let body = ''
@@ -206,6 +206,15 @@ run(async person => {
   await p.locator('#actions button', { hasText: 'Coming up' }).click()
   await until('an event with one is put to the admin as it is', has(p, 'Might be fun', 'Car service', 'It says service'))
   check('without Claude reading it again', judged.length === 1, judged.length)
+  check('Claude is told a performer and a title is a show, and to ask when it might be fun', judged[0].system.includes('performer') && judged[0].system.includes('might be fun, pick it'))
+
+  // What Claude passed over can be found.
+  check('Claude passed one over', !(await tree(p)).includes('band camp'))
+  await press(p, 'Find an event')
+  await p.fill('dialog input', 'Band Camp')
+  await p.click('dialog [value=ok]')
+  await until('and it is found, and put to the admin', has(p, 'Might be fun', 'Josh Johnson - band camp', 'You looked for it'))
+  check('nothing that is not there', (await p.api('POST', '/api/hali/find', { words: ['nothing like this'] })).status() === 404)
 
   // Photos are put away, but still kept safely.
   check('a photo must be a photo', (await p.api('POST', '/api/hali/photos', { kind: 'text/html', size: 5 })).status() === 400)

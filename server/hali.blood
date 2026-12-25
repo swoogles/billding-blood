@@ -23,6 +23,7 @@ const HALI_HIDE: u32 = 1215
 const HALI_ALWAYS: u32 = 1216
 /// Anyone Hali is for may ask to be told when something new is added.
 const HALI_WATCH: u32 = 1217
+const HALI_FIND: u32 = 1218
 /// Anyone may ask Hali to look at the calendars, since all it does is look, at most so often. A clock elsewhere asks
 /// each hour, so the server, which sleeps when nobody is using it, still notices what's new.
 pub const HALI_LOOK: u32 = 1213
@@ -31,7 +32,10 @@ priv const PICKS_KEY: str = "hali/picks.json"
 priv const LOOK_DAYS: i64 = 365
 priv const LOOK_SECONDS: i64 = 20 * 60
 /// The most events Claude reads at once.
-priv const MOST_READ: u64 = 60
+priv const MOST_READ: u64 = 120
+/// Which instructions Claude reads the events by. Changing [[PICK_TASK]] needs a new one, so that what was read by the
+/// old ones is read again.
+priv const PICK_RULES: u64 = 2
 priv const CALENDARS_KEY: str = "hali/calendars.sealed"
 priv const CALENDARS_LABEL: str = "hali:calendars"
 priv const MOST_CALENDARS: u64 = 8
@@ -60,6 +64,7 @@ pub fn hali_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Delete, "/api/hali/plans/{id}", HALI_HIDE)?
     work(mut b, .Put, "/api/hali/always", HALI_ALWAYS)?
     work(mut b, .Post, "/api/hali/watch", HALI_WATCH)?
+    work(mut b, .Post, "/api/hali/find", HALI_FIND)?
 }
 
 pub fn answer_hali(config: Config, req: http.Request, route: u32, me: str) -> http.Response
@@ -67,10 +72,11 @@ pub fn answer_hali(config: Config, req: http.Request, route: u32, me: str) -> ht
 {
     let id = req.param(0) ?? ""
     let open_to_all = route == HALI_CARD || route == HALI_PLANS || route == HALI_WATCH || route == HALI_LOOK
-    if route >= HALI_PLANS && route <= HALI_WATCH && !open_to_all && !config.is_admin(me) { fail Refusal { status: 403, why: "Only an admin can do that." } }
+    if route >= HALI_PLANS && route <= HALI_FIND && !open_to_all && !config.is_admin(me) { fail Refusal { status: 403, why: "Only an admin can do that." } }
     if route == HALI_WATCH { watch(config, sent<hali.Watching>(req)?, me)?; return private(move http.Response.json(200, horizon(config, me)?)) }
     if route == HALI_CHANGE { change_plan(config, id, sent<hali.Change>(req)?, me)?; return private(move http.Response.json(200, horizon(config, me)?)) }
     if route == HALI_HIDE { hide_plan(config, id, me)?; return private(move http.Response.json(200, horizon(config, me)?)) }
+    if route == HALI_FIND { find(config, sent<hali.Words>(req)?.words)?; return private(move http.Response.json(200, horizon(config, me)?)) }
     if route == HALI_ALWAYS { always_ask(config, sent<hali.Words>(req)?.words)?; look_around(config, true); return private(move http.Response.json(200, horizon(config, me)?)) }
     if route == HALI_PLANS { return private(move http.Response.json(200, horizon(config, me)?)) }
     if route == HALI_CARD { return private(move http.Response.json(200, card_for(config, id, me)?)) }
@@ -366,6 +372,30 @@ priv fn hide_plan(config: Config, key: str, me: str) needs { Shelf, http.Client,
     log("info", "hali-hide", "taken out", me)
 }
 
+/// Puts to the admins whatever is coming up on the calendars and says all of `words`, as it is: for what Claude didn't
+/// think was fun.
+priv fn find(config: Config, words: Vec<str>) needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let looked = txt.first_chars(txt.squished(std.text.join(words, " ")), 80)
+    if looked.is_empty() { fail asks("Say what to look for.") }
+    let (today, now) = home_now()
+    let names = calendar_list(config)?
+    let events: Vec<hali.Pick> = []
+    for u in calendars_of(config)? {
+        let .Some(r) = tagged_in(u, today) else { continue }
+        let id = calendar_id(u)
+        let called: str = ""
+        for n in names { if n.id == id { called = if n.name.is_empty() { n.host.clone() } else { n.name.clone() } } }
+        for o in r.others {
+            if o.end > now && events.len() < 10 && hali.says_all(looked, o.title, o.note, o.place) {
+                events.push(hali.Pick { id: o.id.clone(), title: o.title.clone(), start: o.start, end: o.end, all_day: o.all_day, place: o.place.clone(), calendar: called.clone() })
+            }
+        }
+    }
+    let p = picks_of(config)
+    if p.found(events, now) == 0 { fail Refusal { status: 404, why: "Nothing coming up says “$looked”, apart from what's already here." } }
+    keep_picks(config, p)?
+}
+
 priv fn always_ask(config: Config, words: Vec<str>) needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
     let picks = picks_of(config)
     picks.always = []
@@ -437,13 +467,15 @@ priv fn decide(config: Config, id: str, ch: hali.Choice, me: str) needs { http.C
 
 priv const PICK_TASK: str = """
     You help someone notice the fun plans on their family's calendars that his wife would love to look forward to, so
-    each can get a delightful animated card in a little app made just for her. Read the events and pick only those
-    clearly worth that: a date night or dinner out, a concert, show, game or film, a trip, getaway or weekend away, a
-    party, wedding, birthday or celebration, a day out or adventure, a visit with friends or family she'd be excited
-    about, a special holiday tradition. Never pick appointments, work, meetings, school or childcare logistics, routine
-    lessons and practices, chores, errands, bills, reminders, deadlines, or anything stressful or sad. When unsure,
-    leave it out: a missed one can be added by hand, but a dull one is noise. For each you pick, give its number and
-    why in at most eight words.
+    each can get a delightful animated card in a little app made just for her. He decides on each one you pick, so
+    picking one that turns out dull costs him a tap, but missing a fun one costs her something to look forward to:
+    when an event might be fun, pick it. Pick a date night or dinner out; a concert, show, comedy, play, game, festival
+    or film; a trip, getaway or weekend away; a party, wedding, birthday or celebration; a day out or adventure; a visit
+    with friends or family; a special tradition. Calendars often write a show as the performer's name, a dash and the
+    show or tour's title, such as "Some Name - Title": take that as a show, whatever the title says. Leave out only
+    what is plainly not fun: medical and other appointments, work, meetings, school or childcare pick-ups and forms,
+    chores, errands, bills, reminders and deadlines, or anything stressful or sad. For each you pick, give its number
+    and why in at most eight words.
     """
 
 priv const PICK_SHAPE: str = """
@@ -470,6 +502,7 @@ pub fn look_around(config: Config, now_please: bool = false) needs { Db, Post, S
     if config.bucket is .None { return }
     let p = picks_of(config)
     p.tidy(now)
+    p.read_by(PICK_RULES)
     let fresh: Vec<(hali.Plan, str)> = []
     let found: u64 = 0
     // Each of these has said what went wrong in the log already: it's looked at again next time.
@@ -489,7 +522,7 @@ pub fn look_around(config: Config, now_please: bool = false) needs { Db, Post, S
             }
             let again = false
             for (f, _) in fresh { if f.id == o.id { again = true } }
-            if o.end > now && !p.has_read(o.id) && fresh.len() < MOST_READ && !again { fresh.push((o.clone(), called.clone())) }
+            if o.end > now && !p.has_read(o.id) && p.state_of(o.id) is .None && fresh.len() < MOST_READ && !again { fresh.push((o.clone(), called.clone())) }
         }
     }
     if !fresh.is_empty() {
