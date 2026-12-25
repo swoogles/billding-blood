@@ -16,6 +16,7 @@ const HALI_CALENDARS: u32 = 1207
 const HALI_CALENDAR_ADD: u32 = 1208
 const HALI_CALENDAR_REMOVE: u32 = 1209
 const HALI_TRY: u32 = 1210
+const HALI_CALENDAR_NAME: u32 = 1211
 priv const CALENDARS_KEY: str = "hali/calendars.sealed"
 priv const CALENDARS_LABEL: str = "hali:calendars"
 priv const MOST_CALENDARS: u64 = 8
@@ -37,17 +38,19 @@ pub fn hali_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Post, "/api/hali/calendars", HALI_CALENDAR_ADD)?
     work(mut b, .Delete, "/api/hali/calendars/{id}", HALI_CALENDAR_REMOVE)?
     work(mut b, .Post, "/api/hali/try", HALI_TRY)?
+    work(mut b, .Put, "/api/hali/calendars/{id}", HALI_CALENDAR_NAME)?
 }
 
 pub fn answer_hali(config: Config, req: http.Request, route: u32, me: str) -> http.Response
     needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
 {
     let id = req.param(0) ?? ""
-    if route >= HALI_PLANS && route <= HALI_TRY && route != HALI_CARD && route != HALI_PLANS && !config.is_admin(me) { fail Refusal { status: 403, why: "Only an admin can do that." } }
+    if route >= HALI_PLANS && route <= HALI_CALENDAR_NAME && route != HALI_CARD && route != HALI_PLANS && !config.is_admin(me) { fail Refusal { status: 403, why: "Only an admin can do that." } }
     if route == HALI_PLANS { return private(move http.Response.json(200, horizon(config, me)?)) }
     if route == HALI_CARD { return private(move http.Response.json(200, card_for(config, id, me)?)) }
     if route == HALI_CALENDARS { return private(move http.Response.json(200, calendar_list(config)?)) }
-    if route == HALI_CALENDAR_ADD { add_calendar(config, sent<CalendarAsked>(req)?.url, me)?; return private(move http.Response.json(200, calendar_list(config)?)) }
+    if route == HALI_CALENDAR_ADD { let asked = sent<CalendarAsked>(req)?; add_calendar(config, asked.url, asked.name, me)?; return private(move http.Response.json(200, calendar_list(config)?)) }
+    if route == HALI_CALENDAR_NAME { name_calendar(config, id, sent<hali.Naming>(req)?.name)?; return private(move http.Response.json(200, calendar_list(config)?)) }
     if route == HALI_CALENDAR_REMOVE { remove_calendar(config, id, me)?; return private(move http.Response.json(200, calendar_list(config)?)) }
     if route == HALI_TRY { return private(move http.Response.json(200, trial_card(config, sent<hali.Trial>(req)?, me)?)) }
     let .Some(b) = config.bucket else { fail Refusal { status: 503, why: "Photos aren't set up here." } }
@@ -87,69 +90,107 @@ pub fn answer_hali(config: Config, req: http.Request, route: u32, me: str) -> ht
 priv fn private(move r: http.Response) -> http.Response { r.with_header("Cache-Control", "private, no-store") }
 
 @derive(std.Json)
-priv struct CalendarAsked { url: str }
+priv struct CalendarAsked { url: str, name: str = "" }
+
+/// What's kept sealed: the calendars an admin added, and the names given to any of them, by id.
+@derive(std.Json)
+priv struct Sealed { added: Vec<str> = [], names: Vec<Named> = [] }
+
+@derive(std.Json)
+priv struct Named { id: str, name: str }
+
+priv fn Sealed.name_of(s: Sealed, id: str) -> str {
+    for n in s.names { if n.id == id { return n.name.clone() } }
+    ""
+}
+
+priv fn Sealed.named(mut s: Sealed, id: str, name: str) {
+    s.names = s.names.filter { n => n.id != id }
+    if !name.is_empty() { s.names.push(Named { id: id.clone(), name: name.clone() }) }
+}
+
+/// A name as given: trimmed, on one line, and not too long.
+priv fn given_name(raw: str) -> str { txt.first_chars(txt.squished(raw.replace("\n", " ")), 60) }
 
 /// What names a calendar without saying its address.
 priv fn calendar_id(url: str) -> str { "${std.hash.xxh64(std.bytes.of_str(url), 11)}" }
 
-/// Those an admin added, opened. None sealed, or none that open, is none.
-priv fn added_calendars(config: Config) -> Vec<str> needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
-    let .Some(b) = config.bucket else { return [] }
-    let .Some(v) = config.vault else { return [] }
-    let .Some(sealed) = b.read(CALENDARS_KEY)? else { return [] }
-    let .Some(plain) = v.open(CALENDARS_LABEL, sealed) else { log("error", "hali-calendars", "they don't open", ""); return [] }
-    let .Some(text) = (try std.text.from_utf8(plain)).ok() else { return [] }
-    (try std.json.decode<Vec<str>>(text)).ok() ?? []
+/// What's sealed, opened. None sealed, or none that open, is none. It was once only the addresses.
+priv fn sealed_calendars(config: Config) -> Sealed needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let .Some(b) = config.bucket else { return Sealed {} }
+    let .Some(v) = config.vault else { return Sealed {} }
+    let .Some(sealed) = b.read(CALENDARS_KEY)? else { return Sealed {} }
+    let .Some(plain) = v.open(CALENDARS_LABEL, sealed) else { log("error", "hali-calendars", "they don't open", ""); return Sealed {} }
+    let .Some(text) = (try std.text.from_utf8(plain)).ok() else { return Sealed {} }
+    if (try std.json.decode<Sealed>(text)).ok() is .Some(s) { return s }
+    Sealed { added: (try std.json.decode<Vec<str>>(text)).ok() ?? [] }
 }
 
-priv fn keep_calendars(config: Config, all: Vec<str>) needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+priv fn keep_calendars(config: Config, s: Sealed) needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
     let .Some(b) = config.bucket else { fail Refusal { status: 503, why: "There's nowhere to keep them here." } }
     let .Some(v) = config.vault else { fail Refusal { status: 503, why: "Calendars can only be kept sealed, and there's no key to seal them with." } }
-    b.write(CALENDARS_KEY, "application/octet-stream", v.seal(CALENDARS_LABEL, std.bytes.of_str(std.json.encode(all)))?)?
+    b.write(CALENDARS_KEY, "application/octet-stream", v.seal(CALENDARS_LABEL, std.bytes.of_str(std.json.encode(s)))?)?
 }
 
 /// Every calendar read: the server's own first.
 priv fn calendars_of(config: Config) -> Vec<str> needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
     let all = config.hali_calendars.clone()
-    for u in added_calendars(config)? { if !all.contains(u) { all.push(u.clone()) } }
+    for u in sealed_calendars(config)?.added { if !all.contains(u) { all.push(u.clone()) } }
     all
 }
 
 priv fn calendar_list(config: Config) -> Vec<hali.Calendar> needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
     let (today, _) = home_now()
     let out: Vec<hali.Calendar> = []
+    let s = sealed_calendars(config)?
     for u in calendars_of(config)? {
-        let tagged: Option<u64> = if tagged_in(u, today) is .Some(plans) { .Some(plans.len()) } else { .None }
-        out.push(hali.Calendar { id: calendar_id(u), host: ical.host_of(u), fixed: config.hali_calendars.contains(u), tagged })
+        let id = calendar_id(u)
+        let read = tagged_in(u, today)
+        let given = s.name_of(id)
+        let own = if read is .Some(r) { r.name.clone() } else { "" }
+        let tagged: Option<u64> = if read is .Some(r) { .Some(r.plans.len()) } else { .None }
+        out.push(hali.Calendar { id, host: ical.host_of(u), name: if given.is_empty() { own } else { given.clone() }, named: !given.is_empty(), fixed: config.hali_calendars.contains(u), tagged })
     }
     out
 }
 
 /// Adds the calendar at `raw` once it's been read: one that can't be isn't kept.
-priv fn add_calendar(config: Config, raw: str, me: str) needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+priv fn add_calendar(config: Config, raw: str, name: str, me: str) needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
     let .Some(url) = feed_addresses(raw, is_local(config.base_domain)).get_cloned(0) else { fail asks("That isn't a calendar's address. It starts with https:// and ends with .ics.") }
-    let all = added_calendars(config)?
-    if all.contains(url) || config.hali_calendars.contains(url) { return }
-    if all.len() >= MOST_CALENDARS { fail asks("That's as many calendars as Hali reads.") }
+    let s = sealed_calendars(config)?
+    if s.added.contains(url) || config.hali_calendars.contains(url) { return }
+    if s.added.len() >= MOST_CALENDARS { fail asks("That's as many calendars as Hali reads.") }
     let (today, _) = home_now()
     let _ = feed_events(url, today, today + 86_400) catch { FeedFailed { why } => {
         log("warn", "hali-calendar-add", why, ical.host_of(url))
         fail asks("That address didn't answer with a calendar. Check it's the secret address in iCal format, all of it.")
     } }
-    all.push(url.clone())
-    keep_calendars(config, all)?
+    s.added.push(url.clone())
+    s.named(calendar_id(url), given_name(name))
+    keep_calendars(config, s)?
     log("info", "hali-calendar-add", "added", "$me ${ical.host_of(url)}")
 }
 
 priv fn remove_calendar(config: Config, id: str, me: str) needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
-    let all = added_calendars(config)?
-    let kept = all.filter { u => calendar_id(u) != id }
-    if kept.len() == all.len() {
+    let s = sealed_calendars(config)?
+    let kept = s.added.filter { u => calendar_id(u) != id }
+    if kept.len() == s.added.len() {
         for u in config.hali_calendars { if calendar_id(u) == id { fail asks("That one is in the server's settings, so only a deploy can take it out.") } }
         return
     }
-    keep_calendars(config, kept)?
+    s.added = kept
+    s.named(id, "")
+    keep_calendars(config, s)?
     log("info", "hali-calendar-remove", "removed", me)
+}
+
+/// Gives the calendar `id` a name, or "" to go back to its own.
+priv fn name_calendar(config: Config, id: str, raw: str) needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let known = calendars_of(config)?.any { u => calendar_id(u) == id }
+    if !known { fail no_such("calendar") }
+    let s = sealed_calendars(config)?
+    s.named(id, given_name(raw))
+    keep_calendars(config, s)?
 }
 
 priv fn check_photo(up: Upload) fails { Refusal } {
@@ -171,6 +212,8 @@ priv fn keep_album(b: Bucket, a: hali.Album) needs { http.Client, std.sys.Clock,
 @derive(std.Json)
 priv struct CalendarRead {
     url: str,
+    /// Its own name, or "".
+    name: str = "",
     plans: Vec<hali.Plan>,
 }
 
@@ -189,21 +232,23 @@ priv fn home_now() -> (i64, i64) needs { std.sys.Clock } {
 
 /// What's tagged in the calendar at `url`, the `i`th, read again once what's kept is old. A slow or failing one is told
 /// from the last time, and None when there was none.
-priv fn tagged_in(url: str, today: i64) -> Option<Vec<hali.Plan>> needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
-    let name = "hali calendar ${calendar_id(url)}"
-    let had: Option<Vec<hali.Plan>> = .None
-    if Shelf.noted(name) is .Some((text, when)) && (try std.json.decode<CalendarRead>(text)).ok() is .Some(r) && r.url == url {
-        if seconds_now() - when < CALENDAR_SECONDS { return .Some(r.plans.clone()) }
-        had = .Some(r.plans.clone())
+priv fn tagged_in(url: str, today: i64) -> Option<CalendarRead> needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    // Named for what's kept as well as which, so what was kept before calendars had names is read again.
+    let note = "hali feed ${calendar_id(url)}"
+    let had: Option<CalendarRead> = .None
+    if Shelf.noted(note) is .Some((text, when)) && (try std.json.decode<CalendarRead>(text)).ok() is .Some(r) && r.url == url {
+        if seconds_now() - when < CALENDAR_SECONDS { return .Some(r) }
+        had = .Some(r)
     }
-    let events = feed_events(url, today - 86_400, today + AHEAD_DAYS * 86_400) catch { FeedFailed { why } => {
+    let read = feed_read(url, today - 86_400, today + AHEAD_DAYS * 86_400) catch { FeedFailed { why } => {
         log("warn", "hali-calendar", why, ical.host_of(url))
         return had
     } }
     let plans: Vec<hali.Plan> = []
-    for e in events { if hali.is_tagged(e.title, e.about) { plans.push(hali.plan_of(e.title, e.about, e.place, e.start, e.end, e.all_day)) } }
-    Shelf.note(name, std.json.encode(CalendarRead { url: url.clone(), plans: plans.clone() }), seconds_now())
-    .Some(plans)
+    for e in read.events { if hali.is_tagged(e.title, e.about) { plans.push(hali.plan_of(e.title, e.about, e.place, e.start, e.end, e.all_day)) } }
+    let r = CalendarRead { url: url.clone(), name: read.name.clone(), plans }
+    Shelf.note(note, std.json.encode(r), seconds_now())
+    .Some(r)
 }
 
 priv fn horizon(config: Config, me: str) -> hali.Horizon needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
@@ -212,7 +257,7 @@ priv fn horizon(config: Config, me: str) -> hali.Horizon needs { Shelf, http.Cli
     let unread: u64 = 0
     let calendars = calendars_of(config)?
     for u in calendars {
-        if tagged_in(u, today) is .Some(plans) { for p in plans { all.push(p.clone()) } } else { unread += 1 }
+        if tagged_in(u, today) is .Some(r) { for p in r.plans { all.push(p.clone()) } } else { unread += 1 }
     }
     let plans = hali.ahead(all, now)
     if config.bucket is .Some(b) {

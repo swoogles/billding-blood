@@ -156,3 +156,8 @@ test "a calendar that's written reads back the same" {
 test "an id is the one Java makes" {
     assert uid_for("move-the-butte/2027/matinee") == "d22c3f48-3950-3fb5-a0ef-97c63ca71221"
 }
+
+test "a calendar's own name, from before its events, or none" {
+    assert name_of("BEGIN:VCALENDAR\r\nX-WR-CALNAME:Family\\, all of us\r\nBEGIN:VEVENT\r\nX-WR-CALNAME:no\r\nEND:VEVENT\r\n") == "Family, all of us"
+    assert name_of("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nX-WR-CALNAME:inside\r\nEND:VEVENT\r\n") == "" && name_of("") == ""
+}

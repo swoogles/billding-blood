@@ -10,14 +10,19 @@ priv const MOST_FEED: u64 = 8_388_608
 pub struct FeedFailed { pub why: str }
 
 /// The events at `url` on between `from` and `until`, by the clock at home.
-pub fn feed_events(url: str, from: i64, until: i64) -> Vec<ical.Event> needs { http.Client, std.sys.Fs } fails { FeedFailed } {
+pub fn feed_events(url: str, from: i64, until: i64) -> Vec<ical.Event> needs { http.Client, std.sys.Fs } fails { FeedFailed } { feed_read(url, from, until)?.events }
+
+/// A calendar as it was read: its own name, or "", and what's on.
+pub struct Feed { pub name: str, pub events: Vec<ical.Event> }
+
+pub fn feed_read(url: str, from: i64, until: i64) -> Feed needs { http.Client, std.sys.Fs } fails { FeedFailed } {
     let ask = http.ClientRequest.get(url).with_timeout(FEED_WAIT).with_max_response_bytes(MOST_FEED)
     let reply = http.execute_with_redirects(ask, http.RedirectConfig { max_redirects: 5 }) catch { e => fail FeedFailed { why: "no answer: ${e.describe().replace(url, "(the address)")}" } }
     if !reply.is_ok() { fail FeedFailed { why: "HTTP ${reply.status}" } }
     let text = std.text.from_utf8_lossy(reply.bytes())
     if !ical.is_feed(text) { fail FeedFailed { why: "what came back isn't a calendar" } }
     let zones = ical.Zones.read(text, FEED_HOME) catch { _ => fail FeedFailed { why: "no time zones to read it with" } }
-    ical.events(text, zones, from, until)
+    Feed { name: ical.name_of(text), events: ical.events(text, zones, from, until) }
 }
 
 /// The addresses in a setting: any number, apart by spaces, commas or new lines. One that isn't an https address is left

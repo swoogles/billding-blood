@@ -14,7 +14,7 @@ pub enum HaliMsg {
     Reel,
     AddPhotos,
     /// For admins: which calendars are read, and a card for a plan typed in.
-    AddCalendar, RemoveCalendar(u64), TryCard,
+    AddCalendar, RemoveCalendar(u64), NameCalendar(u64), TryCard,
     /// All of them over the page, from the one at this place.
     Look(u64),
     Edit,
@@ -101,7 +101,11 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
             let first = (f.values.get(0) ?? "").trim()
             if f.id == "calendar" && !first.is_empty() {
                 m.hali.busy = true
-                m.page.ask(kit.Request { op: "fetch", key: "calendar", method: "POST", path: "/api/hali/calendars", body: std.json.encode(CalendarAsked { url: first.clone() }) })
+                m.page.ask(kit.Request { op: "fetch", key: "calendar", method: "POST", path: "/api/hali/calendars", body: std.json.encode(CalendarAsked { url: first.clone(), name: (f.values.get(1) ?? "").clone() }) })
+            }
+            else if f.id == "calendar-name" && !m.hali.about.is_empty() {
+                m.hali.busy = true
+                m.page.ask(kit.Request { op: "fetch", key: "calendar", method: "PUT", path: "/api/hali/calendars/${m.hali.about}", body: std.json.encode(hali.Naming { name: first.clone() }) })
             }
             else if f.id == "calendar-remove" && first == REMOVE_CALENDAR && !m.hali.about.is_empty() {
                 m.hali.busy = true
@@ -132,7 +136,10 @@ priv const REMOVE_CALENDAR: str = "Stop reading it"
 priv const CLAUDE_PATIENCE: u64 = 95
 
 @derive(std.Json)
-priv struct CalendarAsked { url: str }
+priv struct CalendarAsked { url: str, name: str }
+
+/// What to call a calendar here: its name, or where it's from when it has none.
+priv fn calendar_title(c: hali.Calendar) -> str { if c.name.is_empty() { c.host.clone() } else { c.name.clone() } }
 
 @derive(std.Json)
 priv struct Reel { plans: Vec<Shown>, start: u64 = 0 }
@@ -225,11 +232,19 @@ pub fn update_hali(mut m: Model, msg: HaliMsg) {
         },
         .Open(i) => m.open_reel(i),
         .Reel => m.open_reel(0),
-        .AddCalendar => m.page.show_form(kit.a_form("calendar", "Add a calendar", "Paste its secret address in iCal format. It's kept sealed, and only events with #hali in them are ever shown.", "Add", [kit.Field { label: "Secret address", hint: "https://calendar.google.com/calendar/ical/…/basic.ics" }])),
+        .AddCalendar => m.page.show_form(kit.a_form("calendar", "Add a calendar", "Paste its secret address in iCal format. It's kept sealed, and only events with #hali in them are ever shown.", "Add", [
+            kit.Field { label: "Secret address", hint: "https://calendar.google.com/calendar/ical/…/basic.ics" },
+            kit.Field { label: "Name", hint: "Leave empty to use the calendar's own" },
+        ])),
+        .NameCalendar(i) => {
+            let .Some(c) = m.hali.calendars.get_cloned(i) else { return }
+            m.hali.about = c.id.clone()
+            m.page.show_form(kit.a_form("calendar-name", "Name this calendar", "Only you see it. Leave it empty to use the calendar's own name.", "Save", [kit.Field { label: "Name", value: if c.named { c.name.clone() } else { "" }, hint: if c.named || c.name.is_empty() { "Hers, ours, the family's…" } else { c.name.clone() } }]))
+        },
         .RemoveCalendar(i) => {
             let .Some(c) = m.hali.calendars.get_cloned(i) else { return }
             m.hali.about = c.id.clone()
-            m.page.show_sheet("calendar-remove", "Stop reading ${c.host}?", "Its plans leave Hali. You can add it again later.", "", [REMOVE_CALENDAR.clone()])
+            m.page.show_sheet("calendar-remove", "Stop reading ${calendar_title(c)}?", "Its plans leave Hali. You can add it again later.", "", [REMOVE_CALENDAR.clone()])
         },
         .TryCard => m.page.show_form(kit.a_form("try", "Try a card", "Write a plan as you would on the calendar. Claude makes its card, which opens here and isn't kept.", "Make it", [
             kit.Field { label: "What", hint: "Dinner at our favorite place" },
@@ -311,8 +326,10 @@ priv fn calendar_rows(m: Model) -> Vec<kit.Row<Msg>> {
     for i in 0..m.hali.calendars.len() {
         let c = m.hali.calendars[i]
         let status = if c.tagged is .Some(n) { if n == 1 { "1 plan ahead" } else { "$n plans ahead" } } else { "Couldn't be read just now" }
-        let buttons: Vec<kit.Button<Msg>> = if c.fixed { [] } else { [hali_button("remove-calendar-$i", "Remove", .RemoveCalendar(i), .Quiet)] }
-        rows.push(m.page.card_row(c.host, status, if c.fixed { "In the server's settings" } else { "" }, buttons))
+        let buttons: Vec<kit.Button<Msg>> = [hali_button("name-calendar-$i", "Rename", .NameCalendar(i), .Quiet)]
+        if !c.fixed { buttons.push(hali_button("remove-calendar-$i", "Remove", .RemoveCalendar(i), .Quiet)) }
+        let from = txt.dotted([if c.name.is_empty() { "" } else { c.host.clone() }, if c.fixed { "in the server's settings" } else { "" }])
+        rows.push(m.page.card_row(status, calendar_title(c), from, buttons))
     }
     rows.push(.Line { text: "", buttons: [hali_button("add-calendar", "Add a calendar", .AddCalendar, .Primary), hali_button("try", "Try a card", .TryCard, .Plain)] })
     rows.push(.Heading("Finding a calendar's secret address"))

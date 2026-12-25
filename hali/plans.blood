@@ -57,11 +57,19 @@ pub struct Horizon {
 pub struct Calendar {
     pub id: str,
     pub host: str,
+    /// What it's called: the name it was given here, or else its own, or "" when it has neither.
+    pub name: str = "",
+    /// Whether `name` was given here.
+    pub named: bool = false,
     /// From the server's own settings, which only a deploy changes.
     pub fixed: bool = false,
     /// How many plans it has ahead, or None when it couldn't be read just now.
     pub tagged: Option<u64> = .None,
 }
+
+/// A name for a calendar. "" goes back to its own.
+@derive(std.Json)
+pub struct Naming { pub name: str }
 
 /// A plan to try a card on, without a calendar.
 @derive(std.Json)

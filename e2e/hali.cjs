@@ -7,6 +7,7 @@ const { held, run, up, down, check, until, tree, tap, shot, serverErrors } = req
 const day = n => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}` }
 const event = (uid, n, title, about) => `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART;VALUE=DATE:${day(n)}\r\nDTEND;VALUE=DATE:${day(n + 1)}\r\nSUMMARY:${title}\r\nDESCRIPTION:${about}\r\nEND:VEVENT\r\n`
 const calendar = (...events) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${events.join('')}END:VCALENDAR\r\n`
+const named = (name, ...events) => calendar(...events).replace('VERSION:2.0\r\n', `VERSION:2.0\r\nX-WR-CALNAME:${name}\r\n`)
 const films = require('./hali-films.cjs')
 const CARD = { emoji: '⛸️', headline: 'Ice, cocoa and you', line: 'Mittens on: the pond is waiting.', colors: ['#1b2a4a', '#9fd3ff', '#f4fbff'], stage: films.coast }
 
@@ -15,8 +16,8 @@ const has = (p, ...words) => async () => { const t = await tree(p); return words
 run(async person => {
   const asked = []
   const elsewhere = http.createServer((q, r) => {
-    if (q.url === '/mine.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(calendar(event('a', 3, 'Skating', 'Bring cocoa\\n#hali'), event('b', 2, 'Dentist', 'forms'), event('c', 9, 'Concert', '#hali front row'), event('d', -3, 'Picnic', '#hali')))
-    if (q.url === '/hers.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(calendar(event('z', 9, 'Concert', 'tickets in email #HALI')))
+    if (q.url === '/mine.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(named('Mine', event('a', 3, 'Skating', 'Bring cocoa\\n#hali'), event('b', 2, 'Dentist', 'forms'), event('c', 9, 'Concert', '#hali front row'), event('d', -3, 'Picnic', '#hali')))
+    if (q.url === '/hers.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(named('Hers', event('z', 9, 'Concert', 'tickets in email #HALI')))
     if (q.url === '/ours.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(calendar(event('m', 6, 'Movie night', 'popcorn #hali')))
     let body = ''
     q.on('data', d => { body += d }).on('end', () => {
@@ -40,12 +41,16 @@ run(async person => {
   await until("what's coming up", has(p, 'Coming up', '2 fun things ahead', 'In 3 days', 'Skating', 'Concert'))
   check('a calendar is only for admins to change', (await stranger.api('GET', '/api/hali/calendars')).status() === 403)
   await p.locator('#actions button', { hasText: 'Calendars' }).click()
-  await until('the calendars, and how to find an address', has(p, 'Calendars', '127.0.0.1', '2 plans ahead', "In the server's settings", 'Secret address in iCal format'))
+  await until('the calendars by their own names, and how to find an address', has(p, 'Calendars', 'Mine', '127.0.0.1', '2 plans ahead', "in the server's settings", 'Secret address in iCal format'))
   check('without saying any address', !(await tree(p)).includes('mine.ics'))
   await tap(p, 'Add a calendar'); await p.fill('dialog input', 'https://127.0.0.1:1/nothing.ics'); await p.click('dialog [value=ok]')
   await until("one that isn't there isn't kept", has(p, "didn't answer with a calendar"))
   await tap(p, 'Add a calendar'); await p.fill('dialog input', `${at}/hers.ics`); await p.click('dialog [value=ok]')
-  await until('another is added', async () => (await tree(p)).includes('1 plan ahead'))
+  await until('another is added, by its own name', has(p, '1 plan ahead', 'Hers'))
+  await p.evaluate(() => [...document.querySelectorAll('#access *')].filter(e => !e.children.length && ((e.getAttribute('aria-label') ?? '') + e.textContent).includes('Rename'))[1].click())
+  await p.fill('dialog input', 'Her calendar'); await p.click('dialog [value=ok]')
+  await until('and it can be named', has(p, 'Her calendar'))
+  check('the name kept sealed too', [...held.entries()].some(([k, v]) => k.endsWith('hali/calendars.sealed') && !v.bytes.toString('latin1').includes('Her calendar')))
   check('and kept sealed', [...held.entries()].some(([k, v]) => k.endsWith('hali/calendars.sealed') && !v.bytes.toString('latin1').includes('hers.ics')))
   await tap(p, 'Try a card'); await p.fill('dialog input', 'Dinner out'); await p.click('dialog [value=ok]')
   await until('a card to try opens over everything, its own film playing, however long Claude takes', () => p.evaluate(() => document.querySelector('.hali-reel .stage h2')?.textContent === 'Ice, cocoa and you'), 25_000)

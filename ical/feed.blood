@@ -177,6 +177,15 @@ priv fn Zones.read_event(z: Zones, block: str) -> Option<Written> {
     })
 }
 
+/// The calendar's own name, as Google and most others give it, or "" when it has none.
+pub fn name_of(feed: str) -> str {
+    let head = feed[0..(try feed.find("BEGIN:VEVENT")).ok() ?? feed.len()].clone()
+    for raw in head.replace("\r", "").replace("\n ", "").replace("\n\t", "").lines() {
+        if read_line(raw) is .Some(l) && l.name == "X-WR-CALNAME" { return txt.first_chars(plain(l.value), 80) }
+    }
+    ""
+}
+
 /// Whether `text` is a calendar at all.
 pub fn is_feed(text: str) -> bool { text[0..text.floor_char_boundary(std.num.min(text.len(), 200))].contains("BEGIN:VCALENDAR") }
 
