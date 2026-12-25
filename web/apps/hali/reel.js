@@ -3,6 +3,8 @@
 // plan gives way to the next in the arrangement chosen. This only paints what it says, and moves the words. Plans that
 // come or change while it's open take their places without moving the one being looked at.
 const LENGTH = 2.2, HANDOVER = .78
+// Where along its stretch of scrolling a plan is when its dot is tapped: far enough that its words are in.
+const JUMP_TO = 0.5
 const SIDE = 12, HEAD = 24, MARK = 11 // as in hali/frame.blood
 const ARRANGEMENTS = [
   ['Drift', 'Each rises away as the next drifts up'],
@@ -41,7 +43,7 @@ export async function showReel({ plans, start = 0, opening }) {
   box.className = 'hali-reel'
   box.setAttribute('role', 'dialog')
   box.setAttribute('aria-label', 'Everything coming up')
-  box.innerHTML = '<canvas aria-hidden="true"></canvas><div class="stages"></div><div class="scroller" tabindex="-1"><div class="track"></div></div><ol class="dots" aria-hidden="true"></ol>'
+  box.innerHTML = '<canvas aria-hidden="true"></canvas><div class="stages"></div><div class="scroller" tabindex="-1"><div class="track"></div></div><ol class="dots"></ol>'
     + '<div class="controls"><button class="shuffle" type="button">Shuffle</button><button class="away" type="button">Close</button></div>'
     + '<p class="named" aria-live="polite"></p><p class="hint" aria-hidden="true">Scroll</p>'
   const canvas = box.querySelector('canvas'), g = canvas.getContext('2d'), stages = box.querySelector('.stages'), scroller = box.querySelector('.scroller'), track = box.querySelector('.track'), dots = box.querySelector('.dots'), named = box.querySelector('.named')
@@ -89,12 +91,28 @@ export async function showReel({ plans, start = 0, opening }) {
     })
     for (const s of old.values()) s.stage.remove()
     shown.forEach(s => stages.append(s.stage))
-    dots.replaceChildren(...shown.map(s => { const d = document.createElement('li'); if (s.stage.classList.contains('fresh')) d.className = 'fresh'; return d }))
+    dots.replaceChildren(...shown.map((s, j) => {
+      const d = document.createElement('li'), b = document.createElement('button')
+      if (s.stage.classList.contains('fresh')) d.className = 'fresh'
+      b.type = 'button'
+      b.setAttribute('aria-label', s.stage.querySelector('h2')?.textContent || plans[j].title)
+      b.addEventListener('click', () => jump(j))
+      d.append(b)
+      return d
+    }))
     track.style.height = `${((shown.length - 1 + HANDOVER) * LENGTH + 1) * screen}px`
     const now = shown.findIndex(s => s.key === looking)
     if (!first && now >= 0) scroller.scrollTop = (now + through) * per
     if (arrived.length) say('New', arrived.join(', '))
     draw()
+  }
+
+  // A dot goes to its plan, with its words in: gliding to one beside it, and straight to one further off, so the films
+  // in between don't race past.
+  function jump(j) {
+    const per = LENGTH * screen, to = (j + JUMP_TO) * per, far = Math.abs(to - scroller.scrollTop) > 1.5 * per
+    scroller.scrollTo({ top: to, behavior: far || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+    scroller.focus({ preventScroll: true })
   }
 
   // Asks Blood what this moment looks like, and paints it.

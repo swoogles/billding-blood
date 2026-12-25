@@ -23,10 +23,14 @@ html.hali-reeling { overflow:hidden }
 .hali-reel .scroller { position:absolute; inset:0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; scrollbar-width:none; outline:none }
 .hali-reel .scroller::-webkit-scrollbar { display:none }
 .hali-reel .track { width:1px }
-.hali-reel .dots { position:absolute; z-index:5; right:12px; top:50%; transform:translateY(-50%); margin:0; padding:0; list-style:none; display:grid; gap:8px; pointer-events:none }
-.hali-reel .dots li { width:7px; height:7px; border-radius:50%; background:rgb(255 255 255 / .45); transition:transform 200ms, background 200ms }
-.hali-reel .dots li.on { background:#fff; transform:scale(1.5) }
-.hali-reel .dots li.fresh { background:#ffd166 }
+.hali-reel .dots { position:absolute; z-index:5; right:2px; top:50%; transform:translateY(-50%); margin:0; padding:0; list-style:none; display:grid; max-height:90%; overflow:hidden }
+/* Each dot is small, but where it can be tapped is a finger wide. */
+.hali-reel .dots button { display:grid; place-items:center; width:30px; height:22px; padding:0; border:0; background:none; cursor:pointer; -webkit-tap-highlight-color:transparent }
+.hali-reel .dots button::before { content:''; width:7px; height:7px; border-radius:50%; background:rgb(255 255 255 / .45); transition:transform 200ms, background 200ms }
+.hali-reel .dots button:hover::before { background:rgb(255 255 255 / .8) }
+.hali-reel .dots button:focus-visible { outline:2px solid #fff; outline-offset:-4px; border-radius:6px }
+.hali-reel .dots li.on button::before { background:#fff; transform:scale(1.5) }
+.hali-reel .dots li.fresh button::before { background:#ffd166 }
 .hali-reel .controls { position:absolute; z-index:5; top:max(14px, env(safe-area-inset-top)); right:14px; display:flex; gap:8px }
 .hali-reel .controls button { padding:9px 15px; border:0; border-radius:999px; background:rgb(0 0 0 / .4); color:#fff; font:600 15px system-ui; backdrop-filter:blur(6px) }
 .hali-reel .named { position:absolute; z-index:5; left:50%; top:max(64px, calc(env(safe-area-inset-top) + 50px)); transform:translateX(-50%); margin:0; padding:8px 14px; border-radius:14px; background:rgb(0 0 0 / .55); color:#fff; font:15px system-ui; white-space:nowrap; max-width:90vw; overflow:hidden; text-overflow:ellipsis; opacity:0; pointer-events:none; backdrop-filter:blur(6px) }
