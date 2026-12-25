@@ -21,7 +21,7 @@ run(async person => {
 
   const p = await person('trmnl', 'admin@example.com')
   await until('no display yet', has(p, 'The display', 'No display has checked in yet', 'Family glance', 'Any time'))
-  await until('every screen as it draws it', () => p.evaluate(() => { const all = [...document.querySelectorAll('#native img')]; return all.length === 5 && all.every(i => i.naturalWidth === 800 && i.naturalHeight === 480) }))
+  await until('every screen as it draws it', () => p.evaluate(() => { const all = [...document.querySelectorAll('#native img')]; return all.length === 6 && all.every(i => i.naturalWidth === 800 && i.naturalHeight === 480) }))
   await reach(p, 'Show now', true, false)
   await until('each sits above its own button as the page scrolls', () => p.evaluate(() => {
     const button = [...document.querySelectorAll('#access *')].find(e => (e.getAttribute('aria-label') ?? e.textContent) === 'Show now').getBoundingClientRect()
@@ -83,6 +83,10 @@ run(async person => {
   check('stays on it', sql('SELECT showing FROM trmnl.devices') === 'glance')
   await top(p); await tap(p, 'Back to the rotation')
   await until('let go', async () => !lineup().pin && !(await tree(p)).includes('until you change it'))
+  check('Hali can be pinned too', (await p.api('POST', '/api/show', { screen: 'hali', mode: 'pin' })).status() === 200)
+  const hali = await wake(setup.api_key)
+  check("and shows Hali's code", sql('SELECT showing FROM trmnl.devices') === 'hali' && (await picture(hali.image_url)).ok)
+  check('until it is let go', (await p.api('DELETE', '/api/show')).status() === 200 && !lineup().pin)
 
   await p.locator('#actions button', { hasText: 'Send a message' }).click()
   await p.fill('dialog textarea', 'Back at six'); await p.setInputFiles('dialog input[type=file]', path.join(__dirname, '../web/apps/dance/icon-512.png')); await ok(p)

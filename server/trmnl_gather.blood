@@ -141,7 +141,7 @@ pub fn fonts_in(assets: Assets) -> Option<ink.Fonts> {
 pub const USUAL_SIZE: (u64, u64) = (800, 480)
 
 /// `screen` as a picture of `size`, with the settings `l`.
-pub fn picture_of(assets: Assets, fonts: ink.Fonts, screen: str, l: trmnl.Lineup, size: (u64, u64)) -> Vec<u8>
+pub fn picture_of(config: Config, assets: Assets, fonts: ink.Fonts, screen: str, l: trmnl.Lineup, size: (u64, u64)) -> Vec<u8>
     needs { Db, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     let at = mountain_now()
@@ -150,6 +150,7 @@ pub fn picture_of(assets: Assets, fonts: ink.Fonts, screen: str, l: trmnl.Lineup
     if screen == "groceries" { p.groceries(groceries_now(), date) }
     else if screen == "bus" { p.buses(next_buses(l, at), date) }
     else if screen == "fun" { p.fun(some_fun(assets), date) }
+    else if screen == "hali" { p.hali("${site_url(config, "hali")}/") }
     else if screen == "message" {
         let m = l.message ?? trmnl.Message {}
         let kept: Option<Vec<u8>> = try { if m.photo { message_photo()? } else { .None } } catch { _ => left_off<Vec<u8>>("photo") }

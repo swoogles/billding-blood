@@ -1,0 +1,59 @@
+namespace ink
+
+/// Its squares, # for dark, row after row.
+priv fn Qr.drawn(q: Qr) -> str {
+    let out: str = ""
+    for y in 0..q.size { for x in 0..q.size { out.push(if q.at(x, y) { "#" } else { "." }) } }
+    out
+}
+
+priv fn sha(s: str) -> str { std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(s))) }
+
+priv fn repeated(s: str, times: u64) -> str {
+    let out: str = ""
+    for _ in 0..times { out.push(s) }
+    out
+}
+
+// The expected codes are from the qrcode package on npm, at level H.
+
+test "a short word is the smallest code, square for square" {
+    let .Some(q) = Qr.of("Hali") else { assert false; return }
+    let rows: Vec<str> = [
+        "#######.#.....#######", "#.....#.#.#...#.....#", "#.###.#.###.#.#.###.#", "#.###.#...#.#.#.###.#", "#.###.#....#..#.###.#",
+        "#.....#.##.##.#.....#", "#######.#.#.#.#######", "........#####........", "..###.#.#.#..###..###", "###.....#.#....#..#.#",
+        "....#####.....#.####.", "..#....#...##..####..", "..######.#.#....#...#", "........#..##....#...", "#######...####.#..##.",
+        "#.....#....###...##..", "#.###.#.#.#...##...#.", "#.###.#.#...##.#.....", "#.###.#.#.#.###.###..", "#.....#........##.#..",
+        "#######.....#.#.#.##.",
+    ]
+    assert q.version == 1 && q.mask == 2 && q.drawn() == std.text.join(rows, "")
+}
+
+test "Hali's address, in every mask" {
+    let expected = [
+        "c25d4b877ece002e1564199f72b0d639d2221f38cb619eb824a81b6796a8a18d", "e27d6925d467a084708a809b5fb90f037f10c19a9e5f5442a413a81eb8309be5",
+        "f46e0cdde5331884284ac9834f1d0c17c77bd1c8ac551197db92774886928166", "c2fc7548fc1ba86c1d6a43e39bbff2144ddfeec1fd22a72eaf687b7bf3bdaf5c",
+        "199552b373907497be7a86cc4d6edfbef9edac5732e4315552ae03d8fd206473", "97b67621e8267e71478105038d07b0ad2ed1c932b9f7e6247e123148b023e640",
+        "c98712ddbc4f275ae0a554b34fc318920dd059a93babfb6bb44f0b29311f0cbe", "58831b84d0825265975be747f04479c7666c6810db950cff3ead5113a1e26e9a",
+    ]
+    for m in 0..8u64 {
+        let .Some(q) = Qr.masked("https://hali.blood.billdingsoftware.com/", m) else { assert false; return }
+        assert q.version == 5 && sha(q.drawn()) == expected[m]
+    }
+}
+
+test "bigger codes say their version too" {
+    let .Some(seven) = Qr.masked(repeated("abcdefghij", 6), 2) else { assert false; return }
+    assert seven.version == 7 && sha(seven.drawn()) == "3f21b1c3b9dee9f79c281539079793702839a46c83a05d62b0d28b6cf59f551f"
+    // Long enough for two bytes of length.
+    let .Some(ten) = Qr.masked(repeated("abcdefghij", 10), 1) else { assert false; return }
+    assert ten.version == 10 && sha(ten.drawn()) == "a98d6e66c41dd85c364670c25c0057c572a46703555c86ef186c851c1c5efdae"
+}
+
+test "too much for version 10 isn't a code" { assert Qr.of(repeated("abcdefghij", 12)) is .None }
+
+test "the finders are where a phone looks for them" {
+    let .Some(q) = Qr.of("https://hali.blood.billdingsoftware.com/") else { assert false; return }
+    assert q.in_finder(0, 0) && q.in_finder(36, 6) && q.in_finder(6, 36) && !q.in_finder(36, 36) && !q.in_finder(7, 7)
+    assert q.at(0, 0) && !q.at(1, 1) && q.at(3, 3) && q.fixed[8 * 37 + 8]
+}

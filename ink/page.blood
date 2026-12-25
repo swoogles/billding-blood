@@ -84,6 +84,47 @@ pub fn Page.frame(mut p: Page, x: f32, y: f32, w: f32, h: f32, line: f32) {
     p.fill(x + w - line, y, line, h)
 }
 
+/// A box with its corners rounded to `r`. Each dot is drawn if its middle is inside.
+pub fn Page.rounded(mut p: Page, x: f32, y: f32, w: f32, h: f32, r: f32) {
+    let x0 = dot(p.left + x * p.scale, p.across)
+    let x1 = dot(p.left + (x + w) * p.scale, p.across)
+    let y0 = dot(p.top + y * p.scale, p.down)
+    let y1 = dot(p.top + (y + h) * p.scale, p.down)
+    let ink: u8 = if p.black { 1 } else { 0 }
+    let round = std.f32.min(r, std.f32.min(w, h) / 2.0) * p.scale
+    for row in y0..y1 {
+        let my = row.to_f32() + 0.5
+        // How far into a corner, up or down.
+        let dy = std.f32.max(0.0, std.f32.max(y0.to_f32() + round - my, my - (y1.to_f32() - round)))
+        for at in x0..x1 {
+            let mx = at.to_f32() + 0.5
+            let dx = std.f32.max(0.0, std.f32.max(x0.to_f32() + round - mx, mx - (x1.to_f32() - round)))
+            if dx * dx + dy * dy <= round * round { p.dots[row * p.across + at] = ink }
+        }
+    }
+}
+
+/// A round dot `d` across, its middle at (`x`, `y`).
+pub fn Page.disc(mut p: Page, x: f32, y: f32, d: f32) { p.rounded(x - d / 2.0, y - d / 2.0, d, d, d / 2.0) }
+
+/// A heart `w` wide, its middle at (`x`, `y`): (x² + y² − 1)³ ≤ x²y³.
+pub fn Page.heart(mut p: Page, x: f32, y: f32, w: f32) {
+    let half = w / 2.0 * p.scale
+    let cx = p.left + x * p.scale
+    let cy = p.top + y * p.scale
+    let ink: u8 = if p.black { 1 } else { 0 }
+    // The curve is 2.28 wide and 2.2 high, from -1 to 1.2 with its middle a little high.
+    let unit = half / 1.14
+    for row in dot(cy - 1.2 * unit, p.down)..dot(cy + 1.2 * unit, p.down) {
+        let v = (cy - row.to_f32() - 0.5) / unit + 0.1
+        for at in dot(cx - half, p.across)..dot(cx + half, p.across) {
+            let u = (at.to_f32() + 0.5 - cx) / unit
+            let a = u * u + v * v - 1.0
+            if a * a * a <= u * u * v * v * v { p.dots[row * p.across + at] = ink }
+        }
+    }
+}
+
 /// One line of text from `x`, sitting on `base`.
 pub fn Page.write(mut p: Page, f: Fonts, s: str, x: f32, base: f32, look: Look) {
     let pen = p.left + x * p.scale

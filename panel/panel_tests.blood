@@ -88,10 +88,35 @@ test "every screen" {
         p.message("Dinner is at 6. Don't forget your boots! 🥾", .None, date)
         save(p, "message")?
         p = Panel.blank(f, og)
+        p.hali("https://hali.blood.billdingsoftware.com/")
+        save(p, "hali")?
+        p = Panel.blank(f, og)
         p.claim("K7Q2MX", "trmnl.example.com")
         save(p, "claim")?
         let black: u64 = 0
         for d in p.page.dots { black += d.to_u64() }
         assert black > 800 * 56 / 2 && black < 800 * 480 / 3
+    }
+}
+
+test "Hali's code reads back from its picture, but for the heart and rounded corners" {
+    provide { std.sys.SystemFs } {
+        let link = "https://hali.blood.billdingsoftware.com/"
+        let p = Panel.blank(fonts()?, (800, 480))
+        p.hali(link)
+        let .Some(q) = ink.Qr.of(link) else { assert false; return }
+        let at = placed(q)
+        let side = hole(q)
+        let small = q.small_squares()
+        assert side > 0 && side * side * 100 < q.size * q.size * 8
+        for y in 0..q.size {
+            for x in 0..q.size {
+                if in_hole(q, side, x, y) || q.in_finder(x, y) || near(small, x, y) { continue }
+                let dot = p.page.dots[(at.y + (y.to_f32() + 0.5) * at.each).to_u64() * 800 + (at.x + (x.to_f32() + 0.5) * at.each).to_u64()]
+                assert (dot == 1) == q.at(x, y)
+            }
+        }
+        // White all around it.
+        for i in 0..q.size * 10 { assert p.page.dots[(at.y - 1.0).to_u64() * 800 + (at.x - 4.0 * at.each).to_u64() + i] == 0 }
     }
 }

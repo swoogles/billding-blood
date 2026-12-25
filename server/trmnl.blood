@@ -135,7 +135,7 @@ priv fn wake(config: Config, assets: Assets, fonts: ink.Fonts, req: http.Request
         let turn = take_turn(d, pressed)?
         l = turn.lineup ?? l
         showing = turn.screen.clone()
-        picture = picture_of(assets, fonts, showing, l, size)
+        picture = picture_of(config, assets, fonts, showing, l, size)
     } else { picture = claim_picture(config, fonts, d.code, size) }
     let (image_url, filename) = offer(config, picture)?
     saw(d.mac, report, showing)?
@@ -180,7 +180,7 @@ pub fn answer_trmnl(config: Config, assets: Assets, req: http.Request, route: u3
     if route == TRMNL_PREVIEW {
         let .Some(screen) = trmnl.screen(named.replace(".png", "")) else { fail no_such("screen") }
         let .Some(fonts) = fonts_in(assets) else { fail Refusal { status: 500, why: "There are no fonts to draw with." } }
-        return png_reply(picture_of(assets, fonts, screen.id, lineup()?, USUAL_SIZE))
+        return png_reply(picture_of(config, assets, fonts, screen.id, lineup()?, USUAL_SIZE))
     }
     if route == TRMNL_CONFIG {
         let l = sent<trmnl.Lineup>(req)?
