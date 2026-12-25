@@ -115,6 +115,11 @@ test "a mark lands on the beat, and moves along it" {
     assert s.cues[0].at == 0.0
 }
 
+test "only a beat someone measured is counted" {
+    assert !CueSheet {}.measured()
+    assert first_sheet("uprising").measured() && CueSheet { firstBeat: 0.2 }.measured()
+}
+
 test "cues the Scala app would turn down aren't kept" {
     let s = CueSheet { cues: [at("b", 9.0), Cue { id: "a", name: "  ", at: 1.0 }] }
     assert s.tidy() is .None && s.cues[0].name == "Cue"

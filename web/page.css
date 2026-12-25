@@ -172,14 +172,40 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film .speeds { display: flex; gap: 4px }
 #film .speeds button { min-width: 48px; padding: 0 8px }
 #film .within { margin-top: 10px }
-#film .within p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 6px; font-variant-numeric: tabular-nums }
-#film .within p small { margin-left: auto; color: var(--soft) }
+#film .within p { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-variant-numeric: tabular-nums }
+#film .within p strong { flex: none }
+#film .within p.cover { justify-content: flex-end; margin: 6px 0 0; color: var(--soft) }
+#film .hops { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0 }
+#film .hops button { flex: none; width: 40px; min-height: 36px; height: 36px; padding: 0; font-size: 22px; line-height: 1 }
+#film .hops .mark { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 #film .track { position: relative; height: 18px; border-radius: 9px; background: var(--tint); cursor: pointer; touch-action: manipulation }
 #film .track .covered { position: absolute; top: 0; bottom: 0; border-radius: 9px; background: var(--lilac, var(--edge)); outline: 1px solid var(--purple) }
 #film .track i { position: absolute; top: 3px; bottom: 3px; width: 2px; margin-left: -1px; background: var(--ink); opacity: .8 }
 #film .track i.out { opacity: .3 }
 #film .track .now { position: absolute; top: -3px; bottom: -3px; width: 4px; margin-left: -2px; border-radius: 2px; background: var(--purple) }
-#film .marks { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; scrollbar-width: none }
-#film .marks button { flex: none; padding: 0 10px; font-size: 14px }
+/* The video with what goes over it, which is what goes full screen. */
+#film .screen { position: relative; border-radius: 10px; overflow: hidden; background: #000 }
+#film .screen:has(> video[hidden]) { display: none }
+#film .screen.full { border-radius: 0; display: flex; align-items: center }
+#film .screen.full video { width: 100%; height: 100%; max-height: none; border-radius: 0; object-fit: contain }
+#film .screen.faux { position: fixed; inset: 0; z-index: 10; width: 100vw; height: 100dvh }
+#film .over { position: absolute; top: 8px; left: 8px; right: 40%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
+#film .over button { min-height: 36px; height: 36px; padding: 0 10px; color: #fff; background: rgba(0,0,0,.55); border-color: rgba(255,255,255,.55) }
+#film .over .full-screen { width: 36px; padding: 0; font-size: 18px }
+#film .screen:not(.full) .in-full { display: none }
+#film .in-full { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0 }
+#film .in-full .hops { flex: none; max-width: 100% }
+#film .in-full .hops .mark { color: #fff; font-weight: 700; text-shadow: 0 1px 3px #000 }
+#film .counts { --count-one: #ffb703; position: absolute; top: 8px; right: 8px; width: clamp(64px, 15%, 150px); display: flex; flex-direction: column; gap: 4px;
+  padding: 6px; border-radius: 12px; background: rgba(0,0,0,.5); pointer-events: none; transition: opacity .2s }
+#film .counts.wide { width: clamp(150px, 34%, 340px) }
+#film .counts.tall { width: clamp(96px, 22%, 220px) }
+#film .counts.early { opacity: .35 }
+#film .counts svg { display: block; width: 100%; height: auto; overflow: visible }
+#film .counts text { font-family: inherit; fill: #fff }
+#film .counts .num { font-weight: 800; paint-order: stroke; stroke: rgba(0,0,0,.65); stroke-linejoin: round }
+#film .counts .lbl { font-weight: 700 }
+#film .counts-pick { display: flex; flex-wrap: wrap; gap: 4px }
+#film .counts-pick select { min-height: 44px; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--edge); border-radius: 10px; padding: 0 8px }
 #film .beside:empty { display: none }
 #film [aria-pressed=true] { background: var(--tint); border-color: var(--purple); font-weight: 700 }

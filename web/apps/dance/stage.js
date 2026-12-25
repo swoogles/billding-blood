@@ -1233,24 +1233,17 @@ export function stage({ body }, recover) {
 // Where everyone is while a video plays, on the song's clock: song time is the video's plus `offset`. Blood gives each
 // formation's span (dance.StagePlan.spans); between one's `leave` and the next one's `arrive` they walk in a straight
 // line, as dance.StagePlan.spots_at. Tapping a dancer follows them, and is remembered for the piece.
-// The video's spots on its picture, while one is open.
-let filmMarks = null
+// A newer list of videos came, with a different line-up kept for everyone for the one open. The video's own page no
+// longer draws spots on the picture, so there's nothing to change.
+export function filmLineup() {}
 
-// A newer list of videos came, with a different line-up kept for everyone for the one open.
-export function filmLineup({ body }) {
-  const { film, lineup } = JSON.parse(body)
-  if (filmMarks?.film === film) filmMarks.marks.share(lineup)
-}
-
+// The stage in step with the video, in 3D unless this device can't, and a way into the whole editor below it.
 export function filmStage({ body }) {
   const model = JSON.parse(body)
   const panel = document.querySelector('#film[open]'), slot = panel?.querySelector('.beside'), video = panel?.querySelector('video')
   if (!slot || !video) return
-  const { people, forms, spans, labels, offset } = model
+  const { people, forms, spans, offset } = model
   let followed = whoAmI(model.piece)
-  const caption = document.createElement('p')
-  caption.className = 'film-stage-caption'
-  caption.setAttribute('aria-live', 'off')
   // The whole editor, on the formation danced now. The video waits underneath.
   const open = document.createElement('button')
   open.type = 'button'
@@ -1258,15 +1251,10 @@ export function filmStage({ body }) {
   open.onclick = () => { video.pause(); pick('open', { value: model.piece, x: Math.max(0, video.currentTime + offset) }) }
   const row = document.createElement('div')
   row.className = 'film-stage-row'
-  row.append(caption, open)
-  // The stage in 3D beside the video, and everyone's spots drawn on the video itself once its corners are shown.
-  const tools = document.createElement('div')
-  tools.className = 'film-tools'
-  const chip = (text, label) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (label) b.setAttribute('aria-label', label); tools.append(b); return b }
-  const solid = chip('3D', 'Stage in 3D'), onVideo = chip('Spots on video'), lineUp = chip('Line up…', 'Line up the stage'), discard = chip('Clear', 'Clear the line-up')
+  row.append(open)
   const holder = document.createElement('div')
   holder.className = 'film-stage'
-  slot.replaceChildren(row, tools, holder)
+  slot.replaceChildren(holder, row)
   const map = floor(holder, model.stage)
   map.setAttribute('aria-label', 'Where everyone is, in step with the video. Audience below.')
   const dots = people.map(p => {
@@ -1289,7 +1277,7 @@ export function filmStage({ body }) {
     if (!slot.isConnected || !holder.isConnected) return
     frame = requestAnimationFrame(draw)
     const t = video.currentTime + offset
-    const key = `${t.toFixed(3)} ${followed} ${video.clientWidth}x${video.clientHeight} ${marks.state}`
+    const key = `${t.toFixed(3)} ${followed}`
     if (key === last) return
     last = key
     const [i, part] = momentAt(spans, t)
@@ -1297,8 +1285,6 @@ export function filmStage({ body }) {
     songAt = Math.max(0, t)
     const from = forms[i].dancers, to = forms[i + 1]?.dancers
     current = people.map(p => from[p.id] ? between(from[p.id], to?.[p.id], part) : null)
-    paintVideo()
-    caption.textContent = t < 0 ? `Before the song · ${labels[0]}` : part ? `${labels[i]} → ${labels[i + 1]}` : labels[i]
     people.forEach((p, n) => {
       const a = from[p.id]
       if (!a) { dots[n].style.display = 'none'; return }
@@ -1319,53 +1305,24 @@ export function filmStage({ body }) {
     tag.style.display = followed && people.some(p => p.id === followed && from[p.id]) ? '' : 'none'
   }
 
-  // 3D: the same spots, from any seat. A tap follows whoever is nearest.
-  let scene = null
-  // 3D unless this device was switched to the flat stage, so a shared link shows it in 3D.
-  solid.onclick = () => { threeD(!scene); try { localStorage.setItem('dance.film3d', scene ? '1' : '0') } catch {} }
-  function threeD(on) {
-    if (!on && scene) { scene.dispose(); scene = null; map.style.visibility = ''; holder.classList.remove('in-3d') }
-    else if (on && !scene) {
-      scene = stage3d(holder, { stage: model.stage, people,
-        tap: (x, y, reach) => {
-          let best = null, least = Math.max(reach, 1)
-          current.forEach((at, n) => { const far = at && Math.hypot(at[0] - x, at[1] - y); if (at && far <= least) { least = far; best = people[n].id } })
-          followed = best && best !== followed ? best : null
-          iAm(model.piece, followed)
-          last = ''
-        },
-        source: { spots: () => current, picked: id => id === followed, me: () => followed, label: n => people[n].id,
-          playing: () => !video.paused, moment: () => moment, time: () => songAt } })
-      if (!scene) { if (on !== 'quietly') caption.textContent = "3D isn't available on this device"; solid.hidden = on === 'quietly'; return }
-      scene.choose('Balcony')
-      map.style.visibility = 'hidden'
-      holder.classList.add('in-3d')
-    }
-    solid.setAttribute('aria-pressed', String(!!scene))
+  // 3D: the same spots, from any seat. A tap follows whoever is nearest. Where 3D can't be drawn, the flat stage stays.
+  const scene = stage3d(holder, { stage: model.stage, people,
+    tap: (x, y, reach) => {
+      let best = null, least = Math.max(reach, 1)
+      current.forEach((at, n) => { const far = at && Math.hypot(at[0] - x, at[1] - y); if (at && far <= least) { least = far; best = people[n].id } })
+      followed = best && best !== followed ? best : null
+      iAm(model.piece, followed)
+      last = ''
+    },
+    source: { spots: () => current, picked: id => id === followed, me: () => followed, label: n => people[n].id,
+      playing: () => !video.paused, moment: () => moment, time: () => songAt } })
+  if (scene) {
+    scene.choose('Balcony')
+    map.style.visibility = 'hidden'
+    holder.classList.add('in-3d')
   }
-  let flat = false
-  try { flat = localStorage.getItem('dance.film3d') === '0' } catch {}
-  if (!flat) threeD('quietly')
-
-  // On the video: everyone's spots on the picture once its stage corners are tapped (floorSpots), kept per video.
-  for (const old of panel.querySelectorAll('.film-spots, .film-lineup')) old.remove()
-  const marks = floorSpots(panel, video, { stage: model.stage, people, keep: `dance.lineup.${model.film}`, given: model.lineup,
-    made: corners => { if (model.shares) { model.lineup = corners; pick('lineup', { value: model.film.replace(/^video-/, ''), corners }) } },
-    cleared: () => { if (model.shares) { model.lineup = []; pick('lineup', { value: model.film.replace(/^video-/, ''), corners: [] }) } },
-    spots: () => current, followed: () => followed, told: text => { caption.textContent = text }, changed: () => { last = ''; onVideo.setAttribute('aria-pressed', String(marks.on)); discard.hidden = !marks.lined } })
-  discard.hidden = !marks.lined
-  filmMarks = { film: model.film, marks }
-  discard.onclick = () => {
-    if (!confirm(model.shares && model.lineup?.length ? 'Clear the line-up for everyone? The spots go until it is lined up again.' : 'Clear the line-up? The spots go until it is lined up again.')) return
-    marks.clear()
-    caption.textContent = 'Line-up cleared'
-  }
-  const paintVideo = () => marks.paint()
-  onVideo.onclick = () => marks.lined ? marks.show(!marks.on) : lineUp.click()
-  lineUp.onclick = () => { video.pause(); marks.lineUp() }
-  onVideo.setAttribute('aria-pressed', String(marks.on))
   draw()
-  panel.addEventListener('close', () => { cancelAnimationFrame(frame); scene?.dispose(); marks.dispose() }, { once: true })
+  panel.addEventListener('close', () => { cancelAnimationFrame(frame); scene?.dispose() }, { once: true })
 }
 
 // Everyone's spots drawn over a picture of the floor, a video or a live camera, where their feet should be. The stage's

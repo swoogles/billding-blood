@@ -114,10 +114,9 @@
   #formations .preferences button { font-size:14px; padding:0 8px }
   #formations .history button { min-width:38px; font-size:18px }
 }
-#film .film-stage-row { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px }
-#film .film-stage-caption { margin:0; font-weight:600; overflow-wrap:anywhere }
+#film .film-stage-row { display:flex; justify-content:flex-end; margin-top:8px }
 #film .film-stage-row button { flex:none; padding:0 10px }
-#film .film-stage { height:min(34dvh, 60vw) }
+#film .film-stage { height:min(34dvh, 60vw); margin-top:10px }
 #film .film-stage svg { width:100%; height:100%; overflow:visible; text-anchor:middle }
 #film .film-stage g[data-dancer] { cursor:pointer }
 #film .film-stage .picked circle { stroke:var(--ink); stroke-width:.12; r:.55 }

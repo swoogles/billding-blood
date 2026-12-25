@@ -318,7 +318,9 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
 - In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
 - In Move the Butte: making the Google calendars people can follow, which the Scala app does. A video lined up with its song (`song_offset`, found by the
-  Scala app's server) shows where it is in the whole song, its cues, and everyone's spots in step; Open formations goes to the editor at that moment.
+  Scala app's server) shows where it is in the whole song, the part it's in with buttons to the parts either side, and everyone's spots in step on a
+  3D stage; Open formations goes to the editor at that moment. When the song's beat was measured, counts in eights go over the picture
+  (`web/counts.js`), drawn whichever way the device last chose, an eight repeats with one tap, and full screen keeps the counts and those buttons.
   Leaders make a piece's formations from groups of dancers or the upload, move, swap, turn and pinch dancers, add and time formations, name dancers,
   spread a grid, and start over; anyone can play the formations on the song's clock, drag along the song, see paths and close passes, and print them.
   The device saves drafts and Undo history before sending changes. See [CHOREOGRAPHY.md](CHOREOGRAPHY.md) for progress and verification.

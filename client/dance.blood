@@ -439,15 +439,15 @@ fn Model.watching(m: Model) -> Option<dance.Video> {
     .None
 }
 
-/// Where a video is in its piece's song, with the song's cues, when the Scala app's server found the song in it.
+/// Where a video is in its piece's song, with the song's cues and its beat, when the Scala app's server found the song in it.
 priv fn Model.song_of(m: Model, v: dance.Video) -> Option<kit.Within> {
     let .Some(offset) = v.songOffset else { return .None }
+    let .Some(one) = m.dance.view.music_of(v.piece) else { return .Some(kit.Within { name: "Song", offset }) }
     let marks: Vec<kit.Mark> = []
-    let track = if m.dance.view.music_of(v.piece) is .Some(one) {
-        for c in one.sheet.cues { marks.push(kit.Mark { at: c.at, name: c.name.clone() }) }
-        if one.song.is_some() { "music-${v.piece}" } else { "" }
-    } else { "" }
-    .Some(kit.Within { name: "Song", offset, track, marks })
+    for c in one.sheet.cues { marks.push(kit.Mark { at: c.at, name: c.name.clone() }) }
+    let track = if one.song.is_some() { "music-${v.piece}" } else { "" }
+    let beats: Option<kit.Beats> = if one.sheet.measured() { .Some(kit.Beats { perMinute: one.sheet.bpm, first: one.sheet.firstBeat }) } else { .None }
+    .Some(kit.Within { name: "Song", offset, track, marks, beats })
 }
 
 /// Whether they're looking at a video that's still being made.

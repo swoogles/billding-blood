@@ -19,7 +19,8 @@ pub struct Film {
 
 /// The longer thing a film is a part of, such as the song a rehearsal was danced to, so the page can say where in it
 /// the film is. `offset` is its time at the film's start, and below zero when it starts later in the film. `length` is
-/// 0 when unknown: then it's measured from `track`, a file kept on the device, if it's there. `marks` are named moments in it.
+/// 0 when unknown: then it's measured from `track`, a file kept on the device, if it's there. `marks` are named moments in it,
+/// and `beats` its beat when it's known.
 @derive(std.Json)
 pub struct Within {
     pub name: str,
@@ -27,6 +28,14 @@ pub struct Within {
     pub length: f64 = 0.0,
     pub track: str = "",
     pub marks: Vec<Mark> = [],
+    pub beats: Option<Beats> = .None,
+}
+
+/// A steady beat through it, as a song has: `perMinute` of them, one at `first` seconds. The page counts them in eights.
+@derive(std.Json)
+pub struct Beats {
+    pub perMinute: f64,
+    pub first: f64,
 }
 
 @derive(std.Json)

@@ -1,4 +1,5 @@
-// A video lined up with its piece's song: where in the song it is, the cues it reaches, and everyone's spots in step.
+// A video lined up with its piece's song: where in the song it is, the parts it reaches, the counts over it, and
+// everyone's spots in step.
 // The video is a made-up test picture; the formations are the Scala reference's.
 const fs = require('fs'), path = require('path')
 const { held, nap, run, sql, check, until, tree, tap, shot, ready, LONG } = require('./harness.cjs')
@@ -16,7 +17,7 @@ run(async person => {
   // The song is 1 s in at the video's start, so the video is the song from 0:01 to 0:21.
   sql(`INSERT INTO dance.people (email, body) VALUES ('${ANA}', '{"pieces":["uprising"],"chosen":true}');
     ${seed('stage_blocking', blocking)}
-    ${seed('cue_sheets', { ...sheet, cues: [...sheet.cues, { id: 'outro', at: 40, name: 'Outro' }] })}
+    ${seed('cue_sheets', { ...sheet, firstBeat: .5, cues: [...sheet.cues, { id: 'outro', at: 40, name: 'Outro' }] })}
     INSERT INTO dance.videos (id, piece, title, original_key, file_key, size, state, added_by, song_offset)
       VALUES ('${id}', 'uprising', 'Lined up ${n}', 'x', '${key}', 9, 'ready', 'test', 1)`)
   held.set(key, { type: 'video/webm', bytes: fs.readFileSync(path.join(__dirname, 'colour-bars.webm')) })
@@ -29,28 +30,57 @@ run(async person => {
   await until('it plays', () => film(p, 'v.currentTime > .2'), LONG)
   await until('says which part of the song it is', async () => /This video is 0:01–0:21 of the song/.test(await said(p)))
   await until('the stage, in step', async () => await p.locator('#film .film-stage svg').count() === 1)
-  // In 3D to start with, so whoever a link is sent to sees it that way; the flat stage is a tap away, and remembered.
+  // Always in 3D, so whoever a link is sent to sees it that way, and nothing else to set up on this page.
   await p.locator('#film canvas.stage3d').waitFor()
-  check('3D at first', await p.locator('#film').getByRole('button', { name: 'Stage in 3D' }).getAttribute('aria-pressed') === 'true')
-  await shot(p, 'film-3d-first')
-  await p.locator('#film').getByRole('button', { name: 'Stage in 3D' }).click()
-  await until('flat when asked', async () => !(await p.locator('#film canvas.stage3d').count()) && await p.locator('#film [data-dancer="7"]').isVisible())
+  check('no buttons for the stage', !(await p.locator('#film').getByRole('button', { name: 'Stage in 3D' }).count()) && !(await p.locator('#film').getByRole('button', { name: 'Line up the stage' }).count()))
+  await shot(p, 'film-3d')
 
-  // Song 2.5 s: halfway through the walk from Start to its B, between 2 and 3 s.
+  // Song 2.5 s: halfway through the walk from Start to its B, between 2 and 3 s. The beat is every half second from 0.5 s,
+  // so it's the 5th count of the 1st eight.
   await film(p, 'v.pause() ?? (v.currentTime = 1.5)')
-  await until('everyone halfway there', async () => await spot(p, 7) === 'translate(1 0.75)' && /Start → Start B/.test(await said(p)))
-  check('the song time and its cue', /Song 0:02\.5\s+Start/.test(await said(p)), await said(p))
+  await until('everyone halfway there', async () => await spot(p, 7) === 'translate(1 0.75)')
+  check('the song time and its part, said once', /Song 0:02\.5/.test(await said(p)) && await p.locator('#film .within .mark').innerText() === 'Start' && !(await p.locator('#film .marks').count()), await said(p))
+  const counts = p.locator('#film .counts')
+  await film(p, 'v.currentTime = 1.6')
+  await until('the count over the picture', async () => /1st 8/.test(await counts.innerHTML()) && (await counts.locator('text').first().textContent()) === '5')
   await shot(p, 'film-song')
 
-  // Only the cues the video reaches are offered, and each goes to its place in the song.
-  const marks = await p.locator('#film .marks button').allInnerTexts()
-  check('the cues in the video', marks.join() === 'Finish', marks)
-  await p.locator('#film .marks').getByRole('button', { name: 'Finish, song 0:08' }).click()
-  await until('at the cue', () => film(p, 'v.currentTime >= 7 && v.currentTime < 7.6'))
-  await film(p, 'v.pause() ?? (v.currentTime = 8)')
-  await until('on its way to Finish', async () => /Start B → Finish/.test(await said(p)))
+  // Another way of drawing it, with the part of the song, is kept on the device.
+  await p.locator('#film select[aria-label="Counts"]').selectOption('strip')
+  await p.locator('#film select[aria-label="Where in the song"]').selectOption('section')
+  await until('drawn that way', async () => /Start · 1st 8/.test(await counts.innerHTML()))
+  check('and kept', await p.evaluate(() => localStorage.getItem('film.counts')) === '{"style":"strip","place":"section"}')
 
-  // The whole editor opens on the formation danced now, over the paused video, and closes back to it.
+  // Either side of the part's name, buttons hop to the parts the video reaches.
+  const hops = p.locator('#film .within')
+  await hops.getByRole('button', { name: 'The next part of the song' }).click()
+  await until('at the next part', () => film(p, 'v.currentTime >= 7 && v.currentTime < 7.2'))
+  await until('which is Finish', async () => await p.locator('#film .within .mark').innerText() === 'Finish')
+  check('Start is before the video', await hops.getByRole('button', { name: 'The part of the song before' }).isDisabled())
+  await film(p, 'v.currentTime = 11')
+  await until('well into Finish', async () => !(await hops.getByRole('button', { name: 'The part of the song before' }).isDisabled()))
+  await hops.getByRole('button', { name: 'The part of the song before' }).click()
+  await until('back to its start', () => film(p, 'v.currentTime >= 7 && v.currentTime < 7.2'))
+
+  // An eight repeats by itself, and grows by the next.
+  await film(p, 'v.pause() ?? (v.currentTime = 1.5)')
+  await nap(100)
+  await p.locator('#film .part').getByRole('button', { name: 'Repeat this 8' }).click()
+  await until('the eight, from where the video begins', async () => (await p.locator('#film .part output').allInnerTexts()).join() === '0:00,0:03.5')
+  await p.locator('#film').getByRole('button', { name: 'Add the next 8' }).click()
+  await until('and the next', async () => (await p.locator('#film .part output').allInnerTexts()).join() === '0:00,0:07.5')
+  await p.locator('#film .part').getByRole('button', { name: 'Stop repeating' }).click()
+
+  // Full screen takes the counts and the hops with it.
+  await p.locator('#film').getByRole('button', { name: 'Full screen' }).click()
+  await until('full screen', async () => await p.locator('#film .screen.full').count() === 1)
+  check('with the part and its hops over the picture', await p.locator('#film .screen .in-full .mark').isVisible() && await counts.isVisible())
+  await shot(p, 'film-full')
+  await p.locator('#film').getByRole('button', { name: 'Leave full screen' }).click()
+  await until('back', async () => await p.locator('#film .screen.full').count() === 0)
+
+  // The whole editor opens on the formation danced now, below the stage, over the paused video, and closes back to it.
+  await film(p, 'v.pause() ?? (v.currentTime = 8)')
   await p.locator('#film').getByRole('button', { name: 'Open formations', exact: true }).click()
   const editor = p.locator('#formations[open]')
   await editor.waitFor()
@@ -60,82 +90,9 @@ run(async person => {
   await until('back at the video', async () => !(await p.locator('#formations').count()) && await p.locator('#film .film-stage svg').count() === 1)
 
   // Following one dancer is remembered for the piece.
-  await p.locator('#film [data-dancer="7"]').click()
+  await p.locator('#film [data-dancer="7"]').dispatchEvent('click')
   await until('followed', async () => (await p.locator('#film [data-dancer="7"]').getAttribute('class')) === 'picked')
   check('their name shows', /Sky/.test(await p.locator('#film .film-stage').innerHTML()))
-
-  // Lined up with the picture: the stage's corners tapped on one frame, then everyone's spot is drawn where their feet
-  // should be. A camera in the audience sees the back of the stage narrower.
-  await film(p, 'v.pause() ?? (v.currentTime = 1.5)')
-  await p.locator('#film').getByRole('button', { name: 'Line up the stage' }).click()
-  const spots = p.locator('#film .film-spots')
-  await until('the picture to tap on', async () => (await spots.boundingBox())?.width > 100)
-  const pic = await spots.boundingBox()
-  for (const [k, [u, v]] of [[.3, .3], [.7, .3], [.9, .9], [.1, .9]].entries()) {
-    await until(`asks for corner ${k + 1}`, async () => (await p.innerText('#film .film-lineup')).includes(`${k + 1} of 4`))
-    await p.mouse.click(pic.x + pic.width * u, pic.y + pic.height * v)
-  }
-  await until('everyone on the video', async () => await p.locator('#film .film-spots polygon').count() > 3)
-  const skyAt = () => p.evaluate(() => { const t = [...document.querySelectorAll('#film .film-spots text')].find(t => t.textContent === 'Sky'); const r = t?.getBoundingClientRect(); return r && { x: r.x, y: r.y } })
-  const sky = await skyAt()
-  check('the one followed, by name, inside the stage on the picture', sky && sky.x > pic.x + pic.width * .1 && sky.x < pic.x + pic.width * .9 && sky.y > pic.y + pic.height * .2 && sky.y < pic.y + pic.height * .9, JSON.stringify([sky, pic]))
-  await shot(p, 'film-spots')
-  await film(p, 'v.currentTime = 0')
-  await until('and they move with it', async () => { const now = await skyAt(); return now && Math.hypot(now.x - sky.x, now.y - sky.y) > 5 })
-  check("a dancer's own line-up stays on their device", sql(`SELECT count(*) FROM dance.video_lineups WHERE video_id = '${id}'`) === '0')
-  await p.locator('#film').getByRole('button', { name: 'Spots on video' }).click()
-  await until('put away', async () => !(await p.locator('#film .film-spots').isVisible()))
-  // Off stays off after a reload; Clear throws a wrong line-up away for good.
-  await p.reload()
-  await until('the video again', async () => await p.locator('#film .film-stage svg').count() === 1, LONG)
-  await nap(400)
-  check('still off', !(await p.locator('#film .film-spots').isVisible()) && await p.locator('#film').getByRole('button', { name: 'Spots on video' }).getAttribute('aria-pressed') === 'false')
-  p.once('dialog', d => d.accept())
-  await p.locator('#film').getByRole('button', { name: 'Clear the line-up' }).click()
-  await until('cleared', async () => !(await p.locator('#film').getByRole('button', { name: 'Clear the line-up' }).isVisible()))
-  check('and kept nowhere here', await p.evaluate(id => !localStorage.getItem(`dance.lineup.video-${id}`), id))
-  await p.reload()
-  await until('the video once more', async () => await p.locator('#film .film-stage svg').count() === 1, LONG)
-  await nap(400)
-  check('no spots after a reload', !(await p.locator('#film .film-spots').isVisible()) && !(await p.locator('#film').getByRole('button', { name: 'Clear the line-up' }).isVisible()))
-
-  // A leader's is kept for everyone: someone who has never lined it up sees the spots straight away.
-  const lead = await person('dance', 'admin@example.com', `/?show=videos&video=${id}`)
-  await until("the leader's video", async () => await lead.locator('#film .film-stage svg').count() === 1, LONG)
-  await film(lead, 'v.pause() ?? (v.currentTime = 1.5)')
-  await lead.locator('#film').getByRole('button', { name: 'Line up the stage' }).click()
-  const theirs = lead.locator('#film .film-spots')
-  await until('their picture to tap on', async () => (await theirs.boundingBox())?.width > 100)
-  const box = await theirs.boundingBox()
-  for (const [k, [u, v]] of [[.3, .3], [.7, .3], [.9, .9], [.1, .9]].entries()) {
-    await until(`the leader asked for corner ${k + 1}`, async () => (await lead.innerText('#film .film-lineup')).includes(`${k + 1} of 4`))
-    await lead.mouse.click(box.x + box.width * u, box.y + box.height * v)
-  }
-  await until('kept for everyone', () => sql(`SELECT count(*) FROM dance.video_lineups WHERE video_id = '${id}'`) === '1')
-  const corners = JSON.parse(sql(`SELECT corners FROM dance.video_lineups WHERE video_id = '${id}'`))
-  check('as the four corners tapped', corners.length === 8 && Math.abs(corners[0] - .3) < .02 && Math.abs(corners[5] - .9) < .02, corners)
-  const bea = await person('dance', `bea@${n}.example.com`, `/?show=videos&video=${id}`)
-  sql(`INSERT INTO dance.people (email, body) VALUES ('bea@${n}.example.com', '{"pieces":["uprising"],"chosen":true}') ON CONFLICT DO NOTHING`)
-  await bea.reload()
-  await until('and someone new sees the spots without lining it up', async () => await bea.locator('#film .film-spots polygon').count() > 3, LONG)
-  check('nobody asked them for corners', !(await bea.locator('#film .film-lineup').isVisible()))
-
-  // The leader clears it for everyone: the row goes, and the spots with it.
-  lead.once('dialog', d => d.accept())
-  await lead.locator('#film').getByRole('button', { name: 'Clear the line-up' }).click()
-  await until('gone for everyone', () => sql(`SELECT count(*) FROM dance.video_lineups WHERE video_id = '${id}'`) === '0')
-  await bea.reload()
-  await until('the video for them again', async () => await bea.locator('#film .film-stage svg').count() === 1, LONG)
-  await nap(400)
-  await until('and no spots for them either', async () => await bea.locator('#film .film-spots polygon').count() === 0 || !(await bea.locator('#film .film-spots').isVisible()))
-
-  // And the stage beside it in 3D.
-  await p.locator('#film').getByRole('button', { name: 'Stage in 3D' }).click()
-  await p.locator('#film canvas.stage3d').waitFor()
-  await nap(600)
-  await shot(p, 'film-3d')
-  await p.locator('#film').getByRole('button', { name: 'Stage in 3D' }).click()
-  await until('flat again', async () => !(await p.locator('#film canvas.stage3d').count()))
 
   await p.evaluate(() => { navigator.share = async it => { window.shared = it } })
   await film(p, 'v.pause() ?? (v.currentTime = 4)')

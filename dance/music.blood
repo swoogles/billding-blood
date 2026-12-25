@@ -39,6 +39,9 @@ pub struct Music {
 /// Until someone marks a piece: the official cut of Uprising was measured by hand.
 pub fn first_sheet(piece: str) -> CueSheet { if piece == "uprising" { CueSheet { bpm: 128.0, firstBeat: 0.334 } } else { CueSheet {} } }
 
+/// Whether anyone measured its beat. A sheet nobody measured has the made-up one it starts with.
+pub fn CueSheet.measured(s: CueSheet) -> bool { s.bpm != CueSheet {}.bpm || s.firstBeat != CueSheet {}.firstBeat }
+
 /// How long a beat is, in seconds.
 pub fn CueSheet.beat(s: CueSheet) -> f64 { 60.0 / std.num.max(1.0, s.bpm) }
 
