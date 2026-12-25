@@ -97,13 +97,13 @@ priv fn any_saying() -> Option<panel.Fun> needs { Db } fails { DbFailed } {
     .Some(.Saying(s))
 }
 
-/// Something the founding family wrote down, by the child `kid` when that isn't "".
-priv fn a_saying(kid: str) -> Option<sayings.Saying> needs { Db } fails { DbFailed } {
+/// Something the founding family wrote down, by the child `child` when that isn't "".
+priv fn a_saying(child: str) -> Option<sayings.Saying> needs { Db } fails { DbFailed } {
     let found = Db.query("trmnl-saying", """
         SELECT e.id::text, e.text, e.author_name, to_json(e.created_at)#>>'{}', c.id::text, c.name
         FROM sayings.entries e JOIN sayings.families f ON f.id = e.family_id LEFT JOIN sayings.children c ON c.id = e.child_id
         WHERE f.founding AND e.text <> '' AND ($$1 = '' OR c.id::text = $$1) ORDER BY random() LIMIT 1
-        """, [t(kid)])?
+        """, [t(child)])?
     if found.rows.is_empty() { return .None }
     let row = found.rows[0]
     let kid: Option<sayings.Kid> = if row[4] is .Some(_) { .Some(sayings.Kid { id: text_at(row, 4), name: text_at(row, 5) }) } else { .None }
