@@ -247,7 +247,8 @@ priv fn calendar_rows(m: Model) -> Vec<kit.Row<Msg>> {
     }
     rows.push(.Line { text: "", buttons: [hali_button("add-calendar", "Add a calendar", .AddCalendar, .Primary), hali_button("try", "Try a card", .TryCard, .Plain)] })
     rows.push(.Heading("Finding a calendar's secret address"))
-    for r in m.page.note_rows<Msg>("The Calendar app doesn't show it, but a browser does. Open calendar.google.com and ask for the desktop site: in Safari, aA then Request Desktop Website; in Chrome, ⋮ then Desktop site. Then Settings, the calendar on the left, Integrate calendar, and copy the Secret address in iCal format. It's like a password for that calendar: paste it only here. Reset there makes an old one stop working.") { rows.push(r.clone()) }
+    for r in m.page.note_rows<Msg>("The Calendar app doesn't show it, and a link to Google Calendar opens the app, so type the address yourself. On an iPhone: turn on Settings, Safari, Request Desktop Website for all websites, open a private tab, and type calendar.google.com/calendar/r/settings. If the app still opens, offload it for a minute in Settings, General, iPhone Storage: your events stay in your account. On Android: turn off Open supported links under Settings, Apps, Google Calendar, Open by default, then use Chrome's Desktop site.") { rows.push(r.clone()) }
+    for r in m.page.note_rows<Msg>("Then pick the calendar under Settings for my calendars, then Integrate calendar, and copy the Secret address in iCal format. It's like a password for that calendar: paste it only here. Reset there makes an old one stop working.") { rows.push(r.clone()) }
     rows
 }
 
