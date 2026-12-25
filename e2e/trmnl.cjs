@@ -90,6 +90,13 @@ run(async person => {
   check('whose code looks like the display\'s own, and goes on to Hali, for anyone', pair.status >= 301 && pair.status <= 308 && /^http:\/\/hali\./.test(pair.headers.get('location')), pair.headers.get('location'))
   check('until it is let go', (await p.api('DELETE', '/api/show')).status() === 200 && !lineup().pin)
 
+  await reach(p, 'Lunch'); await pick(p, 'A saying')
+  await until('a quarter of the glance can show a saying instead of lunch', () => lineup().corners?.[0] === 'saying')
+  check('and the others stay as they were', JSON.stringify(lineup().corners.slice(1)) === '["dance","buses","groceries"]')
+  check('which the display draws', (await (await p.api('GET', '/api/preview/glance.png')).status()) === 200)
+  check('but nothing it cannot show', (await p.api('PUT', '/api/config', { ...lineup(), corners: ['saying:nope!', 'dance', 'buses', 'groceries'] })).status() === 400)
+  await top(p)
+
   await p.locator('#actions button', { hasText: 'Send a message' }).click()
   await p.fill('dialog textarea', 'Back at six'); await p.setInputFiles('dialog input[type=file]', path.join(__dirname, '../web/apps/dance/icon-512.png')); await ok(p)
   await until('a message with a photo', has(p, '“Back at six” with a photo', 'From Admin', 'Showing Message until you change it'))

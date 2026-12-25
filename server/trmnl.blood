@@ -172,6 +172,7 @@ priv fn state(config: Config) -> trmnl.State needs { Db, Shelf, http.Client, std
     trmnl.State {
         config: lineup()?, devices: displays()?, publicUrl: site_url(config, "trmnl"),
         calendar: if url is .Some(u) { .Some(ical.host_of(u)) } else { .None }, latestFirmware: latest_firmware(config),
+        kids: saying_kids(),
     }
 }
 

@@ -10,7 +10,7 @@ pub struct Screen {
 
 pub fn screens() -> Vec<Screen> {
     [
-        Screen { id: "glance", title: "Family glance", about: "The calendar, lunch, the next bus, dance and groceries" },
+        Screen { id: "glance", title: "Family glance", about: "The calendar, and four things you pick" },
         Screen { id: "groceries", title: "Groceries", about: "What's still to buy, from Lists" },
         Screen { id: "bus", title: "Next bus", about: "The next few buses from your stop, each way" },
         Screen { id: "fun", title: "Fun", about: "A saying, a recipe or a Blood highlight" },
@@ -64,6 +64,38 @@ pub struct Lineup {
     pub pin: Option<Pin> = .None,
     pub message: Option<Message> = .None,
     pub button: str = "rewind",
+    /// What each quarter of the glance shows: top left, bottom left, top right, bottom right ([[corners]]).
+    pub corners: Vec<str> = first_corners(),
+}
+
+/// A child in the family's sayings, whose sayings a quarter of the glance can show.
+@derive(std.Json, Eq)
+pub struct Kid { pub id: str, pub name: str }
+
+pub fn first_corners() -> Vec<str> { ["lunch", "dance", "buses", "groceries"] }
+
+/// Where each quarter is, in the order [[Lineup.corners]] has them.
+pub fn corner_places() -> Vec<str> { ["Top left", "Bottom left", "Top right", "Bottom right"] }
+
+/// What a quarter can show, and what it's called: a saying from one child is `saying:` and their id.
+pub fn corners(kids: Vec<Kid>) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = [("lunch", "Lunch"), ("dance", "Dance"), ("buses", "Next bus"), ("groceries", "Groceries"), ("saying", "A saying")]
+    for k in kids { all.push(("saying:${k.id}", "A saying from ${k.name}")) }
+    all
+}
+
+pub fn corner_title(id: str, kids: Vec<Kid>) -> str {
+    for (c, title) in corners(kids) { if c == id { return title.clone() } }
+    if id.starts_with("saying:") { "A saying" } else { "" }
+}
+
+/// Whether a quarter can show `id`: one of the four, a saying, or a saying from a child named by an id like the
+/// database's.
+priv fn is_corner(id: str) -> bool {
+    if id == "lunch" || id == "dance" || id == "buses" || id == "groceries" || id == "saying" { return true }
+    if !id.starts_with("saying:") || id.len() > 7 + 40 || id.len() == 7 { return false }
+    for i in 7..id.len() { let b = id.byte(i); if !((b >= 48 && b <= 57) || (b >= 97 && b <= 102) || b == 45) { return false } }
+    true
 }
 
 pub fn first_playlist() -> Vec<Slot> { [Slot { screen: "glance" }, Slot { screen: "bus", from: 6, until: 10 }, Slot { screen: "groceries" }, Slot { screen: "fun" }] }
@@ -110,6 +142,9 @@ pub fn Lineup.tidy(mut l: Lineup) -> Option<str> {
         l.busAlsoTo = bus.full_name(also)
     }
     if !is_button(l.button) { return .Some("Pick what the button does.") }
+    // Settings saved before there was a choice have none: they're the four there always were.
+    if l.corners.len() != 4 { l.corners = first_corners() }
+    for c in l.corners { if !is_corner(c) { return .Some("Pick what each quarter of the glance shows.") } }
     .None
 }
 

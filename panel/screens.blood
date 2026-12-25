@@ -22,7 +22,12 @@ pub struct Glance {
     pub dates: Option<dance.Schedule> = .None,
     pub groceries: Option<list.View> = .None,
     pub calendar: Option<Calendar> = .None,
+    /// What each quarter shows: top left, bottom left, top right, bottom right.
+    pub corners: Vec<Corner> = [.Lunch, .Dance, .Buses, .Groceries],
 }
+
+/// What a quarter of the glance shows. A saying is the one picked for it, or none when there's none to pick.
+pub enum Corner { Lunch, Dance, Buses, Groceries, Saying(Option<sayings.Saying>) }
 
 pub enum Fun {
     Saying(sayings.Saying),
@@ -96,10 +101,33 @@ pub fn Panel.glance(mut p: Panel, g: Glance, date: str) {
         p.page.fill(first - EDGE / 2.0 - 1.0, top, 2.0, HIGH - top - 18.0)
         p.calendar(c, EDGE, top, w, bottom)
     }
-    p.lunch(g.lunch, first, top, w, mid - 16.0)
-    p.dance(g.dates, g.now, first, mid, w, bottom)
-    p.next_buses(g.buses, last, top, w, mid - 16.0)
-    p.shopping(g.groceries, last, mid, w, bottom)
+    let places = [(first, top, mid - 16.0), (first, mid, bottom), (last, top, mid - 16.0), (last, mid, bottom)]
+    for i in 0..4u64 {
+        let (x, y, end) = places[i]
+        match g.corners.get_cloned(i) ?? Corner.Lunch {
+            .Lunch => p.lunch(g.lunch, x, y, w, end),
+            .Dance => p.dance(g.dates, g.now, x, y, w, end),
+            .Buses => p.next_buses(g.buses, x, y, w, end),
+            .Groceries => p.shopping(g.groceries, x, y, w, end),
+            .Saying(s) => p.saying_corner(s, x, y, w, end),
+        }
+    }
+}
+
+/// A saying in a quarter: as big as it fits, and who said it.
+priv fn Panel.saying_corner(mut p: Panel, said: Option<sayings.Saying>, x: f32, top: f32, w: f32, bottom: f32) {
+    let .Some(s) = said else {
+        let y = p.heading("Overheard", x, top, w)
+        let _ = p.text("Nothing written down yet.", x, y, w, plain(20.0), bottom)
+        return
+    }
+    let y = p.heading(if s.kid is .Some(k) { "${k.name} said" } else { "Overheard" }, x, top, w)
+    let by = if s.kid is .Some(_) { "" } else { "— ${s.authorName}" }
+    let room = bottom - y - if by.is_empty() { 0.0 } else { 26.0 }
+    let words = p.fonts.writable("“${s.text.trim()}”")
+    let size = p.fonts.fit(words, w, room, 34.0, 16.0, true)
+    let _ = p.text(words, x, y, w, heavy(size), y + room)
+    if !by.is_empty() { p.page.write_to(p.fonts, p.fitted(by, plain(17.0), w), x + w, bottom, plain(17.0)) }
 }
 
 priv fn Panel.calendar(mut p: Panel, c: Calendar, x: f32, top: f32, w: f32, bottom: f32) {

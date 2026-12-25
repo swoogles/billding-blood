@@ -26,6 +26,8 @@ pub struct State {
     pub publicUrl: str = "",
     pub calendar: Option<str> = .None,
     pub latestFirmware: Option<str> = .None,
+    /// The children in the family's sayings, for a quarter of the glance.
+    pub kids: Vec<Kid> = [],
 }
 
 @derive(std.Json)

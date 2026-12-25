@@ -16,6 +16,8 @@ pub enum TrmnlMsg {
     Every, Button, Stops,
     Connect, Disconnect,
     Firmware,
+    /// A quarter of the glance, by place.
+    Corner(u64),
 }
 
 pub struct Trmnl {
@@ -179,6 +181,12 @@ priv fn Model.trmnl_filled(mut m: Model, f: kit.Filled) {
         let _ = m.set_lineup(l)
     }
     else if f.id == "every" { for n in trmnl.sleeps() { if every(n) == first { l.refreshMinutes = n } }; let _ = m.set_lineup(l) }
+    else if f.id == "corner" {
+        let i = m.trmnl.about
+        if i >= l.corners.len() { return }
+        for (id, title) in trmnl.corners(m.trmnl.state.kids) { if title == first { l.corners[i] = id.clone() } }
+        let _ = m.set_lineup(l)
+    }
     else if f.id == "button" { for (id, label) in trmnl.buttons() { if label == first { l.button = id.clone() } }; let _ = m.set_lineup(l) }
     else if f.id == "stops" {
         if f.values.len() < 3 { return }
@@ -247,6 +255,13 @@ pub fn update_trmnl(mut m: Model, msg: TrmnlMsg) {
             "In Google Calendar on a computer: Settings, your calendar, Integrate calendar, then copy “Secret address in iCal format”. It's kept on the server and never shown again.", "Connect",
             [kit.Field { label: "Secret iCal address", hint: "https://" }])),
         .Disconnect => m.page.confirm("disconnect", "Disconnect the calendar?", "The glance goes back to its four squares.", "Disconnect"),
+        .Corner(i) => {
+            if i >= l.corners.len() { return }
+            m.trmnl.about = i
+            let all: Vec<str> = []
+            for (_, title) in trmnl.corners(m.trmnl.state.kids) { all.push(title.clone()) }
+            m.page.show_sheet("corner", "${trmnl.corner_places()[i]} of the glance", "", trmnl.corner_title(l.corners[i], m.trmnl.state.kids), all)
+        },
         .Firmware => { if m.trmnl.state.latestFirmware is .Some(v) { m.page.open("https://github.com/usetrmnl/trmnl-firmware/releases/tag/v$v") } },
     }
     m.lay_out_trmnl()

@@ -75,6 +75,11 @@ priv fn trmnl_rows(m: Model) -> Vec<kit.Row<Msg>> {
     if s.calendar is .Some(host) { rows.push(.Line { text: "Calendar from $host", buttons: [trmnl_button("disconnect", "Disconnect", .Disconnect, .Quiet)] }) }
     else { rows.push(setting_row("Connect a calendar", "The glance then has the week ahead", .Connect)) }
 
+    rows.push(.Heading("Family glance"))
+    add_notes(m, mut rows, "What each quarter shows, beside the calendar.")
+    let places = trmnl.corner_places()
+    for i in 0..std.num.min(l.corners.len(), places.len()) { rows.push(setting_row(trmnl.corner_title(l.corners[i], s.kids), places[i].clone(), .Corner(i))) }
+
     rows.push(.Heading("Screens"))
     add_notes(m, mut rows, "As the display draws them.")
     let high = std.num.min(m.page.column() * 0.6, 300.0)

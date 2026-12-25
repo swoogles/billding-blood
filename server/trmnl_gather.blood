@@ -93,15 +93,44 @@ priv fn week_ahead(at: std.time.DateTime) -> Option<panel.Calendar> needs { Db, 
 
 /// Something the founding family wrote down.
 priv fn any_saying() -> Option<panel.Fun> needs { Db } fails { DbFailed } {
+    let .Some(s) = a_saying("")? else { return .None }
+    .Some(.Saying(s))
+}
+
+/// Something the founding family wrote down, by the child `kid` when that isn't "".
+priv fn a_saying(kid: str) -> Option<sayings.Saying> needs { Db } fails { DbFailed } {
     let found = Db.query("trmnl-saying", """
         SELECT e.id::text, e.text, e.author_name, to_json(e.created_at)#>>'{}', c.id::text, c.name
         FROM sayings.entries e JOIN sayings.families f ON f.id = e.family_id LEFT JOIN sayings.children c ON c.id = e.child_id
-        WHERE f.founding AND e.text <> '' ORDER BY random() LIMIT 1
-        """, [])?
+        WHERE f.founding AND e.text <> '' AND ($$1 = '' OR c.id::text = $$1) ORDER BY random() LIMIT 1
+        """, [t(kid)])?
     if found.rows.is_empty() { return .None }
     let row = found.rows[0]
     let kid: Option<sayings.Kid> = if row[4] is .Some(_) { .Some(sayings.Kid { id: text_at(row, 4), name: text_at(row, 5) }) } else { .None }
-    .Some(.Saying(sayings.Saying { id: text_at(row, 0), text: text_at(row, 1), authorName: text_at(row, 2), createdAt: text_at(row, 3), kid }))
+    .Some(sayings.Saying { id: text_at(row, 0), text: text_at(row, 1), authorName: text_at(row, 2), createdAt: text_at(row, 3), kid })
+}
+
+/// The children in the founding family's sayings.
+pub fn saying_kids() -> Vec<trmnl.Kid> needs { Db, std.sys.Stdio } {
+    let found = try Db.query("trmnl-kids", "SELECT c.id::text, c.name FROM sayings.children c JOIN sayings.families f ON f.id = c.family_id WHERE f.founding ORDER BY c.birth_date NULLS LAST, c.created_at", [])
+    let .Ok(rows) = found else { return left_off<Vec<trmnl.Kid>>("kids") ?? [] }
+    let out: Vec<trmnl.Kid> = []
+    for row in rows.rows { out.push(trmnl.Kid { id: text_at(row, 0), name: text_at(row, 1) }) }
+    out
+}
+
+/// What each quarter of the glance shows, with a saying picked for each that has one.
+priv fn corners_of(l: trmnl.Lineup) -> Vec<panel.Corner> needs { Db, std.sys.Stdio } {
+    let out: Vec<panel.Corner> = []
+    for c in l.corners {
+        out.push(if c == "dance" { .Dance } else if c == "buses" { .Buses } else if c == "groceries" { .Groceries }
+            else if c.starts_with("saying") {
+                let kid = if c.starts_with("saying:") { c[7..c.len()].clone() } else { "" }
+                .Saying(try { a_saying(kid)? } catch { _ => left_off<sayings.Saying>("saying") })
+            }
+            else { .Lunch })
+    }
+    out
 }
 
 priv fn any_recipe() -> Option<panel.Fun> needs { Db, std.sys.Stdio } fails { DbFailed } {
@@ -163,6 +192,7 @@ pub fn picture_of(config: Config, assets: Assets, fonts: ink.Fonts, screen: str,
             lunch: if menu is .Some(all) { next_lunch(all, at) } else { .None }, buses: next_buses(l, at),
             now: dance.Now { day: std.time.days_from_civil(at.date), minute: at.time.hour.to_u64() * 60 + at.time.minute.to_u64() },
             dates: dates_now(), groceries: groceries_now(), calendar: try { week_ahead(at)? } catch { _ => left_off<panel.Calendar>("calendar") },
+            corners: corners_of(l),
         }, date)
     }
     p.png()

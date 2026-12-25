@@ -56,6 +56,10 @@ test "every screen" {
         p = Panel.blank(f, (1872, 1404))
         p.glance(g, date)
         save(p, "glance-large")?
+        g.corners = [.Saying(.Some(sayings.Saying { id: "s", text: "When I grow up I want to be a mom and a dinosaur.", authorName: "Ana", kid: .Some(sayings.Kid { id: "k", name: "Sam" }) })), .Dance, .Buses, .Saying(.None)]
+        p = Panel.blank(f, og)
+        p.glance(g, date)
+        save(p, "glance-saying")?
         p = Panel.blank(f, og)
         p.groceries(.Some(groceries()), date)
         save(p, "groceries")?
