@@ -167,7 +167,7 @@ Do not run Scala Flyway against a fresh Blood database: those two checksums diff
 Move the Butte's Google calendars (Uprising, Roller Disco, both) are kept in step with `dance.schedule` by `server/dance_google.blood`, as the Scala
 `GooglePublisher` does and with the same rows (`dance.google_calendars`: the sealed organizer `refresh` token, and each feed's calendar id), every hour. It is **off unless
 `DANCE_GOOGLE_PUBLISH=on`**, needs the Google client the organizer connected through and the key Scala sealed the token with: production's differ from this app's own, so set
-`DANCE_GOOGLE_CLIENT_ID`/`_SECRET` and `DANCE_GOOGLE_SEALING_KEY` to the Scala app's `AUTH_GOOGLE_CLIENT_ID`/`_SECRET` and `AUTH_SIGNING_KEY` (each falls back to this app's own). It must run only once Scala's loop is stopped
+`DANCE_GOOGLE_CLIENT_ID`/`_SECRET` and `SCALA_SIGNING_KEY` to the Scala app's `AUTH_GOOGLE_CLIENT_ID`/`_SECRET` and `AUTH_SIGNING_KEY` (each falls back to this app's own). It must run only once Scala's loop is stopped
 (`GoogleSubscriptions.scala:36-42`): two publishers could each make an event the other hadn't seen. Connecting the organizer and sharing stay in Scala. `e2e/dance_google.cjs` runs it against a stand-in for Google.
 
 Move the Butte's dates can be [published from a reviewed JSON file](dance/SCHEDULE.md).
@@ -198,7 +198,7 @@ Both are the Scala app's own, on its own `list` tables (no migration), so a key 
 
 - **Siri / Shortcuts.** `POST /shortcut/add` (`server/list_siri.blood`) sits outside the sign-in gate and takes `Authorization: Bearer list_…`: "list_" and 32 random bytes in base64url, of which only the SHA-256 (base64url) is kept in `list.shortcut_keys`, one per person. Anything wrong with the key is a bare 401, the owner must still get into Lists, and each key may add 30 times a minute (`Shelf.allow`, in memory). The text is cut as Scala's `Spoken` does (`list/spoken.blood`). In the app, Lists → "Siri and heads-up" makes a key (shown once), turns it off, and says how to make the Shortcut.
 - **Heads-up.** Starting a trip sends one empty push to everyone else who turned it on (`GET/PUT/DELETE /api/push`, `GET /api/push/key`), once per trip: `list.heads_ups` is claimed with `INSERT … ON CONFLICT DO NOTHING`, from whichever server. The words are fixed (`/api/alerts` says them while a heads-up is under ten minutes old).
-- **The signing key.** Scala's subscriptions are bound to the VAPID key in `list.push_key`, its private half sealed (AES-GCM, label `vapid`) under HMAC-SHA256(`AUTH_SIGNING_KEY`, "billding vault:list"), and each address is sealed the same way under `push:<owner>`. Blood uses that key, not the admins' alert key, and makes one in the same form if none exists. So **both servers need the same `AUTH_SIGNING_KEY`**: with another, Blood can't open the key, logs it and leaves the heads-up off, and never replaces it. Changing that key on Scala makes it start over (everyone turns the heads-up on again).
+- **The signing key.** Scala's subscriptions are bound to the VAPID key in `list.push_key`, its private half sealed (AES-GCM, label `vapid`) under HMAC-SHA256(`AUTH_SIGNING_KEY`, "billding vault:list"), and each address is sealed the same way under `push:<owner>`. Blood uses that key, not the admins' alert key, and makes one in the same form if none exists. So Blood needs the Scala app's `AUTH_SIGNING_KEY`: production's differ, so set it as `SCALA_SIGNING_KEY` (Blood's own is the fallback). With another, Blood can't open the key, logs it and leaves the heads-up off, and never replaces it. Changing that key on Scala makes it start over (everyone turns the heads-up on again).
 - An admin who turned on "Notify me of requests" on a Lists page has a subscription for the other key; the browser keeps one per page, so turning on the heads-up there replaces it (and the other way round).
 
 ## Live updates
@@ -290,6 +290,7 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 - `DATABASE_URL`: required
 - `PORT` (8090), `BASE_DOMAIN` (localhost), `WEB_DIR` (web/dist)
 - `AUTH_SIGNING_KEY`: signs sessions; at least 32 random bytes in base64. Changing it signs everyone out.
+- `SCALA_SIGNING_KEY`: the Scala app's `AUTH_SIGNING_KEY`, for what it sealed that both versions use (Lists' push key and subscriptions, the Dance organizer's Google credential). Defaults to `AUTH_SIGNING_KEY`. `DANCE_GOOGLE_CLIENT_ID` and `_SECRET`: the Google client the Dance organizer connected through (the Scala app's), for `DANCE_GOOGLE_PUBLISH=on`; default the sign-in pair.
 - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `BUCKET_NAME`: the private bucket the Scala
   apps keep files in; all five or none. Without it there are no photos. Locally, files go under `local/` in it.
 - `AUTH_GOOGLE_CLIENT_ID` and `_SECRET`, `AUTH_GITHUB_CLIENT_ID` and `_SECRET`: at least one pair

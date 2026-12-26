@@ -31,7 +31,7 @@ pub fn keep_publishing(config: Config, move stop: Shared<Atomic<bool>>) needs { 
     defer Shared.release_atomic(move stop)
     if !config.google_publish { return }
     if config.google_publisher is .None || config.signing_text.is_empty() {
-        log("warn", "dance-google", "DANCE_GOOGLE_PUBLISH is on but no Google client (DANCE_GOOGLE_CLIENT_ID/SECRET or AUTH_GOOGLE_*) or sealing key (DANCE_GOOGLE_SEALING_KEY or AUTH_SIGNING_KEY) is set, so calendars aren't published", "")
+        log("warn", "dance-google", "DANCE_GOOGLE_PUBLISH is on but no Google client (DANCE_GOOGLE_CLIENT_ID/SECRET or AUTH_GOOGLE_*) or sealing key (SCALA_SIGNING_KEY or AUTH_SIGNING_KEY) is set, so calendars aren't published", "")
         return
     }
     log("info", "dance-google", "the Google calendars are kept here, every hour", "")

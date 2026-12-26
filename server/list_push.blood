@@ -53,8 +53,8 @@ pub fn scalar_of_pkcs8(der: [u8]) -> Option<[u8; 32]> {
     .None
 }
 
-/// The key the Scala app seals Lists' push key and subscriptions with.
-priv fn heads_up_vault(config: Config) -> Vault { derived_vault(config.signing_key, "list") }
+/// The key the Scala app seals Lists' push key and subscriptions with, from its AUTH_SIGNING_KEY (SCALA_SIGNING_KEY here).
+priv fn heads_up_vault(config: Config) -> Vault { derived_vault(config.scala_signing_key, "list") }
 
 /// The key heads-ups are signed with: the Scala app's, in `list.push_key`, or a new one if nobody has made it yet. None, and logged,
 /// when what's there doesn't open: it was sealed under another AUTH_SIGNING_KEY, and is left alone for whoever owns it.

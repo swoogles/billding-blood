@@ -83,7 +83,7 @@ the matching `leaving_Scala.md` items.
    Blood's flag.
    - Dance: production's Blood `AUTH_SIGNING_KEY` and Google client differ from Scala's (checked by hash), and the organizer's
      refresh token is sealed with Scala's key and belongs to Scala's client. So first copy Scala's values into Blood's
-     `DANCE_GOOGLE_SEALING_KEY`, `DANCE_GOOGLE_CLIENT_ID` and `DANCE_GOOGLE_CLIENT_SECRET` without printing them, then stop
+     `SCALA_SIGNING_KEY`, `DANCE_GOOGLE_CLIENT_ID` and `DANCE_GOOGLE_CLIENT_SECRET` without printing them, then stop
      Scala's `GoogleSubscriptions` loop (its routes for connecting stay), then set `DANCE_GOOGLE_PUBLISH=on`.
 6. **Bucket CORS:** Scala's `DanceApp.BrowserOrigins` already lists every Blood origin. Hand it over only when Scala shuts
    down (`tools/BUCKET_CORS.md`).

@@ -30,9 +30,12 @@ pub struct Config {
     /// Keeps Move the Butte's Google calendars as the Scala app's publisher does (dance_google), only once the Scala app's loop is stopped, as two
     /// must never both run: DANCE_GOOGLE_PUBLISH=on. It needs AUTH_GOOGLE_CLIENT_ID and _SECRET too, and the organizer already connected there.
     pub google_publish: bool = false,
-    /// What the Scala app's sealed organizer credential is keyed by: the Scala app's AUTH_SIGNING_KEY as written. This app's own
-    /// differs, so it's DANCE_GOOGLE_SEALING_KEY, or this app's AUTH_SIGNING_KEY where the two are the same.
+    /// The Scala app's AUTH_SIGNING_KEY as written, which what it seals for both versions is keyed by (the Dance organizer's Google
+    /// credential, Lists' push key and subscriptions). Production's differs from this app's own, so it's SCALA_SIGNING_KEY, or this app's
+    /// AUTH_SIGNING_KEY where the two are the same.
     pub signing_text: str = "",
+    /// The same, decoded, as the Scala apps' `Vault.derived` uses it.
+    pub scala_signing_key: Vec<u8> = [],
     /// The Google client the organizer connected through, which the refresh token belongs to: the Scala app's, as
     /// DANCE_GOOGLE_CLIENT_ID and _SECRET, or this app's own sign-in client where the two are the same.
     pub google_publisher: Option<OAuthClient> = .None,
@@ -133,6 +136,10 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
     let base_domain = std.text.ascii_lower_str(setting("BASE_DOMAIN") ?? "localhost")
     let dev_login = parse_dev_login(setting("AUTH_DEV_LOGIN"), base_domain)?
     let google = parse_client("GOOGLE", setting("AUTH_GOOGLE_CLIENT_ID"), setting("AUTH_GOOGLE_CLIENT_SECRET"))?
+    let scala_text = setting("SCALA_SIGNING_KEY") ?? setting("AUTH_SIGNING_KEY") ?? ""
+    let scala_key = if setting("SCALA_SIGNING_KEY") is .Some(raw) {
+        std.enc.base64_decode_vec(raw, .Standard) catch { _ => fail BadConfig { why: "SCALA_SIGNING_KEY is not base64 (length ${raw.len()})" } }
+    } else { parse_signing_key(setting("AUTH_SIGNING_KEY"), dev_login)? }
     let publisher = publisher_client(setting("DANCE_GOOGLE_CLIENT_ID"), setting("DANCE_GOOGLE_CLIENT_SECRET"), google)?
     let github = parse_client("GITHUB", setting("AUTH_GITHUB_CLIENT_ID"), setting("AUTH_GITHUB_CLIENT_SECRET"))?
     let smtp = parse_smtp(setting("AUTH_SMTP_USER"), setting("AUTH_SMTP_PASSWORD"), setting("AUTH_SMTP_HOST") ?? "smtp.gmail.com", setting("AUTH_SMTP_PORT") ?? "465",
@@ -159,7 +166,8 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         hali_calendars: feed_addresses(setting("HALI_CALENDARS") ?? "", is_local(base_domain)),
         ffmpeg: setting("FFMPEG") ?? "",
         google_publish: (setting("DANCE_GOOGLE_PUBLISH") ?? "") == "on",
-        signing_text: setting("DANCE_GOOGLE_SEALING_KEY") ?? setting("AUTH_SIGNING_KEY") ?? "",
+        signing_text: scala_text,
+        scala_signing_key: scala_key,
         google_publisher: publisher,
         google_calendar_url: google_address(setting("GOOGLE_CALENDAR_URL"), "https://www.googleapis.com/calendar/v3", base_domain),
         google_token_url: google_address(setting("GOOGLE_TOKEN_URL"), "https://oauth2.googleapis.com/token", base_domain),
