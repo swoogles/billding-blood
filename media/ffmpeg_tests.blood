@@ -1,0 +1,45 @@
+namespace media
+
+test "seconds to the thousandth" {
+    assert thousandths(12.0514) == "12.051"
+    assert thousandths(-0.4) == "-0.400"
+    assert thousandths(3.07) == "3.070"
+}
+
+test "a song found late in the recording waits for it" {
+    let args = mix_args("in.mov", 29.766667, .Some("song"), .Some(-2.5), "out.mp4")
+    assert args.contains("[1:a]adelay=2500:all=1,apad=whole_dur=29.767,atrim=duration=29.767[song]")
+    // Padding without end, cut by -shortest, ran out of memory.
+    assert !args.contains("-shortest") && args.contains("-t")
+}
+
+test "a song found early is trimmed to the recording's start" {
+    assert mix_args("in.mov", 30.0, .Some("song"), .Some(12.0514), "out.mp4").contains("[1:a]atrim=start=12.051,asetpts=PTS-STARTPTS,apad=whole_dur=30.000,atrim=duration=30.000[song]")
+}
+
+test "without the song, the recording keeps its own sound" {
+    let args = mix_args("in.mov", 30.0, .Some("song"), .None, "out.mp4")
+    assert !args.contains("song") && args.contains("0:a:0?")
+    assert args[args.len() - 1] == "out.mp4"
+}
+
+test "decoding and encoding on one thread each" {
+    let threads: u64 = 0
+    for a in mix_args("in.mov", 30.0, .Some("song"), .Some(1.0), "out.mp4") { if a == "-threads" { threads += 1 } }
+    // The recording, the song, the encoder.
+    assert threads == 3
+}
+
+test "ffprobe's length" {
+    assert seconds_of([50, 57, 46, 55, 53, 10]) == .Some(29.75)
+    assert seconds_of([78, 47, 65, 10]) is .None
+}
+
+test "a run says what it wrote, or why it didn't" {
+    // `sh` stands in for ffmpeg here.
+    provide { std.sys.SystemProcess } {
+        assert run("printf", ["hi"], 0) is .Done(out) && out == [104, 105]
+        assert run("sh", ["-c", "echo nope >&2; exit 3"], 0) is .Failed(why) && why == "nope"
+        assert run("sh", ["-c", "kill -9 $$$$"], 0) is .Killed
+    }
+}

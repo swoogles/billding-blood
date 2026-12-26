@@ -1,5 +1,5 @@
 /// Move the Butte's videos, in the Scala app's `dance.videos` and its part of the bucket. A recording goes there straight
-/// from the page. The Scala app's server looks for new ones every minute, and makes from each the one dancers watch.
+/// from the page, and dance_making makes from each the one dancers watch.
 namespace billding
 
 /// In the leaders' order. Only a piece's leaders hear about one that couldn't be made, and how the making went.

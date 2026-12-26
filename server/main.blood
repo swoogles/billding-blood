@@ -13,7 +13,7 @@ priv const WORKERS: u64 = 6
 
 priv fn run() needs {
     std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock,
-    std.sys.Random, std.sys.TlsRoots, std.sys.Signals, std.tasks.Tasks
+    std.sys.Random, std.sys.TlsRoots, std.sys.Signals, std.sys.Process, std.tasks.Tasks
 } fails { NotStarted } {
     let config = Config.from_env() catch { BadConfig { why } => fail stopped("config", why) }
     let database = pg.Config.from_url(config.database_url) catch { e => fail stopped("database-url", "$e") }
@@ -45,7 +45,7 @@ priv fn run() needs {
         look_at_tables()
         let (server, handle) = http.BoundServer.from_listener(move listener, http.BoundAddr.Tcp { addr, port: config.port }, http.ServerConfig { tick_ms: .Some(1000) })
         defer http.ServerHandle.release(move handle)
-        let ended = serve(move server, signals, pool)
+        let ended = serve(config, move server, signals, pool)
         if ended is .Some(why) { fail stopped("serve", why) }
     }
     log("info", "shutdown", "stopped", "")
@@ -67,15 +67,22 @@ priv fn look_at_tables() needs { Db, std.sys.Stdio } {
 }
 
 /// Until a signal says to stop. Then the requests under way are answered, the workers end, and the last email goes. Says why, if it ended for another reason.
-priv fn serve(move server: http.BoundServer, signals: std.sys.SignalWatcher, pool: http.WorkerPool) -> Option<str>
-    needs { http.Exchange, http.Ticker, http.SseHub, http.PipeLane, http.WorkerHandler, Live, Mail, Post, std.sys.Stdio, std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals }
+priv fn serve(config: Config, move server: http.BoundServer, signals: std.sys.SignalWatcher, pool: http.WorkerPool) -> Option<str>
+    needs { http.Exchange, http.Ticker, http.SseHub, http.PipeLane, http.WorkerHandler, http.Client, Db, Live, Mail, Post, std.sys.Stdio, std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Process, std.sys.Fs, std.sys.Random }
 {
     scope {
         let posting = fork { keep_posting() }
+        // Not cancelled, which would cancel the posting too: told to stop, it stops once the video it's making is made.
+        let stop = Shared.new_atomic(false)
+        let making = fork { keep_making(config, stop.share()) }
         let ended = serve_pages(move server, signals, pool)
+        Shared.with(stop) { a => a.store(true, .Release) }
         // Nobody's left to add to it, so this ends once what's there is sent.
         Post.close()
         std.tasks.Task.join_ok(move posting)
+        // Fly stops waiting after kill_timeout; a video half made is made again next time.
+        std.tasks.Task.join_ok(move making)
+        Shared.release_atomic(move stop)
         ended
     }
 }

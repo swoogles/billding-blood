@@ -1,0 +1,68 @@
+namespace media
+
+
+/// The same numbers every time, from 0 to 1.
+@overflow(wrap)
+priv fn next(mut seed: u64) -> f64 {
+    seed = seed * 6364136223846793005 + 1442695040888963407
+    (seed >> 11).to_f64() / 9007199254740992.0
+}
+
+/// `seconds` of drum hits at irregular times, each a short burst of a pitch of its own, over a low hum.
+priv fn drums(seconds: u64, seed: u64) -> Vec<f32> {
+    let s = seed
+    let out: Vec<f32> = []
+    for i in 0..seconds * RATE { out.push((0.05 * (2.0 * std.f64.PI * 110.0 * i.to_f64() / RATE.to_f64()).sin()).to_f32()) }
+    let at = 0.0
+    while at < seconds.to_f64() - 0.3 {
+        let pitch = 150.0 + 1500.0 * next(mut s)
+        let start = (at * RATE.to_f64()).to_u64()
+        for j in 0..2000 {
+            let fade = (-(j.to_f64()) / 400.0).exp()
+            out[start + j] = out[start + j] + (0.6 * fade * (2.0 * std.f64.PI * pitch * j.to_f64() / RATE.to_f64()).sin()).to_f32()
+        }
+        at += 0.15 + 0.45 * next(mut s)
+    }
+    out
+}
+
+/// What a phone hears: `pause` seconds of other sounds, then the song from `from`, quieter, under noise.
+priv fn recording(song: Vec<f32>, pause: u64, from: u64, seconds: u64) -> Vec<f32> {
+    let chatter = drums(pause, 99)
+    let s: u64 = 7
+    let out: Vec<f32> = []
+    for i in 0..seconds * RATE {
+        let music = if i < pause * RATE { chatter[i] } else { 0.5 * song[(from - pause) * RATE + i] }
+        out.push(music + (0.1 * (next(mut s) - 0.5)).to_f32())
+    }
+    out
+}
+
+test "the song is found where the recording joins it, between frames" {
+    let song = drums(16, 1)
+    let heard = recording(song, 2, 5, 9)
+    let .Some(m) = find(heard, song, RATE) else { assert false; return }
+    // At the recording's start the song is at 5 - 2 seconds.
+    assert (m.offset - 3.0).abs() < 0.02
+    assert m.confidence >= SUPPORTED
+}
+
+test "a recording of other music has no song in it" {
+    assert find(drums(9, 42), drums(16, 1), RATE) is .None
+}
+
+test "too short to tell" {
+    assert find(drums(2, 3), drums(16, 1), RATE) is .None
+}
+
+test "a transform of an impulse is flat" {
+    let re: Vec<f64> = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let im: Vec<f64> = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    fft(mut re, mut im)
+    for k in 0..8 { assert (re[k] - 1.0).abs() < 1e-12 && im[k].abs() < 1e-12 }
+}
+
+test "ffmpeg's floats are read as it writes them" {
+    // 1.0 and -0.5, little-endian.
+    assert floats([0, 0, 128, 63, 0, 0, 0, 191]) == [1.0, -0.5]
+}
