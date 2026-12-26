@@ -17,6 +17,8 @@ pub enum FeastMsg {
     Ingredient(u64),
     Usual(u64),
     Details,
+    /// What a step uses, by its place among the steps.
+    Uses(u64),
     AsText,
     Delete,
     Share,
@@ -85,6 +87,8 @@ pub struct Feasts {
     pub typed: Vec<str> = [],
     /// The ingredient whose form is open, by id.
     pub ingredient: str = "",
+    /// The id of the step whose ingredients are being chosen.
+    pub step: str = "",
     /// Whether photos or a page are being read, and the recipe that was in them until it's saved.
     pub reading: bool = false,
     pub draft: Option<feasts.Draft> = .None,
@@ -356,6 +360,14 @@ priv fn Model.show_details_form(mut m: Model, about: str) {
     })
 }
 
+/// What one step uses, as ticks beside the recipe's ingredients.
+priv fn Model.show_uses_form(mut m: Model, r: feasts.Recipe, step: feasts.Step) {
+    m.page.show_form(kit.Form {
+        id: "uses", title: "What this step uses", ok: "Save", about: step.text.clone(),
+        fields: [kit.Field { label: "Ingredients", kind: "some", value: feasts.uses_typed(r, step), choices: feasts.uses_choices(r) }],
+    })
+}
+
 /// One ingredient's form, with `typed` in it.
 priv fn Model.show_ingredient_form(mut m: Model, typed: Vec<str>, about: str) {
     m.page.show_form(kit.Form {
@@ -426,6 +438,12 @@ priv fn Model.recipe_filled(mut m: Model, f: kit.Filled) {
     }
     if f.id == "tweak" { m.tweak_filled(f); return }
     if f.id == "ingredient" { m.ingredient_filled(f); return }
+    if f.id == "uses" {
+        let .Some(r) = m.recipe() else { return }
+        if !r.steps.any(|s: feasts.Step| -> bool { s.id == m.feasts.step }) { return }
+        m.save_recipe(r.with_uses(m.feasts.step, (f.values.get(0) ?? "").clone()))
+        return
+    }
     if f.id == "details" && f.values.len() == 6 {
         let .Some(r) = m.recipe() else { return }
         let v = f.values
@@ -556,6 +574,11 @@ pub fn update_feasts(mut m: Model, msg: FeastMsg) {
             m.feasts.editing = r.id.clone()
             m.feasts.typed = typed_of(r)
             m.show_details_form("")
+        },
+        .Uses(n) => {
+            if n >= r.steps.len() { return }
+            m.feasts.step = r.steps[n].id.clone()
+            m.show_uses_form(r, r.steps[n].clone())
         },
         .AsText => {
             m.feasts.editing = r.id.clone()

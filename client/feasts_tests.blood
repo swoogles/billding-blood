@@ -235,3 +235,26 @@ test "what to buy this trip can be saved to the recipe too" {
     assert reads(m, "The recipe says 3 leeks") && still.ingredients[0].amount == .Some(3.0)
     assert offers(m, "Change what it usually needs")
 }
+
+test "what a step uses is chosen from the recipe's own page and saved to that step alone" {
+    let m = opened_at("feasts", "{\"screen\":\"edit\",\"recipe\":\"soup\",\"tag\":\"\"}")
+    recalled(mut m, "recipes", SOUP)
+    looked_up(mut m, 200, SOUP)
+    assert reads(m, "What each step uses") && reads(m, "Nothing picked") && reads(m, "leeks")
+    update_feasts(mut m, .Uses(0))
+    assert was_asked(m, "What this step uses") && was_asked(m, "1. 2 leeks") && m.feasts.step == "s1"
+    m.page.outbox.clear()
+    let _ = happened(mut m, 11, "{\"id\":\"uses\",\"extra\":false,\"values\":[\"1. 2 leeks, 2. salt\"]}")
+    let .Some(r) = m.recipe() else { assert false; return }
+    assert r.steps[0].uses == ["i1", "i2"] && r.steps[1].uses.is_empty() && r.ingredients.len() == 2 && was_asked(m, "/api/recipes/soup") && m.page.is_ahead()
+    update_feasts(mut m, .Uses(1))
+    let _ = happened(mut m, 11, "{\"id\":\"uses\",\"extra\":false,\"values\":[\"2. salt\"]}")
+    let .Some(then) = m.recipe() else { assert false; return }
+    assert then.steps[0].uses == ["i1", "i2"] && then.steps[1].uses == ["i2"]
+    // A step that isn't on this recipe is ignored.
+    m.feasts.step = "nope"
+    let _ = happened(mut m, 11, "{\"id\":\"uses\",\"extra\":false,\"values\":[\"\"]}")
+    let .Some(kept) = m.recipe() else { assert false; return }
+    assert kept.steps[1].uses == ["i2"]
+    update_feasts(mut m, .Uses(9))
+}

@@ -142,12 +142,27 @@ fn parts_of<T: std.Json>(recipe: str, json: str) -> Vec<T> needs { std.sys.Stdio
     }
 }
 
-/// Saves a recipe whose id a page made, so sending it twice makes one.
+/// A recipe's ingredients or steps as saved: what a page sent, without the nulls it writes for what's missing (the Scala app leaves
+/// those out), and with whatever else the same element already had in the table under `known`'s names' complement kept as it was. So a field
+/// this app doesn't know about isn't lost by saving, and elements are matched by id, never by place.
+priv fn kept_parts(column: str, param: str, known: str) -> str {
+    """
+    (SELECT coalesce(jsonb_agg(CASE WHEN jsonb_typeof(o.e) = 'object' THEN (o.e - ARRAY[${known}]) || jsonb_strip_nulls(n.e) ELSE jsonb_strip_nulls(n.e) END ORDER BY n.ord), '[]'::jsonb)
+     FROM jsonb_array_elements(${param}::text::jsonb) WITH ORDINALITY n(e, ord)
+     LEFT JOIN LATERAL (SELECT x.e FROM jsonb_array_elements(coalesce((SELECT r.${column} FROM feasts.recipes r WHERE r.id = $$1), '[]'::jsonb)) x(e)
+                        WHERE jsonb_typeof(x.e) = 'object' AND x.e->>'id' = n.e->>'id' LIMIT 1) o ON true)
+    """
+}
+
+/// Saves a recipe whose id a page made, so sending it twice makes one. The ingredients and steps keep any fields the table has for them that
+/// this app doesn't read (see `kept_parts`).
 priv fn save_recipe(id: str, r: feasts.Recipe, by: str) needs { Db } fails { DbFailed } {
     let servings: Option<str> = if r.servings is .Some(n) && n > 0 && n < 1000 { .Some("$n") } else { .None }
+    let ingredients = kept_parts("ingredients", "$$4", "'id', 'name', 'amount', 'unit', 'prep', 'onList'")
+    let steps = kept_parts("steps", "$$5", "'id', 'text', 'uses'")
     let _ = Db.query("feasts-save", """
         INSERT INTO feasts.recipes (id, title, servings, ingredients, steps, notes, source_url, tags, created_by, updated_by)
-        VALUES ($$1, $$2, $$3::text::int, $$4::text::jsonb, $$5::text::jsonb, $$6, $$7, $$8::text::text[], $$9, $$9)
+        VALUES ($$1, $$2, $$3::text::int, ${ingredients}, ${steps}, $$6, $$7, $$8::text::text[], $$9, $$9)
         ON CONFLICT (id) DO UPDATE SET title = excluded.title, servings = excluded.servings, ingredients = excluded.ingredients, steps = excluded.steps,
           notes = excluded.notes, source_url = excluded.source_url, tags = excluded.tags, updated_by = excluded.updated_by, updated_at = now()
         """, [

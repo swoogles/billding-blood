@@ -49,3 +49,43 @@ pub fn bought_as(i: cookbook.Ingredient, need: list.Need) -> cookbook.Ingredient
     let same = need.item_key() == need_of(i).item_key()
     cookbook.Ingredient { name: if same { i.name.clone() } else { need.name.clone() }, amount: need.amount, unit: need.unit.clone(), onList: true, ..i.clone() }
 }
+
+/// How a step's form names an ingredient: its place in the recipe, then its line. The number is what's read back, so a comma in
+/// the line ("onions, red") can't be mistaken for the one between two picks.
+pub fn uses_label(n: u64, i: cookbook.Ingredient) -> str { "${n + 1}. ${i.text().replace(", ", " ")}" }
+
+pub fn uses_choices(r: Recipe) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in 0..r.ingredients.len() { out.push(uses_label(n, r.ingredients[n])) }
+    out
+}
+
+/// What a step's form starts with: the choices for the ingredients it uses now.
+pub fn uses_typed(r: Recipe, step: Step) -> str {
+    let on: Vec<str> = []
+    for n in 0..r.ingredients.len() { if step.uses.contains(r.ingredients[n].id) { on.push(uses_label(n, r.ingredients[n])) } }
+    std.text.join(on, ", ")
+}
+
+/// The recipe with what step `step_id` uses read from `picked` (what its form sent back). Ingredients it already used stay in their
+/// order, new ones follow, and ids that match no ingredient are left alone, since this form can't show them.
+pub fn Recipe.with_uses(r: Recipe, step_id: str, picked: str) -> Recipe {
+    let chosen: Vec<str> = []
+    for p in picked.split(", ") {
+        let digits = p.find(".") catch { NotFound { .. } => continue }
+        let n = std.num.parse_u64(p[0..digits]) catch { std.Malformed { .. } => continue, std.Overflow { .. } => continue }
+        if n >= 1 && n <= r.ingredients.len() && !chosen.contains(r.ingredients[n - 1].id) { chosen.push(r.ingredients[n - 1].id.clone()) }
+    }
+    let steps: Vec<Step> = []
+    for s in r.steps {
+        if s.id != step_id { steps.push(s.clone()); continue }
+        let uses: Vec<str> = []
+        for u in s.uses {
+            let known = r.ingredients.any(|i: cookbook.Ingredient| -> bool { i.id == u })
+            if !known || chosen.contains(u) { if !uses.contains(u) { uses.push(u.clone()) } }
+        }
+        for c in chosen { if !uses.contains(c) { uses.push(c.clone()) } }
+        steps.push(Step { uses, ..s.clone() })
+    }
+    Recipe { steps, ..r.clone() }
+}

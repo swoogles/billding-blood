@@ -284,6 +284,54 @@ run(async person => {
   await down(); await up()
   check('nonsense is turned down', (await p.api('PUT', '/api/recipes/x', { id: 'x', title: ' ' })).status() === 400)
 
+  // What each step uses: saved as the Scala app stores it, and everything Blood doesn't edit is left as it was. The fixture is what Scala's
+  // encoders write (zio-json on its Ingredient and Step), plus a field of each that neither app reads, which saving must not lose.
+  const keep = `keep${n}`
+  const ingredients = '[{"id":"s","name":"salt","onList":false,"shelf":"A3"},{"id":"l","name":"leeks","amount":2.0,"prep":"sliced thin","onList":true},{"id":"b","name":"broth","amount":1.5,"unit":"cup","onList":true}]'
+  const steps = '[{"id":"1","text":"Soften the leeks.","uses":["l","s"],"photo":"p1"},{"id":"2","text":"Add the broth and simmer.","uses":[]},{"id":"3","text":"Serve \\"hot\\"\\nwith bread.","uses":["b"]}]'
+  sql(`INSERT INTO feasts.recipes (id, title, servings, ingredients, steps, notes, source_url, tags, created_by, updated_by, created_at) VALUES ('${keep}', 'Keep ${n}', 3,
+    '${ingredients}', '${steps.replace(/'/g, "''")}', 'Never lose this.', 'https://example.com/keep', '{dinner,old}', 'ana@example.com', 'bo@example.com', '2001-02-03T04:05:06Z')`)
+  const row = () => sql(`SELECT jsonb_build_object('t', title, 's', servings, 'i', ingredients, 'st', steps, 'n', notes, 'u', source_url, 'g', tags, 'c', created_by, 'at', created_at)::text FROM feasts.recipes WHERE id = '${keep}'`)
+  const parts = () => sql(`SELECT coalesce(string_agg(i.name || ' ' || coalesce(p.amount::text, '-') || ' ' || coalesce(p.unit, '-') || ' ' || p.recipe_id, ', ' ORDER BY i.name), '') FROM list.parts p JOIN list.items i ON i.id = p.item_id WHERE p.recipe_id = '${keep}' AND i.deleted_at IS NULL`)
+  // What's bought comes first when a recipe is saved (Blood's `groceries_first`, as Scala shows it), so ingredients are compared by id.
+  const byId = list => JSON.stringify([...list].sort((a, b) => a.id < b.id ? -1 : 1))
+  const original = JSON.parse(row())
+  await p.goto(`${p.site}/?recipe=${keep}`)
+  await until('the recipe with steps', has(p, `Keep ${n}`, '2. Add the broth and simmer.'))
+  check('it goes on Groceries', (await p.api('POST', `/api/recipes/${keep}/groceries`, { ingredients: ['l', 'b'] })).status() === 200 && parts().includes('broth'), parts())
+  check('the saved recipe starts as written', JSON.stringify(original.st.map(x => x.id)) === '["1","2","3"]' && original.st[0].photo === 'p1' && original.i[0].shelf === 'A3')
+  await tap(p, 'Edit')
+  await until('a step to choose for', has(p, 'What each step uses', 'Choose for step 2', 'Nothing picked'))
+  // Opening and saving the form untouched changes nothing at all.
+  const stepForm = async (k, ...ticks) => {
+    await tap(p, `Choose for step ${k}`)
+    await until('its ingredients to tick', async () => (await p.locator('dialog fieldset.some label').count()) === 3)
+    for (const t of ticks) await p.locator('dialog fieldset.some label', { hasText: t }).locator('input').click()
+    await p.click('dialog [value=ok]')
+  }
+  const wasParts = parts()
+  await stepForm(1)
+  await nap(1500)
+  const same = JSON.parse(row())
+  check('saved unchanged, every field is as it was, unknown ones too', byId(same.i) === byId(original.i) && JSON.stringify(same.st) === JSON.stringify(original.st) &&
+    same.t === original.t && same.s === original.s && same.n === original.n && same.u === original.u && JSON.stringify(same.g) === JSON.stringify(original.g) && same.c === original.c && same.at === original.at, row())
+  await stepForm(2, 'broth')
+  await until('step 2 uses the broth, as Scala stores it', () => JSON.parse(row()).st[1].uses.join() === 'b')
+  await until('and the page says so', has(p, 'broth'))
+  const after = JSON.parse(row())
+  check('the other steps and ingredients are exactly as they were', JSON.stringify(after.st[0]) === JSON.stringify(original.st[0]) && JSON.stringify(after.st[2]) === JSON.stringify(original.st[2]) &&
+    byId(after.i) === byId(original.i) && after.st[1].id === '2' && after.st[1].text === original.st[1].text, row())
+  await stepForm(1, 'salt')
+  await until('and taking one away keeps the rest in order', () => JSON.parse(row()).st[0].uses.join() === 'l' && JSON.parse(row()).st[0].photo === 'p1')
+  // Taking an ingredient out of the recipe takes it out of the steps, never the steps.
+  await p.evaluate(() => [...document.querySelectorAll('#access *')].filter(e => !e.children.length && (e.getAttribute('aria-label') ?? '') + e.textContent === 'Edit')[0].click())
+  await p.locator('dialog [value=extra]').click()
+  await until('the ingredient is gone', () => JSON.parse(row()).i.length === 2)
+  const gone = JSON.parse(row())
+  check('no step refers to it, and every step is still there', gone.st.length === 3 && !JSON.stringify(gone.st).includes('"l"') && gone.st[0].uses.length === 0 && gone.st[0].photo === 'p1' &&
+    gone.st[1].uses.join() === 'b' && gone.st[2].text === original.st[2].text && gone.i.find(x => x.id === 's').shelf === 'A3' && gone.n === original.n && gone.at === original.at, row())
+  check('Groceries never changed through any of it', parts() === wasParts, parts())
+
   const recipePath = `/api/recipes/${id}`
   const exists = () => sql(`SELECT count(*) FROM feasts.recipes WHERE id = '${id}'`) === '1'
   const anonymous = await person('feasts.family')

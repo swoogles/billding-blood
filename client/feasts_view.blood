@@ -112,6 +112,15 @@ priv fn edit_rows(m: Model, r: feasts.Recipe) -> Vec<kit.Row<Msg>> {
         let i = r.ingredients[n]
         rows.push(m.page.option_row(i.text(), if i.onList { "" } else { feasts.AT_HOME }, i.onList, .Feasts(.Usual(n)), .Some(feast_button("ingredient", "Edit", .Ingredient(n), .Quiet))))
     }
+    if !r.steps.is_empty() && !r.ingredients.is_empty() {
+        rows.push(.Heading("What each step uses"))
+        for n in 0..r.steps.len() {
+            let step = r.steps[n]
+            let used = [i.name.clone() for i in r.ingredients if step.uses.contains(i.id)]
+            rows.push(m.page.noted_row("${n + 1}. ${step.text}", if used.is_empty() { "Nothing picked" } else { std.text.join(used, ", ") }))
+            rows.push(feast_press("uses-$n", "Choose for step ${n + 1}", .Uses(n), .Quiet))
+        }
+    }
     rows.push(.Heading("Everything else"))
     rows.push(m.page.noted_row(txt.counted(r.steps.len(), "step"), txt.dotted([serves(r), std.text.join(r.tags, ", ")])))
     rows.push(feast_press("details", "Edit the title, steps and notes", .Details, .Plain))

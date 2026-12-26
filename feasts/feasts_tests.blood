@@ -78,3 +78,71 @@ test "what's bought this time can become what the recipe says" {
     assert more.name == "onions, red" && more.amount == .Some(3.0) && more.onList && more.id == "o"
     assert bought_as(i, list.Need { name: "shallots", amount: .Some(1.0), unit: .Some("lb") }).text() == "1 lb shallots"
 }
+
+/// What the Scala app writes for a recipe's ingredients and steps (zio-json 1.1.0 on Scala's `Ingredient` and `Step` case classes,
+/// with a quote and a newline in one step), so these tests read and write what is really in the table.
+const SCALA_INGREDIENTS: str = r#"[{"id":"s","name":"salt","onList":false},{"id":"l","name":"leeks","amount":2.0,"prep":"sliced thin","onList":true},{"id":"b","name":"broth","amount":1.5,"unit":"cup","onList":true}]"#
+const SCALA_STEPS: str = r#"[{"id":"1","text":"Soften the leeks.","uses":["l","s"]},{"id":"2","text":"Add the broth and simmer.","uses":[]},{"id":"3","text":"Serve \"hot\"\nwith bread.","uses":["b"]}]"#
+
+/// Blood writes a null for what's missing and Scala leaves it out. The server saves without the nulls (`jsonb_strip_nulls`, in `kept_parts`).
+priv fn without_nulls(json: str) -> str { json.replace("\"amount\":null,", "").replace("\"unit\":null,", "").replace("\"prep\":null,", "") }
+
+priv fn scala_recipe() -> Recipe {
+    let ingredients = std.json.decode<Vec<cookbook.Ingredient>>(SCALA_INGREDIENTS) catch { std.json.Bad { .. } => [] }
+    let steps = std.json.decode<Vec<Step>>(SCALA_STEPS) catch { std.json.Bad { .. } => [] }
+    Recipe { id: "r", title: "Soup", ingredients, steps }
+}
+
+test "what Scala writes for ingredients and steps is written back exactly" {
+    let r = scala_recipe()
+    assert r.ingredients.len() == 3 && r.steps.len() == 3 && r.steps[0].uses == ["l", "s"] && r.steps[1].uses.is_empty()
+    assert without_nulls(std.json.encode(r.ingredients)) == SCALA_INGREDIENTS
+    assert std.json.encode(r.steps) == SCALA_STEPS
+    // Through the whole recipe, as a page sends it back.
+    let again = std.json.decode<Recipe>(std.json.encode(r)) catch { std.json.Bad { .. } => Recipe { id: "", title: "" } }
+    assert without_nulls(std.json.encode(again.ingredients)) == SCALA_INGREDIENTS && std.json.encode(again.steps) == SCALA_STEPS
+}
+
+test "choosing what a step uses changes only that step's uses" {
+    let r = scala_recipe()
+    let on = uses_typed(r, r.steps[0])
+    assert on == "1. salt, 2. 2 leeks sliced thin"
+    // Saved unchanged, nothing differs.
+    let same = r.with_uses("1", on)
+    assert std.json.encode(same.steps) == SCALA_STEPS && without_nulls(std.json.encode(same.ingredients)) == SCALA_INGREDIENTS
+    // Added: the step is changed and nothing else is. Taken away: the others stay in order.
+    let more = r.with_uses("2", uses_label(2, r.ingredients[2]))
+    assert more.steps[1].uses == ["b"] && more.steps[0].uses == ["l", "s"] && more.steps[2].uses == ["b"]
+    assert without_nulls(std.json.encode(more.ingredients)) == SCALA_INGREDIENTS && more.steps[1].text == r.steps[1].text && more.steps[1].id == "2"
+    let fewer = r.with_uses("1", uses_label(1, r.ingredients[1]))
+    assert fewer.steps[0].uses == ["l"]
+    let none = r.with_uses("1", "")
+    assert none.steps[0].uses.is_empty() && none.steps.len() == 3
+    // A step that isn't there changes nothing, and choices that aren't ingredients pick nothing.
+    assert std.json.encode(r.with_uses("9", "1. salt").steps) == SCALA_STEPS
+    assert r.with_uses("1", "9. nothing, x").steps[0].uses.is_empty() && r.with_uses("1", "9. nothing, x").steps[1].uses.is_empty()
+}
+
+test "an id no ingredient has stays where it is when the step is changed" {
+    let r = scala_recipe()
+    r.steps[1].uses = ["gone", "b"]
+    let after = r.with_uses("2", "")
+    assert after.steps[1].uses == ["gone"]
+}
+
+test "a comma in an ingredient can't be taken for the one between choices" {
+    let r = Recipe { id: "r", title: "Stew", ingredients: [cookbook.Ingredient { id: "o", name: "onions, red" }, thing("p", "pepper")], steps: [Step { id: "s", text: "Go" }] }
+    let both = r.with_uses("s", std.text.join(uses_choices(r), ", "))
+    assert both.steps[0].uses == ["o", "p"]
+    assert !uses_choices(r)[0].contains(", ") && uses_typed(both, both.steps[0]) == std.text.join(uses_choices(r), ", ")
+}
+
+test "taking out an ingredient takes its id out of every step, and leaves the steps and the rest as Scala wrote them" {
+    let r = scala_recipe()
+    let less = r.without_ingredient("l")
+    assert less.steps.len() == 3 && less.steps[0].uses == ["s"] && less.steps[1].text == r.steps[1].text && less.steps[2].uses == ["b"]
+    assert less.ingredients.len() == 2 && less.ingredients[0].id == "s" && less.ingredients[1].id == "b"
+    assert std.json.encode(less.steps[2]) == std.json.encode(r.steps[2])
+    let all_gone = r.without_ingredient("s").without_ingredient("l").without_ingredient("b")
+    assert all_gone.steps.len() == 3 && all_gone.steps[0].uses.is_empty() && all_gone.steps[2].uses.is_empty()
+}
