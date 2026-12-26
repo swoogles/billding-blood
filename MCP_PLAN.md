@@ -283,8 +283,8 @@ Tools that write recipes (feasts, list) or Dance data aren't ported in this roun
 | Dance | its tools only read, but the brief holds Dance back. Port them with the other reads once the owner confirms |
 
 ## 4. Not yet built in the foundation
-- **Public MCP (cbbus, traffic):** `/mcp` with no token, no resource metadata, never a write (`PA/McpDirectory.scala:220`). Add a public mode to `resource_mcp` that skips `checked_caller` for apps whose `AppInfo` is public, and keep them out of `mcp_sites()` so no token is issued for them.
-- **Views:** implement `mcp.Resources` for `ui://<app>/<view>` (MIME `text/html;profile=mcp-app`, Scala's CSP meta) and tool `_meta.ui`. App-only helpers. Each app's `agentview.js` must be built from Blood or copied as a static asset.
+- **Public MCP (cbbus, traffic): built** (`is_public_app`, `public_caller`, `server/mcp_reads.blood`). `/mcp` with no token, no resource metadata, never a write (`PA/McpDirectory.scala:220`). Add a public mode to `resource_mcp` that skips `checked_caller` for apps whose `AppInfo` is public, and keep them out of `mcp_sites()` so no token is issued for them.
+- **Views: built for `ui://cbbus/next-bus`** (`AgentViews` in `server/mcp_reads.blood`, a self-contained page, not a port of the Scala.js `agentview.js`); the rest is for OpenSpaces' view. Implement `mcp.Resources` for `ui://<app>/<view>` (MIME `text/html;profile=mcp-app`, Scala's CSP meta) and tool `_meta.ui`. App-only helpers. Each app's `agentview.js` must be built from Blood or copied as a static asset.
 - **`get_my_location`:** Scala keeps the fix in memory (`PA/LocationSharing.scala:17-19`). It needs location consent (a new box on the bare domain's consent page) and the sharing page.
 - **OpenSpaces:** its server is richer: typed (non-string) arguments, `structuredContent`, events. It can be a second `mcp.Tools` layer on `openspaces.<domain>/mcp`.
   - Events need `mcp.Events` and, for `events/stream`, an SSE answer. Our transport is JSON only, so offer poll and webhook first.
@@ -306,13 +306,13 @@ Status per app:
 - [x] **Foundation:** OAuth server, connections, `/mcp` on workers, bare domain with `list_apps`/`read_app`, tests.
 - [x] **sayings:** `my_families`, `list_sayings`, `add_saying`.
 - [ ] **help:** `my_check_ins`, `my_documents`, `document_excerpts`, `my_cards`, `check_in_options`, `record_check_in` (write, `help_record_check_in`). Contents are encrypted with `HELP_DATA_KEY`: reuse the Blood Help store's decryption. Match Scala's "create on first read" or document the difference.
-- [ ] **lines:** `list_plays`, `my_scripts`, `get_script`.
-- [ ] **distributeddiscussion:** `my_discussions`, `get_discussion`.
-- [ ] **school:** `get_lunch_menu`.
-- [ ] **santa:** `my_exchanges`.
-- [ ] **trmnl:** `get_settings`.
-- [ ] **cbbus** (public mode, §4): `northbound_timetable`, `southbound_timetable`, `next_bus`, then the `ui://cbbus/next-bus` view.
-- [ ] **traffic** (public mode): `compare_ring_traffic`.
+- [x] **lines:** `list_plays`, `my_scripts`, `get_script` (`server/mcp_lines.blood`).
+- [x] **distributeddiscussion:** `my_discussions`, `get_discussion` (`server/mcp_discuss.blood`; its MCP is at `discuss.<domain>`; the Scala app's JSON, and a read never makes the caller a participant).
+- [x] **school:** `get_lunch_menu` (`server/mcp_school.blood`).
+- [x] **santa:** `my_exchanges` (`server/mcp_santa.blood`, the Scala app's `ExchangeView` JSON).
+- [x] **trmnl:** `get_settings` (`server/mcp_trmnl.blood`).
+- [x] **cbbus** (public mode, §4): `northbound_timetable`, `southbound_timetable`, `next_bus`, then the `ui://cbbus/next-bus` view (`server/mcp_bus.blood`; public mode and views are in `server/mcp_reads.blood`).
+- [x] **traffic** (public mode): `compare_ring_traffic` (`server/mcp_traffic.blood`).
 - [ ] **bare domain:** `get_my_location`, with location consent.
 - [ ] **openspaces:** reads, writes, the schedule view, events (§4).
 - [ ] *Deferred (§3):* **list** (`lists`, `get_items`, `add_items`), **feasts** (`list_recipes`, `get_recipe`, `prepare_import`, `prepare_groceries`), **dance** (8 reads).
