@@ -144,13 +144,14 @@ pub fn google_cookie(config: Config, verifier: str) -> str {
 
 /// Off to Google, from a page of this site only: a POST from anywhere else is refused, as the Scala app's check of `Origin`.
 priv fn google_start(config: Config, req: http.Request, admin: bool) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
-    if (req.header("Origin") ?? "") != site_url(config, "dance") { return http.Response.status(403) }
+    let apex = apex_here(config, req, "dance")
+    if (req.header("Origin") ?? "") != site_url_for(config, "dance", apex) { return http.Response.status(403) }
     let action = req.param(0) ?? ""
     let .Some(scope) = google_scope(action, admin, google_rows()?) else { return http.Response.status(403) }
     let .Some(client) = config.google_publisher else { return http.Response.status(404) }
     let bytes = std.sys.Random.bytes(32) catch { e => { log("error", "dance-google", "no random bytes", "$e"); fail DbFailed {} } }
     let verifier = std.enc.base64_str(bytes, .UrlNoPad)
-    see(google_consent(client.id, google_callback(config), action, verifier, scope)).with_added_header("Set-Cookie", google_cookie(config, verifier))
+    see(google_consent(client.id, google_callback(config, apex), action, verifier, scope)).with_added_header("Set-Cookie", google_cookie(config, verifier))
 }
 
 /// Back from Google: on only for the browser that started this step, and only if they may still take it.
@@ -164,7 +165,7 @@ priv fn google_back(config: Config, req: http.Request, admin: bool) -> http.Resp
     let .Some(scope) = google_scope(action, admin, saved) else { return http.Response.status(403) }
     let code = asked(query, "code")
     if code.is_empty() { return google_page("Google Calendar canceled", "<p>No changes made.</p>") }
-    let grant = google_exchange(config, code, verifier, scope)?
+    let grant = google_exchange(config, code, verifier, scope, apex_here(config, req, "dance"))?
     if scope == PUBLISHER_SCOPE { google_connect(config, grant)?; return see("/api/calendar/google/setup") }
     if scope == SHARING_SCOPE { google_publish(config, grant.access)?; return see("/api/calendar/google/setup") }
     google_subscribe(config, grant.access, saved.lookup(action) ?? "")?

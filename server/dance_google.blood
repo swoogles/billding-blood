@@ -158,12 +158,12 @@ priv fn google_access(config: Config, refresh: str) -> str needs { http.Client }
 }
 
 /// What a consent's code is worth, for the scope it was asked for: the Scala app's `exchange`, with the PKCE verifier.
-pub fn google_exchange(config: Config, code: str, verifier: str, scope: str) -> GoogleGrant needs { http.Client } fails { GoogleFailed } {
-    google_token(config, scope, "grant_type=authorization_code&redirect_uri=${txt.url_part(google_callback(config))}&code=${txt.url_part(code)}&code_verifier=${txt.url_part(verifier)}")?
+pub fn google_exchange(config: Config, code: str, verifier: str, scope: str, apex: bool) -> GoogleGrant needs { http.Client } fails { GoogleFailed } {
+    google_token(config, scope, "grant_type=authorization_code&redirect_uri=${txt.url_part(google_callback(config, apex))}&code=${txt.url_part(code)}&code_verifier=${txt.url_part(verifier)}")?
 }
 
 /// Where Google sends someone back to: Blood's own Dance host. It has to be one of the client's redirect URIs.
-pub fn google_callback(config: Config) -> str { "${site_url(config, "dance")}/api/calendar/google/callback" }
+pub fn google_callback(config: Config, apex: bool) -> str { "${site_url_for(config, "dance", apex)}/api/calendar/google/callback" }
 
 /// The Scala app's `token`: refused unless Google granted `scope` and gave an access token.
 priv fn google_token(config: Config, scope: str, fields: str) -> GoogleGrant needs { http.Client } fails { GoogleFailed } {

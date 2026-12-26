@@ -57,8 +57,8 @@ test "the verifier's cookie stays on this host, for ten minutes, and is cleared 
     assert google_cookie(live, "") == "__Host-dance-calendar=; Path=/; Max-Age=0; SameSite=Lax; Secure; HttpOnly"
     // A laptop has no https, so no __Host- either, as on the Scala server.
     assert google_cookie(google_config("localhost"), "abc") == "dance-calendar=abc; Path=/; Max-Age=600; SameSite=Lax; HttpOnly"
-    assert google_callback(live) == "https://dance.billdingsoftware.example/api/calendar/google/callback"
-    assert google_callback(google_config("localhost")) == "http://dance.localhost:8090/api/calendar/google/callback"
+    assert google_callback(live, false) == "https://dance.billdingsoftware.example/api/calendar/google/callback"
+    assert google_callback(google_config("localhost"), false) == "http://dance.localhost:8090/api/calendar/google/callback"
 }
 
 test "Google is asked for the scope the step takes, with the state and the challenge" {

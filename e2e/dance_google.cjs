@@ -232,10 +232,10 @@ run(async person => {
 
   // Connecting the organizer, sharing and following, from nothing, with the hourly round off.
   await down()
-  await up({ ...env, DANCE_GOOGLE_PUBLISH: '' })
+  await up({ ...env, DANCE_GOOGLE_PUBLISH: '', APEX_DOMAIN: 'apex.localhost', APEX_APPS: 'dance' })
   sql("DELETE FROM dance.google_calendars")
-  const DANCE = `http://dance.localhost:${PORT}`
-  const admin = await person('dance', 'admin@example.com'), ben = await person('dance', 'ben@example.com'), visitor = await person('dance')
+  const DANCE = `http://dance.apex.localhost:${PORT}`
+  const admin = await person('dance.apex', 'admin@example.com'), ben = await person('dance.apex', 'ben@example.com'), visitor = await person('dance.apex')
   const ask = (p, method, path, headers = {}) => p.context().request.fetch(DANCE + path, { method, headers, maxRedirects: 0 })
   const start = (p, action, origin = DANCE) => ask(p, 'POST', `/api/calendar/google/${action}`, origin ? { Origin: origin } : {})
   const back = (p, state, code) => ask(p, 'GET', `/api/calendar/google/callback?state=${encodeURIComponent(state)}${code ? `&code=${code}` : ''}`)
@@ -250,6 +250,11 @@ run(async person => {
   const page = async p => { const r = await ask(p, 'GET', '/api/calendar/google/setup'); return { status: r.status(), text: await r.text() } }
   const listed = async () => (await (await ask(visitor, 'GET', '/api/calendar/google')).json()).sort()
   const spent = tokens()
+  check('the other Dance origin cannot start a connection here', (await start(admin, 'connect', `http://dance.localhost:${PORT}`)).status() === 403)
+  const original = await person('dance', 'admin@example.com')
+  const danceBase = `http://dance.localhost:${PORT}`
+  const originalStart = await original.context().request.post(`${danceBase}/api/calendar/google/connect`, { headers: { Origin: danceBase }, maxRedirects: 0 })
+  check('the original Dance host retains its own callback', new URL(originalStart.headers().location).searchParams.get('redirect_uri') === `${danceBase}/api/calendar/google/callback`)
 
   check('only an admin sees the setup', (await page(ben)).status === 403 && (await page(visitor)).status === 403)
   const fresh = await page(admin)
