@@ -52,7 +52,7 @@ pub fn names_of(ids: Vec<str>) -> str {
     std.text.join(names, " + ")
 }
 
-/// A Google calendar that the Scala server keeps the same as a feed, and that anyone may read.
+/// A Google calendar kept the same as a feed, and that anyone may read.
 @derive(std.Json)
 pub struct GoogleCopy {
     pub feed: str,

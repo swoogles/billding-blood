@@ -391,6 +391,10 @@ pub fn Page.send_straight(mut p: Page, key: str, path: str, file: str, about: st
 /// Has the device's own calendar follow the feed at `path` on this site.
 pub fn Page.follow(mut p: Page, path: str) { p.ask(Request { op: "follow", path: path.clone() }) }
 
+/// Goes to `path` on this site as a plain form's button would, by POST, so the server's answer, such as a redirect to another site to say yes to
+/// something there, is where the page goes next.
+pub fn Page.submit(mut p: Page, path: str) { p.ask(Request { op: "submit", path: path.clone() }) }
+
 /// Has the phone call `number`, which is digits, perhaps after a +.
 pub fn Page.call(mut p: Page, number: str) { p.ask(Request { op: "call", path: number.clone() }) }
 

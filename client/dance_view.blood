@@ -50,7 +50,10 @@ priv fn dance_home(mut m: Model) -> Vec<kit.Row<Msg>> {
         rows.push(m.page.check_row(p.own[i].text, dance.piece_name(p.own[i].piece ?? ""), p.own[i].done, .Dance(.OwnTick(i)), .Some(dance_button("reword", "Edit", .OwnReword(i), .Quiet))))
     }
     if m.dance.shown.is_empty() && p.own.is_empty() { rows.push(.Note("Nothing to do yet.")) }
-    if m.dance.view.admin { rows.push(kit.pick("Who leads each piece", .Dance(.Leaders))) }
+    if m.dance.view.admin {
+        rows.push(kit.pick("Who leads each piece", .Dance(.Leaders)))
+        rows.push(kit.pick("Google calendars", .Dance(.GoogleSetup)))
+    }
     if m.page.stage == .SignedOut {
         rows.push(.Gap)
         m.say_note(mut rows, "Sign in for the rehearsal music, the videos and your leaders' to-dos, and to keep your pieces and to-dos on all your devices.")

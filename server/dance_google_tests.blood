@@ -1,0 +1,96 @@
+namespace billding
+
+/// Made by the Scala app's own code (dance/fixtures/google_fixtures.sc): the organizer's refresh token sealed as `GooglePublisher.encrypt` does, under a
+/// key worked out from this AUTH_SIGNING_KEY as written.
+priv const SCALA_SIGNING: str = "c2NhbGEgc2lnbmluZyBrZXkgZm9yIHRlc3RzIG9ubHkhIQ=="
+priv const SCALA_REFRESH: str = "1//0refresh-token_for-tests.only"
+priv const SCALA_SEALED: str = "kVjCN/zLYkacdqGSwW2Oq/M/H+LC85zIZmDGo25tuhu418kz7Tn2ChreHslwo72U2RWpKCg8mBIEueuI"
+/// And the states and challenge `GoogleSubscriptions.start` makes from this verifier.
+priv const SCALA_VERIFIER: str = "dGhpcyBpcyBhIHZlcmlmaWVyIGZvciB0ZXN0cyBvbmx5IQ"
+
+test "opens the refresh token the Scala app sealed, and only with its key" {
+    assert (try google_opened(SCALA_SIGNING, SCALA_SEALED)).ok() == .Some(SCALA_REFRESH)
+    // The key is the setting as written: decoding it first, as Vault.derived does, is another key.
+    assert (try google_opened("c2NhbGEgc2lnbmluZyBrZXkgZm9yIHRlc3RzIG9ubHkhIQ", SCALA_SEALED)).is_err()
+    assert (try google_opened(SCALA_SIGNING, "kVjC${SCALA_SEALED[4..].clone().replace("t", "u")}")).is_err()
+    assert (try google_opened(SCALA_SIGNING, "not base64!")).is_err()
+}
+
+test "what this seals opens as the Scala app opens it, and is never the same twice" {
+    provide { std.sys.Host } {
+        let a = google_seal(SCALA_SIGNING, SCALA_REFRESH) ?? ""
+        let b = google_seal(SCALA_SIGNING, SCALA_REFRESH) ?? ""
+        assert a != b && (try google_opened(SCALA_SIGNING, a)).ok() == .Some(SCALA_REFRESH)
+        // 12 bytes of IV, the text, a 16-byte tag, as standard base64: Scala's `decrypt` reads the same.
+        let raw = std.enc.base64_decode_vec(a, .Standard) ?? []
+        assert raw.len() == 12 + SCALA_REFRESH.len() + 16
+        let .Some(vault) = google_vault(SCALA_SIGNING) else { assert false; return }
+        assert vault.open("", raw) == .Some(std.bytes.of_str(SCALA_REFRESH)) && vault.open("refresh", raw) is .None
+    }
+}
+
+test "the state and challenge are the Scala app's, character for character" {
+    assert google_state("connect", SCALA_VERIFIER) == "connect:fnqc7cxtvWJL7fXdQauQ46sKyywZUo1OeF6r0zZy0rA"
+    assert google_state("publish", SCALA_VERIFIER) == "publish:h4JTeV34Xj3E3RSUzwai6FxToCqV2ekUQhuhMD8-ZjQ"
+    assert google_state("uprising.ics", SCALA_VERIFIER) == "uprising.ics:JLFSf0T1dEuAd167xtTc8xki6PJ5oUhMJigGIp_n_cI"
+    assert google_hash(SCALA_VERIFIER) == "nOT3scqnrOX02yv3UFiV9beJ_PdiKS0VHD7VexJ8rjE"
+}
+
+test "a state goes on only with the verifier it was made from" {
+    let state = google_state("connect", SCALA_VERIFIER)
+    assert google_state_action(state, SCALA_VERIFIER) == .Some("connect")
+    assert google_state_action("uprising.ics:JLFSf0T1dEuAd167xtTc8xki6PJ5oUhMJigGIp_n_cI", SCALA_VERIFIER) == .Some("uprising.ics")
+    // No cookie, another browser's, or a state changed on the way: none goes on.
+    assert google_state_action(state, "") is .None && google_state_action(state, "${SCALA_VERIFIER}x") is .None
+    assert google_state_action("publish:fnqc7cxtvWJL7fXdQauQ46sKyywZUo1OeF6r0zZy0rA", SCALA_VERIFIER) is .None
+    assert google_state_action("connect", SCALA_VERIFIER) is .None && google_state_action("", SCALA_VERIFIER) is .None
+    assert google_state_action("$state:", SCALA_VERIFIER) is .None
+}
+
+priv fn google_config(base: str) -> Config {
+    Config { port: 8090, base_domain: base.clone(), web_dir: "", database_url: "", signing_key: std.bytes.of_str("a key for tests, 32 bytes or more"), google: .None, github: .None, dev_login: false }
+}
+
+test "the verifier's cookie stays on this host, for ten minutes, and is cleared on return" {
+    let live = google_config("billdingsoftware.example")
+    assert google_cookie(live, "abc") == "__Host-dance-calendar=abc; Path=/; Max-Age=600; SameSite=Lax; Secure; HttpOnly"
+    assert google_cookie(live, "") == "__Host-dance-calendar=; Path=/; Max-Age=0; SameSite=Lax; Secure; HttpOnly"
+    // A laptop has no https, so no __Host- either, as on the Scala server.
+    assert google_cookie(google_config("localhost"), "abc") == "dance-calendar=abc; Path=/; Max-Age=600; SameSite=Lax; HttpOnly"
+    assert google_callback(live) == "https://dance.billdingsoftware.example/api/calendar/google/callback"
+    assert google_callback(google_config("localhost")) == "http://dance.localhost:8090/api/calendar/google/callback"
+}
+
+test "Google is asked for the scope the step takes, with the state and the challenge" {
+    let url = google_consent("client 1", "https://dance.example/api/calendar/google/callback", "connect", SCALA_VERIFIER, PUBLISHER_SCOPE)
+    assert url == "https://accounts.google.com/o/oauth2/v2/auth?client_id=client%201&redirect_uri=https%3A%2F%2Fdance.example%2Fapi%2Fcalendar%2Fgoogle%2Fcallback&response_type=code&state=connect%3Afnqc7cxtvWJL7fXdQauQ46sKyywZUo1OeF6r0zZy0rA&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcalendar.app.created&code_challenge_method=S256&code_challenge=nOT3scqnrOX02yv3UFiV9beJ_PdiKS0VHD7VexJ8rjE&access_type=offline&prompt=consent%20select_account"
+    let follow = google_consent("c", "cb", "uprising.ics", SCALA_VERIFIER, SUBSCRIBE_SCOPE)
+    assert follow.contains("&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcalendar.calendarlist&") && follow.ends_with("&access_type=online&prompt=select_account")
+}
+
+priv fn saved_rows(pairs: Vec<(str, str)>) -> Map<str, str> {
+    let out = Map.new<str, str>()
+    for (k, v) in pairs { out.insert(k.clone(), v.clone()) }
+    out
+}
+
+test "who may take which step, as the Scala app's permission" {
+    let none = saved_rows([])
+    let made = saved_rows([("refresh", "x"), ("uprising.ics", "a"), ("roller-disco.ics", "b"), ("roller-disco_uprising.ics", "c")])
+    let shared = saved_rows([("refresh", "x"), ("uprising.ics", "a"), ("roller-disco.ics", "b"), ("roller-disco_uprising.ics", "c"), ("public/uprising.ics", "a"), ("public/roller-disco.ics", "old")])
+    assert google_scope("connect", true, none) == .Some(PUBLISHER_SCOPE) && google_scope("connect", false, made) is .None
+    // Sharing only once the organizer is connected and the three are made.
+    assert google_scope("publish", true, none) is .None && google_scope("publish", true, saved_rows([("refresh", "x"), ("uprising.ics", "a")])) is .None
+    assert google_scope("publish", true, made) == .Some(SHARING_SCOPE) && google_scope("publish", false, made) is .None
+    // A feed only once it's shared as the very calendar saved for it, for anyone.
+    assert google_ready(made) && !google_ready(none) && google_published(made).is_empty()
+    assert google_published(shared) == ["uprising.ics"]
+    assert google_scope("uprising.ics", false, shared) == .Some(SUBSCRIBE_SCOPE) && google_scope("roller-disco.ics", false, shared) is .None
+    assert google_scope("uprising.ics", false, made) is .None && google_scope("refresh", true, shared) is .None && google_scope("callback", true, shared) is .None
+}
+
+test "a claim is one holder's until it's let go or runs out" {
+    let b = ShelfBook {}
+    assert b.claim("g", 100, 900) && !b.claim("g", 200, 900) && b.claim("other", 200, 900)
+    assert b.claim("g", 1000, 900)
+}

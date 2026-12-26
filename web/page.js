@@ -417,6 +417,14 @@ const ops = {
     tellJson(EVENT.answer, { key: r.key, ...answer })
   },
   follow(r) { location.assign(`webcal://${location.host}${new URL(r.path, location.href).pathname}`) },
+  // Only to this site: the browser sends this page's Origin, which such a route checks.
+  submit(r) {
+    const url = URL.canParse(r.path, location.href) ? new URL(r.path, location.href) : null
+    if (!url || url.origin !== location.origin) return console.error(JSON.stringify({ stage: 'submit', detail: r.path.slice(0, 200) }))
+    const form = Object.assign(document.createElement('form'), { method: 'post', action: url.pathname + url.search })
+    document.body.append(form)
+    form.submit()
+  },
   call(r) { if (/^[+]?\d{3,15}$/.test(r.path)) location.assign(`tel:${r.path}`) },
   sound(r) {
     if (r.method === 'load') { const track = JSON.parse(r.body); sound.load(track, tape.file(track.file)) }

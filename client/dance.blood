@@ -18,6 +18,8 @@ pub enum DanceMsg {
     Save(u64), Follow,
     /// Who leads: the page of them, someone new for a piece by place, and one no longer, by place among the leaders.
     Leaders, NewLeader(u64), NotLeader(u64),
+    /// For admins: connecting the organizer's Google account and sharing the calendars, on a page of the server's.
+    GoogleSetup,
     /// By place among the videos on screen.
     Watch(u64), Film, Retitle(u64),
     /// The music for one of the pieces, by place, one of its cues, and the button that plays and pauses.
@@ -267,6 +269,7 @@ priv fn Model.dance_go_to(mut m: Model, place: DancePlace) {
 priv fn Model.ready_leaders(mut m: Model) { if m.dance.place.screen == "leaders" { m.page.get("leaders", "/api/dance/leaders") } }
 
 priv const GOOGLE: str = "Google Calendar"
+priv const SUBSCRIBE: str = "Subscribe with Google"
 priv const APPLE: str = "Apple Calendar or another"
 priv const COPY_LINK: str = "Share or copy the link"
 priv const SOMEONE_ELSE: str = "Someone else"
@@ -290,6 +293,8 @@ priv fn Model.to_calendar(mut m: Model, what: str, way: str) {
         m.page.open(if way == GOOGLE { e.google_link() } else { "/calendar/${e.id}.ics" })
     }
     else if way == GOOGLE { if m.google_copy() is .Some(g) { m.page.open(g.link()) } }
+    // Google asks them, then the calendar is put in their own list (server/dance_google_connect.blood).
+    else if way == SUBSCRIBE { if m.google_copy() is .Some(g) { m.page.submit("/api/calendar/google/${g.feed}") } }
     else if way == APPLE { m.page.follow(feed) } else { m.page.share(feed, "Move the Butte") }
 }
 
@@ -388,14 +393,16 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
             if i < all.len() { m.page.show_sheet("save", "Add to calendar", "${all[i].title}, ${all[i].when()}. This saves one date, which won't change if the schedule does.", "", [GOOGLE, APPLE]) }
         },
         .Follow => {
-            let ways: Vec<str> = if m.google_copy() is .Some(_) { [GOOGLE] } else { [] }
+            let ways: Vec<str> = if m.google_copy() is .Some(_) { [SUBSCRIBE, GOOGLE] } else { [] }
             ways.push(APPLE.clone())
             ways.push(COPY_LINK.clone())
             let about = "Rehearsals, showings and show calls for ${dance.names_of(m.followed())}. Changes show up when your calendar next looks."
             if ways.len() == 2 { about.push(" For Google Calendar, copy the link, and on a computer add it under Other calendars, From URL.") }
+            else { about.push(" Google will ask to manage your calendar list. We only add this schedule.") }
             m.page.show_sheet("follow", "Follow the schedule", about, "", ways)
         },
         .Leaders => m.dance_go("leaders"),
+        .GoogleSetup => m.page.open("/api/calendar/google/setup"),
         .NewLeader(i) => {
             let all = dance.pieces()
             let .Some(b) = m.dance.board else { return }

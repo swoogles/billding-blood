@@ -255,6 +255,8 @@ priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, na
     // A Shortcut has no cookie of ours: it brings a key of its own.
     if name == "list" && route == SHORTCUT_ADD { return shortcut_add(config, req) }
     if name == "dance" && (route == DANCE_DATE || route == DANCE_FEED || route == DANCE_DATES) { return dance_calendar(route, first) }
+    // Open to visitors, as the Scala app is: each step says who may take it.
+    if name == "dance" && is_dance_google(route) { return dance_google(config, req, route) }
     // A display has a key of its own, and nobody signed in.
     if name == "trmnl" && route == TRMNL_PAIR { return see("${site_url(config, "hali")}/") }
     if name == "trmnl" && is_from_display(req, route) { return answer_display(config, assets, req, route) }

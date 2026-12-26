@@ -1,0 +1,211 @@
+/// Move the Butte's Google calendars connected, shared and followed, as the Scala app's `GoogleSubscriptions` routes, on the same rows and in the same
+/// forms, so either server goes on from what the other did. A flow of its own, apart from signing in, which asks Google for no calendars:
+///
+/// - an admin connects the organizer's account (`connect`), which makes the three calendars and saves the refresh token, sealed, as "refresh";
+/// - an admin then shares them for anyone to read (`publish`), once, saving each as "public/<feed>";
+/// - anyone may then put one in their own Google Calendar (`<feed>`, such as `uprising.ics`), which saves nothing here.
+///
+/// Each step starts with a POST from a page of this site, which sends the browser to Google with a state, and a cookie only this host gets holding
+/// the PKCE verifier that state was made from. Google sends it back to the callback, which goes on only for that browser and that step.
+namespace billding
+
+const DANCE_GOOGLE: u32 = 722
+const DANCE_GOOGLE_SETUP: u32 = 723
+const DANCE_GOOGLE_START: u32 = 724
+const DANCE_GOOGLE_BACK: u32 = 725
+
+/// How long a step may take at Google, as the Scala app's cookie lasts: 10 minutes.
+priv const GOOGLE_STEP_S: u64 = 600
+
+pub fn dance_google_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Get, "/api/calendar/google", DANCE_GOOGLE)?
+    work(mut b, .Get, "/api/calendar/google/setup", DANCE_GOOGLE_SETUP)?
+    work(mut b, .Post, "/api/calendar/google/{action}", DANCE_GOOGLE_START)?
+    work(mut b, .Get, "/api/calendar/google/callback", DANCE_GOOGLE_BACK)?
+}
+
+pub fn is_dance_google(route: u32) -> bool { route >= DANCE_GOOGLE && route <= DANCE_GOOGLE_BACK }
+
+/// For anyone, as on the Scala server, where Move the Butte is open to visitors: who may ask is decided step by step.
+pub fn dance_google(config: Config, req: http.Request, route: u32) -> http.Response
+    needs { Db, Shelf, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+{
+    // Without Scala's Google client and key the Scala app has only an empty list, and so does this.
+    let ready = config.google_publisher is .Some(_) && !config.signing_text.is_empty()
+    if route == DANCE_GOOGLE {
+        let live: Vec<str> = if ready { try { google_published(google_rows()?) } catch { DbFailed {} => [] } } else { [] }
+        return http.Response.json(200, live).with_header("Cache-Control", "no-cache")
+    }
+    if !ready { return http.Response.status(404) }
+    let answer = try google_step(config, req, route)
+    let out = match answer {
+        .Ok(r) => r,
+        .Err(why) => {
+            // Its status only: what Google said may hold a code or a token.
+            let status: u64 = match why { GoogleStepFailed.Google(GoogleFailed { status }) => status, _ => 0 }
+            let about = if why is GoogleStepFailed.Other(what) { what.clone() } else { "" }
+            log("warn", "dance-google", "Dance calendar request failed (status $status)", about)
+            google_page("Couldn’t connect to Google", "<p>Try again or use Copy calendar link on Schedule.</p>")
+        },
+    }
+    let kept = out.with_header("Cache-Control", "no-store").with_header("Referrer-Policy", "strict-origin")
+    // The verifier is for one return only, whatever came of it.
+    if route == DANCE_GOOGLE_BACK { kept.with_added_header("Set-Cookie", google_cookie(config, "")) } else { kept }
+}
+
+priv enum GoogleStepFailed {
+    Google(GoogleFailed),
+    Other(str),
+}
+
+priv fn google_step(config: Config, req: http.Request, route: u32) -> http.Response
+    needs { Db, Shelf, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { GoogleStepFailed }
+{
+    try {
+        let .Some(admin) = google_admin(config, req)? else { return http.Response.status(403) }
+        if route == DANCE_GOOGLE_SETUP { if admin { google_setup(google_rows()?) } else { http.Response.status(403) } }
+        else if route == DANCE_GOOGLE_START { google_start(config, req, admin)? }
+        else { google_back(config, req, admin)? }
+    } catch {
+        DbFailed {} => fail GoogleStepFailed.Other("the saved calendars couldn't be read or written"),
+        GoogleFailed { status } => fail GoogleStepFailed.Google(GoogleFailed { status }),
+        GoogleStopped.Google(g) => fail GoogleStepFailed.Google(g),
+        GoogleStopped.Other(what) => fail GoogleStepFailed.Other(what),
+    }
+}
+
+/// Whether they're an admin, by what the Scala app's gate tells it: nobody signed in may go on (as a visitor), and so may someone signed in and let in.
+/// None for someone signed in who isn't let in, whom that gate turns away.
+priv fn google_admin(config: Config, req: http.Request) -> Option<bool> needs { Db, std.sys.Clock } fails { DbFailed } {
+    let .Some(me) = signed_in(config, req, "dance") else { return .Some(false) }
+    if !gets_in(config, me, "dance")? { return .None }
+    .Some(config.is_admin(me))
+}
+
+/// Whether the organizer is connected and the three calendars made, as the Scala app's `ready`.
+pub fn google_ready(saved: Map<str, str>) -> bool {
+    if !saved.contains("refresh") { return false }
+    for file in dance.gcal_feeds() { if !saved.contains(file) { return false } }
+    true
+}
+
+/// The feeds whose calendar anyone may read: shared as the very calendar saved for it, as the Scala app's `published`.
+pub fn google_published(saved: Map<str, str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for file in dance.gcal_feeds() {
+        let (.Some(id), .Some(shared)) = (saved.lookup(file), saved.lookup("public/$file")) else { continue }
+        if id == shared { out.push(file.clone()) }
+    }
+    out
+}
+
+/// What a step may ask Google for, as the Scala app's `permission`: an admin, the organizer's scope; an admin once everything is made, sharing; and
+/// anyone, a shared feed's. None for anything else.
+pub fn google_scope(action: str, admin: bool, saved: Map<str, str>) -> Option<str> {
+    if action == "connect" && admin { return .Some(PUBLISHER_SCOPE) }
+    if action == "publish" && admin && google_ready(saved) { return .Some(SHARING_SCOPE) }
+    if google_published(saved).contains(action) { .Some(SUBSCRIBE_SCOPE) } else { .None }
+}
+
+/// SHA-256 as base64url without padding: the Scala app's `hash`, for the state and the PKCE challenge.
+pub fn google_hash(s: str) -> str { std.enc.base64_str(std.crypto.sha256(std.bytes.of_str(s)), .UrlNoPad) }
+
+/// The step, and a hash binding it to the verifier: "connect:<hash of connect:verifier>". It says nothing of the verifier.
+pub fn google_state(action: str, verifier: str) -> str { "$action:${google_hash("$action:$verifier")}" }
+
+/// The step a returned state is for, if it was made from this browser's verifier. None if there's no verifier, or it's another's.
+pub fn google_state_action(state: str, verifier: str) -> Option<str> {
+    if verifier.is_empty() { return .None }
+    let action = state[0..(state.find(":") ?? state.len())].clone()
+    if std.crypto.ct_eq(state, google_state(action, verifier)) { .Some(action) } else { .None }
+}
+
+/// Where Google asks for consent, as the Scala app's `start` sends someone: offline, and asking again, only for the organizer, whose refresh token is kept.
+pub fn google_consent(client_id: str, callback: str, action: str, verifier: str, scope: str) -> str {
+    let organizer = scope == PUBLISHER_SCOPE
+    let fields: Vec<(str, str)> = [
+        ("client_id", client_id.clone()), ("redirect_uri", callback.clone()), ("response_type", "code"), ("state", google_state(action, verifier)),
+        ("scope", scope.clone()), ("code_challenge_method", "S256"), ("code_challenge", google_hash(verifier)),
+        ("access_type", if organizer { "offline" } else { "online" }), ("prompt", if organizer { "consent select_account" } else { "select_account" }),
+    ]
+    let parts: Vec<str> = []
+    for (k, v) in fields { parts.push("$k=${txt.url_part(v)}") }
+    "https://accounts.google.com/o/oauth2/v2/auth?${std.text.join(parts, "&")}"
+}
+
+/// Only this host gets it, over https anywhere but a laptop, and never a script.
+pub fn google_cookie_name(config: Config) -> str { if is_local(config.base_domain) { "dance-calendar" } else { "__Host-dance-calendar" } }
+
+/// The verifier for one step, or with "" none, as the Scala app's `cookie`.
+pub fn google_cookie(config: Config, verifier: str) -> str {
+    let options = http.CookieOptions { secure: !is_local(config.base_domain), max_age: .Some(if verifier.is_empty() { 0 } else { GOOGLE_STEP_S }) }
+    http.Cookie.format(google_cookie_name(config), verifier, options) ?? ""
+}
+
+/// Off to Google, from a page of this site only: a POST from anywhere else is refused, as the Scala app's check of `Origin`.
+priv fn google_start(config: Config, req: http.Request, admin: bool) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    if (req.header("Origin") ?? "") != site_url(config, "dance") { return http.Response.status(403) }
+    let action = req.param(0) ?? ""
+    let .Some(scope) = google_scope(action, admin, google_rows()?) else { return http.Response.status(403) }
+    let .Some(client) = config.google_publisher else { return http.Response.status(404) }
+    let bytes = std.sys.Random.bytes(32) catch { e => { log("error", "dance-google", "no random bytes", "$e"); fail DbFailed {} } }
+    let verifier = std.enc.base64_str(bytes, .UrlNoPad)
+    see(google_consent(client.id, google_callback(config), action, verifier, scope)).with_added_header("Set-Cookie", google_cookie(config, verifier))
+}
+
+/// Back from Google: on only for the browser that started this step, and only if they may still take it.
+priv fn google_back(config: Config, req: http.Request, admin: bool) -> http.Response
+    needs { Db, Shelf, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, GoogleFailed, GoogleStopped }
+{
+    let verifier = http.Cookie.get(req.header("Cookie") ?? "", google_cookie_name(config)) ?? ""
+    let query = query_of(req)
+    let .Some(action) = google_state_action(asked(query, "state"), verifier) else { return google_page("Please try again", "<p>Open Schedule to start a new calendar request.</p>") }
+    let saved = google_rows()?
+    let .Some(scope) = google_scope(action, admin, saved) else { return http.Response.status(403) }
+    let code = asked(query, "code")
+    if code.is_empty() { return google_page("Google Calendar canceled", "<p>No changes made.</p>") }
+    let grant = google_exchange(config, code, verifier, scope)?
+    if scope == PUBLISHER_SCOPE { google_connect(config, grant)?; return see("/api/calendar/google/setup") }
+    if scope == SHARING_SCOPE { google_publish(config, grant.access)?; return see("/api/calendar/google/setup") }
+    google_subscribe(config, grant.access, saved.lookup(action) ?? "")?
+    google_page("You’re subscribed", "<p>Move the Butte — ${escaped(dance.names_of(dance.pieces_in(action) ?? []))} is on your Google Calendar.</p>")
+}
+
+/// The organizer's account, as the Scala app's `connect`: the calendars made and brought up to date with it first, so a credential that can't reach
+/// them never replaces one that can, then its refresh token sealed and saved.
+priv fn google_connect(config: Config, grant: GoogleGrant) needs { Db, Shelf, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, GoogleFailed, GoogleStopped } {
+    if grant.refresh.is_empty() { fail GoogleFailed { status: 403 } }
+    if !Shelf.claim(GOOGLE_CLAIM, seconds_now(), GOOGLE_CLAIM_S) { fail GoogleFailed { status: 409 } }
+    defer Shelf.unclaim(GOOGLE_CLAIM)
+    google_reconcile(config, grant.access, google_rows()?, readable_schedule()?)?
+    google_keep("refresh", google_seal(config.signing_text, grant.refresh)?)?
+}
+
+/// Each calendar not yet shared shared, and saved as shared, as the Scala app's `publish`. Refused until all three are made.
+priv fn google_publish(config: Config, access: str) needs { Db, Shelf, http.Client, std.sys.Clock } fails { DbFailed, GoogleFailed } {
+    if !Shelf.claim(GOOGLE_CLAIM, seconds_now(), GOOGLE_CLAIM_S) { fail GoogleFailed { status: 409 } }
+    defer Shelf.unclaim(GOOGLE_CLAIM)
+    let saved = google_rows()?
+    if !google_ready(saved) { fail GoogleFailed { status: 409 } }
+    let live = google_published(saved)
+    for file in dance.gcal_feeds() {
+        if live.contains(file) { continue }
+        let id = saved.lookup(file) ?? ""
+        google_share(config, access, id)?
+        google_keep("public/$file", id)?
+    }
+}
+
+/// For admins: connecting the organizer, then sharing, with the Scala page's words.
+priv fn google_setup(saved: Map<str, str>) -> http.Response {
+    let ready = google_ready(saved)
+    let live = google_published(saved).len()
+    let sharing = if !ready { "" } else {
+        "<p>$live of 3 calendars published. The next step gives everyone read access to the three Dance calendars. Use the same Google account. Google asks to manage sharing on calendars you own. This step only shares the Dance calendars and does not store that permission.</p>${if live < 3 { google_button("publish", "Publish Dance calendars") } else { "" }}"
+    }
+    google_page("Google Calendar setup", "<p>Connect the organizer account to create and update calendars for Uprising, Roller Disco and both. The server keeps an encrypted credential for these updates. Only the public schedule is copied.</p>${google_button("connect", if ready { "Reconnect organizer" } else { "Connect organizer" })}$sharing")
+}
+
+priv fn google_button(action: str, label: str) -> str { "<form method=\"post\" action=\"/api/calendar/google/$action\"><button type=\"submit\">$label</button></form>" }
+
+priv fn google_page(title: str, body: str) -> http.Response { page_of(200, title, "", "<h1>$title</h1>$body<p><a class=\"go\" href=\"/?show=schedule\">Back to Schedule</a></p>") }

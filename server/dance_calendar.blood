@@ -39,7 +39,7 @@ priv fn entry_of(e: dance.Event) -> ical.Entry {
     ical.Entry { uid: ical.uid_for("move-the-butte/2027/${e.id}"), title: e.calendar_title(), place: e.calendar_place(), notes: e.calendar_notes(), from, to }
 }
 
-/// The Google calendars that the Scala app has made and shared. None if they can't be read, since the page does without.
+/// The Google calendars made and shared (by either server: dance_google_connect). None if they can't be read, since the page does without.
 fn google_copies() -> Vec<dance.GoogleCopy> needs { Db } {
     let out: Vec<dance.GoogleCopy> = []
     let found = Db.query("dance-google", "SELECT c.name, c.value FROM dance.google_calendars c JOIN dance.google_calendars p ON p.name = 'public/' || c.name AND p.value = c.value ORDER BY c.name", []) catch { DbFailed {} => return out }

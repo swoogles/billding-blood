@@ -3,31 +3,47 @@
 /// id is read from the row named for its feed (made and saved there if it has none); and its events are listed (only those this app tagged
 /// `billdingDance=1`) and made, changed or removed to match (`dance.plan`). Every hour, and when the server starts.
 ///
-/// The Scala app's loop writes nothing else and neither does this. It never makes the OAuth connection or shares a calendar, which stay over there
-/// (the "refresh" and "public/…" rows), and never deletes a calendar. Off unless DANCE_GOOGLE_PUBLISH=on, and only once the Scala app's loop
+/// The loop writes nothing else, and never deletes a calendar. Connecting the organizer (the "refresh" row) and sharing the calendars (the "public/…"
+/// rows) are dance_google_connect's, as the Scala app's routes are. Off unless DANCE_GOOGLE_PUBLISH=on, and only once the Scala app's loop
 /// (`GoogleSubscriptions.start`) is stopped: two publishers at once could each make an event the other hadn't seen.
 namespace billding
 
 /// How long between looks, as the Scala app's `Schedule.spaced(1.hour)`.
 priv const PUBLISH_EVERY_S: u64 = 3600
 
-priv const PUBLISHER_SCOPE: str = "https://www.googleapis.com/auth/calendar.app.created"
+/// The scopes the Scala app asks for (`GoogleCalendar.scala`): the organizer's, to make calendars and their events; an admin's, once, to share them;
+/// and a dancer's, once, to add one to their own list.
+pub const PUBLISHER_SCOPE: str = "https://www.googleapis.com/auth/calendar.app.created"
+pub const SHARING_SCOPE: str = "https://www.googleapis.com/auth/calendar.acls"
+pub const SUBSCRIBE_SCOPE: str = "https://www.googleapis.com/auth/calendar.calendarlist"
+
+/// Only one of the hourly round, connecting and sharing at a time on this server, as the Scala app's `lock`.
+pub const GOOGLE_CLAIM: str = "dance-google"
+/// Longer than any of them takes, so a claim left behind by something that never finished runs out.
+pub const GOOGLE_CLAIM_S: i64 = 900
 
 /// Why Google didn't do it: the status it gave, 0 if it couldn't be reached and 502 if what it said makes no sense. Never what it said.
 @derive(Copy)
-priv struct GoogleFailed { status: u64 }
+pub struct GoogleFailed { pub status: u64 }
 
 @derive(std.Json)
 priv struct GoogleToken {
     access_token: str = "",
+    refresh_token: str = "",
     scope: str = "",
+}
+
+/// What Google gave for a scope: an access token, and for the organizer's a refresh token ("" if none came).
+pub struct GoogleGrant {
+    pub access: str,
+    pub refresh: str,
 }
 
 @derive(std.Json)
 priv struct GoogleId { id: str = "" }
 
 /// Until told to stop. Does nothing unless DANCE_GOOGLE_PUBLISH=on and Google sign-in is set up, as the Scala app's loop doesn't without them.
-pub fn keep_publishing(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, http.Client, std.sys.Stdio, std.tasks.Tasks } {
+pub fn keep_publishing(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, Shelf, http.Client, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     defer Shared.release_atomic(move stop)
     if !config.google_publish { return }
     if config.google_publisher is .None || config.signing_text.is_empty() {
@@ -37,7 +53,11 @@ pub fn keep_publishing(config: Config, move stop: Shared<Atomic<bool>>) needs { 
     log("info", "dance-google", "the Google calendars are kept here, every hour", "")
     let tick = std.time.seconds(1)
     while !told_to_stop(stop) {
-        let round = try publish_calendars(config)
+        // Someone connecting or sharing just now does this round's work themselves.
+        let round: Result<(), GoogleStopped> = if Shelf.claim(GOOGLE_CLAIM, seconds_now(), GOOGLE_CLAIM_S) {
+            defer Shelf.unclaim(GOOGLE_CLAIM)
+            try publish_calendars(config)
+        } else { .Ok(()) }
         match round {
             .Ok(_) => {},
             // Its status only: what Google said may hold a token.
@@ -50,7 +70,7 @@ pub fn keep_publishing(config: Config, move stop: Shared<Atomic<bool>>) needs { 
     }
 }
 
-priv enum GoogleStopped {
+pub enum GoogleStopped {
     Google(GoogleFailed),
     Other(str),
 }
@@ -59,11 +79,21 @@ priv enum GoogleStopped {
 pub fn publish_calendars(config: Config) needs { Db, http.Client } fails { GoogleStopped } {
     let saved = google_rows() catch { DbFailed {} => fail GoogleStopped.Other("the saved calendars couldn't be read") }
     let .Some(sealed) = saved.lookup("refresh") else { return }
-    let text = (schedule_text() catch { DbFailed {} => fail GoogleStopped.Other("the schedule couldn't be read") })
-    // A schedule that can't be read is never a calendar to empty.
-    if dance.wanted_in(text, ["uprising", "roller-disco"]) is .None { fail GoogleStopped.Other("the schedule can't be read") }
-    let refresh = google_unseal(config, sealed) catch { _ => fail GoogleStopped.Other("the organizer's credential doesn't open") }
+    let text = readable_schedule()?
+    let refresh = google_opened(config.signing_text, sealed) catch { _ => fail GoogleStopped.Other("the organizer's credential doesn't open") }
     let access = google_access(config, refresh) catch { g => fail GoogleStopped.Google(g) }
+    google_reconcile(config, access, saved, text)?
+}
+
+/// The schedule, unless it can't be read: one that can't is never a calendar to empty.
+pub fn readable_schedule() -> str needs { Db } fails { GoogleStopped } {
+    let text = (schedule_text() catch { DbFailed {} => fail GoogleStopped.Other("the schedule couldn't be read") })
+    if dance.wanted_in(text, ["uprising", "roller-disco"]) is .None { fail GoogleStopped.Other("the schedule can't be read") }
+    text
+}
+
+/// Each calendar made if it hasn't been, and its id saved at once, then its events made what the schedule says: the Scala app's `reconcile`.
+pub fn google_reconcile(config: Config, access: str, saved: Map<str, str>, text: str) needs { Db, http.Client } fails { GoogleStopped } {
     for file in dance.gcal_feeds() {
         let id = if saved.lookup(file) is .Some(known) { known.clone() } else {
             let made = google_make(config, access, file) catch { g => fail GoogleStopped.Google(g) }
@@ -75,30 +105,42 @@ pub fn publish_calendars(config: Config) needs { Db, http.Client } fails { Googl
     }
 }
 
-priv fn google_rows() -> Map<str, str> needs { Db } fails { DbFailed } {
+/// Every row of `dance.google_calendars`, by name: "refresh", each feed's calendar ("uprising.ics"), and each one shared ("public/uprising.ics").
+pub fn google_rows() -> Map<str, str> needs { Db } fails { DbFailed } {
     let out = Map.new<str, str>()
     for row in Db.query("dance-google-rows", "SELECT name, value FROM dance.google_calendars", [])?.rows { out.insert(text_at(row, 0), text_at(row, 1)) }
     out
 }
 
-/// A calendar's id kept for its feed. The one row the Scala app's loop writes.
-priv fn google_keep(file: str, id: str) needs { Db } fails { DbFailed } {
-    let _ = Db.query("dance-google-keep", "INSERT INTO dance.google_calendars (name, value) VALUES ($$1, $$2) ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value", [t(file), t(id)])?
+/// A row saved, in place of any with its name, as the Scala app's `save`.
+pub fn google_keep(name: str, value: str) needs { Db } fails { DbFailed } {
+    let _ = Db.query("dance-google-keep", "INSERT INTO dance.google_calendars (name, value) VALUES ($$1, $$2) ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value", [t(name), t(value)])?
 }
 
-/// The organizer's refresh token, sealed by the Scala app under a key worked out from AUTH_SIGNING_KEY as written, labelled with nothing.
-priv fn google_unseal(config: Config, sealed: str) -> str fails { DbFailed } {
-    let key = std.crypto.hmac_sha256(std.bytes.of_str(config.signing_text), "dance/google-publisher/v1")
+/// What the organizer's refresh token is sealed with, as the Scala app's `GooglePublisher` makes it: HMAC-SHA256 of "dance/google-publisher/v1"
+/// under its AUTH_SIGNING_KEY as written (not decoded), with nothing for a label.
+priv fn google_vault(signing_text: str) -> Option<Vault> {
     let kept: Vec<u8> = []
-    for b in key { kept.push(b) }
-    let .Some(vault) = vault_from_key(kept) else { fail DbFailed {} }
+    for b in std.crypto.hmac_sha256(std.bytes.of_str(signing_text), "dance/google-publisher/v1") { kept.push(b) }
+    vault_from_key(kept)
+}
+
+/// The refresh token sealed as the Scala app's `encrypt` does: base64 of the seal.
+pub fn google_seal(signing_text: str, refresh: str) -> str needs { std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let .Some(vault) = google_vault(signing_text) else { fail DbFailed {} }
+    std.enc.base64_str(vault.seal("", std.bytes.of_str(refresh))?, .Standard)
+}
+
+/// The organizer's refresh token, as either server sealed it.
+pub fn google_opened(signing_text: str, sealed: str) -> str fails { DbFailed } {
+    let .Some(vault) = google_vault(signing_text) else { fail DbFailed {} }
     let bytes = std.enc.base64_decode_vec(sealed, .Standard) catch { _ => fail DbFailed {} }
     let .Some(plain) = vault.open("", bytes.view_of()) else { fail DbFailed {} }
     std.text.from_utf8(plain) catch { _ => fail DbFailed {} }
 }
 
 /// One call to Google. Anything but a 2xx is its status; its answer is never logged.
-priv fn google_send(method: str, url: str, access: str, body: str, form: bool) -> str needs { http.Client } fails { GoogleFailed } {
+pub fn google_send(method: str, url: str, access: str, body: str, form: bool) -> str needs { http.Client } fails { GoogleFailed } {
     let r = if method == "POST" { http.ClientRequest.post(url) } else if method == "PATCH" { http.ClientRequest.patch(url) }
         else if method == "DELETE" { http.ClientRequest.delete(url) } else { http.ClientRequest.get(url) }
     let r2 = if body.is_empty() { r } else {
@@ -112,12 +154,75 @@ priv fn google_send(method: str, url: str, access: str, body: str, form: bool) -
 
 /// An access token for the publisher's scope from a refresh token.
 priv fn google_access(config: Config, refresh: str) -> str needs { http.Client } fails { GoogleFailed } {
+    google_token(config, PUBLISHER_SCOPE, "grant_type=refresh_token&refresh_token=${txt.url_part(refresh)}")?.access
+}
+
+/// What a consent's code is worth, for the scope it was asked for: the Scala app's `exchange`, with the PKCE verifier.
+pub fn google_exchange(config: Config, code: str, verifier: str, scope: str) -> GoogleGrant needs { http.Client } fails { GoogleFailed } {
+    google_token(config, scope, "grant_type=authorization_code&redirect_uri=${txt.url_part(google_callback(config))}&code=${txt.url_part(code)}&code_verifier=${txt.url_part(verifier)}")?
+}
+
+/// Where Google sends someone back to: Blood's own Dance host. It has to be one of the client's redirect URIs.
+pub fn google_callback(config: Config) -> str { "${site_url(config, "dance")}/api/calendar/google/callback" }
+
+/// The Scala app's `token`: refused unless Google granted `scope` and gave an access token.
+priv fn google_token(config: Config, scope: str, fields: str) -> GoogleGrant needs { http.Client } fails { GoogleFailed } {
     let .Some(client) = config.google_publisher else { fail GoogleFailed { status: 403 } }
-    let form = "client_id=${txt.url_part(client.id)}&client_secret=${txt.url_part(client.secret)}&grant_type=refresh_token&refresh_token=${txt.url_part(refresh)}"
-    let said = google_send("POST", config.google_token_url, "", form, true)?
+    let said = google_send("POST", config.google_token_url, "", "client_id=${txt.url_part(client.id)}&client_secret=${txt.url_part(client.secret)}&$fields", true)?
     let token = std.json.decode<GoogleToken>(said) catch { _ => fail GoogleFailed { status: 502 } }
-    if token.access_token.is_empty() || !token.scope.split(" ").contains(PUBLISHER_SCOPE) { fail GoogleFailed { status: 403 } }
-    token.access_token.clone()
+    if token.access_token.is_empty() || !token.scope.split(" ").contains(scope) { fail GoogleFailed { status: 403 } }
+    GoogleGrant { access: token.access_token.clone(), refresh: token.refresh_token.clone() }
+}
+
+@derive(std.Json)
+priv struct GoogleAcl { role: str = "" }
+
+/// Lets anyone read a calendar this app made, as the Scala app's `publish`: nothing if it already can, refused if its default rule is anything but
+/// reading, and a reader rule added if it has none. Only on an admin's say-so.
+pub fn google_share(config: Config, access: str, id: str) needs { http.Client } fails { GoogleFailed } {
+    let acl = "${config.google_calendar_url}/calendars/${txt.url_part(id)}/acl"
+    let found = try google_send("GET", "$acl/default", access, "", false)
+    match found {
+        .Ok(said) => {
+            let rule = std.json.decode<GoogleAcl>(said) catch { _ => fail GoogleFailed { status: 502 } }
+            if rule.role != "reader" { fail GoogleFailed { status: 409 } }
+        },
+        .Err(GoogleFailed { status: 404 }) => {
+            let said = google_send("POST", "$acl?sendNotifications=false", access, "{\"role\":\"reader\",\"scope\":{\"type\":\"default\"}}", false)?
+            let rule = std.json.decode<GoogleAcl>(said) catch { _ => fail GoogleFailed { status: 502 } }
+            if rule.role != "reader" { fail GoogleFailed { status: 403 } }
+        },
+        .Err(other) => fail other,
+    }
+}
+
+@derive(std.Json)
+priv struct GoogleEntry {
+    selected: Option<bool> = .None,
+    hidden: Option<bool> = .None,
+}
+
+/// Puts a shared calendar in someone's own list, shown, as the Scala app's `subscribe`: reading only that calendar's entry, so tapping again shows one
+/// they'd hidden.
+pub fn google_subscribe(config: Config, access: str, id: str) needs { http.Client } fails { GoogleFailed } {
+    let list = "${config.google_calendar_url}/users/me/calendarList"
+    let added = try google_entry(list, access, id)
+    let .Err(GoogleFailed { status }) = added else { return }
+    if status != 404 { fail GoogleFailed { status } }
+    let made = try google_send("POST", list, access, "{\"id\":${dance.quoted(id)},\"selected\":true}", false)
+    match made {
+        .Ok(_) => {},
+        .Err(GoogleFailed { status: 409 }) => google_entry(list, access, id)?,
+        .Err(other) => fail other,
+    }
+}
+
+priv fn google_entry(list: str, access: str, id: str) needs { http.Client } fails { GoogleFailed } {
+    let url = "$list/${txt.url_part(id)}"
+    let said = google_send("GET", url, access, "", false)?
+    let entry = std.json.decode<GoogleEntry>(said) catch { _ => fail GoogleFailed { status: 502 } }
+    if entry.selected == .Some(true) && entry.hidden != .Some(true) { return }
+    let _ = google_send("PATCH", url, access, "{\"selected\":true,\"hidden\":false}", false)?
 }
 
 priv fn google_make(config: Config, access: str, file: str) -> str needs { http.Client } fails { GoogleFailed } {

@@ -13,6 +13,14 @@ pub struct ShelfBook {
     priv held: Map<str, Shelved> = Map.new<str, Shelved>(),
     priv notes: Map<str, (str, i64)> = Map.new<str, (str, i64)>(),
     priv hits: Map<str, Vec<i64>> = Map.new<str, Vec<i64>>(),
+    priv claims: Map<str, i64> = Map.new<str, i64>(),
+}
+
+/// Whether `name` is now this one's, until `seconds` from `now` or until it's let go: no if someone else's claim on it hasn't run out.
+pub fn ShelfBook.claim(mut b: ShelfBook, name: str, now: i64, seconds: i64) -> bool {
+    if b.claims.lookup(name) is .Some(until) && until > now { return false }
+    b.claims.insert(name.clone(), now + seconds)
+    true
 }
 
 /// Whether `who` may go again: at most `max` times in the last `window` seconds. A yes is counted, a no isn't.
@@ -71,6 +79,9 @@ pub shareable service Shelf {
     fn noted(name: str) -> Option<(str, i64)>
     /// Whether `who` may do it again now: see [[ShelfBook.allow]].
     fn allow(who: str, now: i64, max: u64, window: i64) -> bool
+    /// Whether `name` is the caller's now: see [[ShelfBook.claim]]. One who gets it lets it go with `unclaim`.
+    fn claim(name: str, now: i64, seconds: i64) -> bool
+    fn unclaim(name: str)
 }
 
 priv fn drop_shelf(move book: Shared<Mutex<ShelfBook>>) { Shared.release_mutex_with<ShelfBook>(move book) { move _b => } }
@@ -85,4 +96,6 @@ pub layer Shelf.Kept: Shelf {
     fn note(name: str, text: str, now: i64) { Shared.with_mutex(book) { mut b => b.notes.insert(name.clone(), (text.clone(), now)) } }
     fn noted(name: str) -> Option<(str, i64)> { Shared.with_mutex(book) { mut b => b.notes.lookup(name) } }
     fn allow(who: str, now: i64, max: u64, window: i64) -> bool { Shared.with_mutex(book) { mut b => b.allow(who, now, max, window) } }
+    fn claim(name: str, now: i64, seconds: i64) -> bool { Shared.with_mutex(book) { mut b => b.claim(name, now, seconds) } }
+    fn unclaim(name: str) { Shared.with_mutex(book) { mut b => { let _ = b.claims.remove(name) } } }
 }

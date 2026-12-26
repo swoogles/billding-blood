@@ -168,7 +168,18 @@ Move the Butte's Google calendars (Uprising, Roller Disco, both) are kept in ste
 `GooglePublisher` does and with the same rows (`dance.google_calendars`: the sealed organizer `refresh` token, and each feed's calendar id), every hour. It is **off unless
 `DANCE_GOOGLE_PUBLISH=on`**, needs the Google client the organizer connected through and the key Scala sealed the token with: production's differ from this app's own, so set
 `DANCE_GOOGLE_CLIENT_ID`/`_SECRET` and `SCALA_SIGNING_KEY` to the Scala app's `AUTH_GOOGLE_CLIENT_ID`/`_SECRET` and `AUTH_SIGNING_KEY` (each falls back to this app's own). It must run only once Scala's loop is stopped
-(`GoogleSubscriptions.scala:36-42`): two publishers could each make an event the other hadn't seen. Connecting the organizer and sharing stay in Scala. `e2e/dance_google.cjs` runs it against a stand-in for Google.
+(`GoogleSubscriptions.scala:36-42`): two publishers could each make an event the other hadn't seen. `e2e/dance_google.cjs` runs it against a stand-in for Google.
+
+The rest of Scala's `GoogleSubscriptions` routes are here too (`server/dance_google_connect.blood`), on the same rows and in the same forms, whether or not
+the hourly round is on: `/api/calendar/google/setup` (admins) connects the organizer's account (scope `calendar.app.created`, offline: the three calendars made and
+brought up to date, then the refresh token sealed as Scala seals it under "refresh") and shares the calendars once all three are made (`calendar.acls`, used once and
+not kept: a reader rule for everyone, then "public/<feed>" = its id). A shared feed is listed at `GET /api/calendar/google` and offered on the Follow sheet as
+"Subscribe with Google" (`calendar.calendarlist`, online), which adds it to the dancer's own list; an admin reaches the setup from "Google calendars" on the home screen.
+A step starts only with a POST whose `Origin` is this host, and its callback goes on only with the state made from the PKCE verifier in a host-only cookie (`__Host-dance-calendar`, ten minutes, cleared on return);
+as on the Scala server, where Move the Butte is open to visitors, following needs no sign-in but someone signed in must be let in. Connecting, sharing and the hourly round
+take turns on this server (`Shelf.claim`). They go through `DANCE_GOOGLE_CLIENT_ID`/`_SECRET` and come back to
+`https://dance.blood.billdingsoftware.com/api/calendar/google/callback`, which must be an authorized redirect URI of that client in Google Cloud.
+`dance/fixtures/google_fixtures.sc` makes the seal and state fixtures in `server/dance_google_tests.blood` with Scala's own code (`scala-cli run`).
 
 Move the Butte's dates can be [published from a reviewed JSON file](dance/SCHEDULE.md).
 Until handoff, Scala still writes `Butte.scala` to `dance.schedule` at each startup (dance
@@ -313,7 +324,7 @@ the last is there, so no request is ever larger than a megabyte. The page measur
   that asked can use, once, for a session cookie of that hostname's own, as for any app. The bar's link to the app stays at that address,
   and the other apps' go to theirs. `e2e/openspaces_apex.cjs` checks it all.
 - `AUTH_SIGNING_KEY`: signs sessions; at least 32 random bytes in base64. Changing it signs everyone out.
-- `SCALA_SIGNING_KEY`: the Scala app's `AUTH_SIGNING_KEY`, for what it sealed that both versions use (Lists' push key and subscriptions, the Dance organizer's Google credential). Defaults to `AUTH_SIGNING_KEY`. `DANCE_GOOGLE_CLIENT_ID` and `_SECRET`: the Google client the Dance organizer connected through (the Scala app's), for `DANCE_GOOGLE_PUBLISH=on`; default the sign-in pair.
+- `SCALA_SIGNING_KEY`: the Scala app's `AUTH_SIGNING_KEY`, for what it sealed that both versions use (Lists' push key and subscriptions, the Dance organizer's Google credential). Defaults to `AUTH_SIGNING_KEY`. `DANCE_GOOGLE_CLIENT_ID` and `_SECRET`: the Google client the Dance organizer connects through (the Scala app's), for `DANCE_GOOGLE_PUBLISH=on` and the calendar routes; default the sign-in pair. Its redirect URIs must include this server's Dance callback (`https://dance.<BASE_DOMAIN>/api/calendar/google/callback`).
 - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `BUCKET_NAME`: the private bucket the Scala
   apps keep files in; all five or none. Without it there are no photos. Locally, files go under `local/` in it.
 - `AUTH_GOOGLE_CLIENT_ID` and `_SECRET`, `AUTH_GITHUB_CLIENT_ID` and `_SECRET`: at least one pair
@@ -424,7 +435,7 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
   nothing. Trips whose buses are no longer in the timetable are skipped, and so is a link to one. `bus/fixtures/scala_fixtures.sc` makes the
   fixtures in `bus/scala_tests.blood` with the Scala version's own codecs (`scala-cli run`).
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
-- In Move the Butte: making the Google calendars people can follow, which the Scala app does. A video lined up with its song (`song_offset`, found by the
+- In Move the Butte: a video lined up with its song (`song_offset`, found by the
   Blood video worker) shows where it is in the whole song, the part it's in with buttons to the parts either side, and everyone's spots in step on a
   3D stage; Open formations goes to the editor at that moment. When the song's beat was measured, counts in eights go over the picture
   (`web/counts.js`), drawn whichever way the device last chose, an eight repeats with one tap, and full screen keeps the counts and those buttons.

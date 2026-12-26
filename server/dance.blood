@@ -12,7 +12,7 @@ const DANCE_CUES: u32 = 706
 const DANCE_SONG_PART: u32 = 707
 const DANCE_SONG_DONE: u32 = 708
 const DANCE_STAGE: u32 = 709
-// 710, 711 and 718 are in dance_calendar.blood.
+// 710, 711 and 718 are in dance_calendar.blood, and 722 to 725 in dance_google_connect.blood.
 const DANCE_LEADERS: u32 = 712
 const DANCE_LEADING: u32 = 713
 const DANCE_FILM: u32 = 714
@@ -49,6 +49,7 @@ pub fn dance_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Put, "/api/dance/music/{piece}", DANCE_CUES)?
     work(mut b, .Put, "/api/dance/music/{piece}/song/{upload}", DANCE_SONG_PART)?
     work(mut b, .Post, "/api/dance/music/{piece}/song/{upload}", DANCE_SONG_DONE)?
+    dance_google_routes(mut b)?
 }
 
 pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> http.Response needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
