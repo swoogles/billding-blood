@@ -6,15 +6,17 @@ const KEPT = 'film.counts'
 
 export const STYLES = [['phrase', 'Phrase tracker'], ['sweep', 'Sweep ring'], ['bounce', 'Bouncing ball'], ['strip', 'Strip'], ['ripple', 'Ripple']]
 export const PLACES = [['eight', 'Which eight'], ['section', 'Part and eight'], ['phrase', 'Part, eight and phrase'], ['', 'Just the count']]
+export const CORNERS = [['tr', 'Top right'], ['tl', 'Top left'], ['br', 'Bottom right'], ['bl', 'Bottom left']]
 
 export function keptCounts() {
   let kept = {}
   try { kept = JSON.parse(localStorage.getItem(KEPT) || '{}') } catch {}
   const style = kept.style === '' || STYLES.some(([id]) => id === kept.style) ? kept.style : 'phrase'
   const place = PLACES.some(([id]) => id === kept.place) ? kept.place : 'eight'
-  return { style, place }
+  const corner = CORNERS.some(([id]) => id === kept.corner) ? kept.corner : 'tr'
+  return { style, place, corner }
 }
-export function keepCounts(style, place) { try { localStorage.setItem(KEPT, JSON.stringify({ style, place })) } catch {} }
+export function keepCounts(style, place, corner) { try { localStorage.setItem(KEPT, JSON.stringify({ style, place, corner })) } catch {} }
 
 function el(tag, attrs = {}, parent) {
   const e = document.createElementNS(NS, tag)

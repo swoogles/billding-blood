@@ -1,7 +1,7 @@
 // Watches one video on top of the page, and plays a part of it round and round: see kit/film.blood. The whole file is
 // kept on the device (files.js), so going back to the start of a part is instant.
 import { fetchWhole, keptFile } from './files.js'
-import { counter, keptCounts, keepCounts, STYLES, PLACES } from './counts.js'
+import { counter, keptCounts, keepCounts, STYLES, PLACES, CORNERS } from './counts.js'
 
 // The shortest part worth repeating, how far a nudge moves an end, and how much is repeated when only its start is known.
 const SHORTEST = .5, NUDGE = .5, USUAL = 8
@@ -179,19 +179,29 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
     const beats = film.within?.beats
     const counts = beats ? counter(screen, { beats, marks: film.within.marks }) : null
     const repeat = button('Repeat this 8', () => loop ? set(null) : thisEight())
+    let corner = 'tr'
     if (counts) {
       const kept = keptCounts()
-      const style = make('select', { label: 'Counts' }), place = make('select', { label: 'Where in the song' })
+      const style = make('select', { label: 'Counts' }), place = make('select', { label: 'Where in the song' }), at = make('select', { label: 'Which corner' })
       style.append(new Option('No counts', ''), ...STYLES.map(([id, said]) => new Option(said, id)))
       place.append(...PLACES.map(([id, said]) => new Option(said, id)))
+      at.append(...CORNERS.map(([id, said]) => new Option(said, id)))
       style.value = kept.style
       place.value = kept.place
-      const shown = () => { place.hidden = !style.value || style.value === 'phrase'; counts.set(style.value, place.value); keepCounts(style.value, place.value) }
-      style.onchange = place.onchange = shown
-      shown()
-      const pick = make('div', { className: 'counts-pick', role: 'group', label: 'Counts' }, style, place)
+      at.value = corner = kept.corner
+      const shown = () => {
+        place.hidden = !style.value || style.value === 'phrase'
+        at.hidden = !style.value
+        corner = at.value
+        counts.set(style.value, place.value)
+        keepCounts(style.value, place.value, corner)
+        fit()
+      }
+      style.onchange = place.onchange = at.onchange = shown
+      const pick = make('div', { className: 'counts-pick', role: 'group', label: 'Counts' }, style, place, at)
       speeds.after(pick)
       if (beats.movable) pick.append(button('Counts off?', () => recount(true)))
+      queueMicrotask(shown)
     }
     // A leader moves where the 1 falls, by a beat at a time, seeing it on the picture, then keeps it for everyone. A tap on
     // the counts opens it too, in full screen as well.
@@ -216,9 +226,9 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
     }
     // Under the video, or in full screen over the picture below the counts, so they can be watched as it moves.
     function putFixing() {
-      if (!screen.classList.contains('full')) { screen.after(fixing); fixing.style.top = ''; return }
-      screen.append(fixing)
-      fixing.style.top = `${screen.querySelector('.counts').offsetHeight + 16}px`
+      if (screen.classList.contains('full')) screen.append(fixing)
+      else screen.after(fixing)
+      fit()
     }
     function everyone() {
       if (counts.first() !== kept) { kept = counts.first(); recounted?.(film.key, kept) }
@@ -243,7 +253,7 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
       else if (screen.webkitRequestFullscreen) screen.webkitRequestFullscreen()
       // iPhones only let a bare video have the whole screen, so there the screen covers the page instead.
       else screen.classList.add('full', 'faux')
-      if (!on || screen.classList.contains('faux')) { if (!fixing.hidden) putFixing() }
+      if (!on || screen.classList.contains('faux')) { if (!fixing.hidden) putFixing(); fit() }
       full.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen')
     }
     screen.onfullscreenchange = screen.onwebkitfullscreenchange = () => {
@@ -251,7 +261,42 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
       screen.classList.toggle('full', on)
       if (!fixing.hidden) putFixing()
       full.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen')
+      fit()
     }
+
+    // The counts go in the corner of the picture they chose, and the buttons over it in the other top corner. In full
+    // screen the picture may be a strip across the middle, so they go by its corners and not the screen's: just outside
+    // it where the black band beside it has room, so they cover none of it, and else just inside.
+    const CONTROLS = 56 // the video's own, along its bottom
+    function fit() {
+      const W = screen.clientWidth, H = screen.clientHeight, full = screen.classList.contains('full')
+      let x = 0, y = 0, w = W, h = H
+      if (full && video.videoWidth && video.videoHeight) {
+        const k = Math.min(W / video.videoWidth, H / video.videoHeight)
+        w = video.videoWidth * k; h = video.videoHeight * k; x = (W - w) / 2; y = (H - h) / 2
+      }
+      const box = screen.querySelector('.counts')
+      const left = corner[1] === 'l', low = corner[0] === 'b'
+      const put = (el, onLeft, under) => {
+        const tall = el.offsetHeight
+        const top = !under ? (y >= tall + 16 ? y - tall - 8 : y + 8) : (H - y - h >= tall + 16 ? y + h + 8 : y + h - tall - 8 - CONTROLS)
+        Object.assign(el.style, { top: `${top}px`, bottom: 'auto', left: onLeft ? `${x + 8}px` : 'auto', right: onLeft ? 'auto' : `${W - x - w + 8}px` })
+        return top
+      }
+      // The buttons take the top corner the counts leave free, in at most 60% of the picture's width.
+      const buttonsLeft = !(left && !low)
+      atTop.style.maxWidth = `${w * .6}px`
+      atTop.style.justifyContent = buttonsLeft ? 'flex-start' : 'flex-end'
+      put(atTop, buttonsLeft, false)
+      if (!box || box.hidden) return
+      const top = put(box, left, low)
+      // Moving the counts, in full screen: beside them, nearer the middle of the picture.
+      if (fixing.hidden || fixing.parentNode !== screen) { if (fixing.parentNode !== screen) Object.assign(fixing.style, { top: '', left: '', right: '' }); return }
+      put(fixing, left, false)
+      fixing.style.top = `${low ? top - fixing.offsetHeight - 8 : top + box.offsetHeight + 8}px`
+    }
+    new ResizeObserver(() => fit()).observe(screen)
+    video.addEventListener('loadedmetadata', fit)
     // Room for what the app shows in step with the video, such as where everyone is.
     part.before(make('div', { className: 'beside' }))
 
