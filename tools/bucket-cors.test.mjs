@@ -18,6 +18,9 @@ test("adds all requested origins without changing an unrelated overlapping rule"
     "https://dance.blood.billdingsoftware.com",
     "https://dance.billdingsoftware.com",
     "http://dance.localhost:8080",
+    "http://dance.localhost:8090",
+    "https://discuss.blood.billdingsoftware.com",
+    "http://discuss.localhost:8090",
     "https://sayings.blood.billdingsoftware.com",
     "http://sayings.localhost:8090",
     "https://sayings.billdingsoftware.com",
@@ -26,6 +29,7 @@ test("adds all requested origins without changing an unrelated overlapping rule"
 });
 
 test("merging is idempotent and retains origins already in the managed rule", () => {
+  assert.deepEqual(mergeRules(mergeRules([])), mergeRules([]));
   const existing = { ...requiredRule, AllowedOrigins: ["https://kept.example", requiredRule.AllowedOrigins[0]] };
   const result = mergeRules([existing]);
   assert.equal(result.length, 1);

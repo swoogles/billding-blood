@@ -5,6 +5,9 @@
 - `https://dance.blood.billdingsoftware.com`
 - `https://dance.billdingsoftware.com`
 - `http://dance.localhost:8080`
+- `http://dance.localhost:8090`
+- `https://discuss.blood.billdingsoftware.com`
+- `http://discuss.localhost:8090`
 - `https://sayings.blood.billdingsoftware.com`
 - `http://sayings.localhost:8090`
 - `https://sayings.billdingsoftware.com`

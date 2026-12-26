@@ -111,6 +111,8 @@ pub fn main() -> u8 {
         let args = std.os.args()
         if !args.is_empty() {
             if args[0] == "jobs" { return jobs_main() }
+            if args[0] == "school" { return school_command() }
+            if args[0] == "schedule" { return schedule_command() }
             std.sys.Stdio.eprintln("Unknown command. Run without arguments to serve HTTP.")
             return 2
         }

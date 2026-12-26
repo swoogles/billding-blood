@@ -10,7 +10,7 @@ const TALKS: u32 = 1000
 const TALK_NAME: u32 = 1001
 const TALK_START: u32 = 1002
 const TALK_JOIN: u32 = 1003
-const TALK_JOIN_ID: u32 = 1012
+const TALK_JOIN_ID: u32 = 1004
 // From here on, the address starts with a discussion they're in.
 const TALK_VIEW: u32 = 1010
 const TALK_INVITE: u32 = 1011

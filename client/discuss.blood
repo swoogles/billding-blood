@@ -5,6 +5,7 @@ namespace client
 pub enum TalkMsg {
     Home,
     Start,
+    JoinById,
     Rename,
     /// These two are by place among the discussions, or the turns.
     Open(u64),
@@ -150,6 +151,9 @@ pub fn talks_heard(mut m: Model, e: kit.Event) -> bool {
         .Filled(f) => {
             let typed = (f.values.get(0) ?? "").trim()
             if f.id == "topic" { if !typed.is_empty() { m.do_now("started", "POST", "/api/talks", std.json.encode(discuss.Topic { topic: typed })) } }
+            else if f.id == "discussion-id" && !typed.is_empty() {
+                m.do_now("joined", "POST", "/api/talks/join-id/${txt.url_part(typed)}", "")
+            }
             else if f.id == "name" { if !typed.is_empty() && typed != m.talks.home.name { m.do_now("talk", "PUT", "/api/talks/name", std.json.encode(discuss.Rename { name: typed })) } }
             else if f.id == "leave" { m.talk_go(true, TalkPlace {}) }
         },
@@ -251,6 +255,7 @@ pub fn update_talks(mut m: Model, msg: TalkMsg) {
             else { m.talk_go(true, TalkPlace {}); return }
         },
         .Start => m.page.show_form(kit.a_form("topic", "Start a discussion", "", "Start it", [kit.Field { label: "What should we talk about?" }])),
+        .JoinById => m.page.show_form(kit.a_form("discussion-id", "Open by ID", "For discussions you already belong to. To join a new one, use its invite link.", "Open", [kit.Field { label: "Discussion ID" }])),
         .Rename => m.page.show_form(kit.a_form("name", "Your name", "How others in a discussion see you.", "Save", [kit.Field { label: "Name", value: m.talks.home.name.clone() }])),
         .Open(i) => { if i < m.talks.home.talks.len() { let talk = m.talks.home.talks[i].id.clone(); m.talk_go(true, TalkPlace { talk }); return } },
         .Episode => { if !m.play_loaded("episode") { m.load_episode() } },

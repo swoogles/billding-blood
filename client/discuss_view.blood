@@ -9,7 +9,7 @@ priv fn talk_home_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
     if !m.talks.refused.is_empty() { for r in m.page.trouble_rows<Msg>(m.talks.refused) { rows.push(r.clone()) } }
     rows.push(.Line { text: "Others see you as ${h.name}", buttons: [talk_button("name", "Change", .Rename, .Plain)] })
     rows.push(.Gap)
-    rows.push(.Heading("Your discussions"))
+    rows.push(.Line { text: "Your discussions", buttons: [talk_button("join-id", "Open by ID", .JoinById, .Plain)] })
     if h.talks.is_empty() { m.say_note(mut rows, if h.canStart { "None yet. Start one, or open an invite link." } else { "None yet. To join one, open the invite link someone shared with you." }) }
     for i in 0..h.talks.len() { rows.push(.Pick { label: h.talks[i].topic.clone(), after: "", detail: h.talks[i].said(), chosen: false, msg: .Talks(.Open(i)), beside: .None }) }
     rows
