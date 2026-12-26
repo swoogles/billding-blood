@@ -1,5 +1,4 @@
-/// School, at school.family.<domain>: the lunch menu, from the same `school` tables the Scala app fills.
-/// Reading a new month's menu is still done there.
+/// School, at school.family.<domain>: the lunch menu, from the same `school` tables Scala uses.
 namespace billding
 
 const LUNCH: u32 = 500

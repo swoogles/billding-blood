@@ -335,7 +335,7 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
 
 - In Feasts: choosing which ingredients a step uses. A recipe is read from a link only over https, since
   this server's client won't follow plain http.
-- In School: reading a new month's menu, which the Scala app does; it shows here once it has.
+- In School: importing a menu from a shared link and reading its PDF automatically. Operators can [import a reviewed menu locally](school/IMPORT.md).
 - In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
 - In Move the Butte: making the Google calendars people can follow, which the Scala app does. A video lined up with its song (`song_offset`, found by the

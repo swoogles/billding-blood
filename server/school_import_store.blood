@@ -1,0 +1,21 @@
+namespace billding
+
+/// The parent upsert takes the same month row lock as Scala before replacing any days.
+priv fn save_school_menu(menu: school.ReadMenu, source: str, pdf: Vec<u8>) needs { Db } fails { DbFailed } {
+    let month = "${menu.month}-01"
+    all_or_nothing("school-import", || {
+        let _ = Db.query("school-import-menu", """
+            INSERT INTO school.menus (month, source_url, pdf, daily_note, read_by, read_at)
+            VALUES ($$1::text::date, $$2, $$3, $$4, session_user::text, now())
+            ON CONFLICT (month) DO UPDATE SET source_url = EXCLUDED.source_url, pdf = EXCLUDED.pdf,
+                daily_note = EXCLUDED.daily_note, read_by = EXCLUDED.read_by, read_at = EXCLUDED.read_at
+            """, [t(month), t(source), pg.Param.ext(pg.BYTEA, true, .Some(pdf.clone())), maybe(menu.daily_note)])?
+        let _ = Db.query("school-import-clear", "DELETE FROM school.lunch_days WHERE month = $$1::text::date", [t(month)])?
+        for day in menu.days {
+            let _ = Db.query("school-import-day", """
+                INSERT INTO school.lunch_days (day, month, no_school, items, vegetarian, allergens, note)
+                VALUES ($$1::text::date, $$2::text::date, $$3::boolean, $$4::text[], $$5::boolean, $$6::text[], $$7)
+                """, [t(day.date), t(month), flag(day.noSchool), text_array(day.items), flag(day.vegetarian), text_array(day.allergens), maybe(day.note)])?
+        }
+    })?
+}

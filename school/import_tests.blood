@@ -1,0 +1,37 @@
+namespace school
+
+test "imports menu squares in date order and warns about gaps, duplicates and invalid dates" {
+    let menu = parse_menu(r#"{
+        "month": " 2028-02 ",
+        "dailyNote": " Fruit daily. ",
+        "days": [
+            {"day":29,"items":["  Bean soup  "," ","Roll"],"vegetarian":true,"allergens":[" Wheat ","wheat",""]},
+            {"day":7,"noSchool":true,"items":["Ignored"],"vegetarian":true,"allergens":["Ignored"],"note":" Closed "},
+            {"day":8,"items":[" "]},
+            {"day":29,"items":["Duplicate"]},
+            {"day":6,"items":["Weekend"]},
+            {"day":30,"items":["Outside"]},
+            {"day":-1,"items":["Outside"]}
+        ]
+    }"#)?
+    assert menu.month == "2028-02" && menu.daily_note == .Some("Fruit daily.")
+    assert menu.days.len() == 3
+    assert menu.days[0].date == "2028-02-07" && menu.days[0].noSchool
+    assert menu.days[0].items.is_empty() && menu.days[0].allergens.is_empty() && !menu.days[0].vegetarian
+    assert menu.days[0].note == .Some("Closed") && menu.days[1].noSchool
+    assert menu.days[2].date == "2028-02-29" && menu.days[2].items == ["Bean soup", "Roll"]
+    assert menu.days[2].vegetarian && menu.days[2].allergens == ["wheat"]
+    assert menu.warnings.len() == 5
+    assert menu.warnings[0].contains("twice") && menu.warnings[1].contains("weekend")
+    assert menu.warnings[2].contains("day 30") && menu.warnings[3].contains("day -1")
+    assert menu.warnings[4].starts_with("Nothing was read for 2028-02-01")
+}
+
+test "rejects malformed JSON, invalid months, days without lunches and NUL text" {
+    assert (try parse_menu("not JSON")).is_err()
+    assert (try parse_menu(r#"{"month":"2028-2","days":[{"day":1,"items":["Soup"]}]}"#)).is_err()
+    assert (try parse_menu(r#"{"month":"0000-02","days":[{"day":1,"items":["Soup"]}]}"#)).is_err()
+    assert (try parse_menu(r#"{"month":"2027-02","days":[{"day":29,"items":["Soup"]}]}"#)).is_err()
+    assert (try parse_menu(r#"{"month":"2028-02","days":[{"day":1,"noSchool":true}]}"#)).is_err()
+    assert (try parse_menu(r#"{"month":"2028-02","days":[{"day":1,"items":["\u0000"]}]}"#)).is_err()
+}

@@ -1,0 +1,113 @@
+namespace school
+
+@derive(std.Json)
+priv struct MenuSquare {
+    day: i64,
+    items: Vec<str> = [],
+    vegetarian: bool = false,
+    allergens: Vec<str> = [],
+    noSchool: bool = false,
+    note: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct MenuReply {
+    month: str,
+    dailyNote: Option<str> = .None,
+    days: Vec<MenuSquare> = [],
+}
+
+pub struct InvalidMenu {
+    pub why: str,
+}
+
+pub struct ReadMenu {
+    pub month: str,
+    pub daily_note: Option<str>,
+    pub days: Vec<Day>,
+    pub warnings: Vec<str>,
+}
+
+priv fn clean(s: str) -> str fails { InvalidMenu } {
+    if s.contains("\u{0}") { fail InvalidMenu { why: "Menu text contains a NUL character." } }
+    s.trim()
+}
+
+priv fn note(s: Option<str>) -> Option<str> fails { InvalidMenu } {
+    let .Some(raw) = s else { return .None }
+    let text = clean(raw)?
+    if text.is_empty() { .None } else { .Some(text) }
+}
+
+priv fn weekday(d: std.time.Date) -> bool {
+    let day = std.time.weekday(d)
+    !(day is .Sat) && !(day is .Sun)
+}
+
+priv fn square_day(square: MenuSquare, date: str) -> Day fails { InvalidMenu } {
+    let items: Vec<str> = []
+    for raw in square.items {
+        let item = clean(raw)?
+        if !item.is_empty() { items.push(item) }
+    }
+    let allergens: Vec<str> = []
+    for raw in square.allergens {
+        let name = std.text.lower(clean(raw)?)
+        if !name.is_empty() && !allergens.contains(name) { allergens.push(name) }
+    }
+    let no_school = square.noSchool || items.is_empty()
+    Day {
+        date: date.clone(),
+        noSchool: no_school,
+        items: if no_school { [] } else { items },
+        vegetarian: !no_school && square.vegetarian,
+        allergens: if no_school { [] } else { allergens },
+        note: note(square.note)?,
+    }
+}
+
+/// Reads the Scala menu extractor's JSON shape and checks it against the actual calendar.
+pub fn parse_menu(json: str) -> ReadMenu fails { InvalidMenu } {
+    let reply = std.json.decode<MenuReply>(json) catch { _ => fail InvalidMenu { why: "Expected a menu JSON object." } }
+    let month = reply.month.trim()
+    let .Some(first) = date_of("$month-01") else { fail InvalidMenu { why: "Expected a month as YYYY-MM." } }
+    if month.len() != 7 || first.year < 1 || std.time.format_date(first) != "$month-01" {
+        fail InvalidMenu { why: "Expected a month as YYYY-MM." }
+    }
+    let last = std.time.days_in_month(first.year, first.month).to_i64()
+    let squares: Map<i64, Day> = Map.new()
+    let warnings: Vec<str> = []
+    for square in reply.days {
+        let day = square.day
+        if day < 1 || day > last {
+            warnings.push("Skipped day $day, which is outside $month.")
+            continue
+        }
+        let date = std.time.add_days(first, day - 1)
+        let label = std.time.format_date(date)
+        if !weekday(date) {
+            warnings.push("Skipped $label, a weekend.")
+            continue
+        }
+        if squares.contains(day) {
+            warnings.push("$label appeared twice; kept the first.")
+            continue
+        }
+        squares.insert(day, square_day(square, label)?)
+    }
+    let days: Vec<Day> = []
+    let missing: Vec<str> = []
+    let have_lunch = false
+    for day in 1..=last {
+        if squares.remove(day) is .Some(found) {
+            have_lunch = have_lunch || !found.noSchool
+            days.push(found)
+        } else {
+            let date = std.time.add_days(first, day - 1)
+            if weekday(date) { missing.push(std.time.format_date(date)) }
+        }
+    }
+    if !have_lunch { fail InvalidMenu { why: "No lunches were found on that menu." } }
+    if !missing.is_empty() { warnings.push("Nothing was read for ${std.text.join(missing, ", ")}.") }
+    ReadMenu { month, daily_note: note(reply.dailyNote)?, days, warnings }
+}

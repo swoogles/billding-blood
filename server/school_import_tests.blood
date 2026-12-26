@@ -1,0 +1,41 @@
+namespace billding
+
+priv layer Db.SchoolImportTest(trace: Shared<Mutex<Vec<str>>>, reject_day: bool): Db {
+    fn begin(stage: str) fails { DbFailed } {
+        Shared.with_mutex(trace) { mut steps => steps.push("begin $stage") }
+    }
+
+    fn query(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult fails { DbFailed } {
+        Shared.with_mutex(trace) { mut steps => steps.push(stage.clone()) }
+        if stage == "school-import-menu" && (!sql.contains("session_user::text") || !params[2].binary) { fail DbFailed {} }
+        if stage == "school-import-day" && reject_day { fail DbFailed {} }
+        pg.QueryResult { fields: [], rows: [], rows_affected: 1, command_tag: "" }
+    }
+
+    fn end(stage: str, keep: bool) fails { DbFailed } {
+        Shared.with_mutex(trace) { mut steps => steps.push(if keep { "commit $stage" } else { "rollback $stage" }) }
+    }
+}
+
+test "the menu, replacement days and authenticated actor are saved in one transaction" {
+    let menu = school.parse_menu(r#"{"month":"2028-02","days":[{"day":1,"items":["Soup"]}]}"#)?
+    for reject_day in [false, true] {
+        let trace = Shared.new_mutex<Vec<str>>([])
+        defer Shared.release_mutex_with<Vec<str>>(move trace) { move all => let _ = move all }
+        provide { Db.SchoolImportTest(trace, reject_day) } {
+            let saved = try save_school_menu(menu, "https://finalsite.net/example/menu.pdf", std.bytes.of_str("%PDF-1.7"))
+            assert saved.is_err() == reject_day
+        }
+        let steps = Shared.with_mutex(trace) { mut all => all.clone() }
+        let end = if reject_day { "rollback school-import" } else { "commit school-import" }
+        assert steps == ["begin school-import", "school-import-menu", "school-import-clear", "school-import-day", end]
+    }
+}
+
+test "menu provenance accepts an HTTPS Finalsite PDF without a secret URL" {
+    assert menu_source("https://sample.finalsite.net/example/MENU.PDF")? == "https://sample.finalsite.net/example/MENU.PDF"
+    assert (try menu_source("https://finalsite.net.example.test/menu.pdf")).is_err()
+    assert (try menu_source("https://example.test@finalsite.net/menu.pdf")).is_err()
+    assert (try menu_source("https://finalsite.net/menu.pdf?token=example")).is_err()
+    assert (try menu_source("http://finalsite.net/menu.pdf")).is_err()
+}

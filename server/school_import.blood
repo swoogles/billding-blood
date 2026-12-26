@@ -1,0 +1,69 @@
+namespace billding
+
+priv const IMPORT_USAGE: str = "Usage: billding school validate MENU.json MENU.pdf SOURCE_URL\n       billding school save MENU.json MENU.pdf SOURCE_URL [--allow-warnings]"
+priv const MENU_JSON_LIMIT: u64 = 256 * 1024
+priv const MENU_PDF_LIMIT: u64 = 15 * 1024 * 1024
+
+priv fn import_problem(why: str) -> school.InvalidMenu { school.InvalidMenu { why: why.clone() } }
+
+/// Provenance only. Nothing in the importer requests this URL.
+priv fn menu_source(raw: str) -> str fails { school.InvalidMenu } {
+    let source = raw.trim()
+    let problem = "Expected a public HTTPS Finalsite PDF URL without credentials, query, or fragment."
+    let url = http.parse_url(source) catch { _ => fail import_problem(problem) }
+    let host = std.text.ascii_lower_str(url.host)
+    if !(url.scheme is .Https) || url.port != 443 || !(host == "finalsite.net" || host.ends_with(".finalsite.net"))
+        || source.contains("?") || source.contains("#") || !std.text.ascii_lower_str(url.target).ends_with(".pdf") {
+        fail import_problem(problem)
+    }
+    source
+}
+
+priv fn menu_pdf_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { school.InvalidMenu } {
+    let pdf = std.sys.Fs.read_regular_bounded(path, MENU_PDF_LIMIT) catch {
+        _ => fail import_problem("Cannot read the PDF as a regular file of at most 15 MiB.")
+    }
+    if !std.bytes.starts_with(pdf.view_of(), "%PDF-") {
+        fail import_problem("The PDF file does not start with %PDF-.")
+    }
+    std.bytes.Bytes.into_vec(move pdf)
+}
+
+priv fn import_school_menu()
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Dns, std.sys.Poll,
+        std.sys.Clock, std.sys.Random, std.sys.TlsRoots } fails { school.InvalidMenu }
+{
+    let args = std.os.args()
+    if args.len() < 5 || args[0] != "school" { fail import_problem(IMPORT_USAGE) }
+    let saving = args[1] == "save"
+    let allow_warnings = saving && args.len() == 6 && args[5] == "--allow-warnings"
+    if (!saving && args[1] != "validate") || (args.len() != 5 && !allow_warnings) { fail import_problem(IMPORT_USAGE) }
+    let source = menu_source(args[4])?
+    let bytes = std.sys.Fs.read_regular_bounded(args[2], MENU_JSON_LIMIT) catch {
+        _ => fail import_problem("Cannot read the menu JSON as a regular file of at most 256 KiB.")
+    }
+    let json = bytes.to_str() catch { _ => fail import_problem("Expected UTF-8 menu JSON.") }
+    let menu = school.parse_menu(json)?
+    let pdf = menu_pdf_bytes(args[3])?
+    for warning in menu.warnings { std.sys.Stdio.eprintln(warning) }
+    if saving {
+        if !allow_warnings && !menu.warnings.is_empty() { fail import_problem("Review the warnings before saving with --allow-warnings.") }
+        let .Some(url) = std.sys.Env.var("DATABASE_URL") else { fail import_problem("DATABASE_URL is required to save.") }
+        let config = pg.Config.from_url(url) catch { _ => fail import_problem("Invalid DATABASE_URL.") }
+        let conns = Conns.to(config)
+        defer Conns.close(move conns)
+        provide { Db.One(conns) } {
+            save_school_menu(menu, source, pdf) catch { _ => fail import_problem("Could not save the menu.") }
+        }
+    }
+    let action = if saving { "Saved" } else { "Validated" }
+    std.sys.Stdio.write_out("$action ${menu.month}: ${menu.days.len()} weekdays.\n") catch { _ => fail import_problem("Cannot write report.") }
+}
+
+pub fn school_command() -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Dns, std.sys.Poll,
+        std.sys.Clock, std.sys.Random, std.sys.TlsRoots }
+{
+    import_school_menu() catch { e => { std.sys.Stdio.eprintln(e.why); return 1 } }
+    0
+}
