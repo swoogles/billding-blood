@@ -9,7 +9,7 @@ For a new session picking up the move from billding-software (Scala) to this rep
   after each full test pass and deployed to Fly app `billding-blood`. **Only one session integrates and deploys at a time:** on
   2026-12-26 a second session cherry-picked into this worktree while a new one was working; check `git reflog` before you start.
 - **Scala reference:** `~/Repositories/billding-software` (public). Its own changes go in a separate worktree,
-  `~/Repositories/billding-software-handoff`. Pushing Scala's `main` deploys it, because Fly builds on push. Scala is at `e4e7d37` (release v256).
+  `~/Repositories/billding-software-handoff`. Pushing Scala's `main` deploys it, because Fly builds on push. Scala is at `2f7439b` (release v257).
 - **The owner's priorities:**
   - Run OpenSpaces on Blood well before the conference. There are no OpenSpaces events for two months, so hiccups there are fine.
   - Be aggressive about retiring Scala.
@@ -28,7 +28,15 @@ For a new session picking up the move from billding-software (Scala) to this rep
   - The Dance schedule is Blood's: `dance/schedule.json`, identical to production when exported (`updated` 2026-12-17, 24 events).
     Publish changes with `billding schedule dance/schedule.json --apply NAME` (`dance/SCHEDULE.md`). Scala's page still shows
     its compiled `Butte.scala`, so change a date in both until Scala's Dance page is retired.
-  - Santa: nothing sends now. Blood's sender runs as the `jobs` process group (`fly.toml`); enabling it is the next step below.
+  - Santa is Blood's: the `jobs` process group (`fly.toml`, its own 256 MB machine) runs `billding jobs run santa`, and
+    `jobs.schedules` has santa enabled since 2026-12-26 15:01 UTC (snapshot `backup-before-santa-handoff-2026-12-26` first).
+    To pause: `UPDATE jobs.schedules SET enabled=false WHERE name='santa'`.
+- **Scala `2f7439b` (v257) stops its hourly Google calendar sync;** `DANCE_GOOGLE_PUBLISH=on` on `billding-blood`, with Scala's
+  key and Google client as `SCALA_SIGNING_KEY` and `DANCE_GOOGLE_CLIENT_ID`/`_SECRET`. `dance.google_calendars` is empty: the
+  organizer never connected, so no calendar has been published by either server and Blood's rounds do nothing yet. Connecting
+  the organizer and sharing the calendars are still only Scala's routes (`GoogleSubscriptions.scala`): port them before M7.
+- Lists' "someone's shopping" heads-up and Siri adds are live on Blood, reading Scala's `list.push_key` with
+  `SCALA_SIGNING_KEY`.
 - Rehearsal: the Neon branch `leaving-scala-rehearsal` (a private copy of production) and the Fly app `billding-rehearsal` (no
   public IP, machine stopped; config in `rehearsal/fly.toml`). `validate`, `up` as a release command, and a failing migration
   blocking rollout were all verified there.
@@ -48,7 +56,9 @@ For a new session picking up the move from billding-software (Scala) to this rep
 
 Six agents, one worktree each, branched from `0222847`. Each commits on its branch and doesn't push. Their reports went to the
 first session, so **check each worktree's `git log` for a new commit** and review it as if no report exists. Integrated on
-`leaving-scala` on 2026-12-26: feasts-steps, school-share, dance-gcal, bus-trips. Still working then: help-push, lists-siri.
+`leaving-scala` and deployed on 2026-12-26: feasts-steps, school-share, dance-gcal, bus-trips, lists-siri. help-push had died
+uncommitted and was restarted (Opus, same worktree). The `openspaces.billdingsoftware.com` work is on branch
+`leaving-openspaces-domain` (`APEX_APPS=openspaces`; DEPLOY.md has the steps), under review.
 
 | Worktree / branch | Task | Off-switch |
 |---|---|---|
@@ -73,13 +83,12 @@ the matching `leaving_Scala.md` items.
 ## Handoffs still Scala's, in order
 
 1. ~~Production `jobs` migrations~~ done 2026-12-26.
-2. **Secret Santa emails:** see JOBS.md. Done: no pending assignments (9 sent, none unsent), Scala's sender stopped (`e4e7d37`).
-   Left: deploy the `jobs` process group, check `jobs status santa` from it, then
-   `UPDATE jobs.schedules SET enabled=true WHERE name='santa' AND state='idle'`. Never run both senders at once.
+2. ~~Secret Santa emails~~ done 2026-12-26 (nothing was pending; Scala's sender stopped; Blood's enabled). Not yet seen on a real
+   draw: watch the `jobs` machine's log at the next one.
 3. ~~Discussion cleanup~~ done 2026-12-26 (`e4e7d37`, then `DISCUSS_MAKING=on`). Not yet seen on a real recording.
 4. ~~Dance schedule~~ done 2026-12-26: exported, `jq -S` diff against the database identical, Scala's writer removed, the row's
    `updated_at` unchanged across Scala's restart.
-5. **Help reminders and Dance Google publishing:** after the ports above land, stop Scala's sender or publisher, then set
+5. **Help reminders** (Dance Google publishing done 2026-12-26, see above): after the ports above land, stop Scala's sender or publisher, then set
    Blood's flag.
    - Dance: production's Blood `AUTH_SIGNING_KEY` and Google client differ from Scala's (checked by hash), and the organizer's
      refresh token is sealed with Scala's key and belongs to Scala's client. So first copy Scala's values into Blood's
