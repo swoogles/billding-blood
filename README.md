@@ -348,6 +348,15 @@ the last is there, so no request is ever larger than a megabyte. The page measur
   `apex.localhost`). Signing in still happens at the auth site: it hands the app's address a signed one-minute code, which only the browser
   that asked can use, once, for a session cookie of that hostname's own, as for any app. The bar's link to the app stays at that address,
   and the other apps' go to theirs. `e2e/openspaces_apex.cjs` checks it all.
+- `ALIAS_DOMAIN`: every site is also served under this domain, as under `BASE_DOMAIN`: its auth site, page of apps, apps (nested ones
+  too, `list.family.<alias>`) and short names. For the move, `BASE_DOMAIN=billdingsoftware.com` with
+  `ALIAS_DOMAIN=blood.billdingsoftware.com` keeps every old address, link and installed app working, and swapping the two undoes it. As at an
+  `APEX_APPS` address, a page there signs in and out back there with a session of that hostname's own, and its bar leads to its own app
+  there and to the others under `BASE_DOMAIN`. It replaces `APEX_APPS`, so the two can't both be set. `e2e/alias_domain.cjs` checks it.
+- `SIGN_IN_DOMAIN`: `BASE_DOMAIN` (the default) or `ALIAS_DOMAIN`, the one whose `auth.` site everyone signs in at. Google's and
+  GitHub's callbacks are `https://auth.<SIGN_IN_DOMAIN>/callback/{google,github}`, so the `AUTH_*_CLIENT_*` pairs must be clients that
+  list those. The other `auth.` site sends every page on to it, query and all, so its old links (emailed sign-in links, admin
+  bookmarks) still work. MCP's authorization server answers only at this one.
 - `AUTH_SIGNING_KEY`: signs sessions; at least 32 random bytes in base64. Changing it signs everyone out.
 - `SCALA_SIGNING_KEY`: the Scala app's `AUTH_SIGNING_KEY`, for what it sealed that both versions use (Lists' push key and subscriptions, the Dance organizer's Google credential). Defaults to `AUTH_SIGNING_KEY`. `DANCE_GOOGLE_CLIENT_ID` and `_SECRET`: the Google client the Dance organizer connects through (the Scala app's), for `DANCE_GOOGLE_PUBLISH=on` and the calendar routes; default the sign-in pair. Its redirect URIs must include this server's Dance callback (`https://dance.<BASE_DOMAIN>/api/calendar/google/callback`).
 - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `BUCKET_NAME`: the private bucket the Scala

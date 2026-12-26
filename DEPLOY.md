@@ -38,6 +38,48 @@ for a new version, only step 5.
    for 200, and the same with `Host: lines.billdingsoftware.com` for 404. Signing in through the proxy can't work: the browser needs https on real names.
 5. **Deploy.** `./build.sh`, `./linux.sh`, then `fly deploy --local-only --ha=false`: the image holds files built here.
 
+## Moving every name to billdingsoftware.com (M7)
+
+`ALIAS_DOMAIN` and `SIGN_IN_DOMAIN` (README, Settings) let it go a step at a time, each undone by settings alone.
+`AUTH_SIGNING_KEY` never changes, so nobody's session, MCP connection or notifications are lost; `SCALA_SIGNING_KEY` and
+`DANCE_GOOGLE_CLIENT_*` stay as they are. Change settings that go together with `--stage` on each, then `fly secrets deploy`:
+the server refuses to start with, say, both `APEX_APPS` and `ALIAS_DOMAIN`. Every step's check ends with `/__health`
+and the log.
+
+1. **Every name answered, nothing else changed.** Deploy, then `ALIAS_DOMAIN=billdingsoftware.com` and unset `APEX_APPS`
+   (staged together). openspaces.billdingsoftware.com is served as before, signing in at auth.blood. Check
+   `curl -sI -H 'Host: lines.billdingsoftware.com' https://billding-blood.fly.dev/` is 200, and so is
+   `list.family.billdingsoftware.com`. Undo: `APEX_APPS=openspaces`, unset `ALIAS_DOMAIN`.
+2. **Certificates, while the names still lead to Scala.** `fly certs add <name> -a billding-blood` for `billdingsoftware.com`,
+   `www`, `auth` and each app's own name: `lines`, `bus`, `physics`, `traffic`, `highlights`, `sayings`, `santa`, `dance`,
+   `discuss`, `trmnl`, `help`, `hali`, the short names `lists`, `feasts`, `school`, and the nested
+   `list.family`, `feasts.family`, `school.family`. In Netlify add only each `_acme-challenge.<name>` CNAME. A wildcard
+   certificate needs `_acme-challenge.billdingsoftware.com`, which may be the Scala app's own: ask first.
+   To try an app in a real browser now, map its name to billding-blood's IPs in your own `/etc/hosts`: it signs in at
+   auth.blood. as always.
+3. **App names, one at a time** (as openspaces): give each its own `A`/`AAAA` records in Netlify. Undo: delete them.
+4. **The auth site, once no Scala app signs in there** (all its names moved, or it's stopped: its apps send people to
+   auth.billdingsoftware.com, which this can't answer for them).
+   1. Rehearse on `billding-rehearsal` with `ALIAS_DOMAIN=billdingsoftware.com SIGN_IN_DOMAIN=billdingsoftware.com`, then
+      `fly proxy 8080:8080 -a billding-rehearsal`: `curl -sI -H 'Host: lines.blood.billdingsoftware.com' http://127.0.0.1:8080/auth/signin`
+      leads to `https://auth.billdingsoftware.com/login?ask=…`, and `Host: auth.blood.billdingsoftware.com` to the same path there.
+   2. Netlify: `auth` A/AAAA → billding-blood. Safe on its own: until the next step, that auth site sends everyone on to auth.blood.
+   3. Keep Blood's own four `AUTH_GOOGLE_*`/`AUTH_GITHUB_*` values for the undo, in a mode-600 file outside every repository
+      (`fly ssh console -C 'printenv …'`, never printed). Then, staged together: the Scala app's four values, copied the same way
+      (its clients already list `https://auth.billdingsoftware.com/callback/{google,github}`), and
+      `SIGN_IN_DOMAIN=billdingsoftware.com`.
+   4. Check: Google and GitHub sign-in from lines.blood. and from openspaces.billdingsoftware.com, an emailed link, signing out,
+      `auth.billdingsoftware.com/admin`, and that `https://auth.billdingsoftware.com/.well-known/oauth-authorization-server`
+      names that issuer. MCP clients sign in again once.
+   Undo: unset `SIGN_IN_DOMAIN` and put Blood's own four back, staged together.
+5. **The bare domain and the wildcard, with the owner's yes.** Netlify: the apex and `*` (and `www`) → billding-blood. Then,
+   staged together, `BASE_DOMAIN=billdingsoftware.com`, `ALIAS_DOMAIN=blood.billdingsoftware.com`, and unset `SIGN_IN_DOMAIN`.
+   Links, emails, the bar and MCP's resources are at the new names from then on; every old address still works, and its
+   installed apps keep their sign-in and what they keep on the device. Check the Dance organizer's client lists
+   `https://dance.billdingsoftware.com/api/calendar/google/callback`, and the bucket's CORS has the new origins.
+   Undo without DNS: `BASE_DOMAIN=blood.billdingsoftware.com ALIAS_DOMAIN=billdingsoftware.com SIGN_IN_DOMAIN=billdingsoftware.com`.
+6. Unset `ALIAS_DOMAIN` only once nobody uses the old names, then delete the Blood-only OAuth apps.
+
 The server checks its settings at startup and says which one is wrong in its log.
 
 ## Rehearse migrations before changing ownership

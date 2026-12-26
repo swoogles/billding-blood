@@ -2,7 +2,7 @@
 // of its own. `node e2e/all.cjs dance lists` runs just those. Says what failed, then how long each took.
 const { spawn } = require('child_process'), path = require('path')
 const SUITES = ['release', 'trouble', 'feasts', 'turning', 'home', 'help', 'hali', 'santa_organize', 'lists', 'sayings', 'trmnl', 'santa', 'dance_music', 'dance', 'dance_film', 'dance_film_song', 'dance_google', 'discuss', 'openspaces', 'display', 'at_once', 'stage', 'stage_play', 'stage_paths', 'stage_names', 'stage_start', 'stage_3d', 'stage_live', 'stage_coach', 'install', 'lines', 'bus', 'traffic', 'highway', 'physics', 'highlights', 'school']
-SUITES.push('mcp', 'store_locations', 'discuss_making', 'openspaces_entities', 'openspaces_live', 'school_read', 'openspaces_apex')
+SUITES.push('mcp', 'store_locations', 'discuss_making', 'openspaces_entities', 'openspaces_live', 'school_read', 'openspaces_apex', 'alias_domain')
 SUITES.push('dance_film_medley')
 SUITES.push('mcp_openspaces')
 // Each run's copies and ports are its own (copies.cjs), so another run at the same time, by anyone, is no trouble.

@@ -59,13 +59,27 @@ pub fn site_of(hostname: str, base_domain: str) -> Site {
     .Unknown
 }
 
-/// The site at `hostname`: under the base domain as [[site_of]] says, or one of the apps also served at the parent
-/// domain. Anything else there is unknown, as before: the rest of that domain is served elsewhere.
+/// The site at `hostname`: under the base domain as [[site_of]] says, or else at the other domain.
 pub fn site_at(config: Config, hostname: str) -> Site {
     let site = site_of(hostname, config.base_domain)
     if site != .Unknown { return site }
+    elsewhere_site(config, hostname)
+}
+
+/// The site at `hostname` under the other domain: any, with ALIAS_DOMAIN, or else only the apps in APEX_APPS. Anything
+/// else there is unknown, as before: the rest of that domain is served elsewhere.
+pub fn elsewhere_site(config: Config, hostname: str) -> Site {
+    if config.apex_domain.is_empty() { return .Unknown }
+    if config.alias { return site_of(hostname, config.apex_domain) }
     if apex_app_at(config.apex_apps, config.apex_domain, hostname) is .Some(name) { return .App(name) }
     .Unknown
+}
+
+/// One issuer for both domains. Each resource checks its own audience.
+pub fn mcp_site(config: Config, hostname: str) -> Site {
+    if hostname == sign_in_host(config) { return .Auth }
+    let site = site_at(config, hostname)
+    if site == .Auth { .Unknown } else { site }
 }
 
 /// Which of `names` is served at `hostname` under `domain`, by the whole hostname, never a part of it.
@@ -75,9 +89,12 @@ pub fn apex_app_at(names: Vec<str>, domain: str, hostname: str) -> Option<str> {
     .None
 }
 
-/// Whether this request reached `app` at the parent domain, rather than under the base domain.
-pub fn apex_here(config: Config, req: http.Request, app: str) -> bool {
-    apex_app_at(config.apex_apps, config.apex_domain, hostname_of(req.header("Host") ?? "")) is .Some(name) && name == app
+/// Whether this request reached `app`, or the page of apps, at the other domain, rather than under the base domain.
+pub fn apex_here(config: Config, req: http.Request, app: str) -> bool { reached_elsewhere(config, hostname_of(req.header("Host") ?? ""), app) }
+
+pub fn reached_elsewhere(config: Config, hostname: str, app: str) -> bool {
+    if site_of(hostname, config.base_domain) != .Unknown { return false }
+    match elsewhere_site(config, hostname) { .App(name) => name == app, .Home => app == HOME, _ => false }
 }
 
 /// Where someone's browser reaches an app, to link from one to another.
@@ -163,12 +180,13 @@ pub layer Workers(config: Config, assets: Assets, conns: Conns): http.WorkerHand
             if is_mcp_route(route) {
                 let host = hostname_of(req.header("Host") ?? "")
                 // Public tools need same-origin links and view metadata. Keep protected audiences separate.
-                if apex_app_at(config.apex_apps, config.apex_domain, host) is .Some(app) && is_public_app(app) {
+                let site = mcp_site(config, host)
+                if site is .App(app) && is_public_app(app) && reached_elsewhere(config, host, app) {
                     let local = config.clone()
                     local.base_domain = config.apex_domain.clone()
-                    return mcp_outcome(answer_mcp(local, req, route, .App(app)))
+                    return mcp_outcome(answer_mcp(local, req, route, site))
                 }
-                return mcp_outcome(answer_mcp(config, req, route, site_at(config, host)))
+                return mcp_outcome(answer_mcp(config, req, route, site))
             }
             answer(config, assets, req)
         }
@@ -182,6 +200,8 @@ priv fn answer(config: Config, assets: Assets, req: http.Request) -> http.Outcom
     if route == HEALTH { return .Reply(http.Response.text(200, "ok")) }
     let hostname = hostname_of(req.header("Host") ?? "")
     let site = site_at(config, hostname)
+    // Reached at the other domain, where a name that leads somewhere leads too.
+    let away = site != .Unknown && site_of(hostname, config.base_domain) == .Unknown
     if route == LIST_LIVE && site == .App("list") { return live(config, req, "list", req.param(0) ?? "") }
     if route == FEASTS_LIVE && site == .App("feasts") { return live(config, req, "feasts", GROCERIES) }
     if route == EVENT_LIVE && site == .App(OPENSPACES) {
@@ -190,16 +210,32 @@ priv fn answer(config: Config, assets: Assets, req: http.Request) -> http.Outcom
     }
     if route == DISCUSS_LIVE && site == .App(DISCUSS) { return live(config, req, DISCUSS, req.param(0) ?? "") }
     .Reply(match site {
+        .Auth if hostname != sign_in_host(config) => to_sign_in(config, req),
         .Auth => try { auth_app(config, assets, req, route)? } catch { DbFailed {} => page_of(503, "Something went wrong", "", "<h1>Something went wrong</h1><p>Try again in a moment.</p>") },
         .App(name) => app_at(config, assets, req, route, name),
         .Home => home_at(config, assets, req, route),
-        .Bare => http.Response.status(302).with_header("Location", "${site_url(config, HOME)}/"),
-        .Short(name) => http.Response.status(302).with_header("Location", "${site_url(config, name)}/"),
+        .Bare => http.Response.status(302).with_header("Location", "${site_url_for(config, HOME, away)}/"),
+        .Short(name) => http.Response.status(302).with_header("Location", "${site_url_for(config, name, away)}/"),
         .Unknown => {
             log("warn", "host", "no app serves this hostname", hostname)
             http.Response.text(404, "No app is served at $hostname")
         },
     })
+}
+
+/// The auth site at the domain people don't sign in at sends them on to the one they do, so a link or bookmark made at
+/// either still works. Only a page goes on as it was: a form's cookie is the other site's, so it starts over there.
+priv fn to_sign_in(config: Config, req: http.Request) -> http.Response {
+    let there = site_url(config, "auth")
+    if !(req.method() is .Get) { return see("$there/") }
+    see("$there${safe_return(std.text.from_utf8_lossy(req.path()))}${plain_query(req.query())}")
+}
+
+/// `query` to go after a path as it came, or "" if there's none or it has anything a header shouldn't.
+pub fn plain_query(query: [u8]) -> str {
+    if query.len == 0 || query.len > 8000 { return "" }
+    for b in query { if b <= 32 || b >= 127 { return "" } }
+    "?${std.text.from_utf8_lossy(query)}"
 }
 
 priv fn auth_app(config: Config, assets: Assets, req: http.Request, route: u32) -> http.Response

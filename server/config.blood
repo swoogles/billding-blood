@@ -63,8 +63,42 @@ pub struct Config {
     /// Apps also served one level up, at <subdomain>.<apex_domain>, such as openspaces.billdingsoftware.com: APEX_APPS=openspaces.
     /// Nothing else there is answered.
     pub apex_apps: Vec<str> = [],
-    /// Where those are: BASE_DOMAIN without its first label, unless APEX_DOMAIN says. "" when there are none.
+    /// Where those are: BASE_DOMAIN without its first label, unless APEX_DOMAIN says. "" when there are none. With
+    /// ALIAS_DOMAIN, that one.
     pub apex_domain: str = "",
+    /// Every site is also served at `apex_domain`, not just `apex_apps`: the auth site, the page of apps, every app and
+    /// the names that lead to one (ALIAS_DOMAIN). Nothing links there but the page someone is on.
+    pub alias: bool = false,
+    /// Where everyone signs in: auth.<sign_in_domain>, which the providers' callbacks are at. BASE_DOMAIN when "", or
+    /// ALIAS_DOMAIN if SIGN_IN_DOMAIN names it.
+    pub sign_in_domain: str = "",
+}
+
+/// The other domain every site is also served at, and which of the two people sign in at ("" for BASE_DOMAIN). Each
+/// must keep to the same rules as BASE_DOMAIN, and no name under one may be a site under the other.
+pub fn parse_alias(raw_alias: Option<str>, raw_sign_in: Option<str>, base_domain: str) -> (str, str) fails { BadConfig } {
+    let alias = std.text.ascii_lower_str(raw_alias ?? "")
+    let sign_in = std.text.ascii_lower_str(raw_sign_in ?? "")
+    if !alias.is_empty() {
+        if alias == base_domain { fail BadConfig { why: "ALIAS_DOMAIN must be another domain than BASE_DOMAIN" } }
+        check_domain("ALIAS_DOMAIN", alias, base_domain)?
+        if site_of(alias, base_domain) != .Unknown || site_of("auth.$alias", base_domain) != .Unknown || site_of(base_domain, alias) != .Unknown {
+            fail BadConfig { why: "ALIAS_DOMAIN's names would be BASE_DOMAIN's sites too (length ${alias.len()})" }
+        }
+    }
+    if sign_in.is_empty() || sign_in == base_domain { return (alias, "") }
+    if sign_in != alias { fail BadConfig { why: "SIGN_IN_DOMAIN must be BASE_DOMAIN or ALIAS_DOMAIN (length ${sign_in.len()})" } }
+    (alias, sign_in)
+}
+
+/// Fails unless `domain` keeps to the same rules as `base_domain` (localhost or not), since the addresses and the cookies
+/// follow from that, and is a hostname.
+priv fn check_domain(setting: str, domain: str, base_domain: str) fails { BadConfig } {
+    if is_local(domain) != is_local(base_domain) || !is_local(domain) && !domain.contains(".") {
+        fail BadConfig { why: "$setting must be a domain like BASE_DOMAIN's (length ${domain.len()})" }
+    }
+    let bytes: [u8] = domain
+    for b in bytes { if !(b >= 97 && b <= 122 || b >= 48 && b <= 57 || b == 45 || b == 46) { fail BadConfig { why: "$setting has a character a hostname can't (length ${domain.len()})" } } }
 }
 
 /// Which apps are also served at the parent domain, and what it is. Only apps this serves, and only a parent that keeps
@@ -83,11 +117,7 @@ pub fn parse_apex(raw_apps: str, raw_domain: Option<str>, base_domain: str) -> (
         .None => { let dot: u64 = base_domain.find(".") ?? base_domain.len(); if dot < base_domain.len() { base_domain[dot + 1..].clone() } else { "" } },
     }
     if domain.is_empty() || domain == base_domain { fail BadConfig { why: "APEX_APPS needs a parent domain: set APEX_DOMAIN, or a BASE_DOMAIN with one" } }
-    if is_local(domain) != is_local(base_domain) || !is_local(domain) && !domain.contains(".") {
-        fail BadConfig { why: "APEX_DOMAIN must be a domain like BASE_DOMAIN's (length ${domain.len()})" }
-    }
-    let bytes: [u8] = domain
-    for b in bytes { if !(b >= 97 && b <= 122 || b >= 48 && b <= 57 || b == 45 || b == 46) { fail BadConfig { why: "APEX_DOMAIN has a character a hostname can't (length ${domain.len()})" } } }
+    check_domain("APEX_DOMAIN", domain, base_domain)?
     (names, domain)
 }
 
@@ -185,10 +215,14 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         fail BadConfig { why: "no way to sign in: set AUTH_GOOGLE_CLIENT_ID/SECRET, AUTH_GITHUB_CLIENT_ID/SECRET or AUTH_SMTP_USER/PASSWORD, or locally AUTH_DEV_LOGIN=true" }
     }
     let .Some(database_url) = setting("DATABASE_URL") else { fail BadConfig { why: "DATABASE_URL is not set" } }
-    let (apex_apps, apex_domain) = parse_apex(setting("APEX_APPS") ?? "", setting("APEX_DOMAIN"), base_domain)?
+    let (alias, sign_in_domain) = parse_alias(setting("ALIAS_DOMAIN"), setting("SIGN_IN_DOMAIN"), base_domain)?
+    if !alias.is_empty() && setting("APEX_APPS") is .Some(_) { fail BadConfig { why: "APEX_APPS and ALIAS_DOMAIN can't both be set: ALIAS_DOMAIN serves every app there" } }
+    let (apex_apps, apex_domain): (Vec<str>, str) = if alias.is_empty() { parse_apex(setting("APEX_APPS") ?? "", setting("APEX_DOMAIN"), base_domain)? } else { ([], alias.clone()) }
     Config {
         apex_apps,
         apex_domain,
+        alias: !alias.is_empty(),
+        sign_in_domain,
         classifier: classifier_from_env()?,
         port: parse_port(setting("PORT") ?? "8090")?,
         base_domain,

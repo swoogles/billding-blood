@@ -107,7 +107,7 @@ pub fn writes_for(app: str) -> Vec<(str, str)> {
 pub fn app_for_resource(config: Config, resource: str) -> Option<str> {
     let r = if resource.ends_with("/") { resource[0..resource.len() - 1].clone() } else { resource.clone() }
     for app in mcp_sites() {
-        if r == mcp_resource(config, app) || config.apex_apps.contains(app) && r == "${site_url_for(config, app, true)}/mcp" { return .Some(app.clone()) }
+        if r == mcp_resource(config, app) || r == "${site_url_for(config, app, true)}/mcp" { return .Some(app.clone()) }
     }
     .None
 }

@@ -8,7 +8,7 @@ const SCHEDULE_VIEW: str = "ui://openspaces/schedule"
 /// What the view may load: the app's own files, and GitHub avatars, as the Scala view's CSP.
 fn schedule_view_meta(config: Config) -> mcp.AppResourceMeta {
     let domains: Vec<str> = [site_url(config, OPENSPACES)]
-    if config.apex_apps.contains(OPENSPACES) { domains.push(site_url_for(config, OPENSPACES, true)) }
+    if config.alias || config.apex_apps.contains(OPENSPACES) { domains.push(site_url_for(config, OPENSPACES, true)) }
     let bases = domains.clone()
     domains.push("https://github.com")
     domains.push("https://avatars.githubusercontent.com")

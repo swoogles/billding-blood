@@ -92,3 +92,69 @@ test "a handoff can't be changed or reused as something else" {
     // One signed before this release opens as asked from the usual address.
     assert opened<Ask>(key, "ask", sealed(key, "ask", AskBefore { app: "lines", back: "/", nonce: "n", until: 100 })) is .Some(old) && !old.apex
 }
+
+/// As after the move: every site at billdingsoftware.com, and still under blood.billdingsoftware.com for links and
+/// installs made there.
+priv fn moved_config() -> Config {
+    Config { base_domain: "billdingsoftware.com", apex_apps: [], apex_domain: "blood.billdingsoftware.com", alias: true, ..apex_config() }
+}
+
+test "every site is served at both domains" {
+    let c = moved_config()
+    for domain in ["billdingsoftware.com", "blood.billdingsoftware.com"] {
+        assert site_at(c, "auth.$domain") == .Auth && site_at(c, domain) == .Home && site_at(c, "www.$domain") == .Bare
+        assert site_at(c, "lines.$domain") == .App("lines") && site_at(c, "openspaces.$domain") == .App("openspaces")
+        assert site_at(c, "list.family.$domain") == .App("list") && site_at(c, "feasts.family.$domain") == .App("feasts")
+        assert site_at(c, "lists.$domain") == .Short("list")
+    }
+    for host in ["family.billdingsoftware.com", "family.blood.billdingsoftware.com", "x.lines.blood.billdingsoftware.com", "lines.blood.billdingsoftware.com.evil.test", "blood.billdingsoftware.com.", "list.family.xblood.billdingsoftware.com"] {
+        assert site_at(c, host) == .Unknown
+    }
+}
+
+test "a page at the old domain stays there, and the rest lead to the new one" {
+    let c = moved_config()
+    assert reached_elsewhere(c, "list.family.blood.billdingsoftware.com", "list") && !reached_elsewhere(c, "list.family.billdingsoftware.com", "list")
+    assert reached_elsewhere(c, "blood.billdingsoftware.com", HOME) && !reached_elsewhere(c, "billdingsoftware.com", HOME)
+    assert !reached_elsewhere(c, "lines.blood.billdingsoftware.com", "list")
+    assert site_url_for(c, "list", true) == "https://list.family.blood.billdingsoftware.com"
+    assert site_url_for(c, "list", false) == "https://list.family.billdingsoftware.com"
+    assert site_url_for(c, HOME, true) == "https://blood.billdingsoftware.com" && site_url(c, HOME) == "https://billdingsoftware.com"
+    assert ask_url(c, Ask { app: "lines", back: "/", nonce: "n", until: 100, apex: true }) == "https://lines.blood.billdingsoftware.com"
+    // Everyone signs in at the new auth site, whose callbacks are the ones the Scala app's clients know.
+    assert site_url(c, "auth") == "https://auth.billdingsoftware.com" && sign_in_host(c) == "auth.billdingsoftware.com"
+    assert authorize_url(c, .GitHub, OAuthClient { id: "i", secret: "s" }, "x").contains("redirect_uri=https%3A%2F%2Fauth.billdingsoftware.com%2Fcallback%2Fgithub")
+}
+
+test "before the move, the auth site can be the new one alone" {
+    let c = Config { apex_apps: [], apex_domain: "billdingsoftware.com", alias: true, sign_in_domain: "billdingsoftware.com", ..apex_config() }
+    assert sign_in_host(c) == "auth.billdingsoftware.com" && site_url(c, HOME) == "https://blood.billdingsoftware.com"
+    assert site_url(c, "lines") == "https://lines.blood.billdingsoftware.com"
+    assert authorize_url(c, .Google, OAuthClient { id: "i", secret: "s" }, "x").contains("redirect_uri=https%3A%2F%2Fauth.billdingsoftware.com%2Fcallback%2Fgoogle")
+    // MCP's authorization server is only where people sign in; its apps are only where their tokens say.
+    assert mcp_site(c, "auth.billdingsoftware.com") == .Auth && mcp_site(c, "auth.blood.billdingsoftware.com") == .Unknown
+    assert mcp_site(c, "sayings.blood.billdingsoftware.com") == .App("sayings") && mcp_site(c, "sayings.billdingsoftware.com") == .App("sayings")
+    assert mcp_site(apex_config(), "auth.blood.billdingsoftware.com") == .Auth
+}
+
+test "the other domain and where to sign in are checked at startup" {
+    assert (try parse_alias(.None, .None, "blood.billdingsoftware.com")).ok() is .Some((a, s)) && a.is_empty() && s.is_empty()
+    assert (try parse_alias(.Some("Blood.BilldingSoftware.com"), .None, "billdingsoftware.com")).ok() is .Some((a, s)) && a == "blood.billdingsoftware.com" && s.is_empty()
+    assert (try parse_alias(.Some("blood.billdingsoftware.com"), .Some("billdingsoftware.com"), "billdingsoftware.com")).ok() is .Some((_, s)) && s.is_empty()
+    assert (try parse_alias(.Some("billdingsoftware.com"), .Some("billdingsoftware.com"), "blood.billdingsoftware.com")).ok() is .Some((_, s)) && s == "billdingsoftware.com"
+    assert (try parse_alias(.Some("blood.localhost"), .None, "localhost")).is_ok()
+    // The same domain; another kind; not a hostname; names that are the base domain's sites; signing in anywhere else.
+    assert (try parse_alias(.Some("billdingsoftware.com"), .None, "billdingsoftware.com")).is_err()
+    assert (try parse_alias(.Some("blood.localhost"), .None, "billdingsoftware.com")).is_err()
+    assert (try parse_alias(.Some("com"), .None, "billdingsoftware.com")).is_err()
+    assert (try parse_alias(.Some("evil.test/x"), .None, "billdingsoftware.com")).is_err()
+    assert (try parse_alias(.Some("lines.billdingsoftware.com"), .None, "billdingsoftware.com")).is_err()
+    assert (try parse_alias(.Some("www.localhost"), .None, "localhost")).is_err()
+    assert (try parse_alias(.None, .Some("billdingsoftware.com"), "blood.billdingsoftware.com")).is_err()
+    assert (try parse_alias(.Some("blood.billdingsoftware.com"), .Some("evil.test"), "billdingsoftware.com")).is_err()
+}
+
+test "only a query a header can carry goes along" {
+    assert plain_query(std.bytes.of_str("token=ab12&x=%20")) == "?token=ab12&x=%20"
+    assert plain_query(std.bytes.of_str("")) == "" && plain_query(std.bytes.of_str("a=b c")) == "" && plain_query(std.bytes.of_str("a=\r\nX: y")) == ""
+}

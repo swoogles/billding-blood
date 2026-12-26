@@ -23,7 +23,7 @@ pub struct Ask {
     pub back: str,
     pub nonce: str,
     pub until: i64,
-    /// Asked from the app's address at the parent domain (APEX_APPS), so it's answered there. Only ever a yes or no,
+    /// Asked from the app's address at the other domain (APEX_APPS or ALIAS_DOMAIN), so it's answered there. Only ever a yes or no,
     /// never an address: where that is comes from the settings, so nothing can send anyone anywhere else.
     pub apex: bool = false,
 }
@@ -74,14 +74,20 @@ pub fn seconds_now() -> i64 needs { std.sys.Clock } { std.i64.div_floor(std.sys.
 /// The page of apps, at the bare address: signed in to like an app, but nobody has to be let in.
 const HOME: str = "home"
 
+/// Where `app` is under the base domain, or for "auth" the auth site everyone signs in at.
 pub fn site_url(config: Config, app: str) -> str {
-    let host = if app == HOME { config.base_domain.clone() } else { "${subdomain_of(app)}.${config.base_domain}" }
+    let host = if app == HOME { config.base_domain.clone() } else if app == "auth" { sign_in_host(config) } else { "${subdomain_of(app)}.${config.base_domain}" }
     origin_of(config, host)
 }
 
-/// Where `app` is, at the parent domain when `apex` and it's served there, else as [[site_url]] says.
+/// The auth site's hostname people sign in at, and the providers send them back to.
+pub fn sign_in_host(config: Config) -> str { "auth.${if config.sign_in_domain.is_empty() { config.base_domain } else { config.sign_in_domain }}" }
+
+/// Where `app` is, at the other domain when `apex` and it's served there, else as [[site_url]] says.
 pub fn site_url_for(config: Config, app: str, apex: bool) -> str {
-    if apex && !config.apex_domain.is_empty() && config.apex_apps.contains(app) { origin_of(config, "${subdomain_of(app)}.${config.apex_domain}") } else { site_url(config, app) }
+    if !apex || config.apex_domain.is_empty() { return site_url(config, app) }
+    if config.alias && app == HOME { return origin_of(config, config.apex_domain) }
+    if config.alias || config.apex_apps.contains(app) { origin_of(config, "${subdomain_of(app)}.${config.apex_domain}") } else { site_url(config, app) }
 }
 
 /// Where `ask` came from, to answer it there.
