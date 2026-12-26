@@ -1,0 +1,170 @@
+/// Operator command for a complete public Dance schedule snapshot.
+namespace billding
+
+@derive(std.Json)
+priv struct PublishPiece {
+    id: str,
+    name: str,
+    style: str,
+    when: str,
+}
+
+@derive(std.Json)
+priv struct PublishEvent {
+    id: str,
+    title: str,
+    kind: str,
+    start: str,
+    end: str,
+    place: dance.Place,
+    pieces: Vec<str> = [],
+    mandatory: bool = false,
+    allDay: bool = false,
+    note: str = "",
+}
+
+@derive(std.Json)
+priv struct PublishSchedule {
+    updated: str,
+    official: str,
+    pieces: Vec<PublishPiece>,
+    events: Vec<PublishEvent>,
+}
+
+priv struct SchedulePublishError { why: str }
+
+priv fn schedule_error(why: str) -> SchedulePublishError { SchedulePublishError { why: why.clone() } }
+
+priv fn schedule_id(id: str) -> bool {
+    if id.is_empty() { return false }
+    for c in id.chars() {
+        if !(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-' { return false }
+    }
+    true
+}
+
+priv fn schedule_day(text: str) -> Option<i64> {
+    if text.len() != 10 { return .None }
+    for i in 0..10 {
+        let c = text.byte(i)
+        if i == 4 || i == 7 {
+            if c != '-' { return .None }
+        } else if c < '0' || c > '9' { return .None }
+    }
+    let .Some(day) = (try std.time.parse_date(text)).ok() else { return .None }
+    .Some(std.time.days_from_civil(day))
+}
+
+priv fn schedule_time(text: str) -> Option<(i64, u64)> {
+    if text.len() != 25 || !text.is_char_boundary(10) || text.byte(10) != 'T' || text.byte(13) != ':' || !text.ends_with(":00-07:00") { return .None }
+    for i in [11u64, 12, 14, 15] {
+        let c = text.byte(i)
+        if c < '0' || c > '9' { return .None }
+    }
+    let .Some(day) = schedule_day(text[0..10]) else { return .None }
+    let hour = (text.byte(11) - '0').to_u64() * 10 + (text.byte(12) - '0').to_u64()
+    let minute = (text.byte(14) - '0').to_u64() * 10 + (text.byte(15) - '0').to_u64()
+    if hour > 23 || minute > 59 { return .None }
+    .Some((day, hour * 60 + minute))
+}
+
+priv fn check_schedule_event(e: PublishEvent, row: u64, pieces: Set<str>) fails { SchedulePublishError } {
+    if e.title.trim().is_empty() || e.place.name.trim().is_empty() || e.place.town.trim().is_empty() {
+        fail schedule_error("Event $row needs a title and a place (name and town).")
+    }
+    match e.kind {
+        "Rehearsal" | "Showing" | "Stage" | "Dress" | "Show" => {},
+        _ => fail schedule_error("Event $row has an unknown kind."),
+    }
+    let (.Some((day, start)), .Some((last, end))) = (schedule_time(e.start), schedule_time(e.end)) else {
+        fail schedule_error("Event $row needs valid timestamps in YYYY-MM-DDTHH:MM:00-07:00 format.")
+    }
+    let ends_at_midnight = last == day + 1 && end == 0
+    if !(ends_at_midnight || (last == day && end > start)) || (e.allDay && !(ends_at_midnight && start == 0)) {
+        fail schedule_error("Event $row has an unsupported time range or all-day span.")
+    }
+    let used = Set.new<str>()
+    for id in e.pieces {
+        if !pieces.contains(id) || !used.insert(id.clone()) {
+            fail schedule_error("Event $row references an unlisted or duplicate piece.")
+        }
+    }
+}
+
+priv fn prepare_schedule(text: str) -> (str, dance.Schedule) fails { SchedulePublishError } {
+    let s = std.json.decode<PublishSchedule>(text) catch { _ => fail schedule_error("Invalid schedule JSON or missing required fields.") }
+    if schedule_day(s.updated).is_none() { fail schedule_error("The updated date must be YYYY-MM-DD.") }
+    if !s.official.starts_with("https://") || (try http.parse_url(s.official)).is_err() {
+        fail schedule_error("The official schedule link must be an HTTPS URL.")
+    }
+    if s.pieces.is_empty() || s.events.is_empty() { fail schedule_error("A schedule needs pieces and events.") }
+    let pieces = Set.new<str>()
+    for p in s.pieces {
+        let .Some(known) = dance.piece(p.id) else { fail schedule_error("The schedule lists an unknown piece.") }
+        if !pieces.insert(p.id.clone()) { fail schedule_error("The schedule lists a piece twice.") }
+        if p.name != known.name || p.style != known.style {
+            fail schedule_error("Piece names and styles must match the Dance catalog.")
+        }
+    }
+    let ids = Set.new<str>()
+    for i in 0..s.events.len() {
+        let e = s.events[i]
+        let row = i + 1
+        if !schedule_id(e.id) || !ids.insert(e.id.clone()) { fail schedule_error("Event $row has an invalid or duplicate ID.") }
+        check_schedule_event(e, row, pieces)?
+    }
+    // Publish only fields in the public schedule format, including metadata readers may ignore.
+    let body = std.json.encode(s)
+    // PostgreSQL JSONB rejects NUL, but an escaped backslash preceding "u0000" is ordinary text.
+    if body.replace("\\\\", "").contains("\\u0000") { fail schedule_error("Schedule text cannot contain NUL characters.") }
+    let .Some(schedule) = dance.schedule_in(body) else { fail schedule_error("The Dance model cannot read this schedule.") }
+    (body, schedule)
+}
+
+priv fn write_schedule(body: str, database: str, url: str) -> bool
+    needs { std.sys.Net, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.sys.Random, std.sys.TlsRoots }
+    fails { SchedulePublishError }
+{
+    let config = pg.Config.from_url(url) catch { _ => fail schedule_error("Invalid DANCE_SCHEDULE_DATABASE_URL.") }
+    let db = pg.connect(config) catch { _ => fail schedule_error("Cannot connect to the schedule database.") }
+    defer pg.Conn.close(move db)
+    db.tx_with<bool>(pg.TxOptions {}) { mut conn =>
+        conn.simple_query("SET LOCAL search_path TO pg_catalog; SET LOCAL lock_timeout = '10s'")?
+        let target = conn.query("SELECT current_database() = $$1", [t(database)], 0, .None)?
+        if (first_of(target) ?? "") != "t" { fail schedule_error("Connected database does not match --apply NAME.") }
+        let changed = conn.query(
+            "INSERT INTO dance.schedule AS old (id, body) VALUES (1, $$1::jsonb)
+             ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body, updated_at = now()
+             WHERE old.body IS DISTINCT FROM EXCLUDED.body RETURNING id",
+            [t(body)], 0, .None)?
+        !changed.rows.is_empty()
+    } catch {
+        SchedulePublishError { why } => fail schedule_error(why),
+        _ => fail schedule_error("Schedule transaction failed. Check the database and its Dance migrations before retrying."),
+    }
+}
+
+priv fn publish_schedule(args: Vec<str>) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.sys.Random, std.sys.TlsRoots }
+    fails { SchedulePublishError }
+{
+    let usage = "Usage: billding schedule FILE [--apply NAME]"
+    let apply = args.len() == 4 && args[2] == "--apply" && !args[3].is_empty()
+    if (!apply && args.len() != 2) || args[0] != "schedule" || args[1].starts_with("-") { fail schedule_error(usage) }
+    let text = std.sys.Fs.read_text(args[1]) catch { _ => fail schedule_error("Cannot read schedule file as UTF-8.") }
+    let (body, schedule) = prepare_schedule(text)?
+    let summary = "${schedule.updated}: ${schedule.events.len()} events, ${schedule.usual.len()} pieces"
+    if !apply { return "Dry run: $summary. No database connection made.\n" }
+    let .Some(url) = std.sys.Env.var("DANCE_SCHEDULE_DATABASE_URL") else { fail schedule_error("Set DANCE_SCHEDULE_DATABASE_URL to the intended database URL.") }
+    let changed = write_schedule(body, args[3], url)?
+    "${if changed { "Published" } else { "Already current" }}: $summary.\n"
+}
+
+/// Called from the server entry before starting its HTTP services, only for `schedule`.
+pub fn schedule_command() -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio }
+{
+    let result = publish_schedule(std.os.args()) catch { e => { std.sys.Stdio.eprintln(e.why); return 1 } }
+    std.sys.Stdio.write_out(result) catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("Cannot write schedule report."); return 1 } }
+    0
+}

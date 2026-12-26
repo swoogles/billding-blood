@@ -1,0 +1,38 @@
+namespace billding
+
+test "the schedule fixture survives publishing and keeps the existing calendar IDs" {
+    let fixture = provide { std.sys.SystemFs } { std.sys.Fs.read_text("e2e/dance-schedule.json") ?? "" }
+    let .Ok((body, schedule)) = try prepare_schedule(fixture) else { assert false; return }
+    assert schedule.updated == "2026-12-17"
+    assert schedule.usual.len() == 2
+    assert schedule.events.len() == 24
+    assert schedule.events[0].id == "uprising-2026-12-13"
+    let .Ok(wire) = try std.json.decode<PublishSchedule>(body) else { assert false; return }
+    for e in wire.events {
+        if e.id == "stage-day" { assert e.allDay && e.mandatory }
+    }
+    let .Ok((again, _)) = try prepare_schedule(body) else { assert false; return }
+    assert again == body
+}
+
+test "invalid dates or ambiguous references cannot replace the schedule" {
+    let good = provide { std.sys.SystemFs } { std.sys.Fs.read_text("e2e/dance-schedule.json") ?? "" }
+    assert (try prepare_schedule(good)).is_ok()
+    for bad in [
+        "{",
+        good.replace("2026-12-17", "2026-02-30"),
+        good.replace("https://", "javascript:"),
+        good.replace("First Showing", "First\\u0000Showing"),
+        good.replace("17:30:00", "17:60:00"),
+        good.replace("17:30:00", "é:30:00"),
+        good.replace("17:30:00", "19:30:00"),
+        good.replace("-07:00", "-06:00"),
+        good.replace("2027-02-15T00:00:00", "2027-02-16T00:00:00"),
+        good.replace("\"Rehearsal\"", "\"Unknown\""),
+        good.replace("\"uprising-2026-12-20\"", "\"uprising-2026-12-13\""),
+        good.replace("[\"uprising\"]", "[\"unknown\"]"),
+        good.replace("[\"uprising\"]", "[\"uprising\",\"uprising\"]"),
+    ] {
+        assert (try prepare_schedule(bad)).is_err()
+    }
+}
