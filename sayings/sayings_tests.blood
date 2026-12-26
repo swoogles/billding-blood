@@ -33,3 +33,18 @@ test "one written here comes first, and is counted, until it's removed" {
     v.remove_here("3")
     assert v.entries.len() == 2 && v.families[0].count == 1
 }
+
+test "a saying needs words or a photo, and spaces aren't words" {
+    assert NewSaying { id: "4", text: " Baa " }.says_something()
+    assert NewSaying { id: "4", text: "   ", photos: 2 }.says_something()
+    assert NewSaying { id: "4", text: "", photos: 1 }.says_something()
+    assert !NewSaying { id: "4", text: " \n " }.says_something() && !NewSaying { id: "4", text: "" }.says_something()
+}
+
+test "a saying that's only photos is shown, and counted, with no words" {
+    let v = luna()
+    v.add_here(NewSaying { id: "5", text: "", kidId: "s", photos: 1 })
+    assert v.entries[0].text.is_empty() && v.families[0].count == 2
+    v.remove_here("5")
+    assert v.entries.len() == 2 && v.families[0].count == 1
+}

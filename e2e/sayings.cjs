@@ -119,6 +119,22 @@ run(async person => {
     await until('deleting it deletes them', () => count() === '0')
     // Its old link can go on working for a while, from a copy near here, so ask whether the file is there.
     await until('from the bucket too', async () => (await p.api('PUT', `/api/families/${family}/entries/${moon}/photos/${photo}`, { kind: 'image/jpeg', size: 5 })).status() === 400)
+
+    // A photo can be a saying on its own, without words; nothing at all can't.
+    const bare = () => sql(`SELECT count(*) FROM sayings.entries e JOIN sayings.photos p ON p.entry_id = e.id WHERE e.text = '' AND e.family_id = '${family}'`)
+    const none = await p.api('POST', `/api/families/${family}/entries`, { id: crypto.randomUUID(), text: '  ' })
+    check('nothing at all is refused', none.status() === 400 && (await none.text()).includes('Write something'), none.status())
+    check('and so are words with no photos, when blank', sql(`SELECT count(*) FROM sayings.entries WHERE text = '' AND family_id = '${family}'`) === '0')
+    await write(p, '', () => p.setInputFiles('dialog input[type=file]', picture))
+    await until('saved with only its photo', has(p, '1 photo'), LONG)
+    await until('and in the database', () => bare() === '1', LONG)
+    check('with no quote marks', !(await tree(p)).includes('“”'))
+    await shot(p, 'sayings-photo-only')
+    await write(p, '')
+    check('no words and no photo writes nothing', sql(`SELECT count(*) FROM sayings.entries WHERE text = '' AND family_id = '${family}'`) === '1')
+    await tap(p, 'Delete')
+    await yes(p)
+    await until('and it deletes like any other', () => bare() === '0')
     await tap(p, 'Family, kids')
     await until('back to settings', has(p, 'People'))
   }

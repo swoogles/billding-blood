@@ -42,6 +42,9 @@ priv fn View.recount(mut v: View, more: bool) {
     }
 }
 
+/// Words, or photos to go with them: a saying with neither says nothing.
+pub fn NewSaying.says_something(n: NewSaying) -> bool { !n.text.trim().is_empty() || n.photos > 0 }
+
 /// Shows a saying as written, before the server has it.
 pub fn View.add_here(mut v: View, n: NewSaying) {
     let kid = v.kid(n.kidId)

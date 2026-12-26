@@ -89,6 +89,8 @@ pub struct NewSaying {
     pub text: str,
     pub authorName: str = "",
     pub kidId: str = "",
+    /// How many photos are on their way, which is what lets a saying have no words.
+    pub photos: u64 = 0,
 }
 
 @derive(std.Json)

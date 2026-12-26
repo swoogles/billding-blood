@@ -46,6 +46,8 @@ pub struct Sayings {
     /// The one from the archive, and the one just written.
     pub picked: str = "",
     pub saved: str = "",
+    /// A saying with no words whose photos are on the way: it's kept only if they arrive.
+    pub bare: str = "",
     /// What was written and turned down, to put right and try again.
     pub draft: str = "",
     /// Photos that go with sayings the server doesn't have yet, and the saying a form is adding to.
@@ -178,7 +180,9 @@ priv fn Model.sayings_answered(mut m: Model, a: kit.Answer) {
     } else if a.key == "invite" {
         if (try std.json.decode<sayings.InviteInfo>(a.body)).ok() is .Some(i) && a.is_good() { m.sayings.invite = .Some(i.clone()) } else { m.page.trouble = a.why() }
     } else if a.key == "photos" {
+        let bare = std.mem.replace(mut m.sayings.bare, "")
         if a.is_good() { m.take_answer(a.body) }
+        else if !bare.is_empty() { m.drop_bare(bare) }
         else { m.page.trouble = if a.status == 0 { "No connection, so the photos weren't added. Add them to the saying later." } else { a.why() } }
         // Some may have been added before one failed.
         if !a.is_good() { m.refresh_sayings() }
@@ -198,7 +202,7 @@ priv fn Model.sayings_answered(mut m: Model, a: kit.Answer) {
         if a.key.starts_with("add ") {
             let id = a.key[4..].clone()
             let photos = m.sayings.photos.remove(id)
-            if !a.is_good() { m.take_back(id) } else if photos is .Some(p) { m.send_photos(id, p) }
+            if !a.is_good() { if m.sayings.bare == id { m.sayings.bare = "" }; m.take_back(id) } else if photos is .Some(p) { m.send_photos(id, p) }
         }
         m.page.written(a)
         if a.is_good() { if a.key == "sent elsewhere" { m.page.sync.stale = true } else { m.take_answer(a.body) } }
@@ -214,6 +218,15 @@ priv fn Model.take_answer(mut m: Model, body: str) {
 }
 
 /// A saying was turned down: its words go back in the form.
+/// Its photos didn't go, so a saying with nothing but photos has nothing: it comes back off, as when the whole thing fails at once.
+priv fn Model.drop_bare(mut m: Model, id: str) {
+    m.sayings.view.remove_here(id)
+    if m.sayings.saved == id { m.sayings.saved = "" }
+    m.page.write("remove $id", "DELETE", "${m.family_path()}/entries/$id", "", "")
+    m.keep_sayings()
+    m.page.trouble = "The photos didn't go, so nothing was saved. Try again."
+}
+
 priv fn Model.take_back(mut m: Model, id: str) {
     if m.sayings.view.find(id) is .Some(s) { m.sayings.draft = s.text.clone() }
     m.sayings.view.remove_here(id)
@@ -381,7 +394,7 @@ priv fn Model.send_photos(mut m: Model, saying: str, photos: str) {
 
 /// Writes a saying down: on screen at once, and at the server when it can be.
 priv fn Model.write_down(mut m: Model, text: str, name: str, who: str, photos: str) {
-    if text.trim().is_empty() { return }
+    if text.trim().is_empty() && photos.is_empty() { return }
     m.sayings.name = txt.squished(name)
     m.page.keep("name", m.sayings.name)
     for k in m.sayings.view.kids { if k.name == who { m.sayings.kid = k.id.clone(); m.page.keep("kid ${m.sayings.view.family}", k.id) } }
@@ -391,10 +404,11 @@ priv fn Model.write_down(mut m: Model, text: str, name: str, who: str, photos: s
         m.page.trouble = "Keep it under ${sayings.MAX_TEXT} characters."
         return
     }
-    let n = sayings.NewSaying { id: m.page.new_uuid(), text: text.trim(), authorName: m.sayings.name.clone(), kidId: m.sayings.kid.clone() }
+    let n = sayings.NewSaying { id: m.page.new_uuid(), text: text.trim(), authorName: m.sayings.name.clone(), kidId: m.sayings.kid.clone(), photos: if photos.is_empty() { 0 } else { 1 } }
     m.sayings.view.add_here(n)
     m.sayings.saved = n.id.clone()
     if !photos.is_empty() { m.sayings.photos.insert(n.id.clone(), photos.clone()) }
+    if n.text.is_empty() { m.sayings.bare = n.id.clone() }
     let path = "${m.family_path()}/entries"
     m.page.write("add ${n.id}", "POST", path, std.json.encode(n), "")
     m.keep_sayings()

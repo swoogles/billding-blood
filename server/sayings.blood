@@ -106,7 +106,7 @@ priv fn Asker.change(a: Asker, req: http.Request, route: u32, family: str, which
         let s = sent<sayings.NewSaying>(req)?
         if !is_uuid(s.id) { fail asks("That saying's id isn't one.") }
         s.text = s.text.trim()
-        if s.text.is_empty() { fail asks("Write something first.") }
+        if !s.says_something() { fail asks("Write something, or add a photo, first.") }
         if txt.count_chars(s.text) > sayings.MAX_TEXT { fail asks("Keep it under ${sayings.MAX_TEXT} characters.") }
         s.authorName = txt.squished(s.authorName)
         if s.authorName.is_empty() || txt.count_chars(s.authorName) > sayings.MAX_NAME { s.authorName = txt.first_name(a.me) }
