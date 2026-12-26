@@ -156,12 +156,16 @@ transactional PostgreSQL SQL only: no transaction control, `psql` commands or co
 Use `bash tools/test-migrate.sh` for an isolated PostgreSQL test; add `--e2e` after `./build.sh`
 to run all browser tests there too. Set `PG_BIN` to the server's bin directory if needed.
 
-Scala still manages production. Keep both catalogs in sync until [the handoff](leaving_Scala.md).
+Scala still manages production. Keep the 12 shared schemas in sync until [the handoff](leaving_Scala.md).
+Blood also owns a `jobs` schema for [background workers](JOBS.md); it depends on `secret_santa`.
+The Santa worker starts disabled. `bash tools/test-migrate.sh --jobs` tests it against a local mail sink
+and imports a School menu into disposable PostgreSQL. Build both executables before running it.
 The public OpenSpaces V15 and V19 omit a personal comment and a legacy account approval. V27
 removes that column. Blood recognizes the original checksums without changing existing history.
 Do not run Scala Flyway against a fresh Blood database: those two checksums differ.
 
-Move the Butte's dates are edited in one place, the Scala app's `Butte.scala`. Its server writes them to `dance.schedule` (dance
+Move the Butte's dates can be [published from a reviewed JSON file](dance/SCHEDULE.md).
+Until handoff, Scala still writes `Butte.scala` to `dance.schedule` at each startup (dance
 migration V15) each time it starts, and the pages, calendars and e-ink display here read them from there. Only the pieces' ids, names and styles are
 in both. `local-db.sh` puts in the dates in `e2e/dance-schedule.json`, which are for tests.
 
@@ -218,7 +222,8 @@ is in the app, and trips stay on the device.
 Any app can have them: a form field of kind `photos`, `Page.send_photos` and `Page.show_photos` (`web/photos.js` makes them small
 and sends them), and on the server `Bucket.link` for where each goes and `Bucket.has` once it's there. Pages send and fetch them at the
 bucket itself, through links signed here for one file and a short time. The bucket takes them only from the addresses in
-the Scala app's `DanceApp.BrowserOrigins`, so a new app's goes there. The browser tests have a bucket of their own
+the bucket's CORS configuration. Scala's `DanceApp.BrowserOrigins` still replaces it on startup.
+Use the [CORS operator tool](tools/BUCKET_CORS.md) to preview the handoff and apply only after stopping that writer. The browser tests have a bucket of their own
 (`e2e/harness.cjs`), which checks each link's signature as the real one does, or use the real one when its settings are in the environment.
 
 One small photo can also go along with what's written, straight to the server and not kept in the bucket: `Page.enclose`.
@@ -228,8 +233,9 @@ One small photo can also go along with what's written, straight to the server an
 `Page.send_straight` sends one big file from a form (a field of kind `video`, say) the same way, says how far it is, keeps the screen
 on, and starts over if it's cut off. The server answers a POST with a `Ticket`, and a PUT once it's there.
 
-Move the Butte's go in the Scala app's `dance.videos` as `processing`. **The Scala app's server makes them**: every minute it looks for
-new ones, puts the piece's song over each and makes it small (`VideoJobs`), as this server has neither the memory nor ffmpeg.
+Move the Butte's uploads enter `dance.videos` as `processing`. When `FFMPEG` is set and a bucket
+is configured, `server/dance_making.blood` picks them up, aligns the song, and makes a smaller video
+and poster. Run `node e2e/dance_making.cjs` with ffmpeg and ffprobe to test it.
 
 `Page.watch` (`kit/film.blood`, `web/film.js`) plays one on top of the page. The device keeps the whole file the first time, so it opens
 with no signal, and a part of it can be repeated, moved half a second at either end, slowed down, and shared as a link. Safari takes about half a second
@@ -331,15 +337,13 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
 
 - In OpenSpaces: activities, lightning talks, hackathon projects, moving topics between rooms, Slack threads, weather and locations. The Scala app finds
   rooms for topics by itself, every half hour, for both.
-- In DistributedDiscussion: joining by an id instead of a link, which only ever worked for people already in it.
-
 - In Feasts: choosing which ingredients a step uses. A recipe is read from a link only over https, since
   this server's client won't follow plain http.
 - In School: importing a menu from a shared link and reading its PDF automatically. Operators can [import a reviewed menu locally](school/IMPORT.md).
 - In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
 - In Move the Butte: making the Google calendars people can follow, which the Scala app does. A video lined up with its song (`song_offset`, found by the
-  Scala app's server) shows where it is in the whole song, the part it's in with buttons to the parts either side, and everyone's spots in step on a
+  Blood video worker) shows where it is in the whole song, the part it's in with buttons to the parts either side, and everyone's spots in step on a
   3D stage; Open formations goes to the editor at that moment. When the song's beat was measured, counts in eights go over the picture
   (`web/counts.js`), drawn whichever way the device last chose, an eight repeats with one tap, and full screen keeps the counts and those buttons.
   Leaders make a piece's formations from groups of dancers or the upload, move, swap, turn and pinch dancers, add and time formations, name dancers,
@@ -347,13 +351,9 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
   The device saves drafts and Undo history before sending changes. See [CHOREOGRAPHY.md](CHOREOGRAPHY.md) for progress and verification.
 - In Help: removing cards, friends, PDFs and older check-ins, turning a phone's notification on, and what agents can ask.
   An old PDF whose fonts keep their alphabet only inside themselves may have a few wrong letters in its passages.
-- In TRMNL: updating the display's firmware, which the page only says is out.
-- In Secret Santa: sending the letters after a draw. A draw saved here is sent by the Scala app, which looks for assignments with
-  `emailed_at` empty every few minutes, whichever version made them. **So on the live database, saving a draw is sending it**, and a sender here as
-  well would write to some people twice: moving it means turning the Scala one off in the same step.
-  `santa/letters.blood` is a copy of the Scala version's `Letters.scala`, to choose from and show after a practice draw.
-- In Lists: the "someone's shopping" notification, adding from Siri,
-  and where stores are.
+- In Secret Santa: live ownership of assignment delivery. **Saving a draw on the live database queues real email.**
+  Scala still sends it. Follow [the handoff](JOBS.md) before enabling the Blood sender.
+- In Lists: the "someone's shopping" notification and adding from Siri.
 - In Sayings: a saying that is only a photo can be read here but not written. Photos aren't kept on the device, and ones
   chosen with no signal are sent only if the page stays open.
 - Signing out covers that app and the sign-in site, not other apps already signed in to. A copied cookie works until it expires, 30 days on.

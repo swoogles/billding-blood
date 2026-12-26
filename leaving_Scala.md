@@ -6,7 +6,7 @@
 
 Branch `leaving-scala` in `billding-blood`. Read `AGENTS.md`, `README.md`, `DEPLOY.md`, then `git status -sb` and `git log -5 --oneline`. Start at the first open task below. Check upstream changes in both repositories before assuming the inventory still matches. Keep implementation and production activation separate.
 
-**Next:** Continue M4 with Dance, Discussion and CB Buses. M2/M3 cloud rehearsal requires an isolated Neon branch and test Fly app; only the two live Billding apps were visible. Scala owns live migrations and jobs. Do not enable the production release command until M7. Test locally with `PG_BIN=/opt/homebrew/opt/postgresql@15/bin bash tools/test-migrate.sh`; the older `libpq` initdb on this machine lacks its ICU runtime.
+**Next:** Port DistributedDiscussion recording processing using the new `media/` package, then Help reminder delivery and OpenSpaces scheduling. In parallel, review platform security and CB Buses compatibility. M2/M3 cloud rehearsal requires an isolated Neon branch and test Fly app; only the two live Billding apps were visible. Scala still owns live migrations and assignment emails. Do not enable the production release command or a second sender. Test locally with `PG_BIN=/opt/homebrew/opt/postgresql@15/bin bash tools/test-migrate.sh --jobs`; the older `libpq` initdb on this machine lacks its ICU runtime.
 
 At each handoff update **Next**, check only verified items, and append date, change, tests, blockers and owner of any active work below. Keep private data, credentials and database URLs out of this public repo. Delegate isolated fixtures, inventories and tests to smaller models when available. Review history compatibility, side effects and deployments centrally.
 
@@ -39,20 +39,24 @@ At each handoff update **Next**, check only verified items, and append date, cha
 For each gap record evidence, decision (blocker, required, optional, retire), test and owner. These are leads from the initial comparison; verify before implementing.
 
 - [x] Verify Lists and Feasts gaps; implementation remains open below.
-- [ ] Dance: formation editing and video sync, video removal. Discussion: join by ID.
-- [ ] OpenSpaces: activities, lightning talks, hackathons, room changes, Slack, weather and locations.
-- [ ] CB Buses: saved trips and links, reorder, location integration, timetable updates. Compare Traffic and Lines too.
-- [ ] Help: deletion, push enrollment, agent access. TRMNL: firmware. Sayings: photo-only and offline uploads. Santa: letter links.
+- [x] Dance: formation edits and conflict checks in `server/dance_stage.blood`, live timing in `web/film.js`, removal via `server/dance.blood:45` and `server/dance_videos.blood:121`. Discussion: existing participants can open by ID; a new participant still needs an invitation (`e2e/discuss.cjs`).
+- [ ] OpenSpaces: port or explicitly retire activities, lightning talks, hackathons, room changes, Slack, weather and locations. `SessionService.scala:70–72,415–419` handles entities and Slack; `server/openspaces.blood:18–21` currently exposes event read, topic creation, vote and rename.
+- [ ] CB Buses: import Scala `savedplans:index`, `savedplan:<id>`, `draft:v1` and `current:savedplanid` (`Persistence.scala`); accept `plan` and `add=1` links (`BusPage.scala`) alongside `?trip=` without overwriting existing trips. Verify on the canonical origin, where browser storage lives. Retiming after a reorder, location sharing and timetable comparisons remain.
+- [ ] Compare Traffic behavior and bundled Lines play links. Both versions implement script CRUD (`LinesApp.scala:113–133`, `server/lines.blood:12–16`).
+- [ ] Help: port removals for check-ins, cards, PDFs and friends and opt-in device push (`Main.scala:227,239,271,304,349–357`). Sayings: support a photo with blank text (`Main.scala:163–166`, `client/sayings.blood:384`); decide separately about durable offline photos.
+- [x] TRMNL firmware parity: both implementations announce updates and link to release notes (`Main.scala:96–99`, `client/trmnl_view.blood:51–52`, `client/trmnl.blood:265`). Device installation is not a Scala feature.
 - [ ] Platform: access/admin, session revocation, MCP, location, push, accessibility, existing links and PWAs, logging and recovery. Review pre-alpha TLS and cryptography before sole production use.
 
 ### Evidence and acceptance checks
 
 Proposed priorities below are for review. Each unchecked feature still needs an implementation owner or an explicit decision to defer or retire.
 
-- [ ] **Lists, required:** `ListApp.scala:192–217,403–415,455–471,483–512` vs `server/list.blood:29–52`. Test Shortcut add to a chosen list, revocation, grant checks and rate limits. Deliver one shopping alert per trip to other authorized subscribers. Save/forget store locations and reject imprecise nearest-store readings without storing the shopper's fix.
-- [ ] **Feasts, required:** `FeastsApp.scala:154–156` vs `server/feasts.blood:16–23`: deleting a recipe must clear cached views and active cooking. `RecipeForm.scala:198–225` vs `feasts/forms.blood:54–79` and `client/feasts.blood:385–454`: Blood displays and preserves existing step assignments. Add assignment editing, test round trips and remove dangling references.
-- [ ] **School, blocker:** `SchoolApp.scala:67–104` accepts a menu link, fetches and reads the PDF and saves the month. `server/school.blood:11–18` only reads existing menus. Port the share target and import; verify a new month appears with Scala offline.
-- [ ] **Dance and uploads, blockers:** `dance/schedule.blood:1–3` depends on Scala's startup write. `server/dance_calendar.blood:15–46` serves feeds and saved Google links; `GoogleSubscriptions.scala:36–42,131–137` publishes them. Test schedule edits and calendar updates without duplicate events. `ObjectStore.scala:77–86` configures bucket CORS; provision and test GET/PUT/HEAD for the new origins before handoff.
+- [x] Lists store locations: foreground opt-in save, lookup and forget tested in `e2e/store_locations.cjs`. Nearest is an explicit lookup; consider suggesting the store at trip start.
+- [ ] **Lists, required:** `ListApp.scala:192–217,403–415,455–471`. Test Shortcut add, revocation, grants and rate limits. Deliver one shopping alert per trip to other authorized subscribers.
+- [x] Feasts online deletion: confirmation, authorization, stale links, failure recovery and clearing cached recipes and active cooking tested in `e2e/feasts.cjs`. A queued save from an offline device can still recreate a removed recipe; decide whether to add tombstones.
+- [ ] **Feasts, required:** `RecipeForm.scala:198–225` vs `feasts/forms.blood:54–79`. Add step assignment editing, test round trips and remove dangling references.
+- [ ] **School:** [Reviewed JSON and PDF import](school/IMPORT.md) works independently. `SchoolApp.scala:67–104` also accepts shared links and reads the PDF automatically; port the share target and automatic extraction.
+- [ ] **Dance and uploads, blockers:** stop Scala's startup schedule writer before switching to [Blood publication](dance/SCHEDULE.md). `server/dance_calendar.blood:15–46` serves feeds and saved Google links; port publishing from `GoogleSubscriptions.scala:36–42,131–137`. Disable `ObjectStore.allowBrowsers` before applying [managed CORS](tools/BUCKET_CORS.md); test GET/PUT/HEAD on staging.
 - [ ] **OpenSpaces, blocker:** `OpenSpacesApp.scala:91–106` starts 30-minute scheduling, five-minute Slack refresh and ten-minute location expiry. Verify all three with Scala offline. The separate admin chaos simulator defaults off; propose retiring it.
 - [ ] **Help, blocker:** `HelpApp.scala:51–66` runs reminder delivery. Blood retains settings without delivery. Verify opt-in, disable, and one reminder per due day across restarts.
 
@@ -64,10 +68,12 @@ Proposed priorities below are for review. Each unchecked feature still needs an 
 
 For each job document trigger, pending work, retries, monitoring and rollback. Test with external effects disabled. Ensure exactly one active sender/worker during transfer.
 
-- [ ] Shared scheduling, coordination, retry and logging where needed.
-- [ ] Dance schedule source, video processing and Google Calendar subscriptions; bucket CORS management.
-- [ ] DistributedDiscussion recording processing. School menu imports.
-- [ ] Help daily reminders. Secret Santa pending letters: pause old sender, reconcile pending deliveries, then enable new sender.
+- [x] Shared scheduling, coordination, retry and logging. `jobs/V1` is the first Blood-only migration, applied after the original 77. Only Santa is registered; it starts disabled.
+- [x] Dance schedule operator CLI and local School menu replacement tested with disposable PostgreSQL. CORS tool tested with a mock CLI only.
+- [ ] Dance: verify production video ownership (Blood `351c9c5`, Scala `67f4035`), switch schedule authority, Google Calendar subscriptions and CORS.
+- [ ] DistributedDiscussion: `server/discuss.blood` still queues recordings for Scala. Test processing, episode assembly, restart and error recovery with the isolated bucket.
+- [x] [Secret Santa sender](JOBS.md): tested locally with fake SMTP including concurrent workers, per-letter delay, delivery uncertainty, retry and links. The worker runs separately from HTTP.
+- [ ] Help daily reminders. Secret Santa live handoff: pause Scala, reconcile pending deliveries, then enable the worker on an always-on process. Monitor `running` or `review` after failures.
 - [ ] OpenSpaces automatic scheduling and Slack synchronization.
 
 ## M6. Readiness
@@ -88,3 +94,4 @@ For each job document trigger, pending work, retries, monitoring and rollback. T
 - 2026-12-25 — Flyway 10.21.0 applied 77 SQL files plus 12 schema markers on disposable PostgreSQL 15. Blood `up` replayed zero; a copy restored to OpenSpaces V27 applied only V28. Comparing `pg_dump` without history or ownership showed only the Groceries creation timestamp and a narrower captured `note_change` search path (`openspaces` only). Trigger verified with caller search path `pg_catalog`. Fresh Blood databases have different V15/V19 checksums; use a Flyway-initialized database for dual-server tests.
 - 2026-12-25 — 418 Blood tests passed, check and `blood lint runner migrate` clean. Built macOS, Wasm and Linux; the amd64 Docker image migrated and validated PostgreSQL 16 and served HTTP 200 at `/__health` on an isolated network. No live change.
 - 2026-12-25 — First browser run: missing Chromium in Help and timing failure in Dance. Retried all 36 suites with Playwright 1.49.1 and its matching cached Chromium, `SLOW=3`, on disposable PostgreSQL 15. All passed in 95.3s. No assertions changed. Delegated audits complete; evidence above.
+- 2026-12-25 — Integrated jobs (`jobs/V1`, disabled Santa sender), Feasts deletion, Discussion open-by-ID, reviewed School and Dance schedule imports, Lists store locations and the bucket CORS tool; merged `origin/main` `351c9c5` (Blood Dance video worker). 443 Blood tests, check and scoped lint clean; CORS tool 6/6. Disposable PostgreSQL 15: migrations, jobs, School replacement, Dance publisher and all 37 browser suites passed in 97.8s; `dance_making` passed with real ffmpeg. amd64 image (Debian + ffmpeg 7.1) on an isolated network with PostgreSQL 16: 78 scripts applied across 13 schemas, `/__health` 200, `jobs status santa` reports `enabled=f`, offline `schedule` dry run. Not merged to `main`; nothing deployed and no production change.
