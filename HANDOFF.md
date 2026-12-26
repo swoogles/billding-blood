@@ -45,8 +45,10 @@ For a new session picking up the move from billding-software (Scala) to this rep
   `openspaces` A and AAAA records in Netlify (the wildcard sends it back to Scala). Rehearsed on `billding-rehearsal` with
   `APEX_DOMAIN=apex.localhost`. A real browser sign-in there is still to be tried by the owner.
 - **MCP:** the authorization server and Sayings' tools are live (schema `mcp` V1 applied after snapshot
-  `backup-before-mcp-schema-2026-12-26`). Read-only apps integrated on top of `3116562`; remaining branches:
-  `leaving-mcp-family`, `leaving-mcp-openspaces` (checklist in `MCP_PLAN.md` §5).
+  `backup-before-mcp-schema-2026-12-26`). Read-only apps live. Bus and Traffic passed private rehearsal on the parent
+  domain (page and MCP); Fly certificates requested, DNS unchanged. Family tools integrated (`c381cd8`).
+  OpenSpaces and location still need integration, including lock time, chaos scheduling and the live view. Merge
+  `leaving-auth-host` with host-specific MCP audience checks before changing the auth host.
 - Lists' "someone's shopping" heads-up and Siri adds are live on Blood, reading Scala's `list.push_key` with
   `SCALA_SIGNING_KEY`.
 - Rehearsal: the Neon branch `leaving-scala-rehearsal` (a private copy of production) and the Fly app `billding-rehearsal` (no

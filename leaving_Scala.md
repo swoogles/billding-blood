@@ -6,7 +6,7 @@
 
 Branch `leaving-scala` in `billding-blood`. **New session? Start with [HANDOFF.md](HANDOFF.md).** Read `AGENTS.md`, `README.md`, `DEPLOY.md`, then `git status -sb` and `git log -5 --oneline`. Start at the first open task below. Check upstream changes in both repositories before assuming the inventory still matches. Keep implementation and production activation separate.
 
-**Next:** Finish family and OpenSpaces MCP ports (`MCP_PLAN.md` §5). Rehearse the remaining names individually, including callback URLs and MCP audiences. Ask before changing apex or wildcard DNS. Transfer bucket CORS at shutdown. Blood already owns migrations.
+**Next:** Finish OpenSpaces and location MCP integration (`MCP_PLAN.md` §5). Rehearse the remaining names individually, including callback URLs and MCP audiences. Ask before changing apex or wildcard DNS. Transfer bucket CORS at shutdown. Blood already owns migrations.
 
 At each handoff update **Next**, check only verified items, and append date, change, tests, blockers and owner of any active work below. Keep private data, credentials and database URLs out of this public repo. Delegate isolated fixtures, inventories and tests to smaller models when available. Review history compatibility, side effects and deployments centrally.
 
@@ -97,6 +97,8 @@ For each job document trigger, pending work, retries, monitoring and rollback. T
 - [ ] Stop Scala. On errors, pause Blood workers before restoring Scala ownership and routing. Monitor a full job cycle and reconcile deliveries before archiving Scala and removing compatibility dependencies.
 
 ## Session log
+
+- 2026-12-26 — `5a06936` deployed: unknown MCP client metadata URLs refused, parent-domain Bus and Traffic MCP fixed after rehearsal found 404s. Full suite 126.1s; second private rehearsal returned both tool lists and rejected Lines. Rehearsal stopped. `c381cd8` family tools: 618 unit tests, check, build, focused suites 89.4s, full suite 128.1s. Snapshot `backup-before-mcp-family-2026-12-26` ready. Feasts `add=true` uses the existing Groceries replacement operation with `list_add_items` consent; Dance tools only read. Help initializes a sealed record on first use.
 
 - 2026-12-26 — Read-only MCP ports rebased onto `3116562` (Dance medleys). Scala `e948c67` deployed, blocks old music PUTs and redirects Dance to Blood (307 verified). Snapshot `backup-before-mcp-reads-medleys-2026-12-26` ready. `da8252e`: 603 tests, check, build, focused MCP and Dance suites (8.2s), full disposable suite (133.4s) passed. OAuth client reuse does not require rotating the session key. Automations active; local issue #1 timed out and #2 closed.
 
