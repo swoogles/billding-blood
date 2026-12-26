@@ -63,7 +63,9 @@ const DRAW = {
     } }
   },
   bounce() {
+    // Only as tall as the numbers and the ball resting above them: its hops rise out over the top.
     const s = svg(200, 64)
+    s.setAttribute('viewBox', '0 18 200 42')
     const xs = [...Array(8)].map((_, i) => 14 + i * 23 + (i >= 4 ? 10 : 0))
     const labels = xs.map((x, i) => text(s, x, 48, 17, i + 1))
     const ball = el('circle', { r: 5, stroke: '#000', 'stroke-width': 1.2 }, s)
@@ -130,7 +132,8 @@ export const WIDE = new Set(['bounce', 'strip'])
 
 // Where in the song, over any style that doesn't say it itself. A round one is narrow, so the part's name gets its own line.
 function placeIn(kind, wide) {
-  const w = wide ? 200 : 100, named = kind !== 'eight', twoLines = named && !wide, phrase = kind === 'phrase'
+  if (wide) return placeBeside(kind)
+  const w = 100, named = kind !== 'eight', twoLines = named && !wide, phrase = kind === 'phrase'
   const s = svg(w, twoLines ? 38 : 22)
   const name = twoLines ? text(s, w / 2, 8, 12, '', 'lbl') : null
   const y = twoLines ? 28 : 11, qx = wide ? 146 : 52
@@ -143,6 +146,24 @@ function placeIn(kind, wide) {
     if (twoLines) { fit(name, part, 160); fit(top, `${ordinal(n)} 8`, phrase ? 80 : 160) }
     else fit(top, named && part ? `${part} · ${ordinal(n)} 8` : `${ordinal(n)} 8`, phrase ? 250 : 350)
     fillPhrase(quads, (n - 1) % 4)
+  } }
+}
+
+// For the long ones, which lie in a thin row: the words beside them, sized with the row.
+function placeBeside(kind) {
+  const named = kind !== 'eight'
+  const words = document.createElement('span'), quads = document.createElement('span')
+  const el = document.createElement('span')
+  el.className = 'place'
+  quads.className = 'quads'
+  quads.hidden = kind !== 'phrase'
+  quads.append(...[0, 1, 2, 3].map(() => document.createElement('i')))
+  el.append(words, quads)
+  return { el, update({ eight, part, partEight }) {
+    const n = named && part ? partEight : eight
+    words.textContent = named && part ? `${part} · ${ordinal(n)} 8` : `${ordinal(n)} 8`
+    const q = (n - 1) % 4
+    ;[...quads.children].forEach((b, i) => { b.className = i === q ? 'on' : i < q ? 'past' : '' })
   } }
 }
 

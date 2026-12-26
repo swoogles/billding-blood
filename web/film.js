@@ -296,22 +296,34 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
       if (!box || box.hidden) return
       if (box) box.style.width = ''
       let top
+      box.classList.toggle('across', !!across)
       if (across) {
-        // Across the middle of the picture, between the buttons when there's room beside them, and else below them.
-        const beside = w - 2 * (atTop.offsetWidth + 16), stacked = !low && beside < w * .5
-        box.style.width = `${Math.min(520, stacked ? w * .8 : beside)}px`
-        // In full screen, never more than about a quarter of the picture's height, as on a phone on its side.
-        if (full && box.offsetHeight > h * .28) box.style.width = `${box.offsetWidth * h * .28 / box.offsetHeight}px`
-        Object.assign(box.style, { left: `${x + (w - box.offsetWidth) / 2}px`, right: 'auto', bottom: 'auto' })
-        top = put(box, true, low)
-        box.style.left = `${x + (w - box.offsetWidth) / 2}px`
-        if (stacked) {
-          const tall = box.offsetHeight, buttons = atTop.offsetHeight
-          // Above the picture when the band there has room for both, the counts nearer it; else inside, under the buttons.
-          if (y >= tall + buttons + 24) { top = y - tall - 8; atTop.style.top = `${top - buttons - 8}px` }
-          else { top = buttonsTop < y ? y + 8 : buttonsTop + buttons + 8; if (buttonsTop < y) atTop.style.top = `${y - buttons - 8}px` }
-          box.style.top = `${top}px`
+        // One thin row across the middle of the picture: as tall as `most` allows, shorter if that's too wide for `room`.
+        const most = full ? Math.min(52, h * .14) : Math.min(44, h * .18)
+        const fitTo = (room, tallest = most) => {
+          box.style.setProperty('--row-h', `${tallest}px`)
+          if (box.offsetWidth > room) box.style.setProperty('--row-h', `${Math.max(26, tallest * room / box.offsetWidth)}px`)
+          return box.offsetWidth <= room + 1
         }
+        const end = x + w - 8, after = atTop.offsetLeft + atTop.offsetWidth + 12, row = atTop.firstElementChild?.offsetHeight ?? 36
+        let at
+        // No taller than the buttons when it's beside them.
+        if (!low && fitTo(end - after, Math.min(most, row + 4))) {
+          // Beside the buttons, in their first row: in the picture's middle unless the buttons are in the way.
+          at = Math.min(Math.max(x + (w - box.offsetWidth) / 2, after), end - box.offsetWidth)
+          top = Math.max(0, buttonsTop + (row - box.offsetHeight) / 2)
+        } else {
+          fitTo(w - 16)
+          at = x + (w - box.offsetWidth) / 2
+          top = put(box, true, low)
+          if (!low) {
+            const tall = box.offsetHeight, buttons = atTop.offsetHeight
+            // Above the picture when the band there has room for both, the counts nearer it; else inside, under the buttons.
+            if (y >= tall + buttons + 24) { top = y - tall - 8; atTop.style.top = `${top - buttons - 8}px` }
+            else { top = buttonsTop < y ? y + 8 : buttonsTop + buttons + 8; if (buttonsTop < y) atTop.style.top = `${y - buttons - 8}px` }
+          }
+        }
+        Object.assign(box.style, { left: `${at}px`, top: `${top}px`, right: 'auto', bottom: 'auto' })
       } else top = put(box, left, low)
       // Moving the counts, in full screen: beside them, nearer the middle of the picture.
       if (fixing.hidden || fixing.parentNode !== screen) { if (fixing.parentNode !== screen) Object.assign(fixing.style, { top: '', left: '', right: '' }); return }

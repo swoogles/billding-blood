@@ -61,7 +61,8 @@ run(async person => {
   // The long ones stretch across the top of the picture instead.
   await p.locator('#film select[aria-label="Counts"]').selectOption('strip')
   check('top or bottom for them', (await p.locator('#film select[aria-label="Which corner"] option').allInnerTexts()).join() === 'Across the top,Across the bottom')
-  await until('across the middle', async () => { const c = await where('#film .counts'), v = await where('#film video'); return Math.abs((c.x + c.right) - (v.x + v.right)) < 4 && c.right - c.x > (v.right - v.x) / 2 && c.y - v.y < 60 })
+  await until('across the middle, in one thin row beside the full screen button', async () => { const c = await where('#film .counts'), v = await where('#film video'), b = await where('#film .full-screen'); return Math.abs((c.x + c.right) - (v.x + v.right)) < 4 && c.bottom - c.y <= 45 && c.y < b.bottom && c.x > b.right })
+  await shot(p, 'film-across')
   check("a dancer can't move the counts", !(await p.locator('#film').getByRole('button', { name: 'Counts off?' }).count()))
 
   // Either side of the part's name, buttons hop to the parts the video reaches.
@@ -92,6 +93,11 @@ run(async person => {
   const strip = await p.evaluate(() => { const v = document.querySelector('#film video'), k = Math.min(v.clientWidth / v.videoWidth, v.clientHeight / v.videoHeight); return { top: (v.clientHeight - v.videoHeight * k) / 2, middle: v.clientWidth / 2 } })
   await until('just above the picture', async () => { const c = await where('#film .counts'), b = await where('#film .over'); return c.bottom <= strip.top && strip.top - c.bottom < 20 && Math.abs((c.x + c.right) / 2 - strip.middle) < 3 && b.bottom <= c.y })
   await shot(p, 'film-full-across')
+  // On its side, the row goes beside the buttons, in their row.
+  await p.setViewportSize({ width: 860, height: 400 })
+  await until('in the row of buttons', async () => { const c = await where('#film .counts'), b = await where('#film .over button:last-child'); return c.x > b.right && c.y < b.bottom && c.bottom > b.y && c.bottom - c.y <= 56 })
+  await shot(p, 'film-full-side')
+  await p.setViewportSize({ width: 400, height: 860 })
   await p.locator('#film select[aria-label="Counts"]').evaluate(s => { s.value = 'phrase'; s.dispatchEvent(new Event('change')) })
   await until('a round one at the right edge', async () => { const c = await where('#film .counts'); return c.bottom <= strip.top && strip.top - c.bottom < 20 && c.right > strip.middle * 1.5 })
   await shot(p, 'film-full')

@@ -199,6 +199,16 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film .counts { --count-one: #ffb703; position: absolute; top: 8px; right: 8px; width: clamp(64px, 15%, 150px); display: flex; flex-direction: column; gap: 4px;
   padding: 6px; border-radius: 12px; background: rgba(0,0,0,.5); pointer-events: none; transition: opacity .2s }
 #film .counts.wide { width: clamp(150px, 34%, 340px) }
+/* The long ones, as one thin row `--h` tall with the words beside them. */
+#film .counts.across { flex-direction: row; align-items: center; gap: calc(var(--row-h) * .25); width: auto; height: var(--row-h); padding: 0 calc(var(--row-h) * .25); border-radius: calc(var(--row-h) * .3) }
+#film .counts.across svg { width: auto; height: calc(var(--row-h) * .78) }
+#film .counts .place { display: flex; align-items: center; justify-content: center; gap: 6px; color: #fff; font-weight: 700; font-size: 14px; white-space: nowrap; text-shadow: 0 1px 2px #000 }
+#film .counts.across .place { font-size: calc(var(--row-h) * .36) }
+#film .counts .quads { display: flex; gap: 2px }
+#film .counts .quads[hidden] { display: none }
+#film .counts .quads i { width: .7em; height: .7em; border: 1px solid rgba(255,255,255,.8); border-radius: 2px; background: rgba(0,0,0,.45) }
+#film .counts .quads i.past { background: rgba(255,255,255,.4) }
+#film .counts .quads i.on { background: #fff }
 #film .counts.tall { width: clamp(96px, 22%, 220px) }
 #film .counts.early { opacity: .35 }
 #film .counts svg { display: block; width: 100%; height: auto; overflow: visible }
