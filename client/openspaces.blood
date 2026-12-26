@@ -68,6 +68,9 @@ pub struct Spaces {
     pub nearby: openspaces.Nearby = openspaces.Nearby {},
     pub fixing: bool = false,
     pub demo: openspaces.Chaos = openspaces.Chaos {},
+    /// Counts the page's changes to the demo guests, once sent and once answered, so a look asked before the last one was answered
+    /// is known as old: a look isn't kept in order with changes, and could otherwise say they run again just after they were stopped.
+    pub demo_turn: u64 = 0,
 }
 
 priv const EVENT_PATH: str = "/api/event"

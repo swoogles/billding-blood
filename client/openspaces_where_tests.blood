@@ -1,0 +1,35 @@
+namespace client
+
+priv fn admin_page() -> Model {
+    let m = Model { page: kit.Page { width: 400.0, height: 800.0, widths: txt.Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } } }
+    m.spaces.event.admin = true
+    m.spaces.demo = openspaces.Chaos { allowed: true, topics: true, projects: false }
+    m
+}
+
+priv fn told(mut m: Model, key: str, topics: bool) {
+    let body = std.json.encode(openspaces.Chaos { allowed: true, topics, projects: false })
+    assert m.where_answered(kit.Answer { key: key.clone(), status: 200, body })
+}
+
+test "a look asked before stopping the demo guests can't say they run again" {
+    let m = admin_page()
+    // Live changes ask whether they run, while the admin stops them; the look is answered last.
+    m.where_look()
+    assert m.page.outbox.any(|r: str| -> bool { r.contains("demo-look-0") })
+    m.where_msg(.DemoTopics)
+    told(mut m, "demo-set", false)
+    told(mut m, "demo-look-0", true)
+    assert !m.spaces.demo.topics
+    // Nor one asked while the stop was on its way.
+    m.where_msg(.DemoTopics)
+    m.where_look()
+    told(mut m, "demo-set", true)
+    told(mut m, "demo-look-3", false)
+    assert m.spaces.demo.topics
+    // One asked after is the newest word.
+    m.where_look()
+    assert m.page.outbox.any(|r: str| -> bool { r.contains("demo-look-4") })
+    told(mut m, "demo-look-4", false)
+    assert !m.spaces.demo.topics
+}

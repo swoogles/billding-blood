@@ -13,7 +13,16 @@ priv const LOOK: str = "where-look"
 /// Asks who is sharing, and for an admin whether demo guests are on. It comes as [[Model.where_answered]].
 fn Model.where_look(mut m: Model) {
     m.page.ask(kit.Request { op: "fetch", key: LOOK, method: "GET", path: WHERE_PATH })
-    if m.spaces.event.admin { m.page.ask(kit.Request { op: "fetch", key: "demo-look", method: "GET", path: DEMO_PATH }) }
+    if m.spaces.event.admin { m.page.ask(kit.Request { op: "fetch", key: "$DEMO_LOOK${m.spaces.demo_turn}", method: "GET", path: DEMO_PATH }) }
+}
+
+/// A look at the demo guests, by the turn it was asked at.
+priv const DEMO_LOOK: str = "demo-look-"
+
+/// Sends a change to the demo guests. Its answer is the newest word on them, and any look asked before it is old.
+priv fn Model.demo_change(mut m: Model, key: str, method: str, body: str) {
+    m.spaces.demo_turn += 1
+    m.page.ask(kit.Request { op: "fetch", key: key.clone(), method: method.clone(), path: DEMO_PATH, body: body.clone() })
 }
 
 priv fn Model.sharing(m: Model) -> bool {
@@ -41,17 +50,22 @@ fn Model.where_answered(mut m: Model, a: kit.Answer) -> bool {
         } else if a.key != LOOK { m.page.say(a.why()) }
         return true
     }
-    if a.key.starts_with("demo-") {
+    if a.key.starts_with(DEMO_LOOK) {
+        if a.key != "$DEMO_LOOK${m.spaces.demo_turn}" { return true }
         if a.is_good() { if (try std.json.decode<openspaces.Chaos>(a.body)).ok() is .Some(c) { m.spaces.demo = c } }
-        else if a.key != "demo-look" { m.page.say(a.why()) }
+        return true
+    }
+    if a.key.starts_with("demo-") {
+        m.spaces.demo_turn += 1
+        if a.is_good() { if (try std.json.decode<openspaces.Chaos>(a.body)).ok() is .Some(c) { m.spaces.demo = c } }
+        else { m.page.say(a.why()) }
         return true
     }
     false
 }
 
 priv fn Model.demo_set(mut m: Model, topics: bool, projects: bool) {
-    let want = openspaces.Chaos { allowed: true, topics, projects }
-    m.page.ask(kit.Request { op: "fetch", key: "demo-set", method: "PUT", path: DEMO_PATH, body: std.json.encode(want) })
+    m.demo_change("demo-set", "PUT", std.json.encode(openspaces.Chaos { allowed: true, topics, projects }))
 }
 
 /// What the buttons for places and demo guests do.
@@ -76,7 +90,7 @@ fn Model.where_msg(mut m: Model, msg: SpaceMsg) {
         },
         .DemoTopics => m.demo_set(!m.spaces.demo.topics, m.spaces.demo.projects),
         .DemoProjects => m.demo_set(m.spaces.demo.topics, !m.spaces.demo.projects),
-        .DemoClear => m.page.ask(kit.Request { op: "fetch", key: "demo-clear", method: "DELETE", path: DEMO_PATH }),
+        .DemoClear => m.demo_change("demo-clear", "DELETE", ""),
         _ => {},
     }
 }

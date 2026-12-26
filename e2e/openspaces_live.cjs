@@ -8,6 +8,12 @@ const crypto = require('crypto')
 const ANA = 'ana@example.com', BO = 'bo@example.com', CY = 'cy@example.com'
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 const gone = (p, ...words) => async () => { const t = await tree(p); return words.every(w => !t.includes(w)) }
+// Whether `words` are anywhere on the page, scrolling down and then up to them: only what's near the screen is in the tree, and
+// what the demo guests add above moves the buttons out of it.
+const somewhere = (p, words) => async () => {
+  for (const down of [true, false]) { try { await reach(p, words, down, false); return true } catch {} }
+  return false
+}
 const where = async p => (await p.api('GET', '/api/event/where')).json()
 const demo = async p => (await p.api('GET', '/api/event/demo')).json()
 // A device whose position is the page's `window.spot`, which counts how often it's asked and insists on a fresh fix.
@@ -116,9 +122,10 @@ run(async person => {
   const real = (await ana.api('POST', '/api/event/topics', { id: crypto.randomUUID(), title: 'A real topic' })).status()
   check('a real topic', real === 200)
   await reach(ana, 'Start demo topics')
-  await until('the page says they run', has(ana, 'Stop demo topics'))
+  await until('the page says they run', somewhere(ana, 'Stop demo topics'))
+  // One random thing a second, of four kinds, so three topics and three votes can take a while.
   await until('guests make topics and take part', () => Number(sql(`SELECT count(*) FROM openspaces.discussions WHERE starts_with(facilitator, 'demo-guest-')`)) >= 3 &&
-    Number(sql(`SELECT count(*) FROM openspaces.topic_votes WHERE starts_with(github_username, 'demo-guest-')`)) >= 3)
+    Number(sql(`SELECT count(*) FROM openspaces.topic_votes WHERE starts_with(github_username, 'demo-guest-')`)) >= 3, 30_000)
   check('made-up, plainly', sql(`SELECT bool_and(github_username ~ '^demo-guest-[0-9]+$') FROM openspaces.users WHERE starts_with(github_username, 'demo-guest-')`) === 't')
   const shape = who => sql(`SELECT string_agg(k, ',' ORDER BY k) FROM (SELECT DISTINCT jsonb_object_keys(payload->'AddResult'->'discussion') k FROM openspaces.confirmed_actions
     WHERE action_type = 'AddResult' AND ${who}) s`)
@@ -127,7 +134,7 @@ run(async person => {
   check('no two topics in one room', sql(`SELECT count(*) FROM (SELECT time_slot_id FROM openspaces.discussions WHERE deleted_at IS NULL AND time_slot_id IS NOT NULL GROUP BY 1 HAVING count(*) > 1) s`) === '0')
   await until('guests suggest and sign up too', () => Number(sql(`SELECT count(*) FROM openspaces.activities WHERE starts_with(creator, 'demo-guest-')`)) + Number(sql(`SELECT count(*) FROM openspaces.lightning_talks WHERE starts_with(speaker, 'demo-guest-')`)) > 0, 30_000)
   await reach(ana, 'Stop demo topics')
-  await until('the page says they stopped', has(ana, 'Start demo topics'))
+  await until('the page says they stopped', somewhere(ana, 'Start demo topics'))
   await nap(1500)
   const steady = sql(`SELECT count(*) FROM openspaces.confirmed_actions`)
   await nap(3000)
