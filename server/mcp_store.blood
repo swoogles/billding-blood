@@ -1,0 +1,92 @@
+/// The MCP clients people let in (`mcp.connections`, Blood's own schema): made on the consent page, turned on by trading
+/// their code, looked at on every call, and turned off by their person, by an admin, or by the client itself.
+namespace billding
+
+/// One client someone let into one MCP.
+pub struct Connection {
+    pub id: str,
+    pub email: str,
+    pub client_id: str,
+    pub client_name: str,
+    pub app: str,
+    pub resource: str,
+    pub redirect_uri: str,
+    pub code_challenge: str,
+    pub scope: Option<str> = .None,
+    pub writes: Vec<str> = [],
+    /// Whether its code was traded for tokens.
+    pub live: bool = false,
+    pub revoked: bool = false,
+    pub created_at: str = "",
+    pub used_at: str = "",
+}
+
+priv fn mcp_db(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult needs { Db } fails { DbFailed } { Db.query("mcp-$stage", sql, params)? }
+
+priv const CONNECTION_COLUMNS: str = """
+    id::text, email, client_id, client_name, app, resource, redirect_uri, code_challenge, scope, to_json(writes),
+    (code_used_at IS NOT NULL)::int, (revoked_at IS NOT NULL)::int, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI'),
+    coalesce(to_char(used_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI'), '')
+    """
+
+priv fn connection_at(row: Vec<Option<Vec<u8>>>) -> Connection {
+    Connection {
+        id: text_at(row, 0), email: text_at(row, 1), client_id: text_at(row, 2), client_name: text_at(row, 3), app: text_at(row, 4),
+        resource: text_at(row, 5), redirect_uri: text_at(row, 6), code_challenge: text_at(row, 7), scope: opt_at(row, 8), writes: words_at(row, 9),
+        live: number_at(row, 10) == 1, revoked: number_at(row, 11) == 1, created_at: text_at(row, 12), used_at: text_at(row, 13),
+    }
+}
+
+/// An approval, waiting for its code. Approvals nobody finished are cleared after a day.
+pub fn approve_connection(c: Connection) -> str needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let id = fresh_id("mcp-approve")?
+    let _ = mcp_db("forget-unfinished", "DELETE FROM mcp.connections WHERE code_used_at IS NULL AND created_at < now() - interval '1 day'", [])?
+    let sql = """
+        INSERT INTO mcp.connections (id, email, client_id, client_name, app, resource, redirect_uri, code_challenge, scope, writes)
+        VALUES ($$1::uuid, $$2, $$3, $$4, $$5, $$6, $$7, $$8, $$9, $$10::text[])
+        """
+    let _ = mcp_db("approve", sql, [t(id), t(canonical_email(c.email)), t(c.client_id), t(c.client_name), t(c.app), t(c.resource), t(c.redirect_uri), t(c.code_challenge), maybe(c.scope), text_array(c.writes)])?
+    id
+}
+
+/// The connection, whatever its state.
+pub fn connection_of(id: str) -> Option<Connection> needs { Db } fails { DbFailed } {
+    if !is_uuid(id) { return .None }
+    let found = mcp_db("find", "SELECT $CONNECTION_COLUMNS FROM mcp.connections WHERE id = $$1::uuid", [t(id)])?
+    if found.rows.is_empty() { .None } else { .Some(connection_at(found.rows[0])) }
+}
+
+/// Turns the approval on, once: a code traded twice finds it already on.
+pub fn take_code(id: str) -> bool needs { Db } fails { DbFailed } {
+    let sql = "UPDATE mcp.connections SET code_used_at = now(), used_at = now() WHERE id = $$1::uuid AND code_used_at IS NULL AND revoked_at IS NULL RETURNING 1"
+    !mcp_db("take-code", sql, [t(id)])?.rows.is_empty()
+}
+
+/// The connection a token names, if it's on and not turned off. Notes that it was used, at most once a minute.
+pub fn live_connection(id: str) -> Option<Connection> needs { Db } fails { DbFailed } {
+    if !is_uuid(id) { return .None }
+    let sql = """
+        UPDATE mcp.connections SET used_at = CASE WHEN used_at < now() - interval '1 minute' THEN now() ELSE used_at END
+        WHERE id = $$1::uuid AND code_used_at IS NOT NULL AND revoked_at IS NULL RETURNING $CONNECTION_COLUMNS
+        """
+    let found = mcp_db("live", sql, [t(id)])?
+    if found.rows.is_empty() { .None } else { .Some(connection_at(found.rows[0])) }
+}
+
+/// Turns it off for good. `email`, when not "", must be its person's. Whether it was on.
+pub fn revoke_connection(id: str, email: str, by: str) -> bool needs { Db } fails { DbFailed } {
+    if !is_uuid(id) { return false }
+    let sql = """
+        UPDATE mcp.connections SET revoked_at = now(), revoked_by = $$3
+        WHERE id = $$1::uuid AND revoked_at IS NULL AND ($$2 = '' OR email = $$2) RETURNING 1
+        """
+    !mcp_db("revoke", sql, [t(id), t(if email.is_empty() { "" } else { canonical_email(email) }), t(by)])?.rows.is_empty()
+}
+
+/// Every client `email` has let in, newest first.
+pub fn connections_of(email: str) -> Vec<Connection> needs { Db } fails { DbFailed } {
+    let out: Vec<Connection> = []
+    let sql = "SELECT $CONNECTION_COLUMNS FROM mcp.connections WHERE email = $$1 AND code_used_at IS NOT NULL ORDER BY revoked_at IS NOT NULL, created_at DESC LIMIT 100"
+    for row in mcp_db("list", sql, [t(canonical_email(email))])?.rows { out.push(connection_at(row)) }
+    out
+}

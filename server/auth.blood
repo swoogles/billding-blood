@@ -22,9 +22,10 @@ pub fn authorize_url(config: Config, p: Provider, client: OAuthClient, state: st
     }
 }
 
-/// Back to the app that asked, with a code for it; or, if no app did, to this site's front page.
+/// Back to the app that asked, with a code for it; or, if no app did, to the MCP authorization that sent them, or this
+/// site's front page.
 priv fn send_back(config: Config, ask: Ask, email: str) -> http.Response needs { std.sys.Clock } {
-    if ask.app.is_empty() { return see("/") }
+    if ask.app.is_empty() { return see(resume_of(ask.back)) }
     let code = Code { email: email.clone(), app: ask.app.clone(), nonce: ask.nonce.clone(), until: seconds_now() + CODE_SECONDS }
     let key = config.signing_key
     see("${ask_url(config, ask)}$CALLBACK?ask=${sealed(key, "ask", ask)}&code=${sealed(key, "code", code)}")

@@ -1,0 +1,108 @@
+/// Sayings for agents, as the Scala app's `SayingsTools` and `SayingsApp.agentReads`: the families someone is in, a
+/// family's sayings, and writing one down, which only a connection allowed to add sayings sees. Each checks membership
+/// as the app's own routes do, on the same `sayings` tables.
+namespace billding
+
+pub fn sayings_tools() -> Vec<AgentTool> {
+    [
+        AgentTool { app: "sayings", name: "my_families", description: "My family IDs, names and saying counts.", kind: .Read },
+        AgentTool { app: "sayings", name: "list_sayings", description: "Sayings for a family id from my_families.", kind: .ReadById },
+        AgentTool {
+            app: "sayings", name: "add_saying", writes: true,
+            description: "Save a new family saying exactly as supplied. The signed-in user is the submitter. Ask which family if ambiguous.",
+            fields: [
+                AgentField { name: "text", description: "The quote or story, up to 5000 characters.", example: "Clouds are sky pillows." },
+                AgentField { name: "familyId", description: "ID from my_families. Omit if you belong to only one family.", example: "f1", optional: true },
+                AgentField { name: "speaker", description: "Optional child name or ID, separate from the submitter. Put other attribution in the text.", example: "Sam", optional: true },
+            ],
+        },
+    ]
+}
+
+/// A saying as the Scala app's `Api.EntryView` has it.
+@derive(std.Json)
+pub struct AgentSaying {
+    pub id: str,
+    pub text: str,
+    pub authorName: str,
+    pub createdAt: str,
+    pub photos: Vec<str>,
+    pub mine: bool,
+    @std.Json(omit_empty: true) pub kidId: Option<str> = .None,
+    @std.Json(omit_empty: true) pub kidName: Option<str> = .None,
+    @std.Json(omit_empty: true) pub kidBirthDate: Option<str> = .None,
+}
+
+/// What `add_saying` answers, as the Scala app's `/api/sayings`.
+@derive(std.Json)
+pub struct AgentSaved {
+    pub id: str,
+    pub submitter: str,
+}
+
+pub fn run_sayings(config: Config, caller: Caller, name: str, args: Map<str, str>) -> str
+    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { mcp.ToolError }
+{
+    let me = canonical_email(caller.email)
+    sayings_answer(name, args, me) catch {
+        DbFailed {} => fail mcp.ToolError { message: "App data unavailable." },
+        Refusal { why, .. } => fail mcp.ToolError { message: why },
+        mcp.ToolError { message } => fail mcp.ToolError { message },
+    }
+}
+
+priv fn sayings_answer(name: str, args: Map<str, str>, me: str) -> str needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcp.ToolError } {
+    if name == "my_families" { return std.json.encode(families_of(me)?) }
+    if name == "list_sayings" { return std.json.encode(family_sayings(args.lookup("id") ?? "", me)?) }
+    if name == "add_saying" { return std.json.encode(agent_adds_saying(args, me)?) }
+    fail unavailable()
+}
+
+/// The family's own sayings, newest first, for someone in it: what the Scala app's `/api/families/{id}/entries` answers.
+priv fn family_sayings(family: str, me: str) -> Vec<AgentSaying> needs { Db } fails { DbFailed, Refusal } {
+    if !is_uuid(family) || !in_family(family, me)? { fail Refusal { status: 404, why: "No such family." } }
+    let found = Db.query("sayings-agent-list", """
+        SELECT e.id::text, e.text, e.author_name, to_char(e.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), (lower(e.author_email) = $$2)::int,
+          (SELECT string_agg(p.id::text, ',' ORDER BY p.created_at, p.id) FROM sayings.photos p WHERE p.entry_id = e.id),
+          c.id::text, c.name, c.birth_date::text
+        FROM sayings.entries e LEFT JOIN sayings.children c ON c.id = e.child_id
+        WHERE e.family_id = $$1::uuid ORDER BY e.created_at DESC, e.id
+        """, [t(family), t(me)])?
+    let out: Vec<AgentSaying> = []
+    for row in found.rows {
+        out.push(AgentSaying {
+            id: text_at(row, 0), text: text_at(row, 1), authorName: text_at(row, 2), createdAt: text_at(row, 3), mine: number_at(row, 4) == 1,
+            photos: if row[5] is .Some(_) { text_at(row, 5).split(",") } else { [] },
+            kidId: opt_at(row, 6), kidName: opt_at(row, 7), kidBirthDate: opt_at(row, 8),
+        })
+    }
+    out
+}
+
+/// Writes a saying down as the Scala app's tool and `/api/sayings` do: in the family named, or their only one; said by
+/// the kid named or with that id, or the family's only kid; written by them.
+priv fn agent_adds_saying(args: Map<str, str>, me: str) -> AgentSaved needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcp.ToolError } {
+    let families = families_of(me)?
+    let chosen = args.lookup("familyId")
+    let id = ""
+    if chosen is .Some(asked_for) { for f in families { if f.id == asked_for { id = f.id.clone() } } }
+    else if families.len() == 1 { id = families[0].id.clone() }
+    if id.is_empty() { fail mcp.ToolError { message: "Choose a family from my_families." } }
+    let text = (args.lookup("text") ?? "").trim()
+    if txt.count_chars(text) > sayings.MAX_TEXT { fail mcp.ToolError { message: "The saying is longer than 5000 characters." } }
+    if text.is_empty() { fail mcp.ToolError { message: "Supply 1–5000 characters." } }
+    let kid = ""
+    if args.lookup("speaker") is .Some(said) {
+        let who = std.text.ascii_lower_str(said.trim())
+        let matches: Vec<str> = []
+        let sql = "SELECT id::text FROM sayings.children WHERE family_id = $$1::uuid AND (lower(name) = $$2 OR id::text = $$3)"
+        for row in Db.query("sayings-agent-kid", sql, [t(id), t(who), t(said.trim())])?.rows { matches.push(text_at(row, 0)) }
+        if matches.len() != 1 { fail mcp.ToolError { message: "Choose a child in this family." } }
+        kid = matches[0].clone()
+    }
+    let saying = fresh_id("sayings-agent-add")?
+    let submitter = txt.first_name(me)
+    add_saying(id, sayings.NewSaying { id: saying.clone(), text, authorName: submitter.clone(), kidId: kid }, me, .None)?
+    log("info", "sayings-agent", "a saying written by an agent", "")
+    AgentSaved { id: saying, submitter }
+}

@@ -1,0 +1,153 @@
+/// Who an MCP client is, by its `client_id`, as the Scala app's `ClientResolver` has it: one this site registered
+/// (Dynamic Client Registration), one of the clients pinned below, or a Client ID Metadata Document at an https address.
+namespace billding
+
+/// A client as the authorization server knows it.
+pub struct KnownClient {
+    pub id: str,
+    pub name: str,
+    pub redirects: Vec<str>,
+}
+
+/// Why a client isn't one we know.
+pub struct UnknownClient {
+    pub why: str,
+}
+
+/// What a registered client's id says of it, signed. Its fields are named as the Scala app's `RegisteredClient`.
+@derive(std.Json)
+pub struct RegisteredClient {
+    pub redirectUris: Vec<str>,
+    pub clientName: Option<str> = .None,
+}
+
+/// Registered ids look like the Scala app's: `bscl_`, the base64url of the JSON, a dot, and the base64url of its HMAC.
+const CLIENT_PREFIX: str = "bscl_"
+
+/// `value` signed for `label` the Scala app's way (`Signer.sign`): so an id either one registered opens on the other,
+/// whose key `scala_key` is.
+pub fn scala_signed(key: [u8], label: str, prefix: str, json: str) -> str {
+    let payload = std.enc.base64_str(std.bytes.of_str(json), .UrlNoPad)
+    let mac = std.crypto.hmac_sha256(key, std.bytes.of_str("billding-v1.$label.$payload"))
+    "$prefix$payload.${std.enc.base64_str(mac, .UrlNoPad)}"
+}
+
+/// The JSON a value signed the Scala app's way holds, if `key` signed it for `label`.
+pub fn scala_opened(key: [u8], label: str, prefix: str, token: str) -> Option<str> {
+    if key.is_empty() || !token.starts_with(prefix) { return .None }
+    let parts = token[prefix.len()..].clone().split(".")
+    if parts.len() != 2 { return .None }
+    let given = std.enc.base64_decode_vec(parts[1], .UrlNoPad) catch { _ => return .None }
+    let mac = std.crypto.hmac_sha256(key, std.bytes.of_str("billding-v1.$label.${parts[0]}"))
+    let ours: Vec<u8> = []
+    for b in mac { ours.push(b) }
+    if !std.crypto.ct_eq(ours.view_of(), given.view_of()) { return .None }
+    let bytes = std.enc.base64_decode_vec(parts[0], .UrlNoPad) catch { _ => return .None }
+    (try std.text.from_utf8(bytes)).ok()
+}
+
+/// RFC 7591: public clients only, and only redirects a person's browser can safely be sent to.
+pub fn register_client(config: Config, body: str) -> (str, RegisteredClient) fails { UnknownClient } {
+    let v = std.json.Value.parse(body) catch { _ => fail UnknownClient { why: "the body must be a JSON object" } }
+    if !v.is_object() { fail UnknownClient { why: "the body must be a JSON object" } }
+    let uris: Vec<str> = []
+    if v.get_view("redirect_uris") is .Some(list) {
+        for i in 0..list.len() { if list.at_view(i) is .Some(u) { if u.as_str() is .Some(s) { uris.push(s.clone()) } } }
+    }
+    if uris.is_empty() { fail UnknownClient { why: "redirect_uris is required" } }
+    for u in uris { if !acceptable_redirect(u) { fail UnknownClient { why: "unacceptable redirect URI: $u" } } }
+    let method = (v.get_view("token_endpoint_auth_method") ?? std.json.Value.Null).as_str() ?? "none"
+    if method != "none" { fail UnknownClient { why: "only public clients (token_endpoint_auth_method none) are supported" } }
+    let named = (v.get_view("client_name") ?? std.json.Value.Null).as_str()
+    let name: Option<str> = if named is .Some(n) { .Some(txt.first_chars(n, 100)) } else { .None }
+    let client = RegisteredClient { redirectUris: uris, clientName: name }
+    (scala_signed(config.signing_key, "client", CLIENT_PREFIX, std.json.encode(client)), client)
+}
+
+/// Copied from their publishers, as the Scala app does: claude.ai's document sits behind a challenge that refuses
+/// servers in data centers. Its redirects stay on the publisher's own domain. Claude Code takes any loopback port.
+pub fn pinned_clients() -> Vec<KnownClient> {
+    [
+        KnownClient { id: "https://claude.ai/oauth/mcp-oauth-client-metadata", name: "Claude", redirects: ["https://claude.ai/api/mcp/auth_callback"] },
+        KnownClient { id: "https://claude.ai/oauth/claude-code-client-metadata", name: "Claude Code", redirects: ["http://localhost/callback", "http://127.0.0.1/callback"] },
+    ]
+}
+
+/// The client `id` names. One this site or the Scala app registered opens with either's key, so a client keeps its
+/// registration when a name moves from one to the other.
+pub fn resolve_client(config: Config, id: str) -> KnownClient needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { UnknownClient } {
+    if id.starts_with(CLIENT_PREFIX) {
+        let json = scala_opened(config.signing_key, "client", CLIENT_PREFIX, id) ?? scala_opened(config.scala_signing_key, "client", CLIENT_PREFIX, id)
+            ?? fail UnknownClient { why: "unknown client" }
+        let c = std.json.decode<RegisteredClient>(json) catch { _ => fail UnknownClient { why: "unknown client" } }
+        return KnownClient { id: id.clone(), name: c.clientName ?? "An MCP client", redirects: c.redirectUris }
+    }
+    for c in pinned_clients() { if c.id == id { return c.clone() } }
+    if id.starts_with("https://") { return client_document(id)? }
+    fail UnknownClient { why: "unknown client" }
+}
+
+priv const DOCUMENT_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 3000, headers_ms: 4000, total_ms: 5000, idle_ms: 3000 }
+
+/// A Client ID Metadata Document. Fetching an address a client names could reach inside, so it's https only, with no
+/// redirects followed, briefly, and small; `http.Client` refuses private addresses outside tests.
+priv fn client_document(url: str) -> KnownClient needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { UnknownClient } {
+    if url.contains("#") { fail UnknownClient { why: "client_id must not carry a fragment" } }
+    let req = http.ClientRequest.new(.Get, url).with_header("Accept", "application/json") catch { _ => fail UnknownClient { why: "client_id is not a valid URL" } }
+    let reply = http.Client.execute(req.with_timeout(DOCUMENT_PATIENCE)) catch { e => fail UnknownClient { why: "client metadata fetch failed: ${e.describe()}" } }
+    if reply.status != 200 { fail UnknownClient { why: "client metadata returned ${reply.status}" } }
+    let body = reply.text() catch { _ => fail UnknownClient { why: "client metadata unreadable" } }
+    if body.len() > 65536 { fail UnknownClient { why: "client metadata too large" } }
+    let doc = std.json.Value.parse(body) catch { _ => fail UnknownClient { why: "client metadata isn't a JSON object" } }
+    if (doc.get_view("client_id") ?? std.json.Value.Null).as_str() != .Some(url.clone()) { fail UnknownClient { why: "client metadata names a different client_id" } }
+    let uris: Vec<str> = []
+    if doc.get_view("redirect_uris") is .Some(list) {
+        for i in 0..list.len() { if list.at_view(i) is .Some(u) { if u.as_str() is .Some(s) { uris.push(s.clone()) } } }
+    }
+    if uris.is_empty() { fail UnknownClient { why: "client metadata has no redirect_uris" } }
+    let named = (doc.get_view("client_name") ?? std.json.Value.Null).as_str()
+    KnownClient { id: url.clone(), name: if named is .Some(n) { txt.first_chars(n, 100) } else { host_of_url(url) }, redirects: uris }
+}
+
+/// `https`, or `http` on a loopback host for an app on this computer (RFC 8252); never a fragment.
+pub fn acceptable_redirect(uri: str) -> bool {
+    if uri.contains("#") || uri.contains(" ") { return false }
+    if uri.starts_with("https://") { return !host_of_url(uri).is_empty() }
+    uri.starts_with("http://") && is_loopback_host(host_of_url(uri))
+}
+
+priv fn is_loopback_host(host: str) -> bool { host == "127.0.0.1" || host == "localhost" || host == "[::1]" }
+
+/// The host of an absolute URL, without port, user or path; "" when it has none.
+pub fn host_of_url(url: str) -> str {
+    let start: u64 = (url.find("://") ?? return "") + 3
+    let rest = url[start..].clone()
+    let end = rest.len()
+    for stop in ["/", "?", "#"] { if (try rest.find(stop)).ok() is .Some(at) { if at < end { end = at } } }
+    let authority = rest[0..end].clone()
+    let at_sign: u64 = (try authority.find("@")).ok() ?? authority.len()
+    if at_sign < authority.len() { authority = authority[at_sign + 1..].clone() }
+    if authority.starts_with("[") { return std.text.ascii_lower_str(authority[0..(authority.find("]") ?? (authority.len() - 1)) + 1].clone()) }
+    let colon: u64 = authority.find(":") ?? authority.len()
+    std.text.ascii_lower_str(authority[0..colon].clone())
+}
+
+/// Whether `client` may be sent back to `asked`: one of its own, exactly, or for a native app's loopback address any
+/// port in place of the one it registered without (RFC 8252 §7.3), with the same host, path and query.
+pub fn KnownClient.allows_redirect(client: KnownClient, asked: str) -> bool {
+    if client.redirects.contains(asked) { return true }
+    if !asked.starts_with("http://") || asked.contains("#") { return false }
+    let host = host_of_url(asked)
+    if !is_loopback_host(host) { return false }
+    let origin = "http://$host"
+    if !asked.starts_with("$origin:") { return false }
+    let rest = asked[origin.len() + 1..].clone()
+    let digits: u64 = 0
+    while digits < rest.len() && rest.byte(digits) >= 48 && rest.byte(digits) <= 57 { digits += 1 }
+    if digits == 0 || digits > 5 || rest.byte(0) == 48 { return false }
+    let port = std.num.parse_u64(rest[0..digits].clone()) ?? 0
+    if port > 65535 { return false }
+    let suffix = rest[digits..].clone()
+    if !suffix.is_empty() && !suffix.starts_with("/") && !suffix.starts_with("?") { return false }
+    client.redirects.contains("$origin$suffix")
+}

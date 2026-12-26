@@ -130,6 +130,7 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
         work(mut b, .Post, "/api/trouble", TROUBLE)?
         work(mut b, .Get, "/auth/admin", TO_ADMIN)?
         app_routes(mut b)?
+        mcp_routes(mut b)?
         work(mut b, .Get, "/api/lists/{id}/live", LIST_LIVE)?
         work(mut b, .Get, FEASTS_CHANGES, FEASTS_LIVE)?
         work(mut b, .Get, "/api/talks/{id}/live", DISCUSS_LIVE)?
@@ -152,7 +153,11 @@ pub layer Workers(config: Config, assets: Assets, conns: Conns): http.WorkerHand
     Live, Mail, Post, Links, Shelf, http.Client, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio
 } {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
-        provide { Db.One(conns) } { answer(config, assets, req) }
+        provide { Db.One(conns) } {
+            let route = req.route_id()
+            if is_mcp_route(route) { return .Reply(answer_mcp(config, req, route, site_of(hostname_of(req.header("Host") ?? ""), config.base_domain))) }
+            answer(config, assets, req)
+        }
     }
 }
 

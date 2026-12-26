@@ -1,0 +1,360 @@
+/// The auth site as the OAuth 2.1 authorization server for every MCP here, at the Scala app's paths and with its rules
+/// (`McpAuthorization.scala`): a client finds it from an MCP's protected resource metadata, registers or names its
+/// metadata document, and sends the person to `/oauth/authorize` with PKCE (S256) and that MCP's URL as `resource`. They
+/// sign in as for any app, may only go on if they get into the app, and approve on a consent page, ticking each write
+/// they allow. The client trades the one-time code for an access token (an hour) and a refresh token (30 days), both for
+/// that one MCP only.
+///
+/// Unlike the Scala app's, each approval is a row (`mcp.connections`): the code works once, every call checks the row,
+/// and its person can turn it off on `/connections`. Tokens are signed with this site's key, so the Scala app's don't
+/// open here, and clients sign in again (README, "Agents").
+namespace billding
+
+const ACCESS_SECONDS: i64 = 3600
+const REFRESH_SECONDS: i64 = 2592000
+
+/// An approval on its way through the consent page. `nonce` is also a cookie there, so only the browser shown the page
+/// can approve, and only as `email`.
+@derive(std.Json)
+pub struct McpAsk {
+    pub email: str,
+    pub client_id: str,
+    pub client_name: str,
+    pub redirect_uri: str,
+    pub challenge: str,
+    pub resource: str,
+    pub app: str,
+    pub scope: Option<str> = .None,
+    pub state: Option<str> = .None,
+    pub nonce: str,
+    pub until: i64,
+}
+
+/// A one-time code, an access token or a refresh token: which connection, for which MCP, until when. Each is signed for
+/// its own purpose, so none passes for another.
+@derive(std.Json)
+pub struct McpToken {
+    pub connection: str,
+    pub resource: str,
+    pub until: i64,
+}
+
+/// The authorization server's metadata (RFC 8414), as the Scala app's, with where to revoke a token.
+pub fn as_metadata(config: Config) -> str {
+    let issuer = site_url(config, "auth")
+    let fields: Vec<str> = [
+        "\"issuer\":${std.json.encode(issuer)}",
+        "\"authorization_endpoint\":${std.json.encode("$issuer/oauth/authorize")}",
+        "\"token_endpoint\":${std.json.encode("$issuer/oauth/token")}",
+        "\"registration_endpoint\":${std.json.encode("$issuer/oauth/register")}",
+        "\"revocation_endpoint\":${std.json.encode("$issuer/oauth/revoke")}",
+        "\"response_types_supported\":[\"code\"]",
+        "\"grant_types_supported\":[\"authorization_code\",\"refresh_token\"]",
+        "\"code_challenge_methods_supported\":[\"S256\"]",
+        "\"token_endpoint_auth_methods_supported\":[\"none\"]",
+        "\"revocation_endpoint_auth_methods_supported\":[\"none\"]",
+        "\"client_id_metadata_document_supported\":true",
+        "\"authorization_response_iss_parameter_supported\":true",
+    ]
+    "{${std.text.join(fields, ",")}}"
+}
+
+/// As the Scala app's `Web.cors`: MCP clients in a browser may call these.
+pub fn with_cors(move r: http.Response) -> http.Response {
+    r.with_header("Access-Control-Allow-Origin", "*")
+        .with_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+        .with_header("Access-Control-Allow-Headers", "Content-Type, Authorization, MCP-Protocol-Version, Mcp-Session-Id, Mcp-Method, Mcp-Name")
+        .with_header("Access-Control-Expose-Headers", "WWW-Authenticate, Mcp-Session-Id")
+}
+
+priv fn mcp_json(status: u16, body: str) -> http.Response {
+    http.Response.text(status, body.clone()).with_content_type("application/json").with_header("Cache-Control", "no-store")
+}
+
+/// An OAuth error (RFC 6749 §5.2).
+pub fn oauth_error(status: u16, error: str, description: str) -> http.Response {
+    mcp_json(status, "{\"error\":${std.json.encode(error)},\"error_description\":${std.json.encode(description)}}")
+}
+
+/// `uri` with `pairs` added to its query.
+pub fn with_query(uri: str, pairs: Vec<(str, str)>) -> str {
+    let parts: Vec<str> = []
+    for (k, v) in pairs { parts.push("${txt.url_part(k)}=${txt.url_part(v)}") }
+    "$uri${if uri.contains("?") { "&" } else { "?" }}${std.text.join(parts, "&")}"
+}
+
+/// The writes a consent page offers for `app`'s MCP: a tool's name at the bare domain, and what it does. Each is offered
+/// on the bare domain's MCP and on the MCPs of the apps it writes to, as the Scala app's `actions`, and only once that
+/// app's tools are here.
+pub fn writes_for(app: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let offered: Vec<(str, str, Vec<str>)> = [
+        ("sayings_add_saying", "Add family sayings", ["sayings"]),
+        ("help_record_check_in", "Save private Help check-ins", ["help"]),
+        ("list_add_items", "Add to family lists", ["list", "feasts"]),
+    ]
+    for (key, label, apps) in offered {
+        let here = for a in apps { if agent_apps().contains(a) { break true } } else { false }
+        if here && (app == HOME || apps.contains(app)) { out.push((key.clone(), label.clone())) }
+    }
+    out
+}
+
+/// The app whose MCP is at `resource`, its trailing slash aside.
+pub fn app_for_resource(config: Config, resource: str) -> Option<str> {
+    let r = if resource.ends_with("/") { resource[0..resource.len() - 1].clone() } else { resource.clone() }
+    for app in mcp_sites() { if r == mcp_resource(config, app) { return .Some(app.clone()) } }
+    .None
+}
+
+/// `GET /oauth/authorize`: signed in and let into the app, the consent page; else the sign-in page, coming back here.
+pub fn mcp_authorize(config: Config, req: http.Request) -> http.Response needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let q = query_of(req)
+    let client_id = asked(q, "client_id").trim()
+    let redirect = asked(q, "redirect_uri").trim()
+    if client_id.is_empty() || redirect.is_empty() { return mcp_refused("The sign-in request is missing its client or return address.") }
+    let client = resolve_client(config, client_id) catch {
+        UnknownClient { why } => {
+            log("warn", "mcp-authorize", "client not recognized", why)
+            return mcp_refused("This app isn't recognized: ${escaped(why)}.")
+        },
+    }
+    // Without a client and a return address both known, nobody is sent anywhere.
+    if !client.allows_redirect(redirect) {
+        log("warn", "mcp-authorize", "redirect URI not registered", client.name)
+        return mcp_refused("This app asked to return to an address it didn't register.")
+    }
+    let state = asked(q, "state")
+    let state_back: Option<str> = if state.is_empty() { .None } else { .Some(state.clone()) }
+    if asked(q, "response_type") != "code" { return see(mcp_error_return(config, redirect, state_back, "unsupported_response_type", "only the code flow is supported")) }
+    let challenge = asked(q, "code_challenge")
+    if asked(q, "code_challenge_method") != "S256" || challenge.is_empty() { return see(mcp_error_return(config, redirect, state_back, "invalid_request", "PKCE with S256 is required")) }
+    let resource = asked(q, "resource").trim()
+    let .Some(app) = app_for_resource(config, resource) else {
+        log("warn", "mcp-authorize", "no MCP server at that resource", txt.first_chars(resource, 100))
+        return see(mcp_error_return(config, redirect, state_back, "invalid_target", "resource must be the MCP URL of an app served here"))
+    }
+    let .Some(email) = signed_in(config, req, "auth") else {
+        let .Some(nonce) = new_nonce("mcp-authorize") else { return mcp_refused("Something went wrong. Try again in a moment.") }
+        let raw = std.text.from_utf8_lossy(req.query())
+        return sign_in_page(config, 200, Ask { app: "", back: "$AUTHORIZE_PATH?$raw", nonce, until: seconds_now() + PENDING_SECONDS }, "")
+    }
+    if app != HOME && !gets_in(config, email, app)? {
+        log("warn", "mcp-authorize", "no grant for the app", app)
+        return see(mcp_error_return(config, redirect, state_back, "access_denied", "$email doesn't have access to ${mcp_app_title(app)}"))
+    }
+    let .Some(nonce) = new_nonce("mcp-consent") else { return mcp_refused("Something went wrong. Try again in a moment.") }
+    let scope = asked(q, "scope")
+    let ask = McpAsk {
+        email, client_id: client.id.clone(), client_name: client.name.clone(), redirect_uri: redirect, challenge, resource: mcp_resource(config, app), app,
+        scope: if scope.is_empty() { .None } else { .Some(scope) }, state: state_back, nonce: nonce.clone(), until: seconds_now() + PENDING_SECONDS,
+    }
+    mcp_consent_page(config, ask).with_added_header("Set-Cookie", cookie(config, "consent", nonce, PENDING_SECONDS))
+}
+
+/// Where an MCP authorization goes on from after signing in.
+pub const AUTHORIZE_PATH: str = "/oauth/authorize"
+
+/// Where someone sees the clients they've let in.
+pub const CONNECTIONS_PATH: str = "/connections"
+
+/// Back to the authorization that sent someone to sign in, or the front page.
+pub fn resume_of(back: str) -> str {
+    if back == CONNECTIONS_PATH { return back.clone() }
+    if !back.starts_with("$AUTHORIZE_PATH?") || back.len() > 8000 { return "/" }
+    let bytes: [u8] = back
+    for b in bytes { if b <= 32 || b >= 127 || b == 92 { return "/" } }
+    back.clone()
+}
+
+priv fn mcp_app_title(app: str) -> str {
+    if app == HOME { return "all your apps" }
+    if app_called(app) is .Some(a) { a.title.clone() } else { app.clone() }
+}
+
+priv fn mcp_refused(why: str) -> http.Response { page(400, "<h1>Can't sign in</h1><p class=\"bad\" role=\"alert\">$why</p>") }
+
+priv fn mcp_error_return(config: Config, redirect: str, state: Option<str>, error: str, description: str) -> str {
+    let pairs: Vec<(str, str)> = [("error", error.clone()), ("error_description", description.clone())]
+    if state is .Some(s) { pairs.push(("state", s.clone())) }
+    pairs.push(("iss", site_url(config, "auth")))
+    with_query(redirect, pairs)
+}
+
+priv fn mcp_consent_page(config: Config, ask: McpAsk) -> http.Response {
+    let access = if ask.app == HOME {
+        "This connection can list your apps and read data across the apps you can access, including future grants. This may include private check-ins, family records and personal documents."
+    } else { "This connection can only reach this one app." }
+    let choices = ""
+    for (key, label) in writes_for(ask.app) { choices.push("<p><label><input type=\"checkbox\" name=\"$key\" value=\"yes\"> ${escaped(label)} (optional)</label></p>") }
+    let request = sealed(config.signing_key, "mcp-consent", ask)
+    page_of(200, "Allow ${ask.client_name}?", "", """
+        <h1>Allow ${escaped(ask.client_name)}?</h1>
+        <p><strong>${escaped(ask.client_name)}</strong> wants to use <strong>${escaped(mcp_app_title(ask.app))}</strong> as <strong>${escaped(ask.email)}</strong>.</p>
+        <p class="muted">$access It will return to <code>${escaped(host_of_url(ask.redirect_uri))}</code>.</p>
+        <form method="post" action="$AUTHORIZE_PATH">
+          <input type="hidden" name="request" value="${escaped(request)}">
+          $choices
+          <button class="go" type="submit" name="decision" value="approve">Allow</button>
+          <button class="plain" type="submit" name="decision" value="deny">Cancel</button>
+        </form>
+        <p><a href="/connections">Apps you've let in</a></p>
+        """)
+}
+
+/// `POST /oauth/authorize`: the consent page's answer. Approved, the connection is made, waiting for its code.
+pub fn mcp_decide(config: Config, req: http.Request) -> http.Response needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let form = http.Form.parse(std.text.from_utf8_lossy(req.body_bytes()))
+    let .Some(ask) = opened<McpAsk>(config.signing_key, "mcp-consent", asked(form, "request")) else {
+        return mcp_refused("That sign-in request isn't valid. Start again from your app.")
+    }
+    if ask.until < seconds_now() { return mcp_refused("That took too long. Start again from your app.") }
+    let browser = cookie_in(config, req, "consent")
+    let email = signed_in(config, req, "auth") ?? ""
+    // Not the browser, or not the person, the consent page was shown to.
+    if browser.is_empty() || !std.crypto.ct_eq(browser, ask.nonce) || email != ask.email {
+        return mcp_refused("Start the sign-in again from your app, in this browser.")
+    }
+    let forget = cookie(config, "consent", "", 0)
+    if asked(form, "decision") != "approve" {
+        return see(mcp_error_return(config, ask.redirect_uri, ask.state, "access_denied", "you declined")).with_added_header("Set-Cookie", forget)
+    }
+    let writes: Vec<str> = []
+    for (key, _) in writes_for(ask.app) { if asked(form, key) == "yes" { writes.push(key.clone()) } }
+    let id = approve_connection(Connection {
+        id: "", email: ask.email.clone(), client_id: ask.client_id.clone(), client_name: ask.client_name.clone(), app: ask.app.clone(), resource: ask.resource.clone(),
+        redirect_uri: ask.redirect_uri.clone(), code_challenge: ask.challenge.clone(), scope: ask.scope.clone(), writes,
+    })?
+    log("info", "mcp-approved", "MCP client approved for ${ask.app}", ask.client_name)
+    let code = sealed(config.signing_key, "mcp-code", McpToken { connection: id, resource: ask.resource.clone(), until: seconds_now() + CODE_SECONDS })
+    let pairs: Vec<(str, str)> = [("code", code)]
+    if ask.state is .Some(s) { pairs.push(("state", s.clone())) }
+    pairs.push(("iss", site_url(config, "auth")))
+    see(with_query(ask.redirect_uri, pairs)).with_added_header("Set-Cookie", forget)
+}
+
+/// RFC 7636 S256: whether `verifier` is one of 43 to 128 allowed characters whose SHA-256, in base64url, is `challenge`.
+pub fn pkce_matches(verifier: str, challenge: str) -> bool {
+    if verifier.len() < 43 || verifier.len() > 128 { return false }
+    for i in 0..verifier.len() {
+        let b = verifier.byte(i)
+        if !(b >= 48 && b <= 57 || b >= 65 && b <= 90 || b >= 97 && b <= 122 || b == 45 || b == 46 || b == 95 || b == 126) { return false }
+    }
+    std.crypto.ct_eq(std.enc.base64_str(std.crypto.sha256(std.bytes.of_str(verifier)), .UrlNoPad), challenge)
+}
+
+/// Why a token request is refused (RFC 6749 §5.2).
+pub struct TokenRefused {
+    pub error: str,
+    pub why: str,
+}
+
+priv fn mcp_grant_refused(why: str) -> TokenRefused { TokenRefused { error: "invalid_grant", why: why.clone() } }
+
+/// `POST /oauth/token`.
+pub fn mcp_token(config: Config, req: http.Request) -> http.Response needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed } {
+    let form = http.Form.parse(std.text.from_utf8_lossy(req.body_bytes()))
+    let grant = asked(form, "grant_type")
+    let issued = mcp_issue(config, form, grant) catch {
+        TokenRefused { error, why } => {
+            log("warn", "mcp-token", "MCP token refused: $why", error)
+            return with_cors(oauth_error(400, error, why))
+        },
+        DbFailed {} => fail DbFailed {},
+    }
+    with_cors(mcp_json(200, mcp_tokens_for(config, issued)))
+}
+
+priv fn mcp_issue(config: Config, form: Vec<(str, str)>, grant: str) -> Connection needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed, TokenRefused } {
+    if grant == "authorization_code" { return mcp_trade_code(config, form)? }
+    if grant == "refresh_token" { return mcp_refresh(config, form)? }
+    fail TokenRefused { error: "unsupported_grant_type", why: "use authorization_code or refresh_token" }
+}
+
+priv fn mcp_trade_code(config: Config, form: Vec<(str, str)>) -> Connection needs { Db, std.sys.Clock } fails { DbFailed, TokenRefused } {
+    let raw = asked(form, "code")
+    if raw.is_empty() { fail TokenRefused { error: "invalid_request", why: "code is required" } }
+    let code = opened<McpToken>(config.signing_key, "mcp-code", raw) ?? fail mcp_grant_refused("unknown code")
+    if code.until < seconds_now() { fail mcp_grant_refused("the code expired") }
+    let c = connection_of(code.connection)? ?? fail mcp_grant_refused("unknown code")
+    if asked(form, "client_id") != c.client_id { fail mcp_grant_refused("the code was issued to another client") }
+    if asked(form, "redirect_uri") != c.redirect_uri { fail mcp_grant_refused("redirect_uri doesn't match") }
+    if !pkce_matches(asked(form, "code_verifier"), c.code_challenge) { fail mcp_grant_refused("code_verifier doesn't match") }
+    let resource = asked(form, "resource")
+    let trimmed = if resource.ends_with("/") { resource[0..resource.len() - 1].clone() } else { resource.clone() }
+    if !resource.is_empty() && trimmed != c.resource { fail TokenRefused { error: "invalid_target", why: "resource doesn't match the code" } }
+    if c.revoked || !take_code(c.id)? { fail mcp_grant_refused("the code was already used") }
+    c
+}
+
+priv fn mcp_refresh(config: Config, form: Vec<(str, str)>) -> Connection needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed, TokenRefused } {
+    let raw = asked(form, "refresh_token")
+    if raw.is_empty() { fail TokenRefused { error: "invalid_request", why: "refresh_token is required" } }
+    let r = opened<McpToken>(config.signing_key, "mcp-refresh", raw) ?? fail mcp_grant_refused("unknown refresh token")
+    if r.until < seconds_now() { fail mcp_grant_refused("the refresh token expired") }
+    let c = live_connection(r.connection)? ?? fail mcp_grant_refused("access was revoked")
+    if asked(form, "client_id") != c.client_id { fail mcp_grant_refused("the refresh token was issued to another client") }
+    if app_for_resource(config, c.resource) is .None { fail mcp_grant_refused("that app no longer serves MCP") }
+    if c.app != HOME && !gets_in(config, c.email, c.app)? { fail mcp_grant_refused("access was revoked") }
+    c
+}
+
+/// A new access token and refresh token for `c` (RFC 6749 §5.1).
+priv fn mcp_tokens_for(config: Config, c: Connection) -> str needs { std.sys.Clock } {
+    let now = seconds_now()
+    let access = sealed(config.signing_key, "mcp-access", McpToken { connection: c.id.clone(), resource: c.resource.clone(), until: now + ACCESS_SECONDS })
+    let refresh = sealed(config.signing_key, "mcp-refresh", McpToken { connection: c.id.clone(), resource: c.resource.clone(), until: now + REFRESH_SECONDS })
+    let out = "{\"access_token\":${std.json.encode(access)},\"token_type\":\"Bearer\",\"expires_in\":$ACCESS_SECONDS,\"refresh_token\":${std.json.encode(refresh)}"
+    if c.scope is .Some(s) { out.push(",\"scope\":${std.json.encode(s)}") }
+    out.push("}")
+    out
+}
+
+/// The connection an unexpired access token for `resource` names, before checking it's still on.
+pub fn access_of(config: Config, token: str, resource: str) -> McpToken needs { std.sys.Clock } fails { mcp.AuthError } {
+    let a = opened<McpToken>(config.signing_key, "mcp-access", token) ?? fail mcp.AuthError.Invalid { detail: "unrecognized token" }
+    if a.resource != resource { fail mcp.AuthError.Invalid { detail: "this token is for another app" } }
+    if a.until < seconds_now() { fail mcp.AuthError.Expired }
+    a
+}
+
+/// `POST /oauth/revoke` (RFC 7009): a client giving up its tokens turns its connection off. Always 200.
+pub fn mcp_revoke_token(config: Config, req: http.Request) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed } {
+    let form = http.Form.parse(std.text.from_utf8_lossy(req.body_bytes()))
+    let raw = asked(form, "token")
+    let refresh = opened<McpToken>(config.signing_key, "mcp-refresh", raw)
+    let named = if refresh is .Some(_) { refresh } else { opened<McpToken>(config.signing_key, "mcp-access", raw) }
+    if named is .Some(n) {
+        if connection_of(n.connection)? is .Some(c) && c.client_id == asked(form, "client_id") && revoke_connection(c.id, "", "client")? {
+            log("info", "mcp-revoked", "a client gave up its tokens", c.app)
+        }
+    }
+    with_cors(mcp_json(200, "{}"))
+}
+
+/// `GET /connections` on the auth site: the clients they've let in, each with a button to turn it off.
+pub fn mcp_connections_page(config: Config, req: http.Request) -> http.Response needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let .Some(email) = signed_in(config, req, "auth") else {
+        let .Some(nonce) = new_nonce("mcp-connections") else { return mcp_refused("Something went wrong. Try again in a moment.") }
+        return sign_in_page(config, 200, Ask { app: "", back: CONNECTIONS_PATH, nonce, until: seconds_now() + PENDING_SECONDS }, "")
+    }
+    let rows = ""
+    for c in connections_of(email)? {
+        let writes = if c.writes.is_empty() { "reads only" } else { "may also: ${escaped(std.text.join(c.writes, ", "))}" }
+        let state = if c.revoked { "<span class=\"muted\">Turned off</span>" } else {
+            "<form method=\"post\" action=\"/connections/${c.id}/revoke\"><button class=\"plain\">Turn off</button></form>"
+        }
+        rows.push("<li><strong>${escaped(c.client_name)}</strong> for ${escaped(mcp_app_title(c.app))}, $writes. Since ${c.created_at} UTC${if c.used_at.is_empty() { "" } else { ", last used ${c.used_at} UTC" }}. $state</li>")
+    }
+    let list = if rows.is_empty() { "<p>None yet.</p>" } else { "<ul>$rows</ul>" }
+    page_of(200, "Apps you've let in", "", "<h1>Apps you've let in</h1><p>MCP clients, such as Claude, that may use your apps as ${escaped(email)}.</p>$list")
+}
+
+/// `POST /connections/{id}/revoke`, from that page: only their own, only from this site.
+pub fn mcp_revoke_from_page(config: Config, req: http.Request, id: str) -> http.Response needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed } {
+    let site = req.header("Sec-Fetch-Site") ?? ""
+    if site != "" && site != "same-origin" { return http.Response.status(403) }
+    let .Some(email) = signed_in(config, req, "auth") else { return see("/connections") }
+    if revoke_connection(id, email, "owner")? { log("info", "mcp-revoked", "turned off by its person", "") }
+    see("/connections")
+}
