@@ -60,16 +60,16 @@ module.exports = async function family({ person, sql, check, authorize, text, na
   check('help: no grant, access_denied', cyHelp.answer.get('error') === 'access_denied' && !cyHelp.client)
 
   // ---- Lists: two fresh lists, one added to by the tool and one by the page's route, the same pieces.
-  const lists = await person('list', ANA)
+  const lists = await person('list.family', ANA)
   const A = `mcpa${n}`, B = `mcpb${n}`, NAME = `Tool run ${n}`
   for (const [id, name] of [[A, NAME], [B, `Page run ${n}`]]) check(`lists: ${id} made`, (await lists.api('POST', '/api/lists', { id, name, kind: 'shopping' })).ok())
-  const listReads = await authorize(ana, ANA, 'list')
+  const listReads = await authorize(ana, ANA, 'list.family')
   check('lists: reads only, no add', await names(listReads.client) === 'get_items,lists', await names(listReads.client))
   const notAllowed = await call(listReads.client, 'add_items', { text: 'eggs', list: NAME })
   check('lists: no add without its box, and nothing added', notAllowed.error && /unavailable/.test(notAllowed.text) && sql(`SELECT count(*) FROM list.items WHERE list_id = '${A}'`) === '0', notAllowed.text)
   const all = await call(listReads.client, 'lists')
   check('lists: the lists, as the page has them', JSON.stringify(all.json) === JSON.stringify(await (await lists.api('GET', '/api/lists')).json()), all.text)
-  const listWrites = await authorize(ana, ANA, 'list', ['list_add_items'])
+  const listWrites = await authorize(ana, ANA, 'list.family', ['list_add_items'])
   const typed = '2 cups flour, eggs\n- [ ] 1 cup flour, Ana: milk, https://example.org/x'
   const added = await call(listWrites.client, 'add_items', { text: typed, list: NAME.toUpperCase(), requestId: `run-${n}` })
   check('lists: added through the tool', !added.error && added.json.list === NAME && added.json.added.join('|') === '2 cups flour|eggs|1 cup flour|Ana: milk' && added.json.url === `http://list.family.localhost:${PORT}/lists/${A}`, added.text)
@@ -85,7 +85,7 @@ module.exports = async function family({ person, sql, check, authorize, text, na
   check('lists: get_items, as Scala compacts it', view.json?.list === NAME && view.json.open === 3 && view.json.sections.flatMap(s => s.rows).some(r => r.displayText.includes('flour') && r.amountText) && !('shopping' in view.json), view.text)
   const nowhere = await call(listWrites.client, 'add_items', { text: 'eggs', list: 'Nowhere' })
   check('lists: an unknown list is named back', nowhere.error && /^No list named "Nowhere"\. The lists are: /.test(nowhere.text), nowhere.text)
-  const cyList = await authorize(cy, CY, 'list')
+  const cyList = await authorize(cy, CY, 'list.family')
   check('lists: no grant, access_denied', cyList.answer.get('error') === 'access_denied' && !cyList.client)
 
   // ---- Feasts: two recipes alike but their ids, one put on Groceries by the tool and one by the recipe page's route.
@@ -94,7 +94,7 @@ module.exports = async function family({ person, sql, check, authorize, text, na
   for (const id of [R1, R2]) sql(`INSERT INTO feasts.recipes (id, title, servings, ingredients, steps, source_url, tags, created_by, updated_by) VALUES ('${id}', '${SOUP}', 4, '${ingredients}', '[{"id":"1","text":"Simmer."}]', 'https://example.org/${id}#top', '{soup}', '${ANA}', '${ANA}')`)
   const recipeRow = id => sql(`SELECT md5(t::text) FROM feasts.recipes t WHERE id = '${id}'`)
   const recipesBefore = recipeRow(R1) + recipeRow(R2)
-  const feastsReads = await authorize(ana, ANA, 'feasts')
+  const feastsReads = await authorize(ana, ANA, 'feasts.family')
   check('feasts: every tool listed, prepare_groceries too', await names(feastsReads.client) === 'get_recipe,list_recipes,prepare_groceries,prepare_import', await names(feastsReads.client))
   const recipe = await call(feastsReads.client, 'get_recipe', { id: R1 })
   check('feasts: a recipe as Scala encodes it', recipe.json?.createdBy === ANA && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{3}|\.\d{6})?Z$/.test(recipe.json.createdAt) && recipe.json.ingredients[1].amount === 1.5 && !('trip' in recipe.json) && /"amount":2\.0/.test(recipe.text), recipe.text)
@@ -105,10 +105,10 @@ module.exports = async function family({ person, sql, check, authorize, text, na
   check('feasts: and nothing went on Groceries', sql(`SELECT count(*) FROM list.parts WHERE recipe_id = '${R1}'`) === '0')
   const existing = await call(feastsReads.client, 'prepare_import', { url: `https://example.org/${R2}` })
   check('feasts: a link already here', existing.json?.existing === SOUP && /\/recipes\/agent[12]/.test(existing.json.url), existing.text)
-  const feastsWrites = await authorize(ana, ANA, 'feasts', ['list_add_items'])
+  const feastsWrites = await authorize(ana, ANA, 'feasts.family', ['list_add_items'])
   const put = await call(feastsWrites.client, 'prepare_groceries', { id: R1, add: true })
   check('feasts: put on Groceries through the tool', !put.error && put.json.added === true && /^On Groceries now/.test(put.json.next), put.text)
-  const feastsPage = await person('feasts', ANA)
+  const feastsPage = await person('feasts.family', ANA)
   check("feasts: the other through the recipe page's route", (await feastsPage.api('POST', `/api/recipes/${R2}/groceries`, { ingredients: ['a', 'b'] })).ok())
   const recipeParts = id => sql(`SELECT string_agg(concat_ws('|', i.name, i.key, i.list_id, p.source, p.added_by, p.recipe_title, p.amount, p.unit), E'\\n' ORDER BY i.name) FROM list.parts p JOIN list.items i ON i.id = p.item_id WHERE p.recipe_id = '${id}'`)
   check("feasts: the tool's Groceries rows are the page's, byte for byte", recipeParts(R1) === recipeParts(R2) && recipeParts(R1).split('\n').length === 2, [recipeParts(R1), recipeParts(R2)])
@@ -145,7 +145,7 @@ module.exports = async function family({ person, sql, check, authorize, text, na
   check('bare domain: list_get_items', viaHome.json?.list === NAME)
   const cyHome = await authorize(cy, CY, '')
   const cyAt = await names(cyHome.client)
-  check('bare domain: no family app without the grant, Move the Butte still', !/help_|list_|feasts_/.test(cyAt) && cyAt.includes('dance_get_schedule'), cyAt)
+  check('bare domain: no family app without the grant, Move the Butte still', !cyAt.split(',').some(t => /^(help|feasts)_/.test(t) || (t.startsWith('list_') && t !== 'list_apps')) && cyAt.includes('dance_get_schedule'), cyAt)
   const cySneak = await call(cyHome.client, 'list_lists')
   check('bare domain: nor by calling it', cySneak.error && /unavailable/.test(cySneak.text))
 }

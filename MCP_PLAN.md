@@ -273,14 +273,10 @@ Note: the Scala app's `GET /api/me` creates a `people` row on first use (`Store.
 
 ## 3. Deferred, by the brief
 
-Tools that write recipes (feasts, list) or Dance data aren't ported in this round:
-
-| Tool | Why it's deferred |
-|---|---|
-| `list_add_items` (and List's `get_items`, `lists`, ported together) | writes `list.items`/`list.parts` |
-| `feasts_prepare_groceries` with `add=true` | writes List's Groceries from a recipe |
-| Feasts' reads (`list_recipes`, `get_recipe`, `prepare_import`) | portable, but ship them with Feasts' writer so `list_add_items` is offered on Feasts' consent page in one change |
-| Dance | its tools only read, but the brief holds Dance back. Port them with the other reads once the owner confirms |
+Nothing is deferred now. List, Feasts and Dance were held back in the first round; they're ported (§5), with no tool that deletes and no new SQL that writes `list.*`, `feasts.recipes` or `dance.*`:
+- `list_add_items` goes through the add route's own checks and merge (`add_typed` in `server/list.blood`).
+- `feasts_prepare_groceries` with `add=true` goes through the recipe page's own route (`put_on_groceries` in `server/feasts.blood`), and writes only with List's key, `list_add_items`, as Scala's `AppTool.permission`.
+- Dance's eight tools only read.
 
 ## 4. Not yet built in the foundation
 - **Public MCP (cbbus, traffic): built** (`is_public_app`, `public_caller`, `server/mcp_reads.blood`). `/mcp` with no token, no resource metadata, never a write (`PA/McpDirectory.scala:220`). Add a public mode to `resource_mcp` that skips `checked_caller` for apps whose `AppInfo` is public, and keep them out of `mcp_sites()` so no token is issued for them.
@@ -305,7 +301,7 @@ For each app:
 Status per app:
 - [x] **Foundation:** OAuth server, connections, `/mcp` on workers, bare domain with `list_apps`/`read_app`, tests.
 - [x] **sayings:** `my_families`, `list_sayings`, `add_saying`.
-- [ ] **help:** `my_check_ins`, `my_documents`, `document_excerpts`, `my_cards`, `check_in_options`, `record_check_in` (write, `help_record_check_in`). Contents are encrypted with `HELP_DATA_KEY`: reuse the Blood Help store's decryption. Match Scala's "create on first read" or document the difference.
+- [x] **help:** `my_check_ins`, `my_documents`, `document_excerpts`, `my_cards`, `check_in_options`, `record_check_in` (write, `help_record_check_in`) (`server/mcp_help.blood`). Through Help's own sealed store (`own_help`, `record_moment`); the first read makes the record, as Scala's. A record sealed by Scala's own code (`help/fixtures/scala_mcp_fixtures.sc`) is read in the unit and e2e tests; a check-in by tool and one by `PUT /api/help/{revision}` are compared.
 - [x] **lines:** `list_plays`, `my_scripts`, `get_script` (`server/mcp_lines.blood`).
 - [x] **distributeddiscussion:** `my_discussions`, `get_discussion` (`server/mcp_discuss.blood`; its MCP is at `discuss.<domain>`; the Scala app's JSON, and a read never makes the caller a participant).
 - [x] **school:** `get_lunch_menu` (`server/mcp_school.blood`).
@@ -315,7 +311,10 @@ Status per app:
 - [x] **traffic** (public mode): `compare_ring_traffic` (`server/mcp_traffic.blood`).
 - [ ] **bare domain:** `get_my_location`, with location consent.
 - [ ] **openspaces:** reads, writes, the schedule view, events (§4).
-- [ ] *Deferred (§3):* **list** (`lists`, `get_items`, `add_items`), **feasts** (`list_recipes`, `get_recipe`, `prepare_import`, `prepare_groceries`), **dance** (8 reads).
+- [x] **list:** `lists`, `get_items`, `add_items` (write, `list_add_items`) (`server/mcp_list.blood`). e2e adds the same text by tool and by `POST /api/lists/{id}/items` to two fresh lists and compares `list.items` and `list.parts`.
+- [x] **feasts:** `list_recipes`, `get_recipe`, `prepare_import`, `prepare_groceries` (writes with `list_add_items`) (`server/mcp_feasts.blood`). JSON pinned by `feasts/fixtures/scala_mcp_fixtures.sc`; e2e compares Groceries rows from the tool and from `POST /api/recipes/{id}/groceries`.
+- [x] **dance:** `get_schedule`, `my_preferences`, `list_todos`, `list_videos`, `practice_piece`, `rehearsals_left`, `next_showing`, `next_rehearsal` (`server/mcp_dance.blood`), from `dance.schedule`; JSON pinned by `dance/fixtures/mcp_fixtures.sc`.
+- Differences from Scala, for these four: the tools call the stores, not the app's HTTP routes; a failed database read answers "App refused or could not complete the request (HTTP 500)."; `list_videos`' `version` is Java's `hashCode` of the stored `file_key`.
 
 Before going live (M7, with the rest of the cut-over):
 - [ ] Production has `AUTH_SIGNING_KEY` and the Scala app's key (for DCR ids).
