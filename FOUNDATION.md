@@ -1,8 +1,7 @@
 # Sharing code across the Blood apps
 
-**Approved and in progress.** R1–R10 and R16 are complete. **Next: R11**: the refusal cases
-are in `e2e/mcp_openspaces.cjs`. Trace a Lists operation through `server/list.blood` and
-`server/mcp_list.blood` and record the entry-point table. No previous chat is needed.
+**Approved and in progress.** R1–R11 and R16 are complete. **Next: R12**: trace the `school`
+ID through the five registration places and try deriving one from `out/billding apps`. No previous chat is needed.
 
 ## Resume here
 
@@ -148,15 +147,21 @@ listed for the item. Omit names for the full run. See [database setup](README.md
   Discussion stays serialized in `keep_making`; Santa's claims and ambiguous-send hold are unchanged.
   `server/worker_tests.blood` covers stopping before and during a wait, a cancelled sleep and a full wait.
 
-- [ ] **R11 · HTTP and MCP permissions — audit.** Trace one OpenSpaces activity change from
-  `server/openspaces_entities.blood` and `server/mcp_openspaces.blood` to `Goer.change`. Compare
-  a Lists operation in `server/list.blood` and `server/mcp_list.blood`. Record each entry point's
-  identity, grants, write scope, input checks and returned fields. Share repeated domain rules only.
-  Test allowed, read-only, revoked and wrong-owner cases; refusals must make no change.
-  Keep MCP consent, audience checks and response filtering explicit. Run `mcp mcp_openspaces
-  openspaces_entities lists` and `blood test server/mcp_tests.blood`.
-  *Started:* `e2e/mcp_openspaces.cjs` checks that read-only consent, a former owner and a revoked
-  grant with a live token change neither the activity, its interest nor `confirmed_actions`.
+- [x] **R11 · HTTP and MCP permissions.** No new API: page and MCP already make each change through
+  one domain function, `Goer.activity_edit`/`activity_gone`/`activity_vote` (inside `Goer.change`'s lock) and
+  `add_typed`. That function owns the content checks and, for OpenSpaces, the creator check. The entry points stay separate:
+
+  | Entry point | Identity | Access and consent | Input checks before the shared rule | Answer |
+  |---|---|---|---|---|
+  | OpenSpaces page `answer_openspaces` | Session email → GitHub login (`goer`) | Gets into the app, then `may_join` for any write | `sent<T>` JSON | The whole event, names via `shown_as` |
+  | OpenSpaces MCP `OsTools` | Token for this audience, live connection, `gets_in` | `may_join` (403), then `openspaces_write` consent per write tool | `os_args` schema; `update_activity` fills omitted fields from the row | `OsDone`: refusal `done: false`, 400 a tool error |
+  | Lists page `answer_list` | Session email | Gets into `list` (family group) | `sent<T>` JSON | The list as it now is |
+  | Lists MCP `run_list` | As OpenSpaces MCP | `list_add_items` consent; archived lists can't be named | `agent_pieces`, `requestId` | `AgentAdded`; refusal `HTTP status` tool error |
+
+  Lists have no owner: any family member may change any item, so there is no wrong-owner case. Tested refusals
+  change nothing: OpenSpaces read-only, former owner and revoked grant (`mcp_openspaces`), wrong owner and
+  non-member on the page (`openspaces_entities`); Lists read-only, no grant and a grant revoked under a live
+  write token (`mcp_family` via `mcp`).
 
 - [ ] **R12 · Fewer app registrations — audit.** R5 detects drift. Trace one ID through
   `server/apps.blood`, `client/app.blood`, `web/apps/*/app.js`, `tools/apps.mjs` and `e2e/suites.cjs`.
@@ -268,3 +273,4 @@ Record failures and skipped checks explicitly. Deployment is separate.
 | 2026-12-26 · R6 | Reviewed README against migration history, Fly instructions, job controls and current app code. Retained historical keys, fixtures and rollback notes. | Refresh on the next app or toolchain change. |
 | 2026-12-26 · Third-pass scope | Reviewed client, worker and Wasm call sites at `e2b64c7`. Three confirmed repetitions and seven audits queued. | Await approval before R9. No implementation started. |
 | 2026-12-26 · R9, R10, R16 | `third-pass` (`e9572ca`–`81c0be3`): 650 Blood tests, 15 Node tests, `blood check`, `./build.sh`, isolated `--jobs` and all 47 browser suites passed. Lint matches `6daadc2`. `openspaces_live` also failed on untouched `6daadc2`: the 3 s location expiry needs up to another second to reach the page, so its wait is now 6 s. This machine needed `PG_BIN=/opt/homebrew/opt/postgresql@15/bin` (libpq 16's `initdb` lacks ICU 74), `PLAYWRIGHT` set to an installed copy and a copied `out/mcp-client`. | R11: record the Lists entry-point table. |
+| 2026-12-26 · R11 | `blood test server/mcp_tests.blood`; isolated `mcp` (including `mcp_family`) passed, and failed when the new revoked-grant check was deliberately inverted. Earlier full run covered `mcp_openspaces`, `openspaces_entities`, `lists`. | Keep consent and response shaping per entry point. Next R12. |

@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path')
 const tests = fs.readFileSync(path.join(__dirname, '../server/mcp_family_tests.blood'), 'utf8')
 const constant = name => JSON.parse(tests.match(new RegExp(`priv const ${name}: str = ("(?:[^"\\\\]|\\\\.)*")`))[1])
 
-module.exports = async function family({ person, sql, check, authorize, text, names, n, PORT, ANA, BO, CY }) {
+module.exports = async function family({ person, sql, check, authorize, text, names, raw, mcpAt, n, PORT, ANA, BO, CY }) {
   const call = async (client, name, args = {}) => {
     const r = await client.callTool({ name, arguments: args })
     return { error: !!r.isError, text: text(r), json: r.isError ? undefined : JSON.parse(text(r)) }
@@ -87,6 +87,16 @@ module.exports = async function family({ person, sql, check, authorize, text, na
   check('lists: an unknown list is named back', nowhere.error && /^No list named "Nowhere"\. The lists are: /.test(nowhere.text), nowhere.text)
   const cyList = await authorize(cy, CY, 'list.family')
   check('lists: no grant, access_denied', cyList.answer.get('error') === 'access_denied' && !cyList.client)
+  // Bo, in the family, may add; once his grant is taken back, the token he has adds nothing.
+  sql(`INSERT INTO auth.grants (email, target, granted_by) VALUES ('${BO}', 'group:family', 'test') ON CONFLICT DO NOTHING`)
+  const boWrites = await authorize(await person('auth', ''), BO, 'list.family', ['list_add_items'])
+  check('lists: Bo adds', !(await call(boWrites.client, 'add_items', { text: 'pears', list: A, requestId: `bo-${n}` })).error)
+  sql(`DELETE FROM auth.grants WHERE email = '${BO}' AND target = 'group:family'`)
+  const beforeRevoked = parts(A)
+  const add = { name: 'add_items', arguments: { text: 'plums', list: A, requestId: `bo-late-${n}` } }
+  const late = await raw(mcpAt('list.family'), boWrites.provider.saved.access_token, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: add })
+  check('lists: grant taken back, the add is refused', late.status === 403, late.status)
+  check('lists: and nothing was added', parts(A) === beforeRevoked && !parts(A).includes('plums'))
 
   // ---- Feasts: two recipes alike but their ids, one put on Groceries by the tool and one by the recipe page's route.
   const SOUP = `Agent soup ${n}`, R1 = `agent1${n}`, R2 = `agent2${n}`

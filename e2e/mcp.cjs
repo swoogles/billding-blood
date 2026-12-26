@@ -306,6 +306,6 @@ run(async person => {
 
 
   // Help, Lists, Feasts and Move the Butte (e2e/mcp_family.cjs).
-  await require('./mcp_family.cjs')({ person, sql, check, authorize, text, names, n, PORT, ANA, BO, CY })
+  await require('./mcp_family.cjs')({ person, sql, check, authorize, text, names, raw, mcpAt, n, PORT, ANA, BO, CY })
   callback.close()
 })
