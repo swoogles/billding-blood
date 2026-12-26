@@ -1,0 +1,7 @@
+namespace client
+
+test "a discussion ID opens through the app link without being treated as an invite token" {
+    let place = TalkPlace { id: "123e4567-e89b-12d3-a456-426614174000" }
+    let decoded = std.json.decode<TalkPlace>(std.json.encode(place))?
+    assert decoded.id == place.id && decoded.join.is_empty() && decoded.talk.is_empty()
+}

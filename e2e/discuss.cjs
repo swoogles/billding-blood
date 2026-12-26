@@ -61,6 +61,7 @@ run(async person => {
   await bo.reload()
   await until("someone new can't start one", async () => { const t = await tree(bo); return t.includes('open the invite link') && !t.includes('Start a discussion') })
   check('nor by asking the server', (await bo.api('POST', '/api/talks', { topic: 'Mine' })).status() === 403)
+  check('nor joining by an ID they are not listed in', (await bo.api('POST', `/api/talks/join-id/${talk}`)).status() === 403)
   for (const [method, path] of [['GET', ''], ['GET', '/live'], ['GET', '/episode'], ['POST', '/take'], ['POST', '/invite'], ['POST', '/turns']]) {
     const got = (await bo.api(method, `/api/talks/${talk}${path}`)).status()
     check(`nor ${method} one they aren't in: ${path || 'all of it'}`, got === 403, got)
@@ -76,6 +77,7 @@ run(async person => {
   await bo.goto(`${bo.site}/join/${link}`)
   await until('it lets them in', has(bo, 'Tea or coffee', 'With Ana Luna'))
   check('at its own address', new URL(bo.url()).search === `?talk=${talk}`, bo.url())
+  check('an existing participant can open it by ID', (await bo.api('POST', `/api/talks/join-id/${talk}`)).status() === 200)
   await until('which the others see', has(ana, 'With Bo'))
   await bo.goto(`${bo.site}/join/nonsense`)
   await until("a link that isn't one says so", has(bo, "isn't valid", 'Tea or coffee'))

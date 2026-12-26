@@ -20,11 +20,12 @@ pub enum TalkMsg {
     Invite,
 }
 
-/// `talk` is the discussion on screen, or "" for their own page, and `join` the invite link they came by.
+/// `talk` is the discussion on screen, or "" for their own page; `join` is an invite token and `id` an existing member's discussion.
 @derive(std.Json)
 pub struct TalkPlace {
     pub talk: str = "",
     pub join: str = "",
+    pub id: str = "",
 }
 
 pub struct Talks {
@@ -131,11 +132,13 @@ pub fn talks_heard(mut m: Model, e: kit.Event) -> bool {
         .Went(text) => {
             let place = std.json.decode<TalkPlace>(text) catch { _ => return false }
             m.page.ask_who()
-            if place.join.is_empty() { m.talk_at(move place) }
-            else {
+            if !place.join.is_empty() {
                 m.do_now("joined", "POST", "/api/talks/join/${txt.url_part(place.join)}", "")
                 m.talks.place = move place
-            }
+            } else if !place.id.is_empty() {
+                m.do_now("joined", "POST", "/api/talks/join-id/${txt.url_part(place.id)}", "")
+                m.talks.place = move place
+            } else { m.talk_at(move place) }
         },
         .Remembered(a) => {
             if a.key != m.talk_kept() { return true }
@@ -150,7 +153,7 @@ pub fn talks_heard(mut m: Model, e: kit.Event) -> bool {
             else if f.id == "name" { if !typed.is_empty() && typed != m.talks.home.name { m.do_now("talk", "PUT", "/api/talks/name", std.json.encode(discuss.Rename { name: typed })) } }
             else if f.id == "leave" { m.talk_go(true, TalkPlace {}) }
         },
-        .Look { .. } | .Changed => { if m.talks.place.join.is_empty() { let path = m.talk_path(); m.page.look_again(path) } },
+        .Look { .. } | .Changed => { if m.talks.place.join.is_empty() && m.talks.place.id.is_empty() { let path = m.talk_path(); m.page.look_again(path) } },
         .Counted(left) => {
             m.talks.left = left
             if left == 0 { let path = m.talk_path(); m.page.look_again(path) }

@@ -10,6 +10,7 @@ const TALKS: u32 = 1000
 const TALK_NAME: u32 = 1001
 const TALK_START: u32 = 1002
 const TALK_JOIN: u32 = 1003
+const TALK_JOIN_ID: u32 = 1012
 // From here on, the address starts with a discussion they're in.
 const TALK_VIEW: u32 = 1010
 const TALK_INVITE: u32 = 1011
@@ -30,6 +31,7 @@ pub fn discuss_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Put, "/api/talks/name", TALK_NAME)?
     work(mut b, .Post, "/api/talks", TALK_START)?
     work(mut b, .Post, "/api/talks/join/{token}", TALK_JOIN)?
+    work(mut b, .Post, "/api/talks/join-id/{id}", TALK_JOIN_ID)?
     work(mut b, .Get, "/api/talks/{id}", TALK_VIEW)?
     work(mut b, .Post, "/api/talks/{id}/invite", TALK_INVITE)?
     work(mut b, .Post, "/api/talks/{id}/take", TALK_TAKE)?
@@ -73,6 +75,11 @@ pub fn answer_discuss(config: Config, req: http.Request, route: u32, who: str) -
     }
     if route == TALK_START { return a.view(a.start(text_of(sent<discuss.Topic>(req)?.topic, "topic", discuss.MAX_TOPIC)?)?)? }
     if route == TALK_JOIN { return a.view(a.join(first)?)? }
+    if route == TALK_JOIN_ID {
+        let talk = their_talk(who, first)?
+        Live.look(DISCUSS, talk)
+        return a.view(talk)?
+    }
     let talk = their_talk(who, first)?
     if route == TALK_EPISODE {
         if episode_of(talk)?.is_empty() { fail Refusal { status: 404, why: "There's no episode yet." } }
