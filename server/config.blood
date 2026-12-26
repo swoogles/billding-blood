@@ -27,6 +27,14 @@ pub struct Config {
     pub hali_calendars: Vec<str> = [],
     /// Makes the dancers' videos (dance_making). Without it they wait.
     pub ffmpeg: str = "",
+    /// Keeps Move the Butte's Google calendars as the Scala app's publisher does (dance_google), only once the Scala app's loop is stopped, as two
+    /// must never both run: DANCE_GOOGLE_PUBLISH=on. It needs AUTH_GOOGLE_CLIENT_ID and _SECRET too, and the organizer already connected there.
+    pub google_publish: bool = false,
+    /// AUTH_SIGNING_KEY as written, which is what the Scala app's sealed organizer credential is keyed by.
+    pub signing_text: str = "",
+    /// Where Google's calendar API and token endpoint are. Only a test's own stand-in is anywhere else (GOOGLE_CALENDAR_URL, GOOGLE_TOKEN_URL).
+    pub google_calendar_url: str = "https://www.googleapis.com/calendar/v3",
+    pub google_token_url: str = "https://oauth2.googleapis.com/token",
     /// Cleans up DistributedDiscussion's recordings too (discuss_making), only once `jobs/V2` is applied and the Scala
     /// app's cleanup is stopped: DISCUSS_MAKING=on.
     pub discuss_making: bool = false,
@@ -50,6 +58,12 @@ pub struct BadConfig {
 
 pub fn is_local(base_domain: str) -> bool {
     base_domain == "localhost" || base_domain.ends_with(".localhost")
+}
+
+/// Google's own address, or on a laptop whatever stands in for it.
+priv fn google_address(set: Option<str>, usual: str, base_domain: str) -> str {
+    let .Some(url) = set else { return usual.clone() }
+    if is_local(base_domain) && url.starts_with("http") { url.clone() } else { usual.clone() }
 }
 
 priv fn setting(name: str) -> Option<str> needs { std.sys.Env } {
@@ -130,6 +144,10 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         admins: parse_admins(setting("AUTH_ADMIN_EMAILS") ?? "")?,
         hali_calendars: feed_addresses(setting("HALI_CALENDARS") ?? "", is_local(base_domain)),
         ffmpeg: setting("FFMPEG") ?? "",
+        google_publish: (setting("DANCE_GOOGLE_PUBLISH") ?? "") == "on",
+        signing_text: setting("AUTH_SIGNING_KEY") ?? "",
+        google_calendar_url: google_address(setting("GOOGLE_CALENDAR_URL"), "https://www.googleapis.com/calendar/v3", base_domain),
+        google_token_url: google_address(setting("GOOGLE_TOKEN_URL"), "https://oauth2.googleapis.com/token", base_domain),
         discuss_making: (setting("DISCUSS_MAKING") ?? "") == "on",
         openspaces_scheduler: (setting("OPENSPACES_SCHEDULER") ?? "") == "on",
         openspaces_chaos: (setting(openspaces.CHAOS_FLAG) ?? "") == "on",

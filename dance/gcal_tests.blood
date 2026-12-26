@@ -1,0 +1,128 @@
+namespace dance
+
+const SCHEDULE: str = """
+{"updated":"2026-12-17","official":"x","pieces":[],"events":[
+{"id":"up-1","title":"Uprising rehearsal","kind":"Rehearsal","start":"2026-12-13T17:30:00-07:00","end":"2026-12-13T18:45:00-07:00","place":{"name":"Arts Center","town":"Gunnison, CO"},"pieces":["uprising"],"allDay":false,"note":""},
+{"id":"rd-1","title":"Roller Disco rehearsal","kind":"Rehearsal","start":"2026-12-18T17:00:00-07:00","end":"2026-12-18T18:15:00-07:00","place":{"name":"Arts Center","town":"Gunnison, CO"},"pieces":["roller-disco"],"allDay":false,"note":""},
+{"id":"stage","title":"On stage","kind":"Stage","start":"2027-02-14T00:00:00-07:00","end":"2027-02-15T00:00:00-07:00","place":{"name":"Center","town":"Crested Butte, CO"},"pieces":[],"allDay":true,"note":"Times soon."},
+{"id":"open","title":"Opening night","kind":"Show","start":"2027-02-18T16:30:00-07:00","end":"2027-02-18T16:45:00-07:00","place":{"name":"Center","town":"Crested Butte, CO"},"pieces":[],"allDay":false,"note":""}
+]}
+"""
+
+priv fn wanted_for(ids: Vec<str>) -> Vec<Wanted> { wanted_in(SCHEDULE, ids) ?? [] }
+
+/// What Google would list for these: each one's id and the tags it carries.
+priv fn listed(ws: Vec<Wanted>) -> Vec<Held> {
+    let out: Vec<Held> = []
+    let n: u64 = 0
+    for w in ws {
+        let props = Map.new<str, str>()
+        props.insert("billdingDance", "1")
+        props.insert("event", w.key.clone())
+        props.insert("version", w.version.clone())
+        let all = Map.new<str, Map<str, str>>()
+        all.insert("private", props)
+        out.push(Held { id: "g$n", extendedProperties: all })
+        n += 1
+    }
+    out
+}
+
+test "the three calendars are named as the feeds are" {
+    assert gcal_feeds() == ["uprising.ics", "roller-disco.ics", "roller-disco_uprising.ics"]
+    assert gcal_title("roller-disco_uprising.ics") == "Move the Butte — Uprising + Roller Disco"
+    assert gcal_new("uprising.ics") == "{\"summary\":\"Move the Butte — Uprising\",\"timeZone\":\"America/Denver\"}"
+}
+
+test "a calendar has the events that involve its pieces, and everyone's" {
+    let up = wanted_for(["uprising"])
+    assert up.len() == 3 && up[0].key == "up-1" && up[1].key == "stage" && up[2].key == "open"
+    let both = wanted_for(["uprising", "roller-disco"])
+    assert both.len() == 4
+}
+
+test "an event is written as the Scala app writes it, a timed one in UTC, a whole day by its date" {
+    let w = wanted_for(["uprising"])
+    assert w[0].json.starts_with("{\"summary\":\"Uprising rehearsal\",\"location\":\"Arts Center, Gunnison, CO\",\"description\":\"Move the Butte\",\"start\":{\"dateTime\":\"2026-12-14T00:30:00Z\"},\"end\":{\"dateTime\":\"2026-12-14T01:45:00Z\"},\"extendedProperties\":{\"private\":{\"billdingDance\":\"1\",\"event\":\"up-1\",\"version\":\"")
+    assert w[1].json.contains("\"description\":\"Move the Butte\\nTimes soon.\",\"start\":{\"date\":\"2027-02-14\"},\"end\":{\"date\":\"2027-02-15\"}")
+    assert w[2].json.contains("\"summary\":\"Opening night call\"")
+}
+
+test "times carry across the day, and an odd one is no time" {
+    assert instant_of("2026-12-31T20:00:00-07:00") == .Some("2027-01-01T03:00:00Z")
+    assert instant_of("2026-12-13T05:30:15+02:00") == .Some("2026-12-13T03:30:15Z")
+    assert instant_of("2026-12-13T01:00:00+02:00") == .Some("2026-12-12T23:00:00Z")
+    assert instant_of("2026-12-13 17:30") is .None
+    assert wanted_in("{\"events\":[{\"id\":\"x\"}]}", []) is .None
+}
+
+test "a name's UUID is Java's, and a version changes with what's said" {
+    assert name_uuid("") == "d41d8cd9-8f00-3204-a980-0998ecf8427e"
+    assert name_uuid("hello") == "5d41402a-bc4b-3a76-b971-9d911017c592"
+    let a = wanted_for(["uprising"])
+    let changed = wanted_in(SCHEDULE.replace("Uprising rehearsal", "Uprising Rehearsal"), ["uprising"]) ?? []
+    assert a[0].version != changed[0].version && a[1].version == changed[1].version
+}
+
+test "an empty calendar gets every event made" {
+    let steps = plan([], wanted_for(["uprising"]))
+    assert steps.len() == 3
+    for s in steps { assert s is .Create(_) }
+}
+
+test "running it again changes nothing" {
+    let w = wanted_for(["uprising", "roller-disco"])
+    assert plan(listed(w), w).is_empty()
+}
+
+test "a changed event is updated by Google's id, and one gone is deleted" {
+    let first = wanted_for(["uprising", "roller-disco"])
+    let current = listed(first)
+    let after = wanted_in(SCHEDULE.replace("\"id\":\"rd-1\"", "\"id\":\"rd-2\"").replace("Opening night", "Opening Night"), ["uprising", "roller-disco"]) ?? []
+    let steps = plan(current, after)
+    let updates: u64 = 0
+    let deletes: u64 = 0
+    let creates: u64 = 0
+    for s in steps {
+        match s {
+            .Update(id, body) => { updates += 1; let want: str = "g3"; assert id == want && body.contains("Opening Night call") },
+            .Delete(id) => { deletes += 1; assert id == "g1" },
+            .Create(body) => { creates += 1; assert body.contains("\"event\":\"rd-2\"") },
+        }
+    }
+    assert updates == 1 && deletes == 1 && creates == 1
+    // Having done it, the calendar is as wanted.
+    assert plan(listed(after), after).is_empty()
+}
+
+test "an event nobody tagged is never touched, nor one with other tags" {
+    let w = wanted_for(["uprising"])
+    let held = listed(w)
+    held.push(Held { id: "mine", extendedProperties: Map.new() })
+    let theirs = Map.new<str, str>()
+    theirs.insert("event", "up-1")
+    let all = Map.new<str, Map<str, str>>()
+    all.insert("private", theirs)
+    held.push(Held { id: "other", extendedProperties: all })
+    assert plan(held, w).is_empty()
+    // Tags beyond ours make it differ, so it's written again.
+    let more = Map.new<str, str>()
+    more.insert("x", "y")
+    held[0].extendedProperties.insert("shared", more)
+    let steps = plan(held, w)
+    assert steps.len() == 1 && steps[0] is .Update(_, _)
+}
+
+test "a page of Google's list is read, with its next page" {
+    let .Some((items, next)) = page_in("{\"kind\":\"calendar#events\",\"nextPageToken\":\"abc\",\"items\":[{\"id\":\"e1\",\"summary\":\"x\",\"extendedProperties\":{\"private\":{\"billdingDance\":\"1\",\"event\":\"up-1\",\"version\":\"v\"}}},{\"id\":\"e2\"}]}") else { assert false; return }
+    assert items.len() == 2 && next == "abc" && items[1].extendedProperties.len() == 0
+    let .Some((none, last)) = page_in("{\"items\":[]}") else { assert false; return }
+    assert none.is_empty() && last.is_empty()
+    assert page_in("nonsense") is .None
+}
+
+
+test "strings are escaped as zio-json does" {
+    assert quoted("a \"b\" \\ c\nd\te") == "\"a \\\"b\\\" \\\\ c\\nd\\te\""
+    assert quoted("Move the Butte — Uprising") == "\"Move the Butte — Uprising\""
+}

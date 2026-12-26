@@ -9,6 +9,9 @@ pub struct Vault { priv key: Vec<u8> }
 priv const NONCE: u64 = 12
 priv const TAG: u64 = 16
 
+/// A vault from 32 bytes already worked out, such as an HMAC of a setting. None if it isn't 32.
+pub fn vault_from_key(move key: Vec<u8>) -> Option<Vault> { if key.len() == 32 { .Some(Vault { key }) } else { .None } }
+
 /// The key as it's set: 32 bytes in base64. None if it isn't.
 pub fn parse_vault(raw: str) -> Option<Vault> {
     let key = std.enc.base64_decode_vec(raw.trim(), .Standard) catch { _ => return .None }

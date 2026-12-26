@@ -164,6 +164,11 @@ The public OpenSpaces V15 and V19 omit a personal comment and a legacy account a
 removes that column. Blood recognizes the original checksums without changing existing history.
 Do not run Scala Flyway against a fresh Blood database: those two checksums differ.
 
+Move the Butte's Google calendars (Uprising, Roller Disco, both) are kept in step with `dance.schedule` by `server/dance_google.blood`, as the Scala
+`GooglePublisher` does and with the same rows (`dance.google_calendars`: the sealed organizer `refresh` token, and each feed's calendar id), every hour. It is **off unless
+`DANCE_GOOGLE_PUBLISH=on`**, needs `AUTH_GOOGLE_CLIENT_ID`/`_SECRET` and the same `AUTH_SIGNING_KEY` as Scala, and must run only once Scala's loop is stopped
+(`GoogleSubscriptions.scala:36-42`): two publishers could each make an event the other hadn't seen. Connecting the organizer and sharing stay in Scala. `e2e/dance_google.cjs` runs it against a stand-in for Google.
+
 Move the Butte's dates can be [published from a reviewed JSON file](dance/SCHEDULE.md).
 Until handoff, Scala still writes `Butte.scala` to `dance.schedule` at each startup (dance
 migration V15) each time it starts, and the pages, calendars and e-ink display here read them from there. Only the pieces' ids, names and styles are
