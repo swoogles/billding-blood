@@ -51,6 +51,17 @@ test "registration takes public clients with safe redirects only" {
     ] { assert (try register_client(config, bad)).is_err() }
 }
 
+test "an unrecognized client document is refused without a fetch, and the metadata says so" {
+    let config = mcp_config()
+    // A stub with no routes would fail any fetch; this needs no http.Client at all.
+    for id in ["https://client.example/metadata.json", "https://claude.ai/oauth/other", "https://claude.ai/oauth/mcp-oauth-client-metadata/", "http://claude.ai/oauth/mcp-oauth-client-metadata", "https://127.0.0.1/c", "https://localhost/c", "", "bscl_"] {
+        assert (try resolve_client(config, id)).is_err()
+    }
+    assert pinned_clients().len() == 2
+    assert as_metadata(config).contains("\"client_id_metadata_document_supported\":false")
+    assert !as_metadata(config).contains("\"client_id_metadata_document_supported\":true")
+}
+
 test "a loopback redirect may change its port and nothing else" {
     let c = KnownClient { id: "x", name: "x", redirects: ["http://localhost/callback"] }
     assert c.allows_redirect("http://localhost/callback") && c.allows_redirect("http://localhost:8080/callback")

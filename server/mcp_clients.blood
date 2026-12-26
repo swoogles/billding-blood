@@ -1,5 +1,6 @@
 /// Who an MCP client is, by its `client_id`, as the Scala app's `ClientResolver` has it: one this site registered
-/// (Dynamic Client Registration), one of the clients pinned below, or a Client ID Metadata Document at an https address.
+/// (Dynamic Client Registration) or one of the clients pinned below. Client ID Metadata Documents at other https
+/// addresses are not fetched: this server has no verified protection for fetching an address a client names, so they fail closed.
 namespace billding
 
 /// A client as the authorization server knows it.
@@ -74,8 +75,9 @@ pub fn pinned_clients() -> Vec<KnownClient> {
 }
 
 /// The client `id` names. One this site or the Scala app registered opens with either's key, so a client keeps its
-/// registration when a name moves from one to the other.
-pub fn resolve_client(config: Config, id: str) -> KnownClient needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { UnknownClient } {
+/// registration when a name moves from one to the other. Any other id, https address or not, is unknown, and nothing
+/// is fetched to find out.
+pub fn resolve_client(config: Config, id: str) -> KnownClient fails { UnknownClient } {
     if id.starts_with(CLIENT_PREFIX) {
         let json = scala_opened(config.signing_key, "client", CLIENT_PREFIX, id) ?? scala_opened(config.scala_signing_key, "client", CLIENT_PREFIX, id)
             ?? fail UnknownClient { why: "unknown client" }
@@ -83,30 +85,7 @@ pub fn resolve_client(config: Config, id: str) -> KnownClient needs { http.Clien
         return KnownClient { id: id.clone(), name: c.clientName ?? "An MCP client", redirects: c.redirectUris }
     }
     for c in pinned_clients() { if c.id == id { return c.clone() } }
-    if id.starts_with("https://") { return client_document(id)? }
     fail UnknownClient { why: "unknown client" }
-}
-
-priv const DOCUMENT_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 3000, headers_ms: 4000, total_ms: 5000, idle_ms: 3000 }
-
-/// A Client ID Metadata Document. Fetching an address a client names could reach inside, so it's https only, with no
-/// redirects followed, briefly, and small; `http.Client` refuses private addresses outside tests.
-priv fn client_document(url: str) -> KnownClient needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { UnknownClient } {
-    if url.contains("#") { fail UnknownClient { why: "client_id must not carry a fragment" } }
-    let req = http.ClientRequest.new(.Get, url).with_header("Accept", "application/json") catch { _ => fail UnknownClient { why: "client_id is not a valid URL" } }
-    let reply = http.Client.execute(req.with_timeout(DOCUMENT_PATIENCE)) catch { e => fail UnknownClient { why: "client metadata fetch failed: ${e.describe()}" } }
-    if reply.status != 200 { fail UnknownClient { why: "client metadata returned ${reply.status}" } }
-    let body = reply.text() catch { _ => fail UnknownClient { why: "client metadata unreadable" } }
-    if body.len() > 65536 { fail UnknownClient { why: "client metadata too large" } }
-    let doc = std.json.Value.parse(body) catch { _ => fail UnknownClient { why: "client metadata isn't a JSON object" } }
-    if (doc.get_view("client_id") ?? std.json.Value.Null).as_str() != .Some(url.clone()) { fail UnknownClient { why: "client metadata names a different client_id" } }
-    let uris: Vec<str> = []
-    if doc.get_view("redirect_uris") is .Some(list) {
-        for i in 0..list.len() { if list.at_view(i) is .Some(u) { if u.as_str() is .Some(s) { uris.push(s.clone()) } } }
-    }
-    if uris.is_empty() { fail UnknownClient { why: "client metadata has no redirect_uris" } }
-    let named = (doc.get_view("client_name") ?? std.json.Value.Null).as_str()
-    KnownClient { id: url.clone(), name: if named is .Some(n) { txt.first_chars(n, 100) } else { host_of_url(url) }, redirects: uris }
 }
 
 /// `https`, or `http` on a loopback host for an app on this computer (RFC 8252); never a fragment.

@@ -225,10 +225,10 @@ Note: the Scala app's `GET /api/me` creates a `people` row on first use (`Store.
 ### 2.4 Authorization server (`server/mcp_auth.blood`, `server/mcp_clients.blood`, `server/mcp_store.blood`)
 - **Paths:** the Scala app's paths on `auth.<domain>`, plus `POST /oauth/revoke` (RFC 7009), `GET /connections` and `POST /connections/{id}/revoke`.
 - **Metadata** (`as_metadata`, `server/mcp_auth.blood:43`): Scala's fields, plus `revocation_endpoint` and `authorization_response_iss_parameter_supported` (`iss` is sent on every redirect back).
-- **Clients** (`resolve_client`, `server/mcp_clients.blood:78`):
+- **Clients** (`resolve_client`, `server/mcp_clients.blood`):
   - DCR ids keep **Scala's exact format**: `bscl_` + base64url(JSON) + `.` + HMAC over `billding-v1.client.<payload>`.
   - An id opens with this server's key or with the Scala app's key (`scala_signing_key`), so clients Scala registered keep their registration.
-  - Claude's and Claude Code's documents are pinned as in Scala. Other https CIMD documents are fetched briefly, with no redirects and a size limit. Loopback redirects may change port (`allows_redirect`, `:137`).
+  - Claude's and Claude Code's documents are pinned as in Scala. **Unlike Scala, other https CIMD documents are not fetched:** this server has no verified protection against server-side request forgery, so an unrecognized client id fails closed ("unknown client") with no network request, and `as_metadata` advertises `client_id_metadata_document_supported: false`. Only DCR ids and the two pinned documents work. Re-enable only with a verified, tested fetch guard. Loopback redirects may change port (`allows_redirect`, `:137`).
 - **Authorize** (`mcp_authorize`, `server/mcp_auth.blood:111`):
   - It checks the client, then the redirect. Until both are known, nobody is sent anywhere.
   - It then checks `response_type=code`, PKCE S256, and `resource`, which must be an MCP served here.

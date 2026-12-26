@@ -123,7 +123,7 @@ Claude and other MCP clients reach the apps at `<app>.<domain>/mcp` and, with ev
 - James Ward's [blood-mcp](https://github.com/jamesward/blood-mcp) answers the JSON-RPC (`server/mcp.blood`). Each
   POST gets one JSON answer on a worker, with no session or stream.
 - `auth.<domain>` is the OAuth server, at the Scala app's paths (`server/mcp_auth.blood`). A client registers, or is
-  one of Claude's pinned ones (`server/mcp_clients.blood`). Its person signs in as for any app and must get into the app.
+  one of Claude's pinned ones (`server/mcp_clients.blood`); other client metadata documents are refused, not fetched. Its person signs in as for any app and must get into the app.
   On the consent page they tick each write they allow.
 - Every approval is a row in Blood's own `mcp` schema (`server/mcp_store.blood`). Its code works once, every call
   checks it, and `auth.<domain>/connections` turns it off at once.
