@@ -301,6 +301,15 @@ run(async person => {
   check('join on the page', (await ana.api('PUT', `/api/event/activities/${dinner}/interest`, { interested: true })).status() === 200)
   check('hand over through MCP', (await call(SUB, bo.token, 'set_activity_interest', { activityId: dinner, interested: false })).data?.done === true)
   await onlyCreator('after handover', 'Webhook dinner', 'Ana', 'Ana')
+  const dinnerState = () => sql(`SELECT description, deleted_at IS NULL,
+    (SELECT count(*) FROM openspaces.confirmed_actions WHERE entity_type = 'Activity')
+    FROM openspaces.activities WHERE id = ${dinner}`)
+  const beforeRefusals = dinnerState()
+  const edit = { activityId: dinner, description: 'Changed dinner' }
+  check('read-only consent cannot edit activities', (await call(SUB, boReads.token, 'update_activity', edit)).isError)
+  check('former owner cannot edit', (await call(SUB, bo.token, 'update_activity', edit)).data?.done === false)
+  check('former owner cannot delete', (await call(SUB, bo.token, 'delete_activity', { activityId: dinner })).data?.done === false)
+  check('refusals leave the activity and its log alone', dinnerState() === beforeRefusals)
 
   // Ana, an admin, at the parent domain's address: a token for that address alone.
   const anaApex = await authorize(ana, ANA, APEX, ['openspaces_write'])
@@ -379,5 +388,12 @@ run(async person => {
   const stopped = await call(APEX, anaApex.token, 'set_chaos', { mode: 'schedule', on: false })
   check('set_chaos: schedule mode off', stopped.data?.schedule === false, stopped.raw)
   check('every slot holds one topic at most', sql(`SELECT count(*) FROM (SELECT time_slot_id FROM openspaces.discussions WHERE deleted_at IS NULL AND time_slot_id IS NOT NULL GROUP BY 1 HAVING count(*) > 1) x`) === '0')
+  sql(`DELETE FROM auth.grants WHERE email = '${BO}' AND target = 'app:openspaces'`)
+  const beforeRevoked = dinnerState()
+  for (const [name, args] of [['list_activities', {}], ['set_activity_interest', { activityId: dinner, interested: true }]]) {
+    const r = await post(SUB, bo.token, { jsonrpc: '2.0', id: ids++, method: 'tools/call', params: { name, arguments: args } })
+    check(`revoked grant blocks ${name} with an existing token`, r.status === 403, r.status)
+  }
+  check('revocation prevents rejoining', dinnerState() === beforeRevoked && sql(`SELECT count(*) FROM openspaces.activity_interest WHERE activity_id = ${dinner} AND github_username = '${BO}'`) === '0')
   check('nothing went wrong in schedule mode', serverErrors().length === 0, serverErrors())
 })
