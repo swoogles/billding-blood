@@ -61,7 +61,7 @@ fn Model.count_from(mut m: Model, video: str, first: f64) {
     let .Some(one) = m.dance.view.music_of(v.piece) else { return }
     let s = one.sheet.clone()
     if !s.count_from(first) { m.page.trouble = "The counts can only move by whole beats."; return }
-    m.save_sheet_of(v.piece.clone(), s)
+    m.save_sheet_of(v.piece, s)
     m.page.say("The counts moved for everyone")
 }
 
