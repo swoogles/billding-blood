@@ -304,5 +304,8 @@ run(async person => {
   const traffic = json(await call(await open('traffic'), 'compare_ring_traffic'))
   check('compare_ring_traffic: quiet, busy and jammed', traffic.map(r => r.preset).join() === 'ring road, 8 cars,ring road, 16 cars,ring road, 22 cars' && traffic.map(r => r.vehicles).join() === '8,16,22' && traffic.every(r => r.seconds === 30 && Number.isInteger(r.completedLaps)), traffic)
 
+
+  // Help, Lists, Feasts and Move the Butte (e2e/mcp_family.cjs).
+  await require('./mcp_family.cjs')({ person, sql, check, authorize, text, names, n, PORT, ANA, BO, CY })
   callback.close()
 })
