@@ -5,6 +5,15 @@ For a new session picking up the move from billding-software (Scala) to this rep
 
 ## Where things are
 
+**Current as of 2026-12-26 18:40 UTC:** `8e38ac9`, Fly v187. Auth, apex, wildcard and central MCP are on Blood.
+The earlier per-host rollback notes below describe the transition; deleting a record now cannot restore Scala.
+`BASE_DOMAIN=billdingsoftware.com`, `ALIAS_DOMAIN=blood.billdingsoftware.com` in fly.toml. `APEX_APPS` removed.
+Provider client pairs match Scala, Blood’s signing key unchanged. Former OAuth values saved outside git in a private
+operator file (`prod/rollback-oauth` under this session’s temporary directory). Snapshots `backup-before-central-dns-2026-12-26`
+and `backup-before-auth-cors-2026-12-26`. Blood’s CORS rule and original Dance rule both verified. Real provider login
+and installed-device checks remain unverified. Shutdown check scheduled for 19:45 UTC after one-hour DNS TTL and job cycle.
+Scala v261 still available for rollback. Do not restart it without rechecking bucket CORS. See DEPLOY.md.
+
 - **Integration branch:** `leaving-scala`, worktree `~/Documents/Default Project/leaving-scala`. `main` is fast-forwarded to it
   after each full test pass and deployed to Fly app `billding-blood`. **Only one session integrates and deploys at a time:** on
   2026-12-26 a second session cherry-picked into this worktree while a new one was working; check `git reflog` before you start.
@@ -57,9 +66,9 @@ For a new session picking up the move from billding-software (Scala) to this rep
 - **Traffic** moved next after snapshot `backup-before-traffic-dns-2026-12-26`. Same rollback for `traffic` A
   `6b2ffcc32de8558690cec591` and AAAA `6b2ffcc3e23d5b74035319b1`. Both hosts have their own Fly certificates and
   `_acme-challenge` CNAMEs.
-- **All individual Scala apps moved** (v185). Current `APEX_APPS=openspaces,bus,traffic,lines,sayings,santa,trmnl,distributeddiscussion,help,school,list,feasts,dance`.
+- **All individual Scala apps moved** (v185). Former `APEX_APPS=openspaces,bus,traffic,lines,sayings,santa,trmnl,distributeddiscussion,help,school,list,feasts,dance`.
   `distributeddiscussion` serves `discuss`; school, list and feasts use `.family`; `sayings.family` redirects to `sayings`
-  with the safe path and query. Auth, apex and wildcard still on Scala. Get separate approval before changing them.
+  with the safe path and query. Auth, apex and wildcard followed with approval in v187.
   For each newly moved host the snapshot is `backup-before-<subdomain with dots replaced by hyphens>-dns-2026-12-26`.
   Rollback while Scala is running: restore explicit A `66.241.125.81` and AAAA `2a09:8280:1::241:ad48:0` for just that
   name before removing its Blood A `66.241.125.126` and AAAA `2a09:8280:1::269:77d5:0`. Keep serving cached addresses.
@@ -124,17 +133,15 @@ the matching `leaving_Scala.md` items.
      refresh token is sealed with Scala's key and belongs to Scala's client. So first copy Scala's values into Blood's
      `SCALA_SIGNING_KEY`, `DANCE_GOOGLE_CLIENT_ID` and `DANCE_GOOGLE_CLIENT_SECRET` without printing them, then stop
      Scala's `GoogleSubscriptions` loop (its routes for connecting stay), then set `DANCE_GOOGLE_PUBLISH=on`.
-6. **Bucket CORS:** Scala's `DanceApp.BrowserOrigins` already lists every Blood origin. Hand it over only when Scala shuts
-   down (`tools/BUCKET_CORS.md`).
-7. **Domains:** all individual app hosts moved 2026-12-26. Rehearse auth and the central MCP together before the
-   next DNS change: Scala's remaining launcher and MCP depend on its auth host. See DEPLOY.md.
+6. **Bucket CORS:** Blood rule applied; recheck after Scala shutdown (`tools/BUCKET_CORS.md`).
+7. **Domains:** complete. Private rehearsal passed for both domains, auth redirects and MCP audiences.
 8. **M7:** ~~move migration ownership to Blood~~ (done 2026-12-26: snapshot `backup-before-migration-ownership-2026-12-26`;
    Scala `fbcdd64` skips Flyway when `MIGRATIONS_OWNER=blood`, which is set on `billding-software`; Blood's `fly.toml` runs
    `/app/migrate up` as its release command; to undo, remove the release command and drain releases before unsetting the secret). Then stop Scala,
    archive it, and delete the rehearsal app and branch.
    **Owner decisions (2026-12-26):**
    - **Port all MCP/agent tools** before Scala stops, using James Ward's https://github.com/jamesward/blood-mcp. The owner's
-     Claude Code uses Scala's central MCP at `billdingsoftware.com/mcp`. All ports are deployed; see `MCP_PLAN.md`.
+     Claude Code uses the central MCP at `billdingsoftware.com/mcp`. All ports are deployed; see `MCP_PLAN.md`.
    - **Move every Scala name to Blood** (the apex, the wildcard's names, sign-in callbacks) the same way as openspaces
      (`APEX_APPS`), rehearsed, one name at a time; ask the owner before changing the apex and wildcard records.
    - Before M7, also port the Dance organizer's Google connect routes (done, live).

@@ -6,7 +6,7 @@
 
 Branch `leaving-scala` in `billding-blood`. **New session? Start with [HANDOFF.md](HANDOFF.md).** Read `AGENTS.md`, `README.md`, `DEPLOY.md`, then `git status -sb` and `git log -5 --oneline`. Start at the first open task below. Check upstream changes in both repositories before assuming the inventory still matches. Keep implementation and production activation separate.
 
-**Next:** All individual apps are on Blood. Rehearse the auth and apex handoff together, including the central MCP issuer and existing Google/GitHub callbacks. Get explicit approval for auth, apex and wildcard DNS. Transfer bucket CORS at shutdown. Blood already owns migrations.
+**Next:** Check DNS caches, service health, jobs and CORS at 19:45 UTC before stopping and archiving Scala. Blood owns all domains, OAuth, MCP, migrations, jobs and bucket CORS.
 
 At each handoff update **Next**, check only verified items, and append date, change, tests, blockers and owner of any active work below. Keep private data, credentials and database URLs out of this public repo. Delegate isolated fixtures, inventories and tests to smaller models when available. Review history compatibility, side effects and deployments centrally.
 
@@ -97,6 +97,8 @@ For each job document trigger, pending work, retries, monitoring and rollback. T
 - [ ] Stop Scala. On errors, pause Blood workers before restoring Scala ownership and routing. Monitor a full job cycle and reconcile deliveries before archiving Scala and removing compatibility dependencies.
 
 ## Session log
+
+- 2026-12-26 — Owner approved auth, apex and wildcard. Snapshots `backup-before-central-dns-2026-12-26` and `backup-before-auth-cors-2026-12-26`. Rehearsed canonical auth and both MCP audiences. `8e38ac9` v187: 640 unit tests, check, full disposable suite 125.7s. 22 production routes checked, including protected MCP metadata and 401s, aliases and redirects. Verified Google/GitHub client pairs and Help key match Scala without printing them. Provider redirects from Lines, OpenSpaces and Lists use the original client IDs and callbacks; no provider login completed. Bucket rule added preserving Dance, confirmed by readback after propagation. Old DNS TTL 3600s. Scala shutdown and archive pending.
 
 - 2026-12-26 — v185: Lines, Sayings, Santa, TRMNL, Discuss, Help, School, legacy Sayings redirect, Lists, Feasts and Dance moved individually. Snapshot per name (see HANDOFF.md). Verified both IP versions, sign-in redirects, MCP audiences and anonymous 401s for the protected apps. Public sweep: all 13 app roots and health checks 200, `sayings.family` 308 preserving path and query. Auth, apex and wildcard still on Scala. `c23cd93` legacy redirect (640 tests, full suite 124.9s); `4a344d1` Dance Google callbacks follow the validated host (640 tests, focused 33.1s, full 124.6s). Google stand-in only. No production test writes.
 
