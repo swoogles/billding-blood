@@ -328,3 +328,19 @@ test "an item leads to the recipe it's for, or asks which" {
     m.filled_in(kit.Filled { id: "recipe", extra: false, values: ["Pie"] })
     assert m.page.outbox.any(|r: str| -> bool { r.contains("show=buy&recipe=pie") }) && writes(m).is_empty()
 }
+
+test "Siri's key is made only after asking, shown once, and the heads-up asks the page, not the outbox" {
+    let m = shopping()
+    update(mut m, .Lists(.Siri))
+    let before = m.page.outbox.len()
+    m.filled_in(kit.Filled { id: "siri", extra: false, values: ["Make a Shortcut key"] })
+    assert m.page.outbox.len() == before + 1 && !m.page.outbox[before].contains("shortcut-key")
+    m.filled_in(kit.Filled { id: "siri-new", extra: false, values: [] })
+    assert m.page.outbox[before + 1].contains("\"op\":\"fetch\"") && m.page.outbox[before + 1].contains("POST") && m.page.outbox[before + 1].contains("/api/shortcut-key") && writes(m).is_empty()
+    hears(mut m, answer("siri key", 200, "{\"key\":\"list_abc\"}"))
+    assert m.page.outbox[before + 2].contains("list_abc") && m.page.outbox[before + 2].contains("only once")
+    m.filled_in(kit.Filled { id: "siri", extra: false, values: ["Tell me when someone starts shopping"] })
+    assert m.page.outbox[before + 3].contains("\"op\":\"heads-up\"") && m.page.outbox[before + 3].contains("\\\"on\\\":true")
+    hears(mut m, answer("siri on", 200, "{\"available\":true,\"on\":true}"))
+    assert m.page.outbox[before + 4].contains("You'll hear when someone starts shopping")
+}

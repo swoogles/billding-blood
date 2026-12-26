@@ -1,0 +1,177 @@
+/// The "someone's shopping" heads-up: starting a trip sends one empty push to everyone else with a Lists subscription, once per trip,
+/// so what's said is fixed (`news`) and no item, store or name leaves the server. It's the Scala app's own, on its own tables:
+/// `list.push_subscriptions` (one per person, the address sealed), `list.push_key` (the signing key, its private half sealed) and
+/// `list.heads_ups` (a trip is in it once its heads-up has gone out, from whichever server). Both seal with a key made from
+/// AUTH_SIGNING_KEY (vault.blood), so each opens what the other wrote, and Blood signs with the key Scala made, because a
+/// browser's subscription only takes pushes signed by the key it was made with.
+namespace billding
+
+const LIST_PUSH: u32 = 228
+const LIST_PUSH_KEY: u32 = 229
+const LIST_PUSH_ON: u32 = 234
+const LIST_PUSH_OFF: u32 = 235
+
+/// What a notification says, and which one replaces which.
+pub const HEADS_UP_WORDS: str = "Someone's heading to the store: add anything now"
+
+/// How long after one goes out `news` still says so.
+priv const HEADS_UP_NEWS_MINUTES: u64 = 10
+
+pub fn push_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Get, "/api/push", LIST_PUSH)?
+    work(mut b, .Put, "/api/push", LIST_PUSH_ON)?
+    work(mut b, .Delete, "/api/push", LIST_PUSH_OFF)?
+    work(mut b, .Get, "/api/push/key", LIST_PUSH_KEY)?
+}
+
+@derive(Copy, std.Json)
+priv struct HeadsUpSetting { available: bool, on: bool }
+
+@derive(std.Json)
+priv struct HeadsUpEndpoint { endpoint: str }
+
+priv fn heads_up_bytes(move bytes: Vec<u8>) -> pg.Param { pg.Param.ext(pg.BYTEA, true, .Some(move bytes)) }
+
+/// A P-256 private key as Java writes it (PKCS#8, nothing but the number), which is how the Scala app keeps it.
+pub fn pkcs8_of_scalar(d: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = [0x30, 0x41, 0x02, 0x01, 0x00, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+        0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x04, 0x27, 0x30, 0x25, 0x02, 0x01, 0x01, 0x04, 0x20]
+    for b in d { out.push(b) }
+    out
+}
+
+/// The private number inside a P-256 key in PKCS#8, whether or not the public point is written after it too.
+pub fn scalar_of_pkcs8(der: [u8]) -> Option<[u8; 32]> {
+    if der.len() < 42 { return .None }
+    for at in 0..der.len() - 36 {
+        if der[at] == 0x02 && der[at + 1] == 0x01 && der[at + 2] == 0x01 && der[at + 3] == 0x04 && der[at + 4] == 0x20 {
+            let d: [u8; 32] = [0; 32]
+            for i in 0..32 { d[i] = der[at + 5 + i] }
+            return .Some(d)
+        }
+    }
+    .None
+}
+
+/// The key the Scala app seals Lists' push key and subscriptions with.
+priv fn heads_up_vault(config: Config) -> Vault { derived_vault(config.signing_key, "list") }
+
+/// The key heads-ups are signed with: the Scala app's, in `list.push_key`, or a new one if nobody has made it yet. None, and logged,
+/// when what's there doesn't open: it was sealed under another AUTH_SIGNING_KEY, and is left alone for whoever owns it.
+priv fn heads_up_key(config: Config) -> Option<PushKey> needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let vault = heads_up_vault(config)
+    let read = "SELECT encode(public_key, 'hex'), encode(private_key, 'hex') FROM list.push_key"
+    let found = Db.query("list-push-key", read, [])?
+    if found.rows.is_empty() {
+        let d: [u8; 32] = [0; 32]
+        loop (turn: u64 = 0) {
+            let bytes = std.sys.Random.bytes(32) catch { e => { log("error", "list-push-key", "no random bytes", "$e"); fail DbFailed {} } }
+            for i in 0..32 { d[i] = bytes[i] }
+            if tls.p256_scalar_valid(d) || turn > 8 { break }
+            continue(turn + 1)
+        }
+        if !tls.p256_scalar_valid(d) { fail DbFailed {} }
+        let point = std.bytes.Bytes.new()
+        tls.p256_public(d, mut point)
+        let public = std.bytes.Bytes.into_vec(move point)
+        let sealed = vault.seal("vapid", pkcs8_of_scalar(d))?
+        let sql = "INSERT INTO list.push_key (singleton, public_key, private_key) VALUES (true, $$1, $$2) ON CONFLICT DO NOTHING"
+        let _ = Db.query("list-push-key-make", sql, [heads_up_bytes(public), heads_up_bytes(sealed)])?
+        found = Db.query("list-push-key", read, [])?
+    }
+    if found.rows.is_empty() { fail DbFailed {} }
+    let public = std.enc.hex_decode_vec(text_at(found.rows[0], 0)) catch { std.Malformed { .. } => { log("error", "list-push-key", "the public key can't be read", ""); return .None } }
+    let sealed = std.enc.hex_decode_vec(text_at(found.rows[0], 1)) catch { std.Malformed { .. } => { log("error", "list-push-key", "the private key can't be read", ""); return .None } }
+    let .Some(plain) = vault.open("vapid", sealed) else {
+        log("warn", "list-push-key", "the heads-up is off: its key doesn't open with this server's AUTH_SIGNING_KEY", "")
+        return .None
+    }
+    let .Some(secret) = scalar_of_pkcs8(plain) else { log("error", "list-push-key", "the private key isn't a P-256 key", ""); return .None }
+    if !tls.p256_scalar_valid(secret) { log("error", "list-push-key", "the private key isn't valid", ""); return .None }
+    let point = std.bytes.Bytes.new()
+    tls.p256_public(secret, mut point)
+    if std.bytes.Bytes.into_vec(move point) != public {
+        log("error", "list-push-key", "the public key isn't the private key's", "")
+        return .None
+    }
+    .Some(PushKey { secret, public: std.enc.base64_str(public, .UrlNoPad), subject: site_url(config, "auth") })
+}
+
+/// Everyone with a Lists subscription, and where to reach them. One that doesn't open is skipped.
+pub fn heads_up_subscribers(config: Config) -> Vec<(str, str)> needs { Db } fails { DbFailed } {
+    let vault = heads_up_vault(config)
+    let out: Vec<(str, str)> = []
+    for row in Db.query("list-push-all", "SELECT owner, encode(endpoint, 'hex') FROM list.push_subscriptions ORDER BY owner", [])?.rows {
+        let owner = text_at(row, 0)
+        let sealed = std.enc.hex_decode_vec(text_at(row, 1)) catch { std.Malformed { .. } => continue }
+        if vault.open("push:$owner", sealed) is .Some(plain) { out.push((owner, std.text.from_utf8_lossy(plain))) }
+    }
+    out
+}
+
+/// Whom a heads-up for a trip `starter` started goes to: those who've asked, but not the one shopping, and only if they still
+/// get in (`allowed`).
+pub fn heads_up_recipients(subscribers: Vec<(str, str)>, starter: str, allowed: Vec<str>) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for (owner, endpoint) in subscribers {
+        if canonical_email(owner) == canonical_email(starter) || !allowed.contains(owner) { continue }
+        out.push((owner.clone(), endpoint.clone()))
+    }
+    out
+}
+
+/// True the first time it's asked for a trip, from either server: a heads-up goes out once per trip, however often the start is
+/// sent (a page sending it again, a store change).
+pub fn claim_heads_up(trip: str) -> bool needs { Db } fails { DbFailed } {
+    !Db.query("list-heads-up-claim", "INSERT INTO list.heads_ups (trip_id) VALUES ($$1) ON CONFLICT DO NOTHING RETURNING trip_id", [t(trip)])?.rows.is_empty()
+}
+
+/// Tells the others that `starter` is shopping, once for `trip`. Starting a trip never waits on it or fails because of it.
+pub fn tell_heads_up(config: Config, starter: str, trip: str) needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    let sent: u64 = 0
+    try {
+        let .Some(key) = heads_up_key(config)? else { return }
+        if !claim_heads_up(trip)? { return }
+        let all = heads_up_subscribers(config)?
+        let allowed: Vec<str> = []
+        for (owner, _) in all { if !allowed.contains(owner) && gets_in(config, owner, "list")? { allowed.push(owner.clone()) } }
+        for (owner, endpoint) in heads_up_recipients(all, starter, allowed) {
+            if tell_browser_as(config, key, "600", endpoint, "list-heads-up") { sent += 1 }
+            else { let _ = Db.query("list-push-gone", "DELETE FROM list.push_subscriptions WHERE owner = $$1", [t(owner)])? }
+        }
+        log("info", "list-heads-up", "Heads-up sent", "to $sent")
+    } catch { DbFailed {} => log("warn", "list-heads-up", "the heads-up failed", "") }
+}
+
+/// Whether a heads-up went out lately, so a push that asks what it was for can be told.
+pub fn heads_up_is_news() -> bool needs { Db } fails { DbFailed } {
+    !Db.query("list-heads-up-news", "SELECT 1 FROM list.heads_ups WHERE sent_at > now() - interval '${HEADS_UP_NEWS_MINUTES} minutes' LIMIT 1", [])?.rows.is_empty()
+}
+
+priv fn heads_up_setting(config: Config, me: str) -> HeadsUpSetting needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let has = !Db.query("list-push-has", "SELECT 1 FROM list.push_subscriptions WHERE owner = $$1", [t(me)])?.rows.is_empty()
+    HeadsUpSetting { available: heads_up_key(config)? is .Some(_), on: has }
+}
+
+/// `/api/push`: whether the heads-up is on for me, turning it on with this browser's address, and off.
+pub fn answer_push(config: Config, req: http.Request, route: u32, me: str) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if route == LIST_PUSH_KEY {
+        let .Some(key) = heads_up_key(config)? else { fail Refusal { status: 503, why: "The heads-up isn't set up here." } }
+        return http.Response.json(200, key.public)
+    }
+    let vault = heads_up_vault(config)
+    if route == LIST_PUSH_ON {
+        if heads_up_key(config)? is .None { fail Refusal { status: 503, why: "The heads-up isn't set up here." } }
+        let body = sent<HeadsUpEndpoint>(req)?
+        if push_origin(body.endpoint, is_local(config.base_domain)) is .None { fail asks("This browser's notifications aren't supported.") }
+        let sealed = vault.seal("push:$me", std.bytes.of_str(body.endpoint))?
+        let sql = """
+            INSERT INTO list.push_subscriptions (owner, endpoint) VALUES ($$1, $$2)
+            ON CONFLICT (owner) DO UPDATE SET endpoint = EXCLUDED.endpoint
+            """
+        let _ = Db.query("list-push-on", sql, [t(me), heads_up_bytes(sealed)])?
+    } else if route == LIST_PUSH_OFF {
+        let _ = Db.query("list-push-off", "DELETE FROM list.push_subscriptions WHERE owner = $$1", [t(me)])?
+    }
+    http.Response.json(200, heads_up_setting(config, me)?)
+}

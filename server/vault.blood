@@ -33,3 +33,11 @@ pub fn Vault.open(v: Vault, label: str, sealed: [u8]) -> Option<Vec<u8>> {
     std.crypto.aes_gcm_open(v.key, sealed[0..NONCE], std.bytes.of_str(label), sealed[NONCE..sealed.len], mut out) catch { _ => return .None }
     .Some(std.bytes.Bytes.into_vec(move out))
 }
+
+/// The key an app with no key of its own is sealed with, as the Scala apps make it (platform/push Vault.derived): HMAC-SHA256
+/// of "billding vault:<app>" under AUTH_SIGNING_KEY. The same setting on both servers means each opens what the other sealed.
+pub fn derived_vault(signing_key: [u8], app: str) -> Vault {
+    let key: Vec<u8> = []
+    for b in std.crypto.hmac_sha256(signing_key, std.bytes.of_str("billding vault:$app")) { key.push(b) }
+    Vault { key }
+}

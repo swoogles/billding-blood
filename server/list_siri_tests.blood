@@ -1,0 +1,69 @@
+namespace billding
+
+/// The bytes 0 to 31, which is what a Shortcut key is made from here.
+priv fn counting() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..32 { out.push(i.to_u8()) }
+    out
+}
+
+test "a Shortcut key is list_ and 43 characters, and is hashed as the Scala app does" {
+    let key = shortcut_key_of(counting())
+    assert key == "list_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8" && key.len() == 48
+    assert shortcut_key_well_formed(key)
+    // Java's SHA-256, then base64url without padding.
+    assert shortcut_key_hash(key) == "y32_RUd_Rgq5A22UHQ57iSnUh9KpTAcpXZ56S6kgUr8"
+}
+
+test "anything that isn't a key is turned away before the database" {
+    let key = shortcut_key_of(counting())
+    assert !shortcut_key_well_formed("") && !shortcut_key_well_formed("list_")
+    assert !shortcut_key_well_formed(key[0..47].clone()) && !shortcut_key_well_formed("${key}A")
+    assert !shortcut_key_well_formed("lost_${key[5..].clone()}") && !shortcut_key_well_formed("list_${key[5..47].clone()}+")
+    assert !shortcut_key_well_formed("list_${key[5..47].clone()}=")
+}
+
+test "the key comes from a Bearer header, whatever its case" {
+    assert bearer_key(.Some("Bearer list_x")) == .Some("list_x") && bearer_key(.Some("bearer   list_x ")) == .Some("list_x")
+    assert bearer_key(.Some("Basic abc")) is .None && bearer_key(.None) is .None && bearer_key(.Some("Bearer")) is .None
+}
+
+test "the heads-up's key opens as Java sealed it, and signs for the public key stored beside it" {
+    let signing = std.enc.base64_decode_vec("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", .Standard) ?? []
+    let vault = derived_vault(signing, "list")
+    let sealed = std.enc.hex_decode_vec("6465666768696a6b6c6d6e6f5674ab637cb1b7eb0f2c5213f817ac9a549f6ca81fd0cc695fb2959bbea86bc4be07868af7405508ad15a9c3ed8a6de01bfaba41f971bcbde28fc277e6e3be570fee6de99d8abd40dd1180f17ef823bd7c4647") ?? []
+    let plain = vault.open("vapid", sealed) ?? []
+    assert signing.len() == 32
+    assert plain.len() == 67
+    assert vault.open("push:ana@example.com", sealed) is .None
+    assert derived_vault(signing, "feasts").open("vapid", sealed) is .None
+    let d = scalar_of_pkcs8(plain) ?? { assert false; return }
+    let point = std.bytes.Bytes.new()
+    tls.p256_public(d, mut point)
+    assert std.bytes.Bytes.into_vec(move point) == (std.enc.hex_decode_vec("04494765b47650fd814f516a14a6a04efbf37f16a84acb57f6a5fe9dfa607bf73da8d9c8f6c437e595895994cd6d4e6d745f0699348a06d70e4cceb0e9ae041870") ?? [])
+    // What this writes, Java reads: the same 67 bytes.
+    assert pkcs8_of_scalar(d) == plain
+}
+
+test "a subscription opens as Java sealed it, under its owner" {
+    let signing = std.enc.base64_decode_vec("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", .Standard) ?? []
+    let vault = derived_vault(signing, "list")
+    let sealed = std.enc.hex_decode_vec("6465666768696a6b6c6d6e6f0e41dd120fbb8bc26e65b9755145c1fc3ef2275e3e6ddf0931d8bedaede046b6da6dc282db11a85cba3da10195fd3d3914dd76a71b6681") ?? []
+    assert std.text.from_utf8_lossy(vault.open("push:ana@example.com", sealed) ?? []) == "https://fcm.googleapis.com/fcm/send/abc"
+    assert vault.open("push:ben@example.com", sealed) is .None
+}
+
+test "a key with its public point written after it still gives its number" {
+    // OpenSSL writes the point too: the number is found by what's around it.
+    let der = std.enc.hex_decode_vec("308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b0201010420274d339e5697052878ca2e015c464f61fad0eece55ee97b1e31ad9ed2b24170da144034200") ?? []
+    let d = scalar_of_pkcs8(der) ?? { assert false; return }
+    assert d[0] == 0x27 && d[31] == 0x0d
+    assert scalar_of_pkcs8([1, 2, 3]) is .None
+}
+
+test "the heads-up goes to everyone who asked but the one shopping, and only those who still get in" {
+    let all: Vec<(str, str)> = [("ana@example.com", "https://a"), ("Ben@example.com", "https://b"), ("cy@example.com", "https://c"), ("di@example.com", "https://d")]
+    let to = heads_up_recipients(all, "BEN@example.com", ["ana@example.com", "Ben@example.com", "di@example.com"])
+    assert to.len() == 2 && to[0].0 == "ana@example.com" && to[1].0 == "di@example.com"
+    assert heads_up_recipients([], "x@example.com", []).is_empty()
+}

@@ -12,6 +12,24 @@ priv struct Shelved { bytes: std.bytes.Bytes, at: i64 }
 pub struct ShelfBook {
     priv held: Map<str, Shelved> = Map.new<str, Shelved>(),
     priv notes: Map<str, (str, i64)> = Map.new<str, (str, i64)>(),
+    priv hits: Map<str, Vec<i64>> = Map.new<str, Vec<i64>>(),
+}
+
+/// Whether `who` may go again: at most `max` times in the last `window` seconds. A yes is counted, a no isn't.
+/// Whoever has gone quiet is forgotten, so this stays small.
+pub fn ShelfBook.allow(mut b: ShelfBook, who: str, now: i64, max: u64, window: i64) -> bool {
+    let since = now - window
+    for k in b.hits.keys() {
+        let recent: Vec<i64> = []
+        if b.hits.get_view(k) is .Some(all) { for at in all.view_of() { if at > since { recent.push(at) } } }
+        if recent.is_empty() { let _ = b.hits.remove(k) } else { b.hits.insert(k.clone(), recent) }
+    }
+    let recent: Vec<i64> = []
+    if b.hits.get_view(who) is .Some(all) { for at in all.view_of() { recent.push(at) } }
+    if recent.len() >= max { return false }
+    recent.push(now)
+    b.hits.insert(who.clone(), recent)
+    true
 }
 
 /// Puts `part` at `from` in `name`'s file. Doing it again is harmless. False when there's no room, or a part before it is missing.
@@ -51,6 +69,8 @@ pub shareable service Shelf {
     fn note(name: str, text: str, now: i64)
     /// What was noted, and when.
     fn noted(name: str) -> Option<(str, i64)>
+    /// Whether `who` may do it again now: see [[ShelfBook.allow]].
+    fn allow(who: str, now: i64, max: u64, window: i64) -> bool
 }
 
 priv fn drop_shelf(move book: Shared<Mutex<ShelfBook>>) { Shared.release_mutex_with<ShelfBook>(move book) { move _b => } }
@@ -64,4 +84,5 @@ pub layer Shelf.Kept: Shelf {
     fn see(name: str) -> Option<Vec<u8>> { Shared.with_mutex(book) { mut b => b.see(name) } }
     fn note(name: str, text: str, now: i64) { Shared.with_mutex(book) { mut b => b.notes.insert(name.clone(), (text.clone(), now)) } }
     fn noted(name: str) -> Option<(str, i64)> { Shared.with_mutex(book) { mut b => b.notes.lookup(name) } }
+    fn allow(who: str, now: i64, max: u64, window: i64) -> bool { Shared.with_mutex(book) { mut b => b.allow(who, now, max, window) } }
 }

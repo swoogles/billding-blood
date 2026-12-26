@@ -66,18 +66,36 @@ pub fn plain_signature(der: [u8]) -> Vec<u8> {
     out
 }
 
-/// Proof to the push service at `origin` that a message is from here.
-pub fn push_token(config: Config, origin: str, now: i64) -> str {
-    let claims = PushClaims { aud: origin.clone(), exp: now + 3600, sub: site_url(config, "auth") }
+/// A key a push service knows a server by: the private number, the public point as pages are given it, and who to
+/// write to about it.
+pub struct PushKey {
+    pub secret: [u8; 32],
+    pub public: str,
+    pub subject: str,
+}
+
+/// This server's own key, the one admins' alerts go by.
+pub fn alert_key(config: Config) -> PushKey { PushKey { secret: push_secret(config), public: push_public(config), subject: site_url(config, "auth") } }
+
+/// Proof to the push service at `origin` that a message is from whoever holds `key`.
+pub fn push_token_for(key: PushKey, origin: str, now: i64) -> str {
+    let claims = PushClaims { aud: origin.clone(), exp: now + 3600, sub: key.subject.clone() }
     let unsigned = "${url64(std.bytes.of_str("{\"typ\":\"JWT\",\"alg\":\"ES256\"}"))}.${url64(std.bytes.of_str(std.json.encode<PushClaims>(claims)))}"
-    let signature = plain_signature(tls.ecdsa_p256_sign(push_secret(config), std.crypto.sha256(std.bytes.of_str(unsigned))))
+    let signature = plain_signature(tls.ecdsa_p256_sign(key.secret, std.crypto.sha256(std.bytes.of_str(unsigned))))
     "$unsigned.${url64(signature)}"
 }
 
+/// Proof to the push service at `origin` that a message is from here.
+pub fn push_token(config: Config, origin: str, now: i64) -> str { push_token_for(alert_key(config), origin, now) }
+
 priv fn push_to(config: Config, endpoint: str, origin: str) -> u16 needs { http.Client, std.sys.Clock } fails { Upstream } {
-    let who = "vapid t=${push_token(config, origin, seconds_now())}, k=${push_public(config)}"
+    push_as(alert_key(config), "86400", endpoint, origin)?
+}
+
+priv fn push_as(key: PushKey, ttl: str, endpoint: str, origin: str) -> u16 needs { http.Client, std.sys.Clock } fails { Upstream } {
+    let who = "vapid t=${push_token_for(key, origin, seconds_now())}, k=${key.public}"
     let named = http.ClientRequest.post(endpoint).with_header("Authorization", who) catch { _ => fail failed("push", "the token can't go in a header") }
-    let ready = named.with_header("TTL", "86400") catch { e => fail failed("push", "$e") }
+    let ready = named.with_header("TTL", ttl) catch { e => fail failed("push", "$e") }
     let reply = http.Client.execute(ready.with_timeout(PATIENCE)) catch { e => fail failed("push", e.describe()) }
     reply.status
 }
@@ -103,8 +121,13 @@ pub fn tell_admins(config: Config) needs { Db, http.Client, std.sys.Clock, std.s
 /// Tells one browser, through its push service, that there's news for it. False when it's gone for good and should be
 /// forgotten. One that can't be told now is only logged.
 pub fn tell_browser(config: Config, endpoint: str, stage: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    tell_browser_as(config, alert_key(config), "86400", endpoint, stage)
+}
+
+/// As `tell_browser`, by `key`, and for `ttl` seconds if the push service can't reach it yet.
+pub fn tell_browser_as(config: Config, key: PushKey, ttl: str, endpoint: str, stage: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } {
     let .Some(origin) = push_origin(endpoint, is_local(config.base_domain)) else { return false }
-    let status: u16 = push_to(config, endpoint, origin) catch { Upstream { why, .. } => { log("error", stage, "not told", why); return true } }
+    let status: u16 = push_as(key, ttl, endpoint, origin) catch { Upstream { why, .. } => { log("error", stage, "not told", why); return true } }
     if status == 404 || status == 410 { return false }
     if status >= 300 { log("error", stage, "not told", "$origin answered $status") } else { log("info", stage, "told", origin) }
     true

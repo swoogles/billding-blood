@@ -116,6 +116,11 @@ priv fn open_trip(id: str) -> Option<list.Trip> needs { Db } fails { DbFailed } 
     .Some(list.Trip { id: text_at(row, 0), startedBy: txt.first_name(text_at(row, 1)), startedAt: text_at(row, 2) })
 }
 
+/// The id of the trip open on this list, if there is one.
+pub fn open_trip_id(id: str) -> Option<str> needs { Db } fails { DbFailed } {
+    if open_trip(id)? is .Some(trip) { .Some(trip.id.clone()) } else { .None }
+}
+
 /// The list as `me` sees it.
 pub fn view_list(id: str, me: str) -> list.View needs { Db } fails { DbFailed, Refusal } {
     let summary = find_list(id)?

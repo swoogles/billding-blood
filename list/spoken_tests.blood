@@ -1,0 +1,28 @@
+namespace list
+
+test "spoken words part on and, commas and pauses" {
+    assert spoken("milk and eggs") == ["milk", "eggs"]
+    assert spoken("milk, eggs and bread.") == ["milk", "eggs", "bread"]
+    assert spoken("and milk") == ["milk"]
+    assert spoken("milk, and eggs") == ["milk", "eggs"]
+    assert spoken("Milk & Eggs") == ["Milk", "Eggs"]
+}
+
+test "foods with and in their name stay whole, whatever their case" {
+    assert spoken("Mac and cheese and half and half") == ["Mac and cheese", "half and half"]
+    assert spoken("bread and butter pickles, eggs") == ["bread and butter pickles", "eggs"]
+}
+
+test "text with new lines is not cut on and" {
+    assert spoken("salt and pepper to taste\n- eggs") == ["salt and pepper to taste", "eggs"]
+}
+
+test "nothing said is nothing to add" {
+    assert spoken("").is_empty() && spoken(" . ").is_empty() && spoken("and") == ["and"]
+}
+
+test "the answer reads as a sentence" {
+    assert joined([]) == "" && joined(["milk"]) == "milk"
+    assert joined(["milk", "eggs"]) == "milk and eggs"
+    assert joined(["milk", "eggs", "bread"]) == "milk, eggs and bread"
+}

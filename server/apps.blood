@@ -93,7 +93,7 @@ priv fn answer_app(config: Config, assets: Assets, app: str, req: http.Request, 
     if route == DISPLAY || route == DISPLAY_SAVE { display_preferences(config, req, app, me, route)? }
     else if app == "lines" && route >= LINES_ROUTES && route < LINES_ROUTES + 100 { answer_lines(req, route, me)? }
     else if app == "list" && route == ITEM_SUGGEST { suggest_section(config, req.param(0) ?? "")? }
-    else if app == "list" && route >= LIST_ROUTES && route < LIST_ROUTES + 100 { answer_list(req, route, me)? }
+    else if app == "list" && route >= LIST_ROUTES && route < LIST_ROUTES + 100 { answer_list(config, req, route, me)? }
     else if app == "sayings" && route >= SAYINGS_ROUTES && route < SAYINGS_ROUTES + 100 { answer_sayings(config, req, route, me)? }
     else if app == "feasts" && route >= FEASTS_ROUTES && route < FEASTS_ROUTES + 100 { answer_feasts(config, req, route, me)? }
     else if app == "school" && route >= SCHOOL_ROUTES && route < SCHOOL_ROUTES + 100 { answer_school(config, req, route, me)? }

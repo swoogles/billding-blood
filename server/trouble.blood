@@ -53,6 +53,10 @@ pub fn news(config: Config, req: http.Request, app: str) -> http.Response needs 
     if app == "hali" && Shelf.noted(HALI_ADDED) is .Some((said, when)) && seconds_now() - when < 600 && (try std.json.decode<Added>(said)).ok() is .Some(a) {
         return http.Response.json(200, News { title: "Something new to look forward to", body: a.headline, tag: "hali-added", url: "${site_url(config, "hali")}/?plan=${txt.url_part(a.id)}" })
     }
+    // Someone's shopping: what both servers' Lists subscribers are told, from the same fixed words.
+    if app == "list" && heads_up_is_news()? && gets_in(config, me, "list")? {
+        return http.Response.json(200, News { title: "Lists", body: HEADS_UP_WORDS, tag: "shopping", url: "/" })
+    }
     if !config.is_admin(me) { return http.Response.text(403, "Only an admin is told.") }
     if Shelf.noted(PICK_NEWS) is .Some((what, when)) && seconds_now() - when < 600 {
         return http.Response.json(200, News { title: "Something fun for Hali?", body: "$what. Add it, or let it go.", tag: "hali-picks", url: "${site_url(config, "hali")}/" })

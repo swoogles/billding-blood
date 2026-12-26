@@ -1,0 +1,105 @@
+/// What an iOS Shortcut hears, cut into items: the Scala app's `Spoken` (Shortcut.scala), word for word.
+namespace list
+
+/// "X and Y" foods that are one thing.
+priv fn pairs() -> Vec<str> {
+    ["peanut butter and jelly", "bread and butter pickles", "macaroni and cheese", "sweet and sour sauce",
+     "salt and vinegar chips", "cookies and cream", "franks and beans", "pork and beans", "mac and cheese",
+     "half and half", "sweet and sour", "biscuits and gravy"]
+}
+
+priv fn is_letter_or_digit(b: u8) -> bool { std.text.is_ascii_lower(b) || (b >= 48 && b <= 57) }
+
+/// A word as the pairs spell it: lower case, without punctuation around it.
+priv fn bare(word: str) -> str {
+    let low = std.text.ascii_lower_str(word)
+    let from: u64 = 0
+    let to = low.len()
+    while from < to && !is_letter_or_digit(low.byte(from)) { from += 1 }
+    while to > from && !is_letter_or_digit(low.byte(to - 1)) { to -= 1 }
+    low[from..to].clone()
+}
+
+/// Whether the words from `at` are `pair`, whatever their case.
+priv fn pair_at(words: Vec<str>, at: u64, pair: str) -> u64 {
+    let parts = pair.split(" ")
+    if at + parts.len() > words.len() { return 0 }
+    for i in 0..parts.len() { if bare(words[at + i]) != parts[i] { return 0 } }
+    parts.len()
+}
+
+/// Which words belong to a pair that stays whole, longest pair first.
+priv fn whole(words: Vec<str>) -> Vec<bool> {
+    let held: Vec<bool> = []
+    for _ in 0..words.len() { held.push(false) }
+    let ordered = pairs()
+    ordered.sort_by { a, b => if a.len() > b.len() { .Less } else if a.len() < b.len() { .Greater } else { .Equal } }
+    for pair in ordered {
+        let i: u64 = 0
+        while i < words.len() {
+            let n = pair_at(words, i, pair)
+            if n > 0 {
+                for j in 0..n { held[i + j] = true }
+                i += n
+            } else { i += 1 }
+        }
+    }
+    held
+}
+
+/// One piece of spoken text, parted on "and" and "&" except inside the foods that keep theirs.
+priv fn part_spoken(piece: str) -> Vec<str> {
+    let words = piece.split(" ")
+    let held = whole(words)
+    let out: Vec<str> = []
+    let now: Vec<str> = []
+    for i in 0..words.len() {
+        let low = std.text.ascii_lower_str(words[i].clone())
+        if !held[i] && i > 0 && i + 1 < words.len() && (low == "and" || low == "&") {
+            out.push(std.text.join(now, " "))
+            now = []
+        } else { now.push(words[i].clone()) }
+    }
+    out.push(std.text.join(now, " "))
+    out
+}
+
+/// Without "and" or "&" in front, and without the full stop dictation adds.
+priv fn tidy(part: str) -> str {
+    let p = part.trim()
+    let low = std.text.ascii_lower_str(p)
+    if low.starts_with("and ") { p = p[4..].clone().trim() }
+    else if low.starts_with("& ") { p = p[2..].clone().trim() }
+    if p.ends_with(".") { p = p[0..p.len() - 1].clone().trim() }
+    p
+}
+
+/// What a Shortcut said, as items.
+///   - Commas and new lines always part items, as in the add bar.
+///   - Spoken text (no new lines) also parts on the word "and": "milk and eggs" is two items.
+///   - Text with new lines parts on new lines and commas only.
+///   - A trailing full stop is dropped.
+pub fn spoken(text: str) -> Vec<str> {
+    let trimmed = text.trim()
+    if trimmed.ends_with(".") { trimmed = trimmed[0..trimmed.len() - 1].clone() }
+    trimmed = trimmed.trim()
+    let said = !trimmed.contains("\n") && !trimmed.contains("\r")
+    let out: Vec<str> = []
+    for piece in split(trimmed) {
+        if !said { let p = tidy(piece); if !p.is_empty() { out.push(p) }; continue }
+        for part in part_spoken(piece) {
+            let p = tidy(part)
+            if !p.is_empty() { out.push(p) }
+        }
+    }
+    out
+}
+
+/// "milk", "milk and eggs", "milk, eggs and bread".
+pub fn joined(parts: Vec<str>) -> str {
+    if parts.is_empty() { return "" }
+    if parts.len() == 1 { return parts[0].clone() }
+    let init: Vec<str> = []
+    for i in 0..parts.len() - 1 { init.push(parts[i].clone()) }
+    "${std.text.join(init, ", ")} and ${parts[parts.len() - 1]}"
+}

@@ -1,0 +1,183 @@
+/// Siri and Shortcuts for Lists: `POST /shortcut/add` from an iOS Shortcut, which has no cookie of ours. It's outside the
+/// sign-in gate, so it checks for itself: a live key (`Authorization: Bearer list_…`) whose owner still gets into Lists, at most 30
+/// adds a minute per key, and a bare 401 for anything wrong with the key. The key can only add items. The keys are the Scala app's
+/// own `list.shortcut_keys`, made the same way, so a key made on either server works on both.
+namespace billding
+
+const SHORTCUT_KEY: u32 = 230
+const SHORTCUT_KEY_MAKE: u32 = 231
+const SHORTCUT_KEY_OFF: u32 = 232
+const SHORTCUT_ADD: u32 = 233
+
+pub const SHORTCUT_PREFIX: str = "list_"
+
+/// How many adds a key may make in a minute, enough for anyone talking and not for a script gone wrong.
+const SHORTCUT_PER_MINUTE: u64 = 30
+
+priv const SHORTCUT_BODY_MAX: u64 = 8000
+
+pub fn shortcut_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Post, "/shortcut/add", SHORTCUT_ADD)?
+    work(mut b, .Get, "/api/shortcut-key", SHORTCUT_KEY)?
+    work(mut b, .Post, "/api/shortcut-key", SHORTCUT_KEY_MAKE)?
+    work(mut b, .Delete, "/api/shortcut-key", SHORTCUT_KEY_OFF)?
+}
+
+/// A key from 32 random bytes: "list_" and their base64url, 43 characters.
+pub fn shortcut_key_of(bytes: [u8]) -> str { "${SHORTCUT_PREFIX}${std.enc.base64_str(bytes, .UrlNoPad)}" }
+
+/// What's kept of a key: the base64url of its SHA-256. The key itself is shown once and never stored.
+pub fn shortcut_key_hash(key: str) -> str { std.enc.base64_str(std.crypto.sha256(std.bytes.of_str(key)), .UrlNoPad) }
+
+/// What a key looks like, so anything else is turned away before the database.
+pub fn shortcut_key_well_formed(key: str) -> bool {
+    if !key.starts_with(SHORTCUT_PREFIX) || key.len() != SHORTCUT_PREFIX.len() + 43 { return false }
+    for i in SHORTCUT_PREFIX.len()..key.len() {
+        let c = key.byte(i)
+        if !(std.text.is_ascii_lower(c) || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 45 || c == 95) { return false }
+    }
+    true
+}
+
+/// The key in an Authorization header, if it's a Bearer one.
+pub fn bearer_key(header: Option<str>) -> Option<str> {
+    let .Some(h) = header else { return .None }
+    if h.len() < 7 || std.text.ascii_lower_str(h[0..7].clone()) != "bearer " { return .None }
+    .Some(h[7..].clone().trim())
+}
+
+/// Whether two texts are the same, taking as long either way.
+priv fn shortcut_same(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    let diff: u8 = 0
+    for i in 0..a.len() { diff = diff | (a.byte(i) ^ b.byte(i)) }
+    diff == 0
+}
+
+/// A new key for `email`, replacing any old one. Only its hash is stored.
+pub fn make_shortcut_key(email: str) -> str needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let bytes = std.sys.Random.bytes(32) catch { e => { log("error", "list-shortcut", "no random bytes", "$e"); fail DbFailed {} } }
+    let key = shortcut_key_of(bytes)
+    let sql = """
+        INSERT INTO list.shortcut_keys (email, key_hash) VALUES ($$1, $$2)
+        ON CONFLICT (email) DO UPDATE SET key_hash = EXCLUDED.key_hash, created_at = now(), used_at = NULL
+        """
+    let _ = Db.query("list-shortcut-make", sql, [t(email), t(shortcut_key_hash(key))])?
+    key
+}
+
+/// When `email`'s key was made, if they have one.
+pub fn shortcut_key_made(email: str) -> Option<str> needs { Db } fails { DbFailed } {
+    first_of(Db.query("list-shortcut-status", "SELECT to_json(created_at)#>>'{}' FROM list.shortcut_keys WHERE email = $$1", [t(email)])?)
+}
+
+/// Takes `email`'s key away: the Shortcut stops adding at once.
+pub fn revoke_shortcut_key(email: str) needs { Db } fails { DbFailed } {
+    let _ = Db.query("list-shortcut-revoke", "DELETE FROM list.shortcut_keys WHERE email = $$1", [t(email)])?
+}
+
+/// Whose key this is, if it's a live one, noting that it was used.
+pub fn shortcut_key_owner(key: str) -> Option<str> needs { Db } fails { DbFailed } {
+    let h = shortcut_key_hash(key)
+    let found = Db.query("list-shortcut-find", "UPDATE list.shortcut_keys SET used_at = now() WHERE key_hash = $$1 RETURNING email, key_hash", [t(h)])?
+    if found.rows.is_empty() { return .None }
+    if !shortcut_same(text_at(found.rows[0], 1), h) { return .None }
+    .Some(text_at(found.rows[0], 0))
+}
+
+@derive(std.Json)
+priv struct ShortcutBody {
+    text: Option<str> = .None,
+    list: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct ShortcutKeyStatus {
+    on: bool,
+    made: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct NewShortcutKey { key: str }
+
+/// A sentence for Siri to say, or a Shortcut to show.
+priv fn shortcut_says(status: u16, sentence: str) -> http.Response { http.Response.text(status, sentence.clone()) }
+
+priv fn shortcut_refused(reason: str, who: str) -> http.Response needs { std.sys.Stdio } {
+    log("warn", "list-shortcut", "Shortcut add refused", if who.is_empty() { reason.clone() } else { "$reason ($who)" })
+    shortcut_says(401, "Unauthorized")
+}
+
+/// A Shortcut's body by its content type: JSON, a form, or plain text (anything else).
+priv fn read_shortcut(kind: str, raw: str) -> Option<ShortcutBody> {
+    let low = std.text.ascii_lower_str(kind)
+    if low.contains("json") || low.is_empty() && raw.trim().starts_with("{") {
+        return (try std.json.decode<ShortcutBody>(raw)).ok()
+    }
+    if low.contains("x-www-form-urlencoded") { return {
+        let form = http.Form.parse(raw)
+        .Some(ShortcutBody { text: http.Form.get_cloned(form, "text"), list: http.Form.get_cloned(form, "list") })
+    } }
+    .Some(ShortcutBody { text: .Some(raw.clone()) })
+}
+
+/// `POST /shortcut/add`. The answer is a sentence: "Added milk and eggs to Groceries."
+pub fn shortcut_add(config: Config, req: http.Request) -> http.Response needs { Db, Live, Shelf, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    let .Some(key) = bearer_key(req.header("Authorization")) else { return shortcut_refused("no-key", "") }
+    if !shortcut_key_well_formed(key) { return shortcut_refused("malformed-key", "") }
+    if !Shelf.allow(shortcut_key_hash(key), seconds_now(), SHORTCUT_PER_MINUTE, 60) {
+        log("warn", "list-shortcut", "Shortcut add refused", "rate-limited")
+        return shortcut_says(429, "That's a lot of adds at once. Try again in a minute.")
+    }
+    try {
+        let .Some(email) = shortcut_key_owner(key)? else { return shortcut_refused("unknown-key", "") }
+        if !gets_in(config, email, "list")? { return shortcut_refused("no-grant", "") }
+        add_spoken(req, email)?
+    } catch {
+        DbFailed {} => shortcut_says(500, "Sorry, I couldn't add that just now. Try again in a bit."),
+        Refusal { status, why } => shortcut_says(status, why),
+    }
+}
+
+priv fn add_spoken(req: http.Request, email: str) -> http.Response needs { Db, Live, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let raw = std.text.from_utf8_lossy(req.body_bytes())
+    if txt.count_chars(raw) > SHORTCUT_BODY_MAX { fail Refusal { status: 413, why: "That's too much to add at once." } }
+    let kind = req.header("Content-Type") ?? ""
+    let .Some(parsed) = read_shortcut(kind, raw) else { fail Refusal { status: 400, why: "That request didn't make sense." } }
+    let names: Vec<str> = []
+    for n in list.spoken(parsed.text ?? "") { names.push(txt.first_chars(txt.squished(n), list.MAX_TEXT)) }
+    if names.is_empty() { fail Refusal { status: 400, why: "I didn't catch anything to add." } }
+    if names.len() > list.MAX_PIECES { fail Refusal { status: 400, why: "That's more than ${list.MAX_PIECES} things. Add fewer at once." } }
+    let wanted = txt.squished(parsed.list ?? asked(query_of(req), "list"))
+    let open: Vec<list.Summary> = []
+    for l in all_lists()? { if !l.archived { open.push(l.clone()) } }
+    let target: Option<list.Summary> = .None
+    let lowered = std.text.ascii_lower_str(wanted)
+    for l in open {
+        if target is .Some(_) { break }
+        if wanted.is_empty() { if l.groceries { target = .Some(l.clone()) } }
+        else if std.text.ascii_lower_str(l.name) == lowered || l.id == wanted { target = .Some(l.clone()) }
+    }
+    let .Some(on) = target else {
+        fail Refusal { status: 404, why: if wanted.is_empty() { "Groceries isn't there." } else { "There's no list called $wanted." } }
+    }
+    let batch = fresh_id("list-shortcut")?
+    let pieces: Vec<list.Piece> = []
+    for i in 0..names.len() { pieces.push(list.Piece { id: "s-$batch-$i", text: names[i].clone() }) }
+    add_items(on.id, pieces, email)?
+    Live.look("list", on.id)
+    log("info", "list-shortcut", "Shortcut added", "${names.len()} to ${on.name}")
+    shortcut_says(200, "Added ${list.joined(names)} to ${on.name}.")
+}
+
+/// My Shortcut key: whether I have one, a new one (shown this once, replacing the old), none.
+pub fn answer_shortcut_key(route: u32, me: str) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    if route == SHORTCUT_KEY_MAKE {
+        let key = make_shortcut_key(me)?
+        log("info", "list-shortcut", "Shortcut key made", "")
+        return http.Response.json(200, NewShortcutKey { key })
+    }
+    if route == SHORTCUT_KEY_OFF { revoke_shortcut_key(me)? }
+    let made = shortcut_key_made(me)?
+    http.Response.json(200, ShortcutKeyStatus { on: made is .Some(_), made })
+}

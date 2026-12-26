@@ -11,6 +11,7 @@ pub enum ListMsg {
     NewList,
     Options,
     StoreLocations,
+    Siri,
     Toggle { section: u64, item: u64 },
     Edit { section: u64, item: u64 },
     Move { section: u64, item: u64 },
@@ -290,7 +291,7 @@ pub fn lists_heard(mut m: Model, e: kit.Event) -> bool {
             let place = std.json.decode<ListPlace>(text) catch { _ => return false }
             m.go_to_list(place.list)
         },
-        .Answered(a) => if a.key.starts_with("store-locations ") { m.store_answer(a) } else { m.lists_answered(a) },
+        .Answered(a) => if a.key.starts_with("store-locations ") { m.store_answer(a) } else if a.key.starts_with("siri ") { m.siri_answer(a) } else { m.lists_answered(a) },
         .Remembered(a) => m.lists_remembered(a),
         .Filled(f) => m.filled_in(f),
         .Typed(_) => m.lay_out_lists(),
@@ -367,6 +368,7 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
             })
         },
         .StoreLocations => m.store_locations(),
+        .Siri => m.siri_settings(),
         .Toggle { section, item } => toggle(mut m, section, item),
         .More { section, item } => {
             if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }
@@ -535,6 +537,7 @@ priv fn toggle(mut m: Model, section: u64, item: u64) {
 /// Does what a form asked for.
 pub fn Model.filled_in(mut m: Model, f: kit.Filled) {
     if f.id.starts_with("store-") { m.store_form(f); return }
+    if f.id.starts_with("siri") { m.siri_form(f); return }
     let value = f.values.get(0) ?? ""
     let second = f.values.get(1) ?? ""
     let at = "/api/lists/${m.lists.id}"

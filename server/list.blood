@@ -1,6 +1,5 @@
 /// Lists, at list.family.<domain>: the family's shopping lists. Every change answers with the list
-/// as it now is. Not here yet, from the Scala app: taking a recipe's items off, the "someone's
-/// shopping" notification and Siri.
+/// as it now is. Not here yet, from the Scala app: taking a recipe's items off.
 namespace billding
 
 const LISTS: u32 = 200
@@ -59,6 +58,8 @@ pub fn list_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Post, "/api/stores/nearest", STORE_NEAREST)?
     work(mut b, .Put, "/api/stores/place", STORE_LOCATE)?
     work(mut b, .Delete, "/api/stores/place", STORE_FORGET)?
+    shortcut_routes(mut b)?
+    push_routes(mut b)?
 }
 
 priv fn check_kind(kind: str) fails { Refusal } {
@@ -71,8 +72,20 @@ priv fn answer_with(id: str, me: str) -> http.Response needs { Db } fails { DbFa
 }
 
 /// Answers a list request from `me`, who is allowed here.
-pub fn answer_list(req: http.Request, route: u32, me: str) -> http.Response needs { Db, Live, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+pub fn answer_list(config: Config, req: http.Request, route: u32, me: str) -> http.Response needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
     let id = req.param(0) ?? ""
+    if route == SHORTCUT_KEY || route == SHORTCUT_KEY_MAKE || route == SHORTCUT_KEY_OFF { return answer_shortcut_key(route, me)? }
+    if route == LIST_PUSH || route == LIST_PUSH_KEY || route == LIST_PUSH_ON || route == LIST_PUSH_OFF { return answer_push(config, req, route, me)? }
+    if route == LIST_START {
+        let trip = sent<list.StartTrip>(req)?
+        check_id(trip.id, "trip")?
+        start_trip(id, trip, me)?
+        Live.look("list", id)
+        let answer = answer_with(id, me)?
+        // The open trip, which may be one someone else started: it's told of once, whoever's start it was.
+        if open_trip_id(id)? is .Some(open) { tell_heads_up(config, me, open) }
+        return answer
+    }
     if route == LISTS { return http.Response.json(200, all_lists()?) }
     if route == LIST_VIEW { return answer_with(id, me)? }
     if route == LIST_SUGGEST { return http.Response.json(200, suggestions(id)?) }

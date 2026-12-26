@@ -13,3 +13,18 @@ test "starting again starts over, and what nobody came back for goes" {
     assert b.put("b", 0, [5], 1000)
     assert b.take("a") is .None && b.take("b") == .Some([5])
 }
+
+test "a Shortcut key may add 30 times a minute, and the minute is counted from each add" {
+    let b = ShelfBook {}
+    for i in 0..30i64 { assert b.allow("one", 100 + i, 30, 60) }
+    assert !b.allow("one", 130, 30, 60) && !b.allow("one", 159, 30, 60)
+    assert b.allow("two", 130, 30, 60)
+    assert b.allow("one", 161, 30, 60)
+    assert !b.allow("one", 161, 1, 60)
+}
+
+test "a key that has gone quiet is forgotten" {
+    let b = ShelfBook {}
+    assert b.allow("old", 10, 1, 60) && b.allow("new", 500, 1, 60)
+    assert b.allow("old", 501, 1, 60)
+}

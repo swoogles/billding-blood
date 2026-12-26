@@ -192,6 +192,15 @@ They work together without either keeping a copy of the other's facts, so there'
 
 `Page.visit(app, path)` goes from any app to a place in another. The bar's own list of apps says where that is, and whether they may.
 
+## Lists: Siri and the shopping heads-up
+
+Both are the Scala app's own, on its own `list` tables (no migration), so a key or a subscription made on either server works on both.
+
+- **Siri / Shortcuts.** `POST /shortcut/add` (`server/list_siri.blood`) sits outside the sign-in gate and takes `Authorization: Bearer list_…`: "list_" and 32 random bytes in base64url, of which only the SHA-256 (base64url) is kept in `list.shortcut_keys`, one per person. Anything wrong with the key is a bare 401, the owner must still get into Lists, and each key may add 30 times a minute (`Shelf.allow`, in memory). The text is cut as Scala's `Spoken` does (`list/spoken.blood`). In the app, Lists → "Siri and heads-up" makes a key (shown once), turns it off, and says how to make the Shortcut.
+- **Heads-up.** Starting a trip sends one empty push to everyone else who turned it on (`GET/PUT/DELETE /api/push`, `GET /api/push/key`), once per trip: `list.heads_ups` is claimed with `INSERT … ON CONFLICT DO NOTHING`, from whichever server. The words are fixed (`/api/alerts` says them while a heads-up is under ten minutes old).
+- **The signing key.** Scala's subscriptions are bound to the VAPID key in `list.push_key`, its private half sealed (AES-GCM, label `vapid`) under HMAC-SHA256(`AUTH_SIGNING_KEY`, "billding vault:list"), and each address is sealed the same way under `push:<owner>`. Blood uses that key, not the admins' alert key, and makes one in the same form if none exists. So **both servers need the same `AUTH_SIGNING_KEY`**: with another, Blood can't open the key, logs it and leaves the heads-up off, and never replaces it. Changing that key on Scala makes it start over (everyone turns the heads-up on again).
+- An admin who turned on "Notify me of requests" on a Lists page has a subscription for the other key; the browser keeps one per page, so turning on the heads-up there replaces it (and the other way round).
+
 ## Live updates
 
 A page with a list open hears about changes over `/api/lists/{id}/live`. Any app can do the same with `server/live.blood`
@@ -401,7 +410,6 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
   An old PDF whose fonts keep their alphabet only inside themselves may have a few wrong letters in its passages.
 - In Secret Santa: live ownership of assignment delivery. **Saving a draw on the live database queues real email.**
   Scala still sends it. Follow [the handoff](JOBS.md) before enabling the Blood sender.
-- In Lists: the "someone's shopping" notification and adding from Siri.
 - In Sayings: a saying that is only a photo can be read here but not written. Photos aren't kept on the device, and ones
   chosen with no signal are sent only if the page stays open.
 - Signing out covers that app and the sign-in site, not other apps already signed in to. A copied cookie works until it expires, 30 days on.

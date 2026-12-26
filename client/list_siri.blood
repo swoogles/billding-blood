@@ -1,0 +1,52 @@
+/// Siri and the shopping heads-up, from the Lists index: a Shortcut key to make or turn off, how to make the Shortcut, and whether
+/// this browser is told when someone starts shopping. Both need a connection, so neither is queued for later.
+namespace client
+
+@derive(std.Json)
+priv struct SirKey { key: str }
+
+@derive(Copy, std.Json)
+priv struct SirHeadsUp { on: bool }
+
+@derive(Copy, std.Json)
+priv struct SirHeadsUpSetting { available: bool, on: bool }
+
+priv const SIRI_STEPS: str = "Make an iPhone Shortcut once, then say “Hey Siri, add to groceries” and tell it what you need: “milk and eggs”. In the Shortcuts app tap +, add “Dictate Text”, then “Get Contents of URL” with this app's address followed by /shortcut/add. Under Show More choose Method POST, add a header Authorization with the value Bearer and your key, and set the Request Body to File with the Dictated Text. Name it “Add to groceries”. “and” and pauses split items: a few foods such as mac and cheese stay whole. A Shortcut can add to another list: put its name in the request as list. Turning off your key stops it at once, and so does losing access to Lists."
+
+pub fn Model.siri_settings(mut m: Model) {
+    m.page.show_sheet("siri", "Siri and heads-up", "A key lets a Shortcut add to your lists, and nothing else. The heads-up tells this device when someone else starts shopping, once for each trip.", "",
+        ["Make a Shortcut key", "Turn off my Shortcut key", "How to set up Siri", "Tell me when someone starts shopping", "Stop telling me"])
+}
+
+priv fn Model.siri_ask(mut m: Model, key: str, method: str, path: str) {
+    m.page.ask(kit.Request { op: "fetch", key: "siri $key", method: method.clone(), path: path.clone(), body: "" })
+}
+
+pub fn Model.siri_form(mut m: Model, f: kit.Filled) {
+    if f.id == "siri-key" || f.id == "siri-how" { return }
+    if f.id == "siri-new" { m.siri_ask("key", "POST", "/api/shortcut-key"); return }
+    match f.values.get(0) ?? "" {
+        "Make a Shortcut key" => m.page.confirm("siri-new", "Make a Shortcut key?", "A key you already have stops working: paste the new one into your Shortcut.", "Make a key"),
+        "Turn off my Shortcut key" => m.siri_ask("off", "DELETE", "/api/shortcut-key"),
+        "How to set up Siri" => m.page.show_form(kit.a_form("siri-how", "Add with Siri", SIRI_STEPS, "Done", [])),
+        "Tell me when someone starts shopping" => m.page.ask(kit.Request { op: "heads-up", key: "siri on", body: std.json.encode(SirHeadsUp { on: true }) }),
+        "Stop telling me" => m.page.ask(kit.Request { op: "heads-up", key: "siri off-push", body: std.json.encode(SirHeadsUp { on: false }) }),
+        _ => {},
+    }
+}
+
+pub fn Model.siri_answer(mut m: Model, a: kit.Answer) {
+    if a.key == "siri key" {
+        if !a.is_good() { m.page.say(a.why()); return }
+        let made = std.json.decode<SirKey>(a.body) ?? SirKey { key: "" }
+        m.page.show_form(kit.a_form("siri-key", "Your Shortcut key",
+            "Copy it into your Shortcut now: it's shown only once. Making another replaces it.", "Done",
+            [kit.Field { label: "Key", value: made.key.clone() }]))
+    } else if a.key == "siri off" {
+        m.page.say(if a.is_good() { "Shortcut key turned off." } else { a.why() })
+    } else if a.key == "siri on" || a.key == "siri off-push" {
+        if !a.is_good() { m.page.say(a.why()); return }
+        let s = std.json.decode<SirHeadsUpSetting>(a.body) ?? SirHeadsUpSetting { available: false, on: false }
+        m.page.say(if s.on { "You'll hear when someone starts shopping." } else { "You won't be told when someone shops." })
+    }
+}
