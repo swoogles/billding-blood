@@ -59,6 +59,27 @@ pub fn site_of(hostname: str, base_domain: str) -> Site {
     .Unknown
 }
 
+/// The site at `hostname`: under the base domain as [[site_of]] says, or one of the apps also served at the parent
+/// domain. Anything else there is unknown, as before: the rest of that domain is served elsewhere.
+pub fn site_at(config: Config, hostname: str) -> Site {
+    let site = site_of(hostname, config.base_domain)
+    if site != .Unknown { return site }
+    if apex_app_at(config.apex_apps, config.apex_domain, hostname) is .Some(name) { return .App(name) }
+    .Unknown
+}
+
+/// Which of `names` is served at `hostname` under `domain`, by the whole hostname, never a part of it.
+pub fn apex_app_at(names: Vec<str>, domain: str, hostname: str) -> Option<str> {
+    if domain.is_empty() { return .None }
+    for name in names { if app_called(name) is .Some(a) && hostname == "${a.subdomain}.$domain" { return .Some(a.name.clone()) } }
+    .None
+}
+
+/// Whether this request reached `app` at the parent domain, rather than under the base domain.
+pub fn apex_here(config: Config, req: http.Request, app: str) -> bool {
+    apex_app_at(config.apex_apps, config.apex_domain, hostname_of(req.header("Host") ?? "")) is .Some(name) && name == app
+}
+
 /// Where someone's browser reaches an app, to link from one to another.
 pub fn app_url(config: Config, app: str) -> str { url_of(config, "${subdomain_of(app)}.${config.base_domain}") }
 
@@ -141,7 +162,7 @@ priv fn answer(config: Config, assets: Assets, req: http.Request) -> http.Outcom
     let route = req.route_id()
     if route == HEALTH { return .Reply(http.Response.text(200, "ok")) }
     let hostname = hostname_of(req.header("Host") ?? "")
-    let site = site_of(hostname, config.base_domain)
+    let site = site_at(config, hostname)
     if route == LIST_LIVE && site == .App("list") { return live(config, req, "list", req.param(0) ?? "") }
     if route == FEASTS_LIVE && site == .App("feasts") { return live(config, req, "feasts", GROCERIES) }
     if route == EVENT_LIVE && site == .App(OPENSPACES) { return live(config, req, OPENSPACES, THE_EVENT) }
@@ -200,7 +221,7 @@ priv fn common(config: Config, assets: Assets, req: http.Request, route: u32, na
     else if route == APP_CALLBACK { .Some(finish_ask(config, req, name)) }
     else if route == APP_LOG_OUT { .Some(leave(config, req, name)) }
     else if route == APPS {
-        let menu = menu_for(config, name, signed_in(config, req, name)) catch { DbFailed {} => return .Some(db_down()) }
+        let menu = menu_for(config, name, signed_in(config, req, name), apex_here(config, req, name)) catch { DbFailed {} => return .Some(db_down()) }
         .Some(http.Response.json(200, menu))
     }
     else if route == TROUBLE { .Some(note_trouble(config, req, name)) }

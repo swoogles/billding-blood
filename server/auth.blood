@@ -27,7 +27,7 @@ priv fn send_back(config: Config, ask: Ask, email: str) -> http.Response needs {
     if ask.app.is_empty() { return see("/") }
     let code = Code { email: email.clone(), app: ask.app.clone(), nonce: ask.nonce.clone(), until: seconds_now() + CODE_SECONDS }
     let key = config.signing_key
-    see("${site_url(config, ask.app)}$CALLBACK?ask=${sealed(key, "ask", ask)}&code=${sealed(key, "code", code)}")
+    see("${ask_url(config, ask)}$CALLBACK?ask=${sealed(key, "ask", ask)}&code=${sealed(key, "code", code)}")
 }
 
 /// Offers each way to sign in. `problem` is one of ours, never text from outside.
@@ -50,7 +50,7 @@ priv fn sign_in_page(config: Config, status: u16, ask: Ask, problem: str) -> htt
     if config.dev_login {
         content.push("<form method=\"post\" action=\"/dev-login?pending=$pending\"><label>Email (this Mac only)<input type=\"email\" name=\"email\" required></label><button>Sign in</button></form>")
     }
-    if !ask.app.is_empty() { content.push("<p><a href=\"${site_url(config, ask.app)}/\">Go back</a></p>") }
+    if !ask.app.is_empty() { content.push("<p><a href=\"${ask_url(config, ask)}/\">Go back</a></p>") }
     page(status, content).with_added_header("Set-Cookie", cookie(config, "login", nonce, PENDING_SECONDS))
 }
 
@@ -71,7 +71,7 @@ pub fn login(config: Config, req: http.Request) -> http.Response needs { std.sys
     }
     if a.until < seconds_now() {
         // Ask again from the app: its cookie is as old as this link.
-        return see("${site_url(config, a.app)}$SIGN_IN?return=${txt.url_part(a.back)}")
+        return see("${ask_url(config, a)}$SIGN_IN?return=${txt.url_part(a.back)}")
     }
     if signed_in(config, req, "auth") is .Some(email) { return send_back(config, a, email) }
     sign_in_page(config, 200, a, "")
@@ -148,10 +148,12 @@ pub fn dev_login(config: Config, req: http.Request) -> http.Response needs { Db,
     signed_in_as(config, pending.ask, Identity { provider: "dev", subject: canonical_email(email), email })
 }
 
-/// Signs out here, and goes back to the app that sent them.
+/// Signs out here, and goes back to the app that sent them, at the address it was at: the parent domain's only for
+/// an app served there.
 pub fn auth_logout(config: Config, req: http.Request) -> http.Response {
     if from_elsewhere(req.header("Sec-Fetch-Site") ?? "", config.base_domain) { return see("/") }
-    let app = asked(query_of(req), "app")
-    let next = if app == HOME || is_app(app) { "${site_url(config, app)}/" } else { "/" }
+    let query = query_of(req)
+    let app = asked(query, "app")
+    let next = if app == HOME || is_app(app) { "${site_url_for(config, app, asked(query, "apex") == "1")}/" } else { "/" }
     see(next).with_added_header("Set-Cookie", cookie(config, "session", "", 0))
 }

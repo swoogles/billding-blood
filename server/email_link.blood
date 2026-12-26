@@ -133,5 +133,5 @@ pub fn use_link(config: Config, req: http.Request) -> http.Response needs { Db, 
     let answer = signed_in_as(config, l.ask, by)
     if l.ask.app.is_empty() || std.crypto.ct_eq(l.browser, cookie_in(config, req, "login")) { return answer }
     // The app is waiting in another browser: here it starts over, and finds them signed in.
-    answer.with_header("Location", "${site_url(config, l.ask.app)}$SIGN_IN?return=${txt.url_part(l.ask.back)}")
+    answer.with_header("Location", "${ask_url(config, l.ask)}$SIGN_IN?return=${txt.url_part(l.ask.back)}")
 }

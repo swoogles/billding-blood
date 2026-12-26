@@ -29,12 +29,16 @@ pub struct Menu {
 /// The Claude app opens this at a new session, on a phone that has it.
 priv const CLAUDE: str = "https://claude.ai/code/new?repo=swoogles/billding-blood&q="
 
-/// The bar in `app`, for `who`.
-pub fn menu_for(config: Config, app: str, who: Option<str>) -> Menu needs { Db } fails { DbFailed } {
+/// The bar in `app`, for `who`. `apex`: it's open at the parent domain's address, where its own link stays; the
+/// others lead to theirs under the base domain.
+pub fn menu_for(config: Config, app: str, who: Option<str>, apex: bool) -> Menu needs { Db } fails { DbFailed } {
     let auth = site_url(config, "auth")
     let places: Vec<Place> = []
     let inside = false
-    for a in open_to(config, who)? { if a.name == app { inside = true }; places.push(Place { name: a.name.clone(), title: a.short.clone(), long: a.title.clone(), about: a.about.clone(), url: "${site_url(config, a.name)}/" }) }
+    for a in open_to(config, who)? {
+        if a.name == app { inside = true }
+        places.push(Place { name: a.name.clone(), title: a.short.clone(), long: a.title.clone(), about: a.about.clone(), url: "${site_url_for(config, a.name, apex && a.name == app)}/" })
+    }
     let me = who ?? ""
     let menu = Menu { admin: "", claude: "", home: "${site_url(config, HOME)}/", who: me.clone(), ask: if inside || app == HOME || me.is_empty() { "" } else { "$auth/ask?app=$app" }, asking: 0, alerts: "", apps: places }
     if config.is_admin(me) {

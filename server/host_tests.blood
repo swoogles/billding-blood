@@ -1,0 +1,94 @@
+namespace billding
+
+/// As on Fly: apps under blood.billdingsoftware.com, and OpenSpaces also at openspaces.billdingsoftware.com.
+priv fn apex_config() -> Config {
+    Config {
+        port: 8090, base_domain: "blood.billdingsoftware.com", web_dir: "", database_url: "", signing_key: std.bytes.of_str("a key for tests, 32 bytes or more"),
+        google: .None, github: .None, dev_login: false, apex_apps: ["openspaces"], apex_domain: "billdingsoftware.com",
+    }
+}
+
+test "only the listed apps are answered at the parent domain" {
+    let c = apex_config()
+    assert site_at(c, "openspaces.billdingsoftware.com") == .App("openspaces")
+    assert site_at(c, hostname_of("OpenSpaces.BillDingSoftware.com:443")) == .App("openspaces")
+    // Everything under the base domain is as it was.
+    assert site_at(c, "openspaces.blood.billdingsoftware.com") == .App("openspaces")
+    assert site_at(c, "lines.blood.billdingsoftware.com") == .App("lines") && site_at(c, "auth.blood.billdingsoftware.com") == .Auth
+    assert site_at(c, "blood.billdingsoftware.com") == .Home
+}
+
+test "the rest of the parent domain stays somebody else's" {
+    let c = apex_config()
+    for host in [
+        "billdingsoftware.com", "www.billdingsoftware.com", "auth.billdingsoftware.com", "lines.billdingsoftware.com",
+        "list.family.billdingsoftware.com", "lists.billdingsoftware.com", "xopenspaces.billdingsoftware.com",
+        "openspaces.billdingsoftware.com.evil.test", "openspaces.billdingsoftware.com.", "openspaces.xbilldingsoftware.com",
+        "a.openspaces.billdingsoftware.com", "openspaces-billdingsoftware.com", "",
+    ] {
+        assert site_at(c, hostname_of(host)) == .Unknown
+    }
+    // With nothing listed, the parent domain is nobody's here.
+    assert site_at(Config { apex_apps: [], apex_domain: "", ..apex_config() }, "openspaces.billdingsoftware.com") == .Unknown
+}
+
+test "the parent domain and its apps are checked at startup" {
+    assert (try parse_apex("", .None, "blood.billdingsoftware.com")).ok() is .Some((names, domain)) && names.is_empty() && domain.is_empty()
+    assert (try parse_apex(" OpenSpaces ,openspaces", .None, "blood.billdingsoftware.com")).ok() is .Some((names, domain))
+        && names == ["openspaces"] && domain == "billdingsoftware.com"
+    assert (try parse_apex("openspaces", .Some("test.localhost"), "localhost")).ok() is .Some((_, domain)) && domain == "test.localhost"
+    // Not an app; no parent; a parent that isn't a domain, or not the same kind as the base.
+    assert (try parse_apex("nothing", .None, "blood.billdingsoftware.com")).is_err()
+    assert (try parse_apex("openspaces", .None, "localhost")).is_err()
+    assert (try parse_apex("openspaces", .None, "blood.com")).is_err()
+    assert (try parse_apex("openspaces", .Some("billdingsoftware.com"), "localhost")).is_err()
+    assert (try parse_apex("openspaces", .Some("blood.billdingsoftware.com"), "blood.billdingsoftware.com")).is_err()
+    assert (try parse_apex("openspaces", .Some("evil.test/x"), "blood.billdingsoftware.com")).is_err()
+}
+
+test "an app at the parent domain is sent back there, and only it is" {
+    let c = apex_config()
+    assert site_url_for(c, "openspaces", true) == "https://openspaces.billdingsoftware.com"
+    assert site_url_for(c, "openspaces", false) == "https://openspaces.blood.billdingsoftware.com"
+    assert site_url_for(c, "lines", true) == "https://lines.blood.billdingsoftware.com"
+    assert site_url_for(c, HOME, true) == "https://blood.billdingsoftware.com"
+    let ask = Ask { app: "openspaces", back: "/", nonce: "n", until: 100, apex: true }
+    assert ask_url(c, ask) == "https://openspaces.billdingsoftware.com"
+    assert ask_url(Config { apex_apps: [], apex_domain: "", ..apex_config() }, ask) == "https://openspaces.blood.billdingsoftware.com"
+}
+
+test "the handoff signs in only the address that asked, once, in time" {
+    let ask = Ask { app: "openspaces", back: "/", nonce: "n", until: 100, apex: true }
+    let code = Code { email: "a@b.c", app: "openspaces", nonce: "n", until: 60 }
+    assert refusal("openspaces", true, ask, code, "n", 50) == ""
+    // At the other address, or for another app.
+    assert refusal("openspaces", false, ask, code, "n", 50) != ""
+    assert refusal("openspaces", true, Ask { apex: false, ..ask.clone() }, code, "n", 50) != ""
+    assert refusal("lines", true, ask, Code { app: "lines", ..code.clone() }, "n", 50) != ""
+    // Too late.
+    assert refusal("openspaces", true, ask, code, "n", 61) != ""
+    // Once: the ask's cookie goes when it's used, and another browser never had it.
+    assert refusal("openspaces", true, ask, code, "", 50) != ""
+    assert refusal("openspaces", true, ask, code, "m", 50) != ""
+}
+
+@derive(std.Json)
+priv struct AskBefore { app: str, back: str, nonce: str, until: i64 }
+
+test "a handoff can't be changed or reused as something else" {
+    let key = std.bytes.of_str("a key for tests, 32 bytes or more")
+    let token = sealed(key, "ask", Ask { app: "openspaces", back: "/", nonce: "n", until: 100, apex: false })
+    assert opened<Ask>(key, "ask", token) is .Some(a) && !a.apex
+    // Any change to any byte breaks it. It's hex, read in either case, so each becomes another digit.
+    let bytes = std.bytes.of_str(token)
+    for i in 0..bytes.len() {
+        let changed = bytes.clone()
+        changed[i] = if changed[i] == 48 { 49 } else { 48 }
+        let other = std.text.from_utf8_lossy(changed)
+        if other != token { assert opened<Ask>(key, "ask", other) is .None }
+    }
+    assert opened<Ask>(std.bytes.of_str("another key, also 32 bytes long"), "ask", token) is .None
+    assert opened<Code>(key, "code", token) is .None
+    // One signed before this release opens as asked from the usual address.
+    assert opened<Ask>(key, "ask", sealed(key, "ask", AskBefore { app: "lines", back: "/", nonce: "n", until: 100 })) is .Some(old) && !old.apex
+}

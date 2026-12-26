@@ -22,6 +22,20 @@ for a new version, only step 5.
    all, and the sign-in site at `auth`: `fly certs add "*.blood.billdingsoftware.com"`, then the records it asks for, in Netlify DNS (`*.blood` and `_acme-challenge.blood`). The wildcard leaves out `blood` itself, which leads to the page of apps:
    it has its own certificate, and its own `A` and `AAAA` records. An app two
    levels down needs a certificate of its own: `fly certs add "list.family.blood.billdingsoftware.com"`, and the same for `feasts.family` and `school.family`.
+   **An app at its old address** (`openspaces.billdingsoftware.com`; the wildcard and the bare domain stay on Scala). No new
+   OAuth callbacks are needed, since people still sign in at `auth.blood.billdingsoftware.com`. In this order:
+   1. Deploy a version with `APEX_APPS` (README, Settings).
+   2. `fly certs add openspaces.billdingsoftware.com -a billding-blood`. In Netlify DNS, add only the `_acme-challenge.openspaces`
+      CNAME it prints, so the certificate is issued while the name still leads to Scala. Wait for `fly certs show
+      openspaces.billdingsoftware.com -a billding-blood` to say it's issued.
+   3. `fly secrets set APEX_APPS=openspaces -a billding-blood`, which restarts it. Check
+      `curl -sI --resolve openspaces.billdingsoftware.com:443:<billding-blood's IPv4> https://openspaces.billdingsoftware.com/`
+      answers 200, and that `lines.billdingsoftware.com` resolved the same way answers 404.
+   4. In Netlify DNS, give `openspaces` its own record, a CNAME to `billding-blood.fly.dev`. It overrides the wildcard for that one name.
+      Undo: delete the record, and the wildcard leads back to Scala.
+   On the rehearsal app, which has no public IP, steps 2 and 4 can't be tried. Set `APEX_APPS=openspaces` there and use
+   `fly proxy 8080:8080 -a billding-rehearsal`, then `curl -H 'Host: openspaces.billdingsoftware.com' http://127.0.0.1:8080/`
+   for 200, and the same with `Host: lines.billdingsoftware.com` for 404. Signing in through the proxy can't work: the browser needs https on real names.
 5. **Deploy.** `./build.sh`, `./linux.sh`, then `fly deploy --local-only --ha=false`: the image holds files built here.
 
 The server checks its settings at startup and says which one is wrong in its log.

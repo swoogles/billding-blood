@@ -306,6 +306,12 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 
 - `DATABASE_URL`: required
 - `PORT` (8090), `BASE_DOMAIN` (localhost), `WEB_DIR` (web/dist)
+- `APEX_APPS`: apps also served one level up, at `<app>.<parent domain>`, with commas between: `APEX_APPS=openspaces` serves
+  https://openspaces.billdingsoftware.com as well as https://openspaces.blood.billdingsoftware.com. Any other name under the parent domain
+  stays "No app is served". The parent is `BASE_DOMAIN` without its first label unless `APEX_DOMAIN` says (the browser tests use
+  `apex.localhost`). Signing in still happens at the auth site: it hands the app's address a signed one-minute code, which only the browser
+  that asked can use, once, for a session cookie of that hostname's own, as for any app. The bar's link to the app stays at that address,
+  and the other apps' go to theirs. `e2e/openspaces_apex.cjs` checks it all.
 - `AUTH_SIGNING_KEY`: signs sessions; at least 32 random bytes in base64. Changing it signs everyone out.
 - `SCALA_SIGNING_KEY`: the Scala app's `AUTH_SIGNING_KEY`, for what it sealed that both versions use (Lists' push key and subscriptions, the Dance organizer's Google credential). Defaults to `AUTH_SIGNING_KEY`. `DANCE_GOOGLE_CLIENT_ID` and `_SECRET`: the Google client the Dance organizer connected through (the Scala app's), for `DANCE_GOOGLE_PUBLISH=on`; default the sign-in pair.
 - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `BUCKET_NAME`: the private bucket the Scala

@@ -1,5 +1,6 @@
 /// An app's side of signing in: it sends people to the auth site, and trades the code they come
-/// back with for a session of its own.
+/// back with for a session of its own. An app at the parent domain (APEX_APPS) does the same: its
+/// cookies are its own hostname's, so the auth site's can't be read there, and this hands over who it is.
 namespace billding
 
 const SIGN_IN: str = "/auth/signin"
@@ -12,7 +13,7 @@ pub fn begin_ask(config: Config, req: http.Request, app: str) -> http.Response
     let back = safe_return(asked(query_of(req), "return"))
     if signed_in(config, req, app) is .Some(_) { return see(back) }
     let .Some(nonce) = new_nonce("sign-in-ask") else { return not_signed_in(500, "Something went wrong.") }
-    let ask = Ask { app: app.clone(), back, nonce: nonce.clone(), until: seconds_now() + PENDING_SECONDS }
+    let ask = Ask { app: app.clone(), back, nonce: nonce.clone(), until: seconds_now() + PENDING_SECONDS, apex: apex_here(config, req, app) }
     see("${site_url(config, "auth")}/login?ask=${sealed(config.signing_key, "ask", ask)}")
         .with_added_header("Set-Cookie", cookie(config, "ask", nonce, PENDING_SECONDS))
 }
@@ -21,9 +22,11 @@ priv fn not_signed_in(status: u16, why: str) -> http.Response {
     page(status, "<h1>You're not signed in</h1><p class=\"bad\" role=\"alert\">$why</p><a class=\"go\" href=\"$SIGN_IN\">Try again</a><p><a href=\"/\">Go back</a></p>")
 }
 
-/// Why `ask` and `code` don't sign this browser in to `app` at `now`, or "" when they do.
-pub fn refusal(app: str, ask: Ask, code: Code, browser_nonce: str, now: i64) -> str {
+/// Why `ask` and `code` don't sign this browser in to `app` at `now`, or "" when they do. `apex` is whether this is
+/// the app's address at the parent domain. The ask's nonce is a cookie on the address that asked, gone once used.
+pub fn refusal(app: str, apex: bool, ask: Ask, code: Code, browser_nonce: str, now: i64) -> str {
     if ask.app != app || code.app != app { "for another app" }
+    else if ask.apex != apex { "asked for at another address" }
     else if ask.nonce.is_empty() || !std.crypto.ct_eq(ask.nonce, browser_nonce) { "asked for in another browser, or already used" }
     else if code.nonce != ask.nonce { "the code answers another sign-in" }
     else if ask.until < now || code.until < now { "too late" }
@@ -35,7 +38,7 @@ pub fn finish_ask(config: Config, req: http.Request, app: str) -> http.Response 
     let ask = opened<Ask>(config.signing_key, "ask", asked(query, "ask"))
     let code = opened<Code>(config.signing_key, "code", asked(query, "code"))
     if ask is .Some(a) && code is .Some(c) {
-        let why = refusal(app, a, c, cookie_in(config, req, "ask"), seconds_now())
+        let why = refusal(app, apex_here(config, req, app), a, c, cookie_in(config, req, "ask"), seconds_now())
         if why.is_empty() {
             return see(safe_return(a.back))
                 .with_added_header("Set-Cookie", session_cookie(config, app, c.email))
@@ -51,5 +54,6 @@ pub fn finish_ask(config: Config, req: http.Request, app: str) -> http.Response 
 /// Signs out of this app, then of the auth site, or the next sign-in would let them straight back in.
 pub fn leave(config: Config, req: http.Request, app: str) -> http.Response {
     if from_elsewhere(req.header("Sec-Fetch-Site") ?? "", config.base_domain) { return see("/") }
-    see("${site_url(config, "auth")}/logout?app=$app").with_added_header("Set-Cookie", cookie(config, "session", "", 0))
+    let apex = if apex_here(config, req, app) { "&apex=1" } else { "" }
+    see("${site_url(config, "auth")}/logout?app=$app$apex").with_added_header("Set-Cookie", cookie(config, "session", "", 0))
 }

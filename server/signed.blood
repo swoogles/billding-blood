@@ -23,6 +23,9 @@ pub struct Ask {
     pub back: str,
     pub nonce: str,
     pub until: i64,
+    /// Asked from the app's address at the parent domain (APEX_APPS), so it's answered there. Only ever a yes or no,
+    /// never an address: where that is comes from the settings, so nothing can send anyone anywhere else.
+    pub apex: bool = false,
 }
 
 /// A sign-in under way on the auth site, carried through the provider. `nonce` is also a cookie
@@ -73,8 +76,18 @@ const HOME: str = "home"
 
 pub fn site_url(config: Config, app: str) -> str {
     let host = if app == HOME { config.base_domain.clone() } else { "${subdomain_of(app)}.${config.base_domain}" }
-    if is_local(config.base_domain) { "http://$host:${config.port}" } else { "https://$host" }
+    origin_of(config, host)
 }
+
+/// Where `app` is, at the parent domain when `apex` and it's served there, else as [[site_url]] says.
+pub fn site_url_for(config: Config, app: str, apex: bool) -> str {
+    if apex && !config.apex_domain.is_empty() && config.apex_apps.contains(app) { origin_of(config, "${subdomain_of(app)}.${config.apex_domain}") } else { site_url(config, app) }
+}
+
+/// Where `ask` came from, to answer it there.
+pub fn ask_url(config: Config, ask: Ask) -> str { site_url_for(config, ask.app, ask.apex) }
+
+priv fn origin_of(config: Config, host: str) -> str { if is_local(config.base_domain) { "http://$host:${config.port}" } else { "https://$host" } }
 
 /// Each cookie stays on the hostname that set it, so no app sees another's.
 priv fn cookie_name(config: Config, what: str) -> str {

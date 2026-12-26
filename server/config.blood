@@ -55,6 +55,35 @@ pub struct Config {
     pub openspaces_chaos: bool = false,
     /// How long someone's shared location lasts, in seconds: two hours, unless a test says otherwise (OPENSPACES_LOCATION_SECONDS).
     pub location_seconds: u64 = 7200,
+    /// Apps also served one level up, at <subdomain>.<apex_domain>, such as openspaces.billdingsoftware.com: APEX_APPS=openspaces.
+    /// Nothing else there is answered.
+    pub apex_apps: Vec<str> = [],
+    /// Where those are: BASE_DOMAIN without its first label, unless APEX_DOMAIN says. "" when there are none.
+    pub apex_domain: str = "",
+}
+
+/// Which apps are also served at the parent domain, and what it is. Only apps this serves, and only a parent that keeps
+/// to the same rules as BASE_DOMAIN (localhost or not), since the address and the cookies follow from that.
+pub fn parse_apex(raw_apps: str, raw_domain: Option<str>, base_domain: str) -> (Vec<str>, str) fails { BadConfig } {
+    let names: Vec<str> = []
+    for one in raw_apps.split(",") {
+        let name = std.text.ascii_lower_str(one.trim())
+        if name.is_empty() { continue }
+        if !is_app(name) { fail BadConfig { why: "APEX_APPS names something that isn't an app (${name.len()} characters)" } }
+        if !names.contains(name) { names.push(name) }
+    }
+    if names.is_empty() { return ([], "") }
+    let domain = match raw_domain {
+        .Some(d) => std.text.ascii_lower_str(d),
+        .None => { let dot: u64 = base_domain.find(".") ?? base_domain.len(); if dot < base_domain.len() { base_domain[dot + 1..].clone() } else { "" } },
+    }
+    if domain.is_empty() || domain == base_domain { fail BadConfig { why: "APEX_APPS needs a parent domain: set APEX_DOMAIN, or a BASE_DOMAIN with one" } }
+    if is_local(domain) != is_local(base_domain) || !is_local(domain) && !domain.contains(".") {
+        fail BadConfig { why: "APEX_DOMAIN must be a domain like BASE_DOMAIN's (length ${domain.len()})" }
+    }
+    let bytes: [u8] = domain
+    for b in bytes { if !(b >= 97 && b <= 122 || b >= 48 && b <= 57 || b == 45 || b == 46) { fail BadConfig { why: "APEX_DOMAIN has a character a hostname can't (length ${domain.len()})" } } }
+    (names, domain)
 }
 
 pub struct OAuthClient {
@@ -151,7 +180,10 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         fail BadConfig { why: "no way to sign in: set AUTH_GOOGLE_CLIENT_ID/SECRET, AUTH_GITHUB_CLIENT_ID/SECRET or AUTH_SMTP_USER/PASSWORD, or locally AUTH_DEV_LOGIN=true" }
     }
     let .Some(database_url) = setting("DATABASE_URL") else { fail BadConfig { why: "DATABASE_URL is not set" } }
+    let (apex_apps, apex_domain) = parse_apex(setting("APEX_APPS") ?? "", setting("APEX_DOMAIN"), base_domain)?
     Config {
+        apex_apps,
+        apex_domain,
         classifier: classifier_from_env()?,
         port: parse_port(setting("PORT") ?? "8090")?,
         base_domain,
