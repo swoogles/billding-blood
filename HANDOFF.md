@@ -9,7 +9,7 @@ For a new session picking up the move from billding-software (Scala) to this rep
   after each full test pass and deployed to Fly app `billding-blood`. **Only one session integrates and deploys at a time:** on
   2026-12-26 a second session cherry-picked into this worktree while a new one was working; check `git reflog` before you start.
 - **Scala reference:** `~/Repositories/billding-software` (public). Its own changes go in a separate worktree,
-  `~/Repositories/billding-software-handoff`. Pushing Scala's `main` deploys it, because Fly builds on push. Scala is at `23fbefa` (release v258).
+  `~/Repositories/billding-software-handoff`. Pushing Scala's `main` deploys it, because Fly builds on push. Scala is at `fbcdd64` (release v259, plus the `MIGRATIONS_OWNER` secret).
 - **The owner's priorities:**
   - Run OpenSpaces on Blood well before the conference. There are no OpenSpaces events for two months, so hiccups there are fine.
   - Be aggressive about retiring Scala.
@@ -116,7 +116,10 @@ the matching `leaving_Scala.md` items.
    - It also needs a Fly certificate on `billding-blood`, a Netlify DNS change for that one name (the wildcard and apex stay on
      Scala), and sign-in callbacks that work there.
    - Test it on the rehearsal app first. Other Scala names follow the same path later.
-8. **M7:** move migration ownership to Blood, stop Scala, archive it, then delete the rehearsal app and branch.
+8. **M7:** ~~move migration ownership to Blood~~ (done 2026-12-26: snapshot `backup-before-migration-ownership-2026-12-26`;
+   Scala `fbcdd64` skips Flyway when `MIGRATIONS_OWNER=blood`, which is set on `billding-software`; Blood's `fly.toml` runs
+   `/app/migrate up` as its release command; to undo, unset the secret and remove the release command). Then stop Scala,
+   archive it, and delete the rehearsal app and branch.
    **Owner decisions (2026-12-26):**
    - **Port all MCP/agent tools** before Scala stops, using James Ward's https://github.com/jamesward/blood-mcp. The owner's
      Claude Code uses Scala's central MCP at `billdingsoftware.com/mcp`. Foundation and inventory (`MCP_PLAN.md`) are on branch
