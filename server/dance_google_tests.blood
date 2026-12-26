@@ -4,15 +4,15 @@ namespace billding
 /// key worked out from this AUTH_SIGNING_KEY as written.
 priv const SCALA_SIGNING: str = "c2NhbGEgc2lnbmluZyBrZXkgZm9yIHRlc3RzIG9ubHkhIQ=="
 priv const SCALA_REFRESH: str = "1//0refresh-token_for-tests.only"
-priv const SCALA_SEALED: str = "kVjCN/zLYkacdqGSwW2Oq/M/H+LC85zIZmDGo25tuhu418kz7Tn2ChreHslwo72U2RWpKCg8mBIEueuI"
+priv const GOOGLE_SCALA_SEALED: str = "kVjCN/zLYkacdqGSwW2Oq/M/H+LC85zIZmDGo25tuhu418kz7Tn2ChreHslwo72U2RWpKCg8mBIEueuI"
 /// And the states and challenge `GoogleSubscriptions.start` makes from this verifier.
 priv const SCALA_VERIFIER: str = "dGhpcyBpcyBhIHZlcmlmaWVyIGZvciB0ZXN0cyBvbmx5IQ"
 
 test "opens the refresh token the Scala app sealed, and only with its key" {
-    assert (try google_opened(SCALA_SIGNING, SCALA_SEALED)).ok() == .Some(SCALA_REFRESH)
+    assert (try google_opened(SCALA_SIGNING, GOOGLE_SCALA_SEALED)).ok() == .Some(SCALA_REFRESH)
     // The key is the setting as written: decoding it first, as Vault.derived does, is another key.
-    assert (try google_opened("c2NhbGEgc2lnbmluZyBrZXkgZm9yIHRlc3RzIG9ubHkhIQ", SCALA_SEALED)).is_err()
-    assert (try google_opened(SCALA_SIGNING, "kVjC${SCALA_SEALED[4..].clone().replace("t", "u")}")).is_err()
+    assert (try google_opened("c2NhbGEgc2lnbmluZyBrZXkgZm9yIHRlc3RzIG9ubHkhIQ", GOOGLE_SCALA_SEALED)).is_err()
+    assert (try google_opened(SCALA_SIGNING, "kVjC${GOOGLE_SCALA_SEALED[4..].clone().replace("t", "u")}")).is_err()
     assert (try google_opened(SCALA_SIGNING, "not base64!")).is_err()
 }
 
