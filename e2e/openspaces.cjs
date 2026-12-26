@@ -150,7 +150,7 @@ run(async person => {
     AND payload->'SwapTopics'->'newRoomSlot2'->'timeSlot'->>'startTime' = '${free.start}' AND actor IS NULL FROM openspaces.confirmed_actions WHERE action_type = 'SwapTopics'`) === 't')
   check('what came of it', sql(`SELECT string_agg(action_type || ' ' || (actor IS NULL), ',' ORDER BY id) FROM openspaces.confirmed_actions WHERE action_type IN ('SetRoomSlot', 'SwapTopics')`) === 'SetRoomSlot true,SwapTopics true,SetRoomSlot true')
 
-  // The scheduler: here only with OPENSPACES_SCHEDULER=on, since the Scala app runs its own on the same tables.
+  // The scheduler: here only with OPENSPACES_SCHEDULER=on, so that two never run on the same tables.
   check('off here', (await ana.api('POST', '/api/event/schedule')).status() === 409 && (await bo.api('POST', '/api/event/schedule')).status() === 403)
   // The times are long past, and only times to come are scheduled.
   sql(`UPDATE openspaces.time_slots SET start_time = start_time + d * interval '1 day', end_time = end_time + d * interval '1 day' FROM (SELECT current_date + 2 - min(start_time)::date AS d FROM openspaces.time_slots) shift`)

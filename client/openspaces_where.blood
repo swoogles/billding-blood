@@ -98,7 +98,7 @@ fn Model.where_rows(m: Model, mut rows: Vec<kit.Row<Msg>>) {
     let people = m.spaces.nearby.people.clone()
     rows.push(.Gap)
     rows.push(.Heading("Where everyone is"))
-    m.say_note(mut rows, "Sharing is your choice, each time. Your place is asked of your device only when you tap, kept in memory for two hours or until you stop, and shown to everyone here. People on the other version of the app don't see it.")
+    m.say_note(mut rows, "Sharing is your choice, each time. Your place is asked of your device only when you tap, kept in memory for two hours or until you stop, and shown to everyone here.")
     if e.may_join() {
         if m.sharing() {
             rows.push(.Press(space_button("where-update", "Update my place", .ShareHere, .Plain)))

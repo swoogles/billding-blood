@@ -1,7 +1,8 @@
 # Sharing code across the Blood apps
 
-**Approved and in progress.** R1–R17 are complete. **Next: R18**: classify the Scala references in `e2e/both*.cjs`,
-fixtures, `server/`, `bus/` and `tools/` as historical, needed for stored data, or removable. No previous chat is needed.
+**Third pass complete.** R1–R18 are done and deployed. Open follow-ups, none started: Lists suggestions don't
+fold accents (R15, needs a Scala-fixture decision); a lost reply after a song upload reports a false failure (R14);
+the local Scala origin in bucket CORS (R18). No previous chat is needed.
 
 ## Resume here
 
@@ -250,19 +251,25 @@ listed for the item. Omit names for the full run. See [database setup](README.md
   | Help | None, on purpose: the outbox keeps request bodies on the device, and Help keeps private state off it | Everything | None |
   | Hali, Lines, Discussion, School, Highlights | None | Everything they change | None |
 
-  **Added:** Feasts offers Undo after a confirmed delete while the recipe list is showing; going anywhere else,
-  signing out or dismissing withdraws it. Undo puts the recipe back through the queued save that edits already
+  **Added:** Feasts offers Undo after a confirmed delete while the recipe list is showing; going anywhere else
+  or dismissing withdraws it; signing out hides it. Undo puts the recipe back through the queued save that edits already
   use, so it also works offline. The server's `created_at` restarts. `e2e/feasts.cjs` checks the restored recipe
   matches what the app served before, apart from who and when.
 
 #### Lower priority
 
-- [ ] **R18 · Remaining migration scaffolding — audit.** R6 updated operating instructions.
-  Classify remaining Scala references in `e2e/both*.cjs`, fixtures, `server/`, `bus/` and `tools/`
-  as historical, still needed for stored data, or removable. Trace callers and rollback uses first.
-  Remove only proven dead paths. Preserve signing keys, sealed data, migrations, old links and
-  browser imports. Run compatibility fixtures for Lists, Bus and OpenSpaces plus `alias_domain`
-  and isolated migration checks. Record retained paths and why; no production data cleanup.
+- [x] **R18 · Remaining migration scaffolding.** 94 files outside the docs mention Scala. Nearly all of it stays:
+
+  | Kind | Where | Decision |
+  |---|---|---|
+  | Parity notes ("as the Scala app's …") | Comments across `server/`, `bus/`, `e2e/` | Keep: they say which behavior is a compatibility promise |
+  | Stored data and keys | `SCALA_SIGNING_KEY` in `server/config.blood` (Dance's Google tokens, Lists push), `HELP_DATA_KEY`, Bus stop names in settings | Keep: removing them loses sealed data or saved settings |
+  | Fixtures | `bus/scala_tests.blood`, `list/scala_tests.blood`, `*/fixtures/*.sc`, `server/*_tests.blood` | Keep: they test the promises above |
+  | Rollback aids | `e2e/both*.cjs` and `scalaUp` in `e2e/harness.cjs`; `APEX_APPS`; the single-scheduler flag | Keep while DEPLOY.md keeps the preserved Scala server for rollback |
+  | Local Scala origin | `http://dance.localhost:8080` in `tools/bucket-cors.mjs` | Removable, but it changes production bucket CORS: do it as its own reviewed change |
+  | Out-of-date words | The OpenSpaces location note and the scheduler-off refusal | **Changed**: neither mentions another version now |
+
+  No dead path was found to delete. No production data was touched.
 
 ## Community survey
 
@@ -328,3 +335,4 @@ Record failures and skipped checks explicitly. Deployment is separate.
 | 2026-12-26 · R14 | New replayed-completion checks in `help`, `dance_music` and `sayings` passed in isolated runs; they replay the page's own completion request. | Next R15. |
 | 2026-12-26 · R15 | 34 tests across `feasts`, `sayings` and `server/mcp_openspaces_tests.blood`, plus `blood test txt list/scala_tests.blood`, passed; lint clean on the changed files. Tests only. | Next R17. |
 | 2026-12-26 · R17 | `blood check`, 64 client tests, `./build.sh`, isolated `feasts turning` passed; lint matches `main` for the Feasts files. | Next R18. |
+| 2026-12-26 · R18 | `blood check`, `blood test bus list/scala_tests.blood`, `./build.sh`, isolated `openspaces openspaces_live lists bus alias_domain` and the `--jobs` checks passed. | Third pass complete. |

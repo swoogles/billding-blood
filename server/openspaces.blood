@@ -6,7 +6,8 @@
 ///
 /// Anyone who may take part may move a topic to another room or time, or trade two topics' places, as in the Scala app,
 /// whose page offers it to admins. The scheduler, which finds rooms for topics by itself, runs here only with
-/// OPENSPACES_SCHEDULER=on: the Scala app runs its own on the same tables, and two must never both run.
+/// OPENSPACES_SCHEDULER=on, which production sets. Two must never both run on the same tables: the Scala app ran its own
+/// until it was retired, and a rollback would again.
 namespace billding
 
 const EVENT: u32 = 1100
@@ -64,7 +65,7 @@ pub fn answer_openspaces(config: Config, req: http.Request, route: u32, who: str
     else if route == TOPIC_SWAP { a.swap(id, sent<openspaces.Swap>(req)?)? }
     else if route == SCHEDULE {
         if !config.is_admin(a.email) { fail Refusal { status: 403, why: "Only an admin can run the scheduler." } }
-        if !config.openspaces_scheduler { fail Refusal { status: 409, why: "The scheduler is off here: the Scala app runs its own. OPENSPACES_SCHEDULER=on turns it on." } }
+        if !config.openspaces_scheduler { fail Refusal { status: 409, why: "The scheduler is off on this server. OPENSPACES_SCHEDULER=on turns it on." } }
         schedule_now(config)?
     }
     Live.look(OPENSPACES, THE_EVENT)
