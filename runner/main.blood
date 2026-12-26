@@ -108,7 +108,7 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sy
     let up = args[0] == "up"
     if !up && args[0] != "status" && args[0] != "validate" { fail bad(usage) }
     let plans: Vec<Plan> = []
-    for schema in ["auth", "lines", "list", "sayings", "feasts", "school", "secret_santa", "dance", "trmnl", "help", "distributed_discussion", "openspaces"] {
+    for schema in ["auth", "lines", "list", "sayings", "feasts", "school", "secret_santa", "dance", "trmnl", "help", "distributed_discussion", "openspaces", "jobs"] {
         if args.len() == 1 || args[2] == schema { plans.push(load(schema)?) }
     }
     if plans.is_empty() { fail bad("Unknown schema") }

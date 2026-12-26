@@ -1,8 +1,7 @@
 /// Running a gift exchange. Only its organizer gets in, and is never told who has whom; to anyone else there's no
 /// such exchange.
 ///
-/// A draw saved here is sent by the Scala app, which looks every few minutes for assignments with no letter
-/// yet. Nothing here sends one, or some people would get two.
+/// A draw queues assignments. The operator chooses one sender; Scala owns delivery until handoff.
 namespace billding
 
 /// The letters are the Scala app's, so they lead there. Only for showing one.
@@ -319,7 +318,7 @@ priv fn draw_for_real(me: str, exchange: str, ask: santa.DrawAsk) -> str needs {
             """, [t(id), text_array(all[0]), text_array(all[1]), text_array(all[2]), text_array(all[3])])?
         d.pairs.len()
     })?
-    log("info", "santa-draw", "names drawn", "$count letters for the Scala app to send")
+    log("info", "santa-draw", "names drawn", "$count letters queued")
     "Names drawn. Letters go out soon."
 }
 

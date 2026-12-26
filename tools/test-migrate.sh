@@ -38,7 +38,7 @@ reject up --schema list
 grep -q 'no history table' error.log
 sql "DROP SCHEMA list"
 "$bin" up
-assert "$histories" 12
+assert "$histories" 13
 for dir in migrations/*; do
   files=("$dir"/V*.sql)
   assert "SELECT count(*) FROM ${dir##*/}.flyway_schema_history WHERE type='SQL' AND success" "${#files[@]}"
@@ -79,6 +79,9 @@ assert "SELECT count(*) FROM list.flyway_schema_history" "$((n+1))"
 assert "SELECT to_regclass('list.probe') IS NOT NULL" t
 echo 'PASS: fresh install, validation, drift, rollback, concurrent retry'
 
+if [[ "${1:-}" == --jobs || "${1:-}" == --e2e ]]; then
+  node "$root/tools/test-jobs.mjs" "$DATABASE_URL"
+fi
 if [[ "${1:-}" == --e2e ]]; then
   cd "$root"
   unset PGHOSTADDR PGSERVICE DB DATABASE_URL

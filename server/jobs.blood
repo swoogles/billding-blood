@@ -1,0 +1,128 @@
+/// A separate process for work that must continue when the web server is asleep.
+/// Each process handles one named job. Postgres owns its clock and coordinates all replicas.
+namespace billding
+
+@derive(Copy)
+enum JobOutcome {
+    Idle,
+    Done,
+    Retry,
+    Review,
+}
+
+priv fn retry_delay(failures: u64) -> u64 {
+    let seconds: u64 = 60
+    for _ in 0..std.num.min(failures, 4) { seconds *= 2 }
+    std.num.min(seconds, 900)
+}
+
+/// The claim is committed before doing anything irreversible. A lost process
+/// leaves a visible 'running' row, never a timeout that resends a letter.
+priv fn claim_job(name: str) -> Option<str> needs { Db } fails { DbFailed } {
+    let row = Db.query("job-claim", """
+        UPDATE jobs.schedules SET started_at=clock_timestamp(), state='running', generation=generation+1
+        WHERE name=$$1 AND enabled AND due_at<=now() AND state IN ('idle','done','retry')
+        RETURNING generation
+        """, [t(name)])?
+    first_of(row)
+}
+
+priv fn finish_job(name: str, state: str, seconds: u64) needs { Db } fails { DbFailed } {
+    let _ = Db.query("job-finish", """
+        UPDATE jobs.schedules SET state=$$2, finished_at=clock_timestamp(),
+          failures=CASE WHEN $$2='retry' THEN failures+1 ELSE 0 END,
+          due_at=clock_timestamp()+$$3::text::integer * interval '1 second'
+        WHERE name=$$1
+        """, [t(name), t(state), t("$seconds")])?
+}
+
+/// Hold the schedule row through the action and its receipt. Disabling the
+/// job waits for a send already in progress. A stale runner cannot complete a newer claim.
+priv fn run_claim(config: Config, name: str, generation: str) -> str
+    needs { Db, Mail, std.sys.Random } fails { DbFailed }
+{
+    let job = Db.query("job-check", """
+        SELECT enabled::int, failures FROM jobs.schedules
+        WHERE name=$$1 AND state='running' AND generation=$$2::text::bigint FOR UPDATE
+        """, [t(name), t(generation)])?
+    if job.rows.is_empty() { fail DbFailed {} }
+    let enabled = number_at(job.rows[0], 0) == 1
+    let outcome = if name == "santa" { send_assignment(config, enabled)? } else { fail DbFailed {} }
+    let result: (str, u64) = match outcome {
+        .Idle => ("idle", 300),
+        .Done => {
+            let toss: Vec<u8> = std.sys.Random.bytes(1) ?? [0]
+            ("done", 120 + toss[0].to_u64() % 61)
+        },
+        .Retry => ("retry", retry_delay(number_at(job.rows[0], 1))),
+        .Review => ("review", 0),
+    }
+    finish_job(name, result.0, result.1)?
+    result.0
+}
+
+priv fn tick_job(config: Config, name: str) needs { Db, Mail, std.sys.Stdio, std.sys.Random } fails { DbFailed } {
+    let claimed: Option<str> = all_or_nothing("job-reserve") {
+        let claim = claim_job(name)?
+        if claim.is_some() && name == "santa" { reserve_assignment()? }
+        claim
+    }?
+    let .Some(generation) = claimed else { return }
+    let state: str = all_or_nothing("job-run") { run_claim(config, name, generation)? }?
+    let level = if state == "review" || state == "retry" { "error" } else { "info" }
+    log(level, "job-$name", state, "run $generation")
+}
+
+priv fn job_command() needs {
+    std.sys.Env, std.sys.Stdio, std.sys.Net, std.sys.Dns, std.sys.Poll,
+    std.sys.Clock, std.sys.Random, std.sys.TlsRoots
+} fails { BadConfig, DbFailed } {
+    let args = std.os.args()
+    if args.len() != 3 || args[2] != "santa" || (args[1] != "once" && args[1] != "run" && args[1] != "status") {
+        fail BadConfig { why: "Usage: billding jobs status|once|run santa" }
+    }
+    let .Some(url) = std.sys.Env.var("DATABASE_URL") else { fail BadConfig { why: "DATABASE_URL is required" } }
+    let database = pg.Config.from_url(url) catch { _ => fail BadConfig { why: "Invalid DATABASE_URL" } }
+    let conns = Conns.to(database)
+    defer Conns.close(move conns)
+    if args[1] == "status" {
+        provide { Db.One(conns) } {
+            let result = Db.query("job-status", """
+                SELECT enabled, state, generation, failures, due_at, started_at, finished_at
+                FROM jobs.schedules WHERE name=$$1
+                """, [t(args[2])])?
+            if result.rows.is_empty() { fail DbFailed {} }
+            let r = result.rows[0]
+            log("info", "job-${args[2]}", text_at(r, 1), "enabled=${text_at(r, 0)} run=${text_at(r, 2)} failures=${text_at(r, 3)} due=${text_at(r, 4)} started=${text_at(r, 5)} finished=${text_at(r, 6)}")
+        }
+        return
+    }
+    let config = Config.from_env()?
+    if !config.dev_login && is_local(config.base_domain) { fail BadConfig { why: "Set BASE_DOMAIN before sending production letters" } }
+    if config.smtp.is_none() { fail BadConfig { why: "Santa requires SMTP" } }
+    provide { Db.One(conns), Mail.Smtp(config.smtp) } {
+        loop {
+            tick_job(config, args[2])?
+            if args[1] == "once" { break }
+            std.sys.Clock.sleep(std.time.seconds(15))
+        }
+    }
+}
+
+pub fn jobs_main() -> u8 needs {
+    std.sys.Env, std.sys.Stdio, std.sys.Net, std.sys.Dns, std.sys.Poll,
+    std.sys.Clock, std.sys.Random, std.sys.TlsRoots
+} {
+    job_command() catch {
+        BadConfig { why } => { log("error", "job-config", why, ""); return 1 },
+        DbFailed {} => { log("error", "job-db", "Check the job state before restarting", ""); return 1 },
+    }
+    0
+}
+
+test "job retries back off from one minute and stop growing at fifteen" {
+    assert retry_delay(0) == 60
+    assert retry_delay(1) == 120
+    assert retry_delay(3) == 480
+    assert retry_delay(1000) == 900
+}

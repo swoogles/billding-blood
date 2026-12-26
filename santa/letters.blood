@@ -1,5 +1,5 @@
-/// The letters Santa sends when names are drawn, one chosen per draw. The Scala app sends them, from its Letters.scala;
-/// these are the same words, to choose from and to show after a practice draw. A change goes in both.
+/// The letters for the practice preview and the assignment worker. Keep these in sync
+/// with Letters.scala while Scala still sends the production letters.
 namespace santa
 
 /// Each letter's name in the database, and its title.

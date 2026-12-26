@@ -108,6 +108,12 @@ pub fn main() -> u8 {
         std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemFs, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live,
         std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, std.sys.SystemProcess, std.sys.Signals.Live, std.tasks.PoolTasks
     } {
+        let args = std.os.args()
+        if !args.is_empty() {
+            if args[0] == "jobs" { return jobs_main() }
+            std.sys.Stdio.eprintln("Unknown command. Run without arguments to serve HTTP.")
+            return 2
+        }
         let failed: Option<NotStarted> = try { run()?; .None } catch { e => .Some(e) }
         if failed is .Some(f) {
             log("error", f.stage, "could not start", f.why)

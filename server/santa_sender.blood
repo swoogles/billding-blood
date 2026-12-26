@@ -1,0 +1,47 @@
+namespace billding
+
+/// Called only by the separate jobs binary, after gaining the Santa schedule.
+fn reserve_assignment() needs { Db } fails { DbFailed } {
+    let _ = Db.query("santa-reserve", """
+        INSERT INTO jobs.santa_claim(draw_id, giver_email)
+        SELECT a.draw_id, a.giver_email FROM secret_santa.assignments a
+        JOIN secret_santa.draws d ON d.id=a.draw_id
+        WHERE a.emailed_at IS NULL AND a.send_failures < 5
+        ORDER BY d.drawn_at, a.giver_name, a.giver_email LIMIT 1 FOR UPDATE OF a
+        """, [])?
+}
+
+fn send_assignment(config: Config, enabled: bool) -> JobOutcome needs { Db, Mail } fails { DbFailed } {
+    let result = Db.query("santa-letter", """
+        SELECT a.giver_email, a.giver_name, a.receiver_name, d.letter, d.budget, e.name,
+               (a.emailed_at IS NULL AND a.send_failures < 5)::int
+        FROM jobs.santa_claim c JOIN secret_santa.assignments a USING (draw_id, giver_email)
+        JOIN secret_santa.draws d ON d.id=a.draw_id
+        JOIN secret_santa.exchanges e ON e.id=d.exchange_id FOR UPDATE OF a, c
+        """, [])?
+    if result.rows.is_empty() { return .Idle }
+    let row = result.rows[0]
+    if !enabled || number_at(row, 6) == 0 {
+        let _ = Db.query("santa-release", "DELETE FROM jobs.santa_claim", [])?
+        return .Idle
+    }
+    let to = text_at(row, 0)
+    let template = text_at(row, 3)
+    if !looks_like_email(to) || !(santa.letters().any { l => l.0 == template }) { return .Review }
+    let body = santa.letter(template, text_at(row, 1), text_at(row, 2), text_at(row, 4), site_url(config, "santa"))
+    let delivery = try Mail.send_as("Santa", to, "${text_at(row, 5)}: your Secret Santa assignment", body)
+    let sent = delivery.is_ok()
+    // Once the body has been offered, a broken connection cannot tell us whether it arrived.
+    if delivery is .Err(problem) && problem.stage == "message" { return .Review }
+    let changed = Db.query("santa-receipt", """
+        UPDATE secret_santa.assignments a SET
+          emailed_at=CASE WHEN $$1::text::boolean THEN clock_timestamp() END,
+          send_failures=send_failures+CASE WHEN $$1::text::boolean THEN 0 ELSE 1 END
+        FROM jobs.santa_claim c WHERE a.draw_id=c.draw_id AND a.giver_email=c.giver_email
+        AND a.emailed_at IS NULL RETURNING a.send_failures
+        """, [flag(sent)])?
+    if changed.rows.len() != 1 { fail DbFailed {} }
+    if !sent && number_at(changed.rows[0], 0) >= 5 { return .Review }
+    let _ = Db.query("santa-release", "DELETE FROM jobs.santa_claim", [])?
+    if sent { .Done } else { .Retry }
+}
