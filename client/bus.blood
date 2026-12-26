@@ -14,6 +14,8 @@ pub enum BusMsg {
     /// The full timetable is also available alongside the inline wheel.
     Times(u64),
     Remove(u64),
+    /// A ride one place earlier or later, with those after it at the buses that follow.
+    Earlier(u64), Later(u64),
     /// One of every bus, for the ride being changed.
     Take(u64),
     Now,
@@ -47,6 +49,8 @@ pub struct Bus {
     pub saved: Vec<SavedTrip> = [],
     pub starred: Vec<u64> = [],
     pub recent: Vec<u64> = [],
+    /// The trip a Scala `add=1` link brings, until what's kept here has been read to put it after.
+    pub joining: Option<Vec<bus.Ride>> = .None,
     /// Something to say, above the stops or the trip.
     pub note: str = "",
 }
@@ -75,7 +79,12 @@ priv fn Model.change_trip(mut m: Model, move trip: Vec<bus.Ride>) {
 }
 
 @derive(std.Json)
-priv struct BusPlace { trip: str = "" }
+priv struct BusPlace {
+    trip: str = "",
+    /// A link from the Scala CB Buses: its plan, and `1` to add it to the trip so far.
+    plan: str = "",
+    add: str = "",
+}
 
 priv fn Model.keep_stops(mut m: Model) {
     let starred = std.json.encode(m.bus.starred)
@@ -131,6 +140,52 @@ priv fn Model.take_stop(mut m: Model, id: u64) {
     }
 }
 
+/// Ride `i` one place earlier or later. The trip stays as it is if no bus fits that order.
+priv fn Model.move_ride(mut m: Model, i: u64, later: bool) {
+    let .Some(trip) = bus.moved(m.bus.trip, i, later, m.bus_now()) else { m.bus.note = "No bus fits that order. Your trip has not changed."; return }
+    let offset = m.page.list.offset()
+    m.change_trip(move trip)
+    let _ = m.page.list.scroll_to(offset)
+}
+
+/// `trip` under `name`, or one like it if that's taken by another trip: nothing if it's there already.
+pub fn with_saved(have: Vec<SavedTrip>, name: str, trip: str) -> Vec<SavedTrip> {
+    let out: Vec<SavedTrip> = []
+    for s in have { out.push(s.clone()) }
+    let called = name.clone()
+    let n: u64 = 1
+    let taken = true
+    while taken {
+        taken = false
+        for s in out {
+            if s.name != called { continue }
+            if s.trip == trip { return out }
+            n += 1
+            called = "$name $n"
+            taken = true
+            break
+        }
+    }
+    out.push(SavedTrip { name: called, trip: trip.clone() })
+    out
+}
+
+/// Brings over what the Scala CB Buses kept on this device (see web/apps/bus/app.js), once. Trips kept here stay as
+/// they are: its saved trips go after them, and the one it was making shows only if there's none here.
+priv fn Model.bring_scala_trips(mut m: Model, body: str) {
+    m.page.keep("scala-done", "1")
+    m.page.keep("scala", "")
+    let .Some(found) = bus.read_scala_kept(body) else { return }
+    let before = m.bus.saved.len()
+    for (name, trip) in found.saved { m.bus.saved = with_saved(m.bus.saved, name, bus.written(trip)) }
+    if m.bus.saved.len() != before { m.keep_saved() }
+    let brought = m.bus.saved.len() - before
+    if m.bus.trip.is_empty() && m.bus.joining.is_none() {
+        if found.making is .Some(trip) { m.take_trip(trip.clone()) }
+    }
+    if brought > 0 { m.page.say("Brought over $brought saved trip${if brought == 1 { "" } else { "s" }} from the old CB Buses") }
+}
+
 /// Puts `ride` in place of ride `i`.
 priv fn Model.replace_ride(mut m: Model, i: u64, ride: Option<bus.Ride>) {
     let .Some(r) = ride else { return }
@@ -168,6 +223,8 @@ pub fn update_bus(mut m: Model, msg: BusMsg) {
             for n in 0..count { if n != i { trip.push(m.bus.trip[n]) } }
             m.change_trip(move trip)
         },
+        .Earlier(i) => m.move_ride(i, false),
+        .Later(i) => m.move_ride(i, true),
         .Clear => m.change_trip([]),
         .Now => {
             let now = m.bus_now()
@@ -221,13 +278,37 @@ pub fn bus_heard(mut m: Model, e: kit.Event) -> bool {
             m.page.stage = .Ready
             if first { for key in ["saved", "starred", "recent"] { m.page.recall(key) } }
             m.bus.before = .None
-            if bus.read_trip(place.trip) is .Some(trip) { m.take_trip(trip.clone()) }
+            let linked = bus.read_scala_link(place.plan)
+            if linked is .Some(more) {
+                // A link from the Scala version. To add to the trip so far, that is read first.
+                if place.add != "1" { m.take_trip(more.clone()) }
+                else if first { m.bus.joining = .Some(more.clone()); m.page.recall("trip") }
+                else { m.take_trip(bus.joined(m.bus.trip, more)) }
+            }
+            else if bus.read_trip(place.trip) is .Some(trip) { m.take_trip(trip.clone()) }
             else if !place.trip.is_empty() { m.take_trip([]); m.bus.note = "That trip isn't in this winter's timetable." }
+            else if !place.plan.is_empty() {
+                // What's kept here is not wiped for a link that's no good.
+                if first { m.page.recall("trip") }
+                m.bus.note = "That link isn't a trip in this winter's timetable."
+            }
             else if first { m.page.recall("trip") }
+            if first { m.page.recall("scala") }
         },
         .Remembered(a) => {
+            if a.key == "trip" && m.bus.joining.is_some() {
+                let more = m.bus.joining.clone() ?? []
+                m.bus.joining = .None
+                let base: Vec<bus.Ride> = if a.is_good() { bus.read_trip(a.body) ?? [] } else { [] }
+                m.take_trip(bus.joined(base, more))
+                m.lay_out_bus()
+                return true
+            }
             if !a.is_good() { return true }
-            if a.key == "trip" { if m.bus.trip.is_empty() && bus.read_trip(a.body) is .Some(trip) { m.take_trip(trip.clone()) } }
+            if a.key == "trip" {
+                if m.bus.trip.is_empty() && bus.read_trip(a.body) is .Some(trip) { let note = m.bus.note.clone(); m.take_trip(trip.clone()); m.bus.note = note }
+            }
+            else if a.key == "scala" { if !a.body.is_empty() { m.bring_scala_trips(a.body) } }
             else if a.key == "saved" { m.bus.saved = std.json.decode<Vec<SavedTrip>>(a.body) ?? [] }
             else if a.key == "starred" { m.bus.starred = real_stops(std.json.decode<Vec<u64>>(a.body) ?? []) }
             else if a.key == "recent" { m.bus.recent = real_stops(std.json.decode<Vec<u64>>(a.body) ?? []) }

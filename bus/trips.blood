@@ -196,3 +196,108 @@ pub fn nearest(lat: f64, lon: f64) -> (u64, u64) {
 
 /// "350 m", "2.4 km"
 pub fn far(meters: u64) -> str { if meters < 1000 { "$meters m" } else { "${meters / 1000}.${meters % 1000 / 100} km" } }
+
+/// The ride at `i` one place earlier, or later, with every ride from there on at the first bus after the one before it
+/// arrives, so the trip can still be ridden. The rides stay between the same stops. None if it can't move that way, or
+/// if a ride has no bus left to take once they're in the new order: the trip stays as it is.
+pub fn moved(trip: Vec<Ride>, i: u64, later: bool, now: u64) -> Option<Vec<Ride>> {
+    let n = trip.len()
+    if i >= n || (later && i + 1 == n) || (!later && i == 0) { return .None }
+    let other = if later { i + 1 } else { i - 1 }
+    let out: Vec<Ride> = []
+    for k in 0..n {
+        let r = if k == i { trip[other] } else if k == other { trip[i] } else { trip[k] }
+        let .Some(next) = next_ride(r.from, r.to, free_at(out, now)) else { return .None }
+        out.push(next)
+    }
+    .Some(out)
+}
+
+/// `more` after `trip`, leaving out any ride `trip` already has.
+pub fn joined(trip: Vec<Ride>, more: Vec<Ride>) -> Vec<Ride> {
+    let out = trip.clone()
+    for r in more { if !trip.contains(r) { out.push(r) } }
+    out
+}
+
+// What the Scala CB Buses writes. Its stops are numbered as ours are, and a time is the minute of the day, so one after
+// midnight starts again from 0. The numbers it puts on a ride to tell it from another are of no use here.
+@derive(Copy, std.Json)
+pub struct ScalaStop { pub l: u64, pub t: u64 }
+
+@derive(Copy, std.Json)
+pub struct ScalaRide { pub s: ScalaStop, pub e: ScalaStop }
+
+@derive(std.Json)
+pub struct ScalaPlan { pub l: Vec<ScalaRide> }
+
+/// A trip it saved: `name` is left out if it wasn't given one.
+@derive(std.Json)
+pub struct ScalaSaved { pub id: str, pub name: Option<str>, pub plan: ScalaPlan }
+
+/// The trip it was making when the page closed.
+@derive(std.Json)
+pub struct ScalaDraft { pub plan: ScalaPlan }
+
+/// The ride that goes between the stops and at the times given. None if no bus does now.
+priv fn scala_ride(r: ScalaRide) -> Option<Ride> {
+    for ride in rides(r.s.l, r.e.l) { if ride.leaves % 1440 == r.s.t && ride.arrives % 1440 == r.e.t { return .Some(ride) } }
+    .None
+}
+
+/// A plan as Scala has it, as rides. None if it isn't one, or has none, or a bus in it no longer runs.
+pub fn from_scala_plan(plan: ScalaPlan) -> Option<Vec<Ride>> {
+    let out: Vec<Ride> = []
+    for r in plan.l {
+        let .Some(ride) = scala_ride(r) else { return .None }
+        out.push(ride)
+    }
+    if out.is_empty() { .None } else { .Some(out) }
+}
+
+/// A plan in Scala's JSON: what it keeps for a trip being made, and puts in a link.
+pub fn read_scala_plan(json: str) -> Option<Vec<Ride>> {
+    let plan = (try std.json.decode<ScalaPlan>(json)).ok()
+    if plan is .Some(p) { from_scala_plan(p) } else { .None }
+}
+
+/// The `plan` of a Scala link: its plan in JSON, as base64 for an address.
+pub fn read_scala_link(param: str) -> Option<Vec<Ride>> {
+    if param.is_empty() || param.len() > 4000 { return .None }
+    let bytes = std.enc.base64_decode_vec_with(std.bytes.of_str(param), .UrlNoPad, .Lenient) catch { std.Malformed { .. } => return .None }
+    let json = std.text.from_utf8(bytes) catch { std.Malformed { .. } => return .None }
+    read_scala_plan(json)
+}
+
+/// One saved trip as web/apps/bus/app.js gathers it from Scala's storage: `raw` is what was kept under its id.
+@derive(std.Json)
+pub struct ScalaKeptPlan { pub id: str, pub raw: str }
+
+/// What the old page kept on this device: its saved trips in its order, the trip it was making as it left, and the
+/// saved trip it had open (`current` is that trip as kept, not its id). Empty if there was none.
+@derive(std.Json)
+pub struct ScalaKept { pub plans: Vec<ScalaKeptPlan>, pub draft: str, pub current: str }
+
+/// What there is to bring over: trips under their names, and the one to show if there's no trip here.
+pub struct ScalaTrips {
+    pub saved: Vec<(str, Vec<Ride>)>,
+    pub making: Option<Vec<Ride>>,
+}
+
+/// What [[ScalaKept]] holds that this timetable still runs, as Scala's page does: a trip it saved without a name is
+/// "Untitled Trip", and the trip it was making comes before the saved one it had open, even if that has nothing in it.
+pub fn read_scala_kept(json: str) -> Option<ScalaTrips> {
+    let kept = (try std.json.decode<ScalaKept>(json)).ok()
+    let .Some(k) = kept else { return .None }
+    let saved: Vec<(str, Vec<Ride>)> = []
+    for p in k.plans {
+        let s = (try std.json.decode<ScalaSaved>(p.raw)).ok()
+        if s is .Some(one) {
+            if from_scala_plan(one.plan) is .Some(trip) { saved.push((one.name ?? "Untitled Trip", trip)) }
+        }
+    }
+    let making: Option<Vec<Ride>> = .None
+    if (try std.json.decode<ScalaDraft>(k.draft)).ok() is .Some(d) { making = from_scala_plan(d.plan) }
+    else if (try std.json.decode<ScalaSaved>(k.current)).ok() is .Some(s) { making = from_scala_plan(s.plan) }
+    .Some(ScalaTrips { saved, making })
+}

@@ -1,0 +1,121 @@
+namespace client
+
+fn trip(name: str, text: str) -> SavedTrip { SavedTrip { name: name.clone(), trip: text.clone() } }
+
+test "trips brought over go after the ones here, and keep their names" {
+    let have: Vec<SavedTrip> = [trip("Ski day", "18.1.506")]
+    let out = with_saved(have, "Errands", "18.6.536")
+    assert out.len() == 2 && out[0].name == "Ski day" && out[1].name == "Errands"
+}
+
+test "a trip that's here already isn't brought twice" {
+    let have: Vec<SavedTrip> = [trip("Ski day", "18.1.506")]
+    assert with_saved(have, "Ski day", "18.1.506").len() == 1
+}
+
+test "another trip with a name that's taken is kept under a name of its own" {
+    let have: Vec<SavedTrip> = [trip("Ski day", "18.1.506"), trip("Ski day 2", "18.1.536")]
+    let out = with_saved(have, "Ski day", "18.1.566")
+    assert out.len() == 3 && out[2].name == "Ski day 3" && out[2].trip == "18.1.566"
+    assert out[0].trip == "18.1.506" && out[1].trip == "18.1.536"
+}
+
+/// What Scala's own encoders wrote (bus/fixtures/scala_fixtures.sc): a day's plan as a link, and the same plus a bus from the 4-way.
+priv const DAY_URL: str = "eyJsIjpbeyJyIjoxLCJzIjp7ImwiOjE4LCJ0Ijo1MDZ9LCJlIjp7ImwiOjEsInQiOjU3Mn0sImlkIjo1MTgzNzQ4MjkxNzQ2MjgzOTEwfSx7InIiOjAsInMiOnsibCI6MSwidCI6NTg1fSwiZSI6eyJsIjoxOCwidCI6NjMxfSwiaWQiOi00MDIxOTM4NDc1NjEwMjkzODQ3fV19"
+priv const EXTRA_URL: str = "eyJsIjpbeyJyIjoxLCJzIjp7ImwiOjE4LCJ0Ijo1MDZ9LCJlIjp7ImwiOjEsInQiOjU3Mn0sImlkIjo5fSx7InIiOjEsInMiOnsibCI6MTgsInQiOjUzNn0sImUiOnsibCI6NiwidCI6NTQ0fSwiaWQiOjEwfV19"
+priv const GONE_URL: str = "eyJsIjpbeyJyIjoxLCJzIjp7ImwiOjE4LCJ0Ijo1MDd9LCJlIjp7ImwiOjEsInQiOjU3M30sImlkIjozfV19"
+
+priv fn open() -> Model {
+    let m = Model { page: kit.Page { width: 400.0, height: 600.0, widths: txt.Widths { regular: [512 for _ in 0..656], bold: [512 for _ in 0..656] } } }
+    m.page.app = "bus"
+    m.page.stage = .Loading
+    m
+}
+
+priv fn went(mut m: Model, place: str) { let _ = bus_heard(mut m, .Went(place.clone())) }
+
+priv fn remembered(mut m: Model, key: str, status: u64, body: str) { let _ = bus_heard(mut m, .Remembered(kit.Answer { key: key.clone(), status, body: body.clone() })) }
+
+priv fn asked(m: Model, key: str) -> bool { m.page.outbox.filter(|r: str| -> bool { r.contains("\"op\":\"recall\"") && r.contains("\"key\":\"$key\"") }).len() > 0 }
+
+priv fn keeps(m: Model, key: str) -> str {
+    let found = ""
+    for r in m.page.outbox { if r.contains("\"op\":\"keep\"") && r.contains("\"key\":\"$key\"") { found = r.clone() } }
+    found
+}
+
+test "a link from Scala opens its trip, and the address is ours from then on" {
+    let m = open()
+    went(mut m, "{\"trip\":\"\",\"plan\":\"$DAY_URL\",\"add\":\"\"}")
+    assert bus.written(m.bus.trip) == "18.1.506_1.18.585" && m.bus.screen == .Trip
+    assert keeps(m, "trip").contains("18.1.506_1.18.585")
+    assert asked(m, "scala") && !asked(m, "trip")
+}
+
+test "add=1 puts the link's rides after the trip kept here, without any it has" {
+    let m = open()
+    went(mut m, "{\"trip\":\"\",\"plan\":\"$EXTRA_URL\",\"add\":\"1\"}")
+    assert m.bus.trip.is_empty() && asked(m, "trip")
+    remembered(mut m, "trip", 200, "18.1.506")
+    assert bus.written(m.bus.trip) == "18.1.506_18.6.536"
+}
+
+test "add=1 with nothing kept is just the trip" {
+    let m = open()
+    went(mut m, "{\"trip\":\"\",\"plan\":\"$DAY_URL\",\"add\":\"1\"}")
+    remembered(mut m, "trip", 404, "")
+    assert bus.written(m.bus.trip) == "18.1.506_1.18.585"
+}
+
+test "a link that's no good leaves the trip kept here alone" {
+    let m = open()
+    went(mut m, "{\"trip\":\"\",\"plan\":\"$GONE_URL\",\"add\":\"\"}")
+    assert asked(m, "trip") && m.bus.note.contains("isn't a trip")
+    remembered(mut m, "trip", 200, "18.1.506")
+    assert bus.written(m.bus.trip) == "18.1.506" && m.bus.note.contains("isn't a trip")
+    assert keeps(m, "trip").contains("18.1.506")
+}
+
+priv fn kept_plans(draft: str) -> str {
+    "{\"plans\":[{\"id\":\"a\",\"raw\":${std.json.encode("{\"id\":\"a\",\"name\":\"Ski day\",\"plan\":{\"l\":[{\"r\":1,\"s\":{\"l\":18,\"t\":506},\"e\":{\"l\":1,\"t\":572},\"id\":5}]}}")}}],\"draft\":${std.json.encode(draft)},\"current\":\"\"}"
+}
+
+test "what Scala kept is brought over once, after what's here" {
+    let m = open()
+    went(mut m, "{\"trip\":\"\",\"plan\":\"\",\"add\":\"\"}")
+    remembered(mut m, "saved", 200, std.json.encode<Vec<SavedTrip>>([trip("Ski day", "18.1.536")]))
+    remembered(mut m, "trip", 404, "")
+    let draft = "{\"plan\":{\"l\":[{\"r\":0,\"s\":{\"l\":0,\"t\":408},\"e\":{\"l\":18,\"t\":446},\"id\":12}]},\"savedPlanId\":\"a\",\"date\":\"2026-12-24\"}"
+    remembered(mut m, "scala", 200, kept_plans(draft))
+    assert m.bus.saved.len() == 2 && m.bus.saved[0].trip == "18.1.536" && m.bus.saved[1].name == "Ski day 2" && m.bus.saved[1].trip == "18.1.506"
+    assert bus.written(m.bus.trip) == "0.18.408"
+    assert keeps(m, "scala-done").contains("\"body\":\"1\"")
+}
+
+test "a trip here stays when Scala's is brought over" {
+    let m = open()
+    went(mut m, "{\"trip\":\"\",\"plan\":\"\",\"add\":\"\"}")
+    remembered(mut m, "trip", 200, "18.1.506")
+    remembered(mut m, "scala", 200, kept_plans("{\"plan\":{\"l\":[{\"r\":0,\"s\":{\"l\":0,\"t\":408},\"e\":{\"l\":18,\"t\":446},\"id\":12}]}}"))
+    assert bus.written(m.bus.trip) == "18.1.506" && m.bus.saved.len() == 1
+}
+
+test "nothing is brought over when the page has nothing of Scala's, or has done it" {
+    let m = open()
+    went(mut m, "{\"trip\":\"\",\"plan\":\"\",\"add\":\"\"}")
+    remembered(mut m, "scala", 404, "")
+    remembered(mut m, "scala", 200, "")
+    assert m.bus.saved.is_empty() && keeps(m, "scala-done").is_empty()
+}
+
+test "a ride moves earlier or later and the trip is as it was if it can't" {
+    let m = open()
+    went(mut m, "{\"trip\":\"\",\"plan\":\"$DAY_URL\",\"add\":\"\"}")
+    update_bus(mut m, .Earlier(0))
+    assert bus.written(m.bus.trip) == "18.1.506_1.18.585" && m.bus.note.contains("not changed")
+    update_bus(mut m, .Later(0))
+    assert m.bus.trip.len() == 2 && m.bus.trip[0].from == 1 && m.bus.trip[1].from == 18 && !bus.misses(m.bus.trip, 1)
+    assert m.bus.before is .Some(_)
+    update_bus(mut m, .Undo)
+    assert bus.written(m.bus.trip) == "18.1.506_1.18.585"
+}

@@ -67,3 +67,50 @@ test "stops by the names in settings, and what's next" {
     assert late.len() == 3
     for (r, wait) in late { assert (1600 + wait) % 1440 == r.leaves % 1440 }
 }
+
+test "a ride moves one place and the rides after it wait for it" {
+    let up = ride_at(18, 1, 506)
+    let down = ride_at(1, 18, 585)
+    let trip: Vec<Ride> = [up, down]
+    // Down first: the bus down from the mountain at 9:45 can't be the first, so the first after 8:00, the buses up after it.
+    let later = moved(trip, 0, true, 480) ?? []
+    assert later.len() == 2
+    assert later[0].from == MOUNTAIN && later[0].to == REC && later[0].leaves == next_ride(MOUNTAIN, REC, 480).unwrap_or(up).leaves
+    assert later[1].from == REC && later[1].to == MOUNTAIN && later[1].leaves >= later[0].arrives
+    assert later[1].leaves == next_ride(REC, MOUNTAIN, later[0].arrives).unwrap_or(up).leaves
+    // And back again.
+    let back = moved(later, 1, false, 480) ?? []
+    assert back[0].from == REC && back[1].from == MOUNTAIN
+    assert back[0].leaves == up.leaves && back[1].leaves >= back[0].arrives
+}
+
+test "a trip can't be moved past its ends" {
+    let trip: Vec<Ride> = [ride_at(18, 1, 506), ride_at(1, 18, 585)]
+    assert moved(trip, 0, false, 480) is .None
+    assert moved(trip, 1, true, 480) is .None
+    assert moved(trip, 2, false, 480) is .None
+    assert moved([], 0, true, 480) is .None
+}
+
+test "a trip stays as it is if a ride has no bus left once they swap" {
+    // The last bus up the valley leaves at 11:31, so after the last one down, nothing is left to follow it.
+    let last = ride_at(1, 18, 1410)
+    let up = ride_at(18, 1, 1331)
+    let trip: Vec<Ride> = [up, last]
+    assert moved(trip, 1, false, 1300) is .None
+}
+
+test "every ride moved keeps its stops and leaves after the one before arrives" {
+    let trip: Vec<Ride> = [ride_at(18, 1, 506), ride_at(1, 18, 585), ride_at(18, 6, 696)]
+    for i in 0..3 {
+        for later in [false, true] {
+            if moved(trip, i, later, 480) is .Some(t) {
+                assert t.len() == 3
+                assert !misses(t, 1) && !misses(t, 2)
+                assert t[0].leaves > 480
+            }
+        }
+    }
+    let swapped = moved(trip, 1, true, 480) ?? []
+    assert swapped[1].from == REC && swapped[1].to == SAFEWAY && swapped[2].from == MOUNTAIN && swapped[2].to == REC
+}

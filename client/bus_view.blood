@@ -29,7 +29,11 @@ priv fn trip_rows(m: Model) -> Vec<kit.Row<Msg>> {
         if first { rows.push(m.page.hero_row(soon, "")) }
         rows.push(m.page.text_row(r.name(), false))
         rows.push(.Native(144.0))
-        rows.push(.Line { text: txt.dotted([bus.lasting(r.arrives - r.leaves), if first { "" } else { soon }]), buttons: [bus_button("times", "Times", .Times(i), .Quiet)] })
+        let buttons: Vec<kit.Button<Msg>> = []
+        if i > 0 { buttons.push(bus_button("up", "Move up", .Earlier(i), .Quiet)) }
+        if i + 1 < m.bus.trip.len() { buttons.push(bus_button("down", "Move down", .Later(i), .Quiet)) }
+        buttons.push(bus_button("times", "Times", .Times(i), .Quiet))
+        rows.push(.Line { text: txt.dotted([bus.lasting(r.arrives - r.leaves), if first { "" } else { soon }]), buttons })
     }
     let end = m.bus.trip[m.bus.trip.len() - 1].to
     let start = m.bus.trip[0].from

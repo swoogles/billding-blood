@@ -55,7 +55,21 @@ function wheel(i, {route, name, times}) {
   return frame
 }
 
-begin({ app: 'bus', accent: 'slate', keys: { trip: 'trip' }, ops: {
+// The Scala CB Buses kept its trips in this origin's storage under its own names. Once it's served from here they're
+// still there: they're gathered once into one piece for the page to read, and it says when it has.
+function scalaTrips() {
+  try {
+    if (localStorage.getItem('bus.kept.scala-done')) return
+    const index = JSON.parse(localStorage.getItem('savedplans:index') ?? '[]')
+    const plans = (Array.isArray(index) ? index : []).filter(id => typeof id === 'string').map(id => ({ id, raw: localStorage.getItem('savedplan:' + id) ?? '' }))
+    const draft = localStorage.getItem('draft:v1') ?? '', current = localStorage.getItem('current:savedplanid') ?? ''
+    if (!plans.length && !draft && !current) return
+    localStorage.setItem('bus.kept.scala', JSON.stringify({ plans, draft, current: current ? localStorage.getItem('savedplan:' + current) ?? '' : '' }))
+  } catch {}
+}
+scalaTrips()
+
+begin({ app: 'bus', accent: 'slate', keys: { trip: 'trip', plan: 'plan', add: 'add' }, ops: {
   wheels(r) {
     const rides = JSON.parse(r.body)
     while (layer.children.length > rides.length) layer.lastChild.remove()

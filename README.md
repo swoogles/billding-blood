@@ -378,7 +378,16 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
 - In Feasts: choosing which ingredients a step uses. A recipe is read from a link only over https, since
   this server's client won't follow plain http.
 - In School: importing a menu from a shared link and reading its PDF automatically. Operators can [import a reviewed menu locally](school/IMPORT.md).
-- In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.
+- In CB Buses: telling Claude where you are. Rides can be moved up or down: the ones after take the buses that follow, and the trip stays as it
+  is if a ride would have none left (the Scala version keeps that ride's old time instead). Links from the Scala version open: `?plan=` (its
+  base64 plan) and `&add=1`, which puts the link's rides after the trip kept here, leaving out any it has. The address is `?trip=` from then on, so
+  a reload doesn't add them again. What the Scala version kept on the device (`savedplans:index`, `savedplan:<id>`, `draft:v1`,
+  `current:savedplanid`) is brought over once on the first visit (`web/apps/bus/app.js` gathers it, `bus.read_scala_kept` reads it): its saved
+  trips go after the ones here (under another name if that's taken by a different trip, `Ski day 2`), its trip in the making shows only if
+  there's none here, and the Scala keys are left as they were. Browser storage belongs to an origin, so this finds something only once this app
+  is served from where the Scala one was (bus.billdingsoftware.com); on bus.blood.billdingsoftware.com there's nothing there, and it does
+  nothing. Trips whose buses are no longer in the timetable are skipped, and so is a link to one. `bus/fixtures/scala_fixtures.sc` makes the
+  fixtures in `bus/scala_tests.blood` with the Scala version's own codecs (`scala-cli run`).
   `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
 - In Move the Butte: making the Google calendars people can follow, which the Scala app does. A video lined up with its song (`song_offset`, found by the
   Blood video worker) shows where it is in the whole song, the part it's in with buttons to the parts either side, and everyone's spots in step on a

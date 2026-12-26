@@ -1,0 +1,103 @@
+/// What the Scala CB Buses writes. The constants are from its own encoders: `fixtures/scala_fixtures.sc` makes them.
+namespace bus
+
+priv const DAY_JSON: str = "{\"l\":[{\"r\":1,\"s\":{\"l\":18,\"t\":506},\"e\":{\"l\":1,\"t\":572},\"id\":5183748291746283910},{\"r\":0,\"s\":{\"l\":1,\"t\":585},\"e\":{\"l\":18,\"t\":631},\"id\":-4021938475610293847}]}"
+priv const DAY_URL: str = "eyJsIjpbeyJyIjoxLCJzIjp7ImwiOjE4LCJ0Ijo1MDZ9LCJlIjp7ImwiOjEsInQiOjU3Mn0sImlkIjo1MTgzNzQ4MjkxNzQ2MjgzOTEwfSx7InIiOjAsInMiOnsibCI6MSwidCI6NTg1fSwiZSI6eyJsIjoxOCwidCI6NjMxfSwiaWQiOi00MDIxOTM4NDc1NjEwMjkzODQ3fV19"
+priv const NIGHT_JSON: str = "{\"l\":[{\"r\":0,\"s\":{\"l\":1,\"t\":1410},\"e\":{\"l\":18,\"t\":16},\"id\":77}]}"
+priv const FOUR_WAY_JSON: str = "{\"l\":[{\"r\":0,\"s\":{\"l\":0,\"t\":408},\"e\":{\"l\":18,\"t\":446},\"id\":12}]}"
+priv const EXTRA_URL: str = "eyJsIjpbeyJyIjoxLCJzIjp7ImwiOjE4LCJ0Ijo1MDZ9LCJlIjp7ImwiOjEsInQiOjU3Mn0sImlkIjo5fSx7InIiOjEsInMiOnsibCI6MTgsInQiOjUzNn0sImUiOnsibCI6NiwidCI6NTQ0fSwiaWQiOjEwfV19"
+priv const GONE_URL: str = "eyJsIjpbeyJyIjoxLCJzIjp7ImwiOjE4LCJ0Ijo1MDd9LCJlIjp7ImwiOjEsInQiOjU3M30sImlkIjozfV19"
+priv const SAVED_NAMED: str = "{\"id\":\"0b1c1f4e-8f0d-4f0a-9d53-7a31c1f9a001\",\"name\":\"Ski day\",\"plan\":{\"l\":[{\"r\":1,\"s\":{\"l\":18,\"t\":506},\"e\":{\"l\":1,\"t\":572},\"id\":5183748291746283910},{\"r\":0,\"s\":{\"l\":1,\"t\":585},\"e\":{\"l\":18,\"t\":631},\"id\":-4021938475610293847}]}}"
+priv const SAVED_PLAIN: str = "{\"id\":\"0b1c1f4e-8f0d-4f0a-9d53-7a31c1f9a002\",\"plan\":{\"l\":[{\"r\":0,\"s\":{\"l\":1,\"t\":1410},\"e\":{\"l\":18,\"t\":16},\"id\":77}]}}"
+priv const SAVED_GONE: str = "{\"id\":\"0b1c1f4e-8f0d-4f0a-9d53-7a31c1f9a003\",\"name\":\"Old season\",\"plan\":{\"l\":[{\"r\":1,\"s\":{\"l\":18,\"t\":507},\"e\":{\"l\":1,\"t\":573},\"id\":3}]}}"
+priv const DRAFT: str = "{\"plan\":{\"l\":[{\"r\":0,\"s\":{\"l\":0,\"t\":408},\"e\":{\"l\":18,\"t\":446},\"id\":12}]},\"savedPlanId\":\"0b1c1f4e-8f0d-4f0a-9d53-7a31c1f9a002\",\"date\":\"2026-12-24\"}"
+priv const INDEX: str = "[\"0b1c1f4e-8f0d-4f0a-9d53-7a31c1f9a001\",\"0b1c1f4e-8f0d-4f0a-9d53-7a31c1f9a002\",\"0b1c1f4e-8f0d-4f0a-9d53-7a31c1f9a003\"]"
+
+fn ride_at(from: u64, to: u64, leaves: u64) -> Ride { (rides(from, to).filter { r => r.leaves == leaves }).get_cloned(0) ?? Ride { from: 0, to: 0, leaves: 0, arrives: 0 } }
+
+fn day() -> Vec<Ride> { [ride_at(18, 1, 506), ride_at(1, 18, 585)] }
+
+test "a plan Scala wrote is the same trip here, whatever it numbered the rides" {
+    assert read_scala_plan(DAY_JSON) == .Some(day())
+    assert written(read_scala_plan(DAY_JSON) ?? []) == "18.1.506_1.18.585"
+}
+
+test "a bus after midnight is read from a time that starts the day again" {
+    let trip = read_scala_plan(NIGHT_JSON) ?? []
+    assert trip.len() == 1
+    assert trip[0].leaves == 1410 && trip[0].arrives == 1456
+}
+
+test "the 4-way's uphill side is where a bus starts, as it was" {
+    let trip = read_scala_plan(FOUR_WAY_JSON) ?? []
+    assert trip.len() == 1
+    assert trip[0].from == 0 && trip[0].leaves == 408 && trip[0].to == 18
+}
+
+test "a link from Scala holds its plan in base64" {
+    assert read_scala_link(DAY_URL) == .Some(day())
+    // Without its padding, or with it written out.
+    assert read_scala_link(DAY_URL.replace("=", "")) == .Some(day())
+    assert read_scala_link("${DAY_URL}==") == .Some(day())
+}
+
+test "a link to a bus that no longer runs, or to nothing, is no trip" {
+    assert read_scala_link(GONE_URL) is .None
+    assert read_scala_link("") is .None
+    assert read_scala_link("!!!") is .None
+    assert read_scala_link("bm90IGpzb24") is .None
+    assert read_scala_plan("{\"l\":[]}") is .None
+    assert read_scala_plan(GONE_URL) is .None
+}
+
+test "a saved trip has its name, or none" {
+    let named = (try std.json.decode<ScalaSaved>(SAVED_NAMED)).ok()
+    assert named is .Some(n) && n.name == .Some("Ski day") && n.id.ends_with("a001")
+    let plain = (try std.json.decode<ScalaSaved>(SAVED_PLAIN)).ok()
+    assert plain is .Some(p) && p.name.is_none() && from_scala_plan(p.plan) is .Some(_)
+}
+
+test "what Scala keeps as the trip being made is its plan" {
+    let draft = (try std.json.decode<ScalaDraft>(DRAFT)).ok()
+    assert draft is .Some(d) && from_scala_plan(d.plan) == .Some([ride_at(0, 18, 408)])
+}
+
+test "Scala's list of saved trips is a list of ids" {
+    let ids: Vec<str> = std.json.decode(INDEX) ?? []
+    assert ids.len() == 3
+    assert (try std.json.decode<ScalaSaved>(SAVED_GONE)).ok() is .Some(g) && from_scala_plan(g.plan) is .None
+}
+
+test "a link's trip goes after the rides already planned, skipping any it has" {
+    let more = read_scala_link(EXTRA_URL) ?? []
+    assert more.len() == 2
+    let all = joined(day(), more)
+    assert all.len() == 3
+    assert all[0] == day()[0] && all[1] == day()[1] && all[2] == more[1]
+    assert joined([], more) == more
+    assert joined(day(), day()) == day()
+}
+
+fn kept(draft: str, current: str) -> str {
+    let plans = "[{\"id\":\"a001\",\"raw\":${std.json.encode(SAVED_NAMED)}},{\"id\":\"a002\",\"raw\":${std.json.encode(SAVED_PLAIN)}},{\"id\":\"a003\",\"raw\":${std.json.encode(SAVED_GONE)}},{\"id\":\"a004\",\"raw\":\"\"}]"
+    "{\"plans\":$plans,\"draft\":${std.json.encode(draft)},\"current\":${std.json.encode(current)}}"
+}
+
+test "what Scala kept comes over with its names, and without what no longer runs" {
+    let found = read_scala_kept(kept(DRAFT, "")) ?? ScalaTrips { saved: [], making: .None }
+    assert found.saved.len() == 2
+    let (first, trip) = found.saved[0]
+    assert first == "Ski day" && trip == day()
+    assert found.saved[1].0 == "Untitled Trip" && found.saved[1].1.len() == 1
+    assert found.making == .Some([ride_at(0, 18, 408)])
+}
+
+test "with no trip being made, the saved one it had open is shown" {
+    let found = read_scala_kept(kept("", SAVED_NAMED)) ?? ScalaTrips { saved: [], making: .None }
+    assert found.making == .Some(day())
+    // A trip being made with nothing in it is still what it had.
+    let empty = read_scala_kept(kept("{\"plan\":{\"l\":[]}}", SAVED_NAMED)) ?? ScalaTrips { saved: [], making: .None }
+    assert empty.making is .None
+    assert read_scala_kept(kept("", "")) is .Some(_)
+    assert read_scala_kept("nonsense") is .None
+}
