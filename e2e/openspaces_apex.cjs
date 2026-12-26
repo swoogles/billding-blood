@@ -1,8 +1,8 @@
 // OpenSpaces at the parent domain's address (APEX_APPS), as openspaces.billdingsoftware.com is beside openspaces.blood.billdingsoftware.com.
 // Here the parent is apex.localhost, which the browser finds on this machine as it does any *.localhost. Only the listed app is answered
 // there; signing in happens at the auth site as always, and comes back with a session of that address's own; live changes, the
-// install manifest and the service worker work there; the bar leads to the other apps' usual addresses; and signing out signs it out.
-const { run, down, up, sql, check, until, tree, signOut, ready, serverErrors, PORT } = require('./harness.cjs')
+// install manifest and the service worker work there; proposing and voting there reach a page at the usual address; the bar leads to the other apps' usual addresses; and signing out signs it out.
+const { run, down, up, sql, check, until, tree, tap, signOut, ready, serverErrors, PORT } = require('./harness.cjs')
 const http = require('http'), crypto = require('crypto')
 
 const ANA = 'ana@example.com', BO = 'bo@example.com'
@@ -48,14 +48,33 @@ run(async person => {
   check('proposed at the usual address', (await bo.api('POST', '/api/event/topics', { id: crypto.randomUUID(), title: 'Naming things', slot: 0 })).status() === 200)
   await until('heard here, by itself', has(ana, 'Naming things'))
 
+  // And the other way: proposing and voting through the page here, which the usual address hears of by itself.
+  const count = what => Number(sql(`SELECT count(*) FROM openspaces.${what}`))
+  await until('one to weigh in on here', has(ana, 'Naming things', 'Interested'))
+  await tap(ana, 'Interested')
+  await until('her vote, saved', async () => count(`topic_votes v JOIN openspaces.discussions d ON d.id = v.topic_id WHERE d.topic = 'Naming things' AND v.github_username = '${ANA}' AND v.position = 'Interested'`) === 1)
+  await until('Bo sees it at the usual address, by itself', has(bo, 'Naming things', '2 interested'))
+  await tap(ana, 'Propose')
+  await ana.fill('dialog input', 'Tea or coffee')
+  await ana.click('dialog [value=ok]')
+  await until('her topic, saved', async () => count(`discussions WHERE topic = 'Tea or coffee' AND facilitator = '${ANA}' AND deleted_at IS NULL`) === 1)
+  check('with her own vote', count(`topic_votes v JOIN openspaces.discussions d ON d.id = v.topic_id WHERE d.topic = 'Tea or coffee' AND v.github_username = '${ANA}'`) === 1)
+  check('and in the log as a person\'s', count(`discussion_events WHERE event_type = 'Add' AND actor = '${ANA}'`) >= 1)
+  await until('Bo hears of her topic too', has(bo, 'Tea or coffee'))
+
   // Installs from here.
   check('its manifest', (await ana.api('GET', '/app.webmanifest')).ok())
   await ready(ana)
 
   // Signing out clears this address's session, and comes back here.
+  // It starts and ends at this address, so the address alone can't say it's done.
+  // Each hop of the redirects is a navigation request of its own.
+  const went = []
+  ana.on('request', r => { if (r.isNavigationRequest() && r.frame() === ana.mainFrame()) went.push(new URL(r.url()).host) })
   await signOut(ana)
-  await ana.waitForURL(u => u.host === `openspaces.apex.localhost:${PORT}`)
-  check('signed out here', (await ana.api('GET', '/api/me')).status() === 401)
+  await until('signed out here', async () => (await ana.api('GET', '/api/me')).status() === 401)
+  const apexHost = `openspaces.apex.localhost:${PORT}`, authHost = `auth.localhost:${PORT}`
+  await until('by way of the auth site, back to this address', async () => went.includes(authHost) && went.at(-1) === apexHost && went.indexOf(authHost) < went.lastIndexOf(apexHost))
   check('the session is gone', !(await ana.context().cookies()).some(c => c.name === 'bb_session' && c.domain === 'openspaces.apex.localhost' && c.value))
   check('nothing went wrong on the server', serverErrors().length === 0, serverErrors())
 })
