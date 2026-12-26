@@ -41,7 +41,10 @@ const TROUBLE: u32 = 41
 const NEWS: u32 = 42
 
 @derive(Eq, Show)
-pub enum Site { Auth, App(str), Home, Bare, Short(str), Unknown }
+pub enum Site { Auth, App(str), Home, Bare, Short(str), Moved(str), Unknown }
+
+/// Sayings' old address, from when it was only the family's: its hostname under `domain` is sent to the new one.
+priv const SAYINGS_OLD: str = "sayings.family"
 
 /// The hostname without its port, lower-cased.
 pub fn hostname_of(host: str) -> str {
@@ -54,6 +57,7 @@ pub fn site_of(hostname: str, base_domain: str) -> Site {
     if hostname == base_domain { return .Home }
     if hostname == "www.$base_domain" { return .Bare }
     for a in apps() { if hostname == "${a.subdomain}.$base_domain" { return .App(a.name.clone()) } }
+    if hostname == "$SAYINGS_OLD.$base_domain" { return .Moved("${subdomain_of("sayings")}.$base_domain") }
     // What someone might type for an app that lives elsewhere: lists.<domain>, feasts.<domain>.
     for a in apps() { if hostname == "${a.name}.$base_domain" || hostname == "${std.text.ascii_lower_str(a.short)}.$base_domain" { return .Short(a.name.clone()) } }
     .Unknown
@@ -72,7 +76,19 @@ pub fn elsewhere_site(config: Config, hostname: str) -> Site {
     if config.apex_domain.is_empty() { return .Unknown }
     if config.alias { return site_of(hostname, config.apex_domain) }
     if apex_app_at(config.apex_apps, config.apex_domain, hostname) is .Some(name) { return .App(name) }
+    // Its old address goes with it, and only when it is served there.
+    if config.apex_apps.contains("sayings") && hostname == "$SAYINGS_OLD.${config.apex_domain}" { return .Moved("${subdomain_of("sayings")}.${config.apex_domain}") }
     .Unknown
+}
+
+/// Where a request to Sayings' old address goes: the same path and query at the new one, in the same domain. The host
+/// comes from our settings, never from the request, and only a plain path and query go along.
+pub fn moved_to(config: Config, host: str, req: http.Request) -> http.Response {
+    http.Response.status(308).with_header("Location", moved_url(config, host, std.text.from_utf8_lossy(req.path()), req.query()))
+}
+
+pub fn moved_url(config: Config, host: str, path: str, query: [u8]) -> str {
+    "${origin_of(config, host)}${safe_return(path)}${plain_query(query)}"
 }
 
 /// One issuer for both domains. Each resource checks its own audience.
@@ -181,6 +197,7 @@ pub layer Workers(config: Config, assets: Assets, conns: Conns): http.WorkerHand
                 let host = hostname_of(req.header("Host") ?? "")
                 // Public tools need same-origin links and view metadata. Keep protected audiences separate.
                 let site = mcp_site(config, host)
+                if site is .Moved(there) { return .Reply(moved_to(config, there, req)) }
                 if site is .App(app) && is_public_app(app) && reached_elsewhere(config, host, app) {
                     let local = config.clone()
                     local.base_domain = config.apex_domain.clone()
@@ -200,6 +217,8 @@ priv fn answer(config: Config, assets: Assets, req: http.Request) -> http.Outcom
     if route == HEALTH { return .Reply(http.Response.text(200, "ok")) }
     let hostname = hostname_of(req.header("Host") ?? "")
     let site = site_at(config, hostname)
+    // Before anything that reads a cookie or asks who it is: a redirect says nothing about anyone.
+    if site is .Moved(there) { return .Reply(moved_to(config, there, req)) }
     // Reached at the other domain, where a name that leads somewhere leads too.
     let away = site != .Unknown && site_of(hostname, config.base_domain) == .Unknown
     if route == LIST_LIVE && site == .App("list") { return live(config, req, "list", req.param(0) ?? "") }
@@ -216,6 +235,7 @@ priv fn answer(config: Config, assets: Assets, req: http.Request) -> http.Outcom
         .Home => home_at(config, assets, req, route),
         .Bare => http.Response.status(302).with_header("Location", "${site_url_for(config, HOME, away)}/"),
         .Short(name) => http.Response.status(302).with_header("Location", "${site_url_for(config, name, away)}/"),
+        .Moved(there) => moved_to(config, there, req),
         .Unknown => {
             log("warn", "host", "no app serves this hostname", hostname)
             http.Response.text(404, "No app is served at $hostname")

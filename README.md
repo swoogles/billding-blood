@@ -342,6 +342,7 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 
 - `DATABASE_URL`: required
 - `PORT` (8090), `BASE_DOMAIN` (localhost), `WEB_DIR` (web/dist)
+- Sayings' old address, `sayings.family.<domain>`, answers 308 to `sayings.<domain>` with the same safe path and query, whatever the method: under `BASE_DOMAIN`, under `ALIAS_DOMAIN`, and under the parent domain when `APEX_APPS` lists `sayings`. The target comes from the settings, never the request; a path with a second slash, backslash or control character goes to `/`, a query a header can't carry is dropped, and no cookie is read or set. Look-alike hosts are "No app is served".
 - `APEX_APPS`: apps also served one level up, at `<app>.<parent domain>`, with commas between: `APEX_APPS=openspaces` serves
   https://openspaces.billdingsoftware.com as well as https://openspaces.blood.billdingsoftware.com. Any other name under the parent domain
   stays "No app is served". The parent is `BASE_DOMAIN` without its first label unless `APEX_DOMAIN` says (the browser tests use

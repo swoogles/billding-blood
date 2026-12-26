@@ -158,3 +158,47 @@ test "only a query a header can carry goes along" {
     assert plain_query(std.bytes.of_str("token=ab12&x=%20")) == "?token=ab12&x=%20"
     assert plain_query(std.bytes.of_str("")) == "" && plain_query(std.bytes.of_str("a=b c")) == "" && plain_query(std.bytes.of_str("a=\r\nX: y")) == ""
 }
+
+test "Sayings' old address is its new one, wherever it was served" {
+    // Under the base domain, and under the other: only there when the app is, or with every site.
+    assert site_at(apex_config(), "sayings.family.blood.billdingsoftware.com") == .Moved("sayings.blood.billdingsoftware.com")
+    assert site_at(apex_config(), "sayings.family.billdingsoftware.com") == .Unknown
+    let listed = Config { apex_apps: ["openspaces", "sayings"], ..apex_config() }
+    assert site_at(listed, hostname_of("Sayings.Family.BillDingSoftware.com:443")) == .Moved("sayings.billdingsoftware.com")
+    assert site_at(listed, "sayings.billdingsoftware.com") == .App("sayings") && site_at(listed, "sayings.blood.billdingsoftware.com") == .App("sayings")
+    let c = moved_config()
+    assert site_at(c, "sayings.family.billdingsoftware.com") == .Moved("sayings.billdingsoftware.com")
+    assert site_at(c, "sayings.family.blood.billdingsoftware.com") == .Moved("sayings.blood.billdingsoftware.com")
+    assert mcp_site(c, "sayings.family.blood.billdingsoftware.com") == .Moved("sayings.blood.billdingsoftware.com")
+    assert site_of("sayings.family.localhost", "localhost") == .Moved("sayings.localhost")
+}
+
+test "lookalikes of Sayings' old address are nobody's" {
+    let c = Config { apex_apps: ["openspaces", "sayings"], ..apex_config() }
+    for host in [
+        "sayings.family", "sayings.family.", "xsayings.family.billdingsoftware.com", "sayings.familyx.billdingsoftware.com", "a.sayings.family.billdingsoftware.com",
+        "sayings.family.billdingsoftware.com.evil.test", "sayings.family.xbillingsoftware.com", "sayings.family.evil.test", "sayings-family.billdingsoftware.com",
+        "sayings.family.family.billdingsoftware.com", "family.billdingsoftware.com", "sayings.family.auth.billdingsoftware.com",
+    ] {
+        assert !(site_at(c, hostname_of(host)) is .Moved(_)) && !(site_at(moved_config(), hostname_of(host)) is .Moved(_))
+    }
+    // Another app's old-style name isn't sent anywhere.
+    assert site_at(moved_config(), "lines.family.billdingsoftware.com") == .Unknown
+}
+
+test "a request to Sayings' old address keeps its safe path and query, at the same domain" {
+    let c = moved_config()
+    let there = "sayings.billdingsoftware.com"
+    assert moved_url(c, there, "/", std.bytes.of_str("")) == "https://sayings.billdingsoftware.com/"
+    assert moved_url(c, there, "/invite/abc", std.bytes.of_str("join=1&x=%20")) == "https://sayings.billdingsoftware.com/invite/abc?join=1&x=%20"
+    assert moved_url(c, "sayings.localhost", "/a", std.bytes.of_str("b=c")) == "https://sayings.localhost/a?b=c"
+    assert moved_url(Config { base_domain: "localhost", ..c.clone() }, "sayings.localhost", "/a", std.bytes.of_str("b=c")) == "http://sayings.localhost:8090/a?b=c"
+    // Nothing a person or a header could be turned by: another host, a second slash, a backslash, a control, a space, a long path.
+    for path in ["//evil.test/x", "/\\evil.test", "https://evil.test/", "@evil.test/", "evil.test", "/a\r\nSet-Cookie: x=y", "/a b", "/a\\b", ""] {
+        assert moved_url(c, there, path, std.bytes.of_str("")) == "https://sayings.billdingsoftware.com/"
+    }
+    assert moved_url(c, there, "/${"a".repeat(600)}", std.bytes.of_str("")) == "https://sayings.billdingsoftware.com/"
+    assert moved_url(c, there, "/x", std.bytes.of_str("a=\r\nX: y")) == "https://sayings.billdingsoftware.com/x"
+    assert moved_url(c, there, "/x", std.bytes.of_str("a=b c")) == "https://sayings.billdingsoftware.com/x"
+    assert moved_url(c, there, "/x", std.bytes.of_str("u=https://evil.test/")) == "https://sayings.billdingsoftware.com/x?u=https://evil.test/"
+}

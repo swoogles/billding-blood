@@ -93,7 +93,7 @@ pub fn site_url_for(config: Config, app: str, apex: bool) -> str {
 /// Where `ask` came from, to answer it there.
 pub fn ask_url(config: Config, ask: Ask) -> str { site_url_for(config, ask.app, ask.apex) }
 
-priv fn origin_of(config: Config, host: str) -> str { if is_local(config.base_domain) { "http://$host:${config.port}" } else { "https://$host" } }
+pub fn origin_of(config: Config, host: str) -> str { if is_local(config.base_domain) { "http://$host:${config.port}" } else { "https://$host" } }
 
 /// Each cookie stays on the hostname that set it, so no app sees another's.
 priv fn cookie_name(config: Config, what: str) -> str {

@@ -1,5 +1,5 @@
 // Sayings in a browser: families, writing one down with no signal, invites, sharing, and who sees what.
-const { run, up, down, sql, nap, check, until, tree, tap, status, shot, ready, serverErrors, LONG } = require('./harness.cjs')
+const { run, up, down, sql, nap, check, until, tree, tap, status, shot, ready, serverErrors, oldSayings, LONG } = require('./harness.cjs')
 
 const n = String(Date.now()).slice(-6), at = `${n}.example.com`, ANA = `ana@${at}`, LUNAS = `Lunas ${n}`, BOS = `Bos ${n}`
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
@@ -173,6 +173,7 @@ run(async person => {
   await yes(dee)
   await until('leaves', has(dee, 'Ask someone in your family for a link'))
   check('the last member stays', (await p.api('POST', `/api/families/${family}/members/remove`, { email: ANA })).status() === 409)
+  await oldSayings('localhost')
   check('no server errors', serverErrors().length === 0, serverErrors())
   sql(`DELETE FROM sayings.families WHERE name IN ('${LUNAS}', '${BOS}'); DELETE FROM auth.grants WHERE email LIKE '%@${at}'`)
 })

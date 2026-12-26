@@ -249,4 +249,33 @@ const shot = async (p, name) => {
 const ready = p => until('service worker ready', () => p.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active))
 const serverErrors = () => log.split('\n').filter(l => /"level":"error"/.test(l))
 
-module.exports = { held, hold, mail, pushes, pushAt, run, scalaUp, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors, serverLog: () => log, HELP_DATA_KEY, DB, PORT, LONG }
+
+// Sayings' old address, sayings.family.<domain>, must lead to sayings.<domain> and nowhere else, and say nothing about anyone.
+async function oldSayings(domain, expect = true) {
+  const ask = (host, path, method = 'GET') => new Promise((done, no) => {
+    const headers = { Host: `${host}:${PORT}`, Cookie: 'bb_session=a-session-that-must-not-matter; __Host-bb_session=x', Authorization: 'Bearer secret' }
+    http.request({ host: '127.0.0.1', port: PORT, path, method, headers }, r => { r.resume(); done({ status: r.statusCode, location: r.headers.location ?? '', cookies: r.headers['set-cookie'] ?? [] }) }).on('error', no).end()
+  })
+  const old = `sayings.family.${domain}`, now = `http://sayings.${domain}:${PORT}`
+  if (!expect) { check(`nothing at ${old}`, (await ask(old, '/')).status === 404); return }
+  const r = await ask(old, '/invite/abc?join=1&x=%20')
+  check(`${old} leads to the new address, path and query kept`, r.status === 308 && r.location === `${now}/invite/abc?join=1&x=%20`, r)
+  check('and says nothing about who is asking', r.cookies.length === 0, r)
+  const root = await ask(old, '/')
+  check('its page too', root.status === 308 && root.location === `${now}/`, root)
+  const post = await ask(old, '/api/families', 'POST')
+  check('a write is sent on whole, not answered', post.status === 308 && post.location === `${now}/api/families` && post.cookies.length === 0, post)
+  const mcp = await ask(old, '/mcp', 'POST')
+  check('MCP too', mcp.status === 308 && mcp.location === `${now}/mcp`, mcp)
+  for (const path of ['//evil.test/x', '/\\evil.test', '/%5Cevil.test', 'http://evil.test/', '*']) {
+    const odd = await ask(old, path)
+    check(`${JSON.stringify(path)} can't lead anywhere else`, !odd.location || odd.location.startsWith(`${now}/`), odd)
+  }
+  const query = await ask(old, '/x?a=b%0d%0aSet-Cookie:x=y')
+  check('an encoded line break stays encoded', query.location === `${now}/x?a=b%0d%0aSet-Cookie:x=y` && query.cookies.length === 0, query)
+  for (const host of [`x${old}`, `a.${old}`, `${old}.evil.test`, `sayings.family.evil.test`, `sayings.family.family.${domain}`, `sayings-family.${domain}`, `sayings.familyx.${domain}`]) {
+    check(`nothing at ${host}`, (await ask(host, '/')).status === 404)
+  }
+}
+
+module.exports = { oldSayings, held, hold, mail, pushes, pushAt, run, scalaUp, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors, serverLog: () => log, HELP_DATA_KEY, DB, PORT, LONG }

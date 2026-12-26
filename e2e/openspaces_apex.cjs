@@ -2,7 +2,7 @@
 // Here the parent is apex.localhost, which the browser finds on this machine as it does any *.localhost. Only the listed app is answered
 // there; signing in happens at the auth site as always, and comes back with a session of that address's own; live changes, the
 // install manifest and the service worker work there; proposing and voting there reach a page at the usual address; the bar leads to the other apps' usual addresses; and signing out signs it out.
-const { run, down, up, sql, check, until, tree, tap, signOut, ready, serverErrors, PORT } = require('./harness.cjs')
+const { run, down, up, sql, check, until, tree, tap, signOut, ready, serverErrors, oldSayings, PORT } = require('./harness.cjs')
 const http = require('http'), crypto = require('crypto')
 
 const ANA = 'ana@example.com', BO = 'bo@example.com'
@@ -14,7 +14,7 @@ const statusAt = (host, path = '/') => new Promise((done, no) => {
 })
 
 run(async person => {
-  await down(); await up({ APEX_APPS: 'openspaces,bus,traffic', APEX_DOMAIN: 'apex.localhost' })
+  await down(); await up({ APEX_APPS: 'openspaces,bus,traffic,sayings', APEX_DOMAIN: 'apex.localhost' })
   const rpc = (host, method, params = {}, origin = host) => new Promise((resolve, reject) => {
     const headers = { Host: `${host}:${PORT}`, Origin: `http://${origin}:${PORT}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }
     http.request({ host: '127.0.0.1', port: PORT, path: '/mcp', method: 'POST', headers }, r => {
@@ -40,6 +40,9 @@ run(async person => {
   for (const host of ['lines.apex.localhost', 'apex.localhost', 'auth.apex.localhost', 'xopenspaces.apex.localhost', 'openspaces.apex.localhost.evil.test', 'list.family.apex.localhost']) {
     check(`nothing else there: ${host}`, await statusAt(host) === 404)
   }
+  // Sayings is listed, so its old address moves along with it, at both domains.
+  check('sayings is answered there', await statusAt('sayings.apex.localhost') === 200)
+  await oldSayings('apex.localhost'); await oldSayings('localhost')
   check('and still at its usual address', await statusAt('openspaces.localhost') === 200)
 
   // Signing in at the auth site, back to this address with a session of its own.
