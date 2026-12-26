@@ -67,7 +67,7 @@ priv fn fam_ran(config: Config, writes: Vec<str>, app: str, name: str, args: Map
 {
     let asked = Shared.new_mutex<Vec<str>>([])
     defer Shared.release_mutex_with<Vec<str>>(move asked) { move all => let _ = move all }
-    let out = provide { Db.FamilyCanned(rows, asked) } {
+    let out = provide { Db.FamilyCanned(rows, asked), http.SseHub.None, Live.Hub, http.Client.Stub(http.ClientStubConfig { routes: [] }) } {
         run_tool(config, family_caller(app, writes), family_tool(app, name), args) catch { mcp.ToolError { message } => "error: $message" }
     }
     (out, Shared.with_mutex(asked) { mut a => a.clone() })
@@ -102,7 +102,7 @@ test "each family app's tools are listed as the Scala app lists them, a write on
 test "the consent page offers List's key where Lists and Feasts are, and Help's where Help is" {
     assert writes_for("list").len() == 1 && writes_for("list")[0].0 == "list_add_items" && writes_for("feasts")[0].0 == "list_add_items"
     assert writes_for("help").len() == 1 && writes_for("help")[0].0 == "help_record_check_in"
-    assert writes_for("dance").is_empty() && writes_for(HOME).len() == 3
+    assert writes_for("dance").is_empty() && writes_for(HOME).len() == 5
 }
 
 test "family tools' inputs are checked as the Scala app checks them" {
@@ -290,7 +290,7 @@ test "without the database, each family tool says the app couldn't, and nothing 
     provide { std.sys.Host } {
         let config = family_config(fixture_vault())
         for (app, name) in [("help", "my_check_ins"), ("list", "lists"), ("list", "get_items"), ("feasts", "list_recipes"), ("dance", "list_todos"), ("dance", "get_schedule")] {
-            let out = provide { Db.FamilyAway } { run_tool(config, family_caller(app, []), family_tool(app, name), fam_args([])) catch { mcp.ToolError { message } => message } }
+            let out = provide { Db.FamilyAway, http.SseHub.None, Live.Hub, http.Client.Stub(http.ClientStubConfig { routes: [] }) } { run_tool(config, family_caller(app, []), family_tool(app, name), fam_args([])) catch { mcp.ToolError { message } => message } }
             assert out == "App refused or could not complete the request (HTTP 500)."
         }
     }

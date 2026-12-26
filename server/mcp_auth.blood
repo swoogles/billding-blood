@@ -93,7 +93,7 @@ pub fn writes_for(app: str) -> Vec<(str, str)> {
         ("help_record_check_in", "Save private Help check-ins", ["help"]),
         ("list_add_items", "Add to family lists", ["list", "feasts"]),
         // Not one of Scala's: its OpenSpaces writes needed a key per tool that no page offered (MCP_PLAN.md §1.3).
-        (OPENSPACES_WRITE, "Act for you in OpenSpaces: propose, vote, schedule and sign up", [OPENSPACES]),
+        (OPENSPACES_WRITE, "Act for you in OpenSpaces: manage topics and schedules, vote, sign up, create or delete activities and projects, and share your location", [OPENSPACES]),
     ]
     for (key, label, apps) in offered {
         let here = for a in apps { if agent_apps().contains(a) { break true } } else { false }
