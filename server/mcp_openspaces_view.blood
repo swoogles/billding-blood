@@ -52,8 +52,9 @@ fn schedule_summary(config: Config) -> str needs { Db } fails { DbFailed } {
         parts.push("## ${long_weekday(d.day)}\n${if lines.is_empty() { "- Nothing scheduled yet" } else { std.text.join(lines, "\n") }}")
     }
     let rows = event_sql("mcp-summary", """
+        $ACTIVITY_MEMBERS
         SELECT to_char(x.event_time, 'YYYY-MM-DD'), to_char(x.event_time, 'HH24:MI'), x.description,
-          (SELECT count(DISTINCT m) FROM (SELECT github_username AS m FROM openspaces.activity_interest WHERE activity_id = x.id UNION SELECT x.creator) g)
+          (SELECT count(DISTINCT m.github_username) FROM m WHERE m.activity_id = x.id)
         FROM openspaces.activities x WHERE x.deleted_at IS NULL ORDER BY x.event_time, x.id
         """, [])?.rows
     if !rows.is_empty() {
@@ -211,12 +212,7 @@ fn schedule_snapshot(a: Goer) -> str needs { Db } fails { DbFailed } {
         })
     }
     let activities = event_sql("snap-activities", """
-        WITH m AS (
-          SELECT activity_id, github_username, interested_at AS at FROM openspaces.activity_interest
-          UNION ALL
-          SELECT x.id, x.creator, x.created_at FROM openspaces.activities x
-          WHERE NOT EXISTS (SELECT 1 FROM openspaces.activity_interest i WHERE i.activity_id = x.id AND i.github_username = x.creator)
-        )
+        $ACTIVITY_MEMBERS
         SELECT x.id::text, x.description, x.creator, nullif(trim(u.display_name), ''), to_char(x.event_time, 'YYYY-MM-DD"T"HH24:MI'),
           ${ms.replace("$1", "x.created_at")}::text, x.slack_permalink,
           (SELECT json_agg(json_build_object('who', m.github_username, 'at', ${ms.replace("$1", "m.at")}) ORDER BY m.at, m.github_username) FROM m WHERE m.activity_id = x.id),

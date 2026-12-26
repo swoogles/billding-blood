@@ -40,6 +40,16 @@ fn is_entity_route(route: u32) -> bool { route >= OS_ACTIVITY_NEW && route <= OS
 /// How the Scala app writes a time: 2026-03-03T09:00.
 priv const STAMP: str = "'YYYY-MM-DD\"T\"HH24:MI'"
 
+/// The creator is going even when there's no interest row. Prefer the recorded join time.
+const ACTIVITY_MEMBERS: str = """
+    WITH m AS (
+      SELECT activity_id, github_username, interested_at AS at FROM openspaces.activity_interest
+      UNION ALL
+      SELECT x.id, x.creator, x.created_at FROM openspaces.activities x
+      WHERE NOT EXISTS (SELECT 1 FROM openspaces.activity_interest i WHERE i.activity_id = x.id AND i.github_username = x.creator)
+    )
+    """
+
 /// How many milliseconds since 1970 `at` is, in SQL.
 priv fn ms_of(at: str) -> str { "floor(extract(epoch FROM $at) * 1000)::bigint" }
 
@@ -367,12 +377,7 @@ fn Goer.fill_entities(a: Goer, mut e: openspaces.Event) needs { Db } fails { DbF
     e.to = to
     e.admin = a.config.is_admin(a.email)
     let activities = """
-        WITH m AS (
-          SELECT activity_id, github_username, interested_at AS at FROM openspaces.activity_interest
-          UNION ALL
-          SELECT x.id, x.creator, x.created_at FROM openspaces.activities x
-          WHERE NOT EXISTS (SELECT 1 FROM openspaces.activity_interest i WHERE i.activity_id = x.id AND i.github_username = x.creator)
-        )
+        $ACTIVITY_MEMBERS
         SELECT d.id::text, d.description, to_char(d.event_time, $STAMP), (SELECT $NAME FROM openspaces.users u WHERE u.github_username = d.creator), (d.creator = $$1)::int,
           CASE WHEN EXISTS (SELECT 1 FROM m WHERE m.activity_id = d.id AND m.github_username = $$1) THEN 'In'
                WHEN EXISTS (SELECT 1 FROM openspaces.activity_dismissal x WHERE x.activity_id = d.id AND x.github_username = $$1) THEN 'Out' ELSE '' END,

@@ -180,6 +180,20 @@ run(async person => {
   check('set_activity_interest: joining one he is in already', (await call(SUB, bo.token, 'set_activity_interest', { activityId: activity, interested: true })).data?.done === true)
   const listed = (await bo.client.callTool({ name: 'list_activities', arguments: {} })).structuredContent
   check('list_activities: the change, and no emails', listed.activities[0].description === 'Snowshoe hike, then cocoa' && !JSON.stringify(listed).includes('@'), listed)
+  // A creator can be missing from the older interest rows. All four readers must still count them once.
+  async function onlyCreator(label, description, name, login) {
+    const read = async name => (await bo.client.callTool({ name, arguments: {} })).structuredContent
+    const page = (await (await boPage.api('GET', '/api/event')).json()).activities.find(a => a.text === description)
+    const list = (await read('list_activities')).activities.find(a => a.description === description)
+    const snap = (await read('schedule_state')).activities.find(a => a.description === description)
+    check(`${label}: page`, page.people.join() === name && page.mine === (login === BO), page)
+    check(`${label}: tool`, list.members.join() === name, list)
+    check(`${label}: snapshot`, snap.creator === login && snap.members.length === 1 && snap.members[0].person === login, snap)
+    check(`${label}: summary`, (await read('show_schedule')).schedule.includes(`${description} (1 going)`))
+  }
+  await onlyCreator('explicit interest', listed.activities[0].description, 'Bo', BO)
+  sql(`DELETE FROM openspaces.activity_interest WHERE activity_id = ${activity} AND github_username = '${BO}'`)
+  await onlyCreator('implicit interest', listed.activities[0].description, 'Bo', BO)
   check('set_lightning_talk', (await call(SUB, bo.token, 'set_lightning_talk', { participating: true })).data?.done === true)
   const project = idIn((await call(SUB, bo.token, 'create_hackathon_project', { title: 'Better maps' })).raw)
   check('create_hackathon_project', project > 0n && sql(`SELECT count(*) FROM openspaces.hackathon_projects WHERE id = ${project}`) === '1')
@@ -280,9 +294,13 @@ run(async person => {
   const now = await poll(bo.token, 'activity.created', null)
   const sub = await (await modern(SUB, bo.token, 'events/subscribe', { name: 'activity.created', arguments: {}, cursor: now.cursor, delivery: { mode: 'webhook', url: `http://127.0.0.1:${hooks.address().port}/hook`, secret } }, 'activity.created')).json()
   check('events/subscribe: granted after the endpoint answered', sub.result?.id && hooked.some(h => h.msg.type === 'verification'), sub)
-  await call(SUB, bo.token, 'create_activity', { description: 'Webhook dinner', time: `${day.day}T18:00` })
+  const dinner = idIn((await call(SUB, bo.token, 'create_activity', { description: 'Webhook dinner', time: `${day.day}T18:00` })).raw)
   const delivered = await until('the webhook delivered', () => hooked.find(h => h.body.includes('Webhook dinner')))
   check('signed, as Standard Webhooks', delivered.headers['webhook-signature']?.startsWith('v1,') && delivered.headers['webhook-id'], delivered.headers)
+
+  check('join on the page', (await ana.api('PUT', `/api/event/activities/${dinner}/interest`, { interested: true })).status() === 200)
+  check('hand over through MCP', (await call(SUB, bo.token, 'set_activity_interest', { activityId: dinner, interested: false })).data?.done === true)
+  await onlyCreator('after handover', 'Webhook dinner', 'Ana', 'Ana')
 
   // Ana, an admin, at the parent domain's address: a token for that address alone.
   const anaApex = await authorize(ana, ANA, APEX, ['openspaces_write'])

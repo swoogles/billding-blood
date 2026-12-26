@@ -561,12 +561,7 @@ priv fn schedule_grid(day: Option<str>) -> OsSchedule needs { Db } fails { DbFai
 priv fn activities_where(a: Goer, mine: bool) -> Vec<OsActivity> needs { Db } fails { DbFailed } {
     let filter = if mine { "AND (x.creator = $$1 OR EXISTS (SELECT 1 FROM m WHERE m.activity_id = x.id AND m.github_username = $$1))" } else { "AND $$1::text IS NOT NULL" }
     let sql = """
-        WITH m AS (
-          SELECT activity_id, github_username, interested_at AS at FROM openspaces.activity_interest
-          UNION ALL
-          SELECT x.id, x.creator, x.created_at FROM openspaces.activities x
-          WHERE NOT EXISTS (SELECT 1 FROM openspaces.activity_interest i WHERE i.activity_id = x.id AND i.github_username = x.creator)
-        )
+        $ACTIVITY_MEMBERS
         SELECT x.id::text, x.description, coalesce((SELECT $NAME FROM openspaces.users u WHERE u.github_username = x.creator), x.creator),
           to_char(x.event_time, 'YYYY-MM-DD"T"HH24:MI'),
           (SELECT to_json(array_agg(m.github_username ORDER BY m.at, m.github_username)) FROM m WHERE m.activity_id = x.id), x.slack_permalink
