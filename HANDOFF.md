@@ -103,6 +103,13 @@ the matching `leaving_Scala.md` items.
      Scala), and sign-in callbacks that work there.
    - Test it on the rehearsal app first. Other Scala names follow the same path later.
 8. **M7:** move migration ownership to Blood, stop Scala, archive it, then delete the rehearsal app and branch.
+   **Owner decisions (2026-12-26):**
+   - **Port all MCP/agent tools** before Scala stops, using James Ward's https://github.com/jamesward/blood-mcp. The owner's
+     Claude Code uses Scala's central MCP at `billdingsoftware.com/mcp`. Foundation and inventory (`MCP_PLAN.md`) are on branch
+     `leaving-mcp`; per-app ports follow from its checklist.
+   - **Move every Scala name to Blood** (the apex, the wildcard's names, sign-in callbacks) the same way as openspaces
+     (`APEX_APPS`), rehearsed, one name at a time; ask the owner before changing the apex and wildcard records.
+   - Before M7, also port the Dance organizer's Google connect routes (branch `leaving-dance-connect`).
 
 ## Automation (OpenCode)
 
