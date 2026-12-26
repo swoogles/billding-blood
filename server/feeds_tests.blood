@@ -1,0 +1,26 @@
+namespace billding
+
+priv const PRIVATE_FEED: str = "https://calendar.example/private-abc123/basic.ics"
+priv const MOVED_FEED: str = "https://calendars.example/private-def456/basic.ics"
+
+priv fn feed_sent_on(target: str) -> http.StubRoute {
+    let headers = http.ClientHeaders.new()
+    let _ = try headers.set("Location", target)
+    http.StubRoute { method: .None, matcher: .Url { url: PRIVATE_FEED }, reply: .Ok { status: 302, headers } }
+}
+
+priv fn feed_refusal(move routes: Vec<http.StubRoute>) -> str {
+    provide { http.Client.Stub(http.ClientStubConfig { routes }), std.sys.MemFs } {
+        let read = try feed_read(PRIVATE_FEED, 0, 1)
+        if read is .Err(e) { e.why.clone() } else { "" }
+    }
+}
+
+test "a feed's failure names neither its address nor where it was sent on to" {
+    let dropped = feed_refusal([feed_sent_on(MOVED_FEED), http.StubRoute { method: .None, matcher: .Url { url: MOVED_FEED }, reply: .Err { kind: .Transport { detail: "reset" } } }])
+    assert dropped != "" && !dropped.contains("private-")
+    let downgraded = feed_refusal([feed_sent_on("http://calendars.example/private-def456/basic.ics")])
+    assert downgraded != "" && !downgraded.contains("private-")
+    let looping = feed_refusal([feed_sent_on(PRIVATE_FEED)])
+    assert looping != "" && !looping.contains("private-")
+}

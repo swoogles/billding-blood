@@ -24,3 +24,18 @@ test "the link is refused with words for the person" {
     let why = match menu_link("https://x.finalsite.net/m", false) { .Err(w) => w, .Ok(_) => "" }
     assert why.contains("isn't a PDF")
 }
+
+test "a menu link that redirects is refused, and where it points is never fetched" {
+    let menu = "https://resources.finalsite.net/menu.pdf"
+    let elsewhere = "https://example.com/menu.pdf"
+    let headers = http.ClientHeaders.new()
+    let _ = try headers.set("Location", elsewhere)
+    let routes: Vec<http.StubRoute> = [
+        http.StubRoute { method: .None, matcher: .Url { url: menu.clone() }, reply: .Ok { status: 302, headers } },
+        http.StubRoute { method: .None, matcher: .Url { url: elsewhere.clone() }, reply: .Ok { status: 200, body: std.bytes.of_str("%PDF-1.4") } },
+    ]
+    provide { http.Client.Stub(http.ClientStubConfig { routes }), std.sys.Host } {
+        let fetched = try fetch_menu(menu)
+        assert fetched is .Err(r) && r.status == 422
+    }
+}

@@ -17,12 +17,33 @@ pub struct Feed { pub name: str, pub events: Vec<ical.Event> }
 
 pub fn feed_read(url: str, from: i64, until: i64) -> Feed needs { http.Client, std.sys.Fs } fails { FeedFailed } {
     let ask = http.ClientRequest.get(url).with_timeout(FEED_WAIT).with_max_response_bytes(MOST_FEED)
-    let reply = http.execute_with_redirects(ask, http.RedirectConfig { max_redirects: 5 }) catch { e => fail FeedFailed { why: "no answer: ${e.describe().replace(url, "(the address)")}" } }
+    let reply = http.execute_with_redirects(ask, http.RedirectConfig { max_redirects: 5 }) catch { e => fail FeedFailed { why: "no answer: ${feed_trouble(e)}" } }
     if !reply.is_ok() { fail FeedFailed { why: "HTTP ${reply.status}" } }
     let text = std.text.from_utf8_lossy(reply.bytes())
     if !ical.is_feed(text) { fail FeedFailed { why: "what came back isn't a calendar" } }
     let zones = ical.Zones.read(text, FEED_HOME) catch { _ => fail FeedFailed { why: "no time zones to read it with" } }
     Feed { name: ical.name_of(text), events: ical.events(text, zones, from, until) }
+}
+
+/// What went wrong, by its kind alone: a failure names the address it was at, which may be one the feed sent it on to,
+/// and a detail can quote it.
+priv fn feed_trouble(e: http.ClientError) -> str {
+    match e {
+        .Request { kind, .. } => match kind {
+            .Timeout { .. } => "it took too long",
+            .Dns { .. } => "its host wasn't found",
+            .Connect { .. } | .Transport { .. } | .Cancelled => "the connection failed",
+            .Tls { .. } | .Insecure => "a secure connection failed",
+            .Downgrade { .. } => "it was sent on to an address that isn't secure",
+            .TooManyRedirects { .. } | .BadRedirect { .. } => "it was sent on too many times, or nowhere",
+            .InvalidUrl { .. } | .InvalidHeader { .. } => "the address or a redirect isn't one",
+            .BodyRead { .. } => "the answer broke off",
+        },
+        .Response { kind, .. } => match kind {
+            .BodyTooLarge { .. } => "the calendar is too big",
+            _ => "the answer couldn't be read",
+        },
+    }
 }
 
 /// The addresses in a setting: any number, apart by spaces, commas or new lines. One that isn't an https address is left

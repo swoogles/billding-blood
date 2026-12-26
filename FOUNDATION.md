@@ -1,8 +1,7 @@
 # Sharing code across the Blood apps
 
-**Approved and in progress.** R1–R12 and R16 are complete. **Next: R13**: tabulate hosts, redirects,
-timeouts, byte limits and logged fields for `server/feasts_link.blood`, `school_read.blood` and `feeds.blood`.
-No previous chat is needed.
+**Approved and in progress.** R1–R13 and R16 are complete. **Next: R14**: trace `Page.send_file`,
+`send_photos`, `send_straight` and `send_sound` through `kit/`, `web/page.js` and `web/photos.js`. No previous chat is needed.
 
 ## Resume here
 
@@ -179,11 +178,20 @@ listed for the item. Omit names for the full run. See [database setup](README.md
 
 #### Medium priority
 
-- [ ] **R13 · External reads — audit.** Compare `server/feasts_link.blood`, `school_read.blood`
-  and `feeds.blood`. Tabulate allowed hosts, redirects, timeouts, byte limits and safe log fields.
-  Share request mechanics only where equivalent. Test redirects and size limits with local stand-ins;
-  School must keep its host restriction and reject redirects, and private calendar URLs must stay out
-  of logs. Run `feasts school_read trmnl` and calendar tests. Reuse the `blood-fetch` decision below.
+- [x] **R13 · External reads.** Mechanics are already shared: the server's single `http.ClientFetch` refuses
+  private addresses and plain http in production, per hop, and never follows a redirect itself.
+  Feasts and feeds opt in through `http.execute_with_redirects`. What remains is policy, and it differs:
+
+  | Reader | Hosts | Redirects | Timeouts connect/headers/total/idle | Most bytes | Logged |
+  |---|---|---|---|---|---|
+  | Feasts link `feasts_link` | Any public site | Up to 5 | 6/10/12/10 s, then Claude 4/40/42/40 s | 5,000,000 | Start and landing host, path, status, error |
+  | School menu `school_read` | `https` on `finalsite.net` only (localhost on a laptop) | None: a 3xx is refused | 6/20/20/15 s, then Claude 4/38/39/38 s | 15 MiB, and must start `%PDF` | Error, the public menu link, month saved |
+  | Calendar `feeds` | `https` or `webcal` only | Up to 5 | 3/7/8/5 s | 8 MiB | Host only, and the kind of failure |
+
+  **Fixed:** a feed that redirected and then failed reported the next hop's full URL, which Hali and TRMNL logged.
+  `feed_trouble` now names only the kind of failure (`server/feeds_tests.blood`). `server/school_read_tests.blood`
+  shows a redirecting menu link is refused without fetching its target; that test fails if redirects are followed.
+  No shared request helper: the readers differ on every policy. `blood-fetch` stays on hold.
 
 - [ ] **R14 · Upload lifecycle — audit.** R3 covers offset bounds. Trace `Page.send_file`,
   `send_photos`, `send_straight` and `send_sound` through `kit/`, `web/page.js` and `web/photos.js`.
@@ -282,3 +290,4 @@ Record failures and skipped checks explicitly. Deployment is separate.
 | 2026-12-26 · R9, R10, R16 | `third-pass` (`e9572ca`–`81c0be3`): 650 Blood tests, 15 Node tests, `blood check`, `./build.sh`, isolated `--jobs` and all 47 browser suites passed. Lint matches `6daadc2`. `openspaces_live` also failed on untouched `6daadc2`: the 3 s location expiry needs up to another second to reach the page, so its wait is now 6 s. This machine needed `PG_BIN=/opt/homebrew/opt/postgresql@15/bin` (libpq 16's `initdb` lacks ICU 74), `PLAYWRIGHT` set to an installed copy and a copied `out/mcp-client`. | R11: record the Lists entry-point table. |
 | 2026-12-26 · R11 | `blood test server/mcp_tests.blood`; isolated `mcp` (including `mcp_family`) passed, and failed when the new revoked-grant check was deliberately inverted. Earlier full run covered `mcp_openspaces`, `openspaces_entities`, `lists`. | Keep consent and response shaping per entry point. Next R12. |
 | 2026-12-26 · R12 | `da24e62`: 16 Node tests, `./build.sh` (registration check included) and 46 of 47 browser suites in the full run; `help` exceeded the 40 s default under load and passed alone with an 80 s limit, with `school trmnl lists`. | Next R13. |
+| 2026-12-26 · R13 | New feed test failed on the old code (it printed the redirected private URL) and passes with `feed_trouble`; the School redirect test fails if redirects are followed. `blood check`, lint on the changed files, `blood test ical`, isolated `feasts school_read trmnl hali display` passed. | Next R14. |
