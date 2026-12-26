@@ -182,3 +182,10 @@ test "set_chaos needs an admin, and starts nothing on a server without OPENSPACE
         assert chaos_call(admin, off) == "schedule=false full=false hackathon=false live=false"
     }
 }
+
+test "a topic search wants every word somewhere in the title or facilitator, accents aside" {
+    let t = OsTopic { id: 1, title: "Kubernetes testing", facilitator: "Zoë", interested: 0, notInterested: 0 }
+    assert matches_all(txt.folded("testing kubernetes"), t) && matches_all(txt.folded("bern zoe"), t)
+    assert matches_all(txt.folded("zoë"), t) && matches_all(txt.folded(""), t)
+    assert !matches_all(txt.folded("kubernetes rust"), t)
+}

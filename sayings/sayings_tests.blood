@@ -48,3 +48,9 @@ test "a saying that's only photos is shown, and counted, with no words" {
     v.remove_here("5")
     assert v.entries.len() == 2 && v.families[0].count == 1
 }
+
+test "a search is one phrase, found anywhere in a field, however its accents were typed" {
+    let v = luna()
+    assert v.search("", "où est").len() == 1 && v.search("", "a lu").len() == 1 && v.search("", "").len() == 1
+    assert v.search("", "lune ou").is_empty() && v.search("", "lune mama").is_empty()
+}

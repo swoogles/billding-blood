@@ -1,8 +1,7 @@
 # Sharing code across the Blood apps
 
-**Approved and in progress.** R1–R14 and R16 are complete. **Next: R15**: compare search in `feasts/api.blood`,
-`sayings/rules.blood`, `server/mcp_openspaces.blood` and Lists, starting with empty, multiword and accented queries.
-No previous chat is needed.
+**Approved and in progress.** R1–R16 are complete. **Next: R17**: inventory `Page.turn` in Feasts, `Page.offer_undo`
+in Bus and Santa, and the Lists outbox; mark each app's actions reversible, safe to queue or online-only. No previous chat is needed.
 
 ## Resume here
 
@@ -211,12 +210,21 @@ listed for the item. Omit names for the full run. See [database setup](README.md
   an upload. **Known:** if a song's completion succeeds but its reply is lost, the retry says "Part of the song is
   missing" although the song was saved.
 
-- [ ] **R15 · Search and filtering — audit.** Compare `feasts/api.blood`, `sayings/rules.blood`,
-  `server/mcp_openspaces.blood` and Lists. Separate query parsing from prefix matching, substring
-  matching and title ranking. Start with empty, multiword and composed/decomposed accent examples.
-  Keep `list/entry.blood` merge keys untouched and retain the R8 decision. Run `blood test txt
-  feasts sayings list/scala_tests.blood` and `feasts sayings lists mcp_openspaces`. Record which
-  search behaviors can share tests or code.
+- [x] **R15 · Search and filtering.** Keep four matchers: each answers a different question. All but Lists fold
+  with `txt.folded`, so composed and decomposed accents match alike. An empty query keeps everything, except in Lists.
+
+  | Search | Query read as | A match | Order |
+  |---|---|---|---|
+  | Feasts `View.search` | Folded words | Every word starts a word in the title or an ingredient | Title matches first |
+  | Sayings `View.search` (`txt.finds`) | One folded phrase | The phrase anywhere in the words, kid or writer | As stored |
+  | OpenSpaces MCP `matches_all` | Folded words | Every word anywhere in title + facilitator, as Scala's `allWords` | As listed |
+  | Lists `suggest` | Lowercased last piece, after an amount or a name | A name starts with it, or a later word does | Starts first, at most 8 |
+
+  The shared parts are already in `txt`: `folded`, `words_of`, `starts_a_word`, `finds`. A common matcher would
+  change at least two apps' results. **Candidate:** Lists suggestions don't fold accents, so "creme" doesn't
+  offer "Crème", though merge keys treat them as one item. They are checked against Scala fixtures in
+  `list/scala_tests.blood`; change them only with a fixture decision. R8's decision and the merge keys are unchanged.
+  New tests in `feasts`, `sayings` and `server/mcp_openspaces_tests.blood` cover empty, multiword and accented queries.
 
 - [x] **R16 · Wasm startup.** `web/wasm.js` compiles each URL once per worker, gives every caller a
   new instance, and forgets a failed fetch or compile so the next start retries. Physics and Traffic
@@ -303,3 +311,4 @@ Record failures and skipped checks explicitly. Deployment is separate.
 | 2026-12-26 · R12 | `da24e62`: 16 Node tests, `./build.sh` (registration check included) and 46 of 47 browser suites in the full run; `help` exceeded the 40 s default under load and passed alone with an 80 s limit, with `school trmnl lists`. | Next R13. |
 | 2026-12-26 · R13 | New feed test failed on the old code (it printed the redirected private URL) and passes with `feed_trouble`; the School redirect test fails if redirects are followed. `blood check`, lint on the changed files, `blood test ical`, isolated `feasts school_read trmnl hali display` passed. | Next R14. |
 | 2026-12-26 · R14 | New replayed-completion checks in `help`, `dance_music` and `sayings` passed in isolated runs; they replay the page's own completion request. | Next R15. |
+| 2026-12-26 · R15 | 34 tests across `feasts`, `sayings` and `server/mcp_openspaces_tests.blood`, plus `blood test txt list/scala_tests.blood`, passed; lint clean on the changed files. Tests only. | Next R17. |

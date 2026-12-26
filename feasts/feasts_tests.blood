@@ -146,3 +146,14 @@ test "taking out an ingredient takes its id out of every step, and leaves the st
     let all_gone = r.without_ingredient("s").without_ingredient("l").without_ingredient("b")
     assert all_gone.steps.len() == 3 && all_gone.steps[0].uses.is_empty() && all_gone.steps[2].uses.is_empty()
 }
+
+test "every word of a search must start a word, in any order, however its accents were typed" {
+    let v = View { recipes: [
+        Recipe { id: "1", title: "Jalapeño poppers", ingredients: [thing("i", "cream cheese")] },
+        Recipe { id: "2", title: "Salad", ingredients: [thing("i", "olive oil")] },
+    ] }
+    assert v.search("", "jalapeño").len() == 1 && v.search("", "JALAPEÑO").len() == 1
+    let both = v.search("", "cheese pop")
+    assert both.len() == 1 && both[0].id == "1"
+    assert v.search("", "oil salad").len() == 1 && v.search("", "live").is_empty() && v.search("", "").len() == 2
+}
