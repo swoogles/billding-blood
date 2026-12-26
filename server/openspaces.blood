@@ -13,9 +13,9 @@ const EVENT: u32 = 1100
 const TOPIC_NEW: u32 = 1101
 const TOPIC_VOTE: u32 = 1102
 const TOPIC_NAME: u32 = 1103
-const TOPIC_PLACE: u32 = 1104
-const TOPIC_SWAP: u32 = 1105
-const SCHEDULE: u32 = 1106
+const TOPIC_PLACE: u32 = 1150
+const TOPIC_SWAP: u32 = 1151
+const SCHEDULE: u32 = 1152
 
 /// Its name in the grants, and what its pages listen to: there's one event.
 const OPENSPACES: str = "openspaces"
@@ -322,13 +322,12 @@ priv fn Goer.place(a: Goer, id: str, p: openspaces.Placement) needs { Db } fails
 priv fn Goer.place_now(a: Goer, topic: i64, p: openspaces.Placement) needs { Db } fails { DbFailed, Refusal } {
     let slots = slots_now()?
     let rows = placings()?
-    if !(rows.any { r => r.id == topic }) { fail gone() }
+    if !(rows.any { r => r.id == topic }) { fail gone("topic") }
     let m = openspaces.Move { topic, from: place_at(p.from, slots)?, to: place_at(p.to, slots)? }
     if !openspaces.takes(rows, m, slots) { fail moved_on() }
     a.set_place(m, slots)?
 }
 
-priv fn gone() -> Refusal { Refusal { status: 404, why: "That topic is gone." } }
 
 /// Writes a move [[openspaces.takes]] allowed, and both logs.
 priv fn Goer.set_place(a: Goer, m: openspaces.Move, slots: Vec<openspaces.Slot>) needs { Db } fails { DbFailed } {
@@ -353,7 +352,7 @@ priv fn Goer.swap_now(a: Goer, one: i64, two: i64, w: openspaces.Swap) needs { D
     let rows = placings()?
     let .Some(one_at) = place_at(w.slot, slots)? else { fail asks("Only a topic with a place can trade it.") }
     let .Some(two_at) = place_at(w.other_slot, slots)? else { fail asks("Only a topic with a place can trade it.") }
-    if !(rows.any { r => r.id == one }) || !(rows.any { r => r.id == two }) { fail gone() }
+    if !(rows.any { r => r.id == one }) || !(rows.any { r => r.id == two }) { fail gone("topic") }
     if !openspaces.swaps(rows, one, one_at, two, two_at, slots) { fail moved_on() }
     let to_slot = "UPDATE openspaces.discussions SET room_id = (SELECT room_id FROM openspaces.time_slots WHERE id = $$2::int), time_slot_id = $$2::int WHERE id = $$1::bigint"
     let _ = event_sql("swap", to_slot, [t("$one"), t("${w.other_slot}")])?
