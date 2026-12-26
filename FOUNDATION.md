@@ -1,19 +1,21 @@
 # Sharing code across the Blood apps
 
-**Next: refresh the inventory at the next app or toolchain change.** R1–R8 are complete.
-Start with `git diff --stat b633899..HEAD` and the verification commands below. Add the next
-specific duplication or package trial as R9 with its callers, acceptance tests and decision.
+**Paused for approval.** R1–R8 are complete. [R9–R18](#third-pass) are planned; none has
+started. Once approved, begin with **R9**: compare `school_heard` and TRMNL's event handler
+against `kit/stage.blood` and `kit/sync.blood`. First write down which events cause a refresh.
+Baseline: `e2b64c7`, deployed as Fly v189. No previous chat is needed.
 
 ## Resume here
 
 1. Read [AGENTS.md](AGENTS.md) and [Shared first](README.md#shared-first). Start a worktree from current `origin/main`.
-   Check `git log -5 --oneline` and `git diff --stat 1fe0e90..HEAD` for changes since the inventory.
-2. Pick one unchecked item. Replace **Next** with its ID, branch, owner and first unfinished step.
+   Check `git log -5 --oneline` and `git diff --stat e2b64c7..HEAD` for changes since the third-pass review.
+2. After approval, pick one unchecked item. Replace the opening status with its ID, branch, owner and first unfinished step.
    If blocked, record what would unblock it and pick an independent item.
 3. Capture current behavior with a test, then change the smallest shared part and its callers together.
    A decision to keep implementations separate can close an item if the differing requirements are recorded.
 4. Before stopping, update the affected inventory rows, check only verified work, append a log entry
-   and point **Next** at the next concrete step. Keep this file as the handoff across sessions.
+   and point **Next** at the next concrete step. Use `date | ID | commit or branch | checks and result |
+   decision or blocker | next action`. Push to `main`, deploy and verify per [AGENTS.md](AGENTS.md).
 
 ## Inventory at `1fe0e90` · 2026-12-26
 
@@ -100,6 +102,99 @@ custom renderer, persistence policy or permission boundary. Check for an existin
   syllables. Lists still needs stable merge keys, so a search-only switch removed no folding code.
   Revisit for a concrete search requirement with tests for the scripts concerned.
 
+### Third pass
+
+Goal: make a conventional app easier to add. Before R9, use [Adding an app](README.md#adding-an-app)
+and School as the example. Count the shared files a new app must edit, the places its ID must be
+registered, and the client code needed for loading, errors and refresh. Repeat after R12 with the
+same example. Record the before/after counts here and identify what an app author can omit.
+
+**Confirmed** means the named call sites repeat a decision. **Audit** means the overlap still needs
+proof. For an audit, compare two callers and state the rule they share before introducing an API.
+Keep a local implementation when the behaviors differ. The tests below supplement the common
+[verification steps](#verification-and-handoff). Use disposable data and simulated external services.
+For the isolated browser run, build `out/migrate` with `blood build runner.main -o out/migrate`
+after `./build.sh`, then run `bash tools/test-migrate.sh --e2e` followed by the suite names
+listed for the item. Omit names for the full run. See [database setup](README.md#the-database).
+
+#### High priority
+
+- [ ] **R9 · Client loading and refresh — confirmed.** Compare `client/school.blood` and
+  `client/trmnl.blood`: both call `look_again`, handle `viewed` and check `is_due`. Trace initial
+  load, cached copy, sign-out, reconnect, pending writes and a late reply. Move only common
+  transitions into `kit/stage.blood` or `kit/sync.blood`. Keep menu ingestion, display preview
+  invalidation and decoding local. Done when both use the same tested transition and a stale response
+  cannot overwrite edits. Run `blood test kit` and suites `school trmnl feasts sayings help`.
+  Verify Help still persists no private state.
+
+- [ ] **R10 · Worker shutdown and scheduling — confirmed.** Compare `server/dance_making.blood`,
+  `dance_google.blood`, `help_reminders.blood` and `openspaces.blood` for the repeated
+  `told_to_stop(stop)` and `sleep(tick)` loop. Start with interruptible waiting. Document each
+  interval, initial run and retry policy before sharing more. Keep Dance and Discussion serialized;
+  preserve Santa's delivery claims and ambiguous-send hold in `server/jobs.blood` and `JOBS.md`.
+  Test stopping before and during a wait, sleep failure and normal wake-up. Run isolated
+  `tools/test-migrate.sh --jobs`, `dance_google`, `discuss_making` and affected scheduler tests.
+
+- [ ] **R11 · HTTP and MCP permissions — audit.** Trace one OpenSpaces activity change from
+  `server/openspaces_entities.blood` and `server/mcp_openspaces.blood` to `Goer.change`. Compare
+  a Lists operation in `server/list.blood` and `server/mcp_list.blood`. Record each entry point's
+  identity, grants, write scope, input checks and returned fields. Share repeated domain rules only.
+  Test allowed, read-only, revoked and wrong-owner cases; refusals must make no change.
+  Keep MCP consent, audience checks and response filtering explicit. Run `mcp mcp_openspaces
+  openspaces_entities lists` and `blood test server/mcp_tests.blood`.
+
+- [ ] **R12 · Fewer app registrations — audit.** R5 detects drift. Trace one ID through
+  `server/apps.blood`, `client/app.blood`, `web/apps/*/app.js`, `tools/apps.mjs` and `e2e/suites.cjs`.
+  Try deriving one redundant entry from `out/billding apps` or existing page metadata. Compare
+  the onboarding counts above. Preserve typed dispatch, home, Physics, both Traffic paths, aliases,
+  deep links and the independent MCP allowlist. Test missing, duplicate and unexpected IDs with
+  `node --test tools/apps.test.mjs`; build and run all browser suites. Document the shorter recipe.
+
+#### Medium priority
+
+- [ ] **R13 · External reads — audit.** Compare `server/feasts_link.blood`, `school_read.blood`
+  and `feeds.blood`. Tabulate allowed hosts, redirects, timeouts, byte limits and safe log fields.
+  Share request mechanics only where equivalent. Test redirects and size limits with local stand-ins;
+  School must keep its host restriction and reject redirects, and private calendar URLs must stay out
+  of logs. Run `feasts school_read trmnl` and calendar tests. Reuse the `blood-fetch` decision below.
+
+- [ ] **R14 · Upload lifecycle — audit.** R3 covers offset bounds. Trace `Page.send_file`,
+  `send_photos`, `send_straight` and `send_sound` through `kit/`, `web/page.js` and `web/photos.js`.
+  Compare progress, interruption, retry and completion. Share a transition only if two paths need
+  the same behavior. Keep signed bucket transfers, ephemeral documents and database chunks distinct.
+  Test interrupted and repeated completion, expiry and cancellation. Run `dance_film dance_music
+  discuss help feasts sayings hali`; verify a retry cannot finalize twice.
+
+- [ ] **R15 · Search and filtering — audit.** Compare `feasts/api.blood`, `sayings/rules.blood`,
+  `server/mcp_openspaces.blood` and Lists. Separate query parsing from prefix matching, substring
+  matching and title ranking. Start with empty, multiword and composed/decomposed accent examples.
+  Keep `list/entry.blood` merge keys untouched and retain the R8 decision. Run `blood test txt
+  feasts sayings list/scala_tests.blood` and `feasts sayings lists mcp_openspaces`. Record which
+  search behaviors can share tests or code.
+
+- [ ] **R16 · Wasm startup — confirmed.** `web/apps/physics/worker.js` and
+  `web/apps/traffic/drive.js` both compile a stream and instantiate the compiled module. Compare
+  Hali's lazy `web/apps/hali/reel.js` separately. Trial a shared loader for the first two, keeping
+  worker lifetimes, memory and rendering local. Test a failed fetch, invalid module, recovery,
+  cached startup and repeated initialization. Run `physics highway traffic hali trouble release`;
+  check the service worker includes any new shared file.
+
+- [ ] **R17 · Navigation, Undo and offline behavior — audit.** Inventory `Page.turn` in Feasts,
+  `Page.offer_undo` in Bus and Santa, and the Lists outbox. For each app mark which actions are
+  reversible, safe to queue or online-only. Pick one missing behavior that fits an existing kit API.
+  Preserve reduced motion, browser Back, text editing, sign-out cleanup and Help's privacy boundary.
+  Run `turning bus santa_organize lists feasts help` including offline reload and reconnect.
+  Document intentional exceptions alongside the inventory.
+
+#### Lower priority
+
+- [ ] **R18 · Remaining migration scaffolding — audit.** R6 updated operating instructions.
+  Classify remaining Scala references in `e2e/both*.cjs`, fixtures, `server/`, `bus/` and `tools/`
+  as historical, still needed for stored data, or removable. Trace callers and rollback uses first.
+  Remove only proven dead paths. Preserve signing keys, sealed data, migrations, old links and
+  browser imports. Run compatibility fixtures for Lists, Bus and OpenSpaces plus `alias_domain`
+  and isolated migration checks. Record retained paths and why; no production data cleanup.
+
 ## Community survey
 
 Reviewed [Awesome Blood at 8eb2225](https://github.com/rbobillot/awesome-blood/blob/8eb22254b55c7666fefb0da6ecae51777f4575a1/README.md)
@@ -156,3 +251,4 @@ Record failures and skipped checks explicitly. Deployment is separate.
 | 2026-12-26 · R8 | Isolated Blood 0.0.19 trial: 646 tests passed including Lists fixtures and two temporary tests for composed/decomposed café in recipe and topic search and the kana difference. Client grew from 4,283,050 to 4,330,860 bytes; gzip from 1,633,953 to 1,661,436 (+27,483). | Discarded the trial. No dependency or data change. |
 | 2026-12-26 · R7 | 26/28 tests passed with `whatwg`, 28/28 locally. One macOS release-build sample on 10,000 repeated recipe paragraphs (770 KB) peaked at 14.0 MB RSS for `whatwg.text` vs 8.0 MB for `txt.html_text`. Upstream materialized 609,998 bytes before truncation; local output was capped at 60,000. | Keep local. This sample compares extraction only, not end-to-end import. |
 | 2026-12-26 · R6 | Reviewed README against migration history, Fly instructions, job controls and current app code. Retained historical keys, fixtures and rollback notes. | Refresh on the next app or toolchain change. |
+| 2026-12-26 · Third-pass scope | Reviewed client, worker and Wasm call sites at `e2b64c7`. Three confirmed repetitions and seven audits queued. | Await approval before R9. No implementation started. |
