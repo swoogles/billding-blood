@@ -116,6 +116,22 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
 - "Ask Claude about this screen", in an admin's account menu, opens a new Claude Code session on this repository with the screen's address
   in the prompt. A page can't pass a picture along, so the screenshot is attached there.
 
+## Agents (MCP)
+
+Claude and other MCP clients reach the apps at `<app>.<domain>/mcp` and, with every app's tools in one place, at
+`<domain>/mcp`, as with the Scala version ([MCP_PLAN.md](MCP_PLAN.md) has every tool and the porting checklist).
+- James Ward's [blood-mcp](https://github.com/jamesward/blood-mcp) answers the JSON-RPC (`server/mcp.blood`). Each
+  POST gets one JSON answer on a worker, with no session or stream.
+- `auth.<domain>` is the OAuth server, at the Scala app's paths (`server/mcp_auth.blood`). A client registers, or is
+  one of Claude's pinned ones (`server/mcp_clients.blood`). Its person signs in as for any app and must get into the app.
+  On the consent page they tick each write they allow.
+- Every approval is a row in Blood's own `mcp` schema (`server/mcp_store.blood`). Its code works once, every call
+  checks it, and `auth.<domain>/connections` turns it off at once.
+- Tokens are sealed with `AUTH_SIGNING_KEY`, so the Scala app's don't open here. A client connected to Scala's MCP
+  signs in again once. Clients the Scala app registered keep their registration.
+- Each app's tools are `AgentTool`s in `server/mcp_<app>.blood`. `e2e/mcp.cjs` drives the TypeScript SDK's own client
+  through all of it. It needs `npm i @modelcontextprotocol/client` in `out/mcp-client`.
+
 ## Run it
 
     ./local-db.sh
