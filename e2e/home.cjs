@@ -206,7 +206,7 @@ run(async person => {
 
   // What a push shows, and where a tap on it leads. A browser without a screen has no notifications to look at.
   const heard = {}, shown = [], opened1 = [], waits = [], waitUntil = w => waits.push(w)
-  const self = { addEventListener: (what, f) => { heard[what] = f }, registration: { showNotification: async title => shown.push(title) }, clients: { openWindow: async to => opened1.push(to) } }
+  const self = { location: new URL(`http://lines.localhost:${PORT}/sw.js`), addEventListener: (what, f) => { heard[what] = f }, registration: { showNotification: async title => shown.push(title) }, clients: { openWindow: async to => opened1.push(to) } }
   const heardWith = async fetch => {
     new Function('self', 'fetch', await (await p.context().request.get(`http://lines.localhost:${PORT}/sw.js`)).text())(self, fetch)
     heard.push({ waitUntil })
