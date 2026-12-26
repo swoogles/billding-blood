@@ -151,7 +151,7 @@ priv fn Model.space_answered(mut m: Model, a: kit.Answer) {
         else if (a.key == ACT_NEW || a.key == ACT_EDIT) && !a.is_good() { m.ask_again_for_activity(a.key.clone(), a.why()) }
         else if a.key == "propose" && !a.is_good() { let title = m.spaces.proposed.clone(); m.ask_for_topic("propose", title, a.why()) }
     }
-    if m.page.is_due() { m.page.look_again(EVENT_PATH) }
+    m.page.look_if_due(EVENT_PATH)
 }
 
 /// Draws a change at once, and keeps it in case they leave before the server has it.

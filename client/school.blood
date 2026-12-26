@@ -32,6 +32,8 @@ pub struct School {
     pub read: Option<school.MenuRead> = .None,
 }
 
+priv const LUNCH: kit.CachedView = kit.CachedView { key: "lunch", path: "/api/lunch", missing: "No connection, and the menu isn't on this device yet." }
+
 priv fn Model.take_lunch(mut m: Model, body: str) {
     let .Some(l) = (try std.json.decode<school.Lunch>(body)).ok() else { m.page.trouble = NONSENSE; return }
     m.school.lunch = l.clone()
@@ -55,7 +57,7 @@ priv fn Model.menu_read(mut m: Model, a: kit.Answer) {
     if !a.is_good() { m.page.trouble = if a.status == 0 { "The connection dropped, so the menu wasn't read. Try again." } else { a.why() }; return }
     let .Some(done) = (try std.json.decode<school.MenuRead>(a.body)).ok() else { m.page.trouble = NONSENSE; return }
     m.school.read = .Some(done)
-    m.page.look_again("/api/lunch")
+    m.page.look_again(LUNCH.path)
 }
 
 /// A share arrived, or the address changed: the link in it is read as soon as there's a signed-in page to read it.
@@ -74,7 +76,7 @@ priv fn Model.shared_with(mut m: Model, text: str) {
 pub fn school_heard(mut m: Model, e: kit.Event) -> bool {
     match e {
         .Went(text) => {
-            if m.page.stage == .Loading { m.page.recall("lunch"); m.page.ask_who() }
+            m.page.open_cached(LUNCH)
             m.shared_with(text)
         },
         .Filled(f) => {
@@ -86,23 +88,25 @@ pub fn school_heard(mut m: Model, e: kit.Event) -> bool {
             }
         },
         .Remembered(a) => {
-            if a.key == "lunch" {
+            if a.key == LUNCH.key {
                 if a.is_good() && m.page.stage == .Loading { m.take_lunch(a.body) }
-                m.page.look_again("/api/lunch")
+                m.page.look_again(LUNCH.path)
             }
         },
         .Answered(a) => {
             if a.key == "read" { m.menu_read(a); m.lay_out_school(); return true }
-            if m.page.is_old_look(a) { return true }
-            if a.status == 401 { m.page.signed_out() }
-            else if a.is_look() && m.page.viewed(a, "No connection, and the menu isn't on this device yet.") is .Some(body) {
-                m.take_lunch(body)
-                m.page.keep("lunch", body)
-                if !m.school.waiting.is_empty() { let link = m.school.waiting.clone(); m.read_menu(link) }
+            match m.page.view_reply(a, LUNCH) {
+                .Old => return true,
+                .Body(body) => {
+                    m.take_lunch(body)
+                    m.page.keep(LUNCH.key, body)
+                    if !m.school.waiting.is_empty() { let link = m.school.waiting.clone(); m.read_menu(link) }
+                },
+                .Handled | .Other => {},
             }
-            if m.page.is_due() { m.page.look_again("/api/lunch") }
+            m.page.look_if_due(LUNCH.path)
         },
-        .Look { back } => { if back { m.page.look_again("/api/lunch") } },
+        .Look { back } => { if back { m.page.look_again(LUNCH.path) } },
         .Key(_) | .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
         _ => return false,
     }

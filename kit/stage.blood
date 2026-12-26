@@ -2,6 +2,36 @@
 /// kept of it, and what to say when it can't be had.
 namespace kit
 
+/// A single cached view. The app decodes its copy before asking for a fresh one.
+pub struct CachedView { pub key: str, pub path: str, pub missing: str }
+
+pub fn Page.open_cached(mut p: Page, view: CachedView) {
+    if p.stage != .Loading { return }
+    p.recall(view.key)
+    p.ask_who()
+}
+
+pub enum ViewReply {
+    Old,
+    Body(str),
+    Handled,
+    Other,
+}
+
+/// A late reply, even a refusal, belongs to the previous view. Only current
+/// replies can sign the page out or replace what's on screen.
+pub fn Page.view_reply(mut p: Page, a: Answer, view: CachedView) -> ViewReply {
+    if p.is_old_look(a) { return .Old }
+    if a.status == 401 { p.signed_out(); return .Handled }
+    if !a.is_look() { return .Other }
+    if p.viewed(a, view.missing) is .Some(body) { return .Body(body) }
+    .Handled
+}
+
+pub fn Page.look_if_due(mut p: Page, path: str) {
+    if p.is_due() { p.look_again(path) }
+}
+
 /// Looks at the server again, unless there's no one signed in to look for.
 pub fn Page.look_again(mut p: Page, path: str) {
     if p.stage == .SignedOut { return }

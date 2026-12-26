@@ -310,7 +310,7 @@ priv fn Model.feasts_answered(mut m: Model, a: kit.Answer) {
         m.page.written(a)
         if a.is_good() { m.take_recipes(a.body) }
     }
-    if m.page.is_due() { m.page.look_again("/api/recipes") }
+    m.page.look_if_due("/api/recipes")
 }
 
 priv fn Model.recipe_deleted(mut m: Model, a: kit.Answer) {

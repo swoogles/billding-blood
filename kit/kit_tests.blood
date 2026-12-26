@@ -41,6 +41,43 @@ test "a first copy can load, then pending edits keep it on screen until the last
     assert !p.sync.looking.is_empty() && !p.sync.stale
 }
 
+test "a cached view ignores old refusals, waits for edits and stops on sign-out" {
+    let p = page_of(400.0)
+    let v = CachedView { key: "copy", path: "/view", missing: "Offline" }
+    p.open_cached(v)
+    assert p.outbox[0].contains("copy")
+    p.stage = .Ready
+    p.look_again(v.path)
+    let first = p.sync.looking.clone()
+    p.write("edit", "POST", "/edit", "", "")
+    assert p.view_reply(Answer { key: first.clone(), status: 200, body: "old" }, v) is .Handled
+    p.look_if_due(v.path)
+    assert p.sync.looking.is_empty()
+    let done = Answer { key: "edit", status: 200, body: "" }
+    assert p.view_reply(done, v) is .Other
+    p.written(done)
+    p.look_if_due(v.path)
+    let next = p.sync.looking.clone()
+    assert !next.is_empty() && next != first
+    assert p.view_reply(Answer { key: first, status: 401, body: "" }, v) is .Old
+    assert p.stage == .Ready && p.sync.looking == next
+    assert p.view_reply(Answer { key: next, status: 401, body: "" }, v) is .Handled
+    p.look_again(v.path)
+    assert p.stage == .SignedOut && p.sync.looking.is_empty()
+}
+
+test "a missing cached view explains offline startup and recovers on reconnect" {
+    let p = page_of(400.0)
+    let v = CachedView { key: "copy", path: "/view", missing: "Offline" }
+    p.look_again(v.path)
+    let offline = Answer { key: p.sync.looking.clone(), status: 0, body: "" }
+    assert p.view_reply(offline, v) is .Handled
+    assert p.stage == .Failed && p.trouble == v.missing
+    p.look_again(v.path)
+    let fresh = Answer { key: p.sync.looking.clone(), status: 200, body: "fresh" }
+    assert p.view_reply(fresh, v) is .Body(body) && body == "fresh" && p.trouble.is_empty()
+}
+
 test "a change that's turned down says why and asks for another look" {
     let p = page_of(400.0)
     p.write("change", "POST", "/x", "", "")

@@ -106,7 +106,7 @@ pub fn help_heard(mut m: Model, e: kit.Event) -> bool {
             }
             else if a.key == "subscribed" { m.took_subscription(a) }
             else { m.help_changed(a) }
-            if m.page.is_due() { m.page.look_again("/api/help") }
+            m.page.look_if_due("/api/help")
         },
         .Remembered(a) => { if a.key == SOUND && a.is_good() { m.help.sound = a.body != "off" } },
         .Filled(f) => m.help_filled(f),

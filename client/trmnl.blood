@@ -42,12 +42,14 @@ priv const NOWHERE: str = "Nowhere else"
 /// "Every 15 minutes"
 pub fn every(minutes: u64) -> str { if minutes < 60 { "Every $minutes minutes" } else if minutes == 60 { "Every hour" } else { "Every ${minutes / 60} hours" } }
 
+priv const DISPLAY_STATE: kit.CachedView = kit.CachedView { key: "state", path: "/api/state", missing: "No connection, and the display's settings aren't on this device yet." }
+
 priv fn Model.take_state(mut m: Model, body: str) {
     if m.page.keep_pending_edits() { return }
     let .Some(s) = (try std.json.decode<trmnl.State>(body)).ok() else { m.page.trouble = NONSENSE; return }
     m.trmnl.state = s.clone()
     m.page.stage = .Ready
-    m.page.keep("state", body)
+    m.page.keep(DISPLAY_STATE.key, body)
     let now = "${std.json.encode(s.config)} ${s.calendar ?? ""}"
     if now != m.trmnl.drawn { m.trmnl.drawn = now; m.trmnl.version += 1 }
 }
@@ -55,29 +57,32 @@ priv fn Model.take_state(mut m: Model, body: str) {
 /// What the page says, for TRMNL.
 pub fn trmnl_heard(mut m: Model, e: kit.Event) -> bool {
     match e {
-        .Went(_) => { if m.page.stage == .Loading { m.page.recall("state"); m.page.ask_who() } },
+        .Went(_) => m.page.open_cached(DISPLAY_STATE),
         .Remembered(a) => {
-            if a.key == "state" {
+            if a.key == DISPLAY_STATE.key {
                 if a.is_good() && m.page.stage == .Loading { m.take_state(a.body) }
-                m.page.look_again("/api/state")
+                m.page.look_again(DISPLAY_STATE.path)
             }
         },
         .Answered(a) => {
-            if m.page.is_old_look(a) { return true }
-            if a.status == 401 { m.page.signed_out() }
-            else if a.is_look() { if m.page.viewed(a, "No connection, and the display's settings aren't on this device yet.") is .Some(body) { m.take_state(body) } }
-            else if a.key == "done" {
-                if a.is_good() { m.page.trouble = ""; m.take_state(a.body); if !m.trmnl.news.is_empty() { let news = m.trmnl.news.clone(); m.page.say(news) } }
-                else { m.page.trouble = a.why() }
-                m.trmnl.news = ""
-            } else {
-                m.page.written(a)
-                if a.is_good() { m.take_state(a.body) }
+            match m.page.view_reply(a, DISPLAY_STATE) {
+                .Old => return true,
+                .Body(body) => m.take_state(body),
+                .Handled => {},
+                .Other if a.key == "done" => {
+                    if a.is_good() { m.page.trouble = ""; m.take_state(a.body); if !m.trmnl.news.is_empty() { let news = m.trmnl.news.clone(); m.page.say(news) } }
+                    else { m.page.trouble = a.why() }
+                    m.trmnl.news = ""
+                },
+                .Other => {
+                    m.page.written(a)
+                    if a.is_good() { m.take_state(a.body) }
+                },
             }
-            if m.page.is_due() { m.page.look_again("/api/state") }
+            m.page.look_if_due(DISPLAY_STATE.path)
         },
         .Filled(f) => m.trmnl_filled(f),
-        .Look { back } => { if back { m.trmnl.version += 1; m.page.look_again("/api/state") } },
+        .Look { back } => { if back { m.trmnl.version += 1; m.page.look_again(DISPLAY_STATE.path) } },
         .Key(_) | .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
         _ => return false,
     }

@@ -247,7 +247,7 @@ priv fn Model.dance_answered(mut m: Model, a: kit.Answer) {
     }
     if a.key == "film" && a.is_good() { m.page.say("The video is in") }
     if a.key == "song" || a.key == "film" || a.key == "video" { if a.is_good() { m.take_dance(a.body) } else { m.page.trouble = a.why() } }
-    if m.page.is_due() { m.page.look_again("/api/dance") }
+    m.page.look_if_due("/api/dance")
 }
 
 priv fn Model.dance_go(mut m: Model, screen: str) { m.dance_go_to(DancePlace { screen: screen.clone() }) }

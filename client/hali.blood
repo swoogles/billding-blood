@@ -146,7 +146,7 @@ pub fn hali_heard(mut m: Model, e: kit.Event) -> bool {
                     if a.key == "remove" { m.page.say("Removed") }
                 }
             }
-            if m.page.is_due() { m.page.look_again("/api/hali") }
+            m.page.look_if_due("/api/hali")
         },
         .Filled(f) => {
             let first = (f.values.get(0) ?? "").trim()
