@@ -421,6 +421,15 @@ pub fn Page.locate(mut p: Page, key: str) { p.ask(Request { op: "locate", key: k
 /// Asks for a fresh fix, rather than one recently read.
 pub fn Page.locate_now(mut p: Page, key: str) { p.ask(Request { op: "locate", key: key.clone(), method: "fresh" }) }
 
+/// Takes the answer to [[Page.locate]] or [[Page.locate_now]]: where the device is, or says why not.
+pub fn Page.located(mut p: Page, a: Answer) -> Option<Spot> {
+    let .Some(fix) = (try std.json.decode<Spot>(a.body)).ok() else {
+        p.say(if a.status == 403 { "Location permission was denied." } else { "Couldn't get your location. Try again." })
+        return .None
+    }
+    .Some(fix)
+}
+
 /// Has the page send `method` to `path` once, as it goes away. Sharing a place only while the page is open is the use. "" takes it back.
 pub fn Page.on_leaving(mut p: Page, method: str, path: str) { p.ask(Request { op: "farewell", method: method.clone(), path: path.clone() }) }
 

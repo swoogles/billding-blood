@@ -1,0 +1,14 @@
+namespace kit
+
+test "a place answer is a fix, or says the device denied or couldn't give it" {
+    let p = Page { width: 400.0, height: 600.0 }
+    let fix = p.located(Answer { key: "here", status: 200, body: "{\"latitude\":0.5,\"longitude\":-0.25,\"accuracy\":12}" })
+    assert fix is .Some(spot) && spot.latitude == 0.5 && spot.longitude == -0.25 && spot.accuracy == 12.0
+    assert p.outbox.is_empty()
+    assert p.located(Answer { key: "here", status: 403, body: "" }) is .None
+    assert p.outbox.len() == 1 && p.outbox[0].contains("Location permission was denied.")
+    assert p.located(Answer { key: "here", status: 0, body: "" }) is .None
+    assert p.outbox.len() == 2 && p.outbox[1].contains("Couldn't get your location. Try again.")
+    assert p.located(Answer { key: "here", status: 200, body: "not json" }) is .None
+    assert p.outbox.len() == 3 && p.outbox[2].contains("Couldn't get your location. Try again.")
+}

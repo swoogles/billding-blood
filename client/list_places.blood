@@ -66,10 +66,7 @@ pub fn Model.store_answer(mut m: Model, a: kit.Answer) {
     m.lists.place_key = ""
     let action = std.mem.replace(mut m.lists.place_action, .Idle)
     if action is .FindFix || action is .SaveFix(_) {
-        let .Some(fix) = (try std.json.decode<kit.Spot>(a.body)).ok() else {
-            m.page.say(if a.status == 403 { "Location permission was denied." } else { "Couldn't get your location. Try again." })
-            return
-        }
+        let .Some(fix) = m.page.located(a) else { return }
         if action is .SaveFix(name) {
             let place = list.StorePlace { store: name.clone(), lat: fix.latitude, lng: fix.longitude, accuracy: fix.accuracy }
             m.store_request(.Save, "PUT", "/api/stores/place", std.json.encode(place))
