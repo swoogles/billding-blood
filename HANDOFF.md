@@ -79,9 +79,12 @@ the matching `leaving_Scala.md` items.
    Blood's flag.
 6. **Bucket CORS:** Scala's `DanceApp.BrowserOrigins` already lists every Blood origin. Hand it over only when Scala shuts
    down (`tools/BUCKET_CORS.md`).
-7. **Domains:** `openspaces.billdingsoftware.com` and the other Scala names still point at Scala. Before the conference, either
-   serve those names from Blood (a Blood host-mapping change plus DNS and certificates in Netlify, see DEPLOY.md) or publish
-   the `*.blood.` addresses. **Ask the owner which.**
+7. **Domains: decided.** Attendees use **`openspaces.billdingsoftware.com`**, so that name moves from Scala to Blood before the
+   conference.
+   - This needs a Blood host-mapping change: serving an app at `<app>.billdingsoftware.com` as well as `<app>.blood.`.
+   - It also needs a Fly certificate on `billding-blood`, a Netlify DNS change for that one name (the wildcard and apex stay on
+     Scala), and sign-in callbacks that work there.
+   - Test it on the rehearsal app first. Other Scala names follow the same path later.
 8. **M7:** move migration ownership to Blood, stop Scala, archive it, then delete the rehearsal app and branch.
 
 ## Automation (OpenCode)
