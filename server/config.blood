@@ -27,6 +27,9 @@ pub struct Config {
     pub hali_calendars: Vec<str> = [],
     /// Makes the dancers' videos (dance_making). Without it they wait.
     pub ffmpeg: str = "",
+    /// Cleans up DistributedDiscussion's recordings too (discuss_making), only once `jobs/V2` is applied and the Scala
+    /// app's cleanup is stopped: DISCUSS_MAKING=on.
+    pub discuss_making: bool = false,
 }
 
 pub struct OAuthClient {
@@ -120,6 +123,7 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         admins: parse_admins(setting("AUTH_ADMIN_EMAILS") ?? "")?,
         hali_calendars: feed_addresses(setting("HALI_CALENDARS") ?? "", is_local(base_domain)),
         ffmpeg: setting("FFMPEG") ?? "",
+        discuss_making: (setting("DISCUSS_MAKING") ?? "") == "on",
     }
 }
 

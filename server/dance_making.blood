@@ -22,7 +22,7 @@ pub fn keep_making(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, 
           OR state = 'ready' AND song_offset IS NULL AND matcher < $$1 AND piece IN (SELECT piece FROM dance.piece_songs))
         """, [t("${media.VERSION}")])
     if started is .Ok(found) && found.rows_affected > 0 { log("info", "dance-video-restart", "${found.rows_affected} to make again", "") }
-    clean_restart()
+    if config.discuss_making { clean_restart() }
     let tick = std.time.seconds(1)
     while !told_to_stop(stop) {
         let next = try Db.query("dance-video-next", """
@@ -39,7 +39,7 @@ pub fn keep_making(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, 
                 make_video(config.ffmpeg, bucket, v)
                 std.tasks.Task.cancel(move awake)
             }
-        } else if !clean_turns(config.ffmpeg, bucket, stop) {
+        } else if !config.discuss_making || !clean_turns(config.ffmpeg, bucket, stop) {
             for _ in 0..LOOK_EVERY_S {
                 if told_to_stop(stop) || (try std.tasks.sleep(tick)).is_err() { return }
             }

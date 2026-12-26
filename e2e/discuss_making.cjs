@@ -59,7 +59,7 @@ run(async () => {
   fs.writeFileSync(path.join(bin, 'ffmpeg'), `#!/bin/sh\nsleep 1\nexec ${real('ffmpeg')} "$@"\n`, { mode: 0o755 })
   fs.symlinkSync(real('ffprobe'), path.join(bin, 'ffprobe'))
   await down()
-  await up({ FFMPEG: path.join(bin, 'ffmpeg') })
+  await up({ FFMPEG: path.join(bin, 'ffmpeg'), DISCUSS_MAKING: 'on' })
 
   // While one is taken, the Scala app's own question (which are waiting?) doesn't find it.
   let seen = false

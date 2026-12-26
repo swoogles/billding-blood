@@ -297,7 +297,7 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 `Page.drop_tape` throws it away. It's WebM, or MP4 on an iPhone that can't make that. A `Track` that's `whole` is fetched in one go from a link
 to the bucket. `Page.count_down` says how many seconds are left of something.
 
-DistributedDiscussion's turns go in the Scala app's `distributed_discussion.segments` as `waiting`. When `FFMPEG` is set and a bucket is configured,
+DistributedDiscussion's turns go in the Scala app's `distributed_discussion.segments` as `waiting`. **The Scala app's server still cleans them up in production.** With `DISCUSS_MAKING=on`, `FFMPEG` set and a bucket configured,
 `server/discuss_making.blood` (in the Dance worker's loop, so ffmpeg runs once at a time) cleans them up as the Scala app's `EpisodeService` does, looking every
 10 seconds: the same filters and MP3 settings, `discuss/<talk>/processed/<turn>.mp3`, and the joined `discuss/<talk>/episode_draft.mp3`, ending `ready`, or `raw`
 when a turn can't be read or is silent. A turn it has taken is `making` (allowed by `jobs/V2`), which the Scala app's queries ignore, so either server may run; one
