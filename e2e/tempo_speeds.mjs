@@ -42,7 +42,9 @@ check('the first song counted from its first beat', Math.abs(medley.firstBeat - 
 
 const steady = beatsIn(song([[150, 128, 0.3]]), RATE, [0, 20, 45, 70, 100, 125])
 check('one speed is one song, key spots and all', steady?.speeds.length === 0 && Math.abs(steady.bpm - 128) < 0.5, steady)
-check('a medley with no key spots yet counts as one song', beatsIn(parts, RATE).speeds.length === 0)
+const fresh = beatsIn(parts, RATE)
+check('a new upload without key spots finds both changes', fresh.speeds.length === 2 &&
+  Math.abs(fresh.speeds[0].at - 50) <= 4 && Math.abs(fresh.speeds[1].at - 110) <= 4, fresh)
 
 console.log(bad ? `${bad} FAILED` : 'all good')
 process.exit(bad ? 1 : 0)

@@ -3,6 +3,14 @@ import { stage, closeStage, picks, stageNote, filmStage, filmLineup, stagePlay }
 import { drafts } from '/drafts.js'
 import { kept } from '/outbox.js'
 
+// Shared links from the Scala page keep their fragment across the redirect.
+const legacy = location.hash.slice(1).toLowerCase()
+const query = new URLSearchParams(location.search)
+if (['music', 'videos', 'schedule'].includes(legacy) && !query.has('show')) {
+  query.set('show', legacy)
+  history.replaceState(null, '', `?${query}`)
+}
+
 const storage = kept('dance')
 const account = () => storage.get('who')
 const active = () => document.querySelector('#formations[open]')

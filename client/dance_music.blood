@@ -171,7 +171,13 @@ fn music_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let counts = m.counts_said()
     if !counts.is_empty() {
         // In a medley the buttons move the 1 of the song playing, so they say which.
-        let whose = if one.sheet.speeds.is_empty() { "For everyone" } else if on is .Some(n) { "For everyone, in ${one.sheet.cues[n].name}" } else { "For everyone, in this song" }
+        let whose = "For everyone"
+        if !one.sheet.speeds.is_empty() {
+            // A tapped cue is highlighted during its lead-in, while the previous song still plays.
+            let from = one.sheet.grids()[one.sheet.grid_index(s.at)].from
+            whose = "For everyone, in this song"
+            for c in one.sheet.cues { if c.at == from { whose = "For everyone, in ${c.name}" } }
+        }
         rows.push(m.page.card_row("Check the counts", counts, whose, [
             mark_button("count-earlier", "1 a beat earlier", .Counts(-1), .Plain), mark_button("count-later", "1 a beat later", .Counts(1), .Plain)]))
     }

@@ -42,7 +42,7 @@ run(async person => {
   await until('a beat of the second song later', async () => (await at(p, 11.0))[0] === '2')
 
   // A leader hears the second song's 1 two beats later than measured: moving it leaves the first song's alone.
-  const lead = await person('dance', 'admin@example.com', `/?show=videos&video=${id}`)
+  const lead = await person('dance', 'admin@example.com', `/?video=${id}#videos`)
   await until("the leader's video", () => film(lead, 'v.currentTime > .2'), LONG)
   await until('the 3 they hear as a 1', async () => (await at(lead, 12))[0] === '3')
   await lead.locator('#film').getByRole('button', { name: 'Counts off?' }).click()

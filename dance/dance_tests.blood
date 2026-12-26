@@ -164,6 +164,13 @@ test "moving the key spot moves where the counter switches, never the beats" {
     assert s.grids()[1].from == 40.0
 }
 
+test "a nearby key spot cannot put two song changes out of order" {
+    let s = medley()
+    s.speeds.push(Speed { at: 50.0, bpm: 90.0, firstBeat: 50.0 })
+    s.cues[1].at = 52.0
+    assert s.grids()[1].from == 40.0 && s.grids()[2].from == 52.0
+}
+
 test "a song's 1st eight begins at the 1 nearest where the counter switches to it" {
     let s = medley()
     // The change was measured at 40 with a 1 at 40.3; the leaders' key spot is two eights and a bit later.

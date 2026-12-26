@@ -54,12 +54,13 @@ pub fn Grid.beat(g: Grid) -> f64 { 60.0 / std.num.max(1.0, g.bpm) }
 /// Each stretch of steady beats, in order: the song's own, then one for each change of speed.
 pub fn CueSheet.grids(s: CueSheet) -> Vec<Grid> {
     let out: Vec<Grid> = [Grid { from: 0.0, since: 0.0, bpm: s.bpm, first: s.firstBeat, one: s.firstBeat }]
-    for sp in s.speeds {
+    for i in 0..s.speeds.len() {
+        let sp = s.speeds[i]
         let from = sp.at
         let gap = SWITCH_NEAR
         for c in s.cues { if (c.at - sp.at).abs() <= gap { gap = (c.at - sp.at).abs(); from = c.at } }
-        // A key spot that an earlier change already switches at can't be this one's too.
-        if from <= out[out.len() - 1].from { from = sp.at }
+        // Leave room for the next measured change even if two songs share a nearby key spot.
+        if from <= out[out.len() - 1].from || (i + 1 < s.speeds.len() && from >= s.speeds[i + 1].at) { from = sp.at }
         let bar = 8.0 * 60.0 / std.num.max(1.0, sp.bpm)
         out.push(Grid { from, since: sp.at, bpm: sp.bpm, first: sp.firstBeat, one: sp.firstBeat + ((from - sp.firstBeat) / bar).round() * bar })
     }
@@ -99,7 +100,7 @@ pub struct Music {
 pub fn first_sheet(piece: str) -> CueSheet { if piece == "uprising" { CueSheet { bpm: 128.0, firstBeat: 0.334 } } else { CueSheet {} } }
 
 /// Whether anyone measured its beat. A sheet nobody measured has the made-up one it starts with.
-pub fn CueSheet.measured(s: CueSheet) -> bool { s.bpm != CueSheet {}.bpm || s.firstBeat != CueSheet {}.firstBeat }
+pub fn CueSheet.measured(s: CueSheet) -> bool { !s.speeds.is_empty() || s.bpm != CueSheet {}.bpm || s.firstBeat != CueSheet {}.firstBeat }
 
 /// Moves where one stretch's counts begin to `first`, so the 1 lands where the leaders hear it: the stretch whose first
 /// eight, from where it was measured to begin, holds `first`. Only by whole beats from its measured 1, so the beat

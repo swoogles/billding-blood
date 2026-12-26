@@ -49,7 +49,7 @@ run(async person => {
   sql(`INSERT INTO dance.cue_sheets (piece, body, updated_by) VALUES ('uprising', '{"cues":[{"id":"a","name":"Walk on","at":2},{"id":"b","name":"The big lift","at":20.5},{"id":"c","name":"Freeze","at":40}],"bpm":120,"firstBeat":0,"leadIn":8}', 'test')
     ON CONFLICT (piece) DO UPDATE SET body = excluded.body`)
 
-  const out = await person('dance', '', '/?show=music&piece=uprising')
+  const out = await person('dance', '', '/?piece=uprising#music')
   await until('a link to it asks someone to sign in', has(out, 'Sign in to play'))
   check('and the song is only for people who have', (await out.api('GET', `/api/dance/music/uprising/song?version=${n}a&from=0`)).status() === 401)
 
@@ -178,6 +178,16 @@ run(async person => {
   await until('and back', async () => sheet('uprising').firstBeat === .25 && await has(lee, 'Count 8 of the 2nd 8')())
   check('the cues stay', sheet('uprising').cues.length === 4)
   await tap(lee, 'Done')
+
+  sql(`UPDATE dance.cue_sheets SET body = body || '{"cues":[{"id":"a","at":0,"name":"Intro"},{"id":"b","at":12,"name":"Finale"}],"speeds":[{"at":12,"bpm":100,"firstBeat":12.3}]}'::jsonb WHERE piece='uprising'`)
+  await lee.reload()
+  await until('the leader sees which song', has(lee, 'For everyone, in Intro'))
+  await tap(lee, 'Edit cues')
+  for (let i = 0; i < 3; i++) await tap(lee, 'Ahead 8')
+  await until('the new song counts in', has(lee, 'For everyone, in Finale', 'Count 8, into the 1st 8'))
+  check('no medley tempo numbers', !(await tree(lee)).includes('beats a minute'))
+  await tap(lee, '1 a beat later')
+  await until('only the second song moves', () => sheet('uprising').speeds[0].firstBeat === 12.9 && sheet('uprising').firstBeat === .25)
 
   await lee.goto(`${lee.site}/?show=music&piece=roller-disco`)
   const send = async (name, buffer) => {

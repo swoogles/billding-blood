@@ -104,7 +104,7 @@ const counted = bpm => bpm >= COUNTED[0] && bpm <= COUNTED[1]
 // in hundredths), the stretches of at least 15 seconds are measured, and neighbours with the same tempo, or one related
 // to it, are one stretch. A change of speed is where its leaders hear the next song begin: songs in a medley blend and
 // a band's tempo drifts, so no beat says exactly where, and measured without them a breakdown can pass for a new song.
-// A song with no key spots yet counts as one.
+// On a first upload, look for sustained changes in overlapping windows instead.
 //
 // Each stretch's tempo is measured across all of it, two ways that are wrong differently (`barLagIn` can hear two
 // thirds of the tempo, `lagIn` four thirds), then settled by what most of its 12 seconds, two seconds apart, hear of
@@ -155,6 +155,24 @@ function speedsIn(flux, lagIn, barLagIn, refine, hints = []) {
   }
   const marks = [0]
   for (const h of [...hints].sort((a, b) => a - b)) if (h - marks.at(-1) >= SHORTEST && n - h >= SHORTEST) marks.push(h)
+  if (marks.length === 1) {
+    // Require several windows to disagree with the preceding song, ignoring common multiples.
+    const windows = []
+    for (let w = 0; w + W <= n; w += HOP) {
+      windows.push(60 * FPS / refine(barLagIn(w, w + W), w, w + W - 1))
+    }
+    let tempo = windows.slice(0, 5).sort((a, b) => a - b)[2], run = 0
+    for (const [i, heard] of windows.entries()) {
+      const same = apart(heard, tempo) < 0.04 || RELATED.some(r => apart(heard, tempo * r) < 0.02)
+      run = same ? 0 : run + 1
+      const cut = (i - run + 1) * HOP + W / 2
+      if (run >= 4 && cut - marks.at(-1) >= SHORTEST && n - cut >= SHORTEST) {
+        marks.push(cut)
+        tempo = heard
+        run = 0
+      }
+    }
+  }
   return marks.length > 1 ? byMarks(marks) : []
 
   // Between key spots: each stretch's beat, then neighbours that agree, or are related, made one and measured again.
