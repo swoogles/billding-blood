@@ -90,11 +90,10 @@ custom renderer, persistence policy or permission boundary. Check for an existin
   “Not done” sections against [M7](leaving_Scala.md#m7-production-cutover), [DEPLOY.md](DEPLOY.md)
   and current tests. Remove requirements to update or run Scala. Preserve recovery instructions,
   compatibility fixtures and historical key names. Verify each documented command exists.
-- [ ] **R7 · HTML comparison.** [Manifest at f4854fd](https://github.com/jamesward/blood-html/blob/f4854fdc2ccea465f59b192da355bd1fca52f0cf/package.blood):
-  `whatwg` 0.1.0 (MIT), toolchain 0.0.23. This repo builds with 0.0.19. The earlier
-  [tree parser](https://github.com/jamesward/blood-html/blob/dea6aa1ca8/package.blood) already pins 0.0.20.
-  Compare in isolation. Upstream inserts blank lines around paragraphs; `txt/html_tests.blood`
-  expects single line breaks and a byte limit at a character boundary. Keep the app toolchain unchanged.
+- [x] **R7 · HTML comparison.** Keep `txt/html.blood`. [Revision f4854fd](https://github.com/jamesward/blood-html/blob/f4854fdc2ccea465f59b192da355bd1fca52f0cf/package.blood)
+  (2026-12-25, MIT, no declared dependencies) pins 0.0.23 but compiled as a dependency on 0.0.19.
+  JSON-LD extraction worked. Paragraph breaks, spaces, table separators and semicolon-free `&amp`
+  changed. Revisit when a new consumer needs selectors or a full HTML tree.
 - [x] **R8 · Search comparison.** Keep `txt.folded` for now. [Version 0.3.0 at 60fc7ae](https://github.com/tedin7/blood-nfd/blob/60fc7aee242577ae9a411294793c2f2e32a95b7f/package.blood)
   (2026-12-23, MIT plus Unicode notices) added no transitive dependencies or capabilities.
   It matched our accent examples, but default folding also equated `が` and `か`, distinct Japanese
@@ -105,7 +104,7 @@ custom renderer, persistence policy or permission boundary. Check for an existin
 
 Reviewed [Awesome Blood at 8eb2225](https://github.com/rbobillot/awesome-blood/blob/8eb22254b55c7666fefb0da6ecae51777f4575a1/README.md)
 and the project documentation linked below on 2026-12-26. Its passing status covers upstream builds/tests.
-Local compatibility, resource use and security still need review. No new package was installed.
+Only R7 and R8 were tested locally in isolated worktrees. Neither was added to the application.
 
 **Already reused:** [blood-mcp](https://github.com/jamesward/blood-mcp) is pinned at `4b13fe6`
 in [server/package.blood](server/package.blood); [blood-jwt](https://github.com/jamesward/blood-jwt)
@@ -115,7 +114,7 @@ and `pdf`. Local code often adds a specific behavior: `pdftext` uses font maps a
 
 | Candidate | Decision and evidence to collect |
 |---|---|
-| [blood-html](https://github.com/jamesward/blood-html) | **R7 · Try first.** Compare `whatwg.text`, selectors and raw script handling with `txt/html.blood` and `feasts/pages.blood`. Run `txt/html_tests.blood` and Feasts fixtures for entities, malformed tags, hidden text, JSON-LD and text limits. Measure peak memory on a large page; a full tree may cost more. Keep recipe selection local. |
+| [blood-html](https://github.com/jamesward/blood-html) | **R7 · Keep local.** Trial at `b633899`: use `whatwg.text` then truncate at a UTF-8 boundary, `parse` + `select` + `inner_html` for scripts, `line` for fields and `decode` for entities. Compare with `blood test txt/html_tests.blood feasts`. |
 | [blood-nfd](https://github.com/tedin7/blood-nfd) | **R8 · Keep local.** In a disposable checkout of `33ffc90`, route only `View.search` in Feasts and both sides of OpenSpaces MCP topic matching through `nfd.fold` via `txt`. Leave Lists keys and Dance display alone. Rebuild the client with `build.sh` flags and compare `gzip -9nc` output. |
 | [blood-fetch](https://github.com/jamesward/blood-fetch) | **Hold.** Overlaps `server/feasts_link.blood` redirect and size control. Adds its own TLS 1.2 path with unaudited crypto. Require a separate security review. School's host restriction and no-redirect rule must survive any transport change. |
 | [Type O](https://github.com/oorestisime/type-o) | **Revisit with a second provider.** Typed answers and PDF/image support overlap `server/classifier.blood`. First demonstrate equivalent timeouts, schema handling and fake-provider tests for Lists, Feasts and School. |
@@ -155,3 +154,4 @@ Record failures and skipped checks explicitly. Deployment is separate.
 | 2026-12-26 · Release | Fly v188 deployed `db1f26b` (R1–R4). App and jobs started, nine health checks passed, Lists and OpenSpaces served the built `surface.wasm` byte for byte. | Later changes need a separate release. |
 | 2026-12-26 · R5 | `7c77eea`: 644 Blood tests, 9 Node tests, `blood check`, `./build.sh` and all 47 browser suites on isolated PostgreSQL passed. Same lint diagnostics as `f98cf74`. | R6: remove obsolete operating instructions. |
 | 2026-12-26 · R8 | Isolated Blood 0.0.19 trial: 646 tests passed including Lists fixtures and two temporary tests for composed/decomposed café in recipe and topic search and the kana difference. Client grew from 4,283,050 to 4,330,860 bytes; gzip from 1,633,953 to 1,661,436 (+27,483). | Discarded the trial. No dependency or data change. |
+| 2026-12-26 · R7 | 26/28 tests passed with `whatwg`, 28/28 locally. One macOS release-build sample on 10,000 repeated recipe paragraphs (770 KB) peaked at 14.0 MB RSS for `whatwg.text` vs 8.0 MB for `txt.html_text`. Upstream materialized 609,998 bytes before truncation; local output was capped at 60,000. | Keep local. This sample compares extraction only, not end-to-end import. |
