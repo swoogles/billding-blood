@@ -124,10 +124,107 @@ test "the counts move by whole beats, and nothing else" {
 
 test "the 1 moves a beat at a time, round to the earliest in the song" {
     let s = CueSheet { bpm: 120.0, firstBeat: 0.25 }
-    assert s.shift_counts(2) && s.firstBeat == 1.25
-    assert s.shift_counts(-3) && s.firstBeat == 3.75
+    assert s.shift_counts(30.0, 2) && s.firstBeat == 1.25
+    assert s.shift_counts(30.0, -3) && s.firstBeat == 3.75
     assert s.count_at(0.2) is .None
     assert s.count_at(3.75) == .Some((1, 1)) && s.count_at(4.3) == .Some((2, 1)) && s.count_at(7.75) == .Some((1, 2))
+}
+
+/// A medley like Roller Disco's: 120 a minute with a 1 at 0.5, then 100 a minute from 40 seconds, with a 1 at 40.3, and
+/// a key spot there.
+priv fn medley() -> CueSheet {
+    CueSheet { bpm: 120.0, firstBeat: 0.5, cues: [at("intro", 0.0), at("next", 40.0)], speeds: [Speed { at: 40.0, bpm: 100.0, firstBeat: 40.3 }] }
+}
+
+test "a medley counts each song at its own speed, starting again at 1" {
+    let s = medley()
+    // 39.9 s is 78.8 beats after 0.5: the 79th beat, count 7 of the 10th eight.
+    assert s.count_at(39.9) == .Some((7, 10))
+    assert s.count_at(40.3) == .Some((1, 1)) && s.count_at(40.95) == .Some((2, 1)) && s.count_at(45.1) == .Some((1, 2))
+    // Between the switch and the next song's first 1, it counts in.
+    assert s.count_at(40.1) == .Some((8, 0))
+    assert s.beat_at(10.0) == 0.5 && s.beat_at(50.0) == 0.6
+}
+
+test "a song with one speed counts as it always did" {
+    let s = CueSheet { bpm: 120.0, firstBeat: 0.5, cues: [at("a", 40.0)] }
+    assert s.grids().len() == 1 && s.count_at(40.5) == .Some((1, 11))
+}
+
+test "moving the key spot moves where the counter switches, never the beats" {
+    let s = medley()
+    s.cues[1].at = 42.0
+    // Still the first song's counts until the key spot, then the second song's, where they were.
+    assert s.grid_index(41.0) == 0 && s.grid_index(42.0) == 1
+    assert s.count_at(42.0) == .Some((3, 1)) && s.count_at(42.2) == .Some((4, 1))
+    s.cues[1].at = 38.5
+    assert s.count_at(39.0) == .Some((6, 0)) && s.count_at(40.3) == .Some((1, 1))
+    // A key spot too far from the change isn't where it switches: the change itself is.
+    s.cues[1].at = 56.0
+    assert s.grids()[1].from == 40.0
+}
+
+test "a song's 1st eight begins at the 1 nearest where the counter switches to it" {
+    let s = medley()
+    // The change was measured at 40 with a 1 at 40.3; the leaders' key spot is two eights and a bit later.
+    s.cues[1].at = 49.0
+    assert s.grids()[1].one == 49.9 || (s.grids()[1].one - 49.9).abs() < 0.001
+    assert s.count_at(49.95) == .Some((1, 1)) && s.count_at(49.5) == .Some((8, 0))
+}
+
+test "a key spot lands on the beat, and moves by the beats, of the song it's in" {
+    let s = medley()
+    s.mark("late", 41.0)
+    assert (s.cues[2].at - 40.9).abs() < 0.001
+    s.nudge(2, 1.0)
+    assert (s.cues[2].at - 41.5).abs() < 0.001
+    // The lead-in is in the beats before the key spot: eight of the first song's.
+    assert s.start_for(s.cues[1]) == 36.0
+}
+
+test "the 1 moves in the song playing, and only there" {
+    let s = medley()
+    assert s.shift_counts(50.0, 1) && (s.speeds[0].firstBeat - 40.9).abs() < 0.001 && s.firstBeat == 0.5
+    // Earlier than where the change was measured, a 1 goes round to the next eight's.
+    assert s.shift_counts(50.0, -2) && (s.speeds[0].firstBeat - 39.7).abs() < 0.001
+    assert s.shift_counts(50.0, -1) && (s.speeds[0].firstBeat - 43.9).abs() < 0.001
+    assert s.shift_counts(10.0, 1) && s.firstBeat == 1.0 && (s.speeds[0].firstBeat - 43.9).abs() < 0.001
+    // From a video, by where the 1 is: whole beats only.
+    assert s.count_from(40.3) && s.speeds[0].firstBeat == 40.3
+    assert !s.count_from(40.5)
+}
+
+test "a leader's sheet keeps the song's speeds, and moves its counts only by whole beats" {
+    let kept = medley()
+    let sent = medley()
+    assert sent.shift_counts(50.0, 1)
+    assert kept.take_counts(sent) && (kept.speeds[0].firstBeat - 40.9).abs() < 0.001
+    let faster = medley()
+    faster.speeds[0].bpm = 101.0
+    let a = medley()
+    assert !a.take_counts(faster)
+    let none = medley()
+    none.speeds = []
+    let b = medley()
+    assert !b.take_counts(none)
+    let half = medley()
+    half.speeds[0].firstBeat = 40.6
+    let c = medley()
+    assert !c.take_counts(half)
+}
+
+test "the speeds a page measured are taken only when they make sense" {
+    let s = CueSheet {}
+    let up = Upload { name: "a", kind: "", size: 1, bpm: .Some(120.0), firstBeat: .Some(0.5), speeds: [Speed { at: 40.0, bpm: 100.0, firstBeat: 40.3 }] }
+    assert s.take_tempo(up) && s.speeds.len() == 1
+    let soon = up.clone()
+    soon.speeds = [Speed { at: 5.0, bpm: 100.0, firstBeat: 5.0 }]
+    let off = up.clone()
+    off.speeds = [Speed { at: 40.0, bpm: 100.0, firstBeat: 60.0 }]
+    let fresh = CueSheet {}
+    assert !fresh.take_tempo(soon) && !fresh.take_tempo(off)
+    // A new version with one speed clears them.
+    assert s.take_tempo(Upload { name: "a", kind: "", size: 1, bpm: .Some(99.0), firstBeat: .Some(0.1) }) && s.speeds.is_empty()
 }
 
 test "eights are said as people say them" {

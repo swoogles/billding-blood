@@ -459,7 +459,10 @@ priv fn Model.song_of(m: Model, v: dance.Video) -> Option<kit.Within> {
     for c in one.sheet.cues { marks.push(kit.Mark { at: c.at, name: c.name.clone() }) }
     let track = if one.song.is_some() { "music-${v.piece}" } else { "" }
     let movable = m.is_dancer() && m.dance.view.leads.contains(v.piece)
-    let beats: Option<kit.Beats> = if one.sheet.measured() { .Some(kit.Beats { perMinute: one.sheet.bpm, first: one.sheet.firstBeat, movable }) } else { .None }
+    let changes: Vec<kit.BeatChange> = []
+    let grids = one.sheet.grids()
+    for i in 1..grids.len() { changes.push(kit.BeatChange { from: grids[i].from, since: grids[i].since, perMinute: grids[i].bpm, first: grids[i].first }) }
+    let beats: Option<kit.Beats> = if one.sheet.measured() { .Some(kit.Beats { perMinute: one.sheet.bpm, first: one.sheet.firstBeat, movable, changes }) } else { .None }
     .Some(kit.Within { name: "Song", offset, track, marks, beats })
 }
 

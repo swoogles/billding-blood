@@ -70,8 +70,12 @@ pub fn Page.seek_to(mut p: Page, at: f64) {
 
 /// Sends a sound that a form had to `path`, a piece at a time, with its tempo: see sendFile in web/files.js for what the
 /// server is asked, and [[Answer]] `key` for how it went. `most` is how many bytes it may have.
-pub fn Page.send_sound(mut p: Page, key: str, path: str, sound: str, most: u64) {
-    p.ask(Request { op: "song", key: key.clone(), path: path.clone(), method: "$most", body: sound.clone() })
+/// `near` is where the song's key spots are, in seconds, which the page measures a medley's changes of speed from.
+pub fn Page.send_sound(mut p: Page, key: str, path: str, sound: str, most: u64, near: Vec<f64>) {
+    let at: Vec<str> = []
+    for t in near { at.push("$t") }
+    let whole = if at.is_empty() { path.clone() } else { "$path?near=${std.text.join(at, ",")}" }
+    p.ask(Request { op: "song", key: key.clone(), path: whole, method: "$most", body: sound.clone() })
 }
 
 pub fn Page.stop_sound(mut p: Page) {

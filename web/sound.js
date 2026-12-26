@@ -109,9 +109,10 @@ export function sounds({ said, pressed, trouble }) {
 }
 
 // Sends a song to where it's kept (sendFile), with its tempo measured here, where the file already is.
-export async function sendSound(file, path, most, soFar) {
+// `near` is where the song's key spots are, in seconds, which a medley's changes of speed are measured from.
+export async function sendSound(file, path, most, soFar, near = []) {
   if (file.size > most) return { status: 400, body: `That's over ${(most / 1e6).toFixed(1)} MB. Export it as an mp3 at 192 kbps and try again.` }
   let beats = null
-  try { beats = await beatsOf(file) } catch (err) { console.error(JSON.stringify({ stage: 'tempo', type: file.type, detail: String(err) })) }
+  try { beats = await beatsOf(file, near) } catch (err) { console.error(JSON.stringify({ stage: 'tempo', type: file.type, detail: String(err) })) }
   return sendFile(path, file, beats ?? {}, soFar)
 }

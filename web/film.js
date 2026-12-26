@@ -209,16 +209,20 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
     }
     // A leader moves where the 1 falls, by a beat at a time, seeing it on the picture, then keeps it for everyone. A tap on
     // the counts opens it too, in full screen as well.
-    let kept = beats?.first
+    let kept = counts?.firsts()
+    // The song's time, which the counts go by.
+    const songTime = () => film.within.offset + video.currentTime
     const said = make('span', { role: 'status' })
     const fixing = make('div', { className: 'recount', role: 'group', label: 'Move the counts', hidden: true },
       make('strong', { textContent: 'Move the 1' }), said,
       make('span', { className: 'by beats' }, button('−1', () => shift(-1), { label: 'The 1 a beat earlier' }), button('+1', () => shift(1), { label: 'The 1 a beat later' })),
       make('span', { className: 'by' }, button('Save for everyone', everyone, { className: 'primary' }), button('Cancel', () => recount(false))))
+    // In a medley, the 1 of the song playing.
     function shift(by) {
-      counts.move(by)
+      const t = songTime(), i = counts.index(t)
+      counts.move(by, t)
       // The nearest way round the eight: two later rather than six earlier.
-      let off = ((Math.round((counts.first() - kept) / (60 / beats.perMinute)) % 8) + 8) % 8
+      let off = ((Math.round((counts.firsts()[i] - kept[i]) / counts.beatAt(t)) % 8) + 8) % 8
       if (off > 4) off -= 8
       said.textContent = off ? `${Math.abs(off)} ${Math.abs(off) === 1 ? 'beat' : 'beats'} ${off > 0 ? 'later' : 'earlier'}` : 'As it was'
     }
@@ -235,7 +239,9 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
       fit()
     }
     function everyone() {
-      if (counts.first() !== kept) { kept = counts.first(); recounted?.(film.key, kept) }
+      const now = counts.firsts()
+      now.forEach((first, i) => { if (first !== kept[i]) recounted?.(film.key, first) })
+      kept = now
       recount(false)
     }
     if (counts && beats.movable) {

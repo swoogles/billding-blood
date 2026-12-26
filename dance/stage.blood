@@ -199,9 +199,10 @@ pub fn Blocking.plan(b: Blocking, sheet: CueSheet, mut chapters: Vec<Chapter>) -
     let forms: Vec<Formation> = []
     let times: Vec<f64> = []
     let walks: Vec<f64> = []
-    let beat = sheet.beat()
     for i in 0..cues.len() {
         let cue = cues[i]
+        // Counted in the beats of the song playing at the cue.
+        let beat = sheet.beat_at(cue.at)
         chapters.push(Chapter { id: cue.id.clone(), name: cue.name.clone(), at: cue.at, first: forms.len() })
         let .Some(s) = b.sections.get_view(cue.id) else { continue }
         let parts = s.subs.clone()

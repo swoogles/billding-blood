@@ -83,8 +83,8 @@ fn Model.mark_music(mut m: Model, what: MarkMsg) {
             m.save_sheet(s)
         },
         .Move { cue, beats } => if cue < s.cues.len() { s.nudge(cue, beats.to_f64()); m.save_sheet(s) },
-        .Counts(by) => if s.shift_counts(by) { m.save_sheet(s) } else { m.page.trouble = "The counts can't move there." },
-        .Go(beats) => m.page.seek_to(now + beats.to_f64() * s.beat()),
+        .Counts(by) => if s.shift_counts(m.page.sound.at, by) { m.save_sheet(s) } else { m.page.trouble = "The counts can't move there." },
+        .Go(beats) => m.page.seek_to(now + beats.to_f64() * s.beat_at(now)),
         .To(part) => m.page.seek_to(part.to_f64() * m.page.sound.length),
         .Edit(i) => if i < s.cues.len() {
             m.dance.editing = s.cues[i].id.clone()
@@ -105,14 +105,18 @@ priv fn Model.counts_said(m: Model) -> str {
     let .Some(one) = m.piece_playing() else { return "" }
     if !one.sheet.measured() { return "" }
     let .Some((count, eight)) = one.sheet.count_at(m.page.sound.at) else { return "Before the first count" }
-    "Count $count of the ${dance.ordinal(eight)} 8"
+    if eight == 0 { "Count $count, into the 1st 8" } else { "Count $count of the ${dance.ordinal(eight)} 8" }
 }
 
 /// Whether the form was one of these.
 fn Model.music_filled(mut m: Model, f: kit.Filled) -> bool {
     let text = f.values.get(0) ?? ""
     if f.id == "song" {
-        if !text.is_empty() { m.page.send_sound("song", "/api/dance/music/${m.dance.place.piece}/song", text, dance.MAX_SONG) }
+        if !text.is_empty() {
+            let near: Vec<f64> = []
+            if m.dance.view.music_of(m.dance.place.piece) is .Some(one) { for c in one.sheet.cues { near.push(c.at) } }
+            m.page.send_sound("song", "/api/dance/music/${m.dance.place.piece}/song", text, dance.MAX_SONG, near)
+        }
         return true
     }
     if f.id != "cue" && f.id != "lead-in" { return false }
@@ -166,7 +170,9 @@ fn music_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let on = m.cue_now()
     let counts = m.counts_said()
     if !counts.is_empty() {
-        rows.push(m.page.card_row("Check the counts", counts, "For everyone", [
+        // In a medley the buttons move the 1 of the song playing, so they say which.
+        let whose = if one.sheet.speeds.is_empty() { "For everyone" } else if on is .Some(n) { "For everyone, in ${one.sheet.cues[n].name}" } else { "For everyone, in this song" }
+        rows.push(m.page.card_row("Check the counts", counts, whose, [
             mark_button("count-earlier", "1 a beat earlier", .Counts(-1), .Plain), mark_button("count-later", "1 a beat later", .Counts(1), .Plain)]))
     }
     if m.dance.marking {
@@ -178,7 +184,9 @@ fn music_rows(m: Model) -> Vec<kit.Row<Msg>> {
                 mark_button("later", "+1 beat", .Move { cue: i, beats: 1 }, .Plain), mark_button("edit", "Edit", .Edit(i), .Quiet)]))
         }
         rows.push(.Pick { label: "Lead-in: ${lead_in_name(one.sheet.leadIn)}", after: "", detail: "How much everyone hears before a cue", chosen: false, msg: .Dance(.Mark(.LeadIn)), beside: .None })
-        rows.push(.Pick { label: "Send a new version of the song", after: "", detail: "The tempo is ${(one.sheet.bpm + 0.5).to_u64()} beats a minute, measured from this one", chosen: false, msg: .Dance(.Mark(.Send)), beside: .None })
+        // A medley has a tempo for each song, so it says none.
+        let measured = if one.sheet.speeds.is_empty() { "The tempo is ${(one.sheet.bpm + 0.5).to_u64()} beats a minute, measured from this one" } else { "The counts are measured from this one" }
+        rows.push(.Pick { label: "Send a new version of the song", after: "", detail: measured, chosen: false, msg: .Dance(.Mark(.Send)), beside: .None })
         rows.push(kit.pick("Share a link to this music", .Dance(.Mark(.Share))))
         return rows
     }

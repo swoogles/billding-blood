@@ -46,14 +46,15 @@ fn save_positions(piece: str, me: str, c: dance.PositionChange) needs { Db } fai
         let music = Db.query("stage-timing", "SELECT body::text FROM dance.cue_sheets WHERE piece = $$1 FOR SHARE", [t(piece)])?
         let .Some(body) = first_of(music) else { fail stage_conflict() }
         let sheet = std.json.decode<dance.CueSheet>(body) catch { std.json.Bad { .. } => fail DbFailed {} }
-        let start = c.cueTime + c.movement.at.to_f64() * sheet.beat()
+        let beat = sheet.beat_at(c.cueTime)
+        let start = c.cueTime + c.movement.at.to_f64() * beat
         let matches = false
         for marker in sheet.cues {
             if marker.id == cue && marker.at == c.cueTime { matches = true }
             if marker.at > c.cueTime && start >= marker.at - 0.01 { fail stage_conflict() }
             if marker.at > c.cueTime {
                 for shift in c.movement.timing {
-                    if c.cueTime + std.num.max(shift.at, shift.to).to_f64() * sheet.beat() >= marker.at - 0.01 { fail stage_conflict() }
+                    if c.cueTime + std.num.max(shift.at, shift.to).to_f64() * beat >= marker.at - 0.01 { fail stage_conflict() }
                 }
             }
         }

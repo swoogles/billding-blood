@@ -39,6 +39,18 @@ pub struct Beats {
     pub perMinute: f64,
     pub first: f64,
     pub movable: bool = false,
+    /// Where a medley changes speed, in order: each counted from 1 again.
+    pub changes: Vec<BeatChange> = [],
+}
+
+/// From `from` seconds, where the counter switches to it, `perMinute` beats with one at `first`. `since` is where the
+/// change was measured, which its 1 is kept within an eight of.
+@derive(std.Json)
+pub struct BeatChange {
+    pub from: f64,
+    pub since: f64,
+    pub perMinute: f64,
+    pub first: f64,
 }
 
 @derive(std.Json)

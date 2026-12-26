@@ -374,7 +374,9 @@ const ops = {
     const bar = document.getElementById('progress'), soFar = done => progress(bar, `Sending the song… ${done}%`, done, 100)
     fetching++
     soFar(0)
-    const answer = await sendSound(file, r.path, Number(r.method), soFar)
+    // Its key spots, if it has any, come after the path (kit's Page.send_sound).
+    const [path, near] = r.path.split('?near=')
+    const answer = await sendSound(file, path, Number(r.method), soFar, near ? near.split(',').map(Number).filter(Number.isFinite) : [])
     fetching--
     progress(bar, '', 0, 0)
     if (answer.status === 200) say('The song is in')

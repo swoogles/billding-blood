@@ -68,7 +68,7 @@ fn save_cues(piece: str, sent: dance.CueSheet, me: str) needs { Db, std.sys.Stdi
         let s = cues_to_change(piece, me)?
         s.cues = sent.cues.clone()
         s.leadIn = sent.leadIn
-        if sent.firstBeat != s.firstBeat && !s.count_from(sent.firstBeat) { fail asks("The counts can only move by whole beats.") }
+        if !s.take_counts(sent) { fail asks("The counts can only move by whole beats.") }
         if s.tidy() is .Some(why) { fail asks(why) }
         keep_cues(piece, s, me)?
     })?

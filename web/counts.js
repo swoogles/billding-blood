@@ -167,20 +167,35 @@ function placeBeside(kind) {
   } }
 }
 
-// `beats` is kit.Beats and `marks` the song's named parts. `update(t)` takes the song's time.
+// `beats` is kit.Beats and `marks` the song's named parts. `update(t)` takes the song's time. A medley's songs each go
+// at their own speed: from each of `beats.changes` on, its beats are counted instead, starting again at 1.
 export function counter(host, { beats, marks }) {
   const box = document.createElement('div')
   box.className = 'counts'
   host.append(box)
-  const beat = 60 / Math.min(250, Math.max(40, beats.perMinute)), bar = 8 * beat
-  let first = beats.first, parts = [], drawn = []
-  // Each part's first eight is the one nearest where it was marked.
-  const count = () => { parts = [...marks].sort((a, b) => a.at - b.at).map(m => ({ name: m.name, from: Math.max(1, Math.round((m.at - first) / bar) + 1), at: m.at })) }
+  const beatOf = perMinute => 60 / Math.min(250, Math.max(40, perMinute))
+  // `since` is where a change of speed was measured: its 1 stays within an eight of it, as the server keeps it.
+  const grids = [{ from: 0, since: 0, beat: beatOf(beats.perMinute), first: beats.first },
+    ...(beats.changes ?? []).map(c => ({ from: c.from, since: c.since, beat: beatOf(c.perMinute), first: c.first }))]
+  const index = t => { let i = 0; grids.forEach((g, j) => { if (g.from <= t + 1e-6) i = j }); return i }
+  // Where a song's 1st eight begins: the song's own first beat, or a later song's 1 nearest where it switches.
+  const one = g => g === grids[0] ? g.first : g.first + Math.round((g.from - g.first) / (8 * g.beat)) * 8 * g.beat
+  let parts = [], drawn = []
+  // Each part's first eight is the one nearest where it was marked, in its own song's beats.
+  const count = () => {
+    parts = [...marks].sort((a, b) => a.at - b.at).map(m => {
+      const g = grids[index(m.at)]
+      return { name: m.name, grid: g, from: Math.max(1, Math.round((m.at - one(g)) / (8 * g.beat)) + 1), at: m.at }
+    })
+  }
   count()
   function at(t) {
-    const pos = Math.max(0, (t - first) / beat), whole = Math.floor(pos), eight = Math.floor(whole / 8) + 1
-    const part = parts.filter(p => t >= p.at - beat / 2).pop()
-    return { pos, count: whole % 8, frac: pos - whole, eight, early: t < first, part: part?.name ?? '', partEight: part ? Math.max(1, eight - part.from + 1) : eight }
+    const i = index(t), g = grids[i], raw = (t - one(g)) / g.beat
+    // Before a later song's first 1 it counts in to it: 5, 6, 7, 8.
+    const early = i === 0 && raw < 0, pos = early ? 0 : raw >= 0 ? raw : raw - 8 * Math.floor(raw / 8)
+    const whole = Math.floor(pos), eight = raw < 0 ? 1 : Math.floor(whole / 8) + 1
+    const part = parts.filter(p => t >= p.at - g.beat / 2).pop()
+    return { pos, count: whole % 8, frac: pos - whole, eight, early, part: part?.name ?? '', partEight: part && part.grid === g ? Math.max(1, eight - part.from + 1) : eight }
   }
   return {
     // Draws it in `style` (none when empty), with the place in the song `place` asks for.
@@ -199,21 +214,29 @@ export function counter(host, { beats, marks }) {
       for (const d of drawn) d.update(now)
     },
     // The eight playing at song time `t`: where it begins and ends.
-    eightAt(t) { const n = Math.max(0, Math.floor((t - first) / bar)); return [first + n * bar, first + (n + 1) * bar] },
-    // Where the counts begin, in song time.
-    first: () => first,
-    // Moves where the counts begin by whole beats, to the earliest 1 in the song, and says where that is. Within the
-    // first ten seconds, as the server keeps it.
-    move(by) {
-      let next = first + by * beat
-      while (next - bar >= 0) next -= bar
-      while (next < 0) next += bar
-      if (next >= 10) return first
-      first = Math.round(next * 1e4) / 1e4
+    eightAt(t) {
+      const i = index(t), g = grids[i], bar = 8 * g.beat, n = Math.floor((t - one(g)) / bar)
+      const k = i === 0 ? Math.max(0, n) : n
+      return [one(g) + k * bar, one(g) + (k + 1) * bar]
+    },
+    // Where each song's counts begin, in song time, in order.
+    firsts: () => grids.map(g => g.first),
+    // Which song's counts are playing at song time `t`, and how long its beat is.
+    index,
+    beatAt: t => grids[index(t)].beat,
+    // Moves where the counts of the song playing at `t` begin by whole beats, to its earliest 1, and says where that
+    // is. The song's own stay within the first ten seconds, as the server keeps them.
+    move(by, t) {
+      const i = index(t), g = grids[i], bar = 8 * g.beat, start = i === 0 ? 0 : g.since - g.beat / 2
+      let next = g.first + by * g.beat
+      while (next - bar >= start - 1e-3) next -= bar
+      while (next < start - 1e-3) next += bar
+      if (i === 0 && next >= 10) return g.first
+      g.first = Math.round(next * 1e4) / 1e4
       count()
-      return first
+      return g.first
     },
     // Back to where they were kept.
-    reset(to) { first = to; count() },
+    reset(to) { grids.forEach((g, i) => { g.first = to[i] }); count() },
   }
 }

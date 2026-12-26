@@ -11,14 +11,73 @@ pub struct Cue {
 }
 
 /// The song's beats, measured when it was uploaded, are `bpm` a minute with one at `firstBeat` seconds. `leadIn` is
-/// how many of them everyone hears before a cue.
+/// how many of them everyone hears before a cue. A medley's songs each go at their own speed: from each of `speeds` on,
+/// its beats are counted instead, starting again at 1.
 @derive(std.Json)
 pub struct CueSheet {
     pub cues: Vec<Cue> = [],
     pub bpm: f64 = 120.0,
     pub firstBeat: f64 = 0.0,
     pub leadIn: u64 = 8,
+    pub speeds: Vec<Speed> = [],
 }
+
+/// Where the music changes speed, `at` seconds in, as measured: from there it's `bpm` a minute, with a 1 at
+/// `firstBeat` seconds into the song. The counts are pinned to the music, so moving a key spot never moves them; the
+/// counter switches at the key spot nearest `at`, so moving that one moves where (`SWITCH_NEAR`).
+@derive(std.Json, Copy)
+pub struct Speed {
+    pub at: f64,
+    pub bpm: f64,
+    pub firstBeat: f64,
+}
+
+/// How far from a change of speed a key spot can be and still be where the counter switches: as far as the page looks
+/// for one when it measures (web/tempo.js), and no further than the shortest song it finds. Songs in a medley often
+/// blend for a few seconds, where no beat can say exactly where one ends: the leaders' key spot does.
+pub const SWITCH_NEAR: f64 = 15.0
+
+/// One stretch of steady beats: from `from` seconds (where the counter switches to it), `bpm` a minute with a 1 at
+/// `first`. `since` is where it was measured to begin, which a 1 moved by a leader stays near. Its 1st eight begins at
+/// `one`, the 1 nearest where it switches, so the eights go by the key spot.
+@derive(Copy)
+pub struct Grid {
+    pub from: f64,
+    pub since: f64,
+    pub bpm: f64,
+    pub first: f64,
+    pub one: f64,
+}
+
+pub fn Grid.beat(g: Grid) -> f64 { 60.0 / std.num.max(1.0, g.bpm) }
+
+/// Each stretch of steady beats, in order: the song's own, then one for each change of speed.
+pub fn CueSheet.grids(s: CueSheet) -> Vec<Grid> {
+    let out: Vec<Grid> = [Grid { from: 0.0, since: 0.0, bpm: s.bpm, first: s.firstBeat, one: s.firstBeat }]
+    for sp in s.speeds {
+        let from = sp.at
+        let gap = SWITCH_NEAR
+        for c in s.cues { if (c.at - sp.at).abs() <= gap { gap = (c.at - sp.at).abs(); from = c.at } }
+        // A key spot that an earlier change already switches at can't be this one's too.
+        if from <= out[out.len() - 1].from { from = sp.at }
+        let bar = 8.0 * 60.0 / std.num.max(1.0, sp.bpm)
+        out.push(Grid { from, since: sp.at, bpm: sp.bpm, first: sp.firstBeat, one: sp.firstBeat + ((from - sp.firstBeat) / bar).round() * bar })
+    }
+    out
+}
+
+/// Which of `grids` counts at `t`.
+pub fn CueSheet.grid_index(s: CueSheet, t: f64) -> u64 {
+    let grids = s.grids()
+    let out: u64 = 0
+    for i in 1..grids.len() { if grids[i].from <= t + 0.000001 { out = i } }
+    out
+}
+
+pub fn CueSheet.grid_at(s: CueSheet, t: f64) -> Grid { s.grids()[s.grid_index(t)] }
+
+/// How long a beat is at `t`, in seconds.
+pub fn CueSheet.beat_at(s: CueSheet, t: f64) -> f64 { s.grid_at(t).beat() }
 
 /// The song a leader uploaded. Another upload is another `version`.
 @derive(std.Json)
@@ -42,30 +101,45 @@ pub fn first_sheet(piece: str) -> CueSheet { if piece == "uprising" { CueSheet {
 /// Whether anyone measured its beat. A sheet nobody measured has the made-up one it starts with.
 pub fn CueSheet.measured(s: CueSheet) -> bool { s.bpm != CueSheet {}.bpm || s.firstBeat != CueSheet {}.firstBeat }
 
-/// Moves where the counts begin to `first`, so the 1 lands where the leaders hear it. Only by whole beats from the
-/// measured one, so the beat itself stays the song's, and only within the first ten seconds, as at upload.
+/// Moves where one stretch's counts begin to `first`, so the 1 lands where the leaders hear it: the stretch whose first
+/// eight, from where it was measured to begin, holds `first`. Only by whole beats from its measured 1, so the beat
+/// itself stays the song's, and the song's own within the first ten seconds, as at upload.
 pub fn CueSheet.count_from(mut s: CueSheet, first: f64) -> bool {
-    let beats = (first - s.firstBeat) / s.beat()
-    if !(first >= 0.0 && first < 10.0) || (beats - beats.round()).abs() > 0.01 { return false }
-    s.firstBeat = first
-    true
+    let grids = s.grids()
+    for i in 0..grids.len() {
+        let g = grids[i]
+        let start = if i == 0 { 0.0 } else { g.since - g.beat() / 2.0 }
+        if first < start - 0.001 || first >= start + 8.0 * g.beat() - 0.001 || i == 0 && first >= 10.0 { continue }
+        let beats = (first - g.first) / g.beat()
+        if (beats - beats.round()).abs() > 0.01 { return false }
+        if i == 0 { s.firstBeat = first } else { s.speeds[i - 1].firstBeat = first }
+        return true
+    }
+    false
 }
 
-/// Moves the 1 `by` beats, later when above zero. The counts begin at the earliest 1 in the song, which may be an eight
-/// before or after where they did, so the 1 can move as far as anyone needs.
-pub fn CueSheet.shift_counts(mut s: CueSheet, by: i64) -> bool {
-    let bar = 8.0 * s.beat()
-    let first = s.firstBeat + by.to_f64() * s.beat()
-    while first - bar >= 0.0 { first -= bar }
-    while first < 0.0 { first += bar }
+/// Moves the 1 of the stretch playing at `t` by `by` beats, later when above zero. Its counts begin at its earliest 1,
+/// which may be an eight before or after where they did, so the 1 can move as far as anyone needs.
+pub fn CueSheet.shift_counts(mut s: CueSheet, t: f64, by: i64) -> bool {
+    let i = s.grid_index(t)
+    let g = s.grids()[i]
+    let start = if i == 0 { 0.0 } else { g.since - g.beat() / 2.0 }
+    let bar = 8.0 * g.beat()
+    let first = g.first + by.to_f64() * g.beat()
+    while first - bar >= start - 0.001 { first -= bar }
+    while first < start - 0.001 { first += bar }
     s.count_from(first)
 }
 
-/// The count from 1 to 8 at `t` seconds into the song, and which eight it's in, from 1. None before the first beat.
+/// The count from 1 to 8 at `t` seconds into the song, and which eight it's in, from 1 at each change of speed. Before
+/// a later stretch's first 1 it counts in to it, as the 0th eight. None before the song's first beat.
 pub fn CueSheet.count_at(s: CueSheet, t: f64) -> Option<(u64, u64)> {
-    if t < s.firstBeat { return .None }
-    let whole = ((t - s.firstBeat) / s.beat() + 0.000001).floor().to_u64()
-    .Some((whole % 8 + 1, whole / 8 + 1))
+    let i = s.grid_index(t)
+    let g = s.grids()[i]
+    if i == 0 && t < g.first { return .None }
+    let whole = ((t - g.one) / g.beat() + 0.000001).floor().to_i64()
+    let eight = if whole < 0 { 0 } else { whole.to_u64() / 8 + 1 }
+    .Some((((whole % 8 + 8) % 8).to_u64() + 1, eight))
 }
 
 /// "1st", "2nd", "23rd", "11th".
@@ -74,11 +148,11 @@ pub fn ordinal(n: u64) -> str {
     "$n$end"
 }
 
-/// How long a beat is, in seconds.
+/// How long a beat is at the song's start, in seconds. Elsewhere in a medley, `beat_at`.
 pub fn CueSheet.beat(s: CueSheet) -> f64 { 60.0 / std.num.max(1.0, s.bpm) }
 
-/// Where to begin playing for a cue.
-pub fn CueSheet.start_for(s: CueSheet, c: Cue) -> f64 { std.num.max(0.0, c.at - s.leadIn.to_f64() * s.beat()) }
+/// Where to begin playing for a cue: its lead-in, in the beats of the music before it.
+pub fn CueSheet.start_for(s: CueSheet, c: Cue) -> f64 { std.num.max(0.0, c.at - s.leadIn.to_f64() * s.beat_at(c.at - 0.05)) }
 
 /// By place, the cue to show as the one being danced at `t`: the one just tapped while its lead-in plays, else the
 /// last one reached.
@@ -127,11 +201,14 @@ pub const MAX_SONG: u64 = 9_800_000
 pub fn lead_ins() -> Vec<(u64, str)> { [(0, "None"), (4, "Half an eight"), (8, "One eight"), (16, "Two eights")] }
 
 /// The beat nearest `t`.
-pub fn CueSheet.snap(s: CueSheet, t: f64) -> f64 { std.num.max(0.0, s.firstBeat + ((t - s.firstBeat) / s.beat()).round() * s.beat()) }
+pub fn CueSheet.snap(s: CueSheet, t: f64) -> f64 {
+    let g = s.grid_at(t)
+    std.num.max(0.0, g.first + ((t - g.first) / g.beat()).round() * g.beat())
+}
 
-/// Moves a cue by this many beats.
+/// Moves a cue by this many beats, of the music where it is.
 pub fn CueSheet.nudge(mut s: CueSheet, i: u64, beats: f64) {
-    s.cues[i].at = std.num.max(0.0, s.cues[i].at + beats * s.beat())
+    s.cues[i].at = std.num.max(0.0, s.cues[i].at + beats * s.beat_at(s.cues[i].at))
     s.in_order()
 }
 
@@ -168,6 +245,7 @@ pub struct Upload {
     pub size: u64,
     pub bpm: Option<f64> = .None,
     pub firstBeat: Option<f64> = .None,
+    pub speeds: Vec<Speed> = [],
 }
 
 /// Why this isn't a song to keep, if it isn't.
@@ -180,12 +258,37 @@ pub fn Upload.problem(u: Upload) -> Option<str> {
     .Some("That doesn't look like a song. Send an mp3.")
 }
 
-/// Takes the tempo the page measured, if it makes sense.
+/// At most this many changes of speed in a song.
+pub const MAX_SPEEDS: u64 = 20
+
+/// Takes the tempo the page measured, and where it changes, if it all makes sense: each change at least ten seconds
+/// after the one before, with a 1 within its first eight.
 pub fn CueSheet.take_tempo(mut s: CueSheet, u: Upload) -> bool {
     let .Some(bpm) = u.bpm else { return false }
     let .Some(first) = u.firstBeat else { return false }
-    if !(bpm >= 40.0 && bpm <= 250.0 && first >= 0.0 && first < 10.0) { return false }
+    if !(bpm >= 40.0 && bpm <= 250.0 && first >= 0.0 && first < 10.0) || u.speeds.len() > MAX_SPEEDS { return false }
+    let since = 0.0
+    for sp in u.speeds {
+        let beat = 60.0 / std.num.max(1.0, sp.bpm)
+        if !(sp.bpm >= 40.0 && sp.bpm <= 250.0 && sp.at >= since + 10.0 && sp.at <= 3600.0) { return false }
+        if !(sp.firstBeat >= sp.at - beat / 2.0 - 0.001 && sp.firstBeat < sp.at - beat / 2.0 + 8.0 * beat) { return false }
+        since = sp.at
+    }
     s.bpm = bpm
     s.firstBeat = first
+    s.speeds = u.speeds.clone()
+    true
+}
+
+/// Takes where a leader moved the counts to begin in `sent`, if only by whole beats in each stretch: the tempos and
+/// where they change are the song's, measured from it, so those stay as they are here.
+pub fn CueSheet.take_counts(mut s: CueSheet, sent: CueSheet) -> bool {
+    if sent.speeds.len() != s.speeds.len() { return false }
+    if sent.firstBeat != s.firstBeat && !s.count_from(sent.firstBeat) { return false }
+    for i in 0..s.speeds.len() {
+        if sent.speeds[i].at != s.speeds[i].at || sent.speeds[i].bpm != s.speeds[i].bpm { return false }
+        if sent.speeds[i].firstBeat != s.speeds[i].firstBeat && !s.count_from(sent.speeds[i].firstBeat) { return false }
+        if s.speeds[i].firstBeat != sent.speeds[i].firstBeat { return false }
+    }
     true
 }

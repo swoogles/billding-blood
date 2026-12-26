@@ -91,7 +91,7 @@ pub fn CueSheet.room(timing: CueSheet, start: f64) -> i64 {
     for c in timing.cues {
         if c.at > start && (next.is_none() || c.at < (next ?? c.at)) { next = .Some(c.at) }
     }
-    if next is .Some(at) { room = std.num.clamp(((at - start) / timing.beat() - 0.01).floor().to_i64(), 1, 513) }
+    if next is .Some(at) { room = std.num.clamp(((at - start) / timing.beat_at(start) - 0.01).floor().to_i64(), 1, 513) }
     room
 }
 
