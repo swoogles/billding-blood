@@ -1,9 +1,8 @@
 # Sharing code across the Blood apps
 
-**Paused for approval.** R1–R8 are complete. [R9–R18](#third-pass) are planned; none has
-started. Once approved, begin with **R9**: compare `school_heard` and TRMNL's event handler
-against `kit/stage.blood` and `kit/sync.blood`. First write down which events cause a refresh.
-Baseline: `e2b64c7`, deployed as Fly v189. No previous chat is needed.
+**Approved and in progress.** R1–R10 and R16 are complete. **Next: R11**: the refusal cases
+are in `e2e/mcp_openspaces.cjs`. Trace a Lists operation through `server/list.blood` and
+`server/mcp_list.blood` and record the entry-point table. No previous chat is needed.
 
 ## Resume here
 
@@ -109,6 +108,14 @@ and School as the example. Count the shared files a new app must edit, the place
 registered, and the client code needed for loading, errors and refresh. Repeat after R12 with the
 same example. Record the before/after counts here and identify what an app author can omit.
 
+**Before R9 (School at `e2b64c7`).** A new app edits 5 shared files: `server/apps.blood` (3 places),
+`client/app.blood` (10: the `App` variant, state field, message variant, `"id" => .Variant` and 6
+`match` arms), `e2e/suites.cjs`, `workspace.blood` and this file. The string ID appears in 5 places:
+`apps()`, `answer_app`, the client mapping, `begin({ app })` and the suite list. Loading, errors and
+refresh took about 13 lines across 5 events, and the app had to order the old-look, 401 and cached-copy checks
+itself. **After R9:** the same 5 files and 5 ID places; the 13 lines remain, but the order is one
+`kit.CachedView` constant, `open_cached`, `view_reply` and `look_if_due`. R12 addresses registrations.
+
 **Confirmed** means the named call sites repeat a decision. **Audit** means the overlap still needs
 proof. For an audit, compare two callers and state the rule they share before introducing an API.
 Keep a local implementation when the behaviors differ. The tests below supplement the common
@@ -119,21 +126,27 @@ listed for the item. Omit names for the full run. See [database setup](README.md
 
 #### High priority
 
-- [ ] **R9 · Client loading and refresh — confirmed.** Compare `client/school.blood` and
-  `client/trmnl.blood`: both call `look_again`, handle `viewed` and check `is_due`. Trace initial
-  load, cached copy, sign-out, reconnect, pending writes and a late reply. Move only common
-  transitions into `kit/stage.blood` or `kit/sync.blood`. Keep menu ingestion, display preview
-  invalidation and decoding local. Done when both use the same tested transition and a stale response
-  cannot overwrite edits. Run `blood test kit` and suites `school trmnl feasts sayings help`.
-  Verify Help still persists no private state.
+- [x] **R9 · Client loading and refresh.** `kit.CachedView` in `kit/stage.blood` holds a cached
+  view's key, path and offline message. `open_cached` recalls it once while loading; `view_reply` drops
+  any late look, including a 401, before it can sign out or replace edits, then returns the body, a handled
+  outcome or the app's own write. School and TRMNL use both. They refresh after the cached read, on `Look
+  { back }` (page shown again, browser back online, or a requested `soon`) and, through `look_if_due`, after the last
+  pending write returns. Dance, Feasts, Hali, Help and OpenSpaces use `look_if_due` too. Menu reading,
+  preview invalidation and decoding stay local. Help still keeps no private state. See `kit/kit_tests.blood`.
 
-- [ ] **R10 · Worker shutdown and scheduling — confirmed.** Compare `server/dance_making.blood`,
-  `dance_google.blood`, `help_reminders.blood` and `openspaces.blood` for the repeated
-  `told_to_stop(stop)` and `sleep(tick)` loop. Start with interruptible waiting. Document each
-  interval, initial run and retry policy before sharing more. Keep Dance and Discussion serialized;
-  preserve Santa's delivery claims and ambiguous-send hold in `server/jobs.blood` and `JOBS.md`.
-  Test stopping before and during a wait, sleep failure and normal wake-up. Run isolated
-  `tools/test-migrate.sh --jobs`, `dance_google`, `discuss_making` and affected scheduler tests.
+- [x] **R10 · Worker shutdown and scheduling.** `wait_while_running` in `server/worker.blood`
+  waits in 1 s ticks, returns false on stop or a cancelled sleep, and never reports a stop as a full wait;
+  OpenSpaces no longer schedules after a stop that lands on the last tick. Policies stay local:
+
+  | Loop | First run | Interval | On failure |
+  |---|---|---|---|
+  | Dance videos `keep_making` | At start, after requeueing interrupted videos | Next at once; 10 s when idle | One video at a time (`SKIP LOCKED`); an unreachable database waits 10 s |
+  | Dance calendars `keep_publishing` | At start | 3600 s, shared claim with a person's own sync | Logs the status only; retries next hour |
+  | Help reminders `keep_reminding` | At start | 5 s | Database away: retry in 5 s. Bad `HELP_DATA_KEY`: stop until restart |
+  | OpenSpaces `keep_scheduling` | Next half hour, not at start | Every half hour | Logs; waits for the next half hour |
+
+  Discussion stays serialized in `keep_making`; Santa's claims and ambiguous-send hold are unchanged.
+  `server/worker_tests.blood` covers stopping before and during a wait, a cancelled sleep and a full wait.
 
 - [ ] **R11 · HTTP and MCP permissions — audit.** Trace one OpenSpaces activity change from
   `server/openspaces_entities.blood` and `server/mcp_openspaces.blood` to `Goer.change`. Compare
@@ -142,6 +155,8 @@ listed for the item. Omit names for the full run. See [database setup](README.md
   Test allowed, read-only, revoked and wrong-owner cases; refusals must make no change.
   Keep MCP consent, audience checks and response filtering explicit. Run `mcp mcp_openspaces
   openspaces_entities lists` and `blood test server/mcp_tests.blood`.
+  *Started:* `e2e/mcp_openspaces.cjs` checks that read-only consent, a former owner and a revoked
+  grant with a live token change neither the activity, its interest nor `confirmed_actions`.
 
 - [ ] **R12 · Fewer app registrations — audit.** R5 detects drift. Trace one ID through
   `server/apps.blood`, `client/app.blood`, `web/apps/*/app.js`, `tools/apps.mjs` and `e2e/suites.cjs`.
@@ -172,12 +187,12 @@ listed for the item. Omit names for the full run. See [database setup](README.md
   feasts sayings list/scala_tests.blood` and `feasts sayings lists mcp_openspaces`. Record which
   search behaviors can share tests or code.
 
-- [ ] **R16 · Wasm startup — confirmed.** `web/apps/physics/worker.js` and
-  `web/apps/traffic/drive.js` both compile a stream and instantiate the compiled module. Compare
-  Hali's lazy `web/apps/hali/reel.js` separately. Trial a shared loader for the first two, keeping
-  worker lifetimes, memory and rendering local. Test a failed fetch, invalid module, recovery,
-  cached startup and repeated initialization. Run `physics highway traffic hali trouble release`;
-  check the service worker includes any new shared file.
+- [x] **R16 · Wasm startup.** `web/wasm.js` compiles each URL once per worker, gives every caller a
+  new instance, and forgets a failed fetch or compile so the next start retries. Physics and Traffic
+  workers load it with `importScripts`; both service workers cache it (Physics lists it in `app.json`).
+  Worker lifetimes, memory and rendering stay local. Compilation now starts on the first `allocate` or
+  `start` rather than at worker load. Hali's `reel.js` stays separate: on the page thread it keeps one
+  shared instance, created on first use. See `tools/wasm.test.mjs`.
 
 - [ ] **R17 · Navigation, Undo and offline behavior — audit.** Inventory `Page.turn` in Feasts,
   `Page.offer_undo` in Bus and Santa, and the Lists outbox. For each app mark which actions are
@@ -252,3 +267,4 @@ Record failures and skipped checks explicitly. Deployment is separate.
 | 2026-12-26 · R7 | 26/28 tests passed with `whatwg`, 28/28 locally. One macOS release-build sample on 10,000 repeated recipe paragraphs (770 KB) peaked at 14.0 MB RSS for `whatwg.text` vs 8.0 MB for `txt.html_text`. Upstream materialized 609,998 bytes before truncation; local output was capped at 60,000. | Keep local. This sample compares extraction only, not end-to-end import. |
 | 2026-12-26 · R6 | Reviewed README against migration history, Fly instructions, job controls and current app code. Retained historical keys, fixtures and rollback notes. | Refresh on the next app or toolchain change. |
 | 2026-12-26 · Third-pass scope | Reviewed client, worker and Wasm call sites at `e2b64c7`. Three confirmed repetitions and seven audits queued. | Await approval before R9. No implementation started. |
+| 2026-12-26 · R9, R10, R16 | `third-pass` (`e9572ca`–`81c0be3`): 650 Blood tests, 15 Node tests, `blood check`, `./build.sh`, isolated `--jobs` and all 47 browser suites passed. Lint matches `6daadc2`. `openspaces_live` also failed on untouched `6daadc2`: the 3 s location expiry needs up to another second to reach the page, so its wait is now 6 s. This machine needed `PG_BIN=/opt/homebrew/opt/postgresql@15/bin` (libpq 16's `initdb` lacks ICU 74), `PLAYWRIGHT` set to an installed copy and a copied `out/mcp-client`. | R11: record the Lists entry-point table. |
