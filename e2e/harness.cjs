@@ -99,7 +99,7 @@ async function up(env = {}) {
   log = ''
   server = spawn('./out/billding', {
     cwd: path.join(__dirname, '..'), stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, DATABASE_URL: `postgres://${process.env.USER}@127.0.0.1:5432/${DB}?sslmode=disable`, AUTH_DEV_LOGIN: 'true', PORT, AUTH_ADMIN_EMAILS: 'admin@example.com,ana@example.com',
+    env: { ...process.env, DATABASE_URL: copies.url(DB), AUTH_DEV_LOGIN: 'true', PORT, AUTH_ADMIN_EMAILS: 'admin@example.com,ana@example.com',
       AUTH_SMTP_HOST: '127.0.0.1', AUTH_SMTP_PORT: String(post.address().port), AUTH_SMTP_USER: 'post@example.com', AUTH_SMTP_PASSWORD: 'secret', HELP_DATA_KEY, ...keeping(), ...more },
   })
   for (const s of [server.stdout, server.stderr]) s.on('data', d => { log += d })

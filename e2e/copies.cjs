@@ -34,7 +34,7 @@ const drop = name => execFileSync('dropdb', ['--if-exists', '--force', name], { 
 // A port nothing is listening on, found at once, for a server of its own.
 const port = () => execFileSync(process.execPath, ['-e', "const s = require('net').createServer().listen(0, '127.0.0.1', () => { console.log(s.address().port); s.close() })"], { encoding: 'utf8' }).trim()
 
-const url = name => `postgres://${process.env.USER}@127.0.0.1:5432/${name}?sslmode=disable`
+const url = name => `postgres://${process.env.PGUSER ?? process.env.USER}@127.0.0.1:${process.env.PGPORT ?? 5432}/${name}?sslmode=disable`
 
 module.exports = { FROM, named, copy, drop, port, url }
 

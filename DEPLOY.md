@@ -4,7 +4,7 @@ Deployed 2026-12-22 as `billding-blood`, on the Scala apps' live database. These
 for a new version, only step 5.
 
 1. **Database.** The Scala apps' own, or a copy of it (a Neon branch) to try things on first. Their
-   migrations make the tables; nothing here changes the schema. On the live database this reads and
+   migrations still manage production. The Blood server never runs the separate migration command on startup. On the live database this reads and
    writes the family's real lists and recipes. A login limited to reading and writing the `auth` tables,
    `lines.scripts`, `feasts.recipes` and the `list`, `sayings`, `secret_santa`, `dance`, `distributed_discussion`, `openspaces`, `trmnl` and `help` tables, and to reading the `school` ones, keeps it out of everything else.
 2. **Sign-in credentials.** At least one of these. Every app shares them, so this is once only:
@@ -25,6 +25,17 @@ for a new version, only step 5.
 5. **Deploy.** `./build.sh`, `./linux.sh`, then `fly deploy --local-only --ha=false`: the image holds files built here.
 
 The server checks its settings at startup and says which one is wrong in its log.
+
+## Rehearse migrations before changing ownership
+
+The image includes `/app/migrate` and the SQL files. Its default command starts only the server.
+Leave `fly.toml` unchanged on production until the [handoff checks](leaving_Scala.md) pass.
+Use a separate Fly app connected only to an isolated database branch, with external effects disabled.
+Run `/app/migrate validate` there first, compare history to the expected version of every schema,
+then rehearse `[deploy]` with `release_command = "/app/migrate up"` in the test app's configuration.
+Confirm a failing migration prevents rollout and leaves the preceding version serving. Rehearse
+rollback and verify the migration role has DDL rights before disabling Scala migrations. Never
+grant the normal server role extra rights just to run a release.
 
 For optional Claude suggestions, run `tools/set-anthropic-key.command` in Terminal or double-click it in Finder.
 Paste the key at the hidden prompt. The helper passes it to Fly over stdin; Fly restarts `billding-blood`.

@@ -1,0 +1,143 @@
+namespace runner
+
+priv struct Plan {
+    schema: str
+    scripts: Vec<migrate.Script>
+    sql: Vec<str>
+    sums: Vec<i64>
+}
+
+priv fn bad(why: str) -> migrate.Invalid { migrate.Invalid { why: why.clone() } }
+
+/// Only registered schema names and validated filenames go into SQL identifiers and literals.
+priv fn load(schema: str) -> Plan needs { std.sys.Fs } fails { migrate.Invalid } {
+    let dir = "migrations/$schema"
+    let names: Vec<str> = []
+    let files = std.sys.Fs.list(dir) catch { _ => fail bad("Cannot list $dir") }
+    for file in files { names.push(file.name.clone()) }
+    let scripts = migrate.catalog(names) catch { e => fail bad("$schema: ${e.why}") }
+    let sql: Vec<str> = []
+    let sums: Vec<i64> = []
+    for script in scripts {
+        let path = "$dir/${script.name}"
+        let body = std.sys.Fs.read_text(path) catch { _ => fail bad("Cannot read $path as UTF-8") }
+        if body.trim().is_empty() || body.contains("\u{0}") { fail bad("Invalid SQL file: $path") }
+        let sum = migrate.checksum(body)
+        if schema == "openspaces" && ((script.version == 15 && sum != 668819167) || (script.version == 19 && sum != -400511227)) {
+            fail bad("Unexpected public copy of $path")
+        }
+        sums.push(sum)
+        sql.push(body)
+    }
+    Plan { schema: schema.clone(), scripts, sql, sums }
+}
+
+/// Two public copies omit private identifiers. Compare in memory only; never rewrite the original rows.
+priv fn comparable(schema: str, name: str, sum: i64) -> i64 {
+    if schema == "openspaces" {
+        if name == "V15__rooms_and_time_slots.sql" && sum == 353186156 { return 668819167 }
+        if name == "V19__user_authorization.sql" && sum == -14981798 { return -400511227 }
+    }
+    sum
+}
+
+test "legacy checksum exceptions are limited to the two original OpenSpaces files" {
+    let name = "V19__user_authorization.sql"
+    assert comparable("openspaces", name, -14981798) == -400511227
+    assert comparable("openspaces", "V15__rooms_and_time_slots.sql", 353186156) == 668819167
+    assert comparable("openspaces", name, 123) == 123
+    assert comparable("auth", name, -14981798) == -14981798
+    assert comparable("openspaces", "V19__other.sql", -14981798) == -14981798
+}
+
+priv fn field(row: Vec<Option<Vec<u8>>>, index: u64) -> Option<str> fails { migrate.Invalid } {
+    let .Some(bytes) = row[index] else { return .None }
+    .Some(std.text.from_utf8(bytes) catch { _ => fail bad("Invalid UTF-8 in history") })
+}
+
+priv fn query(mut db: pg.Conn, sql: str) -> pg.QueryResult needs { std.sys.Net, std.sys.Poll } fails { pg.Error } {
+    db.query(sql, [], 0, .None)?
+}
+
+priv fn apply(mut db: pg.Conn, plan: Plan, up: bool) -> str
+    needs { std.sys.Net, std.sys.Poll } fails { pg.Error, migrate.Invalid }
+{
+    let schema = plan.schema
+    let table = "\"$schema\".flyway_schema_history"
+    let found = query(mut db, "SELECT to_regnamespace('$schema'), to_regclass('$table')")?
+    let exists = found.rows[0][0].is_some()
+    let history: Option<Vec<migrate.Entry>> = .None
+    if found.rows[0][1].is_some() {
+        let rows = query(mut db, "SELECT type, version, script, checksum, success FROM $table ORDER BY installed_rank")?
+        let entries: Vec<migrate.Entry> = []
+        for row in rows.rows {
+            let script = field(row, 2)? ?? ""
+            let checksum: Option<i64> = .None
+            if field(row, 3)? is .Some(value) {
+                let sum = std.num.parse_i64(value) catch { _ => fail bad("Invalid checksum for $script") }
+                checksum = .Some(comparable(schema, script, sum))
+            }
+            entries.push(migrate.Entry { kind: field(row, 0)? ?? "", version: field(row, 1)?, script, checksum, success: (field(row, 4)? ?? "") == "t" })
+        }
+        history = .Some(entries)
+    }
+    let next = migrate.pending(exists, history, plan.scripts, plan.sums)?
+    let count = plan.scripts.len()
+    if !up { return "$schema: $next applied, ${count - next} pending\n" }
+    if !exists {
+        db.simple_query("CREATE SCHEMA \"$schema\"; CREATE TABLE $table (installed_rank integer PRIMARY KEY, version varchar(50), description varchar(200) NOT NULL, type varchar(20) NOT NULL, script varchar(1000) NOT NULL, checksum integer, installed_by varchar(100) NOT NULL, installed_on timestamp NOT NULL DEFAULT now(), execution_time integer NOT NULL, success boolean NOT NULL); CREATE INDEX flyway_schema_history_s_idx ON $table(success)")?
+    }
+    if next < count {
+        db.simple_query("SET LOCAL search_path TO \"$schema\"")?
+        for i in next..count {
+            let script = plan.scripts[i]
+            let name = script.name
+            let description = name.split("__")[1].replace(".sql", "").replace("_", " ")
+            db.simple_query(plan.sql[i]) catch { e => fail bad("$name: $e") }
+            db.simple_query("INSERT INTO $table (installed_rank, version, description, type, script, checksum, installed_by, execution_time, success) SELECT coalesce(max(installed_rank),0)+1, '${script.version}', '$description', 'SQL', '$name', ${plan.sums[i]}, current_user, 0, true FROM $table")?
+        }
+        db.simple_query("SET LOCAL search_path TO pg_catalog")?
+    }
+    "$schema: ${count - next} applied, $count current\n"
+}
+
+priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio } fails { migrate.Invalid } {
+    let args = std.os.args()
+    let usage = "Usage: migrate status|validate|up [--schema NAME]"
+    if args.len() != 1 && !(args.len() == 3 && args[1] == "--schema") { fail bad(usage) }
+    let up = args[0] == "up"
+    if !up && args[0] != "status" && args[0] != "validate" { fail bad(usage) }
+    let plans: Vec<Plan> = []
+    for schema in ["auth", "lines", "list", "sayings", "feasts", "school", "secret_santa", "dance", "trmnl", "help", "distributed_discussion", "openspaces"] {
+        if args.len() == 1 || args[2] == schema { plans.push(load(schema)?) }
+    }
+    if plans.is_empty() { fail bad("Unknown schema") }
+    let .Some(url) = std.sys.Env.var("DATABASE_URL") else { fail bad("DATABASE_URL is required") }
+    let config = pg.Config.from_url(url) catch { _ => fail bad("Invalid DATABASE_URL") }
+    let db = pg.connect(config) catch { _ => fail bad("Cannot connect to PostgreSQL") }
+    defer pg.Conn.close(move db)
+    let report = db.tx_with<str>(pg.TxOptions { read_only: !up }) { mut conn =>
+        conn.simple_query("SET LOCAL search_path TO pg_catalog; SET LOCAL lock_timeout = '30s'")?
+        if up { conn.simple_query("SELECT pg_advisory_xact_lock(178319032, 1)")? }
+        let out = ""
+        for plan in plans {
+            let line = apply(mut conn, plan, up) catch {
+                migrate.Invalid { why } => fail bad("${plan.schema}: $why"),
+                e => fail bad("${plan.schema}: $e"),
+            }
+            out.push(line)
+        }
+        out
+    } catch {
+        migrate.Invalid { why } => fail bad(why),
+        e => fail bad("Transaction failed: $e"),
+    }
+    std.sys.Stdio.write_out(report) catch { _ => fail bad("Cannot write report") }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemFs, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        run() catch { e => { std.sys.Stdio.eprintln(e.why); return 1 } }
+        0
+    }
+}

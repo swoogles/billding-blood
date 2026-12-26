@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the server for Linux to out/billding-linux-<arch>: ./linux.sh [x86_64|aarch64]
+# Builds the server and migration runner for Linux: ./linux.sh [x86_64|aarch64]
 # Fly runs x86_64, the default. Everything compiles on this Mac. x86_64 links here too, with Rust's
 # ld.lld, against the C library in an x86_64 image that Docker already has. aarch64 links in a container.
 # Blood calls this script back, with ARCH set, as its linker.
@@ -20,6 +20,8 @@ if [ -z "${LINKING:-}" ]; then
   me="$root/linux.sh"
   LINKING="$arch" BLOOD_DEV_CC="$me" BLOOD_RELEASE_CC="$me" BLOOD_CC="$me" "${BLOOD:-$HOME/.blood/bin/blood}" \
     build server --dev --opt s --target "$arch-unknown-linux-gnu" -o "out/billding-linux-$arch"
+  LINKING="$arch" BLOOD_DEV_CC="$me" BLOOD_RELEASE_CC="$me" BLOOD_CC="$me" "${BLOOD:-$HOME/.blood/bin/blood}" \
+    build runner.main --dev --opt s --target "$arch-unknown-linux-gnu" -o "out/migrate-linux-$arch"
   exit
 fi
 case " $* " in *" -c "*|*" -S "*|*" --version "*|*" -v "*) exec /usr/bin/clang "$@" ;; esac

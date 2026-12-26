@@ -52,7 +52,6 @@ A fix or an improvement should reach every app at once, so:
 - Pass actual counts to `Page.progress`, including on Undo. `web/progress.js` handles the fill, near-completion color, final highlight and reduced motion. For moving checklists use a persistent item ID as `Page.grouped_check`'s key and `Row.Counted` for section headings. Picker `captions` can show counts without changing submitted values.
 - `Page.grouped_check` takes a category's index in the complete set of choices. Pass `kit.accents()` to the picker field's `tones` or use `kit.choice_tones(visible, all)` for a subset. Categories keep their colors as groups appear and disappear.
 - `Page.offer_undo(message)` keeps Undo above the input, independent of prompts and connection status. Handle `Key("Undo")` and `Key("DismissUndo")`, and pass an empty message when the action no longer applies. Keep the inverse in the app, tied to the affected IDs. Lists retains up to 20 consecutive check changes on the current screen. Ctrl/Cmd+Z leaves native text editing alone.
-- The database needs `auth` migration V8 from billding-software. For an existing local database, apply that migration with `search_path` set to `auth`. `local-db.sh` only initializes missing schemas.
 - Lists uses local rules and remembered corrections. With `ANTHROPIC_API_KEY` set, Move also offers an explicit Claude request for an existing item. It sends its name, current section and the available choices. Only a person's selection writes a change. `LLM_PROVIDER` defaults to `anthropic` (the only adapter); `LLM_MODEL_CHEAP` defaults to `claude-haiku-5-5`.
 - Family Feasts reads a recipe from up to six photos or PDFs with the same key and model (`Classifier.read_files`, `feasts/reading.blood`). The page shrinks photos and sends everything in pieces to `/api/recipe-photos/{id}`; `server/shelf.blood` holds them in memory (8 MB each time) until Claude has read them, and nothing keeps them. What was read fills the form, and is saved only once someone has checked it. A form field of kind `pages` and `Page.send_to_read` do the page's part for any app. `ANTHROPIC_URL` points at a stand-in for tests.
 
@@ -75,7 +74,7 @@ sent, set in the transaction that decides to: `wishes_told_at` for a Santa whose
 1. `web/apps/<app>/`: `app.json`, `app.js`, `icon.svg`, then `node tools/icons.cjs <app>` for the PNGs.
 2. `server/apps.blood`: a line in `apps()`, its hundred route ids, and a case in `answer_app`; its routes in a file of its own.
 3. `client/app.blood`: a case in each `match`; its state and screens in two files of their own.
-4. `e2e/<app>.cjs`, and its name in `e2e/all.cjs` and `local-db.sh`.
+4. `e2e/<app>.cjs` and its name in `e2e/all.cjs`. If it needs a schema, see The database below.
 
 The bar, sign-in, access, offline, installing, screen readers, live updates, forms, notices and new versions come with that.
 
@@ -135,14 +134,36 @@ toolchain, and Docker with an x86_64 image to take the C library from. DEPLOY.md
 
 ## The database
 
-The Scala apps own the schema: their migrations make and change every table, and nothing here does.
-Both versions can use one database, so choosing one later means moving no data. Until then, a
-migration over there must keep this version working too. `local-db.sh` builds a local database from
-the migrations in `../billding-software`.
+`./local-db.sh` builds the Blood runner and brings a local PostgreSQL database up to date using
+`migrations/<schema>/`. It uses loopback, `PGPORT` (default 5432) and `PGUSER` (default your login).
+The old script created schemas without history. For those, keep the old database and start a fresh
+one with `./local-db.sh billding_fresh`; use that name in `DATABASE_URL` and set `DB_FROM=billding_fresh`
+for browser tests. Never mark an existing database current just because its tables are there.
+
+From this directory, with `DATABASE_URL` pointing at a disposable database:
+
+    mkdir -p out
+    blood build runner.main -o out/migrate
+    ./out/migrate status
+    ./out/migrate validate --schema list
+    ./out/migrate up
+
+All commands validate applied history. `status` and `validate` run read-only and report counts;
+pending files are allowed. `up` locks and applies pending scripts and history in one transaction.
+Any command accepts `--schema NAME`. Add a schema to `runner/main.blood` and create its directory.
+Number files from `V1__description.sql` without gaps; never edit an applied file. Use trusted,
+transactional PostgreSQL SQL only: no transaction control, `psql` commands or concurrent indexes.
+Use `bash tools/test-migrate.sh` for an isolated PostgreSQL test; add `--e2e` after `./build.sh`
+to run all browser tests there too. Set `PG_BIN` to the server's bin directory if needed.
+
+Scala still manages production. Keep both catalogs in sync until [the handoff](leaving_Scala.md).
+The public OpenSpaces V15 and V19 omit a personal comment and a legacy account approval. V27
+removes that column. Blood recognizes the original checksums without changing existing history.
+Do not run Scala Flyway against a fresh Blood database: those two checksums differ.
 
 Move the Butte's dates are edited in one place, the Scala app's `Butte.scala`. Its server writes them to `dance.schedule` (dance
 migration V15) each time it starts, and the pages, calendars and e-ink display here read them from there. Only the pieces' ids, names and styles are
-in both. An existing local database needs V15 applied with `search_path` set to `dance`; then `local-db.sh` puts in the dates in `e2e/dance-schedule.json`, which are for tests.
+in both. `local-db.sh` puts in the dates in `e2e/dance-schedule.json`, which are for tests.
 
 `list/scala_tests.blood` holds what the Scala code answered for 402 inputs. Items merge by the key
 both versions work out, so a change to those rules must be made in both.
