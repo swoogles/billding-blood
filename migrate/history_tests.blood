@@ -1,0 +1,33 @@
+namespace migrate
+
+priv fn first() -> Entry {
+    Entry { kind: "SQL", version: .Some("1"), script: "V1__init.sql", checksum: .Some(78787420), success: true }
+}
+
+test "fresh, partial and current schemas start at the first pending file" {
+    let scripts = catalog(["V1__init.sql", "V2__next.sql"])?
+    let marker = Entry { kind: "SCHEMA", version: .None, script: "example", checksum: .None, success: true }
+    let second = Entry { kind: "SQL", version: .Some("2"), script: "V2__next.sql", checksum: .Some(-1), success: true }
+    let sums: Vec<i64> = [78787420, -1]
+    assert pending(false, .None, scripts, sums)? == 0
+    assert pending(true, .Some([marker, first()]), scripts, sums)? == 1
+    assert pending(true, .Some([first(), second]), scripts, sums)? == 2
+}
+
+test "unknown history, failed rows and drift cannot become pending migrations" {
+    let scripts = catalog(["V1__init.sql"])?
+    let sums: Vec<i64> = [78787420]
+    assert (try pending(true, .None, scripts, sums)).is_err()
+    assert (try pending(true, .Some([]), scripts, sums)).is_err()
+    assert (try pending(true, .Some([first(), first()]), scripts, sums)).is_err()
+    assert (try pending(true, .Some([first()]), scripts, [0])).is_err()
+    let row = first()
+    row.success = false
+    assert (try pending(true, .Some([row.clone()]), scripts, sums)).is_err()
+    row.success = true
+    row.version = .Some("2")
+    assert (try pending(true, .Some([row.clone()]), scripts, sums)).is_err()
+    row.version = .Some("1")
+    row.script = "V1__renamed.sql"
+    assert (try pending(true, .Some([row]), scripts, sums)).is_err()
+}

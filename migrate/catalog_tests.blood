@@ -1,0 +1,28 @@
+namespace migrate
+
+test "versions sort numerically within a schema" {
+    let names: Vec<str> = ["V10__last.sql"]
+    for i in 1..10 { names.push("V${i}__step.sql") }
+    let scripts = catalog(names)?
+    assert scripts[1].version == 2
+    assert scripts[9].name == "V10__last.sql"
+}
+
+test "incomplete or ambiguous catalogs stop before executing SQL" {
+    assert (try catalog([])).is_err()
+    assert (try catalog(["V1__x.sql", "V3__y.sql"])).is_err()
+    assert (try catalog(["V1__x.sql", "V1__y.sql"])).is_err()
+    for name in ["V0__zero.sql", "V01__x.sql", "V1__.sql", "V1__../x.sql", "V1__x.txt", "V1_x.sql"] {
+        assert (try catalog([name.clone()])).is_err()
+    }
+}
+
+/// Values from Flyway 10.21.0 ChecksumCalculator with StringResource.
+test "Flyway checksum ignores line endings and preserves UTF-8 and whitespace" {
+    assert checksum("123456789") == -873187034
+    assert checksum("SELECT 1;\r\n-- café\n") == -912781868
+    assert checksum("SELECT 1;\r-- café") == -912781868
+    assert checksum("\u{feff}SELECT 1;\r-- café") == -912781868
+    assert checksum("SELECT 1;") == 78787420
+    assert checksum("SELECT 1; \n-- café") != -912781868
+}

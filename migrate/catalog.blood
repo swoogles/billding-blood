@@ -1,0 +1,51 @@
+namespace migrate
+
+pub struct Script {
+    pub version: u64
+    pub name: str
+}
+
+pub struct Invalid {
+    pub why: str
+}
+
+priv fn parse(name: str) -> Script fails { Invalid } {
+    let parts = name.split("__")
+    if parts.len() != 2 || !parts[0].starts_with("V") || parts[0].len() < 2 ||
+        !parts[1].ends_with(".sql") || parts[1].len() <= 4 {
+        fail Invalid { why: "Expected V<number>__description.sql: $name" }
+    }
+    let version = std.num.parse_u64(parts[0][1..parts[0].len()]) ?? 0
+    if version == 0 || parts[0] != "V$version" {
+        fail Invalid { why: "Invalid version: $name" }
+    }
+    for c in parts[1][0..parts[1].len() - 4].chars() {
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_') {
+            fail Invalid { why: "Invalid description: $name" }
+        }
+    }
+    Script { version, name: name.clone() }
+}
+
+/// Each schema has its own uninterrupted sequence beginning at V1.
+pub fn catalog(names: Vec<str>) -> Vec<Script> fails { Invalid } {
+    if names.is_empty() { fail Invalid { why: "No migrations found" } }
+    let scripts: Vec<Script> = []
+    for name in names { scripts.push(parse(name)?) }
+    scripts.sort_by { a, b => a.version.cmp(b.version) }
+    for i in 0..scripts.len() {
+        let script = scripts[i]
+        if script.version != i + 1 {
+            fail Invalid { why: "Expected V${i + 1}, found ${script.name}" }
+        }
+    }
+    scripts
+}
+
+/// Flyway hashes UTF-8 lines without their terminators and stores a signed Java int.
+pub fn checksum(sql: str) -> i64 {
+    let start: u64 = if sql.starts_with("\u{feff}") { 3 } else { 0 }
+    let text = sql[start..sql.len()].clone().replace("\r", "").replace("\n", "")
+    let crc = std.hash.crc32(text).to_i64()
+    if crc >= 2147483648 { crc - 4294967296 } else { crc }
+}

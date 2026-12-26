@@ -1,0 +1,41 @@
+namespace migrate
+
+/// Read in installed_rank order, including Flyway's schema creation marker.
+pub struct Entry {
+    pub kind: str
+    pub version: Option<str>
+    pub script: str
+    pub checksum: Option<i64>
+    pub success: bool
+}
+
+/// Returns the first pending index. Only a missing schema may start without
+/// history. A caller must distinguish a missing history table from a failed read.
+pub fn pending(schema_exists: bool, history: Option<Vec<Entry>>, scripts: Vec<Script>, checksums: Vec<i64>) -> u64 fails { Invalid } {
+    if scripts.is_empty() || checksums.len() != scripts.len() {
+        fail Invalid { why: "Incomplete migration catalog" }
+    }
+    let .Some(rows) = history else {
+        if schema_exists { fail Invalid { why: "Existing schema has no history table" } }
+        return 0
+    }
+    if !schema_exists || rows.is_empty() { fail Invalid { why: "Inconsistent or empty history" } }
+    let next: u64 = 0
+    for i in 0..rows.len() {
+        let row = rows[i]
+        if !row.success { fail Invalid { why: "Failed migration: ${row.script}" } }
+        if i == 0 && row.kind == "SCHEMA" && row.version.is_none() && row.checksum.is_none() { continue }
+        if row.kind != "SQL" || next >= scripts.len() {
+            fail Invalid { why: "Unexpected history entry: ${row.script}" }
+        }
+        let expected = scripts[next]
+        if (row.version ?? "") != "${expected.version}" || row.script != expected.name {
+            fail Invalid { why: "Expected ${expected.name}, found ${row.script}" }
+        }
+        if row.checksum.is_none() || (row.checksum ?? 0) != checksums[next] {
+            fail Invalid { why: "Checksum mismatch: ${row.script}" }
+        }
+        next += 1
+    }
+    next
+}
