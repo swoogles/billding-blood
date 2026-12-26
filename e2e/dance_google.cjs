@@ -9,7 +9,8 @@ const SCOPE = 'https://www.googleapis.com/auth/calendar.app.created'
 const DATES = JSON.parse(fs.readFileSync(__dirname + '/dance-schedule.json', 'utf8'))
 const SETTLED = 3000
 
-// The Scala app's seal (platform/push/Vault.scala): a key worked out from AUTH_SIGNING_KEY as written, 12 random bytes, the text, a 16-byte tag, as base64.
+// The Scala app's seal (platform/push/Vault.scala): a key worked out from its AUTH_SIGNING_KEY as written (here DANCE_GOOGLE_SEALING_KEY, since this
+// server signs with a key of its own), 12 random bytes, the text, a 16-byte tag, as base64.
 const seal = text => {
   const key = crypto.createHmac('sha256', SIGNING).update('dance/google-publisher/v1').digest(), iv = crypto.randomBytes(12)
   const c = crypto.createCipheriv('aes-256-gcm', key, iv)
@@ -79,7 +80,9 @@ run(async () => {
   if (sql("SELECT count(*) FROM dance.google_calendars WHERE name NOT IN ('refresh') AND name NOT LIKE '%.ics'") !== '0') throw Error('this database has unexpected calendar rows')
   await new Promise(r => stand.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${stand.address().port}`
-  const env = { AUTH_SIGNING_KEY: SIGNING, AUTH_GOOGLE_CLIENT_ID: 'test-client', AUTH_GOOGLE_CLIENT_SECRET: 'test-secret', GOOGLE_CALENDAR_URL: `${base}/calendar/v3`, GOOGLE_TOKEN_URL: `${base}/token`, DANCE_GOOGLE_PUBLISH: 'on' }
+  // The organizer connected through the Scala app's Google client, not this server's sign-in one, which Google would refuse the refresh token for.
+  const env = { DANCE_GOOGLE_SEALING_KEY: SIGNING, AUTH_GOOGLE_CLIENT_ID: 'sign-in-client', AUTH_GOOGLE_CLIENT_SECRET: 'sign-in-secret',
+    DANCE_GOOGLE_CLIENT_ID: 'test-client', DANCE_GOOGLE_CLIENT_SECRET: 'test-secret', GOOGLE_CALENDAR_URL: `${base}/calendar/v3`, GOOGLE_TOKEN_URL: `${base}/token`, DANCE_GOOGLE_PUBLISH: 'on' }
   sql("DELETE FROM dance.google_calendars")
   leave(DATES)
   const dates = sql('SELECT md5(body::text) FROM dance.schedule')

@@ -6,9 +6,10 @@ For a new session picking up the move from billding-software (Scala) to this rep
 ## Where things are
 
 - **Integration branch:** `leaving-scala`, worktree `~/Documents/Default Project/leaving-scala`. `main` is fast-forwarded to it
-  after each full test pass and deployed. At handoff both were at `0222847`, deployed to Fly app `billding-blood`.
+  after each full test pass and deployed to Fly app `billding-blood`. **Only one session integrates and deploys at a time:** on
+  2026-12-26 a second session cherry-picked into this worktree while a new one was working; check `git reflog` before you start.
 - **Scala reference:** `~/Repositories/billding-software` (public). Its own changes go in a separate worktree,
-  `~/Repositories/billding-software-handoff`. Pushing Scala's `main` deploys it, because Fly builds on push. Scala is at `2a79d3a`.
+  `~/Repositories/billding-software-handoff`. Pushing Scala's `main` deploys it, because Fly builds on push. Scala is at `e4e7d37` (release v256).
 - **The owner's priorities:**
   - Run OpenSpaces on Blood well before the conference. There are no OpenSpaces events for two months, so hiccups there are fine.
   - Be aggressive about retiring Scala.
@@ -17,8 +18,17 @@ For a new session picking up the move from billding-software (Scala) to this rep
 ## Done
 
 - All 77 historical Flyway migrations run under Blood's own runner, which is checksum-compatible. Blood adds a `jobs` schema,
-  V1 (the scheduler and Santa claims) and V2 (adds a `making` state to `distributed_discussion.segments`). These are **not yet
-  applied in production**: production migrations are still Scala's.
+  V1 (the scheduler and Santa claims) and V2 (adds a `making` state to `distributed_discussion.segments`). **`jobs` V1–V2 are
+  applied in production** (2026-12-26, after the Neon snapshot `backup-before-jobs-migrations-2026-12-26`). The other 12 schemas'
+  migrations are still Scala's Flyway until M7.
+- **Scala `e4e7d37` (v256) stops three more jobs:** its Santa letter sender (`SantaApp.build(letters = false)`), Discussion's
+  `catchUp` loop and the Dance schedule writer (`SharedSchedule.publish` at startup). To undo, revert it; never with Blood's
+  counterpart on.
+  - Discussion cleanup is Blood's: `DISCUSS_MAKING=on` on `billding-blood`. It logs only when it has work.
+  - The Dance schedule is Blood's: `dance/schedule.json`, identical to production when exported (`updated` 2026-12-17, 24 events).
+    Publish changes with `billding schedule dance/schedule.json --apply NAME` (`dance/SCHEDULE.md`). Scala's page still shows
+    its compiled `Butte.scala`, so change a date in both until Scala's Dance page is retired.
+  - Santa: nothing sends now. Blood's sender runs as the `jobs` process group (`fly.toml`); enabling it is the next step below.
 - Rehearsal: the Neon branch `leaving-scala-rehearsal` (a private copy of production) and the Fly app `billding-rehearsal` (no
   public IP, machine stopped; config in `rehearsal/fly.toml`). `validate`, `up` as a release command, and a failing migration
   blocking rollout were all verified there.
@@ -34,10 +44,11 @@ For a new session picking up the move from billding-software (Scala) to this rep
   `pg_dump` of `feasts`, `dance` and `list` under `~/Backups/billding/`. Production is PostgreSQL 18, so use
   `docker run postgres:18 pg_dump`.
 
-## Running at handoff
+## Agents (from the first session)
 
 Six agents, one worktree each, branched from `0222847`. Each commits on its branch and doesn't push. Their reports went to the
-previous session, so **check each worktree's `git log` for a new commit** and review it as if no report exists:
+first session, so **check each worktree's `git log` for a new commit** and review it as if no report exists. Integrated on
+`leaving-scala` on 2026-12-26: feasts-steps, school-share, dance-gcal, bus-trips. Still working then: help-push, lists-siri.
 
 | Worktree / branch | Task | Off-switch |
 |---|---|---|
@@ -61,22 +72,19 @@ the matching `leaving_Scala.md` items.
 
 ## Handoffs still Scala's, in order
 
-1. **Production `jobs` migrations:** run `/app/migrate up` against production (it applies only `jobs` V1–V2; tested on the
-   rehearsal copy). Take a fresh Neon snapshot branch first.
-2. **Secret Santa emails:** see JOBS.md.
-   - Check for pending assignments (`emailed_at IS NULL`).
-   - Stop Scala's sender with a Scala commit.
-   - Run `billding jobs run santa` as an always-on Fly process group, then enable the schedule.
-   - Never run both senders at once.
-3. **Discussion cleanup:** stop Scala's `catchUp` (`EpisodeService`), then set `DISCUSS_MAKING=on`. This needs `jobs/V2`.
-4. **Dance schedule:** Scala rewrites `dance.schedule` from `Butte.scala` at every startup (`DanceApp.scala:59`,
-   `SharedSchedule.publish`).
-   - Export the current production value to a JSON file in this repo. It's already public in Scala's repo.
-   - Remove the publish call in Scala.
-   - From then on, publish with `billding schedule FILE --apply NAME` (`dance/SCHEDULE.md`).
-   - **Dance data: diff the exported JSON against the database before anything is applied.**
+1. ~~Production `jobs` migrations~~ done 2026-12-26.
+2. **Secret Santa emails:** see JOBS.md. Done: no pending assignments (9 sent, none unsent), Scala's sender stopped (`e4e7d37`).
+   Left: deploy the `jobs` process group, check `jobs status santa` from it, then
+   `UPDATE jobs.schedules SET enabled=true WHERE name='santa' AND state='idle'`. Never run both senders at once.
+3. ~~Discussion cleanup~~ done 2026-12-26 (`e4e7d37`, then `DISCUSS_MAKING=on`). Not yet seen on a real recording.
+4. ~~Dance schedule~~ done 2026-12-26: exported, `jq -S` diff against the database identical, Scala's writer removed, the row's
+   `updated_at` unchanged across Scala's restart.
 5. **Help reminders and Dance Google publishing:** after the ports above land, stop Scala's sender or publisher, then set
    Blood's flag.
+   - Dance: production's Blood `AUTH_SIGNING_KEY` and Google client differ from Scala's (checked by hash), and the organizer's
+     refresh token is sealed with Scala's key and belongs to Scala's client. So first copy Scala's values into Blood's
+     `DANCE_GOOGLE_SEALING_KEY`, `DANCE_GOOGLE_CLIENT_ID` and `DANCE_GOOGLE_CLIENT_SECRET` without printing them, then stop
+     Scala's `GoogleSubscriptions` loop (its routes for connecting stay), then set `DANCE_GOOGLE_PUBLISH=on`.
 6. **Bucket CORS:** Scala's `DanceApp.BrowserOrigins` already lists every Blood origin. Hand it over only when Scala shuts
    down (`tools/BUCKET_CORS.md`).
 7. **Domains: decided.** Attendees use **`openspaces.billdingsoftware.com`**, so that name moves from Scala to Blood before the
@@ -104,8 +112,10 @@ the matching `leaving_Scala.md` items.
   - It hard-stops with `needs-human` on migrations, deploy config, auth, workers or flags, formats Scala reads, and anything
     touching recipe, list or Dance data paths.
 - **Queued issues:** #1 (CB Buses audit) and #2 (Traffic and Lines audit).
-- The automations belong to the previous session. List them with the `automation` tools and recreate them in the new session
-  if they're missing.
+- Automations are per session. Recreated 2026-12-26 in the second session: `aut_2b10a4d3e0019w3hepkBCZXWPG` (worker, a shell
+  action running `worker.sh`, 200-minute timeout) and `aut_2b10a4d43001npZB3R5he0zH3c` (reviewer: a code action that asks
+  GitHub's public API for `local-review` issues and only then starts an Opus `general` subagent with the review brief). List
+  them with the `automation` tools and recreate them if they're missing.
 
 ## Gotchas
 
@@ -115,6 +125,9 @@ the matching `leaving_Scala.md` items.
   Keep Playwright at 1.49.1, which matches the cached Chromium. Never use `billding_blood` or production for tests.
 - Production's Blood login is the Neon owner role, the only role there.
 - Strip `channel_binding` from Neon URLs.
+- For private read-only checks of production, fetch `DATABASE_URL` over `fly ssh console -C 'printenv DATABASE_URL'` into a
+  file outside every repo (mode 600) and run `docker run postgres:18 psql` with
+  `PGOPTIONS='-c default_transaction_read_only=on'`. Never print the URL.
 - With dev login on, the server binds only loopback. This is deliberate.
 - On/off switches accept only the exact lowercase string `on`.
 - Scala encodes enums as strings, for example `{"night":"Tuesday"}` (Scala 3.9.0, zio-json 1.1.0). To check an encoding,

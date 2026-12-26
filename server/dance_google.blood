@@ -30,8 +30,8 @@ priv struct GoogleId { id: str = "" }
 pub fn keep_publishing(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, http.Client, std.sys.Stdio, std.tasks.Tasks } {
     defer Shared.release_atomic(move stop)
     if !config.google_publish { return }
-    if config.google is .None || config.signing_text.is_empty() {
-        log("warn", "dance-google", "DANCE_GOOGLE_PUBLISH is on but AUTH_GOOGLE_CLIENT_ID/SECRET or AUTH_SIGNING_KEY aren't set, so calendars aren't published", "")
+    if config.google_publisher is .None || config.signing_text.is_empty() {
+        log("warn", "dance-google", "DANCE_GOOGLE_PUBLISH is on but no Google client (DANCE_GOOGLE_CLIENT_ID/SECRET or AUTH_GOOGLE_*) or sealing key (DANCE_GOOGLE_SEALING_KEY or AUTH_SIGNING_KEY) is set, so calendars aren't published", "")
         return
     }
     log("info", "dance-google", "the Google calendars are kept here, every hour", "")
@@ -112,7 +112,7 @@ priv fn google_send(method: str, url: str, access: str, body: str, form: bool) -
 
 /// An access token for the publisher's scope from a refresh token.
 priv fn google_access(config: Config, refresh: str) -> str needs { http.Client } fails { GoogleFailed } {
-    let .Some(client) = config.google else { fail GoogleFailed { status: 403 } }
+    let .Some(client) = config.google_publisher else { fail GoogleFailed { status: 403 } }
     let form = "client_id=${txt.url_part(client.id)}&client_secret=${txt.url_part(client.secret)}&grant_type=refresh_token&refresh_token=${txt.url_part(refresh)}"
     let said = google_send("POST", config.google_token_url, "", form, true)?
     let token = std.json.decode<GoogleToken>(said) catch { _ => fail GoogleFailed { status: 502 } }

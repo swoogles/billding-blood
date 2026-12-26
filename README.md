@@ -166,7 +166,8 @@ Do not run Scala Flyway against a fresh Blood database: those two checksums diff
 
 Move the Butte's Google calendars (Uprising, Roller Disco, both) are kept in step with `dance.schedule` by `server/dance_google.blood`, as the Scala
 `GooglePublisher` does and with the same rows (`dance.google_calendars`: the sealed organizer `refresh` token, and each feed's calendar id), every hour. It is **off unless
-`DANCE_GOOGLE_PUBLISH=on`**, needs `AUTH_GOOGLE_CLIENT_ID`/`_SECRET` and the same `AUTH_SIGNING_KEY` as Scala, and must run only once Scala's loop is stopped
+`DANCE_GOOGLE_PUBLISH=on`**, needs the Google client the organizer connected through and the key Scala sealed the token with: production's differ from this app's own, so set
+`DANCE_GOOGLE_CLIENT_ID`/`_SECRET` and `DANCE_GOOGLE_SEALING_KEY` to the Scala app's `AUTH_GOOGLE_CLIENT_ID`/`_SECRET` and `AUTH_SIGNING_KEY` (each falls back to this app's own). It must run only once Scala's loop is stopped
 (`GoogleSubscriptions.scala:36-42`): two publishers could each make an event the other hadn't seen. Connecting the organizer and sharing stay in Scala. `e2e/dance_google.cjs` runs it against a stand-in for Google.
 
 Move the Butte's dates can be [published from a reviewed JSON file](dance/SCHEDULE.md).
