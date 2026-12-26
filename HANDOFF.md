@@ -46,11 +46,17 @@ For a new session picking up the move from billding-software (Scala) to this rep
   `APEX_DOMAIN=apex.localhost`. A real browser sign-in there is still to be tried by the owner.
 - **MCP:** the authorization server and Sayings' tools are live (schema `mcp` V1 applied after snapshot
   `backup-before-mcp-schema-2026-12-26`). Read-only apps live. Bus and Traffic passed private rehearsal on the parent
-  domain (page and MCP); Fly certificates requested, DNS unchanged. Family tools live after `backup-before-mcp-family-2026-12-26`.
+  domain (page and MCP). Family tools live after `backup-before-mcp-family-2026-12-26`.
   OpenSpaces and location live in v171 (`77cb314`), after `backup-before-openspaces-mcp-2026-12-26`. Keep production
   chaos off. The live view uses SSE with polling fallback; the stream was tested directly, the embedded view still needs
   a real MCP host check. `ALIAS_DOMAIN` and `SIGN_IN_DOMAIN` support is deployed but inactive. Both domains have separate
-  MCP audiences and share one issuer. Next: owner approval for Bus and Traffic DNS; rehearse each remaining name.
+  MCP audiences and share one issuer. Rehearse each remaining name and get approval before changing DNS.
+- **Bus** moved 2026-12-26 after snapshot `backup-before-bus-dns-2026-12-26`. Public `next_bus` links stay on
+  `bus.billdingsoftware.com`. To undo while the wildcard still points to Scala, remove Netlify `bus` A
+  `6b2ffc71f962b9225ad00bf8` and AAAA `6b2ffc714ca2175b6e3d036f`. Keep Blood serving cached requests through DNS expiry.
+- **Traffic** moved next after snapshot `backup-before-traffic-dns-2026-12-26`. Same rollback for `traffic` A
+  `6b2ffcc32de8558690cec591` and AAAA `6b2ffcc3e23d5b74035319b1`. Both hosts have their own Fly certificates and
+  `_acme-challenge` CNAMEs. Current `APEX_APPS=openspaces,bus,traffic` (v173).
 - Lists' "someone's shopping" heads-up and Siri adds are live on Blood, reading Scala's `list.push_key` with
   `SCALA_SIGNING_KEY`.
 - Rehearsal: the Neon branch `leaving-scala-rehearsal` (a private copy of production) and the Fly app `billding-rehearsal` (no
@@ -113,12 +119,8 @@ the matching `leaving_Scala.md` items.
      Scala's `GoogleSubscriptions` loop (its routes for connecting stay), then set `DANCE_GOOGLE_PUBLISH=on`.
 6. **Bucket CORS:** Scala's `DanceApp.BrowserOrigins` already lists every Blood origin. Hand it over only when Scala shuts
    down (`tools/BUCKET_CORS.md`).
-7. **Domains:** openspaces done 2026-12-26 (above). The rest follow in M7. Attendees use **`openspaces.billdingsoftware.com`**, so that name moves from Scala to Blood before the
-   conference.
-   - This needs a Blood host-mapping change: serving an app at `<app>.billdingsoftware.com` as well as `<app>.blood.`.
-   - It also needs a Fly certificate on `billding-blood`, a Netlify DNS change for that one name (the wildcard and apex stay on
-     Scala), and sign-in callbacks that work there.
-   - Test it on the rehearsal app first. Other Scala names follow the same path later.
+7. **Domains:** OpenSpaces, Bus and Traffic moved 2026-12-26. The apex and wildcard still serve Scala.
+   Follow DEPLOY.md for the remaining hosts. Preserve all three names when updating `APEX_APPS`.
 8. **M7:** ~~move migration ownership to Blood~~ (done 2026-12-26: snapshot `backup-before-migration-ownership-2026-12-26`;
    Scala `fbcdd64` skips Flyway when `MIGRATIONS_OWNER=blood`, which is set on `billding-software`; Blood's `fly.toml` runs
    `/app/migrate up` as its release command; to undo, remove the release command and drain releases before unsetting the secret). Then stop Scala,

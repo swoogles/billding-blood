@@ -6,7 +6,7 @@
 
 Branch `leaving-scala` in `billding-blood`. **New session? Start with [HANDOFF.md](HANDOFF.md).** Read `AGENTS.md`, `README.md`, `DEPLOY.md`, then `git status -sb` and `git log -5 --oneline`. Start at the first open task below. Check upstream changes in both repositories before assuming the inventory still matches. Keep implementation and production activation separate.
 
-**Next:** Bus and Traffic DNS await approval. Rehearse the remaining names individually, including callback URLs and MCP audiences. Ask before changing apex or wildcard DNS. Transfer bucket CORS at shutdown. Blood already owns migrations.
+**Next:** Rehearse the remaining names individually, including callback URLs and MCP audiences. Ask before further DNS changes. Transfer bucket CORS at shutdown. Blood already owns migrations.
 
 At each handoff update **Next**, check only verified items, and append date, change, tests, blockers and owner of any active work below. Keep private data, credentials and database URLs out of this public repo. Delegate isolated fixtures, inventories and tests to smaller models when available. Review history compatibility, side effects and deployments centrally.
 
@@ -97,6 +97,8 @@ For each job document trigger, pending work, retries, monitoring and rollback. T
 - [ ] Stop Scala. On errors, pause Blood workers before restoring Scala ownership and routing. Monitor a full job cycle and reconcile deliveries before archiving Scala and removing compatibility dependencies.
 
 ## Session log
+
+- 2026-12-26 — With approval, moved Bus then Traffic to Blood (`APEX_APPS=openspaces,bus,traffic`, v173). Neon branches `backup-before-bus-dns-2026-12-26` and `backup-before-traffic-dns-2026-12-26` ready before each change. Verified TLS and the apps directly over IPv4, then public DNS A/AAAA, HTTPS over IPv6, page titles, health, tool listings and calls (`next_bus` with same-origin plan URL, `compare_ring_traffic`). OpenSpaces healthy. Apex and wildcard still on Scala. Rollback record IDs in HANDOFF.md.
 
 - 2026-12-26 — `77cb314` deployed (v171) after `backup-before-openspaces-mcp-2026-12-26`: OpenSpaces tools, consent, events, location and opt-in auth host support. 637 unit tests, check, build, focused tests (18.8s), full disposable suite (124.3s) passed. Verified production health, audience, issuer and unauthenticated 401 on both OpenSpaces names, Blood home, Lists and Dance. No DNS, OAuth or sign-in key changes. The schedule view uses SSE instead of Scala's socket; a real MCP host still needs to exercise the embedded view. Blood's location device cookie requires opting in again.
 
