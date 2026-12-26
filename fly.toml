@@ -6,8 +6,9 @@ kill_timeout = "30s"
 
 [env]
   PORT = "8080"
-  # Apps are at <app>.BASE_DOMAIN, beside the Scala version's lines.billdingsoftware.com.
-  BASE_DOMAIN = "blood.billdingsoftware.com"
+  # The original hostnames are canonical. Keep existing Blood installs and their host-bound sessions working.
+  BASE_DOMAIN = "billdingsoftware.com"
+  ALIAS_DOMAIN = "blood.billdingsoftware.com"
   # DATABASE_URL, AUTH_SIGNING_KEY and AUTH_{GOOGLE,GITHUB}_CLIENT_{ID,SECRET} are Fly secrets,
   # and so are the bucket's five.
 
