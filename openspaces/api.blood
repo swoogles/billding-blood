@@ -50,6 +50,17 @@ pub struct Event {
     pub slots: Vec<Slot> = [],
     /// Oldest first.
     pub topics: Vec<Topic> = [],
+    /// Soonest first. They are in the schedule as rows of their own, and belong to no room.
+    pub activities: Vec<Activity> = [],
+    /// Biggest first, then oldest.
+    pub projects: Vec<Project> = [],
+    /// Whoever signed up to give a lightning talk, oldest first.
+    pub talks: Vec<Talk> = [],
+    /// The earliest and latest an activity may be, as slots have their times, or "" while there are no slots.
+    pub from: str = "",
+    pub to: str = "",
+    /// Whether the reader runs the event: only they draw lightning talks.
+    pub admin: bool = false,
 }
 
 /// `id` is made by the page, so sending it twice proposes one topic. `slot` is 0 to leave its place for later.

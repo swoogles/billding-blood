@@ -19,6 +19,7 @@ pub fn openspaces_routes(mut b: http.RouterBuilder) fails { http.RouteConflict }
     work(mut b, .Post, "/api/event/topics", TOPIC_NEW)?
     work(mut b, .Put, "/api/event/topics/{id}/vote", TOPIC_VOTE)?
     work(mut b, .Put, "/api/event/topics/{id}/title", TOPIC_NAME)?
+    openspaces_entity_routes(mut b)?
 }
 
 /// Someone asking. `me` is who they are in every one of its tables: their GitHub login if they've ever signed in with it, else their email.
@@ -41,14 +42,15 @@ pub fn answer_openspaces(config: Config, req: http.Request, route: u32, who: str
     if route == EVENT { return http.Response.json(200, a.event()?) }
     if !a.may_join()? { fail Refusal { status: 403, why: "You can look around. To propose and vote, ask to take part." } }
     let id = req.param(0) ?? ""
-    if route == TOPIC_NEW { a.propose(sent<openspaces.Proposal>(req)?)? }
+    if is_entity_route(route) { a.change_entity(req, route)? }
+    else if route == TOPIC_NEW { a.propose(sent<openspaces.Proposal>(req)?)? }
     else if route == TOPIC_VOTE { a.vote(id, sent<openspaces.Vote>(req)?.interested)? }
     else if route == TOPIC_NAME { a.rename(id, checked_title(sent<openspaces.Title>(req)?.title)?)? }
     Live.look(OPENSPACES, THE_EVENT)
     http.Response.json(200, a.event()?)
 }
 
-priv fn Goer.may_join(a: Goer) -> bool needs { Db } fails { DbFailed } { was_given(a.config, a.email, OPENSPACES, "")? }
+fn Goer.may_join(a: Goer) -> bool needs { Db } fails { DbFailed } { was_given(a.config, a.email, OPENSPACES, "")? }
 
 priv fn checked_title(raw: str) -> str fails { Refusal } {
     let title = txt.squished(raw)
@@ -57,10 +59,10 @@ priv fn checked_title(raw: str) -> str fails { Refusal } {
 }
 
 /// Someone's name as others see it. Until they have one it's what they're known by, and nobody's email is for everyone to see.
-priv fn shown_as(name: str) -> str { if name.contains("@") { txt.first_name(name) } else { name.clone() } }
+fn shown_as(name: str) -> str { if name.contains("@") { txt.first_name(name) } else { name.clone() } }
 
 /// `u`'s name, in SQL.
-priv const NAME: str = "coalesce(nullif(trim(u.display_name), ''), u.github_username)"
+const NAME: str = "coalesce(nullif(trim(u.display_name), ''), u.github_username)"
 
 priv fn Goer.event(a: Goer) -> openspaces.Event needs { Db } fails { DbFailed } {
     let e = openspaces.Event { name: shown_as(a.own_name()?) }
@@ -90,6 +92,7 @@ priv fn Goer.event(a: Goer) -> openspaces.Event needs { Db } fails { DbFailed } 
             people: [shown_as(name) for name in words_at(row, 7)],
         })
     }
+    a.fill_entities(mut e)?
     e
 }
 
@@ -102,7 +105,7 @@ priv fn Goer.own_name(a: Goer) -> str needs { Db } fails { DbFailed } {
 }
 
 /// Makes a change to the event, all of it or none, with nobody else changing it meanwhile in either version. `change` looks at the tables for itself.
-priv fn Goer.change(a: Goer, stage: str, change: || -> () from { change } fails E) needs { Db } fails { DbFailed, E } {
+fn Goer.change(a: Goer, stage: str, change: || -> () from { change } fails E) needs { Db } fails { DbFailed, E } {
     let name = a.own_name()?
     all_or_nothing("openspaces-$stage", || {
         let _ = event_sql("patience", "SET LOCAL lock_timeout = '5s'", [])?

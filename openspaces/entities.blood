@@ -1,0 +1,191 @@
+/// What the server and page send each other about activities, hackathon projects and lightning talks, and the Scala app's rules for them.
+namespace openspaces
+
+pub const ACTIVITY_SHORTEST: u64 = 3
+pub const ACTIVITY_LONGEST: u64 = 120
+pub const PROJECT_SHORTEST: u64 = 3
+pub const PROJECT_LONGEST: u64 = 80
+/// How many days either side of the conference's slots an activity may be.
+pub const DAYS_AROUND: u64 = 3
+/// A project this big is getting too big for one group.
+pub const BIG_PROJECT: u64 = 5
+/// How many lightning talks fit a night.
+pub const TALK_SLOTS: u64 = 10
+
+/// Something to do at a time, which belongs to no room. `people` are the names of everyone interested, in the order they said so.
+/// `stand` is what the reader said: `Out` is a "not for me" they won't be asked about again.
+@derive(std.Json)
+pub struct Activity {
+    pub id: str,
+    pub text: str,
+    /// The conference's own time, as 2026-03-03T09:00.
+    pub at: str,
+    pub by: str,
+    pub mine: bool = false,
+    pub people: Vec<str> = [],
+    pub stand: Stand = Stand.Unsaid,
+}
+
+/// A hackathon project, and the names of its members. `here` is whether the reader is one: nobody is in more than one.
+@derive(std.Json)
+pub struct Project {
+    pub id: str,
+    pub title: str,
+    pub by: str,
+    pub mine: bool = false,
+    pub here: bool = false,
+    pub people: Vec<str> = [],
+}
+
+/// Someone who'll give a lightning talk, and when they do: `night` is "" until one is drawn for them.
+@derive(std.Json)
+pub struct Talk {
+    pub id: str,
+    pub who: str,
+    pub mine: bool = false,
+    pub night: str = "",
+    pub slot: u64 = 0,
+}
+
+/// `id` is made by the page, so sending it twice makes one activity.
+@derive(std.Json)
+pub struct NewActivity { pub id: str, pub text: str, pub at: str }
+
+@derive(std.Json)
+pub struct ActivityEdit { pub text: str, pub at: str }
+
+/// `leaving` is the project they're in already and are giving up for this one, or "".
+@derive(std.Json)
+pub struct NewProject { pub id: str, pub title: str, pub leaving: str = "" }
+
+@derive(std.Json, Copy)
+pub struct Taking { pub participating: bool }
+
+/// The nights there are lightning talks, with their dates. Earlier first.
+pub const NIGHTS: Vec<(str, str)> = [("Tuesday", "2026-03-03"), ("Thursday", "2026-03-05")]
+
+/// A seat on a night: which talk it is. Seats are the numbers 1 to [[TALK_SLOTS]].
+@derive(std.Json)
+pub struct Seat { pub night: str, pub slot: u64 }
+
+pub fn activity_problem(text: str) -> Option<str> {
+    let n = txt.count_chars(text.trim())
+    if n < ACTIVITY_SHORTEST { .Some("Activity description must be at least $ACTIVITY_SHORTEST characters") }
+    else if n > ACTIVITY_LONGEST { .Some("Activity description must be $ACTIVITY_LONGEST characters or less") }
+    else { .None }
+}
+
+pub fn project_problem(title: str) -> Option<str> {
+    let n = txt.count_chars(title.trim())
+    if n < PROJECT_SHORTEST { .Some("Title must be at least $PROJECT_SHORTEST characters") }
+    else if n > PROJECT_LONGEST { .Some("Title must be under $PROJECT_LONGEST characters") }
+    else { .None }
+}
+
+/// Whether `at` is a date and time as 2026-03-03T09:00, so nothing else has to doubt it.
+pub fn at_is_valid(at: str) -> bool {
+    if at.len() != 16 || at.byte(10) != 84 { return false }
+    if (try std.time.parse_date(at[0..10])).is_err() { return false }
+    let .Some(hour) = (try std.num.parse_u64(at[11..13])).ok() else { return false }
+    let .Some(minute) = (try std.num.parse_u64(at[14..16])).ok() else { return false }
+    at.byte(13) == 58 && hour < 24 && minute < 60
+}
+
+/// Whether an activity may be at `at`: no earlier than `from` and no later than `to`, which are three days either side of the
+/// slots. All of them are times as 2026-03-03T09:00, so they go in order as text. With no slots there's no window, and nothing fits.
+pub fn within(at: str, from: str, to: str) -> bool { !from.is_empty() && !to.is_empty() && at_is_valid(at) && at >= from && at <= to }
+
+pub fn Activity.pull(a: Activity) -> str { if a.stand == .Unsaid { "" } else { "${a.people.len()} interested" } }
+
+/// "Tue 3, 9:00"
+pub fn Activity.when(a: Activity) -> str {
+    let .Some(d) = (try std.time.parse_date(a.at[0..10])).ok() else { return "" }
+    "${txt.weekday_day(d)}, ${clock(a.at)}"
+}
+
+/// What becomes of an activity if the reader, called `me`, says it isn't for them: the one who made it hands it on, or ends it.
+pub fn Activity.without(a: Activity, me: str) -> Leaving<str> {
+    let others = a.people.filter(|p: str| -> bool { p != me })
+    leaving(a.mine && a.stand == .In, if others.is_empty() { .None } else { .Some(others[0].clone()) })
+}
+
+pub fn Event.activity(e: Event, id: str) -> Option<Activity> {
+    for a in e.activities { if a.id == id { return .Some(a.clone()) } }
+    .None
+}
+
+/// The activities the reader hasn't said anything about.
+pub fn Event.unsaid_activities(e: Event) -> Vec<Activity> { e.activities.filter(|a: Activity| -> bool { a.stand == .Unsaid }) }
+
+pub fn Project.is_big(p: Project) -> bool { p.people.len() > BIG_PROJECT }
+
+/// What becomes of a project if the reader, called `me`, leaves it.
+pub fn Project.without(p: Project, me: str) -> Leaving<str> {
+    let others = p.people.filter(|n: str| -> bool { n != me })
+    leaving(p.mine, if others.is_empty() { .None } else { .Some(others[0].clone()) })
+}
+
+pub fn Event.project(e: Event, id: str) -> Option<Project> {
+    for p in e.projects { if p.id == id { return .Some(p.clone()) } }
+    .None
+}
+
+/// The project the reader is in.
+pub fn Event.my_project(e: Event) -> Option<Project> {
+    for p in e.projects { if p.here { return .Some(p.clone()) } }
+    .None
+}
+
+/// The reader's own lightning talk, if they signed up.
+pub fn Event.my_talk(e: Event) -> Option<Talk> {
+    for t in e.talks { if t.mine { return .Some(t.clone()) } }
+    .None
+}
+
+/// The numbers of the seats left on `night`, given the ones `taken`.
+pub fn open_seats(night: str, taken: Vec<Seat>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for slot in 1..=TALK_SLOTS { if !taken_has(taken, night, slot) { out.push(slot) } }
+    out
+}
+
+priv fn taken_has(taken: Vec<Seat>, night: str, slot: u64) -> bool {
+    for s in taken { if s.night == night && s.slot == slot { return true } }
+    false
+}
+
+/// The first night that isn't over, as of `today` (2026-03-03), with a seat left.
+pub fn next_night(today: str, taken: Vec<Seat>) -> Option<str> {
+    for n in NIGHTS { let (night, date) = n.clone(); if date >= today && !open_seats(night, taken).is_empty() { return .Some(night) } }
+    .None
+}
+
+/// Who gets which seat of the next night with one: the talks `waiting`, in the order chosen for them, take its open seats from the first.
+/// Nothing if there's no such night. The order is the caller's to choose, so it can be random.
+pub fn drawn(today: str, taken: Vec<Seat>, waiting: Vec<str>) -> Option<(str, Vec<(str, u64)>)> {
+    let .Some(night) = next_night(today, taken) else { return .None }
+    let seats = open_seats(night, taken)
+    let out: Vec<(str, u64)> = []
+    for i in 0..std.num.min(seats.len(), waiting.len()) { out.push((waiting[i].clone(), seats[i])) }
+    .Some((night.clone(), out))
+}
+
+/// "Tuesday night, talk 3", or "Waiting for a seat".
+pub fn Talk.place(t: Talk) -> str { if t.night.is_empty() { "Waiting for a seat" } else { "${t.night} night, talk ${t.slot}" } }
+
+/// "Fri, Feb 27", from 2026-02-27T09:00, or "".
+pub fn day_words(at: str) -> str {
+    if at.len() < 10 { return "" }
+    let .Some(d) = (try std.time.parse_date(at[0..10])).ok() else { return "" }
+    "${std.time.weekday_short(std.time.weekday(d))}, ${txt.month_day(d)}"
+}
+
+/// The talks given on `night`, by seat.
+pub fn Event.night_talks(e: Event, night: str) -> Vec<Talk> {
+    let out = e.talks.filter(|t: Talk| -> bool { t.night == night })
+    out.sort_by(|a: Talk, b: Talk| -> Ordering { if a.slot < b.slot { .Less } else if a.slot > b.slot { .Greater } else { .Equal } })
+    out
+}
+
+/// How many talks have no seat yet.
+pub fn Event.waiting_talks(e: Event) -> u64 { e.talks.filter(|t: Talk| -> bool { t.night.is_empty() }).len() }

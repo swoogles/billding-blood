@@ -1,0 +1,242 @@
+/// OpenSpaces' activities, hackathon projects and lightning talks: what they say to the server, and what's on their screens.
+namespace client
+
+const ACT_NEW: str = "act-new"
+const ACT_EDIT: str = "act-edit"
+priv const ACT_SURE: str = "act-sure"
+priv const PROJ_NEW: str = "proj-new"
+priv const PROJ_SWAP: str = "proj-swap"
+priv const PROJ_SWITCH: str = "proj-switch"
+priv const PROJ_LEAVE: str = "proj-leave"
+priv const PROJ_TITLE: str = "proj-title"
+
+priv const PATH: str = "/api/event"
+
+/// Asks what an activity is, and when. `why` is what was wrong with the last try. `id` says whether it's new or being changed.
+priv fn Model.ask_for_activity(mut m: Model, id: str, text: str, day: str, time: str, why: str) {
+    let e = m.spaces.event.clone()
+    let about = if why.is_empty() { "Any time from ${openspaces.day_words(e.from)} to ${openspaces.day_words(e.to)}, near the sessions." } else { why.clone() }
+    m.spaces.typed = [text.clone(), day.clone(), time.clone()]
+    m.page.show_form(kit.a_form(id, if id == ACT_NEW { "Suggest an activity" } else { "Change the activity" }, about, if id == ACT_NEW { "Suggest it" } else { "Save" },
+        [kit.Field { label: "What shall we do?", value: text.clone() }, kit.Field { label: "Day", kind: "date", value: day.clone() }, kit.Field { label: "Time", kind: "time", value: time.clone() }]))
+}
+
+/// Offers the form again, as it was filled in, for what the server turned down.
+fn Model.ask_again_for_activity(mut m: Model, id: str, why: str) {
+    let typed = m.spaces.typed.clone()
+    m.ask_for_activity(id, typed.get_cloned(0) ?? "", typed.get_cloned(1) ?? "", typed.get_cloned(2) ?? "", why)
+}
+
+priv fn Model.leaving_words(m: Model, p: openspaces.Project) -> str {
+    match p.without(m.spaces.event.name) {
+        .Carries => "You'll leave “${p.title}”.",
+        .HandsTo(next) => "You'll hand ownership of “${p.title}” to $next.",
+        .Ends => "“${p.title}” will be deleted since no one else has joined.",
+    }
+}
+
+/// What a form or a question was filled in with, if it was one of these. Whether it was.
+fn Model.entity_filled(mut m: Model, f: kit.Filled) -> bool {
+    let said = (f.values.get(0) ?? "").trim()
+    if f.id == ACT_NEW || f.id == ACT_EDIT {
+        let day = (f.values.get(1) ?? "").trim()
+        let time = (f.values.get(2) ?? "").trim()
+        let at = if time.len() > 5 { "${day}T${time[0..5]}" } else { "${day}T$time" }
+        let e = m.spaces.event.clone()
+        if openspaces.activity_problem(said) is .Some(why) { m.ask_for_activity(f.id.clone(), said, day, time, why); return true }
+        if !openspaces.at_is_valid(at) { m.ask_for_activity(f.id.clone(), said, day, time, "Please choose a valid date and time"); return true }
+        if !openspaces.within(at, e.from, e.to) { m.ask_for_activity(f.id.clone(), said, day, time, "Pick a time within ${openspaces.DAYS_AROUND} days of the conference's sessions."); return true }
+        m.spaces.typed = [said.clone(), day.clone(), time.clone()]
+        if f.id == ACT_NEW {
+            m.page.write(ACT_NEW, "POST", "$PATH/activities", std.json.encode(openspaces.NewActivity { id: m.page.new_id(), text: said.clone(), at: at.clone() }), "")
+            m.page.say("Added for ${openspaces.day_words(at)}.")
+        } else {
+            m.page.write(ACT_EDIT, "PUT", "$PATH/activities/${m.spaces.about}", std.json.encode(openspaces.ActivityEdit { text: said.clone(), at: at.clone() }), "")
+        }
+        return true
+    }
+    if f.id == ACT_SURE { m.vote_activity(m.spaces.about.clone(), false); return true }
+    if f.id == PROJ_NEW {
+        if openspaces.project_problem(said) is .Some(why) { m.ask_for_project(said, why); return true }
+        if m.spaces.event.my_project() is .Some(now) {
+            m.spaces.proposed = said.clone()
+            m.spaces.about = now.id.clone()
+            m.page.confirm(PROJ_SWAP, "Create “$said”?", m.leaving_words(now), "Leave & create")
+        } else { m.make_project(said, "") }
+        return true
+    }
+    if f.id == PROJ_SWAP { let title = m.spaces.proposed.clone(); let leaving = m.spaces.about.clone(); m.make_project(title, leaving); return true }
+    if f.id == PROJ_SWITCH { m.write_project("join", m.spaces.about.clone()); return true }
+    if f.id == PROJ_LEAVE { m.write_project("leave", m.spaces.about.clone()); return true }
+    if f.id == PROJ_TITLE {
+        if openspaces.project_problem(said) is .Some(why) { let id = m.spaces.about.clone(); m.ask_for_project_title(id, said, why); return true }
+        m.page.write(PROJ_TITLE, "PUT", "$PATH/projects/${m.spaces.about}/title", std.json.encode(openspaces.Title { title: said.clone() }), "")
+        return true
+    }
+    false
+}
+
+priv fn Model.vote_activity(mut m: Model, id: str, interested: bool) {
+    m.page.write("act-vote", "PUT", "$PATH/activities/$id/interest", std.json.encode(openspaces.Vote { interested }), "")
+}
+
+priv fn Model.write_project(mut m: Model, what: str, id: str) { m.page.write("proj-$what", "PUT", "$PATH/projects/$id/$what", "{}", "") }
+
+priv fn Model.make_project(mut m: Model, title: str, leaving: str) {
+    m.page.write(PROJ_NEW, "POST", "$PATH/projects", std.json.encode(openspaces.NewProject { id: m.page.new_id(), title: title.clone(), leaving: leaving.clone() }), "")
+    m.page.say("Made “$title”.")
+}
+
+priv fn Model.ask_for_project(mut m: Model, title: str, why: str) {
+    m.page.show_form(kit.a_form(PROJ_NEW, "Start a project", if why.is_empty() { "Hack on something together on Wednesday." } else { why.clone() }, "Start it",
+        [kit.Field { label: "What's the project called?", value: title.clone() }]))
+}
+
+priv fn Model.ask_for_project_title(mut m: Model, id: str, title: str, why: str) {
+    m.spaces.about = id.clone()
+    m.page.show_form(kit.a_form(PROJ_TITLE, "Rename the project", why.clone(), "Save", [kit.Field { label: "What's the project called?", value: title.clone() }]))
+}
+
+/// What the buttons of these screens do. Anything else is for the topics.
+fn Model.entity_msg(mut m: Model, msg: SpaceMsg) {
+    let e = m.spaces.event.clone()
+    match msg {
+        .ActIn(i) => { if i < e.activities.len() { m.vote_activity(e.activities[i].id.clone(), true) } },
+        .ActOut(i) => {
+            if i >= e.activities.len() { return }
+            let a = e.activities[i].clone()
+            let (title, about, yes) = match a.without(e.name.clone()) {
+                .Carries => { m.vote_activity(a.id.clone(), false); return },
+                .HandsTo(next) => ("Hand it to $next?", "You made “${a.text}”, and $next has been interested the longest.", "Hand it over"),
+                .Ends => ("Drop “${a.text}”?", "You made it, and nobody else has said they're interested, so it goes away.", "Drop it"),
+            }
+            m.spaces.about = a.id.clone()
+            m.page.confirm(ACT_SURE, title, about, yes)
+        },
+        .ActEdit(i) => {
+            if i >= e.activities.len() { return }
+            m.spaces.about = e.activities[i].id.clone()
+            let at = e.activities[i].at.clone()
+            m.ask_for_activity(ACT_EDIT, e.activities[i].text.clone(), at[0..10].clone(), at[11..16].clone(), "")
+        },
+        .NewActivity => m.ask_for_activity(ACT_NEW, "", "", "", ""),
+        .ProjJoin(i) => {
+            if i >= e.projects.len() { return }
+            let p = e.projects[i].clone()
+            if e.my_project() is .Some(now) {
+                m.spaces.about = p.id.clone()
+                m.page.confirm(PROJ_SWITCH, "Join “${p.title}”?", m.leaving_words(now), "Switch project")
+            } else { m.write_project("join", p.id.clone()) }
+        },
+        .ProjLeave(i) => {
+            if i >= e.projects.len() { return }
+            let p = e.projects[i].clone()
+            m.spaces.about = p.id.clone()
+            let ends = p.without(e.name.clone()) == .Ends
+            m.page.confirm(PROJ_LEAVE, if ends { "Delete “${p.title}”?" } else { "Leave “${p.title}”?" }, m.leaving_words(p), if ends { "Delete project" } else { "Leave project" })
+        },
+        .ProjRename(i) => { if i < e.projects.len() { m.ask_for_project_title(e.projects[i].id.clone(), e.projects[i].title.clone(), "") } },
+        .NewProject => m.ask_for_project("", ""),
+        .TalkIn => m.page.write("talk", "PUT", "$PATH/talk", std.json.encode(openspaces.Taking { participating: true }), ""),
+        .TalkOut => m.page.write("talk", "PUT", "$PATH/talk", std.json.encode(openspaces.Taking { participating: false }), ""),
+        .TalkDraw => m.page.write("draw", "POST", "$PATH/talks/draw", "{}", ""),
+        _ => {},
+    }
+}
+
+// What's on them.
+
+/// How many are interested, unless it would sway someone who's yet to say.
+priv fn Model.activity_pull(m: Model, a: openspaces.Activity) -> str { if m.spaces.event.may_join() { a.pull() } else { "${a.people.len()} interested" } }
+
+/// An activity, as a card with what the reader may do about it. `small` is for among others, as in the schedule.
+fn Model.activity_row(m: Model, a: openspaces.Activity, small: bool) -> kit.Row<Msg> {
+    let i = m.activity_at(a.id.clone())
+    let buttons: Vec<kit.Button<Msg>> = []
+    if m.spaces.event.may_join() {
+        if a.mine { buttons.push(space_button("edit-$i", "Edit", .ActEdit(i), .Plain)) }
+        if a.stand != .In { buttons.push(space_button("in-$i", "Interested", .ActIn(i), .Primary)) }
+        if a.stand != .Out { buttons.push(space_button("out-$i", "Not for me", .ActOut(i), .Plain)) }
+    }
+    let head = txt.dotted([if small { openspaces.clock(a.at) } else { a.when() }, "Activity", if a.mine { "You" } else { a.by.clone() }, m.activity_pull(a)])
+    if small { return m.page.card_row<Msg>(head, a.text.clone(), "", buttons) }
+    m.page.quote_row<Msg>(head, a.text.clone(), "", buttons)
+}
+
+priv fn Model.activity_at(m: Model, id: str) -> u64 {
+    for i in 0..m.spaces.event.activities.len() { if m.spaces.event.activities[i].id == id { return i } }
+    m.spaces.event.activities.len()
+}
+
+priv fn Model.project_at(m: Model, id: str) -> u64 {
+    for i in 0..m.spaces.event.projects.len() { if m.spaces.event.projects[i].id == id { return i } }
+    m.spaces.event.projects.len()
+}
+
+/// Lightning talks, and the activities people suggest.
+fn activities_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let e = m.spaces.event.clone()
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Activities")]
+    m.ask_rows(mut rows)
+    rows.push(.Heading("Lightning talks"))
+    if e.my_talk() is .Some(t) {
+        m.say_note(mut rows, "You're giving one. ${t.place()}.")
+        if t.night.is_empty() { m.say_note(mut rows, "Spots will be drawn at random, a night at a time.") }
+        rows.push(.Press(space_button("talk-out", "Opt out of lightning talks", .TalkOut, .Plain)))
+    } else if e.may_join() {
+        m.say_note(mut rows, "Give a few minutes' talk on a night. Spots are drawn at random.")
+        rows.push(.Press(space_button("talk-in", "Sign up for a lightning talk", .TalkIn, .Primary)))
+    }
+    if e.admin { rows.push(.Press(space_button("talk-draw", "Draw for the next night", .TalkDraw, .Plain))) }
+    for n in openspaces.NIGHTS {
+        let (night, _) = n.clone()
+        let given = e.night_talks(night.clone())
+        if given.is_empty() { continue }
+        rows.push(.Heading("$night night"))
+        for t in given { m.say_note(mut rows, "${t.slot}. ${t.who}") }
+    }
+    if e.waiting_talks() > 0 { m.say_note(mut rows, "${e.waiting_talks()} waiting for a seat.") }
+    rows.push(.Gap)
+    rows.push(.Heading("Hackathon"))
+    m.say_note(mut rows, "${e.projects.len()} ${if e.projects.len() == 1 { "project" } else { "projects" }} for Wednesday. Join one or start your own.")
+    rows.push(.Press(space_button("hack", "Hackathon projects", .Hack, .Plain)))
+    rows.push(.Gap)
+    rows.push(.Heading("Things to do"))
+    if e.activities.is_empty() { m.say_note(mut rows, if e.may_join() { "Nothing suggested yet. Be the first." } else { "Nothing suggested yet." }); return rows }
+    let fresh = if e.may_join() { e.unsaid_activities() } else { [] }
+    if !fresh.is_empty() {
+        m.say_note(mut rows, if fresh.len() == 1 { "One activity to weigh in on." } else { "${fresh.len()} activities to weigh in on, one at a time." })
+        rows.push(m.activity_row(fresh[0].clone(), false))
+    }
+    let said = if e.may_join() { e.activities.filter(|a: openspaces.Activity| -> bool { a.stand != .Unsaid }) } else { e.activities.clone() }
+    if !said.is_empty() && e.may_join() { rows.push(.Heading("You've weighed in")) }
+    for a in said { rows.push(m.activity_row(a, true)) }
+    rows
+}
+
+/// The Wednesday hackathon's projects: the one they're in, then the rest.
+fn hack_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let e = m.spaces.event.clone()
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Hackathon")]
+    m.ask_rows(mut rows)
+    if e.my_project() is .Some(p) {
+        rows.push(.Heading("Your project"))
+        rows.push(m.project_row(p))
+    } else if e.may_join() { m.say_note(mut rows, "You haven't joined a project yet. Make your own or join one below.") }
+    let others = e.projects.filter(|p: openspaces.Project| -> bool { !p.here })
+    if e.projects.is_empty() { m.say_note(mut rows, "No projects yet. Be the first to propose one!") }
+    if !others.is_empty() { rows.push(.Heading("All projects")) }
+    for p in others { rows.push(m.project_row(p)) }
+    rows
+}
+
+priv fn Model.project_row(m: Model, p: openspaces.Project) -> kit.Row<Msg> {
+    let i = m.project_at(p.id.clone())
+    let buttons: Vec<kit.Button<Msg>> = []
+    if m.spaces.event.may_join() {
+        if p.mine { buttons.push(space_button("rename-$i", "Rename", .ProjRename(i), .Plain)) }
+        if p.here { buttons.push(space_button("leave-$i", "Leave", .ProjLeave(i), .Plain)) } else { buttons.push(space_button("join-$i", "Join", .ProjJoin(i), .Primary)) }
+    }
+    let head = txt.dotted(["${p.people.len()} ${if p.people.len() == 1 { "person" } else { "people" }}", if p.mine { "You lead it" } else { "Led by ${p.by}" }, if p.is_big() && !p.here { "Getting big" } else { "" }])
+    m.page.card_row<Msg>(head, p.title.clone(), std.text.join(p.people.clone(), ", "), buttons)
+}

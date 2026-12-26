@@ -1,0 +1,411 @@
+/// OpenSpaces' activities, hackathon projects and lightning talks, on the Scala app's tables, by its rules:
+/// - An activity is at a time within three days of the conference's slots. Only whoever made it edits or deletes it. Interest is yes or no, and a no
+///   is remembered. When whoever made it says no, it goes to whoever was interested longest, or ends if nobody else was.
+/// - Nobody is in more than one hackathon project. Joining another leaves the one they were in, and leaving as the last owner ends it.
+/// - A lightning talk is a sign-up, one each. Only an admin draws the nights' talks.
+/// Every change takes the same lock as the topics' ([[Goer.change]]) and adds to `confirmed_actions` in the shapes the Scala app's
+/// `ActivityActionConfirmed`, `HackathonProjectActionConfirmed` and `LightningTalkActionConfirmed` have. What it turns down it doesn't write,
+/// as the Scala app doesn't. Nothing here touches a Slack column.
+namespace billding
+
+const OS_ACTIVITY_NEW: u32 = 1104
+const OS_ACTIVITY_VOTE: u32 = 1105
+const OS_ACTIVITY_EDIT: u32 = 1106
+const OS_ACTIVITY_GONE: u32 = 1107
+const OS_PROJECT_NEW: u32 = 1108
+const OS_PROJECT_JOIN: u32 = 1109
+const OS_PROJECT_LEAVE: u32 = 1110
+const OS_PROJECT_NAME: u32 = 1111
+const OS_PROJECT_GONE: u32 = 1112
+const OS_TALK_TAKE: u32 = 1113
+const OS_TALK_DRAW: u32 = 1114
+
+pub fn openspaces_entity_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Post, "/api/event/activities", OS_ACTIVITY_NEW)?
+    work(mut b, .Put, "/api/event/activities/{id}/interest", OS_ACTIVITY_VOTE)?
+    work(mut b, .Put, "/api/event/activities/{id}", OS_ACTIVITY_EDIT)?
+    work(mut b, .Delete, "/api/event/activities/{id}", OS_ACTIVITY_GONE)?
+    work(mut b, .Post, "/api/event/projects", OS_PROJECT_NEW)?
+    work(mut b, .Put, "/api/event/projects/{id}/join", OS_PROJECT_JOIN)?
+    work(mut b, .Put, "/api/event/projects/{id}/leave", OS_PROJECT_LEAVE)?
+    work(mut b, .Put, "/api/event/projects/{id}/title", OS_PROJECT_NAME)?
+    work(mut b, .Delete, "/api/event/projects/{id}", OS_PROJECT_GONE)?
+    work(mut b, .Put, "/api/event/talk", OS_TALK_TAKE)?
+    work(mut b, .Post, "/api/event/talks/draw", OS_TALK_DRAW)?
+}
+
+/// Whether `route` is one of these.
+fn is_entity_route(route: u32) -> bool { route >= OS_ACTIVITY_NEW && route <= OS_TALK_DRAW }
+
+/// How the Scala app writes a time: 2026-03-03T09:00.
+priv const STAMP: str = "'YYYY-MM-DD\"T\"HH24:MI'"
+
+/// How many milliseconds since 1970 `at` is, in SQL.
+priv fn ms_of(at: str) -> str { "floor(extract(epoch FROM $at) * 1000)::bigint" }
+
+/// Makes whichever of these `route` is, as the Scala app's services do. `id` is the one in the path.
+fn Goer.change_entity(a: Goer, req: http.Request, route: u32) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let id = req.param(0) ?? ""
+    if route == OS_ACTIVITY_NEW { a.activity_new(sent<openspaces.NewActivity>(req)?)? }
+    else if route == OS_ACTIVITY_VOTE { a.activity_vote(id, sent<openspaces.Vote>(req)?.interested)? }
+    else if route == OS_ACTIVITY_EDIT { let e = sent<openspaces.ActivityEdit>(req)?; a.activity_edit(id, e.text, e.at)? }
+    else if route == OS_ACTIVITY_GONE { a.activity_gone(id)? }
+    else if route == OS_PROJECT_NEW { a.project_new(sent<openspaces.NewProject>(req)?)? }
+    else if route == OS_PROJECT_JOIN { a.project_join(id)? }
+    else if route == OS_PROJECT_LEAVE { a.project_leave(id)? }
+    else if route == OS_PROJECT_NAME { a.project_name(id, sent<openspaces.Title>(req)?.title)? }
+    else if route == OS_PROJECT_GONE { a.project_gone(id)? }
+    else if route == OS_TALK_TAKE { a.talk_take(sent<openspaces.Taking>(req)?.participating)? }
+    else if route == OS_TALK_DRAW { a.talk_draw()? }
+}
+
+/// `sql` as one row of what it asks for, or nothing.
+priv fn row_of(found: pg.QueryResult) -> Option<Vec<Option<Vec<u8>>>> { if found.rows.is_empty() { .None } else { .Some(found.rows[0].clone()) } }
+
+/// Adds to `confirmed_actions`, as the Scala app does for what it confirms: `kind` of `entity`, with `body` the SQL of what it holds, which may use `$$2` on.
+/// `actor` is who the Scala app names: only some of them have one.
+priv fn Goer.logged(a: Goer, entity: str, kind: str, actor: Option<str>, body: str, params: Vec<pg.Param>) needs { Db } fails { DbFailed } {
+    let all: Vec<pg.Param> = [maybe(actor)]
+    for p in params { all.push(p.clone()) }
+    let _ = event_sql("logged", "INSERT INTO openspaces.confirmed_actions (entity_type, action_type, payload, actor) VALUES ('$entity', '$kind', jsonb_build_object('$kind', $body), $$1::text)", all)?
+}
+
+/// A number for a new row of `what` that `p` made, so it can't be anyone else's, and that sending `p` twice makes the same.
+priv fn Goer.made_id(a: Goer, what: str, p: str) -> str needs { Db } fails { DbFailed } {
+    first_of(event_sql("id", "SELECT (hashtextextended($$1, 0) & 9223372036854775807)::text", [t("$what ${a.me} $p")])?) ?? ""
+}
+
+priv fn gone(what: str) -> Refusal { Refusal { status: 404, why: "That $what is gone." } }
+
+priv fn only_whoever_made(what: str, does: str) -> Refusal { Refusal { status: 403, why: "Only whoever $what can $does it." } }
+
+// Activities.
+
+/// The earliest and latest an activity may be, or "" for both when there are no slots.
+priv fn Goer.window(a: Goer) -> (str, str) needs { Db } fails { DbFailed } {
+    let found = event_sql("window", """
+        SELECT to_char(min(start_time) - interval '${openspaces.DAYS_AROUND} days', $STAMP), to_char(max(start_time) + interval '${openspaces.DAYS_AROUND} days', $STAMP)
+        FROM openspaces.time_slots
+        """, [])?
+    let .Some(row) = row_of(found) else { return ("", "") }
+    (text_at(row, 0), text_at(row, 1))
+}
+
+priv fn Goer.checked_when(a: Goer, at: str) needs { Db } fails { DbFailed, Refusal } {
+    if !openspaces.at_is_valid(at) { fail asks("Please choose a valid date and time") }
+    let (from, to) = a.window()?
+    if !openspaces.within(at, from, to) { fail asks("Pick a time within ${openspaces.DAYS_AROUND} days of the conference's sessions.") }
+}
+
+/// Who made activity `id`, if there is such a one.
+priv fn Goer.activity_maker(a: Goer, id: str) -> Option<str> needs { Db } fails { DbFailed } {
+    first_of(event_sql("activity", "SELECT creator FROM openspaces.activities WHERE id::text = $$1 AND deleted_at IS NULL", [t(id)])?)
+}
+
+/// Adds an activity they made, and are interested in. One that's there already was sent twice.
+priv fn Goer.activity_new(a: Goer, p: openspaces.NewActivity) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    check_id(p.id, "activity")?
+    let text = p.text.trim()
+    if openspaces.activity_problem(text) is .Some(why) { fail asks(why) }
+    a.change("activity-new", || {
+        let id = a.made_id("activity", p.id)?
+        if first_of(event_sql("there", "SELECT id::text FROM openspaces.activities WHERE id = $$1::bigint", [t(id)])?) is .Some(_) { return }
+        a.checked_when(p.at)?
+        let _ = event_sql("add", "INSERT INTO openspaces.activities (id, description, creator, event_time) VALUES ($$1::bigint, $$2, $$3, $$4::timestamp)", [t(id), t(text), t(a.me), t(p.at)])?
+        let _ = event_sql("interest", "INSERT INTO openspaces.activity_interest (activity_id, github_username) VALUES ($$1::bigint, $$2)", [t(id), t(a.me)])?
+        a.logged("Activity", "Created", .Some(a.me.clone()), """
+            jsonb_build_object('activity', (SELECT jsonb_strip_nulls(jsonb_build_object('id', x.id, 'description', x.description, 'creator', x.creator, 'creatorDisplayName', u.display_name,
+              'eventTime', to_char(x.event_time, $STAMP), 'members', jsonb_build_array(jsonb_build_object('person', x.creator, 'joinedAtEpochMs', ${ms_of("x.created_at")})),
+              'createdAtEpochMs', ${ms_of("x.created_at")}, 'dismissedBy', '[]'::jsonb))
+              FROM openspaces.activities x JOIN openspaces.users u ON u.github_username = x.creator WHERE x.id = $$2::bigint))
+            """, [t(id)])?
+    })?
+    log("info", "openspaces-activity", "an activity was made", "")
+}
+
+/// Says whether they're interested. Someone who was and isn't any more is remembered as having said no. Whoever made it and doesn't want it
+/// hands it to whoever has been interested longest, or ends it if nobody else is.
+priv fn Goer.activity_vote(a: Goer, id: str, interested: bool) needs { Db } fails { DbFailed, Refusal } {
+    a.change("activity-vote", || {
+        let .Some(maker) = a.activity_maker(id)? else { fail gone("activity") }
+        let leads = maker == a.me
+        let said = event_sql("said", """
+            SELECT (EXISTS (SELECT 1 FROM openspaces.activity_interest WHERE activity_id = $$1::bigint AND github_username = $$2))::int,
+              (EXISTS (SELECT 1 FROM openspaces.activity_dismissal WHERE activity_id = $$1::bigint AND github_username = $$2))::int
+            """, [t(id), t(a.me)])?.rows[0].clone()
+        let member = number_at(said, 0) == 1 || leads
+        let dismissed = number_at(said, 1) == 1
+        if interested {
+            if member { return }
+            let _ = event_sql("undismiss", "DELETE FROM openspaces.activity_dismissal WHERE activity_id = $$1::bigint AND github_username = $$2", [t(id), t(a.me)])?
+            let _ = event_sql("interest", """
+                INSERT INTO openspaces.activity_interest (activity_id, github_username, interested_at) VALUES ($$1::bigint, $$2, now())
+                ON CONFLICT (activity_id, github_username) DO UPDATE SET interested_at = now()
+                """, [t(id), t(a.me)])?
+            a.logged("Activity", "InterestSet", .Some(a.me.clone()), """
+                jsonb_build_object('activityId', $$2::bigint, 'person', $$3::text, 'interested', true,
+                  'joinedAtEpochMs', (SELECT ${ms_of("interested_at")} FROM openspaces.activity_interest WHERE activity_id = $$2::bigint AND github_username = $$3))
+                """, [t(id), t(a.me)])?
+            return
+        }
+        if dismissed { return }
+        let dismiss = "INSERT INTO openspaces.activity_dismissal (activity_id, github_username, dismissed_at) VALUES ($$1::bigint, $$2, now()) ON CONFLICT (activity_id, github_username) DO UPDATE SET dismissed_at = now()"
+        if !member {
+            let _ = event_sql("dismiss", dismiss, [t(id), t(a.me)])?
+            a.logged("Activity", "InterestSet", .Some(a.me.clone()), "jsonb_build_object('activityId', $$2::bigint, 'person', $$3::text, 'interested', false)", [t(id), t(a.me)])?
+            return
+        }
+        let next: Option<str> = if leads {
+            first_of(event_sql("next", """
+                SELECT github_username FROM openspaces.activity_interest WHERE activity_id = $$1::bigint AND github_username <> $$2 ORDER BY interested_at, github_username LIMIT 1
+                """, [t(id), t(a.me)])?)
+        } else { .None }
+        let _ = event_sql("leave", "DELETE FROM openspaces.activity_interest WHERE activity_id = $$1::bigint AND github_username = $$2", [t(id), t(a.me)])?
+        let _ = event_sql("dismiss", dismiss, [t(id), t(a.me)])?
+        match openspaces.leaving(leads, next) {
+            .Ends => {
+                let _ = event_sql("end", "UPDATE openspaces.activities SET deleted_at = now(), updated_at = now() WHERE id = $$1::bigint", [t(id)])?
+                a.logged("Activity", "Deleted", .None, "(SELECT jsonb_strip_nulls(jsonb_build_object('activityId', id, 'slackChannelId', slack_channel_id, 'slackThreadTs', slack_thread_ts)) FROM openspaces.activities WHERE id = $$2::bigint)", [t(id)])?
+            },
+            .HandsTo(who) => {
+                let _ = event_sql("hand-on", "UPDATE openspaces.activities SET creator = $$2, updated_at = now() WHERE id = $$1::bigint", [t(id), t(who)])?
+                a.logged("Activity", "InterestSet", .Some(a.me.clone()), "jsonb_build_object('activityId', $$2::bigint, 'person', $$3::text, 'interested', false, 'newOwner', $$4::text)", [t(id), t(a.me), t(who)])?
+            },
+            .Carries => a.logged("Activity", "InterestSet", .Some(a.me.clone()), "jsonb_build_object('activityId', $$2::bigint, 'person', $$3::text, 'interested', false)", [t(id), t(a.me)])?,
+        }
+    })?
+}
+
+/// Changes what an activity is, and when. Only whoever made it can.
+priv fn Goer.activity_edit(a: Goer, id: str, text: str, at: str) needs { Db } fails { DbFailed, Refusal } {
+    let said = text.trim()
+    if openspaces.activity_problem(said) is .Some(why) { fail asks(why) }
+    if !openspaces.at_is_valid(at) { fail asks("Please choose a valid date and time") }
+    a.change("activity-edit", || {
+        let .Some(maker) = a.activity_maker(id)? else { fail gone("activity") }
+        if maker != a.me { fail only_whoever_made("made an activity", "change") }
+        a.checked_when(at)?
+        let _ = event_sql("edit", "UPDATE openspaces.activities SET description = $$2, event_time = $$3::timestamp, updated_at = now() WHERE id = $$1::bigint", [t(id), t(said), t(at)])?
+        a.logged("Activity", "Updated", .None, """
+            (SELECT jsonb_build_object('activityId', id, 'newDescription', description, 'newEventTime', to_char(event_time, $STAMP)) FROM openspaces.activities WHERE id = $$2::bigint)
+            """, [t(id)])?
+    })?
+}
+
+priv fn Goer.activity_gone(a: Goer, id: str) needs { Db } fails { DbFailed, Refusal } {
+    a.change("activity-gone", || {
+        let .Some(maker) = a.activity_maker(id)? else { fail gone("activity") }
+        if maker != a.me { fail only_whoever_made("made an activity", "delete") }
+        let _ = event_sql("end", "UPDATE openspaces.activities SET deleted_at = now(), updated_at = now() WHERE id = $$1::bigint", [t(id)])?
+        a.logged("Activity", "Deleted", .None, "(SELECT jsonb_strip_nulls(jsonb_build_object('activityId', id, 'slackChannelId', slack_channel_id, 'slackThreadTs', slack_thread_ts)) FROM openspaces.activities WHERE id = $$2::bigint)", [t(id)])?
+    })?
+}
+
+// Hackathon projects.
+
+/// The project they're in, if any.
+priv fn Goer.project_of(a: Goer) -> Option<str> needs { Db } fails { DbFailed } {
+    first_of(event_sql("mine", """
+        SELECT p.id::text FROM openspaces.hackathon_projects p JOIN openspaces.hackathon_project_members m ON m.project_id = p.id
+        WHERE m.github_username = $$1 AND m.left_at IS NULL AND p.deleted_at IS NULL ORDER BY m.joined_at DESC LIMIT 1
+        """, [t(a.me)])?)
+}
+
+/// Who owns project `id`, if there is one that isn't ended.
+priv fn Goer.project_owner(a: Goer, id: str) -> Option<str> needs { Db } fails { DbFailed } {
+    first_of(event_sql("owner", "SELECT owner FROM openspaces.hackathon_projects WHERE id::text = $$1 AND deleted_at IS NULL", [t(id)])?)
+}
+
+/// Takes them out of project `id`, which they're in. If they own it, it goes to whoever joined next, or ends if nobody else is in it.
+priv fn Goer.project_out(a: Goer, id: str, owner: str) needs { Db } fails { DbFailed } {
+    let next: Option<str> = if owner == a.me {
+        first_of(event_sql("next", """
+            SELECT github_username FROM openspaces.hackathon_project_members WHERE project_id = $$1::bigint AND left_at IS NULL AND github_username <> $$2
+            ORDER BY joined_at, github_username LIMIT 1
+            """, [t(id), t(owner)])?)
+    } else { .None }
+    let _ = event_sql("out", "UPDATE openspaces.hackathon_project_members SET left_at = now() WHERE project_id = $$1::bigint AND github_username = $$2 AND left_at IS NULL", [t(id), t(a.me)])?
+    match (owner == a.me, next) {
+        (true, .None) => {
+            let _ = event_sql("end", "UPDATE openspaces.hackathon_projects SET deleted_at = now() WHERE id = $$1::bigint", [t(id)])?
+            a.logged("HackathonProject", "Deleted", .None, "jsonb_build_object('projectId', $$2::bigint)", [t(id)])?
+        },
+        (true, .Some(who)) => {
+            let _ = event_sql("hand-on", "UPDATE openspaces.hackathon_projects SET owner = $$2 WHERE id = $$1::bigint", [t(id), t(who)])?
+            a.logged("HackathonProject", "Left", .Some(a.me.clone()), "jsonb_build_object('projectId', $$2::bigint, 'person', $$3::text, 'newOwner', $$4::text)", [t(id), t(a.me), t(who)])?
+        },
+        (false, _) => a.logged("HackathonProject", "Left", .Some(a.me.clone()), "jsonb_build_object('projectId', $$2::bigint, 'person', $$3::text)", [t(id), t(a.me)])?,
+    }
+}
+
+priv fn Goer.project_new(a: Goer, p: openspaces.NewProject) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    check_id(p.id, "project")?
+    let title = p.title.trim()
+    if openspaces.project_problem(title) is .Some(why) { fail asks(why) }
+    a.change("project-new", || {
+        let id = a.made_id("project", p.id)?
+        if first_of(event_sql("there", "SELECT id::text FROM openspaces.hackathon_projects WHERE id = $$1::bigint", [t(id)])?) is .Some(_) { return }
+        if a.project_of()? is .Some(now) {
+            if now != p.leaving { fail Refusal { status: 409, why: "You're in a project already. Leave it first." } }
+            let .Some(owner) = a.project_owner(now)? else { fail gone("project") }
+            a.project_out(now, owner)?
+        }
+        let _ = event_sql("add", "INSERT INTO openspaces.hackathon_projects (id, title, owner) VALUES ($$1::bigint, $$2, $$3)", [t(id), t(title), t(a.me)])?
+        let _ = event_sql("member", "INSERT INTO openspaces.hackathon_project_members (project_id, github_username) VALUES ($$1::bigint, $$2)", [t(id), t(a.me)])?
+        a.logged("HackathonProject", "Created", .Some(a.me.clone()), """
+            jsonb_build_object('project', (SELECT jsonb_strip_nulls(jsonb_build_object('id', x.id, 'title', x.title, 'owner', x.owner,
+              'members', jsonb_build_array(jsonb_build_object('person', x.owner, 'joinedAtEpochMs', ${ms_of("x.created_at")})),
+              'createdAtEpochMs', ${ms_of("x.created_at")}, 'ownerDisplayName', u.display_name))
+              FROM openspaces.hackathon_projects x JOIN openspaces.users u ON u.github_username = x.owner WHERE x.id = $$2::bigint))
+            """, [t(id)])?
+    })?
+    log("info", "openspaces-project", "a project was made", "")
+}
+
+/// Joins project `id`, and leaves the one they were in.
+priv fn Goer.project_join(a: Goer, id: str) needs { Db } fails { DbFailed, Refusal } {
+    a.change("project-join", || {
+        if a.project_owner(id)? is .None { fail gone("project") }
+        if a.project_of()? is .Some(now) {
+            if now == id { return }
+            let .Some(owner) = a.project_owner(now)? else { fail gone("project") }
+            a.project_out(now, owner)?
+        }
+        let _ = event_sql("join", """
+            INSERT INTO openspaces.hackathon_project_members (project_id, github_username, joined_at) VALUES ($$1::bigint, $$2, now())
+            ON CONFLICT (project_id, github_username) DO UPDATE SET joined_at = now(), left_at = NULL
+            """, [t(id), t(a.me)])?
+        a.logged("HackathonProject", "Joined", .Some(a.me.clone()), """
+            jsonb_build_object('projectId', $$2::bigint, 'person', $$3::text,
+              'joinedAtEpochMs', (SELECT ${ms_of("joined_at")} FROM openspaces.hackathon_project_members WHERE project_id = $$2::bigint AND github_username = $$3))
+            """, [t(id), t(a.me)])?
+    })?
+}
+
+priv fn Goer.project_leave(a: Goer, id: str) needs { Db } fails { DbFailed, Refusal } {
+    a.change("project-leave", || {
+        let .Some(owner) = a.project_owner(id)? else { fail gone("project") }
+        if a.project_of()? != .Some(id.clone()) { return }
+        a.project_out(id, owner)?
+    })?
+}
+
+priv fn Goer.project_name(a: Goer, id: str, raw: str) needs { Db } fails { DbFailed, Refusal } {
+    let title = raw.trim()
+    if openspaces.project_problem(title) is .Some(why) { fail asks(why) }
+    a.change("project-name", || {
+        let .Some(owner) = a.project_owner(id)? else { fail gone("project") }
+        if owner != a.me { fail only_whoever_made("leads a project", "rename") }
+        let _ = event_sql("title", "UPDATE openspaces.hackathon_projects SET title = $$2 WHERE id = $$1::bigint", [t(id), t(title)])?
+        a.logged("HackathonProject", "Renamed", .None, "jsonb_build_object('projectId', $$2::bigint, 'newTitle', $$3::text)", [t(id), t(title)])?
+    })?
+}
+
+priv fn Goer.project_gone(a: Goer, id: str) needs { Db } fails { DbFailed, Refusal } {
+    a.change("project-gone", || {
+        let .Some(owner) = a.project_owner(id)? else { fail gone("project") }
+        if owner != a.me { fail only_whoever_made("leads a project", "delete") }
+        let _ = event_sql("end", "UPDATE openspaces.hackathon_projects SET deleted_at = now() WHERE id = $$1::bigint", [t(id)])?
+        a.logged("HackathonProject", "Deleted", .None, "jsonb_build_object('projectId', $$2::bigint)", [t(id)])?
+    })?
+}
+
+// Lightning talks.
+
+/// Signs them up to give a talk, or takes them off. Doing what's done already changes nothing.
+priv fn Goer.talk_take(a: Goer, participating: bool) needs { Db } fails { DbFailed } {
+    a.change("talk-take", || {
+        let mine = first_of(event_sql("mine", "SELECT id::text FROM openspaces.lightning_talks WHERE speaker = $$1", [t(a.me)])?)
+        match (mine, participating) {
+            (.None, true) => {
+                let id = a.made_id("talk", "")?
+                let _ = event_sql("add", "INSERT INTO openspaces.lightning_talks (id, speaker) VALUES ($$1::bigint, $$2)", [t(id), t(a.me)])?
+                a.logged("LightningTalk", "AddResult", .Some(a.me.clone()), """
+                    jsonb_build_object('proposal', (SELECT jsonb_strip_nulls(jsonb_build_object('id', x.id, 'speaker', x.speaker, 'speakerDisplayName', u.display_name,
+                      'createdAtEpochMs', ${ms_of("x.created_at")}))
+                      FROM openspaces.lightning_talks x JOIN openspaces.users u ON u.github_username = x.speaker WHERE x.id = $$2::bigint))
+                    """, [t(id)])?
+            },
+            (.Some(id), false) => {
+                // The Scala app says what the row said as it goes, so this reads it before it does.
+let said = first_of(event_sql("said", "SELECT jsonb_strip_nulls(jsonb_build_object('proposalId', id, 'slackChannelId', slack_channel_id, 'slackThreadTs', slack_thread_ts))::text FROM openspaces.lightning_talks WHERE id = $$1::bigint", [t(id)])?) ?? "{}"
+                let _ = event_sql("delete", "DELETE FROM openspaces.lightning_talks WHERE id = $$1::bigint", [t(id)])?
+                a.logged("LightningTalk", "Delete", .None, "$$2::jsonb", [t(said)])?
+            },
+            _ => {},
+        }
+    })?
+}
+
+/// Gives the talks without a seat the seats open on the next night there are any, in a random order. Only admins do.
+priv fn Goer.talk_draw(a: Goer) needs { Db } fails { DbFailed, Refusal } {
+    if !a.config.is_admin(a.email) { fail Refusal { status: 403, why: "Only the organizers draw the lightning talks." } }
+    a.change("talk-draw", || {
+        let today = first_of(event_sql("today", "SELECT ((now() AT TIME ZONE 'America/Denver')::date)::text", [])?) ?? ""
+        let taken: Vec<openspaces.Seat> = []
+        for row in event_sql("taken", "SELECT assignment_night, assignment_slot FROM openspaces.lightning_talks WHERE assignment_night IS NOT NULL", [])?.rows {
+            taken.push(openspaces.Seat { night: text_at(row, 0), slot: number_at(row, 1) })
+        }
+        let waiting: Vec<str> = []
+        for row in event_sql("waiting", "SELECT id::text FROM openspaces.lightning_talks WHERE assignment_night IS NULL ORDER BY random()", [])?.rows { waiting.push(text_at(row, 0)) }
+        let .Some((night, seated)) = openspaces.drawn(today, taken, waiting) else { fail Refusal { status: 409, why: "There are no lightning talk nights left to draw for." } }
+        let said: Vec<str> = []
+        for (id, slot) in seated {
+            let _ = event_sql("seat", "UPDATE openspaces.lightning_talks SET assignment_night = $$2, assignment_slot = $$3::int WHERE id = $$1::bigint", [t(id), t(night), t("$slot")])?
+            said.push("{\"proposalId\":$id,\"assignment\":{\"night\":\"$night\",\"slot\":$slot}}")
+        }
+        a.logged("LightningTalk", "DrawForNightResult", .None, "jsonb_build_object('night', $$2::text, 'assignments', $$3::jsonb)", [t(night), t("[${std.text.join(said, ",")}]")])?
+    })?
+}
+
+// What they see.
+
+/// Adds what's about activities, projects and talks to `e`.
+fn Goer.fill_entities(a: Goer, mut e: openspaces.Event) needs { Db } fails { DbFailed } {
+    let (from, to) = a.window()?
+    e.from = from
+    e.to = to
+    e.admin = a.config.is_admin(a.email)
+    let activities = """
+        WITH m AS (
+          SELECT activity_id, github_username, interested_at AS at FROM openspaces.activity_interest
+          UNION ALL
+          SELECT x.id, x.creator, x.created_at FROM openspaces.activities x
+          WHERE NOT EXISTS (SELECT 1 FROM openspaces.activity_interest i WHERE i.activity_id = x.id AND i.github_username = x.creator)
+        )
+        SELECT d.id::text, d.description, to_char(d.event_time, $STAMP), (SELECT $NAME FROM openspaces.users u WHERE u.github_username = d.creator), (d.creator = $$1)::int,
+          CASE WHEN EXISTS (SELECT 1 FROM m WHERE m.activity_id = d.id AND m.github_username = $$1) THEN 'In'
+               WHEN EXISTS (SELECT 1 FROM openspaces.activity_dismissal x WHERE x.activity_id = d.id AND x.github_username = $$1) THEN 'Out' ELSE '' END,
+          (SELECT to_json(array_agg($NAME ORDER BY m.at, u.github_username)) FROM m JOIN openspaces.users u ON u.github_username = m.github_username WHERE m.activity_id = d.id)
+        FROM openspaces.activities d WHERE d.deleted_at IS NULL
+        ORDER BY d.event_time, (SELECT count(*) FROM m WHERE m.activity_id = d.id) DESC, d.created_at, d.id
+        """
+    for row in event_sql("activities", activities, [t(a.me)])?.rows {
+        e.activities.push(openspaces.Activity {
+            id: text_at(row, 0), text: text_at(row, 1), at: text_at(row, 2), by: shown_as(text_at(row, 3)), mine: number_at(row, 4) == 1,
+            stand: match text_at(row, 5) { "In" => .In, "Out" => .Out, _ => .Unsaid },
+            people: [shown_as(name) for name in words_at(row, 6)],
+        })
+    }
+    let projects = """
+        SELECT p.id::text, p.title, (SELECT $NAME FROM openspaces.users u WHERE u.github_username = p.owner), (p.owner = $$1)::int,
+          (EXISTS (SELECT 1 FROM openspaces.hackathon_project_members m WHERE m.project_id = p.id AND m.github_username = $$1 AND m.left_at IS NULL))::int,
+          (SELECT to_json(array_agg($NAME ORDER BY m.joined_at, u.github_username)) FROM openspaces.hackathon_project_members m JOIN openspaces.users u ON u.github_username = m.github_username
+             WHERE m.project_id = p.id AND m.left_at IS NULL)
+        FROM openspaces.hackathon_projects p WHERE p.deleted_at IS NULL
+        ORDER BY (SELECT count(*) FROM openspaces.hackathon_project_members m WHERE m.project_id = p.id AND m.left_at IS NULL) DESC, p.created_at, p.id
+        """
+    for row in event_sql("projects", projects, [t(a.me)])?.rows {
+        e.projects.push(openspaces.Project {
+            id: text_at(row, 0), title: text_at(row, 1), by: shown_as(text_at(row, 2)), mine: number_at(row, 3) == 1, here: number_at(row, 4) == 1,
+            people: [shown_as(name) for name in words_at(row, 5)],
+        })
+    }
+    let talks = """
+        SELECT x.id::text, (SELECT $NAME FROM openspaces.users u WHERE u.github_username = x.speaker), (x.speaker = $$1)::int, coalesce(x.assignment_night, ''), coalesce(x.assignment_slot, 0)
+        FROM openspaces.lightning_talks x ORDER BY x.created_at, x.id
+        """
+    for row in event_sql("talks", talks, [t(a.me)])?.rows {
+        e.talks.push(openspaces.Talk { id: text_at(row, 0), who: shown_as(text_at(row, 1)), mine: number_at(row, 2) == 1, night: text_at(row, 3), slot: number_at(row, 4) })
+    }
+}

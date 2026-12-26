@@ -1,10 +1,10 @@
 /// What's on OpenSpaces' screens, made of the parts in kit.
 namespace client
 
-priv fn space_button(key: str, label: str, msg: SpaceMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Spaces(msg), kind } }
+fn space_button(key: str, label: str, msg: SpaceMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Spaces(msg), kind } }
 
 /// Its place among the topics, which is what messages go by.
-priv fn Model.topic_at(m: Model, id: str) -> u64 {
+fn Model.topic_at(m: Model, id: str) -> u64 {
     for i in 0..m.spaces.event.topics.len() { if m.spaces.event.topics[i].id == id { return i } }
     m.spaces.event.topics.len()
 }
@@ -21,7 +21,7 @@ priv fn Model.topic_row(m: Model, t: openspaces.Topic, about: str) -> kit.Row<Ms
 }
 
 /// For someone who may only look.
-priv fn Model.ask_rows(m: Model, mut rows: Vec<kit.Row<Msg>>) {
+fn Model.ask_rows(m: Model, mut rows: Vec<kit.Row<Msg>>) {
     if m.spaces.event.may_join() { return }
     rows.push(.Line { text: "You can look around.", buttons: [space_button("ask", "Ask to take part", .Ask, .Primary)] })
 }
@@ -71,12 +71,18 @@ priv fn sitting_rows(m: Model) -> (Vec<kit.Row<Msg>>, Vec<u64>) {
     let all = e.sittings()
     if all.is_empty() { m.say_note(mut rows, "The rooms and times aren't set yet.") }
     let day = ""
+    let heads = ""
+    let next = 0
     for i in 0..all.len() {
         let first = all[i][0].clone()
+        m.activities_until(mut rows, mut day, mut next, first.start.clone())
         starts.push(rows.len())
         if first.date() != day {
             day = first.date()
             rows.push(.Heading(first.full_day()))
+        }
+        if first.date() != heads {
+            heads = first.date()
             if m.page.is_wide() { rows.push(.TableHead([r.name.clone() for r in e.rooms])) }
         }
         if m.page.is_wide() { rows.push(m.sitting_across(all[i])); continue }
@@ -89,7 +95,23 @@ priv fn sitting_rows(m: Model) -> (Vec<kit.Row<Msg>>, Vec<u64>) {
         for r in taken { rows.push(r.clone()) }
         if free > 0 { rows.push(.Line { text: if some { left } else { "${first.times()} · $left" }, buttons: if e.may_join() { [space_button("take-$i", "Propose", .ProposeAt(i), .Plain)] } else { [] } }) }
     }
+    m.activities_until(mut rows, mut day, mut next, "9999")
     (rows, starts)
+}
+
+/// The activities that start by `limit`, which haven't been drawn yet, each in the day it's on. They aren't in any room.
+priv fn Model.activities_until(m: Model, mut rows: Vec<kit.Row<Msg>>, mut day: str, mut next: u64, limit: str) {
+    let all = m.spaces.event.activities.clone()
+    loop (i: u64 = next) {
+        if i >= all.len() || all[i].at > limit { next = i; break }
+        let a = all[i].clone()
+        if a.at[0..10] != day {
+            day = a.at[0..10].clone()
+            rows.push(.Heading(openspaces.day_words(a.at)))
+        }
+        rows.push(m.activity_row(a, true))
+        continue(i + 1)
+    }
 }
 
 /// The row where a sitting starts.
@@ -119,9 +141,14 @@ fn spaces_actions(m: Model) -> Vec<kit.Button<Msg>> {
         let i = m.topic_at(t.id)
         return [space_button("in", "Interested", .In(i), if t.stand == .In { .Chosen } else { .Plain }), space_button("out", "Not for me", .Out(i), if t.stand == .Out { .Chosen } else { .Plain })]
     }
-    let on_schedule = place.screen == "schedule"
-    let out = [space_button("topics", "Topics", .Topics, if on_schedule { .Plain } else { .Chosen }), space_button("schedule", "Schedule", .Schedule, if on_schedule { .Chosen } else { .Plain })]
-    if m.spaces.event.may_join() { out.push(space_button("propose", "Propose", .Propose, .Primary)) }
+    let on = place.screen.clone()
+    let out = [space_button("topics", "Topics", .Topics, if on.is_empty() { .Chosen } else { .Plain }), space_button("schedule", "Schedule", .Schedule, if on == "schedule" { .Chosen } else { .Plain }),
+        space_button("activities", "Activities", .Activities, if on == "activities" || on == "hack" { .Chosen } else { .Plain })]
+    if m.spaces.event.may_join() {
+        if on == "activities" { out.push(space_button("new-activity", "Suggest", .NewActivity, .Primary)) }
+        else if on == "hack" { out.push(space_button("new-project", "Start", .NewProject, .Primary)) }
+        else { out.push(space_button("propose", "Propose", .Propose, .Primary)) }
+    }
     out
 }
 
@@ -131,6 +158,8 @@ pub fn Model.lay_out_spaces(mut m: Model) {
     let rows: Vec<kit.Row<Msg>> = if m.page.stage != .Ready { m.page.stage_rows("OpenSpaces", "Sign in to see the topics and the schedule.", .Page(.SignIn), .Page(.SignOut)) }
         else if m.spaces.event.find(m.spaces.place.topic) is .Some(t) { topic_rows(m, t) }
         else if m.spaces.place.screen == "schedule" { let (all, _) = sitting_rows(m); all }
+        else if m.spaces.place.screen == "activities" { activities_rows(m) }
+        else if m.spaces.place.screen == "hack" { hack_rows(m) }
         else { topics_rows(m) }
     rows.push(.Gap)
     m.show_rows(move rows)

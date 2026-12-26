@@ -313,6 +313,12 @@ that runs out by the database's clock, so the two versions can't both give it ou
 - It writes both of the Scala app's logs, `discussion_events` and `confirmed_actions`, in the shapes its classes have.
 - Someone is known by their GitHub login if they've ever signed in with GitHub, else by their email. Pages are sent names, never either of those.
 - Anyone signed in may look. Proposing and voting take a grant, and "Ask to take part" leads to the same page as asking for any app.
+- Activities, hackathon projects and lightning talks (`server/openspaces_entities.blood`, `openspaces/entities.blood`) follow the Scala services' rules on the same
+  tables, through the same `Goer.change` lock: an activity is within three days of the first and last slot, only its owner edits or deletes it, interest is yes or no
+  (a no is kept in `activity_dismissal`), and an owner who says no hands it to whoever was interested longest, or ends it. Nobody is in two projects: joining or
+  starting another leaves the first, and the last owner leaving ends it. A lightning talk is one sign-up each, and only an admin draws seats (Tuesday and Thursday nights, 10 seats,
+  nights not yet over in Denver). Each change adds the `confirmed_actions` row the Scala app would (nothing for what it turns down, no actor for edits, deletes and
+  draws, as it has none). Nothing writes a Slack column. Activities are rows of the schedule among the sittings, in no room.
 - `Page.table_row` and `.TableHead` (`kit/parts.blood`) make a timetable of any width, for a wide screen; a phone gets the same thing as a list.
 
 ## Highlights
@@ -339,7 +345,7 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
 
 ## Not done
 
-- In OpenSpaces: activities, lightning talks, hackathon projects, moving topics between rooms, Slack threads, weather and locations. The Scala app finds
+- In OpenSpaces: moving topics between rooms, Slack threads, weather and locations, and the lightning talk assignment that only the Scala MCP tools make (`SetAssignment`), and its "8 PM Lightning Talks" block in the schedule. The Scala app finds
   rooms for topics by itself, every half hour, for both.
 - In Feasts: choosing which ingredients a step uses. A recipe is read from a link only over https, since
   this server's client won't follow plain http.

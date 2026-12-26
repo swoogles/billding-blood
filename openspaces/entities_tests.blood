@@ -1,0 +1,76 @@
+namespace openspaces
+
+test "an activity description says enough and no more, as the Scala app counts" {
+    assert activity_problem("Hi") is .Some(_) && activity_problem("  Hi  ") is .Some(_) && activity_problem("Hik") is .None
+    assert activity_problem("x".repeat(120)) is .None && activity_problem("x".repeat(121)) is .Some(_)
+    assert project_problem("ab") is .Some(_) && project_problem("abc") is .None && project_problem("x".repeat(80)) is .None && project_problem("x".repeat(81)) is .Some(_)
+}
+
+test "an activity is within three days of the slots, to the minute" {
+    let (from, to) = ("2026-02-27T09:00", "2026-03-08T15:00")
+    assert within("2026-02-27T09:00", from, to) && within("2026-03-08T15:00", from, to) && within("2026-03-03T20:30", from, to)
+    assert !within("2026-02-27T08:59", from, to) && !within("2026-03-08T15:01", from, to) && !within("2030-06-01T12:00", from, to)
+    assert !within("2026-03-03T09:00", "", "") && !within("2026-03-03", from, to) && !within("2026-03-03T25:00", from, to) && !within("2026-13-03T09:00", from, to)
+    assert at_is_valid("2026-03-03T09:00") && !at_is_valid("2026-03-03 09:00") && !at_is_valid("2026-03-03T09:60")
+}
+
+fn people_event() -> Event {
+    Event {
+        name: "Ana",
+        activities: [
+            Activity { id: "a", text: "Walk to the falls", at: "2026-03-03T17:30", by: "Ana", mine: true, people: ["Ana", "Bo"], stand: .In },
+            Activity { id: "b", text: "Board games", at: "2026-03-04T19:00", by: "Bo", people: ["Bo"] },
+        ],
+        projects: [
+            Project { id: "p", title: "A tiny game", by: "Ana", mine: true, here: true, people: ["Ana", "Bo", "Cy"] },
+            Project { id: "q", title: "Solo", by: "Dee", people: ["Dee"] },
+        ],
+    }
+}
+
+test "whoever made an activity hands it on, or ends it, like a topic" {
+    let e = people_event()
+    assert e.activities[0].without("Ana") == .HandsTo("Bo")
+    assert e.activities[1].without("Ana") == .Carries
+    let alone = Activity { id: "c", text: "Just me", at: "2026-03-03T17:30", by: "Ana", mine: true, people: ["Ana"], stand: .In }
+    assert alone.without("Ana") == .Ends
+    assert e.activities[1].pull() == "" && e.activities[0].pull() == "2 interested" && e.unsaid_activities().len() == 1
+    assert e.activities[0].when() == "Tue 3, 5:30"
+}
+
+test "leaving a project hands it to whoever joined next, or ends it" {
+    let e = people_event()
+    assert e.projects[0].without("Ana") == .HandsTo("Bo") && e.projects[1].without("Ana") == .Carries
+    assert e.my_project() is .Some(p) && p.id == "p" && !p.is_big()
+    let big = Project { id: "z", title: "Everyone", by: "Ana", people: ["a", "b", "c", "d", "e"] }
+    assert !big.is_big() && Project { id: "z", title: "Everyone", by: "Ana", people: ["a", "b", "c", "d", "e", "f"] }.is_big()
+}
+
+test "lightning talk seats are taken in order, a night at a time, and only on nights not yet over" {
+    let taken: Vec<Seat> = [Seat { night: "Tuesday", slot: 1 }, Seat { night: "Tuesday", slot: 3 }]
+    assert open_seats("Tuesday", taken) == [2, 4, 5, 6, 7, 8, 9, 10] && open_seats("Thursday", taken).len() == 10
+    assert next_night("2026-03-02", taken) == .Some("Tuesday") && next_night("2026-03-03", taken) == .Some("Tuesday")
+    assert next_night("2026-03-04", taken) == .Some("Thursday") && next_night("2026-03-06", taken) == .None
+    let full: Vec<Seat> = [Seat { night: "Tuesday", slot: 1 }, Seat { night: "Tuesday", slot: 2 }, Seat { night: "Tuesday", slot: 3 }, Seat { night: "Tuesday", slot: 4 }, Seat { night: "Tuesday", slot: 5 },
+        Seat { night: "Tuesday", slot: 6 }, Seat { night: "Tuesday", slot: 7 }, Seat { night: "Tuesday", slot: 8 }, Seat { night: "Tuesday", slot: 9 }, Seat { night: "Tuesday", slot: 10 }]
+    assert next_night("2026-03-02", full) == .Some("Thursday")
+}
+
+test "a draw gives the waiting talks the open seats, as many as there are" {
+    let taken: Vec<Seat> = [Seat { night: "Tuesday", slot: 2 }]
+    assert drawn("2026-03-02", taken, ["x", "y", "z"]) == .Some(("Tuesday", [("x", 1), ("y", 3), ("z", 4)]))
+    assert drawn("2026-03-02", [], []) == .Some(("Tuesday", []))
+    let many: Vec<str> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"]
+    assert drawn("2026-03-04", [], many) is .Some((night, seats)) && night == "Thursday" && seats.len() == 10 && seats[9] == ("j", 10)
+    assert drawn("2026-03-06", [], ["x"]) is .None
+}
+
+test "a talk says where it is" {
+    assert Talk { id: "1", who: "Ana" }.place() == "Waiting for a seat" && Talk { id: "1", who: "Ana", night: "Thursday", slot: 4 }.place() == "Thursday night, talk 4"
+}
+
+test "talks are listed by night and seat, and the ones with none are counted" {
+    let e = Event { talks: [Talk { id: "1", who: "Ana", night: "Tuesday", slot: 4 }, Talk { id: "2", who: "Bo" }, Talk { id: "3", who: "Cy", night: "Tuesday", slot: 2 }] }
+    assert [t.who.clone() for t in e.night_talks("Tuesday")] == ["Cy", "Ana"] && e.night_talks("Thursday").is_empty() && e.waiting_talks() == 1
+    assert day_words("2026-02-27T09:00") == "Fri, Feb 27" && day_words("") == ""
+}

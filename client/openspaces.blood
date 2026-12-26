@@ -19,6 +19,20 @@ pub enum SpaceMsg {
     ProposeIn(u64),
     /// Ask to take part.
     Ask,
+    Activities,
+    Hack,
+    /// These are by place among the activities, projects and talks.
+    ActIn(u64),
+    ActOut(u64),
+    ActEdit(u64),
+    NewActivity,
+    ProjJoin(u64),
+    ProjLeave(u64),
+    ProjRename(u64),
+    NewProject,
+    TalkIn,
+    TalkOut,
+    TalkDraw,
 }
 
 /// `screen` is "schedule", or "" for the topics, and `topic` the one that's open over it.
@@ -38,6 +52,8 @@ pub struct Spaces {
     pub proposed: str = "",
     /// Whether to go to what's on now, once the schedule is drawn.
     pub to_now: bool = false,
+    /// What was last said in an activity's form, as its words, day and time, to offer again should it be turned down.
+    pub typed: Vec<str> = [],
 }
 
 priv const EVENT_PATH: str = "/api/event"
@@ -113,6 +129,7 @@ priv fn Model.space_answered(mut m: Model, a: kit.Answer) {
     } else {
         m.page.written(a)
         if a.is_good() && !m.page.is_ahead() { m.take_event(a.body, true) }
+        else if (a.key == ACT_NEW || a.key == ACT_EDIT) && !a.is_good() { m.ask_again_for_activity(a.key.clone(), a.why()) }
         else if a.key == "propose" && !a.is_good() { let title = m.spaces.proposed.clone(); m.ask_for_topic("propose", title, a.why()) }
     }
     if m.page.is_due() { m.page.look_again(EVENT_PATH) }
@@ -134,6 +151,7 @@ priv const AT: str = "propose at "
 
 priv fn Model.space_filled(mut m: Model, f: kit.Filled) {
     let said = (f.values.get(0) ?? "").trim()
+    if m.entity_filled(f) { return }
     if f.id == "sure" { m.vote(m.spaces.about.clone(), false) }
     else if f.id == "room" {
         for s in m.spaces.free { if m.free_label(s) == said { let id = s.id; m.ask_for_topic("$AT$id", "", ""); return } }
@@ -195,6 +213,9 @@ pub fn update_spaces(mut m: Model, msg: SpaceMsg) {
         },
         .ProposeIn(id) => m.ask_for_topic("$AT$id", "", ""),
         .Ask => { let link = m.spaces.event.ask.clone(); m.page.open(link) },
+        .Activities => { m.space_go(true, SpacePlace { screen: "activities" }); return },
+        .Hack => { m.space_go(true, SpacePlace { screen: "hack" }); return },
+        _ => m.entity_msg(msg),
     }
     m.lay_out_spaces()
 }
