@@ -4,7 +4,7 @@
 
 ## Resume here
 
-Branch `leaving-scala` in `billding-blood`. Read `AGENTS.md`, `README.md`, `DEPLOY.md`, then `git status -sb` and `git log -5 --oneline`. Start at the first open task below. Check upstream changes in both repositories before assuming the inventory still matches. Keep implementation and production activation separate.
+Branch `leaving-scala` in `billding-blood`. **New session? Start with [HANDOFF.md](HANDOFF.md).** Read `AGENTS.md`, `README.md`, `DEPLOY.md`, then `git status -sb` and `git log -5 --oneline`. Start at the first open task below. Check upstream changes in both repositories before assuming the inventory still matches. Keep implementation and production activation separate.
 
 **Next:** Help reminder delivery and OpenSpaces scheduling. In parallel, review platform security and CB Buses compatibility. M2/M3 cloud rehearsal requires an isolated Neon branch and test Fly app; only the two live Billding apps were visible. Scala still owns live migrations and assignment emails. Do not enable the production release command or a second sender. Test locally with `PG_BIN=/opt/homebrew/opt/postgresql@15/bin bash tools/test-migrate.sh --jobs`; the older `libpq` initdb on this machine lacks its ICU runtime.
 
