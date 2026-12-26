@@ -41,10 +41,12 @@ pub struct Topic {
 }
 
 /// `name` is what others see the reader as. `ask` is where to ask to take part, for someone who may only look, or "".
+/// `arranges` is whether to offer them moving topics between rooms and times, as the Scala app's "Arrange by hand" offers its admins.
 @derive(std.Json)
 pub struct Event {
     pub name: str = "",
     pub ask: str = "",
+    pub arranges: bool = false,
     pub rooms: Vec<Room> = [],
     /// Earliest first, and then by room.
     pub slots: Vec<Slot> = [],
@@ -76,3 +78,18 @@ pub struct Vote { pub interested: bool }
 
 @derive(std.Json)
 pub struct Title { pub title: str }
+
+/// Where a topic goes: `to` is a slot's id, or 0 for none. `from` is where the page saw it, so a change someone else made first isn't undone.
+@derive(std.Json, Copy)
+pub struct Placement {
+    pub from: u64 = 0,
+    pub to: u64 = 0,
+}
+
+/// Trades places with topic `other`. `slot` and `other_slot` are where the page saw each of them.
+@derive(std.Json)
+pub struct Swap {
+    pub slot: u64,
+    pub other: str,
+    pub other_slot: u64,
+}

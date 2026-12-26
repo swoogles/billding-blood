@@ -127,6 +127,12 @@ priv fn topic_rows(m: Model, t: openspaces.Topic) -> Vec<kit.Row<Msg>> {
     m.say_note(mut rows, if t.mine { "You lead this one." } else { "Led by ${t.by}" })
     m.say_note(mut rows, if place.is_empty() { "No room or time yet." } else { place })
     if t.mine && !m.page.made_here(t.id) { rows.push(.Press(space_button("rename", "Rename", .Rename(m.topic_at(t.id)), .Plain))) }
+    if e.arranges && !m.page.made_here(t.id) {
+        let i = m.topic_at(t.id)
+        let buttons: Vec<kit.Button<Msg>> = [space_button("move", "Move", .Move(i), .Plain)]
+        if !m.swap_choices(t).is_empty() { buttons.push(space_button("swap", "Swap", .Swap(i), .Plain)) }
+        rows.push(.Line { text: if t.slot == 0 { "Give it a room and time" } else { "Arrange the schedule" }, buttons })
+    }
     m.ask_rows(mut rows)
     if t.stand == .Unsaid && e.may_join() { m.say_note(mut rows, "You'll see who's interested once you've said."); return rows }
     rows.push(.Heading("${t.people.len()} interested"))

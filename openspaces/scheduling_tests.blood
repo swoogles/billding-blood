@@ -1,0 +1,87 @@
+namespace openspaces
+
+priv fn at(start: str, room: u64) -> Place { Place { room, start: "2026-03-03T$start", end: "2026-03-03T${ends(start)}" } }
+
+priv fn ends(start: str) -> str { if start == "09:00" { "09:50" } else { "10:50" } }
+
+priv fn rooms() -> Vec<Room> { [Room { id: 0, name: "Hawk", seats: 15 }, Room { id: 1, name: "King", seats: 30 }] }
+
+/// Two rooms at 9 and at 10.
+priv fn slots() -> Vec<Slot> {
+    let out: Vec<Slot> = []
+    for (i, start) in [(0u64, "09:00"), (2u64, "10:00")] {
+        for room in 0..2u64 { out.push(Slot { id: i + room + 1, room, start: "2026-03-03T$start", end: "2026-03-03T${ends(start)}" }) }
+    }
+    out
+}
+
+priv fn topic(id: i64, move interested: Vec<str>) -> Placing { Placing { id, interested } }
+
+test "a placed topic stays put from 15 minutes before it starts, and an empty room is open until it starts" {
+    // SchedulingServiceSpec.
+    assert freezes("2026-03-03T08:50:00", "2026-03-03T09:04") && !freezes("2026-03-03T08:50:00", "2026-03-03T09:05")
+    assert opens("2026-03-03T08:50:00", "2026-03-03T08:51") && !opens("2026-03-03T08:50:00", "2026-03-03T08:50") && !opens("2026-03-03T08:50:00", "2026-03-03T08:49")
+    assert freezes("2026-03-03T08:50:01", "2026-03-03T09:05") && freezes("2026-03-03T11:00:00", "2026-03-03T09:00")
+}
+
+test "it runs on the half hour from 9:30 on March 2, Mountain time" {
+    // SchedulingServiceSpec: 15:45, 16:07 and 16:30 UTC on March 3.
+    assert next_run_in_ms(utc_ms(15, 45)) == 15 * 60_000 && next_run_in_ms(utc_ms(16, 7)) == 23 * 60_000 && next_run_in_ms(utc_ms(16, 30)) == 0
+    // A day before, it waits until the first.
+    assert next_run_in_ms(utc_ms(-24, 16 * 60)) == 30 * 60_000
+}
+
+/// Hours and minutes into March 3, 2026, UTC.
+priv fn utc_ms(h: i64, m: i64) -> i64 { (std.time.days_from_civil(std.time.Date { year: 2026, month: 3, day: 3 }) * 86_400 + h * 3600 + m * 60) * 1000 }
+
+test "Scala's maps go in the order they were made, up to four, and then by their hashes" {
+    assert scala_order([9, 3, 9, 1]) == [9, 3, 1]
+    // What Scala 3.9.0 iterates `Map` with these keys in.
+    assert scala_order([7919, 15838, 23757, 31676, 39595]) == [15838, 23757, 31676, 7919, 39595]
+    assert scala_order([1, 2, 3, 4, 5]) == [5, 1, 2, 3, 4] && scala_order([5, 4, 3, 2, 1]) == [5, 1, 2, 3, 4]
+}
+
+test "the most wanted go first, into the biggest rooms, and people keep apart what they want both of" {
+    let ts: Vec<Placing> = [topic(1, ["ana", "bo"]), topic(2, ["ana", "bo", "cy"]), topic(3, ["dee"])]
+    let moves = plan(ts, rooms(), slots(), "2026-03-03T08:00:00")
+    // Ana and Bo want 1 and 2, so they're at different times. 3 goes with 2 at 9, in the smaller room.
+    assert moves == [
+        Move { topic: 1, to: .Some(at("10:00", 1)) },
+        Move { topic: 2, to: .Some(at("09:00", 1)) },
+        Move { topic: 3, to: .Some(at("09:00", 0)) },
+    ]
+}
+
+test "a locked topic and one about to start stay where they are, and their rooms are taken" {
+    let ts: Vec<Placing> = [Placing { id: 1, interested: ["ana", "bo"], place: .Some(at("09:00", 0)), locked: true }, topic(2, ["cy", "dee", "eli"]), Placing { id: 3, place: .Some(at("10:00", 1)) }]
+    assert plan(ts, rooms(), slots(), "2026-03-03T08:00:00") == [Move { topic: 2, to: .Some(at("09:00", 1)) }]
+    // At 9:50 only the smaller room at 10 is left, but sizing rooms afterwards hands out the bigger one, which is taken.
+    // The Scala app does the same, and its store turns it down.
+    let late = plan(ts, rooms(), slots(), "2026-03-03T09:50:00")
+    assert late == [Move { topic: 2, to: .Some(at("10:00", 1)) }] && !takes(ts, late[0], slots())
+}
+
+test "once every room is full, the least wanted have none" {
+    let ts: Vec<Placing> = [topic(1, ["a"]), topic(2, ["b", "c"]), topic(3, ["d", "e"]), topic(4, ["f", "g"]), Placing { id: 5, place: .Some(at("10:00", 0)) }]
+    let moves = plan(ts, rooms(), slots(), "2026-03-03T08:00:00")
+    assert moves.any { m => m.topic == 5 && m.to is .None } && moves.len() == 5
+}
+
+test "a move goes through only from where the topic was seen, to a room that's real and free" {
+    let rows: Vec<Placing> = [Placing { id: 1, place: .Some(at("09:00", 0)) }, Placing { id: 2, place: .Some(at("09:00", 1)) }, topic(3, [])]
+    assert takes(rows, Move { topic: 1, from: .Some(at("09:00", 0)), to: .Some(at("10:00", 0)) }, slots())
+    assert !takes(rows, Move { topic: 1, from: .None, to: .Some(at("10:00", 0)) }, slots())
+    assert !takes(rows, Move { topic: 1, from: .Some(at("09:00", 0)), to: .Some(at("09:00", 1)) }, slots())
+    assert !takes(rows, Move { topic: 3, to: .Some(Place { room: 1, start: "2026-03-03T11:00", end: "2026-03-03T11:50" }) }, slots())
+    assert takes(rows, Move { topic: 2, from: .Some(at("09:00", 1)) }, slots())
+    let after = rows.clone()
+    assert make(mut after, Move { topic: 3, to: .Some(at("10:00", 1)) }, slots()) && place_of(after, 3) == .Some(at("10:00", 1))
+    assert !make(mut after, Move { topic: 1, from: .Some(at("09:00", 0)), to: .Some(at("10:00", 1)) }, slots()) && place_of(after, 1) == .Some(at("09:00", 0))
+}
+
+test "two topics trade places only if each is still where it was seen" {
+    let rows: Vec<Placing> = [Placing { id: 1, place: .Some(at("09:00", 0)) }, Placing { id: 2, place: .Some(at("10:00", 1)) }, topic(3, [])]
+    assert swaps(rows, 1, at("09:00", 0), 2, at("10:00", 1), slots())
+    assert !swaps(rows, 1, at("10:00", 1), 2, at("09:00", 0), slots())
+    assert !swaps(rows, 1, at("09:00", 0), 3, at("10:00", 1), slots())
+}

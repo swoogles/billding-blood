@@ -49,3 +49,21 @@ test "a title says enough and no more" {
     assert title_problem("Tea?") is .Some(_) && title_problem("  Tea?  ") is .Some(_) && title_problem("Teas?") is .None
     assert title_problem("x".repeat(100)) is .None && title_problem("x".repeat(101)) is .Some(_)
 }
+
+test "a topic moved or swapped is drawn there before the server says" {
+    let e = event()
+    assert [s.id for s in e.free_slots()] == [8, 9]
+    move_here(mut e, "b", 9)
+    assert e.at(9) is .Some(t) && t.id == "b" && [s.id for s in e.free_slots()] == [8]
+    swap_here(mut e, "a", "b")
+    assert e.at(7) is .Some(x) && x.id == "b" && e.at(9) is .Some(y) && y.id == "a"
+    move_here(mut e, "a", 0)
+    assert e.find("a") is .Some(z) && z.slot == 0 && e.free_slots().len() == 2
+}
+
+test "the conference's clock is Colorado's, to the second" {
+    assert conference_now("2026-03-03T16:00:30Z") == "2026-03-03T09:00:30" && conference_now("2026-06-01T15:00:00Z") == "2026-06-01T09:00:00"
+    assert conference_now("soon") == ""
+    let slots: Vec<Slot> = [Slot { id: 7, room: 1, start: "2026-03-03T09:00", end: "2026-03-03T09:50" }]
+    assert slots[0].place().slot_in(slots) == 7 && Place { room: 2, start: "2026-03-03T09:00", end: "2026-03-03T09:50" }.slot_in(slots) == 0
+}

@@ -125,6 +125,21 @@ pub fn propose_here(mut e: Event, p: Proposal) {
     e.topics.push(Topic { id: p.id.clone(), title: p.title.clone(), by: me.clone(), mine: true, people: [me], stand: .In, slot: p.slot })
 }
 
+/// Draws a topic in another slot, or in none for 0, before the server has it.
+pub fn move_here(mut e: Event, id: str, slot: u64) {
+    for i in 0..e.topics.len() { if e.topics[i].id == id { e.topics[i].slot = slot } }
+}
+
+/// Draws two topics trading places.
+pub fn swap_here(mut e: Event, a: str, b: str) {
+    let (Some(x), Some(y)) = (e.find(a), e.find(b)) else { return }
+    move_here(mut e, a, y.slot)
+    move_here(mut e, b, x.slot)
+}
+
+/// The slots nobody has, earliest first.
+pub fn Event.free_slots(e: Event) -> Vec<Slot> { e.slots.filter { s => e.at(s.id) is .None } }
+
 /// "You", or whose it is.
 pub fn Topic.leader(t: Topic) -> str { if t.mine { "You" } else { t.by.clone() } }
 

@@ -17,6 +17,9 @@ pub enum SpaceMsg {
     ProposeAt(u64),
     /// In one slot, by its id.
     ProposeIn(u64),
+    /// To another room or time, or to none; and trading places with another topic. By place among the topics.
+    Move(u64),
+    Swap(u64),
     /// Ask to take part.
     Ask,
     Activities,
@@ -153,6 +156,13 @@ priv fn Model.space_filled(mut m: Model, f: kit.Filled) {
     let said = (f.values.get(0) ?? "").trim()
     if m.entity_filled(f) { return }
     if f.id == "sure" { m.vote(m.spaces.about.clone(), false) }
+    else if f.id == "move" {
+        let .Some(t) = m.spaces.event.find(m.spaces.about) else { return }
+        for (label, slot) in m.move_choices(t) { if label == said { m.place_topic(t, slot); return } }
+    } else if f.id == "swap" {
+        let .Some(t) = m.spaces.event.find(m.spaces.about) else { return }
+        for o in m.swap_choices(t) { if m.swap_label(o) == said { m.swap_topics(t, o); return } }
+    }
     else if f.id == "room" {
         for s in m.spaces.free { if m.free_label(s) == said { let id = s.id; m.ask_for_topic("$AT$id", "", ""); return } }
     } else if !said.is_empty() {
@@ -173,6 +183,37 @@ priv fn Model.space_filled(mut m: Model, f: kit.Filled) {
 }
 
 priv fn Model.free_label(m: Model, s: openspaces.Slot) -> str { m.spaces.event.room(s.room) }
+
+priv const OFF_SCHEDULE: str = "No room or time"
+
+/// Where a topic could go, and the slot each is: the free ones, and no slot at all for one that has one.
+priv fn Model.move_choices(m: Model, t: openspaces.Topic) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = [(m.spaces.event.place(s.id), s.id) for s in m.spaces.event.free_slots()]
+    if t.slot != 0 { out.push((OFF_SCHEDULE, 0u64)) }
+    out
+}
+
+/// The other topics with a place, which one with a place could trade with.
+pub fn Model.swap_choices(m: Model, t: openspaces.Topic) -> Vec<openspaces.Topic> {
+    if t.slot == 0 { return [] }
+    m.spaces.event.topics.filter { o => o.slot != 0 && o.id != t.id && !m.page.made_here(o.id) }
+}
+
+priv fn Model.swap_label(m: Model, o: openspaces.Topic) -> str { "${o.title} · ${m.spaces.event.place(o.slot)}" }
+
+priv fn Model.place_topic(mut m: Model, t: openspaces.Topic, slot: u64) {
+    openspaces.move_here(mut m.spaces.event, t.id, slot)
+    m.page.write("place", "PUT", "$EVENT_PATH/topics/${t.id}/slot", std.json.encode(openspaces.Placement { from: t.slot, to: slot }), "")
+    m.page.say(if slot == 0 { "Moved off the schedule." } else { "Moved to ${m.spaces.event.place(slot)}." })
+    m.space_changed()
+}
+
+priv fn Model.swap_topics(mut m: Model, t: openspaces.Topic, o: openspaces.Topic) {
+    openspaces.swap_here(mut m.spaces.event, t.id, o.id)
+    m.page.write("swap", "PUT", "$EVENT_PATH/topics/${t.id}/swap", std.json.encode(openspaces.Swap { slot: t.slot, other: o.id.clone(), other_slot: o.slot }), "")
+    m.page.say("Swapped with “${o.title}”.")
+    m.space_changed()
+}
 
 priv fn Model.vote(mut m: Model, id: str, interested: bool) {
     openspaces.vote_here(mut m.spaces.event, id, interested)
@@ -212,6 +253,21 @@ pub fn update_spaces(mut m: Model, msg: SpaceMsg) {
             if !names.is_empty() { m.page.show_sheet("room", "Which room?", "${all[i][0].day()}, ${all[i][0].times()}", "", names) }
         },
         .ProposeIn(id) => m.ask_for_topic("$AT$id", "", ""),
+        .Move(i) => {
+            if i >= topics.len() { return }
+            let t = topics[i].clone()
+            m.spaces.about = t.id.clone()
+            let names = [label.clone() for (label, _) in m.move_choices(t)]
+            if names.is_empty() { m.page.say("Every room is taken at every time.") }
+            else { m.page.show_sheet("move", "Move it where?", if t.slot == 0 { "It has no room or time yet." } else { "It's ${m.spaces.event.place(t.slot)} now." }, "", names) }
+        },
+        .Swap(i) => {
+            if i >= topics.len() { return }
+            let t = topics[i].clone()
+            m.spaces.about = t.id.clone()
+            let names = [m.swap_label(o) for o in m.swap_choices(t)]
+            if !names.is_empty() { m.page.show_sheet("swap", "Swap with which?", "It takes that one's room and time, and that one takes ${m.spaces.event.place(t.slot)}.", "", names) }
+        },
         .Ask => { let link = m.spaces.event.ask.clone(); m.page.open(link) },
         .Activities => { m.space_go(true, SpacePlace { screen: "activities" }); return },
         .Hack => { m.space_go(true, SpacePlace { screen: "hack" }); return },

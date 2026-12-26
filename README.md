@@ -320,6 +320,13 @@ that runs out by the database's clock, so the two versions can't both give it ou
   nights not yet over in Denver). Each change adds the `confirmed_actions` row the Scala app would (nothing for what it turns down, no actor for edits, deletes and
   draws, as it has none). Nothing writes a Slack column. Activities are rows of the schedule among the sittings, in no room.
 - `Page.table_row` and `.TableHead` (`kit/parts.blood`) make a timetable of any width, for a wide screen; a phone gets the same thing as a list.
+- Anyone who may take part may move a topic to another room or time, off the schedule, or trade places with another, as in the Scala app
+  (`SetRoomSlot`, `SwapTopics`); a topic's page offers it to admins, as the Scala app's "Arrange by hand" does. A move from where the topic no
+  longer is, or into a room that's taken, is turned down.
+- The scheduler (`openspaces/scheduling.blood`) is the Scala app's `SchedulingService`: every half hour, as "system", under the same lock, each
+  move checked as anyone's is. It runs only with `OPENSPACES_SCHEDULER=on`, and an admin can run it at once (`POST /api/event/schedule`). **The Scala
+  app runs its own on the same tables, so turn it on only once that one is stopped.** `openspaces/scala_scheduling_tests.blood` holds what the Scala
+  code decided for 30 made-up events, down to the order its maps go in; a change to the rules must be made in both.
 
 ## Highlights
 
@@ -345,8 +352,8 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
 
 ## Not done
 
-- In OpenSpaces: moving topics between rooms, Slack threads, weather and locations, and the lightning talk assignment that only the Scala MCP tools make (`SetAssignment`), and its "8 PM Lightning Talks" block in the schedule. The Scala app finds
-  rooms for topics by itself, every half hour, for both.
+- In OpenSpaces: Slack threads, weather and locations, locking a topic's time, and the lightning talk assignment that only the Scala MCP tools make (`SetAssignment`), and its "8 PM Lightning Talks" block in the schedule. The Scala app finds
+  rooms for topics by itself, every half hour, for both; this one can, but is off until that one is stopped.
 - In Feasts: choosing which ingredients a step uses. A recipe is read from a link only over https, since
   this server's client won't follow plain http.
 - In School: importing a menu from a shared link and reading its PDF automatically. Operators can [import a reviewed menu locally](school/IMPORT.md).

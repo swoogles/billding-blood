@@ -3,12 +3,19 @@
 ///
 /// The Scala app's server keeps the event in memory, and loads it again when `openspaces.changes` says something moved, which
 /// triggers see to. Both take the same lock before changing anything, so no two topics get one room at one time.
+///
+/// Anyone who may take part may move a topic to another room or time, or trade two topics' places, as in the Scala app,
+/// whose page offers it to admins. The scheduler, which finds rooms for topics by itself, runs here only with
+/// OPENSPACES_SCHEDULER=on: the Scala app runs its own on the same tables, and two must never both run.
 namespace billding
 
 const EVENT: u32 = 1100
 const TOPIC_NEW: u32 = 1101
 const TOPIC_VOTE: u32 = 1102
 const TOPIC_NAME: u32 = 1103
+const TOPIC_PLACE: u32 = 1104
+const TOPIC_SWAP: u32 = 1105
+const SCHEDULE: u32 = 1106
 
 /// Its name in the grants, and what its pages listen to: there's one event.
 const OPENSPACES: str = "openspaces"
@@ -20,6 +27,9 @@ pub fn openspaces_routes(mut b: http.RouterBuilder) fails { http.RouteConflict }
     work(mut b, .Put, "/api/event/topics/{id}/vote", TOPIC_VOTE)?
     work(mut b, .Put, "/api/event/topics/{id}/title", TOPIC_NAME)?
     openspaces_entity_routes(mut b)?
+    work(mut b, .Put, "/api/event/topics/{id}/slot", TOPIC_PLACE)?
+    work(mut b, .Put, "/api/event/topics/{id}/swap", TOPIC_SWAP)?
+    work(mut b, .Post, "/api/event/schedule", SCHEDULE)?
 }
 
 /// Someone asking. `me` is who they are in every one of its tables: their GitHub login if they've ever signed in with it, else their email.
@@ -37,7 +47,7 @@ fn goer(config: Config, who: str) -> Goer needs { Db } fails { DbFailed } {
     Goer { config: config.clone(), me: login ?? email.clone(), email }
 }
 
-pub fn answer_openspaces(config: Config, req: http.Request, route: u32, who: str) -> http.Response needs { Db, Live, std.sys.Stdio } fails { DbFailed, Refusal } {
+pub fn answer_openspaces(config: Config, req: http.Request, route: u32, who: str) -> http.Response needs { Db, Live, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
     let a = goer(config, who)?
     if route == EVENT { return http.Response.json(200, a.event()?) }
     if !a.may_join()? { fail Refusal { status: 403, why: "You can look around. To propose and vote, ask to take part." } }
@@ -46,6 +56,13 @@ pub fn answer_openspaces(config: Config, req: http.Request, route: u32, who: str
     else if route == TOPIC_NEW { a.propose(sent<openspaces.Proposal>(req)?)? }
     else if route == TOPIC_VOTE { a.vote(id, sent<openspaces.Vote>(req)?.interested)? }
     else if route == TOPIC_NAME { a.rename(id, checked_title(sent<openspaces.Title>(req)?.title)?)? }
+    else if route == TOPIC_PLACE { a.place(id, sent<openspaces.Placement>(req)?)? }
+    else if route == TOPIC_SWAP { a.swap(id, sent<openspaces.Swap>(req)?)? }
+    else if route == SCHEDULE {
+        if !config.is_admin(a.email) { fail Refusal { status: 403, why: "Only an admin can run the scheduler." } }
+        if !config.openspaces_scheduler { fail Refusal { status: 409, why: "The scheduler is off here: the Scala app runs its own. OPENSPACES_SCHEDULER=on turns it on." } }
+        schedule_now(config)?
+    }
     Live.look(OPENSPACES, THE_EVENT)
     http.Response.json(200, a.event()?)
 }
@@ -67,17 +84,9 @@ const NAME: str = "coalesce(nullif(trim(u.display_name), ''), u.github_username)
 priv fn Goer.event(a: Goer) -> openspaces.Event needs { Db } fails { DbFailed } {
     let e = openspaces.Event { name: shown_as(a.own_name()?) }
     if !a.may_join()? { e.ask = "${site_url(a.config, "auth")}/ask?app=$OPENSPACES" }
-    for row in event_sql("rooms", "SELECT id, name, capacity FROM openspaces.rooms ORDER BY id", [])?.rows {
-        e.rooms.push(openspaces.Room { id: number_at(row, 0), name: text_at(row, 1), seats: number_at(row, 2) })
-    }
-    let slots = """
-        SELECT id, room_id, to_char(start_time, 'YYYY-MM-DD"T"HH24:MI'), to_char(end_time, 'YYYY-MM-DD"T"HH24:MI')
-        FROM openspaces.time_slots ORDER BY start_time, end_time, room_id
-        """
-    for row in event_sql("slots", slots, [])?.rows {
-        let s = openspaces.Slot { id: number_at(row, 0), room: number_at(row, 1), start: text_at(row, 2), end: text_at(row, 3) }
-        if s.is_sound() { e.slots.push(s) }
-    }
+    else { e.arranges = a.config.is_admin(a.email) }
+    e.rooms = rooms_now()?
+    e.slots = slots_now()?
     let topics = """
         SELECT d.id::text, d.topic, (SELECT $NAME FROM openspaces.users u WHERE u.github_username = d.facilitator), (d.facilitator = $$1)::int, d.time_slot_id, d.is_locked_timeslot::int,
           (SELECT v.position FROM openspaces.topic_votes v WHERE v.topic_id = d.id AND v.github_username = $$1),
@@ -94,6 +103,24 @@ priv fn Goer.event(a: Goer) -> openspaces.Event needs { Db } fails { DbFailed } 
     }
     a.fill_entities(mut e)?
     e
+}
+
+priv fn rooms_now() -> Vec<openspaces.Room> needs { Db } fails { DbFailed } {
+    [openspaces.Room { id: number_at(row, 0), name: text_at(row, 1), seats: number_at(row, 2) } for row in event_sql("rooms", "SELECT id, name, capacity FROM openspaces.rooms ORDER BY id", [])?.rows]
+}
+
+/// Earliest first, and then by room.
+priv fn slots_now() -> Vec<openspaces.Slot> needs { Db } fails { DbFailed } {
+    let slots = """
+        SELECT id, room_id, to_char(start_time, 'YYYY-MM-DD"T"HH24:MI'), to_char(end_time, 'YYYY-MM-DD"T"HH24:MI')
+        FROM openspaces.time_slots ORDER BY start_time, end_time, room_id
+        """
+    let out: Vec<openspaces.Slot> = []
+    for row in event_sql("slots", slots, [])?.rows {
+        let s = openspaces.Slot { id: number_at(row, 0), room: number_at(row, 1), start: text_at(row, 2), end: text_at(row, 3) }
+        if s.is_sound() { out.push(s) }
+    }
+    out
 }
 
 /// What sign-in says they're called now, else what this app has, else what they're known by.
@@ -122,6 +149,17 @@ fn Goer.change(a: Goer, stage: str, change: || -> () from { change } fails E) ne
 priv fn Goer.note(a: Goer, id: str, kind: str, asked: str, outcome: str, came: str) needs { Db } fails { DbFailed } {
     let _ = event_sql("asked", "INSERT INTO openspaces.discussion_events (event_type, topic_id, payload, actor) SELECT '$kind', $$1::bigint, jsonb_build_object('$kind', $asked), $$2::text", [t(id), t(a.me)])?
     let _ = event_sql("came", "INSERT INTO openspaces.confirmed_actions (entity_type, action_type, payload, actor) SELECT 'Discussion', '$outcome', jsonb_build_object('$outcome', $came), $$2::text WHERE $$1::bigint IS NOT NULL", [t(id), t(a.me)])?
+}
+
+/// The same, for a change whose outcome the Scala app credits to nobody (`SetRoomSlot`, `SwapTopics`). `asked` is about topic
+/// `$$1` and person `$$2`, then `asked_more` from `$$3`; `came` is about topic `$$1`, then `came_more` from `$$2`.
+priv fn Goer.note_unclaimed(a: Goer, id: str, kind: str, asked: str, asked_more: Vec<pg.Param>, came: str, came_more: Vec<pg.Param>) needs { Db } fails { DbFailed } {
+    let asking: Vec<pg.Param> = [t(id), t(a.me)]
+    for p in asked_more { asking.push(p.clone()) }
+    let coming: Vec<pg.Param> = [t(id)]
+    for p in came_more { coming.push(p.clone()) }
+    let _ = event_sql("asked", "INSERT INTO openspaces.discussion_events (event_type, topic_id, payload, actor) SELECT '$kind', $$1::bigint, jsonb_build_object('$kind', $asked), $$2::text", asking)?
+    let _ = event_sql("came", "INSERT INTO openspaces.confirmed_actions (entity_type, action_type, payload) SELECT 'Discussion', '$kind', jsonb_build_object('$kind', $came) WHERE $$1::bigint IS NOT NULL", coming)?
 }
 
 /// Where a topic is, as JSON.
@@ -224,4 +262,150 @@ pub fn event_prints(ids: Vec<str>) -> Map<str, str> needs { Db } fails { DbFaile
     let out = Map.new<str, str>()
     for id in ids { out.insert(id.clone(), now.clone()) }
     out
+}
+
+/// A slot as the Scala app's `RoomSlot` is written, from the slot whose id is the parameter `n`. NULL for none, which is left out.
+priv fn room_slot(n: u64) -> str {
+    """
+    (SELECT jsonb_build_object('room', jsonb_build_object('id', r.id, 'name', r.name, 'capacity', r.capacity),
+       'timeSlot', jsonb_build_object('startTime', to_char(s.start_time, 'YYYY-MM-DD"T"HH24:MI'), 'endTime', to_char(s.end_time, 'YYYY-MM-DD"T"HH24:MI')))
+     FROM openspaces.time_slots s JOIN openspaces.rooms r ON r.id = s.room_id WHERE s.id = $$$n::int)
+    """
+}
+
+/// Every topic and where it is, in the order the Scala app reads them, which is the order it schedules them in.
+priv fn placings() -> Vec<openspaces.Placing> needs { Db } fails { DbFailed } {
+    let found = event_sql("placings", """
+        SELECT d.id::text, d.is_locked_timeslot::int,
+          (SELECT jsonb_build_array(s.room_id::text, to_char(s.start_time, 'YYYY-MM-DD"T"HH24:MI'), to_char(s.end_time, 'YYYY-MM-DD"T"HH24:MI'))
+             FROM openspaces.time_slots s WHERE s.id = d.time_slot_id AND s.room_id = d.room_id),
+          (SELECT to_json(array_agg(v.github_username ORDER BY v.github_username)) FROM openspaces.topic_votes v WHERE v.topic_id = d.id AND v.position = 'Interested')
+        FROM openspaces.discussions d WHERE d.deleted_at IS NULL
+        """, [])?
+    let out: Vec<openspaces.Placing> = []
+    for row in found.rows {
+        let at = words_at(row, 2)
+        let place: Option<openspaces.Place> = if at.len() == 3 { .Some(openspaces.Place { room: std.num.parse_u64(at[0]) ?? 0, start: at[1].clone(), end: at[2].clone() }) } else { .None }
+        out.push(openspaces.Placing { id: std.num.parse_i64(text_at(row, 0)) ?? 0, locked: number_at(row, 1) == 1, place, interested: words_at(row, 3) })
+    }
+    out
+}
+
+/// The topic with this id, as the scheduler knows it.
+priv fn topic_id(id: str) -> i64 fails { Refusal } {
+    let .Some(n) = (try std.num.parse_i64(id)).ok() else { fail Refusal { status: 404, why: "That topic is gone." } }
+    n
+}
+
+/// The slot with this id, or `.None` for 0.
+priv fn place_at(id: u64, slots: Vec<openspaces.Slot>) -> Option<openspaces.Place> fails { Refusal } {
+    if id == 0 { return .None }
+    for s in slots { if s.id == id { return .Some(s.place()) } }
+    fail no_such("time")
+}
+
+priv fn slot_param(p: Option<openspaces.Place>, slots: Vec<openspaces.Slot>) -> pg.Param {
+    let .Some(at) = p else { return pg.Param.null() }
+    let n = at.slot_in(slots)
+    if n == 0 { pg.Param.null() } else { t("$n") }
+}
+
+priv fn moved_on() -> Refusal { Refusal { status: 409, why: "Someone just moved that, or took the room. Here's how it is now." } }
+
+/// Moves a topic to a slot, or takes its slot away, if it's still where they saw it and the slot is free. Scala's `SetRoomSlot`.
+priv fn Goer.place(a: Goer, id: str, p: openspaces.Placement) needs { Db } fails { DbFailed, Refusal } {
+    let topic = topic_id(id)?
+    a.change("place", || { a.place_now(topic, p)? })?
+}
+
+/// Under the lock.
+priv fn Goer.place_now(a: Goer, topic: i64, p: openspaces.Placement) needs { Db } fails { DbFailed, Refusal } {
+    let slots = slots_now()?
+    let rows = placings()?
+    if !(rows.any { r => r.id == topic }) { fail gone() }
+    let m = openspaces.Move { topic, from: place_at(p.from, slots)?, to: place_at(p.to, slots)? }
+    if !openspaces.takes(rows, m, slots) { fail moved_on() }
+    a.set_place(m, slots)?
+}
+
+priv fn gone() -> Refusal { Refusal { status: 404, why: "That topic is gone." } }
+
+/// Writes a move [[openspaces.takes]] allowed, and both logs.
+priv fn Goer.set_place(a: Goer, m: openspaces.Move, slots: Vec<openspaces.Slot>) needs { Db } fails { DbFailed } {
+    let from = slot_param(m.from, slots)
+    let to = slot_param(m.to, slots)
+    let _ = event_sql("place", "UPDATE openspaces.discussions SET room_id = (SELECT room_id FROM openspaces.time_slots WHERE id = $$2::int), time_slot_id = $$2::int WHERE id = $$1::bigint", [t("${m.topic}"), to.clone()])?
+    a.note_unclaimed("${m.topic}", "SetRoomSlot",
+        "jsonb_strip_nulls(jsonb_build_object('topicId', $$1::bigint, 'expectedCurrentRoomSlot', ${room_slot(3)}, 'newRoomSlot', ${room_slot(4)}, 'requester', $$2::text))", [from, to.clone()],
+        "jsonb_strip_nulls(jsonb_build_object('topicId', $$1::bigint, 'newRoomSlot', ${room_slot(2)}))", [to])?
+}
+
+/// Trades two topics' places, if each is still where they saw it. Scala's `SwapTopics`.
+priv fn Goer.swap(a: Goer, id: str, w: openspaces.Swap) needs { Db } fails { DbFailed, Refusal } {
+    let one = topic_id(id)?
+    let two = topic_id(w.other)?
+    a.change("swap", || { a.swap_now(one, two, w)? })?
+}
+
+/// Under the lock.
+priv fn Goer.swap_now(a: Goer, one: i64, two: i64, w: openspaces.Swap) needs { Db } fails { DbFailed, Refusal } {
+    let slots = slots_now()?
+    let rows = placings()?
+    let .Some(one_at) = place_at(w.slot, slots)? else { fail asks("Only a topic with a place can trade it.") }
+    let .Some(two_at) = place_at(w.other_slot, slots)? else { fail asks("Only a topic with a place can trade it.") }
+    if !(rows.any { r => r.id == one }) || !(rows.any { r => r.id == two }) { fail gone() }
+    if !openspaces.swaps(rows, one, one_at, two, two_at, slots) { fail moved_on() }
+    let to_slot = "UPDATE openspaces.discussions SET room_id = (SELECT room_id FROM openspaces.time_slots WHERE id = $$2::int), time_slot_id = $$2::int WHERE id = $$1::bigint"
+    let _ = event_sql("swap", to_slot, [t("$one"), t("${w.other_slot}")])?
+    let _ = event_sql("swap", to_slot, [t("$two"), t("${w.slot}")])?
+    let more: Vec<pg.Param> = [t("$two"), t("${w.slot}"), t("${w.other_slot}")]
+    a.note_unclaimed("$one", "SwapTopics",
+        "jsonb_build_object('topic1', $$1::bigint, 'expectedRoomSlot1', ${room_slot(4)}, 'topic2', $$3::bigint, 'expectedRoomSlot2', ${room_slot(5)}, 'requester', $$2::text)", more,
+        "jsonb_build_object('topic1', $$1::bigint, 'newRoomSlot1', ${room_slot(4)}, 'topic2', $$2::bigint, 'newRoomSlot2', ${room_slot(3)})", more)?
+}
+
+/// Runs the scheduler once, as the Scala app's `runScheduling`: what it decides, as "system", each move under the same
+/// checks as anyone's, and all of it under the lock, so nothing changes while it decides.
+pub fn schedule_now(config: Config) needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed } {
+    let a = Goer { config: config.clone(), email: "", me: "system" }
+    let now = openspaces.conference_now(std.time.format_rfc3339(std.sys.Clock.wall()))
+    a.change("schedule", || { a.schedule_under_lock(now)? })?
+}
+
+/// Counted as the Scala app counts them, by what it set out to do, and then how many went through.
+priv fn Goer.schedule_under_lock(a: Goer, now: str) needs { Db, std.sys.Stdio } fails { DbFailed } {
+    let slots = slots_now()?
+    let rows = placings()?
+    let locked = rows.filter { r => r.locked }.len()
+    let (added, moved, dropped, made) = (0u64, 0u64, 0u64, 0u64)
+    for m in openspaces.plan(rows, rooms_now()?, slots, now) {
+        match (m.from.is_some(), m.to.is_some()) {
+            (false, true) => added += 1,
+            (true, true) => moved += 1,
+            _ => dropped += 1,
+        }
+        if openspaces.make(mut rows, m, slots) {
+            a.set_place(m, slots)?
+            made += 1
+        }
+    }
+    log("info", "openspaces-schedule", "scheduled=$added, moved=$moved, unscheduled=$dropped, lockedExcluded=$locked", "$made went through")
+}
+
+/// Runs the scheduler when the Scala app would, every half hour, until told to stop. Only with OPENSPACES_SCHEDULER=on.
+pub fn keep_scheduling(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, Live, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    defer Shared.release_atomic(move stop)
+    if !config.openspaces_scheduler { return }
+    log("info", "openspaces-schedule", "the scheduler runs here, every half hour from 2026-03-02T09:30-07:00", "")
+    let tick = std.time.seconds(1)
+    while !told_to_stop(stop) {
+        // Wait for the next half hour, a second at a time, so as to stop when told.
+        let wait = openspaces.next_run_in_ms(std.sys.Clock.wall().ns / 1_000_000)
+        let waits = if wait == 0 { 1800 } else { (wait + 999) / 1000 }
+        for _ in 0..waits.to_u64() {
+            if told_to_stop(stop) || (try std.tasks.sleep(tick)).is_err() { return }
+        }
+        if (try schedule_now(config)).is_ok() { Live.look(OPENSPACES, THE_EVENT) }
+        else { log("error", "openspaces-schedule", "the scheduler couldn't run", "") }
+    }
 }

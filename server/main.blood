@@ -75,6 +75,7 @@ priv fn serve(config: Config, move server: http.BoundServer, signals: std.sys.Si
         // Not cancelled, which would cancel the posting too: told to stop, it stops once the video it's making is made.
         let stop = Shared.new_atomic(false)
         let making = fork { keep_making(config, stop.share()) }
+        let scheduling = fork { keep_scheduling(config, stop.share()) }
         let ended = serve_pages(move server, signals, pool)
         Shared.with(stop) { a => a.store(true, .Release) }
         // Nobody's left to add to it, so this ends once what's there is sent.
@@ -82,6 +83,7 @@ priv fn serve(config: Config, move server: http.BoundServer, signals: std.sys.Si
         std.tasks.Task.join_ok(move posting)
         // Fly stops waiting after kill_timeout; a video half made is made again next time.
         std.tasks.Task.join_ok(move making)
+        std.tasks.Task.join_ok(move scheduling)
         Shared.release_atomic(move stop)
         ended
     }

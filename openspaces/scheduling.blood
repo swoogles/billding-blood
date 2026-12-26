@@ -1,0 +1,261 @@
+/// Finding rooms for topics by itself, as the Scala app's `SchedulingService` does every half hour, and the checks that every
+/// change of place passes, whoever asks for it. Votes rank topics, people interested in two are kept apart, and the most
+/// wanted get the biggest rooms. Its answers are the Scala code's own, down to the order its maps go in, so either version
+/// may be the one that runs it.
+namespace openspaces
+
+/// A room at one time: Scala's `RoomSlot`. The times are the conference's own, as 2026-03-03T09:00.
+@derive(std.Json, Eq, Show)
+pub struct Place {
+    pub room: u64,
+    pub start: str,
+    pub end: str,
+}
+
+/// A topic, as the scheduler sees it. `interested` are who said so, once each.
+@derive(std.Json)
+pub struct Placing {
+    pub id: i64,
+    pub interested: Vec<str> = [],
+    pub place: Option<Place> = .None,
+    pub locked: bool = false,
+}
+
+/// Taking a topic `from` where it is `to` somewhere else. `.None` is no place: a topic with none gets one, and one bumped loses it.
+@derive(std.Json, Eq, Show)
+pub struct Move {
+    pub topic: i64,
+    pub from: Option<Place> = .None,
+    pub to: Option<Place> = .None,
+}
+
+/// A topic that's placed stays put once its time is less than 15 minutes off.
+pub fn freezes(now: str, start: str) -> bool { seconds_of(start) - seconds_of(now) < 15 * 60 }
+
+/// An empty room can be given a topic until its time starts.
+pub fn opens(now: str, start: str) -> bool { seconds_of(start) > seconds_of(now) }
+
+/// When the Scala app runs it: every half hour from 9:30 on March 2, 2026, Mountain time. `now_ms` is since 1970, UTC.
+pub fn next_run_in_ms(now_ms: i64) -> i64 {
+    let anchor = (std.time.days_from_civil(std.time.Date { year: 2026, month: 3, day: 2 }) * 86_400 + 16 * 3600 + 30 * 60) * 1000
+    let every: i64 = 30 * 60 * 1000
+    if now_ms < anchor { return anchor - now_ms }
+    let past = (now_ms - anchor) % every
+    if past == 0 { 0 } else { every - past }
+}
+
+/// `now`, an instant as 2026-03-03T16:00:30Z, on the conference's clock to the second: 2026-03-03T09:00:30.
+pub fn conference_now(now: str) -> str {
+    let .Some(at) = txt.mountain(now) else { return "" }
+    std.time.format_civil(at, "%Y-%m-%dT%H:%M:%S")
+}
+
+/// The slot that's this room at this time, or 0.
+pub fn Place.slot_in(p: Place, slots: Vec<Slot>) -> u64 {
+    for s in slots { if s.room == p.room && s.start == p.start && s.end == p.end { return s.id } }
+    0
+}
+
+pub fn Slot.place(s: Slot) -> Place { Place { room: s.room, start: s.start.clone(), end: s.end.clone() } }
+
+/// Seconds since 1970 on the conference's clock, from 2026-03-03T09:00 or 2026-03-03T09:00:30. Nothing else comes from the tables.
+priv fn seconds_of(at: str) -> i64 {
+    if at.len() < 16 { return 0 }
+    let days = if (try std.time.parse_date(at[0..10])).ok() is .Some(d) { std.time.days_from_civil(d) } else { 0 }
+    days * 86_400 + two_at(at, 11) * 3600 + two_at(at, 14) * 60 + two_at(at, 17)
+}
+
+priv fn two_at(at: str, from: u64) -> i64 { if at.len() >= from + 2 { (try std.num.parse_i64(at[from..from + 2])).ok() ?? 0 } else { 0 } }
+
+/// The order a Scala `Map` with these keys goes in, which is the order the Scala app decides things in: as added, up to four,
+/// and then by the hash trie it keeps them in.
+pub fn scala_order(ids: Vec<i64>) -> Vec<i64> {
+    let once: Vec<i64> = []
+    for id in ids { if !once.contains(id) { once.push(id) } }
+    if once.len() <= 4 { once } else { trie_order(once, 0) }
+}
+
+/// Keys alone at this depth of the trie first, by their five bits here, then each branch, all of it, in turn.
+priv fn trie_order(ids: Vec<i64>, shift: u32) -> Vec<i64> {
+    if shift >= 32 { return ids.clone() }
+    let alone: Vec<i64> = []
+    let deeper: Vec<i64> = []
+    for bits in 0..32u32 {
+        let here = ids.filter { id => (scala_hash(id) >> shift) & 31u32 == bits }
+        if here.len() == 1 { alone.push(here[0]) }
+        else if here.len() > 1 { for id in trie_order(here, shift + 5) { deeper.push(id) } }
+    }
+    for id in deeper { alone.push(id) }
+    alone
+}
+
+/// `improve(key.##)` for a `Long` key.
+@overflow(wrap)
+priv fn scala_hash(id: i64) -> u32 {
+    let code = if id.to_i32().to_i64() == id { id.to_u32() } else { let bits = id.to_u64(); (bits ^ (bits >> 32u64)).to_u32() }
+    let h = code + ~(code << 9u32)
+    h = h ^ (h >> 14u32)
+    h = h + (h << 4u32)
+    h ^ (h >> 10u32)
+}
+
+/// One time, and the rooms there are then, by id.
+priv struct Sitting {
+    start: str,
+    end: str,
+    rooms: Vec<u64>,
+}
+
+/// The times, earliest first, as the Scala app reads them from the tables.
+priv fn sittings_of(rooms: Vec<Room>, slots: Vec<Slot>) -> Vec<Sitting> {
+    let sorted = slots.clone()
+    sorted.sort_by() { a, z => match a.start.cmp(z.start) { .Equal => a.end.cmp(z.end), other => other } }
+    let out: Vec<Sitting> = []
+    for s in sorted {
+        if !(rooms.any { r => r.id == s.room }) { continue }
+        let last = out.len()
+        if last > 0 && out[last - 1].start == s.start && out[last - 1].end == s.end { out[last - 1].rooms.push(s.room) }
+        else { out.push(Sitting { start: s.start.clone(), end: s.end.clone(), rooms: [s.room] }) }
+    }
+    for s in mut out { s.rooms.sort() }
+    out
+}
+
+/// Every room, biggest first; rooms the same size in the order they first come up.
+priv fn rooms_by_size(rooms: Vec<Room>, sittings: Vec<Sitting>) -> Vec<Room> {
+    let out: Vec<Room> = []
+    for s in sittings { for id in s.rooms { if !(out.any { r => r.id == id }) { for r in rooms { if r.id == id { out.push(r.clone()) } } } } }
+    // Stable, as Scala's `sortBy` is.
+    out.sort_by() { a, z => z.seats.cmp(a.seats) }
+    out
+}
+
+priv fn Placing.votes(p: Placing) -> u64 { p.interested.len() }
+
+priv fn is_at(place: Option<Place>, set: Vec<Place>) -> bool { if place is .Some(p) { set.contains(p) } else { false } }
+
+/// What the Scala app would do now. `rows` are the topics as the tables give them, and the moves come in the order it
+/// would make them. Some may not be possible by the time their turn comes, as there: [[takes]] says which.
+pub fn plan(rows: Vec<Placing>, rooms: Vec<Room>, slots: Vec<Slot>, now: str) -> Vec<Move> {
+    let order = scala_order([p.id for p in rows])
+    let topics: Vec<Placing> = []
+    for id in order { for p in rows { if p.id == id { topics.push(p.clone()); break } } }
+    let sittings = sittings_of(rooms, slots)
+    let by_size = rooms_by_size(rooms, sittings)
+    let frozen: Vec<Place> = []
+    for t in topics { if t.place is .Some(p) && freezes(now, p.start) { frozen.push(p.clone()) } }
+    let stuck: Vec<i64> = [t.id for t in topics if is_at(t.place, frozen) || t.locked]
+    let ranked = topics.filter { t => !stuck.contains(t.id) }
+    ranked.sort_by() { a, z => match z.votes().cmp(a.votes()) { .Equal => a.id.cmp(z.id), other => other } }
+    let taken = frozen.clone()
+    for t in topics { if t.locked && t.place is .Some(p) { taken.push(p.clone()) } }
+    let open: Vec<Place> = []
+    for s in sittings {
+        if !opens(now, s.start) { continue }
+        for r in by_size {
+            let p = Place { room: r.id, start: s.start.clone(), end: s.end.clone() }
+            if !taken.contains(p) { open.push(p) }
+        }
+    }
+    let target = sized(assigned(ranked, open, by_size), by_size, topics)
+    let moves: Vec<Move> = []
+    for t in topics {
+        if stuck.contains(t.id) { continue }
+        let to: Option<Place> = .None
+        for (id, p) in target { if id == t.id { to = .Some(p.clone()) } }
+        if t.place != to { moves.push(Move { topic: t.id, from: t.place.clone(), to }) }
+    }
+    moves
+}
+
+priv fn seats_of(room: u64, rooms: Vec<Room>) -> u64 {
+    for r in rooms { if r.id == room { return r.seats } }
+    0
+}
+
+/// Each topic in turn takes the place that puts the fewest of its people somewhere else at that time, then one big
+/// enough for them, then the biggest. In the order they were placed.
+priv fn assigned(ranked: Vec<Placing>, open: Vec<Place>, rooms: Vec<Room>) -> Vec<(i64, Place)> {
+    let out: Vec<(i64, Place)> = []
+    let used: Vec<Place> = []
+    let booked = Map.new<str, Vec<str>>()
+    for t in ranked {
+        let best: Option<(Place, (u64, u64, u64))> = .None
+        for p in open {
+            if used.contains(p) { continue }
+            let time = "${p.start} ${p.end}"
+            let clashes: u64 = 0
+            for who in t.interested { if booked.lookup(who) is .Some(times) && times.contains(time) { clashes += 1 } }
+            let seats = seats_of(p.room, rooms)
+            // Less is better: so a bigger room is a smaller number.
+            let score = (clashes, if seats < t.votes() { 1000u64 } else { 0u64 }, std.u64.MAX - seats)
+            let better = match best { .None => true, .Some((_, b)) => score < b }
+            if better { best = .Some((p.clone(), score)) }
+        }
+        let .Some((p, _)) = best else { continue }
+        let time = "${p.start} ${p.end}"
+        for who in t.interested {
+            let times = booked.lookup(who) ?? []
+            if !times.contains(time) { times.push(time.clone()) }
+            booked.insert(who.clone(), times)
+        }
+        used.push(p.clone())
+        out.push((t.id, p))
+    }
+    out
+}
+
+/// At each time, the most wanted topic gets the biggest room, the next the next biggest, and so on through every room.
+priv fn sized(assigned: Vec<(i64, Place)>, rooms: Vec<Room>, topics: Vec<Placing>) -> Vec<(i64, Place)> {
+    // As Scala's `groupBy` goes: through the map of them, into a map for each time. Once there are more than four, those
+    // are made as hash tries too, however few each holds.
+    let order: Vec<(i64, Place)> = []
+    for id in scala_order([id for (id, _) in assigned]) { for (a, p) in assigned { if a == id { order.push((a, p.clone())) } } }
+    let times: Vec<str> = []
+    for (_, p) in order { let time = "${p.start} ${p.end}"; if !times.contains(time) { times.push(time) } }
+    let out: Vec<(i64, Place)> = []
+    for time in times {
+        let ids = [id for (id, p) in order if "${p.start} ${p.end}" == time]
+        let here = if order.len() > 4 { trie_order(ids, 0) } else { ids }
+        let ranked: Vec<(i64, u64)> = [(id, votes_of(id, topics)) for id in here]
+        ranked.sort_by() { a, z => z.1.cmp(a.1) }
+        for i in 0..std.num.min(ranked.len(), rooms.len()) {
+            let id = ranked[i].0
+            for (a, p) in order { if a == id { out.push((id, Place { room: rooms[i].id, start: p.start.clone(), end: p.end.clone() })) } }
+        }
+    }
+    out
+}
+
+priv fn votes_of(id: i64, topics: Vec<Placing>) -> u64 {
+    for t in topics { if t.id == id { return t.votes() } }
+    0
+}
+
+/// Whether there's such a room at such a time.
+pub fn is_real(place: Place, slots: Vec<Slot>) -> bool { slots.any { s => s.room == place.room && s.start == place.start && s.end == place.end } }
+
+/// Whether a move can be made, as things are: the topic is still where it was seen, and where it's going is real and free.
+pub fn takes(rows: Vec<Placing>, m: Move, slots: Vec<Slot>) -> bool {
+    if place_of(rows, m.topic) != m.from { return false }
+    let .Some(to) = m.to else { return true }
+    is_real(to, slots) && !rows.any { t => t.id != m.topic && t.place == m.to }
+}
+
+/// Makes it, if [[takes]] says it can be made, and says whether it was.
+pub fn make(mut rows: Vec<Placing>, m: Move, slots: Vec<Slot>) -> bool {
+    if !takes(rows, m, slots) { return false }
+    for i in 0..rows.len() { if rows[i].id == m.topic { rows[i].place = m.to.clone() } }
+    true
+}
+
+/// Whether two topics can trade places: each is still where it was seen, and both places are real.
+pub fn swaps(rows: Vec<Placing>, a: i64, a_at: Place, b: i64, b_at: Place, slots: Vec<Slot>) -> bool {
+    place_of(rows, a) == .Some(a_at.clone()) && place_of(rows, b) == .Some(b_at.clone()) && is_real(a_at, slots) && is_real(b_at, slots)
+}
+
+/// Where a topic is, if anywhere.
+pub fn place_of(rows: Vec<Placing>, id: i64) -> Option<Place> {
+    for t in rows { if t.id == id { return t.place.clone() } }
+    .None
+}
