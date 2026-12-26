@@ -32,6 +32,8 @@ pub shareable service Live {
     /// Which demo activity is switched on, for the loop that makes it.
     fn chaos_get() -> openspaces.Chaos
     fn chaos_set(topics: bool, projects: bool)
+    /// The schedule mode, which the other two leave as it is.
+    fn chaos_schedule(on: bool)
 }
 
 /// What each thing being watched last looked like, by its topic, and when the next things are due.
@@ -109,6 +111,8 @@ pub layer Live.Hub: Live needs { Db, http.SseHub } {
     fn chaos_get() -> openspaces.Chaos { Shared.with_mutex(chaos) { mut c => c.clone() } }
 
     fn chaos_set(topics: bool, projects: bool) { Shared.with_mutex(chaos) { mut c => c.topics = topics; c.projects = projects } }
+
+    fn chaos_schedule(on: bool) { Shared.with_mutex(chaos) { mut c => c.schedule = on } }
 
     fn ready(app: str, id: str) -> str fails { DbFailed } {
         let topic = topic_of(app, id)

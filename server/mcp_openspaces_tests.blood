@@ -139,3 +139,46 @@ test "get_my_location reads only a fix that's still fresh" {
         assert names_of(mcp_listed(caller, [])).contains(LOCATION_TOOL) && !names_of(mcp_listed(caller_at(HOME, []), [])).contains(LOCATION_TOOL)
     }
 }
+
+test "a live ticket is the caller's, for a minute, and only this server's" {
+    provide { std.sys.Clock.Fixed } {
+        let a = Goer { config: os_config(), email: "ana@example.com", me: "ana" }
+        let t = live_ticket(a)
+        assert t.url == "http://openspaces.localhost:8090/api/event/live"
+        assert ticket_holder(os_config(), t.ticket) == .Some("ana@example.com")
+        assert ticket_holder(os_config(), "${t.ticket}x") is .None
+        let other = Config { signing_key: std.bytes.of_str("another key, 32 bytes or more...."), ..os_config() }
+        assert ticket_holder(other, t.ticket) is .None
+    }
+}
+
+/// No database, for what needs none.
+priv layer Db.Gone: Db {
+    fn begin(stage: str) fails { DbFailed } {}
+    fn end(stage: str, keep: bool) fails { DbFailed } {}
+    fn query(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult fails { DbFailed } { fail DbFailed {} }
+}
+
+/// set_chaos's answer, on switches of its own: its error, or what's on.
+priv fn chaos_call(a: Goer, body: str) -> str needs { std.sys.Stdio } {
+    provide { Db.Gone, http.SseHub.None, Live.Hub } { chaos_said(a, body) }
+}
+
+priv fn chaos_said(a: Goer, body: str) -> str needs { Live, std.sys.Stdio } {
+    let c = set_chaos(a, os_json(body)) catch { mcp.ToolError { message } => return message }
+    "schedule=${c.schedule} full=${c.full} hackathon=${c.hackathon} live=${Live.chaos_get().schedule}"
+}
+
+test "set_chaos needs an admin, and starts nothing on a server without OPENSPACES_CHAOS=on" {
+    let ana = Goer { config: os_config(), email: "ana@example.com", me: "ana" }
+    let admin = Goer { config: Config { admins: ["ana@example.com"], ..os_config() }, email: "ana@example.com", me: "ana" }
+    let allowed = Goer { config: Config { admins: ["ana@example.com"], openspaces_chaos: true, ..os_config() }, email: "ana@example.com", me: "ana" }
+    let on = "{\"mode\":\"Schedule\",\"on\":true}"
+    let off = "{\"mode\":\"schedule\",\"on\":false}"
+    provide { std.sys.Host } {
+        assert chaos_call(ana, on) == "Only OpenSpaces admins can change chaos modes."
+        assert chaos_call(admin, on).contains("OPENSPACES_CHAOS=on")
+        assert chaos_call(allowed, on) == "schedule=true full=false hackathon=false live=true"
+        assert chaos_call(admin, off) == "schedule=false full=false hackathon=false live=false"
+    }
+}

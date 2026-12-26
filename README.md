@@ -135,7 +135,9 @@ Claude and other MCP clients reach the apps at `<app>.<domain>/mcp` and, with ev
   each a resource of its own. It has typed tools, its schedule view, and events by poll, push (`events/stream`) and webhook,
   read from `openspaces.confirmed_actions`. Only someone with its grant gets anything there. Every write goes through the
   page's own functions, and one consent box (`openspaces_write`) allows them all. `weather_forecast` needs
-  `EVENT_LATITUDE` and `EVENT_LONGITUDE`.
+  `EVENT_LATITUDE` and `EVENT_LONGITUDE`. Its view follows `/api/event/live` with a one-minute ticket from `live_ticket`,
+  as the Scala view followed its WebSocket. `set_chaos`'s schedule mode (a random move, swap or unscheduling every 10 seconds,
+  as "system") runs only where `OPENSPACES_CHAOS=on`, like the demo guests.
 - `get_my_location` at the bare domain reads a fix shared at `<domain>/auth/location`, for a connection that ticked
   "location" (`server/mcp_location.blood`). Fixes are kept in memory only, for 10 minutes.
 
@@ -442,7 +444,7 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
 
 ## Not done
 
-- In OpenSpaces: Slack threads and weather (retired), locking a topic's time, and the lightning talk assignment that only the Scala MCP tools make (`SetAssignment`), and its "8 PM Lightning Talks" block in the schedule. The Scala app finds
+- In OpenSpaces: Slack threads and weather (retired), locking a topic's time on the page (an agent's `lock_topic_time` does), and the lightning talk assignment that only the Scala MCP tools make (`SetAssignment`), and its "8 PM Lightning Talks" block in the schedule. The Scala app finds
   rooms for topics by itself, every half hour, for both; this one can, but is off until that one is stopped.
 - In Feasts: choosing which ingredients a step uses. A recipe is read from a link only over https, since
   this server's client won't follow plain http.

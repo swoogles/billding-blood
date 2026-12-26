@@ -355,9 +355,8 @@ priv fn os_answer(config: Config, a: Goer, name: str, args: std.json.Value) -> m
             let summary = schedule_summary(config)?
             mcp.CallToolResult { content: [mcp.text(summary)], structured: "{\"schedule\":${std.json.encode(summary)}}" }
         },
-        "schedule_state" => mcp.CallToolResult { content: [mcp.text("The OpenSpaces schedule, for its view.")], structured: std.json.encode(schedule_state(a)?) },
-        // The Scala view follows a WebSocket of the app's. This one has none to offer: the view asks schedule_state again instead.
-        "live_ticket" => fail tool_error("Live updates aren't offered here: the schedule view refreshes itself."),
+        "schedule_state" => mcp.CallToolResult { content: [mcp.text("The OpenSpaces schedule, for its view.")], structured: schedule_snapshot(a)? },
+        "live_ticket" => mcp.CallToolResult { content: [mcp.text("A live-updates ticket for the schedule view.")], structured: std.json.encode(live_ticket(a)) },
         "set_chaos" => structured(std.json.encode(set_chaos(a, args)?)),
         "my_schedule" => structured(std.json.encode(my_schedule(a)?)),
         "find_topics" => {
@@ -742,14 +741,16 @@ priv fn set_chaos(a: Goer, args: std.json.Value) -> OsChaos needs { Live, std.sy
     let mode = std.text.ascii_lower_str((arg_text(args, "mode") ?? "").trim())
     let on = arg_bool(args, "on")
     if mode != "schedule" && mode != "full" && mode != "hackathon" { fail tool_error("Unknown mode '${arg_text(args, "mode") ?? ""}': use schedule, full or hackathon.") }
-    if mode == "schedule" && on { fail tool_error("The schedule mode isn't here: this server's demo guests don't move topics.") }
+    // Only a server started with OPENSPACES_CHAOS=on runs any of it, so none may be switched on elsewhere; switching off always may.
     if openspaces.chaos_refusal(true, if a.config.openspaces_chaos { "on" } else { "" }) is .Some((_, why)) { if on { fail tool_error(why) } }
     let now = Live.chaos_get()
     let topics = if mode == "full" { on } else { now.topics }
     let projects = if mode == "hackathon" { on } else { now.projects }
+    let schedule = if mode == "schedule" { on } else { now.schedule }
     Live.chaos_set(topics, projects)
-    log("info", "openspaces-demo", "demo activity was set by an agent", "topics=$topics projects=$projects")
-    OsChaos { schedule: false, full: topics, hackathon: projects }
+    Live.chaos_schedule(schedule)
+    log("info", "openspaces-demo", "demo activity was set by an agent", "topics=$topics projects=$projects schedule=$schedule")
+    OsChaos { schedule, full: topics, hackathon: projects }
 }
 
 // Changing it, each through the `Goer` function the page's routes run.
@@ -876,10 +877,13 @@ priv fn os_change(config: Config, a: Goer, name: str, args: std.json.Value) -> O
             did("Swapped \"${one.title}\" and \"${two.title}\".")
         },
         "lock_topic_time" => {
-            let topic = topic_in(arg_i64(args, "topicId"))?
+            let id = arg_i64(args, "topicId")
+            let topic = topic_in(id)?
             if !admin { return not_allowed() }
-            // Nothing of this server's locks a topic's time yet (README, "Not done"), and nothing here writes the tables but the page's own functions.
-            OsDone { done: false, message: "Locking a topic's time isn't available on this server yet. \"${topic.title}\" is ${if topic.locked { "locked" } else { "not locked" }}." }
+            let locked = arg_bool(args, "locked")
+            // As the Scala app's: from the state it was seen in, so a change meanwhile turns it down.
+            a.lock_time("$id", topic.locked, locked) catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did("${if locked { "Locked" } else { "Unlocked" }} \"${topic.title}\".")
         },
         "create_activity" => {
             let text = (arg_text(args, "description") ?? "").trim()

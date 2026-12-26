@@ -203,7 +203,29 @@ run(async person => {
   check('show_schedule: shown in its view, an entry point', tools[0]._meta?.ui?.resourceUri === 'ui://openspaces/schedule' && tools[0]._meta.ui.entrypoints?.length === 1, tools[0]._meta)
   check('schedule_state: for the view only', tools[1]._meta?.ui?.visibility?.join() === 'app')
   const state = (await bo.client.callTool({ name: 'schedule_state', arguments: {} })).structuredContent
-  check("schedule_state: the view's data", state.days.length > 0 && Array.isArray(state.talks), Object.keys(state))
+  // The Scala app's ScheduleSnapshot, as its WebSocket codecs write it.
+  check("schedule_state: the Scala app's ScheduleSnapshot", Object.keys(state).join() === 'you,slots,discussions,activities,lightningTalks' && state.you === BO, Object.keys(state))
+  const grid = state.slots[0], placedTopic = state.discussions.find(d => d.topic === 'Naming things better')
+  check('schedule_state: days of times of rooms', /^\d{4}-\d\d-\d\d$/.test(grid.date) && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(grid.slots[0].time.startTime) && Number.isInteger(grid.slots[0].rooms[0].capacity), grid.slots[0])
+  check('schedule_state: a discussion as Scala writes one', placedTopic && placedTopic.roomSlot.room.name === room && placedTopic.lockedTimeslot === false && placedTopic.glyphicon.name
+    && placedTopic.interestedParties[0].position === 'Interested' && Number.isInteger(placedTopic.interestedParties[0].firstVotedAtEpochMs) && Number.isInteger(placedTopic.createdAtEpochMs) && !('slackThreadUrl' in placedTopic), placedTopic)
+  check('schedule_state: no one else\'s email', !JSON.stringify(state).replaceAll(BO, '').includes('@'), state)
+  check('schedule_state: lightning talks, with no seat yet', state.lightningTalks.length === 1 && state.lightningTalks[0].speaker === BO && !state.lightningTalks[0].speakerDisplayName.includes('@') && !('assignment' in state.lightningTalks[0]), state.lightningTalks)
+
+  // live_ticket: the app's own event stream, from a frame with no cookie of ours.
+  const ticket = (await bo.client.callTool({ name: 'live_ticket', arguments: {} })).structuredContent
+  check('live_ticket: a ticket and where to present it', ticket.ticket && ticket.url === `http://openspaces.localhost:${PORT}/api/event/live`, ticket)
+  check('a ticket that is not one: refused', (await fetch(`${ticket.url}?ticket=nope`)).status === 403)
+  const liveCtl = new AbortController(), liveSaid = []
+  const liveStream = await fetch(`${ticket.url}?ticket=${encodeURIComponent(ticket.ticket)}`, { signal: liveCtl.signal, headers: { Origin: 'https://claude.ai' } })
+  check('live_ticket: the stream opens without a cookie, for any origin', liveStream.status === 200 && liveStream.headers.get('access-control-allow-origin') === '*', liveStream.status)
+  ;(async () => { const dec = new TextDecoder(); try { for await (const chunk of liveStream.body) liveSaid.push(dec.decode(chunk)) } catch {} })()
+  await until('the stream says hello', () => liveSaid.join('').includes('event: changed'))
+  const heardBefore = liveSaid.length
+  await call(SUB, bo.token, 'vote_on_topic', { topicId: other, interested: true })
+  await until('a change is told', () => liveSaid.slice(heardBefore).join('').includes('event: changed'))
+  check('only that something changed', !liveSaid.join('').includes('Second topic here'))
+  liveCtl.abort()
   const view = (await bo.client.readResource({ uri: 'ui://openspaces/schedule' })).contents[0]
   check('the view: an MCP App, allowed both addresses and GitHub avatars', view.mimeType === 'text/html;profile=mcp-app' && view.text.includes('ui/initialize') && view._meta.ui.prefersBorder === true
     && ['http://openspaces.localhost:' + PORT, 'http://openspaces.apex.localhost:' + PORT, 'https://avatars.githubusercontent.com'].every(d => view._meta.ui.csp.resourceDomains.includes(d)), view._meta)
@@ -268,10 +290,20 @@ run(async person => {
   check("that address's token isn't the usual address's", (await post(SUB, anaApex.token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).status === 401)
   check('nor the other way', (await post(APEX, bo.token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).status === 401)
   check('the connection keeps the address asked for', sql(`SELECT resource FROM mcp.connections WHERE email = '${ANA}' ORDER BY created_at DESC LIMIT 1`) === APEX)
+  const lockedNow = () => sql(`SELECT is_locked_timeslot FROM openspaces.discussions WHERE id = ${topic}`)
   const lockAna = await call(APEX, anaApex.token, 'lock_topic_time', { topicId: topic, locked: true })
-  check('lock_topic_time: not on this server yet, even for an admin', lockAna.data?.done === false && /isn't available on this server yet/.test(lockAna.data.message), lockAna.raw)
+  check('lock_topic_time: an admin locks it', lockAna.data?.done === true && lockAna.data.message === 'Locked "Naming things better".' && lockedNow() === 't', lockAna.raw)
+  check('lock_topic_time: both logs, as the Scala app writes them', sql(`SELECT count(*) FROM openspaces.discussion_events WHERE topic_id = ${topic} AND event_type = 'SetLockedTimeslot'`) === '1'
+    && sql(`SELECT payload->'SetLockedTimeslot'->>'lockedTimeslot' FROM openspaces.confirmed_actions WHERE action_type = 'SetLockedTimeslot' AND actor IS NULL`) === 'true')
+  check('lock_topic_time: the view sees it', (await anaApex.client.callTool({ name: 'schedule_state', arguments: {} })).structuredContent.discussions.find(d => d.topic === 'Naming things better').lockedTimeslot === true)
+  check('lock_topic_time: again, no change', (await call(APEX, anaApex.token, 'lock_topic_time', { topicId: topic, locked: true })).data?.done === true && lockedNow() === 't')
+  const unplaced = await call(APEX, anaApex.token, 'lock_topic_time', { topicId: other, locked: true })
+  check("lock_topic_time: a topic with no place can't be", !unplaced.data?.done && sql(`SELECT is_locked_timeslot FROM openspaces.discussions WHERE id = ${other}`) === 'f', unplaced.raw)
+  check('lock_topic_time: unlocked', (await call(APEX, anaApex.token, 'lock_topic_time', { topicId: topic, locked: false })).data?.done === true && lockedNow() === 'f')
   const chaos = await call(APEX, anaApex.token, 'set_chaos', { mode: 'hackathon', on: false })
   check('set_chaos: an admin may switch it off', chaos.data?.hackathon === false && chaos.data.schedule === false, chaos.raw)
+  const noChaos = await call(APEX, anaApex.token, 'set_chaos', { mode: 'schedule', on: true })
+  check('set_chaos: nothing starts without OPENSPACES_CHAOS=on', noChaos.isError && noChaos.text.includes('OPENSPACES_CHAOS=on'), noChaos.raw)
   const anaVote = await call(APEX, anaApex.token, 'vote_on_topic', { topicId: topic, interested: true })
   check('a write at the parent domain', anaVote.data?.done === true && sql(`SELECT count(*) FROM openspaces.topic_votes WHERE topic_id = ${topic}`) === '2', anaVote.raw)
 
@@ -317,4 +349,17 @@ run(async person => {
   check('cleared', cleared === 200 && (await call(HOME, anaHome.token, 'get_my_location')).isError)
 
   check('nothing went wrong on the server', serverErrors().length === 0, serverErrors())
+
+  // Schedule mode, on a server told OPENSPACES_CHAOS=on: "system" moves, swaps and unschedules through the same checks and logs.
+  await down()
+  await up({ OPENSPACES_CHAOS: 'on' })
+  check('set_chaos: not for Bo there either', (await call(SUB, bo.token, 'set_chaos', { mode: 'schedule', on: true })).isError)
+  const before = Number(sql(`SELECT count(*) FROM openspaces.discussion_events WHERE actor = 'system'`))
+  const started = await call(APEX, anaApex.token, 'set_chaos', { mode: 'schedule', on: true })
+  check('set_chaos: schedule mode on', started.data?.schedule === true && started.data.full === false && started.data.hackathon === false, started.raw)
+  await until('schedule mode makes a change', () => Number(sql(`SELECT count(*) FROM openspaces.discussion_events WHERE actor = 'system' AND event_type IN ('SetRoomSlot', 'SwapTopics')`)) > before, 45000)
+  const stopped = await call(APEX, anaApex.token, 'set_chaos', { mode: 'schedule', on: false })
+  check('set_chaos: schedule mode off', stopped.data?.schedule === false, stopped.raw)
+  check('every slot holds one topic at most', sql(`SELECT count(*) FROM (SELECT time_slot_id FROM openspaces.discussions WHERE deleted_at IS NULL AND time_slot_id IS NOT NULL GROUP BY 1 HAVING count(*) > 1) x`) === '0')
+  check('nothing went wrong in schedule mode', serverErrors().length === 0, serverErrors())
 })

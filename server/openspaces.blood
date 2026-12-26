@@ -371,6 +371,43 @@ priv fn Goer.swap_now(a: Goer, one: i64, two: i64, w: openspaces.Swap) needs { D
         "jsonb_build_object('topic1', $$1::bigint, 'newRoomSlot1', ${room_slot(4)}, 'topic2', $$2::bigint, 'newRoomSlot2', ${room_slot(3)})", more)?
 }
 
+/// Keeps a placed topic where it is, so the scheduler leaves it, or lets it go: the Scala app's `SetLockedTimeslot`, for admins only.
+/// It's turned down if the topic isn't as they saw it (`expected`), or has no place to keep.
+fn Goer.lock_time(a: Goer, id: str, expected: bool, locked: bool) needs { Db } fails { DbFailed, Refusal } {
+    if !a.config.is_admin(a.email) { fail Refusal { status: 403, why: "Only the organizers lock a topic's time." } }
+    let topic = topic_id(id)?
+    a.change("lock", || {
+        let found = event_sql("locked", "SELECT is_locked_timeslot::int, (time_slot_id IS NOT NULL)::int FROM openspaces.discussions WHERE id = $$1::bigint AND deleted_at IS NULL", [t("$topic")])?
+        if found.rows.is_empty() { fail gone("topic") }
+        let now = number_at(found.rows[0], 0) == 1
+        let placed = number_at(found.rows[0], 1) == 1
+        if now != expected || locked && !placed { fail moved_on() }
+        let _ = event_sql("lock", "UPDATE openspaces.discussions SET is_locked_timeslot = $$2::boolean, updated_at = now() WHERE id = $$1::bigint", [t("$topic"), t("$locked")])?
+        let more: Vec<pg.Param> = [t("$expected"), t("$locked")]
+        a.note_unclaimed("$topic", "SetLockedTimeslot",
+            "jsonb_build_object('topicId', $$1::bigint, 'expectedCurrentLockedTimeslot', $$3::boolean, 'newLockedTimeslot', $$4::boolean, 'requester', $$2::text)", more,
+            "jsonb_build_object('topicId', $$1::bigint, 'lockedTimeslot', $$2::boolean)", [t("$locked")])?
+    })?
+}
+
+/// One change of schedule mode, as the Scala app's `randomScheduleAction`, by "system" as its own are: a move, a swap or an
+/// unscheduling. It's chosen from what the tables say now and made through [[Goer.place]] or [[Goer.swap]], which check it again
+/// under the lock, as anyone's change is checked: what they turn down is just turned down. Whether it changed anything.
+pub fn schedule_chaos_now(config: Config, roll: u64, one: u64, two: u64) -> bool needs { Db } fails { DbFailed } {
+    let a = Goer { config: config.clone(), email: "", me: "system" }
+    let slots = slots_now()?
+    let .Some(step) = openspaces.schedule_chaos_step(placings()?, slots, roll, one, two) else { return false }
+    match step {
+        .Move(topic, from, to) => a.place("$topic", openspaces.Placement { from: slot_id(from, slots), to: slot_id(to, slots) }) catch { Refusal { .. } => return false, _ => ? },
+        .Swap(one_id, one_at, two_id, two_at) => {
+            a.swap("$one_id", openspaces.Swap { slot: one_at.slot_in(slots), other: "$two_id", other_slot: two_at.slot_in(slots) }) catch { Refusal { .. } => return false, _ => ? }
+        },
+    }
+    true
+}
+
+priv fn slot_id(p: Option<openspaces.Place>, slots: Vec<openspaces.Slot>) -> u64 { if p is .Some(x) { x.slot_in(slots) } else { 0 } }
+
 /// Runs the scheduler once, as the Scala app's `runScheduling`: what it decides, as "system", each move under the same
 /// checks as anyone's, and all of it under the lock, so nothing changes while it decides.
 pub fn schedule_now(config: Config) needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed } {

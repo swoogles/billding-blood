@@ -32,6 +32,44 @@ pub struct Chaos {
     pub allowed: bool = false,
     pub topics: bool = false,
     pub projects: bool = false,
+    /// The Scala app's schedule mode: one random move, swap or unscheduling every 10 seconds. Only an agent's `set_chaos` turns it on.
+    pub schedule: bool = false,
+}
+
+/// What schedule mode tries, as the Scala app's `DiscussionChaos.randomScheduleAction`: move a topic to a free place (or off the
+/// schedule when none is free), swap two placed topics, or take one off the schedule.
+pub enum ScheduleStep {
+    Move(i64, Option<Place>, Option<Place>),
+    Swap(i64, Place, i64, Place),
+}
+
+/// One schedule change, or nothing when there are no topics or the pick found nothing to do. 45 in 100 move, 50 swap and 5 unschedule.
+/// `roll`, `one` and `two` are random numbers, so a test can choose them.
+pub fn schedule_chaos_step(rows: Vec<Placing>, slots: Vec<Slot>, roll: u64, one: u64, two: u64) -> Option<ScheduleStep> {
+    if rows.is_empty() { return .None }
+    let r = roll % 100
+    let placed: Vec<Placing> = rows.filter { t => t.place.is_some() }
+    if r < 45 {
+        let free: Vec<Place> = []
+        for s in slots {
+            let p = s.place()
+            if !(rows.any { t => t.place == .Some(p.clone()) }) && !free.contains(p) { free.push(p) }
+        }
+        let t = rows[one % rows.len()].clone()
+        let to: Option<Place> = if free.is_empty() { .None } else { .Some(free[two % free.len()].clone()) }
+        if t.place == to { return .None }
+        return .Some(.Move(t.id, t.place.clone(), to))
+    }
+    if placed.is_empty() { return .None }
+    if r < 95 {
+        let a = placed[one % placed.len()].clone()
+        let b = placed[two % placed.len()].clone()
+        if a.id == b.id { return .None }
+        let (.Some(a_at), .Some(b_at)) = (a.place.clone(), b.place.clone()) else { return .None }
+        return .Some(.Swap(a.id, a_at, b.id, b_at))
+    }
+    let t = placed[one % placed.len()].clone()
+    .Some(.Move(t.id, t.place.clone(), .None))
 }
 
 /// What a guest tries.

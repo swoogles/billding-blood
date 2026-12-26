@@ -67,6 +67,7 @@ fn Goer.demo(a: Goer, req: http.Request, route: u32) -> http.Response needs { Db
     } else {
         // Clearing away what the guests made stops them first, or they'd make more.
         Live.chaos_set(false, false)
+        Live.chaos_schedule(false)
         a.clear_guests()?
         Live.look(OPENSPACES, THE_EVENT)
     }
@@ -75,7 +76,7 @@ fn Goer.demo(a: Goer, req: http.Request, route: u32) -> http.Response needs { Db
 
 priv fn Goer.demo_state(a: Goer, allowed: bool) -> openspaces.Chaos needs { Live } {
     let on = Live.chaos_get()
-    openspaces.Chaos { allowed, topics: allowed && on.topics, projects: allowed && on.projects }
+    openspaces.Chaos { allowed, topics: allowed && on.topics, projects: allowed && on.projects, schedule: allowed && on.schedule }
 }
 
 /// Removes everything the made-up guests did, as the Scala app's `deleteAllRandomUserRecords` does: their log lines, then them, which takes their rows with them.
@@ -129,6 +130,13 @@ priv fn demo_step(config: Config, projects: bool) needs { Db, Live, std.sys.Rand
     Live.look(OPENSPACES, THE_EVENT)
 }
 
+/// One change of schedule mode, every 10 seconds while it's on.
+priv fn schedule_step(config: Config) needs { Db, Live, std.sys.Random } {
+    let bytes: Vec<u8> = std.sys.Random.bytes(6) ?? [1, 2, 3, 4, 5, 6]
+    let changed = schedule_chaos_now(config, bytes[0].to_u64() * 256 + bytes[1].to_u64(), bytes[2].to_u64() * 256 + bytes[3].to_u64(), bytes[4].to_u64() * 256 + bytes[5].to_u64()) catch { DbFailed {} => return }
+    if changed { Live.look(OPENSPACES, THE_EVENT) }
+}
+
 /// Makes the guests' moves while an admin has them switched on: topics, activities and talks about every second, hackathon projects every three, as the Scala
 /// app's do. It does nothing at all unless the server was started with OPENSPACES_CHAOS=on.
 pub fn keep_demo(config: Config) needs { Db, Live, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
@@ -141,5 +149,6 @@ pub fn keep_demo(config: Config) needs { Db, Live, std.sys.Random, std.sys.Stdio
         let on = Live.chaos_get()
         if on.topics { demo_step(config, false) }
         if on.projects && beat % 3 == 0 { demo_step(config, true) }
+        if on.schedule && beat % 10 == 0 { schedule_step(config) }
     }
 }

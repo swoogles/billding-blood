@@ -86,3 +86,26 @@ test "hackathon: someone with no project mostly joins one, someone with one leav
     assert chaos_step(e, true, 57, 0) is .Some(.ProjectGone(id)) && id == "p"
     assert chaos_step(e, true, 80, 0) is .Some(.ProjectNew(_))
 }
+
+priv fn sched_slots() -> Vec<Slot> {
+    [Slot { id: 1, room: 0, start: "2026-03-02T09:00", end: "2026-03-02T09:50" }, Slot { id: 2, room: 1, start: "2026-03-02T09:00", end: "2026-03-02T09:50" }, Slot { id: 3, room: 0, start: "2026-03-02T10:00", end: "2026-03-02T10:50" }]
+}
+
+priv fn at_slot(id: u64) -> Option<Place> { for s in sched_slots() { if s.id == id { return .Some(s.place()) } }; .None }
+
+test "schedule mode moves, swaps and unschedules as the Scala app's does" {
+    let none: Vec<Placing> = []
+    assert schedule_chaos_step(none, sched_slots(), 0, 0, 0) is .None
+    let rows: Vec<Placing> = [Placing { id: 7, place: at_slot(1) }, Placing { id: 8, place: at_slot(2) }, Placing { id: 9 }]
+    // Under 45: a topic to a free place, here the one that's left.
+    let moved = schedule_chaos_step(rows, sched_slots(), 10, 2, 0)
+    assert (moved is .Some(.Move(9, .None, to))) && to == at_slot(3)
+    // 45 to 94: two placed topics trade; the same one twice is nothing.
+    assert (schedule_chaos_step(rows, sched_slots(), 50, 0, 1) is .Some(.Swap(7, a, 8, b))) && at_slot(1) == .Some(a) && at_slot(2) == .Some(b)
+    assert schedule_chaos_step(rows, sched_slots(), 50, 0, 0) is .None
+    // 95 on: one placed topic off the schedule.
+    assert schedule_chaos_step(rows, sched_slots(), 99, 1, 0) is .Some(.Move(8, _, .None))
+    // No place free: a move takes it off.
+    let full: Vec<Placing> = [Placing { id: 7, place: at_slot(1) }, Placing { id: 8, place: at_slot(2) }, Placing { id: 9, place: at_slot(3) }]
+    assert schedule_chaos_step(full, sched_slots(), 0, 0, 0) is .Some(.Move(7, _, .None))
+}
