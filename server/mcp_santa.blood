@@ -1,0 +1,133 @@
+/// Secret Santa for agents, as the Scala app's `SantaApp.agentReads`: `exchanges` of the page's home, in the Scala app's
+/// own JSON. Someone sees the exchanges they run, are a member of, or were drawn in; their own draw and wish lists, and how
+/// far each person has got (names and marks, never who has whom), exactly as `/api/home` gives them.
+namespace billding
+
+pub fn santa_tools() -> Vec<AgentTool> {
+    [AgentTool { app: "santa", name: "my_exchanges", description: "My gift exchanges, budgets, assignments and wish lists.", kind: .Read }]
+}
+
+@derive(std.Json)
+pub struct AgentSeason {
+    pub year: u64,
+    pub startedOn: str,
+    pub endsOn: str,
+    pub daysLeft: u64,
+    pub active: bool,
+    pub youreIn: bool,
+}
+
+@derive(std.Json)
+pub struct AgentRecipient {
+    pub name: str,
+    @std.Json(omit_empty: true) pub wishes: Option<str> = .None,
+    @std.Json(omit_empty: true) pub wishesUpdatedAt: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct AgentDraw {
+    pub id: str,
+    pub year: u64,
+    pub budget: str,
+    @std.Json(omit_empty: true) pub recipient: Option<AgentRecipient> = .None,
+    pub bought: bool,
+    @std.Json(omit_empty: true) pub myWishes: Option<str> = .None,
+    pub receiving: bool,
+    @std.Json(omit_empty: true) pub season: Option<AgentSeason> = .None,
+}
+
+/// One person's progress on the board: no email, no wishes.
+@derive(std.Json)
+pub struct AgentPerson {
+    pub name: str,
+    pub email: str = "",
+    pub emailed: bool,
+    pub hasWishes: bool,
+    pub bought: bool,
+}
+
+@derive(std.Json)
+pub struct AgentBoard {
+    pub id: str = "",
+    pub year: u64,
+    pub letter: str = "",
+    pub people: Vec<AgentPerson>,
+    @std.Json(omit_empty: true) pub season: Option<AgentSeason> = .None,
+}
+
+@derive(std.Json)
+pub struct AgentExchange {
+    pub id: str,
+    pub name: str,
+    pub budget: str,
+    pub organizer: bool,
+    pub draws: Vec<AgentDraw> = [],
+    pub seasons: Vec<AgentSeason> = [],
+    @std.Json(omit_empty: true) pub board: Option<AgentBoard> = .None,
+}
+
+pub fn run_santa(caller: Caller, name: str) -> str needs { Db } fails { mcp.ToolError } {
+    if name != "my_exchanges" { fail unavailable() }
+    std.json.encode(agent_exchanges(canonical_email(caller.email)) catch { DbFailed {} => fail mcp.ToolError { message: "App data unavailable." } })
+}
+
+priv fn agent_exchanges(me: str) -> Vec<AgentExchange> needs { Db } fails { DbFailed } {
+    let found = Db.query("santa-agent-exchanges", """
+        SELECT e.id::text, e.name, e.budget, (e.organizer = $$1)::int FROM secret_santa.exchanges e
+        WHERE e.organizer = $$1 OR EXISTS (SELECT 1 FROM secret_santa.members m WHERE m.exchange_id = e.id AND m.email = $$1)
+          OR EXISTS (SELECT 1 FROM secret_santa.draws d JOIN secret_santa.assignments a ON a.draw_id = d.id
+                     WHERE d.exchange_id = e.id AND $$1 IN (a.giver_email, a.receiver_email))
+        ORDER BY e.created_at
+        """, [t(me)])?
+    let out: Vec<AgentExchange> = []
+    for row in found.rows { out.push(agent_exchange(me, text_at(row, 0), text_at(row, 1), text_at(row, 2), number_at(row, 3) == 1)?) }
+    out
+}
+
+/// The exchange as `me` sees it: every year it drew, their side of those they're in, and the latest year's board.
+priv fn agent_exchange(me: str, id: str, name: str, budget: str, organizer: bool) -> AgentExchange needs { Db } fails { DbFailed } {
+    let years = Db.query("santa-agent-draws", """
+        SELECT d.id::text, d.year, to_char(d.drawn_at AT TIME ZONE 'America/Denver', 'YYYY-MM-DD'), greatest(0, $CHRISTMAS - $SANTA_TODAY), ($SANTA_TODAY <= $CHRISTMAS)::int,
+          mine.receiver_name, theirs.wishes, ${agent_instant_sql("theirs.updated_at")}, (mine.bought_at IS NOT NULL)::int, own.wishes,
+          EXISTS (SELECT 1 FROM secret_santa.assignments r WHERE r.draw_id = d.id AND r.receiver_email = $$2)::int,
+          EXISTS (SELECT 1 FROM secret_santa.assignments a WHERE a.draw_id = d.id AND $$2 IN (a.giver_email, a.receiver_email))::int,
+          d.budget
+        FROM secret_santa.draws d
+        LEFT JOIN secret_santa.assignments mine ON mine.draw_id = d.id AND mine.giver_email = $$2
+        LEFT JOIN secret_santa.wishes theirs ON theirs.draw_id = d.id AND theirs.email = mine.receiver_email
+        LEFT JOIN secret_santa.wishes own ON own.draw_id = d.id AND own.email = $$2
+        WHERE d.exchange_id = $$1::uuid ORDER BY d.year DESC
+        """, [t(id), t(me)])?
+    let e = AgentExchange { id: id.clone(), name: name.clone(), budget: budget.clone(), organizer }
+    for row in years.rows {
+        let season = AgentSeason {
+            year: number_at(row, 1), startedOn: text_at(row, 2), endsOn: "${number_at(row, 1)}-12-25", daysLeft: number_at(row, 3),
+            active: number_at(row, 4) == 1, youreIn: number_at(row, 11) == 1,
+        }
+        e.seasons.push(season.clone())
+        if !season.youreIn { continue }
+        let recipient: Option<AgentRecipient> = if opt_at(row, 5) is .Some(who) {
+            let wishes = opt_at(row, 6)
+            let kept: Option<str> = if wishes is .Some(w) { if w.trim().is_empty() { .None } else { .Some(w.clone()) } } else { .None }
+            .Some(AgentRecipient { name: who, wishes: kept, wishesUpdatedAt: if row[7] is .Some(_) { .Some(agent_instant(text_at(row, 7))) } else { .None } })
+        } else { .None }
+        e.draws.push(AgentDraw {
+            id: text_at(row, 0), year: number_at(row, 1), budget: text_at(row, 12), recipient, bought: number_at(row, 8) == 1,
+            myWishes: opt_at(row, 9), receiving: number_at(row, 10) == 1, season: .Some(season),
+        })
+    }
+    if years.rows.is_empty() { return e }
+    let people: Vec<AgentPerson> = []
+    let board = Db.query("santa-agent-board", """
+        SELECT a.giver_name, (a.emailed_at IS NOT NULL)::int,
+          EXISTS (SELECT 1 FROM secret_santa.wishes w WHERE w.draw_id = a.draw_id AND w.email = a.giver_email AND btrim(w.wishes) <> '')::int,
+          (a.bought_at IS NOT NULL)::int
+        FROM secret_santa.assignments a WHERE a.draw_id = $$1::uuid ORDER BY a.giver_name
+        """, [t(text_at(years.rows[0], 0))])?
+    for row in board.rows { people.push(AgentPerson { name: text_at(row, 0), emailed: number_at(row, 1) == 1, hasWishes: number_at(row, 2) == 1, bought: number_at(row, 3) == 1 }) }
+    // The board's season is the plain one: it has no person's side, so `youreIn` stays at its default, true.
+    let latest = e.seasons[0].clone()
+    latest.youreIn = true
+    e.board = .Some(AgentBoard { year: number_at(years.rows[0], 1), people, season: .Some(latest) })
+    e
+}

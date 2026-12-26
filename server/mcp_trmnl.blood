@@ -1,0 +1,17 @@
+/// TRMNL for agents, as the Scala app's `TrmnlApp.agentReads`: what the display shows, which is `config` of the page's
+/// own state. Only the family gets into the app, which the MCP checks at every call.
+namespace billding
+
+pub fn trmnl_tools() -> Vec<AgentTool> {
+    [
+        AgentTool {
+            app: "trmnl", name: "get_settings", kind: .Read,
+            description: "What the TRMNL display shows: its rotation, refresh time, bus stops, pinned screen and message.",
+        },
+    ]
+}
+
+pub fn run_trmnl(name: str) -> str needs { Db, std.sys.Stdio } fails { mcp.ToolError } {
+    if name != "get_settings" { fail unavailable() }
+    std.json.encode(lineup() catch { DbFailed {} => fail mcp.ToolError { message: "App data unavailable." } })
+}

@@ -1,0 +1,294 @@
+/// CB Buses for agents, as the Scala app's `CbBusApp` and `CbBusTools`: the two timetables, and the next direct bus
+/// between two stops, with the view that shows it. Public: no sign-in, and nothing is read from or written to a database.
+///
+/// The Scala app's own timetable code is followed as it is: its stops (named as it names them, so "Western" is "Western
+/// Colorado & Ohio"), its legs (a bus's stops in order, each with the minute of the day wrapped at midnight), the way a
+/// stop is found by name or by `lat,lon`, and a trip whose times don't climb is no trip. The schedule is bus.buses'.
+namespace billding
+
+pub fn bus_tools() -> Vec<AgentTool> {
+    [
+        AgentTool { app: "bus", name: "northbound_timetable", description: "Scheduled departures by stop toward Crested Butte, Mountain time.", kind: .Read },
+        AgentTool { app: "bus", name: "southbound_timetable", description: "Scheduled departures by stop toward Gunnison, Mountain time.", kind: .Read },
+        AgentTool {
+            app: "bus", name: "next_bus", view: "next-bus",
+            description: "Next direct scheduled bus in Mountain time. Use stop names or user-approved latitude,longitude. Nearest stops use straight-line distance. No walking time is included. Ask for a destination if missing. Hosts that render views show the trip as the app does, with other times and a save button: then answer in one short sentence and don't repeat the times. Otherwise show planUrl as a tappable link; opening it adds the trip to the device's plan.",
+            fields: [
+                AgentField { name: "from", description: "Boarding stop from the timetable.", example: "Rec Center" },
+                AgentField { name: "to", description: "Destination stop from the timetable.", example: "Mountaineer Square" },
+            ],
+        },
+    ]
+}
+
+/// The Scala `Location`s by their ordinal, which are the ids bus.stops() has: name, and what follows it.
+priv fn bus_place(id: u64) -> (str, str) {
+    let all: Vec<(str, str)> = [
+        ("4-way", "(To Mountain)"), ("Mountaineer Square", "(CBMR)"), ("4-way", "(To Gunnison)"), ("Community Schools", "(Gunnison)"),
+        ("Gunnison Library", ""), ("Eleventh & Virginia", ""), ("Safeway", "(Pine & Highway 50)"), ("Teller & Highway 50", ""),
+        ("Western", "Colorado & Ohio"), ("Denver & Highway 135", "(City Market)"), ("Spencer & Highway 135", "(Walmart)"),
+        ("Tall Texan", "(Flag Stop)"), ("Ohio Creek", "(Flag Stop)"), ("Almont", "(Flag Stop)"), ("CB South", "(Red Mtn Park)"),
+        ("Riverland", "(Flag Stop)"), ("Brush Creek", "(Flag Stop)"), ("Riverbend", "(Flag Stop)"), ("Rec Center", ""),
+    ]
+    all[id].clone()
+}
+
+const BUS_PLACES: u64 = 19
+
+priv fn bus_label(id: u64) -> str {
+    let (name, also) = bus_place(id)
+    "$name $also".trim()
+}
+
+/// The RTA's id for the stop on the way north, and on the way south (the same where there's one stop).
+priv fn bus_rta_id(id: u64, south: bool) -> str {
+    let all: Vec<(str, str)> = [
+        ("CB4north", "CB4north"), ("MCBTC", "MCBTC"), ("CB4W", "CB4W"), ("GS", "GS"), ("GunnLib", "GunnLib"), ("11V", "11V"), ("S50", "S50"),
+        ("C50", "C50"), ("CO", "CO"), ("D135", "D135"), ("S135", "S135"), ("TT_out", "TT_in"), ("OHCrk_out", "OHCrk_in"),
+        ("almont_out", "almont_in"), ("cascadillia", "cascadillia"), ("riverland_out", "riverland_in"), ("brush_out", "brush_in"),
+        ("riverbend_out", "riverbend_in"), ("RC", "RC"),
+    ]
+    let (north_id, south_id) = all[id].clone()
+    if south { south_id } else { north_id }
+}
+
+/// Where the stop is on that side of the road.
+priv fn bus_spot(id: u64, south: bool) -> (f64, f64) {
+    let at = bus.stops()[id].at.clone()
+    if south || at.len() == 1 { at[0] } else { at[1] }
+}
+
+priv fn bus_degrees_to_radians(degrees: f64) -> f64 { degrees * std.f64.PI / 180.0 }
+
+/// The great-circle distance in kilometres, as the Scala app's `GpsCalculations`.
+priv fn bus_kilometres_between(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    let d_lat = bus_degrees_to_radians(lat2 - lat1)
+    let d_lon = bus_degrees_to_radians(lon2 - lon1)
+    let a = std.f64.sin(d_lat / 2.0) * std.f64.sin(d_lat / 2.0)
+        + std.f64.sin(d_lon / 2.0) * std.f64.sin(d_lon / 2.0) * std.f64.cos(bus_degrees_to_radians(lat1)) * std.f64.cos(bus_degrees_to_radians(lat2))
+    6371.0 * 2.0 * std.f64.atan2(std.f64.sqrt(a), std.f64.sqrt(1.0 - a))
+}
+
+/// The stop nearest `lat,lon`, either side of the road.
+priv fn bus_nearest_stop(lat: f64, lon: f64) -> u64 {
+    let best: u64 = 0
+    let least: f64 = 1.0e12
+    for id in 0..BUS_PLACES {
+        for south in [true, false] {
+            let (a, b) = bus_spot(id, south)
+            let km = bus_kilometres_between(lat, lon, a, b)
+            if km < least { least = km; best = id }
+        }
+    }
+    best
+}
+
+/// A name as the Scala app compares them: lower case, "four" as 4, letters and digits only.
+priv fn bus_normalized(s: str) -> str {
+    let out = ""
+    for c in std.text.ascii_lower_str(s).replace("four", "4").chars() {
+        if (c >= 97 && c <= 122) || (c >= 48 && c <= 57) { out.push(std.text.from_utf8_lossy([c.to_u8()])) }
+    }
+    out
+}
+
+priv fn bus_alias_of(key: str) -> str {
+    let aliases: Vec<(str, str)> = [
+        ("library", "gunnisonlibrary"), ("gunnisoncountylibrary", "gunnisonlibrary"), ("gunnisonreccenter", "reccenter"), ("gunnisonriver", "talltexan"),
+        ("mtcrestedbuttetransitcenter", "cbmr"), ("11thvirginia", "eleventhvirginia"), ("redmountainpark", "cbsouth"),
+    ]
+    for (from, to) in aliases { if from == key { return to.clone() } }
+    key.clone()
+}
+
+priv fn bus_no_such_stop() -> mcp.ToolError { mcp.ToolError { message: "Choose a specific stop from the timetables or supply latitude,longitude." } }
+
+/// The stop called `raw`, by its name or what follows it.
+priv fn bus_stop_named(raw: str) -> u64 fails { mcp.ToolError } {
+    let key = bus_alias_of(bus_normalized(raw))
+    let found: Vec<u64> = []
+    for id in 0..BUS_PLACES {
+        let (name, also) = bus_place(id)
+        if bus_normalized(name) == key || bus_normalized(bus_label(id)) == key || bus_normalized(also) == key { found.push(id) }
+    }
+    if found.len() == 1 && !key.is_empty() { return found[0] }
+    // The two 4-way stops are one place to someone who doesn't say which.
+    if key == "4way" { return 0 }
+    fail bus_no_such_stop()
+}
+
+/// A stop, and where they said they are if they gave `lat,lon`.
+priv fn bus_stop_at(raw: str) -> (u64, Option<(f64, f64)>) fails { mcp.ToolError } {
+    let parts = raw.split(",")
+    if parts.len() == 2 {
+        let lat = (try std.num.parse_f64(parts[0].trim())).ok()
+        let lon = (try std.num.parse_f64(parts[1].trim())).ok()
+        if lat is .Some(a) && lon is .Some(b) && std.f64.abs(a) <= 90.0 && std.f64.abs(b) <= 180.0 { return (bus_nearest_stop(a, b), .Some((a, b))) }
+    }
+    (bus_stop_named(raw)?, .None)
+}
+
+/// "05:21 AM", as the Scala `WallTime` shows a minute of the day.
+priv fn bus_wall(minute: u64) -> str {
+    let h24 = minute % 1440 / 60
+    let h12 = if h24 == 0 || h24 == 12 { 12 } else { h24 % 12 }
+    let m = minute % 60
+    "${if h12 < 10 { "0" } else { "" }}$h12:${if m < 10 { "0" } else { "" }}$m ${if h24 > 11 { "PM" } else { "AM" }}"
+}
+
+@derive(std.Json)
+pub struct AgentBusTimes {
+    pub stopId: str,
+    pub latitude: f64,
+    pub longitude: f64,
+    pub stop: str,
+    pub times: Vec<str>,
+}
+
+/// Every stop a direction's buses call at, in the order they're first met, with when each bus is there.
+priv fn bus_timetable(north: bool) -> str {
+    let places: Vec<u64> = []
+    let times: Vec<Vec<str>> = []
+    for leg in bus.buses(north) {
+        for (id, minute) in leg {
+            let at: Option<u64> = .None
+            for i in 0..places.len() { if places[i] == id { at = .Some(i) } }
+            if at is .Some(i) { times[i].push(bus_wall(minute)) } else { places.push(id); times.push([bus_wall(minute)]) }
+        }
+    }
+    let out: Vec<AgentBusTimes> = []
+    for i in 0..places.len() {
+        let (lat, lon) = bus_spot(places[i], !north)
+        out.push(AgentBusTimes { stopId: bus_rta_id(places[i], !north), latitude: lat, longitude: lon, stop: bus_label(places[i]), times: times[i].clone() })
+    }
+    std.json.encode(out)
+}
+
+/// One direct bus: which way, and where it's at each end at what minute of the day.
+priv struct BusHop { south: bool, from: u64, start: u64, to: u64, end: u64 }
+
+priv fn bus_same_place(a: u64, b: u64) -> bool { a == b || (a == 0 || a == 2) && (b == 0 || b == 2) }
+
+/// Each bus that goes from `from` to `to` in the order its times climb, northbound ones first.
+priv fn bus_hops(from: u64, to: u64) -> Vec<BusHop> {
+    let out: Vec<BusHop> = []
+    for north in [true, false] {
+        for leg in bus.buses(north) {
+            let a: Option<(u64, u64)> = .None
+            let b: Option<(u64, u64)> = .None
+            for (id, minute) in leg {
+                if a.is_none() && bus_same_place(id, from) { a = .Some((id, minute)) }
+                if b.is_none() && bus_same_place(id, to) { b = .Some((id, minute)) }
+            }
+            if a is .Some((s, start)) && b is .Some((e, end)) && s != e && start <= end { out.push(BusHop { south: !north, from: s, start, to: e, end }) }
+        }
+    }
+    out
+}
+
+priv fn bus_in_url_base64(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let out: Vec<u8> = []
+    for _ in 0..std.enc.base64_encoded_len(bytes.len(), .Url) { out.push(0) }
+    let _ = std.enc.base64_encode_into(bytes, .Url, mut out)
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn bus_pair(key: str, value: str) -> str { "${std.json.encode(key)}:${std.json.encode(value)}" }
+
+/// How far, in whole metres, `gps` is from the stop's side of the road.
+priv fn bus_meters_from(gps: (f64, f64), id: u64, south: bool) -> str {
+    let (a, b) = bus_spot(id, south)
+    "${std.f64.round(bus_kilometres_between(gps.0, gps.1, a, b) * 1000.0).to_u64()}"
+}
+
+/// The next direct bus after `now` (Mountain time): what the Scala app's `next_bus` answers.
+pub fn bus_next(from_raw: str, to_raw: str, now: std.time.DateTime, base: str) -> str fails { mcp.ToolError } {
+    let (from, origin) = bus_stop_at(from_raw)?
+    let (to, destination) = bus_stop_at(to_raw)?
+    let minutes = now.time.hour.to_u64() * 60 + now.time.minute.to_u64()
+    let best: Option<BusHop> = .None
+    let least: u64 = 1440
+    for h in bus_hops(from, to) {
+        let wait = (h.start + 1440 - minutes + 1439) % 1440
+        if best.is_none() || wait < least { best = .Some(h); least = wait }
+    }
+    let .Some(h) = best else { fail mcp.ToolError { message: "No direct scheduled trip between those stops." } }
+    let date = if h.start <= minutes { std.time.add_days(now.date, 1) } else { now.date }
+    let arrives = if h.end < h.start { std.time.add_days(date, 1) } else { date }
+    let way: u64 = if h.south { 0 } else { 1 }
+    let plan = bus_in_url_base64("{\"l\":[{\"r\":${way},\"s\":{\"l\":${h.from},\"t\":${h.start}},\"e\":{\"l\":${h.to},\"t\":${h.end}},\"id\":${(h.start * 1440 + h.end) * 2 + way}}]}")
+    let parts: Vec<str> = [bus_pair("fromStopId", bus_rta_id(h.from, h.south))]
+    if origin is .Some(gps) { parts.push(bus_pair("fromStraightLineMeters", bus_meters_from(gps, h.from, h.south))) }
+    parts.push(bus_pair("toStopId", bus_rta_id(h.to, h.south)))
+    if destination is .Some(gps) { parts.push(bus_pair("toStraightLineMeters", bus_meters_from(gps, h.to, h.south))) }
+    parts.push(bus_pair("from", bus_label(h.from)))
+    parts.push(bus_pair("to", bus_label(h.to)))
+    parts.push(bus_pair("departure", "${std.time.format_date(date)} ${bus_wall(h.start)}"))
+    parts.push(bus_pair("arrival", "${std.time.format_date(arrives)} ${bus_wall(h.end)}"))
+    parts.push(bus_pair("zone", "America/Denver"))
+    parts.push(bus_pair("plan", plan))
+    parts.push(bus_pair("planUrl", "$base/?plan=$plan&add=1"))
+    "{${std.text.join(parts, ",")}}"
+}
+
+pub fn run_bus(config: Config, name: str, args: Map<str, str>) -> str needs { std.sys.Clock } fails { mcp.ToolError } {
+    if name == "northbound_timetable" { return bus_timetable(true) }
+    if name == "southbound_timetable" { return bus_timetable(false) }
+    if name == "next_bus" { return bus_next(args.lookup("from") ?? "", args.lookup("to") ?? "", mountain_now(), site_url(config, "bus"))? }
+    fail unavailable()
+}
+
+/// The page an MCP Apps host shows for `next_bus`: the trip from the tool's `structuredContent`, with a button that opens
+/// `planUrl` to save it. It carries all it needs (no scripts or styles are loaded), and no account data: the tool supplies
+/// the trip. It speaks the `ui/` messages of MCP Apps over postMessage to its host.
+pub const NEXT_BUS_VIEW: str = """
+    <!doctype html>
+    <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CB Buses</title>
+    <style>
+      :root { color-scheme: light dark; }
+      html, body { margin: 0; min-height: 0; height: auto; font: 15px/1.4 system-ui, sans-serif; }
+      .AgentView { padding: 8px 12px 12px; }
+      .AgentView-notice { padding: 8px 12px; border-radius: 8px; background: rgba(127, 127, 127, 0.15); }
+      .AgentView-trip { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 4px 0 8px; }
+      .AgentView-trip dt { opacity: 0.7; }
+      .AgentView-trip dd { margin: 0; font-weight: 600; }
+      .AgentView-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; }
+      .AgentView-hint { font-size: 0.8rem; opacity: 0.7; }
+      .AgentView-save { white-space: nowrap; text-decoration: none; padding: 6px 12px; border-radius: 8px; background: #444; color: #fff; }
+    </style></head>
+    <body><div id="app" class="AgentView"><p class="AgentView-notice">Looking up the next bus…</p></div>
+    <script>
+    (function () {
+      var app = document.getElementById('app'), next = 1, waiting = {};
+      function send(m) { parent.postMessage(m, '*'); }
+      function ask(method, params) { var id = next++; return new Promise(function (ok) { waiting[id] = ok; send({ jsonrpc: '2.0', id: id, method: method, params: params }); }); }
+      function tell(method, params) { send({ jsonrpc: '2.0', method: method, params: params }); }
+      function say(text) { app.innerHTML = ''; var p = document.createElement('p'); p.className = 'AgentView-notice'; p.textContent = text; app.appendChild(p); }
+      function row(dl, k, v) { var dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; dl.appendChild(dt); dl.appendChild(dd); }
+      function show(t) {
+        if (!t || !t.from) { say('No trip to show.'); return; }
+        app.innerHTML = '';
+        var dl = document.createElement('dl'); dl.className = 'AgentView-trip';
+        row(dl, 'From', t.from); row(dl, 'Leaves', t.departure); row(dl, 'To', t.to); row(dl, 'Arrives', t.arrival);
+        app.appendChild(dl);
+        var bar = document.createElement('div'); bar.className = 'AgentView-actions';
+        var hint = document.createElement('span'); hint.className = 'AgentView-hint'; hint.textContent = 'Mountain time, no walking time.';
+        var a = document.createElement('a'); a.className = 'AgentView-save'; a.textContent = 'Save to my plan'; a.href = t.planUrl; a.target = '_blank'; a.rel = 'noopener';
+        a.addEventListener('click', function (e) { e.preventDefault(); ask('ui/open-link', { url: t.planUrl }); });
+        bar.appendChild(hint); bar.appendChild(a); app.appendChild(bar);
+        resize();
+      }
+      function resize() { tell('ui/notifications/size-changed', { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight }); }
+      window.addEventListener('message', function (e) {
+        var m = e.data;
+        if (!m || m.jsonrpc !== '2.0') return;
+        if (m.id !== undefined && !m.method) { if (waiting[m.id]) { waiting[m.id](m.result); delete waiting[m.id]; } return; }
+        if (m.method === 'ui/notifications/tool-result') { show((m.params || {}).structuredContent); }
+        else if (m.method === 'ui/notifications/tool-cancelled') { say('The lookup was cancelled.'); }
+        else if (m.id !== undefined && m.method === 'ping') { send({ jsonrpc: '2.0', id: m.id, result: {} }); }
+      });
+      ask('ui/initialize', { appInfo: { name: 'cbbus-next-bus', version: '1.0.0' }, appCapabilities: {}, protocolVersion: '2026-01-26' }).then(function () { tell('ui/notifications/initialized', {}); resize(); });
+    })();
+    </script></body></html>
+    """

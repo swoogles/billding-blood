@@ -152,3 +152,159 @@ test "blood-mcp answers with these tools, and a write not allowed isn't there to
         assert down.contains("App data unavailable.")
     }
 }
+
+// The read-only apps: lines, DistributedDiscussion, school, Secret Santa, TRMNL, CB Buses and Embouteillage.
+
+priv fn rpc_reads(body: str, caller: Caller, visible: Vec<str>) -> str needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    let msg = (try mcp.parse(body)).ok() ?? return ""
+    provide {
+        Db.Away, mcp.Sessions.Memory, AgentTools(mcp_config(), caller, visible), AgentViews(mcp_config(), visible), mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None
+    } { mcp.handle(server_for(mcp_config(), caller.app), "", 0, msg) }
+}
+
+test "each read-only app lists the reads the Scala app has, under its own names and prefixed at the bare domain" {
+    assert names_of(mcp_listed(caller_at("lines", []), ["lines"])) == ["list_plays", "my_scripts", "get_script"]
+    assert names_of(mcp_listed(caller_at(DISCUSS, []), [DISCUSS])) == ["my_discussions", "get_discussion"]
+    assert names_of(mcp_listed(caller_at("school", []), ["school"])) == ["get_lunch_menu"]
+    assert names_of(mcp_listed(caller_at("santa", []), ["santa"])) == ["my_exchanges"]
+    assert names_of(mcp_listed(caller_at("trmnl", []), ["trmnl"])) == ["get_settings"]
+    assert names_of(mcp_listed(caller_at("bus", []), ["bus"])) == ["northbound_timetable", "southbound_timetable", "next_bus"]
+    assert names_of(mcp_listed(caller_at("traffic", []), ["traffic"])) == ["compare_ring_traffic"]
+    let home = names_of(mcp_listed(caller_at(HOME, []), ["lines", DISCUSS, "bus", "traffic"]))
+    assert home == ["list_apps", "read_app", "lines_list_plays", "lines_my_scripts", "lines_get_script", "distributeddiscussion_my_discussions",
+        "distributeddiscussion_get_discussion", "cbbus_northbound_timetable", "cbbus_southbound_timetable", "cbbus_next_bus", "traffic_compare_ring_traffic"]
+    for app in reads_apps() { for tool in tools_of(app) { assert !tool.writes && tool.app == app } }
+}
+
+test "only bus and traffic are public: no token is issued for them, and the consent page offers nothing for them" {
+    assert is_public_app("bus") && is_public_app("traffic") && !is_public_app("lines") && !is_public_app(HOME) && !is_public_app("sayings")
+    assert !mcp_sites().contains("bus") && !mcp_sites().contains("traffic") && mcp_sites().contains("lines") && mcp_sites().contains("trmnl")
+    assert agent_apps().contains("bus") && agent_apps().contains("sayings") && endpoint_of(.App("bus")) == .Some("bus") && endpoint_of(.App("physics")) is .None
+    assert app_for_resource(mcp_config(), mcp_resource(mcp_config(), "bus")) is .None && writes_for("bus").is_empty() && writes_for("lines").is_empty()
+    let who = public_caller("bus")
+    assert who.email.is_empty() && who.writes.is_empty() && who.app == "bus"
+}
+
+test "a read's id is checked, and a bus needs both its stops" {
+    let script = tools_of("lines")[2].clone()
+    assert (try read_args(script, parsed("{\"id\":\"123e4567-e89b-12d3-a456-426614174000\"}"))).is_ok()
+    assert (try read_args(script, parsed("{}"))).is_err()
+    assert (try read_args(script, parsed("{\"id\":\"a b\"}"))).is_err()
+    let next = tools_of("bus")[2].clone()
+    assert (try read_args(next, parsed("{\"from\":\"Rec Center\",\"to\":\"Safeway\"}"))).is_ok()
+    assert (try read_args(next, parsed("{\"from\":\"Rec Center\"}"))).is_err()
+    assert (try read_args(next, parsed("{\"from\":\"Rec Center\",\"to\":\"Safeway\",\"when\":\"now\"}"))).is_err()
+    let schema = parsed(input_schema(next))
+    assert (schema.get_view("required") ?? std.json.Value.Null).len() == 2
+}
+
+test "instants are written as Java writes them" {
+    assert agent_instant("2026-12-26T10:11:12.123456Z") == "2026-12-26T10:11:12.123456Z"
+    assert agent_instant("2026-12-26T10:11:12.123000Z") == "2026-12-26T10:11:12.123Z"
+    assert agent_instant("2026-12-26T10:11:12.000000Z") == "2026-12-26T10:11:12Z"
+    assert agent_instant("nonsense") == "nonsense"
+}
+
+priv fn mountain_at(rfc: str) -> std.time.DateTime {
+    let at = std.time.parse_rfc3339(rfc) catch { _ => std.time.Timestamp { ns: 0 } }
+    std.time.at_offset(at, -25200)
+}
+
+test "the timetables are the Scala app's: stops in order of first call, a time for each bus, Spencer only for the last four southbound" {
+    let north = parsed(bus_timetable(true))
+    assert north.len() == 18
+    let first = north.at_view(0) ?? std.json.Value.Null
+    assert field_of(first, "stopId") == "RC" && field_of(first, "stop") == "Rec Center" && (first.get_view("times") ?? std.json.Value.Null).len() == 41
+    assert ((first.get_view("times") ?? std.json.Value.Null).at_view(0) ?? std.json.Value.Null).as_str() == .Some("05:21 AM")
+    let last = north.at_view(17) ?? std.json.Value.Null
+    assert field_of(last, "stopId") == "MCBTC" && field_of(last, "stop") == "Mountaineer Square (CBMR)"
+    let flag = north.at_view(9) ?? std.json.Value.Null
+    assert field_of(flag, "stopId") == "TT_out" && field_of(flag, "stop") == "Tall Texan (Flag Stop)"
+    let south = parsed(bus_timetable(false))
+    assert south.len() == 18
+    let flag_in = south.at_view(8) ?? std.json.Value.Null
+    assert field_of(flag_in, "stopId") == "TT_in" && field_of(south.at_view(0) ?? std.json.Value.Null, "stopId") == "MCBTC"
+    let spencer = south.at_view(17) ?? std.json.Value.Null
+    assert field_of(spencer, "stopId") == "S135" && (spencer.get_view("times") ?? std.json.Value.Null).len() == 4
+    let spencer_times = spencer.get_view("times") ?? std.json.Value.Null
+    assert (spencer_times.at_view(0) ?? std.json.Value.Null).as_str() == .Some("11:04 PM") && (spencer_times.at_view(3) ?? std.json.Value.Null).as_str() == .Some("12:34 AM")
+    let four_way = south.at_view(1) ?? std.json.Value.Null
+    assert field_of(four_way, "stop") == "4-way (To Gunnison)"
+}
+
+test "next_bus finds the next direct bus, by name or by where you stand, and says so when there is none" {
+    let noon = mountain_at("2026-12-26T12:00:00-07:00")
+    let trip = parsed(bus_next("Rec Center", "mountaineer square", noon, "http://bus.localhost:8090") catch { _ => "null" })
+    assert field_of(trip, "from") == "Rec Center" && field_of(trip, "to") == "Mountaineer Square (CBMR)"
+    assert field_of(trip, "departure") == "2026-12-26 12:06 PM" && field_of(trip, "arrival") == "2026-12-26 01:12 PM" && field_of(trip, "zone") == "America/Denver"
+    assert field_of(trip, "fromStopId") == "RC" && field_of(trip, "toStopId") == "MCBTC" && (trip.get_view("fromStraightLineMeters") ?? std.json.Value.Null).is_null()
+    assert field_of(trip, "planUrl") == "http://bus.localhost:8090/?plan=${field_of(trip, "plan")}&add=1"
+    // The link is what the page reads: this very bus.
+    let kept = bus.read_scala_link(field_of(trip, "plan")) ?? []
+    assert kept.len() == 1 && kept[0].from == 18 && kept[0].to == 1 && kept[0].leaves == 726 && kept[0].arrives == 792
+    // After the day's last bus it's tomorrow's first; exactly on a bus's minute it's the one after.
+    let late = parsed(bus_next("Rec Center", "Safeway", mountain_at("2026-12-26T23:50:00-07:00"), "http://bus.localhost:8090") catch { _ => "null" })
+    assert field_of(late, "departure").starts_with("2026-12-27 05:") || field_of(late, "departure").starts_with("2026-12-26 11:5") || field_of(late, "departure").starts_with("2026-12-27 12:")
+    let on_it = parsed(bus_next("Rec Center", "Mountaineer Square", mountain_at("2026-12-26T12:06:00-07:00"), "http://bus.localhost:8090") catch { _ => "null" })
+    assert field_of(on_it, "departure") == "2026-12-26 12:36 PM"
+    // By position: next to the Rec Center's stop, and to Mountaineer Square's.
+    let near = parsed(bus_next("38.55537, -106.92460", "38.9007,-106.9669", noon, "http://bus.localhost:8090") catch { _ => "null" })
+    assert field_of(near, "fromStopId") == "RC" && field_of(near, "toStopId") == "MCBTC"
+    assert number_text(near, "fromStraightLineMeters") == "2" && !number_text(near, "toStraightLineMeters").is_empty()
+    assert (try bus_stop_named("Four way")).ok() == .Some(0) && (try bus_stop_named("4-way")).ok() == .Some(0) && (try bus_stop_named("4-way (To Gunnison)")).ok() == .Some(2)
+    // Stops that no bus joins, and names nobody knows.
+    assert (try bus_next("Rec Center", "Rec Center", noon, "x")).is_err() && (try bus_next("Rec Center", "the moon", noon, "x")).is_err()
+    assert (try bus_next("", "Safeway", noon, "x")).is_err() && (try bus_next("95,0", "Safeway", noon, "x")).is_err()
+    // Spelled as the Scala app lets people: its aliases, "four" for 4, and a label as the timetable shows it.
+    for (said, label) in [("Library", "Gunnison Library"), ("4-way (To Gunnison)", "4-way (To Gunnison)"), ("11th Virginia", "Eleventh & Virginia"), ("Western Colorado & Ohio", "Western Colorado & Ohio")] {
+        let t = parsed(bus_next(said, "Safeway", noon, "x") catch { _ => bus_next("Rec Center", said, noon, "x") catch { _ => "null" } })
+        assert field_of(t, "from") == label || field_of(t, "to") == label
+    }
+}
+
+priv fn number_text(v: std.json.Value, k: str) -> str { field_of(v, k) }
+
+test "the rings are run for thirty seconds each" {
+    let rings = parsed(run_traffic("compare_ring_traffic") catch { _ => "null" })
+    assert rings.len() == 3
+    let names = ["ring road, 8 cars", "ring road, 16 cars", "ring road, 22 cars"]
+    let cars: Vec<u64> = [8, 16, 22]
+    for i in 0..3 {
+        let r = rings.at_view(i) ?? std.json.Value.Null
+        assert field_of(r, "preset") == names[i] && (r.get_view("vehicles") ?? std.json.Value.Null).as_u64() == .Some(cars[i]) && (r.get_view("seconds") ?? std.json.Value.Null).as_u64() == .Some(30)
+        assert (r.get_view("completedLaps") ?? std.json.Value.Null).as_u64() is .Some(_)
+    }
+    assert (try run_traffic("other")).is_err()
+}
+
+test "a public MCP answers with no database, a person's read says the data is unavailable, and the view is served" {
+    provide { std.sys.Host } {
+        let at_bus = public_caller("bus")
+        let listed = rpc_reads("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", at_bus, ["bus"])
+        assert listed.contains("\"next_bus\"") && listed.contains("ui://cbbus/next-bus") && listed.contains("\"readOnlyHint\":true")
+        let table = rpc_reads("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"northbound_timetable\",\"arguments\":{}}}", at_bus, ["bus"])
+        assert table.contains("Rec Center") && table.contains("05:21 AM")
+        let bad = rpc_reads("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"next_bus\",\"arguments\":{\"from\":\"the moon\",\"to\":\"Safeway\"}}}", at_bus, ["bus"])
+        assert bad.contains("Choose a specific stop") && bad.contains("\"isError\":true")
+        let next = rpc_reads("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"next_bus\",\"arguments\":{\"from\":\"Rec Center\",\"to\":\"Safeway\"}}}", at_bus, ["bus"])
+        assert next.contains("structuredContent") && next.contains("planUrl")
+        let resources = rpc_reads("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"resources/list\"}", at_bus, ["bus"])
+        assert resources.contains("ui://cbbus/next-bus") && resources.contains("text/html;profile=mcp-app")
+        let page = rpc_reads("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"resources/read\",\"params\":{\"uri\":\"ui://cbbus/next-bus\"}}", at_bus, ["bus"])
+        assert page.contains("ui/initialize") && page.contains("structuredContent")
+        let elsewhere = rpc_reads("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"resources/read\",\"params\":{\"uri\":\"ui://cbbus/other\"}}", at_bus, ["bus"])
+        assert elsewhere.contains("\"error\"")
+        let ring = rpc_reads("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"compare_ring_traffic\",\"arguments\":{}}}", public_caller("traffic"), ["traffic"])
+        assert ring.contains("ring road, 22 cars")
+        let plays = rpc_reads("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"list_plays\",\"arguments\":{}}}", caller_at("lines", []), ["lines"])
+        assert plays.contains("romeo-and-juliet") && plays.contains("A Midsummer Night")
+        for (app, call) in [("lines", "my_scripts"), ("school", "get_lunch_menu"), ("santa", "my_exchanges"), ("trmnl", "get_settings"), (DISCUSS, "my_discussions")] {
+            let down = rpc_reads("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"$call\",\"arguments\":{}}}", caller_at(app, []), [app.clone()])
+            assert down.contains("App data unavailable.")
+        }
+        let by_id = rpc_reads("{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\",\"params\":{\"name\":\"get_discussion\",\"arguments\":{\"id\":\"123e4567-e89b-12d3-a456-426614174000\"}}}", caller_at(DISCUSS, []), [DISCUSS])
+        assert by_id.contains("App data unavailable.")
+        let apps = apps_described(mcp_config(), caller_at(HOME, []), ["bus", "lines"])
+        assert apps.contains("\"app\":\"cbbus\"") && apps.contains("\"requiresLogin\":false") && apps.contains("\"requiresLogin\":true")
+    }
+}

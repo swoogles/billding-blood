@@ -1,0 +1,20 @@
+/// Embouteillage for agents, as the Scala app's `TrafficApp.agentReads`: the same 30 simulated seconds on a quiet, a busy
+/// and a jammed ring road, run here by Blood's own model of traffic. Public: no sign-in, nothing stored.
+namespace billding
+
+pub fn traffic_tools() -> Vec<AgentTool> {
+    [AgentTool { app: "traffic", name: "compare_ring_traffic", description: "Compare 30 seconds of simulated traffic on quiet, busy and jammed rings.", kind: .Read }]
+}
+
+/// Each ring (scenes 0 to 2 of [[traffic.scenes]]) run for 300 steps of a tenth of a second.
+pub fn run_traffic(name: str) -> str fails { mcp.ToolError } {
+    if name != "compare_ring_traffic" { fail unavailable() }
+    let names: Vec<str> = ["ring road, 8 cars", "ring road, 16 cars", "ring road, 22 cars"]
+    let out: Vec<str> = []
+    for i in 0..names.len() {
+        let sim = traffic.start(i, traffic.Rules { limit: 45.0 })
+        for _ in 0..300 { sim.step() }
+        out.push("{\"preset\":${std.json.encode(names[i])},\"vehicles\":${sim.road.count()},\"completedLaps\":${sim.road.completed()},\"seconds\":30}")
+    }
+    "[${std.text.join(out, ",")}]"
+}

@@ -65,3 +65,19 @@ priv const SOUTH: [u64; 41] = [
 /// From here on, southbound buses finish at Spencer & Highway 135. Earlier ones turn north before it.
 priv const LAST_FEW: u64 = 1320
 priv const SPENCER: u64 = 10
+
+priv fn add_buses(mut out: Vec<Vec<(u64, u64)>>, route: Vec<(u64, u64)>, starts: [u64], since: u64) {
+    for i in 0..starts.len {
+        let at: Vec<(u64, u64)> = []
+        for (stop, after) in route { if stop != SPENCER || starts[i] >= since { at.push((stop, (starts[i] + after) % 1440)) } }
+        out.push(at)
+    }
+}
+
+/// Every bus of one direction in the order the schedule lists them, as the stops it calls at in order and the minute of
+/// the day (0 to 1439, wrapped after midnight) it's at each: the Scala app's legs, which its agent tools read.
+pub fn buses(north: bool) -> Vec<Vec<(u64, u64)>> {
+    let out: Vec<Vec<(u64, u64)>> = []
+    if north { add_buses(mut out, northbound(), NORTH, 0) } else { add_buses(mut out, southbound(), SOUTH, LAST_FEW) }
+    out
+}

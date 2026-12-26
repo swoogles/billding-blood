@@ -1,0 +1,103 @@
+/// The apps whose tools only read, as the Scala app's `agentReads` and `agentTools` for them: lines, DistributedDiscussion,
+/// school, Secret Santa, TRMNL, CB Buses and Embouteillage. This is their dispatch from `tools_of` and `run_tool`, the
+/// public mode of the last two (an MCP with no token, as the Scala app's `Access.Public`), and the view `next_bus` shows.
+namespace billding
+
+/// The apps served here whose MCP needs no token: nobody signs in to them, so nothing is read for a person and nothing
+/// is written. They have no protected resource metadata, and no token is issued for them (they aren't in [[mcp_sites]]).
+pub fn is_public_app(app: str) -> bool { app == "bus" || app == "traffic" }
+
+pub fn reads_apps() -> Vec<str> { ["lines", DISCUSS, "school", "santa", "trmnl", "bus", "traffic"] }
+
+pub fn reads_tools_of(app: str) -> Vec<AgentTool> {
+    if app == "lines" { lines_tools() }
+    else if app == DISCUSS { discuss_tools() }
+    else if app == "school" { school_tools() }
+    else if app == "santa" { santa_tools() }
+    else if app == "trmnl" { trmnl_tools() }
+    else if app == "bus" { bus_tools() }
+    else if app == "traffic" { traffic_tools() }
+    else { [] }
+}
+
+/// Runs a tool of one of [[reads_apps]]. Each does what its app's routes do for that person, and only reads.
+pub fn run_reads(config: Config, caller: Caller, tool: AgentTool, args: Map<str, str>) -> str
+    needs { Db, std.sys.Clock, std.sys.Stdio } fails { mcp.ToolError }
+{
+    if tool.app == "lines" { return run_lines(caller, tool.name, args)? }
+    if tool.app == DISCUSS { return run_discuss(caller, tool.name, args)? }
+    if tool.app == "school" { return run_school(config, tool.name)? }
+    if tool.app == "santa" { return run_santa(caller, tool.name)? }
+    if tool.app == "trmnl" { return run_trmnl(tool.name)? }
+    if tool.app == "bus" { return run_bus(config, tool.name, args)? }
+    if tool.app == "traffic" { return run_traffic(tool.name)? }
+    fail unavailable()
+}
+
+/// The caller of a public MCP: nobody, and no connection, so nothing they could write.
+pub fn public_caller(app: str) -> Caller { Caller { email: "", app: app.clone(), writes: [], connection: "" } }
+
+/// What a tool's answer is: its text, and for a tool with a view the same JSON as `structuredContent`, which the view reads.
+pub fn answered(t: AgentTool, out: str) -> mcp.CallToolResult {
+    let result = mcp.CallToolResult.text(out)
+    if !t.view.is_empty() { result.structured = out.clone() }
+    result
+}
+
+/// `listed` with the view it's shown in, if the tool has one: its `_meta.ui`.
+pub fn with_view(listed: mcp.Tool, t: AgentTool) -> mcp.Tool {
+    if t.view.is_empty() { return listed.clone() }
+    let shown = try mcp.app_tool(listed.clone(), .View { resource_uri: view_uri(t.app, t.view) })
+    shown.ok() ?? listed
+}
+
+pub fn view_uri(app: str, view: str) -> str { "ui://${agent_name(app)}/$view" }
+
+/// What a view's page is, by its app and name.
+priv fn view_html(app: str, view: str) -> Option<str> {
+    if app == "bus" && view == "next-bus" { .Some(NEXT_BUS_VIEW.clone()) } else { .None }
+}
+
+priv fn view_meta(config: Config, app: str) -> mcp.AppResourceMeta {
+    let base = site_url(config, app)
+    mcp.AppResourceMeta { csp: .Some(mcp.AppCsp { resource_domains: [base.clone()], base_uri_domains: [base.clone()] }) }
+}
+
+/// The views of the apps `visible` here, served at the app's own MCP and at the bare domain alike.
+priv layer AgentViews(config: Config, visible: Vec<str>): mcp.Resources {
+    fn list() -> Vec<mcp.Resource> {
+        let out: Vec<mcp.Resource> = []
+        for app in visible {
+            for t in tools_of(app) {
+                if t.view.is_empty() { continue }
+                let r = try mcp.app_resource(view_uri(app, t.view), "${agent_name(app)}-${t.view}", view_meta(config, app))
+                if r.ok() is .Some(resource) { out.push(resource) }
+            }
+        }
+        out
+    }
+    fn templates() -> Vec<mcp.ResourceTemplate> { [] }
+    fn read(_ctx: mcp.Ctx, uri: str) -> Vec<mcp.ResourceContents> fails { mcp.RpcError } {
+        for app in visible {
+            for t in tools_of(app) {
+                if t.view.is_empty() || view_uri(app, t.view) != uri { continue }
+                if view_html(app, t.view) is .Some(html) { return [mcp.app_contents(uri, html, view_meta(config, app))] }
+            }
+        }
+        fail mcp.RpcError.resource_not_found(uri)
+    }
+}
+
+/// An instant as Java prints it, from SQL made by [[agent_instant_sql]]: `2026-12-26T10:11:12.123456Z`, with the fraction cut to
+/// three digits when its last three are zeros, and left off when there are none.
+pub fn agent_instant(raw: str) -> str {
+    if raw.len() != 27 { return raw.clone() }
+    let head = raw[0..19].clone()
+    let micros = raw[20..26].clone()
+    if micros == "000000" { "${head}Z" }
+    else if micros.ends_with("000") { "$head.${micros[0..3].clone()}Z" }
+    else { "$head.${micros}Z" }
+}
+
+/// SQL that writes a timestamptz `column` as UTC with microseconds, for [[agent_instant]].
+pub fn agent_instant_sql(column: str) -> str { "to_char($column AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')" }

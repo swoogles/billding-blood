@@ -1,0 +1,52 @@
+/// Learn your lines for agents, as the Scala app's `LinesApp.agentReads`: the built-in plays, someone's own scripts, and
+/// one of them. Scripts are kept for their owner alone, as the app's own routes do: another person's id is "not yours".
+namespace billding
+
+pub fn lines_tools() -> Vec<AgentTool> {
+    [
+        AgentTool { app: "lines", name: "list_plays", description: "Built-in plays and their IDs.", kind: .Read },
+        AgentTool { app: "lines", name: "my_scripts", description: "List my personal scripts and IDs.", kind: .Read },
+        AgentTool { app: "lines", name: "get_script", description: "One of my scripts by id from my_scripts.", kind: .ReadById },
+    ]
+}
+
+pub fn run_lines(caller: Caller, name: str, args: Map<str, str>) -> str needs { Db } fails { mcp.ToolError } {
+    let me = canonical_email(caller.email)
+    agent_lines_answer(name, args, me) catch {
+        DbFailed {} => fail mcp.ToolError { message: "App data unavailable." },
+        Refusal { why, .. } => fail mcp.ToolError { message: why },
+        mcp.ToolError { message } => fail mcp.ToolError { message },
+    }
+}
+
+priv fn agent_lines_answer(name: str, args: Map<str, str>, me: str) -> str needs { Db } fails { DbFailed, Refusal, mcp.ToolError } {
+    if name == "list_plays" { return agent_plays() }
+    if name == "my_scripts" { return std.json.encode(agent_scripts(me)?) }
+    if name == "get_script" { return std.json.encode(agent_script(me, args.lookup("id") ?? "")?) }
+    fail unavailable()
+}
+
+/// `Plays.all` as the Scala app writes it.
+priv fn agent_plays() -> str {
+    let out: Vec<str> = []
+    for p in lines.plays() { out.push("{\"id\":${std.json.encode(p.id)},\"title\":${std.json.encode(p.title)}}") }
+    "[${std.text.join(out, ",")}]"
+}
+
+priv fn agent_scripts(me: str) -> Vec<lines.MyScriptInfo> needs { Db } fails { DbFailed } {
+    let sql = "SELECT id::text, title, ${agent_instant_sql("updated_at")} FROM lines.scripts WHERE owner = $$1 ORDER BY updated_at DESC"
+    let out: Vec<lines.MyScriptInfo> = []
+    for row in Db.query("lines-agent-list", sql, [t(me)])?.rows {
+        out.push(lines.MyScriptInfo { id: text_at(row, 0), title: text_at(row, 1), updatedAt: agent_instant(text_at(row, 2)) })
+    }
+    out
+}
+
+priv fn agent_script(me: str, id: str) -> lines.MyScript needs { Db } fails { DbFailed, Refusal } {
+    if !is_uuid(id) { fail Refusal { status: 404, why: "That isn't one of yours." } }
+    let sql = "SELECT id::text, title, body, ${agent_instant_sql("updated_at")} FROM lines.scripts WHERE id = $$1::uuid AND owner = $$2"
+    let found = Db.query("lines-agent-get", sql, [t(id), t(me)])?
+    if found.rows.is_empty() { fail Refusal { status: 404, why: "That isn't one of yours." } }
+    let row = found.rows[0]
+    lines.MyScript { id: text_at(row, 0), title: text_at(row, 1), text: text_at(row, 2), updatedAt: agent_instant(text_at(row, 3)) }
+}

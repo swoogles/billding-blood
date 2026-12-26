@@ -56,12 +56,16 @@ pub fn mcp_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
 pub fn is_mcp_route(route: u32) -> bool { route >= MCP_ROUTES && route < MCP_ROUTES + 100 }
 
 /// The apps whose tools are here. Each app's port adds it, with its case in [[tools_of]] and [[run_tool]].
-pub fn agent_apps() -> Vec<str> { ["sayings"] }
+pub fn agent_apps() -> Vec<str> {
+    let out: Vec<str> = ["sayings"]
+    for a in reads_apps() { out.push(a.clone()) }
+    out
+}
 
 /// Where there's an MCP: the bare domain, for every app, and each app with tools.
 pub fn mcp_sites() -> Vec<str> {
     let out: Vec<str> = [HOME]
-    for a in agent_apps() { out.push(a.clone()) }
+    for a in agent_apps() { if !is_public_app(a) { out.push(a.clone()) } }
     out
 }
 
@@ -118,6 +122,8 @@ priv fn resource_mcp(config: Config, req: http.Request, route: u32, site: Site) 
 {
     let .Some(app) = endpoint_of(site) else { return http.Response.status(404) }
     let auth = auth_config(config, app)
+    // A public MCP has no token to ask for, so nothing to point at.
+    if is_public_app(app) && (route == MCP_RESOURCE_META || route == MCP_RESOURCE_META_MCP) { return http.Response.status(404) }
     if route == MCP_RESOURCE_META || route == MCP_RESOURCE_META_MCP {
         return with_cors(http.Response.text(200, mcp.resource_metadata(auth)).with_content_type("application/json"))
     }
@@ -127,7 +133,7 @@ priv fn resource_mcp(config: Config, req: http.Request, route: u32, site: Site) 
     if route != MCP_POST { return http.Response.status(404) }
     let origin = req.header("Origin") ?? ""
     if !origin.is_empty() && origin != site_url(config, app) { return http.Response.status(403) }
-    let caller = checked_caller(config, req, app, auth) catch { e => return with_cors(e) }
+    let caller = if is_public_app(app) { public_caller(app) } else { checked_caller(config, req, app, auth) catch { e => return with_cors(e) } }
     with_cors(serve_message(config, caller, req)?)
 }
 
@@ -184,7 +190,7 @@ priv fn serve_message(config: Config, caller: Caller, req: http.Request) -> http
     let visible = visible_apps(config, caller)?
     let server = server_for(config, caller.app)
     let (status, body) = provide {
-        mcp.Sessions.Memory, AgentTools(config, caller, visible), mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None
+        mcp.Sessions.Memory, AgentTools(config, caller, visible), AgentViews(config, visible), mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None
     } {
         if modern {
             let meta = try modern_meta(req, msg)
@@ -244,7 +250,7 @@ pub fn server_for(config: Config, app: str) -> mcp.Server {
 priv fn visible_apps(config: Config, caller: Caller) -> Vec<str> needs { Db } fails { DbFailed } {
     if caller.app != HOME { return [caller.app.clone()] }
     let out: Vec<str> = []
-    for a in agent_apps() { if gets_in(config, caller.email, a)? { out.push(a.clone()) } }
+    for a in agent_apps() { if is_public_app(a) || gets_in(config, caller.email, a)? { out.push(a.clone()) } }
     out
 }
 
@@ -276,11 +282,13 @@ pub struct AgentTool {
     pub fields: Vec<AgentField> = [],
     /// It changes something: it's offered only to a connection whose person ticked it on the consent page.
     pub writes: bool = false,
+    /// The name of the view its result is shown in, at `ui://<app>/<view>`, or "" for none.
+    pub view: str = "",
 }
 
 /// What every app offers. Each app's port adds its case here and in [[run_tool]].
 pub fn tools_of(app: str) -> Vec<AgentTool> {
-    if app == "sayings" { sayings_tools() } else { [] }
+    if app == "sayings" { sayings_tools() } else { reads_tools_of(app) }
 }
 
 /// Runs `tool` for `caller` with `args`, its inputs checked, answering JSON text for the model.
@@ -288,6 +296,7 @@ pub fn run_tool(config: Config, caller: Caller, tool: AgentTool, args: Map<str, 
     needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { mcp.ToolError }
 {
     if tool.app == "sayings" { return run_sayings(config, caller, tool.name, args)? }
+    if reads_apps().contains(tool.app) { return run_reads(config, caller, tool, args)? }
     fail unavailable()
 }
 
@@ -412,7 +421,7 @@ pub fn mcp_listed(caller: Caller, visible: Vec<str>) -> Vec<mcp.Tool> {
         for t in tools_of(app) {
             if !permitted(caller, t) { continue }
             let description = if caller.app == HOME && t.kind != .Op { "${mcp_app_label(app)} — ${t.description}" } else { t.description.clone() }
-            let tool = mcp_read_only(tool_name(caller.app, t), description, input_schema(t))
+            let tool = with_view(mcp_read_only(tool_name(caller.app, t), description, input_schema(t)), t)
             if t.writes { tool.annotations = .Some(mcp.ToolAnnotations { read_only: .Some(false), destructive: .Some(false), open_world: .Some(false) }) }
             out.push(tool)
         }
@@ -451,7 +460,7 @@ priv layer AgentTools(config: Config, caller: Caller, visible: Vec<str>): mcp.To
         let inputs = read_args(t, args)?
         let out = run_tool(config, caller, t, inputs)?
         log("info", "mcp-call", "${t.app} ${t.name}", if t.writes { "write" } else { "read" })
-        mcp.CallToolResult.text(out)
+        answered(t, out)
     }
 }
 
@@ -469,7 +478,7 @@ pub fn apps_described(config: Config, caller: Caller, visible: Vec<str>) -> str 
             }
         }
         let about = if app_called(app) is .Some(a) { a.about.clone() } else { "" }
-        apps.push("{\"app\":${std.json.encode(agent_name(app))},\"title\":${std.json.encode(mcp_app_label(app))},\"description\":${std.json.encode(about)},\"endpoint\":${std.json.encode(mcp_resource(config, app))},\"requiresLogin\":true,\"tools\":[${std.text.join(tools, ",")}],\"reads\":[${std.text.join(reads, ",")}]}")
+        apps.push("{\"app\":${std.json.encode(agent_name(app))},\"title\":${std.json.encode(mcp_app_label(app))},\"description\":${std.json.encode(about)},\"endpoint\":${std.json.encode(mcp_resource(config, app))},\"requiresLogin\":${!is_public_app(app)},\"tools\":[${std.text.join(tools, ",")}],\"reads\":[${std.text.join(reads, ",")}]}")
     }
     "[${std.text.join(apps, ",")}]"
 }

@@ -1,0 +1,90 @@
+/// DistributedDiscussion for agents, as the Scala app's `agentReads`: someone's discussions, and one of them. Each is
+/// visible to its participants alone, as the app's routes keep it. The Scala app's JSON, not the page's: a read here never
+/// makes the caller a participant (the page does that on first use).
+namespace billding
+
+pub fn discuss_tools() -> Vec<AgentTool> {
+    [
+        AgentTool { app: DISCUSS, name: "my_discussions", description: "My discussions, recording counts and durations.", kind: .Read },
+        AgentTool { app: DISCUSS, name: "get_discussion", description: "Discussion status by id from my_discussions.", kind: .ReadById },
+    ]
+}
+
+@derive(std.Json)
+pub struct AgentDiscussion {
+    pub id: str,
+    pub topic: str,
+    pub status: str,
+    pub segmentCount: u64,
+    pub totalDurationSeconds: f64,
+    pub createdAt: str,
+}
+
+@derive(std.Json)
+pub struct AgentDiscussions { pub discussions: Vec<AgentDiscussion> }
+
+@derive(std.Json)
+pub struct AgentDiscussionStatus {
+    pub id: str,
+    pub topic: str,
+    pub status: str,
+    pub segmentCount: u64,
+    pub totalDurationSeconds: f64,
+    @std.Json(omit_empty: true) pub stickHeldBy: Option<str> = .None,
+}
+
+pub fn run_discuss(caller: Caller, name: str, args: Map<str, str>) -> str needs { Db } fails { mcp.ToolError } {
+    let me = canonical_email(caller.email)
+    agent_discuss_answer(name, args, me) catch {
+        DbFailed {} => fail mcp.ToolError { message: "App data unavailable." },
+        Refusal { why, .. } => fail mcp.ToolError { message: why },
+        mcp.ToolError { message } => fail mcp.ToolError { message },
+    }
+}
+
+priv fn agent_discuss_answer(name: str, args: Map<str, str>, me: str) -> str needs { Db } fails { DbFailed, Refusal, mcp.ToolError } {
+    if name == "my_discussions" { return std.json.encode(AgentDiscussions { discussions: agent_discussions(me)? }) }
+    if name == "get_discussion" { return std.json.encode(agent_discussion(me, args.lookup("id") ?? "")?) }
+    fail unavailable()
+}
+
+/// Newest first, those they take part in, each with its turns counted and added up.
+priv fn agent_discussions(me: str) -> Vec<AgentDiscussion> needs { Db } fails { DbFailed } {
+    let found = Db.query("discuss-agent-list", """
+        SELECT d.id::text, d.topic, d.status, count(s.id), coalesce(sum(s.duration_seconds), 0), ${agent_instant_sql("d.created_at")}
+        FROM distributed_discussion.discussions d
+          JOIN distributed_discussion.discussion_participants m ON m.discussion_id = d.id
+          JOIN distributed_discussion.participants p ON p.id = m.participant_id AND p.email = $$1
+          LEFT JOIN distributed_discussion.segments s ON s.discussion_id = d.id
+        GROUP BY d.id ORDER BY d.created_at DESC
+        """, [t(me)])?
+    let out: Vec<AgentDiscussion> = []
+    for row in found.rows {
+        out.push(AgentDiscussion {
+            id: text_at(row, 0), topic: text_at(row, 1), status: text_at(row, 2), segmentCount: number_at(row, 3),
+            totalDurationSeconds: std.num.parse_f64(text_at(row, 4)) ?? 0.0, createdAt: agent_instant(text_at(row, 5)),
+        })
+    }
+    out
+}
+
+priv fn agent_discussion(me: str, id: str) -> AgentDiscussionStatus needs { Db } fails { DbFailed, Refusal } {
+    if !is_uuid(id) { fail no_such("discussion") }
+    let member = Db.query("discuss-agent-member", """
+        SELECT 1 FROM distributed_discussion.discussion_participants m JOIN distributed_discussion.participants p ON p.id = m.participant_id
+        WHERE m.discussion_id = $$1::uuid AND p.email = $$2
+        """, [t(id), t(me)])?
+    if member.rows.is_empty() { fail Refusal { status: 403, why: "You aren't in this discussion. Ask for an invite link." } }
+    let found = Db.query("discuss-agent-get", """
+        SELECT d.id::text, d.topic, d.status, (SELECT count(*) FROM distributed_discussion.segments s WHERE s.discussion_id = d.id),
+          (SELECT coalesce(sum(s.duration_seconds), 0) FROM distributed_discussion.segments s WHERE s.discussion_id = d.id),
+          (SELECT k.holder::text FROM distributed_discussion.sticks k WHERE k.discussion_id = d.id AND k.expires_at > now() LIMIT 1)
+        FROM distributed_discussion.discussions d WHERE d.id = $$1::uuid
+        """, [t(id)])?
+    if found.rows.is_empty() { fail no_such("discussion") }
+    let row = found.rows[0]
+    AgentDiscussionStatus {
+        id: text_at(row, 0), topic: text_at(row, 1), status: text_at(row, 2), segmentCount: number_at(row, 3),
+        totalDurationSeconds: std.num.parse_f64(text_at(row, 4)) ?? 0.0, stickHeldBy: opt_at(row, 5),
+    }
+}
