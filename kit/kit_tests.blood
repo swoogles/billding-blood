@@ -26,6 +26,21 @@ test "a change waits, and the server's copy isn't taken until it has it" {
     assert p.looked(Answer { key, status: 200, body: "old" }, true) is .TooSoon
 }
 
+test "a first copy can load, then pending edits keep it on screen until the last reply" {
+    let p = page_of(400.0)
+    p.write("first", "POST", "/x", "", "")
+    assert !p.keep_pending_edits() && !p.sync.stale
+    p.stage = .Ready
+    p.write("second", "POST", "/x", "", "")
+    assert p.keep_pending_edits() && p.sync.stale && !p.is_due()
+    p.written(Answer { key: "first", status: 200, body: "" })
+    assert p.keep_pending_edits() && !p.is_due()
+    p.written(Answer { key: "second", status: 200, body: "" })
+    assert !p.keep_pending_edits() && p.is_due()
+    p.look_again("/all")
+    assert !p.sync.looking.is_empty() && !p.sync.stale
+}
+
 test "a change that's turned down says why and asks for another look" {
     let p = page_of(400.0)
     p.write("change", "POST", "/x", "", "")

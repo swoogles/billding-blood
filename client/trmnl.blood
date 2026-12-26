@@ -43,7 +43,7 @@ priv const NOWHERE: str = "Nowhere else"
 pub fn every(minutes: u64) -> str { if minutes < 60 { "Every $minutes minutes" } else if minutes == 60 { "Every hour" } else { "Every ${minutes / 60} hours" } }
 
 priv fn Model.take_state(mut m: Model, body: str) {
-    if m.page.is_ahead() && m.page.stage == .Ready { m.page.sync.stale = true; return }
+    if m.page.keep_pending_edits() { return }
     let .Some(s) = (try std.json.decode<trmnl.State>(body)).ok() else { m.page.trouble = NONSENSE; return }
     m.trmnl.state = s.clone()
     m.page.stage = .Ready

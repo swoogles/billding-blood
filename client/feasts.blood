@@ -120,7 +120,7 @@ priv fn Model.feast_go(mut m: Model, push: bool, move place: FeastPlace) {
 }
 
 priv fn Model.take_recipes(mut m: Model, body: str) {
-    if m.page.is_ahead() && m.page.stage == .Ready { m.page.sync.stale = true; return }
+    if m.page.keep_pending_edits() { return }
     let .Some(v) = (try std.json.decode<feasts.View>(body)).ok() else { m.page.trouble = NONSENSE; return }
     m.feasts.view = v.clone()
     m.page.stage = .Ready

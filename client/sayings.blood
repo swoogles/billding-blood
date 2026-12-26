@@ -84,7 +84,7 @@ priv fn Model.show_family(mut m: Model, v: sayings.View) {
 
 /// Draws the server's copy and keeps it, unless changes it doesn't have yet are on screen.
 priv fn Model.take_sayings(mut m: Model, v: sayings.View) {
-    if m.page.is_ahead() && m.page.stage == .Ready { m.page.sync.stale = true; return }
+    if m.page.keep_pending_edits() { return }
     m.show_family(v)
     m.keep_sayings()
 }

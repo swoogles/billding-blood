@@ -29,6 +29,14 @@ pub enum Looked {
 /// Whether what's here has changes the server doesn't.
 pub fn Page.is_ahead(p: Page) -> bool { p.sync.waiting > 0 }
 
+/// Let the first copy through. Once there's something on screen, keep local edits
+/// and ask for a fresh copy after the last write comes back.
+pub fn Page.keep_pending_edits(mut p: Page) -> bool {
+    if p.stage != .Ready || !p.is_ahead() { return false }
+    p.sync.stale = true
+    true
+}
+
 /// Sends a change, already made to what's on screen. Its [[Answer]] comes once the server has it.
 /// `again` is what goes back in the box if it's turned down.
 pub fn Page.write(mut p: Page, key: str, method: str, path: str, body: str, again: str) {
