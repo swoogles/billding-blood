@@ -25,14 +25,16 @@ At each handoff update **Next**, check only verified items, and append date, cha
 - [x] Empty database: compare tables, constraints, indexes, functions, triggers and seeds to Scala/Flyway. Repeat with no changes.
 - [x] Existing Flyway database: no replay. Partially migrated: only pending files run. Reject changed, failed, missing or unexpected history. Document explicit rebuild for old untracked local databases.
 - [x] Inject failure and retry; race two runners and prove exactly one application on local PostgreSQL.
-- [ ] Test the actual Neon connection mode and privileges on an isolated branch. Pin the database endpoint and prevent competing Scala releases before activating.
+- [x] Neon branch `leaving-scala-rehearsal` (copy of production, 0.25–1 CU) with the owner role over TLS, without `channel_binding`: `validate` accepted all 77 historical scripts including the V15/V19 exceptions; `up` applied `jobs` V1–V2. Production has only the owner role, so a separate least-privilege server role is still to be decided.
+- [ ] Pin the database endpoint and prevent competing Scala releases before activating.
 
 ## M3. Independent builds and releases
 
 - [x] Replace `local-db.sh`'s sibling checkout dependency. Keep demo seed data local. Run `blood test`, `blood check`, scoped lint, server and browser builds.
 - [x] Run all 36 browser suites using `bash tools/test-migrate.sh --e2e` after `./build.sh`.
 - [x] Package SQL and runner in the Linux image. Test migrations and default server health locally. Document adding an app and recovery.
-- [ ] Test a Fly release command that blocks rollout on failure, using a separate test app. Leave live activation for M7.
+- [x] Private Fly app `billding-rehearsal` (`rehearsal/fly.toml`: no public IP or service, dev login on loopback, no bucket, mail or Help key). `release_command = "/app/migrate up"` succeeded; a deliberately failing `jobs/V3` aborted the deploy, rolled back its own transaction (no table, no history row) and left the previous image serving with health 200. Live activation stays in M7.
+- [ ] On the rehearsal app: image rollback, the Santa handoff against a mail sink, and Discussion cleanup with a scratch bucket. Delete the Neon branch and the app when M7 is done.
 
 ## M4. Verify parity against code and running behavior
 
@@ -97,3 +99,4 @@ For each job document trigger, pending work, retries, monitoring and rollback. T
 - 2026-12-25 — Integrated jobs (`jobs/V1`, disabled Santa sender), Feasts deletion, Discussion open-by-ID, reviewed School and Dance schedule imports, Lists store locations and the bucket CORS tool; merged `origin/main` `351c9c5` (Blood Dance video worker). 443 Blood tests, check and scoped lint clean; CORS tool 6/6. Disposable PostgreSQL 15: migrations, jobs, School replacement, Dance publisher and all 37 browser suites passed in 97.8s; `dance_making` passed with real ffmpeg. amd64 image (Debian + ffmpeg 7.1) on an isolated network with PostgreSQL 16: 78 scripts applied across 13 schemas, `/__health` 200, `jobs status santa` reports `enabled=f`, offline `schedule` dry run. Not merged to `main`; nothing deployed and no production change.
 - 2026-12-25 — Ported DistributedDiscussion recording cleanup and episode assembly to Blood (`server/discuss_making.blood`, `jobs/V2` adds the `making` state to `segments_state_check`). Filters, MP3 settings and keys as Scala's `AudioProcessor`/`EpisodeService`. 448 Blood tests, e2e `discuss_making` passed on disposable PostgreSQL 15. Nothing deployed. Integrated as `47eeea1`; gated behind `DISCUSS_MAKING=on`. Help removals (`ead106f` → integration) match `Store.scala:83–87`; untested against the running Scala app.
 - 2026-12-25 — Full suite (all browser suites, migrations, jobs, School) passed in 100.2s at `de3b1b7`. Fast-forwarded `main` to it and deployed `billding-blood` (web only; no release command, no `jobs` process, `DISCUSS_MAKING` unset, `jobs` schema not created in production). Health 200 on eight app hosts; startup reached all 97 tables. Production's Blood login is the Neon owner, so removals have DELETE. Live now: Help removals, Feasts deletion, Discussion open-by-ID, photo-only Sayings, Lists store locations. Scala still owns migrations, Santa email, Discussion cleanup and the Dance schedule writer.
+- 2026-12-25 — Created the Neon rehearsal branch and the private `billding-rehearsal` Fly app (machine stopped after the checks). M2/M3 rehearsal evidence above. The branch holds a copy of real data: keep it private and delete it after cutover.

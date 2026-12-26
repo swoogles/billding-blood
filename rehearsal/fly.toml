@@ -1,0 +1,25 @@
+# The migration rehearsal (DEPLOY.md): a private copy on an isolated Neon branch. No public IP; no bucket, mail or Help key.
+app = "billding-rehearsal"
+primary_region = "sjc"
+# Time to finish what's under way when it's stopped, the last emails included.
+kill_timeout = "30s"
+
+[env]
+  PORT = "8080"
+  # Apps are at <app>.BASE_DOMAIN, beside the Scala version's lines.billdingsoftware.com.
+  BASE_DOMAIN = "localhost"
+  AUTH_DEV_LOGIN = "true"
+  # DATABASE_URL, the branch's, is the only secret.
+
+[deploy]
+  release_command = "/app/migrate up"
+
+# No service: with dev login the server answers only 127.0.0.1 (server/main.blood), so nothing outside the machine reaches
+# it. Check it with `fly ssh console -a billding-rehearsal -C "curl -s http://127.0.0.1:8080/__health"`. Stop the machine
+# when done: without a service Fly doesn't stop it.
+
+# ffmpeg makes the dancers' videos here (dance_making): a phone's 4K recording takes it about 300 MB.
+[[vm]]
+  memory = "1024mb"
+  cpu_kind = "shared"
+  cpus = 1
