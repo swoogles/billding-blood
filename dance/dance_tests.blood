@@ -115,6 +115,13 @@ test "a mark lands on the beat, and moves along it" {
     assert s.cues[0].at == 0.0
 }
 
+test "the counts move by whole beats, and nothing else" {
+    let s = CueSheet { bpm: 120.0, firstBeat: 0.25 }
+    assert s.count_from(1.25) && s.firstBeat == 1.25
+    assert !s.count_from(1.5) && !s.count_from(-0.75) && !s.count_from(10.25)
+    assert s.firstBeat == 1.25
+}
+
 test "only a beat someone measured is counted" {
     assert !CueSheet {}.measured()
     assert first_sheet("uprising").measured() && CueSheet { firstBeat: 0.2 }.measured()

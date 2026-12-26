@@ -150,12 +150,14 @@ export function counter(host, { beats, marks }) {
   box.className = 'counts'
   host.append(box)
   const beat = 60 / Math.min(250, Math.max(40, beats.perMinute)), bar = 8 * beat
-  const parts = [...marks].sort((a, b) => a.at - b.at).map(m => ({ name: m.name, from: Math.max(1, Math.round((m.at - beats.first) / bar) + 1), at: m.at }))
-  let drawn = []
+  let first = beats.first, parts = [], drawn = []
+  // Each part's first eight is the one nearest where it was marked.
+  const count = () => { parts = [...marks].sort((a, b) => a.at - b.at).map(m => ({ name: m.name, from: Math.max(1, Math.round((m.at - first) / bar) + 1), at: m.at })) }
+  count()
   function at(t) {
-    const pos = Math.max(0, (t - beats.first) / beat), whole = Math.floor(pos), eight = Math.floor(whole / 8) + 1
+    const pos = Math.max(0, (t - first) / beat), whole = Math.floor(pos), eight = Math.floor(whole / 8) + 1
     const part = parts.filter(p => t >= p.at - beat / 2).pop()
-    return { pos, count: whole % 8, frac: pos - whole, eight, early: t < beats.first, part: part?.name ?? '', partEight: part ? Math.max(1, eight - part.from + 1) : eight }
+    return { pos, count: whole % 8, frac: pos - whole, eight, early: t < first, part: part?.name ?? '', partEight: part ? Math.max(1, eight - part.from + 1) : eight }
   }
   return {
     // Draws it in `style` (none when empty), with the place in the song `place` asks for.
@@ -174,6 +176,21 @@ export function counter(host, { beats, marks }) {
       for (const d of drawn) d.update(now)
     },
     // The eight playing at song time `t`: where it begins and ends.
-    eightAt(t) { const n = Math.max(0, Math.floor((t - beats.first) / bar)); return [beats.first + n * bar, beats.first + (n + 1) * bar] },
+    eightAt(t) { const n = Math.max(0, Math.floor((t - first) / bar)); return [first + n * bar, first + (n + 1) * bar] },
+    // Where the counts begin, in song time.
+    first: () => first,
+    // Moves where the counts begin by whole beats, to the earliest 1 in the song, and says where that is. Within the
+    // first ten seconds, as the server keeps it.
+    move(by) {
+      let next = first + by * beat
+      while (next - bar >= 0) next -= bar
+      while (next < 0) next += bar
+      if (next >= 10) return first
+      first = Math.round(next * 1e4) / 1e4
+      count()
+      return first
+    },
+    // Back to where they were kept.
+    reset(to) { first = to; count() },
   }
 }

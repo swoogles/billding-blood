@@ -46,10 +46,23 @@ fn Model.music_key(mut m: Model, key: str) {
 }
 
 /// A leader's change to the cues: here at once, and at the server when it can be.
-priv fn Model.save_sheet(mut m: Model, sheet: dance.CueSheet) {
-    for i in 0..m.dance.view.music.len() { if m.dance.view.music[i].piece == m.dance.place.piece { m.dance.view.music[i].sheet = sheet.clone() } }
-    m.page.write("change", "PUT", "/api/dance/music/${m.dance.place.piece}", std.json.encode(sheet), "")
+priv fn Model.save_sheet(mut m: Model, sheet: dance.CueSheet) { m.save_sheet_of(m.dance.place.piece.clone(), sheet) }
+
+priv fn Model.save_sheet_of(mut m: Model, piece: str, sheet: dance.CueSheet) {
+    for i in 0..m.dance.view.music.len() { if m.dance.view.music[i].piece == piece { m.dance.view.music[i].sheet = sheet.clone() } }
+    m.page.write("change", "PUT", "/api/dance/music/$piece", std.json.encode(sheet), "")
     m.keep_dance()
+}
+
+/// A leader moved where a video's song's counts begin, to `first` seconds into the song.
+fn Model.count_from(mut m: Model, video: str, first: f64) {
+    let .Some(v) = m.watching() else { return }
+    if v.id != video || !m.is_dancer() || !m.dance.view.leads.contains(v.piece) { return }
+    let .Some(one) = m.dance.view.music_of(v.piece) else { return }
+    let s = one.sheet.clone()
+    if !s.count_from(first) { m.page.trouble = "The counts can only move by whole beats."; return }
+    m.save_sheet_of(v.piece.clone(), s)
+    m.page.say("The counts moved for everyone")
 }
 
 fn Model.mark_music(mut m: Model, what: MarkMsg) {

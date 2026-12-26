@@ -242,7 +242,7 @@ const sound = sounds({ said: now => tellJson(EVENT.sound, now), pressed: key => 
 export const soundNow = () => sound.now()
 const tape = tapes({ said: now => tellJson(EVENT.tape, now) })
 const film = films({
-  share: (path, text) => share(path, text), closed: () => tell(EVENT.key, 'FilmClosed'), measured: (key, seconds) => tell(EVENT.key, `FilmLength:${key} ${seconds}`), saved: { get: k => saved.get(k), set: (k, v) => saved.set(k, v) },
+  share: (path, text) => share(path, text), closed: () => tell(EVENT.key, 'FilmClosed'), measured: (key, seconds) => tell(EVENT.key, `FilmLength:${key} ${seconds}`), recounted: (key, first) => tell(EVENT.key, `FilmBeats:${key} ${first}`), saved: { get: k => saved.get(k), set: (k, v) => saved.set(k, v) },
   // So the page opens again as it was, and Back does too.
   moved(part) { setAddress('replace', JSON.stringify({ ...JSON.parse(placeInAddress()), from: part ? String(part[0]) : '', to: part ? String(part[1]) : '' })) },
 })

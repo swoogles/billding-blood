@@ -42,6 +42,15 @@ pub fn first_sheet(piece: str) -> CueSheet { if piece == "uprising" { CueSheet {
 /// Whether anyone measured its beat. A sheet nobody measured has the made-up one it starts with.
 pub fn CueSheet.measured(s: CueSheet) -> bool { s.bpm != CueSheet {}.bpm || s.firstBeat != CueSheet {}.firstBeat }
 
+/// Moves where the counts begin to `first`, so the 1 lands where the leaders hear it. Only by whole beats from the
+/// measured one, so the beat itself stays the song's, and only within the first ten seconds, as at upload.
+pub fn CueSheet.count_from(mut s: CueSheet, first: f64) -> bool {
+    let beats = (first - s.firstBeat) / s.beat()
+    if !(first >= 0.0 && first < 10.0) || (beats - beats.round()).abs() > 0.01 { return false }
+    s.firstBeat = first
+    true
+}
+
 /// How long a beat is, in seconds.
 pub fn CueSheet.beat(s: CueSheet) -> f64 { 60.0 / std.num.max(1.0, s.bpm) }
 

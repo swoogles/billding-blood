@@ -61,12 +61,14 @@ priv fn keep_cues(piece: str, s: dance.CueSheet, me: str) needs { Db } fails { D
     let _ = Db.query("dance-cues-save", "UPDATE dance.cue_sheets SET body = $$2::text::jsonb, updated_by = $$3, updated_at = now() WHERE piece = $$1", [t(piece), t(std.json.encode(s)), t(me)])?
 }
 
-/// Keeps a piece's cues as a leader has them. The tempo is the song's, so what's here stays.
+/// Keeps a piece's cues as a leader has them. The tempo is the song's, so what's here stays, but where the counts begin
+/// can move by whole beats.
 fn save_cues(piece: str, sent: dance.CueSheet, me: str) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
     all_or_nothing("dance-cues", || {
         let s = cues_to_change(piece, me)?
         s.cues = sent.cues.clone()
         s.leadIn = sent.leadIn
+        if sent.firstBeat != s.firstBeat && !s.count_from(sent.firstBeat) { fail asks("The counts can only move by whole beats.") }
         if s.tidy() is .Some(why) { fail asks(why) }
         keep_cues(piece, s, me)?
     })?

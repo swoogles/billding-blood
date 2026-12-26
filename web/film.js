@@ -97,8 +97,8 @@ function within({ name, offset, length, track, marks }, video, go) {
 }
 
 // `share` passes on a link, `closed` hears it was closed, `moved` which part is playing (or null), `measured` how long
-// it is, and `saved` keeps where they were.
-export function films({ share, closed, moved, measured, saved }) {
+// it is, `recounted` where its counts were moved to begin, and `saved` keeps where they were.
+export function films({ share, closed, moved, measured, recounted, saved }) {
   let open = null
 
   function show(film) {
@@ -189,7 +189,47 @@ export function films({ share, closed, moved, measured, saved }) {
       const shown = () => { place.hidden = !style.value || style.value === 'phrase'; counts.set(style.value, place.value); keepCounts(style.value, place.value) }
       style.onchange = place.onchange = shown
       shown()
-      speeds.after(make('div', { className: 'counts-pick', role: 'group', label: 'Counts' }, style, place))
+      const pick = make('div', { className: 'counts-pick', role: 'group', label: 'Counts' }, style, place)
+      speeds.after(pick)
+      if (beats.movable) pick.append(button('Counts off?', () => recount(true)))
+    }
+    // A leader moves where the 1 falls, by a beat at a time, seeing it on the picture, then keeps it for everyone. A tap on
+    // the counts opens it too, in full screen as well.
+    let kept = beats?.first
+    const said = make('span', { role: 'status' })
+    const fixing = make('div', { className: 'recount', role: 'group', label: 'Move the counts', hidden: true },
+      make('strong', { textContent: 'Move the 1' }), said,
+      make('span', { className: 'by beats' }, button('−1', () => shift(-1), { label: 'The 1 a beat earlier' }), button('+1', () => shift(1), { label: 'The 1 a beat later' })),
+      make('span', { className: 'by' }, button('Save for everyone', everyone, { className: 'primary' }), button('Cancel', () => recount(false))))
+    function shift(by) {
+      counts.move(by)
+      // The nearest way round the eight: two later rather than six earlier.
+      let off = ((Math.round((counts.first() - kept) / (60 / beats.perMinute)) % 8) + 8) % 8
+      if (off > 4) off -= 8
+      said.textContent = off ? `${Math.abs(off)} ${Math.abs(off) === 1 ? 'beat' : 'beats'} ${off > 0 ? 'later' : 'earlier'}` : 'As it was'
+    }
+    function recount(on) {
+      if (!on) counts.reset(kept)
+      said.textContent = on ? 'Play it and watch the 1' : ''
+      fixing.hidden = !on
+      if (on) putFixing()
+    }
+    // Under the video, or in full screen over the picture below the counts, so they can be watched as it moves.
+    function putFixing() {
+      if (!screen.classList.contains('full')) { screen.after(fixing); fixing.style.top = ''; return }
+      screen.append(fixing)
+      fixing.style.top = `${screen.querySelector('.counts').offsetHeight + 16}px`
+    }
+    function everyone() {
+      if (counts.first() !== kept) { kept = counts.first(); recounted?.(film.key, kept) }
+      recount(false)
+    }
+    if (counts && beats.movable) {
+      screen.after(fixing)
+      const box = screen.querySelector('.counts')
+      box.classList.add('movable')
+      box.title = 'Counts off? Tap to move the 1'
+      box.onclick = () => recount(fixing.hidden)
     }
     // In full screen, over the picture: the part of the song and its hops, and repeating an eight.
     const full = button('⛶', () => fullScreen(!screen.classList.contains('full')), { label: 'Full screen', className: 'full-screen' })
@@ -203,11 +243,13 @@ export function films({ share, closed, moved, measured, saved }) {
       else if (screen.webkitRequestFullscreen) screen.webkitRequestFullscreen()
       // iPhones only let a bare video have the whole screen, so there the screen covers the page instead.
       else screen.classList.add('full', 'faux')
+      if (!on || screen.classList.contains('faux')) { if (!fixing.hidden) putFixing() }
       full.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen')
     }
     screen.onfullscreenchange = screen.onwebkitfullscreenchange = () => {
       const on = (document.fullscreenElement ?? document.webkitFullscreenElement) === screen
       screen.classList.toggle('full', on)
+      if (!fixing.hidden) putFixing()
       full.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen')
     }
     // Room for what the app shows in step with the video, such as where everyone is.

@@ -50,6 +50,7 @@ run(async person => {
   await p.locator('#film select[aria-label="Where in the song"]').selectOption('section')
   await until('drawn that way', async () => /Start · 1st 8/.test(await counts.innerHTML()))
   check('and kept', await p.evaluate(() => localStorage.getItem('film.counts')) === '{"style":"strip","place":"section"}')
+  check("a dancer can't move the counts", !(await p.locator('#film').getByRole('button', { name: 'Counts off?' }).count()))
 
   // Either side of the part's name, buttons hop to the parts the video reaches.
   const hops = p.locator('#film .within')
@@ -107,4 +108,27 @@ run(async person => {
   await until('and the list knows where it ends in the song', has(p, 'Song 0:01–0:'))
   await tap(p, `Lined up ${n}`)
   await until('still following', async () => (await p.locator('#film [data-dancer="7"]').getAttribute('class')) === 'picked', LONG)
+
+  // A leader hears the 1 two beats later than measured: they move it, seeing it on the picture, and keep it for everyone.
+  const lead = await person('dance', 'admin@example.com', `/?show=videos&video=${id}`)
+  await until("the leader's video", () => film(lead, 'v.currentTime > .2'), LONG)
+  await film(lead, 'v.pause() ?? (v.currentTime = 1.6)')
+  const theirs = lead.locator('#film .counts')
+  await until('the 5 they hear as a 3', async () => (await theirs.locator('text').first().textContent()) === '5')
+  await lead.locator('#film').getByRole('button', { name: 'Counts off?' }).click()
+  await lead.locator('#film').getByRole('button', { name: 'The 1 a beat later' }).click()
+  await lead.locator('#film').getByRole('button', { name: 'The 1 a beat later' }).click()
+  await until('moved as they watch', async () => (await theirs.locator('text').first().textContent()) === '3' && /2 beats later/.test(await lead.innerText('#film .recount')))
+  await shot(lead, 'film-recount')
+  await lead.locator('#film').getByRole('button', { name: 'Save for everyone' }).click()
+  await until('kept for everyone', () => sql(`SELECT body->>'firstBeat' FROM dance.cue_sheets WHERE piece = 'uprising'`) === '1.5')
+  check('the cues as they were', sql(`SELECT jsonb_array_length(body->'cues') FROM dance.cue_sheets WHERE piece = 'uprising'`) === '3')
+  await p.evaluate(() => localStorage.setItem('film.counts', '{"style":"phrase","place":"eight"}'))
+  // A page opens what it kept first, so a dancer sees the move the next time they open the video.
+  await p.reload()
+  await until('the video after a reload', () => film(p, 'v.currentTime > .2'), LONG)
+  await nap(500)
+  await p.locator('#film').getByRole('button', { name: 'Close', exact: true }).click()
+  await tap(p, `Lined up ${n}`)
+  await until('a dancer counts from there too', async () => await film(p, 'v.pause() ?? (v.currentTime = 1.6) ?? true') && (await p.locator('#film .counts text').first().textContent()) === '3', LONG)
 })

@@ -206,6 +206,18 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film .counts .num { font-weight: 800; paint-order: stroke; stroke: rgba(0,0,0,.65); stroke-linejoin: round }
 #film .counts .lbl { font-weight: 700 }
 #film .counts-pick { display: flex; flex-wrap: wrap; gap: 4px }
+#film .counts.movable { pointer-events: auto; cursor: pointer }
+#film .recount { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px }
+#film .recount [role=status] { color: var(--soft) }
+#film .recount .by { display: flex; flex-wrap: wrap; gap: 6px }
+#film .recount .beats button { min-width: 56px; font-size: 18px; font-weight: 700 }
+/* In full screen, over the picture. */
+#film .screen .recount { position: absolute; top: 8px; right: 8px; z-index: 1; flex-direction: column; align-items: flex-end; gap: 6px; max-width: calc(100% - 16px);
+  margin: 0; padding: 8px; border-radius: 12px; color: #fff; background: rgba(0,0,0,.75) }
+#film .screen .recount [role=status] { font-size: 14px; color: #ddd }
+#film .screen .recount .by { justify-content: flex-end }
+#film .screen .recount button { min-height: 40px; height: 40px; padding: 0 12px; color: #fff; background: rgba(40,40,48,.9); border-color: rgba(255,255,255,.55) }
+#film .counts[hidden], #film .recount[hidden], #film .counts-pick [hidden] { display: none }
 #film .counts-pick select { min-height: 44px; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--edge); border-radius: 10px; padding: 0 8px }
 #film .beside:empty { display: none }
 #film [aria-pressed=true] { background: var(--tint); border-color: var(--purple); font-weight: 700 }

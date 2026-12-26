@@ -193,6 +193,10 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
             let id = film.strip_prefix("video-") ?? ""
             if !id.is_empty() && m.film_long(id).is_none() { m.dance.lengths.push((id.clone(), seconds)) }
         },
+        .Key(key) if key.starts_with("FilmBeats:") => {
+            let .Some((film, first)) = kit.film_beats(key) else { return true }
+            m.count_from(film.strip_prefix("video-") ?? "", first)
+        },
         .Key("ReopenStage") => { update_dance(mut m, .Stage); return true },
         .Key(key) if key.ends_with("Sound") => m.music_key(key),
         .Filled(f) if f.id == "names" => { m.rename_dancers(f); return true },
@@ -446,7 +450,8 @@ priv fn Model.song_of(m: Model, v: dance.Video) -> Option<kit.Within> {
     let marks: Vec<kit.Mark> = []
     for c in one.sheet.cues { marks.push(kit.Mark { at: c.at, name: c.name.clone() }) }
     let track = if one.song.is_some() { "music-${v.piece}" } else { "" }
-    let beats: Option<kit.Beats> = if one.sheet.measured() { .Some(kit.Beats { perMinute: one.sheet.bpm, first: one.sheet.firstBeat }) } else { .None }
+    let movable = m.is_dancer() && m.dance.view.leads.contains(v.piece)
+    let beats: Option<kit.Beats> = if one.sheet.measured() { .Some(kit.Beats { perMinute: one.sheet.bpm, first: one.sheet.firstBeat, movable }) } else { .None }
     .Some(kit.Within { name: "Song", offset, track, marks, beats })
 }
 

@@ -2,6 +2,7 @@
 /// The page keeps the whole file on the device, so a loop goes back at once and needs no signal after the first time. web/film.js is the other half.
 ///
 /// [[Page.watch]] opens it. Key("FilmClosed") says it was closed, and Key("FilmLength:<key> <seconds>") how long one is, once it's open.
+/// Key("FilmBeats:<key> <seconds>") says where they moved its counts to begin.
 namespace kit
 
 /// `key` is what it's kept as, and `version` changes when the file does. `path` answers with all of it, or leads to it.
@@ -32,10 +33,12 @@ pub struct Within {
 }
 
 /// A steady beat through it, as a song has: `perMinute` of them, one at `first` seconds. The page counts them in eights.
+/// `movable` is whether they may move where the counts begin for everyone: Key("FilmBeats:<key> <seconds>") says where to.
 @derive(std.Json)
 pub struct Beats {
     pub perMinute: f64,
     pub first: f64,
+    pub movable: bool = false,
 }
 
 @derive(std.Json)
@@ -80,9 +83,14 @@ pub fn Page.stop_watching(mut p: Page) {
 }
 
 /// What Key("FilmLength:...") says: which film, and how long it is.
-pub fn film_length(key: str) -> Option<(str, f64)> {
-    if !key.starts_with("FilmLength:") { return .None }
-    let rest = key[11..key.len()].clone()
+pub fn film_length(key: str) -> Option<(str, f64)> { film_said("FilmLength:", key) }
+
+/// What Key("FilmBeats:...") says: which film, and where its counts are to begin, in the longer thing's time.
+pub fn film_beats(key: str) -> Option<(str, f64)> { film_said("FilmBeats:", key) }
+
+priv fn film_said(what: str, key: str) -> Option<(str, f64)> {
+    if !key.starts_with(what) { return .None }
+    let rest = key[what.len()..key.len()].clone()
     let .Some(space) = (try rest.find(" ")).ok() else { return .None }
     let .Some(seconds) = seconds_in(rest[space + 1..rest.len()].clone()) else { return .None }
     .Some((rest[0..space].clone(), seconds))
