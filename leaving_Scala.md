@@ -6,7 +6,7 @@
 
 Branch `leaving-scala` in `billding-blood`. **New session? Start with [HANDOFF.md](HANDOFF.md).** Read `AGENTS.md`, `README.md`, `DEPLOY.md`, then `git status -sb` and `git log -5 --oneline`. Start at the first open task below. Check upstream changes in both repositories before assuming the inventory still matches. Keep implementation and production activation separate.
 
-**Next:** Check DNS caches, service health, jobs and CORS at 19:45 UTC before stopping and archiving Scala. Blood owns all domains, OAuth, MCP, migrations, jobs and bucket CORS.
+**Retired 2026-12-26:** Scala stopped and archived. Blood owns all domains, OAuth, MCP, migrations, jobs and bucket CORS.
 
 At each handoff update **Next**, check only verified items, and append date, change, tests, blockers and owner of any active work below. Keep private data, credentials and database URLs out of this public repo. Delegate isolated fixtures, inventories and tests to smaller models when available. Review history compatibility, side effects and deployments centrally.
 
@@ -93,10 +93,13 @@ For each job document trigger, pending work, retries, monitoring and rollback. T
 
 - [x] Migration ownership: Scala skips Flyway with `MIGRATIONS_OWNER=blood`; Blood's release command completed. Snapshot `backup-before-migration-ownership-2026-12-26`.
 - [ ] Verify outstanding production checks: Help endpoints both returned 401 anonymously, so the live push-key comparison remains unverified. The disposable race test passed. No separate fresh snapshot was recorded immediately before Help, Google publishing or OpenSpaces DNS.
-- [ ] Switch canonical domains, certificates, OAuth callbacks, storage origins and links. Verify real traffic and installed clients.
-- [ ] Stop Scala. On errors, pause Blood workers before restoring Scala ownership and routing. Monitor a full job cycle and reconcile deliveries before archiving Scala and removing compatibility dependencies.
+- [x] Switch canonical domains, certificates, OAuth callbacks, storage origins and links.
+- [ ] Real provider account sign-in and existing installed clients still need user-side verification.
+- [x] Stop Scala, disable autostart, verify Blood, archive GitHub repository and retire rehearsal resources. Keep compatibility keys and rollback resources.
 
 ## Session log
+
+- 2026-12-26 — Final M7 checks: three public resolvers, 24 A/AAAA checks, no Scala records or active app sockets. Fly metrics API returned 401, so checked sockets, logs and DNS directly. Four earlier pending sign-ins were refused; six fresh provider redirects passed. Read-only checks: idle Santa worker, zero failures or claims, all nine assignments marked emailed, no duplicate nudge groups or overdue Help rows, ready media. These checks cannot attest to external delivery. Snapshot `backup-before-scala-stop-2026-12-26` ready before shutdown. Stopped Scala with autostart off. All 19 HTTPS checks and three storage preflights passed afterward. Archived `swoogles/billding-software` at `e948c67`, retaining the superseded `c3bafd3` branch. Removed only the isolated rehearsal app and disposable Neon child `br-flat-hill-bf52cc42`. Production and all 24 backups retained.
 
 - 2026-12-26 — Owner approved auth, apex and wildcard. Snapshots `backup-before-central-dns-2026-12-26` and `backup-before-auth-cors-2026-12-26`. Rehearsed canonical auth and both MCP audiences. `8e38ac9` v187: 640 unit tests, check, full disposable suite 125.7s. 22 production routes checked, including protected MCP metadata and 401s, aliases and redirects. Verified Google/GitHub client pairs and Help key match Scala without printing them. Provider redirects from Lines, OpenSpaces and Lists use the original client IDs and callbacks; no provider login completed. Bucket rule added preserving Dance, confirmed by readback after propagation. Old DNS TTL 3600s. Scala shutdown and archive pending.
 

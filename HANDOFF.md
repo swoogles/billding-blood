@@ -5,20 +5,20 @@ For a new session picking up the move from billding-software (Scala) to this rep
 
 ## Where things are
 
-**Current as of 2026-12-26 18:40 UTC:** `8e38ac9`, Fly v187. Auth, apex, wildcard and central MCP are on Blood.
+**M7 retired Scala on 2026-12-26.** Blood `8e38ac9`, Fly v187, serves all production traffic.
 The earlier per-host rollback notes below describe the transition; deleting a record now cannot restore Scala.
 `BASE_DOMAIN=billdingsoftware.com`, `ALIAS_DOMAIN=blood.billdingsoftware.com` in fly.toml. `APEX_APPS` removed.
 Provider client pairs match Scala, Blood’s signing key unchanged. Former OAuth values saved outside git in a private
 operator file (`prod/rollback-oauth` under this session’s temporary directory). Snapshots `backup-before-central-dns-2026-12-26`
 and `backup-before-auth-cors-2026-12-26`. Blood’s CORS rule and original Dance rule both verified. Real provider login
-and installed-device checks remain unverified. Shutdown check scheduled for 19:45 UTC after one-hour DNS TTL and job cycle.
-Scala v261 still available for rollback. Do not restart it without rechecking bucket CORS. See DEPLOY.md.
+and installed-device checks remain unverified. After DNS expiry and job checks, snapshot `backup-before-scala-stop-2026-12-26`
+was ready before stopping `8d31e3ce96d198` with autostart disabled. The Scala app, image and volume remain for rollback.
+GitHub confirmed `swoogles/billding-software` archived. See DEPLOY.md before considering a restart.
 
 - **Integration branch:** `leaving-scala`, worktree `~/Documents/Default Project/leaving-scala`. `main` is fast-forwarded to it
   after each full test pass and deployed to Fly app `billding-blood`. **Only one session integrates and deploys at a time:** on
   2026-12-26 a second session cherry-picked into this worktree while a new one was working; check `git reflog` before you start.
-- **Scala reference:** `~/Repositories/billding-software` (public). Its own changes go in a separate worktree,
-  `~/Repositories/billding-software-handoff`. Pushing Scala's `main` deploys it. Scala `e948c67` (v261) redirects Dance
+- **Scala reference:** `~/Repositories/billding-software` (archived). Scala `e948c67` (v261) redirects Dance
   to Blood and refuses stale music PUTs. Keep that guard: Scala's cue sheets lack per-song `speeds`.
 - **The owner's priorities:**
   - Run OpenSpaces on Blood well before the conference. There are no OpenSpaces events for two months, so hiccups there are fine.
@@ -75,9 +75,8 @@ Scala v261 still available for rollback. Do not restart it without rechecking bu
   Child records can mask wildcard answers, so use explicit addresses for rollback, including Bus, Traffic and OpenSpaces.
 - Lists' "someone's shopping" heads-up and Siri adds are live on Blood, reading Scala's `list.push_key` with
   `SCALA_SIGNING_KEY`.
-- Rehearsal: the Neon branch `leaving-scala-rehearsal` (a private copy of production) and the Fly app `billding-rehearsal` (no
-  public IP, machine stopped; config in `rehearsal/fly.toml`). `validate`, `up` as a release command, and a failing migration
-  blocking rollout were all verified there.
+- Rehearsal: removed isolated Fly app `billding-rehearsal` and Neon branch `leaving-scala-rehearsal`.
+  Production and all 24 backup branches were retained. `rehearsal/fly.toml` remains a template.
 - Live on Blood:
   - Help removals, Feasts deletion, photo-only Sayings, Lists store locations and Discussion open-by-ID.
   - Dance video processing (from before this work).
@@ -133,12 +132,12 @@ the matching `leaving_Scala.md` items.
      refresh token is sealed with Scala's key and belongs to Scala's client. So first copy Scala's values into Blood's
      `SCALA_SIGNING_KEY`, `DANCE_GOOGLE_CLIENT_ID` and `DANCE_GOOGLE_CLIENT_SECRET` without printing them, then stop
      Scala's `GoogleSubscriptions` loop (its routes for connecting stay), then set `DANCE_GOOGLE_PUBLISH=on`.
-6. **Bucket CORS:** Blood rule applied; recheck after Scala shutdown (`tools/BUCKET_CORS.md`).
+6. **Bucket CORS:** both rules and Dance, Discuss and Sayings preflights verified after shutdown (`tools/BUCKET_CORS.md`).
 7. **Domains:** complete. Private rehearsal passed for both domains, auth redirects and MCP audiences.
 8. **M7:** ~~move migration ownership to Blood~~ (done 2026-12-26: snapshot `backup-before-migration-ownership-2026-12-26`;
    Scala `fbcdd64` skips Flyway when `MIGRATIONS_OWNER=blood`, which is set on `billding-software`; Blood's `fly.toml` runs
-   `/app/migrate up` as its release command; to undo, remove the release command and drain releases before unsetting the secret). Then stop Scala,
-   archive it, and delete the rehearsal app and branch.
+   `/app/migrate up` as its release command; to undo, remove the release command and drain releases before unsetting the secret).
+   Shutdown, archive and rehearsal cleanup complete.
    **Owner decisions (2026-12-26):**
    - **Port all MCP/agent tools** before Scala stops, using James Ward's https://github.com/jamesward/blood-mcp. The owner's
      Claude Code uses the central MCP at `billdingsoftware.com/mcp`. All ports are deployed; see `MCP_PLAN.md`.

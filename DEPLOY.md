@@ -37,10 +37,20 @@ and `ALIAS_DOMAIN` settings. Never restore `APEX_APPS` alongside `ALIAS_DOMAIN`.
 can no longer restore Scala: the wildcard also belongs to Blood. Recheck `tools/BUCKET_CORS.md` after any restart
 of Scala, which can overwrite the bucket’s CORS rules.
 
+## Retired Scala server
+
+`billding-software` machine `8d31e3ce96d198` is stopped with Fly autostart disabled. Keep its image, volume and
+secrets for rollback. Its GitHub repository is archived. The private rehearsal app and database branch were removed.
+The last pre-shutdown backup is `backup-before-scala-stop-2026-12-26`.
+
+Before an approved rollback, take a new snapshot, check schema and data compatibility, and keep a single owner
+for each job and migration. A manual `fly machine start 8d31e3ce96d198 -a billding-software` starts the preserved
+server without moving DNS. Recheck CORS immediately and verify the intended hosts before routing traffic.
+
 ## Rehearse migrations before changing ownership
 
 The image includes `/app/migrate` and the SQL files. Its default command starts only the server.
-Since 2026-12-26 production runs `release_command = "/app/migrate up"` too, and Scala applies none (`MIGRATIONS_OWNER=blood` on `billding-software`; unset it to give them back).
+Since 2026-12-26 production runs `release_command = "/app/migrate up"` and Scala applies none. Keep `MIGRATIONS_OWNER=blood` on `billding-software`.
 Use a separate Fly app connected only to an isolated database branch, with external effects disabled.
 Run `/app/migrate validate` there first, compare history to the expected version of every schema,
 then rehearse `[deploy]` with `release_command = "/app/migrate up"` in the test app's configuration.
