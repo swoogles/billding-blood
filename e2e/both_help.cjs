@@ -1,10 +1,16 @@
 // One person's Help in both versions, on one database: each has to read all that the other writes, since what won't open is
 // lost to that version. Needs what both.cjs does: DB=billding_both node e2e/both_help.cjs
-const { run, scalaUp, sql, check, until } = require('./harness.cjs')
-const fs = require('fs')
+const { run, scalaUp, up, down, sql, nap, check, until, pushes, pushAt, HELP_DATA_KEY, LONG, PORT } = require('./harness.cjs')
+const fs = require('fs'), crypto = require('crypto')
 if (!process.env.DB) throw Error('Set DB to a database of its own: this changes who may use what in it')
 
-const ME = 'both@example.com', BLOOD = 'http://help.localhost:8090', SCALA = 'http://help.localhost:8080'
+const ME = 'both@example.com', BLOOD = `http://help.localhost:${PORT}`, SCALA = 'http://help.localhost:8080'
+// A device's address sealed as both seal it, with HELP_DATA_KEY under "push:<owner>".
+const seal = (label, text) => {
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', Buffer.from(HELP_DATA_KEY, 'base64'), iv)
+  c.setAAD(Buffer.from(label))
+  return Buffer.concat([iv, c.update(text), c.final(), c.getAuthTag()]).toString('hex')
+}
 
 run(async person => {
   await scalaUp()
@@ -58,4 +64,35 @@ run(async person => {
     check('and here opens Scala\'s', (await (await ask(BLOOD, 'GET', `/api/help-files/${up.document.id}`)).body()).equals(file))
     await same('two PDFs')
   }
-})
+
+  // Help's push key is the Scala app's, which both give; a device set up on either is notified by either, and turned off by either.
+  const key = await (await ask(SCALA, 'GET', '/api/key')).json()
+  check("one push key, given by both", key === await (await ask(BLOOD, 'GET', '/api/help-key')).json() && sql(`SELECT count(*) FROM help.push_key`) === '1')
+  const device = 'https://fcm.googleapis.com/fcm/send/both-help', due = () => sql(`SELECT extract(epoch FROM next_prompt) FROM help.people WHERE owner = '${ME}'`)
+  await scala({ Daily: { schedule: { time: '09:30', zone: 'America/Denver', endpoint: device } } })
+  const theirs = due()
+  check('a device set up in Scala is notified here', (await same('a device, from Scala')).reminder.push === true)
+  await blood({ Daily: { schedule: { time: '09:30', zone: 'America/Denver' } } })
+  check('only while open here: no device there either', (await same('only while open, from here')).reminder.push === false && sql(`SELECT endpoint IS NULL FROM help.people WHERE owner = '${ME}'`) === 't')
+  check('and due when Scala would have it', due() === theirs, [due(), theirs])
+  await blood({ Daily: { schedule: { time: '09:30', zone: 'America/Denver', endpoint: device } } })
+  check('a device set up here is notified there', (await same('a device, from here')).reminder.push === true)
+
+  // Both senders on, on one row. Scala's wakes the moment it's due, and Blood's looks every few seconds. The device's address
+  // is the test's push service, which Scala won't call: so a push there is Blood's, and whoever claims it, it's claimed once.
+  await down(); await up({ HELP_REMINDERS: 'on' })
+  const soon = new Date(Math.ceil((Date.now() + 20_000) / 60_000) * 60_000), hhmm = soon.toISOString().slice(11, 16)
+  await scala({ Daily: { schedule: { time: hhmm, zone: 'UTC', endpoint: device } } })
+  sql(`UPDATE help.people SET endpoint = '\\x${seal(`push:${ME}`, pushAt('/both'))}' WHERE owner = '${ME}'`)
+  check('due at that minute', Number(due()) * 1000 === soon.getTime(), [due(), soon])
+  await until('claimed', () => Number(due()) * 1000 > soon.getTime(), 80_000)
+  await nap(LONG)
+  const mine = pushes.filter(x => x.path === '/both').length
+  console.log(`claimed by ${mine ? 'Blood' : 'Scala'}`)
+  check('once, and next due a day later', mine <= 1 && Number(due()) * 1000 === soon.getTime() + 86_400_000, [mine, due()])
+  // One Scala isn't waiting for (its time changed behind its back): Blood's, once.
+  sql(`UPDATE help.people SET next_prompt = now() - interval '1 second' WHERE owner = '${ME}'`)
+  await until('sent from here', () => pushes.filter(x => x.path === '/both').length === mine + 1, 4 * LONG)
+  await nap(LONG)
+  check('once', pushes.filter(x => x.path === '/both').length === mine + 1 && Number(due()) * 1000 > Date.now())
+}, 300_000)

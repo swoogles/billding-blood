@@ -83,10 +83,13 @@ pub struct State {
     pub reminder: Option<Reminder> = .None,
 }
 
+/// `endpoint` is the browser's push address when this device is to be notified, as the Scala app's `Schedule` has it. None
+/// is only while Help is open, and stops any phone being notified.
 @derive(std.Json)
 pub struct Schedule {
     pub time: str,
     pub zone: str,
+    pub endpoint: Option<str> = .None,
 }
 
 /// What a page asks for.

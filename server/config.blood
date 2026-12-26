@@ -48,6 +48,9 @@ pub struct Config {
     /// Finds rooms for OpenSpaces topics by itself, every half hour. Only once the Scala app's scheduler is stopped, as two
     /// must never both run: OPENSPACES_SCHEDULER=on.
     pub openspaces_scheduler: bool = false,
+    /// Sends Help's daily reminders (help_reminders). Only once the Scala app's sender is stopped, as two must never both
+    /// send: HELP_REMINDERS=on.
+    pub help_reminders: bool = false,
     /// Lets an admin start OpenSpaces' demo activity (made-up guests), which writes to the event's tables: OPENSPACES_CHAOS=on. Off, nothing can start it.
     pub openspaces_chaos: bool = false,
     /// How long someone's shared location lasts, in seconds: two hours, unless a test says otherwise (OPENSPACES_LOCATION_SECONDS).
@@ -174,6 +177,7 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         discuss_making: (setting("DISCUSS_MAKING") ?? "") == "on",
         openspaces_scheduler: (setting("OPENSPACES_SCHEDULER") ?? "") == "on",
         openspaces_chaos: (setting(openspaces.CHAOS_FLAG) ?? "") == "on",
+        help_reminders: (setting("HELP_REMINDERS") ?? "") == "on",
         location_seconds: location_lifetime(setting("OPENSPACES_LOCATION_SECONDS")),
     }
 }

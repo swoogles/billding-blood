@@ -1,0 +1,134 @@
+/// Help's daily "Have a moment?", sent from here as the Scala app's server sends it (HelpApp.scala:42-66, Store.due): the same
+/// rows of `help.people`, claimed the same way, and the same push key, so a browser that subscribed with either version is
+/// told by either, and a reminder is sent once whichever claims it. Off unless HELP_REMINDERS=on, and that's only once the
+/// Scala app's sender is stopped. Nothing private is sent or logged: the push is empty, and the page asks for the words.
+namespace billding
+
+/// How often it looks for reminders that are due. The Scala app wakes at the earliest, or when a time changes; a few
+/// seconds later is the same.
+priv const REMIND_EVERY_S: u64 = 5
+/// One later than this after its time is moved on and not sent, so a server that was down sends no backlog (Store.due).
+priv const LATE_S: i64 = 600
+/// How long the push service keeps one for a phone that's off, as the Scala app's WebPush asks.
+priv const PUSH_KEPT_S: str = "600"
+/// Noted for each person told, so their browser's question (`news`) is answered with Help's words.
+pub const HELP_TOLD: str = "help told "
+
+/// A reminder claimed, to send: whose, and their device's push address if one is notified.
+pub struct Due {
+    pub owner: str,
+    pub endpoint: Option<str>,
+}
+
+/// All a claim needs of someone's record. Anything else in it, known here or not, is left alone.
+@derive(std.Json)
+priv struct Reminded {
+    reminder: Option<help.Reminder> = .None,
+}
+
+/// Help's push key: the Scala app's own, in `help.push_key`, sealed with HELP_DATA_KEY (`WebPush.load(ds, "help", vault, ..)`,
+/// with no `replaceUnreadable`). A browser's subscription belongs to the key it was made with, so both servers sign with this
+/// one, not the one admins' alerts use. None, and logged, if it doesn't open: then no reminder goes from here.
+pub fn help_push_key(config: Config, vault: Vault) -> Option<PushKey> needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    kept_push_key(vault, KeyPlace { schema: "help", subject: site_url(config, "help"), locked: "Help's reminders are off: its push key doesn't open with HELP_DATA_KEY, and is left as it is" })?
+}
+
+/// The start of the day after the one `at` is on in `there`, as Java's `atStartOfDay`: past a gap at midnight, its end.
+pub fn next_day_start(there: time.TimeZone, at: i64) -> i64 {
+    let local = at + there.offset_at(at).offset_secs.to_i64()
+    instant_of(there, local - std.i64.rem_floor(local, 86_400) + 86_400)
+}
+
+/// When a reminder due at `due` and claimed at `now` is next due, as Store.due has it: at its time on a later day than `due`,
+/// and after `now`.
+pub fn claimed_until(minutes: u64, there: time.TimeZone, due: i64, now: i64) -> i64 {
+    let tomorrow = next_day_start(there, due)
+    next_in(minutes, there, if tomorrow > now { tomorrow - 1 } else { now })
+}
+
+/// Whether one may be due by `now`: the earliest of them, as the Scala app's `earliest` asks, without taking a lock.
+priv fn any_due(now: i64) -> bool needs { Db } fails { DbFailed } {
+    let found = Db.query("help-earliest", "SELECT floor(extract(epoch FROM min(next_prompt)))::bigint FROM help.people", [])?
+    let .Some(earliest) = first_of(found) else { return false }
+    !earliest.is_empty() && (std.num.parse_i64(earliest) ?? now) <= now
+}
+
+/// Claims every reminder due by `now`, as Store.due does: in one transaction, passing over rows another server holds (FOR
+/// UPDATE SKIP LOCKED), each moved on to its next day before it's sent. So whichever server claims it, it's sent once, and
+/// not again after a restart. One ten minutes late or more is moved on and not sent. A record that can't be read is left as
+/// it is (the Scala app gives up on all of them then), and said in the log the first time (`unread`).
+pub fn claim_reminders(vault: Vault, now: i64, mut unread: Set<str>) -> Vec<Due> needs { Db, std.sys.Fs, std.sys.Stdio } fails { DbFailed } {
+    let sql = """
+        SELECT owner, encode(content, 'hex'), encode(endpoint, 'hex'), floor(extract(epoch FROM next_prompt))::bigint
+        FROM help.people WHERE next_prompt <= to_timestamp($$1::text::float8) FOR UPDATE SKIP LOCKED
+        """
+    all_or_nothing("help-due", || {
+        let out: Vec<Due> = []
+        for row in Db.query("help-due", sql, [t("$now")])?.rows {
+            let owner = text_at(row, 0)
+            let due = std.num.parse_i64(text_at(row, 3)) ?? now
+            let opened = std.enc.hex_decode_vec(text_at(row, 1)) catch { std.Malformed { .. } => [] }
+            let r: Option<help.Reminder> = if vault.open("profile:$owner", opened) is .Some(plain) {
+                if (try std.json.decode<Reminded>(std.text.from_utf8_lossy(plain))).ok() is .Some(x) { x.reminder } else { .None }
+            } else { .None }
+            let minutes: Option<u64> = if r is .Some(x) { help.minutes_of(x.time) } else { .None }
+            let there: Option<time.TimeZone> = if r is .Some(x) { zone_named(x.zone) } else { .None }
+            let .Some(m) = minutes else { said_once(mut unread, owner, "a reminder can't be read, so it's left alone"); continue }
+            let .Some(z) = there else { said_once(mut unread, owner, "a reminder's time zone isn't known, so it's left alone"); continue }
+            let next = claimed_until(m, z, due, now)
+            let _ = Db.query("help-due-next", "UPDATE help.people SET next_prompt = to_timestamp($$2::text::float8) WHERE owner = $$1", [t(owner), t("$next")])?
+            if due <= now - LATE_S { continue }
+            let endpoint: Option<str> = if opt_at(row, 2) is .Some(hex) {
+                let sealed = std.enc.hex_decode_vec(hex) catch { std.Malformed { .. } => [] }
+                if vault.open("push:$owner", sealed) is .Some(url) { .Some(std.text.from_utf8_lossy(url)) }
+                else { said_once(mut unread, owner, "a device's address doesn't open, so it isn't told"); .None }
+            } else { .None }
+            out.push(Due { owner, endpoint })
+        }
+        out
+    })?
+}
+
+/// Logs `what` the first time it's so for `owner`, who isn't named.
+priv fn said_once(mut unread: Set<str>, owner: str, what: str) needs { std.sys.Stdio } {
+    if unread.insert(owner.clone()) { log("error", "help-due", what, "") }
+}
+
+/// Sends the reminders due now to the people still let into Help, as the Scala app's server does. A device that can't be
+/// told, or is gone, is only logged: its address is kept, as the Scala app keeps it.
+pub fn send_reminders(config: Config, vault: Vault, key: PushKey, mut unread: Set<str>) needs { Db, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let now = seconds_now()
+    let .Ok(due) = try { if any_due(now)? { claim_reminders(vault, now, mut unread)? } else { [] } } else { return }
+    for d in due {
+        let allowed = gets_in(config, d.owner, "help") catch { DbFailed {} => false }
+        if !allowed { continue }
+        Shelf.note("$HELP_TOLD${d.owner}", "daily", seconds_now())
+        let .Some(endpoint) = d.endpoint else { continue }
+        if !tell_browser_as(config, key, PUSH_KEPT_S, endpoint, "help-push") { log("warn", "help-push", "a device is gone, or isn't a push service's", "") }
+    }
+}
+
+/// Sends Help's reminders as they come due, until told to stop. Only with HELP_REMINDERS=on, HELP_DATA_KEY, and Help's push
+/// key opening with it.
+pub fn keep_reminding(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
+    defer Shared.release_atomic(move stop)
+    if !config.help_reminders { return }
+    let .Some(vault) = config.vault else { log("error", "help-remind", "HELP_REMINDERS is on, but there's no HELP_DATA_KEY", ""); return }
+    let tick = std.time.seconds(1)
+    let key: Option<PushKey> = .None
+    let unread: Set<str> = Set.new()
+    while !told_to_stop(stop) {
+        if key is .Some(k) { send_reminders(config, vault, k, mut unread) }
+        else if (try help_push_key(config, vault)).ok() is .Some(found) {
+            // A key that won't open stays that way until HELP_DATA_KEY is put right, which is a restart.
+            let .Some(k) = found else { return }
+            log("info", "help-remind", "Help's daily reminders are sent from here", "")
+            key = .Some(k)
+            continue
+        }
+        // None are claimed until they can be sent, and a database that's away is asked again.
+        for _ in 0..REMIND_EVERY_S {
+            if told_to_stop(stop) || (try std.tasks.sleep(tick)).is_err() { return }
+        }
+    }
+}

@@ -90,6 +90,9 @@ the matching `leaving_Scala.md` items.
    `updated_at` unchanged across Scala's restart.
 5. **Help reminders** (Dance Google publishing done 2026-12-26, see above): after the ports above land, stop Scala's sender or publisher, then set
    Blood's flag.
+   - Help: needs nothing copied (its key and devices are sealed with `HELP_DATA_KEY`, which both already share). Steps in
+     `leaving_Scala.md` M5: check both give the same `/api/help-key`, remove the fiber at `HelpApp.scala:48–66`, then
+     `HELP_REMINDERS=on`.
    - Dance: production's Blood `AUTH_SIGNING_KEY` and Google client differ from Scala's (checked by hash), and the organizer's
      refresh token is sealed with Scala's key and belongs to Scala's client. So first copy Scala's values into Blood's
      `SCALA_SIGNING_KEY`, `DANCE_GOOGLE_CLIENT_ID` and `DANCE_GOOGLE_CLIENT_SECRET` without printing them, then stop

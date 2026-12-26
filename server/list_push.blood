@@ -59,13 +59,30 @@ priv fn heads_up_vault(config: Config) -> Vault { derived_vault(config.scala_sig
 /// The key heads-ups are signed with: the Scala app's, in `list.push_key`, or a new one if nobody has made it yet. None, and logged,
 /// when what's there doesn't open: it was sealed under another AUTH_SIGNING_KEY, and is left alone for whoever owns it.
 priv fn heads_up_key(config: Config) -> Option<PushKey> needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
-    let vault = heads_up_vault(config)
-    let read = "SELECT encode(public_key, 'hex'), encode(private_key, 'hex') FROM list.push_key"
-    let found = Db.query("list-push-key", read, [])?
+    kept_push_key(heads_up_vault(config), KeyPlace {
+        schema: "list", subject: site_url(config, "auth"), locked: "the heads-up is off: its key doesn't open with this server's AUTH_SIGNING_KEY",
+    })?
+}
+
+/// Where a Scala app keeps its push key (`<schema>.push_key`), who to write to about what it signs, and what to log if it won't open.
+pub struct KeyPlace {
+    pub schema: str,
+    pub subject: str,
+    pub locked: str,
+}
+
+/// The key a Scala app keeps, as `WebPush.load` does: the public point, and the private key (PKCS#8) sealed in `vault` as "vapid".
+/// Made in that form if nobody has made it yet. None, and logged, when what's there doesn't open: it's never replaced, since every
+/// browser's subscription belongs to it.
+pub fn kept_push_key(vault: Vault, place: KeyPlace) -> Option<PushKey> needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let schema = place.schema.clone()
+    let stage = "$schema-push-key"
+    let read = "SELECT encode(public_key, 'hex'), encode(private_key, 'hex') FROM $schema.push_key"
+    let found = Db.query(stage, read, [])?
     if found.rows.is_empty() {
         let d: [u8; 32] = [0; 32]
         loop (turn: u64 = 0) {
-            let bytes = std.sys.Random.bytes(32) catch { e => { log("error", "list-push-key", "no random bytes", "$e"); fail DbFailed {} } }
+            let bytes = std.sys.Random.bytes(32) catch { e => { log("error", stage, "no random bytes", "$e"); fail DbFailed {} } }
             for i in 0..32 { d[i] = bytes[i] }
             if tls.p256_scalar_valid(d) || turn > 8 { break }
             continue(turn + 1)
@@ -75,26 +92,32 @@ priv fn heads_up_key(config: Config) -> Option<PushKey> needs { Db, std.sys.Rand
         tls.p256_public(d, mut point)
         let public = std.bytes.Bytes.into_vec(move point)
         let sealed = vault.seal("vapid", pkcs8_of_scalar(d))?
-        let sql = "INSERT INTO list.push_key (singleton, public_key, private_key) VALUES (true, $$1, $$2) ON CONFLICT DO NOTHING"
-        let _ = Db.query("list-push-key-make", sql, [heads_up_bytes(public), heads_up_bytes(sealed)])?
-        found = Db.query("list-push-key", read, [])?
+        let sql = "INSERT INTO $schema.push_key (singleton, public_key, private_key) VALUES (true, $$1, $$2) ON CONFLICT DO NOTHING"
+        let _ = Db.query("$stage-make", sql, [heads_up_bytes(public), heads_up_bytes(sealed)])?
+        found = Db.query(stage, read, [])?
     }
     if found.rows.is_empty() { fail DbFailed {} }
-    let public = std.enc.hex_decode_vec(text_at(found.rows[0], 0)) catch { std.Malformed { .. } => { log("error", "list-push-key", "the public key can't be read", ""); return .None } }
-    let sealed = std.enc.hex_decode_vec(text_at(found.rows[0], 1)) catch { std.Malformed { .. } => { log("error", "list-push-key", "the private key can't be read", ""); return .None } }
+    push_key_of(vault, text_at(found.rows[0], 0), text_at(found.rows[0], 1), place)
+}
+
+/// A push key as it's kept, from the hex of its two columns. None, and logged, if it doesn't open or isn't whole.
+pub fn push_key_of(vault: Vault, public_hex: str, sealed_hex: str, place: KeyPlace) -> Option<PushKey> needs { std.sys.Stdio } {
+    let stage = "${place.schema}-push-key"
+    let public = std.enc.hex_decode_vec(public_hex) catch { std.Malformed { .. } => { log("error", stage, "the public key can't be read", ""); return .None } }
+    let sealed = std.enc.hex_decode_vec(sealed_hex) catch { std.Malformed { .. } => { log("error", stage, "the private key can't be read", ""); return .None } }
     let .Some(plain) = vault.open("vapid", sealed) else {
-        log("warn", "list-push-key", "the heads-up is off: its key doesn't open with this server's AUTH_SIGNING_KEY", "")
+        log("warn", stage, place.locked, "")
         return .None
     }
-    let .Some(secret) = scalar_of_pkcs8(plain) else { log("error", "list-push-key", "the private key isn't a P-256 key", ""); return .None }
-    if !tls.p256_scalar_valid(secret) { log("error", "list-push-key", "the private key isn't valid", ""); return .None }
+    let .Some(secret) = scalar_of_pkcs8(plain) else { log("error", stage, "the private key isn't a P-256 key", ""); return .None }
+    if !tls.p256_scalar_valid(secret) { log("error", stage, "the private key isn't valid", ""); return .None }
     let point = std.bytes.Bytes.new()
     tls.p256_public(secret, mut point)
     if std.bytes.Bytes.into_vec(move point) != public {
-        log("error", "list-push-key", "the public key isn't the private key's", "")
+        log("error", stage, "the public key isn't the private key's", "")
         return .None
     }
-    .Some(PushKey { secret, public: std.enc.base64_str(public, .UrlNoPad), subject: site_url(config, "auth") })
+    .Some(PushKey { secret, public: std.enc.base64_str(public, .UrlNoPad), subject: place.subject.clone() })
 }
 
 /// Everyone with a Lists subscription, and where to reach them. One that doesn't open is skipped.

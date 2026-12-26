@@ -57,6 +57,10 @@ pub fn news(config: Config, req: http.Request, app: str) -> http.Response needs 
     if app == "list" && heads_up_is_news()? && gets_in(config, me, "list")? {
         return http.Response.json(200, News { title: "Lists", body: HEADS_UP_WORDS, tag: "shopping", url: "/" })
     }
+    // Help's daily check-in, which is all Help is told of. An admin may be told of more there too: theirs is Help's if it was just sent.
+    if app == "help" && (!config.is_admin(me) || Shelf.noted("$HELP_TOLD$me") is .Some((_, when)) && seconds_now() - when < 600) {
+        return http.Response.json(200, News { title: "Help", body: "Have a moment?", tag: "daily", url: "${site_url(config, "help")}/" })
+    }
     if !config.is_admin(me) { return http.Response.text(403, "Only an admin is told.") }
     if Shelf.noted(PICK_NEWS) is .Some((what, when)) && seconds_now() - when < 600 {
         return http.Response.json(200, News { title: "Something fun for Hali?", body: "$what. Add it, or let it go.", tag: "hali-picks", url: "${site_url(config, "hali")}/" })

@@ -272,8 +272,25 @@ carry on. A record that doesn't open, or that has something this version doesn't
 `State` has to be added to `help/model.blood` too, first.
 
 Nothing is kept on the device, so Help needs a connection. Each change names the copy it was made to, and one made to an old copy is refused.
-PDFs are read on the server, and go nowhere else. The Scala server sends the daily notification to a phone that was set up there; here the time can be
-changed or turned off, and Help asks when it's opened after that time. Moving a notified time earlier may miss the first day, as that server is already waiting for the old one.
+PDFs are read on the server, and go nowhere else.
+
+**The daily check-in.** Settings → Daily check-in takes a time and how: "Notify this device" or "Only while Help is open" (Help asks when it's opened after that
+time either way). Notifying subscribes this browser with Help's push key (`GET /api/help-key`, Scala's `GET /api/key`) and saves its address with the time, as
+Scala's `Change.Daily` does: `help.people.endpoint`, sealed with `HELP_DATA_KEY` under `push:<owner>`, beside `next_prompt`. Only while open, or Turn it off,
+clears it. Both versions share all of it, so a device turned on in either is notified by either:
+
+- **The key** is the Scala app's, in `help.push_key`: the public point, and the private key (PKCS#8) sealed with `HELP_DATA_KEY` itself under `vapid` (Help's own
+  vault, not one derived from `AUTH_SIGNING_KEY` as Lists' is). Scala makes it at startup; Blood makes one in the same form only if there's none. A key that doesn't
+  open is never replaced (Scala's `replaceUnreadable` is off for Help too): Blood logs it, `/api/help-key` answers 503, and no reminders go from here.
+- **The sender** (`server/help_reminders.blood`) is **off unless `HELP_REMINDERS=on`**, and runs inside the web server like the other loops. Every 5 seconds, if
+  anything is due, it claims as `Store.due` does: one transaction, `SELECT … WHERE next_prompt <= now FOR UPDATE SKIP LOCKED`, each row's `next_prompt` moved to
+  its time on the next day there before anything is sent. Whoever claims a row sends it, once, and a restart finds it already moved. One ten minutes late or more
+  (a server that was down) is moved on and not sent. Only people still let into Help are told. The push is empty, TTL 600, signed for `https://help.<domain>`;
+  the page asks `/api/alerts`, which says only "Have a moment?". A device that's gone is logged and kept, as Scala keeps it. A record or address that won't open
+  is logged once and left alone (Scala's loop would stop on it). Two senders on one database can't send a reminder twice (`e2e/both_help.cjs` races Scala's
+  own loop), but the handoff still stops Scala's first.
+- A browser keeps one subscription per site. An admin who turned on "Notify me of requests" on a Help page is told to turn that off first; their `/api/alerts`
+  on Help gives Help's words only within ten minutes of a reminder this server sent them.
 
 For any app: `Page.send_file` sends a file in pieces, `Page.call` calls a number, `kit.tile_rows` are big things to pick from, and forms have `time`, `phone` and `pdf` fields.
 
@@ -300,7 +317,8 @@ the last is there, so no request is ever larger than a megabyte. The page measur
   Optional with them: `AUTH_SMTP_HOST` (smtp.gmail.com), `AUTH_EMAIL_FROM`, `AUTH_EMAIL_FROM_NAME`. All as in the Scala apps.
 - `ANTHROPIC_API_KEY`, `LLM_MODEL_CHEAP`: also let School read a menu from its link or a share (`school/IMPORT.md`).
 - `SCHOOL_MENU_PAGE`: the school's own page of menus, for School to link to when the next one is missing. Optional.
-- `HELP_DATA_KEY`: what Help's records are sealed with, 32 bytes in base64, the same as the Scala app's
+- `HELP_DATA_KEY`: what Help's records are sealed with, 32 bytes in base64, the same as the Scala app's. It seals Help's push key and devices too.
+- `HELP_REMINDERS=on`: send Help's daily check-ins from here. Only once the Scala app's sender is stopped (leaving_Scala.md).
 - `AUTH_DEV_LOGIN=true`: sign in by typing an email. It works only on localhost, needs no key or
   provider, and makes the server answer only this machine.
 
@@ -407,7 +425,7 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
   Leaders make a piece's formations from groups of dancers or the upload, move, swap, turn and pinch dancers, add and time formations, name dancers,
   spread a grid, and start over; anyone can play the formations on the song's clock, drag along the song, see paths and close passes, and print them.
   The device saves drafts and Undo history before sending changes. See [CHOREOGRAPHY.md](CHOREOGRAPHY.md) for progress and verification.
-- In Help: removing cards, friends, PDFs and older check-ins, turning a phone's notification on, and what agents can ask.
+- In Help: what agents can ask.
   An old PDF whose fonts keep their alphabet only inside themselves may have a few wrong letters in its passages.
 - In Secret Santa: live ownership of assignment delivery. **Saving a draw on the live database queues real email.**
   Scala still sends it. Follow [the handoff](JOBS.md) before enabling the Blood sender.

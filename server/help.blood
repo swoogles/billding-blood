@@ -1,8 +1,8 @@
 /// Help, at help.<domain>: private check-ins, cards, friends and PDFs, each person's own. They're sealed (vault.blood) in the
-/// Scala app's `help` tables, with its key, and only its server sends the daily notification. Nothing here is logged or
-/// kept on a device but how something failed. Check-ins, cards, friends and PDFs can be removed, as in the Scala app: a PDF goes
-/// with its sealed file and its cards, all in the one transaction that makes the new revision. Not here yet: turning a phone's
-/// notification on, and what agents can ask.
+/// Scala app's `help` tables, with its key. Nothing here is logged or kept on a device but how something failed. Check-ins,
+/// cards, friends and PDFs can be removed, as in the Scala app: a PDF goes with its sealed file and its cards, all in the one
+/// transaction that makes the new revision. A device can be notified of the daily check-in (help_reminders.blood sends it).
+/// Not here yet: what agents can ask.
 namespace billding
 
 const HELP_ALL: u32 = 900
@@ -11,6 +11,7 @@ const HELP_PART: u32 = 902
 const HELP_ADD: u32 = 903
 const HELP_PDF: u32 = 904
 const HELP_EXCERPTS: u32 = 905
+const HELP_KEY: u32 = 906
 
 pub fn help_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/help", HELP_ALL)?
@@ -20,6 +21,8 @@ pub fn help_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Post, "/api/help-files/{id}/{upload}", HELP_ADD)?
     work(mut b, .Get, "/api/help-files/{id}", HELP_PDF)?
     work(mut b, .Get, "/api/help-files/{id}/excerpts", HELP_EXCERPTS)?
+    // The Scala app's GET /api/key: what a browser subscribes with.
+    work(mut b, .Get, "/api/help-key", HELP_KEY)?
 }
 
 /// What a page says about the PDF it sent.
@@ -36,11 +39,15 @@ pub fn answer_help(config: Config, req: http.Request, route: u32, me: str) -> ht
     let first = req.param(0) ?? ""
     let upload = "$me/${req.param(1) ?? ""}"
     let answer = if route == HELP_ALL { http.Response.json(200, own_help(vault, me)?) }
+    else if route == HELP_KEY {
+        let .Some(key) = help_push_key(config, vault)? else { fail Refusal { status: 503, why: "Notifications aren't set up for Help here." } }
+        http.Response.json(200, key.public)
+    }
     else if route == HELP_CHANGE {
         let c = sent<help.Change>(req)?
         http.Response.json(200, all_or_nothing("help-change", || {
             let s = help_to_change(vault, me, first)?
-            make_change(mut s, c, me)?
+            make_change(config, vault, mut s, c, me)?
             save_help(vault, me, mut s)?
             s
         })?)
@@ -62,7 +69,9 @@ pub fn answer_help(config: Config, req: http.Request, route: u32, me: str) -> ht
 
 priv fn asked_of(why: Option<str>) fails { Refusal } { if why is .Some(w) { fail asks(w) } }
 
-priv fn make_change(mut s: help.State, c: help.Change, me: str) needs { Db, std.sys.Fs, std.sys.Clock } fails { DbFailed, Refusal } {
+priv fn make_change(config: Config, vault: Vault, mut s: help.State, c: help.Change, me: str)
+    needs { Db, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+{
     match c {
         .Edit { library } => {
             asked_of(library.problem(s.documents))?
@@ -84,9 +93,14 @@ priv fn make_change(mut s: help.State, c: help.Change, me: str) needs { Db, std.
         .Daily { schedule } => {
             if schedule is .Some(d) {
                 let next = next_time(d.time, d.zone, seconds_now())?
-                // A phone that's notified stays so: its address is the Scala app's to give and take.
-                let _ = kept_help("daily", "UPDATE help.people SET next_prompt = to_timestamp($$2::text::float8) WHERE owner = $$1", [t(me), t("$next")])?
-                s.reminder = .Some(help.Reminder { time: d.time.clone(), zone: d.zone.clone(), push: if s.reminder is .Some(had) { had.push } else { false } })
+                // As the Scala app keeps it: the device to notify, sealed, or none, which is only while Help is open.
+                let endpoint = if d.endpoint is .Some(url) {
+                    if push_origin(url, is_local(config.base_domain)) is .None { fail asks("This notification provider isn't supported.") }
+                    sealed_param(vault.seal("push:$me", std.bytes.of_str(url))?)
+                } else { pg.Param.null() }
+                let sql = "UPDATE help.people SET next_prompt = to_timestamp($$2::text::float8), endpoint = $$3 WHERE owner = $$1"
+                let _ = kept_help("daily", sql, [t(me), t("$next"), endpoint])?
+                s.reminder = .Some(help.Reminder { time: d.time.clone(), zone: d.zone.clone(), push: d.endpoint.is_some() })
             } else {
                 let _ = kept_help("daily-off", "UPDATE help.people SET next_prompt = NULL, endpoint = NULL WHERE owner = $$1", [t(me)])?
                 s.reminder = .None
@@ -98,20 +112,35 @@ priv fn make_change(mut s: help.State, c: help.Change, me: str) needs { Db, std.
 /// When it's next `time` in `zone` after `now`, in seconds.
 fn next_time(time_of_day: str, zone: str, now: i64) -> i64 needs { std.sys.Fs } fails { Refusal } {
     let .Some(minutes) = help.minutes_of(time_of_day) else { fail asks("Choose a time.") }
-    if !time.is_valid_zone_name(zone) { fail asks("Check your time zone.") }
-    let there = time.load_system(zone) catch { _ => fail asks("Check your time zone.") }
+    let .Some(there) = zone_named(zone) else { fail asks("Check your time zone.") }
+    next_in(minutes, there, now)
+}
+
+/// A time zone by its name, such as "America/Denver", from the system's.
+fn zone_named(zone: str) -> Option<time.TimeZone> needs { std.sys.Fs } {
+    if !time.is_valid_zone_name(zone) { return .None }
+    (try time.load_system(zone)).ok()
+}
+
+/// When it's next `minutes` past midnight in `there` after `now`, as Java's `LocalDate.atTime(..).atZone(..)` has it: a time
+/// the clocks skip is that much later, and one they go through twice is the first.
+fn next_in(minutes: u64, there: time.TimeZone, now: i64) -> i64 {
     let local = now + there.offset_at(now).offset_secs.to_i64()
     let start = local - std.i64.rem_floor(local, 86_400) + minutes.to_i64() * 60
     for days in 0..3i64 {
-        let on = start + days * 86_400
-        let at = on - (match there.resolve_local(on) {
-            .Unique(z) => z.offset_secs.to_i64(),
-            .Ambiguous { earlier, .. } => earlier.offset_secs.to_i64(),
-            .Gap { before, .. } => before.offset_secs.to_i64(),
-        })
+        let at = instant_of(there, start + days * 86_400)
         if at > now { return at }
     }
     now + 86_400
+}
+
+/// The moment the clocks in `there` say `local` (in seconds as if it were UTC).
+fn instant_of(there: time.TimeZone, local: i64) -> i64 {
+    local - (match there.resolve_local(local) {
+        .Unique(z) => z.offset_secs.to_i64(),
+        .Ambiguous { earlier, .. } => earlier.offset_secs.to_i64(),
+        .Gap { before, .. } => before.offset_secs.to_i64(),
+    })
 }
 
 priv fn kept_help(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult needs { Db } fails { DbFailed } { Db.query("help-$stage", sql, params)? }

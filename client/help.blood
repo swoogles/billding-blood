@@ -52,7 +52,16 @@ pub struct Help {
     pub way: Option<help.Way> = .None,
     /// Whether check-ins are heard.
     pub sound: bool = true,
+    /// Help's push key, which this browser subscribes with, or why the server didn't give it; and the reminder time waiting
+    /// for that subscription.
+    pub push_key: str = "",
+    pub no_push_key: str = "",
+    pub subscribing: str = "",
 }
+
+/// What the page asks the browser for: to be notified, with Help's own key.
+@derive(std.Json)
+priv struct Subscribe { key: str }
 
 @derive(std.Json)
 priv struct HelpPlace { lab: str = "" }
@@ -63,6 +72,8 @@ priv const CALL: str = "Call a friend"
 priv const CARD: str = "Write a card"
 priv const PDF: str = "Upload a PDF"
 priv const NO_FRIENDS: str = "Add someone you trust first."
+priv const ON_DEVICE: str = "Notify this device"
+priv const WHILE_OPEN: str = "Only while Help is open"
 /// Whether check-ins are heard, kept on the device: it's how this phone or computer is, not something private.
 priv const SOUND: str = "sound"
 
@@ -90,6 +101,10 @@ pub fn help_heard(mut m: Model, e: kit.Event) -> bool {
                 }
             }
             else if a.key == "passages" { m.took_passages(a) }
+            else if a.key == "help-key" {
+                if a.is_good() && (try std.json.decode<str>(a.body)).ok() is .Some(k) { m.help.push_key = k } else { m.help.no_push_key = a.body.clone() }
+            }
+            else if a.key == "subscribed" { m.took_subscription(a) }
             else { m.help_changed(a) }
             if m.page.is_due() { m.page.look_again("/api/help") }
         },
@@ -314,7 +329,22 @@ priv fn Model.help_filled(mut m: Model, f: kit.Filled) {
         m.page.look_away()
         m.page.send_file("pdf", "/api/help-files/${m.help.state.revision}", first, help.MAX_PDF)
     }
-    else if f.id == "reminder" { m.change_help("reminder", .Daily { schedule: .Some(help.Schedule { time: first.clone(), zone: m.page.zone.clone() }) }, "Saved") }
+    else if f.id == "reminder" {
+        if second != ON_DEVICE { m.change_help("reminder", .Daily { schedule: .Some(help.Schedule { time: first.clone(), zone: m.page.zone.clone() }) }, "Saved"); return }
+        if m.help.push_key.is_empty() || m.help.busy { m.page.trouble = if m.help.no_push_key.is_empty() || m.help.busy { "Try again in a moment." } else { m.help.no_push_key.clone() }; return }
+        // Straight from the tap: a browser only asks then.
+        m.help.busy = true
+        m.help.subscribing = first.clone()
+        m.page.ask(kit.Request { op: "subscribe", body: std.json.encode(Subscribe { key: m.help.push_key.clone() }) })
+    }
+}
+
+/// The browser's answer to being asked to notify: its push address, which goes with the time, or why not.
+priv fn Model.took_subscription(mut m: Model, a: kit.Answer) {
+    m.help.busy = false
+    if !a.is_good() || a.body.is_empty() { m.page.trouble = if a.body.is_empty() { "Notifications aren't available here." } else { a.body.clone() }; return }
+    let schedule = help.Schedule { time: m.help.subscribing.clone(), zone: m.page.zone.clone(), endpoint: .Some(a.body.clone()) }
+    m.change_help("reminder", .Daily { schedule: .Some(schedule) }, "Saved. This device will be notified")
 }
 
 /// Takes away what was confirmed. The id says what, as it was when asked, so that a copy that has changed since takes nothing else.
@@ -402,7 +432,12 @@ pub fn update_help(mut m: Model, msg: HelpMsg) {
         .Words(i) => { if i < l.branches.len() { m.help.about = .Some(i); m.show_words_form(l.branches[i].label, l.branches[i].words, "") } },
         .Reminder => {
             let time = if m.help.state.reminder is .Some(r) { r.time.clone() } else { "12:00" }
-            m.page.show_form(kit.a_form("reminder", "Daily check-in", m.page.zone.replace("_", " "), "Save", [kit.Field { label: "Once a day, at", kind: "time", value: time }]))
+            let pushed = if m.help.state.reminder is .Some(r) { r.push } else { false }
+            if m.help.push_key.is_empty() { m.page.get("help-key", "/api/help-key") }
+            m.page.show_form(kit.a_form("reminder", "Daily check-in", "${m.page.zone.replace("_", " ")}. A notification only says “Have a moment?”", "Save", [
+                kit.Field { label: "Once a day, at", kind: "time", value: time },
+                kit.Field { label: "How", kind: "choice", value: if pushed { ON_DEVICE } else { WHILE_OPEN }, choices: [ON_DEVICE, WHILE_OPEN] },
+            ]))
         },
         .ForgetMoment(i) => { if i < m.help.state.moments.len() { m.page.confirm("remove moment ${m.help.state.moments[i].at}", "Remove this check-in?", "It will be gone from your history.", "Remove") } },
         .RemoveCard(i) => { if i < l.cards.len() { m.page.confirm("remove card $i ${l.cards[i].text}", "Remove this card?", "It will not come up again.", "Remove") } },

@@ -1,0 +1,284 @@
+namespace billding
+
+/// For tests alone: the bytes 0 to 31, as HELP_DATA_KEY.
+priv const REMIND_KEY: str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+
+/// What the Scala app's own code made and sealed under REMIND_KEY (help/fixtures/scala_push_fixtures.sc): Help's push key as
+/// WebPush.load keeps it, and ana@example.com's record (12:00 UTC, a device notified) and device as Store seals them.
+priv const SCALA_PUBLIC: str = "04587faa6141679f1b4a0ad54ca79fb4664a37ded4389ba31cc86c762262eeecb9a59d3719e170f0edead2cb79d46dd4cf9445b9fdf97312a9e50ecb09c1ab558c"
+priv const SCALA_SEALED: str = "3437bf254379deac2b5d5630d2f525ba2f9eb9dca8afd3e244ac81d365cffc1d50cf8a180887184dfc4ff3bf0185987e593fa4a8dfdc70e1487df103b53698debcbf6a29783e3dbad0f1e4794ba94b7d2344672c0e94d1816d520cc144b60c"
+priv const SCALA_RECORD: str = "2ece5ca9d34417eb6597b50f648aabb84302d6b8dbf99ae4a16694547c05c4f05dbd59f51eeaed65aae9650909564d1f9b07b15436b8d5f044d39842fd211728360fa68b2b2ca564c93c4ed0efc58acb4a124eaee61f61fb1853a257bd3170fb250f3ededcce4098fccc843f0d3b90339812a19816f23c41fa65b72962b6ef9583e3e6aaea5aa5b2c891070a6b0bf6b39ef907a3343a776137e548132f8467f267842a2650a5af5d72aca6439eda33b612304a4fc4141a4ee2e02ad63749e364a0dc4f760b945ac1a73ea3ce8c8d693014261bcc7cd7b37792df615e2615a3458501c4c1c730c7b3a6edf1623e65a92a97a8190eb5b63178bf5b6167acf1bc3fc465815ac6ce63d4a65b211b0ea3c4ad3f560d147ac31ab22afeb9517b90bdc3b5e78374460d657a387f3363a2eb877fb2031502f58b805d3186e6b2138e95334238729eb262731f8ed8ad2747bfcefc8c281937c21ade4b623ed3054274f1c1fdd1367abc390ad0d2e482e333628c9723c5958c8e1ce21c4663240d3656b11edc628dc86c4251035f2f2cb59b484d68bb02cd7878e589223c022c76be1cfb7c7473c8150868caa0d26e1929563d719dd7bc05fcd2c0b6101c9ce9f41b747db25345ed24d1e341f3016c45069da45435ce8309c08b97025c77db5fb6e1e8cfd506"
+priv const SCALA_DEVICE: str = "1ed58bb6598df0143ccf41f907c9be6c267a36376914a2db500ae5a4efd43dc9712d32726a89126fc17512ce19a8bbf715d4278be5e2db5d6dd6f1bc804eb3ac0d09d2"
+
+/// Both are well formed, so neither is ever the bytes of 7 behind it.
+priv fn remind_vault() -> Vault { parse_vault(REMIND_KEY) ?? derived_vault([7], "none") }
+
+priv fn place(subject: str) -> KeyPlace { KeyPlace { schema: "help", subject: subject.clone(), locked: "locked" } }
+
+priv fn other_vault() -> Vault { parse_vault("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=") ?? derived_vault([7], "none") }
+
+test "signs with Help's push key as the Scala app made it, and not with one this key can't open" {
+    provide { std.sys.Host } {
+        let key = push_key_of(remind_vault(), SCALA_PUBLIC, SCALA_SEALED, place("https://help.example.com")) ?? { assert false; return }
+        assert key.public == std.enc.base64_str(std.enc.hex_decode_vec(SCALA_PUBLIC)?, .UrlNoPad) && key.subject == "https://help.example.com"
+        // Another HELP_DATA_KEY, or another key's public half: nothing is signed.
+        assert push_key_of(other_vault(), SCALA_PUBLIC, SCALA_SEALED, place("")) is .None
+        assert push_key_of(remind_vault(), "04${SCALA_PUBLIC[4..SCALA_PUBLIC.len()]}00", SCALA_SEALED, place("")) is .None
+    }
+}
+
+/// `help.push_key` in a test's database: its one row, if any, and every statement asked of it.
+priv layer Db.KeyTest(row: Shared<Mutex<Vec<str>>>, asked: Shared<Mutex<Vec<str>>>): Db {
+    fn begin(stage: str) fails { DbFailed } {}
+    fn end(stage: str, keep: bool) fails { DbFailed } {}
+    fn query(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult fails { DbFailed } {
+        Shared.with_mutex(asked) { mut a => a.push(sql.clone()) }
+        let out: Vec<Vec<Option<Vec<u8>>>> = []
+        if sql.starts_with("SELECT") {
+            Shared.with_mutex(row) { mut r => if r.len() == 2 { out.push([.Some(std.bytes.of_str(r[0])), .Some(std.bytes.of_str(r[1]))]) } }
+        } else if sql.starts_with("INSERT") {
+            let (public, sealed) = (std.text.to_hex(params[0].bytes ?? []), std.text.to_hex(params[1].bytes ?? []))
+            Shared.with_mutex(row) { mut r => if r.is_empty() { r.push(public); r.push(sealed) } }
+        }
+        pg.QueryResult { fields: [], rows: out, rows_affected: 1, command_tag: "" }
+    }
+}
+
+test "a push key that doesn't open is left as it is, and one is made only where there's none" {
+    provide { std.sys.Host } {
+        let row = Shared.new_mutex<Vec<str>>([SCALA_PUBLIC, SCALA_SEALED])
+        let asked = Shared.new_mutex<Vec<str>>([])
+        defer Shared.release_mutex_with<Vec<str>>(move row) { move all => let _ = move all }
+        defer Shared.release_mutex_with<Vec<str>>(move asked) { move all => let _ = move all }
+        provide { Db.KeyTest(row, asked) } {
+            assert help_push_key(config_reminding(true, other_vault()), other_vault())? is .None
+            // Only read: never deleted, replaced or written over.
+            assert Shared.with_mutex(asked) { mut a => a.len() == 1 && a[0].starts_with("SELECT") }
+            assert Shared.with_mutex(row) { mut r => r.clone() } == [SCALA_PUBLIC, SCALA_SEALED]
+            assert help_push_key(config_reminding(true, remind_vault()), remind_vault())? is .Some(_)
+            // None yet: one is made in the Scala app's form, and is the one used.
+            Shared.with_mutex(row) { mut r => r.clear() }
+            let made = help_push_key(config_reminding(true, remind_vault()), remind_vault())? ?? { assert false; return }
+            let kept = Shared.with_mutex(row) { mut r => r.clone() }
+            assert kept.len() == 2 && made.public == std.enc.base64_str(std.enc.hex_decode_vec(kept[0])?, .UrlNoPad)
+            assert Shared.with_mutex(asked) { mut a => a.filter { s => s.starts_with("INSERT INTO help.push_key") && s.contains("ON CONFLICT DO NOTHING") }.len() } == 1
+            let plain = remind_vault().open("vapid", std.enc.hex_decode_vec(kept[1])?) ?? []
+            assert plain.len() == 67 && scalar_of_pkcs8(plain) is .Some(_)
+        }
+    }
+}
+
+/// When it's next due, as Store.next has it.
+priv fn next_at(time_of_day: str, zone: str, now: i64) -> i64 needs { std.sys.Fs } { next_time(time_of_day, zone, now) ?? 0 }
+
+/// When Store.due puts one claimed at `now` next.
+priv fn claimed_at(time_of_day: str, zone: str, due: i64, now: i64) -> i64 needs { std.sys.Fs } {
+    let .Some(there) = zone_named(zone) else { return 0 }
+    claimed_until(help.minutes_of(time_of_day) ?? 0, there, due, now)
+}
+
+// Each number is what Java's java.time gave for the Scala app's own code (help/fixtures/scala_push_fixtures.sc).
+test "the next reminder is when the Scala app would send it, across time zones and clock changes" { provide { std.sys.SystemFs } {
+    // 2026-12-01T11:59:59Z, for 12:00 UTC: the next second.
+    assert next_at("12:00", "UTC", 1_796_126_399) == 1_796_126_400
+    // East of UTC, on the next day there, and half an hour off.
+    assert next_at("08:00", "Pacific/Auckland", 1_796_155_200) == 1_796_238_000
+    assert next_at("00:00", "Asia/Kolkata", 1_796_148_000) == 1_796_149_800
+    // Denver's clocks skip 02:30 on 2026-03-08: it's 03:30 that day. They go through 01:30 twice on 2026-11-01: the first.
+    assert next_at("02:30", "America/Denver", 1_772_956_800) == 1_772_962_200
+    assert next_at("01:30", "America/Denver", 1_793_512_800) == 1_793_518_200
+    // Santiago skips its midnight on 2026-09-06: 00:30 is 01:30.
+    assert next_at("00:30", "America/Santiago", 1_788_660_000) == 1_788_669_000
+} }
+
+test "a claimed reminder moves on to the next day, the same time on the clock, even over a clock change" { provide { std.sys.SystemFs } {
+    assert claimed_at("12:00", "UTC", 1_796_126_400, 1_796_126_401) == 1_796_212_800
+    // 09:00 in Denver, the day before the clocks go forward, then back: 23 and 25 hours later.
+    assert claimed_at("09:00", "America/Denver", 1_772_899_200, 1_772_899_205) == 1_772_982_000
+    assert claimed_at("09:00", "America/Denver", 1_793_458_800, 1_793_458_805) == 1_793_548_800
+    // At midnight in Santiago the day before its midnight is skipped: the next is at 01:00, the start of that day.
+    assert claimed_at("00:00", "America/Santiago", 1_788_580_800, 1_788_580_801) == 1_788_667_200
+    // Down for three days: the next one after now, with no backlog.
+    assert claimed_at("12:00", "UTC", 1_795_867_200, 1_796_130_000) == 1_796_212_800
+    assert claimed_at("00:00", "America/Santiago", 1_795_849_200, 1_796_130_000) == 1_796_180_400
+    // One a minute before midnight, claimed after it, is still the next day's, not today's.
+    assert claimed_at("23:59", "Pacific/Kiritimati", 1_796_119_140, 1_796_119_200) == 1_796_205_540
+    assert claimed_at("00:00", "UTC", 1_796_083_200, 1_796_083_799) == 1_796_169_600
+} }
+
+/// A row of `help.people` in a test's database: its record and device sealed as hex, when it's next due, and whether a
+/// transaction holds it.
+priv struct DueRow {
+    owner: str,
+    content: str,
+    endpoint: str,
+    next: i64,
+    held: bool,
+}
+
+/// `help.people` as Postgres treats a claim: a row a transaction has selected FOR UPDATE is skipped by the others
+/// (SKIP LOCKED) until that one ends. Each server, or task, has its own `asked` and `mine`, the rows its transaction holds.
+priv layer Db.DueTest(rows: Shared<Mutex<Vec<DueRow>>>, asked: Shared<Mutex<Vec<str>>>, mine: Shared<Mutex<Vec<str>>>): Db {
+
+    fn begin(stage: str) fails { DbFailed } { Shared.with_mutex(asked) { mut a => a.push("begin $stage") } }
+
+    fn query(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult fails { DbFailed } {
+        Shared.with_mutex(asked) { mut a => a.push(stage.clone()) }
+        let out: Vec<Vec<Option<Vec<u8>>>> = []
+        if stage == "help-due" {
+            if !sql.contains("FOR UPDATE SKIP LOCKED") { fail DbFailed {} }
+            let now = std.num.parse_i64(param_text(params, 0)) ?? 0
+            let taken: Vec<str> = []
+            Shared.with_mutex(rows) { mut all => for r in mut all {
+                if r.held || r.next > now { continue }
+                r.held = true
+                taken.push(r.owner.clone())
+                out.push([.Some(std.bytes.of_str(r.owner)), .Some(std.bytes.of_str(r.content)), if r.endpoint.is_empty() { .None } else { .Some(std.bytes.of_str(r.endpoint)) }, .Some(std.bytes.of_str("${r.next}"))])
+            } }
+            Shared.with_mutex(mine) { mut m => for o in taken { m.push(o.clone()) } }
+        } else if stage == "help-due-next" {
+            let (owner, next) = (param_text(params, 0), std.num.parse_i64(param_text(params, 1)) ?? 0)
+            Shared.with_mutex(rows) { mut all => for r in mut all { if r.owner == owner { r.next = next } } }
+        }
+        pg.QueryResult { fields: [], rows: out, rows_affected: 1, command_tag: "" }
+    }
+
+    fn end(stage: str, keep: bool) fails { DbFailed } {
+        Shared.with_mutex(asked) { mut a => a.push(if keep { "commit $stage" } else { "rollback $stage" }) }
+        let held: Vec<str> = Shared.with_mutex(mine) { mut m => std.mem.take(mut m) }
+        Shared.with_mutex(rows) { mut all => for r in mut all { if held.contains(r.owner) { r.held = false } } }
+    }
+}
+
+priv fn param_text(params: Vec<pg.Param>, i: u64) -> str { if params[i].bytes is .Some(b) { std.text.from_utf8_lossy(b) } else { "" } }
+
+/// Someone due at `due` for 12:00 UTC, with a phone notified, sealed here.
+priv fn row_for(v: Vault, owner: str, due: i64) -> DueRow needs { std.sys.Random, std.sys.Stdio } {
+    let state = help.State { revision: "r", reminder: .Some(help.Reminder { time: "12:00", zone: "UTC", push: true }) }
+    DueRow {
+        owner: owner.clone(),
+        content: std.text.to_hex(v.seal("profile:$owner", std.bytes.of_str(std.json.encode(state))) ?? []),
+        endpoint: std.text.to_hex(v.seal("push:$owner", std.bytes.of_str("https://fcm.googleapis.com/fcm/send/$owner")) ?? []),
+        next: due, held: false,
+    }
+}
+
+/// 2026-12-01T12:00:00Z
+priv const NOON: i64 = 1_796_126_400
+
+test "a reminder the Scala app set up is claimed once, not again after it's sent, and not when it's very late" {
+    provide { std.sys.Host } {
+        let v = remind_vault()
+        let ana = DueRow { owner: "ana@example.com", content: SCALA_RECORD, endpoint: SCALA_DEVICE, next: NOON, held: false }
+        let rows = Shared.new_mutex<Vec<DueRow>>([ana, row_for(v, "ben@example.com", NOON - 600), row_for(v, "cy@example.com", NOON - 598)])
+        let asked = Shared.new_mutex<Vec<str>>([])
+        let mine = Shared.new_mutex<Vec<str>>([])
+        defer Shared.release_mutex_with<Vec<DueRow>>(move rows) { move all => let _ = move all }
+        defer Shared.release_mutex_with<Vec<str>>(move asked) { move all => let _ = move all }
+        defer Shared.release_mutex_with<Vec<str>>(move mine) { move all => let _ = move all }
+        provide { Db.DueTest(rows, asked, mine) } {
+            let unread: Set<str> = Set.new()
+            let first = claim_reminders(v, NOON + 1, mut unread)?
+            // At NOON + 1, Ben's is ten minutes and a second late: moved on, not sent. Cy's is a second short of ten minutes.
+            assert first.len() == 2 && first[0].owner == "ana@example.com" && first[0].endpoint == .Some("https://fcm.googleapis.com/fcm/send/abc")
+            assert first[1].owner == "cy@example.com"
+            // A restart, or the other server: nothing more until tomorrow.
+            assert claim_reminders(v, NOON + 2, mut unread)?.is_empty()
+            assert unread.len() == 0
+        }
+        let next: Vec<i64> = Shared.with_mutex(rows) { mut all => all.map { r => r.next } }
+        assert next == [NOON + 86_400, NOON + 86_400, NOON + 86_400]
+        assert Shared.with_mutex(asked) { mut a => a.clone() } == ["begin help-due", "help-due", "help-due-next", "help-due-next", "help-due-next", "commit help-due", "begin help-due", "help-due", "commit help-due"]
+    }
+}
+
+test "a record or device that doesn't open is left as it is, said once, and holds up nobody else" {
+    provide { std.sys.Host } {
+        let v = remind_vault()
+        let stranger = DueRow { owner: "ana@example.com", content: SCALA_RECORD, endpoint: "", next: NOON, held: false }
+        let lost = row_for(v, "ben@example.com", NOON)
+        lost.endpoint = SCALA_DEVICE
+        let rows = Shared.new_mutex<Vec<DueRow>>([stranger, lost])
+        let asked = Shared.new_mutex<Vec<str>>([])
+        let mine = Shared.new_mutex<Vec<str>>([])
+        defer Shared.release_mutex_with<Vec<DueRow>>(move rows) { move all => let _ = move all }
+        defer Shared.release_mutex_with<Vec<str>>(move asked) { move all => let _ = move all }
+        defer Shared.release_mutex_with<Vec<str>>(move mine) { move all => let _ = move all }
+        provide { Db.DueTest(rows, asked, mine) } {
+            let unread: Set<str> = Set.new()
+            // Ana's record is sealed under her name; under Ben's, his device's address is Ana's, so it doesn't open.
+            Shared.with_mutex(rows) { mut all => all[0].owner = "dee@example.com" }
+            let got = claim_reminders(v, NOON + 1, mut unread)?
+            assert got.len() == 1 && got[0].owner == "ben@example.com" && got[0].endpoint is .None
+            assert unread.len() == 2
+            let _ = claim_reminders(v, NOON + 2, mut unread)?
+            assert unread.len() == 2
+        }
+        assert Shared.with_mutex(rows) { mut all => all.map { r => r.next } } == [NOON, NOON + 86_400]
+    }
+}
+
+test "two servers claiming at once send a reminder once" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let v = remind_vault()
+        for round in 0..20i64 {
+            let rows = Shared.new_mutex<Vec<DueRow>>([row_for(v, "ana@example.com", NOON + round)])
+            let claimed = Shared.new_atomic<u64>(0)
+            scope {
+                let tasks: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+                for _ in 0..4 {
+                    tasks.push_linear(fork {
+                        let asked = Shared.new_mutex<Vec<str>>([])
+                        let mine = Shared.new_mutex<Vec<str>>([])
+                        let these = rows.share()
+                        provide { Db.DueTest(these, asked, mine) } {
+                            let unread: Set<str> = Set.new()
+                            let got = (try claim_reminders(v, NOON + round + 1, mut unread)).ok() ?? []
+                            Shared.with(claimed) { a => a.fetch_add(got.len(), .AcqRel) }
+                        }
+                        Shared.release_mutex_with<Vec<str>>(move asked) { move all => let _ = move all }
+                        Shared.release_mutex_with<Vec<str>>(move mine) { move all => let _ = move all }
+                        Shared.release_mutex_with<Vec<DueRow>>(move these) { move all => let _ = move all }
+                    })
+                }
+                for t in move tasks { std.tasks.Task.join_ok(move t) }
+            }
+            assert Shared.with(claimed) { a => a.load(.Acquire) } == 1
+            Shared.release_atomic(move claimed)
+            Shared.release_mutex_with<Vec<DueRow>>(move rows) { move all => let _ = move all }
+        }
+    }
+}
+
+priv fn config_reminding(on: bool, vault: Vault) -> Config {
+    Config {
+        port: 8090, base_domain: "localhost", web_dir: "", database_url: "", signing_key: std.bytes.of_str("a key for tests, 32 bytes or more"),
+        google: .None, github: .None, dev_login: true, admins: ["ana@example.com"], vault: .Some(vault.clone()), help_reminders: on,
+    }
+}
+
+test "with HELP_REMINDERS off, or Help's push key not opening, nothing is claimed or sent" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Shelf.Kept, http.Client.Stub(http.ClientStubConfig { routes: [] }) } {
+        let v = remind_vault()
+        let rows = Shared.new_mutex<Vec<DueRow>>([row_for(v, "ana@example.com", NOON)])
+        let asked = Shared.new_mutex<Vec<str>>([])
+        let mine = Shared.new_mutex<Vec<str>>([])
+        let key_row = Shared.new_mutex<Vec<str>>([SCALA_PUBLIC, SCALA_SEALED])
+        let key_asked = Shared.new_mutex<Vec<str>>([])
+        defer Shared.release_mutex_with<Vec<DueRow>>(move rows) { move all => let _ = move all }
+        defer Shared.release_mutex_with<Vec<str>>(move asked) { move all => let _ = move all }
+        defer Shared.release_mutex_with<Vec<str>>(move mine) { move all => let _ = move all }
+        defer Shared.release_mutex_with<Vec<str>>(move key_row) { move all => let _ = move all }
+        defer Shared.release_mutex_with<Vec<str>>(move key_asked) { move all => let _ = move all }
+        provide { Db.DueTest(rows, asked, mine) } {
+            keep_reminding(config_reminding(false, v), Shared.new_atomic(false))
+        }
+        assert Shared.with_mutex(asked) { mut a => a.is_empty() }
+        // On, but under another HELP_DATA_KEY: the key is only read, and it stops there.
+        provide { Db.KeyTest(key_row, key_asked) } {
+            keep_reminding(config_reminding(true, other_vault()), Shared.new_atomic(false))
+        }
+        assert Shared.with_mutex(key_asked) { mut a => a.len() == 1 && a[0].starts_with("SELECT") }
+        assert Shared.with_mutex(rows) { mut all => all[0].next } == NOON
+    }
+}
