@@ -1,7 +1,8 @@
 # Sharing code across the Blood apps
 
-**Next: R6 — update the operating instructions.** Reconcile the README with
-[the completed cutover](leaving_Scala.md#m7-production-cutover) and [DEPLOY.md](DEPLOY.md).
+**Next: refresh the inventory at the next app or toolchain change.** R1–R8 are complete.
+Start with `git diff --stat b633899..HEAD` and the verification commands below. Add the next
+specific duplication or package trial as R9 with its callers, acceptance tests and decision.
 
 ## Resume here
 
@@ -86,10 +87,9 @@ custom renderer, persistence policy or permission boundary. Check for an existin
   Home and Physics have custom pages. Traffic also needs `highway`. The suite aliases are
   `list → lists` and `distributeddiscussion → discuss`. MCP exposure stays separately allowlisted
   in `server/mcp_tests.blood`.
-- [ ] **R6 · Retire old instructions.** Reconcile README database, jobs, sign-in, live updates and
-  “Not done” sections against [M7](leaving_Scala.md#m7-production-cutover), [DEPLOY.md](DEPLOY.md)
-  and current tests. Remove requirements to update or run Scala. Preserve recovery instructions,
-  compatibility fixtures and historical key names. Verify each documented command exists.
+- [x] **R6 · Retire old instructions.** README now reflects Blood's ownership of migrations,
+  jobs, sign-in, live updates and app data after [M7](leaving_Scala.md#m7-production-cutover).
+  Keep [DEPLOY.md](DEPLOY.md) and [JOBS.md](JOBS.md) as the operational references.
 - [x] **R7 · HTML comparison.** Keep `txt/html.blood`. [Revision f4854fd](https://github.com/jamesward/blood-html/blob/f4854fdc2ccea465f59b192da355bd1fca52f0cf/package.blood)
   (2026-12-25, MIT, no declared dependencies) pins 0.0.23 but compiled as a dependency on 0.0.19.
   JSON-LD extraction worked. Paragraph breaks, spaces, table separators and semicolon-free `&amp`
@@ -155,3 +155,4 @@ Record failures and skipped checks explicitly. Deployment is separate.
 | 2026-12-26 · R5 | `7c77eea`: 644 Blood tests, 9 Node tests, `blood check`, `./build.sh` and all 47 browser suites on isolated PostgreSQL passed. Same lint diagnostics as `f98cf74`. | R6: remove obsolete operating instructions. |
 | 2026-12-26 · R8 | Isolated Blood 0.0.19 trial: 646 tests passed including Lists fixtures and two temporary tests for composed/decomposed café in recipe and topic search and the kana difference. Client grew from 4,283,050 to 4,330,860 bytes; gzip from 1,633,953 to 1,661,436 (+27,483). | Discarded the trial. No dependency or data change. |
 | 2026-12-26 · R7 | 26/28 tests passed with `whatwg`, 28/28 locally. One macOS release-build sample on 10,000 repeated recipe paragraphs (770 KB) peaked at 14.0 MB RSS for `whatwg.text` vs 8.0 MB for `txt.html_text`. Upstream materialized 609,998 bytes before truncation; local output was capped at 60,000. | Keep local. This sample compares extraction only, not end-to-end import. |
+| 2026-12-26 · R6 | Reviewed README against migration history, Fly instructions, job controls and current app code. Retained historical keys, fixtures and rollback notes. | Refresh on the next app or toolchain change. |

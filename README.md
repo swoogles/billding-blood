@@ -1,15 +1,13 @@
 # billding-blood
 
 Billding Software's 16 apps run on Fly as `billding-blood`, with [Blood](https://github.com/anomalyco/blood) on the server and in the browser.
-Scala was [retired on 2026-12-26](leaving_Scala.md). References below to running both servers describe the migration period.
+Scala was [retired on 2026-12-26](leaving_Scala.md). References below to the Scala app describe compatibility with the data, keys and fixtures it left behind, or the migration period.
 
 **[Shared components and reuse plan](FOUNDATION.md)** — the app inventory, community package survey and next task. Check it before adding a component or starting an app.
 
-App links:
-https://physics.blood.billdingsoftware.com,
-https://lines.blood.billdingsoftware.com, https://list.family.blood.billdingsoftware.com, https://sayings.blood.billdingsoftware.com,
-https://feasts.family.blood.billdingsoftware.com, https://school.family.blood.billdingsoftware.com,
-https://bus.blood.billdingsoftware.com, https://traffic.blood.billdingsoftware.com, https://highlights.blood.billdingsoftware.com, https://santa.blood.billdingsoftware.com, https://dance.blood.billdingsoftware.com, https://discuss.blood.billdingsoftware.com, https://openspaces.blood.billdingsoftware.com, https://trmnl.blood.billdingsoftware.com, https://help.blood.billdingsoftware.com and https://hali.blood.billdingsoftware.com.
+[All apps](https://billdingsoftware.com) · [Sign in](https://auth.billdingsoftware.com)
+
+The `blood.billdingsoftware.com` aliases still work. Both domains use the canonical sign-in host.
 
 Shared by every app:
 
@@ -35,6 +33,7 @@ One app's own:
 - `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa*.blood`, `server/dance.blood`, `server/discuss.blood`, `server/openspaces.blood`, `server/trmnl*.blood`, `server/help.blood`, `server/hali.blood`: its routes and tables (Hali has none: its photos and their album are in the bucket)
 - `web/apps/<app>/`: its name, icons, and anything only its page does
 - `panel/`: what TRMNL's display shows, drawn with `ink` from what the other apps have. `blood test panel` leaves every screen in `out/panel` to look at.
+- `physics/`, `highway/` and `reel/`: specialized WebAssembly modules for Physics, Traffic and Hali.
 
 ## Shared first
 
@@ -71,15 +70,19 @@ layer remembers is behind a `Mutex`. `e2e/at_once.cjs` holds up some requests an
 
 `Mail.send` waits for the mail server, for when the answer depends on it, such as a sign-in link. Anything else goes through
 `Post.leave` (`server/mail.blood`): it's sent in the background, and what's left still goes when the server is told to stop. One that
-fails is logged and not tried again. Where both versions could send the same email, a column in the shared database says it's been
-sent, set in the transaction that decides to: `wishes_told_at` for a Santa whose person changed their wish list, and `nudges` for reminders.
+fails is logged and not tried again. A column in the shared database says when an email both versions could send during migration has
+been sent, set in the transaction that decides to: `wishes_told_at` for a Santa whose person changed their wish list, and `nudges` for reminders. Blood keeps using those columns.
 
 ### Adding an app
 
 1. `web/apps/<app>/`: `app.json`, `app.js`, `icon.svg`, then `node tools/icons.cjs <app>` for the PNGs.
 2. `server/apps.blood`: a line in `apps()`, its hundred route ids, and a case in `answer_app`; its routes in a file of its own.
 3. `client/app.blood`: a case in each `match`; its state and screens in two files of their own.
-4. `e2e/<app>.cjs` and its name in `e2e/all.cjs`. If it needs a schema, see The database below.
+4. `e2e/<app>.cjs` and its name in `e2e/suites.cjs`. If it needs a schema, see The database below.
+5. Add an inventory row to [FOUNDATION.md](FOUNDATION.md). Run `./build.sh`: `tools/apps.mjs` compares
+   `./out/billding apps` with the page folders, client dispatch and browser suites. Keep `app` first in
+   `begin({ app: 'id', … })`. Run `node --test tools/apps.test.mjs` when changing the check.
+   MCP access is a separate decision; `blood test server/mcp_tests.blood` verifies the approved list.
 
 The bar, sign-in, access, offline, installing, screen readers, live updates, forms, notices and new versions come with that.
 
@@ -94,8 +97,8 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
   between apps, such as a recipe's Open Groceries action. In a tab, an app opens where it was left.
 - The bare domain is the page of apps (`web/apps/home`), an app like the others but drawn with HTML (`web/front.html`), not by the Blood module.
   `auth.<domain>` leads there once signed in, and `lists.<domain>` leads to `list.family.<domain>`.
-- `auth.<domain>/admin`, for the emails in `AUTH_ADMIN_EMAILS`, covers both versions, which go by the same `auth` tables
-  (`elsewhere()` in `server/admin.blood` lists the apps only Scala has):
+- `auth.<domain>/admin`, for the emails in `AUTH_ADMIN_EMAILS`, manages who may use each app through the shared `auth` tables
+  (`server/admin.blood` offers every app in `apps()`):
   - Who gets into each app (`policies`): anyone signed in, or only people in some groups and people let in one by one. A new group is made by
     naming it there. Until an admin changes it, an app's own rule holds: its `group` in `apps()`, or anyone when that's "".
   - Inviting people by email before they've come (`invites`). It's the address that's let in, so there's no secret link. They're emailed when mail
@@ -155,9 +158,9 @@ Claude and other MCP clients reach the apps at `<app>.<domain>/mcp` and, with ev
 Then open http://lines.localhost:8090, http://list.family.localhost:8090, http://sayings.localhost:8090,
 http://feasts.family.localhost:8090 or http://school.family.localhost:8090 and sign in as any email. The `family` ones are
 for people with a grant: set `AUTH_ADMIN_EMAILS` to the email you'll type. Signing in happens at auth.localhost:8090,
-for every app, as in the Scala version. `blood test` runs the tests, and `node e2e/all.cjs` tries every app in a browser, several at once, in about half a minute. Each has a copy of the database and a port of its own, named afresh for each run, and `node e2e/all.cjs dance lists` runs just those. A test run by itself, as `node e2e/lists.cjs`, makes its own copy and port too and drops the copy after, so runs by several people or agents at once never meet, and nothing a test writes lands in `billding_blood`. For trying something by hand, `node e2e/copies.cjs make <what>` makes a copy and says its `DATABASE_URL`, `node e2e/copies.cjs port` finds a free port, and `node e2e/copies.cjs drop <name>` drops the copy. Copying waits while anything is connected to `billding_blood`, such as a server running on it. A wait gets 3 seconds (6 where a server or another app has to come round), and one that runs out ends its test and says what was on the page. So does 10 seconds with nothing new, or 40 in all; `SLOW=3` allows three times as long. `e2e/release.cjs` puts out releases under open pages. `e2e/both.cjs` runs the Scala apps beside these on one
-database and checks that both let the same people in. `e2e/both_help.cjs` passes one person's Help back and forth between them. Run
-`blood check` too: `blood test` skips drawing code that no test reaches.
+for every app, as in the Scala version. `blood test` runs the tests, and `node e2e/all.cjs` tries every app in a browser, several at once, in about half a minute. Each has a copy of the database and a port of its own, named afresh for each run, and `node e2e/all.cjs dance lists` runs just those. A test run by itself, as `node e2e/lists.cjs`, makes its own copy and port too and drops the copy after, so runs by several people or agents at once never meet, and nothing a test writes lands in `billding_blood`. For trying something by hand, `node e2e/copies.cjs make <what>` makes a copy and says its `DATABASE_URL`, `node e2e/copies.cjs port` finds a free port, and `node e2e/copies.cjs drop <name>` drops the copy. Copying waits while anything is connected to `billding_blood`, such as a server running on it. A wait gets 3 seconds (6 where a server or another app has to come round), and one that runs out ends its test and says what was on the page. So does 10 seconds with nothing new, or 40 in all; `SLOW=3` allows three times as long. `e2e/release.cjs` puts out releases under open pages. `e2e/both.cjs` and
+`e2e/both_help.cjs` are historical standalone migration and rollback checks against a running Scala host on one database: the first checks that both let the same people in,
+and the second passes one person's Help back and forth between them. They are not part of `node e2e/all.cjs`. Run `blood check` too: `blood test` skips drawing code that no test reaches.
 
 `./linux.sh` builds for Linux x86_64, which Fly runs; `./linux.sh aarch64` for ARM. It needs Rust's
 toolchain, and Docker with an x86_64 image to take the C library from. DEPLOY.md has the steps for Fly.
@@ -186,19 +189,22 @@ transactional PostgreSQL SQL only: no transaction control, `psql` commands or co
 Use `bash tools/test-migrate.sh` for an isolated PostgreSQL test; add `--e2e` after `./build.sh`
 to run all browser tests there too. Set `PG_BIN` to the server's bin directory if needed.
 
-Scala still manages production. Keep the 12 shared schemas in sync until [the handoff](leaving_Scala.md).
-Blood also owns a `jobs` schema for [background workers](JOBS.md); it depends on `secret_santa`.
-The Santa worker starts disabled. `bash tools/test-migrate.sh --jobs` tests it against a local mail sink
+Blood owns production migrations for the 12 shared schemas (`auth`, `dance`, `distributed_discussion`, `feasts`, `help`, `lines`, `list`,
+`openspaces`, `sayings`, `school`, `secret_santa` and `trmnl`) and its own `jobs` and `mcp` schemas. Keep one migration owner during any emergency
+rollback; [DEPLOY.md](DEPLOY.md) and [leaving_Scala.md](leaving_Scala.md) keep those steps.
+The `jobs` schema for [background workers](JOBS.md) depends on `secret_santa`. Jobs start disabled on a fresh database.
+**Saving a Secret Santa draw in production queues real email.** Blood owns delivery; see [JOBS.md](JOBS.md) for pause and recovery steps.
+`bash tools/test-migrate.sh --jobs` tests Santa against a local mail sink
 and imports a School menu into disposable PostgreSQL. Build both executables before running it.
 The public OpenSpaces V15 and V19 omit a personal comment and a legacy account approval. V27
 removes that column. Blood recognizes the original checksums without changing existing history.
 Do not run Scala Flyway against a fresh Blood database: those two checksums differ.
 
-Move the Butte's Google calendars (Uprising, Roller Disco, both) are kept in step with `dance.schedule` by `server/dance_google.blood`, as the Scala
-`GooglePublisher` does and with the same rows (`dance.google_calendars`: the sealed organizer `refresh` token, and each feed's calendar id), every hour. It is **off unless
-`DANCE_GOOGLE_PUBLISH=on`**, needs the Google client the organizer connected through and the key Scala sealed the token with: production's differ from this app's own, so set
-`DANCE_GOOGLE_CLIENT_ID`/`_SECRET` and `SCALA_SIGNING_KEY` to the Scala app's `AUTH_GOOGLE_CLIENT_ID`/`_SECRET` and `AUTH_SIGNING_KEY` (each falls back to this app's own). It must run only once Scala's loop is stopped
-(`GoogleSubscriptions.scala:36-42`): two publishers could each make an event the other hadn't seen. `e2e/dance_google.cjs` runs it against a stand-in for Google.
+Move the Butte's Google calendars (Uprising, Roller Disco, both) are kept in step with `dance.schedule` by `server/dance_google.blood`, in
+Scala's rows (`dance.google_calendars`: the sealed organizer `refresh` token, and each feed's calendar id), every hour. It is **off unless
+`DANCE_GOOGLE_PUBLISH=on`**, and needs the Google client the organizer connected through and the key that sealed the token. Preserve
+`DANCE_GOOGLE_CLIENT_ID`, `DANCE_GOOGLE_CLIENT_SECRET` and `SCALA_SIGNING_KEY` as described in [DEPLOY.md](DEPLOY.md). Never run two publishers on one database
+(two could each make an event the other hadn't seen). `e2e/dance_google.cjs` runs it against a stand-in for Google.
 
 The rest of Scala's `GoogleSubscriptions` routes are here too (`server/dance_google_connect.blood`), on the same rows and in the same forms, whether or not
 the hourly round is on: `/api/calendar/google/setup` (admins) connects the organizer's account (scope `calendar.app.created`, offline: the three calendars made and
@@ -212,12 +218,12 @@ take turns on this server (`Shelf.claim`). They go through `DANCE_GOOGLE_CLIENT_
 `dance/fixtures/google_fixtures.sc` makes the seal and state fixtures in `server/dance_google_tests.blood` with Scala's own code (`scala-cli run`).
 
 Move the Butte's dates can be [published from a reviewed JSON file](dance/SCHEDULE.md).
-Until handoff, Scala still writes `Butte.scala` to `dance.schedule` at each startup (dance
-migration V15) each time it starts, and the pages, calendars and e-ink display here read them from there. Only the pieces' ids, names and styles are
-in both. `local-db.sh` puts in the dates in `e2e/dance-schedule.json`, which are for tests.
+Blood owns the date file: the pages, calendars and e-ink display read `dance.schedule`. Never run Scala's
+`Butte.scala` startup writer beside it. For emergency rollback, make Scala the single writer before reverting. The pieces' ids, names and styles
+are shared. `local-db.sh` puts the dates in `e2e/dance-schedule.json`, which are for tests.
 
-`list/scala_tests.blood` holds what the Scala code answered for 402 inputs. Items merge by the key
-both versions work out, so a change to those rules must be made in both.
+`list/scala_tests.blood` holds what the Scala code answered for 402 inputs. Items merge by the same shared key;
+keep those rules compatible with the stored data.
 
 ## Lists and Feasts
 
@@ -229,18 +235,18 @@ They work together without either keeping a copy of the other's facts, so there'
 - Lists shows recipe attribution as part of the check target. Choose ⋯ → Open recipe to visit Feasts. A single `kit.Field` of kind `sheet` offers actions in a shared bottom sheet.
 - Deciding what to buy (`feasts/buying.blood`) changes one trip and never the recipe. What's in the cart stays whatever is decided, and
   once a trip is put away the recipe starts from its usual needs again.
-- Feasts listens for recipe and Groceries changes, so an open page stays up to date with both versions. Deleting a recipe leaves its current trip on Groceries.
+- Feasts listens for recipe and Groceries changes, so an open page stays up to date. Deleting a recipe leaves its current trip on Groceries.
 
 `Page.visit(app, path)` goes from any app to a place in another. The bar's own list of apps says where that is, and whether they may.
 
 ## Lists: Siri and the shopping heads-up
 
-Both are the Scala app's own, on its own `list` tables (no migration), so a key or a subscription made on either server works on both.
+Lists uses the Scala app's own `list` tables (no migration), so a key or a subscription made before the handoff works here.
 
 - **Siri / Shortcuts.** `POST /shortcut/add` (`server/list_siri.blood`) sits outside the sign-in gate and takes `Authorization: Bearer list_…`: "list_" and 32 random bytes in base64url, of which only the SHA-256 (base64url) is kept in `list.shortcut_keys`, one per person. Anything wrong with the key is a bare 401, the owner must still get into Lists, and each key may add 30 times a minute (`Shelf.allow`, in memory). The text is cut as Scala's `Spoken` does (`list/spoken.blood`). In the app, Lists → "Siri and heads-up" makes a key (shown once), turns it off, and says how to make the Shortcut.
-- **Heads-up.** Starting a trip sends one empty push to everyone else who turned it on (`GET/PUT/DELETE /api/push`, `GET /api/push/key`), once per trip: `list.heads_ups` is claimed with `INSERT … ON CONFLICT DO NOTHING`, from whichever server. The words are fixed (`/api/alerts` says them while a heads-up is under ten minutes old).
-- **The signing key.** Scala's subscriptions are bound to the VAPID key in `list.push_key`, its private half sealed (AES-GCM, label `vapid`) under HMAC-SHA256(`AUTH_SIGNING_KEY`, "billding vault:list"), and each address is sealed the same way under `push:<owner>`. Blood uses that key, not the admins' alert key, and makes one in the same form if none exists. So Blood needs the Scala app's `AUTH_SIGNING_KEY`: production's differ, so set it as `SCALA_SIGNING_KEY` (Blood's own is the fallback). With another, Blood can't open the key, logs it and leaves the heads-up off, and never replaces it. Changing that key on Scala makes it start over (everyone turns the heads-up on again).
-- An admin who turned on "Notify me of requests" on a Lists page has a subscription for the other key; the browser keeps one per page, so turning on the heads-up there replaces it (and the other way round).
+- **Heads-up.** Starting a trip sends one empty push to everyone else who turned it on (`GET/PUT/DELETE /api/push`, `GET /api/push/key`), once per trip: `list.heads_ups` is claimed with `INSERT … ON CONFLICT DO NOTHING`, so a trip is announced once even across restarts or an emergency rollback. The words are fixed (`/api/alerts` says them while a heads-up is under ten minutes old).
+- **The signing key.** Subscriptions are bound to the VAPID key in `list.push_key`, its private half sealed (AES-GCM, label `vapid`) under HMAC-SHA256(`AUTH_SIGNING_KEY`, "billding vault:list"), and each address is sealed the same way under `push:<owner>`. Blood uses that key, not the admins' alert key, and makes one in the same form if none exists. So Blood needs the Scala app's `AUTH_SIGNING_KEY`: production's differ, so set it as `SCALA_SIGNING_KEY` (Blood's own is the fallback). With another, Blood can't open the key, logs it and leaves the heads-up off, and never replaces it. Changing that key on Scala makes it start over (everyone turns the heads-up on again).
+- An admin who turned on "Notify me of requests" on a Lists page has a subscription for the admins' alert key; the browser keeps one per page, so turning on the heads-up there replaces it (and the other way round).
 
 ## Live updates
 
@@ -249,9 +255,8 @@ and `web/live.js`: it needs a route, a case in `prints_of`, and `page.listen(pat
 the Scala apps' rules: a beat every 10 seconds, a silent connection replaced after 25, a notice while
 reconnecting, and "Ana added eggs" during a trip. It's server-sent events, not a WebSocket: only the server talks.
 
-Changes made here are sent at once. Changes made in the Scala app are found by asking the database every
-3 seconds while a page is listening, and the Scala app finds changes made here the same way (its page stops
-asking 30 minutes after the list last changed). A page stops listening a minute after it's hidden, or after 30 minutes untouched.
+Changes made here are sent at once. Changes made elsewhere in the shared tables are found by asking the database every
+3 seconds while a page is listening; the Scala app found changes the same way during migration. A page stops listening a minute after it's hidden, or after 30 minutes untouched.
 
 ## With no signal
 
@@ -277,9 +282,10 @@ is in the app, and trips stay on the device.
 
 Any app can have them: a form field of kind `photos`, `Page.send_photos` and `Page.show_photos` (`web/photos.js` makes them small
 and sends them), and on the server `Bucket.link` for where each goes and `Bucket.has` once it's there. Pages send and fetch them at the
-bucket itself, through links signed here for one file and a short time. The bucket takes them only from the addresses in
-the bucket's CORS configuration. Scala's `DanceApp.BrowserOrigins` still replaces it on startup.
-Use the [CORS operator tool](tools/BUCKET_CORS.md) to preview the handoff and apply only after stopping that writer. The browser tests have a bucket of their own
+bucket itself, through links signed here for one file and a short time. The bucket accepts uploads only from browser origins in
+its CORS configuration. Use the [CORS operator tool](tools/BUCKET_CORS.md) to preview and apply the managed rule; applying
+requires `--confirm-bucket="$BUCKET_NAME"`. The managed rule includes the canonical Sayings and Discuss origins. Unrelated rules are preserved.
+A Scala restart can overwrite the bucket's CORS rules, so recheck them after an emergency restart ([DEPLOY.md](DEPLOY.md)). The browser tests have a bucket of their own
 (`e2e/harness.cjs`), which checks each link's signature as the real one does, or use the real one when its settings are in the environment.
 
 One small photo can also go along with what's written, straight to the server and not kept in the bucket: `Page.enclose`.
@@ -300,17 +306,17 @@ to start again each time round.
 ## The display
 
 A TRMNL set to the custom server `https://trmnl.blood.billdingsoftware.com` asks what to show each time it wakes, and gets a 1-bit PNG
-(`server/trmnl.blood`). Its settings are the Scala app's own, so a display belongs to whichever version it's set to, and both pages change it.
+(`server/trmnl.blood`). Its settings are the Scala app's own, in `trmnl.devices` and `trmnl.settings`.
 `/api/display` is also where every app's page keeps its display preferences: a request there is a display's when it has an `Access-Token`.
 The letters are Liberation Sans, in `web/fonts` with its license. Nothing a screen can't get stops the picture: it's left out, and logged
 as `trmnl-source-…`. The calendar's address is a secret: only its host is ever shown or logged.
 
 ## Help, and what's sealed
 
-What Help keeps is sealed with AES-256-GCM (`server/vault.blood`) in the Scala app's own form, under the same `HELP_DATA_KEY`, so each version opens what
-the other sealed. **Never change or lose that key: nothing sealed with it can be read again without it.** Without it Help says it's waiting, and the other apps
-carry on. A record that doesn't open, or that has something this version doesn't know, is logged (never what's in it) and left as it is. So a field added to the Scala version's
-`State` has to be added to `help/model.blood` too, first.
+What Help keeps is sealed with AES-256-GCM (`server/vault.blood`) in the Scala app's own stored form, under `HELP_DATA_KEY`, so records sealed
+before the handoff still open here. **Never change or lose that key: nothing sealed with it can be read again without it.** Without it Help says it's waiting, and the other apps
+carry on. A record that doesn't open, or that has something this version doesn't know, is logged (never what's in it) and left as it is. A field the Scala version's
+`State` carries is in `help/model.blood` too.
 
 Nothing is kept on the device, so Help needs a connection. Each change names the copy it was made to, and one made to an old copy is refused.
 PDFs are read on the server, and go nowhere else.
@@ -318,18 +324,17 @@ PDFs are read on the server, and go nowhere else.
 **The daily check-in.** Settings → Daily check-in takes a time and how: "Notify this device" or "Only while Help is open" (Help asks when it's opened after that
 time either way). Notifying subscribes this browser with Help's push key (`GET /api/help-key`, Scala's `GET /api/key`) and saves its address with the time, as
 Scala's `Change.Daily` does: `help.people.endpoint`, sealed with `HELP_DATA_KEY` under `push:<owner>`, beside `next_prompt`. Only while open, or Turn it off,
-clears it. Both versions share all of it, so a device turned on in either is notified by either:
+clears it. A device turned on before the handoff keeps its settings and gets reminders from Blood.
 
 - **The key** is the Scala app's, in `help.push_key`: the public point, and the private key (PKCS#8) sealed with `HELP_DATA_KEY` itself under `vapid` (Help's own
-  vault, not one derived from `AUTH_SIGNING_KEY` as Lists' is). Scala makes it at startup; Blood makes one in the same form only if there's none. A key that doesn't
-  open is never replaced (Scala's `replaceUnreadable` is off for Help too): Blood logs it, `/api/help-key` answers 503, and no reminders go from here.
+  vault, not one derived from `AUTH_SIGNING_KEY` as Lists' is). Blood makes one in the same form only if there's none (Scala made it at startup before the handoff).
+  A key that doesn't open is never replaced (Scala's `replaceUnreadable` was off for Help too): Blood logs it, `/api/help-key` answers 503, and no reminders go from here.
 - **The sender** (`server/help_reminders.blood`) is **off unless `HELP_REMINDERS=on`**, and runs inside the web server like the other loops. Every 5 seconds, if
   anything is due, it claims as `Store.due` does: one transaction, `SELECT … WHERE next_prompt <= now FOR UPDATE SKIP LOCKED`, each row's `next_prompt` moved to
   its time on the next day there before anything is sent. Whoever claims a row sends it, once, and a restart finds it already moved. One ten minutes late or more
   (a server that was down) is moved on and not sent. Only people still let into Help are told. The push is empty, TTL 600, signed for `https://help.<domain>`;
-  the page asks `/api/alerts`, which says only "Have a moment?". A device that's gone is logged and kept, as Scala keeps it. A record or address that won't open
-  is logged once and left alone (Scala's loop would stop on it). Two senders on one database can't send a reminder twice (`e2e/both_help.cjs` races Scala's
-  own loop), but the handoff still stops Scala's first.
+  the page asks `/api/alerts`, which says only "Have a moment?". A device that's gone is logged and kept. A record or address that won't open
+  is logged once and left alone. The shared claim prevents a reminder being sent twice during an emergency rollback; `e2e/both_help.cjs` is the historical race check against Scala's loop.
 - A browser keeps one subscription per site. An admin who turned on "Notify me of requests" on a Help page is told to turn that off first; their `/api/alerts`
   on Help gives Help's words only within ten minutes of a reminder this server sent them.
 
@@ -364,18 +369,18 @@ the last is there, so no request is ever larger than a megabyte. The page measur
   list those. The other `auth.` site sends every page on to it, query and all, so its old links (emailed sign-in links, admin
   bookmarks) still work. MCP's authorization server answers only at this one.
 - `AUTH_SIGNING_KEY`: signs sessions; at least 32 random bytes in base64. Changing it signs everyone out.
-- `SCALA_SIGNING_KEY`: the Scala app's `AUTH_SIGNING_KEY`, for what it sealed that both versions use (Lists' push key and subscriptions, the Dance organizer's Google credential). Defaults to `AUTH_SIGNING_KEY`. `DANCE_GOOGLE_CLIENT_ID` and `_SECRET`: the Google client the Dance organizer connects through (the Scala app's), for `DANCE_GOOGLE_PUBLISH=on` and the calendar routes; default the sign-in pair. Its redirect URIs must include this server's Dance callback (`https://dance.<BASE_DOMAIN>/api/calendar/google/callback`).
-- `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `BUCKET_NAME`: the private bucket the Scala
-  apps keep files in; all five or none. Without it there are no photos. Locally, files go under `local/` in it.
+- `SCALA_SIGNING_KEY`: the Scala app's `AUTH_SIGNING_KEY`, for what it sealed that Blood reads (Lists' push key and subscriptions, the Dance organizer's Google credential). Defaults to `AUTH_SIGNING_KEY`. `DANCE_GOOGLE_CLIENT_ID` and `_SECRET`: the Google client the Dance organizer connects through (the Scala app's), for `DANCE_GOOGLE_PUBLISH=on` and the calendar routes; default the sign-in pair. Its redirect URIs must include this server's Dance callback (`https://dance.<BASE_DOMAIN>/api/calendar/google/callback`).
+- `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `BUCKET_NAME`: the shared private bucket
+  the apps keep files in; all five or none. Without it there are no photos. Locally, files go under `local/` in it.
 - `AUTH_GOOGLE_CLIENT_ID` and `_SECRET`, `AUTH_GITHUB_CLIENT_ID` and `_SECRET`: at least one pair
 - `AUTH_ADMIN_EMAILS`: people who may use every app, with commas between. Everyone else needs a row in
-  `auth.grants`, which either version's admin page manages.
+  `auth.grants`, which `auth.<domain>/admin` manages.
 - `AUTH_SMTP_USER` and `AUTH_SMTP_PASSWORD`: the account sign-in links are sent from, such as Gmail with an app password. Without them there are no links.
-  Optional with them: `AUTH_SMTP_HOST` (smtp.gmail.com), `AUTH_EMAIL_FROM`, `AUTH_EMAIL_FROM_NAME`. All as in the Scala apps.
-- `ANTHROPIC_API_KEY`, `LLM_MODEL_CHEAP`: also let School read a menu from its link or a share (`school/IMPORT.md`).
+  Optional with them: `AUTH_SMTP_HOST` (smtp.gmail.com), `AUTH_EMAIL_FROM`, `AUTH_EMAIL_FROM_NAME`. The same names the Scala apps used.
+- `ANTHROPIC_API_KEY`, `LLM_MODEL_CHEAP`: also let School read a menu from its link or a share; without them operators can [import a reviewed menu](school/IMPORT.md).
 - `SCHOOL_MENU_PAGE`: the school's own page of menus, for School to link to when the next one is missing. Optional.
 - `HELP_DATA_KEY`: what Help's records are sealed with, 32 bytes in base64, the same as the Scala app's. It seals Help's push key and devices too.
-- `HELP_REMINDERS=on`: send Help's daily check-ins from here. Only once the Scala app's sender is stopped (leaving_Scala.md).
+- `HELP_REMINDERS=on`: send Help's daily check-ins from here. Never run another Help reminder sender on the same database; Scala's was stopped before the handoff ([leaving_Scala.md](leaving_Scala.md)).
 - `AUTH_DEV_LOGIN=true`: sign in by typing an email. It works only on localhost, needs no key or
   provider, and makes the server answer only this machine.
 
@@ -389,19 +394,19 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 `Page.drop_tape` throws it away. It's WebM, or MP4 on an iPhone that can't make that. A `Track` that's `whole` is fetched in one go from a link
 to the bucket. `Page.count_down` says how many seconds are left of something.
 
-DistributedDiscussion's turns go in the Scala app's `distributed_discussion.segments` as `waiting`. **The Scala app's server still cleans them up in production.** With `DISCUSS_MAKING=on`, `FFMPEG` set and a bucket configured,
-`server/discuss_making.blood` (in the Dance worker's loop, so ffmpeg runs once at a time) cleans them up as the Scala app's `EpisodeService` does, looking every
+DistributedDiscussion's turns go in the Scala app's `distributed_discussion.segments` as `waiting`. With `DISCUSS_MAKING=on`, `FFMPEG` set and a bucket configured,
+`server/discuss_making.blood` (in the Dance worker's loop, so ffmpeg runs once at a time) cleans them up as the Scala app's `EpisodeService` did, looking every
 10 seconds: the same filters and MP3 settings, `discuss/<talk>/processed/<turn>.mp3`, and the joined `discuss/<talk>/episode_draft.mp3`, ending `ready`, or `raw`
-when a turn can't be read or is silent. A turn it has taken is `making` (allowed by `jobs/V2`), which the Scala app's queries ignore, so either server may run; one
+when a turn can't be read or is silent. A turn it has taken is `making` (allowed by `jobs/V2`), which the Scala app's queries ignore; one
 stopped midway goes back to `waiting`, and so does one the bucket wouldn't take, with an `error` line in the log (never a link). Until cleaned a turn plays as recorded.
 Run `node e2e/discuss_making.cjs` with ffmpeg and ffprobe to test it. Who has the talking stick is a row
-that runs out by the database's clock, so the two versions can't both give it out.
+that runs out by the database's clock, so an emergency Scala rollback can't also give it out.
 
 ## OpenSpaces
 
-- Every change to the event goes through `Goer.change`: one transaction that first takes the lock the Scala app takes, then checks the tables, then writes.
-  So two people can't get one room at one time, whichever version they're in. The Scala app's server keeps the event in memory, and triggers on its
-  tables tell it to load it again. The same counts (`openspaces.changes`) tell this version's pages.
+- Every change to the event goes through `Goer.change`: one transaction that first takes the lock the Scala app took, then checks the tables, then writes.
+  So two people can't get one room at one time, including during an emergency Scala rollback. Triggers on the tables note each part's change in
+  `openspaces.changes`; those counts tell this version's pages and live updates to load the event again.
 - It writes both of the Scala app's logs, `discussion_events` and `confirmed_actions`, in the shapes its classes have.
 - Someone is known by their GitHub login if they've ever signed in with GitHub, else by their email. Pages are sent names, never either of those.
 - Anyone signed in may look. Proposing and voting take a grant, and "Ask to take part" leads to the same page as asking for any app.
@@ -416,38 +421,39 @@ that runs out by the database's clock, so the two versions can't both give it ou
   kept only in `Live`'s memory: never in a table, the log, the page's storage, the address or the event the pages keep. It lasts two hours (`OPENSPACES_LOCATION_SECONDS`
   may only shorten that, for tests), moves with "Update my place" without extending the time, and goes when they stop, when the page goes away (the `farewell` op in
   `web/page.js` sends a DELETE as it hides), when the server expires it (checked each second), or when the server restarts. Anyone signed in may look; sharing and
-  updating take the same grant as proposing. Pages hear of a change on the stream they already have (`Live`), then ask who is sharing. **The Scala app's location set and this
-  one are separate processes' memory, so people on different versions don't see each other.** Showing a place on a map opens OpenStreetMap on the tap.
+  updating take the same grant as proposing. Pages hear of a change on the stream they already have (`Live`), then ask who is sharing. **Locations live only
+  in this server's process memory; a restart or an emergency Scala rollback does not see them.** Showing a place on a map opens OpenStreetMap on the tap.
 - Demo guests (`openspaces/chaos.blood`, `server/openspaces_where.blood`; admin-only, bottom of the Activities screen). They are **off by default** and can't start
   at all unless the server is run with `OPENSPACES_CHAOS=on` (production holds a real event's data) and the one switching them on is in `AUTH_ADMIN_EMAILS`;
   anyone else is refused first and isn't told what the server is set to. With it, `keep_demo` makes made-up guests `demo-guest-1` to `demo-guest-12`
   (addresses `@demo.invalid`) try one random thing a second (topics, votes, activities, lightning talks) and one every 3 seconds (hackathon projects), as the Scala
   chaos does. Each thing is `chaos_step` choosing, then the same `Goer.propose`, `vote`, `activity_*`, `project_*` and `talk_take` a person's tap runs, so it takes the same
   lock, turns down what the rules turn down, and writes the Scala app's log shapes. "Remove everything the demo guests made" stops them and deletes their log lines and
-  users (which cascades their rows), as Scala's `deleteAllRandomUserRecords`; log lines with no actor (edits and deletes) stay. Not ported: the schedule-moving chaos
-  mode (it belongs with room moves).
+  users (which cascades their rows), as Scala's `deleteAllRandomUserRecords`; log lines with no actor (edits and deletes) stay. The schedule-moving chaos mode is here too,
+  as Scala's: an admin turns it on through the `set_chaos` MCP tool (`mode: schedule`), only with `OPENSPACES_CHAOS=on`, and `schedule_chaos_now` makes a random move, swap
+  or unscheduling every 10 seconds.
 - `Page.table_row` and `.TableHead` (`kit/parts.blood`) make a timetable of any width, for a wide screen; a phone gets the same thing as a list.
 - Anyone who may take part may move a topic to another room or time, off the schedule, or trade places with another, as in the Scala app
   (`SetRoomSlot`, `SwapTopics`); a topic's page offers it to admins, as the Scala app's "Arrange by hand" does. A move from where the topic no
   longer is, or into a room that's taken, is turned down.
 - The scheduler (`openspaces/scheduling.blood`) is the Scala app's `SchedulingService`: every half hour, as "system", under the same lock, each
-  move checked as anyone's is. It runs only with `OPENSPACES_SCHEDULER=on`, and an admin can run it at once (`POST /api/event/schedule`). **The Scala
-  app runs its own on the same tables, so turn it on only once that one is stopped.** `openspaces/scala_scheduling_tests.blood` holds what the Scala
-  code decided for 30 made-up events, down to the order its maps go in; a change to the rules must be made in both.
+  move checked as anyone's is. It runs with `OPENSPACES_SCHEDULER=on`, which production sets, and an admin can run it at once (`POST /api/event/schedule`).
+  Blood owns the scheduler; Scala's loop was stopped before the handoff ([leaving_Scala.md](leaving_Scala.md)). `openspaces/scala_scheduling_tests.blood` holds what the
+  Scala code decided for 30 made-up events, down to the order its maps go in, as compatibility fixtures.
 
 ## Highlights
 
 Pieces of this repository that show what Blood does well, one to a screen. Every agent adds to it: AGENTS.md says when and how.
 Each is a file in `highlights/posts`. `tools/highlights.mjs`, which `./build.sh` runs, checks that its code is in the file it names at the commit it
 names, and stops the build if not. It puts them in `highlights.json`, one of the page's files, so there's no table and they read offline.
-`txt/code.blood` colors the code and `kit/reading.blood` fits it to the screen. The display draws them too, in TRMNL's Fun screen: a screen of
-their own would be a setting the Scala page doesn't know, and it stops on those.
+`txt/code.blood` colors the code and `kit/reading.blood` fits it to the screen. TRMNL's Fun screen picks a random Saying, Recipe or Blood highlight,
+the highlight read from the same `highlights.json` in the page's files.
 
 ## Traffic
 
 - The front page is the living highway: up to a million cars in 3D. `HIGHWAY_PLAN.md` says how it works and what's next. The rest of this is the small roads.
 - `traffic/` is the Scala version's `TrackLane`, `TrackRoad` and `MOBIL` in plain metres and seconds, with its specs' behaviors as tests. After 30 seconds its
-  rings have the same laps as Scala's `traffic_compare_ring_traffic`: 7, 10 and 7 for 8, 16 and 22 cars. Change a constant in both.
+  rings have the same laps as Scala's `traffic_compare_ring_traffic`: 7, 10 and 7 for 8, 16 and 22 cars, as `traffic/traffic_tests.blood` checks.
 - A street is a road whose lanes are `open`, with the same drivers, folded into an S to fit a phone (`shape.blood`). Unlike Scala's, its cars never
   overlap: queues start as close as cars would stop, one arriving waits for room, and the speed limit is for everyone on it.
 - Roads that cross (`junctions.blood`, `giving_way.blood`) are open lanes too, each along its own path. In Scala they're a graph of sections, with
@@ -457,13 +463,14 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
 - It moves in steps of 0.1 s however often the screen is drawn; a car is drawn as far past its last step as the frame is.
 - A frame only redraws the cars. The rest of the screen is drawn again when `Model.road_news` changes.
 
-## Not done
+## App-specific behavior and remaining limitations
 
-- In OpenSpaces: Slack threads and weather (retired), locking a topic's time on the page (an agent's `lock_topic_time` does), and the lightning talk assignment that only the Scala MCP tools make (`SetAssignment`), and its "8 PM Lightning Talks" block in the schedule. The Scala app finds
-  rooms for topics by itself, every half hour, for both; this one can, but is off until that one is stopped.
+- In OpenSpaces: Slack threads (retired; nothing writes a Slack column), locking a topic's time on the page (an admin's MCP `lock_topic_time` does), manual
+  lightning-talk assignment (`SetAssignment`) and the Scala schedule's "8 PM Lightning Talks" block. Drawing for the next night is here, from the page's
+  "Draw for the next night" and the admin MCP tool `draw_lightning_talks`.
 - In Feasts: choosing which ingredients a step uses. A recipe is read from a link only over https, since
   this server's client won't follow plain http.
-- In School: importing a menu from a shared link and reading its PDF automatically. Operators can [import a reviewed menu locally](school/IMPORT.md).
+- In School: a reviewed menu JSON is imported from the command line ([school/IMPORT.md](school/IMPORT.md)); the page adds a menu from a link or a share, read by Claude, as above.
 - In CB Buses: telling Claude where you are. Rides can be moved up or down: the ones after take the buses that follow, and the trip stays as it
   is if a ride would have none left (the Scala version keeps that ride's old time instead). Links from the Scala version open: `?plan=` (its
   base64 plan) and `&add=1`, which puts the link's rides after the trip kept here, leaving out any it has. The address is `?trip=` from then on, so
@@ -474,7 +481,7 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
   is served from where the Scala one was (bus.billdingsoftware.com); on bus.blood.billdingsoftware.com there's nothing there, and it does
   nothing. Trips whose buses are no longer in the timetable are skipped, and so is a link to one. `bus/fixtures/scala_fixtures.sc` makes the
   fixtures in `bus/scala_tests.blood` with the Scala version's own codecs (`scala-cli run`).
-  `bus/timetable.blood` is a copy of the Scala version's `models.scala`, so a new season's timetable goes in both.
+  `bus/timetable.blood` holds the timetable in Blood, shaped like the Scala version's `models.scala`; update it for a new season.
 - In Move the Butte: a video lined up with its song (`song_offset`, found by the
   Blood video worker) shows where it is in the whole song, the part it's in with buttons to the parts either side, and everyone's spots in step on a
   3D stage; Open formations goes to the editor at that moment. When the song's beat was measured, counts in eights go over the picture
@@ -482,12 +489,8 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
   Leaders make a piece's formations from groups of dancers or the upload, move, swap, turn and pinch dancers, add and time formations, name dancers,
   spread a grid, and start over; anyone can play the formations on the song's clock, drag along the song, see paths and close passes, and print them.
   The device saves drafts and Undo history before sending changes. See [CHOREOGRAPHY.md](CHOREOGRAPHY.md) for progress and verification.
-- In Help: what agents can ask.
-  An old PDF whose fonts keep their alphabet only inside themselves may have a few wrong letters in its passages.
-- In Secret Santa: live ownership of assignment delivery. **Saving a draw on the live database queues real email.**
-  Scala still sends it. Follow [the handoff](JOBS.md) before enabling the Blood sender.
-- In Sayings: a saying that is only a photo can be read here but not written. Photos aren't kept on the device, and ones
-  chosen with no signal are sent only if the page stays open.
+- In Help: an old PDF whose fonts keep their alphabet only inside themselves may have a few wrong letters in its passages.
+- In Sayings: photos aren't kept on the device, and ones chosen with no signal are sent only if the page stays open.
 - Signing out covers that app and the sign-in site, not other apps already signed in to. A copied cookie works until it expires, 30 days on.
 - Text is drawn on a canvas, so it can't be selected or searched. Screen readers get all the words of a screen, then all
   its buttons, not one beside the other.
