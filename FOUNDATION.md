@@ -95,9 +95,11 @@ custom renderer, persistence policy or permission boundary. Check for an existin
   [tree parser](https://github.com/jamesward/blood-html/blob/dea6aa1ca8/package.blood) already pins 0.0.20.
   Compare in isolation. Upstream inserts blank lines around paragraphs; `txt/html_tests.blood`
   expects single line breaks and a byte limit at a character boundary. Keep the app toolchain unchanged.
-- [ ] **R8 · Search comparison.** [Manifest at 60fc7ae](https://github.com/tedin7/blood-nfd/blob/60fc7aee242577ae9a411294793c2f2e32a95b7f/package.blood):
-  `nfd` 0.3.0 (MIT plus Unicode data notices), no declared dependencies. Run the independent
-  search trial below and record the adoption decision.
+- [x] **R8 · Search comparison.** Keep `txt.folded` for now. [Version 0.3.0 at 60fc7ae](https://github.com/tedin7/blood-nfd/blob/60fc7aee242577ae9a411294793c2f2e32a95b7f/package.blood)
+  (2026-12-23, MIT plus Unicode notices) added no transitive dependencies or capabilities.
+  It matched our accent examples, but default folding also equated `が` and `か`, distinct Japanese
+  syllables. Lists still needs stable merge keys, so a search-only switch removed no folding code.
+  Revisit for a concrete search requirement with tests for the scripts concerned.
 
 ## Community survey
 
@@ -114,7 +116,7 @@ and `pdf`. Local code often adds a specific behavior: `pdftext` uses font maps a
 | Candidate | Decision and evidence to collect |
 |---|---|
 | [blood-html](https://github.com/jamesward/blood-html) | **R7 · Try first.** Compare `whatwg.text`, selectors and raw script handling with `txt/html.blood` and `feasts/pages.blood`. Run `txt/html_tests.blood` and Feasts fixtures for entities, malformed tags, hidden text, JSON-LD and text limits. Measure peak memory on a large page; a full tree may cost more. Keep recipe selection local. |
-| [blood-nfd](https://github.com/tedin7/blood-nfd) | **R8 · Try for search only.** Compare composed and decomposed accents in Feasts and `server/mcp_openspaces.blood`. Measure Wasm size. `list/entry.blood` uses `txt.folded` for merge keys and Dance uses it for display. Require unchanged `list/scala_tests.blood` fixtures and keep search folding separate. Review MIT and Unicode notices. |
+| [blood-nfd](https://github.com/tedin7/blood-nfd) | **R8 · Keep local.** In a disposable checkout of `33ffc90`, route only `View.search` in Feasts and both sides of OpenSpaces MCP topic matching through `nfd.fold` via `txt`. Leave Lists keys and Dance display alone. Rebuild the client with `build.sh` flags and compare `gzip -9nc` output. |
 | [blood-fetch](https://github.com/jamesward/blood-fetch) | **Hold.** Overlaps `server/feasts_link.blood` redirect and size control. Adds its own TLS 1.2 path with unaudited crypto. Require a separate security review. School's host restriction and no-redirect rule must survive any transport change. |
 | [Type O](https://github.com/oorestisime/type-o) | **Revisit with a second provider.** Typed answers and PDF/image support overlap `server/classifier.blood`. First demonstrate equivalent timeouts, schema handling and fake-provider tests for Lists, Feasts and School. |
 | [blood-testcontainers](https://github.com/jamesward/blood-testcontainers) | **Optional CI experiment.** Could supply clean PostgreSQL for `tools/test-migrate.sh` where Docker exists. Compare startup, cleanup after failure and parallel isolation against today's disposable copies. Keep the local path Docker-free. |
@@ -152,3 +154,4 @@ Record failures and skipped checks explicitly. Deployment is separate.
 | 2026-12-26 · R1–R4 | 643 Blood tests, `blood check`, `./build.sh` and isolated `tools/test-migrate.sh --e2e feasts sayings trmnl openspaces_entities mcp_openspaces help dance_music store_locations openspaces_live` passed. `blood lint` exits 1 with the same diagnostics as `f98cf74` after removing line numbers. | R5: check app registrations. |
 | 2026-12-26 · Release | Fly v188 deployed `db1f26b` (R1–R4). App and jobs started, nine health checks passed, Lists and OpenSpaces served the built `surface.wasm` byte for byte. | Later changes need a separate release. |
 | 2026-12-26 · R5 | `7c77eea`: 644 Blood tests, 9 Node tests, `blood check`, `./build.sh` and all 47 browser suites on isolated PostgreSQL passed. Same lint diagnostics as `f98cf74`. | R6: remove obsolete operating instructions. |
+| 2026-12-26 · R8 | Isolated Blood 0.0.19 trial: 646 tests passed including Lists fixtures and two temporary tests for composed/decomposed café in recipe and topic search and the kana difference. Client grew from 4,283,050 to 4,330,860 bytes; gzip from 1,633,953 to 1,661,436 (+27,483). | Discarded the trial. No dependency or data change. |
