@@ -1,7 +1,8 @@
 # Sharing code across the Blood apps
 
-**Approved and in progress.** R1–R13 and R16 are complete. **Next: R14**: trace `Page.send_file`,
-`send_photos`, `send_straight` and `send_sound` through `kit/`, `web/page.js` and `web/photos.js`. No previous chat is needed.
+**Approved and in progress.** R1–R14 and R16 are complete. **Next: R15**: compare search in `feasts/api.blood`,
+`sayings/rules.blood`, `server/mcp_openspaces.blood` and Lists, starting with empty, multiword and accented queries.
+No previous chat is needed.
 
 ## Resume here
 
@@ -193,12 +194,22 @@ listed for the item. Omit names for the full run. See [database setup](README.md
   shows a redirecting menu link is refused without fetching its target; that test fails if redirects are followed.
   No shared request helper: the readers differ on every policy. `blood-fetch` stays on hold.
 
-- [ ] **R14 · Upload lifecycle — audit.** R3 covers offset bounds. Trace `Page.send_file`,
-  `send_photos`, `send_straight` and `send_sound` through `kit/`, `web/page.js` and `web/photos.js`.
-  Compare progress, interruption, retry and completion. Share a transition only if two paths need
-  the same behavior. Keep signed bucket transfers, ephemeral documents and database chunks distinct.
-  Test interrupted and repeated completion, expiry and cancellation. Run `dance_film dance_music
-  discuss help feasts sayings hali`; verify a retry cannot finalize twice.
+- [x] **R14 · Upload lifecycle.** The transitions are already shared in `web/files.js`. `piece()` retries a
+  request, `sendFile` sends 1 MB pieces then a completion, and `sendStraight` gets a ticket, PUTs to a signed link
+  and confirms. Every kit call is a thin request. Storage stays distinct:
+
+  | Kit call → browser | Used by | Bytes go to | Retries | A repeated completion |
+  |---|---|---|---|---|
+  | `send_file` → `sendFile` | Help PDF | `Shelf` | Pieces 4×; completion once, 60 s | `Shelf.take` is empty: 409, no document (`help`) |
+  | `send_to_read` → `sendFile` | Feasts photos | `Shelf`, read then dropped | Pieces 4×; completion once, 90 s | `Shelf.take` is empty: 409 |
+  | `send_sound` → `sendFile` | Dance song | PostgreSQL staging row | Pieces and completion 4× | Staging row deleted in the same transaction: 409, song unchanged (`dance_music`) |
+  | `send_straight` → `sendStraight` | Dance film, Discussion turn | Bucket, signed for 3600 s / 600 s | Ticket and confirm 4×; upload 4× on 5xx or no answer, aborted after 60 s without progress | `ON CONFLICT DO NOTHING` |
+  | `send_photos` → `sendStraight` each | Sayings, Hali | Bucket, signed for 600 s | As above; stops at the first failure | Sayings `ON CONFLICT` (`sayings`); Hali's `Album.add` skips a known ID |
+
+  No completion can finalize twice. Pieces nobody finished expire from `Shelf` (`server/shelf_tests.blood`), and
+  Dance tidies staging rows after a day. Signed links expire. There is no cancel button: leaving the page abandons
+  an upload. **Known:** if a song's completion succeeds but its reply is lost, the retry says "Part of the song is
+  missing" although the song was saved.
 
 - [ ] **R15 · Search and filtering — audit.** Compare `feasts/api.blood`, `sayings/rules.blood`,
   `server/mcp_openspaces.blood` and Lists. Separate query parsing from prefix matching, substring
@@ -291,3 +302,4 @@ Record failures and skipped checks explicitly. Deployment is separate.
 | 2026-12-26 · R11 | `blood test server/mcp_tests.blood`; isolated `mcp` (including `mcp_family`) passed, and failed when the new revoked-grant check was deliberately inverted. Earlier full run covered `mcp_openspaces`, `openspaces_entities`, `lists`. | Keep consent and response shaping per entry point. Next R12. |
 | 2026-12-26 · R12 | `da24e62`: 16 Node tests, `./build.sh` (registration check included) and 46 of 47 browser suites in the full run; `help` exceeded the 40 s default under load and passed alone with an 80 s limit, with `school trmnl lists`. | Next R13. |
 | 2026-12-26 · R13 | New feed test failed on the old code (it printed the redirected private URL) and passes with `feed_trouble`; the School redirect test fails if redirects are followed. `blood check`, lint on the changed files, `blood test ical`, isolated `feasts school_read trmnl hali display` passed. | Next R14. |
+| 2026-12-26 · R14 | New replayed-completion checks in `help`, `dance_music` and `sayings` passed in isolated runs; they replay the page's own completion request. | Next R15. |

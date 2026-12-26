@@ -146,9 +146,16 @@ run(async person => {
   await until('nor a big one', has(p, "over 5 MB"))
   // More than one piece of it.
   const long = Buffer.concat([pdf, Buffer.from(`\n%${'x'.repeat(1_500_000)}\n`), pdf.subarray(pdf.lastIndexOf('startxref'))])
+  let finished
+  const finishing = r => { if (r.method() === 'POST' && /\/api\/help-files\/[^/]+\/[^/?]+$/.test(r.url())) finished = { path: new URL(r.url()).pathname, body: r.postDataJSON() } }
+  p.on('request', finishing)
   await tap(p, 'Upload a PDF')
   await p.setInputFiles('dialog input', { name: 'On rest.pdf', mimeType: 'application/pdf', buffer: long }); await ok(p)
   await until('its passages', has(p, 'Choose a passage', 'Rest is not a reward for finishing.', 'It is part of the work, even when nobody sees it.', 'Small steps still count!'))
+  p.off('request', finishing)
+  const documents = () => sql(`SELECT count(*) FROM help.documents WHERE owner = '${ME}'`)
+  const held = documents()
+  check('finishing it again keeps nothing more', finished && (await p.api('POST', finished.path, finished.body)).status() === 409 && documents() === held, finished)
   check('its heading apart', !(await tree(p)).includes('On rest Rest'))
   await shot(p, 'help-passages')
   const doc = kept().documents[0]

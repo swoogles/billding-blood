@@ -199,10 +199,17 @@ run(async person => {
   await send('Add the song', Buffer.alloc(9_900_000))
   await until('one too big is turned down', has(lee, 'over 9.8 MB'))
   const file = ticks()
+  let finished
+  const finishing = r => { if (r.method() === 'POST' && /\/song\/[^/?]+$/.test(r.url())) finished = { path: new URL(r.url()).pathname, body: r.postDataJSON() } }
+  lee.on('request', finishing)
   await send('Add the song', file)
   await until('a song is sent, and opens', has(lee, 'Edit cues', 'Play'))
-  check('whole', sql(`SELECT version || ' ' || size || ' ' || name FROM dance.piece_songs WHERE piece = 'roller-disco'`) === `${require('crypto').createHash('sha256').update(file).digest('hex').slice(0, 16)} ${file.length} Ticks.wav`)
+  lee.off('request', finishing)
+  const kept = () => sql(`SELECT version || ' ' || size || ' ' || name || ' ' || uploaded_at FROM dance.piece_songs WHERE piece = 'roller-disco'`)
+  check('whole', kept().startsWith(`${require('crypto').createHash('sha256').update(file).digest('hex').slice(0, 16)} ${file.length} Ticks.wav `))
   check('with nothing left over', sql("SELECT count(*) FROM dance.piece_songs WHERE piece LIKE 'upload:%'") === '0')
+  const once = kept()
+  check('finishing it again finishes nothing', finished && (await lee.api('POST', finished.path, finished.body)).status() === 409 && kept() === once, finished)
   const beats = sheet('roller-disco')
   // Any beat will do for the first.
   check('and its tempo measured', Math.abs(beats.bpm - 100) < 0.05 && Math.abs((beats.firstBeat + 0.25) % 0.6) < 0.03, beats)
