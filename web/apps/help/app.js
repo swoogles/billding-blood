@@ -29,7 +29,7 @@ surface.addEventListener('pointerdown', e => { sound.wake(); moves.grab(e) }, tr
 addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { sound.wake(); moves.grab(null) } }, true)
 
 begin({
-  app: 'help', accent: 'lagoon',
+  accent: 'lagoon',
   keys: { lab: 'lab' },
   ops: {
     subscribe,

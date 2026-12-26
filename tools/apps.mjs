@@ -35,6 +35,16 @@ export function checkApps(server, pages, client, tests) {
   if (pages.includes('traffic') && !registered.has('highway')) throw Error('e2e/suites.cjs: missing highway for traffic')
 }
 
+// A page drawn by the shared client calls begin() on web/page.html, which carries its folder as data-app.
+export function checkEntry(app, entry, about) {
+  const dir = `web/apps/${app}`
+  const call = /\bbegin\(\s*\{([^]*?)\}\s*\)/.exec(entry)
+  if (!call) throw Error(`${dir}/app.js: expected begin({ ... })`)
+  const named = /^\s*app:\s*['"]([^'"]+)['"]/.exec(call[1])?.[1]
+  if (named !== undefined && named !== app) throw Error(`${dir}/app.js: begin names ${named}, not ${app}`)
+  if (about.page && about.page !== 'page.html') throw Error(`${dir}/app.json: begin() needs page.html, not ${about.page}`)
+}
+
 export function siteApps() {
   const server = JSON.parse(execFileSync('out/billding', ['apps'], { encoding: 'utf8' }))
   const pages = fs.readdirSync('web/apps', { withFileTypes: true }).filter(f => f.isDirectory()).map(f => f.name)
@@ -44,9 +54,7 @@ export function siteApps() {
     const dir = `web/apps/${app}`
     if (!fs.existsSync(`${dir}/app.json`)) throw Error(`Missing ${dir}/app.json`)
     if (app === 'home' || app === 'physics') continue
-    const entry = fs.readFileSync(`${dir}/app.js`, 'utf8')
-    const id = /\bbegin\(\s*\{\s*app:\s*['"]([^'"]+)['"]/.exec(entry)?.[1]
-    if (id !== app) throw Error(`${dir}/app.js: expected begin({ app: '${app}', ... })`)
+    checkEntry(app, fs.readFileSync(`${dir}/app.js`, 'utf8'), JSON.parse(fs.readFileSync(`${dir}/app.json`, 'utf8')))
   }
   return pages
 }

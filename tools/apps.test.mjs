@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkApps } from './apps.mjs'
+import { checkApps, checkEntry } from './apps.mjs'
 
 const server = ['list', 'distributeddiscussion', 'physics', 'traffic']
 const pages = [...server, 'home']
@@ -22,4 +22,11 @@ test('shared client dispatch and suite coverage cannot silently drift', () => {
   assert.throws(() => checkApps(server, pages, client.replace('"list"', '"old"'), suites), /missing list/)
   assert.throws(() => checkApps(server, pages, client.replace('.Discuss', '.Lists'), suites), /duplicate Lists/)
   assert.throws(() => checkApps(server, pages, client, suites.slice(1)), /missing lists/)
+})
+test('a page takes its app from its folder, and may not name another', () => {
+  checkEntry('school', "begin({ theme: 'pop', keys: { url: 'url' } })", {})
+  checkEntry('school', "begin({ app: 'school', keys: {} })", {})
+  assert.throws(() => checkEntry('school', "begin({ app: 'feasts', keys: {} })", {}), /names feasts, not school/)
+  assert.throws(() => checkEntry('school', "start({ keys: {} })", {}), /expected begin/)
+  assert.throws(() => checkEntry('school', "begin({ keys: {} })", { page: 'front.html' }), /needs page.html/)
 })

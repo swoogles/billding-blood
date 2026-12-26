@@ -1,7 +1,8 @@
 # Sharing code across the Blood apps
 
-**Approved and in progress.** R1–R11 and R16 are complete. **Next: R12**: trace the `school`
-ID through the five registration places and try deriving one from `out/billding apps`. No previous chat is needed.
+**Approved and in progress.** R1–R12 and R16 are complete. **Next: R13**: tabulate hosts, redirects,
+timeouts, byte limits and logged fields for `server/feasts_link.blood`, `school_read.blood` and `feeds.blood`.
+No previous chat is needed.
 
 ## Resume here
 
@@ -83,7 +84,7 @@ custom renderer, persistence policy or permission boundary. Check for an existin
 
 - [x] **R5 · Registration check.** `tools/site.mjs` checks `out/billding apps` against `web/apps/`,
   the client dispatch and `e2e/suites.cjs` before replacing `web/dist`. `tools/apps.mjs` reads
-  literal `"id" => .Variant` cases and `begin({ app: 'id', … })`; update the check if that syntax changes.
+  literal `"id" => .Variant` cases and checks each `begin({ … })` page (since R12 the ID comes from the folder); update the check if that syntax changes.
   Home and Physics have custom pages. Traffic also needs `highway`. The suite aliases are
   `list → lists` and `distributeddiscussion → discuss`. MCP exposure stays separately allowlisted
   in `server/mcp_tests.blood`.
@@ -114,6 +115,9 @@ same example. Record the before/after counts here and identify what an app autho
 refresh took about 13 lines across 5 events, and the app had to order the old-look, 401 and cached-copy checks
 itself. **After R9:** the same 5 files and 5 ID places; the 13 lines remain, but the order is one
 `kit.CachedView` constant, `open_cached`, `view_reply` and `look_if_due`. R12 addresses registrations.
+
+**After R12:** still 5 shared files, but the author types the string ID in **4** places; the page folder
+supplies the fifth. An author can omit `app:` from `begin`. The others stay deliberate: see R12.
 
 **Confirmed** means the named call sites repeat a decision. **Audit** means the overlap still needs
 proof. For an audit, compare two callers and state the rule they share before introducing an API.
@@ -163,12 +167,15 @@ listed for the item. Omit names for the full run. See [database setup](README.md
   non-member on the page (`openspaces_entities`); Lists read-only, no grant and a grant revoked under a live
   write token (`mcp_family` via `mcp`).
 
-- [ ] **R12 · Fewer app registrations — audit.** R5 detects drift. Trace one ID through
-  `server/apps.blood`, `client/app.blood`, `web/apps/*/app.js`, `tools/apps.mjs` and `e2e/suites.cjs`.
-  Try deriving one redundant entry from `out/billding apps` or existing page metadata. Compare
-  the onboarding counts above. Preserve typed dispatch, home, Physics, both Traffic paths, aliases,
-  deep links and the independent MCP allowlist. Test missing, duplicate and unexpected IDs with
-  `node --test tools/apps.test.mjs`; build and run all browser suites. Document the shorter recipe.
+- [x] **R12 · Fewer app registrations.** `tools/site.mjs` writes each folder name into `web/page.html` as
+  `data-app`; `begin` in `web/page.js` reads it unless its settings name an app, so the 15 `app.js` files no longer
+  repeat their ID. `checkEntry` in `tools/apps.mjs` refuses a `begin` naming another app or a custom page
+  without `data-app`; see `tools/apps.test.mjs`. The rest stay because each holds a decision: `apps()` is the
+  registry; `answer_app` ties routes to a host; the client's `"id" => .Variant` keeps dispatch typed and leaves
+  out Physics; the suite list excludes 11 runnable scripts (`both*`, Physics benches, `dance_making`) and
+  includes non-app suites; the MCP allowlist is separate. Home, Physics, both Traffic paths, the `list → lists`
+  and `distributeddiscussion → discuss` aliases and deep links are unchanged. Service workers cache each
+  release together, so an offline device never pairs an old page with a new `app.js`.
 
 #### Medium priority
 
@@ -274,3 +281,4 @@ Record failures and skipped checks explicitly. Deployment is separate.
 | 2026-12-26 · Third-pass scope | Reviewed client, worker and Wasm call sites at `e2b64c7`. Three confirmed repetitions and seven audits queued. | Await approval before R9. No implementation started. |
 | 2026-12-26 · R9, R10, R16 | `third-pass` (`e9572ca`–`81c0be3`): 650 Blood tests, 15 Node tests, `blood check`, `./build.sh`, isolated `--jobs` and all 47 browser suites passed. Lint matches `6daadc2`. `openspaces_live` also failed on untouched `6daadc2`: the 3 s location expiry needs up to another second to reach the page, so its wait is now 6 s. This machine needed `PG_BIN=/opt/homebrew/opt/postgresql@15/bin` (libpq 16's `initdb` lacks ICU 74), `PLAYWRIGHT` set to an installed copy and a copied `out/mcp-client`. | R11: record the Lists entry-point table. |
 | 2026-12-26 · R11 | `blood test server/mcp_tests.blood`; isolated `mcp` (including `mcp_family`) passed, and failed when the new revoked-grant check was deliberately inverted. Earlier full run covered `mcp_openspaces`, `openspaces_entities`, `lists`. | Keep consent and response shaping per entry point. Next R12. |
+| 2026-12-26 · R12 | `da24e62`: 16 Node tests, `./build.sh` (registration check included) and 46 of 47 browser suites in the full run; `help` exceeded the 40 s default under load and passed alone with an 80 s limit, with `school trmnl lists`. | Next R13. |

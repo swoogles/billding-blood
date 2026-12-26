@@ -69,7 +69,7 @@ function scalaTrips() {
 }
 scalaTrips()
 
-begin({ app: 'bus', accent: 'slate', keys: { trip: 'trip', plan: 'plan', add: 'add' }, ops: {
+begin({ accent: 'slate', keys: { trip: 'trip', plan: 'plan', add: 'add' }, ops: {
   wheels(r) {
     const rides = JSON.parse(r.body)
     while (layer.children.length > rides.length) layer.lastChild.remove()

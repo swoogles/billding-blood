@@ -31,4 +31,4 @@ async function headsUp(r) {
   tell(3, JSON.stringify({ key: on ? 'siri on' : 'siri off-push', status, body }))
 }
 
-begin({ app: 'list', accent: 'clover', keys: { list: 'list' }, theme: 'pop', layouts: ['Scan', 'Aisle'], ops: { 'heads-up': headsUp } })
+begin({ accent: 'clover', keys: { list: 'list' }, theme: 'pop', layouts: ['Scan', 'Aisle'], ops: { 'heads-up': headsUp } })

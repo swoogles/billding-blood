@@ -501,8 +501,9 @@ const id = () => crypto.randomUUID?.() ?? '10000000-1000-4000-8000-100000000000'
 
 // Starts an app. `keys` are what its address holds, `ops` does what only this app asks for, and
 // `busy` says when a reload would lose something.
+// The app is the page's own (`data-app`, from its folder in web/apps), unless `settings` names another.
 export function begin(settings) {
-  own = settings
+  own = { app: document.documentElement.dataset.app, ...settings }
   saved = kept(own.app)
   // Changes wait on the device until the server has them.
   changes = outbox(own.app, {

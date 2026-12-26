@@ -263,4 +263,4 @@ run(async person => {
   await down(); await up({ HELP_DATA_KEY: '', HELP_REMINDERS: '' })
   check('without its key it waits', (await p.api('GET', '/api/help')).status() === 503)
   check('and the rest carries on', (await fetch(`http://lines.localhost:${PORT}/`)).status === 200)
-})
+}, 80_000) // about 40 s alone: three server starts and the reminder waits

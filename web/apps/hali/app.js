@@ -30,4 +30,4 @@ async function watch(r) {
 }
 
 // A notification of something new links to it, by `?plan=`.
-begin({ app: 'hali', theme: 'pop', accent: 'fuchsia', keys: { plan: 'plan' }, ops: { reel: r => showReel(JSON.parse(r.body)), 'reel-update': r => updateReel(JSON.parse(r.body)), watch } })
+begin({ theme: 'pop', accent: 'fuchsia', keys: { plan: 'plan' }, ops: { reel: r => showReel(JSON.parse(r.body)), 'reel-update': r => updateReel(JSON.parse(r.body)), watch } })

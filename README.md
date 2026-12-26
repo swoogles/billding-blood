@@ -75,13 +75,14 @@ been sent, set in the transaction that decides to: `wishes_told_at` for a Santa 
 
 ### Adding an app
 
-1. `web/apps/<app>/`: `app.json`, `app.js`, `icon.svg`, then `node tools/icons.cjs <app>` for the PNGs.
+1. `web/apps/<app>/`: `app.json`, `app.js`, `icon.svg`, then `node tools/icons.cjs <app>` for the PNGs. `app.js` calls
+   `begin({ … })` from `/page.js`; the folder name is the app's ID, stamped into its page as `data-app`.
 2. `server/apps.blood`: a line in `apps()`, its hundred route ids, and a case in `answer_app`; its routes in a file of its own.
 3. `client/app.blood`: a case in each `match`; its state and screens in two files of their own.
 4. `e2e/<app>.cjs` and its name in `e2e/suites.cjs`. If it needs a schema, see The database below.
 5. Add an inventory row to [FOUNDATION.md](FOUNDATION.md). Run `./build.sh`: `tools/apps.mjs` compares
-   `./out/billding apps` with the page folders, client dispatch and browser suites. Keep `app` first in
-   `begin({ app: 'id', … })`. Run `node --test tools/apps.test.mjs` when changing the check.
+   `./out/billding apps` with the page folders, client dispatch and browser suites. Run
+   `node --test tools/apps.test.mjs` when changing the check.
    MCP access is a separate decision; `blood test server/mcp_tests.blood` verifies the approved list.
 
 The bar, sign-in, access, offline, installing, screen readers, live updates, forms, notices and new versions come with that.
