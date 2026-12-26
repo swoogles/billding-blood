@@ -1,0 +1,321 @@
+namespace billding
+
+// What the Scala app's own code made (help/fixtures/scala_mcp_fixtures.sc, feasts/fixtures/scala_mcp_fixtures.sc and
+// dance/fixtures/mcp_fixtures.sc): a Help record sealed under the bytes 0 to 31, and the JSON its tools answer.
+priv const SCALA_HELP: str = "e1e06f6e290872733cea97396b354b4feec9f9df45c8ab6359e5cfb47350f3aa90d2742c75c78845077c5d8718366b6ee9a5579299ee9f0eb18704e063d4b8bdd85d3c00d32f8316bdb93e79997eae776d6486c14553ef00a5942aa2e0a17cf6ef845b9a73243cf0d6b6f261cceaf08283fe2c96e6aa5ddf624e5faa6ebdecfa040330a5c05229d3af4e0916f28d721d425eb2a325983c794a40254e1a886149facfa00ec2021f590d1cc4e1746151f782e4532f53bcfd019eb9a6a3655c8fdda92bd7dff4974f7f0b14e5b67a300820bbc23867087f836746f3175ac86bc780cacb93946a3f66ba9842505980ea2a6885219c40a8eaf40ac2dedb9ea14dac95d088db5077883af0a1a03a88df4f3c5b6f108fc913c6dbedfeec01c9778af8fd9d364f4ded0de29e7fca4848ee6701853b44cce5a74423e026488af2065229deffd8ff5ec79ce1e7388d10b55924a952f5b67a621d6c0df00c0415113989c3dc963ec216d353cde6b62d293d45b606b148da5a3c4ba35129a80cd9114f3c998de7f7b3fa85ad4f8a67e76d83a8a2016f27c2d323386e1cc242277d10493fa8f05c45d1e2f72796b2aaddc9b8c2a96998b327f9cb927bd3f033d940c3e04ac0d6c741077f24e2f8b3dab30af482f831c32be8edd3bb90fa35f3c5cc07d8a9c32dbe488c2dc47a103f672e1058bd9ddea1565fd37172b6cbdb32c5256663f3385110c64b1a5249a52868744aa3d028e649651ae74376922b628ad08c6b15da025189b0520b41bd0ad31f84dc7a506526264e07273d2840b83c7251edf9f4142fd579b64db0de14dcd6b19f031f34998da2e6d9a77a7792c9cbd9a3188a02970f699c4dfb24d682c5c57235387c1c33d2f32239754ffc4796531780f822bb9e4e7bdd65e220fc84743ed2cc8714788591bd8a1fa6a7a59f6f7f56677b92493e94563bc0aa7e0b34dccee059663515f8552573535ecf21063a67cec4205100666066e8b6f9f01a9ab4efb7c47b83c7aabb69c98e90b4abaee3"
+priv const SCALA_MOMENTS: str = "[{\"word\":\"Calm\",\"group\":\"Good\",\"at\":1766500000000,\"prompt\":\"What helped?\",\"note\":\"A walk\"},{\"word\":\"Sad\",\"group\":\"Down\",\"at\":1766400000000}]"
+priv const SCALA_DOCUMENTS: str = "[{\"id\":\"5b0c7a2e-1f3d-4e8a-9c6b-2d4e6f8a0b1c\",\"name\":\"Notes.pdf\"}]"
+priv const SCALA_CARDS: str = "[{\"text\":\"Go outside\",\"group\":2},{\"text\":\"Rest\",\"document\":\"5b0c7a2e-1f3d-4e8a-9c6b-2d4e6f8a0b1c\"}]"
+priv const SCALA_FIRST: str = "{\"word\":\"Calm\",\"group\":\"Good\",\"at\":1766500000000,\"prompt\":\"What helped?\",\"note\":\"A walk\"}"
+priv const SCALA_RECIPE: str = "{\"id\":\"r1\",\"title\":\"Soup\",\"servings\":4,\"ingredients\":[{\"id\":\"i1\",\"name\":\"yellow onion\",\"amount\":1.0,\"prep\":\"diced\",\"onList\":true},{\"id\":\"i2\",\"name\":\"stock\",\"amount\":0.5,\"unit\":\"cup\",\"onList\":true},{\"id\":\"i4\",\"name\":\"flour\",\"amount\":2.25,\"unit\":\"cups\",\"onList\":true},{\"id\":\"i5\",\"name\":\"eggs\",\"amount\":12.0,\"onList\":true},{\"id\":\"i3\",\"name\":\"salt\",\"onList\":false}],\"steps\":[{\"id\":\"s1\",\"text\":\"Chop.\",\"uses\":[\"i1\"]},{\"id\":\"s2\",\"text\":\"Simmer.\",\"uses\":[]}],\"sourceUrl\":\"https://example.org/soup#x\",\"tags\":[\"dinner\",\"soup\"],\"createdBy\":\"ana@example.com\",\"updatedBy\":\"bo@example.com\",\"createdAt\":\"2025-12-23T14:26:40.123456Z\",\"updatedAt\":\"2025-12-23T14:26:41Z\"}"
+priv const SCALA_BARE: str = "{\"id\":\"r2\",\"title\":\"Toast\",\"ingredients\":[],\"steps\":[],\"tags\":[],\"createdBy\":\"\",\"updatedBy\":\"\",\"createdAt\":\"2025-12-23T14:26:42.120Z\",\"updatedAt\":\"2025-12-23T14:26:43.000100Z\"}"
+priv const SCALA_PREPARED: str = "{\"title\":\"Soup\",\"ingredients\":[{\"name\":\"yellow onion\",\"amount\":1.0},{\"name\":\"stock\",\"amount\":0.5,\"unit\":\"cup\"},{\"name\":\"flour\",\"amount\":2.25,\"unit\":\"cups\"},{\"name\":\"eggs\",\"amount\":12.0}],\"url\":\"http://feasts.family.localhost:8090/recipes/r1#groceries\",\"added\":false,\"next\":\"Not added. Offer the recipe link, whose Add to Groceries button adds them.\"}"
+priv const SCALA_EVENTS: str = "[{\"id\":\"uprising-2026-12-13\",\"title\":\"Uprising rehearsal\",\"kind\":\"Rehearsal\",\"start\":\"2026-12-13T17:30:00-07:00\",\"end\":\"2026-12-13T18:45:00-07:00\",\"place\":{\"name\":\"Gunnison Arts Center\",\"town\":\"Gunnison, CO\"},\"pieces\":[\"uprising\"],\"mandatory\":false,\"allDay\":false,\"note\":\"\"},{\"id\":\"first-showing\",\"title\":\"First Showing\",\"kind\":\"Showing\",\"start\":\"2027-01-03T12:00:00-07:00\",\"end\":\"2027-01-03T15:00:00-07:00\",\"place\":{\"name\":\"Center for the Arts\",\"town\":\"Crested Butte, CO\"},\"pieces\":[],\"mandatory\":false,\"allDay\":false,\"note\":\"Half the choreography must be done.\"},{\"id\":\"stage-day\",\"title\":\"Piece rehearsals on stage\",\"kind\":\"Stage\",\"start\":\"2027-02-14T00:00:00-07:00\",\"end\":\"2027-02-15T00:00:00-07:00\",\"place\":{\"name\":\"Center for the Arts\",\"town\":\"Crested Butte, CO\"},\"pieces\":[],\"mandatory\":true,\"allDay\":true,\"note\":\"Each piece gets a 20–30 minute slot; times announced January 29.\"}]"
+priv const SCALA_PREFS: str = "{\"pieces\":[\"uprising\"],\"done\":[\"t1\",\"t2\"],\"own\":[{\"id\":\"o1\",\"text\":\"Buy skates\",\"done\":false,\"piece\":\"roller-disco\"},{\"id\":\"o2\",\"text\":\"Stretch\",\"done\":true}],\"chosen\":true}"
+priv const SCALA_NO_PREFS: str = "{\"pieces\":[],\"done\":[],\"own\":[],\"chosen\":false}"
+priv const SCALA_TODOS: str = "{\"todos\":[{\"id\":\"t1\",\"text\":\"Bring water\",\"piece\":\"uprising\"},{\"id\":\"t2\",\"text\":\"Old one\"}],\"canEdit\":true,\"leads\":[\"uprising\",\"roller-disco\"]}"
+priv const SCALA_VIDEOS: str = "{\"videos\":[{\"id\":\"v1\",\"piece\":\"uprising\",\"title\":\"Run-through\",\"version\":\"e1afe5f\",\"size\":1234,\"songOffset\":-1.5,\"processing\":false,\"note\":\"\"},{\"id\":\"v2\",\"piece\":\"roller-disco\",\"title\":\"Warm-up\",\"version\":\"\",\"size\":0,\"processing\":true,\"note\":\"Making it.\"}],\"canEdit\":false,\"recentIds\":[\"v1\"],\"leads\":[]}"
+priv const SCALA_PRACTICE: str = "{\"piece\":\"Uprising\",\"url\":\"http://dance.localhost:8090/?piece=uprising#music\"}"
+priv const SCALA_LEFT: str = "{\"remaining\":3}"
+priv const SCALA_NONE: str = "null"
+
+priv const FIXTURE_KEY: str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+
+priv fn family_config(vault: Option<Vault>) -> Config {
+    Config {
+        port: 8090, base_domain: "localhost", web_dir: "", database_url: "", signing_key: std.bytes.of_str("a key for tests, 32 bytes or more"),
+        google: .None, github: .None, dev_login: true, vault: vault.clone(),
+    }
+}
+
+priv fn fixture_vault() -> Option<Vault> { parse_vault(FIXTURE_KEY) }
+
+priv fn family_caller(app: str, writes: Vec<str>) -> Caller { Caller { email: "ana@example.com", app: app.clone(), writes: writes.clone(), connection: "c" } }
+
+priv fn family_names(tools: Vec<mcp.Tool>) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in tools { out.push(t.name.clone()) }
+    out
+}
+
+priv fn family_tool(app: str, name: str) -> AgentTool {
+    for t in tools_of(app) { if t.name == name { return t.clone() } }
+    AgentTool { app: "", name: "", description: "" }
+}
+
+priv fn fam_row(cells: Vec<Option<str>>) -> Vec<Option<Vec<u8>>> { cells.map { c => if c is .Some(s) { .Some(std.bytes.of_str(s)) } else { .None } } }
+
+/// A database with `rows` for every SELECT. Every other statement is kept in `asked`, with its parameters, and changes nothing.
+priv layer Db.FamilyCanned(rows: Vec<Vec<Option<Vec<u8>>>>, asked: Shared<Mutex<Vec<str>>>): Db {
+    fn begin(stage: str) fails { DbFailed } {}
+    fn end(stage: str, keep: bool) fails { DbFailed } {}
+    fn query(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult fails { DbFailed } {
+        let out: Vec<Vec<Option<Vec<u8>>>> = []
+        if sql.trim().starts_with("SELECT") { for r in rows { out.push(r.clone()) } }
+        else {
+            let shown: Vec<str> = [sql.clone()]
+            for p in params { shown.push(std.text.to_hex(p.bytes ?? [])) }
+            Shared.with_mutex(asked) { mut a => a.push(std.text.join(shown, "\n")) }
+        }
+        pg.QueryResult { fields: [], rows: out, rows_affected: 1, command_tag: "" }
+    }
+}
+
+/// Runs `tool` at its app's MCP as Ana, with `rows` for every read: its answer, or its error's words, and what it would have written.
+priv fn fam_ran(config: Config, writes: Vec<str>, app: str, name: str, args: Map<str, str>, rows: Vec<Vec<Option<Vec<u8>>>>) -> (str, Vec<str>)
+    needs { std.sys.Clock, std.sys.Random, std.sys.Stdio }
+{
+    let asked = Shared.new_mutex<Vec<str>>([])
+    defer Shared.release_mutex_with<Vec<str>>(move asked) { move all => let _ = move all }
+    let out = provide { Db.FamilyCanned(rows, asked) } {
+        run_tool(config, family_caller(app, writes), family_tool(app, name), args) catch { mcp.ToolError { message } => "error: $message" }
+    }
+    (out, Shared.with_mutex(asked) { mut a => a.clone() })
+}
+
+priv fn fam_args(pairs: Vec<(str, str)>) -> Map<str, str> {
+    let m: Map<str, str> = Map.new()
+    for (k, v) in pairs { m.insert(k.clone(), v.clone()) }
+    m
+}
+
+test "each family app's tools are listed as the Scala app lists them, a write only once allowed" {
+    assert family_names(mcp_listed(family_caller("help", []), ["help"])) == ["my_check_ins", "my_documents", "document_excerpts", "my_cards", "check_in_options"]
+    assert family_names(mcp_listed(family_caller("help", ["help_record_check_in"]), ["help"])).contains("record_check_in")
+    assert family_names(mcp_listed(family_caller("list", []), ["list"])) == ["lists", "get_items"]
+    assert family_names(mcp_listed(family_caller("list", ["list_add_items"]), ["list"])) == ["lists", "get_items", "add_items"]
+    assert family_names(mcp_listed(family_caller("dance", []), ["dance"])) == ["get_schedule", "my_preferences", "list_todos", "list_videos", "practice_piece", "rehearsals_left", "next_showing", "next_rehearsal"]
+    // prepare_groceries reads for everyone, and writes only with List's key, so it's always listed and never marked read-only.
+    let feasts = mcp_listed(family_caller("feasts", []), ["feasts"])
+    assert family_names(feasts) == ["list_recipes", "get_recipe", "prepare_import", "prepare_groceries"]
+    assert feasts[3].annotations is .Some(a) && a.read_only == .Some(false) && feasts[2].annotations is .Some(b) && b.read_only == .Some(true)
+    let home = family_names(mcp_listed(family_caller(HOME, ["list_add_items"]), ["list", "feasts"]))
+    assert home.contains("list_add_items") && home.contains("feasts_prepare_groceries") && home.contains("feasts_get_recipe") && !home.contains("help_record_check_in")
+    let groceries = family_tool("feasts", "prepare_groceries")
+    assert consent_key(groceries) == "list_add_items" && root_name(groceries) == "feasts_prepare_groceries"
+    assert may_write(family_caller("feasts", ["list_add_items"]), groceries) && !may_write(family_caller("feasts", []), groceries)
+    assert !may_write(family_caller("feasts", ["list_add_items"]), family_tool("feasts", "get_recipe"))
+    let described = apps_described(family_config(.None), family_caller(HOME, []), ["feasts"])
+    assert described.contains("\"rootTool\":\"feasts_prepare_groceries\"") && described.contains("\"writes\":false")
+}
+
+test "the consent page offers List's key where Lists and Feasts are, and Help's where Help is" {
+    assert writes_for("list").len() == 1 && writes_for("list")[0].0 == "list_add_items" && writes_for("feasts")[0].0 == "list_add_items"
+    assert writes_for("help").len() == 1 && writes_for("help")[0].0 == "help_record_check_in"
+    assert writes_for("dance").is_empty() && writes_for(HOME).len() == 3
+}
+
+test "family tools' inputs are checked as the Scala app checks them" {
+    let add = family_tool("list", "add_items")
+    let both = try read_args(add, std.json.Value.parse("{\"items\":[\" 2 eggs \",\"\",\"milk\"],\"list\":\"Costco\"}") ?? std.json.Value.Null)
+    assert both.ok() is .Some(m) && m.lookup("items") == .Some("2 eggs\nmilk") && m.lookup("text") is .None
+    assert (try agent_pieces(fam_args([("text", "a"), ("items", "b")]))).err() is .Some(e) && e.message == "Give either text or items."
+    assert (try agent_pieces(fam_args([]))).is_err()
+    assert (try agent_pieces(fam_args([("text", "- [ ] eggs, 2 cups flour,\nhttps://example.org/x")]))).ok() == .Some(["eggs", "2 cups flour"])
+    assert (try agent_pieces(fam_args([("text", ",,")]))).err() is .Some(e) && e.message == "Nothing to add."
+    let many: Vec<str> = []
+    for i in 0..101u64 { many.push("thing $i") }
+    assert (try agent_pieces(fam_args([("items", std.text.join(many, "\n"))]))).err() is .Some(e) && e.message == "Add at most 100 items at once."
+    assert is_request_id("tacos-2026-12-21") && !is_request_id("a b") && !is_request_id("abcdefghij-abcdefghij-abcdefghij-abcdefgh") && is_request_id("abcdefghij-abcdefghij-abcdefghij-abcdefg")
+    assert java_take("abc", 2) == "ab" && java_take("a😀b", 2) == "a" && java_take("a😀b", 3) == "a😀"
+    let record = family_tool("help", "record_check_in")
+    assert (try read_args(record, std.json.Value.parse("{\"revision\":\"r\",\"group\":\"Good\"}") ?? std.json.Value.Null)).is_err()
+    let groceries = family_tool("feasts", "prepare_groceries")
+    assert (try read_args(groceries, std.json.Value.parse("{\"id\":\"r1\",\"add\":\"TRUE\"}") ?? std.json.Value.Null)).ok() is .Some(g) && g.lookup("add") == .Some("true")
+    assert (try read_args(groceries, std.json.Value.parse("{\"id\":\"r1\",\"add\":\"maybe\"}") ?? std.json.Value.Null)).is_err()
+}
+
+test "Help reads a record the Scala app sealed, and answers as the Scala app's tools do" {
+    provide { std.sys.Host } {
+        let config = family_config(fixture_vault())
+        let sealed: Vec<Vec<Option<Vec<u8>>>> = [fam_row([.Some(SCALA_HELP)])]
+        assert fam_ran(config, [], "help", "my_check_ins", fam_args([]), sealed).0 == SCALA_MOMENTS
+        assert fam_ran(config, [], "help", "my_documents", fam_args([]), sealed).0 == SCALA_DOCUMENTS
+        assert fam_ran(config, [], "help", "my_cards", fam_args([]), sealed).0 == SCALA_CARDS
+        let (options, wrote) = fam_ran(config, [], "help", "check_in_options", fam_args([]), sealed)
+        assert options.starts_with("{\"revision\":\"8a2a3e8e-0b1b-4c55-9d1e-6f5f1c1d2e3f\",\"groups\":[{\"label\":\"Good\",\"words\":[") && wrote.is_empty()
+        // Another key opens nothing, and nothing is written over it.
+        let (other, none) = fam_ran(family_config(parse_vault("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")), [], "help", "my_check_ins", fam_args([]), sealed)
+        assert other == "error: App refused or could not complete the request (HTTP 500)." && none.is_empty()
+        assert fam_ran(family_config(.None), [], "help", "my_cards", fam_args([]), sealed).0 == "error: App refused or could not complete the request (HTTP 503)."
+        assert fam_ran(config, [], "help", "document_excerpts", fam_args([("id", "not-a-uuid")]), sealed).0 == "error: App refused or could not complete the request (HTTP 404)."
+    }
+}
+
+test "a check-in from an agent is saved as the page saves one, to the copy it was offered, and only a word offered" {
+    provide { std.sys.Host } {
+        let config = family_config(fixture_vault())
+        let sealed: Vec<Vec<Option<Vec<u8>>>> = [fam_row([.Some(SCALA_HELP)])]
+        let rev = "8a2a3e8e-0b1b-4c55-9d1e-6f5f1c1d2e3f"
+        let (stale, none) = fam_ran(config, ["help_record_check_in"], "help", "record_check_in", fam_args([("revision", "old"), ("group", "Good"), ("word", "Calm")]), sealed)
+        assert stale == "error: Check-in options changed. Start again." && none.is_empty()
+        let (wrong, none2) = fam_ran(config, ["help_record_check_in"], "help", "record_check_in", fam_args([("revision", rev.clone()), ("group", "Good"), ("word", "Furious")]), sealed)
+        assert wrong == "error: Choose a group and word from check_in_options." && none2.is_empty()
+        let (saved, wrote) = fam_ran(config, ["help_record_check_in"], "help", "record_check_in", fam_args([("revision", rev.clone()), ("group", "good"), ("word", "hopeful")]), sealed)
+        assert saved.starts_with("{\"word\":\"Hopeful\",\"group\":\"Good\",\"at\":") && !saved.contains("prompt")
+        assert wrote.len() == 1 && wrote[0].starts_with("UPDATE help.people SET revision")
+        // What was sealed opens under the same key and label, as the Scala app opens it, with nothing of the old lost.
+        let parts = wrote[0].split("\n")
+        let vault = fixture_vault() ?? { assert false; return }
+        let plain = vault.open("profile:ana@example.com", std.enc.hex_decode_vec(parts[3])?) ?? []
+        let s = std.json.decode<help.State>(std.text.from_utf8_lossy(plain))?
+        assert s.moments.len() == 3 && s.moments[0].word == "Hopeful" && std.json.encode(s.moments.slice(1, 3).map { m => agent_moment(m) }) == SCALA_MOMENTS
+        assert s.revision != rev && s.documents.len() == 1 && std.json.encode(s.library.cards.map { c => AgentCard { text: c.text.clone(), group: c.group, document: c.document.clone() } }) == SCALA_CARDS
+    }
+}
+
+priv fn recipe_rows() -> Vec<Vec<Option<Vec<u8>>>> {
+    [
+        fam_row([.Some("r1"), .Some("Soup"), .Some("4"),
+            .Some("[{\"id\":\"i1\",\"name\":\"yellow onion\",\"amount\":1,\"prep\":\"diced\",\"onList\":true},{\"id\":\"i2\",\"name\":\"stock\",\"amount\":0.5,\"unit\":\"cup\"},{\"id\":\"i3\",\"name\":\"salt\",\"onList\":false},{\"id\":\"i4\",\"name\":\"flour\",\"amount\":2.25,\"unit\":\"cups\"},{\"id\":\"i5\",\"name\":\"eggs\",\"amount\":12,\"later\":\"kept\"}]"),
+            .Some("[{\"id\":\"s1\",\"text\":\"Chop.\",\"uses\":[\"i1\"]},{\"id\":\"s2\",\"text\":\"Simmer.\"}]"),
+            .None, .Some("https://example.org/soup#x"), .Some("[\"dinner\",\"soup\"]"), .Some("ana@example.com"), .Some("bo@example.com"),
+            .Some("2025-12-23T14:26:40"), .Some("123456"), .Some("2025-12-23T14:26:41"), .Some("000000")]),
+    ]
+}
+
+test "Feasts answers recipes as the Scala app's /api/recipes encodes them" {
+    provide { std.sys.Host } {
+        let config = family_config(.None)
+        assert fam_ran(config, [], "feasts", "get_recipe", fam_args([("id", "r1")]), recipe_rows()).0 == SCALA_RECIPE
+        assert fam_ran(config, [], "feasts", "list_recipes", fam_args([]), recipe_rows()).0 == "[$SCALA_RECIPE]"
+        let bare: Vec<Vec<Option<Vec<u8>>>> = [fam_row([.Some("r2"), .Some("Toast"), .None, .Some("[]"), .Some("[]"), .None, .None, .Some("[]"), .Some(""), .Some(""),
+            .Some("2025-12-23T14:26:42"), .Some("120000"), .Some("2025-12-23T14:26:43"), .Some("000100")])]
+        assert fam_ran(config, [], "feasts", "get_recipe", fam_args([("id", "r2")]), bare).0 == SCALA_BARE
+        assert fam_ran(config, [], "feasts", "get_recipe", fam_args([("id", "r3")]), []).0 == "error: App refused or could not complete the request (HTTP 404)."
+        let broken: Vec<Vec<Option<Vec<u8>>>> = [fam_row([.Some("r4"), .Some("Odd"), .None, .Some("{}"), .Some("[]"), .None, .None, .Some("[]"), .Some(""), .Some(""), .Some("x"), .Some("000000"), .Some("x"), .Some("000000")])]
+        assert fam_ran(config, [], "feasts", "list_recipes", fam_args([]), broken).0 == "error: App refused or could not complete the request (HTTP 500)."
+        assert java_instant("2025-12-23T14:26:40", "123000") == "2025-12-23T14:26:40.123Z" && scala_double(1.0) == "1.0" && scala_double(-1.5) == "-1.5"
+    }
+}
+
+test "prepare_groceries only prepares unless asked and allowed, and prepare_import never reads the link" {
+    provide { std.sys.Host } {
+        let config = family_config(.None)
+        let (prepared, wrote) = fam_ran(config, [], "feasts", "prepare_groceries", fam_args([("id", "r1")]), recipe_rows())
+        assert prepared == SCALA_PREPARED && wrote.is_empty()
+        let (refused, none) = fam_ran(config, [], "feasts", "prepare_groceries", fam_args([("id", "r1"), ("add", "true")]), recipe_rows())
+        assert refused == "error: Adding to Groceries needs the Add to family lists permission: authorize this connection again and tick it." && none.is_empty()
+        let (allowed, none2) = fam_ran(config, ["list_add_items"], "feasts", "prepare_groceries", fam_args([("id", "r1"), ("add", "false")]), recipe_rows())
+        assert allowed.contains("Not added yet. Call again with add=true") && none2.is_empty()
+        assert fam_ran(config, [], "feasts", "prepare_groceries", fam_args([("id", "../x")]), recipe_rows()).0 == "error: Choose a valid recipe ID."
+        let (found, _) = fam_ran(config, [], "feasts", "prepare_import", fam_args([("url", "https://example.org/soup")]), recipe_rows())
+        assert found == "{\"existing\":\"Soup\",\"url\":\"http://feasts.family.localhost:8090/recipes/r1\"}"
+        let (fresh, _) = fam_ran(config, [], "feasts", "prepare_import", fam_args([("url", "https://example.org/stew?a=1 2")]), recipe_rows())
+        assert fresh == "error: Supply one complete HTTP or HTTPS recipe URL."
+        let (review, _) = fam_ran(config, [], "feasts", "prepare_import", fam_args([("url", "https://example.org/stew")]), recipe_rows())
+        assert review == "{\"reviewUrl\":\"http://feasts.family.localhost:8090/recipes/new?review=https%3A%2F%2Fexample.org%2Fstew\",\"next\":\"Confirm paid extraction in Feasts, then review and save.\"}"
+    }
+}
+
+// Each answer is what Java's URI, Links.first and URLEncoder gave (feasts/fixtures/scala_mcp_fixtures.sc).
+test "a recipe link is taken or refused as the Scala app's prepare_import takes it" {
+    assert agent_recipe_url("https://example.org/soup") == true
+    assert agent_recipe_url("https://example.org/a b") == false
+    assert agent_recipe_url("https://example.org/soup.") == false
+    assert agent_recipe_url("https://user@example.org/x") == false
+    assert agent_recipe_url("http://exa_mple.org/x") == false
+    assert agent_recipe_url("www.example.org/x") == false
+    assert agent_recipe_url("ftp://example.org/x") == false
+    assert agent_recipe_url("https://example.org/x?q=a|b") == false
+    assert agent_recipe_url("https://example.org/(a)") == true
+    assert agent_recipe_url("https://example.org/a)") == false
+    assert agent_recipe_url("https://例え.jp/x") == false
+    assert agent_recipe_url("https://example.org/%zz") == false
+    assert agent_recipe_url("https://example.org:8080/x?y=1&z=%20#top") == true
+    assert agent_recipe_url("HTTPS://Example.org/x") == true
+    assert agent_recipe_url("https://[::1]/x") == true
+    assert agent_recipe_url("https://example.org/é") == true
+    assert form_encoded("https://example.org/soup?a=1&b=two words*~") == "https%3A%2F%2Fexample.org%2Fsoup%3Fa%3D1%26b%3Dtwo+words*%7E"
+    assert form_encoded("https://example.org/é#x") == "https%3A%2F%2Fexample.org%2F%C3%A9%23x"
+}
+
+priv fn schedule_row(events: str) -> Vec<Vec<Option<Vec<u8>>>> {
+    [fam_row([.Some("{\"updated\":\"2026-12-17\",\"official\":\"https://example.org\",\"pieces\":[{\"id\":\"uprising\",\"name\":\"Uprising\",\"style\":\"Theatrical Lyrical\",\"when\":\"Sundays\"},{\"id\":\"roller-disco\",\"name\":\"Roller Disco\",\"style\":\"Roller Disco\",\"when\":\"Fridays\"}],\"events\":$events}")])]
+}
+
+priv fn later_event(id: str, kind: str, day: str, pieces: str) -> str {
+    "{\"id\":\"$id\",\"title\":\"$id\",\"kind\":\"$kind\",\"start\":\"${day}T17:30:00-07:00\",\"end\":\"${day}T18:45:00-07:00\",\"place\":{\"name\":\"Hall\",\"town\":\"Town\"},\"pieces\":$pieces,\"mandatory\":false,\"allDay\":false,\"note\":\"\"}"
+}
+
+test "Move the Butte answers as the Scala app's tools do, from the schedule it wrote" {
+    provide { std.sys.Host } {
+        let config = family_config(.None)
+        assert fam_ran(config, [], "dance", "get_schedule", fam_args([]), schedule_row(SCALA_EVENTS)).0 == SCALA_EVENTS
+        assert fam_ran(config, [], "dance", "practice_piece", fam_args([("piece", "UPRISING")]), schedule_row(SCALA_EVENTS)).0 == SCALA_PRACTICE
+        assert fam_ran(config, [], "dance", "practice_piece", fam_args([("piece", "Tap")]), schedule_row(SCALA_EVENTS)).0 == "error: Choose one of Uprising, Roller Disco"
+        let later = "[${later_event("u1", "Rehearsal", "2099-01-04", "[\"uprising\"]")},${later_event("r1", "Rehearsal", "2099-01-05", "[\"roller-disco\"]")},${later_event("u2", "Rehearsal", "2099-01-11", "[\"uprising\"]")},${later_event("u3", "Rehearsal", "2099-01-18", "[\"uprising\"]")},${later_event("show", "Showing", "2099-02-01", "[]")}]"
+        assert fam_ran(config, [], "dance", "rehearsals_left", fam_args([("piece", "uprising")]), schedule_row(later)).0 == SCALA_LEFT
+        assert fam_ran(config, [], "dance", "next_showing", fam_args([]), schedule_row(later)).0 == later_event("show", "Showing", "2099-02-01", "[]")
+        assert fam_ran(config, [], "dance", "next_rehearsal", fam_args([("piece", "Roller Disco")]), schedule_row(later)).0 == later_event("r1", "Rehearsal", "2099-01-05", "[\"roller-disco\"]")
+        assert fam_ran(config, [], "dance", "next_showing", fam_args([]), schedule_row(SCALA_EVENTS.replace("2027-01-03", "2001-01-03"))).0 == SCALA_NONE
+        assert fam_ran(config, [], "dance", "get_schedule", fam_args([]), []).0 == "error: App refused or could not complete the request (HTTP 500)."
+        assert fam_ran(config, [], "dance", "my_preferences", fam_args([]), [fam_row([.Some(SCALA_PREFS)])]).0 == SCALA_PREFS
+        assert fam_ran(config, [], "dance", "my_preferences", fam_args([]), []).0 == SCALA_NO_PREFS
+        let todos = AgentTodos { todos: [AgentTodo { id: "t1", text: "Bring water", piece: .Some("uprising") }, AgentTodo { id: "t2", text: "Old one" }], canEdit: true, leads: ["uprising", "roller-disco"] }
+        assert std.json.encode(todos) == SCALA_TODOS
+    }
+}
+
+test "the videos are listed as the Scala app's /api/videos lists them" {
+    let rows: Vec<Vec<Option<Vec<u8>>>> = [
+        fam_row([.Some("v1"), .Some("uprising"), .Some("Run-through"), .Some("dance/videos/v1/720.mp4"), .Some("1234"), .Some("-1.5"), .Some("0"), .Some(""), .Some("1")]),
+        fam_row([.Some("v2"), .Some("roller-disco"), .Some("Warm-up"), .None, .Some("0"), .None, .Some("1"), .Some("Making it."), .Some("0")]),
+    ]
+    let asked = Shared.new_mutex<Vec<str>>([])
+    defer Shared.release_mutex_with<Vec<str>>(move asked) { move all => let _ = move all }
+    provide { Db.FamilyCanned(rows, asked) } { assert (try agent_videos(false, [])).ok() == .Some(SCALA_VIDEOS) }
+    assert java_hash_hex("dance/videos/v1/720.mp4") == "e1afe5f"
+    assert java_hash_hex("a") == "61"
+    assert java_hash_hex("") == "0"
+    assert java_hash_hex("ünïcødé/😀.mp4") == "a157a67e"
+    assert java_hash_hex("dance/videos/1f3d4e8a-9c6b-2d4e-6f8a-0b1c5b0c7a2e/file.mp4") == "c5e8cf7e"
+}
+
+test "what's on a list is given as the Scala app's ListTools gives it" {
+    let v = list.View {
+        list: list.Summary { id: "groceries", name: "Groceries", groceries: true, open: 2, kind: "groceries" },
+        sections: [
+            list.Section { name: "Produce", rows: [list.Row { id: "a", name: "onions", amountText: "2", sources: ["Soup"], addedBy: "Ana", note: " " }] },
+            list.Section { name: "Bakery", rows: [] },
+            list.Section { name: "Dairy & Eggs", rows: [list.Row { id: "b", name: "milk", checked: true }] },
+        ],
+    }
+    assert std.json.encode(agent_view("http://list.family.localhost:8090", v, .Some("a store"))) == "{\"list\":\"Groceries\",\"open\":2,\"shopping\":\"a store\",\"sections\":[{\"name\":\"Produce\",\"rows\":[{\"displayText\":\"onions\",\"amountText\":\"2\",\"checked\":false,\"sources\":[\"Soup\"],\"addedBy\":\"Ana\"}]},{\"name\":\"Dairy & Eggs\",\"rows\":[{\"displayText\":\"milk\",\"checked\":true}]}],\"url\":\"http://list.family.localhost:8090/\"}"
+    v.list = list.Summary { id: "costco", name: "Costco" }
+    assert std.json.encode(agent_view("http://x", v, .None)).ends_with("\"url\":\"http://x/lists/costco\"}") && !std.json.encode(agent_view("http://x", v, .None)).contains("shopping")
+}
+
+test "without the database, each family tool says the app couldn't, and nothing is written" {
+    provide { std.sys.Host } {
+        let config = family_config(fixture_vault())
+        for (app, name) in [("help", "my_check_ins"), ("list", "lists"), ("list", "get_items"), ("feasts", "list_recipes"), ("dance", "list_todos"), ("dance", "get_schedule")] {
+            let out = provide { Db.FamilyAway } { run_tool(config, family_caller(app, []), family_tool(app, name), fam_args([])) catch { mcp.ToolError { message } => message } }
+            assert out == "App refused or could not complete the request (HTTP 500)."
+        }
+    }
+}
+
+/// No database: every query fails.
+priv layer Db.FamilyAway: Db {
+    fn begin(stage: str) fails { DbFailed } {}
+    fn end(stage: str, keep: bool) fails { DbFailed } {}
+    fn query(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult fails { DbFailed } { fail DbFailed {} }
+}
+
+test "blood-mcp answers with the family tools, and a write not allowed isn't there to call" {
+    provide { std.sys.Host } {
+        let listed = rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", caller_at("list", []))
+        assert listed.contains("\"get_items\"") && !listed.contains("add_items")
+        let refused = rpc("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"add_items\",\"arguments\":{\"text\":\"eggs\"}}}", caller_at("list", []))
+        assert refused.contains("App or tool unavailable for this account.") && refused.contains("\"isError\":true")
+        let down = rpc("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"add_items\",\"arguments\":{\"text\":\"eggs\"}}}", caller_at("list", ["list_add_items"]))
+        assert down.contains("App refused or could not complete the request (HTTP 500).")
+        let both = rpc("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"add_items\",\"arguments\":{\"text\":\"eggs\",\"items\":[\"milk\"]}}}", caller_at("list", ["list_add_items"]))
+        assert both.contains("Give either text or items.")
+        let schedule = rpc("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/list\"}", caller_at("dance", []))
+        assert schedule.contains("\"next_rehearsal\"") && schedule.contains("\"readOnlyHint\":true") && !schedule.contains("\"readOnlyHint\":false")
+        let help = rpc("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"document_excerpts\",\"arguments\":{\"id\":\"../x\"}}}", caller_at("help", []))
+        assert help.contains("Supply a valid id from the list tool.")
+    }
+}

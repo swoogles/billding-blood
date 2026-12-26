@@ -1,0 +1,245 @@
+/// Family Feasts for agents, as the Scala app's `FeastsTools` and `FeastsApp.agentReads`: the recipes as its `/api/recipes`
+/// answers them, whether a link is a recipe already here, and a recipe's groceries, which go onto Groceries only when asked
+/// and only for a connection allowed to add to family lists. They go on through the recipe page's own route
+/// (`put_on_groceries`), so they replace what that recipe had there, and Undo and Remove still work. Nothing here changes a
+/// recipe.
+namespace billding
+
+pub fn feasts_tools() -> Vec<AgentTool> {
+    [
+        AgentTool { app: "feasts", name: "list_recipes", description: "Family recipes with ingredients, grocery selections and steps.", kind: .Read },
+        AgentTool { app: "feasts", name: "get_recipe", description: "One recipe by id from list_recipes.", kind: .ReadById },
+        AgentTool {
+            app: "feasts", name: "prepare_import",
+            description: "Check for an existing recipe URL. Offer the review link for explicit paid AI import confirmation in Feasts. This tool never spends money or saves a recipe.",
+            fields: [AgentField { name: "url", description: "Complete recipe page URL.", example: "https://example.org/soup" }],
+        },
+        AgentTool {
+            app: "feasts", name: "prepare_groceries", permission: "list_add_items",
+            description: "A recipe's checked ingredients for the family's Groceries list (in the List app). By default only prepares them and changes nothing. Set add=true only when the user asks to put them on Groceries: they go on as the recipe's, replacing what it had there, so Undo and Remove in Feasts and List still work.",
+            fields: [
+                AgentField { name: "id", description: "Recipe ID from list_recipes.", example: "recipe-123" },
+                AgentField { name: "add", description: "true to put them on Groceries now (needs the Add to family lists permission). Omit to only prepare.", example: "false", optional: true, kind: .Flag },
+            ],
+        },
+    ]
+}
+
+/// A recipe as the Scala app's `RecipeStore` reads it: who made and changed it by email, and when, as Java writes an instant.
+pub struct AgentRecipe {
+    pub id: str,
+    pub title: str,
+    pub servings: Option<i64> = .None,
+    pub ingredients: Vec<cookbook.Ingredient> = [],
+    pub steps: Vec<feasts.Step> = [],
+    pub notes: Option<str> = .None,
+    pub sourceUrl: Option<str> = .None,
+    pub tags: Vec<str> = [],
+    pub createdBy: str = "",
+    pub updatedBy: str = "",
+    pub createdAt: str = "",
+    pub updatedAt: str = "",
+}
+
+pub fn run_feasts(config: Config, caller: Caller, tool: AgentTool, args: Map<str, str>) -> str
+    needs { Db, std.sys.Random, std.sys.Stdio } fails { mcp.ToolError }
+{
+    let base = site_url(config, "feasts")
+    feasts_answer(base, tool.name, args, canonical_email(caller.email), may_write(caller, tool)) catch {
+        DbFailed {} => fail app_refused(500),
+        Refusal { status, .. } => fail app_refused(status),
+        mcp.ToolError { message } => fail mcp.ToolError { message },
+    }
+}
+
+priv fn feasts_answer(base: str, name: str, args: Map<str, str>, me: str, writes: bool) -> str
+    needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcp.ToolError }
+{
+    if name == "list_recipes" { return "[${std.text.join(agent_recipes("")?.map { r => recipe_json(r) }, ",")}]" }
+    if name == "get_recipe" { return recipe_json(agent_recipe(args.lookup("id") ?? "")?) }
+    if name == "prepare_import" { return agent_import(base, args.lookup("url") ?? "")? }
+    if name == "prepare_groceries" { return agent_groceries(base, args, me, writes)? }
+    fail unavailable()
+}
+
+/// Every recipe, newest first, or the one with id `one`, groceries first, as `RecipeStore.all` and `find` read them.
+/// One whose ingredients or steps can't be read fails the read, as it does the Scala app's.
+pub fn agent_recipes(one: str) -> Vec<AgentRecipe> needs { Db, std.sys.Stdio } fails { DbFailed } {
+    let which = if one.is_empty() { "" } else { "WHERE id = $$1" }
+    let params: Vec<pg.Param> = if one.is_empty() { [] } else { [t(one)] }
+    let found = Db.query("feasts-agent-recipes", """
+        SELECT id, title, servings::text, ingredients::text, steps::text, notes, source_url, to_json(tags), created_by, updated_by,
+          to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS'), to_char(created_at, 'US'),
+          to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS'), to_char(updated_at, 'US')
+        FROM feasts.recipes $which ORDER BY created_at DESC, id
+        """, params)?
+    let out: Vec<AgentRecipe> = []
+    for row in found.rows {
+        let id = text_at(row, 0)
+        let ingredients = std.json.decode<Vec<cookbook.Ingredient>>(text_at(row, 3)) catch { e => { log("error", "feasts-agent", "a recipe's ingredients can't be read ($e)", id); fail DbFailed {} } }
+        let steps = std.json.decode<Vec<feasts.Step>>(text_at(row, 4)) catch { e => { log("error", "feasts-agent", "a recipe's steps can't be read ($e)", id); fail DbFailed {} } }
+        out.push(AgentRecipe {
+            title: text_at(row, 1), servings: if opt_at(row, 2) is .Some(n) { (try std.num.parse_i64(n)).ok() } else { .None },
+            ingredients: feasts.groceries_first(ingredients), steps, notes: opt_at(row, 5), sourceUrl: opt_at(row, 6), tags: words_at(row, 7),
+            createdBy: text_at(row, 8), updatedBy: text_at(row, 9),
+            createdAt: java_instant(text_at(row, 10), text_at(row, 11)), updatedAt: java_instant(text_at(row, 12), text_at(row, 13)), id,
+        })
+    }
+    out
+}
+
+/// One recipe, as `GET /api/recipes/{id}` finds it.
+priv fn agent_recipe(id: str) -> AgentRecipe needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let found = agent_recipes(id)?
+    if found.is_empty() { fail no_such("recipe") }
+    found[0].clone()
+}
+
+/// An instant as Java's `Instant.toString` writes it: seconds always, and a fraction only as long as it needs, in threes.
+pub fn java_instant(seconds: str, micros: str) -> str {
+    if micros == "000000" || micros.len() != 6 { "${seconds}Z" }
+    else if micros.ends_with("000") { "$seconds.${micros[0..3]}Z" }
+    else { "$seconds.${micros}Z" }
+}
+
+/// A number as zio-json writes a Scala `Double`: a whole one with ".0".
+pub fn scala_double(x: f64) -> str {
+    let s = "$x"
+    if s.contains(".") || s.contains("e") || s.contains("E") || s.contains("n") { s } else { "$s.0" }
+}
+
+priv fn opt_field(name: str, v: Option<str>) -> str { if v is .Some(s) { ",\"$name\":${std.json.encode(s)}" } else { "" } }
+
+priv fn amount_field(v: Option<f64>) -> str { if v is .Some(a) { ",\"amount\":${scala_double(a)}" } else { "" } }
+
+/// An ingredient as the Scala app's `Ingredient` encodes it: what isn't there is left out.
+pub fn ingredient_json(i: cookbook.Ingredient) -> str {
+    "{\"id\":${std.json.encode(i.id)},\"name\":${std.json.encode(i.name)}${amount_field(i.amount)}${opt_field("unit", i.unit)}${opt_field("prep", i.prep)},\"onList\":${i.onList}}"
+}
+
+/// A recipe as the Scala app's `Recipe` encodes it.
+pub fn recipe_json(r: AgentRecipe) -> str {
+    let servings = if r.servings is .Some(n) { ",\"servings\":$n" } else { "" }
+    let ingredients = std.text.join(r.ingredients.map { i => ingredient_json(i) }, ",")
+    "{\"id\":${std.json.encode(r.id)},\"title\":${std.json.encode(r.title)}$servings,\"ingredients\":[$ingredients],\"steps\":${std.json.encode(r.steps)}${opt_field("notes", r.notes)}${opt_field("sourceUrl", r.sourceUrl)},\"tags\":${std.json.encode(r.tags)},\"createdBy\":${std.json.encode(r.createdBy)},\"updatedBy\":${std.json.encode(r.updatedBy)},\"createdAt\":${std.json.encode(r.createdAt)},\"updatedAt\":${std.json.encode(r.updatedAt)}}"
+}
+
+/// `url` with what's after its `#` left off.
+priv fn before_hash(url: str) -> str { if (try url.find("#")).ok() is .Some(at) { url[0..at].clone() } else { url.clone() } }
+
+/// Whether `prepare_import` takes `url`, as the Scala app checks it: a whole http or https link by `Links.first`'s rule, that
+/// Java's `URI` reads, with a host and no user in it.
+pub fn agent_recipe_url(url: str) -> bool {
+    if txt.count_chars(url) > 4000 { return false }
+    let low = std.text.ascii_lower_str(url)
+    let rest = if low.starts_with("https://") { url[8..].clone() } else if low.starts_with("http://") { url[7..].clone() } else { return false }
+    // What Links' pattern stops at, and what Java's URI never takes.
+    let opens: u64 = 0
+    let closes: u64 = 0
+    let hashes: u64 = 0
+    for c in url.chars() {
+        if c <= 32 || c == 127 || c == '<' || c == '>' || c == '"' || c == '\'' || c == '\\' || c == '^' || c == '`' || c == '{' || c == '|' || c == '}' { return false }
+        if c == '(' { opens += 1 } else if c == ')' { closes += 1 } else if c == '#' { hashes += 1 }
+    }
+    if hashes > 1 { return false }
+    // A sentence's closing punctuation would be left out of the link.
+    let last = url.byte(url.len() - 1)
+    if ".,;:!?]}".contains(std.text.from_scalar(last.to_u32())) || (last == 41 && opens < closes) { return false }
+    // Every % starts an escape.
+    for i in 0..url.len() {
+        if url.byte(i) != 37 { continue }
+        if i + 2 >= url.len() { return false }
+        if !is_hex(url.byte(i + 1)) || !is_hex(url.byte(i + 2)) { return false }
+    }
+    let end = loop (i: u64 = 0) {
+        if i >= rest.len() { break i }
+        let b = rest.byte(i)
+        if b == 47 || b == 63 || b == 35 { break i }
+        continue(i + 1)
+    }
+    let authority = rest[0..end].clone()
+    if authority.contains("@") || authority.contains("[") && !authority.starts_with("[") { return false }
+    agent_host(authority)
+}
+
+priv fn is_hex(b: u8) -> bool { (b >= 48 && b <= 57) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102) }
+
+/// Whether Java's URI finds a host in this authority: a name, an IPv4 address or a bracketed IPv6 one, then perhaps a port.
+priv fn agent_host(authority: str) -> bool {
+    let host = authority.clone()
+    if authority.starts_with("[") {
+        let .Some(close) = (try authority.find("]")).ok() else { return false }
+        let inside = authority[1..close].clone()
+        if inside.is_empty() { return false }
+        for i in 0..inside.len() { let b = inside.byte(i); if !(is_hex(b) || b == 58 || b == 46) { return false } }
+        let after = authority[close + 1..].clone()
+        return after.is_empty() || (after.starts_with(":") && is_port(after[1..]))
+    }
+    if (try authority.find(":")).ok() is .Some(colon) {
+        if !is_port(authority[colon + 1..]) { return false }
+        host = authority[0..colon].clone()
+    }
+    let labels = host.split(".")
+    if host.is_empty() || labels.is_empty() { return false }
+    for i in 0..labels.len() {
+        let l = labels[i].clone()
+        if l.is_empty() { return i == labels.len() - 1 && i > 0 }
+        for j in 0..l.len() { let b = l.byte(j); if !((b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45) { return false } }
+        if l.byte(0) == 45 || l.byte(l.len() - 1) == 45 { return false }
+    }
+    let top = labels[labels.len() - 1].clone()
+    let top_start = if top.is_empty() { 48u8 } else { top.byte(0) }
+    let numeric = labels.len() == 4 && labels.all { l => !l.is_empty() && l.len() <= 3 && (try std.num.parse_u64(l)).ok() is .Some(n) && n <= 255 }
+    numeric || (top_start >= 65 && top_start <= 90) || (top_start >= 97 && top_start <= 122)
+}
+
+priv fn is_port(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) < 48 || s.byte(i) > 57 { return false } }
+    true
+}
+
+/// As Java's `URLEncoder.encode(s, UTF_8)`: letters, digits and `.-*_` as they are, a space as `+`, and every other byte as `%XX`.
+pub fn form_encoded(s: str) -> str {
+    let out: str = ""
+    let digits = "0123456789ABCDEF"
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 46 || b == 45 || b == 42 || b == 95 { out.push(std.text.from_scalar(b.to_u32())) }
+        else if b == 32 { out.push("+") }
+        else { out.push("%${digits[(b / 16).to_u64()..(b / 16).to_u64() + 1]}${digits[(b % 16).to_u64()..(b % 16).to_u64() + 1]}") }
+    }
+    out
+}
+
+/// Whether a recipe from `url` is here already, or where to review importing it. Nothing is read from the link, and nothing saved.
+priv fn agent_import(base: str, url: str) -> str needs { Db, std.sys.Stdio } fails { DbFailed, mcp.ToolError } {
+    if !agent_recipe_url(url) { fail mcp.ToolError { message: "Supply one complete HTTP or HTTPS recipe URL." } }
+    let wanted = before_hash(url)
+    for r in agent_recipes("")? {
+        if r.sourceUrl is .Some(s) && before_hash(s) == wanted {
+            return "{\"existing\":${std.json.encode(r.title)},\"url\":${std.json.encode("$base/recipes/${r.id}")}}"
+        }
+    }
+    "{\"reviewUrl\":${std.json.encode("$base/recipes/new?review=${form_encoded(url)}")},\"next\":\"Confirm paid extraction in Feasts, then review and save.\"}"
+}
+
+/// A recipe's checked ingredients, as `FeastsTools.prepare_groceries` gives them, put on Groceries only with `add` and leave.
+priv fn agent_groceries(base: str, args: Map<str, str>, me: str, writes: bool) -> str
+    needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcp.ToolError }
+{
+    let id = args.lookup("id") ?? ""
+    let add = args.lookup("add") == .Some("true")
+    if !is_agent_id(id) { fail mcp.ToolError { message: "Choose a valid recipe ID." } }
+    if add && !writes { fail mcp.ToolError { message: "Adding to Groceries needs the Add to family lists permission: authorize this connection again and tick it." } }
+    let r = agent_recipe(id)?
+    let chosen = r.ingredients.filter { i => i.onList && !i.to_buy().is_empty() }
+    if chosen.is_empty() { fail mcp.ToolError { message: "No ingredients marked for groceries." } }
+    let next = if add {
+        put_on_groceries(id, feasts.AddGroceries { ingredients: chosen.map { i => i.id.clone() } }, me)?
+        log("info", "feasts-agent", "a recipe's groceries put on by an agent", "${chosen.len()}")
+        "On Groceries now. To undo, remove them on the recipe in Feasts or from one of its items in List."
+    } else if writes { "Not added yet. Call again with add=true if the user wants them on Groceries." }
+    else { "Not added. Offer the recipe link, whose Add to Groceries button adds them." }
+    let groceries = std.text.join(chosen.map { i => "{\"name\":${std.json.encode(i.name)}${amount_field(i.amount)}${opt_field("unit", i.unit)}}" }, ",")
+    "{\"title\":${std.json.encode(r.title)},\"ingredients\":[$groceries],\"url\":${std.json.encode("$base/recipes/$id#groceries")},\"added\":$add,\"next\":${std.json.encode(next)}}"
+}

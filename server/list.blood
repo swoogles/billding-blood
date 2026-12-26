@@ -159,16 +159,8 @@ priv fn change_one_list(req: http.Request, route: u32, id: str, me: str) needs {
         set_kind(id, kind)?
     } else if route == LIST_ARCHIVE { set_archived(id, true)? }
     else if route == LIST_UNARCHIVE { set_archived(id, false)? }
-    else if route == LIST_ADD {
-        let pieces = sent<list.AddItems>(req)?.pieces
-        if pieces.len() > list.MAX_PIECES { fail asks("At most ${list.MAX_PIECES} at once.") }
-        let tidy: Vec<list.Piece> = []
-        for p in pieces {
-            check_id(p.id, "item")?
-            tidy.push(list.Piece { id: p.id.clone(), text: text_of(p.text, "name", list.MAX_TEXT)? })
-        }
-        add_items(id, tidy, me)?
-    } else if route == LIST_CHECK_ALL {
+    else if route == LIST_ADD { add_typed(id, sent<list.AddItems>(req)?.pieces, me)? }
+    else if route == LIST_CHECK_ALL {
         let ids = sent<list.ItemIds>(req)?.ids
         if ids.len() > 2000 { fail asks("Too many at once.") }
         for i in ids { check_id(i, "item")? }
@@ -178,6 +170,18 @@ priv fn change_one_list(req: http.Request, route: u32, id: str, me: str) needs {
         check_id(trip.id, "trip")?
         start_trip(id, trip, me)?
     }
+}
+
+/// What was typed onto list `id`, by a page or an agent (mcp_list.blood): checked as the add route checks it, then each
+/// piece merged by its key (list_store.blood).
+pub fn add_typed(id: str, pieces: Vec<list.Piece>, me: str) needs { Db } fails { DbFailed, Refusal } {
+    if pieces.len() > list.MAX_PIECES { fail asks("At most ${list.MAX_PIECES} at once.") }
+    let tidy: Vec<list.Piece> = []
+    for p in pieces {
+        check_id(p.id, "item")?
+        tidy.push(list.Piece { id: p.id.clone(), text: text_of(p.text, "name", list.MAX_TEXT)? })
+    }
+    add_items(id, tidy, me)?
 }
 
 priv fn change_item(req: http.Request, route: u32, id: str, me: str) needs { Db } fails { DbFailed, Refusal } {

@@ -1,0 +1,193 @@
+/// Move the Butte for agents, as the Scala app's `DanceTools` and `DanceApp.agentReads`: the schedule, someone's own picks,
+/// the leaders' to-dos and videos, and when a piece next rehearses or the next showing is. All of them read; none changes
+/// anything. The schedule is the one the Scala app leaves in `dance.schedule` from its Butte.scala, read as it wrote it.
+namespace billding
+
+pub fn dance_tools() -> Vec<AgentTool> {
+    [
+        AgentTool { app: "dance", name: "get_schedule", description: "Show events, dates, venues and pieces.", kind: .Read },
+        AgentTool { app: "dance", name: "my_preferences", description: "My selected pieces, checklist and personal tasks.", kind: .Read },
+        AgentTool { app: "dance", name: "list_todos", description: "To-dos posted by piece leaders.", kind: .Read },
+        AgentTool { app: "dance", name: "list_videos", description: "Teaching videos for each piece.", kind: .Read },
+        AgentTool { app: "dance", name: "practice_piece", description: "Return the practice player link for a piece. The user presses Play.", fields: [piece_field(false)] },
+        AgentTool { app: "dance", name: "rehearsals_left", description: "Count regular rehearsals for one piece, including any in progress, as on Home.", fields: [piece_field(false)] },
+        AgentTool { app: "dance", name: "next_showing", description: "Next choreography showing, with time, venue and notes. Null if the season's showings are over." },
+        AgentTool {
+            app: "dance", name: "next_rehearsal", fields: [piece_field(true)],
+            description: "Next regular rehearsal across my saved pieces, or for a specified piece. Includes time, piece and venue. Null if none remain.",
+        },
+    ]
+}
+
+priv fn piece_field(optional: bool) -> AgentField { AgentField { name: "piece", description: "Piece name or ID.", example: "Uprising", optional } }
+
+/// A date as the Scala app's `Event` encodes it.
+@derive(std.Json)
+pub struct AgentEvent {
+    pub id: str,
+    pub title: str,
+    pub kind: str,
+    pub start: str,
+    pub end: str,
+    pub place: dance.Place,
+    pub pieces: Vec<str> = [],
+    pub mandatory: bool = false,
+    pub allDay: bool = false,
+    pub note: str = "",
+}
+
+@derive(std.Json)
+pub struct AgentPiece {
+    pub id: str,
+    pub name: str,
+}
+
+/// What of `dance.schedule` the tools read: Butte.scala's pieces and events, in its order.
+@derive(std.Json)
+pub struct AgentSchedule {
+    pub pieces: Vec<AgentPiece> = [],
+    pub events: Vec<AgentEvent> = [],
+}
+
+@derive(std.Json)
+pub struct AgentOwnTodo {
+    pub id: str,
+    pub text: str,
+    pub done: bool = false,
+    @std.Json(omit_empty: true) pub piece: Option<str> = .None,
+}
+
+/// Someone's picks, as the Scala app's `Prefs` encodes them.
+@derive(std.Json)
+pub struct AgentPrefs {
+    pub pieces: Vec<str> = [],
+    pub done: Vec<str> = [],
+    pub own: Vec<AgentOwnTodo> = [],
+    pub chosen: bool = false,
+}
+
+@derive(std.Json)
+pub struct AgentTodo {
+    pub id: str,
+    pub text: str,
+    @std.Json(omit_empty: true) pub piece: Option<str> = .None,
+}
+
+/// The leaders' to-dos, as `/api/todos`' `TodoList`.
+@derive(std.Json)
+pub struct AgentTodos {
+    pub todos: Vec<AgentTodo>,
+    pub canEdit: bool,
+    pub leads: Vec<str>,
+}
+
+pub fn run_dance(config: Config, caller: Caller, name: str, args: Map<str, str>) -> str
+    needs { Db, std.sys.Clock, std.sys.Stdio } fails { mcp.ToolError }
+{
+    let base = site_url(config, "dance")
+    dance_answer(config, base, name, args, caller.email) catch {
+        DbFailed {} => fail app_refused(500),
+        Refusal { status, .. } => fail app_refused(status),
+        mcp.ToolError { message } => fail mcp.ToolError { message },
+    }
+}
+
+priv fn dance_answer(config: Config, base: str, name: str, args: Map<str, str>, who: str) -> str
+    needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal, mcp.ToolError }
+{
+    let me = canonical_email(who)
+    if name == "my_preferences" { return std.json.encode(agent_prefs(prefs_of(me, "")?)) }
+    if name == "list_todos" {
+        let leads = leads_of(config, who, me)?
+        let todos = dance_todos()?.map { d => AgentTodo { id: d.id.clone(), text: d.text.clone(), piece: d.piece.clone() } }
+        return std.json.encode(AgentTodos { todos, canEdit: !leads.is_empty(), leads })
+    }
+    if name == "list_videos" {
+        let leads = leads_of(config, who, me)?
+        return agent_videos(!leads.is_empty(), leads)?
+    }
+    let s = agent_schedule()?
+    if name == "get_schedule" { return std.json.encode(s.events) }
+    if name == "practice_piece" {
+        let p = agent_piece(s, args.lookup("piece") ?? "")?
+        return "{\"piece\":${std.json.encode(p.name)},\"url\":${std.json.encode("$base/?piece=${p.id}#music")}}"
+    }
+    let now = std.sys.Clock.wall()
+    if name == "rehearsals_left" {
+        let p = agent_piece(s, args.lookup("piece") ?? "")?
+        let n = upcoming(s, "Rehearsal", true, now).filter { e => e.pieces.contains(p.id) }.len()
+        return "{\"remaining\":$n}"
+    }
+    if name == "next_showing" { return first_event(upcoming(s, "Showing", false, now)) }
+    if name == "next_rehearsal" {
+        let ids: Vec<str> = if args.lookup("piece") is .Some(asked) { [agent_piece(s, asked)?.id] } else { prefs_of(me, "")?.pieces }
+        if ids.is_empty() { fail mcp.ToolError { message: "No saved pieces. Ask which piece to check." } }
+        return first_event(upcoming(s, "Rehearsal", false, now).filter { e => e.pieces.is_empty() || e.pieces.any { p => ids.contains(p) } })
+    }
+    fail unavailable()
+}
+
+priv fn agent_prefs(p: dance.Prefs) -> AgentPrefs {
+    AgentPrefs { pieces: p.pieces.clone(), done: p.done.clone(), own: p.own.map { o => AgentOwnTodo { id: o.id.clone(), text: o.text.clone(), done: o.done, piece: o.piece.clone() } }, chosen: p.chosen }
+}
+
+/// The schedule as the Scala app last wrote it. Without one the dates can't be answered.
+pub fn agent_schedule() -> AgentSchedule needs { Db, std.sys.Stdio } fails { DbFailed } {
+    let .Some(body) = first_of(Db.query("dance-agent-schedule", "SELECT body::text FROM dance.schedule", [])?) else { fail DbFailed {} }
+    std.json.decode<AgentSchedule>(body) catch { e => { log("error", "dance-agent", "the schedule can't be read ($e)", ""); fail DbFailed {} } }
+}
+
+/// A piece by its id or name, whatever the case.
+priv fn agent_piece(s: AgentSchedule, value: str) -> AgentPiece fails { mcp.ToolError } {
+    let wanted = std.text.lower(value)
+    for p in s.pieces { if std.text.lower(p.id) == wanted || std.text.lower(p.name) == wanted { return p.clone() } }
+    fail mcp.ToolError { message: "Choose one of ${std.text.join(s.pieces.map { p => p.name.clone() }, ", ")}" }
+}
+
+/// The dates of `kind` still to start, or with `current` still to end, in the schedule's order.
+pub fn upcoming(s: AgentSchedule, kind: str, current: bool, now: std.time.Timestamp) -> Vec<AgentEvent> {
+    s.events.filter { e => e.kind == kind && (try std.time.parse_rfc3339(if current { e.end } else { e.start })).ok() is .Some(at) && at > now }
+}
+
+priv fn first_event(events: Vec<AgentEvent>) -> str { if events.is_empty() { "null" } else { std.json.encode(events[0]) } }
+
+/// Java's `Integer.toHexString(s.hashCode)`, which the Scala app gives as a video's version.
+pub fn java_hash_hex(s: str) -> str {
+    let h: u32 = 0
+    for c in s.chars() {
+        if c > 0xFFFF {
+            let v = c - 0x10000
+            h = java_step(java_step(h, 0xD800 + (v >> 10)), 0xDC00 + (v & 0x3FF))
+        } else { h = java_step(h, c) }
+    }
+    let digits = "0123456789abcdef"
+    if h == 0 { return "0" }
+    let out: str = ""
+    loop (x: u32 = h) {
+        if x == 0 { break }
+        out = "${digits[(x % 16).to_u64()..(x % 16).to_u64() + 1]}$out"
+        continue(x / 16)
+    }
+    out
+}
+
+/// One more UTF-16 unit of Java's `String.hashCode`.
+@overflow(wrap)
+priv fn java_step(h: u32, unit: u32) -> u32 { h * 31 + unit }
+
+/// The videos as the Scala app's `/api/videos` lists them, made and being made alike, in the leaders' order.
+priv fn agent_videos(can_edit: bool, leads: Vec<str>) -> str needs { Db } fails { DbFailed } {
+    let found = Db.query("dance-agent-videos", """
+        SELECT id, piece, title, file_key, size::text, song_offset::text, (state = 'processing')::int, note, (created_at > now() - interval '7 days')::int
+        FROM dance.videos WHERE removed_at IS NULL AND original_key IS NOT NULL ORDER BY position, created_at
+        """, [])?
+    let videos: Vec<str> = []
+    let recent: Vec<str> = []
+    for row in found.rows {
+        let version = if opt_at(row, 3) is .Some(key) { java_hash_hex(key) } else { "" }
+        let offset = if opt_at(row, 5) is .Some(o) && (try std.num.parse_f64(o)).ok() is .Some(x) { ",\"songOffset\":${scala_double(x)}" } else { "" }
+        videos.push("{\"id\":${std.json.encode(text_at(row, 0))},\"piece\":${std.json.encode(text_at(row, 1))},\"title\":${std.json.encode(text_at(row, 2))},\"version\":${std.json.encode(version)},\"size\":${number_at(row, 4)}$offset,\"processing\":${number_at(row, 6) == 1},\"note\":${std.json.encode(text_at(row, 7))}}")
+        if number_at(row, 8) == 1 { recent.push(text_at(row, 0)) }
+    }
+    "{\"videos\":[${std.text.join(videos, ",")}],\"canEdit\":$can_edit,\"recentIds\":${std.json.encode(recent)},\"leads\":${std.json.encode(leads)}}"
+}

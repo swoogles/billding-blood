@@ -134,7 +134,7 @@ pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> 
 }
 
 /// Admins and people given the app lead every piece. Others lead those an admin made them leader of.
-priv fn leads_of(config: Config, who: str, me: str) -> Vec<str> needs { Db } fails { DbFailed } {
+pub fn leads_of(config: Config, who: str, me: str) -> Vec<str> needs { Db } fails { DbFailed } {
     let out: Vec<str> = []
     if config.is_admin(who) || lets_into(targets_of(who)?, "dance", []) {
         for p in dance.pieces() { out.push(p.id.clone()) }
@@ -145,7 +145,7 @@ priv fn leads_of(config: Config, who: str, me: str) -> Vec<str> needs { Db } fai
 }
 
 /// What they've picked. `lock` is "" or "FOR UPDATE".
-priv fn prefs_of(me: str, lock: str) -> dance.Prefs needs { Db, std.sys.Stdio } fails { DbFailed } {
+pub fn prefs_of(me: str, lock: str) -> dance.Prefs needs { Db, std.sys.Stdio } fails { DbFailed } {
     let .Some(body) = first_of(Db.query("dance-prefs", "SELECT body::text FROM dance.people WHERE email = $$1 $lock", [t(me)])?) else { return dance.Prefs {} }
     std.json.decode<dance.Prefs>(body) catch {
         e => {
@@ -164,7 +164,7 @@ priv fn change_prefs(me: str, c: dance.Change) needs { Db, std.sys.Stdio } fails
     let _ = Db.query("dance-prefs-save", "UPDATE dance.people SET body = $$2::text::jsonb, updated_at = now() WHERE email = $$1", [t(me), t(std.json.encode(p))])?
 }
 
-priv fn dance_todos() -> Vec<dance.Todo> needs { Db } fails { DbFailed } {
+pub fn dance_todos() -> Vec<dance.Todo> needs { Db } fails { DbFailed } {
     let out: Vec<dance.Todo> = []
     for row in Db.query("dance-todos", "SELECT id, text, piece FROM dance.todos WHERE removed_at IS NULL ORDER BY created_at", [])?.rows {
         out.push(dance.Todo { id: text_at(row, 0), text: text_at(row, 1), piece: opt_at(row, 2) })

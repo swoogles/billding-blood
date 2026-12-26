@@ -1,0 +1,178 @@
+/// Lists for agents, as the Scala app's `ListTools` and `ListApp.agentReads`: the family's lists, what's on one, and adding
+/// to one, which only a connection allowed to add to family lists sees. An add is the add route's own (`add_typed`): the
+/// same checks, and each piece merged by the key both versions work out, so it's the same as one typed on a phone.
+namespace billding
+
+pub fn list_tools() -> Vec<AgentTool> {
+    [
+        AgentTool { app: "list", name: "lists", description: "The family's shopping lists: name, whether archived, and how many items are still to get.", kind: .Read },
+        AgentTool {
+            app: "list", name: "get_items",
+            description: "What's on a family shopping list now (Groceries unless another list is named): sections in store order, each row with its amount, note, the recipes it's for, who added it and whether it's checked off.",
+            fields: [list_field()],
+        },
+        AgentTool {
+            app: "list", name: "add_items", writes: true,
+            description: "Add items to a family shopping list (Groceries unless another list is named) as the signed-in member, only when the user asks. Amounts go in the text (\"2 cups flour\"); an item already there gets the amount added. Pass a new requestId per request: retrying with the same one adds nothing twice.",
+            fields: [
+                AgentField { name: "text", description: "What to add, as typed: commas or new lines part the items. Give this or items.", example: "2 lb ground beef, tortillas, 1 onion", optional: true },
+                AgentField { name: "items", description: "What to add, one item per entry. Give this or text.", example: "2 lb ground beef\ntortillas", optional: true, kind: .Strings },
+                list_field(),
+                AgentField { name: "requestId", description: "Any id for this request (letters, digits, - and _), the same on a retry.", example: "tacos-2026-12-21", optional: true },
+            ],
+        },
+    ]
+}
+
+priv fn list_field() -> AgentField { AgentField { name: "list", description: "List name, e.g. Costco. Omit for Groceries.", example: "Groceries", optional: true } }
+
+/// One row as `ListTools.ToolRow` has it: only what's there.
+@derive(std.Json)
+pub struct AgentRow {
+    pub displayText: str,
+    @std.Json(omit_empty: true) pub amountText: Option<str> = .None,
+    pub checked: bool,
+    @std.Json(omit_empty: true) pub note: Option<str> = .None,
+    @std.Json(omit_empty: true) pub sources: Option<Vec<str>> = .None,
+    @std.Json(omit_empty: true) pub addedBy: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct AgentSection {
+    pub name: str,
+    pub rows: Vec<AgentRow>,
+}
+
+/// `get_items`' answer, as `ListTools.ToolView`.
+@derive(std.Json)
+pub struct AgentListView {
+    pub list: str,
+    pub open: u64,
+    @std.Json(omit_empty: true) pub shopping: Option<str> = .None,
+    pub sections: Vec<AgentSection>,
+    pub url: str,
+}
+
+/// `add_items`' answer, as `ListTools.Added`.
+@derive(std.Json)
+pub struct AgentAdded {
+    pub list: str,
+    pub added: Vec<str>,
+    pub open: u64,
+    pub url: str,
+}
+
+pub fn run_list(config: Config, caller: Caller, name: str, args: Map<str, str>) -> str
+    needs { Db, std.sys.Random, std.sys.Stdio } fails { mcp.ToolError }
+{
+    let base = site_url(config, "list")
+    list_answer(base, name, args, canonical_email(caller.email)) catch {
+        DbFailed {} => fail app_refused(500),
+        Refusal { status, .. } => fail app_refused(status),
+        mcp.ToolError { message } => fail mcp.ToolError { message },
+    }
+}
+
+priv fn list_answer(base: str, name: str, args: Map<str, str>, me: str) -> str needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcp.ToolError } {
+    if name == "lists" { return std.json.encode(all_lists()?) }
+    if name == "get_items" {
+        let l = agent_list(args.lookup("list"))?
+        return std.json.encode(agent_view(base, view_list(l.id, me)?, open_trip_store(l.id)?))
+    }
+    if name == "add_items" { return std.json.encode(agent_adds(base, args, me)?) }
+    fail unavailable()
+}
+
+/// The open list with this name or id, whatever the case, or Groceries when none is named.
+priv fn agent_list(named: Option<str>) -> list.Summary needs { Db } fails { DbFailed, mcp.ToolError } {
+    let open: Vec<list.Summary> = []
+    for l in all_lists()? { if !l.archived { open.push(l.clone()) } }
+    let wanted = (named ?? "").trim()
+    if wanted.is_empty() {
+        for l in open { if l.groceries { return l.clone() } }
+        fail mcp.ToolError { message: "Groceries isn't there." }
+    }
+    let lowered = std.text.lower(wanted)
+    for l in open { if std.text.lower(l.name) == lowered || l.id == wanted { return l.clone() } }
+    let names: Vec<str> = []
+    for l in open { names.push(l.name.clone()) }
+    fail mcp.ToolError { message: "No list named \"$wanted\". The lists are: ${std.text.join(names, ", ")}." }
+}
+
+/// Where the list is in the app: Groceries at the top, any other at its own page.
+priv fn list_url(base: str, l: list.Summary) -> str { if l.groceries { "$base/" } else { "$base/lists/${l.id}" } }
+
+/// The store of the trip open on a list, or "a store" when it names none. None with no trip open.
+priv fn open_trip_store(id: str) -> Option<str> needs { Db } fails { DbFailed } {
+    let found = Db.query("list-agent-trip", "SELECT coalesce(store, 'a store') FROM list.trips WHERE list_id = $$1 AND done_at IS NULL", [t(id)])?
+    first_of(found)
+}
+
+priv fn some_text(s: str) -> Option<str> { let x = s.trim(); if x.is_empty() { .None } else { .Some(x) } }
+
+/// The list as `ListTools.compact` gives it to the model: only sections with rows, and in each row only what's there.
+pub fn agent_view(base: str, v: list.View, shopping: Option<str>) -> AgentListView {
+    let sections: Vec<AgentSection> = []
+    for s in v.sections {
+        if s.rows.is_empty() { continue }
+        let rows: Vec<AgentRow> = []
+        for r in s.rows {
+            rows.push(AgentRow {
+                displayText: r.name.clone(), amountText: some_text(r.amountText), checked: r.checked, note: some_text(r.note),
+                sources: if r.sources.is_empty() { .None } else { .Some(r.sources.clone()) }, addedBy: some_text(r.addedBy),
+            })
+        }
+        sections.push(AgentSection { name: s.name.clone(), rows })
+    }
+    AgentListView { list: v.list.name.clone(), open: v.list.open, shopping: shopping.clone(), sections, url: list_url(base, v.list) }
+}
+
+/// At most `most` of Java's chars (a character past the first 65,536 counts two), as the Scala app's `take` cuts a piece.
+pub fn java_take(s: str, most: u64) -> str {
+    let out: str = ""
+    let n: u64 = 0
+    for c in s.chars() {
+        n += if c > 0xFFFF { 2 } else { 1 }
+        if n > most { break }
+        out.push(std.text.from_scalar(c))
+    }
+    out
+}
+
+/// The pieces of what to add, as `ListTools` reads `text` or `items`, or why not.
+pub fn agent_pieces(args: Map<str, str>) -> Vec<str> fails { mcp.ToolError } {
+    let texts: Vec<str> = match (args.lookup("text"), args.lookup("items")) {
+        (.Some(typed), .None) => list.split(typed),
+        (.None, .Some(each)) => {
+            let out: Vec<str> = []
+            for line in each.split("\n") { let x = line.trim(); if !x.is_empty() { out.push(x) } }
+            out
+        },
+        _ => fail mcp.ToolError { message: "Give either text or items." },
+    }
+    let pieces: Vec<str> = []
+    for x in texts { pieces.push(java_take(x, list.MAX_TEXT)) }
+    if pieces.is_empty() { fail mcp.ToolError { message: "Nothing to add." } }
+    if pieces.len() > list.MAX_PIECES { fail mcp.ToolError { message: "Add at most ${list.MAX_PIECES} items at once." } }
+    pieces
+}
+
+/// Whether `id` may name a request: 1 to 40 letters, digits, - and _.
+pub fn is_request_id(id: str) -> bool { id.len() <= 40 && is_agent_id(id) }
+
+/// Adds as the Scala app's tool does, through the add route's own checks and merging: each piece's id is the request's and
+/// its place, so a retry with the same `requestId` adds nothing twice.
+priv fn agent_adds(base: str, args: Map<str, str>, me: str) -> AgentAdded needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcp.ToolError } {
+    let pieces = agent_pieces(args)?
+    let prefix = if args.lookup("requestId") is .Some(id) {
+        if !is_request_id(id) { fail mcp.ToolError { message: "requestId may only use letters, digits, - and _ (up to 40)." } }
+        "c-$id"
+    } else { "c-${fresh_id("list-agent-add")?}" }
+    let l = agent_list(args.lookup("list"))?
+    let typed: Vec<list.Piece> = []
+    for i in 0..pieces.len() { typed.push(list.Piece { id: "$prefix-$i", text: pieces[i].clone() }) }
+    add_typed(l.id, typed, me)?
+    let v = view_list(l.id, me)?
+    log("info", "list-agent", "items added by an agent", "${pieces.len()} to ${v.list.name}")
+    AgentAdded { list: v.list.name.clone(), added: pieces, open: v.list.open, url: list_url(base, v.list) }
+}

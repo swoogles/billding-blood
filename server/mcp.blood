@@ -57,7 +57,7 @@ pub fn is_mcp_route(route: u32) -> bool { route >= MCP_ROUTES && route < MCP_ROU
 
 /// The apps whose tools are here. Each app's port adds it, with its case in [[tools_of]] and [[run_tool]].
 pub fn agent_apps() -> Vec<str> {
-    let out: Vec<str> = ["sayings"]
+    let out: Vec<str> = ["sayings", "help", "list", "feasts", "dance"]
     for a in reads_apps() { out.push(a.clone()) }
     out
 }
@@ -284,11 +284,19 @@ pub struct AgentTool {
     pub writes: bool = false,
     /// The name of the view its result is shown in, at `ui://<app>/<view>`, or "" for none.
     pub view: str = "",
+    /// The consent key it may write with, when that's another tool's (Scala's `AppTool.permission`): it's offered to
+    /// everyone and reads, and writes only for a connection that allowed that key.
+    pub permission: str = "",
 }
 
 /// What every app offers. Each app's port adds its case here and in [[run_tool]].
 pub fn tools_of(app: str) -> Vec<AgentTool> {
-    if app == "sayings" { sayings_tools() } else { reads_tools_of(app) }
+    if app == "sayings" { sayings_tools() }
+    else if app == "help" { help_tools() }
+    else if app == "list" { list_tools() }
+    else if app == "feasts" { feasts_tools() }
+    else if app == "dance" { dance_tools() }
+    else { reads_tools_of(app) }
 }
 
 /// Runs `tool` for `caller` with `args`, its inputs checked, answering JSON text for the model.
@@ -297,11 +305,25 @@ pub fn run_tool(config: Config, caller: Caller, tool: AgentTool, args: Map<str, 
 {
     if tool.app == "sayings" { return run_sayings(config, caller, tool.name, args)? }
     if reads_apps().contains(tool.app) { return run_reads(config, caller, tool, args)? }
+    if tool.app == "help" { return run_help(config, caller, tool.name, args)? }
+    if tool.app == "list" { return run_list(config, caller, tool.name, args)? }
+    if tool.app == "feasts" { return run_feasts(config, caller, tool, args)? }
+    if tool.app == "dance" { return run_dance(config, caller, tool.name, args)? }
     fail unavailable()
 }
 
-/// The consent key a write needs: its name at the bare domain.
-pub fn consent_key(t: AgentTool) -> str { "${agent_name(t.app)}_${t.name}" }
+/// Its name at the bare domain.
+pub fn root_name(t: AgentTool) -> str { "${agent_name(t.app)}_${t.name}" }
+
+/// The consent key a write needs: its name at the bare domain, or the key it borrows.
+pub fn consent_key(t: AgentTool) -> str { if t.permission.is_empty() { root_name(t) } else { t.permission.clone() } }
+
+/// Whether this call of `t` may change anything, as the Scala app's `mayWrite`: it writes, or borrows a key, and the
+/// connection allowed that key.
+pub fn may_write(caller: Caller, t: AgentTool) -> bool { (t.writes || !t.permission.is_empty()) && caller.writes.contains(consent_key(t)) }
+
+/// What the Scala app says when an app's own route turned a tool's request down.
+pub fn app_refused(status: u16) -> mcp.ToolError { mcp.ToolError { message: "App refused or could not complete the request (HTTP $status)." } }
 
 /// Whether `caller` may see and call `t`: a read, or a write they allowed.
 pub fn permitted(caller: Caller, t: AgentTool) -> bool { !t.writes || caller.writes.contains(consent_key(t)) }
@@ -309,7 +331,7 @@ pub fn permitted(caller: Caller, t: AgentTool) -> bool { !t.writes || caller.wri
 pub fn unavailable() -> mcp.ToolError { mcp.ToolError { message: "App or tool unavailable for this account." } }
 
 /// Its name at `endpoint`: as it is at its own app's, prefixed with the app's name at the bare domain's.
-pub fn tool_name(endpoint: str, t: AgentTool) -> str { if endpoint == HOME { consent_key(t) } else { t.name.clone() } }
+pub fn tool_name(endpoint: str, t: AgentTool) -> str { if endpoint == HOME { root_name(t) } else { t.name.clone() } }
 
 priv const ID_PATTERN: str = "^[a-zA-Z0-9_-]{1,100}$"
 
@@ -422,7 +444,7 @@ pub fn mcp_listed(caller: Caller, visible: Vec<str>) -> Vec<mcp.Tool> {
             if !permitted(caller, t) { continue }
             let description = if caller.app == HOME && t.kind != .Op { "${mcp_app_label(app)} — ${t.description}" } else { t.description.clone() }
             let tool = with_view(mcp_read_only(tool_name(caller.app, t), description, input_schema(t)), t)
-            if t.writes { tool.annotations = .Some(mcp.ToolAnnotations { read_only: .Some(false), destructive: .Some(false), open_world: .Some(false) }) }
+            if t.writes || !t.permission.is_empty() { tool.annotations = .Some(mcp.ToolAnnotations { read_only: .Some(false), destructive: .Some(false), open_world: .Some(false) }) }
             out.push(tool)
         }
     }
@@ -472,9 +494,9 @@ pub fn apps_described(config: Config, caller: Caller, visible: Vec<str>) -> str 
         let reads: Vec<str> = []
         for t in tools_of(app) {
             if t.kind == .Op {
-                if permitted(caller, t) { tools.push("{\"rootTool\":${std.json.encode(consent_key(t))},\"inputSchema\":${input_schema(t)},\"description\":${std.json.encode(t.description)},\"writes\":${t.writes}}") }
+                if permitted(caller, t) { tools.push("{\"rootTool\":${std.json.encode(root_name(t))},\"inputSchema\":${input_schema(t)},\"description\":${std.json.encode(t.description)},\"writes\":${t.writes}}") }
             } else {
-                reads.push("{\"rootTool\":${std.json.encode(consent_key(t))},\"inputSchema\":${input_schema(t)},\"tool\":${std.json.encode(t.name)},\"description\":${std.json.encode(t.description)},\"requiresId\":${t.kind == .ReadById}}")
+                reads.push("{\"rootTool\":${std.json.encode(root_name(t))},\"inputSchema\":${input_schema(t)},\"tool\":${std.json.encode(t.name)},\"description\":${std.json.encode(t.description)},\"requiresId\":${t.kind == .ReadById}}")
             }
         }
         let about = if app_called(app) is .Some(a) { a.about.clone() } else { "" }

@@ -50,12 +50,16 @@ pub fn answer_feasts(config: Config, req: http.Request, route: u32, me: str) -> 
         save_recipe(id, r, me)?
         Live.look("feasts", GROCERIES)
     } else if route == RECIPE_GROCERIES {
-        let wanted = sent<feasts.AddGroceries>(req)?
-        let .Some(r) = feasts.View { recipes: all_recipes()? }.find(id) else { fail no_such("recipe") }
-        set_recipe_needs(id, r.title, needs_in(r, wanted)?, me)?
+        put_on_groceries(id, sent<feasts.AddGroceries>(req)?, me)?
         Live.look("list", GROCERIES)
     }
     http.Response.json(200, feasts.View { recipes: all_recipes()? })
+}
+
+/// What's wanted of a recipe, onto Groceries in place of what it had there, for a page or an agent (mcp_feasts.blood).
+pub fn put_on_groceries(id: str, wanted: feasts.AddGroceries, me: str) needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let .Some(r) = feasts.View { recipes: all_recipes()? }.find(id) else { fail no_such("recipe") }
+    set_recipe_needs(id, r.title, needs_in(r, wanted)?, me)?
 }
 
 /// Feasts shows the recipes and the current grocery trip together.

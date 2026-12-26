@@ -1,0 +1,126 @@
+/// Help for agents, as the Scala app's `HelpTools` and `HelpApp.agentReads`: someone's own check-ins, documents and cards,
+/// a document's excerpts, and a check-in, which only a connection allowed to save them sees. Each goes through the same
+/// functions as Help's own routes (help.blood), on the same sealed `help` tables and under the same `HELP_DATA_KEY`. As the
+/// Scala app's `GET /api/me`, the first read makes someone's record.
+namespace billding
+
+pub fn help_tools() -> Vec<AgentTool> {
+    [
+        AgentTool { app: "help", name: "my_check_ins", description: "My private check-in history.", kind: .Read },
+        AgentTool { app: "help", name: "my_documents", description: "List my document titles and IDs.", kind: .Read },
+        AgentTool { app: "help", name: "document_excerpts", description: "Pass a document id from my_documents to read its excerpts.", kind: .ReadById },
+        AgentTool { app: "help", name: "my_cards", description: "My saved cards and highlights.", kind: .Read },
+        AgentTool {
+            app: "help", name: "check_in_options",
+            description: "Start a private check-in. Ask which group fits, then offer its words. Ask one question at a time and let the user choose. Never infer a feeling.",
+        },
+        AgentTool {
+            app: "help", name: "record_check_in", writes: true,
+            description: "Save only the user's chosen feeling privately after they agree. Use the current check_in_options revision. Never retry a stale choice automatically.",
+            fields: [
+                AgentField { name: "revision", description: "Revision from check_in_options.", example: "rev" },
+                AgentField { name: "group", description: "Chosen group label.", example: "Good" },
+                AgentField { name: "word", description: "Chosen word in that group.", example: "Calm" },
+            ],
+        },
+    ]
+}
+
+/// A check-in as the Scala app's JSON has it, with no prompt or note when there's none.
+@derive(std.Json)
+pub struct AgentMoment {
+    pub word: str,
+    pub group: str,
+    pub at: i64,
+    @std.Json(omit_empty: true) pub prompt: Option<str> = .None,
+    @std.Json(omit_empty: true) pub note: Option<str> = .None,
+}
+
+/// A card as the Scala app's `Highlight` encodes it.
+@derive(std.Json)
+pub struct AgentCard {
+    pub text: str,
+    @std.Json(omit_empty: true) pub group: Option<u64> = .None,
+    @std.Json(omit_empty: true) pub document: Option<str> = .None,
+}
+
+/// One group's words to offer, as `HelpTools.Group`.
+@derive(std.Json)
+pub struct AgentGroup {
+    pub label: str,
+    pub words: Vec<str>,
+}
+
+/// `check_in_options`' answer, as `HelpTools.Options`.
+@derive(std.Json)
+pub struct AgentOptions {
+    pub revision: str,
+    pub groups: Vec<AgentGroup>,
+}
+
+pub fn agent_moment(m: help.Moment) -> AgentMoment {
+    AgentMoment { word: m.word.clone(), group: m.group.clone(), at: m.at, prompt: m.prompt.clone(), note: m.note.clone() }
+}
+
+pub fn run_help(config: Config, caller: Caller, name: str, args: Map<str, str>) -> str
+    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { mcp.ToolError }
+{
+    // As the Scala app's Help without its key: every route answers 503.
+    let .Some(vault) = config.vault else { fail app_refused(503) }
+    help_answer(vault, name, args, caller.email) catch {
+        DbFailed {} => fail app_refused(500),
+        Refusal { status, .. } => fail app_refused(status),
+        mcp.ToolError { message } => fail mcp.ToolError { message },
+    }
+}
+
+priv fn help_answer(vault: Vault, name: str, args: Map<str, str>, me: str) -> str
+    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcp.ToolError }
+{
+    if name == "document_excerpts" {
+        let id = args.lookup("id") ?? ""
+        // As Help's own route, and the Scala app's `pathId`: what isn't a UUID is no such PDF.
+        if !is_uuid(id) { fail no_such("PDF") }
+        return std.json.encode(passages_in(pdf_of(vault, me, id)?)?)
+    }
+    if name == "record_check_in" { return agent_check_in(vault, args, me)? }
+    let s = own_help(vault, me)?
+    if name == "my_check_ins" { return std.json.encode(s.moments.map { m => agent_moment(m) }) }
+    if name == "my_documents" { return std.json.encode(s.documents) }
+    if name == "my_cards" { return std.json.encode(s.library.cards.map { c => AgentCard { text: c.text.clone(), group: c.group, document: c.document.clone() } }) }
+    if name == "check_in_options" {
+        let seed = help.seed_of(s.moments.len(), std.i64.div_floor(seconds_now(), 86_400))
+        let recent: Vec<str> = []
+        for m in s.moments { if recent.len() < 5 { recent.push(m.word.clone()) } }
+        let groups: Vec<AgentGroup> = []
+        for i in 0..s.library.branches.len() { groups.push(AgentGroup { label: s.library.branches[i].label.clone(), words: help.sample(s.library, i, seed, recent, 8) }) }
+        return std.json.encode(AgentOptions { revision: s.revision.clone(), groups })
+    }
+    fail unavailable()
+}
+
+/// Saves a check-in as the Scala app's tool does: only to the copy `check_in_options` gave, and only a word offered in that
+/// group, which goes in as the page's own check-in does. The answer is the check-in saved.
+priv fn agent_check_in(vault: Vault, args: Map<str, str>, me: str) -> str
+    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcp.ToolError }
+{
+    let s = own_help(vault, me)?
+    if s.revision != (args.lookup("revision") ?? "") { fail mcp.ToolError { message: "Check-in options changed. Start again." } }
+    let label = std.text.lower(args.lookup("group") ?? "")
+    let wanted = std.text.lower(args.lookup("word") ?? "")
+    let found: Option<(u64, str)> = .None
+    for i in 0..s.library.branches.len() {
+        if std.text.lower(s.library.branches[i].label) != label { continue }
+        for w in help.pool(s.library, i) { if found is .None && std.text.lower(w) == wanted { found = .Some((i, w.clone())) } }
+        break
+    }
+    let .Some((group, word)) = found else { fail mcp.ToolError { message: "Choose a group and word from check_in_options." } }
+    let saved = all_or_nothing("help-change", || {
+        let now = help_to_change(vault, me, s.revision)?
+        record_moment(mut now, group, word)?
+        save_help(vault, me, mut now)?
+        now
+    })?
+    log("info", "help-agent", "a check-in saved by an agent", "")
+    if saved.moments.is_empty() { "null" } else { std.json.encode(agent_moment(saved.moments[0])) }
+}
