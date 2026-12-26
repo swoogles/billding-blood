@@ -1,0 +1,14 @@
+/// Waiting shared by the background loops that stop when the server is told to stop.
+namespace billding
+
+/// Whether the server has been told to stop.
+pub fn told_to_stop(stop: Shared<Atomic<bool>>) -> bool { Shared.with(stop) { a => a.load(.Acquire) } }
+
+/// Waits `ticks` of `tick` for something to do, checking for stop between ticks. False when told to stop or a wait is
+/// cancelled; true once the whole wait has passed.
+pub fn wait_while_running(stop: Shared<Atomic<bool>>, tick: std.time.Duration, ticks: u64) -> bool needs { std.tasks.Tasks } {
+    for _ in 0..ticks {
+        if told_to_stop(stop) || (try std.tasks.sleep(tick)).is_err() { return false }
+    }
+    !told_to_stop(stop)
+}

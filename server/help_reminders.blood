@@ -127,8 +127,6 @@ pub fn keep_reminding(config: Config, move stop: Shared<Atomic<bool>>) needs { D
             continue
         }
         // None are claimed until they can be sent, and a database that's away is asked again.
-        for _ in 0..REMIND_EVERY_S {
-            if told_to_stop(stop) || (try std.tasks.sleep(tick)).is_err() { return }
-        }
+        if !wait_while_running(stop, tick, REMIND_EVERY_S) { return }
     }
 }

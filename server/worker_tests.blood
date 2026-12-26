@@ -1,0 +1,63 @@
+namespace billding
+
+test "waiting stops at once when already told to stop" {
+    provide { std.tasks.PoolTasks } {
+        let stop = Shared.new_atomic(true)
+        assert told_to_stop(stop)
+        assert !wait_while_running(stop, std.time.seconds(30), 100)
+        // Even a wait with no ticks says it was stopped.
+        assert !wait_while_running(stop, std.time.seconds(30), 0)
+        Shared.release_atomic(move stop)
+    }
+}
+
+test "waiting stops while it is waiting" {
+    provide { std.tasks.PoolTasks } {
+        let stop = Shared.new_atomic(false)
+        let waited = Shared.new_atomic(true)
+        let started = Shared.new_atomic(false)
+        scope {
+            let waiter = fork {
+                Shared.with(started) { a => a.store(true, .Release) }
+                Shared.with(waited) { a => a.store(wait_while_running(stop, std.time.millis(2), 15_000), .Release) }
+            }
+            while !(Shared.with(started) { a => a.load(.Acquire) }) {}
+            Shared.with(stop) { a => a.store(true, .Release) }
+            std.tasks.Task.join_ok(move waiter)
+        }
+        assert !Shared.with(waited) { a => a.load(.Acquire) }
+        Shared.release_atomic(move started)
+        Shared.release_atomic(move waited)
+        Shared.release_atomic(move stop)
+    }
+}
+
+test "a cancelled wait returns false when sleep fails" {
+    provide { std.tasks.PoolTasks } {
+        let stop = Shared.new_atomic(false)
+        let failed = Shared.new_atomic(false)
+        let started = Shared.new_atomic(false)
+        scope {
+            let waiter = fork {
+                Shared.with(started) { a => a.store(true, .Release) }
+                let ok = wait_while_running(stop, std.time.seconds(5), 3)
+                Shared.with(failed) { a => a.store(!ok, .Release) }
+            }
+            while !(Shared.with(started) { a => a.load(.Acquire) }) {}
+            std.tasks.Task.cancel(move waiter)
+        }
+        assert Shared.with(failed) { a => a.load(.Acquire) }
+        Shared.release_atomic(move started)
+        Shared.release_atomic(move failed)
+        Shared.release_atomic(move stop)
+    }
+}
+
+test "waiting wakes normally after all its ticks" {
+    provide { std.tasks.PoolTasks } {
+        let stop = Shared.new_atomic(false)
+        assert wait_while_running(stop, std.time.millis(2), 3)
+        assert wait_while_running(stop, std.time.millis(2), 0)
+        Shared.release_atomic(move stop)
+    }
+}

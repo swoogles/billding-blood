@@ -40,14 +40,10 @@ pub fn keep_making(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, 
                 std.tasks.Task.cancel(move awake)
             }
         } else if !config.discuss_making || !clean_turns(config.ffmpeg, bucket, stop) {
-            for _ in 0..LOOK_EVERY_S {
-                if told_to_stop(stop) || (try std.tasks.sleep(tick)).is_err() { return }
-            }
+            if !wait_while_running(stop, tick, LOOK_EVERY_S) { return }
         }
     }
 }
-
-pub fn told_to_stop(stop: Shared<Atomic<bool>>) -> bool { Shared.with(stop) { a => a.load(.Acquire) } }
 
 /// Fly stops the server when it's had no visits for a few minutes, which would stop a video half made: so while one is
 /// being made, the server visits itself every minute, the long way round, through Fly.

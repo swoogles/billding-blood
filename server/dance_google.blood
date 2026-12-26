@@ -64,9 +64,7 @@ pub fn keep_publishing(config: Config, move stop: Shared<Atomic<bool>>) needs { 
             .Err(.Google(GoogleFailed { status })) => log("warn", "dance-google", "Dance calendar sync failed (Google status $status)", ""),
             .Err(.Other(why)) => log("warn", "dance-google", "Dance calendar sync failed: $why", ""),
         }
-        for _ in 0..PUBLISH_EVERY_S {
-            if told_to_stop(stop) || (try std.tasks.sleep(tick)).is_err() { return }
-        }
+        if !wait_while_running(stop, tick, PUBLISH_EVERY_S) { return }
     }
 }
 

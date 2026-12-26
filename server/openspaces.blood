@@ -446,9 +446,7 @@ pub fn keep_scheduling(config: Config, move stop: Shared<Atomic<bool>>) needs { 
         // Wait for the next half hour, a second at a time, so as to stop when told.
         let wait = openspaces.next_run_in_ms(std.sys.Clock.wall().ns / 1_000_000)
         let waits = if wait == 0 { 1800 } else { (wait + 999) / 1000 }
-        for _ in 0..waits.to_u64() {
-            if told_to_stop(stop) || (try std.tasks.sleep(tick)).is_err() { return }
-        }
+        if !wait_while_running(stop, tick, waits.to_u64()) { return }
         if (try schedule_now(config)).is_ok() { Live.look(OPENSPACES, THE_EVENT) }
         else { log("error", "openspaces-schedule", "the scheduler couldn't run", "") }
     }
