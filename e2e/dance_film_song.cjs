@@ -52,11 +52,16 @@ run(async person => {
   check('and kept', await p.evaluate(() => localStorage.getItem('film.counts')) === '{"style":"strip","place":"section","corner":"tr"}')
   // In whichever corner of the picture they choose, with the buttons over it in the other top corner.
   const where = sel => p.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom } }, sel)
+  await p.locator('#film select[aria-label="Counts"]').selectOption('ripple')
   await p.locator('#film select[aria-label="Which corner"]').selectOption('bl')
   await until('bottom left', async () => { const c = await where('#film .counts'), v = await where('#film video'); return c.x - v.x < 20 && c.bottom > v.y + (v.bottom - v.y) / 2 })
   await p.locator('#film select[aria-label="Which corner"]').selectOption('tl')
   await until('top left, and the buttons top right', async () => { const c = await where('#film .counts'), b = await where('#film .full-screen'), v = await where('#film video'); return c.x - v.x < 20 && c.y - v.y < 20 && v.right - b.right < 20 })
   await p.locator('#film select[aria-label="Which corner"]').selectOption('tr')
+  // The long ones stretch across the top of the picture instead.
+  await p.locator('#film select[aria-label="Counts"]').selectOption('strip')
+  check('top or bottom for them', (await p.locator('#film select[aria-label="Which corner"] option').allInnerTexts()).join() === 'Across the top,Across the bottom')
+  await until('across the middle', async () => { const c = await where('#film .counts'), v = await where('#film video'); return Math.abs((c.x + c.right) - (v.x + v.right)) < 4 && c.right - c.x > (v.right - v.x) / 2 && c.y - v.y < 60 })
   check("a dancer can't move the counts", !(await p.locator('#film').getByRole('button', { name: 'Counts off?' }).count()))
 
   // Either side of the part's name, buttons hop to the parts the video reaches.
@@ -83,9 +88,12 @@ run(async person => {
   await p.locator('#film').getByRole('button', { name: 'Full screen' }).click()
   await until('full screen', async () => await p.locator('#film .screen.full').count() === 1)
   check('with the part and its hops over the picture', await p.locator('#film .screen .in-full .mark').isVisible() && await counts.isVisible())
-  // Upright, the picture is a strip across the middle: the counts sit just above it, at its right edge.
-  const strip = await p.evaluate(() => { const v = document.querySelector('#film video'), k = Math.min(v.clientWidth / v.videoWidth, v.clientHeight / v.videoHeight); return { top: (v.clientHeight - v.videoHeight * k) / 2, right: (v.clientWidth + v.videoWidth * k) / 2 } })
-  await until('just above the picture', async () => { const c = await where('#film .counts'); return c.bottom <= strip.top && strip.top - c.bottom < 20 && Math.abs(strip.right - c.right - 8) < 3 })
+  // Upright, the picture is a strip across the middle: the counts sit just above it, across its middle, under the buttons.
+  const strip = await p.evaluate(() => { const v = document.querySelector('#film video'), k = Math.min(v.clientWidth / v.videoWidth, v.clientHeight / v.videoHeight); return { top: (v.clientHeight - v.videoHeight * k) / 2, middle: v.clientWidth / 2 } })
+  await until('just above the picture', async () => { const c = await where('#film .counts'), b = await where('#film .over'); return c.bottom <= strip.top && strip.top - c.bottom < 20 && Math.abs((c.x + c.right) / 2 - strip.middle) < 3 && b.bottom <= c.y })
+  await shot(p, 'film-full-across')
+  await p.locator('#film select[aria-label="Counts"]').evaluate(s => { s.value = 'phrase'; s.dispatchEvent(new Event('change')) })
+  await until('a round one at the right edge', async () => { const c = await where('#film .counts'); return c.bottom <= strip.top && strip.top - c.bottom < 20 && c.right > strip.middle * 1.5 })
   await shot(p, 'film-full')
   await p.locator('#film').getByRole('button', { name: 'Leave full screen' }).click()
   await until('back', async () => await p.locator('#film .screen.full').count() === 0)

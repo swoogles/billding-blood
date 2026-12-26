@@ -1,7 +1,7 @@
 // Watches one video on top of the page, and plays a part of it round and round: see kit/film.blood. The whole file is
 // kept on the device (files.js), so going back to the start of a part is instant.
 import { fetchWhole, keptFile } from './files.js'
-import { counter, keptCounts, keepCounts, STYLES, PLACES, CORNERS } from './counts.js'
+import { counter, keptCounts, keepCounts, STYLES, PLACES, CORNERS, WIDE } from './counts.js'
 
 // The shortest part worth repeating, how far a nudge moves an end, and how much is repeated when only its start is known.
 const SHORTEST = .5, NUDGE = .5, USUAL = 8
@@ -193,6 +193,10 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
         place.hidden = !style.value || style.value === 'phrase'
         at.hidden = !style.value
         corner = at.value
+        // The long ones go across the picture, so only top or bottom matters for them; the side is kept for the others.
+        const across = WIDE.has(style.value), side = corner[1]
+        at.replaceChildren(...(across ? [[`t${side}`, 'Across the top'], [`b${side}`, 'Across the bottom']] : CORNERS).map(([id, said]) => new Option(said, id)))
+        at.value = corner
         counts.set(style.value, place.value)
         keepCounts(style.value, place.value, corner)
         fit()
@@ -284,15 +288,34 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
         return top
       }
       // The buttons take the top corner the counts leave free, in at most 60% of the picture's width.
-      const buttonsLeft = !(left && !low)
+      const across = box && !box.hidden && box.classList.contains('wide')
+      const buttonsLeft = across || !(left && !low)
       atTop.style.maxWidth = `${w * .6}px`
       atTop.style.justifyContent = buttonsLeft ? 'flex-start' : 'flex-end'
-      put(atTop, buttonsLeft, false)
+      const buttonsTop = put(atTop, buttonsLeft, false)
       if (!box || box.hidden) return
-      const top = put(box, left, low)
+      if (box) box.style.width = ''
+      let top
+      if (across) {
+        // Across the middle of the picture, between the buttons when there's room beside them, and else below them.
+        const beside = w - 2 * (atTop.offsetWidth + 16), stacked = !low && beside < w * .5
+        box.style.width = `${Math.min(520, stacked ? w * .8 : beside)}px`
+        // In full screen, never more than about a quarter of the picture's height, as on a phone on its side.
+        if (full && box.offsetHeight > h * .28) box.style.width = `${box.offsetWidth * h * .28 / box.offsetHeight}px`
+        Object.assign(box.style, { left: `${x + (w - box.offsetWidth) / 2}px`, right: 'auto', bottom: 'auto' })
+        top = put(box, true, low)
+        box.style.left = `${x + (w - box.offsetWidth) / 2}px`
+        if (stacked) {
+          const tall = box.offsetHeight, buttons = atTop.offsetHeight
+          // Above the picture when the band there has room for both, the counts nearer it; else inside, under the buttons.
+          if (y >= tall + buttons + 24) { top = y - tall - 8; atTop.style.top = `${top - buttons - 8}px` }
+          else { top = buttonsTop < y ? y + 8 : buttonsTop + buttons + 8; if (buttonsTop < y) atTop.style.top = `${y - buttons - 8}px` }
+          box.style.top = `${top}px`
+        }
+      } else top = put(box, left, low)
       // Moving the counts, in full screen: beside them, nearer the middle of the picture.
       if (fixing.hidden || fixing.parentNode !== screen) { if (fixing.parentNode !== screen) Object.assign(fixing.style, { top: '', left: '', right: '' }); return }
-      put(fixing, left, false)
+      put(fixing, across ? false : left, false)
       fixing.style.top = `${low ? top - fixing.offsetHeight - 8 : top + box.offsetHeight + 8}px`
     }
     new ResizeObserver(() => fit()).observe(screen)

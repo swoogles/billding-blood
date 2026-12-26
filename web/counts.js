@@ -126,7 +126,7 @@ const DRAW = {
     } }
   },
 }
-const WIDE = new Set(['bounce', 'strip'])
+export const WIDE = new Set(['bounce', 'strip'])
 
 // Where in the song, over any style that doesn't say it itself. A round one is narrow, so the part's name gets its own line.
 function placeIn(kind, wide) {
