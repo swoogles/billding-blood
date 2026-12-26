@@ -1,9 +1,8 @@
 # Sharing code across the Blood apps
 
-**Next: R1 — protect pending edits in one place.** Start with `Page.looked` in
-[kit/sync.blood](kit/sync.blood), then compare `take_recipes`, `take_sayings` and `take_state`.
-All three currently make the same decision before replacing what's on screen.
-No implementation work is in progress.
+**Next: R5 — check app registrations.** Start by comparing `apps()` in
+[server/apps.blood](server/apps.blood) with the directories read by [tools/site.mjs](tools/site.mjs).
+Exercise the check against a missing app and a duplicate ID before adding it to the build.
 
 ## Resume here
 
@@ -65,26 +64,20 @@ custom renderer, persistence policy or permission boundary. Check for an existin
 
 ## Work queue
 
-### First pass: remove repeated decisions
+### First pass: shared decisions
 
-- [ ] **R1 · Pending edits.** `client/{feasts,sayings,trmnl}.blood` each set `sync.stale` and return when
-  `is_ahead()` and `.Ready`. Move this decision to `kit/sync.blood`. Check cached loads as well as
-  network replies before deciding where to call it. Leave decoding and saving in each app.
-  Test first load, ready with writes pending, and refresh after the last acknowledgement.
-  Done when the three copies are gone and `feasts sayings trmnl` pass. Dance uses `known` and Lists checks list identity; preserve both.
-- [ ] **R2 · OpenSpaces participation.** `server/openspaces_entities.blood`, `mcp_openspaces.blood`
-  and `mcp_openspaces_view.blood` repeat the same `WITH m AS` query. Share the SQL for counting the
-  creator exactly once, including when there is no explicit interest row. Keep the columns exposed to
-  each caller separate. Compare browser, MCP list and snapshot with and without that row and after
-  transfer of ownership. Run `openspaces_entities mcp_openspaces`.
-- [ ] **R3 · Upload chunks.** `server/{feasts,help,dance_music}.blood` all parse `from` and check
-  chunk bounds. Centralize offset parsing and a safe size check in `server/requests.blood`.
-  Keep per-app limits, error copy and storage: Help and Feasts use `Shelf`, Dance uses PostgreSQL.
-  Cover missing offset, exact limit, oversize, out-of-order chunks and retry. Run `feasts help dance_music`.
-- [ ] **R4 · Location errors.** Compare `client/list_places.blood` and `client/openspaces_where.blood`.
-  Both use `Page.locate_now` and repeat the same permission-denied and retry messages. Give `kit` one
-  answer helper if both callers can use it unchanged. Test denied, unavailable and success in
-  `store_locations openspaces_live`. Never persist an OpenSpaces fix through the Lists path.
+- [x] **R1 · Pending edits.** `Page.keep_pending_edits` in `kit/sync.blood` lets Feasts, Sayings and
+  TRMNL load a first copy and defer replacement until all writes return. Each app still decodes and saves
+  its own data. Dance uses `known` and Lists checks list identity.
+- [x] **R2 · OpenSpaces participation.** `ACTIVITY_MEMBERS` in `server/openspaces_entities.blood`
+  counts the creator once for the page, MCP list, snapshot and summary. Each reader retains its own
+  projection. `e2e/mcp_openspaces.cjs` compares the four with explicit interest, without it and after transfer.
+- [x] **R3 · Upload chunks.** `chunk_from` in `server/requests.blood` checks the offset and remaining
+  capacity before storing bytes. Help and Feasts use `Shelf`; Dance uses PostgreSQL and rejects empty chunks.
+  Apps own their limits and messages. See `server/requests_tests.blood` and `server/shelf_tests.blood`.
+- [x] **R4 · Location errors.** `Page.located` in `kit/page.blood` decodes a fix and reports denial or
+  unavailability. Lists decides when to save a store; OpenSpaces keeps sharing temporary.
+  See `kit/location_tests.blood` for success, denied, unavailable and malformed answers.
 
 ### Second pass: keep the inventory accurate
 
@@ -148,3 +141,4 @@ Record failures and skipped checks explicitly. Deployment is separate.
 | Date / item | Evidence and decision | Blocker or next action |
 |---|---|---|
 | 2026-12-26 · Baseline | Inspected registry, manifests, lockfile, browser entries, repeated client/server code and upstream docs at the revisions above. Documentation only; no runtime tests or package trials. | R1: write the three state cases in `kit/kit_tests.blood`. |
+| 2026-12-26 · R1–R4 | 643 Blood tests, `blood check`, `./build.sh` and isolated `tools/test-migrate.sh --e2e feasts sayings trmnl openspaces_entities mcp_openspaces help dance_music store_locations openspaces_live` passed. `blood lint` exits 1 with the same diagnostics as `f98cf74` after removing line numbers. | R5: check app registrations. |
