@@ -3,12 +3,15 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 export const requiredRule = {
+  ID: "billding-blood-browser-origins-v1",
   AllowedOrigins: [
     "https://dance.blood.billdingsoftware.com",
     "https://dance.billdingsoftware.com",
     "http://dance.localhost:8080",
     "https://sayings.blood.billdingsoftware.com",
     "http://sayings.localhost:8090",
+    "https://sayings.billdingsoftware.com",
+    "https://discuss.billdingsoftware.com",
   ],
   AllowedMethods: ["GET", "PUT", "HEAD"],
   AllowedHeaders: ["*"],
@@ -17,20 +20,32 @@ export const requiredRule = {
 };
 
 export function mergeRules(current = []) {
-  const matching = current.filter(rule =>
-    JSON.stringify([...rule.AllowedMethods].sort()) === JSON.stringify([...requiredRule.AllowedMethods].sort()) &&
-    JSON.stringify([...(rule.AllowedHeaders ?? [])].sort()) === JSON.stringify(["*"])
-  );
+  const matching = current.filter(rule => rule.ID === requiredRule.ID);
   if (!matching.length) return [...current, structuredClone(requiredRule)];
   const merged = {
-    ...matching[0],
+    ...structuredClone(requiredRule),
     AllowedOrigins: [...new Set(matching.flatMap(rule => rule.AllowedOrigins ?? []).concat(requiredRule.AllowedOrigins))].sort(),
-    AllowedMethods: [...new Set(matching.flatMap(rule => rule.AllowedMethods ?? []))].sort(),
-    AllowedHeaders: [...new Set(matching.flatMap(rule => rule.AllowedHeaders ?? []))].sort(),
-    ExposeHeaders: [...new Set(matching.flatMap(rule => rule.ExposeHeaders ?? []).concat(requiredRule.ExposeHeaders))].sort(),
-    MaxAgeSeconds: Math.max(...matching.map(rule => rule.MaxAgeSeconds ?? 0), requiredRule.MaxAgeSeconds),
   };
   return [...current.filter(rule => !matching.includes(rule)), merged];
+}
+
+function parseRules(raw) {
+  if (raw === null) return [];
+  const response = JSON.parse(raw);
+  if (!response || typeof response !== "object" || !Array.isArray(response.CORSRules))
+    throw new Error("Malformed get-bucket-cors response: CORSRules must be an array.");
+  for (const [index, rule] of response.CORSRules.entries()) {
+    const badArray = key => rule?.[key] !== undefined &&
+      (!Array.isArray(rule[key]) || rule[key].some(item => typeof item !== "string"));
+    if (!rule || typeof rule !== "object" || Array.isArray(rule) ||
+        !Array.isArray(rule.AllowedOrigins) || rule.AllowedOrigins.some(item => typeof item !== "string") ||
+        !Array.isArray(rule.AllowedMethods) || rule.AllowedMethods.some(item => typeof item !== "string") ||
+        ["AllowedHeaders", "ExposeHeaders"].some(badArray) ||
+        (rule.ID !== undefined && typeof rule.ID !== "string") ||
+        (rule.MaxAgeSeconds !== undefined && (!Number.isInteger(rule.MaxAgeSeconds) || rule.MaxAgeSeconds < 0)))
+      throw new Error(`Malformed get-bucket-cors response: invalid CORSRules[${index}].`);
+  }
+  return response.CORSRules;
 }
 
 function cli(args) {
@@ -57,7 +72,7 @@ export function main(argv, { command = cli, env = process.env, log = console.log
   if (!endpoint) throw new Error("Set AWS_ENDPOINT_URL_S3 to the intended S3-compatible endpoint.");
   const common = ["--bucket", bucket, "--endpoint-url", endpoint, "--output", "json"];
   const raw = command(["s3api", "get-bucket-cors", ...common]);
-  const before = raw ? JSON.parse(raw).CORSRules ?? [] : [];
+  const before = parseRules(raw);
   const after = mergeRules(before);
   log(`Target: ${bucket} at ${endpoint}`);
   log(JSON.stringify({ before, after }, null, 2));
