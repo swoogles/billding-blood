@@ -330,7 +330,15 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
       put(fixing, across ? false : left, false)
       fixing.style.top = `${low ? top - fixing.offsetHeight - 8 : top + box.offsetHeight + 8}px`
     }
-    new ResizeObserver(() => fit()).observe(screen)
+    // Again when the screen changes, or what's in it: the counts drawn another way, or the font coming in.
+    let sizes = ''
+    const resized = new ResizeObserver(() => {
+      const now = [screen, screen.querySelector('.counts'), atTop].map(e => e ? `${e.offsetWidth}x${e.offsetHeight}` : '').join()
+      if (now !== sizes) { fit(); sizes = [screen, screen.querySelector('.counts'), atTop].map(e => e ? `${e.offsetWidth}x${e.offsetHeight}` : '').join() }
+    })
+    resized.observe(screen)
+    resized.observe(atTop)
+    if (counts) resized.observe(screen.querySelector('.counts'))
     video.addEventListener('loadedmetadata', fit)
     // Room for what the app shows in step with the video, such as where everyone is.
     part.before(make('div', { className: 'beside' }))

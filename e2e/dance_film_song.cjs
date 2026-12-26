@@ -58,10 +58,10 @@ run(async person => {
   await p.locator('#film select[aria-label="Which corner"]').selectOption('tl')
   await until('top left, and the buttons top right', async () => { const c = await where('#film .counts'), b = await where('#film .full-screen'), v = await where('#film video'); return c.x - v.x < 20 && c.y - v.y < 20 && v.right - b.right < 20 })
   await p.locator('#film select[aria-label="Which corner"]').selectOption('tr')
-  // The long ones stretch across the top of the picture instead.
+  // The long ones stretch across the top of the picture instead, in its middle unless the full screen button is in the way.
   await p.locator('#film select[aria-label="Counts"]').selectOption('strip')
   check('top or bottom for them', (await p.locator('#film select[aria-label="Which corner"] option').allInnerTexts()).join() === 'Across the top,Across the bottom')
-  await until('across the middle, in one thin row beside the full screen button', async () => { const c = await where('#film .counts'), v = await where('#film video'), b = await where('#film .full-screen'); return Math.abs((c.x + c.right) - (v.x + v.right)) < 4 && c.bottom - c.y <= 45 && c.y < b.bottom && c.x > b.right })
+  await until('across the middle, in one thin row beside the full screen button', async () => { const c = await where('#film .counts'), v = await where('#film video'), b = await where('#film .full-screen'); return Math.abs((c.x + c.right) - (v.x + v.right)) < 12 && c.bottom - c.y <= 45 && c.y < b.bottom && c.x > b.right })
   await shot(p, 'film-across')
   check("a dancer can't move the counts", !(await p.locator('#film').getByRole('button', { name: 'Counts off?' }).count()))
 
@@ -154,5 +154,5 @@ run(async person => {
   await nap(500)
   await p.locator('#film').getByRole('button', { name: 'Close', exact: true }).click()
   await tap(p, `Lined up ${n}`)
-  await until('a dancer counts from there too', async () => await film(p, 'v.pause() ?? (v.currentTime = 1.6) ?? true') && (await p.locator('#film .counts text').first().textContent()) === '3', LONG)
+  await until('a dancer counts from there too', async () => await film(p, '!!v && (v.pause() ?? (v.currentTime = 1.6) ?? true)') && (await p.locator('#film .counts text').first().textContent()) === '3', LONG)
 })
