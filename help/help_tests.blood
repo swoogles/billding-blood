@@ -57,6 +57,21 @@ test "checking in, writing about it and taking it back" {
     assert s.moments.len() == 1 && s.moments[0].at == 5
 }
 
+test "removing a PDF takes its cards and nothing else, and a missing one changes nothing" {
+    let s = State { revision: "r", documents: [Document { id: "a", name: "A" }, Document { id: "b", name: "B" }] }
+    s.library.cards = [Highlight { text: "one", document: .Some("a") }, Highlight { text: "mine" }, Highlight { text: "two", document: .Some("b") }]
+    assert !s.remove_document("c") && s.documents.len() == 2 && s.library.cards.len() == 3
+    assert s.remove_document("a") && s.documents.len() == 1 && s.documents[0].id == "b"
+    assert s.library.cards.len() == 2 && s.library.cards[0].text == "mine" && s.library.cards[1].text == "two"
+    assert s.library.problem(s.documents) is .None
+}
+
+test "a removal is asked for as the Scala app asks it" {
+    let c = (try std.json.decode<Change>("{\"RemoveDocument\":{\"id\":\"x\"}}")).ok()
+    assert c is .Some(.RemoveDocument { id }) && id == "x"
+    assert std.json.encode(Change.RemoveDocument { id: "x" }) == "{\"RemoveDocument\":{\"id\":\"x\"}}"
+}
+
 test "every group has many different short words" {
     let seen: Set<str> = Set.new()
     for p in pools() {

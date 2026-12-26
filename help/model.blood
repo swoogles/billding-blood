@@ -96,6 +96,8 @@ pub enum Change {
     Record { group: u64, word: str },
     Forget { at: i64 },
     Note { at: i64, prompt: str, note: str },
+    /// A PDF and every card made from it.
+    RemoveDocument { id: str },
     /// None turns the reminder off.
     Daily { schedule: Option<Schedule> },
 }
@@ -214,6 +216,15 @@ pub fn State.write_note(mut s: State, at: i64, prompt: str, note: str) -> Option
 }
 
 pub fn State.forget(mut s: State, at: i64) { s.moments = s.moments.filter { m => m.at != at } }
+
+/// Takes a PDF out, and the cards from it. False, with nothing changed, when it isn't here.
+pub fn State.remove_document(mut s: State, id: str) -> bool {
+    let here = s.documents.filter { d => d.id == id }
+    if here.is_empty() { return false }
+    s.documents = s.documents.filter { d => d.id != id }
+    s.library.cards = s.library.cards.filter { c => c.document != .Some(id.clone()) }
+    true
+}
 
 /// A time of day, "09:30", in minutes.
 pub fn minutes_of(time: str) -> Option<u64> {

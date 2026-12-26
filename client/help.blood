@@ -19,6 +19,8 @@ pub enum HelpMsg {
     Upload, Open(u64), Passages(u64), Passage(u64), OwnPassage,
     Friend(u64), NewFriend, Words(u64),
     Reminder, NoReminder,
+    /// Asks before taking away a check-in, card, friend or PDF, by place among those showing.
+    ForgetMoment(u64), RemoveCard(u64), RemoveFriend(u64), RemoveFile(u64),
     /// In the lab: a way to go down, by place in help.ways(), past the end for each feeling's own; and sound on or off.
     Style(u64), Sound,
 }
@@ -122,6 +124,7 @@ priv fn Model.change_here(mut m: Model, key: str, c: help.Change) -> kit.Answer 
         .Record { group, word } => s.record(group, word, now),
         .Forget { at } => { s.forget(at); .None },
         .Note { at, prompt, note } => s.write_note(at, prompt, note),
+        .RemoveDocument { id } => if s.remove_document(id) { .None } else { .Some("Document not found.") },
         .Daily { .. } => .Some("The lab has no reminders."),
     }
     if why is .Some(w) { return kit.Answer { key: key.clone(), status: 400, body: w.clone() } }
@@ -260,6 +263,7 @@ priv fn Model.help_filled(mut m: Model, f: kit.Filled) {
     let second = (f.values.get(1) ?? "").trim()
     let l = m.help.state.library.clone()
     m.page.trouble = ""
+    if f.id.starts_with("remove ") { m.help_removal(f); return }
     if f.id == "create" {
         if first == LOG { m.go_help(.CheckIn) } else if first == CALL { m.call_friend() } else if first == PDF { update_help(mut m, .Upload) } else { update_help(mut m, .NewCard) }
     }
@@ -311,6 +315,36 @@ priv fn Model.help_filled(mut m: Model, f: kit.Filled) {
         m.page.send_file("pdf", "/api/help-files/${m.help.state.revision}", first, help.MAX_PDF)
     }
     else if f.id == "reminder" { m.change_help("reminder", .Daily { schedule: .Some(help.Schedule { time: first.clone(), zone: m.page.zone.clone() }) }, "Saved") }
+}
+
+/// Takes away what was confirmed. The id says what, as it was when asked, so that a copy that has changed since takes nothing else.
+priv fn Model.help_removal(mut m: Model, f: kit.Filled) {
+    let s = m.help.state.clone()
+    let l = s.library.clone()
+    let what = f.id[7..f.id.len()].clone()
+    if what.starts_with("moment ") {
+        let .Some(at) = (try std.num.parse_i64(what[7..what.len()].clone())).ok() else { return }
+        m.change_help("forget", .Forget { at }, "Check-in removed")
+    } else if what.starts_with("card ") {
+        let rest = what[5..what.len()].clone()
+        let .Some(i) = (try std.num.parse_u64(rest.split(" ")[0].clone())).ok() else { return }
+        if i >= l.cards.len() || rest != "$i ${l.cards[i].text}" { return }
+        let kept: Vec<help.Highlight> = []
+        for n in 0..l.cards.len() { if n != i { kept.push(l.cards[n].clone()) } }
+        l.cards = kept
+        if m.keep_library(l, "Card removed") is .Some(why) { m.page.trouble = why }
+    } else if what.starts_with("friend ") {
+        let rest = what[7..what.len()].clone()
+        let .Some(i) = (try std.num.parse_u64(rest.split(" ")[0].clone())).ok() else { return }
+        if i >= l.friends.len() || rest != "$i ${l.friends[i].name}" { return }
+        let kept: Vec<help.Friend> = []
+        for n in 0..l.friends.len() { if n != i { kept.push(l.friends[n].clone()) } }
+        l.friends = kept
+        if m.keep_library(l, "Friend removed") is .Some(why) { m.page.trouble = why }
+    } else if what.starts_with("file ") {
+        let id = what[5..what.len()].clone()
+        for d in s.documents { if d.id == id { m.change_help("file", .RemoveDocument { id: id.clone() }, "PDF removed"); return } }
+    }
 }
 
 /// What to think over after check-in `x`.
@@ -370,6 +404,10 @@ pub fn update_help(mut m: Model, msg: HelpMsg) {
             let time = if m.help.state.reminder is .Some(r) { r.time.clone() } else { "12:00" }
             m.page.show_form(kit.a_form("reminder", "Daily check-in", m.page.zone.replace("_", " "), "Save", [kit.Field { label: "Once a day, at", kind: "time", value: time }]))
         },
+        .ForgetMoment(i) => { if i < m.help.state.moments.len() { m.page.confirm("remove moment ${m.help.state.moments[i].at}", "Remove this check-in?", "It will be gone from your history.", "Remove") } },
+        .RemoveCard(i) => { if i < l.cards.len() { m.page.confirm("remove card $i ${l.cards[i].text}", "Remove this card?", "It will not come up again.", "Remove") } },
+        .RemoveFriend(i) => { if i < l.friends.len() { m.page.confirm("remove friend $i ${l.friends[i].name}", "Remove ${l.friends[i].name}?", "They will not be in your list to call.", "Remove") } },
+        .RemoveFile(i) => { if i < m.help.state.documents.len() { m.page.confirm("remove file ${m.help.state.documents[i].id}", "Remove the PDF and its cards?", "${m.help.state.documents[i].name} and every card made from it will be gone.", "Remove") } },
         .NoReminder => m.change_help("reminder", .Daily { schedule: .None }, "Turned off"),
         .Style(i) => m.help.way = help.ways().get_cloned(i),
         .Sound => {

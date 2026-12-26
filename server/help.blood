@@ -1,7 +1,8 @@
 /// Help, at help.<domain>: private check-ins, cards, friends and PDFs, each person's own. They're sealed (vault.blood) in the
 /// Scala app's `help` tables, with its key, and only its server sends the daily notification. Nothing here is logged or
-/// kept on a device but how something failed. Not here yet, from the Scala app: removing cards, friends, PDFs and older check-ins, turning
-/// a phone's notification on, and what agents can ask.
+/// kept on a device but how something failed. Check-ins, cards, friends and PDFs can be removed, as in the Scala app: a PDF goes
+/// with its sealed file and its cards, all in the one transaction that makes the new revision. Not here yet: turning a phone's
+/// notification on, and what agents can ask.
 namespace billding
 
 const HELP_ALL: u32 = 900
@@ -74,6 +75,11 @@ priv fn make_change(mut s: help.State, c: help.Change, me: str) needs { Db, std.
             asked_of(s.record(group, word, at))?
         },
         .Forget { at } => s.forget(at),
+        .RemoveDocument { id } => {
+            if !s.remove_document(id) { fail Refusal { status: 404, why: "Document not found." } }
+            // `id` is one of this person's own, so it's a UUID.
+            let _ = kept_help("pdf-remove", "DELETE FROM help.documents WHERE owner = $$1 AND id = $$2::uuid", [t(me), t(id)])?
+        },
         .Note { at, prompt, note } => asked_of(s.write_note(at, prompt, note))?,
         .Daily { schedule } => {
             if schedule is .Some(d) {

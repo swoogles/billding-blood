@@ -144,6 +144,38 @@ run(async person => {
   check('nothing for the signed out', (await fetch(`http://help.localhost:${PORT}/api/help`)).status === 401)
   check('nothing private is kept on the device', await p.evaluate(() => !JSON.stringify({ ...localStorage, ...sessionStorage }).match(/Wobblish|Newer|coffee|5550100199/)))
 
+  // Taking things away: each is asked about first, and the records stay as the Scala app reads them.
+  const shape = Object.keys(kept()).sort().join()
+  const stale = await p.api('PUT', '/api/help/stale', { RemoveDocument: { id: doc.id } })
+  check('an old copy removes nothing', stale.status() === 409 && kept().documents.length === 1)
+  const missing = await p.api('PUT', `/api/help/${kept().revision}`, { RemoveDocument: { id: crypto.randomUUID() } })
+  check('a PDF that is not there is not found', missing.status() === 404 && kept().documents.length === 1)
+  await go(p, 'Check in'); await until('to check in again', has(p, 'Call a friend'))
+  await tile(1); await until('their words', has(p, 'Other words')); await tile(0)
+  await until('a check-in to remove', () => kept().moments.length === 1)
+  const moment = kept().moments[0].word
+  await go(p, 'History'); await until('in their history', has(p, moment))
+  await tap(p, 'Remove'); await until('asked first', () => p.isVisible('dialog [value=ok]'))
+  await p.click('dialog [value=cancel]')
+  check('left when not confirmed', kept().moments.length === 1)
+  await tap(p, 'Remove'); await ok(p)
+  await until('a check-in removed', () => kept().moments.length === 0)
+  await go(p, 'Settings'); await until('their friend', has(p, 'Ben'))
+  await reach(p, 'Remove'); await ok(p)
+  await until('a friend removed', () => kept().library.friends.length === 0)
+  await go(p, 'Cards'); await until('their cards', has(p, 'Newer'))
+  const cards = kept().library.cards.length
+  await tap(p, 'Remove'); await ok(p)
+  await until('a card removed', () => kept().library.cards.length === cards - 1 && kept().library.cards.every(c => c.text !== 'Newer'))
+  await go(p, 'Cards'); await tap(p, 'From a PDF'); await until('their PDF', has(p, 'On rest.pdf'))
+  await tap(p, 'Remove'); await p.click('dialog [value=cancel]')
+  check('a PDF stays unless confirmed', kept().documents.length === 1)
+  await tap(p, 'Remove'); await ok(p)
+  await until('the PDF and its cards removed', () => kept().documents.length === 0 && kept().library.cards.every(c => !c.document))
+  check('and its sealed file', sql(`SELECT count(*) FROM help.documents WHERE owner = '${ME}'`) === '0')
+  check('and the PDF is gone', (await p.api('GET', `/api/help-files/${doc.id}`)).status() === 404)
+  check('with the record still readable and the same shape', Object.keys(kept()).sort().join() === shape && kept().library.branches.length === 4)
+
   check('nothing went wrong', serverErrors().length === 0 && [p, ben].every(x => x.log.every(l => /status of 40[0149]/.test(l))), [serverErrors(), p.log])
   // One with something this version doesn't know, and one from another key: left as they are.
   sql(`DELETE FROM help.people WHERE owner = 'ben@example.com'`)

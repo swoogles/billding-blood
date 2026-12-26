@@ -102,10 +102,11 @@ priv fn help_check_in_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
 priv fn help_history_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("History")]
     if m.help.state.moments.is_empty() { rows.push(.Note("Your check-ins will be here.")) }
-    for x in m.help.state.moments {
+    for i in 0..m.help.state.moments.len() {
+        let x = m.help.state.moments[i]
         let when = if m.page.local(millis_iso(x.at)) is .Some(at) { txt.day_and_time(at) } else { "" }
         let words = if x.note is .Some(n) { if x.prompt is .Some(p) { "$p\n$n" } else { n.clone() } } else { "" }
-        rows.push(m.page.card_row(txt.dotted([x.word.clone(), if x.word == x.group { "" } else { x.group.clone() }]), words, when, []))
+        rows.push(m.page.card_row(txt.dotted([x.word.clone(), if x.word == x.group { "" } else { x.group.clone() }]), words, when, [help_button("forget-$i", "Remove", .ForgetMoment(i), .Quiet)]))
     }
     rows
 }
@@ -114,7 +115,7 @@ priv fn help_cards_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Cards"), .Line { text: "", buttons: [help_button("new-card", "Write a card", .NewCard, .Primary), help_button("files", "From a PDF", .Go(.Files), .Plain)] }]
     let all = m.help.state.library.cards
     if all.is_empty() { for r in m.page.note_rows<Msg>("A short thought to come back to. One that suits comes up after a check-in.") { rows.push(r.clone()) } }
-    for i in 0..all.len() { rows.push(m.page.card_row("", all[i].text, txt.dotted([feeling_of(m, all[i]), card_source(m, all[i])]), [help_button("edit-$i", "Edit", .Card(i), .Quiet)])) }
+    for i in 0..all.len() { rows.push(m.page.card_row("", all[i].text, txt.dotted([feeling_of(m, all[i]), card_source(m, all[i])]), [help_button("edit-$i", "Edit", .Card(i), .Quiet), help_button("remove-card-$i", "Remove", .RemoveCard(i), .Quiet)])) }
     rows
 }
 
@@ -133,7 +134,7 @@ priv fn help_files_rows(m: Model) -> Vec<kit.Row<Msg>> {
     rows.push(.Press(help_button("upload", "Upload a PDF", .Upload, .Primary)))
     let all = m.help.state.documents
     if all.is_empty() { for r in m.page.note_rows<Msg>("Keep a PDF here, and make cards of short passages in it.") { rows.push(r.clone()) } }
-    for i in 0..all.len() { rows.push(m.page.card_row(all[i].name, "", "", [help_button("open-$i", "Open", .Open(i), .Plain), help_button("passages-$i", "Make a card", .Passages(i), .Plain)])) }
+    for i in 0..all.len() { rows.push(m.page.card_row(all[i].name, "", "", [help_button("open-$i", "Open", .Open(i), .Plain), help_button("passages-$i", "Make a card", .Passages(i), .Plain), help_button("remove-file-$i", "Remove", .RemoveFile(i), .Quiet)])) }
     rows
 }
 
@@ -148,7 +149,7 @@ priv fn help_settings_rows(m: Model) -> Vec<kit.Row<Msg>> {
     rows.push(.Heading("Sounds"))
     rows.push(help_pick(if m.help.sound { "On" } else { "Off" }, "A bell, a chord or a breath as you check in, to suit the feeling", .Sound))
     rows.push(.Heading("Friends to call"))
-    for i in 0..s.library.friends.len() { rows.push(help_pick(s.library.friends[i].name, s.library.friends[i].phone, .Friend(i))) }
+    for i in 0..s.library.friends.len() { rows.push(.Pick { label: s.library.friends[i].name.clone(), after: "", detail: s.library.friends[i].phone.clone(), chosen: false, msg: .Help(.Friend(i)), beside: .Some(help_button("remove-friend-$i", "Remove", .RemoveFriend(i), .Quiet)) }) }
     rows.push(.Press(help_button("new-friend", "Add a friend", .NewFriend, .Plain)))
     rows.push(.Heading("Feeling words"))
     for i in 0..s.library.branches.len() { rows.push(help_pick(s.library.branches[i].label, std.text.join(s.library.branches[i].words, ", "), .Words(i))) }
