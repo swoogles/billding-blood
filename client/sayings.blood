@@ -217,7 +217,6 @@ priv fn Model.take_answer(mut m: Model, body: str) {
     else { m.page.trouble = NONSENSE }
 }
 
-/// A saying was turned down: its words go back in the form.
 /// Its photos didn't go, so a saying with nothing but photos has nothing: it comes back off, as when the whole thing fails at once.
 priv fn Model.drop_bare(mut m: Model, id: str) {
     m.sayings.view.remove_here(id)
@@ -227,6 +226,7 @@ priv fn Model.drop_bare(mut m: Model, id: str) {
     m.page.trouble = "The photos didn't go, so nothing was saved. Try again."
 }
 
+/// A saying was turned down: its words go back in the form.
 priv fn Model.take_back(mut m: Model, id: str) {
     if m.sayings.view.find(id) is .Some(s) { m.sayings.draft = s.text.clone() }
     m.sayings.view.remove_here(id)
