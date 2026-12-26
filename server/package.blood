@@ -12,6 +12,7 @@ Package {
         Dep { name: "school" }
         Dep { name: "santa" }
         Dep { name: "dance" }
+        Dep { name: "media", caps: [.Process] }
         Dep { name: "bus" }
         Dep { name: "highlights" }
         Dep { name: "trmnl" }

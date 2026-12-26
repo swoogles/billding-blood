@@ -1,5 +1,5 @@
 Workspace {
-    members: ["migrate", "runner", "physics", "hali", "reel", "txt", "kit", "cookbook", "lines", "list", "sayings", "feasts", "school", "bus", "traffic", "highway", "highlights", "santa", "dance", "trmnl", "help", "discuss", "openspaces", "ink", "ical", "pdftext", "panel", "server", "client"]
+    members: ["migrate", "runner", "physics", "hali", "reel", "txt", "media", "kit", "cookbook", "lines", "list", "sayings", "feasts", "school", "bus", "traffic", "highway", "highlights", "santa", "dance", "trmnl", "help", "discuss", "openspaces", "ink", "ical", "pdftext", "panel", "server", "client"]
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }
     ]

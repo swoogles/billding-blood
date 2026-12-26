@@ -25,6 +25,8 @@ pub struct Config {
     pub vault: Option<Vault> = .None,
     /// Calendars Hali reads for what's tagged for it, by their private addresses.
     pub hali_calendars: Vec<str> = [],
+    /// Makes the dancers' videos (dance_making). Without it they wait.
+    pub ffmpeg: str = "",
 }
 
 pub struct OAuthClient {
@@ -117,6 +119,7 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         menu_page: parse_link(setting("SCHOOL_MENU_PAGE") ?? "")?,
         admins: parse_admins(setting("AUTH_ADMIN_EMAILS") ?? "")?,
         hali_calendars: feed_addresses(setting("HALI_CALENDARS") ?? "", is_local(base_domain)),
+        ffmpeg: setting("FFMPEG") ?? "",
     }
 }
 

@@ -1,0 +1,108 @@
+/// Turns a phone's rehearsal recording into the video people download: its sound lined up with a song (`find`) and
+/// replaced by the clean song, as a 720p H.264 MP4 that every phone plays and that starts before it's all loaded, and a
+/// poster frame. With no song, or no sign of the song in the recording, it keeps the recording's own sound.
+///
+/// ffmpeg shares a small server with the website, so it decodes and encodes on one thread, at a low priority, and is
+/// the first thing the system stops when memory runs out. A 720p recording takes about 140 MB.
+namespace media
+
+/// How many samples a second `samples_args` asks for, which is plenty for finding the song.
+pub const RATE: u64 = 8000
+
+/// The shorter side at most 720 pixels (phones film upright), at most 30 frames a second.
+priv const SCALE: str = "scale='if(gt(iw,ih),-2,min(720,iw))':'if(gt(iw,ih),min(720,ih),-2)',fps='min(30,source_fps)'"
+
+/// Every run: quiet but for errors, filtering on one thread.
+priv fn quietly() -> Vec<str> { ["-hide_banner", "-nostdin", "-v", "error", "-filter_threads", "1"] }
+
+/// `file` to read, decoded on one thread.
+priv fn input(mut args: Vec<str>, file: str) { for a in ["-threads", "1", "-i", file.clone()] { args.push(a.clone()) } }
+
+/// ffprobe's arguments for how long `file` is, in seconds (`seconds_of` reads its answer).
+pub fn length_args(file: str) -> Vec<str> { ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file.clone()] }
+
+/// What `length_args` asked, or none for a file with no length.
+pub fn seconds_of(said: Vec<u8>) -> Option<f64> {
+    let s = std.num.parse_f64(std.text.from_utf8_lossy(said).trim()) ?? 0.0
+    if s > 0.0 { .Some(s) } else { .None }
+}
+
+/// The sound of `file` as mono floats at `RATE`, on standard output (`floats` reads them).
+pub fn samples_args(file: str) -> Vec<str> {
+    let out = quietly()
+    input(mut out, file)
+    for a in ["-vn", "-ac", "1", "-ar", "$RATE", "-f", "f32le", "-"] { out.push(a.clone()) }
+    out
+}
+
+/// The video to keep: `recording`'s picture, shrunk, with `song` over it when there is one and it was found at `offset`
+/// (the song's time at the video's start), else the recording's own sound. `seconds` is how long the recording is.
+pub fn mix_args(recording: str, seconds: f64, song: Option<str>, offset: Option<f64>, out: str) -> Vec<str> {
+    let args = quietly()
+    args.push("-y")
+    input(mut args, recording)
+    let over: Option<(str, f64)> = if song is .Some(s) && offset is .Some(o) { .Some((s.clone(), o)) } else { .None }
+    if over is .Some((s, _)) { input(mut args, s) }
+    for a in ["-map", "0:v:0", "-vf", SCALE, "-threads", "1", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p"] { args.push(a.clone()) }
+    if over is .Some((_, o)) {
+        // The song's time `o` belongs at the video's start: trim that much off, or wait that long. Then silence to the
+        // video's end and no further: padding without end, cut by -shortest, has ffmpeg make silence faster than it
+        // encodes the picture and hold it all, which ran a server out of memory.
+        let place = if o >= 0.0 { "atrim=start=${thousandths(o)},asetpts=PTS-STARTPTS" } else { "adelay=${(-o * 1000.0).round().to_u64()}:all=1" }
+        let length = thousandths(seconds)
+        for a in ["-filter_complex", "[1:a]$place,apad=whole_dur=$length,atrim=duration=$length[song]", "-map", "[song]", "-t", length] { args.push(a.clone()) }
+    } else { for a in ["-map", "0:a:0?"] { args.push(a.clone()) } }
+    for a in ["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out.clone()] { args.push(a.clone()) }
+    args
+}
+
+/// A still of `video`, 480 pixels wide, a second in, or at the start of one shorter than that.
+pub fn poster_args(video: str, out: str, at_start: bool) -> Vec<str> {
+    let args = quietly()
+    args.push("-y")
+    if !at_start { for a in ["-ss", "1"] { args.push(a.clone()) } }
+    input(mut args, video)
+    for a in ["-frames:v", "1", "-vf", "scale=480:-2", out.clone()] { args.push(a.clone()) }
+    args
+}
+
+/// "12.051", "-0.400": seconds to the thousandth.
+pub fn thousandths(x: f64) -> str {
+    let ms = (x * 1000.0).round().to_i64()
+    let whole = (if ms < 0 { -ms } else { ms }).to_u64()
+    let part = "${whole % 1000}"
+    "${if ms < 0 { "-" } else { "" }}${whole / 1000}.${"000"[0..3 - part.len()]}$part"
+}
+
+/// The file at a signed `link`, saved to `out` (curl's arguments). A link is as good as a password, and curl leaves it
+/// out of what it says when it fails.
+pub fn fetch_args(link: str, out: str) -> Vec<str> { ["-fsS", "--retry", "2", "-o", out.clone(), link.clone()] }
+
+/// `file` sent to a signed `link` that takes only a file of that `kind` and its size.
+pub fn send_args(file: str, kind: str, link: str) -> Vec<str> { ["-fsS", "--retry", "2", "-T", file.clone(), "-H", "Content-Type: $kind", link.clone()] }
+
+/// How a run went: what it wrote, or that the system stopped it for want of memory, or another failure.
+pub enum Ran {
+    Done(Vec<u8>),
+    /// Killed, which on this server means it ran out of memory.
+    Killed,
+    Failed(str),
+}
+
+/// So that the kernel stops the tool, and not the website, when memory runs out, and the website's requests come first.
+priv const GENTLY: str = "{ echo 1000 > /proc/self/oom_score_adj; } 2>/dev/null; exec nice -n 10 \"$0\" \"$@\""
+
+/// Runs `program` (ffmpeg or curl) with `args`, keeping at most `limit` bytes of what it writes, for at most an hour.
+pub fn run(program: str, args: Vec<str>, limit: u64) -> Ran needs { std.sys.Process } {
+    let cmd = std.sys.command("sh")
+    let all: Vec<str> = ["-c", GENTLY, program.clone()]
+    for a in args { all.push(a.clone()) }
+    cmd.args = all
+    cmd.timeout_ns = 3600 * 1_000_000_000
+    let .Ok(done) = try std.sys.run_bytes(cmd, limit) else { return .Failed("$program couldn't be run, or took over an hour") }
+    match done.status {
+        .Code { code } if code == 0 && !done.truncated => .Done(move done.stdout),
+        .Signal { number } if number == 9 => .Killed,
+        _ => .Failed(std.text.from_utf8_lossy(done.stderr).trim().clone()),
+    }
+}

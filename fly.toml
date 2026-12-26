@@ -38,7 +38,8 @@ kill_timeout = "30s"
     method = "GET"
     path = "/__health"
 
+# ffmpeg makes the dancers' videos here (dance_making): a phone's 4K recording takes it about 300 MB.
 [[vm]]
-  memory = "256mb"
+  memory = "1024mb"
   cpu_kind = "shared"
   cpus = 1

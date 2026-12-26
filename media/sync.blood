@@ -1,0 +1,275 @@
+/// Where a recording's music sits in a song, so a video can carry the clean song in step with the dancing. Phone
+/// recordings are muffled and full of feet, voices and counting, so it listens two ways and cross-correlates each with
+/// an FFT:
+/// - onsets in 24 frequency bands, each band weighed alike, so a loud thump in one band can't drown the music's beats in
+///   the others;
+/// - chroma, which notes are sounding: pitch survives a muffled microphone.
+/// The onsets' peak, refined between frames, is the offset. A strong onset peak is enough; a weaker one counts when
+/// chroma puts the song in the same place. The Scala app's AudioSync, which made the videos before this did.
+namespace media
+
+/// `offset` is the song's time when the recording is at 0, below zero when the music starts later in the recording.
+/// `confidence` is how far the peak stands above the rest, in standard deviations.
+@derive(Copy, Show)
+pub struct Match {
+    pub offset: f64,
+    pub confidence: f64,
+}
+
+/// Bumped when matching improves: videos an older version couldn't match are tried again. The Scala app's was 2.
+pub const VERSION: u64 = 2
+
+/// An onset peak this strong stands alone. Recordings without the song score about 3 to 5.
+pub const CONFIDENT: f64 = 8.0
+/// Weaker, but enough when both ways agree to within `AGREE` seconds.
+pub const SUPPORTED: f64 = 6.0
+pub const AGREE: f64 = 0.1
+
+/// Frames a second, for both ways of listening.
+priv const FPS: u64 = 100
+
+/// Both mono, -1 to 1, at `rate` a second. None if either is too short, or the song isn't in the recording.
+pub fn find(recording: Vec<f32>, song: Vec<f32>, rate: u64) -> Option<Match> {
+    if rate / FPS < 1 || recording.len() < 3 * rate || song.len() < 3 * rate { return .None }
+    let .Some(beats) = peak(band_onsets(recording, rate), band_onsets(song, rate)) else { return .None }
+    if beats.confidence >= CONFIDENT { return .Some(beats) }
+    if beats.confidence < SUPPORTED { return .None }
+    let .Some(notes) = peak(chroma(recording, rate), chroma(song, rate)) else { return .None }
+    if notes.confidence >= SUPPORTED && (notes.offset - beats.offset).abs() <= AGREE { .Some(beats) } else { .None }
+}
+
+/// Where the recording best lines up in the song, and how sure. Each has a row of features a frame.
+/// corr(lag) = Σ_d Σ_i s(i + lag, d) · r(i, d): the song's frame lined up with the recording's start.
+priv fn peak(r: Vec<Vec<f64>>, s: Vec<Vec<f64>>) -> Option<Match> {
+    if r.len() < 3 * FPS || s.len() < 3 * FPS { return .None }
+    let n = twice_highest_bit(r.len() + s.len())
+    let pr = zeros(n)
+    let pi = zeros(n)
+    for d in 0..r[0].len() {
+        let sr = column(s, d, n)
+        let si = zeros(n)
+        fft(mut sr, mut si)
+        let rr = column(r, d, n)
+        let ri = zeros(n)
+        fft(mut rr, mut ri)
+        for k in 0..n {
+            pr[k] = pr[k] + sr[k] * rr[k] + si[k] * ri[k]
+            pi[k] = pi[k] + si[k] * rr[k] - sr[k] * ri[k]
+        }
+    }
+    // Back again by transforming the conjugate: the scale doesn't matter.
+    for k in 0..n { pi[k] = -pi[k] }
+    fft(mut pr, mut pi)
+    // Lags from -(the recording) to +(the song), wrapped round the end.
+    let first = -(r.len().to_i64() - 1)
+    let count = r.len() - 1 + s.len()
+    let best: u64 = 0
+    let sum = 0.0
+    for j in 0..count {
+        let v = at_lag(pr, n, first + j.to_i64())
+        sum += v
+        if v > at_lag(pr, n, first + best.to_i64()) { best = j }
+    }
+    let mean = sum / count.to_f64()
+    let spread = 0.0
+    for j in 0..count {
+        let v = at_lag(pr, n, first + j.to_i64()) - mean
+        spread += v * v
+    }
+    let sd = (spread / count.to_f64()).sqrt()
+    if !(sd > 0.0) { return .None }
+    let lag = first + best.to_i64()
+    // A parabola through the peak and its neighbours puts it between frames.
+    let a = at_lag(pr, n, lag - 1)
+    let b = at_lag(pr, n, lag)
+    let c = at_lag(pr, n, lag + 1)
+    let bend = a - 2.0 * b + c
+    let shift = if bend == 0.0 { 0.0 } else { std.num.clamp(0.5 * (a - c) / bend, -0.5, 0.5) }
+    .Some(Match { offset: ((lag.to_f64() + shift) / FPS.to_f64() * 1000.0).round() / 1000.0, confidence: (b - mean) / sd })
+}
+
+priv fn at_lag(corr: Vec<f64>, n: u64, lag: i64) -> f64 { corr[if lag < 0 { n - (-lag).to_u64() } else { lag.to_u64() }] }
+
+/// Twice the highest power of two in `x`, so two signals that long fit without wrapping into each other.
+priv fn twice_highest_bit(x: u64) -> u64 {
+    let p: u64 = 1
+    while p * 2 <= x { p *= 2 }
+    p * 2
+}
+
+priv fn zeros(n: u64) -> Vec<f64> {
+    let out: Vec<f64> = Vec.with_capacity(n)
+    for _ in 0..n { out.push(0.0) }
+    out
+}
+
+/// Feature `d` of every frame, less its mean, padded with zeros to `n`.
+priv fn column(rows: Vec<Vec<f64>>, d: u64, n: u64) -> Vec<f64> {
+    let out = zeros(n)
+    let sum = 0.0
+    for i in 0..rows.len() {
+        out[i] = rows[i][d]
+        sum += out[i]
+    }
+    let mean = if rows.is_empty() { 0.0 } else { sum / rows.len().to_f64() }
+    for i in 0..rows.len() { out[i] = out[i] - mean }
+    out
+}
+
+/// A Hann window `size` long.
+priv fn hann(size: u64) -> Vec<f64> {
+    let out: Vec<f64> = Vec.with_capacity(size)
+    for i in 0..size { out.push(0.5 - 0.5 * (2.0 * std.f64.PI * i.to_f64() / (size - 1).to_f64()).cos()) }
+    out
+}
+
+/// How many frames of `size` samples there are, a hundredth of a second apart.
+priv fn frames(x: Vec<f32>, rate: u64, size: u64) -> u64 { if x.len() < size { 0 } else { (x.len() - size) / (rate / FPS) } }
+
+/// The magnitude spectrum of the frame starting at sample `start`. One frame at a time, so a whole song's spectra are
+/// never held at once.
+priv fn spectrum(x: Vec<f32>, start: u64, window: Vec<f64>) -> Vec<f64> {
+    let size = window.len()
+    let re: Vec<f64> = Vec.with_capacity(size)
+    for j in 0..size { re.push(x[start + j].to_f64() * window[j]) }
+    let im = zeros(size)
+    fft(mut re, mut im)
+    let out: Vec<f64> = Vec.with_capacity(size / 2 + 1)
+    for k in 0..size / 2 + 1 { out.push(std.f64.hypot(re[k], im[k])) }
+    out
+}
+
+/// Rises in loudness in 24 bands from 60 Hz to 3.8 kHz, each band scaled to the same spread.
+priv fn band_onsets(x: Vec<f32>, rate: u64) -> Vec<Vec<f64>> {
+    let size: u64 = 512
+    let edges: Vec<f64> = []
+    for i in 0..25 { edges.push(60.0 * std.f64.pow(3800.0 / 60.0, i.to_f64() / 24.0)) }
+    // The band each bin of the spectrum adds to, or none.
+    let band_of: Vec<i64> = []
+    for k in 0..size / 2 + 1 {
+        let hz = k.to_f64() * rate.to_f64() / size.to_f64()
+        let b: i64 = -1
+        for i in 0..edges.len() { if edges[i] <= hz { b = i.to_i64() } }
+        band_of.push(if b >= 24 { -1 } else { b })
+    }
+    let window = hann(size)
+    let rises: Vec<Vec<f64>> = []
+    let before: Vec<f64> = []
+    for f in 0..frames(x, rate, size) {
+        let spec = spectrum(x, f * (rate / FPS), window)
+        let loud = zeros(24)
+        for k in 0..spec.len() { if band_of[k] >= 0 { loud[band_of[k].to_u64()] = loud[band_of[k].to_u64()] + spec[k] } }
+        for b in 0..24 { loud[b] = std.f64.log1p(1000.0 * loud[b]) }
+        let rise = zeros(24)
+        if f > 0 { for b in 0..24 { rise[b] = std.num.max(0.0, loud[b] - before[b]) } }
+        rises.push(rise)
+        before = loud
+    }
+    standardised(rises)
+}
+
+/// How strongly each of the 12 notes sounds, from 80 Hz to 2 kHz, as a share of all of them.
+priv fn chroma(x: Vec<f32>, rate: u64) -> Vec<Vec<f64>> {
+    let size: u64 = 2048
+    let note_of: Vec<i64> = []
+    for k in 0..size / 2 + 1 {
+        let hz = k.to_f64() * rate.to_f64() / size.to_f64()
+        if hz <= 80.0 || hz >= 2000.0 { note_of.push(-1) } else {
+            let semitones = (12.0 * (hz / 440.0).log2()).round().to_i64()
+            note_of.push((semitones % 12 + 12) % 12)
+        }
+    }
+    let window = hann(size)
+    let rows: Vec<Vec<f64>> = []
+    for f in 0..frames(x, rate, size) {
+        let spec = spectrum(x, f * (rate / FPS), window)
+        let c = zeros(12)
+        let total = 1e-9
+        for k in 0..spec.len() {
+            if note_of[k] >= 0 {
+                c[note_of[k].to_u64()] = c[note_of[k].to_u64()] + spec[k]
+                total += spec[k]
+            }
+        }
+        for i in 0..12 { c[i] = std.f64.log1p(100.0 * c[i] / total) }
+        rows.push(c)
+    }
+    standardised(rows)
+}
+
+/// Each feature to mean 0 and spread 1, so no band or note outweighs the rest.
+priv fn standardised(rows: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
+    if rows.is_empty() { return rows.clone() }
+    let dims = rows[0].len()
+    let count = rows.len().to_f64()
+    let mean = zeros(dims)
+    for r in rows { for d in 0..dims { mean[d] = mean[d] + r[d] / count } }
+    let sd = zeros(dims)
+    for r in rows { for d in 0..dims { sd[d] = sd[d] + (r[d] - mean[d]) * (r[d] - mean[d]) } }
+    for d in 0..dims { sd[d] = (sd[d] / count).sqrt() + 1e-9 }
+    let out: Vec<Vec<f64>> = Vec.with_capacity(rows.len())
+    for r in rows {
+        let row = zeros(dims)
+        for d in 0..dims { row[d] = (r[d] - mean[d]) / sd[d] }
+        out.push(row)
+    }
+    out
+}
+
+/// In place, iterative, radix 2: `re` and `im` are as long as a power of two.
+pub fn fft(mut re: Vec<f64>, mut im: Vec<f64>) {
+    let n = re.len()
+    let j: u64 = 0
+    for i in 1..n {
+        let bit = n >> 1
+        while j & bit != 0 {
+            j = j ^ bit
+            bit = bit >> 1
+        }
+        j = j ^ bit
+        if i < j {
+            let tr = re[i]
+            re[i] = re[j]
+            re[j] = tr
+            let ti = im[i]
+            im[i] = im[j]
+            im[j] = ti
+        }
+    }
+    let len: u64 = 2
+    while len <= n {
+        let turn = -2.0 * std.f64.PI / len.to_f64()
+        let wr = turn.cos()
+        let wi = turn.sin()
+        let i: u64 = 0
+        while i < n {
+            let cr = 1.0
+            let ci = 0.0
+            for k in 0..len / 2 {
+                let a = i + k
+                let b = i + k + len / 2
+                let xr = re[b] * cr - im[b] * ci
+                let xi = re[b] * ci + im[b] * cr
+                re[b] = re[a] - xr
+                im[b] = im[a] - xi
+                re[a] = re[a] + xr
+                im[a] = im[a] + xi
+                let next = cr * wr - ci * wi
+                ci = cr * wi + ci * wr
+                cr = next
+            }
+            i += len
+        }
+        len = len << 1
+    }
+}
+
+/// What ffmpeg writes as `f32le`: little-endian 32-bit floats.
+pub fn floats(bytes: Vec<u8>) -> Vec<f32> {
+    let out: Vec<f32> = Vec.with_capacity(bytes.len() / 4)
+    for i in 0..bytes.len() / 4 {
+        let at = 4 * i
+        out.push(std.f32.from_bits(bytes[at].to_u32() | bytes[at + 1].to_u32() << 8 | bytes[at + 2].to_u32() << 16 | bytes[at + 3].to_u32() << 24))
+    }
+    out
+}

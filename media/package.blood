@@ -1,0 +1,6 @@
+/// Recordings made into what people watch: where a song sits in one, and the ffmpeg runs that shrink it and put the
+/// song over it. Any app with videos can use it; the server runs it.
+Package {
+    name: "media"
+    caps: [.Process]
+}
