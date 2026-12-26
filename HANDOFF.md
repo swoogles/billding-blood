@@ -9,7 +9,8 @@ For a new session picking up the move from billding-software (Scala) to this rep
   after each full test pass and deployed to Fly app `billding-blood`. **Only one session integrates and deploys at a time:** on
   2026-12-26 a second session cherry-picked into this worktree while a new one was working; check `git reflog` before you start.
 - **Scala reference:** `~/Repositories/billding-software` (public). Its own changes go in a separate worktree,
-  `~/Repositories/billding-software-handoff`. Pushing Scala's `main` deploys it, because Fly builds on push. Scala is at `fbcdd64` (release v259, plus the `MIGRATIONS_OWNER` secret).
+  `~/Repositories/billding-software-handoff`. Pushing Scala's `main` deploys it. Scala `e948c67` (v261) redirects Dance
+  to Blood and refuses stale music PUTs. Keep that guard: Scala's cue sheets lack per-song `speeds`.
 - **The owner's priorities:**
   - Run OpenSpaces on Blood well before the conference. There are no OpenSpaces events for two months, so hiccups there are fine.
   - Be aggressive about retiring Scala.
@@ -20,7 +21,7 @@ For a new session picking up the move from billding-software (Scala) to this rep
 - All 77 historical Flyway migrations run under Blood's own runner, which is checksum-compatible. Blood adds a `jobs` schema,
   V1 (the scheduler and Santa claims) and V2 (adds a `making` state to `distributed_discussion.segments`). **`jobs` V1–V2 are
   applied in production** (2026-12-26, after the Neon snapshot `backup-before-jobs-migrations-2026-12-26`). The other 12 schemas'
-  migrations are still Scala's Flyway until M7.
+  migrations also run under Blood's release command. Keep `MIGRATIONS_OWNER=blood` on Scala.
 - **Scala `e4e7d37` (v256) stops three more jobs:** its Santa letter sender (`SantaApp.build(letters = false)`), Discussion's
   `catchUp` loop and the Dance schedule writer (`SharedSchedule.publish` at startup). To undo, revert it; never with Blood's
   counterpart on.
@@ -44,8 +45,8 @@ For a new session picking up the move from billding-software (Scala) to this rep
   `openspaces` A and AAAA records in Netlify (the wildcard sends it back to Scala). Rehearsed on `billding-rehearsal` with
   `APEX_DOMAIN=apex.localhost`. A real browser sign-in there is still to be tried by the owner.
 - **MCP:** the authorization server and Sayings' tools are live (schema `mcp` V1 applied after snapshot
-  `backup-before-mcp-schema-2026-12-26`). Three agents are porting the rest (branches `leaving-mcp-reads`,
-  `leaving-mcp-family`, `leaving-mcp-openspaces`; checklist in `MCP_PLAN.md` §5).
+  `backup-before-mcp-schema-2026-12-26`). Read-only apps integrated on top of `3116562`; remaining branches:
+  `leaving-mcp-family`, `leaving-mcp-openspaces` (checklist in `MCP_PLAN.md` §5).
 - Lists' "someone's shopping" heads-up and Siri adds are live on Blood, reading Scala's `list.push_key` with
   `SCALA_SIGNING_KEY`.
 - Rehearsal: the Neon branch `leaving-scala-rehearsal` (a private copy of production) and the Fly app `billding-rehearsal` (no
@@ -67,9 +68,7 @@ For a new session picking up the move from billding-software (Scala) to this rep
 
 Six agents, one worktree each, branched from `0222847`. Each commits on its branch and doesn't push. Their reports went to the
 first session, so **check each worktree's `git log` for a new commit** and review it as if no report exists. Integrated on
-`leaving-scala` and deployed on 2026-12-26: feasts-steps, school-share, dance-gcal, bus-trips, lists-siri. help-push had died
-uncommitted and was restarted (Opus, same worktree). The `openspaces.billdingsoftware.com` work is on branch
-`leaving-openspaces-domain` (`APEX_APPS=openspaces`; DEPLOY.md has the steps), under review.
+`leaving-scala` and deployed on 2026-12-26: all six below, including the restarted Help port, plus the OpenSpaces host change.
 
 | Worktree / branch | Task | Off-switch |
 |---|---|---|
@@ -118,7 +117,7 @@ the matching `leaving_Scala.md` items.
    - Test it on the rehearsal app first. Other Scala names follow the same path later.
 8. **M7:** ~~move migration ownership to Blood~~ (done 2026-12-26: snapshot `backup-before-migration-ownership-2026-12-26`;
    Scala `fbcdd64` skips Flyway when `MIGRATIONS_OWNER=blood`, which is set on `billding-software`; Blood's `fly.toml` runs
-   `/app/migrate up` as its release command; to undo, unset the secret and remove the release command). Then stop Scala,
+   `/app/migrate up` as its release command; to undo, remove the release command and drain releases before unsetting the secret). Then stop Scala,
    archive it, and delete the rehearsal app and branch.
    **Owner decisions (2026-12-26):**
    - **Port all MCP/agent tools** before Scala stops, using James Ward's https://github.com/jamesward/blood-mcp. The owner's
@@ -128,10 +127,10 @@ the matching `leaving_Scala.md` items.
      (`APEX_APPS`), rehearsed, one name at a time; ask the owner before changing the apex and wildcard records.
    - Before M7, also port the Dance organizer's Google connect routes (done, live).
    - **OAuth at the end of M7:** Scala's and Blood's provider callbacks share a path (`/callback/{google,github}` on the
-     `auth.` host), so once Blood serves `auth.billdingsoftware.com`, set Blood's `AUTH_GOOGLE_*`, `AUTH_GITHUB_*` and
-     `AUTH_SIGNING_KEY` to Scala's values (copied over ssh, never printed). `SCALA_SIGNING_KEY` and `DANCE_GOOGLE_CLIENT_*`
-     then fall back to them and can be unset; Lists and Help subscriptions keep working. Delete the Blood-only OAuth apps
-     (callbacks at `auth.blood.`) once no `*.blood.` name is in use. MCP clients only re-authenticate once.
+     `auth.` host). Reuse Scala's Google and GitHub client pairs once Blood generates callbacks at `auth.billdingsoftware.com`
+     and handles that host. Rehearse both flows first. Keep Blood's `AUTH_SIGNING_KEY` unchanged to preserve its sessions,
+     MCP credentials and admin push keys. Keep `SCALA_SIGNING_KEY` for sealed data and client registrations. Keep the old
+     OAuth apps available for rollback. MCP clients must authorize again when moving from Scala to Blood.
 
 ## Automation (OpenCode)
 

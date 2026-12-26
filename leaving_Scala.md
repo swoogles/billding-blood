@@ -6,7 +6,7 @@
 
 Branch `leaving-scala` in `billding-blood`. **New session? Start with [HANDOFF.md](HANDOFF.md).** Read `AGENTS.md`, `README.md`, `DEPLOY.md`, then `git status -sb` and `git log -5 --oneline`. Start at the first open task below. Check upstream changes in both repositories before assuming the inventory still matches. Keep implementation and production activation separate.
 
-**Next:** (2026-12-26) Finish the MCP ports (three agents; `MCP_PLAN.md` §5), then M7: move migrations to Blood's runner, move the remaining names (one at a time; ask the owner before the apex and wildcard records), stop and archive Scala. Scala now owns only its pages and the other names, MCP (until ported) and bucket CORS.
+**Next:** Finish family and OpenSpaces MCP ports (`MCP_PLAN.md` §5). Rehearse the remaining names individually, including callback URLs and MCP audiences. Ask before changing apex or wildcard DNS. Transfer bucket CORS at shutdown. Blood already owns migrations.
 
 At each handoff update **Next**, check only verified items, and append date, change, tests, blockers and owner of any active work below. Keep private data, credentials and database URLs out of this public repo. Delegate isolated fixtures, inventories and tests to smaller models when available. Review history compatibility, side effects and deployments centrally.
 
@@ -82,7 +82,7 @@ For each job document trigger, pending work, retries, monitoring and rollback. T
 - [x] Secret Santa live handoff: Scala's sender stopped (`e4e7d37`) with nothing pending (9 sent, 0 unsent); Blood's runs as the `jobs` process group, enabled 2026-12-26.
 - [ ] Help daily reminders: ready in Blood. To hand over: deploy Blood (flag unset) and check `GET https://help.<blood domain>/api/help-key` equals Scala's `GET /api/key` (same `HELP_DATA_KEY`); in Scala remove the reminder fiber in `HelpApp.build` (`HelpApp.scala:48–66`, the `for … yield ()}.catchAll(…).forever.forkScoped` block; keep `WebPush.load`, `/api/key` and `wake` or drop `wake` with its offer at line 95) and deploy; then set `HELP_REMINDERS=on` on `billding-blood` and look for `help-remind` "sent from here" in its log. To undo: unset the flag, then revert the Scala change. Both running at once doesn't double-send (shared claim), but a person's push may then come from either.
 - [ ] Secret Santa live handoff: pause Scala, reconcile pending deliveries, then enable the worker on an always-on process. Monitor `running` or `review` after failures.
-- [ ] OpenSpaces automatic scheduling and Slack synchronization. Scheduling is ready in Blood behind `OPENSPACES_SCHEDULER=on`: stop Scala's (`startAutomaticScheduling`) before turning it on, never both.
+- [x] OpenSpaces scheduling: Scala `2a79d3a` stopped its loop before `OPENSPACES_SCHEDULER=on`. Slack retired.
 
 ## M6. Readiness
 
@@ -91,11 +91,14 @@ For each job document trigger, pending work, retries, monitoring and rollback. T
 
 ## M7. Production cutover
 
-- [x] Recheck migration inventory and backups. Disable Scala migration execution before activating Blood releases. Transfer each worker with a rollback checkpoint. (2026-12-26: every worker moved with a snapshot; Scala skips Flyway with `MIGRATIONS_OWNER=blood`; Blood's release command ran `migrate up` with nothing pending.)
+- [x] Migration ownership: Scala skips Flyway with `MIGRATIONS_OWNER=blood`; Blood's release command completed. Snapshot `backup-before-migration-ownership-2026-12-26`.
+- [ ] Verify outstanding production checks: Help endpoints both returned 401 anonymously, so the live push-key comparison remains unverified. The disposable race test passed. No separate fresh snapshot was recorded immediately before Help, Google publishing or OpenSpaces DNS.
 - [ ] Switch canonical domains, certificates, OAuth callbacks, storage origins and links. Verify real traffic and installed clients.
 - [ ] Stop Scala. On errors, pause Blood workers before restoring Scala ownership and routing. Monitor a full job cycle and reconcile deliveries before archiving Scala and removing compatibility dependencies.
 
 ## Session log
+
+- 2026-12-26 — Read-only MCP ports rebased onto `3116562` (Dance medleys). Scala `e948c67` deployed, blocks old music PUTs and redirects Dance to Blood (307 verified). Snapshot `backup-before-mcp-reads-medleys-2026-12-26` ready. `da8252e`: 603 tests, check, build, focused MCP and Dance suites (8.2s), full disposable suite (133.4s) passed. OAuth client reuse does not require rotating the session key. Automations active; local issue #1 timed out and #2 closed.
 
 - 2026-12-25 — Baseline Blood `0f0a7e5`, Scala `a51a383`. Compared source and deployment notes. No production changes.
 - 2026-12-25 — M1 started after plan commit `e04535f` (rebased onto `0e925c3`). Worker review confirmed `server/discuss.blood:5`, `server/dance_videos.blood:1` and `server/santa_organize.blood:4`. Workspace lint reports unrelated findings. Run Blood commands sequentially because they share the store.
