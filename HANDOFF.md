@@ -35,9 +35,9 @@ For a new session picking up the move from billding-software (Scala) to this rep
 - **Scala `2f7439b` (v257) stops its hourly Google calendar sync;** `DANCE_GOOGLE_PUBLISH=on` on `billding-blood`, with Scala's
   key and Google client as `SCALA_SIGNING_KEY` and `DANCE_GOOGLE_CLIENT_ID`/`_SECRET`. `dance.google_calendars` is empty: the
   organizer never connected, so no calendar has been published by either server and Blood's rounds do nothing yet. Blood now
-  also has the connect, share and subscribe routes (`server/dance_google_connect.blood`). **Owner action:** add
-  `https://dance.blood.billdingsoftware.com/api/calendar/google/callback` to the redirect URIs of Scala's Google OAuth client
-  (the one `DANCE_GOOGLE_CLIENT_ID` names) before connecting from Blood.
+  also has the connect, share and subscribe routes (`server/dance_google_connect.blood`). Use `dance.billdingsoftware.com`
+  to reuse Scala's original Google callback. `4a344d1` uses the initiating host for both steps. Connecting directly from
+  `dance.blood.` still requires registering that additional callback. Real Google consent remains unverified.
 - **Help reminders are Blood's:** Scala `23fbefa` (v258) sends none; `HELP_REMINDERS=on` on `billding-blood` (it logs "Help's
   daily reminders are sent from here"). To undo: unset the flag first, then revert `23fbefa`.
 - **`openspaces.billdingsoftware.com` is Blood's** (2026-12-26 ~15:40 UTC): `APEX_APPS=openspaces`, Fly certificate issued,
@@ -56,7 +56,14 @@ For a new session picking up the move from billding-software (Scala) to this rep
   `6b2ffc71f962b9225ad00bf8` and AAAA `6b2ffc714ca2175b6e3d036f`. Keep Blood serving cached requests through DNS expiry.
 - **Traffic** moved next after snapshot `backup-before-traffic-dns-2026-12-26`. Same rollback for `traffic` A
   `6b2ffcc32de8558690cec591` and AAAA `6b2ffcc3e23d5b74035319b1`. Both hosts have their own Fly certificates and
-  `_acme-challenge` CNAMEs. Current `APEX_APPS=openspaces,bus,traffic` (v173).
+  `_acme-challenge` CNAMEs.
+- **All individual Scala apps moved** (v185). Current `APEX_APPS=openspaces,bus,traffic,lines,sayings,santa,trmnl,distributeddiscussion,help,school,list,feasts,dance`.
+  `distributeddiscussion` serves `discuss`; school, list and feasts use `.family`; `sayings.family` redirects to `sayings`
+  with the safe path and query. Auth, apex and wildcard still on Scala. Get separate approval before changing them.
+  For each newly moved host the snapshot is `backup-before-<subdomain with dots replaced by hyphens>-dns-2026-12-26`.
+  Rollback while Scala is running: restore explicit A `66.241.125.81` and AAAA `2a09:8280:1::241:ad48:0` for just that
+  name before removing its Blood A `66.241.125.126` and AAAA `2a09:8280:1::269:77d5:0`. Keep serving cached addresses.
+  Child records can mask wildcard answers, so use explicit addresses for rollback, including Bus, Traffic and OpenSpaces.
 - Lists' "someone's shopping" heads-up and Siri adds are live on Blood, reading Scala's `list.push_key` with
   `SCALA_SIGNING_KEY`.
 - Rehearsal: the Neon branch `leaving-scala-rehearsal` (a private copy of production) and the Fly app `billding-rehearsal` (no
@@ -119,16 +126,15 @@ the matching `leaving_Scala.md` items.
      Scala's `GoogleSubscriptions` loop (its routes for connecting stay), then set `DANCE_GOOGLE_PUBLISH=on`.
 6. **Bucket CORS:** Scala's `DanceApp.BrowserOrigins` already lists every Blood origin. Hand it over only when Scala shuts
    down (`tools/BUCKET_CORS.md`).
-7. **Domains:** OpenSpaces, Bus and Traffic moved 2026-12-26. The apex and wildcard still serve Scala.
-   Follow DEPLOY.md for the remaining hosts. Preserve all three names when updating `APEX_APPS`.
+7. **Domains:** all individual app hosts moved 2026-12-26. Rehearse auth and the central MCP together before the
+   next DNS change: Scala's remaining launcher and MCP depend on its auth host. See DEPLOY.md.
 8. **M7:** ~~move migration ownership to Blood~~ (done 2026-12-26: snapshot `backup-before-migration-ownership-2026-12-26`;
    Scala `fbcdd64` skips Flyway when `MIGRATIONS_OWNER=blood`, which is set on `billding-software`; Blood's `fly.toml` runs
    `/app/migrate up` as its release command; to undo, remove the release command and drain releases before unsetting the secret). Then stop Scala,
    archive it, and delete the rehearsal app and branch.
    **Owner decisions (2026-12-26):**
    - **Port all MCP/agent tools** before Scala stops, using James Ward's https://github.com/jamesward/blood-mcp. The owner's
-     Claude Code uses Scala's central MCP at `billdingsoftware.com/mcp`. Foundation and inventory (`MCP_PLAN.md`) are on branch
-     `leaving-mcp`; per-app ports follow from its checklist.
+     Claude Code uses Scala's central MCP at `billdingsoftware.com/mcp`. All ports are deployed; see `MCP_PLAN.md`.
    - **Move every Scala name to Blood** (the apex, the wildcard's names, sign-in callbacks) the same way as openspaces
      (`APEX_APPS`), rehearsed, one name at a time; ask the owner before changing the apex and wildcard records.
    - Before M7, also port the Dance organizer's Google connect routes (done, live).
