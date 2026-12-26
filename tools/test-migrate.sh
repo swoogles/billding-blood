@@ -81,6 +81,21 @@ echo 'PASS: fresh install, validation, drift, rollback, concurrent retry'
 
 if [[ "${1:-}" == --jobs || "${1:-}" == --e2e ]]; then
   node "$root/tools/test-jobs.mjs" "$DATABASE_URL"
+  # School's CLI takes reviewed data and a file, without fetching the source URL.
+  menu=("$root/out/billding" school)
+  source=https://finalsite.net/test/menu.pdf
+  printf '%%PDF-1.7\n' >menu.pdf
+  echo '{"month":"2028-02","days":[{"day":1,"items":["Soup"]}]}' >menu.json
+  "${menu[@]}" validate menu.json menu.pdf "$source" 2>menu.log
+  if "${menu[@]}" save menu.json menu.pdf "$source" 2>menu.log; then exit 1; fi
+  assert 'SELECT count(*) FROM school.menus' 0
+  "${menu[@]}" save menu.json menu.pdf "$source" --allow-warnings 2>menu.log || { cat menu.log; exit 1; }
+  assert 'SELECT items[1] FROM school.lunch_days' Soup
+  echo '{"month":"2028-02","days":[{"day":2,"items":["Salad"]}]}' >menu.json
+  "${menu[@]}" save menu.json menu.pdf "$source" --allow-warnings 2>menu.log
+  assert 'SELECT items[1] FROM school.lunch_days' Salad
+  assert 'SELECT read_by FROM school.menus' tester
+  echo 'PASS: reviewed month import and replacement'
 fi
 if [[ "${1:-}" == --e2e ]]; then
   cd "$root"
@@ -88,5 +103,6 @@ if [[ "${1:-}" == --e2e ]]; then
   export PGHOST=127.0.0.1 PGPORT="$port" PGUSER=tester DB_FROM=billding_blood
   ./local-db.sh
   ./local-db.sh
-  node e2e/all.cjs
+  shift
+  node e2e/all.cjs "$@"
 fi

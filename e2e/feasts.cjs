@@ -292,7 +292,7 @@ run(async person => {
 
   await p.goto(`${p.site}/?recipe=${id}`)
   await until('the recipe to delete', has(p, SOUP, '1. Soften the leeks.'))
-  const remove = () => p.locator('#actions button:text-is("Delete")').click()
+  const remove = () => tap(p, 'Delete')
   await remove()
   check('confirmation names the recipe', (await p.textContent('dialog h2')).includes(SOUP))
   await p.click('dialog [value=cancel]')
