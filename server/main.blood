@@ -57,7 +57,7 @@ priv fn look_at_tables() needs { Db, std.sys.Stdio } {
         SELECT count(*), coalesce(string_agg(c.oid::regclass::text, ', ' ORDER BY 1) FILTER (WHERE NOT (has_schema_privilege(n.oid, 'USAGE')
           AND has_table_privilege(c.oid, 'SELECT') AND (n.nspname = 'school' OR has_table_privilege(c.oid, 'INSERT') AND has_table_privilege(c.oid, 'UPDATE')))), '')
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE c.relkind = 'r' AND n.nspname IN ('auth', 'lines', 'feasts', 'list', 'sayings', 'school', 'secret_santa', 'dance', 'trmnl', 'help', 'distributed_discussion', 'openspaces')
+        WHERE c.relkind = 'r' AND n.nspname IN ('auth', 'lines', 'feasts', 'list', 'sayings', 'school', 'secret_santa', 'dance', 'trmnl', 'help', 'distributed_discussion', 'openspaces', 'mcp')
         """
     // A database that can't be reached now may be later, and that's in the log already.
     let .Ok(found) = try Db.query("startup-tables", sql, []) else { return }

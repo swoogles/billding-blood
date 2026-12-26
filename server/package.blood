@@ -30,5 +30,11 @@ Package {
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
         Dep { name: "tls.io", source: .Blood, caps: [.Fs, .Net] }
         Dep { name: "pg", source: .Blood, caps: [.Clock, .Fs, .Net, .Random] }
+        // MCP (Streamable HTTP, 2025-11-25 and 2026-07-28): James Ward's library, pinned to one commit.
+        Dep {
+            name: "mcp",
+            source: .Git { url: "https://github.com/jamesward/blood-mcp", rev: "4b13fe62092e810bab448fb01ad28700c4753bf5" },
+            caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio],
+        }
     ]
 }

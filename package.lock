@@ -20,6 +20,17 @@ Lock {
       caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
     }
     LockedDep {
+      name: "http.tls"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.19"
+      commit: "2d107f137191b2c89b36998034017627a48fbf34"
+      hash: "blake3:a4aa63dd738f610b70f97a58ad8d2f91d365c25a44f70529037a0205f664a6c0"
+      path: "pkg/http/tls"
+      deps: ["http", "tls", "tls.io"]
+      caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    }
+    LockedDep {
       name: "image"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -27,6 +38,25 @@ Lock {
       commit: "2d107f137191b2c89b36998034017627a48fbf34"
       hash: "blake3:8bbd11cf72a1f4dae27dc1684b514d5a66e6db7beefcf4b3d622576faa857f55"
       path: "pkg/image"
+    }
+    LockedDep {
+      name: "jose"
+      url: "https://github.com/jamesward/blood-jwt"
+      version: "0.1.0"
+      ref: "refs/heads/main"
+      commit: "eea937c63ad5a7e305b82a329dfbd4d66e211b25"
+      hash: "blake3:9659162f7600239e11e722569a2b03ca7608b1b53393a08669243eed48dc040d"
+      deps: ["http", "http.tls", "tls"]
+      caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    }
+    LockedDep {
+      name: "mcp"
+      url: "https://github.com/jamesward/blood-mcp"
+      version: "0.1.0"
+      commit: "4b13fe62092e810bab448fb01ad28700c4753bf5"
+      hash: "blake3:9240217a6af31190f65e6d72dab4003420becfb583f2181eda6a194e7d18367a"
+      deps: ["http", "http.tls", "jose", "yaml"]
+      caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     }
     LockedDep {
       name: "pdf"
@@ -149,6 +179,15 @@ Lock {
       hash: "blake3:53e417224908ad89fab453fe33577d4e6ee1bb08cce07b0ca04a2eff741b8977"
       path: "pkg/ui/web"
       deps: ["abi", "ui"]
+    }
+    LockedDep {
+      name: "yaml"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.19"
+      commit: "2d107f137191b2c89b36998034017627a48fbf34"
+      hash: "blake3:0249d3242745dc12c2c260cfdb229b2821ca400fd64f6e3bbe8418b2ff8d9753"
+      path: "pkg/yaml"
     }
   ]
 }
