@@ -1,0 +1,52 @@
+import fs from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import suites from '../e2e/suites.cjs'
+
+function unique(source, names) {
+  const seen = new Set()
+  for (const name of names) {
+    if (seen.has(name)) throw Error(`${source}: duplicate ${name}`)
+    seen.add(name)
+  }
+  return seen
+}
+
+function same(source, names, expected) {
+  const found = unique(source, names)
+  for (const name of expected) if (!found.has(name)) throw Error(`${source}: missing ${name}`)
+  for (const name of found) if (!expected.includes(name)) throw Error(`${source}: unexpected ${name}`)
+}
+
+// Home is an HTML page. Physics runs its own renderer. Traffic also uses the shared client for small roads.
+export function checkApps(server, pages, client, tests) {
+  unique('server/apps.blood', [...server, 'home'])
+  same('web/apps', pages, [...server, 'home'])
+  const dispatch = /match\s+m\.page\.app\s*\{([^}]*)\}/.exec(client)?.[1]
+  if (!dispatch) throw Error('client/app.blood: cannot find the app dispatch')
+  const cases = [...dispatch.matchAll(/"([^"]+)"\s*=>\s*\.(\w+)/g)]
+  same('client/app.blood', cases.map(m => m[1]), server.filter(name => name !== 'physics'))
+  unique('client/app.blood variants', cases.map(m => m[2]))
+  const registered = unique('e2e/suites.cjs', tests)
+  const aliases = { list: 'lists', distributeddiscussion: 'discuss' }
+  for (const app of pages) {
+    const suite = Object.hasOwn(aliases, app) ? aliases[app] : app
+    if (!registered.has(suite)) throw Error(`e2e/suites.cjs: missing ${suite} for ${app}`)
+  }
+  if (pages.includes('traffic') && !registered.has('highway')) throw Error('e2e/suites.cjs: missing highway for traffic')
+}
+
+export function siteApps() {
+  const server = JSON.parse(execFileSync('out/billding', ['apps'], { encoding: 'utf8' }))
+  const pages = fs.readdirSync('web/apps', { withFileTypes: true }).filter(f => f.isDirectory()).map(f => f.name)
+  checkApps(server, pages, fs.readFileSync('client/app.blood', 'utf8'), suites)
+  for (const suite of suites) if (!fs.existsSync(`e2e/${suite}.cjs`)) throw Error(`Missing e2e/${suite}.cjs`)
+  for (const app of pages) {
+    const dir = `web/apps/${app}`
+    if (!fs.existsSync(`${dir}/app.json`)) throw Error(`Missing ${dir}/app.json`)
+    if (app === 'home' || app === 'physics') continue
+    const entry = fs.readFileSync(`${dir}/app.js`, 'utf8')
+    const id = /\bbegin\(\s*\{\s*app:\s*['"]([^'"]+)['"]/.exec(entry)?.[1]
+    if (id !== app) throw Error(`${dir}/app.js: expected begin({ app: '${app}', ... })`)
+  }
+  return pages
+}

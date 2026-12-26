@@ -199,6 +199,13 @@ test "only bus and traffic are public: no token is issued for them, and the cons
     assert who.email.is_empty() && who.writes.is_empty() && who.app == "bus"
 }
 
+test "MCP exposure is an explicit allowlist of registered apps, each once, so a new app gets none" {
+    let exposed = agent_apps()
+    exposed.sort()
+    assert exposed == ["bus", "dance", DISCUSS, "feasts", "help", "lines", "list", OPENSPACES, "santa", "sayings", "school", "traffic", "trmnl"]
+    for name in exposed { assert is_app(name) }
+}
+
 test "a read's id is checked, and a bus needs both its stops" {
     let script = tools_of("lines")[2].clone()
     assert (try read_args(script, parsed("{\"id\":\"123e4567-e89b-12d3-a456-426614174000\"}"))).is_ok()

@@ -129,8 +129,25 @@ pub fn update(mut m: Model, msg: Msg) {
 /// Something happened on the page. False when it made no sense.
 pub fn happened(mut m: Model, kind: u32, text: str) -> bool {
     let e = m.page.hear(kind, text)
-    m.app = if m.page.app == "list" { .Lists } else if m.page.app == "sayings" { .Sayings }
-        else if m.page.app == "feasts" { .Feasts } else if m.page.app == "school" { .School } else if m.page.app == "bus" { .Bus } else if m.page.app == "santa" { .Santa } else if m.page.app == "dance" { .Dance } else if m.page.app == "trmnl" { .Trmnl } else if m.page.app == "help" { .Help } else if m.page.app == "hali" { .Hali } else if m.page.app == "distributeddiscussion" { .Discuss } else if m.page.app == "openspaces" { .Spaces } else if m.page.app == "traffic" { .Traffic } else if m.page.app == "highlights" { .Highlights } else { .Lines }
+    // tools/apps.mjs checks these names against the server and web/apps.
+    m.app = match m.page.app {
+        "lines" => .Lines,
+        "list" => .Lists,
+        "sayings" => .Sayings,
+        "feasts" => .Feasts,
+        "school" => .School,
+        "bus" => .Bus,
+        "santa" => .Santa,
+        "dance" => .Dance,
+        "trmnl" => .Trmnl,
+        "help" => .Help,
+        "hali" => .Hali,
+        "distributeddiscussion" => .Discuss,
+        "openspaces" => .Spaces,
+        "traffic" => .Traffic,
+        "highlights" => .Highlights,
+        _ => .Lines,
+    }
     match e {
         .Key(key) if key.starts_with("Action:") => {
             let buttons = m.dock_actions()

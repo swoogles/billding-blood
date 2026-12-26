@@ -5,7 +5,9 @@ import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { highlights } from './highlights.mjs'
+import { siteApps } from './apps.mjs'
 
+const apps = siteApps()
 const dist = 'web/dist'
 fs.rmSync(dist, { recursive: true, force: true })
 fs.mkdirSync(dist, { recursive: true })
@@ -32,8 +34,6 @@ fs.writeFileSync(`${dist}/theme.css`, `:root { ${Object.entries(colors).map(([k,
 // An app's own color, from what it asks for in `begin`, for the browser's bar.
 const own = app => { const m = /accent: '(\w+)'/.exec(fs.readFileSync(`web/apps/${app}/app.js`, 'utf8')); return tones.find(t => t.name === m?.[1])?.accent }
 
-// Not what Finder leaves behind.
-const apps = fs.readdirSync('web/apps', { withFileTypes: true }).filter(f => f.isDirectory()).map(f => f.name)
 // Every app's icon under its own name, for the bar that every app has.
 for (const app of apps) fs.copyFileSync(`web/apps/${app}/icon.svg`, `${dist}/icon-${app}.svg`)
 
