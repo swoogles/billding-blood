@@ -34,17 +34,22 @@ fn Goer.nearby(a: Goer) -> http.Response needs { Live, std.sys.Clock } { http.Re
 
 /// Shares their place (or moves it), or stops. The place is in the body of a share, and goes no further than `Live`: not into a log, not into the answer.
 fn Goer.change_where(a: Goer, req: http.Request, route: u32) -> http.Response needs { Db, Live, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
-    let now = now_ms()
-    if route == WHERE_SHARE {
-        let fix = sent<openspaces.Fix>(req)?
-        if openspaces.fix_problem(fix) is .Some(why) { fail asks(why) }
-        let name = shown_as(a.own_name()?)
-        let _ = Live.place_put(a.me.clone(), name, fix, now, a.config.location_seconds.to_i64() * 1000)
-        log("info", "openspaces-where", "someone is sharing where they are", "")
-    } else {
-        if Live.place_stop(a.me) { log("info", "openspaces-where", "someone stopped sharing where they are", "") }
-    }
-    http.Response.json(200, Live.place_show(now, a.me))
+    if route == WHERE_SHARE { let _ = a.share_where(sent<openspaces.Fix>(req)?)? } else { a.stop_where() }
+    http.Response.json(200, Live.place_show(now_ms(), a.me))
+}
+
+/// Puts them on the map, or moves them, for as long as a place lasts. Whether it took.
+fn Goer.share_where(a: Goer, fix: openspaces.Fix) -> bool needs { Db, Live, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if openspaces.fix_problem(fix) is .Some(why) { fail asks(why) }
+    let name = shown_as(a.own_name()?)
+    let put = Live.place_put(a.me, name, fix, now_ms(), a.config.location_seconds.to_i64() * 1000)
+    log("info", "openspaces-where", "someone is sharing where they are", "")
+    put
+}
+
+/// Takes them off the map.
+fn Goer.stop_where(a: Goer) needs { Live, std.sys.Stdio } {
+    if Live.place_stop(a.me) { log("info", "openspaces-where", "someone stopped sharing where they are", "") }
 }
 
 // Demo activity.

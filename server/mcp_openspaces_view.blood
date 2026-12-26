@@ -1,0 +1,186 @@
+/// OpenSpaces' schedule view, as the Scala app's `ScheduleApp`: an MCP Apps view `show_schedule` and `get_schedule` are
+/// shown in, and the Markdown a host without views shows instead. The Scala view was the web app's own page, kept live
+/// over its WebSocket; this one is drawn here from `schedule_state`, which it asks again every few seconds.
+namespace billding
+
+const SCHEDULE_VIEW: str = "ui://openspaces/schedule"
+
+/// What the view may load: the app's own files, and GitHub avatars, as the Scala view's CSP.
+fn schedule_view_meta(config: Config) -> mcp.AppResourceMeta {
+    let domains: Vec<str> = [site_url(config, OPENSPACES)]
+    if config.apex_apps.contains(OPENSPACES) { domains.push(site_url_for(config, OPENSPACES, true)) }
+    let bases = domains.clone()
+    domains.push("https://github.com")
+    domains.push("https://avatars.githubusercontent.com")
+    mcp.AppResourceMeta { csp: .Some(mcp.AppCsp { resource_domains: domains, base_uri_domains: bases }), prefers_border: .Some(true) }
+}
+
+/// "Tuesday, Mar 3", as the Scala app's `Dates.weekday`.
+fn long_weekday(day: str) -> str {
+    let .Some(d) = (try std.time.parse_date(day)).ok() else { return day.clone() }
+    let short = std.time.weekday_short(std.time.weekday(d))
+    let long = match short {
+        "Mon" => "Monday", "Tue" => "Tuesday", "Wed" => "Wednesday", "Thu" => "Thursday", "Fri" => "Friday", "Sat" => "Saturday", "Sun" => "Sunday",
+        other => other,
+    }
+    "$long, ${txt.month_day(d)}"
+}
+
+/// "9:00", from 09:00, as the Scala app's `H:mm`.
+priv fn short_time(hm: str) -> str { if hm.starts_with("0") { hm[1..].clone() } else { hm.clone() } }
+
+/// "7:30 PM", from 19:30, as the Scala app's `Dates.time`.
+fn clock_words(hm: str) -> str {
+    if hm.len() < 5 { return hm.clone() }
+    let h = std.num.parse_u64(hm[0..2]) ?? 0
+    let twelve = if h % 12 == 0 { 12 } else { h % 12 }
+    "$twelve:${hm[3..5].clone()} ${if h < 12 { "AM" } else { "PM" }}"
+}
+
+/// The schedule as compact Markdown, as the Scala app's `ScheduleApp.fallback`.
+fn schedule_summary(config: Config) -> str needs { Db } fails { DbFailed } {
+    let grid = schedule_grid(.None)?
+    let parts: Vec<str> = ["# OpenSpaces schedule"]
+    for d in grid.days {
+        let lines: Vec<str> = []
+        for time in d.times {
+            for r in time.rooms {
+                let .Some(topic) = r.topic else { continue }
+                lines.push("- ${short_time(time.start)}-${short_time(time.end)} · ${r.room}: $topic (${r.facilitator ?? ""})")
+            }
+        }
+        parts.push("## ${long_weekday(d.day)}\n${if lines.is_empty() { "- Nothing scheduled yet" } else { std.text.join(lines, "\n") }}")
+    }
+    let rows = event_sql("mcp-summary", """
+        SELECT to_char(x.event_time, 'YYYY-MM-DD'), to_char(x.event_time, 'HH24:MI'), x.description,
+          (SELECT count(DISTINCT m) FROM (SELECT github_username AS m FROM openspaces.activity_interest WHERE activity_id = x.id UNION SELECT x.creator) g)
+        FROM openspaces.activities x WHERE x.deleted_at IS NULL ORDER BY x.event_time, x.id
+        """, [])?.rows
+    if !rows.is_empty() {
+        let lines = rows.map { row => "- ${long_weekday(text_at(row, 0))} ${clock_words(text_at(row, 1))}: ${text_at(row, 2)} (${number_at(row, 3)} going)" }
+        parts.push("## Activities\n${std.text.join(lines, "\n")}")
+    }
+    let unscheduled = number_at(event_sql("mcp-unscheduled", "SELECT count(*) FROM openspaces.discussions WHERE deleted_at IS NULL AND time_slot_id IS NULL", [])?.rows[0], 0)
+    if unscheduled > 0 { parts.push("$unscheduled proposed topics aren't scheduled yet.") }
+    parts.push("Full schedule: ${site_url(config, OPENSPACES)}/schedule")
+    std.text.join(parts, "\n\n")
+}
+
+/// What the view draws: the grid, the activities and the lightning talks. Not the Scala view's `ScheduleSnapshot`, which
+/// was the web app's own state: this view is drawn here.
+@derive(std.Json)
+pub struct OsViewState {
+    pub you: str,
+    pub days: Vec<OsDay> = [],
+    pub activities: Vec<OsActivity> = [],
+    pub talks: Vec<OsTalk> = [],
+    pub unscheduled: u64 = 0,
+    pub link: str = "",
+}
+
+fn schedule_state(a: Goer) -> OsViewState needs { Db } fails { DbFailed } {
+    OsViewState {
+        you: a.me.clone(), days: schedule_grid(.None)?.days, activities: activities_where(a, false)?, talks: talks_where(a, false)?,
+        unscheduled: number_at(event_sql("mcp-unscheduled", "SELECT count(*) FROM openspaces.discussions WHERE deleted_at IS NULL AND time_slot_id IS NULL", [])?.rows[0], 0),
+        link: "${site_url(a.config, OPENSPACES)}/schedule",
+    }
+}
+
+/// The view. It shows what `show_schedule` answered at once, then asks `schedule_state` (named `openspaces_schedule_state` at
+/// the bare domain) for the whole of it, and again every 5 seconds while it's open.
+pub const SCHEDULE_VIEW_HTML: str = """
+    <!doctype html>
+    <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OpenSpaces schedule</title>
+    <style>
+      :root { color-scheme: light dark; }
+      html, body { margin: 0; font: 14px/1.4 system-ui, sans-serif; }
+      .Os { padding: 8px 12px 12px; }
+      .Os-notice { padding: 8px 12px; border-radius: 8px; background: rgba(127, 127, 127, 0.15); white-space: pre-wrap; }
+      .Os h2 { font-size: 1rem; margin: 12px 0 4px; }
+      .Os table { border-collapse: collapse; width: 100%; }
+      .Os th, .Os td { border: 1px solid rgba(127, 127, 127, 0.3); padding: 4px 6px; vertical-align: top; text-align: left; }
+      .Os th { font-weight: 600; white-space: nowrap; }
+      .Os-who { display: block; font-size: 0.8rem; opacity: 0.7; }
+      .Os-empty { opacity: 0.4; }
+      .Os ul { margin: 4px 0; padding-left: 18px; }
+      .Os-foot { margin-top: 8px; font-size: 0.85rem; opacity: 0.8; }
+    </style></head>
+    <body><div id="app" class="Os"><p class="Os-notice">Loading the schedule…</p></div>
+    <script>
+    (function () {
+      var app = document.getElementById('app'), next = 1, waiting = {}, tool = 'schedule_state', timer = 0;
+      function send(m) { parent.postMessage(m, '*'); }
+      function ask(method, params) { var id = next++; return new Promise(function (ok) { waiting[id] = ok; send({ jsonrpc: '2.0', id: id, method: method, params: params }); }); }
+      function tell(method, params) { send({ jsonrpc: '2.0', method: method, params: params }); }
+      function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+      function say(text) { app.innerHTML = ''; app.appendChild(el('p', 'Os-notice', text)); resize(); }
+      function resize() { tell('ui/notifications/size-changed', { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight }); }
+      function show(s) {
+        app.innerHTML = '';
+        (s.days || []).forEach(function (d) {
+          app.appendChild(el('h2', '', d.day));
+          var rooms = [];
+          (d.times || []).forEach(function (t) { (t.rooms || []).forEach(function (r) { if (rooms.indexOf(r.room) < 0) rooms.push(r.room); }); });
+          var table = el('table'), head = el('tr');
+          head.appendChild(el('th', '', ''));
+          rooms.forEach(function (r) { head.appendChild(el('th', '', r)); });
+          table.appendChild(head);
+          (d.times || []).forEach(function (t) {
+            var tr = el('tr');
+            tr.appendChild(el('th', '', t.start + '–' + t.end));
+            rooms.forEach(function (name) {
+              var r = (t.rooms || []).filter(function (x) { return x.room === name; })[0], td = el('td');
+              if (r && r.topic) { td.appendChild(document.createTextNode(r.topic)); td.appendChild(el('span', 'Os-who', r.facilitator || '')); }
+              else td.appendChild(el('span', 'Os-empty', '—'));
+              tr.appendChild(td);
+            });
+            table.appendChild(tr);
+          });
+          app.appendChild(table);
+        });
+        if ((s.activities || []).length) {
+          app.appendChild(el('h2', '', 'Activities'));
+          var ul = el('ul');
+          s.activities.forEach(function (a) { ul.appendChild(el('li', '', a.eventTime.replace('T', ' ') + ': ' + a.description + ' (' + (a.members || []).length + ' going)')); });
+          app.appendChild(ul);
+        }
+        var seated = (s.talks || []).filter(function (t) { return t.night; });
+        if (seated.length) {
+          app.appendChild(el('h2', '', 'Lightning talks'));
+          var tl = el('ul');
+          seated.forEach(function (t) { tl.appendChild(el('li', '', t.night + ' night, talk ' + t.slot + ': ' + t.speaker)); });
+          app.appendChild(tl);
+        }
+        var foot = el('p', 'Os-foot', (s.unscheduled ? s.unscheduled + " proposed topics aren't scheduled yet. " : ''));
+        if (s.link) {
+          var a = el('a', '', 'Full schedule'); a.href = s.link; a.target = '_blank'; a.rel = 'noopener';
+          a.addEventListener('click', function (e) { e.preventDefault(); ask('ui/open-link', { url: s.link }); });
+          foot.appendChild(a);
+        }
+        app.appendChild(foot);
+        resize();
+      }
+      function load() {
+        ask('tools/call', { name: tool, arguments: {} }).then(function (r) {
+          if (r && r.structuredContent && r.structuredContent.days) { show(r.structuredContent); return; }
+          if (tool === 'schedule_state') { tool = 'openspaces_schedule_state'; load(); }
+        });
+      }
+      window.addEventListener('message', function (e) {
+        var m = e.data;
+        if (!m || m.jsonrpc !== '2.0') return;
+        if (m.id !== undefined && !m.method) { if (waiting[m.id]) { waiting[m.id](m.result || (m.error ? { isError: true } : null)); delete waiting[m.id]; } return; }
+        if (m.method === 'ui/notifications/tool-result') {
+          var s = (m.params || {}).structuredContent;
+          if (s && s.days) show(s); else if (s && s.schedule) say(s.schedule);
+          load();
+          if (!timer) timer = setInterval(load, 5000);
+        }
+        else if (m.method === 'ui/notifications/tool-cancelled') { say('Cancelled.'); }
+        else if (m.method === 'ui/resource-teardown' && m.id !== undefined) { clearInterval(timer); send({ jsonrpc: '2.0', id: m.id, result: {} }); }
+        else if (m.id !== undefined && m.method === 'ping') { send({ jsonrpc: '2.0', id: m.id, result: {} }); }
+      });
+      ask('ui/initialize', { appInfo: { name: 'openspaces-schedule', version: '1.0.0' }, appCapabilities: {}, protocolVersion: '2026-01-26' }).then(function () { tell('ui/notifications/initialized', {}); resize(); });
+    })();
+    </script></body></html>
+    """

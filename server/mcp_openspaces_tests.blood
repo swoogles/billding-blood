@@ -1,0 +1,141 @@
+namespace billding
+
+priv fn os_config() -> Config {
+    Config {
+        port: 8090, base_domain: "localhost", web_dir: "", database_url: "", signing_key: std.bytes.of_str("a key for tests, 32 bytes or more"),
+        google: .None, github: .None, dev_login: true, scala_signing_key: std.bytes.of_str("the Scala app's key, 32 bytes or more"),
+        apex_apps: [OPENSPACES], apex_domain: "apex.localhost",
+    }
+}
+
+priv fn os_caller(writes: Vec<str>) -> Caller { Caller { email: "ana@example.com", app: OPENSPACES, writes: writes.clone(), connection: "c" } }
+
+priv fn os_json(s: str) -> std.json.Value { std.json.Value.parse(s) ?? std.json.Value.Null }
+
+priv fn os_tool(name: str) -> OsTool { openspaces_tools().find { t => t.name == name } ?? openspaces_tools()[0].clone() }
+
+priv fn text_args(pairs: Vec<(str, str)>) -> Map<str, str> {
+    let m = Map.new<str, str>()
+    for (k, v) in pairs { m.insert(k.clone(), v.clone()) }
+    m
+}
+
+priv fn listed_names(tools: Vec<mcp.Tool>) -> Vec<str> { tools.map { t => t.name.clone() } }
+
+test "OpenSpaces' own server lists the Scala app's tools in its order, the writes only once allowed" {
+    let reads = ["show_schedule", "schedule_state", "live_ticket", "my_schedule", "find_topics", "list_topics", "get_schedule", "weather_forecast", "list_activities", "list_lightning_talks", "list_hackathon_projects"]
+    assert listed_names(os_listed(os_caller([]))) == reads
+    let all = listed_names(os_listed(os_caller([OPENSPACES_WRITE])))
+    assert all.len() == 32 && all[3] == "set_chaos" && all[all.len() - 1] == "stop_sharing_location"
+    assert openspaces_server().info.name == "openspaces" && openspaces_server().instructions.starts_with("An open-space unconference")
+}
+
+test "inputs and results have zio-schema's shapes" {
+    assert os_input_schema(os_tool("vote_on_topic")).contains("\"required\":[\"topicId\",\"interested\"]")
+    assert os_input_schema(os_tool("my_schedule")) == "{\"type\":\"object\",\"properties\":{}}"
+    let update = os_json(os_input_schema(os_tool("update_activity")))
+    assert ((update.get_view("required") ?? std.json.Value.Null).len()) == 1
+    let out = os_json(os_output_schema(os_tool("list_topics")))
+    assert (out.get_view("type") ?? std.json.Value.Null).as_str() == .Some("object")
+    assert os_output_schema(os_tool("propose_topic")).contains("\"required\":[\"done\",\"message\"]")
+    let listed = os_listed_tool(os_tool("delete_activity"), "")
+    let notes = listed.annotations ?? mcp.ToolAnnotations {}
+    assert notes.read_only == .Some(false) && notes.destructive == .Some(true) && notes.idempotent == .Some(true)
+    assert os_listed_tool(os_tool("show_schedule"), "").meta.contains(SCHEDULE_VIEW)
+    assert os_listed_tool(os_tool("schedule_state"), "").meta.contains("\"visibility\":[\"app\"]")
+}
+
+test "arguments that don't fit are refused in zio-http-mcp's words" {
+    let vote = os_tool("vote_on_topic")
+    assert (try os_args(vote, os_json("{\"topicId\":5,\"interested\":true}"))).is_ok()
+    let missing = (try os_args(vote, os_json("{\"topicid\":5,\"interested\":true}"))).err()
+    assert (missing is .Some(e)) && e.message.contains("Missing required `topicId`.") && e.message.contains("did you mean `topicId`?")
+    assert (try os_args(vote, os_json("{\"topicId\":\"5\",\"interested\":true}"))).is_err()
+    // Topic ids are 63 bits: they stay exact.
+    let big = os_args(vote, os_json("{\"topicId\":9007199254740993,\"interested\":true}")) ?? std.json.Value.Null
+    assert (big.get_view("topicId") ?? std.json.Value.Null).as_i64() == .Some(9007199254740993)
+}
+
+test "the bare domain gets OpenSpaces' reads, its tools as text, and one consent key for every write" {
+    let tools = openspaces_agent_tools()
+    let reads = tools.filter { t => t.kind == .Read && !t.helper }
+    assert reads.map { t => t.name.clone() } == ["show_schedule", "get_schedule", "my_schedule", "list_topics", "list_activities", "list_lightning_talks", "list_hackathon_projects"]
+    let propose = tools.find { t => t.name == "propose_topic" } ?? tools[0].clone()
+    assert propose.writes && consent_key(propose) == OPENSPACES_WRITE && root_name(propose) == "openspaces_propose_topic"
+    assert !(tools.any { t => t.name == "set_chaos" })
+    let shown = mcp_listed(caller_at(HOME, []), [OPENSPACES])
+    assert listed_names(shown).contains("openspaces_find_topics") && !listed_names(shown).contains("openspaces_propose_topic")
+    let allowed = mcp_listed(caller_at(HOME, [OPENSPACES_WRITE]), [OPENSPACES])
+    assert listed_names(allowed).contains("openspaces_propose_topic") && listed_names(allowed).contains("openspaces_share_location")
+    assert writes_for(OPENSPACES).len() == 1 && writes_for(OPENSPACES)[0].0 == OPENSPACES_WRITE
+}
+
+test "text arguments are typed again as CentralTools does" {
+    let typed = typed_args(os_tool("vote_on_topic"), text_args([("topicId", "12"), ("interested", "TRUE")])) ?? std.json.Value.Null
+    assert (typed.get_view("interested") ?? std.json.Value.Null).as_bool() == .Some(true)
+    let bad = (try typed_args(os_tool("vote_on_topic"), text_args([("topicId", "x")]))).err()
+    assert (bad is .Some(e)) && e.message == "topicId must be a whole number."
+    let flag = (try typed_args(os_tool("vote_on_topic"), text_args([("interested", "yes")]))).err()
+    assert (flag is .Some(e)) && e.message == "interested must be true or false."
+    let num = (try typed_args(os_tool("share_location"), text_args([("latitude", "north")]))).err()
+    assert (num is .Some(e)) && e.message == "latitude must be a number."
+}
+
+test "the weather is Open-Meteo's, as the Scala app reads it" {
+    assert weather_words(0) == "clear sky" && weather_words(73) == "snow" && weather_words(42) == "weather code 42"
+    let days = forecasts_of("{\"daily\":{\"time\":[\"2026-03-03\"],\"weather_code\":[71],\"temperature_2m_max\":[30.5],\"temperature_2m_min\":[null],\"precipitation_sum\":[0.1],\"snowfall_sum\":[1.2],\"wind_speed_10m_max\":[12]}}") ?? []
+    assert days.len() == 1 && days[0].conditions == "snow" && days[0].lowF.is_none() && days[0].highF == .Some(30.5)
+    let refused = (try forecasts_of("{\"error\":true,\"reason\":\"bad day\"}")).err()
+    assert (refused is .Some(e)) && e.message == "Weather service refused the request: bad day"
+}
+
+test "times are read as LocalDateTime takes them" {
+    assert event_time_of("2026-03-03T19:30") == .Some("2026-03-03T19:30")
+    assert event_time_of("2026-03-03 19:30:00") == .Some("2026-03-03T19:30")
+    assert event_time_of("tonight") is .None
+    assert clock_words("19:30") == "7:30 PM" && clock_words("00:05") == "12:05 AM" && long_weekday("2026-03-03") == "Tuesday, Mar 3"
+}
+
+test "events are the Scala app's three, and a topic filter must be ids" {
+    assert openspaces_event_types().map { t => t.name.clone() } == ["topic.schedule_changed", "topic.proposed", "activity.created"]
+    assert (try topic_ids("topic.schedule_changed", os_json("{\"topicIds\":[1,2]}"))).ok() == .Some(.Some([1, 2]))
+    assert (try topic_ids("topic.schedule_changed", os_json("{\"topicIds\":[\"x\"]}"))).is_err()
+    assert (try topic_ids("topic.proposed", os_json("{}"))).ok() == .Some(.None)
+}
+
+test "OpenSpaces is its own resource at both of its hosts" {
+    let config = os_config()
+    let sub = "http://openspaces.localhost:8090/mcp"
+    let apex = "http://openspaces.apex.localhost:8090/mcp"
+    assert mcp_resource(config, OPENSPACES) == sub
+    assert app_for_resource(config, sub) == .Some(OPENSPACES) && app_for_resource(config, apex) == .Some(OPENSPACES) && app_for_resource(config, "$apex/") == .Some(OPENSPACES)
+    // Only an app served there is: no other app's MCP at the apex domain.
+    assert app_for_resource(config, "http://sayings.apex.localhost:8090/mcp") is .None
+    assert site_at(config, "openspaces.apex.localhost") == .App(OPENSPACES)
+    provide { std.sys.Clock.Fixed } {
+        let token = sealed(config.signing_key, "mcp-access", McpToken { connection: "c", resource: apex.clone(), until: seconds_now() + 60 })
+        assert (try access_of(config, token, apex)).is_ok()
+        assert (try access_of(config, token, sub)).is_err()
+    }
+    let meta = schedule_view_meta(config)
+    let domains = (meta.csp ?? mcp.AppCsp {}).resource_domains
+    assert domains.contains("http://openspaces.localhost:8090") && domains.contains("http://openspaces.apex.localhost:8090") && domains.contains("https://avatars.githubusercontent.com")
+}
+
+test "a push stream's answer becomes an event stream" {
+    assert mcp_outcome(http.Response.status(200).with_header(MCP_PUSH, "k")) is .Sse { .. }
+    assert mcp_outcome(http.Response.status(200)) is .Reply(_)
+}
+
+test "get_my_location reads only a fix that's still fresh" {
+    provide { std.sys.Clock.Fixed, Locations.Kept } {
+        let caller = Caller { email: "ana@example.com", app: HOME, writes: [LOCATION_KEY], connection: "c" }
+        let none = (try my_location(os_config(), caller)).err()
+        assert (none is .Some(e)) && e.message == "No recent fix for a…@example.com. Use that account at http://localhost:8090/auth/location"
+        let now = std.i64.div_floor(std.sys.Clock.wall().ns, 1_000_000_000)
+        Locations.put(caller.email, LocSlot { version: "v", until: now + 3600, clear_key: "k", fix: .Some(LocFix { latitude: 39.74, longitude: -105.0, accuracy: 12.0, captured: now, expires: now + 600 }) })
+        let found = my_location(os_config(), caller) ?? ""
+        assert found.contains("\"accuracyMeters\":12") && found.contains("\"capturedAt\":\"") && found.contains("\"expiresAt\":\"")
+        assert names_of(mcp_listed(caller, [])).contains(LOCATION_TOOL) && !names_of(mcp_listed(caller_at(HOME, []), [])).contains(LOCATION_TOOL)
+    }
+}

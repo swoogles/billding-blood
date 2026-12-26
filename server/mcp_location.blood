@@ -1,0 +1,384 @@
+/// Location sharing for agents, as the Scala app's `LocationSharing`: at the bare domain, someone signed in shares their
+/// latest precise fix with the agents they've connected, once, for an hour, or until they turn it off, and an agent whose
+/// connection was allowed it reads it with `get_my_location`. Opt-in only: the latest fix is kept in this server's memory
+/// alone, and lasts 10 minutes. `auth.location_device` (the Scala app's table) holds only which browser shares
+/// "until I turn it off", by a hash of its cookie: no coordinates and no history.
+namespace billding
+
+const LOCATION_PAGE: u32 = 1350
+const LOCATION_DEVICE: u32 = 1351
+const LOCATION_ACTION: u32 = 1352
+
+/// The consent key, the box on the bare domain's consent page: as the Scala app's `location` box, it isn't a write, but it's
+/// kept with them on the connection.
+const LOCATION_KEY: str = "location"
+const LOCATION_TOOL: str = "get_my_location"
+
+pub fn location_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Get, "/auth/location", LOCATION_PAGE)?
+    work(mut b, .Get, "/api/location/device", LOCATION_DEVICE)?
+    work(mut b, .Post, "/api/location/{action}", LOCATION_ACTION)?
+}
+
+pub fn is_location_route(route: u32) -> bool { route >= LOCATION_PAGE && route <= LOCATION_ACTION }
+
+/// A shared fix. Times in Unix seconds.
+@derive(Copy)
+pub struct LocFix { pub latitude: f64, pub longitude: f64, pub accuracy: f64, pub captured: i64, pub expires: i64 }
+
+/// Someone's sharing: the version a page must name to change it, until when it lasts, and the latest fix.
+pub struct LocSlot { pub version: str, pub until: i64, pub periodic: bool = false, pub fix: Option<LocFix> = .None, pub clear_key: str }
+
+priv struct LocSlots { slots: Map<str, LocSlot> = Map.new<str, LocSlot>() }
+
+pub shareable service Locations {
+    fn get(owner: str) -> Option<LocSlot>
+    fn put(owner: str, slot: LocSlot)
+    /// Forgets the sharing that's over.
+    fn sweep(now: i64)
+}
+
+priv fn forget_slots(move s: Shared<Mutex<LocSlots>>) { Shared.release_mutex_with<LocSlots>(move s) { move _s => } }
+
+pub layer Locations.Kept: Locations {
+    let kept: Shared<Mutex<LocSlots>> = Shared.new_mutex<LocSlots>(LocSlots {})
+    defer forget_slots(move kept)
+    fn get(owner: str) -> Option<LocSlot> { Shared.with_mutex(kept) { mut k => k.slots.lookup(owner) } }
+    fn put(owner: str, slot: LocSlot) { Shared.with_mutex(kept) { mut k => k.slots.insert(owner.clone(), slot.clone()) } }
+    fn sweep(now: i64) {
+        Shared.with_mutex(kept) { mut k =>
+            let gone: Vec<str> = []
+            for key in k.slots.keys_view() { if (k.slots.lookup(key) is .Some(s)) && s.until <= now { gone.push(key.clone()) } }
+            for key in gone { let _ = k.slots.remove(key) }
+        }
+    }
+}
+
+priv fn now_s() -> i64 needs { std.sys.Clock } { std.i64.div_floor(std.sys.Clock.wall().ns, 1_000_000_000) }
+
+priv fn nonce() -> str needs { std.sys.Random } { std.enc.base64_str(std.sys.Random.bytes(24) ?? [], .UrlNoPad) }
+
+/// Their latest fix, while it lasts.
+fn latest_fix(owner: str, now: i64) -> Option<LocFix> needs { Locations } {
+    let .Some(s) = Locations.get(owner) else { return .None }
+    let .Some(f) = s.fix else { return .None }
+    if f.expires > now { .Some(f) } else { .None }
+}
+
+/// Their sharing, or a new hour of it.
+priv fn open_slot(owner: str, now: i64) -> LocSlot needs { Locations, std.sys.Random } {
+    let s = match Locations.get(owner) { .Some(s) if s.until > now => s, _ => LocSlot { version: nonce(), until: now + 3600, clear_key: nonce() } }
+    s.fix = latest_fix(owner, now)
+    Locations.put(owner, s)
+    s
+}
+
+priv fn instant(secs: i64) -> str {
+    let epoch = std.time.parse_rfc3339("1970-01-01T00:00:00Z") ?? return ""
+    std.time.format_rfc3339(std.time.add(epoch, std.time.seconds(secs)) ?? epoch)
+}
+
+// The tool.
+
+fn location_tool() -> mcp.Tool {
+    mcp_read_only(LOCATION_TOOL, "Read my last explicitly shared GPS fix, accuracy in meters and UTC timestamps. Use only for a current location request. For cbbus_next_bus pass latitude,longitude as from. Never assume live tracking.", "{\"type\":\"object\",\"properties\":{}}")
+}
+
+@derive(std.Json)
+priv struct FixShown { latitude: f64, longitude: f64, accuracyMeters: f64, capturedAt: str, expiresAt: str }
+
+/// What `get_my_location` answers: their fix, or where to share one.
+fn my_location(config: Config, caller: Caller) -> str needs { Locations, std.sys.Clock } fails { mcp.ToolError } {
+    let .Some(f) = latest_fix(caller.email, now_s()) else {
+        let at = caller.email.find("@") ?? caller.email.len()
+        let account = "${caller.email[0..std.num.min(1, caller.email.len())].clone()}…${caller.email[at..].clone()}"
+        fail mcp.ToolError { message: "No recent fix for $account. Use that account at ${site_url(config, HOME)}/auth/location" }
+    }
+    std.json.encode(FixShown { latitude: f.latitude, longitude: f.longitude, accuracyMeters: f.accuracy, capturedAt: instant(f.captured), expiresAt: instant(f.expires) })
+}
+
+// The routes.
+
+@derive(std.Json)
+priv struct Point { latitude: f64, longitude: f64, accuracy: f64, captured: i64, version: Option<str> = .None }
+
+priv fn point_valid(p: Point, now: i64) -> bool {
+    std.f64.abs(p.latitude) <= 90.0 && std.f64.abs(p.longitude) <= 180.0 && std.f64.is_finite(p.accuracy) && p.accuracy >= 0.0 && p.captured >= now - 60 && p.captured <= now + 5
+}
+
+@derive(std.Json)
+priv struct Receipt { version: str, until: i64, periodic: bool, @std.Json(omit_empty: true) expiresAt: Option<str> = .None }
+
+priv const DEVICE_COOKIE: str = "location_device"
+
+priv fn device_hash(device: str) -> str { std.enc.base64_str(std.crypto.sha256(std.bytes.of_str(device)), .UrlNoPad) }
+
+priv fn saved_device(owner: str) -> Option<str> needs { Db } fails { DbFailed } {
+    first_of(Db.query("location-device", "SELECT device_hash FROM auth.location_device WHERE email = $$1", [t(owner)])?)
+}
+
+priv fn set_device(owner: str, hash: Option<str>) needs { Db } fails { DbFailed } {
+    let _ = match hash {
+        .None => Db.query("location-device-save", "DELETE FROM auth.location_device WHERE email = $$1", [t(owner)])?,
+        .Some(h) => Db.query("location-device-save", "INSERT INTO auth.location_device (email, device_hash) VALUES ($$1, $$2) ON CONFLICT (email) DO UPDATE SET device_hash = EXCLUDED.device_hash", [t(owner), t(h)])?,
+    }
+}
+
+priv fn json_of(text: str) -> http.Response { http.Response.text(200, text.clone()).with_content_type("application/json").with_header("Cache-Control", "no-store") }
+
+/// The bare domain's location routes, as the Scala app's.
+fn answer_location(config: Config, req: http.Request, route: u32, site: Site) -> http.Response needs { Db, Locations, std.sys.Clock, std.sys.Random } {
+    if site != .Home { return http.Response.status(404) }
+    let now = now_s()
+    Locations.sweep(now)
+    let answered = try {
+        if route == LOCATION_PAGE { location_page(config, req, now)? }
+        else if route == LOCATION_DEVICE { device_request(config, req, now, false)? }
+        else { location_action(config, req, req.param(0) ?? "", now)? }
+    }
+    answered.ok() ?? http.Response.status(503)
+}
+
+/// What only the browser that shares "until I turn it off" may do, from this site or CB Buses (which may neither read a fix
+/// nor start sharing): renew its hour, or send a fix.
+priv fn device_request(config: Config, req: http.Request, now: i64, refresh: bool) -> http.Response needs { Db, Locations, std.sys.Clock, std.sys.Random } fails { DbFailed } {
+    let bus = site_url(config, "bus")
+    let root = site_url(config, HOME)
+    let origin = req.header("Origin") ?? ""
+    let permitted = origin == bus || origin == root || (!refresh && origin.is_empty() && (req.header("Sec-Fetch-Site") ?? "") == "same-origin")
+    let cors = origin == bus
+    let device = cookie_in(config, req, DEVICE_COOKIE)
+    let owner = signed_in(config, req, HOME) ?? ""
+    let refused = with_bus(http.Response.status(403), cors, bus)
+    if owner.is_empty() || device.is_empty() || !permitted { return refused }
+    if saved_device(owner)? != .Some(device_hash(device)) { return refused }
+    if refresh {
+        let body = std.text.from_utf8_lossy(req.body_bytes())
+        let point = (try std.json.decode<Point>(body)).ok()
+        let version = if point is .Some(p) { p.version ?? "" } else { "" }
+        return with_bus(change(config, owner, version, "refresh", point, now)?, cors, bus)
+    }
+    let slot = open_slot(owner, now)
+    // A settings tab that comes back can outlive its slot: it gets the clear key again too.
+    let body = if cors { "{\"version\":${std.json.encode(slot.version)}}" } else { "{\"version\":${std.json.encode(slot.version)},\"clearKey\":${std.json.encode(slot.clear_key)}}" }
+    with_bus(json_of(body).with_added_header("Set-Cookie", cookie(config, DEVICE_COOKIE, device, 365 * 86400)), cors, bus)
+}
+
+priv fn with_bus(move r: http.Response, cors: bool, bus: str) -> http.Response {
+    if !cors { return r }
+    r.with_header("Access-Control-Allow-Origin", bus).with_header("Access-Control-Allow-Credentials", "true").with_header("Vary", "Origin")
+}
+
+priv fn location_action(config: Config, req: http.Request, action: str, now: i64) -> http.Response needs { Db, Locations, std.sys.Clock, std.sys.Random } fails { DbFailed } {
+    if action == "refresh" { return device_request(config, req, now, true)? }
+    let point = (try std.json.decode<Point>(std.text.from_utf8_lossy(req.body_bytes()))).ok()
+    let owner = signed_in(config, req, HOME) ?? ""
+    let .Some(version) = req.header("X-Location-Version") else { return http.Response.status(403) }
+    let same = (req.header("Origin") ?? "") == site_url(config, HOME)
+    let confirmed = action != "always" || (req.header("X-Confirm-Continuous") ?? "") == "yes"
+    if owner.is_empty() || !same || !confirmed { return http.Response.status(403) }
+    change(config, owner, version, action, point, now)?
+}
+
+/// A change to their sharing, by a page that knows its version: a new share or a clear gives a new one, so a page left
+/// open, an update on its way or another account can't bring sharing back.
+priv fn change(config: Config, owner: str, version: str, action: str, point: Option<Point>, now: i64) -> http.Response needs { Db, Locations, std.sys.Random } fails { DbFailed } {
+    let .Some(old) = Locations.get(owner) else { return http.Response.status(409) }
+    let key = if action == "clear" { old.clear_key.clone() } else { old.version.clone() }
+    if key != version || old.until <= now { return http.Response.status(409) }
+    if action == "clear" {
+        return replace(config, owner, action, LocSlot { version: nonce(), until: now + 3600, clear_key: old.clear_key.clone() })?
+    }
+    let known: Vec<str> = ["once", "start", "update", "always", "refresh"]
+    if !known.contains(action) { return http.Response.status(400) }
+    if action == "update" && !old.periodic { return http.Response.status(409) }
+    let .Some(p) = point else { return http.Response.status(400) }
+    if !point_valid(p, now) { return http.Response.status(400) }
+    if action == "refresh" && (old.fix is .Some(f)) && f.captured > p.captured { return http.Response.status(409) }
+    let s = if action == "refresh" { LocSlot { until: now + 3600, ..old.clone() } }
+        else if action == "update" { old.clone() }
+        else { LocSlot { version: nonce(), until: now + 3600, periodic: action == "start", ..old.clone() } }
+    let expires = std.num.min(s.until, std.num.min(now, p.captured) + 600)
+    s.fix = .Some(LocFix { latitude: p.latitude, longitude: p.longitude, accuracy: p.accuracy, captured: p.captured, expires })
+    if action == "refresh" || action == "update" { return save(owner, s) }
+    replace(config, owner, action, s)?
+}
+
+priv fn save(owner: str, s: LocSlot) -> http.Response needs { Locations } {
+    Locations.put(owner, s)
+    let expires: Option<str> = if s.fix is .Some(f) { .Some(instant(f.expires)) } else { .None }
+    json_of(std.json.encode(Receipt { version: s.version.clone(), until: s.until, periodic: s.periodic, expiresAt: expires }))
+}
+
+/// A change of consent: "until I turn it off" keeps this browser as theirs; anything else forgets any browser.
+priv fn replace(config: Config, owner: str, action: str, s: LocSlot) -> http.Response needs { Db, Locations, std.sys.Random } fails { DbFailed } {
+    let device: Option<str> = if action == "always" { .Some(nonce()) } else { .None }
+    set_device(owner, device.clone().map { move d => device_hash(d) })?
+    let set = match device { .Some(d) => cookie(config, DEVICE_COOKIE, d, 365 * 86400), .None => cookie(config, DEVICE_COOKIE, "", 0) }
+    save(owner, s).with_added_header("Set-Cookie", set)
+}
+
+priv fn location_page(config: Config, req: http.Request, now: i64) -> http.Response needs { Db, Locations, std.sys.Clock, std.sys.Random } fails { DbFailed } {
+    let .Some(owner) = signed_in(config, req, HOME) else { return http.Response.status(401) }
+    let saved = saved_device(owner)?
+    let device = cookie_in(config, req, DEVICE_COOKIE)
+    let here = (saved is .Some(h)) && !device.is_empty() && device_hash(device) == h
+    let slot = open_slot(owner, now)
+    let expires = if slot.fix is .Some(f) { instant(f.expires) } else { "" }
+    let script_nonce = nonce()
+    let content = """
+        <h1>Location sharing</h1>
+        <p>Signed in as <strong>${escaped(owner)}</strong></p>
+        <a class="button" href="$LOG_OUT">Sign out</a>
+        <p class="muted">Use the same account as your agent. Signing out pauses updates here.
+        To remove the latest location and disable sharing, choose “Stop and clear location” first.</p>
+        <p>Share your precise location with your authorized agents. Only the latest fix is kept
+        in server memory. It expires after 10 minutes or when the session ends.</p>
+        <p class="notice" role="status" id="status" data-version="${slot.version}" data-clear="${slot.clear_key}"
+         data-here="$here" data-enabled="${saved is .Some(_)}"
+         data-expires="$expires" data-until="${slot.until}"></p>
+        <p id="reload" hidden><a href="/auth/location">Reload sharing controls</a></p>
+        <form id="controls">
+        <button type="button" id="once">Share once</button>
+        <button type="button" id="start">Share for 1 hour</button>
+        <button type="button" id="always">Share until I turn it off</button>
+        <button type="button" id="clear">Stop and clear location</button>
+        </form>
+        <p class="muted">One-hour sharing updates every two minutes while this page stays open and visible.
+        Ongoing sharing resumes in this browser when you open CB Buses or this page while signed in.
+        Updates pause when hidden or locked. Choosing a new mode replaces the previous one across devices.</p>
+        <p class="muted">Choose “Read my latest precise location” when connecting your agent to Billding Software.
+        Agents may keep information they already received.</p>
+        <a class="button" href="${escaped(site_url(config, "bus"))}/">CB Buses</a>
+        <a class="button" href="/">All apps</a>
+        <script nonce="$script_nonce">$LOCATION_SCRIPT</script>
+        """
+    page_of(200, "Location sharing", "", content)
+        .with_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'nonce-$script_nonce'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        .with_header("Referrer-Policy", "no-referrer")
+        .with_header("Permissions-Policy", "geolocation=(self)")
+}
+
+/// The page's script: the Scala app's `location-sharing.js`, as it is.
+priv const LOCATION_SCRIPT: str = """
+    (() => {
+      const byId = id => document.getElementById(id);
+      const status = byId("status");
+      const time = ms => new Date(ms).toLocaleTimeString();
+      let version = status.dataset.version;
+      let expires = Date.parse(status.dataset.expires);
+      let until = Number(status.dataset.until) * 1000;
+      let ongoing = status.dataset.here === "true";
+      let elsewhere = !ongoing && status.dataset.enabled === "true";
+      let running = ongoing;
+      let pending = false;
+      let generation = 0;
+      let notice = "";
+      let next = 0;
+      let lastAccuracy;
+
+      function render() {
+        const now = Date.now();
+        const active = expires > now;
+        if (!ongoing && now >= until) {
+          running = false;
+          notice = "Session expired. Reload to start a new session.";
+          byId("reload").hidden = false;
+        }
+        byId("once").disabled = byId("start").disabled = pending || running || now >= until;
+        byId("always").disabled = pending || ongoing || now >= until;
+        const state = active ? "Latest fix expires at " + time(expires) + "." : "No recent location shared.";
+        const accuracy = active && lastAccuracy != null ? " Accuracy ±" + Math.ceil(lastAccuracy) + " m." : "";
+        const schedule = ongoing ? " Ongoing sharing is on for this browser." :
+          elsewhere ? " Ongoing sharing is enabled on another browser." : running ? " Updating while visible until " + time(until) + "." : "";
+        const message = notice || state + accuracy + schedule;
+        if (status.textContent !== message) status.textContent = message;
+      }
+
+      function locate() {
+        return new Promise((resolve, reject) => {
+          if (!navigator.geolocation) return reject(new Error("Location is unavailable in this browser."));
+          navigator.geolocation.getCurrentPosition(resolve,
+            err => reject(new Error(err.code === 1 ? "Location permission denied. Check your browser settings." :
+              "Could not get a fresh location. Try again.")),
+            {enableHighAccuracy: true, maximumAge: 0, timeout: 15000});
+        });
+      }
+
+      async function send(action) {
+        if (action === "always" && !window.confirm(
+          "Share precise location until you turn it off?\\n\\nThis browser will upload a fresh fix every two minutes while CB Buses or this page is visible and signed in. This replaces any other sharing device. Authorized agents can read the latest fix. Each fix expires within 10 minutes. Use Stop and clear location to turn this off.")) return;
+        if (elsewhere && (action === "once" || action === "start") &&
+            !window.confirm("Replace ongoing sharing on the other browser with this temporary share?")) return;
+        const id = ++generation;
+        const clearing = action === "clear";
+        if (clearing) running = false;
+        pending = true;
+        byId("clear").disabled = clearing;
+        notice = clearing ? "Clearing…" : "Finding your location…";
+        render();
+        try {
+          let body = {};
+          if (action === "refresh") {
+            const check = await fetch("/api/location/device", {cache: "no-store", redirect: "error"});
+            if (!check.ok) throw new Error("Device sharing is unavailable. Reload to check your settings.");
+            const device = await check.json();
+            if (id !== generation || document.hidden) return;
+            version = device.version;
+            status.dataset.clear = device.clearKey;
+            body.version = version;
+          }
+          if (!clearing) {
+            const position = await locate();
+            if (id !== generation) return;
+            if (document.hidden) throw new Error("Keep this page visible to share.");
+            const {latitude, longitude, accuracy} = position.coords;
+            body = {...body, latitude, longitude, accuracy, captured: Math.floor(position.timestamp / 1000)};
+          }
+          const response = await fetch("/api/location/" + action, {
+            method: "POST", redirect: "error", cache: "no-store",
+            headers: {"Content-Type": "application/json",
+              ...(action === "always" ? {"X-Confirm-Continuous": "yes"} : {}), "X-Location-Version": clearing ? status.dataset.clear : version},
+            body: JSON.stringify(body)
+          });
+          if (id !== generation) return;
+          if (!response.ok) throw new Error("Sharing may have changed. Reload to check or clear it.");
+          const result = await response.json();
+          if (id !== generation) return;
+          version = result.version;
+          until = result.until * 1000;
+          expires = Date.parse(result.expiresAt);
+          lastAccuracy = body.accuracy;
+          ongoing = action === "always" || action === "refresh";
+          elsewhere = false;
+          running = ongoing || result.periodic;
+          next = Date.now() + 120000;
+          notice = "";
+          byId("reload").hidden = true;
+        } catch (err) {
+          if (id !== generation) return;
+          running = false;
+          byId("reload").hidden = false;
+          notice = (err instanceof TypeError ? "Check your connection and reload to verify sharing." : err.message) +
+            " Updates paused here. Reload to check sharing.";
+        } finally {
+          if (id === generation) {
+            pending = false;
+            byId("clear").disabled = false;
+            render();
+          }
+        }
+      }
+
+      function tick() {
+        render();
+        if (running && !pending && !document.hidden && Date.now() >= next) send(ongoing ? "refresh" : "update");
+      }
+      for (const action of ["once", "start", "always", "clear"]) byId(action).onclick = () => send(action);
+      document.addEventListener("visibilitychange", tick);
+      window.addEventListener("pagehide", () => { generation++; pending = running = false; });
+      window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
+      setInterval(tick, 5000);
+      tick();
+    })();
+    """

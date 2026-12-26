@@ -92,18 +92,23 @@ pub fn writes_for(app: str) -> Vec<(str, str)> {
         ("sayings_add_saying", "Add family sayings", ["sayings"]),
         ("help_record_check_in", "Save private Help check-ins", ["help"]),
         ("list_add_items", "Add to family lists", ["list", "feasts"]),
+        // Not one of Scala's: its OpenSpaces writes needed a key per tool that no page offered (MCP_PLAN.md §1.3).
+        (OPENSPACES_WRITE, "Act for you in OpenSpaces: propose, vote, schedule and sign up", [OPENSPACES]),
     ]
     for (key, label, apps) in offered {
         let here = for a in apps { if agent_apps().contains(a) { break true } } else { false }
         if here && (app == HOME || apps.contains(app)) { out.push((key.clone(), label.clone())) }
     }
+    if app == HOME { out.push((LOCATION_KEY, "Read my latest precise location when I share it")) }
     out
 }
 
-/// The app whose MCP is at `resource`, its trailing slash aside.
+/// The app whose MCP is at `resource`, its trailing slash aside: at its usual address, or at the parent domain's (APEX_APPS).
 pub fn app_for_resource(config: Config, resource: str) -> Option<str> {
     let r = if resource.ends_with("/") { resource[0..resource.len() - 1].clone() } else { resource.clone() }
-    for app in mcp_sites() { if r == mcp_resource(config, app) { return .Some(app.clone()) } }
+    for app in mcp_sites() {
+        if r == mcp_resource(config, app) || config.apex_apps.contains(app) && r == "${site_url_for(config, app, true)}/mcp" { return .Some(app.clone()) }
+    }
     .None
 }
 
@@ -146,7 +151,7 @@ pub fn mcp_authorize(config: Config, req: http.Request) -> http.Response needs {
     let .Some(nonce) = new_nonce("mcp-consent") else { return mcp_refused("Something went wrong. Try again in a moment.") }
     let scope = asked(q, "scope")
     let ask = McpAsk {
-        email, client_id: client.id.clone(), client_name: client.name.clone(), redirect_uri: redirect, challenge, resource: mcp_resource(config, app), app,
+        email, client_id: client.id.clone(), client_name: client.name.clone(), redirect_uri: redirect, challenge, resource: if resource.ends_with("/") { resource[0..resource.len() - 1].clone() } else { resource.clone() }, app,
         scope: if scope.is_empty() { .None } else { .Some(scope) }, state: state_back, nonce: nonce.clone(), until: seconds_now() + PENDING_SECONDS,
     }
     mcp_consent_page(config, ask).with_added_header("Set-Cookie", cookie(config, "consent", nonce, PENDING_SECONDS))

@@ -41,7 +41,7 @@ priv fn run() needs {
     let listener = http.listen_on(addr, config.port) catch { e => fail stopped("listen", "port ${config.port}: $e") }
     log("info", "startup", "serving http://lines.${config.base_domain}:${config.port}", "${assets.files.len()} files")
 
-    provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: local, allow_private_ips: local }), Db.One(conns), Mail.Smtp(config.smtp), Post.Box, Links.Kept, Shelf.Kept, http.SseHub.MemoryWithKey(hub_key, http.SseHubConfig {}), http.PipeLane.None, Live.Hub, Ticks, Apps(config, assets), Workers(config, assets, conns) } {
+    provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: local, allow_private_ips: local }), Db.One(conns), Mail.Smtp(config.smtp), Post.Box, Links.Kept, Shelf.Kept, http.SseHub.MemoryWithKey(hub_key, http.SseHubConfig {}), http.PipeLane.None, Live.Hub, Locations.Kept, OpenSpacesEvents(config), std.Log.Null, mcp.Webhooks.Memory(webhook_config(local)), McpPushes.Kept, Ticks, Apps(config, assets), Workers(config, assets, conns) } {
         look_at_tables()
         let (server, handle) = http.BoundServer.from_listener(move listener, http.BoundAddr.Tcp { addr, port: config.port }, http.ServerConfig { tick_ms: .Some(1000) })
         defer http.ServerHandle.release(move handle)
@@ -68,7 +68,7 @@ priv fn look_at_tables() needs { Db, std.sys.Stdio } {
 
 /// Until a signal says to stop. Then the requests under way are answered, the workers end, and the last email goes. Says why, if it ended for another reason.
 priv fn serve(config: Config, conns: Conns, move server: http.BoundServer, signals: std.sys.SignalWatcher, pool: http.WorkerPool) -> Option<str>
-    needs { http.Exchange, http.Ticker, http.SseHub, http.PipeLane, http.WorkerHandler, http.Client, Db, Live, Mail, Post, Shelf, std.sys.Stdio, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Process, std.sys.Fs, std.sys.Random, std.sys.TlsRoots }
+    needs { http.Exchange, http.Ticker, http.SseHub, http.PipeLane, http.WorkerHandler, http.Client, Db, Live, McpPushes, mcp.Webhooks, Mail, Post, Shelf, std.sys.Stdio, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Process, std.sys.Fs, std.sys.Random, std.sys.TlsRoots }
 {
     scope {
         let posting = fork { keep_posting() }
@@ -96,12 +96,15 @@ priv fn serve(config: Config, conns: Conns, move server: http.BoundServer, signa
 
 /// In a scope of its own: cancelling one task cancels all of its scope's, whatever they're in the middle of.
 priv fn serve_pages(config: Config, move server: http.BoundServer, signals: std.sys.SignalWatcher, pool: http.WorkerPool) -> Option<str>
-    needs { http.Exchange, http.Ticker, http.SseHub, http.PipeLane, http.WorkerHandler, Db, Live, std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Signals, std.sys.Stdio }
+    needs { http.Exchange, http.Ticker, http.SseHub, http.PipeLane, http.WorkerHandler, Db, Live, McpPushes, mcp.Webhooks, std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Signals, std.sys.Stdio }
 {
     scope {
         let looking = fork { keep_looking() }
         // Does nothing unless OPENSPACES_CHAOS=on.
         let demo = fork { keep_demo(config) }
+        // OpenSpaces' MCP events: push streams and webhook deliveries.
+        let pushing = fork { keep_pushing() }
+        let delivering = fork { mcp.deliver_webhooks() }
         let working = fork { pool.run() }
         let ended: Option<str> = try {
             provide { http.WorkerLane.FromPool(pool) } { http.BoundServer.run_on_signals(move server, signals)? }
@@ -115,6 +118,8 @@ priv fn serve_pages(config: Config, move server: http.BoundServer, signals: std.
         pool.close()
         std.tasks.Task.join_ok(move working)
         std.tasks.Task.cancel(move demo)
+        std.tasks.Task.cancel(move pushing)
+        std.tasks.Task.cancel(move delivering)
         std.tasks.Task.cancel(move looking)
         ended
     }

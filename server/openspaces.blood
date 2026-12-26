@@ -73,7 +73,7 @@ pub fn answer_openspaces(config: Config, req: http.Request, route: u32, who: str
 
 fn Goer.may_join(a: Goer) -> bool needs { Db } fails { DbFailed } { was_given(a.config, a.email, OPENSPACES, "")? }
 
-priv fn checked_title(raw: str) -> str fails { Refusal } {
+fn checked_title(raw: str) -> str fails { Refusal } {
     let title = txt.squished(raw)
     if openspaces.title_problem(title) is .Some(why) { fail asks(why) }
     title
@@ -179,8 +179,7 @@ fn Goer.propose(a: Goer, p: openspaces.Proposal) needs { Db, std.sys.Stdio } fai
     let title = checked_title(p.title)?
     let slot: Option<str> = if p.slot == 0 { .None } else { .Some("${p.slot}") }
     a.change("propose", || {
-        // Their own ids can't be anyone else's topic.
-        let id = first_of(event_sql("id", "SELECT (hashtextextended($$1, 0) & 9223372036854775807)::text", [t("${a.me} ${p.id}")])?) ?? ""
+        let id = a.topic_made_id(p.id)?
         let there = event_sql("there", "SELECT count(*), coalesce(sum((id = $$1::bigint)::int), 0) FROM openspaces.discussions WHERE deleted_at IS NULL OR id = $$1::bigint", [t(id)])?.rows[0].clone()
         if number_at(there, 1) > 0 { return }
         if number_at(there, 0) >= openspaces.MOST { fail Refusal { status: 409, why: "There are ${openspaces.MOST} topics already, which is as many as fit." } }
@@ -209,6 +208,11 @@ fn Goer.propose(a: Goer, p: openspaces.Proposal) needs { Db, std.sys.Stdio } fai
             """)?
     })?
     log("info", "openspaces-propose", "a topic was proposed", "")
+}
+
+/// The id of the topic they propose with the page's id `page`: their own ids can't be anyone else's topic.
+fn Goer.topic_made_id(a: Goer, page: str) -> str needs { Db } fails { DbFailed } {
+    first_of(event_sql("id", "SELECT (hashtextextended($$1, 0) & 9223372036854775807)::text", [t("${a.me} $page")])?) ?? ""
 }
 
 /// The Scala app shows none of these, but keeps one for every topic.
@@ -251,7 +255,7 @@ fn Goer.vote(a: Goer, id: str, interested: bool) needs { Db } fails { DbFailed, 
     })?
 }
 
-priv fn Goer.rename(a: Goer, id: str, title: str) needs { Db } fails { DbFailed, Refusal } {
+fn Goer.rename(a: Goer, id: str, title: str) needs { Db } fails { DbFailed, Refusal } {
     a.change("rename", || {
         if !a.leads(id)? { fail Refusal { status: 403, why: "Only whoever leads a topic can rename it." } }
         let _ = event_sql("title", "UPDATE openspaces.discussions SET topic = $$2, updated_at = now() WHERE id = $$1::bigint", [t(id), t(title)])?
@@ -317,7 +321,7 @@ priv fn slot_param(p: Option<openspaces.Place>, slots: Vec<openspaces.Slot>) -> 
 priv fn moved_on() -> Refusal { Refusal { status: 409, why: "Someone just moved that, or took the room. Here's how it is now." } }
 
 /// Moves a topic to a slot, or takes its slot away, if it's still where they saw it and the slot is free. Scala's `SetRoomSlot`.
-priv fn Goer.place(a: Goer, id: str, p: openspaces.Placement) needs { Db } fails { DbFailed, Refusal } {
+fn Goer.place(a: Goer, id: str, p: openspaces.Placement) needs { Db } fails { DbFailed, Refusal } {
     let topic = topic_id(id)?
     a.change("place", || { a.place_now(topic, p)? })?
 }
@@ -344,7 +348,7 @@ priv fn Goer.set_place(a: Goer, m: openspaces.Move, slots: Vec<openspaces.Slot>)
 }
 
 /// Trades two topics' places, if each is still where they saw it. Scala's `SwapTopics`.
-priv fn Goer.swap(a: Goer, id: str, w: openspaces.Swap) needs { Db } fails { DbFailed, Refusal } {
+fn Goer.swap(a: Goer, id: str, w: openspaces.Swap) needs { Db } fails { DbFailed, Refusal } {
     let one = topic_id(id)?
     let two = topic_id(w.other)?
     a.change("swap", || { a.swap_now(one, two, w)? })?

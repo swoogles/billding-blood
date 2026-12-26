@@ -71,7 +71,7 @@ priv fn Goer.logged(a: Goer, entity: str, kind: str, actor: Option<str>, body: s
 }
 
 /// A number for a new row of `what` that `p` made, so it can't be anyone else's, and that sending `p` twice makes the same.
-priv fn Goer.made_id(a: Goer, what: str, p: str) -> str needs { Db } fails { DbFailed } {
+fn Goer.made_id(a: Goer, what: str, p: str) -> str needs { Db } fails { DbFailed } {
     first_of(event_sql("id", "SELECT (hashtextextended($$1, 0) & 9223372036854775807)::text", [t("$what ${a.me} $p")])?) ?? ""
 }
 
@@ -204,7 +204,7 @@ fn Goer.activity_gone(a: Goer, id: str) needs { Db } fails { DbFailed, Refusal }
 // Hackathon projects.
 
 /// The project they're in, if any.
-priv fn Goer.project_of(a: Goer) -> Option<str> needs { Db } fails { DbFailed } {
+fn Goer.project_of(a: Goer) -> Option<str> needs { Db } fails { DbFailed } {
     first_of(event_sql("mine", """
         SELECT p.id::text FROM openspaces.hackathon_projects p JOIN openspaces.hackathon_project_members m ON m.project_id = p.id
         WHERE m.github_username = $$1 AND m.left_at IS NULL AND p.deleted_at IS NULL ORDER BY m.joined_at DESC LIMIT 1
@@ -290,7 +290,7 @@ fn Goer.project_leave(a: Goer, id: str) needs { Db } fails { DbFailed, Refusal }
     })?
 }
 
-priv fn Goer.project_name(a: Goer, id: str, raw: str) needs { Db } fails { DbFailed, Refusal } {
+fn Goer.project_name(a: Goer, id: str, raw: str) needs { Db } fails { DbFailed, Refusal } {
     let title = raw.trim()
     if openspaces.project_problem(title) is .Some(why) { fail asks(why) }
     a.change("project-name", || {
@@ -338,7 +338,7 @@ let said = first_of(event_sql("said", "SELECT jsonb_strip_nulls(jsonb_build_obje
 }
 
 /// Gives the talks without a seat the seats open on the next night there are any, in a random order. Only admins do.
-priv fn Goer.talk_draw(a: Goer) needs { Db } fails { DbFailed, Refusal } {
+fn Goer.talk_draw(a: Goer) needs { Db } fails { DbFailed, Refusal } {
     if !a.config.is_admin(a.email) { fail Refusal { status: 403, why: "Only the organizers draw the lightning talks." } }
     a.change("talk-draw", || {
         let today = first_of(event_sql("today", "SELECT ((now() AT TIME ZONE 'America/Denver')::date)::text", [])?) ?? ""

@@ -95,7 +95,7 @@ pub fn work(mut b: http.RouterBuilder, method: http.Method, pattern: str, id: u3
 priv const WATCHING: str = "X-Watching"
 
 /// The event loop's part: files, whether it's well, and what no route matches. The rest goes to [[Workers]].
-pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, Mail, Post, Links, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, McpPushes, Mail, Post, Links, Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/__health", HEALTH)?
         work(mut b, .Get, "/", PAGE)?
@@ -142,6 +142,11 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome { answer(config, assets, req) }
 
     fn on_send(meta: http.RequestMeta, mut head: http.ResponseHead) {
+        if head.headers.get(MCP_PUSH) is .Some(stream) {
+            head.headers.remove(MCP_PUSH)
+            McpPushes.start(meta.conn_id, stream)
+            return
+        }
         let .Some(topic) = head.headers.get(WATCHING) else { return }
         head.headers.remove(WATCHING)
         Live.start(meta.conn_id, topic)
@@ -150,7 +155,7 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
 
 /// Answers several requests at once, each on a thread of its own with the database to itself.
 pub layer Workers(config: Config, assets: Assets, conns: Conns): http.WorkerHandler needs {
-    Live, Mail, Post, Links, Shelf, http.Client, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio
+    Live, Locations, McpPushes, mcp.Webhooks, Mail, Post, Links, Shelf, http.Client, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio
 } {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         provide { Db.One(conns) } {
@@ -161,9 +166,9 @@ pub layer Workers(config: Config, assets: Assets, conns: Conns): http.WorkerHand
                 if apex_app_at(config.apex_apps, config.apex_domain, host) is .Some(app) && is_public_app(app) {
                     let local = config.clone()
                     local.base_domain = config.apex_domain.clone()
-                    return .Reply(answer_mcp(local, req, route, .App(app)))
+                    return mcp_outcome(answer_mcp(local, req, route, .App(app)))
                 }
-                return .Reply(answer_mcp(config, req, route, site_of(host, config.base_domain)))
+                return mcp_outcome(answer_mcp(config, req, route, site_at(config, host)))
             }
             answer(config, assets, req)
         }

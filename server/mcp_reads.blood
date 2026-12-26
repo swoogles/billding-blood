@@ -55,10 +55,13 @@ pub fn view_uri(app: str, view: str) -> str { "ui://${agent_name(app)}/$view" }
 
 /// What a view's page is, by its app and name.
 priv fn view_html(app: str, view: str) -> Option<str> {
-    if app == "bus" && view == "next-bus" { .Some(NEXT_BUS_VIEW.clone()) } else { .None }
+    if app == "bus" && view == "next-bus" { .Some(NEXT_BUS_VIEW.clone()) }
+    else if app == OPENSPACES && view == "schedule" { .Some(SCHEDULE_VIEW_HTML.clone()) }
+    else { .None }
 }
 
 priv fn view_meta(config: Config, app: str) -> mcp.AppResourceMeta {
+    if app == OPENSPACES { return schedule_view_meta(config) }
     let base = site_url(config, app)
     mcp.AppResourceMeta { csp: .Some(mcp.AppCsp { resource_domains: [base.clone()], base_uri_domains: [base.clone()] }) }
 }

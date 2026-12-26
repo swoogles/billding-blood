@@ -1,0 +1,386 @@
+/// OpenSpaces' own MCP at openspaces.<domain>/mcp (and at its apex host): who may use it, its dispatch, and its events,
+/// as the Scala app's `ScheduleEvents`: `topic.schedule_changed`, `topic.proposed` and `activity.created`, by poll,
+/// push (`events/stream`) and webhook.
+///
+/// The Scala app kept the last hour of events in memory, found by comparing snapshots after each change it broadcast.
+/// Here they're read from `openspaces.confirmed_actions`, which both versions add to for every change, so its id is the
+/// cursor: they outlast a restart, and include the Scala app's own changes.
+namespace billding
+
+/// How a worker's answer says it opened push stream `key`; host.blood's `on_send` takes it off and starts it.
+const MCP_PUSH: str = "X-Mcp-Push"
+
+/// The worker's answer as the exchange takes it: a push stream, or a plain reply.
+fn mcp_outcome(move r: http.Response) -> http.Outcome {
+    let .Some(key) = r.header(MCP_PUSH) else { return .Reply(r) }
+    // The key is ours, base64url: always a header value.
+    let head = http.ResponseHead.sse().with_header(MCP_PUSH, key) ?? return .Reply(http.Response.status(500))
+    .Sse { head, config: http.SseConfig { write_timeout_ms: 30_000 } }
+}
+
+/// Webhooks, as the Scala app's: subscriptions last up to an hour, and only public https URLs take them, but on a laptop.
+fn webhook_config(local: bool) -> mcp.WebhookConfig {
+    mcp.WebhookConfig { max_ttl_ms: 3_600_000, default_ttl_ms: 3_600_000, allow_http: local, allow_private: local }
+}
+
+/// One message to OpenSpaces' own server, from `caller`, whose token is for it. Only someone with a grant for OpenSpaces
+/// gets anything, as the Scala app's `/mcp` lets in only who may take part.
+fn serve_openspaces(config: Config, caller: Caller, req: http.Request, msg: mcp.Incoming, modern: bool) -> http.Response
+    needs { Db, Live, McpPushes, mcp.Webhooks, http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed }
+{
+    let a = goer(config, caller.email)?
+    if !a.may_join()? {
+        log("info", "mcp-access", "someone without OpenSpaces called its MCP", "")
+        let why = "${a.me} isn't approved for OpenSpaces yet. Sign in to the app to request access."
+        return http.Response.text(403, "{\"error\":\"forbidden\",\"error_description\":${std.json.encode(why)}}").with_content_type("application/json")
+    }
+    let resource = "${site_url_for(config, OPENSPACES, apex_here(config, req, OPENSPACES))}/mcp"
+    let principal = std.json.encode(mcp.Principal { subject: caller.email.clone(), client_id: caller.connection.clone(), audience: [resource] })
+    let server = openspaces_server()
+    let protocol = req.header("MCP-Protocol-Version") ?? ""
+    let (status, body, push) = provide {
+        mcp.Sessions.Memory, OsTools(config, caller, a), AgentViews(config, [OPENSPACES]), mcp.Prompts.None, mcp.Completions.None, OpenSpacesEvents(config)
+    } {
+        // Webhook subscriptions belong to whoever's token made them.
+        let stream = mcp.Sessions.open_stream("", .Reply)
+        mcp.Sessions.set_principal("", stream, principal)
+        let meta = try modern_meta(req, msg)
+        let out = if modern {
+            match meta {
+                .Ok(m) => {
+                    if msg.method == "events/stream" { open_push(msg, principal, server.event_heartbeat_ms) } else {
+                        let reply = mcp.handle_modern(server, stream, msg, m)
+                        (reply.status, reply.body, "")
+                    }
+                },
+                .Err(e) => (if e.code == mcp.METHOD_NOT_FOUND { 404u16 } else { 400u16 }, mcp.error_response(msg.id, e), ""),
+            }
+        } else if !protocol.is_empty() && !mcp.supports_version(protocol) {
+            (400u16, mcp.error_response(msg.id, mcp.RpcError { code: mcp.INVALID_REQUEST, message: "unsupported MCP-Protocol-Version: $protocol" }), "")
+        } else {
+            (200u16, mcp.handle(server, "", stream, msg), "")
+        }
+        mcp.Sessions.drop_stream(stream)
+        out
+    }
+    if !push.is_empty() { return http.Response.status(200).with_header(MCP_PUSH, push) }
+    http.Response.text(status, body).with_content_type("application/json").with_header("Cache-Control", "no-store")
+}
+
+/// Opens an `events/stream`: checks it and reads from its cursor here, then leaves it to [[McpPushes]], which the event
+/// loop sends on once the stream's head is out. A subscription that can't be is answered at once.
+priv fn open_push(msg: mcp.Incoming, principal: str, heartbeat_ms: u64) -> (u16, str, str) needs { McpPushes, mcp.Events, std.sys.Clock, std.sys.Random } {
+    let start = mcp.open_push(msg.params, principal, heartbeat_ms) catch { e => return (mcp.status_for(e.code), mcp.error_response(msg.id, e), "") }
+    let (state, first) = mcp.push_begin(start, msg.id, principal)
+    let key = std.enc.base64_str(std.sys.Random.bytes(12) ?? [], .UrlNoPad)
+    McpPushes.add(key, state, first)
+    (200u16, "", key)
+}
+
+/// OpenSpaces' own tools for `caller` as `a`: the writes only once allowed.
+priv layer OsTools(config: Config, caller: Caller, a: Goer): mcp.Tools needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    fn list() -> Vec<mcp.Tool> { os_listed(caller) }
+    fn call(_ctx: mcp.Ctx, name: str, args: std.json.Value) -> mcp.CallToolResult fails { mcp.ToolError, mcp.RpcError } {
+        let .Some(t) = openspaces_tools().find { o => o.name == name } else { fail unavailable() }
+        if t.writes && !caller.writes.contains(OPENSPACES_WRITE) { fail unavailable() }
+        let checked = os_args(t, args)?
+        let r = os_run(config, a, name, checked)?
+        log("info", "mcp-call", "openspaces $name", if t.writes { "write" } else { "read" })
+        r
+    }
+}
+
+// Events.
+
+priv const SCHEDULE_CHANGED: str = "topic.schedule_changed"
+priv const PROPOSED: str = "topic.proposed"
+priv const ACTIVITY_CREATED: str = "activity.created"
+
+priv fn event_slot_schema(d: str) -> str {
+    "{\"type\":\"object\",\"properties\":{\"day\":{\"type\":\"string\"},\"start\":{\"type\":\"string\"},\"end\":{\"type\":\"string\"},\"room\":{\"type\":\"string\"}},\"required\":[\"day\",\"start\",\"end\",\"room\"],\"description\":${std.json.encode(d)}}"
+}
+
+/// The event types, with the Scala app's names, descriptions and schemas.
+fn openspaces_event_types() -> Vec<mcp.EventType> {
+    let none = "{\"type\":\"object\",\"properties\":{}}"
+    [
+        mcp.EventType {
+            name: SCHEDULE_CHANGED, description: "A topic got a room and time, moved, or was taken off the schedule. Filter by topic ids to follow some.",
+            input_schema: "{\"type\":\"object\",\"properties\":{\"topicIds\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"description\":\"Only these topic ids (from list_topics or my_schedule). Omit for every topic.\"}}}",
+            payload_schema: "{\"type\":\"object\",\"properties\":{\"topicId\":{\"type\":\"integer\"},\"title\":{\"type\":\"string\"},\"facilitator\":{\"type\":\"string\"},\"from\":${event_slot_schema("Where it was; absent when it wasn't scheduled.")},\"to\":${event_slot_schema("Where it is now; absent when it was taken off the schedule.")}},\"required\":[\"topicId\",\"title\",\"facilitator\"]}",
+            check_ms: 2_000,
+        },
+        mcp.EventType {
+            name: PROPOSED, description: "Someone proposed a new discussion topic.", input_schema: none.clone(),
+            payload_schema: "{\"type\":\"object\",\"properties\":{\"topicId\":{\"type\":\"integer\"},\"title\":{\"type\":\"string\"},\"facilitator\":{\"type\":\"string\"}},\"required\":[\"topicId\",\"title\",\"facilitator\"]}",
+            check_ms: 2_000,
+        },
+        mcp.EventType {
+            name: ACTIVITY_CREATED, description: "Someone created a social activity.", input_schema: none,
+            payload_schema: "{\"type\":\"object\",\"properties\":{\"activityId\":{\"type\":\"integer\"},\"description\":{\"type\":\"string\"},\"creator\":{\"type\":\"string\"},\"eventTime\":{\"type\":\"string\"}},\"required\":[\"activityId\",\"description\",\"creator\",\"eventTime\"]}",
+            check_ms: 2_000,
+        },
+    ]
+}
+
+pub layer OpenSpacesEvents(config: Config): mcp.Events needs { Db } {
+    fn list() -> Vec<mcp.EventType> { openspaces_event_types() }
+    fn validate(name: str, arguments: std.json.Value) fails { mcp.EventError } {
+        if !(openspaces_event_types().any { t => t.name == name }) { fail mcp.EventError.NotFound }
+        let _ = topic_ids(name, arguments)?
+    }
+    fn check(req: mcp.EventRequest) -> mcp.EventBatch fails { mcp.EventError } { events_since(config, req)? }
+}
+
+/// The topics a `topic.schedule_changed` subscription follows, or none for all of them.
+priv fn topic_ids(name: str, arguments: std.json.Value) -> Option<Vec<i64>> fails { mcp.EventError } {
+    if !(arguments.is_null() || arguments.is_object()) { fail mcp.EventError.InvalidParams { message: "arguments must be an object" } }
+    if name != SCHEDULE_CHANGED { return .None }
+    let .Some(v) = arguments.get_view("topicIds") else { return .None }
+    if v.is_null() { return .None }
+    if !v.is_array() { fail mcp.EventError.InvalidParams { message: "topicIds must be a list of topic ids" } }
+    let out: Vec<i64> = []
+    for i in 0..v.len() {
+        let .Some(id) = (v.at_view(i) ?? std.json.Value.Null).as_i64() else { fail mcp.EventError.InvalidParams { message: "topicIds must be a list of topic ids" } }
+        out.push(id)
+    }
+    .Some(out)
+}
+
+/// Who a principal is: the email its subject carries.
+priv fn principal_email(principal: str) -> str {
+    let .Some(p) = (try std.json.decode<mcp.Principal>(principal)).ok() else { return "" }
+    p.subject.clone()
+}
+
+priv fn db_gone() -> mcp.EventError { mcp.EventError.Upstream { message: "App data unavailable.", data: "" } }
+
+/// The events of `req.name` after its cursor, for someone who may still take part.
+priv fn events_since(config: Config, req: mcp.EventRequest) -> mcp.EventBatch needs { Db } fails { mcp.EventError } {
+    let who = principal_email(req.principal)
+    if who.is_empty() { fail mcp.EventError.Forbidden { reason: "Sign in to follow OpenSpaces." } }
+    let may = was_given(config, who, OPENSPACES, "") catch { DbFailed {} => fail db_gone() }
+    if !may { fail mcp.EventError.Forbidden { reason: "No longer approved for OpenSpaces." } }
+    let ids = topic_ids(req.name, req.arguments)?
+    let .Some(cursor) = req.cursor else {
+        let last = first_of(event_sql("mcp-events-now", "SELECT coalesce(max(id), 0)::text FROM openspaces.confirmed_actions", []) catch { DbFailed {} => fail db_gone() }) ?? "0"
+        return mcp.EventBatch { cursor: .Some(last) }
+    }
+    let .Some(after) = (try std.num.parse_i64(cursor)).ok() else { fail mcp.EventError.InvalidParams { message: "Not a cursor of this server's: $cursor" } }
+    read_events(req, after, ids) catch { DbFailed {} => fail db_gone() }
+}
+
+/// When it happened, as RFC 3339 in UTC.
+priv const WHEN: str = "to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')"
+
+/// The rows each event type is made from, the oldest `$$2` after id `$$1`, none older than `$$3` ms when that's set.
+priv fn rows_sql(name: str) -> str {
+    let recent = "($$3::bigint IS NULL OR c.created_at >= now() - make_interval(secs => $$3::bigint / 1000.0))"
+    if name == PROPOSED {
+        return """
+            SELECT c.id::text, $WHEN, c.payload->'AddResult'->'discussion'->>'id', c.payload->'AddResult'->'discussion'->>'topic',
+              coalesce((SELECT $NAME FROM openspaces.users u WHERE u.github_username = c.payload->'AddResult'->'discussion'->>'facilitator'), c.payload->'AddResult'->'discussion'->>'facilitator')
+            FROM openspaces.confirmed_actions c
+            WHERE c.id > $$1::bigint AND c.entity_type = 'Discussion' AND c.action_type = 'AddResult' AND $recent
+            ORDER BY c.id LIMIT $$2::int
+            """
+    }
+    if name == ACTIVITY_CREATED {
+        return """
+            SELECT c.id::text, $WHEN, c.payload->'Created'->'activity'->>'id', c.payload->'Created'->'activity'->>'description',
+              coalesce(nullif(trim(c.payload->'Created'->'activity'->>'creatorDisplayName'), ''), c.payload->'Created'->'activity'->>'creator'),
+              c.payload->'Created'->'activity'->>'eventTime'
+            FROM openspaces.confirmed_actions c
+            WHERE c.id > $$1::bigint AND c.entity_type = 'Activity' AND c.action_type = 'Created' AND $recent
+            ORDER BY c.id LIMIT $$2::int
+            """
+    }
+    // Each move of a topic, with where the log last put it before.
+    let slot_of = """
+        CASE p.action_type WHEN 'SetRoomSlot' THEN p.payload->'SetRoomSlot'->'newRoomSlot'
+          WHEN 'AddResult' THEN p.payload->'AddResult'->'discussion'->'roomSlot'
+          WHEN 'SwapTopics' THEN CASE WHEN p.payload->'SwapTopics'->>'topic1' = m.topic::text THEN p.payload->'SwapTopics'->'newRoomSlot1' ELSE p.payload->'SwapTopics'->'newRoomSlot2' END
+        END
+        """
+    """
+        WITH ev AS (
+          SELECT c.id, c.created_at, c.action_type, c.payload FROM openspaces.confirmed_actions c
+          WHERE c.id > $$1::bigint AND c.entity_type = 'Discussion' AND c.action_type IN ('SetRoomSlot', 'SwapTopics', 'Delete') AND $recent
+          ORDER BY c.id LIMIT $$2::int
+        ), m AS (
+          SELECT id, created_at, 0 AS n, (payload->'SetRoomSlot'->>'topicId')::bigint AS topic, payload->'SetRoomSlot'->'newRoomSlot' AS slot FROM ev WHERE action_type = 'SetRoomSlot'
+          UNION ALL SELECT id, created_at, 1, (payload->'SwapTopics'->>'topic1')::bigint, payload->'SwapTopics'->'newRoomSlot1' FROM ev WHERE action_type = 'SwapTopics'
+          UNION ALL SELECT id, created_at, 2, (payload->'SwapTopics'->>'topic2')::bigint, payload->'SwapTopics'->'newRoomSlot2' FROM ev WHERE action_type = 'SwapTopics'
+          UNION ALL SELECT id, created_at, 0, (payload->'Delete'->>'topic')::bigint, NULL FROM ev WHERE action_type = 'Delete'
+        )
+        SELECT m.id::text, to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), m.topic::text, d.topic,
+          coalesce((SELECT $NAME FROM openspaces.users u WHERE u.github_username = d.facilitator), d.facilitator),
+          prev.slot->'timeSlot'->>'startTime', prev.slot->'timeSlot'->>'endTime', prev.slot->'room'->>'name',
+          m.slot->'timeSlot'->>'startTime', m.slot->'timeSlot'->>'endTime', m.slot->'room'->>'name',
+          (SELECT max(id) FROM ev)::text
+        FROM m LEFT JOIN openspaces.discussions d ON d.id = m.topic
+        LEFT JOIN LATERAL (
+          SELECT $slot_of AS slot FROM openspaces.confirmed_actions p
+          WHERE p.entity_type = 'Discussion' AND p.id < m.id AND (
+            p.action_type = 'SetRoomSlot' AND p.payload->'SetRoomSlot'->>'topicId' = m.topic::text
+            OR p.action_type = 'AddResult' AND p.payload->'AddResult'->'discussion'->>'id' = m.topic::text
+            OR p.action_type = 'SwapTopics' AND m.topic::text IN (p.payload->'SwapTopics'->>'topic1', p.payload->'SwapTopics'->>'topic2'))
+          ORDER BY p.id DESC LIMIT 1
+        ) prev ON true
+        ORDER BY m.id, m.n
+        """
+}
+
+@derive(std.Json)
+priv struct EventSlot { day: str, start: str, end: str, room: str }
+
+@derive(std.Json)
+priv struct ScheduleChanged {
+    topicId: i64,
+    title: str,
+    facilitator: str,
+    @std.Json(omit_empty: true) from: Option<EventSlot> = .None,
+    @std.Json(omit_empty: true) to: Option<EventSlot> = .None,
+}
+
+@derive(std.Json)
+priv struct TopicProposed { topicId: i64, title: str, facilitator: str }
+
+@derive(std.Json)
+priv struct ActivityCreated { activityId: i64, description: str, creator: str, eventTime: str }
+
+/// A slot from the log's `startTime`, `endTime` and room name, or none.
+priv fn slot_at(row: Vec<Option<Vec<u8>>>, col: u64) -> Option<EventSlot> {
+    let start = text_at(row, col)
+    let end = text_at(row, col + 1)
+    if start.len() < 16 || end.len() < 16 { return .None }
+    .Some(EventSlot { day: start[0..10].clone(), start: start[11..16].clone(), end: end[11..16].clone(), room: text_at(row, col + 2) })
+}
+
+priv fn read_events(req: mcp.EventRequest, after: i64, ids: Option<Vec<i64>>) -> mcp.EventBatch needs { Db } fails { DbFailed } {
+    let most = std.num.max(req.max_events, 1)
+    let age: Option<str> = if req.max_age_ms is .Some(ms) { .Some("$ms") } else { .None }
+    let rows = event_sql("mcp-events", rows_sql(req.name), [t("$after"), t("${most + 1}"), maybe(age)])?.rows
+    let out = mcp.EventBatch { cursor: .Some("$after") }
+    if req.max_age_ms is .Some(ms) {
+        let skipped = event_sql("mcp-events-old", "SELECT count(*) FROM openspaces.confirmed_actions c WHERE c.id > $$1::bigint AND c.created_at < now() - make_interval(secs => $$2::bigint / 1000.0)", [t("$after"), t("$ms")])?
+        out.truncated = number_at(skipped.rows[0], 0) > 0
+    }
+    if req.name == SCHEDULE_CHANGED {
+        // Rows are moves; the limit was on log entries, and the last column is the last of those read.
+        let read: u64 = 0
+        let last_id = ""
+        for row in rows {
+            let id = text_at(row, 0)
+            if id != last_id { read += 1; last_id = id.clone() }
+            if read > most { out.has_more = true; break }
+            out.cursor = .Some(id.clone())
+            let topic = std.num.parse_i64(text_at(row, 2)) ?? 0
+            if ids is .Some(wanted) { if !wanted.contains(topic) { continue } }
+            let from = slot_at(row, 5)
+            let to = slot_at(row, 8)
+            if std.json.encode(from) == std.json.encode(to) { continue }
+            let where_to = if to is .Some(s) { "${s.day}T${s.start}@${s.room}" } else { "unscheduled" }
+            let data = std.json.encode(ScheduleChanged { topicId: topic, title: text_at(row, 3), facilitator: shown_as(text_at(row, 4)), from, to })
+            out.events.push(mcp.EventEmit { data, event_id: "topic-$topic-$where_to", timestamp: text_at(row, 1), cursor: .Some(id) })
+        }
+        return out
+    }
+    for i in 0..rows.len() {
+        let row = rows[i].clone()
+        if i >= most { out.has_more = true; break }
+        let id = text_at(row, 0)
+        out.cursor = .Some(id.clone())
+        let thing = std.num.parse_i64(text_at(row, 2)) ?? 0
+        let (data, event_id) = if req.name == PROPOSED {
+            (std.json.encode(TopicProposed { topicId: thing, title: text_at(row, 3), facilitator: shown_as(text_at(row, 4)) }), "topic-$thing-proposed")
+        } else {
+            (std.json.encode(ActivityCreated { activityId: thing, description: text_at(row, 3), creator: shown_as(text_at(row, 4)), eventTime: text_at(row, 5) }), "activity-$thing-created")
+        }
+        out.events.push(mcp.EventEmit { data, event_id, timestamp: text_at(row, 1), cursor: .Some(id) })
+    }
+    out
+}
+
+// Push streams: each followed here, between the worker that opened it and the event loop that sends on it.
+
+pub shareable service McpPushes {
+    /// Keeps a push stream a worker opened, with what it's to be sent first.
+    fn add(key: str, state: mcp.PushState, first: Vec<str>)
+    /// For the event loop, once the stream's head is out: sends it what was waiting, and what comes after.
+    fn start(conn: http.ConnId, key: str)
+    /// Checks every stream that's due, sends what it found, and forgets those whose client went away.
+    fn step(now: u64)
+}
+
+priv struct PushEntry { state: mcp.PushState, first: Vec<str> = [], started: bool = false, added: u64 = 0 }
+
+priv struct Pushing { subs: Map<str, PushEntry> = Map.new<str, PushEntry>() }
+
+priv fn push_topic(key: str) -> str { "mcp-push $key" }
+
+priv fn forget_pushes(move pushing: Shared<Mutex<Pushing>>) { Shared.release_mutex_with<Pushing>(move pushing) { move _p => } }
+
+/// How long an opened stream may wait for its head to go out before it's dropped.
+priv const PUSH_PATIENCE_NS: u64 = 30_000_000_000
+
+pub layer McpPushes.Kept: McpPushes needs { mcp.Events, http.SseHub, std.sys.Clock, std.sys.Random } {
+    let pushing: Shared<Mutex<Pushing>> = Shared.new_mutex<Pushing>(Pushing {})
+    defer forget_pushes(move pushing)
+
+    fn add(key: str, state: mcp.PushState, first: Vec<str>) {
+        let now = std.sys.Clock.now()
+        Shared.with_mutex(pushing) { mut p => p.subs.insert(key.clone(), PushEntry { state: state.clone(), first: first.clone(), added: now }) }
+    }
+
+    fn start(conn: http.ConnId, key: str) {
+        let first: Vec<str> = Shared.with_mutex(pushing) { mut p =>
+            match p.subs.lookup(key) {
+                .Some(e) => {
+                    let texts = e.first.clone()
+                    p.subs.insert(key.clone(), PushEntry { state: e.state.clone(), started: true, added: e.added })
+                    texts
+                },
+                .None => [],
+            }
+        }
+        let _ = http.SseHub.subscribe(conn, push_topic(key))
+        for text in first { let _ = http.SseHub.push_to(conn, http.SseFrame.data(text.clone())) }
+    }
+
+    fn step(now: u64) {
+        let due: Vec<(str, mcp.PushState)> = Shared.with_mutex(pushing) { mut p =>
+            let out: Vec<(str, mcp.PushState)> = []
+            let stale: Vec<str> = []
+            for key in p.subs.keys_view() {
+                let .Some(e) = p.subs.lookup(key) else { continue }
+                if !e.started { if now - e.added > PUSH_PATIENCE_NS { stale.push(key.clone()) }; continue }
+                if mcp.push_due(e.state) <= now { out.push((key.clone(), e.state.clone())) }
+            }
+            for key in stale { let _ = p.subs.remove(key) }
+            out
+        }
+        for (key, state) in due {
+            let topic = push_topic(key)
+            if http.SseHub.subscriber_count(topic) == 0 {
+                Shared.with_mutex(pushing) { mut p => let _ = p.subs.remove(key) }
+                continue
+            }
+            let s = state.clone()
+            let step = mcp.push_step(mut s, now)
+            for text in step.texts { let _ = http.SseHub.publish(topic, http.SseFrame.data(text.clone())) }
+            if step.last is .Some(last) {
+                let _ = http.SseHub.publish(topic, http.SseFrame.data(last.clone()))
+                Shared.with_mutex(pushing) { mut p => let _ = p.subs.remove(key) }
+            } else {
+                Shared.with_mutex(pushing) { mut p => if p.subs.lookup(key) is .Some(e) { p.subs.insert(key.clone(), PushEntry { state: s.clone(), started: true, added: e.added }) } }
+            }
+        }
+    }
+}
+
+/// Follows the push streams, until it's cancelled.
+pub fn keep_pushing() needs { McpPushes, std.sys.Clock, std.tasks.Tasks } {
+    let wait = std.time.millis(250)
+    while (try std.tasks.sleep(wait)).is_ok() { McpPushes.step(std.sys.Clock.now()) }
+}

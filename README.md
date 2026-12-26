@@ -131,6 +131,13 @@ Claude and other MCP clients reach the apps at `<app>.<domain>/mcp` and, with ev
   signs in again once. Clients the Scala app registered keep their registration.
 - Each app's tools are `AgentTool`s in `server/mcp_<app>.blood`. `e2e/mcp.cjs` drives the TypeScript SDK's own client
   through all of it. It needs `npm i @modelcontextprotocol/client` in `out/mcp-client`.
+- OpenSpaces has a server of its own (`server/mcp_openspaces*.blood`), at its usual address and at its `APEX_APPS` one,
+  each a resource of its own. It has typed tools, its schedule view, and events by poll, push (`events/stream`) and webhook,
+  read from `openspaces.confirmed_actions`. Only someone with its grant gets anything there. Every write goes through the
+  page's own functions, and one consent box (`openspaces_write`) allows them all. `weather_forecast` needs
+  `EVENT_LATITUDE` and `EVENT_LONGITUDE`.
+- `get_my_location` at the bare domain reads a fix shared at `<domain>/auth/location`, for a connection that ticked
+  "location" (`server/mcp_location.blood`). Fixes are kept in memory only, for 10 minutes.
 
 ## Run it
 

@@ -1,0 +1,1051 @@
+/// OpenSpaces for agents, as the Scala app's `OpenSpacesMcp`, `WriteTools` and `CentralTools`: its own server at
+/// openspaces.<domain>/mcp (and at openspaces.<apex> when it's an APEX_APPS app), with typed inputs, structured results,
+/// the schedule view and its events; and the same tools again at the bare domain, prefixed `openspaces_`, with every
+/// input as text.
+///
+/// Only someone with a grant for OpenSpaces gets anything from it, as the Scala app's `/mcp` lets in only who may take
+/// part. Every change goes through the same `Goer` functions a tap on the page runs, so it takes the same lock, is turned
+/// down by the same rules, and writes both of the Scala app's logs; nothing here writes a table of OpenSpaces' itself.
+/// The writes need one box ticked on the consent page, [[OPENSPACES_WRITE]], at either endpoint.
+namespace billding
+
+/// The one consent key for every OpenSpaces write. The Scala app wanted a key per tool, `openspaces_<tool>`, which no
+/// consent page offered, so its writes were unreachable at the bare domain (MCP_PLAN.md §1.3).
+const OPENSPACES_WRITE: str = "openspaces_write"
+
+/// What a typed input is, as zio-schema says it.
+@derive(Copy, Eq)
+pub enum OsKind { Integer, Number, Flag, Text }
+
+/// One input of an OpenSpaces tool.
+pub struct OsField {
+    pub name: str,
+    pub description: str,
+    pub kind: OsKind = .Text,
+    pub optional: bool = false,
+}
+
+/// What the view is to a tool: nothing, the view that shows its result, or the view's own helper.
+@derive(Copy, Eq)
+pub enum OsUi { Plain, View, AppOnly }
+
+/// A tool of OpenSpaces' own server.
+pub struct OsTool {
+    pub name: str,
+    pub description: str,
+    pub fields: Vec<OsField> = [],
+    /// It changes the event: only a connection allowed [[OPENSPACES_WRITE]] sees it.
+    pub writes: bool = false,
+    pub destructive: bool = false,
+    pub idempotent: bool = false,
+    pub open_world: bool = false,
+    /// The JSON Schema of its structured result, or "" when it answers a whole `CallToolResult`.
+    pub output: str = "",
+    pub ui: OsUi = .Plain,
+}
+
+priv fn os_write(name: str, description: str, fields: Vec<OsField>, idempotent: bool, destructive: bool) -> OsTool {
+    OsTool { name: name.clone(), description: description.clone(), fields: fields.clone(), writes: true, idempotent, destructive, output: OUT_ACTION_RESULT }
+}
+
+priv fn int_field(name: str, description: str) -> OsField { OsField { name: name.clone(), description: description.clone(), kind: .Integer } }
+priv fn flag_field(name: str, description: str) -> OsField { OsField { name: name.clone(), description: description.clone(), kind: .Flag } }
+priv fn text_field(name: str, description: str) -> OsField { OsField { name: name.clone(), description: description.clone() } }
+
+/// Every tool, in the order the Scala app's server lists them.
+pub fn openspaces_tools() -> Vec<OsTool> {
+    [
+        OsTool { name: "show_schedule", ui: .View, description: "Show the event schedule: every day's time slots, rooms and scheduled topics, activities and lightning talks. Hosts that render MCP Apps show it as the app's own schedule view." },
+        OsTool { name: "schedule_state", ui: .AppOnly, description: "The schedule's full state, for the OpenSpaces schedule view." },
+        OsTool { name: "live_ticket", ui: .AppOnly, description: "A WebSocket ticket for the OpenSpaces schedule view's live updates." },
+        OsTool {
+            name: "set_chaos", writes: true, idempotent: true, output: OUT_CHAOS_STATUS,
+            description: "Admins only: turn the app's chaos modes on or off, to watch the schedule change live (demos, testing).",
+            fields: [
+                text_field("mode", "schedule: a random schedule change every 10 seconds; full: random votes, topics and activities about every second; hackathon: random hackathon project changes."),
+                flag_field("on", "true to start, false to stop."),
+            ],
+        },
+        OsTool { name: "my_schedule", output: OUT_MY_SCHEDULE, description: "Everything the signed-in user (the owner of the GitHub token) is part of: topics they facilitate, topics they voted Interested in, activities, their lightning talk and hackathon project." },
+        OsTool {
+            name: "find_topics", output: OUT_TOPICS, description: "Search topics by words in the title or facilitator name. Cheaper than list_topics for a specific subject.",
+            fields: [text_field("query", "Words to look for in topic titles and facilitator names, e.g. \"kubernetes testing\". Every word must match; case is ignored.")],
+        },
+        OsTool {
+            name: "list_topics", output: OUT_TOPICS, description: "Open-space discussion topics with facilitator, vote counts and, if scheduled, the room and time.",
+            fields: [OsField { name: "scheduled", kind: .Flag, optional: true, description: "Only topics with a room and time (true), only unscheduled ones (false), or all (omit)." }],
+        },
+        OsTool {
+            name: "get_schedule", output: OUT_SCHEDULE_SCHEMA, ui: .View, description: "The open-space schedule grid: every day, time slot and room, with the topic in each room if any.",
+            fields: [OsField { name: "day", optional: true, description: "ISO date, e.g. 2026-03-03. Omit for every day." }],
+        },
+        OsTool {
+            name: "weather_forecast", open_world: true, output: OUT_WEATHER,
+            description: "Daily weather forecast at the event location (high/low °F, precipitation, snowfall, wind), about 16 days ahead at most. Useful with list_activities for planning outdoor activities.",
+            fields: [
+                OsField { name: "start", optional: true, description: "First day, ISO date such as 2026-03-03. Omit for today (event time zone)." },
+                OsField { name: "days", kind: .Integer, optional: true, description: "Number of days, 1 to 16. Omit for 7." },
+            ],
+        },
+        OsTool { name: "list_activities", output: OUT_ACTIVITIES, description: "Social activities people have proposed, with time, creator and who has joined." },
+        OsTool { name: "list_lightning_talks", output: OUT_TALKS, description: "Lightning talk proposals, with the night and slot for those already assigned." },
+        OsTool { name: "list_hackathon_projects", output: OUT_PROJECTS, description: "Hackathon projects with their owner and members." },
+        os_write("propose_topic", "Propose a discussion topic, with the caller as its facilitator. It starts unscheduled.", [text_field("title", "The topic to discuss, 5 to 100 characters.")], false, false),
+        os_write("vote_on_topic", "Vote on a topic as the caller: Interested or Not interested. Voting again changes the vote.", [
+            int_field("topicId", "Topic id, from list_topics or find_topics."),
+            flag_field("interested", "true for Interested, false for Not interested. A facilitator voting Not interested hands the topic on, or removes it if nobody else is interested."),
+        ], true, false),
+        os_write("rename_topic", "Rename a topic the caller facilitates.", [int_field("topicId", "Topic id. Only its facilitator may rename it."), text_field("title", "The new title, 5 to 100 characters.")], true, false),
+        os_write("schedule_topic", "Put a topic in an empty room and time, or move it there. If another topic is already there, use swap_topics instead. get_schedule lists the days, start times and rooms.", [
+            int_field("topicId", "Topic id."),
+            text_field("day", "ISO date of the slot, e.g. 2026-03-03, from get_schedule."),
+            text_field("start", "The slot's start time, e.g. 09:00 or 14:30, from get_schedule."),
+            text_field("room", "Room name, from get_schedule."),
+        ], true, false),
+        os_write("unschedule_topic", "Take a topic out of the schedule, back to unscheduled.", [int_field("topicId", "Topic id.")], true, false),
+        os_write("swap_topics", "Two scheduled topics trade rooms and times.", [
+            int_field("topicId1", "A scheduled topic's id."),
+            int_field("topicId2", "Another scheduled topic's id; the two trade rooms and times."),
+        ], false, false),
+        os_write("lock_topic_time", "Admins only: keep a scheduled topic where it is (true), so the automatic scheduler leaves it, or release it (false).", [
+            int_field("topicId", "A scheduled topic's id."),
+            flag_field("locked", "true keeps the automatic scheduler from moving it; false lets it."),
+        ], true, false),
+        os_write("create_activity", "Propose a social activity at a time, with the caller as its creator and first member.", [
+            text_field("description", "What and where, e.g. \"Snowshoe hike from the lodge\"."),
+            text_field("time", "When, in the event's local time: an ISO date and time such as 2026-03-03T19:30."),
+        ], false, false),
+        os_write("set_activity_interest", "Join (true) or leave (false) an activity as the caller.", [
+            int_field("activityId", "Activity id, from list_activities."),
+            flag_field("interested", "true to join, false to leave."),
+        ], true, false),
+        os_write("update_activity", "Change the description or time of an activity the caller created.", [
+            int_field("activityId", "Activity id. Only its creator may change it."),
+            OsField { name: "description", optional: true, description: "New description. Omit to keep it." },
+            OsField { name: "time", optional: true, description: "New time, e.g. 2026-03-03T19:30. Omit to keep it." },
+        ], true, false),
+        os_write("delete_activity", "Delete an activity the caller created.", [int_field("activityId", "Activity id. Only its creator may delete it.")], true, true),
+        os_write("set_lightning_talk", "Sign the caller up for a lightning talk (true) or withdraw (false). Nights and slots are drawn later.", [flag_field("participating", "true to sign up for a lightning talk, false to withdraw.")], true, false),
+        os_write("draw_lightning_talks", "Admins only: randomly draw speakers into the next lightning talk night's slots.", [], false, false),
+        os_write("create_hackathon_project", "Propose a hackathon project, with the caller as its owner. Leaves any project the caller was in.", [text_field("title", "Project title, 3 to 80 characters.")], false, false),
+        os_write("join_hackathon_project", "Join a hackathon project. A person is in one project at a time, so this leaves any other.", [int_field("projectId", "Hackathon project id, from list_hackathon_projects.")], true, false),
+        os_write("leave_hackathon_project", "Leave a hackathon project.", [int_field("projectId", "Hackathon project id, from list_hackathon_projects.")], true, false),
+        os_write("rename_hackathon_project", "Rename a hackathon project the caller owns.", [
+            int_field("projectId", "Hackathon project id. Only its owner may rename it."),
+            text_field("title", "New title, 3 to 80 characters."),
+        ], true, false),
+        os_write("delete_hackathon_project", "Delete a hackathon project the caller owns.", [int_field("projectId", "Hackathon project id, from list_hackathon_projects.")], true, true),
+        os_write("share_location", "Show the caller on the app's \"Find your people\" map at a position, for a couple of hours or until stop_sharing_location. Only share a position the user gave you for this.", [
+            OsField { name: "latitude", kind: .Number, description: "Latitude in degrees." },
+            OsField { name: "longitude", kind: .Number, description: "Longitude in degrees." },
+            OsField { name: "accuracyMeters", kind: .Number, optional: true, description: "Accuracy in meters. Omit for 50." },
+        ], true, false),
+        os_write("stop_sharing_location", "Take the caller off the app's map.", [], true, false),
+    ]
+}
+
+/// The server's own words, as the Scala app's.
+pub fn openspaces_server() -> mcp.Server {
+    mcp.Server {
+        info: mcp.Implementation { name: OPENSPACES, version: "1.0.0" },
+        instructions: "An open-space unconference: proposed discussion topics and their votes, the room/time schedule, social activities, lightning talks and hackathon projects. Times are the event's local time. For questions about the user's own plans (\"my sessions\", \"what am I in\"), use my_schedule; it knows who the user is from their token. To show the schedule itself, use show_schedule. The other tools act as the user, exactly as they could in the app: propose and vote on topics, schedule them, create and join activities and hackathon projects, sign up for a lightning talk. Everyone sees the change at once, so do what the user asked and no more. The list tools give the ids the write tools take.",
+        apps: true,
+        events_compatibility: .KnownClients,
+    }
+}
+
+// Schemas, as zio-schema derives them from the Scala app's case classes.
+
+priv fn kind_name(k: OsKind) -> str {
+    match k { .Integer => "integer", .Number => "number", .Flag => "boolean", .Text => "string" }
+}
+
+/// An object schema: its properties in order, and the ones required, left out when there are none.
+priv fn object_schema(props: Vec<str>, required: Vec<str>) -> str {
+    let need = if required.is_empty() { "" } else { ",\"required\":[${std.text.join(required.map { r => std.json.encode(r) }, ",")}]" }
+    "{\"type\":\"object\",\"properties\":{${std.text.join(props, ",")}}$need}"
+}
+
+priv fn prop(name: str, schema: str) -> str { "${std.json.encode(name)}:$schema" }
+priv fn plain(kind: str) -> str { "{\"type\":\"$kind\"}" }
+priv fn described(kind: str, d: str) -> str { "{\"type\":\"$kind\",\"description\":${std.json.encode(d)}}" }
+priv fn list_of(items: str, of: str) -> str { "{\"type\":\"array\",\"items\":$items,\"description\":\"a list of $of\"}" }
+priv fn list_described(items: str, d: str) -> str { "{\"type\":\"array\",\"items\":$items,\"description\":${std.json.encode(d)}}" }
+
+/// A tool's input schema: `{"type":"object","properties":{}}` with none.
+pub fn os_input_schema(t: OsTool) -> str {
+    let props: Vec<str> = []
+    let required: Vec<str> = []
+    for f in t.fields {
+        props.push(prop(f.name, described(kind_name(f.kind), f.description)))
+        if !f.optional { required.push(f.name.clone()) }
+    }
+    object_schema(props, required)
+}
+
+priv const OUT_ACTION_RESULT: str = """
+    {"type":"object","properties":{"done":{"type":"boolean","description":"Whether the change was made."},"message":{"type":"string","description":"What happened, or why it wasn't done."},"id":{"type":"integer","description":"The id of what was created, if anything was."}},"required":["done","message"]}
+    """
+
+priv const OUT_CHAOS_STATUS: str = """
+    {"type":"object","properties":{"schedule":{"type":"boolean"},"full":{"type":"boolean"},"hackathon":{"type":"boolean"}},"required":["schedule","full","hackathon"]}
+    """
+
+priv fn slot_schema() -> str { object_schema([prop("day", plain("string")), prop("start", plain("string")), prop("end", plain("string")), prop("room", plain("string"))], ["day", "start", "end", "room"]) }
+
+priv fn topic_schema() -> str {
+    object_schema([
+        prop("id", plain("integer")), prop("title", plain("string")), prop("facilitator", plain("string")), prop("interested", plain("integer")),
+        prop("notInterested", plain("integer")), prop("scheduledAt", slot_schema()), prop("lockedTimeslot", plain("boolean")), prop("slackThreadUrl", plain("string")),
+    ], ["id", "title", "facilitator", "interested", "notInterested", "lockedTimeslot"])
+}
+
+priv fn activity_schema() -> str {
+    object_schema([
+        prop("id", plain("integer")), prop("description", plain("string")), prop("creator", plain("string")), prop("eventTime", plain("string")),
+        prop("members", list_of(plain("string"), "String")), prop("slackThreadUrl", plain("string")),
+    ], ["id", "description", "creator", "eventTime", "members"])
+}
+
+priv fn talk_schema() -> str {
+    object_schema([prop("id", plain("integer")), prop("speaker", plain("string")), prop("night", plain("string")), prop("slot", plain("integer")), prop("slackThreadUrl", plain("string"))], ["id", "speaker"])
+}
+
+priv fn project_schema() -> str {
+    object_schema([
+        prop("id", plain("integer")), prop("title", plain("string")), prop("owner", plain("string")), prop("members", list_of(plain("string"), "String")), prop("slackThreadUrl", plain("string")),
+    ], ["id", "title", "owner", "members"])
+}
+
+priv const OUT_TOPICS: str = "topics"
+priv const OUT_SCHEDULE_SCHEMA: str = "schedule"
+priv const OUT_ACTIVITIES: str = "activities"
+priv const OUT_TALKS: str = "talks"
+priv const OUT_PROJECTS: str = "projects"
+priv const OUT_MY_SCHEDULE: str = "my_schedule"
+priv const OUT_WEATHER: str = "weather"
+
+/// A tool's output schema, by the name its `output` gives it, or "" for none.
+pub fn os_output_schema(t: OsTool) -> str {
+    match t.output {
+        "topics" => object_schema([prop("topics", list_of(topic_schema(), "TopicView"))], ["topics"]),
+        "schedule" => {
+            let room = object_schema([prop("room", plain("string")), prop("capacity", plain("integer")), prop("topic", plain("string")), prop("facilitator", plain("string"))], ["room", "capacity"])
+            let time = object_schema([prop("start", plain("string")), prop("end", plain("string")), prop("rooms", list_of(room, "ScheduledRoom"))], ["start", "end", "rooms"])
+            let day = object_schema([prop("day", plain("string")), prop("times", list_of(time, "ScheduledTime"))], ["day", "times"])
+            object_schema([prop("days", list_of(day, "ScheduleDay"))], ["days"])
+        },
+        "activities" => object_schema([prop("activities", list_of(activity_schema(), "ActivityView"))], ["activities"]),
+        "talks" => object_schema([prop("talks", list_of(talk_schema(), "LightningTalkView"))], ["talks"]),
+        "projects" => object_schema([prop("projects", list_of(project_schema(), "ProjectView"))], ["projects"]),
+        "my_schedule" => object_schema([
+            prop("you", described("string", "The caller's GitHub login.")),
+            prop("facilitating", list_described(topic_schema(), "Topics you facilitate.")),
+            prop("interestedIn", list_described(topic_schema(), "Other topics you voted Interested in.")),
+            prop("activities", list_described(activity_schema(), "Activities you created or joined.")),
+            prop("lightningTalk", talk_schema()),
+            prop("hackathonProject", project_schema()),
+        ], ["you", "facilitating", "interestedIn", "activities"]),
+        "weather" => {
+            let day = object_schema([
+                prop("date", plain("string")), prop("conditions", plain("string")), prop("highF", plain("number")), prop("lowF", plain("number")),
+                prop("precipitationInches", plain("number")), prop("snowfallInches", plain("number")), prop("maxWindMph", plain("number")),
+            ], ["date", "conditions"])
+            object_schema([prop("days", list_of(day, "DailyForecast"))], ["days"])
+        },
+        _ => t.output.trim(),
+    }
+}
+
+/// How the Scala app's server lists `t`.
+pub fn os_listed_tool(t: OsTool, prefix: str) -> mcp.Tool {
+    let tool = mcp.Tool {
+        name: t.name.clone(), description: .Some(t.description.clone()), input_schema: os_input_schema(t), output_schema: os_output_schema(t),
+        annotations: .Some(mcp.ToolAnnotations {
+            read_only: .Some(!t.writes), destructive: .Some(t.destructive), idempotent: if t.writes && (t.idempotent || t.destructive) || t.idempotent { .Some(true) } else if t.writes { .Some(false) } else { .None },
+            open_world: .Some(t.open_world),
+        }),
+    }
+    match t.ui {
+        .Plain => tool,
+        .View => mcp.app_tool(tool.clone(), .View { resource_uri: SCHEDULE_VIEW, entrypoint: t.name == "show_schedule" }) ?? tool,
+        .AppOnly => mcp.app_tool(tool.clone(), .AppOnly) ?? tool,
+    }
+}
+
+/// The tools `caller` sees: the writes only once allowed.
+pub fn os_listed(caller: Caller) -> Vec<mcp.Tool> {
+    let out: Vec<mcp.Tool> = []
+    for t in openspaces_tools() { if !t.writes || caller.writes.contains(OPENSPACES_WRITE) { out.push(os_listed_tool(t, "")) } }
+    out
+}
+
+// Calling them.
+
+/// Why a call was turned down, and what the model is told.
+priv fn tool_error(why: str) -> mcp.ToolError { mcp.ToolError { message: why.clone() } }
+
+/// `args` checked against `t`'s schema, in zio-http-mcp's words when they don't fit.
+pub fn os_args(t: OsTool, args: std.json.Value) -> std.json.Value fails { mcp.ToolError } {
+    if !(args.is_null() || args.is_object()) { fail tool_error(os_invalid(t, args, "arguments must be an object")) }
+    for f in t.fields {
+        let .Some(v) = args.get_view(f.name) else {
+            if f.optional { continue }
+            fail tool_error(os_invalid(t, args, ".${f.name}(missing)"))
+        }
+        if v.is_null() && f.optional { continue }
+        let fits = match f.kind {
+            .Integer => v.as_i64() is .Some(_),
+            .Number => v.as_f64() is .Some(_),
+            .Flag => v.as_bool() is .Some(_),
+            .Text => v.as_str() is .Some(_),
+        }
+        if !fits { fail tool_error(os_invalid(t, args, ".${f.name}(expected ${kind_name(f.kind)})")) }
+    }
+    if args.is_null() { std.json.Value.parse("{}") ?? args } else { args.clone() }
+}
+
+/// The message zio-http-mcp gives arguments that don't fit (`McpTool.invalidArguments`).
+priv fn os_invalid(t: OsTool, args: std.json.Value, error: str) -> str {
+    let sent: Vec<str> = []
+    if args.is_object() { if args is .Object { keys, .. } { for k in keys.view_of() { sent.push(k.clone()) } } }
+    let missing: Vec<str> = []
+    let unknown: Vec<str> = []
+    let named: Vec<str> = []
+    for f in t.fields {
+        if !f.optional && !sent.contains(f.name) { missing.push("`${f.name}`") }
+        named.push(if f.optional { "`${f.name}`" } else { "`${f.name}` (required)" })
+    }
+    for s in sent { if !(t.fields.any { f => f.name == s }) { unknown.push("`$s`") } }
+    let parts: Vec<str> = ["Invalid arguments: $error."]
+    if !missing.is_empty() { parts.push("Missing required ${std.text.join(missing, ", ")}.") }
+    if !unknown.is_empty() {
+        let guess = if missing.len() == 1 && unknown.len() == 1 { " (did you mean ${missing[0]}?)" } else { "" }
+        parts.push("Unknown ${std.text.join(unknown, ", ")}$guess.")
+    }
+    if !named.is_empty() { parts.push("Arguments: ${std.text.join(named, ", ")}.") }
+    std.text.join(parts, " ")
+}
+
+priv fn arg_i64(args: std.json.Value, name: str) -> i64 { (args.get_view(name) ?? std.json.Value.Null).as_i64() ?? 0 }
+priv fn arg_bool(args: std.json.Value, name: str) -> bool { (args.get_view(name) ?? std.json.Value.Null).as_bool() ?? false }
+priv fn arg_text(args: std.json.Value, name: str) -> Option<str> { (args.get_view(name) ?? std.json.Value.Null).as_str() }
+priv fn arg_f64(args: std.json.Value, name: str) -> Option<f64> { (args.get_view(name) ?? std.json.Value.Null).as_f64() }
+
+/// A result as zio-http-mcp makes it from a case class: the JSON as text, and as `structuredContent`.
+priv fn structured(json: str) -> mcp.CallToolResult { mcp.CallToolResult { content: [mcp.text(json)], structured: json.clone() } }
+
+/// Runs tool `name` as `a`, its arguments checked. What the Scala app's handlers answer.
+pub fn os_run(config: Config, a: Goer, name: str, args: std.json.Value) -> mcp.CallToolResult
+    needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { mcp.ToolError }
+{
+    os_answer(config, a, name, args) catch {
+        DbFailed {} => fail tool_error(if os_reads(name) { "App data unavailable." } else { "Couldn't save that: the database didn't answer." }),
+        mcp.ToolError { message } => fail tool_error(message),
+    }
+}
+
+priv fn os_reads(name: str) -> bool { !(openspaces_tools().any { t => t.name == name && t.writes }) }
+
+priv fn os_answer(config: Config, a: Goer, name: str, args: std.json.Value) -> mcp.CallToolResult
+    needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, mcp.ToolError }
+{
+    match name {
+        "show_schedule" => {
+            let summary = schedule_summary(config)?
+            mcp.CallToolResult { content: [mcp.text(summary)], structured: "{\"schedule\":${std.json.encode(summary)}}" }
+        },
+        "schedule_state" => mcp.CallToolResult { content: [mcp.text("The OpenSpaces schedule, for its view.")], structured: std.json.encode(schedule_state(a)?) },
+        // The Scala view follows a WebSocket of the app's. This one has none to offer: the view asks schedule_state again instead.
+        "live_ticket" => fail tool_error("Live updates aren't offered here: the schedule view refreshes itself."),
+        "set_chaos" => structured(std.json.encode(set_chaos(a, args)?)),
+        "my_schedule" => structured(std.json.encode(my_schedule(a)?)),
+        "find_topics" => {
+            let query = txt.folded(arg_text(args, "query") ?? "")
+            let found = OsTopics { topics: topics_of(a, .All)?.filter { t => matches_all(query, t) } }
+            structured(std.json.encode(found))
+        },
+        "list_topics" => {
+            let which = match (args.get_view("scheduled") ?? std.json.Value.Null).as_bool() { .Some(true) => TopicsWanted.Scheduled, .Some(false) => TopicsWanted.Unscheduled, .None => TopicsWanted.All }
+            structured(std.json.encode(OsTopics { topics: topics_of(a, which)? }))
+        },
+        "get_schedule" => structured(std.json.encode(schedule_grid(arg_text(args, "day"))?)),
+        "weather_forecast" => structured(weather_forecast(config, args)?),
+        "list_activities" => structured(std.json.encode(OsActivities { activities: activities_of(a)? })),
+        "list_lightning_talks" => structured(std.json.encode(OsTalks { talks: talks_of(a)? })),
+        "list_hackathon_projects" => structured(std.json.encode(OsProjects { projects: projects_of(a)? })),
+        _ => {
+            let done = os_change(config, a, name, args)?
+            if done.done { Live.look(OPENSPACES, THE_EVENT) }
+            log("info", "openspaces-mcp", "an agent's change: $name", if done.done { "done" } else { "turned down" })
+            structured(std.json.encode(done))
+        },
+    }
+}
+
+// Reading the event, in the Scala app's shapes.
+
+@derive(std.Json)
+pub struct OsSlot {
+    pub day: str,
+    pub start: str,
+    pub end: str,
+    pub room: str,
+}
+
+@derive(std.Json)
+pub struct OsTopic {
+    pub id: i64,
+    pub title: str,
+    pub facilitator: str,
+    pub interested: u64,
+    pub notInterested: u64,
+    @std.Json(omit_empty: true) pub scheduledAt: Option<OsSlot> = .None,
+    pub lockedTimeslot: bool = false,
+    @std.Json(omit_empty: true) pub slackThreadUrl: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct OsTopics { pub topics: Vec<OsTopic> }
+
+@derive(std.Json)
+pub struct OsRoom {
+    pub room: str,
+    pub capacity: u64,
+    @std.Json(omit_empty: true) pub topic: Option<str> = .None,
+    @std.Json(omit_empty: true) pub facilitator: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct OsTime { pub start: str, pub end: str, pub rooms: Vec<OsRoom> = [] }
+
+@derive(std.Json)
+pub struct OsDay { pub day: str, pub times: Vec<OsTime> = [] }
+
+@derive(std.Json)
+pub struct OsSchedule { pub days: Vec<OsDay> = [] }
+
+@derive(std.Json)
+pub struct OsActivity {
+    pub id: i64,
+    pub description: str,
+    pub creator: str,
+    pub eventTime: str,
+    pub members: Vec<str> = [],
+    @std.Json(omit_empty: true) pub slackThreadUrl: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct OsActivities { pub activities: Vec<OsActivity> }
+
+@derive(std.Json)
+pub struct OsTalk {
+    pub id: i64,
+    pub speaker: str,
+    @std.Json(omit_empty: true) pub night: Option<str> = .None,
+    @std.Json(omit_empty: true) pub slot: Option<u64> = .None,
+    @std.Json(omit_empty: true) pub slackThreadUrl: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct OsTalks { pub talks: Vec<OsTalk> }
+
+@derive(std.Json)
+pub struct OsProject {
+    pub id: i64,
+    pub title: str,
+    pub owner: str,
+    pub members: Vec<str> = [],
+    @std.Json(omit_empty: true) pub slackThreadUrl: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct OsProjects { pub projects: Vec<OsProject> }
+
+@derive(std.Json)
+pub struct OsMySchedule {
+    pub you: str,
+    pub facilitating: Vec<OsTopic> = [],
+    pub interestedIn: Vec<OsTopic> = [],
+    pub activities: Vec<OsActivity> = [],
+    @std.Json(omit_empty: true) pub lightningTalk: Option<OsTalk> = .None,
+    @std.Json(omit_empty: true) pub hackathonProject: Option<OsProject> = .None,
+}
+
+@derive(std.Json, Copy)
+pub struct OsChaos { pub schedule: bool, pub full: bool, pub hackathon: bool }
+
+/// What a write reports back, as the Scala app's `ActionResult`.
+@derive(std.Json)
+pub struct OsDone {
+    pub done: bool,
+    pub message: str,
+    @std.Json(omit_empty: true) pub id: Option<i64> = .None,
+}
+
+/// Someone as others are shown them: their name, or what they're known by, never an email.
+priv fn person_shown(login: str) -> str { shown_as(login) }
+
+priv fn id_at(row: Vec<Option<Vec<u8>>>, col: u64) -> i64 { std.num.parse_i64(text_at(row, col)) ?? 0 }
+
+/// Which topics: all of them, or those with a place or without one.
+@derive(Copy, Eq)
+priv enum TopicsWanted { All, Scheduled, Unscheduled, Facilitating, InterestedIn }
+
+/// Topics in the Scala app's order: soonest first and the unscheduled last, then most voted on, then oldest id. What it's
+/// asked for `my_schedule` goes by time and id alone.
+priv fn topics_of(a: Goer, which: TopicsWanted) -> Vec<OsTopic> needs { Db } fails { DbFailed } {
+    let when = "coalesce(to_char(s.start_time, 'YYYY-MM-DD\"T\"HH24:MI'), '~') COLLATE \"C\""
+    let filter = match which {
+        .All => "",
+        .Scheduled => "AND d.time_slot_id IS NOT NULL",
+        .Unscheduled => "AND d.time_slot_id IS NULL",
+        .Facilitating => "AND d.facilitator = $$1",
+        .InterestedIn => "AND d.facilitator <> $$1 AND EXISTS (SELECT 1 FROM openspaces.topic_votes v WHERE v.topic_id = d.id AND v.github_username = $$1 AND v.position = 'Interested')",
+    }
+    let order = if which == .Facilitating || which == .InterestedIn { "$when, d.id" } else { "$when, (SELECT count(*) FROM openspaces.topic_votes v WHERE v.topic_id = d.id) DESC, d.id" }
+    let sql = """
+        SELECT d.id::text, d.topic, coalesce((SELECT $NAME FROM openspaces.users u WHERE u.github_username = d.facilitator), d.facilitator),
+          (SELECT count(*) FROM openspaces.topic_votes v WHERE v.topic_id = d.id AND v.position = 'Interested'),
+          (SELECT count(*) FROM openspaces.topic_votes v WHERE v.topic_id = d.id AND v.position = 'NotInterested'),
+          to_char(s.start_time, 'YYYY-MM-DD'), to_char(s.start_time, 'HH24:MI'), to_char(s.end_time, 'HH24:MI'), r.name,
+          d.is_locked_timeslot::int, d.slack_permalink, $$1::text
+        FROM openspaces.discussions d LEFT JOIN openspaces.time_slots s ON s.id = d.time_slot_id LEFT JOIN openspaces.rooms r ON r.id = s.room_id
+        WHERE d.deleted_at IS NULL $filter
+        ORDER BY $order
+        """
+    let out: Vec<OsTopic> = []
+    for row in event_sql("mcp-topics", sql, [t(a.me)])?.rows {
+        out.push(OsTopic {
+            id: id_at(row, 0), title: text_at(row, 1), facilitator: person_shown(text_at(row, 2)), interested: number_at(row, 3), notInterested: number_at(row, 4),
+            scheduledAt: if row[5] is .Some(_) { .Some(OsSlot { day: text_at(row, 5), start: text_at(row, 6), end: text_at(row, 7), room: text_at(row, 8) }) } else { .None },
+            lockedTimeslot: number_at(row, 9) == 1, slackThreadUrl: opt_at(row, 10),
+        })
+    }
+    out
+}
+
+/// Whether every word of `query` (folded) is in the topic's title or facilitator, as the Scala app's `Search.allWords`.
+priv fn matches_all(query: str, t: OsTopic) -> bool {
+    let text = txt.folded("${t.title}\n${t.facilitator}")
+    for w in txt.words_of(query) { if !text.contains(w) { return false } }
+    true
+}
+
+/// The grid: each day, each time, each room with its topic, as the Scala app's `schedule`.
+priv fn schedule_grid(day: Option<str>) -> OsSchedule needs { Db } fails { DbFailed } {
+    let sql = """
+        SELECT to_char(s.start_time, 'YYYY-MM-DD'), to_char(s.start_time, 'HH24:MI'), to_char(s.end_time, 'HH24:MI'), r.name, r.capacity, d.topic,
+          coalesce((SELECT $NAME FROM openspaces.users u WHERE u.github_username = d.facilitator), d.facilitator)
+        FROM openspaces.time_slots s JOIN openspaces.rooms r ON r.id = s.room_id
+          LEFT JOIN openspaces.discussions d ON d.time_slot_id = s.id AND d.deleted_at IS NULL
+        WHERE $$1::text IS NULL OR to_char(s.start_time, 'YYYY-MM-DD') = $$1
+        ORDER BY s.start_time, s.end_time, r.id
+        """
+    let out = OsSchedule {}
+    for row in event_sql("mcp-grid", sql, [maybe(day)])?.rows {
+        let (d, start, end) = (text_at(row, 0), text_at(row, 1), text_at(row, 2))
+        if out.days.is_empty() || out.days[out.days.len() - 1].day != d { out.days.push(OsDay { day: d.clone() }) }
+        let last = out.days.len() - 1
+        let times = out.days[last].times.clone()
+        if times.is_empty() || times[times.len() - 1].start != start || times[times.len() - 1].end != end { times.push(OsTime { start: start.clone(), end: end.clone() }) }
+        let n = times.len() - 1
+        let rooms = times[n].rooms.clone()
+        rooms.push(OsRoom { room: text_at(row, 3), capacity: number_at(row, 4), topic: opt_at(row, 5), facilitator: opt_at(row, 6).map { move f => person_shown(f) } })
+        times[n].rooms = rooms
+        out.days[last].times = times
+    }
+    out
+}
+
+/// Activities soonest first, each with everyone in it, as the Scala app's `list_activities`. `mine`: only theirs.
+priv fn activities_where(a: Goer, mine: bool) -> Vec<OsActivity> needs { Db } fails { DbFailed } {
+    let filter = if mine { "AND (x.creator = $$1 OR EXISTS (SELECT 1 FROM m WHERE m.activity_id = x.id AND m.github_username = $$1))" } else { "AND $$1::text IS NOT NULL" }
+    let sql = """
+        WITH m AS (
+          SELECT activity_id, github_username, interested_at AS at FROM openspaces.activity_interest
+          UNION ALL
+          SELECT x.id, x.creator, x.created_at FROM openspaces.activities x
+          WHERE NOT EXISTS (SELECT 1 FROM openspaces.activity_interest i WHERE i.activity_id = x.id AND i.github_username = x.creator)
+        )
+        SELECT x.id::text, x.description, coalesce((SELECT $NAME FROM openspaces.users u WHERE u.github_username = x.creator), x.creator),
+          to_char(x.event_time, 'YYYY-MM-DD"T"HH24:MI'),
+          (SELECT to_json(array_agg(m.github_username ORDER BY m.at, m.github_username)) FROM m WHERE m.activity_id = x.id), x.slack_permalink
+        FROM openspaces.activities x WHERE x.deleted_at IS NULL $filter
+        ORDER BY x.event_time, x.id
+        """
+    let out: Vec<OsActivity> = []
+    for row in event_sql("mcp-activities", sql, [t(a.me)])?.rows {
+        out.push(OsActivity {
+            id: id_at(row, 0), description: text_at(row, 1), creator: person_shown(text_at(row, 2)), eventTime: text_at(row, 3),
+            members: [person_shown(m) for m in words_at(row, 4)], slackThreadUrl: opt_at(row, 5),
+        })
+    }
+    out
+}
+
+priv fn activities_of(a: Goer) -> Vec<OsActivity> needs { Db } fails { DbFailed } { activities_where(a, false)? }
+
+/// Talks with a seat first, by night and seat, as the Scala app sorts them. `mine`: only theirs.
+priv fn talks_where(a: Goer, mine: bool) -> Vec<OsTalk> needs { Db } fails { DbFailed } {
+    let filter = if mine { "WHERE x.speaker = $$1" } else { "WHERE $$1::text IS NOT NULL" }
+    let sql = """
+        SELECT x.id::text, coalesce((SELECT $NAME FROM openspaces.users u WHERE u.github_username = x.speaker), x.speaker), x.assignment_night, x.assignment_slot::text, x.slack_permalink
+        FROM openspaces.lightning_talks x $filter
+        ORDER BY CASE x.assignment_night WHEN 'Tuesday' THEN 0 WHEN 'Thursday' THEN 1 ELSE 2147483647 END, coalesce(x.assignment_slot, 0), x.created_at, x.id
+        """
+    let out: Vec<OsTalk> = []
+    for row in event_sql("mcp-talks", sql, [t(a.me)])?.rows {
+        out.push(OsTalk {
+            id: id_at(row, 0), speaker: person_shown(text_at(row, 1)), night: opt_at(row, 2),
+            slot: if row[3] is .Some(_) { .Some(number_at(row, 3)) } else { .None }, slackThreadUrl: opt_at(row, 4),
+        })
+    }
+    out
+}
+
+priv fn talks_of(a: Goer) -> Vec<OsTalk> needs { Db } fails { DbFailed } { talks_where(a, false)? }
+
+/// Projects oldest first, each with who is in it. `mine`: only the one they're in.
+priv fn projects_where(a: Goer, mine: bool) -> Vec<OsProject> needs { Db } fails { DbFailed } {
+    let filter = if mine {
+        "AND EXISTS (SELECT 1 FROM openspaces.hackathon_project_members m WHERE m.project_id = p.id AND m.github_username = $$1 AND m.left_at IS NULL)"
+    } else { "AND $$1::text IS NOT NULL" }
+    let sql = """
+        SELECT p.id::text, p.title, coalesce((SELECT $NAME FROM openspaces.users u WHERE u.github_username = p.owner), p.owner),
+          (SELECT to_json(array_agg(m.github_username ORDER BY m.joined_at, m.github_username)) FROM openspaces.hackathon_project_members m
+             WHERE m.project_id = p.id AND m.left_at IS NULL), p.slack_permalink
+        FROM openspaces.hackathon_projects p WHERE p.deleted_at IS NULL $filter
+        ORDER BY p.created_at, p.id
+        """
+    let out: Vec<OsProject> = []
+    for row in event_sql("mcp-projects", sql, [t(a.me)])?.rows {
+        out.push(OsProject {
+            id: id_at(row, 0), title: text_at(row, 1), owner: person_shown(text_at(row, 2)), members: [person_shown(m) for m in words_at(row, 3)], slackThreadUrl: opt_at(row, 4),
+        })
+    }
+    out
+}
+
+priv fn projects_of(a: Goer) -> Vec<OsProject> needs { Db } fails { DbFailed } { projects_where(a, false)? }
+
+/// Everything they're part of, as the Scala app's `my_schedule`.
+priv fn my_schedule(a: Goer) -> OsMySchedule needs { Db } fails { DbFailed } {
+    OsMySchedule {
+        you: a.me.clone(),
+        facilitating: topics_of(a, .Facilitating)?,
+        interestedIn: topics_of(a, .InterestedIn)?,
+        activities: activities_where(a, true)?,
+        lightningTalk: talks_where(a, true)?.get_cloned(0),
+        hackathonProject: projects_where(a, true)?.get_cloned(0),
+    }
+}
+
+// The weather.
+
+@derive(std.Json)
+priv struct MeteoDaily {
+    time: Vec<str> = [],
+    weather_code: Vec<Option<i64>> = [],
+    temperature_2m_max: Vec<Option<f64>> = [],
+    temperature_2m_min: Vec<Option<f64>> = [],
+    precipitation_sum: Vec<Option<f64>> = [],
+    snowfall_sum: Vec<Option<f64>> = [],
+    wind_speed_10m_max: Vec<Option<f64>> = [],
+}
+
+@derive(std.Json)
+priv struct MeteoAnswer {
+    daily: Option<MeteoDaily> = .None,
+    error: Option<bool> = .None,
+    reason: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct OsForecast {
+    pub date: str,
+    pub conditions: str,
+    @std.Json(omit_empty: true) pub highF: Option<f64> = .None,
+    @std.Json(omit_empty: true) pub lowF: Option<f64> = .None,
+    @std.Json(omit_empty: true) pub precipitationInches: Option<f64> = .None,
+    @std.Json(omit_empty: true) pub snowfallInches: Option<f64> = .None,
+    @std.Json(omit_empty: true) pub maxWindMph: Option<f64> = .None,
+}
+
+@derive(std.Json)
+pub struct OsWeather { pub days: Vec<OsForecast> }
+
+/// WMO weather interpretation codes, as Open-Meteo documents them.
+pub fn weather_words(code: i64) -> str {
+    match code {
+        0 => "clear sky", 1 => "mainly clear", 2 => "partly cloudy", 3 => "overcast",
+        45 | 48 => "fog", 51 | 53 | 55 => "drizzle", 56 | 57 => "freezing drizzle", 61 | 63 | 65 => "rain", 66 | 67 => "freezing rain",
+        71 | 73 | 75 => "snow", 77 => "snow grains", 80 | 81 | 82 => "rain showers", 85 | 86 => "snow showers", 95 => "thunderstorm", 96 | 99 => "thunderstorm with hail",
+        other => "weather code $other",
+    }
+}
+
+/// Open-Meteo's answer as forecasts, or its refusal, as the Scala app's `OpenMeteoWeatherService.parse`.
+pub fn forecasts_of(body: str) -> Vec<OsForecast> fails { mcp.ToolError } {
+    let r = std.json.decode<MeteoAnswer>(body) catch { _ => fail tool_error("Unexpected weather response.") }
+    if r.error == .Some(true) { fail tool_error("Weather service refused the request: ${r.reason ?? "no reason given"}") }
+    let .Some(d) = r.daily else { fail tool_error("Weather response had no daily forecast") }
+    let out: Vec<OsForecast> = []
+    for i in 0..d.time.len() {
+        out.push(OsForecast {
+            date: d.time[i].clone(),
+            conditions: if (d.weather_code.get_cloned(i) ?? .None) is .Some(c) { weather_words(c) } else { "unknown" },
+            highF: d.temperature_2m_max.get_cloned(i) ?? .None, lowF: d.temperature_2m_min.get_cloned(i) ?? .None,
+            precipitationInches: d.precipitation_sum.get_cloned(i) ?? .None, snowfallInches: d.snowfall_sum.get_cloned(i) ?? .None,
+            maxWindMph: d.wind_speed_10m_max.get_cloned(i) ?? .None,
+        })
+    }
+    out
+}
+
+priv fn weather_forecast(config: Config, args: std.json.Value) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { mcp.ToolError } {
+    let today = openspaces.conference_now(std.time.format_rfc3339(std.sys.Clock.wall()))
+    let start = match arg_text(args, "start") {
+        .None => if today.len() >= 10 { today[0..10].clone() } else { "" },
+        .Some(raw) => {
+            let day = raw.trim()
+            if (try std.time.parse_date(day)).is_err() { fail tool_error("Not an ISO date: $raw") }
+            day
+        },
+    }
+    let days = std.num.clamp(arg_i64(args, "days"), 1, 16)
+    let days_wanted = if args.get_view("days") is .Some(_) { days } else { 7 }
+    let lat = config.event_latitude.trim()
+    let lon = config.event_longitude.trim()
+    if lat.is_empty() || lon.is_empty() || (try std.num.parse_f64(lat)).is_err() || (try std.num.parse_f64(lon)).is_err() {
+        fail tool_error("The event location is not configured (EVENT_LATITUDE and EVENT_LONGITUDE).")
+    }
+    let .Some(first) = (try std.time.parse_date(start)).ok() else { fail tool_error("Not an ISO date: $start") }
+    let last = std.time.format_date(std.time.add_days(first, days_wanted - 1))
+    let fields = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_speed_10m_max"
+    let url = "${config.weather_url}?latitude=${txt.url_part(lat)}&longitude=${txt.url_part(lon)}&daily=$fields&timezone=America%2FDenver&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&start_date=$start&end_date=$last"
+    let reply = http.Client.execute(http.ClientRequest.get(url).with_timeout(http.ClientTimeout { connect_ms: 5000, headers_ms: 10000, total_ms: 15000, idle_ms: 10000 })) catch {
+        _ => {
+            log("warn", "openspaces-weather", "Open-Meteo didn't answer", "")
+            fail tool_error("Weather service unreachable.")
+        },
+    }
+    let body = reply.text() catch { _ => fail tool_error("Weather service unreachable.") }
+    if reply.status / 100 != 2 && !body.contains("\"error\"") { log("warn", "openspaces-weather", "Open-Meteo refused", "${reply.status}") }
+    std.json.encode(OsWeather { days: forecasts_of(body)? })
+}
+
+// Demo activity.
+
+priv fn set_chaos(a: Goer, args: std.json.Value) -> OsChaos needs { Live, std.sys.Stdio } fails { mcp.ToolError } {
+    if !a.config.is_admin(a.email) { fail tool_error("Only OpenSpaces admins can change chaos modes.") }
+    let mode = std.text.ascii_lower_str((arg_text(args, "mode") ?? "").trim())
+    let on = arg_bool(args, "on")
+    if mode != "schedule" && mode != "full" && mode != "hackathon" { fail tool_error("Unknown mode '${arg_text(args, "mode") ?? ""}': use schedule, full or hackathon.") }
+    if mode == "schedule" && on { fail tool_error("The schedule mode isn't here: this server's demo guests don't move topics.") }
+    if openspaces.chaos_refusal(true, if a.config.openspaces_chaos { "on" } else { "" }) is .Some((_, why)) { if on { fail tool_error(why) } }
+    let now = Live.chaos_get()
+    let topics = if mode == "full" { on } else { now.topics }
+    let projects = if mode == "hackathon" { on } else { now.projects }
+    Live.chaos_set(topics, projects)
+    log("info", "openspaces-demo", "demo activity was set by an agent", "topics=$topics projects=$projects")
+    OsChaos { schedule: false, full: topics, hackathon: projects }
+}
+
+// Changing it, each through the `Goer` function the page's routes run.
+
+/// The Scala app's words for what it turned down (`WriteTools`).
+const NOT_ALLOWED: str = "Not allowed: you need access to OpenSpaces (ask on its page; an admin grants it), and this may be for admins only."
+const REFUSED: str = "The app turned this down: it may not be yours to change, or something changed meanwhile. Check the current state and try again."
+
+priv fn did(message: str) -> OsDone { OsDone { done: true, message: message.clone() } }
+priv fn did_make(message: str, id: str) -> OsDone { OsDone { done: true, message: message.clone(), id: (try std.num.parse_i64(id)).ok() } }
+priv fn refused() -> OsDone { OsDone { done: false, message: REFUSED } }
+priv fn not_allowed() -> OsDone { OsDone { done: false, message: NOT_ALLOWED } }
+
+/// A topic's title and where it is now, or the Scala app's words for one that isn't there.
+priv struct Placed { title: str, slot: u64, locked: bool }
+
+priv fn topic_in(id: i64) -> Placed needs { Db } fails { DbFailed, mcp.ToolError } {
+    let found = event_sql("mcp-topic", "SELECT topic, coalesce(time_slot_id, 0), is_locked_timeslot::int FROM openspaces.discussions WHERE id = $$1::bigint AND deleted_at IS NULL", [t("$id")])?
+    if found.rows.is_empty() { fail tool_error("No topic with id $id. Use list_topics or find_topics for ids.") }
+    Placed { title: text_at(found.rows[0], 0), slot: number_at(found.rows[0], 1), locked: number_at(found.rows[0], 2) == 1 }
+}
+
+/// A slot, as the Scala app's `findSlot` finds one by its day, start time and room name.
+pub struct FoundSlot { pub id: u64, pub room: str, pub start: str }
+
+priv fn find_slot(day: str, start: str, room: str) -> FoundSlot needs { Db } fails { DbFailed, mcp.ToolError } {
+    let date = day.trim()
+    if (try std.time.parse_date(date)).is_err() { fail tool_error("Not an ISO date: $day") }
+    let padded = start.trim()
+    while padded.len() < 5 { padded = "0$padded" }
+    if !is_clock_time(padded) { fail tool_error("Not a time like 09:00: $start") }
+    let rows = event_sql("mcp-slots", """
+        SELECT s.id, to_char(s.start_time, 'YYYY-MM-DD'), to_char(s.start_time, 'HH24:MI'), r.name
+        FROM openspaces.time_slots s JOIN openspaces.rooms r ON r.id = s.room_id ORDER BY s.start_time, s.end_time, r.id
+        """, [])?.rows
+    let days: Vec<str> = []
+    for row in rows { let d = text_at(row, 1); if !days.contains(d) { days.push(d) } }
+    if !days.contains(date) { fail tool_error("No sessions on $date. Days: ${std.text.join(days, ", ")}") }
+    let starts: Vec<str> = []
+    for row in rows { if text_at(row, 1) == date { let s = text_at(row, 2); if !starts.contains(s) { starts.push(s) } } }
+    if !starts.contains(padded) { fail tool_error("No session starts at $padded on $date. Starts: ${std.text.join(starts, ", ")}") }
+    let rooms: Vec<str> = []
+    for row in rows {
+        if text_at(row, 1) != date || text_at(row, 2) != padded { continue }
+        let name = text_at(row, 3)
+        if std.text.ascii_lower_str(name) == std.text.ascii_lower_str(room.trim()) { return FoundSlot { id: number_at(row, 0), room: name, start: "${date}T$padded" } }
+        rooms.push(name)
+    }
+    fail tool_error("No room called $room. Rooms: ${std.text.join(rooms, ", ")}")
+}
+
+/// HH:MM, as `LocalTime.parse` takes it.
+priv fn is_clock_time(s: str) -> bool {
+    if s.len() != 5 || s.byte(2) != 58 { return false }
+    let .Some(h) = (try std.num.parse_u64(s[0..2])).ok() else { return false }
+    let .Some(m) = (try std.num.parse_u64(s[3..5])).ok() else { return false }
+    h < 24 && m < 60
+}
+
+/// "2026-03-03T19:30" from what the Scala app's `LocalDateTime.parse` takes, a space for the T allowed.
+pub fn event_time_of(raw: str) -> Option<str> {
+    let s = raw.trim().replace(" ", "T")
+    let at = if s.len() == 19 && s.ends_with(":00") { s[0..16].clone() } else { s.clone() }
+    if openspaces.at_is_valid(at) { .Some(at) } else { .None }
+}
+
+/// A page id, as the page makes one for each thing it adds, so the same `Goer` functions take it.
+priv fn agent_page_id() -> str needs { std.sys.Random } {
+    let bytes: Vec<u8> = std.sys.Random.bytes(12) ?? []
+    "mcp${std.enc.base64_str(bytes, .UrlNoPad)}"
+}
+
+/// One change, as `a`, through the page's own functions. What the rules turn down is reported, not failed.
+priv fn os_change(config: Config, a: Goer, name: str, args: std.json.Value) -> OsDone
+    needs { Db, Live, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, mcp.ToolError }
+{
+    let admin = config.is_admin(a.email)
+    match name {
+        "propose_topic" => {
+            let title = (arg_text(args, "title") ?? "").trim()
+            if openspaces.title_problem(title) is .Some(why) { fail tool_error(why) }
+            let page = agent_page_id()
+            let id = a.topic_made_id(page)?
+            a.propose(openspaces.Proposal { id: page, title: title.clone() }) catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did_make("Proposed \"$title\".", id)
+        },
+        "vote_on_topic" => {
+            let (id, yes) = (arg_i64(args, "topicId"), arg_bool(args, "interested"))
+            a.vote("$id", yes) catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did("Voted ${if yes { "Interested" } else { "Not interested" }} on topic $id.")
+        },
+        "rename_topic" => {
+            let id = arg_i64(args, "topicId")
+            let title = (arg_text(args, "title") ?? "").trim()
+            if openspaces.title_problem(title) is .Some(why) { fail tool_error(why) }
+            a.rename("$id", txt.squished(title)) catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did("Renamed topic $id.")
+        },
+        "schedule_topic" => {
+            let id = arg_i64(args, "topicId")
+            let topic = topic_in(id)?
+            let target = find_slot(arg_text(args, "day") ?? "", arg_text(args, "start") ?? "", arg_text(args, "room") ?? "")?
+            let there = event_sql("mcp-there", "SELECT id::text, topic FROM openspaces.discussions WHERE time_slot_id = $$1::int AND deleted_at IS NULL AND id <> $$2::bigint", [t("${target.id}"), t("$id")])?
+            if !there.rows.is_empty() {
+                fail tool_error("\"${text_at(there.rows[0], 1)}\" (topic ${text_at(there.rows[0], 0)}) is already there. Use swap_topics to trade places, or pick another room.")
+            }
+            a.place("$id", openspaces.Placement { from: topic.slot, to: target.id }) catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did("Scheduled \"${topic.title}\" in ${target.room}, ${target.start}.")
+        },
+        "unschedule_topic" => {
+            let id = arg_i64(args, "topicId")
+            let topic = topic_in(id)?
+            if topic.slot == 0 { return did("\"${topic.title}\" wasn't scheduled.") }
+            a.place("$id", openspaces.Placement { from: topic.slot, to: 0 }) catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did("Unscheduled \"${topic.title}\".")
+        },
+        "swap_topics" => {
+            let (one_id, two_id) = (arg_i64(args, "topicId1"), arg_i64(args, "topicId2"))
+            let one = topic_in(one_id)?
+            let two = topic_in(two_id)?
+            if one.slot == 0 { fail tool_error("Topic $one_id isn't scheduled; use schedule_topic.") }
+            if two.slot == 0 { fail tool_error("Topic $two_id isn't scheduled; use schedule_topic.") }
+            a.swap("$one_id", openspaces.Swap { slot: one.slot, other: "$two_id", other_slot: two.slot }) catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did("Swapped \"${one.title}\" and \"${two.title}\".")
+        },
+        "lock_topic_time" => {
+            let topic = topic_in(arg_i64(args, "topicId"))?
+            if !admin { return not_allowed() }
+            // Nothing of this server's locks a topic's time yet (README, "Not done"), and nothing here writes the tables but the page's own functions.
+            OsDone { done: false, message: "Locking a topic's time isn't available on this server yet. \"${topic.title}\" is ${if topic.locked { "locked" } else { "not locked" }}." }
+        },
+        "create_activity" => {
+            let text = (arg_text(args, "description") ?? "").trim()
+            if openspaces.activity_problem(text) is .Some(why) { fail tool_error(why) }
+            let raw = arg_text(args, "time") ?? ""
+            let .Some(at) = event_time_of(raw) else { fail tool_error("Not a date and time like 2026-03-03T19:30: $raw") }
+            let page = agent_page_id()
+            let id = a.made_id("activity", page)?
+            a.activity_new(openspaces.NewActivity { id: page, text: text.clone(), at: at.clone() }) catch {
+                // The one thing the app turns a new activity down for is its time.
+                Refusal { .. } => return OsDone { done: false, message: "$at isn't during the event. get_schedule lists its days." },
+                _ => ?,
+            }
+            did_make("Created \"$text\" at $at.", id)
+        },
+        "set_activity_interest" => {
+            let (id, yes) = (arg_i64(args, "activityId"), arg_bool(args, "interested"))
+            a.activity_vote("$id", yes) catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did("${if yes { "Joined" } else { "Left" }} activity $id.")
+        },
+        "update_activity" => {
+            let id = arg_i64(args, "activityId")
+            let found = event_sql("mcp-activity", "SELECT description, to_char(event_time, 'YYYY-MM-DD\"T\"HH24:MI') FROM openspaces.activities WHERE id = $$1::bigint AND deleted_at IS NULL", [t("$id")])?
+            if found.rows.is_empty() { fail tool_error("No activity with id $id. Use list_activities for ids.") }
+            let text = if arg_text(args, "description") is .Some(d) { d.trim() } else { text_at(found.rows[0], 0) }
+            if openspaces.activity_problem(text) is .Some(why) { fail tool_error(why) }
+            let at = match arg_text(args, "time") {
+                .Some(raw) => event_time_of(raw) ?? fail tool_error("Not a date and time like 2026-03-03T19:30: $raw"),
+                .None => text_at(found.rows[0], 1),
+            }
+            a.activity_edit("$id", text, at) catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did("Updated activity $id.")
+        },
+        "delete_activity" => {
+            let id = arg_i64(args, "activityId")
+            a.activity_gone("$id") catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did("Deleted activity $id.")
+        },
+        "set_lightning_talk" => {
+            let yes = arg_bool(args, "participating")
+            a.talk_take(yes)?
+            did(if yes { "Signed up for a lightning talk." } else { "Withdrew from lightning talks." })
+        },
+        "draw_lightning_talks" => {
+            if !admin { return not_allowed() }
+            a.talk_draw() catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did("Drew speakers for the next night.")
+        },
+        "create_hackathon_project" => {
+            let title = (arg_text(args, "title") ?? "").trim()
+            if openspaces.project_problem(title) is .Some(why) { fail tool_error(why) }
+            let page = agent_page_id()
+            let id = a.made_id("project", page)?
+            let leaving = a.project_of()? ?? ""
+            a.project_new(openspaces.NewProject { id: page, title: title.clone(), leaving }) catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did_make("Created \"$title\".", id)
+        },
+        "join_hackathon_project" => {
+            let id = arg_i64(args, "projectId")
+            a.project_join("$id") catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did("Joined project $id.")
+        },
+        "leave_hackathon_project" => {
+            let id = arg_i64(args, "projectId")
+            a.project_leave("$id") catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did("Left project $id.")
+        },
+        "rename_hackathon_project" => {
+            let id = arg_i64(args, "projectId")
+            let title = (arg_text(args, "title") ?? "").trim()
+            if openspaces.project_problem(title) is .Some(why) { fail tool_error(why) }
+            a.project_name("$id", title) catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did("Renamed project $id.")
+        },
+        "delete_hackathon_project" => {
+            let id = arg_i64(args, "projectId")
+            a.project_gone("$id") catch { Refusal { status, why } => return turned(status, why)?, _ => ? }
+            did("Deleted project $id.")
+        },
+        "share_location" => {
+            let lat = arg_f64(args, "latitude") ?? 1000.0
+            let lon = arg_f64(args, "longitude") ?? 1000.0
+            if !(lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0) { fail tool_error("Latitude must be -90 to 90 and longitude -180 to 180.") }
+            let fix = openspaces.Fix { latitude: lat, longitude: lon, accuracy: arg_f64(args, "accuracyMeters") ?? 50.0 }
+            let put = a.share_where(fix) catch {
+                Refusal { why, .. } => fail tool_error(why),
+                DbFailed {} => fail DbFailed {},
+            }
+            if put { did("Sharing your location on the map.") } else { not_allowed() }
+        },
+        "stop_sharing_location" => {
+            a.stop_where()
+            did("Stopped sharing your location.")
+        },
+        _ => fail unavailable(),
+    }
+}
+
+/// A change the rules turned down: what was asked doesn't fit (400), or the Scala app's "turned down".
+priv fn turned(status: u16, why: str) -> OsDone fails { mcp.ToolError } {
+    if status == 400 { fail tool_error(why) }
+    refused()
+}
+
+// The bare domain's tools, as the Scala app's `OpenSpacesApp.agentReads`, its view's helpers and `CentralTools`.
+
+/// The reads the bare domain forwards to OpenSpaces' own tools, with the Scala app's own descriptions of them.
+priv const CENTRAL_READS: Vec<(str, str)> = [
+    ("show_schedule", "Show the interactive event schedule with live updates."),
+    ("get_schedule", "Room and time grid for the conference."),
+    ("my_schedule", "My sessions and activities."),
+    ("list_topics", "Proposed topics and votes."),
+    ("list_activities", "Social activities and participants."),
+    ("list_lightning_talks", "Lightning talk proposals and assignments."),
+    ("list_hackathon_projects", "Projects and their members."),
+]
+
+/// Not offered at the bare domain: served there another way, or not for assistants at all.
+priv const NOT_CENTRAL: Vec<str> = ["show_schedule", "schedule_state", "live_ticket", "set_chaos"]
+
+priv fn kind_example(k: OsKind) -> str { match k { .Integer => "1", .Number => "39.74", .Flag => "true", .Text => "text" } }
+
+/// OpenSpaces' tools at the bare domain: its reads, then its tools with every input as text, then the view's helpers.
+pub fn openspaces_agent_tools() -> Vec<AgentTool> {
+    let out: Vec<AgentTool> = []
+    for (name, description) in CENTRAL_READS {
+        out.push(AgentTool { app: OPENSPACES, name: name.clone(), description: description.clone(), kind: .Read, view: if name == "show_schedule" || name == "get_schedule" { "schedule" } else { "" } })
+    }
+    for t in openspaces_tools() {
+        if NOT_CENTRAL.contains(t.name) || (CENTRAL_READS.any { r => r.0 == t.name }) { continue }
+        let fields = t.fields.map { f => AgentField { name: f.name.clone(), description: f.description.clone(), example: kind_example(f.kind), optional: f.optional } }
+        out.push(AgentTool { app: OPENSPACES, name: t.name.clone(), description: t.description.clone(), fields, writes: t.writes, permission: if t.writes { OPENSPACES_WRITE } else { "" } })
+    }
+    for name in ["schedule_state", "live_ticket"] { out.push(AgentTool { app: OPENSPACES, name: name.clone(), description: "", kind: .Read, helper: true }) }
+    out
+}
+
+/// Text arguments typed again as the tool's schema asks, as `CentralTools.typed`.
+pub fn typed_args(t: OsTool, args: Map<str, str>) -> std.json.Value fails { mcp.ToolError } {
+    let parts: Vec<str> = []
+    for f in t.fields {
+        let .Some(raw) = args.lookup(f.name) else { continue }
+        let value = match f.kind {
+            .Integer => { let n = (try std.num.parse_i64(raw)).ok() ?? fail tool_error("${f.name} must be a whole number."); "$n" },
+            .Number => { let n = (try std.num.parse_f64(raw)).ok() ?? fail tool_error("${f.name} must be a number."); std.json.Value.from_f64(n).encode() },
+            .Flag => match std.text.ascii_lower_str(raw) { "true" => "true", "false" => "false", _ => fail tool_error("${f.name} must be true or false.") },
+            .Text => std.json.encode(raw),
+        }
+        parts.push("${std.json.encode(f.name)}:$value")
+    }
+    std.json.Value.parse("{${std.text.join(parts, ",")}}") ?? fail tool_error("OpenSpaces didn't answer.")
+}
+
+/// Runs an OpenSpaces tool for the bare domain, as the Scala app's host did by calling OpenSpaces' own `/mcp` as the caller:
+/// its structured result (or its text), or its own error.
+pub fn run_openspaces_agent(config: Config, caller: Caller, tool: AgentTool, args: Map<str, str>) -> str
+    needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { mcp.ToolError }
+{
+    let a = goer(config, caller.email) catch { DbFailed {} => fail tool_error("App data unavailable.") }
+    // OpenSpaces' own `/mcp` refused whoever may only look, and the host said so.
+    let may = a.may_join() catch { DbFailed {} => fail tool_error("App data unavailable.") }
+    if !may { fail tool_error("App refused or could not complete the request (HTTP 403).") }
+    let .Some(t) = openspaces_tools().find { o => o.name == tool.name } else { fail unavailable() }
+    let typed = if tool.kind == .Op { typed_args(t, args)? } else { std.json.Value.parse("{}") ?? std.json.Value.Null }
+    let checked = os_args(t, typed)?
+    let r = os_run(config, a, t.name, checked)?
+    if !r.structured.is_empty() { return r.structured.clone() }
+    if tool.kind == .Op { mcp.content_text(r) } else { std.json.encode(r.content) }
+}

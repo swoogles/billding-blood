@@ -309,8 +309,8 @@ Status per app:
 - [x] **trmnl:** `get_settings` (`server/mcp_trmnl.blood`).
 - [x] **cbbus** (public mode, §4): `northbound_timetable`, `southbound_timetable`, `next_bus`, then the `ui://cbbus/next-bus` view (`server/mcp_bus.blood`; public mode and views are in `server/mcp_reads.blood`).
 - [x] **traffic** (public mode): `compare_ring_traffic` (`server/mcp_traffic.blood`).
-- [ ] **bare domain:** `get_my_location`, with location consent.
-- [ ] **openspaces:** reads, writes, the schedule view, events (§4).
+- [x] **bare domain:** `get_my_location`, with location consent (`server/mcp_location.blood`: the consent box `location`, and the Scala app's `/auth/location`, `/api/location/{action}` and `/api/location/device`, routes 1350–1352, the fix in memory only, `auth.location_device` for the browser that shares until turned off).
+- [x] **openspaces:** reads, writes, the schedule view, events (§4) (`server/mcp_openspaces*.blood`; its own MCP at `openspaces.<domain>/mcp` and at its APEX_APPS address, each its own resource; every write through the page's `Goer` functions; one consent key, `openspaces_write`, at both endpoints, which fixes §1.3; events read from `openspaces.confirmed_actions`, by poll, push and webhook; e2e `e2e/mcp_openspaces.cjs`). Not done: `lock_topic_time` (no lock-time writer here yet) and the `schedule` chaos mode.
 - [x] **list:** `lists`, `get_items`, `add_items` (write, `list_add_items`) (`server/mcp_list.blood`). e2e adds the same text by tool and by `POST /api/lists/{id}/items` to two fresh lists and compares `list.items` and `list.parts`.
 - [x] **feasts:** `list_recipes`, `get_recipe`, `prepare_import`, `prepare_groceries` (writes with `list_add_items`) (`server/mcp_feasts.blood`). JSON pinned by `feasts/fixtures/scala_mcp_fixtures.sc`; e2e compares Groceries rows from the tool and from `POST /api/recipes/{id}/groceries`.
 - [x] **dance:** `get_schedule`, `my_preferences`, `list_todos`, `list_videos`, `practice_piece`, `rehearsals_left`, `next_showing`, `next_rehearsal` (`server/mcp_dance.blood`), from `dance.schedule`; JSON pinned by `dance/fixtures/mcp_fixtures.sc`.

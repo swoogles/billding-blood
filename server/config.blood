@@ -55,6 +55,11 @@ pub struct Config {
     pub openspaces_chaos: bool = false,
     /// How long someone's shared location lasts, in seconds: two hours, unless a test says otherwise (OPENSPACES_LOCATION_SECONDS).
     pub location_seconds: u64 = 7200,
+    /// Where OpenSpaces happens, for its agents' weather forecast, as the Scala app's EVENT_LATITUDE and EVENT_LONGITUDE. "" for unset.
+    pub event_latitude: str = "",
+    pub event_longitude: str = "",
+    /// Open-Meteo's forecast, or on a laptop whatever stands in for it (WEATHER_URL).
+    pub weather_url: str = "https://api.open-meteo.com/v1/forecast",
     /// Apps also served one level up, at <subdomain>.<apex_domain>, such as openspaces.billdingsoftware.com: APEX_APPS=openspaces.
     /// Nothing else there is answered.
     pub apex_apps: Vec<str> = [],
@@ -211,6 +216,9 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         openspaces_chaos: (setting(openspaces.CHAOS_FLAG) ?? "") == "on",
         help_reminders: (setting("HELP_REMINDERS") ?? "") == "on",
         location_seconds: location_lifetime(setting("OPENSPACES_LOCATION_SECONDS")),
+        event_latitude: setting("EVENT_LATITUDE") ?? "",
+        event_longitude: setting("EVENT_LONGITUDE") ?? "",
+        weather_url: google_address(setting("WEATHER_URL"), "https://api.open-meteo.com/v1/forecast", base_domain),
     }
 }
 

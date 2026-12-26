@@ -96,8 +96,10 @@ test "after signing in, only an MCP authorization or the connections page is res
 test "the consent page offers a write only where its app's tools are" {
     let at_sayings = writes_for("sayings")
     assert at_sayings.len() == 1 && at_sayings[0].0 == "sayings_add_saying"
-    // Sayings', Help's and Lists' (mcp_family_tests.blood has the others).
-    assert writes_for(HOME).len() == 3 && writes_for("lines").is_empty()
+    // The bare domain also offers OpenSpaces' writes and reading one's location.
+    let at_home = writes_for(HOME)
+    assert at_home.len() == 5 && at_home[3].0 == OPENSPACES_WRITE && at_home[4].0 == LOCATION_KEY
+    assert writes_for("lines").is_empty()
 }
 
 test "the authorization server's metadata is the Scala app's, plus revocation" {
@@ -148,7 +150,7 @@ priv fn rpc(body: str, caller: Caller) -> str needs { std.sys.Net, std.sys.Poll,
     let msg = (try mcp.parse(body)).ok() ?? return ""
     let visible: Vec<str> = if caller.app == HOME { ["sayings"] } else { [caller.app.clone()] }
     provide {
-        Db.Away, mcp.Sessions.Memory, AgentTools(mcp_config(), caller, visible), mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None
+        Db.Away, http.SseHub.None, Live.Hub, Locations.Kept, http.Client.Stub(http.ClientStubConfig { routes: [] }), mcp.Sessions.Memory, AgentTools(mcp_config(), caller, visible), mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None
     } { mcp.handle(server_for(mcp_config(), caller.app), "", 0, msg) }
 }
 
@@ -170,7 +172,7 @@ test "blood-mcp answers with these tools, and a write not allowed isn't there to
 priv fn rpc_reads(body: str, caller: Caller, visible: Vec<str>) -> str needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
     let msg = (try mcp.parse(body)).ok() ?? return ""
     provide {
-        Db.Away, mcp.Sessions.Memory, AgentTools(mcp_config(), caller, visible), AgentViews(mcp_config(), visible), mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None
+        Db.Away, http.SseHub.None, Live.Hub, Locations.Kept, http.Client.Stub(http.ClientStubConfig { routes: [] }), mcp.Sessions.Memory, AgentTools(mcp_config(), caller, visible), AgentViews(mcp_config(), visible), mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None
     } { mcp.handle(server_for(mcp_config(), caller.app), "", 0, msg) }
 }
 
