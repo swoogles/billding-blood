@@ -28,3 +28,8 @@ test "only a short recording can be sent" {
     assert s.problem() is .None && s.ending() == "webm" && sending("audio/mp4", 9000, 4.0).ending() == "mp4"
     for bad in [sending("text/html", 9000, 4.0), sending("audio/webm", 0, 4.0), sending("audio/webm", 9_000_000, 4.0), sending("audio/webm", 9000, 0.0), sending("audio/webm", 9000, 90.0)] { assert bad.problem() is .Some(_) }
 }
+
+test "keys are the ones the Scala app uses" {
+    assert raw_key("d", "s", "mp4") == "d/s.mp4" && processed_key("d", "s") == "d/processed/s.mp3" && draft_key("d") == "d/episode_draft.mp3"
+    assert audio_type("d/s.webm") == "audio/webm" && audio_type("d/s.mp4") == "audio/mp4" && audio_type("d/processed/s.mp3") == "audio/mpeg"
+}

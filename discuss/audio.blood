@@ -1,0 +1,21 @@
+/// Where a discussion's audio is in the bucket, under discuss/, as the Scala app's `AudioKeys` has it. A recording is one
+/// the page sent; cleaned up, it's an MP3 beside it; and the episode so far is all the cleaned-up ones joined.
+namespace discuss
+
+/// How a turn is sent, by what it's recorded as.
+pub fn raw_key(talk: str, turn: str, ending: str) -> str { "$talk/$turn.$ending" }
+
+pub fn processed_key(talk: str, turn: str) -> str { "$talk/processed/$turn.mp3" }
+
+pub fn draft_key(talk: str) -> str { "$talk/episode_draft.mp3" }
+
+/// What a key's file is. iPhones record MP4, everything else WebM.
+pub fn audio_type(key: str) -> str {
+    if key.ends_with(".mp3") { "audio/mpeg" } else if key.ends_with(".mp4") { "audio/mp4" } else { "audio/webm" }
+}
+
+/// Under a kilobyte there's no sound in a cleaned-up turn, so it isn't joined to the others.
+pub const LEAST_BYTES: u64 = 1000
+
+/// Silence throughout leaves nothing to join: shorter than this, the turn stands as recorded.
+pub const LEAST_SECONDS: f64 = 0.1

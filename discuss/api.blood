@@ -36,7 +36,7 @@ pub struct Stick {
     pub rest: u64 = 0,
 }
 
-/// `state` is waiting (to be cleaned up), ready, or raw (it couldn't be, so it's as it was recorded, and not in the episode).
+/// `state` is waiting (to be cleaned up), making (being cleaned up), ready, or raw (it couldn't be, so it's as it was recorded, and not in the episode).
 @derive(std.Json)
 pub struct Turn {
     pub id: str,

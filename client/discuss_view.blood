@@ -50,7 +50,7 @@ priv fn talk_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
     for i in 0..v.turns.len() {
         let turn = v.turns[i].clone()
         let sent = if m.page.local(turn.at) is .Some(at) { txt.day_and_time(at) } else { "" }
-        let state = if turn.state == "waiting" { "Being cleaned up" } else if turn.state == "raw" { "As recorded, and not in the episode" } else { "" }
+        let state = if turn.state == "waiting" || turn.state == "making" { "Being cleaned up" } else if turn.state == "raw" { "As recorded, and not in the episode" } else { "" }
         rows.push(.Pick { label: if turn.mine { "You" } else { turn.by.clone() }, after: " · ${txt.minutes(turn.seconds)}", detail: txt.dotted([sent, state, m.loading(turn.id)]), chosen: m.talks.loaded == turn.id && m.page.sound.playing, msg: .Talks(.Hear(i)), beside: .None })
     }
     rows

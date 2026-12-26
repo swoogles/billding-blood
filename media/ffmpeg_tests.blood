@@ -43,3 +43,26 @@ test "a run says what it wrote, or why it didn't" {
         assert run("sh", ["-c", "kill -9 $$$$"], 0) is .Killed
     }
 }
+
+test "a turn is cleaned up as the Scala app's server cleans it" {
+    let args = speech_args("raw.webm", "clean.mp3")
+    assert args.contains("-af") && args.contains(SPEECH_FILTER) && args.contains("libmp3lame") && args.contains("-q:a") && args.contains("2")
+    assert args[args.len() - 1] == "clean.mp3" && args.contains("raw.webm")
+    assert SPEECH_FILTER.starts_with("highpass=f=100:poles=2,lowpass=f=8000:poles=2,afftdn=nf=-25:nr=0.9:nt=w,agate=threshold=-35dB:attack=10.0:release=100.0:ratio=2,")
+    assert SPEECH_FILTER.ends_with("silenceremove=stop_periods=-1:stop_threshold=-40dB:stop_duration=0.3:window=0.1,loudnorm=I=-16:TP=-1.5:LRA=11")
+}
+
+test "the episode is its turns joined in order" {
+    assert concat_list(["/t/a.mp3", "/t/b.mp3"]) == "file '/t/a.mp3'\nfile '/t/b.mp3'\n"
+    let args = concat_args("/t/list.txt", "/t/episode.mp3")
+    assert args.contains("concat") && args.contains("-safe") && args.contains("/t/list.txt") && args[args.len() - 1] == "/t/episode.mp3"
+}
+
+test "ffprobe is found beside ffmpeg" {
+    assert ffprobe_of("/usr/bin/ffmpeg") == "/usr/bin/ffprobe" && ffprobe_of("ffmpeg") == "ffprobe" && ffprobe_of("/opt/x") == "ffprobe"
+}
+
+test "a fetch says its status, and its link is left out of what curl says" {
+    let args = fetch_status_args("https://h/k?X-Amz-Signature=s", "out")
+    assert args.contains("%{http_code}") && args.contains("-s") == false && args.contains("-sS")
+}

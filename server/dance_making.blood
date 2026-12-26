@@ -1,10 +1,11 @@
 /// Makes each uploaded video, one at a time, as the Scala app's VideoJobs did: fetches the recording, finds the piece's
 /// song in it (`media.find`), has ffmpeg shrink it and put the clean song over it, and keeps the result and a poster in
-/// the bucket. Only where FFMPEG says which ffmpeg to use: tests leave their videos waiting.
+/// the bucket. It also cleans up DistributedDiscussion's recordings (discuss_making) between videos, so ffmpeg runs once at a
+/// time. Only where FFMPEG says which ffmpeg to use: tests leave their videos waiting.
 namespace billding
 
-/// How often it looks for new ones when there's none.
-priv const LOOK_EVERY_S: u64 = 15
+/// How often it looks for new ones when there's none, as the Scala app's server looks for recordings to clean up.
+priv const LOOK_EVERY_S: u64 = 10
 
 /// Sound past an hour isn't looked at: 4 bytes a sample.
 priv const MOST_SAMPLES: u64 = media.RATE * 4 * 3600
@@ -21,6 +22,7 @@ pub fn keep_making(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, 
           OR state = 'ready' AND song_offset IS NULL AND matcher < $$1 AND piece IN (SELECT piece FROM dance.piece_songs))
         """, [t("${media.VERSION}")])
     if started is .Ok(found) && found.rows_affected > 0 { log("info", "dance-video-restart", "${found.rows_affected} to make again", "") }
+    clean_restart()
     let tick = std.time.seconds(1)
     while !told_to_stop(stop) {
         let next = try Db.query("dance-video-next", """
@@ -37,7 +39,7 @@ pub fn keep_making(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, 
                 make_video(config.ffmpeg, bucket, v)
                 std.tasks.Task.cancel(move awake)
             }
-        } else {
+        } else if !clean_turns(config.ffmpeg, bucket, stop) {
             for _ in 0..LOOK_EVERY_S {
                 if told_to_stop(stop) || (try std.tasks.sleep(tick)).is_err() { return }
             }
@@ -45,7 +47,7 @@ pub fn keep_making(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, 
     }
 }
 
-priv fn told_to_stop(stop: Shared<Atomic<bool>>) -> bool { Shared.with(stop) { a => a.load(.Acquire) } }
+pub fn told_to_stop(stop: Shared<Atomic<bool>>) -> bool { Shared.with(stop) { a => a.load(.Acquire) } }
 
 /// Fly stops the server when it's had no visits for a few minutes, which would stop a video half made: so while one is
 /// being made, the server visits itself every minute, the long way round, through Fly.

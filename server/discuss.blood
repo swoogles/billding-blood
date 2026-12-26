@@ -2,8 +2,8 @@
 /// a time, by whoever has the talking stick. Anyone signed in may join a discussion by its link; starting one takes a grant.
 /// Only those in it see or hear anything of it.
 ///
-/// Recordings go from the page straight to the bucket. The Scala app's server looks every 10 seconds for ones sent to either
-/// version, cleans them up, and joins them into the episode so far: this one has neither the memory nor ffmpeg.
+/// Recordings go from the page straight to the bucket. Whichever server has ffmpeg (here, where FFMPEG says so: discuss_making) looks
+/// every 10 seconds for ones sent to either version, cleans them up, and joins them into the episode so far.
 namespace billding
 
 const TALKS: u32 = 1000
@@ -264,7 +264,7 @@ priv fn turn_key(talk: str, turn: str) -> str needs { Db } fails { DbFailed, Ref
     if text_at(found.rows[0], 0) == "ready" { "discuss/$talk/processed/$turn.mp3" } else { "discuss/${text_at(found.rows[0], 1)}" }
 }
 
-/// It's in the bucket: it waits for the Scala app's server to clean it up, and the stick is free. Saying so twice adds it once.
+/// It's in the bucket: it waits to be cleaned up (here by discuss_making, or by the Scala app's server), and the stick is free. Saying so twice adds it once.
 priv fn Talker.keep_turn(a: Talker, talk: str, turn: str, s: discuss.Sending) needs { Db, http.Client, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
     if !is_uuid(turn) { fail no_such("recording") }
     let name = raw_name(talk, turn, s)

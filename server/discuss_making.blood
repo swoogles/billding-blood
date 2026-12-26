@@ -1,0 +1,170 @@
+/// Cleans up DistributedDiscussion's recordings, as the Scala app's `EpisodeService` does: a turn that's 'waiting' is fetched from
+/// the bucket, has ffmpeg take the noise and dead air out (`media.speech_args`), and is kept as an MP3 beside it. Then the episode
+/// so far, every turn that's 'ready' joined in the order they were said, is kept too. The turn is then 'ready', or 'raw' when it
+/// couldn't be read or is only silence (so it stands as recorded, and is left out of the episode).
+///
+/// It takes one by making it 'making', which the Scala app's queries leave alone, so it's done once whichever server is running.
+/// One whose bucket or database couldn't be reached goes back to 'waiting' to be tried again. Runs in the Dance worker's loop
+/// (dance_making), so ffmpeg is only ever running once on this small server.
+namespace billding
+
+/// One being cleaned up: its id, its discussion, where its recording is (under discuss/), and how long it said it was.
+priv struct Turn {
+    id: str,
+    talk: str,
+    key: str,
+    seconds: str,
+}
+
+/// Why one couldn't be cleaned up: it can't be read (so it stands as recorded), or something wasn't there to be tried again.
+priv struct Stuck {
+    unreadable: bool,
+    why: str,
+}
+
+priv fn turn_unreadable(why: str) -> Stuck { Stuck { unreadable: true, why: why.clone() } }
+
+priv fn turn_later(why: str) -> Stuck { Stuck { unreadable: false, why: why.clone() } }
+
+/// Any being cleaned up when the server stopped are waiting again.
+pub fn clean_restart() needs { Db, std.sys.Stdio } {
+    let started = try Db.query("discuss-restart", "UPDATE distributed_discussion.segments SET state = 'waiting' WHERE state = 'making'", [])
+    if started is .Ok(found) && found.rows_affected > 0 { log("info", "discuss-restart", "${found.rows_affected} to clean up again", "") }
+}
+
+/// Cleans up what's waiting, the oldest first, and says whether any was settled: the rest, which could only be tried again
+/// later, are left until the next time round.
+pub fn clean_turns(ffmpeg: str, bucket: Bucket, stop: Shared<Atomic<bool>>) -> bool needs { Db, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let waiting = try Db.query("discuss-waiting", "SELECT id::text FROM distributed_discussion.segments WHERE state = 'waiting' ORDER BY created_at, id", [])
+    let .Ok(found) = waiting else { return false }
+    let settled = false
+    for row in found.rows {
+        if told_to_stop(stop) { break }
+        // Only if nobody else (the Scala app, or another of these) has taken it.
+        let taken = try Db.query("discuss-take", """
+            UPDATE distributed_discussion.segments SET state = 'making' WHERE id = $$1::uuid AND state = 'waiting'
+            RETURNING id::text, discussion_id::text, storage_key, duration_seconds::text
+            """, [t(text_at(row, 0))])
+        if taken is .Ok(one) && !one.rows.is_empty() {
+            let r = one.rows[0]
+            if clean_turn(ffmpeg, bucket, Turn { id: text_at(r, 0), talk: text_at(r, 1), key: text_at(r, 2), seconds: text_at(r, 3) }) { settled = true }
+        }
+    }
+    settled
+}
+
+/// One taken. True unless it went back to waiting.
+priv fn clean_turn(ffmpeg: str, bucket: Bucket, turn: Turn) -> bool needs { Db, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let dir = "/tmp/discuss-${turn.id}"
+    let done = try turn_clean(ffmpeg, bucket, turn, dir)
+    let _ = media.run("rm", ["-rf", dir.clone()], 0)
+    match done {
+        .Ok(seconds) => {
+            if seconds < discuss.LEAST_SECONDS { return turn_raw(turn, "it's silent throughout") }
+            let saved = turn_settle(turn, "ready", .Some("$seconds"))
+            if saved { log("info", "discuss-clean", turn.id, "${turn.seconds}s to ${seconds}s") }
+            saved
+        },
+        .Err(Stuck { unreadable, why }) => {
+            if unreadable { return turn_raw(turn, why) }
+            // Not logged with a link: what failed is said, and its address is left out.
+            log("error", "discuss-clean", "couldn't clean up ${turn.id}, so it waits", why)
+            let _ = turn_settle(turn, "waiting", .None)
+            false
+        },
+    }
+}
+
+/// It stands as recorded: 'raw', as the Scala app says it.
+priv fn turn_raw(turn: Turn, why: str) -> bool needs { Db, std.sys.Stdio } {
+    log("warn", "discuss-clean", "${turn.id} stands as recorded", why)
+    turn_settle(turn, "raw", .None)
+}
+
+/// Says how it stands, if it's still the one being cleaned up. A new length is what the clean one comes to. False if it couldn't be said.
+priv fn turn_settle(turn: Turn, state: str, seconds: Option<str>) -> bool needs { Db, std.sys.Stdio } {
+    let said = try Db.query("discuss-settle", """
+        UPDATE distributed_discussion.segments SET state = $$2, duration_seconds = coalesce($$3::text::float8, duration_seconds)
+        WHERE id = $$1::uuid AND state = 'making'
+        """, [t(turn.id), t(state), maybe(seconds)])
+    if said.is_err() { log("error", "discuss-settle", "couldn't say ${turn.id} is $state", "") }
+    said.is_ok()
+}
+
+/// Runs a step, failing with what went wrong. The tools can't read it: the turn stands as recorded.
+priv fn turn_step(stage: str, program: str, args: Vec<str>, limit: u64) -> Vec<u8> needs { std.sys.Process } fails { Stuck } {
+    match media.run(program, args, limit) {
+        .Done(out) => out,
+        .Killed => fail turn_unreadable("$stage: killed, out of memory"),
+        .Failed(why) => fail turn_unreadable("$stage: $why"),
+    }
+}
+
+/// A file in the bucket, written to `to`. Its link is as good as a password, so only the status is ever said.
+priv fn turn_fetch(bucket: Bucket, key: str, to: str) -> bool needs { std.sys.Process, std.sys.Clock } fails { Stuck } {
+    match media.run("curl", media.fetch_status_args(bucket.link("GET", key, 3600, .None), to), 100) {
+        .Done(said) => {
+            let status = std.text.from_utf8_lossy(said).trim()
+            if status == "200" { return true }
+            if status == "404" { return false }
+            fail turn_later("the bucket answered $status")
+        },
+        .Killed => fail turn_later("fetch: killed, out of memory"),
+        .Failed(why) => fail turn_later("fetch: $why"),
+    }
+}
+
+/// Keeps `file` in the bucket at `key`.
+priv fn turn_keep(bucket: Bucket, file: str, key: str) needs { std.sys.Process, std.sys.Fs, std.sys.Clock } fails { Stuck } {
+    let size = (std.sys.Fs.lstat(file) catch { e => fail turn_later("size: $e") }).len
+    let kind = discuss.audio_type(key)
+    match media.run("curl", media.send_args(file, kind, bucket.link("PUT", "discuss/$key", 600, .Some(Upload { kind: kind.clone(), size }))), 0) {
+        .Done(_) => {},
+        .Killed => fail turn_later("keep: killed, out of memory"),
+        .Failed(why) => fail turn_later("keep: $why"),
+    }
+}
+
+/// The clean one's length, once it and the episode so far are kept.
+priv fn turn_clean(ffmpeg: str, bucket: Bucket, turn: Turn, dir: str) -> f64 needs { Db, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Stuck } {
+    let _ = media.run("rm", ["-rf", dir.clone()], 0)
+    std.sys.Fs.create_dir(dir) catch { e => fail turn_later("temp: $e") }
+    let pieces = turn.key.split(".")
+    let ending = pieces.pop() ?? "webm"
+    let raw = "$dir/raw.$ending"
+    if !turn_fetch(bucket, "discuss/${turn.key}", raw)? { fail turn_unreadable("the recording isn't there") }
+    let ffprobe = media.ffprobe_of(ffmpeg)
+    let _ = turn_step("length", ffprobe, media.length_args(raw), 1000)?
+    let clean = "$dir/clean.mp3"
+    let _ = turn_step("clean", ffmpeg, media.speech_args(raw, clean), 0)?
+    let seconds = media.seconds_of(turn_step("clean length", ffprobe, media.length_args(clean), 1000)?) ?? 0.0
+    if seconds < discuss.LEAST_SECONDS { return seconds }
+    turn_keep(bucket, clean, discuss.processed_key(turn.talk, turn.id))?
+    // The episode has it before anyone's told it's ready; and a turn that's cleaned up is no less so for the episode failing.
+    if (try turn_join(ffmpeg, bucket, turn, clean, dir)) is .Err(Stuck { why, .. }) { log("warn", "discuss-episode", "${turn.id}: the episode wasn't joined", why) }
+    seconds
+}
+
+/// The episode so far: every turn that's ready, and this one, in the order they were said.
+priv fn turn_join(ffmpeg: str, bucket: Bucket, turn: Turn, clean: str, dir: str) needs { Db, std.sys.Process, std.sys.Fs, std.sys.Clock } fails { Stuck } {
+    let found = Db.query("discuss-join", """
+        SELECT id::text FROM distributed_discussion.segments WHERE discussion_id = $$1::uuid AND (state = 'ready' OR id = $$2::uuid) ORDER BY created_at, id
+        """, [t(turn.talk), t(turn.id)]) catch { DbFailed {} => fail turn_later("the database didn't say which turns") }
+    let parts: Vec<str> = []
+    for row in found.rows {
+        let id = text_at(row, 0)
+        if id == turn.id { parts.push(clean.clone()); continue }
+        let at = "$dir/$id.mp3"
+        if turn_fetch(bucket, "discuss/${discuss.processed_key(turn.talk, id)}", at)? && (std.sys.Fs.lstat(at) catch { e => fail turn_later("size: $e") }).len > discuss.LEAST_BYTES { parts.push(at) }
+    }
+    if parts.is_empty() { return }
+    let draft = "$dir/episode.mp3"
+    if parts.len() == 1 {
+        let _ = turn_step("episode", "cp", [parts[0].clone(), draft.clone()], 0)?
+    } else {
+        let list = "$dir/list.txt"
+        std.sys.Fs.write_atomic(list, std.bytes.of_str(media.concat_list(parts)).view_of()) catch { e => fail turn_later("list: $e") }
+        let _ = turn_step("episode", ffmpeg, media.concat_args(list, draft), 0)?
+    }
+    turn_keep(bucket, draft, discuss.draft_key(turn.talk))?
+}
