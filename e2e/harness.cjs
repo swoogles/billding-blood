@@ -249,4 +249,4 @@ const shot = async (p, name) => {
 const ready = p => until('service worker ready', () => p.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active))
 const serverErrors = () => log.split('\n').filter(l => /"level":"error"/.test(l))
 
-module.exports = { held, hold, mail, pushes, pushAt, run, scalaUp, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors, HELP_DATA_KEY, DB, PORT, LONG }
+module.exports = { held, hold, mail, pushes, pushAt, run, scalaUp, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors, serverLog: () => log, HELP_DATA_KEY, DB, PORT, LONG }

@@ -162,6 +162,10 @@ bar.addEventListener('submit', e => {
 
 const form = forms(answer => tellJson(EVENT.filled, answer))
 
+// Sent as the page goes away, if the app asked for it (the `farewell` op).
+let goodbye = null
+addEventListener('pagehide', () => { if (goodbye) fetch(goodbye.path, { method: goodbye.method, keepalive: true }).catch(() => {}) })
+
 // Other people's changes arrive as they happen.
 let away = false
 const live = listen({ changed: () => tell(EVENT.changed, ''), away: on => { away = on; showStatus() } })
@@ -294,6 +298,8 @@ const ops = {
   },
   progress: r => progress(document.getElementById('progress'), r.body, Number(r.key), Number(r.method)),
   fetch: fetchFor,
+  // A request to send once, as this page goes away, until it's asked for again or cleared by an empty path: for what's shared only while the page is open.
+  farewell(r) { goodbye = r.path ? { path: r.path, method: r.method } : null },
   snapshot: readSnapshot,
   url: r => setAddress(r.method, r.body),
   leave: r => leave(r.path),

@@ -30,6 +30,7 @@ pub fn openspaces_routes(mut b: http.RouterBuilder) fails { http.RouteConflict }
     work(mut b, .Put, "/api/event/topics/{id}/slot", TOPIC_PLACE)?
     work(mut b, .Put, "/api/event/topics/{id}/swap", TOPIC_SWAP)?
     work(mut b, .Post, "/api/event/schedule", SCHEDULE)?
+    openspaces_where_routes(mut b)?
 }
 
 /// Someone asking. `me` is who they are in every one of its tables: their GitHub login if they've ever signed in with it, else their email.
@@ -50,7 +51,10 @@ fn goer(config: Config, who: str) -> Goer needs { Db } fails { DbFailed } {
 pub fn answer_openspaces(config: Config, req: http.Request, route: u32, who: str) -> http.Response needs { Db, Live, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
     let a = goer(config, who)?
     if route == EVENT { return http.Response.json(200, a.event()?) }
+    if route == WHERE_VIEW { return a.nearby() }
+    if is_demo_route(route) { return a.demo(req, route)? }
     if !a.may_join()? { fail Refusal { status: 403, why: "You can look around. To propose and vote, ask to take part." } }
+    if is_where_route(route) { return a.change_where(req, route)? }
     let id = req.param(0) ?? ""
     if is_entity_route(route) { a.change_entity(req, route)? }
     else if route == TOPIC_NEW { a.propose(sent<openspaces.Proposal>(req)?)? }
@@ -81,7 +85,7 @@ fn shown_as(name: str) -> str { if name.contains("@") { txt.first_name(name) } e
 /// `u`'s name, in SQL.
 const NAME: str = "coalesce(nullif(trim(u.display_name), ''), u.github_username)"
 
-priv fn Goer.event(a: Goer) -> openspaces.Event needs { Db } fails { DbFailed } {
+fn Goer.event(a: Goer) -> openspaces.Event needs { Db } fails { DbFailed } {
     let e = openspaces.Event { name: shown_as(a.own_name()?) }
     if !a.may_join()? { e.ask = "${site_url(a.config, "auth")}/ask?app=$OPENSPACES" }
     else { e.arranges = a.config.is_admin(a.email) }
@@ -124,7 +128,7 @@ priv fn slots_now() -> Vec<openspaces.Slot> needs { Db } fails { DbFailed } {
 }
 
 /// What sign-in says they're called now, else what this app has, else what they're known by.
-priv fn Goer.own_name(a: Goer) -> str needs { Db } fails { DbFailed } {
+fn Goer.own_name(a: Goer) -> str needs { Db } fails { DbFailed } {
     first_of(event_sql("name", """
         SELECT coalesce((SELECT trim(name) FROM auth.identities WHERE email = $$1 AND trim(name) <> '' ORDER BY last_seen DESC LIMIT 1),
           (SELECT $NAME FROM openspaces.users u WHERE u.github_username = $$2), $$2)
@@ -170,7 +174,7 @@ priv const PLACE: str = """
     """
 
 /// Adds a topic, which they lead and are interested in. One that's there already was sent twice.
-priv fn Goer.propose(a: Goer, p: openspaces.Proposal) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+fn Goer.propose(a: Goer, p: openspaces.Proposal) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
     check_id(p.id, "topic")?
     let title = checked_title(p.title)?
     let slot: Option<str> = if p.slot == 0 { .None } else { .Some("${p.slot}") }
@@ -225,7 +229,7 @@ priv fn Goer.leads(a: Goer, id: str) -> bool needs { Db } fails { DbFailed, Refu
 }
 
 /// Counts them in or out. Whoever leads a topic and doesn't want it any more hands it to whoever has wanted it longest.
-priv fn Goer.vote(a: Goer, id: str, interested: bool) needs { Db } fails { DbFailed, Refusal } {
+fn Goer.vote(a: Goer, id: str, interested: bool) needs { Db } fails { DbFailed, Refusal } {
     a.change("vote", || {
         let leads = a.leads(id)?
         let next = first_of(event_sql("next", """

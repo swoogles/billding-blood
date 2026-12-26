@@ -33,6 +33,10 @@ pub struct Config {
     /// Finds rooms for OpenSpaces topics by itself, every half hour. Only once the Scala app's scheduler is stopped, as two
     /// must never both run: OPENSPACES_SCHEDULER=on.
     pub openspaces_scheduler: bool = false,
+    /// Lets an admin start OpenSpaces' demo activity (made-up guests), which writes to the event's tables: OPENSPACES_CHAOS=on. Off, nothing can start it.
+    pub openspaces_chaos: bool = false,
+    /// How long someone's shared location lasts, in seconds: two hours, unless a test says otherwise (OPENSPACES_LOCATION_SECONDS).
+    pub location_seconds: u64 = 7200,
 }
 
 pub struct OAuthClient {
@@ -128,7 +132,15 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         ffmpeg: setting("FFMPEG") ?? "",
         discuss_making: (setting("DISCUSS_MAKING") ?? "") == "on",
         openspaces_scheduler: (setting("OPENSPACES_SCHEDULER") ?? "") == "on",
+        openspaces_chaos: (setting(openspaces.CHAOS_FLAG) ?? "") == "on",
+        location_seconds: location_lifetime(setting("OPENSPACES_LOCATION_SECONDS")),
     }
+}
+
+/// How long a shared location lasts, in seconds: two hours unless the setting is a number of seconds, up to two hours (for tests, never for more).
+pub fn location_lifetime(raw: Option<str>) -> u64 {
+    let n: u64 = if raw is .Some(r) { std.num.parse_u64(r) ?? 0 } else { 0 }
+    if n == 0 || n > 7200 { 7200 } else { n }
 }
 
 /// A page to link to, or "" for none.

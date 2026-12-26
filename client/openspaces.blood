@@ -36,6 +36,13 @@ pub enum SpaceMsg {
     TalkIn,
     TalkOut,
     TalkDraw,
+    ShareHere,
+    StopSharing,
+    /// By place among those sharing.
+    OnMap(u64),
+    DemoTopics,
+    DemoProjects,
+    DemoClear,
 }
 
 /// `screen` is "schedule", or "" for the topics, and `topic` the one that's open over it.
@@ -57,6 +64,10 @@ pub struct Spaces {
     pub to_now: bool = false,
     /// What was last said in an activity's form, as its words, day and time, to offer again should it be turned down.
     pub typed: Vec<str> = [],
+    /// Who is sharing where they are, whether the device is being asked, and an admin's demo guests (see openspaces_where.blood).
+    pub nearby: openspaces.Nearby = openspaces.Nearby {},
+    pub fixing: bool = false,
+    pub demo: openspaces.Chaos = openspaces.Chaos {},
 }
 
 priv const EVENT_PATH: str = "/api/event"
@@ -89,6 +100,7 @@ priv fn Model.take_event(mut m: Model, body: str, keep: bool) {
     m.spaces.event = e.clone()
     m.page.stage = .Ready
     if keep { m.page.keep("event", body) }
+    if keep { m.where_look() }
     let topic = m.spaces.place.topic.clone()
     if keep && !topic.is_empty() && e.find(topic) is .None {
         m.space_go(false, SpacePlace { screen: m.spaces.place.screen.clone() })
@@ -125,6 +137,7 @@ pub fn spaces_heard(mut m: Model, e: kit.Event) -> bool {
 }
 
 priv fn Model.space_answered(mut m: Model, a: kit.Answer) {
+    if m.where_answered(a) { return }
     if m.page.is_old_look(a) { return }
     if a.status == 401 { m.page.signed_out(); return }
     if a.is_look() {

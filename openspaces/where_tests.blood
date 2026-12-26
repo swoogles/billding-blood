@@ -1,0 +1,59 @@
+namespace openspaces
+
+priv const HOUR: i64 = 3_600_000
+
+fn here(lat: f64) -> Fix { Fix { latitude: lat, longitude: 20.0, accuracy: 12.0 } }
+
+test "a spot is shared for two hours, and then it's gone" {
+    let p = Places.new()
+    assert p.put("ana", "Ana", here(10.0), 0, SHARE_MS)
+    assert p.is_on("ana", 0) && p.is_on("ana", 2 * HOUR - 1) && !p.is_on("ana", 2 * HOUR)
+    assert p.show(2 * HOUR - 60_000, "ana").people[0].minutes == 1
+    assert p.show(2 * HOUR, "ana").people.is_empty()
+    assert p.expire(2 * HOUR) == 1 && p.expire(2 * HOUR) == 0
+}
+
+test "moving keeps the time they had, and starting again after stopping begins a new one" {
+    let p = Places.new()
+    assert p.put("ana", "Ana", here(10.0), 0, SHARE_MS)
+    assert p.put("ana", "Ana", here(11.0), HOUR, SHARE_MS)
+    let seen = p.show(HOUR, "ana").people
+    assert seen.len() == 1 && seen[0].latitude == 11.0 && seen[0].minutes == 60
+    assert p.stop("ana") && !p.stop("ana")
+    assert p.put("ana", "Ana", here(12.0), 3 * HOUR, SHARE_MS)
+    assert p.show(3 * HOUR, "ana").people[0].minutes == 120
+}
+
+test "stopping takes off only the one who stops" {
+    let p = Places.new()
+    assert p.put("ana", "Ana", here(10.0), 0, SHARE_MS) && p.put("bo", "Bo", here(10.5), 0, SHARE_MS)
+    assert !p.stop("cy")
+    assert p.stop("bo")
+    let seen = p.show(0, "ana").people
+    assert seen.len() == 1 && seen[0].name == "Ana" && seen[0].mine
+    assert !p.show(0, "bo").people[0].mine
+}
+
+test "someone who joins sooner leaves sooner, so they show in that order" {
+    let p = Places.new()
+    assert p.put("bo", "Bo", here(10.5), HOUR, SHARE_MS) && p.put("ana", "Ana", here(10.0), 0, SHARE_MS)
+    let names = [s.name.clone() for s in p.show(HOUR, "").people]
+    assert names == ["Ana", "Bo"]
+    assert p.expire(2 * HOUR) == 1 && p.show(2 * HOUR, "").people[0].name == "Bo"
+}
+
+test "a place that isn't on Earth, or is hopelessly vague, is refused and nothing is kept" {
+    let p = Places.new()
+    assert !p.put("ana", "Ana", Fix { latitude: 91.0, longitude: 0.0, accuracy: 5.0 }, 0, SHARE_MS)
+    assert !p.put("ana", "Ana", Fix { latitude: 0.0, longitude: -181.0, accuracy: 5.0 }, 0, SHARE_MS)
+    assert !p.put("ana", "Ana", Fix { latitude: 0.0, longitude: 0.0, accuracy: -1.0 }, 0, SHARE_MS)
+    assert !p.put("ana", "Ana", Fix { latitude: 0.0, longitude: 0.0, accuracy: VAGUEST + 1.0 }, 0, SHARE_MS)
+    assert p.show(0, "ana").people.is_empty()
+    assert fix_problem(Fix { latitude: -90.0, longitude: 180.0, accuracy: 0.0 }) is .None
+}
+
+test "the lifetime is the caller's, so a test can make it short" {
+    let p = Places.new()
+    assert p.put("ana", "Ana", here(10.0), 1_000, 2_000)
+    assert p.is_on("ana", 2_999) && !p.is_on("ana", 3_000)
+}

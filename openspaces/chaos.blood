@@ -1,0 +1,119 @@
+/// Demo activity for OpenSpaces, as the Scala app's chaos switches make it: made-up guests who propose, vote, suggest and join at random,
+/// to fill a room for a demonstration. It is off unless a server is told `OPENSPACES_CHAOS=on` and an admin switches it on, because a
+/// real event's data lives in the same tables. What a guest does goes through the same checks, lock and logs as what a person does:
+/// this only chooses what to try.
+namespace openspaces
+
+/// The word the server's settings must say, for it to run at all.
+pub const CHAOS_FLAG: str = "OPENSPACES_CHAOS"
+/// Every made-up guest is known by this and a number, so they can't be taken for anyone, and can be told apart to clear away.
+pub const GUEST_PREFIX: str = "demo-guest-"
+pub const GUESTS: u64 = 12
+
+/// How a guest is known in the tables, and by what they're shown as.
+pub fn guest_login(i: u64) -> str { "$GUEST_PREFIX${i % GUESTS + 1}" }
+
+/// The address that stands in for a guest where one is wanted. `.invalid` never reaches anyone.
+pub fn guest_email(i: u64) -> str { "${guest_login(i)}@demo.invalid" }
+
+/// What an admin changing the switch is told, if they may not: who's asking comes before what the server's set to, so no one else learns that.
+pub fn chaos_refusal(is_admin: bool, flag: str) -> Option<(u16, str)> {
+    if !is_admin { return .Some((403, "Only the organizers can use demo activity.")) }
+    if flag != "on" { return .Some((403, "Demo activity is off on this server. Starting it needs $CHAOS_FLAG=on.")) }
+    .None
+}
+
+/// Whether `login` is one of the made-up guests.
+pub fn is_guest(login: str) -> bool { login.starts_with(GUEST_PREFIX) }
+
+/// What the page asks about, and what it's told: whether the server may run demo activity at all, and whether it is.
+@derive(std.Json, Copy)
+pub struct Chaos {
+    pub allowed: bool = false,
+    pub topics: bool = false,
+    pub projects: bool = false,
+}
+
+/// What a guest tries.
+pub enum Step {
+    Propose(str),
+    Vote(str, bool),
+    ActivityNew(str, str),
+    ActivityTurn(str, bool),
+    ActivityEdit(str, str, str),
+    ActivityGone(str),
+    ProjectNew(str),
+    ProjectJoin(str),
+    ProjectLeave(str),
+    ProjectGone(str),
+    Talk(bool),
+}
+
+priv const TOPICS: Vec<str> = [
+    "What would you build with a week and no meetings?", "Teaching a team to say no", "The best bug you ever shipped", "Tea or coffee for deep work",
+    "Naming things", "Reading code for fun", "Small tools nobody asked for", "Maps, paper and otherwise", "Pairing across time zones", "What good documentation feels like",
+]
+priv const ACTIVITIES: Vec<str> = [
+    "Pair on a side project", "Coffee walk and chat", "Open source bug smash", "Mentoring hour", "Product teardown session", "Design critique huddle",
+]
+priv const PROJECTS: Vec<str> = [
+    "A very small calendar", "Kitchen timer, but friendly", "Sudoku solver in the browser", "Pocket weather station", "A linter for commit messages",
+    "Trail map for the valley", "Hello, world, twelve ways", "A game about lists",
+]
+
+/// The most topics there may be before a guest stops proposing, and the fewest they keep up so the room never looks empty.
+priv const KEEP_TOPICS: u64 = 5
+
+/// One thing the guest `e` is seen from might try, or nothing. `projects` says whether it's hackathon time rather than the topics, activities
+/// and lightning talks. `roll` and `pick` are random numbers, so a test can choose them.
+pub fn chaos_step(e: Event, projects: bool, roll: u64, pick: u64) -> Option<Step> {
+    if projects { return project_step(e, roll % 100, pick) }
+    let r = roll % 100
+    if r < 20 { return .Some(.Talk(e.my_talk() is .None)) }
+    if r < 40 { return activity_step(e, roll / 100 % 100, pick) }
+    topic_step(e, roll / 100 % 10, pick)
+}
+
+priv fn topic_step(e: Event, r: u64, pick: u64) -> Option<Step> {
+    let n = e.topics.len()
+    let title = TOPICS[pick % TOPICS.len()].clone()
+    if n < KEEP_TOPICS { return .Some(.Propose(title)) }
+    if n >= MOST || r == 0 { return if n >= MOST { .None } else { .Some(.Propose(title)) } }
+    let t = e.topics[pick % n].clone()
+    // Four in ten say they're interested, three in ten that they aren't, and the rest do nothing here.
+    let interested = r < 5
+    if r > 7 || (interested && t.stand == .In) || (!interested && t.stand == .Out) { return .None }
+    .Some(.Vote(t.id.clone(), interested))
+}
+
+priv fn activity_step(e: Event, r: u64, pick: u64) -> Option<Step> {
+    if e.from.len() < 10 { return .None }
+    let text = ACTIVITIES[pick % ACTIVITIES.len()].clone()
+    let at = "${e.from[0..10]}T${10 + pick % 8}:00"
+    let n = e.activities.len()
+    let own = e.activities.filter(|a: Activity| -> bool { a.mine })
+    if n == 0 || r < 40 { return .Some(.ActivityNew(text, at)) }
+    if r < 75 {
+        let a = e.activities[pick % n].clone()
+        return .Some(.ActivityTurn(a.id.clone(), a.stand != .In))
+    }
+    if own.is_empty() { return .Some(.ActivityNew(text, at)) }
+    let mine = own[pick % own.len()].clone()
+    if r < 90 { return .Some(.ActivityEdit(mine.id.clone(), text, at)) }
+    .Some(.ActivityGone(mine.id.clone()))
+}
+
+priv fn project_step(e: Event, r: u64, pick: u64) -> Option<Step> {
+    let title = PROJECTS[pick % PROJECTS.len()].clone()
+    let n = e.projects.len()
+    let others = e.projects.filter(|p: Project| -> bool { !p.here })
+    if e.my_project() is .Some(mine) {
+        if r < 35 && !others.is_empty() { return .Some(.ProjectJoin(others[pick % others.len()].id.clone())) }
+        if r < 55 { return .Some(.ProjectLeave(mine.id.clone())) }
+        if r < 60 && mine.mine { return .Some(.ProjectGone(mine.id.clone())) }
+        // Turned down, since they're in one already, as the Scala app's chaos does.
+        return .Some(.ProjectNew(title))
+    }
+    if r < 70 && n > 0 { return .Some(.ProjectJoin(e.projects[pick % n].id.clone())) }
+    .Some(.ProjectNew(title))
+}

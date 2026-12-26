@@ -1,0 +1,101 @@
+/// Who is sharing where they are, as the Scala app's `LocationService` has it: only in memory, never written anywhere, gone after two
+/// hours, and gone sooner when they stop. A person has one spot, kept by who they are in the tables (never sent to a page).
+/// Every function takes the time, so a test sets the clock.
+namespace openspaces
+
+/// How long a spot stays, in milliseconds: two hours, as the Scala app's `SharedLocation.DefaultDurationMs`.
+pub const SHARE_MS: i64 = 7_200_000
+/// No fix is vaguer than this, in meters.
+pub const VAGUEST: f64 = 100_000.0
+
+/// Where a device says it is, within `accuracy` meters.
+@derive(std.Json, Copy)
+pub struct Fix {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub accuracy: f64,
+}
+
+/// Someone sharing, as the pages see them. `minutes` is how long it has left.
+@derive(std.Json)
+pub struct Sharing {
+    pub name: str,
+    pub latitude: f64,
+    pub longitude: f64,
+    pub accuracy: f64,
+    pub minutes: u64,
+    pub mine: bool = false,
+}
+
+/// Everyone sharing now, nearest to done first.
+@derive(std.Json)
+pub struct Nearby {
+    pub people: Vec<Sharing> = [],
+}
+
+/// Why `f` can't be a place on Earth, if it can't be.
+pub fn fix_problem(f: Fix) -> Option<str> {
+    if !(f.latitude >= -90.0 && f.latitude <= 90.0) { return .Some("That latitude isn't on Earth.") }
+    if !(f.longitude >= -180.0 && f.longitude <= 180.0) { return .Some("That longitude isn't on Earth.") }
+    if !(f.accuracy >= 0.0 && f.accuracy <= VAGUEST) { return .Some("That's too vague a place to share.") }
+    .None
+}
+
+priv struct Held {
+    key: str,
+    name: str,
+    fix: Fix,
+    until: i64,
+}
+
+pub struct Places {
+    priv held: Vec<Held> = [],
+}
+
+/// Nobody on the map yet.
+pub fn Places.new() -> Places { Places {} }
+
+/// Puts `key` on the map at `fix`. If they were on it already, it moves them and keeps the time they had; if not, they have `lasts` milliseconds from `now`.
+/// False when `fix` isn't a place.
+pub fn Places.put(mut p: Places, key: str, name: str, fix: Fix, now: i64, lasts: i64) -> bool {
+    if fix_problem(fix) is .Some(_) { return false }
+    p.expire(now)
+    for i in 0..p.held.len() {
+        if p.held[i].key == key { p.held[i].name = name.clone(); p.held[i].fix = fix; return true }
+    }
+    p.held.push(Held { key: key.clone(), name: name.clone(), fix, until: now + lasts })
+    true
+}
+
+/// Takes `key` off the map, and no one else. Whether they were on it.
+pub fn Places.stop(mut p: Places, key: str) -> bool {
+    let kept: Vec<Held> = []
+    let was = false
+    for h in p.held.clone() { if h.key == key { was = true } else { kept.push(h.clone()) } }
+    p.held = kept
+    was
+}
+
+/// Drops whoever's time is up at `now`. How many.
+pub fn Places.expire(mut p: Places, now: i64) -> u64 {
+    let kept: Vec<Held> = []
+    let gone: u64 = 0
+    for h in p.held.clone() { if now >= h.until { gone += 1 } else { kept.push(h.clone()) } }
+    p.held = kept
+    gone
+}
+
+pub fn Places.is_on(p: Places, key: str, now: i64) -> bool {
+    for h in p.held { if h.key == key && now < h.until { return true } }
+    false
+}
+
+/// Everyone on the map at `now`, soonest to go first. `me` is whose spot is the reader's.
+pub fn Places.show(p: Places, now: i64, me: str) -> Nearby {
+    let live: Vec<Held> = p.held.filter(|h: Held| -> bool { now < h.until })
+    live.sort_by(|a: Held, b: Held| -> Ordering { if a.until < b.until { .Less } else if a.until > b.until { .Greater } else { .Equal } })
+    Nearby { people: [Sharing {
+        name: h.name.clone(), latitude: h.fix.latitude, longitude: h.fix.longitude, accuracy: h.fix.accuracy,
+        minutes: ((h.until - now) / 60_000).to_u64(), mine: h.key == me,
+    } for h in live] }
+}

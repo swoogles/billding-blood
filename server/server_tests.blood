@@ -301,3 +301,9 @@ test "Hali's calendars: any number of private addresses, and nothing that isn't 
     assert feed_addresses("http://127.0.0.1:9/x.ics", false).is_empty() && feed_addresses("http://127.0.0.1:9/x.ics", true) == ["http://127.0.0.1:9/x.ics"]
     assert feed_addresses("", false).is_empty()
 }
+
+test "a shared location lasts two hours, and a setting can only make that shorter" {
+    assert location_lifetime(.None) == 7200 && location_lifetime(.Some("")) == 7200 && location_lifetime(.Some("nonsense")) == 7200
+    assert location_lifetime(.Some("3")) == 3 && location_lifetime(.Some("7200")) == 7200
+    assert location_lifetime(.Some("0")) == 7200 && location_lifetime(.Some("86400")) == 7200
+}

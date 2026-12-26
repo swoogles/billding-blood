@@ -1,0 +1,114 @@
+/// OpenSpaces' shared locations and demo guests: what they say to the server, and what's on their screens.
+/// A place is read from the device only when someone taps to share or to update, goes to the server in that one request, and comes back only as the
+/// list of who's sharing. It's never kept in the page's storage and never put in the address or the event that is.
+namespace client
+
+priv const WHERE_PATH: str = "/api/event/where"
+priv const DEMO_PATH: str = "/api/event/demo"
+priv const FIX: str = "where-fix"
+priv const PUT: str = "where-put"
+priv const STOP: str = "where-stop"
+priv const LOOK: str = "where-look"
+
+/// Asks who is sharing, and for an admin whether demo guests are on. It comes as [[Model.where_answered]].
+fn Model.where_look(mut m: Model) {
+    m.page.ask(kit.Request { op: "fetch", key: LOOK, method: "GET", path: WHERE_PATH })
+    if m.spaces.event.admin { m.page.ask(kit.Request { op: "fetch", key: "demo-look", method: "GET", path: DEMO_PATH }) }
+}
+
+priv fn Model.sharing(m: Model) -> bool {
+    for p in m.spaces.nearby.people { if p.mine { return true } }
+    false
+}
+
+/// What the page was told by the server about places and demo guests. Whether it was one of these.
+fn Model.where_answered(mut m: Model, a: kit.Answer) -> bool {
+    if a.key == FIX {
+        m.spaces.fixing = false
+        let .Some(fix) = (try std.json.decode<kit.Spot>(a.body)).ok() else {
+            m.page.say(if a.status == 403 { "Location permission was denied." } else { "Couldn't get your location. Try again." })
+            return true
+        }
+        let sent = openspaces.Fix { latitude: fix.latitude, longitude: fix.longitude, accuracy: fix.accuracy }
+        m.page.ask(kit.Request { op: "fetch", key: PUT, method: "PUT", path: WHERE_PATH, body: std.json.encode(sent) })
+        return true
+    }
+    if a.key == PUT || a.key == STOP || a.key == LOOK {
+        if a.is_good() {
+            if (try std.json.decode<openspaces.Nearby>(a.body)).ok() is .Some(n) { m.spaces.nearby = n }
+            // Shared only while the page is open: leaving it takes the place off the map.
+            m.page.on_leaving(if m.sharing() { "DELETE" } else { "" }, WHERE_PATH)
+        } else if a.key != LOOK { m.page.say(a.why()) }
+        return true
+    }
+    if a.key.starts_with("demo-") {
+        if a.is_good() { if (try std.json.decode<openspaces.Chaos>(a.body)).ok() is .Some(c) { m.spaces.demo = c } }
+        else if a.key != "demo-look" { m.page.say(a.why()) }
+        return true
+    }
+    false
+}
+
+priv fn Model.demo_set(mut m: Model, topics: bool, projects: bool) {
+    let want = openspaces.Chaos { allowed: true, topics, projects }
+    m.page.ask(kit.Request { op: "fetch", key: "demo-set", method: "PUT", path: DEMO_PATH, body: std.json.encode(want) })
+}
+
+/// What the buttons for places and demo guests do.
+fn Model.where_msg(mut m: Model, msg: SpaceMsg) {
+    match msg {
+        .ShareHere => {
+            if m.spaces.fixing { return }
+            m.spaces.fixing = true
+            m.page.say("Finding where you are…")
+            m.page.locate_now(FIX)
+        },
+        .StopSharing => {
+            m.page.ask(kit.Request { op: "fetch", key: STOP, method: "DELETE", path: WHERE_PATH })
+            m.page.say("You've stopped sharing where you are.")
+        },
+        .OnMap(i) => {
+            let people = m.spaces.nearby.people.clone()
+            if i < people.len() {
+                let there = "${people[i].latitude}/${people[i].longitude}"
+                m.page.open("https://www.openstreetmap.org/?mlat=${people[i].latitude}&mlon=${people[i].longitude}#map=17/$there")
+            }
+        },
+        .DemoTopics => m.demo_set(!m.spaces.demo.topics, m.spaces.demo.projects),
+        .DemoProjects => m.demo_set(m.spaces.demo.topics, !m.spaces.demo.projects),
+        .DemoClear => m.page.ask(kit.Request { op: "fetch", key: "demo-clear", method: "DELETE", path: DEMO_PATH }),
+        _ => {},
+    }
+}
+
+/// Who is sharing where they are, and the buttons to share or stop; for an admin, the demo guests.
+fn Model.where_rows(m: Model, mut rows: Vec<kit.Row<Msg>>) {
+    let e = m.spaces.event.clone()
+    let people = m.spaces.nearby.people.clone()
+    rows.push(.Gap)
+    rows.push(.Heading("Where everyone is"))
+    m.say_note(mut rows, "Sharing is your choice, each time. Your place is asked of your device only when you tap, kept in memory for two hours or until you stop, and shown to everyone here. People on the other version of the app don't see it.")
+    if e.may_join() {
+        if m.sharing() {
+            rows.push(.Press(space_button("where-update", "Update my place", .ShareHere, .Plain)))
+            rows.push(.Press(space_button("where-stop", "Stop sharing", .StopSharing, .Plain)))
+        } else { rows.push(.Press(space_button("where-share", "Share where I am", .ShareHere, .Primary))) }
+    }
+    if people.is_empty() { m.say_note(mut rows, "Nobody is sharing right now.") }
+    for i in 0..people.len() {
+        let p = people[i].clone()
+        let who = if p.mine { "You" } else { p.name.clone() }
+        rows.push(.Line { text: txt.dotted([who, "${p.minutes} min left", "within ${p.accuracy.round()} m"]), buttons: [space_button("map-$i", "Map", .OnMap(i), .Plain)] })
+    }
+    if !e.admin { return }
+    rows.push(.Gap)
+    rows.push(.Heading("Demo guests"))
+    if !m.spaces.demo.allowed {
+        m.say_note(mut rows, "Made-up guests are off on this server. They need OPENSPACES_CHAOS=on, since they write to the event's own tables.")
+        return
+    }
+    m.say_note(mut rows, "Made-up guests, named demo-guest-N, propose, vote, suggest and join at random through the same rules as everyone. Don't run them during a real event.")
+    rows.push(.Press(space_button("demo-topics", if m.spaces.demo.topics { "Stop demo topics, activities and talks" } else { "Start demo topics, activities and talks" }, .DemoTopics, if m.spaces.demo.topics { .Chosen } else { .Plain })))
+    rows.push(.Press(space_button("demo-projects", if m.spaces.demo.projects { "Stop demo hackathon projects" } else { "Start demo hackathon projects" }, .DemoProjects, if m.spaces.demo.projects { .Chosen } else { .Plain })))
+    rows.push(.Press(space_button("demo-clear", "Remove everything the demo guests made", .DemoClear, .Plain)))
+}

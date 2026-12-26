@@ -319,6 +319,21 @@ that runs out by the database's clock, so the two versions can't both give it ou
   starting another leaves the first, and the last owner leaving ends it. A lightning talk is one sign-up each, and only an admin draws seats (Tuesday and Thursday nights, 10 seats,
   nights not yet over in Denver). Each change adds the `confirmed_actions` row the Scala app would (nothing for what it turns down, no actor for edits, deletes and
   draws, as it has none). Nothing writes a Slack column. Activities are rows of the schedule among the sittings, in no room.
+- Live locations (`openspaces/where.blood`, `server/openspaces_where.blood`, `client/openspaces_where.blood`; bottom of the Activities screen). Someone taps
+  "Share where I am", and only then does the page ask the device, once, for a fresh fix (no background tracking). The place goes to the server in that request and is
+  kept only in `Live`'s memory: never in a table, the log, the page's storage, the address or the event the pages keep. It lasts two hours (`OPENSPACES_LOCATION_SECONDS`
+  may only shorten that, for tests), moves with "Update my place" without extending the time, and goes when they stop, when the page goes away (the `farewell` op in
+  `web/page.js` sends a DELETE as it hides), when the server expires it (checked each second), or when the server restarts. Anyone signed in may look; sharing and
+  updating take the same grant as proposing. Pages hear of a change on the stream they already have (`Live`), then ask who is sharing. **The Scala app's location set and this
+  one are separate processes' memory, so people on different versions don't see each other.** Showing a place on a map opens OpenStreetMap on the tap.
+- Demo guests (`openspaces/chaos.blood`, `server/openspaces_where.blood`; admin-only, bottom of the Activities screen). They are **off by default** and can't start
+  at all unless the server is run with `OPENSPACES_CHAOS=on` (production holds a real event's data) and the one switching them on is in `AUTH_ADMIN_EMAILS`;
+  anyone else is refused first and isn't told what the server is set to. With it, `keep_demo` makes made-up guests `demo-guest-1` to `demo-guest-12`
+  (addresses `@demo.invalid`) try one random thing a second (topics, votes, activities, lightning talks) and one every 3 seconds (hackathon projects), as the Scala
+  chaos does. Each thing is `chaos_step` choosing, then the same `Goer.propose`, `vote`, `activity_*`, `project_*` and `talk_take` a person's tap runs, so it takes the same
+  lock, turns down what the rules turn down, and writes the Scala app's log shapes. "Remove everything the demo guests made" stops them and deletes their log lines and
+  users (which cascades their rows), as Scala's `deleteAllRandomUserRecords`; log lines with no actor (edits and deletes) stay. Not ported: the schedule-moving chaos
+  mode (it belongs with room moves).
 - `Page.table_row` and `.TableHead` (`kit/parts.blood`) make a timetable of any width, for a wide screen; a phone gets the same thing as a list.
 - Anyone who may take part may move a topic to another room or time, off the schedule, or trade places with another, as in the Scala app
   (`SetRoomSlot`, `SwapTopics`); a topic's page offers it to admins, as the Scala app's "Arrange by hand" does. A move from where the topic no
@@ -352,7 +367,7 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
 
 ## Not done
 
-- In OpenSpaces: Slack threads, weather and locations, locking a topic's time, and the lightning talk assignment that only the Scala MCP tools make (`SetAssignment`), and its "8 PM Lightning Talks" block in the schedule. The Scala app finds
+- In OpenSpaces: Slack threads and weather (retired), locking a topic's time, and the lightning talk assignment that only the Scala MCP tools make (`SetAssignment`), and its "8 PM Lightning Talks" block in the schedule. The Scala app finds
   rooms for topics by itself, every half hour, for both; this one can, but is off until that one is stopped.
 - In Feasts: choosing which ingredients a step uses. A recipe is read from a link only over https, since
   this server's client won't follow plain http.

@@ -103,7 +103,7 @@ priv fn Goer.activity_maker(a: Goer, id: str) -> Option<str> needs { Db } fails 
 }
 
 /// Adds an activity they made, and are interested in. One that's there already was sent twice.
-priv fn Goer.activity_new(a: Goer, p: openspaces.NewActivity) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+fn Goer.activity_new(a: Goer, p: openspaces.NewActivity) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
     check_id(p.id, "activity")?
     let text = p.text.trim()
     if openspaces.activity_problem(text) is .Some(why) { fail asks(why) }
@@ -125,7 +125,7 @@ priv fn Goer.activity_new(a: Goer, p: openspaces.NewActivity) needs { Db, std.sy
 
 /// Says whether they're interested. Someone who was and isn't any more is remembered as having said no. Whoever made it and doesn't want it
 /// hands it to whoever has been interested longest, or ends it if nobody else is.
-priv fn Goer.activity_vote(a: Goer, id: str, interested: bool) needs { Db } fails { DbFailed, Refusal } {
+fn Goer.activity_vote(a: Goer, id: str, interested: bool) needs { Db } fails { DbFailed, Refusal } {
     a.change("activity-vote", || {
         let .Some(maker) = a.activity_maker(id)? else { fail gone("activity") }
         let leads = maker == a.me
@@ -177,7 +177,7 @@ priv fn Goer.activity_vote(a: Goer, id: str, interested: bool) needs { Db } fail
 }
 
 /// Changes what an activity is, and when. Only whoever made it can.
-priv fn Goer.activity_edit(a: Goer, id: str, text: str, at: str) needs { Db } fails { DbFailed, Refusal } {
+fn Goer.activity_edit(a: Goer, id: str, text: str, at: str) needs { Db } fails { DbFailed, Refusal } {
     let said = text.trim()
     if openspaces.activity_problem(said) is .Some(why) { fail asks(why) }
     if !openspaces.at_is_valid(at) { fail asks("Please choose a valid date and time") }
@@ -192,7 +192,7 @@ priv fn Goer.activity_edit(a: Goer, id: str, text: str, at: str) needs { Db } fa
     })?
 }
 
-priv fn Goer.activity_gone(a: Goer, id: str) needs { Db } fails { DbFailed, Refusal } {
+fn Goer.activity_gone(a: Goer, id: str) needs { Db } fails { DbFailed, Refusal } {
     a.change("activity-gone", || {
         let .Some(maker) = a.activity_maker(id)? else { fail gone("activity") }
         if maker != a.me { fail only_whoever_made("made an activity", "delete") }
@@ -238,7 +238,7 @@ priv fn Goer.project_out(a: Goer, id: str, owner: str) needs { Db } fails { DbFa
     }
 }
 
-priv fn Goer.project_new(a: Goer, p: openspaces.NewProject) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+fn Goer.project_new(a: Goer, p: openspaces.NewProject) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
     check_id(p.id, "project")?
     let title = p.title.trim()
     if openspaces.project_problem(title) is .Some(why) { fail asks(why) }
@@ -263,7 +263,7 @@ priv fn Goer.project_new(a: Goer, p: openspaces.NewProject) needs { Db, std.sys.
 }
 
 /// Joins project `id`, and leaves the one they were in.
-priv fn Goer.project_join(a: Goer, id: str) needs { Db } fails { DbFailed, Refusal } {
+fn Goer.project_join(a: Goer, id: str) needs { Db } fails { DbFailed, Refusal } {
     a.change("project-join", || {
         if a.project_owner(id)? is .None { fail gone("project") }
         if a.project_of()? is .Some(now) {
@@ -282,7 +282,7 @@ priv fn Goer.project_join(a: Goer, id: str) needs { Db } fails { DbFailed, Refus
     })?
 }
 
-priv fn Goer.project_leave(a: Goer, id: str) needs { Db } fails { DbFailed, Refusal } {
+fn Goer.project_leave(a: Goer, id: str) needs { Db } fails { DbFailed, Refusal } {
     a.change("project-leave", || {
         let .Some(owner) = a.project_owner(id)? else { fail gone("project") }
         if a.project_of()? != .Some(id.clone()) { return }
@@ -301,7 +301,7 @@ priv fn Goer.project_name(a: Goer, id: str, raw: str) needs { Db } fails { DbFai
     })?
 }
 
-priv fn Goer.project_gone(a: Goer, id: str) needs { Db } fails { DbFailed, Refusal } {
+fn Goer.project_gone(a: Goer, id: str) needs { Db } fails { DbFailed, Refusal } {
     a.change("project-gone", || {
         let .Some(owner) = a.project_owner(id)? else { fail gone("project") }
         if owner != a.me { fail only_whoever_made("leads a project", "delete") }
@@ -313,7 +313,7 @@ priv fn Goer.project_gone(a: Goer, id: str) needs { Db } fails { DbFailed, Refus
 // Lightning talks.
 
 /// Signs them up to give a talk, or takes them off. Doing what's done already changes nothing.
-priv fn Goer.talk_take(a: Goer, participating: bool) needs { Db } fails { DbFailed } {
+fn Goer.talk_take(a: Goer, participating: bool) needs { Db } fails { DbFailed } {
     a.change("talk-take", || {
         let mine = first_of(event_sql("mine", "SELECT id::text FROM openspaces.lightning_talks WHERE speaker = $$1", [t(a.me)])?)
         match (mine, participating) {

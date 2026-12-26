@@ -76,7 +76,7 @@ priv fn serve(config: Config, move server: http.BoundServer, signals: std.sys.Si
         let stop = Shared.new_atomic(false)
         let making = fork { keep_making(config, stop.share()) }
         let scheduling = fork { keep_scheduling(config, stop.share()) }
-        let ended = serve_pages(move server, signals, pool)
+        let ended = serve_pages(config, move server, signals, pool)
         Shared.with(stop) { a => a.store(true, .Release) }
         // Nobody's left to add to it, so this ends once what's there is sent.
         Post.close()
@@ -90,11 +90,13 @@ priv fn serve(config: Config, move server: http.BoundServer, signals: std.sys.Si
 }
 
 /// In a scope of its own: cancelling one task cancels all of its scope's, whatever they're in the middle of.
-priv fn serve_pages(move server: http.BoundServer, signals: std.sys.SignalWatcher, pool: http.WorkerPool) -> Option<str>
-    needs { http.Exchange, http.Ticker, http.SseHub, http.PipeLane, http.WorkerHandler, Live, std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals }
+priv fn serve_pages(config: Config, move server: http.BoundServer, signals: std.sys.SignalWatcher, pool: http.WorkerPool) -> Option<str>
+    needs { http.Exchange, http.Ticker, http.SseHub, http.PipeLane, http.WorkerHandler, Db, Live, std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Signals, std.sys.Stdio }
 {
     scope {
         let looking = fork { keep_looking() }
+        // Does nothing unless OPENSPACES_CHAOS=on.
+        let demo = fork { keep_demo(config) }
         let working = fork { pool.run() }
         let ended: Option<str> = try {
             provide { http.WorkerLane.FromPool(pool) } { http.BoundServer.run_on_signals(move server, signals)? }
@@ -107,6 +109,7 @@ priv fn serve_pages(move server: http.BoundServer, signals: std.sys.SignalWatche
         }
         pool.close()
         std.tasks.Task.join_ok(move working)
+        std.tasks.Task.cancel(move demo)
         std.tasks.Task.cancel(move looking)
         ended
     }

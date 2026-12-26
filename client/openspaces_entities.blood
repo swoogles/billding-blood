@@ -140,7 +140,7 @@ fn Model.entity_msg(mut m: Model, msg: SpaceMsg) {
         .TalkIn => m.page.write("talk", "PUT", "$PATH/talk", std.json.encode(openspaces.Taking { participating: true }), ""),
         .TalkOut => m.page.write("talk", "PUT", "$PATH/talk", std.json.encode(openspaces.Taking { participating: false }), ""),
         .TalkDraw => m.page.write("draw", "POST", "$PATH/talks/draw", "{}", ""),
-        _ => {},
+        _ => m.where_msg(msg),
     }
 }
 

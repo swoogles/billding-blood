@@ -21,6 +21,17 @@ pub shareable service Live {
     fn beat(now_ms: u64)
     /// Looks for changes made elsewhere, when that's due.
     fn look_around(now_ms: u64)
+    /// OpenSpaces' shared locations, which live only here, in memory, and are never written anywhere. Puts `key` on the map, or moves them. False for a place that isn't one.
+    fn place_put(key: str, name: str, fix: openspaces.Fix, now: i64, lasts: i64) -> bool
+    /// Takes `key` off the map, and tells the open pages if they were on it.
+    fn place_stop(key: str) -> bool
+    /// Who is sharing at `now`, with `me`'s own marked.
+    fn place_show(now: i64, me: str) -> openspaces.Nearby
+    /// Drops whoever's time is up, and tells the open pages if any.
+    fn place_expire(now: i64)
+    /// Which demo activity is switched on, for the loop that makes it.
+    fn chaos_get() -> openspaces.Chaos
+    fn chaos_set(topics: bool, projects: bool)
 }
 
 /// What each thing being watched last looked like, by its topic, and when the next things are due.
@@ -58,9 +69,46 @@ priv fn look_at(watched: Shared<Mutex<Watched>>, app: str, ids: Vec<str>) needs 
 
 priv fn forget(move watched: Shared<Mutex<Watched>>) { Shared.release_mutex_with<Watched>(move watched) { move _w => } }
 
+priv fn forget_places(move places: Shared<Mutex<openspaces.Places>>) { Shared.release_mutex_with<openspaces.Places>(move places) { move _p => } }
+
+priv fn forget_chaos(move chaos: Shared<Mutex<openspaces.Chaos>>) { Shared.release_mutex_with<openspaces.Chaos>(move chaos) { move _c => } }
+
+/// Tells the open OpenSpaces pages to look again, as for any change to the event: they ask for who's sharing along with it.
+priv fn tell_event_pages() needs { http.SseHub } {
+    let topic = topic_of("openspaces", "event")
+    if http.SseHub.subscriber_count(topic) > 0 { let _ = http.SseHub.publish(topic, http.SseFrame { event: "changed", data: "now" }) }
+}
+
 pub layer Live.Hub: Live needs { Db, http.SseHub } {
     let watched: Shared<Mutex<Watched>> = Shared.new_mutex<Watched>(Watched {})
     defer forget(move watched)
+    let places: Shared<Mutex<openspaces.Places>> = Shared.new_mutex<openspaces.Places>(openspaces.Places.new())
+    defer forget_places(move places)
+    let chaos: Shared<Mutex<openspaces.Chaos>> = Shared.new_mutex<openspaces.Chaos>(openspaces.Chaos {})
+    defer forget_chaos(move chaos)
+
+    fn place_put(key: str, name: str, fix: openspaces.Fix, now: i64, lasts: i64) -> bool {
+        let put = Shared.with_mutex(places) { mut p => p.put(key, name, fix, now, lasts) }
+        if put { tell_event_pages() }
+        put
+    }
+
+    fn place_stop(key: str) -> bool {
+        let was = Shared.with_mutex(places) { mut p => p.stop(key) }
+        if was { tell_event_pages() }
+        was
+    }
+
+    fn place_show(now: i64, me: str) -> openspaces.Nearby { Shared.with_mutex(places) { mut p => p.show(now, me) } }
+
+    fn place_expire(now: i64) {
+        let gone = Shared.with_mutex(places) { mut p => p.expire(now) }
+        if gone > 0 { tell_event_pages() }
+    }
+
+    fn chaos_get() -> openspaces.Chaos { Shared.with_mutex(chaos) { mut c => c.clone() } }
+
+    fn chaos_set(topics: bool, projects: bool) { Shared.with_mutex(chaos) { mut c => c.topics = topics; c.projects = projects } }
 
     fn ready(app: str, id: str) -> str fails { DbFailed } {
         let topic = topic_of(app, id)
@@ -123,7 +171,10 @@ pub layer Live.Hub: Live needs { Db, http.SseHub } {
 /// Looks for changes made elsewhere, until it's cancelled. It has a thread to itself, so a slow database holds up no page.
 pub fn keep_looking() needs { Live, std.sys.Clock, std.tasks.Tasks } {
     let wait = std.time.seconds(1)
-    while (try std.tasks.sleep(wait)).is_ok() { Live.look_around(std.sys.Clock.now() / 1_000_000) }
+    while (try std.tasks.sleep(wait)).is_ok() {
+        Live.look_around(std.sys.Clock.now() / 1_000_000)
+        Live.place_expire(std.i64.div_floor(std.sys.Clock.wall().ns, 1_000_000))
+    }
 }
 
 /// Keeps pages hearing beats.

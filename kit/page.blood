@@ -24,6 +24,7 @@ pub const WIDEST: f32 = 720.0
 /// - sound and song (see sound.blood), film (see film.blood), tape (see tape.blood)
 /// - timer (start one: see timers.blood)
 /// - count (say how many seconds are left of `body`, each second)
+/// - farewell (send a request with `method` to `path` as the page goes away, or stop when `path` is "")
 /// - listen (hear about changes at `path`), news (say `body` for a few seconds), soon (say to look again shortly)
 /// - drawing, boxes, moving, repaint and dials (see drawing.blood)
 /// - anything else, which the app's own script in web/apps carries out
@@ -415,6 +416,9 @@ pub fn Page.locate(mut p: Page, key: str) { p.ask(Request { op: "locate", key: k
 
 /// Asks for a fresh fix, rather than one recently read.
 pub fn Page.locate_now(mut p: Page, key: str) { p.ask(Request { op: "locate", key: key.clone(), method: "fresh" }) }
+
+/// Has the page send `method` to `path` once, as it goes away. Sharing a place only while the page is open is the use. "" takes it back.
+pub fn Page.on_leaving(mut p: Page, method: str, path: str) { p.ask(Request { op: "farewell", method: method.clone(), path: path.clone() }) }
 
 pub fn Page.say(mut p: Page, news: str) { p.ask(Request { op: "news", body: news.clone() }) }
 

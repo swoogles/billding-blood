@@ -1,0 +1,88 @@
+namespace openspaces
+
+test "demo activity is for an admin, and only when the server says on" {
+    assert chaos_refusal(true, "on") is .None
+    assert chaos_refusal(true, "") is .Some((403, why)) && why.contains(CHAOS_FLAG)
+    assert chaos_refusal(true, "true") is .Some((403, _)) && chaos_refusal(true, "off") is .Some((403, _))
+    // Someone who isn't an admin isn't told what the server is set to.
+    assert chaos_refusal(false, "on") is .Some((403, why)) && !why.contains(CHAOS_FLAG)
+    assert chaos_refusal(false, "") is .Some((403, why)) && !why.contains(CHAOS_FLAG)
+}
+
+test "the made-up guests are plainly made up, and only they are taken for guests" {
+    for i in 0..30 {
+        assert is_guest(guest_login(i)) && guest_email(i).ends_with("@demo.invalid") && !guest_email(i).contains("github")
+    }
+    assert guest_login(0) == "demo-guest-1" && guest_login(GUESTS) == "demo-guest-1" && guest_login(GUESTS - 1) == "demo-guest-12"
+    assert !is_guest("ana") && !is_guest("demo-guesting") && !is_guest("ana@example.com")
+}
+
+fn empty_event() -> Event { Event { from: "2026-02-27T09:00", to: "2026-03-08T15:00" } }
+
+fn busy_event() -> Event {
+    let e = empty_event()
+    for i in 0..6 { e.topics.push(Topic { id: "t$i", title: "Topic $i", by: "Bo" }) }
+    e.topics[2].stand = .In
+    e.activities = [
+        Activity { id: "a", text: "Walk", at: "2026-03-03T17:30", by: "Me", mine: true, people: ["Me"], stand: .In },
+        Activity { id: "b", text: "Games", at: "2026-03-04T19:00", by: "Bo", people: ["Bo"] },
+    ]
+    e.projects = [
+        Project { id: "p", title: "Tiny", by: "Me", mine: true, here: true, people: ["Me"] },
+        Project { id: "q", title: "Solo", by: "Dee", people: ["Dee"] },
+    ]
+    e
+}
+
+test "a room with too few topics gets a proposal first" {
+    for r in [0u64, 25, 45, 99] {
+        let step = chaos_step(empty_event(), false, r + 4500, 7)
+        assert step is .Some(.Propose(_)) || step is .Some(.Talk(_)) || step is .Some(.ActivityNew(_, _))
+    }
+    assert chaos_step(empty_event(), false, 45, 3) is .Some(.Propose(_))
+}
+
+test "a guest votes on what's there, but never says again what they said" {
+    let e = busy_event()
+    // Roll 45: the topics, r = 0 proposes; 1xx → r=1..4 interested, 5..7 not interested, 8..9 nothing.
+    assert chaos_step(e, false, 145, 0) is .Some(.Vote(id, true)) && id == "t0"
+    assert chaos_step(e, false, 645, 1) is .Some(.Vote(id, false)) && id == "t1"
+    assert chaos_step(e, false, 945, 1) is .None
+    assert chaos_step(e, false, 145, 2) is .None
+    assert chaos_step(e, false, 645, 2) is .Some(.Vote(_, false))
+}
+
+test "a guest signs up for a lightning talk, or takes it back" {
+    let e = busy_event()
+    assert chaos_step(e, false, 5, 0) is .Some(.Talk(true))
+    e.talks = [Talk { id: "x", who: "Me", mine: true }]
+    assert chaos_step(e, false, 5, 0) is .Some(.Talk(false))
+}
+
+test "activities are made in the window, and only the guest's own are edited or deleted" {
+    let e = busy_event()
+    assert chaos_step(empty_event(), false, 25, 3) is .Some(.ActivityNew(_, at)) && within(at, "2026-02-27T09:00", "2026-03-08T15:00")
+    assert chaos_step(e, false, 25 + 100 * 10, 0) is .Some(.ActivityNew(_, _))
+    assert chaos_step(e, false, 25 + 100 * 50, 1) is .Some(.ActivityTurn(id, true)) && id == "b"
+    assert chaos_step(e, false, 25 + 100 * 50, 0) is .Some(.ActivityTurn(id, false)) && id == "a"
+    assert chaos_step(e, false, 25 + 100 * 80, 0) is .Some(.ActivityEdit(id, _, at)) && id == "a" && at_is_valid(at)
+    assert chaos_step(e, false, 25 + 100 * 95, 0) is .Some(.ActivityGone(id)) && id == "a"
+    e.activities[0].mine = false
+    assert chaos_step(e, false, 25 + 100 * 95, 0) is .Some(.ActivityNew(_, _))
+    // No slots, no window: nothing to suggest.
+    assert chaos_step(Event {}, false, 25, 0) is .None
+}
+
+test "hackathon: someone with no project mostly joins one, someone with one leaves, switches or is turned down" {
+    let e = busy_event()
+    assert chaos_step(empty_event(), true, 10, 0) is .Some(.ProjectNew(_))
+    let free = busy_event()
+    free.projects[0].here = false
+    free.projects[0].mine = false
+    assert chaos_step(free, true, 10, 1) is .Some(.ProjectJoin(id)) && id == "q"
+    assert chaos_step(free, true, 90, 1) is .Some(.ProjectNew(_))
+    assert chaos_step(e, true, 10, 0) is .Some(.ProjectJoin(id)) && id == "q"
+    assert chaos_step(e, true, 40, 0) is .Some(.ProjectLeave(id)) && id == "p"
+    assert chaos_step(e, true, 57, 0) is .Some(.ProjectGone(id)) && id == "p"
+    assert chaos_step(e, true, 80, 0) is .Some(.ProjectNew(_))
+}

@@ -164,7 +164,7 @@ pub fn Model.lay_out_spaces(mut m: Model) {
     let rows: Vec<kit.Row<Msg>> = if m.page.stage != .Ready { m.page.stage_rows("OpenSpaces", "Sign in to see the topics and the schedule.", .Page(.SignIn), .Page(.SignOut)) }
         else if m.spaces.event.find(m.spaces.place.topic) is .Some(t) { topic_rows(m, t) }
         else if m.spaces.place.screen == "schedule" { let (all, _) = sitting_rows(m); all }
-        else if m.spaces.place.screen == "activities" { activities_rows(m) }
+        else if m.spaces.place.screen == "activities" { let all = activities_rows(m); m.where_rows(mut all); all }
         else if m.spaces.place.screen == "hack" { hack_rows(m) }
         else { topics_rows(m) }
     rows.push(.Gap)

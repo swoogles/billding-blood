@@ -1,0 +1,140 @@
+/// OpenSpaces' live locations and demo activity.
+/// - Someone shares where they are by choosing to, on a page that has just asked their device for it once. The place is kept only in this server's memory
+///   (`Live`), for two hours or until they stop, and is never written to a table, a log or a page's storage. The Scala app keeps a set of its own, so people
+///   in the two versions don't see each other. Pages hear of a change like any other, and then ask who is sharing.
+/// - An admin may switch on made-up guests who propose, vote, suggest and join, to fill a room for a demonstration, but only on a server told OPENSPACES_CHAOS=on,
+///   since a real event's data is in the tables they write to. What a guest does goes through the same functions, lock and logs a person's does.
+namespace billding
+
+const WHERE_VIEW: u32 = 1120
+const WHERE_SHARE: u32 = 1121
+const WHERE_STOP: u32 = 1122
+const DEMO_VIEW: u32 = 1123
+const DEMO_SET: u32 = 1124
+const DEMO_CLEAR: u32 = 1125
+
+pub fn openspaces_where_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Get, "/api/event/where", WHERE_VIEW)?
+    work(mut b, .Put, "/api/event/where", WHERE_SHARE)?
+    work(mut b, .Delete, "/api/event/where", WHERE_STOP)?
+    work(mut b, .Get, "/api/event/demo", DEMO_VIEW)?
+    work(mut b, .Put, "/api/event/demo", DEMO_SET)?
+    work(mut b, .Delete, "/api/event/demo", DEMO_CLEAR)?
+}
+
+fn is_where_route(route: u32) -> bool { route == WHERE_SHARE || route == WHERE_STOP }
+
+fn is_demo_route(route: u32) -> bool { route >= DEMO_VIEW && route <= DEMO_CLEAR }
+
+/// The time in milliseconds, the way [[openspaces.Places]] counts it.
+priv fn now_ms() -> i64 needs { std.sys.Clock } { std.i64.div_floor(std.sys.Clock.wall().ns, 1_000_000) }
+
+/// Who is sharing now. Anyone signed in may look.
+fn Goer.nearby(a: Goer) -> http.Response needs { Live, std.sys.Clock } { http.Response.json(200, Live.place_show(now_ms(), a.me)) }
+
+/// Shares their place (or moves it), or stops. The place is in the body of a share, and goes no further than `Live`: not into a log, not into the answer.
+fn Goer.change_where(a: Goer, req: http.Request, route: u32) -> http.Response needs { Db, Live, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let now = now_ms()
+    if route == WHERE_SHARE {
+        let fix = sent<openspaces.Fix>(req)?
+        if openspaces.fix_problem(fix) is .Some(why) { fail asks(why) }
+        let name = shown_as(a.own_name()?)
+        let _ = Live.place_put(a.me.clone(), name, fix, now, a.config.location_seconds.to_i64() * 1000)
+        log("info", "openspaces-where", "someone is sharing where they are", "")
+    } else {
+        if Live.place_stop(a.me) { log("info", "openspaces-where", "someone stopped sharing where they are", "") }
+    }
+    http.Response.json(200, Live.place_show(now, a.me))
+}
+
+// Demo activity.
+
+/// What the page is told about demo activity, and, for an admin on a server that allows it, changes it. Nobody else may even switch it on or clear it.
+fn Goer.demo(a: Goer, req: http.Request, route: u32) -> http.Response needs { Db, Live, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let flag = if a.config.openspaces_chaos { "on" } else { "" }
+    let refusal = openspaces.chaos_refusal(a.config.is_admin(a.email), flag)
+    if route == DEMO_VIEW { return http.Response.json(200, a.demo_state(refusal is .None)) }
+    if refusal is .Some((status, why)) { fail Refusal { status, why } }
+    if route == DEMO_SET {
+        let want = sent<openspaces.Chaos>(req)?
+        Live.chaos_set(want.topics, want.projects)
+        log("info", "openspaces-demo", "demo activity was set", "topics=${want.topics} projects=${want.projects}")
+    } else {
+        // Clearing away what the guests made stops them first, or they'd make more.
+        Live.chaos_set(false, false)
+        a.clear_guests()?
+        Live.look(OPENSPACES, THE_EVENT)
+    }
+    http.Response.json(200, a.demo_state(true))
+}
+
+priv fn Goer.demo_state(a: Goer, allowed: bool) -> openspaces.Chaos needs { Live } {
+    let on = Live.chaos_get()
+    openspaces.Chaos { allowed, topics: allowed && on.topics, projects: allowed && on.projects }
+}
+
+/// Removes everything the made-up guests did, as the Scala app's `deleteAllRandomUserRecords` does: their log lines, then them, which takes their rows with them.
+/// What turned out to have no actor in the log (edits and deletes) stays, as it would there.
+priv fn Goer.clear_guests(a: Goer) needs { Db, std.sys.Stdio } fails { DbFailed } {
+    a.change("demo-clear", || {
+        let _ = event_sql("demo-log", "DELETE FROM openspaces.confirmed_actions WHERE starts_with(actor, $$1)", [t(openspaces.GUEST_PREFIX)])?
+        let _ = event_sql("demo-events", "DELETE FROM openspaces.discussion_events WHERE starts_with(actor, $$1)", [t(openspaces.GUEST_PREFIX)])?
+        let _ = event_sql("demo-guests", "DELETE FROM openspaces.users WHERE starts_with(github_username, $$1)", [t(openspaces.GUEST_PREFIX)])?
+    })?
+    log("info", "openspaces-demo", "the demo guests' records were cleared", "")
+}
+
+/// A page id for something a guest makes: letters and digits, so the checks on it pass.
+priv fn guest_page_id(bytes: Vec<u8>, from: u64) -> str {
+    let id = "demo"
+    for i in from..from + 8 { id.push("${bytes[i % bytes.len()].to_u64() % 36}") }
+    id
+}
+
+/// One thing one made-up guest tries, which goes the way a person's goes: through [[Goer.change]]'s lock and the Scala app's log shapes, and turned down by the same rules.
+priv fn Goer.try_step(a: Goer, step: openspaces.Step, bytes: Vec<u8>) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    match step {
+        .Propose(title) => a.propose(openspaces.Proposal { id: guest_page_id(bytes, 0), title: title.clone(), slot: 0 })?,
+        .Vote(id, interested) => a.vote(id.clone(), interested)?,
+        .ActivityNew(text, at) => a.activity_new(openspaces.NewActivity { id: guest_page_id(bytes, 0), text: text.clone(), at: at.clone() })?,
+        .ActivityTurn(id, interested) => a.activity_vote(id.clone(), interested)?,
+        .ActivityEdit(id, text, at) => a.activity_edit(id.clone(), text.clone(), at.clone())?,
+        .ActivityGone(id) => a.activity_gone(id.clone())?,
+        .ProjectNew(title) => a.project_new(openspaces.NewProject { id: guest_page_id(bytes, 0), title: title.clone(), leaving: "" })?,
+        .ProjectJoin(id) => a.project_join(id.clone())?,
+        .ProjectLeave(id) => a.project_leave(id.clone())?,
+        .ProjectGone(id) => a.project_gone(id.clone())?,
+        .Talk(participating) => a.talk_take(participating)?,
+    }
+}
+
+/// Makes one guest try one thing, seeing the event as that guest sees it. What the rules turn down is just turned down.
+priv fn demo_step(config: Config, projects: bool) needs { Db, Live, std.sys.Random, std.sys.Stdio } {
+    let bytes: Vec<u8> = std.sys.Random.bytes(8) ?? [1, 2, 3, 4, 5, 6, 7, 8]
+    let guest = bytes[0].to_u64()
+    let a = Goer { config: config.clone(), email: openspaces.guest_email(guest), me: openspaces.guest_login(guest) }
+    let roll = (bytes[1].to_u64() * 256 + bytes[2].to_u64()) % 10_000
+    let pick = bytes[3].to_u64() * 256 + bytes[4].to_u64()
+    let seen = a.event() catch { DbFailed {} => return }
+    let .Some(step) = openspaces.chaos_step(seen, projects, roll, pick) else { return }
+    a.try_step(step, bytes.clone()) catch {
+        DbFailed {} => return,
+        Refusal { .. } => return,
+    }
+    Live.look(OPENSPACES, THE_EVENT)
+}
+
+/// Makes the guests' moves while an admin has them switched on: topics, activities and talks about every second, hackathon projects every three, as the Scala
+/// app's do. It does nothing at all unless the server was started with OPENSPACES_CHAOS=on.
+pub fn keep_demo(config: Config) needs { Db, Live, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
+    if !config.openspaces_chaos { return }
+    log("warn", "openspaces-demo", "demo activity is allowed on this server", "")
+    let wait = std.time.seconds(1)
+    let beat: u64 = 0
+    while (try std.tasks.sleep(wait)).is_ok() {
+        beat += 1
+        let on = Live.chaos_get()
+        if on.topics { demo_step(config, false) }
+        if on.projects && beat % 3 == 0 { demo_step(config, true) }
+    }
+}
