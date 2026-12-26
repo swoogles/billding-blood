@@ -43,6 +43,10 @@ pub fn answer_feasts(config: Config, req: http.Request, route: u32, me: str) -> 
         check_id(id, "recipe")?
         let r = sent<feasts.Recipe>(req)?
         if r.problem() is .Some(why) { fail asks(why) }
+        if !stored_parts_readable(id)? {
+            log("warn", "feasts-save", "refused to save over ingredients or steps this app can't read", id)
+            fail Refusal { status: 409, why: "This recipe is stored in a shape this version can't fully read, so saving here could lose part of it. Nothing was changed." }
+        }
         save_recipe(id, r, me)?
         Live.look("feasts", GROCERIES)
     } else if route == RECIPE_GROCERIES {
@@ -140,6 +144,17 @@ fn parts_of<T: std.Json>(recipe: str, json: str) -> Vec<T> needs { std.sys.Stdio
             []
         },
     }
+}
+
+/// Whether a recipe's stored ingredients and steps are ones this app reads in full, or it has none yet. A page shows unreadable ones as
+/// none, so saving over them would replace a family recipe's steps with nothing: such a save is refused instead.
+priv fn stored_parts_readable(id: str) -> bool needs { Db } fails { DbFailed } {
+    let found = Db.query("feasts-stored", "SELECT ingredients::text, steps::text FROM feasts.recipes WHERE id = $$1", [t(id)])?
+    for row in found.rows {
+        if (try std.json.decode<Vec<cookbook.Ingredient>>(text_at(row, 0))).is_err() { return false }
+        if (try std.json.decode<Vec<feasts.Step>>(text_at(row, 1))).is_err() { return false }
+    }
+    true
 }
 
 /// A recipe's ingredients or steps as saved: what a page sent, without the nulls it writes for what's missing (the Scala app leaves

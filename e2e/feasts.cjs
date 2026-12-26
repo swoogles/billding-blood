@@ -332,6 +332,16 @@ run(async person => {
     gone.st[1].uses.join() === 'b' && gone.st[2].text === original.st[2].text && gone.i.find(x => x.id === 's').shelf === 'A3' && gone.n === original.n && gone.at === original.at, row())
   check('Groceries never changed through any of it', parts() === wasParts, parts())
 
+  // A recipe whose steps this version can't read shows none; saving over it would replace them with nothing, so it's refused.
+  const odd = `odd${n}`
+  sql(`INSERT INTO feasts.recipes (id, title, ingredients, steps, created_by, updated_by) VALUES ('${odd}', 'Odd ${n}', '[{"id":"x","name":"flour","onList":true}]',
+    '[{"id":"1","text":{"rich":"Knead it."},"uses":[]}]', 'ana@example.com', 'ana@example.com')`)
+  const oddRow = () => sql(`SELECT ingredients::text || steps::text || title FROM feasts.recipes WHERE id = '${odd}'`)
+  const oddBefore = oddRow()
+  const overwrite = await p.api('PUT', `/api/recipes/${odd}`, { id: odd, title: `Odd ${n}`, ingredients: [{ id: 'x', name: 'flour', onList: true }], steps: [], tags: [] })
+  check('saving over steps it can\'t read is refused, and nothing changes', overwrite.status() === 409 && oddRow() === oddBefore, [overwrite.status(), oddRow()])
+  sql(`DELETE FROM feasts.recipes WHERE id = '${odd}'`)
+
   const recipePath = `/api/recipes/${id}`
   const exists = () => sql(`SELECT count(*) FROM feasts.recipes WHERE id = '${id}'`) === '1'
   const anonymous = await person('feasts.family')
@@ -372,6 +382,8 @@ run(async person => {
   await p.goto(`${p.site}/recipes/${id}`)
   await until('an old link says the recipe is gone', has(p, "That recipe isn't here any more."))
 
-  check('no server errors', serverErrors().length === 0, serverErrors())
+  // The one recipe made unreadable on purpose is reported when read, as it should be; anything else is a fault.
+  const faults = serverErrors().filter(l => !(l.includes('"feasts-read"') && l.includes(`odd${n}`)))
+  check('no server errors', faults.length === 0, faults)
   sql(`DELETE FROM feasts.recipes WHERE title LIKE '% ${n}'; UPDATE list.items SET deleted_at = now() WHERE name LIKE '%${n}'`)
 })
