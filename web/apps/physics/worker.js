@@ -1,11 +1,11 @@
-const compiled = WebAssembly.compileStreaming(fetch('/physics.wasm'))
+importScripts('/wasm.js')
 let engine, capacity
 async function allocate(size) {
   if (engine && capacity === size) return
   gpu?.dispose()
   gpu = null
   engine = null
-  const e = (await WebAssembly.instantiate(await compiled)).exports
+  const e = await loadWasm('/physics.wasm')
   const p = e.blood_alloc(size * 64, 16), q = e.blood_alloc(size * 32, 16)
   if (!p || !q) throw Error('Insufficient simulation memory')
   capacity = size

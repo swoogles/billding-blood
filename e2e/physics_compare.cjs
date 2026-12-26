@@ -7,9 +7,10 @@ const pw = require(process.env.PLAYWRIGHT ?? 'playwright')
 
 async function compare() {
   const sources = [process.argv[2], 'out/physics.wasm'].map(file => fs.readFileSync(file))
-  const worker = fs.readFileSync('web/apps/physics/worker.js', 'utf8')
+  const worker = fs.readFileSync('web/apps/physics/worker.js', 'utf8'), loader = fs.readFileSync('web/wasm.js', 'utf8')
   const server = http.createServer((req,res) => {
     if (req.url === '/') return res.writeHead(200, {'Content-Type':'text/html'}).end('<title>Physics comparison</title>')
+    if (req.url === '/wasm.js') return res.writeHead(200, {'Content-Type':'text/javascript'}).end(loader)
     const match = /^\/([01])\.(js|wasm)$/.exec(req.url)
     if (!match) return res.writeHead(404).end()
     const [, id, ext] = match

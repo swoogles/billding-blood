@@ -1,5 +1,5 @@
 // Runs the traffic (highway/highway.blood) off the page's own thread, a step at a time as the page asks.
-const compiled = WebAssembly.compileStreaming(fetch('/highway.wasm'))
+importScripts('/wasm.js')
 const SPARE = 64, FOREVER = 1e9
 const COLUMNS = 11, HOLD = 4, TRIP = 10, RINGS = 16, WAYS = 4, RAMPS = 6, NEARS = 5, SHARE = 4, SENT = 5 // as in highway.blood and ramps.blood
 // The chance that a driver going past a ramp means to take it, and the share sent down a flooded one whatever they meant to do.
@@ -9,7 +9,7 @@ let own, count, room, lanes, segment, tick
 async function start(data) {
   ;({ count, segment } = data)
   own = null
-  const e = (await WebAssembly.instantiate(await compiled)).exports
+  const e = await loadWasm('/highway.wasm')
   room = count + SPARE
   lanes = data.ways.length / WAYS
   const marks = data.close.length, ramps = data.ramps.length / RAMPS
