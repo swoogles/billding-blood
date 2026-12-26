@@ -116,6 +116,37 @@ test "shopping starts without a store and saving an aisle leaves the check undoa
     assert m.lists.view.checked == 0 && m.lists.view.sections[0].rows[0].aisle == .Some(4)
 }
 
+test "store lookup asks only on opt-in and sends the fix without using the offline outbox" {
+    let m = shopping()
+    update(mut m, .Lists(.StoreLocations))
+    assert !m.page.outbox[0].contains("\"op\":\"locate\"")
+    m.filled_in(kit.Filled { id: "store-locations", extra: false, values: ["Use my location"] })
+    assert m.page.outbox[2].contains("\"op\":\"locate\"")
+    let key = m.lists.place_key.clone()
+    hears(mut m, answer(key, 200, "{\"latitude\":0.125,\"longitude\":0.25,\"accuracy\":12}"))
+    let sent = m.page.outbox[3]
+    assert sent.contains("\"op\":\"fetch\"") && sent.contains("/api/stores/nearest")
+    assert sent.contains("0.125") && writes(m).is_empty()
+    assert (m.lists.place_action is .FindStore) && m.lists.view.trip is .Some(t) && t.id == "t"
+}
+
+test "saving a named store needs an explicit action and ignores fixes from before navigation" {
+    let m = shopping()
+    m.filled_in(kit.Filled { id: "store-locations", extra: false, values: ["Save a store location"] })
+    assert m.page.outbox[0].contains("\"op\":\"form\"")
+    m.filled_in(kit.Filled { id: "store-save", extra: false, values: ["Test Market"] })
+    let key = m.lists.place_key.clone()
+    let fix = "{\"latitude\":0.125,\"longitude\":0.25,\"accuracy\":12}"
+    assert m.page.outbox[2].contains("\"op\":\"locate\"")
+    hears(mut m, answer(key, 200, fix))
+    assert m.page.outbox[3].contains("\"method\":\"PUT\"") && m.page.outbox[3].contains("Test Market")
+    assert writes(m).is_empty()
+    m.go_to_list("")
+    m.page.outbox.clear()
+    hears(mut m, answer(key, 200, fix))
+    assert m.page.outbox.is_empty()
+}
+
 test "dismiss closes both actions without skipping future aisle prompts" {
     let m = shopping()
     update(mut m, .Lists(.Toggle { section: 0, item: 0 }))

@@ -137,7 +137,9 @@ priv fn shopping_button(view: list.View) -> kit.Button<Msg> {
 
 /// What can be done with the whole list.
 priv fn actions(m: Model) -> Vec<kit.Button<Msg>> {
-    if m.lists.stage == .Index { return [button("new", "New list", .NewList, .Primary)] }
+    if m.lists.stage == .Index {
+        return [button("new", "New list", .NewList, .Primary), button("store-locations", "Store locations", .StoreLocations, .Plain)]
+    }
     if m.lists.stage != .Open { return [] }
     let view = m.lists.view
     if view.list.kind == "packing" {
@@ -155,6 +157,7 @@ priv fn actions(m: Model) -> Vec<kit.Button<Msg>> {
     if !shopping && view.checked > 0 {
         out.push(button("done", "Clear checked", .Done, if finished { .Primary } else { .Plain }))
     }
+    if !shopping { out.push(button("store-locations", "Store locations", .StoreLocations, .Plain)) }
     out
 }
 

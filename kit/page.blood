@@ -413,6 +413,9 @@ pub fn Page.listen(mut p: Page, path: str) { p.ask(Request { op: "listen", path:
 /// Asks where this device is. It answers `key` with a [[Spot]] as JSON, or 403 when it may not say and 0 when it can't.
 pub fn Page.locate(mut p: Page, key: str) { p.ask(Request { op: "locate", key: key.clone() }) }
 
+/// Asks for a fresh fix, rather than one recently read.
+pub fn Page.locate_now(mut p: Page, key: str) { p.ask(Request { op: "locate", key: key.clone(), method: "fresh" }) }
+
 pub fn Page.say(mut p: Page, news: str) { p.ask(Request { op: "news", body: news.clone() }) }
 
 /// Shows the box for adding things or searching, or hides it. `label` says what it's for, and `hint` is in it while it's empty.

@@ -1,0 +1,102 @@
+/// The store-location controls. A location request is foreground and its response is not queued
+/// for offline replay. A lookup only keeps the name and distance long enough to say them.
+namespace client
+
+pub enum PlaceAction {
+    Idle,
+    FindFix,
+    FindStore,
+    SaveFix(str),
+    Save,
+    Names,
+    Forget,
+}
+
+pub fn Model.store_locations(mut m: Model) {
+    if !(m.lists.place_action is .Idle) { return }
+    m.page.show_sheet("store-locations", "Store locations", "Your location is only requested when you choose to use it. Saved store locations are shared.", "",
+        ["Use my location", "Save a store location", "Saved store locations"])
+}
+
+priv fn Model.place_key(mut m: Model, move action: PlaceAction) -> str {
+    let id = m.page.new_id()
+    let key = "store-locations $id"
+    m.lists.place_action = move action
+    m.lists.place_key = key.clone()
+    key
+}
+
+priv fn Model.store_request(mut m: Model, move action: PlaceAction, method: str, path: str, body: str) {
+    let key = m.place_key(move action)
+    m.page.ask(kit.Request { op: "fetch", key, method: method.clone(), path: path.clone(), body: body.clone() })
+}
+
+pub fn Model.store_form(mut m: Model, f: kit.Filled) {
+    if m.lists.stage != .Open && m.lists.stage != .Index { return }
+    if !(m.lists.place_action is .Idle) { return }
+    let value = f.values.get(0) ?? ""
+    if f.id == "store-locations" {
+        match value {
+            "Use my location" => {
+                let key = m.place_key(.FindFix)
+                m.page.say("Finding the nearest saved store…")
+                m.page.locate_now(key)
+            },
+            "Save a store location" => m.page.show_form(kit.a_form("store-save", "Save a store location",
+                "While you're at the store, save your current location as its spot. Saving the same store again replaces its spot.",
+                "Save current location", [kit.Field { label: "Store name" }])),
+            "Saved store locations" => m.store_request(.Names, "GET", "/api/stores/located", ""),
+            _ => {},
+        }
+    } else if f.id == "store-save" {
+        let name = txt.squished(value)
+        if name.is_empty() || txt.count_chars(name) > 60 { m.page.say("Enter a store name of 1–60 characters."); return }
+        let key = m.place_key(.SaveFix(name))
+        m.page.say("Reading this store's location…")
+        m.page.locate_now(key)
+    } else if f.id == "store-forget" {
+        let name = value.trim()
+        if name.is_empty() { return }
+        m.store_request(.Forget, "DELETE", "/api/stores/place?name=${txt.url_part(name)}", "")
+    }
+}
+
+pub fn Model.store_answer(mut m: Model, a: kit.Answer) {
+    if a.key != m.lists.place_key { return }
+    m.lists.place_key = ""
+    let action = std.mem.replace(mut m.lists.place_action, .Idle)
+    if action is .FindFix || action is .SaveFix(_) {
+        let .Some(fix) = (try std.json.decode<kit.Spot>(a.body)).ok() else {
+            m.page.say(if a.status == 403 { "Location permission was denied." } else { "Couldn't get your location. Try again." })
+            return
+        }
+        if action is .SaveFix(name) {
+            let place = list.StorePlace { store: name.clone(), lat: fix.latitude, lng: fix.longitude, accuracy: fix.accuracy }
+            m.store_request(.Save, "PUT", "/api/stores/place", std.json.encode(place))
+        } else {
+            let here = list.Here { lat: fix.latitude, lng: fix.longitude, accuracy: fix.accuracy }
+            m.store_request(.FindStore, "POST", "/api/stores/nearest", std.json.encode(here))
+        }
+        return
+    }
+    if !a.is_good() { m.page.say(a.why()); return }
+    match action {
+        .FindStore => {
+            let found = std.json.decode<list.NearestStore>(a.body) ?? list.NearestStore {}
+            if found.store is .Some(name) && found.metres is .Some(distance) {
+                m.page.say("Nearest saved store: $name (about ${std.num.max(distance, 10)} m away).")
+            } else { m.page.say("No saved store found nearby.") }
+        },
+        .Names => {
+            let names = std.json.decode<Vec<str>>(a.body) ?? []
+            if names.is_empty() { m.page.say("No store locations are saved yet."); return }
+            m.page.show_form(kit.Form { id: "store-forget", title: "Saved store locations",
+                about: "Choose a store to forget its location. The store stays.",
+                ok: "Forget location", danger: true,
+                fields: [kit.Field { label: "Store", kind: "choice", choices: names }] })
+        },
+        .Save => m.page.say("Store location saved."),
+        .Forget => m.page.say("Store location forgotten."),
+        _ => {},
+    }
+}

@@ -1,0 +1,32 @@
+namespace list
+
+priv fn fix(lat: f64, lng: f64, accuracy: f64) -> Here { Here { lat, lng, accuracy } }
+
+test "nearest chooses the closest reachable store across the antimeridian" {
+    let spots: Vec<Spot> = [
+        Spot { store: "Farther", fix: fix(0.0, 179.998, 10.0) },
+        Spot { store: "Closer", fix: fix(0.0, -180.0, 10.0) },
+    ]
+    let found = nearest(fix(0.0, 179.999, 10.0), spots)
+    assert found.store == .Some("Closer")
+    assert found.metres == .Some(111)
+    assert nearest(fix(1.0, 179.999, 10.0), spots).store.is_none()
+}
+
+test "accuracy widens the reach on each side but neither contributes more than 200 metres" {
+    let spots: Vec<Spot> = [Spot { store: "Market", fix: fix(0.0, 0.0, 500.0) }]
+    assert nearest(fix(0.004, 0.0, 0.0), spots).store.is_some()
+    assert nearest(fix(0.005, 0.0, 0.0), spots).store.is_none()
+    assert nearest(fix(0.005, 0.0, 200.0), spots).store.is_some()
+    assert nearest(fix(0.007, 0.0, 1500.0), spots).store.is_none()
+    assert nearest(fix(0.0, 0.0, 1500.0), spots).store.is_some()
+    assert nearest(fix(0.0, 0.0, 1500.1), spots).store.is_none()
+}
+
+test "invalid fixes are rejected and bounds are inclusive" {
+    assert fix(-90.0, 180.0, 0.0).valid()
+    assert !fix(90.1, 0.0, 1.0).valid()
+    assert !fix(0.0, -180.1, 1.0).valid()
+    assert !fix(0.0, 0.0, -1.0).valid()
+    assert nearest(fix(0.0, 0.0, 10.0), []).metres.is_none()
+}

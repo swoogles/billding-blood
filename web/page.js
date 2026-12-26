@@ -29,15 +29,15 @@ const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed
 
 let app, send, own, saved, changes, bridge, clocks
 
-export function tell(kind, text) {
+export function tell(kind, text, sensitive = false) {
   if (!app) return
   if (!app.event(kind, text)) {
-    console.error(JSON.stringify({ stage: 'app-event', kind, detail: text.slice(0, 200) }))
+    console.error(JSON.stringify({ stage: 'app-event', kind, detail: sensitive ? '' : text.slice(0, 200) }))
     lookForRelease() // an answer an older page can't read
   }
   send()
 }
-const tellJson = (kind, value) => tell(kind, JSON.stringify(value))
+const tellJson = (kind, value, sensitive = false) => tell(kind, JSON.stringify(value), sensitive)
 
 // Character widths at 16 px, in 1/64 px, in the order kit/text.blood reads them.
 function widths() {
@@ -355,12 +355,12 @@ const ops = {
   },
   // The place goes to the app on this page, and nowhere else.
   locate(r) {
-    const answer = (status, body = '') => tellJson(EVENT.answer, { key: r.key, status, body })
+    const answer = (status, body = '') => tellJson(EVENT.answer, { key: r.key, status, body }, true)
     if (!navigator.geolocation) return answer(0)
     navigator.geolocation.getCurrentPosition(
       ({ coords: { latitude, longitude, accuracy } }) => answer(200, JSON.stringify({ latitude, longitude, accuracy })),
       err => { console.warn(JSON.stringify({ stage: 'locate', detail: err.message })); answer(err.code === err.PERMISSION_DENIED ? 403 : 0) },
-      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 })
+      { enableHighAccuracy: true, timeout: 12_000, maximumAge: r.method === 'fresh' ? 0 : 60_000 })
   },
   async song(r) {
     const [file] = taken(r.body)

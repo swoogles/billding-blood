@@ -1,0 +1,66 @@
+/// One foreground location fix. Only an explicit store save keeps it.
+namespace list
+
+pub const MAX_SAVE_ACCURACY: f64 = 500.0
+priv const MAX_FIX_ACCURACY: f64 = 1500.0
+priv const MAX_SLACK: f64 = 200.0
+priv const RADIUS: f64 = 300.0
+priv const EARTH_RADIUS: f64 = 6371008.8
+priv const RADIANS: f64 = 0.017453292519943295
+
+@derive(Copy, std.Json)
+pub struct Here {
+    pub lat: f64,
+    pub lng: f64,
+    pub accuracy: f64,
+}
+
+@derive(std.Json)
+pub struct StorePlace {
+    pub store: str,
+    pub lat: f64,
+    pub lng: f64,
+    pub accuracy: f64,
+}
+
+pub struct Spot {
+    pub store: str,
+    pub fix: Here,
+}
+
+@derive(std.Json)
+pub struct NearestStore {
+    pub store: Option<str> = .None,
+    pub metres: Option<u64> = .None,
+}
+
+pub fn Here.valid(fix: Here) -> bool {
+    fix.lat >= -90.0 && fix.lat <= 90.0 && fix.lng >= -180.0 && fix.lng <= 180.0 &&
+        fix.accuracy >= 0.0 && std.f64.is_finite(fix.accuracy)
+}
+
+/// Great-circle distance, including across the antimeridian.
+priv fn metres(a: Here, b: Here) -> f64 {
+    let ns = std.f64.sin((b.lat - a.lat) * RADIANS / 2.0)
+    let ew = std.f64.sin((b.lng - a.lng) * RADIANS / 2.0)
+    let hav = ns * ns + std.f64.cos(a.lat * RADIANS) * std.f64.cos(b.lat * RADIANS) * ew * ew
+    let root = std.f64.sqrt(std.f64.min(1.0, hav))
+    2.0 * EARTH_RADIUS * std.f64.atan2(root, std.f64.sqrt(std.f64.max(0.0, 1.0 - hav)))
+}
+
+/// Find the closest saved spot within reach, allowing bounded slack for each reading's accuracy.
+pub fn nearest(fix: Here, spots: Vec<Spot>) -> NearestStore {
+    let found = NearestStore {}
+    if !fix.valid() || fix.accuracy > MAX_FIX_ACCURACY { return found }
+    let best = RADIUS + 2.0 * MAX_SLACK + 1.0
+    for spot in spots {
+        if !spot.fix.valid() { continue }
+        let distance = metres(fix, spot.fix)
+        let reach = RADIUS + std.f64.min(fix.accuracy, MAX_SLACK) + std.f64.min(spot.fix.accuracy, MAX_SLACK)
+        if distance <= reach && distance < best {
+            best = distance
+            found = NearestStore { store: .Some(spot.store.clone()), metres: .Some((distance + 0.5).to_u64()) }
+        }
+    }
+    found
+}

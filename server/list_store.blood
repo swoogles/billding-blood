@@ -14,6 +14,43 @@ priv fn column(stage: str, sql: str, params: Vec<pg.Param>) -> Vec<str> needs { 
     out
 }
 
+pub fn store_names(located: bool) -> Vec<str> needs { Db } fails { DbFailed } {
+    let filter = if located { "WHERE lat IS NOT NULL" } else { "" }
+    column("store-names", "SELECT name FROM list.stores $filter ORDER BY lower(name)", [])?
+}
+
+pub fn store_spots() -> Vec<list.Spot> needs { Db } fails { DbFailed } {
+    let spots: Vec<list.Spot> = []
+    let found = Db.query("list-store-spots", """
+        SELECT name, lat, lng, accuracy_m FROM list.stores
+        WHERE lat IS NOT NULL AND lng IS NOT NULL AND accuracy_m IS NOT NULL
+        ORDER BY lower(name)
+        """, [])?
+    for row in found.rows {
+        spots.push(list.Spot { store: text_at(row, 0), fix: list.Here {
+            lat: real_at(row, 1), lng: real_at(row, 2), accuracy: real_at(row, 3),
+        } })
+    }
+    spots
+}
+
+/// Add or update a store atomically, retaining the existing spelling and creator.
+pub fn save_store_place(name: str, fix: list.Here, by: str) needs { Db } fails { DbFailed } {
+    exec("store-place", """
+        INSERT INTO list.stores (name, lat, lng, accuracy_m, located_at, created_by)
+        VALUES ($$1, $$2::text::float8, $$3::text::float8, $$4::text::float8, now(), $$5)
+        ON CONFLICT (lower(name)) DO UPDATE SET
+            lat = excluded.lat, lng = excluded.lng, accuracy_m = excluded.accuracy_m, located_at = excluded.located_at
+        """, [t(name), t("${fix.lat}"), t("${fix.lng}"), t("${fix.accuracy}"), t(by)])?
+}
+
+pub fn forget_store_place(name: str) needs { Db } fails { DbFailed } {
+    exec("store-forget", """
+        UPDATE list.stores SET lat = NULL, lng = NULL, accuracy_m = NULL, located_at = NULL
+        WHERE lower(name) = lower($$1)
+        """, [t(name)])?
+}
+
 priv const OPEN: str = "deleted_at IS NULL AND bought_trip IS NULL"
 
 priv const SUMMARY: str = """

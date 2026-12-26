@@ -10,6 +10,7 @@ pub enum ListMsg {
     Pick(u64),
     NewList,
     Options,
+    StoreLocations,
     Toggle { section: u64, item: u64 },
     Edit { section: u64, item: u64 },
     Move { section: u64, item: u64 },
@@ -56,6 +57,8 @@ pub struct Lists {
     pub group: str = "",
     /// What others added in the last few seconds, said together.
     pub news: Vec<list.Row> = [],
+    pub place_action: PlaceAction = PlaceAction.Idle,
+    pub place_key: str = "",
 }
 
 pub fn Model.offers(m: Model) -> Vec<list.Suggestion> { list.suggest(m.page.typed, m.lists.known, 8) }
@@ -105,6 +108,8 @@ priv fn Model.listen_to(mut m: Model, id: str) { m.page.listen(if id.is_empty() 
 /// Forgets the last list and makes `id` the one on screen, still to be loaded.
 priv fn Model.open_list(mut m: Model, id: str) {
     m.lists.id = id.clone()
+    m.lists.place_key = ""
+    m.lists.place_action = .Idle
     m.lists.group = ""
     m.lists.undo = .None
     m.lists.earlier_checks.clear()
@@ -252,10 +257,14 @@ priv fn Model.lists_answered(mut m: Model, a: kit.Answer) {
     let good = a.is_good()
     if m.page.is_old_look(a) { return }
     if a.status == 401 {
+        m.lists.place_key = ""
+        m.lists.place_action = .Idle
         m.lists.stage = .SignedOut
         m.page.look_away()
         m.listen_to("")
     } else if a.status == 403 {
+        m.lists.place_key = ""
+        m.lists.place_action = .Idle
         if !a.is_look() { m.page.written(a) }
         m.page.look_away()
         m.listen_to("")
@@ -281,7 +290,7 @@ pub fn lists_heard(mut m: Model, e: kit.Event) -> bool {
             let place = std.json.decode<ListPlace>(text) catch { _ => return false }
             m.go_to_list(place.list)
         },
-        .Answered(a) => m.lists_answered(a),
+        .Answered(a) => if a.key.starts_with("store-locations ") { m.store_answer(a) } else { m.lists_answered(a) },
         .Remembered(a) => m.lists_remembered(a),
         .Filled(f) => m.filled_in(f),
         .Typed(_) => m.lay_out_lists(),
@@ -357,6 +366,7 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
                 fields: [kit.Field { label: "Name", value: l.name }, kit.Field { label: "Kind", kind: "choice", value: kind_name(l.kind), choices: kind_names() }],
             })
         },
+        .StoreLocations => m.store_locations(),
         .Toggle { section, item } => toggle(mut m, section, item),
         .More { section, item } => {
             if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }
@@ -524,6 +534,7 @@ priv fn toggle(mut m: Model, section: u64, item: u64) {
 
 /// Does what a form asked for.
 pub fn Model.filled_in(mut m: Model, f: kit.Filled) {
+    if f.id.starts_with("store-") { m.store_form(f); return }
     let value = f.values.get(0) ?? ""
     let second = f.values.get(1) ?? ""
     let at = "/api/lists/${m.lists.id}"
