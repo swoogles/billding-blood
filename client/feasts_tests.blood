@@ -119,6 +119,35 @@ test "lunch shows from today on, and says when the next menu is missing" {
     assert was_asked(m, "/menus/2026-12/pdf")
 }
 
+test "a menu link shared to School is read once signed in, and the answer says what was read" {
+    let m = opened_at("school", "{\"url\":\"\",\"text\":\"Lunch https://x.finalsite.net/m.pdf.\",\"title\":\"\"}")
+    assert m.school.waiting == "https://x.finalsite.net/m.pdf" && !m.school.reading
+    recalled(mut m, "lunch", "")
+    looked_up(mut m, 200, "{\"days\":[],\"menus\":[]}")
+    assert m.school.reading && was_asked(m, "/api/menus") && was_asked(m, "https://x.finalsite.net/m.pdf") && m.school.waiting.is_empty()
+    let _ = happened(mut m, 3, std.json.encode(kit.Answer { key: "read", status: 200, body: "{\"month\":\"2026-12\",\"schoolDays\":15,\"noSchoolDays\":3,\"warnings\":[\"Nothing was read for 2026-12-11.\"]}" }))
+    assert !m.school.reading
+    assert m.school.read.is_some()
+    assert reads(m, "Read December 2026")
+    assert reads(m, "without school") && reads(m, "Nothing was read for 2026-12-11.")
+    update_school(mut m, .CheckRead)
+    assert was_asked(m, "/menus/2026-12/pdf")
+}
+
+test "a share with no link, a pasted link and a refused reading are each said" {
+    let m = opened_at("school", "{\"url\":\"\",\"text\":\"just words\",\"title\":\"\"}")
+    assert m.page.trouble.contains("didn't include a link") && m.school.waiting.is_empty()
+    recalled(mut m, "lunch", "")
+    looked_up(mut m, 200, "{\"days\":[],\"menus\":[]}")
+    update_school(mut m, .AddMenu)
+    let _ = happened(mut m, 11, "{\"id\":\"menu\",\"extra\":false,\"values\":[\"nothing\"]}")
+    assert m.page.trouble.contains("Paste the whole link") && !m.school.reading
+    let _ = happened(mut m, 11, "{\"id\":\"menu\",\"extra\":false,\"values\":[\"see www.finalsite.net/m.pdf\"]}")
+    assert m.school.reading && was_asked(m, "https://www.finalsite.net/m.pdf")
+    let _ = happened(mut m, 3, std.json.encode(kit.Answer { key: "read", status: 422, body: "That link isn't a PDF." }))
+    assert !m.school.reading && m.school.read.is_none() && m.page.trouble.contains("isn't a PDF")
+}
+
 test "School and Feasts ask people to sign in" {
     let m = opened_at("school", "{}")
     recalled(mut m, "lunch", "")

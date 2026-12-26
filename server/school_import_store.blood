@@ -1,15 +1,16 @@
 namespace billding
 
+/// `by` is who read it, or the database's own login for the import command.
 /// The parent upsert takes the same month row lock as Scala before replacing any days.
-priv fn save_school_menu(menu: school.ReadMenu, source: str, pdf: Vec<u8>) needs { Db } fails { DbFailed } {
+priv fn save_school_menu(menu: school.ReadMenu, source: str, pdf: Vec<u8>, by: Option<str> = .None) needs { Db } fails { DbFailed } {
     let month = "${menu.month}-01"
     all_or_nothing("school-import", || {
         let _ = Db.query("school-import-menu", """
             INSERT INTO school.menus (month, source_url, pdf, daily_note, read_by, read_at)
-            VALUES ($$1::text::date, $$2, $$3, $$4, session_user::text, now())
+            VALUES ($$1::text::date, $$2, $$3, $$4, coalesce($$5::text, session_user::text), now())
             ON CONFLICT (month) DO UPDATE SET source_url = EXCLUDED.source_url, pdf = EXCLUDED.pdf,
                 daily_note = EXCLUDED.daily_note, read_by = EXCLUDED.read_by, read_at = EXCLUDED.read_at
-            """, [t(month), t(source), pg.Param.ext(pg.BYTEA, true, .Some(pdf.clone())), maybe(menu.daily_note)])?
+            """, [t(month), t(source), pg.Param.ext(pg.BYTEA, true, .Some(pdf.clone())), maybe(menu.daily_note), maybe(by.clone())])?
         let _ = Db.query("school-import-clear", "DELETE FROM school.lunch_days WHERE month = $$1::text::date", [t(month)])?
         for day in menu.days {
             let _ = Db.query("school-import-day", """

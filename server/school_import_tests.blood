@@ -7,7 +7,8 @@ priv layer Db.SchoolImportTest(trace: Shared<Mutex<Vec<str>>>, reject_day: bool)
 
     fn query(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult fails { DbFailed } {
         Shared.with_mutex(trace) { mut steps => steps.push(stage.clone()) }
-        if stage == "school-import-menu" && (!sql.contains("session_user::text") || !params[2].binary) { fail DbFailed {} }
+        if stage == "school-import-menu" && (!sql.contains("session_user::text") || !params[2].binary || params.len() != 5) { fail DbFailed {} }
+        if stage == "school-import-menu" { Shared.with_mutex(trace) { mut steps => steps.push(if params[4].bytes is .Some(_) { "by someone" } else { "by the login" }) } }
         if stage == "school-import-day" && reject_day { fail DbFailed {} }
         pg.QueryResult { fields: [], rows: [], rows_affected: 1, command_tag: "" }
     }
@@ -28,7 +29,7 @@ test "the menu, replacement days and authenticated actor are saved in one transa
         }
         let steps = Shared.with_mutex(trace) { mut all => all.clone() }
         let end = if reject_day { "rollback school-import" } else { "commit school-import" }
-        assert steps == ["begin school-import", "school-import-menu", "school-import-clear", "school-import-day", end]
+        assert steps == ["begin school-import", "school-import-menu", "by the login", "school-import-clear", "school-import-day", end]
     }
 }
 
@@ -38,4 +39,17 @@ test "menu provenance accepts an HTTPS Finalsite PDF without a secret URL" {
     assert (try menu_source("https://example.test@finalsite.net/menu.pdf")).is_err()
     assert (try menu_source("https://finalsite.net/menu.pdf?token=example")).is_err()
     assert (try menu_source("http://finalsite.net/menu.pdf")).is_err()
+}
+
+test "a menu read in the browser is saved as the person who added it, and the command as the login" {
+    let menu = school.parse_menu(r#"{"month":"2028-02","days":[{"day":1,"items":["Soup"]}]}"#)?
+    for by in [Option<str>.Some("ana@example.com"), .None] {
+        let trace = Shared.new_mutex<Vec<str>>([])
+        defer Shared.release_mutex_with<Vec<str>>(move trace) { move all => let _ = move all }
+        provide { Db.SchoolImportTest(trace, false) } {
+            save_school_menu(menu, "https://finalsite.net/example/menu.pdf", std.bytes.of_str("%PDF-1.7"), by)?
+        }
+        let steps = Shared.with_mutex(trace) { mut all => all.clone() }
+        assert steps.contains(if by is .Some(_) { "by someone" } else { "by the login" })
+    }
 }

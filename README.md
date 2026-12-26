@@ -205,7 +205,7 @@ play works, and your own scripts that were opened there; adding and deleting scr
 if the page was closed meanwhile. A strip at the top says how many are waiting. A change the server refuses is
 dropped and said, and the list loads again. In Sayings, everything reads offline, and writing one down or deleting one
 waits the same way; families, kids, invites and sharing need a connection. In Feasts, everything works offline, and saving a
-recipe or adding one to Groceries waits the same way. School's lunches read offline, but not the PDFs. CB Buses never needs a connection: the timetable
+recipe or adding one to Groceries waits the same way. School's lunches read offline, but not the PDFs, and adding a menu needs a connection. CB Buses never needs a connection: the timetable
 is in the app, and trips stay on the device.
 
 - Lists that were never opened on the device can't be shown, only their names.
@@ -282,6 +282,7 @@ the last is there, so no request is ever larger than a megabyte. The page measur
   `auth.grants`, which either version's admin page manages.
 - `AUTH_SMTP_USER` and `AUTH_SMTP_PASSWORD`: the account sign-in links are sent from, such as Gmail with an app password. Without them there are no links.
   Optional with them: `AUTH_SMTP_HOST` (smtp.gmail.com), `AUTH_EMAIL_FROM`, `AUTH_EMAIL_FROM_NAME`. All as in the Scala apps.
+- `ANTHROPIC_API_KEY`, `LLM_MODEL_CHEAP`: also let School read a menu from its link or a share (`school/IMPORT.md`).
 - `SCHOOL_MENU_PAGE`: the school's own page of menus, for School to link to when the next one is missing. Optional.
 - `HELP_DATA_KEY`: what Help's records are sealed with, 32 bytes in base64, the same as the Scala app's
 - `AUTH_DEV_LOGIN=true`: sign in by typing an email. It works only on localhost, needs no key or

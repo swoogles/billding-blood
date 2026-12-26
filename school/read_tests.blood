@@ -1,0 +1,24 @@
+namespace school
+
+test "a reply with a fence and a sentence around it is read like the bare JSON" {
+    let m = parse_reply("Here it is:\n```json\n{\"month\":\"2028-02\",\"days\":[{\"day\":1,\"items\":[\"Soup\"]},{\"day\":2,\"noSchool\":true}]}\n```\nDone.")?
+    assert m.month == "2028-02" && m.days.len() == 2
+    let s = m.summary()
+    assert s.schoolDays == 1 && s.noSchoolDays == 1 && !s.warnings.is_empty()
+}
+
+test "a reply that isn't a menu, or has no lunch, is refused" {
+    for reply in ["sorry", "{\"month\":\"nope\",\"days\":[]}", "{\"month\":\"2028-02\",\"days\":[{\"day\":1,\"noSchool\":true}]}", "{\"month\":\"2028-02\""] {
+        assert (try parse_reply(reply)).is_err()
+    }
+}
+
+test "the first link in shared words, without the punctuation around it" {
+    assert first_link("Menu (see https://x.example/a.pdf).") == .Some("https://x.example/a.pdf")
+    assert first_link("https://en.example/Tea_(drink) ok") == .Some("https://en.example/Tea_(drink)")
+    assert first_link("go to WWW.Example.com/m.pdf, thanks") == .Some("https://WWW.Example.com/m.pdf")
+    assert first_link("no link here") == .None
+    assert shared_link("", "Lunch: http://a.example/m.pdf", "Title https://b.example/") == .Some("http://a.example/m.pdf")
+    assert shared_link("https://c.example/x.pdf", "https://d.example/", "") == .Some("https://c.example/x.pdf")
+    assert shared_link("", "", "") == .None
+}

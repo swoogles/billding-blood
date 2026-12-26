@@ -1,0 +1,75 @@
+/// Adding a month's lunch menu from its link, as the Scala app does (`SchoolApp.addMenu`, `MenuReader`): the PDF is fetched from the district's
+/// file host and only from there, sent whole to Claude to read, checked against the calendar, and saved over any earlier reading of the month.
+/// Whoever may use School may do it. What was read is saved at once, and the page shows the warnings beside a link to the PDF, so it can be checked.
+namespace billding
+
+/// The most a menu may be, as in the Scala app.
+priv const MENU_PDF_MOST: u64 = 15 * 1024 * 1024
+
+/// Fly closes a request that says nothing for a minute, so fetching the PDF and reading it share one.
+priv const MENU_FETCH_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 6000, headers_ms: 20_000, total_ms: 20_000, idle_ms: 15_000 }
+priv const MENU_READING_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 4000, headers_ms: 38_000, total_ms: 39_000, idle_ms: 38_000 }
+
+priv const NOT_A_PDF: str = "That link isn't a PDF. Use the link to the CBCS menu itself."
+
+/// `raw` as the address of a menu PDF, or what to tell someone. Only the district's file host (Finalsite), over https: the server
+/// never fetches anywhere else. `local` also allows this machine over http, for tests on a laptop.
+pub fn menu_link(raw: str, local: bool) -> Result<str, str> {
+    let link = raw.trim()
+    let .Some(url) = (try http.parse_url(link)).ok() else {
+        return .Err("That doesn't look like a link. Copy the whole address of the menu PDF.")
+    }
+    let host = std.text.ascii_lower_str(url.host)
+    let site = url.scheme is .Https && (host == "finalsite.net" || host.ends_with(".finalsite.net"))
+    let here = local && url.scheme is .Http && (host == "127.0.0.1" || host == "localhost")
+    if link.contains("@") || !(site || here) {
+        return .Err("That isn't a link to the school's menu file. Open the menu page, then share or copy the CBCS menu's link.")
+    }
+    let path = std.text.ascii_lower_str(url.target)
+    let end = path.find("?") ?? path.len()
+    let end = std.num.min(end, path.find("#") ?? path.len())
+    if !path[0..end].ends_with(".pdf") { return .Err(NOT_A_PDF) }
+    .Ok(link)
+}
+
+/// The PDF at `link`, which has already been checked: no redirects are followed, and it must be a PDF of a sensible size.
+priv fn fetch_menu(link: str) -> Vec<u8> needs { http.Client, std.sys.Stdio } fails { Refusal } {
+    let down = Refusal { status: 502, why: "Could not download that menu. Check the link and try again." }
+    let ask = http.ClientRequest.get(link).with_timeout(MENU_FETCH_PATIENCE).with_max_response_bytes(MENU_PDF_MOST + 1)
+        .with_header("User-Agent", "BilldingSoftware-School/1") catch { _ => fail down }
+    let reply = http.Client.execute(ask) catch {
+        e => {
+            if e is .Response { kind, .. } && kind is .BodyTooLarge { .. } { fail Refusal { status: 422, why: "That file is too big to be a lunch menu." } }
+            log("warn", "school-menu", "couldn't fetch the menu: ${e.describe()}", "")
+            fail down
+        }
+    }
+    if reply.status != 200 {
+        fail Refusal { status: 422, why: "The school's site answered ${reply.status} for that link. It may have changed; copy it again from the menu page." }
+    }
+    let bytes = reply.bytes()
+    if bytes.len() > MENU_PDF_MOST { fail Refusal { status: 422, why: "That file is too big to be a lunch menu." } }
+    if !std.bytes.starts_with(bytes, "%PDF") { fail Refusal { status: 422, why: NOT_A_PDF } }
+    let out: Vec<u8> = []
+    for b in bytes { out.push(b) }
+    out
+}
+
+/// Reads the menu at `link` and saves it as `by`'s reading of its month.
+pub fn add_menu(config: Config, link: str, by: str) -> school.MenuRead needs { Db, http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    let .Some(c) = config.classifier else { fail Refusal { status: 503, why: "Reading menus is not set up on the server yet." } }
+    let url = match menu_link(link, is_local(config.base_domain)) { .Ok(u) => u, .Err(why) => fail asks(why) }
+    let pdf = fetch_menu(url)?
+    let reply = c.read_files("school-menu", school.menu_prompt(), pdf.view_of(), [("application/pdf", pdf.len())], MENU_READING_PATIENCE)?
+    let menu = school.parse_reply(reply) catch {
+        e => {
+            log("warn", "school-menu", "the reply was no menu: ${e.why}", url)
+            fail Refusal { status: 502, why: "${e.why} Try again, or check the PDF is a lunch menu." }
+        }
+    }
+    save_school_menu(menu, url, pdf, .Some(by.clone())) catch {
+        _ => fail Refusal { status: 500, why: "Read it, but couldn't save it. Try again." }
+    }
+    log("info", "school-menu", "saved ${menu.month}: ${menu.days.len()} days, ${menu.warnings.len()} warning(s)", std.text.join(menu.warnings, " | "))
+    menu.summary()
+}

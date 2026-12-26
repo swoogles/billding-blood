@@ -1,0 +1,26 @@
+namespace billding
+
+test "only a PDF on the district's file host over https may be fetched" {
+    for ok in ["https://finalsite.net/m.pdf", "https://Resources.FINALSITE.net/a/b/menu.PDF", " https://x.finalsite.net/m.pdf?v=2#top "] {
+        assert menu_link(ok, false).is_ok()
+    }
+    for no in [
+        "http://x.finalsite.net/m.pdf", "https://notfinalsite.net/m.pdf", "https://finalsite.net.example.com/m.pdf", "https://example.com/m.pdf",
+        "https://user@x.finalsite.net/m.pdf", "https://x.finalsite.net/m.html", "https://x.finalsite.net/m.pdf.html", "https://x.finalsite.net/?m.pdf",
+        "ftp://x.finalsite.net/m.pdf", "not a link", "", "http://127.0.0.1:9/m.pdf", "https://127.0.0.1/m.pdf",
+    ] {
+        assert menu_link(no, false).is_err()
+    }
+}
+
+test "this machine over http is allowed only on a laptop" {
+    assert menu_link("http://127.0.0.1:9000/m.pdf", true).is_ok() && menu_link("http://localhost:9000/m.pdf", true).is_ok()
+    assert menu_link("http://127.0.0.1:9000/m.pdf", false).is_err() && menu_link("http://10.0.0.1/m.pdf", true).is_err()
+}
+
+test "the link is refused with words for the person" {
+    let why = match menu_link("https://example.com/m.pdf", false) { .Err(w) => w, .Ok(_) => "" }
+    assert why.contains("isn't a link to the school's menu file")
+    let why = match menu_link("https://x.finalsite.net/m", false) { .Err(w) => w, .Ok(_) => "" }
+    assert why.contains("isn't a PDF")
+}

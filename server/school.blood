@@ -3,6 +3,7 @@ namespace billding
 
 const LUNCH: u32 = 500
 const MENU_PDF: u32 = 501
+const MENU_ADD: u32 = 502
 
 /// The school's day, and not the server's.
 priv const YESTERDAY: str = "((now() AT TIME ZONE 'America/Denver')::date - 1)"
@@ -10,9 +11,16 @@ priv const YESTERDAY: str = "((now() AT TIME ZONE 'America/Denver')::date - 1)"
 pub fn school_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/lunch", LUNCH)?
     work(mut b, .Get, "/menus/{month}/pdf", MENU_PDF)?
+    work(mut b, .Post, "/api/menus", MENU_ADD)?
 }
 
-pub fn answer_school(config: Config, req: http.Request, route: u32) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+pub fn answer_school(config: Config, req: http.Request, route: u32, me: str) -> http.Response
+    needs { Db, http.Client, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    if route == MENU_ADD {
+        let link = sent<school.MenuLink>(req) catch { _ => fail asks("Send the menu's link.") }
+        return http.Response.json(200, add_menu(config, link.url, me)?)
+    }
     if route == MENU_PDF { return menu_pdf(req.param(0) ?? "")? }
     http.Response.json(200, lunch(config.menu_page)?)
 }

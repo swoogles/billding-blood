@@ -1,0 +1,86 @@
+/// Reading a month's menu with Claude, as the Scala app's `MenuReader` does: what it's asked, how its reply becomes a menu to save,
+/// and what's said of it afterwards. The checking of the reply is `parse_menu`, which the import command uses too.
+namespace school
+
+/// What reading a menu found, to show right away.
+@derive(std.Json)
+pub struct MenuRead {
+    pub month: str,
+    pub schoolDays: u64,
+    pub noSchoolDays: u64,
+    pub warnings: Vec<str> = [],
+}
+
+@derive(std.Json)
+pub struct MenuLink { pub url: str }
+
+/// The PDF itself goes to Claude along with this.
+pub fn menu_prompt() -> str { """
+This PDF is a school's lunch menu for one month, laid out as a calendar: one square per weekday, with the day of the month in the square's corner and that day's lunch inside it.
+
+Reply with JSON in exactly this shape:
+
+{
+  "month": "2026-12",
+  "dailyNote": "Fruit, white milk and chocolate skim milk offered daily.",
+  "days": [
+    { "day": 1, "items": ["Chicken Enchilada Casserole", "Salad"], "vegetarian": false, "allergens": ["dairy", "wheat"] },
+    { "day": 4, "items": ["Lasagna Rollups", "Salad", "Garlic Bread"], "vegetarian": true, "allergens": ["dairy", "egg", "soy", "wheat"] },
+    { "day": 21, "noSchool": true }
+  ]
+}
+
+Rules:
+- "month" is the menu's month and year, as YYYY-MM, from its title.
+- One entry in "days" for every square that has a day number, in order. "day" is the number in that square's corner: always take it from the same square as the food, never from a neighbor.
+- "items" is each dish in the square, top to bottom, as written. A dish name too long for one line wraps onto the next: join those lines into one item ("Chicken Enchilada" then "Casserole" is "Chicken Enchilada Casserole"; "Creamy Chicken & Vegetable" then "Casserole" is one item).
+- The allergen line at the bottom of a square (for example "V*dairy, egg, soy, wheat") is not a dish. "vegetarian" is true when it starts with V. "allergens" are the words after the *, in lowercase.
+- A square that says there is no school (or is a holiday or break) is { "day": N, "noSchool": true }. Put any other words in that square, such as an early release or a special event, in "note".
+- "dailyNote" is what the menu says applies every day, if anything. Leave out notices about applications, contacts and equal opportunity.
+- Skip squares with no day number, pictures, and the legend.
+""" }
+
+/// The menu in Claude's reply, which may have a code fence or a sentence around it, checked against the calendar.
+pub fn parse_reply(reply: str) -> ReadMenu fails { InvalidMenu } {
+    let from = reply.find("{") catch { _ => fail InvalidMenu { why: "The reply wasn't a menu." } }
+    let to = reply.len()
+    while to > from && reply.byte(to - 1) != 125 { to -= 1 }
+    if to <= from { fail InvalidMenu { why: "The reply wasn't a menu." } }
+    parse_menu(reply[from..to])?
+}
+
+/// What to show about a menu that was saved.
+pub fn ReadMenu.summary(m: ReadMenu) -> MenuRead {
+    let off: u64 = 0
+    for d in m.days { if d.noSchool { off += 1 } }
+    MenuRead { month: m.month.clone(), schoolDays: m.days.len() - off, noSchoolDays: off, warnings: m.warnings.clone() }
+}
+
+priv fn link_end(c: u8) -> bool { c <= 32 || c == 60 || c == 62 || c == 34 || c == 39 }
+
+/// The first web link in what was shared: an address starting http:// or https://, or www., with the punctuation around it left out.
+/// A share from a phone puts the link in its text, among other words.
+pub fn first_link(text: str) -> Option<str> {
+    let low = std.text.ascii_lower_str(text)
+    let at: Option<u64> = .None
+    for i in 0..low.len() {
+        if low[i..].starts_with("https://") || low[i..].starts_with("http://") || low[i..].starts_with("www.") { at = .Some(i); break }
+    }
+    let .Some(from) = at else { return .None }
+    let to = from
+    while to < text.len() && !link_end(text.byte(to)) { to += 1 }
+    // "(see https://x.com/a)." keeps the ")." outside, unless the link opened a bracket itself.
+    while to > from {
+        let c = text.byte(to - 1)
+        let opened = text[from..to].contains("(")
+        if c == 46 || c == 44 || c == 59 || c == 58 || c == 33 || c == 63 || c == 93 || c == 125 || (c == 41 && !opened) { to -= 1 } else { break }
+    }
+    let link = text[from..to].clone()
+    .Some(if std.text.ascii_lower_str(link).starts_with("www.") { "https://$link" } else { link })
+}
+
+/// The link in what an Android share sends: its `url`, else its `text`, else its `title`.
+pub fn shared_link(url: str, text: str, title: str) -> Option<str> {
+    for s in [url.clone(), text.clone(), title.clone()] { if first_link(s) is .Some(l) { return .Some(l) } }
+    .None
+}

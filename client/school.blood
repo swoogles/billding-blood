@@ -7,6 +7,18 @@ pub enum SchoolMsg {
     Day(u64),
     MenuPage,
     Menu(u64),
+    /// Asks for the link to a month's menu, to have it read.
+    AddMenu,
+    /// Opens the PDF of the menu that was just read.
+    CheckRead,
+}
+
+/// What an Android share sends to the page, which the address holds: the link may be in any of them.
+@derive(std.Json)
+priv struct Shared {
+    url: str = "",
+    text: str = "",
+    title: str = "",
 }
 
 pub struct School {
@@ -14,6 +26,10 @@ pub struct School {
     /// The days on screen, and the date of the one whose allergens are showing.
     pub shown: Vec<str> = [],
     pub open: str = "",
+    /// A menu's link shared here, waiting for the page to be signed in, and a menu being read and the one just read.
+    pub waiting: str = "",
+    pub reading: bool = false,
+    pub read: Option<school.MenuRead> = .None,
 }
 
 priv fn Model.take_lunch(mut m: Model, body: str) {
@@ -22,10 +38,53 @@ priv fn Model.take_lunch(mut m: Model, body: str) {
     m.page.stage = .Ready
 }
 
+/// Has a month's menu read from `link`, which the server fetches, reads and saves in a minute at most.
+priv fn Model.read_menu(mut m: Model, link: str) {
+    m.school.reading = true
+    m.school.read = .None
+    m.school.waiting = ""
+    m.page.trouble = ""
+    m.page.enclose("read", "/api/menus", std.json.encode(school.MenuLink { url: link.clone() }))
+    m.page.progress("Reading the menu. This can take up to a minute.", 1, 2)
+}
+
+priv fn Model.menu_read(mut m: Model, a: kit.Answer) {
+    m.school.reading = false
+    m.page.progress("", 0, 0)
+    if a.status == 401 { m.page.signed_out(); return }
+    if !a.is_good() { m.page.trouble = if a.status == 0 { "The connection dropped, so the menu wasn't read. Try again." } else { a.why() }; return }
+    let .Some(done) = (try std.json.decode<school.MenuRead>(a.body)).ok() else { m.page.trouble = NONSENSE; return }
+    m.school.read = .Some(done)
+    m.page.look_again("/api/lunch")
+}
+
+/// A share arrived, or the address changed: the link in it is read as soon as there's a signed-in page to read it.
+priv fn Model.shared_with(mut m: Model, text: str) {
+    let .Some(s) = (try std.json.decode<Shared>(text)).ok() else { return }
+    if s.url.is_empty() && s.text.is_empty() && s.title.is_empty() { return }
+    // What was shared is used once, and isn't left in the address to be read again.
+    m.page.put_in_address(false, "{}")
+    match school.shared_link(s.url, s.text, s.title) {
+        .Some(link) => { if m.page.stage == .Ready { m.read_menu(link) } else { m.school.waiting = link.clone() } },
+        .None => { m.page.trouble = "That share didn't include a link. Share the menu PDF's link, or add it with Add a menu." },
+    }
+}
+
 /// What the page says, for School.
 pub fn school_heard(mut m: Model, e: kit.Event) -> bool {
     match e {
-        .Went(_) => { if m.page.stage == .Loading { m.page.recall("lunch"); m.page.ask_who() } },
+        .Went(text) => {
+            if m.page.stage == .Loading { m.page.recall("lunch"); m.page.ask_who() }
+            m.shared_with(text)
+        },
+        .Filled(f) => {
+            if f.id == "menu" && !m.school.reading {
+                match school.first_link(f.values.get(0) ?? "") {
+                    .Some(link) => m.read_menu(link),
+                    .None => m.page.trouble = "Paste the whole link to the menu PDF, starting with https://",
+                }
+            }
+        },
         .Remembered(a) => {
             if a.key == "lunch" {
                 if a.is_good() && m.page.stage == .Loading { m.take_lunch(a.body) }
@@ -33,16 +92,18 @@ pub fn school_heard(mut m: Model, e: kit.Event) -> bool {
             }
         },
         .Answered(a) => {
+            if a.key == "read" { m.menu_read(a); m.lay_out_school(); return true }
             if m.page.is_old_look(a) { return true }
             if a.status == 401 { m.page.signed_out() }
             else if a.is_look() && m.page.viewed(a, "No connection, and the menu isn't on this device yet.") is .Some(body) {
                 m.take_lunch(body)
                 m.page.keep("lunch", body)
+                if !m.school.waiting.is_empty() { let link = m.school.waiting.clone(); m.read_menu(link) }
             }
             if m.page.is_due() { m.page.look_again("/api/lunch") }
         },
         .Look { back } => { if back { m.page.look_again("/api/lunch") } },
-        .Key(_) | .Typed(_) | .Added(_) | .Filled(_) | .NewsOver | .Changed => return true,
+        .Key(_) | .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
         _ => return false,
     }
     m.lay_out_school()
@@ -56,6 +117,15 @@ pub fn update_school(mut m: Model, msg: SchoolMsg) {
             m.school.open = if m.school.open == m.school.shown[i] { "" } else { m.school.shown[i].clone() }
         },
         .MenuPage => { let link = m.school.lunch.menuPage.clone(); m.page.open(link) },
+        .AddMenu => {
+            m.page.trouble = ""
+            m.page.show_form(kit.Form {
+                id: "menu", title: "Add a month's menu", ok: "Read it",
+                about: "Open the school's menu page, copy the CBCS menu's link and paste it here. Claude reads it, and you can check it against the PDF.",
+                fields: [kit.Field { label: "Link", kind: "link", hint: "https://" }],
+            })
+        },
+        .CheckRead => { if m.school.read is .Some(r) { m.page.open("/menus/${r.month}/pdf") } },
         .Menu(i) => { if i < m.school.lunch.menus.len() { let month = m.school.lunch.menus[i].month.clone(); m.page.open("/menus/$month/pdf") } },
     }
     m.lay_out_school()
@@ -78,14 +148,22 @@ priv fn day_row(m: Model, i: u64, d: school.Day, label: str, soon: str) -> kit.R
 }
 
 fn school_actions(m: Model) -> Vec<kit.Button<Msg>> {
-    if m.school.lunch.menuPage.is_empty() { return [] }
-    [school_button("menu-page", "Open the menu page", .MenuPage, .Plain)]
+    let out: Vec<kit.Button<Msg>> = []
+    if !m.school.lunch.menuPage.is_empty() { out.push(school_button("menu-page", "Open the menu page", .MenuPage, .Plain)) }
+    out.push(school_button("add-menu", "Add a menu", .AddMenu, .Plain))
+    out
 }
 
 priv fn lunch_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
     let today = m.page.today()
     let l = m.school.lunch.clone()
     let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("School lunch")]
+    if m.school.read is .Some(r) {
+        let said = "Read ${school.month_name(r.month)} ${r.month[0..4]}: ${r.schoolDays} school days, ${r.noSchoolDays} without school."
+        for n in m.page.note_rows<Msg>(said) { rows.push(n.clone()) }
+        for w in r.warnings { for n in m.page.note_rows<Msg>(w) { rows.push(n.clone()) } }
+        rows.push(kit.pick("Check it against the PDF", .School(.CheckRead)))
+    }
     if l.missing(today) is .Some(month) {
         for r in m.page.note_rows<Msg>("$month's menu isn't in yet.") { rows.push(r.clone()) }
     }

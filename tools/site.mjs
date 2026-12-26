@@ -67,7 +67,10 @@ for (const app of apps) {
     if (!fs.existsSync(`${to}/${f}`)) throw Error(`${from} has no ${f}`)
   }
   fs.writeFileSync(`${to}/index.html`, fill(about.page ?? 'page.html', html))
-  fs.writeFileSync(`${to}/app.webmanifest`, fill('app.webmanifest', json))
+  // An app that takes links from the share sheet (`"share": true`): they arrive in its address, as `?url=&text=&title=`.
+  const manifest = JSON.parse(fill('app.webmanifest', json))
+  if (about.share) manifest.share_target = { action: '/', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } }
+  fs.writeFileSync(`${to}/app.webmanifest`, JSON.stringify(manifest, null, 2) + '\n')
   // The service worker's list of files, and a version that changes when any of them does.
   // An app that isn't drawn by the Blood module names the few shared files it uses.
   for (const f of about.files ?? []) if (!shared.some(([path]) => path === `/${f}`)) throw Error(`${from}/app.json names ${f}, which isn't there`)

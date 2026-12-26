@@ -96,7 +96,7 @@ priv fn answer_app(config: Config, assets: Assets, app: str, req: http.Request, 
     else if app == "list" && route >= LIST_ROUTES && route < LIST_ROUTES + 100 { answer_list(req, route, me)? }
     else if app == "sayings" && route >= SAYINGS_ROUTES && route < SAYINGS_ROUTES + 100 { answer_sayings(config, req, route, me)? }
     else if app == "feasts" && route >= FEASTS_ROUTES && route < FEASTS_ROUTES + 100 { answer_feasts(config, req, route, me)? }
-    else if app == "school" && route >= SCHOOL_ROUTES && route < SCHOOL_ROUTES + 100 { answer_school(config, req, route)? }
+    else if app == "school" && route >= SCHOOL_ROUTES && route < SCHOOL_ROUTES + 100 { answer_school(config, req, route, me)? }
     else if app == "santa" && route >= SANTA_ROUTES && route < SANTA_ROUTES + 100 { answer_santa(config, req, route, me)? }
     else if app == "dance" && route >= DANCE_ROUTES && route < DANCE_ROUTES + 100 { answer_dance(config, req, route, me)? }
     else if app == "trmnl" && route >= TRMNL_ROUTES && route < TRMNL_ROUTES + 100 { answer_trmnl(config, assets, req, route, me)? }
