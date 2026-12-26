@@ -178,7 +178,7 @@ They work together without either keeping a copy of the other's facts, so there'
 - Lists shows recipe attribution as part of the check target. Choose ⋯ → Open recipe to visit Feasts. A single `kit.Field` of kind `sheet` offers actions in a shared bottom sheet.
 - Deciding what to buy (`feasts/buying.blood`) changes one trip and never the recipe. What's in the cart stays whatever is decided, and
   once a trip is put away the recipe starts from its usual needs again.
-- A Feasts page showing a recipe listens to Groceries, so what's checked off or removed in either version of Lists shows there.
+- Feasts listens for recipe and Groceries changes, so an open page stays up to date with both versions. Deleting a recipe leaves its current trip on Groceries.
 
 `Page.visit(app, path)` goes from any app to a place in another. The bar's own list of apps says where that is, and whether they may.
 
@@ -333,7 +333,7 @@ their own would be a setting the Scala page doesn't know, and it stops on those.
   rooms for topics by itself, every half hour, for both.
 - In DistributedDiscussion: joining by an id instead of a link, which only ever worked for people already in it.
 
-- In Feasts: deleting a recipe, and choosing which ingredients a step uses. A recipe is read from a link only over https, since
+- In Feasts: choosing which ingredients a step uses. A recipe is read from a link only over https, since
   this server's client won't follow plain http.
 - In School: reading a new month's menu, which the Scala app does; it shows here once it has.
 - In CB Buses: putting rides in another order, and telling Claude where you are. Trips saved in the Scala version, and links to them, don't open here.

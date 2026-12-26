@@ -18,6 +18,7 @@ pub enum FeastMsg {
     Usual(u64),
     Details,
     AsText,
+    Delete,
     Share,
     Source,
     /// Deciding what to buy this time, line by line, and putting it on Groceries.
@@ -72,11 +73,13 @@ pub struct Feasts {
     pub picks: Vec<feasts.Pick> = [],
     pub decided: bool = false,
     pub tweaking: u64 = 0,
-    /// Whether the page is hearing about changes to Groceries.
+    /// Whether the page is hearing about changes to recipes and Groceries.
     pub hearing: bool = false,
     /// What's being cooked, latest first. Kept on this device.
     pub cooking: Vec<Cooking> = [],
     pub offer: Option<Offer> = .None,
+    /// The recipe whose confirmed deletion is on its way.
+    pub deleting: str = "",
     /// The recipe whose form is open, "" for a new one, and what was typed in it.
     pub editing: str = "",
     pub typed: Vec<str> = [],
@@ -118,6 +121,7 @@ priv fn Model.take_recipes(mut m: Model, body: str) {
     m.feasts.view = v.clone()
     m.page.stage = .Ready
     m.keep_recipes()
+    m.prune_cooking()
     // What changed on Groceries shows, but doesn't undo what's been decided here.
     if !m.feasts.decided { m.feasts.picking = "" }
     else if m.recipe() is .Some(r) { feasts.note_cart(mut m.feasts.picks, r.trip) }
@@ -140,6 +144,17 @@ priv fn Model.keep_recipes(mut m: Model) {
 priv fn Model.keep_cooking(mut m: Model) {
     let body = std.json.encode(m.feasts.cooking)
     m.page.keep("cooking", body)
+}
+
+/// A removed recipe can no longer be resumed or offer a step timer.
+priv fn Model.prune_cooking(mut m: Model) {
+    let recipes = m.feasts.view
+    let still = m.feasts.cooking.filter(|c: Cooking| -> bool { recipes.find(c.recipe).is_some() })
+    if still.len() != m.feasts.cooking.len() {
+        m.feasts.cooking = still
+        m.keep_cooking()
+    }
+    if m.feasts.offer is .Some(o) && recipes.find(o.recipe).is_none() { m.feasts.offer = .None }
 }
 
 /// How far along the dish on screen is.
@@ -215,7 +230,10 @@ pub fn feasts_heard(mut m: Model, e: kit.Event) -> bool {
             if a.key == "recipes" {
                 if a.is_good() && m.page.stage == .Loading { m.take_recipes(a.body) }
                 m.page.look_again("/api/recipes")
-            } else if a.key == "cooking" && a.is_good() { m.feasts.cooking = std.json.decode<Vec<Cooking>>(a.body) ?? [] }
+            } else if a.key == "cooking" && a.is_good() {
+                m.feasts.cooking = std.json.decode<Vec<Cooking>>(a.body) ?? []
+                if m.page.stage == .Ready { m.prune_cooking() }
+            }
         },
         .Filled(f) => m.recipe_filled(f),
         .Typed(_) => {},
@@ -279,6 +297,7 @@ priv fn typed_of(r: feasts.Recipe) -> Vec<str> {
 
 priv fn Model.feasts_answered(mut m: Model, a: kit.Answer) {
     if a.key == "read" { m.photos_read(a); return }
+    if a.key == "deleted" { m.recipe_deleted(a); return }
     if m.page.is_old_look(a) { return }
     if a.status == 401 { m.page.signed_out(); return }
     if a.is_look() {
@@ -288,6 +307,21 @@ priv fn Model.feasts_answered(mut m: Model, a: kit.Answer) {
         if a.is_good() { m.take_recipes(a.body) }
     }
     if m.page.is_due() { m.page.look_again("/api/recipes") }
+}
+
+priv fn Model.recipe_deleted(mut m: Model, a: kit.Answer) {
+    let id = m.feasts.deleting.clone()
+    m.feasts.deleting = ""
+    if id.is_empty() { return }
+    if a.status == 401 { m.page.signed_out(); return }
+    if !a.is_good() { m.page.trouble = "Could not delete the recipe. ${a.why()}"; return }
+    m.feasts.view.recipes = m.feasts.view.recipes.filter(|r: feasts.Recipe| -> bool { r.id != id })
+    m.keep_recipes()
+    m.prune_cooking()
+    if m.feasts.place.recipe == id { m.feast_go(false, FeastPlace {}) }
+    // A look started before the deletion might still have the recipe.
+    m.page.look_away()
+    m.page.look_again("/api/recipes")
 }
 
 priv fn Model.show_recipe_form(mut m: Model, about: str) {
@@ -381,6 +415,15 @@ priv fn Model.ask_length(mut m: Model, about: str) {
 
 /// Saves what was typed in the form, or shows it again and says what's wrong.
 priv fn Model.recipe_filled(mut m: Model, f: kit.Filled) {
+    if f.id.starts_with("delete ") {
+        let .Some(r) = m.recipe() else { return }
+        if f.id != "delete ${r.id}" || !m.feasts.deleting.is_empty() { return }
+        if m.page.is_ahead() { m.page.trouble = "Wait for your changes to finish saving before deleting a recipe."; return }
+        m.feasts.deleting = r.id.clone()
+        m.page.trouble = ""
+        m.page.ask(kit.Request { op: "fetch", key: "deleted", method: "DELETE", path: "/api/recipes/${txt.url_part(r.id)}" })
+        return
+    }
     if f.id == "tweak" { m.tweak_filled(f); return }
     if f.id == "ingredient" { m.ingredient_filled(f); return }
     if f.id == "details" && f.values.len() == 6 {
@@ -445,7 +488,9 @@ priv fn Model.recipe_filled(mut m: Model, f: kit.Filled) {
     m.feasts.typed = f.values.clone()
     let seed = m.page.new_id()
     let read: Option<feasts.Recipe> = if m.feasts.drafting && m.feasts.draft is .Some(d) { .Some(d.recipe.clone()) } else { .None }
-    let was = m.feasts.view.find(m.feasts.editing) ?? read ?? feasts.Recipe { id: seed.clone(), title: "", createdBy: txt.first_name(m.page.who) }
+    let edited = m.feasts.view.find(m.feasts.editing)
+    if !m.feasts.editing.is_empty() && edited.is_none() { return }
+    let was = edited ?? read ?? feasts.Recipe { id: seed.clone(), title: "", createdBy: txt.first_name(m.page.who) }
     let servings: Option<u64> = (try std.num.parse_u64(f.values[1].trim())).ok()
     if servings == .Some(0) { servings = .None }
     let ingredients = feasts.read_ingredients(f.values[2], was.ingredients, seed)
@@ -491,8 +536,12 @@ pub fn update_feasts(mut m: Model, msg: FeastMsg) {
     }
     if msg is .Check { m.check_draft(); return }
     let .Some(r) = m.recipe() else { return }
+    if r.id == m.feasts.deleting { return }
     match msg {
         .Edit => { m.feast_go(true, FeastPlace { screen: "edit", recipe: here }); return },
+        .Delete => {
+            m.page.confirm("delete ${r.id}", "Delete “${r.title}”?", "This can't be undone.", "Delete")
+        },
         .Ingredient(n) => {
             if n >= r.ingredients.len() { return }
             m.feasts.ingredient = r.ingredients[n].id.clone()

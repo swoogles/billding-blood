@@ -254,7 +254,7 @@ pub fn Model.lay_out_feasts(mut m: Model) {
         m.start_picking()
         m.page.show_bar(.Add, "Add something else for this trip", "Something else for this trip")
     } else if screen == "edit" { m.page.show_bar(.Add, "Add an ingredient", "1 1/2 cups flour, sifted") } else { m.page.show_bar(if m.page.stage == .Ready && screen.is_empty() { .Search } else { .Hidden }, "Search the recipes", "Search titles and ingredients") }
-    let hearing = screen == "recipe" || screen == "buy"
+    let hearing = m.page.stage == .Ready
     if hearing != m.feasts.hearing {
         m.feasts.hearing = hearing
         m.page.listen(if hearing { "/api/groceries/live" } else { "" })
@@ -304,6 +304,7 @@ priv fn recipe_actions(m: Model) -> Vec<kit.Button<Msg>> {
     if m.feast_screen() == "edit" { out.push(feast_button("done", "Done", .Leave, .Primary)) }
     if m.feast_screen() != "recipe" { return out }
     let .Some(r) = m.recipe() else { return out }
+    if r.id == m.feasts.deleting { return out }
     out.push(feast_button("edit", "Edit", .Edit, .Plain))
     if !r.steps.is_empty() { out.push(feast_button("cook", "Cook", .Cook, .Plain)) }
     if !r.trip.is_empty() {
@@ -312,6 +313,7 @@ priv fn recipe_actions(m: Model) -> Vec<kit.Button<Msg>> {
     } else if !r.buyable().is_empty() {
         out.push(feast_button("groceries", "Add to Groceries", .Choose, .Primary))
     }
+    if m.feasts.deleting.is_empty() { out.push(feast_button("delete", "Delete", .Delete, .Danger)) }
     out
 }
 
@@ -329,6 +331,9 @@ priv fn feasts_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
 }
 
 priv fn feasts_band(m: Model, empty: bool) -> Option<kit.Band<Msg>> {
+    if !m.feasts.deleting.is_empty() && m.feasts.deleting == m.feasts.place.recipe {
+        return .Some(kit.Band { text: "Deleting recipe…", buttons: [] })
+    }
     if empty && m.feast_screen() == "buy" {
         return .Some(kit.Band { text: "Select an ingredient or add an item below.", buttons: [] })
     }

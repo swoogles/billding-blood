@@ -115,5 +115,9 @@ priv fn welcomes(app: str, back: str, email: str) -> bool needs { Db } fails { D
 /// A short text for each of `ids` in `app` that is different after any change to what its page shows.
 /// Only an app whose pages listen needs one.
 priv fn prints_of(app: str, ids: Vec<str>) -> Map<str, str> needs { Db } fails { DbFailed } {
-    if app == "list" { list_prints(ids)? } else if app == DISCUSS { talk_prints(ids)? } else if app == OPENSPACES { event_prints(ids)? } else { Map.new() }
+    if app == "list" { list_prints(ids)? }
+    else if app == "feasts" { feasts_prints(ids)? }
+    else if app == DISCUSS { talk_prints(ids)? }
+    else if app == OPENSPACES { event_prints(ids)? }
+    else { Map.new() }
 }

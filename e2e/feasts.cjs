@@ -283,6 +283,47 @@ run(async person => {
   check('the key is never logged', !serverErrors().join().includes('stub-key'))
   await down(); await up()
   check('nonsense is turned down', (await p.api('PUT', '/api/recipes/x', { id: 'x', title: ' ' })).status() === 400)
+
+  const recipePath = `/api/recipes/${id}`
+  const exists = () => sql(`SELECT count(*) FROM feasts.recipes WHERE id = '${id}'`) === '1'
+  const anonymous = await person('feasts.family')
+  check('deletion requires sign-in', (await anonymous.api('DELETE', recipePath)).status() === 401)
+  check('deletion requires Feasts access', [401, 403].includes((await stranger.api('DELETE', recipePath)).status()) && exists())
+
+  await p.goto(`${p.site}/?recipe=${id}`)
+  await until('the recipe to delete', has(p, SOUP, '1. Soften the leeks.'))
+  const remove = () => p.locator('#actions button:text-is("Delete")').click()
+  await remove()
+  check('confirmation names the recipe', (await p.textContent('dialog h2')).includes(SOUP))
+  await p.click('dialog [value=cancel]')
+  check('cancel keeps the recipe', exists() && await has(p, '1. Soften the leeks.')())
+
+  const unavailable = route => route.request().method() === 'DELETE'
+    ? route.fulfill({ status: 503, body: 'Try again in a moment.' })
+    : route.continue()
+  await p.route(`**${recipePath}`, unavailable)
+  await remove(); await p.click('dialog [value=ok]')
+  await until('a failed delete leaves the recipe and explains what happened', has(p, 'Could not delete the recipe', 'Try again in a moment.', '1. Soften the leeks.'))
+  check('the recipe is still there', exists())
+  await p.unroute(`**${recipePath}`, unavailable)
+
+  const observer = await person('feasts.family', 'admin@example.com', `/?recipe=${id}`)
+  await until('another cook has the recipe open', has(observer, SOUP, 'Cook'))
+  await tap(observer, 'Cook')
+  await until('the other cook has started', has(observer, 'Get these out'))
+  await remove(); await p.click('dialog [value=ok]')
+  await until('confirmed deletion returns to the recipes', async () => new URL(p.url()).search === '' && !exists() && !(await tree(p)).includes(SOUP))
+  await until('another open page hears it has gone', has(observer, "That recipe isn't here any more."), LONG)
+  const cached = page => page.evaluate(id => ['recipes', 'cooking'].every(key => {
+    const saved = localStorage.getItem(`feasts.kept.${key}`)
+    return saved !== null && !saved.includes(`"${id}"`)
+  }), id)
+  await until('the deleted recipe is gone from both the offline recipes and cooking', async () => await cached(p) && await cached(observer))
+  check('the current grocery trip is left intact', onList() === `bread${n} - -`)
+  check('retrying a delete is harmless', (await p.api('DELETE', recipePath)).status() === 204)
+  await p.goto(`${p.site}/recipes/${id}`)
+  await until('an old link says the recipe is gone', has(p, "That recipe isn't here any more."))
+
   check('no server errors', serverErrors().length === 0, serverErrors())
   sql(`DELETE FROM feasts.recipes WHERE title LIKE '% ${n}'; UPDATE list.items SET deleted_at = now() WHERE name LIKE '%${n}'`)
 })

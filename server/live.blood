@@ -84,6 +84,9 @@ pub layer Live.Hub: Live needs { Db, http.SseHub } {
 
     fn look(app: str, id: str) {
         if http.SseHub.subscriber_count(topic_of(app, id)) > 0 { look_at(watched, app, [id.clone()]) ?? () }
+        if app == "list" && id == GROCERIES && http.SseHub.subscriber_count(topic_of("feasts", id)) > 0 {
+            look_at(watched, "feasts", [id.clone()]) ?? ()
+        }
     }
 
     fn beat(now_ms: u64) {
