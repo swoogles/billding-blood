@@ -11,6 +11,11 @@ kill_timeout = "30s"
   # DATABASE_URL, AUTH_SIGNING_KEY and AUTH_{GOOGLE,GITHUB}_CLIENT_{ID,SECRET} are Fly secrets,
   # and so are the bucket's five.
 
+# Migrations are this version's (M7): every schema's, on the same history tables Flyway kept. A failing one stops the
+# release and the previous one keeps serving (rehearsed on billding-rehearsal). Scala applies none with MIGRATIONS_OWNER=blood.
+[deploy]
+  release_command = "/app/migrate up"
+
 # The web server, and the Secret Santa letter sender (JOBS.md) on an always-on machine of its own. The sender only
 # sends while `jobs.schedules` has santa enabled, and it is the only sender: Scala's stopped at e4e7d37.
 [processes]

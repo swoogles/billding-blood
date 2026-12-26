@@ -43,7 +43,7 @@ The server checks its settings at startup and says which one is wrong in its log
 ## Rehearse migrations before changing ownership
 
 The image includes `/app/migrate` and the SQL files. Its default command starts only the server.
-Leave `fly.toml` unchanged on production until the [handoff checks](leaving_Scala.md) pass.
+Since 2026-12-26 production runs `release_command = "/app/migrate up"` too, and Scala applies none (`MIGRATIONS_OWNER=blood` on `billding-software`; unset it to give them back).
 Use a separate Fly app connected only to an isolated database branch, with external effects disabled.
 Run `/app/migrate validate` there first, compare history to the expected version of every schema,
 then rehearse `[deploy]` with `release_command = "/app/migrate up"` in the test app's configuration.
