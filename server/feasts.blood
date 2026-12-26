@@ -81,8 +81,8 @@ priv fn reader(config: Config) -> Classifier fails { Refusal } {
 /// Keeps a piece of the photos `me` is sending until they're read.
 priv fn shelve(req: http.Request, id: str, me: str) needs { Shelf, std.sys.Clock } fails { Refusal } {
     check_id(id, "upload")?
-    let from = std.num.parse_u64(asked(query_of(req), "from")) catch { _ => fail asks("That request didn't make sense.") }
-    if from + req.body_bytes().len() > MAX_HELD { fail asks("That's over ${MAX_HELD / 1_048_576} MB in all. Send fewer photos, or a smaller PDF.") }
+    let from = chunk_from(query_of(req), req.body_bytes().len(), MAX_HELD,
+        asks("That's over ${MAX_HELD / 1_048_576} MB in all. Send fewer photos, or a smaller PDF."))?
     if !Shelf.put("$me/$id", from, req.body_bytes(), seconds_now()) { fail Refusal { status: 409, why: "The photos didn't all arrive. Try again." } }
 }
 

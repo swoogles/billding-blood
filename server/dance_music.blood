@@ -83,9 +83,10 @@ priv fn waiting_as(upload: str) -> str fails { Refusal } {
 /// Takes the part of a song from `from` on. Sending one again is harmless.
 fn take_part(req: http.Request, me: str) needs { Db } fails { DbFailed, Refusal } {
     let name = waiting_as(req.param(1) ?? "")?
-    let from = std.num.parse_u64(asked(query_of(req), "from")) catch { _ => fail asks("That request didn't make sense.") }
+    let too_big = asks("That song is over 9.8 MB. Export it as an mp3 at 192 kbps and try again.")
+    let from = chunk_from(query_of(req), req.body_bytes().len(), dance.MAX_SONG, too_big)?
+    if req.body_bytes().is_empty() { fail too_big }
     let part = req.body_bytes().to_vec()
-    if part.is_empty() || from > dance.MAX_SONG || from + part.len() > dance.MAX_SONG { fail asks("That song is over 9.8 MB. Export it as an mp3 at 192 kbps and try again.") }
     let bytes = pg.Param.ext(pg.BYTEA, true, .Some(move part))
     let done = if from == 0 {
         Db.query("dance-song-start", """

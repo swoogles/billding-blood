@@ -9,6 +9,13 @@ pub struct Refusal {
 
 pub fn asks(why: str) -> Refusal { Refusal { status: 400, why: why.clone() } }
 
+/// Check the offset before subtracting it: even a full-width offset must fit the file.
+fn chunk_from(query: Vec<(str, str)>, size: u64, limit: u64, too_big: Refusal) -> u64 fails { Refusal } {
+    let from = std.num.parse_u64(asked(query, "from")) catch { _ => fail asks("That request didn't make sense.") }
+    if from > limit || size > limit - from { fail too_big.clone() }
+    from
+}
+
 pub fn no_such(what: str) -> Refusal { Refusal { status: 404, why: "No such $what." } }
 
 pub fn Refusal.response(r: Refusal) -> http.Response { http.Response.text(r.status, r.why.clone()) }

@@ -1,0 +1,9 @@
+namespace billding
+
+test "a chunk may end exactly at the file limit" {
+    let big = asks("Too large.")
+    assert (try chunk_from([], 1, 8, big)) is .Err(e) && e.why == "That request didn't make sense."
+    assert (try chunk_from([("from", "6")], 2, 8, big)) is .Ok(6)
+    assert (try chunk_from([("from", "6")], 3, 8, big)) is .Err(e) && e.why == big.why
+    assert (try chunk_from([("from", "18446744073709551615")], 1, 8, big)) is .Err(e) && e.why == big.why
+}

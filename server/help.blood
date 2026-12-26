@@ -53,8 +53,7 @@ pub fn answer_help(config: Config, req: http.Request, route: u32, me: str) -> ht
         })?)
     } else if route == HELP_PART {
         check_id(req.param(1) ?? "", "upload")?
-        let from = std.num.parse_u64(asked(query_of(req), "from")) catch { _ => fail asks("That request didn't make sense.") }
-        if from + req.body_bytes().len() > help.MAX_PDF { fail bad_pdf() }
+        let from = chunk_from(query_of(req), req.body_bytes().len(), help.MAX_PDF, bad_pdf())?
         if !Shelf.put(upload, from, req.body_bytes(), seconds_now()) { fail Refusal { status: 409, why: "The PDF didn't all arrive. Try again." } }
         http.Response.status(204)
     } else if route == HELP_ADD { http.Response.json(200, keep_pdf(vault, me, first, upload, sent<SentPdf>(req)?)?) }
