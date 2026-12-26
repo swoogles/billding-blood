@@ -123,7 +123,12 @@ the matching `leaving_Scala.md` items.
      `leaving-mcp`; per-app ports follow from its checklist.
    - **Move every Scala name to Blood** (the apex, the wildcard's names, sign-in callbacks) the same way as openspaces
      (`APEX_APPS`), rehearsed, one name at a time; ask the owner before changing the apex and wildcard records.
-   - Before M7, also port the Dance organizer's Google connect routes (branch `leaving-dance-connect`).
+   - Before M7, also port the Dance organizer's Google connect routes (done, live).
+   - **OAuth at the end of M7:** Scala's and Blood's provider callbacks share a path (`/callback/{google,github}` on the
+     `auth.` host), so once Blood serves `auth.billdingsoftware.com`, set Blood's `AUTH_GOOGLE_*`, `AUTH_GITHUB_*` and
+     `AUTH_SIGNING_KEY` to Scala's values (copied over ssh, never printed). `SCALA_SIGNING_KEY` and `DANCE_GOOGLE_CLIENT_*`
+     then fall back to them and can be unset; Lists and Help subscriptions keep working. Delete the Blood-only OAuth apps
+     (callbacks at `auth.blood.`) once no `*.blood.` name is in use. MCP clients only re-authenticate once.
 
 ## Automation (OpenCode)
 
