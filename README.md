@@ -1,7 +1,12 @@
 # billding-blood
 
-An experiment: billding-software's "Learn your lines", Lists, Sayings, Family Feasts, School, CB Buses, Traffic, Highlights, Secret Santa, Move the Butte, DistributedDiscussion, OpenSpaces, TRMNL, Help and Hali, rewritten in [Blood](https://github.com/anomalyco/blood)
-0.0.19, server and browser, to compare with the Scala version. It runs on Fly as `billding-blood`, beside it and on the same database:
+Billding Software's 16 apps run on Fly as `billding-blood`, with [Blood](https://github.com/anomalyco/blood) on the server and in the browser.
+Scala was [retired on 2026-12-26](leaving_Scala.md). References below to running both servers describe the migration period.
+
+**[Shared components and reuse plan](FOUNDATION.md)** — the app inventory, community package survey and next task. Check it before adding a component or starting an app.
+
+App links:
+https://physics.blood.billdingsoftware.com,
 https://lines.blood.billdingsoftware.com, https://list.family.blood.billdingsoftware.com, https://sayings.blood.billdingsoftware.com,
 https://feasts.family.blood.billdingsoftware.com, https://school.family.blood.billdingsoftware.com,
 https://bus.blood.billdingsoftware.com, https://traffic.blood.billdingsoftware.com, https://highlights.blood.billdingsoftware.com, https://santa.blood.billdingsoftware.com, https://dance.blood.billdingsoftware.com, https://discuss.blood.billdingsoftware.com, https://openspaces.blood.billdingsoftware.com, https://trmnl.blood.billdingsoftware.com, https://help.blood.billdingsoftware.com and https://hali.blood.billdingsoftware.com.

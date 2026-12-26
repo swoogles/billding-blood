@@ -1,0 +1,150 @@
+# Sharing code across the Blood apps
+
+**Next: R1 — protect pending edits in one place.** Start with `Page.looked` in
+[kit/sync.blood](kit/sync.blood), then compare `take_recipes`, `take_sayings` and `take_state`.
+All three currently make the same decision before replacing what's on screen.
+No implementation work is in progress.
+
+## Resume here
+
+1. Read [AGENTS.md](AGENTS.md) and [Shared first](README.md#shared-first). Start a worktree from current `origin/main`.
+   Check `git log -5 --oneline` and `git diff --stat 1fe0e90..HEAD` for changes since the inventory.
+2. Pick one unchecked item. Replace **Next** with its ID, branch, owner and first unfinished step.
+   If blocked, record what would unblock it and pick an independent item.
+3. Capture current behavior with a test, then change the smallest shared part and its callers together.
+   A decision to keep implementations separate can close an item if the differing requirements are recorded.
+4. Before stopping, update the affected inventory rows, check only verified work, append a log entry
+   and point **Next** at the next concrete step. Keep this file as the handoff across sessions.
+
+## Inventory at `1fe0e90` · 2026-12-26
+
+[Cutover is complete](leaving_Scala.md). Blood owns migrations, jobs, OAuth, MCP and bucket configuration.
+Keep compatibility with stored data, keys, bookmarks and offline devices. Historical Scala fixtures still test those promises.
+
+There are **16 apps** in [the server registry](server/apps.blood), plus the HTML home page.
+**15** browser entry points use `begin` for at least one screen. Physics uses its own renderer;
+Traffic uses both paths. `home` isn't a seventeenth registered app. The table names the app directory
+under `web/apps/`; the final column is the browser suite to start with.
+
+| App | Shared code already in use | What belongs to the app | Suite |
+|---|---|---|---|
+| Learn your lines `lines` | Common page and account bar | Script layout, cues and rehearsal | `lines` |
+| Lists `list` | `cookbook`, queued writes, live stream, `locate_now` | Merge keys, trip state and saved stores | `lists`, `store_locations` |
+| Family Feasts `feasts` | `cookbook`, Lists groceries API, queued writes, timers, `Page.turn` | Recipe defaults and current cooking decisions | `feasts`, `turning` |
+| School `school` | `Page.viewed`, stage rows, `Classifier.read_files` | Approved PDF sources and calendar validation | `school`, `school_read` |
+| CB Buses `bus` | Page, device storage and public MCP | Timetable, trip planning and legacy links | `bus` |
+| Physics Sandbox `physics` | `appBar`, site build, browser harness | Worker, physics Wasm and GPU simulation | `physics` |
+| Traffic `traffic` | `appBar`, kit for small roads, public MCP | `highway` Wasm and `traffic` rules | `traffic`, `highway` |
+| Blood highlights `highlights` | `kit/reading`, `txt/code`, display via `panel` | Source verification and post selection | `highlights` |
+| Sayings `sayings` | Queued writes, `Page.send_photos`, bucket | Family membership, sharing and attachments | `sayings` |
+| Secret Santa `santa` | Stage rows, mail and job infrastructure | Draws and once-only assignment delivery | `santa`, `santa_organize` |
+| Move the Butte `dance` | `Page.send_straight`, player, `media`, calendar support | Choreography, alignment and publishing | `dance`, `dance_film` |
+| DistributedDiscussion `distributeddiscussion` | `Page.send_straight`, tape, `media`, live stream | Turn ownership and episode assembly | `discuss`, `discuss_making` |
+| OpenSpaces `openspaces` | Stage, live stream, `locate_now`, MCP | Event lock, participation and expiring locations | `openspaces`, `mcp_openspaces` |
+| TRMNL `trmnl` | Queued writes, `ical`, `ink`, `panel` | Device settings and screen rotation | `trmnl`, `display` |
+| Help `help` | `Page.viewed`, file chunks, `pdftext`, vault | Private state stays off device; revision checks | `help` |
+| Hali `hali` | Stage rows, `Page.send_photos`, bucket | Album and `reel` Wasm playback | `hali` |
+
+### Where a new feature should go
+
+The [30 workspace members](workspace.blood) are the 16 app domains (`discuss` for DistributedDiscussion),
+two additional browser modules (`highway` and `reel`), and the following 12 packages:
+
+| Start here | Responsibility and boundary |
+|---|---|
+| `client`, `kit` | `client/app.blood` dispatches; client models own decisions. Extend `kit/parts`, `sections`, `stage`, `sync` and `words` for reusable controls, state and accessibility. Keep app names out of kit. |
+| `txt`, `cookbook` | Pure text/date/layout helpers and shared food vocabulary. Preserve the one-way `feasts → list` dependency through `list/groceries.blood`. |
+| `ical`, `pdftext`, `ink`, `panel` | Calendar rules, PDF extraction, monochrome drawing and display composition. Only `panel` needs to know which app supplies each screen here. |
+| `media`, `server` | Reuse ffmpeg operations, request checks, access, storage, live updates and jobs. Keep app permissions and side effects explicit at each entry point. |
+| `migrate`, `runner` | Migration logic and executable. Add new migrations; preserve applied history. |
+
+Outside the workspace, `web/` owns browser capabilities, installation and offline delivery;
+`tools/site.mjs` assembles the pages; `e2e/harness.cjs` and `e2e/copies.cjs` isolate browser tests.
+For a new app, follow [Adding an app](README.md#adding-an-app), add its row here, and document any
+custom renderer, persistence policy or permission boundary. Check for an existing API before adding a dependency.
+
+## Work queue
+
+### First pass: remove repeated decisions
+
+- [ ] **R1 · Pending edits.** `client/{feasts,sayings,trmnl}.blood` each set `sync.stale` and return when
+  `is_ahead()` and `.Ready`. Move this decision to `kit/sync.blood`. Check cached loads as well as
+  network replies before deciding where to call it. Leave decoding and saving in each app.
+  Test first load, ready with writes pending, and refresh after the last acknowledgement.
+  Done when the three copies are gone and `feasts sayings trmnl` pass. Dance uses `known` and Lists checks list identity; preserve both.
+- [ ] **R2 · OpenSpaces participation.** `server/openspaces_entities.blood`, `mcp_openspaces.blood`
+  and `mcp_openspaces_view.blood` repeat the same `WITH m AS` query. Share the SQL for counting the
+  creator exactly once, including when there is no explicit interest row. Keep the columns exposed to
+  each caller separate. Compare browser, MCP list and snapshot with and without that row and after
+  transfer of ownership. Run `openspaces_entities mcp_openspaces`.
+- [ ] **R3 · Upload chunks.** `server/{feasts,help,dance_music}.blood` all parse `from` and check
+  chunk bounds. Centralize offset parsing and a safe size check in `server/requests.blood`.
+  Keep per-app limits, error copy and storage: Help and Feasts use `Shelf`, Dance uses PostgreSQL.
+  Cover missing offset, exact limit, oversize, out-of-order chunks and retry. Run `feasts help dance_music`.
+- [ ] **R4 · Location errors.** Compare `client/list_places.blood` and `client/openspaces_where.blood`.
+  Both use `Page.locate_now` and repeat the same permission-denied and retry messages. Give `kit` one
+  answer helper if both callers can use it unchanged. Test denied, unavailable and success in
+  `store_locations openspaces_live`. Never persist an OpenSpaces fix through the Lists path.
+
+### Second pass: keep the inventory accurate
+
+- [ ] **R5 · Registration check.** Compare `apps()` against `web/apps/*/app.json`, `client/app.blood`,
+  `tools/site.mjs` and `e2e/all.cjs`. Test a missing entry and duplicate ID. Account for `home`,
+  Physics, Traffic's two paths, `list → lists` and `distributeddiscussion → discuss`.
+  Check MCP exposure separately against `agent_apps()`; adding an app must never grant tool access.
+- [ ] **R6 · Retire old instructions.** Reconcile README database, jobs, sign-in, live updates and
+  “Not done” sections against [M7](leaving_Scala.md#m7-production-cutover), [DEPLOY.md](DEPLOY.md)
+  and current tests. Remove requirements to update or run Scala. Preserve recovery instructions,
+  compatibility fixtures and historical key names. Verify each documented command exists.
+- [ ] **R7 · HTML comparison.** Run the `blood-html` trial below and record the adoption decision.
+- [ ] **R8 · Search comparison.** Run the independent `blood-nfd` trial below and record the adoption decision.
+
+## Community survey
+
+Reviewed [Awesome Blood at 8eb2225](https://github.com/rbobillot/awesome-blood/blob/8eb22254b55c7666fefb0da6ecae51777f4575a1/README.md)
+and the project documentation linked below on 2026-12-26. Its passing status covers upstream builds/tests.
+Local compatibility, resource use and security still need review. No new package was installed.
+
+**Already reused:** [blood-mcp](https://github.com/jamesward/blood-mcp) is pinned at `4b13fe6`
+in [server/package.blood](server/package.blood); [blood-jwt](https://github.com/jamesward/blood-jwt)
+is locked as `jose` at `eea937c` in [package.lock](package.lock). Check [workspace grants](workspace.blood)
+on updates. First-party dependencies already include `ui`, `pg`, `http`, `tls`, `time`, `image`
+and `pdf`. Local code often adds a specific behavior: `pdftext` uses font maps and positions on top of `pdf`.
+
+| Candidate | Decision and evidence to collect |
+|---|---|
+| [blood-html](https://github.com/jamesward/blood-html) | **R7 · Try first.** Compare `whatwg.text`, selectors and raw script handling with `txt/html.blood` and `feasts/pages.blood`. Run `txt/html_tests.blood` and Feasts fixtures for entities, malformed tags, hidden text, JSON-LD and text limits. Measure peak memory on a large page; a full tree may cost more. Keep recipe selection local. |
+| [blood-nfd](https://github.com/tedin7/blood-nfd) | **R8 · Try for search only.** Compare composed and decomposed accents in Feasts and `server/mcp_openspaces.blood`. Measure Wasm size. `list/entry.blood` uses `txt.folded` for merge keys and Dance uses it for display. Require unchanged `list/scala_tests.blood` fixtures and keep search folding separate. Review MIT and Unicode notices. |
+| [blood-fetch](https://github.com/jamesward/blood-fetch) | **Hold.** Overlaps `server/feasts_link.blood` redirect and size control. Adds its own TLS 1.2 path with unaudited crypto. Require a separate security review. School's host restriction and no-redirect rule must survive any transport change. |
+| [Type O](https://github.com/oorestisime/type-o) | **Revisit with a second provider.** Typed answers and PDF/image support overlap `server/classifier.blood`. First demonstrate equivalent timeouts, schema handling and fake-provider tests for Lists, Feasts and School. |
+| [blood-testcontainers](https://github.com/jamesward/blood-testcontainers) | **Optional CI experiment.** Could supply clean PostgreSQL for `tools/test-migrate.sh` where Docker exists. Compare startup, cleanup after failure and parallel isolation against today's disposable copies. Keep the local path Docker-free. |
+| [blood-math3d](https://github.com/yusakman/blood-math3d) | **Defer.** Matrix, vector and camera routines are plausible for new 3D work. Establish common coordinate conventions and a measured benefit across two renderers before adding a Wasm boundary. |
+| [blood-feed](https://github.com/jamesward/blood-feed) | **Skip for calendars.** RSS/Atom items cannot supply the iCalendar recurrence and time-zone behavior used by `server/feeds.blood`. |
+
+**Adoption rule:** record the exact upstream revision, license, recent maintenance, compiler version,
+transitive dependencies and capability changes. Compare against existing fixtures on each affected target.
+Record what code can be deleted, size or latency changes and a rollback path. Adopt only if the result
+preserves the required behavior and reduces maintenance. Pin the revision and review the lockfile.
+Repeat the survey on toolchain upgrades and before writing a new parser, protocol or adapter.
+
+## Verification and handoff
+
+Refresh the baseline from the repository root. These are direct call sites; inspect wrappers before
+concluding that an app lacks a feature.
+
+```sh
+rg 'AppInfo \{ name:' server/apps.blood
+rg -l 'begin\(' web/apps/*/app.js
+rg 'page\.(viewed|write|listen|turn|locate_now|send_photos|send_straight)\(' client
+rg 'source: \.(Blood|Git)' */package.blood
+rg 'url: "https://github.com/' package.lock | sort -u
+```
+
+For code changes run focused `blood test` targets, `blood check`, `blood lint`, `./build.sh` and the
+affected suites, e.g. `node e2e/all.cjs feasts sayings trmnl`. Use the harness's disposable databases;
+never test on `billding_blood`. Run the full browser suite for changes to the common shell.
+Record failures and skipped checks explicitly. Deployment is separate.
+
+| Date / item | Evidence and decision | Blocker or next action |
+|---|---|---|
+| 2026-12-26 · Baseline | Inspected registry, manifests, lockfile, browser entries, repeated client/server code and upstream docs at the revisions above. Documentation only; no runtime tests or package trials. | R1: write the three state cases in `kit/kit_tests.blood`. |
