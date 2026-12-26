@@ -365,6 +365,13 @@ run(async person => {
   check('the recipe is still there', exists())
   await p.unroute(`**${recipePath}`, unavailable)
 
+  // What the app serves of it, apart from who changed it when.
+  const whole = async () => {
+    const r = (await (await p.api('GET', '/api/recipes')).json()).recipes.find(r => r.id === id) ?? {}
+    for (const k of Object.keys(r)) if (/(At|By)$/.test(k)) delete r[k]
+    return JSON.stringify(r)
+  }
+  const beforeDeleting = await whole()
   const observer = await person('feasts.family', 'admin@example.com', `/?recipe=${id}`)
   await until('another cook has the recipe open', has(observer, SOUP, 'Cook'))
   await tap(observer, 'Cook')
@@ -378,6 +385,10 @@ run(async person => {
   }), id)
   await until('the deleted recipe is gone from both the offline recipes and cooking', async () => await cached(p) && await cached(observer))
   check('the current grocery trip is left intact', onList() === `bread${n} - -`)
+  await until('Undo is offered', async () => await p.isVisible('#undo') && (await p.innerText('#undo')).includes('Recipe deleted'))
+  await p.click('text=Undo')
+  await until('Undo puts the recipe back', async () => exists() && (await tree(p)).includes(SOUP), LONG)
+  check('as it was', beforeDeleting.includes(SOUP) && await whole() === beforeDeleting, [beforeDeleting, await whole()])
   check('retrying a delete is harmless', (await p.api('DELETE', recipePath)).status() === 204)
   await p.goto(`${p.site}/recipes/${id}`)
   await until('an old link says the recipe is gone', has(p, "That recipe isn't here any more."))

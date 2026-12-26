@@ -82,6 +82,8 @@ pub struct Feasts {
     pub offer: Option<Offer> = .None,
     /// The recipe whose confirmed deletion is on its way.
     pub deleting: str = "",
+    /// The recipe just deleted, which Undo puts back until they go somewhere else.
+    pub removed: Option<feasts.Recipe> = .None,
     /// The recipe whose form is open, "" for a new one, and what was typed in it.
     pub editing: str = "",
     pub typed: Vec<str> = [],
@@ -112,6 +114,7 @@ pub fn Model.recipe(m: Model) -> Option<feasts.Recipe> { m.feasts.view.find(m.fe
 priv fn Model.feast_go(mut m: Model, push: bool, move place: FeastPlace) {
     m.page.trouble = ""
     m.feasts.picking = ""
+    m.feasts.removed = .None
     let body = std.json.encode(place)
     m.feasts.place = move place
     m.page.put_in_address(push, body)
@@ -243,6 +246,8 @@ pub fn feasts_heard(mut m: Model, e: kit.Event) -> bool {
         .Typed(_) => {},
         .Look { back } => { if back { m.page.look_again("/api/recipes") } },
         .Key(key) => {
+            if key == "Undo" { m.undelete_recipe(); return true }
+            if key == "DismissUndo" { m.feasts.removed = .None; m.lay_out_feasts(); return true }
             if m.feast_screen() != "cook" { return true }
             if key == "ArrowRight" || key == "SwipeLeft" { update_feasts(mut m, .Next) }
             else if key == "ArrowLeft" || key == "SwipeRight" { update_feasts(mut m, .Back) }
@@ -319,10 +324,12 @@ priv fn Model.recipe_deleted(mut m: Model, a: kit.Answer) {
     if id.is_empty() { return }
     if a.status == 401 { m.page.signed_out(); return }
     if !a.is_good() { m.page.trouble = "Could not delete the recipe. ${a.why()}"; return }
+    let gone = m.feasts.view.recipes.find { r => r.id == id }
     m.feasts.view.recipes = m.feasts.view.recipes.filter(|r: feasts.Recipe| -> bool { r.id != id })
     m.keep_recipes()
     m.prune_cooking()
     if m.feasts.place.recipe == id { m.feast_go(false, FeastPlace {}) }
+    m.feasts.removed = gone
     // A look started before the deletion might still have the recipe.
     m.page.look_away()
     m.page.look_again("/api/recipes")
@@ -423,6 +430,17 @@ priv fn Model.ask_length(mut m: Model, about: str) {
     m.page.show_form(kit.a_form("length", "Set a timer", about, "Start", [
         kit.Field { label: "Minutes", hint: "25, or 1 hour 10 minutes" }, kit.Field { label: "What it's for, if you like", hint: "Rice" },
     ]))
+}
+
+/// Puts the recipe just deleted back, as it was, through the same queued save as an edit.
+priv fn Model.undelete_recipe(mut m: Model) {
+    let .Some(r) = m.feasts.removed.clone() else { return }
+    m.feasts.removed = .None
+    m.feasts.view.put_here(r)
+    m.keep_recipes()
+    m.page.write("recipe", "PUT", "/api/recipes/${txt.url_part(r.id)}", std.json.encode(r), "")
+    m.page.say("${r.title} is back")
+    m.lay_out_feasts()
 }
 
 /// Saves what was typed in the form, or shows it again and says what's wrong.

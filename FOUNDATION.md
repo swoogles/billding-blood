@@ -1,7 +1,7 @@
 # Sharing code across the Blood apps
 
-**Approved and in progress.** R1–R16 are complete. **Next: R17**: inventory `Page.turn` in Feasts, `Page.offer_undo`
-in Bus and Santa, and the Lists outbox; mark each app's actions reversible, safe to queue or online-only. No previous chat is needed.
+**Approved and in progress.** R1–R17 are complete. **Next: R18**: classify the Scala references in `e2e/both*.cjs`,
+fixtures, `server/`, `bus/` and `tools/` as historical, needed for stored data, or removable. No previous chat is needed.
 
 ## Resume here
 
@@ -233,12 +233,27 @@ listed for the item. Omit names for the full run. See [database setup](README.md
   `start` rather than at worker load. Hali's `reel.js` stays separate: on the page thread it keeps one
   shared instance, created on first use. See `tools/wasm.test.mjs`.
 
-- [ ] **R17 · Navigation, Undo and offline behavior — audit.** Inventory `Page.turn` in Feasts,
-  `Page.offer_undo` in Bus and Santa, and the Lists outbox. For each app mark which actions are
-  reversible, safe to queue or online-only. Pick one missing behavior that fits an existing kit API.
-  Preserve reduced motion, browser Back, text editing, sign-out cleanup and Help's privacy boundary.
-  Run `turning bus santa_organize lists feasts help` including offline reload and reconnect.
-  Document intentional exceptions alongside the inventory.
+- [x] **R17 · Navigation, Undo and offline behavior.** `Page.write` queues a change in the device's outbox until
+  the server has it; anything else needs a connection now. `Page.offer_undo` leaves the inverse to the app.
+  Only Feasts uses `Page.turn`, which keeps reduced motion and browser Back in `web/`.
+
+  | App | Queued offline (`Page.write`) | Online only | Undo |
+  |---|---|---|---|
+  | Lists | Items, check-offs, trips | Store places, suggestions | Check-off, removal, aisle |
+  | Feasts | Recipe edits, groceries | Deleting, reading a link or photos | **Deleting a recipe (new)** |
+  | Sayings | Sayings, kids | Photos, invitations | None: deleting a saying deletes its photos from the bucket |
+  | OpenSpaces | Topics, votes, activities, projects, talks | Sharing a location, demo guests | None; a vote is undone by voting again |
+  | Dance | Cues, to-dos | Video and song uploads, calendars | None |
+  | TRMNL | Settings | Display actions that must work now | None |
+  | Santa organizer | None | Draws, never-pairs | A never-pair just removed |
+  | Bus | Kept on the device only | Timetables | Trip changed or cleared |
+  | Help | None, on purpose: the outbox keeps request bodies on the device, and Help keeps private state off it | Everything | None |
+  | Hali, Lines, Discussion, School, Highlights | None | Everything they change | None |
+
+  **Added:** Feasts offers Undo after a confirmed delete while the recipe list is showing; going anywhere else,
+  signing out or dismissing withdraws it. Undo puts the recipe back through the queued save that edits already
+  use, so it also works offline. The server's `created_at` restarts. `e2e/feasts.cjs` checks the restored recipe
+  matches what the app served before, apart from who and when.
 
 #### Lower priority
 
@@ -312,3 +327,4 @@ Record failures and skipped checks explicitly. Deployment is separate.
 | 2026-12-26 · R13 | New feed test failed on the old code (it printed the redirected private URL) and passes with `feed_trouble`; the School redirect test fails if redirects are followed. `blood check`, lint on the changed files, `blood test ical`, isolated `feasts school_read trmnl hali display` passed. | Next R14. |
 | 2026-12-26 · R14 | New replayed-completion checks in `help`, `dance_music` and `sayings` passed in isolated runs; they replay the page's own completion request. | Next R15. |
 | 2026-12-26 · R15 | 34 tests across `feasts`, `sayings` and `server/mcp_openspaces_tests.blood`, plus `blood test txt list/scala_tests.blood`, passed; lint clean on the changed files. Tests only. | Next R17. |
+| 2026-12-26 · R17 | `blood check`, 64 client tests, `./build.sh`, isolated `feasts turning` passed; lint matches `main` for the Feasts files. | Next R18. |

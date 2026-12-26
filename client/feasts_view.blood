@@ -269,6 +269,7 @@ pub fn Model.lay_out_feasts(mut m: Model) {
         m.page.listen(if hearing { "/api/groceries/live" } else { "" })
     }
     m.page.stay_awake(screen == "cook")
+    m.page.offer_undo(if m.page.stage == .Ready && screen.is_empty() && m.feasts.removed.is_some() { "Recipe deleted" } else { "" })
     let beside = screen == "cook" && m.page.is_sideways()
     m.page.widest = if beside { 1600.0 } else { kit.WIDEST }
     m.feasts.shown = []
