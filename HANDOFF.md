@@ -9,7 +9,7 @@ For a new session picking up the move from billding-software (Scala) to this rep
   after each full test pass and deployed to Fly app `billding-blood`. **Only one session integrates and deploys at a time:** on
   2026-12-26 a second session cherry-picked into this worktree while a new one was working; check `git reflog` before you start.
 - **Scala reference:** `~/Repositories/billding-software` (public). Its own changes go in a separate worktree,
-  `~/Repositories/billding-software-handoff`. Pushing Scala's `main` deploys it, because Fly builds on push. Scala is at `2f7439b` (release v257).
+  `~/Repositories/billding-software-handoff`. Pushing Scala's `main` deploys it, because Fly builds on push. Scala is at `23fbefa` (release v258).
 - **The owner's priorities:**
   - Run OpenSpaces on Blood well before the conference. There are no OpenSpaces events for two months, so hiccups there are fine.
   - Be aggressive about retiring Scala.
@@ -33,8 +33,19 @@ For a new session picking up the move from billding-software (Scala) to this rep
     To pause: `UPDATE jobs.schedules SET enabled=false WHERE name='santa'`.
 - **Scala `2f7439b` (v257) stops its hourly Google calendar sync;** `DANCE_GOOGLE_PUBLISH=on` on `billding-blood`, with Scala's
   key and Google client as `SCALA_SIGNING_KEY` and `DANCE_GOOGLE_CLIENT_ID`/`_SECRET`. `dance.google_calendars` is empty: the
-  organizer never connected, so no calendar has been published by either server and Blood's rounds do nothing yet. Connecting
-  the organizer and sharing the calendars are still only Scala's routes (`GoogleSubscriptions.scala`): port them before M7.
+  organizer never connected, so no calendar has been published by either server and Blood's rounds do nothing yet. Blood now
+  also has the connect, share and subscribe routes (`server/dance_google_connect.blood`). **Owner action:** add
+  `https://dance.blood.billdingsoftware.com/api/calendar/google/callback` to the redirect URIs of Scala's Google OAuth client
+  (the one `DANCE_GOOGLE_CLIENT_ID` names) before connecting from Blood.
+- **Help reminders are Blood's:** Scala `23fbefa` (v258) sends none; `HELP_REMINDERS=on` on `billding-blood` (it logs "Help's
+  daily reminders are sent from here"). To undo: unset the flag first, then revert `23fbefa`.
+- **`openspaces.billdingsoftware.com` is Blood's** (2026-12-26 ~15:40 UTC): `APEX_APPS=openspaces`, Fly certificate issued,
+  Netlify records `_acme-challenge.openspaces` (CNAME) and `openspaces` A/AAAA → Blood's IPs, TTL 300. To undo: delete the
+  `openspaces` A and AAAA records in Netlify (the wildcard sends it back to Scala). Rehearsed on `billding-rehearsal` with
+  `APEX_DOMAIN=apex.localhost`. A real browser sign-in there is still to be tried by the owner.
+- **MCP:** the authorization server and Sayings' tools are live (schema `mcp` V1 applied after snapshot
+  `backup-before-mcp-schema-2026-12-26`). Three agents are porting the rest (branches `leaving-mcp-reads`,
+  `leaving-mcp-family`, `leaving-mcp-openspaces`; checklist in `MCP_PLAN.md` §5).
 - Lists' "someone's shopping" heads-up and Siri adds are live on Blood, reading Scala's `list.push_key` with
   `SCALA_SIGNING_KEY`.
 - Rehearsal: the Neon branch `leaving-scala-rehearsal` (a private copy of production) and the Fly app `billding-rehearsal` (no
@@ -88,7 +99,7 @@ the matching `leaving_Scala.md` items.
 3. ~~Discussion cleanup~~ done 2026-12-26 (`e4e7d37`, then `DISCUSS_MAKING=on`). Not yet seen on a real recording.
 4. ~~Dance schedule~~ done 2026-12-26: exported, `jq -S` diff against the database identical, Scala's writer removed, the row's
    `updated_at` unchanged across Scala's restart.
-5. **Help reminders** (Dance Google publishing done 2026-12-26, see above): after the ports above land, stop Scala's sender or publisher, then set
+5. ~~Help reminders and Dance Google publishing~~ done 2026-12-26, see above. Kept for the record: after the ports above land, stop Scala's sender or publisher, then set
    Blood's flag.
    - Help: needs nothing copied (its key and devices are sealed with `HELP_DATA_KEY`, which both already share). Steps in
      `leaving_Scala.md` M5: check both give the same `/api/help-key`, remove the fiber at `HelpApp.scala:48–66`, then
@@ -99,7 +110,7 @@ the matching `leaving_Scala.md` items.
      Scala's `GoogleSubscriptions` loop (its routes for connecting stay), then set `DANCE_GOOGLE_PUBLISH=on`.
 6. **Bucket CORS:** Scala's `DanceApp.BrowserOrigins` already lists every Blood origin. Hand it over only when Scala shuts
    down (`tools/BUCKET_CORS.md`).
-7. **Domains: decided.** Attendees use **`openspaces.billdingsoftware.com`**, so that name moves from Scala to Blood before the
+7. **Domains:** openspaces done 2026-12-26 (above). The rest follow in M7. Attendees use **`openspaces.billdingsoftware.com`**, so that name moves from Scala to Blood before the
    conference.
    - This needs a Blood host-mapping change: serving an app at `<app>.billdingsoftware.com` as well as `<app>.blood.`.
    - It also needs a Fly certificate on `billding-blood`, a Netlify DNS change for that one name (the wildcard and apex stay on
@@ -144,6 +155,8 @@ the matching `leaving_Scala.md` items.
   Keep Playwright at 1.49.1, which matches the cached Chromium. Never use `billding_blood` or production for tests.
 - Production's Blood login is the Neon owner role, the only role there.
 - Strip `channel_binding` from Neon URLs.
+- The `mcp` browser suite needs the MCP SDK client: `mkdir -p out/mcp-client && cd out/mcp-client && npm i @modelcontextprotocol/client@^2.6.0`.
+- Two agents' tests have collided on a private name (`SCALA_SEALED`): `blood test` refuses with `duplicate_definition`.
 - For private read-only checks of production, fetch `DATABASE_URL` over `fly ssh console -C 'printenv DATABASE_URL'` into a
   file outside every repo (mode 600) and run `docker run postgres:18 psql` with
   `PGOPTIONS='-c default_transaction_read_only=on'`. Never print the URL.
