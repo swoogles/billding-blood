@@ -14,7 +14,24 @@ const statusAt = (host, path = '/') => new Promise((done, no) => {
 })
 
 run(async person => {
-  await down(); await up({ APEX_APPS: 'openspaces', APEX_DOMAIN: 'apex.localhost' })
+  await down(); await up({ APEX_APPS: 'openspaces,bus,traffic', APEX_DOMAIN: 'apex.localhost' })
+  const rpc = (host, method, params = {}, origin = host) => new Promise((resolve, reject) => {
+    const headers = { Host: `${host}:${PORT}`, Origin: `http://${origin}:${PORT}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }
+    http.request({ host: '127.0.0.1', port: PORT, path: '/mcp', method: 'POST', headers }, r => {
+      let body = ''
+      r.on('data', chunk => { body += chunk })
+      r.on('end', () => resolve({ status: r.statusCode, body }))
+    }).on('error', reject).end(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }))
+  })
+  for (const [app, tool] of [['bus', 'next_bus'], ['traffic', 'compare_ring_traffic']]) {
+    const host = `${app}.apex.localhost`
+    const listed = await rpc(host, 'tools/list')
+    check(`${app} public tools`, listed.status === 200 && JSON.parse(listed.body).result.tools.some(t => t.name === tool))
+    check(`${app} rejects another origin`, (await rpc(host, 'tools/list', {}, 'other.localhost')).status === 403)
+    check(`${app} rejects lookalikes`, (await rpc(`x${host}`, 'tools/list')).status === 404)
+  }
+  const trip = await rpc('bus.apex.localhost', 'tools/call', { name: 'next_bus', arguments: { from: 'Rec Center', to: 'Safeway' } })
+  check('save to the plan on this origin', JSON.parse(trip.body).result.structuredContent.planUrl.startsWith(`http://bus.apex.localhost:${PORT}/?plan=`))
   sql(`TRUNCATE openspaces.discussions, openspaces.topic_votes, openspaces.discussion_events, openspaces.confirmed_actions CASCADE;
     DELETE FROM auth.app_policies; DELETE FROM auth.grants WHERE email LIKE '%@example.com';
     INSERT INTO auth.grants (email, target, granted_by) VALUES ('${BO}', 'app:openspaces', 'test')`)

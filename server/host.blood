@@ -155,7 +155,16 @@ pub layer Workers(config: Config, assets: Assets, conns: Conns): http.WorkerHand
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         provide { Db.One(conns) } {
             let route = req.route_id()
-            if is_mcp_route(route) { return .Reply(answer_mcp(config, req, route, site_of(hostname_of(req.header("Host") ?? ""), config.base_domain))) }
+            if is_mcp_route(route) {
+                let host = hostname_of(req.header("Host") ?? "")
+                // Public tools need same-origin links and view metadata. Keep protected audiences separate.
+                if apex_app_at(config.apex_apps, config.apex_domain, host) is .Some(app) && is_public_app(app) {
+                    let local = config.clone()
+                    local.base_domain = config.apex_domain.clone()
+                    return .Reply(answer_mcp(local, req, route, .App(app)))
+                }
+                return .Reply(answer_mcp(config, req, route, site_of(host, config.base_domain)))
+            }
             answer(config, assets, req)
         }
     }
