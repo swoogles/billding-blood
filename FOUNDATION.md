@@ -1,8 +1,7 @@
 # Sharing code across the Blood apps
 
-**Next: R5 — check app registrations.** Start by comparing `apps()` in
-[server/apps.blood](server/apps.blood) with the directories read by [tools/site.mjs](tools/site.mjs).
-Exercise the check against a missing app and a duplicate ID before adding it to the build.
+**Next: R6 — update the operating instructions.** Reconcile the README with
+[the completed cutover](leaving_Scala.md#m7-production-cutover) and [DEPLOY.md](DEPLOY.md).
 
 ## Resume here
 
@@ -81,16 +80,24 @@ custom renderer, persistence policy or permission boundary. Check for an existin
 
 ### Second pass: keep the inventory accurate
 
-- [ ] **R5 · Registration check.** Compare `apps()` against `web/apps/*/app.json`, `client/app.blood`,
-  `tools/site.mjs` and `e2e/all.cjs`. Test a missing entry and duplicate ID. Account for `home`,
-  Physics, Traffic's two paths, `list → lists` and `distributeddiscussion → discuss`.
-  Check MCP exposure separately against `agent_apps()`; adding an app must never grant tool access.
+- [x] **R5 · Registration check.** `tools/site.mjs` checks `out/billding apps` against `web/apps/`,
+  the client dispatch and `e2e/suites.cjs` before replacing `web/dist`. `tools/apps.mjs` reads
+  literal `"id" => .Variant` cases and `begin({ app: 'id', … })`; update the check if that syntax changes.
+  Home and Physics have custom pages. Traffic also needs `highway`. The suite aliases are
+  `list → lists` and `distributeddiscussion → discuss`. MCP exposure stays separately allowlisted
+  in `server/mcp_tests.blood`.
 - [ ] **R6 · Retire old instructions.** Reconcile README database, jobs, sign-in, live updates and
   “Not done” sections against [M7](leaving_Scala.md#m7-production-cutover), [DEPLOY.md](DEPLOY.md)
   and current tests. Remove requirements to update or run Scala. Preserve recovery instructions,
   compatibility fixtures and historical key names. Verify each documented command exists.
-- [ ] **R7 · HTML comparison.** Run the `blood-html` trial below and record the adoption decision.
-- [ ] **R8 · Search comparison.** Run the independent `blood-nfd` trial below and record the adoption decision.
+- [ ] **R7 · HTML comparison.** [Manifest at f4854fd](https://github.com/jamesward/blood-html/blob/f4854fdc2ccea465f59b192da355bd1fca52f0cf/package.blood):
+  `whatwg` 0.1.0 (MIT), toolchain 0.0.23. This repo builds with 0.0.19. The earlier
+  [tree parser](https://github.com/jamesward/blood-html/blob/dea6aa1ca8/package.blood) already pins 0.0.20.
+  Compare in isolation. Upstream inserts blank lines around paragraphs; `txt/html_tests.blood`
+  expects single line breaks and a byte limit at a character boundary. Keep the app toolchain unchanged.
+- [ ] **R8 · Search comparison.** [Manifest at 60fc7ae](https://github.com/tedin7/blood-nfd/blob/60fc7aee242577ae9a411294793c2f2e32a95b7f/package.blood):
+  `nfd` 0.3.0 (MIT plus Unicode data notices), no declared dependencies. Run the independent
+  search trial below and record the adoption decision.
 
 ## Community survey
 
@@ -126,7 +133,8 @@ Refresh the baseline from the repository root. These are direct call sites; insp
 concluding that an app lacks a feature.
 
 ```sh
-rg 'AppInfo \{ name:' server/apps.blood
+./out/billding apps  # after ./build.sh; no database required
+node --test tools/apps.test.mjs
 rg -l 'begin\(' web/apps/*/app.js
 rg 'page\.(viewed|write|listen|turn|locate_now|send_photos|send_straight)\(' client
 rg 'source: \.(Blood|Git)' */package.blood
@@ -142,3 +150,5 @@ Record failures and skipped checks explicitly. Deployment is separate.
 |---|---|---|
 | 2026-12-26 · Baseline | Inspected registry, manifests, lockfile, browser entries, repeated client/server code and upstream docs at the revisions above. Documentation only; no runtime tests or package trials. | R1: write the three state cases in `kit/kit_tests.blood`. |
 | 2026-12-26 · R1–R4 | 643 Blood tests, `blood check`, `./build.sh` and isolated `tools/test-migrate.sh --e2e feasts sayings trmnl openspaces_entities mcp_openspaces help dance_music store_locations openspaces_live` passed. `blood lint` exits 1 with the same diagnostics as `f98cf74` after removing line numbers. | R5: check app registrations. |
+| 2026-12-26 · Release | Fly v188 deployed `db1f26b` (R1–R4). App and jobs started, nine health checks passed, Lists and OpenSpaces served the built `surface.wasm` byte for byte. | Later changes need a separate release. |
+| 2026-12-26 · R5 | `7c77eea`: 644 Blood tests, 9 Node tests, `blood check`, `./build.sh` and all 47 browser suites on isolated PostgreSQL passed. Same lint diagnostics as `f98cf74`. | R6: remove obsolete operating instructions. |
