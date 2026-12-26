@@ -112,7 +112,7 @@ run(async person => {
   await reach(ana, 'Share where I am')
   await until('he sees her', has(bo, 'min left'))
   const began = Date.now()
-  await until('and then she expires, with no one doing anything', gone(bo, 'min left'))
+  await until('and then she expires, with no one doing anything', gone(bo, 'min left'), 6_000) // 3 s to expire, then up to a second for the server's next look and the page's
   check('after about three seconds', Date.now() - began >= 1500 && (await where(ana)).people.length === 0 && await gone(ana, 'min left')(), Date.now() - began)
   check('the log has no place', !serverLog().includes('12.3456'))
 
