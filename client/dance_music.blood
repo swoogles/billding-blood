@@ -24,7 +24,7 @@ fn Model.cue_now(m: Model) -> Option<u64> { if m.page.sound.is_ready() && m.piec
 fn Model.music_sounded(mut m: Model) -> bool {
     m.page.stay_awake(m.page.sound.playing)
     if m.page.sound.state == "changed" { m.page.look_again("/api/dance") }
-    let shows = "${m.page.sound.state} ${m.page.sound.got} ${m.page.sound.kept} ${if m.cue_now() is .Some(i) { "$i" } else { "" }}"
+    let shows = "${m.page.sound.state} ${m.page.sound.got} ${m.page.sound.kept} ${if m.cue_now() is .Some(i) { "$i" } else { "" }} ${m.counts_said()}"
     if shows == m.dance.heard { return false }
     m.dance.heard = move shows
     true
@@ -83,6 +83,7 @@ fn Model.mark_music(mut m: Model, what: MarkMsg) {
             m.save_sheet(s)
         },
         .Move { cue, beats } => if cue < s.cues.len() { s.nudge(cue, beats.to_f64()); m.save_sheet(s) },
+        .Counts(by) => if s.shift_counts(by) { m.save_sheet(s) } else { m.page.trouble = "The counts can't move there." },
         .Go(beats) => m.page.seek_to(now + beats.to_f64() * s.beat()),
         .To(part) => m.page.seek_to(part.to_f64() * m.page.sound.length),
         .Edit(i) => if i < s.cues.len() {
@@ -96,6 +97,15 @@ fn Model.mark_music(mut m: Model, what: MarkMsg) {
         },
         .Send | .Share => {},
     }
+}
+
+/// For a leader, the count the song is on, to check that each 1 lands where they hear it.
+priv fn Model.counts_said(m: Model) -> str {
+    if !m.can_mark() { return "" }
+    let .Some(one) = m.piece_playing() else { return "" }
+    if !one.sheet.measured() { return "" }
+    let .Some((count, eight)) = one.sheet.count_at(m.page.sound.at) else { return "Before the first count" }
+    "Count $count of the ${dance.ordinal(eight)} 8"
 }
 
 /// Whether the form was one of these.
@@ -154,6 +164,11 @@ fn music_rows(m: Model) -> Vec<kit.Row<Msg>> {
     if !s.is_ready() { rows.push(.Note("Opening the song…")); return rows }
     if !s.kept { m.say_note(mut rows, "This device had no room to keep the song, so it needs a connection next time.") }
     let on = m.cue_now()
+    let counts = m.counts_said()
+    if !counts.is_empty() {
+        rows.push(m.page.card_row("Check the counts", counts, "For everyone", [
+            mark_button("count-earlier", "1 a beat earlier", .Counts(-1), .Plain), mark_button("count-later", "1 a beat later", .Counts(1), .Plain)]))
+    }
     if m.dance.marking {
         if one.sheet.cues.is_empty() { m.say_note(mut rows, "Play the song, and tap Mark here at each key spot. It lands on the nearest beat.") }
         for i in 0..one.sheet.cues.len() {

@@ -122,6 +122,19 @@ test "the counts move by whole beats, and nothing else" {
     assert s.firstBeat == 1.25
 }
 
+test "the 1 moves a beat at a time, round to the earliest in the song" {
+    let s = CueSheet { bpm: 120.0, firstBeat: 0.25 }
+    assert s.shift_counts(2) && s.firstBeat == 1.25
+    assert s.shift_counts(-3) && s.firstBeat == 3.75
+    assert s.count_at(0.2) is .None
+    assert s.count_at(3.75) == .Some((1, 1)) && s.count_at(4.3) == .Some((2, 1)) && s.count_at(7.75) == .Some((1, 2))
+}
+
+test "eights are said as people say them" {
+    assert ordinal(1) == "1st" && ordinal(2) == "2nd" && ordinal(3) == "3rd" && ordinal(4) == "4th"
+    assert ordinal(11) == "11th" && ordinal(12) == "12th" && ordinal(21) == "21st" && ordinal(112) == "112th"
+}
+
 test "only a beat someone measured is counted" {
     assert !CueSheet {}.measured()
     assert first_sheet("uprising").measured() && CueSheet { firstBeat: 0.2 }.measured()

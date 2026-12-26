@@ -163,6 +163,22 @@ run(async person => {
   await tap(lee, 'Done')
   await until('done', has(lee, 'Circle', 'Edit cues'))
 
+  // Once the beat is measured, a leader checks the counts against the song and moves the 1 for everyone.
+  sql(`UPDATE dance.cue_sheets SET body = jsonb_set(body, '{firstBeat}', '0.25') WHERE piece = 'uprising'`)
+  await lee.reload()
+  await until('the counts to check', has(lee, 'Check the counts', 'Before the first count'))
+  await tap(lee, '1 a beat later')
+  await until('the 1 a beat later, for everyone', () => sheet('uprising').firstBeat === .75)
+  await tap(lee, 'Edit cues')
+  await tap(lee, 'Ahead 8')
+  await tap(lee, 'Ahead 8')
+  await until('counted from there', has(lee, 'Count 7 of the 2nd 8'))
+  await shot(lee, 'dance-music-counts')
+  await tap(lee, '1 a beat earlier')
+  await until('and back', async () => sheet('uprising').firstBeat === .25 && await has(lee, 'Count 8 of the 2nd 8')())
+  check('the cues stay', sheet('uprising').cues.length === 4)
+  await tap(lee, 'Done')
+
   await lee.goto(`${lee.site}/?show=music&piece=roller-disco`)
   const send = async (name, buffer) => {
     await tap(lee, name)

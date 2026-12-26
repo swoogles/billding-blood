@@ -51,6 +51,29 @@ pub fn CueSheet.count_from(mut s: CueSheet, first: f64) -> bool {
     true
 }
 
+/// Moves the 1 `by` beats, later when above zero. The counts begin at the earliest 1 in the song, which may be an eight
+/// before or after where they did, so the 1 can move as far as anyone needs.
+pub fn CueSheet.shift_counts(mut s: CueSheet, by: i64) -> bool {
+    let bar = 8.0 * s.beat()
+    let first = s.firstBeat + by.to_f64() * s.beat()
+    while first - bar >= 0.0 { first -= bar }
+    while first < 0.0 { first += bar }
+    s.count_from(first)
+}
+
+/// The count from 1 to 8 at `t` seconds into the song, and which eight it's in, from 1. None before the first beat.
+pub fn CueSheet.count_at(s: CueSheet, t: f64) -> Option<(u64, u64)> {
+    if t < s.firstBeat { return .None }
+    let whole = ((t - s.firstBeat) / s.beat() + 0.000001).floor().to_u64()
+    .Some((whole % 8 + 1, whole / 8 + 1))
+}
+
+/// "1st", "2nd", "23rd", "11th".
+pub fn ordinal(n: u64) -> str {
+    let end = if n % 100 >= 11 && n % 100 <= 13 { "th" } else if n % 10 == 1 { "st" } else if n % 10 == 2 { "nd" } else if n % 10 == 3 { "rd" } else { "th" }
+    "$n$end"
+}
+
 /// How long a beat is, in seconds.
 pub fn CueSheet.beat(s: CueSheet) -> f64 { 60.0 / std.num.max(1.0, s.bpm) }
 

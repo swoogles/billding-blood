@@ -27,8 +27,9 @@ pub enum DanceMsg {
 }
 
 /// What a leader does to a piece's music. Beats are counted from where it is; `To` is how far along the song, from 0 to 1.
+/// `Counts` moves the 1 that many beats.
 @derive(Copy)
-pub enum MarkMsg { Start, Here, Move { cue: u64, beats: i64 }, Go(i64), To(f32), Edit(u64), LeadIn, Send, Share }
+pub enum MarkMsg { Start, Here, Move { cue: u64, beats: i64 }, Go(i64), To(f32), Edit(u64), LeadIn, Send, Share, Counts(i64) }
 
 @derive(std.Json, Eq)
 pub struct DancePlace {
