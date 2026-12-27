@@ -281,8 +281,11 @@ function layout() {
   const selected = layouts.find(b => `#${b.id}` === location.hash) || layouts[0]
   const earlier = !!selected.closest('details')
   document.querySelector('details').open = earlier
-  main.className = !earlier || ['line','bold','tight'].includes(selected.id) ? 'line' : selected.id
-  main.toggleAttribute('data-right-wait', !earlier)
+  const stacked = ['stack','edge','ink'].includes(selected.id)
+  const rightWait = stacked || ['wait','quiet','sooner'].includes(selected.id)
+  main.className = rightWait || ['line','bold','tight'].includes(selected.id) ? 'line' : selected.id
+  main.toggleAttribute('data-right-wait', rightWait)
+  main.toggleAttribute('data-stacked', stacked)
   main.dataset.variant = selected.id
   const hints = {
     quick:'Use ‹ › for adjacent buses or tap the times to scroll.',
@@ -291,7 +294,9 @@ function layout() {
     bold:'A bigger time button for one-handed changes.',
     tight:'Shorter rows fit more of the trip on screen.',
     wait:'Read ride and wait times down the right edge.',
-    stack:'Ride lengths join the other times on the right.',
+    stack:'Tap Change ride to pick a different bus.',
+    edge:'Tap Change ride to pick a different bus.',
+    ink:'Tap Change ride to pick a different bus.',
     quiet:'A smaller wait marker leaves more room for stops.',
     sooner:'Try an earlier bus with at least 5 minutes to transfer.',
   }

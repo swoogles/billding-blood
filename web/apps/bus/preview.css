@@ -129,11 +129,18 @@ small { display:block; text-transform:uppercase; font-size:11px; letter-spacing:
 .line[data-right-wait] aside b {
   order:1; width:var(--target); flex:none; text-align:center; border-radius:10px; padding:9px 3px; white-space:normal;
 }
-.line[data-variant=stack] .tools { padding:0 }
-.line[data-variant=stack] .tools strong {
-  order:1; margin:0 0 0 auto; width:var(--target); text-align:center;
-  background:var(--tint); padding:8px 0; font-size:14px; border-radius:10px;
+.line[data-stacked] .tools { padding:0 }
+.line[data-stacked] .tools strong { margin:0 0 0 auto }
+.line[data-stacked] aside { padding-block:10px }
+.line[data-stacked] .tools strong, .line[data-stacked] aside b {
+  order:1; width:var(--target); text-align:center; font-size:13px; font-weight:500;
+  color:var(--soft); background:none; border-radius:0; padding:0;
 }
+.line[data-stacked] aside.warning b { color:var(--red); font-weight:700 }
+.line[data-variant=edge] .tools strong, .line[data-variant=edge] aside b { text-align:right }
+.line[data-variant=edge] aside { background:var(--card); border-block:1px solid var(--tint) }
+.line[data-variant=ink] .pick { color:var(--card); background:var(--purple) }
+.line[data-variant=ink] .pick::after { background:transparent; font-weight:500 }
 .line[data-variant=quiet] aside:not(.warning) { padding-block:2px; background:var(--card) }
 .line[data-variant=quiet] aside:not(.warning) span { display:none }
 .line[data-variant=quiet] aside:not(.warning)::after { content:""; flex:1; border-top:1px dashed var(--soft) }
