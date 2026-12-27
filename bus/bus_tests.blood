@@ -24,6 +24,14 @@ test "only the last few go down to Spencer, and nobody goes nowhere" {
     assert rides(0, 2).is_empty()
 }
 
+test "a bus that goes on round from the Rec Center is one ride, not one each way" {
+    let all = rides(REC, SAFEWAY)
+    for i in 1..all.len() { assert all[i].leaves != all[i - 1].leaves }
+    // 41 each way, and 30 of the southbound ones go on round as a northbound one.
+    assert all.len() == 52
+    assert (all.filter { r => r.times() == "4:31 PM → 4:39 PM" }).len() == 1
+}
+
 test "the 4-way is one place, whichever way the bus goes" {
     assert !rides(REC, FOUR_WAY).is_empty() && !rides(FOUR_WAY, REC).is_empty()
 }

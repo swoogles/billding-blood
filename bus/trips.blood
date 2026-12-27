@@ -90,7 +90,11 @@ pub fn rides(from: u64, to: u64) -> Vec<Ride> {
     let since: u64 = if from == SPENCER || to == SPENCER { LAST_FEW } else { 0 }
     add_rides(mut out, from, to, after_start(south, from), after_start(south, to), SOUTH, since)
     out.sort_by() { a, b => a.leaves.cmp(b.leaves) }
-    out
+    // Most buses that come south into the Rec Center go on round as one starting north there, so between the Rec Center
+    // and Western both lists have them: each is one ride.
+    let once: Vec<Ride> = []
+    for r in out { if once.is_empty() || once[once.len() - 1] != r { once.push(r) } }
+    once
 }
 
 /// The first ride that leaves after `after`.
