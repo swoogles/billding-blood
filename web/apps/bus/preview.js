@@ -25,7 +25,10 @@ function edit(change) {
   render()
 }
 undo.onclick = () => { trip = historyStack.pop(); render() }
-document.querySelector('#reset').onclick = () => edit(() => { trip = structuredClone(sample) })
+document.querySelector('#reset').onclick = () => {
+  edit(() => { trip = structuredClone(sample) })
+  wake()
+}
 document.querySelector('#add').onclick = () => dialog.showModal()
 dialog.querySelector('form').innerHTML = routes.map(([from,to],i) =>
   `<button value="${i}">${from} → ${to}</button>`).join('') + '<button value="">Cancel</button>'
@@ -37,6 +40,7 @@ dialog.onclose = () => {
   const earliest = trip.length ? arrival(trip.at(-1)) + 5 : 550
   edit(() => trip.push({route, slot:Math.min(19, Math.max(0, Math.ceil((earliest-routes[route][3])/15)))}))
   main.lastElementChild.scrollIntoView({block:'nearest'})
+  hint(main.lastElementChild)
 }
 
 function update() {
@@ -59,6 +63,14 @@ function update() {
     issue ||= warning
     gap.classList.toggle('warning', warning)
     gap.innerHTML = `<b>${duration(Math.abs(wait))} ${wait < 0 ? 'too early' : stop !== from ? 'gap' : 'wait'}</b>`
+    if (main.dataset.variant === 'swap') {
+      const swap = document.createElement('button')
+      swap.className = 'swap'
+      swap.setAttribute('aria-label',`Swap rides ${i} and ${i+1}`)
+      swap.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l5-5 5 5M8 3v16M11 16l5 5 5-5M16 21V5"/></svg>'
+      swap.onclick = () => moveRide(i,-1)
+      gap.prepend(swap)
+    }
     if (stop !== from || !main.hasAttribute('data-stacked')) {
       const place = document.createElement('span')
       place.textContent = stop === from ? `at ${stop}` : `${stop} → ${from}`
@@ -208,8 +220,35 @@ function mountWheel(wheel,ride) {
   }
 }
 
+// Show one real removal edge, then slide back. Never cover an active gesture.
+function hint(section) {
+  if (!section || motion.matches || opened || document.hidden) return
+  section.classList.add('peek')
+}
+function wake() {
+  hint([...main.querySelectorAll('section')].find(section => {
+    const box = section.getBoundingClientRect()
+    return box.top >= 0 && box.bottom <= innerHeight
+  }))
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) main.querySelector('.peek')?.classList.remove('peek')
+  else wake()
+})
+window.addEventListener('pageshow', e => { if (e.persisted) wake() })
+document.addEventListener('pointerdown', () => main.querySelector('.peek')?.classList.remove('peek'),true)
+
+function moveRide(i,step) {
+  edit(() => trip.splice(i+step,0,...trip.splice(i,1)))
+}
+
 function swipe(card,remove) {
   let start, dx
+  card.onanimationend = () => card.parentElement.classList.remove('peek')
+  card.onkeydown = e => {
+    if (e.key === 'Delete' && !e.repeat && !e.target.closest('.wheel')) remove()
+  }
+  card.setAttribute('aria-keyshortcuts','Delete')
   card.onpointerdown = e => {
     if (!e.isPrimary || e.button !== 0) return
     start = e
@@ -241,17 +280,17 @@ function render() {
     if (i) main.append(document.createElement('aside'))
     const section = document.createElement('section')
     main.append(section)
-    section.innerHTML = `<article aria-label="${from} to ${to}">
-      <div class="tools">${main.hasAttribute('data-stacked') ? '' : `<strong>${minutes} min ride</strong>`}
+    const embedded = main.hasAttribute('data-stacked')
+    const arrows = main.dataset.variant === 'swap' ? '' : `
         ${i ? '<button aria-label="Move ride up" data-step="-1">↑</button>' : ''}
-        ${i+1<trip.length ? '<button aria-label="Move ride down" data-step="1">↓</button>' : ''}
-        <button class="remove" aria-label="Remove ride">×</button></div>
+        ${i+1<trip.length ? '<button aria-label="Move ride down" data-step="1">↓</button>' : ''}`
+    section.innerHTML = `<article aria-label="${from} to ${to}">
+      ${embedded ? arrows : `<div class="tools"><strong>${minutes} min ride</strong>${arrows}</div>`}
       <div class="stops"></div><div class="wheel"></div></article>`
     for (const button of section.querySelectorAll('[data-step]')) {
-      button.onclick = () => edit(() => trip.splice(i + Number(button.dataset.step),0,...trip.splice(i,1)))
+      button.onclick = () => moveRide(i,Number(button.dataset.step))
     }
     const remove = () => edit(() => trip.splice(i,1))
-    section.querySelector('.remove').onclick = remove
     swipe(section.firstElementChild,remove)
     const card = section.firstElementChild
     const rail = collapsible()
@@ -285,7 +324,7 @@ function layout() {
   const selected = layouts.find(b => `#${b.id}` === location.hash) || layouts[0]
   const earlier = !!selected.closest('details')
   document.querySelector('details').open = earlier
-  const stacked = !earlier
+  const stacked = !earlier || selected.id === 'ink'
   const rightWait = stacked || ['wait','quiet','sooner'].includes(selected.id)
   main.className = rightWait || ['line','bold','tight'].includes(selected.id) ? 'line' : selected.id
   main.toggleAttribute('data-right-wait', rightWait)
@@ -298,7 +337,9 @@ function layout() {
     bold:'A bigger time button for one-handed changes.',
     tight:'Shorter rows fit more of the trip on screen.',
     wait:'Read ride and wait times down the right edge.',
-    stack:'Tap Change ride to pick a different bus.',
+    rail:'Use the arrows on the line. Swipe a ride to remove.',
+    inset:'Arrows move rides. Swipe a ride to remove it.',
+    swap:'Swap neighboring rides. Swipe a ride to remove.',
     ink:'Tap Change ride to pick a different bus.',
     quiet:'A smaller wait marker leaves more room for stops.',
     sooner:'Try an earlier bus with at least 5 minutes to transfer.',
@@ -312,3 +353,4 @@ function layout() {
 for (const button of layouts) button.onclick = () => { location.hash = button.id }
 window.onhashchange = layout
 layout()
+wake()

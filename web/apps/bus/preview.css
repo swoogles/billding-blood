@@ -16,22 +16,29 @@ header { font-size:14px }
 header strong { margin-right:auto }
 nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding:3px; background:var(--tint); border-radius:13px; font-size:14px }
 nav button { padding:0 2px }
-body > nav { grid-template-columns:1fr 1fr }
+body > nav { grid-template-columns:repeat(3,1fr) }
 summary { padding:10px 4px; color:var(--purple); font-size:14px; cursor:pointer }
 details:not([open]) + h1 { margin-top:2px }
 nav [aria-pressed=true], #add { color:var(--card); background:var(--purple) }
-h1 { font-size:23px; margin:16px 0 4px; letter-spacing:-.5px }
+h1 { font-size:clamp(19px,5.8vw,23px); margin:16px 0 4px; letter-spacing:-.5px; text-wrap:balance }
 p { font-size:14px; margin:0 0 14px; color:var(--soft) }
 section {
   border-radius:16px; overflow:hidden;
   position:relative; touch-action:pan-y pinch-zoom; user-select:none; -webkit-user-select:none;
 }
-section:has(article[style*="translateX"])::before {
+section.peek::before, section:has(article[style*="translateX"])::before {
   background:var(--red);
   content:"Remove"; position:absolute; inset:0; padding:14px;
   display:flex; align-items:center; font-weight:bold; color:var(--card);
 }
-section.left::before { justify-content:flex-end }
+section.peek::before, section.left::before { justify-content:flex-end }
+@media (prefers-reduced-motion:no-preference) {
+  section.peek article { animation:peek 1.15s .45s ease-in-out }
+  @keyframes peek {
+    0%,100% { transform:translateX(0) }
+    34%,58% { transform:translateX(-94px) }
+  }
+}
 article {
   background:var(--card); padding:8px; border-radius:inherit; position:relative;
   border:1px solid var(--tint);
@@ -39,7 +46,6 @@ article {
 .tools { gap:5px; padding:0 2px }
 .tools strong { color:var(--purple); margin-right:auto; font-size:18px }
 .tools button { font-size:25px; background:var(--paper); line-height:1 }
-.tools .remove { font-size:20px; color:var(--soft); background:none }
 aside { justify-content:center; padding:11px 4px; gap:8px; font-size:14px }
 aside b { background:var(--apricot); padding:5px 9px; border-radius:20px; white-space:nowrap }
 .warning { color:var(--red); font-weight:bold }
@@ -112,10 +118,11 @@ small { display:block; text-transform:uppercase; font-size:11px; letter-spacing:
 .line .editing .rail div:last-child::after { content:"Arrive" }
 .line aside { justify-content:start; padding:12px 8px 12px 36px; background:var(--paper); position:relative }
 .line aside::before, .line section:not(:first-child) article::before, .line section:not(:last-child) article::after {
-  content:""; position:absolute; left:16px; top:0; bottom:0; border-left:2px dashed var(--soft);
+  content:""; position:absolute; left:var(--axis); top:0; bottom:0; border-left:2px dashed var(--soft);
 }
-.line section:not(:first-child) article::before { bottom:auto; height:calc(52px + var(--row)/2) }
-.line section:not(:last-child) article::after { top:calc(52px + 1.5 * var(--row)) }
+.line { --rail-top:52px; --axis:16px }
+.line section:not(:first-child) article::before { bottom:auto; height:calc(var(--rail-top) + var(--row)/2) }
+.line section:not(:last-child) article::after { top:calc(var(--rail-top) + 1.5 * var(--row)) }
 .line .editing .wheel { margin-left:24px }
 .line[data-variant=bold] { --target:120px; --row:52px }
 .line[data-variant=bold] .pick { background:var(--purple); color:var(--card); font-size:19px }
@@ -130,7 +137,33 @@ small { display:block; text-transform:uppercase; font-size:11px; letter-spacing:
 .line[data-right-wait] aside b {
   order:1; width:var(--target); flex:none; text-align:center; border-radius:10px; padding:9px 3px; white-space:normal;
 }
-.line[data-stacked] .tools { padding:0 }
+.line[data-stacked] { --rail-top:10px }
+.line[data-stacked] article { padding-top:8px }
+.line[data-stacked] [data-step] {
+  position:absolute; z-index:2; display:grid; place-items:center;
+  padding:0; width:44px; height:44px; font:600 22px/1 system-ui;
+}
+.line[data-stacked] [data-step]::before {
+  content:""; position:absolute; z-index:-1; inset:6px; background:var(--paper);
+  border:1px solid var(--tint); border-radius:50%;
+}
+.line[data-stacked] [data-step]:active::before { background:var(--tint) }
+.line[data-stacked] [data-step="-1"] { top:11px }
+.line[data-stacked] [data-step="1"] { top:57px }
+.line:is([data-variant=rail],[data-variant=ink]) article { padding-left:16px }
+.line:is([data-variant=rail],[data-variant=ink]) [data-step] { left:1px }
+.line:is([data-variant=rail],[data-variant=ink]) .rail div { gap:15px }
+.line:is([data-variant=rail],[data-variant=ink]) { --axis:22px }
+.line[data-variant=inset] [data-step] { right:calc(10px + var(--target)) }
+.line[data-variant=inset] section:not(:only-child) .rail div { padding-right:calc(var(--target) + 44px); gap:7px }
+.line[data-variant=inset] [data-step]::before { border-radius:9px }
+.line[data-stacked][data-variant=swap] aside { padding-block:0 }
+.line .swap { padding:0; display:grid; place-items:center; flex:none; background:transparent }
+.swap svg {
+  width:36px; height:32px; padding:5px; border-radius:10px; background:var(--card);
+  stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round;
+}
+.swap:active svg { background:var(--tint) }
 .line[data-stacked] aside { padding-block:10px }
 .line[data-stacked] aside b {
   margin-left:auto; font-size:13px; font-weight:500;
