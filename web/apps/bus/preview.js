@@ -19,12 +19,20 @@ const layouts = [...document.querySelectorAll('nav button')]
 const collapsible = () => ['fold','slide','line','ticket','quick'].includes(main.className)
 let opened = null
 
+function remember(swap) {
+  historyStack.push({rides:structuredClone(trip), swap})
+}
 function edit(change) {
-  historyStack.push(structuredClone(trip))
+  remember()
   change()
   render()
 }
-undo.onclick = () => { trip = historyStack.pop(); render() }
+undo.onclick = () => {
+  const {rides,swap} = historyStack.pop()
+  trip = rides
+  if (swap) animateSwap(swap.to,swap.from)
+  else render()
+}
 document.querySelector('#reset').onclick = () => {
   edit(() => { trip = structuredClone(sample) })
   wake()
@@ -208,7 +216,7 @@ function mountWheel(wheel,ride) {
   function select(slot) {
     highlight(slot)
     if (slot !== ride.slot) {
-      if (!changing) historyStack.push(structuredClone(trip))
+      if (!changing) remember()
       changing = true
       ride.slot = slot
       enableShortcuts()
@@ -239,7 +247,52 @@ window.addEventListener('pageshow', e => { if (e.persisted) wake() })
 document.addEventListener('pointerdown', () => main.querySelector('.peek')?.classList.remove('peek'),true)
 
 function moveRide(i,step) {
-  edit(() => trip.splice(i+step,0,...trip.splice(i,1)))
+  const to = i+step
+  remember({from:i,to})
+  trip.splice(to,0,...trip.splice(i,1))
+  animateSwap(i,to)
+}
+
+// The two rides trade places, but waits belong to the gaps between them.
+// Measure before rebuilding so even a mid-animation Undo starts where the
+// rides are on screen. Indexes distinguish repeated copies of the same ride.
+function animateSwap(from,to) {
+  const before = Array.from(main.querySelectorAll('section'), s => s.getBoundingClientRect())
+  render()
+  if (motion.matches) return
+  const duration = 520
+  const sections = [...main.querySelectorAll('section')]
+  const after = sections.map(s => s.getBoundingClientRect())
+  sections.forEach((section,i) => {
+    const prior = i === to ? from : i === from ? to : i
+    const dy = before[prior].top - after[i].top
+    if (prior === i && Math.abs(dy) < 1) return
+    // Give the chosen ride a little lift and let the other pass behind it.
+    const front = i === to
+    const x = front ? -8 : 14
+    const scale = front ? .94 : .90
+    const travel = prior === i ? [] : [{
+      transform:`translate(${x}px,${dy/2}px) scale(${scale})`,
+      boxShadow:front ? '0 6px 20px color-mix(in srgb, var(--ink) 24%, transparent)' : 'none',
+      borderRadius:'14px', opacity:front ? 1 : .72,
+    }]
+    section.animate([
+      {transform:`translateY(${dy}px)`},
+      ...travel,
+      {transform:'translateY(0)'},
+    ],{duration,easing:'cubic-bezier(.42,0,.2,1)'})
+    if (prior === i) return
+    section.animate({zIndex:front ? [4,4] : [3,3]},duration)
+    for (const arrow of section.querySelectorAll('[data-step]')) {
+      arrow.animate({opacity:[0,0,1]},duration)
+    }
+  })
+  const first = Math.min(from,to)
+  main.querySelectorAll('aside').forEach((gap,index) => {
+    if (index >= first-1 && index <= first+1) {
+      gap.animate({opacity:[0,0,0,1]},duration)
+    }
+  })
 }
 
 function swipe(card,remove) {
