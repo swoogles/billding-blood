@@ -19,21 +19,15 @@ priv fn trip_rows(m: Model) -> Vec<kit.Row<Msg>> {
     m.add_note(mut rows)
     for i in 0..m.bus.trip.len() {
         let r = m.bus.trip[i]
-        if i > 0 {
-            let wait = if bus.misses(m.bus.trip, i) { "Leaves before you arrive" } else { "${bus.lasting(bus.stay(m.bus.trip, i))} at ${bus.name_of(r.from)}" }
-            rows.push(if bus.misses(m.bus.trip, i) { .Trouble(wait) } else { .Note(wait) })
+        if i == 0 {
+            let soon = until_it(r, now)
+            if !soon.is_empty() { rows.push(m.page.hero_row(soon, "")) }
         }
-        // How soon the first bus leaves, large, while it's soon.
-        let soon = until_it(r, now)
-        let first = i == 0 && !soon.is_empty()
-        if first { rows.push(m.page.hero_row(soon, "")) }
-        rows.push(m.page.text_row(r.name(), false))
-        rows.push(.Native(144.0))
-        let buttons: Vec<kit.Button<Msg>> = []
-        if i > 0 { buttons.push(bus_button("up", "Move up", .Earlier(i), .Quiet)) }
-        if i + 1 < m.bus.trip.len() { buttons.push(bus_button("down", "Move down", .Later(i), .Quiet)) }
-        buttons.push(bus_button("times", "Times", .Times(i), .Quiet))
-        rows.push(.Line { text: txt.dotted([bus.lasting(r.arrives - r.leaves), if first { "" } else { soon }]), buttons })
+        // The timeline, its connection above and the open picker below.
+        let height: f32 = 180.0
+        if i > 0 { height += 56.0 }
+        if m.bus.changing == .Some(i) { height += 132.0 }
+        rows.push(.Native(height))
     }
     let end = m.bus.trip[m.bus.trip.len() - 1].to
     let start = m.bus.trip[0].from
@@ -41,7 +35,6 @@ priv fn trip_rows(m: Model) -> Vec<kit.Row<Msg>> {
     if end != start { rows.push(.Pick { label: "Go back to ${bus.name_of(start)}", after: "", detail: "", chosen: false, msg: .Bus(.GoBack), beside: .None }) }
     rows.push(kit.pick("Go on from ${bus.name_of(end)}", .Bus(.GoOn)))
     rows.push(kit.pick("Start somewhere else", .Bus(.NewRide)))
-    for r in m.page.note_rows<Msg>("Mountain time, winter 2026-27. Not affiliated with the RTA.") { rows.push(r.clone()) }
     rows
 }
 
@@ -52,6 +45,12 @@ priv struct WheelTime { leaves: u64, label: str }
 priv struct RideWheel {
     route: str,
     name: str,
+    from: str,
+    to: str,
+    duration: str,
+    wait: str,
+    missed: bool,
+    editing: bool,
     top: f32,
     selected: u64,
     times: Vec<WheelTime>,
@@ -63,10 +62,17 @@ pub fn Model.position_wheels(mut m: Model) {
         let wheels: Vec<RideWheel> = []
         for i in 0..m.rows.len() {
             if m.rows[i] is .Native(_) {
-                let r = m.bus.trip[wheels.len()]
+                let n = wheels.len()
+                let r = m.bus.trip[n]
                 let times: Vec<WheelTime> = []
                 for ride in bus.rides(r.from, r.to) { times.push(WheelTime { leaves: ride.leaves, label: ride.times() }) }
-                wheels.push(RideWheel { route: "${r.from}-${r.to}", name: r.name(), selected: r.leaves, top: m.page.tops[i], times })
+                wheels.push(RideWheel {
+                    route: "${r.from}-${r.to}", name: r.name(), selected: r.leaves, top: m.page.tops[i], times,
+                    from: bus.name_of(r.from), to: bus.name_of(r.to),
+                    duration: bus.lasting(r.arrives - r.leaves),
+                    wait: if n == 0 { "" } else { bus.lasting(bus.stay(m.bus.trip, n)) },
+                    missed: bus.misses(m.bus.trip, n), editing: m.bus.changing == .Some(n),
+                })
             }
         }
         let body = std.json.encode(wheels)
@@ -76,19 +82,6 @@ pub fn Model.position_wheels(mut m: Model) {
         }
     }
     m.page.scroll_native()
-}
-
-priv fn times_rows(m: Model) -> Vec<kit.Row<Msg>> {
-    let i = m.bus.changing
-    if i >= m.bus.trip.len() { return [] }
-    let r = m.bus.trip[i]
-    let now = m.bus_now()
-    let rows: Vec<kit.Row<Msg>> = [.Gap, .Heading(r.name())]
-    for other in bus.rides(r.from, r.to) {
-        let when = until_it(other, now)
-        rows.push(.Pick { label: other.times(), after: if when.is_empty() { "" } else { " · $when" }, detail: "", chosen: other == r, msg: .Bus(.Take(other.leaves)), beside: .None })
-    }
-    rows
 }
 
 priv fn stop_row(m: Model, stop: bus.Stop) -> kit.Row<Msg> {
@@ -146,15 +139,21 @@ pub fn Model.lay_out_bus(mut m: Model) {
     if m.page.stage != .Ready { return }
     m.page.offer_undo(if m.bus.before.is_none() { "" } else if m.bus.trip.is_empty() { "Trip cleared" } else { "Trip changed" })
     if m.bus.screen == .Pick { m.page.show_bar(.Search, "Search stops", "Stop, landmark or town") } else { m.page.show_bar(.Hidden, "", "") }
-    let rows = match m.bus.screen { .Trip => trip_rows(m), .Times => times_rows(m), .Pick => pick_rows(m) }
+    let rows = match m.bus.screen { .Trip => trip_rows(m), .Pick => pick_rows(m) }
     rows.push(.Gap)
-    let chosen: u64 = 0
-    if m.bus.finding { for i in 0..rows.len() { if rows[i] is .Pick { chosen: true, .. } { chosen = i } } }
     m.show_rows(move rows)
-    if m.bus.finding {
-        m.bus.finding = false
-        // With a couple of buses before it in sight.
-        if chosen > 5 { m.page.scroll_to_row(chosen - 2) }
+    if m.bus.changing is .Some(index) {
+        let n: u64 = 0
+        for i in 0..m.rows.len() {
+            if m.rows[i] is .Native(height) {
+                if n == index {
+                    let below = m.page.tops[i] + height - ui.engine.points(m.page.list.offset()) - (m.page.height - m.page.bars)
+                    if below > 0.0 { let _ = m.page.list.scroll_by(below) }
+                    break
+                }
+                n += 1
+            }
+        }
     }
 }
 
@@ -173,12 +172,5 @@ priv fn bus_actions(m: Model) -> Vec<kit.Button<Msg>> {
             if !m.bus.trip.is_empty() { out.push(bus_button("cancel", "Cancel", .Cancel, .Plain)) }
             out
         },
-        .Times => [],
     }
-}
-
-pub fn Model.bus_header_height(m: Model) -> f32 { if m.bus.screen == .Times { kit.HEADER } else { 0.0 } }
-
-priv fn bus_header(m: Model, mut v: ui.View<Msg>, look: kit.Looks) {
-    if m.bus.screen == .Times { m.page.header(mut v, look, bus_button("back", "Back", .Cancel, .Plain), "Times", .Some(bus_button("remove", "Take it out", .Remove(m.bus.changing), .Quiet))) }
 }

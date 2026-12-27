@@ -11,13 +11,9 @@ pub enum BusMsg {
     /// Another ride: from where the trip ends, back to where it began, or from anywhere.
     GoOn, GoBack, NewRide,
     Cancel,
-    /// The full timetable is also available alongside the inline wheel.
-    Times(u64),
     Remove(u64),
     /// A ride one place earlier or later, with those after it at the buses that follow.
     Earlier(u64), Later(u64),
-    /// One of every bus, for the ride being changed.
-    Take(u64),
     Now,
     Save, ShareText, ShareLink, Clear,
     Undo,
@@ -26,7 +22,7 @@ pub enum BusMsg {
 }
 
 @derive(Copy, Eq, Show)
-pub enum BusScreen { Trip, Pick, Times }
+pub enum BusScreen { Trip, Pick }
 
 /// A trip kept under a name, as [[bus.written]].
 @derive(std.Json)
@@ -42,9 +38,7 @@ pub struct Bus {
     pub screen: BusScreen = BusScreen.Pick,
     pub from: Option<u64> = .None,
     /// The ride whose times are showing.
-    pub changing: u64 = 0,
-    /// Whether to scroll to its bus once they're drawn.
-    pub finding: bool = false,
+    pub changing: Option<u64> = .None,
     pub wheels: str = "",
     pub saved: Vec<SavedTrip> = [],
     pub starred: Vec<u64> = [],
@@ -66,6 +60,7 @@ priv fn Model.take_trip(mut m: Model, move trip: Vec<bus.Ride>) {
     m.page.put_in_address(false, place)
     m.page.keep("trip", bus.written(trip))
     m.bus.trip = move trip
+    m.bus.changing = .None
     m.bus.note = ""
     m.bus.from = .None
     m.bus.screen = if m.bus.trip.is_empty() { .Pick } else { .Trip }
@@ -187,15 +182,15 @@ priv fn Model.bring_scala_trips(mut m: Model, body: str) {
 }
 
 /// Puts `ride` in place of ride `i`.
-priv fn Model.replace_ride(mut m: Model, i: u64, ride: Option<bus.Ride>) {
-    let .Some(r) = ride else { return }
+priv fn Model.replace_ride(mut m: Model, i: u64, ride: bus.Ride) {
     let trip = m.bus.trip.clone()
-    trip[i] = r
+    trip[i] = ride
     m.change_trip(move trip)
 }
 
 pub fn update_bus(mut m: Model, msg: BusMsg) {
     let count = m.bus.trip.len()
+    m.bus.changing = .None
     match msg {
         .Stop(id) => m.take_stop(id),
         .Star(id) => {
@@ -211,13 +206,6 @@ pub fn update_bus(mut m: Model, msg: BusMsg) {
         .GoBack => { if count > 0 { let from = m.bus.trip[count - 1].to; let to = m.bus.trip[0].from; m.add_ride(from, to) } },
         .NewRide => m.pick_from(.None),
         .Cancel => { m.bus.screen = .Trip; m.bus.note = "" },
-        .Times(i) => { if i < count { m.bus.changing = i; m.bus.screen = .Times; m.bus.finding = true; m.page.scroll_to_top() } },
-        .Take(leaves) => {
-            let i = m.bus.changing
-            if i >= count { return }
-            let r = bus.next_ride(m.bus.trip[i].from, m.bus.trip[i].to, leaves - 1)
-            m.replace_ride(i, r)
-        },
         .Remove(i) => {
             let trip: Vec<bus.Ride> = []
             for n in 0..count { if n != i { trip.push(m.bus.trip[n]) } }
@@ -273,7 +261,7 @@ priv fn Model.take_spot(mut m: Model, a: kit.Answer) {
 pub fn bus_heard(mut m: Model, e: kit.Event) -> bool {
     match e {
         .Went(text) => {
-            let place = std.json.decode<BusPlace>(text) catch { _ => return false }
+            let place = std.json.decode<BusPlace>(text) catch { std.json.Bad { .. } => return false }
             let first = m.page.stage == .Loading
             m.page.stage = .Ready
             if first { for key in ["saved", "starred", "recent"] { m.page.recall(key) } }
@@ -333,12 +321,22 @@ pub fn bus_heard(mut m: Model, e: kit.Event) -> bool {
                 if i >= m.bus.trip.len() { return true }
                 let r = m.bus.trip[i]
                 if parts[2] != "${r.from}-${r.to}" { return true }
+                match parts[3] {
+                    "open" => { m.bus.changing = .Some(i); m.lay_out_bus(); return true },
+                    "remove" => { update_bus(mut m, .Remove(i)); return true },
+                    "up" => { update_bus(mut m, .Earlier(i)); return true },
+                    "down" => { update_bus(mut m, .Later(i)); return true },
+                    _ => {},
+                }
+                if m.bus.changing != .Some(i) { return true }
+                if parts[3] == "close" { m.bus.changing = .None; m.lay_out_bus(); return true }
                 let at = std.num.parse_u64(parts[3]) ?? r.leaves
                 if at == r.leaves { return true }
                 for ride in bus.rides(r.from, r.to) {
                     if ride.leaves == at {
                         let offset = m.page.list.offset()
-                        m.replace_ride(i, .Some(ride))
+                        m.replace_ride(i, ride)
+                        m.bus.changing = .Some(i)
                         let _ = m.page.list.scroll_to(offset)
                         break
                     }

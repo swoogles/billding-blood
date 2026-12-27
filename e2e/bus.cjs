@@ -1,7 +1,12 @@
 // CB Buses in a browser: planning a trip, the timetable, going back, saving, a link to it, where someone is, and no signal.
 const { run, down, check, until, tree, tap, shot, ready, serverErrors } = require('./harness.cjs')
 
-const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
+const has = (p, ...words) => async () => {
+  const t = await tree(p) + await p.locator('.ride').evaluateAll(cards => cards.map(card =>
+    [card.getAttribute('aria-label'), card.querySelector('aside').innerText.replace(/\s+/g,' '),
+      ...Array.from(card.querySelectorAll('button:not([hidden])'), b => b.getAttribute('aria-label'))].join('\n')).join('\n'))
+  return words.every(w => t.includes(w))
+}
 
 run(async person => {
   const p = await person('bus')
@@ -23,24 +28,36 @@ run(async person => {
   await tap(p, 'Mountaineer Square')
   await until('the next bus', has(p, 'Rec Center → Mountaineer Square', '8:26 AM → 9:32 AM', 'In 26 min'))
   await shot(p, 'bus-trip')
+  const change = p.getByRole('button',{name:/Change ride/}).first()
   const wheel = p.getByRole('spinbutton').first()
+  check('starts with just one paired time control', await change.count() === 1 && !await wheel.count())
+  await change.click()
+  check('the time pair gives way to the wheel', !await change.count())
   await wheel.evaluate(el => el.scrollBy(0, 44))
   await until('a later one', has(p, '8:41 AM → 9:47 AM'))
   await undo()
   await until('and back', has(p, '8:26 AM → 9:32 AM'))
+  await change.click()
   await wheel.getByText('8:41 AM → 9:47 AM').click()
   await until('tap a neighboring time', has(p, '8:41 AM → 9:47 AM'))
+  await change.waitFor()
   await undo()
   await tap(p, 'Go back to Rec Center')
-  await until('the way home', has(p, 'Mountaineer Square → Rec Center', '9:45 AM → 10:31 AM', '13 min at Mountaineer Square'))
+  await until('the way home', has(p, 'Mountaineer Square → Rec Center', '9:45 AM → 10:31 AM', '13 min wait at Mountaineer Square'))
+  await change.click()
   await wheel.press('ArrowDown')
   await until('the first wheel updates the connection', has(p, '8:41 AM → 9:47 AM', 'Leaves before you arrive'))
   await undo()
-  await until('wheel undo restores the connection', has(p, '13 min at Mountaineer Square'))
-  await tap(p, 'Times')
-  await until('every bus', has(p, '8:26 AM → 9:32 AM', '9:11 AM → 10:17 AM', 'Take it out'))
+  await until('wheel undo restores the connection', has(p, '13 min wait at Mountaineer Square'))
+  await change.click()
+  await wheel.press('ArrowDown')
+  await until('scroll a ride', has(p, '8:41 AM → 9:47 AM'))
+  await p.locator('.ride aside:visible').click()
+  await wheel.waitFor({state:'hidden'})
+  await undo()
+  await change.click()
   await shot(p, 'bus-times')
-  await tap(p, '9:11 AM')
+  await wheel.evaluate(el => el.scrollBy(0, 3*44))
   await until("says when the next one can't be made", has(p, '9:11 AM → 10:17 AM', 'Leaves before you arrive'))
   await shot(p, 'bus-missed')
   await undo()
@@ -87,18 +104,54 @@ run(async person => {
   await clock(mover, '2026-12-23T15:00:00Z')
   await mover.goto(mover.site + '/?trip=18.1.506_1.18.585')
   await until('two rides to put in order', has(mover, '8:26 AM → 9:32 AM', '9:45 AM → 10:31 AM', 'Move down', 'Move up'))
-  await tap(mover, 'Move down')
+  await mover.getByRole('button',{name:'Move down'}).click()
   await until('the second ride waits for the first', has(mover, 'Mountaineer Square → Rec Center', '8:10 AM → 8:56 AM', '9:11 AM → 10:17 AM'))
   check('and the address has the new order', /trip=1\.18\.490_18\.1\.551/.test(mover.url()), mover.url())
-  await tap(mover, 'Move up')
+  await mover.getByRole('button',{name:'Move up'}).click()
   await until('and back', has(mover, '8:26 AM → 9:32 AM', '9:45 AM → 10:31 AM'))
   await mover.locator('#undo button').first().click()
   await until('undo puts the first order back', has(mover, '8:10 AM → 8:56 AM', '9:11 AM → 10:17 AM'))
+  const touch = await mover.context().newCDPSession(mover).catch(() => null)
+  async function drag(x,y,dx,dy) {
+    if (!touch) {
+      await mover.mouse.move(x,y)
+      await mover.mouse.down()
+      await mover.mouse.move(x+dx,y+dy,{steps:6})
+      await mover.mouse.up()
+      return
+    }
+    for (let n=0;n<=11;n++) {
+      const type = n === 0 ? 'touchStart' : n === 11 ? 'touchEnd' : 'touchMove'
+      await touch.send('Input.dispatchTouchEvent',{type,touchPoints:n === 11 ? [] : [{x:x+dx*n/10,y:y+dy*n/10}]})
+    }
+  }
+  for (const direction of [-1,1]) {
+    if (direction === 1) await mover.locator('.ride-pair').first().click()
+    const { x, y, width } = await mover.locator('.ride-head').first().boundingBox()
+    await drag(x+width/2,y+(direction === 1 ? 220 : 70),direction*125,0)
+    await until('swipe removes only that ride', async () => await mover.locator('.ride').count() === 1 && mover.url().endsWith('trip=18.1.551'))
+    await mover.locator('#undo button').first().click()
+    await until('undo brings both rides back', async () => await mover.locator('.ride').count() === 2)
+  }
+  if (touch) {
+    await mover.setViewportSize({width:351,height:600})
+    await mover.locator('.ride-pair').first().click()
+    const picker = mover.getByRole('spinbutton')
+    const box = await picker.boundingBox()
+    await drag(180,box.y+70,0,-56)
+    await until('touch scroll changes the selected ride',async () => !mover.url().includes('trip=1.18.490_'))
+    await picker.press('Escape')
+    const pair = mover.locator('.ride-pair').first()
+    const before = await pair.boundingBox()
+    await drag(before.x+48,before.y+60,0,-80)
+    await until('touch over the time pair scrolls the trip',async () => (await pair.boundingBox()).y < before.y-30 && !await picker.count())
+    await mover.setViewportSize({width:400,height:860})
+  }
   // At 10 at night the last bus up the valley can't follow the next one down, so those two stay as they are.
   await clock(mover, '2026-12-24T05:00:00Z')
   await mover.goto(mover.site + '/?trip=18.1.1331_1.18.1410')
   await until('the last buses', has(mover, '10:11 PM → 11:17 PM', '11:30 PM → 12:16 AM'))
-  await tap(mover, 'Move up')
+  await mover.getByRole('button',{name:'Move up'}).click()
   await until('says when nothing fits', has(mover, 'No bus fits that order', '10:11 PM → 11:17 PM', '11:30 PM → 12:16 AM'))
 
   // What the Scala CB Buses kept in this origin's storage, as its own code wrote it.

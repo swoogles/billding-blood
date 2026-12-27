@@ -34,6 +34,19 @@ priv fn open() -> Model {
 
 priv fn went(mut m: Model, place: str) { let _ = bus_heard(mut m, .Went(place.clone())) }
 
+test "one picker changes a whole ride and ignores late selections after it closes" {
+    let m = open()
+    went(mut m, "{\"trip\":\"18.1.506_1.18.585\"}")
+    let _ = bus_heard(mut m, .Key("Wheel:0:18-1:open"))
+    let _ = bus_heard(mut m, .Key("Wheel:0:18-1:521"))
+    assert m.bus.trip[0].times() == "8:41 AM → 9:47 AM" && bus.misses(m.bus.trip, 1)
+    let _ = bus_heard(mut m, .Key("Wheel:0:18-1:close"))
+    let _ = bus_heard(mut m, .Key("Wheel:0:18-1:536"))
+    assert bus.written(m.bus.trip) == "18.1.521_1.18.585"
+    update_bus(mut m, .Undo)
+    assert bus.written(m.bus.trip) == "18.1.506_1.18.585"
+}
+
 priv fn remembered(mut m: Model, key: str, status: u64, body: str) { let _ = bus_heard(mut m, .Remembered(kit.Answer { key: key.clone(), status, body: body.clone() })) }
 
 priv fn asked(m: Model, key: str) -> bool { m.page.outbox.filter(|r: str| -> bool { r.contains("\"op\":\"recall\"") && r.contains("\"key\":\"$key\"") }).len() > 0 }

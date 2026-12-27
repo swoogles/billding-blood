@@ -49,7 +49,7 @@ pub enum Msg {
 }
 
 /// How tall the bars above and below the rows are.
-pub fn Model.header_height(m: Model) -> f32 { match m.app { .Lines => m.lines_header_height(), .Lists => m.lists_header_height(), .Sayings => m.sayings_header_height(), .Feasts => m.feasts_header_height(), .School | .Trmnl | .Help | .Hali | .Traffic => 0.0, .Santa => m.santa_header_height(), .Bus => m.bus_header_height(), .Dance => m.dance_header_height(), .Discuss => m.talks_header_height(), .Spaces => m.spaces_header_height(), .Highlights => m.highs_header_height() } }
+pub fn Model.header_height(m: Model) -> f32 { match m.app { .Lines => m.lines_header_height(), .Lists => m.lists_header_height(), .Sayings => m.sayings_header_height(), .Feasts => m.feasts_header_height(), .School | .Trmnl | .Help | .Hali | .Traffic | .Bus => 0.0, .Santa => m.santa_header_height(), .Dance => m.dance_header_height(), .Discuss => m.talks_header_height(), .Spaces => m.spaces_header_height(), .Highlights => m.highs_header_height() } }
 priv fn Model.bottom_bar(m: Model) -> Option<kit.BottomBar<Msg>> {
     match m.app {
         .Lists if m.lists.stage == .Open || m.lists.stage == .Index => .Some(m.lists_bottom_bar()),
@@ -187,7 +187,7 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let look = kit.looks(mut v, m.page.theme, m.page.accent)
     let own = script_looks(mut v, look)
     v.col("page", ui.Box { style: look.page, w: .Fill, h: .Fill, align: .Center }) { mut v =>
-        match m.app { .Lines => lines_header(m, mut v, look), .Lists => lists_header(m, mut v, look), .Sayings => sayings_header(m, mut v, look), .Feasts => feasts_header(m, mut v, look), .School | .Trmnl | .Help | .Hali | .Traffic => {}, .Santa => santa_header(m, mut v, look), .Bus => bus_header(m, mut v, look), .Dance => dance_header(m, mut v, look), .Discuss => talks_header(m, mut v, look), .Spaces => spaces_header(m, mut v, look), .Highlights => highs_header(m, mut v, look) }
+        match m.app { .Lines => lines_header(m, mut v, look), .Lists => lists_header(m, mut v, look), .Sayings => sayings_header(m, mut v, look), .Feasts => feasts_header(m, mut v, look), .School | .Trmnl | .Help | .Hali | .Traffic | .Bus => {}, .Santa => santa_header(m, mut v, look), .Dance => dance_header(m, mut v, look), .Discuss => talks_header(m, mut v, look), .Spaces => spaces_header(m, mut v, look), .Highlights => highs_header(m, mut v, look) }
         m.page.rows(mut v, m.rows, |i: u64| -> bool { m.app == .Lines && m.is_current(i) }, |mut v: ui.View<Msg>, i: u64| {
             match m.app {
                 .Lines => draw_line_row(m, mut v, look, own, m.lines.rows[i]),

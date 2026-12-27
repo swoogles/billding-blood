@@ -1,25 +1,104 @@
 // The timetable is in the app itself, so it needs nothing from the server.
-import { begin, tell } from '/page.js'
+import { begin, tell, scrollPage } from '/page.js'
+import { scrolling } from '/touch.js'
 
 // Keep the wheels mounted while the clock, trip or outer scroll position
 // changes. A single settled selection is one undoable trip edit.
 const layer = document.getElementById('native')
 const step = 44
-function wheel(i, {route, name, times}) {
-  const frame = document.createElement('div')
-  frame.className = 'ride-wheel'
-  const list = document.createElement('div')
-  frame.append(list)
+function slide(start, end) {
+  if (document.documentElement.dataset.motion === 'Minimal' || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  end.forEach((node,i) => {
+    const rect = node.getBoundingClientRect()
+    const label = document.createElement('span')
+    label.className = 'ride-moving'
+    label.textContent = node.textContent
+    label.setAttribute('aria-hidden','true')
+    document.body.append(label)
+    const timing = {duration:260, easing:'cubic-bezier(.25,.8,.25,1)'}
+    node.animate([{opacity:0},{opacity:0}],timing)
+    label.animate([start[i],rect].map(r => ({
+      left:`${r.left+r.width/2}px`, top:`${r.top+r.height/2}px`
+    })),timing).onfinish = () => label.remove()
+  })
+}
+
+function wheel(i, {route, name, times, from, to}) {
+  const frame = document.createElement('section')
+  frame.className = 'ride'
+  frame.setAttribute('aria-label',name)
+  frame.innerHTML = `
+    <aside><b></b><span></span></aside>
+    <article>
+      <div class="ride-head">
+        <div class="ride-tools">
+          <strong></strong>
+          <button aria-label="Move up" data-action="up">↑</button>
+          <button aria-label="Move down" data-action="down">↓</button>
+          <button aria-label="Remove ride" data-action="remove">×</button>
+        </div>
+        <div class="ride-stops">
+          <button class="ride-pair" data-action="open"><span></span><small>Change ride</small><span></span></button>
+          <div><small>Depart</small><b></b></div>
+          <div><small>Arrive</small><b></b></div>
+        </div>
+      </div>
+      <div class="ride-wheel" hidden><div></div></div>
+    </article>`
+  const get = selector => frame.querySelector(selector)
+  const head = get('.ride-head'), pair = get('.ride-pair'), picker = get('.ride-wheel')
+  const list = picker.firstElementChild
+  const stamps = pair.querySelectorAll('span')
+  const stops = head.querySelectorAll('b')
+  stops[0].textContent = from
+  stops[1].textContent = to
+  const action = key => tell(4, `Wheel:${i}:${route}:${key}`)
+  for (const button of head.querySelectorAll('button')) button.onclick = () => action(button.dataset.action)
+  // Outside the wheel, vertical drags scroll the canvas list. A horizontal
+  // gesture belongs to the ride, including when it starts inside the wheel.
+  const article = get('article')
+  let start, sideways, dragged = false
+  frame.onpointerdown = e => {
+    if (e.isPrimary && e.button === 0) {
+      start = article.contains(e.target) ? e : null
+      sideways = false
+      dragged = false
+    }
+  }
+  frame.addEventListener('pointermove', e => {
+    if (start?.pointerId !== e.pointerId) return
+    const dx = e.clientX-start.clientX, dy = e.clientY-start.clientY
+    if (Math.max(Math.abs(dx),Math.abs(dy)) < 10) return
+    if (!dragged) sideways = Math.abs(dx) > 1.5*Math.abs(dy)
+    dragged = true
+    if (sideways) {
+      frame.setPointerCapture(e.pointerId)
+      article.style.transform = `translateX(${dx}px)`
+      frame.classList.add('swiping')
+    }
+  },true)
+  frame.onpointercancel = frame.onpointerup = e => {
+    if (start?.pointerId !== e.pointerId) return
+    const dx = Math.abs(e.clientX-start.clientX)
+    article.style.transform = ''
+    frame.classList.remove('swiping')
+    if (sideways && e.type === 'pointerup' && dx > Math.min(110,frame.offsetWidth*.27)) action('remove')
+    touching = false
+    start = null
+  }
+  frame.addEventListener('click', e => { if (dragged && e.detail) e.stopPropagation() },true)
+  scrolling(head, {scrolled:scrollPage, cancel:() => {}, swiped:() => {}})
+  scrolling(get('aside'), {scrolled:scrollPage, cancel:() => {}, swiped:() => {}})
   list.setAttribute('role', 'spinbutton')
   list.setAttribute('aria-label', name)
   list.setAttribute('aria-valuemin', '1')
   list.setAttribute('aria-valuemax', times.length)
   list.tabIndex = 0
-  let current = -1, pending, touching = false
+  let current = -1, pending, touching = false, tapped
   function pick(index) {
     clearTimeout(pending)
-    if (!frame.isConnected || !times[index] || index === current) return
-    tell(4, `Wheel:${i}:${route}:${times[index].leaves}`)
+    if (!frame.isConnected || picker.hidden || !times[index] || index === current) return
+    action(times[index].leaves)
   }
   function settle() {
     clearTimeout(pending)
@@ -29,6 +108,12 @@ function wheel(i, {route, name, times}) {
   list.onpointerup = list.onpointercancel = () => { touching = false; settle() }
   list.onscroll = settle
   list.onkeydown = e => {
+    if (['Enter','Escape',' '].includes(e.key)) {
+      e.preventDefault()
+      frame.close()
+      pair.focus({preventScroll:true})
+      return
+    }
     const index = {ArrowUp:current-1, ArrowDown:current+1, Home:0, End:times.length-1, PageUp:current-5, PageDown:current+5}[e.key]
     if (index == null) return
     e.preventDefault()
@@ -36,24 +121,68 @@ function wheel(i, {route, name, times}) {
   }
   times.forEach(({label}, n) => {
     const item = document.createElement('div')
-    item.textContent = label
+    const [leave,arrive] = label.split(' → ')
+    item.innerHTML = `<span>${leave}</span> → <span>${arrive}</span>`
     item.setAttribute('aria-hidden', 'true')
-    item.onclick = () => pick(n)
+    item.onclick = () => { tapped = item; pick(n); action('close') }
     list.append(item)
   })
   frame.route = route
-  frame.sync = ({top, selected}) => {
-    frame.style.top = `${top + 6}px`
+  frame.close = () => {
+    pick(Math.round(list.scrollTop / step))
+    action('close')
+  }
+  frame.sync = ({top, selected, editing, duration, wait, missed}, count) => {
+    const toggle = editing === picker.hidden
+    const source = editing ? stamps : (tapped || list.children[current])?.querySelectorAll('span')
+    const start = toggle && source && Array.from(source, node => node.getBoundingClientRect())
+    frame.style.top = `${top}px`
+    get('[data-action=up]').hidden = i === 0
+    get('[data-action=down]').hidden = i === count-1
+    get('strong').textContent = `${duration} ride`
+    get('aside').hidden = !i
+    get('aside').classList.toggle('missed', missed)
+    get('aside b').textContent = missed ? 'Leaves before you arrive' : `${wait} wait`
+    get('aside span').textContent = missed ? '' : `at ${from}`
+    picker.hidden = !editing
+    pair.hidden = editing
+    head.classList.toggle('editing',editing)
     const index = times.findIndex(t => t.leaves === selected)
-    if (index === current || index < 0) return
+    if ((!toggle && index === current) || index < 0) return
     current = index
     clearTimeout(pending)
-    list.scrollTop = current * step
+    const label = times[current].label
+    const [leave,arrive] = label.split(' → ')
+    stamps[0].textContent = leave
+    stamps[1].textContent = arrive
+    pair.setAttribute('aria-label',`Change ride: ${label}`)
+    if (editing) list.scrollTop = current * step
     list.setAttribute('aria-valuenow', current + 1)
-    list.setAttribute('aria-valuetext', times[current].label)
+    list.setAttribute('aria-valuetext', label)
+    if (toggle) {
+      if (editing) list.focus({preventScroll:true})
+      else if (tapped) pair.focus({preventScroll:true})
+      // The native layer's scroll offset is applied after this layout.
+      const end = editing ? list.children[current].querySelectorAll('span') : stamps
+      if (start) queueMicrotask(() => {
+        if (frame.isConnected && editing !== picker.hidden) slide(start,end)
+      })
+      tapped = null
+    }
   }
   return frame
 }
+
+let press
+document.addEventListener('pointerdown', e => { press = e },true)
+function outside(e) {
+  if (e.target.closest('.ride-wheel') || (e.detail && press && Math.hypot(press.clientX-e.clientX,press.clientY-e.clientY)>9)) return
+  layer.querySelector('.ride-wheel:not([hidden])')?.closest('.ride').close()
+}
+document.addEventListener('click',outside,true)
+document.addEventListener('pointerup', e => {
+  if (!e.target.closest('button') && e.pointerType === 'touch' && press && Math.hypot(press.clientX-e.clientX,press.clientY-e.clientY)<9) outside(e)
+})
 
 // The Scala CB Buses kept its trips in this origin's storage under its own names. Once it's served from here they're
 // still there: they're gathered once into one piece for the page to read, and it says when it has.
@@ -81,7 +210,7 @@ begin({ accent: 'slate', keys: { trip: 'trip', plan: 'plan', add: 'add' }, ops: 
         else layer.append(fresh)
         frame = fresh
       }
-      frame.sync(ride)
+      frame.sync(ride,rides.length)
     })
   },
 } })

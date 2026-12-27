@@ -489,7 +489,8 @@ addEventListener('keydown', e => {
 // Once scrolling stops, rows can come and go with the screen again.
 let settling = 0
 const settled = () => { clearTimeout(settling); settling = setTimeout(() => tell(EVENT.scroll, 'end'), 160) }
-scrolling(document.getElementById('surface'), { scrolled: down => { dock.scroll(down); tell(EVENT.scroll, String(down)); settled() }, cancel: () => send(EV.blur), swiped: way => tell(EVENT.key, way) })
+export function scrollPage(down) { dock.scroll(down); tell(EVENT.scroll, String(down)); settled() }
+scrolling(document.getElementById('surface'), { scrolled: scrollPage, cancel: () => send(EV.blur), swiped: way => tell(EVENT.key, way) })
 
 // Keeps the box above a phone's keyboard. Zooming in makes the view smaller too, and must not: the page would be squeezed out of sight.
 const fit = () => { document.body.style.height = `${Math.round(visualViewport.height * visualViewport.scale)}px`; scrollTo(0, 0) }
