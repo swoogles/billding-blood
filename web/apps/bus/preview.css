@@ -1,0 +1,82 @@
+* { box-sizing:border-box }
+body {
+  margin:0 auto; max-width:540px; padding:6px 12px 32px;
+  font:16px/1.3 system-ui,sans-serif; color:var(--ink); background:var(--paper);
+  font-variant-numeric:tabular-nums;
+}
+button {
+  cursor:pointer; color:var(--purple); background:transparent; border:0;
+  min-height:44px; min-width:44px; font:inherit; font-weight:650; border-radius:10px;
+}
+button:disabled { color:var(--soft); font-weight:400; cursor:default }
+button:active:not(:disabled) { background:var(--tint) }
+header, nav, .tools, aside, .pair { display:flex; align-items:center }
+header { font-size:14px }
+header strong { margin-right:auto }
+nav { padding:3px; background:var(--tint); border-radius:13px; font-size:15px }
+nav button { flex:1 }
+nav [aria-pressed=true], #add { color:var(--card); background:var(--purple) }
+h1 { font-size:23px; margin:16px 0 4px; letter-spacing:-.5px }
+p { font-size:14px; margin:0 0 14px; color:var(--soft) }
+section {
+  border-radius:16px; overflow:hidden;
+  position:relative; touch-action:pan-y pinch-zoom; user-select:none; -webkit-user-select:none;
+}
+section:has(article[style*="translateX"])::before {
+  background:var(--red);
+  content:"Remove"; position:absolute; inset:0; padding:14px;
+  display:flex; align-items:center; font-weight:bold; color:var(--card);
+}
+section.left::before { justify-content:flex-end }
+article {
+  background:var(--card); padding:8px; border-radius:inherit; position:relative;
+  border:1px solid var(--tint);
+}
+.tools { gap:5px; padding:0 2px }
+.tools strong { color:var(--purple); margin-right:auto; font-size:18px }
+.tools button { font-size:25px; background:var(--paper); line-height:1 }
+.tools .remove { font-size:20px; color:var(--soft); background:none }
+aside { justify-content:center; padding:11px 4px; gap:8px; font-size:14px }
+aside b { background:var(--apricot); padding:5px 9px; border-radius:20px; white-space:nowrap }
+.warning { color:var(--red); font-weight:bold }
+.pair { text-align:center; font-weight:700; margin:7px 0 }
+.pair > div { flex:1; min-width:0; overflow-wrap:normal }
+small { display:block; text-transform:uppercase; font-size:11px; letter-spacing:1px; color:var(--soft) }
+.wheel {
+  height:132px; overflow:auto; scrollbar-width:none; scroll-snap-type:y mandatory;
+  padding:44px 0; position:relative;
+  background:linear-gradient(transparent 44px,var(--tint) 44px 88px,transparent 88px);
+}
+.wheel::-webkit-scrollbar { display:none }
+.wheel button {
+  display:grid; grid-template-columns:1fr auto 1fr; align-items:center;
+  width:100%; height:44px; scroll-snap-align:center; color:var(--soft);
+}
+.wheel button[aria-pressed=true] { color:var(--card); font-size:18px; background:var(--purple) }
+.wheel button:active { background:transparent }
+.rail { margin:8px 6px 10px; position:relative }
+.rail div { display:flex; align-items:center; gap:10px; font-weight:600; margin:12px 0 }
+.rail div::before {
+  content:""; width:9px; height:9px; border:3px solid var(--purple);
+  background:var(--card); border-radius:50%; z-index:1; flex:none;
+}
+.rail div:last-child::before { background:var(--purple) }
+.rail::before { content:""; position:absolute; top:10px; bottom:10px; left:6px; border-left:3px solid var(--purple) }
+.rail time { min-width:80px; color:var(--purple); font-size:17px }
+.timeline .wheel { background:none }
+.timeline .wheel button[aria-pressed=true] { background:var(--tint); color:var(--purple) }
+.timeline aside { justify-content:start; margin-left:21px; padding-left:14px; border-left:2px dashed var(--soft) }
+.compact .pair { text-align:left; margin:4px 6px 6px; display:block }
+.compact .pair div { display:inline }
+.compact small { display:none }
+.compact .wheel { height:44px; padding:0; background:none }
+.compact .wheel button { font-size:15px; padding:0 }
+#add { margin:16px 0; width:100% }
+dialog { background:var(--card); color:var(--ink); border:none; border-radius:16px }
+h2 { margin:0 0 8px }
+form button { display:block; width:100%; margin-top:6px; background:var(--paper) }
+@media(max-width:360px) {
+  body { padding-inline:6px }
+  aside { font-size:13px }
+  .pair { font-size:15px }
+}

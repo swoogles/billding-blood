@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" data-accent="slate">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trip previews · CB Buses</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="preview.css">
+<body>
+<header><strong>CB Buses · Sample trip</strong>
+  <button id="undo" disabled>Undo</button><button id="reset">Reset</button>
+</header>
+<nav aria-label="Trip layout">
+  <button id="columns">Columns</button>
+  <button id="timeline">Timeline</button>
+  <button id="compact">Compact</button>
+</nav>
+<h1 aria-live="polite"></h1>
+<p>Scroll to pick a ride. Swipe either way to remove it.</p>
+<main></main>
+<button id="add">+ Add a ride</button>
+<dialog>
+  <h2>Add a ride</h2>
+  <form method="dialog"></form>
+</dialog>
+<script src="preview.js"></script>
+</body>
+</html>
