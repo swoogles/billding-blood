@@ -8,6 +8,20 @@ const has = (p, ...words) => async () => {
   return words.every(w => t.includes(w))
 }
 
+// There's no button to clear a trip: swiping each ride away does it.
+const clear = async q => {
+  while (await q.locator('#native .ride').count()) {
+    const n = await q.locator('#native .ride').count()
+    await q.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)))
+    const { x, y, width } = await q.locator('.ride-head').first().boundingBox()
+    await q.mouse.move(x+width/2, y+40)
+    await q.mouse.down()
+    await q.mouse.move(x+width/2-140, y+40, {steps:6})
+    await q.mouse.up()
+    await until('a swipe takes a ride away', async () => await q.locator('#native .ride').count() < n)
+  }
+}
+
 run(async person => {
   const p = await person('bus')
   const undo = () => p.locator('#undo button').first().click()
@@ -25,6 +39,11 @@ run(async person => {
   await p.context().setGeolocation({ latitude: 38.5554, longitude: -106.9247, accuracy: 10 })
   await p.locator('#actions button', {hasText:'Nearest to me'}).click()
   await until('starts where they are', has(p, 'Where to?', 'From Rec Center', 'Rec Center is nearest'))
+  check('the start is at the bottom, with Cancel beside it', (await p.locator('#actions button').allInnerTexts()).join('|') === 'From Rec Center|Cancel')
+  await p.locator('#actions button', {hasText:'Cancel'}).click()
+  await until('Cancel lets go of the start', has(p, 'Where from?', 'Nearest to me'))
+  await p.locator('#actions button', {hasText:'Nearest to me'}).click()
+  await until('and it can start there again', has(p, 'Where to?', 'From Rec Center'))
   await tap(p, 'Mountaineer Square')
   await until('the next bus', has(p, 'Rec Center → Mountaineer Square', '8:26 AM → 9:32 AM', 'In 26 min'))
   await shot(p, 'bus-trip')
@@ -80,20 +99,13 @@ run(async person => {
   await until('or copies it', async () => (await p.evaluate(() => navigator.clipboard.readText())).startsWith('8:26 AM  Rec Center\n'))
   await shot(p, 'bus-share')
 
-  await tap(p, 'Save trip')
-  await p.waitForSelector('dialog[open] input')
-  await p.fill('dialog[open] input', 'Ski day')
-  await p.click('dialog[open] button:has-text("Save")')
+  check('nothing to save or clear it with', !(await tree(p)).includes('Save trip') && !(await tree(p)).includes('Clear trip'))
   const link = p.url()
   check('the trip is in the address', /trip=18\.1\.506_1\.18\.585/.test(link), link)
-  await tap(p, 'Clear trip')
+  await clear(p)
   await until('Undo stays available on the stop picker', async () => await p.isVisible('#undo') && (await p.innerText('#undo')).includes('Trip cleared'))
   await undo()
-  await until('clear can be undone', has(p, '8:26 AM → 9:32 AM', '9:45 AM → 10:31 AM'))
-  await tap(p, 'Clear trip')
-  await until('kept under its name', has(p, 'Where from?', 'Ski day'))
-  await tap(p, 'Ski day')
-  await until('opens again', has(p, '8:26 AM → 9:32 AM', '9:45 AM → 10:31 AM'))
+  await until('the last ride swiped away comes back', has(p, '9:45 AM → 10:31 AM'))
 
   const other = await person('bus')
   await clock(other, '2026-12-23T19:00:00Z')
@@ -181,14 +193,14 @@ run(async person => {
   await until("the trip it was making is here, as the 4-way's bus", has(fresh, '4-way → Rec Center', '6:48 AM → 7:26 AM'))
   check('and marked as done', await kept(fresh, 'scala-done') === '1')
   check('and its saved trips are on this device, without the one the timetable no longer has', (await kept(fresh, 'saved')) === JSON.stringify([{ name: 'Ski day', trip: '18.1.506_1.18.585' }, { name: 'Untitled Trip', trip: '1.18.1410' }]), await kept(fresh, 'saved'))
-  await tap(fresh, 'Clear trip')
+  await clear(fresh)
   await until('they can be opened', has(fresh, 'Ski day', 'Untitled Trip'))
   check('and the old one is left alone', (await fresh.evaluate(() => localStorage.getItem('savedplans:index'))).includes('a003'))
   await tap(fresh, 'Untitled Trip')
   await until('the one after midnight', has(fresh, 'Mountaineer Square → Rec Center', '11:30 PM → 12:16 AM'))
   await fresh.reload()
   await until('opening again brings nothing twice', has(fresh, '11:30 PM → 12:16 AM'))
-  await tap(fresh, 'Clear trip')
+  await clear(fresh)
   await until('the same two', async () => { const t = await tree(fresh); return t.split('Ski day').length === 2 && t.split('Untitled Trip').length === 2 })
 
   // A trip and a saved trip here stay as they are.
@@ -225,6 +237,6 @@ run(async person => {
   await until('kept for no signal', () => p.evaluate(() => !!navigator.serviceWorker.controller))
   await down()
   await p.goto(p.site + '/')
-  await until('the trip is there with no signal', has(p, '8:26 AM → 9:32 AM', 'Mountaineer Square → Rec Center'))
+  await until('the trip is there with no signal', has(p, '9:45 AM → 10:31 AM', 'Mountaineer Square → Rec Center'))
   check('no errors', serverErrors().length === 0, serverErrors())
 })

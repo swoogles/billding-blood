@@ -32,7 +32,7 @@ const icons = {
   source: 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16',
   menu: 'M4 6h16M4 12h16M4 18h16',
 }
-const alias = { new:'add', write:'edit', start:'groceries', cancel:'clear', focus:'lists', uncheck:'lists', part:'pieces', view:'change', from:'here', to:'here', past:'schedule', 'menu-page':'schedule', 'check-in':'sun', history:'now', scenes:'lists', all:'lists', 'timer-0':'timer', 'timer-1':'timer', topics:'lists', propose:'add', in:'done', out:'clear' }
+const alias = { new:'add', write:'edit', start:'groceries', cancel:'clear', focus:'lists', uncheck:'lists', part:'pieces', view:'change', from:'here', to:'here', 'start-stop':'here', past:'schedule', 'menu-page':'schedule', 'check-in':'sun', history:'now', scenes:'lists', all:'lists', 'timer-0':'timer', 'timer-1':'timer', topics:'lists', propose:'add', in:'done', out:'clear' }
 
 // How the buttons move when the screen changes: as kit's own glide on the canvas.
 const GLIDE = 'cubic-bezier(.2,.72,.22,1)'

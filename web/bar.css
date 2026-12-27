@@ -15,6 +15,8 @@
 #actions button:only-child, .gone.alone button { flex-direction:row; gap:10px; font-size:15px }
 #actions button:only-child svg, .gone.alone svg { flex:none }
 :is(#actions,.gone) .danger { color:var(--red) }
+:is(#actions,.gone) [data-action=start-stop] { flex:3 1 auto; flex-direction:row; justify-content:flex-start; gap:6px; margin:4px; padding-inline:6px 12px; color:var(--ink); background:var(--tint); border-radius:16px; font-size:15px; text-align:left }
+:is(#actions,.gone) [data-action=start-stop] svg { flex:none; padding:2px 4px; color:var(--purple); background:none }
 /* A button that's gone, fading out where it was. */
 #dock > .gone { position:fixed; display:flex; margin:0; pointer-events:none; z-index:2 }
 #dock > .gone button { flex:1 }

@@ -15,7 +15,7 @@ pub enum BusMsg {
     /// A ride one place earlier or later, with those after it at the buses that follow.
     Earlier(u64), Later(u64),
     Now,
-    Save, ShareText, ShareLink, Clear,
+    Save, ShareText, ShareLink,
     Undo,
     Open(u64),
     Drop(u64),
@@ -236,7 +236,6 @@ pub fn update_bus(mut m: Model, msg: BusMsg) {
         },
         .Earlier(i) => m.move_ride(i, false),
         .Later(i) => m.move_ride(i, true),
-        .Clear => m.change_trip([]),
         .Now => {
             let now = m.bus_now()
             if bus.from_now(m.bus.trip, now) is .Some(trip) { m.change_trip(trip.clone()) } else { m.bus.note = "This trip no longer fits in today." }
