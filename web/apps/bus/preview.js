@@ -58,8 +58,12 @@ function update() {
     const warning = wait < 0 || stop !== from
     issue ||= warning
     gap.classList.toggle('warning', warning)
-    gap.innerHTML = `<b>${duration(Math.abs(wait))} ${wait < 0 ? 'too early' : stop !== from ? 'gap' : 'wait'}</b>
-      <span>${stop === from ? `at ${stop}` : `${stop} → ${from}`}</span>`
+    gap.innerHTML = `<b>${duration(Math.abs(wait))} ${wait < 0 ? 'too early' : stop !== from ? 'gap' : 'wait'}</b>`
+    if (stop !== from || !main.hasAttribute('data-stacked')) {
+      const place = document.createElement('span')
+      place.textContent = stop === from ? `at ${stop}` : `${stop} → ${from}`
+      gap.append(place)
+    }
     // Keep at least five minutes to change buses in this sample timetable.
     if (main.dataset.variant === 'sooner' && !warning) {
       const earlier = Math.min(ride.slot,Math.floor((wait-5)/15))
@@ -238,7 +242,7 @@ function render() {
     const section = document.createElement('section')
     main.append(section)
     section.innerHTML = `<article aria-label="${from} to ${to}">
-      <div class="tools"><strong>${minutes} min ride</strong>
+      <div class="tools">${main.hasAttribute('data-stacked') ? '' : `<strong>${minutes} min ride</strong>`}
         ${i ? '<button aria-label="Move ride up" data-step="-1">↑</button>' : ''}
         ${i+1<trip.length ? '<button aria-label="Move ride down" data-step="1">↓</button>' : ''}
         <button class="remove" aria-label="Remove ride">×</button></div>
@@ -281,7 +285,7 @@ function layout() {
   const selected = layouts.find(b => `#${b.id}` === location.hash) || layouts[0]
   const earlier = !!selected.closest('details')
   document.querySelector('details').open = earlier
-  const stacked = ['stack','edge','ink'].includes(selected.id)
+  const stacked = !earlier
   const rightWait = stacked || ['wait','quiet','sooner'].includes(selected.id)
   main.className = rightWait || ['line','bold','tight'].includes(selected.id) ? 'line' : selected.id
   main.toggleAttribute('data-right-wait', rightWait)
@@ -295,7 +299,6 @@ function layout() {
     tight:'Shorter rows fit more of the trip on screen.',
     wait:'Read ride and wait times down the right edge.',
     stack:'Tap Change ride to pick a different bus.',
-    edge:'Tap Change ride to pick a different bus.',
     ink:'Tap Change ride to pick a different bus.',
     quiet:'A smaller wait marker leaves more room for stops.',
     sooner:'Try an earlier bus with at least 5 minutes to transfer.',
