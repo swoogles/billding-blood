@@ -47,6 +47,8 @@ run(async person => {
   await undo()
   await tap(p, 'Go back to Rec Center')
   await until('the way home', has(p, 'Mountaineer Square → Rec Center', '9:45 AM → 10:31 AM', '13 min wait at Mountaineer Square'))
+  const waitBox = await p.locator('.ride aside:visible b').boundingBox()
+  check('waits align with both times on the right', waitBox.x === timesBox.x && waitBox.width === timesBox.width)
   await change.click()
   await wheel.press('ArrowDown')
   await until('the first wheel updates the connection', has(p, '8:41 AM → 9:47 AM', 'Leaves before you arrive'))

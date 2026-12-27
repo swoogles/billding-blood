@@ -78,15 +78,15 @@ body { display: flex; flex-direction: column; box-sizing:border-box; padding-top
 .ride.swiping::before { content:"Remove"; position:absolute; inset:auto 0 0; height:154px; display:grid; align-items:center; padding:0 12px; color:var(--card); font-weight:bold; background:var(--red) }
 .ride.swiping:has(.editing)::before { height:286px }
 .ride.swiping:has(article[style*="translateX(-"])::before { text-align:right }
-.ride aside { position:relative; padding:0 8px 0 36px; height:52px; display:flex; align-items:center; gap:8px; font-size:14px; touch-action:none }
+.ride aside { position:relative; padding:0 10px 0 36px; height:52px; display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:14px; touch-action:none }
 .ride aside::before, .ride:not(:first-child) article::before, .ride:not(:last-child) article::after {
   content:""; position:absolute; left:16px; top:0; bottom:0; border-left:2px dashed var(--soft); pointer-events:none
 }
 .ride:not(:first-child) article::before { bottom:auto; height:75px }
 .ride:not(:last-child) article::after { top:121px }
-.ride aside b { border-radius:18px; background:var(--apricot); padding:5px 9px; white-space:nowrap }
+.ride aside b { order:1; box-sizing:border-box; width:101px; flex:none; text-align:center; border-radius:10px; background:var(--apricot); padding:7px 3px; line-height:1.2 }
 .ride aside.missed { color:var(--red) }
-.ride aside.missed b { background:var(--card) }
+.ride aside.missed b { background:var(--card); width:auto; margin-left:auto; padding-inline:9px }
 .ride-head { touch-action:none; height:138px }
 .ride-tools { display:flex; gap:5px; align-items:center; padding:0 2px; margin-left:24px }
 .ride-tools strong { color:var(--purple); font-size:16px; margin-right:auto }

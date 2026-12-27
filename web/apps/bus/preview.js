@@ -60,6 +60,16 @@ function update() {
     gap.classList.toggle('warning', warning)
     gap.innerHTML = `<b>${duration(Math.abs(wait))} ${wait < 0 ? 'too early' : stop !== from ? 'gap' : 'wait'}</b>
       <span>${stop === from ? `at ${stop}` : `${stop} → ${from}`}</span>`
+    // Keep at least five minutes to change buses in this sample timetable.
+    if (main.dataset.variant === 'sooner' && !warning) {
+      const earlier = Math.min(ride.slot,Math.floor((wait-5)/15))
+      if (earlier > 0) {
+        const button = document.createElement('button')
+        button.textContent = `Take ${time(departure(ride)-15*earlier)} bus`
+        button.onclick = () => edit(() => { ride.slot -= earlier })
+        gap.querySelector('span').replaceWith(button)
+      }
+    }
   })
   document.querySelector('h1').textContent = !trip.length ? 'Add your first ride' : issue ? 'Check your connections' :
     `${time(departure(trip[0]))} – ${time(arrival(trip.at(-1)))} · ${duration(arrival(trip.at(-1))-departure(trip[0]))}`
@@ -271,7 +281,8 @@ function layout() {
   const selected = layouts.find(b => `#${b.id}` === location.hash) || layouts[0]
   const earlier = !!selected.closest('details')
   document.querySelector('details').open = earlier
-  main.className = earlier ? selected.id : 'line'
+  main.className = !earlier || ['line','bold','tight'].includes(selected.id) ? 'line' : selected.id
+  main.toggleAttribute('data-right-wait', !earlier)
   main.dataset.variant = selected.id
   const hints = {
     quick:'Use ‹ › for adjacent buses or tap the times to scroll.',
@@ -280,6 +291,9 @@ function layout() {
     bold:'A bigger time button for one-handed changes.',
     tight:'Shorter rows fit more of the trip on screen.',
     wait:'Read ride and wait times down the right edge.',
+    stack:'Ride lengths join the other times on the right.',
+    quiet:'A smaller wait marker leaves more room for stops.',
+    sooner:'Try an earlier bus with at least 5 minutes to transfer.',
   }
   document.querySelector('p').textContent = hints[selected.id] ?? (collapsible()
     ? 'Choose both times together. Swipe to remove a ride.'
