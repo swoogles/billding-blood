@@ -48,7 +48,9 @@ pub enum Row<Msg> {
     Pick { label: str, after: str, detail: str, chosen: bool, msg: Msg, beside: Option<Button<Msg>> },
     /// Something to check off. Make it with [[Page.check_row]], which fits the text. `below` is where it's from.
     /// With `option`, being on means it's wanted, not done with: make that with [[Page.option_row]].
-    Check { key: str, name: Vec<str>, detail: Vec<str>, checked: bool, msg: Msg, beside: Option<Button<Msg>>, accent: Option<u64>, below: Option<Button<Msg>>, option: bool },
+    /// A `tucked` one takes no room and can't be seen or pressed: it's where its key is somewhere it isn't shown, so the
+    /// row flies there and fades as it goes, and comes back out from there. Make it with [[Page.tucked]].
+    Check { key: str, name: Vec<str>, detail: Vec<str>, checked: bool, msg: Msg, beside: Option<Button<Msg>>, accent: Option<u64>, below: Option<Button<Msg>>, option: bool, tucked: bool = false },
     /// Something to read, `big` when it's to be read from across a room. `detail` goes below.
     /// Make it with [[Page.text_row]] or [[Page.noted_row]].
     Text { lines: Vec<str>, big: bool, detail: Vec<str> },
@@ -103,6 +105,7 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
             tall + TABLE_GAP
         },
         .TableHead(_) => TEXT_LINE + 8.0,
+        .Check { tucked: true, .. } => 0.0,
         .Check { name, detail, below, .. } => {
             let more = (name.len() - 1).to_f32() * TEXT_LINE + detail.len().to_f32() * SMALL_LINE + if below is .Some(_) { BAR_TAP } else { 0.0 }
             more + TAP + CHECK_GAP
@@ -205,6 +208,15 @@ pub fn Page.grouped_check<Msg>(p: Page, key: str, name: str, detail: str, checke
     let lines = p.widths.wrapped(name, TEXT_SIZE, room)
     if lines.is_empty() { lines.push("") }
     .Check { key: key.clone(), name: lines, detail: p.widths.wrapped(detail, SMALL_SIZE, room), checked, msg: move msg, beside: move beside, accent, below: move below, option: false }
+}
+
+/// `r` put away where it's drawn, for a keyed row that's somewhere not shown: see [[Row.Check]]. Any other row is left out.
+pub fn Page.tucked<Msg: std.Clone>(p: Page, r: Row<Msg>) -> Option<Row<Msg>> {
+    match r {
+        .Check { key, name, detail, checked, msg, accent, option, .. } if !key.is_empty() =>
+            .Some(.Check { key: key.clone(), name: name.clone(), detail: detail.clone(), checked, msg: msg.clone(), beside: .None, accent, below: .None, option, tucked: true }),
+        _ => .None,
+    }
 }
 
 /// Something to turn on or off, which stands out while it's on.
@@ -329,22 +341,29 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
                 if !detail.is_empty() { p.under(mut v, "detail", 13.0, p.widths.fitted(detail, SMALL_SIZE, false, room - 26.0), SMALL_LINE, look.small) }
             }
         },
-        .Check { name, detail, checked, msg, beside, accent, below, option, .. } => {
+        .Check { name, detail, checked, msg, beside, accent, below, option, tucked, .. } => {
             let side = p.beside_width(beside)
             let gone = checked != option
             let style = if option && checked { look.chosen_row } else if gone { look.done } else if accent is .Some(i) { look.accents.get(i) ?? look.item } else { look.item }
             v.col("check", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 v.row("first", ui.Box { w: .Fill, h: px(TAP), align: .Center }) { mut v =>
-                    v.button_box("open", "${if checked { "✓" } else { "○" }}  ${name[0]}", px(room - side), px(TAP), style, msg.clone())
-                    v.describe_switch(checked)
+                    let says = "${if checked { "✓" } else { "○" }}  ${name[0]}"
+                    // Not there to be read out or pressed.
+                    if tucked { v.text_box("open", says, px(room - side), px(TAP), style) } else {
+                        v.button_box("open", says, px(room - side), px(TAP), style, msg.clone())
+                        v.describe_switch(checked)
+                    }
                     tag_last(mut v, leaf)
                     if beside is .Some(b) { p.button(mut v, look, b, side, TAP) }
                 }
                 for i in 1..name.len() {
-                    v.button_box("name-$i", name[i], px(room), px(TEXT_LINE), if gone { look.completed } else { look.continued }, msg.clone())
+                    let style = if gone { look.completed } else { look.continued }
+                    if tucked { v.text_box("name-$i", name[i], px(room), px(TEXT_LINE), style) }
+                    else { v.button_box("name-$i", name[i], px(room), px(TEXT_LINE), style, msg.clone()) }
                 }
                 for i in 0..detail.len() {
-                    v.button_box("detail-$i", detail[i], px(room), px(SMALL_LINE), look.secondary, msg.clone())
+                    if tucked { v.text_box("detail-$i", detail[i], px(room), px(SMALL_LINE), look.secondary) }
+                    else { v.button_box("detail-$i", detail[i], px(room), px(SMALL_LINE), look.secondary, msg.clone()) }
                 }
                 if below is .Some(b) {
                     v.row("below", ui.Box { w: .Fill, h: px(BAR_TAP) }) { mut v =>
@@ -462,6 +481,8 @@ pub fn Page.rows<Msg>(p: Page, mut v: ui.View<Msg>, rows: Vec<Row<Msg>>, lit: |u
         animate: true, fade_enter: true, fade_exit: true,
         transition: p.spring(),
     }) }
+    // Somewhere it isn't shown: it fades as it flies there, and from there as it comes back.
+    let away = if p.scrolling { glide } else { v.style(ui.Style { animate: true, opacity: 0.0, transition: p.spring() }) }
     let turning = p.is_turning()
     v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
         let at = p.list.shown()
@@ -470,7 +491,8 @@ pub fn Page.rows<Msg>(p: Page, mut v: ui.View<Msg>, rows: Vec<Row<Msg>>, lit: |u
                 let tall = (if i + 1 < p.tops.len() { p.tops[i + 1] } else { p.bottom }) - p.tops[i]
                 let key = if i < rows.len() && p.motion != "Minimal" { rows[i].motion_key() } else { "" }
                 if !key.is_empty() {
-                    v.row(key, ui.Box { style: glide, w: px(room), h: px(tall), align: .Center }) { mut v => row(mut v, i) }
+                    let style = if rows[i] is .Check { tucked: true, .. } { away } else { glide }
+                    v.row(key, ui.Box { style, w: px(room), h: px(tall), align: .Center }) { mut v => row(mut v, i) }
                 } else if turning {
                     // A row is known by what it says, so on the same screen it moves to where that is now, as a search narrows.
                     let tag = if i < p.tags.len() { p.tags[i].clone() } else { "" }
@@ -518,6 +540,7 @@ pub fn Row.said<Msg>(r: Row<Msg>) -> str {
         .Pick { label, .. } | .Jump { label, .. } | .Fold { name: label, .. } => label.clone(),
         .Press(b) => b.label.clone(),
         .Text { lines, .. } => std.text.join(lines, " "),
+        .Check { tucked: true, .. } => "",
         .Check { name, .. } => std.text.join(name, " "),
         _ => r.shaped_said() ?? "",
     }
@@ -542,11 +565,11 @@ priv fn Page.leaf<Msg>(p: Page, r: Row<Msg>) -> str {
     if !said.is_empty() && p.tags.contains(said) { "$said/leaf" } else { "" }
 }
 
-/// Keep identities stable through insertions and sorting. Cross-fade between the
-/// active and completed groups so a row never flies across intervening items.
+/// Keep identities stable through insertions and sorting. Something checked off is the same row before
+/// and after, so it flies to where it goes now, or to where it's tucked when that isn't shown.
 priv fn Row.motion_key<Msg>(r: Row<Msg>) -> str {
     match r {
-        .Check { key, checked, .. } if !key.is_empty() => if checked { "done:$key" } else { "open:$key" },
+        .Check { key, .. } if !key.is_empty() => "item:$key",
         .Counted { name, left } => if left == 0 { "cleared:$name" } else { "group:$name" },
         _ => "",
     }

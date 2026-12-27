@@ -73,15 +73,23 @@ priv fn alphabetical_rows(m: Model) -> Vec<kit.Row<Msg>> {
     rows
 }
 
-/// What's checked off, apart from what's still to get, behind a line it opens from.
+/// What's checked off, apart from what's still to get, behind a line it opens from. Put away, it's tucked
+/// there, so something checked off flies into the fold, and comes back out of it.
 priv fn fold(m: Model, mut rows: Vec<kit.Row<Msg>>, name: str, count: u64, under: Vec<kit.Row<Msg>>) {
     if count == 0 { return }
+    if !m.lists.cart_open { tuck(m, mut rows, under) }
     rows.push(.Fold { name: name.clone(), count, open: m.lists.cart_open, msg: .Lists(.Cart) })
     if m.lists.cart_open { for r in under { rows.push(r.clone()) } }
 }
 
+priv fn tuck(m: Model, mut rows: Vec<kit.Row<Msg>>, these: Vec<kit.Row<Msg>>) {
+    for r in these { if m.page.tucked(r) is .Some(t) { rows.push(t) } }
+}
+
 priv fn open_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap]
+    // What's in the sections not shown waits at the top of the one that is.
+    let elsewhere: Vec<kit.Row<Msg>> = []
     let done: Vec<kit.Row<Msg>> = []
     let cleared: Vec<kit.Row<Msg>> = []
     let view = m.lists.view
@@ -98,12 +106,18 @@ priv fn open_rows(m: Model) -> Vec<kit.Row<Msg>> {
             let r = section.rows[i]
             if complete { cleared.push(item_row(m, r, s, i, who)); continue }
             if r.checked { done.push(item_row(m, r, s, i, who)); continue }
-            if shopping && section.name != m.lists.group { continue }
+            if shopping && section.name != m.lists.group { elsewhere.push(item_row(m, r, s, i, "")); continue }
             if !started && shopping { rows.push(.Counted { name: section.name.clone(), left }) }
             else if !started && !section.name.is_empty() { rows.push(.Heading(section.name.clone())) }
             started = true
             rows.push(item_row(m, r, s, i, ""))
         }
+    }
+    if !elsewhere.is_empty() && rows.len() > 1 {
+        let shown = rows.slice(1, rows.len())
+        rows = [.Gap]
+        tuck(m, mut rows, elsewhere)
+        for r in shown { rows.push(r.clone()) }
     }
     if rows.len() == 1 {
         for r in m.page.note_rows<Msg>(if done.is_empty() && cleared.is_empty() { "Nothing here yet. Type below to add something." } else { "Everything's checked off." }) { rows.push(r.clone()) }
