@@ -9,7 +9,6 @@ priv struct Display { motion: str = "Gentle", layout: str = "", suggestions: boo
 
 priv fn scope_for(app: str, setting: str, choice: str) -> str fails { Refusal } {
     if setting == "motion" && (choice == "Minimal" || choice == "Gentle" || choice == "Playful") { return "" }
-    if setting == "layout" && app == "list" && (choice == "Scan" || choice == "Aisle") { return app.clone() }
     fail asks("Choose one of the available settings.")
 }
 
@@ -33,9 +32,9 @@ priv fn display_preferences(config: Config, req: http.Request, app: str, me: str
     http.Response.json(200, prefs)
 }
 
-test "motion follows a person, only a known layout belongs to an app" {
+test "motion follows a person, and no app has layouts to choose" {
     assert (scope_for("school", "motion", "Minimal") ?? "wrong") == ""
-    assert (scope_for("list", "layout", "Aisle") ?? "") == "list"
+    assert (try scope_for("list", "layout", "Aisle")).is_err()
     assert (try scope_for("school", "layout", "Scan")).is_err()
     assert (try scope_for("list", "layout", "Tiles")).is_err()
 }

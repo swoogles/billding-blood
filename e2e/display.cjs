@@ -10,24 +10,24 @@ run(async person => {
            ('b${id}','${id}','Bagels','b${id}','Bakery','${email}')`)
     const p = await person('list.family', email, `/?list=${id}`)
     p.setDefaultTimeout(5000)
-    await until('scan shows both sections', async () => {
+    await until('A–Z shows both sections', async () => {
       const t = await tree(p)
       return t.includes('Oranges') && t.includes('Bagels')
     })
-    await shot(p, 'scan')
+    await shot(p, 'alphabetical')
     const fill = () => p.evaluate(() => {
       const el = document.querySelector('#progress-fill')
       return el.getBoundingClientRect().width / el.parentElement.clientWidth
     })
     check('starts empty', await fill() === 0)
-    check('remaining per section', (await tree(p)).includes('Produce, 1 left') && (await tree(p)).includes('Bakery, 1 left'))
+    { const t = await tree(p); check('A–Z without headings, in order', !t.includes('Produce') && t.indexOf('Bagels') < t.indexOf('Oranges')) }
     await p.click('#apps button')
-    for (const [label, choice] of [['Motion', 'Playful'], ['Layout', 'Aisle']]) {
-      const saved = p.waitForResponse(r => r.url().endsWith('/api/display') && r.request().method() === 'PUT')
-      await p.getByLabel(label).selectOption(choice)
-      check(`${choice} saved`, (await saved).ok())
-    }
+    check('no layout under Account', await p.getByLabel('Layout').count() === 0)
+    const saved = p.waitForResponse(r => r.url().endsWith('/api/display') && r.request().method() === 'PUT')
+    await p.getByLabel('Motion').selectOption('Playful')
+    check('Playful saved', (await saved).ok())
     await p.click('#apps button')
+    await tap(p, 'Sections')
     await until('aisle focuses on produce', async () => (await tree(p)).includes('Change section') && !(await tree(p)).includes('Bagels'))
     await tap(p, 'Change section')
     await p.locator('#form .picker').waitFor()
@@ -66,10 +66,8 @@ run(async person => {
     await until('move saved', () => section() === 'Frozen')
     await p.click('#undo button:text-is("Undo")')
     await until('undo saved', () => section() === 'Produce')
-    await p.click('#apps button')
-    await p.getByLabel('Layout').selectOption('Scan')
-    await p.click('#apps button')
-    await until('back in Scan', async () => (await tree(p)).includes('Bagels') && !(await tree(p)).includes('Change section'))
+    await tap(p, 'A–Z')
+    await until('back in A–Z', async () => (await tree(p)).includes('Bagels') && !(await tree(p)).includes('Change section'))
     sql(`INSERT INTO list.items (id,list_id,name,key,section,added_by)
          SELECT 'f${id}'||n,'${id}','Ice '||n,'f${id}'||n,'Frozen','${email}' FROM generate_series(1,30) n`)
     await p.reload()
@@ -79,7 +77,7 @@ run(async person => {
       const draw = ink.fillText
       const positions = {}
       ink.fillText = function (text, x, y, w) {
-        if (text === 'Bakery') positions.heading = y
+        if (/Ice 1$/.test(text)) positions.heading = y
         if (text.includes('Bagels')) positions.item = y
         draw.call(this, text, x, y, w)
       }
@@ -106,18 +104,17 @@ run(async person => {
       const draw = ink.fillText.bind(ink)
       window.bagelRows = new Set()
       ink.fillText = (text, x, y, w) => {
-        if (text.includes('Bagels')) window.bagelRows.add(y)
+        if (/Ice 1$/.test(text)) window.bagelRows.add(y)
         draw(text, x, y, w)
       }
     })
-    await tap(p, 'Oranges')
-    await until('row glides up in Scan', () => p.evaluate(() => window.bagelRows.size >= 3), 1500)
+    await tap(p, 'Bagels')
+    await until('row glides up in A–Z', () => p.evaluate(() => window.bagelRows.size >= 3), 1500)
     await p.click('#undo button:text-is("Undo")')
-    await p.click('#apps button')
-    await p.getByLabel('Layout').selectOption('Aisle')
-    await until('aisle selected', async () => (await tree(p)).includes('Change section'))
+    await tap(p, 'Sections')
+    await until('sections selected', async () => (await tree(p)).includes('Change section'))
     await p.reload()
-    await until('layout survives reload', async () => (await tree(p)).includes('Change section'))
+    await until('order survives reload', async () => (await tree(p)).includes('Change section'))
     const other = await person('lines', email)
     const shared = await (await other.api('GET', '/api/display')).json()
     check('only motion shared across apps', shared.motion === 'Playful' && !shared.layout, shared)

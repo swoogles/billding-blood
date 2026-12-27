@@ -4,14 +4,24 @@ namespace client
 @derive(Copy, Eq, Show)
 pub enum Stage { Loading, SignedOut, Refused, Index, Open }
 
+/// How a shopping list is laid out: one section at a time, or everything on it from A to Z.
+@derive(Copy, Eq, Show)
+pub enum Order { Sections, Alphabetical }
+
+pub fn Order.name(o: Order) -> str { match o { .Sections => "Sections", .Alphabetical => "A–Z" } }
+
+priv fn order_named(name: str) -> Option<Order> {
+    match name { "Sections" => .Some(.Sections), "A–Z" => .Some(.Alphabetical), _ => .None }
+}
+
 @derive(Copy)
 pub enum ListMsg {
     Index,
     Pick(u64),
     NewList,
     Options,
-    StoreLocations,
     Siri,
+    Arrange(Order),
     Toggle { section: u64, item: u64 },
     Edit { section: u64, item: u64 },
     Move { section: u64, item: u64 },
@@ -58,8 +68,8 @@ pub struct Lists {
     pub group: str = "",
     /// What others added in the last few seconds, said together.
     pub news: Vec<list.Row> = [],
-    pub place_action: PlaceAction = PlaceAction.Idle,
-    pub place_key: str = "",
+    /// Kept on this device.
+    pub order: Order = Order.Alphabetical,
 }
 
 pub fn Model.offers(m: Model) -> Vec<list.Suggestion> { list.suggest(m.page.typed, m.lists.known, 8) }
@@ -109,8 +119,6 @@ priv fn Model.listen_to(mut m: Model, id: str) { m.page.listen(if id.is_empty() 
 /// Forgets the last list and makes `id` the one on screen, still to be loaded.
 priv fn Model.open_list(mut m: Model, id: str) {
     m.lists.id = id.clone()
-    m.lists.place_key = ""
-    m.lists.place_action = .Idle
     m.lists.group = ""
     m.lists.undo = .None
     m.lists.earlier_checks.clear()
@@ -134,6 +142,7 @@ priv fn Model.load_known(mut m: Model) {
 pub fn Model.go_to_list(mut m: Model, id: str) {
     m.open_list(id)
     if m.lists.all.is_empty() { m.page.recall("lists") }
+    m.page.recall("order")
     if !id.is_empty() { for key in ["view $id", "known $id"] { m.page.recall(key) } }
     m.refresh_lists()
     m.page.ask_who()
@@ -146,7 +155,9 @@ pub fn Model.go_to_list(mut m: Model, id: str) {
 /// Something kept on this device from before. The server's answer replaces it when it comes.
 pub fn Model.lists_remembered(mut m: Model, a: kit.Answer) {
     if !a.is_good() { return }
-    if a.key == "lists" && m.lists.all.is_empty() {
+    if a.key == "order" {
+        if order_named(a.body) is .Some(o) { m.lists.order = o }
+    } else if a.key == "lists" && m.lists.all.is_empty() {
         m.lists.all = std.json.decode<Vec<list.Summary>>(a.body) ?? []
         if m.lists.id.is_empty() && m.lists.stage == .Loading { m.lists.stage = .Index }
     } else if a.key == "known ${m.lists.id}" && m.lists.known.is_empty() {
@@ -258,14 +269,10 @@ priv fn Model.lists_answered(mut m: Model, a: kit.Answer) {
     let good = a.is_good()
     if m.page.is_old_look(a) { return }
     if a.status == 401 {
-        m.lists.place_key = ""
-        m.lists.place_action = .Idle
         m.lists.stage = .SignedOut
         m.page.look_away()
         m.listen_to("")
     } else if a.status == 403 {
-        m.lists.place_key = ""
-        m.lists.place_action = .Idle
         if !a.is_look() { m.page.written(a) }
         m.page.look_away()
         m.listen_to("")
@@ -291,7 +298,7 @@ pub fn lists_heard(mut m: Model, e: kit.Event) -> bool {
             let place = std.json.decode<ListPlace>(text) catch { _ => return false }
             m.go_to_list(place.list)
         },
-        .Answered(a) => if a.key.starts_with("store-locations ") { m.store_answer(a) } else if a.key.starts_with("siri ") { m.siri_answer(a) } else { m.lists_answered(a) },
+        .Answered(a) => if a.key.starts_with("siri ") { m.siri_answer(a) } else { m.lists_answered(a) },
         .Remembered(a) => m.lists_remembered(a),
         .Filled(f) => m.filled_in(f),
         .Typed(_) => m.lay_out_lists(),
@@ -367,8 +374,13 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
                 fields: [kit.Field { label: "Name", value: l.name }, kit.Field { label: "Kind", kind: "choice", value: kind_name(l.kind), choices: kind_names() }],
             })
         },
-        .StoreLocations => m.store_locations(),
         .Siri => m.siri_settings(),
+        .Arrange(o) => {
+            if o == m.lists.order { return }
+            m.lists.order = o
+            m.page.keep("order", o.name())
+            m.page.scroll_to_top()
+        },
         .Toggle { section, item } => toggle(mut m, section, item),
         .More { section, item } => {
             if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }
@@ -509,7 +521,7 @@ priv fn can_restore_check(view: list.View, id: str, before: bool) -> bool {
 }
 
 priv fn focus_item(mut m: Model, id: str) {
-    if m.page.layout == "Aisle" && list.find_row(m.lists.view, id) is .Some(p) {
+    if m.lists.order == .Sections && list.find_row(m.lists.view, id) is .Some(p) {
         m.lists.group = p.heading.clone()
         m.page.scroll_to_top()
     }
@@ -536,7 +548,6 @@ priv fn toggle(mut m: Model, section: u64, item: u64) {
 
 /// Does what a form asked for.
 pub fn Model.filled_in(mut m: Model, f: kit.Filled) {
-    if f.id.starts_with("store-") { m.store_form(f); return }
     if f.id.starts_with("siri") { m.siri_form(f); return }
     let value = f.values.get(0) ?? ""
     let second = f.values.get(1) ?? ""

@@ -52,13 +52,37 @@ priv fn index_rows(m: Model) -> Vec<kit.Row<Msg>> {
     rows
 }
 
+/// Every item on a shopping list, from A to Z, whatever its section, and then what's in the cart.
+priv fn alphabetical_rows(m: Model) -> Vec<kit.Row<Msg>> {
+    let view = m.lists.view
+    let places: Vec<(u64, u64)> = []
+    for s in 0..view.sections.len() { for i in 0..view.sections[s].rows.len() { places.push((s, i)) } }
+    places.sort_by(|a: (u64, u64), b: (u64, u64)| -> std.Ordering {
+        std.text.cmp(std.text.lower(view.sections[a.0].rows[a.1].name), std.text.lower(view.sections[b.0].rows[b.1].name))
+    })
+    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    let done: Vec<kit.Row<Msg>> = []
+    for (s, i) in places {
+        let r = view.sections[s].rows[i]
+        if r.checked { done.push(item_row(m, r, s, i, "")) } else { rows.push(item_row(m, r, s, i, "")) }
+    }
+    if rows.len() == 1 {
+        for r in m.page.note_rows<Msg>(if done.is_empty() { "Nothing here yet. Type below to add something." } else { "Everything's checked off." }) { rows.push(r.clone()) }
+    }
+    if !done.is_empty() {
+        rows.push(.Heading("In cart (${done.len()})"))
+        for r in done { rows.push(r.clone()) }
+    }
+    rows
+}
+
 priv fn open_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap]
     let done: Vec<kit.Row<Msg>> = []
     let cleared: Vec<kit.Row<Msg>> = []
     let view = m.lists.view
     let shopping = list.is_store_like(view.list.kind)
-    let focused = m.page.layout == "Aisle" && shopping
+    if shopping && m.lists.order == .Alphabetical { return alphabetical_rows(m) }
     for s in 0..view.sections.len() {
         let started = false
         let section = view.sections[s]
@@ -70,7 +94,7 @@ priv fn open_rows(m: Model) -> Vec<kit.Row<Msg>> {
             let r = section.rows[i]
             if complete { cleared.push(item_row(m, r, s, i, who)); continue }
             if r.checked { done.push(item_row(m, r, s, i, who)); continue }
-            if focused && section.name != m.lists.group { continue }
+            if shopping && section.name != m.lists.group { continue }
             if !started && shopping { rows.push(.Counted { name: section.name.clone(), left }) }
             else if !started && !section.name.is_empty() { rows.push(.Heading(section.name.clone())) }
             started = true
@@ -118,7 +142,7 @@ pub fn Model.lay_out_lists(mut m: Model) {
     let left = m.lists.view.list.open
     let who = if m.lists.view.trip is .Some(t) && !t.startedBy.is_empty() && t.startedBy != txt.first_name(m.page.who) { "${t.startedBy} shopping · " } else { "" }
     m.page.progress(if shop { "${who}$left left · $done in cart" } else { "" }, done, left + done)
-    if m.page.layout == "Aisle" {
+    if m.lists.order == .Sections {
         let names = open_groups(m.lists.view)
         if !names.contains(m.lists.group) {
             m.lists.group = names.get(0) ?? ""
@@ -138,7 +162,7 @@ priv fn shopping_button(view: list.View) -> kit.Button<Msg> {
 /// What can be done with the whole list.
 priv fn actions(m: Model) -> Vec<kit.Button<Msg>> {
     if m.lists.stage == .Index {
-        return [button("new", "New list", .NewList, .Primary), button("store-locations", "Store locations", .StoreLocations, .Plain), button("siri", "Siri and heads-up", .Siri, .Plain)]
+        return [button("new", "New list", .NewList, .Primary), button("siri", "Siri and heads-up", .Siri, .Plain)]
     }
     if m.lists.stage != .Open { return [] }
     let view = m.lists.view
@@ -151,13 +175,15 @@ priv fn actions(m: Model) -> Vec<kit.Button<Msg>> {
     let out: Vec<kit.Button<Msg>> = []
     // Custom lists need the header slot for Options.
     if !view.list.groceries { out.push(shopping_button(view)) }
-    if m.page.layout == "Aisle" && open_groups(view).len() > 1 {
+    for o in [Order.Sections, Order.Alphabetical] {
+        out.push(button("order-${o.name()}", o.name(), .Arrange(o), if o == m.lists.order { .Chosen } else { .Plain }))
+    }
+    if m.lists.order == .Sections && open_groups(view).len() > 1 {
         out.push(button("focus", "Change section", .ChooseGroup, if shopping { .Primary } else { .Plain }))
     }
     if !shopping && view.checked > 0 {
         out.push(button("done", "Clear checked", .Done, if finished { .Primary } else { .Plain }))
     }
-    if !shopping { out.push(button("store-locations", "Store locations", .StoreLocations, .Plain)) }
     out
 }
 
