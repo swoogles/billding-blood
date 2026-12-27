@@ -47,9 +47,9 @@ function update() {
     const [from] = routes[ride.route]
     card.querySelectorAll('.rail time, .pick span').forEach((node,index) => {
       node.textContent = time(index ? arrival(ride) : departure(ride))
-      if (node.parentElement.matches('.pick')) node.parentElement.setAttribute('aria-label',
-        `Change ${index ? 'arrival' : 'departure'} time, ${node.textContent}`)
     })
+    card.querySelector('.pick')?.setAttribute('aria-label',
+      `Change ride, ${time(departure(ride))} to ${time(arrival(ride))}`)
     if (!i) return
     const previous = trip[i-1]
     const wait = departure(ride) - arrival(previous)
@@ -224,17 +224,17 @@ function render() {
     section.querySelector('.remove').onclick = remove
     swipe(section.firstElementChild,remove)
     const card = section.firstElementChild
-    const stamp = collapsible()
-      ? '<button class="pick"><span></span></button>'
-      : '<time></time>'
-    const rail = `<div class="rail"><div>${stamp}${from}</div><div>${stamp}${to}</div></div>`
+    const rail = collapsible()
+      ? `<div class="rail"><button class="pick"><span></span><span></span></button>
+          <div>${from}</div><div>${to}</div></div>`
+      : `<div class="rail"><div><time></time>${from}</div><div><time></time>${to}</div></div>`
     const pair = `<div class="pair"><div><small>From</small>${from}</div> → <div><small>To</small>${to}</div></div>`
     card.querySelector('.stops').innerHTML = collapsible() ? rail + pair : main.className === 'timeline' ? rail : pair
     const wheel = card.querySelector('.wheel')
     if (collapsible()) {
       wheel.hidden = true
       card.querySelector('.pair').hidden = true
-      for (const pick of card.querySelectorAll('.pick')) pick.onclick = () => toggleWheel(card,true)
+      card.querySelector('.pick').onclick = () => toggleWheel(card,true)
     }
     mountWheel(wheel,ride)
   })
@@ -244,7 +244,7 @@ function render() {
 function layout() {
   main.className = layouts.find(b => `#${b.id}` === location.hash)?.id || 'fold'
   document.querySelector('p').textContent = collapsible()
-    ? 'Tap a time to change it. Swipe to remove a ride.'
+    ? 'Choose both times together. Swipe to remove a ride.'
     : 'Scroll to pick a ride. Swipe either way to remove it.'
   for (const button of layouts) button.setAttribute('aria-pressed', button.id === main.className)
   render()
