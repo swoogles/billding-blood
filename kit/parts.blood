@@ -34,6 +34,9 @@ pub enum Row<Msg> {
     Title(str),
     Heading(str),
     Counted { name: str, left: u64 },
+    /// Where what's done begins, well apart from what isn't: room, a line across, then `name` and how many, to press
+    /// to show them or put them away. What's under it is left out by the app while it's not `open`.
+    Fold { name: str, count: u64, open: bool, msg: Msg },
     Note(str),
     /// Something that went wrong.
     Trouble(str),
@@ -90,6 +93,7 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
         .Tiles { high, .. } => high + TILE_GAP,
         .Title(_) => 60.0,
         .Heading(_) | .Counted { .. } => 40.0,
+        .Fold { .. } => 2.0 * FOLD_SPACE + TAP + 6.0,
         .Note(_) | .Trouble(_) => TEXT_LINE,
         .Press(_) | .Line { .. } => 56.0,
         .Jump { .. } => JUMP + 8.0,
@@ -113,6 +117,8 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
 }
 
 priv const CARD_PAD: f32 = 12.0
+/// The room on each side of a fold's line.
+priv const FOLD_SPACE: f32 = 22.0
 priv const JUMP: f32 = 64.0
 priv const TILE_GAP: f32 = 10.0
 
@@ -280,6 +286,16 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
             let width = p.widths.of(count, SMALL_SIZE, false) + 12.0
             v.text_box("section", p.widths.fitted(name, HEAD_SIZE, true, room - width), px(room - width), .Fill, look.head)
             v.text_box("remaining", count, px(width), .Fill, look.count)
+        },
+        .Fold { name, count, open, msg } => {
+            v.col("fold", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.col("over", ui.Box { w: .Fill, h: px(FOLD_SPACE) }) { _ => }
+                v.col("line", ui.Box { style: look.divider, w: .Fill, h: px(1.5) }) { _ => }
+                v.col("under", ui.Box { w: .Fill, h: px(FOLD_SPACE - 1.5) }) { _ => }
+                v.button_box("open", "${if open { "▾" } else { "▸" }}  $name ($count)", px(room), px(TAP), look.row, msg.clone())
+                v.describe_switch(open)
+                tag_last(mut v, leaf)
+            }
         },
         .Note(t) => {
             v.text_box("t", t, px(room), .Fill, look.soft)
@@ -497,7 +513,7 @@ priv fn Page.rise(p: Page, k: u64) -> f32 {
 pub fn Row.said<Msg>(r: Row<Msg>) -> str {
     match r {
         .Title(t) | .Heading(t) | .Note(t) => t.clone(),
-        .Pick { label, .. } | .Jump { label, .. } => label.clone(),
+        .Pick { label, .. } | .Jump { label, .. } | .Fold { name: label, .. } => label.clone(),
         .Press(b) => b.label.clone(),
         .Text { lines, .. } => std.text.join(lines, " "),
         .Check { name, .. } => std.text.join(name, " "),

@@ -18,6 +18,8 @@ run(async person => {
 
   await down()
   await tap(p, 'kale')
+  await until('kale goes behind the fold', async () => { const t = await tree(p); return t.includes('In cart (1)') && !t.includes('kale') })
+  await tap(p, 'In cart')
   await add(p, '3 lemons, 1 cup flour')
   await until('drawn with the server gone', async () => { const t = await tree(p); return t.includes('✓  kale') && t.includes('lemons') })
   await until('says what waits', async () => /2 waiting to save/.test(await status(p)))
@@ -39,6 +41,8 @@ run(async person => {
   await until('notice goes', async () => await status(p) === '')
   await nap(300); await shot(p, 'lists-synced')
   check('nothing left on the device', await p.evaluate(() => localStorage.getItem('list.outbox') === null))
+  await until('the other person has a cart', async () => (await tree(ana)).includes('In cart (2)'))
+  await tap(ana, 'In cart')
   await until('the other person sees it', async () => (await tree(ana)).includes('✓  lemons'))
 
   // Changed in the Scala app, over the same tables.

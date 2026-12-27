@@ -69,11 +69,15 @@ priv fn alphabetical_rows(m: Model) -> Vec<kit.Row<Msg>> {
     if rows.len() == 1 {
         for r in m.page.note_rows<Msg>(if done.is_empty() { "Nothing here yet. Type below to add something." } else { "Everything's checked off." }) { rows.push(r.clone()) }
     }
-    if !done.is_empty() {
-        rows.push(.Heading("In cart (${done.len()})"))
-        for r in done { rows.push(r.clone()) }
-    }
+    fold(m, mut rows, "In cart", view.checked, done)
     rows
+}
+
+/// What's checked off, apart from what's still to get, behind a line it opens from.
+priv fn fold(m: Model, mut rows: Vec<kit.Row<Msg>>, name: str, count: u64, under: Vec<kit.Row<Msg>>) {
+    if count == 0 { return }
+    rows.push(.Fold { name: name.clone(), count, open: m.lists.cart_open, msg: .Lists(.Cart) })
+    if m.lists.cart_open { for r in under { rows.push(r.clone()) } }
 }
 
 priv fn open_rows(m: Model) -> Vec<kit.Row<Msg>> {
@@ -104,14 +108,12 @@ priv fn open_rows(m: Model) -> Vec<kit.Row<Msg>> {
     if rows.len() == 1 {
         for r in m.page.note_rows<Msg>(if done.is_empty() && cleared.is_empty() { "Nothing here yet. Type below to add something." } else { "Everything's checked off." }) { rows.push(r.clone()) }
     }
-    if !done.is_empty() {
-        rows.push(.Heading(if shopping { "In cart · open sections (${done.len()})" } else { "Done (${done.len()})" }))
-        for r in done { rows.push(r.clone()) }
-    }
+    let under = done.clone()
     if !cleared.is_empty() {
-        rows.push(.Heading("Completed sections"))
-        for r in cleared { rows.push(r.clone()) }
+        under.push(.Heading("Completed sections"))
+        for r in cleared { under.push(r.clone()) }
     }
+    fold(m, mut rows, if shopping { "In cart" } else { "Done" }, view.checked, under)
     rows
 }
 

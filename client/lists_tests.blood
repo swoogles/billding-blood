@@ -349,3 +349,16 @@ test "the order chosen on this device comes back when the app opens" {
     look_back(mut m, 200, TWO_SECTIONS)
     assert m.lists.order == .Sections && !said(m).contains("Bagels")
 }
+
+test "what's in the cart waits behind a fold apart from what's left, and opens with a tap" {
+    let m = opening()
+    look_back(mut m, 200, TWO_SECTIONS)
+    update(mut m, .Lists(.Toggle { section: 0, item: 1 }))
+    let rows = open_rows(m)
+    assert rows.any(|r: kit.Row<Msg>| -> bool { r is .Fold { count: 1, open: false, .. } })
+    assert said(m).contains("Kale") && !said(m).contains("Apples")
+    update(mut m, .Lists(.Cart))
+    assert kept(m, "cart") == "open" && said(m).contains("Apples")
+    let at_fold = std.text.find(said(m), "In cart")?
+    assert std.text.find(said(m), "Kale")? < at_fold && at_fold < std.text.find(said(m), "Apples")?
+}
