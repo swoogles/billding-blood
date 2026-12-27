@@ -1,4 +1,5 @@
 * { box-sizing:border-box }
+[hidden] { display:none !important }
 body {
   margin:0 auto; max-width:540px; padding:6px 12px 32px;
   font:16px/1.3 system-ui,sans-serif; color:var(--ink); background:var(--paper);
@@ -13,8 +14,9 @@ button:active:not(:disabled) { background:var(--tint) }
 header, nav, .tools, aside, .pair { display:flex; align-items:center }
 header { font-size:14px }
 header strong { margin-right:auto }
-nav { padding:3px; background:var(--tint); border-radius:13px; font-size:15px }
-nav button { flex:1 }
+nav { display:grid; grid-template-columns:repeat(6,1fr); padding:3px; background:var(--tint); border-radius:13px; font-size:15px }
+nav button { grid-column:span 2 }
+nav button:nth-child(-n+2) { grid-column:span 3 }
 nav [aria-pressed=true], #add { color:var(--card); background:var(--purple) }
 h1 { font-size:23px; margin:16px 0 4px; letter-spacing:-.5px }
 p { font-size:14px; margin:0 0 14px; color:var(--soft) }
@@ -67,7 +69,32 @@ small { display:block; text-transform:uppercase; font-size:11px; letter-spacing:
 .rail time { min-width:80px; color:var(--purple); font-size:17px }
 .timeline .wheel { background:none }
 .timeline .wheel button[aria-pressed=true] { background:var(--tint); color:var(--purple) }
-.timeline aside { justify-content:start; margin-left:21px; padding-left:14px; border-left:2px dashed var(--soft) }
+:is(.timeline,.fold,.slide) aside { justify-content:start; margin-left:21px; padding-left:14px; border-left:2px dashed var(--soft) }
+.rail .pick {
+  padding:0 6px; background:var(--paper); display:flex; align-items:center; gap:6px;
+  font-size:16px; white-space:nowrap; flex:none; width:108px; justify-content:space-between;
+}
+.pick::after {
+  content:""; width:6px; height:6px; border:solid currentColor; border-width:0 2px 2px 0;
+  transform:translateY(-2px) rotate(45deg);
+}
+.pick:hover, .pick:focus-visible { background:var(--tint) }
+:is(.fold,.slide) .rail div { margin:4px 0; min-height:44px; gap:7px }
+:is(.fold,.slide) .rail { margin:6px 3px }
+:is(.fold,.slide) .rail::before { top:22px; bottom:22px }
+.slide .editing .pick { visibility:hidden }
+.slide .editing .rail div { position:relative }
+.slide .editing .rail div::after {
+  content:"Depart"; position:absolute; left:28px; font-size:14px; color:var(--soft);
+}
+.slide .editing .rail div:last-child::after { content:"Arrive" }
+.slide .wheel { background:none; border-top:1px solid var(--tint); height:133px }
+.slide .wheel button[aria-pressed=true] { color:var(--purple); background:var(--tint) }
+.flying {
+  position:absolute; pointer-events:none; z-index:10; white-space:nowrap;
+  font-size:16px; font-weight:650; color:var(--purple); background:var(--paper);
+  padding:3px 6px; border-radius:6px; transform:translate(-50%,-50%);
+}
 .compact .pair { text-align:left; margin:4px 6px 6px; display:block }
 .compact .pair div { display:inline }
 .compact small { display:none }

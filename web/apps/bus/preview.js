@@ -16,6 +16,8 @@ const main = document.querySelector('main')
 const undo = document.querySelector('#undo')
 const dialog = document.querySelector('dialog')
 const layouts = [...document.querySelectorAll('nav button')]
+const collapsible = () => ['fold','slide'].includes(main.className)
+let opened = null
 
 function edit(change) {
   historyStack.push(structuredClone(trip))
@@ -42,11 +44,12 @@ function update() {
   let issue = false
   trip.forEach((ride,i) => {
     const card = main.querySelectorAll('article')[i]
-    const [from,to] = routes[ride.route]
-    card.querySelector('.stops').innerHTML = main.className === 'timeline'
-      ? `<div class="rail"><div><time>${time(departure(ride))}</time>${from}</div>
-          <div><time>${time(arrival(ride))}</time>${to}</div></div>`
-      : `<div class="pair"><div><small>From</small>${from}</div> → <div><small>To</small>${to}</div></div>`
+    const [from] = routes[ride.route]
+    card.querySelectorAll('.rail time, .pick span').forEach((node,index) => {
+      node.textContent = time(index ? arrival(ride) : departure(ride))
+      if (node.parentElement.matches('.pick')) node.parentElement.setAttribute('aria-label',
+        `Change ${index ? 'arrival' : 'departure'} time, ${node.textContent}`)
+    })
     if (!i) return
     const previous = trip[i-1]
     const wait = departure(ride) - arrival(previous)
@@ -62,13 +65,84 @@ function update() {
     `${time(departure(trip[0]))} – ${time(arrival(trip.at(-1)))} · ${duration(arrival(trip.at(-1))-departure(trip[0]))}`
 }
 
+// Measure the visible pair before changing layout. Fly one label per time
+// above both scroll containers, hiding the destination until it lands.
+function labels(card) {
+  return [...card.querySelectorAll(card === opened ? '.wheel [aria-pressed=true] span' : '.pick span')]
+}
+const motion = matchMedia('(prefers-reduced-motion: reduce)')
+const timing = {duration:280, easing:'cubic-bezier(.25,.8,.25,1)'}
+const flights = new Set()
+function toggleWheel(card, focus) {
+  for (const animation of flights) animation.finish()
+  const opening = card !== opened
+  function center(node) {
+    const rect = node.getBoundingClientRect()
+    return {left:`${rect.left + rect.width/2}px`, top:`${scrollY + rect.top + rect.height/2}px`}
+  }
+  const start = labels(card).map(center)
+  // A tap on the next ride can close the previous one in the same event.
+  // Measure the landing point after that section has finished shrinking.
+  for (const section of main.querySelectorAll('section')) {
+    for (const animation of section.getAnimations()) animation.finish()
+  }
+  const height = card.offsetHeight
+  opened = opening ? card : null
+  card.classList.toggle('editing', opening)
+  const wheel = card.querySelector('.wheel')
+  wheel.hidden = !opening
+  const folding = main.className === 'fold'
+  card.querySelector('.rail').hidden = folding && opening
+  card.querySelector('.pair').hidden = !folding || !opening
+  if (opening) wheel.scrollTop = wheel.querySelector('[aria-pressed=true]').offsetTop - 44
+  if (focus) card.querySelector(opening ? '.wheel [aria-pressed=true]' : '.pick').focus({preventScroll:true})
+  function reveal() {
+    if (opening && opened === card) card.scrollIntoView({block:'nearest',behavior:motion.matches ? 'instant' : 'smooth'})
+  }
+  if (motion.matches) { reveal(); return }
+  const end = labels(card)
+  const bounds = end.map(center)
+  const resize = card.parentElement.animate([{height:`${height}px`},{height:`${card.offsetHeight}px`}],timing)
+  resize.onfinish = reveal
+  end.forEach((node,i) => {
+    const label = node.cloneNode(true)
+    label.className = 'flying'
+    label.setAttribute('aria-hidden','true')
+    document.body.append(label)
+    node.style.visibility = 'hidden'
+    const animation = label.animate([start[i], bounds[i]],timing)
+    flights.add(animation)
+    animation.onfinish = () => {
+      node.style.visibility = ''
+      label.remove()
+      flights.delete(animation)
+    }
+  })
+}
+// Mobile Safari can omit click on plain text. Leave buttons to click so
+// collapsing a segment cannot shift a button before it receives the tap.
+function outside(e) {
+  if (!opened || e.target.closest('.wheel') || (e.type === 'pointerup' && e.target.closest('button'))) return
+  toggleWheel(opened,false)
+}
+document.addEventListener('pointerup',outside,true)
+document.addEventListener('click',outside,true)
+document.addEventListener('keydown', e => {
+  if (opened && e.key === 'Escape') toggleWheel(opened,true)
+})
+
 function mountWheel(wheel,ride) {
   const step = 44
   const rows = Array.from({length:20}, (_,slot) => {
     const option = {route:ride.route, slot}
     const row = document.createElement('button')
     row.innerHTML = `<span>${time(departure(option))}</span> → <span>${time(arrival(option))}</span>`
-    row.onclick = () => { wheel.scrollTop = slot * step }
+    row.onclick = () => {
+      if (!collapsible()) { wheel.scrollTop = slot * step; return }
+      // Start the return journey at the row that was actually tapped.
+      select(slot)
+      toggleWheel(wheel.closest('article'),true)
+    }
     wheel.append(row)
     return row
   })
@@ -87,7 +161,10 @@ function mountWheel(wheel,ride) {
   }
   let timer, changing = false
   wheel.onscroll = () => {
-    const slot = Math.max(0,Math.min(rows.length-1,Math.round(wheel.scrollTop / step)))
+    if (wheel.hidden || !wheel.isConnected) return
+    select(Math.max(0,Math.min(rows.length-1,Math.round(wheel.scrollTop / step))))
+  }
+  function select(slot) {
     highlight(slot)
     if (slot !== ride.slot) {
       if (!changing) historyStack.push(structuredClone(trip))
@@ -126,6 +203,8 @@ function swipe(card,remove) {
 }
 
 function render() {
+  opened = null
+  for (const animation of flights) animation.finish()
   main.replaceChildren()
   trip.forEach((ride,i) => {
     const [from,to,minutes] = routes[ride.route]
@@ -144,13 +223,29 @@ function render() {
     const remove = () => edit(() => trip.splice(i,1))
     section.querySelector('.remove').onclick = remove
     swipe(section.firstElementChild,remove)
-    mountWheel(section.querySelector('.wheel'),ride)
+    const card = section.firstElementChild
+    const stamp = collapsible()
+      ? '<button class="pick"><span></span></button>'
+      : '<time></time>'
+    const rail = `<div class="rail"><div>${stamp}${from}</div><div>${stamp}${to}</div></div>`
+    const pair = `<div class="pair"><div><small>From</small>${from}</div> → <div><small>To</small>${to}</div></div>`
+    card.querySelector('.stops').innerHTML = collapsible() ? rail + pair : main.className === 'timeline' ? rail : pair
+    const wheel = card.querySelector('.wheel')
+    if (collapsible()) {
+      wheel.hidden = true
+      card.querySelector('.pair').hidden = true
+      for (const pick of card.querySelectorAll('.pick')) pick.onclick = () => toggleWheel(card,true)
+    }
+    mountWheel(wheel,ride)
   })
   update()
 }
 
 function layout() {
-  main.className = layouts.find(b => `#${b.id}` === location.hash)?.id || 'columns'
+  main.className = layouts.find(b => `#${b.id}` === location.hash)?.id || 'fold'
+  document.querySelector('p').textContent = collapsible()
+    ? 'Tap a time to change it. Swipe to remove a ride.'
+    : 'Scroll to pick a ride. Swipe either way to remove it.'
   for (const button of layouts) button.setAttribute('aria-pressed', button.id === main.className)
   render()
 }
