@@ -16,6 +16,8 @@ header { font-size:14px }
 header strong { margin-right:auto }
 nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding:3px; background:var(--tint); border-radius:13px; font-size:14px }
 nav button { padding:0 2px }
+summary { padding:10px 4px; color:var(--purple); font-size:14px; cursor:pointer }
+details:not([open]) + h1 { margin-top:2px }
 nav [aria-pressed=true], #add { color:var(--card); background:var(--purple) }
 h1 { font-size:23px; margin:16px 0 4px; letter-spacing:-.5px }
 p { font-size:14px; margin:0 0 14px; color:var(--soft) }
@@ -99,21 +101,30 @@ small { display:block; text-transform:uppercase; font-size:11px; letter-spacing:
 .line .tools { margin-left:24px }
 .line .tools strong { font-size:16px }
 .line .rail { margin:2px 0 0 }
-.line .rail div { margin:0; min-height:46px; padding-right:108px; font-weight:700 }
+.line { --target:101px; --row:46px }
+.line .rail div { margin:0; min-height:var(--row); padding-right:calc(var(--target) + 7px); font-weight:700 }
 .line .rail div::before { flex:none }
-.line .rail::before { top:23px; bottom:23px }
-.line .pick { left:auto; right:0; width:101px; border-radius:14px }
+.line .rail::before { top:calc(var(--row)/2); bottom:calc(var(--row)/2) }
+.line .pick { left:auto; right:0; width:var(--target); border-radius:14px }
 .line .editing .pick { visibility:hidden }
-.line .editing .rail div::after { content:"Depart"; position:absolute; right:0; width:101px; text-align:center; color:var(--soft); font-size:14px }
+.line .editing .rail div::after { content:"Depart"; position:absolute; right:0; width:var(--target); text-align:center; color:var(--soft); font-size:14px }
 .line .editing .rail div:last-child::after { content:"Arrive" }
 .line aside { justify-content:start; padding:12px 8px 12px 36px; background:var(--paper); position:relative }
 .line aside::before, .line section:not(:first-child) article::before, .line section:not(:last-child) article::after {
   content:""; position:absolute; left:16px; top:0; bottom:0; border-left:2px dashed var(--soft);
 }
-.line section:not(:first-child) article::before { bottom:auto; height:75px }
-.line section:not(:last-child) article::after { top:auto; height:33px }
+.line section:not(:first-child) article::before { bottom:auto; height:calc(52px + var(--row)/2) }
+.line section:not(:last-child) article::after { top:calc(52px + 1.5 * var(--row)) }
 .line .editing .wheel { margin-left:24px }
-.line section:not(:last-child) .editing::after { height:165px }
+.line[data-variant=bold] { --target:120px; --row:52px }
+.line[data-variant=bold] .pick { background:var(--purple); color:var(--card); font-size:19px }
+.line[data-variant=bold] .pick::after { color:var(--purple); background:var(--tint) }
+.line[data-variant=tight] { --row:36px }
+.line[data-variant=tight] .pick::after { font-size:11px; line-height:15px }
+.line[data-variant=tight] aside { padding-block:4px }
+.line[data-variant=tight] .rail div { font-size:15px; line-height:1.1 }
+.line[data-variant=wait] aside { padding-right:10px; justify-content:space-between }
+.line[data-variant=wait] aside b { order:1; box-sizing:border-box; min-width:var(--target); text-align:center; border-radius:10px; padding:9px 4px }
 /* Wide time bar shares its columns with the wheel. */
 .strip { display:flex; gap:5px; margin-top:8px }
 .strip .pick {

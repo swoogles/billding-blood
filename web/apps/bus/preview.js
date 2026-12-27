@@ -268,16 +268,23 @@ function render() {
 }
 
 function layout() {
-  main.className = layouts.find(b => `#${b.id}` === location.hash)?.id || 'line'
+  const selected = layouts.find(b => `#${b.id}` === location.hash) || layouts[0]
+  const earlier = !!selected.closest('details')
+  document.querySelector('details').open = earlier
+  main.className = earlier ? selected.id : 'line'
+  main.dataset.variant = selected.id
   const hints = {
     quick:'Use ‹ › for adjacent buses or tap the times to scroll.',
     ticket:'Tap the blue time bar to open the timetable.',
     line:'Tap a time pair to edit. Swipe a ride to remove it.',
+    bold:'A bigger time button for one-handed changes.',
+    tight:'Shorter rows fit more of the trip on screen.',
+    wait:'Read ride and wait times down the right edge.',
   }
-  document.querySelector('p').textContent = hints[main.className] ?? (collapsible()
+  document.querySelector('p').textContent = hints[selected.id] ?? (collapsible()
     ? 'Choose both times together. Swipe to remove a ride.'
     : 'Scroll to pick a ride. Swipe either way to remove it.')
-  for (const button of layouts) button.setAttribute('aria-pressed', button.id === main.className)
+  for (const button of layouts) button.setAttribute('aria-pressed', button === selected)
   render()
 }
 for (const button of layouts) button.onclick = () => { location.hash = button.id }

@@ -24,8 +24,8 @@ priv fn trip_rows(m: Model) -> Vec<kit.Row<Msg>> {
             if !soon.is_empty() { rows.push(m.page.hero_row(soon, "")) }
         }
         // The timeline, its connection above and the open picker below.
-        let height: f32 = 180.0
-        if i > 0 { height += 56.0 }
+        let height: f32 = 154.0
+        if i > 0 { height += 52.0 }
         if m.bus.changing == .Some(i) { height += 132.0 }
         rows.push(.Native(height))
     }

@@ -71,34 +71,41 @@ body { display: flex; flex-direction: column; box-sizing:border-box; padding-top
 .dials output { text-align:right; font-weight:600; font-variant-numeric:tabular-nums }
 .ride { position:absolute; width:min(100% - 24px,688px); left:50%; transform:translateX(-50%); pointer-events:auto; user-select:none; -webkit-user-select:none; font-variant-numeric:tabular-nums }
 .ride [hidden] { display:none }
-.ride article { padding:8px; border-radius:16px; border:1px solid var(--tint); background:var(--card) }
-.ride.swiping { overflow:hidden; border-radius:16px }
-.ride.swiping::before { content:"Remove"; position:absolute; inset:auto 0 0; height:180px; display:grid; align-items:center; padding:0 12px; color:var(--card); font-weight:bold; border-radius:16px; background:var(--red) }
-.ride.swiping:has(.editing)::before { height:312px }
+.ride { overflow:hidden; border-inline:1px solid var(--tint); box-sizing:border-box }
+.ride:first-child { border-radius:16px 16px 0 0 }
+.ride:last-child { border-bottom-left-radius:16px; border-bottom-right-radius:16px }
+.ride article { position:relative; padding:6px 10px 10px; background:var(--card) }
+.ride.swiping::before { content:"Remove"; position:absolute; inset:auto 0 0; height:154px; display:grid; align-items:center; padding:0 12px; color:var(--card); font-weight:bold; background:var(--red) }
+.ride.swiping:has(.editing)::before { height:286px }
 .ride.swiping:has(article[style*="translateX(-"])::before { text-align:right }
-.ride aside { margin-left:20px; padding-left:14px; height:56px; border-left:2px dashed var(--soft); display:flex; align-items:center; gap:8px; font-size:14px; touch-action:none }
+.ride aside { position:relative; padding:0 8px 0 36px; height:52px; display:flex; align-items:center; gap:8px; font-size:14px; touch-action:none }
+.ride aside::before, .ride:not(:first-child) article::before, .ride:not(:last-child) article::after {
+  content:""; position:absolute; left:16px; top:0; bottom:0; border-left:2px dashed var(--soft); pointer-events:none
+}
+.ride:not(:first-child) article::before { bottom:auto; height:75px }
+.ride:not(:last-child) article::after { top:121px }
 .ride aside b { border-radius:18px; background:var(--apricot); padding:5px 9px; white-space:nowrap }
 .ride aside.missed { color:var(--red) }
 .ride aside.missed b { background:var(--card) }
-.ride-head { touch-action:none; height:162px }
-.ride-tools { display:flex; gap:5px; align-items:center; padding:0 2px }
-.ride-tools strong { color:var(--purple); font-size:18px; margin-right:auto }
+.ride-head { touch-action:none; height:138px }
+.ride-tools { display:flex; gap:5px; align-items:center; padding:0 2px; margin-left:24px }
+.ride-tools strong { color:var(--purple); font-size:16px; margin-right:auto }
 .ride button { cursor:pointer; border:0; border-radius:10px; color:var(--purple); background:var(--paper); min-width:44px; height:44px; font:650 25px/1 system-ui }
 .ride button:active { background:var(--tint) }
 .ride-tools button:last-child { color:var(--soft); background:transparent; font-size:20px }
-.ride-stops { position:relative; margin:10px 3px }
-.ride-stops::before { content:""; position:absolute; top:24px; bottom:24px; left:6px; border-left:3px solid var(--purple) }
-.ride-stops div { height:48px; display:flex; align-items:center; gap:7px; font-size:16px; line-height:1.1 }
+.ride-stops { position:relative; margin-top:2px }
+.ride-stops::before { content:""; position:absolute; top:23px; bottom:23px; left:6px; border-left:3px solid var(--purple) }
+.ride-stops div { height:46px; display:flex; align-items:center; gap:10px; font-size:16px; line-height:1.1; padding-right:108px }
 .ride-stops div::before { content:""; width:9px; height:9px; border-radius:50%; border:3px solid var(--purple); background:var(--card); flex:none; z-index:1 }
 .ride-stops div:last-child::before { background:var(--purple) }
-.ride-stops b { font-weight:600; overflow-wrap:anywhere }
-.ride-stops div small { flex:0 0 108px; visibility:hidden; font-weight:600; color:var(--soft); text-align:center }
+.ride-stops b { overflow-wrap:anywhere }
+.ride-stops div small { position:absolute; right:0; width:101px; visibility:hidden; font-weight:600; color:var(--soft); text-align:center }
 .editing .ride-stops div small { visibility:visible }
-.ride .ride-pair { position:absolute; inset:0 auto 0 22px; width:108px; height:96px; display:grid; grid-template-rows:1fr 1fr; align-items:center; font-size:16px; padding:0; border:1px solid var(--tint) }
-.ride-pair small { position:absolute; width:100%; top:37px; font-size:12px; font-weight:600; line-height:20px; background:var(--tint) }
+.ride .ride-pair { position:absolute; z-index:1; right:0; top:0; width:101px; height:92px; display:grid; grid-template-rows:1fr 1fr; align-items:center; font-size:16px; padding:0; border:1px solid var(--tint); border-radius:14px }
+.ride-pair small { position:absolute; width:100%; top:35px; font-size:12px; font-weight:600; line-height:20px; background:var(--tint) }
 .ride-moving { position:fixed; pointer-events:none; z-index:10; white-space:nowrap; font:650 16px system-ui; color:var(--purple); background:var(--paper); padding:3px 6px; border-radius:6px; transform:translate(-50%,-50%) }
-@media(max-width:360px) { .ride { width:calc(100% - 12px) } .ride-stops div { font-size:14px } }
-.ride-wheel { position:relative; height:132px; overflow:hidden }
+@media(max-width:360px) { .ride { width:calc(100% - 12px) } .ride-stops div { font-size:15px } .ride aside { font-size:13px } }
+.ride-wheel { position:relative; height:132px; overflow:hidden; margin-left:24px }
 .ride-wheel::before { content:''; position:absolute; inset:44px 5px; border-radius:11px; background:var(--tint) }
 .ride-wheel > div { position:relative; height:100%; box-sizing:border-box; padding:44px 0; overflow-y:auto; scroll-snap-type:y mandatory; overscroll-behavior:contain; scrollbar-width:none; font:650 18px/44px system-ui; font-variant-numeric:tabular-nums; text-align:center; cursor:pointer; user-select:none; mask-image:linear-gradient(transparent,#000 34%,#000 66%,transparent) }
 .ride-wheel > div { touch-action:pan-y }
