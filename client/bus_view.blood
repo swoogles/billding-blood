@@ -76,9 +76,16 @@ pub fn Model.position_wheels(mut m: Model) {
             }
         }
         let body = std.json.encode(wheels)
-        if body != m.bus.wheels {
+        if body != m.bus.wheels || m.bus.motion != .Still {
+            let key = match m.bus.motion {
+                .Still => "",
+                .Swap(a, b) => "swap:$a:$b",
+                .Remove(n) => "remove:$n",
+                .Restore(n) => "restore:$n",
+            }
+            m.bus.motion = .Still
             m.bus.wheels = body.clone()
-            m.page.ask(kit.Request { op: "wheels", body, key: "${m.page.column()}" })
+            m.page.ask(kit.Request { op: "wheels", body, key })
         }
     }
     m.page.scroll_native()

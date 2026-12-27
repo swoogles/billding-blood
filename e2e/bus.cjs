@@ -132,11 +132,14 @@ run(async person => {
   }
   for (const direction of [-1,1]) {
     if (direction === 1) await mover.locator('.ride-pair').first().click()
+    await mover.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)))
     const { x, y, width } = await mover.locator('.ride-head').first().boundingBox()
     await drag(x+width/2,y+(direction === 1 ? 220 : 70),direction*125,0)
-    await until('swipe removes only that ride', async () => await mover.locator('.ride').count() === 1 && mover.url().endsWith('trip=18.1.551'))
+    await until('swipe removes only that ride', async () => await mover.locator('#native .ride').count() === 1 && mover.url().endsWith('trip=18.1.551'))
+    if (direction === -1) check('the swiped ride leaves while the next slides up', await mover.evaluate(() =>
+      document.querySelector('body > .ride[aria-hidden]') !== null || document.getAnimations().length > 0))
     await mover.locator('#undo button').first().click()
-    await until('undo brings both rides back', async () => await mover.locator('.ride').count() === 2)
+    await until('undo brings both rides back', async () => await mover.locator('#native .ride').count() === 2)
   }
   if (touch) {
     await mover.setViewportSize({width:351,height:600})

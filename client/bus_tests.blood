@@ -34,6 +34,17 @@ priv fn open() -> Model {
 
 priv fn went(mut m: Model, place: str) { let _ = bus_heard(mut m, .Went(place.clone())) }
 
+test "Undo reverses the motion of the exact ride even when a route repeats" {
+    let m = open()
+    went(mut m, "{\"trip\":\"18.1.506_1.18.585_18.1.551\"}")
+    update_bus(mut m, .Remove(2))
+    assert m.bus.motion == .Remove(2)
+    update_bus(mut m, .Undo)
+    assert m.bus.motion == .Restore(2)
+    assert bus.written(m.bus.trip) == "18.1.506_1.18.585_18.1.551"
+    assert RideMotion.Swap(1, 2).reverse() == .Swap(2, 1)
+}
+
 test "one picker changes a whole ride and ignores late selections after it closes" {
     let m = open()
     went(mut m, "{\"trip\":\"18.1.506_1.18.585\"}")

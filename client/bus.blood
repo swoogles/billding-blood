@@ -24,6 +24,19 @@ pub enum BusMsg {
 @derive(Copy, Eq, Show)
 pub enum BusScreen { Trip, Pick }
 
+/// Indexes survive a timetable change and distinguish two rides on the same route.
+@derive(Copy, Eq)
+pub enum RideMotion { Still, Swap(u64, u64), Remove(u64), Restore(u64) }
+
+pub fn RideMotion.reverse(motion: RideMotion) -> RideMotion {
+    match motion {
+        .Swap(a, b) => .Swap(b, a),
+        .Remove(i) => .Restore(i),
+        .Restore(i) => .Remove(i),
+        .Still => .Still,
+    }
+}
+
 /// A trip kept under a name, as [[bus.written]].
 @derive(std.Json)
 pub struct SavedTrip {
@@ -35,6 +48,8 @@ pub struct Bus {
     pub trip: Vec<bus.Ride> = [],
     /// The trip before the last change, to go back to.
     pub before: Option<Vec<bus.Ride>> = .None,
+    pub motion: RideMotion = .Still,
+    pub reverse: RideMotion = .Still,
     pub screen: BusScreen = BusScreen.Pick,
     pub from: Option<u64> = .None,
     /// The ride whose times are showing.
@@ -70,7 +85,16 @@ priv fn Model.take_trip(mut m: Model, move trip: Vec<bus.Ride>) {
 /// The same, for something that can be undone.
 priv fn Model.change_trip(mut m: Model, move trip: Vec<bus.Ride>) {
     m.bus.before = .Some(m.bus.trip.clone())
+    m.bus.reverse = .Still
     m.take_trip(move trip)
+}
+
+priv fn Model.rearrange(mut m: Model, move trip: Vec<bus.Ride>, motion: RideMotion) {
+    let offset = m.page.list.offset()
+    m.change_trip(move trip)
+    m.bus.motion = motion
+    m.bus.reverse = motion.reverse()
+    if !m.bus.trip.is_empty() { let _ = m.page.list.scroll_to(offset) }
 }
 
 @derive(std.Json)
@@ -138,9 +162,7 @@ priv fn Model.take_stop(mut m: Model, id: u64) {
 /// Ride `i` one place earlier or later. The trip stays as it is if no bus fits that order.
 priv fn Model.move_ride(mut m: Model, i: u64, later: bool) {
     let .Some(trip) = bus.moved(m.bus.trip, i, later, m.bus_now()) else { m.bus.note = "No bus fits that order. Your trip has not changed."; return }
-    let offset = m.page.list.offset()
-    m.change_trip(move trip)
-    let _ = m.page.list.scroll_to(offset)
+    m.rearrange(move trip, .Swap(i, if later { i + 1 } else { i - 1 }))
 }
 
 /// `trip` under `name`, or one like it if that's taken by another trip: nothing if it's there already.
@@ -207,9 +229,10 @@ pub fn update_bus(mut m: Model, msg: BusMsg) {
         .NewRide => m.pick_from(.None),
         .Cancel => { m.bus.screen = .Trip; m.bus.note = "" },
         .Remove(i) => {
+            if i >= count { return }
             let trip: Vec<bus.Ride> = []
             for n in 0..count { if n != i { trip.push(m.bus.trip[n]) } }
-            m.change_trip(move trip)
+            m.rearrange(move trip, .Remove(i))
         },
         .Earlier(i) => m.move_ride(i, false),
         .Later(i) => m.move_ride(i, true),
@@ -218,7 +241,16 @@ pub fn update_bus(mut m: Model, msg: BusMsg) {
             let now = m.bus_now()
             if bus.from_now(m.bus.trip, now) is .Some(trip) { m.change_trip(trip.clone()) } else { m.bus.note = "This trip no longer fits in today." }
         },
-        .Undo => { if m.bus.before is .Some(trip) { let was = trip.clone(); m.bus.before = .None; m.take_trip(move was) } },
+        .Undo => {
+            if m.bus.before is .Some(trip) {
+                let was = trip.clone()
+                let offset = m.page.list.offset()
+                m.bus.before = .None
+                m.bus.motion = m.bus.reverse
+                m.take_trip(move was)
+                if m.bus.motion != .Still && count > 0 { let _ = m.page.list.scroll_to(offset) }
+            }
+        },
         .Save => {
             if count == 0 { return }
             m.page.show_form(kit.Form { id: "save ${bus.written(m.bus.trip)}", title: "Save this trip", ok: "Save", fields: [kit.Field { label: "Name", value: m.bus.trip[0].name(), kind: "text" }] })

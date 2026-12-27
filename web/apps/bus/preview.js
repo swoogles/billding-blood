@@ -1,3 +1,5 @@
+import { rideMotion, snapBack } from './ride-motion.js'
+
 // Isolated design study: fixed morning departures, no saved trip or clock.
 const routes = [
   ['Riverbend', 'Mountaineer Square', 13, 499],
@@ -19,8 +21,8 @@ const layouts = [...document.querySelectorAll('nav button')]
 const collapsible = () => ['fold','slide','line','ticket','quick'].includes(main.className)
 let opened = null
 
-function remember(swap) {
-  historyStack.push({rides:structuredClone(trip), swap})
+function remember(reverse) {
+  historyStack.push({rides:structuredClone(trip), reverse})
 }
 function edit(change) {
   remember()
@@ -28,10 +30,11 @@ function edit(change) {
   render()
 }
 undo.onclick = () => {
-  const {rides,swap} = historyStack.pop()
+  const {rides,reverse} = historyStack.pop()
+  const play = reverse && rideMotion(main,...reverse)
   trip = rides
-  if (swap) animateSwap(swap.to,swap.from)
-  else render()
+  render()
+  play?.()
 }
 document.querySelector('#reset').onclick = () => {
   edit(() => { trip = structuredClone(sample) })
@@ -248,51 +251,11 @@ document.addEventListener('pointerdown', () => main.querySelector('.peek')?.clas
 
 function moveRide(i,step) {
   const to = i+step
-  remember({from:i,to})
+  remember(['swap',to,i])
+  const play = rideMotion(main,'swap',i,to)
   trip.splice(to,0,...trip.splice(i,1))
-  animateSwap(i,to)
-}
-
-// The two rides trade places, but waits belong to the gaps between them.
-// Measure before rebuilding so even a mid-animation Undo starts where the
-// rides are on screen. Indexes distinguish repeated copies of the same ride.
-function animateSwap(from,to) {
-  const before = Array.from(main.querySelectorAll('section'), s => s.getBoundingClientRect())
   render()
-  if (motion.matches) return
-  const duration = 520
-  const sections = [...main.querySelectorAll('section')]
-  const after = sections.map(s => s.getBoundingClientRect())
-  sections.forEach((section,i) => {
-    const prior = i === to ? from : i === from ? to : i
-    const dy = before[prior].top - after[i].top
-    if (prior === i && Math.abs(dy) < 1) return
-    // Give the chosen ride a little lift and let the other pass behind it.
-    const front = i === to
-    const x = front ? -8 : 14
-    const scale = front ? .94 : .90
-    const travel = prior === i ? [] : [{
-      transform:`translate(${x}px,${dy/2}px) scale(${scale})`,
-      boxShadow:front ? '0 6px 20px color-mix(in srgb, var(--ink) 24%, transparent)' : 'none',
-      borderRadius:'14px', opacity:front ? 1 : .72,
-    }]
-    section.animate([
-      {transform:`translateY(${dy}px)`},
-      ...travel,
-      {transform:'translateY(0)'},
-    ],{duration,easing:'cubic-bezier(.42,0,.2,1)'})
-    if (prior === i) return
-    section.animate({zIndex:front ? [4,4] : [3,3]},duration)
-    for (const arrow of section.querySelectorAll('[data-step]')) {
-      arrow.animate({opacity:[0,0,1]},duration)
-    }
-  })
-  const first = Math.min(from,to)
-  main.querySelectorAll('aside').forEach((gap,index) => {
-    if (index >= first-1 && index <= first+1) {
-      gap.animate({opacity:[0,0,0,1]},duration)
-    }
-  })
+  play?.()
 }
 
 function swipe(card,remove) {
@@ -320,7 +283,8 @@ function swipe(card,remove) {
     if (start?.pointerId !== e.pointerId) return
     start = null
     card.style.transform = ''
-    if (e.type === 'pointerup' && Math.abs(dx) > card.offsetWidth * .27) remove()
+    if (e.type === 'pointerup' && Math.abs(dx) > card.offsetWidth * .27) remove(dx)
+    else snapBack(card,dx)
   }
 }
 
@@ -343,7 +307,13 @@ function render() {
     for (const button of section.querySelectorAll('[data-step]')) {
       button.onclick = () => moveRide(i,Number(button.dataset.step))
     }
-    const remove = () => edit(() => trip.splice(i,1))
+    const remove = (dx = 0) => {
+      remember(['restore',i,null,dx])
+      const play = rideMotion(main,'remove',i,null,dx)
+      trip.splice(i,1)
+      render()
+      play?.()
+    }
     swipe(section.firstElementChild,remove)
     const card = section.firstElementChild
     const rail = collapsible()

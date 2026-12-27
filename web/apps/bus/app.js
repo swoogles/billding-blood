@@ -1,13 +1,14 @@
 // The timetable is in the app itself, so it needs nothing from the server.
 import { begin, tell, scrollPage } from '/page.js'
 import { scrolling } from '/touch.js'
+import { minimal, rideMotion, snapBack } from './ride-motion.js'
 
 // Keep the wheels mounted while the clock, trip or outer scroll position
 // changes. A single settled selection is one undoable trip edit.
 const layer = document.getElementById('native')
 const step = 44
 function slide(start, end) {
-  if (document.documentElement.dataset.motion === 'Minimal' || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  if (minimal()) return
   end.forEach((node,i) => {
     const rect = node.getBoundingClientRect()
     const label = document.createElement('span')
@@ -60,7 +61,8 @@ function wheel(i, {route, name, times, from, to}) {
   let start, sideways, dragged = false
   frame.onpointerdown = e => {
     if (e.isPrimary && e.button === 0) {
-      start = article.contains(e.target) ? e : null
+      // Mid-animation the card may have moved off the point the finger lands on.
+      start = get('aside').contains(e.target) ? null : e
       sideways = false
       dragged = false
     }
@@ -79,10 +81,13 @@ function wheel(i, {route, name, times, from, to}) {
   },true)
   frame.onpointercancel = frame.onpointerup = e => {
     if (start?.pointerId !== e.pointerId) return
-    const dx = Math.abs(e.clientX-start.clientX)
+    const dx = e.clientX-start.clientX
     article.style.transform = ''
     frame.classList.remove('swiping')
-    if (sideways && e.type === 'pointerup' && dx > Math.min(110,frame.offsetWidth*.27)) action('remove')
+    if (sideways && e.type === 'pointerup' && Math.abs(dx) > Math.min(110,frame.offsetWidth*.27)) {
+      frame.releaseDx = dx
+      action('remove')
+    } else if (sideways) snapBack(article,dx)
     touching = false
     start = null
   }
@@ -132,7 +137,8 @@ function wheel(i, {route, name, times, from, to}) {
     pick(Math.round(list.scrollTop / step))
     action('close')
   }
-  frame.sync = ({top, selected, editing, duration, wait, missed}, count) => {
+  frame.sync = ({top, selected, editing, duration, wait, missed}, count, moving) => {
+    frame.releaseDx = 0
     const toggle = editing === picker.hidden
     const source = editing ? stamps : (tapped || list.children[current])?.querySelectorAll('span')
     const start = toggle && source && Array.from(source, node => node.getBoundingClientRect())
@@ -164,7 +170,7 @@ function wheel(i, {route, name, times, from, to}) {
       else if (tapped) pair.focus({preventScroll:true})
       // The native layer's scroll offset is applied after this layout.
       const end = editing ? list.children[current].querySelectorAll('span') : stamps
-      if (start) queueMicrotask(() => {
+      if (start && !moving) queueMicrotask(() => {
         if (frame.isConnected && editing !== picker.hidden) slide(start,end)
       })
       tapped = null
@@ -201,6 +207,8 @@ scalaTrips()
 begin({ accent: 'slate', keys: { trip: 'trip', plan: 'plan', add: 'add' }, ops: {
   wheels(r) {
     const rides = JSON.parse(r.body)
+    const [kind,from,to] = r.key.split(':')
+    const play = kind && rideMotion(layer,kind,Number(from),Number(to),layer.children[from]?.releaseDx)
     while (layer.children.length > rides.length) layer.lastChild.remove()
     rides.forEach((ride, i) => {
       let frame = layer.children[i]
@@ -210,7 +218,8 @@ begin({ accent: 'slate', keys: { trip: 'trip', plan: 'plan', add: 'add' }, ops: 
         else layer.append(fresh)
         frame = fresh
       }
-      frame.sync(ride,rides.length)
+      frame.sync(ride,rides.length,kind)
     })
+    if (play) queueMicrotask(play)
   },
 } })

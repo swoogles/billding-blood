@@ -71,7 +71,7 @@ body { display: flex; flex-direction: column; box-sizing:border-box; padding-top
 .dials output { text-align:right; font-weight:600; font-variant-numeric:tabular-nums }
 .ride { position:absolute; width:min(100% - 24px,688px); left:50%; transform:translateX(-50%); pointer-events:auto; user-select:none; -webkit-user-select:none; font-variant-numeric:tabular-nums }
 .ride [hidden] { display:none }
-.ride { overflow:hidden; border-inline:1px solid var(--tint); box-sizing:border-box }
+.ride { overflow:hidden; border-inline:1px solid var(--tint); box-sizing:border-box; touch-action:none }
 .ride:first-child { border-radius:16px 16px 0 0 }
 .ride:last-child { border-bottom-left-radius:16px; border-bottom-right-radius:16px }
 .ride article { position:relative; padding:6px 10px 10px; background:var(--card) }
