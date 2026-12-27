@@ -106,7 +106,8 @@ test "rows are as tall as what's in them" {
     let p = page_of(400.0)
     let short: Row<u64> = p.check_row("Eggs", "", false, 1, .Some(Button { key: "e", label: "Edit", msg: 2 }))
     let long: Row<u64> = p.check_row("Eggs from the farm stand past the second bridge, if it's open", "2 dozen", false, 1, .Some(Button { key: "e", label: "Edit", msg: 2 }))
-    assert short.height() == TAP && long.height() > TAP + SMALL_LINE
+    // Room under each, so two one-line rows never touch.
+    assert short.height() == TAP + CHECK_GAP && long.height() > TAP + CHECK_GAP + SMALL_LINE
 }
 
 test "who is signed in comes from the device, then the server" {

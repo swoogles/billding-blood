@@ -72,7 +72,7 @@ pub struct Lists {
     pub news: Vec<list.Row> = [],
     /// Kept on this device.
     pub order: Order = Order.Alphabetical,
-    /// Whether what's checked off is shown, under the fold. Kept on this device.
+    /// Whether what's checked off is shown, under the fold. Every list opens with it put away.
     pub cart_open: bool = false,
 }
 
@@ -123,6 +123,7 @@ priv fn Model.listen_to(mut m: Model, id: str) { m.page.listen(if id.is_empty() 
 /// Forgets the last list and makes `id` the one on screen, still to be loaded.
 priv fn Model.open_list(mut m: Model, id: str) {
     m.lists.id = id.clone()
+    m.lists.cart_open = false
     m.lists.group = ""
     m.lists.undo = .None
     m.lists.earlier_checks.clear()
@@ -147,7 +148,6 @@ pub fn Model.go_to_list(mut m: Model, id: str) {
     m.open_list(id)
     if m.lists.all.is_empty() { m.page.recall("lists") }
     m.page.recall("order")
-    m.page.recall("cart")
     if !id.is_empty() { for key in ["view $id", "known $id"] { m.page.recall(key) } }
     m.refresh_lists()
     m.page.ask_who()
@@ -162,8 +162,6 @@ pub fn Model.lists_remembered(mut m: Model, a: kit.Answer) {
     if !a.is_good() { return }
     if a.key == "order" {
         if order_named(a.body) is .Some(o) { m.lists.order = o }
-    } else if a.key == "cart" {
-        m.lists.cart_open = a.body == "open"
     } else if a.key == "lists" && m.lists.all.is_empty() {
         m.lists.all = std.json.decode<Vec<list.Summary>>(a.body) ?? []
         if m.lists.id.is_empty() && m.lists.stage == .Loading { m.lists.stage = .Index }
@@ -388,10 +386,7 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
             m.page.keep("order", o.name())
             m.page.scroll_to_top()
         },
-        .Cart => {
-            m.lists.cart_open = !m.lists.cart_open
-            m.page.keep("cart", if m.lists.cart_open { "open" } else { "closed" })
-        },
+        .Cart => m.lists.cart_open = !m.lists.cart_open,
         .Toggle { section, item } => toggle(mut m, section, item),
         .More { section, item } => {
             if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }

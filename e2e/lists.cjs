@@ -25,6 +25,8 @@ run(async person => {
   await until('says what waits', async () => /2 waiting to save/.test(await status(p)))
   await shot(p, 'lists-offline1')
   await p.reload()
+  await until('reopens with the cart put away', async () => { const t = await tree(p); return t.includes('In cart (1)') && !t.includes('kale') })
+  await tap(p, 'In cart')
   await until('opens with the server gone, changes and all', async () => { const t = await tree(p); return t.includes('✓  kale') && t.includes('lemons') })
   await tap(p, 'lemons')
   await until('checks off something not sent yet', async () => (await tree(p)).includes('✓  lemons'))
@@ -32,6 +34,8 @@ run(async person => {
   await tap(p, 'Lists')
   await until('all lists show too', async () => (await tree(p)).includes('Groceries'))
   await p.goBack()
+  await until('back with the cart put away', async () => (await tree(p)).includes('In cart (2)'))
+  await tap(p, 'In cart')
   await until('and back again', async () => (await tree(p)).includes('✓  lemons'))
   // Someone else adds lemons meanwhile, so the piece joins theirs when it's sent.
   sql(`INSERT INTO list.items (id,list_id,name,key,section,added_by) VALUES ('z${id}','${id}','lemons','lemon','Produce','ana@example.com')`)
