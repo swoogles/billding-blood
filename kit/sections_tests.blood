@@ -40,8 +40,14 @@ test "it reads out as it did before it had a shape: how much, what, then how it 
 test "chips start a new line when the next won't fit" {
     let p = Page { width: 200.0, ..narrow() }
     let row = p.chips_row<u64>(["serves 4", "dinner", "chicken", "stir-fry", ""])
-    assert row is .Chips(lines) && lines.len() > 1 && lines[0][0] == "serves 4"
+    assert row is .Chips(lines) && lines.len() > 1 && lines[0][0].text == "serves 4"
     assert words_of([row]) == ["serves 4, dinner, chicken, stir-fry"]
+}
+
+test "chips to press are buttons, so only the others are read out among the words" {
+    let row = narrow().chips_of<u64>([Chip { text: "serves 4" }, Chip { text: "dinner", msg: .Some(7), accent: .Some(2) }])
+    assert row is .Chips(lines) && lines[0][1].msg == .Some(7) && lines[0][1].accent == .Some(2)
+    assert words_of([row]) == ["serves 4"]
 }
 
 test "what's chosen is in the app's color, unless that's too hard to read on the highlight" {

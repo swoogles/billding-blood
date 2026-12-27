@@ -67,8 +67,8 @@ pub enum Row<Msg> {
     Line { text: str, buttons: Vec<Button<Msg>> },
     /// A title that takes the lines it needs. Make it with [[Page.display_row]].
     Display(Vec<str>),
-    /// Small facts side by side, a line of them at a time. Make it with [[Page.chips_row]].
-    Chips(Vec<Vec<str>>),
+    /// Small facts side by side, a line of them at a time. Make it with [[Page.chips_row]] or [[Page.chips_of]].
+    Chips(Vec<Vec<Chip<Msg>>>),
     /// The top of a section's card: its name, and something across from it. Make one, with what's in it, with
     /// [[Page.measured_rows]] or [[Page.numbered_rows]].
     Section { title: str, aside: str },

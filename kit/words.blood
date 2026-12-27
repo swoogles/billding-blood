@@ -63,7 +63,12 @@ pub fn Row.add_to<Msg>(r: Row<Msg>, mut out: Vec<Words>) {
             add_words(mut out, "title", big)
             add_words(mut out, "text", about)
         },
-        .Chips(lines) => add_words(mut out, "note", std.text.join([std.text.join(l, ", ") for l in lines], ", ")),
+        // Chips to press say themselves too.
+        .Chips(lines) => {
+            let said: Vec<str> = []
+            for l in lines { for c in l { if c.msg is .None { said.push(c.text.clone()) } } }
+            add_words(mut out, "note", std.text.join(said, ", "))
+        },
         .Section { title, aside } => add_words(mut out, "heading", txt.dotted([title.clone(), aside.clone()])),
         .Measured { detail, .. } => add_words(mut out, "text", txt.dotted([r.said(), std.text.join(detail, " ")])),
         .Numbered { .. } => add_words(mut out, "text", r.said()),

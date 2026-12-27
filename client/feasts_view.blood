@@ -51,6 +51,9 @@ priv fn all_recipe_rows(mut m: Model) -> Vec<kit.Row<Msg>> {
     rows
 }
 
+/// Every tag, in order: where one is among them is its place for [[FeastMsg.Tag]] and its color.
+pub fn tag_names(m: Model) -> Vec<str> { [name.clone() for (name, _) in m.feasts.view.tags()] }
+
 priv fn tag_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap]
     let tags = m.feasts.view.tags()
@@ -130,9 +133,14 @@ priv fn edit_rows(m: Model, r: feasts.Recipe) -> Vec<kit.Row<Msg>> {
 
 priv fn recipe_rows(m: Model, r: feasts.Recipe) -> Vec<kit.Row<Msg>> {
     let rows: Vec<kit.Row<Msg>> = [.Gap, m.page.display_row(r.title)]
-    let chips: Vec<str> = [serves(r)]
-    for t in r.tags { chips.push(t.clone()) }
-    if chips.any(|c: str| -> bool { !c.is_empty() }) { rows.push(m.page.chips_row(chips)) }
+    let chips: Vec<kit.Chip<Msg>> = [kit.Chip { text: serves(r) }]
+    let names = tag_names(m)
+    for t in r.tags {
+        // A tag goes to its recipes, in the color the tag picker gives it.
+        let .Some(i) = names.find_index { n => n == t } else { continue }
+        chips.push(kit.Chip { text: t.clone(), msg: .Some(.Feasts(.Tag(i))), accent: .Some(i) })
+    }
+    if chips.any(|c: kit.Chip<Msg>| -> bool { !c.text.is_empty() }) { rows.push(m.page.chips_of(chips)) }
     if r.sourceUrl is .Some(_) { rows.push(feast_press("source", "Where it's from", .Source, .Quiet)) }
     ingredient_rows(m, r, mut rows)
     let steps = [s.text.clone() for s in r.steps]
@@ -305,6 +313,7 @@ priv fn recipe_actions(m: Model) -> Vec<kit.Button<Msg>> {
         let tags = feast_button("tags", "Tags", .Tags, .Plain)
         return if m.feasts.reading { [tags] } else { [feast_button("new", "Add a recipe", .NewRecipe, .Primary), tags] }
     }
+    if m.feast_screen().is_empty() && m.page.stage == .Ready { return [feast_button("tags", "Change tag", .ChooseTag, .Plain)] }
     if m.feast_screen() == "buy" && m.recipe() is .Some(r) {
         let n = feasts.wanted(m.feasts.picks).len()
         let open = r.trip.any(|x: list.Need| -> bool { !x.checked })

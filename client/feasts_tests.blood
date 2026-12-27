@@ -105,7 +105,7 @@ test "a recipe needs a title, and keeps what was typed until it has one" {
     let _ = happened(mut m, 11, "{\"id\":\"recipe\",\"extra\":false,\"values\":[\" \",\"\",\"1 egg\",\"Boil it.\",\"\",\"\",\"\"]}")
     assert was_asked(m, "needs a title") && was_asked(m, "Boil it.") && !m.page.is_ahead()
     let _ = happened(mut m, 11, "{\"id\":\"recipe\",\"extra\":false,\"values\":[\"Egg\",\"1\",\"1 egg\",\"Boil it.\",\"\",\"Quick\",\"\"]}")
-    assert m.page.is_ahead() && m.feast_screen() == "recipe" && reads(m, "1 egg") && m.feasts.view.recipes.len() == 2 && reads(m, "quick")
+    assert m.page.is_ahead() && m.feast_screen() == "recipe" && reads(m, "1 egg") && m.feasts.view.recipes.len() == 2 && chip(m, "quick").is_some()
 }
 
 test "lunch shows from today on, and says when the next menu is missing" {
@@ -286,4 +286,28 @@ test "what a step uses is chosen from the recipe's own page and saved to that st
     let .Some(kept) = m.recipe() else { assert false; return }
     assert kept.steps[1].uses == ["i2"]
     update_feasts(mut m, .Uses(9))
+}
+
+/// The chip on the screen saying `what`.
+priv fn chip(m: Model, what: str) -> Option<kit.Chip<Msg>> {
+    for r in m.rows { if r is .Chips(lines) { for l in lines { for c in l { if c.text == what { return .Some(c.clone()) } } } } }
+    .None
+}
+
+test "a recipe's tags go to their recipes, where another is picked from them all in the same colors" {
+    let m = opened_at("feasts", "{\"screen\":\"recipe\",\"recipe\":\"soup\",\"tag\":\"\"}")
+    recalled(mut m, "recipes", SOUP.replace("\"tags\":[\"dinner\"]", "\"tags\":[\"soup\",\"dinner\"]"))
+    // In the recipe's own order, each with its place among all the tags, which are in order: dinner, then soup.
+    let .Some(soup) = chip(m, "soup") else { assert false; return }
+    assert soup.accent == .Some(1) && soup.msg is .Some(.Feasts(.Tag(i))) && i == 1
+    assert chip(m, "dinner") is .Some(c) && c.accent == .Some(0) && chip(m, "serves 4") is .Some(s) && s.msg is .None
+    update_feasts(mut m, .Tag(1))
+    assert m.feasts.place.tag == "soup" && m.page.scene == "tag:soup" && reads(m, "Leek soup") && recipe_actions(m)[0].label == "Change tag"
+    update_feasts(mut m, .ChooseTag)
+    assert was_asked(m, "Go to a tag") && was_asked(m, "1 recipe") && was_asked(m, "\\\"value\\\":\\\"soup\\\"")
+    let _ = happened(mut m, 11, "{\"id\":\"tag\",\"extra\":false,\"values\":[\"dinner\"]}")
+    assert m.feasts.place.tag == "dinner" && m.page.scene == "tag:dinner"
+    // One that isn't a tag any more goes nowhere.
+    let _ = happened(mut m, 11, "{\"id\":\"tag\",\"extra\":false,\"values\":[\"lunch\"]}")
+    assert m.feasts.place.tag == "dinner"
 }

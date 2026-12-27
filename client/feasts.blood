@@ -5,8 +5,10 @@ namespace client
 pub enum FeastMsg {
     Home,
     Tags,
-    /// These are by place in the list on screen.
+    /// A tag by its place among them all; the rest are by place in the list on screen.
     Tag(u64),
+    /// Picking another tag, from all of them in their colors.
+    ChooseTag,
     Open(u64),
     Resume(u64),
     NewRecipe,
@@ -454,6 +456,12 @@ priv fn Model.recipe_filled(mut m: Model, f: kit.Filled) {
         m.page.ask(kit.Request { op: "fetch", key: "deleted", method: "DELETE", path: "/api/recipes/${txt.url_part(r.id)}" })
         return
     }
+    if f.id == "tag" {
+        // Another tag takes this one's place, so going back still goes to where they came from.
+        let tag = (f.values.get(0) ?? "").clone()
+        if tag_names(m).contains(tag) { m.feast_go(false, FeastPlace { tag }) }
+        return
+    }
     if f.id == "tweak" { m.tweak_filled(f); return }
     if f.id == "ingredient" { m.ingredient_filled(f); return }
     if f.id == "uses" {
@@ -552,6 +560,15 @@ pub fn update_feasts(mut m: Model, msg: FeastMsg) {
         .Tag(i) => {
             let tags = m.feasts.view.tags()
             if i < tags.len() { let (name, _) = tags[i].clone(); m.feast_go(true, FeastPlace { tag: name.clone() }) }
+            return
+        },
+        .ChooseTag => {
+            let tags = m.feasts.view.tags()
+            let palette = kit.accents()
+            m.page.show_form(kit.Form { id: "tag", title: "Go to a tag", ok: "Go", fields: [kit.Field {
+                label: "Tag", kind: "picker", value: m.feasts.place.tag.clone(), choices: tag_names(m),
+                tones: [palette[i % palette.len()] for i in 0..tags.len()], captions: [txt.counted(n, "recipe") for (_, n) in tags],
+            }] })
             return
         },
         .Open(i) => {

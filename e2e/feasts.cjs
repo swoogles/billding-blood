@@ -14,12 +14,12 @@ run(async person => {
   // As the Scala app writes them: what's missing is left out.
   sql(`INSERT INTO feasts.recipes (id, title, servings, ingredients, steps, notes, source_url, tags, created_by, updated_by) VALUES ('${id}', '${SOUP}', 4,
     '[{"id":"s","name":"salt","onList":false},{"id":"l","name":"leeks${n}","amount":2,"prep":"sliced thin"},{"id":"b","name":"broth${n}","amount":1.5,"unit":"cup"}]',
-    '[{"id":"1","text":"Soften the leeks.","uses":["l","s"]},{"id":"2","text":"Add the broth and simmer."}]', 'Better the next day.', 'https://example.com/soup', '{dinner,soup}', 'ana@example.com', 'bo@example.com')`)
+    '[{"id":"1","text":"Soften the leeks.","uses":["l","s"]},{"id":"2","text":"Add the broth and simmer."}]', 'Better the next day.', 'https://example.com/soup', '{dinner,soups${n},quick${n}}', 'ana@example.com', 'bo@example.com')`)
   // One as long as real ones are, to see that it fits a tablet.
   const things = ['2 lb|chicken thighs', '1 tbsp|olive oil', '1|yellow onion|diced', '4 cloves|garlic|minced', '1 tbsp|grated ginger', '2 tsp|ground cumin', '2 tsp|ground coriander', '1 tsp|turmeric', '1 can|crushed tomatoes', '1 can|coconut milk', '2 cups|baby spinach', '1½ tsp|salt', '1|lime|cut into wedges', '1 cup|basmati rice', '1|bay leaf']
     .map((t, i) => { const [unit, name, prep] = t.split('|'); return { id: `i${i}`, name: `${unit} ${name}`, prep } })
   sql(`INSERT INTO feasts.recipes (id, title, servings, ingredients, steps, tags, created_by, updated_by) VALUES ('curry${n}', 'Weeknight curry ${n}', 6, '${JSON.stringify(things)}',
-    '[{"id":"1","text":"Heat the oil in a wide pot over medium heat. Cook the onion with half the salt until soft and golden at the edges, about 8 minutes, then stir in the garlic, ginger, cumin, coriander and turmeric and cook until it smells wonderful, about a minute more.","uses":["i1","i2","i3","i4","i5","i6","i7","i11"]},{"id":"2","text":"Add the tomatoes.","uses":["i8"]}]', '{dinner}', 'ana@example.com', 'ana@example.com')`)
+    '[{"id":"1","text":"Heat the oil in a wide pot over medium heat. Cook the onion with half the salt until soft and golden at the edges, about 8 minutes, then stir in the garlic, ginger, cumin, coriander and turmeric and cook until it smells wonderful, about a minute more.","uses":["i1","i2","i3","i4","i5","i6","i7","i11"]},{"id":"2","text":"Add the tomatoes.","uses":["i8"]}]', '{dinner,quick${n}}', 'ana@example.com', 'ana@example.com')`)
   const stranger = await person('feasts.family', `cy${n}@example.com`)
   await until("someone who isn't family is turned away", () => stranger.url() === `http://auth.localhost:${PORT}/ask?app=feasts`)
 
@@ -35,6 +35,17 @@ run(async person => {
   const [source] = await Promise.all([p.context().waitForEvent('page'), tap(p, "Where it's from")])
   check('opens where it came from', source.url().startsWith('https://example.com') || source.url() === 'about:blank', source.url())
   await source.close()
+  // A tag goes to its recipes, and from there to any other tag.
+  await tap(p, `soups${n}`)
+  await until("the tag's recipes", async () => await has(p, SOUP, 'Change tag')() && !(await tree(p)).includes('Weeknight curry'))
+  await tap(p, 'Change tag')
+  await p.locator('dialog button', { hasText: `soups${n}` }).waitFor()
+  await shot(p, 'feasts-tag-picker')
+  await p.locator('dialog button', { hasText: `quick${n}` }).click()
+  await until('another tag, picked from them all', has(p, SOUP, `Weeknight curry ${n}`))
+  await shot(p, 'feasts-tag')
+  await p.goBack()
+  await until('back goes to the recipe, past the tags', has(p, '1. Soften the leeks.'))
 
   await p.locator('#actions button', {hasText:'Add to Groceries'}).click()
   await until('salt is at home already', has(p, 'Add 2 to Groceries', 'Usually at home'))

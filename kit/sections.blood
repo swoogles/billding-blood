@@ -39,16 +39,28 @@ priv const HERO_SIZE: f32 = 46.0
 priv const HERO_LINE: f32 = 54.0
 priv const HERO_ABOUT: f32 = 26.0
 
+/// One of a row of chips. With a `msg` it's something to press, and with an `accent` it's in that color of
+/// [[accents]], by the same place a picker's `tones` use, so a thing has one color wherever it's shown.
+pub struct Chip<Msg> {
+    pub text: str,
+    pub msg: Option<Msg> = .None,
+    pub accent: Option<u64> = .None,
+}
+
 /// Small facts side by side, starting new lines as they need to. The first is in the app's own color.
-pub fn Page.chips_row<Msg>(p: Page, chips: Vec<str>) -> Row<Msg> {
-    let lines: Vec<Vec<str>> = []
-    let line: Vec<str> = []
+pub fn Page.chips_row<Msg: std.Clone>(p: Page, chips: Vec<str>) -> Row<Msg> { p.chips_of([Chip<Msg> { text: c.clone() } for c in chips]) }
+
+/// Chips, some of them to press, the same way. Those with no accent take turns with the others' colors.
+pub fn Page.chips_of<Msg: std.Clone>(p: Page, chips: Vec<Chip<Msg>>) -> Row<Msg> {
+    let lines: Vec<Vec<Chip<Msg>>> = []
+    let line: Vec<Chip<Msg>> = []
     let used: f32 = 0.0
     for c in chips {
-        if c.is_empty() { continue }
-        let w = chip_width(p, c)
+        if c.text.is_empty() { continue }
+        let w = chip_width(p, c.text)
         if !line.is_empty() && used + CHIP_GAP + w > p.column() {
-            lines.push(std.mem.take(mut line))
+            lines.push(move line)
+            line = []
             used = 0.0
         }
         used += (if line.is_empty() { 0.0 } else { CHIP_GAP }) + w
@@ -159,7 +171,7 @@ priv fn Page.draw_piece<Msg>(p: Page, mut v: ui.View<Msg>, look: Looks, r: Row<M
 }
 
 /// Draws one of the parts here, if `r` is one, and says whether it was.
-pub fn Page.draw_shaped<Msg>(p: Page, mut v: ui.View<Msg>, look: Looks, r: Row<Msg>, leaf: str) -> bool {
+pub fn Page.draw_shaped<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, r: Row<Msg>, leaf: str) -> bool {
     match r {
         .Display(lines) => draw_display(mut v, look, p.column(), lines, leaf),
         .Hero { big, about } => {
@@ -188,17 +200,21 @@ priv fn draw_display<Msg>(mut v: ui.View<Msg>, look: Looks, room: f32, lines: Ve
     }
 }
 
-priv fn Page.draw_chips<Msg>(p: Page, mut v: ui.View<Msg>, look: Looks, lines: Vec<Vec<str>>) {
+priv fn Page.draw_chips<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, lines: Vec<Vec<Chip<Msg>>>) {
     let room = p.column()
     let n: u64 = 0
     v.col("chips", ui.Box { w: px(room), h: .Fill, gap: CHIP_GAP }) { mut v =>
         for l in 0..lines.len() {
             v.row("line-$l", ui.Box { w: px(room), h: px(CHIP_HIGH), gap: CHIP_GAP }) { mut v =>
                 for c in lines[l] {
+                    let w = chip_width(p, c.text)
                     let k = if n == 0 { 0 } else { 1 + (n - 1) % (look.chips.len() - 1) }
-                    let w = chip_width(p, c)
-                    v.col("chip-$n", ui.Box { style: look.chips[k], w: px(w), h: px(CHIP_HIGH), align: .Center }) { mut v =>
-                        v.text_box("t", c, px(w), px(CHIP_HIGH), look.chip_words[k])
+                    let tone: Option<ui.StyleId> = if c.accent is .Some(a) { .Some(look.chip_accents[a % look.chip_accents.len()]) } else { .None }
+                    if c.msg is .Some(msg) { v.button_box("chip-$n", c.text, px(w), px(CHIP_HIGH), tone ?? look.chip_accents[n % look.chip_accents.len()], msg.clone()) }
+                    else {
+                        v.col("chip-$n", ui.Box { style: tone ?? look.chips[k], w: px(w), h: px(CHIP_HIGH), align: .Center }) { mut v =>
+                            v.text_box("t", c.text, px(w), px(CHIP_HIGH), if tone is .Some(_) { look.chip_words[1] } else { look.chip_words[k] })
+                        }
                     }
                     n += 1
                 }

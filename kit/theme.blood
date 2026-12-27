@@ -197,6 +197,8 @@ pub struct Looks {
     /// on them, in the same order.
     pub chips: Vec<ui.StyleId>,
     pub chip_words: Vec<ui.StyleId>,
+    /// A chip in each of [[accents]], words and all, to press or not: see [[Chip]].
+    pub chip_accents: Vec<ui.StyleId>,
     /// A title that may take several lines.
     pub display: ui.StyleId,
     /// Something said, as on a card of [[Page.quote_row]].
@@ -323,6 +325,10 @@ pub fn looks<Msg>(mut v: ui.View<Msg>, theme: str, tone: str = "") -> Looks {
         circle: v.style(ui.Style { bg: .Some(color(if pop { SUN } else { accent })), border: .Some(color(edge)), border_w: if pop { 2.0 } else { 0.0 }, corners: .Circle }),
         chips: [v.style(ui.Style { bg: .Some(color(rgb)), border: .Some(color(edge)), border_w: if pop { 2.0 } else { 0.0 }, corners: .Capsule }) for rgb in chip_tones(pop, accent)],
         chip_words: [v.style(centered_bold(SMALL_SIZE, if i == 0 { CARD } else { ink })) for i in 0..chip_tones(pop, accent).len()],
+        chip_accents: [v.style(ui.Style {
+            bg: .Some(color(rgb)), hover_bg: .Some(ui.Color.mix_srgb(color(rgb), color(CARD), 0.25)),
+            border: .Some(color(edge)), border_w: if pop { 2.0 } else { 0.0 }, corners: .Capsule, ..centered_bold(SMALL_SIZE, ink)
+        }) for rgb in accents()],
         display: v.style(text_style(DISPLAY_SIZE, if pop { ui.FACE_BOLD } else { ui.FACE_SEMIBOLD }, ink)),
         quote: v.style(text_style(22.0, ui.FACE_BOLD, if pop { accent } else { ink })),
         hero: v.style(text_style(46.0, ui.FACE_BOLD, accent)),
