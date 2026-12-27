@@ -54,6 +54,14 @@ function wheel(i, {route, name, times, from, to}) {
   stops[1].textContent = to
   const action = key => tell(4, `Wheel:${i}:${route}:${key}`)
   for (const button of frame.querySelectorAll('button[data-action]')) button.onclick = () => action(button.dataset.action)
+  // A tap on the open wheel's Depart and Arrive closes it as the finger lifts, and the pair comes back under the
+  // finger in time for the tap's click: that click has confirmed the choice, so it mustn't open the wheel again.
+  let pressedOpen = false
+  frame.addEventListener('pointerdown', () => { pressedOpen = !picker.hidden }, true)
+  pair.onclick = e => {
+    if (!(e.detail && pressedOpen)) action('open')
+    pressedOpen = false
+  }
   // Outside the wheel, vertical drags scroll the canvas list. A horizontal
   // gesture belongs to the ride, including when it starts inside the wheel.
   const article = get('article')

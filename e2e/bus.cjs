@@ -165,6 +165,15 @@ run(async person => {
     const before = await pair.boundingBox()
     await drag(before.x+48,before.y+60,0,-80)
     await until('touch over the time pair scrolls the trip',async () => (await pair.boundingBox()).y < before.y-30 && !await picker.count())
+    await pair.click()
+    await until('the wheel opens again',async () => await picker.count() === 1)
+    await mover.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)))
+    const depart = await mover.locator('.editing .ride-stops div small').first().boundingBox()
+    await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:depart.x+depart.width/2,y:depart.y+depart.height/2}]})
+    await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+    await until('a tap where the times were closes the wheel',async () => !await picker.count())
+    await mover.waitForTimeout(500)
+    check('and it stays closed',!await picker.count())
     await mover.setViewportSize({width:400,height:860})
   }
   // At 10 at night the last bus up the valley can't follow the next one down, so those two stay as they are.
