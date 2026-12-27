@@ -82,7 +82,7 @@ function update() {
       swap.onclick = () => moveRide(i,-1)
       gap.prepend(swap)
     }
-    if (stop !== from || !main.hasAttribute('data-stacked')) {
+    if (!main.hasAttribute('data-stacked')) {
       const place = document.createElement('span')
       place.textContent = stop === from ? `at ${stop}` : `${stop} → ${from}`
       gap.append(place)

@@ -29,15 +29,14 @@ function wheel(i, {route, name, times, from, to}) {
   frame.className = 'ride'
   frame.setAttribute('aria-label',name)
   frame.innerHTML = `
-    <aside><b></b><span></span></aside>
+    <aside>
+      <button class="ride-swap" data-action="up" aria-label="Swap with the ride before">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l5-5 5 5M8 3v16M11 16l5 5 5-5M16 21V5"/></svg>
+      </button>
+      <b></b>
+    </aside>
     <article>
       <div class="ride-head">
-        <div class="ride-tools">
-          <strong></strong>
-          <button aria-label="Move up" data-action="up">↑</button>
-          <button aria-label="Move down" data-action="down">↓</button>
-          <button aria-label="Remove ride" data-action="remove">×</button>
-        </div>
         <div class="ride-stops">
           <button class="ride-pair" data-action="open"><span></span><small>Change ride</small><span></span></button>
           <div><small>Depart</small><b></b></div>
@@ -54,7 +53,7 @@ function wheel(i, {route, name, times, from, to}) {
   stops[0].textContent = from
   stops[1].textContent = to
   const action = key => tell(4, `Wheel:${i}:${route}:${key}`)
-  for (const button of head.querySelectorAll('button')) button.onclick = () => action(button.dataset.action)
+  for (const button of frame.querySelectorAll('button[data-action]')) button.onclick = () => action(button.dataset.action)
   // Outside the wheel, vertical drags scroll the canvas list. A horizontal
   // gesture belongs to the ride, including when it starts inside the wheel.
   const article = get('article')
@@ -137,19 +136,15 @@ function wheel(i, {route, name, times, from, to}) {
     pick(Math.round(list.scrollTop / step))
     action('close')
   }
-  frame.sync = ({top, selected, editing, duration, wait, missed}, count, moving) => {
+  frame.sync = ({top, selected, editing, wait, missed}, moving) => {
     frame.releaseDx = 0
     const toggle = editing === picker.hidden
     const source = editing ? stamps : (tapped || list.children[current])?.querySelectorAll('span')
     const start = toggle && source && Array.from(source, node => node.getBoundingClientRect())
     frame.style.top = `${top}px`
-    get('[data-action=up]').hidden = i === 0
-    get('[data-action=down]').hidden = i === count-1
-    get('strong').textContent = `${duration} ride`
     get('aside').hidden = !i
     get('aside').classList.toggle('missed', missed)
     get('aside b').textContent = missed ? 'Leaves before you arrive' : `${wait} wait`
-    get('aside span').textContent = missed ? '' : `at ${from}`
     picker.hidden = !editing
     pair.hidden = editing
     head.classList.toggle('editing',editing)
@@ -178,6 +173,22 @@ function wheel(i, {route, name, times, from, to}) {
   }
   return frame
 }
+
+// No button removes a ride, so show the swipe once: when a trip first
+// appears and whenever the page comes back. Never during another gesture.
+let hinted = false
+function hint() {
+  if (minimal() || document.hidden || layer.querySelector('.ride-wheel:not([hidden]), .swiping, .peek')) return
+  const ride = [...layer.children].find(r => {
+    const box = r.querySelector('article').getBoundingClientRect()
+    return box.top >= 0 && box.bottom <= innerHeight
+  })
+  if (!ride) return
+  ride.classList.add('peek')
+  ride.querySelector('article').addEventListener('animationend', () => ride.classList.remove('peek'), {once:true})
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) hint() })
+document.addEventListener('pointerdown', () => layer.querySelector('.peek')?.classList.remove('peek'), true)
 
 let press
 document.addEventListener('pointerdown', e => { press = e },true)
@@ -218,8 +229,9 @@ begin({ accent: 'slate', keys: { trip: 'trip', plan: 'plan', add: 'add' }, ops: 
         else layer.append(fresh)
         frame = fresh
       }
-      frame.sync(ride,rides.length,kind)
+      frame.sync(ride,kind)
     })
     if (play) queueMicrotask(play)
+    if (!hinted && rides.length) { hinted = true; requestAnimationFrame(() => requestAnimationFrame(hint)) }
   },
 } })

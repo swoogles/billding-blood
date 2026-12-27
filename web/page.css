@@ -75,24 +75,28 @@ body { display: flex; flex-direction: column; box-sizing:border-box; padding-top
 .ride:first-child { border-radius:16px 16px 0 0 }
 .ride:last-child { border-bottom-left-radius:16px; border-bottom-right-radius:16px }
 .ride article { position:relative; padding:6px 10px 10px; background:var(--card) }
-.ride.swiping::before { content:"Remove"; position:absolute; inset:auto 0 0; height:154px; display:grid; align-items:center; padding:0 12px; color:var(--card); font-weight:bold; background:var(--red) }
-.ride.swiping:has(.editing)::before { height:286px }
-.ride.swiping:has(article[style*="translateX(-"])::before { text-align:right }
+.ride:is(.swiping,.peek)::before { content:"Remove"; position:absolute; inset:auto 0 0; height:110px; display:grid; align-items:center; padding:0 12px; color:var(--card); font-weight:bold; background:var(--red) }
+.ride.swiping:has(.editing)::before { height:242px }
+.ride.peek::before, .ride.swiping:has(article[style*="translateX(-"])::before { text-align:right }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=Minimal]) .ride.peek article { animation:ride-peek 1.15s .45s ease-in-out }
+  @keyframes ride-peek { 0%,100% { transform:translateX(0) } 34%,58% { transform:translateX(-94px) } }
+}
 .ride aside { position:relative; padding:0 10px 0 36px; height:52px; display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:14px; touch-action:none }
 .ride aside::before, .ride:not(:first-child) article::before, .ride:not(:last-child) article::after {
   content:""; position:absolute; left:16px; top:0; bottom:0; border-left:2px dashed var(--soft); pointer-events:none
 }
-.ride:not(:first-child) article::before { bottom:auto; height:75px }
-.ride:not(:last-child) article::after { top:121px }
-.ride aside b { order:1; box-sizing:border-box; width:101px; flex:none; text-align:center; border-radius:10px; background:var(--apricot); padding:7px 3px; line-height:1.2 }
+.ride:not(:first-child) article::before { bottom:auto; height:31px }
+.ride:not(:last-child) article::after { top:77px }
+.ride aside b { box-sizing:border-box; width:101px; flex:none; text-align:center; font-size:13px; font-weight:500; color:var(--soft) }
 .ride aside.missed { color:var(--red) }
-.ride aside.missed b { background:var(--card); width:auto; margin-left:auto; padding-inline:9px }
-.ride-head { touch-action:none; height:138px }
-.ride-tools { display:flex; gap:5px; align-items:center; padding:0 2px; margin-left:24px }
-.ride-tools strong { color:var(--purple); font-size:16px; margin-right:auto }
+.ride aside.missed b { width:auto; color:var(--red); font-weight:700 }
+.ride-head { touch-action:none; height:94px }
 .ride button { cursor:pointer; border:0; border-radius:10px; color:var(--purple); background:var(--paper); min-width:44px; height:44px; font:650 25px/1 system-ui }
 .ride button:active { background:var(--tint) }
-.ride-tools button:last-child { color:var(--soft); background:transparent; font-size:20px }
+.ride .ride-swap { display:grid; place-items:center; padding:0; background:transparent }
+.ride-swap svg { width:36px; height:32px; padding:5px; box-sizing:border-box; border-radius:10px; background:var(--card); stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
+.ride-swap:active svg { background:var(--tint) }
 .ride-stops { position:relative; margin-top:2px }
 .ride-stops::before { content:""; position:absolute; top:23px; bottom:23px; left:6px; border-left:3px solid var(--purple) }
 .ride-stops div { height:46px; display:flex; align-items:center; gap:10px; font-size:16px; line-height:1.1; padding-right:108px }
