@@ -14,9 +14,8 @@ button:active:not(:disabled) { background:var(--tint) }
 header, nav, .tools, aside, .pair { display:flex; align-items:center }
 header { font-size:14px }
 header strong { margin-right:auto }
-nav { display:grid; grid-template-columns:repeat(6,1fr); padding:3px; background:var(--tint); border-radius:13px; font-size:15px }
-nav button { grid-column:span 2 }
-nav button:nth-child(-n+2) { grid-column:span 3 }
+nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding:3px; background:var(--tint); border-radius:13px; font-size:14px }
+nav button { padding:0 2px }
 nav [aria-pressed=true], #add { color:var(--card); background:var(--purple) }
 h1 { font-size:23px; margin:16px 0 4px; letter-spacing:-.5px }
 p { font-size:14px; margin:0 0 14px; color:var(--soft) }
@@ -75,7 +74,7 @@ small { display:block; text-transform:uppercase; font-size:11px; letter-spacing:
   display:grid; grid-template-rows:1fr 1fr; align-items:center;
   font-size:16px; white-space:nowrap; padding:0; border:1px solid var(--tint);
 }
-.pick::after {
+.rail .pick::after {
   position:absolute; inset:auto 0; top:50%; transform:translateY(-50%);
   content:"Change ride"; font-size:12px; font-weight:600; line-height:20px;
   background:var(--tint);
@@ -93,6 +92,48 @@ small { display:block; text-transform:uppercase; font-size:11px; letter-spacing:
 .slide .editing .rail div:last-child::after { content:"Arrive" }
 .slide .wheel { background:none; border-top:1px solid var(--tint); height:133px }
 .slide .wheel button[aria-pressed=true] { color:var(--purple); background:var(--tint) }
+/* One continuous route, with the whole time control on the right. */
+.line:not(:empty) { background:var(--card); border-radius:16px; border:1px solid var(--tint); overflow:hidden }
+.line section, .line article { border:none; border-radius:0 }
+.line article { padding:6px 10px 10px }
+.line .tools { margin-left:24px }
+.line .tools strong { font-size:16px }
+.line .rail { margin:2px 0 0 }
+.line .rail div { margin:0; min-height:46px; padding-right:108px; font-weight:700 }
+.line .rail div::before { flex:none }
+.line .rail::before { top:23px; bottom:23px }
+.line .pick { left:auto; right:0; width:101px; border-radius:14px }
+.line .editing .pick { visibility:hidden }
+.line .editing .rail div::after { content:"Depart"; position:absolute; right:0; width:101px; text-align:center; color:var(--soft); font-size:14px }
+.line .editing .rail div:last-child::after { content:"Arrive" }
+.line aside { justify-content:start; padding:12px 8px 12px 36px; background:var(--paper); position:relative }
+.line aside::before, .line section:not(:first-child) article::before, .line section:not(:last-child) article::after {
+  content:""; position:absolute; left:16px; top:0; bottom:0; border-left:2px dashed var(--soft);
+}
+.line section:not(:first-child) article::before { bottom:auto; height:75px }
+.line section:not(:last-child) article::after { top:auto; height:33px }
+.line .editing .wheel { margin-left:24px }
+.line section:not(:last-child) .editing::after { height:165px }
+/* Wide time bar shares its columns with the wheel. */
+.strip { display:flex; gap:5px; margin-top:8px }
+.strip .pick {
+  display:grid; grid-template-columns:1fr auto 1fr; align-items:center; flex:1;
+  background:var(--purple); color:var(--card); font-size:18px; min-height:48px;
+}
+.ticket .pair { margin:12px 0; align-items:start; font-size:16px }
+.ticket .pair small { margin-bottom:4px }
+.ticket .editing .wheel, .quick .editing .wheel { margin-top:8px }
+.ticket aside::before,.ticket aside::after { content:""; height:1px; background:var(--edge); flex:1 }
+.quick .route { margin:6px 3px; font-weight:650 }
+.quick .strip .pick { background:var(--paper); color:var(--purple); border:1px solid var(--tint); font-size:16px }
+.quick [data-skip] { font-size:28px; background:var(--tint); line-height:1 }
+.quick [data-skip]:disabled { opacity:.45 }
+.quick .tools strong { font-size:16px }
+@media(max-width:360px) {
+  nav { font-size:13px }
+  .quick .strip .pick, .ticket .pair { font-size:15px }
+  .line .rail div { font-size:15px }
+}
 .flying {
   position:absolute; pointer-events:none; z-index:10; white-space:nowrap;
   font-size:16px; font-weight:650; color:var(--purple); background:var(--paper);

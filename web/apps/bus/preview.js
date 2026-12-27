@@ -16,7 +16,7 @@ const main = document.querySelector('main')
 const undo = document.querySelector('#undo')
 const dialog = document.querySelector('dialog')
 const layouts = [...document.querySelectorAll('nav button')]
-const collapsible = () => ['fold','slide'].includes(main.className)
+const collapsible = () => ['fold','slide','line','ticket','quick'].includes(main.className)
 let opened = null
 
 function edit(change) {
@@ -92,8 +92,12 @@ function toggleWheel(card, focus) {
   const wheel = card.querySelector('.wheel')
   wheel.hidden = !opening
   const folding = main.className === 'fold'
-  card.querySelector('.rail').hidden = folding && opening
-  card.querySelector('.pair').hidden = !folding || !opening
+  if (folding) {
+    card.querySelector('.rail').hidden = opening
+    card.querySelector('.pair').hidden = !opening
+  }
+  const strip = card.querySelector('.strip')
+  if (strip) strip.hidden = opening
   if (opening) wheel.scrollTop = wheel.querySelector('[aria-pressed=true]').offsetTop - 44
   if (focus) card.querySelector(opening ? '.wheel [aria-pressed=true]' : '.pick').focus({preventScroll:true})
   function reveal() {
@@ -153,6 +157,17 @@ function mountWheel(wheel,ride) {
     })
   }
   highlight(ride.slot)
+  const shortcuts = wheel.parentElement.querySelectorAll('[data-skip]')
+  for (const button of shortcuts) {
+    button.onclick = () => {
+      changing = false
+      select(ride.slot + Number(button.dataset.skip))
+    }
+  }
+  function enableShortcuts() {
+    for (const button of shortcuts) button.disabled = !rows[ride.slot + Number(button.dataset.skip)]
+  }
+  enableShortcuts()
   wheel.scrollTop = ride.slot * step
   wheel.onkeydown = e => {
     if (!['ArrowUp','ArrowDown'].includes(e.key)) return
@@ -170,6 +185,7 @@ function mountWheel(wheel,ride) {
       if (!changing) historyStack.push(structuredClone(trip))
       changing = true
       ride.slot = slot
+      enableShortcuts()
       if (wheel.contains(document.activeElement)) rows[slot].focus({preventScroll:true})
       update()
     }
@@ -229,11 +245,21 @@ function render() {
           <div>${from}</div><div>${to}</div></div>`
       : `<div class="rail"><div><time></time>${from}</div><div><time></time>${to}</div></div>`
     const pair = `<div class="pair"><div><small>From</small>${from}</div> → <div><small>To</small>${to}</div></div>`
-    card.querySelector('.stops').innerHTML = collapsible() ? rail + pair : main.className === 'timeline' ? rail : pair
+    const quick = main.className === 'quick'
+    const strip = `<div class="strip">
+      ${quick ? '<button data-skip="-1" aria-label="Previous bus">‹</button>' : ''}
+      <button class="pick"><span></span> → <span></span></button>
+      ${quick ? '<button data-skip="1" aria-label="Next bus">›</button>' : ''}
+    </div>`
+    const stops = card.querySelector('.stops')
+    if (quick) stops.innerHTML = `<div class="route">${from} → ${to}</div>${strip}`
+    else if (main.className === 'ticket') stops.innerHTML = pair + strip
+    else if (main.className === 'fold') stops.innerHTML = rail + pair
+    else stops.innerHTML = collapsible() || main.className === 'timeline' ? rail : pair
     const wheel = card.querySelector('.wheel')
     if (collapsible()) {
       wheel.hidden = true
-      card.querySelector('.pair').hidden = true
+      if (main.className === 'fold') card.querySelector('.pair').hidden = true
       card.querySelector('.pick').onclick = () => toggleWheel(card,true)
     }
     mountWheel(wheel,ride)
@@ -242,10 +268,15 @@ function render() {
 }
 
 function layout() {
-  main.className = layouts.find(b => `#${b.id}` === location.hash)?.id || 'fold'
-  document.querySelector('p').textContent = collapsible()
+  main.className = layouts.find(b => `#${b.id}` === location.hash)?.id || 'line'
+  const hints = {
+    quick:'Use ‹ › for adjacent buses or tap the times to scroll.',
+    ticket:'Tap the blue time bar to open the timetable.',
+    line:'Tap a time pair to edit. Swipe a ride to remove it.',
+  }
+  document.querySelector('p').textContent = hints[main.className] ?? (collapsible()
     ? 'Choose both times together. Swipe to remove a ride.'
-    : 'Scroll to pick a ride. Swipe either way to remove it.'
+    : 'Scroll to pick a ride. Swipe either way to remove it.')
   for (const button of layouts) button.setAttribute('aria-pressed', button.id === main.className)
   render()
 }
