@@ -83,7 +83,10 @@ priv fn fold(m: Model, mut rows: Vec<kit.Row<Msg>>, name: str, count: u64, under
 }
 
 priv fn tuck(m: Model, mut rows: Vec<kit.Row<Msg>>, these: Vec<kit.Row<Msg>>) {
-    for r in these { if m.page.tucked(r) is .Some(t) { rows.push(t) } }
+    for r in these {
+        let place = if r is .Check { key, .. } && m.lists.arriving.contains(key) { kit.Place.Arriving } else { kit.Place.Tucked }
+        if m.page.tucked(r, place) is .Some(t) { rows.push(t) }
+    }
 }
 
 priv fn open_rows(m: Model) -> Vec<kit.Row<Msg>> {

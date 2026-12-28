@@ -320,6 +320,9 @@ pub fn Page.snapshot(mut p: Page, key: str, path: str) {
     p.ask(Request { op: "snapshot", key: key.clone(), path: path.clone() })
 }
 
+/// Answers as `key`, with nothing, `ms` milliseconds from now: for something to happen once what's moving has got there.
+pub fn Page.after(mut p: Page, key: str, ms: u64) { p.ask(Request { op: "later", key: key.clone(), body: "$ms" }) }
+
 /// Says each second how many are left, as [[Event.Counted]], down to 0. One count at a time: a new one takes the place of the last, and 0 stops it.
 pub fn Page.count_down(mut p: Page, seconds: u64) { p.ask(Request { op: "count", body: "$seconds" }) }
 

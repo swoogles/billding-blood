@@ -33,18 +33,28 @@ run(async person => {
     const now = () => p.evaluate(() => window.seen.length)
     // Where it was last drawn: the canvas is drawn only when something changes.
     const at = async word => (await flight(word, 0)).at(-1)
-    const settle = () => p.waitForTimeout(900)
+    const settle = () => p.waitForTimeout(1800)
+    // Seen in full until it's all but there, then faded where it went. A frame is about 1/60 s.
+    const inView = (path, to) => {
+      const from = path[0].y, near = path.findIndex(d => Math.abs(d.y - to) < Math.abs(to - from) * 0.1)
+      return near > 20 && path.slice(0, near).every(d => d.alpha > 0.8)
+    }
 
+    // A moment to settle after opening, as anyone takes before their first tap: the rows come in from the device's copy, then the server's.
+    await p.waitForTimeout(1500)
     let start = await now()
     await tap(p, 'Apples')
-    await p.waitForTimeout(140)
+    await p.waitForTimeout(250)
     await shot(p, 'into-fold')
+    await p.waitForTimeout(700)
+    await shot(p, 'arrived')
     await settle()
     let path = await flight('Apples', start)
     const apples = path[0]
     const fold = await at('In cart (1)')
-    check('into the fold: it goes down toward it', path.some(d => d.y > apples.y + 20) && path.at(-1).y > fold.y - 60, { apples, fold, path: path.map(d => [d.y, d.alpha]) })
-    check('and fades as it goes', path.some(d => d.alpha > 0 && d.alpha < 0.9) && path.at(-1).alpha < 0.05, path.map(d => d.alpha))
+    const end = path.at(-1)
+    check('into the fold: it goes down toward it', end.y > apples.y + 60 && end.y > fold.y - 60, { apples, fold })
+    check('seen all the way there, then faded', inView(path, end.y) && end.alpha < 0.05, path.map(d => [d.y, +d.alpha.toFixed(2)]))
     check('then it is nowhere to read', !(await tree(p)).includes('Apples'))
     await shot(p, 'flown-into-fold')
 
@@ -72,8 +82,8 @@ run(async person => {
     await settle()
     path = await flight('Bagels', start)
     const heading = await at('Produce'), before = path[0]
-    check('out to a section not shown: it flies up to the heading that is, and fades', path.some(d => d.y < before.y - 40) &&
-      path.at(-1).y < heading.y + 60 && path.at(-1).alpha < 0.05, { before, heading, path: path.map(d => [d.y, d.alpha]) })
+    check('out to a section not shown: it flies up to the heading that is, seen all the way, then fades', path.at(-1).y < before.y - 100 &&
+      path.at(-1).y < heading.y + 60 && inView(path, path.at(-1).y) && path.at(-1).alpha < 0.05, { before, heading, path: path.map(d => [d.y, +d.alpha.toFixed(2)]) })
     check('and is not there to read', !(await tree(p)).includes('Bagels'))
 
     await tap(p, 'A–Z')

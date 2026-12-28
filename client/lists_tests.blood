@@ -374,3 +374,14 @@ test "every list opens with its cart put away, however it was left" {
     update(mut m, .Lists(.Toggle { section: 0, item: 1 }))
     assert !m.lists.cart_open && !said(m).contains("Apples")
 }
+
+test "something checked into a closed cart is seen on its way there, then tucked away" {
+    let m = opening()
+    look_back(mut m, 200, TWO_SECTIONS)
+    update(mut m, .Lists(.Toggle { section: 0, item: 1 }))
+    assert open_rows(m).any(|r: kit.Row<Msg>| -> bool { r is .Check { key: "2", place: .Arriving, .. } })
+    assert m.page.outbox.any(|r: str| -> bool { r.contains("\"op\":\"later\"") && r.contains("arrived 2") })
+    hears(mut m, answer("arrived 2", 200, ""))
+    assert open_rows(m).any(|r: kit.Row<Msg>| -> bool { r is .Check { key: "2", place: .Tucked, .. } })
+    assert m.page.outbox.filter(|r: str| -> bool { r.contains("\"op\":\"write\"") }).len() == 1
+}

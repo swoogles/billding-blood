@@ -441,6 +441,7 @@ const ops = {
     else if (r.method === 'stop') tape.stop()
     else tape.drop()
   },
+  later: r => setTimeout(() => tellJson(EVENT.answer, { key: r.key, status: 200, body: '' }), Number(r.body)),
   count(r) {
     clearInterval(counting)
     const end = Date.now() + Number(r.body) * 1000

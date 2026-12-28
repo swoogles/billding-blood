@@ -74,6 +74,8 @@ pub struct Lists {
     pub order: Order = Order.Alphabetical,
     /// Whether what's checked off is shown, under the fold. Every list opens with it put away.
     pub cart_open: bool = false,
+    /// What was just checked or unchecked, still on its way to where it goes: seen until it gets there.
+    pub arriving: Vec<str> = [],
 }
 
 pub fn Model.offers(m: Model) -> Vec<list.Suggestion> { list.suggest(m.page.typed, m.lists.known, 8) }
@@ -124,6 +126,7 @@ priv fn Model.listen_to(mut m: Model, id: str) { m.page.listen(if id.is_empty() 
 priv fn Model.open_list(mut m: Model, id: str) {
     m.lists.id = id.clone()
     m.lists.cart_open = false
+    m.lists.arriving.clear()
     m.lists.group = ""
     m.lists.undo = .None
     m.lists.earlier_checks.clear()
@@ -303,7 +306,7 @@ pub fn lists_heard(mut m: Model, e: kit.Event) -> bool {
             let place = std.json.decode<ListPlace>(text) catch { _ => return false }
             m.go_to_list(place.list)
         },
-        .Answered(a) => if a.key.starts_with("siri ") { m.siri_answer(a) } else { m.lists_answered(a) },
+        .Answered(a) => if a.key.starts_with("arrived ") { m.arrived(a.key.replace("arrived ", "")) } else if a.key.starts_with("siri ") { m.siri_answer(a) } else { m.lists_answered(a) },
         .Remembered(a) => m.lists_remembered(a),
         .Filled(f) => m.filled_in(f),
         .Typed(_) => m.lay_out_lists(),
@@ -538,6 +541,7 @@ priv fn toggle(mut m: Model, section: u64, item: u64) {
     if section >= m.lists.view.sections.len() || item >= m.lists.view.sections[section].rows.len() { return }
     let r = m.lists.view.sections[section].rows[item].clone()
     list.check_here(mut m.lists.view, r.id, !r.checked)
+    m.on_its_way(r.id)
     let previous = std.mem.replace(mut m.lists.undo, .None)
     if previous is .Some(last) && last.checked.is_some() {
         if m.lists.earlier_checks.len() >= 19 { m.lists.earlier_checks = m.lists.earlier_checks.slice(1, 19) }
@@ -550,6 +554,18 @@ priv fn toggle(mut m: Model, section: u64, item: u64) {
     })
     m.lists.asking = if m.lists.view.trip.is_some() && !r.checked && r.askAisle { .Some((r.id.clone(), r.name.clone())) } else { .None }
     m.change("change", "POST", "/api/items/${r.id}/${if r.checked { "uncheck" } else { "check" }}", "")
+}
+
+/// Something checked or unchecked is seen on its way, wherever it goes: see [[kit.Place]].
+priv fn Model.on_its_way(mut m: Model, id: str) {
+    if !m.lists.arriving.contains(id) { m.lists.arriving.push(id.clone()) }
+    m.page.after("arrived $id", kit.ARRIVAL_MS)
+}
+
+/// It's had time to get there. A later change to it has its own time.
+pub fn Model.arrived(mut m: Model, id: str) {
+    m.lists.arriving = m.lists.arriving.filter { x => x != id }
+    m.lay_out_lists()
 }
 
 /// Does what a form asked for.

@@ -44,7 +44,7 @@ pub fn Row.add_to<Msg>(r: Row<Msg>, mut out: Vec<Words>) {
             for p in right { p.add_to(mut out) }
         },
         .Pick { label, detail, .. } => if !detail.is_empty() { add_words(mut out, "text", "$label: $detail") },
-        .Check { tucked: true, .. } => {},
+        .Check { place: .Arriving, .. } | .Check { place: .Tucked, .. } => {},
         .Check { name, detail, .. } => {
             if name.len() > 1 || !detail.is_empty() { add_words(mut out, "text", txt.dotted([std.text.join(name, " "), std.text.join(detail, " ")])) }
         },
