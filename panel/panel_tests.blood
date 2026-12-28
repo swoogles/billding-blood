@@ -67,6 +67,15 @@ test "every screen" {
         let q = Panel.blank(f, og)
         q.glance(g, date)
         assert q.page.dots == p.page.dots
+        let fun = Ahead { headline: "🎿 First tracks, then cocoa!", title: "Ski day at Monarch", until: "In 12 days", when: "Sat Jan 9, 8:30 AM" }
+        g.corners = [.Lunch, .Dance, .Ahead(.Some(fun)), .Ahead(.None)]
+        p = Panel.blank(f, og)
+        p.glance(g, date)
+        save(p, "glance-fun")?
+        g.calendar = .None
+        p = Panel.blank(f, og)
+        p.glance(g, date)
+        save(p, "glance-fun-wide")?
         p = Panel.blank(f, og)
         p.groceries(.Some(groceries()), date)
         save(p, "groceries")?

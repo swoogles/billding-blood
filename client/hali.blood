@@ -235,7 +235,7 @@ priv fn Model.shown_of(m: Model, p: hali.Plan) -> Shown {
     let stage = own ?? plain
     let film = stage.checked() ?? plain.checked() ?? plain
     let card: Option<hali.Card> = if p.card is .Some(c) { let words = c.clone(); words.stage = .None; .Some(words) } else { .None }
-    Shown { key: p.key.clone(), title: p.title.clone(), until: hali.until(p, m.home_seconds()), when: when_of(p), place: p.place.clone(), card, moving: film.moving() }
+    Shown { key: p.key.clone(), title: p.title.clone(), until: hali.until(p, m.home_seconds()), when: hali.when(p), place: p.place.clone(), card, moving: film.moving() }
 }
 
 /// Every plan over the whole page, from the one at `start`.
@@ -295,13 +295,8 @@ priv fn Model.home_seconds(m: Model) -> i64 {
 }
 
 /// When a plan is, in words: "Sat Jan 9" or "Sat Jan 9, 7:30p".
-priv fn pick_when(k: hali.Pick) -> str { when_of(hali.Plan { key: "", title: "", start: k.start, end: k.end, all_day: k.all_day }) }
+priv fn pick_when(k: hali.Pick) -> str { hali.when(hali.Plan { key: "", title: "", start: k.start, end: k.end, all_day: k.all_day }) }
 
-priv fn when_of(p: hali.Plan) -> str {
-    let at = std.time.utc(std.time.Timestamp { ns: p.start * 1_000_000_000 })
-    let day = "${std.time.weekday_short(std.time.weekday(at.date))} ${txt.month_day(at.date)}"
-    if p.all_day { day } else { "$day, ${bus.clock(at.time.hour.to_u64() * 60 + at.time.minute.to_u64())}" }
-}
 
 /// What the page needs to show a card over everything.
 @derive(std.Json)
@@ -459,7 +454,7 @@ priv fn ahead_rows(m: Model) -> Vec<kit.Row<Msg>> {
     }
     for i in 0..h.plans.len() {
         let p = h.plans[i]
-        let head = txt.dotted([hali.until(p, now), when_of(p)])
+        let head = txt.dotted([hali.until(p, now), hali.when(p)])
         let foot = txt.dotted([p.place.clone(), if p.card is .None && h.cards && !m.hali.stuck { "Making its card…" } else { "" }, if h.admin && !p.context.is_empty() { "You said: ${p.context}" } else { "" }, if h.admin && p.picture { "With your photo" } else { "" }])
         let text = if p.card is .Some(c) { "${c.emoji} ${c.headline}\n${c.line}\n\n${p.title}" } else { p.title.clone() }
         let buttons: Vec<kit.Button<Msg>> = [hali_button("open-$i", "Open", .Open(i), if i == 0 { .Primary } else { .Plain })]

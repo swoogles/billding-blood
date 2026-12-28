@@ -92,7 +92,7 @@ run(async person => {
 
   await reach(p, 'Lunch'); await pick(p, 'A saying')
   await until('a quarter of the glance can show a saying instead of lunch', () => lineup().corners?.[0] === 'saying')
-  check('and the others stay as they were', JSON.stringify(lineup().corners.slice(1)) === '["dance","buses","groceries"]')
+  check('and the others stay as they were', JSON.stringify(lineup().corners.slice(1)) === '["dance","buses","hali"]')
   check('which the display draws', (await (await p.api('GET', '/api/preview/glance.png')).status()) === 200)
   check('but nothing it cannot show', (await p.api('PUT', '/api/config', { ...lineup(), corners: ['saying:nope!', 'dance', 'buses', 'groceries'] })).status() === 400)
   await top(p)

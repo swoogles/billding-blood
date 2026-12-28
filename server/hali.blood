@@ -330,6 +330,11 @@ priv fn horizon(config: Config, me: str) -> hali.Horizon needs { Shelf, http.Cli
     }
 }
 
+/// What's coming up, as anyone who isn't an admin sees it: for the family's display.
+pub fn fun_ahead(config: Config) -> Vec<hali.Plan> needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
+    horizon(config, "")?.plans
+}
+
 /// The plan `key` as it is now, for an admin to change.
 priv fn plan_at(config: Config, key: str, me: str) -> hali.Plan needs { Shelf, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
     for x in horizon(config, me)?.plans { if x.key == key { return x.clone() } }

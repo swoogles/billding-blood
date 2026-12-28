@@ -1,7 +1,10 @@
 /// Hali: a few sweet things for one person. Its photos, and what the server and browser send each other about them.
 Package {
     name: "hali"
-    deps: []
+    deps: [
+        Dep { name: "txt" }
+        Dep { name: "bus" }
+    ]
     caps: []
     test_caps: [.Fs]
 }

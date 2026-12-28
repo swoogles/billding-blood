@@ -26,9 +26,17 @@ pub struct Glance {
     pub corners: Vec<Corner> = [.Lunch, .Dance, .Buses, .Groceries],
 }
 
+/// A fun plan from Hali: its card's headline, what the calendar calls it, how soon ("In 5 days") and when.
+pub struct Ahead {
+    pub headline: str,
+    pub title: str,
+    pub until: str,
+    pub when: str,
+}
+
 /// What a quarter of the glance shows. A saying is a few to pick from, in the order to try them: the first that's
-/// easy to read in a quarter shows.
-pub enum Corner { Lunch, Dance, Buses, Groceries, Saying(Vec<sayings.Saying>) }
+/// easy to read in a quarter shows. Fun ahead is None when nothing is planned.
+pub enum Corner { Lunch, Dance, Buses, Groceries, Ahead(Option<Ahead>), Saying(Vec<sayings.Saying>) }
 
 /// The smallest a saying in a quarter is written: one that only fits smaller is too long for it.
 priv const SAYING_LEAST: f32 = 20.0
@@ -113,9 +121,33 @@ pub fn Panel.glance(mut p: Panel, g: Glance, date: str) {
             .Dance => p.dance(g.dates, g.now, x, y, w, end),
             .Buses => p.next_buses(g.buses, x, y, w, end),
             .Groceries => p.shopping(g.groceries, x, y, w, end),
+            .Ahead(a) => p.ahead(a, x, y, w, end),
             .Saying(s) => p.saying_corner(s, x, y, w, end),
         }
     }
+}
+
+/// Something fun coming up, in a quarter: how soon, small beside its heading, its headline as big as it fits, and
+/// what it is and when along the bottom.
+priv fn Panel.ahead(mut p: Panel, ahead: Option<Ahead>, x: f32, top: f32, w: f32, bottom: f32) {
+    let .Some(a) = ahead else {
+        let y = p.heading("Future Fun", x, top, w)
+        let _ = p.text("Nothing planned yet.", x, y, w, plain(20.0), bottom)
+        return
+    }
+    let small = plain(15.0)
+    let beside = p.wide(a.until, small) + 10.0
+    let y = p.heading("Future Fun", x, top, w - beside)
+    p.page.write_to(p.fonts, a.until, x + w, top + 15.0, small)
+    let headline = p.fonts.writable(a.headline).trim()
+    let title = p.fonts.writable(a.title).trim()
+    let foot = txt.dotted([if title == headline { "" } else { title }, a.when.clone()])
+    let look = plain(17.0)
+    let lines = std.num.min(p.fonts.widths.as_written(foot, look.size, w, false).len(), 2)
+    let tall = bottom - y - lines.to_f32() * p.fonts.line(look.size) - 6.0
+    let size = p.fonts.fit(headline, w, tall, 34.0, 16.0, true)
+    let _ = p.text(headline, x, y, w, heavy(size), y + tall)
+    let _ = p.text(foot, x, bottom - lines.to_f32() * p.fonts.line(look.size), w, look, bottom, 2)
 }
 
 /// A saying in a quarter, as big as it fits: who said it, and when, small at the end of its heading. Of `all`, the first

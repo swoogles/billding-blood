@@ -72,14 +72,14 @@ pub struct Lineup {
 @derive(std.Json, Eq)
 pub struct Kid { pub id: str, pub name: str }
 
-pub fn first_corners() -> Vec<str> { ["lunch", "dance", "buses", "groceries"] }
+pub fn first_corners() -> Vec<str> { ["lunch", "dance", "buses", "hali"] }
 
 /// Where each quarter is, in the order [[Lineup.corners]] has them.
 pub fn corner_places() -> Vec<str> { ["Top left", "Bottom left", "Top right", "Bottom right"] }
 
 /// What a quarter can show, and what it's called: a saying from one child is `saying:` and their id.
 pub fn corners(kids: Vec<Kid>) -> Vec<(str, str)> {
-    let all: Vec<(str, str)> = [("lunch", "Lunch"), ("dance", "Dance"), ("buses", "Next bus"), ("groceries", "Groceries"), ("saying", "A saying")]
+    let all: Vec<(str, str)> = [("lunch", "Lunch"), ("dance", "Dance"), ("buses", "Next bus"), ("groceries", "Groceries"), ("hali", "Future Fun"), ("saying", "A saying")]
     for k in kids { all.push(("saying:${k.id}", "A saying from ${k.name}")) }
     all
 }
@@ -92,7 +92,8 @@ pub fn corner_title(id: str, kids: Vec<Kid>) -> str {
 /// Whether a quarter can show `id`: one of the four, a saying, or a saying from a child named by an id like the
 /// database's.
 priv fn is_corner(id: str) -> bool {
-    if id == "lunch" || id == "dance" || id == "buses" || id == "groceries" || id == "saying" { return true }
+    let plain: Vec<str> = ["lunch", "dance", "buses", "groceries", "hali", "saying"]
+    if plain.contains(id) { return true }
     if !id.starts_with("saying:") || id.len() > 7 + 40 || id.len() == 7 { return false }
     for i in 7..id.len() { let b = id.byte(i); if !((b >= 48 && b <= 57) || (b >= 97 && b <= 102) || b == 45) { return false } }
     true

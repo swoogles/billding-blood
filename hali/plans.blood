@@ -157,6 +157,13 @@ pub fn until(p: Plan, now: i64) -> str {
     else { "In ${(days + 15) / 30} months" }
 }
 
+/// When `p` starts: "Sat Jan 9", or "Sat Jan 9, 7:00 PM".
+pub fn when(p: Plan) -> str {
+    let at = std.time.utc(std.time.Timestamp { ns: p.start * 1_000_000_000 })
+    let day = "${std.time.weekday_short(std.time.weekday(at.date))} ${txt.month_day(at.date)}"
+    if p.all_day { day } else { "$day, ${bus.clock(at.time.hour.to_u64() * 60 + at.time.minute.to_u64())}" }
+}
+
 /// A card as Claude made it, made safe to show: short words, real colors, or none at all.
 pub fn Card.checked(c: Card) -> Option<Card> {
     let headline = first_chars(c.headline.trim(), 60)
