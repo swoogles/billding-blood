@@ -132,13 +132,13 @@ test "nothing is brought over when the page has nothing of Scala's, or has done 
     assert m.bus.saved.is_empty() && keeps(m, "scala-done").is_empty()
 }
 
-test "a ride moves earlier or later and the trip is as it was if it can't" {
+test "a ride moves earlier or later at the times it had" {
     let m = open()
     went(mut m, "{\"trip\":\"\",\"plan\":\"$DAY_URL\",\"add\":\"\"}")
     update_bus(mut m, .Earlier(0))
-    assert bus.written(m.bus.trip) == "18.1.506_1.18.585" && m.bus.note.contains("not changed")
+    assert bus.written(m.bus.trip) == "18.1.506_1.18.585"
     update_bus(mut m, .Later(0))
-    assert m.bus.trip.len() == 2 && m.bus.trip[0].from == 1 && m.bus.trip[1].from == 18 && !bus.misses(m.bus.trip, 1)
+    assert bus.written(m.bus.trip) == "1.18.585_18.1.506" && bus.misses(m.bus.trip, 1)
     assert m.bus.before is .Some(_)
     update_bus(mut m, .Undo)
     assert bus.written(m.bus.trip) == "18.1.506_1.18.585"

@@ -201,19 +201,15 @@ pub fn nearest(lat: f64, lon: f64) -> (u64, u64) {
 /// "350 m", "2.4 km"
 pub fn far(meters: u64) -> str { if meters < 1000 { "$meters m" } else { "${meters / 1000}.${meters % 1000 / 100} km" } }
 
-/// The ride at `i` one place earlier, or later, with every ride from there on at the first bus after the one before it
-/// arrives, so the trip can still be ridden. The rides stay between the same stops. None if it can't move that way, or
-/// if a ride has no bus left to take once they're in the new order: the trip stays as it is.
-pub fn moved(trip: Vec<Ride>, i: u64, later: bool, now: u64) -> Option<Vec<Ride>> {
+/// The ride at `i` traded with the one before it, or after it. Every ride keeps its bus and its times: only the order
+/// changes, and [[misses]] says if one now leaves before the one before it arrives. None if it can't move that way.
+pub fn moved(trip: Vec<Ride>, i: u64, later: bool) -> Option<Vec<Ride>> {
     let n = trip.len()
     if i >= n || (later && i + 1 == n) || (!later && i == 0) { return .None }
     let other = if later { i + 1 } else { i - 1 }
-    let out: Vec<Ride> = []
-    for k in 0..n {
-        let r = if k == i { trip[other] } else if k == other { trip[i] } else { trip[k] }
-        let .Some(next) = next_ride(r.from, r.to, free_at(out, now)) else { return .None }
-        out.push(next)
-    }
+    let out = trip.clone()
+    out[i] = trip[other]
+    out[other] = trip[i]
     .Some(out)
 }
 

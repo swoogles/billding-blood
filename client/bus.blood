@@ -159,9 +159,9 @@ priv fn Model.take_stop(mut m: Model, id: u64) {
     }
 }
 
-/// Ride `i` one place earlier or later. The trip stays as it is if no bus fits that order.
+/// Ride `i` one place earlier or later, each ride at the times it had.
 priv fn Model.move_ride(mut m: Model, i: u64, later: bool) {
-    let .Some(trip) = bus.moved(m.bus.trip, i, later, m.bus_now()) else { m.bus.note = "No bus fits that order. Your trip has not changed."; return }
+    let .Some(trip) = bus.moved(m.bus.trip, i, later) else { return }
     m.rearrange(move trip, .Swap(i, if later { i + 1 } else { i - 1 }))
 }
 
