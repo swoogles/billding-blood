@@ -29,7 +29,7 @@ under `web/apps/`; the final column is the browser suite to start with.
 | App | Shared code already in use | What belongs to the app | Suite |
 |---|---|---|---|
 | Learn your lines `lines` | Common page and account bar | Script layout, cues and rehearsal | `lines` |
-| Lists `list` | `cookbook`, queued writes, live stream | Merge keys, trip state, sections or A–Z on this device | `lists`, `display`, `cart_flight` |
+| Lists `list` | `cookbook`, queued writes, live stream | Merge keys, trip state, A–Z until a trip starts, then sections | `lists`, `display`, `cart_flight` |
 | Family Feasts `feasts` | `cookbook`, Lists groceries API, queued writes, timers, `Page.turn` | Recipe defaults and current cooking decisions | `feasts`, `turning` |
 | School `school` | `Page.viewed`, stage rows, `Classifier.read_files` | Approved PDF sources and calendar validation | `school`, `school_read` |
 | CB Buses `bus` | Page, device storage and public MCP | Timetable, trip planning and legacy links | `bus` |

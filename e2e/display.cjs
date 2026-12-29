@@ -27,7 +27,7 @@ run(async person => {
     await p.getByLabel('Motion').selectOption('Playful')
     check('Playful saved', (await saved).ok())
     await p.click('#apps button')
-    await tap(p, 'Sections')
+    await tap(p, 'Start shopping')
     await until('aisle focuses on produce', async () => (await tree(p)).includes('Change section') && !(await tree(p)).includes('Bagels'))
     await tap(p, 'Change section')
     await p.locator('#form .picker').waitFor()
@@ -42,7 +42,7 @@ run(async person => {
     await shot(p, 'fold-closed')
     await tap(p, 'In cart')
     await until('completed section follows active sections', async () => (await tree(p)).includes('Completed sections\nProduce, complete'))
-    check('clear action names checked items', (await tree(p)).includes('Clear checked'))
+    check('a trip ends with Finish trip', (await tree(p)).includes('Finish trip'))
     await shot(p, 'undo')
     await tap(p, 'Bagels')
     await until('full with completion mark', async () => await fill() > .995 && await p.isVisible('#progress.complete'))
@@ -68,7 +68,7 @@ run(async person => {
     await until('move saved', () => section() === 'Frozen')
     await p.click('#undo button:text-is("Undo")')
     await until('undo saved', () => section() === 'Produce')
-    await tap(p, 'A–Z')
+    await tap(p, 'Finish trip')
     await until('back in A–Z', async () => (await tree(p)).includes('Bagels') && !(await tree(p)).includes('Change section'))
     sql(`INSERT INTO list.items (id,list_id,name,key,section,added_by)
          SELECT 'f${id}'||n,'${id}','Ice '||n,'f${id}'||n,'Frozen','${email}' FROM generate_series(1,30) n`)
@@ -113,10 +113,10 @@ run(async person => {
     await tap(p, 'Bagels')
     await until('row glides up in A–Z', () => p.evaluate(() => window.bagelRows.size >= 3), 1500)
     await p.click('#undo button:text-is("Undo")')
-    await tap(p, 'Sections')
-    await until('sections selected', async () => (await tree(p)).includes('Change section'))
+    await tap(p, 'Start shopping')
+    await until('sections on a trip', async () => (await tree(p)).includes('Change section'))
     await p.reload()
-    await until('order survives reload', async () => (await tree(p)).includes('Change section'))
+    await until('the trip survives reload', async () => (await tree(p)).includes('Change section'))
     const other = await person('lines', email)
     const shared = await (await other.api('GET', '/api/display')).json()
     check('only motion shared across apps', shared.motion === 'Playful' && !shared.layout, shared)
@@ -125,6 +125,9 @@ run(async person => {
     sql(`DELETE FROM auth.display_preferences WHERE email='${email}';
          DELETE FROM auth.grants WHERE email='${email}';
          DELETE FROM list.section_overrides WHERE key='${id}';
+         DELETE FROM list.heads_ups WHERE trip_id IN (SELECT id FROM list.trips WHERE list_id='${id}');
+         DELETE FROM list.check_events WHERE trip_id IN (SELECT id FROM list.trips WHERE list_id='${id}');
+         DELETE FROM list.history WHERE list_id='${id}'; DELETE FROM list.trips WHERE list_id='${id}';
          DELETE FROM list.items WHERE list_id='${id}'; DELETE FROM list.lists WHERE id='${id}'`)
   }
 })

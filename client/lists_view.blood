@@ -97,7 +97,7 @@ priv fn open_rows(m: Model) -> Vec<kit.Row<Msg>> {
     let cleared: Vec<kit.Row<Msg>> = []
     let view = m.lists.view
     let shopping = list.is_store_like(view.list.kind)
-    if shopping && m.lists.order == .Alphabetical { return alphabetical_rows(m) }
+    if shopping && !by_section(view) { return alphabetical_rows(m) }
     for s in 0..view.sections.len() {
         let started = false
         let section = view.sections[s]
@@ -161,7 +161,7 @@ pub fn Model.lay_out_lists(mut m: Model) {
     let left = m.lists.view.list.open
     let who = if m.lists.view.trip is .Some(t) && !t.startedBy.is_empty() && t.startedBy != txt.first_name(m.page.who) { "${t.startedBy} shopping · " } else { "" }
     m.page.progress(if shop { "${who}$left left · $done in cart" } else { "" }, done, left + done)
-    if m.lists.order == .Sections {
+    if by_section(m.lists.view) {
         let names = open_groups(m.lists.view)
         if !names.contains(m.lists.group) {
             m.lists.group = names.get(0) ?? ""
@@ -194,11 +194,8 @@ priv fn actions(m: Model) -> Vec<kit.Button<Msg>> {
     let out: Vec<kit.Button<Msg>> = []
     // Custom lists need the header slot for Options.
     if !view.list.groceries { out.push(shopping_button(view)) }
-    for o in [Order.Sections, Order.Alphabetical] {
-        out.push(button("order-${o.name()}", o.name(), .Arrange(o), if o == m.lists.order { .Chosen } else { .Plain }))
-    }
-    if m.lists.order == .Sections && open_groups(view).len() > 1 {
-        out.push(button("focus", "Change section", .ChooseGroup, if shopping { .Primary } else { .Plain }))
+    if shopping && open_groups(view).len() > 1 {
+        out.push(button("focus", "Change section", .ChooseGroup, .Primary))
     }
     if !shopping && view.checked > 0 {
         out.push(button("done", "Clear checked", .Done, if finished { .Primary } else { .Plain }))

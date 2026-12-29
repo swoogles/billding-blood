@@ -1,5 +1,5 @@
 // Lists: something checked off flies to its place in the cart, or into the cart's fold when that's put away, and
-// something taken out flies back to its place, or to the heading on screen when its section isn't the one showing.
+// something taken out flies back to its place, or, on a trip, to the heading on screen when its section isn't the one showing.
 const { run, sql, tap, tree, check, until, shot } = require('./harness.cjs')
 
 run(async person => {
@@ -74,8 +74,15 @@ run(async person => {
     check('into an open cart: it flies down to its place, seen all the way', landed.y > bagels.y + 40 &&
       new Set(path.map(d => Math.round(d.y))).size > 3 && path.every(d => d.alpha > 0.5), path.map(d => [d.y, d.alpha]))
 
-    await tap(p, 'Sections')
-    await until('Produce is the section shown', async () => (await tree(p)).includes('Produce, 1 left'))
+    start = await now()
+    await tap(p, 'Apples')
+    await settle()
+    path = await flight('Apples', start)
+    const out = path[0]
+    check('out to its place in the list: it flies up there', (await at('Apples')).y < out.y - 40 && path.every(d => d.alpha > 0.5), path.map(d => [d.y, d.alpha]))
+
+    await tap(p, 'Start shopping')
+    await until('Produce is the section shown', async () => (await tree(p)).includes('Produce, 2 left'))
     await settle()
     start = await now()
     await tap(p, 'Bagels')
@@ -85,18 +92,12 @@ run(async person => {
     check('out to a section not shown: it flies up to the heading that is, seen all the way, then fades', path.at(-1).y < before.y - 100 &&
       path.at(-1).y < heading.y + 60 && inView(path, path.at(-1).y) && path.at(-1).alpha < 0.05, { before, heading, path: path.map(d => [d.y, +d.alpha.toFixed(2)]) })
     check('and is not there to read', !(await tree(p)).includes('Bagels'))
-
-    await tap(p, 'A–Z')
-    await settle()
-    start = await now()
-    await tap(p, 'Apples')
-    await settle()
-    path = await flight('Apples', start)
-    const out = path[0]
-    check('out to its place in the list: it flies up there', (await at('Apples')).y < out.y - 40 && path.every(d => d.alpha > 0.5), path.map(d => [d.y, d.alpha]))
   } finally {
     sql(`DELETE FROM auth.grants WHERE email='${email}';
          DELETE FROM list.section_overrides WHERE key LIKE '%${id}';
+         DELETE FROM list.heads_ups WHERE trip_id IN (SELECT id FROM list.trips WHERE list_id='${id}');
+         DELETE FROM list.check_events WHERE trip_id IN (SELECT id FROM list.trips WHERE list_id='${id}');
+         DELETE FROM list.history WHERE list_id='${id}'; DELETE FROM list.trips WHERE list_id='${id}';
          DELETE FROM list.items WHERE list_id='${id}'; DELETE FROM list.lists WHERE id='${id}'`)
   }
 })
