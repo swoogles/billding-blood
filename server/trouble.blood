@@ -62,6 +62,7 @@ pub fn news(config: Config, req: http.Request, app: str) -> http.Response needs 
         return http.Response.json(200, News { title: "Help", body: "Have a moment?", tag: "daily", url: "${site_url(config, "help")}/" })
     }
     if !config.is_admin(me) { return http.Response.text(403, "Only an admin is told.") }
+    if race_news()? is .Some((title, body)) { return http.Response.json(200, News { title, body, tag: "bloodwins", url: "${site_url(config, BLOODWINS)}/" }) }
     if Shelf.noted(PICK_NEWS) is .Some((what, when)) && seconds_now() - when < 600 {
         return http.Response.json(200, News { title: "Something fun for Hali?", body: "$what. Add it, or let it go.", tag: "hali-picks", url: "${site_url(config, "hali")}/" })
     }

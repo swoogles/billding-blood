@@ -1,0 +1,95 @@
+/// What's on Blood Wins' screen: who leads, where it's going, and both on one chart.
+namespace client
+
+priv fn win_button(key: str, label: str, msg: WinMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: .Wins(msg), kind } }
+
+pub fn wins_actions() -> Vec<kit.Button<Msg>> {
+    [win_button("blood-source", "Blood on GitHub", .Open(.Blood), .Primary), win_button("rattle-source", "Rattle on GitHub", .Open(.Rattle), .Plain)]
+}
+
+/// "Rattle by 11,251"
+priv fn headline(o: bloodwins.Outlook) -> str {
+    if o.leader() is .Some(r) { "${r.name()} by ${txt.grouped(o.gap())}" } else { "Level" }
+}
+
+priv fn two_digits(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// "Jan 2", where the reader is, for a time in seconds since 1970.
+priv fn day_of(p: kit.Page, at: i64) -> str {
+    let in_day = std.i64.rem_floor(at, bloodwins.DAY)
+    let iso = "${std.time.format_date(std.time.civil_from_days(std.i64.div_floor(at, bloodwins.DAY)))}T${two_digits(in_day / 3600)}:${two_digits(in_day % 3600 / 60)}:00Z"
+    if p.local(iso) is .Some(local) { txt.month_day(local.date) } else { "" }
+}
+
+/// "in about 4 days"
+priv fn how_soon(seconds: i64) -> str {
+    if seconds < 3600 { "within the hour" }
+    else if seconds < 2 * bloodwins.DAY { "in about ${txt.counted(((seconds + 1800) / 3600).to_u64(), "hour")}" }
+    else { "in about ${txt.counted(((seconds + bloodwins.DAY / 2) / bloodwins.DAY).to_u64(), "day")}" }
+}
+
+/// Where it's going, at the pace of the last day.
+priv fn outlook_words(p: kit.Page, r: bloodwins.Race, o: bloodwins.Outlook) -> str {
+    let paces = "Over the last day Blood gained ${txt.grouped(o.blood_pace.to_u64())} stars and Rattle ${txt.grouped(o.rattle_pace.to_u64())}."
+    let last = bloodwins.passes(r)
+    let .Some(ahead) = o.leader() else { return paces }
+    let behind = ahead.other()
+    if o.meets_in() is .Some(wait) {
+        return "$paces At that pace ${behind.name()} passes ${ahead.name()} ${how_soon(wait)}, around ${day_of(p, o.at + wait)}."
+    }
+    let since = if last.is_empty() { "" } else { " It took the lead on ${day_of(p, last[last.len() - 1].at)}." }
+    "$paces At that pace ${ahead.name()} stays ahead.$since"
+}
+
+/// How tall the chart is: wide enough to read, never more than most of the screen.
+priv fn chart_height(p: kit.Page) -> f32 { std.num.max(200.0, std.num.min(p.column() * 0.62, p.height * 0.5)) }
+
+priv fn race_drawing(p: kit.Page, r: bloodwins.Race, high: f32) -> kit.Drawing {
+    let wide = p.width.to_f64()
+    let room = p.column().to_f64()
+    let c = bloodwins.chart(r, bloodwins.Box { x: (wide - room) / 2.0, y: 8.0, wide: room, high: high.to_f64() - 16.0 })
+    let (_, accent) = kit.tones(p.theme, p.accent)
+    let inks = [kit.css(accent), kit.css(kit.GRAPHITE)]
+    let lines: Vec<kit.Line> = []
+    for g in c.grid { lines.push(kit.Line { path: g.clone(), ink: kit.css(kit.EDGE), width: 1.0 }) }
+    for pass in c.passes { lines.push(kit.Line { path: pass.clone(), ink: kit.css(kit.SOFT), width: 1.0, dash: [3.0, 4.0] }) }
+    for i in 0..c.lines.len() {
+        if !c.ahead[i].is_empty() { lines.push(kit.Line { path: c.ahead[i].clone(), ink: inks[i].clone(), width: 2.0, dash: [6.0, 6.0] }) }
+        lines.push(kit.Line { path: c.lines[i].clone(), ink: inks[i].clone(), width: 3.0 })
+    }
+    let o = r.outlook()
+    kit.Drawing {
+        about: "GitHub stars over time: Blood has ${txt.grouped(o.blood)} and Rattle ${txt.grouped(o.rattle)}",
+        frame: kit.Frame { x: 0.0, y: 0.0, wide: p.width, high },
+        lines,
+        inks: [],
+    }
+}
+
+pub fn Model.lay_out_wins(mut m: Model) {
+    if m.page.stage != .Ready {
+        let rows: Vec<kit.Row<Msg>> = m.page.stage_rows("Blood Wins", "Nothing here needs signing in.", .Page(.SignIn), .Page(.SignOut))
+        m.show_rows(move rows)
+        return
+    }
+    let p = m.page
+    let r = m.wins.race
+    let o = r.outlook()
+    let c = bloodwins.chart(r, bloodwins.Box { x: 0.0, y: 0.0, wide: 1.0, high: 1.0 })
+    let high = chart_height(p)
+    let rows: Vec<kit.Row<Msg>> = [
+        .Gap,
+        p.hero_row(headline(o), "Blood ${txt.grouped(o.blood)} · Rattle ${txt.grouped(o.rattle)} stars"),
+        p.text_row(outlook_words(p, r, o), false),
+        .Native(high),
+        p.text_row("Blood in red, Rattle in gray, from ${day_of(p, c.from)} to ${day_of(p, c.until)}. A line across every ${txt.grouped(c.step)} stars; dashes where they're headed, and where one passed the other.", false),
+        .Gap,
+    ]
+    m.show_rows(move rows)
+    let drawn = "$high ${m.page.width} ${r.latest()} ${r.blood.len()} ${r.rattle.len()}"
+    if drawn != m.wins.drawn && m.page.tops.len() > 3 {
+        m.wins.drawn = drawn.clone()
+        let top = m.page.tops[3]
+        m.page.show_drawing(top, high, race_drawing(m.page, m.wins.race, high))
+    }
+}

@@ -1,6 +1,6 @@
 # billding-blood
 
-Billding Software's 16 apps run on Fly as `billding-blood`, with [Blood](https://github.com/anomalyco/blood) on the server and in the browser.
+Billding Software's 17 apps run on Fly as `billding-blood`, with [Blood](https://github.com/anomalyco/blood) on the server and in the browser.
 Scala was [retired on 2026-12-26](leaving_Scala.md). References below to the Scala app describe compatibility with the data, keys and fixtures it left behind, or the migration period.
 
 **[Shared components and reuse plan](FOUNDATION.md)** — the app inventory, community package survey and next task. Check it before adding a component or starting an app.
@@ -28,9 +28,9 @@ Shared by every app:
 
 One app's own:
 
-- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `traffic/`, `highlights/`, `santa/`, `dance/`, `discuss/`, `openspaces/`, `trmnl/`, `help/`, `hali/`: its rules, used by the server and the browser
+- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `traffic/`, `highlights/`, `bloodwins/`, `santa/`, `dance/`, `discuss/`, `openspaces/`, `trmnl/`, `help/`, `hali/`: its rules, used by the server and the browser
 - `client/<app>.blood` and `<app>_view.blood`: what it knows, and what's on its screens (School is small enough for one file)
-- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa*.blood`, `server/dance.blood`, `server/discuss.blood`, `server/openspaces.blood`, `server/trmnl*.blood`, `server/help.blood`, `server/hali.blood`: its routes and tables (Hali has none: its photos and their album are in the bucket)
+- `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa*.blood`, `server/dance.blood`, `server/discuss.blood`, `server/openspaces.blood`, `server/trmnl*.blood`, `server/help.blood`, `server/hali.blood`, `server/bloodwins.blood`: its routes and tables (Hali has none: its photos and their album are in the bucket)
 - `web/apps/<app>/`: its name, icons, and anything only its page does
 - `panel/`: what TRMNL's display shows, drawn with `ink` from what the other apps have. `blood test panel` leaves every screen in `out/panel` to look at.
 - `physics/`, `highway/` and `reel/`: specialized WebAssembly modules for Physics, Traffic and Hali.
@@ -191,7 +191,7 @@ Use `bash tools/test-migrate.sh` for an isolated PostgreSQL test; add `--e2e` af
 to run all browser tests there too. Set `PG_BIN` to the server's bin directory if needed.
 
 Blood owns production migrations for the 12 shared schemas (`auth`, `dance`, `distributed_discussion`, `feasts`, `help`, `lines`, `list`,
-`openspaces`, `sayings`, `school`, `secret_santa` and `trmnl`) and its own `jobs` and `mcp` schemas. Keep one migration owner during any emergency
+`openspaces`, `sayings`, `school`, `secret_santa` and `trmnl`) and its own `jobs`, `mcp` and `bloodwins` schemas. Keep one migration owner during any emergency
 rollback; [DEPLOY.md](DEPLOY.md) and [leaving_Scala.md](leaving_Scala.md) keep those steps.
 The `jobs` schema for [background workers](JOBS.md) depends on `secret_santa`. Jobs start disabled on a fresh database.
 **Saving a Secret Santa draw in production queues real email.** Blood owns delivery; see [JOBS.md](JOBS.md) for pause and recovery steps.
@@ -382,6 +382,7 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 - `SCHOOL_MENU_PAGE`: the school's own page of menus, for School to link to when the next one is missing. Optional.
 - `HELP_DATA_KEY`: what Help's records are sealed with, 32 bytes in base64, the same as the Scala app's. It seals Help's push key and devices too.
 - `HELP_REMINDERS=on`: send Help's daily check-ins from here. Never run another Help reminder sender on the same database; Scala's was stopped before the handoff ([leaving_Scala.md](leaving_Scala.md)).
+- `GITHUB_TOKEN`: optional, for Blood Wins to ask GitHub under a token's limit instead of the address's 60 an hour. It needs no access to anything.
 - `AUTH_DEV_LOGIN=true`: sign in by typing an email. It works only on localhost, needs no key or
   provider, and makes the server answer only this machine.
 
@@ -449,6 +450,16 @@ Each is a file in `highlights/posts`. `tools/highlights.mjs`, which `./build.sh`
 names, and stops the build if not. It puts them in `highlights.json`, one of the page's files, so there's no table and they read offline.
 `txt/code.blood` colors the code and `kit/reading.blood` fits it to the screen. TRMNL's Fun screen picks a random Saying, Recipe or Blood highlight,
 the highlight read from the same `highlights.json` in the page's files.
+
+## Blood Wins
+
+- Blood's and Rattle's GitHub stars on one chart, for anyone, and who leads. `bloodwins/` has the rules: who leads, when the lead changes hands,
+  each one's pace over the last day, where they'd meet, and the chart's paths. `server/bloodwins.blood` asks GitHub every ten minutes
+  (`stars_every`) and keeps both counts and any change of lead in one transaction, so a pass is told once. Admins who turned on
+  notifications are pushed "Blood passed Rattle" (or the other way); `/api/alerts` says it for ten minutes.
+- GitHub no longer lists who starred what when, so `migrations/bloodwins/V2` has each one's hourly history up to 2026-12-29 from GH Archive's
+  star events (ClickHouse's public copy), scaled to end at GitHub's count.
+- On a laptop it asks no one unless `GITHUB_URL` names a stand-in, as `e2e/bloodwins.cjs` does.
 
 ## Traffic
 

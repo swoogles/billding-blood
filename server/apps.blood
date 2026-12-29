@@ -33,6 +33,7 @@ pub fn apps() -> Vec<AppInfo> {
         AppInfo { name: "physics", subdomain: "physics", group: "", title: "Physics Sandbox", short: "Physics", about: "Explore gravity in three dimensions", why_sign_in: "Nothing here needs signing in." },
         AppInfo { name: "traffic", subdomain: "traffic", group: "", title: "Embouteillage", short: "Traffic", about: "Watch traffic jams form out of nothing", why_sign_in: "Nothing here needs signing in." },
         AppInfo { name: "highlights", subdomain: "highlights", group: "", title: "Blood highlights", short: "Highlights", about: "What the Blood language does well, in these apps' own code", why_sign_in: "Nothing here needs signing in." },
+        AppInfo { name: BLOODWINS, subdomain: "bloodwins", group: "", title: "Blood Wins", short: "Blood Wins", about: "Blood's and Rattle's GitHub stars, and who leads", why_sign_in: "Nothing here needs signing in." },
         AppInfo { name: "sayings", subdomain: "sayings", group: "", title: "Sayings", short: "Sayings", about: "The funny and sweet things your kids say", more_for: "family", gives: "Lets them start a family (anyone signed in can join one by invite)", why_sign_in: "Sign in to see your family's sayings.", link: .Some(("invite", "invite")) },
         AppInfo { name: "santa", subdomain: "santa", group: "", title: "Secret Santa", short: "Santa", about: "Who you're Santa for, and everyone's wish lists", why_sign_in: "Sign in to see who you're Santa for.", link: .Some(("organize", "organize")) },
         AppInfo { name: "dance", subdomain: "dance", group: "", title: "Move the Butte", short: "Butte", about: "Countdown, schedule and to-dos for the show", gives: "Makes them a leader of every piece", why_sign_in: "Sign in to keep your pieces and to-dos." },
@@ -67,6 +68,7 @@ const HELP_ROUTES: u32 = 900
 const DISCUSS_ROUTES: u32 = 1000
 const OPENSPACES_ROUTES: u32 = 1100
 const HALI_ROUTES: u32 = 1200
+const BLOODWINS_ROUTES: u32 = 1400
 
 /// Its name in the grants, which both versions go by.
 const DISCUSS: str = "distributeddiscussion"
@@ -84,6 +86,7 @@ priv fn app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     discuss_routes(mut b)?
     openspaces_routes(mut b)?
     hali_routes(mut b)?
+    bloodwins_routes(mut b)?
 }
 
 /// Answers a request to `app`'s own routes from `me`, who may use it.

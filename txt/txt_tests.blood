@@ -19,6 +19,7 @@ test "times in words" {
 test "a search ignores case and accents; a blank one finds everything" {
     assert finds(" CREME b", ["x", "Crème brûlée"]) && !finds("brulee creme", ["Crème brûlée"]) && finds(" ", ["x"])
     assert counted(1, "photo") == "1 photo" && counted(0, "photo") == "0 photos"
+    assert grouped(0) == "0" && grouped(999) == "999" && grouped(23_098) == "23,098" && grouped(1_234_567) == "1,234,567"
 }
 
 test "a word is found by how it starts" {

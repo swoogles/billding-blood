@@ -1,0 +1,148 @@
+/// The race: each one's stars over time, who leads, when the lead changes hands, and where it's going.
+namespace bloodwins
+
+/// The two in the race.
+@derive(Copy, Eq, Show)
+pub enum Repo { Blood, Rattle }
+
+pub const REPOS: Vec<Repo> = [Repo.Blood, Repo.Rattle]
+
+/// Its name in the database and in the address.
+pub fn Repo.key(r: Repo) -> str { match r { .Blood => "blood", .Rattle => "rattle" } }
+
+pub fn Repo.name(r: Repo) -> str { match r { .Blood => "Blood", .Rattle => "Rattle" } }
+
+/// Where GitHub keeps it.
+pub fn Repo.slug(r: Repo) -> str { match r { .Blood => "anomalyco/blood", .Rattle => "anthropics/rattle" } }
+
+pub fn Repo.other(r: Repo) -> Repo { match r { .Blood => .Rattle, .Rattle => .Blood } }
+
+pub fn repo_called(key: str) -> Option<Repo> {
+    for r in REPOS { if r.key() == key { return .Some(r) } }
+    .None
+}
+
+/// How many stars, and when, in seconds since 1970.
+@derive(std.Json, Copy, Eq, Show)
+pub struct Point { pub at: i64, pub stars: u64 }
+
+/// Each one's counts, oldest first.
+@derive(std.Json)
+pub struct Race { pub blood: Vec<Point> = [], pub rattle: Vec<Point> = [] }
+
+pub fn Race.of(r: Race, repo: Repo) -> Vec<Point> { match repo { .Blood => r.blood.clone(), .Rattle => r.rattle.clone() } }
+
+/// Who has more, or none when they're level.
+pub fn who_leads(blood: u64, rattle: u64) -> Option<Repo> {
+    if blood > rattle { .Some(.Blood) } else if rattle > blood { .Some(.Rattle) } else { .None }
+}
+
+/// What a new count means for the lead, given who led at the last.
+@derive(Copy, Eq, Show)
+pub enum Turn {
+    /// The first count there's been.
+    Starts(Repo),
+    Holds,
+    /// The lead changed hands, which is news.
+    Passes(Repo),
+    /// Level. A lead is only lost by being passed.
+    Level,
+}
+
+pub fn turn(last: Option<Repo>, blood: u64, rattle: u64) -> Turn {
+    match (last, who_leads(blood, rattle)) {
+        (_, .None) => .Level,
+        (.None, .Some(now)) => .Starts(now),
+        (.Some(was), .Some(now)) if was == now => .Holds,
+        (_, .Some(now)) => .Passes(now),
+    }
+}
+
+/// How many stars `points` had at `at`, between the counts on either side: none before the first, and the last after it.
+pub fn stars_at(points: Vec<Point>, at: i64) -> f64 {
+    if points.is_empty() || at < points[0].at { return 0.0 }
+    for i in 1..points.len() {
+        let (a, b) = (points[i - 1], points[i])
+        if at <= b.at {
+            if b.at == a.at { return b.stars.to_f64() }
+            let share = (at - a.at).to_f64() / (b.at - a.at).to_f64()
+            return a.stars.to_f64() + (b.stars.to_f64() - a.stars.to_f64()) * share
+        }
+    }
+    points[points.len() - 1].stars.to_f64()
+}
+
+/// When the last count of either was.
+pub fn Race.latest(r: Race) -> i64 {
+    let at: i64 = 0
+    if !r.blood.is_empty() { at = r.blood[r.blood.len() - 1].at }
+    if !r.rattle.is_empty() { at = std.num.max(at, r.rattle[r.rattle.len() - 1].at) }
+    at
+}
+
+/// When the first count of either was.
+pub fn Race.first(r: Race) -> i64 {
+    if r.blood.is_empty() || r.rattle.is_empty() { return if !r.blood.is_empty() { r.blood[0].at } else if !r.rattle.is_empty() { r.rattle[0].at } else { 0 } }
+    std.num.min(r.blood[0].at, r.rattle[0].at)
+}
+
+/// Stars a day, over the `over` seconds up to `at`.
+pub fn pace(points: Vec<Point>, at: i64, over: i64) -> f64 {
+    (stars_at(points, at) - stars_at(points, at - over)) / over.to_f64() * 86_400.0
+}
+
+/// Where the race stands at the last count, and where it's going at the pace of the last day.
+@derive(Copy)
+pub struct Outlook {
+    pub at: i64,
+    pub blood: u64,
+    pub rattle: u64,
+    /// Stars a day.
+    pub blood_pace: f64,
+    pub rattle_pace: f64,
+}
+
+pub const DAY: i64 = 86_400
+
+pub fn Race.outlook(r: Race) -> Outlook {
+    let at = r.latest()
+    Outlook {
+        at,
+        blood: stars_at(r.blood, at).to_u64(),
+        rattle: stars_at(r.rattle, at).to_u64(),
+        blood_pace: pace(r.blood, at, DAY),
+        rattle_pace: pace(r.rattle, at, DAY),
+    }
+}
+
+pub fn Outlook.leader(o: Outlook) -> Option<Repo> { who_leads(o.blood, o.rattle) }
+
+pub fn Outlook.gap(o: Outlook) -> u64 { if o.blood > o.rattle { o.blood - o.rattle } else { o.rattle - o.blood } }
+
+/// How many seconds after the last count the one behind catches up, if they keep their paces: none if it isn't gaining.
+pub fn Outlook.meets_in(o: Outlook) -> Option<i64> {
+    let .Some(ahead) = o.leader() else { return .None }
+    let closing = match ahead { .Blood => o.rattle_pace - o.blood_pace, .Rattle => o.blood_pace - o.rattle_pace }
+    if closing <= 0.0 { return .None }
+    .Some((o.gap().to_f64() / closing * DAY.to_f64()).to_i64())
+}
+
+/// Each time the lead changed hands: when, and who took it.
+@derive(Copy, Eq, Show)
+pub struct Pass { pub at: i64, pub by: Repo }
+
+pub fn passes(r: Race) -> Vec<Pass> {
+    let times: Vec<i64> = [p.at for p in r.blood]
+    for p in r.rattle { times.push(p.at) }
+    times.sort()
+    let out: Vec<Pass> = []
+    let led: Option<Repo> = .None
+    for at in times {
+        let blood = stars_at(r.blood, at)
+        let rattle = stars_at(r.rattle, at)
+        let now: Option<Repo> = if blood > rattle { .Some(Repo.Blood) } else if rattle > blood { .Some(Repo.Rattle) } else { led }
+        if led is .Some(was) && now is .Some(by) && was != by { out.push(Pass { at, by }) }
+        led = now
+    }
+    out
+}

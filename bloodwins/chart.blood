@@ -1,0 +1,80 @@
+/// The race as lines in a box: SVG paths in the box's own units, so any page can draw it.
+namespace bloodwins
+
+/// Where to draw, in whatever units the drawing uses.
+@derive(Copy)
+pub struct Box { pub x: f64, pub y: f64, pub wide: f64, pub high: f64 }
+
+pub struct Chart {
+    /// Each one's stars, in the order of [[REPOS]].
+    pub lines: Vec<str>,
+    /// Where each is headed at its pace, as far as where they'd meet, if that's soon. Empty when it isn't.
+    pub ahead: Vec<str>,
+    /// A line across for every `step` stars.
+    pub grid: Vec<str>,
+    pub step: u64,
+    /// A line up and down at each pass.
+    pub passes: Vec<str>,
+    /// The times at either side.
+    pub from: i64,
+    pub until: i64,
+}
+
+/// How far ahead a meeting may be and still be shown.
+pub const LOOK_AHEAD: i64 = 14 * DAY
+
+/// 1, 2 or 5 of some power of ten, for as few lines across as can be with at most five.
+pub fn step_for(most: f64) -> u64 {
+    let ten: u64 = 1
+    loop {
+        for m in [1u64, 2, 5] { if most <= (m * ten * 5).to_f64() { return m * ten } }
+        ten *= 10
+    }
+}
+
+/// A number for a path, to a tenth.
+priv fn num(x: f64) -> str {
+    let tenths = std.f64.round(x * 10.0).to_i64()
+    let whole = std.i64.abs(tenths) / 10
+    "${if tenths < 0 { "-" } else { "" }}$whole.${std.i64.abs(tenths) % 10}"
+}
+
+/// From times and stars to places in the box: `top` stars is its top.
+@derive(Copy)
+priv struct Scale { b: Box, from: i64, until: i64, top: f64 }
+
+priv fn Scale.x(s: Scale, at: i64) -> str { num(s.b.x + (at - s.from).to_f64() / (s.until - s.from).to_f64() * s.b.wide) }
+
+priv fn Scale.y(s: Scale, stars: f64) -> str { num(s.b.y + s.b.high - stars / s.top * s.b.high) }
+
+pub fn chart(r: Race, b: Box) -> Chart {
+    let o = r.outlook()
+    let from = r.first()
+    let soon: Option<i64> = if o.meets_in() is .Some(s) && s <= LOOK_AHEAD { .Some(s) } else { .None }
+    // A little past the meeting, so the lines are seen to cross.
+    let until = std.num.max(from + 1, if soon is .Some(s) { o.at + s + s / 8 + 3600 } else { o.at })
+    let meeting = if soon is .Some(s) { o.blood.to_f64() + o.blood_pace * s.to_f64() / DAY.to_f64() } else { 0.0 }
+    let most = meeting
+    for p in r.blood { most = std.num.max(most, p.stars.to_f64()) }
+    for p in r.rattle { most = std.num.max(most, p.stars.to_f64()) }
+    let step = step_for(std.num.max(most, 1.0))
+    let top = std.num.max(std.f64.ceil(most / step.to_f64()) * step.to_f64(), step.to_f64())
+    let s = Scale { b, from, until, top }
+    let lines: Vec<str> = []
+    let ahead: Vec<str> = []
+    for repo in REPOS {
+        let path = ""
+        for p in r.of(repo) { path.push("${if path.is_empty() { "M" } else { " L" }}${s.x(p.at)} ${s.y(p.stars.to_f64())}") }
+        lines.push(path)
+        let now = match repo { .Blood => o.blood, .Rattle => o.rattle }
+        ahead.push(if soon is .Some(wait) { "M${s.x(o.at)} ${s.y(now.to_f64())} L${s.x(o.at + wait)} ${s.y(meeting)}" } else { "" })
+    }
+    let grid: Vec<str> = []
+    let level = step
+    while level.to_f64() <= top {
+        grid.push("M${num(b.x)} ${s.y(level.to_f64())} H${num(b.x + b.wide)}")
+        level += step
+    }
+    let marks = ["M${s.x(p.at)} ${num(b.y)} V${num(b.y + b.high)}" for p in passes(r)]
+    Chart { lines, ahead, grid, step, passes: marks, from, until }
+}

@@ -1,0 +1,65 @@
+/// Blood Wins: Blood's and Rattle's GitHub stars, and who leads. Anyone may look, and what was last seen is kept for
+/// when there's no signal.
+namespace client
+
+@derive(Copy)
+pub enum WinMsg { Open(bloodwins.Repo) }
+
+pub struct Wins {
+    pub race: bloodwins.Race = bloodwins.Race {},
+    /// When the server was last asked, in seconds since 1970 by the page's clock.
+    pub asked: i64 = 0,
+    /// What the chart was last drawn for, so it's drawn again only when that changes.
+    pub drawn: str = "",
+}
+
+priv const RACE_KEY: str = "race"
+priv const RACE_PATH: str = "/api/stars"
+/// How often an open page asks again: the server counts every ten minutes.
+priv const ASK_EVERY: i64 = 300
+
+/// The page's clock, in seconds since 1970.
+priv fn Model.seconds(m: Model) -> i64 { if (try std.time.parse_rfc3339(m.page.now)).ok() is .Some(t) { t.ns / 1_000_000_000 } else { 0 } }
+
+priv fn Model.ask_race(mut m: Model) {
+    m.wins.asked = m.seconds()
+    m.page.get(RACE_KEY, RACE_PATH)
+}
+
+/// Takes the race from what the server said, or what was kept. False if it isn't one.
+priv fn Model.take_race(mut m: Model, body: str) -> bool {
+    let .Some(r) = (try std.json.decode<bloodwins.Race>(body)).ok() else { return false }
+    m.wins.race = r
+    m.page.stage = .Ready
+    m.page.trouble = ""
+    true
+}
+
+pub fn update_wins(mut m: Model, msg: WinMsg) {
+    match msg { .Open(repo) => m.page.open("https://github.com/${repo.slug()}") }
+}
+
+/// Once in a while, while it's open.
+pub fn wins_ticked(mut m: Model) { if m.seconds() - m.wins.asked >= ASK_EVERY { m.ask_race() } }
+
+/// What the page says, for Blood Wins.
+pub fn wins_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(_) => {
+            if m.page.stage == .Loading { m.page.recall(RACE_KEY); m.ask_race() }
+        },
+        .Remembered(a) => {
+            if a.key == RACE_KEY && a.is_good() && m.page.stage == .Loading { let _ = m.take_race(a.body) }
+        },
+        .Answered(a) => {
+            if a.key != RACE_KEY { return true }
+            if a.is_good() && m.take_race(a.body) { m.page.keep(RACE_KEY, a.body) }
+            else if m.page.stage != .Ready { m.page.stage = .Failed; m.page.trouble = if a.is_good() { NONSENSE } else { a.why() } }
+        },
+        .Look { back } => { if back { m.ask_race() }; return true },
+        .Key(_) | .Added(_) | .Typed(_) | .Filled(_) | .NewsOver | .Changed => return true,
+        _ => return false,
+    }
+    m.lay_out_wins()
+    true
+}

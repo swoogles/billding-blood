@@ -338,6 +338,8 @@ priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, na
     // A display has a key of its own, and nobody signed in.
     if name == "trmnl" && route == TRMNL_PAIR { return see("${site_url(config, "hali")}/") }
     if name == "trmnl" && is_from_display(req, route) { return answer_display(config, assets, req, route) }
+    // GitHub's own counts, for anyone.
+    if name == BLOODWINS && route == RACE { return answer_race() }
     if name == "hali" && route == HALI_LOOK { look_around(config, false); return http.Response.status(204) }
     if common(config, assets, req, route, name) is .Some(answer) { return answer.clone() }
     if route == ME {

@@ -72,6 +72,12 @@ pub struct Config {
     /// Where everyone signs in: auth.<sign_in_domain>, which the providers' callbacks are at. BASE_DOMAIN when "", or
     /// ALIAS_DOMAIN if SIGN_IN_DOMAIN names it.
     pub sign_in_domain: str = "",
+    /// Where Blood Wins asks GitHub for stars: on a laptop only a test's stand-in (GITHUB_URL), and "" for not at all.
+    pub github_url: str = "",
+    /// Lets Blood Wins ask GitHub more often than its limit for strangers (GITHUB_TOKEN). It needs no access to anything.
+    pub github_token: str = "",
+    /// How often Blood Wins counts, in seconds: every ten minutes, unless a test says otherwise (STARS_EVERY_SECONDS).
+    pub stars_every: u64 = 600,
 }
 
 /// The other domain every site is also served at, and which of the two people sign in at ("" for BASE_DOMAIN). Each
@@ -253,6 +259,9 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         event_latitude: setting("EVENT_LATITUDE") ?? "",
         event_longitude: setting("EVENT_LONGITUDE") ?? "",
         weather_url: google_address(setting("WEATHER_URL"), "https://api.open-meteo.com/v1/forecast", base_domain),
+        github_url: if is_local(base_domain) { setting("GITHUB_URL") ?? "" } else { "https://api.github.com" },
+        github_token: setting("GITHUB_TOKEN") ?? "",
+        stars_every: std.num.max(std.num.parse_u64(setting("STARS_EVERY_SECONDS") ?? "") ?? 600, 2),
     }
 }
 

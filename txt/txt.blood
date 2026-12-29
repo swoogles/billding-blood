@@ -78,6 +78,17 @@ pub fn dotted(parts: Vec<str>) -> str { std.text.join(parts.filter(|p: str| -> b
 /// "1 item", "3 items".
 pub fn counted(n: u64, one: str) -> str { "$n $one${if n == 1 { "" } else { "s" }}" }
 
+/// "23,098": a big number with commas between each three digits.
+pub fn grouped(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
 /// Whether what was typed in a search box is somewhere in one of `fields`, whatever the case or
 /// accents. A blank search finds everything.
 pub fn finds(query: str, fields: Vec<str>) -> bool {

@@ -21,8 +21,8 @@ the local Scala origin in bucket CORS (R18). No previous chat is needed.
 [Cutover is complete](leaving_Scala.md). Blood owns migrations, jobs, OAuth, MCP and bucket configuration.
 Keep compatibility with stored data, keys, bookmarks and offline devices. Historical Scala fixtures still test those promises.
 
-There are **16 apps** in [the server registry](server/apps.blood), plus the HTML home page.
-**15** browser entry points use `begin` for at least one screen. Physics uses its own renderer;
+There are **17 apps** in [the server registry](server/apps.blood), plus the HTML home page.
+**16** browser entry points use `begin` for at least one screen. Physics uses its own renderer;
 Traffic uses both paths. `home` isn't a seventeenth registered app. The table names the app directory
 under `web/apps/`; the final column is the browser suite to start with.
 
@@ -44,10 +44,11 @@ under `web/apps/`; the final column is the browser suite to start with.
 | TRMNL `trmnl` | Queued writes, `ical`, `ink`, `panel` | Device settings and screen rotation | `trmnl`, `display` |
 | Help `help` | `Page.viewed`, file chunks, `pdftext`, vault | Private state stays off device; revision checks | `help` |
 | Hali `hali` | Stage rows, `Page.send_photos`, bucket | Album and `reel` Wasm playback | `hali` |
+| Blood Wins `bloodwins` | Stage rows, hero row, `kit.Drawing`, admin alerts | GitHub polling, lead changes, chart paths | `bloodwins` |
 
 ### Where a new feature should go
 
-The [30 workspace members](workspace.blood) are the 16 app domains (`discuss` for DistributedDiscussion),
+The [31 workspace members](workspace.blood) are the 17 app domains (`discuss` for DistributedDiscussion),
 two additional browser modules (`highway` and `reel`), and the following 12 packages:
 
 | Start here | Responsibility and boundary |

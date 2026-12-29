@@ -7,5 +7,5 @@ module.exports = [
   'stage_live', 'stage_coach', 'install', 'lines', 'bus', 'traffic', 'highway',
   'physics', 'highlights', 'school', 'mcp', 'discuss_making',
   'openspaces_entities', 'openspaces_live', 'school_read', 'openspaces_apex',
-  'alias_domain', 'dance_film_medley', 'mcp_openspaces',
+  'alias_domain', 'dance_film_medley', 'mcp_openspaces', 'bloodwins',
 ]

@@ -1,0 +1,61 @@
+namespace bloodwins
+
+priv fn at(hours: i64, stars: u64) -> Point { Point { at: hours * 3600, stars } }
+
+test "the lead changes hands only when one passes the other" {
+    assert turn(.None, 10, 20) == .Starts(.Rattle)
+    assert turn(.Some(.Rattle), 15, 20) == .Holds
+    assert turn(.Some(.Rattle), 20, 20) == .Level
+    assert turn(.Some(.Rattle), 21, 20) == .Passes(.Blood)
+    assert turn(.Some(.Blood), 21, 22) == .Passes(.Rattle)
+    assert turn(.None, 5, 5) == .Level
+}
+
+test "stars between counts are read off the line between them" {
+    let points: Vec<Point> = [at(1, 100), at(3, 300)]
+    assert stars_at(points, 0) == 0.0f64
+    assert stars_at(points, 2 * 3600) == 200.0
+    assert stars_at(points, 9 * 3600) == 300.0
+    assert stars_at([], 5) == 0.0f64
+}
+
+test "where the one behind catches up, at the pace of the last day" {
+    // Rattle is 1,000 ahead; Blood gains 2,400 a day and Rattle 400, so they meet in half a day.
+    let r = Race { blood: [at(0, 1000), at(24, 3400)], rattle: [at(0, 3000), at(24, 3400 + 1000)] }
+    let o = r.outlook()
+    assert o.leader() == .Some(.Rattle) && o.gap() == 1000
+    assert o.blood_pace == 2400.0 && o.rattle_pace == 1400.0
+    assert o.meets_in() == .Some(DAY)
+    let falling = Race { blood: [at(0, 1000), at(24, 1100)], rattle: [at(0, 3000), at(24, 4000)] }
+    assert falling.outlook().meets_in() is .None
+}
+
+test "every pass is found, but not who led first" {
+    // Blood starts alone; Rattle comes in at hour 2 and passes it at once; Blood passes back by hour 6.
+    let r = Race { blood: [at(0, 100), at(2, 120), at(4, 200), at(6, 400)], rattle: [at(2, 50), at(3, 300), at(6, 350)] }
+    let found = passes(r)
+    assert found.len() == 2
+    assert found[0].by == .Rattle && found[0].at == 3 * 3600
+    assert found[1].by == .Blood && found[1].at == 6 * 3600
+}
+
+test "the race fits its box, with a line across every round number of stars" {
+    assert step_for(34_350.0) == 10_000
+    assert step_for(4_000.0) == 1_000
+    assert step_for(9.0) == 2
+    let r = Race { blood: [at(0, 0), at(10, 500)], rattle: [at(5, 0), at(10, 1000)] }
+    let c = chart(r, Box { x: 0.0, y: 0.0, wide: 100.0, high: 50.0 })
+    assert c.lines[0] == "M0.0 50.0 L100.0 25.0"
+    assert c.lines[1] == "M50.0 50.0 L100.0 0.0"
+    assert c.step == 200 && c.grid.len() == 5 && c.grid[4] == "M0.0 0.0 H100.0"
+    // Rattle has passed Blood by the last count, and is pulling away.
+    assert c.passes.len() == 1 && c.passes[0] == "M100.0 0.0 V50.0" && c.ahead[0].is_empty()
+}
+
+test "where they're headed is drawn as far as where they'd meet, a little short of the edge" {
+    // Rattle is 1,000 ahead and Blood closes 2,000 a day, so they meet 12 hours after the last count, at 3,600.
+    let r = Race { blood: [at(0, 0), at(24, 2400)], rattle: [at(0, 3000), at(24, 3400)] }
+    let c = chart(r, Box { x: 0.0, y: 0.0, wide: 100.0, high: 50.0 })
+    assert c.ahead[0] == "M62.3 20.0 L93.5 5.0"
+    assert c.ahead[1] == "M62.3 7.5 L93.5 5.0"
+}
