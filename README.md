@@ -5,6 +5,8 @@ Scala was [retired on 2026-12-26](leaving_Scala.md). References below to the Sca
 
 **[Shared components and reuse plan](FOUNDATION.md)** — the app inventory, community package survey and next task. Check it before adding a component or starting an app.
 
+**[blood-web migration plan](BLOOD_WEB_PLAN.md)** — design decisions, approval status and the next step for the side-by-side Highlights pilot.
+
 [All apps](https://billdingsoftware.com) · [Sign in](https://auth.billdingsoftware.com)
 
 The `blood.billdingsoftware.com` aliases still work. Both domains use the canonical sign-in host.
