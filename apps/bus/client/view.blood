@@ -1,0 +1,214 @@
+/// What's on CB Buses' screens: the stops to pick from, and the trip. bus.css lays it out.
+namespace bus.client
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.on_route() { move place: Place => .Went(move place) }
+    if s.before is .Some(_) {
+        v.on_shortcut("undo", "z", web.ShortcutOptions { ctrl: true }) { move _k => .Undo }
+        v.on_shortcut("undo-mac", "z", web.ShortcutOptions { meta: true }) { move _k => .Undo }
+    }
+    if !s.said.is_empty() { v.after("said-${s.says}", std.time.seconds(8), .Quiet) }
+    match s.screen {
+        .Trip => trip(s, mut v),
+        .Pick => pick(s, mut v),
+    }
+    foot(s, mut v)
+    actions(s, mut v)
+    bridge(s, mut v)
+}
+
+priv fn note(s: State, mut v: web.View<Msg>) {
+    if !s.note.is_empty() { v.p(key: "note", class: "note", role: "status") { v => v.text(s.note) } }
+}
+
+priv fn trip(s: State, mut v: web.View<Msg>) {
+    let rides = s.trip.rides
+    v.main_el(key: "trip", class: "trip") { v =>
+        // While a ride is sliding, the pointer is followed anywhere on the page, so letting go off the ride still counts.
+        if s.drag is .Some(_) {
+            v.on(web.POINTER_MOVE) { p => .Some(.Move(p)) }
+            v.on(web.POINTER_UP) { p => .Some(.Up(p)) }
+            v.on(web.POINTER_CANCEL) { _p => .Some(.Lost) }
+        }
+        v.h1() { v => v.text("Your trip") }
+        note(s, mut v)
+        let soon = until_it(rides[0], s.minute())
+        if !soon.is_empty() { v.p(key: "soon", class: "soon") { v => v.text(soon) } }
+        v.el("ol", class: "rides") { v => for i in 0..rides.len() { ride(s, i, mut v) } }
+        let end = rides[rides.len() - 1].to
+        let start = rides[0].from
+        v.section(key: "more", class: "more") { v =>
+            v.h2() { v => v.text("Add another ride") }
+            v.ul(class: "picks") { v =>
+                if end != start { v.li(key: "back") { v => v.button("back", "Go back to ${bus.name_of(start)}", .GoBack) } }
+                v.li(key: "on") { v => v.button("on", "Go on from ${bus.name_of(end)}", .GoOn) }
+                v.li(key: "new") { v => v.button("new", "Start somewhere else", .NewRide) }
+            }
+        }
+    }
+}
+
+/// One ride: how long there is after the one before, then where it goes and when, with the time to change. Slid sideways, it goes.
+priv fn ride(s: State, i: u64, mut v: web.View<Msg>) {
+    let r = s.trip.rides[i]
+    let missed = bus.misses(s.trip.rides, i)
+    let dx: f32 = if s.drag is .Some(d) && d.ride == i && d.sideways { d.dx } else { 0.0 }
+    let key = "ride-$i-${r.from}-${r.to}"
+    let name = r.name()
+    v.li(key: key, class: if dx == 0.0 { "ride" } else { "ride sliding" }) { v =>
+        if i > 0 {
+            v.div(class: if missed { "wait missed" } else { "wait" }) { v =>
+                v.button("swap", "⇅", .Earlier(i), class: "swap", label: "Swap with the ride before")
+                v.p() { v => v.text(if missed { "Leaves before you arrive" } else { "${bus.lasting(bus.stay(s.trip.rides, i))} wait" }) }
+            }
+        }
+        v.el("article", label: name) { v =>
+            if dx != 0.0 { v.attr("style", "transform: translateX(${dx}px)") }
+            v.on(web.POINTER_DOWN) { p => .Some(.Down(i, p)) }
+            v.div(class: "stops") { v =>
+                v.p() { v => v.el("small") { v => v.text("Depart ") }; v.el("b") { v => v.text(bus.name_of(r.from)) } }
+                v.p() { v => v.el("small") { v => v.text("Arrive ") }; v.el("b") { v => v.text(bus.name_of(r.to)) } }
+            }
+            // The times are a native picker: a wheel on a phone, a list elsewhere, and the arrow keys.
+            v.div(class: "times") { v =>
+                v.span(decorative: true) { v => v.text(bus.clock(r.leaves)) }
+                v.el("small", decorative: true) { v => v.text("Change ride") }
+                v.span(decorative: true) { v => v.text(bus.clock(r.arrives)) }
+                v.el("select", key: "times", label: "Change ride") { v =>
+                    for t in bus.rides(r.from, r.to) {
+                        let leaves = "${t.leaves}"
+                        v.el("option", key: leaves) { v => v.attr("value", leaves.clone()); v.text(t.times()) }
+                    }
+                    v.value("${r.leaves}")
+                    v.on(web.CHANGE) { e => .Some(.Time(i, e.value.clone())) }
+                    v.on(web.KEY_DOWN) { k => if k.key == "Delete" || k.key == "Backspace" { .Some(.Remove(i)) } else { .None } }
+                }
+            }
+        }
+    }
+}
+
+priv fn pick(s: State, mut v: web.View<Msg>) {
+    v.main_el(key: "pick", class: "pick") { v =>
+        v.h1() { v => v.text(if s.from is .Some(_) { "Where to?" } else { "Where from?" }) }
+        note(s, mut v)
+        let all = bus.stops()
+        let query = s.typed.trim().clone()
+        // Where it starts isn't somewhere to go.
+        let left: Vec<u64> = []
+        for id in bus.found_stops(query) { if s.from != .Some(id) { left.push(id) } }
+        if !query.is_empty() {
+            if left.is_empty() { v.p(key: "none", class: "note") { v => v.text("No stop has that name, landmark or town.") } }
+            v.ul(key: "found", class: "stops") { v => for id in left { stop(s, all[id], mut v) } }
+            return
+        }
+        if s.from is .None && !s.saved.is_empty() {
+            v.section(key: "saved") { v =>
+                v.h2() { v => v.text("Saved trips") }
+                v.ul(class: "stops") { v =>
+                    for i in 0..s.saved.len() {
+                        let name = s.saved[i].name.clone()
+                        let key = "saved-$i"
+                        let forget = "Forget $name"
+                        v.li(key: key) { v =>
+                            v.button("open", name, .Open(i), class: "stop")
+                            v.button("drop", "Forget", .Drop(i), class: "quiet", label: forget)
+                        }
+                    }
+                }
+            }
+        }
+        let shown: Vec<u64> = []
+        for (name, ids) in [("Favorites", s.starred.clone()), ("Recent", s.recent.clone())] {
+            let these: Vec<u64> = []
+            for id in ids { if left.contains(id) && !shown.contains(id) { these.push(id); shown.push(id) } }
+            if !these.is_empty() { group(s, name, these, mut v) }
+        }
+        for town in ["Mt. Crested Butte", "Crested Butte", "Along the valley", "Gunnison"] {
+            let these: Vec<u64> = []
+            for id in left { if all[id].town == town && !shown.contains(id) { these.push(id) } }
+            if !these.is_empty() { group(s, town, these, mut v) }
+        }
+    }
+}
+
+priv fn group(s: State, name: str, ids: Vec<u64>, mut v: web.View<Msg>) {
+    let all = bus.stops()
+    let key = "group-$name"
+    v.section(key: key) { v =>
+        v.h2() { v => v.text(name) }
+        v.ul(class: "stops") { v => for id in ids { stop(s, all[id], mut v) } }
+    }
+}
+
+priv fn stop(s: State, at: bus.Stop, mut v: web.View<Msg>) {
+    let starred = s.starred.contains(at.id)
+    let detail = at.also.clone()
+    if s.from is .Some(from) {
+        if from != at.id && bus.rides(from, at.id).is_empty() { detail = txt.dotted([detail.clone(), "Not without changing"]) }
+    }
+    let key = "stop-${at.id}"
+    let favorite = "Favorite ${at.name}"
+    v.li(key: key) { v =>
+        v.el("button", key: "go", class: "stop") { v =>
+            v.attr("type", "button")
+            v.on_click(.Stop(at.id))
+            v.span() { v => v.text(at.name) }
+            if !detail.is_empty() { v.el("small") { v => v.text(detail) } }
+        }
+        v.el("button", key: "star", class: "star", label: favorite) { v =>
+            v.attr("type", "button")
+            v.aria(.Pressed(starred))
+            v.on_click(.Star(at.id))
+            v.text(if starred { "★" } else { "☆" })
+        }
+    }
+}
+
+/// Above the bar: what's just been said, Undo, and the search.
+priv fn foot(s: State, mut v: web.View<Msg>) {
+    v.footer(key: "foot", class: "foot") { v =>
+        if !s.said.is_empty() { v.p(key: "said", class: "said", role: "status") { v => v.text(s.said) } }
+        if s.before is .Some(_) {
+            v.div(key: "undo", class: "undo") { v =>
+                v.p(role: "status") { v => v.text(if s.trip.rides.is_empty() { "Trip cleared" } else { "Trip changed" }) }
+                v.button("undo", "Undo", .Undo, class: "primary")
+                v.button("dismiss", "×", .Dismiss, label: "Dismiss")
+            }
+        }
+        if s.screen == .Pick {
+            v.field("search", "Search stops", s.typed, web.FieldOptions { kind: .Search, placeholder: "Stop, landmark or town", autocomplete: "off" }) { move t => .Typed(move t) }
+        }
+    }
+}
+
+/// What can be done here. Sharing and finding the nearest stop are adapter.js's (data-share, data-share-text, data-locate).
+priv fn actions(s: State, mut v: web.View<Msg>) {
+    v.nav(key: "actions", class: "actions", label: "CB Buses") { v =>
+        match s.screen {
+            .Trip => {
+                v.button("now", "Leave now", .Now, class: "primary now")
+                v.el("button", key: "share-text", class: "share") { v => v.attr("type", "button"); v.attr("data-share-text", bus.as_text(s.trip.rides)); v.text("Share as text") }
+                v.el("button", key: "share-link", class: "share") { v => v.attr("type", "button"); v.attr("data-share", address(s.trip.rides)); v.text("Share link") }
+            },
+            .Pick => {
+                // The stop already chosen stands out at the bottom. Tapping it picks another.
+                if s.from is .Some(from) {
+                    v.button("start", "From ${bus.name_of(from)}", .ChangeStart, class: "chosen")
+                    v.button("cancel", "Cancel", if s.trip.rides.is_empty() { .ChangeStart } else { .Cancel })
+                } else {
+                    v.el("button", key: "here", class: "primary here") { v => v.attr("type", "button"); v.attr("data-locate", ""); v.on_click(.Here); v.text("Nearest to me") }
+                    if !s.trip.rides.is_empty() { v.button("cancel", "Cancel", .Cancel) }
+                }
+            },
+        }
+    }
+}
+
+/// adapter.js's side of the page: what to keep on this device (as data-<key>), and the field it talks through.
+priv fn bridge(s: State, mut v: web.View<Msg>) {
+    v.div(key: "kept", id: "kept", hidden: true) { v =>
+        for (key, value) in s.kept() { v.attr("data-$key", value) }
+        v.field("port", "", "", web.FieldOptions { bare: true }) { move t => .Port(move t) }
+    }
+}

@@ -710,6 +710,72 @@ the canvas page keeps `/`. No server change; nothing outside `apps/santa`, `work
   | Cold visit, 4G | 1,627 ms | 467 ms | 9/3 Mb/s, 40 ms each way (`NET=4g`) |
   | Warm visit | 144 ms (4G 142), 4,067 B, 39 of 43 from the worker | 36 ms (4G 34), 2,965 B, 16 of 17 from the worker | The one request left is `/api/home`, shown after the kept copy |
 
+### Bus
+
+Branch `blood-web-bus` from `0c6c0bf`. CB Buses never asks the server: the timetable is `bus/`, and trips stay on the device. The
+preview keeps that, at `bus.<domain>/next/index.html` from the preview `WEB_DIR`, with no server change.
+
+- **Baseline (`0c6c0bf`, fresh template `./local-db.sh billding_blood_bus_next_template`):** `node e2e/bus.cjs` all good in Chromium.
+  With `BROWSER=webkit` it fails on two test-side points, before and after this work: "the start is at the bottom, with Cancel beside
+  it" (reads the canvas `#actions`) and `grantPermissions(['clipboard-write'])`, which WebKit doesn't know.
+- **What's there:** `apps/bus/client/bus.blood` (state and changes, 429 lines), `view.blood` (214: `<main>` with an `<h1>`, a `<section>`
+  and `<h2>` per town, each ride an `<li>` with an `<article>` named "From → To", the times a native `<select>` named "Change ride",
+  a labelled search field), `bus_tests.blood` (10 tests). `public/` (`index.html`, `bus.css` 113, `adapter.js` 68, manifest scoped to
+  `/next/`), `build.mjs` (`next()`, no `kept`, `own: ['icon']` for the bar's icon masks), `tests/{preview,shots,measure}.cjs`.
+- **Device storage (blood-web has none):** the canvas page's own keys and shapes, so a person's trips are the same on both pages.
+  `adapter.js` reads `bus.kept.{trip,saved,starred,recent}` (and gathers the Scala CB Buses' storage as `web/apps/bus/app.js` does) into
+  the island's props (`bus.client.Kept` as JSON, schema 1). The view puts what to keep on a hidden `#kept` as `data-<key>`, and a
+  `MutationObserver` writes each back with `web/outbox.js`'s `kept('bus')`. To remove: when blood-web can keep a value on the device,
+  read and write those keys from Blood and delete part 1 of `adapter.js`.
+- **The page talking to the island:** one hidden field (`#kept input`, `Msg.Port`): "now <ISO>" when the minute turns and just before each
+  press (blood-web leaves `Env.now_ms` unfilled), "here <spot>" for Nearest to me (`data-locate`), and "said Copied" after sharing
+  (`data-share`, `data-share-text`, as `web/page.js` shares).
+- **Tests:** `apps/bus/tests/preview.cjs` passes 3 times in Chromium and 3 in WebKit. It has every promise of `e2e/bus.cjs`:
+  - Search and the nearest stop, Cancel.
+  - The next bus and "In 26 min", a later time, the connection and "Leaves before you arrive", Undo and Ctrl/Cmd+Z.
+  - Sharing as text and as a link, and copying without a share sheet (WebKit: copied or shown to copy).
+  - No Save or Clear. The trip in the address, and a link opened by someone else at noon ("Gone", Leave now). A trip not in the timetable.
+  - Swap and Undo. Swiping a ride away by mouse both ways and by finger (CDP touch, Chromium), a short slide doing nothing, and
+    clearing by swiping.
+  - The Scala storage brought over once, opened and forgotten. Trips the canvas page kept staying as they are. Scala `plan` links,
+    `add=1` once, and a gone link leaving the trip alone.
+  - Then: a trip made here opens on the canvas page at `/`, the shared menu, and caches of its own. With the server stopped after one
+    visit, it reopens with the kept trip, plans a new one and changes its time. That trip survives a reload and is in `bus.kept.trip`.
+  - Also unchanged: `blood test` 697/697, `./build.sh`, `node e2e/bus.cjs` (Chromium), `node --test tools/apps.test.mjs` 4/4.
+- **Look:** `node apps/bus/tests/shots.cjs out/compare/bus` at 390×760 and 1180×760, the stops and a two-ride trip at 8:00
+  (kept locally). It matches the canvas page in slate: town headings in the accent, stops as white cards with stars beside, the
+  hero "In 26 min", one card of rides with the line and dots, the dashed wait with the swap button, the time pair with "Change ride",
+  and the bar's disc for the main action. On a wide screen the bar's buttons stay under the trip, as the canvas bar's do.
+- **Changed behavior:**
+  - The time wheel is a native `<select>` under the time pair: a wheel on a phone, a list elsewhere, and the browser's own keys.
+  - Delete or Backspace on a ride's times removes it, so a keyboard can do what a swipe does. There's still no Remove button.
+  - Share link gives the preview's address (`/next/index.html?trip=…`).
+  - A stop's landmark is inside its card. "Copied" and "Brought over…" show for 8 seconds above the bar.
+  - The first visit writes `[]` and `""` for keys nothing had kept, which both pages read as nothing.
+  - The canvas `Save` form had no way to reach it, so it isn't here.
+- **Regressions:**
+  - No motion: the rides don't slide when swapped, removed or restored, the times don't fly into the wheel, and there's no swipe hint
+    (`ride-motion.js` and the hint in `app.js`).
+  - No Update button, as in School.
+  - "Now" moves on by the minute, not with every event.
+- **Handwritten JS:** `adapter.js` 68 lines: storage 22, the hidden field and the time 16, Nearest to me and sharing 23, imports and `start()` 7.
+  The canvas app's own JS was `app.js` 245 plus `ride-motion.js` 113.
+- **Should be shared:**
+  - Device storage and a clock in blood-web (to ask upstream).
+  - Sharing, now in both Highlights' and Bus' adapters, as one piece in `web/blood-web/`.
+  - The hidden-field way of telling an island something, if a third app needs it.
+  - `with_saved` and `until_it` are copied from `client/bus.blood` and could move to `bus/` once the canvas page goes.
+  - `web.PointerEv.kind` (#66) isn't needed here: a mouse may swipe a ride, as on the canvas page.
+
+  | Measure | Canvas CB Buses | blood-web CB Buses | Evidence |
+  | --- | --- | --- | --- |
+  | App-specific source | 937 lines: Blood 572 (2), JS 358 (2), JSON 7 | 884 lines: Blood 654 (3, with package), CSS 113, HTML 30, JS 68, manifest 16, build 13; plus tests 143 Blood, 343 JS | The rules (`bus/`) are shared by both and the server's agent tools. |
+  | WASM raw / gzip | `surface.wasm` (all 17 apps) | `bus.wasm` 356,851 / 152,689 B | `--release --opt z --lto full` |
+  | Cold visit, loopback | 160 ms, 1,201,025 B, 41 requests | 46 ms, 187,276 B, 18 requests | `measure.cjs current\|preview`, Chromium 131, 390×760, M1 Max, median of 5, the same two-ride trip |
+  | Cold visit, 4G | 1,614 ms | 467 ms | 9/3 Mb/s, 40 ms each way |
+  | Warm visit | 149 ms (4G 151), 1,972 B, 40 of 41 from the worker | 28 ms (4G 29), 1,972 B, 14 of 17 from the worker | The bytes left are the menu's `/api/apps` |
+  | Readable | the trip's first ride times on screen (`#words` and the wheels) | the same in `<main>` | no fake clock: it fakes `performance.now` too |
+
 ## Later milestones (each requires separate approval)
 
 1. **School:** baseline `client/school.blood` and `server/school.blood`. Prove authenticated

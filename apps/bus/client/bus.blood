@@ -1,0 +1,429 @@
+/// CB Buses: planning a trip from the timetable, which is all in the app (bus/). Nothing here asks the server, and trips stay on
+/// the device. view.blood draws it.
+namespace bus.client
+
+pub const HOME: str = "/next/index.html"
+
+/// Where the page is: /next/index.html with the trip after the `?`, or a link from the Scala CB Buses (its `plan`, and `add=1` to
+/// put it after the trip so far).
+@derive(Eq, Show, Default, web.Wire)
+pub struct Place {
+    pub trip: str = ""
+    pub plan: str = ""
+    pub add: str = ""
+}
+
+priv fn asked(query: str, key: str) -> str { (try std.url.query_param(query, key)).ok() ?? "" }
+
+pub fn Place.of(address: str) -> Place {
+    let query = address.split("?").get_cloned(1) ?? ""
+    Place { trip: asked(query, "trip"), plan: asked(query, "plan"), add: asked(query, "add") }
+}
+
+/// The address of a trip, so a link to the page is a link to the trip.
+pub fn address(trip: Vec<bus.Ride>) -> str { if trip.is_empty() { HOME } else { "$HOME?trip=${bus.written(trip)}" } }
+
+impl web.Route for Place {
+    fn parse(path: str) -> Option<Self> { .Some(Place.of(path)) }
+    fn href(p: Self) -> str { if p.trip.is_empty() { HOME } else { "$HOME?trip=${p.trip}" } }
+}
+
+/// A trip. bus.Ride is shared with the server, which doesn't know blood-web, so it's kept as [[bus.written]] has it.
+@derive(Default)
+pub struct Trip { pub rides: Vec<bus.Ride> = [] }
+
+impl web.Wire for Trip {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "bus.client.Trip:written") }
+    fn put(t: Self, mut out: web.WireOut) { out.str(bus.written(t.rides)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } { Trip { rides: bus.read_trip(src.str()?) ?? [] } }
+}
+
+/// A trip kept under a name. Its JSON is the canvas page's (client/bus.blood's SavedTrip), so both pages read bus.kept.saved.
+@derive(std.Json, web.Wire)
+pub struct Saved {
+    pub name: str = ""
+    pub trip: str = ""
+}
+
+/// What this device kept, as adapter.js reads it from localStorage when the page opens: the canvas page's own bus.kept.* (the trip,
+/// saved trips and stops, as it wrote them), and what the Scala CB Buses left, gathered as that page gathers it. `now` is the time,
+/// as blood-web leaves Env.now_ms unfilled.
+@derive(std.Json, Default)
+pub struct Kept {
+    pub now: str = ""
+    pub trip: str = ""
+    pub saved: str = ""
+    pub starred: str = ""
+    pub recent: str = ""
+    pub scala: str = ""
+}
+
+/// The island's props: schema 1, then [[Kept]] as JSON, as any str goes (web/blood-web/start.js's props()).
+@derive(Default)
+pub struct Opened { pub kept: Kept = Kept {} }
+
+impl web.Wire for Opened {
+    fn schema() -> u64 { 1 }
+    fn put(o: Self, mut out: web.WireOut) { out.str(std.json.encode(o.kept)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } { Opened { kept: (try std.json.decode<Kept>(src.str()?)).ok() ?? Kept {} } }
+}
+
+@derive(Copy, Eq, Show, web.Wire)
+pub enum Screen { Trip, Pick }
+
+/// How far a ride is slid sideways before letting go of it takes it away, in CSS pixels.
+pub const SWIPE: f32 = 100.0
+
+/// A finger or mouse that went down on ride `ride` at `x`, `y`. Once it has gone 10 px it's sliding the ride, if it went sideways,
+/// or else scrolling the page.
+@derive(Copy, Eq, Show, web.Wire)
+pub struct Drag {
+    pub ride: u64 = 0
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub dx: f32 = 0.0
+    pub moved: bool = false
+    pub sideways: bool = false
+}
+
+priv fn size(n: f32) -> f32 { if n < 0.0 { -n } else { n } }
+
+/// Where `d` is once the pointer is at `x`, `y`.
+pub fn Drag.to(d: Drag, x: f32, y: f32) -> Drag {
+    let out = d
+    let dx = x - d.x
+    let dy = y - d.y
+    if !out.moved {
+        if size(dx) < 10.0 && size(dy) < 10.0 { return out }
+        out.moved = true
+        out.sideways = size(dx) > 1.5 * size(dy)
+    }
+    if out.sideways { out.dx = dx }
+    out
+}
+
+pub fn Drag.takes_away(d: Drag) -> bool { d.sideways && size(d.dx) >= SWIPE }
+
+@derive(web.Wire)
+pub struct State {
+    /// The time, as the page last said (adapter.js).
+    pub now: str = ""
+    pub trip: Trip = Trip {}
+    /// The trip before the last change, for Undo.
+    pub before: Option<Trip> = .None
+    pub screen: Screen = .Pick
+    /// Where the next ride starts, once it's picked.
+    pub from: Option<u64> = .None
+    pub saved: Vec<Saved> = []
+    pub starred: Vec<u64> = []
+    pub recent: Vec<u64> = []
+    /// What's typed in the search.
+    pub typed: str = ""
+    /// Something to say above the stops or the trip; and something said for a moment, as "Copied", with how many have been.
+    pub note: str = ""
+    pub said: str = ""
+    pub says: u64 = 0
+    pub drag: Option<Drag> = .None
+    /// What the Scala CB Buses left, until the first address has been read; then whether any was.
+    pub scala: str = ""
+    pub scala_done: bool = false
+}
+
+pub enum Msg {
+    Went(Place)
+    /// What adapter.js tells the page, through its one hidden field (see [[State.heard]]).
+    Port(str)
+    /// A stop: where from, then where to.
+    Stop(u64)
+    Star(u64)
+    ChangeStart
+    Here
+    /// Another ride: from where the trip ends, back to where it began, or from anywhere.
+    GoOn
+    GoBack
+    NewRide
+    Cancel
+    Remove(u64)
+    /// Ride `i` traded with the one before it, each at the times it had.
+    Earlier(u64)
+    /// Ride `i` on the bus that leaves at the minute given.
+    Time(u64, str)
+    Now
+    Undo
+    Dismiss
+    Open(u64)
+    Drop(u64)
+    Typed(str)
+    Down(u64, web.PointerEv)
+    Move(web.PointerEv)
+    Up(web.PointerEv)
+    Lost
+    Quiet
+}
+
+/// The minute of the buses' day it is.
+pub fn State.minute(s: State) -> u64 {
+    if txt.mountain(s.now) is .Some(at) { bus.minute_of(at.time.hour.to_u64(), at.time.minute.to_u64()) } else { 0 }
+}
+
+/// When a ride leaves, from `now`.
+pub fn until_it(r: bus.Ride, now: u64) -> str {
+    if r.leaves < now { "Gone" } else if r.leaves == now { "Leaving now" } else if r.leaves - now < 180 { "In ${bus.lasting(r.leaves - now)}" } else { "" }
+}
+
+/// What the device keeps, under the canvas page's keys: adapter.js writes each to localStorage as bus.kept.<key>.
+pub fn State.kept(s: State) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [("trip", bus.written(s.trip.rides)), ("saved", std.json.encode(s.saved)), ("starred", std.json.encode(s.starred)), ("recent", std.json.encode(s.recent))]
+    if s.scala_done { out.push(("scala", "")); out.push(("scala-done", "1")) }
+    out
+}
+
+/// What was kept may be from another version of this.
+priv fn real_stops(ids: Vec<u64>) -> Vec<u64> {
+    let known = bus.stops_in_order()
+    let out: Vec<u64> = []
+    for id in ids { if known.contains(id) { out.push(id) } }
+    out
+}
+
+pub fn init(move o: Opened) -> State {
+    let k = o.kept
+    let s = State { now: k.now.clone(), scala: k.scala.clone() }
+    s.trip = Trip { rides: bus.read_trip(k.trip) ?? [] }
+    s.screen = if s.trip.rides.is_empty() { .Pick } else { .Trip }
+    s.saved = (try std.json.decode<Vec<Saved>>(k.saved)).ok() ?? []
+    s.starred = real_stops((try std.json.decode<Vec<u64>>(k.starred)).ok() ?? [])
+    s.recent = real_stops((try std.json.decode<Vec<u64>>(k.recent)).ok() ?? [])
+    s
+}
+
+/// Makes `trip` the one on screen, and in the address.
+priv fn State.take(mut s: State, move trip: Vec<bus.Ride>, mut c: web.Cmds<Msg>) {
+    s.trip = Trip { rides: move trip }
+    s.note = ""
+    s.from = .None
+    s.typed = ""
+    s.screen = if s.trip.rides.is_empty() { .Pick } else { .Trip }
+    c.navigate(address(s.trip.rides), replace: true)
+}
+
+/// The same, for something that can be undone.
+priv fn State.change(mut s: State, move trip: Vec<bus.Ride>, mut c: web.Cmds<Msg>) {
+    s.before = .Some(s.trip.clone())
+    s.take(move trip, mut c)
+}
+
+priv fn State.say(mut s: State, words: str) {
+    s.said = words.clone()
+    s.says += 1
+}
+
+/// Picks where the next ride starts.
+priv fn State.pick_from(mut s: State, from: Option<u64>) {
+    s.screen = .Pick
+    s.from = from
+    s.note = ""
+    s.typed = ""
+}
+
+/// Adds the first bus between two stops once the trip so far is over.
+priv fn State.add_ride(mut s: State, from: u64, to: u64, mut c: web.Cmds<Msg>) {
+    let after = bus.free_at(s.trip.rides, s.minute())
+    let late = false
+    let ride = bus.next_ride(from, to, after)
+    if ride is .None {
+        // None left today: then the first one tomorrow, which the trip says.
+        ride = bus.next_ride(from, to, 0)
+        late = true
+    }
+    let .Some(r) = ride else { s.note = "No bus goes from ${bus.name_of(from)} to ${bus.name_of(to)} without changing."; return }
+    if late && !s.trip.rides.is_empty() { s.note = "No bus goes from ${bus.name_of(from)} to ${bus.name_of(to)} after ${bus.clock(after)}."; return }
+    for stop in [to, from] {
+        let recent: Vec<u64> = [stop]
+        for old in s.recent { if old != stop && recent.len() < 4 { recent.push(old) } }
+        s.recent = move recent
+    }
+    let trip = s.trip.rides.clone()
+    trip.push(r)
+    s.change(move trip, mut c)
+}
+
+priv fn State.take_stop(mut s: State, id: u64, mut c: web.Cmds<Msg>) {
+    s.typed = ""
+    if s.from is .Some(from) {
+        if from == id { s.from = .None } else { s.add_ride(from, id, mut c) }
+    } else {
+        s.from = .Some(id)
+        s.note = ""
+    }
+}
+
+priv fn State.remove(mut s: State, i: u64, mut c: web.Cmds<Msg>) {
+    s.drag = .None
+    if i >= s.trip.rides.len() { return }
+    let trip: Vec<bus.Ride> = []
+    for n in 0..s.trip.rides.len() { if n != i { trip.push(s.trip.rides[n]) } }
+    s.change(move trip, mut c)
+}
+
+/// Ride `i` on the bus that leaves at `value`, a minute of the buses' day.
+priv fn State.retime(mut s: State, i: u64, value: str, mut c: web.Cmds<Msg>) {
+    if i >= s.trip.rides.len() { return }
+    let r = s.trip.rides[i]
+    let at: u64 = std.num.parse_u64(value) catch { _ => return }
+    if at == r.leaves { return }
+    for ride in bus.rides(r.from, r.to) {
+        if ride.leaves == at {
+            let trip = s.trip.rides.clone()
+            trip[i] = ride
+            s.change(move trip, mut c)
+            return
+        }
+    }
+}
+
+/// `trip` under `name`, or one like it if that's taken by another trip: nothing if it's there already.
+pub fn with_saved(have: Vec<Saved>, name: str, trip: str) -> Vec<Saved> {
+    let out: Vec<Saved> = []
+    for s in have { out.push(s.clone()) }
+    let called = name.clone()
+    let n: u64 = 1
+    let taken = true
+    while taken {
+        taken = false
+        for s in out {
+            if s.name != called { continue }
+            if s.trip == trip { return out }
+            n += 1
+            called = "$name $n"
+            taken = true
+            break
+        }
+    }
+    out.push(Saved { name: called, trip: trip.clone() })
+    out
+}
+
+/// Brings over what the Scala CB Buses kept on this device, once, as the canvas page does: its saved trips go after the ones here,
+/// and the trip it was making shows only if there's none here and no link is adding to one.
+priv fn State.bring_scala(mut s: State, adding: bool, mut c: web.Cmds<Msg>) {
+    let body = s.scala.clone()
+    s.scala = ""
+    s.scala_done = true
+    let .Some(found) = bus.read_scala_kept(body) else { return }
+    let before = s.saved.len()
+    for (name, trip) in found.saved { s.saved = with_saved(s.saved, name, bus.written(trip)) }
+    let brought = s.saved.len() - before
+    if s.trip.rides.is_empty() && !adding {
+        if found.making is .Some(trip) { s.take(trip.clone(), mut c) }
+    }
+    if brought > 0 { s.say("Brought over $brought saved trip${if brought == 1 { "" } else { "s" }} from the old CB Buses") }
+}
+
+/// The address the page is at: a trip, a link from the Scala version, or nothing, which shows the trip kept here.
+priv fn State.went(mut s: State, move place: Place, mut c: web.Cmds<Msg>) {
+    let adding = !place.plan.is_empty() && place.add == "1"
+    if !place.plan.is_empty() {
+        s.before = .None
+        // What's kept here is not wiped for a link that's no good.
+        if bus.read_scala_link(place.plan) is .Some(more) { s.take(if adding { bus.joined(s.trip.rides, more) } else { more.clone() }, mut c) }
+        else { s.note = "That link isn't a trip in this winter's timetable." }
+    } else if place.trip != bus.written(s.trip.rides) {
+        s.before = .None
+        if place.trip.is_empty() { c.navigate(address(s.trip.rides), replace: true) }
+        else if bus.read_trip(place.trip) is .Some(trip) { s.take(trip.clone(), mut c) }
+        else { s.take([], mut c); s.note = "That trip isn't in this winter's timetable." }
+    }
+    if !s.scala.is_empty() { s.bring_scala(adding, mut c) }
+}
+
+@derive(std.Json)
+priv struct Spot {
+    latitude: f64 = 0.0
+    longitude: f64 = 0.0
+}
+
+/// The nearest stop becomes where the ride starts, unless someone has picked one meanwhile. `answer` is a spot's JSON, or why
+/// there's none: "403" when the device won't say.
+priv fn State.take_spot(mut s: State, answer: str) {
+    if s.screen != .Pick || s.from is .Some(_) { return }
+    let .Some(spot) = (try std.json.decode<Spot>(answer)).ok() else {
+        s.note = if answer == "403" { "This device won't say where it is. Allow it in your browser's settings, or pick a stop." } else { "Couldn't find where you are. Pick a stop." }
+        return
+    }
+    let (stop, away) = bus.nearest(spot.latitude, spot.longitude)
+    if away > 60_000 { s.note = "The nearest stop is ${bus.far(away)} away. Pick a stop."; return }
+    s.from = .Some(stop)
+    s.note = "${bus.name_of(stop)} is nearest: ${bus.far(away)} away in a straight line."
+}
+
+/// What adapter.js says: "now <time>" as the minute turns and before each press, "here <spot>" after Nearest to me (or "here 403",
+/// "here 0"), and "said <words>" after sharing.
+pub fn State.heard(mut s: State, text: str) {
+    let what = text.split(" ").get_cloned(0) ?? ""
+    let rest = if text.len() > what.len() { text[what.len() + 1..].clone() } else { "" }
+    if what == "now" { s.now = rest } else if what == "here" { s.take_spot(rest) } else if what == "said" { s.say(rest) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    let count = s.trip.rides.len()
+    match move msg {
+        .Went(place) => s.went(move place, mut c),
+        .Port(text) => s.heard(text),
+        .Stop(id) => s.take_stop(id, mut c),
+        .Star(id) => {
+            let kept: Vec<u64> = []
+            for x in s.starred { if x != id { kept.push(x) } }
+            if kept.len() == s.starred.len() { kept.push(id) }
+            s.starred = move kept
+        },
+        .ChangeStart => s.pick_from(.None),
+        .Here => s.note = "Finding the nearest stop…",
+        .GoOn => { if count > 0 { let end = s.trip.rides[count - 1].to; s.pick_from(.Some(end)) } },
+        .GoBack => { if count > 0 { let from = s.trip.rides[count - 1].to; let to = s.trip.rides[0].from; s.add_ride(from, to, mut c) } },
+        .NewRide => s.pick_from(.None),
+        .Cancel => { s.screen = if count == 0 { .Pick } else { .Trip }; s.from = .None; s.note = ""; s.typed = "" },
+        .Remove(i) => s.remove(i, mut c),
+        .Earlier(i) => { if bus.moved(s.trip.rides, i, false) is .Some(trip) { s.change(trip.clone(), mut c) } },
+        .Time(i, value) => s.retime(i, value, mut c),
+        .Now => {
+            if bus.from_now(s.trip.rides, s.minute()) is .Some(trip) { s.change(trip.clone(), mut c) } else { s.note = "This trip no longer fits in today." }
+        },
+        .Undo => {
+            if s.before is .Some(trip) {
+                let was = trip.rides.clone()
+                s.before = .None
+                s.take(move was, mut c)
+            }
+        },
+        .Dismiss => s.before = .None,
+        .Open(i) => {
+            if i >= s.saved.len() { return }
+            if bus.read_trip(s.saved[i].trip) is .Some(trip) { s.change(trip.clone(), mut c) } else { s.note = "The timetable has changed since that trip was saved." }
+        },
+        .Drop(i) => {
+            let kept: Vec<Saved> = []
+            for n in 0..s.saved.len() { if n != i { kept.push(s.saved[n].clone()) } }
+            s.saved = move kept
+        },
+        .Typed(text) => s.typed = text,
+        .Down(i, p) => s.drag = .Some(Drag { ride: i, x: p.x, y: p.y }),
+        .Move(p) => { if s.drag is .Some(d) { s.drag = .Some(d.to(p.x, p.y)) } },
+        .Up(p) => {
+            if s.drag is .Some(d) {
+                let last = d.to(p.x, p.y)
+                s.drag = .None
+                if last.takes_away() { s.remove(last.ride, mut c) }
+            }
+        },
+        .Lost => s.drag = .None,
+        .Quiet => s.said = "",
+    }
+}
+
+pub fn part() -> web.Part<State, Msg, Opened> { web.Part.from("bus", init, draw, on) }
+
+pub fn islands(mut b: web.Bundle) { b.add(part()) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }

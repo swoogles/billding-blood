@@ -1,0 +1,143 @@
+namespace bus.client
+
+/// 8:00 in the morning, Mountain time.
+const EIGHT: str = "2026-12-23T15:00:00Z"
+
+fn opened(trip: str, saved: str, scala: str) -> State { init(Opened { kept: Kept { now: EIGHT, trip: trip.clone(), saved: saved.clone(), scala: scala.clone() } }) }
+
+/// Where the page was sent, as addresses.
+fn went_to(c: web.Cmds<Msg>) -> Vec<str> {
+    let out: Vec<str> = []
+    for h in c.host { if h.kind == 4u8 && h.flag { out.push(h.url.clone()) } }
+    out
+}
+
+/// What Scala's own encoders wrote (bus/fixtures/scala_fixtures.sc): a day's plan as a link, the same with a bus to Safeway, and a bus that's gone.
+const DAY_URL: str = "eyJsIjpbeyJyIjoxLCJzIjp7ImwiOjE4LCJ0Ijo1MDZ9LCJlIjp7ImwiOjEsInQiOjU3Mn0sImlkIjo1MTgzNzQ4MjkxNzQ2MjgzOTEwfSx7InIiOjAsInMiOnsibCI6MSwidCI6NTg1fSwiZSI6eyJsIjoxOCwidCI6NjMxfSwiaWQiOi00MDIxOTM4NDc1NjEwMjkzODQ3fV19"
+const EXTRA_URL: str = "eyJsIjpbeyJyIjoxLCJzIjp7ImwiOjE4LCJ0Ijo1MDZ9LCJlIjp7ImwiOjEsInQiOjU3Mn0sImlkIjo5fSx7InIiOjEsInMiOnsibCI6MTgsInQiOjUzNn0sImUiOnsibCI6NiwidCI6NTQ0fSwiaWQiOjEwfV19"
+const GONE_URL: str = "eyJsIjpbeyJyIjoxLCJzIjp7ImwiOjE4LCJ0Ijo1MDd9LCJlIjp7ImwiOjEsInQiOjU3M30sImlkIjozfV19"
+
+test "the address says the trip, and a link from the old CB Buses is read" {
+    assert Place.of("/next/index.html") == Place {}
+    assert Place.of("/next/index.html?trip=18.1.506_1.18.585") == Place { trip: "18.1.506_1.18.585" }
+    assert Place.of("/next/index.html?plan=abc&add=1") == Place { plan: "abc", add: "1" }
+    assert address([]) == HOME
+    assert address(bus.read_trip("18.1.506") ?? []) == "/next/index.html?trip=18.1.506"
+}
+
+test "what was kept opens at once, and the address is made to say it" {
+    let s = opened("18.1.506", "[{\"name\":\"Ski day\",\"trip\":\"18.1.536\"}]", "")
+    assert s.screen == .Trip && bus.written(s.trip.rides) == "18.1.506" && s.saved[0].name == "Ski day"
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Went(Place {}), mut c)
+    assert went_to(c) == ["/next/index.html?trip=18.1.506"]
+    // Its own address coming back changes nothing.
+    let again = web.Cmds.new<Msg>()
+    on(mut s, .Went(Place { trip: "18.1.506" }), mut again)
+    assert again.host.is_empty()
+    // Nothing kept, or not in this timetable: the stops.
+    assert opened("", "", "").screen == .Pick
+    assert opened("18.1.507", "not json", "").trip.rides.is_empty()
+}
+
+test "a trip that isn't in the timetable says so; a Scala link that isn't leaves the trip here alone" {
+    let s = opened("18.1.506", "", "")
+    on(mut s, .Went(Place { trip: "18.1.507" }), mut web.Cmds.new<Msg>())
+    assert s.trip.rides.is_empty() && s.note == "That trip isn't in this winter's timetable."
+    let kept = opened("18.1.506", "", "")
+    on(mut kept, .Went(Place { plan: GONE_URL }), mut web.Cmds.new<Msg>())
+    assert bus.written(kept.trip.rides) == "18.1.506" && kept.note == "That link isn't a trip in this winter's timetable."
+}
+
+test "a Scala link opens its trip, or with add=1 goes after the trip here, once" {
+    let s = opened("18.1.506", "", "")
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Went(Place { plan: EXTRA_URL, add: "1" }), mut c)
+    assert bus.written(s.trip.rides) == "18.1.506_18.6.536" && went_to(c) == ["/next/index.html?trip=18.1.506_18.6.536"]
+    on(mut s, .Went(Place { plan: DAY_URL, add: "1" }), mut web.Cmds.new<Msg>())
+    assert bus.written(s.trip.rides) == "18.1.506_18.6.536_1.18.585"
+    on(mut s, .Went(Place { plan: DAY_URL }), mut web.Cmds.new<Msg>())
+    assert bus.written(s.trip.rides) == "18.1.506_1.18.585"
+}
+
+test "picking two stops takes the next bus, and going back finds the one home" {
+    let s = opened("", "", "")
+    on(mut s, .Stop(18), mut web.Cmds.new<Msg>())
+    assert s.from == .Some(18u64) && s.screen == .Pick
+    on(mut s, .Stop(1), mut web.Cmds.new<Msg>())
+    assert s.screen == .Trip && s.trip.rides[0].times() == "8:26 AM → 9:32 AM" && s.recent == [18u64, 1u64]
+    assert until_it(s.trip.rides[0], s.minute()) == "In 26 min"
+    on(mut s, .GoBack, mut web.Cmds.new<Msg>())
+    assert s.trip.rides[1].times() == "9:45 AM → 10:31 AM" && bus.stay(s.trip.rides, 1) == 13
+    // A later time for the first ride, and Undo.
+    on(mut s, .Time(0, "521"), mut web.Cmds.new<Msg>())
+    assert s.trip.rides[0].times() == "8:41 AM → 9:47 AM" && bus.misses(s.trip.rides, 1)
+    on(mut s, .Undo, mut web.Cmds.new<Msg>())
+    assert s.trip.rides[0].times() == "8:26 AM → 9:32 AM" && s.before is .None
+    // A time no bus leaves at changes nothing.
+    on(mut s, .Time(0, "522"), mut web.Cmds.new<Msg>())
+    assert s.before is .None
+}
+
+test "rides trade places at the same times, and the trip leaves now" {
+    let s = opened("18.1.506_1.18.585", "", "")
+    on(mut s, .Earlier(1), mut web.Cmds.new<Msg>())
+    assert bus.written(s.trip.rides) == "1.18.585_18.1.506" && bus.misses(s.trip.rides, 1)
+    s.heard("now 2026-12-23T19:00:00Z")
+    on(mut s, .Undo, mut web.Cmds.new<Msg>())
+    on(mut s, .Now, mut web.Cmds.new<Msg>())
+    assert s.trip.rides[0].times() == "12:06 PM → 1:12 PM" && s.trip.rides[1].times() == "1:25 PM → 2:11 PM"
+}
+
+test "a ride slid far enough sideways goes, and a short or upward one doesn't" {
+    let d = Drag { ride: 1, x: 200.0, y: 300.0 }
+    assert !d.to(205.0, 302.0).moved
+    assert d.to(80.0, 310.0).takes_away() && d.to(310.0, 300.0).takes_away()
+    assert !d.to(140.0, 300.0).takes_away()
+    let up = d.to(200.0, 260.0)
+    assert up.moved && !up.sideways && !up.to(60.0, 260.0).takes_away()
+    let s = opened("18.1.506_1.18.585", "", "")
+    on(mut s, .Down(1, web.PointerEv { x: 200.0, y: 300.0 }), mut web.Cmds.new<Msg>())
+    on(mut s, .Move(web.PointerEv { x: 150.0, y: 302.0 }), mut web.Cmds.new<Msg>())
+    assert (s.drag ?? Drag {}).dx == -50.0
+    on(mut s, .Up(web.PointerEv { x: 70.0, y: 304.0 }), mut web.Cmds.new<Msg>())
+    assert bus.written(s.trip.rides) == "18.1.506" && s.drag is .None && s.before is .Some(_)
+}
+
+test "the nearest stop starts the ride, unless the device won't say or it's far" {
+    let s = opened("", "", "")
+    s.heard("here {\"latitude\":38.5554,\"longitude\":-106.9247,\"accuracy\":10}")
+    assert s.from == .Some(18u64) && s.note.starts_with("Rec Center is nearest")
+    let no = opened("", "", "")
+    no.heard("here 403")
+    assert no.from is .None && no.note.starts_with("This device won't say")
+    let far = opened("", "", "")
+    far.heard("here {\"latitude\":39.7,\"longitude\":-105.0}")
+    assert far.from is .None && far.note.starts_with("The nearest stop is")
+}
+
+test "what the old CB Buses kept comes over once, after the trips here, and says so" {
+    let scala = "{\"plans\":[{\"id\":\"a\",\"raw\":\"{\\\"id\\\":\\\"a\\\",\\\"name\\\":\\\"Ski day\\\",\\\"plan\\\":{\\\"l\\\":[{\\\"r\\\":1,\\\"s\\\":{\\\"l\\\":18,\\\"t\\\":506},\\\"e\\\":{\\\"l\\\":1,\\\"t\\\":572},\\\"id\\\":1}]}}\"}],\"draft\":\"\",\"current\":\"\"}"
+    let s = opened("", "[{\"name\":\"Ski day\",\"trip\":\"18.1.536\"}]", scala)
+    on(mut s, .Went(Place {}), mut web.Cmds.new<Msg>())
+    assert s.saved.len() == 2 && s.saved[1].name == "Ski day 2" && s.saved[1].trip == "18.1.506"
+    assert s.said == "Brought over 1 saved trip from the old CB Buses" && s.scala.is_empty()
+    assert s.kept() == [("trip", ""), ("saved", "[{\"name\":\"Ski day\",\"trip\":\"18.1.536\"},{\"name\":\"Ski day 2\",\"trip\":\"18.1.506\"}]"), ("starred", "[]"), ("recent", "[]"), ("scala", ""), ("scala-done", "1")]
+    // Nothing to bring: nothing said, and nothing marked.
+    let none = opened("", "", "")
+    on(mut none, .Went(Place {}), mut web.Cmds.new<Msg>())
+    assert none.said.is_empty() && none.kept().len() == 4
+}
+
+test "the state goes over the wire and comes back the same; the props are as adapter.js writes them" {
+    let s = opened("18.1.506_1.18.585", "[{\"name\":\"Ski day\",\"trip\":\"18.1.536\"}]", "")
+    s.before = .Some(Trip {})
+    s.drag = .Some(Drag { ride: 1, dx: -40.0, moved: true, sideways: true })
+    let back = web.decode<State>(web.encode(s))?
+    assert bus.written(back.trip.rides) == "18.1.506_1.18.585" && back.saved[0].trip == "18.1.536" && back.before is .Some(_) && back.drag == s.drag
+    let json = "{\"now\":\"$EIGHT\",\"trip\":\"18.1.506\"}"
+    let page: Vec<u8> = [1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, json.len().to_u8(), 0u8, 0u8, 0u8]
+    for b in std.bytes.of_str(json) { page.push(b) }
+    let o = web.decode<Opened>(page)?
+    assert o.kept.trip == "18.1.506" && init(o).minute() == 480
+}

@@ -1,0 +1,113 @@
+/* What CB Buses looks like. Colors come from /next/theme.css (kit/theme.blood), in its own (slate); this says where things go and how big. */
+html { height: 100% }
+body {
+  margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);
+  display: grid; grid-template: "main main" 1fr "foot foot" auto "actions apps" auto / minmax(0, 1fr) auto;
+  background: var(--paper); color: var(--ink); font: 17px/1.35 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+#bus { display: contents }
+:focus-visible { outline: 3px solid var(--purple); outline-offset: 2px }
+h1 { margin: 0; font-size: 34px; line-height: 1.15; font-weight: 800 }
+h2 { margin: 14px 0 2px; font-size: 20px; font-weight: 650; color: var(--purple) }
+p, ul, ol { margin: 0 }
+ul, ol { padding: 0; list-style: none }
+button { font: inherit; color: inherit }
+
+main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 24px 12px 24px; display: flex; flex-direction: column; gap: 10px }
+main > * { width: 100%; max-width: 688px; margin-inline: auto; box-sizing: border-box }
+.note { color: var(--soft); font-size: 16px }
+
+/* Things to pick: stops, saved trips and where to go next, each a card of its own, with its star or Forget beside it. */
+.stops, .picks { display: grid; gap: 8px }
+.stops li, .picks li { display: flex; align-items: center; gap: 4px }
+.stops .stop, .picks button {
+  flex: 1; min-height: 44px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: 12px; background: var(--card); text-align: left; cursor: pointer;
+  display: flex; flex-direction: column; justify-content: center; gap: 1px; font-size: 17px; color: var(--ink);
+}
+.stop small { font-size: 14px; color: var(--soft) }
+.stops .star, .stops .quiet { flex: none; min-width: 52px; min-height: 44px; padding: 0 8px; border: 0; border-radius: 10px; background: none; color: var(--soft); font-size: 22px; cursor: pointer }
+.stops .star[aria-pressed=true] { color: var(--purple) }
+.stops .quiet { font-size: 15px }
+@media (hover: hover) { :is(.stops, .picks) button:hover { background: var(--tint) } }
+
+/* How soon the first bus leaves, to see across a room. */
+.soon { font-size: 44px; line-height: 1.1; font-weight: 800; color: var(--purple) }
+
+/* The trip: one card, a ride after another, the wait between them, a line from where to where, and the times beside. */
+.rides { display: grid }
+.ride { position: relative; overflow: hidden; background: var(--card); touch-action: pan-y; user-select: none; -webkit-user-select: none }
+.ride:first-child { border-radius: 16px 16px 0 0 }
+.ride:last-child { border-radius: 0 0 16px 16px }
+.ride:only-child { border-radius: 16px }
+.ride.sliding::before { content: "Remove"; position: absolute; inset: auto 0 0; height: 106px; display: grid; align-items: center; padding: 0 14px; color: var(--card); font-weight: 700; background: var(--red) }
+.ride.sliding:has(article[style*="(-"])::before { text-align: right }
+.ride article { position: relative; display: flex; gap: 10px; padding: 6px 10px 10px; background: var(--card) }
+.wait { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 52px; padding: 0 10px 0 40px; font-size: 14px; color: var(--soft); background: var(--paper) }
+.wait::before { content: ""; position: absolute; left: 17px; top: 0; bottom: 0; border-left: 2px dashed var(--soft) }
+.wait p { width: 101px; text-align: center }
+.wait.missed { color: var(--red) }
+.wait.missed p { width: auto; font-weight: 700 }
+.swap { min-width: 44px; min-height: 44px; border: 0; border-radius: 10px; background: var(--card); color: var(--purple); font-size: 22px; cursor: pointer }
+.ride .stops { flex: 1; position: relative; display: grid; align-content: start }
+.ride .stops::before { content: ""; position: absolute; top: 23px; bottom: 23px; left: 6px; border-left: 3px solid var(--purple) }
+.ride .stops p { height: 46px; display: flex; align-items: center; gap: 10px; font-size: 16px; line-height: 1.1 }
+.ride .stops p::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; border: 3px solid var(--purple); background: var(--card); z-index: 1; order: -1 }
+.ride .stops p:last-child::before { background: var(--purple) }
+.ride .stops small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.ride .stops b { font-weight: 600; overflow-wrap: anywhere }
+
+/* The times: what shows is the pair, and the picker over it takes the tap. */
+.times { position: relative; box-sizing: border-box; flex: none; width: 101px; height: 92px; display: grid; grid-template-rows: 1fr 1fr; align-items: center; text-align: center; border: 1px solid var(--tint); border-radius: 14px; background: var(--paper); color: var(--purple); font: 650 16px system-ui }
+.times small { position: absolute; width: 100%; top: 35px; font-size: 12px; font-weight: 600; line-height: 20px; background: var(--tint) }
+.times select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px }
+.times:has(select:focus-visible) { outline: 3px solid var(--purple); outline-offset: 2px }
+.more h2 { margin-top: 8px }
+
+/* Above the bar: what was just said, Undo, and the search. */
+.foot { grid-area: foot; display: grid; gap: 6px; padding: 6px 12px }
+.foot:empty { display: none }
+.foot > * { width: 100%; max-width: 688px; margin-inline: auto; box-sizing: border-box }
+.said { padding: 10px 14px; border-radius: 12px; background: var(--ink); color: var(--card); font-size: 15px }
+.undo { display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 14px; border-radius: 12px; background: var(--ink); color: var(--card); font-size: 15px }
+.undo p { flex: 1 }
+.undo button { min-height: 40px; min-width: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--card); font-weight: 700; cursor: pointer }
+.foot input { min-height: 46px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--ink); font: 17px system-ui, sans-serif }
+
+/* The bar along the bottom: what can be done here, then the way to the other apps. */
+.actions, #apps {
+  display: flex; align-items: stretch; background: var(--card); border-top: 1px solid var(--edge);
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+}
+/* On a wide screen its buttons stay under the trip, as the canvas bar's do. */
+.actions { grid-area: actions; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-left: max(6px, 50vw - 350px) }
+#apps { grid-area: apps; grid-column: 1 / -1; justify-content: flex-end; padding-right: max(6px, 50vw - 350px) }
+.actions + #apps, body:has(.actions) #apps { grid-column: apps }
+:is(.actions, #apps) :is(a, button) {
+  flex: 1 0 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px;
+  padding: 2px 8px; border: 0; border-radius: 12px; background: none; color: var(--soft);
+  font: 600 13px/1.1 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
+}
+#apps :is(a, button) { flex: 0 0 64px }
+#apps svg { width: 23px; height: 23px; padding: 2px 10px; border-radius: 20px }
+/* Each action's picture is a shape cut from its color; the main one is cut from a disc in the app's color. */
+.actions button::before { content: ""; width: 26px; height: 26px; background: currentColor; -webkit-mask: var(--icon) center / 26px no-repeat; mask: var(--icon) center / 26px no-repeat }
+.actions .now { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Cpath d='M12 8v4l3 2'/%3E%3C/svg%3E") }
+.actions .here { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M12 20s-6-5.4-6-10a6 6 0 0 1 12 0c0 4.6-6 10-6 10z'/%3E%3Ccircle cx='12' cy='10' r='2.2'/%3E%3C/svg%3E") }
+.actions .share { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M5 7h14M5 12h14M5 17h14'/%3E%3C/svg%3E") }
+:is(.actions, #apps) :is(a, button).primary { color: var(--purple); font-weight: 750 }
+.actions .primary::before { width: 40px; height: 40px; background: var(--purple); -webkit-mask: var(--icon) center / 24px no-repeat, radial-gradient(circle, black 69%, transparent 71%); -webkit-mask-composite: xor; mask: var(--icon) center / 24px no-repeat exclude, radial-gradient(circle, black 69%, transparent 71%) }
+:is(.actions, #apps) :is(a, button).here { flex-direction: row; gap: 12px; font-size: 15px }
+:is(.actions, #apps) :is(a, button).chosen { color: var(--card); background: var(--purple); font-size: 15px; font-weight: 700 }
+@media (hover: hover) { :is(.actions, #apps) :is(a, button):not(.chosen):hover { background: var(--paper) } }
+
+@media (max-width: 359px) {
+  body { grid-template: "main" 1fr "foot" auto "actions" auto "apps" auto / minmax(0, 1fr) }
+  #apps, .actions + #apps, body:has(.actions) #apps { grid-column: 1; border-top: 0; padding-top: 0 }
+}
+
+/* Installing, as the menu offers it (web/menu.css places it; this is how a dialog looks here). */
+#install { box-sizing: border-box; border: 1px solid var(--edge); border-radius: 14px; padding: 20px; color: var(--ink); background: var(--card) }
+#install::backdrop { background: #0006 }
+#install h2 { margin: 0 0 6px; font-size: 20px; color: var(--ink) }
+#install .primary { min-height: 44px; border: 0; border-radius: 12px; background: var(--purple); color: var(--card); font: 650 17px system-ui, sans-serif }
+#offer { grid-column: 1 / -1 }
