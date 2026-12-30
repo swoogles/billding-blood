@@ -461,7 +461,7 @@ the highlight read from the same `highlights.json` in the page's files.
   notifications are pushed "Blood passed Rattle" (or the other way); `/api/alerts` says it for ten minutes.
 - GitHub no longer lists who starred what when, so `migrations/bloodwins/V2` has each one's hourly history up to 2026-12-29 from GH Archive's
   star events (ClickHouse's public copy), scaled to end at GitHub's count.
-- Lines of code: every three hours (`LINES_EVERY_SECONDS`) code search is asked how many public `.blood` files, and `.rt` files with
+- Lines of code: every hour (`LINES_EVERY_SECONDS`) code search is asked how many public `.blood` files, and `.rt` files with
   `fn` in them (Rattle's; other tools use `.rt` too), there are in each of 20 bands of size, 7 seconds apart (`LINES_PAUSE_SECONDS`), as
   it allows 10 a minute. `bloodwins/lines.blood` turns each band's bytes into lines at that band's measured bytes to a line, so it's an
   estimate, shown with ≈. It covers default branches, without forks or files over 384 KB, and the language repos themselves (code search

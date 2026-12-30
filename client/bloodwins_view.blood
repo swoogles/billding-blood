@@ -30,7 +30,7 @@ priv fn how_soon(seconds: i64) -> str {
 
 /// Where it's going, at the pace of the last day.
 priv fn outlook_words(p: kit.Page, m: bloodwins.Measure, r: bloodwins.Race, o: bloodwins.Outlook) -> str {
-    if r.counted_for() < bloodwins.DAY / 4 { return "Counted every few hours from ${day_of(p, r.first())}. Where it's heading shows once there are a few more counts." }
+    if r.counted_for() < bloodwins.DAY / 4 { return "Counted every hour from ${day_of(p, r.first())}. Where it's heading shows once there are a few more counts." }
     let paces = "Over the last day Blood gained ${m.amount(o.blood_pace.to_u64())} ${m.what()} and Rattle ${m.amount(o.rattle_pace.to_u64())}."
     let last = bloodwins.passes(r)
     let .Some(ahead) = o.leader() else { return paces }
@@ -67,13 +67,42 @@ priv fn race_drawing(p: kit.Page, m: bloodwins.Measure, r: bloodwins.Race, high:
     }
 }
 
-/// One race's rows: who leads, where it's going, its chart once there are two counts of each, and how to read it.
-/// The chart is the row after `lead`.
+/// Whether there's a line over time to draw yet: until then, bars.
+priv fn over_time(r: bloodwins.Race) -> bool { r.blood.len() >= 2 && r.rattle.len() >= 2 }
+
+/// Bars side by side, for a race with only one count of each.
+priv fn bars_drawing(p: kit.Page, m: bloodwins.Measure, r: bloodwins.Race, high: f32) -> kit.Drawing {
+    let wide = p.width.to_f64()
+    let room = p.column().to_f64()
+    let o = r.outlook()
+    let b = bloodwins.bars(o, bloodwins.Box { x: (wide - room) / 2.0, y: 8.0, wide: room, high: high.to_f64() - 16.0 })
+    let (_, accent) = kit.tones(p.theme, p.accent)
+    let inks = [kit.css(accent), kit.css(kit.GRAPHITE)]
+    let lines: Vec<kit.Line> = [kit.Line { path: g.clone(), ink: kit.css(kit.EDGE), width: 1.0 } for g in b.grid]
+    for i in 0..b.bars.len() { lines.push(kit.Line { path: b.bars[i].clone(), ink: inks[i].clone() }) }
+    kit.Drawing {
+        about: "GitHub ${m.what()} now: Blood has ${m.amount(o.blood)} and Rattle ${m.amount(o.rattle)}",
+        frame: kit.Frame { x: 0.0, y: 0.0, wide: p.width, high },
+        lines,
+        inks: [],
+    }
+}
+
+/// How tall the bars are: not as tall as a chart over time.
+priv fn bars_height(p: kit.Page) -> f32 { std.num.max(120.0, chart_height(p) * 0.5) }
+
+/// One race's rows: who leads, where it's going, its chart, and how to read it. The chart is the row after `lead`: bars until
+/// there are two counts of each, then each over time.
 priv fn race_rows(p: kit.Page, m: bloodwins.Measure, r: bloodwins.Race, lead: kit.Row<Msg>) -> Vec<kit.Row<Msg>> {
     let o = r.outlook()
     let c = bloodwins.chart(r, bloodwins.Box { x: 0.0, y: 0.0, wide: 1.0, high: 1.0 })
     let rows: Vec<kit.Row<Msg>> = [lead.clone(), p.text_row(outlook_words(p, m, r, o), false)]
-    if r.blood.len() < 2 || r.rattle.len() < 2 { return rows }
+    if r.blood.is_empty() || r.rattle.is_empty() { return rows }
+    if !over_time(r) {
+        rows.push(.Native(bars_height(p)))
+        rows.push(p.text_row("Blood in red, Rattle in gray. A line up and down every ${txt.grouped(bloodwins.bars(r.outlook(), bloodwins.Box { x: 0.0, y: 0.0, wide: 1.0, high: 1.0 }).step)} ${m.what()}. The line over time starts with the next count.", false))
+        return rows
+    }
     rows.push(.Native(chart_height(p)))
     rows.push(p.text_row("Blood in red, Rattle in gray, from ${day_of(p, c.from)} to ${day_of(p, c.until)}. A line across every ${txt.grouped(c.step)} ${m.what()}; dashes where they're headed, and where one passed the other.", false))
     rows
@@ -102,26 +131,30 @@ pub fn Model.lay_out_wins(mut m: Model) {
         let lead = p.text_row("${if l.leader() is .Some(r) { "${r.name()} ahead" } else { "Level" }}: Blood ${bloodwins.Measure.Lines.amount(l.blood)} · Rattle ${bloodwins.Measure.Lines.amount(l.rattle)}", true)
         for row in race_rows(p, .Lines, lines, lead) { rows.push(row.clone()) }
         rows.push(p.text_row(ABOUT_LINES, false))
-        if lines.blood.len() < 2 || lines.rattle.len() < 2 { .None } else { .Some(at) }
+        .Some(at)
     }
     rows.push(.Gap)
     m.show_rows(move rows)
     let high = chart_height(m.page)
     let width = m.page.width
-    if stars.blood.len() >= 2 && stars.rattle.len() >= 2 && stars_at < m.page.tops.len() {
-        let drawn = "$high $width ${m.page.tops[stars_at]} ${stars.latest()} ${stars.blood.len()} ${stars.rattle.len()}"
+    if !stars.blood.is_empty() && !stars.rattle.is_empty() && stars_at < m.page.tops.len() {
+        let tall = if over_time(stars) { high } else { bars_height(m.page) }
+        let drawn = "$tall $width ${m.page.tops[stars_at]} ${stars.latest()} ${stars.blood.len()} ${stars.rattle.len()}"
         if drawn != m.wins.drawn {
             m.wins.drawn = drawn.clone()
             let top = m.page.tops[stars_at]
-            m.page.show_drawing(top, high, race_drawing(m.page, .Stars, stars, high))
+            let d = if over_time(stars) { race_drawing(m.page, .Stars, stars, tall) } else { bars_drawing(m.page, .Stars, stars, tall) }
+            m.page.show_drawing(top, tall, move d)
         }
     }
     if lines_at is .Some(at) && at < m.page.tops.len() {
-        let drawn = "$high $width ${m.page.tops[at]} ${lines.latest()} ${lines.blood.len()} ${lines.rattle.len()}"
+        let tall = if over_time(lines) { high } else { bars_height(m.page) }
+        let drawn = "$tall $width ${m.page.tops[at]} ${lines.latest()} ${lines.blood.len()} ${lines.rattle.len()}"
         if drawn != m.wins.lines_drawn {
             m.wins.lines_drawn = drawn.clone()
             let top = m.page.tops[at]
-            m.page.show_drawing(top, high, race_drawing(m.page, .Lines, lines, high), "lines")
+            let d = if over_time(lines) { race_drawing(m.page, .Lines, lines, tall) } else { bars_drawing(m.page, .Lines, lines, tall) }
+            m.page.show_drawing(top, tall, move d, "lines")
         }
     }
 }

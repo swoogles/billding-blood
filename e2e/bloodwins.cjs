@@ -65,16 +65,25 @@ run(async person => {
   await p.reload()
   await until('opens with no server, from what it saw last', has(p, 'Blood by 51'))
 
-  // Lines of code: every band of both, asked as someone signed in, each sweep a few seconds apart.
-  await up({ LINES_EVERY_SECONDS: '3' })
-  await until('the first sweep', () => swept() >= 1, 6000)
+  // Lines of code: every band of both, asked as someone signed in. One sweep first, as the server sweeps when it starts.
+  sql("DELETE FROM bloodwins.lines; DELETE FROM bloodwins.leads WHERE race = 'lines'")
+  searched.length = 0
+  await up()
+  await until('the first sweep', () => swept() === 1, 6000)
   check('every band of both, signed in', searched.length >= 40 && searched.every(x => x.auth === 'Bearer test-token') && searched.some(x => x.query === 'extension:blood size:0..99') && searched.some(x => x.query === 'extension:rt fn size:250000..384000'), searched.slice(0, 2))
   check('Rattle leads at first, which is no pass', leads('lines').join() === 'rattle false', leads('lines'))
   check('the stars lead is its own', leads().join() === 'rattle false,blood true', leads())
   await p.reload()
-  await until('the lines show, said to be about right, before there is a chart', has(p, 'Lines of code', 'Rattle ahead: Blood ≈', 'Where it\'s heading shows once there are a few more counts', 'about right, not exact'))
-  const charts = await p.evaluate(() => document.querySelectorAll('#native canvas.drawing').length), sweeps = swept()
-  check('a chart of lines only once there are two sweeps', charts === (sweeps > 1 ? 2 : 1) || sweeps > 1, [charts, sweeps])
+  await until('the lines show, said to be about right', has(p, 'Lines of code', 'Rattle ahead: Blood ≈', 'Where it\'s heading shows once there are a few more counts', 'about right, not exact'))
+  // The first sweep is bars side by side; the next makes a line over time.
+  const lineChart = () => p.evaluate(() => document.querySelectorAll('#native canvas.drawing')[1]?.getAttribute('aria-label') ?? '')
+  await until('a graph from the first sweep: bars side by side', async () => (await lineChart()).startsWith('GitHub lines of code now: Blood has ≈') && (await tree(p)).includes('The line over time starts with the next count'))
+  await shot(p, 'bloodwins-bars')
+  // Then a sweep every few seconds.
+  await down(); await up({ LINES_EVERY_SECONDS: '3' })
+  await until('the next sweep', () => swept() >= 2, 6000)
+  await p.reload()
+  await until('and the bars become a line over time', async () => (await lineChart()).startsWith('GitHub lines of code over time'))
   files.blood = 100
   await until('Blood passing Rattle in lines is kept once', () => leads('lines').join() === 'rattle false,blood true', 8000)
   await until('and the admin is told', () => pushes.filter(x => x.path === '/wins').length === 2)

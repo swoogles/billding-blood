@@ -78,3 +78,30 @@ pub fn chart(r: Race, b: Box) -> Chart {
     let marks = ["M${s.x(p.at)} ${num(b.y)} V${num(b.y + b.high)}" for p in passes(r)]
     Chart { lines, ahead, grid, step, passes: marks, from, until }
 }
+
+/// The latest of each side by side, for when there's only one count of each: a bar across for each, in the order of
+/// [[REPOS]], and a line up and down for every `step`.
+pub struct Bars { pub bars: Vec<str>, pub grid: Vec<str>, pub step: u64 }
+
+pub fn bars(o: Outlook, b: Box) -> Bars {
+    let most = std.num.max(std.num.max(o.blood, o.rattle).to_f64(), 1.0)
+    let step = step_for(most)
+    let top = std.num.max(std.f64.ceil(most / step.to_f64()) * step.to_f64(), step.to_f64())
+    // Counts go across here, as times do on the line chart.
+    let s = Scale { b, from: 0, until: top.to_i64(), top }
+    // Each bar a third of the height, with a sixth around them.
+    let high = b.high / 3.0
+    let out: Vec<str> = []
+    for i in 0..REPOS.len() {
+        let n = match REPOS[i] { .Blood => o.blood, .Rattle => o.rattle }
+        let y = b.y + b.high / 6.0 + i.to_f64() * (high + b.high / 6.0)
+        out.push("M${num(b.x)} ${num(y)} H${s.x(n.to_i64())} V${num(y + high)} H${num(b.x)} Z")
+    }
+    let grid: Vec<str> = []
+    let level = step
+    while level.to_f64() <= top {
+        grid.push("M${s.x(level.to_i64())} ${num(b.y)} V${num(b.y + b.high)}")
+        level += step
+    }
+    Bars { bars: out, grid, step }
+}

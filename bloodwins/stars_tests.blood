@@ -59,3 +59,11 @@ test "where they're headed is drawn as far as where they'd meet, a little short 
     assert c.ahead[0] == "M62.3 20.0 L93.5 5.0"
     assert c.ahead[1] == "M62.3 7.5 L93.5 5.0"
 }
+
+test "with one count of each, they're bars side by side, against round numbers" {
+    let o = Outlook { at: 0, blood: 169_000_000, rattle: 14_700_000, blood_pace: 0.0, rattle_pace: 0.0 }
+    let b = bars(o, Box { x: 0.0, y: 0.0, wide: 200.0, high: 60.0 })
+    assert b.step == 50_000_000 && b.grid.len() == 4
+    assert b.bars[0] == "M0.0 10.0 H169.0 V30.0 H0.0 Z"
+    assert b.bars[1] == "M0.0 40.0 H14.7 V60.0 H0.0 Z"
+}
