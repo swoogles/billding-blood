@@ -18,7 +18,7 @@ main.note { justify-content: center; text-align: center }
 main.note :is(a, button) { align-self: center; width: auto }
 
 /* Buttons and links that act. */
-:is(main, form) :is(button, a.primary), .pdfs a, .reading a {
+:is(main, form) :is(button, a.primary) {
   display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; box-sizing: border-box;
   border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--ink); font: 650 16px system-ui, sans-serif; text-decoration: none; cursor: pointer;
 }
@@ -27,7 +27,25 @@ form { display: grid; gap: 10px; padding: 16px; border: 2px solid var(--purple);
 form h2 { margin: 0; text-transform: none; letter-spacing: 0; font-size: 20px; color: var(--ink) }
 form label { display: grid; gap: 4px; font-weight: 650 }
 form input { min-height: 44px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 10px; font: 17px system-ui, sans-serif; background: var(--paper); color: var(--ink) }
-form .buttons { display: flex; gap: 10px }
+form input, form label { min-width: 0 }
+.buttons { display: flex; gap: 10px; flex-wrap: wrap }
+main { overflow-wrap: anywhere }
+main > * { flex-shrink: 0 }
+main a { color: var(--purple); font-weight: 700 }
+.chosen, .topic { font-size: 20px }
+.topic { color: var(--ink) }
+.note { color: var(--soft); font-size: 16px }
+[role=alert] { color: var(--red); font-weight: 650 }
+.card { display: grid; gap: 10px; padding: 16px; background: var(--card); border: 1px solid var(--edge); border-radius: 16px }
+.card h2 { margin: 0 }
+.quote { font-size: 26px; line-height: 1.25; color: var(--purple) }
+.schedule > * { max-width: 1500px }
+.rooms { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr)) }
+.room { display: grid; align-content: start; gap: 6px }
+.room h3 { font-weight: 700 }
+@media (max-width: 640px) {
+  .room:has(button) { display: flex; align-items: center; justify-content: space-between }
+}
 
 /* The bar along the bottom: what can be done here, then the way to the other apps. */
 .actions, #apps {
@@ -44,7 +62,7 @@ form .buttons { display: flex; gap: 10px }
 }
 #apps :is(a, button) { flex: 0 0 64px }
 #apps svg { width: 23px; height: 23px; padding: 2px 10px; border-radius: 20px }
-.actions .primary { color: var(--purple); font-weight: 750 }
+.actions :is(.primary, [aria-current]) { color: var(--purple); font-weight: 750; background: var(--paper) }
 .actions button:disabled { opacity: .5; cursor: default }
 @media (hover: hover) { :is(.actions, #apps) :is(a, button):hover { background: var(--paper) } }
 

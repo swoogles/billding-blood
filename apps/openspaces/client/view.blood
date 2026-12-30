@@ -1,0 +1,188 @@
+namespace openspaces.client
+
+fn open(sheet: Sheet) -> Msg { .Open(sheet.clone(), "", "") }
+fn note(mut v: web.View<Msg>, text: str) { v.p(class: "note") { v => v.text(text) } }
+fn heading(mut v: web.View<Msg>, text: str) { v.h2() { v => v.text(text) } }
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.on_route() { move p: Place => .Went(move p) }
+    v.on_fetch("kept") { move r => .Kept(move r) }
+    v.on_fetch("queued") { move r => .Queued(move r) }
+    v.on_fetch("event") { move r => .Got(move r) }
+    v.on_fetch("write") { move r => .Wrote(move r) }
+    v.on_fetch("where") { move r => .Nearby(false, move r) }
+    v.on_fetch("location") { move r => .Nearby(true, move r) }
+    v.on_fetch("demo") { move r => .Demo(false, move r) }
+    v.on_fetch("change-demo") { move r => .Demo(true, move r) }
+    if !s.reading && !s.writing && s.load != .SignedOut {
+        let timer = "look-${s.turns}"
+        v.after(timer, std.time.seconds(if s.waiting || s.away { 2 } else { 60 }), .Refresh)
+    }
+    v.el("input", key: "heard", hidden: true) { v =>
+        v.attr("type", "hidden")
+        v.attr("name", "heard")
+        if s.load == .Ready { v.attr("data-live", "$API/live") }
+        if s.fixing { v.attr("data-fix", "") }
+        if s.locating || (s.seen.nearby.people.any { p => p.mine }) { v.attr("data-sharing", "") }
+        v.on(web.INPUT) { e => .Some(.Heard(e.value.clone())) }
+    }
+    let sheet = s.sheet != .Closed
+    let key = if sheet { "sheet" } else { s.place.address() }
+    let wide = !sheet && s.place.screen == "schedule" && s.place.topic.is_empty()
+    v.main_el(key: key, class: if wide { "schedule" } else { "page" }) { v =>
+        if s.load == .SignedOut {
+            v.h1() { v => v.text("OpenSpaces") }
+            note(mut v, "Sign in to see the topics and the schedule.")
+            v.link("/auth/signin?return=${txt.url_part(s.place.address())}", class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
+        } else {
+            if !s.trouble.is_empty() { v.p(key: "error", role: "alert") { v => v.text(s.trouble) } }
+            if s.waiting { note(mut v, "Changes waiting to send. Keep this page open to sync.") }
+            else if s.away { note(mut v, "No connection. Showing the last event on this device.") }
+            if s.load == .Loading { note(mut v, "Loading…") }
+            else if s.load == .Failed { v.button("again", "Try again", .Refresh) }
+            else if sheet { editor(s, mut v) }
+            else { page(s, mut v) }
+        }
+    }
+    if s.load == .Ready && !sheet {
+        v.nav(class: "actions", label: "OpenSpaces") { v =>
+            let screen = s.place.screen.clone()
+            for (id, name) in [("", "Topics"), ("schedule", "Schedule"), ("activities", "Activities")] {
+                v.link(Place { screen: id.clone() }.address()) { v =>
+                    if screen == id { v.attr("aria-current", "page") }
+                    v.text(name)
+                }
+            }
+            if s.seen.event.may_join() && s.place.topic.is_empty() {
+                if screen == "activities" { v.button("suggest", "Suggest", open(.Activity("")), class: "primary") }
+                else if screen == "hack" { v.button("start", "Start", open(.Project("")), class: "primary") }
+                else { v.button("propose", "Propose", open(.Propose(0)), class: "primary") }
+            }
+        }
+    }
+}
+
+priv fn page(s: State, mut v: web.View<Msg>) {
+    let e = s.seen.event.clone()
+    if !e.may_join() {
+        note(mut v, "You can look around.")
+        v.link(e.ask, class: "primary") { v => v.attr("data-native", ""); v.text("Ask to take part") }
+    }
+    if e.find(s.place.topic) is .Some(t) {
+        v.link(Place { screen: s.place.screen.clone() }.address()) { v => v.text(if s.place.screen == "schedule" { "Schedule" } else { "Topics" }) }
+        v.h1() { v => v.text(t.title) }
+        note(mut v, if t.mine { "You lead this one." } else { "Led by ${t.by}" })
+        note(mut v, if t.slot == 0 { "No room or time yet." } else { e.place(t.slot) })
+        if e.may_join() && !t.id.contains("-") {
+            if t.mine { v.button("rename", "Rename", .Open(.Rename(t.id.clone()), t.title.clone(), "")) }
+            if e.arranges {
+                heading(mut v, if t.slot == 0 { "Give it a room and time" } else { "Arrange the schedule" })
+                v.button("move", "Move", open(.Move(t.id.clone(), t.slot)))
+                if t.slot != 0 && (e.topics.any { o => o.slot != 0 && o.id != t.id && !o.id.contains("-") }) {
+                    v.button("swap", "Swap", open(.Swap(t.id.clone(), t.slot)))
+                }
+            }
+            votes(e, t, mut v)
+        }
+        if t.stand == .Unsaid && e.may_join() { note(mut v, "You'll see who's interested once you've said.") }
+        else { heading(mut v, "${t.people.len()} interested"); note(mut v, std.text.join(t.people, ", ")) }
+    } else if s.place.screen == "schedule" { schedule(e, s.now, mut v) }
+    else if s.place.screen == "activities" { activities(s, mut v) }
+    else if s.place.screen == "hack" { projects(e, mut v) }
+    else {
+        v.h1() { v => v.text("Topics") }
+        if e.topics.is_empty() { note(mut v, "Nobody has proposed anything yet.") }
+        let fresh = e.those(true)
+        if !fresh.is_empty() && e.may_join() {
+            note(mut v, if fresh.len() == 1 { "One topic to weigh in on." } else { "${fresh.len()} topics to weigh in on, one at a time." })
+            let t = fresh[0].clone()
+            let key = "first-${t.id}"
+            v.section(key: key, class: "card") { v =>
+                note(mut v, txt.dotted([t.leader(), e.place(t.slot)]))
+                v.h2(class: "quote") { v => v.text(t.title) }
+                note(mut v, "You'll see who else is interested after.")
+                votes(e, t, mut v)
+            }
+        }
+        let said = if e.may_join() { e.those(false) } else { e.topics.clone() }
+        if !said.is_empty() && e.may_join() { heading(mut v, "You've weighed in") }
+        for t in said {
+            let key = "topic-${t.id}"
+            v.div(key: key, class: "card") { v =>
+                topic_link(e, t, "", if t.stand == .Out { "Not for you" } else { e.place(t.slot) }, mut v)
+            }
+        }
+    }
+}
+
+fn topic_link(e: openspaces.Event, t: openspaces.Topic, screen: str, about: str, mut v: web.View<Msg>) {
+    v.link(Place { screen: screen.clone(), topic: t.id.clone() }.address(), class: if t.stand == .In { "chosen" } else { "topic" }) { v => v.text(t.title) }
+    note(mut v, txt.dotted([about.clone(), t.leader(), if e.may_join() { t.pull() } else { "${t.people.len()} interested" }]))
+}
+
+fn decline(title: str, after: openspaces.Leaving<str>, action: Action) -> Msg {
+    match after {
+        .Carries => .Act(action.clone()),
+        .HandsTo(next) => open(.Confirm("Hand it to $next? They've been interested in “$title” the longest.", "Hand it over", action.clone())),
+        .Ends => open(.Confirm("Drop “$title”? Nobody else has said they're interested.", "Drop it", action.clone())),
+    }
+}
+
+priv fn votes(e: openspaces.Event, t: openspaces.Topic, mut v: web.View<Msg>) {
+    v.div(class: "buttons") { v =>
+        v.button("in", "Interested", .Act(.Vote(t.id.clone(), true)), class: if t.stand == .Out { "" } else { "primary" })
+        v.button("out", "Not for me", decline(t.title, t.without(e.name), .Vote(t.id.clone(), false)), class: if t.stand == .Out { "primary" } else { "" })
+    }
+}
+
+priv fn editor(s: State, mut v: web.View<Msg>) {
+    let e = s.seen.event.clone()
+    match s.sheet {
+        .Move(id, from) => {
+            heading(mut v, "Move it where?")
+            if from != 0 { v.button("none", "No room or time", .Act(.PlaceTopic(id.clone(), from, 0))) }
+            if e.free_slots().is_empty() { note(mut v, "Every room is taken at every time.") }
+            for slot in e.free_slots() { v.button("slot-${slot.id}", e.place(slot.id), .Act(.PlaceTopic(id.clone(), from, slot.id))) }
+        },
+        .Swap(id, slot) => {
+            heading(mut v, "Swap with which?")
+            for o in e.topics {
+                if o.id != id && o.slot != 0 && !o.id.contains("-") {
+                    v.button("swap-${o.id}", "${o.title} · ${e.place(o.slot)}", .Act(.Trade(id.clone(), slot, o.id.clone(), o.slot)))
+                }
+            }
+        },
+        .Confirm(question, yes, action) => { heading(mut v, question); v.button("yes", yes, .Act(action.clone()), class: "primary") },
+        .Propose(slot) => {
+            if slot != 0 { note(mut v, e.place(slot)) }
+            form(s, "Propose a topic", "What should we talk about?", "Propose it", false, mut v)
+        },
+        .Rename(_) => form(s, "Rename the topic", "What should we talk about?", "Save", false, mut v),
+        .Activity(id) => {
+            note(mut v, "Any time from ${openspaces.day_words(e.from)} to ${openspaces.day_words(e.to)}, near the sessions.")
+            form(s, if id.is_empty() { "Suggest an activity" } else { "Change the activity" }, "What shall we do?", if id.is_empty() { "Suggest it" } else { "Save" }, true, mut v)
+        },
+        .Project(id) => form(s, if id.is_empty() { "Start a project" } else { "Rename the project" }, "What's the project called?", if id.is_empty() { "Start it" } else { "Save" }, false, mut v),
+        .Closed => {},
+    }
+    v.button("cancel", "Cancel", open(.Closed))
+}
+
+priv fn form(s: State, title: str, label: str, ok: str, activity: bool, mut v: web.View<Msg>) {
+    v.form("editor", API, { move f => .Submit(move f) }) { v =>
+        heading(mut v, title)
+        v.label() { v =>
+            v.text(label)
+            v.field("title", label, s.typed, web.FieldOptions { autocomplete: "off" }) { move t => .Typed(move t) }
+        }
+        if activity {
+            for (name, kind, caption, value) in [("day", "date", "Day", s.day.clone()), ("time", "time", "Time", s.time.clone())] {
+                v.label() { v =>
+                    v.text(caption)
+                    v.el("input", key: name, label: caption) { v => v.attr("type", kind); v.attr("name", name); v.attr("value", value) }
+                }
+            }
+        }
+        v.submit(ok, class: "primary")
+    }
+}

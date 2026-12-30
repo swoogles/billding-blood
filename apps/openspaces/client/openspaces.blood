@@ -1,0 +1,269 @@
+namespace openspaces.client
+
+pub const HOME: str = "/next/index.html"
+pub const API: str = "/api/event"
+
+@derive(Default, Eq, Show, web.Wire)
+pub struct Place {
+    pub screen: str = ""
+    pub topic: str = ""
+}
+
+impl web.Route for Place {
+    fn parse(path: str) -> Option<Self> {
+        let q = path.split("?").get_cloned(1) ?? ""
+        .Some(Place { screen: std.url.query_param(q, "screen") ?? "", topic: std.url.query_param(q, "topic") ?? "" })
+    }
+    fn href(p: Self) -> str { p.address() }
+}
+
+pub fn Place.address(p: Place) -> str {
+    let base = if p.screen.is_empty() { HOME } else { "$HOME?screen=${txt.url_part(p.screen)}" }
+    if p.topic.is_empty() { base } else { "$base${if p.screen.is_empty() { "?" } else { "&" }}topic=${txt.url_part(p.topic)}" }
+}
+
+/// Only the event goes into the worker's cache. Locations and the demo controls live in the open page.
+@derive(std.Json)
+pub struct Seen {
+    pub event: openspaces.Event = openspaces.Event {}
+    pub nearby: openspaces.Nearby = openspaces.Nearby {}
+    pub demo: openspaces.Chaos = openspaces.Chaos {}
+}
+
+impl web.Wire for Seen {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "openspaces.client.Seen:json") }
+    fn put(s: Self, mut out: web.WireOut) { out.str(std.json.encode(s)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(s) = try std.json.decode<Seen>(src.str()?) else { fail .BadData }
+        s
+    }
+}
+
+@derive(Default)
+pub struct Opened { pub text: str = "" }
+impl web.Wire for Opened {
+    fn schema() -> u64 { 1 }
+    fn put(o: Self, mut out: web.WireOut) { out.str(o.text) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } { Opened { text: src.str()? } }
+}
+
+@derive(std.Json)
+pub struct Refusal { pub why: str = "" }
+@derive(std.Json)
+pub struct Queue {
+    pub waiting: u64 = 0
+    pub signedOut: bool = false
+    pub refused: Vec<Refusal> = []
+}
+
+@derive(Eq, Show, web.Wire)
+pub enum Load { Loading, Ready, SignedOut, Failed }
+
+@derive(Eq, Show, web.Wire)
+pub enum Sheet {
+    Closed
+    Propose(u64)
+    Rename(str)
+    Move(str, u64)
+    Swap(str, u64)
+    Activity(str)
+    Project(str)
+    Confirm(str, str, Action)
+}
+
+@derive(Eq, Show, web.Wire)
+pub enum Action {
+    Vote(str, bool)
+    PlaceTopic(str, u64, u64)
+    Trade(str, u64, str, u64)
+    Interest(str, bool)
+    Start(str, str)
+    Join(str)
+    Leave(str)
+    Talk(bool)
+    Draw
+    Demo(bool, bool)
+    Clear
+    Stop
+}
+
+@derive(web.Wire)
+pub struct State {
+    pub seed: str = ""
+    pub now: str = ""
+    pub made: u64 = 0
+    pub place: Place = Place {}
+    pub seen: Seen = Seen {}
+    pub load: Load = .Loading
+    pub sheet: Sheet = .Closed
+    pub typed: str = ""
+    pub day: str = ""
+    pub time: str = ""
+    pub trouble: str = ""
+    pub away: bool = false
+    pub waiting: bool = false
+    pub reading: bool = true
+    pub again: bool = false
+    pub writing: bool = false
+    pub turns: u64 = 0
+    pub fixing: bool = false
+    pub locating: bool = false
+    pub changing_demo: bool = false
+}
+
+pub enum Msg {
+    Went(Place)
+    Heard(str)
+    Refresh
+    Kept(Result<web.Reply, web.FetchErr>)
+    Queued(Result<web.Reply, web.FetchErr>)
+    Got(Result<web.Reply, web.FetchErr>)
+    Wrote(Result<web.Reply, web.FetchErr>)
+    Nearby(bool, Result<web.Reply, web.FetchErr>)
+    Demo(bool, Result<web.Reply, web.FetchErr>)
+    Open(Sheet, str, str)
+    Typed(str)
+    Submit(web.Form)
+    Act(Action)
+    Locate
+}
+
+pub fn init(move o: Opened) -> State {
+    let parts = o.text.split(" ")
+    State { seed: parts.get_cloned(0) ?? "", now: parts.get_cloned(1) ?? "" }
+}
+
+pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) { c.fetch("kept", "$API?kept") }
+
+/// Coalesce live notices during reads and writes. A late read must never undo an optimistic vote.
+fn State.refresh(mut s: State, mut c: web.Cmds<Msg>) {
+    if s.reading || s.writing { s.again = true; return }
+    s.reading = true
+    s.again = false
+    c.fetch("queued", "$API/topics?queued")
+}
+
+priv fn State.finished(mut s: State, mut c: web.Cmds<Msg>) {
+    s.reading = false
+    s.turns += 1
+    if s.again { s.refresh(mut c) }
+}
+
+fn State.keep(s: State, mut c: web.Cmds<Msg>) {
+    c.fetch("keep", "$API?keep", web.FetchOptions { method: .Put, body: .Json(std.json.encode(s.seen.event)) })
+}
+
+priv fn State.take(mut s: State, body: str, kept: bool, mut c: web.Cmds<Msg>) {
+    let .Ok(e) = try std.json.decode<openspaces.Event>(body) else {
+        if !kept { s.trouble = "Couldn't read the event."; if s.load == .Loading { s.load = .Failed } }
+        return
+    }
+    s.load = .Ready
+    s.seen.event = move e
+    if kept { return }
+    s.away = false
+    s.keep(mut c)
+    if !s.place.topic.is_empty() && s.seen.event.find(s.place.topic) is .None {
+        c.navigate(Place { screen: s.place.screen.clone() }.address(), replace: true)
+        s.trouble = "That topic is gone."
+    }
+    if !s.locating { c.fetch("where", "$API/where") }
+    if s.seen.event.admin && !s.changing_demo { c.fetch("demo", "$API/demo") }
+}
+
+priv fn State.received(mut s: State, reply: Result<web.Reply, web.FetchErr>, write: bool, mut c: web.Cmds<Msg>) {
+    if write { s.writing = false }
+    if !write && (s.writing || s.again) { s.finished(mut c); return }
+    match reply {
+        .Ok(r) => {
+            if write { s.sheet = .Closed }
+            if r.status == 202u16 { s.waiting = true; s.keep(mut c) }
+            else { s.take(r.text(), false, mut c) }
+        },
+        .Err(.Status(401, _)) => { s.load = .SignedOut; s.seen = Seen {}; s.sheet = .Closed },
+        .Err(.Status(code, why)) if code != 504u16 => {
+            s.trouble = if why.is_empty() { "The server said $code." } else { why.clone() }
+            if code == 403u16 && !write { s.seen = Seen {}; s.load = .Failed }
+            if s.load == .Loading { s.load = .Failed }
+        },
+        .Err(_) => {
+            s.away = true
+            s.seen.nearby = openspaces.Nearby {}
+            if s.load == .Loading { s.load = .Failed; s.trouble = "No connection, and the event isn't on this device yet." }
+            if write { s.trouble = "Couldn't save that. Try again." }
+        },
+    }
+    if write { s.refresh(mut c) } else { s.finished(mut c) }
+}
+
+priv fn State.hear(mut s: State, text: str, mut c: web.Cmds<Msg>) {
+    if text == "changed" { s.refresh(mut c); return }
+    if text == "away" { s.away = true; return }
+    if text.starts_with("now ") { s.now = text[4..].clone(); return }
+    if !s.fixing { return }
+    s.fixing = false
+    let .Ok(fix) = try std.json.decode<openspaces.Fix>(text) else { s.trouble = text.clone(); return }
+    s.locating = true
+    c.fetch("location", "$API/where", web.FetchOptions { method: .Put, body: .Json(std.json.encode(fix)) })
+}
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match msg {
+        .Went(p) => { s.place = move p; s.sheet = .Closed },
+        .Heard(t) => s.hear(t, mut c),
+        .Refresh => s.refresh(mut c),
+        .Kept(reply) => {
+            if reply is .Ok(r) { s.take(r.text(), true, mut c) }
+            s.reading = false
+            s.refresh(mut c)
+        },
+        .Queued(reply) => {
+            if reply is .Ok(r) {
+                let q = std.json.decode<Queue>(r.text()) ?? Queue {}
+                s.waiting = q.waiting > 0
+                if q.signedOut { s.trouble = "Sign in again to send your changes." }
+                for x in q.refused { s.trouble = x.why.clone() }
+            }
+            if s.waiting || s.writing { s.finished(mut c) } else { c.fetch("event", API) }
+        },
+        .Got(reply) => s.received(reply, false, mut c),
+        .Wrote(reply) => s.received(reply, true, mut c),
+        .Nearby(change, reply) => {
+            if change { s.locating = false }
+            if s.locating || s.load != .Ready { return }
+            match reply {
+                .Ok(r) => s.seen.nearby = std.json.decode<openspaces.Nearby>(r.text()) ?? openspaces.Nearby {},
+                .Err(.Status(_, why)) => { if change { s.trouble = why.clone() } },
+                .Err(_) => { if change { s.trouble = "Couldn't update your place." } },
+            }
+        },
+        .Demo(change, reply) => {
+            if change { s.changing_demo = false }
+            if s.changing_demo || !s.seen.event.admin { return }
+            match reply {
+                .Ok(r) => s.seen.demo = std.json.decode<openspaces.Chaos>(r.text()) ?? openspaces.Chaos {},
+                .Err(.Status(_, why)) => { if change { s.trouble = why.clone() } },
+                .Err(_) => { if change { s.trouble = "Couldn't change the demo guests." } },
+            }
+        },
+        .Locate => { s.trouble = ""; s.fixing = true },
+        .Open(sheet, text, at) => {
+            s.trouble = ""
+            s.sheet = move sheet
+            s.typed = move text
+            s.day = if at.len() >= 16 { at[0..10].clone() } else { "" }
+            s.time = if at.len() >= 16 { at[11..16].clone() } else { "" }
+        },
+        .Typed(t) => s.typed = move t,
+        .Submit(f) => s.submit(f, mut c),
+        .Act(a) => s.act(a, mut c),
+    }
+}
+
+pub fn islands(mut b: web.Bundle) {
+    let p = web.Part.from("openspaces", init, draw, on)
+    b.add(web.Part.on_mount(move p, mount))
+}
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }

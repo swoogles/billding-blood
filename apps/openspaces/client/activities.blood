@@ -1,0 +1,113 @@
+namespace openspaces.client
+
+fn activity(e: openspaces.Event, a: openspaces.Activity, mut v: web.View<Msg>) {
+    let key = "activity-${a.id}"
+    v.div(key: key, class: "card") { v =>
+        note(mut v, txt.dotted([a.when(), "Activity", if a.mine { "You" } else { a.by.clone() }, if e.may_join() { a.pull() } else { "${a.people.len()} interested" }]))
+        heading(mut v, a.text)
+        if e.may_join() {
+            v.div(class: "buttons") { v =>
+                if a.mine { v.button("edit", "Edit", .Open(.Activity(a.id.clone()), a.text.clone(), a.at.clone())) }
+                if a.stand != .In { v.button("in", "Interested", .Act(.Interest(a.id.clone(), true)), class: "primary") }
+                if a.stand != .Out { v.button("out", "Not for me", decline(a.text, a.without(e.name), .Interest(a.id.clone(), false))) }
+            }
+        }
+    }
+}
+
+fn activities(s: State, mut v: web.View<Msg>) {
+    let e = s.seen.event.clone()
+    v.h1() { v => v.text("Activities") }
+    heading(mut v, "Lightning talks")
+    if e.my_talk() is .Some(t) {
+        note(mut v, "You're giving one. ${t.place()}.")
+        v.button("opt-out", "Opt out of lightning talks", .Act(.Talk(false)))
+    } else if e.may_join() {
+        note(mut v, "Give a few minutes' talk on a night. Spots are drawn at random.")
+        v.button("opt-in", "Sign up for a lightning talk", .Act(.Talk(true)))
+    }
+    if e.admin { v.button("draw", "Draw for the next night", .Act(.Draw)) }
+    for (night, _) in openspaces.NIGHTS {
+        let talks = e.night_talks(night)
+        if !talks.is_empty() { heading(mut v, "$night night") }
+        for t in talks { note(mut v, "${t.slot}. ${t.who}") }
+    }
+    if e.waiting_talks() > 0 { note(mut v, "${e.waiting_talks()} waiting for a seat.") }
+    heading(mut v, "Hackathon")
+    note(mut v, "${e.projects.len()} ${if e.projects.len() == 1 { "project" } else { "projects" }} for Wednesday. Join one or start your own.")
+    v.link(Place { screen: "hack" }.address()) { v => v.text("Hackathon projects") }
+    heading(mut v, "Things to do")
+    if e.activities.is_empty() { note(mut v, "Nothing suggested yet.") }
+    let fresh = e.unsaid_activities()
+    if e.may_join() && !fresh.is_empty() {
+        note(mut v, if fresh.len() == 1 { "One activity to weigh in on." } else { "${fresh.len()} activities to weigh in on, one at a time." })
+        activity(e, fresh[0], mut v)
+    }
+    let said = e.activities.filter { a => a.stand != .Unsaid || !e.may_join() }
+    if !said.is_empty() && e.may_join() { heading(mut v, "You've weighed in") }
+    for a in said { activity(e, a, mut v) }
+    heading(mut v, "Where everyone is")
+    note(mut v, "Sharing is your choice, each time. Your device is asked only when you tap. Everyone here can see your place for two hours, until you stop or until you leave. It's kept only in memory.")
+    let people = s.seen.nearby.people.clone()
+    if e.may_join() {
+        if s.fixing { note(mut v, "Finding where you are…") }
+        else if s.locating { note(mut v, "Updating…") }
+        else if (people.any { p => p.mine }) {
+            v.button("update", "Update my place", .Locate)
+            v.button("stop", "Stop sharing", .Act(.Stop))
+        } else { v.button("share", "Share where I am", .Locate, class: "primary") }
+    }
+    if people.is_empty() { note(mut v, "Nobody is sharing right now.") }
+    for p in people {
+        v.div(class: "card") { v =>
+            note(mut v, txt.dotted([if p.mine { "You" } else { p.name.clone() }, "${p.minutes} min left", "within ${p.accuracy.round()} m"]))
+            v.link("https://www.openstreetmap.org/?mlat=${p.latitude}&mlon=${p.longitude}#map=17/${p.latitude}/${p.longitude}") { v =>
+                v.attr("data-native", "")
+                v.attr("target", "_blank")
+                v.attr("rel", "noreferrer")
+                v.text("Map")
+            }
+        }
+    }
+    if !e.admin { return }
+    heading(mut v, "Demo guests")
+    let d = s.seen.demo.clone()
+    if !d.allowed { note(mut v, "Made-up guests are off on this server. They need OPENSPACES_CHAOS=on."); return }
+    note(mut v, "Made-up guests propose, vote, suggest and join at random. Don't run them during a real event.")
+    if s.changing_demo { note(mut v, "Updating…"); return }
+    v.button("topics", if d.topics { "Stop demo topics, activities and talks" } else { "Start demo topics, activities and talks" }, .Act(.Demo(!d.topics, d.projects)))
+    v.button("projects", if d.projects { "Stop demo hackathon projects" } else { "Start demo hackathon projects" }, .Act(.Demo(d.topics, !d.projects)))
+    v.button("clear", "Remove everything the demo guests made", .Act(.Clear))
+}
+
+fn projects(e: openspaces.Event, mut v: web.View<Msg>) {
+    v.h1() { v => v.text("Hackathon") }
+    if e.my_project() is .Some(p) {
+        heading(mut v, "Your project")
+        project(e, p, mut v)
+    } else if e.may_join() { note(mut v, "You haven't joined a project yet. Make your own or join one below.") }
+    if e.projects.is_empty() { note(mut v, "No projects yet.") }
+    let others = e.projects.filter { p => !p.here }
+    if !others.is_empty() { heading(mut v, "All projects") }
+    for p in others { project(e, p, mut v) }
+}
+
+priv fn project(e: openspaces.Event, p: openspaces.Project, mut v: web.View<Msg>) {
+    let key = "project-${p.id}"
+    v.div(key: key, class: "card") { v =>
+        note(mut v, txt.dotted(["${p.people.len()} ${if p.people.len() == 1 { "person" } else { "people" }}", if p.mine { "You lead it" } else { "Led by ${p.by}" }, if p.is_big() && !p.here { "Getting big" } else { "" }]))
+        heading(mut v, p.title)
+        note(mut v, std.text.join(p.people, ", "))
+        if e.may_join() {
+            v.div(class: "buttons") { v =>
+                if p.mine { v.button("rename", "Rename", .Open(.Project(p.id.clone()), p.title.clone(), "")) }
+                if p.here {
+                    let ok = if p.without(e.name) == .Ends { "Delete project" } else { "Leave project" }
+                    v.button("leave", "Leave", open(.Confirm(leaving(p, e.name), ok, .Leave(p.id.clone()))))
+                } else if e.my_project() is .Some(mine) {
+                    v.button("switch", "Join", open(.Confirm("Join “${p.title}”? ${leaving(mine, e.name)}", "Switch project", .Join(p.id.clone()))))
+                } else { v.button("join", "Join", .Act(.Join(p.id.clone())), class: "primary") }
+            }
+        }
+    }
+}

@@ -1,0 +1,44 @@
+namespace openspaces.client
+
+/// Activities share the conference clock but have no room. Each goes before the first sitting at or after it.
+fn schedule(e: openspaces.Event, now: str, mut v: web.View<Msg>) {
+    v.h1() { v => v.text("Schedule") }
+    let all = e.sittings()
+    if all.is_empty() { note(mut v, "The rooms and times aren't set yet.") }
+    let next = e.now_at(openspaces.conference_time(now))
+    let day = ""
+    let activity_index: u64 = 0
+    for i in 0..=all.len() {
+        let limit = if i == all.len() { "9999" } else { all[i][0].start.clone() }
+        while activity_index < e.activities.len() && e.activities[activity_index].at <= limit {
+            let a = e.activities[activity_index].clone()
+            if a.at[0..10] != day { day = a.at[0..10].clone(); heading(mut v, openspaces.day_words(a.at)) }
+            activity(e, a, mut v)
+            activity_index += 1
+        }
+        if i == all.len() { break }
+        let first = all[i][0].clone()
+        if first.date() != day { day = first.date(); heading(mut v, first.full_day()) }
+        let free = all[i].filter { slot => e.at(slot.id) is .None }
+        let key = "time-${first.id}"
+        v.section(key: key, class: "card sitting") { v =>
+            if i == next && i > 0 { v.attr("data-now", "") }
+            let left = if free.is_empty() { "" } else if free.len() == 1 { "1 room free" } else { "${free.len()} rooms free" }
+            heading(mut v, txt.dotted([first.times(), left]))
+            v.div(class: "rooms") { v =>
+                for room in e.rooms {
+                    for slot in all[i] {
+                        if slot.room != room.id { continue }
+                        let room_key = "room-${room.id}"
+                        v.div(key: room_key, class: "room") { v =>
+                            v.h3() { v => v.text(room.name) }
+                            if e.at(slot.id) is .Some(t) { topic_link(e, t, "schedule", "", mut v) }
+                            else if e.may_join() { v.button("free-${slot.id}", "Free", open(.Propose(slot.id))) }
+                            else { note(mut v, "Free") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

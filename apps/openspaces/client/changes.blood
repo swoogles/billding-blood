@@ -1,0 +1,100 @@
+namespace openspaces.client
+
+/// Draws are never retried: a second draw could assign seats for another night.
+priv fn State.send(mut s: State, method: web.Method, path: str, body: str, mut c: web.Cmds<Msg>) {
+    s.made += 1
+    s.writing = true
+    let headers: Vec<(str, str)> = if path == "/talks/draw" { [] } else { [("X-Op", "${s.seed}-${s.made}")] }
+    c.fetch("write", "$API$path", web.FetchOptions { method, headers, body: .Json(body.clone()) })
+}
+
+fn State.act(mut s: State, a: Action, mut c: web.Cmds<Msg>) {
+    if s.writing { return }
+    s.trouble = ""
+    match a {
+        .Vote(id, yes) => {
+            openspaces.vote_here(mut s.seen.event, id, yes)
+            s.send(.Put, "/topics/$id/vote", std.json.encode(openspaces.Vote { interested: yes }), mut c)
+        },
+        .PlaceTopic(id, from, to) => {
+            openspaces.move_here(mut s.seen.event, id, to)
+            s.send(.Put, "/topics/$id/slot", std.json.encode(openspaces.Placement { from, to }), mut c)
+        },
+        .Trade(id, slot, other, other_slot) => {
+            openspaces.swap_here(mut s.seen.event, id, other)
+            s.send(.Put, "/topics/$id/swap", std.json.encode(openspaces.Swap { slot, other: other.clone(), other_slot }), mut c)
+        },
+        .Interest(id, yes) => s.send(.Put, "/activities/$id/interest", std.json.encode(openspaces.Vote { interested: yes }), mut c),
+        .Start(title, leaving) => s.send(.Post, "/projects", std.json.encode(openspaces.NewProject { id: "${s.seed}-${s.made}", title: title.clone(), leaving: leaving.clone() }), mut c),
+        .Join(id) => s.send(.Put, "/projects/$id/join", "{}", mut c),
+        .Leave(id) => s.send(.Put, "/projects/$id/leave", "{}", mut c),
+        .Talk(yes) => s.send(.Put, "/talk", std.json.encode(openspaces.Taking { participating: yes }), mut c),
+        .Draw => s.send(.Post, "/talks/draw", "{}", mut c),
+        .Stop => {
+            s.locating = true
+            c.fetch("location", "$API/where", web.FetchOptions { method: .Delete })
+        },
+        .Demo(topics, projects) => {
+            s.changing_demo = true
+            let demo = openspaces.Chaos { allowed: true, topics, projects }
+            c.fetch("change-demo", "$API/demo", web.FetchOptions { method: .Put, body: .Json(std.json.encode(demo)) })
+        },
+        .Clear => {
+            s.changing_demo = true
+            c.fetch("change-demo", "$API/demo", web.FetchOptions { method: .Delete })
+        },
+    }
+}
+
+pub fn leaving(p: openspaces.Project, name: str) -> str {
+    match p.without(name) {
+        .Carries => "You'll leave “${p.title}”.",
+        .HandsTo(next) => "You'll hand ownership of “${p.title}” to $next.",
+        .Ends => "“${p.title}” will be deleted since no one else has joined.",
+    }
+}
+
+fn State.submit(mut s: State, f: web.Form, mut c: web.Cmds<Msg>) {
+    if s.writing { return }
+    s.trouble = ""
+    let text = (f.get("title") ?? s.typed.clone()).trim()
+    let key = "${s.seed}-${s.made}"
+    match s.sheet.clone() {
+        .Propose(slot) => {
+            if openspaces.title_problem(text) is .Some(why) { s.trouble = why; return }
+            let p = openspaces.Proposal { id: key, title: text, slot }
+            openspaces.propose_here(mut s.seen.event, p)
+            s.send(.Post, "/topics", std.json.encode(p), mut c)
+        },
+        .Rename(id) => {
+            if openspaces.title_problem(text) is .Some(why) { s.trouble = why; return }
+            for t in mut s.seen.event.topics { if t.id == id { t.title = text.clone() } }
+            s.send(.Put, "/topics/$id/title", std.json.encode(openspaces.Title { title: text }), mut c)
+        },
+        .Activity(id) => {
+            s.day = f.get("day") ?? ""
+            s.time = f.get("time") ?? ""
+            let at = "${s.day}T${s.time}"
+            if openspaces.activity_problem(text) is .Some(why) { s.trouble = why; return }
+            if !openspaces.at_is_valid(at) { s.trouble = "Please choose a valid date and time"; return }
+            if !openspaces.within(at, s.seen.event.from, s.seen.event.to) {
+                s.trouble = "Pick a time within ${openspaces.DAYS_AROUND} days of the conference's sessions."
+                return
+            }
+            if id.is_empty() {
+                s.send(.Post, "/activities", std.json.encode(openspaces.NewActivity { id: key, text, at }), mut c)
+            } else {
+                s.send(.Put, "/activities/$id", std.json.encode(openspaces.ActivityEdit { text, at }), mut c)
+            }
+        },
+        .Project(id) => {
+            if openspaces.project_problem(text) is .Some(why) { s.trouble = why; return }
+            if !id.is_empty() {
+                s.send(.Put, "/projects/$id/title", std.json.encode(openspaces.Title { title: text }), mut c)
+            } else if s.seen.event.my_project() is .Some(p) {
+                s.sheet = .Confirm("Create “$text”? ${leaving(p, s.seen.event.name)}", "Leave & create", .Start(text, p.id.clone()))
+            } else { s.act(.Start(text, ""), mut c) }
+        },
+        _ => {},
+    }
+}
