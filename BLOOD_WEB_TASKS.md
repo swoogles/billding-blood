@@ -74,7 +74,7 @@ BROWSER=webkit DB_FROM=bb_task_t4 node apps/<app>/tests/preview.cjs   # WebKit
 again: `bus/preview`, `feasts/preview@webkit`, `hali/preview`, `list/preview`, `highlights/update@webkit`, `at_once`.
 
 While you work, `PREVIEWS=1 ./build.sh` then `DB=bb_task_t4 node e2e/all.cjs --changed` runs only the suites your change can
-break, in a few minutes. Only `dance` is allowed to fail (it always does). `ship.mjs check` runs them all at the end.
+break, in a few minutes. Only `dance` and `at_once` are allowed to fail (T16). `ship.mjs check` runs them all at the end.
 
 ### Blood mistakes the compiler will catch, and the fix
 
@@ -189,6 +189,10 @@ Easy ones first. Each says which files it may change.
   the island needs out of `client` so the island doesn't depend on it. Measure the size before and after; every Dance suite must pass.
 
 ### T16 Flaky suites (**open**, medium)
+- First `at_once`: "stops when told to" now takes 5.0–5.05 s against its 5 s limit three runs in four, on `main` as it is. Every
+  background loop in `server/main.blood` checks its stop flag each second, so look for what else waits about 5 s after SIGTERM
+  (open connections, the worker pool, a request in flight). When it passes 10 runs in 10, take `at_once` off `ALLOWED_TO_FAIL` in
+  `tools/ship.mjs`.
 - These sometimes fail and pass when run again: `feasts/preview@webkit` ("Importing a module script failed", a page error while
   the page goes offline or reloads), `bus/preview`, `hali/preview`, `list/preview`, `highlights/update@webkit`, and `at_once`
   ("stops when told to"). `tools/ship.mjs` reruns a failed suite twice by itself, so they slow shipping rather than block it.
