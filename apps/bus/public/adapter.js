@@ -47,12 +47,40 @@ const ROW = 44, place = smooth => {
   const at = [...list.children].indexOf(chosen)
   if (at >= 0) list.scrollTo({ top: at * ROW, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' })
 }
+// The wheel clips its contents. Carry the two labels over its edge in a temporary, non-interactive layer.
+let before
+for (const event of ['pointerdown', 'keydown', 'click']) document.addEventListener(event, e => {
+  const from = list?.querySelector('[aria-selected=true]') ?? e.target.closest?.('.times')
+  before = from && !matchMedia('(prefers-reduced-motion: reduce)').matches
+    ? { article: from.closest('article'), boxes: [...from.querySelectorAll('span')].map(s => s.getBoundingClientRect()) }
+    : null
+}, true)
+function travel(to) {
+  const was = before
+  before = null
+  if (!to || was?.article !== to.closest('article')) return
+  to.querySelectorAll('span').forEach((span, i) => {
+    const a = was.boxes[i], b = span.getBoundingClientRect()
+    if (!a || !b.width || !a.width) return
+    const label = span.cloneNode(true), style = getComputedStyle(span)
+    label.className = 'travelling-time'
+    label.setAttribute('aria-hidden', 'true')
+    Object.assign(label.style, { font: style.font, color: style.color, top: `${b.top}px`, left: `${b.left}px`, width: `${b.width}px` })
+    document.body.append(label)
+    const dx = a.left - b.left + (a.width - b.width) / 2, dy = a.top - b.top + (a.height - b.height) / 2
+    const options = { duration: 300, easing: 'ease-out' }
+    span.animate([{ opacity: 0 }, { opacity: 0 }], options)
+    label.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], options).finished.finally(() => label.remove())
+  })
+}
 function wheel() {
   const now = island.querySelector('.wheel [role=listbox]'), pick = now?.querySelector('[aria-selected=true]')
   if (now !== list) {
+    const pair = ride?.querySelector('.times')
     if (!now && ride?.isConnected && (!document.activeElement || document.activeElement === document.body)) ride.querySelector('.times')?.focus({ preventScroll: true })
     ;[list, chosen, ride] = [now, pick, now?.closest('article')]
     if (now) { place(false); now.focus({ preventScroll: true }) }
+    travel(now ? pick : pair)
   } else if (now && pick !== chosen) { chosen = pick; place(true) }
 }
 const stopped = () => {

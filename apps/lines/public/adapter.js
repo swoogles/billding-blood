@@ -1,15 +1,10 @@
-import { start } from './start.js'
+import { start, reply } from './start.js'
 
 start({ app: 'lines', name: 'Learn your lines', worker: '/next/sw.js', cache: 'lines-next' })
 
 const island = document.getElementById('lines')
 const field = () => island.querySelector('input[name=heard]')
-function tell(text) {
-  const input = field()
-  if (!input) return
-  input.value = text
-  input.dispatchEvent(new Event('input', { bubbles: true }))
-}
+const tell = text => reply(island, 'input[name=heard]', text)
 addEventListener('online', () => tell('online'))
 addEventListener('offline', () => tell('offline'))
 // First visit: the initial library request may have preceded the worker.

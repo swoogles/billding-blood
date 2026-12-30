@@ -44,11 +44,14 @@ main > * { width: 100%; max-width: 688px; margin-inline: auto; box-sizing: borde
 .ride.front article { z-index: 2 }
 /* Once, a ride slides aside for a moment to show it can be swiped away (bus.client.State.hint). */
 @media (prefers-reduced-motion: no-preference) {
+  .ride.front article { box-shadow: 0 4px 14px rgb(0 0 0 / calc(var(--shift, 0) * .22)) }
   .ride.peek article { animation: ride-peek 1.15s .45s ease-in-out }
   @keyframes ride-peek { 0%, 100% { transform: translateX(0) } 34%, 58% { transform: translateX(-94px) } }
 }
 .wait { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 52px; padding: 0 10px 0 40px; font-size: 14px; color: var(--soft); background: var(--paper) }
 .wait::before { content: ""; position: absolute; left: 17px; top: 0; bottom: 0; border-left: 2px dashed var(--soft) }
+.ride article.editing::before { content: ""; position: absolute; left: 17px; top: 85px; bottom: 0; border-left: 2px dashed var(--soft) }
+.travelling-time { position: fixed; pointer-events: none; z-index: 3; text-align: center; margin: 0 }
 .wait p { width: 101px; text-align: center }
 .wait.missed { color: var(--red) }
 .wait.missed p { width: auto; font-weight: 700 }
