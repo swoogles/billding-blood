@@ -1343,10 +1343,9 @@ canvas page at `/`, on the same server, sign-in and data. No server change.
     The canvas page's Playful setting (a little bounce) isn't read. The cart fill is still the CSS transition. `list.wasm` grew to
     587,728 B raw, 233,470 B gzip (+34 KB, +14 KB); the motion chunk is 1,380 B gzip.
 - **Regressions:**
-  - No "Open recipe" link to Feasts.
-  - No warning before signing out with pending changes. `web/menu.js` has no hook for it, and adding one changes a shared file.
-  - No Update button. No look when the page is shown again; it relies on the stream and the queue's poll.
-  - No `Undo` keyboard shortcut.
+  - Closed since: the warning before signing out, the Update button, looking when shown again (`start.js`), Ctrl/Cmd+Z for Undo
+    (`v.on_shortcut`), and "Open <recipe>" in an item's form, a link to Feasts through the bar's address for it (`data-app`, in
+    `start.js`; it says so when the person isn't let into Feasts).
   - The bar has words but no icons.
   - The two pages keep their offline copies and queues apart (`list-next-*` against `list.kept.*` and `list.outbox`).
 - **Handwritten JS:** `adapter.js` 41 lines: the seed (3), `start()` (1), and the heads-up through the canvas worker (subscribe and
@@ -1440,4 +1439,5 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-30 | Lines, OpenSpaces, Feasts; shared regressions and polish | `web-next-integration` | `blood test` 794/794, `blood check`, `./build.sh`, `node e2e/all.cjs` 91/92 (known `dance`; `feasts/preview@webkit` and `bus/preview` passed on rerun) | 14 apps at /next/; Update button, push in both workers, shared bar CSS, Lists sign-out warning and Playful motion, Discuss offline audio, Bus time flight and swap shadow | Dance |
 | 2026-12-30 | Dance at /next/ | `web-next-dance` | `blood test` 797/797, `./build.sh`, `node e2e/all.cjs` 93/94 (known `dance`; `hali/preview`, `feasts/preview`, `bus/preview` passed on rerun) | 15 apps at /next/; Dance reuses the canvas controller and stage modules | Physics, Traffic (page only, if at all); warnPending for the queuing apps |
 | 2026-12-30 | Sign-out warning for every queuing preview | `main` | Feasts, Sayings, TRMNL and OpenSpaces previews in Chromium and WebKit (8 runs, all good); the warning checked directly | `warnPending` in four more adapters; a highlight post on Feasts' trip | Physics, Traffic, if at all; #71 |
-| 2026-12-30 | Traffic's small roads; looking again when shown | `web-next-pt` from `0da4a5c` | `blood test` 802/802, `./build.sh`, `node e2e/all.cjs` 94/96 (known `dance`; `at_once` "stops when told to" failed twice, passed alone) | 16 apps at /next/; Physics stays; every preview looks again when shown or back online | Per-app regressions: Lists' recipe link and Undo shortcut, Sayings live updates, form focus |
+| 2026-12-30 | Traffic's small roads; looking again when shown | `web-next-pt` from `0da4a5c` | `blood test` 802/802, `./build.sh`, `node e2e/all.cjs` 94/96 (known `dance`; `at_once` "stops when told to" failed twice, passed alone) | 16 apps at /next/; Physics stays; every preview looks again when shown or back online | Per-app regressions: Sayings live updates, form focus |
+| 2026-12-30 | Lists: Open recipe in Feasts, Ctrl/Cmd+Z | `web-next-pt` | `list/preview` in Chromium and WebKit, `node e2e/all.cjs --changed` | links into another app go through the bar (`data-app`) | Sayings live updates, form focus |

@@ -395,6 +395,9 @@ priv fn tucked(s: State, mut v: web.View<Msg>, key: str, ghosts: Vec<Ghost>, mov
 /// Taking back the last change, and on a trip the aisle of what was just ticked.
 priv fn undo_bar(s: State, mut v: web.View<Msg>) {
     let .Some(u) = s.held.b.undo else { return }
+    // Ctrl+Z, or Cmd+Z on a Mac, as on the canvas page; in a field it stays the field's own.
+    v.on_shortcut("undo-ctrl", "z", web.ShortcutOptions { ctrl: true }) { move _k => .Undo }
+    v.on_shortcut("undo-meta", "z", web.ShortcutOptions { meta: true }) { move _k => .Undo }
     v.div(key: "undo", class: "undo", role: "status") { v =>
         v.span() { v => v.text(u.what) }
         if !s.asking.is_empty() { v.button("aisle", "Aisle", .Open(.Ask, s.asking.clone())) }
@@ -507,6 +510,14 @@ priv fn sheet(s: State, mut v: web.View<Msg>) {
                 }
                 if list.find_row(s.held.b.view, s.editing) is .Some(p) && !p.row.recipes.is_empty() {
                     v.p(class: "detail") { v => v.text("For ${std.text.join(p.row.recipes.map { r => r.title.clone() }, ", ")}") }
+                    // Over to Feasts, which decides what a recipe needs (web/blood-web/start.js finds its address).
+                    v.ul(class: "recipes") { v =>
+                        for r in p.row.recipes {
+                            v.li(key: r.id) { v =>
+                                v.link("/?show=buy&recipe=${txt.url_part(r.id)}") { v => v.attr("data-app", "feasts"); v.attr("data-native", ""); v.text("Open ${r.title}") }
+                            }
+                        }
+                    }
                 }
                 v.div(class: "buttons") { v =>
                     v.submit("Save", class: "primary")

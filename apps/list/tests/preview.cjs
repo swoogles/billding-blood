@@ -62,8 +62,19 @@ run(async person => {
   await p.getByRole('button', { name: 'Save', exact: true }).click()
   await until('moved to another section', () => sql(`SELECT section FROM list.items WHERE list_id='${id}' AND name='flour'`) === 'Frozen')
   await until('and Undo is offered', has(p, 'flour → Frozen'))
-  await press(p, 'Undo')
+  // Ctrl+Z, as on the canvas page.
+  await p.keyboard.press('Control+z')
   await until('Undo moves it back', () => sql(`SELECT section FROM list.items WHERE list_id='${id}' AND name='flour'`) === 'Pantry')
+
+  // What an item is for opens in Feasts, through its sign-in.
+  sql(`UPDATE list.parts SET recipe_id='r${id}', recipe_title='Pancakes' WHERE item_id IN (SELECT id FROM list.items WHERE list_id='${id}' AND name='flour')`)
+  await p.reload()
+  await p.getByRole('button', { name: 'Edit flour', exact: true }).click()
+  await until('the recipe it is for', has(p, 'For Pancakes', 'Open Pancakes'))
+  await p.getByRole('link', { name: 'Open Pancakes' }).click()
+  await until('over in Feasts, on that recipe', () => { const u = new URL(p.url()); return u.hostname.startsWith('feasts.') && decodeURIComponent(u.href).includes(`recipe=r${id}`) })
+  await p.goto(`${p.site}${at}`)
+  await until('and back', has(p, 'curly kale', 'flour'))
 
   // Removing, and bringing it back.
   await p.getByRole('button', { name: 'Edit flour', exact: true }).click()

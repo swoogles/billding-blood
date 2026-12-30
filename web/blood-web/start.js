@@ -19,7 +19,7 @@ export function start({ app, name, worker, cache, warnPending = false, forgetFil
     const n = await pending(`${cache}-outbox`)
     return !n || confirm(`${n} ${n === 1 ? "change hasn't" : "changes haven't"} been saved yet. Sign out and lose ${n === 1 ? 'it' : 'them'}?`)
   } : undefined
-  menu(app, name, { saved: kept(app), beforeLogout, display, forget: () => Promise.all([
+  const bar = menu(app, name, { saved: kept(app), beforeLogout, display, forget: () => Promise.all([
     forgetFiles?.(),
     caches.delete(`${cache}-data`),
     new Promise(done => { const r = indexedDB.deleteDatabase(`${cache}-outbox`); r.onsuccess = r.onerror = r.onblocked = done }),
@@ -36,6 +36,16 @@ export function start({ app, name, worker, cache, warnPending = false, forgetFil
       document.getElementById('apps')?.prepend(update)
     }, { once: true })
   }
+  // A link with data-app goes to that path in another of these apps, at the address the bar has for it, through its sign-in.
+  document.addEventListener('click', e => {
+    const a = e.target.closest?.('a[data-app]')
+    if (!a) return
+    e.preventDefault()
+    e.stopPropagation()
+    const there = bar.address(a.dataset.app, a.getAttribute('href'))
+    if (there) location.assign(there)
+    else alert("You haven't been let into that app.")
+  }, true)
   // Looking again when the page is shown again, or the connection is back: blood-web has no event for either, so an island that wants
   // to puts a hidden button in a [data-look] part, and it's pressed.
   const look = () => { if (document.visibilityState === 'visible') for (const b of document.querySelectorAll('[data-look] button')) b.click() }
