@@ -27,10 +27,10 @@ e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's 
 2. [x] **Feasts** (queues writes offline: use the worker's `queued`, as Sayings; check each write is safe to replay).
 3. [x] **Lines, OpenSpaces, Dance** (live updates; Dance has music, a stage and a dozen canvas suites). All three done.
 4. [ ] **Physics, Traffic**: keep their drawing modules; only the page around them, if at all.
-5. [ ] **Shared regressions:** done: an Update button (`start.js`, on `controllerchange` after the first install), a shared
+5. [ ] **Shared regressions** (all but a filled `Env.now_ms`, which waits on upstream #71): done: an Update button (`start.js`, on `controllerchange` after the first install), a shared
    `reply()` for the hidden-field bridge, `web/blood-web/bar.css`, push handling in both workers (`web/parts/push.js`), and Lists'
-   sign-out warning (`warnPending`, a `beforeLogout` hook in `web/menu.js`). Left: warnPending for Feasts, Sayings, TRMNL and OpenSpaces
-   (their suites sign out with work waiting); and for blood-web pages; refresh on being shown again and a filled
+   sign-out warning (`warnPending`, a `beforeLogout` hook in `web/menu.js`). warnPending is on for Lists, Feasts, Sayings, TRMNL and OpenSpaces, and the three
+   suites that sign out with work waiting check the warning. Left: for blood-web pages; refresh on being shown again and a filled
    `Env.now_ms` (upstream #71); a shared island↔page channel (Help, Bus, Discuss and Sayings each wrote a hidden-field
    bridge); shared bar/button CSS; a push hook in `web/blood-web/sw.js`; Lists' sign-out warning (a hook in `web/menu.js`).
 6. [x] **Polish noted by workers** (all done: Discuss audio is kept whole with `web/files.js` and plays offline): Lists checked rows turn white and "Playful" motion; Bus times flying to the wheel and
@@ -1146,8 +1146,7 @@ sign-in, API and data. No server change.
   denials, search, a recipe's needs and trip, live changes from Lists, edits keeping unknown fields, cooking with step ingredients,
   timers surviving a reload, two queued saves surviving an offline reload and sent in order, servings, reading a link and photos
   through a stand-in for Claude, delete with Undo and restore, and signing out dropping the queue and kept recipes.
-- **Regressions.** No warning before signing out with pending changes (the shared `warnPending` would make the suite's sign-out
-  dismiss; to do with the test). The two pages keep separate offline copies.
+- **Regressions.** The two pages keep separate offline copies.
 
 ### Discuss
 
@@ -1418,3 +1417,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-30 | Highlights at /next/, step 2 | `web-highlights-next` from `f66a6c0` | `blood test` 780/780, `blood check`, `./build.sh`, `node e2e/all.cjs --changed` 85/86 (known `dance`; `list/preview` passed on rerun), all six Highlights runs good | Both directions, address and offline reload; pilot retained. #66 open; #71 awaiting API decision | Feasts |
 | 2026-12-30 | Lines, OpenSpaces, Feasts; shared regressions and polish | `web-next-integration` | `blood test` 794/794, `blood check`, `./build.sh`, `node e2e/all.cjs` 91/92 (known `dance`; `feasts/preview@webkit` and `bus/preview` passed on rerun) | 14 apps at /next/; Update button, push in both workers, shared bar CSS, Lists sign-out warning and Playful motion, Discuss offline audio, Bus time flight and swap shadow | Dance |
 | 2026-12-30 | Dance at /next/ | `web-next-dance` | `blood test` 797/797, `./build.sh`, `node e2e/all.cjs` 93/94 (known `dance`; `hali/preview`, `feasts/preview`, `bus/preview` passed on rerun) | 15 apps at /next/; Dance reuses the canvas controller and stage modules | Physics, Traffic (page only, if at all); warnPending for the queuing apps |
+| 2026-12-30 | Sign-out warning for every queuing preview | `main` | Feasts, Sayings, TRMNL and OpenSpaces previews in Chromium and WebKit (8 runs, all good); the warning checked directly | `warnPending` in four more adapters; a highlight post on Feasts' trip | Physics, Traffic, if at all; #71 |

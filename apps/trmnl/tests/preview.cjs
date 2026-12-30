@@ -187,8 +187,10 @@ run(async person => {
   const fun = () => lineup().playlist.find(s => s.screen === 'fun').on
   await p.getByRole('checkbox', { name: 'Fun' }).click()
   await until('another waits', has(p, '1 waiting to save'))
+  const warned = new Promise(r => p.once('dialog', async d => { r(d.message()); await d.accept() }))
   await p.getByRole('button', { name: 'Account' }).click()
   await p.click('#account >> text=Sign out')
+  check('warns before losing the change, and goes on when told to', (await warned).includes("1 change hasn't been saved"))
   // Signing out needs the server, which is gone; what the page kept is dropped first, then it goes to sign out, and can't. (Chromium
   // leaves for its error page; WebKit stays where it was.)
   await until('it drops what waited, and tries to sign out', async () => !p.url().endsWith(HOME) ||

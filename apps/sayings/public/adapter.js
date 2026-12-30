@@ -17,7 +17,7 @@ for (let at = 0, end = Date.now() + 24 * month; at < end; at += month) {
 const kids = Object.keys(localStorage).filter(k => k.startsWith('sayings.kept.kid ')).map(k => ({ family: k.slice(17), kid: localStorage.getItem(k) }))
 island.dataset.bwProps = props(1, JSON.stringify({ seed: crypto.randomUUID(), now: Date.now(), turns, name: saved.get('name') ?? '', kids }))
 
-start({ app: 'sayings', name: 'Sayings', worker: '/next/sw.js', cache: 'sayings-next' })
+start({ app: 'sayings', name: 'Sayings', worker: '/next/sw.js', cache: 'sayings-next', warnPending: true })
 
 // 2. The island puts what to keep on hidden [data-keep] parts, and asks for photos to go with a [data-send] part; how they went
 //    comes back in its `sent` field. A form that opens takes the focus.

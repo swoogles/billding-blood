@@ -37,4 +37,4 @@ async function small(file, edge = 1200) {
   } finally { URL.revokeObjectURL(url) }
 }
 
-start({ app: 'trmnl', name: 'TRMNL', worker: '/next/sw.js', cache: 'trmnl-next' })
+start({ app: 'trmnl', name: 'TRMNL', worker: '/next/sw.js', cache: 'trmnl-next', warnPending: true })

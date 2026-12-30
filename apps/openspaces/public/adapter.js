@@ -46,4 +46,4 @@ function refresh() {
 addEventListener('online', refresh)
 navigator.serviceWorker?.addEventListener('controllerchange', () => { if (controlled()) tell('controlled') })
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh() })
-start({ app: 'openspaces', name: 'OpenSpaces', worker: '/next/sw.js', cache: 'openspaces-next' })
+start({ app: 'openspaces', name: 'OpenSpaces', worker: '/next/sw.js', cache: 'openspaces-next', warnPending: true })
