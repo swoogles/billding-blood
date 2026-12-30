@@ -1,0 +1,49 @@
+namespace lines.client
+
+priv const SAMPLE: str = "# Doors\n## ACT I\nWATCH: Halt!\n(Waves)\nGUEST & GUARD: Wait.\n## ACT II\nGUARD: Come in.\nGUEST: Thanks."
+
+test "a shared part with spaces and punctuation and both endpoints survives a reload" {
+    let p = Place { play: "hamlet", part: "FIRST GUARD'S FRIEND", view: "first-letters", from: .Some(0), to: .Some(3) }
+    assert Place.of(p.address()) == p
+    assert Place.of(HOME).library()
+}
+
+test "a shared speech is the learner's turn, and directions aren't said" {
+    let s = State { place: Place { part: "GUEST" } }
+    s.open(SAMPLE.clone())
+    s.read_on(0)
+    assert s.reading == .Speaking(1)
+    assert s.aloud(1) == "Halt!"
+    s.read_on(2)
+    assert s.reading == .Waiting && s.at == .Some(0)
+    on(mut s, .Continue, mut web.Cmds.new<Msg>())
+    assert s.reading == .Speaking(4)
+    on(mut s, .Stop, mut web.Cmds.new<Msg>())
+    on(mut s, .Heard("done"), mut web.Cmds.new<Msg>())
+    assert s.reading == .Off
+}
+
+test "moving either end past the other keeps one act, and changing hints keeps the line" {
+    let s = State { place: Place { part: "GUEST", to: .Some(0) } }
+    s.open(SAMPLE.clone())
+    s.picker = .From
+    s.choose(2)
+    assert s.place.to == .Some(1) && s.mine == [5]
+    on(mut s, .Step(0), mut web.Cmds.new<Msg>())
+    s.picker = .View
+    s.choose(3)
+    assert s.at == .Some(0) && s.target == 4 && s.practice() == .FirstLetters
+    s.picker = .To
+    s.choose(1)
+    assert s.place.from == .Some(0) && s.mine == [2]
+}
+
+test "a late offline copy cannot restore a signed-out library" {
+    let s = State {}
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Library(false, .Err(.Status(401, ""))), mut c)
+    let items: Vec<lines.MyScriptInfo> = [lines.MyScriptInfo { id: "one", title: "Doors", updatedAt: "" }]
+    let r = web.Reply { status: 200, headers: [], body: std.bytes.of_str(std.json.encode(items)) }
+    on(mut s, .Library(true, .Ok(r)), mut c)
+    assert s.load == .SignedOut && s.library.items.is_empty()
+}

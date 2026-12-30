@@ -1,0 +1,117 @@
+// Run with a migrated DB_FROM and PLAYWRIGHT, after node apps/lines/build.mjs.
+const { HOME, has, words, press } = require('../../../e2e/next.cjs')('lines')
+const { run, check, until, shot, ready, down, up, sql, signOut, serverErrors } = require('../../../e2e/harness.cjs')
+
+const title = `Two voices ${Date.now()}`
+const script = `# ${title}
+## ACT I
+WATCH: Good morning.
+(Waves)
+GUEST: Is it? I hadn't noticed.
+## ACT II
+WATCH: Look outside.
+GUEST: Still raining.`
+const open = (p, name) => p.getByRole('link', { name, exact: true }).click()
+const params = p => new URL(p.url()).searchParams
+
+run(async person => {
+  const out = await person('lines', '', HOME)
+  await until('public library', has(out, 'Sign in to add your own', 'Hamlet'))
+  check('sign in returns to preview', await out.locator('main a.primary').getAttribute('href') === `/auth/signin?return=${encodeURIComponent(HOME)}`)
+  check('private library needs sign-in', (await out.api('GET', '/api/mine')).status() === 401)
+  await open(out, 'Hamlet')
+  await until('asks for a part', has(out, 'Which part is yours?', 'HAMLET'))
+  await press(out, 'HAMLET')
+  await until('part in address', () => params(out).get('as') === 'HAMLET')
+  await press(out, 'Show: Whole script')
+  await until('practice choices', has(out, 'Back', 'Blank', 'First words', 'First letters'))
+  await press(out, 'First letters')
+  await press(out, '›')
+  await until('first line', () => out.isVisible('.current .hint'))
+  await shot(out, 'lines-practice')
+  check('cue scrolls with it', await out.evaluate(() => {
+    const box = document.querySelector('main').getBoundingClientRect()
+    const top = document.querySelector('.current').getBoundingClientRect().top
+    return top >= box.top && top < box.bottom
+  }))
+  await out.goBack()
+  await until('back to plays', has(out, 'Macbeth'))
+
+  const p = await person('lines', 'admin@example.com', HOME)
+  await until('signed in', has(p, 'Add a script'))
+  await ready(p)
+  await press(p, 'Add a script')
+  await p.fill('textarea', 'nonsense')
+  await press(p, 'Save')
+  await until('refused', has(p, 'No speeches found'))
+  await press(p, 'Cancel')
+  await press(p, 'Add a script')
+  check('draft survives refusal', await p.inputValue('textarea') === 'nonsense')
+  await p.fill('textarea', script)
+  await press(p, 'Save')
+  await until('saved and opened', has(p, 'WATCH', 'GUEST'))
+  const id = params(p).get('mine')
+  const other = await person('lines', 'other@example.com', HOME)
+  await until('second library', has(other, 'Add a script'))
+  check('private to its owner', !(await words(other)).includes(title) && (await other.api('GET', `/api/mine/${id}`)).status() === 404)
+  await press(p, 'GUEST')
+  await until('whole script', has(p, 'Part: GUEST', '2 lines', 'Still raining.'))
+  await press(p, 'Show: Whole script')
+  await press(p, 'Blank')
+  await until('own speeches hidden', async () => !(await words(p)).includes('raining'))
+  await p.locator('.hint').first().click()
+  await until('one word', has(p, 'Is'))
+  await press(p, 'Show my lines')
+  await until('all shown', has(p, 'Still raining.'))
+  await press(p, 'Hide my lines')
+  for (const [key, count] of [['End', '2/2'], ['ArrowLeft', '1/2'], ['ArrowRight', '2/2'], ['Home', '1/2']]) {
+    await p.keyboard.press(key)
+    await until(key, has(p, count))
+  }
+  await press(p, 'From: the start')
+  await press(p, 'ACT II')
+  await until('range', has(p, '1 lines', 'From: ACT II'))
+  await p.reload()
+  await until('deep link', has(p, 'Part: GUEST', 'Show: Blank', 'From: ACT II'))
+  await press(p, 'From: ACT II')
+  await press(p, 'The start')
+  // Drive the platform callbacks ourselves; CI has no installed voices.
+  await p.evaluate(() => {
+    window.spoken = []
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class { constructor(text) { this.text = text } } })
+    Object.defineProperty(window, 'speechSynthesis', { value: { cancel() {}, speak(u) { window.spoken.push(u) } } })
+  })
+  await press(p, 'Read cues')
+  await until('reads cue without directions', () => p.evaluate(() => window.spoken[0]?.text === 'Good morning.'))
+  await press(p, 'Stop')
+  await p.evaluate(() => window.spoken[0].onend({ type: 'end' }))
+  await press(p, 'Read cues')
+  await p.evaluate(() => window.spoken[1].onend({ type: 'end' }))
+  await until('waits for my line', has(p, 'Said it: go on', '1/2'))
+  await press(p, 'Said it: go on')
+  await until('reads on', () => p.evaluate(() => window.spoken[2]?.text === 'Look outside.'))
+  await open(p, 'All plays')
+  await until('listed', has(p, title))
+  await down()
+  await p.reload()
+  await until('offline library', has(p, 'Offline', title))
+  await open(p, title)
+  await until('offline private script', has(p, 'GUEST'))
+  await p.goBack()
+  await until('offline back', has(p, 'Macbeth'))
+  await open(p, 'Macbeth')
+  await until('never opened here', has(p, 'MACBETH'))
+  await up()
+  await p.goto(p.site + HOME)
+  await until('online again', has(p, title))
+  await press(p, 'Delete')
+  await until('asks first', has(p, "This can't be undone."))
+  await press(p, 'Confirm delete')
+  await until('deleted', () => sql(`SELECT count(*) FROM lines.scripts WHERE title = '${title}'`) === '0')
+  await until('gone', async () => !(await words(p)).includes(title))
+  await Promise.all([p.waitForNavigation(), signOut(p)])
+  await p.goto(p.site + HOME)
+  await until('signed out', has(p, 'Sign in to add your own'))
+  check('private cache gone', !await p.evaluate(() => caches.has('lines-next-data')))
+  check('no server errors', serverErrors().length === 0, serverErrors())
+})
