@@ -1,0 +1,205 @@
+namespace lines.client
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.on_route() { move p: Place => .Went(move p) }
+    v.on_fetch("kept") { move r => .Library(true, move r) }
+    v.on_fetch("mine") { move r => .Library(false, move r) }
+    v.on_fetch("copy") { move r => .Script(true, move r) }
+    v.on_fetch("script") { move r => .Script(false, move r) }
+    v.on_fetch("save") { move r => .Saved(move r) }
+    v.on_fetch("delete") { move r => .Deleted(move r) }
+    v.el("input", key: "heard", hidden: true) { v =>
+        v.attr("type", "hidden")
+        v.attr("name", "heard")
+        v.attr("data-jump", "${s.jump}")
+        v.attr("data-target", "block-${s.target}")
+        if s.reading is .Speaking(b) { v.attr("data-speak", s.aloud(b)) }
+        v.on(web.INPUT) { e => .Some(.Heard(e.value.clone())) }
+    }
+    if s.away { v.p(key: "away", class: "away", role: "status") { v => v.text("Offline") } }
+    if s.place.library() { library(s, mut v) }
+    else if s.book.source.is_empty() {
+        v.main_el(key: "loading") { v =>
+            v.link(HOME) { v => v.text("All plays") }
+            v.p(role: "status") { v => v.text("Opening the script…") }
+        }
+    } else if s.picker != .Closed { choices(s, mut v) }
+    else { practice(s, mut v) }
+}
+
+priv fn trouble(s: State, mut v: web.View<Msg>) {
+    if !s.trouble.is_empty() { v.p(key: "trouble", role: "alert") { v => v.text(s.trouble) } }
+}
+
+priv fn library(s: State, mut v: web.View<Msg>) {
+    if s.adding {
+        v.on_shortcut("cancel", "Escape") { move _ => .Cancel }
+        v.main_el(key: "add") { v =>
+            v.h1() { v => v.text("Add a script") }
+            v.p() { v => v.text("Start each speech with the speaker's name in capitals and a colon, like HAMLET: To be, or not to be.") }
+            v.form("new", MINE, { move f => .Save(move f) }) { v =>
+                v.el("textarea", key: "script", label: "Your script") { v =>
+                    v.attr("name", "script")
+                    v.attr("placeholder", "# My play")
+                    v.value(s.draft)
+                    v.on(web.INPUT) { e => if e.composing { .None } else { .Some(.Typed(e.value.clone())) } }
+                }
+                trouble(s, mut v)
+                v.submit(if s.busy { "Saving…" } else { "Save" }, class: "primary")
+                v.button("cancel", "Cancel", .Cancel, disabled: s.busy)
+            }
+        }
+        return
+    }
+    v.main_el(key: "library") { v =>
+        v.h1() { v => v.text("Learn your lines") }
+        v.p() { v => v.text("Pick a play, then your part.") }
+        v.h2() { v => v.text("Your scripts") }
+        trouble(s, mut v)
+        match s.load {
+            .Loading => v.p(role: "status") { v => v.text("Loading…") },
+            .Failed => v.button("retry", "Try again", .Refresh),
+            .SignedOut => v.link("/auth/signin?return=${txt.url_part(HOME)}", class: "primary") { v =>
+                v.attr("data-native", "")
+                v.text("Sign in to add your own")
+            },
+            .Ready => {
+                for item in s.library.items {
+                    v.div(key: item.id, class: "item") { v =>
+                        if item.id == s.deleting {
+                            v.p() { v => v.text("Delete “${item.title}”? This can't be undone.") }
+                            v.button("confirm", "Confirm delete", .Confirm, class: "danger", disabled: s.busy)
+                            v.button("cancel", "Cancel", .Cancel, disabled: s.busy)
+                        } else {
+                            v.link(Place { mine: item.id.clone() }.address()) { v => v.text(item.title) }
+                            v.button("delete", "Delete", .Delete(item.id.clone()))
+                        }
+                    }
+                }
+                v.button("add", "Add a script", .Add, class: "primary")
+            },
+        }
+        v.h2() { v => v.text("Plays") }
+        for play in lines.plays() {
+            v.div(key: play.id, class: "item") { v =>
+                v.link(Place { play: play.id.clone() }.address()) { v => v.text(play.title) }
+            }
+        }
+    }
+}
+
+priv fn choice(mut v: web.View<Msg>, i: u64, text: str, selected: bool) {
+    v.button("choice-$i", text, .Choose(i), class: if selected { "picked" } else { "" })
+}
+
+priv fn choices(s: State, mut v: web.View<Msg>) {
+    let title = match s.picker {
+        .Part => "Which part is yours?", .View => "How to show your lines",
+        .From => "Start from", .To => "Stop after", .Closed => "",
+    }
+    if !s.place.part.is_empty() { v.on_shortcut("back", "Escape") { move _ => .Open(.Closed) } }
+    v.main_el(key: "choices", class: "choices") { v =>
+        if s.place.part.is_empty() { v.link(HOME) { v => v.text("All plays") } }
+        else { v.button("back", "Back", .Open(.Closed)) }
+        v.h1() { v => v.text(title) }
+        match s.picker {
+            .Closed => {},
+            .Part => {
+                for i in 0..s.book.parts.len() { choice(mut v, i, s.book.parts[i], s.place.part == s.book.parts[i]) }
+            },
+            .View => {
+                for i in 0..lines.PRACTICES.len() { choice(mut v, i, lines.PRACTICES[i].label(), lines.PRACTICES[i] == s.practice()) }
+            },
+            .From | .To => {
+                let from = s.picker == .From
+                let at = if from { s.place.from } else { s.place.to }
+                choice(mut v, 0, if from { "The start" } else { "The end" }, at.is_none())
+                for i in 0..s.book.sections.len() { choice(mut v, i + 1, s.book.sections[i].label, at == .Some(i)) }
+            },
+        }
+    }
+}
+
+priv fn practice(s: State, mut v: web.View<Msg>) {
+    let last = if s.mine.is_empty() { 0 } else { s.mine.len() - 1 }
+    let prev = if s.at is .Some(i) && i > 0 { i - 1 } else { 0 }
+    let next = if s.at is .Some(i) { std.num.min(i + 1, last) } else { 0 }
+    let count = if s.at is .Some(i) { "${i + 1}/${s.mine.len()}" } else { "${s.mine.len()} lines" }
+    let from = if s.place.from is .Some(i) { s.book.sections[i].label.clone() } else { "the start" }
+    let to = if s.place.to is .Some(i) { s.book.sections[i].label.clone() } else { "the end" }
+    v.on_shortcut("first", "Home") { move _ => .Step(0) }
+    v.on_shortcut("prev", "ArrowLeft") { move _ => .Step(prev) }
+    v.on_shortcut("next", "ArrowRight") { move _ => .Step(next) }
+    v.on_shortcut("last", "End") { move _ => .Step(last) }
+    v.el("header", key: "heading") { v =>
+        v.div(class: "row") { v =>
+            v.link(HOME) { v => v.text("All plays") }
+            v.h1() { v => v.text(s.book.script.title) }
+        }
+        v.div(class: "row settings") { v =>
+            v.button("part", "Part: ${s.place.part}", .Open(.Part))
+            v.button("view", "Show: ${s.practice().label()}", .Open(.View))
+            v.button("from", "From: $from", .Open(.From))
+            v.button("to", "To: $to", .Open(.To))
+        }
+        trouble(s, mut v)
+    }
+    let span = s.span()
+    v.main_el(key: "script", class: "script") { v =>
+        for b in span.from..span.until { block(s, b, mut v) }
+    }
+    v.nav(key: "controls", label: "Practice") { v =>
+        v.div(class: "row steps") { v =>
+            v.button("first", "«", .Step(0))
+            v.button("prev", "‹", .Step(prev))
+            v.span(role: "status") { v => v.text(count) }
+            v.button("next", "›", .Step(next))
+            v.button("last", "»", .Step(last))
+        }
+        v.div(class: "row") { v =>
+            if s.practice() != .Full { v.button("show", if s.shown { "Hide my lines" } else { "Show my lines" }, .Show) }
+            match s.reading {
+                .Off => v.button("read", "Read cues", .Read, class: "primary"),
+                .Speaking(_) => v.button("stop", "Stop", .Stop),
+                .Waiting => v.button("continue", "Said it: go on", .Continue, class: "primary"),
+            }
+        }
+    }
+}
+
+priv fn block(s: State, b: u64, mut v: web.View<Msg>) {
+    let id = "block-$b"
+    let own = lines.has_speaker(s.book.script.blocks[b], s.place.part)
+    let current = s.at is .Some(i) && s.mine[i] == b
+    v.div(key: id, id: id, class: if current { "mine current" } else if own { "mine" } else { "" }) { v =>
+        match s.book.script.blocks[b] {
+            .Heading { text, .. } => v.h2() { v => v.text(text) },
+            .Direction(text) => v.p(class: "direction") { v => v.text(text) },
+            .Speech { speakers, lines: said } => {
+                v.h3() { v => v.text(std.text.join(speakers, " & ")) }
+                for l in 0..said.len() {
+                    let direction = lines.is_direction(said[l])
+                    v.p(class: if direction { "direction" } else { "" }) { v =>
+                        if direction || !own || s.shown || s.practice() == .Full { v.text(said[l]) }
+                        else { hints(s, b, l, said[l], mut v) }
+                    }
+                }
+            },
+        }
+    }
+}
+
+priv fn hints(s: State, b: u64, l: u64, text: str, mut v: web.View<Msg>) {
+    let words = lines.words(text, s.practice())
+    for i in 0..words.len() {
+        let key = "$b-$l-$i"
+        if i > 0 { v.text(" ") }
+        if words[i].hint is .Some(hint) && !s.revealed.contains(key) {
+            let label = "Reveal word ${i + 1}: $hint"
+            v.el("button", key: key, class: "hint", label: label) { v =>
+                v.on_click(.Reveal(key.clone()))
+                v.text(hint)
+            }
+        } else { v.span() { v => v.text(words[i].text) } }
+    }
+}

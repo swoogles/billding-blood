@@ -1,0 +1,49 @@
+body {
+  margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  background: var(--paper); color: var(--ink); font: 17px/1.45 system-ui, sans-serif;
+}
+#lines { display: contents }
+#lines > *, #apps { min-width: 0 }
+#apps { grid-row: 5; display: flex; justify-content: flex-end; padding: 4px 8px calc(4px + env(safe-area-inset-bottom)); background: var(--card) }
+.away { grid-row: 1; color: var(--soft); text-align: center }
+header { grid-row: 2; border-bottom: 1px solid var(--edge); padding: 6px 12px }
+main { grid-row: 3; overflow: auto; overscroll-behavior: contain; padding: 16px max(16px, env(safe-area-inset-left)) 32px; overflow-wrap: anywhere }
+main > *, header > *, #lines nav { box-sizing: border-box; width: 100%; max-width: 700px; margin-inline: auto }
+h1 { font-size: 30px; line-height: 1.2; margin-block: 10px }
+header h1 { font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+h2 { font-size: 21px; margin-block: 18px 6px }
+h3 { margin: 0; font-size: 14px; letter-spacing: .04em }
+p { margin-block: 0 }
+.direction { color: var(--soft); font-style: italic }
+.mine { color: var(--purple) }
+.current { border-left: 4px solid var(--purple); background: var(--tint); border-radius: 6px }
+.script { font-size: 19px; line-height: 1.55; padding-bottom: 30vh }
+.script > div { padding: 6px 10px; margin-bottom: 8px }
+:focus-visible { outline: 3px solid var(--purple); outline-offset: 2px }
+#lines :is(button, a), #install .primary {
+  display: inline-flex; justify-content: center; align-items: center; cursor: pointer; box-sizing: border-box;
+  font: 600 16px system-ui, sans-serif; background: var(--card); color: var(--ink); text-decoration: none;
+  border: 1px solid var(--edge); border-radius: 10px; padding: 6px 12px; min-height: 44px;
+}
+#lines :is(.primary, .picked), #install .primary { background: var(--purple); color: var(--card); border-color: var(--purple) }
+#lines :is(.danger, [role=alert]) { color: var(--red) }
+#lines .hint { display: inline-block; vertical-align: baseline; min-height: 0; min-width: 1.7em; padding: 0 .15em; border-radius: 5px; background: var(--tint); color: var(--purple); font: inherit }
+#lines .hint:empty::after { content: '\00a0' }
+.item, .row { display: flex; align-items: center; gap: 6px; margin-block: 5px }
+.item { flex-wrap: wrap }
+.item p { width: 100% }
+#lines .item a, #lines .choices button { flex: 1; justify-content: start; text-align: start }
+#lines main > :is(button, a) { display: flex; margin-block: 6px }
+textarea { display: block; box-sizing: border-box; width: 100%; height: 45dvh; margin-block: 12px; padding: 12px; font: inherit; border: 1px solid var(--edge); border-radius: 10px; background: var(--card); color: var(--ink) }
+form button { margin-right: 8px }
+#lines nav { grid-row: 4; padding-inline: 10px; border-top: 1px solid var(--edge) }
+#lines nav button { flex: 1; min-width: 44px; padding-inline: 6px }
+#lines .steps button { font-size: 22px }
+.steps span { text-align: center; min-width: 6em }
+.settings { overflow-x: auto; white-space: nowrap; padding: 4px }
+header a { flex-shrink: 0 }
+@media (min-width: 680px) {
+  #lines nav { display: flex; gap: 12px }
+  #lines nav .row { flex: 1 }
+}

@@ -1,0 +1,371 @@
+namespace lines.client
+
+pub const HOME: str = "/next/index.html"
+pub const MINE: str = "/api/mine"
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct Place {
+    pub play: str = ""
+    pub mine: str = ""
+    pub part: str = ""
+    pub view: str = ""
+    pub from: Option<u64> = .None
+    pub to: Option<u64> = .None
+}
+
+priv fn param(q: str, name: str) -> str { (try std.url.query_param(q, name)).ok() ?? "" }
+
+pub fn Place.of(path: str) -> Place {
+    let q = path.split("?").get_cloned(1) ?? ""
+    Place {
+        play: param(q, "play"), mine: param(q, "mine"), part: param(q, "as"), view: param(q, "view"),
+        from: (try std.num.parse_u64(param(q, "from"))).ok(), to: (try std.num.parse_u64(param(q, "to"))).ok(),
+    }
+}
+
+pub fn Place.library(p: Place) -> bool { p.play.is_empty() && p.mine.is_empty() }
+
+pub fn Place.address(p: Place) -> str {
+    if p.library() { return HOME }
+    let path = if p.play.is_empty() { "$HOME?mine=${txt.url_part(p.mine)}" } else { "$HOME?play=${txt.url_part(p.play)}" }
+    if !p.part.is_empty() { path.push("&as=${txt.url_part(p.part)}") }
+    if !p.view.is_empty() { path.push("&view=${txt.url_part(p.view)}") }
+    if p.from is .Some(i) { path.push("&from=$i") }
+    if p.to is .Some(i) { path.push("&to=$i") }
+    path
+}
+
+impl web.Route for Place {
+    fn parse(path: str) -> Option<Self> { .Some(Place.of(path)) }
+    fn href(p: Self) -> str { p.address() }
+}
+
+/// Keep the shared types on the page, with their original representations on the wire.
+pub struct Library { pub items: Vec<lines.MyScriptInfo> = [] }
+impl web.Wire for Library {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "lines.client.Library:json") }
+    fn put(l: Self, mut out: web.WireOut) { out.str(std.json.encode(l.items)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(items) = try std.json.decode<Vec<lines.MyScriptInfo>>(src.str()?) else { fail .BadData }
+        Library { items }
+    }
+}
+
+pub struct Book {
+    pub source: str = ""
+    pub script: lines.Script = lines.Script { title: "", blocks: [] }
+    pub sections: Vec<lines.Section> = []
+    pub parts: Vec<str> = []
+}
+
+pub fn book(move source: str) -> Book {
+    let script = lines.parse(source)
+    Book { parts: script.characters(), sections: script.sections(), source, script }
+}
+
+impl web.Wire for Book {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "lines.client.Book:text") }
+    fn put(b: Self, mut out: web.WireOut) { out.str(b.source) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } { book(src.str()?) }
+}
+
+@derive(Copy, Eq, Show, web.Wire)
+pub enum Load { Loading, SignedOut, Ready, Failed }
+@derive(Copy, Eq, Show, web.Wire)
+pub enum Picker { Closed, Part, View, From, To }
+@derive(Copy, Eq, Show, web.Wire)
+pub enum Reading { Off, Speaking(u64), Waiting }
+
+@derive(web.Wire)
+pub struct State {
+    pub place: Place = Place {}
+    pub started: bool = false
+    pub library: Library = Library {}
+    pub load: Load = .Loading
+    pub fresh: bool = false
+    pub away: bool = false
+    pub trouble: str = ""
+    pub adding: bool = false
+    pub draft: str = ""
+    pub deleting: str = ""
+    pub busy: bool = false
+    pub book: Book = Book {}
+    pub picker: Picker = .Closed
+    pub mine: Vec<u64> = []
+    pub at: Option<u64> = .None
+    pub revealed: Vec<str> = []
+    pub shown: bool = false
+    pub reading: Reading = .Off
+    pub target: u64 = 0
+    pub jump: u64 = 0
+}
+
+pub enum Msg {
+    Went(Place)
+    Library(bool, Result<web.Reply, web.FetchErr>)
+    Script(bool, Result<web.Reply, web.FetchErr>)
+    Refresh
+    Add
+    Cancel
+    Typed(str)
+    Save(web.Form)
+    Saved(Result<web.Reply, web.FetchErr>)
+    Delete(str)
+    Confirm
+    Deleted(Result<web.Reply, web.FetchErr>)
+    Open(Picker)
+    Choose(u64)
+    Reveal(str)
+    Show
+    Step(u64)
+    Read
+    Stop
+    Continue
+    Heard(str)
+}
+
+pub fn State.span(s: State) -> lines.Span { s.book.script.span(s.book.sections, s.place.from, s.place.to) }
+pub fn State.practice(s: State) -> lines.Practice { lines.Practice.from_id(s.place.view) }
+
+priv fn State.settle(mut s: State) {
+    s.mine = s.book.script.lines_of(s.place.part, s.span())
+    s.at = .None
+    s.revealed.clear()
+    s.shown = false
+    s.reading = .Off
+    s.picker = if s.place.part.is_empty() { .Part } else { .Closed }
+}
+
+pub fn State.open(mut s: State, move source: str) {
+    if s.book.source == source { return }
+    s.book = book(move source)
+    if !s.book.parts.contains(s.place.part) { s.place.part = "" }
+    if s.place.from is .Some(i) && i >= s.book.sections.len() { s.place.from = .None }
+    if s.place.to is .Some(i) && i >= s.book.sections.len() { s.place.to = .None }
+    s.settle()
+}
+
+pub fn State.cue(s: State, i: u64) -> u64 {
+    let block = s.mine[i]
+    std.num.max(s.span().from, s.book.script.cue_before(block, s.place.part) ?? block)
+}
+
+priv fn State.scroll(mut s: State, b: u64) { s.target = b; s.jump += 1 }
+
+priv fn State.step(mut s: State, i: u64) {
+    if i >= s.mine.len() { return }
+    s.at = .Some(i)
+    let cue = s.cue(i)
+    s.scroll(cue)
+}
+
+pub fn State.choose(mut s: State, i: u64) {
+    let section: Option<u64> = if i == 0 { .None } else { .Some(i - 1) }
+    let previous = s.at
+    let keep = s.picker == .View
+    match s.picker {
+        .Closed => return,
+        .Part => s.place.part = s.book.parts[i].clone(),
+        .View => s.place.view = if i == 0 { "" } else { lines.PRACTICES[i].id() },
+        .From => {
+            s.place.from = section
+            if section is .Some(f) && s.place.to is .Some(t) && t < f { s.place.to = section }
+        },
+        .To => {
+            s.place.to = section
+            if section is .Some(t) && s.place.from is .Some(f) && f > t { s.place.from = section }
+        },
+    }
+    s.settle()
+    if keep && previous is .Some(at) { s.step(at) }
+}
+
+pub fn State.aloud(s: State, b: u64) -> str {
+    let words: Vec<str> = []
+    if s.book.script.blocks[b] is .Speech { lines: said, .. } {
+        for line in said { if !lines.is_direction(line) { words.push(line.clone()) } }
+    }
+    std.text.join(words, " ")
+}
+
+/// Stop before the reader's line, even when it's shared with another character.
+pub fn State.read_on(mut s: State, from: u64) {
+    for b in from..s.span().until {
+        if lines.has_speaker(s.book.script.blocks[b], s.place.part) {
+            for i in 0..s.mine.len() { if s.mine[i] == b { s.step(i); break } }
+            s.reading = .Waiting
+            return
+        }
+        if !s.aloud(b).is_empty() {
+            s.scroll(b)
+            s.reading = .Speaking(b)
+            return
+        }
+    }
+    s.reading = .Off
+}
+
+priv fn State.home(mut s: State, why: str, mut c: web.Cmds<Msg>) {
+    s.place = Place {}
+    s.book = Book {}
+    s.trouble = why.clone()
+    s.reading = .Off
+    c.navigate(HOME, replace: true)
+    c.fetch("mine", MINE)
+}
+
+priv fn State.go(mut s: State, move p: Place, mut c: web.Cmds<Msg>) {
+    if s.started && s.place == p { return }
+    s.started = true
+    s.place = move p
+    s.book = Book {}
+    s.trouble = ""
+    s.adding = false
+    s.deleting = ""
+    s.reading = .Off
+    s.fresh = false
+    if s.place.library() {
+        c.fetch("kept", "$MINE?kept")
+        c.fetch("mine", MINE)
+    } else if !s.place.play.is_empty() {
+        for play in lines.plays() {
+            if play.id == s.place.play { c.fetch("script", "/next/${play.id}.txt"); return }
+        }
+        s.home("That play isn't in the library.", mut c)
+    } else {
+        let id = s.place.mine
+        if id.len() != 36 || id.contains("/") { s.home("Unknown script.", mut c); return }
+        let path = "$MINE/${txt.url_part(id)}"
+        c.fetch("copy", "$path?kept")
+        c.fetch("script", path)
+    }
+}
+
+priv fn State.signed_out(mut s: State) {
+    s.library = Library {}
+    s.load = .SignedOut
+    s.fresh = true
+    s.adding = false
+    s.deleting = ""
+    s.draft = ""
+}
+
+priv fn State.listed(mut s: State, kept: bool, r: Result<web.Reply, web.FetchErr>) {
+    if !s.place.library() || (kept && s.fresh) { return }
+    match r {
+        .Ok(a) => {
+            let .Ok(items) = try std.json.decode<Vec<lines.MyScriptInfo>>(a.text()) else {
+                if !kept { s.load = .Failed }
+                return
+            }
+            s.library = Library { items }
+            s.load = .Ready
+            if !kept { s.fresh = true; s.away = false }
+        },
+        .Err(_) if kept => {},
+        .Err(.Status(401, _)) | .Err(.Status(403, _)) => s.signed_out(),
+        .Err(_) => { s.away = true; if s.load == .Loading { s.load = .Failed } },
+    }
+}
+
+priv fn State.loaded(mut s: State, kept: bool, r: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+    if s.place.library() || (kept && (s.fresh || !s.place.play.is_empty())) { return }
+    match r {
+        .Ok(a) => {
+            if !s.place.play.is_empty() { s.open(a.text()); return }
+            let .Ok(item) = try std.json.decode<lines.MyScript>(a.text()) else {
+                if !kept { s.home("Couldn't read that script.", mut c) }
+                return
+            }
+            if item.id != s.place.mine { return }
+            if !kept { s.fresh = true; s.away = false }
+            s.open(item.text)
+        },
+        .Err(_) if kept => {},
+        .Err(.Status(401, _)) | .Err(.Status(403, _)) => { s.signed_out(); s.home("Sign in to open your scripts.", mut c) },
+        .Err(.Status(404, why)) => s.home(why, mut c),
+        .Err(_) => {
+            s.away = true
+            if s.book.source.is_empty() { s.home("No connection, and that script isn't on this device yet.", mut c) }
+        },
+    }
+}
+
+pub fn init(move _p: web.Empty) -> State { State {} }
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Went(p) => s.go(move p, mut c),
+        .Library(kept, r) => s.listed(kept, r),
+        .Script(kept, r) => s.loaded(kept, r, mut c),
+        .Refresh => { if s.place.library() { c.fetch("mine", MINE) } },
+        .Add => { s.adding = true; s.trouble = ""; s.deleting = "" },
+        .Cancel => { s.adding = false; s.deleting = ""; s.trouble = "" },
+        .Typed(t) => s.draft = move t,
+        .Save(f) => {
+            if s.busy { return }
+            let text = f.get("script") ?? s.draft
+            if text.trim().is_empty() { s.trouble = "Paste a script first."; return }
+            s.busy = true
+            s.trouble = ""
+            c.fetch("save", MINE, web.FetchOptions { method: .Post, body: .Json(std.json.encode(lines.SaveScript { text: text.clone() })) })
+        },
+        .Saved(r) => {
+            s.busy = false
+            match r {
+                .Ok(a) => {
+                    let .Ok(saved) = try std.json.decode<lines.Saved>(a.text()) else { s.trouble = "Reload to check your scripts."; return }
+                    s.draft = ""
+                    let place = Place { mine: saved.id }
+                    c.navigate(place.address())
+                    s.go(move place, mut c)
+                },
+                .Err(.Status(401, _)) => s.signed_out(),
+                .Err(.Status(_, why)) if !why.is_empty() => s.trouble = why,
+                .Err(_) => s.trouble = "Couldn't save. Check your connection and try again.",
+            }
+        },
+        .Delete(id) => { s.deleting = id; s.trouble = "" },
+        .Confirm => {
+            if s.busy || s.deleting.is_empty() { return }
+            s.busy = true
+            c.fetch("delete", "$MINE/${txt.url_part(s.deleting)}", web.FetchOptions { method: .Delete })
+        },
+        .Deleted(r) => {
+            s.busy = false
+            s.deleting = ""
+            if r is .Err(_) { s.trouble = "Couldn't delete the script. Try again." }
+            c.fetch("mine", MINE)
+        },
+        .Open(p) => {
+            s.reading = .Off
+            s.picker = p
+            if p == .Closed && s.at is .Some(i) { s.step(i) }
+        },
+        .Choose(i) => { s.choose(i); c.navigate(s.place.address(), replace: true) },
+        .Reveal(key) => s.revealed.push(key),
+        .Show => { s.shown = !s.shown; s.revealed.clear() },
+        .Step(i) => { s.reading = .Off; s.step(i) },
+        .Read => {
+            let from = if s.at is .Some(i) { s.book.script.cue_before(s.mine[i], s.place.part) ?? s.span().from } else { s.span().from }
+            s.read_on(std.num.max(from, s.span().from))
+        },
+        .Stop => s.reading = .Off,
+        .Continue => { if s.reading == .Waiting && s.at is .Some(i) { let b = s.mine[i]; s.read_on(b + 1) } },
+        .Heard(event) => {
+            if event == "offline" { s.away = true }
+            else if event == "online" || event == "visible" {
+                if event == "online" { s.away = false }
+                if s.place.library() { c.fetch("mine", MINE) }
+            } else if s.reading is .Speaking(b) {
+                if event == "done" { s.read_on(b + 1) }
+                else { s.reading = .Off; s.trouble = "Couldn't read aloud on this device." }
+            }
+        },
+    }
+}
+
+pub fn islands(mut b: web.Bundle) { b.add(web.Part.from("lines", init, draw, on)) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
