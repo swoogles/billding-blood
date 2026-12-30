@@ -1,0 +1,146 @@
+namespace dance.client
+
+/// Keep the rehearsal controller shared. Only its data travels through the island:
+/// no canvas, virtual list, measured rows or other apps' state.
+@derive(std.Json)
+priv struct Rehearsal {
+    place: client.DancePlace
+    dates: str
+    dates_trouble: str
+    view: dance.View
+    known: bool
+    mine: Option<dance.Prefs>
+    past: bool
+    editing: str
+    tapped: str
+    marking: bool
+    fetching: str
+    people: Vec<dance.Dancer>
+    forms: Vec<dance.Formation>
+    picked: Vec<str>
+    working: Option<client.WorkingStage>
+    x: f64
+    y: f64
+    twist: kit.Twist
+    size: Option<dance.StageSize>
+    at: f64
+    piece: str
+    starting: Option<client.OpenStage>
+    saving: u64
+    leading: str
+    board: Option<dance.Board>
+    above: str
+    lengths: Vec<Length>
+}
+
+@derive(std.Json)
+priv struct Length { id: str, seconds: f64 }
+
+priv fn rehearsal(d: client.Dance) -> Rehearsal {
+    let lengths: Vec<Length> = []
+    for (id, seconds) in d.lengths { lengths.push(Length { id: id.clone(), seconds }) }
+    Rehearsal {
+        place: d.place.clone(), dates: d.dates_text.clone(), dates_trouble: d.dates_trouble.clone(),
+        view: d.view.clone(), known: d.known, mine: d.mine.clone(), past: d.past, editing: d.editing.clone(),
+        tapped: d.tapped.clone(), marking: d.marking, fetching: d.fetching_stage.clone(),
+        people: d.stage_people.clone(), forms: d.stage_forms.clone(), picked: d.picked.ids.clone(),
+        working: d.working.clone(), x: d.glide.x, y: d.glide.y, twist: d.twist, size: d.stage_size.clone(),
+        at: d.stage_at, piece: d.stage_piece.clone(), starting: d.starting.clone(), saving: d.saving,
+        leading: d.leading.clone(), board: d.board.clone(), above: d.above.clone(), lengths
+    }
+}
+
+priv fn restore(d: Rehearsal) -> client.Dance {
+    let lengths: Vec<(str, f64)> = []
+    for l in d.lengths { lengths.push((l.id.clone(), l.seconds)) }
+    client.Dance {
+        place: d.place.clone(), dates: dance.schedule_in(d.dates) ?? dance.Schedule {},
+        dates_text: d.dates.clone(), dates_trouble: d.dates_trouble.clone(),
+        view: d.view.clone(), known: d.known, mine: d.mine.clone(), past: d.past, editing: d.editing.clone(),
+        shown: d.view.todos_for(d.view.prefs.pieces), tapped: d.tapped.clone(), marking: d.marking,
+        fetching_stage: d.fetching.clone(), stage_people: d.people.clone(), stage_forms: d.forms.clone(),
+        picked: kit.Selection { ids: d.picked.clone() }, working: d.working.clone(),
+        glide: kit.Glide { x: d.x, y: d.y }, twist: d.twist, stage_size: d.size.clone(),
+        stage_at: d.at, stage_piece: d.piece.clone(), starting: d.starting.clone(), saving: d.saving,
+        leading: d.leading.clone(), board: d.board.clone(), above: d.above.clone(), lengths
+    }
+}
+
+@derive(std.Json)
+priv struct Session {
+    dance: Rehearsal
+    stage: str
+    now: str
+    seed: str
+    made: u64
+    who: str
+    trouble: str
+    track: str
+    sound: kit.Sound
+    film: str
+    waiting: u64
+    looking: str
+    looks: u64
+    early: bool
+    stale: bool
+    serial: u64
+    orders: Vec<str>
+}
+
+pub struct State {
+    pub m: client.Model = client.Model { app: .Dance }
+    pub serial: u64 = 0
+    pub orders: Vec<str> = []
+}
+
+impl web.Wire for State {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "dance.client.Session:1") }
+    fn put(s: Self, mut out: web.WireOut) {
+        let p = s.m.page
+        out.str(std.json.encode(Session {
+            dance: rehearsal(s.m.dance), stage: std.text.show(p.stage), now: p.now.clone(), seed: p.seed.clone(),
+            made: p.made, who: p.who.clone(), trouble: p.trouble.clone(), track: p.track.clone(),
+            sound: p.sound.clone(), film: p.film.clone(), waiting: p.sync.waiting, looking: p.sync.looking.clone(),
+            looks: p.sync.looks, early: p.sync.early, stale: p.sync.stale, serial: s.serial, orders: s.orders.clone()
+        }))
+    }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(t) = try std.json.decode<Session>(src.str()?) else { fail .BadData }
+        let page = kit.Page {
+            app: "dance", width: 720.0, height: 800.0,
+            stage: match t.stage { "Ready" => .Ready, "Failed" => .Failed, "SignedOut" => .SignedOut, _ => .Loading },
+            now: t.now.clone(), seed: t.seed.clone(), made: t.made, who: t.who.clone(), trouble: t.trouble.clone(),
+            track: t.track.clone(), sound: t.sound.clone(), film: t.film.clone(),
+            sync: kit.Sync { waiting: t.waiting, looking: t.looking.clone(), looks: t.looks, early: t.early, stale: t.stale }
+        }
+        State { m: client.Model { app: .Dance, page, dance: restore(t.dance) }, serial: t.serial, orders: t.orders.clone() }
+    }
+}
+
+@derive(std.Json)
+priv struct Event { kind: u32, text: str }
+
+pub enum Msg { Heard(str), Press(client.DanceMsg), Seek(str) }
+
+pub fn init(move _o: web.Empty) -> State { State {} }
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match msg {
+        .Heard(body) => {
+            let .Ok(e) = try std.json.decode<Event>(body) else { return }
+            let event = s.m.page.hear(e.kind, e.text)
+            let _ = client.dance_heard(mut s.m, event)
+        },
+        .Press(what) => client.update_dance(mut s.m, what),
+        .Seek(value) => if (try std.num.parse_f64(value)).ok() is .Some(at) {
+            client.update_dance(mut s.m, .Mark(.To(at.to_f32())))
+        },
+    }
+    s.serial += 1
+    s.orders = std.mem.take(mut s.m.page.outbox)
+}
+
+pub fn islands(mut b: web.Bundle) { b.add(web.Part.from("dance", init, draw, on)) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }

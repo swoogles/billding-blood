@@ -1,0 +1,14 @@
+namespace dance.client
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.span(key: "orders", hidden: true) { v =>
+        v.attr("data-serial", "${s.serial}")
+        v.attr("data-orders", "[${std.text.join(s.orders, ",")}]")
+    }
+    v.el("input", key: "heard", hidden: true) { v =>
+        v.attr("type", "hidden")
+        v.attr("name", "heard")
+        v.on(web.INPUT) { e => .Some(.Heard(e.value.clone())) }
+    }
+    v.button("home", "Home", .Press(.Home))
+}
