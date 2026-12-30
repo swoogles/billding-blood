@@ -48,7 +48,14 @@ run(async person => {
     await until('full with completion mark', async () => await fill() > .995 && await p.isVisible('#progress.complete'))
     await p.click('#undo button:text-is("Undo")')
     await until('undo reverses progress', async () => Math.abs(await fill() - .5) < .005)
+    // Undo is one of the things Blood made easy: a drop in the bar opens its highlight, with its title the first time.
+    await until('undo shines', () => p.isVisible('#shine'))
+    check('the drop opens the highlight', /^http:\/\/highlights\.localhost:\d+\/\?show=you-can-see-what-changes$/.test(await p.getAttribute('#shine', 'href')))
+    check('its title shows the first time', await p.evaluate(() => document.querySelector('#shine').classList.contains('telling')) && (await p.innerText('#shine .told')).includes('You can see which calls change things'))
+    check('the Account button is still the first', (await p.getAttribute('#apps button', 'aria-label')).startsWith('Account'))
+    await shot(p, 'shine')
     await p.click('#undo button:text-is("Undo")')
+    await until('the title only once', () => p.evaluate(() => !document.querySelector('#shine').classList.contains('telling')))
     await until('empty again', async () => await fill() === 0)
     await until('offline undo returns to Produce', async () =>
       (await tree(p)).includes('○  Oranges') && !(await tree(p)).includes('Bagels') && !await p.isVisible('#undo'))

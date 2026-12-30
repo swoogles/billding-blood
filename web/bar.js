@@ -131,5 +131,7 @@ export function appBar(here, saved, leave, home, { display, drew = () => {} } = 
     return menu.apps.find(a => new URL(a.url).origin === from) ?? null
   }
   const fromAnotherApp = () => !!cameFrom()
-  return { address, app, cameFrom, fromAnotherApp }
+  // Where Blood's highlights are, or "" before the server has said.
+  const highlights = () => menu?.highlights ?? ''
+  return { address, app, cameFrom, fromAnotherApp, highlights }
 }

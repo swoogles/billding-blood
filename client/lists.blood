@@ -459,6 +459,7 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
         .Undo => {
             let last = std.mem.replace(mut m.lists.undo, .None)
             if last is .Some(u) {
+                m.page.shine("you-can-see-what-changes")
                 m.lists.asking = .None
                 if u.checked is .Some((id, before)) {
                     if can_restore_check(m.lists.view, id, before) {

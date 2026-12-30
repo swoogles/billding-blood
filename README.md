@@ -453,6 +453,12 @@ names, and stops the build if not. It puts them in `highlights.json`, one of the
 `txt/code.blood` colors the code and `kit/reading.blood` fits it to the screen. TRMNL's Fun screen picks a random Saying, Recipe or Blood highlight,
 the highlight read from the same `highlights.json` in the page's files.
 
+A highlight can also come up in the app it's from, as it happens. Where the thing happens, the code calls `m.page.shine("<id>")`
+(the post's name without its date), as Lists' Undo does with `you-can-see-what-changes`. A drop of Blood then comes into the bar for
+30 seconds and opens that highlight, and the first time on each device the highlight's title is shown above it (`web/shine.js`).
+Only what has a post can shine: `tools/highlights.mjs` stops the build at a `shine` with no post, and gives `web/shine.js` each one's
+title and link. Shine what someone does and can see, at the moment the code in the post makes it work, not on every screen.
+
 ## Blood Wins
 
 - Blood's and Rattle's GitHub stars on one chart, for anyone, and who leads. `bloodwins/` has the rules: who leads, when the lead changes hands,

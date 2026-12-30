@@ -24,6 +24,8 @@ pub struct Menu {
     pub asking: u64,
     pub alerts: str,
     pub apps: Vec<Place>,
+    /// Where Blood's highlights are, for the drop in the bar that opens one (`Page.shine`). Nobody needs to sign in there.
+    pub highlights: str,
 }
 
 /// The Claude app opens this at a new session, on a phone that has it.
@@ -40,7 +42,7 @@ pub fn menu_for(config: Config, app: str, who: Option<str>, apex: bool) -> Menu 
         places.push(Place { name: a.name.clone(), title: a.short.clone(), long: a.title.clone(), about: a.about.clone(), url: "${site_url_for(config, a.name, apex && a.name == app)}/" })
     }
     let me = who ?? ""
-    let menu = Menu { admin: "", claude: "", home: "${site_url(config, HOME)}/", who: me.clone(), ask: if inside || app == HOME || me.is_empty() { "" } else { "$auth/ask?app=$app" }, asking: 0, alerts: "", apps: places }
+    let menu = Menu { admin: "", claude: "", home: "${site_url(config, HOME)}/", who: me.clone(), ask: if inside || app == HOME || me.is_empty() { "" } else { "$auth/ask?app=$app" }, asking: 0, alerts: "", apps: places, highlights: "${site_url(config, "highlights")}/" }
     if config.is_admin(me) {
         menu.admin = "$auth/admin"
         menu.claude = CLAUDE

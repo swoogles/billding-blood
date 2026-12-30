@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { highlights } from './highlights.mjs'
+import { highlights, shone } from './highlights.mjs'
 import { siteApps } from './apps.mjs'
 import { checkColors, colors, themeCss, tones } from './theme.mjs'
 import { withParts } from './parts.mjs'
@@ -18,6 +18,8 @@ for (const f of fs.readdirSync('web')) if (/\.(js|css)$/.test(f) && f !== 'sw.js
 const next = process.env.PREVIEWS === '0' ? [] : fs.readdirSync('apps').filter(a => fs.existsSync(`apps/${a}/build.mjs`))
   .map(a => /web: '([a-z]+)'/.exec(fs.readFileSync(`apps/${a}/build.mjs`, 'utf8'))?.[1] ?? a)
 fs.writeFileSync(`${dist}/bar.js`, fs.readFileSync(`${dist}/bar.js`, 'utf8').replace('const NEXT = []', `const NEXT = ${JSON.stringify(next)}`))
+// What the drop in the bar says and opens, for each highlight the code shines.
+fs.writeFileSync(`${dist}/shine.js`, fs.readFileSync(`${dist}/shine.js`, 'utf8').replace('const SHONE = {}', `const SHONE = ${JSON.stringify(shone())}`))
 for (const f of fs.readdirSync('web/vendor')) if (/\.(js|wgsl)$/.test(f)) fs.copyFileSync(`web/vendor/${f}`, `${dist}/${f}`)
 fs.cpSync('web/plays', `${dist}/plays`, { recursive: true })
 // The server draws with these, for the display.

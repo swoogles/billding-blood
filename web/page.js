@@ -11,6 +11,7 @@ import { forms } from './form.js'
 import { dials, drawing } from './drawing.js'
 import { display } from './display.js'
 import { progress } from './progress.js'
+import { shining } from './shine.js'
 import { installed, look as lookForRelease } from './install.js'
 import { listen } from './live.js'
 import { kept, outbox } from './outbox.js'
@@ -26,7 +27,7 @@ import * as crossing from './crossing.js'
 // Numbered as in kit/page.blood.
 const EVENT = { widths: 1, place: 2, answer: 3, key: 4, scroll: 7, app: 8, typed: 9, add: 10, filled: 11, look: 12, changed: 13, newsOver: 14, kept: 15, clock: 16, now: 17, sound: 20, tape: 21, count: 22, frame: 23, dialed: 24, timed: 25 }
 
-let app, send, own, saved, changes, bridge, clocks
+let app, send, own, saved, changes, bridge, clocks, shine
 
 export function tell(kind, text, sensitive = false) {
   if (!app) return
@@ -301,6 +302,7 @@ const ops = {
     companion.hidden = !r.key
     companion.textContent = r.key
   },
+  shine: r => shine(r.key),
   progress: r => progress(document.getElementById('progress'), r.body, Number(r.key), Number(r.method)),
   fetch: fetchFor,
   // A request to send once, as this page goes away, until it's asked for again or cleared by an empty path: for what's shared only while the page is open.
@@ -535,6 +537,7 @@ export function begin(settings) {
     if (app) tell(19, mode)
   })
   bridge = menu(own.app, name, { saved, leave, display: preferences })
+  shine = shining(saved, bridge.highlights)
   const left = sessionStorage.getItem(LEFT)
   if (left && !location.search && bridge.fromAnotherApp()) history.replaceState(null, '', left)
   keepPlace()

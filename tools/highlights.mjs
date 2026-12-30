@@ -61,6 +61,31 @@ export function highlights() {
   return all
 }
 
+// The code says where a highlight happens on screen with `.shine("its-id")` (kit/page.blood). Only a highlight that's been written
+// up can shine, so the posts are the line between what's worth pointing out and what isn't.
+const SHINE = /\.shine\("([^"]*)"\)/g
+
+/** What the bar needs of each highlight the code shines, by id: its title, and its code on GitHub. */
+export function shone(all = highlights()) {
+  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', '*.blood'], { encoding: 'utf8' }).split('\n')
+    // Not another checkout inside this one.
+    .filter(f => f && !fs.existsSync(`${f.split('/')[0]}/.git`) && fs.existsSync(f))
+  const out = {}, bad = []
+  for (const file of files) {
+    const text = fs.readFileSync(file, 'utf8')
+    for (const m of text.matchAll(SHINE)) {
+      const h = all.find(h => h.id === m[1])
+      if (h) out[h.id] = { title: h.title, link: h.link }
+      else bad.push(`${file}:${text.slice(0, m.index).split('\n').length}: shines "${m[1]}", but there's no highlights/posts/<date>-${m[1]}.md`)
+    }
+  }
+  if (bad.length) throw Error(bad.join('\n'))
+  return out
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try { console.log(`${highlights().length} highlights, all where they say`) } catch (e) { console.error(e.message); process.exit(1) }
+  try {
+    const all = highlights()
+    console.log(`${all.length} highlights, all where they say, ${Object.keys(shone(all)).length} shown in the apps`)
+  } catch (e) { console.error(e.message); process.exit(1) }
 }
