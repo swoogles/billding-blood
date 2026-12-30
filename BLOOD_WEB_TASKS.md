@@ -149,7 +149,7 @@ Easy ones first. Each says which files it may change.
 ### T7 Help: icons on the bar (**open**)
 - As T6, for `apps/help/client/view.blood` and `apps/help/public/help.css`, and the line in "### Help".
 
-### T8 Discuss: icons on the bar (**ready**)
+### T8 Discuss: icons on the bar (**done**)
 - As T6, for `apps/discuss/client/view.blood` and `apps/discuss/public/discuss.css`, and the line in "### Discuss".
 
 ### T9 Help and Lists: notifications through the new page's own worker (**open**, medium)
