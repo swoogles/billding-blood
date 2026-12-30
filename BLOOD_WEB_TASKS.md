@@ -135,7 +135,7 @@ Easy ones first. Each says which files it may change.
 - Test: with the server stopped (`down()` from `e2e/harness.cjs`), the notice shows; after `up()` it goes.
 - Afterwards, remove "no \"reconnecting\" notice from the live stream" from "### Discuss" in the plan.
 
-### T5 TRMNL: check what works offline (**ready**, mostly checking)
+### T5 TRMNL: check what works offline (**done**, mostly checking)
 - Files: `apps/trmnl/tests/preview.cjs`, and only if a change is needed `apps/trmnl/client/*.blood`.
 - The plan says showing a screen now and photo messages need a connection, but `apps/trmnl/build.mjs` queues `/api/show` and
   `/api/message`. With the server down, press Show now and send a text message; bring it back; check each reached the server.
