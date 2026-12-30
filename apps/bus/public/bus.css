@@ -34,14 +34,19 @@ main > * { width: 100%; max-width: 688px; margin-inline: auto; box-sizing: borde
 .soon { font-size: 44px; line-height: 1.1; font-weight: 800; color: var(--purple) }
 
 /* The trip: one card, a ride after another, the wait between them, a line from where to where, and the times beside. */
-.rides { display: grid }
-.ride { position: relative; overflow: hidden; background: var(--card); touch-action: pan-y; user-select: none; -webkit-user-select: none }
-.ride:first-child { border-radius: 16px 16px 0 0 }
-.ride:last-child { border-radius: 0 0 16px 16px }
-.ride:only-child { border-radius: 16px }
-.ride.sliding::before { content: "Remove"; position: absolute; inset: auto 0 0; height: 106px; display: grid; align-items: center; padding: 0 14px; color: var(--card); font-weight: 700; background: var(--red) }
-.ride.sliding:has(article[style*="(-"])::before { text-align: right }
-.ride article { position: relative; display: flex; gap: 10px; padding: 6px 10px 10px; background: var(--card) }
+/* The card is cut to its corners, so a ride slides out of it, but two rides trading places slide past each other inside it. */
+.rides { display: grid; border-radius: 16px; overflow: clip; background: var(--card) }
+.ride { position: relative; background: var(--card); touch-action: pan-y; user-select: none; -webkit-user-select: none }
+.ride:is(.sliding, .peek)::before { content: "Remove"; position: absolute; inset: 0; display: grid; align-items: center; padding: 0 14px; color: var(--card); font-weight: 700; background: var(--red) }
+.ride:is(.left, .peek)::before { text-align: right }
+.ride:has(.wait)::before { top: 52px }
+.ride article { position: relative; display: flex; flex-wrap: wrap; gap: 10px; padding: 6px 10px 10px; background: var(--card); translate: 0 calc(var(--shift, 0) * (100% + 52px)) }
+.ride.front article { z-index: 2 }
+/* Once, a ride slides aside for a moment to show it can be swiped away (bus.client.State.hint). */
+@media (prefers-reduced-motion: no-preference) {
+  .ride.peek article { animation: ride-peek 1.15s .45s ease-in-out }
+  @keyframes ride-peek { 0%, 100% { transform: translateX(0) } 34%, 58% { transform: translateX(-94px) } }
+}
 .wait { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 52px; padding: 0 10px 0 40px; font-size: 14px; color: var(--soft); background: var(--paper) }
 .wait::before { content: ""; position: absolute; left: 17px; top: 0; bottom: 0; border-left: 2px dashed var(--soft) }
 .wait p { width: 101px; text-align: center }
@@ -56,11 +61,23 @@ main > * { width: 100%; max-width: 688px; margin-inline: auto; box-sizing: borde
 .ride .stops small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .ride .stops b { font-weight: 600; overflow-wrap: anywhere }
 
-/* The times: what shows is the pair, and the picker over it takes the tap. */
-.times { position: relative; box-sizing: border-box; flex: none; width: 101px; height: 92px; display: grid; grid-template-rows: 1fr 1fr; align-items: center; text-align: center; border: 1px solid var(--tint); border-radius: 14px; background: var(--paper); color: var(--purple); font: 650 16px system-ui }
+/* The times: the pair, which opens the wheel. */
+.times { position: relative; box-sizing: border-box; flex: none; width: 101px; height: 92px; padding: 0; display: grid; grid-template-rows: 1fr 1fr; align-items: center; text-align: center; border: 1px solid var(--tint); border-radius: 14px; background: var(--paper); color: var(--purple); font: 650 16px system-ui; cursor: pointer }
 .times small { position: absolute; width: 100%; top: 35px; font-size: 12px; font-weight: 600; line-height: 20px; background: var(--tint) }
-.times select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px }
-.times:has(select:focus-visible) { outline: 3px solid var(--purple); outline-offset: 2px }
+.times:active { background: var(--tint) }
+
+/* The wheel: three times showing, the one taken in the band across the middle, the others fading out above and below. */
+.ride .labels { flex: none; width: 101px; height: 92px; display: grid; grid-template-rows: 1fr 1fr; align-items: center; text-align: center; font-size: 16px; font-weight: 600; color: var(--soft) }
+.wheel { position: relative; flex: 0 0 calc(100% - 24px); height: 132px; margin: -6px 0 0 24px; border-radius: 11px }
+.wheel::before { content: ""; position: absolute; inset: 44px 5px; border-radius: 11px; background: var(--tint) }
+.wheel [role=listbox] {
+  position: relative; height: 100%; box-sizing: border-box; padding: 44px 0; overflow-y: auto; scroll-snap-type: y mandatory; overscroll-behavior: contain;
+  scrollbar-width: none; touch-action: pan-y; outline: none; color: var(--ink); font: 650 18px/44px system-ui; font-variant-numeric: tabular-nums; text-align: center;
+  cursor: pointer; -webkit-mask-image: linear-gradient(transparent, #000 34%, #000 66%, transparent); mask-image: linear-gradient(transparent, #000 34%, #000 66%, transparent);
+}
+.wheel [role=listbox]::-webkit-scrollbar { display: none }
+.wheel [role=option] { scroll-snap-align: center; height: 44px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center }
+.wheel:has(:focus-visible) { outline: 3px solid var(--purple); outline-offset: 2px }
 .more h2 { margin-top: 8px }
 
 /* Above the bar: what was just said, Undo, and the search. */

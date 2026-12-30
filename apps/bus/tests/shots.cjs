@@ -1,5 +1,6 @@
 // Both CB Buses side by side, for looking at: the stops and a two-ride trip at 390×760 and 1180×760, at 8:00 on a winter morning,
-// with the same trip. Writes <dir>/{current,preview}-<width>-<what>.png and <dir>/index.html pairing them.
+// with the same trip; and at 390 the time wheel open on the first ride, and the second ride half swiped away. Writes
+// <dir>/{current,preview}-<width>-<what>.png and <dir>/index.html pairing them.
 //   node apps/bus/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/bus/tests/shots.cjs <dir>
 process.env.WEB_DIR ??= 'out/bus-preview/dist'
 const pw = require(process.env.PLAYWRIGHT ?? 'playwright'), fs = require('fs')
@@ -28,6 +29,24 @@ const TRIP = 'trip=18.1.506_1.18.585'
           const f = `${which}-${width}-${what}.png`
           await p.screenshot({ path: `${dir}/${f}` })
           files.push(f)
+        }
+        if (width === 390) {
+          // After the swipe has been shown. The canvas page draws its wheel on the canvas, beside the pair it opens from.
+          await p.waitForTimeout(1500)
+          await p.locator(which === 'current' ? '.ride-pair' : 'button.times').first().click()
+          await p.waitForTimeout(600)
+          await p.screenshot({ path: `${dir}/${which}-390-wheel.png` })
+          files.push(`${which}-390-wheel.png`)
+          await p.keyboard.press('Escape')
+          await p.waitForTimeout(600)
+          const box = await p.locator(which === 'current' ? '.ride article' : 'li.ride article').nth(1).boundingBox()
+          await p.mouse.move(box.x + box.width / 2, box.y + 30)
+          await p.mouse.down()
+          await p.mouse.move(box.x + box.width / 2 - 80, box.y + 32, { steps: 8 })
+          await p.waitForTimeout(200)
+          await p.screenshot({ path: `${dir}/${which}-390-swiping.png` })
+          files.push(`${which}-390-swiping.png`)
+          await p.mouse.up()
         }
         pairs.push({ width, which, files })
         await ctx.close()

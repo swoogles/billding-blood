@@ -24,6 +24,7 @@ new MutationObserver(() => {
   for (const { name, value } of document.getElementById('kept')?.attributes ?? []) {
     if (name.startsWith('data-') && saved.get(name.slice(5)) !== value) saved.set(name.slice(5), value)
   }
+  wheel()
 }).observe(island, { subtree: true, childList: true, attributes: true })
 
 // 2. What the island hears through its one hidden field (bus.client.State.heard): the time, as the minute turns and just before
@@ -41,6 +42,34 @@ const tick = () => {
 }
 setInterval(tick, 5000)
 for (const e of ['pointerdown', 'keydown', 'visibilitychange']) document.addEventListener(e, tick, true)
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tell('back') })
+
+// 4. The time wheel (bus.client's wheel), as blood-web can't scroll an element or say where it stopped: the time taken goes to the
+//    middle as the wheel opens (which takes the focus) and when it changes; when scrolling stops, the time in the middle is told
+//    as "wheel <minute>". Closed, the focus goes back to the time pair. A finger still down isn't stopped yet.
+let list, chosen, ride, settle, held = false
+const ROW = 44, place = smooth => {
+  const at = [...list.children].indexOf(chosen)
+  if (at >= 0) list.scrollTo({ top: at * ROW, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' })
+}
+function wheel() {
+  const now = island.querySelector('.wheel [role=listbox]'), pick = now?.querySelector('[aria-selected=true]')
+  if (now !== list) {
+    if (!now && ride?.isConnected && (!document.activeElement || document.activeElement === document.body)) ride.querySelector('.times')?.focus({ preventScroll: true })
+    ;[list, chosen, ride] = [now, pick, now?.closest('article')]
+    if (now) { place(false); now.focus({ preventScroll: true }) }
+  } else if (now && pick !== chosen) { chosen = pick; place(true) }
+}
+const stopped = () => {
+  clearTimeout(settle)
+  settle = setTimeout(() => {
+    const middle = list?.children[Math.round(list.scrollTop / ROW)]
+    if (!held && middle && middle !== chosen) tell(`wheel ${middle.dataset.leaves}`)
+  }, 130)
+}
+document.addEventListener('scroll', e => { if (e.target === list) stopped() }, true)
+document.addEventListener('touchstart', e => { held = !!list?.contains(e.target) }, { capture: true, passive: true })
+for (const e of ['touchend', 'touchcancel']) document.addEventListener(e, () => { if (held) { held = false; stopped() } }, true)
 
 // 3. Nearest to me (data-locate), and sharing a trip (data-share, data-share-text) as web/page.js does: the share sheet, or else copied.
 document.addEventListener('click', async e => {

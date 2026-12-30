@@ -28,14 +28,29 @@ impl web.Route for Place {
     fn href(p: Self) -> str { if p.trip.is_empty() { HOME } else { "$HOME?trip=${p.trip}" } }
 }
 
-/// A trip. bus.Ride is shared with the server, which doesn't know blood-web, so it's kept as [[bus.written]] has it.
+/// A trip. bus.Ride is shared with the server, which doesn't know blood-web, so it's kept as [[bus.written]] has it. While the page
+/// is open each ride also has an id of its own, so it's drawn as the same row when it moves, goes or comes back.
 @derive(Default)
-pub struct Trip { pub rides: Vec<bus.Ride> = [] }
+pub struct Trip {
+    pub rides: Vec<bus.Ride> = []
+    pub ids: Vec<u64> = []
+}
 
 impl web.Wire for Trip {
-    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "bus.client.Trip:written") }
-    fn put(t: Self, mut out: web.WireOut) { out.str(bus.written(t.rides)) }
-    fn take(mut src: web.WireIn) -> Self fails { web.WireError } { Trip { rides: bus.read_trip(src.str()?) ?? [] } }
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "bus.client.Trip:written,ids") }
+    fn put(t: Self, mut out: web.WireOut) {
+        out.str(bus.written(t.rides))
+        let ids: Vec<str> = []
+        for id in t.ids { ids.push("$id") }
+        out.str(std.text.join(ids, ","))
+    }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let rides = bus.read_trip(src.str()?) ?? []
+        let ids: Vec<u64> = []
+        for n in src.str()?.split(",") { if (try std.num.parse_u64(n)).ok() is .Some(id) { ids.push(id) } }
+        if ids.len() != rides.len() { ids = []; for n in 0..rides.len() { ids.push(n + 1) } }
+        Trip { rides: move rides, ids: move ids }
+    }
 }
 
 /// A trip kept under a name. Its JSON is the canvas page's (client/bus.blood's SavedTrip), so both pages read bus.kept.saved.
@@ -104,6 +119,15 @@ pub fn Drag.to(d: Drag, x: f32, y: f32) -> Drag {
 
 pub fn Drag.takes_away(d: Drag) -> bool { d.sideways && size(d.dx) >= SWIPE }
 
+/// The last two rides to trade places, as the ids of their rows: the one the lower ride went up to, and the one the upper ride
+/// went down to. `n` counts the swaps, so each starts its slide afresh.
+@derive(Copy, Eq, Show, web.Wire)
+pub struct Swap {
+    pub n: u64 = 0
+    pub up: u64 = 0
+    pub down: u64 = 0
+}
+
 @derive(web.Wire)
 pub struct State {
     /// The time, as the page last said (adapter.js).
@@ -124,6 +148,19 @@ pub struct State {
     pub said: str = ""
     pub says: u64 = 0
     pub drag: Option<Drag> = .None
+    /// The ride whose time wheel is open, by id; and whether the pointer that just went down was on the wheel, so it stays open.
+    pub open: Option<u64> = .None
+    pub inside: bool = false
+    /// How the rides move. The last ride to go went this way (1 right, -1 left) from `swept` px; Undo brings `back` in from there.
+    pub side: f32 = 1.0
+    pub swept: f32 = 0.0
+    pub back: Vec<u64> = []
+    pub swap: Swap = Swap {}
+    /// Whether the swipe has been shown, by sliding the first ride aside for a moment (`peek`). The device may ask for less motion.
+    pub hinted: bool = false
+    pub peek: bool = false
+    pub reduced: bool = false
+    pub next_id: u64 = 0
     /// What the Scala CB Buses left, until the first address has been read; then whether any was.
     pub scala: str = ""
     pub scala_done: bool = false
@@ -144,6 +181,14 @@ pub enum Msg {
     NewRide
     Cancel
     Remove(u64)
+    /// The time wheel of the ride with this id, opened; and closed, by Enter, Escape or a tap away from it.
+    Open(u64)
+    Close
+    Inside
+    Away
+    /// A time on the open wheel, tapped: it's taken, and the wheel closes.
+    Pick(u64, str)
+    Peeked
     /// Ride `i` traded with the one before it, each at the times it had.
     Earlier(u64)
     /// Ride `i` on the bus that leaves at the minute given.
@@ -151,7 +196,7 @@ pub enum Msg {
     Now
     Undo
     Dismiss
-    Open(u64)
+    OpenSaved(u64)
     Drop(u64)
     Typed(str)
     Down(u64, web.PointerEv)
@@ -189,7 +234,7 @@ priv fn real_stops(ids: Vec<u64>) -> Vec<u64> {
 pub fn init(move o: Opened) -> State {
     let k = o.kept
     let s = State { now: k.now.clone(), scala: k.scala.clone() }
-    s.trip = Trip { rides: bus.read_trip(k.trip) ?? [] }
+    s.trip = s.fresh(bus.read_trip(k.trip) ?? [])
     s.screen = if s.trip.rides.is_empty() { .Pick } else { .Trip }
     s.saved = (try std.json.decode<Vec<Saved>>(k.saved)).ok() ?? []
     s.starred = real_stops((try std.json.decode<Vec<u64>>(k.starred)).ok() ?? [])
@@ -197,9 +242,20 @@ pub fn init(move o: Opened) -> State {
     s
 }
 
+/// Whether the device asks for less motion: then rides don't slide in or out, and the swipe isn't shown.
+pub fn mounted(mut s: State, env: web.Env, mut _c: web.Cmds<Msg>) { s.reduced = env.motion != .Full }
+
+/// `rides` as a trip of rides new to the page.
+pub fn State.fresh(mut s: State, move rides: Vec<bus.Ride>) -> Trip {
+    let ids: Vec<u64> = []
+    for _r in rides { s.next_id += 1; ids.push(s.next_id) }
+    Trip { rides: move rides, ids: move ids }
+}
+
 /// Makes `trip` the one on screen, and in the address.
-priv fn State.take(mut s: State, move trip: Vec<bus.Ride>, mut c: web.Cmds<Msg>) {
-    s.trip = Trip { rides: move trip }
+priv fn State.take(mut s: State, move trip: Trip, mut c: web.Cmds<Msg>) {
+    s.trip = move trip
+    if s.open is .Some(id) && !s.trip.ids.contains(id) { s.open = .None }
     s.note = ""
     s.from = .None
     s.typed = ""
@@ -208,8 +264,9 @@ priv fn State.take(mut s: State, move trip: Vec<bus.Ride>, mut c: web.Cmds<Msg>)
 }
 
 /// The same, for something that can be undone.
-priv fn State.change(mut s: State, move trip: Vec<bus.Ride>, mut c: web.Cmds<Msg>) {
+priv fn State.change(mut s: State, move trip: Trip, mut c: web.Cmds<Msg>) {
     s.before = .Some(s.trip.clone())
+    s.back = []
     s.take(move trip, mut c)
 }
 
@@ -243,8 +300,10 @@ priv fn State.add_ride(mut s: State, from: u64, to: u64, mut c: web.Cmds<Msg>) {
         for old in s.recent { if old != stop && recent.len() < 4 { recent.push(old) } }
         s.recent = move recent
     }
-    let trip = s.trip.rides.clone()
-    trip.push(r)
+    let trip = s.trip.clone()
+    trip.rides.push(r)
+    s.next_id += 1
+    trip.ids.push(s.next_id)
     s.change(move trip, mut c)
 }
 
@@ -258,12 +317,42 @@ priv fn State.take_stop(mut s: State, id: u64, mut c: web.Cmds<Msg>) {
     }
 }
 
-priv fn State.remove(mut s: State, i: u64, mut c: web.Cmds<Msg>) {
+/// Takes ride `i` away. It goes on sliding off the side it was swiped to, from `dx`.
+priv fn State.remove(mut s: State, i: u64, dx: f32, mut c: web.Cmds<Msg>) {
     s.drag = .None
     if i >= s.trip.rides.len() { return }
-    let trip: Vec<bus.Ride> = []
-    for n in 0..s.trip.rides.len() { if n != i { trip.push(s.trip.rides[n]) } }
+    if dx != 0.0 { s.side = if dx < 0.0 { -1.0 } else { 1.0 } }
+    s.swept = dx
+    let trip = Trip {}
+    for n in 0..s.trip.rides.len() { if n != i { trip.rides.push(s.trip.rides[n]); trip.ids.push(s.trip.ids[n]) } }
     s.change(move trip, mut c)
+}
+
+/// Ride `i` traded with the one before it, each at the times it had. The two rows stay where they are and trade rides, each
+/// sliding in from where its ride was: web.View.presence would take a row that moves for one that went.
+priv fn State.earlier(mut s: State, i: u64, mut c: web.Cmds<Msg>) {
+    let .Some(rides) = bus.moved(s.trip.rides, i, false) else { return }
+    s.swap = Swap { n: s.swap.n + 1, up: s.trip.ids[i - 1], down: s.trip.ids[i] }
+    s.change(Trip { rides: rides.clone(), ids: s.trip.ids.clone() }, mut c)
+}
+
+/// Where ride `i` is among the buses between its stops, and the one `by` away from it, kept to the first and last.
+pub fn State.stepped(s: State, i: u64, by: i64) -> Option<u64> {
+    if i >= s.trip.rides.len() { return .None }
+    let r = s.trip.rides[i]
+    let all = bus.rides(r.from, r.to)
+    if all.is_empty() { return .None }
+    let at: i64 = 0
+    for n in 0..all.len() { if all[n].leaves == r.leaves { at = n.to_i64() } }
+    let to = at + by
+    let last = all.len().to_i64() - 1
+    .Some(all[(if to < 0 { 0 } else if to > last { last } else { to }).to_u64()].leaves)
+}
+
+/// Where ride `id` is in the trip.
+pub fn State.index_of(s: State, id: u64) -> Option<u64> {
+    for n in 0..s.trip.ids.len() { if s.trip.ids[n] == id { return .Some(n) } }
+    .None
 }
 
 /// Ride `i` on the bus that leaves at `value`, a minute of the buses' day.
@@ -274,8 +363,8 @@ priv fn State.retime(mut s: State, i: u64, value: str, mut c: web.Cmds<Msg>) {
     if at == r.leaves { return }
     for ride in bus.rides(r.from, r.to) {
         if ride.leaves == at {
-            let trip = s.trip.rides.clone()
-            trip[i] = ride
+            let trip = s.trip.clone()
+            trip.rides[i] = ride
             s.change(move trip, mut c)
             return
         }
@@ -315,7 +404,7 @@ priv fn State.bring_scala(mut s: State, adding: bool, mut c: web.Cmds<Msg>) {
     for (name, trip) in found.saved { s.saved = with_saved(s.saved, name, bus.written(trip)) }
     let brought = s.saved.len() - before
     if s.trip.rides.is_empty() && !adding {
-        if found.making is .Some(trip) { s.take(trip.clone(), mut c) }
+        if found.making is .Some(trip) { let t = s.fresh(trip.clone()); s.take(move t, mut c) }
     }
     if brought > 0 { s.say("Brought over $brought saved trip${if brought == 1 { "" } else { "s" }} from the old CB Buses") }
 }
@@ -326,13 +415,20 @@ priv fn State.went(mut s: State, move place: Place, mut c: web.Cmds<Msg>) {
     if !place.plan.is_empty() {
         s.before = .None
         // What's kept here is not wiped for a link that's no good.
-        if bus.read_scala_link(place.plan) is .Some(more) { s.take(if adding { bus.joined(s.trip.rides, more) } else { more.clone() }, mut c) }
+        if bus.read_scala_link(place.plan) is .Some(more) {
+            let t = if adding {
+                let joined = s.trip.clone()
+                for r in more { if !s.trip.rides.contains(r) { joined.rides.push(r); s.next_id += 1; joined.ids.push(s.next_id) } }
+                joined
+            } else { s.fresh(more.clone()) }
+            s.take(move t, mut c)
+        }
         else { s.note = "That link isn't a trip in this winter's timetable." }
     } else if place.trip != bus.written(s.trip.rides) {
         s.before = .None
         if place.trip.is_empty() { c.navigate(address(s.trip.rides), replace: true) }
-        else if bus.read_trip(place.trip) is .Some(trip) { s.take(trip.clone(), mut c) }
-        else { s.take([], mut c); s.note = "That trip isn't in this winter's timetable." }
+        else if bus.read_trip(place.trip) is .Some(trip) { let t = s.fresh(trip.clone()); s.take(move t, mut c) }
+        else { s.take(Trip {}, mut c); s.note = "That trip isn't in this winter's timetable." }
     }
     if !s.scala.is_empty() { s.bring_scala(adding, mut c) }
 }
@@ -358,18 +454,31 @@ priv fn State.take_spot(mut s: State, answer: str) {
 }
 
 /// What adapter.js says: "now <time>" as the minute turns and before each press, "here <spot>" after Nearest to me (or "here 403",
-/// "here 0"), and "said <words>" after sharing.
+/// "here 0"), "said <words>" after sharing, and "back" when the page is shown again, which shows the swipe
+/// again. "wheel <minute>", when the open wheel stops on a time, is [[on]]'s.
 pub fn State.heard(mut s: State, text: str) {
     let what = text.split(" ").get_cloned(0) ?? ""
     let rest = if text.len() > what.len() { text[what.len() + 1..].clone() } else { "" }
-    if what == "now" { s.now = rest } else if what == "here" { s.take_spot(rest) } else if what == "said" { s.say(rest) }
+    if what == "now" { s.now = rest }
+    else if what == "here" { s.take_spot(rest) }
+    else if what == "said" { s.say(rest) }
+    else if what == "back" { s.hinted = false }
+}
+
+/// The swipe is shown once a trip is on screen, unless something else is going on.
+pub fn State.hint(mut s: State) {
+    if !s.hinted && !s.reduced && s.screen == .Trip && s.open is .None && s.drag is .None { s.peek = true; s.hinted = true }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     let count = s.trip.rides.len()
     match move msg {
         .Went(place) => s.went(move place, mut c),
-        .Port(text) => s.heard(text),
+        .Port(text) => {
+            if text.starts_with("wheel ") {
+                if s.open is .Some(id) && s.index_of(id) is .Some(i) { s.retime(i, text[6..].clone(), mut c) }
+            } else { s.heard(text) }
+        },
         .Stop(id) => s.take_stop(id, mut c),
         .Star(id) => {
             let kept: Vec<u64> = []
@@ -383,23 +492,38 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .GoBack => { if count > 0 { let from = s.trip.rides[count - 1].to; let to = s.trip.rides[0].from; s.add_ride(from, to, mut c) } },
         .NewRide => s.pick_from(.None),
         .Cancel => { s.screen = if count == 0 { .Pick } else { .Trip }; s.from = .None; s.note = ""; s.typed = "" },
-        .Remove(i) => s.remove(i, mut c),
-        .Earlier(i) => { if bus.moved(s.trip.rides, i, false) is .Some(trip) { s.change(trip.clone(), mut c) } },
+        .Remove(i) => s.remove(i, 0.0, mut c),
+        .Open(id) => { s.open = .Some(id); s.peek = false; s.inside = false },
+        .Close => s.open = .None,
+        .Inside => s.inside = true,
+        // A press anywhere but the open wheel closes it.
+        .Away => { if !s.inside { s.open = .None }; s.inside = false },
+        .Pick(i, value) => { s.retime(i, value, mut c); s.open = .None },
+        .Peeked => s.peek = false,
+        .Earlier(i) => s.earlier(i, mut c),
         .Time(i, value) => s.retime(i, value, mut c),
         .Now => {
-            if bus.from_now(s.trip.rides, s.minute()) is .Some(trip) { s.change(trip.clone(), mut c) } else { s.note = "This trip no longer fits in today." }
+            if bus.from_now(s.trip.rides, s.minute()) is .Some(rides) { s.change(Trip { rides: rides.clone(), ids: s.trip.ids.clone() }, mut c) } else { s.note = "This trip no longer fits in today." }
         },
         .Undo => {
             if s.before is .Some(trip) {
-                let was = trip.rides.clone()
+                let was = trip.clone()
                 s.before = .None
+                // Rides that went come back from the side they went to.
+                let back: Vec<u64> = []
+                for id in was.ids { if !s.trip.ids.contains(id) { back.push(id) } }
+                // Undoing a swap slides them back.
+                for n in 1..s.trip.rides.len() {
+                    if was.ids == s.trip.ids && bus.moved(s.trip.rides, n, false) is .Some(m) && m == was.rides { s.swap = Swap { n: s.swap.n + 1, up: was.ids[n - 1], down: was.ids[n] } }
+                }
                 s.take(move was, mut c)
+                s.back = move back
             }
         },
         .Dismiss => s.before = .None,
-        .Open(i) => {
+        .OpenSaved(i) => {
             if i >= s.saved.len() { return }
-            if bus.read_trip(s.saved[i].trip) is .Some(trip) { s.change(trip.clone(), mut c) } else { s.note = "The timetable has changed since that trip was saved." }
+            if bus.read_trip(s.saved[i].trip) is .Some(trip) { let t = s.fresh(trip.clone()); s.change(move t, mut c) } else { s.note = "The timetable has changed since that trip was saved." }
         },
         .Drop(i) => {
             let kept: Vec<Saved> = []
@@ -407,21 +531,22 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             s.saved = move kept
         },
         .Typed(text) => s.typed = text,
-        .Down(i, p) => s.drag = .Some(Drag { ride: i, x: p.x, y: p.y }),
+        .Down(i, p) => { s.drag = .Some(Drag { ride: i, x: p.x, y: p.y }); s.peek = false; s.back = [] },
         .Move(p) => { if s.drag is .Some(d) { s.drag = .Some(d.to(p.x, p.y)) } },
         .Up(p) => {
             if s.drag is .Some(d) {
                 let last = d.to(p.x, p.y)
                 s.drag = .None
-                if last.takes_away() { s.remove(last.ride, mut c) }
+                if last.takes_away() { s.remove(last.ride, last.dx, mut c) }
             }
         },
         .Lost => s.drag = .None,
         .Quiet => s.said = "",
     }
+    s.hint()
 }
 
-pub fn part() -> web.Part<State, Msg, Opened> { web.Part.from("bus", init, draw, on) }
+pub fn part() -> web.Part<State, Msg, Opened> { web.Part.from("bus", init, draw, on).on_mount(mounted) }
 
 pub fn islands(mut b: web.Bundle) { b.add(part()) }
 

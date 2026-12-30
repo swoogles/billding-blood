@@ -30,11 +30,20 @@ priv fn trip(s: State, mut v: web.View<Msg>) {
             v.on(web.POINTER_UP) { p => .Some(.Up(p)) }
             v.on(web.POINTER_CANCEL) { _p => .Some(.Lost) }
         }
+        // While a wheel is open, a press anywhere else closes it.
+        if s.open is .Some(_) { v.on(web.POINTER_DOWN) { _p => .Some(.Away) } }
+        // The swipe is shown for a moment (bus.css), once.
+        if s.peek { v.after("peek", std.time.millis(1700), .Peeked) }
         v.h1() { v => v.text("Your trip") }
         note(s, mut v)
         let soon = until_it(rides[0], s.minute())
         if !soon.is_empty() { v.p(key: "soon", class: "soon") { v => v.text(soon) } }
-        v.el("ol", class: "rides") { v => for i in 0..rides.len() { ride(s, i, mut v) } }
+        // Each ride is kept by its id: a ride that goes stays until it has slid away, and its row closes up after it.
+        let rows: Vec<Row> = []
+        for i in 0..rides.len() { rows.push(Row.of(s, i)) }
+        v.el("ol", class: "rides") { v =>
+            v.presence("rides", rows, { r => "${r.id}" }, token: RIDE, tag: "li", class: "ride", fit_height: true) { move r, move p, v => ride(s, r, p, mut v) }
+        }
         let end = rides[rides.len() - 1].to
         let start = rides[0].from
         v.section(key: "more", class: "more") { v =>
@@ -48,40 +57,120 @@ priv fn trip(s: State, mut v: web.View<Msg>) {
     }
 }
 
-/// One ride: how long there is after the one before, then where it goes and when, with the time to change. Slid sideways, it goes.
-priv fn ride(s: State, i: u64, mut v: web.View<Msg>) {
+/// How rides move: quickly, and without bouncing.
+priv const RIDE: motion.Token = .{
+    enter: .{ duration: 0.32, bounce: 0.0 },
+    exit: .{ duration: 0.28, bounce: 0.0 },
+}
+
+/// Far enough for a ride to be off the screen, in CSS pixels.
+priv const OFF: f32 = 760.0
+
+/// A ride as it's drawn. A ride that has gone is drawn from this as it last was, while it slides away.
+@derive(Eq, Show, web.Wire)
+pub struct Row {
+    pub id: u64 = 0
+    pub i: u64 = 0
+    pub ride: str = ""
+    pub from: str = ""
+    pub to: str = ""
+    pub leaves: u64 = 0
+    pub times: str = ""
+    pub wait: str = ""
+    pub missed: bool = false
+}
+
+pub fn Row.of(s: State, i: u64) -> Row {
     let r = s.trip.rides[i]
     let missed = bus.misses(s.trip.rides, i)
-    let dx: f32 = if s.drag is .Some(d) && d.ride == i && d.sideways { d.dx } else { 0.0 }
-    let key = "ride-$i-${r.from}-${r.to}"
-    let name = r.name()
-    v.li(key: key, class: if dx == 0.0 { "ride" } else { "ride sliding" }) { v =>
+    Row {
+        id: s.trip.ids[i], i, ride: r.name(), from: bus.name_of(r.from), to: bus.name_of(r.to), leaves: r.leaves, times: r.times(), missed,
+        wait: if i == 0 { "" } else if missed { "Leaves before you arrive" } else { "${bus.lasting(bus.stay(s.trip.rides, i))} wait" },
+    }
+}
+
+/// One ride: how long there is after the one before, then where it goes and when, with the time to change. Slid sideways, it goes.
+priv fn ride(s: State, r: Row, p: web.Presence, mut v: web.View<Msg>) {
+    let i = r.i
+    let dx: f32 = if !p.leaving && s.drag is .Some(d) && d.ride == i && d.sideways { d.dx } else { 0.0 }
+    let open = !p.leaving && s.open == .Some(r.id)
+    // "Remove" shows behind a ride being slid, going, or showing how.
+    if dx != 0.0 || (p.leaving && !s.reduced) { v.class("sliding") }
+    if s.peek && i == 0 && !p.leaving { v.class("peek") }
+    if dx < 0.0 || (p.leaving && s.side < 0.0) { v.class("left") }
+    // Two rides that trade places slide past each other, the one going up in front.
+    let swapped = !p.leaving && (r.id == s.swap.up || r.id == s.swap.down)
+    if swapped && r.id == s.swap.up { v.class("front") }
+    v.div(class: "slot") { v =>
         if i > 0 {
-            v.div(class: if missed { "wait missed" } else { "wait" }) { v =>
+            v.div(class: if r.missed { "wait missed" } else { "wait" }) { v =>
+                v.bind(.Opacity, if swapped { v.spring("gap-${s.swap.n}", 1.0, lane: .Fade, from: .Some(0.0)) } else { web.Num.of(1.0) })
                 v.button("swap", "⇅", .Earlier(i), class: "swap", label: "Swap with the ride before")
-                v.p() { v => v.text(if missed { "Leaves before you arrive" } else { "${bus.lasting(bus.stay(s.trip.rides, i))} wait" }) }
+                v.p() { v => v.text(r.wait) }
             }
         }
-        v.el("article", label: name) { v =>
-            if dx != 0.0 { v.attr("style", "transform: translateX(${dx}px)") }
-            v.on(web.POINTER_DOWN) { p => .Some(.Down(i, p)) }
-            v.div(class: "stops") { v =>
-                v.p() { v => v.el("small") { v => v.text("Depart ") }; v.el("b") { v => v.text(bus.name_of(r.from)) } }
-                v.p() { v => v.el("small") { v => v.text("Arrive ") }; v.el("b") { v => v.text(bus.name_of(r.to)) } }
+        v.el("article", label: r.ride) { v =>
+            if open { v.class("editing") }
+            if p.leaving {
+                if !s.reduced { v.bind(.X(.Px), p.progress.lerp(s.side * OFF, s.swept)) }
+            } else if s.back.contains(r.id) && !s.reduced {
+                v.bind(.X(.Px), p.progress.lerp(s.side * OFF, 0.0))
+            } else if dx != 0.0 {
+                v.attr("style", "transform: translateX(${dx}px)")
             }
-            // The times are a native picker: a wheel on a phone, a list elsewhere, and the arrow keys.
-            v.div(class: "times") { v =>
-                v.span(decorative: true) { v => v.text(bus.clock(r.leaves)) }
-                v.el("small", decorative: true) { v => v.text("Change ride") }
-                v.span(decorative: true) { v => v.text(bus.clock(r.arrives)) }
-                v.el("select", key: "times", label: "Change ride") { v =>
-                    for t in bus.rides(r.from, r.to) {
-                        let leaves = "${t.leaves}"
-                        v.el("option", key: leaves) { v => v.attr("value", leaves.clone()); v.text(t.times()) }
-                    }
-                    v.value("${r.leaves}")
-                    v.on(web.CHANGE) { e => .Some(.Time(i, e.value.clone())) }
-                    v.on(web.KEY_DOWN) { k => if k.key == "Delete" || k.key == "Backspace" { .Some(.Remove(i)) } else { .None } }
+            // --shift is how many rows away it's still sliding from (bus.css).
+            v.bind(.Style("--shift", .Raw), if swapped { v.spring("swap-${s.swap.n}", 0.0, from: .Some(if r.id == s.swap.up { 1.0 } else { -1.0 })) } else { web.Num.of(0.0) })
+            if !p.leaving { v.on(web.POINTER_DOWN) { p => .Some(.Down(i, p)) } }
+            v.div(class: "stops") { v =>
+                v.p() { v => v.el("small") { v => v.text("Depart ") }; v.el("b") { v => v.text(r.from) } }
+                v.p() { v => v.el("small") { v => v.text("Arrive ") }; v.el("b") { v => v.text(r.to) } }
+            }
+            if open { wheel(s, r, mut v) } else { pair(r, mut v) }
+        }
+    }
+}
+
+/// The time pair. Tapping it opens the wheel; Delete or Backspace on it takes the ride away, as a swipe does.
+priv fn pair(r: Row, mut v: web.View<Msg>) {
+    let i = r.i
+    let both = r.times.split(" → ")
+    let label = "Change ride: ${r.times}"
+    v.el("button", key: "times", class: "times", label: label) { v =>
+        v.attr("type", "button")
+        v.on_click(.Open(r.id))
+        v.on(web.KEY_DOWN) { k => if k.key == "Delete" || k.key == "Backspace" { .Some(.Remove(i)) } else { .None } }
+        v.span() { v => v.text(both.get_cloned(0) ?? "") }
+        v.el("small") { v => v.text("Change ride") }
+        v.span() { v => v.text(both.get_cloned(1) ?? "") }
+    }
+}
+
+/// The time wheel: every bus between the ride's stops, the one taken in the middle. Scrolling it, by finger or mouse wheel, takes
+/// the one it stops on (adapter.js says which); so do the arrow keys, Page Up and Down, Home and End. Enter or Escape closes it.
+priv fn wheel(s: State, r: Row, mut v: web.View<Msg>) {
+    let i = r.i
+    let ride = s.trip.rides[i]
+    v.div(class: "labels", decorative: true) { v => v.el("small") { v => v.text("Depart") }; v.el("small") { v => v.text("Arrive") } }
+    v.div(key: "wheel", class: "wheel") { v =>
+        v.on(web.POINTER_DOWN) { _p => .Some(.Inside) }
+        v.div(key: "list", role: "listbox", label: r.ride, tab: .Yes) { v =>
+            v.aria(.Other("activedescendant", "time-${r.id}-${r.leaves}"))
+            v.on(web.KEY_DOWN, prevent: true) { k =>
+                let by: i64 = if k.key == "ArrowUp" { -1 } else if k.key == "ArrowDown" { 1 } else if k.key == "PageUp" { -5 } else if k.key == "PageDown" { 5 } else if k.key == "Home" { -1000 } else if k.key == "End" { 1000 } else { 0 }
+                if k.key == "Enter" || k.key == "Escape" || k.key == " " { .Some(.Close) }
+                else if by != 0 && s.stepped(i, by) is .Some(at) { .Some(.Time(i, "$at")) }
+                else { .None }
+            }
+            for t in bus.rides(ride.from, ride.to) {
+                let leaves = "${t.leaves}"
+                let id = "time-${r.id}-$leaves"
+                v.div(key: leaves, id: id, role: "option") { v =>
+                    v.aria(.Selected(t.leaves == ride.leaves))
+                    v.attr("data-leaves", leaves.clone())
+                    v.on_click(.Pick(i, leaves.clone()))
+                    v.span() { v => v.text(bus.clock(t.leaves)) }
+                    v.text(" → ")
+                    v.span() { v => v.text(bus.clock(t.arrives)) }
                 }
             }
         }
@@ -111,7 +200,7 @@ priv fn pick(s: State, mut v: web.View<Msg>) {
                         let key = "saved-$i"
                         let forget = "Forget $name"
                         v.li(key: key) { v =>
-                            v.button("open", name, .Open(i), class: "stop")
+                            v.button("open", name, .OpenSaved(i), class: "stop")
                             v.button("drop", "Forget", .Drop(i), class: "quiet", label: forget)
                         }
                     }

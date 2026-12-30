@@ -141,3 +141,65 @@ test "the state goes over the wire and comes back the same; the props are as ada
     let o = web.decode<Opened>(page)?
     assert o.kept.trip == "18.1.506" && init(o).minute() == 480
 }
+
+test "each ride keeps its id when another goes, comes back with Undo, or trades places" {
+    let s = opened("18.1.506_1.18.585", "", "")
+    let ids = s.trip.ids.clone()
+    assert ids.len() == 2 && ids[0] != ids[1]
+    on(mut s, .Down(1, web.PointerEv { x: 200.0, y: 300.0 }), mut web.Cmds.new<Msg>())
+    on(mut s, .Up(web.PointerEv { x: 60.0, y: 302.0 }), mut web.Cmds.new<Msg>())
+    // It goes off to the left, from where it was let go.
+    assert s.trip.ids == [ids[0]] && s.side == -1.0 && s.swept == -140.0
+    on(mut s, .Undo, mut web.Cmds.new<Msg>())
+    assert s.trip.ids == ids && s.back == [ids[1]]
+    // The rows stay, and trade rides: the lower one's goes up.
+    on(mut s, .Earlier(1), mut web.Cmds.new<Msg>())
+    assert s.trip.ids == ids && s.swap == Swap { n: 1, up: ids[0], down: ids[1] } && s.back.is_empty()
+    on(mut s, .Undo, mut web.Cmds.new<Msg>())
+    assert bus.written(s.trip.rides) == "18.1.506_1.18.585" && s.swap.n == 2
+    on(mut s, .Remove(0), mut web.Cmds.new<Msg>())
+    assert s.trip.ids == [ids[1]] && s.swept == 0.0 && s.side == -1.0
+}
+
+test "the wheel opens on a ride, takes the time it stops on, and a press anywhere else closes it" {
+    let s = opened("18.1.506_1.18.585", "", "")
+    let id = s.trip.ids[0]
+    on(mut s, .Open(id), mut web.Cmds.new<Msg>())
+    on(mut s, .Port("wheel 521"), mut web.Cmds.new<Msg>())
+    assert s.open == .Some(id) && s.trip.rides[0].times() == "8:41 AM → 9:47 AM" && s.before is .Some(_)
+    // On the wheel it stays open; anywhere else it closes.
+    on(mut s, .Inside, mut web.Cmds.new<Msg>())
+    on(mut s, .Away, mut web.Cmds.new<Msg>())
+    assert s.open == .Some(id)
+    on(mut s, .Away, mut web.Cmds.new<Msg>())
+    assert s.open is .None
+    // Closed, what it says is no longer a time to take.
+    on(mut s, .Port("wheel 506"), mut web.Cmds.new<Msg>())
+    assert s.trip.rides[0].times() == "8:41 AM → 9:47 AM"
+    assert s.stepped(0, 1) == .Some(536u64) && s.stepped(0, -1000) == .Some(321u64) && s.stepped(0, 1000) == .Some(1331u64) && s.stepped(5, 1) is .None
+    on(mut s, .Open(id), mut web.Cmds.new<Msg>())
+    on(mut s, .Pick(0, "551"), mut web.Cmds.new<Msg>())
+    assert s.open is .None && s.trip.rides[0].times() == "9:11 AM → 10:17 AM"
+}
+
+test "the swipe is shown once a trip is on screen, again when the page comes back, and never with less motion" {
+    let s = opened("18.1.506", "", "")
+    on(mut s, .Went(Place { trip: "18.1.506" }), mut web.Cmds.new<Msg>())
+    assert s.peek && s.hinted
+    on(mut s, .Peeked, mut web.Cmds.new<Msg>())
+    on(mut s, .Quiet, mut web.Cmds.new<Msg>())
+    assert !s.peek
+    on(mut s, .Port("back"), mut web.Cmds.new<Msg>())
+    assert s.peek
+    let still = opened("18.1.506", "", "")
+    mounted(mut still, web.Env { motion: .Reduced }, mut web.Cmds.new<Msg>())
+    on(mut still, .Went(Place { trip: "18.1.506" }), mut web.Cmds.new<Msg>())
+    assert !still.peek
+}
+
+test "a trip's ids go over the wire with it" {
+    let s = opened("18.1.506_1.18.585", "", "")
+    on(mut s, .Remove(0), mut web.Cmds.new<Msg>())
+    let back = web.decode<State>(web.encode(s))?
+    assert back.trip.ids == s.trip.ids && (back.before ?? Trip {}).ids.len() == 2
+}

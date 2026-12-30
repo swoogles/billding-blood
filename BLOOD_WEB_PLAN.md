@@ -737,10 +737,29 @@ preview keeps that, at `bus.<domain>/next/index.html` from the preview `WEB_DIR`
 - **Baseline (`0c6c0bf`, fresh template `./local-db.sh billding_blood_bus_next_template`):** `node e2e/bus.cjs` all good in Chromium.
   With `BROWSER=webkit` it fails on two test-side points, before and after this work: "the start is at the bottom, with Cancel beside
   it" (reads the canvas `#actions`) and `grantPermissions(['clipboard-write'])`, which WebKit doesn't know.
-- **What's there:** `apps/bus/client/bus.blood` (state and changes, 429 lines), `view.blood` (214: `<main>` with an `<h1>`, a `<section>`
-  and `<h2>` per town, each ride an `<li>` with an `<article>` named "From → To", the times a native `<select>` named "Change ride",
-  a labelled search field), `bus_tests.blood` (10 tests). `public/` (`index.html`, `bus.css` 113, `adapter.js` 68, manifest scoped to
-  `/next/`), `build.mjs` (`next()`, no `kept`, `own: ['icon']` for the bar's icon masks), `tests/{preview,shots,measure}.cjs`.
+- **What's there:** `apps/bus/client/bus.blood` (state and changes, 554 lines), `view.blood` (303: `<main>` with an `<h1>`, a `<section>`
+  and `<h2>` per town, each ride an `<li>` with an `<article>` named "From → To", the times a button "Change ride: <times>" that opens
+  a time wheel, a labelled search field), `bus_tests.blood` (14 tests). `public/` (`index.html`, `bus.css` 130, `adapter.js` 97,
+  manifest scoped to `/next/`), `build.mjs` (`next()`, no `kept`, `own: ['icon']` for the bar's icon masks, and `vendor/blood-motion.js`
+  copied in), `tests/{preview,shots,measure}.cjs`.
+- **Motion (branch `blood-web-bus-motion`):** what the canvas page's `ride-motion.js` and hint did, now in Blood and CSS.
+  - **The time wheel.** Tapping the time pair (or Enter on it) opens a wheel under the stops, as the canvas page's: three rows of 44 px
+    showing, a tinted band across the middle, the rows fading out above and below (a CSS mask), "Depart" and "Arrive" where the pair
+    was. It's a `listbox` of `option`s with `aria-selected` and `aria-activedescendant`, and takes the focus. CSS scroll snap turns it by
+    finger or mouse wheel; when scrolling stops (130 ms after the last `scroll`, and not while a finger is down) `adapter.js` tells
+    the island "wheel <minute>" and that bus is taken, one Undo each. The arrow keys, Page Up/Down, Home and End step through the
+    buses in Blood (`State.stepped`) and the adapter scrolls the new one to the middle (smoothly, unless the device asks for less
+    motion). A tap on a time takes it and closes the wheel; so do Enter, Escape and Space, and a press anywhere else closes it (the
+    wheel's own `pointerdown` says `Inside` before `main`'s says `Away`). Closed, the focus goes back to the time pair.
+  - **Rides move.** Each ride has an id while the page is open (`Trip.ids`, which go over the wire with it), and the rides are a
+    `View.presence` of `<li>`s keyed by it, with `fit_height`. A ride swiped away stays, inert, sliding on from where it was let go
+    off the side it went to (`Prop.X` from the presence's progress) while its row closes up; Delete slides it off the side the last
+    one went. Undo slides it back in from there. Two rides that trade places keep their rows and trade rides, each sliding from where
+    its ride was (a `View.spring` from ±1 into a `--shift` that `bus.css` makes `translate`), the one going up in front, and the waits
+    fade in; Undo slides them back. With less motion (`Part.on_mount`'s `Env.motion`) nothing slides: rows still close up.
+  - **The swipe shown.** When a trip first shows, and when the page is shown again ("back" from the adapter), the first ride slides
+    94 px aside over "Remove" and back, as the canvas page's does (a CSS animation, `@media (prefers-reduced-motion: no-preference)`),
+    unless the wheel is open or a ride is being slid. A press stops it.
 - **Device storage (blood-web has none):** the canvas page's own keys and shapes, so a person's trips are the same on both pages.
   `adapter.js` reads `bus.kept.{trip,saved,starred,recent}` (and gathers the Scala CB Buses' storage as `web/apps/bus/app.js` does) into
   the island's props (`bus.client.Kept` as JSON, schema 1). The view puts what to keep on a hidden `#kept` as `data-<key>`, and a
@@ -761,35 +780,49 @@ preview keeps that, at `bus.<domain>/next/index.html` from the preview `WEB_DIR`
   - Then: a trip made here opens on the canvas page at `/`, the shared menu, and caches of its own. With the server stopped after one
     visit, it reopens with the kept trip, plans a new one and changes its time. That trip survives a reload and is in `bus.kept.trip`.
   - Also unchanged: `blood test` 697/697, `./build.sh`, `node e2e/bus.cjs` (Chromium), `node --test tools/apps.test.mjs` 4/4.
-- **Look:** `node apps/bus/tests/shots.cjs out/compare/bus` at 390×760 and 1180×760, the stops and a two-ride trip at 8:00
-  (kept locally). It matches the canvas page in slate: town headings in the accent, stops as white cards with stars beside, the
+  - With motion (`blood-web-bus-motion`), all good 3 times in Chromium and 3 in WebKit against `WEB_DIR=web/dist` from `./build.sh`;
+    times are now changed on the wheel throughout. Added: the wheel by Enter, the arrows, Home and End (each centred), by a mouse
+    wheel, by a finger (CDP scroll gesture in Chromium; scrolling it in WebKit), a tap on a time, a tap away; a swipe by finger in
+    WebKit too (the pointer events a finger makes); the ride swiped away still there, inert, while its `translateX` runs from where it
+    was let go to off the screen, frame by frame; Undo's from off the screen to 0; a swap's `--shift` from ±1 to 0 both ways; the hint
+    running once; and with `reducedMotion: 'reduce'` no hint and no slide. `blood test` 776/776, `./build.sh` and `node e2e/bus.cjs`
+    (Chromium) pass.
+- **Look:** `node apps/bus/tests/shots.cjs out/compare/bus` at 390×760 and 1180×760, the stops and a two-ride trip at 8:00, and at
+  390 the wheel open and the second ride half swiped, both pages (kept locally). The wheel and the swipe look as the canvas page's. It matches the canvas page in slate: town headings in the accent, stops as white cards with stars beside, the
   hero "In 26 min", one card of rides with the line and dots, the dashed wait with the swap button, the time pair with "Change ride",
   and the bar's disc for the main action. On a wide screen the bar's buttons stay under the trip, as the canvas bar's do.
 - **Changed behavior:**
-  - The time wheel is a native `<select>` under the time pair: a wheel on a phone, a list elsewhere, and the browser's own keys.
+  - The wheel takes each time it stops on as it's turned (one Undo each), as the canvas page's does, and doesn't wait to close.
   - Delete or Backspace on a ride's times removes it, so a keyboard can do what a swipe does. There's still no Remove button.
   - Share link gives the preview's address (`/next/index.html?trip=…`).
   - A stop's landmark is inside its card. "Copied" and "Brought over…" show for 8 seconds above the bar.
   - The first visit writes `[]` and `""` for keys nothing had kept, which both pages read as nothing.
   - The canvas `Save` form had no way to reach it, so it isn't here.
 - **Regressions:**
-  - No motion: the rides don't slide when swapped, removed or restored, the times don't fly into the wheel, and there's no swipe hint
-    (`ride-motion.js` and the hint in `app.js`).
+  - The times don't fly between the pair and the wheel as it opens and closes, the dashed line doesn't go on beside an open wheel,
+    and two rides trading places slide past each other without the canvas page's shrink and shadow.
+  - A press while a ride is still sliding (about 0.3 s) lands where the ride is, not where it's going.
   - No Update button, as in School.
   - "Now" moves on by the minute, not with every event.
-- **Handwritten JS:** `adapter.js` 68 lines: storage 22, the hidden field and the time 16, Nearest to me and sharing 23, imports and `start()` 7.
-  The canvas app's own JS was `app.js` 245 plus `ride-motion.js` 113.
+- **Handwritten JS:** `adapter.js` 97 lines: storage 22, the hidden field, the time and "back" 17, Nearest to me and sharing 23, the
+  wheel's scrolling 28, imports and `start()` 7. The canvas app's own JS was `app.js` 245 plus `ride-motion.js` 113. Not handwritten:
+  `apps/bus/vendor/blood-motion.js` (139 lines, 1,404 B gzipped) is upstream `js/blood-motion.js` at the commit `vendor/blood-web` is
+  from, unchanged (SHA-256 `d95627bb71a637465db060f39cb02813fe87d87b8f114e15dcab589c650b75a9`): `vendor/blood-web` leaves it out.
 - **Should be shared:**
   - Device storage and a clock in blood-web (to ask upstream).
   - Sharing, now in both Highlights' and Bus' adapters, as one piece in `web/blood-web/`.
   - The hidden-field way of telling an island something, if a third app needs it.
   - `with_saved` and `until_it` are copied from `client/bus.blood` and could move to `bus/` once the canvas page goes.
   - `web.PointerEv.kind` (#66) isn't needed here: a mouse may swipe a ride, as on the canvas page.
+  - `blood-motion.js` in `vendor/blood-web/`, now that an app uses springs (Bus has its own copy in `apps/bus/vendor/`).
+  - Upstream: `View.presence` takes a key that moves to an earlier place for one that went and draws it twice (Bus swaps rides between
+    rows instead); `Aria.Other(name, …)` puts `aria-` before the name itself; and a way to scroll an element to a child and hear where
+    a scroll stopped would replace the adapter's wheel part.
 
   | Measure | Canvas CB Buses | blood-web CB Buses | Evidence |
   | --- | --- | --- | --- |
   | App-specific source | 937 lines: Blood 572 (2), JS 358 (2), JSON 7 | 884 lines: Blood 654 (3, with package), CSS 113, HTML 30, JS 68, manifest 16, build 13; plus tests 143 Blood, 343 JS | The rules (`bus/`) are shared by both and the server's agent tools. |
-  | WASM raw / gzip | `surface.wasm` (all 17 apps) | `bus.wasm` 356,851 / 152,689 B | `--release --opt z --lto full` |
+  | WASM raw / gzip | `surface.wasm` (all 17 apps) | `bus.wasm` 356,851 / 152,689 B; with motion 384,290 / 163,431 B, plus `blood-motion.js` 1,380 B gzipped | `--release --opt z --lto full`; the visits below are from before motion and weren't measured again |
   | Cold visit, loopback | 160 ms, 1,201,025 B, 41 requests | 46 ms, 187,276 B, 18 requests | `measure.cjs current\|preview`, Chromium 131, 390×760, M1 Max, median of 5, the same two-ride trip |
   | Cold visit, 4G | 1,614 ms | 467 ms | 9/3 Mb/s, 40 ms each way |
   | Warm visit | 149 ms (4G 151), 1,972 B, 40 of 41 from the worker | 28 ms (4G 29), 1,972 B, 14 of 17 from the worker | The bytes left are the menu's `/api/apps` |
