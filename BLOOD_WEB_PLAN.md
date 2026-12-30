@@ -2,7 +2,7 @@
 
 ## Resume here
 
-**Active work:** Dance in `web-next-dance` (unfinished: its worker stopped at a usage limit; 2 commits, its preview suite not yet passing).
+**Active work:** none.
 
 **Status: Highlights, School and Lists L0 done. Now migrating every app side by side (approved below).
 Per-app progress is in "Migrating every app".**
@@ -16,7 +16,7 @@ and the `list.applied` table and `rev` columns may be added. **Still not authori
 production traffic to any preview, or removing a canvas implementation. Ask before either.
 
 **2026-12-30.** Built at `/next/` beside each canvas page, with "New version" / "Current
-version" in the bottom bar: School, Lists, Bloodwins, Santa, Bus, Help, TRMNL, Hali, Sayings, Discuss, Highlights, Lines, OpenSpaces, Feasts (14 of 17). Bus has a
+version" in the bottom bar: School, Lists, Bloodwins, Santa, Bus, Help, TRMNL, Hali, Sayings, Discuss, Highlights, Lines, OpenSpaces, Feasts, Dance (15 of 17). Bus has a
 real time wheel, sliding rides and the swipe hint; Lists rows spring and fly to the cart (both on blood-web springs, the
 runtime's `blood-motion.js` now in `vendor/blood-web`). Test loop: `node e2e/all.cjs --changed` while working, `node
 e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's rerun for flakes.
@@ -25,7 +25,7 @@ e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's 
 1. [x] **Highlights at `/next/`**. `apps/highlights/tests/preview.cjs` switches both ways with a selected post,
    changes posts, and reloads offline. The runner already discovered the suite in both browsers.
 2. [x] **Feasts** (queues writes offline: use the worker's `queued`, as Sayings; check each write is safe to replay).
-3. [ ] **Lines, OpenSpaces, Dance** (live updates; Dance has music, a stage and a dozen canvas suites). Lines and OpenSpaces done; Dance left.
+3. [x] **Lines, OpenSpaces, Dance** (live updates; Dance has music, a stage and a dozen canvas suites). All three done.
 4. [ ] **Physics, Traffic**: keep their drawing modules; only the page around them, if at all.
 5. [ ] **Shared regressions:** done: an Update button (`start.js`, on `controllerchange` after the first install), a shared
    `reply()` for the hidden-field bridge, `web/blood-web/bar.css`, push handling in both workers (`web/parts/push.js`), and Lists'
@@ -631,7 +631,26 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 | --- | --- | --- | --- |
 | Highlights | done | `web-highlights-next` | H1–H6 pilot and `/next/` share the reader; separate manifests, worker scopes and caches |
 | School | done | `main` | S1–S6 |
-| Lists | done (L2) | `main` | see "### Lists (L2)" |
+| Lists | done (L2) | `main` | see "### Dance
+
+Branch `web-next-dance` from `f66a6c0`. Served at `dance.<domain>/next/index.html` beside the canvas page. No server change.
+
+- **Built differently from the others.** `apps/dance/client` (290 lines) keeps the canvas client's own Dance controller
+  (`client.DancePlace`, `client.WorkingStage`…) and carries only its data through the island: no canvas, virtual list or other apps'
+  state. The page around it is native HTML. The stage, 3D stage, film, sound, tempo, counts and draft recovery are the canvas page's
+  own modules, copied into the release with their `/page.js` imports pointed at `adapter.js` (205 lines), which gives them the
+  `begin`/`tell`/`soundNow` interface they expect.
+- **Offline.** No worker reads are kept: both pages share the device copies, `outbox.js` and IndexedDB drafts, and a worker caching
+  `/api/dance` would also catch ranged video and private stage data. Edits wait in the canvas outbox, as on the canvas page.
+- **Tests.** `dance_tests.blood` (3) and `tests/preview.cjs` in Chromium and WebKit: public schedule and private rehearsals, the
+  countdown, follows and local to-dos carried into signing in, admin and leader controls and live updates between devices, the
+  stage opening on its first formation, a formation saved and undone on the server, cue editing for leaders only, a cue playing a
+  generated silent song, the offline player, an offline edit surviving a reload and delivered on reconnect, and signing out
+  clearing the private copy.
+- **Size.** `dance.wasm` 935,168 B (369,277 gzip), since it carries the canvas client package; the canvas `client.wasm` is 2.7 MB.
+  Its own state and the canvas client's should part before any cutover.
+
+### Lists (L2)" |
 | Sayings | done | `main` | see "### Sayings" |
 | Feasts | done | `main` | queued saves and Groceries needs, both replay-safe; see "### Feasts" |
 | Bloodwins | done | `main` | charts as SVG markup; see "### Bloodwins" |
@@ -642,7 +661,7 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 | Hali | done | `main` | films through the canvas player; push via the canvas worker's handler; see "### Hali" |
 | Discuss | done | `main` | see "### Discuss" |
 | Lines | done | `main` | see "### Lines" |
-| Dance | in progress | `web-next-dance` | |
+| Dance | done | `main` | the canvas client's Dance controller in blood-web state; see "### Dance" |
 | OpenSpaces | done | `main` | see "### OpenSpaces" |
 | Physics, Traffic | keep their drawing modules | — | the page around them only, if at all |
 
