@@ -41,3 +41,20 @@ pub fn derived_vault(signing_key: [u8], app: str) -> Vault {
     for b in std.crypto.hmac_sha256(signing_key, std.bytes.of_str("billding vault:$app")) { key.push(b) }
     Vault { key }
 }
+
+// The Vault app, at vault.<domain>: the family's private photos and videos, kept to the `vault` group.
+// For now it answers an empty list; the passkey gate and the items come later.
+
+/// What `/api/vault` answers until the items are there.
+@derive(std.Json)
+priv struct Listed { items: Vec<str> = [] }
+
+pub fn vault_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Get, "/api/vault", VAULT_ROUTES)?
+}
+
+pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> http.Response
+    needs { std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    http.Response.json(200, Listed { items: [] })
+}

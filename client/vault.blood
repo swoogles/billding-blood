@@ -1,0 +1,57 @@
+/// The Vault app: the family's private photos and videos, kept to the `vault` group. What it knows is
+/// here; what's on its screen is in vault_view.blood.
+namespace client
+
+@derive(Copy)
+pub enum VaultMsg {
+    /// The screen has nothing to tap until photos and videos can be added.
+    Nothing,
+}
+
+pub struct Vault {
+    /// How many items the server lists. None yet.
+    pub items: u64 = 0,
+}
+
+priv const ITEMS: kit.CachedView = kit.CachedView { key: "items", path: "/api/vault", missing: "No connection, and the vault isn't on this device yet." }
+
+/// What `/api/vault` answers until the items are there.
+@derive(std.Json)
+priv struct Listed { items: Vec<str> = [] }
+
+priv fn Model.take_items(mut m: Model, body: str) {
+    let .Some(l) = (try std.json.decode<Listed>(body)).ok() else { m.page.trouble = NONSENSE; return }
+    m.vault.items = l.items.len()
+    m.page.stage = .Ready
+}
+
+/// What the page says, for Vault.
+pub fn vault_heard(mut m: Model, e: kit.Event) -> bool {
+    match e {
+        .Went(_) => m.page.open_cached(ITEMS),
+        .Remembered(a) => {
+            if a.key == ITEMS.key {
+                if a.is_good() && m.page.stage == .Loading { m.take_items(a.body) }
+                m.page.look_again(ITEMS.path)
+            }
+        },
+        .Answered(a) => {
+            match m.page.view_reply(a, ITEMS) {
+                .Old => return true,
+                .Body(body) => { m.take_items(body); m.page.keep(ITEMS.key, body) },
+                .Handled | .Other => {},
+            }
+            m.page.look_if_due(ITEMS.path)
+        },
+        .Look { back } => { if back { m.page.look_again(ITEMS.path) } },
+        .Key(_) | .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
+        _ => return false,
+    }
+    m.lay_out_vault()
+    true
+}
+
+pub fn update_vault(mut m: Model, msg: VaultMsg) {
+    match msg { .Nothing => {} }
+    m.lay_out_vault()
+}

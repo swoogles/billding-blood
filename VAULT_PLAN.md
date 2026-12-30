@@ -50,13 +50,13 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 1.** (Update this line every time a step is ticked.)
+**Next step: 2.** (Update this line every time a step is ticked.)
 
 ## Checklist
 
 ### Part A: an empty app, gated
 
-- [ ] **1. Register the app.** Copy Hali, which is the newest small app.
+- [x] **1. Register the app.** Copy Hali, which is the newest small app.
   - `web/apps/vault/`: `app.json` (title "Vault", short "Vault", description "Private photos and videos", `"offline": []`),
     `app.js` (just `begin({ app: 'vault', theme: 'pop', accent: <a tone from kit.TONES> })`, as in `web/apps/hali/app.js`),
     `icon.svg` (a plain rounded box or lock, nothing personal), then `node tools/icons.cjs vault`.
@@ -258,3 +258,4 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | Date | Step | Commit | Notes |
 |---|---|---|---|
 | 2026-12-30 | plan | — | Plan written. Nothing built yet. |
+| 2026-12-30 | 1 | 7c12ba7 | Registered the app: page folder, server route and registry, client state and screen, and a browser suite (not in the group → 403 and `/ask`; in it → the empty vault). `server/vault.blood` already held the sealing `Vault` (Help and others), so `vault_routes`/`answer_vault` live in that same file. `blood check`, `blood test server/mcp_tests.blood`, `./build.sh` and `node e2e/vault.cjs` pass. |

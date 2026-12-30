@@ -4,7 +4,7 @@
 namespace client
 
 @derive(Copy, Eq, Show)
-pub enum App { Lines, Lists, Sayings, Feasts, School, Bus, Santa, Dance, Trmnl, Help, Hali, Discuss, Spaces, Traffic, Highlights, Wins }
+pub enum App { Lines, Lists, Sayings, Feasts, School, Bus, Santa, Dance, Trmnl, Help, Hali, Discuss, Spaces, Traffic, Highlights, Wins, Vault }
 
 pub struct Model {
     pub page: kit.Page = kit.Page {},
@@ -27,6 +27,7 @@ pub struct Model {
     pub roads: Roads = Roads {},
     pub highs: Highs = Highs {},
     pub wins: Wins = Wins {},
+    pub vault: Vault = Vault {},
 }
 
 @derive(Copy)
@@ -48,10 +49,11 @@ pub enum Msg {
     Roads(RoadMsg),
     Highs(HighMsg),
     Wins(WinMsg),
+    Vault(VaultMsg),
 }
 
 /// How tall the bars above and below the rows are.
-pub fn Model.header_height(m: Model) -> f32 { match m.app { .Lines => m.lines_header_height(), .Lists => m.lists_header_height(), .Sayings => m.sayings_header_height(), .Feasts => m.feasts_header_height(), .School | .Trmnl | .Help | .Hali | .Traffic | .Bus | .Wins => 0.0, .Santa => m.santa_header_height(), .Dance => m.dance_header_height(), .Discuss => m.talks_header_height(), .Spaces => m.spaces_header_height(), .Highlights => m.highs_header_height() } }
+pub fn Model.header_height(m: Model) -> f32 { match m.app { .Lines => m.lines_header_height(), .Lists => m.lists_header_height(), .Sayings => m.sayings_header_height(), .Feasts => m.feasts_header_height(), .School | .Trmnl | .Help | .Hali | .Vault | .Traffic | .Bus | .Wins => 0.0, .Santa => m.santa_header_height(), .Dance => m.dance_header_height(), .Discuss => m.talks_header_height(), .Spaces => m.spaces_header_height(), .Highlights => m.highs_header_height() } }
 priv fn Model.bottom_bar(m: Model) -> Option<kit.BottomBar<Msg>> {
     match m.app {
         .Lists if m.lists.stage == .Open || m.lists.stage == .Index => .Some(m.lists_bottom_bar()),
@@ -89,7 +91,7 @@ priv fn Model.dock_actions(m: Model) -> Vec<kit.Button<Msg>> {
     []
 }
 
-pub fn Model.lay_out(mut m: Model) { match m.app { .Lines => m.lay_out_lines(), .Lists => m.lay_out_lists(), .Sayings => m.lay_out_sayings(), .Feasts => m.lay_out_feasts(), .School => m.lay_out_school(), .Bus => m.lay_out_bus(), .Santa => m.lay_out_santa(), .Dance => m.lay_out_dance(), .Trmnl => m.lay_out_trmnl(), .Help => m.lay_out_help(), .Hali => m.lay_out_hali(), .Discuss => m.lay_out_talks(), .Spaces => m.lay_out_spaces(), .Traffic => m.lay_out_roads(), .Highlights => m.lay_out_highs(), .Wins => m.lay_out_wins() } }
+pub fn Model.lay_out(mut m: Model) { match m.app { .Lines => m.lay_out_lines(), .Lists => m.lay_out_lists(), .Sayings => m.lay_out_sayings(), .Feasts => m.lay_out_feasts(), .School => m.lay_out_school(), .Bus => m.lay_out_bus(), .Santa => m.lay_out_santa(), .Dance => m.lay_out_dance(), .Trmnl => m.lay_out_trmnl(), .Help => m.lay_out_help(), .Hali => m.lay_out_hali(), .Discuss => m.lay_out_talks(), .Spaces => m.lay_out_spaces(), .Traffic => m.lay_out_roads(), .Highlights => m.lay_out_highs(), .Wins => m.lay_out_wins(), .Vault => m.lay_out_vault() } }
 
 /// Places rows this tall on the screen.
 pub fn Model.place(mut m: Model, heights: Vec<f32>) {
@@ -127,6 +129,7 @@ pub fn update(mut m: Model, msg: Msg) {
         .Roads(what) => update_roads(mut m, what),
         .Highs(what) => update_highs(mut m, what),
         .Wins(what) => update_wins(mut m, what),
+        .Vault(what) => update_vault(mut m, what),
     }
 }
 
@@ -151,6 +154,7 @@ pub fn happened(mut m: Model, kind: u32, text: str) -> bool {
         "traffic" => .Traffic,
         "highlights" => .Highlights,
         "bloodwins" => .Wins,
+        "vault" => .Vault,
         _ => .Lines,
     }
     match e {
@@ -171,7 +175,7 @@ pub fn happened(mut m: Model, kind: u32, text: str) -> bool {
             true
         },
         .Bad => false,
-        _ => match m.app { .Lines => lines_heard(mut m, e), .Lists => lists_heard(mut m, e), .Sayings => sayings_heard(mut m, e), .Feasts => feasts_heard(mut m, e), .School => school_heard(mut m, e), .Bus => bus_heard(mut m, e), .Santa => santa_heard(mut m, e), .Dance => dance_heard(mut m, e), .Trmnl => trmnl_heard(mut m, e), .Help => help_heard(mut m, e), .Hali => hali_heard(mut m, e), .Discuss => talks_heard(mut m, e), .Spaces => spaces_heard(mut m, e), .Traffic => roads_heard(mut m, e), .Highlights => highs_heard(mut m, e), .Wins => wins_heard(mut m, e) },
+        _ => match m.app { .Lines => lines_heard(mut m, e), .Lists => lists_heard(mut m, e), .Sayings => sayings_heard(mut m, e), .Feasts => feasts_heard(mut m, e), .School => school_heard(mut m, e), .Bus => bus_heard(mut m, e), .Santa => santa_heard(mut m, e), .Dance => dance_heard(mut m, e), .Trmnl => trmnl_heard(mut m, e), .Help => help_heard(mut m, e), .Hali => hali_heard(mut m, e), .Discuss => talks_heard(mut m, e), .Spaces => spaces_heard(mut m, e), .Traffic => roads_heard(mut m, e), .Highlights => highs_heard(mut m, e), .Wins => wins_heard(mut m, e), .Vault => vault_heard(mut m, e) },
     }
 }
 
@@ -193,7 +197,7 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let look = kit.looks(mut v, m.page.theme, m.page.accent)
     let own = script_looks(mut v, look)
     v.col("page", ui.Box { style: look.page, w: .Fill, h: .Fill, align: .Center }) { mut v =>
-        match m.app { .Lines => lines_header(m, mut v, look), .Lists => lists_header(m, mut v, look), .Sayings => sayings_header(m, mut v, look), .Feasts => feasts_header(m, mut v, look), .School | .Trmnl | .Help | .Hali | .Traffic | .Bus | .Wins => {}, .Santa => santa_header(m, mut v, look), .Dance => dance_header(m, mut v, look), .Discuss => talks_header(m, mut v, look), .Spaces => spaces_header(m, mut v, look), .Highlights => highs_header(m, mut v, look) }
+        match m.app { .Lines => lines_header(m, mut v, look), .Lists => lists_header(m, mut v, look), .Sayings => sayings_header(m, mut v, look), .Feasts => feasts_header(m, mut v, look), .School | .Trmnl | .Help | .Hali | .Vault | .Traffic | .Bus | .Wins => {}, .Santa => santa_header(m, mut v, look), .Dance => dance_header(m, mut v, look), .Discuss => talks_header(m, mut v, look), .Spaces => spaces_header(m, mut v, look), .Highlights => highs_header(m, mut v, look) }
         m.page.rows(mut v, m.rows, |i: u64| -> bool { m.app == .Lines && m.is_current(i) }, |mut v: ui.View<Msg>, i: u64| {
             match m.app {
                 .Lines => draw_line_row(m, mut v, look, own, m.lines.rows[i]),

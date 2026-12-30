@@ -1,0 +1,14 @@
+/// What Vault has on its screen, until it has photos and videos.
+namespace client
+
+pub fn Model.lay_out_vault(mut m: Model) {
+    let rows: Vec<kit.Row<Msg>> = if m.page.stage == .Ready { [
+        .Gap,
+        .Title("Vault"),
+        .Note(if m.vault.items == 0 { "Nothing here yet." } else { "${m.vault.items} in the vault." }),
+        .Gap,
+    ] } else {
+        m.page.stage_rows("Vault", "Private photos and videos. Sign in to open the family vault.", .Page(.SignIn), .Page(.SignOut))
+    }
+    m.show_rows(move rows)
+}

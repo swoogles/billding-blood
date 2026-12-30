@@ -21,9 +21,9 @@ the local Scala origin in bucket CORS (R18). No previous chat is needed.
 [Cutover is complete](leaving_Scala.md). Blood owns migrations, jobs, OAuth, MCP and bucket configuration.
 Keep compatibility with stored data, keys, bookmarks and offline devices. Historical Scala fixtures still test those promises.
 
-There are **17 apps** in [the server registry](server/apps.blood), plus the HTML home page.
-**16** browser entry points use `begin` for at least one screen. Physics uses its own renderer;
-Traffic uses both paths. `home` isn't a seventeenth registered app. The table names the app directory
+There are **18 apps** in [the server registry](server/apps.blood), plus the HTML home page.
+**17** browser entry points use `begin` for at least one screen. Physics uses its own renderer;
+Traffic uses both paths. `home` isn't an eighteenth registered app. The table names the app directory
 under `web/apps/`; the final column is the browser suite to start with.
 
 | App | Shared code already in use | What belongs to the app | Suite |
@@ -45,6 +45,7 @@ under `web/apps/`; the final column is the browser suite to start with.
 | Help `help` | `Page.viewed`, file chunks, `pdftext`, vault | Private state stays off device; revision checks | `help` |
 | Hali `hali` | Stage rows, `Page.send_photos`, bucket | Album and `reel` Wasm playback | `hali` |
 | Blood Wins `bloodwins` | Stage rows, hero row, keyed `kit.Drawing`s, admin alerts | GitHub stars, lines estimated from code search, lead changes, chart paths | `bloodwins` |
+| Vault `vault` | Common page, account bar, stage rows | The `vault` group, passkeys, the unlock cookie, and the bucket under `vault/` | `vault` |
 
 ### Where a new feature should go
 
