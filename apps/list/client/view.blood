@@ -1,0 +1,409 @@
+/// What's on the Lists screen: all the lists, or one, its form for adding, and what can be done with it. list.css lays it out.
+namespace list.client
+
+priv const SIRI_STEPS: str = "Make an iPhone Shortcut once, then say “Hey Siri, add to groceries” and tell it what you need: “milk and eggs”. In the Shortcuts app tap +, add “Dictate Text”, then “Get Contents of URL” with this app's address followed by /shortcut/add. Under Show More choose Method POST, add a header Authorization with the value Bearer and your key, and set the Request Body to File with the Dictated Text. Name it “Add to groceries”. “and” and pauses split items: a few foods such as mac and cheese stay whole. A Shortcut can add to another list: put its name in the request as list. Turning off your key stops it at once, and so does losing access to Lists."
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.on_route() { move place: Place => .Went(move place) }
+    v.on_fetch("me") { move reply => .Me(move reply) }
+    v.on_fetch("kept-all") { move reply => .KeptAll(move reply) }
+    v.on_fetch("all") { move reply => .All(move reply) }
+    v.on_fetch("kept-list") { move reply => .KeptList(move reply) }
+    v.on_fetch("list") { move reply => .Got(move reply) }
+    v.on_fetch("known") { move reply => .Known(move reply) }
+    v.on_fetch("write") { move reply => .Wrote(false, move reply) }
+    v.on_fetch("add") { move reply => .Wrote(true, move reply) }
+    v.on_fetch("queued") { move reply => .Queued(move reply) }
+    v.on_fetch("key") { move reply => .Key(move reply) }
+    v.on_fetch("off") { move reply => .Off(move reply) }
+    if s.waiting > 0 { v.after("poll-${s.polls}", std.time.seconds(POLL), .Poll) }
+    if !s.said.is_empty() { v.after("said-${s.says}", std.time.seconds(SAYING), .SaidOver(s.says)) }
+    if s.sheet != .Nothing { v.on_shortcut("close", "Escape") { move _ => .Close } }
+    // What the adapter hears from the browser for the island: turning the heads-up on or off.
+    v.div(key: "heard", hidden: true) { v => v.field("heard", "Heard", "", web.FieldOptions {}) { move t => .Heard(move t) } }
+    match s.load {
+        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading…") } },
+        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+            v.h1() { v => v.text("Lists") }
+            v.p() { v => v.text("Sign in to see your lists.") }
+            // data-native: blood-web's router leaves it to the browser, since signing in is another page.
+            v.link(sign_in_at(s.place), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
+        },
+        .Refused(why) => v.main_el(key: "refused", class: "note") { v =>
+            v.h1() { v => v.text("Lists") }
+            v.p(role: "alert") { v => v.text(why) }
+            v.p() { v => v.text("Account, below, signs in as someone else.") }
+        },
+        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+            v.h1() { v => v.text("Lists") }
+            v.p(role: "alert") { v => v.text(why) }
+            v.button("again", "Try again", .Again, class: "primary")
+        },
+        .Ready => if s.place.list.is_empty() { index(s, mut v) } else if s.open() { one_list(s, mut v) } else {
+            v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading…") } }
+        },
+    }
+}
+
+/// What's waiting, what was said, and whether there's a connection, above everything else.
+priv fn status(s: State, mut v: web.View<Msg>) {
+    let waiting = if s.waiting == 0 { "" } else { "${s.waiting} waiting to save" }
+    let line = if s.stalled { "Sign in again to save ${txt.counted(s.waiting, "change")}." }
+        else if s.away { txt.dotted(["Offline", waiting]) }
+        else { waiting }
+    if !line.is_empty() { v.p(key: "away", class: "away", role: "status") { v => v.text(line) } }
+    let said = "said-${s.says}"
+    if !s.said.is_empty() { v.p(key: said, class: "said", role: "status") { v => v.text(s.said) } }
+}
+
+// All the lists.
+
+priv fn index(s: State, mut v: web.View<Msg>) {
+    v.main_el(key: "index") { v =>
+        v.h1() { v => v.text("Lists") }
+        status(s, mut v)
+        let archived = false
+        v.ul(class: "picks") { v =>
+            for l in s.held.b.all {
+                if l.archived && !archived {
+                    archived = true
+                    heading(mut v, "archived", "Archived", "")
+                }
+                v.li(key: l.id) { v =>
+                    v.link(Place { list: l.id.clone() }.address(), class: "pick") { v =>
+                        v.span(class: "what") { v => v.text(if l.open == 0 { l.name.clone() } else { "${l.name}  (${l.open})" }) }
+                    }
+                    if !l.preview.is_empty() { v.p(class: "detail") { v => v.text(l.preview) } }
+                }
+            }
+        }
+        if s.sheet != .Nothing { sheet(s, mut v) }
+    }
+    v.nav(class: "actions", label: "Lists") { v =>
+        v.button("new", "New list", .Open(.NewList, ""), class: "primary")
+        v.button("siri", "Siri and heads-up", .Open(.Siri, ""))
+    }
+}
+
+// One list.
+
+/// The list on screen, its rows in the order the canvas page draws them: a shop from A to Z until someone starts shopping, then one
+/// section at a time; what's ticked under the fold.
+priv fn one_list(s: State, mut v: web.View<Msg>) {
+    let view = s.held.b.view
+    let l = view.list
+    let shop = list.is_store_like(l.kind)
+    web.net.events(mut v, "live-${l.id}", "$LISTS/${l.id}/live", web.net.StreamOptions { events: ["changed"] }) { move ev => .Live(move ev) }
+    if shop {
+        // How the shopping is going, along the top as on the canvas page: what's left, and a bar that fills as the cart does.
+        let done = view.checked
+        let left = l.open
+        let who = if view.trip is .Some(t) && !t.startedBy.is_empty() && t.startedBy != txt.first_name(s.me) { "${t.startedBy} shopping · " } else { "" }
+        v.div(key: "progress", class: if left == 0 && done > 0 { "progress complete" } else { "progress" }) { v =>
+            v.p() { v => v.text("$who$left left · $done in cart") }
+            v.el("progress", label: "In the cart") { v => v.attr("max", "${std.num.max(left + done, 1)}"); v.attr("value", "$done") }
+        }
+    }
+    let key = "list-${l.id}"
+    let kind = "list ${l.kind}"
+    v.main_el(key: key, class: kind) { v =>
+        v.header(class: "top") { v =>
+            v.link(HOME, class: "back") { v => v.text("Lists") }
+            v.h1() { v => v.text(l.name) }
+            if l.groceries { shopping_button(view, mut v) } else { v.button("options", "Options", .Open(.Options, "")) }
+        }
+        status(s, mut v)
+        rows(s, mut v)
+        if s.sheet != .Nothing { sheet(s, mut v) }
+    }
+    v.div(class: "bottom") { v =>
+        undo_bar(s, mut v)
+        adding(s, mut v)
+    }
+    if actions(s) { v.nav(class: "actions", label: l.name) { v => action_buttons(s, mut v) } }
+}
+
+priv fn shopping_button(view: list.View, mut v: web.View<Msg>) {
+    if view.trip.is_some() { v.button("done", "Finish trip", .Done, class: "chosen") } else { v.button("start", "Start shopping", .Start) }
+}
+
+priv fn section_tone(name: str) -> str {
+    let sections = list.sections()
+    for i in 0..sections.len() { if sections[i] == name { return "tone-$i" } }
+    ""
+}
+
+/// One item: a box to tick with its name and what's known of it, and a way to change it.
+priv fn item(s: State, r: list.Row, who: str, mut v: web.View<Msg>) {
+    let more = if r.recipes.len() > 1 { " and ${r.recipes.len() - 1} more" } else { "" }
+    let source = if r.recipes.is_empty() { "" } else { "For ${r.recipes[0].title}$more" }
+    let detail = txt.dotted([who.clone(), r.detail.clone(), source, r.note.clone()])
+    let shop = list.is_store_like(s.held.b.view.list.kind)
+    let tone = if shop { section_tone(r.section) } else { "" }
+    let id = r.id.clone()
+    v.li(key: r.id, class: txt.dotted([if r.checked { "item checked" } else { "item" }, tone]).replace(" · ", " ")) { v =>
+        v.label(class: "tick") { v =>
+            v.checkbox("tick", r.name, r.checked) { _ => .Toggle(id.clone()) }
+            v.span(class: "name") { v => v.text(r.name) }
+        }
+        let name = "Edit ${r.name}"
+        v.button("edit", if shop { "⋯" } else { "Edit" }, .Open(.Edit, r.id.clone()), class: "quiet", label: name)
+        if !detail.is_empty() { v.span(class: "detail") { v => v.text(detail) } }
+    }
+}
+
+/// A heading among the rows, and on a trip how many of its section are left beside it.
+priv fn heading(mut v: web.View<Msg>, key: str, text: str, left: str) {
+    v.li(key: key, class: "heading") { v =>
+        v.h2() { v =>
+            v.text(text)
+            // Read as "Produce, 2 left"; seen as the count at the right.
+            if !left.is_empty() { v.span(class: "left") { v => v.span(class: "hidden") { v => v.text(", ") }; v.text(left) } }
+        }
+    }
+}
+
+priv fn left_of(n: u64) -> str { if n == 0 { "complete" } else { "$n left" } }
+
+priv fn rows(s: State, mut v: web.View<Msg>) {
+    let view = s.held.b.view
+    let shop = list.is_store_like(view.list.kind)
+    let alphabetical = shop && view.trip.is_none()
+    // Each row by where it goes: on screen, under the fold, or among the sections all ticked.
+    let shown: Vec<(list.Row, str)> = []
+    let done: Vec<(list.Row, str)> = []
+    let cleared: Vec<str> = []
+    let headings: Vec<(u64, str, str)> = []
+    if alphabetical {
+        for section in view.sections { for r in section.rows { if r.checked { done.push((r.clone(), "")) } else { shown.push((r.clone(), "")) } } }
+        shown.sort_by(|a: (list.Row, str), b: (list.Row, str)| -> std.Ordering { std.text.cmp(std.text.lower(a.0.name), std.text.lower(b.0.name)) })
+        done.sort_by(|a: (list.Row, str), b: (list.Row, str)| -> std.Ordering { std.text.cmp(std.text.lower(a.0.name), std.text.lower(b.0.name)) })
+    } else {
+        for section in view.sections {
+            let left = remaining(section)
+            let complete = shop && left == 0 && !section.rows.is_empty()
+            let who = if view.list.kind == "gifts" && section.name != list.ANYONE { section.name.clone() } else { "" }
+            if complete { cleared.push(section.name.clone()) }
+            let started = false
+            for r in section.rows {
+                if complete || r.checked { done.push((r.clone(), who.clone())); continue }
+                // On a trip, what's in the sections not shown waits until its own is.
+                if shop && section.name != s.group { continue }
+                if !started && (shop || !section.name.is_empty()) { headings.push((shown.len(), section.name.clone(), if shop { left_of(left) } else { "" })) }
+                started = true
+                shown.push((r.clone(), ""))
+            }
+        }
+    }
+    v.ul(key: "rows", class: "rows") { v =>
+        for i in 0..shown.len() {
+            for h in headings { if h.0 == i { heading(mut v, "h-${h.1}", h.1, h.2) } }
+            item(s, shown[i].0, shown[i].1, mut v)
+        }
+    }
+    if shown.is_empty() {
+        v.p(key: "empty", class: "note") { v => v.text(if done.is_empty() { "Nothing here yet. Type below to add something." } else { "Everything's checked off." }) }
+    }
+    if view.checked == 0 && cleared.is_empty() { return }
+    let count = view.checked
+    let fold = "${if shop { "In cart" } else { "Done" }} ($count)"
+    // Named by its words alone: the drawn arrow isn't part of it.
+    v.button("cart", fold, .Cart, class: if s.cart { "fold open" } else { "fold" }, label: fold)
+    if !s.cart { return }
+    v.ul(key: "cart", class: "rows done") { v =>
+        for (r, who) in done { if !cleared.contains(r.section) || !shop || alphabetical { item(s, r, who, mut v) } }
+        if !cleared.is_empty() && !alphabetical {
+            heading(mut v, "completed", "Completed sections", "")
+            for name in cleared {
+                heading(mut v, "c-$name", name, left_of(0))
+                for (r, who) in done { if r.section == name { item(s, r, who, mut v) } }
+            }
+        }
+    }
+}
+
+/// Taking back the last change, and on a trip the aisle of what was just ticked.
+priv fn undo_bar(s: State, mut v: web.View<Msg>) {
+    let .Some(u) = s.held.b.undo else { return }
+    v.div(key: "undo", class: "undo", role: "status") { v =>
+        v.span() { v => v.text(u.what) }
+        if !s.asking.is_empty() { v.button("aisle", "Aisle", .Open(.Ask, s.asking.clone())) }
+        v.button("undo", "Undo", .Undo, class: "primary")
+        v.button("dismiss", "Dismiss", .Dismiss, class: "quiet", label: "Dismiss")
+    }
+}
+
+/// The box for adding, and what this list has had before that fits what's typed.
+priv fn adding(s: State, mut v: web.View<Msg>) {
+    v.form("add", "$LISTS/${s.place.list}/items", { move f => .Add(move f) }) { v =>
+        v.attr("class", "add")
+        v.field("item", "Add to the list", s.typed, web.FieldOptions { placeholder: "Add things, with commas between", autocomplete: "off" }) { move t => .Typed(move t) }
+        v.submit("Add", class: "primary")
+    }
+    let offers = s.offers()
+    if offers.is_empty() || s.typed.is_empty() { return }
+    v.ul(key: "offers", class: "offers") { v =>
+        for i in 0..offers.len() { v.li(key: offers[i].name) { v => v.button("offer", offers[i].name, .Suggested(i), class: "chosen") } }
+    }
+}
+
+priv fn actions(s: State) -> bool {
+    let view = s.held.b.view
+    if view.list.kind == "packing" { return view.checked > 0 }
+    if !list.is_store_like(view.list.kind) { return false }
+    !view.list.groceries || (view.trip.is_some() && open_groups(view).len() > 1) || (view.trip.is_none() && view.checked > 0)
+}
+
+/// What can be done with the whole list.
+priv fn action_buttons(s: State, mut v: web.View<Msg>) {
+    let view = s.held.b.view
+    if view.list.kind == "packing" { v.button("uncheck", "Uncheck all (${view.checked})", .UncheckAll); return }
+    let shopping = view.trip.is_some()
+    let finished = view.list.open == 0 && view.checked > 0
+    if !view.list.groceries { shopping_button(view, mut v) }
+    if shopping && open_groups(view).len() > 1 { v.button("focus", "Change section", .Open(.Section, ""), class: "primary") }
+    if !shopping && view.checked > 0 { v.button("clear", "Clear checked", .Done, class: if finished { "primary" } else { "" }) }
+}
+
+// Forms.
+
+/// A text field of the open form, at `i`.
+priv fn typed(s: State, mut v: web.View<Msg>, i: u64, name: str, label: str, kind: web.FieldKind) {
+    v.label() { v =>
+        v.span() { v => v.text(label) }
+        v.field(name, label, s.fields.get_cloned(i) ?? "", web.FieldOptions { kind, autocomplete: "off" }) { move t => .Field(i, move t) }
+    }
+}
+
+/// A choice of the open form, at `i`.
+priv fn choose(s: State, mut v: web.View<Msg>, i: u64, name: str, label: str, choices: Vec<str>) {
+    let now = s.fields.get_cloned(i) ?? ""
+    v.label() { v =>
+        v.span() { v => v.text(label) }
+        v.el("select", key: name, label: label) { v =>
+            v.attr("name", name)
+            v.on(web.CHANGE) { e => .Some(.Field(i, e.value.clone())) }
+            for c in choices { v.el("option", key: c) { v => v.attr("value", c); if c == now { v.attr("selected", "") }; v.text(c) } }
+            v.value(now)
+        }
+    }
+}
+
+priv fn kind_names() -> Vec<str> {
+    let out: Vec<str> = []
+    for (_, name) in list.kinds() { out.push(name.clone()) }
+    out
+}
+
+/// The open form, as a dialog over the page.
+priv fn sheet(s: State, mut v: web.View<Msg>) {
+    let title = match s.sheet {
+        .NewList => "New list",
+        .Options => "This list",
+        .Edit => (list.find_row(s.held.b.view, s.editing) ?? list.PlacedRow { heading: "", row: list.Row { id: "", name: "Edit" } }).row.name.clone(),
+        .Ask => (list.find_row(s.held.b.view, s.asking) ?? list.PlacedRow { heading: "", row: list.Row { id: "", name: "Aisle" } }).row.name.clone(),
+        .Section => "Go to a section",
+        .Siri => "Siri and heads-up",
+        .SiriSure => "Make a Shortcut key?",
+        .SiriHow => "Add with Siri",
+        .Key => "Your Shortcut key",
+        .Nothing => "",
+    }
+    v.el("dialog", key: "sheet", class: "sheet", label: title) { v =>
+        v.attr("open", "")
+        v.attr("aria-modal", "true")
+        v.h2() { v => v.text(title) }
+        match s.sheet {
+            .NewList => v.form("new", LISTS, { move f => .Submit(move f) }) { v =>
+                typed(s, mut v, 0, "name", "Name", .Text)
+                choose(s, mut v, 1, "kind", "Kind", kind_names())
+                buttons(mut v, "Make it")
+            },
+            .Options => v.form("options", "$LISTS/${s.place.list}", { move f => .Submit(move f) }) { v =>
+                typed(s, mut v, 0, "name", "Name", .Text)
+                choose(s, mut v, 1, "kind", "Kind", kind_names())
+                v.div(class: "buttons") { v =>
+                    v.submit("Save", class: "primary")
+                    v.button("archive", if s.held.b.view.list.archived { "Bring back" } else { "Archive" }, .Archive)
+                    v.button("cancel", "Cancel", .Close, class: "quiet")
+                }
+            },
+            .Edit => v.form("edit", "/api/items/${s.editing}", { move f => .Submit(move f) }) { v =>
+                typed(s, mut v, 0, "name", "Name", .Text)
+                typed(s, mut v, 1, "note", "Note", .Area)
+                if list.is_store_like(s.held.b.view.list.kind) {
+                    choose(s, mut v, 2, "section", "Section", list.sections())
+                    typed(s, mut v, 3, "aisle", "Aisle", .Number)
+                }
+                if list.find_row(s.held.b.view, s.editing) is .Some(p) && !p.row.recipes.is_empty() {
+                    v.p(class: "detail") { v => v.text("For ${std.text.join(p.row.recipes.map { r => r.title.clone() }, ", ")}") }
+                }
+                v.div(class: "buttons") { v =>
+                    v.submit("Save", class: "primary")
+                    let name = "Remove $title"
+                    v.button("remove", "Remove", .Remove, class: "danger", label: name)
+                    v.button("cancel", "Cancel", .Close, class: "quiet")
+                }
+            },
+            .Ask => v.form("ask", "/api/items/${s.asking}/aisle", { move f => .Submit(move f) }) { v =>
+                typed(s, mut v, 0, "aisle", "Aisle", .Number)
+                v.div(class: "buttons") { v =>
+                    v.submit("Save", class: "primary")
+                    v.button("skip", "Don't ask again", .SkipAisle)
+                    v.button("cancel", "Cancel", .Close, class: "quiet")
+                }
+            },
+            .Section => {
+                v.ul(class: "choices") { v =>
+                    for section in s.held.b.view.sections {
+                        let left = remaining(section)
+                        if left == 0 { continue }
+                        v.li(key: section.name) { v =>
+                            v.button("go", "${section.name} · $left left", .Group(section.name.clone()), class: txt.dotted([if section.name == s.group { "pick chosen" } else { "pick" }, section_tone(section.name)]).replace(" · ", " "))
+                        }
+                    }
+                }
+                v.div(class: "buttons") { v => v.button("cancel", "Cancel", .Close, class: "quiet") }
+            },
+            .Siri => {
+                v.p() { v => v.text("A key lets a Shortcut add to your lists, and nothing else. The heads-up tells this device when someone else starts shopping, once for each trip.") }
+                v.ul(class: "choices") { v =>
+                    v.li(key: "make") { v => v.button("make", "Make a Shortcut key", .Open(.SiriSure, ""), class: "pick") }
+                    v.li(key: "off") { v => v.button("off", "Turn off my Shortcut key", .KeyOff, class: "pick") }
+                    v.li(key: "how") { v => v.button("how", "How to set up Siri", .Open(.SiriHow, ""), class: "pick") }
+                    // The adapter turns the heads-up on or off from the tap itself, as a browser asks only then (adapter.js).
+                    v.li(key: "on") { v => v.el("button", class: "pick") { v => v.attr("type", "button"); v.attr("data-heads-up", "on"); v.text("Tell me when someone starts shopping") } }
+                    v.li(key: "stop") { v => v.el("button", class: "pick") { v => v.attr("type", "button"); v.attr("data-heads-up", "off"); v.text("Stop telling me") } }
+                }
+                v.div(class: "buttons") { v => v.button("cancel", "Cancel", .Close, class: "quiet") }
+            },
+            .SiriSure => {
+                v.p() { v => v.text("A key you already have stops working: paste the new one into your Shortcut.") }
+                v.div(class: "buttons") { v =>
+                    v.button("sure", "Make a key", .MakeKey, class: "primary")
+                    v.button("cancel", "Cancel", .Close, class: "quiet")
+                }
+            },
+            .SiriHow => {
+                v.p(class: "long") { v => v.text(SIRI_STEPS) }
+                v.div(class: "buttons") { v => v.button("cancel", "Done", .Close, class: "primary") }
+            },
+            .Key => {
+                v.p() { v => v.text("Copy it into your Shortcut now: it's shown only once. Making another replaces it.") }
+                v.label() { v =>
+                    v.span() { v => v.text("Key") }
+                    v.field("key", "Key", s.key, web.FieldOptions { readonly: true, autocomplete: "off" }) { move t => .Field(0, move t) }
+                }
+                v.div(class: "buttons") { v => v.button("cancel", "Done", .Close, class: "primary") }
+            },
+            .Nothing => {},
+        }
+    }
+}
+
+priv fn buttons(mut v: web.View<Msg>, ok: str) {
+    v.div(class: "buttons") { v =>
+        v.submit(ok, class: "primary")
+        v.button("cancel", "Cancel", .Close, class: "quiet")
+    }
+}

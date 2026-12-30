@@ -108,6 +108,8 @@ self.addEventListener('fetch', e => {
   const op = e.request.headers.get('x-op')
   if (method !== 'GET' && op && under(QUEUED, url.pathname)) return e.respondWith(write(e.request, op, url.pathname + url.search))
   if (method !== 'GET') return
+  // A stream of news (EventSource) never ends, so it's never kept: it goes to the server as it is.
+  if (e.request.headers.get('accept')?.includes('text/event-stream')) return
   if (under(KEPT, url.pathname)) return e.respondWith(url.search === '?kept' ? kept(url.pathname) : fresh(e.request, url.pathname))
   if (!FILES.includes(url.pathname)) return
   // What the address says after the ? is for the page.

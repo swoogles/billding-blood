@@ -1,0 +1,151 @@
+/* What Lists looks like. Colors come from /next/theme.css (kit/theme.blood), in Lists' own (clover, Pop); this says where things go and how big. */
+html { height: 100% }
+body {
+  margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);
+  display: grid; grid-template: "top top" auto "main main" 1fr "bottom bottom" auto "actions apps" auto / minmax(0, 1fr) auto;
+  background: var(--paper); color: var(--ink); font: 17px/1.45 system-ui, sans-serif;
+}
+/* Blood draws into #list; its parts take their places in the page's grid. */
+#list { display: contents }
+:focus-visible { outline: 3px solid var(--purple); outline-offset: 2px }
+h1 { margin: 0; font-size: 32px; line-height: 1.15; font-weight: 800; color: var(--plum); overflow-wrap: anywhere }
+h2 { margin: 14px 0 0; font-size: 15px; font-weight: 750; color: var(--soft); text-transform: uppercase; letter-spacing: .04em }
+p, ul { margin: 0 }
+
+main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 20px max(16px, env(safe-area-inset-left)) 24px; display: flex; flex-direction: column; gap: 10px }
+main > * { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: border-box }
+main.note { justify-content: center; text-align: center }
+main.note :is(a, button) { align-self: center; width: auto }
+.note { color: var(--soft) }
+
+/* A list's name, with the way back to all of them and its options beside it. */
+header.top { display: flex; align-items: center; gap: 12px }
+header.top h1 { flex: 1; font-size: 24px; font-weight: 700 }
+
+/* How the shopping is going, along the top in sun as on the canvas page: what's left, and a bar that fills as the cart does. */
+.progress {
+  grid-area: top; display: flex; align-items: center; gap: 16px; padding: 10px max(16px, env(safe-area-inset-left)); background: var(--sun);
+  border-bottom: 1px solid var(--plum); color: var(--plum); font-weight: 700; font-size: 17px; white-space: nowrap;
+}
+.progress progress { flex: 1; min-width: 60px; height: 14px; appearance: none; border: 1.5px solid var(--plum); border-radius: 8px; background: var(--card); overflow: hidden }
+.progress progress::-webkit-progress-bar { background: var(--card) }
+.progress progress::-webkit-progress-value { background: var(--purple); border-radius: 6px; transition: width .3s }
+.progress progress::-moz-progress-bar { background: var(--purple) }
+
+/* What's said along the way. */
+.away, .said, .undo { padding: 10px 14px; border-radius: 12px; background: var(--tint); border: 1px solid var(--purple); font-size: 16px }
+.undo { display: flex; align-items: center; gap: 8px; margin: 0 auto 8px }
+.undo span { flex: 1 }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+
+/* The lists, and a list's items: cards with Pop's bold edge, each a round box to tick, and what's known of it under the card. */
+.picks, .rows, .offers, .choices { display: grid; gap: 12px; padding: 0; list-style: none }
+.picks .detail { padding: 4px 14px 0 }
+:is(.rows, .picks) li.heading h2 { display: flex; justify-content: space-between; align-items: baseline; margin: 10px 0 0; font-size: 22px; font-weight: 750; color: var(--plum) }
+li.heading .left { color: var(--soft); font-size: 16px; font-weight: 500 }
+.item { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px }
+.tick {
+  display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 4px 14px; box-sizing: border-box; cursor: pointer;
+  border: 2px solid var(--plum); border-radius: 14px; background: var(--card)
+}
+.tick input { flex: none; appearance: none; width: 20px; height: 20px; margin: 0; border: 2px solid var(--plum); border-radius: 50%; background: var(--card); display: grid; place-content: center }
+.tick input:checked { background: var(--purple); border-color: var(--purple) }
+.tick input:checked::after { content: ''; width: 5px; height: 9px; margin-top: -2px; border: solid var(--card); border-width: 0 2.5px 2.5px 0; rotate: 45deg }
+.name { font-size: 18px; font-weight: 500; color: var(--plum) }
+.item .detail { grid-column: 1; padding: 4px 0 0 64px; color: var(--soft); font-size: 16px }
+.detail { color: var(--soft); font-size: 16px }
+.checked .name { color: var(--soft) }
+/* The section's own color, as the canvas page fills each item of a shop with it. */
+.tone-0 .tick, .pick.tone-0 { background: var(--mint) } .tone-1 .tick, .pick.tone-1 { background: var(--apricot) } .tone-2 .tick, .pick.tone-2 { background: var(--coral) }
+.tone-3 .tick, .pick.tone-3 { background: var(--sky) } .tone-4 .tick, .pick.tone-4 { background: var(--ice) } .tone-5 .tick, .pick.tone-5 { background: var(--rose) }
+.tone-6 .tick, .pick.tone-6 { background: var(--sun) } .tone-7 .tick, .pick.tone-7 { background: var(--aqua) } .tone-8 .tick, .pick.tone-8 { background: var(--lime) }
+.tone-9 .tick, .pick.tone-9 { background: var(--orchid) } .tone-10 .tick, .pick.tone-10 { background: var(--lilac) }
+
+/* What's ticked waits behind its line, which opens it. */
+main button.fold.fold { justify-content: flex-start; gap: 12px; margin-top: 20px; position: relative; text-align: left; font-size: 18px; min-height: 52px; border-radius: 14px }
+main button.fold::before { content: '▸'; font-size: 12px }
+main button.fold.open::before { content: '▾' }
+main button.fold::after { content: ''; position: absolute; left: 0; right: 0; top: -22px; border-top: 2px solid var(--edge) }
+
+/* Buttons and links that act: Pop's bold edge and shadow, as the canvas page's buttons have them. */
+main :is(button, a.primary, a.back), .bottom :is(button), .bottom form button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; box-sizing: border-box;
+  border: 2px solid var(--plum); border-radius: 12px; background: var(--card); color: var(--ink); font: 600 16px system-ui, sans-serif; text-decoration: none; cursor: pointer;
+  box-shadow: 0 4px 0 var(--plum); margin-bottom: 4px;
+}
+:is(main, .bottom) :is(button, a).primary { background: var(--purple); color: var(--card) }
+:is(main, .bottom) button.chosen { background: var(--tint) }
+main button.danger { background: var(--red); color: var(--card) }
+:is(main, .bottom) button.quiet { min-height: 40px; border: 0; box-shadow: none; margin: 0; background: none; color: var(--soft); font-weight: 600 }
+.item button.quiet { min-width: 44px; font-size: 18px }
+/* A pick: a list, and a line about it, leading on. */
+main :is(button, a).pick {
+  display: grid; justify-items: start; justify-content: stretch; grid-template-columns: 1fr auto; gap: 2px; width: 100%; min-height: 60px; padding: 10px 14px;
+  text-align: left; border-radius: 14px;
+}
+.pick > span { grid-column: 1 }
+.pick .what { font-weight: 500; font-size: 18px; color: var(--plum) }
+.choices { gap: 10px }
+
+/* Adding: the box, and what this list has had before. */
+.bottom { grid-area: bottom; padding: 8px max(6px, env(safe-area-inset-left)) 6px; background: var(--card); border-top: 1px solid var(--plum) }
+.bottom > * { max-width: 760px; margin-inline: auto; box-sizing: border-box }
+.bottom form.add button { margin: 0; border: 0; box-shadow: none; min-height: 44px; font-size: 18px }
+form.add { display: flex; gap: 8px }
+form.add input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--plum); border-radius: 12px; font: 17px system-ui, sans-serif; background: var(--card); color: var(--ink) }
+.offers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px }
+.offers button { min-height: 36px; padding: 0 12px; font-size: 15px }
+
+/* A form, as a sheet over the page: from the bottom on a phone, in the middle on a wide screen. */
+dialog.sheet {
+  position: fixed; inset: auto 0 0; z-index: 10; width: 100%; max-width: 520px; max-height: 85dvh; overflow: auto; margin: 0 auto; box-sizing: border-box;
+  display: grid; gap: 12px; padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); border: 2px solid var(--plum); border-radius: 18px 18px 0 0;
+  background: var(--card); color: var(--ink); box-shadow: 0 -6px 0 var(--plum);
+}
+dialog.sheet h2 { margin: 0; font-size: 21px; text-transform: none; letter-spacing: 0; color: var(--plum) }
+dialog.sheet form { display: grid; gap: 12px }
+dialog.sheet label { display: grid; gap: 4px; font-weight: 650 }
+dialog.sheet :is(input, textarea, select) { min-height: 44px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 10px; font: 17px system-ui, sans-serif; background: var(--paper); color: var(--ink) }
+dialog.sheet textarea { min-height: 80px; padding: 10px 12px; resize: vertical }
+dialog.sheet .long { font-size: 16px }
+.buttons { display: flex; flex-wrap: wrap; gap: 10px }
+@media (min-width: 700px) { dialog.sheet { inset: 15dvh 0 auto; border-radius: 18px; box-shadow: 0 6px 0 var(--plum) } }
+
+/* The bar along the bottom: what can be done here, then the way to the other apps. */
+.actions, #apps {
+  display: flex; align-items: stretch; background: var(--card); border-top: 1px solid var(--plum);
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+}
+.actions { grid-area: actions; gap: 6px; overflow-x: auto; scrollbar-width: none; max-width: none }
+#apps { grid-area: apps; grid-column: 1 / -1; justify-content: flex-end }
+body:has(.actions) #apps { grid-column: apps }
+/* Under the box for adding, the bar goes on from it without a line. */
+body:has(.bottom) :is(.actions, #apps) { border-top: 0 }
+:is(.actions, #apps) :is(a, button) {
+  flex: 1 0 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px; margin: 0;
+  padding: 2px 8px; border: 0; border-radius: 12px; background: none; box-shadow: none; color: var(--soft);
+  font: 600 13px/1.1 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
+}
+#apps :is(a, button) { flex: 0 0 64px }
+#apps svg { width: 23px; height: 23px; padding: 2px 10px; border-radius: 20px }
+/* The bar's main action in Lists' color, with its + in a circle, as on the canvas page. */
+:is(.actions, #apps) button.primary { flex-direction: row; gap: 10px; background: none; color: var(--purple); font-size: 15px; font-weight: 750 }
+.actions button.primary::before {
+  content: ''; flex: none; width: 40px; height: 40px; border-radius: 50%;
+  background: linear-gradient(var(--card), var(--card)) center / 18px 3px no-repeat, linear-gradient(var(--card), var(--card)) center / 3px 18px no-repeat, var(--purple);
+}
+.actions button.chosen { color: var(--purple); font-weight: 750 }
+@media (hover: hover) { :is(.actions, #apps) :is(a, button):hover { background: var(--paper) } }
+
+/* Very narrow, or zoomed in a long way: the way to the other apps goes under the rest. */
+@media (max-width: 359px) {
+  body { grid-template: "top" auto "main" 1fr "bottom" auto "actions" auto "apps" auto / minmax(0, 1fr) }
+  #apps, body:has(.actions) #apps { grid-column: 1; border-top: 0; padding-top: 0 }
+}
+@media (min-width: 700px) { h1 { font-size: 36px } header.top h1 { font-size: 26px } }
+
+/* Installing, as the menu offers it (web/menu.css places it; this is how a dialog looks here). */
+#install { box-sizing: border-box; border: 1px solid var(--edge); border-radius: 14px; padding: 20px; color: var(--ink); background: var(--card) }
+#install h2 { margin: 0 0 6px; font-size: 20px; color: var(--ink); text-transform: none; letter-spacing: 0 }
+#install .primary { min-height: 44px; border: 0; border-radius: 12px; background: var(--purple); color: var(--card); font: 650 17px system-ui, sans-serif }
+#offer { grid-column: 1 / -1 }

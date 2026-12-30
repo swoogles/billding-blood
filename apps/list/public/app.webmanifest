@@ -1,0 +1,16 @@
+{
+  "id": "/next/",
+  "name": "Lists (blood-web preview)",
+  "short_name": "Lists",
+  "description": "The family's shopping lists.",
+  "start_url": "/next/index.html",
+  "scope": "/next/",
+  "display": "standalone",
+  "theme_color": "#18794e",
+  "background_color": "#eaf6ee",
+  "icons": [
+    { "src": "/next/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/next/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/next/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

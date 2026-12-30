@@ -1,0 +1,109 @@
+namespace list.client
+
+fn reply(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
+    if status < 300u16 { .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
+}
+
+/// What was asked of the server, as "POST /api/lists/l/items x-op=s-1".
+fn requests(c: web.Cmds<Msg>) -> Vec<str> {
+    let out: Vec<str> = []
+    for h in c.host {
+        let op = if h.headers.get_cloned(0) is .Some((k, val)) { " $k=$val" } else { "" }
+        out.push("${h.method} ${h.url}$op")
+    }
+    out
+}
+
+const VIEW: str = "{\"list\":{\"id\":\"l\",\"name\":\"Market\",\"kind\":\"shopping\",\"open\":1},\"sections\":[{\"name\":\"Produce\",\"rows\":[{\"id\":\"k\",\"name\":\"kale\",\"section\":\"Produce\",\"rev\":3}]}]}"
+
+/// A page with the list "l" open, as the server last drew it, and the worker in charge.
+fn opened() -> State {
+    let s = State { seed: "s", me: "me@example.com", worker: true }
+    on(mut s, .Went(Place { list: "l" }), mut web.Cmds.new<Msg>())
+    on(mut s, .Got(reply(200u16, VIEW)), mut web.Cmds.new<Msg>())
+    s
+}
+
+test "the address names the list, and back" {
+    assert Place.of("/next/index.html") == Place {}
+    assert Place.of("/next/index.html?list=a%20b") == Place { list: "a b" }
+    assert Place { list: "a b" }.address() == "/next/index.html?list=a%20b"
+    assert sign_in_at(Place { list: "x" }) == "/auth/signin?return=%2Fnext%2Findex.html%3Flist%3Dx"
+}
+
+test "opening a list reads what the device kept, then asks the server, and the server's copy wins" {
+    let s = State { seed: "s" }
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Went(Place { list: "l" }), mut c)
+    let asked = requests(c)
+    assert asked.contains("GET /api/lists/l?kept") && asked.contains("GET /api/lists/l") && asked.contains("GET /api/lists/l/suggestions")
+    on(mut s, .KeptList(reply(200u16, VIEW.replace("kale", "old kale"))), mut web.Cmds.new<Msg>())
+    assert s.open() && s.load == .Ready && !s.fresh
+    on(mut s, .Got(reply(200u16, VIEW)), mut web.Cmds.new<Msg>())
+    assert s.fresh && list.find_row(s.held.b.view, "k") is .Some(p) && p.row.name == "kale"
+    // A kept copy coming late never replaces it.
+    on(mut s, .KeptList(reply(200u16, VIEW.replace("kale", "old kale"))), mut web.Cmds.new<Msg>())
+    assert list.find_row(s.held.b.view, "k") is .Some(p) && p.row.name == "kale"
+}
+
+test "a change is drawn at once, sent with a name of its own, and kept as drawn" {
+    let s = opened()
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Add(web.Form.from_urlencoded("item=3+lemons%2C+eggs")), mut c)
+    assert s.held.b.view.list.open == 3 && s.sending == 1
+    let asked = requests(c)
+    assert asked[0] == "POST /api/lists/l/items x-op=s-3"
+    assert asked.contains("PUT /api/lists/l?keep")
+    let t = web.Cmds.new<Msg>()
+    on(mut s, .Toggle("k"), mut t)
+    assert requests(t)[0] == "POST /api/items/k/check x-op=s-4"
+    assert s.held.b.view.checked == 1 && s.held.b.undo is .Some(u) && u.what == "Checked off kale"
+}
+
+test "while its changes wait, the server's copy doesn't replace the screen; once none do, the page looks again" {
+    let s = opened()
+    on(mut s, .Toggle("k"), mut web.Cmds.new<Msg>())
+    on(mut s, .Wrote(false, reply(202u16, "")), mut web.Cmds.new<Msg>())
+    assert s.waiting == 1 && s.sending == 0
+    on(mut s, .Got(reply(200u16, VIEW)), mut web.Cmds.new<Msg>())
+    assert s.held.b.view.checked == 1
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Queued(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[]}")), mut c)
+    assert s.waiting == 0 && requests(c).contains("GET /api/lists/l")
+}
+
+test "a change turned down says so in the server's words, forgets Undo, and looks again" {
+    let s = opened()
+    on(mut s, .Toggle("k"), mut web.Cmds.new<Msg>())
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Wrote(false, reply(409u16, "Ana removed that.")), mut c)
+    assert s.said == "Ana removed that." && s.held.b.undo is .None && requests(c).contains("GET /api/lists/l")
+    let later = opened()
+    let d = web.Cmds.new<Msg>()
+    on(mut later, .Queued(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[{\"op\":\"s-9\",\"status\":409,\"why\":\"Ana removed that.\"}]}")), mut d)
+    assert later.said == "Ana removed that." && requests(d).contains("GET /api/lists/l")
+}
+
+test "a later rename by someone else is the one that stays, and the page that lost is told" {
+    let s = opened()
+    on(mut s, .Open(.Edit, "k"), mut web.Cmds.new<Msg>())
+    on(mut s, .Submit(web.Form.from_urlencoded("name=curly+kale&note=&section=Produce&aisle=")), mut web.Cmds.new<Msg>())
+    on(mut s, .Wrote(false, reply(200u16, VIEW.replace("\"kale\"", "\"curly kale\"").replace("\"rev\":3", "\"rev\":4,\"editedBy\":\"Me\""))), mut web.Cmds.new<Msg>())
+    assert s.said.is_empty()
+    on(mut s, .Got(reply(200u16, VIEW.replace("\"kale\"", "\"red kale\"").replace("\"rev\":3", "\"rev\":5,\"editedBy\":\"Ana\""))), mut web.Cmds.new<Msg>())
+    assert s.said == "Ana renamed curly kale to red kale."
+}
+
+test "what others add during a trip is news, said by who added it" {
+    let trip = VIEW.replace("\"sections\"", "\"trip\":{\"id\":\"t\"},\"sections\"")
+    let s = opened()
+    on(mut s, .Got(reply(200u16, trip)), mut web.Cmds.new<Msg>())
+    on(mut s, .Got(reply(200u16, trip.replace("\"rev\":3}", "\"rev\":3},{\"id\":\"e\",\"name\":\"eggs\",\"section\":\"Produce\",\"addedBy\":\"Ana\"}"))), mut web.Cmds.new<Msg>())
+    assert s.said == "Ana added eggs"
+}
+
+test "Done and Uncheck all answer with the list inside" {
+    assert view_in("{\"tripId\":\"t\",\"count\":1,\"view\":$VIEW}") is .Some(v) && v.list.id == "l"
+    assert view_in("{\"ids\":[\"k\"],\"view\":$VIEW}") is .Some(v) && v.list.name == "Market"
+    assert view_in("nonsense") is .None
+}

@@ -1,0 +1,800 @@
+/// Lists: what the page knows of the family's lists, and what changes it. view.blood draws it.
+/// A change is drawn at once with the `list` package's own helpers (list/local.blood), then sent with a name of its own (`X-Op`), so
+/// the server does it once however often it's sent. The shared worker (web/blood-web/sw.js) holds what can't be sent yet, and says
+/// how many wait and what the server turned down. Until nothing of this page's waits, the server's copy doesn't replace the screen.
+namespace list.client
+
+/// Where the page is: all the lists, or the one in `list`, as the canvas page's `?list=`.
+@derive(Eq, Show, Default, web.Wire)
+pub struct Place { pub list: str = "" }
+
+pub const HOME: str = "/next/index.html"
+
+pub fn Place.of(address: str) -> Place {
+    let query = address.split("?").get_cloned(1) ?? ""
+    Place { list: (try std.url.query_param(query, "list")).ok() ?? "" }
+}
+
+pub fn Place.address(p: Place) -> str { if p.list.is_empty() { HOME } else { "$HOME?list=${txt.url_part(p.list)}" } }
+
+impl web.Route for Place {
+    fn parse(path: str) -> Option<Self> { .Some(Place.of(path)) }
+    fn href(p: Self) -> str { p.address() }
+}
+
+/// What the page is told when it opens: a seed for the ids it makes (`seed-1`, `seed-2`…), new on every visit, as the canvas page's.
+/// adapter.js writes it, so its schema is a number simple to write there: 1, then the seed as any str goes.
+@derive(Default)
+pub struct Opened { pub seed: str = "" }
+
+impl web.Wire for Opened {
+    fn schema() -> u64 { 1 }
+    fn put(o: Self, mut out: web.WireOut) { out.str(o.seed) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } { Opened { seed: src.str()? } }
+}
+
+/// A row and the heading it was under, to put back.
+@derive(std.Json)
+pub struct Placed {
+    pub heading: str,
+    pub row: list.Row,
+}
+
+/// How to take back the last change: what to send, and what comes back on screen meanwhile.
+@derive(std.Json)
+pub struct Undo {
+    pub what: str,
+    pub method: str = "POST",
+    pub path: str,
+    pub body: str = "",
+    pub rows: Vec<Placed> = [],
+    pub trip: Option<list.Trip> = .None,
+    /// Moved to another section: the item, and the section it was in.
+    pub moved: str = "",
+    pub from: str = "",
+    /// Ticked or unticked: the item, and whether it was ticked before.
+    pub ticked: str = "",
+    pub before: bool = false,
+    pub archived: Option<bool> = .None,
+}
+
+/// Words this page gave an item, to tell when someone else's later change is the one that stayed.
+@derive(std.Json)
+pub struct Mine {
+    pub id: str,
+    /// Its `rev` when this page last knew it as changed by this page.
+    pub rev: u64 = 0,
+    pub name: Option<str> = .None,
+    pub note: Option<str> = .None,
+    pub section: Option<str> = .None,
+}
+
+/// What the page holds of the lists. The `list` types are shared with the server, which doesn't know blood-web, so they're kept as JSON.
+@derive(std.Json)
+pub struct Book {
+    pub all: Vec<list.Summary> = [],
+    pub view: list.View = list.View { list: list.Summary { id: "", name: "" } },
+    /// What this list has had before, to offer.
+    pub known: Vec<str> = [],
+    pub undo: Option<Undo> = .None,
+    /// Ticks before the last, to undo one by one.
+    pub earlier: Vec<Undo> = [],
+    /// What others added during this trip, said together.
+    pub news: Vec<list.Row> = [],
+    pub mine: Vec<Mine> = [],
+}
+
+pub struct Held { pub b: Book = Book {} }
+
+impl web.Wire for Held {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "list.client.Held:json") }
+    fn put(h: Self, mut out: web.WireOut) { out.str(std.json.encode(h.b)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(b) = try std.json.decode<Book>(src.str()?) else { fail .BadData }
+        Held { b }
+    }
+}
+
+@derive(Eq, Show, web.Wire)
+/// `Refused` is someone signed in whom Lists hasn't let in, in the server's words.
+pub enum Load { Loading, SignedOut, Refused(str), Ready, Failed(str) }
+
+/// The form that's open. Each is about the list on screen, or the item in `editing`.
+@derive(Eq, Show, web.Wire)
+pub enum Sheet { Nothing, NewList, Options, Edit, Ask, Section, Siri, SiriSure, SiriHow, Key }
+
+@derive(web.Wire)
+pub struct State {
+    pub seed: str = ""
+    pub made: u64 = 0
+    /// Who is signed in, by email, from /api/me.
+    pub me: str = ""
+    pub place: Place = Place {}
+    pub load: Load = .Loading
+    pub held: Held = Held {}
+    /// Whether the server has answered on this visit. Until it has, what's shown is what this device kept.
+    pub fresh: bool = false
+    /// The last look at the server found no connection.
+    pub away: bool = false
+    /// What's typed in the box for adding.
+    pub typed: str = ""
+    /// Changes asked of the worker that it hasn't answered yet, and how many it holds to send later.
+    pub sending: u64 = 0
+    pub waiting: u64 = 0
+    /// The worker can't send them: the server said to sign in.
+    pub stalled: bool = false
+    /// The worker is in charge of the page's requests: it answered `?queued`, which the server would answer with all the lists.
+    pub worker: bool = false
+    /// How many times the page has asked the worker what waits. A timer is set once for each name, so each names the next.
+    pub polls: u64 = 0
+    pub sheet: Sheet = .Nothing
+    /// What's typed in the open form, by place.
+    pub fields: Vec<str> = []
+    /// The item the open form or the aisle question is about.
+    pub editing: str = ""
+    /// Ask for the aisle of the item just ticked on a trip.
+    pub asking: str = ""
+    /// The section on screen during a trip.
+    pub group: str = ""
+    /// Whether what's ticked is shown. Every list opens with it put away.
+    pub cart: bool = false
+    /// Something to say for a while, and how many things have been said.
+    pub said: str = ""
+    pub says: u64 = 0
+    /// A Shortcut key just made, shown once.
+    pub key: str = ""
+}
+
+pub enum Msg {
+    Went(Place)
+    Me(Result<web.Reply, web.FetchErr>)
+    /// What this device kept of all the lists or of one, and what the server says now.
+    KeptAll(Result<web.Reply, web.FetchErr>)
+    All(Result<web.Reply, web.FetchErr>)
+    KeptList(Result<web.Reply, web.FetchErr>)
+    Got(Result<web.Reply, web.FetchErr>)
+    Known(Result<web.Reply, web.FetchErr>)
+    /// A change's answer: the list as it now is, 202 if the worker keeps it to send later, or why not. True for an add.
+    Wrote(bool, Result<web.Reply, web.FetchErr>)
+    /// What the worker holds, and what the server turned down since the page last asked.
+    Queued(Result<web.Reply, web.FetchErr>)
+    Poll
+    Live(web.net.EventEv)
+    Again
+    Typed(str)
+    Add(web.Form)
+    Suggested(u64)
+    Toggle(str)
+    Cart
+    Open(Sheet, str)
+    Field(u64, str)
+    Submit(web.Form)
+    Close
+    Remove
+    Archive
+    SkipAisle
+    Group(str)
+    Start
+    Done
+    UncheckAll
+    Undo
+    Dismiss
+    SaidOver(u64)
+    MakeKey
+    KeyOff
+    Key(Result<web.Reply, web.FetchErr>)
+    Off(Result<web.Reply, web.FetchErr>)
+    /// What the adapter heard turning the heads-up on or off, as {status, body}.
+    Heard(str)
+}
+
+pub const LISTS: str = "/api/lists"
+pub const QUEUED: str = "/api/lists?queued"
+pub const ME: str = "/api/me"
+
+/// How long something said stays, and how often to ask the worker what still waits, in seconds.
+pub const SAYING: i64 = 8
+pub const POLL: i64 = 3
+
+@derive(std.Json)
+priv struct Me { email: str = "" }
+
+/// One change the server turned down after the worker sent it.
+@derive(std.Json)
+pub struct Refusal {
+    pub op: str = "",
+    pub method: str = "",
+    pub path: str = "",
+    pub status: u64 = 0,
+    pub why: str = "",
+}
+
+@derive(std.Json)
+pub struct Waiting {
+    pub waiting: u64 = 0,
+    pub signedOut: bool = false,
+    pub refused: Vec<Refusal> = [],
+}
+
+@derive(std.Json)
+priv struct MadeKey { key: str = "" }
+
+@derive(std.Json)
+priv struct Answer { status: u64 = 0, body: str = "" }
+
+@derive(std.Json)
+priv struct HeadsUp { available: bool = false, on: bool = false }
+
+/// Whether the list in the address is the one drawn.
+pub fn State.open(s: State) -> bool { !s.place.list.is_empty() && s.held.b.view.list.id == s.place.list }
+
+/// Nothing of this page's is still on its way, so the server's copy has all of it.
+pub fn State.settled(s: State) -> bool { s.sending == 0 && s.waiting == 0 }
+
+priv fn State.new_id(mut s: State) -> str { s.made += 1; "${s.seed}-${s.made}" }
+
+priv fn State.say(mut s: State, words: str) { s.said = words.clone(); s.says += 1 }
+
+/// Signing in comes back to the list on screen.
+pub fn sign_in_at(p: Place) -> str { "/auth/signin?return=${txt.url_part(p.address())}" }
+
+pub fn kind_name(id: str) -> str {
+    for (k, n) in list.kinds() { if k == id { return n.clone() } }
+    "Shopping"
+}
+
+pub fn kind_called(name: str) -> str {
+    for (id, n) in list.kinds() { if n == name || id == name { return id.clone() } }
+    "shopping"
+}
+
+/// How many on `section` are still to get.
+pub fn remaining(section: list.Section) -> u64 {
+    let n: u64 = 0
+    for r in section.rows { if !r.checked { n += 1 } }
+    n
+}
+
+/// The sections with something still to get, in the order of the walk.
+pub fn open_groups(view: list.View) -> Vec<str> {
+    let names: Vec<str> = []
+    for section in view.sections { if remaining(section) > 0 { names.push(section.name.clone()) } }
+    names
+}
+
+/// The suggestions for what's being typed.
+pub fn State.offers(s: State) -> Vec<list.Suggestion> { list.suggest(s.typed, s.held.b.known, 8) }
+
+// Asking the server.
+
+/// Looks at the server again for what's on screen.
+priv fn State.look(mut s: State, mut c: web.Cmds<Msg>) {
+    if s.place.list.is_empty() { c.fetch("all", LISTS) } else { c.fetch("list", "$LISTS/${s.place.list}") }
+}
+
+/// Goes to a list, or to all of them.
+priv fn State.go(mut s: State, place: Place, mut c: web.Cmds<Msg>) {
+    s.place = place.clone()
+    s.sheet = .Nothing
+    s.cart = false
+    s.group = ""
+    s.asking = ""
+    s.held.b.undo = .None
+    s.held.b.earlier = []
+    s.held.b.news = []
+    s.held.b.mine = []
+    s.fresh = false
+    if place.list.is_empty() {
+        s.load = if s.held.b.all.is_empty() { .Loading } else { .Ready }
+        if s.held.b.all.is_empty() { c.fetch("kept-all", "$LISTS?kept") }
+        c.fetch("all", LISTS)
+        return
+    }
+    s.held.b.known = []
+    s.load = .Loading
+    let at = "$LISTS/${place.list}"
+    c.fetch("kept-list", "$at?kept")
+    c.fetch("list", at)
+    c.fetch("known", "$at/suggestions")
+    // So the page of all lists is there later, whatever the signal.
+    if s.held.b.all.is_empty() { c.fetch("kept-all", "$LISTS?kept"); c.fetch("all", LISTS) }
+}
+
+/// Sends a change already drawn, named so that the server does it once. `add` says to look for new suggestions after.
+priv fn State.write(mut s: State, method: web.Method, path: str, body: str, add: bool, mut c: web.Cmds<Msg>) {
+    let op = s.new_id()
+    s.sending += 1
+    c.fetch(if add { "add" } else { "write" }, path, web.FetchOptions { method, body: if body.is_empty() { .None } else { .Json(body.clone()) }, headers: [("x-op", op)] })
+    s.keep(mut c)
+}
+
+priv fn State.change(mut s: State, method: web.Method, path: str, body: str, mut c: web.Cmds<Msg>) { s.write(method, path, body, false, mut c) }
+
+/// Keeps the open list as it's drawn, changes and all, and its line on the page of all lists (the worker's `?keep`).
+priv fn State.keep(mut s: State, mut c: web.Cmds<Msg>) {
+    if !s.open() { return }
+    let l = s.held.b.view.list.clone()
+    let found = false
+    let changed = false
+    for i in 0..s.held.b.all.len() {
+        if s.held.b.all[i].id != l.id { continue }
+        found = true
+        let was = s.held.b.all[i].clone()
+        if was.name == l.name && was.kind == l.kind && was.archived == l.archived && was.open == l.open { break }
+        s.held.b.all[i] = list.Summary { preview: was.preview.clone(), ..l.clone() }
+        changed = true
+    }
+    if !found { s.held.b.all.push(l.clone()); changed = true }
+    // Before the worker is in charge these would reach the server, which keeps nothing for a page.
+    if !s.worker { return }
+    c.fetch("keep-list", "$LISTS/${l.id}?keep", web.FetchOptions { method: .Put, body: .Json(std.json.encode(s.held.b.view)) })
+    if changed { c.fetch("keep-all", "$LISTS?keep", web.FetchOptions { method: .Put, body: .Json(std.json.encode(s.held.b.all)) }) }
+}
+
+/// The server's answer when it has nothing more to say than that it couldn't: signed out, not let in, or no connection.
+priv fn State.trouble(mut s: State, e: web.FetchErr, nothing: str) {
+    match e {
+        .Status(401, _) => s.load = .SignedOut,
+        .Status(403, why) => s.load = .Refused(why.clone()),
+        // The worker says 504 when there's no connection.
+        .Status(code, why) if code != 504u16 => {
+            if s.load == .Loading { s.load = .Failed(if why.is_empty() { "That didn't come (the server said $code). Try again." } else { why.clone() }) }
+        },
+        _ => {
+            s.away = true
+            if s.load == .Loading { s.load = .Failed(nothing.clone()) }
+        },
+    }
+}
+
+/// Draws the server's copy of the open list: what others did, said when it's news to this page.
+pub fn State.take(mut s: State, v: list.View, mut c: web.Cmds<Msg>) {
+    if s.open() {
+        let fresh = list.added_during_trip(s.held.b.view, v).filter(|r: list.Row| -> bool { !r.id.starts_with("${s.seed}-") })
+        if !fresh.is_empty() {
+            for r in fresh { s.held.b.news.push(r.clone()) }
+            let news = list.say_added(s.held.b.news)
+            s.say(news)
+        }
+        let noticed = s.noticed(v)
+        if !noticed.is_empty() { s.say(noticed) }
+    }
+    s.held.b.view = v.clone()
+    if s.held.b.undo is .Some(u) && !u.ticked.is_empty() && !can_restore(v, u.ticked, u.before) {
+        s.held.b.undo = .None
+        s.held.b.earlier = []
+        s.asking = ""
+    }
+    s.load = .Ready
+    s.fresh = true
+    s.away = false
+    s.keep(mut c)
+}
+
+/// What someone else changed later of the words this page gave an item: they're the ones that stayed, as the last to arrive.
+pub fn State.noticed(mut s: State, v: list.View) -> str {
+    let me = txt.first_name(s.me)
+    let said: Vec<str> = []
+    let still: Vec<Mine> = []
+    for m in s.held.b.mine {
+        let .Some(p) = list.find_row(v, m.id) else { continue }
+        let r = p.row
+        if r.editedBy.is_empty() || r.editedBy == me || r.rev <= m.rev {
+            let k = m.clone()
+            if r.editedBy == me && r.rev > k.rev { k.rev = r.rev }
+            still.push(k)
+            continue
+        }
+        let who = r.editedBy.clone()
+        if m.name is .Some(n) && txt.squished(n) != r.name { said.push("$who renamed $n to ${r.name}.") }
+        if m.note is .Some(n) && n.trim() != r.note {
+            said.push(if r.note.is_empty() { "$who took the note off ${r.name}." } else { "$who changed the note on ${r.name} to “${r.note}”." })
+        }
+        if m.section is .Some(n) && n != r.section { said.push("$who moved ${r.name} to ${r.section}.") }
+    }
+    s.held.b.mine = still
+    std.text.join(said, " ")
+}
+
+/// What a change came back with: the list, or Done's or Uncheck all's answer around it.
+pub fn view_in(body: str) -> Option<list.View> {
+    if (try std.json.decode<list.View>(body)).ok() is .Some(v) { return .Some(v) }
+    if (try std.json.decode<list.Done>(body)).ok() is .Some(d) { return .Some(d.view.clone()) }
+    if (try std.json.decode<list.Unchecked>(body)).ok() is .Some(u) { return .Some(u.view.clone()) }
+    .None
+}
+
+/// A change was turned down: say why in the server's words, forget what Undo would do, and look again.
+priv fn State.refused(mut s: State, why: str, mut c: web.Cmds<Msg>) {
+    s.say(if why.is_empty() { "That wasn't saved. Here's the list as it is." } else { why.clone() })
+    s.held.b.undo = .None
+    s.held.b.earlier = []
+    s.asking = ""
+    s.look(mut c)
+}
+
+// Changing the list.
+
+priv fn can_restore(view: list.View, id: str, before: bool) -> bool {
+    list.find_row(view, id) is .Some(p) && p.row.checked != before
+}
+
+priv fn placed(rows: Vec<list.PlacedRow>) -> Vec<Placed> {
+    let out: Vec<Placed> = []
+    for p in rows { out.push(Placed { heading: p.heading.clone(), row: p.row.clone() }) }
+    out
+}
+
+priv fn rows_of(rows: Vec<Placed>) -> Vec<list.PlacedRow> {
+    let out: Vec<list.PlacedRow> = []
+    for p in rows { out.push(list.PlacedRow { heading: p.heading.clone(), row: p.row.clone() }) }
+    out
+}
+
+/// On a trip, shows the section of `id`, so what comes back is seen.
+priv fn State.focus(mut s: State, id: str) {
+    if s.held.b.view.trip.is_some() && list.find_row(s.held.b.view, id) is .Some(p) { s.group = p.heading.clone() }
+}
+
+/// Adds everything in `all`, each with an id of its own so that sending it twice adds it once.
+priv fn State.add_pieces(mut s: State, all: Vec<str>, mut c: web.Cmds<Msg>) {
+    if all.is_empty() || !s.open() { return }
+    let out: Vec<list.Piece> = []
+    for text in all { out.push(list.Piece { id: s.new_id(), text: text.clone() }) }
+    list.add_here(mut s.held.b.view, out)
+    s.write(.Post, "$LISTS/${s.place.list}/items", std.json.encode(list.AddItems { pieces: out }), true, mut c)
+}
+
+/// Ticks or unticks only the tick, so others' changes to its amounts and notes stay.
+priv fn State.toggle(mut s: State, id: str, mut c: web.Cmds<Msg>) {
+    let .Some(p) = list.find_row(s.held.b.view, id) else { return }
+    let r = p.row
+    list.check_here(mut s.held.b.view, id, !r.checked)
+    let previous = std.mem.replace(mut s.held.b.undo, .None)
+    if previous is .Some(last) && !last.ticked.is_empty() {
+        if s.held.b.earlier.len() >= 19 { s.held.b.earlier = s.held.b.earlier.slice(1, 19) }
+        s.held.b.earlier.push(last.clone())
+    } else { s.held.b.earlier = [] }
+    let back = if r.checked { "check" } else { "uncheck" }
+    s.held.b.undo = .Some(Undo { what: if r.checked { "Unchecked ${r.name}" } else { "Checked off ${r.name}" }, path: "/api/items/$id/$back", ticked: id.clone(), before: r.checked })
+    s.asking = if s.held.b.view.trip.is_some() && !r.checked && r.askAisle { id.clone() } else { "" }
+    s.change(.Post, "/api/items/$id/${if r.checked { "uncheck" } else { "check" }}", "", mut c)
+}
+
+priv fn State.undo(mut s: State, mut c: web.Cmds<Msg>) {
+    let .Some(u) = std.mem.replace(mut s.held.b.undo, .None) else { return }
+    s.asking = ""
+    if !u.ticked.is_empty() {
+        if can_restore(s.held.b.view, u.ticked, u.before) {
+            list.check_here(mut s.held.b.view, u.ticked, u.before)
+            if !u.before { s.focus(u.ticked) }
+            s.change(.Post, u.path, "", mut c)
+        }
+        loop {
+            let .Some(previous) = (try s.held.b.earlier.pop()).ok() else { break }
+            if can_restore(s.held.b.view, previous.ticked, previous.before) { s.held.b.undo = .Some(previous); break }
+        }
+    } else if u.archived is .Some(was) {
+        s.held.b.view.list.archived = was
+        s.change(.Post, u.path, "", mut c)
+    } else if !u.moved.is_empty() {
+        let edit = list.ItemEdit { section: .Some(u.from.clone()) }
+        list.edit_here(mut s.held.b.view, u.moved, edit)
+        s.focus(u.moved)
+        s.change(.Put, u.path, std.json.encode(edit), mut c)
+    } else {
+        list.bring_back_here(mut s.held.b.view, rows_of(u.rows))
+        if !u.rows.is_empty() { s.focus(u.rows[0].row.id) }
+        if u.trip is .Some(_) && s.held.b.view.trip is .None { s.held.b.view.trip = u.trip.clone() }
+        s.change(.Post, u.path, u.body, mut c)
+    }
+}
+
+/// Locks the aisle of the item being edited, or with nothing typed unlocks it.
+priv fn State.set_aisle(mut s: State, typed: str, mut c: web.Cmds<Msg>) -> bool {
+    let aisle: Option<u64> = (try std.num.parse_u64(typed.trim())).ok()
+    if aisle is .None && !typed.trim().is_empty() { s.say("An aisle is a number."); return false }
+    if aisle is .Some(n) && (n < 1 || n > list.MAX_AISLE) { s.say("Aisles go from 1 to ${list.MAX_AISLE}."); return false }
+    s.asking = ""
+    let id = s.editing.clone()
+    list.aisle_here(mut s.held.b.view, id, aisle)
+    s.change(.Put, "/api/items/$id/aisle", std.json.encode(list.SetAisle { aisle }), mut c)
+    true
+}
+
+/// The edit form: name, note, and for a shop its section and aisle. Each word changed is this page's, until someone else's comes later.
+priv fn State.edit(mut s: State, f: web.Form, mut c: web.Cmds<Msg>) {
+    let id = s.editing.clone()
+    let .Some(was) = list.find_row(s.held.b.view, id) else { s.sheet = .Nothing; return }
+    let r = was.row
+    let name = f.get("name") ?? r.name
+    let note = f.get("note") ?? r.note
+    let section = f.get("section") ?? r.section
+    let edit = list.ItemEdit {}
+    if name.trim() != r.name && !name.trim().is_empty() { edit.name = .Some(name.trim()) }
+    if note.trim() != r.note { edit.note = .Some(note.trim()) }
+    if section != r.section && list.is_section(section) { edit.section = .Some(section.clone()) }
+    let aisle = f.get("aisle") ?? ""
+    let was_aisle = if r.aisle is .Some(n) { "$n" } else { "" }
+    if aisle.trim() != was_aisle && !s.set_aisle(aisle, mut c) { return }
+    s.sheet = .Nothing
+    if edit.name is .None && edit.note is .None && edit.section is .None { return }
+    if edit.name is .None && edit.note is .None {
+        s.held.b.undo = .Some(Undo { what: "${r.name} → $section", method: "PUT", path: "/api/items/$id", moved: id.clone(), from: r.section.clone() })
+    }
+    let mine = s.held.b.mine.filter(|m: Mine| -> bool { m.id != id })
+    let had = s.held.b.mine.filter(|m: Mine| -> bool { m.id == id }).get_cloned(0) ?? Mine { id: id.clone(), rev: r.rev }
+    mine.push(Mine { id: id.clone(), rev: had.rev, name: if edit.name is .Some(_) { edit.name.clone() } else { had.name.clone() }, note: if edit.note is .Some(_) { edit.note.clone() } else { had.note.clone() }, section: if edit.section is .Some(_) { edit.section.clone() } else { had.section.clone() } })
+    s.held.b.mine = mine
+    list.edit_here(mut s.held.b.view, id, edit)
+    s.change(.Put, "/api/items/$id", std.json.encode(edit), mut c)
+}
+
+/// What a form asked for, by which form it is.
+priv fn State.submit(mut s: State, f: web.Form, mut c: web.Cmds<Msg>) {
+    let at = "$LISTS/${s.place.list}"
+    match s.sheet {
+        .NewList => {
+            let name = txt.squished(f.get("name") ?? "")
+            if name.is_empty() { s.say("A list needs a name."); return }
+            let made = list.NewList { id: s.new_id(), name, kind: kind_called(f.get("kind") ?? "shopping") }
+            let l = list.Summary { id: made.id.clone(), name: made.name.clone(), kind: made.kind.clone() }
+            s.sheet = .Nothing
+            let place = Place { list: made.id.clone() }
+            s.go(place, mut c)
+            c.navigate(place.address())
+            s.held.b.view = list.View { list: l }
+            s.load = .Ready
+            s.change(.Post, LISTS, std.json.encode(made), mut c)
+        },
+        .Options => {
+            let was = s.held.b.view.list.clone()
+            let name = txt.squished(f.get("name") ?? was.name)
+            let kind = kind_called(f.get("kind") ?? was.kind)
+            s.sheet = .Nothing
+            if name != was.name && !name.is_empty() {
+                s.held.b.view.list.name = name.clone()
+                s.change(.Put, at, std.json.encode(list.Rename { name }), mut c)
+            }
+            if kind != was.kind && !was.groceries {
+                s.held.b.view.list.kind = kind.clone()
+                s.change(.Put, "$at/kind", std.json.encode(list.SetKind { kind }), mut c)
+            }
+        },
+        .Edit => s.edit(f, mut c),
+        .Ask => { if s.set_aisle(f.get("aisle") ?? "", mut c) { s.sheet = .Nothing } },
+        _ => s.sheet = .Nothing,
+    }
+}
+
+/// Opens a form, with what it starts with.
+priv fn State.open_sheet(mut s: State, sheet: Sheet, id: str) {
+    s.editing = id.clone()
+    s.fields = match sheet {
+        .NewList => ["", "Shopping"],
+        .Options => [s.held.b.view.list.name.clone(), kind_name(s.held.b.view.list.kind)],
+        .Edit => match list.find_row(s.held.b.view, id) {
+            .Some(p) => [p.row.name.clone(), p.row.note.clone(), p.row.section.clone(), if p.row.aisle is .Some(n) { "$n" } else { "" }],
+            .None => return,
+        },
+        _ => [""],
+    }
+    s.sheet = sheet.clone()
+}
+
+/// Keeps what's asked and shown in step with the list: the section on screen during a trip, and the aisle question only while it fits.
+priv fn State.settle(mut s: State) {
+    let view = s.held.b.view
+    if view.trip.is_some() {
+        let names = open_groups(view)
+        if !names.contains(s.group) { s.group = names.get_cloned(0) ?? "" }
+    }
+    if !s.asking.is_empty() {
+        let fits = view.trip.is_some() && s.held.b.undo is .Some(u) && u.ticked == s.asking && !u.before &&
+            list.find_row(view, s.asking) is .Some(p) && p.row.askAisle && p.row.checked
+        if !fits { s.asking = "" }
+    }
+}
+
+pub fn init(move o: Opened) -> State { State { seed: o.seed } }
+
+pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+    c.fetch("me", "$ME?kept")
+    c.fetch("me", ME)
+    c.fetch("kept-all", "$LISTS?kept")
+    c.fetch("all", LISTS)
+    // What a visit before this one left to send.
+    c.fetch("queued", QUEUED)
+}
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Went(place) => { if place != s.place { s.go(place, mut c) } },
+        .Me(reply) => {
+            if reply is .Ok(r) && (try std.json.decode<Me>(r.text())).ok() is .Some(me) { s.me = me.email.clone() }
+        },
+        .KeptAll(reply) => {
+            if reply is .Ok(r) && r.status == 200u16 && s.held.b.all.is_empty() {
+                s.held.b.all = (try std.json.decode<Vec<list.Summary>>(r.text())).ok() ?? []
+                if s.place.list.is_empty() && s.load == .Loading { s.load = .Ready }
+            }
+        },
+        .All(reply) => match reply {
+            .Ok(r) => {
+                let .Ok(all) = try std.json.decode<Vec<list.Summary>>(r.text()) else { return }
+                // The open list's own line is as this page has it until its changes are in.
+                if s.settled() { s.held.b.all = all }
+                if s.place.list.is_empty() { s.load = .Ready; s.fresh = true; s.away = false }
+            },
+            .Err(e) => { if s.place.list.is_empty() { s.trouble(e, "No connection, and your lists aren't on this device yet.") } else if e is .Status(401, _) { s.load = .SignedOut } },
+        },
+        .KeptList(reply) => {
+            if s.open() || s.fresh { return }
+            if reply is .Ok(r) && r.status == 200u16 && (try std.json.decode<list.View>(r.text())).ok() is .Some(v) && v.list.id == s.place.list {
+                s.held.b.view = v
+                s.load = .Ready
+            }
+        },
+        .Got(reply) => match reply {
+            .Ok(r) => {
+                let .Ok(v) = try std.json.decode<list.View>(r.text()) else { s.say("The server's answer didn't make sense. Reload the page."); return }
+                if v.list.id != s.place.list { return }
+                if s.settled() || !s.open() { s.take(v, mut c) }
+                // The worker kept the server's copy: what this page drew, with its changes, is the one to keep.
+                else { s.fresh = true; s.away = false; s.keep(mut c) }
+            },
+            .Err(.Status(404, why)) => {
+                s.say(if why.is_empty() { "That list isn't there any more." } else { why })
+                let home = Place {}
+                s.go(home, mut c)
+                c.navigate(HOME, replace: true)
+            },
+            .Err(e) => s.trouble(e, "No connection, and this list isn't on this device yet."),
+        },
+        .Known(reply) => {
+            if reply is .Ok(r) && (try std.json.decode<Vec<str>>(r.text())).ok() is .Some(k) { s.held.b.known = k }
+        },
+        .Wrote(add, reply) => {
+            if s.sending > 0 { s.sending -= 1 }
+            // A worker that took charge since the page opened keeps what's drawn from now on.
+            if !s.worker { c.fetch("queued", QUEUED) }
+            match reply {
+                .Ok(r) => {
+                    if r.status == 202u16 { s.waiting += 1; return }
+                    if !s.settled() { return }
+                    if view_in(r.text()) is .Some(v) && v.list.id == s.place.list { s.take(v, mut c) }
+                    if add && s.open() { c.fetch("known", "$LISTS/${s.place.list}/suggestions") }
+                },
+                .Err(.Status(401, _)) => s.load = .SignedOut,
+                .Err(.Status(code, why)) if code != 504u16 => s.refused(why, mut c),
+                // No worker in charge yet, and no connection: it's lost, as the page says.
+                .Err(_) => s.refused("No connection, so that wasn't saved. Try again when there is.", mut c),
+            }
+        },
+        .Poll => { s.polls += 1; c.fetch("queued", QUEUED) },
+        .Queued(reply) => {
+            let .Ok(r) = reply else { return }
+            let .Ok(q) = try std.json.decode<Waiting>(r.text()) else { return }
+            let first = !s.worker
+            s.worker = true
+            if first { s.keep(mut c) }
+            let was = s.waiting
+            s.waiting = q.waiting
+            s.stalled = q.signedOut
+            for no in q.refused { s.refused(if no.why.is_empty() { "A change wasn't saved (the server said ${no.status})." } else { no.why.clone() }, mut c) }
+            if q.refused.is_empty() && was > 0 && s.settled() { s.look(mut c) }
+        },
+        .Live(ev) => match ev {
+            .Open | .Event { .. } => { if s.settled() && !s.place.list.is_empty() { s.look(mut c) } },
+            _ => {},
+        },
+        .Again => { s.load = .Loading; s.look(mut c) },
+        .Typed(text) => s.typed = text,
+        .Add(form) => {
+            let text = form.get("item") ?? s.typed
+            s.typed = ""
+            s.add_pieces(list.split(text), mut c)
+        },
+        .Suggested(i) => {
+            let offers = s.offers()
+            let .Some(o) = offers.get_cloned(i) else { return }
+            s.typed = ""
+            s.add_pieces(o.pieces, mut c)
+        },
+        .Toggle(id) => s.toggle(id, mut c),
+        .Cart => s.cart = !s.cart,
+        .Open(sheet, id) => s.open_sheet(sheet, id),
+        .Field(i, text) => { while s.fields.len() <= i { s.fields.push("") }; s.fields[i] = text },
+        .Submit(form) => s.submit(form, mut c),
+        .Close => { s.sheet = .Nothing; s.key = "" },
+        .Remove => {
+            let id = s.editing.clone()
+            s.sheet = .Nothing
+            let .Some(was) = list.find_row(s.held.b.view, id) else { return }
+            s.asking = ""
+            s.held.b.undo = .Some(Undo { what: "Removed ${was.row.name}.", path: "/api/items/$id/restore", rows: [Placed { heading: was.heading.clone(), row: was.row.clone() }] })
+            list.remove_here(mut s.held.b.view, id)
+            s.change(.Delete, "/api/items/$id", "", mut c)
+        },
+        .Archive => {
+            s.sheet = .Nothing
+            let at = "$LISTS/${s.place.list}"
+            let was = s.held.b.view.list.archived
+            let name = s.held.b.view.list.name.clone()
+            s.held.b.undo = .Some(Undo { what: if was { "Brought back $name" } else { "Archived $name" }, path: if was { "$at/archive" } else { "$at/unarchive" }, archived: .Some(was) })
+            s.held.b.view.list.archived = !was
+            s.change(.Post, if was { "$at/unarchive" } else { "$at/archive" }, "", mut c)
+        },
+        .SkipAisle => {
+            let id = s.asking.clone()
+            s.sheet = .Nothing
+            if id.is_empty() { return }
+            list.aisle_here(mut s.held.b.view, id, .None)
+            s.asking = ""
+            s.change(.Post, "/api/items/$id/skip-aisle", "", mut c)
+        },
+        .Group(name) => { s.sheet = .Nothing; if open_groups(s.held.b.view).contains(name) { s.group = name } },
+        .Start => {
+            if s.held.b.view.trip.is_some() { return }
+            let trip = list.StartTrip { id: s.new_id() }
+            list.start_here(mut s.held.b.view, list.Trip { id: trip.id.clone(), startedBy: txt.first_name(s.me) })
+            // From the first section, at the top.
+            s.group = ""
+            s.change(.Post, "$LISTS/${s.place.list}/trip", std.json.encode(trip), mut c)
+        },
+        .Done => {
+            let given = if s.held.b.view.trip is .Some(t) { t.id.clone() } else { s.new_id() }
+            let rows = list.checked_rows(s.held.b.view)
+            let left = s.held.b.view.list.open
+            s.held.b.undo = if rows.is_empty() { .None } else {
+                .Some(Undo { what: "Cleared ${txt.counted(rows.len(), "checked item")}. $left left.", path: "/api/trips/$given/undo", rows: placed(rows), trip: s.held.b.view.trip.clone() })
+            }
+            s.asking = ""
+            list.put_away_here(mut s.held.b.view)
+            s.change(.Post, "$LISTS/${s.place.list}/done", std.json.encode(list.DoneShopping { tripId: .Some(given) }), mut c)
+        },
+        .UncheckAll => {
+            let rows = list.checked_rows(s.held.b.view)
+            let ids: Vec<str> = []
+            for p in rows { ids.push(p.row.id.clone()) }
+            let body = std.json.encode(list.ItemIds { ids })
+            s.held.b.undo = .Some(Undo { what: "Unchecked ${rows.len()}.", path: "$LISTS/${s.place.list}/check-all", body: body.clone(), rows: placed(rows) })
+            list.uncheck_all_here(mut s.held.b.view)
+            // Only what this page showed ticked: sent late, it leaves what others ticked since.
+            s.change(.Post, "$LISTS/${s.place.list}/uncheck-all", body, mut c)
+        },
+        .Undo => s.undo(mut c),
+        .Dismiss => { s.held.b.undo = .None; s.held.b.earlier = []; s.asking = "" },
+        .SaidOver(n) => { if n == s.says { s.said = ""; s.held.b.news = [] } },
+        .MakeKey => c.fetch("key", "/api/shortcut-key", web.FetchOptions { method: .Post }),
+        .KeyOff => { s.sheet = .Nothing; c.fetch("off", "/api/shortcut-key", web.FetchOptions { method: .Delete }) },
+        .Key(reply) => match reply {
+            .Ok(r) => { s.key = if (try std.json.decode<MadeKey>(r.text())).ok() is .Some(k) { k.key.clone() } else { "" }; s.sheet = .Key },
+            .Err(.Status(_, why)) => { s.sheet = .Nothing; s.say(why) },
+            .Err(_) => { s.sheet = .Nothing; s.say("No connection, so no key was made.") },
+        },
+        .Off(reply) => s.say(match reply {
+            .Ok(_) => "Shortcut key turned off.",
+            .Err(.Status(_, why)) => why,
+            .Err(_) => "No connection, so the key is still on.",
+        }),
+        .Heard(text) => {
+            let a = (try std.json.decode<Answer>(text)).ok() ?? Answer { status: 400, body: "That didn't work." }
+            s.sheet = .Nothing
+            if a.status != 200 { s.say(a.body); return }
+            let h = (try std.json.decode<HeadsUp>(a.body)).ok() ?? HeadsUp {}
+            s.say(if h.on { "You'll hear when someone starts shopping." } else { "You won't be told when someone shops." })
+        },
+    }
+    s.settle()
+}
+
+pub fn part() -> web.Part<State, Msg, Opened> {
+    let p = web.Part.from("list", init, draw, on)
+    web.Part.on_mount(move p, mount)
+}
+
+pub fn islands(mut b: web.Bundle) { b.add(part()) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }

@@ -1,0 +1,160 @@
+// The blood-web Lists (BLOOD_WEB_PLAN.md, Lists), served by the real server beside the canvas page, on a database of its own: the promises
+// of e2e/lists.cjs about the page (adding, ticking, editing, removing, working with no signal, reloading with none, two people, two tabs,
+// a change turned down, signing out), news from others as it happens, and who renamed what.
+//   node apps/list/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/list/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
+const { HOME, words, has, press } = require('../../../e2e/next.cjs')('list')
+const { run, up, down, sql, nap, check, until, shot, ready, serverErrors, PORT, LONG } = require('../../../e2e/harness.cjs')
+
+run(async person => {
+  const id = 'nx' + Date.now(), name = `Offline ${id.slice(-4)}`
+  sql(`INSERT INTO list.lists (id,name,kind) VALUES ('${id}','${name}','shopping')`)
+  const at = `${HOME}?list=${id}`
+  const add = async (p, t) => { await p.fill('form.add input', t); await p.press('form.add input', 'Enter') }
+  const box = (p, n) => p.getByRole('checkbox', { name: n, exact: true })
+  const tick = (p, n) => box(p, n).click()
+  const items = () => sql(`SELECT string_agg(name || checked, ',' ORDER BY name) FROM list.items WHERE list_id='${id}' AND deleted_at IS NULL`)
+  const status = p => p.evaluate(() => document.querySelector('.away')?.textContent ?? '')
+
+  // Nobody signed in: the page says so, and signing in comes back here.
+  const out = await person('list.family', '', at)
+  await until('signed out', has(out, 'Sign in to see your lists.'))
+  check('sign in comes back to the list', await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href') === `/auth/signin?return=${encodeURIComponent(at)}`)
+  check('the lists are for people signed in', (await out.request.get(`http://list.family.localhost:${PORT}/api/lists`)).status() === 401)
+
+  // All the lists, then one.
+  const p = await person('list.family', 'admin@example.com', HOME)
+  await until('all the lists', has(p, 'Lists', 'Groceries', name, 'New list', 'Siri and heads-up'))
+  await p.getByRole('link', { name: new RegExp(name) }).click()
+  await until('the list opens', has(p, 'Nothing here yet', 'Start shopping', '0 left · 0 in cart'))
+  check('its address names it', new URL(p.url()).search === `?list=${id}`)
+  check('one heading, its name', await p.getByRole('heading', { level: 1 }).textContent() === name)
+
+  // Adding, with pieces and ids of the page's own.
+  await add(p, 'kale, 2 cups flour')
+  await until('drawn at once', has(p, 'kale', 'flour', '2 cups'))
+  await until('adds reach the database', () => items() === 'flourfalse,kalefalse')
+  check('each piece has its own id, made by the page', /^[0-9a-f-]{36}-\d+$/.test(sql(`SELECT min(id) FROM list.items WHERE list_id='${id}'`)))
+  check('and was sent once, by name', sql(`SELECT count(*) FROM list.applied WHERE op LIKE '${sql(`SELECT split_part(min(id), '-', 1) FROM list.items WHERE list_id='${id}'`)}%'`) === '1')
+  await add(p, '1 cup flour')
+  await until('the same thing again adds up', () => sql(`SELECT sum(amount) FROM list.parts p JOIN list.items i ON i.id=p.item_id WHERE i.list_id='${id}' AND i.name='flour'`) === '3')
+  await until('and the server says how much in all', has(p, '3 cups'))
+  await shot(p, 'list-preview')
+
+  // Ticking: it goes behind the fold, and comes back out of it.
+  await tick(p, 'kale')
+  await until('kale goes behind the fold', async () => (await has(p, 'In cart (1)')()) && await box(p, 'kale').count() === 0)
+  await until('ticked in the database', () => items() === 'flourfalse,kaletrue')
+  await press(p, 'In cart (1)')
+  check('the fold opens, ticked', await box(p, 'kale').isChecked())
+  await press(p, 'Undo')
+  await until('Undo unticks it', () => items() === 'flourfalse,kalefalse')
+
+  // Editing: name, note and section, in one form.
+  await p.getByRole('button', { name: 'Edit kale', exact: true }).click()
+  await until('the edit form', () => p.getByRole('dialog', { name: 'kale' }).isVisible())
+  await p.getByLabel('Name', { exact: true }).fill('curly kale')
+  await p.getByLabel('Note', { exact: true }).fill('a big bunch')
+  await p.getByRole('button', { name: 'Save', exact: true }).click()
+  await until('renamed and noted', has(p, 'curly kale', 'a big bunch'))
+  await until('in the database', () => sql(`SELECT name || '/' || note FROM list.items WHERE list_id='${id}' AND name LIKE '%kale'`) === 'curly kale/a big bunch')
+  await p.getByRole('button', { name: 'Edit flour', exact: true }).click()
+  await p.getByLabel('Section', { exact: true }).selectOption('Frozen')
+  await p.getByRole('button', { name: 'Save', exact: true }).click()
+  await until('moved to another section', () => sql(`SELECT section FROM list.items WHERE list_id='${id}' AND name='flour'`) === 'Frozen')
+  await until('and Undo is offered', has(p, 'flour → Frozen'))
+  await press(p, 'Undo')
+  await until('Undo moves it back', () => sql(`SELECT section FROM list.items WHERE list_id='${id}' AND name='flour'`) === 'Pantry')
+
+  // Removing, and bringing it back.
+  await p.getByRole('button', { name: 'Edit flour', exact: true }).click()
+  await p.getByRole('button', { name: 'Remove flour', exact: true }).click()
+  await until('removed', async () => (await has(p, 'Removed flour.')()) && !(await words(p)).includes('2 cups'))
+  await until('removed in the database', () => items() === 'curly kalefalse')
+  await press(p, 'Undo')
+  await until('brought back', () => items() === 'curly kalefalse,flourfalse')
+  await until('and drawn', has(p, 'flour'))
+
+  // Others' changes come as they happen (/api/lists/{id}/live), from a page or from the tables themselves.
+  const ana = await person('list.family', 'ana@example.com', at)
+  await until('ana has it', has(ana, 'curly kale'))
+  await ana.api('POST', `/api/lists/${id}/items`, { pieces: [{ id: 'a' + id, text: 'figs' }] })
+  await until("ana's add comes live", has(p, 'figs'), LONG)
+  sql(`INSERT INTO list.items (id,list_id,name,key,section,added_by) VALUES ('s${id}','${id}','soap','soap','Household','ana@example.com')`)
+  await until('so does a change to the tables', has(p, 'soap'), LONG)
+
+  // The last rename to arrive stays, and the page whose rename lost is told who.
+  await p.getByRole('button', { name: 'Edit soap', exact: true }).click()
+  await p.getByLabel('Name', { exact: true }).fill('hand soap')
+  await p.getByRole('button', { name: 'Save', exact: true }).click()
+  await until('renamed here', () => sql(`SELECT name FROM list.items WHERE id='s${id}'`) === 'hand soap')
+  await ana.api('PUT', `/api/items/s${id}`, { name: 'dish soap' })
+  await until('told who renamed it since', has(p, 'Ana renamed hand soap to dish soap.'), LONG)
+  check('and drawn as it is', (await words(p)).includes('dish soap'))
+
+  // No signal: changes are drawn, kept on the device by the worker, and sent once it's back.
+  await ready(p)
+  await p.reload()
+  await until('again, through the worker', async () => (await has(p, 'curly kale')()) && await p.evaluate(() => !!navigator.serviceWorker.controller))
+  await nap(500)
+  await down()
+  await tick(p, 'curly kale')
+  await add(p, '3 lemons')
+  await until('drawn with the server gone', async () => (await has(p, 'lemons', 'In cart (1)')()))
+  await until('says what waits', async () => /2 waiting to save/.test(await status(p)), LONG)
+  await shot(p, 'list-preview-offline')
+  await p.reload()
+  await until('reopens with the server gone, changes and all', has(p, 'lemons', 'In cart (1)', 'Offline'), LONG)
+  await until('and what still waits', async () => /2 waiting to save/.test(await status(p)), LONG)
+  await tick(p, 'lemons')
+  await until('ticks something not sent yet', has(p, 'In cart (2)'))
+  // Someone else removes figs meanwhile: ticking it here is turned down when it's sent, in the server's words.
+  await tick(p, 'figs')
+  await until('4 wait', async () => /4 waiting/.test(await status(p)), LONG)
+  await up()
+  sql(`UPDATE list.items SET deleted_at = now(), deleted_by = 'ana@example.com' WHERE id='a${id}'`)
+  await until('sent once the server is back', () => items() === 'curly kaletrue,dish soapfalse,flourfalse,lemonstrue', LONG)
+  await until('the refusal is said, in the server\'s words', has(p, 'Ana removed that.'), LONG)
+  await until('and the list put right', async () => !(await words(p)).includes('figs') && await status(p) === '', LONG)
+  check('every change was done once', sql(`SELECT count(*) FROM list.items WHERE list_id='${id}' AND name='lemons'`) === '1')
+  await until('the other person has a cart', has(ana, 'In cart (2)'), LONG)
+  await press(ana, 'In cart (2)')
+  await until('and sees it', () => box(ana, 'lemons').isChecked())
+
+  // Two tabs over one queue.
+  const p2 = await p.context().newPage()
+  await p2.goto(p.site + at)
+  await until('second tab', has(p2, 'dish soap', 'In cart (2)'))
+  await down()
+  await add(p, 'one'); await add(p2, 'two'); await nap(300)
+  await up()
+  await until('both tabs send once each', () => sql(`SELECT string_agg(name, ',' ORDER BY name) FROM list.items WHERE list_id='${id}' AND name IN ('one','two')`) === 'one,two', LONG)
+  await until('both agree', async () => (await has(p, 'one', 'two')()) && (await has(p2, 'one', 'two')()) && !await status(p) && !await status(p2), LONG)
+  await p2.close()
+
+  // The canvas page is still at /, and the two keep their own caches.
+  check('the canvas page is still at /', (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
+  check('caches of its own', (await p.evaluate(() => caches.keys())).every(k => k.startsWith('list-next-') || k.startsWith('release-')))
+
+  // Signing out forgets what's kept and what waits, so a change made with no signal is never sent.
+  await down()
+  await add(p, 'gone')
+  await until('waits', async () => /waiting/.test(await status(p)), LONG)
+  await p.getByRole('button', { name: 'Account' }).click()
+  await p.click('#account >> text=Sign out').catch(() => {})
+  await nap(800)
+  await up()
+  // The server was gone, so signing out itself didn't happen, but what waited is forgotten: the list is as the server has it.
+  await p.goto(`${p.site}${at}`)
+  await until('back, without what waited', async () => (await has(p, 'dish soap')()) && !(await words(p)).includes('gone') && await status(p) === '', LONG)
+  await p.getByRole('button', { name: 'Account' }).click()
+  await p.click('#account >> text=Sign out')
+  await until('signed out', () => p.evaluate(() => location.hostname.startsWith('auth.') || location.pathname === '/'))
+  await p.goto(`${p.site}${at}`)
+  await until('asks to sign in', has(p, 'Sign in to see your lists.'))
+  await nap(1500)
+  check('"gone" never sent', sql(`SELECT count(*) FROM list.items WHERE name='gone'`) === '0')
+  const left = await p.evaluate(async () => ({ caches: await caches.keys(), dbs: (await indexedDB.databases?.())?.map(d => d.name) ?? [] }))
+  check('nothing kept of who was here', !left.caches.includes('list-next-data'), JSON.stringify(left))
+  check('no server errors', serverErrors().length === 0, serverErrors())
+  sql(`DELETE FROM list.parts WHERE item_id IN (SELECT id FROM list.items WHERE list_id='${id}'); DELETE FROM list.items WHERE list_id='${id}'; DELETE FROM list.lists WHERE id='${id}'`)
+}, 120_000)
