@@ -1,0 +1,601 @@
+/// Help: what the page knows, and what changes it. view.blood draws it. What's private stays off the device: nothing here is
+/// kept, so it needs a connection. Each change names the copy it was made to (`revision`), and the server refuses one made to an old copy.
+namespace help.client
+
+pub const HOME: str = "/next/index.html"
+pub const HELP: str = "/api/help"
+
+/// When the reader's clock changes: from `from`, in seconds since 1970, it's `offset` seconds ahead of UTC.
+@derive(std.Json, Eq, Show, Default)
+pub struct Turn {
+    pub from: i64 = 0
+    pub offset: i64 = 0
+}
+
+/// What adapter.js tells the island when it opens: now, in milliseconds, the reader's time zone and its turns, and whether this
+/// device plays check-ins (how it is, not something private).
+@derive(std.Json, Eq, Show, Default)
+pub struct Clock {
+    pub now: i64 = 0
+    pub zone: str = ""
+    pub turns: Vec<Turn> = []
+    pub sound: bool = true
+}
+
+/// The props: schema 1, then the clock's JSON as a str goes on the wire (web/blood-web/start.js `props`).
+@derive(Default)
+pub struct Opened { pub clock: Clock = Clock {} }
+
+impl web.Wire for Opened {
+    fn schema() -> u64 { 1 }
+    fn put(o: Self, mut out: web.WireOut) { out.str(std.json.encode(o.clock)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(clock) = try std.json.decode<Clock>(src.str()?) else { fail .BadData }
+        Opened { clock }
+    }
+}
+
+impl web.Wire for Clock {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "help.client.Clock:json") }
+    fn put(c: Self, mut out: web.WireOut) { out.str(std.json.encode(c)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(c) = try std.json.decode<Clock>(src.str()?) else { fail .BadData }
+        c
+    }
+}
+
+/// Everything of theirs, as the server sent it. help.State is shared with the server, which doesn't know blood-web, so it's kept as its JSON.
+pub struct Mine { pub state: help.State = help.State { revision: "" } }
+
+impl web.Wire for Mine {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "help.client.Mine:json") }
+    fn put(m: Self, mut out: web.WireOut) { out.str(std.json.encode(m.state)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(state) = try std.json.decode<help.State>(src.str()?) else { fail .BadData }
+        Mine { state }
+    }
+}
+
+@derive(Copy, Eq, Show, web.Wire)
+pub enum Tab { CheckIn, History, Cards, Files, Settings }
+
+/// `Refused` is someone signed in whom Help hasn't let in, and `Failed` anything else that stops it, each in the server's words.
+@derive(Eq, Show, web.Wire)
+pub enum Load { Loading, SignedOut, Refused(str), Failed(str), Ready }
+
+/// What's to be taken away once they say so. Each is as it was when asked, so a copy that has changed since takes nothing else.
+@derive(Eq, Show, web.Wire)
+pub enum Removal { Moment(i64), Card(u64, str), Friend(u64, str), File(str) }
+
+/// The dialog that's open. A card, friend or group of words is by place, or none for a new one.
+@derive(Eq, Show, web.Wire)
+pub enum Sheet { Closed, Create, Call, Word, Note, Card(Option<u64>), Friend(Option<u64>), Words(u64), Upload, Reminder, Confirm(Removal) }
+
+/// A PDF whose passages are showing.
+@derive(Eq, Show, web.Wire)
+pub struct Pdf {
+    pub id: str = ""
+    pub name: str = ""
+}
+
+@derive(web.Wire)
+pub struct State {
+    pub clock: Clock = Clock {}
+    pub load: Load = .Loading
+    pub mine: Mine = Mine {}
+    pub tab: Tab = .CheckIn
+    /// The group picked, how often other words were asked for.
+    pub group: Option<u64> = .None
+    pub turn: u64 = 0
+    /// When the check-in just made was, how many there were before it, and which of the cards for it is up.
+    pub made: Option<i64> = .None
+    pub before: u64 = 0
+    pub card: u64 = 0
+    /// Whether today's reminder was put off.
+    pub later: bool = false
+    /// The PDF whose passages are showing, those, and whether they're on their way.
+    pub reading: Option<Pdf> = .None
+    pub passages: Vec<str> = []
+    /// The dialog, what's typed in it, and why what was is no good.
+    pub sheet: Sheet = .Closed
+    pub draft: Vec<str> = []
+    pub problem: str = ""
+    /// A change on its way (by what it is), what to say once it has worked, and what went wrong.
+    pub busy: bool = false
+    pub pending: str = ""
+    pub news: str = ""
+    pub said: str = ""
+    pub trouble: str = ""
+    /// Help's push key, which this browser subscribes with, or why the server didn't give it; and the time waiting for that subscription.
+    pub push_key: str = ""
+    pub no_push_key: str = ""
+    pub subscribing: str = ""
+    /// Whether check-ins are heard, and the last move to play (help/depths.blood), named by how many there have been.
+    pub sound: bool = true
+    pub moves: u64 = 0
+    pub step: str = ""
+    /// How many times the page has looked again, and things have been said. A timer is set once for each name.
+    pub looks: u64 = 0
+    pub says: u64 = 0
+}
+
+pub enum Msg {
+    Got(Result<web.Reply, web.FetchErr>)
+    Changed(Result<web.Reply, web.FetchErr>)
+    Again
+    Go(Tab)
+    Create
+    /// A group, then a word, by place among the ones showing.
+    Group(u64)
+    Word(u64)
+    OtherWords
+    OwnWord
+    Back
+    Done
+    AnotherCard
+    WriteNote
+    Undo
+    CallFriend
+    Later
+    /// By place among the cards, the PDFs, the passages, the friends and the groups.
+    EditCard(u64)
+    NewCard
+    Upload
+    Passages(u64)
+    Read(Result<web.Reply, web.FetchErr>)
+    Passage(u64)
+    OwnPassage
+    Friend(u64)
+    NewFriend
+    Words(u64)
+    Reminder
+    NoReminder
+    Key(Result<web.Reply, web.FetchErr>)
+    Remove(Removal)
+    Sound
+    Typed(u64, str)
+    Close
+    Submit(web.Form)
+    Quiet(u64)
+    /// What adapter.js says, as {"status", "body"}: the browser's push address, and the server's answer to a PDF it sent.
+    Subscribed(str)
+    Sent(str)
+}
+
+pub const ANY_FEELING: str = "Any feeling"
+pub const LOG: str = "Log a feeling"
+pub const CALL: str = "Call a friend"
+pub const CARD: str = "Write a card"
+pub const PDF: str = "Upload a PDF"
+pub const NO_FRIENDS: str = "Add someone you trust first."
+pub const ON_DEVICE: str = "Notify this device"
+pub const WHILE_OPEN: str = "Only while Help is open"
+pub const AWAY: str = "Help needs a connection. Nothing private is kept on this device."
+priv const NONSENSE: str = "That came back in a form this page can't read. Try again."
+
+/// How often an open page looks for news, in seconds, and how long something said stays.
+pub const EVERY: i64 = 600
+pub const SAYING: i64 = 3
+
+/// An answer adapter.js passes on.
+@derive(std.Json)
+pub struct Told {
+    pub status: u64 = 0
+    pub body: str = ""
+}
+
+pub fn sign_in_at() -> str { "/auth/signin?return=${txt.url_part(HOME)}" }
+
+/// An instant, in milliseconds, on the reader's clock.
+pub fn Clock.local(c: Clock, ms: i64) -> std.time.DateTime {
+    let seconds = ms / 1000
+    let offset: i64 = 0
+    for t in c.turns { if t.from <= seconds { offset = t.offset } }
+    std.time.at_offset(std.time.Timestamp { ns: ms * 1_000_000 }, offset)
+}
+
+pub fn Clock.today(c: Clock) -> std.time.Date { c.local(c.now).date }
+
+/// "9:30 AM", from minutes past midnight.
+pub fn clock_of(minute: u64) -> str {
+    let hour = minute / 60 % 24
+    let m = minute % 60
+    let shown: u64 = if hour % 12 == 0 { 12 } else { hour % 12 }
+    "$shown:${if m < 10 { "0" } else { "" }}$m ${if hour < 12 { "AM" } else { "PM" }}"
+}
+
+pub fn State.library(s: State) -> help.Library { s.mine.state.library.clone() }
+
+/// Today's seed: the same words and questions until the next check-in.
+pub fn State.seed(s: State) -> u64 {
+    let n = if s.made is .Some(_) { s.before } else { s.mine.state.moments.len() }
+    help.seed_of(n, std.time.days_from_civil(s.clock.today()))
+}
+
+/// The words showing for a group.
+pub fn State.words(s: State, group: u64) -> Vec<str> {
+    let recent: Vec<str> = []
+    for x in s.mine.state.moments { if recent.len() < 5 { recent.push(x.word.clone()) } }
+    help.sample(s.mine.state.library, group, help.seed_of(s.turn, (s.seed() % 1_000_000_007).to_i64()), recent)
+}
+
+/// The check-in just made.
+pub fn State.made_moment(s: State) -> Option<help.Moment> {
+    if s.made is .Some(at) { for x in s.mine.state.moments { if x.at == at { return .Some(x.clone()) } } }
+    .None
+}
+
+/// What to think over after check-in `x`.
+pub fn State.prompt(s: State, x: help.Moment) -> str { if x.prompt is .Some(p) { p.clone() } else { help.prompt(s.group ?? 0, x.word, s.seed()) } }
+
+/// Whether it's past the time they asked to be reminded, with no check-in yet today.
+pub fn State.is_reminding(s: State) -> bool {
+    let .Some(r) = s.mine.state.reminder else { return false }
+    let .Some(at) = help.minutes_of(r.time) else { return false }
+    let now = s.clock.local(s.clock.now)
+    if s.later || now.time.hour.to_u64() * 60 + now.time.minute.to_u64() < at { return false }
+    if s.mine.state.moments.is_empty() { return true }
+    txt.days_after(now.date, s.clock.local(s.mine.state.moments[0].at).date) != 0
+}
+
+/// The group a card is for, by its name in the card form.
+pub fn State.group_named(s: State, name: str) -> Option<u64> {
+    let branches = s.mine.state.library.branches
+    for i in 0..branches.len() { if branches[i].label == name { return .Some(i) } }
+    .None
+}
+
+priv fn State.open(mut s: State, move sheet: Sheet, move draft: Vec<str>) {
+    s.sheet = sheet
+    s.draft = draft
+    s.problem = ""
+}
+
+priv fn State.close(mut s: State) {
+    s.sheet = .Closed
+    s.draft = []
+    s.problem = ""
+}
+
+/// Says `news` for a moment.
+priv fn State.say(mut s: State, news: str) {
+    s.said = news.clone()
+    s.says += 1
+}
+
+priv fn State.go_on(mut s: State, how: help.Move) {
+    s.moves += 1
+    s.step = std.json.encode(how)
+}
+
+/// Back to the first question.
+priv fn State.start_over(mut s: State) {
+    s.group = .None
+    s.turn = 0
+    s.made = .None
+}
+
+/// Back to the first question from a group's words or a check-in.
+priv fn State.go_back_up(mut s: State) {
+    if s.group is .Some(g) { s.go_on(help.back_up(feeling_ink(g))) }
+    s.start_over()
+}
+
+priv fn State.go(mut s: State, tab: Tab) {
+    s.tab = tab
+    s.reading = .None
+    s.trouble = ""
+    s.start_over()
+}
+
+/// Pleasant, uneasy, low, angry, as the canvas page has them (kit.APRICOT, SKY, LILAC and CORAL).
+pub fn feeling_ink(group: u64) -> u32 { [0xFFD397u32, 0xBFE1FFu32, 0xE7E3FFu32, 0xFFC3ADu32][group % 4] }
+
+/// Looks again at what the server has.
+priv fn look(mut c: web.Cmds<Msg>) { c.fetch("help", HELP) }
+
+/// Asks for a change to the copy that's on screen, and says `news` when it's made.
+priv fn State.change(mut s: State, key: str, change: help.Change, news: str, mut c: web.Cmds<Msg>) {
+    if s.busy { return }
+    s.trouble = ""
+    s.busy = true
+    s.pending = key.clone()
+    s.news = news.clone()
+    // One already on its way would bring back how things were.
+    c.abort("help")
+    c.fetch("change", "/api/help/${s.mine.state.revision}", web.FetchOptions { method: .Put, body: .Json(std.json.encode(change)) })
+}
+
+/// Keeps the library as `l` has it, or says why not in the dialog, which stays open.
+priv fn State.keep(mut s: State, l: help.Library, news: str, mut c: web.Cmds<Msg>) {
+    if l.problem(s.mine.state.documents) is .Some(why) { s.problem = why.clone(); return }
+    s.close()
+    s.change("library", .Edit { library: l.clone() }, news, mut c)
+}
+
+priv fn State.take_state(mut s: State, st: help.State) {
+    s.mine = Mine { state: st.clone() }
+    s.load = .Ready
+}
+
+/// What the server said when asked for everything, or why there's nothing.
+pub fn State.took(mut s: State, reply: Result<web.Reply, web.FetchErr>) {
+    match reply {
+        .Ok(r) => {
+            let .Ok(st) = try std.json.decode<help.State>(r.text()) else { s.load = .Failed(NONSENSE); return }
+            s.take_state(st)
+        },
+        .Err(.Aborted) => {},
+        .Err(.Status(401, _)) => s.signed_out(),
+        .Err(.Status(403, why)) => { s.mine = Mine {}; s.load = .Refused(why.clone()) },
+        .Err(.Status(code, why)) => { if s.load != .Ready { s.load = .Failed(if why.is_empty() { "Help didn't open (the server said $code). Try again." } else { why.clone() }) } },
+        .Err(_) => { if s.load == .Ready { s.trouble = AWAY } else { s.load = .Failed(AWAY) } },
+    }
+}
+
+/// Forgets everything of theirs on this page.
+priv fn State.signed_out(mut s: State) {
+    let clock = s.clock.clone()
+    let sound = s.sound
+    s = State { clock, sound, load: .SignedOut }
+}
+
+/// The answer to a change.
+pub fn State.changed(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+    s.busy = false
+    let key = std.mem.take(mut s.pending)
+    let news = std.mem.take(mut s.news)
+    match reply {
+        .Ok(r) => {
+            let .Ok(st) = try std.json.decode<help.State>(r.text()) else { s.trouble = NONSENSE; look(mut c); return }
+            s.take_state(st)
+            if key == "record" && !st.moments.is_empty() {
+                s.made = .Some(st.moments[0].at)
+                s.before = st.moments.len() - 1
+                s.card = st.moments.len()
+                let g = s.group ?? 0
+                s.go_on(help.onto_word(g, feeling_ink(g), s.sound))
+            }
+            if key == "undo" { s.go_back_up() }
+            if !news.is_empty() { s.say(news) }
+        },
+        .Err(.Aborted) => {},
+        .Err(.Status(401, _)) => s.signed_out(),
+        // There's a newer copy, or it may have been made all the same: what the server has now comes next.
+        .Err(.Status(409, why)) => { s.trouble = why.clone(); look(mut c) },
+        .Err(.Status(_, why)) => s.trouble = if why.is_empty() { "That wasn't saved. Try again." } else { why.clone() },
+        .Err(_) => { s.trouble = "No connection, so that may not have been saved. Try again."; look(mut c) },
+    }
+}
+
+/// What the browser said when asked to notify this device: its push address, which goes with the time, or why not.
+priv fn State.subscribed(mut s: State, told: str, mut c: web.Cmds<Msg>) {
+    s.busy = false
+    let t = std.json.decode<Told>(told) catch { _ => Told {} }
+    if t.status != 200 || t.body.is_empty() { s.problem = if t.body.is_empty() { "Notifications aren't available here." } else { t.body.clone() }; return }
+    let schedule = help.Schedule { time: s.subscribing.clone(), zone: s.clock.zone.clone(), endpoint: .Some(t.body.clone()) }
+    s.close()
+    s.change("reminder", .Daily { schedule: .Some(schedule) }, "Saved. This device will be notified", mut c)
+}
+
+/// The server's answer to a PDF that adapter.js sent a piece at a time.
+priv fn State.sent(mut s: State, told: str, mut c: web.Cmds<Msg>) {
+    s.busy = false
+    let t = std.json.decode<Told>(told) catch { _ => Told {} }
+    if t.status == 401 { s.signed_out(); return }
+    if t.status != 200 {
+        s.problem = if t.status == 0 { "The connection dropped, so the PDF wasn't kept. Try again." } else if t.body.is_empty() { "The PDF wasn't kept. Try again." } else { t.body.clone() }
+        if t.status == 409 { look(mut c) }
+        return
+    }
+    let .Ok(got) = try std.json.decode<help.Imported>(t.body) else { s.close(); s.trouble = NONSENSE; look(mut c); return }
+    s.close()
+    s.take_state(got.state)
+    s.tab = .Files
+    s.reading = .Some(Pdf { id: got.document.id.clone(), name: got.document.name.clone() })
+    s.passages = got.excerpts.clone()
+    s.say("The PDF is in")
+}
+
+priv fn State.call_friend(mut s: State) {
+    if s.mine.state.library.friends.is_empty() { s.close(); s.go(.Settings); s.say(NO_FRIENDS); return }
+    s.open(.Call, [])
+}
+
+priv fn State.card_form(mut s: State, about: Option<u64>, text: str, group: Option<u64>) {
+    let names = s.mine.state.library.branches
+    let on = if group is .Some(g) && g < names.len() { names[g].label.clone() } else { ANY_FEELING.clone() }
+    s.open(.Card(about), [text.clone(), on])
+}
+
+priv fn State.reminder_form(mut s: State, mut c: web.Cmds<Msg>) {
+    let r = s.mine.state.reminder
+    let time = if r is .Some(x) { x.time.clone() } else { "12:00" }
+    let pushed = if r is .Some(x) { x.push } else { false }
+    if s.push_key.is_empty() { c.fetch("help-key", "/api/help-key") }
+    s.open(.Reminder, [time, if pushed { ON_DEVICE } else { WHILE_OPEN }])
+}
+
+/// Does what was filled in.
+priv fn State.submit(mut s: State, f: web.Form, mut c: web.Cmds<Msg>) {
+    let first = (f.get("first") ?? s.draft.get_cloned(0) ?? "").trim().clone()
+    let second = (f.get("second") ?? s.draft.get_cloned(1) ?? "").trim().clone()
+    let l = s.library()
+    s.problem = ""
+    match s.sheet.clone() {
+        .Word => {
+            let .Some(g) = s.group else { s.close(); return }
+            if first.is_empty() { return }
+            if !help.is_short(first, help.MAX_WORD) { s.problem = "Use a word of up to ${help.MAX_WORD} characters."; return }
+            s.close()
+            s.change("record", .Record { group: g, word: first }, "", mut c)
+        },
+        .Note => {
+            let .Some(x) = s.made_moment() else { s.close(); return }
+            if first.is_empty() { return }
+            if txt.count_chars(first) > help.MAX_NOTE { s.problem = "Keep it to ${help.MAX_NOTE} characters."; return }
+            let prompt = s.prompt(x)
+            s.close()
+            s.change("note", .Note { at: x.at, prompt, note: first }, "Kept with this check-in", mut c)
+        },
+        .Card(about) => {
+            let card = help.Highlight { text: first.clone(), group: s.group_named(second) }
+            if about is .Some(i) && i < l.cards.len() { card.document = l.cards[i].document.clone(); l.cards[i] = card }
+            else {
+                if s.reading is .Some(d) { card.document = .Some(d.id.clone()) }
+                let all: Vec<help.Highlight> = [card]
+                for x in l.cards { all.push(x.clone()) }
+                l.cards = all
+            }
+            s.keep(l, "Card saved", mut c)
+            if s.sheet == .Closed { s.reading = .None; s.tab = .Cards }
+        },
+        .Friend(about) => {
+            let friend = help.Friend { name: first.clone(), phone: help.dialable(second) ?? "" }
+            if about is .Some(i) && i < l.friends.len() { l.friends[i] = friend } else { l.friends.push(friend) }
+            s.keep(l, "Saved", mut c)
+        },
+        .Words(i) => {
+            if i >= l.branches.len() { s.close(); return }
+            let words: Vec<str> = []
+            for n in 1..5 { words.push((f.get("word$n") ?? s.draft.get_cloned(n) ?? "").trim().clone()) }
+            l.branches[i] = help.Branch { label: first.clone(), words }
+            s.keep(l, "Saved", mut c)
+        },
+        .Reminder => {
+            if second != ON_DEVICE {
+                s.close()
+                s.change("reminder", .Daily { schedule: .Some(help.Schedule { time: first, zone: s.clock.zone.clone() }) }, "Saved", mut c)
+                return
+            }
+            if s.push_key.is_empty() || s.busy { s.problem = if s.no_push_key.is_empty() || s.busy { "Try again in a moment." } else { s.no_push_key.clone() }; return }
+            // adapter.js asks the browser, straight from the tap, as a browser only asks then; Subscribed says how it went.
+            s.busy = true
+            s.subscribing = first
+        },
+        // adapter.js sends the file a piece at a time, straight from the tap; Sent says how it went.
+        .Upload => { if !s.busy { s.busy = true } },
+        .Confirm(what) => { s.close(); s.remove(what, mut c) },
+        _ => s.close(),
+    }
+}
+
+/// Takes away what was confirmed, if it's still as it was when asked.
+priv fn State.remove(mut s: State, what: Removal, mut c: web.Cmds<Msg>) {
+    let l = s.library()
+    match what {
+        .Moment(at) => s.change("forget", .Forget { at }, "Check-in removed", mut c),
+        .Card(i, text) => {
+            if i >= l.cards.len() || l.cards[i].text != text { return }
+            let kept: Vec<help.Highlight> = []
+            for n in 0..l.cards.len() { if n != i { kept.push(l.cards[n].clone()) } }
+            l.cards = kept
+            s.keep(l, "Card removed", mut c)
+            if s.problem != "" { s.trouble = std.mem.take(mut s.problem) }
+        },
+        .Friend(i, name) => {
+            if i >= l.friends.len() || l.friends[i].name != name { return }
+            let kept: Vec<help.Friend> = []
+            for n in 0..l.friends.len() { if n != i { kept.push(l.friends[n].clone()) } }
+            l.friends = kept
+            s.keep(l, "Friend removed", mut c)
+            if s.problem != "" { s.trouble = std.mem.take(mut s.problem) }
+        },
+        .File(id) => { for d in s.mine.state.documents { if d.id == id { s.change("file", .RemoveDocument { id: id.clone() }, "PDF removed", mut c); return } } },
+    }
+}
+
+pub fn init(move o: Opened) -> State { State { clock: o.clock.clone(), sound: o.clock.sound } }
+
+pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) { look(mut c) }
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    let l = s.library()
+    let st = s.mine.state.clone()
+    match move msg {
+        .Got(reply) => s.took(reply),
+        .Changed(reply) => s.changed(reply, mut c),
+        .Again => {
+            s.looks += 1
+            if s.load != .Ready { s.load = .Loading }
+            if !s.busy { look(mut c) }
+        },
+        .Go(tab) => { s.close(); s.go(tab) },
+        .Create => s.open(.Create, []),
+        .Group(i) => {
+            if i >= l.branches.len() { return }
+            s.group = .Some(i)
+            s.turn = 0
+            s.trouble = ""
+            s.go_on(help.into_words(i, feeling_ink(i), .None, s.sound))
+        },
+        .Word(i) => {
+            let .Some(g) = s.group else { return }
+            let words = s.words(g)
+            if i < words.len() { s.change("record", .Record { group: g, word: words[i].clone() }, "", mut c) }
+        },
+        .OtherWords => s.turn += 1,
+        .OwnWord => s.open(.Word, [""]),
+        .Back | .Done => s.go_back_up(),
+        .AnotherCard => s.card += 1,
+        .WriteNote => { if s.made_moment() is .Some(_) { s.open(.Note, [""]) } },
+        .Undo => { if s.made is .Some(at) { s.change("undo", .Forget { at }, "Taken back", mut c) } },
+        .CallFriend => s.call_friend(),
+        .Later => s.later = true,
+        .EditCard(i) => { if i < l.cards.len() { s.card_form(.Some(i), l.cards[i].text, l.cards[i].group) } },
+        .NewCard => { s.reading = .None; s.card_form(.None, "", .None) },
+        .Upload => s.open(.Upload, []),
+        .Passages(i) => {
+            if i >= st.documents.len() || s.busy { return }
+            let d = st.documents[i].clone()
+            s.busy = true
+            s.passages = []
+            s.reading = .Some(Pdf { id: d.id.clone(), name: d.name.clone() })
+            c.fetch("passages", "/api/help-files/${d.id}/excerpts")
+        },
+        .Read(reply) => {
+            s.busy = false
+            match reply {
+                .Ok(r) => s.passages = std.json.decode<Vec<str>>(r.text()) catch { _ => { s.trouble = NONSENSE; [] } },
+                .Err(.Status(401, _)) => s.signed_out(),
+                .Err(.Status(_, why)) => { s.reading = .None; s.trouble = why.clone() },
+                .Err(_) => { s.reading = .None; s.trouble = AWAY },
+            }
+        },
+        .Passage(i) => { if i < s.passages.len() { let text = s.passages[i].clone(); s.card_form(.None, text, .None) } },
+        .OwnPassage => s.card_form(.None, "", .None),
+        .Friend(i) => { if i < l.friends.len() { s.open(.Friend(.Some(i)), [l.friends[i].name.clone(), l.friends[i].phone.clone()]) } },
+        .NewFriend => s.open(.Friend(.None), ["", ""]),
+        .Words(i) => {
+            if i >= l.branches.len() { return }
+            let draft: Vec<str> = [l.branches[i].label.clone()]
+            for w in l.branches[i].words { draft.push(w.clone()) }
+            s.open(.Words(i), draft)
+        },
+        .Reminder => s.reminder_form(mut c),
+        .NoReminder => s.change("reminder", .Daily { schedule: .None }, "Turned off", mut c),
+        .Key(reply) => match reply {
+            .Ok(r) => { if (try std.json.decode<str>(r.text())).ok() is .Some(k) { s.push_key = k } },
+            .Err(.Status(_, why)) => s.no_push_key = why.clone(),
+            .Err(_) => {},
+        },
+        .Remove(what) => s.open(.Confirm(what), []),
+        .Sound => s.sound = !s.sound,
+        .Typed(i, text) => { while s.draft.len() <= i { s.draft.push("") }; s.draft[i] = text },
+        .Close => { if !s.busy || s.sheet == .Reminder { s.busy = false; s.close() } },
+        .Submit(f) => s.submit(f, mut c),
+        .Quiet(n) => { if n == s.says { s.said = "" } },
+        .Subscribed(told) => s.subscribed(told, mut c),
+        .Sent(told) => s.sent(told, mut c),
+    }
+}
+
+pub fn part() -> web.Part<State, Msg, Opened> {
+    let p = web.Part.from("help", init, draw, on)
+    web.Part.on_mount(move p, mount)
+}
+
+pub fn islands(mut b: web.Bundle) { b.add(part()) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }

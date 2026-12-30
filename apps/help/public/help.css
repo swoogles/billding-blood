@@ -1,0 +1,158 @@
+/* What Help looks like. Colors come from /next/theme.css (kit/theme.blood), in Help's own (lagoon); this says where things go and how big. */
+html { height: 100% }
+body {
+  margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);
+  display: grid; grid-template: "main main" 1fr "actions apps" auto / minmax(0, 1fr) auto;
+  background: var(--paper); color: var(--ink); font: 17px/1.45 system-ui, sans-serif;
+}
+/* Blood draws into #help; its parts take their places in the page's grid. */
+#help { display: contents }
+:focus-visible { outline: 3px solid var(--purple); outline-offset: 2px }
+h1 { margin: 0; font-size: 22px; line-height: 1.3; font-weight: 400 }
+h2 { margin: 0; font-size: 19px; font-weight: 700 }
+p, ul, blockquote { margin: 0 }
+[hidden] { display: none !important }
+
+main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 18px max(16px, env(safe-area-inset-left), (100% - 688px) / 2) 32px; display: flex; flex-direction: column; align-items: flex-start; gap: 14px }
+main > :not(button, a) { width: 100%; box-sizing: border-box }
+main.note { justify-content: center; align-items: center; text-align: center }
+main.note :is(a, button) { align-self: center; width: auto }
+main.note h1 { font-size: 32px; font-weight: 800 }
+/* A screen's title, as the canvas page has them: big and bold, but a question to answer in plain words. */
+main:is([class=""], :not([class])) > h1 { font-size: 30px; font-weight: 800 }
+.note { color: var(--soft) }
+.note:not(main) { margin-top: -6px }
+.trouble { padding: 10px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--red); color: var(--red); font-size: 16px }
+
+/* The feelings, and a feeling's words: big tiles in its color. */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+.tiles button { min-height: clamp(88px, 15.5dvh, 150px); padding: 8px; border: 0; border-radius: 16px; color: var(--ink); font: 650 19px/1.2 system-ui, sans-serif; cursor: pointer }
+.tiles.words button { min-height: 72px; font-size: 17px }
+.tiles button:disabled { opacity: .6 }
+.tone-0, .tone-0 button { background: var(--apricot) }
+.tone-1, .tone-1 button { background: var(--sky) }
+.tone-2, .tone-2 button { background: var(--lilac) }
+.tone-3, .tone-3 button { background: var(--coral) }
+.tiles.words { background: none }
+
+/* A check-in just made: its word large, in Help's color, and what to think over. */
+.hero { margin-top: -8px; font-size: 48px; line-height: 1.1; font-weight: 800; color: var(--purple); overflow-wrap: anywhere }
+.question { font-size: 22px; line-height: 1.3 }
+.noted { padding: 12px 14px; border-left: 4px solid var(--purple); background: var(--card); border-radius: 0 12px 12px 0; display: grid; gap: 4px }
+.noted .note { margin: 0; font-size: 15px }
+
+/* Cards: a check-in in the history, a card, a PDF, a passage. */
+.card { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--edge); border-radius: 14px; background: var(--card) }
+.card h2 { font-size: 16px; font-weight: 400 }
+.card .note { margin: 0; font-size: 15px }
+.card .words { white-space: pre-line; overflow-wrap: anywhere }
+.quote .words { font-size: 22px; line-height: 1.3; font-weight: 750 }
+.foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; color: var(--soft); font-size: 15px }
+.foot > :first-child { flex: 1 1 auto; min-width: 0 }
+.foot button:first-child, .foot a:first-child { flex: 0 0 auto }
+.row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; width: 100% }
+
+/* Settings: each one shows what it is now, and opens it. */
+.group { display: grid; gap: 10px }
+.group h2 { margin-top: 8px; color: var(--purple) }
+.pick { display: grid; justify-content: stretch; align-items: stretch; gap: 2px; width: 100%; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; font: inherit; color: var(--ink) }
+.pick span { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 12px; background: var(--card); font-size: 17px }
+.pick small { padding: 0 12px; color: var(--soft); font-size: 15px; overflow-wrap: anywhere }
+.beside { display: flex; align-items: flex-start; gap: 8px }
+.group > button:not(.pick) { justify-self: start }
+.beside .pick { flex: 1 }
+
+/* Buttons and links that act. */
+:where(main, dialog) :where(button, a.button, a.primary) {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; box-sizing: border-box;
+  border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--ink); font: 600 16px system-ui, sans-serif; text-decoration: none; cursor: pointer;
+}
+:where(main, dialog) .primary { background: var(--purple); border-color: var(--purple); color: var(--card) }
+:where(main, dialog) .quiet { border-color: transparent; background: none; color: var(--soft); font-weight: 500; padding-inline: 12px }
+.card button.quiet, .beside button.quiet { min-height: 40px; padding: 0 12px }
+.card .quiet { background: var(--paper) }
+button:disabled { opacity: .5; cursor: default }
+
+/* Something said for a moment, over the page. */
+.said { position: fixed; z-index: 3; top: calc(16px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); max-width: calc(100% - 32px); box-sizing: border-box;
+  padding: 10px 22px; border-radius: 24px; background: var(--purple); color: var(--card); font-size: 17px; box-shadow: 0 6px 18px #0003; pointer-events: none }
+.said:empty { display: none }
+
+/* A dialog over the page, from the bottom on a phone. */
+.scrim { position: fixed; z-index: 4; inset: 0; background: #0006 }
+dialog.sheet {
+  position: fixed; z-index: 5; inset: auto 0 0; width: 100%; max-width: 560px; max-height: calc(100dvh - 24px); overflow: auto; box-sizing: border-box; margin: 0 auto;
+  padding: 20px 20px calc(20px + env(safe-area-inset-bottom)); border: 0; border-radius: 20px 20px 0 0; background: var(--card); color: var(--ink);
+  display: grid; gap: 12px; box-shadow: 0 -8px 24px #0003
+}
+@media (min-width: 700px) { dialog.sheet { inset: 50% 0 auto; transform: translateY(-50%); border-radius: 20px; padding-bottom: 20px } }
+dialog h2 { font-size: 20px; font-weight: 750 }
+dialog .about { color: var(--soft) }
+dialog .problem { color: var(--red) }
+dialog form { display: grid; gap: 12px }
+dialog label { display: grid; gap: 4px; font-weight: 600; font-size: 15px }
+dialog :is(input, textarea, select) { min-height: 44px; box-sizing: border-box; width: 100%; padding: 8px 12px; border: 1px solid var(--edge); border-radius: 10px; font: 17px system-ui, sans-serif; background: var(--paper); color: var(--ink) }
+dialog textarea { min-height: 96px; resize: vertical }
+dialog progress { width: 100%; accent-color: var(--purple) }
+dialog .buttons { display: flex; flex-wrap: wrap; gap: 10px }
+dialog.choices > button, .friends a { align-self: stretch !important; justify-content: flex-start !important; width: 100% }
+.friends { display: grid; gap: 8px; padding: 0; list-style: none }
+.friends a { display: flex !important; justify-content: space-between !important; gap: 12px }
+.friends small { color: var(--soft); font-weight: 400 }
+
+/* The bar along the bottom: where to go in Help, then the way to the other apps. */
+.actions, #apps {
+  display: flex; align-items: stretch; background: var(--card); border-top: 1px solid var(--edge);
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+}
+.actions { grid-area: actions; gap: 2px; overflow-x: auto; scrollbar-width: none }
+#apps { grid-area: apps; grid-column: 1 / -1; justify-content: flex-end }
+.actions + #apps, body:has(.actions) #apps { grid-column: apps }
+:is(.actions, #apps) :is(a, button) {
+  flex: 1 0 auto; display: flex; flex-direction: column; white-space: nowrap; align-items: center; justify-content: center; gap: 3px; min-height: 54px;
+  padding: 2px 6px; border: 0; border-radius: 12px; background: none; color: var(--soft);
+  font: 600 13px/1.1 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
+}
+#apps :is(a, button) { flex: 0 0 64px }
+#apps svg { width: 23px; height: 23px; padding: 2px 10px; border-radius: 20px }
+.actions .chosen { color: var(--ink); background: var(--tint) }
+.actions .primary { color: var(--purple); font-weight: 750 }
+/* Create, as the canvas page has it: a round button in Help's color. */
+.actions .primary::before { content: "+"; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--purple); color: var(--card); font: 400 28px/1 system-ui, sans-serif }
+@media (hover: hover) { :is(.actions, #apps) :is(a, button):hover { background: var(--paper) } }
+
+/* Very narrow, or zoomed in a long way: the way to the other apps goes under the rest. */
+@media (max-width: 359px) {
+  body { grid-template: "main" 1fr "actions" auto "apps" auto / minmax(0, 1fr) }
+  #apps, .actions + #apps, body:has(.actions) #apps { grid-column: 1; border-top: 0; padding-top: 0 }
+}
+/* On a wide screen the bar stays together in the middle, as the canvas page has it. */
+@media (min-width: 900px) {
+  body { grid-template: "main main main main" 1fr ". actions apps ." auto / 1fr minmax(0, 560px) auto 1fr }
+  body::after { content: ""; grid-row: 2; grid-column: 1 / -1; z-index: -1; background: var(--card); border-top: 1px solid var(--edge) }
+  .actions, #apps { border-top: 0; background: none }
+  .actions + #apps, body:has(.actions) #apps { grid-column: apps }
+}
+
+/* Going from one question to the next (help/depths.blood): each feeling's own way, small, and none for someone who wants little motion. */
+@media (prefers-reduced-motion: no-preference) {
+  main.way-rise { animation: rise .6s ease-out }
+  main.way-sink { animation: sink .9s ease-out }
+  main.way-doors { animation: doors .7s ease-out }
+  main.way-through { animation: through .5s ease-out }
+  main.way-arrive { animation: arrive .4s ease-out }
+  main.way-return { animation: fade .3s ease-out }
+}
+@keyframes rise { from { transform: translateY(40px); opacity: 0 } }
+@keyframes sink { from { transform: translateY(-40px); opacity: 0 } }
+@keyframes doors { from { transform: scaleX(.92); opacity: 0 } }
+@keyframes through { from { transform: scale(1.08); opacity: 0 } }
+@keyframes arrive { from { transform: scale(.96); opacity: 0 } }
+@keyframes fade { from { opacity: 0 } }
+
+/* Installing, as the menu offers it (web/menu.css places it; this is how a dialog looks here). */
+#install { box-sizing: border-box; border: 1px solid var(--edge); border-radius: 14px; padding: 20px; color: var(--ink); background: var(--card) }
+#install::backdrop { background: #0006 }
+#install h2 { margin: 0 0 6px; font-size: 20px; color: var(--ink) }
+#install .primary { min-height: 44px; border: 0; border-radius: 12px; background: var(--purple); color: var(--card); font: 650 17px system-ui, sans-serif }
+#offer { grid-column: 1 / -1 }

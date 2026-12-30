@@ -1,0 +1,160 @@
+namespace help.client
+
+fn reply(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
+    if status == 200u16 { .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
+}
+
+/// What was asked of the server, as "PUT /api/help/r1", and what with.
+fn requests(c: web.Cmds<Msg>) -> Vec<str> {
+    let out: Vec<str> = []
+    for h in c.host { if h.kind == 1u8 { out.push("${h.method} ${h.url}") } }
+    out
+}
+
+fn bodies(c: web.Cmds<Msg>) -> Vec<str> {
+    let out: Vec<str> = []
+    for h in c.host { if h.kind == 1u8 { out.push(std.text.from_utf8_lossy(h.body)) } }
+    out
+}
+
+/// Signed in, with what the server has: two check-ins, a card for Uneasy, one friend and a PDF. Tuesday 2026-12-08, 10:00 in Denver.
+fn ready(reminder: str = "") -> State {
+    let s = init(Opened { clock: Clock { now: 1_796_749_200_000, zone: "America/Denver", turns: [Turn { from: 0, offset: -25_200 }] } })
+    let st = help.State { revision: "r1" }
+    st.library.cards = [help.Highlight { text: "Drink some water", group: .Some(1) }]
+    st.library.friends = [help.Friend { name: "Ben", phone: "5550100199" }]
+    st.documents = [help.Document { id: "d1", name: "On rest.pdf" }]
+    st.moments = [help.Moment { word: "Calm", group: "Good", at: 1_765_100_000_000 }]
+    if !reminder.is_empty() { st.reminder = .Some(help.Reminder { time: reminder.clone(), zone: "America/Denver", push: false }) }
+    on(mut s, .Got(reply(200u16, std.json.encode(st))), mut web.Cmds.new<Msg>())
+    s
+}
+
+fn form(pairs: Vec<(str, str)>) -> web.Form {
+    let f = web.Form.new()
+    for (k, x) in pairs { f.add(k, x) }
+    f
+}
+
+test "it opens with the reader's clock, and shows times on it" {
+    let o = Opened { clock: Clock { now: 1_796_749_200_000, zone: "America/Denver", turns: [Turn { from: 0, offset: -25_200 }], sound: false } }
+    let back = web.decode_raw<Opened>(web.encode_raw<Opened>(o)) catch { _ => Opened {} }
+    assert back.clock == o.clock
+    assert !init(Opened { clock: back.clock.clone() }).sound
+    assert txt.day_and_time(back.clock.local(back.clock.now)) == "Dec 8, 2026, 10:00 AM"
+    assert clock_of(0) == "12:00 AM" && clock_of(23 * 60 + 59) == "11:59 PM"
+}
+
+test "nothing until the server says who it's for: signed out, not let in, waiting, or no connection" {
+    let s = State {}
+    s.took(reply(401u16, ""))
+    assert s.load == .SignedOut
+    s.took(reply(403u16, "Ask first"))
+    assert s.load == .Refused("Ask first")
+    s = State {}
+    s.took(reply(503u16, "Help is waiting for its encryption key."))
+    assert s.load == .Failed("Help is waiting for its encryption key.")
+    s = State {}
+    s.took(.Err(.Offline))
+    assert s.load == .Failed(AWAY)
+    assert ready().load == .Ready
+}
+
+test "a check-in is asked of the copy on screen, and an answer saying it's old shows the newer one" {
+    let s = ready()
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Group(1), mut c)
+    assert s.group == .Some(1) && s.step.contains("Doors")
+    on(mut s, .Word(0), mut c)
+    assert requests(c) == ["PUT /api/help/r1"] && bodies(c)[0].contains("\"Record\"") && s.busy
+    // A second tap while it's on its way asks nothing more.
+    on(mut s, .Word(1), mut c)
+    assert requests(c).len() == 1
+    let after = web.Cmds.new<Msg>()
+    on(mut s, .Changed(reply(409u16, "This changed somewhere else. Here it is as it is now: try again.")), mut after)
+    assert !s.busy && s.trouble.contains("changed somewhere else") && requests(after) == ["GET /api/help"]
+}
+
+test "a check-in made is shown with its question, and Undo takes it back" {
+    let s = ready()
+    on(mut s, .Group(1), mut web.Cmds.new<Msg>())
+    on(mut s, .Word(0), mut web.Cmds.new<Msg>())
+    let st = s.mine.state.clone()
+    st.revision = "r2"
+    st.moments = [help.Moment { word: "Worried", group: "Uneasy", at: 1_765_213_200_000 }, st.moments[0].clone()]
+    on(mut s, .Changed(reply(200u16, std.json.encode(st))), mut web.Cmds.new<Msg>())
+    assert s.made_moment() is .Some(x) && x.word == "Worried" && s.step.contains("Arrive")
+    assert s.mine.state.library.suggested(s.group, s.card) is .Some(c) && c.text == "Drink some water"
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Undo, mut c)
+    assert requests(c) == ["PUT /api/help/r2"] && bodies(c)[0] == "{\"Forget\":{\"at\":1765213200000}}"
+}
+
+test "what can't be kept is said in the dialog, which stays open, and nothing is asked" {
+    let s = ready()
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .NewCard, mut c)
+    on(mut s, .Submit(form([("first", "x".repeat(221)), ("second", "Uneasy")])), mut c)
+    assert s.sheet == .Card(.None) && s.problem.contains("220 characters") && requests(c).is_empty()
+    on(mut s, .NewFriend, mut c)
+    on(mut s, .Submit(form([("first", "Cy"), ("second", "nope")])), mut c)
+    assert s.problem.contains("doesn't look right") && requests(c).is_empty()
+    on(mut s, .Submit(form([("first", "Cy"), ("second", "(555) 010-0123")])), mut c)
+    assert s.sheet == .Closed && bodies(c)[0].contains("5550100123")
+}
+
+test "a removal takes only what was asked about" {
+    let s = ready()
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Remove(.Card(0, "Something else")), mut c)
+    on(mut s, .Submit(form([])), mut c)
+    assert requests(c).is_empty() && s.sheet == .Closed
+    on(mut s, .Remove(.File("d1")), mut c)
+    on(mut s, .Submit(form([])), mut c)
+    assert bodies(c) == ["{\"RemoveDocument\":{\"id\":\"d1\"}}"]
+}
+
+test "the daily check-in: only while open, or this device once the browser says where" {
+    let s = ready()
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Reminder, mut c)
+    assert requests(c) == ["GET /api/help-key"] && s.draft == ["12:00", WHILE_OPEN]
+    on(mut s, .Submit(form([("first", "00:00"), ("second", WHILE_OPEN)])), mut c)
+    assert bodies(c)[1].contains("\"zone\":\"America/Denver\"") && !bodies(c)[1].contains("http")
+    s = ready()
+    on(mut s, .Reminder, mut web.Cmds.new<Msg>())
+    on(mut s, .Key(reply(503u16, "Notifications aren't set up for Help here.")), mut web.Cmds.new<Msg>())
+    on(mut s, .Submit(form([("first", "09:00"), ("second", ON_DEVICE)])), mut web.Cmds.new<Msg>())
+    assert s.problem == "Notifications aren't set up for Help here."
+    on(mut s, .Key(reply(200u16, "\"BKEY\"")), mut web.Cmds.new<Msg>())
+    on(mut s, .Submit(form([("first", "09:00"), ("second", ON_DEVICE)])), mut web.Cmds.new<Msg>())
+    assert s.busy && s.subscribing == "09:00"
+    let after = web.Cmds.new<Msg>()
+    on(mut s, .Subscribed("{\"status\":200,\"body\":\"https://push.example/1\"}"), mut after)
+    assert s.sheet == .Closed && bodies(after)[0].contains("\"endpoint\":\"https://push.example/1\"")
+}
+
+test "a PDF sent shows its passages, and one turned down says why in the dialog" {
+    let s = ready()
+    on(mut s, .Upload, mut web.Cmds.new<Msg>())
+    on(mut s, .Submit(form([])), mut web.Cmds.new<Msg>())
+    assert s.busy
+    on(mut s, .Sent("{\"status\":400,\"body\":\"That's over 5 MB.\"}"), mut web.Cmds.new<Msg>())
+    assert !s.busy && s.sheet == .Upload && s.problem == "That's over 5 MB."
+    let got = help.Imported { state: s.mine.state.clone(), document: help.Document { id: "d2", name: "Two.pdf" }, excerpts: ["Small steps still count!"] }
+    on(mut s, .Sent(std.json.encode(Told { status: 200, body: std.json.encode(got) })), mut web.Cmds.new<Msg>())
+    assert s.sheet == .Closed && s.tab == .Files && s.passages == ["Small steps still count!"] && s.reading == .Some(Pdf { id: "d2", name: "Two.pdf" })
+}
+
+test "it asks for the daily check-in once its time is past, until there's one today or it's put off" {
+    assert !ready().is_reminding()
+    assert ready("09:00").is_reminding() && !ready("11:00").is_reminding()
+    let s = ready("09:00")
+    on(mut s, .Later, mut web.Cmds.new<Msg>())
+    assert !s.is_reminding()
+    // Calling with nobody to call goes to where friends are added.
+    let none = ready()
+    none.mine.state.library.friends = []
+    on(mut none, .CallFriend, mut web.Cmds.new<Msg>())
+    assert none.tab == .Settings && none.said == NO_FRIENDS
+}

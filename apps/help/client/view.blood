@@ -1,0 +1,482 @@
+/// What's on Help's screens: checking in, the history, cards and PDFs, settings, and the dialogs they open. help.css lays it out.
+namespace help.client
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.on_fetch("help") { move reply => .Got(move reply) }
+    v.on_fetch("change") { move reply => .Changed(move reply) }
+    v.on_fetch("passages") { move reply => .Read(move reply) }
+    v.on_fetch("help-key") { move reply => .Key(move reply) }
+    match s.load {
+        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Opening Help…") } },
+        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+            v.h1() { v => v.text("Help") }
+            v.p() { v => v.text("Private check-ins, and what helps. Sign in to open your own.") }
+            // data-native: blood-web's router leaves it to the browser, since signing in is another page.
+            v.link(sign_in_at(), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
+        },
+        .Refused(why) => v.main_el(key: "refused", class: "note") { v =>
+            v.h1() { v => v.text("Help") }
+            v.p(role: "alert") { v => v.text(why) }
+            v.p() { v => v.text("Account, below, signs in as someone else.") }
+        },
+        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+            v.h1() { v => v.text("Help") }
+            v.p(role: "alert") { v => v.text(why) }
+            v.button("again", "Try again", .Again, class: "primary")
+        },
+        .Ready => {
+            v.after("again-${s.looks}", std.time.seconds(EVERY), .Again)
+            if !s.said.is_empty() { v.after("said-${s.says}", std.time.seconds(SAYING), .Quiet(s.says)) }
+            screen(s, mut v)
+            actions(s, mut v)
+            sheet(s, mut v)
+            adapter_parts(s, mut v)
+        },
+    }
+}
+
+/// What adapter.js reads and answers through (it does what blood-web has no command for): this device's sound setting, the move
+/// to play, and two fields it fills with what the browser and the server said.
+priv fn adapter_parts(s: State, mut v: web.View<Msg>) {
+    v.p(key: "said", class: "said", role: "status") { v => v.text(s.said) }
+    v.span(key: "sound-setting", hidden: true) { v => v.attr("data-sound", if s.sound { "on" } else { "off" }) }
+    let step = "move-${s.moves}"
+    if !s.step.is_empty() { v.span(key: step, hidden: true) { v => v.attr("data-move", s.step) } }
+    v.el("input", key: "subscribed", hidden: true) { v =>
+        v.attr("type", "hidden")
+        v.attr("name", "subscribed")
+        v.on(web.INPUT) { e => .Some(.Subscribed(e.value.clone())) }
+    }
+    v.el("input", key: "sent", hidden: true) { v =>
+        v.attr("type", "hidden")
+        v.attr("name", "sent")
+        v.on(web.INPUT) { e => .Some(.Sent(e.value.clone())) }
+    }
+}
+
+priv fn tab(s: State, mut v: web.View<Msg>, key: str, label: str, to: Tab) {
+    let on = s.tab == to || (to == .Cards && s.tab == .Files)
+    v.el("button", key: key, class: if on { "chosen" } else { "" }) { v =>
+        v.attr("type", "button")
+        if on { v.attr("aria-current", "page") }
+        v.on_click(.Go(to))
+        v.text(label)
+    }
+}
+
+/// The bar along the bottom.
+priv fn actions(s: State, mut v: web.View<Msg>) {
+    v.nav(class: "actions", label: "Help") { v =>
+        tab(s, mut v, "check-in", "Check in", .CheckIn)
+        v.button("create", "Create", .Create, class: "primary")
+        tab(s, mut v, "history", "History", .History)
+        tab(s, mut v, "cards", "Cards", .Cards)
+        tab(s, mut v, "settings", "Settings", .Settings)
+    }
+}
+
+/// How the last step went, for help.css to move it in: rise, sink, doors, through, arrive or return.
+priv fn way_class(s: State) -> str {
+    let .Ok(how) = try std.json.decode<help.Move>(s.step) else { return "" }
+    match how.way { .Through => "through", .Rise => "rise", .Sink => "sink", .Doors => "doors", .Arrive => "arrive", .Return => "return" }
+}
+
+priv fn screen(s: State, mut v: web.View<Msg>) {
+    let key = match s.tab { .CheckIn => "check-in-${s.moves}", .History => "history", .Cards => "cards", .Files => "files", .Settings => "settings" }
+    let class = if s.tab == .CheckIn { "way-${way_class(s)}" } else { "" }
+    v.main_el(key: key, class: class) { v =>
+        if !s.trouble.is_empty() { v.p(key: "trouble", class: "trouble", role: "alert") { v => v.text(s.trouble) } }
+        match s.tab {
+            .CheckIn => check_in(s, mut v),
+            .History => history(s, mut v),
+            .Cards => cards(s, mut v),
+            .Files => files(s, mut v),
+            .Settings => settings(s, mut v),
+        }
+    }
+}
+
+priv fn quiet(mut v: web.View<Msg>, key: str, label: str, move msg: Msg) { v.button(key, label, move msg, class: "quiet") }
+
+/// Where a card is from.
+priv fn source(s: State, c: help.Highlight) -> str {
+    if c.document is .Some(id) { for d in s.mine.state.documents { if d.id == id { return "From ${d.name}" } } }
+    "My note"
+}
+
+priv fn feeling_of(s: State, c: help.Highlight) -> str {
+    let branches = s.mine.state.library.branches
+    if c.group is .Some(g) && g < branches.len() { branches[g].label.clone() } else { ANY_FEELING.clone() }
+}
+
+priv fn check_in(s: State, mut v: web.View<Msg>) {
+    let l = s.library()
+    let seed = s.seed()
+    if s.made_moment() is .Some(x) {
+        v.p(class: "note") { v => v.text("Check-in saved") }
+        v.h1(class: "hero") { v => v.text(x.word) }
+        v.p(class: "question") { v => v.text(s.prompt(x)) }
+        if x.note is .Some(n) {
+            v.el("blockquote", class: "noted") { v =>
+                v.p() { v => v.text(n) }
+                v.p(class: "note") { v => v.text("Kept with this check-in") }
+            }
+        } else { v.button("note", "Write a note", .WriteNote) }
+        v.el("article", key: "card", class: "card quote") { v =>
+            if l.suggested(s.group, s.card) is .Some(c) {
+                v.p(class: "words") { v => v.text(c.text) }
+                v.div(class: "foot") { v =>
+                    v.p() { v => v.text(source(s, c)) }
+                    if l.suited(s.group).len() >= 2 { quiet(mut v, "another", "Another card", .AnotherCard) }
+                }
+            } else { v.p(class: "words") { v => v.text("You can take a moment here.") } }
+        }
+        v.button("done", "Done", .Done, class: "primary")
+        quiet(mut v, "undo", "Undo check-in", .Undo)
+        return
+    }
+    if s.group is .Some(g) {
+        let words = s.words(g)
+        v.h1() { v => v.text(help.narrower(help.seed_of(s.turn, (seed % 1_000_000_007).to_i64()))) }
+        v.p(class: "note") { v => v.text("${help.name_of(g, l.branches[g].label, seed)} · Tap a word to save it.") }
+        let key = "words-${s.turn}"
+        let class = "tiles words tone-${g % 4}"
+        v.div(key: key, class: class, role: "group") { v =>
+            v.attr("aria-label", l.branches[g].label)
+            for i in 0..words.len() { v.button("word-$i", words[i], .Word(i), disabled: s.busy) }
+        }
+        v.div(class: "row") { v =>
+            quiet(mut v, "other", "Other words", .OtherWords)
+            quiet(mut v, "own", "My own word", .OwnWord)
+        }
+        quiet(mut v, "back", "Back", .Back)
+        return
+    }
+    if s.is_reminding() {
+        let card = l.suggested(.None, std.time.days_from_civil(s.clock.today()).to_u64())
+        v.el("article", key: "reminder", class: "card quote") { v =>
+            v.h2() { v => v.text("Have a moment?") }
+            v.p(class: "words") { v => v.text(if card is .Some(c) { c.text.clone() } else { "Time for your daily check-in." }) }
+            v.div(class: "foot") { v => quiet(mut v, "later", "Not now", .Later) }
+        }
+    }
+    v.h1() { v => v.text(help.opening(seed)) }
+    v.p(class: "note") { v => v.text(help.nudge(seed)) }
+    v.div(key: "groups", class: "tiles groups", role: "group") { v =>
+        v.attr("aria-label", "Feelings")
+        for i in 0..l.branches.len() {
+            let key = "group-$i"
+            let class = "tone-${i % 4}"
+            v.el("button", key: key, class: class) { v =>
+                v.attr("type", "button")
+                v.on_click(.Group(i))
+                v.text(help.name_of(i, l.branches[i].label, seed))
+            }
+        }
+    }
+    quiet(mut v, "call", "Call a friend", .CallFriend)
+}
+
+priv fn history(s: State, mut v: web.View<Msg>) {
+    let moments = s.mine.state.moments
+    v.h1() { v => v.text("History") }
+    if moments.is_empty() { v.p(class: "note") { v => v.text("Your check-ins will be here.") } }
+    for i in 0..moments.len() {
+        let x = moments[i]
+        let key = "moment-${x.at}"
+        let name = "Remove ${x.word}"
+        v.el("article", key: key, class: "card") { v =>
+            v.h2() { v => v.text(txt.dotted([x.word.clone(), if x.word == x.group { "" } else { x.group.clone() }])) }
+            if x.note is .Some(n) {
+                if x.prompt is .Some(p) { v.p() { v => v.text(p) } }
+                v.p() { v => v.text(n) }
+            }
+            v.div(class: "foot") { v =>
+                v.el("time") { v => v.attr("datetime", std.time.format_rfc3339(std.time.Timestamp { ns: x.at * 1_000_000 })); v.text(txt.day_and_time(s.clock.local(x.at))) }
+                v.button("forget", "Remove", .Remove(.Moment(x.at)), class: "quiet", label: name)
+            }
+        }
+    }
+}
+
+priv fn cards(s: State, mut v: web.View<Msg>) {
+    let all = s.mine.state.library.cards
+    v.h1() { v => v.text("Cards") }
+    v.div(class: "row") { v =>
+        v.button("new-card", CARD, .NewCard, class: "primary")
+        v.button("files", "From a PDF", .Go(.Files))
+    }
+    if all.is_empty() { v.p(class: "note") { v => v.text("A short thought to come back to. One that suits comes up after a check-in.") } }
+    for i in 0..all.len() {
+        let key = "card-$i"
+        let edit = "Edit: ${all[i].text}"
+        let remove = "Remove: ${all[i].text}"
+        v.el("article", key: key, class: "card") { v =>
+            v.p(class: "words") { v => v.text(all[i].text) }
+            v.div(class: "foot") { v =>
+                v.p() { v => v.text(txt.dotted([feeling_of(s, all[i]), source(s, all[i])])) }
+                v.button("edit", "Edit", .EditCard(i), class: "quiet", label: edit)
+                v.button("remove", "Remove", .Remove(.Card(i, all[i].text.clone())), class: "quiet", label: remove)
+            }
+        }
+    }
+}
+
+priv fn files(s: State, mut v: web.View<Msg>) {
+    if s.reading is .Some(d) {
+        v.h1() { v => v.text("Choose a passage") }
+        let about = if s.busy { "Reading ${d.name}…" } else if s.passages.is_empty() { "No short passages were found in ${d.name}. You can type one in." } else { "From the first ten pages of ${d.name}. Pick one to make a card of it." }
+        v.p(class: "note", role: "status") { v => v.text(about) }
+        v.button("own-passage", "Type a passage", .OwnPassage)
+        for i in 0..s.passages.len() {
+            let key = "passage-$i"
+            let name = "Make a card: ${s.passages[i]}"
+            v.el("article", key: key, class: "card") { v =>
+                v.p(class: "words") { v => v.text(s.passages[i]) }
+                v.div(class: "foot") { v => v.button("passage", "Make a card", .Passage(i), label: name) }
+            }
+        }
+        quiet(mut v, "back", "Back to your PDFs", .Go(.Files))
+        return
+    }
+    let all = s.mine.state.documents
+    v.h1() { v => v.text("Your PDFs") }
+    v.button("upload", PDF, .Upload, class: "primary")
+    if all.is_empty() { v.p(class: "note") { v => v.text("Keep a PDF here, and make cards of short passages in it.") } }
+    for i in 0..all.len() {
+        let key = "file-${all[i].id}"
+        let make = "Make a card from ${all[i].name}"
+        let remove = "Remove ${all[i].name}"
+        v.el("article", key: key, class: "card") { v =>
+            v.h2() { v => v.text(all[i].name) }
+            v.div(class: "foot") { v =>
+                v.link("/api/help-files/${all[i].id}", class: "button") { v => v.attr("data-native", ""); v.attr("download", all[i].name); v.text("Open") }
+                v.button("passages", "Make a card", .Passages(i), label: make)
+                v.button("remove", "Remove", .Remove(.File(all[i].id.clone())), class: "quiet", label: remove)
+            }
+        }
+    }
+}
+
+/// A setting: what it is now, and a line about it, which opens it.
+/// What a setting opens.
+@derive(Copy)
+priv enum Opens { Reminder, Sound, Friend(u64), Words(u64) }
+
+priv fn Opens.msg(o: Opens) -> Msg { match o { .Reminder => .Reminder, .Sound => .Sound, .Friend(i) => .Friend(i), .Words(i) => .Words(i) } }
+
+priv fn pick(mut v: web.View<Msg>, key: str, label: str, detail: str, opens: Opens) {
+    v.el("button", key: key, class: "pick") { v =>
+        v.attr("type", "button")
+        v.on_click(opens.msg())
+        v.span() { v => v.text(label) }
+        v.el("small") { v => v.text(detail) }
+    }
+}
+
+priv fn settings(s: State, mut v: web.View<Msg>) {
+    let st = s.mine.state
+    v.h1() { v => v.text("Settings") }
+    v.section(class: "group") { v =>
+        v.h2() { v => v.text("Daily check-in") }
+        if st.reminder is .Some(r) {
+            pick(mut v, "reminder", clock_of(help.minutes_of(r.time) ?? 0), txt.dotted([r.zone.replace("_", " "), if r.push { "A phone is notified" } else { "While Help is open" }]), .Reminder)
+            quiet(mut v, "no-reminder", "Turn it off", .NoReminder)
+        } else { pick(mut v, "reminder", "Set a time", "Help asks when it's open after that", .Reminder) }
+    }
+    v.section(class: "group") { v =>
+        v.h2() { v => v.text("Sounds") }
+        pick(mut v, "sound", if s.sound { "On" } else { "Off" }, "A bell, a chord or a breath as you check in, to suit the feeling", .Sound)
+    }
+    v.section(class: "group") { v =>
+        v.h2() { v => v.text("Friends to call") }
+        for i in 0..st.library.friends.len() {
+            let f = st.library.friends[i]
+            let key = "friend-$i"
+            let remove = "Remove ${f.name}"
+            v.div(key: key, class: "beside") { v =>
+                pick(mut v, "friend", f.name, f.phone, .Friend(i))
+                v.button("remove", "Remove", .Remove(.Friend(i, f.name.clone())), class: "quiet", label: remove)
+            }
+        }
+        v.button("new-friend", "Add a friend", .NewFriend)
+    }
+    v.section(class: "group") { v =>
+        v.h2() { v => v.text("Feeling words") }
+        for i in 0..st.library.branches.len() { pick(mut v, "words-$i", st.library.branches[i].label, std.text.join(st.library.branches[i].words, ", "), .Words(i)) }
+    }
+}
+
+/// A labelled field, which keeps what's typed in it as draft `i`.
+priv fn text_field(s: State, mut v: web.View<Msg>, i: u64, name: str, label: str, kind: web.FieldKind = .Text, placeholder: str = "") {
+    let value = s.draft.get_cloned(i) ?? ""
+    let key = "field-$i"
+    v.label(key: key) { v =>
+        v.span() { v => v.text(label) }
+        v.el(if kind == .Area { "textarea" } else { "input" }, key: name, label: label) { v =>
+            if kind != .Area { v.attr("type", if kind == .Tel { "tel" } else { "text" }) }
+            v.attr("name", name)
+            if !placeholder.is_empty() { v.attr("placeholder", placeholder) }
+            if i == 0 { v.attr("autofocus", "") }
+            v.value(value)
+            v.on(web.INPUT) { e => if e.composing { .None } else { .Some(.Typed(i, e.value.clone())) } }
+        }
+    }
+}
+
+priv fn choice(s: State, mut v: web.View<Msg>, i: u64, name: str, label: str, choices: Vec<str>) {
+    let value = s.draft.get_cloned(i) ?? ""
+    let key = "field-$i"
+    v.label(key: key) { v =>
+        v.span() { v => v.text(label) }
+        v.el("select", key: name, label: label) { v =>
+            v.attr("name", name)
+            v.on(web.CHANGE) { e => .Some(.Typed(i, e.value.clone())) }
+            for c in choices {
+                v.el("option", key: c) { v =>
+                    v.attr("value", c)
+                    if c == value { v.attr("selected", "") }
+                    v.text(c)
+                }
+            }
+        }
+    }
+}
+
+priv fn buttons(s: State, mut v: web.View<Msg>, ok: str) {
+    v.div(class: "buttons") { v =>
+        if !ok.is_empty() { v.submit(ok, class: "primary", disabled: s.busy) }
+        v.button("cancel", "Cancel", .Close)
+    }
+}
+
+/// The dialog that's open, over the page.
+priv fn sheet(s: State, mut v: web.View<Msg>) {
+    if s.sheet == .Closed { return }
+    let l = s.library()
+    let title = match s.sheet {
+        .Create => "What would help?",
+        .Call => CALL.clone(),
+        .Word => "Your own word",
+        .Note => if s.made_moment() is .Some(x) { s.prompt(x) } else { "A note" },
+        .Card(about) => if about is .None { "New card" } else { "Edit card" },
+        .Friend(about) => if about is .None { "Add a friend" } else { "Edit friend" },
+        .Words(_) => "Feeling words",
+        .Upload => PDF.clone(),
+        .Reminder => "Daily check-in",
+        .Confirm(what) => match what {
+            .Moment(_) => "Remove this check-in?",
+            .Card(_, _) => "Remove this card?",
+            .Friend(_, name) => "Remove $name?",
+            .File(_) => "Remove the PDF and its cards?",
+        },
+        .Closed => "",
+    }
+    let about = if !s.problem.is_empty() { s.problem.clone() } else {
+        match s.sheet {
+            .Upload => "Up to 5 MB and ${help.MAX_PAGES} pages. It's sealed before it's kept, and only you can open it.",
+            .Reminder => "${s.clock.zone.replace("_", " ")}. A notification only says “Have a moment?”",
+            .Confirm(what) => match what {
+                .Moment(_) => "It will be gone from your history.",
+                .Card(_, _) => "It will not come up again.",
+                .Friend(_, _) => "They will not be in your list to call.",
+                .File(id) => {
+                    let name = ""
+                    for d in s.mine.state.documents { if d.id == id { name = d.name.clone() } }
+                    "$name and every card made from it will be gone."
+                },
+            },
+            _ => "",
+        }
+    }
+    v.on_shortcut("close", "Escape") { move _k => .Close }
+    v.div(key: "scrim", class: "scrim") { v => v.on_click(.Close) }
+    // A dialog of its own for each, so the adapter moves the focus into it.
+    let key = "sheet-$title"
+    v.el("dialog", key: key, class: if s.sheet == .Create || s.sheet == .Call { "sheet choices" } else { "sheet" }) { v =>
+        v.attr("open", "")
+        v.attr("aria-modal", "true")
+        v.attr("aria-label", title)
+        v.h2() { v => v.text(title) }
+        if !about.is_empty() { v.p(class: if s.problem.is_empty() { "about" } else { "about problem" }, role: if s.problem.is_empty() { "" } else { "alert" }) { v => v.text(about) } }
+        match s.sheet {
+            .Create => {
+                v.button("log", LOG, .Go(.CheckIn))
+                v.button("call", CALL, .CallFriend)
+                v.button("card", CARD, .NewCard)
+                v.button("pdf", PDF, .Upload)
+                buttons(s, mut v, "")
+            },
+            .Call => {
+                v.ul(class: "friends") { v =>
+                    for f in l.friends { v.li(key: f.name) { v => v.link("tel:${f.phone}") { v => v.attr("data-native", ""); v.span() { v => v.text(f.name) }; v.el("small") { v => v.text(f.phone) } } } }
+                }
+                buttons(s, mut v, "")
+            },
+            .Upload => v.form("upload", "/api/help-files/${s.mine.state.revision}", { move f => .Submit(move f) }) { v =>
+                v.attr("data-upload", "/api/help-files/${s.mine.state.revision}")
+                v.attr("data-most", "${help.MAX_PDF}")
+                v.label() { v =>
+                    v.span() { v => v.text("Choose a file") }
+                    v.el("input", key: "pdf", label: "Choose a file") { v =>
+                        v.attr("type", "file")
+                        v.attr("name", "pdf")
+                        v.attr("accept", "application/pdf,.pdf")
+                        v.attr("required", "")
+                    }
+                }
+                if s.busy { v.el("progress", key: "progress", label: "Sending") { v => v.attr("max", "100") } }
+                buttons(s, mut v, "Upload")
+            },
+            _ => v.form("form", HELP, { move f => .Submit(move f) }) { v =>
+                if s.sheet == .Reminder && !s.push_key.is_empty() { v.attr("data-push", s.push_key) }
+                fields(s, mut v)
+                buttons(s, mut v, match s.sheet {
+                    .Word => "Save",
+                    .Note => "Keep note",
+                    .Card(_) => "Save card",
+                    .Friend(_) => "Save friend",
+                    .Words(_) => "Save words",
+                    .Reminder => "Save",
+                    .Confirm(_) => "Remove",
+                    _ => "OK",
+                })
+            },
+        }
+    }
+}
+
+priv fn fields(s: State, mut v: web.View<Msg>) {
+    match s.sheet {
+        .Word => text_field(s, mut v, 0, "first", "Up to ${help.MAX_WORD} characters"),
+        .Note => text_field(s, mut v, 0, "first", "A line or two, only if you want", .Area),
+        .Card(_) => {
+            text_field(s, mut v, 0, "first", "Up to ${help.MAX_CARD} characters", .Area, "One short thought or action…")
+            let names: Vec<str> = [ANY_FEELING.clone()]
+            for b in s.mine.state.library.branches { names.push(b.label.clone()) }
+            choice(s, mut v, 1, "second", "Show this when I feel", names)
+        },
+        .Friend(_) => {
+            text_field(s, mut v, 0, "first", "Name")
+            text_field(s, mut v, 1, "second", "Phone number", .Tel)
+        },
+        .Words(_) => {
+            text_field(s, mut v, 0, "first", "Group")
+            for n in 1..5 { text_field(s, mut v, n, "word$n", "Word $n") }
+        },
+        .Reminder => {
+            v.label(key: "field-0") { v =>
+                v.span() { v => v.text("Once a day, at") }
+                v.el("input", key: "first", label: "Once a day, at") { v =>
+                    v.attr("type", "time")
+                    v.attr("name", "first")
+                    v.attr("required", "")
+                    v.value(s.draft.get_cloned(0) ?? "")
+                    v.on(web.INPUT) { e => .Some(.Typed(0, e.value.clone())) }
+                }
+            }
+            choice(s, mut v, 1, "second", "How", [ON_DEVICE.clone(), WHILE_OPEN.clone()])
+        },
+        _ => {},
+    }
+}

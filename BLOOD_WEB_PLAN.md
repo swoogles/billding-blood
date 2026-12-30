@@ -776,6 +776,64 @@ preview keeps that, at `bus.<domain>/next/index.html` from the preview `WEB_DIR`
   | Warm visit | 149 ms (4G 151), 1,972 B, 40 of 41 from the worker | 28 ms (4G 29), 1,972 B, 14 of 17 from the worker | The bytes left are the menu's `/api/apps` |
   | Readable | the trip's first ride times on screen (`#words` and the wheels) | the same in `<main>` | no fake clock: it fakes `performance.now` too |
 
+### Help
+
+Branch `blood-web-help` from `0c6c0bf`. The canvas Help keeps serving everyone at `/`; the preview is at `help.<domain>/next/index.html`
+from `out/help-preview/dist`. No server change. Nothing is kept on the device (`kept: []`), and every change still names the copy it was
+made to (`PUT /api/help/{revision}`); one made to an old copy is refused with the server's 409, and the page then shows the newer copy.
+
+- **Baseline.** On a freshly migrated template (`./local-db.sh billding_blood_help_next_template`): `node e2e/help.cjs` all good in
+  Chromium (40 s). With `BROWSER=webkit` it stops at "another time, and this device is told": Playwright's WebKit has no `PushManager`, so
+  the canvas page says notifications aren't available. That's the canvas suite in WebKit before this branch, not a change.
+- **What's built.** `apps/help/client/help.blood` (state and changes; `help.State` is kept as its JSON in `Mine`, as School keeps
+  `Menus`), `view.blood` (a `<main>` per screen with one `<h1>`, the feelings and words as labelled button groups, an `<article>` per
+  check-in, card and PDF, settings as `<section>`s with `<h2>`s, dialogs as `<dialog open aria-modal>` with labelled fields),
+  `help_tests.blood` (9 tests), `public/{index.html, help.css, adapter.js, app.webmanifest}`, `build.mjs` (`next()`, `kept: []`), and
+  `tests/{preview,shots,measure}.cjs`.
+- **Evidence.** `node apps/help/build.mjs && PLAYWRIGHT=… DB_FROM=billding_blood_help_next_template node apps/help/tests/preview.cjs`:
+  103 checks, all good twice in Chromium and twice in WebKit (11 s in Chromium). It covers every promise of `e2e/help.cjs` the page makes:
+  a sealed record of their own; a group, then six words; other words; their own word under its group; a note with its question; the
+  history; cards (a long one asked for again, edit, kept as Scala keeps it); a card that suits after a check-in, another card; Undo;
+  calling with nobody to call goes to Settings; a friend (a bad number refused in the dialog), then a `tel:` link; their own feeling words;
+  the daily check-in only while open, "Have a moment?" once the time is past and Not now, Help's key from `/api/help-key`, this device
+  notified with that key, back to only while open, and off; a PDF that isn't one, one over 5 MB, one in two pieces with its passages
+  (finishing it again keeps nothing), sealed as Scala does, a card from it, it back whole; an old copy refused and the newer shown; Ben
+  can't read Ana's PDF or change her copy; removals asked first, and kept when cancelled. Plus: signed out (Sign in comes back to
+  `/next/index.html`, `/api/help` 401), family alone sent to ask and `/api/help` 403, the shared menu, the sound setting kept on the device
+  as `help.kept.sound`, nothing private in storage or caches, offline it says "Help needs a connection. Nothing private is kept on this
+  device." and Try again recovers, signing out leaves nothing of who was here, and without `HELP_DATA_KEY` it says it's waiting. What the
+  server alone promises (sending reminders, two servers, records it can't read) stays in `e2e/help.cjs`, which still passes. `blood test`
+  696/696; `./build.sh` passes; `node --test tools/apps.test.mjs` 4/4.
+- **Looks.** `node apps/help/tests/shots.cjs out/compare/help` pairs both at 390×760 and 1180×760 (check-in, words, history, cards,
+  settings, and the preview's card form; kept locally). Fixed during the comparison: buttons stretched across the column, quiet buttons
+  drawn with borders, settings rows shrunk to their words, and spacing, weights and tile heights brought to the canvas page's.
+- **Changed behavior.** Forms are dialogs over the page (from the bottom on a phone), and what can't be kept is said in the dialog, which
+  stays open; a PDF the server refuses keeps the upload dialog open with why. Call a friend is a list of `tel:` links. A PDF's Open is a
+  download link. Remove, Edit and Make a card buttons are named for what they act on ("Remove Ben"). Escape or the backdrop closes a dialog,
+  and a dialog takes the focus. The way from one question to the next is a short CSS movement in each feeling's own way (rise, doors,
+  sink, through; none with reduced motion), with the same sounds (`chimes.js`).
+- **Regressions.** The 3D page moves (`depths.js`, WebGL pictures of the canvas) aren't there. The lab (`?lab=1`) isn't there: it's for
+  trying those moves. No Update button, and no look when the page is shown again (it looks every ten minutes), as in School. "Now" is
+  fixed when the page opens (blood-web leaves `Env.now_ms` unfilled), so the reminder and the day's questions go by that. The bar has
+  words but no icons. **Notifying this device** subscribes through the canvas page's service worker (`getRegistration('/')`), since only
+  `web/sw.js` shows Help's "Have a moment?"; the shared `web/blood-web/sw.js` has no push handler. A browser that has never opened Help at
+  `/` is told to, once.
+- **Handwritten JS:** `adapter.js`, 71 lines: the clock and its turns for the island's props (as `web/page.js` makes them), `start()`,
+  hidden fields the island reads answers from (an `input` event on a field it names), the sounds and the sound setting, focus into a
+  dialog, subscribing to push (as `web/apps/help/app.js` does), and sending a PDF a piece at a time. It imports `web/files.js`
+  (`sendFile`), `web/apps/help/chimes.js` and `web/outbox.js` (`kept`), unchanged; the build copies the first two into the release.
+- **Shared pieces that would help:** a push handler in `web/blood-web/sw.js` (then the preview could subscribe with its own worker); a
+  blood-web channel between the island and the page for host operations (the hidden-field bridge works, but every app would write it);
+  file fields and sending files; `time` fields and `<select>` in `web.View`; a dialog with focus handling; `Env.now_ms`.
+
+| Measure | Canvas Help | blood-web Help | Evidence / tradeoff |
+| --- | --- | --- | --- |
+| App-specific source lines | Blood 620 (`client/help.blood` 454, `help_view.blood` 166), JS 528 (`app.js` 42, `depths.js` 352, `chimes.js` 134), JSON 7 | Blood 1,083 (`help.blood` 601, `view.blood` 482), CSS 158, HTML 30, JS 71, manifest 16, build 18; tests 160 Blood, 411 JS | The rules (`help/`) are shared by both and the server. The canvas page's layout, forms, sheets and stage screens are shared `kit` code. |
+| WASM raw / gzip | `surface.wasm` (all 17 apps) 2,718,424 / 1,067,835 B | `help.wasm` 496,966 / 198,363 B | Both `--release --opt z --lto full`. Help's word lists, openings and prompts are in it. |
+| Cold visit, loopback | 166 ms, 1,206,829 B, 45 requests | 53 ms, 240,832 B, 18 requests | `measure.cjs current` and `preview`, Chromium 131, 390×760, median of 5, signed in as one let in. Readable: the feelings and Call a friend on screen. |
+| Cold visit, 4G | 1,659 ms | 555 ms | 9/3 Mb/s, 40 ms each way |
+| Warm visit | 151 ms (4G 202), 3,818 B, 41 of 45 from the worker | 48 ms (4G 92), 3,524 B, 16 of 18 from the worker | The requests left are `/api/help` (nothing is kept) and `/api/apps` |
+
 ## Later milestones (each requires separate approval)
 
 1. **School:** baseline `client/school.blood` and `server/school.blood`. Prove authenticated
