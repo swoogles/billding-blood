@@ -1,0 +1,8 @@
+Package {
+    name: "dance_ui"
+    deps: [
+        Dep { name: "dance" }
+        Dep { name: "kit" }
+        Dep { name: "txt" }
+    ]
+}

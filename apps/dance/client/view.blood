@@ -1,5 +1,13 @@
 namespace dance.client
 
+@derive(Copy)
+priv enum Action { Dance(dance_ui.DanceMsg), SignIn }
+
+impl dance_ui.Message for Action {
+    fn press(what: dance_ui.DanceMsg) -> Self { .Dance(what) }
+    fn sign_in() -> Self { .SignIn }
+}
+
 pub fn draw(s: State, mut v: web.View<Msg>) {
     v.span(key: "orders", hidden: true) { v =>
         v.attr("data-serial", "${s.serial}")
@@ -10,12 +18,12 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         v.attr("name", "heard")
         v.on(web.INPUT) { e => .Some(.Heard(e.value.clone())) }
     }
-    let m = client.Model { app: .Dance, dance: s.m.dance.clone(), page: s.m.page.clone() }
+    let m = dance_ui.Model { dance: s.m.dance.clone(), page: s.m.page.clone() }
     // Give the row builders unbounded lines; the browser does the wrapping.
     m.page.width = 1000000.0
     m.page.widest = m.page.width
-    m.lay_out_dance()
-    let screen = if m.dance.known || m.dance.place.screen == "schedule" { m.dance.place.screen.clone() } else { "" }
+    let rows = m.rows<Action>()
+    let screen = m.dance.screen()
     let title = match screen {
         "pieces" => "Your pieces", "videos" => "Videos", "schedule" => "Schedule",
         "leaders" => "Who leads", "music" => dance.piece_name(m.dance.place.piece), _ => "Move the Butte",
@@ -24,10 +32,10 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     v.main_el(key: page) { v =>
         v.h1() { v => v.text(title) }
         if !m.page.trouble.is_empty() { v.p(role: "alert") { v => v.text(m.page.trouble) } }
-        for i in 0..m.rows.len() {
-            if m.rows[i] is .Gap { continue }
+        for i in 0..rows.len() {
+            if rows[i] is .Gap { continue }
             let key = "row-$i"
-            v.div(key: key) { v => row(m.rows[i], mut v) }
+            v.div(key: key) { v => row(rows[i], mut v) }
         }
     }
     v.nav(label: "Dance", class: "bar") { v =>
@@ -44,7 +52,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     }
 }
 
-priv fn button(b: kit.Button<client.Msg>, mut v: web.View<Msg>) {
+priv fn button(b: kit.Button<Action>, mut v: web.View<Msg>) {
     if b.msg is .Dance(what) {
         v.button(b.key, b.label, .Press(what), class: if b.kind == .Primary { "primary" } else { "" })
     } else {
@@ -54,7 +62,7 @@ priv fn button(b: kit.Button<client.Msg>, mut v: web.View<Msg>) {
 
 /// The same decisions about what a dancer or a leader may see, with native
 /// checkboxes, headings and buttons in place of the canvas drawing commands.
-priv fn row(r: kit.Row<client.Msg>, mut v: web.View<Msg>) {
+priv fn row(r: kit.Row<Action>, mut v: web.View<Msg>) {
     match r {
         .Heading(name) => v.h2() { v => v.text(name) },
         .Hero { big, about } => v.div(class: "hero") { v =>
@@ -107,7 +115,7 @@ priv fn row(r: kit.Row<client.Msg>, mut v: web.View<Msg>) {
     }
 }
 
-priv fn player(m: client.Model, mut v: web.View<Msg>) {
+priv fn player(m: dance_ui.Model, mut v: web.View<Msg>) {
     let sound = m.page.sound
     if m.dance.marking {
         v.el("input", key: "seek") { v =>
@@ -125,7 +133,7 @@ priv fn player(m: client.Model, mut v: web.View<Msg>) {
     }
     v.button("play", if sound.playing { "Pause" } else { "Play" }, .Press(.Play), class: "primary")
     v.span() { v => v.text("${txt.minutes(sound.at)} / ${txt.minutes(sound.length)}") }
-    if m.dance.view.leads.contains(m.dance.place.piece) {
+    if m.dance.can_mark(sound) {
         v.button("edit", if m.dance.marking { "Done" } else { "Edit cues" }, .Press(.Mark(.Start)))
     }
 }

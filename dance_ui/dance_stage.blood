@@ -1,4 +1,4 @@
-namespace client
+namespace dance_ui
 
 @derive(std.Json)
 priv struct StageView {
@@ -102,7 +102,7 @@ fn Model.film_stage_answer(mut m: Model, a: kit.Answer) {
 
 /// How long a piece's song is, when it's the one on the page.
 priv fn Model.song_length(m: Model, piece: str) -> f64 {
-    if m.page.sound.is_ready() && m.piece_playing() is .Some(one) && one.piece == piece { m.page.sound.length } else { 0.0 }
+    if m.page.sound.is_ready() && m.dance.piece_playing() is .Some(one) && one.piece == piece { m.page.sound.length } else { 0.0 }
 }
 
 /// Opens a piece's formations on the one danced at `at` seconds into its song.
@@ -349,7 +349,7 @@ priv fn Model.play_stage(mut m: Model, index: u64) {
     let music = m.dance.view.music_of(m.dance.stage_piece)
     let beat = if music is .Some(one) { one.sheet.beat() } else { 0.5 }
     let from = dance.play_from(spans, index, beat)
-    let heard = m.page.sound.is_ready() && m.piece_playing() is .Some(one) && one.piece == m.dance.stage_piece
+    let heard = m.page.sound.is_ready() && m.dance.piece_playing() is .Some(one) && one.piece == m.dance.stage_piece
     if heard { m.page.play_from(from) }
     m.page.ask(kit.Request { op: "stagePlay", body: std.json.encode(StagePlay { from, heard }) })
 }

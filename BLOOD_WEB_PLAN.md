@@ -648,20 +648,21 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 
 Branch `web-next-dance` from `f66a6c0`. Served at `dance.<domain>/next/index.html` beside the canvas page. No server change.
 
-- **Built differently from the others.** `apps/dance/client` (290 lines) keeps the canvas client's own Dance controller
-  (`client.DancePlace`, `client.WorkingStage`…) and carries only its data through the island: no canvas, virtual list or other apps'
-  state. The page around it is native HTML. The stage, 3D stage, film, sound, tempo, counts and draft recovery are the canvas page's
+- **Shared controller.** `dance_ui` holds Dance state, events and rows for both pages. Each supplies its own button messages.
+  `apps/dance/client` carries only rehearsal and page data through the island and no longer depends on `client`.
+  The page around it is native HTML. The stage, 3D stage, film, sound, tempo, counts and draft recovery are the canvas page's
   own modules, copied into the release with their `/page.js` imports pointed at `adapter.js` (205 lines), which gives them the
   `begin`/`tell`/`soundNow` interface they expect.
 - **Offline.** No worker reads are kept: both pages share the device copies, `outbox.js` and IndexedDB drafts, and a worker caching
   `/api/dance` would also catch ranged video and private stage data. Edits wait in the canvas outbox, as on the canvas page.
 - **Tests.** `dance_tests.blood` (3) and `tests/preview.cjs` in Chromium and WebKit: public schedule and private rehearsals, the
-  countdown, follows and local to-dos carried into signing in, admin and leader controls and live updates between devices, the
+  countdown, follows and local to-dos carried into signing in, ticking a leader's to-do independently of a personal one,
+  admin and leader controls and live updates between devices, the
   stage opening on its first formation, a formation saved and undone on the server, cue editing for leaders only, a cue playing a
   generated silent song, the offline player, an offline edit surviving a reload and delivered on reconnect, and signing out
   clearing the private copy.
-- **Size.** `dance.wasm` 935,168 B (369,277 gzip), since it carries the canvas client package; the canvas `client.wasm` is 2.7 MB.
-  Its own state and the canvas client's should part before any cutover.
+- **Size.** `node apps/dance/build.mjs` produced `dance.wasm` of 935,168 B (372,041 gzip) before the split
+  and 822,890 B (330,214 gzip) after, measured in `out/dance-preview/site`.
 
 ### Traffic
 

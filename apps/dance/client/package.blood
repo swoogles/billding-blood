@@ -1,10 +1,9 @@
 Package {
     name: "dance.client"
-    caps: [.Fs]
     ffi: Ffi { symbols: ["bw_call"] }
     deps: [
         Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "84b98590412bd3a321cf437b4eb7f6838eec04ff", path: "pkg/web" } }
-        Dep { name: "client", caps: [.Fs], allow_ffi: true }
+        Dep { name: "dance_ui" }
         Dep { name: "kit" }
         Dep { name: "dance" }
         Dep { name: "txt" }

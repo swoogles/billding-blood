@@ -27,4 +27,10 @@ body { height:100dvh; display:grid; grid-template:"page page" minmax(0,1fr) "bar
 #dance .bar button { flex:1; padding:5px; font-size:.9rem; max-width:200px }
 .bar :is(input,p) { width:100%; text-align:center }
 #apps { grid-area:apps; display:flex; align-items:center }
+@media (max-width: 540px) {
+  body { grid-template:"page" minmax(0,1fr) "bar" auto "apps" auto / minmax(0,1fr) }
+  .bar { padding-bottom:0 }
+  #dance .bar button { flex-basis:min-content; overflow-wrap:normal }
+  #apps { justify-content:flex-end; border-top:0 }
+}
 :focus-visible { outline:3px solid var(--purple); outline-offset:2px }

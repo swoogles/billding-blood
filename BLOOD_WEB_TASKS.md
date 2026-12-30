@@ -187,7 +187,7 @@ Easy ones first. Each says which files it may change.
 ### T14 Discuss: "Loading… n%" while a turn loads (**open**, medium)
 - The current page shows how much of a turn or episode has loaded (`web/files.js` reports progress). Show the same in the new page.
 
-### T15 Dance: its own state apart from the canvas client (**open**, hard)
+### T15 Dance: its own state apart from the canvas client (**ready**, hard)
 - `dance.wasm` is 935 KB because `apps/dance/client` carries the whole canvas `client` package ("### Dance" in the plan). Move what
   the island needs out of `client` so the island doesn't depend on it. Measure the size before and after; every Dance suite must pass.
 

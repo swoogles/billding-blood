@@ -1,5 +1,5 @@
 const { HOME, has, words, press } = require('../../../e2e/next.cjs')('dance')
-const { run, sql, check, ready, until, down, up, LONG } = require('../../../e2e/harness.cjs')
+const { run, sql, check, ready, until, down, up, shot, LONG } = require('../../../e2e/harness.cjs')
 const { upload, sheet, blocking } = require('../../../e2e/stage-reference.cjs')
 
 // Twelve seconds of zero samples. The preview only ever sees this local file.
@@ -43,9 +43,11 @@ run(async person => {
   await p.clock.install({ time: new Date('2026-12-24T17:00:00Z') })
   await p.reload()
   await until('countdown and next date', has(p, '56 days', 'Roller Disco rehearsal', 'Tomorrow'))
+  await shot(p, 'dance-next-new')
   check('no private stage', !(await words(p)).includes('formations') && (await p.api('GET', '/api/dance/stage/uprising')).status() === 401)
   await press(p, 'Pick your pieces')
   await p.getByRole('checkbox', { name: 'Uprising' }).check()
+  await shot(p, 'dance-next-pieces')
   await press(p, 'Home')
   await until('filtered rehearsal', has(p, 'Uprising rehearsal', 'In 3 days'))
   await add(p, 'Knee pads')
@@ -70,6 +72,13 @@ run(async person => {
   await p.clock.runFor(16000)
   await until('other devices update in place', has(p, 'Check spacing'))
   check('leader controls private', !(await words(p)).includes('Who leads each piece'))
+  // A leader's row and a personal row can both have index zero.
+  const todo = sql("SELECT id FROM dance.todos WHERE text='Check spacing'")
+  await p.getByRole('checkbox', { name: 'Check spacing' }).check()
+  await until('only the leader to-do is checked', () => {
+    const saved = prefs()
+    return saved.done?.includes(todo) && !saved.own[0].done
+  })
   await press(p, 'Uprising formations')
   await press(p, 'View formations')
   const dialog = p.locator('#formations[open]')

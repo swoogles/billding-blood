@@ -4,7 +4,7 @@ namespace dance.client
 /// no canvas, virtual list, measured rows or other apps' state.
 @derive(std.Json)
 priv struct Rehearsal {
-    place: client.DancePlace
+    place: dance_ui.DancePlace
     dates: str
     dates_trouble: str
     view: dance.View
@@ -18,14 +18,14 @@ priv struct Rehearsal {
     people: Vec<dance.Dancer>
     forms: Vec<dance.Formation>
     picked: Vec<str>
-    working: Option<client.WorkingStage>
+    working: Option<dance_ui.WorkingStage>
     x: f64
     y: f64
     twist: kit.Twist
     size: Option<dance.StageSize>
     at: f64
     piece: str
-    starting: Option<client.OpenStage>
+    starting: Option<dance_ui.OpenStage>
     saving: u64
     leading: str
     board: Option<dance.Board>
@@ -36,7 +36,7 @@ priv struct Rehearsal {
 @derive(std.Json)
 priv struct Length { id: str, seconds: f64 }
 
-priv fn rehearsal(d: client.Dance) -> Rehearsal {
+priv fn rehearsal(d: dance_ui.Dance) -> Rehearsal {
     let lengths: Vec<Length> = []
     for (id, seconds) in d.lengths { lengths.push(Length { id: id.clone(), seconds }) }
     Rehearsal {
@@ -50,14 +50,14 @@ priv fn rehearsal(d: client.Dance) -> Rehearsal {
     }
 }
 
-priv fn restore(d: Rehearsal) -> client.Dance {
+priv fn restore(d: Rehearsal) -> dance_ui.Dance {
     let lengths: Vec<(str, f64)> = []
     for l in d.lengths { lengths.push((l.id.clone(), l.seconds)) }
-    client.Dance {
+    dance_ui.Dance {
         place: d.place.clone(), dates: dance.schedule_in(d.dates) ?? dance.Schedule {},
         dates_text: d.dates.clone(), dates_trouble: d.dates_trouble.clone(),
         view: d.view.clone(), known: d.known, mine: d.mine.clone(), past: d.past, editing: d.editing.clone(),
-        shown: d.view.todos_for(d.view.prefs.pieces), tapped: d.tapped.clone(), marking: d.marking,
+        tapped: d.tapped.clone(), marking: d.marking,
         fetching_stage: d.fetching.clone(), stage_people: d.people.clone(), stage_forms: d.forms.clone(),
         picked: kit.Selection { ids: d.picked.clone() }, working: d.working.clone(),
         glide: kit.Glide { x: d.x, y: d.y }, twist: d.twist, stage_size: d.size,
@@ -88,7 +88,7 @@ priv struct Session {
 }
 
 pub struct State {
-    pub m: client.Model = client.Model { app: .Dance }
+    pub m: dance_ui.Model = dance_ui.Model {}
     pub serial: u64 = 0
     pub orders: Vec<str> = []
 }
@@ -114,14 +114,14 @@ impl web.Wire for State {
             track: t.track.clone(), sound: t.sound.clone(), film: t.film.clone(),
             sync: kit.Sync { waiting: t.waiting, looking: t.looking.clone(), looks: t.looks, early: t.early, stale: t.stale }
         }
-        State { m: client.Model { app: .Dance, page, dance: restore(t.dance) }, serial: t.serial, orders: t.orders.clone() }
+        State { m: dance_ui.Model { page, dance: restore(t.dance) }, serial: t.serial, orders: t.orders.clone() }
     }
 }
 
 @derive(std.Json)
 priv struct Event { kind: u32, text: str }
 
-pub enum Msg { Heard(str), Press(client.DanceMsg), Seek(str) }
+pub enum Msg { Heard(str), Press(dance_ui.DanceMsg), Seek(str) }
 
 pub fn init(move _o: web.Empty) -> State { State {} }
 
@@ -130,11 +130,11 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Heard(body) => {
             let .Ok(e) = try std.json.decode<Event>(body) else { return }
             let event = s.m.page.hear(e.kind, e.text)
-            let _ = client.dance_heard(mut s.m, event)
+            let _ = dance_ui.dance_heard(mut s.m, event)
         },
-        .Press(what) => client.update_dance(mut s.m, what),
+        .Press(what) => dance_ui.update_dance(mut s.m, what),
         .Seek(value) => if (try std.num.parse_f64(value)).ok() is .Some(at) {
-            client.update_dance(mut s.m, .Mark(.To(at.to_f32())))
+            dance_ui.update_dance(mut s.m, .Mark(.To(at.to_f32())))
         },
     }
     s.serial += 1

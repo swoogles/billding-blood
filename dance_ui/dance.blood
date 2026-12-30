@@ -1,5 +1,14 @@
 /// Move the Butte: what it knows, and what happens to it. Anyone can read it. Signed out, picks stay on the device.
-namespace client
+namespace dance_ui
+
+const NONSENSE: str = "The server's answer didn't make sense. Reload the page."
+
+pub struct Model {
+    pub page: kit.Page = kit.Page {}
+    pub dance: Dance = Dance {}
+    /// The canvas keeps its rows between events, including most playback ticks.
+    pub redraw: bool = false
+}
 
 @derive(Copy)
 pub enum DanceMsg {
@@ -55,8 +64,7 @@ pub struct Dance {
     /// What was picked on this device with no one signed in.
     pub mine: Option<dance.Prefs> = .None,
     pub past: bool = false,
-    /// The leaders' to-dos on screen, in order, and the to-do whose form is open: "" for a new one.
-    pub shown: Vec<dance.Todo> = [],
+    /// The to-do whose form is open: "" for a new one.
     pub editing: str = "",
     /// The cue last tapped, and what the music screen said when it was last laid out.
     pub tapped: str = "",
@@ -152,7 +160,7 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
         .Went(text) => {
             m.dance.fetching_stage = ""
             m.page.ask(kit.Request { op: "closeStage" })
-            m.dance.place = std.json.decode<DancePlace>(text) catch { _ => return false }
+            m.dance.place = std.json.decode<DancePlace>(text) catch { std.json.Bad { .. } => return false }
             m.page.trouble = ""
             if m.page.stage == .Loading && !m.dance.known { for key in ["dates", "mine", "view"] { m.page.recall(key) }; m.page.ask_who() }
             m.ready_music()
@@ -216,7 +224,7 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
         .Typed(_) | .Added(_) | .Key(_) | .NewsOver | .Changed => return true,
         _ => return false,
     }
-    m.lay_out_dance()
+    m.redraw = true
     true
 }
 
@@ -320,6 +328,10 @@ priv fn piece_called(name: str) -> Option<str> {
     .None
 }
 
+/// Drawing the island works on a copy. Resolve row numbers from the same
+/// filtered list on both sides of a press, without relying on drawing to save it.
+fn Dance.shown(d: Dance) -> Vec<dance.Todo> { d.view.todos_for(d.view.prefs.pieces) }
+
 pub fn update_dance(mut m: Model, msg: DanceMsg) {
     match msg {
         .Home => m.dance_go(""),
@@ -349,7 +361,7 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         .Music(i) => { let all = dance.pieces(); if i < all.len() { m.dance_go_to(DancePlace { screen: "music", piece: all[i].id.clone() }) } },
         .Cue(i) => m.jump_to_cue(i),
         .Play => m.page.play_or_pause(),
-        .Stage => if m.piece_playing() is .Some(one) { m.open_stage(one.piece, m.page.sound.at) },
+        .Stage => if m.dance.piece_playing() is .Some(one) { m.open_stage(one.piece, m.page.sound.at) },
         .Reload => m.ready_music(),
         .Mark(what) => m.mark_music(what),
         .Past => m.dance.past = !m.dance.past,
@@ -358,7 +370,10 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
             if i < all.len() { let on = !m.dance.view.prefs.pieces.contains(all[i].id); m.change_dance(dance.Change { kind: "piece", id: all[i].id.clone(), on }) }
         },
         .Skip => m.change_dance(dance.Change { kind: "skip" }),
-        .Tick(i) => { if i < m.dance.shown.len() { let id = m.dance.shown[i].id.clone(); let on = !m.dance.view.prefs.done.contains(id); m.change_dance(dance.Change { kind: "tick", id, on }) } },
+        .Tick(i) => if m.dance.shown().get_cloned(i) is .Some(one) {
+            let on = !m.dance.view.prefs.done.contains(one.id)
+            m.change_dance(dance.Change { kind: "tick", id: one.id.clone(), on })
+        },
         .OwnTick(i) => { if i < m.dance.view.prefs.own.len() { let one = m.dance.view.prefs.own[i].clone(); m.change_dance(dance.Change { kind: "own-tick", id: one.id.clone(), on: !one.done }) } },
         .Add => {
             m.dance.editing = ""
@@ -369,8 +384,7 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
             m.page.show_form(kit.Form { id: "add", title: "Add a to-do", ok: "Add", fields })
         },
         .Reword(i) => {
-            if i >= m.dance.shown.len() { return }
-            let one = m.dance.shown[i].clone()
+            let .Some(one) = m.dance.shown().get_cloned(i) else { return }
             m.dance.editing = one.id.clone()
             let choices = m.whose(true)
             let value = dance.piece_name(one.piece ?? "")
@@ -416,13 +430,13 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         },
         .NotLeader(i) => { if m.dance.board is .Some(b) && i < b.leaders.len() { m.change_leader(b.leaders[i].piece, b.leaders[i].email, false) } },
     }
-    m.lay_out_dance()
+    m.redraw = true
 }
 
 /// Opens the video that the address names, once it's known, and closes any other.
 priv fn Model.ready_film(mut m: Model) {
     let id = m.dance.place.video.clone()
-    if m.dance_screen() != "videos" || id.is_empty() { m.page.stop_watching(); return }
+    if m.dance.screen() != "videos" || id.is_empty() { m.page.stop_watching(); return }
     if !m.is_dancer() || m.page.film == "video-$id" { return }
     for v in m.dance.view.videos {
         if v.id != id || !v.ready { continue }
@@ -446,7 +460,7 @@ fn Model.film_long(m: Model, id: str) -> Option<f64> {
 
 /// The video open on screen, if any.
 fn Model.watching(m: Model) -> Option<dance.Video> {
-    if m.dance_screen() != "videos" || m.dance.place.video.is_empty() { return .None }
+    if m.dance.screen() != "videos" || m.dance.place.video.is_empty() { return .None }
     for v in m.dance.view.videos { if v.id == m.dance.place.video { return .Some(v.clone()) } }
     .None
 }
