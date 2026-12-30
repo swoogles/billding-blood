@@ -602,8 +602,8 @@ the one refused (404) is reported once; each is recorded once in `list.applied`;
 | Santa | done | `main` | dialogs as in-page forms; see "### Santa" |
 | Bus | done | `main` | trips in the canvas keys via `adapter.js` (68 lines); see "### Bus" |
 | Help | done | `main` | push through the canvas worker; no 3D moves; see "### Help" |
-| TRMNL | done | `main` | changes need a connection for now (the worker's queue came after it); see "### TRMNL" |
-| Hali | in progress (worker) | `blood-web-hali` | |
+| TRMNL | done | `main` | most changes queue offline on the shared worker; see "### TRMNL" |
+| Hali | done | `main` | films through the canvas player; push via the canvas worker's handler; see "### Hali" |
 | Discuss, Lines, OpenSpaces, Dance | to do | — | |
 | Physics, Traffic | keep their drawing modules | — | the page around them only, if at all |
 
@@ -1016,3 +1016,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-30 | Bloodwins | `main` | preview 46 checks in Chromium and WebKit; `blood test` 696/696; canvas `bloodwins.cjs` | Blood Wins side by side at /next/ | Santa, Help, Bus from their workers; then TRMNL, Hali |
 | 2026-12-30 | L2 queue, Santa, Bus, Help | `main` | scratch queue check in both browsers; School and Highlights suites in both; Santa, Bus, Help previews in both; `blood test` 723/723 | The shared worker queues named writes; three more apps side by side | Lists page; TRMNL and Hali from workers; Discuss, Lines |
 | 2026-12-30 | TRMNL | `main` | preview 82 checks in Chromium and WebKit; canvas `trmnl.cjs`; `blood test` 733/733 | TRMNL settings side by side at /next/ | its offline queue on the shared worker |
+| 2026-12-30 | Hali, TRMNL queue | `main` | Hali preview 109 checks, TRMNL 90, both in Chromium and WebKit; canvas suites; `blood test` 744/744 | Hali side by side; TRMNL changes wait offline | Lists page, Sayings, Discuss |
