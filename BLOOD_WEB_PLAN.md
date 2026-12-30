@@ -1109,7 +1109,22 @@ this file changed. The first app on L2's queue: writing a saying down and deleti
 
 ### Feasts
 
-Active work: `web-next-feasts` from `f66a6c0`, preview only. Lead ships. Canvas remains at `/`.
+Branch `web-next-feasts` from `f66a6c0`. Served at `feasts.family.<domain>/next/index.html` beside the canvas page, with the same
+sign-in, API and data. No server change.
+
+- **The page.** `apps/feasts/client/`: `feasts.blood` (state and changes), `sync.blood` (kept view and queued writes), `forms.blood`
+  (editing, reading a link or photos, deleting), `cooking.blood` (steps, timers), `view.blood`. The recipe types are the shared
+  `feasts` package's. `adapter.js` brings in the canvas page's photos, files, live, timers, wake lock and bell modules.
+- **Offline.** The worker keeps `/api/recipes` and queues `/api/recipes/…`. Only two writes carry `X-Op`, and both are safe to
+  replay: saving a recipe is a whole-recipe `PUT` (`save_recipe` upserts every field), and putting it on Groceries posts the complete
+  set of needs, which replaces the trip's needs and leaves what's already checked alone. Deleting, reading a link or photos need a
+  connection.
+- **Tests.** `feasts_tests.blood` (6) and `tests/preview.cjs`, in Chromium and WebKit on a fresh template: signed out, access and
+  denials, search, a recipe's needs and trip, live changes from Lists, edits keeping unknown fields, cooking with step ingredients,
+  timers surviving a reload, two queued saves surviving an offline reload and sent in order, servings, reading a link and photos
+  through a stand-in for Claude, delete with Undo and restore, and signing out dropping the queue and kept recipes.
+- **Regressions.** No warning before signing out with pending changes (the shared `warnPending` would make the suite's sign-out
+  dismiss; to do with the test). The two pages keep separate offline copies.
 
 ### Discuss
 
