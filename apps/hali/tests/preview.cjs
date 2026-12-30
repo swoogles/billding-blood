@@ -76,6 +76,13 @@ run(async person => {
   check('the opening stays away', !await p.locator('.hali-reel').count())
   check('a calendar is only for admins to change', (await stranger.api('GET', '/api/hali/calendars')).status() === 403)
 
+  // A form puts the keyboard in its first field, and Escape closes it while it's there, as Cancel does.
+  await press(p, 'Find an event')
+  await until('its first field has the focus', () => p.evaluate(() => document.activeElement?.name === 'words'))
+  await shot(p, 'hali-next-focus')
+  await p.keyboard.press('Escape')
+  await until('Escape closes it', () => p.evaluate(() => !document.querySelector('.question')))
+
   await p.locator('.actions button', { hasText: 'Calendars' }).click()
   await until('the calendars by their own names, and how to find an address', has(p, 'Calendars', 'Mine', '127.0.0.1', '2 plans ahead', "in the server's settings", 'Secret address in iCal format'))
   check('without saying any address', !(await words(p)).includes('mine.ics'))

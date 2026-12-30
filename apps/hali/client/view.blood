@@ -12,6 +12,8 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     v.on_fetch("calendars") { move reply => .Calendars(move reply) }
     v.on_fetch("calendar") { move reply => .Calendar(move reply) }
     for d in dids() { v.on_fetch(d.key()) { move reply => .Done(d, move reply) } }
+    // Escape closes a form even while the keyboard is in one of its fields, as the canvas page's forms do.
+    if s.ask != .Nothing { v.on_shortcut("close", "Escape", web.ShortcutOptions { ignore_inputs: false }) { move _k => .Cancel } }
     match s.load {
         .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading…") } },
         .SignedOut => v.main_el(key: "out", class: "note") { v =>
@@ -227,6 +229,23 @@ priv fn calendars(s: State, mut v: web.View<Msg>) {
     v.h2() { v => v.text("Finding a calendar's secret address") }
     note("The Calendar app doesn't show it, and a link to Google Calendar opens the app, so type the address yourself. On an iPhone: turn on Settings, Safari, Request Desktop Website for all websites, open a private tab, and type calendar.google.com/calendar/r/settings. If the app still opens, offload it for a minute in Settings, General, iPhone Storage: your events stay in your account. On Android: turn off Open supported links under Settings, Apps, Google Calendar, Open by default, then use Chrome's Desktop site.", mut v)
     note("Then pick the calendar under Settings for my calendars, then Integrate calendar, and copy the Secret address in iCal format. It's like a password for that calendar: paste it only here. Reset there makes an old one stop working.", mut v)
+}
+
+/// Where a question's keyboard goes first: its first field, or Cancel for one with only buttons. Each key on the way is a step in
+/// the id, from the island down: main "hali", the "question" dialog, the "ask" form, then the field or button by name.
+pub fn first_of(ask: Ask) -> web.Id {
+    let form_id = web.Id.root().child("hali").child("question").child("ask")
+    match ask {
+        .AddCalendar => form_id.child("url"),
+        .NameCalendar(_, _, _) => form_id.child("name"),
+        .TryCard => form_id.child("what"),
+        .Add(_, _) => form_id.child("about"),
+        .Change(_) => form_id.child("about"),
+        .Find => form_id.child("words"),
+        .Always => form_id.child("words"),
+        .StopCalendar(_, _) | .TakeOut(_, _) => form_id.child("cancel"),
+        .Nothing => web.Id.none(),
+    }
 }
 
 /// The question being asked, if any, as a form at the top of the page.

@@ -168,6 +168,17 @@ test "what's done answers with what's ahead, and says so; a refusal is said in t
     assert s.trouble == OFFLINE
 }
 
+test "opening a form moves the keyboard to its first field, and Cancel leaves nothing open" {
+    let s = opened(true)
+    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut web.Cmds.new<Msg>())
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Asking(.Find), mut c)
+    // One command, to focus the words field, and nothing asked of the server.
+    assert c.host.len() == 1 && c.host[0].kind == 3u8 && c.host[0].id == first_of(.Find).raw()
+    on(mut s, .Cancel, mut web.Cmds.new<Msg>())
+    assert s.ask == .Nothing
+}
+
 test "being told asks the browser first, then the server with its address, or says why it can't" {
     let s = opened(true)
     let h = hali.Horizon { plans: [a_plan("a", "Skating", 3, true)], push_key: "key" }

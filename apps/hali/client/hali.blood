@@ -416,7 +416,12 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             if tab == .Calendars { c.fetch("calendars", "/api/hali/calendars") }
         },
         .Open(i) => s.open(i),
-        .Asking(ask) => { s.ask = ask; s.trouble = "" },
+        .Asking(ask) => {
+            s.ask = ask
+            s.trouble = ""
+            let id = first_of(s.ask)
+            if !web.Id.is_none(id) { c.focus(id) }
+        },
         .Cancel => s.ask = .Nothing,
         .Submit(f) => s.submit(f, mut c),
         .LetGo(i) => {

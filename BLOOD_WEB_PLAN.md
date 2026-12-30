@@ -1039,10 +1039,11 @@ at `/`. No server change; nothing outside `apps/hali/`, `workspace.blood` and th
   `shots.cjs`): it keeps nothing.
 - **The page.** `apps/hali/client/hali.blood` (state and changes, the server's own `hali.Horizon`, `Calendar` and `Plan` kept as JSON
   in `Known`), `view.blood` (`<h1>`, an `<article>` per plan, suggestion and calendar, `<section>`s with `<h2>`, each question a
-  `<form>` in a `role=dialog` with labelled fields). `hali_tests.blood` (11 tests). The films are played by the canvas page's own
+  `<form>` in a `role=dialog` with labelled fields, its keyboard moved to its first field (`Cmds.focus`), and Escape closing it as
+  Cancel does). `hali_tests.blood` (12 tests). The films are played by the canvas page's own
   `reel.js`, `card.css` and `reel.wasm`, unchanged (specialized drawing that earns its place): Blood computes every plan's `Shown`
   (words and film numbers, as the canvas client does) into `#reel`'s `data-plans`, and one more in `data-opens` opens the player.
-- **Tests.** `node apps/hali/build.mjs` then `PLAYWRIGHT=… DB_FROM=<template> node apps/hali/tests/preview.cjs`: 109 checks, all good
+- **Tests.** `node apps/hali/build.mjs` then `PLAYWRIGHT=… DB_FROM=<template> node apps/hali/tests/preview.cjs`: 111 checks, all good
   twice in Chromium and twice in WebKit (about 34 s each). Every promise of `e2e/hali.cjs`, with the same calendar and Claude stand-ins
   (16 s for a tried card), plus: signed out (Sign in comes back here, `/api/hali/plans` 401); someone not let in sent to ask, the API
   403; the shared menu; the photo made small in the page and sent in the form; the `?plan=` link opening its plan with no opening film;
@@ -1071,7 +1072,7 @@ at `/`. No server change; nothing outside `apps/hali/`, `workspace.blood` and th
   The preview's worker shows pushes as `web/sw.js` does (its push part is put ahead of the shared worker by `build.mjs`), and
   "Tell me about new ones" subscribes on the `/next/` worker.
 - **Regressions:** The photos tab, put away on the canvas page, isn't here at all (its API is
-  untouched). A form doesn't move focus into its first field, nor close on Escape. Pressing "Tell me about new ones" isn't tested in a
+  untouched). Pressing "Tell me about new ones" isn't tested in a
   browser (Playwright can't grant push); the API is, as in the canvas suite. The opening film's mark is the canvas page's
   (`hali.kept.future-fun`), shared on purpose so neither plays it twice.
 - **Handwritten JS:** `adapter.js` 81 lines: the clock and the opening's mark as props, `start()`, handing `#reel` to `reel.js`, the
