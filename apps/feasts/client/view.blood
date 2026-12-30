@@ -1,0 +1,233 @@
+namespace feasts.client
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.on_route() { move p: Place => .Went(move p) }
+    v.on_fetch("kept") { move reply => .Kept(move reply) }
+    v.on_fetch("view") { move reply => .Got(move reply) }
+    v.on_fetch("queued") { move reply => .Queued(move reply) }
+    v.on_fetch("delete") { move reply => .Deleted(move reply) }
+    v.on_fetch("read") { move reply => .Read(move reply) }
+    for key in s.flying {
+        let k = key.clone()
+        v.on_fetch(key) { move reply => .Wrote(k.clone(), move reply) }
+    }
+    if s.waiting > 0 && !s.polling { v.after("poll-${s.polls}", std.time.seconds(2), .Poll) }
+    match s.load {
+        .Loading => v.main_el(key: "loading") { v => v.text("Opening Family Feasts…") },
+        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+            v.h1() { v => v.text("Family Feasts") }
+            v.link(sign_in_at(s.place), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
+        },
+        .Failed(why) => v.main_el(key: "error", class: "note") { v =>
+            v.p(role: "alert") { v => v.text(why) }
+            v.button("retry", "Try again", .Again)
+        },
+        .Ready => page(s, mut v),
+    }
+}
+
+priv fn page(s: State, mut v: web.View<Msg>) {
+    let r = s.recipe()
+    let show = s.place.screen
+    let key = "${s.place.address()}/${s.at()}"
+    v.main_el(key: key) { v =>
+        if s.away || s.waiting > 0 {
+            v.p(key: "away", role: "status", class: "away") { v =>
+                v.text(txt.dotted([if s.away { "No connection" } else { "" }, if s.waiting > 0 { "${s.waiting} waiting to save" } else { "" }]))
+            }
+        }
+        if !s.trouble.is_empty() { v.p(key: "error", role: "alert", class: "failed") { v => v.text(s.trouble) } }
+        if s.reading { v.p(key: "read", role: "status") { v => v.text("Reading it. This can take up to a minute.") } }
+        if s.place != (Place {}) {
+            v.div(class: "buttons") { v =>
+                v.link(HOME, class: "back") { v => v.text("Recipes") }
+                if r is .Some(x) && !show.is_empty() { route(mut v, x, "", "Recipe") }
+            }
+        }
+        if r is .Some(x) {
+            v.h1() { v => v.text(x.title) }
+            if show == "cook" { cooking(s, x, mut v) }
+            else if show == "edit" || show == "buy" { change(s, x, mut v) }
+            else { recipe(x, mut v) }
+        } else if !s.place.recipe.is_empty() {
+            v.h1() { v => v.text("That recipe isn't here any more.") }
+        } else { home(s, mut v) }
+    }
+    v.nav(class: "actions", label: "Family Feasts") { v =>
+        if r is .Some(x) { actions(s, x, mut v) }
+        else if !s.place.tag.is_empty() { v.button("tags", "Change tag", .Open(.Tags)) }
+        else if s.place.recipe.is_empty() {
+            v.button("add", "Add a recipe", .Open(.How), class: "primary", disabled: s.reading)
+            v.link(Place { screen: "tags" }.address()) { v => v.text("Tags") }
+        }
+    }
+    sheet(s, mut v)
+    v.el("input", key: "bridge", hidden: true) { v =>
+        v.attr("type", "hidden")
+        v.attr("name", "bridge")
+        v.attr("data-live", "/api/groceries/live")
+        v.attr("data-cooking", std.json.encode(s.cooking))
+        v.attr("data-awake", "${show == "cook" && r.is_some()}")
+        v.attr("data-timer", s.timer)
+        v.attr("data-photos", s.photos)
+        v.attr("data-max", "${feasts.MAX_PHOTOS}")
+        v.on(web.INPUT) { e => .Some(.Bridge(e.value.clone())) }
+    }
+}
+
+priv fn home(s: State, mut v: web.View<Msg>) {
+    let book = s.held.book
+    let tag = s.place.tag
+    if s.place.screen == "tags" {
+        v.h1() { v => v.text("Tags") }
+        for (t, count) in book.view.tags() {
+            v.link(Place { tag: t.clone() }.address(), class: "pick") { v => v.text("$t · $count") }
+        }
+        return
+    }
+    v.h1() { v => v.text(if tag.is_empty() { "Family Feasts" } else { tag.clone() }) }
+    if book.undo.is_some() {
+        v.div(key: "undo", class: "buttons") { v =>
+            v.text("Recipe deleted")
+            v.button("undo", "Undo", .Undo)
+            v.button("dismiss", "Dismiss", .Dismiss)
+        }
+    }
+    if book.draft is .Some(d) {
+        v.h2() { v => v.text("Read but not saved yet") }
+        v.button("draft", d.recipe.title, .Open(.Draft))
+    }
+    if !s.cooking.is_empty() {
+        v.h2() { v => v.text("Cooking now") }
+        for dish in s.cooking {
+            if book.view.find(dish.recipe) is .Some(r) { route(mut v, r, "cook", r.title) }
+        }
+    }
+    v.field("search", "Find a recipe", s.query, kind: .Search, placeholder: "Title or ingredient") { move text => .Search(move text) }
+    let found = book.view.search(tag, s.query)
+    v.h2() { v => v.text(if s.query.is_empty() { txt.counted(found.len(), "recipe") } else { "${found.len()} found" }) }
+    for r in found {
+        v.link(Place { recipe: r.id.clone() }.address(), class: "pick") { v =>
+            v.span(class: "what") { v => v.text(r.title) }
+            v.span(class: "said") { v => v.text(txt.dotted([txt.counted(r.ingredients.len(), "ingredient"), serves(r), std.text.join(r.tags, ", ")])) }
+        }
+    }
+}
+
+priv fn serves(r: feasts.Recipe) -> str { if r.servings is .Some(n) { "serves $n" } else { "" } }
+
+priv fn route(mut v: web.View<Msg>, r: feasts.Recipe, screen: str, label: str) {
+    v.link(Place { recipe: r.id.clone(), screen: screen.clone() }.address(), class: "back") { v => v.text(label) }
+}
+
+priv fn recipe(r: feasts.Recipe, mut v: web.View<Msg>) {
+    v.div(class: "buttons") { v =>
+        v.text(serves(r))
+        for t in r.tags { v.link(Place { tag: t.clone() }.address()) { v => v.text(t) } }
+        if r.sourceUrl is .Some(url) && (url.starts_with("https://") || url.starts_with("http://")) {
+            v.link(url) { v => v.attr("data-native", ""); v.attr("target", "_blank"); v.attr("rel", "noopener noreferrer"); v.text("Where it's from") }
+        }
+        v.el("button") { v => v.attr("data-share", "/recipes/${txt.url_part(r.id)}"); v.text("Share") }
+    }
+    let picks = r.picks()
+    if !r.trip.is_empty() { v.h2() { v => v.text("On Groceries · ${r.on_groceries()}") } }
+    v.div(class: "card") { v =>
+        v.h2() { v => v.text("Ingredients") }
+        for i in r.ingredients {
+            v.p(key: i.id) { v =>
+                v.text(i.text())
+                if !r.trip.is_empty() {
+                    for p in picks { if p.ingredient == i.id { v.span(class: "said") { v => v.text(p.state()) } } }
+                }
+            }
+        }
+        if picks.any(|p: feasts.Pick| -> bool { p.ingredient.is_empty() }) {
+            v.h2() { v => v.text("Also for this trip") }
+            for p in picks { if p.ingredient.is_empty() { v.p() { v => v.text(txt.dotted([p.need.text(), p.state()])) } } }
+        }
+    }
+    if !r.steps.is_empty() {
+        v.div(class: "card") { v =>
+            v.h2() { v => v.text("Steps") }
+            for i in 0..r.steps.len() { v.p() { v => v.text("${i + 1}. ${r.steps[i].text}") } }
+        }
+    }
+    if r.notes is .Some(n) { v.h2() { v => v.text("Notes") }; v.p() { v => v.text(n) } }
+    if !r.createdBy.is_empty() {
+        let edited = if r.updatedBy.is_empty() || r.updatedBy == r.createdBy { "" } else { ", last edited by ${r.updatedBy}" }
+        v.p(class: "said") { v => v.text("Added by ${r.createdBy}$edited") }
+    }
+}
+
+priv fn change(s: State, r: feasts.Recipe, mut v: web.View<Msg>) {
+    let buy = s.place.screen == "buy"
+    if buy {
+        v.p() { v => v.text("Select what you need for this trip. Your recipe stays the same.") }
+        for i in 0..s.basket.picks.len() {
+            let p = s.basket.picks[i]
+            if p.need.checked { v.p() { v => v.text("${p.need.text()} · In the cart") }; continue }
+            let key = "pick-$i"
+            v.div(key: key, class: "row") { v =>
+                v.checkbox(key, p.need.text(), p.on) { _ => .Tick(i) }
+                v.span(class: "said") { v => v.text(p.about()) }
+                v.button("edit", "Edit", .Open(.Tweak(i)))
+            }
+        }
+        route(mut v, r, "edit", "Change what it usually needs")
+    } else {
+        v.p() { v => v.text("Changes here apply to every trip. Tick what you usually buy.") }
+        for i in r.ingredients {
+            let id = i.id.clone()
+            v.div(key: id, class: "row") { v =>
+                v.checkbox(id, i.text(), i.onList) { _ => .Usual(id.clone()) }
+                if !i.onList { v.span(class: "said") { v => v.text(feasts.AT_HOME) } }
+                v.button("edit", "Edit", .Open(.Ingredient(id.clone())))
+            }
+        }
+    }
+    v.form("add-${r.ingredients.len()}-${s.basket.picks.len()}", HOME, { move f => .Add(move f) }) { v =>
+        v.el("input", label: "Add an ingredient") { v => v.attr("name", "line"); v.attr("placeholder", if buy { "Just for this trip" } else { "Add an ingredient" }) }
+        v.submit("Add")
+    }
+    if buy { return }
+    if !r.ingredients.is_empty() && !r.steps.is_empty() {
+        v.h2() { v => v.text("What each step uses") }
+        for n in 0..r.steps.len() {
+            let step = r.steps[n]
+            let used = [i.name.clone() for i in r.ingredients if step.uses.contains(i.id)]
+            v.p() { v => v.text("${n + 1}. ${step.text}") }
+            v.p(class: "said") { v => v.text(if used.is_empty() { "Nothing picked" } else { std.text.join(used, ", ") }) }
+            v.button("uses-$n", "Choose for step ${n + 1}", .Open(.Uses(step.id.clone())))
+        }
+    }
+    v.button("details", "Edit the title, steps and notes", .Open(.Details))
+    v.button("text", "Edit it all as text", .Open(.Text))
+}
+
+priv fn actions(s: State, r: feasts.Recipe, mut v: web.View<Msg>) {
+    if !s.deleting.is_empty() { v.text("Deleting…"); return }
+    match s.place.screen {
+        "buy" => {
+            let n = feasts.wanted(s.basket.picks).len()
+            let open = r.trip.any(|x: list.Need| -> bool { !x.checked })
+            let label = if !open { "Add $n to Groceries" } else if n == 0 { "Take it off Groceries" } else { "Save, with $n to buy" }
+            v.button("shop", label, .Shop, class: "primary", disabled: !open && n == 0)
+        },
+        "edit" => route(mut v, r, "", "Done"),
+        "cook" => {
+            v.button("back", "Back", .Back, disabled: s.at() == 0)
+            v.button("timer", "Set a timer", .Open(.Timer))
+            if s.at() < r.steps.len() { v.button("next", "Next", .Forward, class: "primary") }
+            else { v.button("done", "Done", .Done, class: "primary") }
+        },
+        _ => {
+            route(mut v, r, "edit", "Edit")
+            if !r.steps.is_empty() { route(mut v, r, "cook", "Cook") }
+            if !r.trip.is_empty() {
+                v.link(s.lists, class: "primary") { v => v.attr("data-native", ""); v.text("Open Groceries") }
+                route(mut v, r, "buy", "Change what to buy")
+            } else if !r.buyable().is_empty() { route(mut v, r, "buy", "Add to Groceries") }
+            v.button("delete", "Delete", .Open(.Delete))
+        },
+    }
+}

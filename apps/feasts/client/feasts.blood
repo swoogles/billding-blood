@@ -1,0 +1,324 @@
+namespace feasts.client
+
+pub const HOME: str = "/next/index.html"
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct Place {
+    pub screen: str = ""
+    pub recipe: str = ""
+    pub tag: str = ""
+}
+
+priv fn asked(query: str, key: str) -> str { (try std.url.query_param(query, key)).ok() ?? "" }
+
+pub fn Place.of(address: str) -> Place {
+    let query = address.split("?").get_cloned(1) ?? ""
+    Place { screen: asked(query, "show"), recipe: asked(query, "recipe"), tag: asked(query, "tag") }
+}
+
+pub fn Place.address(p: Place) -> str {
+    let parts: Vec<str> = []
+    if !p.screen.is_empty() { parts.push("show=${txt.url_part(p.screen)}") }
+    if !p.recipe.is_empty() { parts.push("recipe=${txt.url_part(p.recipe)}") }
+    if !p.tag.is_empty() { parts.push("tag=${txt.url_part(p.tag)}") }
+    if parts.is_empty() { HOME } else { "$HOME?${std.text.join(parts, "&")}" }
+}
+
+impl web.Route for Place {
+    fn parse(path: str) -> Option<Self> { .Some(Place.of(path)) }
+    fn href(p: Self) -> str { p.address() }
+}
+
+
+/// A dish being cooked, and how far along: 0 is getting the ingredients out, then its steps from 1.
+@derive(std.Json, web.Wire)
+pub struct Cooking {
+    pub recipe: str,
+    pub at: u64 = 0,
+    /// The steps whose timers were started, or turned down, so they aren't offered again.
+    pub timed: Vec<str> = [],
+}
+
+@derive(std.Json, Default)
+pub struct Told { pub seed: str = "", pub cooking: Vec<Cooking> = [], pub lists: str = "" }
+/// The props: schema 1, then Told's JSON as a str goes on the wire (web/blood-web/start.js `props`).
+@derive(Default)
+pub struct Opened { pub told: Told = Told {} }
+
+impl web.Wire for Opened {
+    fn schema() -> u64 { 1 }
+    fn put(o: Self, mut out: web.WireOut) { out.str(std.json.encode(o.told)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(told) = try std.json.decode<Told>(src.str()?) else { fail .BadData }
+        Opened { told }
+    }
+}
+@derive(Eq, Show, web.Wire)
+pub enum Load { Loading, SignedOut, Ready, Failed(str) }
+
+/// An answer adapter.js passes on.
+@derive(std.Json)
+pub struct Answer {
+    pub key: str = ""
+    pub status: u64 = 0
+    pub body: str = ""
+}
+
+/// What the worker says waits, and what the server turned down since it was last asked.
+@derive(std.Json)
+pub struct Refused {
+    pub method: str = ""
+    pub path: str = ""
+    pub status: u64 = 0
+    pub why: str = ""
+}
+
+@derive(std.Json)
+pub struct Queue {
+    pub waiting: u64
+    pub signedOut: bool = false
+    pub refused: Vec<Refused> = []
+}
+
+pub fn sign_in_at(p: Place) -> str { "/auth/signin?return=${txt.url_part(p.address())}" }
+
+/// The page supplies a UUID prefix. Keep the remaining digits for ids unique on this page.
+pub fn id_of(seed: str, n: u64) -> str {
+    let digits = "0123456789abcdef"
+    let tail = ""
+    for i in 0..12u64 {
+        let d = (n >> ((11 - i) * 4)) & 15
+        tail = "$tail${digits[d..d + 1]}"
+    }
+    "${if seed.len() >= 24 { seed[0..24].clone() } else { "00000000-0000-4000-8000-" }}$tail"
+}
+
+@derive(std.Json)
+pub struct Book {
+    pub view: feasts.View = feasts.View {}
+    pub undo: Option<feasts.Recipe> = .None
+    pub draft: Option<feasts.Draft> = .None
+}
+
+/// Shared server types cross the island boundary as their usual JSON.
+pub struct Held { pub book: Book = Book {} }
+impl web.Wire for Held {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "feasts.client.Book") }
+    fn put(h: Self, mut out: web.WireOut) { out.str(std.json.encode(h.book)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(book) = try std.json.decode<Book>(src.str()?) else { fail .BadData }
+        Held { book }
+    }
+}
+
+/// Picks are temporary. Only the resulting needs ever go to the server.
+pub struct Basket { pub picks: Vec<feasts.Pick> = [] }
+impl web.Wire for Basket {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "feasts.client.Basket") }
+    fn put(b: Self, mut out: web.WireOut) {
+        out.str("${b.picks.len()}")
+        for p in b.picks {
+            out.str(p.ingredient)
+            out.str(p.usual)
+            out.str("${p.often}")
+            out.str("${p.on}")
+            out.str(std.json.encode(p.need))
+        }
+    }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let count = src.str()?
+        let n = std.num.parse_u64(count) catch { _ => fail .BadData }
+        let b = Basket {}
+        for _ in 0..n {
+            let ingredient = src.str()?
+            let usual = src.str()?
+            let often = src.str()? == "true"
+            let on = src.str()? == "true"
+            let .Ok(need) = try std.json.decode<list.Need>(src.str()?) else { fail .BadData }
+            b.picks.push(feasts.Pick { ingredient, usual, often, on, need })
+        }
+        b
+    }
+}
+
+@derive(Eq, Show, web.Wire)
+pub enum Sheet {
+    Closed, How, New, Draft, Text, Details, Ingredient(str), Uses(str), Tweak(u64), Delete,
+    Photos, Link, Timer, Tags
+}
+
+@derive(web.Wire)
+pub struct State {
+    pub place: Place = Place {}
+    pub held: Held = Held {}
+    pub load: Load = .Loading
+    pub seed: str = ""
+    pub made: u64 = 0
+    pub lists: str = ""
+    pub waiting: u64 = 0
+    pub flying: Vec<str> = []
+    pub started: bool = false
+    pub polling: bool = false
+    pub polls: u64 = 0
+    pub looking: bool = false
+    pub again: bool = false
+    pub away: bool = false
+    pub trouble: str = ""
+    pub deleting: str = ""
+    pub query: str = ""
+    pub sheet: Sheet = .Closed
+    pub fields: Vec<str> = []
+    pub problem: str = ""
+    pub selected: Vec<str> = []
+    pub reading: bool = false
+    pub photos: str = ""
+    pub basket: Basket = Basket {}
+    pub decided: bool = false
+    pub cooking: Vec<Cooking> = []
+    pub offer: u64 = 0
+    pub timer: str = ""
+    pub running: Vec<str> = []
+}
+
+pub enum Msg {
+    Went(Place)
+    Kept(Result<web.Reply, web.FetchErr>)
+    Got(Result<web.Reply, web.FetchErr>)
+    Queued(Result<web.Reply, web.FetchErr>)
+    Wrote(str, Result<web.Reply, web.FetchErr>)
+    Deleted(Result<web.Reply, web.FetchErr>)
+    Read(Result<web.Reply, web.FetchErr>)
+    Bridge(str)
+    Poll
+    Again
+    Search(str)
+    Tag(str)
+    Open(Sheet)
+    Typed(u64, str)
+    Select(str)
+    Submit(web.Form)
+    Extra
+    Usual(str)
+    Add(web.Form)
+    Tick(u64)
+    Shop
+    Undo
+    Dismiss
+    Forward
+    Back
+    Done
+    Start(u64, u64)
+    Minutes(str)
+    Skip
+}
+
+pub fn init(move o: Opened) -> State {
+    State { seed: o.told.seed, lists: o.told.lists, cooking: o.told.cooking }
+}
+
+pub fn State.recipe(s: State) -> Option<feasts.Recipe> { s.held.book.view.find(s.place.recipe) }
+
+pub fn State.id(mut s: State) -> str {
+    s.made += 1
+    id_of(s.seed, s.made)
+}
+
+pub fn State.prepare(mut s: State) {
+    let .Some(r) = s.recipe() else { return }
+    if s.place.screen == "buy" {
+        if s.decided { feasts.note_cart(mut s.basket.picks, r.trip) }
+        else { s.basket.picks = r.picks() }
+    }
+    if s.place.screen == "cook" && !s.cooking.any(|x: Cooking| -> bool { x.recipe == r.id }) {
+        s.cooking.push(Cooking { recipe: r.id.clone() })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Went(place) => {
+            s.place = place
+            s.sheet = .Closed
+            s.decided = false
+            s.offer = 0
+            if !s.place.recipe.is_empty() || !s.place.tag.is_empty() { s.held.book.undo = .None }
+            s.prepare()
+        },
+        .Search(q) => s.query = q,
+        .Tag(tag) => { s.sheet = .Closed; s.query = ""; c.navigate(Place { tag }.address(), replace: true) },
+        .Open(sheet) => s.open(move sheet),
+        .Typed(i, t) => { while s.fields.len() <= i { s.fields.push("") }; s.fields[i] = t },
+        .Select(id) => {
+            if s.selected.contains(id) { s.selected = s.selected.filter(|x: str| -> bool { x != id }) }
+            else { s.selected.push(id) }
+        },
+        .Submit(f) => s.submit(f.get("held") ?? "", false, mut c),
+        .Extra => s.submit("", true, mut c),
+        .Add(f) => {
+            let line = f.get("line") ?? ""
+            let .Some(r) = s.recipe() else { return }
+            if s.place.screen == "buy" {
+                let .Some(need) = list.Need.read(line) else { return }
+                s.basket.picks.push(feasts.Pick { need, on: true })
+                s.decided = true
+            } else {
+                let i = cookbook.read_ingredient(line, s.id())
+                if !i.name.is_empty() { s.save(r.with_ingredient(i), mut c) }
+            }
+        },
+        .Usual(id) => {
+            let .Some(r) = s.recipe() else { return }
+            for i in r.ingredients {
+                if i.id == id { s.save(r.with_ingredient(cookbook.Ingredient { onList: !i.onList, ..i.clone() }), mut c) }
+            }
+        },
+        .Tick(i) => {
+            if i < s.basket.picks.len() && !s.basket.picks[i].need.checked {
+                s.basket.picks[i].on = !s.basket.picks[i].on
+                s.decided = true
+            }
+        },
+        .Shop => s.shop(mut c),
+        .Undo => {
+            if s.held.book.undo.clone() is .Some(r) { s.save(r, mut c); s.held.book.undo = .None }
+        },
+        .Dismiss => s.held.book.undo = .None,
+        .Forward => s.advance(true, mut c),
+        .Back => s.advance(false, mut c),
+        .Done => s.finish(mut c),
+        .Start(n, i) => s.time_step(n, i),
+        .Minutes(length) => s.minutes(length, ""),
+        .Skip => s.skip(),
+        .Kept(reply) => s.kept(reply, mut c),
+        .Got(reply) => s.got(reply, mut c),
+        .Queued(reply) => s.queued(reply, mut c),
+        .Wrote(key, reply) => s.wrote(key, reply, mut c),
+        .Deleted(reply) => s.deleted(reply, mut c),
+        .Read(reply) => {
+            match reply {
+                .Ok(r) => s.read(200, r.text()),
+                .Err(.Status(code, why)) => s.read(code.to_u64(), why),
+                _ => s.read(0, ""),
+            }
+        },
+        .Poll => s.poll(mut c),
+        .Again => s.look(mut c),
+        .Bridge(json) => {
+            let .Ok(a) = try std.json.decode<Answer>(json) else { return }
+            if a.key == "read" { s.read(a.status, a.body) }
+            if a.key == "timers" { s.running = std.json.decode<Vec<str>>(a.body) ?? []; s.timer = "" }
+            if a.key == "changed" { s.look(mut c) }
+            if a.key == "away" { s.away = true }
+        },
+    }
+}
+
+pub fn part() -> web.Part<State, Msg, Opened> {
+    let p = web.Part.from("feasts", init, draw, on)
+    web.Part.on_mount(move p, mount)
+}
+
+pub fn islands(mut b: web.Bundle) { b.add(part()) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }

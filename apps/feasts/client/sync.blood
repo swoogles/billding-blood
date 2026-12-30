@@ -1,0 +1,130 @@
+namespace feasts.client
+
+pub const RECIPES: str = "/api/recipes"
+pub const OFFLINE: str = "No connection. Try again when you're online."
+
+pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+    c.fetch("kept", "$RECIPES?kept")
+}
+
+pub fn State.ahead(s: State) -> bool { s.waiting > 0 || !s.flying.is_empty() }
+
+priv fn State.keep(s: State, mut c: web.Cmds<Msg>) {
+    c.fetch("keep", "$RECIPES?keep", web.FetchOptions { method: .Put, body: .Json(std.json.encode(s.held.book.view)) })
+}
+
+priv fn State.show(mut s: State, body: str) {
+    let .Ok(view) = try std.json.decode<feasts.View>(body) else {
+        s.trouble = "Couldn't read the recipes."
+        if s.load != .Ready { s.load = .Failed(s.trouble.clone()) }
+        return
+    }
+    s.load = .Ready
+    s.cooking = s.cooking.filter(|x: Cooking| -> bool { view.find(x.recipe).is_some() })
+    s.held.book.view = view
+    s.prepare()
+}
+
+pub fn State.kept(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+    if reply is .Ok(r) && r.status == 200u16 { s.show(r.text()) }
+    s.poll(mut c)
+}
+
+pub fn State.poll(mut s: State, mut c: web.Cmds<Msg>) {
+    s.polls += 1
+    s.polling = true
+    c.fetch("queued", "$RECIPES?queued")
+}
+
+pub fn State.queued(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+    s.polling = false
+    s.started = true
+    if reply is .Ok(r) && (try std.json.decode<Queue>(r.text())) is .Ok(q) {
+        s.waiting = q.waiting
+        if q.signedOut { s.trouble = "Sign in again to send your changes." }
+        for refused in q.refused { s.trouble = "Couldn't save: ${refused.why}" }
+    }
+    if s.waiting == 0 { s.look(mut c) } else { s.away = true }
+}
+
+/// A live notification can arrive during a read or before the write that caused it returns.
+pub fn State.look(mut s: State, mut c: web.Cmds<Msg>) {
+    if !s.started || s.ahead() || !s.deleting.is_empty() { return }
+    if s.looking { s.again = true; return }
+    s.looking = true
+    c.fetch("view", RECIPES)
+}
+
+pub fn State.got(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+    s.looking = false
+    if s.ahead() || !s.deleting.is_empty() { s.keep(mut c); return }
+    match reply {
+        .Ok(r) => { s.away = false; s.show(r.text()) },
+        .Err(.Status(401, _)) | .Err(.Status(403, _)) => {
+            s.load = .SignedOut
+            s.held = Held {}
+            s.sheet = .Closed
+        },
+        _ => {
+            s.away = true
+            if s.load != .Ready { s.load = .Failed("No connection, and your recipes aren't on this device yet.") }
+        },
+    }
+    if s.again { s.again = false; s.look(mut c) }
+}
+
+/// Only complete replacements carry X-Op. The shared worker stamps X-Made-At and retries in order.
+priv fn State.send(mut s: State, method: web.Method, path: str, body: str, mut c: web.Cmds<Msg>) {
+    let op = s.id()
+    s.flying.push(op.clone())
+    s.keep(mut c)
+    c.fetch(op, path, web.FetchOptions { method, body: .Json(body.clone()), headers: [("X-Op", op.clone())] })
+}
+
+pub fn State.save(mut s: State, r: feasts.Recipe, mut c: web.Cmds<Msg>) {
+    if r.problem() is .Some(why) { s.trouble = why.clone(); return }
+    s.held.book.view.put_here(r)
+    s.send(.Put, "$RECIPES/${txt.url_part(r.id)}", std.json.encode(r), mut c)
+}
+
+pub fn State.shop(mut s: State, mut c: web.Cmds<Msg>) {
+    let .Some(r) = s.recipe() else { return }
+    let needs = feasts.wanted(s.basket.picks)
+    let trip = r.trip.filter(|n: list.Need| -> bool { n.checked })
+    for n in needs { trip.push(n.clone()) }
+    s.held.book.view.put_here(feasts.Recipe { trip, ..r.clone() })
+    s.send(.Post, "$RECIPES/${txt.url_part(r.id)}/groceries", std.json.encode(feasts.AddGroceries { needs: .Some(needs) }), mut c)
+    c.navigate(Place { recipe: r.id.clone() }.address(), replace: true)
+}
+
+pub fn State.wrote(mut s: State, key: str, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+    s.flying = s.flying.filter(|k: str| -> bool { k != key })
+    match reply {
+        .Ok(r) => {
+            if r.status == 202u16 { s.waiting += 1; s.away = true; return }
+        },
+        .Err(.Status(_, why)) => s.trouble = "Couldn't save: $why",
+        _ => s.trouble = "Couldn't confirm the save. Check your changes when you're online.",
+    }
+    s.look(mut c)
+}
+
+pub fn State.deleted(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+    let id = std.mem.replace(mut s.deleting, "")
+    match reply {
+        .Ok(_) => {
+            let was = s.held.book.view.find(id)
+            s.held.book.view.recipes = s.held.book.view.recipes.filter(|r: feasts.Recipe| -> bool { r.id != id })
+            s.cooking = s.cooking.filter(|x: Cooking| -> bool { x.recipe != id })
+            s.keep(mut c)
+            if s.place.recipe == id {
+                s.held.book.undo = was
+                s.query = ""
+                c.navigate(HOME, replace: true)
+            }
+        },
+        .Err(.Status(_, why)) => s.trouble = "Could not delete the recipe. $why",
+        _ => s.trouble = "Could not delete the recipe. $OFFLINE",
+    }
+    s.look(mut c)
+}

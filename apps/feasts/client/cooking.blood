@@ -1,0 +1,96 @@
+namespace feasts.client
+
+pub fn State.at(s: State) -> u64 {
+    for dish in s.cooking { if dish.recipe == s.place.recipe { return dish.at } }
+    0
+}
+
+pub fn State.advance(mut s: State, forward: bool, mut _c: web.Cmds<Msg>) {
+    let .Some(r) = s.recipe() else { return }
+    let n = s.at()
+    for i in 0..s.cooking.len() {
+        if s.cooking[i].recipe != r.id { continue }
+        if forward && n < r.steps.len() {
+            if n > 0 && !s.cooking[i].timed.contains(r.steps[n - 1].id) && !cookbook.waits_in(r.steps[n - 1].text).is_empty() {
+                s.offer = n
+            }
+            s.cooking[i].at += 1
+        } else if !forward && n > 0 {
+            s.offer = 0
+            s.cooking[i].at -= 1
+        }
+    }
+}
+
+pub fn State.finish(mut s: State, mut c: web.Cmds<Msg>) {
+    s.cooking = s.cooking.filter(|d: Cooking| -> bool { d.recipe != s.place.recipe })
+    c.navigate(Place { recipe: s.place.recipe.clone() }.address())
+}
+
+priv fn State.handled(mut s: State, step: str) {
+    for i in 0..s.cooking.len() {
+        if s.cooking[i].recipe == s.place.recipe && !s.cooking[i].timed.contains(step) { s.cooking[i].timed.push(step.clone()) }
+    }
+    s.offer = 0
+}
+
+pub fn State.skip(mut s: State) {
+    if s.recipe() is .Some(r) && s.offer > 0 && s.offer <= r.steps.len() { s.handled(r.steps[s.offer - 1].id) }
+}
+
+@derive(std.Json)
+priv struct Timer { key: str, label: str, seconds: u64 }
+
+pub fn State.time_step(mut s: State, n: u64, i: u64) {
+    let .Some(r) = s.recipe() else { return }
+    if n == 0 || n > r.steps.len() { return }
+    let step = r.steps[n - 1]
+    let waits = cookbook.waits_in(step.text)
+    if i >= waits.len() { return }
+    s.timer = std.json.encode(Timer { key: "${r.id}/${step.id}/$i", label: "Step $n: ${waits[i].about}", seconds: waits[i].seconds })
+    s.handled(step.id)
+}
+
+pub fn State.minutes(mut s: State, length: str, name: str) {
+    let .Some(seconds) = cookbook.typed_wait(length) else { s.problem = "Type a length such as 25, or 1 hour 10 minutes."; return }
+    let label = if name.trim().is_empty() { "${cookbook.wait_text(seconds)} timer" } else { txt.squished(name) }
+    s.timer = std.json.encode(Timer { key: s.id(), label, seconds })
+    s.sheet = .Closed
+}
+
+pub fn cooking(s: State, r: feasts.Recipe, mut v: web.View<Msg>) {
+    let n = s.at()
+    if n == 0 || n > r.steps.len() {
+        v.h2() { v => v.text("Get these out") }
+        v.div(class: "card prep") { v => for i in r.ingredients { v.p() { v => v.text(i.text()) } } }
+        return
+    }
+    let step = r.steps[n - 1]
+    v.div(class: "cook") { v =>
+        v.div(class: "card") { v =>
+            v.h2() { v => v.text("Step $n of ${r.steps.len()}") }
+            v.p(class: "instruction") { v => v.text(step.text) }
+            if n == r.steps.len() { v.p() { v => v.text("That's the last step.") } }
+            for at in [s.offer, n] {
+                if at == 0 || at > r.steps.len() { continue }
+                let timed = r.steps[at - 1]
+                let waits = cookbook.waits_in(timed.text)
+                if at == s.offer { v.p() { v => v.text("Set a timer for step $at?") } }
+                for i in 0..waits.len() {
+                    if !s.running.contains("${r.id}/${timed.id}/$i") {
+                        v.button("start-$at-$i", "Start ${cookbook.wait_text(waits[i].seconds)}", .Start(at, i), class: "primary")
+                    }
+                }
+                if at == s.offer { v.button("skip", "No", .Skip) }
+            }
+        }
+        v.div(class: "card") { v =>
+            v.h2() { v => v.text("For this step") }
+            for i in r.ingredients { if step.uses.contains(i.id) { v.p() { v => v.text(i.text()) } } }
+            v.div(class: "rest") { v =>
+                v.h2() { v => v.text("Everything else") }
+                for i in r.ingredients { if !step.uses.contains(i.id) { v.p() { v => v.text(i.text()) } } }
+            }
+        }
+    }
+}

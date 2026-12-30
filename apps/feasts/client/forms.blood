@@ -1,0 +1,249 @@
+namespace feasts.client
+
+/// A labelled field, which keeps what's typed in it as field `i`.
+priv fn text_field(s: State, mut v: web.View<Msg>, i: u64, name: str, label: str, kind: web.FieldKind = .Text, placeholder: str = "") {
+    let value = s.fields.get_cloned(i) ?? ""
+    let key = "field-$i"
+    v.label(key: key) { v =>
+        v.span() { v => v.text(label) }
+        v.el(if kind == .Area { "textarea" } else { "input" }, key: name, label: label) { v =>
+            if kind != .Area { v.attr("type", if kind == .Date { "date" } else { "text" }) }
+            v.attr("name", name)
+            if !placeholder.is_empty() { v.attr("placeholder", placeholder) }
+            v.value(value)
+            v.on(web.INPUT) { e => if e.composing { .None } else { .Some(.Typed(i, e.value.clone())) } }
+        }
+    }
+}
+
+priv fn choice(s: State, mut v: web.View<Msg>, i: u64, name: str, label: str, choices: Vec<str>) {
+    let value = s.fields.get_cloned(i) ?? ""
+    let key = "field-$i"
+    v.label(key: key) { v =>
+        v.span() { v => v.text(label) }
+        v.el("select", key: name, label: label) { v =>
+            v.attr("name", name)
+            v.on(web.CHANGE) { e => .Some(.Typed(i, e.value.clone())) }
+            for c in choices {
+                v.el("option", key: c) { v =>
+                    v.attr("value", c)
+                    if c == value { v.attr("selected", "") }
+                    v.text(c)
+                }
+            }
+        }
+    }
+}
+
+pub fn typed_of(r: feasts.Recipe) -> Vec<str> {
+    [
+        r.title.clone(), if r.servings is .Some(n) { "$n" } else { "" }, feasts.ingredients_text(r.ingredients), feasts.steps_text(r.steps),
+        (r.notes ?? "").clone(), std.text.join(r.tags, ", "), (r.sourceUrl ?? "").clone(),
+    ]
+}
+
+pub fn State.open(mut s: State, move sheet: Sheet) {
+    s.problem = ""
+    s.fields = []
+    s.selected = []
+    s.sheet = sheet
+    if s.sheet == .Draft && s.held.book.draft is .Some(d) { s.fields = typed_of(d.recipe) }
+    let .Some(r) = s.recipe() else { return }
+    match s.sheet {
+        .Text | .Details => s.fields = typed_of(r),
+        .Ingredient(id) => { for i in r.ingredients { if i.id == id { s.fields = feasts.ingredient_typed(i) } } },
+        .Uses(id) => { for step in r.steps { if step.id == id { s.selected = step.uses.clone() } } },
+        .Tweak(i) => { if i < s.basket.picks.len() { s.fields = [s.basket.picks[i].need.text()] } },
+        _ => {},
+    }
+}
+
+pub fn State.read(mut s: State, status: u64, body: str) {
+    s.reading = false
+    s.photos = ""
+    if status == 401 { s.load = .SignedOut; return }
+    if status != 200 { s.trouble = if body.is_empty() { OFFLINE } else { body.clone() }; return }
+    let .Ok(d) = try std.json.decode<feasts.Draft>(body) else { s.trouble = "Couldn't read that recipe."; return }
+    s.held.book.draft = .Some(d)
+    if s.place.recipe.is_empty() && s.sheet == .Closed { s.open(.Draft) }
+}
+
+pub fn State.submit(mut s: State, held: str, extra: bool, mut c: web.Cmds<Msg>) {
+    let values = s.fields.clone()
+    while values.len() < 7 { values.push("") }
+    s.trouble = ""
+    match s.sheet {
+        .Timer => { s.minutes(values[0], values[1]); return },
+        .Photos => {
+            if held.is_empty() { s.problem = "Choose photos or a PDF."; return }
+            s.photos = held.clone()
+            s.reading = true
+        },
+        .Link => {
+            if values[0].trim().is_empty() { s.problem = "Paste a link."; return }
+            s.reading = true
+            c.fetch("read", "/api/recipe-link/${s.id()}", web.FetchOptions {
+                method: .Post, body: .Json(std.json.encode(feasts.Link { url: values[0].trim() }))
+            })
+        },
+        .New | .Draft | .Text | .Details => {
+            let seed = s.id()
+            let was = if s.sheet == .New { feasts.Recipe { id: seed.clone(), title: "" } }
+                else if s.sheet == .Draft && s.held.book.draft is .Some(d) { d.recipe.clone() }
+                else { s.recipe() ?? return }
+            let servings = (try std.num.parse_u64(values[1].trim())).ok()
+            let ingredients = if s.sheet == .Details { was.ingredients.clone() }
+                else { feasts.groceries_first(feasts.read_ingredients(values[2], was.ingredients, seed)) }
+            let r = feasts.Recipe {
+                title: txt.squished(values[0]), servings: if servings == .Some(0) { .None } else { servings },
+                ingredients, steps: feasts.read_steps(values[3], was.steps, seed), notes: feasts.some_text(values[4]),
+                tags: feasts.read_tags(values[5]), sourceUrl: feasts.some_text(values[6]), ..was
+            }
+            if r.problem() is .Some(why) { s.problem = why.clone(); return }
+            s.save(r, mut c)
+            if s.sheet == .Draft { s.held.book.draft = .None }
+            if s.sheet == .New || s.sheet == .Draft { s.query = ""; c.navigate(Place { recipe: r.id.clone() }.address()) }
+        },
+        .Delete => {
+            if s.ahead() || !s.deleting.is_empty() { s.problem = "Wait for your changes to finish saving before deleting a recipe."; return }
+            let .Some(r) = s.recipe() else { return }
+            s.deleting = r.id.clone()
+            c.fetch("delete", "$RECIPES/${txt.url_part(r.id)}", web.FetchOptions { method: .Delete })
+        },
+        .Ingredient(id) => {
+            let .Some(r) = s.recipe() else { return }
+            let .Some(i) = r.ingredients.find(|x: cookbook.Ingredient| -> bool { x.id == id }) else { return }
+            if extra { s.save(r.without_ingredient(id), mut c) }
+            else {
+                match feasts.read_ingredient_form(values, i) {
+                    .Err(why) => { s.problem = why.clone(); return },
+                    .Ok(now) => s.save(r.with_ingredient(now), mut c),
+                }
+            }
+        },
+        .Uses(id) => {
+            let .Some(r) = s.recipe() else { return }
+            let picked: Vec<str> = []
+            for i in 0..r.ingredients.len() {
+                if s.selected.contains(r.ingredients[i].id) { picked.push(feasts.uses_label(i, r.ingredients[i])) }
+            }
+            s.save(r.with_uses(id, std.text.join(picked, ", ")), mut c)
+        },
+        .Tweak(n) => {
+            if n >= s.basket.picks.len() || s.basket.picks[n].need.checked { s.problem = "That item is no longer available."; return }
+            let .Some(need) = list.Need.read(values[0]) else { s.problem = "Enter what to buy."; return }
+            s.basket.picks[n].need = need.clone()
+            s.basket.picks[n].on = true
+            s.decided = true
+            if extra && s.recipe() is .Some(r) {
+                for i in r.ingredients {
+                    if i.id != s.basket.picks[n].ingredient { continue }
+                    let now = feasts.bought_as(i, need)
+                    s.basket.picks[n].usual = feasts.need_of(now).text()
+                    s.basket.picks[n].often = true
+                    s.save(r.with_ingredient(now), mut c)
+                    break
+                }
+            }
+        },
+        _ => {},
+    }
+    s.sheet = .Closed
+}
+
+pub fn sheet(s: State, mut v: web.View<Msg>) {
+    let title = match s.sheet {
+        .Closed => return,
+        .How | .New => "Add a recipe",
+        .Draft => "Check the recipe",
+        .Text | .Details => "Edit recipe",
+        .Delete => if s.recipe() is .Some(r) { "Delete “${r.title}”?" } else { return },
+        .Ingredient(_) => "Ingredient",
+        .Uses(_) => "What this step uses",
+        .Tweak(_) => "What to buy",
+        .Link | .Photos => "Read a recipe",
+        .Timer => "Set a timer",
+        .Tags => "Change tag",
+    }
+    v.div(key: "scrim", class: "scrim") { v => v.on_click(.Open(.Closed)) }
+    let key = "sheet-$title"
+    v.el("dialog", key: key, class: "sheet", label: title) { v =>
+        v.attr("open", "")
+        v.attr("aria-modal", "true")
+        v.form("form", HOME, { move f => .Submit(move f) }) { v =>
+            v.h2() { v => v.text(title) }
+            if !s.problem.is_empty() { v.p(class: "about problem", role: "alert") { v => v.text(s.problem) } }
+            match s.sheet {
+                .How => {
+                    v.button("new", "Type it in", .Open(.New))
+                    v.button("link", "From a link", .Open(.Link))
+                    v.button("photos", "From photos or a PDF", .Open(.Photos))
+                },
+                .Tags => {
+                    for (t, count) in s.held.book.view.tags() { v.button(t, "$t · $count", .Tag(t.clone())) }
+                },
+                .Link | .Photos => {
+                    v.p() { v => v.text("Claude reads it online. Check the recipe before saving.") }
+                    if s.sheet == .Link { text_field(s, mut v, 0, "url", "Link") }
+                    else {
+                        let label = "Up to ${feasts.MAX_PHOTOS} photos or PDFs"
+                        v.el("input", label: label) { v =>
+                            v.attr("type", "file"); v.attr("multiple", ""); v.attr("accept", "image/*,application/pdf")
+                        }
+                        v.el("input") { v => v.attr("type", "hidden"); v.attr("name", "held") }
+                    }
+                    v.submit("Read it", class: "primary")
+                },
+                .New | .Text | .Details | .Draft => {
+                    if s.sheet == .Draft && s.held.book.draft is .Some(d) {
+                        v.p(class: "about") { v => v.text(std.text.join(d.warnings, " ")) }
+                    }
+                    text_field(s, mut v, 0, "title", "Title")
+                    text_field(s, mut v, 1, "servings", "Serves")
+                    if s.sheet != .Details { text_field(s, mut v, 2, "ingredients", "Ingredients", .Area, "One per line") }
+                    text_field(s, mut v, 3, "steps", "Steps", .Area, "Leave a blank line between steps")
+                    text_field(s, mut v, 4, "notes", "Notes", .Area)
+                    text_field(s, mut v, 5, "tags", "Tags", .Text, "Separate with commas")
+                    text_field(s, mut v, 6, "source", "Link to where it's from")
+                    v.submit("Save", class: "primary")
+                },
+                .Ingredient(_) => {
+                    text_field(s, mut v, 0, "amount", "Amount")
+                    text_field(s, mut v, 1, "unit", "Unit")
+                    text_field(s, mut v, 2, "name", "Name")
+                    text_field(s, mut v, 3, "prep", "Preparation")
+                    choice(s, mut v, 4, "buy", "When it goes on Groceries", [feasts.BUY_IT, feasts.AT_HOME])
+                    v.submit("Save", class: "primary")
+                    v.button("remove", "Remove", .Extra, class: "danger")
+                },
+                .Uses(_) => {
+                    if s.recipe() is .Some(r) {
+                        for i in r.ingredients {
+                            let id = i.id.clone()
+                            v.checkbox(id, i.text(), s.selected.contains(id)) { _ => .Select(id.clone()) }
+                        }
+                    }
+                    v.submit("Save", class: "primary")
+                },
+                .Tweak(n) => {
+                    text_field(s, mut v, 0, "need", "What to buy")
+                    v.submit("This trip", class: "primary")
+                    if n < s.basket.picks.len() && !s.basket.picks[n].ingredient.is_empty() { v.button("always", "Every trip", .Extra) }
+                },
+                .Delete => v.submit("Delete", class: "danger"),
+                .Timer => {
+                    v.div(class: "buttons") { v =>
+                        for t in ["1 minute", "3 minutes", "5 minutes", "10 minutes", "15 minutes", "20 minutes", "30 minutes", "45 minutes", "1 hour"] {
+                            v.button(t, t, .Minutes(t.clone()))
+                        }
+                    }
+                    text_field(s, mut v, 0, "minutes", "Minutes")
+                    text_field(s, mut v, 1, "label", "What it's for")
+                    v.submit("Start", class: "primary")
+                },
+                .Closed => {},
+            }
+            v.button("cancel", "Cancel", .Open(.Closed))
+        }
+    }
+}
