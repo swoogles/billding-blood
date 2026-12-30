@@ -1212,9 +1212,8 @@ outside `apps/discuss`, `workspace.blood` and this file changed.
   copies (the canvas page shares at once, falling back to a dialog). The server's invite links still lead to the canvas page (`/join/…` →
   `/?join=`); the preview takes `?join=` too. Forms open in place, not as dialogs. Leaving a recording asks in place.
 - **Regressions:** turns and the episode play only with a connection (the canvas page keeps each whole on the device, `web/files.js`);
-  no "Loading… n%" while one loads; the bar has words but no icons; on
-  WebKit, a turn pressed may need its play control pressed too (playing starts after the press's handler); turn times use the reader's
-  clock turns worked out when the page opens.
+  no "Loading… n%" while one loads; on WebKit, a turn pressed may need its play control pressed too (playing starts after the press's
+  handler); turn times use the reader's clock turns worked out when the page opens.
 - **Handwritten JS:** `adapter.js` 79 lines (clock 9, the bridge 6, the modules and orders 15, the player 13, sharing 16, imports and
   `start()` 8), on the canvas page's `tape.js`, `live.js` and `files.js`. The canvas app's own was `app.js`, 4 lines on the shared `page.js`.
 - **Shared pieces that would help:** an order channel from the island to the page (Help, Bus and this app each wrote a hidden-field

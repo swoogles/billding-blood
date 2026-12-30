@@ -11,6 +11,21 @@ const webkit = process.env.BROWSER === 'webkit'
 const hasNot = (p, word) => async () => !(await words(p)).includes(word)
 const button = (p, name) => p.getByRole('button', { name, exact: true })
 
+async function bar(p, ...actions) {
+  const controls = p.locator('nav.actions button, #apps > :is(a, button):visible')
+  const bounds = await controls.evaluateAll(buttons => buttons.map(b => {
+    const { left, right, top, bottom, width } = b.getBoundingClientRect()
+    const row = b.parentElement.getBoundingClientRect()
+    const fits = width > 0 && b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight &&
+      left >= Math.max(0, row.left) && right <= Math.min(innerWidth, row.right) && top >= 0 && bottom <= innerHeight
+    const icon = !!b.querySelector('svg[aria-hidden="true"][stroke="currentColor"] path')
+    return { label: b.textContent.trim(), icon, fits, left, right }
+  }))
+  const labels = [...actions, 'Current version', 'Account']
+  check(`${labels.join(', ')} keep their words and icons and fit on the phone`,
+    bounds.length === labels.length && labels.every(label => bounds.some(b => b.label === label && b.icon && b.fits)), bounds)
+}
+
 // WebKit has no pretend microphone, so there it's a stand-in that "records" two seconds of silence, as e2e/discuss.cjs does.
 // Leaving a page while its worker installs leaves it installing for good in Playwright's WebKit, so each waits for it first (ready).
 const microphone = p => p.addInitScript(webkit => {
@@ -53,6 +68,8 @@ run(async person => {
   await ready(ana)
   await ana.reload()
   await until('their own page', has(ana, 'Record a podcast together', 'Others see you as Ana', 'None yet'))
+  await bar(ana, 'Start a discussion')
+  await shot(ana, 'discuss-next-home')
   check('a heading, and the discussions a section', await ana.getByRole('heading', { level: 1 }).textContent() === 'Record a podcast together' && await ana.getByRole('region', { name: 'Your discussions' }).isVisible())
   await press(ana, 'Change')
   check('the name is there to change', await ana.getByRole('textbox', { name: 'Name' }).inputValue() === 'Ana')
@@ -64,6 +81,7 @@ run(async person => {
   const talk = new URL(ana.url()).searchParams.get('talk')
   check('with its address', talk === sql(`SELECT id FROM distributed_discussion.discussions WHERE topic = 'Tea or coffee ${n}'`), talk)
   await shot(ana, 'discuss-next-new')
+  await bar(ana, 'Record', 'Share invite')
 
   // Who gets in.
   const bo = await person('discuss', BO, HOME)
@@ -87,6 +105,7 @@ run(async person => {
   await press(ana, 'Share invite')
   const link = await until('a link', () => sql(`SELECT token FROM distributed_discussion.invite_links WHERE discussion_id = '${talk}'`))
   await until('shown to pass on', async () => (await ana.getByRole('textbox', { name: 'Invite link' }).inputValue()) === `${site}/join/${link}`)
+  await bar(ana, 'Record', 'Share invite')
   await press(ana, 'Share invite')
   await nap(300)
   check('which is used again', sql(`SELECT count(*) FROM distributed_discussion.invite_links WHERE discussion_id = '${talk}'`) === '1')
@@ -108,6 +127,7 @@ run(async person => {
   // Turns.
   await press(ana, 'Record')
   await until('recording', has(ana, 'Recording 0:00', 'Stop'))
+  await bar(ana, 'Stop', 'Throw away')
   await shot(ana, 'discuss-next-recording')
   await until('the other waits', has(bo, 'Ana Luna is talking, for'))
   await shot(bo, 'discuss-next-waiting')
@@ -116,6 +136,7 @@ run(async person => {
   await until('it counts', has(ana, 'Recording 0:02'))
   await press(ana, 'Stop')
   await until('something to hear first', has(ana, '0:02 recorded', 'Send', 'Throw away', 'Your recording'))
+  await bar(ana, 'Send', 'Throw away')
   check('in the player', await ana.evaluate(() => document.querySelector('audio').src.startsWith('blob:')))
   await shot(ana, 'discuss-next-recorded')
   check('which is only on their page', held.size === 0 && sql(`SELECT count(*) FROM distributed_discussion.segments WHERE discussion_id = '${talk}'`) === '0')
@@ -194,8 +215,13 @@ run(async person => {
   await until('until its time is up', has(cy, 'Your turn, if you like'), 8000)
 
   // No microphone.
-  await cy.evaluate(() => Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => { throw new DOMException('no', 'NotAllowedError') } } }))
+  await cy.evaluate(() => Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
+    getUserMedia: () => new Promise((_, reject) => { window.refuseMic = () => reject(new DOMException('no', 'NotAllowedError')) }),
+  } }))
   await press(cy, 'Record')
+  await until('asking for the microphone', has(cy, 'Waiting for the microphone'))
+  await bar(cy, 'Cancel')
+  await cy.evaluate(() => window.refuseMic())
   await until('a refused microphone says what to do', has(cy, 'Recording needs your microphone', 'Record'))
   check('without taking the stick', sql(`SELECT count(*) FROM distributed_discussion.sticks WHERE discussion_id = '${talk}' AND expires_at > now()`) === '0')
 

@@ -116,7 +116,7 @@ priv fn home(s: State, mut v: web.View<Msg>) {
         if s.sheet == .Topic { form(s, mut v, "Start a discussion", "", "What should we talk about?", "Start it") }
     }
     v.nav(class: "actions", label: "DistributedDiscussion") { v =>
-        if h.canStart { v.button("new", "Start a discussion", .Open(.Topic), class: "primary") }
+        if h.canStart { action(mut v, "new", "Start a discussion", .Open(.Topic), "primary") }
     }
 }
 
@@ -219,22 +219,50 @@ priv fn talk(s: State, mut v: web.View<Msg>) {
     v.nav(class: "actions", label: "Discussion") { v => actions(s, mut v) }
 }
 
+/// Paths from web/bottom-bar.js. The canvas uses new (add) and cancel (clear), including for Throw away.
+priv fn icon(mut v: web.View<Msg>, key: str) {
+    let path = match key {
+        "new" => "M12 4v16M4 12h16",
+        "cancel" => "M5 5l14 14M5 19 19 5",
+        "stop" => "M6 6h12v12H6z",
+        "send" => "M21 3 3 10l7 4 4 7zM21 3 10 14",
+        "record" => "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8",
+        "share" => "M12 15V3m-5 5 5-5 5 5M5 12H3v9h18v-9h-2",
+        _ => return,
+    }
+    v.html(web.Html.trusted("<svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"$path\"/></svg>"))
+}
+
+priv fn action(mut v: web.View<Msg>, key: str, label: str, msg: Msg, kind: str) {
+    v.el("button", key: key, class: kind) { v =>
+        v.attr("type", "button")
+        v.on_click(msg.clone())
+        icon(mut v, key)
+        v.text(label)
+    }
+}
+
 /// The bar along the bottom: what can be done now.
 priv fn actions(s: State, mut v: web.View<Msg>) {
     if s.sending { return }
     let state = s.tape.state.clone()
-    if state == "asking" || state == "open" { v.button("cancel", "Cancel", .Discard); return }
-    if state == "recording" { v.button("stop", "Stop", .Stop, class: "danger"); v.button("discard", "Throw away", .Discard); return }
-    if state == "done" { v.button("send", "Send", .Send, class: "primary"); v.button("discard", "Throw away", .Discard); return }
-    if s.talk.view.stick.is_free() { v.button("record", "Record", .Record, class: "primary") }
+    if state == "asking" || state == "open" { action(mut v, "cancel", "Cancel", .Discard, ""); return }
+    if state == "recording" || state == "done" {
+        if state == "recording" { action(mut v, "stop", "Stop", .Stop, "danger") }
+        else { action(mut v, "send", "Send", .Send, "primary") }
+        action(mut v, "cancel", "Throw away", .Discard, "")
+        return
+    }
+    if s.talk.view.stick.is_free() { action(mut v, "record", "Record", .Record, "primary") }
     let t = s.talk.view.clone()
-    if t.invite.is_empty() { v.button("share", "Share invite", .Invite) }
+    if t.invite.is_empty() { action(mut v, "share", "Share invite", .Invite, "") }
     else {
         // adapter.js passes it on: the share sheet, or else copied.
         v.el("button", key: "share") { v =>
             v.attr("type", "button")
             v.attr("data-share", t.invite)
             v.attr("data-share-text", "Join “${t.topic}”, a podcast we're recording together")
+            icon(mut v, "share")
             v.text("Share invite")
         }
     }

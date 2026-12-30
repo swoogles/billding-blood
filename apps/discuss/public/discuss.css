@@ -83,12 +83,16 @@ form input { min-height: 44px; padding: 0 12px; border: 1px solid var(--edge); b
 .actions + #apps, body:has(.actions) #apps { grid-column: apps }
 .actions :is(a, button), #apps :is(a, button) {
   flex: 0 1 auto; min-width: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px;
-  padding: 2px 12px; border: 0; border-radius: 12px; background: none; color: var(--soft);
-  font: 600 15px/1.1 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
+  padding: 2px 4px; border: 0; border-radius: 12px; background: none; color: var(--soft);
+  font: 600 13px/1.1 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
 }
 #apps :is(a, button) { flex: 0 0 64px; font-size: 13px }
-#apps svg { width: 23px; height: 23px; padding: 2px 10px; border-radius: 20px }
+.actions svg, #apps svg { width: 23px; height: 23px; padding: 2px 10px; border-radius: 20px }
+.actions button { flex: 1 1 64px }
+.actions button:only-child { flex-direction: row; gap: 10px; font-size: 15px }
+.actions button:only-child svg { flex: none }
 .actions button.primary { color: var(--purple); font-weight: 750 }
+.actions button.primary svg { background: var(--purple); color: var(--card); padding: 8px; border-radius: 50%; box-shadow: 0 2px 4px #0002 }
 .actions button.danger { color: var(--red); font-weight: 750 }
 @media (hover: hover) { .actions :is(a, button):hover, #apps :is(a, button):hover { background: var(--paper) } }
 
