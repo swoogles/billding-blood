@@ -576,6 +576,13 @@ and there should be easily clicked links between the current and the preview ver
   `/next` prefix first.
 - **Paused here at the user's request** after this release, until they say to go on.
 
+**A faster test loop (approved 2026-12-30, options 1–3):** `e2e/all.cjs` also runs every blood-web suite
+(`apps/<app>/tests`, but screenshots and measurements) in Chromium and WebKit, eight at a time; `--changed` runs only what
+`e2e/affected.cjs` says a change can break; a failure runs once more alone and is "flaky" if it passes. Measured on this
+M1 Max (10 cores), all 84 runs: 244 s at 5 at a time, 150 s at 8, 133 s at 10. Before, the previews ran one after another
+for well over ten minutes, on top of the canvas run. A change inside one app: Bus 2 runs in 22 s; a Lists server change
+12 in 44 s; documentation, none. Workers no longer need to run suites twice: once, with the rerun, is the rule.
+
 ## Migrating every app (approved 2026-12-30)
 
 **The recipe** (School is the worked example; each app is done in its own worktree and branch,
@@ -1296,3 +1303,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-30 | Sayings | `blood-web-sayings` | preview 93 checks 3× in Chromium and WebKit; 9 client tests; `blood test`, `./build.sh`, `e2e/sayings.cjs` | Adds and deletes queue in the shared worker; photos need a connection; not pushed | Review, then merge with the other branches |
 | 2026-12-30 | Previews live; Sayings, Discuss, Lists | `main` | all ten preview suites (and Lists shopping/queue, Santa organize, School menus, Highlights pilot) in Chromium and WebKit; `blood test` 772/772; `e2e/all.cjs` all but `dance` (known) and `highway` (passes alone) | Every finished preview served at /next/ with links both ways | Paused for the user |
 | 2026-12-30 | Bus wheel and motion, Lists motion | `main` | every preview suite in Chromium and WebKit (32 runs, 6 at a time, 86 s); `blood test` 779/779; `e2e/all.cjs` all but `dance` | A real time wheel, sliding rides and the swipe hint in Bus; rows that spring and fly to the cart in Lists; the motion runtime shared | Paused; then the faster test loop |
+| 2026-12-30 | Faster test loop | `main` | `e2e/all.cjs` all 84 runs at 8 at a time: only `dance` (known); `--changed` picks checked by hand on 13 kinds of change; `tools/apps.test.mjs` 4/4 | Previews in the runner in both browsers, `--changed`, rerun-once flakes; 150 s for everything, seconds for one app | Paused for the user |

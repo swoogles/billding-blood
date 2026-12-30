@@ -3,7 +3,7 @@
 - Read README.md first: what's shared, and how to add an app. DEPLOY.md has the steps for Fly.
 - Other agents push to `main` too. Work in a worktree, fetch and rebase before pushing or deploying, and deploy only what's on `main`.
 - Always finish repository changes by testing, committing, pushing to `main`, and deploying production per `DEPLOY.md`. Verify the Fly release and `https://billdingsoftware.com/__health` before reporting completion. If blocked, report the blocker and which commit is live. The lead agent ships delegated work together.
-- Other agents use the same Postgres too. Test and experiment on a database of your own, never on `billding_blood`: the browser tests make and drop theirs (`node e2e/all.cjs …`, or one suite by itself), and `node e2e/copies.cjs make <what>` gives you one for anything else, with `node e2e/copies.cjs port` for a server of your own. Drop it when you're done.
+- Other agents use the same Postgres too. Test and experiment on a database of your own, never on `billding_blood`: the browser tests make and drop theirs (`node e2e/all.cjs --changed` while working, `node e2e/all.cjs` before shipping, or one suite by itself), and `node e2e/copies.cjs make <what>` gives you one for anything else, with `node e2e/copies.cjs port` for a server of your own. Drop it when you're done.
 - This repository is public: no secrets, family details or real people in code, tests or commits.
 
 ## Post a highlight when Blood shines
