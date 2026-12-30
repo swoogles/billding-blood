@@ -268,7 +268,7 @@ canvas.onpointerdown = e => {
   if (tap && !aiming) holding = setTimeout(() => {
     if (tap?.pointerId !== e.pointerId) return
     tap = null
-    hole = { at:local(e), id:e.pointerId }
+    hole = { at:local(e), id:e.pointerId, since:performance.now() }
     hint(false)
     navigator.vibrate?.(15)
     dirty = true
@@ -318,6 +318,42 @@ const stars = ['#68d9ff', '#ffa060'].map(color => {
   c.fillRect(0, 0, 48, 48)
   return tile
 })
+// Big enough to see around the finger holding it: a halo, a spinning disk, and rings falling in.
+function drawHole(x, y, seconds) {
+  const grow = Math.min(1, seconds/.25), r = 120*(1-(1-grow)**3)
+  const halo = ctx.createRadialGradient(x,y,r*.15,x,y,r)
+  halo.addColorStop(0,'#ffb46a66')
+  halo.addColorStop(.35,'#c86cff2e')
+  halo.addColorStop(1,'#c86cff00')
+  ctx.fillStyle = halo
+  ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fill()
+  ctx.lineCap = 'round'
+  for (let k = 0; k < 3; k++) {
+    // Each ring takes 1.2 s to shrink from the edge to the core, brightening as it goes.
+    const t = (seconds/1.2 + k/3) % 1, ring = r*(1-t*.8)
+    ctx.strokeStyle = `rgba(255,214,160,${(t*.7).toFixed(3)})`
+    ctx.lineWidth = 1.5 + t*2
+    ctx.beginPath(); ctx.arc(x,y,ring,0,2*Math.PI); ctx.stroke()
+  }
+  ctx.save()
+  ctx.translate(x,y)
+  ctx.scale(1,.45)
+  for (let k = 0; k < 6; k++) {
+    const start = seconds*2.4 + k*Math.PI/3
+    ctx.strokeStyle = k % 2 ? '#ffe7c4' : '#ff9a50'
+    ctx.lineWidth = 6
+    ctx.beginPath(); ctx.arc(0,0,r*.42,start,start+.7); ctx.stroke()
+  }
+  ctx.restore()
+  ctx.fillStyle = '#000'
+  ctx.shadowColor = '#ffcf94'
+  ctx.shadowBlur = 18
+  ctx.beginPath(); ctx.arc(x,y,r*.2,0,2*Math.PI); ctx.fill()
+  ctx.shadowBlur = 0
+  ctx.strokeStyle = '#fff1d6'
+  ctx.lineWidth = 2
+  ctx.stroke()
+}
 function draw(snapshot, alpha) {
   const { frame: f, count, boxLength } = snapshot
   const w = canvas.clientWidth, h = canvas.clientHeight, d = Math.min(devicePixelRatio, 2)
@@ -434,16 +470,7 @@ function draw(snapshot, alpha) {
     }
     ctx.stroke()
   }
-  if (hole) {
-    const [x,y] = hole.at, glow = ctx.createRadialGradient(x,y,9,x,y,34)
-    glow.addColorStop(0,'#ffd9a0')
-    glow.addColorStop(.25,'#ff9a5088')
-    glow.addColorStop(1,'#ff9a5000')
-    ctx.fillStyle = glow
-    ctx.beginPath(); ctx.arc(x,y,34,0,2*Math.PI); ctx.fill()
-    ctx.fillStyle = '#000'
-    ctx.beginPath(); ctx.arc(x,y,10,0,2*Math.PI); ctx.fill()
-  }
+  if (hole) drawHole(...hole.at, (performance.now()-hole.since)/1000)
   const diameter = snapshot.unit >= .5 ? 52 : Math.max(snapshot.unit < 1e-5 ? 1.3 : 2.5, Math.min(14, 630*Math.sqrt(snapshot.unit)))
   if (renderStars) return renderStars(snapshot, [a,b,c,s], scale, zoom, diameter*d, alpha, center, remapped ? prior : null)
   ctx.globalCompositeOperation = 'lighter'
@@ -698,7 +725,7 @@ function animate(now) {
     draw(latest, alpha)
     frames++
     record.frame(now)
-    dirty = alpha < 1
+    dirty = alpha < 1 || !!hole // the hole keeps moving, even paused
   }
   earn(now)
   dispatch()
