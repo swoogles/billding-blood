@@ -1,0 +1,46 @@
+/// Lines of code written in each language, everywhere on GitHub. Code search says how many files there are, not how
+/// long they are, so it's asked how many in each band of sizes, and each band's bytes become lines at that band's own
+/// bytes to a line.
+namespace bloodwins
+
+/// The bands' edges, in bytes. GitHub doesn't search files over 384 KB.
+pub const BANDS: Vec<u64> = [0, 100, 200, 400, 700, 1000, 1500, 2000, 3000, 4500, 6500, 10_000, 15_000, 22_000, 30_000, 45_000, 65_000, 100_000, 150_000, 250_000, 384_001]
+
+/// What finds code written in it. `.rt` is used by other things too; Rattle's have functions.
+pub fn Repo.search(r: Repo) -> str { match r { .Blood => "extension:blood", .Rattle => "extension:rt fn" } }
+
+/// What finds its files in band `i`, from one edge to just under the next.
+pub fn band_search(r: Repo, i: u64) -> str { "${r.search()} size:${BANDS[i]}..${BANDS[i + 1] - 1}" }
+
+pub fn band_count() -> u64 { BANDS.len() - 1 }
+
+/// About how long a file in band `i` is: in the middle of it, as sizes go up by times rather than by adding.
+pub fn band_size(i: u64) -> f64 {
+    if BANDS[i] == 0 { return 60.0 }
+    std.f64.sqrt((BANDS[i] * BANDS[i + 1]).to_f64())
+}
+
+/// Bytes to a line, for files about `size` long: measured from 180 of each, found by these searches, on 2026-12-30.
+/// Longer files have longer lines.
+pub fn bytes_per_line(r: Repo, size: f64) -> f64 {
+    let measured: Vec<(f64, f64, f64)> = [(1000.0, 38.0, 23.4), (3000.0, 38.3, 29.0), (10_000.0, 41.6, 28.1), (30_000.0, 42.4, 31.2), (100_000.0, 44.1, 38.2)]
+    for (under, blood, rattle) in measured { if size < under { return match r { .Blood => blood, .Rattle => rattle } } }
+    match r { .Blood => 47.4, .Rattle => 47.2 }
+}
+
+/// What one sweep found of one language.
+@derive(Copy, Eq, Show)
+pub struct Tally { pub files: u64, pub bytes: u64, pub lines: u64 }
+
+/// From how many files are in each band.
+pub fn tally(r: Repo, files_in_band: Vec<u64>) -> Tally {
+    let (files, bytes, lines) = (0u64, 0.0f64, 0.0f64)
+    for i in 0..files_in_band.len() {
+        let size = band_size(i)
+        let n = files_in_band[i].to_f64()
+        files += files_in_band[i]
+        bytes += n * size
+        lines += n * size / bytes_per_line(r, size)
+    }
+    Tally { files, bytes: std.f64.round(bytes).to_u64(), lines: std.f64.round(lines).to_u64() }
+}

@@ -1,0 +1,23 @@
+namespace bloodwins
+
+test "each band is searched from one edge to just under the next, up to what GitHub searches" {
+    assert band_count() == 20
+    assert band_search(.Blood, 0) == "extension:blood size:0..99"
+    assert band_search(.Rattle, 19) == "extension:rt fn size:250000..384000"
+}
+
+test "files become lines at their own band's length of line" {
+    // 100 Blood files of about 300 bytes, at 38 bytes a line; 10 Rattle files of about 316 KB, at 47.2.
+    let counts: Vec<u64> = [0, 0, 100]
+    let t = tally(.Blood, counts)
+    assert t.files == 100 && t.bytes == 28_284 && t.lines == 744
+    let big: Vec<u64> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10]
+    let r = tally(.Rattle, big)
+    assert r.files == 10 && r.bytes == 3_098_391 && r.lines == 65_644
+}
+
+test "a count that's only begun has no pace yet, and isn't taken for a gain" {
+    let fresh = Race { blood: [Point { at: 0, count: 1000 }, Point { at: 3600, count: 1010 }], rattle: [Point { at: 0, count: 5000 }, Point { at: 3600, count: 5000 }] }
+    let o = fresh.outlook()
+    assert o.blood_pace == 0.0f64 && o.meets_in() is .None && fresh.counted_for() == 3600
+}

@@ -44,7 +44,7 @@ under `web/apps/`; the final column is the browser suite to start with.
 | TRMNL `trmnl` | Queued writes, `ical`, `ink`, `panel` | Device settings and screen rotation | `trmnl`, `display` |
 | Help `help` | `Page.viewed`, file chunks, `pdftext`, vault | Private state stays off device; revision checks | `help` |
 | Hali `hali` | Stage rows, `Page.send_photos`, bucket | Album and `reel` Wasm playback | `hali` |
-| Blood Wins `bloodwins` | Stage rows, hero row, `kit.Drawing`, admin alerts | GitHub polling, lead changes, chart paths | `bloodwins` |
+| Blood Wins `bloodwins` | Stage rows, hero row, keyed `kit.Drawing`s, admin alerts | GitHub stars, lines estimated from code search, lead changes, chart paths | `bloodwins` |
 
 ### Where a new feature should go
 

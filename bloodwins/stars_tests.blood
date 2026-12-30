@@ -1,6 +1,6 @@
 namespace bloodwins
 
-priv fn at(hours: i64, stars: u64) -> Point { Point { at: hours * 3600, stars } }
+priv fn at(hours: i64, count: u64) -> Point { Point { at: hours * 3600, count } }
 
 test "the lead changes hands only when one passes the other" {
     assert turn(.None, 10, 20) == .Starts(.Rattle)
@@ -13,10 +13,10 @@ test "the lead changes hands only when one passes the other" {
 
 test "stars between counts are read off the line between them" {
     let points: Vec<Point> = [at(1, 100), at(3, 300)]
-    assert stars_at(points, 0) == 0.0f64
-    assert stars_at(points, 2 * 3600) == 200.0
-    assert stars_at(points, 9 * 3600) == 300.0
-    assert stars_at([], 5) == 0.0f64
+    assert count_at(points, 0) == 0.0f64
+    assert count_at(points, 2 * 3600) == 200.0
+    assert count_at(points, 9 * 3600) == 300.0
+    assert count_at([], 5) == 0.0f64
 }
 
 test "where the one behind catches up, at the pace of the last day" {
@@ -43,10 +43,10 @@ test "the race fits its box, with a line across every round number of stars" {
     assert step_for(34_350.0) == 10_000
     assert step_for(4_000.0) == 1_000
     assert step_for(9.0) == 2
-    let r = Race { blood: [at(0, 0), at(10, 500)], rattle: [at(5, 0), at(10, 1000)] }
+    let r = Race { blood: [at(0, 0), at(10, 500)], rattle: [at(2, 0), at(10, 1000)] }
     let c = chart(r, Box { x: 0.0, y: 0.0, wide: 100.0, high: 50.0 })
     assert c.lines[0] == "M0.0 50.0 L100.0 25.0"
-    assert c.lines[1] == "M50.0 50.0 L100.0 0.0"
+    assert c.lines[1] == "M20.0 50.0 L100.0 0.0"
     assert c.step == 200 && c.grid.len() == 5 && c.grid[4] == "M0.0 0.0 H100.0"
     // Rattle has passed Blood by the last count, and is pulling away.
     assert c.passes.len() == 1 && c.passes[0] == "M100.0 0.0 V50.0" && c.ahead[0].is_empty()

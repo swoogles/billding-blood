@@ -78,6 +78,7 @@ priv fn serve(config: Config, conns: Conns, move server: http.BoundServer, signa
         let scheduling = fork { keep_scheduling(config, stop.share()) }
         let publishing = fork { keep_publishing(config, stop.share()) }
         let counting = fork { provide { Db.One(conns) } { keep_counting(config, stop.share()) } }
+        let sweeping = fork { provide { Db.One(conns) } { keep_sweeping(config, stop.share()) } }
         // A connection of its own: its claim is a transaction, which mustn't take in the others' queries.
         let reminding = fork { provide { Db.One(conns) } { keep_reminding(config, stop.share()) } }
         let ended = serve_pages(config, move server, signals, pool)
@@ -90,6 +91,7 @@ priv fn serve(config: Config, conns: Conns, move server: http.BoundServer, signa
         std.tasks.Task.join_ok(move scheduling)
         std.tasks.Task.join_ok(move publishing)
         std.tasks.Task.join_ok(move counting)
+        std.tasks.Task.join_ok(move sweeping)
         std.tasks.Task.join_ok(move reminding)
         Shared.release_atomic(move stop)
         ended

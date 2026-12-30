@@ -282,9 +282,15 @@ const moving = drawing(native, seconds => {
   app.requests().forEach(carry)
 })
 const turning = dials(native, (key, at) => tellJson(EVENT.dialed, { key, at }))
+// Any others on the screen, by their keys: they stay still.
+const drawings = new Map([['', moving]])
 let counting = 0
 const ops = {
-  drawing: r => moving.show(JSON.parse(r.body)),
+  drawing(r) {
+    const placed = JSON.parse(r.body)
+    if (!drawings.has(placed.key)) drawings.set(placed.key, drawing(native, () => {}))
+    drawings.get(placed.key).show(placed)
+  },
   boxes: r => moving.boxes(JSON.parse(r.body)),
   moving: r => moving.run(r.method === 'on'),
   repaint: () => send(),

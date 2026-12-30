@@ -34,6 +34,7 @@ pub struct Drawing {
 
 @derive(std.Json)
 priv struct PlacedDrawing {
+    key: str,
     top: f32,
     high: f32,
     drawing: Drawing,
@@ -81,9 +82,9 @@ pub fn css(rgb: u32) -> str {
     out
 }
 
-/// Shows `d` in a row whose top is `top`.
-pub fn Page.show_drawing(mut p: Page, top: f32, high: f32, move d: Drawing) {
-    let body = std.json.encode(PlacedDrawing { top, high, drawing: move d })
+/// Shows `d` in a row whose top is `top`. A screen may have several, each by a `key` of its own; [[Boxes]] go on the one that's "".
+pub fn Page.show_drawing(mut p: Page, top: f32, high: f32, move d: Drawing, key: str = "") {
+    let body = std.json.encode(PlacedDrawing { key: key.clone(), top, high, drawing: move d })
     p.ask(Request { op: "drawing", body })
 }
 

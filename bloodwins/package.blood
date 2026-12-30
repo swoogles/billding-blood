@@ -1,5 +1,6 @@
 /// Blood Wins: the race in GitHub stars between Blood and Rattle, who leads, and when that changes.
 Package {
     name: "bloodwins"
+    deps: [Dep { name: "txt" }]
     caps: []
 }

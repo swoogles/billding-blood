@@ -1,82 +1,145 @@
-/// Blood Wins, at bloodwins.<domain>: Blood's and Rattle's GitHub stars, counted every ten minutes, with admins told
-/// when the lead changes hands. The counts are GitHub's own, so anyone may look, signed in or not.
+/// Blood Wins, at bloodwins.<domain>: two races between Blood and Rattle, with admins told when either lead changes hands.
+/// Their GitHub stars are counted every ten minutes, and about how many lines of code are written in each language, on
+/// all of GitHub, every few hours. It's all GitHub's own, so anyone may look, signed in or not.
 namespace billding
 
 pub const BLOODWINS: str = "bloodwins"
 
 pub const RACE: u32 = BLOODWINS_ROUTES + 1
+pub const LINES_RACE: u32 = BLOODWINS_ROUTES + 2
 
 pub fn bloodwins_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/stars", RACE)?
+    work(mut b, .Get, "/api/lines", LINES_RACE)?
 }
 
 /// Every count of the last two days, and the last of each hour before that.
-pub fn race() -> bloodwins.Race needs { Db } fails { DbFailed } {
+pub fn race(m: bloodwins.Measure) -> bloodwins.Race needs { Db } fails { DbFailed } {
+    let (table, column) = match m { .Stars => ("bloodwins.counts", "stars"), .Lines => ("bloodwins.lines", "lines") }
     let sql = """
-        SELECT repo, extract(epoch FROM max(at))::bigint, max(stars) FROM bloodwins.counts
+        SELECT repo, extract(epoch FROM max(at))::bigint, max($column) FROM $table
         GROUP BY repo, CASE WHEN at < now() - interval '2 days' THEN date_trunc('hour', at) ELSE at END
         ORDER BY 2
         """
     let r = bloodwins.Race {}
     for row in Db.query("bloodwins-race", sql, [])?.rows {
-        let p = bloodwins.Point { at: std.num.parse_i64(text_at(row, 1)) ?? 0, stars: number_at(row, 2) }
+        let p = bloodwins.Point { at: std.num.parse_i64(text_at(row, 1)) ?? 0, count: number_at(row, 2) }
         if text_at(row, 0) == "blood" { r.blood.push(p) } else { r.rattle.push(p) }
     }
     r
 }
 
-pub fn answer_race() -> http.Response needs { Db } {
-    let r = race() catch { DbFailed {} => return db_down() }
+pub fn answer_race(m: bloodwins.Measure) -> http.Response needs { Db } {
+    let r = race(m) catch { DbFailed {} => return db_down() }
     http.Response.json(200, r).with_header("Cache-Control", "no-cache")
 }
 
-/// Why the stars weren't counted this time. Nothing in it is secret.
+/// Why nothing was counted this time. Nothing in it is secret.
 pub struct Uncounted { pub why: str }
 
 @derive(std.Json, Copy)
 priv struct GitHubRepo { stargazers_count: u64 }
 
+@derive(std.Json, Copy)
+priv struct Found { total_count: u64 }
+
 priv const GITHUB_WAIT: http.ClientTimeout = http.ClientTimeout { connect_ms: 3000, headers_ms: 7000, total_ms: 8000, idle_ms: 5000 }
 
-/// How many stars GitHub says `repo` has.
-pub fn stars_of(config: Config, repo: bloodwins.Repo) -> u64 needs { http.Client } fails { Uncounted } {
+/// What GitHub answers at `path`, as `T`.
+priv fn ask_github<T: std.Json>(config: Config, path: str) -> T needs { http.Client } fails { Uncounted } {
     let named = try {
         // GitHub wants a User-Agent, and the client always sends its own.
-        let plain = http.ClientRequest.get("${config.github_url}/repos/${repo.slug()}").with_header("Accept", "application/vnd.github+json")?
+        let plain = http.ClientRequest.get("${config.github_url}$path").with_header("Accept", "application/vnd.github+json")?
         if config.github_token.is_empty() { plain } else { plain.with_header("Authorization", "Bearer ${config.github_token}")? }
     } catch { _ => fail Uncounted { why: "the request couldn't be made" } }
     let reply = http.Client.execute(named.with_timeout(GITHUB_WAIT)) catch { e => fail Uncounted { why: e.describe() } }
-    if !reply.is_ok() { fail Uncounted { why: "${repo.slug()} answered ${reply.status}" } }
-    let found = std.json.decode<GitHubRepo>(std.text.from_utf8_lossy(reply.bytes())) catch { _ => fail Uncounted { why: "${repo.slug()} answered something else" } }
-    found.stargazers_count
+    if !reply.is_ok() { fail Uncounted { why: "GitHub answered ${reply.status}" } }
+    std.json.decode<T>(std.text.from_utf8_lossy(reply.bytes())) catch { _ => fail Uncounted { why: "GitHub answered something else" } }
 }
 
-/// Keeps both counts, and who leads if that changed, in one transaction: two at once agree on who passed whom.
+/// How many stars GitHub says `repo` has.
+pub fn stars_of(config: Config, repo: bloodwins.Repo) -> u64 needs { http.Client } fails { Uncounted } {
+    ask_github<GitHubRepo>(config, "/repos/${repo.slug()}")?.stargazers_count
+}
+
+/// Who leads `m` now, kept with the counts that say so if that changed. Only in a transaction that holds the lock on
+/// leads, so two at once agree on who passed whom.
+priv fn keep_lead(m: bloodwins.Measure, blood: u64, rattle: u64) -> bloodwins.Turn needs { Db } fails { DbFailed } {
+    let last = first_of(Db.query("bloodwins-leader", "SELECT leader FROM bloodwins.leads WHERE race = $$1 ORDER BY at DESC LIMIT 1", [t(m.key())])?)
+    let turn = bloodwins.turn(if last is .Some(key) { bloodwins.repo_called(key) } else { .None }, blood, rattle)
+    let (leader, passed): (Option<bloodwins.Repo>, bool) = match turn { .Starts(r) => (.Some(r), false), .Passes(r) => (.Some(r), true), .Holds | .Level => (.None, false) }
+    if leader is .Some(r) {
+        let lead = "INSERT INTO bloodwins.leads (race, leader, blood, rattle, passed) VALUES ($$1, $$2, $$3::int, $$4::int, $$5::boolean)"
+        let _ = Db.query("bloodwins-lead", lead, [t(m.key()), t(r.key()), t("$blood"), t("$rattle"), flag(passed)])?
+    }
+    turn
+}
+
+/// Keeps both star counts, and who leads if that changed, in one transaction.
 pub fn keep_count(blood: u64, rattle: u64) -> bloodwins.Turn needs { Db } fails { DbFailed } {
     all_or_nothing("bloodwins-count", || {
         let _ = Db.query("bloodwins-lock", "LOCK TABLE bloodwins.leads IN EXCLUSIVE MODE", [])?
         let counted = "INSERT INTO bloodwins.counts (repo, at, stars) VALUES ('blood', now(), $$1::int), ('rattle', now(), $$2::int) ON CONFLICT DO NOTHING"
         let _ = Db.query("bloodwins-count", counted, [t("$blood"), t("$rattle")])?
-        let last = first_of(Db.query("bloodwins-leader", "SELECT leader FROM bloodwins.leads ORDER BY at DESC LIMIT 1", [])?)
-        let turn = bloodwins.turn(if last is .Some(key) { bloodwins.repo_called(key) } else { .None }, blood, rattle)
-        let (leader, passed): (Option<bloodwins.Repo>, bool) = match turn { .Starts(r) => (.Some(r), false), .Passes(r) => (.Some(r), true), .Holds | .Level => (.None, false) }
-        if leader is .Some(r) {
-            let lead = "INSERT INTO bloodwins.leads (leader, blood, rattle, passed) VALUES ($$1, $$2::int, $$3::int, $$4::boolean)"
-            let _ = Db.query("bloodwins-lead", lead, [t(r.key()), t("$blood"), t("$rattle"), flag(passed)])?
-        }
-        turn
+        keep_lead(.Stars, blood, rattle)?
     })?
 }
 
-/// Counts once, and tells the admins if the lead changed hands.
+/// Keeps what a sweep found of both, and who leads in lines if that changed, in one transaction.
+pub fn keep_lines(blood: bloodwins.Tally, rattle: bloodwins.Tally) -> bloodwins.Turn needs { Db } fails { DbFailed } {
+    all_or_nothing("bloodwins-lines", || {
+        let _ = Db.query("bloodwins-lock", "LOCK TABLE bloodwins.leads IN EXCLUSIVE MODE", [])?
+        let kept = """
+            INSERT INTO bloodwins.lines (repo, at, files, bytes, lines)
+            VALUES ('blood', now(), $$1::int, $$2::bigint, $$3::bigint), ('rattle', now(), $$4::int, $$5::bigint, $$6::bigint) ON CONFLICT DO NOTHING
+            """
+        let _ = Db.query("bloodwins-lines", kept, [t("${blood.files}"), t("${blood.bytes}"), t("${blood.lines}"), t("${rattle.files}"), t("${rattle.bytes}"), t("${rattle.lines}")])?
+        keep_lead(.Lines, blood.lines, rattle.lines)?
+    })?
+}
+
+priv fn told_if_passed(config: Config, m: bloodwins.Measure, turn: bloodwins.Turn, blood: u64, rattle: u64) needs { Db, http.Client, std.sys.Clock, std.sys.Stdio } fails { DbFailed } {
+    let .Passes(by) = turn else { return }
+    log("info", "bloodwins", "${by.name()} passed ${by.other().name()} in ${m.what()}", "$blood to $rattle")
+    tell_admins(config)?
+}
+
+/// Counts the stars once, and tells the admins if the lead changed hands.
 pub fn count_stars(config: Config) needs { Db, http.Client, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Uncounted } {
     let blood = stars_of(config, .Blood)?
     let rattle = stars_of(config, .Rattle)?
-    let turn = keep_count(blood, rattle)?
-    if turn is .Passes(by) {
-        log("info", "bloodwins", "${by.name()} passed ${by.other().name()}", "$blood to $rattle")
-        tell_admins(config)?
+    told_if_passed(config, .Stars, keep_count(blood, rattle)?, blood, rattle)?
+}
+
+/// How many files of `repo` there are in each band of sizes, asking no more often than code search allows. None if
+/// told to stop partway.
+priv fn files_in_bands(config: Config, repo: bloodwins.Repo, stop: Shared<Atomic<bool>>) -> Option<Vec<u64>>
+    needs { http.Client, std.tasks.Tasks } fails { Uncounted }
+{
+    let out: Vec<u64> = []
+    let tick = std.time.seconds(1)
+    for i in 0..bloodwins.band_count() {
+        let path = "/search/code?per_page=1&q=${txt.url_part(bloodwins.band_search(repo, i))}"
+        // Asked too often, GitHub says so: wait a minute and try again, twice.
+        let found: Option<u64> = .None
+        for turn in 0..3u64 {
+            if turn > 0 && !wait_while_running(stop, tick, config.lines_pause * 9) { return .None }
+            if (try ask_github<Found>(config, path)).ok() is .Some(f) { found = .Some(f.total_count); break }
+        }
+        let .Some(n) = found else { fail Uncounted { why: "code search kept refusing ${bloodwins.band_search(repo, i)}" } }
+        out.push(n)
+        if !wait_while_running(stop, tick, config.lines_pause) { return .None }
     }
+    .Some(out)
+}
+
+/// Sweeps code search once for both, and tells the admins if the lead in lines changed hands.
+pub fn count_lines(config: Config, stop: Shared<Atomic<bool>>) needs { Db, http.Client, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { DbFailed, Uncounted } {
+    let .Some(blood_files) = files_in_bands(config, .Blood, stop)? else { return }
+    let .Some(rattle_files) = files_in_bands(config, .Rattle, stop)? else { return }
+    let (blood, rattle) = (bloodwins.tally(.Blood, blood_files), bloodwins.tally(.Rattle, rattle_files))
+    log("info", "bloodwins", "lines of code swept", "Blood ${blood.files} files ${blood.lines} lines, Rattle ${rattle.files} files ${rattle.lines} lines")
+    told_if_passed(config, .Lines, keep_lines(blood, rattle)?, blood.lines, rattle.lines)?
 }
 
 /// Until told to stop. Off where there's no GitHub to ask: on a laptop, unless GITHUB_URL names a stand-in.
@@ -94,13 +157,31 @@ pub fn keep_counting(config: Config, move stop: Shared<Atomic<bool>>) needs { Db
     }
 }
 
-/// What a push is about, for ten minutes after the lead changes hands: a title and the words under it.
+/// Until told to stop. Code search needs someone signed in, so it's off without GITHUB_TOKEN.
+pub fn keep_sweeping(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, http.Client, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    defer Shared.release_atomic(move stop)
+    if config.github_url.is_empty() { return }
+    if config.github_token.is_empty() { log("warn", "bloodwins", "lines of code aren't counted: code search needs GITHUB_TOKEN", ""); return }
+    log("info", "bloodwins", "sweeping for lines of code every ${config.lines_every} seconds", "")
+    let tick = std.time.seconds(1)
+    while !told_to_stop(stop) {
+        count_lines(config, stop) catch {
+            Uncounted { why } => log("warn", "bloodwins", "the lines weren't counted", why),
+            DbFailed {} => log("warn", "bloodwins", "the lines weren't kept", ""),
+        }
+        if !wait_while_running(stop, tick, config.lines_every) { return }
+    }
+}
+
+/// What a push is about, for ten minutes after a lead changes hands: a title and the words under it.
 pub fn race_news() -> Option<(str, str)> needs { Db } fails { DbFailed } {
-    let sql = "SELECT leader, blood, rattle FROM bloodwins.leads WHERE passed AND at > now() - interval '10 minutes' ORDER BY at DESC LIMIT 1"
+    let sql = "SELECT race, leader, blood, rattle FROM bloodwins.leads WHERE passed AND at > now() - interval '10 minutes' ORDER BY at DESC LIMIT 1"
     for row in Db.query("bloodwins-news", sql, [])?.rows {
-        let .Some(by) = bloodwins.repo_called(text_at(row, 0)) else { continue }
-        let (blood, rattle) = (number_at(row, 1), number_at(row, 2))
-        return .Some(("${by.name()} passed ${by.other().name()}", "Blood ${txt.grouped(blood)}, Rattle ${txt.grouped(rattle)} stars on GitHub."))
+        let .Some(by) = bloodwins.repo_called(text_at(row, 1)) else { continue }
+        let m: bloodwins.Measure = if text_at(row, 0) == "lines" { .Lines } else { .Stars }
+        let (blood, rattle) = (number_at(row, 2), number_at(row, 3))
+        let title = "${by.name()} passed ${by.other().name()}${if m == .Lines { " in lines of code" } else { "" }}"
+        return .Some((title, "Blood ${m.amount(blood)}, Rattle ${m.amount(rattle)} ${m.what()} on GitHub."))
     }
     .None
 }

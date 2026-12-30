@@ -384,7 +384,7 @@ the last is there, so no request is ever larger than a megabyte. The page measur
 - `SCHOOL_MENU_PAGE`: the school's own page of menus, for School to link to when the next one is missing. Optional.
 - `HELP_DATA_KEY`: what Help's records are sealed with, 32 bytes in base64, the same as the Scala app's. It seals Help's push key and devices too.
 - `HELP_REMINDERS=on`: send Help's daily check-ins from here. Never run another Help reminder sender on the same database; Scala's was stopped before the handoff ([leaving_Scala.md](leaving_Scala.md)).
-- `GITHUB_TOKEN`: optional, for Blood Wins to ask GitHub under a token's limit instead of the address's 60 an hour. It needs no access to anything.
+- `GITHUB_TOKEN`: for Blood Wins' lines of code, as code search needs someone signed in, and to ask for stars under a token's limit. It needs no access to anything.
 - `AUTH_DEV_LOGIN=true`: sign in by typing an email. It works only on localhost, needs no key or
   provider, and makes the server answer only this machine.
 
@@ -461,6 +461,12 @@ the highlight read from the same `highlights.json` in the page's files.
   notifications are pushed "Blood passed Rattle" (or the other way); `/api/alerts` says it for ten minutes.
 - GitHub no longer lists who starred what when, so `migrations/bloodwins/V2` has each one's hourly history up to 2026-12-29 from GH Archive's
   star events (ClickHouse's public copy), scaled to end at GitHub's count.
+- Lines of code: every three hours (`LINES_EVERY_SECONDS`) code search is asked how many public `.blood` files, and `.rt` files with
+  `fn` in them (Rattle's; other tools use `.rt` too), there are in each of 20 bands of size, 7 seconds apart (`LINES_PAUSE_SECONDS`), as
+  it allows 10 a minute. `bloodwins/lines.blood` turns each band's bytes into lines at that band's measured bytes to a line, so it's an
+  estimate, shown with ≈. It covers default branches, without forks or files over 384 KB, and the language repos themselves (code search
+  ignores `-repo:`). The lead in lines is told like the lead in stars. Code search needs `GITHUB_TOKEN`; without it there are no lines.
+- `Page.show_drawing` takes a `key`, so a screen can have several drawings; boxes and frames go to the one that's "".
 - On a laptop it asks no one unless `GITHUB_URL` names a stand-in, as `e2e/bloodwins.cjs` does.
 
 ## Traffic

@@ -45,7 +45,7 @@ priv struct Scale { b: Box, from: i64, until: i64, top: f64 }
 
 priv fn Scale.x(s: Scale, at: i64) -> str { num(s.b.x + (at - s.from).to_f64() / (s.until - s.from).to_f64() * s.b.wide) }
 
-priv fn Scale.y(s: Scale, stars: f64) -> str { num(s.b.y + s.b.high - stars / s.top * s.b.high) }
+priv fn Scale.y(s: Scale, count: f64) -> str { num(s.b.y + s.b.high - count / s.top * s.b.high) }
 
 pub fn chart(r: Race, b: Box) -> Chart {
     let o = r.outlook()
@@ -55,8 +55,8 @@ pub fn chart(r: Race, b: Box) -> Chart {
     let until = std.num.max(from + 1, if soon is .Some(s) { o.at + s + s / 8 + 3600 } else { o.at })
     let meeting = if soon is .Some(s) { o.blood.to_f64() + o.blood_pace * s.to_f64() / DAY.to_f64() } else { 0.0 }
     let most = meeting
-    for p in r.blood { most = std.num.max(most, p.stars.to_f64()) }
-    for p in r.rattle { most = std.num.max(most, p.stars.to_f64()) }
+    for p in r.blood { most = std.num.max(most, p.count.to_f64()) }
+    for p in r.rattle { most = std.num.max(most, p.count.to_f64()) }
     let step = step_for(std.num.max(most, 1.0))
     let top = std.num.max(std.f64.ceil(most / step.to_f64()) * step.to_f64(), step.to_f64())
     let s = Scale { b, from, until, top }
@@ -64,7 +64,7 @@ pub fn chart(r: Race, b: Box) -> Chart {
     let ahead: Vec<str> = []
     for repo in REPOS {
         let path = ""
-        for p in r.of(repo) { path.push("${if path.is_empty() { "M" } else { " L" }}${s.x(p.at)} ${s.y(p.stars.to_f64())}") }
+        for p in r.of(repo) { path.push("${if path.is_empty() { "M" } else { " L" }}${s.x(p.at)} ${s.y(p.count.to_f64())}") }
         lines.push(path)
         let now = match repo { .Blood => o.blood, .Rattle => o.rattle }
         ahead.push(if soon is .Some(wait) { "M${s.x(o.at)} ${s.y(now.to_f64())} L${s.x(o.at + wait)} ${s.y(meeting)}" } else { "" })

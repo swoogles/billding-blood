@@ -78,6 +78,10 @@ pub struct Config {
     pub github_token: str = "",
     /// How often Blood Wins counts, in seconds: every ten minutes, unless a test says otherwise (STARS_EVERY_SECONDS).
     pub stars_every: u64 = 600,
+    /// How often it sweeps code search for lines of code, in seconds: every three hours (LINES_EVERY_SECONDS). A sweep
+    /// asks 40 times, `lines_pause` seconds apart, as code search allows 10 a minute (LINES_PAUSE_SECONDS).
+    pub lines_every: u64 = 10_800,
+    pub lines_pause: u64 = 7,
 }
 
 /// The other domain every site is also served at, and which of the two people sign in at ("" for BASE_DOMAIN). Each
@@ -262,6 +266,8 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { BadConfig } {
         github_url: if is_local(base_domain) { setting("GITHUB_URL") ?? "" } else { "https://api.github.com" },
         github_token: setting("GITHUB_TOKEN") ?? "",
         stars_every: std.num.max(std.num.parse_u64(setting("STARS_EVERY_SECONDS") ?? "") ?? 600, 2),
+        lines_every: std.num.max(std.num.parse_u64(setting("LINES_EVERY_SECONDS") ?? "") ?? 10_800, 2),
+        lines_pause: std.num.parse_u64(setting("LINES_PAUSE_SECONDS") ?? "") ?? 7,
     }
 }
 

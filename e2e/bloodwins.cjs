@@ -1,26 +1,38 @@
 // Blood Wins against a stand-in for GitHub: the history and the counts on one chart for anyone, signed in or not, counted again
-// every few seconds, with an admin told once when Blood passes Rattle, and the last counts kept for no signal.
+// every few seconds, with an admin told once when Blood passes Rattle, and the last counts kept for no signal. Then lines of code,
+// swept from code search by size, on a chart of their own, with the admin told when Blood passes there too.
 const { run, up, down, sql, check, until, tree, shot, ready, pushes, pushAt, serverErrors } = require('./harness.cjs')
 const http = require('http')
 
 const stars = { 'anomalyco/blood': 23098, 'anthropics/rattle': 34349 }
-const asked = []
+const asked = [], searched = []
+// How many files code search finds in each band of sizes.
+const files = { blood: 10, rattle: 30 }
 const github = http.createServer((q, r) => {
+  const url = new URL(q.url, 'http://x')
+  if (url.pathname === '/search/code') {
+    const query = url.searchParams.get('q'), band = /size:(\d+)\.\.(\d+)$/.exec(query)
+    searched.push({ query, auth: q.headers.authorization })
+    const lang = query.startsWith('extension:blood ') ? 'blood' : query.startsWith('extension:rt fn ') ? 'rattle' : ''
+    return r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ total_count: lang && band ? files[lang] : 0, incomplete_results: false, items: [] }))
+  }
   const slug = q.url.replace(/^\/repos\//, '')
   asked.push({ slug, agent: q.headers['user-agent'] })
   if (!(slug in stars)) return r.writeHead(404, { 'content-type': 'application/json' }).end('{"message":"Not Found"}')
   r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ full_name: slug, stargazers_count: stars[slug], forks_count: 3 }))
 })
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
-const leads = () => sql("SELECT leader || ' ' || passed FROM bloodwins.leads ORDER BY at").split('\n').filter(Boolean)
+const leads = (race = 'stars') => sql(`SELECT leader || ' ' || passed FROM bloodwins.leads WHERE race = '${race}' ORDER BY at`).split('\n').filter(Boolean)
+const swept = () => Number(sql("SELECT count(*) FROM bloodwins.lines WHERE repo = 'blood'"))
 
 run(async person => {
   check('the history is in the database', Number(sql('SELECT count(*) FROM bloodwins.counts')) > 600)
   // A day ago, whenever this runs: Blood is 14,000 behind, and gaining 3,098 a day to Rattle's 349.
-  sql(`DELETE FROM bloodwins.leads; DELETE FROM auth.request_alerts; DELETE FROM bloodwins.counts WHERE at > now() - interval '2 days';
+  sql(`DELETE FROM bloodwins.leads; DELETE FROM bloodwins.lines; DELETE FROM auth.request_alerts; DELETE FROM bloodwins.counts WHERE at > now() - interval '2 days';
     INSERT INTO bloodwins.counts VALUES ('blood', now() - interval '1 day', 20000), ('rattle', now() - interval '1 day', 34000)`)
   await new Promise(r => github.listen(0, '127.0.0.1', r))
-  await down(); await up({ GITHUB_URL: `http://127.0.0.1:${github.address().port}`, STARS_EVERY_SECONDS: '2' })
+  // Lines are swept rarely, so the stars come first.
+  await down(); await up({ GITHUB_URL: `http://127.0.0.1:${github.address().port}`, STARS_EVERY_SECONDS: '2', GITHUB_TOKEN: 'test-token', LINES_EVERY_SECONDS: '600', LINES_PAUSE_SECONDS: '0' })
   // GitHub turns away a request that doesn't say what's asking.
   await until('both are counted, saying what asks', () => asked.some(a => a.slug === 'anomalyco/blood') && asked.some(a => a.slug === 'anthropics/rattle') && asked.every(a => a.agent))
   await until('the first count says who leads, which is no pass', () => leads().join() === 'rattle false')
@@ -52,6 +64,28 @@ run(async person => {
   await down()
   await p.reload()
   await until('opens with no server, from what it saw last', has(p, 'Blood by 51'))
+
+  // Lines of code: every band of both, asked as someone signed in, each sweep a few seconds apart.
+  await up({ LINES_EVERY_SECONDS: '3' })
+  await until('the first sweep', () => swept() >= 1, 6000)
+  check('every band of both, signed in', searched.length >= 40 && searched.every(x => x.auth === 'Bearer test-token') && searched.some(x => x.query === 'extension:blood size:0..99') && searched.some(x => x.query === 'extension:rt fn size:250000..384000'), searched.slice(0, 2))
+  check('Rattle leads at first, which is no pass', leads('lines').join() === 'rattle false', leads('lines'))
+  check('the stars lead is its own', leads().join() === 'rattle false,blood true', leads())
+  await p.reload()
+  await until('the lines show, said to be about right, before there is a chart', has(p, 'Lines of code', 'Rattle ahead: Blood ≈', 'Where it\'s heading shows once there are a few more counts', 'about right, not exact'))
+  const charts = await p.evaluate(() => document.querySelectorAll('#native canvas.drawing').length), sweeps = swept()
+  check('a chart of lines only once there are two sweeps', charts === (sweeps > 1 ? 2 : 1) || sweeps > 1, [charts, sweeps])
+  files.blood = 100
+  await until('Blood passing Rattle in lines is kept once', () => leads('lines').join() === 'rattle false,blood true', 8000)
+  await until('and the admin is told', () => pushes.filter(x => x.path === '/wins').length === 2)
+  const told = await (await admin.api('GET', '/api/alerts')).json()
+  check('what they were told', told.title === 'Blood passed Rattle in lines of code' && /^Blood ≈ [\d,]+, Rattle ≈ [\d,]+ lines of code on GitHub\.$/.test(told.body), told)
+  await p.reload()
+  await until('Blood is ahead in lines too, on a chart of its own', async () => (await tree(p)).includes('Blood ahead: Blood ≈') && await p.evaluate(() => document.querySelectorAll('#native canvas.drawing').length) === 2)
+  const labels = await p.evaluate(() => [...document.querySelectorAll('#native canvas.drawing')].map(c => c.getAttribute('aria-label')))
+  check('each chart says what it is of', labels[0].startsWith('GitHub stars over time') && labels[1].startsWith('GitHub lines of code over time: Blood has ≈'), labels)
+  await p.evaluate(() => document.querySelectorAll('#native canvas.drawing')[1].scrollIntoView())
+  await shot(p, 'bloodwins-lines')
   check('no server errors', serverErrors().length === 0, serverErrors())
   github.close()
 })
