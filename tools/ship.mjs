@@ -29,9 +29,11 @@ function step(name, cmd, args, extra = {}) {
   fs.mkdirSync('out', { recursive: true })
   const log = `out/ship-${name}.log`
   say(`${name}…`)
-  const r = spawnSync(cmd, args, { env: { ...env, ...extra }, encoding: 'utf8', maxBuffer: 1 << 28 })
-  fs.writeFileSync(log, (r.stdout || '') + (r.stderr || ''))
-  return { ok: r.status === 0, out: (r.stdout || '') + (r.stderr || ''), log }
+  // Straight into the file: through a pipe, a program that exits just after printing a lot can lose the end of it.
+  const fd = fs.openSync(log, 'w')
+  const r = spawnSync(cmd, args, { env: { ...env, ...extra }, stdio: ['ignore', fd, fd] })
+  fs.closeSync(fd)
+  return { ok: r.status === 0, out: fs.readFileSync(log, 'utf8'), log }
 }
 
 function rebase() {
