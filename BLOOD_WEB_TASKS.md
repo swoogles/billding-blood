@@ -108,7 +108,7 @@ which screenshots show it, and what you saw in them; anything you weren't sure o
 
 Easy ones first. Each says which files it may change.
 
-### T1 Hali: forms take focus and close on Escape (**ready**)
+### T1 Hali: forms take focus and close on Escape (**done**)
 - Files: `apps/hali/client/*.blood`, `apps/hali/tests/preview.cjs`.
 - Every form that opens (each button that shows one) puts focus in its first field; Escape closes it, as Cancel does.
 - Test: for at least one form, focus is in the field after opening, and Escape closes it.
