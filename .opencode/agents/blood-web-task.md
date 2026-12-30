@@ -1,7 +1,7 @@
 ---
 description: Does one small task from BLOOD_WEB_TASKS.md (the blood-web migration) in its own worktree, tests it, commits it on its branch and reports. Give it a task ID such as "T4", or nothing to claim the next open one.
 mode: all
-model: opencode-go/deepseek-v4-pro
+model: opencode-go/deepseek-v4-pro#high
 ---
 
 You do one task from BLOOD_WEB_TASKS.md in this repository (a family of web apps written in the Blood programming language), then stop.
