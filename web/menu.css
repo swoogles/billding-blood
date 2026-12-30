@@ -9,6 +9,7 @@
 #apps button { position: relative }
 #apps button:not([data-asking=""])[data-asking]::after { content: attr(data-asking); position: absolute; top: 1px; right: 0; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: var(--red); color: #fff; font: 700 11px/18px system-ui, sans-serif }
 /* Installing: the offer on a phone, and the steps. */
+#offer[hidden] { display: none }
 #offer { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 16px; font-size: 15px; background: var(--tint); border-bottom: 1px solid var(--edge) }
 #offer span { flex: 1 }
 #offer button { min-width: 44px; min-height: 40px; padding: 0 14px; font: 500 15px system-ui; border: 0; border-radius: 10px; background: var(--purple); color: #fff }

@@ -37,7 +37,7 @@ run(async person => {
   await shot(p, 'school-preview')
   await press(p, 'Allergens')
   await until('allergens', has(p, 'Allergens: milk, wheat'))
-  check('and hides them again', await p.getByRole('button', { name: 'Hide allergens' }).isVisible())
+  check('and hides them again', await p.getByRole('button', { name: 'Hide', exact: true }).isVisible())
   const month = sql(`SELECT to_char(${today}, 'YYYY-MM')`), monthName = sql(`SELECT trim(to_char(${today}, 'Month'))`)
   check("the school's own menu, by name", await p.getByRole('link', { name: `${monthName} (PDF)` }).getAttribute('href') === `/menus/${month}/pdf`)
   check('the canvas page is still at /', (await p.request.get(`${p.site}/`)).ok() && (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
@@ -63,9 +63,11 @@ run(async person => {
   await until('back, and fresh', async () => (await has(p, 'Bean chili')()) && !(await words(p)).includes('No connection'))
 
   // Someone School hasn't let in is asked how they know the owner, as on every page (web/bar.js), and the server tells them nothing.
-  const cy = await person('school.family', 'cy@example.com', HOME)
-  await until('opening School asks how they know the owner', () => cy.url().includes('/ask?app=school'))
-  check('the lunches are only for people let in', (await cy.request.get(`http://school.family.localhost:${PORT}/api/lunch`)).status() === 403)
+  // (Following that redirect mid-load is a page error in Playwright's WebKit, so this reads what drives it.)
+  const cy = await person('school.family', 'cy@example.com', '/api/me')
+  const site = `http://school.family.localhost:${PORT}`
+  check('the menu sends them to ask', (await (await cy.request.get(`${site}/api/apps`)).json()).ask.endsWith('/ask?app=school'))
+  check('the lunches are only for people let in', (await cy.request.get(`${site}/api/lunch`)).status() === 403)
 
   // Signing out forgets everything kept, so the next person on this device sees nothing of it, even with no signal.
   await p.getByRole('button', { name: 'Account' }).click()

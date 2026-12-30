@@ -8,9 +8,9 @@ body {
 /* Blood draws into #school; its parts take their places in the page's grid. */
 #school { display: contents }
 :focus-visible { outline: 3px solid var(--purple); outline-offset: 2px }
-h1 { margin: 0 0 4px; font-size: 30px; line-height: 1.15; font-weight: 800; color: var(--purple) }
-h2 { margin: 18px 0 0; font-size: 15px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; color: var(--soft) }
-h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--soft) }
+h1 { margin: 0 0 4px; font-size: 32px; line-height: 1.15; font-weight: 800; color: var(--plum) }
+h2 { margin: 14px 0 0; font-size: 19px; font-weight: 750; color: var(--plum) }
+h3 { margin: 0; font-size: 15px; font-weight: 500; color: var(--soft) }
 p, ul { margin: 0 }
 
 main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 24px max(16px, env(safe-area-inset-left)) 32px; display: flex; flex-direction: column; gap: 12px }
@@ -18,23 +18,22 @@ main > * { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: borde
 main.note { justify-content: center; text-align: center }
 main.note :is(a, button) { align-self: center; width: auto }
 
-/* What's said along the way: a note, no connection, or reading a menu. */
-.note:not(main), .off, .away, .reading, .failed { padding: 10px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--edge); font-size: 16px }
+/* What's said along the way: notes and days off as plain words, as the canvas page has them; no connection, reading a menu and trouble in a box. */
+.note:not(main), .off { color: var(--soft) }
+.away, .reading, .failed { padding: 10px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--edge); font-size: 16px }
 .away { background: var(--tint); border-color: var(--purple) }
 .failed { border-color: var(--red); color: var(--red) }
-.off { color: var(--soft) }
 .reading { display: grid; gap: 8px }
 .reading progress { width: 100%; accent-color: var(--purple) }
 .warnings { padding-left: 20px; color: var(--soft) }
 
-/* A day's lunch, as a card; today's large, in School's color. */
+/* A day's lunch, as a card with Pop's bold edge and shadow; today's dishes large, in School's color. */
 .week { display: grid; gap: 10px }
-.day { display: grid; gap: 6px; padding: 14px 16px; border: 2px solid var(--ink); border-radius: 16px; background: var(--card); box-shadow: 3px 3px 0 var(--ink) }
-.items { padding: 0; list-style: none; font-size: 19px; font-weight: 600 }
-.foot, .allergens { color: var(--soft); font-size: 15px }
-.today { background: var(--purple); color: var(--card); border-color: var(--purple) }
-.today :is(h3, .foot, .allergens) { color: var(--card) }
-.today .items { font-size: 26px; line-height: 1.25 }
+.day { display: grid; gap: 4px; padding: 12px 12px 12px 14px; border: 1.5px solid var(--plum); border-radius: 14px; background: var(--card); box-shadow: 0 4px 0 var(--plum) }
+.items { padding: 0; list-style: none; font-size: 18px; line-height: 1.35 }
+.allergens { font-size: 16px }
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--soft); font-size: 15px }
+.today .items { color: var(--purple); font-size: 25px; line-height: 1.22; font-weight: 800; margin-block: 2px 4px }
 .pdfs ul { display: grid; gap: 6px; padding: 0; list-style: none; margin-top: 8px }
 
 /* Buttons and links that act. */
@@ -43,8 +42,7 @@ main.note :is(a, button) { align-self: center; width: auto }
   border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--ink); font: 650 16px system-ui, sans-serif; text-decoration: none; cursor: pointer;
 }
 :is(main, form) :is(button, a).primary { background: var(--purple); border-color: var(--purple); color: var(--card) }
-.day button.quiet { justify-self: start; min-height: 40px; padding: 0 14px; font-size: 15px }
-.today button.quiet { background: transparent; color: var(--card); border-color: var(--card) }
+.day button.quiet { margin-left: auto; min-height: 40px; padding: 0 16px; border: 0; background: var(--paper); color: var(--soft); font-weight: 500 }
 
 /* Adding a month's menu. */
 form { display: grid; gap: 10px; padding: 16px; border: 2px solid var(--purple); border-radius: 16px; background: var(--card) }

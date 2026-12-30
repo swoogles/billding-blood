@@ -88,11 +88,13 @@ priv fn one(s: State, d: school.Day, label: str, soon: str, mut v: web.View<Msg>
     v.el("article", key: d.date, class: if soon == "Today" { "day today" } else { "day" }) { v =>
         v.h3() { v => v.text(txt.dotted([label.clone(), soon.clone()])) }
         v.ul(class: "items") { v => for i in d.items { v.li() { v => v.text(i) } } }
+        if open { v.p(class: "allergens") { v => v.text("Allergens: ${std.text.join(d.allergens, ", ")}") } }
         let foot = txt.dotted([if d.vegetarian { "Vegetarian" } else { "" }, (d.note ?? "").clone()])
-        if !foot.is_empty() { v.p(class: "foot") { v => v.text(foot) } }
-        if !d.allergens.is_empty() {
-            v.button("allergens", if open { "Hide allergens" } else { "Allergens" }, .Allergens(d.date.clone()), class: "quiet")
-            if open { v.p(class: "allergens") { v => v.text("Allergens: ${std.text.join(d.allergens, ", ")}") } }
+        if !foot.is_empty() || !d.allergens.is_empty() {
+            v.div(class: "foot") { v =>
+                v.p() { v => v.text(foot) }
+                if !d.allergens.is_empty() { v.button("allergens", if open { "Hide" } else { "Allergens" }, .Allergens(d.date.clone()), class: "quiet") }
+            }
         }
     }
 }

@@ -2,8 +2,8 @@
 
 ## Resume here
 
-**Status: Highlights pilot (H1–H6) and revisions R1–R4 done. School (S1–S6, below) in progress:
-S1–S4 done, side by side, not in production. Next: S5 (measure), then S6 (compare and stop for review).**
+**Status: Highlights pilot (H1–H6), revisions R1–R4 and School (S1–S6, below) done, side by side.
+Neither preview is in production. School's comparison (S6) waits for the user's review.**
 
 **Authorization (2026-12-30, the user):** start School: baseline it, implement it side by side as
 this plan describes, and stop at its comparison for review. The user added "keep going into other apps
@@ -13,7 +13,13 @@ at a time; when the user can't answer, record the question here and continue onl
 Decided (the user, 2026-12-30): **offline menu imports match today's app**: adding a menu needs a
 connection, nothing is queued, and a dropped connection says to try again.
 
-**Last completed: S4.** **Active work:** School S5–S6, branch `blood-web-school` from `cba840c`.
+**Last completed: S6.** **Active work:** none on School; see *Next* below.
+
+**Next (within "keep going if able"; nothing here switches traffic or removes anything):** (a) S6's
+revision 1, a shared worker and adapter for the two previews, since it's confined to them; (b) Lists
+L0: write the sync specification the plan asks for (operation IDs, revisions, storage,
+acknowledgements, upgrades) with its questions for the user. **No Lists code until the user answers
+them**, since the plan says to resolve conflict policy with the user.
 **Blockers:** none. blood-web#66: open, no review yet (checked 2026-12-30).
 
 **Decisions made in this session without the user, to review** (each is reversible, and none changes
@@ -424,10 +430,41 @@ Scope ends at the comparison. The canvas School keeps serving everyone at `/`; n
     ask page, as before.
   - **Handwritten JS:** `adapter.js` (15 lines: today's date, the shared menu with `forget`, the worker)
     and `sw.js` (33 lines, of which 12 keep the lunches).
-- [ ] **S5 — Measure.** Bytes, requests and time to readable lunches, cold and warm, on the same data and
-  machine, as H2 did; source lines by language.
-- [ ] **S6 — Compare and stop for review.** Screenshots at 390, 1180 and 1728 px beside the canvas
-  page's; the comparison table; regressions; recommend continue, revise or stop.
+- [x] **S5 — Measure.** `apps/school/tests/measure.cjs current|preview` (`NET=4g`): both on one server
+  (the preview `WEB_DIR`), the same 15 school days, signed in as an admin, Chromium 131, 390×760, M1
+  Max, median of 5. Readable means today's lunch and "Today" on screen. The table below has the numbers.
+- [x] **S6 — Compare and stop for review.** `node apps/school/tests/shots.cjs out/compare/school` pairs
+  the canvas page's lunches at 390, 1180 and 1728 px with the preview's, plus the preview's allergens and
+  form (`out/compare/school/index.html`, kept locally). Fixed during the comparison, to look like the
+  canvas page: today a white card with large dishes in School's color, notes and days off as plain words,
+  week headings in ink, Allergens/Hide at the right of the card's last line. Also fixed in the shared
+  `web/menu.css`: `#offer[hidden]` showed an empty Install bar on blood-web pages (Highlights too);
+  canvas pages hid it through `page.css`.
+
+  | Measure | Canvas School | blood-web School | Evidence / tradeoff |
+  | --- | --- | --- | --- |
+  | App-specific source lines and files | 208 lines, 3 files: Blood 196, JS 4, JSON 8 | 535 lines, 7 files: Blood 349 (2), CSS 87, HTML 30, JS 48 (2), manifest 21; plus tests 123 Blood, 281 JS | As with Highlights: layout, cards, the form and the stage screens are shared canvas code (`kit`) for the canvas page, and the app's own HTML and CSS here. The rules (`school/`) are shared by both and the server. |
+  | Shared code added | — | `tools/blood_web.mjs` 49 (Highlights' build fell from 51 to 23 lines); `web/menu.js` +5 (`forget`), `web/sw.js` and `install.js` +3 (own caches), `menu.css` +1 | No server change. |
+  | Handwritten JS | `web/apps/school/app.js` 4 on the shared `page.js` | `adapter.js` 15, `sw.js` 33 | Today's date, the menu's `forget` and the worker; the worker keeps the lunches. |
+  | WASM raw / gzip | `surface.wasm` (all 17 apps) 2,718,424 / 1,067,835 B | `school.wasm` 288,093 / 114,536 B | Both `--release --opt z --lto full`. |
+  | Cold visit, loopback | 143 ms, 1,198,853 B, 43 requests | 36 ms, 147,101 B, 16 requests | |
+  | Cold visit, 4G | 1,637 ms | 369 ms | 9/3 Mb/s, 40 ms each way |
+  | Warm visit | 137 ms (4G 138), 5,672 B, 39 of 43 from the worker | 34 ms (4G 36), 2,967 B, 15 of 16 from the worker | The one request left is `/api/lunch`, shown after the kept copy |
+  | Behavior | `e2e/school.cjs`, `e2e/school_read.cjs` | Their promises in `preview.cjs` and `menus.cjs`, plus signing out, isolation, offline, a lost reply | Chromium and WebKit |
+
+  - **Regressions:** no Update button: a new release takes over on the next visit, as in Highlights.
+    No look when the page is shown again (blood-web has no visibility event); it looks every ten
+    minutes. "Today" is fixed when the page opens (blood-web leaves `Env.now_ms` unfilled). The add form
+    doesn't move focus into its field. On a wide screen the bar spans the window, where the canvas bar is
+    centered. The two Schools keep their offline lunches apart (`school-next-data` and
+    `school.kept.lunch`), so the first offline visit after switching has nothing until one online visit.
+  - **Better:** a quarter of the time to readable lunches, an eighth of the cold download, real
+    headings, articles, buttons and a labelled field, selectable text, a link shared while signed out
+    survives signing in, and the not-let-in case is handled by the same menu as every page.
+  - **Recommendation: continue.** Before Lists, two revisions: (1) the worker and adapter now repeat
+    across two apps (release caching, registration, the menu): give blood-web apps one shared worker
+    with a hook for an app's own kept reads, and a shared adapter; (2) ask blood-web upstream for a
+    visibility event and a filled `Env.now_ms` (needs approval to post).
 
 ## Later milestones (each requires separate approval)
 
@@ -463,3 +500,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-29 | R3 | `main` | `pilot.cjs` (Chromium and WebKit) and `update.cjs` pass, `e2e/all.cjs` unchanged, `web/dist` diff checked | The user chose to share the existing menu JS | Ask about R4 |
 | 2026-12-29 | R4 | `main` | LTO sizes measured; `e2e/all.cjs`, pilot suites and WebKit spot checks match the old build | The user chose to install LLD 23 and switch what passes: `client.wasm` and the pilot | Report; School needs approval |
 | 2026-12-30 | S1–S4 | `blood-web-school` from `cba840c` | `preview.cjs` and `menus.cjs` pass in Chromium and WebKit; `school_tests.blood` 8/8; `blood test` 687/687; `e2e/all.cjs` only `dance`; Highlights pilot output byte-identical after the shared build | The user approved School and asked to continue into other apps if able; offline imports match today's app. Four decisions made without the user, listed under *Resume here* | S5 measure, S6 compare |
+| 2026-12-30 | S5–S6 | `main` | `measure.cjs` both builds (loopback and 4G), `shots.cjs` pairs at 390/1180/1728; `preview.cjs` 3/3 in Chromium and WebKit, `menus.cjs` both; Highlights suites, `e2e/school*.cjs`, `highlights`, `install` pass | Recommend continue; revisions: a shared worker and adapter, and upstream asks for visibility and `now_ms` | The user's review of S6; meanwhile (a) and (b) under *Next* |
