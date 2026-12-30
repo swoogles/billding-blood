@@ -1,0 +1,83 @@
+// The blood-web School (BLOOD_WEB_PLAN.md, School), served by the real server beside the canvas page, on a database of its own:
+// the same lunches and promises as e2e/school.cjs, then signing in and out, who may see it, the device keeping it, and the shared menu.
+//   node apps/school/build.mjs && PLAYWRIGHT=… node apps/school/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
+process.env.WEB_DIR ??= 'out/school-preview/dist'
+const { run, up, down, sql, check, until, shot, ready, serverErrors, PORT } = require('../../../e2e/harness.cjs')
+
+const HOME = '/next/index.html'
+// What a screen reader has: the page's words, and the names of what can be pressed.
+const words = p => p.evaluate(() => document.body.innerText)
+const has = (p, ...said) => async () => { const t = await words(p); return said.every(w => t.includes(w)) }
+const press = (p, name) => p.getByRole('button', { name, exact: true }).click()
+
+run(async person => {
+  const today = "(now() AT TIME ZONE 'America/Denver')::date"
+  sql(`DELETE FROM school.menus; INSERT INTO school.menus (month, source_url, pdf, daily_note, read_by) VALUES (date_trunc('month', ${today}), 'https://example.com/menu.pdf', '%PDF-1.4 test', 'Milk every day.', 'ana@example.com');
+    INSERT INTO school.lunch_days (day, month, no_school, items, vegetarian, allergens, note) VALUES
+      (${today} - 1, date_trunc('month', ${today}), false, '{Yesterday stew}', false, '{}', NULL),
+      (${today}, date_trunc('month', ${today}), false, '{Bean chili,Cornbread}', true, '{milk,wheat}', NULL),
+      (${today} + 1, date_trunc('month', ${today}), true, '{}', false, '{}', 'Winter break'),
+      (${today} + 2, date_trunc('month', ${today}), true, '{}', false, '{}', NULL)`)
+
+  // Nobody signed in: the page says so, links to signing in and back, and the API tells nobody anything.
+  const out = await person('school.family', '', HOME)
+  await until('signed out', has(out, 'Sign in to see the lunch menu.'))
+  check('sign in comes back here', await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href') === `/auth/signin?return=${encodeURIComponent(HOME)}`)
+  check('the lunches are for people signed in', (await out.request.get(`http://school.family.localhost:${PORT}/api/lunch`)).status() === 401)
+
+  // The same lunches as the canvas page.
+  const p = await person('school.family', 'admin@example.com', HOME)
+  await until('today on', has(p, 'School lunch', 'Milk every day.', 'Today', 'Bean chili', 'Vegetarian'))
+  const t = await words(p)
+  check("not yesterday's", !t.includes('Yesterday stew'), t)
+  check('days off together', /no school · Winter break/.test(t) && t.match(/no school/g).length === 1, t)
+  check('the next menu is missing', t.includes("menu isn't in yet"), t)
+  check('a heading, then one for each week', await p.getByRole('heading', { level: 1 }).textContent() === 'School lunch' && await p.getByRole('heading', { level: 2 }).count() >= 1)
+  check("a card for each day, today's saying so", await p.locator('article').count() === 1 && (await p.locator('article.today h3').textContent()).endsWith('Today'))
+  await shot(p, 'school-preview')
+  await press(p, 'Allergens')
+  await until('allergens', has(p, 'Allergens: milk, wheat'))
+  check('and hides them again', await p.getByRole('button', { name: 'Hide allergens' }).isVisible())
+  const month = sql(`SELECT to_char(${today}, 'YYYY-MM')`), monthName = sql(`SELECT trim(to_char(${today}, 'Month'))`)
+  check("the school's own menu, by name", await p.getByRole('link', { name: `${monthName} (PDF)` }).getAttribute('href') === `/menus/${month}/pdf`)
+  check('the canvas page is still at /', (await p.request.get(`${p.site}/`)).ok() && (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
+
+  // The menu every app shares.
+  await p.getByRole('button', { name: 'Account' }).click()
+  await until('the menu', () => p.isVisible('#account >> text=Sign out'))
+  check('all apps are a step away', await p.isVisible('#account >> text=All apps'))
+  await p.keyboard.press('Escape')
+
+  // Kept on the device: with the server gone, it opens with the lunches it last saw, and says so.
+  await ready(p)
+  await p.reload()
+  await until('again, through the worker', has(p, 'Bean chili'))
+  await until('the worker kept the lunches', () => p.evaluate(async () => !!(await (await caches.open('school-next-data')).match('/api/lunch'))))
+  check('the canvas page and this one keep their own caches', (await p.evaluate(() => caches.keys())).every(k => k.startsWith('school-next-') || k.startsWith('release-')))
+  await down()
+  await p.reload()
+  await until('opens with the server gone', has(p, 'Bean chili', 'No connection'))
+  await shot(p, 'school-preview-offline')
+  await up()
+  await p.reload()
+  await until('back, and fresh', async () => (await has(p, 'Bean chili')()) && !(await words(p)).includes('No connection'))
+
+  // Someone School hasn't let in is asked how they know the owner, as on every page (web/bar.js), and the server tells them nothing.
+  const cy = await person('school.family', 'cy@example.com', HOME)
+  await until('opening School asks how they know the owner', () => cy.url().includes('/ask?app=school'))
+  check('the lunches are only for people let in', (await cy.request.get(`http://school.family.localhost:${PORT}/api/lunch`)).status() === 403)
+
+  // Signing out forgets everything kept, so the next person on this device sees nothing of it, even with no signal.
+  await p.getByRole('button', { name: 'Account' }).click()
+  await p.click('#account >> text=Sign out')
+  await until('signed out', () => p.evaluate(() => location.hostname.startsWith('auth.') || location.pathname === '/'))
+  await p.goto(`${p.site}${HOME}`)
+  await until('asks to sign in', has(p, 'Sign in to see the lunch menu.'))
+  // The menu keeps what /api/apps says now, which is that nobody is signed in.
+  const left = await p.evaluate(async () => ({ caches: await caches.keys(), kept: Object.keys(localStorage), who: JSON.parse(localStorage.getItem('school.kept.apps') ?? '{}').who }))
+  check('nothing kept of who was here', !left.caches.includes('school-next-data') && left.kept.every(k => !k.startsWith('school.kept.') || k === 'school.kept.apps') && !left.who, JSON.stringify(left))
+  await down()
+  await p.reload()
+  await until('offline, still nothing', has(p, "No connection, and the menu isn't on this device yet."))
+  check('no server errors', serverErrors().length === 0, serverErrors())
+})

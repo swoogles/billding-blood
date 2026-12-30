@@ -5,7 +5,7 @@ Scala was [retired on 2026-12-26](leaving_Scala.md). References below to the Sca
 
 **[Shared components and reuse plan](FOUNDATION.md)** — the app inventory, community package survey and next task. Check it before adding a component or starting an app.
 
-**[blood-web migration plan](BLOOD_WEB_PLAN.md)** — design decisions, approval status and the next step for the side-by-side Highlights pilot.
+**[blood-web migration plan](BLOOD_WEB_PLAN.md)** — design decisions, approval status and the next step. `apps/highlights/` and `apps/school/` are blood-web versions beside the canvas ones, built by `tools/blood_web.mjs` with the runtime in `vendor/blood-web/`; neither is served in production yet.
 
 [All apps](https://billdingsoftware.com) · [Sign in](https://auth.billdingsoftware.com)
 

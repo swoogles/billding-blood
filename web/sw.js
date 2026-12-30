@@ -29,8 +29,10 @@ self.addEventListener('install', e => e.waitUntil(
     .then(all => all.some(k => k.startsWith('billding-')) && self.skipWaiting())))
 self.addEventListener('message', e => { if (e.data === 'ACTIVATE_UPDATE') self.skipWaiting() })
 
+// Only its own: a blood-web app beside this one on the same site keeps caches of its own (apps/school/public/sw.js).
+const ours = k => k.startsWith('release-') || k.startsWith('billding-')
 self.addEventListener('activate', e => e.waitUntil(
-  caches.keys().then(all => Promise.all(all.filter(k => k !== CACHE).map(k => caches.delete(k))))
+  caches.keys().then(all => Promise.all(all.filter(k => ours(k) && k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim())))
 
 // Safari can throw the files away and leave this running, so a missing one means keeping them all again.

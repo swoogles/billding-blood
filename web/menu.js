@@ -5,12 +5,16 @@ import { appBar } from './bar.js'
 import { homeScreen } from './home.js'
 import { kept } from './outbox.js'
 
-export function menu(app, name, { saved = kept(app), leave = path => goTo(path, saved), display } = {}) {
+// `forget` clears anything else the page keeps, before signing out.
+export function menu(app, name, { saved = kept(app), forget = async () => {}, leave = path => goTo(path, saved, forget), display } = {}) {
   return appBar(app, saved, leave, homeScreen(name, '/icon.svg'), { display })
 }
 
 // Signing out leaves nothing kept here; signing in comes back to where they are now.
-function goTo(path, saved) {
-  if (path === '/auth/logout') saved.clear()
+async function goTo(path, saved, forget) {
+  if (path === '/auth/logout') {
+    saved.clear()
+    try { await forget() } catch (err) { console.error(JSON.stringify({ stage: 'forget', detail: String(err) })) }
+  }
   location.assign(path === '/auth/signin' ? `${path}?return=${encodeURIComponent(location.pathname + location.search)}` : path)
 }

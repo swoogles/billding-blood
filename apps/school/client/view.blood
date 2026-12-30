@@ -1,0 +1,132 @@
+/// What's on School's screen: the lunches ahead, a week at a time, and adding a month's menu. school.css lays it out.
+namespace school.client
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.on_route() { move place: Place => .Went(move place) }
+    v.on_fetch("kept") { move reply => .Kept(move reply) }
+    v.on_fetch("lunch") { move reply => .Got(move reply) }
+    v.on_fetch("read") { move reply => .Answered(move reply) }
+    match s.load {
+        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading the lunch menu…") } },
+        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+            v.h1() { v => v.text("School") }
+            v.p() { v => v.text("Sign in to see the lunch menu.") }
+            if !s.waiting.is_empty() { v.p() { v => v.text("The menu you shared will be read once you're in.") } }
+            // data-native: blood-web's router leaves it to the browser, since signing in is another page.
+            v.link(sign_in_at(s.waiting), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
+        },
+        .Refused(why) => v.main_el(key: "refused", class: "note") { v =>
+            v.h1() { v => v.text("School") }
+            v.p(role: "alert") { v => v.text(why) }
+            v.p() { v => v.text("Account, below, signs in as someone else.") }
+        },
+        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+            v.h1() { v => v.text("School") }
+            v.p(role: "alert") { v => v.text(why) }
+            v.button("again", "Try again", .Again, class: "primary")
+        },
+        .Ready => {
+            v.after("again-${s.looks}", std.time.seconds(EVERY), .Again)
+            lunches(s, mut v)
+        },
+    }
+}
+
+priv fn lunches(s: State, mut v: web.View<Msg>) {
+    let l = s.menus.lunch
+    let today = s.day()
+    v.main_el(key: "lunch") { v =>
+        v.h1() { v => v.text("School lunch") }
+        if s.away { v.p(class: "away", role: "status") { v => v.text(if s.fresh { "No connection just now. This is the menu as it was." } else { "No connection. This is the menu as this device last saw it." }) } }
+        reading(s, mut v)
+        if l.missing(today) is .Some(month) { v.p(class: "note") { v => v.text("$month's menu isn't in yet.") } }
+        let daily = l.daily_note(today)
+        if !daily.is_empty() { v.p(class: "note") { v => v.text(daily) } }
+        let week: Vec<school.Entry> = []
+        for e in l.entries(today) {
+            if e is .Week(_) && !week.is_empty() { days(s, week, mut v); week = [] }
+            week.push(e.clone())
+        }
+        if !week.is_empty() { days(s, week, mut v) }
+        if !l.menus.is_empty() {
+            v.section(class: "pdfs") { v =>
+                v.h2() { v => v.text("The school's own menus") }
+                v.ul() { v =>
+                    for m in l.menus { v.li(key: m.month) { v => v.link("/menus/${m.month}/pdf") { v => v.attr("target", "_blank"); v.text("${school.month_name(m.month)} (PDF)") } } }
+                }
+            }
+        }
+    }
+    v.nav(class: "actions", label: "School") { v =>
+        if !l.menuPage.is_empty() { v.link(l.menuPage) { v => v.attr("target", "_blank"); v.attr("rel", "noopener"); v.text("Open the menu page") } }
+        if !s.adding { v.button("add", "Add a menu", .Add, class: "primary", disabled: s.reading is .Busy) }
+    }
+}
+
+/// One week: its heading, then each school day and each stretch without school.
+priv fn days(s: State, week: Vec<school.Entry>, mut v: web.View<Msg>) {
+    let name = if week[0] is .Week(n) { n.clone() } else { "" }
+    let key = "week-$name"
+    v.section(key: key, class: "week") { v =>
+        if !name.is_empty() { v.h2() { v => v.text(name) } }
+        for e in week {
+            match e {
+                .Week(_) => {},
+                .Lunch { day, label, soon } => one(s, day, label, soon, mut v),
+                .Off { text, note } => {
+                    let key = "off-$text"
+                    v.p(key: key, class: "off") { v => v.text(txt.dotted([text.clone(), note.clone()])) }
+                },
+            }
+        }
+    }
+}
+
+/// One day's lunch, with its allergens when asked for. Today's is the one to see at a glance.
+priv fn one(s: State, d: school.Day, label: str, soon: str, mut v: web.View<Msg>) {
+    let open = s.open == d.date
+    v.el("article", key: d.date, class: if soon == "Today" { "day today" } else { "day" }) { v =>
+        v.h3() { v => v.text(txt.dotted([label.clone(), soon.clone()])) }
+        v.ul(class: "items") { v => for i in d.items { v.li() { v => v.text(i) } } }
+        let foot = txt.dotted([if d.vegetarian { "Vegetarian" } else { "" }, (d.note ?? "").clone()])
+        if !foot.is_empty() { v.p(class: "foot") { v => v.text(foot) } }
+        if !d.allergens.is_empty() {
+            v.button("allergens", if open { "Hide allergens" } else { "Allergens" }, .Allergens(d.date.clone()), class: "quiet")
+            if open { v.p(class: "allergens") { v => v.text("Allergens: ${std.text.join(d.allergens, ", ")}") } }
+        }
+    }
+}
+
+/// Adding a month's menu, and how reading it went.
+priv fn reading(s: State, mut v: web.View<Msg>) {
+    match s.reading {
+        .Idle => {},
+        .Busy => v.section(key: "busy", class: "reading") { v =>
+            v.p(role: "status") { v => v.text("Reading the menu. This can take up to a minute.") }
+            v.leaf("progress")
+        },
+        .Read(done) => {
+            let r = done.read
+            v.section(key: "read", class: "reading") { v =>
+                v.p(role: "status") { v => v.text("Read ${school.month_name(r.month)} ${r.month[0..4]}: ${r.schoolDays} school days, ${r.noSchoolDays} without school.") }
+                if !r.warnings.is_empty() { v.ul(class: "warnings") { v => for w in r.warnings { v.li() { v => v.text(w) } } } }
+                v.link("/menus/${r.month}/pdf") { v => v.attr("target", "_blank"); v.text("Check it against the PDF") }
+            }
+        },
+        .Failed(why) => v.p(key: "failed", class: "failed", role: "alert") { v => v.text(why) },
+    }
+    if !s.adding { return }
+    v.form("menu", MENUS, { move f => .Submit(move f) }) { v =>
+        v.h2() { v => v.text("Add a month's menu") }
+        v.p() { v => v.text("Open the school's menu page, copy the CBCS menu's link and paste it here. Claude reads it, and you can check it against the PDF.") }
+        // Plain text, not a url field: what's pasted may have words around the link, as a share does.
+        v.label() { v =>
+            v.span() { v => v.text("Link") }
+            v.field("link", "Link", s.link, web.FieldOptions { placeholder: "https://", autocomplete: "off" }) { move t => .Typed(move t) }
+        }
+        v.div(class: "buttons") { v =>
+            v.submit("Read it", class: "primary")
+            v.button("cancel", "Cancel", .Cancel)
+        }
+    }
+}

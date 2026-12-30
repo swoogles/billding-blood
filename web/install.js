@@ -96,7 +96,8 @@ async function newest() {
     const kept = await caches.keys()
     if (kept.includes(`release-${version}`) || !reg) return 'same'
     await reg.unregister()
-    await Promise.all(kept.map(k => caches.delete(k)))
+    // Only this page's own, as sw.js: a blood-web app beside it on the same site keeps caches of its own.
+    await Promise.all(kept.filter(k => k.startsWith('release-') || k.startsWith('billding-')).map(k => caches.delete(k)))
     behind = true
     return 'take'
   } catch (err) { log('update-check', err); return 'failed' }

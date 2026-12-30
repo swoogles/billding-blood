@@ -2,29 +2,49 @@
 
 ## Resume here
 
-**Status: H1–H6 done. The user approved the recommendation (2026-12-29): make revisions R1–R4
-before School, asking about each one first. R1–R4 are done. School has not started.**
+**Status: Highlights pilot (H1–H6) and revisions R1–R4 done. School (S1–S6, below) in progress:
+S1–S4 done, side by side, not in production. Next: S5 (measure), then S6 (compare and stop for review).**
 
-**Authorization (2026-12-29, the user):** start and complete H1–H6, side by side, keeping the
-existing app operational. Limits: no production traffic switch, no removal of the existing
-implementation, no School work, without further approval. Ask architectural questions one
-at a time. Present the before-and-after comparison for review at H6.
+**Authorization (2026-12-30, the user):** start School: baseline it, implement it side by side as
+this plan describes, and stop at its comparison for review. The user added "keep going into other apps
+if able". Limits that still hold: no production traffic switch, no removal of an existing
+implementation, no new app beyond those approved without asking. Ask architectural questions one
+at a time; when the user can't answer, record the question here and continue only with clearly defined work.
+Decided (the user, 2026-12-30): **offline menu imports match today's app**: adding a menu needs a
+connection, nothing is queued, and a dropped connection says to try again.
 
-**Next: report R1–R4 to the user and wait.** School (Later milestones, 1) needs its own approval. Open
-follow-ups: watch blood-web#66, and when it merges, drop the runtime patch
-(`apps/highlights/vendor/blood-web/README.md`). School still needs its own approval. No routing change or
-removal is authorized.
+**Last completed: S4.** **Active work:** School S5–S6, branch `blood-web-school` from `cba840c`.
+**Blockers:** none. blood-web#66: open, no review yet (checked 2026-12-30).
 
-**Last completed: R4.** **Active work:** none. **Blockers:** none.
+**Decisions made in this session without the user, to review** (each is reversible, and none changes
+what production serves to anyone):
+1. The School preview is served by the real server, beside the canvas page, at
+   `school.family.<domain>/next/index.html`, so it uses the real sign-in, API and data. It's built
+   into a separate `WEB_DIR` (`out/school-preview/dist`); production's `web/dist` doesn't have it.
+2. The vendored runtime moved to `vendor/blood-web/` for both apps, and what every blood-web build
+   does moved to `tools/blood_web.mjs`. The Highlights pilot's output is byte-identical.
+3. `web/sw.js` and `web/install.js` delete only their own caches (`release-*`, `billding-*`), so a
+   blood-web app on the same site keeps its own. This one ships to production.
+4. `web/menu.js` takes `forget`, run before signing out: School's preview clears its kept lunches.
 
-**Pilot commands** (from the repository root; Playwright from `out/browser-tests`):
-- Build: `node apps/highlights/build.mjs` → `out/highlights-preview/site` (uses Blood 0.0.26
-  by path and Rust's LLD 16; sets `BLOOD_WASM_LD` itself). Blood tests: `node apps/highlights/build.mjs test`.
+**School commands** (from the repository root, after `./build.sh`):
+- Build: `node apps/school/build.mjs` → `out/school-preview/site` and `out/school-preview/dist`.
+  Blood tests: `node apps/school/build.mjs test`.
+- Test (a migrated template, as `./local-db.sh billding_blood_school_e2e_template`):
+  `PLAYWRIGHT=… DB_FROM=<template> node apps/school/tests/preview.cjs` and `…/menus.cjs`
+  (`BROWSER=webkit`, `SHOTS=<dir>`). Each makes and drops its own database copy and server.
+- By hand: `WEB_DIR=out/school-preview/dist` with the usual `DATABASE_URL` of a copy
+  (`node e2e/copies.cjs make school`), then http://school.family.localhost:8090/next/index.html.
+- Clean up: `rm -rf out/school-preview`, and `node e2e/copies.cjs drop <copy>`.
+
+**Highlights pilot commands** (Playwright from `out/browser-tests`):
+- Build: `node apps/highlights/build.mjs` → `out/highlights-preview/site`. Blood tests: `node apps/highlights/build.mjs test`.
 - Serve: `node apps/highlights/serve.cjs [port]` (127.0.0.1:8791, its own origin and worker scope).
 - Test: `PLAYWRIGHT=out/browser-tests/node_modules/playwright node apps/highlights/tests/pilot.cjs`
   (`BROWSER=webkit`, `SHOTS=<dir>`), `…/tests/update.cjs`, `…/tests/current.cjs` (the
   current app on the shared checks), `…/tests/measure.cjs current|pilot` (`NET=4g`).
 - Clean up: `rm -rf out/highlights-preview`. Nothing outside `out/` is written; no database is used.
+- Runtime patch: drop it when blood-web#66 is in a locked commit (`vendor/blood-web/README.md`).
 
 The goal is to make an ordinary app small enough to understand by reading its rules,
 changes, view, server decisions and tests. Preserve offline use and our visual identity.
@@ -354,6 +374,61 @@ Ask about each one before starting it, one question at a time.
     flaky with either build. With `BROWSER=webkit`, `highlights` and `sayings` pass; `lists`
     ("she is on", shortcut refused) and `feasts` ("a failed delete…") fail the same way with the old build.
 
+## Milestone S: School, side by side (approved 2026-12-30)
+
+Scope ends at the comparison. The canvas School keeps serving everyone at `/`; nothing routes to the preview.
+
+- [x] **S1 — Baseline.** `cba840c`, Blood 0.0.26, `./build.sh` passes. `client/school.blood` (196 lines),
+  `server/school.blood` (59), `school/` (lunch 93, read 86, import 113), `web/apps/school/app.js` (4).
+  On a freshly migrated template: `node e2e/school.cjs` all good (1.8 s), `node e2e/school_read.cjs`
+  all good (2.9 s). What it promises: lunches from yesterday on, a week at a time, days off joined, today
+  at a glance, allergens on request, the next missing month, the daily note, the school's PDFs, offline
+  reading of the last lunches (`school.kept.lunch` in `localStorage`, cleared on sign-out), adding a
+  menu by link or Android share (read once, address cleaned), and refusals in the server's words.
+- [x] **S2 — Where it runs.** Decision 1 under *Resume here*: same host, `/next/`, from a preview
+  `WEB_DIR`, so signing in, `/api/lunch`, `/api/menus` and `/menus/{month}/pdf` are the real ones with no
+  server change. Its worker's scope is `/next/`; `web/sw.js` only answers for its own files, and now
+  only deletes its own caches (decision 3).
+- [x] **S3 — Typed reads and the view.** `apps/school/client/school.blood` (state and changes) and
+  `view.blood` (semantic HTML: `<h1>`, a `<section>` and `<h2>` per week, an `<article>` per day, a
+  `<form>` with a labelled field). Reads decode the server's own `school.Lunch` and `school.MenuRead`;
+  the import sends `school.MenuLink`. They're kept in state as that JSON (`Menus`, `Done`), since the
+  shared types don't know blood-web. Today's date comes from the page (`Opened`, schema 1, written by
+  `adapter.js`), as blood-web leaves `Env.now_ms` unfilled.
+- [x] **S4 — Signed in, offline, signing out, imports.** `school_tests.blood` (8 tests) states the rules.
+  `apps/school/tests/preview.cjs` and `menus.cjs` pass in Chromium and WebKit (twice each):
+  - Signed out: the page says so, and Sign in returns to `/next/index.html`; `/api/lunch` is 401.
+  - The same lunches and words as `e2e/school.cjs`: today, the days off joined once, the missing month,
+    allergens shown and hidden, each month's PDF.
+  - The shared menu (Account → Sign out, All apps).
+  - Offline: `sw.js` keeps the last good `/api/lunch` in `school-next-data`; `/api/lunch?kept` answers from
+    it alone, so the page shows it at once. With the server stopped, a reload shows the lunches and "No
+    connection"; back online, they're fresh. With no connection the worker answers 504 (a failed
+    `respondWith` is a page error in Safari).
+  - Isolation: someone not let in is sent to ask, as on every page (`web/bar.js`), and `/api/lunch` is
+    403 for them. A 401 or 403 makes the worker forget what it kept.
+  - Signing out forgets the kept lunches (`menu`'s `forget`) and the canvas page's `school.kept.*`; then,
+    offline, the page has nothing to show ("No connection, and the menu isn't on this device yet").
+  - Imports: reading shows a progress bar and disables Add; the result, warnings and the PDF to check;
+    the server's refusal; text with no link caught before asking. A reply lost after the server saved
+    (Chromium only: Playwright's WebKit can't intercept a page its worker controls) says to try again,
+    and trying again saves over the month: one menu, the same days. With the server stopped it says the
+    connection dropped, and nothing is sent later. A share is read once and the address cleaned; one
+    without a link says so; one made before signing in rides through sign-in (`return` keeps
+    `?url=`) and is read once after. The manifest takes shares at `/next/index.html`.
+  - Unchanged: `e2e/all.cjs` (only `dance`, which needs Scala data), the Highlights pilot and update
+    suites in both browsers, `blood test` 687/687, `node --test tools/apps.test.mjs`.
+  - **Changed behavior:** a shared link made while signed out survives signing in (the canvas page
+    loses it). The open page looks again every ten minutes; the canvas page also looks when it's shown
+    again, which blood-web has no event for. "Today" is fixed when the page opens. Not let in shows the
+    ask page, as before.
+  - **Handwritten JS:** `adapter.js` (15 lines: today's date, the shared menu with `forget`, the worker)
+    and `sw.js` (33 lines, of which 12 keep the lunches).
+- [ ] **S5 — Measure.** Bytes, requests and time to readable lunches, cold and warm, on the same data and
+  machine, as H2 did; source lines by language.
+- [ ] **S6 — Compare and stop for review.** Screenshots at 390, 1180 and 1728 px beside the canvas
+  page's; the comparison table; regressions; recommend continue, revise or stop.
+
 ## Later milestones (each requires separate approval)
 
 1. **School:** baseline `client/school.blood` and `server/school.blood`. Prove authenticated
@@ -387,3 +462,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-29 | R2 | anomalyco/blood-web#66 | Upstream `blood test` 75/75, JS suites pass, new routing test fails on `dev` | The user chose an upstream PR, keeping our patch until it's released | Ask about R3 |
 | 2026-12-29 | R3 | `main` | `pilot.cjs` (Chromium and WebKit) and `update.cjs` pass, `e2e/all.cjs` unchanged, `web/dist` diff checked | The user chose to share the existing menu JS | Ask about R4 |
 | 2026-12-29 | R4 | `main` | LTO sizes measured; `e2e/all.cjs`, pilot suites and WebKit spot checks match the old build | The user chose to install LLD 23 and switch what passes: `client.wasm` and the pilot | Report; School needs approval |
+| 2026-12-30 | S1–S4 | `blood-web-school` from `cba840c` | `preview.cjs` and `menus.cjs` pass in Chromium and WebKit; `school_tests.blood` 8/8; `blood test` 687/687; `e2e/all.cjs` only `dance`; Highlights pilot output byte-identical after the shared build | The user approved School and asked to continue into other apps if able; offline imports match today's app. Four decisions made without the user, listed under *Resume here* | S5 measure, S6 compare |

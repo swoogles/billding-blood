@@ -1,7 +1,7 @@
-# blood-web's browser runtime, for the Highlights pilot
+# blood-web's browser runtime, for the blood-web apps (`apps/*`)
 
 From [anomalyco/blood-web](https://github.com/anomalyco/blood-web) at
-`84b98590412bd3a321cf437b4eb7f6838eec04ff` (MIT, `LICENSE`), the commit `apps/highlights/client`
+`84b98590412bd3a321cf437b4eb7f6838eec04ff` (MIT, `LICENSE`), the commit each `apps/*/client`
 locks `pkg/web` to. The runtime and the Blood package must come from the same commit: they share
 the `BWOP` wire format. These are the readable sources, not the `.min.js` bundles, so the build
 needs no bundler.
@@ -12,7 +12,7 @@ needs no bundler.
 | `blood-core.js` | `71757c218795363332b8c6576f3682df334a1d787a210e8bf65dd16a6676653a` | patched |
 | `blood-net.js` | `655ce553503ddbc2d32c9dec441e692c73fa54d31390f8d287a1f544a7c3a3ed` | patched |
 
-`blood-motion.js` is left out: it loads only for springs, which Highlights doesn't use.
+`blood-motion.js` is left out: it loads only for springs, which no app here uses yet.
 
 ## The patch
 
@@ -33,6 +33,6 @@ runtime unchanged.
 To check: in a clone of blood-web at that commit, `git apply <this folder>/runtime.patch`
 leaves `js/blood-core.js` and `js/blood-net.js` identical to the files here.
 
-To move to another commit: change `rev` in `apps/highlights/client/package.blood`, copy those
+To move to another commit: change `rev` in every `apps/*/client/package.blood`, copy those
 files from it, apply `runtime.patch` again, update the table, and run
-`apps/highlights/tests/runtime_smoke.cjs` and the pilot suite.
+`apps/highlights/tests/runtime_smoke.cjs` and each app's suites.

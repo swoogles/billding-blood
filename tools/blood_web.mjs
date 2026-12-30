@@ -1,0 +1,49 @@
+// What every blood-web app's build does (BLOOD_WEB_PLAN.md): its WASM, the runtime it's locked to, the menu every app shares,
+// the colors, and a service worker that keeps the release whole. Each app's build.mjs says only what's its own.
+import fs from 'node:fs'
+import os from 'node:os'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
+import { checkColors, themeCss } from './theme.mjs'
+import { withParts } from './parts.mjs'
+
+const blood = process.env.BLOOD ?? `${os.homedir()}/.blood/bin/blood`
+// Full LTO needs LLD 23 or later, as build.sh says.
+const brewLd = '/opt/homebrew/opt/lld/bin/wasm-ld'
+const env = { ...process.env, ...(!process.env.BLOOD_WASM_LD && fs.existsSync(brewLd) ? { BLOOD_WASM_LD: brewLd } : {}) }
+export const run = (...args) => execFileSync(blood, args, { env, stdio: 'inherit' })
+
+/** Builds `entry` (a package's `bw_call`) into `wasm`. */
+export const wasm = (entry, out) => run('build', entry, '-o', out, '--emit', 'cdylib', '--target', 'wasm32-unknown-unknown', '--release', '--opt', 'z', '--lto', 'full')
+
+/**
+ * Fills `site` with the app's `public` files, the runtime, the shared menu and colors, its icons from `web/apps/<icons>`, and `module`
+ * as `<name>.wasm`. `css` is its stylesheet and `own` that sheet's variables that aren't colors.
+ */
+export function site({ name, site, publicDir, module, icons, css, own = [] }) {
+  fs.rmSync(site, { recursive: true, force: true })
+  fs.mkdirSync(site, { recursive: true })
+  for (const f of fs.readdirSync(publicDir)) fs.copyFileSync(`${publicDir}/${f}`, `${site}/${f}`)
+  for (const f of ['blood-boot.js', 'blood-core.js', 'blood-net.js']) fs.copyFileSync(`vendor/blood-web/${f}`, `${site}/${f}`)
+  // The menu every app shares, as the canvas pages have it.
+  fs.writeFileSync(`${site}/index.html`, withParts(fs.readFileSync(`${publicDir}/index.html`, 'utf8')))
+  for (const f of ['menu.js', 'bar.js', 'home.js', 'outbox.js', 'menu.css']) fs.copyFileSync(`web/${f}`, `${site}/${f}`)
+  for (const f of ['icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) fs.copyFileSync(`web/apps/${icons}/${f}`, `${site}/${f}`)
+  fs.copyFileSync(module, `${site}/${name}.wasm`)
+  checkColors(fs.readFileSync(`${site}/${css}`, 'utf8'), own)
+  fs.writeFileSync(`${site}/theme.css`, themeCss())
+}
+
+/** Seals the release in `site`: the worker's list of files and the version they make, then the gzipped copies. Returns how many are kept. */
+export function seal(site, prefix = '') {
+  // Every file but the PNGs, which only installing uses, under a version that changes when any of them does.
+  // At the top of a site the page is `/`; in a folder, the server only knows it by its name.
+  const names = fs.readdirSync(site).filter(f => f !== 'sw.js' && !f.endsWith('.png') && !f.endsWith('.gz')).sort()
+  const files = names.map(f => f === 'index.html' && !prefix ? '/' : `${prefix}/${f}`)
+  const hash = createHash('sha256')
+  names.forEach((f, i) => hash.update(files[i]).update(fs.readFileSync(`${site}/${f}`)))
+  fs.writeFileSync(`${site}/sw.js`, fs.readFileSync(`${site}/sw.js`, 'utf8').replace("'BUILD'", `'${hash.digest('hex').slice(0, 12)}'`).replace("['FILES']", JSON.stringify(files)))
+  for (const f of fs.readdirSync(site)) if (!f.endsWith('.gz')) fs.writeFileSync(`${site}/${f}.gz`, gzipSync(fs.readFileSync(`${site}/${f}`), { level: 9 }))
+  return files.length
+}

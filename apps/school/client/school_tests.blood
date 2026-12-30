@@ -1,0 +1,123 @@
+namespace school.client
+
+fn reply(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
+    if status == 200u16 { .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
+}
+
+const LUNCHES: str = "{\"days\":[{\"date\":\"2026-12-08\",\"items\":[\"Bean chili\"],\"allergens\":[\"milk\"]}],\"menus\":[{\"month\":\"2026-12\"}],\"menuPage\":\"\"}"
+
+/// What was asked of the server, as "POST /api/menus".
+fn requests(c: web.Cmds<Msg>) -> Vec<str> {
+    let out: Vec<str> = []
+    for h in c.host { out.push("${h.method} ${h.url}") }
+    out
+}
+
+test "a share's link is read from the address, decoded, and the address says nothing else" {
+    assert Place.of("/next/index.html") == Place {}
+    let p = Place.of("/next/index.html?title=Menu&text=Lunch%20menu%3A%20https%3A%2F%2Fx.finalsite.net%2Fm.pdf.&utm=1")
+    assert p == Place { title: "Menu", text: "Lunch menu: https://x.finalsite.net/m.pdf." }
+    assert p.shared() && !Place {}.shared()
+    assert school.shared_link(p.url, p.text, p.title) == .Some("https://x.finalsite.net/m.pdf")
+    assert Place.of("/?url=a+b").url == "a b"
+    // Signing in keeps a shared link to read after.
+    assert sign_in_at("") == "/auth/signin?return=%2Fnext%2Findex.html"
+    let back = sign_in_at("https://x.finalsite.net/m.pdf?v=2&w=3")
+    let ret = (try std.url.query_param(back.split("?").get_cloned(1) ?? "", "return")).ok() ?? ""
+    assert Place.of(ret).url == "https://x.finalsite.net/m.pdf?v=2&w=3"
+}
+
+test "what this device kept shows at once, and never over what the server has said" {
+    let s = State {}
+    on(mut s, .Kept(reply(200u16, LUNCHES)), mut web.Cmds.new<Msg>())
+    assert s.load == .Ready && !s.fresh && s.menus.lunch.days.len() == 1
+    on(mut s, .Got(reply(200u16, "{\"days\":[],\"menus\":[],\"menuPage\":\"\"}")), mut web.Cmds.new<Msg>())
+    assert s.fresh && s.menus.lunch.days.is_empty()
+    on(mut s, .Kept(reply(200u16, LUNCHES)), mut web.Cmds.new<Msg>())
+    assert s.menus.lunch.days.is_empty()
+}
+
+test "with no connection, what's kept stays and says so; with nothing kept, it says that" {
+    let s = State {}
+    on(mut s, .Kept(reply(200u16, LUNCHES)), mut web.Cmds.new<Msg>())
+    on(mut s, .Got(.Err(.Offline)), mut web.Cmds.new<Msg>())
+    assert s.load == .Ready && s.away && !s.fresh
+    let worker = State {}
+    on(mut worker, .Kept(reply(200u16, LUNCHES)), mut web.Cmds.new<Msg>())
+    on(mut worker, .Got(reply(504u16, "")), mut web.Cmds.new<Msg>())
+    assert worker.load == .Ready && worker.away
+    let none = State {}
+    on(mut none, .Kept(reply(404u16, "")), mut web.Cmds.new<Msg>())
+    on(mut none, .Got(.Err(.Offline)), mut web.Cmds.new<Msg>())
+    assert none.load == .Failed("No connection, and the menu isn't on this device yet.")
+}
+
+test "the server saying who's signed in is gone signs the page out and forgets the lunches" {
+    let s = State {}
+    on(mut s, .Got(reply(200u16, LUNCHES)), mut web.Cmds.new<Msg>())
+    on(mut s, .Got(reply(401u16, "Sign in")), mut web.Cmds.new<Msg>())
+    assert s.load == .SignedOut && s.menus.lunch.days.is_empty() && !s.fresh
+    let refused = State {}
+    on(mut refused, .Kept(reply(200u16, LUNCHES)), mut web.Cmds.new<Msg>())
+    on(mut refused, .Got(reply(403u16, "You're signed in as cy@example.com, who hasn't been let into School yet.")), mut web.Cmds.new<Msg>())
+    assert refused.load == .Refused("You're signed in as cy@example.com, who hasn't been let into School yet.") && refused.menus.lunch.days.is_empty()
+    // What the device kept never signs anyone in.
+    let k = State {}
+    on(mut k, .Kept(reply(401u16, "")), mut web.Cmds.new<Msg>())
+    assert k.load == .Loading
+}
+
+test "a shared link waits for the server, is read once, and leaves the address clean" {
+    let s = State {}
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Went(Place { text: "see https://x.finalsite.net/m.pdf" }), mut c)
+    assert s.waiting == "https://x.finalsite.net/m.pdf" && c.host.len() == 1 && c.host[0].kind != 1u8
+    let got = web.Cmds.new<Msg>()
+    on(mut s, .Got(reply(200u16, LUNCHES)), mut got)
+    assert requests(got) == ["POST /api/menus"] && std.text.from_utf8_lossy(got.host[0].body) == "{\"url\":\"https://x.finalsite.net/m.pdf\"}"
+    assert s.waiting.is_empty() && s.reading is .Busy
+    // Another answer from the server sends nothing more.
+    let again = web.Cmds.new<Msg>()
+    on(mut s, .Got(reply(200u16, LUNCHES)), mut again)
+    assert again.host.is_empty()
+}
+
+test "one menu is read at a time, and a dropped connection says to try again" {
+    let s = State {}
+    on(mut s, .Got(reply(200u16, LUNCHES)), mut web.Cmds.new<Msg>())
+    let form = web.Form.new()
+    form.add("link", "https://x.finalsite.net/m.pdf")
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Submit(form.clone()), mut c)
+    on(mut s, .Submit(form.clone()), mut c)
+    assert requests(c) == ["POST /api/menus"]
+    on(mut s, .Answered(.Err(.Offline)), mut web.Cmds.new<Msg>())
+    assert s.reading is .Failed("The connection dropped, so the menu wasn't read. Try again.")
+    let bad = web.Form.new()
+    bad.add("link", "no link here")
+    on(mut s, .Submit(bad), mut web.Cmds.new<Msg>())
+    assert s.reading is .Failed("Paste the whole link to the menu PDF, starting with https://")
+}
+
+test "a menu read says what was found and looks at the lunches again; a refusal says why" {
+    let s = State {}
+    on(mut s, .Got(reply(200u16, LUNCHES)), mut web.Cmds.new<Msg>())
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Answered(reply(200u16, "{\"month\":\"2028-02\",\"schoolDays\":2,\"noSchoolDays\":1,\"warnings\":[\"Nothing was read for the 4th.\"]}")), mut c)
+    assert requests(c) == ["GET /api/lunch"]
+    let .Read(done) = s.reading else { assert false; return }
+    assert done.read.month == "2028-02" && done.read.warnings.len() == 1
+    on(mut s, .Answered(reply(422u16, "That file is too big to be a lunch menu.")), mut web.Cmds.new<Msg>())
+    assert s.reading is .Failed("That file is too big to be a lunch menu.")
+}
+
+test "the state goes over the wire and comes back the same" {
+    let s = State { today: "2026-12-08", load: .Ready, reading: .Read(Done { read: school.MenuRead { month: "2028-02", schoolDays: 2, noSchoolDays: 1 } }) }
+    s.menus = Menus { lunch: std.json.decode<school.Lunch>(LUNCHES)? }
+    let back = web.decode<State>(web.encode(s))?
+    assert back.today == "2026-12-08" && back.menus.lunch.days[0].items == ["Bean chili"] && back.reading is .Read(_)
+    // As adapter.js writes it.
+    let page: Vec<u8> = [1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 10u8, 0u8, 0u8, 0u8]
+    for b in std.bytes.of_str("2026-12-30") { page.push(b) }
+    assert web.decode<Opened>(page)?.today == "2026-12-30"
+}

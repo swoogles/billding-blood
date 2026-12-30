@@ -32,7 +32,7 @@ impl web.Route for Place {
     fn href(p: Self) -> str { p.address() }
 }
 
-/// A pointer going down or coming up. The page adds which kind it is after the place (vendor/blood-web/README.md).
+/// A pointer going down or coming up. The page adds which kind it is after the place (/vendor/blood-web/README.md).
 @derive(Copy, Eq, Show)
 pub struct Press {
     pub x: f32 = 0.0

@@ -1,0 +1,217 @@
+/// School: what the page knows of the lunch menu, and what changes it. view.blood draws it.
+/// The lunches and a menu's reading are the server's own types (school/), read and sent as its JSON.
+namespace school.client
+
+/// Where the page is: always /next/index.html, with what a share to the installed app put after the `?` (the manifest's share target).
+@derive(Eq, Show, Default, web.Wire)
+pub struct Place {
+    pub url: str = ""
+    pub text: str = ""
+    pub title: str = ""
+}
+
+pub const HOME: str = "/next/index.html"
+
+priv fn asked(query: str, key: str) -> str { (try std.url.query_param(query, key)).ok() ?? "" }
+
+pub fn Place.of(address: str) -> Place {
+    let query = address.split("?").get_cloned(1) ?? ""
+    Place { url: asked(query, "url"), text: asked(query, "text"), title: asked(query, "title") }
+}
+
+pub fn Place.shared(p: Place) -> bool { !(p.url.is_empty() && p.text.is_empty() && p.title.is_empty()) }
+
+impl web.Route for Place {
+    fn parse(path: str) -> Option<Self> { .Some(Place.of(path)) }
+    fn href(_p: Self) -> str { HOME }
+}
+
+/// What the page is told when it opens: today's date where the reader is, as 2026-12-08. adapter.js writes it, so its schema is a
+/// number simple to write there: 1, as 8 bytes, then the date as any str goes (its length as 4 bytes, then its letters).
+@derive(Default)
+pub struct Opened { pub today: str = "" }
+
+impl web.Wire for Opened {
+    fn schema() -> u64 { 1 }
+    fn put(o: Self, mut out: web.WireOut) { out.str(o.today) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } { Opened { today: src.str()? } }
+}
+
+/// The lunches, as the server sent them. school.Lunch is shared with the server, which doesn't know blood-web, so they're kept as its JSON.
+pub struct Menus { pub lunch: school.Lunch = school.Lunch {} }
+
+impl web.Wire for Menus {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "school.client.Menus:json") }
+    fn put(m: Self, mut out: web.WireOut) { out.str(std.json.encode(m.lunch)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(lunch) = try std.json.decode<school.Lunch>(src.str()?) else { fail .BadData }
+        Menus { lunch }
+    }
+}
+
+/// A month's menu just read, in the same way.
+pub struct Done { pub read: school.MenuRead }
+
+impl web.Wire for Done {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "school.client.Done:json") }
+    fn put(d: Self, mut out: web.WireOut) { out.str(std.json.encode(d.read)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(read) = try std.json.decode<school.MenuRead>(src.str()?) else { fail .BadData }
+        Done { read }
+    }
+}
+
+@derive(Eq, Show, web.Wire)
+/// `Refused` is someone signed in whom School hasn't let in, in the server's words.
+pub enum Load { Loading, SignedOut, Refused(str), Ready, Failed(str) }
+
+/// Reading a month's menu from its link: one at a time, and never again unless asked.
+@derive(web.Wire)
+pub enum Reading { Idle, Busy, Read(Done), Failed(str) }
+
+@derive(web.Wire)
+pub struct State {
+    pub today: str = ""
+    pub menus: Menus = Menus {}
+    pub load: Load = .Loading
+    /// Whether the server has answered on this visit. Until it has, the lunches are the ones this device kept.
+    pub fresh: bool = false
+    /// The last look at the server found no connection.
+    pub away: bool = false
+    /// The day whose allergens are showing.
+    pub open: str = ""
+    /// The form for a menu's link, and what's typed in it.
+    pub adding: bool = false
+    pub link: str = ""
+    pub reading: Reading = .Idle
+    /// A menu's link shared here, waiting for the page to be signed in.
+    pub waiting: str = ""
+    /// How many times the page has looked again. A timer is set once for each name, so each look names the next.
+    pub looks: u64 = 0
+}
+
+pub enum Msg {
+    Went(Place)
+    /// What this device kept from the last visit, and what the server says now.
+    Kept(Result<web.Reply, web.FetchErr>)
+    Got(Result<web.Reply, web.FetchErr>)
+    Again
+    Allergens(str)
+    Add
+    Typed(str)
+    Cancel
+    Submit(web.Form)
+    Answered(Result<web.Reply, web.FetchErr>)
+}
+
+/// The lunches. sw.js keeps the last good answer on the device, and gives it back for `KEPT` without asking the server.
+pub const LUNCH: str = "/api/lunch"
+pub const KEPT: str = "/api/lunch?kept"
+pub const MENUS: str = "/api/menus"
+
+/// How often an open page looks for news, in seconds, as the canvas page does when it's due.
+pub const EVERY: i64 = 600
+
+pub fn State.day(s: State) -> std.time.Date { school.date_of(s.today) ?? std.time.civil_from_days(0) }
+
+/// Signing in comes back here, with a link that was shared still in the address to be read then.
+pub fn sign_in_at(waiting: str) -> str {
+    let back = if waiting.is_empty() { HOME } else { "$HOME?url=${txt.url_part(waiting)}" }
+    "/auth/signin?return=${txt.url_part(back)}"
+}
+
+/// Has the month's menu at `link` read. The server fetches it, has it read and saves it over any earlier reading of that month, so
+/// asking twice never makes two. Nothing is kept to send later: as on the canvas page, a menu needs a connection.
+priv fn State.read(mut s: State, link: str, mut c: web.Cmds<Msg>) {
+    s.reading = .Busy
+    s.adding = false
+    s.link = ""
+    s.waiting = ""
+    c.fetch("read", MENUS, web.FetchOptions { method: .Post, body: .Json(std.json.encode(school.MenuLink { url: link.clone() })) })
+}
+
+/// What the server said when asked for the lunches, or why there's nothing.
+pub fn State.take(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bool) {
+    match reply {
+        .Ok(r) => {
+            let .Ok(lunch) = try std.json.decode<school.Lunch>(r.text()) else {
+                if !kept { s.load = .Failed("The menu came back in a form this page can't read. Try again.") }
+                return
+            }
+            // A kept copy never replaces what the server has said.
+            if kept && s.fresh { return }
+            s.menus = Menus { lunch }
+            s.load = .Ready
+            if !kept { s.fresh = true; s.away = false }
+        },
+        // sw.js forgets what it kept when the server says either.
+        .Err(.Status(401, _)) => { if !kept { s.load = .SignedOut; s.menus = Menus {}; s.fresh = false } },
+        .Err(.Status(403, why)) => { if !kept { s.load = .Refused(why.clone()); s.menus = Menus {}; s.fresh = false } },
+        .Err(.Status(code, _)) if code != 504u16 => { if !kept && s.load != .Ready { s.load = .Failed("The menu didn't come (the server said $code). Try again.") } },
+        // sw.js says 504 when there's no connection.
+        .Err(_) => {
+            if kept { return }
+            s.away = true
+            if s.load == .Loading { s.load = .Failed("No connection, and the menu isn't on this device yet.") }
+        },
+    }
+}
+
+pub fn init(move o: Opened) -> State { State { today: o.today } }
+
+pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+    c.fetch("kept", KEPT)
+    c.fetch("lunch", LUNCH)
+}
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Went(place) => {
+            if !place.shared() { return }
+            // What was shared is used once, and isn't left in the address to be read again.
+            c.navigate(HOME, replace: true)
+            match school.shared_link(place.url, place.text, place.title) {
+                .Some(link) => { if s.load == .Ready && s.fresh && !(s.reading is .Busy) { s.read(link, mut c) } else { s.waiting = link } },
+                .None => s.reading = .Failed("That share didn't include a link. Share the menu PDF's link, or add it with Add a menu."),
+            }
+        },
+        .Kept(reply) => s.take(reply, true),
+        .Got(reply) => {
+            s.take(reply, false)
+            if s.load == .Ready && s.fresh && !s.waiting.is_empty() && !(s.reading is .Busy) { let link = s.waiting.clone(); s.read(link, mut c) }
+        },
+        .Again => { s.looks += 1; if s.load != .Ready { s.load = .Loading }; c.fetch("lunch", LUNCH) },
+        .Allergens(date) => s.open = if s.open == date { "" } else { date },
+        .Add => { s.adding = true; s.reading = if s.reading is .Busy { .Busy } else { .Idle } },
+        .Typed(text) => s.link = text,
+        .Cancel => { s.adding = false; s.link = "" },
+        .Submit(form) => {
+            if s.reading is .Busy { return }
+            match school.first_link(form.get("link") ?? s.link) {
+                .Some(link) => s.read(link, mut c),
+                .None => s.reading = .Failed("Paste the whole link to the menu PDF, starting with https://"),
+            }
+        },
+        .Answered(reply) => {
+            s.reading = match reply {
+                .Ok(r) => match try std.json.decode<school.MenuRead>(r.text()) {
+                    .Ok(read) => { c.fetch("lunch", LUNCH); .Read(Done { read }) },
+                    .Err(_) => .Failed("The menu was read, but the answer came back in a form this page can't read. Reload to see it."),
+                },
+                .Err(.Status(401, _)) => { s.load = .SignedOut; .Idle },
+                .Err(.Status(_, why)) => .Failed(if why.is_empty() { "The menu wasn't read. Try again." } else { why }),
+                .Err(_) => .Failed("The connection dropped, so the menu wasn't read. Try again."),
+            }
+        },
+    }
+}
+
+pub fn part() -> web.Part<State, Msg, Opened> {
+    let p = web.Part.from("school", init, draw, on)
+    web.Part.on_mount(move p, mount)
+}
+
+pub fn islands(mut b: web.Bundle) { b.add(part()) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }

@@ -1,0 +1,21 @@
+{
+  "id": "/next/",
+  "name": "School (blood-web preview)",
+  "short_name": "School",
+  "description": "What's for lunch at school.",
+  "start_url": "/next/index.html",
+  "scope": "/next/",
+  "display": "standalone",
+  "theme_color": "#1d5fb4",
+  "background_color": "#edf4ff",
+  "share_target": {
+    "action": "/next/index.html",
+    "method": "GET",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  },
+  "icons": [
+    { "src": "/next/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/next/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/next/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
