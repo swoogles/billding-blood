@@ -77,13 +77,22 @@ run(async person => {
   await until('the lines show, said to be about right', has(p, 'Lines of code', 'Rattle ahead: Blood ≈', 'Where it\'s heading shows once there are a few more counts', 'about right, not exact'))
   // The first sweep is bars side by side; the next makes a line over time.
   const lineChart = () => p.evaluate(() => document.querySelectorAll('#native canvas.drawing')[1]?.getAttribute('aria-label') ?? '')
-  await until('a graph from the first sweep: bars side by side', async () => (await lineChart()).startsWith('GitHub lines of code now: Blood has ≈') && (await tree(p)).includes('The line over time starts with the next count'))
-  await shot(p, 'bloodwins-bars')
+  await until('a graph from the first sweep: bars side by side', async () => (await lineChart()).startsWith('GitHub lines of code now: Blood has ≈') && (await tree(p)).includes('The line over time starts once there are a few hours of counts'))
+  if (process.env.SHOTS) { const size = p.viewportSize(); await p.setViewportSize({ width: size.width, height: 1800 }); await p.waitForTimeout(800); await shot(p, 'bloodwins-bars'); await p.setViewportSize(size) }
   // Then a sweep every few seconds.
   await down(); await up({ LINES_EVERY_SECONDS: '3' })
   await until('the next sweep', () => swept() >= 2, 6000)
   await p.reload()
+  await until('counts minutes apart are still bars, as a line over them would say nothing', async () => (await lineChart()).startsWith('GitHub lines of code now'))
+  // History worked out afterwards makes it a line over time, drawn lighter up to where the counts begin.
+  sql(`INSERT INTO bloodwins.lines (repo, at, files, bytes, lines, estimated) VALUES ('blood', now() - interval '2 days', 1, 100, 10, true), ('blood', now() - interval '1 day', 5, 500, 50, true),
+    ('rattle', now() - interval '2 days', 1, 100, 10, true), ('rattle', now() - interval '1 day', 5, 500, 50, true)`)
+  await p.reload()
+  await until('estimated history, said to be', has(p, 'it\'s estimated, in lighter lines'))
   await until('and the bars become a line over time', async () => (await lineChart()).startsWith('GitHub lines of code over time'))
+  if (process.env.SHOTS) { const size = p.viewportSize(); await p.setViewportSize({ width: size.width, height: 1800 }); await p.waitForTimeout(800); await shot(p, 'bloodwins-history'); await p.setViewportSize(size) }
+  const history = await (await p.api('GET', '/api/lines')).json()
+  check('and marked so', history.blood[0].estimated === true && history.blood.at(-1).estimated === false, history.blood.slice(0, 3))
   files.blood = 100
   await until('Blood passing Rattle in lines is kept once', () => leads('lines').join() === 'rattle false,blood true', 8000)
   await until('and the admin is told', () => pushes.filter(x => x.path === '/wins').length === 2)

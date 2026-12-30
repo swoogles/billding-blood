@@ -22,9 +22,9 @@ pub fn repo_called(key: str) -> Option<Repo> {
     .None
 }
 
-/// How many, of stars or lines, and when, in seconds since 1970.
+/// How many, of stars or lines, and when, in seconds since 1970. `estimated` is worked out afterwards, not counted then.
 @derive(std.Json, Copy, Eq, Show)
-pub struct Point { pub at: i64, pub count: u64 }
+pub struct Point { pub at: i64, pub count: u64, pub estimated: bool = false }
 
 /// Each one's counts, oldest first.
 @derive(std.Json)

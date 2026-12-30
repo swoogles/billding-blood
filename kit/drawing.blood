@@ -22,6 +22,18 @@ pub struct Frame {
     pub high: f32,
 }
 
+/// Words on a drawing, at `x`, `y` in its own units: the start of them, their middle or their end there, as `align` says.
+@derive(std.Json)
+pub struct Label {
+    pub x: f32,
+    pub y: f32,
+    pub text: str,
+    pub ink: str,
+    pub size: f32 = 13.0,
+    pub bold: bool = false,
+    pub align: str = "start",
+}
+
 @derive(std.Json)
 pub struct Drawing {
     /// What it's of, for someone who can't see it.
@@ -30,6 +42,8 @@ pub struct Drawing {
     pub lines: Vec<Line>,
     /// The colors [[Boxes]] go by.
     pub inks: Vec<str>,
+    /// Over the lines.
+    pub labels: Vec<Label> = [],
 }
 
 @derive(std.Json)

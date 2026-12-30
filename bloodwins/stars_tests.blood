@@ -67,3 +67,28 @@ test "with one count of each, they're bars side by side, against round numbers" 
     assert b.bars[0] == "M0.0 10.0 H169.0 V30.0 H0.0 Z"
     assert b.bars[1] == "M0.0 40.0 H14.7 V60.0 H0.0 Z"
 }
+
+test "an estimated history is a line of its own, up to where the counts begin" {
+    let guess = Point { at: 0, count: 0, estimated: true }
+    let r = Race { blood: [guess, Point { at: 5 * 3600, count: 500 }, at(10, 1000)], rattle: [at(0, 0), at(10, 200)] }
+    let c = chart(r, Box { x: 0.0, y: 0.0, wide: 100.0, high: 50.0 })
+    assert c.estimated[0] == "M0.0 50.0 L50.0 25.0"
+    assert c.lines[0] == "M50.0 25.0 L100.0 0.0"
+    assert c.estimated[1].is_empty()
+}
+
+test "numbers short enough to sit on a line" {
+    assert short(170_000_000.0) == "170M" && short(169_638_000.0) == "169.6M" && short(34_400.0) == "34.4k" && short(20_000.0) == "20k" && short(500.0) == "500"
+}
+
+test "every chart says what its lines across are worth, and whose each line is" {
+    let r = Race { blood: [at(0, 0), at(10, 500)], rattle: [at(2, 0), at(10, 1000)] }
+    let c = chart(r, Box { x: 0.0, y: 0.0, wide: 100.0, high: 50.0 })
+    let said = [m.text.clone() for m in c.marks]
+    assert said.contains("0") && said.contains("200") && said.contains("1k")
+    assert said.contains("Blood 500") && said.contains("Rattle 1k")
+    let bars = bars(r.outlook(), Box { x: 0.0, y: 0.0, wide: 200.0, high: 60.0 })
+    // Rattle's bar is long enough to hold its name; Blood's is named past its end.
+    assert bars.marks[0].text == "Blood 500" && !bars.marks[0].light && bars.marks[0].align == "start"
+    assert bars.marks[1].text == "Rattle 1k" && bars.marks[1].light && bars.marks[1].align == "end"
+}

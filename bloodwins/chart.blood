@@ -6,8 +6,10 @@ namespace bloodwins
 pub struct Box { pub x: f64, pub y: f64, pub wide: f64, pub high: f64 }
 
 pub struct Chart {
-    /// Each one's stars, in the order of [[REPOS]].
+    /// Each one's counts, in the order of [[REPOS]].
     pub lines: Vec<str>,
+    /// Each one's estimated history, up to where its counts begin, or empty.
+    pub estimated: Vec<str>,
     /// Where each is headed at its pace, as far as where they'd meet, if that's soon. Empty when it isn't.
     pub ahead: Vec<str>,
     /// A line across for every `step` stars.
@@ -18,6 +20,46 @@ pub struct Chart {
     /// The times at either side.
     pub from: i64,
     pub until: i64,
+    /// What the lines across are worth, and each one's name and last count at the end of its line.
+    pub marks: Vec<Mark>,
+}
+
+/// Words on a chart: where, which side of there they go, and whose they are, as a place in [[REPOS]], or none for the grid's.
+/// `light` ones are on a bar, in its own color.
+pub struct Mark { pub x: f64, pub y: f64, pub text: str, pub align: str, pub whose: Option<Repo>, pub light: bool = false }
+
+/// "170M", "34k", "1.5k", "500": short enough to sit on a line across.
+pub fn short(n: f64) -> str {
+    if n >= 1_000_000.0 { "${tenths(n / 1_000_000.0)}M" } else if n >= 1000.0 { "${tenths(n / 1000.0)}k" } else { "${std.f64.round(n).to_u64()}" }
+}
+
+/// `x` to a tenth, without a tenth that's 0.
+priv fn tenths(x: f64) -> str {
+    let t = std.f64.round(x * 10.0).to_u64()
+    if t % 10 == 0 { "${t / 10}" } else { "${t / 10}.${t % 10}" }
+}
+
+/// How far apart two names at the ends of lines must be to be read.
+priv const APART: f64 = 20.0
+
+/// Each one's name and last count, just above where its line ends, kept apart from the other's and inside the box.
+priv fn names(r: Race, s: Scale) -> Vec<Mark> {
+    let out: Vec<Mark> = []
+    for repo in REPOS {
+        let points = r.of(repo)
+        if points.is_empty() { continue }
+        let last = points[points.len() - 1]
+        let y = s.b.y + s.b.high - last.count.to_f64() / s.top * s.b.high - 6.0
+        out.push(Mark { x: s.b.x + (last.at - s.from).to_f64() / (s.until - s.from).to_f64() * s.b.wide, y, text: "${repo.name()} ${short(last.count.to_f64())}", align: "end", whose: .Some(repo) })
+    }
+    if out.len() == 2 && std.f64.abs(out[0].y - out[1].y) < APART {
+        let (upper, lower) = if out[0].y <= out[1].y { (0u64, 1u64) } else { (1u64, 0u64) }
+        let middle = (out[0].y + out[1].y) / 2.0
+        out[upper].y = middle - APART / 2.0
+        out[lower].y = middle + APART / 2.0
+    }
+    for k in mut out { k.y = std.num.max(k.y, s.b.y + 12.0) }
+    out
 }
 
 /// How far ahead a meeting may be and still be shown.
@@ -61,27 +103,43 @@ pub fn chart(r: Race, b: Box) -> Chart {
     let top = std.num.max(std.f64.ceil(most / step.to_f64()) * step.to_f64(), step.to_f64())
     let s = Scale { b, from, until, top }
     let lines: Vec<str> = []
+    let estimated: Vec<str> = []
     let ahead: Vec<str> = []
     for repo in REPOS {
-        let path = ""
-        for p in r.of(repo) { path.push("${if path.is_empty() { "M" } else { " L" }}${s.x(p.at)} ${s.y(p.count.to_f64())}") }
-        lines.push(path)
+        let (counted, guessed) = ("", "")
+        for p in r.of(repo) {
+            let at = "${s.x(p.at)} ${s.y(p.count.to_f64())}"
+            if p.estimated { guessed.push("${if guessed.is_empty() { "M" } else { " L" }}$at"); continue }
+            // The estimate runs up to the first count, so the two meet.
+            if counted.is_empty() && !guessed.is_empty() { guessed.push(" L$at") }
+            counted.push("${if counted.is_empty() { "M" } else { " L" }}$at")
+        }
+        lines.push(counted)
+        estimated.push(guessed)
         let now = match repo { .Blood => o.blood, .Rattle => o.rattle }
         ahead.push(if soon is .Some(wait) { "M${s.x(o.at)} ${s.y(now.to_f64())} L${s.x(o.at + wait)} ${s.y(meeting)}" } else { "" })
     }
     let grid: Vec<str> = []
+    let marks: Vec<Mark> = [Mark { x: b.x + 2.0, y: b.y + b.high - 4.0, text: "0", align: "start", whose: .None }]
     let level = step
     while level.to_f64() <= top {
         grid.push("M${num(b.x)} ${s.y(level.to_f64())} H${num(b.x + b.wide)}")
+        marks.push(Mark { x: b.x + 2.0, y: b.y + b.high - level.to_f64() / top * b.high - 4.0, text: short(level.to_f64()), align: "start", whose: .None })
         level += step
     }
-    let marks = ["M${s.x(p.at)} ${num(b.y)} V${num(b.y + b.high)}" for p in passes(r)]
-    Chart { lines, ahead, grid, step, passes: marks, from, until }
+    for n in names(r, s) { marks.push(n.clone()) }
+    let crossings = ["M${s.x(p.at)} ${num(b.y)} V${num(b.y + b.high)}" for p in passes(r)]
+    Chart { lines, estimated, ahead, grid, step, passes: crossings, from, until, marks }
 }
 
 /// The latest of each side by side, for when there's only one count of each: a bar across for each, in the order of
 /// [[REPOS]], and a line up and down for every `step`.
-pub struct Bars { pub bars: Vec<str>, pub grid: Vec<str>, pub step: u64 }
+/// Each bar is named, with its count, inside its end if there's room, or else just past it; what each line up and down is
+/// worth goes under the box.
+pub struct Bars { pub bars: Vec<str>, pub grid: Vec<str>, pub step: u64, pub marks: Vec<Mark> }
+
+/// How long a bar must be to hold its name.
+priv const ROOM_FOR_NAME: f64 = 120.0
 
 pub fn bars(o: Outlook, b: Box) -> Bars {
     let most = std.num.max(std.num.max(o.blood, o.rattle).to_f64(), 1.0)
@@ -92,16 +150,23 @@ pub fn bars(o: Outlook, b: Box) -> Bars {
     // Each bar a third of the height, with a sixth around them.
     let high = b.high / 3.0
     let out: Vec<str> = []
+    let marks: Vec<Mark> = []
     for i in 0..REPOS.len() {
-        let n = match REPOS[i] { .Blood => o.blood, .Rattle => o.rattle }
+        let repo = REPOS[i]
+        let n = match repo { .Blood => o.blood, .Rattle => o.rattle }
         let y = b.y + b.high / 6.0 + i.to_f64() * (high + b.high / 6.0)
         out.push("M${num(b.x)} ${num(y)} H${s.x(n.to_i64())} V${num(y + high)} H${num(b.x)} Z")
+        let end = b.x + n.to_f64() / top * b.wide
+        let inside = end - b.x >= ROOM_FOR_NAME
+        let text = "${repo.name()} ${short(n.to_f64())}"
+        marks.push(Mark { x: if inside { end - 8.0 } else { end + 6.0 }, y: y + high / 2.0 + 5.0, text, align: if inside { "end" } else { "start" }, whose: .Some(repo), light: inside })
     }
     let grid: Vec<str> = []
-    let level = step
+    let level: u64 = 0
     while level.to_f64() <= top {
-        grid.push("M${s.x(level.to_i64())} ${num(b.y)} V${num(b.y + b.high)}")
+        if level > 0 { grid.push("M${s.x(level.to_i64())} ${num(b.y)} V${num(b.y + b.high)}") }
+        marks.push(Mark { x: b.x + level.to_f64() / top * b.wide, y: b.y + b.high + 16.0, text: short(level.to_f64()), align: if level == 0 { "start" } else if level.to_f64() >= top { "end" } else { "center" }, whose: .None })
         level += step
     }
-    Bars { bars: out, grid, step }
+    Bars { bars: out, grid, step, marks }
 }

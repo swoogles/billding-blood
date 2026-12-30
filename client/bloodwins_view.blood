@@ -45,37 +45,84 @@ priv fn outlook_words(p: kit.Page, m: bloodwins.Measure, r: bloodwins.Race, o: b
 /// How tall a chart is: wide enough to read, never more than most of the screen.
 priv fn chart_height(p: kit.Page) -> f32 { std.num.max(200.0, std.num.min(p.column() * 0.62, p.height * 0.5)) }
 
+/// Room under a chart for its dates, or a bar chart's numbers.
+priv const UNDER: f64 = 24.0
+
+/// A chart's words as the page draws them: the grid's quiet, each one's in its own color, and white on a bar.
+priv fn labels(marks: Vec<bloodwins.Mark>, inks: [str; 2]) -> Vec<kit.Label> {
+    let out: Vec<kit.Label> = []
+    for k in marks {
+        let ink = if k.light { "#ffffff" } else if k.whose is .Some(repo) { inks[match repo { .Blood => 0u64, .Rattle => 1u64 }].clone() } else { kit.css(kit.SOFT) }
+        let named = k.whose is .Some(_)
+        out.push(kit.Label { x: k.x.to_f32(), y: k.y.to_f32(), text: k.text.clone(), ink, size: if named { 14.0 } else { 12.0 }, bold: named, align: k.align.clone() })
+    }
+    out
+}
+
+/// The day under the middle of each day the chart covers, as many as fit; or its first and last days if it's under a day.
+priv fn day_labels(p: kit.Page, c: bloodwins.Chart, b: bloodwins.Box) -> Vec<kit.Label> {
+    let out: Vec<kit.Label> = []
+    let y = (b.y + b.high + 18.0).to_f32()
+    let ink = kit.css(kit.SOFT)
+    let span = std.num.max(c.until - c.from, 1)
+    let a_day = b.wide * bloodwins.DAY.to_f64() / span.to_f64()
+    let every = std.num.max(std.f64.ceil(70.0 / a_day).to_i64(), 1)
+    let noon = std.i64.div_floor(c.from, bloodwins.DAY) * bloodwins.DAY + bloodwins.DAY / 2
+    let n: i64 = 0
+    while noon <= c.until {
+        if noon >= c.from && n % every == 0 { out.push(kit.Label { x: (b.x + (noon - c.from).to_f64() / span.to_f64() * b.wide).to_f32(), y, text: day_of(p, noon), ink: ink.clone(), size: 12.0, align: "center" }) }
+        noon += bloodwins.DAY
+        n += 1
+    }
+    if out.is_empty() {
+        out.push(kit.Label { x: b.x.to_f32(), y, text: day_of(p, c.from), ink: ink.clone(), size: 12.0 })
+        out.push(kit.Label { x: (b.x + b.wide).to_f32(), y, text: day_of(p, c.until), ink: ink.clone(), size: 12.0, align: "end" })
+    }
+    out
+}
+
 priv fn race_drawing(p: kit.Page, m: bloodwins.Measure, r: bloodwins.Race, high: f32) -> kit.Drawing {
     let wide = p.width.to_f64()
     let room = p.column().to_f64()
-    let c = bloodwins.chart(r, bloodwins.Box { x: (wide - room) / 2.0, y: 8.0, wide: room, high: high.to_f64() - 16.0 })
+    let b = bloodwins.Box { x: (wide - room) / 2.0, y: 20.0, wide: room, high: high.to_f64() - 20.0 - UNDER }
+    let c = bloodwins.chart(r, b)
     let (_, accent) = kit.tones(p.theme, p.accent)
     let inks = [kit.css(accent), kit.css(kit.GRAPHITE)]
     let lines: Vec<kit.Line> = []
     for g in c.grid { lines.push(kit.Line { path: g.clone(), ink: kit.css(kit.EDGE), width: 1.0 }) }
     for pass in c.passes { lines.push(kit.Line { path: pass.clone(), ink: kit.css(kit.SOFT), width: 1.0, dash: [3.0, 4.0] }) }
     for i in 0..c.lines.len() {
+        // Half as strong where it's estimated.
+        if !c.estimated[i].is_empty() { lines.push(kit.Line { path: c.estimated[i].clone(), ink: "${inks[i]}80", width: 3.0 }) }
         if !c.ahead[i].is_empty() { lines.push(kit.Line { path: c.ahead[i].clone(), ink: inks[i].clone(), width: 2.0, dash: [6.0, 6.0] }) }
         lines.push(kit.Line { path: c.lines[i].clone(), ink: inks[i].clone(), width: 3.0 })
     }
     let o = r.outlook()
+    let words = labels(c.marks, inks)
+    for d in day_labels(p, c, b) { words.push(d.clone()) }
     kit.Drawing {
         about: "GitHub ${m.what()} over time: Blood has ${m.amount(o.blood)} and Rattle ${m.amount(o.rattle)}",
         frame: kit.Frame { x: 0.0, y: 0.0, wide: p.width, high },
         lines,
         inks: [],
+        labels: words,
     }
 }
 
-/// Whether there's a line over time to draw yet: until then, bars.
-priv fn over_time(r: bloodwins.Race) -> bool { r.blood.len() >= 2 && r.rattle.len() >= 2 }
+/// How long it must be counted for before a line over time says anything, without a history worked out before it.
+priv const WORTH_A_LINE: i64 = 6 * 3600
+
+/// Whether there's a line over time worth drawing yet: until then, bars.
+priv fn over_time(r: bloodwins.Race) -> bool {
+    r.blood.len() >= 2 && r.rattle.len() >= 2 && (r.blood[0].estimated || r.counted_for() >= WORTH_A_LINE)
+}
 
 /// Bars side by side, for a race with only one count of each.
 priv fn bars_drawing(p: kit.Page, m: bloodwins.Measure, r: bloodwins.Race, high: f32) -> kit.Drawing {
     let wide = p.width.to_f64()
     let room = p.column().to_f64()
     let o = r.outlook()
-    let b = bloodwins.bars(o, bloodwins.Box { x: (wide - room) / 2.0, y: 8.0, wide: room, high: high.to_f64() - 16.0 })
+    let b = bloodwins.bars(o, bloodwins.Box { x: (wide - room) / 2.0, y: 8.0, wide: room, high: high.to_f64() - 8.0 - UNDER })
     let (_, accent) = kit.tones(p.theme, p.accent)
     let inks = [kit.css(accent), kit.css(kit.GRAPHITE)]
     let lines: Vec<kit.Line> = [kit.Line { path: g.clone(), ink: kit.css(kit.EDGE), width: 1.0 } for g in b.grid]
@@ -85,6 +132,7 @@ priv fn bars_drawing(p: kit.Page, m: bloodwins.Measure, r: bloodwins.Race, high:
         frame: kit.Frame { x: 0.0, y: 0.0, wide: p.width, high },
         lines,
         inks: [],
+        labels: labels(b.marks, inks),
     }
 }
 
@@ -92,7 +140,7 @@ priv fn bars_drawing(p: kit.Page, m: bloodwins.Measure, r: bloodwins.Race, high:
 priv fn bars_height(p: kit.Page) -> f32 { std.num.max(120.0, chart_height(p) * 0.5) }
 
 /// One race's rows: who leads, where it's going, its chart, and how to read it. The chart is the row after `lead`: bars until
-/// there are two counts of each, then each over time.
+/// there's a history or a few hours of counts, then each over time.
 priv fn race_rows(p: kit.Page, m: bloodwins.Measure, r: bloodwins.Race, lead: kit.Row<Msg>) -> Vec<kit.Row<Msg>> {
     let o = r.outlook()
     let c = bloodwins.chart(r, bloodwins.Box { x: 0.0, y: 0.0, wide: 1.0, high: 1.0 })
@@ -100,11 +148,13 @@ priv fn race_rows(p: kit.Page, m: bloodwins.Measure, r: bloodwins.Race, lead: ki
     if r.blood.is_empty() || r.rattle.is_empty() { return rows }
     if !over_time(r) {
         rows.push(.Native(bars_height(p)))
-        rows.push(p.text_row("Blood in red, Rattle in gray. A line up and down every ${txt.grouped(bloodwins.bars(r.outlook(), bloodwins.Box { x: 0.0, y: 0.0, wide: 1.0, high: 1.0 }).step)} ${m.what()}. The line over time starts with the next count.", false))
+        rows.push(p.text_row("Blood in red, Rattle in gray. A line up and down every ${txt.grouped(bloodwins.bars(r.outlook(), bloodwins.Box { x: 0.0, y: 0.0, wide: 1.0, high: 1.0 }).step)} ${m.what()}. The line over time starts once there are a few hours of counts.", false))
         return rows
     }
     rows.push(.Native(chart_height(p)))
-    rows.push(p.text_row("Blood in red, Rattle in gray, from ${day_of(p, c.from)} to ${day_of(p, c.until)}. A line across every ${txt.grouped(c.step)} ${m.what()}; dashes where they're headed, and where one passed the other.", false))
+    let counted = [x for x in r.blood if !x.estimated]
+    let guessed = if r.blood.is_empty() || !r.blood[0].estimated || counted.is_empty() { "" } else { " Before ${day_of(p, counted[0].at)} it's estimated, in lighter lines: each repo's code as it is now, from its first push." }
+    rows.push(p.text_row("Blood in red, Rattle in gray, from ${day_of(p, c.from)} to ${day_of(p, c.until)}. A line across every ${txt.grouped(c.step)} ${m.what()}; dashes where they're headed, and where one passed the other.$guessed", false))
     rows
 }
 

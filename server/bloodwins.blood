@@ -15,15 +15,15 @@ pub fn bloodwins_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } 
 
 /// Every count of the last two days, and the last of each hour before that.
 pub fn race(m: bloodwins.Measure) -> bloodwins.Race needs { Db } fails { DbFailed } {
-    let (table, column) = match m { .Stars => ("bloodwins.counts", "stars"), .Lines => ("bloodwins.lines", "lines") }
+    let (table, column, guessed) = match m { .Stars => ("bloodwins.counts", "stars", "false"), .Lines => ("bloodwins.lines", "lines", "bool_and(estimated)") }
     let sql = """
-        SELECT repo, extract(epoch FROM max(at))::bigint, max($column) FROM $table
+        SELECT repo, extract(epoch FROM max(at))::bigint, max($column), $guessed FROM $table
         GROUP BY repo, CASE WHEN at < now() - interval '2 days' THEN date_trunc('hour', at) ELSE at END
         ORDER BY 2
         """
     let r = bloodwins.Race {}
     for row in Db.query("bloodwins-race", sql, [])?.rows {
-        let p = bloodwins.Point { at: std.num.parse_i64(text_at(row, 1)) ?? 0, count: number_at(row, 2) }
+        let p = bloodwins.Point { at: std.num.parse_i64(text_at(row, 1)) ?? 0, count: number_at(row, 2), estimated: text_at(row, 3) == "t" }
         if text_at(row, 0) == "blood" { r.blood.push(p) } else { r.rattle.push(p) }
     }
     r

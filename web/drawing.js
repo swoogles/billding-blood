@@ -68,6 +68,13 @@ export function drawing(layer, frame) {
       stillInk.strokeStyle = stillInk.fillStyle = l.ink
       if (l.width) stillInk.stroke(path); else stillInk.fill(path)
     }
+    const family = getComputedStyle(document.body).fontFamily
+    for (const w of what.labels ?? []) {
+      stillInk.font = `${w.bold ? 600 : 400} ${w.size}px ${family}`
+      stillInk.textAlign = w.align
+      stillInk.fillStyle = w.ink
+      stillInk.fillText(w.text, w.x, w.y)
+    }
   }
   function draw() {
     ink.setTransform(1, 0, 0, 1, 0, 0)
