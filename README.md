@@ -37,6 +37,16 @@ One app's own:
 - `panel/`: what TRMNL's display shows, drawn with `ink` from what the other apps have. `blood test panel` leaves every screen in `out/panel` to look at.
 - `physics/`, `highway/` and `reel/`: specialized WebAssembly modules for Physics, Traffic and Hali.
 
+## Picking up work in OpenCode
+
+Run `/billd` to find, test and ship one ready task. Run it again for the next one.
+Give it a scope to keep it on one topic: `/billd VAULT_PLAN.md`, `/billd apps/list/`,
+`/billd T6` or `/billd offline sync`. It skips claimed work and respects approval gates.
+To flag work, add an unchecked step with the expected behavior and a way to test it to the relevant plan or app README.
+
+Use `/dependency-audit HarjjotSinghh/bloodmpeg ffmpeg/ffprobe` to refresh the
+[coverage tracker](bloodmpeg_tracker.md). `/blood-web-tasks` handles the whole migration queue.
+
 ## Shared first
 
 A fix or an improvement should reach every app at once, so:
