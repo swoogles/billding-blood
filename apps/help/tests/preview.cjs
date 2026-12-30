@@ -63,6 +63,11 @@ run(async person => {
   check('a question to answer, and the feelings to pick from', await p.getByRole('heading', { level: 1 }).count() === 1 && await p.getByRole('group', { name: 'Feelings' }).getByRole('button').count() === 4)
   check('the canvas page is still at /', (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
   await shot(p, 'help-preview')
+  // The bar: each tab keeps its word and gains the canvas page's stroked icon (web/bottom-bar.js).
+  for (const label of ['Check in', 'History', 'Cards', 'Settings']) {
+    const b = p.locator('nav.actions button', { hasText: label })
+    check(`${label} keeps its word and has an icon`, await b.locator('svg[aria-hidden="true"]').count() === 1 && (await b.locator('svg').first().getAttribute('stroke')) === 'currentColor')
+  }
   await tile(p, 1)
   await until('then a word', has(p, 'Other words', 'My own word', 'Tap a word to save it'))
   check('six words, in a group named for the feeling', await p.getByRole('group', { name: 'Uneasy' }).getByRole('button').count() === 6)

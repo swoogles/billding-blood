@@ -930,10 +930,9 @@ made to (`PUT /api/help/{revision}`); one made to an old copy is refused with th
   sink, through; none with reduced motion), with the same sounds (`chimes.js`).
 - **Regressions.** The 3D page moves (`depths.js`, WebGL pictures of the canvas) aren't there. The lab (`?lab=1`) isn't there: it's for
   trying those moves. "Now" is
-  fixed when the page opens (blood-web leaves `Env.now_ms` unfilled), so the reminder and the day's questions go by that. The bar has
-  words but no icons. **Notifying this device** subscribes through the canvas page's service worker (`getRegistration('/')`), since only
-  `web/sw.js` shows Help's "Have a moment?"; the shared `web/blood-web/sw.js` has no push handler. A browser that has never opened Help at
-  `/` is told to, once.
+  fixed when the page opens (blood-web leaves `Env.now_ms` unfilled), so the reminder and the day's questions go by that. **Notifying
+  this device** subscribes through the canvas page's service worker (`getRegistration('/')`), since only `web/sw.js` shows Help's "Have a
+  moment?"; the shared `web/blood-web/sw.js` has no push handler. A browser that has never opened Help at `/` is told to, once.
 - **Handwritten JS:** `adapter.js`, 71 lines: the clock and its turns for the island's props (as `web/page.js` makes them), `start()`,
   hidden fields the island reads answers from (an `input` event on a field it names), the sounds and the sound setting, focus into a
   dialog, subscribing to push (as `web/apps/help/app.js` does), and sending a PDF a piece at a time. It imports `web/files.js`
