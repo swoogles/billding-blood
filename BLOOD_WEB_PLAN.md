@@ -902,6 +902,65 @@ unchanged. No server change; nothing outside `apps/trmnl/`, `workspace.blood` an
   the third modal-ish panel written by hand across the previews; the shared outbox for blood-web pages, so settings changes can wait
   offline as on the canvas page; and a pretend TRMNL for tests, now in `e2e/trmnl.cjs`, `preview.cjs`, `shots.cjs` and `measure.cjs`.
 
+### Hali
+
+Branch `blood-web-hali` from `46d03c0`. Served at `hali.<domain>/next/index.html` from the preview `WEB_DIR`, beside the canvas page
+at `/`. No server change; nothing outside `apps/hali/`, `workspace.blood` and this file changed.
+
+- **Baseline.** `client/hali.blood` (533), `server/hali.blood` (708), `hali/` (plans, picks, stage, frame, skies, album, picture),
+  `web/apps/hali/` (`app.js` 33: theme pop, accent fuchsia, push watch; `reel.js` 274, the film player over `reel.wasm`; `card.css` 40).
+  On a fresh template (`./local-db.sh billding_blood_hali_next_template`) `node e2e/hali.cjs` is all good (86 checks). What it
+  promises: what's tagged #hali and ahead, each with a card Claude makes once, one at a time; the opening film on the first visit only;
+  every plan's film in a scroll through that takes in new plans without moving; for an admin, the calendars (named, sealed, never
+  their address), what Claude spotted (add with what it's really about and a photo, or let go), changing a card's words or what it's
+  about, taking out and putting back, words always asked about, finding what Claude passed over, trying a card; being told of
+  something new by a link straight to it; nobody else gets in. Offline, the canvas page shows only "Loading…" (checked with
+  `shots.cjs`): it keeps nothing.
+- **The page.** `apps/hali/client/hali.blood` (state and changes, the server's own `hali.Horizon`, `Calendar` and `Plan` kept as JSON
+  in `Known`), `view.blood` (`<h1>`, an `<article>` per plan, suggestion and calendar, `<section>`s with `<h2>`, each question a
+  `<form>` in a `role=dialog` with labelled fields). `hali_tests.blood` (11 tests). The films are played by the canvas page's own
+  `reel.js`, `card.css` and `reel.wasm`, unchanged (specialized drawing that earns its place): Blood computes every plan's `Shown`
+  (words and film numbers, as the canvas client does) into `#reel`'s `data-plans`, and one more in `data-opens` opens the player.
+- **Tests.** `node apps/hali/build.mjs` then `PLAYWRIGHT=… DB_FROM=<template> node apps/hali/tests/preview.cjs`: 109 checks, all good
+  twice in Chromium and twice in WebKit (about 34 s each). Every promise of `e2e/hali.cjs`, with the same calendar and Claude stand-ins
+  (16 s for a tried card), plus: signed out (Sign in comes back here, `/api/hali/plans` 401); someone not let in sent to ask, the API
+  403; the shared menu; the photo made small in the page and sent in the form; the `?plan=` link opening its plan with no opening film;
+  offline from the worker (`hali-next-data`), with "No connection" and the films still playing; caches apart from the canvas page's;
+  nothing of the canvas page fetched; signing out forgets what's kept, and offline then shows nothing. `blood test` 707/707, `./build.sh`
+  and `node --test tools/apps.test.mjs` (4/4) pass.
+- **Compared.** `node apps/hali/tests/shots.cjs out/compare/hali` (kept locally): 390×760 and 1180×760, signed in as an admin, same
+  cards; plus the preview's calendars, a question, the scroll through, and both offline. Same palette, hero, Pop cards (first plan in
+  Hali's color), buttons to the right, sunny chosen tab. Fixed while comparing: generic rules (`h2`, `.away`, `.line`, `.emoji`) leaked
+  into the film player, whose names are the canvas page's; all rules are now under `main` or the bar.
+- **Measured** (`node apps/hali/tests/measure.cjs current|preview`, `NET=4g`; Chromium 131, 390×760, M1 Max, median of 5, signed in as
+  an admin who has seen the opening; readable means "Coming up" and the first card on screen):
+
+  | Measure | Canvas | blood-web |
+  | --- | --- | --- |
+  | App-specific lines | 880: Blood 533, JS 307 (app.js 33, reel.js 274), CSS 40 | 1,110: Blood 868 (3), CSS 113, HTML 32, JS 81, manifest 16, build 21; reuses reel.js and card.css; plus tests 182 Blood, 486 JS |
+  | WASM raw / gzip | `surface.wasm` (all apps) 2,720,089 B, plus `reel.wasm` 14,634 | `hali.wasm` 463,218 / 189,998 B, plus the same `reel.wasm` |
+  | Cold, loopback | 164 ms, 1,238,369 B, 48 requests | 47 ms, 266,272 B, 21 requests |
+  | Cold, 4G | 1,677 ms | 500 ms |
+  | Warm | 169 ms (4G 221), 36,495 B, 41 of 48 from the worker | 38 ms (4G 37), 3,057 B, 19 of 21 from the worker |
+
+  `hali.wasm` is larger than School's because it carries `hali.stage` (checking and laying out films) for the player.
+- **Changed behavior:** what's coming up is kept and opens offline (the canvas page has nothing offline). "In 3 days" counts from when
+  the page opened, by the reader's clock (`Opened`, from `adapter.js`). Questions are forms in a dialog on the page, not the canvas
+  page's form layer. A notification's link still names the canvas page (`/?plan=`, from the server); the same query works at `/next/`.
+  The preview's worker shows pushes as `web/sw.js` does (its push part is put ahead of the shared worker by `build.mjs`), and
+  "Tell me about new ones" subscribes on the `/next/` worker.
+- **Regressions:** no Update button (as the other previews). The photos tab, put away on the canvas page, isn't here at all (its API is
+  untouched). A form doesn't move focus into its first field, nor close on Escape. Pressing "Tell me about new ones" isn't tested in a
+  browser (Playwright can't grant push); the API is, as in the canvas suite. The opening film's mark is the canvas page's
+  (`hali.kept.future-fun`), shared on purpose so neither plays it twice.
+- **Handwritten JS:** `adapter.js` 81 lines: the clock and the opening's mark as props, `start()`, handing `#reel` to `reel.js`, the
+  push subscription (answering in a hidden field), looking again when the page is shown or back online (a hidden button, since
+  blood-web has no event for either: this also removes that regression for Hali), and shrinking a chosen photo into the form's
+  hidden `picture`.
+- **What should be shared:** a push hook in `web/blood-web/sw.js` and a subscription command; a visibility/online event in blood-web;
+  a way for JS to send an island a message (here a hidden field's `input` event and a hidden button's click); a file field that
+  reads and shrinks a photo; and the calendar/Claude stand-ins, now in `e2e/hali.cjs`, `preview.cjs` and `shots.cjs`.
+
 ## Later milestones (each requires separate approval)
 
 1. **School:** baseline `client/school.blood` and `server/school.blood`. Prove authenticated
