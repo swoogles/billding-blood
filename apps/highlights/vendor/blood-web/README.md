@@ -17,8 +17,11 @@ needs no bundler.
 ## The patch
 
 `runtime.patch` is every change, as `diff -ru` against upstream, and each changed line says
-`billding-blood patch`. The user approved it on 2026-12-29 (`BLOOD_WEB_PLAN.md`, H1). It isn't
-offered upstream without their approval.
+`billding-blood patch`. The user approved it on 2026-12-29 (`BLOOD_WEB_PLAN.md`, H1), and offered it
+upstream as [anomalyco/blood-web#66](https://github.com/anomalyco/blood-web/pull/66) (R2). That
+version also gives `web.PointerEv` a `kind`. Keep this patch until a blood-web commit with #66 is
+locked; then drop it, read `web.PointerEv.kind` in place of `highlights.client.Press`, and copy the
+runtime unchanged.
 
 - A route is `location.pathname + location.search`, not just the path. A link that changes only
   the query is a change. Without this, `?show=<id>` and `?screen=all` never reach Blood.

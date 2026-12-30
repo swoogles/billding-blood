@@ -3,17 +3,17 @@
 ## Resume here
 
 **Status: H1–H6 done. The user approved the recommendation (2026-12-29): make revisions R1–R4
-before School, asking about each one first. R1 (one Blood version) is done.**
+before School, asking about each one first. R1 and R2 are done.**
 
 **Authorization (2026-12-29, the user):** start and complete H1–H6, side by side, keeping the
 existing app operational. Limits: no production traffic switch, no removal of the existing
 implementation, no School work, without further approval. Ask architectural questions one
 at a time. Present the before-and-after comparison for review at H6.
 
-**Next: ask the user about R2.** School still needs its own approval. No routing change or
+**Next: ask the user about R3.** School still needs its own approval. No routing change or
 removal is authorized.
 
-**Last completed: R1** (`2278cc3`, release v235). **Active work:** none. **Blockers:** none.
+**Last completed: R2** (blood-web#66 open). **Active work:** none. **Blockers:** none.
 
 **Pilot commands** (from the repository root; Playwright from `out/browser-tests`):
 - Build: `node apps/highlights/build.mjs` → `out/highlights-preview/site` (uses Blood 0.0.26
@@ -305,7 +305,18 @@ Ask about each one before starting it, one question at a time.
   - Shipped `2278cc3` as release v235: `__health` ok, and production serves the 0.0.26
     `render.js` and `surface.wasm` (3,656,186 B). Highlights draws in Chromium with no console errors,
     and MCP answers an unauthenticated `initialize` with 401 as before.
-- [ ] **R2 — The runtime patch:** offer it upstream, or keep a lasting fork.
+- [x] **R2 — The runtime patch:** offer it upstream, or keep a lasting fork. Decided: open an upstream
+  PR and keep the vendored patch until a release includes it. Opened
+  [anomalyco/blood-web#66](https://github.com/anomalyco/blood-web/pull/66) from `swoogles/blood-web`
+  against `dev` (`fe2e553`), commit `5a2050c`. It contains:
+  - The same routing as our patch.
+  - `web.PointerEv.kind` (`PointerKind`, decoding the shorter payload too).
+  - The `Route` doc, and `examples/fullstack-todo`'s `Filter.parse` ignoring the query, with a test.
+  - A JS test group that fails on `dev`.
+  - Bundles rebuilt with Bun 1.5.0, as CI uses; Bun 1.3.5 fails `build-js.mjs` on clean `dev`.
+  `blood test` 75/75 and the JS suites pass. LTO example builds weren't run (LLD 16). No CI ran yet,
+  likely waiting on a maintainer for a first-time contributor. When it merges, follow
+  `apps/highlights/vendor/blood-web/README.md` to drop the patch.
 - [ ] **R3 — A shared menu and theme for blood-web apps.**
 - [ ] **R4 — A `wasm-ld` that matches, for LTO builds.**
 
@@ -339,3 +350,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-29 | H1 decisions, H2 | `blood-web-highlights` | the user chose a patched vendored runtime for URLs and `pointerType`; `apps/highlights/tests/current.cjs` 27/27, `e2e/highlights.cjs` passes, `measure.cjs current` recorded | Current list buttons have truncated accessible names | H3 preview build |
 | 2026-12-29 | H3–H6 | `948f79a` | `pilot.cjs` passes in Chromium and WebKit, `update.cjs` passes, `reader_tests.blood` 6/6, `e2e/highlights.cjs` and `./build.sh` pass, clean rebuild byte-identical, measurements in the table | Recommend continuing after four revisions (H6) | The user's review |
 | 2026-12-29 | R1 | `59f7fb8`, `2278cc3` (v235) | `blood test` 679/679, `./build.sh`, `linux.sh` binaries start in the image, `e2e/all.cjs` on a fresh database matches 0.0.19 (only `dance`, which needs Scala data), pilot suites pass in Chromium and WebKit | Repository on 0.0.26; machine default unchanged. Fixed a stateless MCP `initialize` regression | Ask about R2 |
+| 2026-12-29 | R2 | anomalyco/blood-web#66 | Upstream `blood test` 75/75, JS suites pass, new routing test fails on `dev` | The user chose an upstream PR, keeping our patch until it's released | Ask about R3 |
