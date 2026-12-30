@@ -2,27 +2,20 @@
 
 ## Resume here
 
-**Status: Highlights pilot (H1–H6), revisions R1–R4 and School (S1–S6, below) done, side by side.
-Neither preview is in production. School's comparison (S6) waits for the user's review.**
+**Status: Highlights, School and Lists L0 done. Now migrating every app side by side (approved below).
+Per-app progress is in "Migrating every app".**
 
-**Authorization (2026-12-30, the user):** start School: baseline it, implement it side by side as
-this plan describes, and stop at its comparison for review. The user added "keep going into other apps
-if able". Limits that still hold: no production traffic switch, no removal of an existing
-implementation, no new app beyond those approved without asking. Ask architectural questions one
-at a time; when the user can't answer, record the question here and continue only with clearly defined work.
-Decided (the user, 2026-12-30): **offline menu imports match today's app**: adding a menu needs a
-connection, nothing is queued, and a dropped connection says to try again.
+**Authorization (2026-12-30, the user, second message):** "go as far as possible migrating these apps
+… All of them." Also: the School comparison (S6) is approved ("good"); asking blood-web upstream is
+approved (posted as anomalyco/blood-web#71); and **the L0 recommendations are all accepted**:
+same-field edits go to whoever arrives last, and the other page is told; a delete beats an edit or a
+check, and the edit is refused with who removed it; check against uncheck goes to whoever arrives last;
+and the `list.applied` table and `rev` columns may be added. **Still not authorized:** switching
+production traffic to any preview, or removing a canvas implementation. Ask before either.
 
-**Last completed: L0 (the Lists specification).** **Active work:** none on School; see *Next* below.
-
-**Next (within "keep going if able"; nothing here switches traffic or removes anything):** (a) S6's
-revision 1 is done (see S6); (b) Lists
-L0: write the sync specification the plan asks for (operation IDs, revisions, storage,
-acknowledgements, upgrades) with its questions for the user — **done: see Milestone L**. **No Lists
-code until the user answers its four questions**, since the plan says to resolve conflict policy with the user.
-Also waiting on the user: S6's review, and approval to ask blood-web upstream for a visibility event
-and a filled `Env.now_ms`.
-**Blockers:** none. blood-web#66: open, no review yet (checked 2026-12-30).
+**Last completed: L0, then the shared preview build (`next()` in `tools/blood_web.mjs`) and test
+helpers (`e2e/next.cjs`).** **Active work:** see "Migrating every app". **Blockers:** none.
+Upstream: #66 open, no review; #71 open.
 
 **Decisions made in this session without the user, to review** (each is reversible, and none changes
 what production serves to anyone):
@@ -533,6 +526,39 @@ nothing is built on it until it's answered):
    Alternative: checked always wins.
 4. May the server get the new `list.applied` table and `rev` columns (a migration on the shared
    database)? Recommended: **yes**. Without them, toggles and edits can't be made idempotent.
+
+## Migrating every app (approved 2026-12-30)
+
+**The recipe** (School is the worked example; each app is done in its own worktree and branch,
+`blood-web-<app>`, from `origin/main`):
+1. Read the canvas app: `client/<app>*.blood`, `server/<app>*.blood`, its rules package (`<app>/`),
+   `web/apps/<app>/` (`app.js` has its `begin` options: accent, theme, keys) and `e2e/<app>*.cjs`. List
+   what it promises.
+2. `apps/<app>/client/`: `package.blood` (blood-web at the locked rev, the rules package, `txt`), the
+   state and changes, `view.blood`, and `<app>_tests.blood`. Add it to `workspace.blood`'s members.
+   Decode the server's own JSON types; keep them in state through a JSON-carrying `web.Wire` wrapper, as
+   School's `Menus` does. Links that leave the page get `data-native`.
+3. `apps/<app>/public/`: `index.html` (as School's: island, menu parts, `adapter.js` before
+   `blood-boot.js`, the app's `data-accent`/`data-theme`), `<app>.css` (colors only as `theme.css`
+   variables), `adapter.js` (`start()` from `web/blood-web/start.js`, plus only what blood-web can't
+   do), `app.webmanifest` (scope `/next/`).
+4. `apps/<app>/build.mjs`: `next({ app, web, name, css, kept })`. Reads to keep offline go in `kept`
+   and are read first with `?kept`, as School's `/api/lunch`.
+5. `apps/<app>/tests/preview.cjs` on `e2e/harness.cjs` and `e2e/next.cjs`: the canvas suite's promises,
+   plus offline, signing out and who may see it. Run it in Chromium and WebKit, on a migrated template
+   (`./local-db.sh <name>`, `DB_FROM=<name>`).
+6. No server change without the lead. An app that queues writes offline (Lists, Sayings, Feasts) waits
+   for the shared outbox from Lists L1.
+7. A section for the app below, with its evidence, changed behavior, regressions and handwritten JS.
+
+| App | State | Branch / commit | Notes |
+| --- | --- | --- | --- |
+| Highlights | done (pilot) | `main` | own origin preview, H1–H6 |
+| School | done | `main` | S1–S6 |
+| Lists | L1 next | — | shared outbox and op ids first, then the page |
+| Sayings, Feasts | after Lists L1 | — | queue writes offline |
+| Bloodwins, Santa, Help, Bus, TRMNL, Hali, Discuss, Lines, OpenSpaces, Dance | to do | — | |
+| Physics, Traffic | keep their drawing modules | — | the page around them only, if at all |
 
 ## Later milestones (each requires separate approval)
 

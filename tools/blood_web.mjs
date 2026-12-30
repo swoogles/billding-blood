@@ -50,3 +50,25 @@ export function seal(site, prefix = '') {
   for (const f of fs.readdirSync(site)) if (!f.endsWith('.gz')) fs.writeFileSync(`${site}/${f}.gz`, gzipSync(fs.readFileSync(`${site}/${f}`), { level: 9 }))
   return files.length
 }
+
+/**
+ * Builds app `app`'s blood-web version beside its canvas page (BLOOD_WEB_PLAN.md, "Migrating an app"): `apps/<app>/client`'s
+ * `bw_call` as `<app>.wasm`, its `public` files, the shared pieces, sealed for `/next/`. Then `out/<app>-preview/dist` is web/dist with
+ * it at `<app>/next`, a WEB_DIR the server serves it from at `<app's host>/next/index.html`. `web` is its folder under web/apps when that
+ * isn't `app`. Run ./build.sh first. Returns the dist folder.
+ */
+export async function next({ app, web = app, name, css, own = [], kept = [], extra = () => {} }) {
+  const OUT = `out/${app}-preview`, SITE = `${OUT}/site`, DIST = `${OUT}/dist`, HERE = `apps/${app}`
+  if (!fs.existsSync(`web/dist/${web}/index.html`)) throw Error(`web/dist has no ${web} page: run ./build.sh first`)
+  fs.mkdirSync(OUT, { recursive: true })
+  wasm(`${app}.client.bw_call`, `${OUT}/${app}.wasm`)
+  site({ name: app, site: SITE, publicDir: `${HERE}/public`, module: `${OUT}/${app}.wasm`, icons: web, css, own, cache: `${app}-next`, kept })
+  extra(SITE)
+  const kept_files = seal(SITE, '/next')
+  await WebAssembly.compile(fs.readFileSync(`${SITE}/${app}.wasm`))
+  fs.rmSync(DIST, { recursive: true, force: true })
+  fs.cpSync('web/dist', DIST, { recursive: true })
+  fs.cpSync(SITE, `${DIST}/${web}/next`, { recursive: true })
+  console.log(`${SITE}: ${kept_files} files kept offline; WEB_DIR=${DIST}`)
+  return DIST
+}

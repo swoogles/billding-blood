@@ -1,14 +1,9 @@
 // The blood-web School (BLOOD_WEB_PLAN.md, School), served by the real server beside the canvas page, on a database of its own:
 // the same lunches and promises as e2e/school.cjs, then signing in and out, who may see it, the device keeping it, and the shared menu.
 //   node apps/school/build.mjs && PLAYWRIGHT=… node apps/school/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
-process.env.WEB_DIR ??= 'out/school-preview/dist'
+const { HOME, words, has, press } = require('../../../e2e/next.cjs')('school')
 const { run, up, down, sql, check, until, shot, ready, serverErrors, PORT } = require('../../../e2e/harness.cjs')
 
-const HOME = '/next/index.html'
-// What a screen reader has: the page's words, and the names of what can be pressed.
-const words = p => p.evaluate(() => document.body.innerText)
-const has = (p, ...said) => async () => { const t = await words(p); return said.every(w => t.includes(w)) }
-const press = (p, name) => p.getByRole('button', { name, exact: true }).click()
 
 run(async person => {
   const today = "(now() AT TIME ZONE 'America/Denver')::date"

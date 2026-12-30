@@ -2,14 +2,11 @@
 // on the way there or back, which never makes a second copy and never sends later by itself (as the canvas page: a menu needs a connection).
 // Stand-ins for the school's file host and for Claude, as in e2e/school_read.cjs; nothing reaches either.
 //   node apps/school/build.mjs && PLAYWRIGHT=… node apps/school/tests/menus.cjs     (BROWSER=webkit, SHOTS=<dir>)
-process.env.WEB_DIR ??= 'out/school-preview/dist'
+const { HOME, words, has, press } = require('../../../e2e/next.cjs')('school')
 const http = require('http'), crypto = require('crypto')
 const { run, up, down, sql, check, until, shot, nap, serverErrors } = require('../../../e2e/harness.cjs')
 
-const HOME = '/next/index.html'
 const n = String(Date.now()).slice(-6), ANA = `ana@${n}.example.com`
-const words = p => p.evaluate(() => document.body.innerText)
-const has = (p, ...said) => async () => { const t = await words(p); return said.every(w => t.includes(w)) }
 // Opens the form unless it's open (it stays open when what was typed has no link), types `link` and sends it.
 async function add(p, link) {
   const open = p.getByRole('button', { name: 'Add a menu' })
