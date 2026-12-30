@@ -1,0 +1,373 @@
+/// What's on Secret Santa's screen: their own exchanges, and running one. santa.css lays it out.
+namespace santa.client
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.on_route() { move place: Place => .Went(move place) }
+    v.on_fetch("kept") { move reply => .Kept(move reply) }
+    v.on_fetch("home") { move reply => .Got(move reply) }
+    v.on_fetch("wishes") { move reply => .Wrote(true, move reply) }
+    v.on_fetch("bought") { move reply => .Wrote(false, move reply) }
+    // Only the latest look counts.
+    v.on_fetch("exchange-${s.run.changes}") { move reply => .Looked(move reply) }
+    v.on_fetch("changed") { move reply => .Changed(move reply) }
+    v.on_fetch("practice") { move reply => .Practiced(move reply) }
+    match s.load {
+        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading your exchanges…") } },
+        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+            v.h1() { v => v.text("Secret Santa") }
+            v.p() { v => v.text("Sign in to see who you're Santa for.") }
+            // data-native: blood-web's router leaves it to the browser, since signing in is another page.
+            v.link(sign_in_at(s.place), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
+        },
+        .Refused(why) => v.main_el(key: "refused", class: "note") { v =>
+            v.h1() { v => v.text("Secret Santa") }
+            v.p(role: "alert") { v => v.text(why) }
+            v.p() { v => v.text("Account, below, signs in as someone else.") }
+        },
+        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+            v.h1() { v => v.text("Secret Santa") }
+            v.p(role: "alert") { v => v.text(why) }
+            v.button("again", "Try again", .Again, class: "primary")
+        },
+        .Ready => if s.place.organize.is_empty() { home(s, mut v) } else { running(s, mut v) },
+    }
+}
+
+/// A note in passing, as the canvas page says them.
+priv fn note(mut v: web.View<Msg>, text: str) { v.p(class: "note") { v => v.text(text) } }
+
+priv fn alert(mut v: web.View<Msg>, text: str) { if !text.is_empty() { v.p(key: "alert", class: "failed", role: "alert") { v => v.text(text) } } }
+
+/// A heading with the line under it that says how it's going.
+priv fn noted(mut v: web.View<Msg>, title: str, said: str) {
+    v.div(class: "noted") { v =>
+        v.h3() { v => v.text(title) }
+        v.p() { v => v.text(said) }
+    }
+}
+
+// Their own exchanges.
+
+priv fn home(s: State, mut v: web.View<Msg>) {
+    let view = s.home.view
+    v.main_el(key: "home") { v =>
+        v.h1() { v => v.text("Secret Santa") }
+        if s.away { v.p(class: "away", role: "status") { v => v.text(if s.fresh { "No connection just now. This is how it was." } else { "No connection. This is how this device last saw it." }) } }
+        if s.run.sheet == .Start { sheet(s, mut v) }
+        if view.exchanges.is_empty() { note(mut v, "You're not in a gift exchange yet. When an organizer adds ${view.email}, it'll show up here.") }
+        for e in view.exchanges { exchange(s, e, view.email, mut v) }
+        if s.past {
+            for e in view.exchanges { for d in e.draws { if !d.season.active {
+                let key = "past-${d.id}"
+                v.section(key: key, class: "exchange past") { v =>
+                    v.h2() { v => v.text("${e.name}, ${d.season.year}") }
+                    one_draw(s, d, mut v)
+                }
+            } } }
+        }
+    }
+    let past = view.exchanges.any(|e: santa.Exchange| -> bool { e.draws.any(|d: santa.Draw| -> bool { !d.season.active }) })
+    v.nav(class: "actions", label: "Secret Santa") { v =>
+        if view.canStart { v.button("new", "Start a gift exchange", .Open(.Start), class: "primary", disabled: s.run.sheet == .Start) }
+        if past { v.button("past", if s.past { "Hide past years" } else { "Past years" }, .Past) }
+    }
+}
+
+priv fn exchange(s: State, e: santa.Exchange, email: str, mut v: web.View<Msg>) {
+    let key = "x-${e.id}"
+    v.section(key: key, class: "exchange") { v =>
+        v.h2() { v => v.text(e.name) }
+        if e.seasons.is_empty() { note(mut v, "Names haven't been drawn yet. You'll get an email from Santa when they are.") }
+        else {
+            let season = e.seasons[0]
+            noted(mut v, if season.active { "${season.year} Secret Santa is on" } else { "${season.year} Secret Santa" }, season.said())
+            if season.active && !season.youreIn { note(mut v, "You weren't in this draw as $email. If you were drawn under another address, sign in with that one, or ask the organizer to change it.") }
+        }
+        for d in e.draws { if d.season.active { one_draw(s, d, mut v) } }
+        if !e.board.is_empty() {
+            note(mut v, "${e.tally()}. Nobody sees who has whom.")
+            v.div(class: "card board") { v =>
+                v.h3() { v => v.text("Everyone's progress, ${e.seasons[0].year}") }
+                v.ul() { v => for p in e.board { v.li(key: p.name) { v => v.span(class: "who") { v => v.text(p.name) }; v.span(class: "said") { v => v.text(p.said()) } } } }
+            }
+        }
+        if e.organizer {
+            v.link(Place { organize: e.id.clone() }.address(), class: "pick") { v =>
+                v.span(class: "what") { v => v.text("Organize ${e.name}") }
+                v.span(class: "said") { v => v.text("People, drawing names and reminders") }
+            }
+        }
+    }
+}
+
+/// A wish list, and its links to follow.
+priv fn wishes(mut v: web.View<Msg>, head: str, text: str, foot: str) {
+    v.div(class: "card wishes") { v =>
+        v.h3() { v => v.text(head) }
+        v.p(class: "list") { v => v.text(text) }
+        if !foot.is_empty() { v.p(class: "said") { v => v.text(foot) } }
+        let links = santa.links_in(text)
+        if !links.is_empty() {
+            v.ul(class: "links") { v => for link in links { v.li(key: link) { v => v.link(link) { v => v.attr("target", "_blank"); v.attr("rel", "noopener"); v.attr("data-native", ""); v.text("Open ${santa.link_name(link)}") } } } }
+        }
+    }
+}
+
+/// One year's draw from their side: whom they give to, and their own list.
+priv fn one_draw(s: State, d: santa.Draw, mut v: web.View<Msg>) {
+    let open = d.season.active
+    let key = "d-${d.id}"
+    v.el("article", key: key, class: "draw") { v =>
+        if d.recipient is .Some(r) {
+            v.p(class: "display") { v => v.text("You're Santa for ${r.name}.") }
+            if !d.budget.is_empty() { v.p(class: "budget") { v => v.text("Up to ${d.budget}") } }
+            if r.wishes is .Some(w) && !w.trim().is_empty() { wishes(mut v, "${r.name}'s wish list", w, "") }
+            else { note(mut v, "${r.name} ${if open { "hasn't written a wish list yet. You'll get an email when they do" } else { "didn't write a wish list" }}.") }
+            if !open { note(mut v, if d.bought { "You bought it." } else { "Not marked bought." }) }
+            else if s.ask == .Bought(d.id.clone()) { sure(mut v, if d.bought { "Mark your gift for ${r.name} as not bought?" } else { "Mark your gift for ${r.name} as bought?" }, if d.bought { "" } else { "Everyone's progress will show that you've bought yours." }, if d.bought { "Not bought" } else { "Bought" }, false) }
+            else { v.button("bought", if d.bought { "Bought ✓ (undo)" } else { "I bought it" }, .Buy(d.id.clone()), class: if d.bought { "" } else { "primary" }, disabled: s.saving) }
+        }
+        if d.receiving {
+            let empty = d.myWishes.trim().is_empty()
+            // While it's being written, the form takes the list's place.
+            if s.ask != .Wishes(d.id.clone()) {
+                if !empty { wishes(mut v, "Your wish list", d.myWishes, if open { "This is what your Santa sees" } else { "" }) }
+                else { note(mut v, if open { "You haven't written a wish list yet." } else { "You didn't write a wish list." }) }
+            }
+            if open {
+                match s.ask {
+                    .Wishes(id) if id == d.id => write(s, mut v),
+                    .Clear(id) if id == d.id => sure(mut v, "Clear your wish list?", "Your Santa will no longer see any ideas from you.", "Clear it", true),
+                    _ => v.button("write", if s.draft == d.id { "Try again" } else if empty { "Write my wish list" } else { "Edit my wish list" }, .Write(d.id.clone()), class: if empty { "primary" } else { "" }, disabled: s.saving),
+                }
+            }
+        }
+        alert(mut v, if s.ask is .Nothing && s.trouble.len() > 0 && (s.draft == d.id || s.draft.is_empty()) { s.trouble } else { "" })
+    }
+}
+
+/// Writing their wish list.
+priv fn write(s: State, mut v: web.View<Msg>) {
+    v.form("wishes", "/api/home", { move f => .Wishes(move f) }) { v =>
+        v.h3() { v => v.text("Your wish list") }
+        v.p(class: "said") { v => v.text("Only your Santa sees this, and the organizer, who can fill it in for you. They see it as soon as you save it, and are emailed that it's in.") }
+        v.label() { v =>
+            v.span() { v => v.text("A few ideas, sizes, links: whatever helps") }
+            v.field("wishes", "A few ideas, sizes, links: whatever helps", s.typed, web.FieldOptions { kind: .Area }) { move t => .Typed(move t) }
+        }
+        alert(mut v, s.trouble)
+        v.div(class: "buttons") { v =>
+            v.submit(if s.saving { "Saving…" } else if s.draft.is_empty() { "Save" } else { "Try again" }, class: "primary")
+            v.button("cancel", "Cancel", .Cancel)
+        }
+    }
+}
+
+/// Asks to be sure before doing what can't be taken back quietly.
+priv fn sure(mut v: web.View<Msg>, question: str, about: str, yes: str, danger: bool) {
+    v.div(key: "sure", class: "sure", role: "group", label: question) { v =>
+        v.p(class: "question") { v => v.text(question) }
+        if !about.is_empty() { v.p(class: "said") { v => v.text(about) } }
+        v.div(class: "buttons") { v =>
+            v.button("yes", yes, .Sure, class: if danger { "danger" } else { "primary" })
+            v.button("cancel", "Cancel", .Cancel)
+        }
+    }
+}
+
+// Running an exchange.
+
+/// A button that leads somewhere, with what it is and a line about it, as the canvas page's picks.
+priv fn pick(mut v: web.View<Msg>, key: str, what: str, said: str, sheet: Sheet) {
+    v.el("button", key: key, class: "pick") { v =>
+        v.attr("type", "button")
+        v.on_click(.Open(sheet.clone()))
+        v.span(class: "what") { v => v.text(what) }
+        v.span(class: "said") { v => v.text(said) }
+    }
+}
+
+priv fn running(s: State, mut v: web.View<Msg>) {
+    let o = s.run.org.o
+    let key = "run-${s.place.organize}"
+    v.main_el(key: key) { v =>
+        v.header() { v =>
+            v.link(HOME, class: "back") { v => v.text("‹ Santa") }
+            v.h1() { v => v.text(if o.id.is_empty() { "Organize" } else { o.name }) }
+        }
+        if !s.run.said.is_empty() { v.p(key: "said", class: "said-now", role: "status") { v => v.text(s.run.said) } }
+        if !s.run.undo.is_empty() {
+            v.div(key: "undo", class: "undo", role: "status") { v =>
+                v.span() { v => v.text(s.run.undo) }
+                v.button("undo", "Undo", .Undo(true), class: "primary")
+                v.button("dismiss", "Dismiss", .Undo(false), label: "Don't undo")
+            }
+        }
+        if s.run.sheet == .Nothing || s.run.sheet == .Start { alert(mut v, s.run.trouble) }
+        if o.id.is_empty() {
+            if s.run.trouble.is_empty() { v.p(role: "status", class: "note") { v => v.text("Loading…") } }
+            return
+        }
+        if running_draw(o) is .Some(d) { on_now(s, o, d, mut v) }
+        if o.can_draw() { drawing(s, o, mut v) }
+        v.section(key: "people", class: "exchange") { v =>
+            v.h2() { v => v.text("People (${o.members.len()})") }
+            if !o.members.is_empty() {
+                v.ul(class: "rows plain") { v => for p in o.members { v.li(key: p.email) { v => v.span(class: "who") { v => v.text(p.name) }; v.span(class: "said") { v => v.text("${p.email} · ${p.household}") } } } }
+            }
+            if s.run.sheet == .People { sheet(s, mut v) }
+            else { v.button("people", if o.members.is_empty() { "Add people" } else { "Edit the list" }, .Open(.People), class: if o.members.is_empty() { "primary" } else { "" }) }
+            if !o.members.is_empty() {
+                if s.run.sheet == .Email { sheet(s, mut v) } else { v.button("email", "Change someone's email", .Open(.Email)) }
+            }
+        }
+        if o.members.len() > 1 {
+            v.section(key: "never", class: "exchange") { v =>
+                v.h2() { v => v.text("Never pair") }
+                note(mut v, "People who mustn't draw each other, on top of households.")
+                if !o.never.is_empty() {
+                    v.ul(class: "card rows") { v =>
+                        for i in 0..o.never.len() {
+                            let said = "${o.name_of(o.never[i].giver)} won't draw ${o.name_of(o.never[i].receiver)}"
+                            let key = "${o.never[i].giver}>${o.never[i].receiver}"
+                            v.li(key: key) { v =>
+                                v.span(class: "who") { v => v.text(said) }
+                                let named = "Remove: $said"
+                                v.button("drop", "Remove", .Drop(i), class: "quiet", label: named, disabled: s.saving)
+                            }
+                        }
+                    }
+                }
+                if s.run.sheet == .Never { sheet(s, mut v) } else { v.button("never", "Add a pair", .Open(.Never)) }
+            }
+        }
+        v.section(key: "about", class: "exchange") { v =>
+            v.h2() { v => v.text("The exchange") }
+            if s.run.sheet == .About { sheet(s, mut v) }
+            else { pick(mut v, "about", o.name, if o.budget.is_empty() { "No spending limit" } else { "Up to ${o.budget}" }, .About) }
+            for d in o.draws { if !d.season.active {
+                let key = "y-${d.season.year}"
+                v.div(key: key, class: "noted") { v =>
+                    v.h3() { v => v.text("${d.season.year}") }
+                    v.p() { v => v.text("${d.tally()}.") }
+                }
+            } }
+        }
+    }
+}
+
+/// The draw that's on: how far everyone has got, reminders, and filling in someone's list.
+priv fn on_now(s: State, o: santa.Organizer, d: santa.Status, mut v: web.View<Msg>) {
+    v.section(key: "on", class: "exchange") { v =>
+        noted(mut v, "${d.season.year} Secret Santa is on", d.season.said())
+        note(mut v, "${d.tally()}. Nobody sees who has whom, you included.")
+        let waiting: u64 = 0
+        for p in d.people { if !p.progress.emailed { waiting += 1 } }
+        if waiting > 0 { note(mut v, "${txt.counted(waiting, "letter")} still to go out. Santa sends one every couple of minutes.") }
+        if s.run.sheet == .Remind { sheet(s, mut v) } else { v.button("remind", "Remind whoever's behind", .Open(.Remind)) }
+        v.ul(class: "picks") { v =>
+            for p in d.people {
+                v.li(key: p.email) { v =>
+                    if s.run.sheet == .WishesFor(p.email.clone()) { sheet(s, mut v) }
+                    else { pick(mut v, "person", p.progress.name, p.progress.said(), .WishesFor(p.email.clone())) }
+                }
+            }
+        }
+        note(mut v, "Press someone to see or fill in their wish list.")
+    }
+}
+
+/// Choosing a letter, practising, and drawing names for real.
+priv fn drawing(s: State, o: santa.Organizer, mut v: web.View<Msg>) {
+    v.section(key: "draw", class: "exchange") { v =>
+        v.h2() { v => v.text("Draw names for ${o.drawYear}") }
+        if o.members.len() < 2 { note(mut v, "Add at least two people first."); return }
+        v.label(class: "choose") { v =>
+            v.span() { v => v.text("Letter") }
+            v.el("select", key: "letter", label: "Letter") { v =>
+                v.attr("name", "letter")
+                v.on(web.CHANGE) { e => .Some(.Letter(e.value.clone())) }
+                for l in santa.letters() { v.el("option", key: l.0) { v => v.attr("value", l.0); if l.0 == s.run.letter { v.attr("selected", "") }; v.text(l.1) } }
+                v.value(s.run.letter)
+            }
+        }
+        v.p(class: "said") { v => v.text("What Santa writes to everyone: ${letter_title(s.run.letter)}") }
+        if o.lastYear is .Some(y) {
+            v.label(class: "check") { v =>
+                v.checkbox("avoid", "Don't repeat anyone's $y pair", !s.run.repeat) { on => .AvoidLast(on) }
+                v.span() { v => v.text("Don't repeat anyone's $y pair") }
+            }
+        }
+        v.button("practice", if s.run.practiced { "Practice again" } else { "Practice draw" }, .Practice, class: "primary")
+        if s.run.practiced {
+            let p = s.run.practice.p
+            note(mut v, "Only practice: nothing is saved or sent, and the real draw is made fresh. This is the letter one person would get.")
+            v.div(class: "card letter") { v => v.p(class: "list") { v => v.text(p.letter) } }
+            v.button("pairs", if s.run.shown { "Hide the practice pairs" } else { "Show the ${p.pairs.len()} practice pairs" }, .Pairs, class: "quiet")
+            if s.run.shown { v.ul(class: "card rows") { v => for pair in p.pairs { v.li(key: pair.giver) { v => v.text("${pair.giver} gives to ${pair.receiver}") } } } }
+        }
+        if s.run.sheet == .Draw { sheet(s, mut v) } else { v.button("draw", "Draw names for real…", .Open(.Draw), class: "danger") }
+    }
+}
+
+/// A text field of the open form, at `i`.
+priv fn typed(s: State, mut v: web.View<Msg>, i: u64, label: str, hint: str, long: bool) {
+    v.label() { v =>
+        v.span() { v => v.text(label) }
+        v.field("f$i", label, s.run.fields.get_cloned(i) ?? "", web.FieldOptions { kind: if long { .Area } else { .Text }, placeholder: hint, autocomplete: "off" }) { move t => .Field(i, move t) }
+    }
+}
+
+/// A choice of the open form, at `i`.
+priv fn choose(s: State, mut v: web.View<Msg>, i: u64, label: str, choices: Vec<str>) {
+    let now = s.run.fields.get_cloned(i) ?? ""
+    let key = "f$i"
+    v.label() { v =>
+        v.span() { v => v.text(label) }
+        v.el("select", key: key, label: label) { v =>
+            v.attr("name", "f$i")
+            v.on(web.CHANGE) { e => .Some(.Field(i, e.value.clone())) }
+            for c in choices { v.el("option", key: c) { v => v.attr("value", c); if c == now { v.attr("selected", "") }; v.text(c) } }
+            v.value(now)
+        }
+    }
+}
+
+/// The organizer's open form, where its button was.
+priv fn sheet(s: State, mut v: web.View<Msg>) {
+    let o = s.run.org.o
+    let (title, about, ok, danger) = match s.run.sheet.clone() {
+        .Start => ("Start a gift exchange", "", "Start it", false),
+        .About => ("Name and limit", "", "Save", false),
+        .People => ("People", "One to a line: name, email, household. They sign in with that email, and nobody draws someone from their own household.", "Save", false),
+        .Email => ("Change someone's email", "For someone who signs in with a different address. Their draws and wish lists move with them.", "Change", false),
+        .Never => ("Never pair", "", "Add", false),
+        .WishesFor(email) => ("${o.name_of(email)}'s wish list", "Fill it in for them from wherever they posted it. Their Santa is told, as if they'd saved it themselves.", "Save", false),
+        .Draw => ("Draw names for ${o.drawYear}?", "Santa emails each of the ${o.members.len()} people who they give to, starting in a few minutes. It can't be undone.", "Draw names and email everyone", true),
+        .Remind => ("Remind everyone who's behind?", "It emails whoever has no wish list yet, or hasn't bought a gift though their person's list is in. Nobody gets the same reminder twice in a day.", "Send reminders", false),
+        .Nothing => return,
+    }
+    v.form("sheet", "/api/exchanges", { move f => .Submit(move f) }) { v =>
+        v.attr("class", if danger { "sheet danger" } else { "sheet" })
+        v.h3() { v => v.text(title) }
+        if !about.is_empty() { v.p(class: "said") { v => v.text(about) } }
+        match s.run.sheet.clone() {
+            .Start | .About => { typed(s, mut v, 0, "Name", "Cousins", false); typed(s, mut v, 1, "Spending limit, if there is one", "$$50", false) },
+            .People => typed(s, mut v, 0, "Everyone in it", "Ana, ana@example.com, Smith", true),
+            .Email => { choose(s, mut v, 0, "Who", o.labels()); typed(s, mut v, 1, "New email", "", false) },
+            .Never => { choose(s, mut v, 0, "This person", o.labels()); choose(s, mut v, 1, "won't draw", o.labels()); choose(s, mut v, 2, "And the other way round?", [BOTH, ONE_WAY]) },
+            .WishesFor(_) => typed(s, mut v, 0, "What they'd like", "Paste what they posted", true),
+            .Draw => typed(s, mut v, 0, "Type “${o.name}” to confirm", "", false),
+            .Remind | .Nothing => {},
+        }
+        if !o.problems.is_empty() && s.run.sheet == .People {
+            v.ul(key: "problems", class: "failed", role: "alert") { v => for p in o.problems { v.li() { v => v.text(p) } } }
+            note(mut v, "Nothing was saved.")
+        }
+        alert(mut v, s.run.trouble)
+        v.div(class: "buttons") { v =>
+            v.submit(if s.saving { "Working…" } else if s.run.again && o.problems.is_empty() { "Try again" } else { ok }, class: if danger { "danger" } else { "primary" })
+            v.button("cancel", "Cancel", .Cancel)
+        }
+    }
+}

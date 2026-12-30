@@ -1,0 +1,461 @@
+/// Secret Santa: what the page knows, and what changes it. view.blood draws it.
+/// What the server sends and is sent is the rules package's own types (santa/), as their JSON. Nothing waits to be sent later:
+/// as on the canvas page, a change with no connection says it wasn't saved, and keeps what was typed to try again.
+namespace santa.client
+
+/// Where the page is: someone's own exchanges, or running the one in `organize`.
+@derive(Eq, Show, Default, web.Wire)
+pub struct Place { pub organize: str = "" }
+
+pub const HOME: str = "/next/index.html"
+
+pub fn Place.of(address: str) -> Place {
+    let query = address.split("?").get_cloned(1) ?? ""
+    Place { organize: (try std.url.query_param(query, "organize")).ok() ?? "" }
+}
+
+pub fn Place.address(p: Place) -> str { if p.organize.is_empty() { HOME } else { "$HOME?organize=${txt.url_part(p.organize)}" } }
+
+impl web.Route for Place {
+    fn parse(path: str) -> Option<Self> { .Some(Place.of(path)) }
+    fn href(p: Self) -> str { p.address() }
+}
+
+/// Their exchanges, as the server sent them. The santa types are shared with the server, which doesn't know blood-web, so
+/// they're kept as their JSON.
+pub struct Home { pub view: santa.View = santa.View {} }
+
+impl web.Wire for Home {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "santa.client.Home:json") }
+    fn put(h: Self, mut out: web.WireOut) { out.str(std.json.encode(h.view)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(view) = try std.json.decode<santa.View>(src.str()?) else { fail .BadData }
+        Home { view }
+    }
+}
+
+/// The exchange being run, as its organizer sees it. An empty `id` is none yet.
+pub struct Org { pub o: santa.Organizer = santa.Organizer { id: "", name: "" } }
+
+impl web.Wire for Org {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "santa.client.Org:json") }
+    fn put(g: Self, mut out: web.WireOut) { out.str(std.json.encode(g.o)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(o) = try std.json.decode<santa.Organizer>(src.str()?) else { fail .BadData }
+        Org { o }
+    }
+}
+
+/// A practice draw: kept nowhere, and gone once anything it was drawn from changes.
+pub struct Trial { pub p: santa.Practice = santa.Practice { pairs: [], letter: "" } }
+
+impl web.Wire for Trial {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "santa.client.Trial:json") }
+    fn put(t: Self, mut out: web.WireOut) { out.str(std.json.encode(t.p)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(p) = try std.json.decode<santa.Practice>(src.str()?) else { fail .BadData }
+        Trial { p }
+    }
+}
+
+@derive(Eq, Show, web.Wire)
+/// `Refused` is someone signed in whom Santa hasn't let in, in the server's words.
+pub enum Load { Loading, SignedOut, Refused(str), Ready, Failed(str) }
+
+/// What's being asked on their own page, each about one draw.
+@derive(Eq, Show, web.Wire)
+pub enum Ask { Nothing, Wishes(str), Bought(str), Clear(str) }
+
+/// The organizer's form that's open. Each opens where its button is.
+@derive(Eq, Show, web.Wire)
+pub enum Sheet { Nothing, Start, About, People, Email, Never, WishesFor(str), Draw, Remind }
+
+@derive(web.Wire)
+pub struct Running {
+    pub org: Org = Org {}
+    /// How many changes were asked for: a look from before the last one is old.
+    pub changes: u64 = 0
+    pub sheet: Sheet = .Nothing
+    /// What's typed in it, by place, kept until what it asks for is done.
+    pub fields: Vec<str> = []
+    /// What it asked for wasn't done, so it can be tried again.
+    pub again: bool = false
+    pub letter: str = "human-resistance"
+    /// Last year's pairs may come up again.
+    pub repeat: bool = false
+    pub practice: Trial = Trial {}
+    pub practiced: bool = false
+    pub shown: bool = false
+    /// The never-pairs before one was dropped (santa.Never's JSON), and what Undo would do.
+    pub before: str = ""
+    pub undo: str = ""
+    /// What the last change did, and why something didn't work.
+    pub said: str = ""
+    pub trouble: str = ""
+}
+
+@derive(web.Wire)
+pub struct State {
+    pub place: Place = Place {}
+    pub home: Home = Home {}
+    pub load: Load = .Loading
+    /// Whether the server has answered on this visit. Until it has, what's shown is what this device kept.
+    pub fresh: bool = false
+    /// The last look at the server found no connection.
+    pub away: bool = false
+    pub past: bool = false
+    pub ask: Ask = .Nothing
+    /// The wish list being written, and the draw it's for once a save of it failed.
+    pub typed: str = ""
+    pub draft: str = ""
+    /// A change is on its way.
+    pub saving: bool = false
+    pub trouble: str = ""
+    pub run: Running = Running {}
+}
+
+pub enum Msg {
+    Went(Place)
+    /// What this device kept from the last visit, and what the server says now.
+    Kept(Result<web.Reply, web.FetchErr>)
+    Got(Result<web.Reply, web.FetchErr>)
+    Again
+    Past
+    Write(str)
+    Typed(str)
+    Wishes(web.Form)
+    Buy(str)
+    Sure
+    Cancel
+    /// The answer to saving a wish list (true) or a gift bought.
+    Wrote(bool, Result<web.Reply, web.FetchErr>)
+    // Running an exchange.
+    Looked(Result<web.Reply, web.FetchErr>)
+    Open(Sheet)
+    Field(u64, str)
+    Submit(web.Form)
+    Changed(Result<web.Reply, web.FetchErr>)
+    Letter(str)
+    AvoidLast(bool)
+    Practice
+    Practiced(Result<web.Reply, web.FetchErr>)
+    Pairs
+    Drop(u64)
+    Undo(bool)
+}
+
+/// Their exchanges. The worker (web/blood-web/sw.js) keeps the last good answer on the device, and gives it back for `KEPT` without asking.
+pub const VIEW: str = "/api/home"
+pub const KEPT: str = "/api/home?kept"
+
+pub const NO_CONNECTION: str = "No connection, so that wasn't saved. Try again when there is."
+pub const RUN_NEEDS: str = "No connection. Running an exchange needs one."
+pub const NONSENSE: str = "The server's answer didn't make sense. Reload the page."
+
+pub fn sign_in_at(p: Place) -> str { "/auth/signin?return=${txt.url_part(p.address())}" }
+
+/// What the server said when asked for their exchanges, or why there's nothing.
+pub fn State.take(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bool) {
+    match reply {
+        .Ok(r) => {
+            let .Ok(view) = try std.json.decode<santa.View>(r.text()) else {
+                if !kept { s.load = .Failed(NONSENSE) }
+                return
+            }
+            // A kept copy never replaces what the server has said.
+            if kept && s.fresh { return }
+            s.home = Home { view }
+            s.load = .Ready
+            if !kept { s.fresh = true; s.away = false }
+        },
+        // The worker forgets what it kept when the server says either.
+        .Err(.Status(401, _)) => { if !kept { s.signed_out() } },
+        .Err(.Status(403, why)) => { if !kept { s.load = .Refused(why.clone()); s.home = Home {}; s.fresh = false } },
+        .Err(.Status(code, _)) if code != 504u16 => { if !kept && s.load != .Ready { s.load = .Failed("Your exchanges didn't come (the server said $code). Try again.") } },
+        // The worker says 504 when there's no connection.
+        .Err(_) => {
+            if kept { return }
+            s.away = true
+            if s.load == .Loading { s.load = .Failed("No connection, and your exchanges aren't on this device yet.") }
+        },
+    }
+}
+
+priv fn State.signed_out(mut s: State) { s.load = .SignedOut; s.home = Home {}; s.fresh = false; s.run = Running {} }
+
+/// Their draw `id`, as the server last said it was.
+pub fn State.draw(s: State, id: str) -> Option<santa.Draw> {
+    for e in s.home.view.exchanges { for d in e.draws { if d.id == id { return .Some(d.clone()) } } }
+    .None
+}
+
+priv fn State.send_wishes(mut s: State, draw: str, wishes: str, mut c: web.Cmds<Msg>) {
+    s.saving = true
+    s.trouble = ""
+    c.fetch("wishes", "/api/draws/$draw/wishes", web.FetchOptions { method: .Put, body: .Json(std.json.encode(santa.Wishes { wishes: wishes.clone() })) })
+}
+
+/// Goes to `p`, or only takes it when the address already says it. Running an exchange is always the server's latest.
+priv fn State.go(mut s: State, p: Place, mut c: web.Cmds<Msg>) {
+    if p.organize != s.place.organize { s.run = Running { changes: s.run.changes + 1, letter: s.run.letter.clone() } }
+    s.place = p.clone()
+    s.ask = .Nothing
+    s.trouble = ""
+    if p.organize.is_empty() { c.fetch("home", VIEW) } else { s.look(mut c) }
+}
+
+priv fn State.look(mut s: State, mut c: web.Cmds<Msg>) { c.fetch("exchange-${s.run.changes}", "/api/exchanges/${s.place.organize}") }
+
+pub fn init(move _o: web.Empty) -> State { State {} }
+
+pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+    c.fetch("kept", KEPT)
+    c.fetch("home", VIEW)
+}
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Went(place) => {
+            if place == s.place { if !place.organize.is_empty() && s.run.org.o.id.is_empty() { s.look(mut c) }; return }
+            s.go(place, mut c)
+        },
+        .Kept(reply) => s.take(reply, true),
+        .Got(reply) => s.take(reply, false),
+        .Again => { if s.load != .Ready { s.load = .Loading }; c.fetch("home", VIEW) },
+        .Past => s.past = !s.past,
+        .Write(draw) => {
+            let .Some(d) = s.draw(draw) else { return }
+            if s.draft != draw { s.typed = d.myWishes.clone() }
+            s.ask = .Wishes(draw.clone())
+            s.trouble = ""
+        },
+        .Typed(text) => s.typed = text,
+        .Wishes(form) => {
+            let .Wishes(draw) = s.ask.clone() else { return }
+            let .Some(d) = s.draw(draw) else { return }
+            if s.saving { return }
+            s.typed = form.get("wishes") ?? s.typed.clone()
+            if s.typed.trim() == d.myWishes.trim() { s.ask = .Nothing; s.draft = ""; return }
+            s.draft = draw.clone()
+            if s.typed.trim().is_empty() { s.ask = .Clear(draw.clone()); return }
+            let typed = s.typed.clone()
+            s.send_wishes(draw, typed, mut c)
+        },
+        .Buy(draw) => { s.ask = .Bought(draw.clone()); s.trouble = "" },
+        .Sure => match s.ask.clone() {
+            .Bought(draw) => {
+                let .Some(d) = s.draw(draw) else { return }
+                s.ask = .Nothing
+                s.saving = true
+                s.trouble = ""
+                c.fetch("bought", "/api/draws/$draw/bought", web.FetchOptions { method: .Put, body: .Json(std.json.encode(santa.Bought { bought: !d.bought })) })
+            },
+            .Clear(draw) => { s.ask = .Wishes(draw.clone()); s.send_wishes(draw, "", mut c) },
+            .Wishes(_) | .Nothing => {},
+        },
+        .Cancel => { s.ask = .Nothing; s.trouble = ""; s.run.sheet = .Nothing; s.run.again = false; s.run.trouble = "" },
+        .Wrote(wishes, reply) => {
+            s.saving = false
+            match reply {
+                .Ok(r) => {
+                    s.take(.Ok(r), false)
+                    if wishes { s.draft = ""; s.ask = .Nothing }
+                    // So the device keeps the list as it now is.
+                    c.fetch("home", VIEW)
+                },
+                .Err(.Status(401, _)) => s.signed_out(),
+                .Err(.Status(_, why)) => s.trouble = if why.is_empty() { "That wasn't saved. Try again." } else { why },
+                .Err(_) => { s.trouble = NO_CONNECTION; s.away = true },
+            }
+        },
+        .Looked(reply) => s.run.looked(reply),
+        .Open(sheet) => s.open(sheet),
+        .Field(i, value) => { if i < s.run.fields.len() { s.run.fields[i] = value } },
+        .Submit(form) => s.submit(form, mut c),
+        .Changed(reply) => s.changed(reply, mut c),
+        .Letter(title) => { for l in santa.letters() { if l.1 == title || l.0 == title { s.run.letter = l.0.clone() } }; s.run.practiced = false },
+        .AvoidLast(avoid) => { s.run.repeat = !avoid; s.run.practiced = false },
+        .Practice => {
+            s.run.trouble = ""
+            c.fetch("practice", "/api/exchanges/${s.place.organize}/practice", web.FetchOptions { method: .Post, body: .Json(std.json.encode(s.draw_ask(""))) })
+        },
+        .Practiced(reply) => match reply {
+            .Ok(r) => match try std.json.decode<santa.Practice>(r.text()) {
+                .Ok(p) => { s.run.practice = Trial { p }; s.run.practiced = true; s.run.shown = false },
+                .Err(_) => s.run.trouble = NONSENSE,
+            },
+            .Err(.Status(401, _)) => s.signed_out(),
+            .Err(.Status(_, why)) => { s.run.practiced = false; s.run.trouble = why },
+            .Err(_) => { s.run.practiced = false; s.run.trouble = "Couldn't reach the server. Running an exchange needs a connection." },
+        },
+        .Pairs => s.run.shown = !s.run.shown,
+        .Drop(i) => {
+            let o = s.run.org.o.clone()
+            if i >= o.never.len() { return }
+            let left: Vec<santa.NeverPair> = []
+            for at in 0..o.never.len() { if at != i { left.push(o.never[at].clone()) } }
+            s.save_never(left, mut c)
+            s.run.before = std.json.encode(santa.Never { pairs: o.never.clone() })
+            s.run.undo = "${o.name_of(o.never[i].giver)} may draw ${o.name_of(o.never[i].receiver)} again"
+        },
+        .Undo(really) => {
+            let before = std.mem.take(mut s.run.before)
+            s.run.undo = ""
+            if !really || before.is_empty() { return }
+            let .Ok(n) = try std.json.decode<santa.Never>(before) else { return }
+            s.save_never(n.pairs, mut c)
+        },
+    }
+}
+
+// Running an exchange. Nothing here works offline: it's only ever the server's latest.
+
+priv fn Running.looked(mut r: Running, reply: Result<web.Reply, web.FetchErr>) {
+    match reply {
+        .Ok(a) => match try std.json.decode<santa.Organizer>(a.text()) {
+            .Ok(o) => r.org = Org { o },
+            .Err(_) => r.trouble = NONSENSE,
+        },
+        // Looking again in the background can fail quietly.
+        .Err(_) if !r.org.o.id.is_empty() => {},
+        .Err(.Status(_, why)) => r.trouble = why.clone(),
+        .Err(_) => r.trouble = RUN_NEEDS,
+    }
+}
+
+priv fn State.draw_ask(s: State, confirm: str) -> santa.DrawAsk { santa.DrawAsk { letter: s.run.letter.clone(), avoidLastYear: !s.run.repeat, confirm: confirm.clone() } }
+
+/// The draw that's on, if there is one.
+pub fn running_draw(o: santa.Organizer) -> Option<santa.Status> {
+    if !o.draws.is_empty() && o.draws[0].season.active { .Some(o.draws[0].clone()) } else { .None }
+}
+
+pub fn letter_title(id: str) -> str {
+    for l in santa.letters() { if l.0 == id { return l.1.clone() } }
+    ""
+}
+
+pub const BOTH: str = "Both ways"
+pub const ONE_WAY: str = "Only that way"
+
+/// The email behind one of the labels a form offered.
+pub fn labelled(o: santa.Organizer, label: str) -> str {
+    let labels = o.labels()
+    for i in 0..labels.len() { if labels[i] == label { return o.members[i].email.clone() } }
+    ""
+}
+
+/// Opens one of the organizer's forms with what it starts with.
+priv fn State.open(mut s: State, sheet: Sheet) {
+    let o = s.run.org.o.clone()
+    let names = o.labels()
+    s.run.fields = match sheet.clone() {
+        .Start => ["", ""],
+        .About => [o.name.clone(), o.budget.clone()],
+        .People => [o.lines()],
+        .Email => [names.get_cloned(0) ?? "", ""],
+        .Never => {
+            if names.len() < 2 { return }
+            [names[0].clone(), names[1].clone(), BOTH]
+        },
+        .WishesFor(email) => {
+            let wishes = ""
+            if running_draw(o) is .Some(d) { for p in d.people { if p.email == email { wishes = p.wishes.clone() } } }
+            [wishes]
+        },
+        .Draw => [""],
+        .Remind | .Nothing => [],
+    }
+    s.run.sheet = sheet.clone()
+    s.run.again = false
+    s.run.trouble = ""
+    s.ask = .Nothing
+}
+
+/// Asks for a change. The answer is the exchange as it then is.
+priv fn State.change(mut s: State, method: web.Method, path: str, body: str, mut c: web.Cmds<Msg>) {
+    s.run.changes += 1
+    // Putting a pair back now would undo this too.
+    s.run.before = ""
+    s.run.undo = ""
+    s.run.trouble = ""
+    s.run.said = ""
+    s.saving = true
+    c.fetch("changed", path, web.FetchOptions { method, body: .Json(body.clone()) })
+}
+
+priv fn State.save_never(mut s: State, pairs: Vec<santa.NeverPair>, mut c: web.Cmds<Msg>) {
+    let path = "/api/exchanges/${s.place.organize}/never-pairs"
+    s.change(.Put, path, std.json.encode(santa.Never { pairs: pairs.clone() }), mut c)
+}
+
+/// Does what the open form asked for. What was typed stays until it's done, but for the name that confirms a draw.
+priv fn State.submit(mut s: State, form: web.Form, mut c: web.Cmds<Msg>) {
+    if s.saving { return }
+    for i in 0..s.run.fields.len() { s.run.fields[i] = form.get("f$i") ?? s.run.fields[i].clone() }
+    let first = s.run.fields.get_cloned(0) ?? ""
+    let second = s.run.fields.get_cloned(1) ?? ""
+    let at = "/api/exchanges/${s.place.organize}"
+    let o = s.run.org.o.clone()
+    match s.run.sheet.clone() {
+        .Nothing => {},
+        .Start => s.change(.Post, "/api/exchanges", std.json.encode(santa.About { name: first, budget: second }), mut c),
+        .About => s.change(.Put, at, std.json.encode(santa.About { name: first, budget: second }), mut c),
+        .People => s.change(.Put, "$at/members", std.json.encode(santa.Lines { lines: first }), mut c),
+        .Email => s.change(.Put, "$at/email", std.json.encode(santa.NewEmail { from: labelled(o, first), to: second }), mut c),
+        .Never => {
+            let pairs = o.never.clone()
+            let giver = labelled(o, first)
+            let receiver = labelled(o, second)
+            pairs.push(santa.NeverPair { giver: giver.clone(), receiver: receiver.clone() })
+            if (s.run.fields.get_cloned(2) ?? "") == BOTH { pairs.push(santa.NeverPair { giver: receiver, receiver: giver }) }
+            s.save_never(pairs, mut c)
+        },
+        .WishesFor(email) => { if running_draw(o) is .Some(d) { s.change(.Put, "/api/draws/${d.id}/wishes-for", std.json.encode(santa.WishesFor { email, wishes: first }), mut c) } },
+        .Draw => {
+            s.run.fields = [""]
+            let body = std.json.encode(s.draw_ask(first))
+            s.change(.Post, "$at/draws", body, mut c)
+        },
+        .Remind => { if running_draw(o) is .Some(d) { s.change(.Post, "/api/draws/${d.id}/remind", "", mut c) } },
+    }
+}
+
+/// The exchange as a change left it, or why the change wasn't made.
+priv fn State.changed(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+    s.saving = false
+    let r = match reply {
+        .Ok(r) => r,
+        .Err(.Status(401, _)) => { s.signed_out(); return },
+        .Err(e) => {
+            s.run.trouble = if e is .Status(_, why) { if why.is_empty() { "That didn't work. Try again." } else { why.clone() } } else { RUN_NEEDS }
+            s.run.again = s.run.sheet != .Nothing
+            return
+        },
+    }
+    let .Ok(o) = try std.json.decode<santa.Organizer>(r.text()) else { s.run.trouble = NONSENSE; return }
+    if s.run.sheet == .Start {
+        // A new exchange has an address of its own, in place of the page it was started from.
+        let p = Place { organize: o.id.clone() }
+        c.navigate(p.address(), replace: true)
+        s.place = p
+        s.run = Running { changes: s.run.changes + 1, letter: s.run.letter.clone() }
+    }
+    if o.id != s.place.organize { return }
+    s.run.again = !o.problems.is_empty()
+    if o.problems.is_empty() { s.run.sheet = .Nothing; s.run.fields = [] }
+    s.run.said = o.said.clone()
+    // It was drawn from who was in it before.
+    s.run.practiced = false
+    s.run.org = Org { o }
+}
+
+pub fn part() -> web.Part<State, Msg, web.Empty> {
+    let p = web.Part.from("santa", init, draw, on)
+    web.Part.on_mount(move p, mount)
+}
+
+pub fn islands(mut b: web.Bundle) { b.add(part()) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }

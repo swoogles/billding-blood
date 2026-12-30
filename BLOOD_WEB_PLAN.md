@@ -649,6 +649,67 @@ the canvas page at `/`. No server change; nothing outside `apps/bloodwins/`, `wo
   `Env.now_ms`, time zone and viewport size (each app writes its own props for them today); and a GitHub stand-in for tests, now
   written three times (`e2e/bloodwins.cjs`, `preview.cjs`, `shots.cjs`).
 
+### Santa
+
+Branch `blood-web-santa` from `0c6c0bf`. Served at `santa.<domain>/next/index.html` from `out/santa-preview/dist`, as School is;
+the canvas page keeps `/`. No server change; nothing outside `apps/santa`, `workspace.blood` and this file changed.
+
+- **Baseline** (`0c6c0bf`, on a freshly migrated template, `./local-db.sh billding_blood_santa_next_template`): `node e2e/santa.cjs`
+  and `node e2e/santa_organize.cjs` all good. Both still pass on the branch. What the canvas app promises: each person sees only
+  their own draw and everyone's progress, never who has whom; wish lists (their Santa emailed the first time, then at most hourly;
+  clearing asks first; links to follow); a gift bought, once sure, and undone; past years kept as they were (409); the organizer's
+  page only for its organizer (404 to anyone else): start (admins only), people (a slip saves nothing and keeps what was typed),
+  a new email, never-pairs with Undo, letters, avoiding last year's pairs, practice draws kept nowhere, the real draw only with
+  its name typed, wish lists filled in for others, reminders. Offline: the last look at their own page opens (`santa.kept.view`);
+  a change with no connection says "No connection, so that wasn't saved. Try again when there is." and keeps what was typed.
+  Nothing is queued. Running an exchange needs a connection and says so.
+- **The preview:** `apps/santa/client/santa.blood` (state and changes, 461 lines) and `view.blood` (373): an `<h1>`, a `<section>`
+  and `<h2>` per exchange, an `<article>` per draw, real links (to run an exchange, `?organize=<id>`, and each wish list link in a
+  tab of its own), labelled fields, `<select>`s and a checkbox. It decodes the server's own `santa.View`, `santa.Organizer` and
+  `santa.Practice`, kept in state as their JSON (`Home`, `Org`, `Trial`). Only the latest look at an exchange counts: its fetch
+  key carries the change count. The worker keeps `/api/home` (`kept`), read first with `?kept`; after a save the page asks
+  `/api/home` again so the device keeps the list as it now is. Nothing is sent later: the same behavior as the canvas page.
+- **Tests:** `santa_tests.blood` (8): the address, kept versus fresh, no connection, 401, wish lists (the same list sends
+  nothing, empty asks first, the draft kept with no connection and not sent by itself), bought, an organizer's change refused
+  or not made keeping its form, never-pairs both ways and Undo, a new exchange taking its own address. `blood test` 695/695.
+  `apps/santa/tests/preview.cjs` (61 checks) and `organize.cjs` (53) carry every promise of the two canvas suites, plus signed
+  out (Sign in returns to the same address, `?organize` included), who sees what (a giver's page and `/api/home` show nothing of
+  anyone else's draw; someone in the exchange gets "No such exchange." on its organizer's page and 404 from the API), the
+  device keeping it (with the server stopped a reload shows the last look and "No connection"), a change with no connection
+  (said, kept, nothing sent when the server returns), the shared menu, and signing out forgetting `santa-next-data` and
+  `santa.kept.*` (then offline: "No connection, and your exchanges aren't on this device yet."). Each passed twice in Chromium
+  and twice in WebKit (`PLAYWRIGHT=… DB_FROM=<template> node apps/santa/tests/{preview,organize}.cjs`, `BROWSER=webkit`). The draw's
+  email went only to the harness's mail sink, in the suite's own database.
+- **Look:** `node apps/santa/tests/shots.cjs out/compare/santa` pairs both pages, their own and running one, at 390×760 and
+  1180×760 (kept locally). Matched during the comparison: whom they give to large in ink, cards and buttons with Pop's bold edge
+  and shadow, the season as a plain title over its soft line, people as plain lines, each person in a draw a card to press, the
+  back button beside the exchange's name, and the bar's main action in holly with its drawn +.
+- **Changed behavior:** forms open where their button is, in place of the canvas page's dialogs, and the wish list form takes the
+  list's place; it doesn't take focus. Being sure (bought, clear, remind) is asked in place. The letter is a `<select>`, and avoiding
+  last year's pairs a checkbox. Undo for a never-pair is a line with Undo and Dismiss (no Ctrl+Z). A failed save keeps its form
+  open with the words in it; the canvas page closes the dialog and offers Try again (Cancel here keeps the draft for "Try again",
+  as there). Signing in from an exchange's page comes back to it.
+- **Regressions:** no Update button (as Highlights and School); no look when the page is shown again (no visibility event);
+  forms don't move focus or scroll into view; the two Santas keep their offline copies apart (`santa-next-data` and
+  `santa.kept.view`); on a wide screen the bar spans the window. In Playwright's WebKit, leaving the page while its worker installs
+  left it installing for good, so `preview.cjs` waits for the worker before navigating; the shared `web/blood-web/sw.js` is
+  unchanged, and whether Safari itself does this is untested.
+- **Handwritten JS:** `public/adapter.js`, 4 lines (`start()` only). The worker is the shared one.
+- **Shared pieces it lacked** (worked around in the app): a `<select>` in blood-web (written with `v.el` and `web.CHANGE`); a way to
+  focus or scroll to a form from `on` by its key; the bar, button and card CSS that School and Santa now both repeat (about 60
+  lines), which could be one shared blood-web stylesheet. Noticed there: School's `.actions .primary` loses to
+  `:is(.actions, #apps) :is(a, button)` (an id inside `:is`), so its bar's main action never gets School's color; Santa's uses
+  `:is(.actions, #apps) button.primary`.
+
+  | Measure | Canvas Santa | blood-web Santa | Evidence / tradeoff |
+  | --- | --- | --- | --- |
+  | App-specific source lines and files | 564 lines, 5 files: Blood 553 (3), JS 4, JSON 7 | 1,047 lines, 8 files: Blood 845 (3), CSS 136, HTML 29, JS 4, manifest 16, build 13; plus tests 134 Blood, 466 JS | As with School: layout, forms, dialogs and the undo bar are shared canvas code (`kit`) for the canvas page, and the app's own HTML and CSS here. The rules (`santa/`) are shared by both and the server. |
+  | Handwritten JS | `web/apps/santa/app.js` 4 on the shared `page.js` | `adapter.js` 4 | The shared `start.js` and `sw.js` do the rest. |
+  | WASM raw / gzip | `surface.wasm` (all 17 apps) | `santa.wasm` 390,383 / 149,831 B | `--release --opt z --lto full` |
+  | Cold visit, loopback | 154 ms, 1,197,206 B, 43 requests | 36 ms, 183,551 B, 17 requests | `apps/santa/tests/measure.cjs current\|preview`: Chromium 131, 390×760, M1 Max, median of 5, signed in, one exchange. Readable means "You're Santa for ben." and the exchange's name on screen. |
+  | Cold visit, 4G | 1,627 ms | 467 ms | 9/3 Mb/s, 40 ms each way (`NET=4g`) |
+  | Warm visit | 144 ms (4G 142), 4,067 B, 39 of 43 from the worker | 36 ms (4G 34), 2,965 B, 16 of 17 from the worker | The one request left is `/api/home`, shown after the kept copy |
+
 ## Later milestones (each requires separate approval)
 
 1. **School:** baseline `client/school.blood` and `server/school.blood`. Prove authenticated
