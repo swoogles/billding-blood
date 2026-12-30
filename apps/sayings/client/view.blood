@@ -51,7 +51,12 @@ priv fn adapter_parts(s: State, mut v: web.View<Msg>) {
     if s.sending is .Some(h) {
         let key = "send-${h.id}"
         let path = "/api/families/${s.seen.view.family}/entries/${h.id}/photos"
-        v.span(key: key, hidden: true) { v => v.attr("data-send", h.id); v.attr("data-held", h.held); v.attr("data-path", path) }
+        v.p(key: key, class: "sending", role: "status") { v =>
+            v.attr("data-send", h.id)
+            v.attr("data-held", h.held)
+            v.attr("data-path", path)
+            v.text("Sending photos…")
+        }
     }
     if !s.name.is_empty() { v.span(key: "keep-name", hidden: true) { v => v.attr("data-keep", "name"); v.attr("data-value", s.name) } }
     for q in s.kids {

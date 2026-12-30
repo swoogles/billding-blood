@@ -126,8 +126,40 @@ run(async person => {
     const picture = { name: 'moon.png', mimeType: 'image/png', buffer: await p.screenshot() }
     await p.goto(p.site + HOME)
     await until('home again', has(p, 'Write one down'))
-    await write(p, 'With a picture', () => p.locator('dialog.sheet input[type=file]').setInputFiles(picture))
+    // Hold the upload ticket in the page: WebKit can bypass Playwright routes under a service worker.
+    const sending = p.getByRole('status').filter({ hasText: 'Sending photos…' })
+    const upload = async submit => {
+      await p.evaluate(() => {
+        const fetch = window.fetch
+        window.fetch = (url, init) => {
+          if (init?.method !== 'POST' || !String(url).endsWith('/photos')) return fetch(url, init)
+          window.fetch = fetch
+          return new Promise(resolve => {
+            window.releasePhoto = fail => {
+              delete window.releasePhoto
+              resolve(fail ? new Response('Photo refused.', { status: 400 }) : fetch(url, init))
+            }
+          })
+        }
+      })
+      await submit()
+      await until('asking to upload a photo', () => p.evaluate(() => !!window.releasePhoto))
+      await until('announces the upload', () => sending.isVisible())
+    }
+    await upload(() => write(p, 'With a picture', () => p.locator('dialog.sheet input[type=file]').setInputFiles(picture)))
+    await shot(p, 'sayings-next-sending')
+    await p.evaluate(() => window.releasePhoto(false))
     await until('saved with its photo', has(p, 'With a picture', '1 photo'), LONG)
+    check('upload status gone after saving', await sending.count() === 0)
+    await upload(async () => {
+      await press(p, 'Add')
+      await p.locator('dialog.sheet input[type=file]').setInputFiles(picture)
+      await p.locator('dialog button[type=submit]').click()
+    })
+    await p.evaluate(() => window.releasePhoto(true))
+    await until('reports the failed upload', has(p, 'Photo refused.'))
+    check('upload status gone after failure', await sending.count() === 0)
+    await shot(p, 'sayings-next-refused')
     const count = () => sql(`SELECT count(*) FROM sayings.photos p JOIN sayings.entries e ON e.id = p.entry_id WHERE e.text = 'With a picture' AND e.family_id = '${family}'`)
     check('in the database', count() === '1')
     await press(p, '1 photo')

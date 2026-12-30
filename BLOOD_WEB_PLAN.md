@@ -1132,7 +1132,7 @@ this file changed. The first app on L2's queue: writing a saying down and deleti
   bottom on a phone. The archive's pick follows the page's seed, not `Math.random`.
 - **Regressions.** (Not one: live updates. The canvas page has none either; `client/sayings.blood` never calls `listen` and the server
   has no Sayings `/live` route.) Photos can't wait offline: a saying with photos queued offline goes without them ("Add them to the
-  saying later"), and one of only photos is taken back, as when the canvas page's photos fail. No "Sending photos…" toast. The two pages
+  saying later"), and one of only photos is taken back, as when the canvas page's photos fail. The two pages
   keep separate queues and views (`sayings.outbox` / `sayings-next-outbox`), so a write waiting on one isn't sent by the other.
 - **Handwritten JS:** `adapter.js` 57 lines: props (seed, clock turns, what's remembered) 13, `start()` 1, writing back `[data-keep]`,
   sending `[data-send]` photos and answering through a hidden field, focus into a form 17, holding chosen photos, stamping `data-now`,

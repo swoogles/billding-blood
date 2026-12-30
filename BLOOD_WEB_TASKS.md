@@ -160,7 +160,7 @@ Easy ones first. Each says which files it may change.
 - Playwright can't grant push, so the tests can only check that the button is there and that nothing errors. Say so in the report.
 - Afterwards, correct the notification lines in "### Help" and "### Lists (L2)".
 
-### T10 Sayings: "Sending photos…" (**open**, medium)
+### T10 Sayings: "Sending photos…" (**ready**, medium)
 - Files: `apps/sayings/client/*.blood`, `apps/sayings/tests/preview.cjs`.
 - The current page says `Sending photos…` while photos upload (`web/page.js`, about line 345, `say('Sending photos…')`).
 - Show the same words in a `role: "status"` element while photos upload, and take it away when they're done or fail.
