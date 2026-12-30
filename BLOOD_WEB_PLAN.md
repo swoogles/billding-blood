@@ -1344,7 +1344,7 @@ canvas page at `/`, on the same server, sign-in and data. No server change.
   - Closed since: the warning before signing out, the Update button, looking when shown again (`start.js`), Ctrl/Cmd+Z for Undo
     (`v.on_shortcut`), and "Open <recipe>" in an item's form, a link to Feasts through the bar's address for it (`data-app`, in
     `start.js`; it says so when the person isn't let into Feasts).
-  - The bar has words but no icons.
+  - The bar now uses the canvas page's icons alongside the labels. `tests/shopping.cjs` and `tests/preview.cjs` check all seven actions by accessible name.
   - The two pages keep their offline copies and queues apart (`list-next-*` against `list.kept.*` and `list.outbox`).
 - **Handwritten JS:** `adapter.js` 41 lines: the seed (3), `start()` (1), and the heads-up through the canvas worker (subscribe and
   unsubscribe, answered through the hidden `heard` field, 30). The canvas app's own was `app.js` 34 lines.

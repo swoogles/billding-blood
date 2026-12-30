@@ -19,18 +19,25 @@ run(async person => {
   const heading = (p, name) => () => p.evaluate(n => [...document.querySelectorAll('main h2')].some(h => h.textContent === n), name)
   const save = p => p.getByRole('button', { name: 'Save', exact: true }).click()
   const p = await person('list.family', 'admin@example.com', at)
+  const barIcon = async name => {
+    const button = p.locator('.actions').getByRole('button', { name, exact: true })
+    check(`${name} keeps its name and shows a decorative icon`, await button.locator('svg[aria-hidden="true"] path').isVisible())
+  }
 
   // A shop is everything from A to Z until someone starts shopping.
   await until('A to Z shows both', has(p, 'Oranges', 'Bagels', '2 left · 0 in cart'))
   let t = await words(p)
   check('A to Z without headings, in order', !t.includes('Produce') && t.indexOf('Bagels') < t.indexOf('Oranges'), t)
   check('the cart starts empty', await fill(p) === 0)
+  await barIcon('Start shopping')
   await shot(p, 'shop-alphabetical')
 
   // Then one section at a time, from the first.
   await press(p, 'Start shopping')
   await until('Produce is the section shown', async () => (await heading(p, 'Produce, 1 left')()) && (await has(p, 'Change section', 'Finish trip')()) && !(await words(p)).includes('Bagels'))
   await until('the trip is on', () => sql(`SELECT count(*) FROM list.trips WHERE list_id='${id}' AND done_at IS NULL`) === '1')
+  await barIcon('Finish trip')
+  await barIcon('Change section')
   await press(p, 'Change section')
   await until('a choice of sections, with what each has left', async () => await p.getByRole('button', { name: 'Bakery · 1 left' }).isVisible() && await p.getByRole('button', { name: 'Produce · 1 left' }).isVisible())
   check("Bakery is in the second section's color", await p.getByRole('button', { name: 'Bakery · 1 left' }).evaluate(e => getComputedStyle(e).backgroundColor === 'rgb(255, 211, 151)'))
@@ -106,6 +113,8 @@ run(async person => {
   // A new list, of another kind: packing has Uncheck all.
   await p.getByRole('link', { name: 'Lists', exact: true }).click()
   await until('all the lists', has(p, 'New list', 'Market'))
+  await barIcon('New list')
+  await barIcon('Siri and heads-up')
   await press(p, 'New list')
   await p.getByLabel('Name', { exact: true }).fill('Camping')
   await p.getByLabel('Kind', { exact: true }).selectOption('Packing')
@@ -116,6 +125,7 @@ run(async person => {
   await add(p, 'tent, socks')
   await box(p, 'tent').click()
   await until('Uncheck all', () => p.getByRole('button', { name: 'Uncheck all (1)', exact: true }).isVisible())
+  await barIcon('Uncheck all (1)')
   await press(p, 'Uncheck all (1)')
   await until('unticked', () => sql(`SELECT count(*) FROM list.items WHERE list_id='${made}' AND checked`) === '0')
   await press(p, 'Undo')

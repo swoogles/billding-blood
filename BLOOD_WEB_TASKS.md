@@ -141,7 +141,7 @@ Easy ones first. Each says which files it may change.
   `/api/message`. With the server down, press Show now and send a text message; bring it back; check each reached the server.
 - If they work, add those checks to the test and correct "### TRMNL". If they don't, report what happens; don't fix it.
 
-### T6 Lists: icons on the bar (**open**)
+### T6 Lists: icons on the bar (**ready**)
 - Files: `apps/list/client/view.blood`, `apps/list/public/list.css`.
 - Each bar button gets the current page's icon (pattern above). The words stay; tests that find buttons by name must still pass.
 - Afterwards, remove "The bar has words but no icons." from "### Lists (L2)".

@@ -44,6 +44,7 @@ run(async person => {
   await tick(p, 'kale')
   await until('kale goes behind the fold', async () => (await has(p, 'In cart (1)')()) && await box(p, 'kale').count() === 0)
   await until('ticked in the database', () => items() === 'flourfalse,kaletrue')
+  check('Clear checked shows a decorative icon', await p.getByRole('button', { name: 'Clear checked', exact: true }).locator('svg[aria-hidden="true"] path').isVisible())
   await press(p, 'In cart (1)')
   check('the fold opens, ticked', await box(p, 'kale').isChecked())
   await press(p, 'Undo')

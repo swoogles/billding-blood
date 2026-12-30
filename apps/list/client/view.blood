@@ -84,8 +84,8 @@ priv fn index(s: State, mut v: web.View<Msg>) {
         if s.sheet != .Nothing { sheet(s, mut v) }
     }
     v.nav(class: "actions", label: "Lists") { v =>
-        v.button("new", "New list", .Open(.NewList, ""), class: "primary add")
-        v.button("siri", "Siri and heads-up", .Open(.Siri, ""))
+        action(mut v, "new", "New list", .Open(.NewList, ""), "primary")
+        action(mut v, "siri", "Siri and heads-up", .Open(.Siri, ""), "")
     }
 }
 
@@ -127,8 +127,15 @@ priv fn one_list(s: State, mut v: web.View<Msg>) {
     if actions(s) { v.nav(class: "actions", label: l.name) { v => action_buttons(s, mut v) } }
 }
 
+/// Only the bar gets icons. Groceries keeps its shopping button in the header.
 priv fn shopping_button(view: list.View, mut v: web.View<Msg>) {
-    if view.trip.is_some() { v.button("done", "Finish trip", .Done, class: "chosen") } else { v.button("start", "Start shopping", .Start) }
+    let shopping = view.trip.is_some()
+    let key = if shopping { "done" } else { "start" }
+    let label = if shopping { "Finish trip" } else { "Start shopping" }
+    let msg: Msg = if shopping { .Done } else { .Start }
+    let style = if shopping { "chosen" } else { "" }
+    if view.list.groceries { v.button(key, label, msg, class: style) }
+    else { action(mut v, key, label, msg, style) }
 }
 
 priv fn section_tone(name: str) -> str {
@@ -427,15 +434,32 @@ priv fn actions(s: State) -> bool {
     !view.list.groceries || (view.trip.is_some() && open_groups(view).len() > 1) || (view.trip.is_none() && view.checked > 0)
 }
 
+/// The paths and aliases from web/bottom-bar.js. Only the fixed path goes into trusted HTML.
+priv fn action(mut v: web.View<Msg>, key: str, label: str, msg: Msg, style: str) {
+    let path = match key {
+        "new" => "M12 4v16M4 12h16",
+        "start" => "M2 4h3l3 12h11l3-9H6M9 20h1m8 0h1",
+        "focus" | "uncheck" => "M4 6l2 2 3-4m3 2h8M4 13l2 2 3-4m3 2h8M4 20h16",
+        "done" | "clear" => "M4 13l5 5L20 6",
+        _ => "M4 6h16M4 12h16M4 18h16",
+    }
+    v.el("button", key: key, class: style) { v =>
+        v.attr("type", "button")
+        v.on_click(msg.clone())
+        v.html(web.Html.trusted("<svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"$path\"/></svg>"))
+        v.span() { v => v.text(label) }
+    }
+}
+
 /// What can be done with the whole list.
 priv fn action_buttons(s: State, mut v: web.View<Msg>) {
     let view = s.held.b.view
-    if view.list.kind == "packing" { v.button("uncheck", "Uncheck all (${view.checked})", .UncheckAll); return }
+    if view.list.kind == "packing" { action(mut v, "uncheck", "Uncheck all (${view.checked})", .UncheckAll, ""); return }
     let shopping = view.trip.is_some()
     let finished = view.list.open == 0 && view.checked > 0
     if !view.list.groceries { shopping_button(view, mut v) }
-    if shopping && open_groups(view).len() > 1 { v.button("focus", "Change section", .Open(.Section, ""), class: "primary") }
-    if !shopping && view.checked > 0 { v.button("clear", "Clear checked", .Done, class: if finished { "primary" } else { "" }) }
+    if shopping && open_groups(view).len() > 1 { action(mut v, "focus", "Change section", .Open(.Section, ""), "primary") }
+    if !shopping && view.checked > 0 { action(mut v, "clear", "Clear checked", .Done, if finished { "primary" } else { "" }) }
 }
 
 // Forms.
