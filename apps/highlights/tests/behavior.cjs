@@ -7,12 +7,10 @@
 //   surface         where a finger swipes
 // `check` and `until` are the runner's.
 
-// Shared links and opened sources go nowhere: they're kept to look at.
+// What's shared goes nowhere: it's kept to look at.
 const KEEP = () => {
   window.__shared = []
-  window.__opened = []
   navigator.share = async what => { window.__shared.push(what) }
-  window.open = url => { window.__opened.push(String(url)); return null }
 }
 
 async function swipe(p, surface, dx) {
@@ -49,8 +47,11 @@ async function behaves(d, all, { check, until }) {
   await swipe(p, d.surface, 160)
   await until('a swipe to the right goes back', shows(all[n - 1]))
 
-  await d.choose('See the source')
-  await until('its source opens on GitHub', async () => (await p.evaluate(() => window.__opened)).includes(all[n - 1].link))
+  // GitHub is stood in for, so this needs no network.
+  await p.context().route('https://github.com/**', r => r.fulfill({ contentType: 'text/html', body: 'GitHub' }))
+  const [source] = await Promise.all([p.context().waitForEvent('page'), d.choose('See the source')])
+  await until('its source opens in a tab of its own', async () => source.url() === all[n - 1].link)
+  await source.close()
   check('at the lines it shows', /^https:\/\/github\.com\/swoogles\/billding-blood\/blob\/[0-9a-f]+\/\S+#L\d+-L\d+$/.test(all[n - 1].link), all[n - 1].link)
   await d.choose('Share')
   await until('Share passes on its link', async () => (await p.evaluate(() => window.__shared)).some(s => new URL(s.url).search === `?show=${all[n - 1].id}`))

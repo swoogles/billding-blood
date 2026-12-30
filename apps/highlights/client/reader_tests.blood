@@ -1,0 +1,64 @@
+namespace highlights.client
+
+fn post(move id: str) -> highlights.Highlight {
+    highlights.Highlight { id, title: "", app: "", date: "", about: "", code: "", file: "", link: "" }
+}
+
+fn ready(ids: Vec<str>, show: str) -> State {
+    let all: Vec<highlights.Highlight> = []
+    for id in ids { all.push(post(id.clone())) }
+    State { posts: Posts { all }, load: .Ready, place: Place { show: show.clone() } }
+}
+
+test "an address says which one, and whether it's the list, and nothing else" {
+    assert Place.of("/") == Place {}
+    assert Place.of("/?show=or-else-skip-it") == Place { show: "or-else-skip-it" }
+    assert Place.of("/?show=a&screen=all") == Place { show: "a", all: true }
+    assert Place.of("/?screen=all&utm=x&show=b") == Place { show: "b", all: true }
+    assert Place.of("/?screen=other&show") == Place {}
+    for p in [Place {}, Place { show: "a" }, Place { all: true }, Place { show: "a-b", all: true }] { assert Place.of(p.address()) == p }
+}
+
+test "a finger swiping far enough and mostly sideways turns the page; a mouse never does" {
+    let down = Press { x: 200.0, y: 300.0, finger: true }
+    assert swiped(down, Press { x: 100.0, y: 320.0 }) == .Some(Step.Forward)
+    assert swiped(down, Press { x: 300.0, y: 280.0 }) == .Some(Step.Backward)
+    assert swiped(down, Press { x: 160.0, y: 300.0 }) == .None
+    assert swiped(down, Press { x: 100.0, y: 380.0 }) == .None
+    assert swiped(Press { x: 200.0, y: 300.0 }, Press { x: 0.0, y: 300.0 }) == .None
+}
+
+test "pointer events read the kind the page adds, and do without it" {
+    let out = web.WireOut.new()
+    web.Wire.put(Press { x: 3.0, y: 4.0, finger: true }, mut out)
+    assert web.decode_raw<Press>(out.into_vec())? == Press { x: 3.0, y: 4.0, finger: true }
+    let plain = web.WireOut.new()
+    web.Wire.put(web.PointerEv { x: 3.0, y: 4.0 }, mut plain)
+    assert web.decode_raw<Press>(plain.into_vec())? == Press { x: 3.0, y: 4.0 }
+}
+
+test "Next and Back go round at either end; an unknown one is the newest" {
+    let s = ready(["c", "b", "a"], "a")
+    assert s.stepped(.Forward) == "c"
+    assert ready(["c", "b", "a"], "c").stepped(.Backward) == "a"
+    assert ready(["c", "b", "a"], "gone").at() == 0
+    assert ready([], "").stepped(.Forward) == ""
+}
+
+test "what's loaded is read, and what can't be read says so" {
+    let s = State {}
+    on(mut s, .Loaded(.Ok(web.Reply { status: 200u16, headers: [], body: std.bytes.of_str("[]") })), mut web.Cmds.new<Msg>())
+    assert s.load == .Ready && s.posts.all.is_empty()
+    let bad = State {}
+    on(mut bad, .Loaded(.Ok(web.Reply { status: 200u16, headers: [], body: std.bytes.of_str("<html>") })), mut web.Cmds.new<Msg>())
+    assert bad.load == .Failed("These highlights couldn't be read.")
+    let gone = State {}
+    on(mut gone, .Loaded(.Err(.Offline)), mut web.Cmds.new<Msg>())
+    assert gone.load is .Failed(_)
+}
+
+test "posts go over the wire and come back the same" {
+    let p = Posts { all: [post("a"), post("b")] }
+    let back = web.decode<Posts>(web.encode(p))?
+    assert back.all.len() == 2 && back.all[1].id == "b"
+}

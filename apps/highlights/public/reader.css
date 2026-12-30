@@ -1,0 +1,109 @@
+/* What Highlights looks like. Colors come from /theme.css (kit/theme.blood); this says where things go and how big. */
+html { height: 100% }
+body {
+  margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);
+  display: grid; grid-template: "main main" 1fr "steps steps" auto "actions apps" auto / minmax(0, 1fr) auto;
+  background: var(--paper); color: var(--ink); font: 16px/1.4 system-ui, sans-serif;
+}
+/* Blood draws into #reader; its screens take their places in the page's grid. */
+#reader { display: contents }
+:focus-visible { outline: 3px solid var(--purple); outline-offset: 2px }
+h1 { margin: 0; font-size: 27px; line-height: 1.2; font-weight: 750 }
+p { margin: 0 }
+
+main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 28px max(16px, env(safe-area-inset-left)) 32px }
+main > * { max-width: 720px; margin-inline: auto }
+main.note { display: grid; place-content: center; gap: 14px; text-align: center }
+
+/* One highlight. A finger swiping sideways turns the page, so only up and down scroll here. */
+main.one { touch-action: pan-y pinch-zoom; display: flex; flex-direction: column; justify-content: center; gap: 18px }
+main.one > * { width: 100% }
+.one header { display: grid; gap: 10px }
+.from { color: var(--soft); font-size: 15px }
+.about { font-size: 17px; line-height: 1.5 }
+figure { margin-block: 0; container-type: inline-size }
+figcaption { margin-top: 8px; color: var(--soft); font-size: 14px; overflow-wrap: anywhere }
+
+/* Code in its colors, as large as its longest line allows, up to --largest. A line that still doesn't fit carries on below,
+   further in than it began (--in is how far in it begins), by no more than a third of the width, and copies as it was written. */
+pre {
+  --largest: 20px;
+  margin: 0; padding: 16px 18px; border-radius: 18px; background: var(--code_paper); color: var(--code_ink);
+  font: max(12px, min(var(--largest), (100cqi - 36px) / (var(--across) * 0.6 + 1)))/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4;
+}
+.line { --hang: min((var(--in) + 4) * 1ch, 33%); display: block; padding-inline-start: var(--hang); text-indent: calc(-1 * var(--hang)) }
+.word { color: var(--code_word) }
+.name { color: var(--code_name) }
+.text { color: var(--code_text) }
+.number { color: var(--code_number) }
+.comment { color: var(--code_comment) }
+
+@media (min-width: 700px) {
+  h1 { font-size: 34px }
+  .from { font-size: 18px }
+  .about { font-size: 21px }
+  pre { --largest: 24px }
+}
+/* A laptop, or a tablet on its side: the words beside the code, unless its lines are long. */
+@media (min-width: 1000px) {
+  main.one { max-width: none; padding-inline: 40px }
+  main.one > * { max-width: 1600px }
+  main.one:not(.long) { display: grid; grid-template-columns: minmax(280px, 2fr) 3fr; align-items: center; align-content: center; column-gap: 48px }
+  main.one:not(.long) > * { max-width: none }
+  .one h1 { font-size: clamp(34px, 3.4vw, 60px) }
+  .one .from { font-size: clamp(18px, 1.5vw, 26px) }
+  .one .about { font-size: clamp(19px, 1.6vw, 28px) }
+  pre { --largest: 34px }
+}
+
+/* Back, where it is, and Next. */
+.steps { grid-area: steps; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px max(16px, env(safe-area-inset-left)) }
+.steps p { color: var(--soft); font-size: 15px; white-space: nowrap }
+.steps button, main.note button {
+  flex: 0 1 110px; min-width: 0; min-height: 44px; padding: 0 20px; border: 1px solid var(--edge); border-radius: 12px;
+  background: var(--card); color: var(--ink); font: 650 17px system-ui, sans-serif; cursor: pointer;
+}
+:is(.steps, main.note) button.primary { background: var(--purple); border-color: var(--purple); color: var(--card) }
+
+/* The bar along the bottom: what can be done with this one, then the way to the other apps. */
+.actions, #apps {
+  display: flex; align-items: stretch; background: var(--card); border-top: 1px solid var(--edge);
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+}
+.actions { grid-area: actions; overflow-x: auto; scrollbar-width: none }
+#apps { grid-area: apps; grid-column: 1 / -1; justify-content: flex-end }
+.actions + #apps, body:has(.actions) #apps { grid-column: apps }
+:is(.actions, #apps) :is(a, button) {
+  flex: 1 0 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px;
+  padding: 2px 4px; border: 0; border-radius: 12px; background: none; color: var(--soft);
+  font: 600 12px/1.1 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
+}
+#apps a { flex: 0 0 64px }
+.actions svg, #apps svg { width: 23px; height: 23px; padding: 2px 10px; border-radius: 20px }
+.actions span:has(svg) { display: contents }
+.actions .primary { color: var(--purple); font-weight: 750; flex-grow: 1.4 }
+.actions .primary svg { background: var(--purple); color: var(--card); padding: 8px; border-radius: 50%; box-shadow: 0 2px 4px #0002 }
+@media (hover: hover) { :is(.actions, #apps) :is(a, button):hover { background: var(--paper) } }
+
+/* Very narrow, or zoomed in a long way: the way to the other apps goes under the rest. */
+@media (max-width: 359px) {
+  body { grid-template: "main" 1fr "steps" auto "actions" auto "apps" auto / minmax(0, 1fr) }
+  #apps, .actions + #apps, body:has(.actions) #apps { grid-column: 1; border-top: 0; padding-top: 0 }
+  .steps { gap: 6px; padding-inline: 8px }
+  .steps button { padding-inline: 10px }
+}
+
+/* All of them. */
+main.all header { display: flex; align-items: center; gap: 16px; margin-bottom: 18px }
+main.all h1 { color: var(--purple) }
+.back { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--ink); font-size: 17px; text-decoration: none }
+ol { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none }
+ol a { display: grid; gap: 4px; padding: 14px 18px; border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--ink); text-decoration: none }
+ol a[aria-current] { background: var(--tint); border-color: var(--purple) }
+ol .title { font-size: 17px; font-weight: 600 }
+ol .from { font-size: 14px }
+
+/* What Share says when it copied the link instead. */
+#said { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); translate: -50%; margin: 0; padding: 8px 14px; border-radius: 10px; background: var(--ink); color: var(--card); font-size: 15px }
+#said:empty { display: none }

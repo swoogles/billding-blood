@@ -1,0 +1,35 @@
+# blood-web's browser runtime, for the Highlights pilot
+
+From [anomalyco/blood-web](https://github.com/anomalyco/blood-web) at
+`84b98590412bd3a321cf437b4eb7f6838eec04ff` (MIT, `LICENSE`), the commit `apps/highlights/client`
+locks `pkg/web` to. The runtime and the Blood package must come from the same commit: they share
+the `BWOP` wire format. These are the readable sources, not the `.min.js` bundles, so the build
+needs no bundler.
+
+| File | Upstream SHA-256 (`js/<file>` at that commit) | Here |
+| --- | --- | --- |
+| `blood-boot.js` | `3a886146ee204ddac173cb1be3222254d78cd057ebeceff6b6fe84d5b0b1d6e7` | unchanged |
+| `blood-core.js` | `71757c218795363332b8c6576f3682df334a1d787a210e8bf65dd16a6676653a` | patched |
+| `blood-net.js` | `655ce553503ddbc2d32c9dec441e692c73fa54d31390f8d287a1f544a7c3a3ed` | patched |
+
+`blood-motion.js` is left out: it loads only for springs, which Highlights doesn't use.
+
+## The patch
+
+`runtime.patch` is every change, as `diff -ru` against upstream, and each changed line says
+`billding-blood patch`. The user approved it on 2026-12-29 (`BLOOD_WEB_PLAN.md`, H1). It isn't
+offered upstream without their approval.
+
+- A route is `location.pathname + location.search`, not just the path. A link that changes only
+  the query is a change. Without this, `?show=<id>` and `?screen=all` never reach Blood.
+- The first route is the address the page opened on, sent when routing starts. Otherwise a
+  client-only island has no way to learn it: `web.Env.path` and `query` are never filled.
+- Pointer events end with one byte more, the kind of pointer (0 mouse, 1 touch, 2 pen).
+  `web.PointerEv` ignores it; `highlights.client.Press` reads it, so only a finger swipes.
+
+To check: in a clone of blood-web at that commit, `git apply <this folder>/runtime.patch`
+leaves `js/blood-core.js` and `js/blood-net.js` identical to the files here.
+
+To move to another commit: change `rev` in `apps/highlights/client/package.blood`, copy those
+files from it, apply `runtime.patch` again, update the table, and run
+`apps/highlights/tests/runtime_smoke.cjs` and the pilot suite.

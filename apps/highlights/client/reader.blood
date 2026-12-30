@@ -1,0 +1,179 @@
+/// Blood highlights: what the reader knows, and what changes it. view.blood draws it.
+namespace highlights.client
+
+/// Where someone is, as the address says: which one (`?show=<id>`, or the newest), and whether it's the list (`&screen=all`).
+@derive(Eq, Show, Default, web.Wire)
+pub struct Place {
+    pub show: str = ""
+    pub all: bool = false
+}
+
+pub fn Place.address(p: Place) -> str {
+    let query: Vec<str> = []
+    if !p.show.is_empty() { query.push("show=${p.show}") }
+    if p.all { query.push("screen=all") }
+    if query.is_empty() { "/" } else { "/?${std.text.join(query, "&")}" }
+}
+
+/// What an address says, leaving out what it doesn't know.
+pub fn Place.of(address: str) -> Place {
+    let place = Place {}
+    let query = address.split("?").get_cloned(1) ?? ""
+    for pair in query.split("&") {
+        let both = pair.split("=")
+        let (name, value) = (both.get_cloned(0) ?? "", both.get_cloned(1) ?? "")
+        if name == "show" { place.show = value } else if name == "screen" { place.all = value == "all" }
+    }
+    place
+}
+
+impl web.Route for Place {
+    fn parse(path: str) -> Option<Self> { .Some(Place.of(path)) }
+    fn href(p: Self) -> str { p.address() }
+}
+
+/// A pointer going down or coming up. The page adds which kind it is after the place (vendor/blood-web/README.md).
+@derive(Copy, Eq, Show)
+pub struct Press {
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub finger: bool = false
+}
+
+impl web.Wire for Press {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "highlights.client.Press") }
+    fn put(p: Self, mut out: web.WireOut) {
+        out.u8(0u8)
+        out.f32(p.x)
+        out.f32(p.y)
+        out.u8(if p.finger { 1u8 } else { 0u8 })
+    }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let _button = src.u8()?
+        let x = src.f32()?
+        let y = src.f32()?
+        Press { x, y, finger: src.remaining() > 0 && src.u8()? == 1u8 }
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Step { Forward, Backward }
+
+/// A finger that went down at `from` and came up at `to`: to the left goes forward, to the right back, if it went far enough and mostly sideways.
+pub fn swiped(from: Press, to: Press) -> Option<Step> {
+    let (dx, dy) = (to.x - from.x, to.y - from.y)
+    if !from.finger || std.f32.abs(dx) <= 50.0 || std.f32.abs(dx) <= 1.5 * std.f32.abs(dy) { return .None }
+    .Some(if dx < 0.0 { .Forward } else { .Backward })
+}
+
+/// All of them, newest first. The highlights package is shared with the server, which doesn't know blood-web, so they're put on the wire here.
+pub struct Posts { pub all: Vec<highlights.Highlight> = [] }
+
+impl web.Wire for Posts {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "highlights.client.Posts:id,title,app,date,about,code,file,link") }
+    fn put(p: Self, mut out: web.WireOut) {
+        out.u64(p.all.len())
+        for h in p.all {
+            out.str(h.id)
+            out.str(h.title)
+            out.str(h.app)
+            out.str(h.date)
+            out.str(h.about)
+            out.str(h.code)
+            out.str(h.file)
+            out.str(h.link)
+        }
+    }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let all: Vec<highlights.Highlight> = []
+        for _ in 0..src.u64()? {
+            all.push(highlights.Highlight { id: src.str()?, title: src.str()?, app: src.str()?, date: src.str()?, about: src.str()?, code: src.str()?, file: src.str()?, link: src.str()? })
+        }
+        Posts { all }
+    }
+}
+
+@derive(Eq, Show, web.Wire)
+pub enum Load { Loading, Ready, Failed(str) }
+
+@derive(web.Wire)
+pub struct State {
+    pub posts: Posts = Posts {}
+    pub load: Load = .Loading
+    pub place: Place = Place {}
+    /// Where a finger went down, until it comes up.
+    pub finger: Option<Press> = .None
+}
+
+pub enum Msg {
+    /// The address changed: the page opened, a link was followed, or browser Back or Forward.
+    Went(Place)
+    Loaded(Result<web.Reply, web.FetchErr>)
+    Retry
+    Go(Step)
+    /// Off the list, back to the one it was opened on.
+    Close
+    Down(Press)
+    Up(Press)
+}
+
+pub const POSTS: str = "/highlights.json"
+
+/// Which one is on screen: the one the address names, or the newest.
+pub fn State.at(s: State) -> u64 { highlights.place_of(s.posts.all, s.place.show) }
+
+pub fn State.post(s: State) -> Option<highlights.Highlight> { s.posts.all.get_cloned(s.at()) }
+
+/// The one a step away, going round at either end.
+pub fn State.stepped(s: State, step: Step) -> str {
+    let n = s.posts.all.len()
+    if n == 0 { return "" }
+    let to = match step { .Forward => s.at() + 1, .Backward => s.at() + n - 1 }
+    s.posts.all[to % n].id.clone()
+}
+
+/// Goes to `place`, as a new page of the browser's history or in place of this one.
+priv fn State.go(mut s: State, move place: Place, replace: bool, mut c: web.Cmds<Msg>) {
+    c.navigate(place.address(), replace: replace)
+    s.place = move place
+}
+
+pub fn init(move _p: web.Empty) -> State { State {} }
+
+pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) { c.fetch("posts", POSTS) }
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Went(place) => s.place = move place,
+        .Loaded(reply) => s.load = match move reply {
+            .Ok(r) => match try highlights.read(r.text()) {
+                .Ok(posts) => { s.posts = Posts { all: move posts }; .Ready },
+                .Err(_) => .Failed("These highlights couldn't be read."),
+            },
+            // What's already here stays: this is only ever the first load or a retry.
+            .Err(.Status(code, _)) => .Failed("The highlights didn't come (the server said $code)."),
+            .Err(_) => .Failed("The highlights didn't come. Check the connection, then try again."),
+        },
+        .Retry => { s.load = .Loading; c.fetch("posts", POSTS) },
+        .Go(step) => { let show = s.stepped(step); s.go(Place { show }, true, mut c) },
+        .Close => { let show = s.place.show.clone(); s.go(Place { show }, false, mut c) },
+        .Down(p) => s.finger = if p.finger { .Some(p) } else { .None },
+        .Up(p) => {
+            if s.finger is .Some(from) && swiped(from, p) is .Some(step) && s.load == .Ready && !s.place.all {
+                let show = s.stepped(step)
+                s.go(Place { show }, true, mut c)
+            }
+            s.finger = .None
+        },
+    }
+}
+
+pub fn part() -> web.Part<State, Msg, web.Empty> {
+    let p = web.Part.from("highlights", init, draw, on)
+    web.Part.on_mount(move p, mount)
+}
+
+pub fn islands(mut b: web.Bundle) { b.add(part()) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
