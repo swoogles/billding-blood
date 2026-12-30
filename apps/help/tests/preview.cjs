@@ -63,6 +63,15 @@ run(async person => {
   check('a question to answer, and the feelings to pick from', await p.getByRole('heading', { level: 1 }).count() === 1 && await p.getByRole('group', { name: 'Feelings' }).getByRole('button').count() === 4)
   check('the canvas page is still at /', (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
   await shot(p, 'help-preview')
+  const bar = p.locator('nav.actions button, #apps > :is(a, button):visible')
+  const bounds = await bar.evaluateAll(buttons => buttons.map(b => {
+    const { left, right, width } = b.getBoundingClientRect()
+    const row = b.parentElement.getBoundingClientRect()
+    const fits = width > 0 && b.scrollWidth <= b.clientWidth &&
+      left >= Math.max(0, row.left) && right <= Math.min(innerWidth, row.right)
+    return { label: b.textContent.trim(), left, right, fits }
+  }))
+  check('all seven bar controls fit on the phone', bounds.length === 7 && bounds.every(b => b.fits), bounds)
   // The bar: each tab keeps its word and gains the canvas page's stroked icon (web/bottom-bar.js).
   for (const label of ['Check in', 'History', 'Cards', 'Settings']) {
     const b = p.locator('nav.actions button', { hasText: label })
