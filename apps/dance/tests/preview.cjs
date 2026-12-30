@@ -2,6 +2,26 @@ const { HOME, has, words, press } = require('../../../e2e/next.cjs')('dance')
 const { run, sql, check, ready, until, down, up, LONG } = require('../../../e2e/harness.cjs')
 const { upload, sheet, blocking } = require('../../../e2e/stage-reference.cjs')
 
+// Twelve seconds of zero samples. The preview only ever sees this local file.
+function silence() {
+  const size = 12 * 8000 * 2
+  const header = Buffer.alloc(44)
+  header.write('RIFF')
+  header.writeUInt32LE(size + 36, 4)
+  header.write('WAVEfmt ', 8)
+  header.writeUInt32LE(16, 16)
+  header.writeUInt16LE(1, 20)
+  header.writeUInt16LE(1, 22)
+  header.writeUInt32LE(8000, 24)
+  header.writeUInt32LE(16000, 28)
+  header.writeUInt16LE(2, 32)
+  header.writeUInt16LE(16, 34)
+  header.write('data', 36)
+  header.writeUInt32LE(size, 40)
+  sql(`INSERT INTO dance.piece_songs (piece,name,content_type,version,size,bytes,uploaded_by)
+    VALUES ('uprising','Silence','audio/wav','silent',${size + 44},decode('${header.toString('hex')}' || repeat('00',${size}),'hex'),'test')`)
+}
+
 const add = async (p, text, whose) => {
   await press(p, 'Add a to-do')
   await p.fill('#form input', text)
@@ -12,7 +32,9 @@ const add = async (p, text, whose) => {
 run(async person => {
   const email = 'viewer@example.com'
   const prefs = () => JSON.parse(sql(`SELECT body FROM dance.people WHERE email = '${email}'`) || '{}')
-  for (const [table, data] of Object.entries({ stage_plans: upload, stage_blocking: blocking, cue_sheets: sheet })) {
+  const plan = structuredClone(blocking)
+  plan.sections.first.subs = plan.sections.first.subs.slice(0, 1)
+  for (const [table, data] of Object.entries({ stage_plans: upload, stage_blocking: plan, cue_sheets: sheet })) {
     sql(`INSERT INTO dance.${table}(piece,body,updated_by) VALUES ('uprising','${JSON.stringify(data)}','test')`)
   }
   const p = await person('dance', null, HOME)
@@ -59,8 +81,34 @@ run(async person => {
   check('dancer moves', await dialog.locator('[data-dancer="7"]').getAttribute('transform') === 'translate(2 0)')
   await p.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
+  await leader.goto(leader.site + HOME + '?show=music&piece=uprising')
+  await press(leader, 'View formations')
+  const panel = leader.locator('#formations[open]')
+  await panel.locator('.history').waitFor()
+  await panel.getByRole('button', { name: 'Formation…' }).click()
+  await leader.getByText('Add formation after the last').click()
+  const count = () => JSON.parse(sql("SELECT body FROM dance.stage_blocking WHERE piece='uprising'")).sections.first.subs.length
+  await until('leader saves a formation', () => count() === 2)
+  await panel.getByRole('button', { name: 'Undo', exact: true }).click()
+  await until('undo reaches the server', () => count() === 1)
+  await leader.keyboard.press('Escape')
+  silence()
+  await leader.reload()
+  await until('leader can edit cues', has(leader, 'Edit cues', 'Finish'))
+  await press(leader, 'Edit cues')
+  await until('leader controls', has(leader, 'Mark here', 'Lead-in'))
+  await press(leader, 'Done')
+  await p.reload()
+  await until('dancer has the same cues', has(p, 'Finish', 'Play'))
+  check('no cue editing for dancers', !(await words(p)).includes('Edit cues'))
+  if (process.env.BROWSER !== 'webkit') {
+    await p.getByRole('button', { name: /^Finish ·/ }).click()
+    await until('cue plays', has(p, 'Pause'))
+    await press(p, 'Pause')
+  }
   await down()
   await p.reload()
+  await until('offline player', has(p, 'Finish', 'Play'))
   await press(p, 'View formations')
   await dialog.getByText(/Offline copy/).waitFor()
   await p.keyboard.press('Escape')
