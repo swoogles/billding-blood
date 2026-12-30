@@ -465,11 +465,11 @@ Scope ends at the comparison. The canvas School keeps serving everyone at `/`; n
     across two apps (release caching, registration, the menu): give blood-web apps one shared worker
     with a hook for an app's own kept reads, and a shared adapter; (2) ask blood-web upstream for a
     visibility event and a filled `Env.now_ms` (needs approval to post).
-  - **Revision 1, done (2026-12-30, under "keep going"):** `web/blood-web/sw.js` (34 lines) is the one
+  - **Revision 1, done (2026-12-30, under "keep going"):** `web/blood-web/sw.js` (33 lines) is the one
     worker: a release kept whole, and an app's `kept` API paths (School: `/api/lunch`). `web/blood-web/start.js`
-    (19) starts the menu with `forget` and registers the worker, and writes island props. `tools/blood_web.mjs`
+    (17) starts the menu with `forget` and registers the worker, and writes island props. `tools/blood_web.mjs`
     copies both and fills in the worker's `NAME` and `KEPT`. Each app's own JS is now its `adapter.js`:
-    School 8 lines (today's date), Highlights 25 (Share). `web/` subfolders aren't copied to `web/dist`,
+    School 8 lines (today's date), Highlights 26 (Share). `web/` subfolders aren't copied to `web/dist`,
     so production is unchanged. School's and Highlights' suites pass in Chromium and WebKit.
 
 ## Later milestones (each requires separate approval)
