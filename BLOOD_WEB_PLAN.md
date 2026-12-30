@@ -2,17 +2,26 @@
 
 ## Resume here
 
-**Status: Highlights pilot authorized (H1–H6); H1 and H2 done.**
+**Status: Highlights pilot H1–H6 done; waiting for the user's review of the comparison.**
 
 **Authorization (2026-12-29, the user):** start and complete H1–H6, side by side, keeping the
 existing app operational. Limits: no production traffic switch, no removal of the existing
 implementation, no School work, without further approval. Ask architectural questions one
 at a time. Present the before-and-after comparison for review at H6.
 
-**Next: H3**, the opt-in preview build. Both URL decisions under H1 are made.
+**Next: the user's decision** on the H6 recommendation (continue with revisions, revise, or
+stop). Nothing further is authorized: no School, no routing change, no removal.
 
-**Last completed: H2.** **Active work:** H3–H4, branch `blood-web-highlights`
-from `857193a`, worktree `../bb-blood-web`. **Blockers:** none.
+**Last completed: H6.** **Active work:** none. **Blockers:** none.
+
+**Pilot commands** (from the repository root; Playwright from `out/browser-tests`):
+- Build: `node apps/highlights/build.mjs` → `out/highlights-preview/site` (uses Blood 0.0.26
+  by path and Rust's LLD 16; sets `BLOOD_WASM_LD` itself). Blood tests: `node apps/highlights/build.mjs test`.
+- Serve: `node apps/highlights/serve.cjs [port]` (127.0.0.1:8791, its own origin and worker scope).
+- Test: `PLAYWRIGHT=out/browser-tests/node_modules/playwright node apps/highlights/tests/pilot.cjs`
+  (`BROWSER=webkit`, `SHOTS=<dir>`), `…/tests/update.cjs`, `…/tests/current.cjs` (the
+  current app on the shared checks), `…/tests/measure.cjs current|pilot` (`NET=4g`).
+- Clean up: `rm -rf out/highlights-preview`. Nothing outside `out/` is written; no database is used.
 
 The goal is to make an ordinary app small enough to understand by reading its rules,
 changes, view, server decisions and tests. Preserve offline use and our visual identity.
@@ -150,29 +159,88 @@ server protocol changes, unrelated refactors, other apps and public routing chan
     titles. The current driver matches the first 30 letters, as the original suite does.
   - `apps/highlights/tests/measure.cjs current` (Chromium 131, 390×760, median of 5, the
     16th post `or-else-skip-it`): see the comparison table.
-- [ ] **H3 — Isolate the preview.** Add an opt-in build for `apps/highlights/` with
+- [x] **H3 — Isolate the preview.** Add an opt-in build for `apps/highlights/` with
   `highlights.wasm`, the pinned runtime and the existing generated JSON. Serve only on a
   separate local origin with independent service worker scope and caches. Keep preview
   artifacts outside production `web/dist`. Record exact build, serve, test and cleanup
   commands here. Verify the preview never loads `client.wasm` and production output
   never references the pilot. A clean checkout must reproduce both builds.
-- [ ] **H4 — Implement the reader.** Render one post and the index with semantic headings,
+
+  **H3 evidence (2026-12-29, `948f79a`):** commands under *Resume here*. The preview is
+  `out/highlights-preview/site` (11 files kept offline), served by `apps/highlights/serve.cjs`
+  on its own port, so its worker and caches never share an origin with the apps. `pilot.cjs`
+  checks that every request stays on that origin and none is for `client.wasm` or
+  `surface.wasm`. `grep` finds no pilot file in `web/dist`. The theme generator moved from
+  `tools/site.mjs` into `tools/theme.mjs` for both builds; `web/dist` stayed byte-identical.
+  A detached worktree of the commit rebuilt the preview byte-identical, `sw.js` included,
+  since its version is a content hash. `./build.sh`, `node --test tools/apps.test.mjs` (4/4) and
+  `node e2e/highlights.cjs` pass. The build copies `txt/`, `highlights/` (without posts)
+  and the client into `out/highlights-preview/ws`, because a workspace can't name `../` members.
+- [x] **H4 — Implement the reader.** Render one post and the index with semantic headings,
   links, buttons and selectable code. Preserve syntax colors, source links, navigation,
   keyboard and swipe gestures, Share and its fallback, and access to the common app menu.
   Keep `?show=<id>` and `screen=all`, browser history, wraparound and scroll behavior.
   Test missing IDs, empty or malformed data and load failure. Prefer responsive CSS to
   measuring text. Check long code, zoom, focus order, reduced motion and screen reader
   output. Document any changed behavior and any handwritten JS.
-- [ ] **H5 — Prove offline use and upgrades.** Cache the shell, runtime chunks, fonts,
+
+  **H4 evidence (`948f79a`):** `apps/highlights/client/{reader,view}.blood` (one `<main>`
+  per post, so each starts at its top; `<h1>`, a `<figure>` named by its file, `<nav>`s for
+  steps, actions and apps; code as `<pre>` of token spans), `public/reader.css` (code sized
+  by its longest line between `--least` and `--largest`, with hanging indents capped at a third,
+  words beside code at ≥1000 px unless a line exceeds 64). `pilot.cjs` passes 3/3 runs in
+  Chromium and 4/4 in WebKit. It runs all 27 shared checks, then: one heading, figure and nav names
+  from the accessibility tree; the Tab order; Enter on Next keeping focus; code copying
+  exactly, blank lines included; a mouse drag selecting without turning the page; a short swipe
+  and a swipe on the list doing nothing; `aria-current` in the list; Share's copy fallback;
+  `[]`, malformed JSON, HTTP 500 and no connection, each with Try again; all 30 posts at
+  390 px and at 195 px (200% zoom) with nothing wider than the screen and every post opening
+  at its top; no animations. `reader_tests.blood` (6 tests): `Place.of`/`address` round
+  trips, the swipe rule, `Press` with and without the patched kind, wraparound, load
+  failures and the `Posts` wire.
+  - **Changed behavior:** the bottom bar's app menu (`web/bar.js`, which is entangled with
+    `page.js` and `/api/apps`) is static "All apps" and "Account" links. There is no Update
+    button: a new release takes over on the next visit. Share without a share sheet
+    copies the link and says "Link copied", falling back to `prompt`. The list shows whole
+    titles and marks the current post. Safari reaches buttons and links with Option-Tab, as everywhere.
+  - **Handwritten JS:** `public/adapter.js` (24 lines: worker registration and the
+    `data-share` button) and `public/sw.js` (19 lines). blood-web has no command for
+    either. The runtime patch is `vendor/blood-web/runtime.patch` (62 lines).
+- [x] **H5 — Prove offline use and upgrades.** Cache the shell, runtime chunks, fonts,
   WASM and content together. After an online visit, stop the server, reload a deep link,
   reopen the app and navigate all posts. Test an interrupted update and recovery after
   reconnect. Ensure the previous complete version remains usable. Confirm the original
   app, installation metadata and TRMNL preview still work independently.
-- [ ] **H6 — Compare and stop for review.** Run both suites against the same content.
+
+  **H5 evidence (`948f79a`):** `sw.js` keeps every file but the install PNGs under one
+  content-hashed cache. Nothing is kept unless all of it arrives (`addAll`, and a failed
+  install deletes its partial cache, which WebKit otherwise left behind). `pilot.cjs` stops the
+  server, then opens a deep link, goes through all 30 posts and round, and opens the list.
+  `update.cjs` (Chromium and WebKit) publishes a release whose WASM is missing: the kept
+  release still opens whole and stays the only cache. When the WASM returns, the next visit
+  installs the new release and the one after shows it. The original app still passes
+  `node e2e/highlights.cjs`, including install metadata and the display (TRMNL) checks.
+- [x] **H6 — Compare and stop for review.** Run both suites against the same content.
   Include the existing 390×760, 1180×760 and 1728×960 screenshot cases. Verify the
   accessibility tree and keyboard paths without relying on canvas-specific selectors.
   Fill in the table, list regressions, and recommend continue, revise or stop. Keep the
   old implementation intact. Do not start School or change production routing.
+
+  **H6 evidence (`948f79a`):** both builds measured on the same machine, data and
+  Chromium 131 (table below). `SHOTS=out/compare/pilot-shots node …/pilot.cjs` and the H2
+  set in `out/compare/current-shots` were paired in `out/compare/index.html` (91 pairs,
+  kept locally). Fixed during the comparison: a long post opening scrolled past its top
+  (centering), laptop words too small, and tablet code too small.
+  - **Regressions:** no shared app menu (static links instead); no Update button; a second
+    compiler (0.0.26) beside the repo's 0.0.19; a vendored runtime patch; a build that
+    copies packages into a generated workspace; no LTO with the installed LLD 16.
+  - **Recommendation: continue, with revisions first.** On the same content the pilot is
+    a tenth of the cold download, readable in about a fifth of the time on loopback and a
+    seventh on 4G, and fixes the truncated accessible names, with selectable code and plain
+    CSS layout. Before School: (1) decide moving the whole repository to one Blood
+    version; (2) offer the runtime patch upstream, or confirm a lasting fork; (3) give
+    blood-web apps the shared menu and theme as a small shared package; (4) install a
+    matching `wasm-ld` for LTO builds.
 
 ### Comparison record (fill at H2 and H6)
 
@@ -183,14 +251,14 @@ reproducible. Distinguish the shared client download from its incremental cost w
 
 | Measure | Current | Pilot | Evidence / tradeoff |
 | --- | --- | --- | --- |
-| App-specific source lines and files by language | pending | pending | exclude generated files |
-| Shared code, tooling and total maintained lines | pending | pending | separate pilot overhead from demonstrably removable code |
-| Handwritten JS and browser adapters | pending | pending | count framework runtime separately |
-| Files touched for the same small view change | pending | pending | describe the change |
-| WASM raw/gzip bytes and total network transfer | `client.wasm` (shared by all 17 apps) 4,346,800 / 1,669,229 B. Cold 1,798,221 B in 39 requests; warm 1,972 B (38 of 39 from the worker) | pending | cold and warm |
-| Time to readable content | Loopback: cold 161 ms, warm 147 ms. 4G: cold 2,131 ms, warm 145 ms | pending | cold and warm |
-| Screenshots, keyboard, accessibility, URLs and sharing | pending | pending | list differences |
-| Offline reload, update recovery and TRMNL | pending | pending | commands and pass/fail |
+| App-specific source lines and files by language | 189 lines, 4 files: Blood 178 (2), JS 4, JSON 7 | 519 lines, 8 files: Blood 306 (3), CSS 114, HTML 27, JS 43 (2), manifest 29 | The current app is short because layout, text fitting, code drawing, its menu and its accessibility layer are shared canvas code. The pilot writes these itself, in HTML and CSS. |
+| Shared code, tooling and total maintained lines | Shared by every app: 45 client Blood files (11,011 lines) in `client.wasm` and 31 `web/*.js` (3,761 lines) | Plus: build 61, serve 29, theme split 21 (`tools/theme.mjs`), runtime patch 62. Vendored upstream runtime 1,285 lines (not maintained here) | None of the shared canvas code can be removed until every app moves. The pilot adds the 0.0.26 toolchain and a generated workspace. |
+| Handwritten JS and browser adapters | `web/apps/highlights/app.js` 4 lines on top of the shared `page.js`/`touch.js`/`bar.js` | `adapter.js` 24 (worker registration and Share) and `sw.js` 19 | blood-web runtime counted separately: 3 files, 48,006 B |
+| Files touched for the same small view change | Change what the counter says ("9 of 30"): `client/highlights_view.blood` (1). Code block corners: shared drawing code | Counter: `client/view.blood` (1). Code block corners: `public/reader.css` (1) | Styling moves from Blood drawing code to CSS |
+| WASM raw/gzip bytes and total network transfer | `client.wasm` (shared by all 17 apps) 4,346,800 / 1,669,229 B. Cold 1,798,221 B in 39 requests; warm 1,972 B (38 of 39 from the worker) | `highlights.wasm` 344,075 / 137,058 B. Cold 157,333 B in 9 requests; warm 0 B (all 9 from the worker) | `measure.cjs`, 390×760, median of 5, Chromium 131, M1 Max. The pilot is built without LTO (`--dev --opt s`). |
+| Time to readable content | Loopback: cold 161 ms, warm 147 ms (rerun at `948f79a`: 155 / 145). 4G: cold 2,131 ms, warm 145 ms (rerun: 2,121 / 144) | Loopback: cold 30 ms, warm 33 ms. 4G: cold 296 ms (154,326 B), warm 27 ms | Readable means title and file text on screen. 4G is 9/3 Mb/s with 40 ms each way. |
+| Screenshots, keyboard, accessibility, URLs and sharing | 27/27 shared checks. List names truncated with "…". Code is canvas, not selectable | 27/27 shared checks plus the H4 checks. Whole names, real headings and links, selectable code, Tab order, `aria-current` | Layout matches at 390, 1180 and 1728 px. Static menu instead of `bar.js`, and no Update button. |
+| Offline reload, update recovery and TRMNL | `node e2e/highlights.cjs` passes (offline and display) | `pilot.cjs` offline: pass. `update.cjs`: pass in Chromium and WebKit | TRMNL reads the same `highlights.json`, which is unchanged |
 
 Require working offline behavior, preserved public contracts and a demonstrably simpler
 app. Explain any size, speed or usability regression before recommending adoption.
@@ -225,3 +293,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-29 | P0 | `plan-blood-web` from `63a75e4` | Reviewed app inventory, upstream README, build and Highlights suite; `blood --version` 0.0.19 | Plan only; compatibility untested | Await authorization for H1 |
 | 2026-12-29 | H1 | `blood-web-highlights` from `857193a` | 0.0.26 beside 0.0.19, default unchanged; counter in Chromium and WebKit (`runtime_smoke.cjs`); `./build.sh` passes; Git dep locks | Pilot authorized (H1–H6). Runtime can't read `?show=`/`?screen=` | Ask the user how to handle URLs, then H2 |
 | 2026-12-29 | H1 decisions, H2 | `blood-web-highlights` | the user chose a patched vendored runtime for URLs and `pointerType`; `apps/highlights/tests/current.cjs` 27/27, `e2e/highlights.cjs` passes, `measure.cjs current` recorded | Current list buttons have truncated accessible names | H3 preview build |
+| 2026-12-29 | H3–H6 | `948f79a` | `pilot.cjs` passes in Chromium and WebKit, `update.cjs` passes, `reader_tests.blood` 6/6, `e2e/highlights.cjs` and `./build.sh` pass, clean rebuild byte-identical, measurements in the table | Recommend continuing after four revisions (H6) | The user's review |
