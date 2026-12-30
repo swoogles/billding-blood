@@ -3,7 +3,8 @@
 import { start } from './start.js'
 
 // The menu every app shares, and the worker that keeps this version on the device (web/blood-web).
-start({ app: 'highlights', name: 'Highlights', worker: '/sw.js', cache: 'highlights' })
+const worker = new URL('./sw.js', import.meta.url).pathname
+start({ app: 'highlights', name: 'Highlights', worker, cache: worker === '/sw.js' ? 'highlights' : 'highlights-next' })
 
 // A button with data-share (an address here) passes it to the share sheet, or else copies it, or else shows it to copy.
 const said = document.getElementById('said')

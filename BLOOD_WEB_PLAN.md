@@ -2,6 +2,8 @@
 
 ## Resume here
 
+**Active work:** Feasts, Lines, OpenSpaces and Dance in `web-next-{feasts,lines,os,dance}`; shared fixes in `web-next-shared`, from `f66a6c0`.
+
 **Status: Highlights, School and Lists L0 done. Now migrating every app side by side (approved below).
 Per-app progress is in "Migrating every app".**
 
@@ -13,19 +15,15 @@ check, and the edit is refused with who removed it; check against uncheck goes t
 and the `list.applied` table and `rev` columns may be added. **Still not authorized:** switching
 production traffic to any preview, or removing a canvas implementation. Ask before either.
 
-**Paused (2026-12-30, v252 at `d0a5c13`).** Live at `/next/` beside each canvas page, with "New version" / "Current
-version" in the bottom bar: School, Lists, Bloodwins, Santa, Bus, Help, TRMNL, Hali, Sayings, Discuss (10 of 17). Bus has a
+**2026-12-30.** Built at `/next/` beside each canvas page, with "New version" / "Current
+version" in the bottom bar: School, Lists, Bloodwins, Santa, Bus, Help, TRMNL, Hali, Sayings, Discuss, Highlights (11 of 17). Bus has a
 real time wheel, sliding rides and the swipe hint; Lists rows spring and fly to the cart (both on blood-web springs, the
 runtime's `blood-motion.js` now in `vendor/blood-web`). Test loop: `node e2e/all.cjs --changed` while working, `node
 e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's rerun for flakes.
 
 **Checklist, in order (each: worker in its own worktree, merge, `e2e/all.cjs`, push, deploy, verify, log):**
-1. [ ] **Highlights at `/next/`** (half done, `main`: `Place.base` and `Place.to`, and `highlights.json` fetched beside
-   the page, are in, with a test; the pilot suites pass. Left: the build and the exclusions below). Give `Place` a `base: str = "/"` that `Place.of` takes from the
-   path before `?` and `address()` puts back (`/next/index.html` in production, `/` for the pilot, so `pilot.cjs` and the
-   Eq tests stay as they are); pass `s.place.base` at each `Place { … }` in `view.blood`; fetch `highlights.json`
-   relative to the page; make `apps/highlights/build.mjs` use `next()` (the pilot build stays for its own suites); drop
-   the `a !== 'highlights'` exclusions in `tools/previews.mjs`, `tools/site.mjs` and `e2e/affected.cjs` if it then fits.
+1. [x] **Highlights at `/next/`**. `apps/highlights/tests/preview.cjs` switches both ways with a selected post,
+   changes posts, and reloads offline. The runner already discovered the suite in both browsers.
 2. [ ] **Feasts** (queues writes offline: use the worker's `queued`, as Sayings; check each write is safe to replay).
 3. [ ] **Lines, OpenSpaces, Dance** (live updates; Dance has music, a stage and a dozen canvas suites).
 4. [ ] **Physics, Traffic**: keep their drawing modules; only the page around them, if at all.
@@ -587,14 +585,13 @@ the one refused (404) is reported once; each is recorded once in `list.applied`;
 
 **Previews in production (approved 2026-12-30: "all of the previews should go on the live site as they are available,
 and there should be easily clicked links between the current and the preview version. We don't need to hide this"):**
-- `./build.sh` runs `tools/previews.mjs`, which builds every `apps/<app>` (but Highlights) into `web/dist/<folder>/next`
+- `./build.sh` runs `tools/previews.mjs`, which builds every `apps/<app>` into `web/dist/<folder>/next`
   (`BLOOD_WEB_INTO`). `PREVIEWS=0 ./build.sh` leaves them out for a quicker build.
 - `web/bar.js` puts a link in the bottom bar: "New version" on a canvas page whose app has one (`NEXT`, which
   `tools/site.mjs` fills in), and "Current version" on every `/next/` page. Both keep what's after the `?`.
   Tested by `e2e/versions.cjs` in Chromium and WebKit.
-- Highlights isn't there yet: its pilot is built for an origin of its own, and its addresses (`Place.address`) need a
-  `/next` prefix first.
-- **Paused here at the user's request** after this release, until they say to go on.
+- Highlights keeps a standalone build for its pilot and update tests. `node apps/highlights/build.mjs next`
+  makes its preview for local testing; the production build uses `BLOOD_WEB_INTO` like the others.
 
 **A faster test loop (approved 2026-12-30, options 1–3):** `e2e/all.cjs` also runs every blood-web suite
 (`apps/<app>/tests`, but screenshots and measurements) in Chromium and WebKit, eight at a time; `--changed` runs only what
@@ -629,7 +626,7 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 
 | App | State | Branch / commit | Notes |
 | --- | --- | --- | --- |
-| Highlights | done (pilot); not yet at `/next/` | `main` | own origin preview, H1–H6; checklist item 1 |
+| Highlights | done | `web-highlights-next` | H1–H6 pilot and `/next/` share the reader; separate manifests, worker scopes and caches |
 | School | done | `main` | S1–S6 |
 | Lists | done (L2) | `main` | see "### Lists (L2)" |
 | Sayings | done | `main` | see "### Sayings" |
@@ -1326,3 +1323,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-30 | Faster test loop | `main` | `e2e/all.cjs` all 84 runs at 8 at a time: only `dance` (known); `--changed` picks checked by hand on 13 kinds of change; `tools/apps.test.mjs` 4/4 | Previews in the runner in both browsers, `--changed`, rerun-once flakes; 150 s for everything, seconds for one app | Paused for the user |
 | 2026-12-30 | Checklist | `main` | — | Resume point rewritten as an ordered checklist; Highlights at /next/ designed | A new session picks up at item 1 |
 | 2026-12-30 | Highlights at /next/, step 1 | `main` | Highlights Blood tests 7/7; `pilot.cjs` both browsers; `update.cjs` (WebKit flake passes on rerun) | Addresses keep the page they are on; posts fetched beside the page | The build at /next/ |
+| 2026-12-30 | Highlights at /next/, step 2 | `web-highlights-next` from `f66a6c0` | `blood test` 780/780, `blood check`, `./build.sh`, `node e2e/all.cjs --changed` 85/86 (known `dance`; `list/preview` passed on rerun), all six Highlights runs good | Both directions, address and offline reload; pilot retained. #66 open; #71 awaiting API decision | Feasts |

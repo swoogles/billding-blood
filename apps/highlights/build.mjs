@@ -1,10 +1,10 @@
-// Builds the blood-web Highlights pilot into out/highlights-preview/site, apart from web/dist and the server.
+// By default build the standalone pilot. tools/previews.mjs sets BLOOD_WEB_INTO for /next/.
 //   node apps/highlights/build.mjs          the site
 //   node apps/highlights/build.mjs test     the client's Blood tests
 // The client is a member of the repository's workspace, built with the rest by the same Blood. tools/blood_web.mjs does what every such app does.
 import fs from 'node:fs'
 import { highlights } from '../../tools/highlights.mjs'
-import { run, wasm, site, seal } from '../../tools/blood_web.mjs'
+import { run, wasm, site, seal, next } from '../../tools/blood_web.mjs'
 
 const OUT = 'out/highlights-preview', SITE = `${OUT}/site`, HERE = 'apps/highlights'
 
@@ -13,11 +13,26 @@ if (process.argv[2] === 'test') {
   process.exit(0)
 }
 
+const reader = { css: 'reader.css', own: ['in', 'across', 'least', 'largest', 'hang'] }
+const posts = dir => fs.writeFileSync(`${dir}/highlights.json`, JSON.stringify(highlights()))
+if (process.env.BLOOD_WEB_INTO || process.argv[2] === 'next') {
+  await next({ app: 'highlights', ...reader, extra(dir) {
+    posts(dir)
+    const file = `${dir}/app.webmanifest`
+    const manifest = JSON.parse(fs.readFileSync(file, 'utf8'))
+    manifest.id = manifest.scope = '/next/'
+    manifest.start_url = '/next/index.html'
+    for (const icon of manifest.icons) icon.src = `/next${icon.src}`
+    fs.writeFileSync(file, JSON.stringify(manifest))
+  } })
+  process.exit(0)
+}
+
 fs.mkdirSync(OUT, { recursive: true })
 wasm('highlights.client.bw_call', `${OUT}/highlights.wasm`)
-site({ name: 'highlights', site: SITE, publicDir: `${HERE}/public`, module: `${OUT}/highlights.wasm`, icons: 'highlights', css: 'reader.css', own: ['in', 'across', 'least', 'largest', 'hang'] })
+site({ name: 'highlights', site: SITE, publicDir: `${HERE}/public`, module: `${OUT}/highlights.wasm`, icons: 'highlights', ...reader })
 // The same highlights.json as the current app's, from the same posts.
-fs.writeFileSync(`${SITE}/highlights.json`, JSON.stringify(highlights()))
+posts(SITE)
 const kept = seal(SITE)
 await WebAssembly.compile(fs.readFileSync(`${SITE}/highlights.wasm`))
 console.log(`${SITE}: ${kept} files kept offline`)
