@@ -1,0 +1,260 @@
+# Vault: plan and checklist
+
+A private photo and video vault for the family, at `vault.billdingsoftware.com`. It is like Google Photos' locked
+folder without the paranoia: a fingerprint unlocks it, and then it stays out of the way.
+
+This file is the plan **and** the progress record. Every session picks up at **Resume here**, does one step, ticks it,
+and writes a line in the log at the bottom.
+
+## Decisions (settled, do not reopen)
+
+| Topic | Decision |
+|---|---|
+| Who | One shared family vault. Only people in the auth group `vault` get in (set in `auth.<domain>/admin`). Every member can do everything to every item. |
+| Unlock | Normal Billding sign-in **plus** a passkey (WebAuthn, fingerprint on the phone). A computer unlocks with the phone by QR, which browsers do on their own. |
+| Stay unlocked | Until 1 hour with no requests. Switching apps, sharing or opening the camera never locks it. |
+| On-screen privacy | Only blur the page while it's hidden (app switcher). Nothing else: no screenshot blocking, no relock on switch. |
+| Files | Straight between the phone and the shared bucket, under `vault/`, through short-lived signed links (`server/bucket.blood`). The server never carries the bytes. No extra encryption. |
+| Originals | Kept as uploaded, up to 4 GB each. Thumbnails are made on the phone. |
+| Sharing (first release) | A 7-day link anyone can open, revocable early, handed to the phone's share sheet (`Page.share`). Opening it shows just the media and a Download button. |
+| Getting media in | Android "Share → Vault", an Add button (picker), and the camera from inside the app. After adding, remind them to delete the phone's copy themselves. |
+| Organizing | A timeline by date. Albums come after the first release. |
+| Deleting | A trash for 30 days, then gone for good (row and bucket files). |
+| Shows who | "Added by" on each item. The list of share links says who made each. |
+| Look | Name "Vault", a plain icon, listed with the other apps. |
+| Claude/MCP | None. Never add Vault to the MCP allowlist. |
+| Later, not now | Albums, clips cut by the server's ffmpeg (clip, still frame, without sound, GIF, photo crop), links only signed-in people can open, pinning for offline, a smaller playback copy. |
+
+## Rules for every session
+
+1. Read `AGENTS.md` and `README.md` (at least "Shared first", "Adding an app", "Photos", "Videos") before the first step you do.
+   Run `blood guide` and `blood guide std` if you haven't written Blood before. `blood show <symbol>` shows any function's source.
+2. Work in a worktree from fresh `origin/main` (`git fetch && git worktree add ../vault-<step> origin/main -b vault-<step>`).
+3. Do **one** step: the first unticked one below. Stay inside it. If the step is too big, split it here into smaller unticked
+   steps, do the first, and leave the rest.
+4. Copy what a neighbouring app does before inventing anything. Each step names the files to copy from.
+   Follow "Shared first" in README.md: anything a second app could use goes in `kit/`, `web/` or a shared server file,
+   and never names Vault.
+5. Test: `blood check`, `blood test` for what you changed, `node e2e/vault.cjs` (once it exists) and
+   `node e2e/all.cjs --changed`. Never touch the `billding_blood` database; the tests make their own.
+6. Ship it as AGENTS.md says: `node tools/ship.mjs ship` from the worktree. That checks, rebases, pushes to `main`,
+   deploys to Fly and checks `https://billdingsoftware.com/__health`. Vault is kept to the `vault` group, so a half-built
+   Vault in production is invisible to everyone else.
+7. In the same commit as the work: tick the step here, update **Resume here**, and add a log line.
+8. A step marked **HUMAN** needs Bill. Don't try to do it yourself. Get the repository side ready, then stop and say
+   exactly what he has to do.
+9. If you are blocked (a failing test you can't explain, a shipping failure, a Blood compiler error you can't get past
+   after a real try), don't guess around it. Write the blocker in the log, leave the step unticked, and stop.
+10. This repository is public: no secrets, real names, emails or family details in code, tests, fixtures or commits.
+    Use `@example.com` addresses in tests.
+
+## Resume here
+
+**Next step: 1.** (Update this line every time a step is ticked.)
+
+## Checklist
+
+### Part A: an empty app, gated
+
+- [ ] **1. Register the app.** Copy Hali, which is the newest small app.
+  - `web/apps/vault/`: `app.json` (title "Vault", short "Vault", description "Private photos and videos", `"offline": []`),
+    `app.js` (just `begin({ app: 'vault', theme: 'pop', accent: <a tone from kit.TONES> })`, as in `web/apps/hali/app.js`),
+    `icon.svg` (a plain rounded box or lock, nothing personal), then `node tools/icons.cjs vault`.
+  - `server/apps.blood`: an `AppInfo` with `name: "vault"`, `subdomain: "vault"`, `group: "vault"`, `title: "Vault"`;
+    `const VAULT_ROUTES: u32 = 1500` (1300 is MCP's, 1400 Blood Wins'); `vault_routes(mut b)?` in `app_routes`;
+    a case in `answer_app`.
+  - `server/vault.blood`: `vault_routes` with one route, `GET /api/vault` (`VAULT_ROUTES + 0`), answering
+    `{ "items": [] }` for now. Copy the shape of the top of `server/hali.blood` or `server/sayings.blood`.
+  - `client/vault.blood` and `client/vault_view.blood`: state, messages and a screen saying "Vault" and "Nothing here yet".
+    Copy `client/school.blood` (one small screen with `kit.stage`). Add `Vault` to every `match` in `client/app.blood`
+    (the `App` enum, `Model`, `Msg`, each function) and `"vault" => .Vault` in `happened`.
+  - `e2e/vault.cjs` and `'vault'` in `e2e/suites.cjs`. Test: someone not in the group is sent to `/ask` and gets 403 from
+    `/api/vault`; someone in the group sees "Vault". See how `e2e/hali.cjs` starts, and how other suites put a person in a
+    group (search `e2e/` for `auth.grants` or `group`).
+  - A row for Vault in `FOUNDATION.md`'s inventory table.
+  - `./build.sh` must pass: `tools/apps.mjs` checks the server, client, page folder and suite agree.
+  - `blood test server/mcp_tests.blood` must still pass and Vault must **not** be in the MCP list.
+
+- [ ] **2. Bucket CORS rule for Vault's addresses.** Pages upload straight to the bucket, and it only takes uploads from
+  origins it knows. Add `https://vault.billdingsoftware.com`, `https://vault.blood.billdingsoftware.com` and
+  `http://vault.localhost:8090` to the origins in `tools/bucket-cors.mjs`, with its test in `tools/bucket-cors.test.mjs`
+  (`node --test tools/bucket-cors.test.mjs`). Read `tools/BUCKET_CORS.md`. Ship.
+
+- [ ] **3. HUMAN: apply CORS and make the group.** Stop and ask Bill to:
+  (a) preview and apply the CORS rule as `tools/BUCKET_CORS.md` says (`--confirm-bucket` is his to type);
+  (b) at `https://auth.billdingsoftware.com/admin`, create the group `vault`, set Vault's policy to that group, and add the
+  family members. When he says it's done, tick this and go on.
+
+### Part B: the database
+
+- [ ] **4. Schema `vault`.** `migrations/vault/V1__vault.sql`, and register `vault` in `runner/main.blood` (see how the
+  other schemas are listed). Read "The database" in README.md: plain transactional SQL, no `BEGIN`/`COMMIT`.
+  Tables (text ids made on the server, emails in their canonical spelling as `canonical_email` gives them):
+  - `passkeys`: `id text primary key` (the credential id, base64url), `owner text not null`, `public_key bytea not null`
+    (the 65-byte uncompressed P-256 point), `sign_count bigint not null default 0`, `label text not null default ''`,
+    `made_at timestamptz not null default now()`, `used_at timestamptz`.
+  - `items`: `id text primary key`, `kind text not null check (kind in ('photo','video'))`, `mime text not null`,
+    `bytes bigint not null`, `name text not null default ''`, `width int`, `height int`, `seconds real`,
+    `taken_at timestamptz`, `added_by text not null`, `added_at timestamptz not null default now()`,
+    `has_thumb boolean not null default false`, `deleted_at timestamptz`, `deleted_by text`.
+    Index on `(deleted_at, coalesce(taken_at, added_at) desc)`.
+  - `links`: `token_hash text primary key` (SHA-256 of the token, base64url; the token itself is never stored),
+    `item_id text not null references items(id) on delete cascade`, `made_by text not null`,
+    `made_at timestamptz not null default now()`, `expires_at timestamptz not null`, `revoked_at timestamptz`.
+  - Bucket keys are worked out from the id, never stored: `vault/originals/<id>` and `vault/thumbs/<id>.jpg`.
+  - Test with `bash tools/test-migrate.sh`. In `DEPLOY.md` step 1, add the `vault` tables to the list a limited login may use.
+
+### Part C: the fingerprint
+
+The passkey checks are pure functions with tests first, then routes, then the page. Blood already has what's needed:
+`tls.ecdsa_verify(tls.Curve.P256, point, digest, der_signature)` (`blood show tls.ecdsa_verify`; `tls` is already a
+dependency of `server/package.blood`), `std.crypto.sha256`, and `std.json`. No CBOR: registration uses attestation `none`, and
+the page sends the key as SPKI from `response.getPublicKey()`.
+
+- [ ] **5. Passkey checks (pure, tested).** A shared file, `server/passkey.blood`, that names no app:
+  - `point_from_spki(spki: [u8]) -> Option<Vec<u8>>`: a P-256 SPKI is 91 bytes, and its last 65 bytes (starting `0x04`)
+    are the point. Refuse anything else.
+  - `check_client_data(json: [u8], kind: str, challenge: str, origin: str)`: `type` is `webauthn.create` or `webauthn.get`,
+    `challenge` matches (base64url), `origin` is exactly the expected one.
+  - `check_authenticator_data(data: [u8], rp_id: str) -> u32` (the sign count): the first 32 bytes are `sha256(rp_id)`,
+    flags byte 32 has user present (`0x01`) **and** user verified (`0x04`), bytes 33..37 are the big-endian count.
+  - `check_assertion(point, authenticator_data, client_data_json, signature)`: the digest is
+    `sha256(authenticator_data ++ sha256(client_data_json))`; verify with `tls.ecdsa_verify`.
+  - `server/passkey_tests.blood`: make the fixtures with a small Node script, `tools/passkey-fixture.mjs`, that creates a P-256
+    key with `crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' })`, builds authenticator data and client data JSON,
+    signs with `crypto.sign('sha256', …)` (DER), and prints Blood constants. Test the good case, and each of: wrong origin,
+    wrong challenge, wrong type, wrong RP hash, missing UV flag, a changed byte in the signature, a non-P-256 SPKI.
+    Write each test's name as the promise it checks (look at other `*_tests.blood` for the style).
+
+- [ ] **6. Passkey routes and the unlock cookie.** In `server/vault.blood`, using `server/passkey.blood`:
+  - The RP id is the request's host (e.g. `vault.billdingsoftware.com`); the origin is `https://<host>`, or
+    `http://<host>` for `*.localhost`. A passkey made at one address works only there; that's fine.
+  - `POST /api/vault/passkeys/options` and `POST /api/vault/unlock/options`: a random 32-byte challenge, kept single-use
+    for 5 minutes (`Shelf.claim`, see `server/shelf.blood`, or a sealed cookie as `server/signed.blood`'s `sealed`/`opened`
+    make). Answer what the page needs for `navigator.credentials.create`/`get`: rp id and name, user id (a hash of the
+    email, never the email), challenge, `pubKeyCredParams: [{ type: 'public-key', alg: -7 }]`,
+    `authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'preferred', userVerification: 'required' }`,
+    and for unlock the person's credential ids as `allowCredentials`.
+  - `POST /api/vault/passkeys`: saves a passkey. **A person with no passkey may add their first one with just their
+    sign-in. Once they have one, adding another needs the vault to be unlocked.** Otherwise anyone holding their Google
+    session could add a fingerprint of their own.
+  - `POST /api/vault/unlock`: checks the assertion, refuses a sign count that went backwards (unless both are 0, which
+    synced passkeys send), updates `sign_count` and `used_at`, and sets the unlock cookie.
+  - The unlock cookie, `vault-unlock`: `sealed(config.signing_key, "vault-unlock", { email, until })`, HttpOnly, Secure,
+    for this host only, as `cookie()` in `server/signed.blood` makes them. `until` is now + 3600 s, and **every** Vault
+    answer while unlocked sets it again (the 1-hour idle rule). `POST /api/vault/lock` clears it.
+  - Every Vault route except these and `GET /api/vault` answers 423 with `{ "locked": true }` unless the cookie opens,
+    is in time, and names the same person as the session.
+  - `GET /api/vault` says `{ "locked": bool, "has_passkey": bool }` and, when unlocked, the items (step 9 fills them in).
+  - Tests in `server/vault_tests.blood` for the gate: no cookie, expired, another person's cookie, first-passkey rule.
+
+- [ ] **7. The page side of passkeys.** Shared browser code, `web/passkey.js`, naming no app: `make(options)` and
+  `prove(options)` turn the server's JSON into `navigator.credentials.create`/`get` (base64url ↔ ArrayBuffer), and give
+  back JSON with `clientDataJSON`, `authenticatorData`, `signature`, `publicKey` (from `getPublicKey()`) and the
+  credential id, all base64url. In `web/apps/vault/app.js` wire two ops, `passkey-make` and `passkey-prove`, as Hali wires
+  `watch` (`begin({ ops: … })` and `tell(3, …)` with the answer).
+  - On the client: a Locked screen with one big button, "Unlock with fingerprint", or "Set up fingerprint" when
+    `has_passkey` is false. Any 423 from the server goes back to Locked.
+  - Also in `app.js`: blur the page while it's hidden (`visibilitychange`, a CSS `filter: blur(…)` on the page, taken off
+    when visible again). This is all the screen privacy there is.
+  - `e2e/vault.cjs`: use Chrome's virtual authenticator (a CDP session:
+    `WebAuthn.enable`, `WebAuthn.addVirtualAuthenticator` with `protocol: 'ctap2'`, `transport: 'internal'`,
+    `hasUserVerification: true`, `isUserVerified: true`). Test: set up, lock, unlock, the API answering 423 when locked, and
+    that a second person's cookie doesn't open the first one's vault.
+
+- [ ] **8. HUMAN: try it on the Pixel.** Ask Bill to open `https://vault.billdingsoftware.com` on his phone, set up the
+  fingerprint, lock, and unlock, and then try unlocking on a computer with the phone via QR. Record what he says in the log.
+
+### Part D: adding and seeing
+
+- [ ] **9. Upload originals.** Follow how Dance's videos use `Page.send_straight` (`server/dance_videos.blood`, and
+  `sendStraight` in `web/files.js`): the page POSTs, the server answers a `Ticket` with a `PUT` link for
+  `vault/originals/<id>` good for 600 s and only for that size and type, the page PUTs the file to the bucket, then PUTs
+  to `/api/vault/items/<id>` to say it's there; the server checks `Bucket.has` and inserts the row (`added_by` = them).
+  - Allowed: `image/*` and `video/*`, at most 4 GB. Refuse anything else in the POST.
+  - The Add button: a form field that takes several photos and videos at once and keeps them full size (**not** `photos`,
+    which shrinks them in `web/photos.js`). If kit has no field that does that, add the option to kit's field (Shared first),
+    with an `accept` and a `capture` setting; that also gives step 12 the camera.
+  - Show progress with `Page.progress` across the batch. After a batch: a notice "Added N. Delete them from your phone's
+    gallery if you don't want them there too."
+  - `GET /api/vault` now lists items, newest first, 200 at a time (`?before=<id>` for more), each with who added it.
+
+- [ ] **10. Thumbnails, made on the phone.** Shared `web/thumbs.js`: a 480 px JPEG from a photo (canvas, as `web/photos.js`
+  shrinks photos) or from a video (a `<video>` element seeked to 1 s, drawn to a canvas), plus width, height, seconds and,
+  for photos, the date taken if easy. Upload it with a second ticket to `vault/thumbs/<id>.jpg`, then set `has_thumb`.
+  If a thumbnail can't be made (some videos won't decode), the item still saves and shows a plain tile.
+
+- [ ] **11. The timeline.** Rows of thumbnails grouped by month, using `kit/pictures.blood` (pictures among rows). The
+  server signs a GET link for each thumbnail for 10 minutes (`Bucket.link`) and sends them with the list.
+  Tapping one opens the viewer: a photo with `Page.show_photos([link])`; a video with `Page.watch` (`kit/film.blood`)
+  on a signed link to the original. The viewer shows the date and "Added by …".
+
+- [ ] **12. Camera from inside the app.** A "Take photo or video" button using the same field with `capture`. Nothing else.
+
+### Part E: sharing and deleting
+
+- [ ] **13. Expiring share links.** `POST /api/vault/items/<id>/links` makes a token (32 random bytes, base64url),
+  stores only its SHA-256, `expires_at` now + 7 days, `made_by` them, and answers the link
+  `https://<host>/s/<token>`. The viewer's Share button calls `Page.share(link, …)`, which opens the share sheet.
+  - A "Shared links" screen: each live link with its item, who made it, when it expires, and "Stop sharing" (sets `revoked_at`).
+  - Tests: a link expires, a revoked link stops, the token is not in the database.
+
+- [ ] **14. The public page for a link.** `/s/<token>` and `/s/<token>/file` are open to anyone with the token, with no
+  sign-in. Put them before the gate in `app_at` in `server/host.blood`, the way Lists' Shortcut route is (search
+  `SHORTCUT_ADD`).
+  - `/s/<token>`: if the hash matches a link that hasn't expired or been revoked, and whose item isn't deleted, a plain HTML
+    page with the photo (`<img>`) or video (`<video controls>`) from `/s/<token>/file`, and a Download link to
+    `/s/<token>/file?download=1`. Nothing else on it: no app name, no bar. Otherwise a plain "This link has expired".
+  - `/s/<token>/file`: a 302 to a bucket GET link signed for 5 minutes. For downloads, add
+    `response-content-disposition=attachment` to what `Bucket.link_at` signs. That's a small, tested addition to
+    `server/bucket.blood` (it must be inside the signed query, in sorted order).
+  - Limit guesses per IP address with `Shelf.allow`. Never log a token or a signed link.
+  - Tests in `e2e/vault.cjs`: someone not signed in opens a link; after revoke and after expiry they don't.
+
+- [ ] **15. Trash.** Delete in the viewer sets `deleted_at`/`deleted_by` (and the item leaves the timeline and stops its
+  links). A Trash screen lists them with Restore. Anything in the trash more than 30 days is removed for good: its row, and
+  `Bucket.drop_file` for the original and the thumbnail. Do that lazily when the trash or the timeline is loaded, at most
+  once an hour (`Shelf.claim`), so there's no new background loop. Test with a row whose `deleted_at` is 31 days ago.
+
+- [ ] **16. Android "Share → Vault".** Today `tools/site.mjs` only makes a GET share target for text. Add a `share: "files"`
+  option for an app's `app.json`: the manifest's `share_target` becomes `{ action: "/share-in", method: "POST",
+  enctype: "multipart/form-data", params: { files: [{ name: "media", accept: ["image/*", "video/*"] }] } }`, and
+  `web/sw.js` catches that POST, keeps the files (Cache Storage or IndexedDB), and redirects to `/?shared=1`. The page
+  then offers to add them through step 9's upload. Keep all of this free of Vault's name: any app could turn it on.
+  The installed app needs reinstalling once to pick up a new share target; say so in the notice.
+
+- [ ] **17. HUMAN: the real thing.** Ask Bill to share a video from Google Photos to Vault on the Pixel, watch it, share a
+  link to himself, open it on another device, delete and restore something, and lock it. Write down what he finds as new
+  unticked steps under **Fixes** below.
+
+### Part F: finish the first release
+
+- [ ] **18. Docs.** A short "Vault" section in README.md: what it is, the `vault` group, passkeys and the unlock cookie,
+  where files go, share links, the trash, and that it has no MCP. Add `server/passkey.blood`, `web/passkey.js`,
+  `web/thumbs.js` and the share-target option to the "Shared by every app" list.
+
+- [ ] **19. A highlight.** Read `AGENTS.md`'s highlight section and the titles in `highlights/posts`. If something here shows
+  Blood well (the gate that only opens with an unexpired cookie for the same person, or the passkey checks reading as the
+  rules), post it. If nothing does, say so in the log.
+
+### Fixes
+
+(Steps found in testing go here, unticked, and are done before Part G.)
+
+### Part G: later (do not start until Bill says so)
+
+- [ ] Albums: create, rename, add and remove items, album view.
+- [ ] A smaller playback copy for videos, made by the ffmpeg worker (`server/dance_making.blood` is the pattern).
+- [ ] Clips by server ffmpeg from the player's repeat range (`kit/film.blood`): video clip, without sound, still frame,
+      GIF, each saved as a new item.
+- [ ] Photo crop and rotate, saved as a new item.
+- [ ] Links only signed-in members can open.
+- [ ] Pin items to keep on the device for offline (`web/files.js` keeps big files).
+
+## Log
+
+One line per session: date, step, commit, what happened, anything the next session should know.
+
+| Date | Step | Commit | Notes |
+|---|---|---|---|
+| 2026-12-30 | plan | — | Plan written. Nothing built yet. |
