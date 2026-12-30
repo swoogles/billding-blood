@@ -2,17 +2,17 @@
 
 ## Resume here
 
-**Status: Highlights pilot authorized (H1–H6), H1 done except one decision.**
+**Status: Highlights pilot authorized (H1–H6); H1 and H2 done.**
 
 **Authorization (2026-12-29, the user):** start and complete H1–H6, side by side, keeping the
 existing app operational. Limits: no production traffic switch, no removal of the existing
 implementation, no School work, without further approval. Ask architectural questions one
 at a time. Present the before-and-after comparison for review at H6.
 
-**Next:** get the user's answer to the routing question under H1 (**Open decision**), then H2.
+**Next: H3**, the opt-in preview build. Both URL decisions under H1 are made.
 
-**Last completed: H1 evidence** (below). **Active work:** H1–H2, branch `blood-web-highlights`
-from `857193a`, worktree `../bb-blood-web`. **Blocker:** the open decision under H1.
+**Last completed: H2.** **Active work:** H3–H4, branch `blood-web-highlights`
+from `857193a`, worktree `../bb-blood-web`. **Blockers:** none.
 
 The goal is to make an ordinary app small enough to understand by reading its rules,
 changes, view, server decisions and tests. Preserve offline use and our visual identity.
@@ -76,7 +76,7 @@ The first decision after the pilot is whether the savings justify continuing.
 Scope ends at the comparison and recommendation. Defer new sync infrastructure,
 server protocol changes, unrelated refactors, other apps and public routing changes.
 
-- [ ] **H1 — Prove toolchain compatibility.** Record `blood --version`, linker, package
+- [x] **H1 — Prove toolchain compatibility.** Record `blood --version`, linker, package
   resolution and workspace constraints. Try the pinned upstream counter in an isolated
   checkout/store with a per-command compiler path. Compile the WASM and load it with its
   matching runtime in a browser; prove a click updates the DOM. Verify the existing
@@ -120,11 +120,36 @@ server protocol changes, unrelated refactors, other apps and public routing chan
     is swallowed. `navigator.share` has no command either; that can use a small documented
     adapter (decisions table, JavaScript row). The URL gap needs either a patched runtime
     (an upstream fork, so a stop condition), handwritten routing JS, or changed URLs.
-- [ ] **H2 — Capture current behavior.** Read `client/highlights.blood`,
+  - **Decided (the user, 2026-12-29): patch the vendored runtime.** Keep it minimal, in
+    the vendored `blood-net` only: route events carry path + query, a query-only link or
+    `navigate` is a change, and the current address is sent when routing starts. Keep the
+    diff against `84b9859` beside the vendored files. Offer it upstream only with approval.
+  - **Decided (the user, 2026-12-29): pointer events also carry `pointerType`**, in the
+    same patch, so swipe is for touch only and a mouse drag selecting code never changes
+    posts. The app decodes it with its own `Wire` type; `pkg/web` itself stays unforked.
+- [x] **H2 — Capture current behavior.** Read `client/highlights.blood`,
   `client/highlights_view.blood`, `web/apps/highlights/` and `e2e/highlights.cjs`.
   Run `./build.sh` and `node e2e/highlights.cjs` on the baseline. Record the tested commit,
   dataset and measurements below. Identify selectors tied to the canvas harness. Add
   reusable behavior checks before changing presentation; retain the original tests.
+
+  **H2 evidence (2026-12-29, tested commit `fd5c3f8`, 30 posts, newest
+  `2026-12-27-undo-plays-the-move-backwards`):**
+  - `./build.sh` passed; `node e2e/highlights.cjs` passed unchanged (21.6 s; screenshots for
+    all 30 posts at 390×760, 1180×760 and 1728×960 via `SHOTS=`, kept locally only).
+  - Canvas-bound selectors in the original suite: `tree()` reads `#words`, `#trouble`,
+    `#actions button` and `#access` labels; `tap()` clicks hidden `#access` buttons or
+    `#actions span`; `#actions >> text=…`; swipes are pointer events on `#surface`.
+  - `apps/highlights/tests/behavior.cjs` states the promises once, behind a small driver:
+    newest first, Next/Back and arrow keys with wraparound, touch swipe, source link at
+    its lines, Share passing `/?show=<id>`, the list (`screen=all`), choosing from it,
+    browser Back, Escape, deep links, an unknown ID. `apps/highlights/tests/current.cjs`
+    runs them against the current app: all 27 checks pass.
+  - **Current defect found:** list buttons' accessible names are cut to fit with "…"
+    (`The same code, built into the browser's anim…`), so screen readers hear partial
+    titles. The current driver matches the first 30 letters, as the original suite does.
+  - `apps/highlights/tests/measure.cjs current` (Chromium 131, 390×760, median of 5, the
+    16th post `or-else-skip-it`): see the comparison table.
 - [ ] **H3 — Isolate the preview.** Add an opt-in build for `apps/highlights/` with
   `highlights.wasm`, the pinned runtime and the existing generated JSON. Serve only on a
   separate local origin with independent service worker scope and caches. Keep preview
@@ -162,8 +187,8 @@ reproducible. Distinguish the shared client download from its incremental cost w
 | Shared code, tooling and total maintained lines | pending | pending | separate pilot overhead from demonstrably removable code |
 | Handwritten JS and browser adapters | pending | pending | count framework runtime separately |
 | Files touched for the same small view change | pending | pending | describe the change |
-| WASM raw/gzip bytes and total network transfer | pending | pending | cold and warm |
-| Time to readable content | pending | pending | cold and warm |
+| WASM raw/gzip bytes and total network transfer | `client.wasm` (shared by all 17 apps) 4,346,800 / 1,669,229 B. Cold 1,798,221 B in 39 requests; warm 1,972 B (38 of 39 from the worker) | pending | cold and warm |
+| Time to readable content | Loopback: cold 161 ms, warm 147 ms. 4G: cold 2,131 ms, warm 145 ms | pending | cold and warm |
 | Screenshots, keyboard, accessibility, URLs and sharing | pending | pending | list differences |
 | Offline reload, update recovery and TRMNL | pending | pending | commands and pass/fail |
 
@@ -199,3 +224,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-29 | P0 | `plan-blood-web` from `63a75e4` | Reviewed app inventory, upstream README, build and Highlights suite; `blood --version` 0.0.19 | Plan only; compatibility untested | Await authorization for H1 |
 | 2026-12-29 | H1 | `blood-web-highlights` from `857193a` | 0.0.26 beside 0.0.19, default unchanged; counter in Chromium and WebKit (`runtime_smoke.cjs`); `./build.sh` passes; Git dep locks | Pilot authorized (H1–H6). Runtime can't read `?show=`/`?screen=` | Ask the user how to handle URLs, then H2 |
+| 2026-12-29 | H1 decisions, H2 | `blood-web-highlights` | the user chose a patched vendored runtime for URLs and `pointerType`; `apps/highlights/tests/current.cjs` 27/27, `e2e/highlights.cjs` passes, `measure.cjs current` recorded | Current list buttons have truncated accessible names | H3 preview build |
