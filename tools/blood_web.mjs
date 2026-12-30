@@ -66,6 +66,13 @@ export async function next({ app, web = app, name, css, own = [], kept = [], que
   extra(SITE)
   const kept_files = seal(SITE, '/next')
   await WebAssembly.compile(fs.readFileSync(`${SITE}/${app}.wasm`))
+  // For production (tools/previews.mjs): straight into web/dist, beside the canvas page.
+  const into = process.env.BLOOD_WEB_INTO
+  if (into) {
+    fs.cpSync(SITE, `${into}/${web}/next`, { recursive: true })
+    console.log(`${SITE}: ${kept_files} files kept offline, at ${into}/${web}/next`)
+    return into
+  }
   fs.rmSync(DIST, { recursive: true, force: true })
   fs.cpSync('web/dist', DIST, { recursive: true })
   fs.cpSync(SITE, `${DIST}/${web}/next`, { recursive: true })

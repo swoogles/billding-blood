@@ -13,14 +13,11 @@ check, and the edit is refused with who removed it; check against uncheck goes t
 and the `list.applied` table and `rev` columns may be added. **Still not authorized:** switching
 production traffic to any preview, or removing a canvas implementation. Ask before either.
 
-**Last completed (2026-12-30, v247):** Lists L1 (server: op ids, revisions, removal wins) and the shared
-worker's write queue (L2's queue); Bloodwins, Santa, Bus and Help side by side at `/next/`.
-**Active (workers, each in `/Users/bfrasure/Repositories/bb-next-<app>` on branch `blood-web-<app>`,
-merged by the lead with cherry-pick, `both.py`-style conflict keeping both plan sections and the union of
-workspace members, then tested, pushed and deployed):** Hali, the Lists page (L2), Discuss, Sayings.
-**Next:** Feasts (queued writes, as Sayings), Lines, OpenSpaces, Dance; Physics and Traffic last, if at all.
-**Blockers:** none. Upstream: #66 open, no review; #71 open. Known flake: `at_once` "stops when told to"
-sometimes takes ~5 s, with or without today's changes.
+**Paused (2026-12-30) at the user's request**, once the previews were live with links between versions. Done and live
+at `/next/` beside each canvas page: School, Bloodwins, Santa, Bus, Help, TRMNL, Hali, Sayings, Discuss, Lists.
+**Next, when the user says to go on:** Highlights at `/next/`; Feasts, Lines, OpenSpaces, Dance; Physics and Traffic last,
+if at all. **Blockers:** none. Upstream: #66 open; #71 open. Known flakes: `at_once` "stops when told to" (~5 s), and
+`highway` under the full parallel run (passes alone).
 
 **Decisions made in this session without the user, to review** (each is reversible, and none changes
 what production serves to anyone):
@@ -568,6 +565,17 @@ with the server stopped get `202`, `x-queued` 1–3; after a reload with the ser
 the one refused (404) is reported once; each is recorded once in `list.applied`; a kept view comes back. Note: a
 `WEB_DIR` copy edited by hand needs its `.gz` remade, or the server serves the old file.
 
+**Previews in production (approved 2026-12-30: "all of the previews should go on the live site as they are available,
+and there should be easily clicked links between the current and the preview version. We don't need to hide this"):**
+- `./build.sh` runs `tools/previews.mjs`, which builds every `apps/<app>` (but Highlights) into `web/dist/<folder>/next`
+  (`BLOOD_WEB_INTO`). `PREVIEWS=0 ./build.sh` leaves them out for a quicker build.
+- `web/bar.js` puts a link in the bottom bar: "New version" on a canvas page whose app has one (`NEXT`, which
+  `tools/site.mjs` fills in), and "Current version" on every `/next/` page. Both keep what's after the `?`.
+  Tested by `e2e/versions.cjs` in Chromium and WebKit.
+- Highlights isn't there yet: its pilot is built for an origin of its own, and its addresses (`Place.address`) need a
+  `/next` prefix first.
+- **Paused here at the user's request** after this release, until they say to go on.
+
 ## Migrating every app (approved 2026-12-30)
 
 **The recipe** (School is the worked example; each app is done in its own worktree and branch,
@@ -596,15 +604,17 @@ the one refused (404) is reported once; each is recorded once in `list.applied`;
 | --- | --- | --- | --- |
 | Highlights | done (pilot) | `main` | own origin preview, H1–H6 |
 | School | done | `main` | S1–S6 |
-| Lists | L1 server and the worker's queue done; the page next | `main` | op ids, revisions, delete wins |
-| Sayings, Feasts | after Lists L1 | — | queue writes offline |
+| Lists | done (L2) | `main` | see "### Lists (L2)" |
+| Sayings | done | `main` | see "### Sayings" |
+| Feasts | to do | — | queues writes offline, as Sayings |
 | Bloodwins | done | `main` | charts as SVG markup; see "### Bloodwins" |
 | Santa | done | `main` | dialogs as in-page forms; see "### Santa" |
 | Bus | done | `main` | trips in the canvas keys via `adapter.js` (68 lines); see "### Bus" |
 | Help | done | `main` | push through the canvas worker; no 3D moves; see "### Help" |
 | TRMNL | done | `main` | most changes queue offline on the shared worker; see "### TRMNL" |
 | Hali | done | `main` | films through the canvas player; push via the canvas worker's handler; see "### Hali" |
-| Discuss, Lines, OpenSpaces, Dance | to do | — | |
+| Discuss | done | `main` | see "### Discuss" |
+| Lines, OpenSpaces, Dance | to do | — | |
 | Physics, Traffic | keep their drawing modules | — | the page around them only, if at all |
 
 ### Bloodwins
@@ -1223,3 +1233,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-30 | Hali, TRMNL queue | `main` | Hali preview 109 checks, TRMNL 90, both in Chromium and WebKit; canvas suites; `blood test` 744/744 | Hali side by side; TRMNL changes wait offline | Lists page, Sayings, Discuss |
 
 | 2026-12-30 | Sayings | `blood-web-sayings` | preview 93 checks 3× in Chromium and WebKit; 9 client tests; `blood test`, `./build.sh`, `e2e/sayings.cjs` | Adds and deletes queue in the shared worker; photos need a connection; not pushed | Review, then merge with the other branches |
+| 2026-12-30 | Previews live; Sayings, Discuss, Lists | `main` | all ten preview suites (and Lists shopping/queue, Santa organize, School menus, Highlights pilot) in Chromium and WebKit; `blood test` 772/772; `e2e/all.cjs` all but `dance` (known) and `highway` (passes alone) | Every finished preview served at /next/ with links both ways | Paused for the user |

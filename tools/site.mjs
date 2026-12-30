@@ -14,6 +14,10 @@ const dist = 'web/dist'
 fs.rmSync(dist, { recursive: true, force: true })
 fs.mkdirSync(dist, { recursive: true })
 for (const f of fs.readdirSync('web')) if (/\.(js|css)$/.test(f) && f !== 'sw.js') fs.copyFileSync(`web/${f}`, `${dist}/${f}`)
+// The apps whose blood-web version tools/previews.mjs puts at /next/, for the bar's way there (unless PREVIEWS=0 leaves them out).
+const next = process.env.PREVIEWS === '0' ? [] : fs.readdirSync('apps').filter(a => a !== 'highlights' && fs.existsSync(`apps/${a}/build.mjs`))
+  .map(a => /web: '([a-z]+)'/.exec(fs.readFileSync(`apps/${a}/build.mjs`, 'utf8'))?.[1] ?? a)
+fs.writeFileSync(`${dist}/bar.js`, fs.readFileSync(`${dist}/bar.js`, 'utf8').replace('const NEXT = []', `const NEXT = ${JSON.stringify(next)}`))
 for (const f of fs.readdirSync('web/vendor')) if (/\.(js|wgsl)$/.test(f)) fs.copyFileSync(`web/vendor/${f}`, `${dist}/${f}`)
 fs.cpSync('web/plays', `${dist}/plays`, { recursive: true })
 // The server draws with these, for the display.

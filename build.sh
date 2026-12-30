@@ -16,5 +16,7 @@ if [ -z "${BLOOD_WASM_LD:-}" ] && [ -x "$brew_ld" ]; then export BLOOD_WASM_LD="
 "$blood" build server --release -o out/billding
 "$blood" build client --cdylib --target wasm32-unknown-unknown --release --opt z --lto full -o out/client.wasm
 node tools/site.mjs
-find web/dist -type f ! -name '*.gz' -exec gzip -9kn {} +
+# Each app's blood-web version, at /next/ beside its canvas page (BLOOD_WEB_PLAN.md). PREVIEWS=0 leaves them out, for a quicker build.
+if [ "${PREVIEWS:-1}" != 0 ]; then node tools/previews.mjs; fi
+find web/dist -type f ! -name '*.gz' ! -path '*/next/*' -exec gzip -9kn {} +  # previews come gzipped
 node -e "WebAssembly.compile(require('fs').readFileSync('out/client.wasm')).catch(e => { console.error('client.wasm is not valid:', e.message); process.exit(1) })"

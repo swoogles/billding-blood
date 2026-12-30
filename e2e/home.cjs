@@ -26,7 +26,7 @@ run(async person => {
   // Only the current app's controls appear until All apps is opened.
   const p = await person('school.family', 'admin@example.com')
   await until('every app', async () => await bar(p) === 'Lines,Lists,Feasts,School,Buses,Physics,Traffic,Highlights,Blood Wins,Sayings,Santa,Butte,Discuss,OpenSpaces,TRMNL,Help,Hali')
-  check('no app strip', await p.locator('#apps a').count() === 0)
+  check('no app strip', await p.locator('#apps a:not(#version)').count() === 0)
   check('account pinned below content', await p.$eval('#apps button', b => b.getBoundingClientRect().bottom > innerHeight - 20))
   await shot(p, 'bar')
   await jump(p, 'Lines')
