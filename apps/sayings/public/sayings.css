@@ -9,7 +9,7 @@ body {
 #sayings { display: contents }
 :focus-visible { outline: 3px solid var(--purple); outline-offset: 2px }
 h1 { margin: 0 0 4px; font-size: 32px; line-height: 1.15; font-weight: 800; color: var(--plum) }
-h2 { margin: 14px 0 0; font-size: 21px; font-weight: 750; color: var(--plum) }
+h2 { margin: 8px 0 0; font-size: 20px; font-weight: 650; color: var(--plum) }
 p, ul, blockquote { margin: 0 }
 
 main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 24px max(16px, env(safe-area-inset-left)) 32px; display: flex; flex-direction: column; gap: 10px }
@@ -18,20 +18,21 @@ main.note { justify-content: center; text-align: center }
 main.note :is(a, button) { align-self: center; width: auto }
 /* Every saying, settings: the way back, and where this is, beside it. */
 main > header { display: flex; align-items: center; gap: 14px; margin-bottom: 8px }
-main > header h1 { margin: 0; font-size: 24px; overflow-wrap: anywhere }
+main > header h1 { margin: 0; font-size: 20px; font-weight: 700; overflow-wrap: anywhere }
 main > header a.back { flex: none }
 .note, .said { color: var(--soft) }
 .group { display: flex; flex-direction: column; gap: 10px }
 .group > :is(button, a) { align-self: flex-start }
-main > button { align-self: flex-start; width: auto }
+main > button { align-self: flex-start; width: auto; margin-inline: max(0px, (100% - 640px) / 2) 0 }
+.group { gap: 8px }
 
 /* A saying: when and who, the words large in Sayings' color, who wrote it, and what can be done. */
-.card { display: grid; gap: 6px; padding: 12px 14px; border: 2px solid var(--plum); border-radius: 14px; background: var(--card); box-shadow: 0 4px 0 var(--plum); margin-bottom: 4px }
-.when { color: var(--soft); font-size: 15px }
-.quote blockquote p { color: var(--purple); font-size: 22px; line-height: 1.3; font-weight: 750; white-space: pre-wrap; overflow-wrap: anywhere }
+.card { display: grid; gap: 6px; padding: 12px 10px 10px 12px; border: 2px solid var(--plum); border-radius: 14px; background: var(--card); box-shadow: 0 4px 0 var(--plum); margin-bottom: 4px }
+.when { color: var(--soft); font-size: 14px }
+.quote blockquote p { color: var(--purple); font-size: 21px; line-height: 1.3; font-weight: 750; white-space: pre-wrap; overflow-wrap: anywhere }
 .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
 .foot .by { flex: 1; color: var(--soft); font-size: 15px }
-.card .foot button.quiet { background: var(--tint); border-radius: 10px; padding: 0 16px }
+.card .foot button.quiet { background: var(--paper); color: var(--soft); border-radius: 10px; padding: 0 16px }
 
 /* Lines: people, families shared with, links not yet used. */
 .rows { display: grid; padding: 0; list-style: none }
@@ -41,7 +42,7 @@ main > button { align-self: flex-start; width: auto }
 .beside .pick { flex: 1 }
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px }
 .url { flex: 1; overflow-wrap: anywhere; color: var(--soft); user-select: all }
-.picks { display: grid; gap: 10px; margin-top: 8px }
+.picks { display: grid; gap: 8px; margin-top: 8px }
 
 /* What's said along the way. */
 .away, .failed { padding: 10px 14px; border-radius: 12px; font-size: 16px; border: 1px solid var(--purple); background: var(--tint) }
@@ -50,17 +51,17 @@ main > button { align-self: flex-start; width: auto }
 /* Buttons and links that act: Pop's bold edge and shadow, as the canvas page's have them. */
 main :is(button, a.primary, a.back) {
   display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; box-sizing: border-box;
-  border: 2px solid var(--plum); border-radius: 12px; background: var(--card); color: var(--ink); font: 600 16px system-ui, sans-serif; text-decoration: none; cursor: pointer;
-  box-shadow: 0 4px 0 var(--plum); margin-bottom: 4px;
+  border: 2px solid var(--plum); border-radius: 12px; background: var(--card); color: var(--ink); font: 500 16px system-ui, sans-serif; text-decoration: none; cursor: pointer;
+  box-shadow: 0 3px 0 var(--plum); margin-bottom: 3px;
 }
 main :is(button, a).primary { background: var(--purple); color: var(--card) }
 main button.quiet { min-height: 40px; border: 0; box-shadow: none; margin: 0; background: none; color: var(--soft); font-weight: 500 }
 main button:disabled { opacity: .5; cursor: default }
 /* A pick: what it is, and a line about it, leading on. */
 main :is(button, a).pick {
-  display: grid; justify-items: start; justify-content: stretch; gap: 2px; width: 100%; min-height: 52px; padding: 10px 14px; box-sizing: border-box; text-align: left;
+  display: grid; justify-items: start; justify-content: stretch; gap: 2px; width: 100%; min-height: 44px; padding: 8px 12px; box-sizing: border-box; text-align: left;
   border: 2px solid var(--plum); border-radius: 14px; background: var(--card); color: var(--ink); text-decoration: none; cursor: pointer; font: 17px system-ui, sans-serif;
-  box-shadow: 0 4px 0 var(--plum); margin-bottom: 4px;
+  box-shadow: 0 3px 0 var(--plum); margin-bottom: 3px;
 }
 .pick .what { font-weight: 500 }
 .pick .said { font-size: 15px }

@@ -975,6 +975,70 @@ at `/`. No server change; nothing outside `apps/hali/`, `workspace.blood` and th
   a way for JS to send an island a message (here a hidden field's `input` event and a hidden button's click); a file field that
   reads and shrinks a photo; and the calendar/Claude stand-ins, now in `e2e/hali.cjs`, `preview.cjs` and `shots.cjs`.
 
+### Sayings
+
+Branch `blood-web-sayings` from `d609e4b`. The canvas Sayings keeps serving everyone at `/`; the preview is at
+`sayings.<domain>/next/index.html` from `out/sayings-preview/dist`. No server change; nothing outside `apps/sayings`, `workspace.blood` and
+this file changed. The first app on L2's queue: writing a saying down and deleting one wait in the shared worker, not `web/outbox.js`.
+
+- **Baseline** (`d609e4b`, fresh template `./local-db.sh billding_blood_sayings_next_template`): `node e2e/sayings.cjs` all good, before
+  and after. What it promises: signed out asks to sign in; someone uninvited can't start a family (403); a family with a kid; a saying shown
+  at once and saved with who wrote it and the kid's age; kids and settings; with the server gone it opens, a saying is shown before the server
+  has it, "1 waiting", then sent with the time it was written; all of them and a search; a join link that works once (410 after); only the
+  writer deletes (403), no one outside sees or changes the family (404); photos straight to the bucket, viewed, added, the family's own,
+  deleted with their saying; a saying of only a photo, and nothing at all refused; sharing with another family (no photos, no delete) and
+  stopping; leaving, but not as the last member (409).
+- **What's built.** `client/sayings.blood` (state and changes, decoding `sayings.View`, `InviteInfo` and `Made`, kept as JSON in `Seen` and
+  `Offer`), `view.blood` (a `<main>` per screen, one `<h1>`, `<h2>` sections, each saying an `<article>` with a `<blockquote>`, links for
+  the screens, forms as `<dialog open aria-modal>` with labelled fields, a search field), `sayings_tests.blood` (9 tests). `public/`
+  (`index.html` with the canvas page's `#photos` dialog, `sayings.css` 138, `adapter.js` 57, manifest scoped to `/next/`), `build.mjs`
+  (`next()`, `kept: ['/api/view', '/api/view/']`, `queued: ['/api/families/']`, copying `web/photos.js` and `web/files.js`),
+  `tests/{preview,shots,measure}.cjs`.
+- **The queue.** Add (`POST …/entries`) and delete (`DELETE …/entries/{id}`) carry `X-Op` (`<seed>-<n>`, the seed a UUID from props) and
+  `X-Made-At` (an ISO time a hidden `data-now` field gets as the form is sent). A saying's id is the page's own UUID: the seed's first 24
+  characters and a 12-digit counter, so no randomness is needed in Blood. 202 counts as waiting; the page asks `/api/families/?queued` every
+  2 s while anything waits (a fresh timer key each time), shows "No connection · N waiting to save", and ignores the server's copies until
+  nothing waits, then looks again. Refusals reported by the worker are said in the server's words and the page looks again. After every
+  change the page `PUT`s what it drew to `/api/view?keep`, whichever family, so a reload offline shows its own waiting changes; on opening
+  it reads `/api/view?kept`, then the queue, then the server for that family. Everything else (kids, rename, invites, members, shares,
+  accepting) goes straight to the server without `X-Op`, as on the canvas page, and says "No connection, so that wasn't done." offline.
+- **Safe to replay?** Both queued writes are: add is `ON CONFLICT (id) DO NOTHING` on the page's id, and deleting one already gone is fine
+  (`server/sayings_store.blood`). Order matters (an add replayed after its delete would bring it back), and the worker keeps it. The direct
+  writes are not safe to replay (`POST …/kids`, `…/invites` and `/api/families` would make two), which is why they aren't queued.
+- **Evidence.** `node apps/sayings/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/sayings/tests/preview.cjs`: 93 checks, all good
+  three times in Chromium and three times in WebKit (`BROWSER=webkit`). It carries every promise above, plus: offline, two adds and a delete
+  wait (3 waiting), survive a reload with no signal, and go in order once the server is back (the deleted one never stays); the name and the
+  kid last quoted kept in the canvas page's `sayings.kept.*`; a link opened signed out comes back through sign-in (`?invite=`); signing out
+  with a write waiting discards it (never sent after the server returns), forgets the kept view and `sayings.kept.*`, and offline then shows
+  "No connection, and your sayings aren't on this device yet."; caches apart from the canvas page's; the shared menu. `blood test` 732/732
+  (workspace); `./build.sh` passes; `node e2e/sayings.cjs` still all good.
+- **Looks.** `node apps/sayings/tests/shots.cjs out/compare/sayings` (kept locally): home, all and settings at 390×760 and 1180×760, and
+  the preview's form. Matched while comparing: the quiet buttons' pale fill, weights and sizes of headings and buttons, thinner shadows,
+  the header's smaller title, "Another" at the column's left, the pencil disc in the bar (drawn by CSS: content text in `::before` became
+  part of the button's accessible name).
+- **Changed behavior.** Invite links the server makes still point at the canvas page (`/invite/<token>`); the preview opens them as
+  `?invite=<token>`. The search is a field at the top of the list, not in the bar. A saying too long is said in the form, which stays open.
+  Share uses the share sheet or copies the link (the link is also shown to select); there's no "Link copied". Forms are dialogs from the
+  bottom on a phone. The archive's pick follows the page's seed, not `Math.random`.
+- **Regressions.** No Update button and no look when the page is shown again (every ten minutes instead), as elsewhere. No live updates
+  from others (the canvas page's SSE). Photos can't wait offline: a saying with photos queued offline goes without them ("Add them to the
+  saying later"), and one of only photos is taken back, as when the canvas page's photos fail. No "Sending photos…" toast. The two pages
+  keep separate queues and views (`sayings.outbox` / `sayings-next-outbox`), so a write waiting on one isn't sent by the other.
+- **Handwritten JS:** `adapter.js` 57 lines: props (seed, clock turns, what's remembered) 13, `start()` 1, writing back `[data-keep]`,
+  sending `[data-send]` photos and answering through a hidden field, focus into a form 17, holding chosen photos, stamping `data-now`,
+  opening photos and Share 12; the rest imports and comments. It reuses `web/photos.js` and `web/files.js` unchanged.
+- **Shared pieces that would help:** a clock and randomness in blood-web (ids and times come from the adapter today); file fields that
+  reach the island (photos are held in JS and named in a hidden field); response headers in `web.Reply` (`x-queued` can't be read, so the
+  page polls); a share command; the same hidden-field bridge now in Bus, Help and Sayings.
+
+  | Measure | Canvas Sayings | blood-web Sayings | Evidence |
+  | --- | --- | --- | --- |
+  | App-specific source | Blood 625 (`sayings.blood` 416, `sayings_view.blood` 209), JS 4, JSON 7 | Blood 1,194 (3, with package), CSS 138, HTML 35, JS 57, manifest 16, build 17; tests 162 Blood, 394 JS | The rules (`sayings/`) are shared by both and the server; the canvas page's layout, forms and outbox are shared `kit` and `web/` code. |
+  | WASM raw / gzip | `surface.wasm` (all 17 apps) 2,718,424 / 1,067,835 B | `sayings.wasm` 441,822 / 166,990 B | `--release --opt z --lto full` |
+  | Cold visit, loopback | 174 ms, 1,197,600 B, 43 requests | 46 ms, 210,945 B, 21 requests | `measure.cjs current\|preview`, Chromium 131, 390×760, median of 5, signed in, two sayings. Readable: the title and "written by Mama". |
+  | Cold visit, 4G | 1,649 ms | 484 ms | 9/3 Mb/s, 40 ms each way |
+  | Warm visit | 152 ms (4G 142), 3,802 B, 39 of 43 from the worker | 38 ms (4G 45), 2,558 B, 20 of 21 from the worker | The one left is `/api/apps`; the view is the kept one, then fresh |
+
 ## Later milestones (each requires separate approval)
 
 1. **School:** baseline `client/school.blood` and `server/school.blood`. Prove authenticated
@@ -1017,3 +1081,5 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-30 | L2 queue, Santa, Bus, Help | `main` | scratch queue check in both browsers; School and Highlights suites in both; Santa, Bus, Help previews in both; `blood test` 723/723 | The shared worker queues named writes; three more apps side by side | Lists page; TRMNL and Hali from workers; Discuss, Lines |
 | 2026-12-30 | TRMNL | `main` | preview 82 checks in Chromium and WebKit; canvas `trmnl.cjs`; `blood test` 733/733 | TRMNL settings side by side at /next/ | its offline queue on the shared worker |
 | 2026-12-30 | Hali, TRMNL queue | `main` | Hali preview 109 checks, TRMNL 90, both in Chromium and WebKit; canvas suites; `blood test` 744/744 | Hali side by side; TRMNL changes wait offline | Lists page, Sayings, Discuss |
+
+| 2026-12-30 | Sayings | `blood-web-sayings` | preview 93 checks 3× in Chromium and WebKit; 9 client tests; `blood test`, `./build.sh`, `e2e/sayings.cjs` | Adds and deletes queue in the shared worker; photos need a connection; not pushed | Review, then merge with the other branches |
