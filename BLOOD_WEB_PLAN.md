@@ -1013,8 +1013,11 @@ unchanged. No server change; nothing outside `apps/trmnl/`, `workspace.blood` an
   the server alone (same words; the canvas page checks first with `ical.address`, which needs `.Fs` the client can't have). When a display
   woke is said at the reader's UTC offset when the page opened (`Opened`), not the canvas page's time-zone turns. The firmware link is a
   plain link in a new tab.
-- **Regressions:** showing a screen now, claiming, connecting a calendar and photo messages need a connection (above); the canvas page
-  queues all but claiming and the calendar (check this first: `build.mjs` now queues `/api/show` and `/api/message`).
+- **Offline check (T5).** The worker only queues writes with `X-Op`. On `/api/show`, letting go carries it; Show now needs a
+  connection. On `/api/message`, text and taking a message down carry it; sending a photo needs a connection. `preview.cjs` checks
+  that after reconnecting the server has no pin from Show now and receives the text even after an offline reload. The canvas page
+  sends Show now and messages directly (`tell_display` and `enclosed`).
+- **Regressions:**
   The settings are kept apart from the canvas page's (`trmnl.kept.state`), so the first offline visit after switching has nothing.
 - **Handwritten JS:** `adapter.js` 38 lines: the clock's offset and the time as props (2), the rest the message's photo: blood-web can't
   read a file, so a picked photo is made small (1200 px JPEG, as `web/photos.js`) into a hidden field the form sends, and sending waits

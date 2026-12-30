@@ -170,6 +170,12 @@ run(async person => {
   await p.getByRole('checkbox', { name: 'Groceries' }).click()
   await until('a change with the server gone waits', has(p, 'Offline · 1 waiting to save'))
   check('and stays as made', !(await p.getByRole('checkbox', { name: 'Groceries' }).isChecked()) && groceries())
+
+  // Show now needs a connection. Check the pin after the queue drains, before a message could replace it.
+  await press(p, 'Show Fun now'); await pick(p, 'For an hour')
+  await until('showing one now says it needs a connection', has(p, "No connection, so that wasn't changed"))
+  await shot(p, 'trmnl-preview-show-offline')
+  await pick(p, 'Cancel')
   await p.reload()
   await until('it survives a reload', async () => (await has(p, '1 waiting to save')()) && !(await p.getByRole('checkbox', { name: 'Groceries' }).isChecked()))
   await shot(p, 'trmnl-preview-waiting')
@@ -177,13 +183,27 @@ run(async person => {
   await until('sent when the server is back', () => !groceries(), 8000)
   await until('and nothing waits', async () => !(await words(p)).includes('waiting to save') && !(await words(p)).includes('No connection'), 8000)
   check('the server has it once, as made', !(await p.getByRole('checkbox', { name: 'Groceries' }).isChecked()))
-  // Letting go of a screen waits too; showing one now needs a connection.
+  check('Show now was not replayed on reconnect', !lineup().pin)
+
+  // A text message waits on the device through a reload, then goes up on the display.
   await down()
-  await press(p, 'Show Fun now'); await pick(p, 'For an hour')
-  await until('showing one now says it needs a connection', has(p, "No connection, so that wasn't changed"))
-  await pick(p, 'Cancel')
+  await press(p, 'Send a message')
+  await p.getByLabel('Message', { exact: true }).fill('Back by nine')
+  await pick(p, 'Send')
+  await until('a message with the server gone waits', has(p, 'Offline · 1 waiting to save', '“Back by nine”'))
+  check('the server has no message yet', !lineup().message)
+  await p.reload()
+  await until('it survives a reload too', has(p, '1 waiting to save', '“Back by nine”'))
+  await shot(p, 'trmnl-preview-message-waiting')
+  await up()
+  await until('the message is sent when the server is back', () => lineup().message?.text === 'Back by nine', 8000)
+  await until('and nothing waits', async () => !(await words(p)).includes('waiting to save') && !(await words(p)).includes('No connection'), 8000)
+  await until('the page shows the sender', has(p, '“Back by nine”', 'From Admin', 'Showing Message until you change it'))
+  await press(p, 'Take it down')
+  await until('down once more', () => !lineup().message && !lineup().pin)
 
   // A change still waiting when someone signs out is dropped with everything else kept, so it's never sent as them.
+  await down()
   const fun = () => lineup().playlist.find(s => s.screen === 'fun').on
   await p.getByRole('checkbox', { name: 'Fun' }).click()
   await until('another waits', has(p, '1 waiting to save'))
