@@ -1,14 +1,16 @@
 # blood-web tasks, one at a time
 
-Small, separate pieces of the blood-web migration (`BLOOD_WEB_PLAN.md`), each written so it can be done without knowing the rest.
-Do one task, then stop. If you were given a task ID (such as `T4`), that's yours. If not, claim one as rule 1 says. The lead agent
-merges, runs everything and ships.
+Pieces of the blood-web migration (`BLOOD_WEB_PLAN.md`), each written so it can be done without knowing the rest. Do one task, then
+stop. If you were given a task ID (such as `T4`), that's yours. If not, claim one as rule 1 says.
 
-In OpenCode, `/blood-web-tasks` (`.opencode/commands/`) has the session's model lead, handing tasks to the `blood-web-task` agent
-(`.opencode/agents/`, which names the cheaper model the tasks run on).
+**How work ships.** A worker does a task and gets it to READY (`node tools/ship.mjs check`). A reviewer, a stronger model, reads the
+diff and looks at the screenshots, and if it's right runs `node tools/ship.mjs ship`, which checks it again on the newest `main`,
+pushes, deploys and confirms production is healthy, one branch at a time. In OpenCode, `/blood-web-tasks` does all of it: the session's
+model reviews and ships, and hands tasks to the `blood-web-task` agent (`.opencode/agents/`, which names the model tasks run on). Run
+it again any time; it picks up READY branches and open tasks.
 
 Every app has two pages: the current one at `/` (drawn on a canvas, `client/`, `web/apps/<app>/`) and the new one at `/next/`
-(blood-web, `apps/<app>/`). These tasks are only about the new one. The current page is the reference for how things should behave.
+(blood-web, `apps/<app>/`). These tasks are about the new one. The current page is the reference for how things should behave.
 
 ## Rules for every task
 
@@ -23,15 +25,22 @@ Every app has two pages: the current one at `/` (drawn on a canvas, `client/`, `
    With no task given: go down "The tasks" in order, skip any not marked **open**, and run that `git worktree add` for each until one
    works. "a branch named 'task-T…' already exists" means another agent has it; try the next. If none works, report "no task left"
    and stop. The branch and folder keep the ID as written (`task-T4`, `bb-task-T4`); the database has it in lowercase (`bb_task_t4`).
-2. **Change only the files the task lists**, plus the task's line in this file and the app's section in `BLOOD_WEB_PLAN.md`. If you
-   need to change anything else (another app, `web/`, `server/`, `tools/`, `e2e/harness.cjs`), stop and say why in your report.
-3. **Step 0 is always: check the gap is real.** Open the new page and read its code. If it already does what the task asks, write that
-   in the app's section of `BLOOD_WEB_PLAN.md`, mark the task **done (already)** here, commit, and stop.
-4. **Commit on your branch. Don't push, don't deploy, don't merge.** Don't use `git stash`.
-5. **No secrets, real names or family details** in code, tests or commits. Test people are `admin@example.com`, `ana@example.com` and
-   the like.
-6. **Stop and report instead of guessing** when: a test fails before you've changed anything; the same compiler error comes back after
-   three tries; the task needs a server change; or the task turns out bigger than it says.
+2. **Step 0: check the gap is real.** Open the new page and read its code. If it already does what the task asks, write that in the
+   app's section of `BLOOD_WEB_PLAN.md`, mark the task **done (already)** here, commit, and go on to step 6.
+3. **Change what the task needs.** The files a task lists are where to start, not a fence. If the right fix is in a shared file
+   (`web/blood-web/`, `tools/`, `e2e/`), make it there, so every app gets it; `ship.mjs` runs every suite, so a shared change that
+   breaks another app is caught. Don't change `server/` unless the task says so.
+4. **Never:** switch any app's `/` to its new page or remove a current page; touch the `billding_blood` database; push to `main` or
+   deploy yourself (the reviewer ships); use `git stash`; put secrets, real names or family details in code, tests or commits (test
+   people are `ana@example.com` and the like); reply on GitHub. Anything on "Needs the owner" at the bottom is out of bounds.
+5. **Look at what you made.** Run the app's suite with `SHOTS=out/shots` and open the screenshots (the `read` tool shows images). Take
+   the same view of the current page (its canvas suite in `e2e/`, with `SHOTS=`) and compare. Fix what looks wrong. If you can't see
+   images, say so in your report, and say which screenshots the reviewer should look at.
+6. **Get to READY.** Commit, then run `node tools/ship.mjs check` (it takes about five minutes). It rebases you on the newest `main`,
+   then runs `blood test`, `./build.sh` and every browser suite in both browsers on its own database. If it stops, read what it says
+   and the log it names, fix, commit, run it again. Keep going until it says READY; after five failed rounds on the same problem,
+   report what's in the way instead.
+7. **Report**, as "What to report" says, and stop.
 
 ### Tools
 
@@ -64,8 +73,8 @@ BROWSER=webkit DB_FROM=bb_task_t4 node apps/<app>/tests/preview.cjs   # WebKit
 `all good` at the end means it passed. `SHOTS=out/shots` saves the suite's screenshots; look at them. Known flaky suites pass when run
 again: `bus/preview`, `feasts/preview@webkit`, `hali/preview`, `list/preview`, `highlights/update@webkit`, `at_once`.
 
-Before you report, also run `PREVIEWS=1 ./build.sh` and then `DB=bb_task_t4 node e2e/all.cjs --changed`. Only `dance` is allowed to
-fail (it always does).
+While you work, `PREVIEWS=1 ./build.sh` then `DB=bb_task_t4 node e2e/all.cjs --changed` runs only the suites your change can
+break, in a few minutes. Only `dance` is allowed to fail (it always does). `ship.mjs check` runs them all at the end.
 
 ### Blood mistakes the compiler will catch, and the fix
 
@@ -78,8 +87,8 @@ fail (it always does).
 
 ### What to report
 
-The branch and commit; what you changed in a sentence or two; the last lines of each test run (both browsers, and `--changed`);
-anything you weren't sure of. Say plainly if something failed or was skipped.
+The branch and commit; READY (quote `ship.mjs check`'s last lines) or what's in the way; what you changed and why, in a few sentences;
+which screenshots show it, and what you saw in them; anything you weren't sure of. Say plainly if something failed or was skipped.
 
 ## The patterns the tasks use
 
@@ -157,14 +166,30 @@ Easy ones first. Each says which files it may change.
 - Show the same words in a `role: "status"` element while photos upload, and take it away when they're done or fail.
 - Afterwards, remove "No \"Sending photos…\" toast." from "### Sayings".
 
-## For the lead only
+### T11 One shared link from a page's JS to its island (**open**, hard)
+- Help, Bus, Discuss and Sayings each wrote a hidden-field bridge in `adapter.js` (`tell('…')` filling a field the island listens
+  to). Make one in `web/blood-web/start.js` (with a matching helper the islands can use), move all four onto it, and delete their
+  copies. Every one of their suites must still pass; that's the test.
+- Afterwards, take it off "Left" in the plan's "Resume here".
 
-Not for these tasks: they change shared files, need a decision, or need the owner.
-- One shared link from the page's JS to an island, replacing the hidden-field bridges in Help, Bus, Discuss and Sayings.
-- Shared bar and button CSS (`web/blood-web/bar.css`) taking over what each app's CSS repeats.
-- Bus: a press while a ride slides lands where it's going.
-- Discuss: "Loading… n%", and turns kept on the device to play offline.
-- Dance: its own state apart from the canvas `client` package (935 KB today).
-- Moving offline copies and queued changes between each app's two pages, and rollback: needed before any app's `/` changes,
-  which needs the owner's approval for each app.
-- Upstream blood-web #71 (`Env.now_ms`) and #66 (the runtime patch): tell the owner before replying to a maintainer.
+### T12 Shared bar and button CSS (**open**, medium)
+- Each `apps/*/public/*.css` repeats the bar and button rules. Move what's the same into `web/blood-web/bar.css` (already loaded by
+  every page), and leave in each app only what differs. Compare screenshots of every app before and after (`SHOTS=`): nothing may
+  move.
+
+### T13 Bus: a press while a ride slides (**open**, hard)
+- A press while a ride is still sliding (about 0.3 s) lands where the ride is, not where it's going ("### Bus" in the plan).
+  Make it land where the ride is going, and test it in `apps/bus/tests/`.
+
+### T14 Discuss: "Loading… n%" while a turn loads (**open**, medium)
+- The current page shows how much of a turn or episode has loaded (`web/files.js` reports progress). Show the same in the new page.
+
+### T15 Dance: its own state apart from the canvas client (**open**, hard)
+- `dance.wasm` is 935 KB because `apps/dance/client` carries the whole canvas `client` package ("### Dance" in the plan). Move what
+  the island needs out of `client` so the island doesn't depend on it. Measure the size before and after; every Dance suite must pass.
+
+## Needs the owner
+
+Not tasks for anyone yet; ask first.
+- Switching any app's `/` to its new page, and moving offline copies and queued changes between the two pages with a tested rollback.
+- Upstream blood-web #71 (`Env.now_ms`) and #66 (the runtime patch): no replies to maintainers without the owner.
