@@ -2,11 +2,17 @@
 
 ## Resume here
 
-**Status: awaiting plan review.** Architecture agreed; no pilot code written.
+**Status: Highlights pilot authorized (H1–H6), H1 done except one decision.**
 
-**Next: H1**, only after the user explicitly authorizes the Highlights pilot.
+**Authorization (2026-12-29, the user):** start and complete H1–H6, side by side, keeping the
+existing app operational. Limits: no production traffic switch, no removal of the existing
+implementation, no School work, without further approval. Ask architectural questions one
+at a time. Present the before-and-after comparison for review at H6.
 
-**Last completed: P0** (plan). **Active work / blockers:** none. Compatibility is unverified.
+**Next:** get the user's answer to the routing question under H1 (**Open decision**), then H2.
+
+**Last completed: H1 evidence** (below). **Active work:** H1–H2, branch `blood-web-highlights`
+from `857193a`, worktree `../bb-blood-web`. **Blocker:** the open decision under H1.
 
 The goal is to make an ordinary app small enough to understand by reading its rules,
 changes, view, server decisions and tests. Preserve offline use and our visual identity.
@@ -77,6 +83,43 @@ server protocol changes, unrelated refactors, other apps and public routing chan
   `./build.sh` still works with its original compiler. Record exact commands, SHA, license,
   dependency lock strategy and versions here. If an isolated pilot requires a global
   compiler upgrade or an upstream fork, stop for review. Never switch the machine default.
+
+  **H1 evidence (2026-12-29, M1 Max, macOS 27.2.1, Node 23.7.0, Playwright 1.49.1):**
+  - Upstream `anomalyco/blood-web` at `84b98590412bd3a321cf437b4eb7f6838eec04ff` (MIT). Its
+    `dev` head `23ab29d` only adds README text: depend on `pkg/web` by Git and copy the
+    matching `js/*.min.js` files, since the dependency doesn't include them.
+  - **Compilers.** The repo stays on `blood 0.0.19 (#54f5e63e)`; blood-web needs `0.0.26
+    (#26b18274)`. `blood toolchain install 0.0.26` put it beside 0.0.19 in
+    `~/.blood/toolchains/v0.0.26`; `~/.blood/default` still points at `v0.0.19` and
+    `blood --version` still says 0.0.19. The pilot calls `~/.blood/toolchains/v0.0.26/blood`
+    by path and pins `toolchain: "0.0.26"` in its own workspace.
+  - **Linker.** Only LLD 16.0.5 (Rust's `gcc-ld/wasm-ld`) is installed; Homebrew LLVM 22 has
+    no `wasm-ld`. Upstream's `--opt z --lto full` (and `--opt z`) fail: LLD 16 can't read
+    LLVM 22 bitcode. `--dev --opt s`, the mode `build.sh` already uses, links: counter is
+    144,274 B raw versus upstream's 87,069 B with LTO. `brew install lld` would close the gap.
+  - **Workspaces.** A workspace can't reach outside its folder: `../../txt` members are
+    refused ("not inside the checkout"), and so are symlinks. The root workspace can't hold
+    a 0.0.26 member. So the pilot build copies `txt/` and `highlights/` (source of truth
+    unchanged) beside `apps/highlights/client` into a generated workspace under `out/`. Both
+    packages check and pass their tests under 0.0.26 without edits.
+  - **Packages.** `Dep { name: "web", source: .Git { url: ".../blood-web.git", rev: "84b9859…",
+    path: "pkg/web" } }` locks (commit + BLAKE3 hash, plus its `motion` dep) with `blood pkg
+    lock`. Runtime JS is vendored from the same commit with SHA-256 sums recorded beside it.
+  - **Browser.** `examples/counter` built with
+    `BLOOD_WASM_LD=…/gcc-ld/wasm-ld ~/.blood/toolchains/v0.0.26/blood build counter.bw_call
+    -o target/counter-dev.wasm --emit cdylib --target wasm32-unknown-unknown --dev --opt s`:
+    zero imports, exports `bw_call`. Mounted client-only in an empty `[data-bw-island]` with
+    `blood-boot.min.js`, two clicks on Increment show 2, no console errors, in Chromium and
+    WebKit. Headless Firefox doesn't launch in this sandbox (a macOS sandbox error), so it
+    is untested. `apps/highlights/tests/runtime_smoke.cjs` repeats this check.
+  - **Existing build.** `./build.sh` with 0.0.19 passed afterwards (exit 0, 18 s warm).
+  - **Open decision: URLs.** At this SHA the runtime gives a client-only island no way to
+    learn the address it opened on: `web.Env.path`/`query` exist but are never filled, and
+    no route event is sent on mount. Its router sends only `location.pathname`, so
+    `?show=<id>` and `?screen=all` never reach Blood, and a link differing only in its query
+    is swallowed. `navigator.share` has no command either; that can use a small documented
+    adapter (decisions table, JavaScript row). The URL gap needs either a patched runtime
+    (an upstream fork, so a stop condition), handwritten routing JS, or changed URLs.
 - [ ] **H2 — Capture current behavior.** Read `client/highlights.blood`,
   `client/highlights_view.blood`, `web/apps/highlights/` and `e2e/highlights.cjs`.
   Run `./build.sh` and `node e2e/highlights.cjs` on the baseline. Record the tested commit,
@@ -155,3 +198,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | Date | Task | Reference | Checks and evidence | Decision or blocker | Next |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-29 | P0 | `plan-blood-web` from `63a75e4` | Reviewed app inventory, upstream README, build and Highlights suite; `blood --version` 0.0.19 | Plan only; compatibility untested | Await authorization for H1 |
+| 2026-12-29 | H1 | `blood-web-highlights` from `857193a` | 0.0.26 beside 0.0.19, default unchanged; counter in Chromium and WebKit (`runtime_smoke.cjs`); `./build.sh` passes; Git dep locks | Pilot authorized (H1–H6). Runtime can't read `?show=`/`?screen=` | Ask the user how to handle URLs, then H2 |
