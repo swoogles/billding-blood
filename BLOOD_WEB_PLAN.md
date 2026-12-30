@@ -3,17 +3,17 @@
 ## Resume here
 
 **Status: H1–H6 done. The user approved the recommendation (2026-12-29): make revisions R1–R4
-before School, asking about each one first. R1 and R2 are done.**
+before School, asking about each one first. R1–R3 are done.**
 
 **Authorization (2026-12-29, the user):** start and complete H1–H6, side by side, keeping the
 existing app operational. Limits: no production traffic switch, no removal of the existing
 implementation, no School work, without further approval. Ask architectural questions one
 at a time. Present the before-and-after comparison for review at H6.
 
-**Next: ask the user about R3.** School still needs its own approval. No routing change or
+**Next: ask the user about R4.** School still needs its own approval. No routing change or
 removal is authorized.
 
-**Last completed: R2** (blood-web#66 open). **Active work:** none. **Blockers:** none.
+**Last completed: R3.** **Active work:** none. **Blockers:** none.
 
 **Pilot commands** (from the repository root; Playwright from `out/browser-tests`):
 - Build: `node apps/highlights/build.mjs` → `out/highlights-preview/site` (uses Blood 0.0.26
@@ -317,7 +317,21 @@ Ask about each one before starting it, one question at a time.
   `blood test` 75/75 and the JS suites pass. LTO example builds weren't run (LLD 16). No CI ran yet,
   likely waiting on a maintainer for a first-time contributor. When it merges, follow
   `apps/highlights/vendor/blood-web/README.md` to drop the patch.
-- [ ] **R3 — A shared menu and theme for blood-web apps.**
+- [x] **R3 — A shared menu and theme for blood-web apps.** Decided: share the existing menu JS
+  instead of rewriting it in Blood. The theme was already shared (`tools/theme.mjs` → `theme.css`).
+  - The menu is now its own pieces:
+    - `web/menu.js` starts `bar.js` with defaults for storage, install and signing in and out.
+    - `web/menu.css` holds the `#account`, `#offer` and `#install` rules, moved from `bar.css` and `page.css`.
+    - `web/parts/account.html` (the button) and `menu.html` (the popover and offer).
+    - `tools/parts.mjs` fills parts within parts, for `site.mjs` and the pilot alike.
+  - Canvas pages call `menu()` with their own `saved`, `leave` and display panel. `web/dist` changed only
+    by the new link, `menu.css`, `menu.js`, the moved rules and the workers' versions.
+  - The pilot includes the same parts and files. Its adapter calls `menu('highlights', 'Highlights')`,
+    and `serve.cjs` answers `/api/apps` with the server's signed-out shape. `pilot.cjs` opens Account,
+    finds Sign in and All apps, and closes it with Escape (Chromium and WebKit). Offline, the menu logs
+    that it couldn't reach `/api/apps`, as canvas pages do.
+  - `e2e/all.cjs` on a fresh database: `dance` fails as before, and `highway` fails under load
+    but passes alone (it failed the same way on the 0.0.19 base). This closes H4's "static menu" difference.
 - [ ] **R4 — A `wasm-ld` that matches, for LTO builds.**
 
 ## Later milestones (each requires separate approval)
@@ -351,3 +365,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-29 | H3–H6 | `948f79a` | `pilot.cjs` passes in Chromium and WebKit, `update.cjs` passes, `reader_tests.blood` 6/6, `e2e/highlights.cjs` and `./build.sh` pass, clean rebuild byte-identical, measurements in the table | Recommend continuing after four revisions (H6) | The user's review |
 | 2026-12-29 | R1 | `59f7fb8`, `2278cc3` (v235) | `blood test` 679/679, `./build.sh`, `linux.sh` binaries start in the image, `e2e/all.cjs` on a fresh database matches 0.0.19 (only `dance`, which needs Scala data), pilot suites pass in Chromium and WebKit | Repository on 0.0.26; machine default unchanged. Fixed a stateless MCP `initialize` regression | Ask about R2 |
 | 2026-12-29 | R2 | anomalyco/blood-web#66 | Upstream `blood test` 75/75, JS suites pass, new routing test fails on `dev` | The user chose an upstream PR, keeping our patch until it's released | Ask about R3 |
+| 2026-12-29 | R3 | `main` | `pilot.cjs` (Chromium and WebKit) and `update.cjs` pass, `e2e/all.cjs` unchanged, `web/dist` diff checked | The user chose to share the existing menu JS | Ask about R4 |

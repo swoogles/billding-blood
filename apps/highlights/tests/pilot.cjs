@@ -62,7 +62,7 @@ async function until(what, f, ms = WAIT) {
     const one = await tree()
     check('its title is the one heading', (one.match(/- heading /g) ?? []).length === 1 && one.includes(`heading "${all[0].title}" [level=1]`), one)
     check('its code is a figure named by its file', one.includes(`figure "${all[0].file}"`), one)
-    check('the steps and the actions are navigation', one.includes('navigation "Highlights"') && one.includes('navigation "Page actions"') && one.includes('navigation "Billding apps"'), one)
+    check('the steps and the actions are navigation', one.includes('navigation "Highlights"') && one.includes('navigation "Page actions"') && one.includes('navigation "Account"'), one)
     // The keyboard goes through what can be pressed in the order it's seen. A highlight longer than the screen can be scrolled
     // from the keyboard too: the browser makes a scrolling <main> a stop of its own.
     await p.locator('body').focus()
@@ -71,8 +71,14 @@ async function until(what, f, ms = WAIT) {
     const tab = process.env.BROWSER === 'webkit' ? 'Alt+Tab' : 'Tab'
     for (let i = 0; i < 8; i++) { await p.keyboard.press(tab); order.push(await p.evaluate(() => document.activeElement?.tagName === 'MAIN' ? 'its words' : document.activeElement?.textContent.trim())) }
     const scrolls = await p.evaluate(() => document.querySelector('main').scrollHeight > document.querySelector('main').clientHeight)
-    const expected = [...(scrolls && !process.env.BROWSER ? ['its words'] : []), 'Back', 'Next', 'See the source', 'Share', 'All of them', 'All apps', 'Account']
-    check('Tab goes through its words, Back, Next, See the source, Share, All of them, All apps, Account', JSON.stringify(order.slice(0, expected.length)) === JSON.stringify(expected), order)
+    const expected = [...(scrolls && !process.env.BROWSER ? ['its words'] : []), 'Back', 'Next', 'See the source', 'Share', 'All of them', 'Account']
+    check('Tab goes through its words, Back, Next, See the source, Share, All of them, Account', JSON.stringify(order.slice(0, expected.length)) === JSON.stringify(expected), order)
+    // The menu every app shares: Account opens it, with signing in and the way to the other apps.
+    await p.getByRole('button', { name: 'Account' }).click()
+    await until('Account opens the shared menu', async () => await p.locator('#account').evaluate(e => e.matches(':popover-open')) && await d.says('Sign in', 'All apps'))
+    check('its All apps goes to the page of apps', await p.locator('#account a', { hasText: 'All apps' }).getAttribute('href') === 'https://billdingsoftware.com/')
+    await p.keyboard.press('Escape')
+    await until('and Escape closes it, staying on this one', async () => !(await p.locator('#account').evaluate(e => e.matches(':popover-open'))) && await d.says(all[0].title))
     await p.getByRole('button', { name: 'Next' }).focus()
     await p.keyboard.press('Enter')
     await until('Enter on Next is the next', () => d.says(all[1].title))
@@ -176,7 +182,9 @@ async function until(what, f, ms = WAIT) {
     await until('and Next goes through every one and round', () => d.says(all[5].title))
     await d.open(`?show=${all[2].id}&screen=all`)
     await until('and the list opens', () => d.says(all[n - 1].title))
-    check('nothing on the console', log.length === 0, log)
+    // With the server gone, the shared menu says it couldn't ask what to show, as every canvas page does.
+    const said = log.filter(l => !l.includes('"stage":"bar-apps"') && !l.includes('Failed to load resource'))
+    check('nothing else on the console', said.length === 0, said)
   } catch (e) {
     bad++
     console.log(`stopped after "${past}":`, e instanceof Stopped ? e.message : e)

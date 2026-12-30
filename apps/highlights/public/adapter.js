@@ -1,5 +1,10 @@
 // What blood-web has no command for yet, and so is written by hand (BLOOD_WEB_PLAN.md, H4). Remove each part when it does.
 
+import { menu } from './menu.js'
+
+// The menu every app shares (web/menu.js), from /api/apps.
+menu('highlights', 'Highlights')
+
 // Keeps this version on the device, to open with no signal (sw.js).
 navigator.serviceWorker?.register('/sw.js').catch(err => console.error(JSON.stringify({ stage: 'worker', detail: String(err) })))
 

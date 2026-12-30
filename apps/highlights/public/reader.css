@@ -84,7 +84,7 @@ pre {
   padding: 2px 4px; border: 0; border-radius: 12px; background: none; color: var(--soft);
   font: 600 12px/1.1 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
 }
-#apps a { flex: 0 0 64px }
+#apps :is(a, button) { flex: 0 0 64px }
 .actions svg, #apps svg { width: 23px; height: 23px; padding: 2px 10px; border-radius: 20px }
 .actions span:has(svg) { display: contents }
 .actions .primary { color: var(--purple); font-weight: 750; flex-grow: 1.4 }
@@ -112,3 +112,10 @@ ol .from { font-size: 14px }
 /* What Share says when it copied the link instead. */
 #said { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); translate: -50%; margin: 0; padding: 8px 14px; border-radius: 10px; background: var(--ink); color: var(--card); font-size: 15px }
 #said:empty { display: none }
+
+/* Installing, as the menu offers it (web/menu.css places it; this is how a dialog looks here). */
+#install { box-sizing: border-box; border: 1px solid var(--edge); border-radius: 14px; padding: 20px; color: var(--ink); background: var(--card) }
+#install::backdrop { background: #0006 }
+#install h2 { margin: 0 0 6px; font-size: 20px }
+#install .primary { min-height: 44px; border: 0; border-radius: 12px; background: var(--purple); color: var(--card); font: 650 17px system-ui, sans-serif }
+#offer { grid-column: 1 / -1 }

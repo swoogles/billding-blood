@@ -1,0 +1,16 @@
+// The menu every app shares, on canvas pages and blood-web pages alike: Account, with signing in and out, all the apps,
+// installing, and for an admin who can use what (bar.js draws it from /api/apps). It needs web/parts/account.html,
+// menu.html and install.html on the page, and /menu.css. A canvas page passes its own `saved`, `leave` and `display`.
+import { appBar } from './bar.js'
+import { homeScreen } from './home.js'
+import { kept } from './outbox.js'
+
+export function menu(app, name, { saved = kept(app), leave = path => goTo(path, saved), display } = {}) {
+  return appBar(app, saved, leave, homeScreen(name, '/icon.svg'), { display })
+}
+
+// Signing out leaves nothing kept here; signing in comes back to where they are now.
+function goTo(path, saved) {
+  if (path === '/auth/logout') saved.clear()
+  location.assign(path === '/auth/signin' ? `${path}?return=${encodeURIComponent(location.pathname + location.search)}` : path)
+}

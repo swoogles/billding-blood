@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { highlights } from '../../tools/highlights.mjs'
 import { checkColors, themeCss } from '../../tools/theme.mjs'
+import { withParts } from '../../tools/parts.mjs'
 
 const OUT = 'out/highlights-preview', SITE = `${OUT}/site`, HERE = 'apps/highlights'
 const blood = process.env.BLOOD ?? `${os.homedir()}/.blood/bin/blood`
@@ -29,6 +30,9 @@ fs.rmSync(SITE, { recursive: true, force: true })
 fs.mkdirSync(SITE, { recursive: true })
 for (const f of fs.readdirSync(`${HERE}/public`)) fs.copyFileSync(`${HERE}/public/${f}`, `${SITE}/${f}`)
 for (const f of ['blood-boot.js', 'blood-core.js', 'blood-net.js']) fs.copyFileSync(`${HERE}/vendor/blood-web/${f}`, `${SITE}/${f}`)
+// The menu every app shares, as the canvas pages have it.
+fs.writeFileSync(`${SITE}/index.html`, withParts(fs.readFileSync(`${HERE}/public/index.html`, 'utf8')))
+for (const f of ['menu.js', 'bar.js', 'home.js', 'outbox.js', 'menu.css']) fs.copyFileSync(`web/${f}`, `${SITE}/${f}`)
 for (const f of ['icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) fs.copyFileSync(`web/apps/highlights/${f}`, `${SITE}/${f}`)
 fs.copyFileSync(`${OUT}/highlights.wasm`, `${SITE}/highlights.wasm`)
 // The same highlights.json as the current app's, from the same posts.

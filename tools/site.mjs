@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { highlights } from './highlights.mjs'
 import { siteApps } from './apps.mjs'
 import { checkColors, colors, themeCss, tones } from './theme.mjs'
+import { withParts } from './parts.mjs'
 
 const apps = siteApps()
 const dist = 'web/dist'
@@ -36,7 +37,7 @@ const json = s => JSON.stringify(s).slice(1, -1)
 for (const app of apps) {
   const from = `web/apps/${app}`, to = `${dist}/${app}`
   const about = { ...colors, app, ...(own(app) ? { purple: own(app) } : {}), ...JSON.parse(fs.readFileSync(`${from}/app.json`, 'utf8')) }
-  const whole = file => fs.readFileSync(`web/${file}`, 'utf8').replace(/\{\{>(\w+)\}\}\n/g, (_, part) => fs.readFileSync(`web/parts/${part}.html`, 'utf8'))
+  const whole = file => withParts(fs.readFileSync(`web/${file}`, 'utf8'))
   const fill = (file, escape) => whole(file).replace(/\{\{(\w+)\}\}/g, (_, k) => {
     if (typeof about[k] !== 'string') throw Error(`${from}/app.json has no ${k}`)
     return escape(about[k])

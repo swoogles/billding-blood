@@ -3,7 +3,7 @@
 import { start } from './host.js'
 import { EV } from './abi.js'
 import { awake } from './awake.js'
-import { appBar } from './bar.js'
+import { menu } from './menu.js'
 import { bottomBar } from './bottom-bar.js'
 import { films } from './film.js'
 import { sendFile, sendStraight } from './files.js'
@@ -11,7 +11,6 @@ import { forms } from './form.js'
 import { dials, drawing } from './drawing.js'
 import { display } from './display.js'
 import { progress } from './progress.js'
-import { homeScreen } from './home.js'
 import { installed, look as lookForRelease } from './install.js'
 import { listen } from './live.js'
 import { kept, outbox } from './outbox.js'
@@ -535,7 +534,7 @@ export function begin(settings) {
   }, mode => {
     if (app) tell(19, mode)
   })
-  bridge = appBar(own.app, saved, leave, homeScreen(name, '/icon.svg'), { display: preferences })
+  bridge = menu(own.app, name, { saved, leave, display: preferences })
   const left = sessionStorage.getItem(LEFT)
   if (left && !location.search && bridge.fromAnotherApp()) history.replaceState(null, '', left)
   keepPlace()

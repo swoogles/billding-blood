@@ -1,0 +1,22 @@
+/* The menu every app shares, on canvas pages and blood-web pages alike (web/menu.js). Colors are in /theme.css. */
+/* Who is signed in, and what they can do about it. */
+#account { position:fixed; inset:auto max(8px,50% - 360px) calc(68px + env(safe-area-inset-bottom)) auto; max-height:calc(100dvh - 84px - env(safe-area-inset-bottom) - env(safe-area-inset-top)); overflow:auto; overscroll-behavior:contain; box-sizing:border-box; min-width:220px; max-width:calc(100% - 16px); margin:0; padding:6px; border:1px solid var(--edge); border-radius:14px; background:var(--card); color:var(--ink); box-shadow:0 8px 24px #0003 }
+#account p { margin: 0; padding: 8px 12px; color: var(--soft); font-size: 14px; overflow-wrap: anywhere }
+#account :is(a, button) { display: flex; align-items: center; box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: inherit; font: 500 16px system-ui, sans-serif; text-decoration: none }
+#account :is(a, button):hover { background: var(--tint) }
+#account [hidden] { display: none }
+/* How many are asking to get in, for an admin. */
+#apps button { position: relative }
+#apps button:not([data-asking=""])[data-asking]::after { content: attr(data-asking); position: absolute; top: 1px; right: 0; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: var(--red); color: #fff; font: 700 11px/18px system-ui, sans-serif }
+/* Installing: the offer on a phone, and the steps. */
+#offer { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 16px; font-size: 15px; background: var(--tint); border-bottom: 1px solid var(--edge) }
+#offer span { flex: 1 }
+#offer button { min-width: 44px; min-height: 40px; padding: 0 14px; font: 500 15px system-ui; border: 0; border-radius: 10px; background: var(--purple); color: #fff }
+#offer button:last-child { padding: 0; background: none; color: var(--soft) }
+#install { width: min(100% - 32px, 420px) }
+#install > button:first-child { float: right; min-width: 44px; padding: 0; border: 0; background: none }
+#install img { display: block; border-radius: 14px; margin-bottom: 12px }
+#install ol { margin: 16px 0 4px; padding-left: 24px; font-size: 17px; line-height: 1.5 }
+#install li { padding: 6px 0 6px 4px }
+#install svg { width: 24px; height: 24px; vertical-align: -6px; fill: none; stroke: var(--purple); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+#install .primary { width: 100%; margin-top: 16px }
