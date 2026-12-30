@@ -11,8 +11,9 @@ needs no bundler.
 | `blood-boot.js` | `3a886146ee204ddac173cb1be3222254d78cd057ebeceff6b6fe84d5b0b1d6e7` | unchanged |
 | `blood-core.js` | `71757c218795363332b8c6576f3682df334a1d787a210e8bf65dd16a6676653a` | patched |
 | `blood-net.js` | `655ce553503ddbc2d32c9dec441e692c73fa54d31390f8d287a1f544a7c3a3ed` | patched |
+| `blood-motion.js` | `d95627bb71a637465db060f39cb02813fe87d87b8f114e15dcab589c650b75a9` | unchanged |
 
-`blood-motion.js` is left out: it loads only for springs, which no app here uses yet.
+`blood-motion.js` loads only when an app uses springs (Lists and Bus do); every app's release carries it.
 
 ## The patch
 

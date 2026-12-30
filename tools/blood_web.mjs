@@ -26,7 +26,7 @@ export function site({ name, site, publicDir, module, icons, css, own = [], cach
   fs.rmSync(site, { recursive: true, force: true })
   fs.mkdirSync(site, { recursive: true })
   for (const f of fs.readdirSync(publicDir)) fs.copyFileSync(`${publicDir}/${f}`, `${site}/${f}`)
-  for (const f of ['blood-boot.js', 'blood-core.js', 'blood-net.js']) fs.copyFileSync(`vendor/blood-web/${f}`, `${site}/${f}`)
+  for (const f of ['blood-boot.js', 'blood-core.js', 'blood-net.js', 'blood-motion.js']) fs.copyFileSync(`vendor/blood-web/${f}`, `${site}/${f}`)
   // The menu every app shares, as the canvas pages have it.
   fs.writeFileSync(`${site}/index.html`, withParts(fs.readFileSync(`${publicDir}/index.html`, 'utf8')))
   for (const f of ['menu.js', 'bar.js', 'home.js', 'outbox.js', 'menu.css']) fs.copyFileSync(`web/${f}`, `${site}/${f}`)
