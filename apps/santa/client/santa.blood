@@ -228,6 +228,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             if s.draft != draw { s.typed = d.myWishes.clone() }
             s.ask = .Wishes(draw.clone())
             s.trouble = ""
+            c.focus(s.first_field())
         },
         .Typed(text) => s.typed = text,
         .Wishes(form) => {
@@ -269,7 +270,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             }
         },
         .Looked(reply) => s.run.looked(reply),
-        .Open(sheet) => s.open(sheet),
+        .Open(sheet) => { s.open(sheet); c.focus(s.first_field()) },
         .Field(i, value) => { if i < s.run.fields.len() { s.run.fields[i] = value } },
         .Submit(form) => s.submit(form, mut c),
         .Changed(reply) => s.changed(reply, mut c),
@@ -343,6 +344,33 @@ pub fn labelled(o: santa.Organizer, label: str) -> str {
     let labels = o.labels()
     for i in 0..labels.len() { if labels[i] == label { return o.members[i].email.clone() } }
     ""
+}
+
+/// The keyed path from the island's root to the first field of the form that has just opened, so the keyboard moves into it
+/// and the browser scrolls it into view. A sheet with no field of its own (`Remind`), or none open, has nothing to focus.
+pub fn State.first_field(s: State) -> web.Id {
+    // Someone's own wish list, in place of the list it's for.
+    if s.ask is .Wishes(draw) {
+        for e in s.home.view.exchanges {
+            for d in e.draws {
+                if d.id == draw {
+                    return web.Id.root().child("home").child("x-${e.id}").child("d-${d.id}").child("wishes").child("wishes")
+                }
+            }
+        }
+    }
+    // The organizer's sheet, drawn where its button is.
+    let run = web.Id.root().child("run-${s.place.organize}")
+    let at = match s.run.sheet.clone() {
+        .Start => web.Id.root().child("home"),
+        .About => run.child("about"),
+        .People | .Email => run.child("people"),
+        .Never => run.child("never"),
+        .Draw => run.child("draw"),
+        .WishesFor(email) => run.child("on").child(email),
+        .Remind | .Nothing => return web.Id.none(),
+    }
+    at.child("sheet").child("f0")
 }
 
 /// Opens one of the organizer's forms with what it starts with.

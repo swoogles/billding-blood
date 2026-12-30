@@ -769,18 +769,19 @@ the canvas page keeps `/`. No server change; nothing outside `apps/santa`, `work
   and shadow, the season as a plain title over its soft line, people as plain lines, each person in a draw a card to press, the
   back button beside the exchange's name, and the bar's main action in holly with its drawn +.
 - **Changed behavior:** forms open where their button is, in place of the canvas page's dialogs, and the wish list form takes the
-  list's place; it doesn't take focus. Being sure (bought, clear, remind) is asked in place. The letter is a `<select>`, and avoiding
+  list's place; each form takes the keyboard into its first field (which scrolls it into view). Being sure (bought, clear, remind)
+  is asked in place. The letter is a `<select>`, and avoiding
   last year's pairs a checkbox. Undo for a never-pair is a line with Undo and Dismiss (no Ctrl+Z). A failed save keeps its form
   open with the words in it; the canvas page closes the dialog and offers Try again (Cancel here keeps the draft for "Try again",
   as there). Signing in from an exchange's page comes back to it.
-- **Regressions:** forms don't move focus or scroll into view; the two Santas keep their offline copies apart (`santa-next-data` and
+- **Regressions:** the two Santas keep their offline copies apart (`santa-next-data` and
   `santa.kept.view`); on a wide screen the bar spans the window. In Playwright's WebKit, leaving the page while its worker installs
   left it installing for good, so `preview.cjs` waits for the worker before navigating; the shared `web/blood-web/sw.js` is
   unchanged, and whether Safari itself does this is untested.
 - **Handwritten JS:** `public/adapter.js`, 4 lines (`start()` only). The worker is the shared one.
-- **Shared pieces it lacked** (worked around in the app): a `<select>` in blood-web (written with `v.el` and `web.CHANGE`); a way to
-  focus or scroll to a form from `on` by its key; the bar, button and card CSS that School and Santa now both repeat (about 60
-  lines), which could be one shared blood-web stylesheet. Noticed there: School's `.actions .primary` loses to
+- **Shared pieces it lacked** (worked around in the app): a `<select>` in blood-web (written with `v.el` and `web.CHANGE`); the
+  bar, button and card CSS that School and Santa now both repeat (about 60 lines), which could be one shared blood-web stylesheet.
+  Noticed there: School's `.actions .primary` loses to
   `:is(.actions, #apps) :is(a, button)` (an id inside `:is`), so its bar's main action never gets School's color; Santa's uses
   `:is(.actions, #apps) button.primary`.
 

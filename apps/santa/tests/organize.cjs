@@ -20,6 +20,7 @@ run(async person => {
 
   await until('an admin may', has(p, 'Start a gift exchange'))
   await press(p, 'Start a gift exchange')
+  await until('the keyboard moves into the name field', () => p.evaluate(() => document.activeElement?.name === 'f0'))
   await box('Name').fill(NAME)
   await box('Spending limit, if there is one').fill('$50')
   await press(p, 'Start it')

@@ -54,6 +54,7 @@ run(async person => {
 
   // Writing a wish list: his Santa is emailed, once.
   await press(ben, 'Write my wish list')
+  await until('the keyboard moves into the wish list', () => ben.evaluate(() => document.activeElement?.name === 'wishes'))
   await ben.getByRole('textbox', { name: WISHES }).fill('Socks, size 9\nhttps://www.example.com/socks.')
   await shot(ben, 'santa-next-write')
   await press(ben, 'Save')
