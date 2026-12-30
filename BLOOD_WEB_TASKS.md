@@ -188,6 +188,13 @@ Easy ones first. Each says which files it may change.
 - `dance.wasm` is 935 KB because `apps/dance/client` carries the whole canvas `client` package ("### Dance" in the plan). Move what
   the island needs out of `client` so the island doesn't depend on it. Measure the size before and after; every Dance suite must pass.
 
+### T16 Flaky suites (**open**, medium)
+- These sometimes fail and pass when run again: `feasts/preview@webkit` ("Importing a module script failed", a page error while
+  the page goes offline or reloads), `bus/preview`, `hali/preview`, `list/preview`, `highlights/update@webkit`, and `at_once`
+  ("stops when told to"). `tools/ship.mjs` reruns a failed suite twice by itself, so they slow shipping rather than block it.
+- Take one at a time: run it 10 times (`for i in $(seq 10); do DB=… node e2e/all.cjs <suite>; done`), find why it fails, and fix
+  the cause (in the test or the page), not by waiting longer. Then run it 10 more times.
+
 ## Needs the owner
 
 Not tasks for anyone yet; ask first.

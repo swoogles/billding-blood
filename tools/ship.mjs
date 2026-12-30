@@ -85,8 +85,17 @@ function checks() {
     const e2e = step('e2e', 'node', ['e2e/all.cjs'], { DB: db })
     const failed = [...e2e.out.matchAll(/'([^']+)'\s*│[^│]*│[^│]*│\s*'FAILED'/g)].map(m => m[1])
     const summary = e2e.out.split('\n').filter(l => / suites: /.test(l)).pop() || '(no summary)'
-    const real = failed.filter(s => !ALLOWED_TO_FAIL.has(s))
     if (!/ suites: /.test(e2e.out)) stop(`node e2e/all.cjs didn't finish; see ${e2e.log}`)
+    // A few suites fail now and then for reasons of their own (BLOOD_WEB_TASKS.md has them as tasks): one that passes twice
+    // more, by itself, is flaky rather than broken.
+    const real = failed.filter(s => !ALLOWED_TO_FAIL.has(s)).filter(s => {
+      for (let i = 0; i < 2; i++) {
+        const again = step(`e2e-again-${s.replace(/\W/g, '_')}`, 'node', ['e2e/all.cjs', s], { DB: db })
+        if (!again.ok) return true
+      }
+      say(`${s} failed once and passed twice by itself: flaky`)
+      return false
+    })
     if (real.length) stop(`browser suites failed: ${real.join(', ')} (${summary}); see ${e2e.log}. Run one with \`DB_FROM=<db> node <its file>\` to see why.`)
     say(summary)
   } finally {
