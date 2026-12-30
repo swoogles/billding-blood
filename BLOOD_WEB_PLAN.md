@@ -1274,6 +1274,28 @@ canvas page at `/`, on the same server, sign-in and data. No server change.
 - **Left:** cutover (not authorized). A shared sign-out hook for pending changes. Recipe links. `blood-motion.js` into `vendor/blood-web`. A highlight post (needs a pushed
   commit).
 
+### Lines
+
+Branch `web-next-lines` from `f66a6c0`. `node apps/lines/build.mjs` builds `out/lines-preview/dist` for
+`lines.<domain>/next/index.html`, beside the canvas page at `/`. No server changes.
+
+- The library offers all eleven plays to anyone. Signed-in readers can paste a private script, correct a
+  refused draft, open it and confirm deletion. The preview worker keeps the plays with the release and
+  the library and opened scripts separately under `lines-next-data`. Saving and deleting need a connection.
+- The preview reuses `lines/` for parsing, parts, scene ranges, hints and cues. It keeps the existing
+  `play`, `mine`, `as`, `view`, `from` and `to` parameters. Arrow keys, Home and End move among speeches;
+  the cue scrolls into view. A tap reveals a word. Read cues skips directions and waits for the reader.
+- Differences: the form and confirmation appear in the page, the settings scroll horizontally on a phone,
+  and manually stepping stops speech. Hint buttons size to the hint, so revealing a word can rewrap a line.
+  The whole selected range is in the DOM; maximum-size private scripts haven't been profiled.
+- `adapter.js` (56 lines) starts the shared menu and worker, reports connectivity and visibility, scrolls
+  to the requested block, runs speech synthesis and removes a deleted script from the worker's cache.
+- Evidence: 4 Blood tests, `blood check` and `blood lint` on `apps/lines/client`; `apps/lines/tests/preview.cjs`
+  passed in Chromium and WebKit on disposable copies of a migrated template. These include another account
+  denied access, server-down reload, an unopened play offline, deletion and sign-out cleanup. Tests drive
+  speech callbacks with a stand-in; device voices and sound output remain unverified. The existing
+  `e2e/lines.cjs` passed in Chromium.
+
 ## Later milestones (each requires separate approval)
 
 1. **School:** baseline `client/school.blood` and `server/school.blood`. Prove authenticated
