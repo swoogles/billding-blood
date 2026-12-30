@@ -42,7 +42,7 @@ run(async person => {
   await until('the add form puts focus in its field', () => p.evaluate(() => document.activeElement?.name === 'link'))
   await shot(p, 'school-preview-add')
   await press(p, 'Cancel')
-  await until('and Cancel closes it', () => p.evaluate(() => document.activeElement?.name !== 'link'))
+  await until('and Cancel closes it', async () => await p.locator('input[name=link]').count() === 0)
   await press(p, 'Allergens')
   await until('allergens', has(p, 'Allergens: milk, wheat'))
   // Shown again, or back online, it looks again (web/blood-web/start.js), without waiting for its five minutes.
