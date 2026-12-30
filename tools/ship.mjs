@@ -81,9 +81,11 @@ function checks() {
   if (!build.ok) stop(`./build.sh failed; see ${build.log}:\n${build.out.split('\n').slice(-25).join('\n')}`)
 
   const db = `bb_ship_${process.pid}`
+  // On every way out, stopping included: `stop` exits, which skips a `finally`.
+  process.on('exit', () => spawnSync('node', ['e2e/copies.cjs', 'drop', db], { env }))
   const made = step('db', './local-db.sh', [db])
   if (!made.ok) stop(`couldn't make the test database; see ${made.log}`)
-  try {
+  {
     const e2e = step('e2e', 'node', ['e2e/all.cjs'], { DB: db })
     const failed = [...e2e.out.matchAll(/'([^']+)'\s*│[^│]*│[^│]*│\s*'FAILED'/g)].map(m => m[1])
     const summary = e2e.out.split('\n').filter(l => / suites: /.test(l)).pop() || '(no summary)'
@@ -100,9 +102,8 @@ function checks() {
     })
     if (real.length) stop(`browser suites failed: ${real.join(', ')} (${summary}); see ${e2e.log}. Run one with \`DB_FROM=<db> node <its file>\` to see why.`)
     say(summary)
-  } finally {
-    spawnSync('node', ['e2e/copies.cjs', 'drop', db], { env })
   }
+  spawnSync('node', ['e2e/copies.cjs', 'drop', db], { env })
   return git('rev-parse', 'HEAD')
 }
 
