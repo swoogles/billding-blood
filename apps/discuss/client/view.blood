@@ -86,23 +86,21 @@ priv fn home(s: State, mut v: web.View<Msg>) {
         away(s, mut v)
         v.div(key: "name", class: "line") { v =>
             v.p() { v => v.text("Others see you as ${h.name}") }
-            v.button("rename", "Change", .Open(.Name), class: "quiet")
+            v.button("rename", "Change", .Open(.Name))
         }
         if s.sheet == .Name { form(s, mut v, "Your name", "How others in a discussion see you.", "Name", "Save") }
         v.section(key: "talks", label: "Your discussions") { v =>
             v.div(class: "line") { v =>
                 v.h2() { v => v.text("Your discussions") }
-                v.button("join-id", "Open by ID", .Open(.Id), class: "quiet")
+                v.button("join-id", "Open by ID", .Open(.Id))
             }
             if s.sheet == .Id { form(s, mut v, "Open by ID", "For discussions you already belong to. To join a new one, use its invite link.", "Discussion ID", "Open") }
             if h.talks.is_empty() { note(mut v, if h.canStart { "None yet. Start one, or open an invite link." } else { "None yet. To join one, open the invite link someone shared with you." }) }
             v.ul(class: "picks") { v =>
                 for t in h.talks {
                     v.li(key: t.id) { v =>
-                        v.link(Place { talk: t.id.clone() }.address(), class: "pick") { v =>
-                            v.span(class: "what") { v => v.text(t.topic) }
-                            v.span(class: "about") { v => v.text(t.said()) }
-                        }
+                        v.link(Place { talk: t.id.clone() }.address(), class: "pick") { v => v.text(t.topic) }
+                        v.p(class: "about") { v => v.text(t.said()) }
                     }
                 }
             }

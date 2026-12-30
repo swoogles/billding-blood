@@ -1039,6 +1039,67 @@ this file changed. The first app on L2's queue: writing a saying down and deleti
   | Cold visit, 4G | 1,649 ms | 484 ms | 9/3 Mb/s, 40 ms each way |
   | Warm visit | 152 ms (4G 142), 3,802 B, 39 of 43 from the worker | 38 ms (4G 45), 2,558 B, 20 of 21 from the worker | The one left is `/api/apps`; the view is the kept one, then fresh |
 
+### Discuss
+
+Branch `blood-web-discuss` from `d609e4b`. The canvas DistributedDiscussion keeps serving everyone at `/`; the preview is at
+`discuss.<domain>/next/index.html` from `out/discuss-preview/dist` (the web folder is `distributeddiscussion`). No server change; nothing
+outside `apps/discuss`, `workspace.blood` and this file changed.
+
+- **Baseline** (`d609e4b`, fresh template `./local-db.sh billding_blood_discuss_next_template`): `node e2e/discuss.cjs` all good in Chromium
+  and WebKit; `node e2e/discuss_making.cjs` all good. What it promises: their own page (a name of their own, their discussions); starting
+  takes a grant (403 otherwise); joining by an invite link that's made once and used again, by ID only for members, refused for a bad or
+  closed link; nothing of a discussion for anyone not in it (403 on every route); one stick at a time, whichever version has it, running
+  out by the database's clock; a recording heard before it's sent, kept on the page through a dropped signal, sent straight to the bucket
+  where the Scala app looks, `waiting` until cleaned; the speaker waits after a turn, and giving it back unused costs a wait once three are
+  in; the episode once a turn is cleaned; a refused microphone says what to do. The canvas page keeps home and each discussion on the
+  device (`distributeddiscussion.kept.*`). Writes are not queued: nothing is sent later.
+- **The page:** `apps/discuss/client/discuss.blood` (state and changes, 540 lines) and `view.blood` (232): an `<h1>`, the discussions as
+  links to `?talk=<id>`, sections with `<h2>`s, each turn and the episode a button with its line under it, forms with labelled fields, the
+  invite as a read-only labelled field, and a `<footer>` player with the browser's own `<audio controls>`. It decodes the server's own
+  `discuss.Home` and `discuss.View`, kept in state as their JSON (`Mine`, `Talk`). The addresses are the canvas page's words under `/next/`:
+  `?talk=`, `?join=`, `?id=`. The wait counts down by one-second timers, one key per tick.
+- **What adapter.js does** (79 lines), since blood-web has no command for it: the island writes numbered orders (`data-orders`, the last
+  eight, each done once) and hears back through one hidden field. It reuses the canvas page's own modules unchanged, copied into the
+  release by `build.mjs`: `web/tape.js` (the microphone), `web/live.js` (the discussion's live stream, so others' changes arrive as on the
+  canvas page), `web/files.js` `sendStraight` (the recording to the bucket). What was seen is kept and recalled under the canvas page's own
+  keys, so both pages share them and signing out (`start()`'s menu) clears them. It also gives the player its source (the recording as a
+  blob URL), plays what was pressed for, shares the invite, and passes the clock's turns as props. `kept: []`: the worker keeps nothing,
+  because a prefix `/api/talks/` would also catch the live stream and the audio (ranged requests), which the worker would break.
+- **Tests:** `discuss_tests.blood` (9): addresses, the device's copy first then the server's (and never the other way), the countdown,
+  no connection with and without a copy, 401, microphone → stick → recording, leaving asks first, a refused microphone or stick, a send
+  that fails keeps the recording, a bad invite. `apps/discuss/tests/preview.cjs` (90 checks) carries every promise of `e2e/discuss.cjs`
+  against the same bucket stand-in and pretend microphone (WebKit: the same WAV stand-in), plus: signed out (Sign in returns to the same
+  address, `?join=` included; `/api/talks` 401), opening a discussion's address you're not in shows nothing of it, leaving a recording
+  asks (Keep it, Throw it away, the stick freed), the back button, playing a turn and the episode (Chromium), the device's copy under the
+  canvas keys, caches of its own, nothing of the canvas page fetched, with the server stopped a reload shows the discussion and "No
+  connection", the shared menu, and signing out leaving nothing (then offline: "No connection, and this isn't on this device yet.").
+  Passed 5 times in Chromium and 5 in WebKit (`PLAYWRIGHT=… DB_FROM=<template> node apps/discuss/tests/preview.cjs`, `BROWSER=webkit`).
+  `blood test` 732/732, `./build.sh`, `node --test tools/apps.test.mjs` 4/4, and `node e2e/discuss.cjs` still pass.
+- **Look:** `node apps/discuss/tests/shots.cjs out/compare/discuss` pairs both at 390×760 and 1180×760, their own page and a discussion
+  with its episode and turns, plus the preview's name form (kept locally). Fixed while comparing: the home cards (whole width, no
+  underline, the line under the card), Change and Open by ID as bordered buttons, the section label in soft plain words.
+- **Changed behavior:** the player is the browser's own audio controls (seek, pause and speed are the browser's) with what's playing
+  over it, in place of the canvas player bar. The first Share invite makes the link and shows it on the page; pressing it again shares or
+  copies (the canvas page shares at once, falling back to a dialog). The server's invite links still lead to the canvas page (`/join/…` →
+  `/?join=`); the preview takes `?join=` too. Forms open in place, not as dialogs. Leaving a recording asks in place.
+- **Regressions:** turns and the episode play only with a connection (the canvas page keeps each whole on the device, `web/files.js`);
+  no "Loading… n%" while one loads; the bar has words but no icons; no Update button; no "reconnecting" notice from the live stream; on
+  WebKit, a turn pressed may need its play control pressed too (playing starts after the press's handler); turn times use the reader's
+  clock turns worked out when the page opens.
+- **Handwritten JS:** `adapter.js` 79 lines (clock 9, the bridge 6, the modules and orders 15, the player 13, sharing 16, imports and
+  `start()` 8), on the canvas page's `tape.js`, `live.js` and `files.js`. The canvas app's own was `app.js`, 4 lines on the shared `page.js`.
+- **Shared pieces that would help:** an order channel from the island to the page (Help, Bus and this app each wrote a hidden-field
+  bridge); device storage in blood-web; a worker that can be told to leave event streams and ranged requests alone, so a path prefix can
+  be kept; media (`<audio>`) commands; the bar's icons as a shared stylesheet.
+
+| Measure | Canvas DistributedDiscussion | blood-web DistributedDiscussion | Evidence / tradeoff |
+| --- | --- | --- | --- |
+| App-specific source lines | Blood 384 (`client/discuss.blood` 289, `discuss_view.blood` 95), JS 4, JSON 7 | Blood 783 (3, with package), CSS 106, HTML 30, JS 79, manifest 16, build 18; tests 146 Blood, 395 JS | The rules (`discuss/`) are shared by both and the server. The canvas page's player, forms, sheets and stage screens are shared `kit` code. |
+| WASM raw / gzip | `surface.wasm` (all 17 apps) | `discuss.wasm` 376,411 / 156,849 B | `--release --opt z --lto full` |
+| Cold visit, loopback | 165 ms, 1,198,466 B, 46 requests | 61 ms, 201,377 B, 21 requests | `measure.cjs current\|preview`: Chromium 131, 390×760, M1 Max, median of 5, signed in, a discussion with two turns. Readable: the topic and "Turns" on screen. |
+| Cold visit, 4G | 1,651 ms | 581 ms | 9/3 Mb/s, 40 ms each way (`NET=4g`) |
+| Warm visit | 147 ms (4G 157), 4,829 B, 39 of 47 from the worker | 41 ms (4G 40), 3,546 B, 18 of 22 from the worker | The requests left include the discussion itself and its live stream. Bytes are counted to 1.5 s after load, since the stream never goes idle. |
+
 ## Later milestones (each requires separate approval)
 
 1. **School:** baseline `client/school.blood` and `server/school.blood`. Prove authenticated

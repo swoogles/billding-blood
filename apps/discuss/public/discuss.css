@@ -14,17 +14,19 @@ h1 { margin: 0; font-size: 24px; line-height: 1.3; font-weight: 400; overflow-wr
 h2 { margin: 10px 0 0; font-size: 19px; font-weight: 700; color: var(--purple) }
 p, ul { margin: 0 }
 
-main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 10px max(16px, env(safe-area-inset-left), (100% - 688px) / 2) 32px; display: flex; flex-direction: column; gap: 12px }
+main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 10px max(16px, env(safe-area-inset-left), (100% - 688px) / 2) 32px; display: flex; flex-direction: column; gap: 10px }
 main > * { box-sizing: border-box }
 main.note { justify-content: center; align-items: center; text-align: center }
 main.note h1 { font-size: 30px; font-weight: 800; color: var(--plum) }
-main.home > h1 { margin-top: 16px; font-size: 30px; line-height: 1.2; font-weight: 800; color: var(--plum) }
+main.home > h1 { margin-top: 8px; font-size: 30px; line-height: 1.2; font-weight: 800 }
+main.home .line { color: var(--soft) }
+main.home .line h2 { font-size: 17px; font-weight: 400; color: var(--soft) }
 main > header { display: flex }
 .note:not(main), .about { color: var(--soft) }
 .about { margin: -4px 0 0 12px; font-size: 15px }
 .line { display: flex; align-items: center; justify-content: space-between; gap: 12px }
 .line h2 { margin: 0 }
-section { display: flex; flex-direction: column; gap: 10px }
+section { display: flex; flex-direction: column; gap: 8px }
 
 /* Whose turn it is, or how their own recording is going: large, as the canvas page says it. */
 .stick { display: grid; gap: 2px; margin-top: 4px }
@@ -49,13 +51,12 @@ main :is(button, a).primary { background: var(--purple); border-color: var(--pur
 main button.danger { background: var(--red); border-color: var(--red); color: var(--card) }
 main button.quiet { min-height: 40px; border: 0; background: none; color: var(--purple); font-weight: 600; padding: 0 4px }
 main button.back { padding: 0 14px }
-.picks { display: grid; gap: 12px; padding: 0; list-style: none }
+.picks { display: grid; gap: 10px; padding: 0; list-style: none }
 .picks li { display: grid; gap: 8px }
 main :is(button, a).pick {
-  display: grid; justify-items: start; justify-content: stretch; gap: 2px; width: 100%; min-height: 44px; padding: 10px 12px; text-align: left;
+  display: grid; justify-items: start; justify-content: stretch; gap: 2px; width: 100%; box-sizing: border-box; min-height: 44px; padding: 10px 12px; text-align: left; text-decoration: none;
   border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--ink); font: 500 16px system-ui, sans-serif;
 }
-main a.pick .about { margin: 0; font-weight: 400 }
 main button.pick.chosen { border: 2px solid var(--purple); padding: 9px 11px }
 .invite { display: grid; gap: 4px; font-size: 15px; color: var(--soft) }
 .invite input { min-height: 40px; padding: 0 10px; border: 1px solid var(--edge); border-radius: 10px; background: var(--card); color: var(--ink); font: 15px system-ui, sans-serif }
