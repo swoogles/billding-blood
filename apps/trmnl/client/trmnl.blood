@@ -3,20 +3,21 @@
 namespace trmnl.client
 
 /// What the page is told when it opens, by adapter.js: how far the reader's clock is from UTC, and the time, both in seconds, for
-/// saying when a display woke. Its schema is 1, then the two as one str ("-25200 1767000000"), as web/blood-web/start.js's `props` writes it.
+/// saying when a display woke, and a seed no other page has, for naming its changes (`seed-1`, `seed-2`…). Its schema is 1, then the
+/// three as one str ("-25200 1767000000 k3x9q2"), as web/blood-web/start.js's `props` writes it.
 @derive(Eq, Show, Default)
-pub struct Opened { pub offset: i64 = 0, pub now: i64 = 0 }
+pub struct Opened { pub offset: i64 = 0, pub now: i64 = 0, pub seed: str = "" }
 
 pub fn Opened.of(said: str) -> Opened {
     let parts = said.trim().split(" ")
-    Opened { offset: number(parts, 0), now: number(parts, 1) }
+    Opened { offset: number(parts, 0), now: number(parts, 1), seed: (parts.get_cloned(2) ?? "").trim() }
 }
 
 priv fn number(parts: Vec<str>, i: u64) -> i64 { (try std.num.parse_i64((parts.get_cloned(i) ?? "").trim())).ok() ?? 0 }
 
 impl web.Wire for Opened {
     fn schema() -> u64 { 1 }
-    fn put(o: Self, mut out: web.WireOut) { out.str("${o.offset} ${o.now}") }
+    fn put(o: Self, mut out: web.WireOut) { out.str("${o.offset} ${o.now} ${o.seed}") }
     fn take(mut src: web.WireIn) -> Self fails { web.WireError } { Opened.of(src.str()?) }
 }
 
@@ -69,6 +70,10 @@ pub struct State {
     /// How many times the page has looked again, and how many things it has said. A timer is set once for each name, so each names the next.
     pub looks: u64 = 0
     pub says: u64 = 0
+    /// How many changes this page has named, how many the worker holds until the server has them, and how many times it's asked.
+    pub made: u64 = 0
+    pub waiting: u64 = 0
+    pub polls: u64 = 0
 }
 
 pub enum Msg {
@@ -96,10 +101,30 @@ pub enum Msg {
     Forget
     Disconnect
     Hush(u64)
+    /// What the worker holds, asked for while anything waits.
+    Poll
+    Held(Result<web.Reply, web.FetchErr>)
+    Stored(Result<web.Reply, web.FetchErr>)
 }
+
+/// What the worker (web/blood-web/sw.js) says of the changes it holds for the server: how many wait, whether the server said to sign
+/// in, and what it turned down since the page last asked, in its words.
+@derive(std.Json)
+pub struct Refusal { pub status: u64 = 0, pub why: str = "" }
+
+@derive(std.Json)
+pub struct Held { pub waiting: u64 = 0, pub signedOut: bool = false, pub refused: Vec<Refusal> = [] }
 
 /// Everything the page shows. The worker (web/blood-web/sw.js) keeps the last good answer on the device, and gives it back for `?kept`.
 pub const STATE: str = "/api/state"
+
+/// The changes the worker may hold while there's no connection, each safe to send twice, as the server doesn't know a change it has
+/// had: the settings (all of them, each time), and letting go of a screen, a message, the calendar or a display. A text message
+/// sets the message, so it may wait too; one with a photo is too big, and goes at once or not at all. Showing a screen now (an hour
+/// counts from when it arrives, and "next wake" could show twice), claiming (a second claim is turned down) and connecting a calendar
+/// (its secret address would wait on the device, and whether it works is the answer) need a connection.
+pub const HELD: str = "/api/config?queued"
+pub const WAITS: i64 = 2
 
 /// How often an open page looks for news, in seconds, and how long something said stays.
 pub const EVERY: i64 = 300
@@ -131,6 +156,8 @@ pub fn State.take(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bo
             // A kept copy never replaces what the server has said, and nothing replaces a change on its way.
             if kept && s.fresh { return }
             if s.sending { return }
+            // What the server has doesn't have the changes still waiting for it yet, so the page's own view stays until they're in.
+            if !kept && s.waiting > 0 { s.fresh = true; s.away = false; return }
             s.show(state)
             if !kept { s.fresh = true; s.away = false }
         },
@@ -157,12 +184,15 @@ priv fn State.show(mut s: State, move state: trmnl.State) {
     s.load = .Ready
 }
 
-/// Asks the server for a change that has to work now, and says `news` when it has.
-priv fn State.tell(mut s: State, method: web.Method, path: str, body: str, news: str, mut c: web.Cmds<Msg>) {
+/// Asks the server for a change, and says `news` when it has. One that may `wait` is named, so the worker holds it until the server has
+/// it; the worker stamps when it was made (X-Made-At), as it gets it at that moment and blood-web gives the page no clock.
+priv fn State.tell(mut s: State, method: web.Method, path: str, body: str, news: str, wait: bool, mut c: web.Cmds<Msg>) {
     s.trouble = ""
     s.news = news.clone()
     s.sending = true
-    c.fetch("done", path, web.FetchOptions { method, body: if body.is_empty() { .None } else { .Json(body.clone()) } })
+    let headers: Vec<(str, str)> = []
+    if wait { s.made += 1; headers.push(("x-op", "${s.opened.seed}-${s.made}")) }
+    c.fetch("done", path, web.FetchOptions { method, body: if body.is_empty() { .None } else { .Json(body.clone()) }, headers })
 }
 
 /// Shows the settings `l` at once, and sends them. False, saying why, when they won't do.
@@ -170,7 +200,7 @@ pub fn State.set_lineup(mut s: State, move l: trmnl.Lineup, mut c: web.Cmds<Msg>
     if l.tidy() is .Some(why) { s.trouble = why; return false }
     let body = std.json.encode(l)
     s.display.state.config = move l
-    s.tell(.Put, "/api/config", body, "", mut c)
+    s.tell(.Put, "/api/config", body, "", true, mut c)
     true
 }
 
@@ -220,7 +250,7 @@ priv fn State.pick(mut s: State, choice: str, mut c: web.Cmds<Msg>) {
         .Show(i) => {
             let all = trmnl.screens()
             for (mode, label) in show_modes() {
-                if label == choice && i < all.len() { s.tell(.Post, "/api/show", std.json.encode(trmnl.ShowNow { screen: all[i].id.clone(), mode: mode.clone() }), "It shows when the display next wakes", mut c) }
+                if label == choice && i < all.len() { s.tell(.Post, "/api/show", std.json.encode(trmnl.ShowNow { screen: all[i].id.clone(), mode: mode.clone() }), "It shows when the display next wakes", false, mut c) }
             }
         },
         .Slot(i) => {
@@ -253,13 +283,18 @@ priv fn State.submit(mut s: State, f: web.Form, mut c: web.Cmds<Msg>) {
             let photo = f.get("photo") ?? ""
             if text.is_empty() && photo.is_empty() { s.trouble = "Write something or pick a photo."; return }
             if txt.count_chars(text) > trmnl.MAX_MESSAGE { s.trouble = "Keep the message under ${trmnl.MAX_MESSAGE} characters."; return }
-            s.tell(.Post, "/api/message", std.json.encode(trmnl.NewMessage { text, photo }), "Sent. It shows when the display next wakes", mut c)
+            let words = photo.is_empty()
+            if words {
+                s.display.state.config.message = .Some(trmnl.Message { text: text.clone(), by: "you" })
+                s.display.state.config.pin = .Some(trmnl.Pin { screen: "message" })
+            }
+            s.tell(.Post, "/api/message", std.json.encode(trmnl.NewMessage { text, photo }), "Sent. It shows when the display next wakes", words, mut c)
         },
         // The server checks the address, and says what's wrong with it in the same words the canvas page uses.
         .Calendar => {
             let url = (f.get("url") ?? s.typed).trim()
             if url.is_empty() { s.trouble = "Paste the calendar's secret iCal address. It starts with https:// or webcal://."; return }
-            s.tell(.Put, "/api/calendar", std.json.encode(trmnl.CalendarLink { url }), "Connected. It's on the glance when the display next wakes", mut c)
+            s.tell(.Put, "/api/calendar", std.json.encode(trmnl.CalendarLink { url }), "Connected. It's on the glance when the display next wakes", false, mut c)
         },
         .When(i) => {
             if i >= l.playlist.len() { return }
@@ -283,7 +318,7 @@ priv fn State.submit(mut s: State, f: web.Form, mut c: web.Cmds<Msg>) {
 priv fn State.claim(mut s: State, code: str, mut c: web.Cmds<Msg>) {
     let tidy: str = ""
     for ch in std.text.upper(code).chars() { if std.text.is_alphanumeric(ch) { tidy.push_char(ch) } }
-    s.tell(.Post, "/api/devices/$tidy/claim", "", "Claimed. It shows your screens when it next wakes", mut c)
+    s.tell(.Post, "/api/devices/$tidy/claim", "", "Claimed. It shows your screens when it next wakes", false, mut c)
 }
 
 /// What the server said to a change. Every answer is everything the page shows; a refusal leaves what was open, to try again.
@@ -301,7 +336,7 @@ pub fn State.done(mut s: State, reply: Result<web.Reply, web.FetchErr>) {
         .Err(.Status(401, _)) => { s.load = .SignedOut; s.display = Display {} },
         .Err(.Status(403, why)) => { s.load = .Refused(why.clone()); s.display = Display {} },
         .Err(.Status(code, why)) if code != 504u16 => { s.display = s.saved.clone_display(); s.trouble = if why.is_empty() || why.len() > 300 { "That didn't work ($code). Try again." } else { why.clone() } },
-        // Nothing is kept to send later: as with any change here, it needs a connection.
+        // Only a change that may wait is held (answered 202, before this); any other needs a connection.
         .Err(_) => { s.display = s.saved.clone_display(); s.away = true; s.trouble = "No connection, so that wasn't changed. Try again when there is one." },
     }
     s.news = ""
@@ -309,11 +344,38 @@ pub fn State.done(mut s: State, reply: Result<web.Reply, web.FetchErr>) {
 
 priv fn Display.clone_display(d: Display) -> Display { Display { state: d.state.clone() } }
 
+/// A change the worker is holding: it stays on screen as made, is kept on the device as drawn, and the page asks how it's going.
+pub fn State.held(mut s: State, r: web.Reply, mut c: web.Cmds<Msg>) {
+    s.sending = false
+    s.news = ""
+    s.open = .Shut
+    s.away = true
+    let said = (r.headers.find { h => std.text.lower(h.0) == "x-queued" })
+    s.waiting = if said is .Some(h) { (try std.num.parse_u64(h.1)).ok() ?? (s.waiting + 1) } else { s.waiting + 1 }
+    s.saved = s.display.clone_display()
+    c.fetch("keep", "$STATE?keep", web.FetchOptions { method: .Put, body: .Json(std.json.encode(s.display.state)) })
+}
+
+/// What the worker says it holds. Once nothing waits the page looks again, which also puts right anything the server turned down.
+pub fn State.heard(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+    // Until the worker is in charge (the first visit), the server answers instead, and nothing can be waiting.
+    let h = if reply is .Ok(r) { (try std.json.decode<Held>(r.text())).ok() ?? Held {} } else { Held {} }
+    let had = s.waiting
+    s.waiting = h.waiting
+    if h.refused.len() > 0 {
+        let last = h.refused[h.refused.len() - 1]
+        s.trouble = if last.why.is_empty() || last.why.len() > 300 { "A change wasn't made (the server said ${last.status})." } else { last.why.clone() }
+    }
+    if h.signedOut { s.load = .SignedOut; return }
+    if s.waiting == 0 && (had > 0 || !s.fresh || h.refused.len() > 0) { c.fetch("state", STATE) }
+}
+
 pub fn init(move o: Opened) -> State { State { opened: o } }
 
+/// It opens with what was kept, and asks the worker what it holds before the server: with changes waiting, it keeps its own view.
 pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
     c.fetch("kept", "$STATE?kept")
-    c.fetch("state", STATE)
+    c.fetch("held", HELD)
 }
 
 /// Where the open sheet or form takes the keyboard first: its first field, or its first choice. Each key on the way is a step in its id.
@@ -333,7 +395,14 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     match move msg {
         .Kept(reply) => s.take(reply, true),
         .Got(reply) => s.take(reply, false),
-        .Done(reply) => { s.done(reply); if s.load == .Ready { c.fetch("state", STATE) } },
+        .Done(reply) => {
+            if reply is .Ok(r) && r.status == 202u16 { s.held(r, mut c); return }
+            s.done(reply)
+            if s.load == .Ready && s.waiting == 0 { c.fetch("state", STATE) }
+        },
+        .Poll => { s.polls += 1; c.fetch("held", HELD) },
+        .Held(reply) => s.heard(reply, mut c),
+        .Stored(_) => {},
         .Again => { s.looks += 1; if s.load != .Ready { s.load = .Loading }; c.fetch("state", STATE) },
         .Open(p) => {
             s.trouble = ""
@@ -345,8 +414,14 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Typed(text) => s.typed = text,
         .Submit(f) => { if !s.sending { s.submit(f, mut c) } },
         .Pick(choice) => { if !s.sending { s.pick(choice, mut c) } },
-        .Unpin => s.tell(.Delete, "/api/show", "", "Back to the rotation", mut c),
-        .TakeDown => s.tell(.Delete, "/api/message", "", "Taken down", mut c),
+        .Unpin => { s.display.state.config.pin = .None; s.tell(.Delete, "/api/show", "", "Back to the rotation", true, mut c) },
+        .TakeDown => {
+            let l = s.display.state.config.clone()
+            l.message = .None
+            if l.pin is .Some(p) && p.screen == "message" { l.pin = .None }
+            s.display.state.config = l
+            s.tell(.Delete, "/api/message", "", "Taken down", true, mut c)
+        },
         .Claim(i) => { if i < s.display.state.devices.len() { let code = s.display.state.devices[i].friendlyId.clone(); s.claim(code, mut c) } },
         .Add(i) => {
             let all = trmnl.screens()
@@ -365,9 +440,10 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             let .Forget(i) = s.open else { return }
             if i >= s.display.state.devices.len() { return }
             let code = s.display.state.devices[i].friendlyId.clone()
-            s.tell(.Delete, "/api/devices/$code", "", "Forgotten", mut c)
+            s.display.state.devices = [d.clone() for d in s.display.state.devices if d.friendlyId != code]
+            s.tell(.Delete, "/api/devices/$code", "", "Forgotten", true, mut c)
         },
-        .Disconnect => s.tell(.Delete, "/api/calendar", "", "Disconnected", mut c),
+        .Disconnect => { s.display.state.calendar = .None; s.tell(.Delete, "/api/calendar", "", "Disconnected", true, mut c) },
         .Hush(n) => { if n == s.says { s.said = "" } },
     }
 }

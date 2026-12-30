@@ -1,6 +1,6 @@
 // The blood-web TRMNL page (BLOOD_WEB_PLAN.md, TRMNL), served by the real server beside the canvas page, on a database of its own, with a
 // pretend display: the same promises as e2e/trmnl.cjs, read from the page itself, then the keyboard, the device keeping the settings,
-// a change with no connection, who may see it, signing out, and that it never touches the canvas page's files.
+// changes made with the server gone waiting and then sent, who may see it, signing out, and that it never touches the canvas page's files.
 //   node apps/trmnl/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/trmnl/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
 const { HOME, words, has, press } = require('../../../e2e/next.cjs')('trmnl')
 const { run, up, down, sql, check, until, shot, ready, serverErrors, PORT } = require('../../../e2e/harness.cjs')
@@ -154,7 +154,7 @@ run(async person => {
   await pick(p, 'Cancel')
   check('nor on the page', !(await words(p)).includes('secret-part'))
 
-  // Kept on the device: with the server gone, it opens with the settings it last saw, and a change says it needs a connection.
+  // Kept on the device: with the server gone, it opens with the settings it last saw.
   await ready(p)
   await p.reload()
   await until('again, through the worker', has(p, `TRMNL ${setup.friendly_id}`))
@@ -164,12 +164,40 @@ run(async person => {
   await p.reload()
   await until('opens with the server gone', has(p, `TRMNL ${setup.friendly_id}`, 'Weekdays, 6 AM to 10 PM', 'No connection'))
   await shot(p, 'trmnl-preview-offline')
+
+  // A change made with the server gone waits on the device, as made, through a reload, and is sent when the server is back.
+  const groceries = () => lineup().playlist.find(s => s.screen === 'groceries').on
   await p.getByRole('checkbox', { name: 'Groceries' }).click()
-  await until("a change with no connection says it wasn't made", has(p, "No connection, so that wasn't changed"))
-  check('and goes back to how it was', await p.getByRole('checkbox', { name: 'Groceries' }).isChecked())
-  await up()
+  await until('a change with the server gone waits', has(p, 'Offline · 1 waiting to save'))
+  check('and stays as made', !(await p.getByRole('checkbox', { name: 'Groceries' }).isChecked()) && groceries())
   await p.reload()
-  await until('back, and fresh', async () => (await has(p, `TRMNL ${setup.friendly_id}`)()) && !(await words(p)).includes('No connection'))
+  await until('it survives a reload', async () => (await has(p, '1 waiting to save')()) && !(await p.getByRole('checkbox', { name: 'Groceries' }).isChecked()))
+  await shot(p, 'trmnl-preview-waiting')
+  await up()
+  await until('sent when the server is back', () => !groceries(), 8000)
+  await until('and nothing waits', async () => !(await words(p)).includes('waiting to save') && !(await words(p)).includes('No connection'), 8000)
+  check('the server has it once, as made', !(await p.getByRole('checkbox', { name: 'Groceries' }).isChecked()))
+  // Letting go of a screen waits too; showing one now needs a connection.
+  await down()
+  await press(p, 'Show Fun now'); await pick(p, 'For an hour')
+  await until('showing one now says it needs a connection', has(p, "No connection, so that wasn't changed"))
+  await pick(p, 'Cancel')
+
+  // A change still waiting when someone signs out is dropped with everything else kept, so it's never sent as them.
+  const fun = () => lineup().playlist.find(s => s.screen === 'fun').on
+  await p.getByRole('checkbox', { name: 'Fun' }).click()
+  await until('another waits', has(p, '1 waiting to save'))
+  await p.getByRole('button', { name: 'Account' }).click()
+  await p.click('#account >> text=Sign out')
+  // Signing out needs the server, which is gone; what the page kept is dropped first, then it goes to sign out, and can't. (Chromium
+  // leaves for its error page; WebKit stays where it was.)
+  await until('it drops what waited, and tries to sign out', async () => !p.url().endsWith(HOME) ||
+    await p.evaluate(async () => !(await indexedDB.databases()).some(d => d.name === 'trmnl-next-outbox')).catch(() => false), 8000)
+  await up()
+  await p.goto(`${p.site}${HOME}`)
+  await until('back, still signed in, as signing out never reached the server', has(p, `TRMNL ${setup.friendly_id}`))
+  await new Promise(r => setTimeout(r, 2500))
+  check('and the dropped change was never sent', fun() && await p.getByRole('checkbox', { name: 'Fun' }).isChecked() && !(await words(p)).includes('waiting to save'))
 
   // Forgetting it, after asking.
   await press(p, `Forget TRMNL ${setup.friendly_id}`)
@@ -194,7 +222,8 @@ run(async person => {
   await p.reload()
   await until("offline, still nothing", has(p, "No connection, and the display's settings aren't on this device yet."))
   check('no server errors', serverErrors().length === 0, serverErrors())
-  // The refusals above are answers, which the browser also logs, as is the connection going (the shared menu says so twice).
-  const odd = p.log.filter(l => !/status of 40[04]|Failed to load resource|ERR_CONNECTION_REFUSED|Could not connect|bar-apps|sw\.js load failed|network/i.test(l))
+  // The refusals above are answers, which the browser also logs, as is the connection going (the shared menu says so twice, and the
+  // canvas page signing out lands on says so as the server stops).
+  const odd = p.log.filter(l => !/status of 40[04]|Failed to load resource|ERR_CONNECTION_REFUSED|Could not connect|bar-apps|"stage":"fetch-|sw\.js load failed|network/i.test(l))
   check('nothing else went wrong on the page', odd.length === 0, odd)
 })

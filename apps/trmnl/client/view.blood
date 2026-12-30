@@ -6,6 +6,10 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     v.on_fetch("kept") { move reply => .Kept(move reply) }
     v.on_fetch("state") { move reply => .Got(move reply) }
     v.on_fetch("done") { move reply => .Done(move reply) }
+    v.on_fetch("held") { move reply => .Held(move reply) }
+    v.on_fetch("keep") { move reply => .Stored(move reply) }
+    // While the worker holds changes, the page asks how they're going, under a new name each time, as a timer fires once for each.
+    if s.waiting > 0 { v.after("poll-${s.polls}", std.time.seconds(WAITS), .Poll) }
     match s.load {
         .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading the display's settings…") } },
         .SignedOut => v.main_el(key: "out", class: "note") { v =>
@@ -80,7 +84,8 @@ priv fn settings(s: State, mut v: web.View<Msg>) {
     let l = st.config
     v.main_el(key: "display", inert: s.open != .Shut) { v =>
         v.h1() { v => v.text("The display") }
-        if s.away { v.p(class: "away", role: "status") { v => v.text(if s.fresh { "No connection just now. These are the settings as they were." } else { "No connection. These are the settings as this device last saw them." }) } }
+        if s.waiting > 0 { v.p(key: "waiting", class: "away", role: "status") { v => v.text("${if s.away { "Offline · " } else { "" }}${s.waiting} waiting to save") } }
+        else if s.away { v.p(class: "away", role: "status") { v => v.text(if s.fresh { "No connection just now. These are the settings as they were." } else { "No connection. These are the settings as this device last saw them." }) } }
         if s.open == .Shut && !s.trouble.is_empty() { v.p(key: "failed", class: "failed", role: "alert") { v => v.text(s.trouble) } }
         if l.pin is .Some(p) {
             v.div(key: "pin", class: "card") { v =>

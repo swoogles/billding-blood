@@ -18,7 +18,7 @@ fn ready() -> State {
 }
 
 test "the page is told where the reader's clock is, and copes with nonsense" {
-    assert Opened.of("-25200 1798628033") == Opened { offset: -25200, now: 1798628033 }
+    assert Opened.of("-25200 1798628033 k3x9") == Opened { offset: -25200, now: 1798628033, seed: "k3x9" }
     assert Opened.of("") == Opened {} && Opened.of("x 5") == Opened { offset: 0, now: 5 }
 }
 
@@ -140,9 +140,53 @@ test "a code is claimed however it's typed, and showing now, forgetting and the 
     assert s.display.state.config.refreshMinutes == 60
 }
 
-test "it opens with what was kept, then asks the server" {
+test "it opens with what was kept, then asks the worker what it holds" {
     let c = web.Cmds.new<Msg>()
     mount(mut State {}, web.Env {}, mut c)
-    assert asked(c) == ["GET /api/state?kept", "GET /api/state"]
+    assert asked(c) == ["GET /api/state?kept", "GET /api/config?queued"]
     assert hours(1, 24).len() == 24 && hour_of("midnight", 1, 24) == 24 && hour_of("noon", 0, 23) == 12
+}
+
+fn held(left: str) -> Result<web.Reply, web.FetchErr> { .Ok(web.Reply { status: 202u16, headers: [("x-queued", left.clone())], body: [] }) }
+
+test "a change that may wait is named, and one the worker holds stays as made, is kept as drawn, and is asked after" {
+    let s = ready()
+    s.opened.seed = "k3x9"
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Toggle(1), mut c)
+    assert c.host[0].headers == [("x-op", "k3x9-1")]
+    let kept = web.Cmds.new<Msg>()
+    on(mut s, .Done(held("1")), mut kept)
+    assert s.waiting == 1 && !s.display.state.config.playlist[1].on && !s.sending && asked(kept) == ["PUT /api/state?keep"]
+    // What the server has now doesn't have it yet, so it doesn't replace it.
+    on(mut s, .Got(reply(200u16, answer(ONE))), mut web.Cmds.new<Msg>())
+    assert !s.display.state.config.playlist[1].on
+    let asks = web.Cmds.new<Msg>()
+    on(mut s, .Poll, mut asks)
+    assert asked(asks) == ["GET /api/config?queued"]
+    // Once it's in, the page looks again.
+    let again = web.Cmds.new<Msg>()
+    on(mut s, .Held(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[]}")), mut again)
+    assert s.waiting == 0 && asked(again) == ["GET /api/state"]
+}
+
+test "one turned down later is said in the server's words, and showing a screen now or claiming one isn't held" {
+    let s = ready()
+    s.waiting = 1
+    let again = web.Cmds.new<Msg>()
+    on(mut s, .Held(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[{\"status\":400,\"why\":\"Pick where you're going.\"}]}")), mut again)
+    assert s.trouble == "Pick where you're going." && asked(again) == ["GET /api/state"]
+    on(mut s, .Open(.Show(0)), mut web.Cmds.new<Msg>())
+    let shown = web.Cmds.new<Msg>()
+    on(mut s, .Pick("For an hour"), mut shown)
+    assert shown.host[0].headers.is_empty()
+    on(mut s, .Done(.Err(.Offline)), mut web.Cmds.new<Msg>())
+    assert s.trouble.starts_with("No connection, so that wasn't changed")
+    let signed = State {}
+    on(mut signed, .Held(reply(200u16, "{\"waiting\":2,\"signedOut\":true,\"refused\":[]}")), mut web.Cmds.new<Msg>())
+    assert signed.load == .SignedOut
+    // The first visit, before the worker is in charge: the server answers instead, and the page looks at once.
+    let first = web.Cmds.new<Msg>()
+    on(mut State {}, .Held(reply(405u16, "")), mut first)
+    assert asked(first) == ["GET /api/state"]
 }

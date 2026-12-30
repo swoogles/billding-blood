@@ -1,8 +1,10 @@
 // What blood-web has no command for yet, and so is written by hand (BLOOD_WEB_PLAN.md, TRMNL). Remove each part when it does.
 import { start, props } from './start.js'
 
-// How far the reader's clock is from UTC, and the time, in seconds, for when a display woke (trmnl.client.Opened, whose schema is 1).
-document.getElementById('trmnl').dataset.bwProps = props(1, `${-new Date().getTimezoneOffset() * 60} ${Math.floor(Date.now() / 1000)}`)
+// How far the reader's clock is from UTC, and the time, in seconds, for when a display woke, and a seed no other page has, for naming
+// its changes (trmnl.client.Opened, whose schema is 1).
+const seed = Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+document.getElementById('trmnl').dataset.bwProps = props(1, `${-new Date().getTimezoneOffset() * 60} ${Math.floor(Date.now() / 1000)} ${seed}`)
 
 // blood-web can't read a file: a photo picked for a message is made small here (at most 1200 px, a JPEG, as web/photos.js does) and
 // put as base64 in the hidden field its input names, which goes with the form. Sending waits for it.

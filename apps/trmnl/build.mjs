@@ -9,5 +9,6 @@ if (process.argv[2] === 'test') {
   run('test', 'apps/trmnl/client')
   process.exit(0)
 }
-// Its worker keeps the last settings, apart from the canvas page's caches.
-await next({ app: 'trmnl', name: 'TRMNL', css: 'trmnl.css', kept: ['/api/state'] })
+// Its worker keeps the last settings, apart from the canvas page's caches, and holds the changes that may wait for a connection
+// (trmnl.client's HELD says which, and why the others can't).
+await next({ app: 'trmnl', name: 'TRMNL', css: 'trmnl.css', kept: ['/api/state'], queued: ['/api/config', '/api/show', '/api/message', '/api/calendar', '/api/devices/'] })

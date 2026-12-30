@@ -886,21 +886,35 @@ unchanged. No server change; nothing outside `apps/trmnl/`, `workspace.blood` an
   | Warm | 150 ms (4G 145), 48,104 B, 39 of 55 from the worker | 43 ms (4G 34), 24,161 B, 16 of 23 from the worker |
 
   The WASM is the largest preview yet: `trmnl.Lineup.tidy` checks the buses against `bus`'s whole timetable, so it comes along.
-- **Changed behavior:** a change to the rotation or settings is sent at once and needs a connection: offline it's refused with "No
-  connection, so that wasn't changed", and the page goes back to what the server last said. The canvas page queues it (`web/outbox.js`)
-  and sends it later. A sheet's choices and forms are drawn by the page, not the shared `kit` sheet; the calendar address is checked by
+- **Changes wait offline (follow-up, branch `blood-web-trmnl-queue` from `72cf901`).** The shared worker holds them (L2's queue,
+  `next({ queued })`). Which changes may wait was read from the server, which doesn't dedupe by `X-Op`, so each must be safe to
+  send twice: the settings (`PUT /api/config`, all of them each time), letting go of a screen, a message, the calendar or a display
+  (the `DELETE`s), and a text message (it sets the message). These need a connection, as before, and say "No connection, so that
+  wasn't changed": showing a screen now (an hour counts from when it arrives; "next wake" could show twice), claiming (a second claim
+  is turned down), connecting a calendar (the secret address would wait on the device, and whether the feed answers is the point),
+  and a message with a photo (too big). Each change that may wait carries `X-Op` (`seed-n`, the seed from `adapter.js`'s props);
+  `X-Made-At` is stamped by the worker as it gets the request, since blood-web gives the page no clock. A change answered 202 stays on
+  screen as made, the view is kept with `PUT /api/state?keep`, the server's copy doesn't replace it while anything waits, and the page
+  asks `GET /api/config?queued` every 2 s under a new timer key, showing "N waiting to save" ("Offline · " before it after a 202). Once
+  nothing waits it looks again, which puts right anything turned down, said in the server's words. `trmnl_tests.blood` 12 tests;
+  `preview.cjs` 90 checks, twice each in Chromium and WebKit (one more WebKit run failed on the canvas page logging `fetch-look` as
+  the server stopped during the closing sign-out; that log is now filtered): a change made with the server stopped (`down()`) waits,
+  survives a reload, is sent once the server is back (`up()`); showing one now says it needs a connection; one still waiting at sign-out
+  is dropped (signing out fails with the server down, after the worker's queue is deleted) and never sent. `blood test` 735/735 and
+  `./build.sh` pass. `adapter.js` is 40 lines (the seed, 2 more).
+- **Changed behavior:** a sheet's choices and forms are drawn by the page, not the shared `kit` sheet; the calendar address is checked by
   the server alone (same words; the canvas page checks first with `ical.address`, which needs `.Fs` the client can't have). When a display
   woke is said at the reader's UTC offset when the page opened (`Opened`), not the canvas page's time-zone turns. The firmware link is a
   plain link in a new tab.
-- **Regressions:** offline changes aren't kept to send later (above): waiting for the shared outbox (recipe step 6), as the most
-  conservative choice. No Update button, and no look when the page is shown again (it looks every five minutes), as the other previews.
+- **Regressions:** showing a screen now, claiming, connecting a calendar and photo messages need a connection (above); the canvas page
+  queues all but claiming and the calendar. No Update button, and no look when the page is shown again (it looks every five minutes), as the other previews.
   The settings are kept apart from the canvas page's (`trmnl.kept.state`), so the first offline visit after switching has nothing.
 - **Handwritten JS:** `adapter.js` 38 lines: the clock's offset and the time as props (2), the rest the message's photo: blood-web can't
   read a file, so a picked photo is made small (1200 px JPEG, as `web/photos.js`) into a hidden field the form sends, and sending waits
   for it (re-sent outside the submit event's own turn, which a form otherwise ignores).
 - **What should be shared:** a file-reading field in blood-web (the photo's 30 lines here); a sheet/dialog component, since this one is
-  the third modal-ish panel written by hand across the previews; the shared outbox for blood-web pages, so settings changes can wait
-  offline as on the canvas page; and a pretend TRMNL for tests, now in `e2e/trmnl.cjs`, `preview.cjs`, `shots.cjs` and `measure.cjs`.
+  the third modal-ish panel written by hand across the previews; the server deduping by `X-Op` (as Lists' `list.applied`), so showing
+  a screen now and claiming could wait too; a clock in blood-web for `X-Made-At`; and a pretend TRMNL for tests, now in `e2e/trmnl.cjs`, `preview.cjs`, `shots.cjs` and `measure.cjs`.
 
 ### Hali
 
