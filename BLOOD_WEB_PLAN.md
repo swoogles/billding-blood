@@ -13,13 +13,15 @@ at a time; when the user can't answer, record the question here and continue onl
 Decided (the user, 2026-12-30): **offline menu imports match today's app**: adding a menu needs a
 connection, nothing is queued, and a dropped connection says to try again.
 
-**Last completed: S6.** **Active work:** none on School; see *Next* below.
+**Last completed: L0 (the Lists specification).** **Active work:** none on School; see *Next* below.
 
 **Next (within "keep going if able"; nothing here switches traffic or removes anything):** (a) S6's
 revision 1 is done (see S6); (b) Lists
 L0: write the sync specification the plan asks for (operation IDs, revisions, storage,
-acknowledgements, upgrades) with its questions for the user. **No Lists code until the user answers
-them**, since the plan says to resolve conflict policy with the user.
+acknowledgements, upgrades) with its questions for the user — **done: see Milestone L**. **No Lists
+code until the user answers its four questions**, since the plan says to resolve conflict policy with the user.
+Also waiting on the user: S6's review, and approval to ask blood-web upstream for a visibility event
+and a filled `Env.now_ms`.
 **Blockers:** none. blood-web#66: open, no review yet (checked 2026-12-30).
 
 **Decisions made in this session without the user, to review** (each is reversible, and none changes
@@ -472,6 +474,66 @@ Scope ends at the comparison. The canvas School keeps serving everyone at `/`; n
     School 8 lines (today's date), Highlights 26 (Share). `web/` subfolders aren't copied to `web/dist`,
     so production is unchanged. School's and Highlights' suites pass in Chromium and WebKit.
 
+## Milestone L: Lists — L0, the sync specification (2026-12-30; no code until the user answers)
+
+**How it syncs today** (mapped from the code at `8941faa`; references are to that commit):
+- Writes are plain REST calls (`server/list.blood:29-50`, bodies in `list/api.blood`), queued by
+  `web/outbox.js` in `localStorage["list.outbox"]`. The queue sends one at a time, in order, from one
+  tab (`navigator.locks`). It backs off 1 s → 30 s and retries 0, 5xx, 401, 408 and 429. Any other
+  answer of 300 or more is final: the write is dropped, and the page says why and loads again.
+- Ids are made on the page (`${seed}-${n}`, a UUID seed per load). There's no op id on the wire.
+- Replays are harmless for add, new list, trip, Done, remove, check and skip-aisle (each finds its
+  row). They're applied again for rename, kind, archive, edit, aisle and check/uncheck. `uncheck-all`
+  carries no ids, so a late replay unchecks other people's checks.
+- There are no revisions. Every conflict is last write wins, by arrival. `X-Made-At` is sent but
+  Lists never reads it. Edits to a deleted item are a final 404. Edits to a piece that joined
+  another's item are redirected for check and aisle, and 404 for edit and remove.
+- The page draws its own changes at once and ignores server copies until its last write is answered.
+  Then that answer, the whole list, replaces the screen. Others' changes arrive by SSE, with a
+  3-second print check on the server.
+- Undo sends an inverse request (one Undo, or up to 20 checks). Rename, edit, note, kind and aisle
+  have none.
+- There's no wire version. An old page's queued writes are replayed as they are after a release, and
+  a body the server no longer reads is dropped as a 400.
+- Not tested today: two devices editing one field, check against uncheck across devices, edits after a
+  delete elsewhere, a late `uncheck-all`, a create replayed with another name, the 401 stall, 408/429,
+  a timed-out write that was applied, a full `localStorage`, pending writes across a release, an old
+  body shape.
+
+**Proposed** (for the user to accept, change or refuse):
+1. **Operation ids.** Every write carries `op` (page-made, as item ids are) and `v` (wire version,
+   starting at 2; today's bodies are version 1). The server records `(op, owner, answer)` in a new
+   `list.applied` table, in the same transaction as the change, and answers a repeat with what it said
+   the first time. That makes every write idempotent, including rename, edit and toggles. It's a
+   migration, so it needs approval.
+2. **Revisions.** `list.items.rev` and `list.lists.rev` (bigint, +1 on each change). An edit carries
+   the `rev` it was made against. What the server does with a stale one is question 1 below.
+3. **Durable storage and acknowledgement.** Keep `web/outbox.js`'s queue, with the same order, one
+   sender and backoff. A write is acknowledged only by an answer naming its `op`. The rest is as
+   today. Move it to IndexedDB only if `localStorage`'s limit is ever hit (it's logged today).
+4. **`uncheck-all` carries the ids it saw**, as `check-all` already does, so a late one touches only those.
+5. **Compatible upgrades.** The server keeps reading version 1 bodies for as long as an old page could
+   hold them (proposed: 60 days after the last release that sent them). A page doesn't take a release
+   while it has pending writes (already true). Versions are tested by replaying stored v1 queues
+   against the new server.
+6. **The blood-web Lists** goes at `list.family.<domain>/next/` from a preview `WEB_DIR`, as School
+   does, sharing the server and data. Its queue is its own (`list-next.outbox`), so the two pages
+   never send each other's writes.
+
+**Questions for the user, one at a time** (each recommendation is what I'd do without an answer;
+nothing is built on it until it's answered):
+1. Two people change the same field of one item (name, note or section) at about the same time.
+   Recommended: **last to arrive wins, as now**, but the page that lost is told ("Ana renamed this to
+   …"). Alternatives: refuse the stale edit and ask; or the latest by when it was made (`X-Made-At`), which
+   lets a phone that was offline for a day overwrite newer edits.
+2. One person deletes an item while another edits or checks it. Recommended: **the delete wins, and
+   the edit is refused with "Ana removed this"** (today it's a silent 404). Alternative: the edit brings
+   it back.
+3. One person checks and another unchecks the same item. Recommended: **last to arrive wins, as now**.
+   Alternative: checked always wins.
+4. May the server get the new `list.applied` table and `rev` columns (a migration on the shared
+   database)? Recommended: **yes**. Without them, toggles and edits can't be made idempotent.
+
 ## Later milestones (each requires separate approval)
 
 1. **School:** baseline `client/school.blood` and `server/school.blood`. Prove authenticated
@@ -508,3 +570,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-30 | S1–S4 | `blood-web-school` from `cba840c` | `preview.cjs` and `menus.cjs` pass in Chromium and WebKit; `school_tests.blood` 8/8; `blood test` 687/687; `e2e/all.cjs` only `dance`; Highlights pilot output byte-identical after the shared build | The user approved School and asked to continue into other apps if able; offline imports match today's app. Four decisions made without the user, listed under *Resume here* | S5 measure, S6 compare |
 | 2026-12-30 | S5–S6 | `main` | `measure.cjs` both builds (loopback and 4G), `shots.cjs` pairs at 390/1180/1728; `preview.cjs` 3/3 in Chromium and WebKit, `menus.cjs` both; Highlights suites, `e2e/school*.cjs`, `highlights`, `install` pass | Recommend continue; revisions: a shared worker and adapter, and upstream asks for visibility and `now_ms` | The user's review of S6; meanwhile (a) and (b) under *Next* |
 | 2026-12-30 | S6 revision 1 | `main` | School `preview.cjs`, `menus.cjs`, Highlights `pilot.cjs`, `update.cjs` pass in Chromium and WebKit | One shared worker and start script for blood-web pages | Lists L0: the sync specification and its questions |
+| 2026-12-30 | L0 | `main` | Mapped Lists sync from the code (outbox, ids, replays, conflicts, Undo, versions, untested cases) | Proposed op ids, revisions, `uncheck-all` with ids, versioned bodies, a `/next/` preview; four questions for the user | The user answers L0 and reviews S6 |
