@@ -4,6 +4,8 @@ namespace list.client
 priv const SIRI_STEPS: str = "Make an iPhone Shortcut once, then say “Hey Siri, add to groceries” and tell it what you need: “milk and eggs”. In the Shortcuts app tap +, add “Dictate Text”, then “Get Contents of URL” with this app's address followed by /shortcut/add. Under Show More choose Method POST, add a header Authorization with the value Bearer and your key, and set the Request Body to File with the Dictated Text. Name it “Add to groceries”. “and” and pauses split items: a few foods such as mac and cheese stay whole. A Shortcut can add to another list: put its name in the request as list. Turning off your key stops it at once, and so does losing access to Lists."
 
 pub fn draw(s: State, mut v: web.View<Msg>) {
+    // web/blood-web/start.js presses this when the page is shown again or the connection comes back.
+    v.div(key: "look", hidden: true) { v => v.attr("data-look", ""); v.button("look", "Look again", .Look) }
     v.on_route() { move place: Place => .Went(move place) }
     v.on_fetch("me") { move reply => .Me(move reply) }
     v.on_fetch("kept-all") { move reply => .KeptAll(move reply) }

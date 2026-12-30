@@ -44,10 +44,6 @@ async function watch(w) {
   field.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
-// Looking again when the page is shown again, or the connection is back: blood-web has no event for either.
-const again = () => { if (document.visibilityState === 'visible') document.querySelector('#look button')?.click() }
-document.addEventListener('visibilitychange', again)
-addEventListener('online', again)
 
 // A photo chosen in a form goes as a JPEG at most 1200 on its longest side, in base64, in the form's hidden `picture`, as the
 // canvas page sends one (web/photos.js). Sending waits for it.

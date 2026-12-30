@@ -16,7 +16,7 @@ and the `list.applied` table and `rev` columns may be added. **Still not authori
 production traffic to any preview, or removing a canvas implementation. Ask before either.
 
 **2026-12-30.** Built at `/next/` beside each canvas page, with "New version" / "Current
-version" in the bottom bar: School, Lists, Bloodwins, Santa, Bus, Help, TRMNL, Hali, Sayings, Discuss, Highlights, Lines, OpenSpaces, Feasts, Dance (15 of 17). Bus has a
+version" in the bottom bar: School, Lists, Bloodwins, Santa, Bus, Help, TRMNL, Hali, Sayings, Discuss, Highlights, Lines, OpenSpaces, Feasts, Dance, Traffic's small roads (16 of 17; Physics stays as it is, below). Bus has a
 real time wheel, sliding rides and the swipe hint; Lists rows spring and fly to the cart (both on blood-web springs, the
 runtime's `blood-motion.js` now in `vendor/blood-web`). Test loop: `node e2e/all.cjs --changed` while working, `node
 e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's rerun for flakes.
@@ -26,8 +26,10 @@ e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's 
    changes posts, and reloads offline. The runner already discovered the suite in both browsers.
 2. [x] **Feasts** (queues writes offline: use the worker's `queued`, as Sayings; check each write is safe to replay).
 3. [x] **Lines, OpenSpaces, Dance** (live updates; Dance has music, a stage and a dozen canvas suites). All three done.
-4. [ ] **Physics, Traffic**: keep their drawing modules; only the page around them, if at all.
-5. [ ] **Shared regressions** (all but a filled `Env.now_ms`, which waits on upstream #71): done: an Update button (`start.js`, on `controllerchange` after the first install), a shared
+4. [x] **Physics, Traffic**: keep their drawing modules; only the page around them, if at all.
+5. [ ] **Shared regressions** (all but a filled `Env.now_ms`, which waits on upstream #71). Also done: looking again when the page is
+   shown or back online, for every preview (`start.js` presses a hidden `[data-look]` button; Bloodwins, Help, TRMNL, Sayings, School,
+   Santa, Lists, Feasts, Discuss and Hali have one; Bus, Lines and OpenSpaces had their own): done: an Update button (`start.js`, on `controllerchange` after the first install), a shared
    `reply()` for the hidden-field bridge, `web/blood-web/bar.css`, push handling in both workers (`web/parts/push.js`), and Lists'
    sign-out warning (`warnPending`, a `beforeLogout` hook in `web/menu.js`). warnPending is on for Lists, Feasts, Sayings, TRMNL and OpenSpaces, and the three
    suites that sign out with work waiting check the warning. Left: for blood-web pages; refresh on being shown again and a filled
@@ -650,6 +652,25 @@ Branch `web-next-dance` from `f66a6c0`. Served at `dance.<domain>/next/index.htm
 - **Size.** `dance.wasm` 935,168 B (369,277 gzip), since it carries the canvas client package; the canvas `client.wasm` is 2.7 MB.
   Its own state and the canvas client's should part before any cutover.
 
+### Traffic
+
+Branch `web-next-pt` from `0da4a5c`. Served at `traffic.<domain>/next/index.html`. The living highway (`highway.js`, its own module)
+stays the front page at `/`; what moved is the small roads, which the canvas page draws with the Blood module at `/?scene=…`.
+
+- **The page.** `apps/traffic/client`: `traffic.blood` (state, the timer, the address) and `view.blood` (readings, dials, the road),
+  on the shared `traffic` rules. The road is SVG drawn from the same lane paths `web/drawing.js` draws, in theme colors by class; the
+  cars are a second SVG over it, redrawn every 50 ms (`v.after`), each frame placed between steps by `traffic.Sim.seen`. The dials are
+  native range inputs with `aria-valuetext`. Scenes are links (`?scene=<id>`), the highway one a native link to `/`. `adapter.js` is
+  one line (`start()`). Less motion: it starts paused, as the canvas page does.
+- **Tests.** `traffic_tests.blood` (5) and `tests/preview.cjs` in Chromium and WebKit: opening without signing in, a car for each,
+  moving, laps, Brake a car, Pause staying put, Reset, the speed limit and the number of cars, scenes in the address and kept by Back,
+  Force a change on two lanes with signals, a street counting who got through, opening offline, less motion, and the way back to the
+  canvas page on the same scene. `e2e/versions.cjs` now uses Physics as its app with no new version.
+- **Changed:** cars move 20 times a second rather than with every frame; the scenes are a list on the page, not a sheet.
+- **Physics stays as it is.** Nothing of it is drawn by the canvas Blood module: `web/physics.html` is already a plain page around its
+  own WASM, worker and WebGL. A blood-web island would put only its settings in Blood, with a new bridge in front of the 743 lines of
+  simulation JS, for no change anyone sees.
+
 ### Lists (L2)" |
 | Sayings | done | `main` | see "### Sayings" |
 | Feasts | done | `main` | queued saves and Groceries needs, both replay-safe; see "### Feasts" |
@@ -663,7 +684,8 @@ Branch `web-next-dance` from `f66a6c0`. Served at `dance.<domain>/next/index.htm
 | Lines | done | `main` | see "### Lines" |
 | Dance | done | `main` | the canvas client's Dance controller in blood-web state; see "### Dance" |
 | OpenSpaces | done | `main` | see "### OpenSpaces" |
-| Physics, Traffic | keep their drawing modules | — | the page around them only, if at all |
+| Traffic | done (small roads) | `main` | the road as SVG, dials as sliders; the 3D highway stays the front page at `/`; see "### Traffic" |
+| Physics | stays as it is | — | never drawn by the canvas module: its page is HTML around its own WASM; see "### Traffic" |
 
 ### Bloodwins
 
@@ -1418,3 +1440,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-30 | Lines, OpenSpaces, Feasts; shared regressions and polish | `web-next-integration` | `blood test` 794/794, `blood check`, `./build.sh`, `node e2e/all.cjs` 91/92 (known `dance`; `feasts/preview@webkit` and `bus/preview` passed on rerun) | 14 apps at /next/; Update button, push in both workers, shared bar CSS, Lists sign-out warning and Playful motion, Discuss offline audio, Bus time flight and swap shadow | Dance |
 | 2026-12-30 | Dance at /next/ | `web-next-dance` | `blood test` 797/797, `./build.sh`, `node e2e/all.cjs` 93/94 (known `dance`; `hali/preview`, `feasts/preview`, `bus/preview` passed on rerun) | 15 apps at /next/; Dance reuses the canvas controller and stage modules | Physics, Traffic (page only, if at all); warnPending for the queuing apps |
 | 2026-12-30 | Sign-out warning for every queuing preview | `main` | Feasts, Sayings, TRMNL and OpenSpaces previews in Chromium and WebKit (8 runs, all good); the warning checked directly | `warnPending` in four more adapters; a highlight post on Feasts' trip | Physics, Traffic, if at all; #71 |
+| 2026-12-30 | Traffic's small roads; looking again when shown | `web-next-pt` from `0da4a5c` | `blood test` 802/802, `./build.sh`, `node e2e/all.cjs` 94/96 (known `dance`; `at_once` "stops when told to" failed twice, passed alone) | 16 apps at /next/; Physics stays; every preview looks again when shown or back online | Per-app regressions: Lists' recipe link and Undo shortcut, Sayings live updates, form focus |

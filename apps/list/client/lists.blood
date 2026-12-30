@@ -212,6 +212,8 @@ pub enum Msg {
     Poll
     Live(web.net.EventEv)
     Again
+    /// The page was shown again, or the connection came back: what's on screen stays while the server is asked.
+    Look
     Typed(str)
     Add(web.Form)
     Suggested(u64)
@@ -803,6 +805,7 @@ priv fn change(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             _ => {},
         },
         .Again => { s.load = .Loading; s.look(mut c) },
+        .Look => s.look(mut c),
         .Typed(text) => s.typed = text,
         .Add(form) => {
             let text = form.get("item") ?? s.typed

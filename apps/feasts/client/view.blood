@@ -1,6 +1,8 @@
 namespace feasts.client
 
 pub fn draw(s: State, mut v: web.View<Msg>) {
+    // web/blood-web/start.js presses this when the page is shown again or the connection comes back.
+    v.div(key: "look", hidden: true) { v => v.attr("data-look", ""); v.button("look", "Look again", .Again) }
     v.on_route() { move p: Place => .Went(move p) }
     v.on_fetch("kept") { move reply => .Kept(move reply) }
     v.on_fetch("view") { move reply => .Got(move reply) }

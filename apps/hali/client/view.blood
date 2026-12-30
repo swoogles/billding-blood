@@ -67,7 +67,7 @@ priv fn bridge(s: State, mut v: web.View<Msg>) {
             v.attr("data-key", s.watching.key)
             v.field("watched", "Being told", "", web.FieldOptions {}) { move said => .Watched(move said) }
         }
-        v.div(id: "look") { v => v.button("look", "Look again", .Again) }
+        v.div(id: "look", hidden: true) { v => v.attr("data-look", ""); v.button("look", "Look again", .Again) }
     }
 }
 

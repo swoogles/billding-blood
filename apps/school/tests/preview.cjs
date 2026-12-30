@@ -39,6 +39,10 @@ run(async person => {
   await shot(p, 'school-preview')
   await press(p, 'Allergens')
   await until('allergens', has(p, 'Allergens: milk, wheat'))
+  // Shown again, or back online, it looks again (web/blood-web/start.js), without waiting for its five minutes.
+  sql(`UPDATE school.lunch_days SET items = '{Bean chili,Cornbread,Apple slices}' WHERE day = ${today}`)
+  await p.evaluate(() => dispatchEvent(new Event('online')))
+  await until('looks again when the connection is back', has(p, 'Apple slices', 'Bean chili'))
   check('and hides them again', await p.getByRole('button', { name: 'Hide', exact: true }).isVisible())
   const month = sql(`SELECT to_char(${today}, 'YYYY-MM')`), monthName = sql(`SELECT trim(to_char(${today}, 'Month'))`)
   check("the school's own menu, by name", await p.getByRole('link', { name: `${monthName} (PDF)` }).getAttribute('href') === `/menus/${month}/pdf`)

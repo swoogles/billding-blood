@@ -36,6 +36,11 @@ export function start({ app, name, worker, cache, warnPending = false, forgetFil
       document.getElementById('apps')?.prepend(update)
     }, { once: true })
   }
+  // Looking again when the page is shown again, or the connection is back: blood-web has no event for either, so an island that wants
+  // to puts a hidden button in a [data-look] part, and it's pressed.
+  const look = () => { if (document.visibilityState === 'visible') for (const b of document.querySelectorAll('[data-look] button')) b.click() }
+  document.addEventListener('visibilitychange', look)
+  addEventListener('online', look)
   navigator.serviceWorker?.register(worker).catch(err => console.error(JSON.stringify({ stage: 'worker', detail: String(err) })))
 }
 
