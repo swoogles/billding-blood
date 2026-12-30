@@ -146,7 +146,7 @@ Easy ones first. Each says which files it may change.
 - Each bar button gets the current page's icon (pattern above). The words stay; tests that find buttons by name must still pass.
 - Afterwards, remove "The bar has words but no icons." from "### Lists (L2)".
 
-### T7 Help: icons on the bar (**ready**)
+### T7 Help: icons on the bar (**done**)
 - As T6, for `apps/help/client/view.blood` and `apps/help/public/help.css`, and the line in "### Help".
 
 ### T8 Discuss: icons on the bar (**done**)
