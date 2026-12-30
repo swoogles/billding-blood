@@ -1,6 +1,6 @@
 Workspace {
     toolchain: "0.0.26"
-    members: ["migrate", "runner", "physics", "hali", "reel", "txt", "media", "kit", "cookbook", "lines", "list", "sayings", "feasts", "school", "bus", "traffic", "highway", "highlights", "bloodwins", "santa", "dance", "trmnl", "help", "discuss", "openspaces", "ink", "ical", "pdftext", "panel", "server", "client", "apps/highlights/client", "apps/school/client", "apps/bloodwins/client", "apps/santa/client", "apps/bus/client", "apps/help/client", "apps/trmnl/client", "apps/hali/client", "apps/sayings/client", "apps/discuss/client", "apps/list/client", "apps/lines/client", "apps/openspaces/client", "apps/feasts/client", "apps/dance/client"]
+    members: ["migrate", "runner", "physics", "hali", "reel", "txt", "media", "kit", "cookbook", "lines", "list", "sayings", "feasts", "school", "bus", "traffic", "highway", "highlights", "bloodwins", "santa", "dance", "trmnl", "help", "discuss", "openspaces", "ink", "ical", "pdftext", "panel", "server", "client", "apps/highlights/client", "apps/school/client", "apps/bloodwins/client", "apps/santa/client", "apps/bus/client", "apps/help/client", "apps/trmnl/client", "apps/hali/client", "apps/sayings/client", "apps/discuss/client", "apps/list/client", "apps/lines/client", "apps/openspaces/client", "apps/feasts/client", "apps/dance/client", "apps/traffic/client"]
     grants: [
         Grant { via: ["mcpx", "jose"], caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Grant { via: ["mcpx", "http.tls"], caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }

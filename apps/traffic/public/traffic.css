@@ -1,0 +1,40 @@
+/* What the small roads look like. Colors come from /next/theme.css (kit/theme.blood); this says where things go and how big. */
+html { height: 100% }
+body {
+  margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);
+  display: grid; grid-template: "main main" 1fr "actions apps" auto / minmax(0, 1fr) auto;
+  background: var(--paper); color: var(--ink); font: 17px/1.45 system-ui, sans-serif;
+}
+#traffic { display: contents }
+:focus-visible { outline: 3px solid var(--purple); outline-offset: 2px }
+h1 { margin: 0; font-size: 28px; line-height: 1.15; font-weight: 800; color: var(--plum) }
+h2 { margin: 0 0 6px; font-size: 19px; font-weight: 750; color: var(--plum) }
+p, ul { margin: 0 }
+main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 18px max(16px, env(safe-area-inset-left)) 24px; display: flex; flex-direction: column; gap: 10px }
+main > * { width: 100%; max-width: 760px; margin-inline: auto; box-sizing: border-box }
+.readings { color: var(--soft); font-variant-numeric: tabular-nums; min-height: 1.45em }
+
+/* The road, then the cars over it, in the same space. */
+.drawing { display: grid; border-radius: 16px; background: var(--card); border: 1px solid var(--edge); overflow: hidden }
+.layer { grid-area: 1 / 1; display: grid }
+.layer svg { width: 100%; height: auto; max-height: 56dvh; fill: none }
+.tarmac { stroke: var(--tarmac) } .card { stroke: var(--card) } .marking { stroke: var(--marking) } .stripe { stroke: var(--stripe) }
+rect.cruising { fill: var(--cruising) } rect.gaining { fill: var(--gaining) } rect.braking { fill: var(--braking) }
+rect.glass { fill: var(--tarmac) } rect.signal { fill: var(--signal) }
+
+/* The dials, one below another. */
+.dials { display: grid; gap: 2px }
+.dial { display: grid; grid-template-columns: 8.5em minmax(0, 1fr) 5.5em; align-items: center; gap: 10px; min-height: 44px; font-size: 15px }
+.dial input { width: 100%; accent-color: var(--purple) }
+.dial output { text-align: right; color: var(--soft); font-variant-numeric: tabular-nums }
+
+/* The scenes, to choose one. */
+.scenes { padding: 12px; border-radius: 16px; background: var(--card); border: 1px solid var(--edge) }
+.scenes ul { list-style: none; padding: 0; display: grid; gap: 4px }
+.scene { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 10px; color: var(--ink); text-decoration: none }
+.scene.chosen { background: var(--tint); font-weight: 700 }
+@media (hover: hover) { .scene:hover { background: var(--paper) } }
+
+@media (max-width: 359px) {
+  body { grid-template: "main" 1fr "actions" auto "apps" auto / minmax(0, 1fr) }
+}

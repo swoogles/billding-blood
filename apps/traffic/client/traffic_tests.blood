@@ -1,0 +1,53 @@
+namespace traffic.client
+
+test "every scene's address comes back to it, and an unknown one is the first" {
+    let all = traffic.scenes()
+    for i in 0..all.len() { assert scene_of(Place.of(Place { scene: all[i].id.clone() }.address()).scene) == i }
+    assert scene_of("no-such-road") == FIRST_SCENE && Place {}.address() == HOME
+}
+
+test "the road moves only while it runs, and a tick left over from before a pause does nothing" {
+    let s = init(web.Empty {})
+    let c = web.Cmds.new<Msg>()
+    let t = s.sim.t
+    // Two ticks make a step of 0.1 s.
+    on(mut s, .Tick(s.ticks), mut c)
+    on(mut s, .Tick(s.ticks), mut c)
+    assert s.sim.t > t
+    let stale = s.ticks
+    on(mut s, .Run, mut c)
+    let paused = s.sim.t
+    on(mut s, .Tick(stale), mut c)
+    on(mut s, .Tick(s.ticks), mut c)
+    assert !s.running && s.sim.t == paused
+}
+
+test "dials change how people drive, and a scene keeps them" {
+    let s = init(web.Empty {})
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Dial("limit", "70"), mut c)
+    on(mut s, .Dial("polite", "40"), mut c)
+    on(mut s, .Dial("limit", "fast"), mut c)
+    assert s.sim.rules.limit == 70.0 && s.sim.rules.polite == 0.4
+    on(mut s, .Went(Place { scene: traffic.scenes()[0].id.clone() }), mut c)
+    assert s.scene == 0 && s.sim.rules.limit == 70.0
+    assert s.dials()[0].value == "70 km/h"
+}
+
+test "the road and its cars are drawn from the lanes the canvas page draws" {
+    let s = init(web.Empty {})
+    assert road_svg(s.sim.road).contains("class=\"tarmac\"") && frame(s.sim.road).split(" ").len() == 4
+    assert cars_svg(s.sim).contains("<rect") && about(s.sim.road).starts_with("Cars going")
+}
+
+test "a page set aside comes back on the same scene, driving the same way" {
+    let s = init(web.Empty {})
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Went(Place { scene: "lanes-waves" }), mut c)
+    on(mut s, .Dial("limit", "65"), mut c)
+    on(mut s, .Run, mut c)
+    let out = web.WireOut.new()
+    State.put(s, mut out)
+    let back = State.take(mut web.WireIn.new(out.view_of())) ?? State {}
+    assert back.scene == s.scene && !back.running && back.sim.rules.limit == 65.0 && back.sim.rules.density is .None
+}

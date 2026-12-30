@@ -17,8 +17,8 @@ run(async person => {
   await Promise.all([school.waitForURL(u => new URL(u).pathname === '/'), school.click('#version')])
   await until('which goes back', async () => await link(school) === 'New version')
 
-  const traffic = await person('traffic', '', '/?scene=ring')
-  await until('the page is up', () => traffic.evaluate(() => !!document.getElementById('apps')))
+  const physics = await person('physics', '')
+  await until('the page is up', () => physics.evaluate(() => !!document.getElementById('apps')))
   await new Promise(r => setTimeout(r, 1000))
-  check('an app with no new version shows no link', await link(traffic) === '')
+  check('an app with no new version shows no link', await link(physics) === '')
 })

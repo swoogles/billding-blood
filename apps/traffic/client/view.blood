@@ -1,0 +1,189 @@
+/// What Embouteillage's small roads have on screen: the road, how it's going, the dials, and the bar. traffic.css lays it out.
+/// The road and the cars are SVG, as the canvas page's web/drawing.js draws them, from the same paths.
+namespace traffic.client
+
+const HIGHWAY: str = "Living highway, in 3D"
+
+priv fn whole(n: f64) -> str { "${std.f64.round(n).to_i64()}" }
+/// A number for SVG: to a hundredth, which is a centimetre.
+priv fn n(x: f64) -> str { "${std.f64.round(x * 100.0) / 100.0}" }
+
+priv fn State.on_street(s: State) -> bool { s.sim.road.lanes[0].open }
+
+/// How traffic is doing, in a line.
+pub fn State.readings(s: State) -> str {
+    let sim = s.sim
+    let rate = if sim.tally.rate(sim.t) is .Some(r) { "${whole(r)} a minute" } else { "" }
+    txt.dotted([if s.on_street() { "${sim.tally.total} got through" } else { txt.counted(sim.tally.total, "lap") }, rate])
+}
+
+/// Something to turn, from `least` to `most`, saying what it's at.
+pub struct Dial { pub key: str, pub label: str, pub value: str, pub least: f64, pub most: f64, pub step: f64, pub at: f64 }
+
+priv fn share(key: str, label: str, at: f64, value: str) -> Dial {
+    Dial { key: key.clone(), label: label.clone(), value: value.clone(), least: 0.0, most: 100.0, step: 5.0, at: std.f64.round(at * 100.0) }
+}
+
+/// The dials, as the canvas page has them: the speed limit, how many cars, and on a road with a choice of lanes, how people change.
+pub fn State.dials(s: State) -> Vec<Dial> {
+    let sim = s.sim
+    let r = sim.rules
+    let out = [
+        Dial { key: "limit", label: "Speed limit", value: "${whole(r.limit)} km/h", least: 20.0, most: 80.0, step: 5.0, at: r.limit },
+        if s.on_street() {
+            let tenths = std.f64.round(sim.road.every * 10.0).to_u64()
+            Dial { key: "every", label: "A car every", value: "${tenths / 10}.${tenths % 10} s", least: 1.0, most: 15.0, step: 0.5, at: r.every ?? sim.road.every }
+        } else {
+            Dial { key: "density", label: "Cars", value: "${sim.road.count()}", least: 5.0, most: 70.0, step: 1.0, at: std.f64.round(r.density ?? sim.road.density()) }
+        },
+    ]
+    if !sim.road.has_choice() { return out }
+    out.push(share("eager", "Eagerness", r.eager, "${whole(r.eager * 100.0)}%"))
+    out.push(share("polite", "Politeness", r.polite, "${whole(r.polite * 100.0)}%"))
+    out.push(share("whimsy", "Whims", r.whimsy, if r.whimsy == 0.0 { "off" } else { "${whole(traffic.whimsy_for(r.whimsy) * 60.0)}/hour" }))
+    out
+}
+
+/// Where a lane runs, as an SVG path.
+pub fn traced(l: traffic.Lane) -> str {
+    let out = ""
+    for p in l.paths {
+        if out.is_empty() { out.push("M${n(p.from.x)} ${n(p.from.y)}") }
+        let end = p.at(p.length)
+        if p.curve == 0.0 { out.push("L${n(end.x)} ${n(end.y)}"); continue }
+        let r = n((1.0 / p.curve).abs())
+        out.push("A$r $r 0 0 ${if p.curve > 0.0 { "1" } else { "0" }} ${n(end.x)} ${n(end.y)}")
+    }
+    out
+}
+
+priv fn stroke(path: str, ink: str, width: f64, dash: str = "") -> str {
+    let dashed = if dash.is_empty() { "" } else { " stroke-dasharray=\"$dash\"" }
+    "<path d=\"$path\" class=\"$ink\" stroke-width=\"${n(width)}\"$dashed/>"
+}
+
+/// A line across a lane, with its middle `at` along it.
+priv fn across(l: traffic.Lane, at: f64, ink: str, width: f64, dash: str = "") -> str {
+    let half = traffic.LANE_WIDTH / 2.0 - 0.5
+    let (a, b) = (l.spot(at, 0.0 - half), l.spot(at, half))
+    stroke("M${n(a.x)} ${n(a.y)}L${n(b.x)} ${n(b.y)}", ink, width, dash)
+}
+
+/// The part of the road's own space to show, as an SVG viewBox.
+pub fn frame(r: traffic.Road) -> str {
+    let (left, top, right, bottom) = r.extent()
+    let edge = traffic.LANE_WIDTH / 2.0 + 3.0
+    "${n(left - edge)} ${n(top - edge)} ${n(right - left + 2.0 * edge)} ${n(bottom - top + 2.0 * edge)}"
+}
+
+/// The road, which only changes with the scene.
+pub fn road_svg(r: traffic.Road) -> str {
+    let wide = traffic.LANE_WIDTH
+    let runs = [traced(l) for l in r.lanes]
+    let out = ""
+    // One layer over all the lanes at a time, so where they cross there's only tarmac. What's left of the white is a line inside each edge.
+    for (ink, width) in [("tarmac", wide + 2.0), ("card", wide - 0.2), ("tarmac", wide - 1.0)] { for run in runs { out.push(stroke(run, ink, width)) } }
+    if r.has_choice() {
+        for i in 1..r.lanes.len() {
+            // Between two lanes side by side there's a dashed line instead.
+            let between = traced(traffic.ring_lane(r.lanes[i].length + std.f64.PI * wide))
+            out.push(stroke(between, "tarmac", 1.4))
+            out.push(stroke(between, "marking", 0.4, "3 4.5"))
+        }
+    }
+    for l in r.lanes {
+        out.push(across(l, if l.open { l.length } else { 0.0 }, "stripe", 1.5))
+        if l.line is .Some(line) { out.push(across(l, line.at, "card", if line.stop { 1.2 } else { 0.8 }, if line.stop { "" } else { "1 0.8" })) }
+    }
+    out
+}
+
+priv fn car(at: traffic.Spot, long: f64, wide: f64, ink: str) -> str {
+    let degrees = n(at.turn * 180.0 / std.f64.PI)
+    "<rect x=\"${n(0.0 - long / 2.0)}\" y=\"${n(0.0 - wide / 2.0)}\" width=\"${n(long)}\" height=\"${n(wide)}\" rx=\"${n(wide / 4.0)}\" class=\"$ink\" transform=\"translate(${n(at.x)} ${n(at.y)}) rotate($degrees)\"/>"
+}
+
+/// The cars where they are now, colored by what they're doing, with their windscreens and signals.
+pub fn cars_svg(sim: traffic.Sim) -> str {
+    let out = ""
+    for c in sim.seen() {
+        let at = c.at
+        let (sin, cos) = std.f64.sin_cos(at.turn)
+        let ink = match c.motion { .Steady => "cruising", .Gaining => "gaining", .Braking => "braking" }
+        out.push(car(at, traffic.CAR_LENGTH, traffic.CAR_WIDTH, ink))
+        out.push(car(traffic.Spot { x: at.x + 1.4 * cos, y: at.y + 1.4 * sin, turn: at.turn }, 1.6, 3.0, "glass"))
+        if c.signal == 0.0 { continue }
+        for along in [3.2f64, -3.2] {
+            let x = at.x + along * cos - 1.7 * c.signal * sin
+            let y = at.y + along * sin + 1.7 * c.signal * cos
+            out.push(car(traffic.Spot { x, y, turn: at.turn }, 1.8, 1.4, "signal"))
+        }
+    }
+    out
+}
+
+/// What the road is of, for someone who can't see it.
+pub fn about(r: traffic.Road) -> str {
+    let place = if !r.lanes[0].open { "round a ring road" } else if r.crossings.is_empty() { "along a street" } else { "where roads cross" }
+    "Cars going $place, colored by what they're doing"
+}
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.on_route() { move place: Place => .Went(move place) }
+    if s.running { v.after("tick-${s.ticks}", std.time.millis(TICK_MS), .Tick(s.ticks)) }
+    let all = traffic.scenes()
+    let road = s.sim.road
+    let view = frame(road)
+    v.main_el(key: "road") { v =>
+        v.h1() { v => v.text(all[s.scene].name) }
+        v.p(class: "readings") { v => v.text(s.readings()) }
+        v.div(key: "drawing", class: "drawing", role: "img", label: about(road)) { v =>
+            v.div(key: "lanes", class: "layer") { v => v.html(web.Html.trusted("<svg viewBox=\"$view\" aria-hidden=\"true\">${road_svg(road)}</svg>")) }
+            v.div(key: "cars", class: "layer") { v => v.html(web.Html.trusted("<svg viewBox=\"$view\" aria-hidden=\"true\">${cars_svg(s.sim)}</svg>")) }
+        }
+        v.div(key: "dials", class: "dials") { v =>
+            for d in s.dials() {
+                let key = d.key.clone()
+                v.label(key: d.key, class: "dial") { v =>
+                    v.span(class: "name") { v => v.text(d.label) }
+                    v.el("input") { v =>
+                        v.attr("type", "range")
+                        v.attr("name", d.key)
+                        v.attr("min", "${d.least}")
+                        v.attr("max", "${d.most}")
+                        v.attr("step", "${d.step}")
+                        v.attr("aria-valuetext", d.value)
+                        v.value("${d.at}")
+                        v.on(web.INPUT) { e => .Some(.Dial(key.clone(), e.value.clone())) }
+                    }
+                    v.el("output") { v => v.text(d.value) }
+                }
+            }
+        }
+        if s.picking {
+            v.section(key: "scenes", class: "scenes", label: "Scenes") { v =>
+                v.h2() { v => v.text("Scenes") }
+                v.ul() { v =>
+                    // The front page, which isn't drawn here.
+                    v.li(key: "highway") { v => v.link("/", class: "scene") { v => v.attr("data-native", ""); v.text(HIGHWAY) } }
+                    for i in 0..all.len() {
+                        let place = Place { scene: all[i].id.clone() }
+                        v.li(key: all[i].id) { v =>
+                            v.link(place.address(), class: if i == s.scene { "scene chosen" } else { "scene" }) { v =>
+                                if i == s.scene { v.aria(.Other("current", "page")) }
+                                v.text(all[i].name)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    v.nav(class: "actions", label: "Road") { v =>
+        if s.running { v.button("pause", "Pause", .Run, class: "primary") } else { v.button("play", "Go", .Run, class: "primary") }
+        v.button("reset", "Reset", .Reset)
+        v.button("brake", "Brake a car", .Brake)
+        if road.has_choice() { v.button("swerve", "Force a change", .Swerve) }
+        v.button("scenes", "Scenes", .Scenes)
+    }
+}

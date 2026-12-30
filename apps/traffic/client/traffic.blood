@@ -1,0 +1,137 @@
+/// Embouteillage's small roads: a road running, and dials for how people drive on it, all on the device. view.blood draws it.
+/// The rules are the canvas page's own (`traffic`); the front page, the living highway, stays at `/` (web/apps/traffic/highway.js).
+namespace traffic.client
+
+pub const HOME: str = "/next/index.html"
+/// One lane, with enough cars for a jam that stays once it has begun.
+pub const FIRST_SCENE: u64 = 1
+/// How often the road moves on: the cars move in steps of 0.1 s whatever this is (`traffic.Sim.run`).
+pub const TICK_MS: i64 = 50
+
+/// Which scene the address names (`?scene=<id>`), or the first.
+@derive(Eq, Show, Default, web.Wire)
+pub struct Place { pub scene: str = "" }
+
+pub fn Place.of(path: str) -> Place {
+    let q = path.split("?").get_cloned(1) ?? ""
+    Place { scene: (try std.url.query_param(q, "scene")).ok() ?? "" }
+}
+
+pub fn Place.address(p: Place) -> str { if p.scene.is_empty() { HOME } else { "$HOME?scene=${txt.url_part(p.scene)}" } }
+
+impl web.Route for Place {
+    fn parse(path: str) -> Option<Self> { .Some(Place.of(path)) }
+    fn href(p: Self) -> str { p.address() }
+}
+
+/// The scene an id names, or the first.
+pub fn scene_of(id: str) -> u64 {
+    let all = traffic.scenes()
+    for i in 0..all.len() { if all[i].id == id { return i } }
+    FIRST_SCENE
+}
+
+pub struct State {
+    pub sim: traffic.Sim = traffic.start(FIRST_SCENE, traffic.Rules {})
+    pub scene: u64 = FIRST_SCENE
+    pub running: bool = true
+    /// Whether the list of scenes is open.
+    pub picking: bool = false
+    /// Counts the timer's turns, so one left over from before a pause or a reset does nothing.
+    pub ticks: u64 = 0
+    /// Someone who'd rather things kept still starts it themselves.
+    pub still: bool = false
+}
+
+/// What's kept of a page that blood-web sets aside and brings back: the scene, how people drive and whether it runs. The road starts over.
+impl web.Wire for State {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "traffic.client.State:1") }
+    fn put(s: Self, mut out: web.WireOut) {
+        let r = s.sim.rules
+        out.u64(s.scene)
+        for b in [s.running, s.picking, s.still] { out.bool(b) }
+        for x in [r.limit, r.eager, r.polite, r.whimsy, r.density ?? -1.0, r.every ?? -1.0] { out.f64(x) }
+    }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let scene = src.u64()?
+        let (running, picking, still) = (src.bool()?, src.bool()?, src.bool()?)
+        let (limit, eager, polite, whimsy) = (src.f64()?, src.f64()?, src.f64()?, src.f64()?)
+        let (density, every) = (src.f64()?, src.f64()?)
+        let rules = traffic.Rules {
+            limit, eager, polite, whimsy,
+            density: if density < 0.0 { .None } else { .Some(density) },
+            every: if every < 0.0 { .None } else { .Some(every) },
+        }
+        let scene = std.num.min(scene, traffic.scenes().len() - 1)
+        State { sim: traffic.start(scene, rules), scene, running, picking, still }
+    }
+}
+
+pub enum Msg {
+    Went(Place)
+    Tick(u64)
+    Run
+    Reset
+    Brake
+    Swerve
+    Scenes
+    /// A dial turned to what its input says.
+    Dial(str, str)
+}
+
+/// Starts `scene` from its beginning, keeping how people drive but not how many there are.
+pub fn State.start(mut s: State, scene: u64) {
+    s.sim = traffic.start(scene, s.sim.rules)
+    s.scene = scene
+    s.ticks += 1
+}
+
+pub fn State.run(mut s: State, on: bool) {
+    s.running = on
+    s.ticks += 1
+}
+
+/// Turns the dial `key` to `at`, as the canvas page does (client/traffic.blood).
+pub fn State.dial(mut s: State, key: str, at: f64) {
+    let r = s.sim.rules
+    if key == "limit" { r.limit = at }
+    else if key == "eager" { r.eager = at / 100.0 }
+    else if key == "polite" { r.polite = at / 100.0 }
+    else if key == "whimsy" { r.whimsy = at / 100.0 }
+    else if key == "density" { r.density = .Some(at) }
+    else if key == "every" { r.every = .Some(at) }
+    s.sim.rules = r
+}
+
+pub fn init(move _p: web.Empty) -> State { State {} }
+
+pub fn mount(mut s: State, env: web.Env, mut _c: web.Cmds<Msg>) {
+    s.still = env.motion != .Full
+    if s.still { s.run(false) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Went(place) => {
+            let scene = scene_of(place.scene)
+            if scene != s.scene { s.start(scene) }
+            s.picking = false
+        },
+        .Tick(n) => { if n == s.ticks && s.running { s.sim.run(TICK_MS.to_f64() / 1000.0); s.ticks += 1 } },
+        .Run => { let on = !s.running; s.run(on) },
+        .Reset => { let scene = s.scene; s.start(scene); s.run(true) },
+        .Brake => s.sim.road.brake_one(),
+        .Swerve => s.sim.road.force_one(),
+        .Scenes => s.picking = !s.picking,
+        .Dial(key, value) => { if (try std.num.parse_f64(value.trim())).ok() is .Some(at) { s.dial(key, at) } },
+    }
+    let _ = c
+}
+
+pub fn islands(mut b: web.Bundle) {
+    let p = web.Part.from("traffic", init, draw, on)
+    b.add(web.Part.on_mount(move p, mount))
+}
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }

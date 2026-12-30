@@ -1,0 +1,11 @@
+/// Embouteillage's small roads, drawn by blood-web beside the canvas page. Built by apps/traffic/build.mjs.
+Package {
+    name: "traffic.client"
+    caps: []
+    ffi: Ffi { symbols: ["bw_call"] }
+    deps: [
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "84b98590412bd3a321cf437b4eb7f6838eec04ff", path: "pkg/web" } }
+        Dep { name: "traffic" }
+        Dep { name: "txt" }
+    ]
+}
