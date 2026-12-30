@@ -842,6 +842,65 @@ made to (`PUT /api/help/{revision}`); one made to an old copy is refused with th
 | Cold visit, 4G | 1,659 ms | 555 ms | 9/3 Mb/s, 40 ms each way |
 | Warm visit | 151 ms (4G 202), 3,818 B, 41 of 45 from the worker | 48 ms (4G 92), 3,524 B, 16 of 18 from the worker | The requests left are `/api/help` (nothing is kept) and `/api/apps` |
 
+### TRMNL
+
+Branch `blood-web-trmnl` from `46d03c0`. The settings page is served at `trmnl.<domain>/next/index.html` from the preview `WEB_DIR`, beside
+the canvas page at `/`. What the display itself fetches (`/api/setup`, `/api/display`, `/api/image`, the PNGs) is the server's and
+unchanged. No server change; nothing outside `apps/trmnl/`, `workspace.blood` and this file changed.
+
+- **Baseline.** `client/trmnl.blood` (273), `client/trmnl_view.blood` (98), `server/trmnl*.blood` (647), `trmnl/` (lineup 175, device
+  116, turns 66), `web/apps/trmnl/app.js` (4; accent graphite, default theme). On a fresh template (`./local-db.sh
+  billding_blood_trmnl_next_template`) `node e2e/trmnl.cjs` is all good. What it promises: only the family gets in; every screen as the
+  display draws it, each over its Show now; a display gets a key, a code and a 1-bit picture, shows its code until claimed, then the
+  rotation; claiming however the code is typed, a wrong code said; leaving a screen out, moving one up, its hours and days; how often it
+  wakes, and the display hears; the buses one way only; showing one until changed, and letting it go; Hali pinned and `/pair`; a quarter
+  of the glance as a saying, and nothing it can't show; a message with a photo, and taking it down; the calendar's address checked and
+  never logged; forgetting a display.
+- **The page.** `apps/trmnl/client/trmnl.blood` (state and changes, reading the server's own `trmnl.State` kept as JSON in `Display`;
+  changes check with the shared `trmnl.Lineup.tidy` first), `view.blood` (`<h1>`, a `<section>` and `<h2>` per part, an `<article>` per
+  display with its chips as a list, the rotation as labelled checkboxes, each screen a `<figure>` with its picture's `alt`, and one
+  `role=dialog` sheet for whatever is being changed: choices as buttons with `aria-current`, forms with native `<select>`s and a
+  `<fieldset>` of days). The sheet makes the page behind `inert`, takes the keyboard to its first field or choice (`Cmds.focus` with the
+  keyed path to it), and Escape shuts it. `trmnl_tests.blood` (10 tests).
+- **Tests.** `node apps/trmnl/build.mjs` then `PLAYWRIGHT=… DB_FROM=<template> node apps/trmnl/tests/preview.cjs`: 82 checks, all good
+  twice in Chromium and twice in WebKit (`BROWSER=webkit`). It covers every promise of `e2e/trmnl.cjs` against a pretend display, plus:
+  signed out (Sign in comes back to `/next/`), someone not in the family sent to ask with `/api/state` 403, headings, `alt` text, focus
+  and `inert` in the sheet, the first screen offering no Move up, Escape, the chosen setting marked, the toast said as a `status` and
+  gone after four seconds, the settings kept by the worker (`trmnl-next-data`) and shown offline with "No connection", a change offline
+  refused and put back, caches apart from the canvas page's, nothing of the canvas page fetched, the shared menu, signing out forgetting
+  what was kept. `blood test` 706/706, `./build.sh`, `node --test tools/apps.test.mjs` (4/4) and `node e2e/trmnl.cjs` pass.
+- **Compared.** `node apps/trmnl/tests/shots.cjs out/compare/trmnl` (kept locally): 390×760 and 1180×760, an admin, one claimed
+  display, a message up. Same palette, cards, chips (the first dark), ✓/○ rotation rows with when under them, and bar. Fixed while
+  comparing: card buttons on a row of their own, setting rows left-aligned, pictures bordered at their own width, a smaller `<h1>`.
+- **Measured** (`node apps/trmnl/tests/measure.cjs current|preview`, `NET=4g`; Chromium 131, 390×760, M1 Max, median of 5, signed in
+  as an admin with one claimed display; readable means the display's card and "Every 15 minutes" are on screen; both pages also fetch
+  the six screen pictures, about 30 KB each, after):
+
+  | Measure | Canvas | blood-web |
+  | --- | --- | --- |
+  | App-specific lines | 382: Blood 371 (2), JS 4, JSON 7 | 978: Blood 754 (3), CSS 127, HTML 30, JS 38, manifest 16, build 13; plus tests 148 Blood, 323 JS |
+  | WASM raw / gzip | `surface.wasm` (all apps) 2,718,424 B | `trmnl.wasm` 433,389 / 179,005 B |
+  | Cold, loopback | 160 ms, 1,239,951 B, 55 requests | 36 ms, 236,814 B, 23 requests |
+  | Cold, 4G | 1,634 ms | 482 ms |
+  | Warm | 150 ms (4G 145), 48,104 B, 39 of 55 from the worker | 43 ms (4G 34), 24,161 B, 16 of 23 from the worker |
+
+  The WASM is the largest preview yet: `trmnl.Lineup.tidy` checks the buses against `bus`'s whole timetable, so it comes along.
+- **Changed behavior:** a change to the rotation or settings is sent at once and needs a connection: offline it's refused with "No
+  connection, so that wasn't changed", and the page goes back to what the server last said. The canvas page queues it (`web/outbox.js`)
+  and sends it later. A sheet's choices and forms are drawn by the page, not the shared `kit` sheet; the calendar address is checked by
+  the server alone (same words; the canvas page checks first with `ical.address`, which needs `.Fs` the client can't have). When a display
+  woke is said at the reader's UTC offset when the page opened (`Opened`), not the canvas page's time-zone turns. The firmware link is a
+  plain link in a new tab.
+- **Regressions:** offline changes aren't kept to send later (above): waiting for the shared outbox (recipe step 6), as the most
+  conservative choice. No Update button, and no look when the page is shown again (it looks every five minutes), as the other previews.
+  The settings are kept apart from the canvas page's (`trmnl.kept.state`), so the first offline visit after switching has nothing.
+- **Handwritten JS:** `adapter.js` 38 lines: the clock's offset and the time as props (2), the rest the message's photo: blood-web can't
+  read a file, so a picked photo is made small (1200 px JPEG, as `web/photos.js`) into a hidden field the form sends, and sending waits
+  for it (re-sent outside the submit event's own turn, which a form otherwise ignores).
+- **What should be shared:** a file-reading field in blood-web (the photo's 30 lines here); a sheet/dialog component, since this one is
+  the third modal-ish panel written by hand across the previews; the shared outbox for blood-web pages, so settings changes can wait
+  offline as on the canvas page; and a pretend TRMNL for tests, now in `e2e/trmnl.cjs`, `preview.cjs`, `shots.cjs` and `measure.cjs`.
+
 ## Later milestones (each requires separate approval)
 
 1. **School:** baseline `client/school.blood` and `server/school.blood`. Prove authenticated

@@ -1,0 +1,383 @@
+/// TRMNL: what the page knows of the family's display, and what changes it. view.blood draws it.
+/// What it shows is the server's own trmnl.State, read as its JSON, and every change answers with all of it again.
+namespace trmnl.client
+
+/// What the page is told when it opens, by adapter.js: how far the reader's clock is from UTC, and the time, both in seconds, for
+/// saying when a display woke. Its schema is 1, then the two as one str ("-25200 1767000000"), as web/blood-web/start.js's `props` writes it.
+@derive(Eq, Show, Default)
+pub struct Opened { pub offset: i64 = 0, pub now: i64 = 0 }
+
+pub fn Opened.of(said: str) -> Opened {
+    let parts = said.trim().split(" ")
+    Opened { offset: number(parts, 0), now: number(parts, 1) }
+}
+
+priv fn number(parts: Vec<str>, i: u64) -> i64 { (try std.num.parse_i64((parts.get_cloned(i) ?? "").trim())).ok() ?? 0 }
+
+impl web.Wire for Opened {
+    fn schema() -> u64 { 1 }
+    fn put(o: Self, mut out: web.WireOut) { out.str("${o.offset} ${o.now}") }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } { Opened.of(src.str()?) }
+}
+
+/// The displays and the family's settings, as the server sent them. trmnl.State is shared with the server, which doesn't know
+/// blood-web, so it's kept as its JSON.
+pub struct Display { pub state: trmnl.State = trmnl.State {} }
+
+impl web.Wire for Display {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "trmnl.client.Display:json") }
+    fn put(d: Self, mut out: web.WireOut) { out.str(std.json.encode(d.state)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(state) = try std.json.decode<trmnl.State>(src.str()?) else { fail .BadData }
+        Display { state }
+    }
+}
+
+/// What's open over the page: a sheet to pick from, a form, or a question. The number is a place among the displays (`Forget`),
+/// all the screens (`Show`), the rotation (`Slot`, `When`) or the glance's quarters (`Corner`).
+@derive(Copy, Eq, Show, web.Wire)
+pub enum Panel { Shut, Message, Claim, Forget(u64), Show(u64), Slot(u64), When(u64), Every, Button, Stops, Calendar, Disconnect, Corner(u64) }
+
+/// `Refused` is someone signed in whom TRMNL hasn't let in, in the server's words.
+@derive(Eq, Show, web.Wire)
+pub enum Load { Loading, SignedOut, Refused(str), Ready, Failed(str) }
+
+@derive(web.Wire)
+pub struct State {
+    pub opened: Opened = Opened {}
+    pub display: Display = Display {}
+    /// What the server last said, for going back to when a change doesn't get there.
+    pub saved: Display = Display {}
+    pub load: Load = .Loading
+    /// Whether the server has answered on this visit. Until it has, what shows is what this device kept.
+    pub fresh: bool = false
+    /// The last look at the server found no connection.
+    pub away: bool = false
+    pub open: Panel = .Shut
+    /// What's typed in the open form's one text field.
+    pub typed: str = ""
+    /// Why the last change didn't happen, in the server's words.
+    pub trouble: str = ""
+    /// What to say once the change on its way has worked, and then what was said, for a few seconds.
+    pub news: str = ""
+    pub said: str = ""
+    /// A change waiting for the server.
+    pub sending: bool = false
+    /// The settings the pictures were last drawn from, and how many times they've changed: the pictures are asked for again with each.
+    pub drawn: str = ""
+    pub version: u64 = 0
+    /// How many times the page has looked again, and how many things it has said. A timer is set once for each name, so each names the next.
+    pub looks: u64 = 0
+    pub says: u64 = 0
+}
+
+pub enum Msg {
+    /// What this device kept from the last visit, and what the server says now.
+    Kept(Result<web.Reply, web.FetchErr>)
+    Got(Result<web.Reply, web.FetchErr>)
+    /// What the server said to a change.
+    Done(Result<web.Reply, web.FetchErr>)
+    Again
+    Open(Panel)
+    Shut
+    Typed(str)
+    /// The open form, sent.
+    Submit(web.Form)
+    /// A choice from the open sheet, as it's labelled.
+    Pick(str)
+    Unpin
+    TakeDown
+    /// By place among the displays.
+    Claim(u64)
+    /// By place among all the screens.
+    Add(u64)
+    /// By place in the rotation.
+    Toggle(u64)
+    Forget
+    Disconnect
+    Hush(u64)
+}
+
+/// Everything the page shows. The worker (web/blood-web/sw.js) keeps the last good answer on the device, and gives it back for `?kept`.
+pub const STATE: str = "/api/state"
+
+/// How often an open page looks for news, in seconds, and how long something said stays.
+pub const EVERY: i64 = 300
+pub const SAYING: i64 = 4
+
+pub const NONSENSE: str = "The server's answer didn't make sense. Reload the page."
+pub const HOME: str = "/next/index.html"
+pub const SIGN_IN: str = "/auth/signin?return=%2Fnext%2Findex.html"
+
+/// Showing a screen now, for how long.
+pub fn show_modes() -> Vec<(str, str)> { [("once", "On the next wake only"), ("hour", "For an hour"), ("pin", "Until I change it")] }
+
+pub const WHEN: str = "Change when it shows"
+pub const UP: str = "Move it up"
+pub const DOWN: str = "Move it down"
+pub const NOWHERE: str = "Nowhere else"
+
+/// "Every 15 minutes"
+pub fn every(minutes: u64) -> str { if minutes < 60 { "Every $minutes minutes" } else if minutes == 60 { "Every hour" } else { "Every ${minutes / 60} hours" } }
+
+/// What the server said, or this device kept, of everything the page shows.
+pub fn State.take(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bool) {
+    match reply {
+        .Ok(r) => {
+            let .Ok(state) = try std.json.decode<trmnl.State>(r.text()) else {
+                if !kept && s.load != .Ready { s.load = .Failed(NONSENSE) }
+                return
+            }
+            // A kept copy never replaces what the server has said, and nothing replaces a change on its way.
+            if kept && s.fresh { return }
+            if s.sending { return }
+            s.show(state)
+            if !kept { s.fresh = true; s.away = false }
+        },
+        // The worker forgets what it kept when the server says either.
+        .Err(.Status(401, _)) => { if !kept { s.load = .SignedOut; s.display = Display {}; s.fresh = false } },
+        .Err(.Status(403, why)) => { if !kept { s.load = .Refused(why.clone()); s.display = Display {}; s.fresh = false } },
+        .Err(.Status(code, why)) if code != 504u16 => {
+            if !kept && s.load != .Ready { s.load = .Failed(if why.is_empty() || why.len() > 200 { "That didn't work ($code)." } else { why.clone() }) }
+        },
+        // The worker says 504 when there's no connection.
+        .Err(_) => {
+            if kept { return }
+            s.away = true
+            if s.load == .Loading { s.load = .Failed("No connection, and the display's settings aren't on this device yet.") }
+        },
+    }
+}
+
+priv fn State.show(mut s: State, move state: trmnl.State) {
+    let now = "${std.json.encode(state.config)} ${state.calendar ?? ""}"
+    if now != s.drawn { s.drawn = now; s.version += 1 }
+    s.saved = Display { state: state.clone() }
+    s.display = Display { state }
+    s.load = .Ready
+}
+
+/// Asks the server for a change that has to work now, and says `news` when it has.
+priv fn State.tell(mut s: State, method: web.Method, path: str, body: str, news: str, mut c: web.Cmds<Msg>) {
+    s.trouble = ""
+    s.news = news.clone()
+    s.sending = true
+    c.fetch("done", path, web.FetchOptions { method, body: if body.is_empty() { .None } else { .Json(body.clone()) } })
+}
+
+/// Shows the settings `l` at once, and sends them. False, saying why, when they won't do.
+pub fn State.set_lineup(mut s: State, move l: trmnl.Lineup, mut c: web.Cmds<Msg>) -> bool {
+    if l.tidy() is .Some(why) { s.trouble = why; return false }
+    let body = std.json.encode(l)
+    s.display.state.config = move l
+    s.tell(.Put, "/api/config", body, "", mut c)
+    true
+}
+
+/// "5:30 PM" today, or "Mon, 5:30 PM" another day, where the reader is.
+pub fn State.when_here(s: State, iso: str) -> str {
+    let .Ok(t) = try std.time.parse_rfc3339(iso) else { return "" }
+    let at = std.time.at_offset(t, s.opened.offset)
+    let today = std.time.at_offset(std.time.Timestamp { ns: s.opened.now * 1_000_000_000 }, s.opened.offset).date
+    if txt.days_after(at.date, today) == 0 { bus.clock(at.time.hour.to_u64() * 60 + at.time.minute.to_u64()) } else { txt.day_and_time(at) }
+}
+
+/// "6 AM" to "11 PM", or "1 AM" to "midnight".
+pub fn hours(from: u64, to: u64) -> Vec<str> { [trmnl.hour_text(h) for h in from..=to] }
+
+/// The hour in `from..=to` that's written as `text`.
+pub fn hour_of(text: str, from: u64, to: u64) -> u64 {
+    for h in from..=to { if trmnl.hour_text(h) == text { return h } }
+    from
+}
+
+/// What the choices in the open sheet are, and which is chosen now.
+pub fn State.choices(s: State) -> (Vec<str>, str) {
+    let l = s.display.state.config
+    match s.open {
+        .Show(_) => ([label.clone() for (_, label) in show_modes()], ""),
+        .Slot(i) => {
+            let what: Vec<str> = [WHEN]
+            if i > 0 { what.push(UP.clone()) }
+            if i + 1 < l.playlist.len() { what.push(DOWN.clone()) }
+            (what, "")
+        },
+        .Every => ([every(n) for n in trmnl.sleeps()], every(l.refreshMinutes)),
+        .Button => {
+            let now: str = ""
+            for (id, label) in trmnl.buttons() { if id == l.button { now = label.clone() } }
+            ([label.clone() for (_, label) in trmnl.buttons()], now)
+        },
+        .Corner(i) => ([title.clone() for (_, title) in trmnl.corners(s.display.state.kids)], if i < l.corners.len() { trmnl.corner_title(l.corners[i], s.display.state.kids) } else { "" }),
+        _ => ([], ""),
+    }
+}
+
+/// Does what was picked from the open sheet.
+priv fn State.pick(mut s: State, choice: str, mut c: web.Cmds<Msg>) {
+    let l = s.display.state.config.clone()
+    match s.open {
+        .Show(i) => {
+            let all = trmnl.screens()
+            for (mode, label) in show_modes() {
+                if label == choice && i < all.len() { s.tell(.Post, "/api/show", std.json.encode(trmnl.ShowNow { screen: all[i].id.clone(), mode: mode.clone() }), "It shows when the display next wakes", mut c) }
+            }
+        },
+        .Slot(i) => {
+            if choice == WHEN { if i < l.playlist.len() { s.open = .When(i); s.trouble = "" }; return }
+            let to = if choice == UP { i - std.num.min(i, 1) } else { i + 1 }
+            if i >= l.playlist.len() || to >= l.playlist.len() || to == i { return }
+            let moved = l.playlist[i].clone()
+            l.playlist[i] = l.playlist[to].clone()
+            l.playlist[to] = moved
+            if s.set_lineup(l, mut c) { s.open = .Shut }
+        },
+        .Every => { for n in trmnl.sleeps() { if every(n) == choice { l.refreshMinutes = n } }; if s.set_lineup(l, mut c) { s.open = .Shut } },
+        .Button => { for (id, label) in trmnl.buttons() { if label == choice { l.button = id.clone() } }; if s.set_lineup(l, mut c) { s.open = .Shut } },
+        .Corner(i) => {
+            if i >= l.corners.len() { return }
+            for (id, title) in trmnl.corners(s.display.state.kids) { if title == choice { l.corners[i] = id.clone() } }
+            if s.set_lineup(l, mut c) { s.open = .Shut }
+        },
+        _ => {},
+    }
+}
+
+/// Does what the open form asks.
+priv fn State.submit(mut s: State, f: web.Form, mut c: web.Cmds<Msg>) {
+    let l = s.display.state.config.clone()
+    match s.open {
+        .Claim => { let code = (f.get("code") ?? s.typed).trim(); if !code.is_empty() { s.claim(code, mut c) } },
+        .Message => {
+            let text = (f.get("text") ?? s.typed).trim()
+            let photo = f.get("photo") ?? ""
+            if text.is_empty() && photo.is_empty() { s.trouble = "Write something or pick a photo."; return }
+            if txt.count_chars(text) > trmnl.MAX_MESSAGE { s.trouble = "Keep the message under ${trmnl.MAX_MESSAGE} characters."; return }
+            s.tell(.Post, "/api/message", std.json.encode(trmnl.NewMessage { text, photo }), "Sent. It shows when the display next wakes", mut c)
+        },
+        // The server checks the address, and says what's wrong with it in the same words the canvas page uses.
+        .Calendar => {
+            let url = (f.get("url") ?? s.typed).trim()
+            if url.is_empty() { s.trouble = "Paste the calendar's secret iCal address. It starts with https:// or webcal://."; return }
+            s.tell(.Put, "/api/calendar", std.json.encode(trmnl.CalendarLink { url }), "Connected. It's on the glance when the display next wakes", mut c)
+        },
+        .When(i) => {
+            if i >= l.playlist.len() { return }
+            let on = f.all("days")
+            l.playlist[i].from = hour_of(f.get("from") ?? "", 0, 23)
+            l.playlist[i].until = hour_of(f.get("until") ?? "", 1, 24)
+            l.playlist[i].days = [d for d in 1..=7u64 if on.contains(trmnl.day_name(d))]
+            if s.set_lineup(l, mut c) { s.open = .Shut }
+        },
+        .Stops => {
+            l.busFrom = f.get("from") ?? l.busFrom
+            l.busTo = f.get("to") ?? l.busTo
+            let also = f.get("also") ?? NOWHERE
+            l.busAlsoTo = if also == NOWHERE { "" } else { also }
+            if s.set_lineup(l, mut c) { s.open = .Shut }
+        },
+        _ => {},
+    }
+}
+
+priv fn State.claim(mut s: State, code: str, mut c: web.Cmds<Msg>) {
+    let tidy: str = ""
+    for ch in std.text.upper(code).chars() { if std.text.is_alphanumeric(ch) { tidy.push_char(ch) } }
+    s.tell(.Post, "/api/devices/$tidy/claim", "", "Claimed. It shows your screens when it next wakes", mut c)
+}
+
+/// What the server said to a change. Every answer is everything the page shows; a refusal leaves what was open, to try again.
+pub fn State.done(mut s: State, reply: Result<web.Reply, web.FetchErr>) {
+    s.sending = false
+    match reply {
+        .Ok(r) => {
+            let .Ok(state) = try std.json.decode<trmnl.State>(r.text()) else { s.trouble = NONSENSE; return }
+            s.show(state)
+            s.open = .Shut
+            s.fresh = true
+            s.away = false
+            if !s.news.is_empty() { s.said = s.news.clone(); s.says += 1 }
+        },
+        .Err(.Status(401, _)) => { s.load = .SignedOut; s.display = Display {} },
+        .Err(.Status(403, why)) => { s.load = .Refused(why.clone()); s.display = Display {} },
+        .Err(.Status(code, why)) if code != 504u16 => { s.display = s.saved.clone_display(); s.trouble = if why.is_empty() || why.len() > 300 { "That didn't work ($code). Try again." } else { why.clone() } },
+        // Nothing is kept to send later: as with any change here, it needs a connection.
+        .Err(_) => { s.display = s.saved.clone_display(); s.away = true; s.trouble = "No connection, so that wasn't changed. Try again when there is one." },
+    }
+    s.news = ""
+}
+
+priv fn Display.clone_display(d: Display) -> Display { Display { state: d.state.clone() } }
+
+pub fn init(move o: Opened) -> State { State { opened: o } }
+
+pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+    c.fetch("kept", "$STATE?kept")
+    c.fetch("state", STATE)
+}
+
+/// Where the open sheet or form takes the keyboard first: its first field, or its first choice. Each key on the way is a step in its id.
+pub fn first_of(p: Panel) -> web.Id {
+    let sheet = web.Id.root().child("sheet")
+    match p {
+        .Claim => sheet.child("form").child("code"),
+        .Message => sheet.child("form").child("text"),
+        .Calendar => sheet.child("form").child("url"),
+        .When(_) | .Stops => sheet.child("form").child("from"),
+        .Forget(_) | .Disconnect => sheet.child("cancel"),
+        _ => sheet.child("choice-0"),
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Kept(reply) => s.take(reply, true),
+        .Got(reply) => s.take(reply, false),
+        .Done(reply) => { s.done(reply); if s.load == .Ready { c.fetch("state", STATE) } },
+        .Again => { s.looks += 1; if s.load != .Ready { s.load = .Loading }; c.fetch("state", STATE) },
+        .Open(p) => {
+            s.trouble = ""
+            s.typed = ""
+            s.open = p
+            c.focus(first_of(s.open))
+        },
+        .Shut => { s.open = .Shut; s.trouble = "" },
+        .Typed(text) => s.typed = text,
+        .Submit(f) => { if !s.sending { s.submit(f, mut c) } },
+        .Pick(choice) => { if !s.sending { s.pick(choice, mut c) } },
+        .Unpin => s.tell(.Delete, "/api/show", "", "Back to the rotation", mut c),
+        .TakeDown => s.tell(.Delete, "/api/message", "", "Taken down", mut c),
+        .Claim(i) => { if i < s.display.state.devices.len() { let code = s.display.state.devices[i].friendlyId.clone(); s.claim(code, mut c) } },
+        .Add(i) => {
+            let all = trmnl.screens()
+            if i >= all.len() { return }
+            let l = s.display.state.config.clone()
+            l.playlist.push(trmnl.Slot { screen: all[i].id.clone() })
+            let _ = s.set_lineup(l, mut c)
+        },
+        .Toggle(i) => {
+            let l = s.display.state.config.clone()
+            if i >= l.playlist.len() { return }
+            l.playlist[i].on = !l.playlist[i].on
+            let _ = s.set_lineup(l, mut c)
+        },
+        .Forget => {
+            let .Forget(i) = s.open else { return }
+            if i >= s.display.state.devices.len() { return }
+            let code = s.display.state.devices[i].friendlyId.clone()
+            s.tell(.Delete, "/api/devices/$code", "", "Forgotten", mut c)
+        },
+        .Disconnect => s.tell(.Delete, "/api/calendar", "", "Disconnected", mut c),
+        .Hush(n) => { if n == s.says { s.said = "" } },
+    }
+}
+
+pub fn part() -> web.Part<State, Msg, Opened> {
+    let p = web.Part.from("trmnl", init, draw, on)
+    web.Part.on_mount(move p, mount)
+}
+
+pub fn islands(mut b: web.Bundle) { b.add(part()) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }

@@ -1,0 +1,13 @@
+/// TRMNL's settings page in the browser, drawn by blood-web: the second implementation, beside client/trmnl.blood. Built by apps/trmnl/build.mjs.
+/// The display's own pictures are still drawn by the server (server/trmnl.blood); this is only the page people use.
+Package {
+    name: "trmnl.client"
+    caps: []
+    ffi: Ffi { symbols: ["bw_call"] }
+    deps: [
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "84b98590412bd3a321cf437b4eb7f6838eec04ff", path: "pkg/web" } }
+        Dep { name: "trmnl" }
+        Dep { name: "bus" }
+        Dep { name: "txt" }
+    ]
+}

@@ -1,0 +1,148 @@
+namespace trmnl.client
+
+fn reply(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
+    if status == 200u16 { .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
+}
+
+/// What the server answers: the first settings, and one display that has woken.
+fn answer(devices: str) -> str { "{\"config\":${std.json.encode(trmnl.Lineup {})},\"devices\":$devices,\"publicUrl\":\"http://trmnl.localhost\"}" }
+const ONE: str = "[{\"friendlyId\":\"AZSKLY\",\"claimed\":true,\"firmware\":\"1.5.0\",\"wifiRssi\":-65,\"batteryPercent\":64,\"lastSeen\":\"2026-12-30T10:53:00Z\"}]"
+
+/// What was asked of the server, as "METHOD url".
+fn asked(c: web.Cmds<Msg>) -> Vec<str> { ["${h.method} ${h.url}" for h in c.host if h.kind == 1u8] }
+
+fn ready() -> State {
+    let s = State { opened: Opened { offset: -25200, now: 1798628033 } }
+    on(mut s, .Got(reply(200u16, answer(ONE))), mut web.Cmds.new<Msg>())
+    s
+}
+
+test "the page is told where the reader's clock is, and copes with nonsense" {
+    assert Opened.of("-25200 1798628033") == Opened { offset: -25200, now: 1798628033 }
+    assert Opened.of("") == Opened {} && Opened.of("x 5") == Opened { offset: 0, now: 5 }
+}
+
+test "a display says when it woke where the reader is, and what else it said of itself" {
+    let s = ready()
+    // 10:53 UTC is 3:53 AM in Mountain time, the same day as now there.
+    assert s.chips(s.display.state.devices[0]) == ["woke 3:53 AM", "battery 64%", "good Wi-Fi", "firmware 1.5.0"]
+    assert s.when_here("2026-12-28T18:00:00Z") == "Dec 28, 2026, 11:00 AM"
+    assert signal(-50) == "strong Wi-Fi" && signal(-85) == "very weak Wi-Fi"
+}
+
+test "what this device kept shows at once, never over what the server says, and with no connection says so" {
+    let s = State {}
+    on(mut s, .Kept(reply(200u16, answer(ONE))), mut web.Cmds.new<Msg>())
+    assert s.load == .Ready && !s.fresh && s.display.state.devices.len() == 1
+    on(mut s, .Got(reply(504u16, "")), mut web.Cmds.new<Msg>())
+    assert s.load == .Ready && s.away
+    on(mut s, .Got(reply(200u16, answer("[]"))), mut web.Cmds.new<Msg>())
+    assert s.fresh && !s.away && s.display.state.devices.is_empty()
+    on(mut s, .Kept(reply(200u16, answer(ONE))), mut web.Cmds.new<Msg>())
+    assert s.display.state.devices.is_empty()
+    let none = State {}
+    on(mut none, .Kept(.Err(.NoContent)), mut web.Cmds.new<Msg>())
+    on(mut none, .Got(.Err(.Offline)), mut web.Cmds.new<Msg>())
+    assert none.load == .Failed("No connection, and the display's settings aren't on this device yet.")
+}
+
+test "signed out and not let in are said in the server's words" {
+    let s = ready()
+    on(mut s, .Got(reply(401u16, "")), mut web.Cmds.new<Msg>())
+    assert s.load == .SignedOut && s.display.state.devices.is_empty()
+    let t = State {}
+    on(mut t, .Got(reply(403u16, "Ask to use TRMNL")), mut web.Cmds.new<Msg>())
+    assert t.load == .Refused("Ask to use TRMNL")
+}
+
+test "leaving a screen out shows at once and sends all the settings; a refusal puts them back and says why" {
+    let s = ready()
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Toggle(1), mut c)
+    assert !s.display.state.config.playlist[1].on && s.sending && asked(c) == ["PUT /api/config"]
+    on(mut s, .Done(reply(400u16, "Each screen needs at least one day.")), mut web.Cmds.new<Msg>())
+    assert s.display.state.config.playlist[1].on && s.trouble == "Each screen needs at least one day." && !s.sending
+    on(mut s, .Toggle(1), mut web.Cmds.new<Msg>())
+    on(mut s, .Done(.Err(.Offline)), mut web.Cmds.new<Msg>())
+    assert s.display.state.config.playlist[1].on && s.trouble.starts_with("No connection, so that wasn't changed")
+}
+
+test "moving a screen up, and when it shows, from the sheet and the form" {
+    let s = ready()
+    on(mut s, .Open(.Slot(2)), mut web.Cmds.new<Msg>())
+    assert s.choices().0 == [WHEN, UP, DOWN]
+    on(mut s, .Pick(UP), mut web.Cmds.new<Msg>())
+    assert s.display.state.config.playlist[1].screen == "groceries" && s.open == .Shut
+    on(mut s, .Done(reply(200u16, answer(ONE))), mut web.Cmds.new<Msg>())
+    on(mut s, .Open(.Slot(1)), mut web.Cmds.new<Msg>())
+    on(mut s, .Pick(WHEN), mut web.Cmds.new<Msg>())
+    assert s.open == .When(1)
+    let f = web.Form.new()
+    f.add("from", "6 AM"); f.add("until", "10 PM")
+    for d in ["Mon", "Tue", "Wed", "Thu", "Fri"] { f.add("days", d) }
+    on(mut s, .Submit(f), mut web.Cmds.new<Msg>())
+    let slot = s.display.state.config.playlist[1]
+    assert slot.from == 6 && slot.until == 22 && slot.days == [1, 2, 3, 4, 5] && slot.when() == "Weekdays, 6 AM to 10 PM"
+}
+
+test "settings that won't do are caught before asking, and the form stays open to fix them" {
+    let s = ready()
+    on(mut s, .Open(.When(0)), mut web.Cmds.new<Msg>())
+    let f = web.Form.new()
+    f.add("from", "10 PM"); f.add("until", "6 AM"); f.add("days", "Mon")
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Submit(f), mut c)
+    assert s.trouble == "Each screen's hours have to start before they end." && s.open == .When(0) && asked(c).is_empty()
+}
+
+test "a message needs words or a photo, and not too many words" {
+    let s = ready()
+    on(mut s, .Open(.Message), mut web.Cmds.new<Msg>())
+    on(mut s, .Submit(web.Form.new()), mut web.Cmds.new<Msg>())
+    assert s.trouble == "Write something or pick a photo."
+    let long = web.Form.new()
+    long.add("text", std.text.join(["word" for _ in 0..60u64], " "))
+    on(mut s, .Submit(long), mut web.Cmds.new<Msg>())
+    assert s.trouble == "Keep the message under 280 characters." && s.open == .Message
+    let ok = web.Form.new()
+    ok.add("text", "Back at six"); ok.add("photo", "aGk=")
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Submit(ok), mut c)
+    assert asked(c) == ["POST /api/message"] && s.news == "Sent. It shows when the display next wakes"
+    on(mut s, .Done(reply(200u16, answer(ONE))), mut web.Cmds.new<Msg>())
+    assert s.said == "Sent. It shows when the display next wakes" && s.open == .Shut
+    on(mut s, .Hush(s.says), mut web.Cmds.new<Msg>())
+    assert s.said.is_empty()
+}
+
+test "a code is claimed however it's typed, and showing now, forgetting and the calendar go to their own addresses" {
+    let s = ready()
+    on(mut s, .Open(.Claim), mut web.Cmds.new<Msg>())
+    let f = web.Form.new()
+    f.add("code", " az-skly ")
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Submit(f), mut c)
+    assert asked(c) == ["POST /api/devices/AZSKLY/claim"]
+    s.sending = false
+    on(mut s, .Open(.Show(0)), mut web.Cmds.new<Msg>())
+    let shown = web.Cmds.new<Msg>()
+    on(mut s, .Pick("Until I change it"), mut shown)
+    assert asked(shown) == ["POST /api/show"]
+    s.sending = false
+    on(mut s, .Open(.Forget(0)), mut web.Cmds.new<Msg>())
+    let gone = web.Cmds.new<Msg>()
+    on(mut s, .Forget, mut gone)
+    assert asked(gone) == ["DELETE /api/devices/AZSKLY"]
+    s.sending = false
+    on(mut s, .Open(.Every), mut web.Cmds.new<Msg>())
+    assert s.choices().1 == "Every 15 minutes"
+    on(mut s, .Pick("Every hour"), mut web.Cmds.new<Msg>())
+    assert s.display.state.config.refreshMinutes == 60
+}
+
+test "it opens with what was kept, then asks the server" {
+    let c = web.Cmds.new<Msg>()
+    mount(mut State {}, web.Env {}, mut c)
+    assert asked(c) == ["GET /api/state?kept", "GET /api/state"]
+    assert hours(1, 24).len() == 24 && hour_of("midnight", 1, 24) == 24 && hour_of("noon", 0, 23) == 12
+}

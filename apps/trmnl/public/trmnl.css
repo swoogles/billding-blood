@@ -1,0 +1,127 @@
+/* What TRMNL looks like. Colors come from /next/theme.css (kit/theme.blood), in its own (graphite); this says where things go and how big. */
+html { height: 100% }
+body {
+  margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);
+  display: grid; grid-template: "main main" 1fr "actions apps" auto / minmax(0, 1fr) auto;
+  background: var(--paper); color: var(--ink); font: 17px/1.45 system-ui, sans-serif;
+}
+/* Blood draws into #trmnl; its parts take their places in the page's grid. */
+#trmnl { display: contents }
+:focus-visible { outline: 3px solid var(--purple); outline-offset: 2px }
+h1 { margin: 0 0 4px; font-size: 30px; line-height: 1.15; font-weight: 800; color: var(--ink) }
+h2 { margin: 18px 0 2px; font-size: 19px; font-weight: 650; color: var(--ink) }
+h3 { margin: 0; font-size: 17px; font-weight: 500 }
+p, ul, figure { margin: 0 }
+
+main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 24px max(16px, env(safe-area-inset-left)) 40px; display: flex; flex-direction: column; gap: 12px }
+main > *, main section > * { width: 100%; max-width: 688px; margin-inline: auto; box-sizing: border-box }
+main section { display: flex; flex-direction: column; gap: 10px }
+main.note { justify-content: center; text-align: center }
+main.note :is(a, button) { align-self: center; width: auto }
+.note:not(main) { color: var(--soft) }
+
+/* No connection, and trouble. */
+.away, .failed { padding: 10px 14px; border-radius: 12px; background: var(--tint); border: 1px solid var(--purple); font-size: 16px }
+.failed { background: var(--card); border-color: var(--red); color: var(--red) }
+
+/* What's showing now, the message, and each display, as the canvas page's cards. */
+.card { display: grid; gap: 4px; padding: 14px 12px 12px 14px; border: 1px solid var(--edge); border-radius: 14px; background: var(--card) }
+.card > button { justify-self: end; margin-top: 6px }
+.quote .label { color: var(--soft); font-size: 15px }
+.quote .words { font-size: 25px; line-height: 1.25; font-weight: 800 }
+.quote .foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--soft); font-size: 15px }
+.device { display: grid; gap: 10px }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; list-style: none }
+.chips li { padding: 4px 12px; border-radius: 20px; background: var(--tint); font-size: 15px; font-weight: 700 }
+.chips li:first-child { background: var(--purple); color: var(--card) }
+.line { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+
+/* The rotation: each screen ticked on or off, with when it may show under it, and Change beside it. */
+.rotation { display: grid; gap: 10px; padding: 0; list-style: none }
+.rotation li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px }
+.option { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 10px; background: var(--tint); cursor: pointer }
+.option:has(input:not(:checked)) { background: none; border-color: transparent }
+/* Ticked or not, as the canvas page marks it: ✓ or ○, the box itself still the one a screen reader and the keyboard have. */
+.option input { appearance: none; display: grid; place-items: center; width: 22px; height: 22px; margin: 0; font-size: 19px; line-height: 1; color: var(--ink) }
+.option input::after { content: "○" }
+.option input:checked::after { content: "✓" }
+.rotation .when { grid-column: 1; padding-left: 46px; color: var(--soft); font-size: 15px }
+
+/* Buttons and links that act. */
+main button, main a.primary, main a.quiet, .sheet button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; box-sizing: border-box;
+  border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--ink); font: 600 16px system-ui, sans-serif; text-decoration: none; cursor: pointer;
+}
+:is(main, .sheet) :is(button, a).primary { background: var(--purple); border-color: var(--purple); color: var(--card) }
+:is(main, .sheet) :is(button, a).quiet { border-color: var(--paper); background: var(--paper); color: var(--soft); font-weight: 500 }
+:is(main, .sheet) button:disabled { opacity: .5; cursor: default }
+/* A setting as it is, over what it's about; and a screen to add. Both whole rows, as the canvas page's. */
+main button:is(.setting, .pick) { display: grid; justify-content: stretch; justify-items: start; width: 100%; gap: 2px; min-height: 54px; padding: 10px 14px; text-align: left; font-weight: 500 }
+.setting .title { font-size: 17px }
+.setting .when { color: var(--soft); font-size: 15px }
+
+/* Each screen as the display draws it, its button under it. */
+figure { display: grid; gap: 8px }
+figure img { display: block; justify-self: start; width: auto; max-width: 100%; height: auto; max-height: 300px; border: 1px solid var(--edge); border-radius: 6px; background: var(--card); box-sizing: border-box }
+
+/* Something said for a moment, over the page, as the canvas page's notice. */
+.said { position: fixed; z-index: 3; left: 50%; top: calc(24px + env(safe-area-inset-top)); transform: translateX(-50%); max-width: min(360px, calc(100vw - 48px)); box-sizing: border-box; padding: 10px 22px; border: 2px solid var(--card); border-radius: 28px; background: var(--purple); color: var(--card); font-size: 18px; line-height: 1.25 }
+
+/* A sheet or form over the page, which is out of reach behind it. */
+.shade { position: fixed; inset: 0; z-index: 1; background: var(--ink); opacity: .45 }
+.sheet { position: fixed; z-index: 2; left: 50%; bottom: 0; transform: translateX(-50%); width: min(100vw, 560px); max-height: 88dvh; overflow: auto; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 12px; padding: 22px 20px calc(20px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; background: var(--card) }
+.sheet h2 { margin: 0; font-size: 22px; font-weight: 800 }
+.choices { display: grid; gap: 8px; padding: 0; list-style: none }
+.choices button { width: 100%; justify-content: flex-start; min-height: 52px; font-weight: 500 }
+.choices button.chosen { border-color: var(--purple); background: var(--tint); font-weight: 700 }
+.sheet form { display: grid; gap: 14px }
+.sheet label { display: grid; gap: 4px; color: var(--soft) }
+.sheet :is(input:not([type=checkbox]), select, textarea) { min-height: 46px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 10px; font: 17px system-ui, sans-serif; background: var(--card); color: var(--ink) }
+.sheet textarea { min-height: 96px; padding: 10px 12px; resize: vertical }
+.sheet input[type=file] { padding: 10px 12px }
+.days { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0 }
+.days legend { padding: 0 0 6px; color: var(--soft) }
+.days label { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid var(--edge); border-radius: 10px; color: var(--ink) }
+.days input { width: 20px; height: 20px; margin: 0; accent-color: var(--purple) }
+.sheet .buttons { display: flex; gap: 10px }
+@media (min-width: 700px) { .sheet { bottom: auto; top: 50%; transform: translate(-50%, -50%); border-radius: 18px } }
+
+/* The bar along the bottom: what can be done here, then the way to the other apps. */
+.actions, #apps {
+  display: flex; align-items: stretch; background: var(--card); border-top: 1px solid var(--edge);
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+}
+.actions { grid-area: actions; gap: 6px; overflow-x: auto; scrollbar-width: none }
+#apps { grid-area: apps; grid-column: 1 / -1; justify-content: flex-end }
+.actions + #apps, body:has(.actions) #apps { grid-column: apps }
+/* Each list on its own, not :is(.actions, #apps), which would give the id's weight to both and outweigh .primary below. */
+.actions :is(a, button), #apps :is(a, button) {
+  flex: 1 0 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px;
+  padding: 2px 8px; border: 0; border-radius: 12px; background: none; color: var(--soft);
+  font: 600 13px/1.1 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
+}
+#apps :is(a, button) { flex: 0 0 64px }
+/* On a wide screen the bar's buttons stay under the 720 px the page is read in, as the canvas bar's do. */
+.actions { padding-left: max(6px, calc(50vw - 360px)) }
+#apps { padding-right: max(6px, calc(50vw - 360px)) }
+.actions svg, #apps svg { width: 23px; height: 23px; padding: 2px 10px; border-radius: 20px }
+.actions button > span { display: contents }
+/* The main thing to do, as the canvas bar has it: its icon on a disc of TRMNL's color. */
+.actions .primary { color: var(--ink); font-weight: 750 }
+.actions .primary svg { background: var(--purple); color: var(--card); width: 27px; height: 27px; padding: 8px; border-radius: 50% }
+@media (hover: hover) { .actions :is(a, button):hover, #apps :is(a, button):hover { background: var(--paper) } }
+
+/* Very narrow, or zoomed in a long way: the way to the other apps goes under the rest. */
+@media (max-width: 359px) {
+  body { grid-template: "main" 1fr "actions" auto "apps" auto / minmax(0, 1fr) }
+  #apps, .actions + #apps, body:has(.actions) #apps { grid-column: 1; border-top: 0; padding-top: 0 }
+}
+@media (min-width: 700px) { h1 { font-size: 34px } }
+
+/* Installing, as the menu offers it (web/menu.css places it; this is how a dialog looks here). */
+#install { box-sizing: border-box; border: 1px solid var(--edge); border-radius: 14px; padding: 20px; color: var(--ink); background: var(--card) }
+#install::backdrop { background: #0006 }
+#install h2 { margin: 0 0 6px; font-size: 20px; color: var(--ink) }
+#install .primary { min-height: 44px; border: 0; border-radius: 12px; background: var(--purple); color: var(--card); font: 650 17px system-ui, sans-serif }
+#offer { grid-column: 1 / -1 }

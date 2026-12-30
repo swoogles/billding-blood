@@ -1,0 +1,358 @@
+/// What's on TRMNL's screen: the displays, the rotation, the settings, the glance's quarters and every screen as the display draws
+/// it, with a sheet or form over them for whatever is being changed. trmnl.css lays it out.
+namespace trmnl.client
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.on_fetch("kept") { move reply => .Kept(move reply) }
+    v.on_fetch("state") { move reply => .Got(move reply) }
+    v.on_fetch("done") { move reply => .Done(move reply) }
+    match s.load {
+        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading the display's settings…") } },
+        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+            v.h1() { v => v.text("TRMNL") }
+            v.p() { v => v.text("Sign in to pick what the display shows.") }
+            // data-native: blood-web's router leaves it to the browser, since signing in is another page.
+            v.link(SIGN_IN, class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
+        },
+        .Refused(why) => v.main_el(key: "refused", class: "note") { v =>
+            v.h1() { v => v.text("TRMNL") }
+            v.p(role: "alert") { v => v.text(why) }
+            v.p() { v => v.text("Account, below, signs in as someone else.") }
+        },
+        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+            v.h1() { v => v.text("TRMNL") }
+            v.p(role: "alert") { v => v.text(why) }
+            v.button("again", "Try again", .Again, class: "primary")
+        },
+        .Ready => {
+            v.after("again-${s.looks}", std.time.seconds(EVERY), .Again)
+            settings(s, mut v)
+            if s.open != .Shut { sheet(s, mut v) }
+            v.nav(key: "actions", class: "actions", label: "TRMNL") { v =>
+                action("write", "Send a message", PENCIL, .Message, true, mut v)
+                action("claim", "Claim a display", LINES, .Claim, false, mut v)
+            }
+        },
+    }
+    if !s.said.is_empty() {
+        let hush = "hush-${s.says}"
+        v.after(hush, std.time.seconds(SAYING), .Hush(s.says))
+        v.p(key: hush, class: "said", role: "status") { v => v.text(s.said) }
+    }
+}
+
+priv const PENCIL: str = "<svg width=\"26\" height=\"26\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4\"/></svg>"
+priv const LINES: str = "<svg width=\"26\" height=\"26\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M4 7h16M4 12h16M4 17h16\"/></svg>"
+
+/// A button in the bar along the bottom, with its icon above its words.
+priv fn action(key: str, label: str, icon: str, p: Panel, primary: bool, mut v: web.View<Msg>) {
+    v.el("button", key: key, class: if primary { "primary" } else { "" }) { v =>
+        v.attr("type", "button")
+        v.on_click(.Open(p))
+        v.html(web.Html.trusted(icon))
+        v.text(label)
+    }
+}
+
+/// "Showing Groceries until 5:30 PM"
+priv fn pin_text(s: State, p: trmnl.Pin) -> str {
+    let how = if p.once { "when it next wakes" } else if p.until is .Some(u) { "until ${s.when_here(u)}" } else { "until you change it" }
+    "Showing ${trmnl.title_of(p.screen)} $how"
+}
+
+pub fn signal(rssi: i64) -> str { if rssi >= -60 { "strong Wi-Fi" } else if rssi >= -70 { "good Wi-Fi" } else if rssi >= -80 { "weak Wi-Fi" } else { "very weak Wi-Fi" } }
+
+/// A stop as Buses calls it, without what the setting adds.
+priv fn short_stop(name: str) -> str { if bus.stop_named(name) is .Some(id) { bus.name_of(id) } else { name.clone() } }
+
+/// What a display last said of itself: when it woke, its battery, Wi-Fi, size and firmware.
+pub fn State.chips(s: State, d: trmnl.Device) -> Vec<str> {
+    let woke = if d.lastSeen is .Some(t) { "woke ${s.when_here(t)}" } else { "" }
+    let battery = if d.batteryPercent is .Some(n) { "battery $n%${if d.charging == .Some(true) { ", charging" } else { "" }}" } else if d.charging == .Some(true) { "charging" } else { "" }
+    let size = if d.width is .Some(w) && d.height is .Some(h) && (w, h) != (800, 480) { "$w × $h" } else { "" }
+    let wifi = if d.wifiRssi is .Some(r) { signal(r) } else { "" }
+    let all = [woke, battery, wifi, size, if d.firmware.is_empty() { "" } else { "firmware ${d.firmware}" }]
+    [c.clone() for c in all if !c.is_empty()]
+}
+
+priv fn settings(s: State, mut v: web.View<Msg>) {
+    let st = s.display.state
+    let l = st.config
+    v.main_el(key: "display", inert: s.open != .Shut) { v =>
+        v.h1() { v => v.text("The display") }
+        if s.away { v.p(class: "away", role: "status") { v => v.text(if s.fresh { "No connection just now. These are the settings as they were." } else { "No connection. These are the settings as this device last saw them." }) } }
+        if s.open == .Shut && !s.trouble.is_empty() { v.p(key: "failed", class: "failed", role: "alert") { v => v.text(s.trouble) } }
+        if l.pin is .Some(p) {
+            v.div(key: "pin", class: "card") { v =>
+                v.p() { v => v.text(pin_text(s, p)) }
+                v.button("unpin", "Back to the rotation", .Unpin, class: "plain", disabled: s.sending)
+            }
+        }
+        if l.message is .Some(msg) {
+            let words = if msg.text.is_empty() { "A photo" } else if msg.photo { "“${msg.text}” with a photo" } else { "“${msg.text}”" }
+            v.div(key: "message", class: "card quote") { v =>
+                v.p(class: "label") { v => v.text("Message") }
+                v.p(class: "words") { v => v.text(words) }
+                v.div(class: "foot") { v =>
+                    v.p() { v => v.text("From ${txt.first_name(msg.by)}") }
+                    v.button("take-down", "Take it down", .TakeDown, class: "quiet", disabled: s.sending)
+                }
+            }
+        }
+        if st.devices.is_empty() {
+            v.p(key: "none", class: "note") { v => v.text("No display has checked in yet. When you set up its Wi-Fi, choose a custom server and enter ${st.publicUrl}. It then shows a code to claim it with here.") }
+        }
+        for i in 0..st.devices.len() { device(s, i, mut v) }
+
+        v.section(key: "rotation", label: "Rotation") { v =>
+            v.h2() { v => v.text("Rotation") }
+            v.p(class: "note") { v => v.text("Each time it wakes, it shows the next one that's allowed then.") }
+            v.ul(class: "rotation") { v =>
+                for i in 0..l.playlist.len() {
+                    let slot = l.playlist[i]
+                    let title = trmnl.title_of(slot.screen)
+                    v.li(key: slot.screen) { v =>
+                        v.label(class: "option") { v =>
+                            v.checkbox("on", title, slot.on) { _ => .Toggle(i) }
+                            v.span(class: "title") { v => v.text(title) }
+                        }
+                        let named = "Change $title"
+                        v.button("change", "Change", .Open(.Slot(i)), class: "quiet", label: named)
+                        v.span(class: "when") { v => v.text(slot.when()) }
+                    }
+                }
+            }
+            let all = trmnl.screens()
+            for i in 0..all.len() {
+                let there = false
+                for slot in l.playlist { if slot.screen == all[i].id { there = true } }
+                if !there {
+                    let key = "add-${all[i].id}"
+                    v.button(key, "Add ${all[i].title}", .Add(i), class: "pick", disabled: s.sending)
+                }
+            }
+        }
+
+        v.section(key: "settings", label: "Settings") { v =>
+            v.h2() { v => v.text("Settings") }
+            setting("every", every(l.refreshMinutes), "How often it wakes", .Every, mut v)
+            let press: str = ""
+            for (id, label) in trmnl.buttons() { if id == l.button { press = label.clone() } }
+            setting("button", press, "When its button is pressed twice", .Button, mut v)
+            setting("stops", "Buses from ${short_stop(l.busFrom)}", "To ${short_stop(l.busTo)}${if l.busAlsoTo.is_empty() { "" } else { " and ${short_stop(l.busAlsoTo)}" }}", .Stops, mut v)
+            if st.calendar is .Some(host) {
+                v.div(key: "calendar", class: "line") { v =>
+                    v.p() { v => v.text("Calendar from $host") }
+                    v.button("disconnect", "Disconnect", .Open(.Disconnect), class: "quiet")
+                }
+            } else { setting("connect", "Connect a calendar", "The glance then has the week ahead", .Calendar, mut v) }
+        }
+
+        v.section(key: "glance", label: "Family glance") { v =>
+            v.h2() { v => v.text("Family glance") }
+            v.p(class: "note") { v => v.text("What each quarter shows, beside the calendar.") }
+            let places = trmnl.corner_places()
+            for i in 0..std.num.min(l.corners.len(), places.len()) {
+                let key = "corner-$i"
+                setting(key, trmnl.corner_title(l.corners[i], st.kids), places[i], .Corner(i), mut v)
+            }
+        }
+
+        v.section(key: "screens", label: "Screens") { v =>
+            v.h2() { v => v.text("Screens") }
+            v.p(class: "note") { v => v.text("As the display draws them.") }
+            let all = trmnl.screens()
+            for i in 0..all.len() {
+                let sc = all[i]
+                v.el("figure", key: sc.id) { v =>
+                    v.el("img", key: "picture") { v =>
+                        v.attr("src", "/api/preview/${sc.id}.png?v=${s.version}")
+                        v.attr("alt", "${sc.title}: ${sc.about}")
+                        v.attr("width", "800")
+                        v.attr("height", "480")
+                    }
+                    v.el("figcaption", class: "line") { v =>
+                        v.p() { v => v.text(sc.title) }
+                        let named = "Show ${sc.title} now"
+                        v.button("show", "Show now", .Open(.Show(i)), class: "plain", label: named)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A display in a card, with what it last said of itself in chips below.
+priv fn device(s: State, i: u64, mut v: web.View<Msg>) {
+    let st = s.display.state
+    let d = st.devices[i]
+    let showing = if d.showing is .Some(id) && trmnl.screen(id) is .Some(sc) { "Showing ${sc.title}" } else { "" }
+    let key = "device-${d.friendlyId}"
+    v.el("article", key: key, class: "device") { v =>
+        v.div(class: "card") { v =>
+            v.h3() { v => v.text(if d.claimed { "TRMNL ${d.friendlyId}" } else { "New display with code ${d.friendlyId}" }) }
+            if !showing.is_empty() { v.p() { v => v.text(showing) } }
+            let named = "Forget TRMNL ${d.friendlyId}"
+            if d.claimed { v.button("forget", "Forget", .Open(.Forget(i)), class: "quiet", label: named) }
+            else { v.button("claim", "Claim it", .Claim(i), class: "primary", disabled: s.sending) }
+        }
+        let chips = s.chips(d)
+        if !chips.is_empty() { v.ul(class: "chips") { v => for c in chips { v.li() { v => v.text(c) } } } }
+        if d.claimed && st.latestFirmware is .Some(latest) && trmnl.is_behind(d.firmware, latest) {
+            v.div(class: "line") { v =>
+                v.p() { v => v.text("Firmware $latest is out") }
+                v.link("https://github.com/usetrmnl/trmnl-firmware/releases/tag/v$latest", class: "quiet") { v =>
+                    v.attr("data-native", ""); v.attr("target", "_blank"); v.attr("rel", "noopener"); v.text("What's new")
+                }
+            }
+        }
+    }
+}
+
+/// A setting as it is now, over what it's about; pressing it offers the others.
+priv fn setting(key: str, now: str, about: str, p: Panel, mut v: web.View<Msg>) {
+    v.el("button", key: key, class: "setting") { v =>
+        v.attr("type", "button")
+        v.on_click(.Open(p))
+        v.span(class: "title") { v => v.text(now) }
+        v.span(class: "when") { v => v.text(about) }
+    }
+}
+
+/// What's open over the page, with the page behind it out of reach until it's shut.
+priv fn sheet(s: State, mut v: web.View<Msg>) {
+    v.on_shortcut("shut", "Escape") { move _ => .Shut }
+    v.div(key: "shade", class: "shade") { v => v.on_click(.Shut) }
+    let l = s.display.state.config
+    let (title, about) = s.heading()
+    v.section(key: "sheet", class: "sheet", role: "dialog", label: title) { v =>
+        v.attr("aria-modal", "true")
+        v.h2() { v => v.text(title) }
+        if !about.is_empty() { v.p(class: "note") { v => v.text(about) } }
+        if !s.trouble.is_empty() { v.p(key: "failed", class: "failed", role: "alert") { v => v.text(s.trouble) } }
+        match s.open {
+            .Claim => form(s, "Claim", mut v) { v =>
+                v.label() { v =>
+                    v.span() { v => v.text("Code on the display") }
+                    v.field("code", "Code on the display", s.typed, web.FieldOptions { placeholder: "K7Q2MX", autocomplete: "off" }) { move t => .Typed(move t) }
+                }
+            },
+            .Message => form(s, "Send", mut v) { v =>
+                v.label() { v =>
+                    v.span() { v => v.text("Message") }
+                    v.field("text", "Message", s.typed, web.FieldOptions { kind: .Area }) { move t => .Typed(move t) }
+                }
+                // adapter.js makes the photo picked small and puts it in the hidden field, as blood-web can't read files.
+                v.label() { v =>
+                    v.span() { v => v.text("Photo") }
+                    v.el("input", key: "pick", label: "Photo") { v => v.attr("type", "file"); v.attr("accept", "image/*"); v.attr("data-photo", "photo") }
+                }
+                v.el("input", key: "photo") { v => v.attr("type", "hidden"); v.attr("name", "photo") }
+            },
+            .Calendar => form(s, "Connect", mut v) { v =>
+                v.label() { v =>
+                    v.span() { v => v.text("Secret iCal address") }
+                    v.field("url", "Secret iCal address", s.typed, web.FieldOptions { placeholder: "https://", autocomplete: "off" }) { move t => .Typed(move t) }
+                }
+            },
+            .When(i) => {
+                if i < l.playlist.len() {
+                    let slot = l.playlist[i]
+                    form(s, "Save", mut v) { v =>
+                        choose("from", "From", hours(0, 23), trmnl.hour_text(slot.from), mut v)
+                        choose("until", "Until", hours(1, 24), trmnl.hour_text(slot.until), mut v)
+                        v.el("fieldset", class: "days") { v =>
+                            v.el("legend") { v => v.text("Days") }
+                            for d in 1..=7u64 {
+                                let name = trmnl.day_name(d)
+                                v.label(key: name) { v =>
+                                    v.el("input") { v =>
+                                        v.attr("type", "checkbox"); v.attr("name", "days"); v.attr("value", name)
+                                        if slot.days.contains(d) { v.attr("checked", "") }
+                                    }
+                                    v.text(name)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            .Stops => {
+                let names = [bus.full_name(id) for id in bus.stops_in_order()]
+                let also: Vec<str> = [NOWHERE]
+                for n in names { also.push(n.clone()) }
+                form(s, "Save", mut v) { v =>
+                    choose("from", "From", names, l.busFrom, mut v)
+                    choose("to", "To", names, l.busTo, mut v)
+                    choose("also", "And to, usually the other way", also, if l.busAlsoTo.is_empty() { NOWHERE } else { l.busAlsoTo }, mut v)
+                }
+            },
+            .Forget(_) | .Disconnect => v.div(class: "buttons") { v =>
+                v.button("yes", if s.open == .Disconnect { "Disconnect" } else { "Forget it" }, if s.open == .Disconnect { .Disconnect } else { .Forget }, class: "primary", disabled: s.sending)
+                v.button("cancel", "Cancel", .Shut)
+            },
+            _ => {
+                let (all, now) = s.choices()
+                v.ul(class: "choices") { v =>
+                    for k in 0..all.len() {
+                        let key = "choice-$k"
+                        v.li() { v =>
+                            v.el("button", key: key, class: if all[k] == now { "chosen" } else { "" }, disabled: s.sending) { v =>
+                                v.attr("type", "button")
+                                if all[k] == now { v.attr("aria-current", "true") }
+                                v.on_click(.Pick(all[k].clone()))
+                                v.text(all[k])
+                            }
+                        }
+                    }
+                }
+                v.button("cancel", "Cancel", .Shut, class: "plain")
+            },
+        }
+    }
+}
+
+/// The open sheet's form, with what it does and Cancel at the bottom.
+priv fn form(s: State, does: str, mut v: web.View<Msg>, body: (mut web.View<Msg>) -> ()) {
+    v.form("form", HOME, { move f => .Submit(move f) }) { v =>
+        body(mut v)
+        v.div(class: "buttons") { v =>
+            v.el("button", key: "go", class: "primary", disabled: s.sending) { v => v.attr("type", "submit"); v.text(does) }
+            v.button("cancel", "Cancel", .Shut)
+        }
+    }
+}
+
+/// A list to choose one from, as the browser has it.
+priv fn choose(name: str, label: str, all: Vec<str>, now: str, mut v: web.View<Msg>) {
+    v.label() { v =>
+        v.span() { v => v.text(label) }
+        v.el("select", key: name) { v =>
+            v.attr("name", name)
+            for o in all {
+                v.el("option", key: o) { v => if o == now { v.attr("selected", "") }; v.text(o) }
+            }
+        }
+    }
+}
+
+/// What the open sheet is called, and what it says under that.
+pub fn State.heading(s: State) -> (str, str) {
+    let st = s.display.state
+    let l = st.config
+    match s.open {
+        .Message => ("Send a message", "It stays up until you take it down or show something else."),
+        .Claim => ("Claim a display", "A new display shows a code."),
+        .Forget(i) => (if i < st.devices.len() { "Forget TRMNL ${st.devices[i].friendlyId}?" } else { "Forget it?" }, "It shows a new code to claim when it next wakes."),
+        .Show(i) => ("Show ${trmnl.screens()[std.num.min(i, trmnl.screens().len() - 1)].title}", ""),
+        .Slot(i) => (if i < l.playlist.len() { trmnl.title_of(l.playlist[i].screen) } else { "" }, ""),
+        .When(i) => (if i < l.playlist.len() { trmnl.title_of(l.playlist[i].screen) } else { "" }, "Mountain time."),
+        .Every => ("How often it wakes", "More often is fresher. Less often makes the battery last longer."),
+        .Button => ("Pressing its button twice", "Pressing it once always shows the next screen."),
+        .Stops => ("Your buses", "Both ways show side by side."),
+        .Calendar => ("Connect a calendar", "In Google Calendar on a computer: Settings, your calendar, Integrate calendar, then copy “Secret address in iCal format”. It's kept on the server and never shown again."),
+        .Disconnect => ("Disconnect the calendar?", "The glance goes back to its four squares."),
+        .Corner(i) => ("${trmnl.corner_places()[std.num.min(i, 3)]} of the glance", ""),
+        .Shut => ("", ""),
+    }
+}
