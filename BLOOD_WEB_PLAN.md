@@ -591,11 +591,14 @@ the one refused (404) is reported once; each is recorded once in `list.applied`;
 | --- | --- | --- | --- |
 | Highlights | done (pilot) | `main` | own origin preview, H1–H6 |
 | School | done | `main` | S1–S6 |
-| Lists | L1 server done; L2 page next | `main` | op ids, revisions, delete wins |
+| Lists | L1 server and the worker's queue done; the page next | `main` | op ids, revisions, delete wins |
 | Sayings, Feasts | after Lists L1 | — | queue writes offline |
 | Bloodwins | done | `main` | charts as SVG markup; see "### Bloodwins" |
-| Santa, Help, Bus | in progress (workers) | `blood-web-<app>` | |
-| TRMNL, Hali, Discuss, Lines, OpenSpaces, Dance | to do | — | |
+| Santa | done | `main` | dialogs as in-page forms; see "### Santa" |
+| Bus | done | `main` | trips in the canvas keys via `adapter.js` (68 lines); see "### Bus" |
+| Help | done | `main` | push through the canvas worker; no 3D moves; see "### Help" |
+| TRMNL, Hali | in progress (workers) | `blood-web-<app>` | |
+| Discuss, Lines, OpenSpaces, Dance | to do | — | |
 | Physics, Traffic | keep their drawing modules | — | the page around them only, if at all |
 
 ### Bloodwins
@@ -873,3 +876,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-30 | L0 | `main` | Mapped Lists sync from the code (outbox, ids, replays, conflicts, Undo, versions, untested cases) | Proposed op ids, revisions, `uncheck-all` with ids, versioned bodies, a `/next/` preview; four questions for the user | The user answers L0 and reviews S6 |
 | 2026-12-30 | L1 (server) | `main` | `e2e/lists_sync.cjs` 15/15, `blood test` 687/687, `e2e/all.cjs` all but `dance` | Named writes done once, revisions, removal wins and says who, Uncheck all by ids; canvas outbox sends `X-Op` | L2, the page |
 | 2026-12-30 | Bloodwins | `main` | preview 46 checks in Chromium and WebKit; `blood test` 696/696; canvas `bloodwins.cjs` | Blood Wins side by side at /next/ | Santa, Help, Bus from their workers; then TRMNL, Hali |
+| 2026-12-30 | L2 queue, Santa, Bus, Help | `main` | scratch queue check in both browsers; School and Highlights suites in both; Santa, Bus, Help previews in both; `blood test` 723/723 | The shared worker queues named writes; three more apps side by side | Lists page; TRMNL and Hali from workers; Discuss, Lines |
