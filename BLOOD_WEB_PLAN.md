@@ -13,11 +13,30 @@ check, and the edit is refused with who removed it; check against uncheck goes t
 and the `list.applied` table and `rev` columns may be added. **Still not authorized:** switching
 production traffic to any preview, or removing a canvas implementation. Ask before either.
 
-**Paused (2026-12-30) at the user's request**, once the previews were live with links between versions. Done and live
-at `/next/` beside each canvas page: School, Bloodwins, Santa, Bus, Help, TRMNL, Hali, Sayings, Discuss, Lists.
-**Next, when the user says to go on:** Highlights at `/next/`; Feasts, Lines, OpenSpaces, Dance; Physics and Traffic last,
-if at all. **Blockers:** none. Upstream: #66 open; #71 open. Known flakes: `at_once` "stops when told to" (~5 s), and
-`highway` under the full parallel run (passes alone).
+**Paused (2026-12-30, v252 at `d0a5c13`).** Live at `/next/` beside each canvas page, with "New version" / "Current
+version" in the bottom bar: School, Lists, Bloodwins, Santa, Bus, Help, TRMNL, Hali, Sayings, Discuss (10 of 17). Bus has a
+real time wheel, sliding rides and the swipe hint; Lists rows spring and fly to the cart (both on blood-web springs, the
+runtime's `blood-motion.js` now in `vendor/blood-web`). Test loop: `node e2e/all.cjs --changed` while working, `node
+e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's rerun for flakes.
+
+**Checklist, in order (each: worker in its own worktree, merge, `e2e/all.cjs`, push, deploy, verify, log):**
+1. [ ] **Highlights at `/next/`** (designed, not started). Give `Place` a `base: str = "/"` that `Place.of` takes from the
+   path before `?` and `address()` puts back (`/next/index.html` in production, `/` for the pilot, so `pilot.cjs` and the
+   Eq tests stay as they are); pass `s.place.base` at each `Place { … }` in `view.blood`; fetch `highlights.json`
+   relative to the page; make `apps/highlights/build.mjs` use `next()` (the pilot build stays for its own suites); drop
+   the `a !== 'highlights'` exclusions in `tools/previews.mjs`, `tools/site.mjs` and `e2e/affected.cjs` if it then fits.
+2. [ ] **Feasts** (queues writes offline: use the worker's `queued`, as Sayings; check each write is safe to replay).
+3. [ ] **Lines, OpenSpaces, Dance** (live updates; Dance has music, a stage and a dozen canvas suites).
+4. [ ] **Physics, Traffic**: keep their drawing modules; only the page around them, if at all.
+5. [ ] **Shared regressions:** an Update button for blood-web pages; refresh on being shown again and a filled
+   `Env.now_ms` (upstream #71); a shared island↔page channel (Help, Bus, Discuss and Sayings each wrote a hidden-field
+   bridge); shared bar/button CSS; a push hook in `web/blood-web/sw.js`; Lists' sign-out warning (a hook in `web/menu.js`).
+6. [ ] **Polish noted by workers:** Lists checked rows turn white and "Playful" motion; Bus times flying to the wheel and
+   swap shadow; School's main bar button color (`:is()` specificity); Discuss offline audio.
+7. [ ] **Not authorized yet:** switching any app's `/` to its blood-web version, or removing a canvas page. Ask first.
+8. [ ] Re-check anomalyco/blood-web#66 (drop `vendor/blood-web/runtime.patch` when it lands) and #71.
+
+**Blockers:** none. Known flakes: `at_once` "stops when told to" (~5 s), `dance` always fails (needs Scala data).
 
 **Decisions made in this session without the user, to review** (each is reversible, and none changes
 what production serves to anyone):
@@ -609,7 +628,7 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 
 | App | State | Branch / commit | Notes |
 | --- | --- | --- | --- |
-| Highlights | done (pilot) | `main` | own origin preview, H1–H6 |
+| Highlights | done (pilot); not yet at `/next/` | `main` | own origin preview, H1–H6; checklist item 1 |
 | School | done | `main` | S1–S6 |
 | Lists | done (L2) | `main` | see "### Lists (L2)" |
 | Sayings | done | `main` | see "### Sayings" |
@@ -1304,3 +1323,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-30 | Previews live; Sayings, Discuss, Lists | `main` | all ten preview suites (and Lists shopping/queue, Santa organize, School menus, Highlights pilot) in Chromium and WebKit; `blood test` 772/772; `e2e/all.cjs` all but `dance` (known) and `highway` (passes alone) | Every finished preview served at /next/ with links both ways | Paused for the user |
 | 2026-12-30 | Bus wheel and motion, Lists motion | `main` | every preview suite in Chromium and WebKit (32 runs, 6 at a time, 86 s); `blood test` 779/779; `e2e/all.cjs` all but `dance` | A real time wheel, sliding rides and the swipe hint in Bus; rows that spring and fly to the cart in Lists; the motion runtime shared | Paused; then the faster test loop |
 | 2026-12-30 | Faster test loop | `main` | `e2e/all.cjs` all 84 runs at 8 at a time: only `dance` (known); `--changed` picks checked by hand on 13 kinds of change; `tools/apps.test.mjs` 4/4 | Previews in the runner in both browsers, `--changed`, rerun-once flakes; 150 s for everything, seconds for one app | Paused for the user |
+| 2026-12-30 | Checklist | `main` | — | Resume point rewritten as an ordered checklist; Highlights at /next/ designed | A new session picks up at item 1 |
