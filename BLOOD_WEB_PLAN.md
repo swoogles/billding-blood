@@ -3,17 +3,19 @@
 ## Resume here
 
 **Status: H1–H6 done. The user approved the recommendation (2026-12-29): make revisions R1–R4
-before School, asking about each one first. R1–R3 are done.**
+before School, asking about each one first. R1–R4 are done. School has not started.**
 
 **Authorization (2026-12-29, the user):** start and complete H1–H6, side by side, keeping the
 existing app operational. Limits: no production traffic switch, no removal of the existing
 implementation, no School work, without further approval. Ask architectural questions one
 at a time. Present the before-and-after comparison for review at H6.
 
-**Next: ask the user about R4.** School still needs its own approval. No routing change or
+**Next: report R1–R4 to the user and wait.** School (Later milestones, 1) needs its own approval. Open
+follow-ups: watch blood-web#66, and when it merges, drop the runtime patch
+(`apps/highlights/vendor/blood-web/README.md`). School still needs its own approval. No routing change or
 removal is authorized.
 
-**Last completed: R3.** **Active work:** none. **Blockers:** none.
+**Last completed: R4.** **Active work:** none. **Blockers:** none.
 
 **Pilot commands** (from the repository root; Playwright from `out/browser-tests`):
 - Build: `node apps/highlights/build.mjs` → `out/highlights-preview/site` (uses Blood 0.0.26
@@ -332,7 +334,25 @@ Ask about each one before starting it, one question at a time.
     that it couldn't reach `/api/apps`, as canvas pages do.
   - `e2e/all.cjs` on a fresh database: `dance` fails as before, and `highway` fails under load
     but passes alone (it failed the same way on the 0.0.19 base). This closes H4's "static menu" difference.
-- [ ] **R4 — A `wasm-ld` that matches, for LTO builds.**
+- [x] **R4 — A `wasm-ld` that matches, for LTO builds.** Decided: install, measure, and switch each
+  module only if every suite passes.
+  - `brew install lld` installed LLD 23.1.8 (`/opt/homebrew/opt/lld/bin/wasm-ld`), and as a dependency
+    upgraded Homebrew `llvm` from 22.1.2 to 23.1.8. `wasm-ld` is now on the PATH. `build.sh` and
+    `build.mjs` name the Homebrew path; Rust's LLD 16 isn't used any more.
+  - Sizes, raw / gzip -9, in bytes:
+    | Module | Before | `--release --opt z --lto full` | `--release --opt 3 --lto full` |
+    | --- | --- | --- | --- |
+    | `client.wasm` (served as `surface.wasm`) | 3,654,232 / 1,425,107 (`--dev --opt s`) | 2,718,424 / 1,067,866 | |
+    | `highlights.wasm` (pilot) | 344,075 / 137,841 | 221,051 / 89,768 | |
+    | `physics.wasm` | 31,620 / 14,058 (`--dev --opt 3`) | 19,311 / 8,941 | 25,717 / 10,614 |
+    | `reel.wasm` | 14,634 / 7,303 | 9,902 / 5,241 | 13,111 / 5,741 |
+    | `highway.wasm` | 36,687 / 14,539 | 26,890 / 11,147 | 34,230 / 13,553 |
+  - Switched: `client.wasm` and the pilot, to `--release --opt z --lto full`. Physics, reel and highway
+    are unchanged, because no benchmark compares their loop speed (`physics_bench.cjs` checks the UI only).
+  - Checks: `e2e/all.cjs` on a fresh database and the pilot suites (Chromium and WebKit) pass, except
+    known failures that are the same with the old build: `dance` (Scala data), and `at_once`, which is
+    flaky with either build. With `BROWSER=webkit`, `highlights` and `sayings` pass; `lists`
+    ("she is on", shortcut refused) and `feasts` ("a failed delete…") fail the same way with the old build.
 
 ## Later milestones (each requires separate approval)
 
@@ -366,3 +386,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-29 | R1 | `59f7fb8`, `2278cc3` (v235) | `blood test` 679/679, `./build.sh`, `linux.sh` binaries start in the image, `e2e/all.cjs` on a fresh database matches 0.0.19 (only `dance`, which needs Scala data), pilot suites pass in Chromium and WebKit | Repository on 0.0.26; machine default unchanged. Fixed a stateless MCP `initialize` regression | Ask about R2 |
 | 2026-12-29 | R2 | anomalyco/blood-web#66 | Upstream `blood test` 75/75, JS suites pass, new routing test fails on `dev` | The user chose an upstream PR, keeping our patch until it's released | Ask about R3 |
 | 2026-12-29 | R3 | `main` | `pilot.cjs` (Chromium and WebKit) and `update.cjs` pass, `e2e/all.cjs` unchanged, `web/dist` diff checked | The user chose to share the existing menu JS | Ask about R4 |
+| 2026-12-29 | R4 | `main` | LTO sizes measured; `e2e/all.cjs`, pilot suites and WebKit spot checks match the old build | The user chose to install LLD 23 and switch what passes: `client.wasm` and the pilot | Report; School needs approval |

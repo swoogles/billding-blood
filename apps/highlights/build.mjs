@@ -13,9 +13,9 @@ import { withParts } from '../../tools/parts.mjs'
 
 const OUT = 'out/highlights-preview', SITE = `${OUT}/site`, HERE = 'apps/highlights'
 const blood = process.env.BLOOD ?? `${os.homedir()}/.blood/bin/blood`
-// The newest wasm-ld here may be Rust's, as build.sh finds it.
-const rustLd = `${os.homedir()}/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/gcc-ld/wasm-ld`
-const env = { ...process.env, ...(!process.env.BLOOD_WASM_LD && fs.existsSync(rustLd) ? { BLOOD_WASM_LD: rustLd } : {}) }
+// Full LTO needs LLD 23 or later, as build.sh says.
+const brewLd = '/opt/homebrew/opt/lld/bin/wasm-ld'
+const env = { ...process.env, ...(!process.env.BLOOD_WASM_LD && fs.existsSync(brewLd) ? { BLOOD_WASM_LD: brewLd } : {}) }
 const run = (...args) => execFileSync(blood, args, { env, stdio: 'inherit' })
 
 if (process.argv[2] === 'test') {
@@ -24,7 +24,7 @@ if (process.argv[2] === 'test') {
 }
 
 fs.mkdirSync(OUT, { recursive: true })
-run('build', 'highlights.client.bw_call', '-o', `${OUT}/highlights.wasm`, '--emit', 'cdylib', '--target', 'wasm32-unknown-unknown', '--dev', '--opt', 's')
+run('build', 'highlights.client.bw_call', '-o', `${OUT}/highlights.wasm`, '--emit', 'cdylib', '--target', 'wasm32-unknown-unknown', '--release', '--opt', 'z', '--lto', 'full')
 
 fs.rmSync(SITE, { recursive: true, force: true })
 fs.mkdirSync(SITE, { recursive: true })
