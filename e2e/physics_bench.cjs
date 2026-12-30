@@ -6,9 +6,14 @@ run(async person => {
   await p.evaluate(() => { window.copied = ''; Object.defineProperty(navigator,'clipboard',{value:{writeText:async t => { window.copied = t }}}) })
   const copied = () => p.evaluate(() => window.copied)
   await until('ready', async () => (await p.locator('#stats').textContent()).includes('bodies'))
+  // The controls start closed; this wants a small scene.
+  await p.locator('#count').evaluate(s => { s.value = '1536'; s.dispatchEvent(new Event('change')) })
+  await until('restarted small', async () => (await p.locator('#stats').textContent()).includes('1536 bodies'))
   await until('has a report', async () => (await p.textContent('#gpu-note')).includes('Tap to copy'))
-  await p.click('#gpu-note')
-  await until('copies what is running', async () => /Physics Sandbox [0-9a-f]{7}[\s\S]*1,536 bodies[\s\S]*Fine, playing[\s\S]*ms\/step/.test(await copied()))
+  await until('copies what is running', async () => {
+    if ((await p.textContent('#gpu-note')).includes('Tap to copy')) await p.click('#gpu-note')
+    return /Physics Sandbox [0-9a-f]{7}[\s\S]*1,536 bodies[\s\S]*Fine, playing[\s\S]*ms\/step/.test(await copied())
+  })
   await p.click('#bench')
   await until('shows progress', async () => /^Fast, 1 of 3/.test(await p.textContent('#stage')) && await p.isVisible('#done'))
   // Once, a style shared by every app made these dark on dark.

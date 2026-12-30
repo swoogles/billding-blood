@@ -4,6 +4,9 @@ run(async person => {
   const p = await person('physics')
   const stats = () => p.locator('#stats').textContent()
   const picture = () => p.locator('#space').evaluate(c => c.toDataURL())
+  await until('starts with 100,000', async () => (await stats()).includes('100000 bodies'))
+  // The controls start closed; the rest of this wants a small scene.
+  await p.locator('#count').evaluate(s => { s.value = '1536'; s.dispatchEvent(new Event('change')) })
   await until('worker is running', async () => (await stats()).includes('1536 bodies'))
   await p.click('#play')
   await p.click('#reset')

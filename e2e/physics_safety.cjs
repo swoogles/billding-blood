@@ -3,6 +3,9 @@ const {run,check,until} = require('./harness.cjs')
 run(async person => {
   const page = await person('physics')
   await until('desktop ready', async () => (await page.locator('#stats').textContent()).includes('bodies'))
+  // The controls start closed; this wants a small scene.
+  await page.locator('#count').evaluate(s => { s.value = '1536'; s.dispatchEvent(new Event('change')) })
+  await until('restarted small', async () => (await page.locator('#stats').textContent()).includes('1536 bodies'))
   await page.click('#toggle')
   await page.evaluate(() => {
     window.writes = 0

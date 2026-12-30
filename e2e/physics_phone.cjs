@@ -3,6 +3,9 @@ const {run,check,until} = require('./harness.cjs')
 run(async person => {
   const p = await person('physics')
   await until('ready', async () => (await p.locator('#stats').textContent()).includes('bodies'))
+  // The controls start closed; this wants a small scene.
+  await p.locator('#count').evaluate(s => { s.value = '1536'; s.dispatchEvent(new Event('change')) })
+  await until('restarted small', async () => (await p.locator('#stats').textContent()).includes('1536 bodies'))
   await p.click('#play')
   for (const [width,height] of [[390,660],[320,480],[568,320],[844,390],[430,820]]) {
     await p.setViewportSize({width,height})

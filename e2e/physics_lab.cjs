@@ -5,7 +5,7 @@ run(async person => {
   await page.setViewportSize({width:1250,height:780})
   const stats = () => page.locator('#stats').textContent()
   const rate = () => page.locator('#rate').textContent()
-  await until('ready', async () => (await stats()).includes('1536 bodies'))
+  await until('ready', async () => (await stats()).includes('100000 bodies'))
   await page.selectOption('#theta','0.85')
   for (const count of [250000,500000,1000000]) {
     await page.selectOption('#count', String(count))
