@@ -1107,6 +1107,10 @@ this file changed. The first app on L2's queue: writing a saying down and deleti
   | Cold visit, 4G | 1,649 ms | 484 ms | 9/3 Mb/s, 40 ms each way |
   | Warm visit | 152 ms (4G 142), 3,802 B, 39 of 43 from the worker | 38 ms (4G 45), 2,558 B, 20 of 21 from the worker | The one left is `/api/apps`; the view is the kept one, then fresh |
 
+### Feasts
+
+Active work: `web-next-feasts` from `f66a6c0`, preview only. Lead ships. Canvas remains at `/`.
+
 ### Discuss
 
 Branch `blood-web-discuss` from `d609e4b`. The canvas DistributedDiscussion keeps serving everyone at `/`; the preview is at
