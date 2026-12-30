@@ -824,6 +824,8 @@ preview keeps that, at `bus.<domain>/next/index.html` from the preview `WEB_DIR`
     one went. Undo slides it back in from there. Two rides that trade places keep their rows and trade rides, each sliding from where
     its ride was (a `View.spring` from ±1 into a `--shift` that `bus.css` makes `translate`), the one going up in front, and the waits
     fade in; Undo slides them back. With less motion (`Part.on_mount`'s `Env.motion`) nothing slides: rows still close up.
+    During a slide, `adapter.js` briefly lays out the final positions (`.landed`) to find the ride under a press. The preview
+    test pauses a swap one frame in and checks which ride's wheel opens and which ride a swipe removes at the same point.
   - **The swipe shown.** When a trip first shows, and when the page is shown again ("back" from the adapter), the first ride slides
     94 px aside over "Remove" and back, as the canvas page's does (a CSS animation, `@media (prefers-reduced-motion: no-preference)`),
     unless the wheel is open or a ride is being slid. A press stops it.
@@ -868,7 +870,6 @@ preview keeps that, at `bus.<domain>/next/index.html` from the preview `WEB_DIR`
 - **Regressions:**
   - The times don't fly between the pair and the wheel as it opens and closes, the dashed line doesn't go on beside an open wheel,
     and two rides trading places slide past each other without the canvas page's shrink and shadow.
-  - A press while a ride is still sliding (about 0.3 s) lands where the ride is, not where it's going.
   - "Now" moves on by the minute, not with every event.
 - **Handwritten JS:** `adapter.js` 97 lines: storage 22, the hidden field, the time and "back" 17, Nearest to me and sharing 23, the
   wheel's scrolling 28, imports and `start()` 7. The canvas app's own JS was `app.js` 245 plus `ride-motion.js` 113. Not handwritten:

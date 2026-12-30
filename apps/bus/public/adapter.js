@@ -39,6 +39,34 @@ setInterval(tick, 5000)
 for (const e of ['pointerdown', 'keydown', 'visibilitychange']) document.addEventListener(e, tick, true)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tell('back') })
 
+// A press belongs to the ride's destination. Measure there before paint, leaving the springs running.
+// Send the down there for a swipe, and remember the control for a tap (the cards may move again by then).
+let landing
+document.addEventListener('pointerdown', e => {
+  if (!e.isTrusted || !e.isPrimary || e.button !== 0) return
+  landing = null
+  const rides = e.target.closest('.trip')?.querySelector('.rides')
+  if (!rides || ![...rides.children].some(row => row.style.height || row.classList.contains('peek') ||
+    Number(row.querySelector('article').style.getPropertyValue('--shift')))) return
+  rides.classList.add('landed')
+  const to = document.elementFromPoint(e.clientX, e.clientY)
+  rides.classList.remove('landed')
+  if (!to || to === e.target || !(rides.contains(to) || rides.contains(e.target))) return
+  landing = { button: to.closest('button, [role=option]'), x: e.clientX, y: e.clientY }
+  e.stopImmediatePropagation()
+  e.preventDefault()
+  to.dispatchEvent(new PointerEvent('pointerdown', e))
+}, true)
+document.addEventListener('pointercancel', () => { landing = null }, true)
+document.addEventListener('click', e => {
+  if (!landing || !e.detail) return
+  const { button, x, y } = landing
+  landing = null
+  e.stopImmediatePropagation()
+  e.preventDefault()
+  if (button?.isConnected && Math.hypot(e.clientX - x, e.clientY - y) < 10) button.click()
+}, true)
+
 // 4. The time wheel (bus.client's wheel), as blood-web can't scroll an element or say where it stopped: the time taken goes to the
 //    middle as the wheel opens (which takes the focus) and when it changes; when scrolling stops, the time in the middle is told
 //    as "wheel <minute>". Closed, the focus goes back to the time pair. A finger still down isn't stopped yet.

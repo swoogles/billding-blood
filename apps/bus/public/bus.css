@@ -42,6 +42,10 @@ main > * { width: 100%; max-width: 688px; margin-inline: auto; box-sizing: borde
 .ride:has(.wait)::before { top: 52px }
 .ride article { position: relative; display: flex; flex-wrap: wrap; gap: 10px; padding: 6px 10px 10px; background: var(--card); translate: 0 calc(var(--shift, 0) * (100% + 52px)) }
 .ride.front article { z-index: 2 }
+/* For a hit test only: lay the trip out as it will be when the springs stop. */
+.rides.landed .ride[inert] { display: none }
+.rides.landed .ride { height: auto !important }
+.rides.landed article { translate: none; transform: none !important }
 /* Once, a ride slides aside for a moment to show it can be swiped away (bus.client.State.hint). */
 @media (prefers-reduced-motion: no-preference) {
   .ride.front article { box-shadow: 0 4px 14px rgb(0 0 0 / calc(var(--shift, 0) * .22)) }

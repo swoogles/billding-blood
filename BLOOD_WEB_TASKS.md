@@ -180,7 +180,7 @@ Easy ones first. Each says which files it may change.
   every page), and leave in each app only what differs. Compare screenshots of every app before and after (`SHOTS=`): nothing may
   move.
 
-### T13 Bus: a press while a ride slides (**open**, hard)
+### T13 Bus: a press while a ride slides (**ready**, hard)
 - A press while a ride is still sliding (about 0.3 s) lands where the ride is, not where it's going ("### Bus" in the plan).
   Make it land where the ride is going, and test it in `apps/bus/tests/`.
 
