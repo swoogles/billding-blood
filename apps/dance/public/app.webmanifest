@@ -1,0 +1,15 @@
+{
+  "id": "/next/",
+  "name": "Move the Butte (blood-web preview)",
+  "short_name": "Butte",
+  "start_url": "/next/index.html",
+  "scope": "/next/",
+  "display": "standalone",
+  "theme_color": "#b0177a",
+  "background_color": "#ffeff7",
+  "icons": [
+    { "src": "/next/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/next/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/next/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,30 @@
+body { height:100dvh; display:grid; grid-template:"page page" minmax(0,1fr) "bar apps" auto / minmax(0,1fr) auto; font:17px/1.4 system-ui,sans-serif }
+#dance { display:contents }
+#dance main { grid-area:page; overflow:auto; padding:16px max(14px,env(safe-area-inset-left)) 32px; overflow-wrap:anywhere }
+#dance main > * { max-width:680px; margin:0 auto 12px }
+#dance :is(h1,h2,p) { margin-block:0 }
+#dance h1 { font-size:1.65rem }
+#dance h2 { padding-top:10px; font-size:1.25rem }
+#dance .hero { text-align:center; font-size:1.25rem }
+#dance .hero strong { display:block; font-size:clamp(32px,10vw,62px); color:var(--purple); line-height:1.2 }
+#dance .chips, #dance .line, .bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+#dance .chips { justify-content:center }
+#dance .chips span { background:var(--sun); border-radius:16px; padding:3px 10px }
+#dance .card { background:var(--card); border:2px solid var(--plum); padding:12px; border-radius:14px; box-shadow:0 3px var(--plum) }
+#dance .card p { white-space:pre-line }
+#dance .card .line { margin-top:8px }
+#dance small { display:block; color:var(--soft) }
+#dance :is(button,a) { box-sizing:border-box; height:auto; min-height:44px; white-space:normal; overflow-wrap:anywhere; padding:8px 12px; border:2px solid var(--plum); background:var(--card); color:var(--plum); border-radius:12px; font:600 1rem system-ui; text-decoration:none }
+#dance a { display:inline-block }
+#dance .primary { color:var(--card); background:var(--purple) }
+#dance .choice { flex:1; min-width:0; text-align:start }
+#dance label { display:flex; gap:10px; align-items:center; min-height:44px }
+#dance input[type=checkbox] { width:24px; height:24px; flex:none; accent-color:var(--purple) }
+#dance .cue { width:100%; min-height:60px; font-size:1.2rem }
+#dance [role=alert] { color:var(--red) }
+.bar, #apps { background:var(--card); border-top:2px solid var(--plum); padding:6px 4px calc(6px + env(safe-area-inset-bottom)) }
+.bar { grid-area:bar; justify-content:center; gap:4px }
+#dance .bar button { flex:1; padding:5px; font-size:.9rem; max-width:200px }
+.bar :is(input,p) { width:100%; text-align:center }
+#apps { grid-area:apps; display:flex; align-items:center }
+:focus-visible { outline:3px solid var(--purple); outline-offset:2px }

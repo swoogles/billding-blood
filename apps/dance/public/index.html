@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" data-theme="pop" data-accent="fuchsia">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Move the Butte</title>
+<meta name="theme-color" content="#b0177a">
+<link rel="icon" href="/next/icon.svg">
+<link rel="manifest" href="/next/app.webmanifest">
+<link rel="apple-touch-icon" href="/next/icon-180.png">
+<link rel="stylesheet" href="/next/theme.css">
+<link rel="stylesheet" href="/next/page.css">
+<link rel="stylesheet" href="/next/menu.css">
+<link rel="stylesheet" href="/next/stage.css">
+<link rel="stylesheet" href="/next/dance.css">
+<link rel="modulepreload" href="/next/blood-core.js">
+</head>
+<body>
+<div id="dance" data-bw-island="dance" data-bw-src="/next/dance.wasm"></div>
+<nav id="apps" aria-label="Account">
+{{>account}}
+</nav>
+{{>menu}}
+{{>install}}
+<div id="news" role="status"></div>
+<dialog id="form" aria-labelledby="form-title">
+  <form method="dialog">
+    <h2 id="form-title"></h2>
+    <p class="about"></p>
+    <div class="fields"></div>
+    <div class="actions"><button class="primary" value="ok">Save</button><button value="cancel" formnovalidate>Cancel</button><button value="extra"></button></div>
+  </form>
+</dialog>
+<dialog id="photos" aria-label="Photos"><button type="button">Close</button><div></div></dialog>
+<noscript>Move the Butte needs JavaScript and WebAssembly.</noscript>
+<script type="module" src="/next/app.js"></script>
+<script type="module" src="/next/blood-boot.js"></script>
+</body>
+</html>

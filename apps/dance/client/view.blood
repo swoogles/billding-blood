@@ -10,5 +10,122 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         v.attr("name", "heard")
         v.on(web.INPUT) { e => .Some(.Heard(e.value.clone())) }
     }
-    v.button("home", "Home", .Press(.Home))
+    let m = client.Model { app: .Dance, dance: s.m.dance.clone(), page: s.m.page.clone() }
+    // Give the row builders unbounded lines; the browser does the wrapping.
+    m.page.width = 1000000.0
+    m.page.widest = m.page.width
+    m.lay_out_dance()
+    let screen = if m.dance.known || m.dance.place.screen == "schedule" { m.dance.place.screen.clone() } else { "" }
+    let title = match screen {
+        "pieces" => "Your pieces", "videos" => "Videos", "schedule" => "Schedule",
+        "leaders" => "Who leads", "music" => dance.piece_name(m.dance.place.piece), _ => "Move the Butte",
+    }
+    let page = "page-$screen"
+    v.main_el(key: page) { v =>
+        v.h1() { v => v.text(title) }
+        if !m.page.trouble.is_empty() { v.p(role: "alert") { v => v.text(m.page.trouble) } }
+        for i in 0..m.rows.len() {
+            if m.rows[i] is .Gap { continue }
+            let key = "row-$i"
+            v.div(key: key) { v => row(m.rows[i], mut v) }
+        }
+    }
+    v.nav(label: "Dance", class: "bar") { v =>
+        if screen == "music" && m.page.sound.is_ready() { player(m, mut v) }
+        if m.page.sync.waiting > 0 { v.p(role: "status") { v => v.text("${m.page.sync.waiting} waiting to save") } }
+        if !screen.is_empty() { v.button("home", "Home", .Press(.Home)) }
+        if screen != "music" {
+            if m.dance.known {
+                if screen.is_empty() { v.button("add", "Add a to-do", .Press(.Add), class: "primary") }
+                v.button("pieces", "Your pieces", .Press(.Pieces))
+            }
+            v.button("schedule", "Whole schedule", .Press(.Schedule))
+        }
+    }
+}
+
+priv fn button(b: kit.Button<client.Msg>, mut v: web.View<Msg>) {
+    if b.msg is .Dance(what) {
+        v.button(b.key, b.label, .Press(what), class: if b.kind == .Primary { "primary" } else { "" })
+    } else {
+        v.link("/auth/signin", class: "primary") { v => v.attr("data-native", ""); v.attr("data-signin", ""); v.text(b.label) }
+    }
+}
+
+/// The same decisions about what a dancer or a leader may see, with native
+/// checkboxes, headings and buttons in place of the canvas drawing commands.
+priv fn row(r: kit.Row<client.Msg>, mut v: web.View<Msg>) {
+    match r {
+        .Heading(name) => v.h2() { v => v.text(name) },
+        .Hero { big, about } => v.div(class: "hero") { v =>
+            v.el("strong") { v => v.text(big) }
+            v.text(about)
+        },
+        .Chips(lines) => v.div(class: "chips") { v =>
+            for line in lines { for chip in line { v.span() { v => v.text(chip.text) } } }
+        },
+        .Note(text) => v.p() { v => v.text(text) },
+        .Text { lines, detail, .. } => {
+            v.p() { v => v.text(std.text.join(lines, " ")) }
+            v.el("small") { v => v.text(std.text.join(detail, " ")) }
+        },
+        .Press(b) => button(b, mut v),
+        .Line { text, buttons } => v.div(class: "line") { v =>
+            if !text.is_empty() { v.text(text) }
+            for b in buttons { button(b, mut v) }
+        },
+        .Card { head, text, foot, buttons, .. } => v.div(class: "card") { v =>
+            v.el("strong") { v => v.text(std.text.join(head, " ")) }
+            v.p() { v => v.text(std.text.join(text, "\n")) }
+            if !foot.is_empty() { v.el("small") { v => v.text(foot) } }
+            v.div(class: "line") { v => for b in buttons { button(b, mut v) } }
+        },
+        .Check { name, detail, checked, msg, beside, .. } => v.div(class: "line card") { v =>
+            v.div(class: "choice") { v =>
+                if msg is .Dance(what) {
+                    let label = std.text.join(name, " ")
+                    v.label() { v =>
+                        v.checkbox("check", label, checked) { _ => .Press(what) }
+                        v.text(label)
+                    }
+                }
+                v.el("small") { v => v.text(std.text.join(detail, " ")) }
+            }
+            if beside is .Some(b) { button(b, mut v) }
+        },
+        .Pick { label, after, detail, msg, beside, .. } => {
+            v.div(class: "line") { v =>
+                if msg is .Dance(what) { v.button("pick", "$label$after", .Press(what), class: "choice") }
+                if beside is .Some(b) { button(b, mut v) }
+            }
+            if !detail.is_empty() { v.el("small") { v => v.text(detail) } }
+        },
+        .Jump { label, after, on, msg } => if msg is .Dance(what) {
+            v.button("cue", "$label · $after", .Press(what), class: if on { "cue primary" } else { "cue" })
+        },
+        _ => {},
+    }
+}
+
+priv fn player(m: client.Model, mut v: web.View<Msg>) {
+    let sound = m.page.sound
+    if m.dance.marking {
+        v.el("input", key: "seek") { v =>
+            v.attr("aria-label", "Position")
+            v.attr("type", "range")
+            v.attr("min", "0")
+            v.attr("max", "1")
+            v.attr("step", "0.001")
+            if sound.length > 0.0 { v.attr("value", "${sound.at / sound.length}") }
+            v.on(web.INPUT) { e => .Some(.Seek(e.value.clone())) }
+        }
+        v.button("earlier", "Back 8", .Press(.Mark(.Go(-8))))
+        v.button("here", "Mark here", .Press(.Mark(.Here)))
+        v.button("later", "Ahead 8", .Press(.Mark(.Go(8))))
+    }
+    v.button("play", if sound.playing { "Pause" } else { "Play" }, .Press(.Play), class: "primary")
+    v.span() { v => v.text("${txt.minutes(sound.at)} / ${txt.minutes(sound.length)}") }
+    if m.dance.view.leads.contains(m.dance.place.piece) {
+        v.button("edit", if m.dance.marking { "Done" } else { "Edit cues" }, .Press(.Mark(.Start)))
+    }
 }

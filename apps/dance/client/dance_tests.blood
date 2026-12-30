@@ -1,0 +1,43 @@
+namespace dance.client
+
+test "the stage selection, clock, song and pending edits survive the wire" {
+    let s = State {}
+    s.m.page.stage = .Ready
+    s.m.page.now = "2026-12-24T17:00:00Z"
+    s.m.page.sound = kit.Sound { state: "ready", at: 1.25 }
+    s.m.page.sync.waiting = 3
+    s.m.dance.picked.ids = ["7", "2"]
+    s.m.dance.stage_piece = "uprising"
+    let back = web.decode<State>(web.encode(s))?
+    assert back.m.page.stage == .Ready
+    assert back.m.page.now == s.m.page.now
+    assert back.m.page.sound.at == 1.25
+    assert back.m.page.sync.waiting == 3
+    assert back.m.dance.picked.ids == ["7", "2"]
+    assert back.m.dance.stage_piece == "uprising"
+}
+
+test "signed out choices stay on this device" {
+    let s = State {}
+    s.m.page.stage = .SignedOut
+    s.m.dance.known = true
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Press(.Piece(0)), mut c)
+    assert s.m.dance.view.prefs.pieces == [dance.pieces()[0].id.clone()]
+    assert s.m.page.sync.waiting == 0
+    let order = std.json.decode<kit.Request>(s.orders[0])?
+    assert order.op == "keep" && order.key == "mine"
+}
+
+test "the same choice signed in is queued before refreshing" {
+    let s = State {}
+    s.m.page.stage = .Ready
+    s.m.dance.known = true
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Press(.Piece(0)), mut c)
+    assert s.m.page.sync.waiting == 1
+    let order = std.json.decode<kit.Request>(s.orders[0])?
+    assert order.op == "write" && order.path == "/api/dance/changes"
+    on(mut s, .Heard(r#"{"kind":12,"text":"back"}"#), mut c)
+    assert s.m.page.sync.stale && s.m.page.sync.looking.is_empty()
+}

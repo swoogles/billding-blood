@@ -44,7 +44,7 @@ priv fn rehearsal(d: client.Dance) -> Rehearsal {
         view: d.view.clone(), known: d.known, mine: d.mine.clone(), past: d.past, editing: d.editing.clone(),
         tapped: d.tapped.clone(), marking: d.marking, fetching: d.fetching_stage.clone(),
         people: d.stage_people.clone(), forms: d.stage_forms.clone(), picked: d.picked.ids.clone(),
-        working: d.working.clone(), x: d.glide.x, y: d.glide.y, twist: d.twist, size: d.stage_size.clone(),
+        working: d.working.clone(), x: d.glide.x, y: d.glide.y, twist: d.twist, size: d.stage_size,
         at: d.stage_at, piece: d.stage_piece.clone(), starting: d.starting.clone(), saving: d.saving,
         leading: d.leading.clone(), board: d.board.clone(), above: d.above.clone(), lengths
     }
@@ -60,7 +60,7 @@ priv fn restore(d: Rehearsal) -> client.Dance {
         shown: d.view.todos_for(d.view.prefs.pieces), tapped: d.tapped.clone(), marking: d.marking,
         fetching_stage: d.fetching.clone(), stage_people: d.people.clone(), stage_forms: d.forms.clone(),
         picked: kit.Selection { ids: d.picked.clone() }, working: d.working.clone(),
-        glide: kit.Glide { x: d.x, y: d.y }, twist: d.twist, stage_size: d.size.clone(),
+        glide: kit.Glide { x: d.x, y: d.y }, twist: d.twist, stage_size: d.size,
         stage_at: d.at, stage_piece: d.piece.clone(), starting: d.starting.clone(), saving: d.saving,
         leading: d.leading.clone(), board: d.board.clone(), above: d.above.clone(), lengths
     }
@@ -98,7 +98,8 @@ impl web.Wire for State {
     fn put(s: Self, mut out: web.WireOut) {
         let p = s.m.page
         out.str(std.json.encode(Session {
-            dance: rehearsal(s.m.dance), stage: std.text.show(p.stage), now: p.now.clone(), seed: p.seed.clone(),
+            dance: rehearsal(s.m.dance), now: p.now.clone(), seed: p.seed.clone(),
+            stage: match p.stage { .Ready => "Ready", .Failed => "Failed", .SignedOut => "SignedOut", .Loading => "Loading" },
             made: p.made, who: p.who.clone(), trouble: p.trouble.clone(), track: p.track.clone(),
             sound: p.sound.clone(), film: p.film.clone(), waiting: p.sync.waiting, looking: p.sync.looking.clone(),
             looks: p.sync.looks, early: p.sync.early, stale: p.sync.stale, serial: s.serial, orders: s.orders.clone()
