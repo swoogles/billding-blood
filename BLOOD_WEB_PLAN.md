@@ -1100,6 +1100,85 @@ outside `apps/discuss`, `workspace.blood` and this file changed.
 | Cold visit, 4G | 1,651 ms | 581 ms | 9/3 Mb/s, 40 ms each way (`NET=4g`) |
 | Warm visit | 147 ms (4G 157), 4,829 B, 39 of 47 from the worker | 41 ms (4G 40), 3,546 B, 18 of 22 from the worker | The requests left include the discussion itself and its live stream. Bytes are counted to 1.5 s after load, since the stream never goes idle. |
 
+### Lists (L2)
+
+Branch `blood-web-list`, rebased on `37ebd13`. Served at `list.family.<domain>/next/index.html` from `out/list-preview/dist`, beside the
+canvas page at `/`, on the same server, sign-in and data. No server change.
+
+- **Baseline** (fresh template `./local-db.sh billding_blood_list_next_template`): `e2e/lists.cjs`, `display.cjs`, `cart_flight.cjs` and
+  `lists_sync.cjs` all good in Chromium.
+- **The page.** `apps/list/client/lists.blood` (state and changes, 812 lines) and `view.blood` (409). The `list` types are kept as their
+  JSON (`Held`). Every change is drawn with `list/local.blood`'s helpers and sent with `X-Op: <seed>-<n>`; ids are made the same way, with a
+  fresh `crypto.randomUUID()` seed from `adapter.js` on each visit. The view has an `<h1>`, links to each list, a labelled checkbox per item,
+  `<h2>` headings ("Produce, 1 left"), a fold button, the add form, and forms as `<dialog open>` sheets.
+- **Sync, on the shared worker** (`next({ kept: ['/api/lists', '/api/lists/', '/api/me'], queued: […] })`):
+  - A list opens from `?kept`, then from the server.
+  - The server's copy replaces the screen only when nothing of this page's is in flight or waiting. Otherwise the page keeps its own
+    drawing with `?keep`.
+  - A `202` counts as waiting, and the page polls `?queued` every 3 s while anything waits. When the queue is empty it looks again.
+  - A refusal (at once, or reported by the worker) is shown in the server's words ("Ana removed that."), drops Undo, and looks again.
+  - News comes through `web.net.events` on `/api/lists/{id}/live` (`changed`).
+  - **Who renamed it:** the page remembers the words it gave an item and its `rev`. A later view whose row has a higher `rev` and an
+    `editedBy` that isn't this person says "Ana renamed hand soap to dish soap." (or "changed the note on…", "moved … to …").
+  - It writes `?keep` only once a `?queued` answer proves the worker is in charge. The server would take a `PUT …?keep` as a rename
+    (refused, 400), and would answer `?queued` with the lists array.
+- **Tests:** `list_tests.blood` (8). `blood test` 754/754. `./build.sh` passes. Each suite passed twice in Chromium and twice in WebKit:
+  - `tests/preview.cjs`: signed out, then the index and opening a list. Adding with pieces and the page's own ids, sent once by name, and
+    amounts adding up. Ticking, the fold and Undo. Editing name, note and section, Move with Undo, remove and restore. Ana's add and a
+    change straight to the tables, both coming live. Who renamed it.
+    With the server stopped: ticks and adds are drawn, "2 waiting to save" is shown, and a reload while offline shows the changes. Once
+    back, everything is sent once, in order. A tick on an item removed meanwhile is told "Ana removed that." and put right. Then two tabs
+    over one queue, caches kept apart, and signing out dropping a waiting change ("gone" is never sent).
+  - `tests/shopping.cjs`: A to Z, then a section at a time on a trip. Change section, with the section colors. The fill with the server
+    stopped, Completed sections, a double Undo back to Produce. The aisle question and "Don't ask again". Move and back. Who is shopping.
+    "Ana added eggs". The trip surviving a reload. Finish trip and its Undo, on the server too. Suggestions. A new Packing list with Uncheck
+    all and its Undo. Rename, kind and archive with Undo, and Archived in the index. Gifts under each person. Siri: the key made and shown
+    once, how-to, turned off. The heads-up on and off through a faked push registration.
+  - `tests/queue.cjs` (the scratch check, now on the real preview): answered at once, a plain write passing straight through, 202 and
+    `x-queued` 1–3 with the server stopped, kept across a reload and sent in order, a refusal told once, each op recorded once, a repeat op
+    not redone, `?keep`/`?kept`, and an `EventSource` opening through the worker.
+  - The other blood-web suites after the rebase (School preview and menus, Santa preview and organize, Bus, Help, Bloodwins, TRMNL, Hali,
+    Highlights pilot and update) pass in both browsers. Two flakes passed on rerun: Highlights' Tab order (Chromium), and `update.cjs` in
+    WebKit, which fails 1 in 4 on an untouched `origin/main` too.
+- **Shared change:** `web/blood-web/sw.js` +2 lines. A GET with `Accept: text/event-stream` is never answered by the worker. Before this,
+  `/api/lists/{id}/live` fell under the kept prefix `/api/lists/`, and `fresh()` awaited `cache.put` on a stream that never ends, so the
+  page got no live updates. `start.js` is unchanged.
+- **Look:** `node apps/list/tests/shots.cjs out/compare/list` (index, a shop A to Z, on a trip, a to-do list, and the preview's edit form, at
+  390×760 and 1180×760; kept locally). Matched: the sun progress strip with its bar, section-colored cards with round ticks, notes under the
+  card, ⋯ or Edit beside it, headings with "2 left" at the right, the fold with its line, the add box over the bar.
+- **Changed behavior:**
+  - The ⋯ sheet's choices (Move, Edit, Set aisle, Remove) are one edit form: name, note, section, aisle, Remove. A recipe is named in the
+    form.
+  - The aisle question is an "Aisle" button in the Undo bar, which opens a form with "Don't ask again".
+  - Ticking is a native checkbox, and the Undo bar has Dismiss.
+  - Other people's renames are told. The canvas page kept those silent.
+  - Before the worker takes charge on a first visit, a write with no connection is not kept. It says "No connection, so that wasn't saved."
+  - Signing out with the server unreachable forgets what waited, but the sign-out itself fails. The canvas page refuses offline and asks
+    first when changes are pending ("1 change hasn't been saved…").
+- **Regressions:**
+  - No motion: nothing flies into the cart or back (`cart_flight.cjs`), and the cart fill isn't animated beyond a CSS transition.
+  - No "Open recipe" link to Feasts.
+  - No warning before signing out with pending changes. `web/menu.js` has no hook for it, and adding one changes a shared file.
+  - No Update button. No look when the page is shown again; it relies on the stream and the queue's poll.
+  - No `Undo` keyboard shortcut.
+  - The bar has words but no icons.
+  - The two pages keep their offline copies and queues apart (`list-next-*` against `list.kept.*` and `list.outbox`).
+- **Handwritten JS:** `adapter.js` 41 lines: the seed (3), `start()` (1), and the heads-up through the canvas worker (subscribe and
+  unsubscribe, answered through the hidden `heard` field, 30). The canvas app's own was `app.js` 34 lines.
+
+  | Measure | Canvas Lists | blood-web Lists |
+  | --- | --- | --- |
+  | App-specific lines | Blood 957 (`lists.blood` 678, `lists_view.blood` 227, `list_siri.blood` 52), JS 34, JSON 7 | Blood 1,232 (3 files, with package), CSS 151, HTML 30, JS 41, manifest 16, build 15; tests 109 Blood, 543 JS |
+  | WASM raw / gzip | `surface.wasm` (all apps) | `list.wasm` 553,828 / 219,269 B (`--release --opt z --lto full`) |
+  | Cold, loopback | 174 ms, 1,203,784 B, 47 requests | 51 ms, 256,071 B, 27 requests |
+  | Cold, 4G | 1,661 ms | 534 ms |
+  | Warm | 147 ms (4G 151), 9,272 B, 39 of 47 from the worker | 43 ms (4G 41), 2,967 B, 25 of 27 from the worker |
+
+  `apps/list/tests/measure.cjs current|preview` (`NET=4g`): Chromium 131, 390×760, M1 Max, median of 5, signed in, a shop of twelve items.
+  Readable means Apples and Eggs are on screen. Both pages keep a stream open, so bytes are counted to 1.5 s after readable.
+- **Left:** cutover (not authorized). A shared sign-out hook for pending changes. Motion. Recipe links. A highlight post (needs a pushed
+  commit).
+
 ## Later milestones (each requires separate approval)
 
 1. **School:** baseline `client/school.blood` and `server/school.blood`. Prove authenticated

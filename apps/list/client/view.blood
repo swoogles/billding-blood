@@ -80,7 +80,7 @@ priv fn index(s: State, mut v: web.View<Msg>) {
         if s.sheet != .Nothing { sheet(s, mut v) }
     }
     v.nav(class: "actions", label: "Lists") { v =>
-        v.button("new", "New list", .Open(.NewList, ""), class: "primary")
+        v.button("new", "New list", .Open(.NewList, ""), class: "primary add")
         v.button("siri", "Siri and heads-up", .Open(.Siri, ""))
     }
 }
