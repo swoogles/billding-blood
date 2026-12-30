@@ -133,13 +133,15 @@ async function until(what, f, ms = WAIT) {
     // Long code, and the page zoomed: nothing runs off the side.
     for (const [width, what] of [[390, 'a phone'], [195, 'a phone zoomed to 200%']]) {
       await p.setViewportSize({ width, height: 760 })
-      let wide = []
+      let wide = [], cut = []
       for (const h of all) {
         await d.open(`?show=${h.id}`)
         await until(`${h.id} on ${what}`, () => d.says(h.title), WAIT)
         if (await p.evaluate(() => { const m = document.querySelector('main'); return m.scrollWidth > m.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth + 1 })) wide.push(h.id)
+        if (await p.evaluate(() => document.querySelector('main header').getBoundingClientRect().top < document.querySelector('main').getBoundingClientRect().top)) cut.push(h.id)
       }
       check(`on ${what} no highlight is wider than the screen`, wide.length === 0, wide)
+      check(`on ${what} every highlight opens at its top`, cut.length === 0, cut)
     }
     check('nothing moves for someone who asks for less motion', await p.evaluate(() => document.getAnimations().length === 0))
 

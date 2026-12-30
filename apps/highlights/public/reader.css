@@ -15,21 +15,24 @@ main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 2
 main > * { max-width: 720px; margin-inline: auto }
 main.note { display: grid; place-content: center; gap: 14px; text-align: center }
 
-/* One highlight. A finger swiping sideways turns the page, so only up and down scroll here. */
-main.one { touch-action: pan-y pinch-zoom; display: flex; flex-direction: column; justify-content: center; gap: 18px }
+/* One highlight. A finger swiping sideways turns the page, so only up and down scroll here. In the middle when it fits,
+   from the top when it doesn't: centering a column taller than the screen would put its top out of reach. */
+main.one { touch-action: pan-y pinch-zoom; display: flex; flex-direction: column; gap: 18px }
 main.one > * { width: 100% }
+main.one > :first-child { margin-top: auto }
+main.one > :last-child { margin-bottom: auto }
 .one header { display: grid; gap: 10px }
 .from { color: var(--soft); font-size: 15px }
 .about { font-size: 17px; line-height: 1.5 }
 figure { margin-block: 0; container-type: inline-size }
 figcaption { margin-top: 8px; color: var(--soft); font-size: 14px; overflow-wrap: anywhere }
 
-/* Code in its colors, as large as its longest line allows, up to --largest. A line that still doesn't fit carries on below,
+/* Code in its colors, as large as its longest line allows, between --least and --largest. A line that still doesn't fit carries on below,
    further in than it began (--in is how far in it begins), by no more than a third of the width, and copies as it was written. */
 pre {
-  --largest: 20px;
+  --least: 12px; --largest: 20px;
   margin: 0; padding: 16px 18px; border-radius: 18px; background: var(--code_paper); color: var(--code_ink);
-  font: max(12px, min(var(--largest), (100cqi - 36px) / (var(--across) * 0.6 + 1)))/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font: max(var(--least), min(var(--largest), (100cqi - 36px) / (var(--across) * 0.6 + 1)))/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4;
 }
 .line { --hang: min((var(--in) + 4) * 1ch, 33%); display: block; padding-inline-start: var(--hang); text-indent: calc(-1 * var(--hang)) }
@@ -43,18 +46,20 @@ pre {
   h1 { font-size: 34px }
   .from { font-size: 18px }
   .about { font-size: 21px }
-  pre { --largest: 24px }
+  pre { --least: 14px; --largest: 24px }
 }
 /* A laptop, or a tablet on its side: the words beside the code, unless its lines are long. */
 @media (min-width: 1000px) {
   main.one { max-width: none; padding-inline: 40px }
   main.one > * { max-width: 1600px }
-  main.one:not(.long) { display: grid; grid-template-columns: minmax(280px, 2fr) 3fr; align-items: center; align-content: center; column-gap: 48px }
-  main.one:not(.long) > * { max-width: none }
-  .one h1 { font-size: clamp(34px, 3.4vw, 60px) }
-  .one .from { font-size: clamp(18px, 1.5vw, 26px) }
-  .one .about { font-size: clamp(19px, 1.6vw, 28px) }
-  pre { --largest: 34px }
+  main.one:not(.long) { display: grid; grid-template-columns: minmax(280px, 2fr) 3fr; align-items: center; column-gap: 48px }
+  main.one:not(.long) > * { max-width: none; margin-block: 0 }
+  .one h1 { font-size: clamp(34px, 3.3vw, 60px) }
+  .one .from { font-size: clamp(18px, 1.8vw, 32px) }
+  .one .about { font-size: clamp(19px, 2vw, 36px) }
+  /* Beside the code, the title has the height of the screen to fill. */
+  .one:not(.long) h1 { font-size: clamp(34px, 4.2vw, 84px) }
+  pre { --least: 15px; --largest: 34px }
 }
 
 /* Back, where it is, and Next. */

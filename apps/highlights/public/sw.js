@@ -5,7 +5,8 @@ const VERSION = 'BUILD', FILES = ['FILES']
 const CACHE = `highlights-${VERSION}`
 
 self.addEventListener('install', e => e.waitUntil(
-  caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())))
+  caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
+    .then(() => self.skipWaiting(), e => caches.delete(CACHE).then(() => { throw e }))))
 
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(all => Promise.all(all.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())))

@@ -47,7 +47,7 @@ for (const f of ['icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'ic
 fs.copyFileSync(`${OUT}/highlights.wasm`, `${SITE}/highlights.wasm`)
 // The same highlights.json as the current app's, from the same posts.
 fs.writeFileSync(`${SITE}/highlights.json`, JSON.stringify(highlights()))
-checkColors(fs.readFileSync(`${SITE}/reader.css`, 'utf8'), ['in', 'across', 'largest', 'hang'])
+checkColors(fs.readFileSync(`${SITE}/reader.css`, 'utf8'), ['in', 'across', 'least', 'largest', 'hang'])
 fs.writeFileSync(`${SITE}/theme.css`, themeCss())
 
 // The service worker keeps every file but the PNGs, which only installing uses, under a version that changes when any of them does.

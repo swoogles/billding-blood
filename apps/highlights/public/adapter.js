@@ -17,6 +17,7 @@ document.addEventListener('click', async e => {
   try {
     await navigator.clipboard.writeText(url)
     said.textContent = 'Link copied'
+    setTimeout(() => { said.textContent = '' }, 2500)
   } catch {
     prompt('Copy this link', url)
   }
