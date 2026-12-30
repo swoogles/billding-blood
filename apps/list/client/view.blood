@@ -133,29 +133,47 @@ priv fn section_tone(name: str) -> str {
     ""
 }
 
-/// One item: a box to tick with its name and what's known of it, and a way to change it.
-priv fn item(s: State, r: list.Row, who: str, mut v: web.View<Msg>) {
+/// One item: a box to tick with its name and what's known of it, and a way to change it. Its card is drawn `by` from its place while it
+/// moves there. A `ghost` is drawn where the item has gone (`"fold"` or `"top"`) or where it was (`"here"`) until it fades.
+priv fn item(s: State, r: list.Row, who: str, mut v: web.View<Msg>, by: web.Num, ghost: str) {
     let more = if r.recipes.len() > 1 { " and ${r.recipes.len() - 1} more" } else { "" }
     let source = if r.recipes.is_empty() { "" } else { "For ${r.recipes[0].title}$more" }
     let detail = txt.dotted([who.clone(), r.detail.clone(), source, r.note.clone()])
     let shop = list.is_store_like(s.held.b.view.list.kind)
     let tone = if shop { section_tone(r.section) } else { "" }
     let id = r.id.clone()
-    v.li(key: r.id, class: txt.dotted([if r.checked { "item checked" } else { "item" }, tone]).replace(" · ", " ")) { v =>
-        v.label(class: "tick") { v =>
-            v.checkbox("tick", r.name, r.checked) { _ => .Toggle(id.clone()) }
-            v.span(class: "name") { v => v.text(r.name) }
+    let f = s.moving.f
+    let flying = if f.flying.contains(r.id) { "flying" } else { "" }
+    v.li(key: r.id, class: if ghost.is_empty() { "slot" } else { "slot ghost" }, inert: ghost == "here") { v =>
+        if ghost == "here" { v.attr("aria-hidden", "true") }
+        v.div(class: txt.dotted([if r.checked { "item checked" } else { "item" }, tone.clone(), flying.clone()]).replace(" · ", " ")) { v =>
+            v.bind(.Y(.Px), by)
+            // Seen until it's nearly where it isn't shown, then faded there; faded where it was when it's gone; come in, faded in.
+            let seen = if ghost == "here" { v.spring("seen", 0.0, from: .Some(1.0), token: FADING, lane: .Fade) }
+                else if !ghost.is_empty() { v.spring("seen", 0.0, from: .Some(1.0), delay: std.time.millis(ARRIVING), token: FADING, lane: .Fade) }
+                else { v.spring("seen", 1.0, from: if f.entering.contains(r.id) { .Some(0.0) } else { .None }, lane: .Fade) }
+            v.bind(.Opacity, seen)
+            if ghost == "here" { v.bind(.Scale, seen.lerp(0.94, 1.0)) }
+            v.label(class: "tick") { v =>
+                // The tick springs as it changes, at once, before the row goes anywhere.
+                v.span(class: "box") { v =>
+                    v.bind(.Scale, v.spring("pop", 1.0, from: if f.ticked.contains(r.id) { .Some(0.0) } else { .None }, token: motion.POP).lerp(0.6, 1.0))
+                    v.checkbox("tick", r.name, r.checked) { _ => .Toggle(id.clone()) }
+                }
+                v.span(class: "name") { v => v.text(r.name) }
+            }
+            let name = "Edit ${r.name}"
+            v.button("edit", if shop { "⋯" } else { "Edit" }, .Open(.Edit, r.id.clone()), class: "quiet", label: name)
+            if !detail.is_empty() { v.span(class: "detail") { v => v.text(detail) } }
         }
-        let name = "Edit ${r.name}"
-        v.button("edit", if shop { "⋯" } else { "Edit" }, .Open(.Edit, r.id.clone()), class: "quiet", label: name)
-        if !detail.is_empty() { v.span(class: "detail") { v => v.text(detail) } }
     }
 }
 
 /// A heading among the rows, and on a trip how many of its section are left beside it.
-priv fn heading(mut v: web.View<Msg>, key: str, text: str, left: str) {
+priv fn heading(mut v: web.View<Msg>, key: str, text: str, left: str, by: web.Num = web.Num.of(0.0)) {
     v.li(key: key, class: "heading") { v =>
         v.h2() { v =>
+            v.bind(.Y(.Px), by)
             v.text(text)
             // Read as "Produce, 2 left"; seen as the count at the right.
             if !left.is_empty() { v.span(class: "left") { v => v.span(class: "hidden") { v => v.text(", ") }; v.text(left) } }
@@ -165,15 +183,39 @@ priv fn heading(mut v: web.View<Msg>, key: str, text: str, left: str) {
 
 priv fn left_of(n: u64) -> str { if n == 0 { "complete" } else { "$n left" } }
 
-priv fn rows(s: State, mut v: web.View<Msg>) {
+/// A line among the rows: an item, with who it's for, or a heading with its key and what's left.
+pub enum Line {
+    Item(list.Row, str)
+    Heading(str, str, str)
+}
+
+pub fn Line.key(l: Line) -> str {
+    match l {
+        .Item(r, _) => r.id.clone(),
+        .Heading(key, _, _) => key.clone(),
+    }
+}
+
+/// Each row by where it goes: on screen, under the fold, among the sections all ticked, or on a trip in a section not shown.
+pub struct Arranged {
+    pub rows: Vec<Line> = []
+    pub cart: Vec<Line> = []
+    /// What the fold holds, and what waits in the sections not shown.
+    pub folded: Vec<list.Row> = []
+    pub waiting: Vec<list.Row> = []
+    pub fold: bool = false
+    pub done: bool = false
+}
+
+pub fn arrange(s: State) -> Arranged {
     let view = s.held.b.view
     let shop = list.is_store_like(view.list.kind)
     let alphabetical = shop && view.trip.is_none()
-    // Each row by where it goes: on screen, under the fold, or among the sections all ticked.
     let shown: Vec<(list.Row, str)> = []
     let done: Vec<(list.Row, str)> = []
     let cleared: Vec<str> = []
     let headings: Vec<(u64, str, str)> = []
+    let waiting: Vec<list.Row> = []
     if alphabetical {
         for section in view.sections { for r in section.rows { if r.checked { done.push((r.clone(), "")) } else { shown.push((r.clone(), "")) } } }
         shown.sort_by(|a: (list.Row, str), b: (list.Row, str)| -> std.Ordering { std.text.cmp(std.text.lower(a.0.name), std.text.lower(b.0.name)) })
@@ -188,37 +230,156 @@ priv fn rows(s: State, mut v: web.View<Msg>) {
             for r in section.rows {
                 if complete || r.checked { done.push((r.clone(), who.clone())); continue }
                 // On a trip, what's in the sections not shown waits until its own is.
-                if shop && section.name != s.group { continue }
+                if shop && section.name != s.group { waiting.push(r.clone()); continue }
                 if !started && (shop || !section.name.is_empty()) { headings.push((shown.len(), section.name.clone(), if shop { left_of(left) } else { "" })) }
                 started = true
                 shown.push((r.clone(), ""))
             }
         }
     }
-    v.ul(key: "rows", class: "rows") { v =>
-        for i in 0..shown.len() {
-            for h in headings { if h.0 == i { heading(mut v, "h-${h.1}", h.1, h.2) } }
-            item(s, shown[i].0, shown[i].1, mut v)
+    let a = Arranged { waiting, done: !done.is_empty(), fold: view.checked > 0 || !cleared.is_empty() }
+    for i in 0..shown.len() {
+        for h in headings { if h.0 == i { a.rows.push(.Heading("h-${h.1}", h.1.clone(), h.2.clone())) } }
+        a.rows.push(.Item(shown[i].0.clone(), shown[i].1.clone()))
+    }
+    if !s.cart {
+        for (r, _) in done { a.folded.push(r.clone()) }
+        return a
+    }
+    for (r, who) in done { if !cleared.contains(r.section) || !shop || alphabetical { a.cart.push(.Item(r.clone(), who.clone())) } }
+    if !cleared.is_empty() && !alphabetical {
+        a.cart.push(.Heading("completed", "Completed sections", ""))
+        for name in cleared {
+            a.cart.push(.Heading("c-$name", name.clone(), left_of(0)))
+            for (r, who) in done { if r.section == name { a.cart.push(.Item(r.clone(), who.clone())) } }
         }
     }
-    if shown.is_empty() {
-        v.p(key: "empty", class: "note") { v => v.text(if done.is_empty() { "Nothing here yet. Type below to add something." } else { "Everything's checked off." }) }
+    a
+}
+
+/// Where each row of the open list is drawn, for State.moved.
+pub fn spots(s: State) -> Vec<Spot> {
+    let a = arrange(s)
+    let out: Vec<Spot> = []
+    spotted(mut out, "rows", a.rows)
+    spotted(mut out, "cart", a.cart)
+    for r in a.folded { out.push(Spot { row: r.clone(), at: "fold" }) }
+    for r in a.waiting { out.push(Spot { row: r.clone(), at: "top" }) }
+    out
+}
+
+priv fn spotted(mut out: Vec<Spot>, name: str, lines: Vec<Line>) {
+    let after = ""
+    for l in lines {
+        if l is .Item(r, _) { out.push(Spot { row: r.clone(), at: name.clone(), after: after.clone() }) }
+        after = l.key()
     }
-    if view.checked == 0 && cleared.is_empty() { return }
-    let count = view.checked
-    let fold = "${if shop { "In cart" } else { "Done" }} ($count)"
-    // Named by its words alone: the drawn arrow isn't part of it.
-    v.button("cart", fold, .Cart, class: if s.cart { "fold open" } else { "fold" }, label: fold)
-    if !s.cart { return }
-    v.ul(key: "cart", class: "rows done") { v =>
-        for (r, who) in done { if !cleared.contains(r.section) || !shop || alphabetical { item(s, r, who, mut v) } }
-        if !cleared.is_empty() && !alphabetical {
-            heading(mut v, "completed", "Completed sections", "")
-            for name in cleared {
-                heading(mut v, "c-$name", name, left_of(0))
-                for (r, who) in done { if r.section == name { item(s, r, who, mut v) } }
+}
+
+/// How something checked off goes to its new place: slow enough to watch it go there, as on the canvas page (kit's Page.fly).
+priv const FLY: motion.Token = .{ enter: .{ duration: 0.75, bounce: 0.0 }, exit: .{ duration: 0.75, bounce: 0.0 } }
+/// How what's gone where it isn't shown fades once it's nearly there, and how one gone from the list fades where it was.
+priv const FADING: motion.Token = .{ enter: .{ duration: 0.45, bounce: 0.0 }, exit: .{ duration: 0.45, bounce: 0.0 } }
+priv const ARRIVING: i64 = 450
+
+/// Where the row `id` is drawn now, `target`, followed twice: one spring goes there at its own pace and one is there at once, a new
+/// one each time the page is drawn. The card, drawn at its new place, is moved by their difference, so it starts where it was and
+/// goes there. Measured within the flow, so scrolling isn't taken for moving.
+priv fn followed(s: State, mut v: web.View<Msg>, id: str, target: web.Id, flow: web.Id) -> (str, web.Num) {
+    let token = if s.moving.f.flying.contains(id) { FLY } else { motion.GLIDE }
+    let aim = target.edge(.Top).within(flow)
+    let going = v.follow("y-$id", aim, token: token)
+    let there = v.follow("at-$id-${s.drawn}", aim, token: token)
+    (id.clone(), going.sub(there))
+}
+
+priv fn offset(moves: Vec<(str, web.Num)>, id: str) -> web.Num {
+    for (k, n) in moves { if k == id { return n.clone() } }
+    web.Num.of(0.0)
+}
+
+priv fn rows(s: State, mut v: web.View<Msg>) {
+    let view = s.held.b.view
+    let shop = list.is_store_like(view.list.kind)
+    let a = arrange(s)
+    let ghosts = s.moving.f.ghosts
+    let flow = v.child_id("flow")
+    v.div(key: "flow", class: "flow") { v =>
+        // Every row is followed, here where its place is steady, whichever list it's drawn in. One not shown is at the fold or the
+        // heading on screen, so it goes there, and comes back out from there.
+        let f = s.moving.f
+        if !f.flying.is_empty() || !f.entering.is_empty() || !f.ticked.is_empty() { v.after("landed-${s.batches}", std.time.millis(LANDED_MS), .Landed(s.batches)) }
+        let moves: Vec<(str, web.Num)> = []
+        let drawn: Vec<str> = []
+        for g in ghosts {
+            v.after("gone-${g.row.id}-${g.batch}", std.time.millis(if g.to == "here" { FADED_MS } else { LANDED_MS }), .Gone(g.row.id.clone(), g.batch))
+            let at = if g.to == "here" { flow.child(g.list).child(g.row.id) } else { flow.child(if g.to == "fold" { "tucked" } else { "rising" }).child(g.row.id) }
+            moves.push(followed(s, mut v, g.row.id, at, flow))
+            drawn.push(g.row.id.clone())
+        }
+        for l in a.rows { moves.push(followed(s, mut v, l.key(), flow.child("rows").child(l.key()), flow)); drawn.push(l.key()) }
+        for l in a.cart { moves.push(followed(s, mut v, l.key(), flow.child("cart").child(l.key()), flow)); drawn.push(l.key()) }
+        if a.fold { moves.push(followed(s, mut v, "fold", flow.child("fold"), flow)) }
+        let top = if a.rows.get_cloned(0) is .Some(.Heading(key, _, _)) { flow.child("rows").child(key) } else { flow.child("rows") }
+        for r in a.waiting { if !drawn.contains(r.id) { moves.push(followed(s, mut v, r.id, top, flow)) } }
+        for r in a.folded { if !drawn.contains(r.id) { moves.push(followed(s, mut v, r.id, flow.child("fold"), flow)) } }
+
+        tucked(s, mut v, "rising", ghosts.filter(|g: Ghost| -> bool { g.to == "top" }), moves)
+        v.ul(key: "rows", class: "rows") { v => lines(s, mut v, "rows", a.rows, ghosts, moves) }
+        if a.rows.is_empty() {
+            v.p(key: "empty", class: "note") { v => v.text(if a.done { "Everything's checked off." } else { "Nothing here yet. Type below to add something." }) }
+        }
+        let left = ghosts.filter(|g: Ghost| -> bool { g.to == "here" && g.list == "cart" })
+        if !a.fold && left.is_empty() { return }
+        tucked(s, mut v, "tucked", ghosts.filter(|g: Ghost| -> bool { g.to == "fold" }), moves)
+        if a.fold {
+            let count = view.checked
+            let fold = "${if shop { "In cart" } else { "Done" }} ($count)"
+            let by = offset(moves, "fold")
+            v.div(key: "fold", class: "folding") { v =>
+                v.div() { v =>
+                    v.bind(.Y(.Px), by)
+                    // Named by its words alone: the drawn arrow isn't part of it.
+                    v.button("cart", fold, .Cart, class: if s.cart { "fold open" } else { "fold" }, label: fold)
+                }
             }
         }
+        if a.cart.is_empty() && left.is_empty() { return }
+        v.ul(key: "cart", class: "rows done") { v => lines(s, mut v, "cart", a.cart, ghosts, moves) }
+    }
+}
+
+/// The lines of the list `name`, and among them the ghosts of what's just gone from it, each after the line it followed.
+priv fn lines(s: State, mut v: web.View<Msg>, name: str, all: Vec<Line>, ghosts: Vec<Ghost>, moves: Vec<(str, web.Num)>) {
+    let here = ghosts.filter(|g: Ghost| -> bool { g.to == "here" && g.list == name })
+    let done: Vec<str> = []
+    ghosts_after(s, mut v, "", here, moves, mut done)
+    for l in all {
+        match l {
+            .Item(r, who) => item(s, r, who, mut v, offset(moves, r.id), ""),
+            .Heading(key, text, left) => heading(mut v, key, text, left, offset(moves, key)),
+        }
+        ghosts_after(s, mut v, l.key(), here, moves, mut done)
+    }
+    for g in here { if !done.contains(g.row.id) { item(s, g.row, "", mut v, offset(moves, g.row.id), "here") } }
+}
+
+priv fn ghosts_after(s: State, mut v: web.View<Msg>, after: str, here: Vec<Ghost>, moves: Vec<(str, web.Num)>, mut done: Vec<str>) {
+    for g in here {
+        if g.after != after || done.contains(g.row.id) { continue }
+        done.push(g.row.id.clone())
+        item(s, g.row, "", mut v, offset(moves, g.row.id), "here")
+        ghosts_after(s, mut v, g.row.id, here, moves, mut done)
+    }
+}
+
+/// What's on its way to where it isn't shown, taking no room: the fold's line, or the heading on screen. Not there to read or press.
+priv fn tucked(s: State, mut v: web.View<Msg>, key: str, ghosts: Vec<Ghost>, moves: Vec<(str, web.Num)>) {
+    if ghosts.is_empty() { return }
+    let class = "rows tucked $key"
+    v.ul(key: key, class: class, inert: true) { v =>
+        v.attr("aria-hidden", "true")
+        for g in ghosts { item(s, g.row, "", mut v, offset(moves, g.row.id), g.to) }
     }
 }
 

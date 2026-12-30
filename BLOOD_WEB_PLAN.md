@@ -1165,8 +1165,36 @@ canvas page at `/`, on the same server, sign-in and data. No server change.
   - Before the worker takes charge on a first visit, a write with no connection is not kept. It says "No connection, so that wasn't saved."
   - Signing out with the server unreachable forgets what waited, but the sign-out itself fails. The canvas page refuses offline and asks
     first when changes are pending ("1 change hasn't been saved…").
+- **Motion** (branch `blood-web-list-motion`), the promises of `cart_flight.cjs` and `display.cjs`, all in Blood:
+  - Checked off, the tick springs at once (`v.spring` on the box, `motion.POP`), then the card goes to its place in the open cart, or
+    down to the fold's line and fades there when the cart is put away, at the canvas page's pace (0.75 s, kit's `Page.fly`). The rows,
+    headings and fold around it close up (`motion.GLIDE`). Unticked, or undone, it goes back the same way, out of the fold fading in.
+    On a trip, one unticked into a section not shown goes up to the heading on screen and fades.
+  - Added, a row fades in where it goes; removed, it fades where it was, then what's below closes up; Undo brings it back fading in.
+    Finish trip and Clear checked fade what was in the open cart together.
+  - How: a shared-element move without measuring by hand. `view.blood`'s `followed` gives each row two `v.follow`s of its top within
+    the `.flow` wrapper (so scrolling isn't moving): one keyed by the row, which springs to each new place, and one keyed anew each
+    time the page is drawn, which is there at once. The card is drawn in its new place moved by their difference, so it starts where
+    it was. A follow keyed by the row survives the row going from one list to the other, and a row not drawn (in a closed fold, or a
+    section not shown) is followed at the fold or the heading, so it comes back out from there.
+  - What went where is worked out in `State.moved` after every change, from `spots` before and after (`arrange` is the one layout both
+    drawing and this use), so others' changes move too. Ghosts (`Moving`, never sent or kept) are drawn `inert` and `aria-hidden`: going
+    to the fold or the top in a `ul.tucked` that takes no room, or gone from the list in their last place, until a timer drops them.
+    Nothing waits on motion: the change is drawn and sent in the same message as before; the queue and refusals are untouched.
+  - Less motion (`Env.motion`, read once on mount): no ghosts and nothing fades in; blood-web snaps the follows (`Lane.Geometry`),
+    so everything is in its place at once.
+  - `blood-motion.js` (blood-web's lazy motion chunk at the locked commit, SHA-256 `d95627bb…`, unchanged) is in `apps/list/public`:
+    `vendor/blood-web` left it out and `tools/blood_web.mjs` doesn't copy it, and both are shared. It belongs in `vendor/blood-web`
+    when another app moves. No handwritten JS was added, and `adapter.js` is unchanged: blood-web measures layout itself.
+  - Tests: `blood test` 775/775, `./build.sh` passes; every suite here passed twice in Chromium and twice in WebKit. `list_tests.blood` (11, 3 of them motion: a tick sent at once while its ghost flies, removed and back, nothing moving with
+    less motion). `tests/motion.cjs` (28 checks) reads each card's place and opacity every frame: into the fold, Undo out of it, into
+    and out of the open cart, adding, removing (the ghost there while it fades, then gone) and Undo, a section not shown, Finish trip
+    together, and with `reducedMotion: 'reduce'` each move in one frame with no ghost. `tests/frames.cjs <dir>` records both pages every
+    ~50 ms checking off (into the fold, into the cart) for looking at side by side.
+  - Not matched: a card keeps its section's color when ticked (the canvas page draws it white at once), a static difference from L2.
+    The canvas page's Playful setting (a little bounce) isn't read. The cart fill is still the CSS transition. `list.wasm` grew to
+    587,728 B raw, 233,470 B gzip (+34 KB, +14 KB); the motion chunk is 1,380 B gzip.
 - **Regressions:**
-  - No motion: nothing flies into the cart or back (`cart_flight.cjs`), and the cart fill isn't animated beyond a CSS transition.
   - No "Open recipe" link to Feasts.
   - No warning before signing out with pending changes. `web/menu.js` has no hook for it, and adding one changes a shared file.
   - No Update button. No look when the page is shown again; it relies on the stream and the queue's poll.
@@ -1186,7 +1214,7 @@ canvas page at `/`, on the same server, sign-in and data. No server change.
 
   `apps/list/tests/measure.cjs current|preview` (`NET=4g`): Chromium 131, 390×760, M1 Max, median of 5, signed in, a shop of twelve items.
   Readable means Apples and Eggs are on screen. Both pages keep a stream open, so bytes are counted to 1.5 s after readable.
-- **Left:** cutover (not authorized). A shared sign-out hook for pending changes. Motion. Recipe links. A highlight post (needs a pushed
+- **Left:** cutover (not authorized). A shared sign-out hook for pending changes. Recipe links. `blood-motion.js` into `vendor/blood-web`. A highlight post (needs a pushed
   commit).
 
 ## Later milestones (each requires separate approval)

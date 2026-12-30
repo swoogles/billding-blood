@@ -107,3 +107,36 @@ test "Done and Uncheck all answer with the list inside" {
     assert view_in("{\"ids\":[\"k\"],\"view\":$VIEW}") is .Some(v) && v.list.name == "Market"
     assert view_in("nonsense") is .None
 }
+
+test "ticked into the put-away cart, it springs and flies to the fold as a ghost, and is sent at once all the same" {
+    let s = opened()
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Toggle("k"), mut c)
+    assert requests(c)[0] == "POST /api/items/k/check x-op=s-1"
+    let f = s.moving.f
+    assert f.ticked == ["k"] && f.flying == ["k"] && f.ghosts.len() == 1 && f.ghosts[0].to == "fold" && f.ghosts[0].row.checked
+    on(mut s, .Gone("k", f.ghosts[0].batch), mut web.Cmds.new<Msg>())
+    on(mut s, .Landed(s.batches), mut web.Cmds.new<Msg>())
+    assert s.moving.f.ghosts.is_empty() && s.moving.f.flying.is_empty() && s.moving.f.ticked.is_empty()
+}
+
+test "removed, it fades where it was; brought back, it comes in, and isn't its own ghost" {
+    let s = opened()
+    on(mut s, .Add(web.Form.from_urlencoded("item=eggs")), mut web.Cmds.new<Msg>())
+    assert s.moving.f.entering == ["s-1"]
+    on(mut s, .Open(.Edit, "k"), mut web.Cmds.new<Msg>())
+    on(mut s, .Remove, mut web.Cmds.new<Msg>())
+    let g = s.moving.f.ghosts
+    assert g.len() == 1 && g[0].to == "here" && g[0].list == "rows" && g[0].row.id == "k"
+    on(mut s, .Undo, mut web.Cmds.new<Msg>())
+    assert s.moving.f.ghosts.is_empty() && s.moving.f.entering.contains("k")
+}
+
+test "with less motion asked for, nothing moves, and the change is the same" {
+    let s = opened()
+    s.reduced = true
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Toggle("k"), mut c)
+    assert requests(c)[0] == "POST /api/items/k/check x-op=s-1" && s.held.b.view.checked == 1
+    assert s.moving.f.ghosts.is_empty() && s.moving.f.flying.is_empty() && s.moving.f.ticked.is_empty()
+}

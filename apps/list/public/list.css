@@ -43,7 +43,15 @@ header.top h1 { flex: 1; font-size: 24px; font-weight: 700 }
 .picks .detail { padding: 4px 14px 0 }
 :is(.rows, .picks) li.heading h2 { display: flex; justify-content: space-between; align-items: baseline; margin: 10px 0 0; font-size: 22px; font-weight: 750; color: var(--plum) }
 li.heading .left { color: var(--soft); font-size: 16px; font-weight: 500 }
-.item { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px }
+.item { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; position: relative }
+/* The rows, the fold and the cart, together: what moves is measured within this (view.blood, followed). What's going somewhere
+   is drawn over what it passes. On its way where it isn't shown, it takes no room. */
+.flow { display: flex; flex-direction: column; gap: 10px }
+.item.flying { z-index: 2 }
+ul.tucked { display: block; height: 0; pointer-events: none }
+ul.tucked li { height: 0 }
+ul.tucked { margin-bottom: -10px }
+.tick .box { display: grid; flex: none }
 .tick {
   display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 4px 14px; box-sizing: border-box; cursor: pointer;
   border: 2px solid var(--plum); border-radius: 14px; background: var(--card)
@@ -62,7 +70,7 @@ li.heading .left { color: var(--soft); font-size: 16px; font-weight: 500 }
 .tone-9 .tick, .pick.tone-9 { background: var(--orchid) } .tone-10 .tick, .pick.tone-10 { background: var(--lilac) }
 
 /* What's ticked waits behind its line, which opens it. */
-main button.fold.fold { justify-content: flex-start; gap: 12px; margin-top: 20px; position: relative; text-align: left; font-size: 18px; min-height: 52px; border-radius: 14px }
+main button.fold.fold { display: flex; width: 100%; justify-content: flex-start; gap: 12px; margin-top: 20px; position: relative; text-align: left; font-size: 18px; min-height: 52px; border-radius: 14px }
 main button.fold::before { content: '▸'; font-size: 12px }
 main button.fold.open::before { content: '▾' }
 main button.fold::after { content: ''; position: absolute; left: 0; right: 0; top: -22px; border-top: 2px solid var(--edge) }

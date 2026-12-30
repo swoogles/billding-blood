@@ -143,7 +143,57 @@ pub struct State {
     pub says: u64 = 0
     /// A Shortcut key just made, shown once.
     pub key: str = ""
+    /// What's moving on screen, drawn only: never sent or kept. Nothing moves for someone who asked for less motion.
+    pub moving: Moving = Moving {}
+    pub reduced: bool = false
+    /// How many changes the page has drawn, and how many times something has started to move.
+    pub drawn: u64 = 0
+    pub batches: u64 = 0
 }
+
+/// Where a row is drawn: in `"rows"` or `"cart"` after the line `after`, or where it isn't shown, at the `"fold"` or the `"top"`.
+pub struct Spot {
+    pub row: list.Row
+    pub at: str
+    pub after: str = ""
+}
+
+pub fn Spot.shown(p: Spot) -> bool { p.at == "rows" || p.at == "cart" }
+
+/// A row drawn where it no longer is, until it has faded there: gone to the fold or the top while it flies there, or out of the
+/// list in its last place `here`, in `"rows"` or `"cart"` after `after`.
+@derive(std.Json)
+pub struct Ghost {
+    pub row: list.Row,
+    pub to: str,
+    pub list: str = "",
+    pub after: str = "",
+    pub batch: u64 = 0,
+}
+
+/// What view.blood moves: rows fading in, going from one place to another, with a tick just changed, and ghosts.
+@derive(std.Json)
+pub struct Flights {
+    pub ghosts: Vec<Ghost> = [],
+    pub entering: Vec<str> = [],
+    pub flying: Vec<str> = [],
+    pub ticked: Vec<str> = [],
+}
+
+pub struct Moving { pub f: Flights = Flights {} }
+
+impl web.Wire for Moving {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "list.client.Moving:json") }
+    fn put(m: Self, mut out: web.WireOut) { out.str(std.json.encode(m.f)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(f) = try std.json.decode<Flights>(src.str()?) else { fail .BadData }
+        Moving { f }
+    }
+}
+
+/// How long a ghost stays: one gone out of the list fades where it was; one gone where it isn't shown flies there first.
+pub const FADED_MS: i64 = 320
+pub const LANDED_MS: i64 = 1300
 
 pub enum Msg {
     Went(Place)
@@ -186,6 +236,9 @@ pub enum Msg {
     Off(Result<web.Reply, web.FetchErr>)
     /// What the adapter heard turning the heads-up on or off, as {status, body}.
     Heard(str)
+    /// A ghost has faded, and the motion of a batch is over.
+    Gone(str, u64)
+    Landed(u64)
 }
 
 pub const LISTS: str = "/api/lists"
@@ -609,7 +662,8 @@ priv fn State.settle(mut s: State) {
 
 pub fn init(move o: Opened) -> State { State { seed: o.seed } }
 
-pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+pub fn mount(mut s: State, env: web.Env, mut c: web.Cmds<Msg>) {
+    s.reduced = env.motion != .Full
     c.fetch("me", "$ME?kept")
     c.fetch("me", ME)
     c.fetch("kept-all", "$LISTS?kept")
@@ -618,7 +672,53 @@ pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
     c.fetch("queued", QUEUED)
 }
 
+/// Each change, and then what it moved on screen. The motion follows the change: it never holds it up.
 pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    let list = s.held.b.view.list.id.clone()
+    let was = if s.open() && !s.reduced { spots(s) } else { [] }
+    change(mut s, move msg, mut c)
+    s.drawn += 1
+    if !was.is_empty() && s.open() && s.held.b.view.list.id == list { s.moved(was) }
+}
+
+/// Starts what moved from `was` to now: a row gone where it isn't shown flies there as a ghost and fades, one gone from the list fades
+/// where it was, one come in or out from where it wasn't shown fades in, and one going between places goes slowly enough to follow.
+pub fn State.moved(mut s: State, was: Vec<Spot>) {
+    let now = spots(s)
+    let batch = s.batches + 1
+    let f = s.moving.f
+    let started = false
+    for w in was {
+        let id = w.row.id.clone()
+        let .Some(n) = now.find(|p: Spot| -> bool { p.row.id == id }) else {
+            if w.shown() { f.ghosts.push(Ghost { row: w.row.clone(), to: "here", list: w.at.clone(), after: w.after.clone(), batch }); started = true }
+            continue
+        }
+        if w.row.checked != n.row.checked { f.ticked.push(id.clone()); started = true }
+        if w.at == n.at { continue }
+        f.flying.push(id.clone())
+        started = true
+        if w.shown() && !n.shown() { f.ghosts.push(Ghost { row: n.row.clone(), to: n.at.clone(), batch }) }
+        if !w.shown() && n.shown() { f.entering.push(id.clone()) }
+    }
+    for n in now {
+        if !n.shown() || was.any(|p: Spot| -> bool { p.row.id == n.row.id }) { continue }
+        f.entering.push(n.row.id.clone())
+        started = true
+    }
+    // Something back on screen is itself again, not its ghost, and a row has one ghost at most: its latest.
+    let kept: Vec<Ghost> = []
+    for i in 0..f.ghosts.len() {
+        let g = f.ghosts[i]
+        let later = f.ghosts.slice(i + 1, f.ghosts.len()).any(|h: Ghost| -> bool { h.row.id == g.row.id })
+        if !later && !now.any(|p: Spot| -> bool { p.row.id == g.row.id && p.shown() }) { kept.push(g.clone()) }
+    }
+    f.ghosts = kept
+    s.moving.f = f
+    if started { s.batches = batch }
+}
+
+priv fn change(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     match move msg {
         .Went(place) => { if place != s.place { s.go(place, mut c) } },
         .Me(reply) => {
@@ -796,6 +896,13 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             if a.status != 200 { s.say(a.body); return }
             let h = (try std.json.decode<HeadsUp>(a.body)).ok() ?? HeadsUp {}
             s.say(if h.on { "You'll hear when someone starts shopping." } else { "You won't be told when someone shops." })
+        },
+        .Gone(id, batch) => s.moving.f.ghosts = s.moving.f.ghosts.filter(|g: Ghost| -> bool { g.row.id != id || g.batch != batch }),
+        .Landed(batch) => {
+            if batch != s.batches { return }
+            s.moving.f.entering = []
+            s.moving.f.flying = []
+            s.moving.f.ticked = []
         },
     }
     s.settle()
