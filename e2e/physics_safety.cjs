@@ -1,12 +1,12 @@
 const {run,check,until} = require('./harness.cjs')
+const { menu, details } = require('./physics_menu.cjs')
 
 run(async person => {
   const page = await person('physics')
   await until('desktop ready', async () => (await page.locator('#stats').textContent()).includes('bodies'))
-  // The controls start closed; this wants a small scene.
-  await page.locator('#count').evaluate(s => { s.value = '1536'; s.dispatchEvent(new Event('change')) })
+  await page.selectOption('#count','1536')
   await until('restarted small', async () => (await page.locator('#stats').textContent()).includes('1536 bodies'))
-  await page.click('#toggle')
+  await details(page)
   await page.evaluate(() => {
     window.writes = 0
     new MutationObserver(records => { window.writes += records.length })
@@ -26,7 +26,7 @@ run(async person => {
   await phone.goto(new URL('/',page.url()).href)
   await ready()
   check('starts playing on Auto',await phone.textContent('#play') === 'Pause' && await phone.inputValue('#solver') === 'auto')
-  await phone.tap('#toggle')
+  await details(phone)
   check('up to a million bodies',await phone.locator('#count').evaluate(e=>Math.max(...Array.from(e.options,o=>+o.value)) === 1000000))
   await phone.selectOption('#theta','0.85')
   await phone.selectOption('#count','50000')
@@ -42,7 +42,7 @@ run(async person => {
   await phone.reload()
   await ready()
   check('after a crash, starts on the CPU and says so',await phone.inputValue('#solver') === 'cpu' && await phone.isVisible('#lab'))
-  await phone.tap('#toggle')
+  await details(phone)
   await phone.selectOption('#solver','auto')
   check('the GPU can be chosen again',await phone.inputValue('#solver') === 'auto')
   // A GPU that only reports finished work when it's sent something more.
@@ -56,7 +56,7 @@ run(async person => {
     }\n` + real}))
   await phone.reload()
   await ready()
-  await phone.tap('#toggle')
+  await details(phone)
   await phone.selectOption('#solver','gpu').catch(() => {}) // WebKit has none
   await until('keeps going when the GPU goes quiet',async () => Number((await phone.locator('#stats').textContent()).split('t ').pop()) > .04,6000)
   await until('and says which solver ran',async () => /^(WebGPU|Blood)/.test(await phone.textContent('#rate')),6000)
@@ -65,7 +65,6 @@ run(async person => {
   await phone.route('**/gravity.js', r => r.fulfill({contentType:'text/javascript',body:"async function createGravity() { throw Error('driver says no') }"}))
   await phone.reload()
   await ready()
-  await phone.tap('#toggle')
   await phone.selectOption('#count','10000')
   const note = () => phone.locator('#gpu-note').textContent()
   await until('says why there is no GPU',async () => /driver says no|does not offer/.test(await note()),6000)

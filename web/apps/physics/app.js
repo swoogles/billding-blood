@@ -27,8 +27,9 @@ try { crashed = !!localStorage.getItem(GPU_RUN); localStorage.removeItem(GPU_RUN
 if (crashed) {
   solver.value = 'cpu'
   $('lab').hidden = false
-  $('lab').textContent = 'The last GPU run ended unexpectedly, so this one uses Blood CPU. Pick Auto under Controls to try the GPU again.'
+  $('lab').textContent = 'The last GPU run ended unexpectedly, so this one uses Blood CPU. Pick Auto under Controls, Performance details to try the GPU again.'
 }
+$('lab').onclick = () => { $('lab').hidden = true }
 // Mobile browser chrome and the software keyboard can shrink the visual
 // viewport without resizing the layout viewport.
 function sizePage() {
@@ -50,6 +51,9 @@ function settings(open) {
   $('toggle').textContent = open ? 'Done' : 'Controls'
 }
 $('toggle').onclick = () => settings(!$('settings').classList.contains('open'))
+// The numbers stay out of the way until asked for, and then stay open.
+try { $('nerd').open = localStorage.getItem('physics-details') === 'open' } catch {}
+$('nerd').ontoggle = () => { try { localStorage.setItem('physics-details', $('nerd').open ? 'open' : '') } catch {} }
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && $('settings').classList.contains('open')) {
     settings(false)
@@ -88,7 +92,7 @@ function arm(value) {
   $('launch').setAttribute('aria-pressed', String(value))
   canvas.classList.toggle('aim', value)
 }
-$('launch').onclick = () => arm(!aiming)
+$('launch').onclick = () => { settings(false); arm(!aiming) }
 // The launch plane passes through the camera focus. Its basis is the
 // inverse of the two screen axes used by project() and the vertex shader.
 function launch(start, end) {
@@ -112,7 +116,8 @@ function follow(index) {
   $('inspection').hidden = index < 0
   dirty = true
 }
-$('follow').onclick = () => follow(tracked < 0 ? 0 : -1)
+$('follow').onclick = () => { settings(false); follow(tracked < 0 ? 0 : -1) }
+$('release').onclick = () => follow(-1)
 const fields = [...$('orbit').querySelectorAll('input')]
 let edit, opening = false, original
 $('edit').onclick = () => {
@@ -410,7 +415,14 @@ function draw(snapshot, alpha) {
   }
   ctx.globalCompositeOperation = 'source-over'
 }
-function fail(message) { stopBench(message); worker.terminate(); $('stats').value = `Simulation stopped: ${message}`; pending = true; play(false) }
+function fail(message) {
+  stopBench(message)
+  worker.terminate()
+  $('stats').value = $('lab').textContent = `Simulation stopped: ${message}`
+  $('lab').hidden = false
+  pending = true
+  play(false)
+}
 worker.onerror = e => fail(e.message)
 worker.onmessage = ({ data }) => {
   if (data.reduce) {
@@ -603,6 +615,7 @@ $('stop').onclick = () => stopBench('you stopped it')
 // Touching the experiment ends it. Setting a control from here doesn't fire these.
 $('settings').addEventListener('change', () => stopBench('you changed a setting'))
 $('scene').addEventListener('change', () => stopBench('you changed the scene'))
+$('count').addEventListener('change', () => stopBench('you changed the number of stars'))
 for (const id of ['play','step','reset','launch']) $(id).addEventListener('click', () => stopBench(`you pressed ${$(id).textContent.trim()}`))
 
 // What the GPU is doing, once a second: its choice, where a step's time goes, and any freezes.

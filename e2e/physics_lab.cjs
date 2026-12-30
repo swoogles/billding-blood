@@ -1,11 +1,13 @@
 // Stress test of the biggest scenes. Needs WebGPU and over 1 GB of free memory.
 const {run,check,until} = require('./harness.cjs')
+const { menu, details } = require('./physics_menu.cjs')
 run(async person => {
   const page = await person('physics', undefined, '/')
   await page.setViewportSize({width:1250,height:780})
   const stats = () => page.locator('#stats').textContent()
   const rate = () => page.locator('#rate').textContent()
   await until('ready', async () => (await stats()).includes('100000 bodies'))
+  await details(page)
   await page.selectOption('#theta','0.85')
   for (const count of [250000,500000,1000000]) {
     await page.selectOption('#count', String(count))
@@ -22,6 +24,7 @@ run(async person => {
   const paused = await time()
   await page.waitForTimeout(700)
   check('pausing stops the clock',await time() === paused)
+  await details(page)
   await page.click('#step')
   await until('a step is one step',async () => Math.abs(await time()-paused-.004) < 1e-6)
   await page.waitForTimeout(700)
@@ -29,6 +32,7 @@ run(async person => {
   await page.click('#play')
   await until('plays on',async () => await time() > paused+.02)
   await page.click('#play')
+  await menu(page)
   await page.click('#follow')
   await until('inspect one in a million',async () => (await page.locator('#details').textContent()).includes('Speed'))
   await page.selectOption('#count','10000')

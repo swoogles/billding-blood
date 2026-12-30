@@ -1,14 +1,15 @@
 // The benchmark and the reports it copies. Takes about a minute.
 const {run,check,until} = require('./harness.cjs')
+const { menu, details } = require('./physics_menu.cjs')
 run(async person => {
   const p = await person('physics')
   // What's copied, without asking for the real clipboard.
   await p.evaluate(() => { window.copied = ''; Object.defineProperty(navigator,'clipboard',{value:{writeText:async t => { window.copied = t }}}) })
   const copied = () => p.evaluate(() => window.copied)
   await until('ready', async () => (await p.locator('#stats').textContent()).includes('bodies'))
-  // The controls start closed; this wants a small scene.
-  await p.locator('#count').evaluate(s => { s.value = '1536'; s.dispatchEvent(new Event('change')) })
+  await p.selectOption('#count','1536')
   await until('restarted small', async () => (await p.locator('#stats').textContent()).includes('1536 bodies'))
+  await details(p)
   await until('has a report', async () => (await p.textContent('#gpu-note')).includes('Tap to copy'))
   await until('copies what is running', async () => {
     if ((await p.textContent('#gpu-note')).includes('Tap to copy')) await p.click('#gpu-note')
@@ -23,6 +24,7 @@ run(async person => {
   await p.click('#report-close')
   check('settings are back, and it is paused',await p.inputValue('#theta') === '0.5' && await p.textContent('#play') === 'Play')
   await p.setViewportSize({width:412,height:700})
+  await details(p)
   await p.click('#bench')
   for (const part of ['Fine, 2 of 3','Fast again, 3 of 3']) await until(part, async () => (await p.textContent('#stage')).startsWith(part),90000)
   if (process.env.SHOT) await p.screenshot({path:process.env.SHOT+'-running.png'})
