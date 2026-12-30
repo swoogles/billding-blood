@@ -299,6 +299,10 @@ Ask about each one before starting it, one question at a time.
     a fresh database lacks), and it fails the same way at `4a47c2c` on 0.0.19. The local
     `billding_blood` lacks the `mcp`, `bloodwins` and `distributed_discussion` schemas and has
     no migration history, so suites copied from it fail on both versions.
+  - The pilot client is now a member of the root workspace (`apps/highlights/client`), so
+    `build.mjs` no longer copies `txt/` and `highlights/` into `out/` or keeps its own lock.
+    The root `package.lock` holds blood-web; `blood pkg lock` adds it, but `pkg update`
+    trips over another cached package's `package.blood`. `blood test` now includes the pilot's tests (679).
 - [ ] **R2 — The runtime patch:** offer it upstream, or keep a lasting fork.
 - [ ] **R3 — A shared menu and theme for blood-web apps.**
 - [ ] **R4 — A `wasm-ld` that matches, for LTO builds.**

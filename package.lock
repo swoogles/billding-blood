@@ -243,6 +243,15 @@ Lock {
       deps: ["abi", "ui", "ui.authority", "ui.doc"]
     }
     LockedDep {
+      name: "web"
+      url: "https://github.com/anomalyco/blood-web.git"
+      version: "0.1.0"
+      commit: "84b98590412bd3a321cf437b4eb7f6838eec04ff"
+      hash: "blake3:c37b2cf83f1477c37f433541c19df461440eb823c043e5ffadb7f106d2f10af9"
+      path: "pkg/web"
+      deps: ["motion"]
+    }
+    LockedDep {
       name: "yaml"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"

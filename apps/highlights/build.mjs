@@ -1,9 +1,7 @@
 // Builds the blood-web Highlights pilot into out/highlights-preview/site, apart from web/dist and the server.
 //   node apps/highlights/build.mjs          the site
 //   node apps/highlights/build.mjs test     the client's Blood tests
-// It needs Blood 0.0.26 beside the repository's 0.0.19 (`blood toolchain install 0.0.26`; BLOOD_26 says where else).
-// A workspace can't reach outside its folder, and the repository's is on 0.0.19, so the client is put in one of its own
-// under out/, with copies of the highlights and txt packages it shares with the server. Edit those where they are.
+// The client is a member of the repository's workspace, built with the rest by the same Blood.
 import fs from 'node:fs'
 import os from 'node:os'
 import { execFileSync } from 'node:child_process'
@@ -12,32 +10,20 @@ import { gzipSync } from 'node:zlib'
 import { highlights } from '../../tools/highlights.mjs'
 import { checkColors, themeCss } from '../../tools/theme.mjs'
 
-const OUT = 'out/highlights-preview', WS = `${OUT}/ws`, SITE = `${OUT}/site`, HERE = 'apps/highlights'
-const blood = process.env.BLOOD_26 ?? `${os.homedir()}/.blood/toolchains/v0.0.26/blood`
+const OUT = 'out/highlights-preview', SITE = `${OUT}/site`, HERE = 'apps/highlights'
+const blood = process.env.BLOOD ?? `${os.homedir()}/.blood/bin/blood`
 // The newest wasm-ld here may be Rust's, as build.sh finds it.
 const rustLd = `${os.homedir()}/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/gcc-ld/wasm-ld`
 const env = { ...process.env, ...(!process.env.BLOOD_WASM_LD && fs.existsSync(rustLd) ? { BLOOD_WASM_LD: rustLd } : {}) }
-const run = (...args) => execFileSync(blood, args, { cwd: WS, env, stdio: 'inherit' })
-
-fs.mkdirSync(WS, { recursive: true })
-for (const [from, to] of [[`${HERE}/client`, 'client'], ['highlights', 'highlights'], ['txt', 'txt']]) {
-  fs.rmSync(`${WS}/${to}`, { recursive: true, force: true })
-  fs.cpSync(from, `${WS}/${to}`, { recursive: true, filter: f => !f.startsWith('highlights/posts') })
-}
-fs.writeFileSync(`${WS}/workspace.blood`, 'Workspace {\n    toolchain: "0.0.26"\n    members: ["client", "highlights", "txt"]\n}\n')
-// The lock is kept with the client, so every build gets the same blood-web.
-if (fs.existsSync(`${HERE}/package.lock`)) fs.copyFileSync(`${HERE}/package.lock`, `${WS}/package.lock`)
-else run('pkg', 'lock')
-const keepLock = () => fs.copyFileSync(`${WS}/package.lock`, `${HERE}/package.lock`)
+const run = (...args) => execFileSync(blood, args, { env, stdio: 'inherit' })
 
 if (process.argv[2] === 'test') {
-  run('test', 'client')
-  keepLock()
+  run('test', `${HERE}/client`)
   process.exit(0)
 }
 
-run('build', 'highlights.client.bw_call', '-o', '../highlights.wasm', '--emit', 'cdylib', '--target', 'wasm32-unknown-unknown', '--dev', '--opt', 's')
-keepLock()
+fs.mkdirSync(OUT, { recursive: true })
+run('build', 'highlights.client.bw_call', '-o', `${OUT}/highlights.wasm`, '--emit', 'cdylib', '--target', 'wasm32-unknown-unknown', '--dev', '--opt', 's')
 
 fs.rmSync(SITE, { recursive: true, force: true })
 fs.mkdirSync(SITE, { recursive: true })

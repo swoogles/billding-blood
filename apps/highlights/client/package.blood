@@ -1,5 +1,5 @@
 /// Blood highlights in the browser, drawn by blood-web: the pilot beside client/highlights.blood. Built by
-/// apps/highlights/build.mjs with Blood 0.0.26, beside the repository's own highlights and txt packages.
+/// apps/highlights/build.mjs.
 Package {
     name: "highlights.client"
     caps: []
