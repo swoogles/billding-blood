@@ -118,6 +118,8 @@ async function handle(data) {
         backend = reset ? 'Blood' : report?.backend ?? 'Blood'
         break
       }
+      // A finger held on the screen: one more pull, ahead of the step that uses it.
+      if (steps && data.hole) e.pull(p, count*8, ...data.hole, .004, gravity)
       const begin = performance.now()
       const sample = eligible && auto && times.gpu.length < 6
       if (eligible && gpu && (!auto || (sample ? times.cpu.length >= 4 : times.faster))) {

@@ -1,0 +1,26 @@
+namespace physics
+
+// Held down on the screen: as heavy as every star together, enough to bend
+// the whole scene within a few seconds without swallowing it.
+const HOLE_MASS: f64 = 1.5
+// The pull stops growing this close to the middle, so a star that passes
+// through swings out the other side instead of being flung away.
+const HOLE_SOFTENING: f64 = 0.06
+
+// One tick's kick toward the hole at (x, y, z). Only velocities change here;
+// the next step moves the stars.
+@export("pull")
+pub fn pull(mut bodies: [f64], x: f64, y: f64, z: f64, dt: f64, gravity: f64) {
+    let kick = gravity * dt * HOLE_MASS
+    for i in 0..bodies.len()/8 {
+        let j = i * 8
+        let dx = x - bodies[j]
+        let dy = y - bodies[j+1]
+        let dz = z - bodies[j+2]
+        let softened = dx*dx + dy*dy + dz*dz + HOLE_SOFTENING*HOLE_SOFTENING
+        let scale = kick / (softened * std.f64.sqrt(softened))
+        bodies[j+3] += scale * dx
+        bodies[j+4] += scale * dy
+        bodies[j+5] += scale * dz
+    }
+}

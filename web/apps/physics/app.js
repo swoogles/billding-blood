@@ -93,14 +93,18 @@ function arm(value) {
   canvas.classList.toggle('aim', value)
 }
 $('launch').onclick = () => { settings(false); arm(!aiming) }
-// The launch plane passes through the camera focus. Its basis is the
-// inverse of the two screen axes used by project() and the vertex shader.
-function launch(start, end) {
+// Launches and black holes go on the plane through the camera focus. Its basis
+// is the inverse of the two screen axes used by project() and the vertex shader.
+function plane() {
   const w = canvas.clientWidth, h = canvas.clientHeight
   const scale = Math.min(w*.39,h*.42)*zoom
   const a = Math.cos(yaw), b = Math.sin(yaw), c = Math.cos(tilt), s = Math.sin(tilt)
   const world = (x,y) => [(x*a+y*b*c)/scale, (-x*b+y*a*c)/scale, -y*s/scale]
-  const position = world(start[0]-w/2, h*.47-start[1]).map((v,i) => v+origin[i])
+  return { world, at: ([x,y]) => world(x-w/2, h*.47-y).map((v,i) => v+origin[i]) }
+}
+function launch(start, end) {
+  const { world, at } = plane()
+  const position = at(start)
   const velocity = world(end[0]-start[0],start[1]-end[1])
   launches.push({ pose:[...position,...velocity], mass:Number($('mass').value) })
   arm(false)
@@ -235,6 +239,19 @@ function magnify(factor) {
 }
 canvas.onwheel = e => { e.preventDefault(); magnify(Math.exp(-e.deltaY * .001)) }
 const touches = new Map()
+// Holding a finger still makes a black hole under it, until it lifts. Dragging moves it.
+const HOLD = 350
+let hole = null, holding = null
+function letGo() {
+  clearTimeout(holding)
+  holding = null
+  if (hole) { hole = null; dirty = true }
+}
+function hint(show) {
+  $('hint').hidden = !show
+  if (!show) try { localStorage.setItem('physics-hint', 'seen') } catch {}
+}
+try { if (!localStorage.getItem('physics-hint')) { hint(true); setTimeout(() => hint(false), 8000) } } catch {}
 function local(e) {
   const rect = canvas.getBoundingClientRect()
   return [e.clientX-rect.left,e.clientY-rect.top]
@@ -247,8 +264,18 @@ canvas.onpointerdown = e => {
     drag = { start:local(e), end:local(e), id:e.pointerId }
     dirty = true
   } else if (drag) { drag = null; dirty = true }
+  letGo()
+  if (tap && !aiming) holding = setTimeout(() => {
+    if (tap?.pointerId !== e.pointerId) return
+    tap = null
+    hole = { at:local(e), id:e.pointerId }
+    hint(false)
+    navigator.vibrate?.(15)
+    dirty = true
+  }, HOLD)
 }
 canvas.onpointerup = e => {
+  letGo()
   if (drag?.id === e.pointerId) {
     launch(drag.start, tap ? drag.start : local(e))
   } else if (tap?.pointerId === e.pointerId && Math.hypot(e.clientX-tap.clientX, e.clientY-tap.clientY) < 8) {
@@ -259,12 +286,14 @@ canvas.onpointerup = e => {
 }
 canvas.onlostpointercapture = e => {
   touches.delete(e.pointerId)
+  if (hole?.id === e.pointerId) letGo()
   if (drag?.id === e.pointerId) { drag = null; dirty = true }
 }
 canvas.onpointermove = e => {
   const prev = touches.get(e.pointerId)
   if (!prev) return
   if (tap && Math.hypot(e.clientX-tap.clientX, e.clientY-tap.clientY) >= 8) tap = null
+  if (hole?.id === e.pointerId) { hole.at = local(e); touches.set(e.pointerId, e); dirty = true; return }
   if (drag?.id === e.pointerId) { drag.end = local(e); dirty = true; return }
   const other = [...touches.values()].find(t => t !== prev)
   if (other) {
@@ -405,6 +434,16 @@ function draw(snapshot, alpha) {
     }
     ctx.stroke()
   }
+  if (hole) {
+    const [x,y] = hole.at, glow = ctx.createRadialGradient(x,y,9,x,y,34)
+    glow.addColorStop(0,'#ffd9a0')
+    glow.addColorStop(.25,'#ff9a5088')
+    glow.addColorStop(1,'#ff9a5000')
+    ctx.fillStyle = glow
+    ctx.beginPath(); ctx.arc(x,y,34,0,2*Math.PI); ctx.fill()
+    ctx.fillStyle = '#000'
+    ctx.beginPath(); ctx.arc(x,y,10,0,2*Math.PI); ctx.fill()
+  }
   const diameter = snapshot.unit >= .5 ? 52 : Math.max(snapshot.unit < 1e-5 ? 1.3 : 2.5, Math.min(14, 630*Math.sqrt(snapshot.unit)))
   if (renderStars) return renderStars(snapshot, [a,b,c,s], scale, zoom, diameter*d, alpha, center, remapped ? prior : null)
   ctx.globalCompositeOperation = 'lighter'
@@ -499,6 +538,7 @@ function dispatch() {
     markGpu(running && solver.value !== 'cpu' && !$('merge').checked && (count >= 10000 || solver.value === 'gpu'))
     worker.postMessage({ scene, count, reset, steps, gravity: Number($('gravity').value),
       followed: trackedId, merging: $('merge').checked, mobile, solver:solver.value, launch: launches.shift(), edit,
+      hole: hole && plane().at(hole.at),
       theta: Number($('theta').value), playing:running && !singles, showTree: $('tree').checked, buffer: spare }, spare ? [spare] : [])
     pending = true
     edit = null

@@ -14,7 +14,7 @@ main select, main button { font:inherit; color:inherit; border:1px solid #344964
 .tools { display:flex; align-items:center; gap:5px; flex-wrap:wrap }
 main .tools :is(button,select) { font-size:14px; min-height:40px; padding:6px 10px }
 #launch[aria-pressed=true] { background:#ffbc72; color:#071020 }
-#guide { font-size:13px; color:#ffcf94; background:#071020bf; border-radius:6px; padding:4px 8px }
+#guide, #hint { font-size:13px; color:#ffcf94; background:#071020bf; border-radius:6px; padding:4px 8px }
 #space.aim { cursor:crosshair }
 #details { color:#ffe3b8; font:12px ui-monospace,monospace; white-space:pre; line-height:1.4; background:#071020bf; border-radius:5px; padding:4px }
 #space:focus-visible { outline:2px solid #8de6ff; outline-offset:-2px }
