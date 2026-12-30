@@ -1,6 +1,6 @@
 // What blood-web has no command for yet, and so is written by hand (BLOOD_WEB_PLAN.md, Discuss). Remove each part when it does.
 // The island orders (data-orders, each numbered and done once) and hears back through its hidden field (discuss.client Msg.Heard).
-import { start, props } from './start.js'
+import { start, props, reply } from './start.js'
 import { kept } from './outbox.js'
 import { tapes } from './tape.js'
 import { listen } from './live.js'
@@ -18,12 +18,7 @@ for (let at = 0, end = Date.now() + 24 * month; at < end; at += month) {
 }
 island.dataset.bwProps = props(1, JSON.stringify({ turns }))
 
-const tell = text => {
-  const field = island.querySelector('input[name=heard]')
-  if (!field) return
-  field.value = text
-  field.dispatchEvent(new Event('input', { bubbles: true }))
-}
+const tell = text => reply(island, 'input[name=heard]', text)
 
 // 2. The microphone (web/tape.js), hearing of changes (web/live.js), and sending a recording straight to the bucket (web/files.js),
 //    as the canvas page does them. What was seen is kept under the canvas page's own keys, so both pages share it.

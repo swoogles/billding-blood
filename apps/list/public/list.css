@@ -68,6 +68,7 @@ ul.tucked { margin-bottom: -10px }
 .tone-3 .tick, .pick.tone-3 { background: var(--sky) } .tone-4 .tick, .pick.tone-4 { background: var(--ice) } .tone-5 .tick, .pick.tone-5 { background: var(--rose) }
 .tone-6 .tick, .pick.tone-6 { background: var(--sun) } .tone-7 .tick, .pick.tone-7 { background: var(--aqua) } .tone-8 .tick, .pick.tone-8 { background: var(--lime) }
 .tone-9 .tick, .pick.tone-9 { background: var(--orchid) } .tone-10 .tick, .pick.tone-10 { background: var(--lilac) }
+.checked .tick { background: var(--card) }
 
 /* What's ticked waits behind its line, which opens it. */
 main button.fold.fold { display: flex; width: 100%; justify-content: flex-start; gap: 12px; margin-top: 20px; position: relative; text-align: left; font-size: 18px; min-height: 52px; border-radius: 14px }

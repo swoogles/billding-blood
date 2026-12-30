@@ -11,11 +11,7 @@ if (process.argv[2] === 'test') {
   process.exit(0)
 }
 // Its worker keeps what's coming up, apart from the canvas page's caches. The film player is the canvas page's own, unchanged
-// (reel.js, its look in card.css, and Blood's reel.wasm from ./build.sh); and the worker shows what's new as the canvas page's
-// does, with web/sw.js's own push handling ahead of the shared worker.
+// (reel.js, its look in card.css, and Blood's reel.wasm from ./build.sh).
 await next({ app: 'hali', name: 'Hali', css: 'hali.css', kept: ['/api/hali/plans'], extra: site => {
   for (const f of ['reel.js', 'card.css', 'reel.wasm']) fs.copyFileSync(`web/dist/hali/${f}`, `${site}/${f}`)
-  const shared = fs.readFileSync('web/sw.js', 'utf8'), push = shared.slice(0, shared.indexOf('// Opens an app with no signal'))
-  if (!push.includes("addEventListener('push'")) throw Error("web/sw.js's push handling moved: look again at apps/hali/build.mjs")
-  fs.writeFileSync(`${site}/sw.js`, `${push}${fs.readFileSync(`${site}/sw.js`, 'utf8')}`)
 } })

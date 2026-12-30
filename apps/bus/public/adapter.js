@@ -1,5 +1,5 @@
 // What blood-web has no command for yet, and so is written by hand (BLOOD_WEB_PLAN.md, Bus). Remove each part when it does.
-import { start, props } from './start.js'
+import { start, props, reply } from './start.js'
 import { kept } from './outbox.js'
 
 const island = document.getElementById('bus'), saved = kept('bus')
@@ -29,12 +29,7 @@ new MutationObserver(() => {
 
 // 2. What the island hears through its one hidden field (bus.client.State.heard): the time, as the minute turns and just before
 //    each press (blood-web leaves Env.now_ms unfilled); where the device is; and what sharing did.
-const tell = text => {
-  const port = document.querySelector('#kept input')
-  if (!port) return
-  port.value = text
-  port.dispatchEvent(new Event('input', { bubbles: true }))
-}
+const tell = text => reply(island, '#kept input', text)
 let minute = now.slice(0, 16)
 const tick = () => {
   const at = new Date().toISOString()

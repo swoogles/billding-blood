@@ -31,7 +31,10 @@ export function site({ name, site, publicDir, module, icons, css, own = [], cach
   fs.writeFileSync(`${site}/index.html`, withParts(fs.readFileSync(`${publicDir}/index.html`, 'utf8')))
   for (const f of ['menu.js', 'bar.js', 'home.js', 'outbox.js', 'menu.css']) fs.copyFileSync(`web/${f}`, `${site}/${f}`)
   fs.copyFileSync('web/blood-web/start.js', `${site}/start.js`)
-  fs.writeFileSync(`${site}/sw.js`, fs.readFileSync('web/blood-web/sw.js', 'utf8').replace("'NAME'", JSON.stringify(cache)).replace("['KEPT']", JSON.stringify(kept)).replace("['QUEUED']", JSON.stringify(queued)))
+  if (fs.readFileSync(`${site}/index.html`, 'utf8').includes('bar.css"')) {
+    fs.copyFileSync('web/blood-web/bar.css', `${site}/bar.css`)
+  }
+  fs.writeFileSync(`${site}/sw.js`, fs.readFileSync('web/parts/push.js', 'utf8') + fs.readFileSync('web/blood-web/sw.js', 'utf8').replace("'NAME'", JSON.stringify(cache)).replace("['KEPT']", JSON.stringify(kept)).replace("['QUEUED']", JSON.stringify(queued)))
   for (const f of ['icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) fs.copyFileSync(`web/apps/${icons}/${f}`, `${site}/${f}`)
   fs.copyFileSync(module, `${site}/${name}.wasm`)
   checkColors(fs.readFileSync(`${site}/${css}`, 'utf8'), own)

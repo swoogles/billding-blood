@@ -50,7 +50,8 @@ async function until(what, f, ms = 8000) {
     fs.renameSync(`${dir}/highlights.wasm.gz.away`, `${dir}/highlights.wasm.gz`)
     await p.reload()
     await until('once all of it comes, the next release is kept in place of the last', async () => await kept() === 'highlights-next')
-    await p.reload()
+    await until('the open reader offers the new release', () => p.getByRole('button', { name: 'Update', exact: true }).isVisible())
+    await p.getByRole('button', { name: 'Update', exact: true }).click()
     await until('and opens on its own newest', async () => await says(all[1].title) && !(await says(all[0].title)))
   } catch (e) {
     bad++

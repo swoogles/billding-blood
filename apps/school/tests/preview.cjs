@@ -23,6 +23,13 @@ run(async person => {
   // The same lunches as the canvas page.
   const p = await person('school.family', 'admin@example.com', HOME)
   await until('today on', has(p, 'School lunch', 'Milk every day.', 'Today', 'Bean chili', 'Vegetarian'))
+  check('the main action uses the accent', await p.locator('.actions .primary').evaluate(el => {
+    const color = getComputedStyle(el).color
+    el.style.color = 'var(--purple)'
+    const accent = getComputedStyle(el).color
+    el.style.removeProperty('color')
+    return color === accent
+  }))
   const t = await words(p)
   check("not yesterday's", !t.includes('Yesterday stew'), t)
   check('days off together', /no school · Winter break/.test(t) && t.match(/no school/g).length === 1, t)

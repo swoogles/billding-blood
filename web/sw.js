@@ -1,20 +1,3 @@
-// Someone is asking to be let in, a page broke, Hali found something fun, or it's time for Help's check-in. The message is empty, so this asks what it was (server/trouble.blood).
-// Something has to be shown either way, or the browser stops letting messages in.
-self.addEventListener('push', e => e.waitUntil(
-  fetch('/api/alerts', { signal: AbortSignal.timeout(10_000) })
-    .then(r => r.ok ? r.json() : Promise.reject(Error(`HTTP ${r.status}`)))
-    .catch(err => {
-      console.error(JSON.stringify({ stage: 'push-news', detail: String(err) }))
-      // Help is only ever told of its daily check-in.
-      return self.location.hostname.startsWith('help.') ? { title: 'Help', body: 'Have a moment?', tag: 'daily', url: '/' }
-        : { title: 'Your apps need a look', body: 'Someone is asking to get in, or a page broke.', tag: 'news' }
-    })
-    .then(({ title, body, tag, url }) => self.registration.showNotification(title, { body, tag, icon: '/icon-192.png', data: { url } }))))
-self.addEventListener('notificationclick', e => {
-  e.notification.close()
-  e.waitUntil(self.clients.openWindow(e.notification.data?.url || '/auth/admin'))
-})
-
 // Opens an app with no signal: keeps the page and its files on the device, all from one build.
 // build.sh fills in the two values. Everything else (the API, signing in) goes to the network.
 const VERSION = 'BUILD', FILES = ['FILES']

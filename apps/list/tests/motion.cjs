@@ -85,6 +85,8 @@ run(async person => {
   await settle(p)
   apples = path(await frames(p), 'Apples', false)
   const landed = await top(p, 'Apples')
+  check('checked rows lose their section color', await box(p, 'Apples').evaluate(el =>
+    getComputedStyle(el.closest('.tick')).backgroundColor === 'rgb(255, 255, 255)'))
   check('into an open cart: down to its place, seen all the way', landed > start + 40 && Math.abs(apples.at(-1).y - landed) < 2 && places(apples) > 8 && apples.every(c => c.alpha > 0.5), summary(apples))
   await watch(p, ['Apples'])
   await box(p, 'Apples').click()

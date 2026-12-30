@@ -1,11 +1,11 @@
 // What blood-web has no command for yet, and so is written by hand (BLOOD_WEB_PLAN.md, Lists). Remove each part when it does.
-import { start, props } from './start.js'
+import { start, props, reply } from './start.js'
 
 // A seed for the ids this visit makes (list.client.Opened, whose schema is 1), new each time, as web/outbox.js makes one.
 const island = document.getElementById('list')
 island.dataset.bwProps = props(1, crypto.randomUUID())
 
-start({ app: 'list', name: 'Lists', worker: '/next/sw.js', cache: 'list-next' })
+start({ app: 'list', name: 'Lists', worker: '/next/sw.js', cache: 'list-next', warnPending: true })
 
 // The shopping heads-up: this browser's push subscription, told to the server, as web/apps/list/app.js does it. Subscribing has to
 // come straight from the tap, so it's done here and the island hears how it went through its hidden field "heard". It's made through
@@ -23,9 +23,7 @@ document.addEventListener('click', async e => {
   } catch (err) {
     body = err.name === 'NotAllowedError' ? 'Notifications are turned off for Lists in this browser.' : String(err.message || err)
   }
-  const field = island.querySelector('input[name=heard]')
-  field.value = JSON.stringify({ status, body })
-  field.dispatchEvent(new Event('input', { bubbles: true }))
+  reply(island, 'input[name=heard]', { status, body })
 })
 
 async function subscribe(push) {

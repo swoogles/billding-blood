@@ -6,13 +6,14 @@ import { homeScreen } from './home.js'
 import { kept } from './outbox.js'
 
 // `forget` clears anything else the page keeps, before signing out.
-export function menu(app, name, { saved = kept(app), forget = async () => {}, leave = path => goTo(path, saved, forget), display } = {}) {
+export function menu(app, name, { saved = kept(app), forget = async () => {}, beforeLogout, leave = path => goTo(path, saved, forget, beforeLogout), display } = {}) {
   return appBar(app, saved, leave, homeScreen(name, '/icon.svg'), { display })
 }
 
 // Signing out leaves nothing kept here; signing in comes back to where they are now.
-async function goTo(path, saved, forget) {
+async function goTo(path, saved, forget, beforeLogout) {
   if (path === '/auth/logout') {
+    if (beforeLogout && !await beforeLogout()) return
     saved.clear()
     try { await forget() } catch (err) { console.error(JSON.stringify({ stage: 'forget', detail: String(err) })) }
   }

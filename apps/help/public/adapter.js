@@ -1,6 +1,6 @@
 // What blood-web has no command for yet, and so is written by hand (BLOOD_WEB_PLAN.md, Help). Remove each part when it does.
 // Nothing private is kept here: Help needs a connection, and this only passes things between the island and the browser.
-import { start, props } from './start.js'
+import { start, props, reply } from './start.js'
 import { kept } from './outbox.js'
 import { sendFile } from './files.js'
 import { chimes } from './chimes.js'
@@ -22,10 +22,7 @@ start({ app: 'help', name: 'Help', worker: '/next/sw.js', cache: 'help-next' })
 
 // Answers the island through the hidden field it named for it.
 function tell(name, [status, body]) {
-  const field = island.querySelector(`input[name=${name}]`)
-  if (!field) return
-  field.value = JSON.stringify({ status, body })
-  field.dispatchEvent(new Event('input', { bubbles: true }))
+  reply(island, `input[name=${name}]`, { status, body })
 }
 
 // Check-ins are heard (help/depths.blood says how), once a tap lets the page make a sound; this device keeps whether, as the canvas

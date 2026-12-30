@@ -4,10 +4,52 @@
 import { menu } from './menu.js'
 import { kept } from './outbox.js'
 
+// Find the field on each reply: the island can replace it or close its form while a device request is in flight.
+export function reply(island, selector, value) {
+  const field = island.querySelector(selector)
+  if (!field) return
+  field.value = typeof value === 'string' ? value : JSON.stringify(value)
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
 /** `app` is its id, `name` what it's called, `worker` where its sw.js is and `cache` the NAME the build gave that worker. */
-export function start({ app, name, worker, cache }) {
-  menu(app, name, { saved: kept(app), forget: () => Promise.all([caches.delete(`${cache}-data`), new Promise(done => { const r = indexedDB.deleteDatabase(`${cache}-outbox`); r.onsuccess = r.onerror = r.onblocked = done })]) })
+export function start({ app, name, worker, cache, warnPending = false }) {
+  const beforeLogout = warnPending ? async () => {
+    if (!navigator.onLine) { alert("You're offline. Connect to sign out."); return false }
+    const n = await pending(`${cache}-outbox`)
+    return !n || confirm(`${n} ${n === 1 ? "change hasn't" : "changes haven't"} been saved yet. Sign out and lose ${n === 1 ? 'it' : 'them'}?`)
+  } : undefined
+  menu(app, name, { saved: kept(app), beforeLogout, forget: () => Promise.all([caches.delete(`${cache}-data`), new Promise(done => { const r = indexedDB.deleteDatabase(`${cache}-outbox`); r.onsuccess = r.onerror = r.onblocked = done })]) })
+  const sw = navigator.serviceWorker
+  // Ignore first install, including a handoff from the canvas worker. An update is taken on reload.
+  if (sw?.controller?.scriptURL === new URL(worker, location.href).href) {
+    sw.addEventListener('controllerchange', () => {
+      if (!sw.controller) return
+      const update = document.createElement('button')
+      update.type = 'button'
+      update.textContent = 'Update'
+      update.onclick = () => location.reload()
+      document.getElementById('apps')?.prepend(update)
+    }, { once: true })
+  }
   navigator.serviceWorker?.register(worker).catch(err => console.error(JSON.stringify({ stage: 'worker', detail: String(err) })))
+}
+
+// Count without asking ?queued, which consumes refusals and tries to send the queue.
+function pending(name) {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open(name)
+    r.onupgradeneeded = () => { r.transaction.abort(); resolve(0) }
+    r.onerror = () => reject(r.error)
+    r.onsuccess = () => {
+      const db = r.result
+      try {
+        const count = db.transaction('queue').objectStore('queue').count()
+        count.onsuccess = () => resolve(count.result)
+        count.onerror = () => reject(count.error)
+      } catch (e) { reject(e) } finally { db.close() }
+    }
+  })
 }
 
 /** `text` as an island's props: the schema blood-web checks first (8 bytes), then it as a str goes on the wire (its length as 4 bytes, then its letters). */

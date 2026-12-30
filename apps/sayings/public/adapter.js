@@ -1,5 +1,5 @@
 // What blood-web has no command for yet, and so is written by hand (BLOOD_WEB_PLAN.md, Sayings). Remove each part when it does.
-import { start, props } from './start.js'
+import { start, props, reply } from './start.js'
 import { kept } from './outbox.js'
 import { hold, sendPhotos, showPhotos } from './photos.js'
 
@@ -21,11 +21,7 @@ start({ app: 'sayings', name: 'Sayings', worker: '/next/sw.js', cache: 'sayings-
 
 // 2. The island puts what to keep on hidden [data-keep] parts, and asks for photos to go with a [data-send] part; how they went
 //    comes back in its `sent` field. A form that opens takes the focus.
-const tell = answer => {
-  const field = island.querySelector('input[name=sent]')
-  field.value = JSON.stringify(answer)
-  field.dispatchEvent(new Event('input', { bubbles: true }))
-}
+const tell = answer => reply(island, 'input[name=sent]', answer)
 // Only what the island changes is written, so signing out (which clears the keys) isn't undone by the page still showing them.
 const sending = new Set(), seen = new WeakSet(), shown = new Map()
 new MutationObserver(() => {

@@ -139,8 +139,17 @@ run(async person => {
   await down()
   await add(p, 'gone')
   await until('waits', async () => /waiting/.test(await status(p)), LONG)
+  const warnings = []
+  p.once('dialog', async d => { warnings.push(d.message()); await d.dismiss() })
+  await p.getByRole('button', { name: 'Account' }).click()
+  await p.click('#account >> text=Sign out')
+  await until('warns before losing the change', () => warnings[0]?.includes("1 change hasn't been saved"))
+  await p.reload()
+  await until('cancel keeps the change on the device', has(p, 'gone'))
+  p.once('dialog', async d => { warnings.push(d.message()); await d.accept() })
   await p.getByRole('button', { name: 'Account' }).click()
   await p.click('#account >> text=Sign out').catch(() => {})
+  await until('asks again before discarding it', () => warnings.length === 2)
   await nap(800)
   await up()
   // The server was gone, so signing out itself didn't happen, but what waited is forgotten: the list is as the server has it.
