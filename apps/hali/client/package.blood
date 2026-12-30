@@ -1,0 +1,11 @@
+/// Hali in the browser, drawn by blood-web: the second implementation, beside client/hali.blood. Built by apps/hali/build.mjs.
+Package {
+    name: "hali.client"
+    caps: []
+    ffi: Ffi { symbols: ["bw_call"] }
+    deps: [
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "84b98590412bd3a321cf437b4eb7f6838eec04ff", path: "pkg/web" } }
+        Dep { name: "hali" }
+        Dep { name: "txt" }
+    ]
+}

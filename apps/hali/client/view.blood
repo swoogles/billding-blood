@@ -1,0 +1,318 @@
+/// What's on Hali's screen: what's coming up, each with its card; for an admin, what Claude spotted, what's been taken out, and
+/// the calendars; and the questions it asks, as forms. hali.css lays it out.
+namespace hali.client
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.on_route() { move place: Place => .Went(move place) }
+    v.on_fetch("kept") { move reply => .Kept(move reply) }
+    v.on_fetch("plans") { move reply => .Got(move reply) }
+    v.on_fetch("looked") { move reply => .Looked(move reply) }
+    v.on_fetch("card") { move reply => .Card(move reply) }
+    v.on_fetch("try") { move reply => .Tried(move reply) }
+    v.on_fetch("calendars") { move reply => .Calendars(move reply) }
+    v.on_fetch("calendar") { move reply => .Calendar(move reply) }
+    for d in dids() { v.on_fetch(d.key()) { move reply => .Done(d, move reply) } }
+    match s.load {
+        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading…") } },
+        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+            v.h1() { v => v.text("Hali") }
+            v.p() { v => v.text("A few sweet things. Sign in to see them.") }
+            // data-native: blood-web's router leaves it to the browser, since signing in is another page.
+            v.link(sign_in_at(), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
+        },
+        .Refused(why) => v.main_el(key: "refused", class: "note") { v =>
+            v.h1() { v => v.text("Hali") }
+            v.p(role: "alert") { v => v.text(why) }
+            v.p() { v => v.text("Account, below, signs in as someone else.") }
+        },
+        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+            v.h1() { v => v.text("Hali") }
+            v.p(role: "alert") { v => v.text(why) }
+            v.button("again", "Try again", .Again, class: "primary")
+        },
+        .Ready => {
+            v.after("look-${s.looks}", std.time.seconds(EVERY), .Again)
+            v.main_el(key: "hali") { v =>
+                question(s, mut v)
+                if s.tab == .Calendars { calendars(s, mut v) } else { ahead(s, mut v) }
+            }
+            if s.known.horizon.admin {
+                v.nav(class: "actions", label: "Hali") { v =>
+                    tab(s, .Ahead, "Coming up", mut v)
+                    tab(s, .Calendars, "Calendars", mut v)
+                }
+            }
+        },
+    }
+    if !s.said.is_empty() {
+        v.after("said-${s.says}", std.time.seconds(SAYING), .Quiet)
+        v.p(key: "said", class: "said", role: "status") { v => v.text(s.said) }
+    }
+    bridge(s, mut v)
+}
+
+/// What adapter.js reads and presses, for what blood-web has no command for: the film player, being told of what's new, and the
+/// page being shown again.
+priv fn bridge(s: State, mut v: web.View<Msg>) {
+    v.div(key: "bridge", id: "bridge", hidden: true) { v =>
+        v.div(id: "reel") { v =>
+            v.attr("data-plans", s.reel.plans)
+            v.attr("data-opens", "${s.reel.opens}")
+            v.attr("data-start", "${s.reel.start}")
+            v.attr("data-opening", s.reel.opening)
+        }
+        v.div(id: "watch") { v =>
+            v.attr("data-asks", "${s.watching.asks}")
+            v.attr("data-on", if s.watching.on { "1" } else { "0" })
+            v.attr("data-key", s.watching.key)
+            v.field("watched", "Being told", "", web.FieldOptions {}) { move said => .Watched(move said) }
+        }
+        v.div(id: "look") { v => v.button("look", "Look again", .Again) }
+    }
+}
+
+priv fn tab(s: State, t: Tab, label: str, mut v: web.View<Msg>) {
+    let key = "tab-$label"
+    v.el("button", key: key, class: if s.tab == t { "primary" } else { "" }) { v =>
+        v.attr("type", "button")
+        v.attr("aria-pressed", if s.tab == t { "true" } else { "false" })
+        v.on_click(.Go(t))
+        v.html(web.Html.trusted(LIST_ICON))
+        v.text(label)
+    }
+}
+
+/// The canvas bar's icon for a list, for both.
+priv const LIST_ICON: str = "<svg width=\"26\" height=\"26\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M5 7h14M5 12h14M5 17h14\"/></svg>"
+
+/// A paragraph of plain words, as the canvas page's notes.
+priv fn note(words: str, mut v: web.View<Msg>) { v.p(class: "note") { v => v.text(words) } }
+
+/// No connection, and what went wrong.
+priv fn troubles(s: State, mut v: web.View<Msg>) {
+    if s.away { v.p(class: "away", role: "status") { v => v.text(if s.fresh { "No connection just now. This is what was coming up." } else { "No connection. This is what was coming up when this device last looked." }) } }
+    if !s.trouble.is_empty() { v.p(class: "failed", role: "alert") { v => v.text(s.trouble) } }
+}
+
+priv fn ahead(s: State, mut v: web.View<Msg>) {
+    let h = s.known.horizon
+    let now = s.opened.home()
+    v.header(class: "hero") { v =>
+        v.h1() { v => v.text("Coming up") }
+        if !h.plans.is_empty() { v.p() { v => v.text(if h.plans.len() == 1 { "One fun thing ahead" } else { "${h.plans.len()} fun things ahead" }) } }
+    }
+    troubles(s, mut v)
+    let any = !h.plans.is_empty() || !s.known.tried.is_empty()
+    if any || !h.push_key.is_empty() || h.admin {
+        v.div(class: "buttons") { v =>
+            if any { v.button("reel", "Scroll through", .Open(0), class: "primary") }
+            if !h.push_key.is_empty() { v.button("watch", if h.watching { "Stop telling me" } else { "Tell me about new ones" }, .Watch, class: "quiet", disabled: s.busy) }
+            if h.admin {
+                v.button("find", "Find an event", .Asking(.Find), disabled: s.busy)
+                v.button("try-here", "Try a card", .Asking(.TryCard), disabled: s.busy)
+            }
+        }
+    }
+    if !h.suggested.is_empty() {
+        v.section(key: "suggested", class: "suggested") { v =>
+            v.h2() { v => v.text("Might be fun") }
+            note("Claude spotted these on the calendars. Add one and it gets its card here; let it go and she never sees it. Only you see this.", mut v)
+            for i in 0..h.suggested.len() {
+                let k = h.suggested[i]
+                let key = "pick-${k.id}"
+                v.el("article", key: key, class: "card") { v =>
+                    v.p(class: "head") { v => v.text(txt.dotted([pick_when(k), k.calendar.clone()])) }
+                    v.h3() { v => v.text(k.title) }
+                    let foot = txt.dotted([k.place.clone(), k.why.clone()])
+                    if !foot.is_empty() { v.p(class: "foot") { v => v.text(foot) } }
+                    v.div(class: "buttons") { v =>
+                        v.button("add", "Add", .Asking(.Add(k.id.clone(), k.title.clone())), class: "primary", disabled: s.busy)
+                        v.button("let-go", "Not this one", .LetGo(i), class: "quiet", disabled: s.busy)
+                    }
+                }
+            }
+        }
+        if !h.plans.is_empty() { v.h2() { v => v.text("Coming up") } }
+    }
+    if h.plans.is_empty() {
+        note(if h.calendars == 0 { "Nothing on the horizon yet. Once calendars are connected, whatever looks fun on them shows up here." }
+            else if h.admin { "Nothing on the horizon yet. Claude looks through the calendars each hour and asks you about anything that looks fun. Writing #hali in an event adds it straight away." }
+            else { "Nothing on the horizon yet." }, mut v)
+    }
+    for i in 0..h.plans.len() {
+        let p = h.plans[i]
+        let foot = txt.dotted([p.place.clone(), if p.card is .None && h.cards && !s.stuck { "Making its card…" } else { "" }, if h.admin && !p.context.is_empty() { "You said: ${p.context}" } else { "" }, if h.admin && p.picture { "With your photo" } else { "" }])
+        plan(s, i, p, txt.dotted([hali.until(p, now), hali.when(p)]), foot, h.admin && !p.id.is_empty(), mut v)
+    }
+    if !h.let_go.is_empty() {
+        v.section(key: "let-go", class: "let-go") { v =>
+            v.h2() { v => v.text("Taken out") }
+            note("Let go or taken out, and still ahead. Only you see these.", mut v)
+            for i in 0..h.let_go.len() {
+                let k = h.let_go[i]
+                let key = "gone-${k.id}"
+                v.el("article", key: key, class: "card") { v =>
+                    v.p(class: "head") { v => v.text(txt.dotted([pick_when(k), k.calendar.clone()])) }
+                    v.h3() { v => v.text(k.title) }
+                    v.div(class: "buttons") { v => v.button("put-back", "Put back", .PutBack(i), class: "quiet", disabled: s.busy) }
+                }
+            }
+        }
+    }
+    if !s.known.tried.is_empty() {
+        v.section(key: "tried", class: "tried") { v =>
+            v.h2() { v => v.text("Tried") }
+            note("Cards tried here, to see what they're like. They go once the page is closed, and show after what's ahead when scrolling through.", mut v)
+            for k in 0..s.known.tried.len() { plan(s, h.plans.len() + k, s.known.tried[k], "", "", false, mut v) }
+        }
+    }
+    if h.unread > 0 { note(if h.unread == 1 { "One calendar couldn't be read just now." } else { "${h.unread} calendars couldn't be read just now." }, mut v) }
+}
+
+/// A plan's card: when, its card's words and what it's called, and what can be done with it. The first is the one to see at a glance.
+priv fn plan(s: State, i: u64, p: hali.Plan, head: str, foot: str, changes: bool, mut v: web.View<Msg>) {
+    let key = "plan-$i-${p.key}"
+    v.el("article", key: key, class: if i == 0 { "card plan first" } else { "card plan" }) { v =>
+        if !head.is_empty() { v.p(class: "head") { v => v.text(head) } }
+        match p.card {
+            .Some(c) => {
+                v.h3() { v => v.span(class: "emoji", decorative: true) { v => v.text(c.emoji) }; v.text(" ${c.headline}") }
+                if !c.line.is_empty() { v.p(class: "line") { v => v.text(c.line) } }
+                v.p(class: "title") { v => v.text(p.title) }
+            },
+            .None => v.h3() { v => v.text(p.title) },
+        }
+        if !foot.is_empty() { v.p(class: "foot") { v => v.text(foot) } }
+        v.div(class: "buttons") { v =>
+            v.button("open", "Open", .Open(i), class: if i == 0 { "primary" } else { "" })
+            if changes {
+                v.button("change", "Change", .Asking(.Change(p.key.clone())), class: "quiet", disabled: s.busy)
+                v.button("take-out", "Take out", .Asking(.TakeOut(p.key.clone(), p.title.clone())), class: "quiet", disabled: s.busy)
+            }
+        }
+    }
+}
+
+priv fn calendars(s: State, mut v: web.View<Msg>) {
+    v.header(class: "hero") { v => v.h1() { v => v.text("Calendars") } }
+    troubles(s, mut v)
+    note("Only you see this. Claude looks through what's on these whenever Hali is opened, and asks you about anything that looks fun. An event with #hali in its description or name is added straight away.", mut v)
+    let all = s.known.calendars
+    for i in 0..all.len() {
+        let c = all[i]
+        let key = "calendar-${c.id}"
+        v.el("article", key: key, class: "card") { v =>
+            v.p(class: "head") { v => v.text(if c.tagged is .Some(n) { if n == 1 { "1 plan ahead" } else { "$n plans ahead" } } else { "Couldn't be read just now" }) }
+            v.h3() { v => v.text(calendar_title(c)) }
+            let from = txt.dotted([if c.name.is_empty() { "" } else { c.host.clone() }, if c.fixed { "in the server's settings" } else { "" }])
+            if !from.is_empty() { v.p(class: "foot") { v => v.text(from) } }
+            v.div(class: "buttons") { v =>
+                let hint = if c.named || c.name.is_empty() { "Hers, ours, the family's…" } else { c.name.clone() }
+                v.button("rename", "Rename", .Asking(.NameCalendar(c.id.clone(), if c.named { c.name.clone() } else { "" }, hint)), class: "quiet", disabled: s.busy)
+                if !c.fixed { v.button("remove", "Remove", .Asking(.StopCalendar(c.id.clone(), calendar_title(c))), class: "quiet", disabled: s.busy) }
+            }
+        }
+    }
+    v.div(class: "buttons") { v =>
+        v.button("add-calendar", "Add a calendar", .Asking(.AddCalendar), class: "primary", disabled: s.busy)
+        v.button("try", "Try a card", .Asking(.TryCard), disabled: s.busy)
+    }
+    v.h2() { v => v.text("Always ask about") }
+    note("Events that mention any of these come to you as they are, without Claude deciding.", mut v)
+    let always = s.known.horizon.always
+    v.div(class: "line-of") { v =>
+        v.p() { v => v.text(if always.is_empty() { "Nothing yet" } else { std.text.join(always, ", ") }) }
+        v.button("always", "Change", .Asking(.Always), class: "quiet", disabled: s.busy)
+    }
+    v.h2() { v => v.text("Finding a calendar's secret address") }
+    note("The Calendar app doesn't show it, and a link to Google Calendar opens the app, so type the address yourself. On an iPhone: turn on Settings, Safari, Request Desktop Website for all websites, open a private tab, and type calendar.google.com/calendar/r/settings. If the app still opens, offload it for a minute in Settings, General, iPhone Storage: your events stay in your account. On Android: turn off Open supported links under Settings, Apps, Google Calendar, Open by default, then use Chrome's Desktop site.", mut v)
+    note("Then pick the calendar under Settings for my calendars, then Integrate calendar, and copy the Secret address in iCal format. It's like a password for that calendar: paste it only here. Reset there makes an old one stop working.", mut v)
+}
+
+/// The question being asked, if any, as a form at the top of the page.
+priv fn question(s: State, mut v: web.View<Msg>) {
+    match s.ask {
+        .Nothing => {},
+        .AddCalendar => form(s, "Add a calendar", "Paste its secret address in iCal format. It's kept sealed. Claude reads what's on it and asks you before anything is shown.", "Add", mut v) { v =>
+            text_field("url", "Secret address", "", "https://calendar.google.com/calendar/ical/…/basic.ics", mut v)
+            text_field("name", "Name", "", "Leave empty to use the calendar's own", mut v)
+        },
+        .NameCalendar(_, name, hint) => form(s, "Name this calendar", "Only you see it. Leave it empty to use the calendar's own name.", "Save", mut v) { v =>
+            text_field("name", "Name", name, hint, mut v)
+        },
+        .StopCalendar(_, title) => form(s, "Stop reading $title?", "Its plans leave Hali. You can add it again later.", REMOVE_CALENDAR, mut v) { _ => },
+        .TryCard => form(s, "Try a card", "Write a plan as you would on the calendar. Claude makes its card, which opens here and isn't kept.", "Make it", mut v) { v =>
+            text_field("what", "What", "", "Dinner at our favorite place", mut v)
+            area_field("note", "Notes", "", "What's in the event's description", mut v)
+        },
+        .Add(_, title) => form(s, "Add $title", "Claude makes its card and film from what the calendar says. If that gives the wrong idea, say what it's really about, or add a photo of who or where it's about: the film takes its look from it. Only you see these.", "Add", mut v) { v =>
+            area_field("about", "What it's really about", "", "Optional. A weekend away with old friends, a surprise…", mut v)
+            photo_field("A photo", mut v)
+        },
+        .Change(key) => {
+            let .Some(p) = s.plan(key) else { return }
+            let (headline, line) = if p.card is .Some(c) { (c.headline.clone(), c.line.clone()) } else { ("", "") }
+            form(s, "Change ${p.title}", "Say what it's really about, or add a photo of who or where it's about, and Claude makes its card and film again: the film takes its look from the photo. Or only change its words. Only you see these.", "Save", mut v) { v =>
+                area_field("about", "What it's really about", p.context, "A weekend away with old friends, a surprise…", mut v)
+                text_field("headline", "Headline", headline, "Leave it empty for Claude's", mut v)
+                text_field("line", "Line", line, "Leave it empty for Claude's", mut v)
+                photo_field(if p.picture { "Another photo" } else { "A photo" }, mut v)
+                if p.picture {
+                    v.label() { v =>
+                        v.span() { v => v.text("Its photo") }
+                        v.el("select") { v =>
+                            v.attr("name", "its-photo")
+                            v.el("option") { v => v.text(KEEP_PICTURE) }
+                            v.el("option") { v => v.text(TAKE_PICTURE) }
+                        }
+                    }
+                }
+            }
+        },
+        .TakeOut(_, title) => form(s, "Take $title out of Hali?", "It stays on the calendar. You can put it back under Taken out.", TAKE_OUT, mut v) { _ => },
+        .Find => form(s, "Find an event", "For one Claude didn't think was fun. Whatever on the calendars says this comes to you under Might be fun.", "Find", mut v) { v =>
+            text_field("words", "What it says", "", "A name, a place, a word in its title", mut v)
+        },
+        .Always => form(s, "Always ask about", "Events that mention any of these come to you as they are, without Claude deciding. Only you see this.", "Save", mut v) { v =>
+            text_field("words", "Words, with commas between", std.text.join(s.known.horizon.always, ", "), "A friend's name, a place…", mut v)
+        },
+    }
+}
+
+priv fn form(s: State, title: str, about: str, ok: str, mut v: web.View<Msg>, fields: (mut web.View<Msg>) -> ()) {
+    v.div(key: "question", class: "question", role: "dialog", label: title) { v =>
+        v.attr("aria-modal", "true")
+        v.form("ask", HOME, { move f => .Submit(move f) }) { v =>
+            v.h2() { v => v.text(title) }
+            v.p(class: "note") { v => v.text(about) }
+            fields(mut v)
+            v.div(class: "buttons") { v =>
+                v.button("cancel", "Cancel", .Cancel)
+                v.el("button", class: "primary", disabled: s.busy) { v => v.attr("type", "submit"); v.text(ok) }
+            }
+        }
+    }
+}
+
+priv fn text_field(name: str, label: str, value: str, hint: str, mut v: web.View<Msg>) {
+    v.label() { v =>
+        v.span() { v => v.text(label) }
+        v.field(name, label, value, web.FieldOptions { placeholder: hint, autocomplete: "off" }) { move _ => .Typed }
+    }
+}
+
+priv fn area_field(name: str, label: str, value: str, hint: str, mut v: web.View<Msg>) {
+    v.label() { v =>
+        v.span() { v => v.text(label) }
+        v.field(name, label, value, web.FieldOptions { kind: .Area, placeholder: hint }) { move _ => .Typed }
+    }
+}
+
+/// A photo to choose. adapter.js makes it small and puts it, in base64, in the hidden `picture` the form sends.
+priv fn photo_field(label: str, mut v: web.View<Msg>) {
+    v.label() { v =>
+        v.span() { v => v.text(label) }
+        v.el("input") { v => v.attr("type", "file"); v.attr("accept", "image/*"); v.attr("data-picture", "") }
+    }
+    v.el("input") { v => v.attr("type", "hidden"); v.attr("name", "picture") }
+}

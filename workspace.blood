@@ -1,6 +1,6 @@
 Workspace {
     toolchain: "0.0.26"
-    members: ["migrate", "runner", "physics", "hali", "reel", "txt", "media", "kit", "cookbook", "lines", "list", "sayings", "feasts", "school", "bus", "traffic", "highway", "highlights", "bloodwins", "santa", "dance", "trmnl", "help", "discuss", "openspaces", "ink", "ical", "pdftext", "panel", "server", "client", "apps/highlights/client", "apps/school/client", "apps/bloodwins/client", "apps/santa/client", "apps/bus/client", "apps/help/client", "apps/trmnl/client"]
+    members: ["migrate", "runner", "physics", "hali", "reel", "txt", "media", "kit", "cookbook", "lines", "list", "sayings", "feasts", "school", "bus", "traffic", "highway", "highlights", "bloodwins", "santa", "dance", "trmnl", "help", "discuss", "openspaces", "ink", "ical", "pdftext", "panel", "server", "client", "apps/highlights/client", "apps/school/client", "apps/bloodwins/client", "apps/santa/client", "apps/bus/client", "apps/help/client", "apps/trmnl/client", "apps/hali/client"]
     grants: [
         Grant { via: ["mcpx", "jose"], caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Grant { via: ["mcpx", "http.tls"], caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }

@@ -1,0 +1,539 @@
+/// Hali: what the page knows of what's coming up that's fun, and what changes it. view.blood draws it. Each plan's film is played
+/// over the whole page by the canvas page's own player (web/apps/hali/reel.js, with Blood in reel.wasm): this says what to play
+/// and when, in `Reel`, and adapter.js hands it over. The plans, calendars and suggestions are the server's own types (hali/).
+namespace hali.client
+
+/// What the page is told when it opens, by adapter.js: how far the reader's clock is from UTC, the time, both in seconds, and
+/// whether this device has seen the opening film. Its schema is 1, then the three as one str ("-25200 1767139200 0"), as
+/// web/blood-web/start.js's `props` writes it.
+@derive(Eq, Show, Default)
+pub struct Opened { pub offset: i64 = 0, pub now: i64 = 0, pub welcomed: bool = false }
+
+pub fn Opened.of(said: str) -> Opened {
+    let parts = said.trim().split(" ")
+    Opened { offset: number(parts, 0), now: number(parts, 1), welcomed: number(parts, 2) == 1 }
+}
+
+priv fn number(parts: Vec<str>, i: u64) -> i64 { (try std.num.parse_i64((parts.get_cloned(i) ?? "").trim())).ok() ?? 0 }
+
+/// Now, as the clock at home counts it, which is how a plan's times are written.
+pub fn Opened.home(o: Opened) -> i64 { o.now + o.offset }
+
+impl web.Wire for Opened {
+    fn schema() -> u64 { 1 }
+    fn put(o: Self, mut out: web.WireOut) { out.str("${o.offset} ${o.now} ${if o.welcomed { "1" } else { "0" }}") }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } { Opened.of(src.str()?) }
+}
+
+/// Where the page is: always /next/index.html, with the plan a notification of something new links to (`?plan=`).
+@derive(Eq, Show, Default, web.Wire)
+pub struct Place { pub plan: str = "" }
+
+pub const HOME: str = "/next/index.html"
+
+pub fn Place.of(address: str) -> Place {
+    let query = address.split("?").get_cloned(1) ?? ""
+    Place { plan: (try std.url.query_param(query, "plan")).ok() ?? "" }
+}
+
+impl web.Route for Place {
+    fn parse(path: str) -> Option<Self> { .Some(Place.of(path)) }
+    fn href(_p: Self) -> str { HOME }
+}
+
+/// What the server has said: what's ahead, the calendars (for an admin, once asked), and the cards tried on this visit, which
+/// aren't kept anywhere. They're the server's own types, which don't know blood-web, so they're kept as their JSON.
+@derive(std.Json)
+pub struct Known {
+    pub horizon: hali.Horizon = hali.Horizon {},
+    pub calendars: Vec<hali.Calendar> = [],
+    pub tried: Vec<hali.Plan> = [],
+}
+
+impl web.Wire for Known {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "hali.client.Known:json") }
+    fn put(k: Self, mut out: web.WireOut) { out.str(std.json.encode(k)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(k) = try std.json.decode<Known>(src.str()?) else { fail .BadData }
+        k
+    }
+}
+
+@derive(Eq, Show, web.Wire)
+/// `Refused` is someone signed in whom Hali hasn't let in, in the server's words.
+pub enum Load { Loading, SignedOut, Refused(str), Ready, Failed(str) }
+
+/// What's shown: what's coming up, or, for an admin, the calendars it's read from. The photos are put away for now, as on the
+/// canvas page.
+@derive(Copy, Eq, Show, web.Wire)
+pub enum Tab { Ahead, Calendars }
+
+/// A question the page is asking, as a form over the top of the list. Each names what it's about by the server's own id or key,
+/// and says it by its title, so a plan that changes meanwhile is still the one asked about.
+@derive(Eq, Show, web.Wire)
+pub enum Ask {
+    Nothing
+    AddCalendar
+    /// A calendar's id, the name it was given here, and what to suggest.
+    NameCalendar(str, str, str)
+    /// A calendar's id and what it's called.
+    StopCalendar(str, str)
+    TryCard
+    /// What Claude suggested, by its id, and its title.
+    Add(str, str)
+    /// A plan, by its key.
+    Change(str)
+    /// A plan's key and title.
+    TakeOut(str, str)
+    Find
+    Always
+}
+
+/// Something done that answers with what's ahead now (hali.Horizon), and what to say after.
+@derive(Copy, Eq, Show, web.Wire)
+pub enum Did { Add, LetGo, PutBack, Find, Change, TakeOut, Always, Watch }
+
+pub fn Did.key(d: Did) -> str {
+    match d { .Add => "add", .LetGo => "let-go", .PutBack => "put-back", .Find => "find", .Change => "change", .TakeOut => "take-out", .Always => "always", .Watch => "watch" }
+}
+
+pub fn dids() -> Vec<Did> { [.Add, .LetGo, .PutBack, .Find, .Change, .TakeOut, .Always, .Watch] }
+
+/// What the film player is to play (adapter.js reads it from the page): every plan, as `Shown`s in JSON, and each time it's to
+/// open, one more in `opens`, from the plan at `start`, after the opening film in `opening` when there's one. When `plans`
+/// changes while it's open, the player takes them in without moving.
+@derive(Eq, Show, web.Wire)
+pub struct Reel { pub plans: str = "[]", pub opens: u64 = 0, pub start: u64 = 0, pub opening: str = "" }
+
+/// Asking the browser to tell this one of what's new (adapter.js, as blood-web has no push subscriptions): one more in `asks`
+/// each time, on or off, with the server's key.
+@derive(Eq, Show, web.Wire)
+pub struct Watching { pub asks: u64 = 0, pub on: bool = false, pub key: str = "" }
+
+@derive(web.Wire)
+pub struct State {
+    pub opened: Opened = Opened {}
+    pub known: Known = Known {}
+    pub load: Load = .Loading
+    /// Whether the server has answered on this visit. Until it has, the plans are the ones this device kept.
+    pub fresh: bool = false
+    /// The last look at the server found no connection.
+    pub away: bool = false
+    pub tab: Tab = .Ahead
+    /// The plan whose card is being made, and whether making one failed this visit, so it isn't asked again and again.
+    pub making: str = ""
+    pub stuck: bool = false
+    /// Whether the calendars have been looked through for what's new this visit.
+    pub looked: bool = false
+    /// Something asked of the server that changes what's shown, until it answers.
+    pub busy: bool = false
+    /// The plan a link asked to open, until it's there to open.
+    pub wanted: str = ""
+    /// The first visit here: the opening film plays once the plans come.
+    pub welcoming: bool = false
+    pub ask: Ask = .Nothing
+    /// A few words on what just happened, shown for a moment (`says` names each), and what went wrong.
+    pub said: str = ""
+    pub says: u64 = 0
+    pub trouble: str = ""
+    pub reel: Reel = Reel {}
+    pub watching: Watching = Watching {}
+    /// How many times the page has looked again. A timer is set once for each name, so each look names the next.
+    pub looks: u64 = 0
+}
+
+pub enum Msg {
+    Went(Place)
+    /// What this device kept from the last visit, and what the server says now.
+    Kept(Result<web.Reply, web.FetchErr>)
+    Got(Result<web.Reply, web.FetchErr>)
+    /// Time to look again: every minute, and when the page is shown again (adapter.js).
+    Again
+    Looked(Result<web.Reply, web.FetchErr>)
+    Card(Result<web.Reply, web.FetchErr>)
+    Tried(Result<web.Reply, web.FetchErr>)
+    /// The calendars: as they are, or after one was added, named or stopped.
+    Calendars(Result<web.Reply, web.FetchErr>)
+    Calendar(Result<web.Reply, web.FetchErr>)
+    Done(Did, Result<web.Reply, web.FetchErr>)
+    Go(Tab)
+    /// The film player, from the plan at this place: those tried come after those ahead.
+    Open(u64)
+    Asking(Ask)
+    Cancel
+    Submit(web.Form)
+    /// What Claude suggested, by place, let go; one let go or taken out, by place, put back.
+    LetGo(u64)
+    PutBack(u64)
+    Watch
+    /// What adapter.js says of asking to be told (`Heard`, as JSON).
+    Watched(str)
+    /// Something typed in a form: kept by the form itself until it's sent.
+    Typed
+    Quiet
+}
+
+/// What's ahead. The worker (web/blood-web/sw.js) keeps the last good answer on the device, and gives it back for `?kept`.
+pub const PLANS: str = "/api/hali/plans"
+
+/// How often an open page looks again, in seconds, so a plan written in between takes its place, as on the canvas page.
+pub const EVERY: i64 = 60
+
+/// How long a few words about what just happened stay, in seconds.
+pub const SAYING: i64 = 4
+
+pub const REMOVE_CALENDAR: str = "Stop reading it"
+pub const TAKE_OUT: str = "Take it out"
+pub const KEEP_PICTURE: str = "Keep the photo"
+pub const TAKE_PICTURE: str = "Take the photo away"
+
+/// Signing in comes back here.
+pub fn sign_in_at() -> str { "/auth/signin?return=${txt.url_part(HOME)}" }
+
+/// Those ahead, then those tried, each tried one known apart from any other tried with the same words.
+pub fn Known.every_plan(k: Known) -> Vec<hali.Plan> {
+    let all = k.horizon.plans.clone()
+    for i in 0..k.tried.len() {
+        let p = k.tried[i].clone()
+        p.key = "tried-$i-${p.key}"
+        all.push(p)
+    }
+    all
+}
+
+/// What the film player needs to show a plan: its words, and its film's numbers.
+@derive(std.Json)
+pub struct Shown {
+    /// What it's known by while the player is open, so a plan that changes or comes keeps its place.
+    pub key: str = "",
+    pub title: str,
+    pub until: str,
+    pub when: str,
+    pub place: str,
+    pub card: Option<hali.Card>,
+    pub moving: hali.Moving,
+}
+
+/// A plan as the player shows it, at `now` at home. One whose card has no film of its own gets a plain one in its colors.
+pub fn shown_of(p: hali.Plan, now: i64) -> Shown {
+    let plain = if p.card is .Some(c) { hali.plain_stage(c.emoji, c.colors) } else { hali.plain_stage("", []) }
+    let own: Option<hali.Stage> = if p.card is .Some(c) { c.stage.clone() } else { .None }
+    let stage = own ?? plain
+    let film = stage.checked() ?? plain.checked() ?? plain
+    let card: Option<hali.Card> = if p.card is .Some(c) { let words = c.clone(); words.stage = .None; .Some(words) } else { .None }
+    Shown { key: p.key.clone(), title: p.title.clone(), until: hali.until(p, now), when: hali.when(p), place: p.place.clone(), card, moving: film.moving() }
+}
+
+/// Tells the player what every plan is now. It only changes what it shows if it's open.
+priv fn State.show_plans(mut s: State) {
+    let now = s.opened.home()
+    s.reel.plans = std.json.encode([shown_of(p, now) for p in s.known.every_plan()])
+}
+
+/// Opens the player at the plan at `start`.
+priv fn State.open(mut s: State, start: u64) {
+    if s.known.every_plan().is_empty() { return }
+    s.reel.start = start
+    s.reel.opening = ""
+    s.reel.opens += 1
+}
+
+priv fn State.say(mut s: State, words: str) {
+    s.said = words.clone()
+    s.says += 1
+}
+
+/// What went wrong, in the server's words when it has some.
+pub fn why(e: web.FetchErr) -> str {
+    match e {
+        .Status(code, words) => if code == 504u16 { OFFLINE } else if words.is_empty() || words.len() > 200 { "That didn't work ($code)." } else { words.clone() },
+        _ => OFFLINE,
+    }
+}
+
+pub const OFFLINE: str = "No connection, so that didn't happen. Try again."
+
+/// Takes what's ahead, from the server or this device, and does what comes of it: the opening film on a first visit, a plan a
+/// link asked for, the next card to make, and once a visit, a look through the calendars for what's new.
+priv fn State.take_horizon(mut s: State, h: hali.Horizon, mut c: web.Cmds<Msg>) {
+    s.known.horizon = h.clone()
+    s.show_plans()
+    if s.welcoming && !s.known.horizon.plans.is_empty() && s.wanted.is_empty() && s.fresh {
+        s.welcoming = false
+        s.reel.start = 0
+        s.reel.opening = if hali.Sky.Sandstone.film() is .Some(o) { std.json.encode(o) } else { "" }
+        s.reel.opens += 1
+    }
+    s.make_next_card(mut c)
+    s.open_wanted(mut c)
+}
+
+/// Asks for the card of the soonest plan that has none, one at a time.
+priv fn State.make_next_card(mut s: State, mut c: web.Cmds<Msg>) {
+    let h = s.known.horizon
+    if !h.cards || s.stuck || !s.making.is_empty() || !s.fresh { return }
+    for p in h.plans {
+        if p.card is .None {
+            s.making = p.key.clone()
+            c.fetch("card", "/api/hali/cards/${txt.url_part(p.key)}", web.FetchOptions { method: .Post, body: .Json("{}") })
+            return
+        }
+    }
+}
+
+/// Opens the plan a link asked for, once the plans are here.
+priv fn State.open_wanted(mut s: State, mut _c: web.Cmds<Msg>) {
+    if s.wanted.is_empty() || !s.fresh { return }
+    let want = s.wanted.clone()
+    s.wanted = ""
+    let plans = s.known.horizon.plans
+    for i in 0..plans.len() { if plans[i].id == want || plans[i].key == want { s.open(i); return } }
+    s.say("That one isn't coming up any more")
+}
+
+/// What the server said when asked what's ahead, or why there's nothing.
+pub fn State.take(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bool, mut c: web.Cmds<Msg>) {
+    match reply {
+        .Ok(r) => {
+            let .Ok(h) = try std.json.decode<hali.Horizon>(r.text()) else {
+                if !kept && s.load != .Ready { s.load = .Failed("What's coming up came back in a form this page can't read. Try again.") }
+                return
+            }
+            // A kept copy never replaces what the server has said.
+            if kept && s.fresh { return }
+            s.load = .Ready
+            if !kept { s.fresh = true; s.away = false }
+            s.take_horizon(h, mut c)
+            if !kept && !s.looked {
+                // Opening Hali has the calendars looked through, at most so often, so an admin hears of what's new.
+                s.looked = true
+                c.fetch("looked", "/api/hali/look", web.FetchOptions { method: .Post, body: .Json("{}") })
+            }
+        },
+        // The worker forgets what it kept when the server says either.
+        .Err(.Status(401, _)) => { if !kept { s.signed_out() } },
+        .Err(.Status(403, words)) => { if !kept { s.load = .Refused(words.clone()); s.known = Known {}; s.fresh = false; s.show_plans() } },
+        .Err(.Status(code, _)) if code != 504u16 => { if !kept && s.load != .Ready { s.load = .Failed("What's coming up didn't come (the server said $code). Try again.") } },
+        // The worker says 504 when there's no connection.
+        .Err(_) => {
+            if kept { return }
+            s.away = true
+            if s.load == .Loading { s.load = .Failed("No connection, and what's coming up isn't on this device yet.") }
+        },
+    }
+}
+
+priv fn State.signed_out(mut s: State) {
+    s.load = .SignedOut
+    s.known = Known {}
+    s.fresh = false
+    s.ask = .Nothing
+    s.show_plans()
+}
+
+/// What adapter.js says of asking to be told: the browser's address for it, or why it can't.
+@derive(std.Json)
+pub struct Heard { pub endpoint: str = "", pub trouble: str = "" }
+
+pub fn init(move o: Opened) -> State { State { welcoming: !o.welcomed, opened: o } }
+
+pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+    c.fetch("kept", "$PLANS?kept")
+    c.fetch("plans", PLANS)
+}
+
+/// Asks something that answers with what's ahead now.
+priv fn State.send(mut s: State, d: Did, method: web.Method, path: str, body: str, mut c: web.Cmds<Msg>) {
+    s.busy = true
+    s.trouble = ""
+    c.fetch(d.key(), path, web.FetchOptions { method, body: if body.is_empty() { .None } else { .Json(body.clone()) } })
+}
+
+/// A form's field, trimmed.
+priv fn field(f: web.Form, name: str) -> str { (f.get(name) ?? "").trim() }
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Went(place) => {
+            if place.plan.is_empty() { return }
+            // A link straight to a plan opens it once, and leaves the address plain.
+            c.navigate(HOME, replace: true)
+            s.wanted = place.plan.clone()
+            s.welcoming = false
+            s.open_wanted(mut c)
+        },
+        .Kept(reply) => s.take(reply, true, mut c),
+        .Got(reply) => s.take(reply, false, mut c),
+        .Again => {
+            s.looks += 1
+            if s.busy || s.load == .SignedOut { return }
+            c.fetch("plans", PLANS)
+            if s.tab == .Calendars { c.fetch("calendars", "/api/hali/calendars") }
+        },
+        .Looked(_) => c.fetch("plans", PLANS),
+        .Card(reply) => {
+            s.making = ""
+            let .Ok(r) = reply else { s.stuck = true; return }
+            let .Ok(p) = try std.json.decode<hali.Plan>(r.text()) else { s.stuck = true; return }
+            for x in mut s.known.horizon.plans { if x.key == p.key { x.card = p.card.clone() } }
+            s.show_plans()
+            s.make_next_card(mut c)
+        },
+        .Tried(reply) => {
+            s.busy = false
+            match reply {
+                .Ok(r) => match try std.json.decode<hali.Plan>(r.text()) {
+                    .Ok(p) => { s.known.tried.push(p); s.show_plans(); s.open(s.known.every_plan().len() - 1) },
+                    .Err(_) => s.trouble = "The card came back in a form this page can't read. Try again.",
+                },
+                .Err(e) => s.trouble = why(e),
+            }
+        },
+        .Calendars(reply) => s.take_calendars(reply, false, mut c),
+        .Calendar(reply) => s.take_calendars(reply, true, mut c),
+        .Done(d, reply) => {
+            s.busy = false
+            match reply {
+                .Ok(r) => {
+                    let .Ok(h) = try std.json.decode<hali.Horizon>(r.text()) else { s.trouble = "The answer came back in a form this page can't read. Reload to see it."; return }
+                    s.take_horizon(h, mut c)
+                    match d {
+                        .Change => s.say(if (s.known.horizon.plans.any { p => p.card is .None }) { "Saved. Claude is making its card and film again…" } else { "Saved" }),
+                        .Find => s.say("Found: it's under Might be fun"),
+                        .TakeOut => s.say("Taken out. It's still on the calendar."),
+                        .Always => s.say("Saved"),
+                        .Watch => s.say(if s.known.horizon.watching { "You'll hear when something new is added" } else { "You won't be told any more" }),
+                        .Add | .LetGo | .PutBack => {},
+                    }
+                },
+                .Err(.Status(401, _)) => s.signed_out(),
+                .Err(e) => s.trouble = why(e),
+            }
+        },
+        .Go(tab) => {
+            s.tab = tab
+            s.ask = .Nothing
+            if tab == .Calendars { c.fetch("calendars", "/api/hali/calendars") }
+        },
+        .Open(i) => s.open(i),
+        .Asking(ask) => { s.ask = ask; s.trouble = "" },
+        .Cancel => s.ask = .Nothing,
+        .Submit(f) => s.submit(f, mut c),
+        .LetGo(i) => {
+            let .Some(k) = s.known.horizon.suggested.get_cloned(i) else { return }
+            s.say("Let go")
+            s.send(.LetGo, .Post, "/api/hali/picks/${txt.url_part(k.id)}", std.json.encode(hali.Choice { add: false }), mut c)
+        },
+        .PutBack(i) => {
+            let .Some(k) = s.known.horizon.let_go.get_cloned(i) else { return }
+            s.say("Put back")
+            s.send(.PutBack, .Post, "/api/hali/picks/${txt.url_part(k.id)}", std.json.encode(hali.Choice { add: true, context: k.context.clone() }), mut c)
+        },
+        .Watch => {
+            let h = s.known.horizon
+            if h.push_key.is_empty() { return }
+            s.busy = true
+            s.watching = Watching { asks: s.watching.asks + 1, on: !h.watching, key: h.push_key.clone() }
+        },
+        .Watched(said) => {
+            let .Ok(heard) = try std.json.decode<Heard>(said) else { return }
+            if !heard.trouble.is_empty() || heard.endpoint.is_empty() {
+                s.busy = false
+                s.trouble = if heard.trouble.is_empty() { "This browser can't be told." } else { heard.trouble.clone() }
+                return
+            }
+            s.send(.Watch, .Post, "/api/hali/watch", std.json.encode(hali.Watching { endpoint: heard.endpoint.clone(), on: s.watching.on }), mut c)
+        },
+        .Typed => c.skip_draw(),
+        .Quiet => s.said = "",
+    }
+}
+
+/// The calendars, as the server lists them. After one was changed, what's ahead may be too.
+priv fn State.take_calendars(mut s: State, reply: Result<web.Reply, web.FetchErr>, changed: bool, mut c: web.Cmds<Msg>) {
+    if changed { s.busy = false }
+    match reply {
+        .Ok(r) => {
+            let .Ok(all) = try std.json.decode<Vec<hali.Calendar>>(r.text()) else { s.trouble = "The calendars came back in a form this page can't read. Try again."; return }
+            s.known.calendars = all
+            if changed { s.say("Saved"); c.fetch("plans", PLANS) }
+        },
+        .Err(.Status(401, _)) => s.signed_out(),
+        .Err(e) => s.trouble = why(e),
+    }
+}
+
+/// A form sent: what it asks of the server, as the canvas page's forms ask it.
+priv fn State.submit(mut s: State, f: web.Form, mut c: web.Cmds<Msg>) {
+    let ask = s.ask.clone()
+    s.ask = .Nothing
+    match ask {
+        .Nothing => {},
+        .AddCalendar => {
+            let url = field(f, "url")
+            if url.is_empty() { s.ask = .AddCalendar; return }
+            s.busy = true
+            c.fetch("calendar", "/api/hali/calendars", web.FetchOptions { method: .Post, body: .Json(std.json.encode(CalendarAsked { url, name: field(f, "name") })) })
+        },
+        .NameCalendar(id, _, _) => {
+            s.busy = true
+            c.fetch("calendar", "/api/hali/calendars/${txt.url_part(id)}", web.FetchOptions { method: .Put, body: .Json(std.json.encode(hali.Naming { name: field(f, "name") })) })
+        },
+        .StopCalendar(id, _) => {
+            s.busy = true
+            c.fetch("calendar", "/api/hali/calendars/${txt.url_part(id)}", web.FetchOptions { method: .Delete })
+        },
+        .TryCard => {
+            let title = field(f, "what")
+            if title.is_empty() { s.ask = .TryCard; return }
+            s.busy = true
+            s.trouble = ""
+            s.say("Claude is making its card and film. That takes about half a minute…")
+            c.fetch("try", "/api/hali/try", web.FetchOptions { method: .Post, body: .Json(std.json.encode(hali.Trial { title, note: field(f, "note") })) })
+        },
+        .Add(id, _) => {
+            s.say("Added. Its card is on its way.")
+            s.send(.Add, .Post, "/api/hali/picks/${txt.url_part(id)}", std.json.encode(hali.Choice { add: true, context: field(f, "about"), picture: field(f, "picture") }), mut c)
+        },
+        .Change(key) => {
+            let change = hali.Change { context: field(f, "about"), headline: field(f, "headline"), line: field(f, "line"), picture: field(f, "picture"), unpicture: field(f, "its-photo") == TAKE_PICTURE }
+            s.send(.Change, .Post, "/api/hali/plans/${txt.url_part(key)}", std.json.encode(change), mut c)
+        },
+        .TakeOut(key, _) => s.send(.TakeOut, .Delete, "/api/hali/plans/${txt.url_part(key)}", "", mut c),
+        .Find => {
+            let words = field(f, "words")
+            if words.is_empty() { s.ask = .Find; return }
+            s.send(.Find, .Post, "/api/hali/find", std.json.encode(hali.Words { words: [words] }), mut c)
+        },
+        .Always => {
+            let words: Vec<str> = []
+            for w in field(f, "words").split(",") { if !w.trim().is_empty() { words.push(w.trim()) } }
+            s.send(.Always, .Put, "/api/hali/always", std.json.encode(hali.Words { words }), mut c)
+        },
+    }
+}
+
+@derive(std.Json)
+priv struct CalendarAsked { url: str, name: str }
+
+/// The plan a change is about, while it's still ahead.
+pub fn State.plan(s: State, key: str) -> Option<hali.Plan> {
+    for p in s.known.horizon.plans { if p.key == key { return .Some(p.clone()) } }
+    .None
+}
+
+/// What to call a calendar here: its name, or where it's from when it has none.
+pub fn calendar_title(c: hali.Calendar) -> str { if c.name.is_empty() { c.host.clone() } else { c.name.clone() } }
+
+/// "Sat Jan 9" or "Sat Jan 9, 7:30 PM", for something Claude suggested.
+pub fn pick_when(k: hali.Pick) -> str { hali.when(hali.Plan { key: "", title: "", start: k.start, end: k.end, all_day: k.all_day }) }
+
+pub fn part() -> web.Part<State, Msg, Opened> {
+    let p = web.Part.from("hali", init, draw, on)
+    web.Part.on_mount(move p, mount)
+}
+
+pub fn islands(mut b: web.Bundle) { b.add(part()) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }

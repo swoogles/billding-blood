@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" data-theme="pop" data-accent="fuchsia">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hali</title>
+<meta name="description" content="A few sweet things.">
+<meta name="theme-color" content="#b0177a">
+<link rel="icon" href="/next/icon.svg">
+<link rel="manifest" href="/next/app.webmanifest">
+<link rel="apple-touch-icon" href="/next/icon-180.png">
+<link rel="stylesheet" href="/next/theme.css">
+<link rel="stylesheet" href="/next/menu.css">
+<link rel="stylesheet" href="/next/hali.css">
+<!-- The film player's own look, as the canvas page has it (web/apps/hali/card.css). -->
+<link rel="stylesheet" href="/next/card.css">
+<link rel="modulepreload" href="/next/blood-core.js">
+</head>
+<body>
+<div id="hali" data-bw-island="hali" data-bw-src="/next/hali.wasm"></div>
+<!-- The menu every app shares: web/parts, filled in by the build, and drawn by web/menu.js. -->
+<nav id="apps" aria-label="Account">
+{{>account}}
+</nav>
+{{>menu}}
+{{>install}}
+<noscript><p>Hali needs JavaScript and WebAssembly to show what's coming up.</p></noscript>
+<!-- The adapter first: it tells the island the reader's clock before blood-boot opens it. -->
+<script type="module" src="/next/adapter.js"></script>
+<script type="module" src="/next/blood-boot.js"></script>
+</body>
+</html>

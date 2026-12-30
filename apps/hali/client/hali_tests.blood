@@ -1,0 +1,182 @@
+namespace hali.client
+
+fn reply(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
+    if status == 200u16 { .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
+}
+
+const DAY: i64 = 86_400
+/// 2026-12-30 at noon, at home.
+const NOW: i64 = 1_798_632_000
+
+fn a_plan(key: str, title: str, days: i64, carded: bool) -> hali.Plan {
+    let start = (NOW / DAY + days) * DAY
+    hali.Plan { key: key.clone(), id: key.clone(), title: title.clone(), start, end: start + DAY, all_day: true,
+        card: if carded { .Some(hali.Card { emoji: "⛸️", headline: "$title!", line: "", colors: ["#1b2a4a", "#9fd3ff", "#f4fbff"] }) } else { .None } }
+}
+
+fn horizon_of(plans: Vec<hali.Plan>) -> str { std.json.encode(hali.Horizon { plans: plans.clone(), calendars: 1, cards: true, admin: true }) }
+
+/// What was asked of the server, as "POST /api/hali/look".
+fn requests(c: web.Cmds<Msg>) -> Vec<str> {
+    let out: Vec<str> = []
+    for h in c.host { if h.kind == 1u8 { out.push("${h.method} ${h.url}") } }
+    out
+}
+
+fn bodies(c: web.Cmds<Msg>) -> Vec<str> {
+    let out: Vec<str> = []
+    for h in c.host { if h.kind == 1u8 { out.push(std.text.from_utf8_lossy(h.body)) } }
+    out
+}
+
+fn opened(welcomed: bool) -> State { init(Opened { offset: 0, now: NOW, welcomed }) }
+
+test "the page is told the reader's clock and whether the opening's been seen, and a link names a plan" {
+    assert Opened.of("-25200 1798632000 1") == Opened { offset: -25200, now: NOW, welcomed: true }
+    assert Opened.of("3600 1798632000 0").home() == NOW + 3600
+    assert Opened.of("") == Opened {}
+    assert Place.of("/next/index.html?plan=1234") == Place { plan: "1234" }
+    assert Place.of("/next/index.html") == Place {}
+    assert sign_in_at() == "/auth/signin?return=%2Fnext%2Findex.html"
+}
+
+test "what this device kept shows at once, and never over what the server has said, which alone starts anything" {
+    let s = opened(false)
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Kept(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true), a_plan("b", "Concert", 9, true)]))), mut c)
+    assert s.load == .Ready && !s.fresh && s.known.horizon.plans.len() == 2
+    // Nothing is asked, nor played, until the server answers.
+    assert requests(c).is_empty() && s.reel.opens == 0
+    let fresh = web.Cmds.new<Msg>()
+    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut fresh)
+    assert s.fresh && s.known.horizon.plans.len() == 1
+    assert requests(fresh) == ["POST /api/hali/look"]
+    on(mut s, .Kept(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true), a_plan("b", "Concert", 9, true)]))), mut web.Cmds.new<Msg>())
+    assert s.known.horizon.plans.len() == 1
+}
+
+test "the first visit opens on the opening film, once, and a later visit goes straight to the list" {
+    let s = opened(false)
+    on(mut s, .Got(reply(200u16, horizon_of([]))), mut web.Cmds.new<Msg>())
+    // With nothing ahead it waits for something to show.
+    assert s.reel.opens == 0 && s.welcoming
+    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut web.Cmds.new<Msg>())
+    assert s.reel.opens == 1 && s.reel.start == 0 && s.reel.opening.contains("Future Fun") && !s.welcoming
+    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut web.Cmds.new<Msg>())
+    assert s.reel.opens == 1
+    let again = opened(true)
+    on(mut again, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut web.Cmds.new<Msg>())
+    assert again.reel.opens == 0
+}
+
+test "the player is told every plan, those tried after those ahead, each by its own key, with how soon" {
+    let s = opened(true)
+    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut web.Cmds.new<Msg>())
+    s.busy = true
+    on(mut s, .Tried(reply(200u16, std.json.encode(a_plan("t", "Dinner out", 7, true)))), mut web.Cmds.new<Msg>())
+    assert !s.busy && s.reel.opens == 1 && s.reel.start == 1
+    let shown = (try std.json.decode<Vec<Shown>>(s.reel.plans)).ok() ?? []
+    assert shown.len() == 2 && shown[0].until == "In 3 days" && shown[1].key == "tried-0-t" && shown[1].title == "Dinner out"
+    // A card's film goes as numbers for reel.wasm, and its words without it.
+    assert !shown[0].moving.track.is_empty() && (shown[0].card is .Some(c) && c.stage is .None)
+    on(mut s, .Open(0), mut web.Cmds.new<Msg>())
+    assert s.reel.opens == 2 && s.reel.start == 0 && s.reel.opening.is_empty()
+}
+
+test "cards are made one at a time, soonest first, and a failure isn't asked again this visit" {
+    let s = opened(true)
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, false), a_plan("b", "Concert", 9, false)]))), mut c)
+    assert requests(c) == ["POST /api/hali/cards/a", "POST /api/hali/look"] && s.making == "a"
+    let next = web.Cmds.new<Msg>()
+    on(mut s, .Card(reply(200u16, std.json.encode(a_plan("a", "Skating", 3, true)))), mut next)
+    assert requests(next) == ["POST /api/hali/cards/b"] && s.known.horizon.plans[0].card is .Some(_)
+    on(mut s, .Card(.Err(.Offline)), mut web.Cmds.new<Msg>())
+    let none = web.Cmds.new<Msg>()
+    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true), a_plan("b", "Concert", 9, false)]))), mut none)
+    assert s.stuck && requests(none).is_empty()
+}
+
+test "a link to a plan opens it once its there, and leaves the address plain, without the opening film" {
+    let s = opened(false)
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Went(Place { plan: "b" }), mut c)
+    assert c.host.len() == 1 && c.host[0].kind == 4u8 && c.host[0].url == HOME && s.wanted == "b"
+    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true), a_plan("b", "Concert", 9, true)]))), mut web.Cmds.new<Msg>())
+    assert s.reel.opens == 1 && s.reel.start == 1 && s.reel.opening.is_empty() && s.wanted.is_empty()
+    let gone = opened(true)
+    on(mut gone, .Went(Place { plan: "z" }), mut web.Cmds.new<Msg>())
+    on(mut gone, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut web.Cmds.new<Msg>())
+    assert gone.reel.opens == 0 && gone.said == "That one isn't coming up any more"
+}
+
+test "with no connection, what's kept stays and says so; with nothing kept, it says that" {
+    let s = opened(true)
+    on(mut s, .Kept(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut web.Cmds.new<Msg>())
+    on(mut s, .Got(reply(504u16, "")), mut web.Cmds.new<Msg>())
+    assert s.load == .Ready && s.away && !s.fresh
+    let none = opened(true)
+    on(mut none, .Kept(.Err(.NoContent)), mut web.Cmds.new<Msg>())
+    on(mut none, .Got(.Err(.Offline)), mut web.Cmds.new<Msg>())
+    assert none.load == .Failed("No connection, and what's coming up isn't on this device yet.")
+}
+
+test "the server saying nobody's signed in signs the page out and forgets; someone not let in is told why" {
+    let s = opened(true)
+    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut web.Cmds.new<Msg>())
+    on(mut s, .Got(reply(401u16, "Sign in")), mut web.Cmds.new<Msg>())
+    assert s.load == .SignedOut && s.known.horizon.plans.is_empty() && s.reel.plans == "[]"
+    let refused = opened(true)
+    on(mut refused, .Got(reply(403u16, "Ask to be let in")), mut web.Cmds.new<Msg>())
+    assert refused.load == .Refused("Ask to be let in")
+}
+
+test "each form asks the server what the canvas page's asks, in the server's own types" {
+    let s = opened(true)
+    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut web.Cmds.new<Msg>())
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Asking(.Add("p1", "Wine tasting")), mut c)
+    on(mut s, .Submit(web.Form.from_urlencoded("about=A+surprise&picture=AAAA")), mut c)
+    assert requests(c) == ["POST /api/hali/picks/p1"] && s.busy && s.ask == .Nothing
+    let sent = (try std.json.decode<hali.Choice>(bodies(c)[0])).ok() ?? hali.Choice { add: false }
+    assert sent.add && sent.context == "A surprise" && sent.picture == "AAAA"
+    let change = web.Cmds.new<Msg>()
+    on(mut s, .Asking(.Change("a")), mut change)
+    on(mut s, .Submit(web.Form.from_urlencoded("about=&headline=Skates&line=&picture=&its-photo=${txt.url_part(TAKE_PICTURE)}")), mut change)
+    let changed = (try std.json.decode<hali.Change>(bodies(change)[0])).ok() ?? hali.Change {}
+    assert requests(change) == ["POST /api/hali/plans/a"] && changed.headline == "Skates" && changed.unpicture
+    let always = web.Cmds.new<Msg>()
+    on(mut s, .Asking(.Always), mut always)
+    on(mut s, .Submit(web.Form.from_urlencoded("words=service%2C+Steve%2C+")), mut always)
+    assert requests(always) == ["PUT /api/hali/always"] && bodies(always) == ["{\"words\":[\"service\",\"Steve\"]}"]
+    // A calendar with no address isn't asked for: the form stays.
+    let empty = web.Cmds.new<Msg>()
+    on(mut s, .Asking(.AddCalendar), mut empty)
+    on(mut s, .Submit(web.Form.from_urlencoded("url=+&name=")), mut empty)
+    assert requests(empty).is_empty() && s.ask == .AddCalendar
+}
+
+test "what's done answers with what's ahead, and says so; a refusal is said in the server's words" {
+    let s = opened(true)
+    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut web.Cmds.new<Msg>())
+    s.busy = true
+    on(mut s, .Done(.TakeOut, reply(200u16, horizon_of([]))), mut web.Cmds.new<Msg>())
+    assert !s.busy && s.known.horizon.plans.is_empty() && s.said == "Taken out. It's still on the calendar."
+    on(mut s, .Done(.Find, reply(404u16, "Nothing on the calendars says that.")), mut web.Cmds.new<Msg>())
+    assert s.trouble == "Nothing on the calendars says that."
+    on(mut s, .Done(.Find, .Err(.Offline)), mut web.Cmds.new<Msg>())
+    assert s.trouble == OFFLINE
+}
+
+test "being told asks the browser first, then the server with its address, or says why it can't" {
+    let s = opened(true)
+    let h = hali.Horizon { plans: [a_plan("a", "Skating", 3, true)], push_key: "key" }
+    on(mut s, .Got(reply(200u16, std.json.encode(h))), mut web.Cmds.new<Msg>())
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Watch, mut c)
+    assert requests(c).is_empty() && s.watching == Watching { asks: 1, on: true, key: "key" }
+    on(mut s, .Watched("{\"endpoint\":\"https://push.example/1\"}"), mut c)
+    assert requests(c) == ["POST /api/hali/watch"] && bodies(c) == ["{\"endpoint\":\"https://push.example/1\",\"on\":true}"]
+    on(mut s, .Watched("{\"trouble\":\"Notifications are turned off for Hali in this browser.\"}"), mut web.Cmds.new<Msg>())
+    assert s.trouble == "Notifications are turned off for Hali in this browser." && !s.busy
+}
