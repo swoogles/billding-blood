@@ -27,14 +27,9 @@ e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's 
 2. [x] **Feasts** (queues writes offline: use the worker's `queued`, as Sayings; check each write is safe to replay).
 3. [x] **Lines, OpenSpaces, Dance** (live updates; Dance has music, a stage and a dozen canvas suites). All three done.
 4. [x] **Physics, Traffic**: keep their drawing modules; only the page around them, if at all.
-5. [ ] **Shared regressions** (all but a filled `Env.now_ms`, which waits on upstream #71). Also done: looking again when the page is
-   shown or back online, for every preview (`start.js` presses a hidden `[data-look]` button; Bloodwins, Help, TRMNL, Sayings, School,
-   Santa, Lists, Feasts, Discuss and Hali have one; Bus, Lines and OpenSpaces had their own): done: an Update button (`start.js`, on `controllerchange` after the first install), a shared
-   `reply()` for the hidden-field bridge, `web/blood-web/bar.css`, push handling in both workers (`web/parts/push.js`), and Lists'
-   sign-out warning (`warnPending`, a `beforeLogout` hook in `web/menu.js`). warnPending is on for Lists, Feasts, Sayings, TRMNL and OpenSpaces, and the three
-   suites that sign out with work waiting check the warning. Left: for blood-web pages; refresh on being shown again and a filled
-   `Env.now_ms` (upstream #71); a shared island↔page channel (Help, Bus, Discuss and Sayings each wrote a hidden-field
-   bridge); shared bar/button CSS; a push hook in `web/blood-web/sw.js`; Lists' sign-out warning (a hook in `web/menu.js`).
+5. [ ] **What's left is in `BLOOD_WEB_TASKS.md`**: small tasks (T1–T10) any agent can take one at a time, and the list the lead keeps.
+   Done already: an Update button, looking again when shown or back online, a shared `reply()`, `web/blood-web/bar.css`, push in both
+   workers, the sign-out warning (`warnPending`) for Lists, Feasts, Sayings, TRMNL and OpenSpaces, links into another app (`data-app`).
 6. [x] **Polish noted by workers** (all done: Discuss audio is kept whole with `web/files.js` and plays offline): Lists checked rows turn white and "Playful" motion; Bus times flying to the wheel and
    swap shadow; School's main bar button color (`:is()` specificity); Discuss offline audio.
 7. [ ] **Not authorized yet:** switching any app's `/` to its blood-web version, or removing a canvas page. Ask first.
@@ -633,7 +628,23 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 | --- | --- | --- | --- |
 | Highlights | done | `web-highlights-next` | H1–H6 pilot and `/next/` share the reader; separate manifests, worker scopes and caches |
 | School | done | `main` | S1–S6 |
-| Lists | done (L2) | `main` | see "### Dance
+| Lists | done (L2) | `main` | see "### Lists (L2)" |
+| Sayings | done | `main` | see "### Sayings" |
+| Feasts | done | `main` | queued saves and Groceries needs, both replay-safe; see "### Feasts" |
+| Bloodwins | done | `main` | charts as SVG markup; see "### Bloodwins" |
+| Santa | done | `main` | dialogs as in-page forms; see "### Santa" |
+| Bus | done | `main` | trips in the canvas keys via `adapter.js` (68 lines); see "### Bus" |
+| Help | done | `main` | push through the canvas worker; no 3D moves; see "### Help" |
+| TRMNL | done | `main` | most changes queue offline on the shared worker; see "### TRMNL" |
+| Hali | done | `main` | films through the canvas player; push via the canvas worker's handler; see "### Hali" |
+| Discuss | done | `main` | see "### Discuss" |
+| Lines | done | `main` | see "### Lines" |
+| Dance | done | `main` | the canvas client's Dance controller in blood-web state; see "### Dance" |
+| OpenSpaces | done | `main` | see "### OpenSpaces" |
+| Traffic | done (small roads) | `main` | the road as SVG, dials as sliders; the 3D highway stays the front page at `/`; see "### Traffic" |
+| Physics | stays as it is | — | never drawn by the canvas module: its page is HTML around its own WASM; see "### Traffic" |
+
+### Dance
 
 Branch `web-next-dance` from `f66a6c0`. Served at `dance.<domain>/next/index.html` beside the canvas page. No server change.
 
@@ -671,21 +682,6 @@ stays the front page at `/`; what moved is the small roads, which the canvas pag
   own WASM, worker and WebGL. A blood-web island would put only its settings in Blood, with a new bridge in front of the 743 lines of
   simulation JS, for no change anyone sees.
 
-### Lists (L2)" |
-| Sayings | done | `main` | see "### Sayings" |
-| Feasts | done | `main` | queued saves and Groceries needs, both replay-safe; see "### Feasts" |
-| Bloodwins | done | `main` | charts as SVG markup; see "### Bloodwins" |
-| Santa | done | `main` | dialogs as in-page forms; see "### Santa" |
-| Bus | done | `main` | trips in the canvas keys via `adapter.js` (68 lines); see "### Bus" |
-| Help | done | `main` | push through the canvas worker; no 3D moves; see "### Help" |
-| TRMNL | done | `main` | most changes queue offline on the shared worker; see "### TRMNL" |
-| Hali | done | `main` | films through the canvas player; push via the canvas worker's handler; see "### Hali" |
-| Discuss | done | `main` | see "### Discuss" |
-| Lines | done | `main` | see "### Lines" |
-| Dance | done | `main` | the canvas client's Dance controller in blood-web state; see "### Dance" |
-| OpenSpaces | done | `main` | see "### OpenSpaces" |
-| Traffic | done (small roads) | `main` | the road as SVG, dials as sliders; the 3D highway stays the front page at `/`; see "### Traffic" |
-| Physics | stays as it is | — | never drawn by the canvas module: its page is HTML around its own WASM; see "### Traffic" |
 
 ### Bloodwins
 
@@ -730,8 +726,7 @@ the canvas page at `/`. No server change; nothing outside `apps/bloodwins/`, `wo
   the canvas page's time-zone turns, so a day label near midnight across a daylight-saving change can be an hour off. The chart is
   laid out for the window it opened in, then stretched: on resize the lines stretch and the words stay where they are as shares of it,
   but how many day labels fit is fixed until reload. The repo links are plain links in a new tab.
-- **Regressions:** no Update button (as Highlights and School). No asking again when the page is shown again (blood-web has no
-  visibility event); it asks every five minutes. The stars and lines are kept apart from the canvas page's (`bloodwins.kept.*`), so the
+- **Regressions:** The stars and lines are kept apart from the canvas page's (`bloodwins.kept.*`), so the
   first offline visit after switching has nothing until one online visit.
 - **Handwritten JS:** `adapter.js` 8 lines (the clock's offset and the window's size as props, then `start()`).
 - **What should be shared:** an SVG element in blood-web (a namespaced `CREATE_EL`), so charts needn't be markup strings; a filled
@@ -778,8 +773,7 @@ the canvas page keeps `/`. No server change; nothing outside `apps/santa`, `work
   last year's pairs a checkbox. Undo for a never-pair is a line with Undo and Dismiss (no Ctrl+Z). A failed save keeps its form
   open with the words in it; the canvas page closes the dialog and offers Try again (Cancel here keeps the draft for "Try again",
   as there). Signing in from an exchange's page comes back to it.
-- **Regressions:** no Update button (as Highlights and School); no look when the page is shown again (no visibility event);
-  forms don't move focus or scroll into view; the two Santas keep their offline copies apart (`santa-next-data` and
+- **Regressions:** forms don't move focus or scroll into view; the two Santas keep their offline copies apart (`santa-next-data` and
   `santa.kept.view`); on a wide screen the bar spans the window. In Playwright's WebKit, leaving the page while its worker installs
   left it installing for good, so `preview.cjs` waits for the worker before navigating; the shared `web/blood-web/sw.js` is
   unchanged, and whether Safari itself does this is untested.
@@ -872,7 +866,6 @@ preview keeps that, at `bus.<domain>/next/index.html` from the preview `WEB_DIR`
   - The times don't fly between the pair and the wheel as it opens and closes, the dashed line doesn't go on beside an open wheel,
     and two rides trading places slide past each other without the canvas page's shrink and shadow.
   - A press while a ride is still sliding (about 0.3 s) lands where the ride is, not where it's going.
-  - No Update button, as in School.
   - "Now" moves on by the minute, not with every event.
 - **Handwritten JS:** `adapter.js` 97 lines: storage 22, the hidden field, the time and "back" 17, Nearest to me and sharing 23, the
   wheel's scrolling 28, imports and `start()` 7. The canvas app's own JS was `app.js` 245 plus `ride-motion.js` 113. Not handwritten:
@@ -935,7 +928,7 @@ made to (`PUT /api/help/{revision}`); one made to an old copy is refused with th
   and a dialog takes the focus. The way from one question to the next is a short CSS movement in each feeling's own way (rise, doors,
   sink, through; none with reduced motion), with the same sounds (`chimes.js`).
 - **Regressions.** The 3D page moves (`depths.js`, WebGL pictures of the canvas) aren't there. The lab (`?lab=1`) isn't there: it's for
-  trying those moves. No Update button, and no look when the page is shown again (it looks every ten minutes), as in School. "Now" is
+  trying those moves. "Now" is
   fixed when the page opens (blood-web leaves `Env.now_ms` unfilled), so the reminder and the day's questions go by that. The bar has
   words but no icons. **Notifying this device** subscribes through the canvas page's service worker (`getRegistration('/')`), since only
   `web/sw.js` shows Help's "Have a moment?"; the shared `web/blood-web/sw.js` has no push handler. A browser that has never opened Help at
@@ -1020,7 +1013,7 @@ unchanged. No server change; nothing outside `apps/trmnl/`, `workspace.blood` an
   woke is said at the reader's UTC offset when the page opened (`Opened`), not the canvas page's time-zone turns. The firmware link is a
   plain link in a new tab.
 - **Regressions:** showing a screen now, claiming, connecting a calendar and photo messages need a connection (above); the canvas page
-  queues all but claiming and the calendar. No Update button, and no look when the page is shown again (it looks every five minutes), as the other previews.
+  queues all but claiming and the calendar (check this first: `build.mjs` now queues `/api/show` and `/api/message`).
   The settings are kept apart from the canvas page's (`trmnl.kept.state`), so the first offline visit after switching has nothing.
 - **Handwritten JS:** `adapter.js` 38 lines: the clock's offset and the time as props (2), the rest the message's photo: blood-web can't
   read a file, so a picked photo is made small (1200 px JPEG, as `web/photos.js`) into a hidden field the form sends, and sending waits
@@ -1076,7 +1069,7 @@ at `/`. No server change; nothing outside `apps/hali/`, `workspace.blood` and th
   page's form layer. A notification's link still names the canvas page (`/?plan=`, from the server); the same query works at `/next/`.
   The preview's worker shows pushes as `web/sw.js` does (its push part is put ahead of the shared worker by `build.mjs`), and
   "Tell me about new ones" subscribes on the `/next/` worker.
-- **Regressions:** no Update button (as the other previews). The photos tab, put away on the canvas page, isn't here at all (its API is
+- **Regressions:** The photos tab, put away on the canvas page, isn't here at all (its API is
   untouched). A form doesn't move focus into its first field, nor close on Escape. Pressing "Tell me about new ones" isn't tested in a
   browser (Playwright can't grant push); the API is, as in the canvas suite. The opening film's mark is the canvas page's
   (`hali.kept.future-fun`), shared on purpose so neither plays it twice.
@@ -1133,8 +1126,8 @@ this file changed. The first app on L2's queue: writing a saying down and deleti
   `?invite=<token>`. The search is a field at the top of the list, not in the bar. A saying too long is said in the form, which stays open.
   Share uses the share sheet or copies the link (the link is also shown to select); there's no "Link copied". Forms are dialogs from the
   bottom on a phone. The archive's pick follows the page's seed, not `Math.random`.
-- **Regressions.** No Update button and no look when the page is shown again (every ten minutes instead), as elsewhere. No live updates
-  from others (the canvas page's SSE). Photos can't wait offline: a saying with photos queued offline goes without them ("Add them to the
+- **Regressions.** (Not one: live updates. The canvas page has none either; `client/sayings.blood` never calls `listen` and the server
+  has no Sayings `/live` route.) Photos can't wait offline: a saying with photos queued offline goes without them ("Add them to the
   saying later"), and one of only photos is taken back, as when the canvas page's photos fail. No "Sending photos…" toast. The two pages
   keep separate queues and views (`sayings.outbox` / `sayings-next-outbox`), so a write waiting on one isn't sent by the other.
 - **Handwritten JS:** `adapter.js` 57 lines: props (seed, clock turns, what's remembered) 13, `start()` 1, writing back `[data-keep]`,
@@ -1214,7 +1207,7 @@ outside `apps/discuss`, `workspace.blood` and this file changed.
   copies (the canvas page shares at once, falling back to a dialog). The server's invite links still lead to the canvas page (`/join/…` →
   `/?join=`); the preview takes `?join=` too. Forms open in place, not as dialogs. Leaving a recording asks in place.
 - **Regressions:** turns and the episode play only with a connection (the canvas page keeps each whole on the device, `web/files.js`);
-  no "Loading… n%" while one loads; the bar has words but no icons; no Update button; no "reconnecting" notice from the live stream; on
+  no "Loading… n%" while one loads; the bar has words but no icons; no "reconnecting" notice from the live stream; on
   WebKit, a turn pressed may need its play control pressed too (playing starts after the press's handler); turn times use the reader's
   clock turns worked out when the page opens.
 - **Handwritten JS:** `adapter.js` 79 lines (clock 9, the bridge 6, the modules and orders 15, the player 13, sharing 16, imports and
@@ -1249,7 +1242,7 @@ sign-in, grants, event, scheduler and server as the canvas page. No server chang
   following night); demo switches and location sharing also need one. As with the canvas page, retries
   have no server operation ledger: proposals use stable IDs, but a retried move can be refused as stale.
   The two versions have separate offline data. Signing out clears the preview's cache and queue without
-  a pending-change warning. The preview shares the other previews' lack of an Update button.
+  a pending-change warning.
 - Reproduce: `PREVIEWS=0 ./build.sh`, `node apps/openspaces/build.mjs`, `node apps/openspaces/build.mjs test`,
   `./local-db.sh <template>`, then `PLAYWRIGHT=… DB_FROM=<template> node apps/openspaces/tests/preview.cjs`
   and the same with `BROWSER=webkit`. Drop the template with `node e2e/copies.cjs drop <template>`.
