@@ -19,9 +19,10 @@ export const wasm = (entry, out) => run('build', entry, '-o', out, '--emit', 'cd
 
 /**
  * Fills `site` with the app's `public` files, the runtime, the shared menu and colors, its icons from `web/apps/<icons>`, and `module`
- * as `<name>.wasm`. `css` is its stylesheet and `own` that sheet's variables that aren't colors.
+ * as `<name>.wasm`. `css` is its stylesheet and `own` that sheet's variables that aren't colors. The shared worker keeps its caches
+ * under `cache`, and the last good answer from each of the API paths in `kept` (web/blood-web/sw.js).
  */
-export function site({ name, site, publicDir, module, icons, css, own = [] }) {
+export function site({ name, site, publicDir, module, icons, css, own = [], cache = name, kept = [] }) {
   fs.rmSync(site, { recursive: true, force: true })
   fs.mkdirSync(site, { recursive: true })
   for (const f of fs.readdirSync(publicDir)) fs.copyFileSync(`${publicDir}/${f}`, `${site}/${f}`)
@@ -29,6 +30,8 @@ export function site({ name, site, publicDir, module, icons, css, own = [] }) {
   // The menu every app shares, as the canvas pages have it.
   fs.writeFileSync(`${site}/index.html`, withParts(fs.readFileSync(`${publicDir}/index.html`, 'utf8')))
   for (const f of ['menu.js', 'bar.js', 'home.js', 'outbox.js', 'menu.css']) fs.copyFileSync(`web/${f}`, `${site}/${f}`)
+  fs.copyFileSync('web/blood-web/start.js', `${site}/start.js`)
+  fs.writeFileSync(`${site}/sw.js`, fs.readFileSync('web/blood-web/sw.js', 'utf8').replace("'NAME'", JSON.stringify(cache)).replace("['KEPT']", JSON.stringify(kept)))
   for (const f of ['icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) fs.copyFileSync(`web/apps/${icons}/${f}`, `${site}/${f}`)
   fs.copyFileSync(module, `${site}/${name}.wasm`)
   checkColors(fs.readFileSync(`${site}/${css}`, 'utf8'), own)

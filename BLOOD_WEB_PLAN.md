@@ -16,7 +16,7 @@ connection, nothing is queued, and a dropped connection says to try again.
 **Last completed: S6.** **Active work:** none on School; see *Next* below.
 
 **Next (within "keep going if able"; nothing here switches traffic or removes anything):** (a) S6's
-revision 1, a shared worker and adapter for the two previews, since it's confined to them; (b) Lists
+revision 1 is done (see S6); (b) Lists
 L0: write the sync specification the plan asks for (operation IDs, revisions, storage,
 acknowledgements, upgrades) with its questions for the user. **No Lists code until the user answers
 them**, since the plan says to resolve conflict policy with the user.
@@ -465,6 +465,12 @@ Scope ends at the comparison. The canvas School keeps serving everyone at `/`; n
     across two apps (release caching, registration, the menu): give blood-web apps one shared worker
     with a hook for an app's own kept reads, and a shared adapter; (2) ask blood-web upstream for a
     visibility event and a filled `Env.now_ms` (needs approval to post).
+  - **Revision 1, done (2026-12-30, under "keep going"):** `web/blood-web/sw.js` (34 lines) is the one
+    worker: a release kept whole, and an app's `kept` API paths (School: `/api/lunch`). `web/blood-web/start.js`
+    (19) starts the menu with `forget` and registers the worker, and writes island props. `tools/blood_web.mjs`
+    copies both and fills in the worker's `NAME` and `KEPT`. Each app's own JS is now its `adapter.js`:
+    School 8 lines (today's date), Highlights 25 (Share). `web/` subfolders aren't copied to `web/dist`,
+    so production is unchanged. School's and Highlights' suites pass in Chromium and WebKit.
 
 ## Later milestones (each requires separate approval)
 
@@ -501,3 +507,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-29 | R4 | `main` | LTO sizes measured; `e2e/all.cjs`, pilot suites and WebKit spot checks match the old build | The user chose to install LLD 23 and switch what passes: `client.wasm` and the pilot | Report; School needs approval |
 | 2026-12-30 | S1–S4 | `blood-web-school` from `cba840c` | `preview.cjs` and `menus.cjs` pass in Chromium and WebKit; `school_tests.blood` 8/8; `blood test` 687/687; `e2e/all.cjs` only `dance`; Highlights pilot output byte-identical after the shared build | The user approved School and asked to continue into other apps if able; offline imports match today's app. Four decisions made without the user, listed under *Resume here* | S5 measure, S6 compare |
 | 2026-12-30 | S5–S6 | `main` | `measure.cjs` both builds (loopback and 4G), `shots.cjs` pairs at 390/1180/1728; `preview.cjs` 3/3 in Chromium and WebKit, `menus.cjs` both; Highlights suites, `e2e/school*.cjs`, `highlights`, `install` pass | Recommend continue; revisions: a shared worker and adapter, and upstream asks for visibility and `now_ms` | The user's review of S6; meanwhile (a) and (b) under *Next* |
+| 2026-12-30 | S6 revision 1 | `main` | School `preview.cjs`, `menus.cjs`, Highlights `pilot.cjs`, `update.cjs` pass in Chromium and WebKit | One shared worker and start script for blood-web pages | Lists L0: the sync specification and its questions |

@@ -16,7 +16,8 @@ if (!fs.existsSync('web/dist/school/index.html')) throw Error('web/dist has no S
 
 fs.mkdirSync(OUT, { recursive: true })
 wasm('school.client.bw_call', `${OUT}/school.wasm`)
-site({ name: 'school', site: SITE, publicDir: `${HERE}/public`, module: `${OUT}/school.wasm`, icons: 'school', css: 'school.css' })
+// Its worker keeps the last lunches, apart from the canvas page's caches.
+site({ name: 'school', site: SITE, publicDir: `${HERE}/public`, module: `${OUT}/school.wasm`, icons: 'school', css: 'school.css', cache: 'school-next', kept: ['/api/lunch'] })
 const kept = seal(SITE, '/next')
 await WebAssembly.compile(fs.readFileSync(`${SITE}/school.wasm`))
 

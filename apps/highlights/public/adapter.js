@@ -1,12 +1,9 @@
 // What blood-web has no command for yet, and so is written by hand (BLOOD_WEB_PLAN.md, H4). Remove each part when it does.
 
-import { menu } from './menu.js'
+import { start } from './start.js'
 
-// The menu every app shares (web/menu.js), from /api/apps.
-menu('highlights', 'Highlights')
-
-// Keeps this version on the device, to open with no signal (sw.js).
-navigator.serviceWorker?.register('/sw.js').catch(err => console.error(JSON.stringify({ stage: 'worker', detail: String(err) })))
+// The menu every app shares, and the worker that keeps this version on the device (web/blood-web).
+start({ app: 'highlights', name: 'Highlights', worker: '/sw.js', cache: 'highlights' })
 
 // A button with data-share (an address here) passes it to the share sheet, or else copies it, or else shows it to copy.
 const said = document.getElementById('said')

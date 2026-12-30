@@ -104,7 +104,7 @@ pub enum Msg {
     Answered(Result<web.Reply, web.FetchErr>)
 }
 
-/// The lunches. sw.js keeps the last good answer on the device, and gives it back for `KEPT` without asking the server.
+/// The lunches. The worker (web/blood-web/sw.js) keeps the last good answer on the device, and gives it back for `KEPT` without asking the server.
 pub const LUNCH: str = "/api/lunch"
 pub const KEPT: str = "/api/lunch?kept"
 pub const MENUS: str = "/api/menus"
@@ -144,11 +144,11 @@ pub fn State.take(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bo
             s.load = .Ready
             if !kept { s.fresh = true; s.away = false }
         },
-        // sw.js forgets what it kept when the server says either.
+        // The worker forgets what it kept when the server says either.
         .Err(.Status(401, _)) => { if !kept { s.load = .SignedOut; s.menus = Menus {}; s.fresh = false } },
         .Err(.Status(403, why)) => { if !kept { s.load = .Refused(why.clone()); s.menus = Menus {}; s.fresh = false } },
         .Err(.Status(code, _)) if code != 504u16 => { if !kept && s.load != .Ready { s.load = .Failed("The menu didn't come (the server said $code). Try again.") } },
-        // sw.js says 504 when there's no connection.
+        // The worker says 504 when there's no connection.
         .Err(_) => {
             if kept { return }
             s.away = true
