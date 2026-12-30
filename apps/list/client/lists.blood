@@ -146,6 +146,7 @@ pub struct State {
     /// What's moving on screen, drawn only: never sent or kept. Nothing moves for someone who asked for less motion.
     pub moving: Moving = Moving {}
     pub reduced: bool = false
+    pub playful: bool = false
     /// How many changes the page has drawn, and how many times something has started to move.
     pub drawn: u64 = 0
     pub batches: u64 = 0
@@ -236,6 +237,7 @@ pub enum Msg {
     Off(Result<web.Reply, web.FetchErr>)
     /// What the adapter heard turning the heads-up on or off, as {status, body}.
     Heard(str)
+    Motion(str)
     /// A ghost has faded, and the motion of a batch is over.
     Gone(str, u64)
     Landed(u64)
@@ -678,7 +680,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     let was = if s.open() && !s.reduced { spots(s) } else { [] }
     change(mut s, move msg, mut c)
     s.drawn += 1
-    if !was.is_empty() && s.open() && s.held.b.view.list.id == list { s.moved(was) }
+    if !s.reduced && !was.is_empty() && s.open() && s.held.b.view.list.id == list { s.moved(was) }
 }
 
 /// Starts what moved from `was` to now: a row gone where it isn't shown flies there as a ghost and fades, one gone from the list fades
@@ -890,6 +892,11 @@ priv fn change(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             .Err(.Status(_, why)) => why,
             .Err(_) => "No connection, so the key is still on.",
         }),
+        .Motion(mode) => {
+            s.reduced = mode == "Minimal"
+            s.playful = mode == "Playful"
+            if s.reduced { s.moving = Moving {} }
+        },
         .Heard(text) => {
             let a = (try std.json.decode<Answer>(text)).ok() ?? Answer { status: 400, body: "That didn't work." }
             s.sheet = .Nothing

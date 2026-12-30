@@ -109,9 +109,10 @@ async function keepFile(key, version, type, bytes) {
 // The same for a file that `path` leads to in the bucket, which comes in one go.
 export async function fetchWhole({ key, version, path }, soFar, stop) {
   for (let turn = 1; ; turn++) {
-    const got = await take(path, soFar, stop)
-    if (got.status === 200) return { status: 200, blob: new Blob([got.bytes], { type: got.type }), kept: await keepFile(key, version, got.type, got.bytes) }
     if (stop?.aborted) return { status: 0 }
+    const got = await take(path, soFar, stop)
+    if (stop?.aborted) return { status: 0 }
+    if (got.status === 200) return { status: 200, blob: new Blob([got.bytes], { type: got.type }), kept: await keepFile(key, version, got.type, got.bytes) }
     trouble('file-whole', key, `answered ${got.status}`)
     if (turn >= TRIES || !navigator.onLine || (got.status >= 400 && got.status < 500)) return { status: got.status }
     await new Promise(go => setTimeout(go, turn * 1000))

@@ -134,7 +134,10 @@ test "removed, it fades where it was; brought back, it comes in, and isn't its o
 
 test "with less motion asked for, nothing moves, and the change is the same" {
     let s = opened()
-    s.reduced = true
+    on(mut s, .Motion("Playful"), mut web.Cmds.new<Msg>())
+    assert s.playful && !s.reduced
+    on(mut s, .Motion("Minimal"), mut web.Cmds.new<Msg>())
+    assert !s.playful && s.reduced
     let c = web.Cmds.new<Msg>()
     on(mut s, .Toggle("k"), mut c)
     assert requests(c)[0] == "POST /api/items/k/check x-op=s-1" && s.held.b.view.checked == 1

@@ -13,13 +13,17 @@ export function reply(island, selector, value) {
 }
 
 /** `app` is its id, `name` what it's called, `worker` where its sw.js is and `cache` the NAME the build gave that worker. */
-export function start({ app, name, worker, cache, warnPending = false }) {
+export function start({ app, name, worker, cache, warnPending = false, forgetFiles, display }) {
   const beforeLogout = warnPending ? async () => {
     if (!navigator.onLine) { alert("You're offline. Connect to sign out."); return false }
     const n = await pending(`${cache}-outbox`)
     return !n || confirm(`${n} ${n === 1 ? "change hasn't" : "changes haven't"} been saved yet. Sign out and lose ${n === 1 ? 'it' : 'them'}?`)
   } : undefined
-  menu(app, name, { saved: kept(app), beforeLogout, forget: () => Promise.all([caches.delete(`${cache}-data`), new Promise(done => { const r = indexedDB.deleteDatabase(`${cache}-outbox`); r.onsuccess = r.onerror = r.onblocked = done })]) })
+  menu(app, name, { saved: kept(app), beforeLogout, display, forget: () => Promise.all([
+    forgetFiles?.(),
+    caches.delete(`${cache}-data`),
+    new Promise(done => { const r = indexedDB.deleteDatabase(`${cache}-outbox`); r.onsuccess = r.onerror = r.onblocked = done }),
+  ]) })
   const sw = navigator.serviceWorker
   // Ignore first install, including a handoff from the canvas worker. An update is taken on reload.
   if (sw?.controller?.scriptURL === new URL(worker, location.href).href) {

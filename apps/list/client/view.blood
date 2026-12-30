@@ -19,8 +19,10 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     if s.waiting > 0 { v.after("poll-${s.polls}", std.time.seconds(POLL), .Poll) }
     if !s.said.is_empty() { v.after("said-${s.says}", std.time.seconds(SAYING), .SaidOver(s.says)) }
     if s.sheet != .Nothing { v.on_shortcut("close", "Escape") { move _ => .Close } }
-    // What the adapter hears from the browser for the island: turning the heads-up on or off.
-    v.div(key: "heard", hidden: true) { v => v.field("heard", "Heard", "", web.FieldOptions {}) { move t => .Heard(move t) } }
+    v.div(key: "heard", hidden: true) { v =>
+        v.field("heard", "Heard", "", web.FieldOptions {}) { move t => .Heard(move t) }
+        v.field("motion", "Motion", "", web.FieldOptions {}) { move t => .Motion(move t) }
+    }
     match s.load {
         .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading…") } },
         .SignedOut => v.main_el(key: "out", class: "note") { v =>
@@ -286,12 +288,17 @@ priv const ARRIVING: i64 = 450
 /// one each time the page is drawn. The card, drawn at its new place, is moved by their difference, so it starts where it was and
 /// goes there. Measured within the flow, so scrolling isn't taken for moving.
 priv fn followed(s: State, mut v: web.View<Msg>, id: str, target: web.Id, flow: web.Id) -> (str, web.Num) {
-    let token = if s.moving.f.flying.contains(id) { FLY } else { motion.GLIDE }
+    if s.reduced { return (id.clone(), web.Num.of(0.0)) }
+    let token = if s.moving.f.flying.contains(id) {
+        if s.playful { PLAYFUL } else { FLY }
+    } else if s.playful { motion.MORPH } else { motion.GLIDE }
     let aim = target.edge(.Top).within(flow)
     let going = v.follow("y-$id", aim, token: token)
     let there = v.follow("at-$id-${s.drawn}", aim, token: token)
     (id.clone(), going.sub(there))
 }
+
+priv const PLAYFUL: motion.Token = .{ enter: .{ duration: 0.8, bounce: 0.12 }, exit: .{ duration: 0.8, bounce: 0.12 } }
 
 priv fn offset(moves: Vec<(str, web.Num)>, id: str) -> web.Num {
     for (k, n) in moves { if k == id { return n.clone() } }

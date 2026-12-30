@@ -154,10 +154,10 @@ run(async person => {
   sql(`UPDATE distributed_discussion.segments SET state = 'ready', duration_seconds = 1.5 WHERE id = '${seg}'`)
   await until('it joins the episode once cleaned up', has(ana, 'Episode so far', 'Everything, joined · 0:01', 'Cleaned up, with the silences taken out'), 6000)
   await shot(ana, 'discuss-next-episode')
-  if (!webkit) {
-    await press(ana, 'Everything, joined · 0:01')
-    await until('the episode plays', () => ana.evaluate(() => document.querySelector('audio')?.currentTime > 0 && document.querySelector('audio').src.includes('/episode')))
-  }
+  const keptEpisode = () => ana.evaluate(async id => !!(await (await import('/next/files.js')).keptFile(`discuss-${id}`)), talk)
+  await press(ana, 'Everything, joined · 0:01')
+  await until('the whole episode is kept', keptEpisode)
+  if (!webkit) await until('the episode plays', () => playing(ana))
 
   // Thrown away.
   await press(bo, 'Record')
@@ -208,6 +208,9 @@ run(async person => {
   await ana.reload()
   await until('opens with the server gone', has(ana, `Tea or coffee ${n}`, 'Everything, joined', 'No connection'))
   await shot(ana, 'discuss-next-offline')
+  await ana.getByRole('button', { name: /Everything, joined/ }).click()
+  await until('the player opens the offline copy', () => ana.evaluate(() => document.querySelector('audio')?.src.startsWith('blob:')))
+  if (!webkit) await until('it plays offline', () => playing(ana))
   await ana.getByRole('button', { name: 'Back', exact: true }).click()
   // As the canvas page keeps it: their own page as it was when they last opened it.
   await until('and their own page', has(ana, 'Others see you as Ana Luna', 'No connection'))
@@ -233,6 +236,7 @@ run(async person => {
   await until('signed out', () => ana.evaluate(() => location.hostname.startsWith('auth.') || location.pathname === '/'))
   await ana.goto(`${site}${HOME}`)
   await until('asks to sign in', has(ana, 'Sign in to talk, and to hear the others.'))
+  check('signing out forgets the recording', !await keptEpisode())
   const left = await ana.evaluate(() => Object.keys(localStorage))
   check('nothing kept of who was here', left.every(k => !k.startsWith('distributeddiscussion.kept.') || k === 'distributeddiscussion.kept.apps'), JSON.stringify(left))
   await down()

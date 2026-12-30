@@ -155,10 +155,15 @@ run(async person => {
   await p.getByRole('button', { name: 'Finish trip', exact: true }).click()
   await settle(p)
 
-  // Asking for less motion: everything is at once, nothing flies or stays behind.
+  // The device can still reduce motion when the account requests Playful.
+  await p.getByRole('button', { name: 'Account' }).click()
+  await p.getByLabel('Motion · everywhere').selectOption('Playful')
+  await until('Playful is saved', () => p.evaluate(() => document.documentElement.dataset.motion === 'Playful'))
+  await p.keyboard.press('Escape')
   await p.emulateMedia({ reducedMotion: 'reduce' })
   await p.reload()
   await until('A to Z again', has(p, 'Bagels', 'Coffee'))
+  await until('device motion takes precedence', () => p.evaluate(() => document.documentElement.dataset.motion === 'Minimal'))
   await settle(p)
   await watch(p, ['Bagels', 'Coffee'])
   await box(p, 'Bagels').click()

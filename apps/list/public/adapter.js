@@ -1,11 +1,22 @@
 // What blood-web has no command for yet, and so is written by hand (BLOOD_WEB_PLAN.md, Lists). Remove each part when it does.
 import { start, props, reply } from './start.js'
+import { display } from './display.js'
+import { kept } from './outbox.js'
 
 // A seed for the ids this visit makes (list.client.Opened, whose schema is 1), new each time, as web/outbox.js makes one.
 const island = document.getElementById('list')
 island.dataset.bwProps = props(1, crypto.randomUUID())
 
-start({ app: 'list', name: 'Lists', worker: '/next/sw.js', cache: 'list-next', warnPending: true })
+// The menu may read a saved preference before the island mounts.
+const motion = () => reply(island, 'input[name=motion]', document.documentElement.dataset.motion || 'Gentle')
+const mounted = new MutationObserver(() => {
+  if (!island.querySelector('input[name=motion]')) return
+  mounted.disconnect()
+  motion()
+})
+mounted.observe(island, { childList: true, subtree: true })
+start({ app: 'list', name: 'Lists', worker: '/next/sw.js', cache: 'list-next', warnPending: true,
+  display: display(kept('list'), null, null, motion) })
 
 // The shopping heads-up: this browser's push subscription, told to the server, as web/apps/list/app.js does it. Subscribing has to
 // come straight from the tap, so it's done here and the island hears how it went through its hidden field "heard". It's made through

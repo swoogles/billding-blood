@@ -4,7 +4,7 @@ import { start, props, reply } from './start.js'
 import { kept } from './outbox.js'
 import { tapes } from './tape.js'
 import { listen } from './live.js'
-import { sendStraight } from './files.js'
+import { sendStraight, keptFile, fetchWhole, forgetFiles } from './files.js'
 
 const island = document.getElementById('discuss'), saved = kept('distributeddiscussion')
 
@@ -37,20 +37,45 @@ const orders = {
 }
 
 // 3. The player: its source is data-src ("tape <name>" for the recording on this page), played at once when it was pressed for.
-let done = 0, own = ''
+// Use the canvas player's keys and versions. Only a complete recording is playable offline.
+async function recording(src, signal) {
+  if (src.startsWith('tape ')) return tape.file(src.slice(5))
+  const url = new URL(src, location.href)
+  const parts = url.pathname.split('/')
+  const key = `discuss-${parts.at(-1) === 'episode' ? parts.at(-2) : parts.at(-1)}`
+  const version = url.searchParams.get('v')
+  const kept = await keptFile(key)
+  if (signal.aborted || leaving) return
+  if (kept?.version === version) return kept.blob
+  return (await fetchWhole({ key, version, path: src }, () => {}, signal)).blob
+}
+let done = 0, own = '', request, leaving = false
+function stop() {
+  request?.abort()
+  if (own) URL.revokeObjectURL(own)
+  own = ''
+}
 new MutationObserver(() => {
   for (const o of JSON.parse(island.querySelector('[data-orders]')?.dataset.orders ?? '[]')) if (o.n > done) { done = o.n; orders[o.what]?.(o) }
   const audio = island.querySelector('audio'), src = audio?.dataset.src ?? ''
-  if (!audio || audio.given === src) return
+  if (!audio || leaving) { stop(); return }
+  if (audio.given === src) return
   audio.given = src
   audio.onerror = null
-  if (own) URL.revokeObjectURL(own)
-  own = ''
-  if (!src) { audio.pause(); audio.removeAttribute('src'); return }
-  const file = src.startsWith('tape ') && tape.file(src.slice(5))
-  audio.src = file ? own = URL.createObjectURL(file) : src
-  audio.onerror = () => tell(`sound ${navigator.onLine ? 'failed' : 'away'}`)
-  if ('autoplay' in audio.dataset) audio.play().catch(() => {})
+  stop()
+  audio.pause()
+  audio.removeAttribute('src')
+  if (!src) return
+  request = new AbortController()
+  const { signal } = request
+  const failed = () => { if (!signal.aborted) tell(`sound ${navigator.onLine ? 'failed' : 'away'}`) }
+  recording(src, signal).then(file => {
+    if (signal.aborted) return
+    if (!file) return failed()
+    audio.onerror = failed
+    audio.src = own = URL.createObjectURL(file)
+    if ('autoplay' in audio.dataset) audio.play().catch(() => {})
+  }, failed)
 }).observe(island, { subtree: true, childList: true, attributes: true })
 
 // 4. Sharing the invite (data-share, data-share-text) as web/page.js does: the share sheet, or else copied.
@@ -71,4 +96,6 @@ document.addEventListener('click', async e => {
   }
 })
 
-start({ app: 'distributeddiscussion', name: 'DistributedDiscussion', worker: '/next/sw.js', cache: 'discuss-next' })
+start({ app: 'distributeddiscussion', name: 'DistributedDiscussion', worker: '/next/sw.js', cache: 'discuss-next',
+  forgetFiles() { leaving = true; stop(); return forgetFiles() },
+})
