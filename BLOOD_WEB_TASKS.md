@@ -1,20 +1,28 @@
 # blood-web tasks, one at a time
 
 Small, separate pieces of the blood-web migration (`BLOOD_WEB_PLAN.md`), each written so it can be done without knowing the rest.
-Take the first task marked **open**, do only that task, and stop. The lead agent merges, runs everything and ships.
+Do one task, then stop. If you were given a task ID (such as `T4`), that's yours. If not, claim one as rule 1 says. The lead agent
+merges, runs everything and ships.
+
+In OpenCode, `/blood-web-tasks` (`.opencode/commands/`) has the session's model lead, handing tasks to the `blood-web-task` agent
+(`.opencode/agents/`, which names the cheaper model the tasks run on).
 
 Every app has two pages: the current one at `/` (drawn on a canvas, `client/`, `web/apps/<app>/`) and the new one at `/next/`
 (blood-web, `apps/<app>/`). These tasks are only about the new one. The current page is the reference for how things should behave.
 
 ## Rules for every task
 
-1. **Start in a worktree of your own**, from the newest `main`, and work only there:
+1. **Claim your task by making its worktree**, from the newest `main`, and work only there. Making the branch is the claim: git
+   refuses a branch that already exists, so two agents can't both have one task.
    ```sh
-   cd /Users/bfrasure/Repositories/bb-highlights-next
+   cd /Users/bfrasure/Repositories/billding-blood
    git fetch origin main
-   git worktree add -b task-<id> ../bb-task-<id> origin/main
-   cd ../bb-task-<id>
+   git worktree add -b task-T4 ../bb-task-T4 origin/main     # T4 here stands for your task's ID
+   cd ../bb-task-T4
    ```
+   With no task given: go down "The tasks" in order, skip any not marked **open**, and run that `git worktree add` for each until one
+   works. "a branch named 'task-T…' already exists" means another agent has it; try the next. If none works, report "no task left"
+   and stop. The branch and folder keep the ID as written (`task-T4`, `bb-task-T4`); the database has it in lowercase (`bb_task_t4`).
 2. **Change only the files the task lists**, plus the task's line in this file and the app's section in `BLOOD_WEB_PLAN.md`. If you
    need to change anything else (another app, `web/`, `server/`, `tools/`, `e2e/harness.cjs`), stop and say why in your report.
 3. **Step 0 is always: check the gap is real.** Open the new page and read its code. If it already does what the task asks, write that
@@ -37,11 +45,11 @@ Every app has two pages: the current one at `/` (drawn on a canvas, `client/`, `
 
 ### A database of your own
 
-Never touch `billding_blood`. Make one, use it, drop it at the end:
+Never touch `billding_blood`. Make one named for your task (`t4` here stands for yours, in lowercase), use it, drop it at the end:
 ```sh
-./local-db.sh bb_task_<id>                 # once
-DB_FROM=bb_task_<id> node apps/<app>/tests/preview.cjs
-node e2e/copies.cjs drop bb_task_<id>      # when you're done
+./local-db.sh bb_task_t4                 # once
+DB_FROM=bb_task_t4 node apps/<app>/tests/preview.cjs
+node e2e/copies.cjs drop bb_task_t4      # when you're done
 ```
 
 ### Build and test one app
@@ -50,13 +58,13 @@ node e2e/copies.cjs drop bb_task_<id>      # when you're done
 mkdir -p out && PREVIEWS=0 ./build.sh > out/build.log 2>&1   # once, and again after pulling; must end with exit 0
 node apps/<app>/build.mjs test                                # the app's Blood tests
 node apps/<app>/build.mjs                                     # the app's page
-DB_FROM=bb_task_<id> node apps/<app>/tests/preview.cjs                  # Chromium
-BROWSER=webkit DB_FROM=bb_task_<id> node apps/<app>/tests/preview.cjs   # WebKit
+DB_FROM=bb_task_t4 node apps/<app>/tests/preview.cjs                  # Chromium
+BROWSER=webkit DB_FROM=bb_task_t4 node apps/<app>/tests/preview.cjs   # WebKit
 ```
 `all good` at the end means it passed. `SHOTS=out/shots` saves the suite's screenshots; look at them. Known flaky suites pass when run
 again: `bus/preview`, `feasts/preview@webkit`, `hali/preview`, `list/preview`, `highlights/update@webkit`, `at_once`.
 
-Before you report, also run `PREVIEWS=1 ./build.sh` and then `DB=bb_task_<id> node e2e/all.cjs --changed`. Only `dance` is allowed to
+Before you report, also run `PREVIEWS=1 ./build.sh` and then `DB=bb_task_t4 node e2e/all.cjs --changed`. Only `dance` is allowed to
 fail (it always does).
 
 ### Blood mistakes the compiler will catch, and the fix
