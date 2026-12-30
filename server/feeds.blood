@@ -34,6 +34,7 @@ priv fn feed_trouble(e: http.ClientError) -> str {
             .Dns { .. } => "its host wasn't found",
             .Connect { .. } | .Transport { .. } | .Cancelled => "the connection failed",
             .Tls { .. } | .Insecure => "a secure connection failed",
+            .PrivateAddress { .. } => "its address is on a private network",
             .Downgrade { .. } => "it was sent on to an address that isn't secure",
             .TooManyRedirects { .. } | .BadRedirect { .. } => "it was sent on too many times, or nowhere",
             .InvalidUrl { .. } | .InvalidHeader { .. } => "the address or a redirect isn't one",

@@ -33,16 +33,16 @@ pub struct AgentDiscussionStatus {
     @std.Json(omit_empty: true) pub stickHeldBy: Option<str> = .None,
 }
 
-pub fn run_discuss(caller: Caller, name: str, args: Map<str, str>) -> str needs { Db } fails { mcp.ToolError } {
+pub fn run_discuss(caller: Caller, name: str, args: Map<str, str>) -> str needs { Db } fails { mcpx.ToolError } {
     let me = canonical_email(caller.email)
     agent_discuss_answer(name, args, me) catch {
-        DbFailed {} => fail mcp.ToolError { message: "App data unavailable." },
-        Refusal { why, .. } => fail mcp.ToolError { message: why },
-        mcp.ToolError { message } => fail mcp.ToolError { message },
+        DbFailed {} => fail mcpx.ToolError { message: "App data unavailable." },
+        Refusal { why, .. } => fail mcpx.ToolError { message: why },
+        mcpx.ToolError { message } => fail mcpx.ToolError { message },
     }
 }
 
-priv fn agent_discuss_answer(name: str, args: Map<str, str>, me: str) -> str needs { Db } fails { DbFailed, Refusal, mcp.ToolError } {
+priv fn agent_discuss_answer(name: str, args: Map<str, str>, me: str) -> str needs { Db } fails { DbFailed, Refusal, mcpx.ToolError } {
     if name == "my_discussions" { return std.json.encode(AgentDiscussions { discussions: agent_discussions(me)? }) }
     if name == "get_discussion" { return std.json.encode(agent_discussion(me, args.lookup("id") ?? "")?) }
     fail unavailable()

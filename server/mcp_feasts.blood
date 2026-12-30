@@ -42,18 +42,18 @@ pub struct AgentRecipe {
 }
 
 pub fn run_feasts(config: Config, caller: Caller, tool: AgentTool, args: Map<str, str>) -> str
-    needs { Db, std.sys.Random, std.sys.Stdio } fails { mcp.ToolError }
+    needs { Db, std.sys.Random, std.sys.Stdio } fails { mcpx.ToolError }
 {
     let base = site_url(config, "feasts")
     feasts_answer(base, tool.name, args, canonical_email(caller.email), may_write(caller, tool)) catch {
         DbFailed {} => fail app_refused(500),
         Refusal { status, .. } => fail app_refused(status),
-        mcp.ToolError { message } => fail mcp.ToolError { message },
+        mcpx.ToolError { message } => fail mcpx.ToolError { message },
     }
 }
 
 priv fn feasts_answer(base: str, name: str, args: Map<str, str>, me: str, writes: bool) -> str
-    needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcp.ToolError }
+    needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcpx.ToolError }
 {
     if name == "list_recipes" { return "[${std.text.join(agent_recipes("")?.map { r => recipe_json(r) }, ",")}]" }
     if name == "get_recipe" { return recipe_json(agent_recipe(args.lookup("id") ?? "")?) }
@@ -212,8 +212,8 @@ pub fn form_encoded(s: str) -> str {
 }
 
 /// Whether a recipe from `url` is here already, or where to review importing it. Nothing is read from the link, and nothing saved.
-priv fn agent_import(base: str, url: str) -> str needs { Db, std.sys.Stdio } fails { DbFailed, mcp.ToolError } {
-    if !agent_recipe_url(url) { fail mcp.ToolError { message: "Supply one complete HTTP or HTTPS recipe URL." } }
+priv fn agent_import(base: str, url: str) -> str needs { Db, std.sys.Stdio } fails { DbFailed, mcpx.ToolError } {
+    if !agent_recipe_url(url) { fail mcpx.ToolError { message: "Supply one complete HTTP or HTTPS recipe URL." } }
     let wanted = before_hash(url)
     for r in agent_recipes("")? {
         if r.sourceUrl is .Some(s) && before_hash(s) == wanted {
@@ -225,15 +225,15 @@ priv fn agent_import(base: str, url: str) -> str needs { Db, std.sys.Stdio } fai
 
 /// A recipe's checked ingredients, as `FeastsTools.prepare_groceries` gives them, put on Groceries only with `add` and leave.
 priv fn agent_groceries(base: str, args: Map<str, str>, me: str, writes: bool) -> str
-    needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcp.ToolError }
+    needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcpx.ToolError }
 {
     let id = args.lookup("id") ?? ""
     let add = args.lookup("add") == .Some("true")
-    if !is_agent_id(id) { fail mcp.ToolError { message: "Choose a valid recipe ID." } }
-    if add && !writes { fail mcp.ToolError { message: "Adding to Groceries needs the Add to family lists permission: authorize this connection again and tick it." } }
+    if !is_agent_id(id) { fail mcpx.ToolError { message: "Choose a valid recipe ID." } }
+    if add && !writes { fail mcpx.ToolError { message: "Adding to Groceries needs the Add to family lists permission: authorize this connection again and tick it." } }
     let r = agent_recipe(id)?
     let chosen = r.ingredients.filter { i => i.onList && !i.to_buy().is_empty() }
-    if chosen.is_empty() { fail mcp.ToolError { message: "No ingredients marked for groceries." } }
+    if chosen.is_empty() { fail mcpx.ToolError { message: "No ingredients marked for groceries." } }
     let next = if add {
         put_on_groceries(id, feasts.AddGroceries { ingredients: chosen.map { i => i.id.clone() } }, me)?
         log("info", "feasts-agent", "a recipe's groceries put on by an agent", "${chosen.len()}")

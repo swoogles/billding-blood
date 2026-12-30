@@ -32,7 +32,7 @@ priv fn fixture_vault() -> Option<Vault> { parse_vault(FIXTURE_KEY) }
 
 priv fn family_caller(app: str, writes: Vec<str>) -> Caller { Caller { email: "ana@example.com", app: app.clone(), writes: writes.clone(), connection: "c" } }
 
-priv fn family_names(tools: Vec<mcp.Tool>) -> Vec<str> {
+priv fn family_names(tools: Vec<mcpx.Tool>) -> Vec<str> {
     let out: Vec<str> = []
     for t in tools { out.push(t.name.clone()) }
     out
@@ -68,7 +68,7 @@ priv fn fam_ran(config: Config, writes: Vec<str>, app: str, name: str, args: Map
     let asked = Shared.new_mutex<Vec<str>>([])
     defer Shared.release_mutex_with<Vec<str>>(move asked) { move all => let _ = move all }
     let out = provide { Db.FamilyCanned(rows, asked), http.SseHub.None, Live.Hub, http.Client.Stub(http.ClientStubConfig { routes: [] }) } {
-        run_tool(config, family_caller(app, writes), family_tool(app, name), args) catch { mcp.ToolError { message } => "error: $message" }
+        run_tool(config, family_caller(app, writes), family_tool(app, name), args) catch { mcpx.ToolError { message } => "error: $message" }
     }
     (out, Shared.with_mutex(asked) { mut a => a.clone() })
 }
@@ -88,7 +88,7 @@ test "each family app's tools are listed as the Scala app lists them, a write on
     // prepare_groceries reads for everyone, and writes only with List's key, so it's always listed and never marked read-only.
     let feasts = mcp_listed(family_caller("feasts", []), ["feasts"])
     assert family_names(feasts) == ["list_recipes", "get_recipe", "prepare_import", "prepare_groceries"]
-    assert feasts[3].annotations is .Some(a) && a.read_only == .Some(false) && feasts[2].annotations is .Some(b) && b.read_only == .Some(true)
+    assert feasts[3].annotations is .Some(a) && a.read_only_hint == .Some(false) && feasts[2].annotations is .Some(b) && b.read_only_hint == .Some(true)
     let home = family_names(mcp_listed(family_caller(HOME, ["list_add_items"]), ["list", "feasts"]))
     assert home.contains("list_add_items") && home.contains("feasts_prepare_groceries") && home.contains("feasts_get_recipe") && !home.contains("help_record_check_in")
     let groceries = family_tool("feasts", "prepare_groceries")
@@ -290,7 +290,7 @@ test "without the database, each family tool says the app couldn't, and nothing 
     provide { std.sys.Host } {
         let config = family_config(fixture_vault())
         for (app, name) in [("help", "my_check_ins"), ("list", "lists"), ("list", "get_items"), ("feasts", "list_recipes"), ("dance", "list_todos"), ("dance", "get_schedule")] {
-            let out = provide { Db.FamilyAway, http.SseHub.None, Live.Hub, http.Client.Stub(http.ClientStubConfig { routes: [] }) } { run_tool(config, family_caller(app, []), family_tool(app, name), fam_args([])) catch { mcp.ToolError { message } => message } }
+            let out = provide { Db.FamilyAway, http.SseHub.None, Live.Hub, http.Client.Stub(http.ClientStubConfig { routes: [] }) } { run_tool(config, family_caller(app, []), family_tool(app, name), fam_args([])) catch { mcpx.ToolError { message } => message } }
             assert out == "App refused or could not complete the request (HTTP 500)."
         }
     }

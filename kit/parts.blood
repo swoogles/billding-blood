@@ -527,23 +527,23 @@ pub fn Page.rows<Msg>(p: Page, mut v: ui.View<Msg>, rows: Vec<Row<Msg>>, lit: |u
 pub fn Page.is_turning(p: Page) -> bool { !p.scene.is_empty() && p.motion != "Minimal" }
 
 /// How things on the screen move: with a little bounce for someone who chose Playful.
-priv fn Page.spring(p: Page) -> ui.Transition { .Curve(if p.motion == "Playful" { ui.motion.MORPH.enter } else { ui.motion.GLIDE.enter }) }
+priv fn Page.spring(p: Page) -> ui.Transition { .Curve(if p.motion == "Playful" { motion.MORPH.enter } else { motion.GLIDE.enter }) }
 
 /// How something on both screens goes from one place to the other: a little slower than what's around it, so the eye follows it there.
 priv fn Page.carry(p: Page) -> ui.Transition {
-    .Curve(if p.motion == "Playful" { ui.motion.Spring { duration: 0.42, bounce: 0.18 } } else { ui.motion.Spring { duration: 0.38, bounce: 0.0 } })
+    .Curve(if p.motion == "Playful" { motion.Spring { duration: 0.42, bounce: 0.18 } } else { motion.Spring { duration: 0.38, bounce: 0.0 } })
 }
 
 /// How something checked off goes to its new place: slow enough to watch it go there.
 priv fn Page.fly(p: Page) -> ui.Transition {
-    .Curve(if p.motion == "Playful" { ui.motion.Spring { duration: 0.8, bounce: 0.12 } } else { ui.motion.Spring { duration: 0.75, bounce: 0.0 } })
+    .Curve(if p.motion == "Playful" { motion.Spring { duration: 0.8, bounce: 0.12 } } else { motion.Spring { duration: 0.75, bounce: 0.0 } })
 }
 
 /// How long something [[Place.Arriving]] takes to get there, near enough, before it's [[Place.Tucked]].
 pub const ARRIVAL_MS: u64 = 750
 
 /// How something tucked away fades, once it's there.
-priv const FADING: ui.motion.Spring = ui.motion.Spring { duration: 0.45, bounce: 0.0 }
+priv const FADING: motion.Spring = motion.Spring { duration: 0.45, bounce: 0.0 }
 
 /// What comes in with a screen shows once what it takes the place of has mostly faded, so the two aren't read over each other.
 priv const THROUGH: ui.OpacityWindow = ui.OpacityWindow { start: 0.45, end: 1.0 }

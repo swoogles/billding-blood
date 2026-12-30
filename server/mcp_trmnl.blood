@@ -11,7 +11,7 @@ pub fn trmnl_tools() -> Vec<AgentTool> {
     ]
 }
 
-pub fn run_trmnl(name: str) -> str needs { Db, std.sys.Stdio } fails { mcp.ToolError } {
+pub fn run_trmnl(name: str) -> str needs { Db, std.sys.Stdio } fails { mcpx.ToolError } {
     if name != "get_settings" { fail unavailable() }
-    std.json.encode(lineup() catch { DbFailed {} => fail mcp.ToolError { message: "App data unavailable." } })
+    std.json.encode(lineup() catch { DbFailed {} => fail mcpx.ToolError { message: "App data unavailable." } })
 }

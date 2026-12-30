@@ -82,18 +82,18 @@ pub struct AgentTodos {
 }
 
 pub fn run_dance(config: Config, caller: Caller, name: str, args: Map<str, str>) -> str
-    needs { Db, std.sys.Clock, std.sys.Stdio } fails { mcp.ToolError }
+    needs { Db, std.sys.Clock, std.sys.Stdio } fails { mcpx.ToolError }
 {
     let base = site_url(config, "dance")
     dance_answer(config, base, name, args, caller.email) catch {
         DbFailed {} => fail app_refused(500),
         Refusal { status, .. } => fail app_refused(status),
-        mcp.ToolError { message } => fail mcp.ToolError { message },
+        mcpx.ToolError { message } => fail mcpx.ToolError { message },
     }
 }
 
 priv fn dance_answer(config: Config, base: str, name: str, args: Map<str, str>, who: str) -> str
-    needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal, mcp.ToolError }
+    needs { Db, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal, mcpx.ToolError }
 {
     let me = canonical_email(who)
     if name == "my_preferences" { return std.json.encode(agent_prefs(prefs_of(me, "")?)) }
@@ -121,7 +121,7 @@ priv fn dance_answer(config: Config, base: str, name: str, args: Map<str, str>, 
     if name == "next_showing" { return first_event(upcoming(s, "Showing", false, now)) }
     if name == "next_rehearsal" {
         let ids: Vec<str> = if args.lookup("piece") is .Some(asked) { [agent_piece(s, asked)?.id] } else { prefs_of(me, "")?.pieces }
-        if ids.is_empty() { fail mcp.ToolError { message: "No saved pieces. Ask which piece to check." } }
+        if ids.is_empty() { fail mcpx.ToolError { message: "No saved pieces. Ask which piece to check." } }
         return first_event(upcoming(s, "Rehearsal", false, now).filter { e => e.pieces.is_empty() || e.pieces.any { p => ids.contains(p) } })
     }
     fail unavailable()
@@ -138,10 +138,10 @@ pub fn agent_schedule() -> AgentSchedule needs { Db, std.sys.Stdio } fails { DbF
 }
 
 /// A piece by its id or name, whatever the case.
-priv fn agent_piece(s: AgentSchedule, value: str) -> AgentPiece fails { mcp.ToolError } {
+priv fn agent_piece(s: AgentSchedule, value: str) -> AgentPiece fails { mcpx.ToolError } {
     let wanted = std.text.lower(value)
     for p in s.pieces { if std.text.lower(p.id) == wanted || std.text.lower(p.name) == wanted { return p.clone() } }
-    fail mcp.ToolError { message: "Choose one of ${std.text.join(s.pieces.map { p => p.name.clone() }, ", ")}" }
+    fail mcpx.ToolError { message: "Choose one of ${std.text.join(s.pieces.map { p => p.name.clone() }, ", ")}" }
 }
 
 /// The dates of `kind` still to start, or with `current` still to end, in the schedule's order.

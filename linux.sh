@@ -27,7 +27,8 @@ fi
 case " $* " in *" -c "*|*" -S "*|*" --version "*|*" -v "*) exec /usr/bin/clang "$@" ;; esac
 if [ "$LINKING" = x86_64 ]; then
   args=()
-  for a in "$@"; do case "$a" in -lm|-fuse-ld=*|-B*) ;; *) args+=("$a") ;; esac; done
+  # The image's libc.so.6 (glibc 2.34 and later) holds libm, libdl and libpthread too.
+  for a in "$@"; do case "$a" in -lm|-ldl|-lpthread|-lrt|-fuse-ld=*|-B*) ;; *) args+=("$a") ;; esac; done
   lld="$(ls "$HOME"/.rustup/toolchains/*/lib/rustlib/*/bin/gcc-ld/ld.lld | head -1)"
   exec /usr/bin/clang "${args[@]}" -fuse-ld="$lld" -pie -nostdlib "$root/out/glibc/start.o" \
     "$root/out/glibc/libc.so.6" "$root/out/glibc/libm.so.6" -Wl,--dynamic-linker=/lib64/ld-linux-x86-64.so.2

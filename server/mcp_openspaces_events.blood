@@ -19,14 +19,14 @@ fn mcp_outcome(move r: http.Response) -> http.Outcome {
 }
 
 /// Webhooks, as the Scala app's: subscriptions last up to an hour, and only public https URLs take them, but on a laptop.
-fn webhook_config(local: bool) -> mcp.WebhookConfig {
-    mcp.WebhookConfig { max_ttl_ms: 3_600_000, default_ttl_ms: 3_600_000, allow_http: local, allow_private: local }
+fn webhook_config(local: bool) -> mcpx.WebhookConfig {
+    mcpx.WebhookConfig { max_ttl_ms: 3_600_000, default_ttl_ms: 3_600_000, allow_http: local, allow_private: local }
 }
 
 /// One message to OpenSpaces' own server, from `caller`, whose token is for it. Only someone with a grant for OpenSpaces
 /// gets anything, as the Scala app's `/mcp` lets in only who may take part.
-fn serve_openspaces(config: Config, caller: Caller, req: http.Request, msg: mcp.Incoming, modern: bool) -> http.Response
-    needs { Db, Live, McpPushes, mcp.Webhooks, http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed }
+fn serve_openspaces(config: Config, caller: Caller, req: http.Request, msg: mcpx.Incoming, modern: bool) -> http.Response
+    needs { Db, Live, McpPushes, mcpx.Webhooks, http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed }
 {
     let a = goer(config, caller.email)?
     if !a.may_join()? {
@@ -35,32 +35,34 @@ fn serve_openspaces(config: Config, caller: Caller, req: http.Request, msg: mcp.
         return http.Response.text(403, "{\"error\":\"forbidden\",\"error_description\":${std.json.encode(why)}}").with_content_type("application/json")
     }
     let resource = "${site_url_for(config, OPENSPACES, apex_here(config, req, OPENSPACES))}/mcp"
-    let principal = std.json.encode(mcp.Principal { subject: caller.email.clone(), client_id: caller.connection.clone(), audience: [resource] })
+    let principal = std.json.encode(mcpx.Principal { subject: caller.email.clone(), client_id: caller.connection.clone(), audience: [resource] })
     let server = openspaces_server()
     let protocol = req.header("MCP-Protocol-Version") ?? ""
     let (status, body, push) = provide {
-        mcp.Sessions.Memory, OsTools(config, caller, a), AgentViews(config, [OPENSPACES]), mcp.Prompts.None, mcp.Completions.None, OpenSpacesEvents(config)
+        mcpx.Sessions.Memory, OsTools(config, caller, a), AgentViews(config, [OPENSPACES]), mcpx.Prompts.None, mcpx.Completions.None, OpenSpacesEvents(config)
     } {
+        // A session for this one request, which `initialize` records the client in and which ends with it.
+        mcpx.Sessions.open("", mcpx.SessionLimits {})
         // Webhook subscriptions belong to whoever's token made them.
-        let stream = mcp.Sessions.open_stream("", .Reply)
-        mcp.Sessions.set_principal("", stream, principal)
+        let stream = mcpx.Sessions.open_stream("", .Reply)
+        mcpx.Sessions.set_principal("", stream, principal)
         let meta = try modern_meta(req, msg)
         let out = if modern {
             match meta {
                 .Ok(m) => {
                     if msg.method == "events/stream" { open_push(msg, principal, server.event_heartbeat_ms) } else {
-                        let reply = mcp.handle_modern(server, stream, msg, m)
+                        let reply = mcpx.handle_modern(server, stream, msg, m)
                         (reply.status, reply.body, "")
                     }
                 },
-                .Err(e) => (if e.code == mcp.METHOD_NOT_FOUND { 404u16 } else { 400u16 }, mcp.error_response(msg.id, e), ""),
+                .Err(e) => (if e.code == jsonrpc.ERR_METHOD_NOT_FOUND { 404u16 } else { 400u16 }, mcpx.error_response(msg.id, e), ""),
             }
-        } else if !protocol.is_empty() && !mcp.supports_version(protocol) {
-            (400u16, mcp.error_response(msg.id, mcp.RpcError { code: mcp.INVALID_REQUEST, message: "unsupported MCP-Protocol-Version: $protocol" }), "")
+        } else if !protocol.is_empty() && !mcpx.supports_version(protocol) {
+            (400u16, mcpx.error_response(msg.id, jsonrpc.RpcError { code: jsonrpc.ERR_INVALID_REQUEST, message: "unsupported MCP-Protocol-Version: $protocol" }), "")
         } else {
-            (200u16, mcp.handle(server, "", stream, msg), "")
+            (200u16, mcpx.handle(server, "", stream, msg), "")
         }
-        mcp.Sessions.drop_stream(stream)
+        mcpx.Sessions.drop_stream(stream)
         out
     }
     if !push.is_empty() { return http.Response.status(200).with_header(MCP_PUSH, push) }
@@ -69,18 +71,18 @@ fn serve_openspaces(config: Config, caller: Caller, req: http.Request, msg: mcp.
 
 /// Opens an `events/stream`: checks it and reads from its cursor here, then leaves it to [[McpPushes]], which the event
 /// loop sends on once the stream's head is out. A subscription that can't be is answered at once.
-priv fn open_push(msg: mcp.Incoming, principal: str, heartbeat_ms: u64) -> (u16, str, str) needs { McpPushes, mcp.Events, std.sys.Clock, std.sys.Random } {
-    let start = mcp.open_push(msg.params, principal, heartbeat_ms) catch { e => return (mcp.status_for(e.code), mcp.error_response(msg.id, e), "") }
-    let (state, first) = mcp.push_begin(start, msg.id, principal)
+priv fn open_push(msg: mcpx.Incoming, principal: str, heartbeat_ms: u64) -> (u16, str, str) needs { McpPushes, mcpx.Events, std.sys.Clock, std.sys.Random } {
+    let start = mcpx.open_push(msg.params, principal, heartbeat_ms) catch { e => return (mcpx.status_for(e.code), mcpx.error_response(msg.id, e), "") }
+    let (state, first) = mcpx.push_begin(start, msg.id, principal)
     let key = std.enc.base64_str(std.sys.Random.bytes(12) ?? [], .UrlNoPad)
     McpPushes.add(key, state, first)
     (200u16, "", key)
 }
 
 /// OpenSpaces' own tools for `caller` as `a`: the writes only once allowed.
-priv layer OsTools(config: Config, caller: Caller, a: Goer): mcp.Tools needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
-    fn list() -> Vec<mcp.Tool> { os_listed(caller) }
-    fn call(_ctx: mcp.Ctx, name: str, args: std.json.Value) -> mcp.CallToolResult fails { mcp.ToolError, mcp.RpcError } {
+priv layer OsTools(config: Config, caller: Caller, a: Goer): mcpx.Tools needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    fn list() -> Vec<mcpx.Tool> { os_listed(caller) }
+    fn call(_ctx: mcpx.Ctx, name: str, args: std.json.Value) -> mcpx.CallToolResult fails { mcpx.ToolError, jsonrpc.RpcError } {
         let .Some(t) = openspaces_tools().find { o => o.name == name } else { fail unavailable() }
         if t.writes && !caller.writes.contains(OPENSPACES_WRITE) { fail unavailable() }
         let checked = os_args(t, args)?
@@ -101,21 +103,21 @@ priv fn event_slot_schema(d: str) -> str {
 }
 
 /// The event types, with the Scala app's names, descriptions and schemas.
-fn openspaces_event_types() -> Vec<mcp.EventType> {
+fn openspaces_event_types() -> Vec<mcpx.EventType> {
     let none = "{\"type\":\"object\",\"properties\":{}}"
     [
-        mcp.EventType {
+        mcpx.EventType {
             name: SCHEDULE_CHANGED, description: "A topic got a room and time, moved, or was taken off the schedule. Filter by topic ids to follow some.",
             input_schema: "{\"type\":\"object\",\"properties\":{\"topicIds\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"description\":\"Only these topic ids (from list_topics or my_schedule). Omit for every topic.\"}}}",
             payload_schema: "{\"type\":\"object\",\"properties\":{\"topicId\":{\"type\":\"integer\"},\"title\":{\"type\":\"string\"},\"facilitator\":{\"type\":\"string\"},\"from\":${event_slot_schema("Where it was; absent when it wasn't scheduled.")},\"to\":${event_slot_schema("Where it is now; absent when it was taken off the schedule.")}},\"required\":[\"topicId\",\"title\",\"facilitator\"]}",
             check_ms: 2_000,
         },
-        mcp.EventType {
+        mcpx.EventType {
             name: PROPOSED, description: "Someone proposed a new discussion topic.", input_schema: none.clone(),
             payload_schema: "{\"type\":\"object\",\"properties\":{\"topicId\":{\"type\":\"integer\"},\"title\":{\"type\":\"string\"},\"facilitator\":{\"type\":\"string\"}},\"required\":[\"topicId\",\"title\",\"facilitator\"]}",
             check_ms: 2_000,
         },
-        mcp.EventType {
+        mcpx.EventType {
             name: ACTIVITY_CREATED, description: "Someone created a social activity.", input_schema: none,
             payload_schema: "{\"type\":\"object\",\"properties\":{\"activityId\":{\"type\":\"integer\"},\"description\":{\"type\":\"string\"},\"creator\":{\"type\":\"string\"},\"eventTime\":{\"type\":\"string\"}},\"required\":[\"activityId\",\"description\",\"creator\",\"eventTime\"]}",
             check_ms: 2_000,
@@ -123,25 +125,25 @@ fn openspaces_event_types() -> Vec<mcp.EventType> {
     ]
 }
 
-pub layer OpenSpacesEvents(config: Config): mcp.Events needs { Db } {
-    fn list() -> Vec<mcp.EventType> { openspaces_event_types() }
-    fn validate(name: str, arguments: std.json.Value) fails { mcp.EventError } {
-        if !(openspaces_event_types().any { t => t.name == name }) { fail mcp.EventError.NotFound }
+pub layer OpenSpacesEvents(config: Config): mcpx.Events needs { Db } {
+    fn list() -> Vec<mcpx.EventType> { openspaces_event_types() }
+    fn validate(name: str, arguments: std.json.Value) fails { mcpx.EventError } {
+        if !(openspaces_event_types().any { t => t.name == name }) { fail mcpx.EventError.NotFound }
         let _ = topic_ids(name, arguments)?
     }
-    fn check(req: mcp.EventRequest) -> mcp.EventBatch fails { mcp.EventError } { events_since(config, req)? }
+    fn check(req: mcpx.EventRequest) -> mcpx.EventBatch fails { mcpx.EventError } { events_since(config, req)? }
 }
 
 /// The topics a `topic.schedule_changed` subscription follows, or none for all of them.
-priv fn topic_ids(name: str, arguments: std.json.Value) -> Option<Vec<i64>> fails { mcp.EventError } {
-    if !(arguments.is_null() || arguments.is_object()) { fail mcp.EventError.InvalidParams { message: "arguments must be an object" } }
+priv fn topic_ids(name: str, arguments: std.json.Value) -> Option<Vec<i64>> fails { mcpx.EventError } {
+    if !(arguments.is_null() || arguments.is_object()) { fail mcpx.EventError.InvalidParams { message: "arguments must be an object" } }
     if name != SCHEDULE_CHANGED { return .None }
     let .Some(v) = arguments.get_view("topicIds") else { return .None }
     if v.is_null() { return .None }
-    if !v.is_array() { fail mcp.EventError.InvalidParams { message: "topicIds must be a list of topic ids" } }
+    if !v.is_array() { fail mcpx.EventError.InvalidParams { message: "topicIds must be a list of topic ids" } }
     let out: Vec<i64> = []
     for i in 0..v.len() {
-        let .Some(id) = (v.at_view(i) ?? std.json.Value.Null).as_i64() else { fail mcp.EventError.InvalidParams { message: "topicIds must be a list of topic ids" } }
+        let .Some(id) = (v.at_view(i) ?? std.json.Value.Null).as_i64() else { fail mcpx.EventError.InvalidParams { message: "topicIds must be a list of topic ids" } }
         out.push(id)
     }
     .Some(out)
@@ -149,24 +151,24 @@ priv fn topic_ids(name: str, arguments: std.json.Value) -> Option<Vec<i64>> fail
 
 /// Who a principal is: the email its subject carries.
 priv fn principal_email(principal: str) -> str {
-    let .Some(p) = (try std.json.decode<mcp.Principal>(principal)).ok() else { return "" }
+    let .Some(p) = (try std.json.decode<mcpx.Principal>(principal)).ok() else { return "" }
     p.subject.clone()
 }
 
-priv fn db_gone() -> mcp.EventError { mcp.EventError.Upstream { message: "App data unavailable.", data: "" } }
+priv fn db_gone() -> mcpx.EventError { mcpx.EventError.Upstream { message: "App data unavailable.", data: "" } }
 
 /// The events of `req.name` after its cursor, for someone who may still take part.
-priv fn events_since(config: Config, req: mcp.EventRequest) -> mcp.EventBatch needs { Db } fails { mcp.EventError } {
+priv fn events_since(config: Config, req: mcpx.EventRequest) -> mcpx.EventBatch needs { Db } fails { mcpx.EventError } {
     let who = principal_email(req.principal)
-    if who.is_empty() { fail mcp.EventError.Forbidden { reason: "Sign in to follow OpenSpaces." } }
+    if who.is_empty() { fail mcpx.EventError.Forbidden { reason: "Sign in to follow OpenSpaces." } }
     let may = was_given(config, who, OPENSPACES, "") catch { DbFailed {} => fail db_gone() }
-    if !may { fail mcp.EventError.Forbidden { reason: "No longer approved for OpenSpaces." } }
+    if !may { fail mcpx.EventError.Forbidden { reason: "No longer approved for OpenSpaces." } }
     let ids = topic_ids(req.name, req.arguments)?
     let .Some(cursor) = req.cursor else {
         let last = first_of(event_sql("mcp-events-now", "SELECT coalesce(max(id), 0)::text FROM openspaces.confirmed_actions", []) catch { DbFailed {} => fail db_gone() }) ?? "0"
-        return mcp.EventBatch { cursor: .Some(last) }
+        return mcpx.EventBatch { cursor: .Some(last) }
     }
-    let .Some(after) = (try std.num.parse_i64(cursor)).ok() else { fail mcp.EventError.InvalidParams { message: "Not a cursor of this server's: $cursor" } }
+    let .Some(after) = (try std.num.parse_i64(cursor)).ok() else { fail mcpx.EventError.InvalidParams { message: "Not a cursor of this server's: $cursor" } }
     read_events(req, after, ids) catch { DbFailed {} => fail db_gone() }
 }
 
@@ -257,11 +259,11 @@ priv fn slot_at(row: Vec<Option<Vec<u8>>>, col: u64) -> Option<EventSlot> {
     .Some(EventSlot { day: start[0..10].clone(), start: start[11..16].clone(), end: end[11..16].clone(), room: text_at(row, col + 2) })
 }
 
-priv fn read_events(req: mcp.EventRequest, after: i64, ids: Option<Vec<i64>>) -> mcp.EventBatch needs { Db } fails { DbFailed } {
+priv fn read_events(req: mcpx.EventRequest, after: i64, ids: Option<Vec<i64>>) -> mcpx.EventBatch needs { Db } fails { DbFailed } {
     let most = std.num.max(req.max_events, 1)
     let age: Option<str> = if req.max_age_ms is .Some(ms) { .Some("$ms") } else { .None }
     let rows = event_sql("mcp-events", rows_sql(req.name), [t("$after"), t("${most + 1}"), maybe(age)])?.rows
-    let out = mcp.EventBatch { cursor: .Some("$after") }
+    let out = mcpx.EventBatch { cursor: .Some("$after") }
     if req.max_age_ms is .Some(ms) {
         let skipped = event_sql("mcp-events-old", "SELECT count(*) FROM openspaces.confirmed_actions c WHERE c.id > $$1::bigint AND c.created_at < now() - make_interval(secs => $$2::bigint / 1000.0)", [t("$after"), t("$ms")])?
         out.truncated = number_at(skipped.rows[0], 0) > 0
@@ -282,7 +284,7 @@ priv fn read_events(req: mcp.EventRequest, after: i64, ids: Option<Vec<i64>>) ->
             if std.json.encode(from) == std.json.encode(to) { continue }
             let where_to = if to is .Some(s) { "${s.day}T${s.start}@${s.room}" } else { "unscheduled" }
             let data = std.json.encode(ScheduleChanged { topicId: topic, title: text_at(row, 3), facilitator: shown_as(text_at(row, 4)), from, to })
-            out.events.push(mcp.EventEmit { data, event_id: "topic-$topic-$where_to", timestamp: text_at(row, 1), cursor: .Some(id) })
+            out.events.push(mcpx.EventEmit { data, event_id: "topic-$topic-$where_to", timestamp: text_at(row, 1), cursor: .Some(id) })
         }
         return out
     }
@@ -297,7 +299,7 @@ priv fn read_events(req: mcp.EventRequest, after: i64, ids: Option<Vec<i64>>) ->
         } else {
             (std.json.encode(ActivityCreated { activityId: thing, description: text_at(row, 3), creator: shown_as(text_at(row, 4)), eventTime: text_at(row, 5) }), "activity-$thing-created")
         }
-        out.events.push(mcp.EventEmit { data, event_id, timestamp: text_at(row, 1), cursor: .Some(id) })
+        out.events.push(mcpx.EventEmit { data, event_id, timestamp: text_at(row, 1), cursor: .Some(id) })
     }
     out
 }
@@ -306,14 +308,14 @@ priv fn read_events(req: mcp.EventRequest, after: i64, ids: Option<Vec<i64>>) ->
 
 pub shareable service McpPushes {
     /// Keeps a push stream a worker opened, with what it's to be sent first.
-    fn add(key: str, state: mcp.PushState, first: Vec<str>)
+    fn add(key: str, state: mcpx.PushState, first: Vec<str>)
     /// For the event loop, once the stream's head is out: sends it what was waiting, and what comes after.
     fn start(conn: http.ConnId, key: str)
     /// Checks every stream that's due, sends what it found, and forgets those whose client went away.
     fn step(now: u64)
 }
 
-priv struct PushEntry { state: mcp.PushState, first: Vec<str> = [], started: bool = false, added: u64 = 0 }
+priv struct PushEntry { state: mcpx.PushState, first: Vec<str> = [], started: bool = false, added: u64 = 0 }
 
 priv struct Pushing { subs: Map<str, PushEntry> = Map.new<str, PushEntry>() }
 
@@ -324,11 +326,11 @@ priv fn forget_pushes(move pushing: Shared<Mutex<Pushing>>) { Shared.release_mut
 /// How long an opened stream may wait for its head to go out before it's dropped.
 priv const PUSH_PATIENCE_NS: u64 = 30_000_000_000
 
-pub layer McpPushes.Kept: McpPushes needs { mcp.Events, http.SseHub, std.sys.Clock, std.sys.Random } {
+pub layer McpPushes.Kept: McpPushes needs { mcpx.Events, http.SseHub, std.sys.Clock, std.sys.Random } {
     let pushing: Shared<Mutex<Pushing>> = Shared.new_mutex<Pushing>(Pushing {})
     defer forget_pushes(move pushing)
 
-    fn add(key: str, state: mcp.PushState, first: Vec<str>) {
+    fn add(key: str, state: mcpx.PushState, first: Vec<str>) {
         let now = std.sys.Clock.now()
         Shared.with_mutex(pushing) { mut p => p.subs.insert(key.clone(), PushEntry { state: state.clone(), first: first.clone(), added: now }) }
     }
@@ -349,13 +351,13 @@ pub layer McpPushes.Kept: McpPushes needs { mcp.Events, http.SseHub, std.sys.Clo
     }
 
     fn step(now: u64) {
-        let due: Vec<(str, mcp.PushState)> = Shared.with_mutex(pushing) { mut p =>
-            let out: Vec<(str, mcp.PushState)> = []
+        let due: Vec<(str, mcpx.PushState)> = Shared.with_mutex(pushing) { mut p =>
+            let out: Vec<(str, mcpx.PushState)> = []
             let stale: Vec<str> = []
             for key in p.subs.keys_view() {
                 let .Some(e) = p.subs.lookup(key) else { continue }
                 if !e.started { if now - e.added > PUSH_PATIENCE_NS { stale.push(key.clone()) }; continue }
-                if mcp.push_due(e.state) <= now { out.push((key.clone(), e.state.clone())) }
+                if mcpx.push_due(e.state) <= now { out.push((key.clone(), e.state.clone())) }
             }
             for key in stale { let _ = p.subs.remove(key) }
             out
@@ -367,7 +369,7 @@ pub layer McpPushes.Kept: McpPushes needs { mcp.Events, http.SseHub, std.sys.Clo
                 continue
             }
             let s = state.clone()
-            let step = mcp.push_step(mut s, now)
+            let step = mcpx.push_step(mut s, now)
             for text in step.texts { let _ = http.SseHub.publish(topic, http.SseFrame.data(text.clone())) }
             if step.last is .Some(last) {
                 let _ = http.SseHub.publish(topic, http.SseFrame.data(last.clone()))

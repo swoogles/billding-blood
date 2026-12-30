@@ -6,7 +6,7 @@ pub fn school_tools() -> Vec<AgentTool> {
     [AgentTool { app: "school", name: "get_lunch_menu", description: "School lunches and no-school days by date.", kind: .Read }]
 }
 
-pub fn run_school(config: Config, name: str) -> str needs { Db } fails { mcp.ToolError } {
+pub fn run_school(config: Config, name: str) -> str needs { Db } fails { mcpx.ToolError } {
     if name != "get_lunch_menu" { fail unavailable() }
-    std.json.encode(lunch(config.menu_page) catch { DbFailed {} => fail mcp.ToolError { message: "App data unavailable." } })
+    std.json.encode(lunch(config.menu_page) catch { DbFailed {} => fail mcpx.ToolError { message: "App data unavailable." } })
 }

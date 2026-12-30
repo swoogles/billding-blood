@@ -316,10 +316,10 @@ priv fn mcp_tokens_for(config: Config, c: Connection) -> str needs { std.sys.Clo
 }
 
 /// The connection an unexpired access token for `resource` names, before checking it's still on.
-pub fn access_of(config: Config, token: str, resource: str) -> McpToken needs { std.sys.Clock } fails { mcp.AuthError } {
-    let a = opened<McpToken>(config.signing_key, "mcp-access", token) ?? fail mcp.AuthError.Invalid { detail: "unrecognized token" }
-    if a.resource != resource { fail mcp.AuthError.Invalid { detail: "this token is for another app" } }
-    if a.until < seconds_now() { fail mcp.AuthError.Expired }
+pub fn access_of(config: Config, token: str, resource: str) -> McpToken needs { std.sys.Clock } fails { mcpx.AuthError } {
+    let a = opened<McpToken>(config.signing_key, "mcp-access", token) ?? fail mcpx.AuthError.Invalid { detail: "unrecognized token" }
+    if a.resource != resource { fail mcpx.AuthError.Invalid { detail: "this token is for another app" } }
+    if a.until < seconds_now() { fail mcpx.AuthError.Expired }
     a
 }
 

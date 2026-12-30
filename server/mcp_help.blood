@@ -63,19 +63,19 @@ pub fn agent_moment(m: help.Moment) -> AgentMoment {
 }
 
 pub fn run_help(config: Config, caller: Caller, name: str, args: Map<str, str>) -> str
-    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { mcp.ToolError }
+    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { mcpx.ToolError }
 {
     // As the Scala app's Help without its key: every route answers 503.
     let .Some(vault) = config.vault else { fail app_refused(503) }
     help_answer(vault, name, args, caller.email) catch {
         DbFailed {} => fail app_refused(500),
         Refusal { status, .. } => fail app_refused(status),
-        mcp.ToolError { message } => fail mcp.ToolError { message },
+        mcpx.ToolError { message } => fail mcpx.ToolError { message },
     }
 }
 
 priv fn help_answer(vault: Vault, name: str, args: Map<str, str>, me: str) -> str
-    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcp.ToolError }
+    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcpx.ToolError }
 {
     if name == "document_excerpts" {
         let id = args.lookup("id") ?? ""
@@ -102,10 +102,10 @@ priv fn help_answer(vault: Vault, name: str, args: Map<str, str>, me: str) -> st
 /// Saves a check-in as the Scala app's tool does: only to the copy `check_in_options` gave, and only a word offered in that
 /// group, which goes in as the page's own check-in does. The answer is the check-in saved.
 priv fn agent_check_in(vault: Vault, args: Map<str, str>, me: str) -> str
-    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcp.ToolError }
+    needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal, mcpx.ToolError }
 {
     let s = own_help(vault, me)?
-    if s.revision != (args.lookup("revision") ?? "") { fail mcp.ToolError { message: "Check-in options changed. Start again." } }
+    if s.revision != (args.lookup("revision") ?? "") { fail mcpx.ToolError { message: "Check-in options changed. Start again." } }
     let label = std.text.lower(args.lookup("group") ?? "")
     let wanted = std.text.lower(args.lookup("word") ?? "")
     let found: Option<(u64, str)> = .None
@@ -114,7 +114,7 @@ priv fn agent_check_in(vault: Vault, args: Map<str, str>, me: str) -> str
         for w in help.pool(s.library, i) { if found is .None && std.text.lower(w) == wanted { found = .Some((i, w.clone())) } }
         break
     }
-    let .Some((group, word)) = found else { fail mcp.ToolError { message: "Choose a group and word from check_in_options." } }
+    let .Some((group, word)) = found else { fail mcpx.ToolError { message: "Choose a group and word from check_in_options." } }
     let saved = all_or_nothing("help-change", || {
         let now = help_to_change(vault, me, s.revision)?
         record_moment(mut now, group, word)?

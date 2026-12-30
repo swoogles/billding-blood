@@ -101,10 +101,10 @@ priv fn bus_alias_of(key: str) -> str {
     key.clone()
 }
 
-priv fn bus_no_such_stop() -> mcp.ToolError { mcp.ToolError { message: "Choose a specific stop from the timetables or supply latitude,longitude." } }
+priv fn bus_no_such_stop() -> mcpx.ToolError { mcpx.ToolError { message: "Choose a specific stop from the timetables or supply latitude,longitude." } }
 
 /// The stop called `raw`, by its name or what follows it.
-priv fn bus_stop_named(raw: str) -> u64 fails { mcp.ToolError } {
+priv fn bus_stop_named(raw: str) -> u64 fails { mcpx.ToolError } {
     let key = bus_alias_of(bus_normalized(raw))
     let found: Vec<u64> = []
     for id in 0..BUS_PLACES {
@@ -118,7 +118,7 @@ priv fn bus_stop_named(raw: str) -> u64 fails { mcp.ToolError } {
 }
 
 /// A stop, and where they said they are if they gave `lat,lon`.
-priv fn bus_stop_at(raw: str) -> (u64, Option<(f64, f64)>) fails { mcp.ToolError } {
+priv fn bus_stop_at(raw: str) -> (u64, Option<(f64, f64)>) fails { mcpx.ToolError } {
     let parts = raw.split(",")
     if parts.len() == 2 {
         let lat = (try std.num.parse_f64(parts[0].trim())).ok()
@@ -203,7 +203,7 @@ priv fn bus_meters_from(gps: (f64, f64), id: u64, south: bool) -> str {
 }
 
 /// The next direct bus after `now` (Mountain time): what the Scala app's `next_bus` answers.
-pub fn bus_next(from_raw: str, to_raw: str, now: std.time.DateTime, base: str) -> str fails { mcp.ToolError } {
+pub fn bus_next(from_raw: str, to_raw: str, now: std.time.DateTime, base: str) -> str fails { mcpx.ToolError } {
     let (from, origin) = bus_stop_at(from_raw)?
     let (to, destination) = bus_stop_at(to_raw)?
     let minutes = now.time.hour.to_u64() * 60 + now.time.minute.to_u64()
@@ -213,7 +213,7 @@ pub fn bus_next(from_raw: str, to_raw: str, now: std.time.DateTime, base: str) -
         let wait = (h.start + 1440 - minutes + 1439) % 1440
         if best.is_none() || wait < least { best = .Some(h); least = wait }
     }
-    let .Some(h) = best else { fail mcp.ToolError { message: "No direct scheduled trip between those stops." } }
+    let .Some(h) = best else { fail mcpx.ToolError { message: "No direct scheduled trip between those stops." } }
     let date = if h.start <= minutes { std.time.add_days(now.date, 1) } else { now.date }
     let arrives = if h.end < h.start { std.time.add_days(date, 1) } else { date }
     let way: u64 = if h.south { 0 } else { 1 }
@@ -232,7 +232,7 @@ pub fn bus_next(from_raw: str, to_raw: str, now: std.time.DateTime, base: str) -
     "{${std.text.join(parts, ",")}}"
 }
 
-pub fn run_bus(config: Config, name: str, args: Map<str, str>) -> str needs { std.sys.Clock } fails { mcp.ToolError } {
+pub fn run_bus(config: Config, name: str, args: Map<str, str>) -> str needs { std.sys.Clock } fails { mcpx.ToolError } {
     if name == "northbound_timetable" { return bus_timetable(true) }
     if name == "southbound_timetable" { return bus_timetable(false) }
     if name == "next_bus" { return bus_next(args.lookup("from") ?? "", args.lookup("to") ?? "", mountain_now(), site_url(config, "bus"))? }

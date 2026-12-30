@@ -7,7 +7,7 @@ pub fn traffic_tools() -> Vec<AgentTool> {
 }
 
 /// Each ring (scenes 0 to 2 of [[traffic.scenes]]) run for 300 steps of a tenth of a second.
-pub fn run_traffic(name: str) -> str fails { mcp.ToolError } {
+pub fn run_traffic(name: str) -> str fails { mcpx.ToolError } {
     if name != "compare_ring_traffic" { fail unavailable() }
     let names: Vec<str> = ["ring road, 8 cars", "ring road, 16 cars", "ring road, 22 cars"]
     let out: Vec<str> = []

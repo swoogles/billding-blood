@@ -14,6 +14,7 @@ Package {
         Dep { name: "dance" }
         Dep { name: "media", caps: [.Process] }
         Dep { name: "bus" }
+        Dep { name: "traffic" }
         Dep { name: "highlights" }
         Dep { name: "bloodwins" }
         Dep { name: "trmnl" }
@@ -31,10 +32,12 @@ Package {
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
         Dep { name: "tls.io", source: .Blood, caps: [.Fs, .Net] }
         Dep { name: "pg", source: .Blood, caps: [.Clock, .Fs, .Net, .Random] }
+        Dep { name: "jsonrpc", source: .Blood }
+        Dep { name: "mcp", source: .Blood }
         // MCP (Streamable HTTP, 2025-11-25 and 2026-07-28): James Ward's library, pinned to one commit.
         Dep {
-            name: "mcp",
-            source: .Git { url: "https://github.com/jamesward/blood-mcp", rev: "4b13fe62092e810bab448fb01ad28700c4753bf5" },
+            name: "mcpx",
+            source: .Git { url: "https://github.com/jamesward/blood-mcp", rev: "873989a2816adf4f6dcd248a774b764cef0e3c7c" },
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio],
         }
     ]

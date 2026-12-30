@@ -66,9 +66,9 @@ pub struct AgentExchange {
     @std.Json(omit_empty: true) pub board: Option<AgentBoard> = .None,
 }
 
-pub fn run_santa(caller: Caller, name: str) -> str needs { Db } fails { mcp.ToolError } {
+pub fn run_santa(caller: Caller, name: str) -> str needs { Db } fails { mcpx.ToolError } {
     if name != "my_exchanges" { fail unavailable() }
-    std.json.encode(agent_exchanges(canonical_email(caller.email)) catch { DbFailed {} => fail mcp.ToolError { message: "App data unavailable." } })
+    std.json.encode(agent_exchanges(canonical_email(caller.email)) catch { DbFailed {} => fail mcpx.ToolError { message: "App data unavailable." } })
 }
 
 priv fn agent_exchanges(me: str) -> Vec<AgentExchange> needs { Db } fails { DbFailed } {

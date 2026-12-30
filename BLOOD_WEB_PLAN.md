@@ -2,17 +2,19 @@
 
 ## Resume here
 
-**Status: Highlights pilot H1–H6 done; waiting for the user's review of the comparison.**
+**Status: H1–H6 done. The user approved the recommendation (2026-12-29): make revisions R1–R4
+before School, asking about each one first. R1 (one Blood version) is in progress.**
 
 **Authorization (2026-12-29, the user):** start and complete H1–H6, side by side, keeping the
 existing app operational. Limits: no production traffic switch, no removal of the existing
 implementation, no School work, without further approval. Ask architectural questions one
 at a time. Present the before-and-after comparison for review at H6.
 
-**Next: the user's decision** on the H6 recommendation (continue with revisions, revise, or
-stop). Nothing further is authorized: no School, no routing change, no removal.
+**Next: R1**, then ask about R2. School still needs its own approval. No routing change or
+removal is authorized.
 
-**Last completed: H6.** **Active work:** none. **Blockers:** none.
+**Last completed: H6.** **Active work:** R1, branch `blood-0.0.26`, worktree `../bb-v26`,
+from `4a47c2c`. **Blockers:** none.
 
 **Pilot commands** (from the repository root; Playwright from `out/browser-tests`):
 - Build: `node apps/highlights/build.mjs` → `out/highlights-preview/site` (uses Blood 0.0.26
@@ -264,6 +266,42 @@ Require working offline behavior, preserved public contracts and a demonstrably 
 app. Explain any size, speed or usability regression before recommending adoption.
 No percentage target has been agreed. A smaller app that moves equivalent complexity
 into custom infrastructure needs another review.
+
+## Revisions before School (approved 2026-12-29)
+
+Ask about each one before starting it, one question at a time.
+
+- [ ] **R1 — One Blood version.** Decided: move the repository to 0.0.26 now. The machine
+  default stays 0.0.19. `workspace.blood` pins `toolchain: "0.0.26"`, and `~/.blood/bin/blood`
+  follows that pin, so `build.sh` and `linux.sh` are unchanged.
+  **Evidence so far (branch `blood-0.0.26`):**
+  - `blood pkg update` moved the standard packages to the `v0.0.26` tag. `blood rewrite --to 0.0.26
+    --from 0.0.19 --apply` renamed `ui.motion` to `motion`. Its other 62 notes were false alarms or
+    the changes below.
+  - `blood-mcp` moved from `4b13fe6` to `873989a` (its 0.0.26 maintenance). Its package is now
+    `mcpx`. `RpcError` and the error codes moved to `jsonrpc`, and `Implementation`,
+    `Tool.Annotations` (`*_hint` fields) and `Resource.Template` moved to Blood's `mcp`.
+    `mcp.connections` in SQL is a Postgres schema and was left alone.
+  - **Real regression found and fixed:** the new `mcpx` refuses `initialize` without an open
+    session, and our stateless 2025-11-25 endpoint passes session `""`. Each request now opens
+    `""` in its own `Sessions.Memory`, so nothing is kept between requests, as before. Without
+    this, every older MCP client would have failed to connect.
+  - Declared dependencies that 0.0.26 requires directly: `kit` → `motion`, `client` → `ical`,
+    server → `traffic`, `jsonrpc`, `mcp`. `feeds.blood` handles the new `PrivateAddress` error.
+  - The canvas host (`web/vendor`) is 0.0.26's `pkg/ui/web/js` plus our `billding` lines,
+    merged three ways. One conflict in `render.js` was resolved to keep `plain`. `ui.wgsl`
+    is 0.0.26's `shaders.wgsl.inc`.
+  - `linux.sh` drops `-ldl`, `-lpthread` and `-lrt`, which 0.0.26 adds. The image's glibc
+    2.43 `libc.so.6` provides them. Both Linux binaries start in `billding-software:latest`.
+  - `blood check` ok; `blood test` 673/673; `./build.sh` ok (`client.wasm` 4,346,800 →
+    3,656,186 B raw). `node e2e/all.cjs` on a freshly migrated database (`./local-db.sh
+    <name>`, then `DB=<name>`): only `dance` fails ("reads what the Scala app saved" needs data
+    a fresh database lacks), and it fails the same way at `4a47c2c` on 0.0.19. The local
+    `billding_blood` lacks the `mcp`, `bloodwins` and `distributed_discussion` schemas and has
+    no migration history, so suites copied from it fail on both versions.
+- [ ] **R2 — The runtime patch:** offer it upstream, or keep a lasting fork.
+- [ ] **R3 — A shared menu and theme for blood-web apps.**
+- [ ] **R4 — A `wasm-ld` that matches, for LTO builds.**
 
 ## Later milestones (each requires separate approval)
 

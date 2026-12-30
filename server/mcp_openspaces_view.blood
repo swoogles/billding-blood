@@ -6,13 +6,13 @@ namespace billding
 const SCHEDULE_VIEW: str = "ui://openspaces/schedule"
 
 /// What the view may load: the app's own files, and GitHub avatars, as the Scala view's CSP.
-fn schedule_view_meta(config: Config) -> mcp.AppResourceMeta {
+fn schedule_view_meta(config: Config) -> mcpx.AppResourceMeta {
     let domains: Vec<str> = [site_url(config, OPENSPACES)]
     if config.alias || config.apex_apps.contains(OPENSPACES) { domains.push(site_url_for(config, OPENSPACES, true)) }
     let bases = domains.clone()
     domains.push("https://github.com")
     domains.push("https://avatars.githubusercontent.com")
-    mcp.AppResourceMeta { csp: .Some(mcp.AppCsp { resource_domains: domains, base_uri_domains: bases.clone(), connect_domains: bases }), prefers_border: .Some(true) }
+    mcpx.AppResourceMeta { csp: .Some(mcpx.AppCsp { resource_domains: domains, base_uri_domains: bases.clone(), connect_domains: bases }), prefers_border: .Some(true) }
 }
 
 /// "Tuesday, Mar 3", as the Scala app's `Dates.weekday`.

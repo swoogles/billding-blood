@@ -145,8 +145,8 @@ pub fn openspaces_tools() -> Vec<OsTool> {
 }
 
 /// The server's own words, as the Scala app's.
-pub fn openspaces_server() -> mcp.Server {
-    mcp.Server {
+pub fn openspaces_server() -> mcpx.Server {
+    mcpx.Server {
         info: mcp.Implementation { name: OPENSPACES, version: "1.0.0" },
         instructions: "An open-space unconference: proposed discussion topics and their votes, the room/time schedule, social activities, lightning talks and hackathon projects. Times are the event's local time. For questions about the user's own plans (\"my sessions\", \"what am I in\"), use my_schedule; it knows who the user is from their token. To show the schedule itself, use show_schedule. The other tools act as the user, exactly as they could in the app: propose and vote on topics, schedule them, create and join activities and hackathon projects, sign up for a lightning talk. Everyone sees the change at once, so do what the user asked and no more. The list tools give the ids the write tools take.",
         apps: true,
@@ -258,24 +258,24 @@ pub fn os_output_schema(t: OsTool) -> str {
 }
 
 /// How the Scala app's server lists `t`.
-pub fn os_listed_tool(t: OsTool, prefix: str) -> mcp.Tool {
-    let tool = mcp.Tool {
+pub fn os_listed_tool(t: OsTool, prefix: str) -> mcpx.Tool {
+    let tool = mcpx.Tool {
         name: t.name.clone(), description: .Some(t.description.clone()), input_schema: os_input_schema(t), output_schema: os_output_schema(t),
-        annotations: .Some(mcp.ToolAnnotations {
-            read_only: .Some(!t.writes), destructive: .Some(t.destructive), idempotent: if t.writes && (t.idempotent || t.destructive) || t.idempotent { .Some(true) } else if t.writes { .Some(false) } else { .None },
-            open_world: .Some(t.open_world),
+        annotations: .Some(mcp.Tool.Annotations {
+            read_only_hint: .Some(!t.writes), destructive_hint: .Some(t.destructive), idempotent_hint: if t.writes && (t.idempotent || t.destructive) || t.idempotent { .Some(true) } else if t.writes { .Some(false) } else { .None },
+            open_world_hint: .Some(t.open_world),
         }),
     }
     match t.ui {
         .Plain => tool,
-        .View => mcp.app_tool(tool.clone(), .View { resource_uri: SCHEDULE_VIEW, entrypoint: t.name == "show_schedule" }) ?? tool,
-        .AppOnly => mcp.app_tool(tool.clone(), .AppOnly) ?? tool,
+        .View => mcpx.app_tool(tool.clone(), .View { resource_uri: SCHEDULE_VIEW, entrypoint: t.name == "show_schedule" }) ?? tool,
+        .AppOnly => mcpx.app_tool(tool.clone(), .AppOnly) ?? tool,
     }
 }
 
 /// The tools `caller` sees: the writes only once allowed.
-pub fn os_listed(caller: Caller) -> Vec<mcp.Tool> {
-    let out: Vec<mcp.Tool> = []
+pub fn os_listed(caller: Caller) -> Vec<mcpx.Tool> {
+    let out: Vec<mcpx.Tool> = []
     for t in openspaces_tools() { if !t.writes || caller.writes.contains(OPENSPACES_WRITE) { out.push(os_listed_tool(t, "")) } }
     out
 }
@@ -283,10 +283,10 @@ pub fn os_listed(caller: Caller) -> Vec<mcp.Tool> {
 // Calling them.
 
 /// Why a call was turned down, and what the model is told.
-priv fn tool_error(why: str) -> mcp.ToolError { mcp.ToolError { message: why.clone() } }
+priv fn tool_error(why: str) -> mcpx.ToolError { mcpx.ToolError { message: why.clone() } }
 
 /// `args` checked against `t`'s schema, in zio-http-mcp's words when they don't fit.
-pub fn os_args(t: OsTool, args: std.json.Value) -> std.json.Value fails { mcp.ToolError } {
+pub fn os_args(t: OsTool, args: std.json.Value) -> std.json.Value fails { mcpx.ToolError } {
     if !(args.is_null() || args.is_object()) { fail tool_error(os_invalid(t, args, "arguments must be an object")) }
     for f in t.fields {
         let .Some(v) = args.get_view(f.name) else {
@@ -333,30 +333,30 @@ priv fn arg_text(args: std.json.Value, name: str) -> Option<str> { (args.get_vie
 priv fn arg_f64(args: std.json.Value, name: str) -> Option<f64> { (args.get_view(name) ?? std.json.Value.Null).as_f64() }
 
 /// A result as zio-http-mcp makes it from a case class: the JSON as text, and as `structuredContent`.
-priv fn structured(json: str) -> mcp.CallToolResult { mcp.CallToolResult { content: [mcp.text(json)], structured: json.clone() } }
+priv fn structured(json: str) -> mcpx.CallToolResult { mcpx.CallToolResult { content: [mcpx.text(json)], structured: json.clone() } }
 
 /// Runs tool `name` as `a`, its arguments checked. What the Scala app's handlers answer.
-pub fn os_run(config: Config, a: Goer, name: str, args: std.json.Value) -> mcp.CallToolResult
-    needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { mcp.ToolError }
+pub fn os_run(config: Config, a: Goer, name: str, args: std.json.Value) -> mcpx.CallToolResult
+    needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { mcpx.ToolError }
 {
     os_answer(config, a, name, args) catch {
         DbFailed {} => fail tool_error(if os_reads(name) { "App data unavailable." } else { "Couldn't save that: the database didn't answer." }),
-        mcp.ToolError { message } => fail tool_error(message),
+        mcpx.ToolError { message } => fail tool_error(message),
     }
 }
 
 priv fn os_reads(name: str) -> bool { !(openspaces_tools().any { t => t.name == name && t.writes }) }
 
-priv fn os_answer(config: Config, a: Goer, name: str, args: std.json.Value) -> mcp.CallToolResult
-    needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, mcp.ToolError }
+priv fn os_answer(config: Config, a: Goer, name: str, args: std.json.Value) -> mcpx.CallToolResult
+    needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, mcpx.ToolError }
 {
     match name {
         "show_schedule" => {
             let summary = schedule_summary(config)?
-            mcp.CallToolResult { content: [mcp.text(summary)], structured: "{\"schedule\":${std.json.encode(summary)}}" }
+            mcpx.CallToolResult { content: [mcpx.text(summary)], structured: "{\"schedule\":${std.json.encode(summary)}}" }
         },
-        "schedule_state" => mcp.CallToolResult { content: [mcp.text("The OpenSpaces schedule, for its view.")], structured: schedule_snapshot(a)? },
-        "live_ticket" => mcp.CallToolResult { content: [mcp.text("A live-updates ticket for the schedule view.")], structured: std.json.encode(live_ticket(a)) },
+        "schedule_state" => mcpx.CallToolResult { content: [mcpx.text("The OpenSpaces schedule, for its view.")], structured: schedule_snapshot(a)? },
+        "live_ticket" => mcpx.CallToolResult { content: [mcpx.text("A live-updates ticket for the schedule view.")], structured: std.json.encode(live_ticket(a)) },
         "set_chaos" => structured(std.json.encode(set_chaos(a, args)?)),
         "my_schedule" => structured(std.json.encode(my_schedule(a)?)),
         "find_topics" => {
@@ -680,7 +680,7 @@ pub fn weather_words(code: i64) -> str {
 }
 
 /// Open-Meteo's answer as forecasts, or its refusal, as the Scala app's `OpenMeteoWeatherService.parse`.
-pub fn forecasts_of(body: str) -> Vec<OsForecast> fails { mcp.ToolError } {
+pub fn forecasts_of(body: str) -> Vec<OsForecast> fails { mcpx.ToolError } {
     let r = std.json.decode<MeteoAnswer>(body) catch { _ => fail tool_error("Unexpected weather response.") }
     if r.error == .Some(true) { fail tool_error("Weather service refused the request: ${r.reason ?? "no reason given"}") }
     let .Some(d) = r.daily else { fail tool_error("Weather response had no daily forecast") }
@@ -697,7 +697,7 @@ pub fn forecasts_of(body: str) -> Vec<OsForecast> fails { mcp.ToolError } {
     out
 }
 
-priv fn weather_forecast(config: Config, args: std.json.Value) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { mcp.ToolError } {
+priv fn weather_forecast(config: Config, args: std.json.Value) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { mcpx.ToolError } {
     let today = openspaces.conference_now(std.time.format_rfc3339(std.sys.Clock.wall()))
     let start = match arg_text(args, "start") {
         .None => if today.len() >= 10 { today[0..10].clone() } else { "" },
@@ -731,7 +731,7 @@ priv fn weather_forecast(config: Config, args: std.json.Value) -> str needs { ht
 
 // Demo activity.
 
-priv fn set_chaos(a: Goer, args: std.json.Value) -> OsChaos needs { Live, std.sys.Stdio } fails { mcp.ToolError } {
+priv fn set_chaos(a: Goer, args: std.json.Value) -> OsChaos needs { Live, std.sys.Stdio } fails { mcpx.ToolError } {
     if !a.config.is_admin(a.email) { fail tool_error("Only OpenSpaces admins can change chaos modes.") }
     let mode = std.text.ascii_lower_str((arg_text(args, "mode") ?? "").trim())
     let on = arg_bool(args, "on")
@@ -762,7 +762,7 @@ priv fn not_allowed() -> OsDone { OsDone { done: false, message: NOT_ALLOWED } }
 /// A topic's title and where it is now, or the Scala app's words for one that isn't there.
 priv struct Placed { title: str, slot: u64, locked: bool }
 
-priv fn topic_in(id: i64) -> Placed needs { Db } fails { DbFailed, mcp.ToolError } {
+priv fn topic_in(id: i64) -> Placed needs { Db } fails { DbFailed, mcpx.ToolError } {
     let found = event_sql("mcp-topic", "SELECT topic, coalesce(time_slot_id, 0), is_locked_timeslot::int FROM openspaces.discussions WHERE id = $$1::bigint AND deleted_at IS NULL", [t("$id")])?
     if found.rows.is_empty() { fail tool_error("No topic with id $id. Use list_topics or find_topics for ids.") }
     Placed { title: text_at(found.rows[0], 0), slot: number_at(found.rows[0], 1), locked: number_at(found.rows[0], 2) == 1 }
@@ -771,7 +771,7 @@ priv fn topic_in(id: i64) -> Placed needs { Db } fails { DbFailed, mcp.ToolError
 /// A slot, as the Scala app's `findSlot` finds one by its day, start time and room name.
 pub struct FoundSlot { pub id: u64, pub room: str, pub start: str }
 
-priv fn find_slot(day: str, start: str, room: str) -> FoundSlot needs { Db } fails { DbFailed, mcp.ToolError } {
+priv fn find_slot(day: str, start: str, room: str) -> FoundSlot needs { Db } fails { DbFailed, mcpx.ToolError } {
     let date = day.trim()
     if (try std.time.parse_date(date)).is_err() { fail tool_error("Not an ISO date: $day") }
     let padded = start.trim()
@@ -820,7 +820,7 @@ priv fn agent_page_id() -> str needs { std.sys.Random } {
 
 /// One change, as `a`, through the page's own functions. What the rules turn down is reported, not failed.
 priv fn os_change(config: Config, a: Goer, name: str, args: std.json.Value) -> OsDone
-    needs { Db, Live, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, mcp.ToolError }
+    needs { Db, Live, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, mcpx.ToolError }
 {
     let admin = config.is_admin(a.email)
     match name {
@@ -978,7 +978,7 @@ priv fn os_change(config: Config, a: Goer, name: str, args: std.json.Value) -> O
 }
 
 /// A change the rules turned down: what was asked doesn't fit (400), or the Scala app's "turned down".
-priv fn turned(status: u16, why: str) -> OsDone fails { mcp.ToolError } {
+priv fn turned(status: u16, why: str) -> OsDone fails { mcpx.ToolError } {
     if status == 400 { fail tool_error(why) }
     refused()
 }
@@ -1017,7 +1017,7 @@ pub fn openspaces_agent_tools() -> Vec<AgentTool> {
 }
 
 /// Text arguments typed again as the tool's schema asks, as `CentralTools.typed`.
-pub fn typed_args(t: OsTool, args: Map<str, str>) -> std.json.Value fails { mcp.ToolError } {
+pub fn typed_args(t: OsTool, args: Map<str, str>) -> std.json.Value fails { mcpx.ToolError } {
     let parts: Vec<str> = []
     for f in t.fields {
         let .Some(raw) = args.lookup(f.name) else { continue }
@@ -1035,7 +1035,7 @@ pub fn typed_args(t: OsTool, args: Map<str, str>) -> std.json.Value fails { mcp.
 /// Runs an OpenSpaces tool for the bare domain, as the Scala app's host did by calling OpenSpaces' own `/mcp` as the caller:
 /// its structured result (or its text), or its own error.
 pub fn run_openspaces_agent(config: Config, caller: Caller, tool: AgentTool, args: Map<str, str>) -> str
-    needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { mcp.ToolError }
+    needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { mcpx.ToolError }
 {
     let a = goer(config, caller.email) catch { DbFailed {} => fail tool_error("App data unavailable.") }
     // OpenSpaces' own `/mcp` refused whoever may only look, and the host said so.
@@ -1046,5 +1046,5 @@ pub fn run_openspaces_agent(config: Config, caller: Caller, tool: AgentTool, arg
     let checked = os_args(t, typed)?
     let r = os_run(config, a, t.name, checked)?
     if !r.structured.is_empty() { return r.structured.clone() }
-    if tool.kind == .Op { mcp.content_text(r) } else { std.json.encode(r.content) }
+    if tool.kind == .Op { mcpx.content_text(r) } else { std.json.encode(r.content) }
 }

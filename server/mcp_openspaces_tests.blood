@@ -20,7 +20,7 @@ priv fn text_args(pairs: Vec<(str, str)>) -> Map<str, str> {
     m
 }
 
-priv fn listed_names(tools: Vec<mcp.Tool>) -> Vec<str> { tools.map { t => t.name.clone() } }
+priv fn listed_names(tools: Vec<mcpx.Tool>) -> Vec<str> { tools.map { t => t.name.clone() } }
 
 test "OpenSpaces' own server lists the Scala app's tools in its order, the writes only once allowed" {
     let reads = ["show_schedule", "schedule_state", "live_ticket", "my_schedule", "find_topics", "list_topics", "get_schedule", "weather_forecast", "list_activities", "list_lightning_talks", "list_hackathon_projects"]
@@ -39,8 +39,8 @@ test "inputs and results have zio-schema's shapes" {
     assert (out.get_view("type") ?? std.json.Value.Null).as_str() == .Some("object")
     assert os_output_schema(os_tool("propose_topic")).contains("\"required\":[\"done\",\"message\"]")
     let listed = os_listed_tool(os_tool("delete_activity"), "")
-    let notes = listed.annotations ?? mcp.ToolAnnotations {}
-    assert notes.read_only == .Some(false) && notes.destructive == .Some(true) && notes.idempotent == .Some(true)
+    let notes = listed.annotations ?? mcp.Tool.Annotations {}
+    assert notes.read_only_hint == .Some(false) && notes.destructive_hint == .Some(true) && notes.idempotent_hint == .Some(true)
     assert os_listed_tool(os_tool("show_schedule"), "").meta.contains(SCHEDULE_VIEW)
     assert os_listed_tool(os_tool("schedule_state"), "").meta.contains("\"visibility\":[\"app\"]")
 }
@@ -118,7 +118,7 @@ test "OpenSpaces is its own resource at both of its hosts" {
         assert (try access_of(config, token, sub)).is_err()
     }
     let meta = schedule_view_meta(config)
-    let domains = (meta.csp ?? mcp.AppCsp {}).resource_domains
+    let domains = (meta.csp ?? mcpx.AppCsp {}).resource_domains
     assert domains.contains("http://openspaces.localhost:8090") && domains.contains("http://openspaces.apex.localhost:8090") && domains.contains("https://avatars.githubusercontent.com")
 }
 
@@ -165,7 +165,7 @@ priv fn chaos_call(a: Goer, body: str) -> str needs { std.sys.Stdio } {
 }
 
 priv fn chaos_said(a: Goer, body: str) -> str needs { Live, std.sys.Stdio } {
-    let c = set_chaos(a, os_json(body)) catch { mcp.ToolError { message } => return message }
+    let c = set_chaos(a, os_json(body)) catch { mcpx.ToolError { message } => return message }
     "schedule=${c.schedule} full=${c.full} hackathon=${c.hackathon} live=${Live.chaos_get().schedule}"
 }
 

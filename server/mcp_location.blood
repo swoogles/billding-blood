@@ -80,7 +80,7 @@ priv fn instant(secs: i64) -> str {
 
 // The tool.
 
-fn location_tool() -> mcp.Tool {
+fn location_tool() -> mcpx.Tool {
     mcp_read_only(LOCATION_TOOL, "Read my last explicitly shared GPS fix, accuracy in meters and UTC timestamps. Use only for a current location request. For cbbus_next_bus pass latitude,longitude as from. Never assume live tracking.", "{\"type\":\"object\",\"properties\":{}}")
 }
 
@@ -88,11 +88,11 @@ fn location_tool() -> mcp.Tool {
 priv struct FixShown { latitude: f64, longitude: f64, accuracyMeters: f64, capturedAt: str, expiresAt: str }
 
 /// What `get_my_location` answers: their fix, or where to share one.
-fn my_location(config: Config, caller: Caller) -> str needs { Locations, std.sys.Clock } fails { mcp.ToolError } {
+fn my_location(config: Config, caller: Caller) -> str needs { Locations, std.sys.Clock } fails { mcpx.ToolError } {
     let .Some(f) = latest_fix(caller.email, now_s()) else {
         let at = caller.email.find("@") ?? caller.email.len()
         let account = "${caller.email[0..std.num.min(1, caller.email.len())].clone()}…${caller.email[at..].clone()}"
-        fail mcp.ToolError { message: "No recent fix for $account. Use that account at ${site_url(config, HOME)}/auth/location" }
+        fail mcpx.ToolError { message: "No recent fix for $account. Use that account at ${site_url(config, HOME)}/auth/location" }
     }
     std.json.encode(FixShown { latitude: f.latitude, longitude: f.longitude, accuracyMeters: f.accuracy, capturedAt: instant(f.captured), expiresAt: instant(f.expires) })
 }
