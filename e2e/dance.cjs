@@ -110,6 +110,7 @@ run(async person => {
   check("but can't post", (await p.api('PUT', `/api/dance/todos/${n}-c`, { text: 'x', piece: 'uprising' })).status() === 403 && (await p.api('DELETE', `/api/dance/todos/${n}-b`)).status() === 403)
 
   const old = await person('dance', OLD)
+  await clock(old)
   await until('reads what the Scala app saved', has(old, 'From before', 'Uprising'))
   check('and asks nothing', !(await tree(old)).includes('Which pieces'))
 

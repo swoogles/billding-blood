@@ -661,8 +661,9 @@ Branch `web-next-dance` from `f66a6c0`. Served at `dance.<domain>/next/index.htm
   stage opening on its first formation, a formation saved and undone on the server, cue editing for leaders only, a cue playing a
   generated silent song, the offline player, an offline edit surviving a reload and delivered on reconnect, and signing out
   clearing the private copy.
-- **Size.** `node apps/dance/build.mjs` produced `dance.wasm` of 935,168 B (372,041 gzip) before the split
-  and 822,890 B (330,214 gzip) after, measured in `out/dance-preview/site`.
+- **Size.** `node apps/dance/build.mjs` produced `dance.wasm` of 935,168 B (369,277 `gzip -9`) before the split
+  and 822,890 B (327,839) after, measured in `out/dance-preview/site`. Most of what's left is `kit`, which brings the canvas `ui`
+  package with it; leaving that out would mean the island giving up `kit.Page` and `kit.Row`.
 
 ### Traffic
 
