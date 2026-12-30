@@ -70,7 +70,7 @@ run(async person => {
   }
   await press(p, 'From: the start')
   await press(p, 'ACT II')
-  await until('range', has(p, '1 lines', 'From: ACT II'))
+  await until('range', has(p, '1 line', 'From: ACT II'))
   await p.reload()
   await until('deep link', has(p, 'Part: GUEST', 'Show: Blank', 'From: ACT II'))
   await press(p, 'From: ACT II')
@@ -109,6 +109,7 @@ run(async person => {
   await press(p, 'Confirm delete')
   await until('deleted', () => sql(`SELECT count(*) FROM lines.scripts WHERE title = '${title}'`) === '0')
   await until('gone', async () => !(await words(p)).includes(title))
+  await until('deleted script forgotten offline', () => p.evaluate(async id => !(await caches.match(`/api/mine/${id}`, { cacheName: 'lines-next-data' })), id))
   await Promise.all([p.waitForNavigation(), signOut(p)])
   await p.goto(p.site + HOME)
   await until('signed out', has(p, 'Sign in to add your own'))

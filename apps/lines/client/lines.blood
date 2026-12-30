@@ -88,6 +88,7 @@ pub struct State {
     pub adding: bool = false
     pub draft: str = ""
     pub deleting: str = ""
+    pub forgotten: str = ""
     pub busy: bool = false
     pub book: Book = Book {}
     pub picker: Picker = .Closed
@@ -235,9 +236,9 @@ priv fn State.go(mut s: State, move p: Place, mut c: web.Cmds<Msg>) {
     } else {
         let id = s.place.mine
         if id.len() != 36 || id.contains("/") { s.home("Unknown script.", mut c); return }
-        let path = "$MINE/${txt.url_part(id)}"
-        c.fetch("copy", "$path?kept")
-        c.fetch("script", path)
+        // A network failure can arrive before CacheStorage has found the copy.
+        // Finish the local read before deciding whether we have a script to show.
+        c.fetch("copy", "$MINE/${txt.url_part(id)}?kept")
     }
 }
 
@@ -297,7 +298,12 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     match move msg {
         .Went(p) => s.go(move p, mut c),
         .Library(kept, r) => s.listed(kept, r),
-        .Script(kept, r) => s.loaded(kept, r, mut c),
+        .Script(kept, r) => {
+            s.loaded(kept, r, mut c)
+            if kept && !s.place.mine.is_empty() && s.place.play.is_empty() {
+                c.fetch("script", "$MINE/${txt.url_part(s.place.mine)}")
+            }
+        },
         .Refresh => { if s.place.library() { c.fetch("mine", MINE) } },
         .Add => { s.adding = true; s.trouble = ""; s.deleting = "" },
         .Cancel => { s.adding = false; s.deleting = ""; s.trouble = "" },
@@ -333,8 +339,9 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         },
         .Deleted(r) => {
             s.busy = false
-            s.deleting = ""
             if r is .Err(_) { s.trouble = "Couldn't delete the script. Try again." }
+            else { s.forgotten = s.deleting.clone() }
+            s.deleting = ""
             c.fetch("mine", MINE)
         },
         .Open(p) => {
@@ -347,6 +354,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Show => { s.shown = !s.shown; s.revealed.clear() },
         .Step(i) => { s.reading = .Off; s.step(i) },
         .Read => {
+            s.trouble = ""
             let from = if s.at is .Some(i) { s.book.script.cue_before(s.mine[i], s.place.part) ?? s.span().from } else { s.span().from }
             s.read_on(std.num.max(from, s.span().from))
         },

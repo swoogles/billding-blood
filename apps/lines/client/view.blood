@@ -13,6 +13,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         v.attr("name", "heard")
         v.attr("data-jump", "${s.jump}")
         v.attr("data-target", "block-${s.target}")
+        if !s.forgotten.is_empty() { v.attr("data-forget", "$MINE/${txt.url_part(s.forgotten)}") }
         if s.reading is .Speaking(b) { v.attr("data-speak", s.aloud(b)) }
         v.on(web.INPUT) { e => .Some(.Heard(e.value.clone())) }
     }
@@ -124,7 +125,7 @@ priv fn practice(s: State, mut v: web.View<Msg>) {
     let last = if s.mine.is_empty() { 0 } else { s.mine.len() - 1 }
     let prev = if s.at is .Some(i) && i > 0 { i - 1 } else { 0 }
     let next = if s.at is .Some(i) { std.num.min(i + 1, last) } else { 0 }
-    let count = if s.at is .Some(i) { "${i + 1}/${s.mine.len()}" } else { "${s.mine.len()} lines" }
+    let count = if s.at is .Some(i) { "${i + 1}/${s.mine.len()}" } else if s.mine.len() == 1 { "1 line" } else { "${s.mine.len()} lines" }
     let from = if s.place.from is .Some(i) { s.book.sections[i].label.clone() } else { "the start" }
     let to = if s.place.to is .Some(i) { s.book.sections[i].label.clone() } else { "the end" }
     v.on_shortcut("first", "Home") { move _ => .Step(0) }

@@ -12,6 +12,8 @@ function tell(text) {
 }
 addEventListener('online', () => tell('online'))
 addEventListener('offline', () => tell('offline'))
+// First visit: the initial library request may have preceded the worker.
+navigator.serviceWorker?.addEventListener('controllerchange', () => tell('visible'))
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tell('visible') })
 
 // A speech may end after Stop, or after another one has started. Only the current one gets a reply.
@@ -36,14 +38,19 @@ function speak(text) {
 addEventListener('pagehide', hush)
 
 // Let Blood choose the block and the words. A jump number distinguishes two identical cues.
-let jump, speaking
+let jump, speaking, forgotten
 new MutationObserver(() => {
   const data = field()?.dataset
   if (!data) return
+  if (data.forget && forgotten !== data.forget) {
+    forgotten = data.forget
+    const path = forgotten
+    caches.open('lines-next-data').then(cache => cache.delete(path))
+  }
   if (jump !== data.jump) {
     jump = data.jump
     document.getElementById(data.target)?.scrollIntoView({ block: 'start' })
   }
   const key = data.speak ? jump : ''
   if (key !== speaking) { speaking = key; speak(data.speak) }
-}).observe(island, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-jump', 'data-speak'] })
+}).observe(island, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-jump', 'data-speak', 'data-forget'] })
