@@ -13,9 +13,14 @@ check, and the edit is refused with who removed it; check against uncheck goes t
 and the `list.applied` table and `rev` columns may be added. **Still not authorized:** switching
 production traffic to any preview, or removing a canvas implementation. Ask before either.
 
-**Last completed: L0, then the shared preview build (`next()` in `tools/blood_web.mjs`) and test
-helpers (`e2e/next.cjs`).** **Active work:** see "Migrating every app". **Blockers:** none.
-Upstream: #66 open, no review; #71 open.
+**Last completed (2026-12-30, v247):** Lists L1 (server: op ids, revisions, removal wins) and the shared
+worker's write queue (L2's queue); Bloodwins, Santa, Bus and Help side by side at `/next/`.
+**Active (workers, each in `/Users/bfrasure/Repositories/bb-next-<app>` on branch `blood-web-<app>`,
+merged by the lead with cherry-pick, `both.py`-style conflict keeping both plan sections and the union of
+workspace members, then tested, pushed and deployed):** TRMNL, Hali, the Lists page (L2), Discuss, Sayings.
+**Next:** Feasts (queued writes, as Sayings), Lines, OpenSpaces, Dance; Physics and Traffic last, if at all.
+**Blockers:** none. Upstream: #66 open, no review; #71 open. Known flake: `at_once` "stops when told to"
+sometimes takes ~5 s, with or without today's changes.
 
 **Decisions made in this session without the user, to review** (each is reversible, and none changes
 what production serves to anyone):
