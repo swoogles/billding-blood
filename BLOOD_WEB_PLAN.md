@@ -639,7 +639,7 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 | Hali | done | `main` | films through the canvas player; push via the canvas worker's handler; see "### Hali" |
 | Discuss | done | `main` | see "### Discuss" |
 | Lines, Dance | to do | — | |
-| OpenSpaces | active | `web-next-os` from `f66a6c0` | live event and participation |
+| OpenSpaces | preview tested | `web-next-os` | see "### OpenSpaces" |
 | Physics, Traffic | keep their drawing modules | — | the page around them only, if at all |
 
 ### Bloodwins
@@ -1167,6 +1167,33 @@ outside `apps/discuss`, `workspace.blood` and this file changed.
 | Cold visit, loopback | 165 ms, 1,198,466 B, 46 requests | 61 ms, 201,377 B, 21 requests | `measure.cjs current\|preview`: Chromium 131, 390×760, M1 Max, median of 5, signed in, a discussion with two turns. Readable: the topic and "Turns" on screen. |
 | Cold visit, 4G | 1,651 ms | 581 ms | 9/3 Mb/s, 40 ms each way (`NET=4g`) |
 | Warm visit | 147 ms (4G 157), 4,829 B, 39 of 47 from the worker | 41 ms (4G 40), 3,546 B, 18 of 22 from the worker | The requests left include the discussion itself and its live stream. Bytes are counted to 1.5 s after load, since the stream never goes idle. |
+
+### OpenSpaces
+
+`web-next-os` from `f66a6c0`, 2026-12-30. `92fdd71` adds the build and `6772c53` the client. Same
+sign-in, grants, event, scheduler and server as the canvas page. No server changes or cutover.
+
+- `apps/openspaces/client/` uses the shared `openspaces` types, validation, ownership decisions and local
+  topic changes. Anyone signed in can look and ask to participate. Topics and activities show one unanswered
+  suggestion at a time, hiding the counts. Moving and swapping send the slots that were on screen. A responsive
+  grid gives each free room its own button even on a phone. Forms and confirmations replace the main view
+  until saved or cancelled. `screen` and `topic` stay in the URL under `/next/index.html`.
+- `public/adapter.js` supplies the page ID and clock, detects when the preview worker takes over, bridges
+  `web/live.js` and geolocation through a hidden input, scrolls to the current sitting, refreshes on visibility
+  and reconnect, and sends a keepalive DELETE on pagehide. Locations are never cached or queued.
+- The worker keeps `/api/event` and queues topics, activities, projects and talk sign-ups. Topics update
+  immediately. The other changes appear when confirmed. Draws need a connection (retrying might draw the
+  following night); demo switches and location sharing also need one. As with the canvas page, retries
+  have no server operation ledger: proposals use stable IDs, but a retried move can be refused as stale.
+  The two versions have separate offline data. Signing out clears the preview's cache and queue without
+  a pending-change warning. The preview shares the other previews' lack of an Update button.
+- Reproduce: `PREVIEWS=0 ./build.sh`, `node apps/openspaces/build.mjs`, `node apps/openspaces/build.mjs test`,
+  `./local-db.sh <template>`, then `PLAYWRIGHT=… DB_FROM=<template> node apps/openspaces/tests/preview.cjs`
+  and the same with `BROWSER=webkit`. Drop the template with `node e2e/copies.cjs drop <template>`.
+- 2026-12-30 | `36f1fc4` | Blood check and lint clean, 4/4 tests pass, WASM 458,236 B (186,820 gzip).
+  Chromium and WebKit both passed: signed out, ask to participate, two people seeing live proposals and votes,
+  rename, move, swap, handoff, activities, talks, projects, sharing and stopping a simulated location, pagehide,
+  pending vote across offline reload and reconnect, demo controls, sign-out. The lead integrates and ships.
 
 ### Lists (L2)
 
