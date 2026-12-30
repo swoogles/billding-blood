@@ -168,7 +168,10 @@ priv fn change(s: State, r: feasts.Recipe, mut v: web.View<Msg>) {
             if p.need.checked { v.p() { v => v.text("${p.need.text()} · In the cart") }; continue }
             let key = "pick-$i"
             v.div(key: key, class: "row") { v =>
-                v.checkbox(key, p.need.text(), p.on) { _ => .Tick(i) }
+                v.label() { v =>
+                    v.checkbox(key, p.need.text(), p.on) { _ => .Tick(i) }
+                    v.text(p.need.text())
+                }
                 v.span(class: "said") { v => v.text(p.about()) }
                 v.button("edit", "Edit", .Open(.Tweak(i)))
             }
@@ -179,7 +182,10 @@ priv fn change(s: State, r: feasts.Recipe, mut v: web.View<Msg>) {
         for i in r.ingredients {
             let id = i.id.clone()
             v.div(key: id, class: "row") { v =>
-                v.checkbox(id, i.text(), i.onList) { _ => .Usual(id.clone()) }
+                v.label() { v =>
+                    v.checkbox(id, i.text(), i.onList) { _ => .Usual(id.clone()) }
+                    v.text(i.text())
+                }
                 if !i.onList { v.span(class: "said") { v => v.text(feasts.AT_HOME) } }
                 v.button("edit", "Edit", .Open(.Ingredient(id.clone())))
             }

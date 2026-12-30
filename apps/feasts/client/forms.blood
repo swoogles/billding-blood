@@ -220,7 +220,10 @@ pub fn sheet(s: State, mut v: web.View<Msg>) {
                     if s.recipe() is .Some(r) {
                         for i in r.ingredients {
                             let id = i.id.clone()
-                            v.checkbox(id, i.text(), s.selected.contains(id)) { _ => .Select(id.clone()) }
+                            v.label(key: id) { v =>
+                                v.checkbox(id, i.text(), s.selected.contains(id)) { _ => .Select(id.clone()) }
+                                v.text(i.text())
+                            }
                         }
                     }
                     v.submit("Save", class: "primary")

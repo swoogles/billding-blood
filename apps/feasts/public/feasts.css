@@ -105,7 +105,7 @@ dialog button.quiet { margin-left: auto; border: 0; background: none; color: var
   display: flex; align-items: stretch; background: var(--card); border-top: 1px solid var(--plum);
   padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
 }
-.actions { grid-area: actions; gap: 6px; overflow-x: auto; scrollbar-width: none; justify-content: center }
+.actions { grid-area: actions; gap: 4px; flex-wrap: wrap; justify-content: center }
 #apps { grid-area: apps; grid-column: 1 / -1; justify-content: flex-end }
 .actions + #apps, body:has(.actions) #apps { grid-column: apps }
 :is(.actions, #apps) :is(a, button) {
@@ -114,3 +114,4 @@ dialog button.quiet { margin-left: auto; border: 0; background: none; color: var
   font: 600 13px/1.1 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
 }
 #apps :is(a, button) { flex: 0 0 64px }
+.actions :is(a, button) { min-height: 44px; max-width: 96px }
