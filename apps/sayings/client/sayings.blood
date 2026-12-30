@@ -1,0 +1,691 @@
+/// Sayings: what the page knows, and what changes it. view.blood draws it.
+/// What the server sends and is sent is the rules package's own types (sayings/), as their JSON. Writing a saying down and deleting
+/// one go to the shared worker's queue (web/blood-web/sw.js), so they wait on the device with no signal and go in the order they
+/// were made; the server takes each once, by the saying's id. Everything else needs a connection, as on the canvas page.
+namespace sayings.client
+
+pub const HOME: str = "/next/index.html"
+
+/// Where the page is: home, `all`, `settings`, or `theirs` (the family `of`), or a link someone opened (`invite`). The canvas page
+/// uses the same words after the `?`.
+@derive(Eq, Show, Default, web.Wire)
+pub struct Place {
+    pub screen: str = ""
+    pub of: str = ""
+    pub invite: str = ""
+}
+
+priv fn asked(query: str, key: str) -> str { (try std.url.query_param(query, key)).ok() ?? "" }
+
+pub fn Place.of(address: str) -> Place {
+    let query = address.split("?").get_cloned(1) ?? ""
+    Place { screen: asked(query, "show"), of: asked(query, "of"), invite: asked(query, "invite") }
+}
+
+pub fn Place.address(p: Place) -> str {
+    let parts: Vec<str> = []
+    if !p.screen.is_empty() { parts.push("show=${txt.url_part(p.screen)}") }
+    if !p.of.is_empty() { parts.push("of=${txt.url_part(p.of)}") }
+    if !p.invite.is_empty() { parts.push("invite=${txt.url_part(p.invite)}") }
+    if parts.is_empty() { HOME } else { "$HOME?${std.text.join(parts, "&")}" }
+}
+
+impl web.Route for Place {
+    fn parse(path: str) -> Option<Self> { .Some(Place.of(path)) }
+    fn href(p: Self) -> str { p.address() }
+}
+
+/// When the reader's clock changes: from `from`, in seconds since 1970, it's `offset` seconds ahead of UTC.
+@derive(std.Json, Eq, Show, Default, web.Wire)
+pub struct Turn {
+    pub from: i64 = 0
+    pub offset: i64 = 0
+}
+
+/// The kid last quoted in a family, as this device remembers it (the canvas page's `sayings.kept.kid <family>`).
+@derive(std.Json, Eq, Show, Default, web.Wire)
+pub struct Quoted {
+    pub family: str = ""
+    pub kid: str = ""
+}
+
+/// What adapter.js tells the island when it opens: a fresh id for this page's writes, now and the clock's turns, and what this
+/// device remembers (the name they sign with, and who they last quoted in each family).
+@derive(std.Json, Default)
+pub struct Told {
+    pub seed: str = ""
+    pub now: i64 = 0
+    pub turns: Vec<Turn> = []
+    pub name: str = ""
+    pub kids: Vec<Quoted> = []
+}
+
+/// The props: schema 1, then Told's JSON as a str goes on the wire (web/blood-web/start.js `props`).
+@derive(Default)
+pub struct Opened { pub told: Told = Told {} }
+
+impl web.Wire for Opened {
+    fn schema() -> u64 { 1 }
+    fn put(o: Self, mut out: web.WireOut) { out.str(std.json.encode(o.told)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(told) = try std.json.decode<Told>(src.str()?) else { fail .BadData }
+        Opened { told }
+    }
+}
+
+/// Everything they see of a family, as the server sent it, with their own changes in it. sayings.View is shared with the server,
+/// which doesn't know blood-web, so it's kept as its JSON.
+pub struct Seen { pub view: sayings.View = sayings.View {} }
+
+impl web.Wire for Seen {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "sayings.client.Seen:json") }
+    fn put(s: Self, mut out: web.WireOut) { out.str(std.json.encode(s.view)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(view) = try std.json.decode<sayings.View>(src.str()?) else { fail .BadData }
+        Seen { view }
+    }
+}
+
+/// What a link someone opened offers, in the same way.
+pub struct Offer { pub info: sayings.InviteInfo = sayings.InviteInfo { status: "" } }
+
+impl web.Wire for Offer {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "sayings.client.Offer:json") }
+    fn put(o: Self, mut out: web.WireOut) { out.str(std.json.encode(o.info)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(info) = try std.json.decode<sayings.InviteInfo>(src.str()?) else { fail .BadData }
+        Offer { info }
+    }
+}
+
+/// A link just made, to pass on.
+@derive(Eq, Show, Default, web.Wire)
+pub struct Link {
+    pub kind: str = ""
+    pub url: str = ""
+}
+
+/// Photos chosen for saying `id`, which adapter.js holds as `held` until they're sent.
+@derive(Eq, Show, Default, web.Wire)
+pub struct Held {
+    pub id: str = ""
+    pub held: str = ""
+}
+
+@derive(Eq, Show, web.Wire)
+pub enum Load { Loading, SignedOut, Ready, Failed(str) }
+
+/// What's asked before it's done. Each names what it's about, so a list that has changed since takes nothing else.
+@derive(Eq, Show, web.Wire)
+pub enum Ask { Delete(str), Leave(str), Remove(str), StopSeeing(str), StopSharing(str), RemoveKid(str) }
+
+/// The form that's open. A kid's is by id, or "" for a new one; adding photos is to saying `id`.
+@derive(Eq, Show, web.Wire)
+pub enum Sheet { Closed, Write, AddPhotos(str), Rename, Kid(str), NewFamily, Sure(Ask) }
+
+@derive(web.Wire)
+pub struct State {
+    pub place: Place = Place {}
+    pub seen: Seen = Seen {}
+    pub load: Load = .Loading
+    /// Whether the server has answered on this visit, and whether the last time it was asked there was no connection.
+    pub fresh: bool = false
+    pub away: bool = false
+    /// The clock when the page opened, and its turns; this page's id for its writes, and how many it has made.
+    pub now: i64 = 0
+    pub turns: Vec<Turn> = []
+    pub seed: str = ""
+    pub made: u64 = 0
+    /// The writes the server hasn't answered yet, by key, and how many wait in the worker's queue.
+    pub flying: Vec<str> = []
+    pub waiting: u64 = 0
+    /// Whether the queue has been asked about once, and is being asked now.
+    pub started: bool = false
+    pub polling: bool = false
+    pub polls: u64 = 0
+    /// The one from the archive, the one just written, and how many times another was asked for.
+    pub picked: str = ""
+    pub saved: str = ""
+    pub turn: u64 = 0
+    /// A saying with no words whose photos are on the way: it's kept only if they arrive.
+    pub bare: str = ""
+    /// What was written and turned down, to put right and try again.
+    pub draft: str = ""
+    /// Photos waiting for their saying to reach the server, and the ones being sent now.
+    pub held: Vec<Held> = []
+    pub sending: Option<Held> = .None
+    /// The name to sign with, and who was quoted last in each family.
+    pub name: str = ""
+    pub kids: Vec<Quoted> = []
+    /// The form that's open, what's typed in it, and why what was is no good.
+    pub sheet: Sheet = .Closed
+    pub fields: Vec<str> = []
+    pub problem: str = ""
+    /// Something only the server can do is on its way.
+    pub busy: bool = false
+    pub trouble: str = ""
+    pub link: Option<Link> = .None
+    pub offer: Option<Offer> = .None
+    pub into: str = ""
+    /// What's typed in the search.
+    pub typed: str = ""
+    /// How many times the page has looked again. A timer is set once for each name, so each look names the next.
+    pub looks: u64 = 0
+}
+
+pub enum Msg {
+    Went(Place)
+    /// What this device kept, what the server says now, and what waits in the worker's queue.
+    Kept(Result<web.Reply, web.FetchErr>)
+    Got(Result<web.Reply, web.FetchErr>)
+    Queued(Result<web.Reply, web.FetchErr>)
+    Poll
+    Again
+    /// The answer to a write the worker queues, by its key.
+    Wrote(str, Result<web.Reply, web.FetchErr>)
+    /// Answers to what needs a connection: a change, one that moves to another family, a link made, what a link offers.
+    Done(Result<web.Reply, web.FetchErr>)
+    Moved(Result<web.Reply, web.FetchErr>)
+    Made(Result<web.Reply, web.FetchErr>)
+    Offered(Result<web.Reply, web.FetchErr>)
+    /// What adapter.js says the photos it sent came to, as {"key", "status", "body"}.
+    Sent(str)
+    Write
+    Another
+    AddPhotos(str)
+    Ask(Ask)
+    Family(u64)
+    Rename
+    Kid(str)
+    CancelInvite(str)
+    Invite(str)
+    NewFamily
+    Accept
+    Into(str)
+    Search(str)
+    Typed(u64, str)
+    Close
+    Submit(web.Form)
+}
+
+/// The view the page drew is kept here by the worker, its own changes in it, whichever family it's of.
+pub const VIEW: str = "/api/view"
+pub const KEEP: str = "/api/view?keep"
+pub const KEPT: str = "/api/view?kept"
+/// What the worker's queue of writes holds (any path under the queued `/api/families/` will do).
+pub const QUEUE: str = "/api/families/?queued"
+
+pub const NONSENSE: str = "The server's answer didn't make sense. Reload the page."
+pub const NO_CONNECTION: str = "No connection, so that wasn't done. Try again when there is."
+pub const NOTHING_HERE: str = "No connection, and your sayings aren't on this device yet."
+pub const SIGN_AGAIN: str = "Sign in again, and what's waiting will be sent."
+
+/// How often an open page looks for news, and how soon it asks again about what's waiting, in seconds.
+pub const EVERY: i64 = 600
+pub const POLL: i64 = 2
+
+/// An answer adapter.js passes on.
+@derive(std.Json)
+pub struct Answer {
+    pub key: str = ""
+    pub status: u64 = 0
+    pub body: str = ""
+}
+
+/// What the worker says waits, and what the server turned down since it was last asked.
+@derive(std.Json)
+pub struct Refused {
+    pub method: str = ""
+    pub path: str = ""
+    pub status: u64 = 0
+    pub why: str = ""
+}
+
+@derive(std.Json)
+pub struct Queue {
+    pub waiting: u64 = 0
+    pub signedOut: bool = false
+    pub refused: Vec<Refused> = []
+}
+
+pub fn sign_in_at(p: Place) -> str { "/auth/signin?return=${txt.url_part(p.address())}" }
+
+/// `iso`, on the reader's clock.
+pub fn State.local(s: State, iso: str) -> Option<std.time.DateTime> {
+    let t = std.time.parse_rfc3339(iso) catch { _ => return .None }
+    let seconds = t.ns / 1_000_000_000
+    let offset: i64 = 0
+    for turn in s.turns { if turn.from <= seconds { offset = turn.offset } }
+    .Some(std.time.at_offset(t, offset))
+}
+
+pub fn State.view(s: State) -> sayings.View { s.seen.view.clone() }
+
+/// A UUID of this page's own: the seed's first 24 characters (a fresh one each visit), then `n` as 12 hex digits.
+pub fn id_of(seed: str, n: u64) -> str {
+    let digits = "0123456789abcdef"
+    let tail = ""
+    for i in 0..12u64 {
+        let d = (n >> ((11 - i) * 4)) & 15
+        tail = "$tail${digits[d..d + 1]}"
+    }
+    "${if seed.len() >= 24 { seed[0..24].clone() } else { "00000000-0000-4000-8000-" }}$tail"
+}
+
+/// Whether what's on screen has changes the server hasn't answered: its copies would take them away until it has.
+pub fn State.ahead(s: State) -> bool { !s.flying.is_empty() || s.waiting > 0 }
+
+/// The family's page, at the server.
+priv fn State.at(s: State) -> str { "/api/families/${s.seen.view.family}" }
+
+priv fn State.look(s: State, mut c: web.Cmds<Msg>) {
+    c.fetch("view", if s.seen.view.family.is_empty() { VIEW } else { "$VIEW/${s.seen.view.family}" })
+}
+
+/// Has the worker keep what's drawn, so it opens like this with no signal.
+priv fn State.keep(s: State, mut c: web.Cmds<Msg>) {
+    c.fetch("keep", KEEP, web.FetchOptions { method: .Put, body: .Json(std.json.encode(s.seen.view)) })
+}
+
+/// Shows `v`. Another family than the one before starts over: nothing just saved, and who they quote there.
+priv fn State.show(mut s: State, v: sayings.View) {
+    if v.family != s.seen.view.family { s.saved = "" }
+    s.seen = Seen { view: v.clone() }
+    s.load = .Ready
+    if s.seen.view.find(s.picked) is .None { s.pick_another() }
+}
+
+/// Shows the server's copy and keeps it, unless changes it doesn't have yet are on screen.
+priv fn State.take(mut s: State, body: str, mut c: web.Cmds<Msg>) {
+    let .Ok(v) = try std.json.decode<sayings.View>(body) else { s.trouble = NONSENSE; return }
+    if s.ahead() { return }
+    s.show(v)
+    s.keep(mut c)
+}
+
+/// Shows a saying from the archive other than the one there now, when there's another.
+priv fn State.pick_another(mut s: State) {
+    let ids: Vec<str> = []
+    for x in s.seen.view.entries { if x.id != s.picked && x.id != s.saved { ids.push(x.id.clone()) } }
+    if ids.is_empty() {
+        if s.seen.view.find(s.picked) is .None { s.picked = "" }
+        return
+    }
+    s.turn += 1
+    s.picked = ids[web.wire_hash(web.FNV_OFFSET, "${s.seed}-${s.turn}") % ids.len()].clone()
+}
+
+/// The kid last quoted in the family on screen.
+pub fn State.kid(s: State) -> str {
+    for q in s.kids { if q.family == s.seen.view.family { return q.kid.clone() } }
+    ""
+}
+
+/// The name they sign with: the one they last used, or the first part of their email.
+pub fn State.signing(s: State) -> str {
+    if !s.name.is_empty() { return s.name.clone() }
+    for m in s.seen.view.members { if m.me { return txt.first_name(m.email) } }
+    ""
+}
+
+/// What the server said when asked for the view, or why there's nothing.
+priv fn State.took(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bool, mut c: web.Cmds<Msg>) {
+    match reply {
+        .Ok(r) => {
+            let .Ok(v) = try std.json.decode<sayings.View>(r.text()) else {
+                if !kept { s.load = .Failed(NONSENSE) }
+                return
+            }
+            // A kept copy never replaces what the server has said.
+            if kept { if !s.fresh { s.show(v) }; return }
+            s.fresh = true
+            s.away = false
+            if s.ahead() { return }
+            s.show(v)
+            s.keep(mut c)
+        },
+        // The worker forgets what it kept when the server says this.
+        .Err(.Status(401, _)) => { if !kept { s.signed_out() } },
+        .Err(.Status(code, why)) if code != 504u16 => { if !kept && s.load != .Ready { s.load = .Failed(if why.is_empty() { "Sayings didn't open (the server said $code). Try again." } else { why.clone() }) } },
+        // The worker says 504 when there's no connection.
+        .Err(_) => {
+            if kept { return }
+            s.away = true
+            if s.load == .Loading { s.load = .Failed(NOTHING_HERE) }
+        },
+    }
+}
+
+/// Forgets everything of theirs on this page.
+priv fn State.signed_out(mut s: State) {
+    s.load = .SignedOut
+    s.seen = Seen {}
+    s.fresh = false
+    s.sheet = .Closed
+    s.link = .None
+}
+
+/// What the worker says waits.
+priv fn State.queued(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+    s.polling = false
+    let first = !s.started
+    s.started = true
+    // No worker yet, on the first visit: nothing can be waiting.
+    let .Ok(r) = reply else { if first { s.look(mut c) }; return }
+    let q = std.json.decode<Queue>(r.text()) catch { _ => Queue {} }
+    let before = s.waiting
+    s.waiting = q.waiting
+    // Each refusal is told once: the server's words, and its copy, which hasn't the change.
+    for x in q.refused { s.trouble = if x.why.is_empty() { "That wasn't saved (the server said ${x.status})." } else { x.why.clone() } }
+    if q.signedOut && q.waiting > 0 { s.trouble = SIGN_AGAIN }
+    if q.waiting == 0 && (first || before > 0 || !q.refused.is_empty()) { s.look(mut c) }
+    if q.waiting > 0 { s.away = true }
+}
+
+/// Sends a write the worker queues: it names itself (`X-Op`, from this page's seed) and says when it was made (`X-Made-At`).
+priv fn State.send(mut s: State, key: str, method: web.Method, path: str, body: str, at: str, mut c: web.Cmds<Msg>) {
+    s.made += 1
+    s.flying.push(key.clone())
+    let headers: Vec<(str, str)> = [("X-Op", "${s.seed}-${s.made}"), ("X-Made-At", if at.is_empty() { s.opened_at() } else { at.clone() })]
+    c.fetch(key, path, web.FetchOptions { method, body: if body.is_empty() { .None } else { .Json(body.clone()) }, headers })
+}
+
+/// When the page opened, which is when a write was made if the page couldn't say.
+pub fn State.opened_at(s: State) -> str { std.time.format_rfc3339(std.time.Timestamp { ns: s.now * 1_000_000 }) }
+
+/// Writes a saying down: on screen at once, and at the server when it can be. `held` names the photos adapter.js holds for it.
+pub fn State.write_down(mut s: State, text: str, name: str, who: str, held: str, at: str, mut c: web.Cmds<Msg>) {
+    if text.trim().is_empty() && held.is_empty() { s.close(); return }
+    if txt.count_chars(text.trim()) > sayings.MAX_TEXT {
+        s.fields = [text.clone(), name.clone(), who.clone()]
+        s.problem = "Keep it under ${sayings.MAX_TEXT} characters."
+        return
+    }
+    s.close()
+    s.name = txt.squished(name)
+    let family = s.seen.view.family.clone()
+    for k in s.seen.view.kids {
+        if k.name == who {
+            let kept: Vec<Quoted> = [Quoted { family: family.clone(), kid: k.id.clone() }]
+            for q in s.kids { if q.family != family { kept.push(q.clone()) } }
+            s.kids = kept
+        }
+    }
+    s.draft = ""
+    s.made += 1
+    let n = sayings.NewSaying { id: id_of(s.seed, s.made), text: text.trim(), authorName: s.name.clone(), kidId: s.kid(), photos: if held.is_empty() { 0 } else { 1 } }
+    s.seen.view.add_here(n)
+    s.saved = n.id.clone()
+    if !held.is_empty() { s.held.push(Held { id: n.id.clone(), held: held.clone() }) }
+    if n.text.is_empty() { s.bare = n.id.clone() }
+    s.keep(mut c)
+    let path = "${s.at()}/entries"
+    s.send("add ${n.id}", .Post, path, std.json.encode(n), at, mut c)
+}
+
+/// Takes a saying off the screen and sends its deletion.
+priv fn State.delete(mut s: State, id: str, at: str, mut c: web.Cmds<Msg>) {
+    s.seen.view.remove_here(id)
+    if s.saved == id { s.saved = "" }
+    if s.picked == id { s.pick_another() }
+    s.keep(mut c)
+    let path = "${s.at()}/entries/$id"
+    s.send("remove $id", .Delete, path, "", at, mut c)
+}
+
+/// A saying was turned down: its words go back in the form.
+priv fn State.take_back(mut s: State, id: str, mut c: web.Cmds<Msg>) {
+    if s.seen.view.find(id) is .Some(x) { s.draft = x.text.clone() }
+    s.seen.view.remove_here(id)
+    if s.saved == id { s.saved = "" }
+    if s.bare == id { s.bare = "" }
+    s.held = s.held.filter(|h: Held| -> bool { h.id != id })
+    s.keep(mut c)
+}
+
+/// Its photos didn't go, so a saying with nothing but photos has nothing: it comes back off.
+priv fn State.drop_bare(mut s: State, id: str, mut c: web.Cmds<Msg>) {
+    s.bare = ""
+    s.delete(id, "", mut c)
+    s.trouble = "The photos didn't go, so nothing was saved. Try again."
+}
+
+/// Has adapter.js send the photos it holds as `held` to saying `id`.
+priv fn State.send_photos(mut s: State, id: str, held: str) {
+    if s.sending is .Some(_) { s.trouble = "Some photos are still on their way. Add these once they're in."; return }
+    s.sending = .Some(Held { id: id.clone(), held: held.clone() })
+}
+
+/// The answer to a write the worker queues: at once, or 202 while it waits there.
+pub fn State.wrote(mut s: State, key: str, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+    s.flying = s.flying.filter(|k: str| -> bool { k != key })
+    let adding = key.starts_with("add ")
+    let id = if adding { key[4..].clone() } else { key.replace("remove ", "") }
+    let held: Option<Held> = .None
+    if adding { for h in s.held { if h.id == id { held = .Some(h.clone()) } } }
+    if adding { s.held = s.held.filter(|h: Held| -> bool { h.id != id }) }
+    match reply {
+        .Ok(r) => {
+            if r.status == 202u16 {
+                // It waits on the device; photos can't wait with it.
+                s.waiting += 1
+                s.away = true
+                if held is .Some(_) {
+                    if s.bare == id { s.drop_bare(id, mut c) } else { s.trouble = "No connection, so the photos weren't added. Add them to the saying later." }
+                }
+                return
+            }
+            if held is .Some(h) { s.send_photos(id, h.held) }
+            s.take(r.text(), mut c)
+        },
+        .Err(.Aborted) => {},
+        .Err(.Status(code, why)) => {
+            if adding { s.take_back(id, mut c) }
+            s.trouble = if why.is_empty() { "That wasn't saved (the server said $code)." } else { why.clone() }
+            s.look(mut c)
+        },
+        // No worker took it (the first visit): it's gone, so it comes back off.
+        .Err(_) => {
+            if adding { s.take_back(id, mut c) }
+            s.trouble = "No connection, so that wasn't saved. Try again when there is."
+        },
+    }
+}
+
+/// What adapter.js says the photos it sent came to.
+priv fn State.sent(mut s: State, said: str, mut c: web.Cmds<Msg>) {
+    let a = std.json.decode<Answer>(said) catch { _ => Answer {} }
+    s.sending = .None
+    if a.status == 401 { s.signed_out(); return }
+    let bare = a.key == s.bare && !s.bare.is_empty()
+    if bare { s.bare = "" }
+    if a.status == 200 { s.take(a.body, mut c); return }
+    if bare { s.drop_bare(a.key, mut c); return }
+    s.trouble = if a.status == 0 { "No connection, so the photos weren't added. Add them to the saying later." } else if a.body.is_empty() { "The photos weren't added." } else { a.body.clone() }
+    // Some may have been added before one failed.
+    s.look(mut c)
+}
+
+/// Asks the server for something only it can do, now. The answer is the view as it then is.
+priv fn State.now(mut s: State, key: str, method: web.Method, path: str, body: str, mut c: web.Cmds<Msg>) {
+    s.trouble = ""
+    s.busy = true
+    c.fetch(key, path, web.FetchOptions { method, body: if body.is_empty() { .None } else { .Json(body.clone()) } })
+}
+
+/// The answer to something only the server can do. `moved` is one that goes to the family it answers with.
+priv fn State.done(mut s: State, reply: Result<web.Reply, web.FetchErr>, moved: bool, mut c: web.Cmds<Msg>) {
+    s.busy = false
+    match reply {
+        .Ok(r) => {
+            if !moved { s.take(r.text(), mut c); return }
+            let .Ok(v) = try std.json.decode<sayings.View>(r.text()) else { s.trouble = NONSENSE; return }
+            s.show(v)
+            s.keep(mut c)
+            s.offer = .None
+            c.navigate(HOME)
+        },
+        .Err(.Aborted) => {},
+        .Err(.Status(401, _)) => s.signed_out(),
+        .Err(.Status(code, why)) => s.trouble = if why.is_empty() { "That didn't work (the server said $code)." } else { why.clone() },
+        .Err(_) => s.trouble = NO_CONNECTION,
+    }
+}
+
+priv fn State.open(mut s: State, move sheet: Sheet, move fields: Vec<str>) {
+    s.sheet = sheet
+    s.fields = fields
+    s.problem = ""
+    s.trouble = ""
+}
+
+priv fn State.close(mut s: State) {
+    s.sheet = .Closed
+    s.fields = []
+    s.problem = ""
+}
+
+/// The family a share someone opened is for: the one they chose, or the one on screen.
+pub fn State.into_family(s: State) -> str { if s.into.is_empty() { s.seen.view.family.clone() } else { s.into.clone() } }
+
+priv fn State.accept(mut s: State, how: sayings.Accept, mut c: web.Cmds<Msg>) {
+    let path = "/api/invites/${s.place.invite}/accept"
+    s.now("moved", .Post, path, std.json.encode(how), mut c)
+}
+
+/// Does what was asked, once they're sure.
+priv fn State.sure(mut s: State, what: Ask, at: str, mut c: web.Cmds<Msg>) {
+    let base = s.at()
+    match what {
+        .Delete(id) => s.delete(id, at, mut c),
+        .Leave(email) => s.now("moved", .Post, "$base/members/remove", std.json.encode(sayings.Who { email: email.clone() }), mut c),
+        .Remove(email) => s.now("done", .Post, "$base/members/remove", std.json.encode(sayings.Who { email: email.clone() }), mut c),
+        .StopSeeing(id) => s.now("done", .Delete, "$base/shares/seeing/$id", "", mut c),
+        .StopSharing(id) => s.now("done", .Delete, "$base/shares/sharing/$id", "", mut c),
+        .RemoveKid(id) => s.now("done", .Delete, "$base/kids/$id", "", mut c),
+    }
+}
+
+/// Does what was filled in.
+priv fn State.submit(mut s: State, f: web.Form, mut c: web.Cmds<Msg>) {
+    let first = f.get("first") ?? s.fields.get_cloned(0) ?? ""
+    let second = f.get("second") ?? s.fields.get_cloned(1) ?? ""
+    let third = f.get("third") ?? s.fields.get_cloned(2) ?? ""
+    let held = f.get("held") ?? ""
+    let at = f.get("at") ?? ""
+    let base = s.at()
+    match s.sheet.clone() {
+        .Write => s.write_down(first, second, third, held, at, mut c),
+        .AddPhotos(id) => { s.close(); if !held.is_empty() { s.send_photos(id, held) } },
+        .Rename => {
+            if first.trim().is_empty() { return }
+            s.close()
+            s.now("done", .Put, base, std.json.encode(sayings.Rename { name: first }), mut c)
+        },
+        .Kid(id) => {
+            if first.trim().is_empty() { return }
+            s.close()
+            let body = std.json.encode(sayings.NewKid { name: first, birthDate: second })
+            if id.is_empty() { s.now("done", .Post, "$base/kids", body, mut c) } else { s.now("done", .Put, "$base/kids/$id", body, mut c) }
+        },
+        .NewFamily => {
+            if first.trim().is_empty() { s.problem = "Give your family a name."; return }
+            let kids: Vec<sayings.NewKid> = if second.trim().is_empty() { [] } else { [sayings.NewKid { name: second, birthDate: third }] }
+            s.close()
+            if s.place.invite.is_empty() { s.now("moved", .Post, "/api/families", std.json.encode(sayings.NewFamily { name: first, kids }), mut c) }
+            else { s.accept(sayings.Accept { name: first, kids }, mut c) }
+        },
+        .Sure(what) => { s.close(); s.sure(what, at, mut c) },
+        .Closed => {},
+    }
+}
+
+priv fn State.make_link(mut s: State, kind: str, mut c: web.Cmds<Msg>) {
+    let path = "${s.at()}/invites"
+    s.now("made", .Post, path, std.json.encode(sayings.Kind { kind: kind.clone() }), mut c)
+}
+
+pub fn init(move o: Opened) -> State {
+    State { now: o.told.now, turns: o.told.turns.clone(), seed: o.told.seed.clone(), name: o.told.name.clone(), kids: o.told.kids.clone() }
+}
+
+pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) { c.fetch("kept", KEPT) }
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    let v = s.view()
+    match move msg {
+        .Went(place) => {
+            if !place.invite.is_empty() && place.invite != s.place.invite {
+                s.offer = .None
+                c.fetch("offer", "/api/invites/${place.invite}")
+            }
+            s.trouble = ""
+            s.link = .None
+            s.close()
+            s.place = place
+        },
+        // What was kept shows at once; then what waits is asked about, and the server once nothing does.
+        .Kept(reply) => { s.took(reply, true, mut c); s.polling = true; c.fetch("queued", QUEUE) },
+        .Got(reply) => s.took(reply, false, mut c),
+        .Queued(reply) => s.queued(reply, mut c),
+        .Poll => { s.polls += 1; s.polling = true; c.fetch("queued", QUEUE) },
+        .Again => { s.looks += 1; if !s.busy { s.look(mut c) } },
+        .Wrote(key, reply) => s.wrote(key, reply, mut c),
+        .Done(reply) => s.done(reply, false, mut c),
+        .Moved(reply) => s.done(reply, true, mut c),
+        .Made(reply) => {
+            s.busy = false
+            match reply {
+                .Ok(r) => {
+                    let .Ok(made) = try std.json.decode<sayings.Made>(r.text()) else { s.trouble = NONSENSE; return }
+                    s.take(std.json.encode(made.view), mut c)
+                    s.link = .Some(Link { kind: made.invite.kind.clone(), url: made.invite.url.clone() })
+                },
+                other => s.done(other, false, mut c),
+            }
+        },
+        .Offered(reply) => match reply {
+            .Ok(r) => match try std.json.decode<sayings.InviteInfo>(r.text()) {
+                .Ok(info) => s.offer = .Some(Offer { info }),
+                .Err(_) => s.trouble = NONSENSE,
+            },
+            .Err(.Status(401, _)) => s.signed_out(),
+            .Err(.Status(_, why)) => s.trouble = why.clone(),
+            .Err(_) => s.trouble = NO_CONNECTION,
+        },
+        .Sent(said) => s.sent(said, mut c),
+        .Write => {
+            let who = if v.kid(s.kid()) is .Some(k) { k.name.clone() } else if v.kids.is_empty() { "" } else { v.kids[0].name.clone() }
+            s.open(.Write, [s.draft.clone(), s.signing(), who])
+        },
+        .Another => s.pick_another(),
+        .AddPhotos(id) => s.open(.AddPhotos(id), []),
+        .Ask(what) => s.open(.Sure(what), []),
+        .Family(i) => { if i < v.families.len() { let id = v.families[i].id.clone(); s.now("moved", .Get, "$VIEW/$id", "", mut c) } },
+        .Rename => s.open(.Rename, [v.family_name()]),
+        .Kid(id) => {
+            let fields: Vec<str> = ["", ""]
+            for k in v.kids { if k.id == id { fields = [k.name.clone(), (k.birthDate ?? "").clone()] } }
+            s.open(.Kid(id), fields)
+        },
+        .CancelInvite(token) => { s.link = .None; let path = "${s.at()}/invites/$token"; s.now("done", .Delete, path, "", mut c) },
+        .Invite(kind) => s.make_link(kind, mut c),
+        .NewFamily => s.open(.NewFamily, ["", "", ""]),
+        .Accept => { let how = sayings.Accept { familyId: s.into_family() }; s.accept(how, mut c) },
+        .Into(id) => s.into = id,
+        .Search(text) => s.typed = text,
+        .Typed(i, text) => { while s.fields.len() <= i { s.fields.push("") }; s.fields[i] = text },
+        .Close => s.close(),
+        .Submit(f) => s.submit(f, mut c),
+    }
+}
+
+pub fn part() -> web.Part<State, Msg, Opened> {
+    let p = web.Part.from("sayings", init, draw, on)
+    web.Part.on_mount(move p, mount)
+}
+
+pub fn islands(mut b: web.Bundle) { b.add(part()) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }

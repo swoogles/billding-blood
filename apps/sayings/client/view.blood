@@ -1,0 +1,492 @@
+/// What's on Sayings' screens: home, every saying, settings, a link someone opened, and the forms they open. sayings.css lays it out.
+namespace sayings.client
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.on_route() { move place: Place => .Went(move place) }
+    v.on_fetch("kept") { move reply => .Kept(move reply) }
+    v.on_fetch("view") { move reply => .Got(move reply) }
+    v.on_fetch("queued") { move reply => .Queued(move reply) }
+    v.on_fetch("done") { move reply => .Done(move reply) }
+    v.on_fetch("moved") { move reply => .Moved(move reply) }
+    v.on_fetch("made") { move reply => .Made(move reply) }
+    v.on_fetch("offer") { move reply => .Offered(move reply) }
+    for key in s.flying {
+        let k = key.clone()
+        v.on_fetch(key) { move reply => .Wrote(k.clone(), move reply) }
+    }
+    match s.load {
+        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Opening Sayings…") } },
+        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+            v.h1() { v => v.text("Sayings") }
+            v.p() { v => v.text(if s.place.invite.is_empty() { "Sign in to see your family's sayings." } else { "You've been sent a link. Sign in to open it, with whatever account you like." }) }
+            // data-native: blood-web's router leaves it to the browser, since signing in is another page.
+            v.link(sign_in_at(s.place), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
+        },
+        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+            v.h1() { v => v.text("Sayings") }
+            v.p(role: "alert") { v => v.text(why) }
+            v.button("again", "Try again", .Again, class: "primary")
+        },
+        .Ready => {
+            v.after("again-${s.looks}", std.time.seconds(EVERY), .Again)
+            if s.waiting > 0 && !s.polling { v.after("poll-${s.polls}", std.time.seconds(POLL), .Poll) }
+            screen(s, mut v)
+            actions(s, mut v)
+            sheet(s, mut v)
+            adapter_parts(s, mut v)
+        },
+    }
+}
+
+/// What adapter.js reads and answers through (it does what blood-web has no command for): photos to send, the field it answers
+/// with, and what this device remembers, under the canvas page's own keys.
+priv fn adapter_parts(s: State, mut v: web.View<Msg>) {
+    v.el("input", key: "sent", hidden: true) { v =>
+        v.attr("type", "hidden")
+        v.attr("name", "sent")
+        v.on(web.INPUT) { e => .Some(.Sent(e.value.clone())) }
+    }
+    if s.sending is .Some(h) {
+        let key = "send-${h.id}"
+        let path = "/api/families/${s.seen.view.family}/entries/${h.id}/photos"
+        v.span(key: key, hidden: true) { v => v.attr("data-send", h.id); v.attr("data-held", h.held); v.attr("data-path", path) }
+    }
+    if !s.name.is_empty() { v.span(key: "keep-name", hidden: true) { v => v.attr("data-keep", "name"); v.attr("data-value", s.name) } }
+    for q in s.kids {
+        let key = "keep-kid-${q.family}"
+        v.span(key: key, hidden: true) { v => v.attr("data-keep", "kid ${q.family}"); v.attr("data-value", q.kid) }
+    }
+}
+
+/// Whether there's a family on screen, and which part of it.
+priv fn State.screen(s: State) -> str {
+    if s.seen.view.families.is_empty() || !s.place.invite.is_empty() { "" } else { s.place.screen.clone() }
+}
+
+/// What to say when passing on a link.
+pub fn link_words(kind: str, family: str) -> str {
+    if kind == "join" { "Join $family on Sayings." }
+    else if kind == "share" { "$family would like to share their kids' sayings with your family." }
+    else { "Start your family's own Sayings: a place to write down the funny and sweet things your kids say." }
+}
+
+/// How what's waiting stands, along the way.
+pub fn State.status(s: State) -> str {
+    let waiting = if s.waiting > 0 { "${s.waiting} waiting to save" } else { "" }
+    if s.away { txt.dotted(["No connection", waiting]) } else { waiting }
+}
+
+priv fn screen(s: State, mut v: web.View<Msg>) {
+    let screen = s.screen()
+    let key = if !s.place.invite.is_empty() { "invite" } else if screen.is_empty() { "home" } else { screen.clone() }
+    v.main_el(key: key) { v =>
+        if !screen.is_empty() && screen != "" { header(s, mut v, screen) }
+        let status = s.status()
+        if !status.is_empty() { v.p(key: "away", class: "away", role: "status") { v => v.text(status) } }
+        if !s.trouble.is_empty() { v.p(key: "trouble", class: "failed", role: "alert") { v => v.text(s.trouble) } }
+        if !s.place.invite.is_empty() { invite(s, mut v) }
+        else if s.seen.view.families.is_empty() { welcome(s, mut v) }
+        else if screen == "all" { found(s, mut v, "") }
+        else if screen == "theirs" { found(s, mut v, s.place.of) }
+        else if screen == "settings" { settings(s, mut v) }
+        else { home(s, mut v) }
+    }
+}
+
+/// The way back, and where this is.
+priv fn header(s: State, mut v: web.View<Msg>, screen: str) {
+    let view = s.seen.view
+    let title = if screen == "all" { view.title() } else if screen == "settings" { "Family" } else {
+        let name: str = "Their sayings"
+        for f in view.seeing { if f.id == s.place.of { name = "From ${f.name}" } }
+        name
+    }
+    let back = if screen == "theirs" { Place { screen: "settings" } } else { Place {} }
+    v.header(key: "head") { v =>
+        v.link(back.address(), class: "back") { v => v.text(if screen == "theirs" { "‹ Family" } else { "‹ Sayings" }) }
+        v.h1() { v => v.text(title) }
+    }
+}
+
+priv fn note(mut v: web.View<Msg>, text: str) { v.p(class: "note") { v => v.text(text) } }
+
+/// A link that leads on, as a card.
+priv fn pick_link(mut v: web.View<Msg>, key: str, label: str, to: Place) {
+    v.link(to.address(), key: key, class: "pick") { v => v.span(class: "what") { v => v.text(label) } }
+}
+
+/// "Dec 11, 2026, 5:30 PM · Morgan, 2 years, 4 months old"
+priv fn when_said(s: State, x: sayings.Saying) -> str {
+    let from = if x.from is .Some(f) { "From ${f.name}" } else { "" }
+    let who = if x.kid is .Some(k) { k.name.clone() } else { "" }
+    let .Some(at) = s.local(x.createdAt) else { return txt.dotted([from, "Just now", who]) }
+    if x.kid is .Some(k) && k.birthDate is .Some(b) && (try std.time.parse_date(b)).ok() is .Some(born) { who = "$who, ${txt.age(born, at.date)}" }
+    txt.dotted([from, txt.day_and_time(at), who])
+}
+
+/// A saying, with what can be done with it.
+priv fn card(s: State, mut v: web.View<Msg>, x: sayings.Saying) {
+    let key = "saying-${x.id}"
+    v.el("article", key: key, class: "card quote") { v =>
+        v.p(class: "when") { v => v.text(when_said(s, x)) }
+        if !x.text.is_empty() { v.el("blockquote") { v => v.p() { v => v.text(x.text) } } }
+        v.div(class: "foot") { v =>
+            v.p(class: "by") { v => if !x.authorName.is_empty() { v.text("written by ${x.authorName}") } }
+            if !x.photos.is_empty() {
+                // adapter.js opens them over the page, as the canvas page does (web/photos.js).
+                let links: Vec<str> = []
+                for p in x.photos { links.push("/photos/$p") }
+                v.el("button", key: "photos", class: "quiet") { v =>
+                    v.attr("type", "button")
+                    v.attr("data-photos", std.json.encode(links))
+                    v.text(txt.counted(x.photos.len(), "photo"))
+                }
+            }
+            if x.from is .None && !x.createdAt.is_empty() && s.seen.view.canAddPhotos {
+                v.button("add-photos", if x.photos.is_empty() { "Add photo" } else { "Add" }, .AddPhotos(x.id.clone()), class: "quiet")
+            }
+            if x.mine { v.button("delete", "Delete", .Ask(.Delete(x.id.clone())), class: "quiet") }
+        }
+    }
+}
+
+priv fn home(s: State, mut v: web.View<Msg>) {
+    let view = s.seen.view
+    v.h1() { v => v.text(view.title()) }
+    if view.find(s.saved) is .Some(x) {
+        v.h2() { v => v.text("Saved") }
+        card(s, mut v, x)
+    }
+    v.h2() { v => v.text("From the archive") }
+    if view.find(s.picked) is .Some(x) {
+        card(s, mut v, x)
+        if view.entries.len() > 1 { v.button("another", "Another", .Another) }
+    } else { note(mut v, if view.entries.is_empty() { "Nothing written down yet." } else { "That's the only one so far." }) }
+    let own = view.search("", "").len()
+    v.nav(class: "picks", label: "More") { v =>
+        pick_link(mut v, "all", if own < 2 { "See all the sayings" } else { "See all $own sayings" }, Place { screen: "all" })
+        pick_link(mut v, "settings", "Family, kids and sharing", Place { screen: "settings" })
+    }
+}
+
+/// Every saying of this family, or of `from`, that the search finds.
+priv fn found(s: State, mut v: web.View<Msg>, from: str) {
+    let view = s.seen.view
+    v.field("search", "Search the sayings", s.typed, kind: .Search, placeholder: "Search") { move t => .Search(move t) }
+    let found = view.search(from, s.typed)
+    if !s.typed.trim().is_empty() || found.is_empty() { note(mut v, "${found.len()} of ${view.search(from, "").len()}") }
+    for x in found { card(s, mut v, x) }
+}
+
+/// A line: what it is, and buttons beside it.
+priv fn line(mut v: web.View<Msg>, key: str, text: str, body: (mut web.View<Msg>) -> ()) {
+    v.li(key: key) { v =>
+        v.span(class: "who") { v => v.text(text) }
+        body(mut v)
+    }
+}
+
+/// A setting to open: what it is, and a line about it.
+priv fn pick(mut v: web.View<Msg>, key: str, label: str, detail: str, move msg: Msg, chosen: bool = false) {
+    v.el("button", key: key, class: if chosen { "pick chosen" } else { "pick" }) { v =>
+        v.attr("type", "button")
+        if chosen { v.attr("aria-current", "true") }
+        v.on_click(msg.clone())
+        v.span(class: "what") { v => v.text(label) }
+        if !detail.is_empty() { v.span(class: "said") { v => v.text(detail) } }
+    }
+}
+
+priv fn settings(s: State, mut v: web.View<Msg>) {
+    let view = s.seen.view
+    if s.link is .Some(l) {
+        v.section(key: "link", class: "group") { v =>
+            v.h2() { v => v.text("Your link") }
+            note(mut v, "${link_words(l.kind, view.family_name())} It works once, for the next 14 days.")
+            v.div(class: "line") { v =>
+                v.p(class: "url") { v => v.text(l.url) }
+                v.el("button", key: "pass-on", class: "primary") { v =>
+                    v.attr("type", "button")
+                    v.attr("data-share", l.url)
+                    v.attr("data-share-text", link_words(l.kind, view.family_name()))
+                    v.text("Share")
+                }
+            }
+        }
+    }
+    if view.families.len() > 1 {
+        v.section(key: "families", class: "group") { v =>
+            v.h2() { v => v.text("Your families") }
+            for i in 0..view.families.len() {
+                let key = "family-$i"
+                pick(mut v, key, view.families[i].name, "", .Family(i), view.families[i].id == view.family)
+            }
+        }
+    }
+    v.section(key: "family", class: "group") { v =>
+        v.h2() { v => v.text("Family") }
+        pick(mut v, "rename", view.family_name(), "", .Rename)
+    }
+    v.section(key: "kids", class: "group") { v =>
+        v.h2() { v => v.text("Kids") }
+        for k in view.kids {
+            let key = "kid-${k.id}"
+            let born = if k.birthDate is .Some(b) && (try std.time.parse_date(b)).ok() is .Some(d) { "Born ${txt.day(d)}" } else { "" }
+            pick(mut v, key, k.name, born, .Kid(k.id.clone()))
+        }
+        v.button("add-kid", "Add a kid", .Kid(""))
+    }
+    v.section(key: "people", class: "group") { v =>
+        v.h2() { v => v.text("People") }
+        v.ul(class: "rows") { v =>
+            for m in view.members {
+                let key = "member-${m.email}"
+                let name = if m.me { "Leave" } else { "Remove ${m.email}" }
+                line(mut v, key, "${m.email}${if m.me { " (you)" } else { "" }}") { v =>
+                    v.button("remove", if m.me { "Leave" } else { "Remove" }, .Ask(if m.me { .Leave(m.email.clone()) } else { .Remove(m.email.clone()) }), class: "quiet", label: name)
+                }
+            }
+        }
+        v.button("join", "Invite someone to the family", .Invite("join"))
+    }
+    v.section(key: "sharing", class: "group") { v =>
+        v.h2() { v => v.text("Sharing") }
+        note(mut v, if view.seeing.is_empty() { "No other families share with you yet." } else { "Their sayings come up from the archive, and you can read their list." })
+        for f in view.seeing {
+            let key = "seeing-${f.id}"
+            let stop = "Stop seeing ${f.name}"
+            v.div(key: key, class: "beside") { v =>
+                pick_link(mut v, "theirs", "${f.name}  (${f.count})", Place { screen: "theirs", of: f.id.clone() })
+                v.button("stop", "Stop", .Ask(.StopSeeing(f.id.clone())), class: "quiet", label: stop)
+            }
+        }
+        if !view.sharing.is_empty() { note(mut v, "You share your sayings with:") }
+        v.ul(class: "rows") { v =>
+            for f in view.sharing {
+                let key = "sharing-${f.id}"
+                let stop = "Stop sharing with ${f.name}"
+                line(mut v, key, f.name) { v => v.button("stop", "Stop sharing", .Ask(.StopSharing(f.id.clone())), class: "quiet", label: stop) }
+            }
+        }
+        v.button("share", "Share ours with another family", .Invite("share"))
+        note(mut v, "Their photos and yours stay private either way.")
+    }
+    if !view.invites.is_empty() {
+        v.section(key: "invites", class: "group") { v =>
+            v.h2() { v => v.text("Unused links") }
+            v.ul(class: "rows") { v =>
+                for i in view.invites {
+                    let key = "invite-${i.token}"
+                    let until = if s.local(i.expiresAt) is .Some(d) { "until ${txt.day(d.date)}" } else { "" }
+                    let what = if i.kind == "join" { "Join the family" } else if i.kind == "share" { "See our sayings" } else { "Start a family" }
+                    let cancel = "Cancel: $what"
+                    line(mut v, key, txt.dotted([what, until])) { v => v.button("cancel", "Cancel", .CancelInvite(i.token.clone()), class: "quiet", label: cancel) }
+                }
+            }
+        }
+    }
+    v.section(key: "friends", class: "group") { v =>
+        v.h2() { v => v.text("Friends") }
+        note(mut v, "Sayings is invite-only. Send a friend a link to start their own family's.")
+        v.button("friend", "Invite a friend", .Invite("new_family"))
+        if view.canStart { v.button("another-family", "Start another family", .NewFamily) }
+    }
+}
+
+/// Signed in, but in no family yet.
+priv fn welcome(s: State, mut v: web.View<Msg>) {
+    v.h1() { v => v.text("Sayings") }
+    note(mut v, "A place to write down the funny and sweet things your kids say, and read them back years later.")
+    if s.seen.view.canStart { v.button("start", "Start your family's sayings", .NewFamily, class: "primary") }
+    else { note(mut v, "Sayings is invite-only. Ask someone in your family for a link to join, or a friend for a link to start your own.") }
+}
+
+/// What a link someone opened offers.
+priv fn invite(s: State, mut v: web.View<Msg>) {
+    v.h1() { v => v.text("Sayings") }
+    let .Some(o) = s.offer else {
+        if s.trouble.is_empty() { v.p(role: "status") { v => v.text("Loading…") } } else { pick_link(mut v, "home", "Go to Sayings", Place {}) }
+        return
+    }
+    let i = o.info
+    let family = i.familyName
+    let mine = s.seen.view.families
+    if i.status != "ok" {
+        note(mut v, if i.status == "used" { "That invite link has already been used. Ask for a new one." }
+            else if i.status == "expired" { "That invite link has expired. Ask for a new one." }
+            else { "That invite link isn't valid. Check you have the whole link." })
+    } else if i.kind == "join" && i.alreadyMember { note(mut v, "You're already in $family.") }
+    else if i.kind == "join" {
+        note(mut v, "You've been invited to join $family: a place to write down the funny and sweet things the kids say.")
+        v.button("accept", "Join $family", .Accept, class: "primary", disabled: s.busy)
+    } else if i.kind == "share" && mine.is_empty() {
+        note(mut v, "$family would like to share their kids' sayings with your family, but you don't have a family here yet. Ask whoever sent this for a link to start one.")
+    } else if i.kind == "share" {
+        note(mut v, "$family would like to share their kids' sayings with your family. If you include them, theirs come up from your archive, and you can read their list. Yours stay private unless you share them too.")
+        if mine.len() > 1 {
+            v.h2() { v => v.text("Include them in") }
+            for f in mine {
+                let key = "into-${f.id}"
+                pick(mut v, key, f.name, "", .Into(f.id.clone()), f.id == s.into_family())
+            }
+        }
+        v.button("accept", "Include $family's sayings", .Accept, class: "primary", disabled: s.busy)
+    } else {
+        note(mut v, "$family invited you to start your own family's Sayings: a place to write down the funny and sweet things your kids say.")
+        v.button("start", "Start your family's sayings", .NewFamily, class: "primary")
+    }
+    pick_link(mut v, "home", "Go to Sayings", Place {})
+}
+
+/// The bar along the bottom: writing one down, where the sayings are.
+priv fn actions(s: State, mut v: web.View<Msg>) {
+    let screen = s.screen()
+    let can = !s.seen.view.families.is_empty() && s.place.invite.is_empty() && (screen == "" || screen == "all")
+    v.nav(class: "actions", label: "Sayings") { v =>
+        if can { v.button("write", if s.draft.is_empty() { "Write one down" } else { "Resume draft" }, .Write, class: "primary", disabled: s.sheet == .Write) }
+    }
+}
+
+/// A labelled field, which keeps what's typed in it as field `i`.
+priv fn text_field(s: State, mut v: web.View<Msg>, i: u64, name: str, label: str, kind: web.FieldKind = .Text, placeholder: str = "") {
+    let value = s.fields.get_cloned(i) ?? ""
+    let key = "field-$i"
+    v.label(key: key) { v =>
+        v.span() { v => v.text(label) }
+        v.el(if kind == .Area { "textarea" } else { "input" }, key: name, label: label) { v =>
+            if kind != .Area { v.attr("type", if kind == .Date { "date" } else { "text" }) }
+            v.attr("name", name)
+            if !placeholder.is_empty() { v.attr("placeholder", placeholder) }
+            v.value(value)
+            v.on(web.INPUT) { e => if e.composing { .None } else { .Some(.Typed(i, e.value.clone())) } }
+        }
+    }
+}
+
+priv fn choice(s: State, mut v: web.View<Msg>, i: u64, name: str, label: str, choices: Vec<str>) {
+    let value = s.fields.get_cloned(i) ?? ""
+    let key = "field-$i"
+    v.label(key: key) { v =>
+        v.span() { v => v.text(label) }
+        v.el("select", key: name, label: label) { v =>
+            v.attr("name", name)
+            v.on(web.CHANGE) { e => .Some(.Typed(i, e.value.clone())) }
+            for c in choices {
+                v.el("option", key: c) { v =>
+                    v.attr("value", c)
+                    if c == value { v.attr("selected", "") }
+                    v.text(c)
+                }
+            }
+        }
+    }
+}
+
+/// Photos to choose: adapter.js holds them, and names them in `held`.
+priv fn photos_field(mut v: web.View<Msg>) {
+    v.label(key: "photos") { v =>
+        v.span() { v => v.text("Photos") }
+        v.el("input", key: "photo-files", label: "Photos") { v =>
+            v.attr("type", "file")
+            v.attr("accept", "image/*")
+            v.attr("multiple", "")
+            v.attr("data-hold", "held")
+        }
+    }
+    v.el("input", key: "held") { v => v.attr("type", "hidden"); v.attr("name", "held") }
+}
+
+/// What a question asks, and what it says before they're sure.
+priv fn asking(s: State, what: Ask) -> (str, str, str) {
+    let view = s.seen.view
+    let family = view.family_name()
+    match what {
+        .Delete(id) => {
+            let .Some(x) = view.find(id) else { return ("Delete this saying?", "This can't be undone.", "Delete") }
+            let words = if x.text.is_empty() { "" } else { "“${txt.first_chars(x.text, 120)}” " }
+            let with = if x.photos.is_empty() { "" } else { "Its ${if x.photos.len() == 1 { "photo goes" } else { "photos go" }} too. " }
+            ("Delete this saying?", "$words${with}This can't be undone.", "Delete")
+        },
+        .Leave(_) => ("Leave $family?", "You'll need a new invite to come back.", "Leave"),
+        .Remove(email) => ("Remove $email from $family?", "", "Remove"),
+        .StopSeeing(id) => {
+            let name: str = "them"
+            for f in view.seeing { if f.id == id { name = f.name.clone() } }
+            ("Stop seeing $name's sayings?", "They'd need to send a new link to undo this.", "Stop including")
+        },
+        .StopSharing(id) => {
+            let name: str = "them"
+            for f in view.sharing { if f.id == id { name = f.name.clone() } }
+            ("Stop sharing your sayings with $name?", "", "Stop sharing")
+        },
+        .RemoveKid(id) => {
+            let name = if view.kid(id) is .Some(k) && k.id == id { k.name.clone() } else { "them" }
+            ("Remove $name?", "Their sayings stay, without a name or age.", "Remove")
+        },
+    }
+}
+
+/// The form that's open, over the page.
+priv fn sheet(s: State, mut v: web.View<Msg>) {
+    if s.sheet == .Closed { return }
+    let view = s.seen.view
+    let (title, about, ok) = match s.sheet.clone() {
+        .Write => ("Write one down", "", "Save"),
+        .AddPhotos(_) => ("Add photos", "", "Add"),
+        .Rename => ("Your family's name", "Shown to families you share with.", "Save"),
+        .Kid(id) => {
+            let name: str = "Add a kid"
+            for k in view.kids { if k.id == id { name = k.name.clone() } }
+            (name, "", if id.is_empty() { "Add" } else { "Save" })
+        },
+        .NewFamily => ("Start your family's sayings", "You can add more kids later.", "Start"),
+        .Sure(what) => asking(s, what),
+        .Closed => ("", "", ""),
+    }
+    let said = if s.problem.is_empty() { about } else { s.problem.clone() }
+    let danger = s.sheet is .Sure(_)
+    v.on_shortcut("close", "Escape") { move _k => .Close }
+    v.div(key: "scrim", class: "scrim") { v => v.on_click(.Close) }
+    // A dialog of its own for each, so adapter.js moves the focus into it.
+    let key = "sheet-$title"
+    v.el("dialog", key: key, class: "sheet") { v =>
+        v.attr("open", "")
+        v.attr("aria-modal", "true")
+        v.attr("aria-label", title)
+        v.form("form", HOME, { move f => .Submit(move f) }) { v =>
+            v.h2() { v => v.text(title) }
+            if !said.is_empty() { v.p(class: if s.problem.is_empty() { "about" } else { "about problem" }, role: if s.problem.is_empty() { "" } else { "alert" }) { v => v.text(said) } }
+            match s.sheet.clone() {
+                .Write => {
+                    text_field(s, mut v, 0, "first", "What did they say?", .Area)
+                    text_field(s, mut v, 1, "second", "Your name")
+                    if view.kids.len() > 1 {
+                        let names: Vec<str> = []
+                        for k in view.kids { names.push(k.name.clone()) }
+                        choice(s, mut v, 2, "third", "Who said it", names)
+                    }
+                    if view.canAddPhotos { photos_field(mut v) }
+                },
+                .AddPhotos(_) => photos_field(mut v),
+                .Rename => text_field(s, mut v, 0, "first", "Name"),
+                .Kid(_) => {
+                    text_field(s, mut v, 0, "first", "Kid's name")
+                    text_field(s, mut v, 1, "second", "Birthday", .Date)
+                },
+                .NewFamily => {
+                    text_field(s, mut v, 0, "first", "Your family's name", .Text, "The Smiths")
+                    text_field(s, mut v, 1, "second", "Kid's name")
+                    text_field(s, mut v, 2, "third", "Birthday", .Date)
+                },
+                _ => {},
+            }
+            // When it was made: adapter.js fills it in as it's sent, since blood-web has no clock.
+            v.el("input", key: "at") { v => v.attr("type", "hidden"); v.attr("name", "at"); v.attr("data-now", "") }
+            v.div(class: "buttons") { v =>
+                v.submit(ok, class: if danger { "danger" } else { "primary" }, disabled: s.busy)
+                v.button("cancel", "Cancel", .Close)
+                if s.sheet is .Kid(id) && !id.is_empty() { v.button("remove-kid", "Remove", .Ask(.RemoveKid(id.clone())), class: "quiet") }
+            }
+        }
+    }
+}

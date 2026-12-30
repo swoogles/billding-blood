@@ -1,0 +1,16 @@
+{
+  "id": "/next/",
+  "name": "Sayings (blood-web preview)",
+  "short_name": "Sayings",
+  "description": "The funny and sweet things your kids say.",
+  "start_url": "/next/index.html",
+  "scope": "/next/",
+  "display": "standalone",
+  "theme_color": "#7a3bae",
+  "background_color": "#f7f5f0",
+  "icons": [
+    { "src": "/next/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/next/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/next/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,137 @@
+/* What Sayings looks like. Colors come from /next/theme.css (kit/theme.blood), in Sayings' own (orchid, Pop); this says where things go and how big. */
+html { height: 100% }
+body {
+  margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);
+  display: grid; grid-template: "main main" 1fr "actions apps" auto / minmax(0, 1fr) auto;
+  background: var(--paper); color: var(--ink); font: 17px/1.45 system-ui, sans-serif;
+}
+/* Blood draws into #sayings; its parts take their places in the page's grid. */
+#sayings { display: contents }
+:focus-visible { outline: 3px solid var(--purple); outline-offset: 2px }
+h1 { margin: 0 0 4px; font-size: 32px; line-height: 1.15; font-weight: 800; color: var(--plum) }
+h2 { margin: 14px 0 0; font-size: 21px; font-weight: 750; color: var(--plum) }
+p, ul, blockquote { margin: 0 }
+
+main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 24px max(16px, env(safe-area-inset-left)) 32px; display: flex; flex-direction: column; gap: 10px }
+main > * { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: border-box }
+main.note { justify-content: center; text-align: center }
+main.note :is(a, button) { align-self: center; width: auto }
+/* Every saying, settings: the way back, and where this is, beside it. */
+main > header { display: flex; align-items: center; gap: 14px; margin-bottom: 8px }
+main > header h1 { margin: 0; font-size: 24px; overflow-wrap: anywhere }
+main > header a.back { flex: none }
+.note, .said { color: var(--soft) }
+.group { display: flex; flex-direction: column; gap: 10px }
+.group > :is(button, a) { align-self: flex-start }
+main > button { align-self: flex-start; width: auto }
+
+/* A saying: when and who, the words large in Sayings' color, who wrote it, and what can be done. */
+.card { display: grid; gap: 6px; padding: 12px 14px; border: 2px solid var(--plum); border-radius: 14px; background: var(--card); box-shadow: 0 4px 0 var(--plum); margin-bottom: 4px }
+.when { color: var(--soft); font-size: 15px }
+.quote blockquote p { color: var(--purple); font-size: 22px; line-height: 1.3; font-weight: 750; white-space: pre-wrap; overflow-wrap: anywhere }
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.foot .by { flex: 1; color: var(--soft); font-size: 15px }
+.card .foot button.quiet { background: var(--tint); border-radius: 10px; padding: 0 16px }
+
+/* Lines: people, families shared with, links not yet used. */
+.rows { display: grid; padding: 0; list-style: none }
+.rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; padding: 4px 0 }
+.rows .who { flex: 1; color: var(--soft); overflow-wrap: anywhere }
+.beside { display: flex; align-items: center; gap: 8px }
+.beside .pick { flex: 1 }
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px }
+.url { flex: 1; overflow-wrap: anywhere; color: var(--soft); user-select: all }
+.picks { display: grid; gap: 10px; margin-top: 8px }
+
+/* What's said along the way. */
+.away, .failed { padding: 10px 14px; border-radius: 12px; font-size: 16px; border: 1px solid var(--purple); background: var(--tint) }
+.failed { border-color: var(--red); background: var(--card); color: var(--red) }
+
+/* Buttons and links that act: Pop's bold edge and shadow, as the canvas page's have them. */
+main :is(button, a.primary, a.back) {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; box-sizing: border-box;
+  border: 2px solid var(--plum); border-radius: 12px; background: var(--card); color: var(--ink); font: 600 16px system-ui, sans-serif; text-decoration: none; cursor: pointer;
+  box-shadow: 0 4px 0 var(--plum); margin-bottom: 4px;
+}
+main :is(button, a).primary { background: var(--purple); color: var(--card) }
+main button.quiet { min-height: 40px; border: 0; box-shadow: none; margin: 0; background: none; color: var(--soft); font-weight: 500 }
+main button:disabled { opacity: .5; cursor: default }
+/* A pick: what it is, and a line about it, leading on. */
+main :is(button, a).pick {
+  display: grid; justify-items: start; justify-content: stretch; gap: 2px; width: 100%; min-height: 52px; padding: 10px 14px; box-sizing: border-box; text-align: left;
+  border: 2px solid var(--plum); border-radius: 14px; background: var(--card); color: var(--ink); text-decoration: none; cursor: pointer; font: 17px system-ui, sans-serif;
+  box-shadow: 0 4px 0 var(--plum); margin-bottom: 4px;
+}
+.pick .what { font-weight: 500 }
+.pick .said { font-size: 15px }
+.pick.chosen { background: var(--tint) }
+.pick.chosen .what { font-weight: 700 }
+main input[type=search] { min-height: 44px; padding: 0 12px; border: 2px solid var(--plum); border-radius: 12px; font: 17px system-ui, sans-serif; background: var(--card); color: var(--ink); box-sizing: border-box; width: 100% }
+
+/* Forms over the page, from the bottom on a phone. */
+.scrim { position: fixed; inset: 0; background: #0006; z-index: 10 }
+dialog.sheet {
+  position: fixed; inset: auto 0 0; z-index: 11; margin: 0 auto; width: min(100%, 560px); max-height: 90dvh; overflow: auto; box-sizing: border-box;
+  padding: 20px 20px calc(20px + env(safe-area-inset-bottom)); border: 0; border-radius: 18px 18px 0 0; background: var(--card); color: var(--ink);
+}
+@media (min-width: 700px) { dialog.sheet { inset: 0; margin: auto; height: fit-content; border-radius: 18px } }
+dialog.sheet form { display: grid; gap: 12px }
+dialog.sheet h2 { margin: 0; font-size: 22px }
+.about { color: var(--soft) }
+.about.problem { color: var(--red) }
+dialog label { display: grid; gap: 4px; color: var(--soft); font-size: 16px }
+dialog :is(input, textarea, select) { min-height: 44px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 10px; font: 17px system-ui, sans-serif; background: var(--card); color: var(--ink); box-sizing: border-box; width: 100% }
+dialog input[type=file] { padding: 9px 12px }
+dialog textarea { min-height: 120px; padding: 10px 12px; resize: vertical }
+.buttons { display: flex; flex-wrap: wrap; gap: 10px }
+dialog :is(button, button[type=submit]) {
+  min-height: 44px; padding: 0 18px; border: 2px solid var(--plum); border-radius: 12px; background: var(--card); color: var(--ink); font: 600 16px system-ui, sans-serif; cursor: pointer;
+}
+dialog button.primary { background: var(--purple); color: var(--card) }
+dialog button.danger { background: var(--red); border-color: var(--red); color: var(--card) }
+dialog button.quiet { margin-left: auto; border: 0; background: none; color: var(--red) }
+
+/* Photos over the page (web/photos.js opens them). */
+#photos { width: min(100% - 16px, 900px); max-height: calc(100% - 16px); padding: 12px; border: 0; border-radius: 14px; background: var(--card) }
+#photos::backdrop { background: #0009 }
+#photos > button { min-height: 44px; padding: 0 18px; border: 2px solid var(--plum); border-radius: 12px; background: var(--card); color: var(--ink); font: 600 16px system-ui, sans-serif }
+#photos div { display: grid; gap: 12px; margin-top: 12px }
+#photos img { max-width: 100%; max-height: 80vh; margin: auto; border-radius: 10px }
+
+/* The bar along the bottom: what can be done here, then the way to the other apps. */
+.actions, #apps {
+  display: flex; align-items: stretch; background: var(--card); border-top: 1px solid var(--plum);
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+}
+.actions { grid-area: actions; gap: 6px; overflow-x: auto; scrollbar-width: none; justify-content: center }
+#apps { grid-area: apps; grid-column: 1 / -1; justify-content: flex-end }
+.actions + #apps, body:has(.actions) #apps { grid-column: apps }
+:is(.actions, #apps) :is(a, button) {
+  flex: 0 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px;
+  padding: 2px 8px; border: 0; border-radius: 12px; background: none; color: var(--soft);
+  font: 600 13px/1.1 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
+}
+#apps :is(a, button) { flex: 0 0 64px }
+#apps svg { width: 23px; height: 23px; padding: 2px 10px; border-radius: 20px }
+/* The bar's main action in Sayings' color, with its pencil in a circle, as on the canvas page. */
+:is(.actions, #apps) button.primary { flex-direction: row; gap: 12px; color: var(--purple); font-size: 17px; font-weight: 750 }
+.actions button.primary::before {
+  content: ''; flex: none; width: 40px; height: 40px; border-radius: 50%;
+  background: linear-gradient(135deg, #0000 42%, var(--card) 42% 58%, #0000 58%) center / 20px 20px no-repeat, var(--purple);
+}
+.actions button:disabled { opacity: .5; cursor: default }
+@media (hover: hover) { :is(.actions, #apps) :is(a, button):hover { background: var(--paper) } }
+
+/* Very narrow, or zoomed in a long way: the way to the other apps goes under the rest. */
+@media (max-width: 359px) {
+  body { grid-template: "main" 1fr "actions" auto "apps" auto / minmax(0, 1fr) }
+  #apps, .actions + #apps, body:has(.actions) #apps { grid-column: 1; border-top: 0; padding-top: 0 }
+}
+@media (min-width: 700px) { h1 { font-size: 36px } }
+
+/* Installing, as the menu offers it (web/menu.css places it; this is how a dialog looks here). */
+#install { box-sizing: border-box; border: 1px solid var(--edge); border-radius: 14px; padding: 20px; color: var(--ink); background: var(--card) }
+#install::backdrop { background: #0006 }
+#install h2 { margin: 0 0 6px; font-size: 20px; color: var(--ink) }
+#install .primary { min-height: 44px; border: 0; border-radius: 12px; background: var(--purple); color: var(--card); font: 650 17px system-ui, sans-serif }
+#offer { grid-column: 1 / -1 }
