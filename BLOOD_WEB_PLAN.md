@@ -545,6 +545,24 @@ nothing is built on it until it's answered):
   old `db.blood` too (measured 5,058 and 5,043 ms before the change, 43 and 52 ms after): a pre-existing flake.
 - Next, L2: the blood-web Lists page at `/next/`, with its own queue.
 
+**L2's queue (done 2026-12-30; a decision made without the user, reversible):** a blood-web page can only
+reach the device through fetch, so the shared worker (`web/blood-web/sw.js`) holds offline writes. It does
+what `web/outbox.js` does for canvas pages:
+- **Which writes:** an app's `queued` paths (`next({ queued })`). Only writes with `X-Op` are queued; others pass straight through.
+- **Where they wait:** IndexedDB `<app>-next-outbox`, sent one at a time in order. Retries back off from 1 s to
+  30 s, and every page request also prompts a send.
+- **What the page gets back:** an answer that comes at once is passed on as it is. Otherwise it gets `202`
+  with `x-queued: <n>`.
+- **What's waiting:** `GET <queued path>?queued` gives `{waiting, signedOut, refused}`. Each refusal is reported once.
+- **The page's own view:** `PUT <kept path>?keep` stores the view the page drew, pending changes included,
+  for `?kept` to give back (as `list.kept.*` does on the canvas page).
+- **Signing out:** deletes the queue along with the kept data (`start.js`).
+
+Checked with a scratch page on the Lists host, in Chromium and WebKit: a write answered at once; three written
+with the server stopped get `202`, `x-queued` 1–3; after a reload with the server back they're sent in order;
+the one refused (404) is reported once; each is recorded once in `list.applied`; a kept view comes back. Note: a
+`WEB_DIR` copy edited by hand needs its `.gz` remade, or the server serves the old file.
+
 ## Migrating every app (approved 2026-12-30)
 
 **The recipe** (School is the worked example; each app is done in its own worktree and branch,

@@ -22,7 +22,7 @@ export const wasm = (entry, out) => run('build', entry, '-o', out, '--emit', 'cd
  * as `<name>.wasm`. `css` is its stylesheet and `own` that sheet's variables that aren't colors. The shared worker keeps its caches
  * under `cache`, and the last good answer from each of the API paths in `kept` (web/blood-web/sw.js).
  */
-export function site({ name, site, publicDir, module, icons, css, own = [], cache = name, kept = [] }) {
+export function site({ name, site, publicDir, module, icons, css, own = [], cache = name, kept = [], queued = [] }) {
   fs.rmSync(site, { recursive: true, force: true })
   fs.mkdirSync(site, { recursive: true })
   for (const f of fs.readdirSync(publicDir)) fs.copyFileSync(`${publicDir}/${f}`, `${site}/${f}`)
@@ -31,7 +31,7 @@ export function site({ name, site, publicDir, module, icons, css, own = [], cach
   fs.writeFileSync(`${site}/index.html`, withParts(fs.readFileSync(`${publicDir}/index.html`, 'utf8')))
   for (const f of ['menu.js', 'bar.js', 'home.js', 'outbox.js', 'menu.css']) fs.copyFileSync(`web/${f}`, `${site}/${f}`)
   fs.copyFileSync('web/blood-web/start.js', `${site}/start.js`)
-  fs.writeFileSync(`${site}/sw.js`, fs.readFileSync('web/blood-web/sw.js', 'utf8').replace("'NAME'", JSON.stringify(cache)).replace("['KEPT']", JSON.stringify(kept)))
+  fs.writeFileSync(`${site}/sw.js`, fs.readFileSync('web/blood-web/sw.js', 'utf8').replace("'NAME'", JSON.stringify(cache)).replace("['KEPT']", JSON.stringify(kept)).replace("['QUEUED']", JSON.stringify(queued)))
   for (const f of ['icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) fs.copyFileSync(`web/apps/${icons}/${f}`, `${site}/${f}`)
   fs.copyFileSync(module, `${site}/${name}.wasm`)
   checkColors(fs.readFileSync(`${site}/${css}`, 'utf8'), own)
@@ -57,12 +57,12 @@ export function seal(site, prefix = '') {
  * it at `<app>/next`, a WEB_DIR the server serves it from at `<app's host>/next/index.html`. `web` is its folder under web/apps when that
  * isn't `app`. Run ./build.sh first. Returns the dist folder.
  */
-export async function next({ app, web = app, name, css, own = [], kept = [], extra = () => {} }) {
+export async function next({ app, web = app, name, css, own = [], kept = [], queued = [], extra = () => {} }) {
   const OUT = `out/${app}-preview`, SITE = `${OUT}/site`, DIST = `${OUT}/dist`, HERE = `apps/${app}`
   if (!fs.existsSync(`web/dist/${web}/index.html`)) throw Error(`web/dist has no ${web} page: run ./build.sh first`)
   fs.mkdirSync(OUT, { recursive: true })
   wasm(`${app}.client.bw_call`, `${OUT}/${app}.wasm`)
-  site({ name: app, site: SITE, publicDir: `${HERE}/public`, module: `${OUT}/${app}.wasm`, icons: web, css, own, cache: `${app}-next`, kept })
+  site({ name: app, site: SITE, publicDir: `${HERE}/public`, module: `${OUT}/${app}.wasm`, icons: web, css, own, cache: `${app}-next`, kept, queued })
   extra(SITE)
   const kept_files = seal(SITE, '/next')
   await WebAssembly.compile(fs.readFileSync(`${SITE}/${app}.wasm`))
