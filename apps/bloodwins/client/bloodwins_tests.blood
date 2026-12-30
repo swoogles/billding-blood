@@ -1,0 +1,111 @@
+namespace bloodwins.client
+
+fn reply(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
+    if status == 200u16 { .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
+}
+
+/// A day ago Blood had 20,000 and Rattle 34,000; now Blood has 23,098 and Rattle 34,349, as in e2e/bloodwins.cjs.
+const RACE: str = "{\"blood\":[{\"at\":1767000000,\"count\":20000},{\"at\":1767086400,\"count\":23098}],\"rattle\":[{\"at\":1767000000,\"count\":34000},{\"at\":1767086400,\"count\":34349}]}"
+const LEVEL: str = "{\"blood\":[{\"at\":1767086400,\"count\":5}],\"rattle\":[{\"at\":1767086400,\"count\":5}]}"
+
+/// What was asked of the server.
+fn asked(c: web.Cmds<Msg>) -> Vec<str> { [h.url.clone() for h in c.host] }
+
+test "the page is told where the reader's clock is and how big the window is, and copes with nonsense" {
+    assert Opened.of("-25200 390 760") == Opened { offset: -25200, wide: 390, high: 760 }
+    assert Opened.of("") == Opened {}
+    assert Opened.of("3600 x 50") == Opened { offset: 3600, wide: 390, high: 200 }
+    // The column and chart are the canvas page's: the window less its margins, at most 720 across, and never more than half as tall.
+    assert Opened.of("0 390 760").column() == 358.0 && Opened.of("0 1180 760").column() == 688.0
+    assert Opened.of("0 1180 760").chart_height() == 380.0 && Opened.of("0 390 760").chart_height() == 358.0 * 0.62
+}
+
+test "what this device kept shows at once, and never over what the server has said" {
+    let s = State {}
+    on(mut s, .Kept(reply(200u16, RACE)), mut web.Cmds.new<Msg>())
+    assert s.load == .Ready && !s.fresh && s.stars.race.blood.len() == 2
+    on(mut s, .Got(reply(200u16, LEVEL)), mut web.Cmds.new<Msg>())
+    assert s.fresh && s.stars.race.blood.len() == 1
+    on(mut s, .Kept(reply(200u16, RACE)), mut web.Cmds.new<Msg>())
+    assert s.stars.race.blood.len() == 1
+}
+
+test "with no connection, what's kept stays and says so; with nothing kept, it says that" {
+    let s = State {}
+    on(mut s, .Kept(reply(200u16, RACE)), mut web.Cmds.new<Msg>())
+    on(mut s, .Got(reply(504u16, "")), mut web.Cmds.new<Msg>())
+    assert s.load == .Ready && s.away && !s.fresh
+    let none = State {}
+    on(mut none, .Kept(.Err(.NoContent)), mut web.Cmds.new<Msg>())
+    assert none.load == .Loading
+    on(mut none, .Got(.Err(.Offline)), mut web.Cmds.new<Msg>())
+    assert none.load == .Failed("No connection, and the race isn't on this device yet.")
+    // Back online, it shows the race and stops saying so.
+    on(mut s, .Got(reply(200u16, RACE)), mut web.Cmds.new<Msg>())
+    assert !s.away && s.fresh
+}
+
+test "the server's refusal is shown in its words when there's nothing else to show, and nonsense never replaces the race" {
+    let s = State {}
+    on(mut s, .Got(reply(500u16, "GitHub didn't answer")), mut web.Cmds.new<Msg>())
+    assert s.load == .Failed("GitHub didn't answer")
+    let quiet = State {}
+    on(mut quiet, .Got(reply(502u16, "")), mut web.Cmds.new<Msg>())
+    assert quiet.load == .Failed("That didn't work (502).")
+    let shown = State {}
+    on(mut shown, .Got(reply(200u16, RACE)), mut web.Cmds.new<Msg>())
+    on(mut shown, .Got(reply(200u16, "<html>")), mut web.Cmds.new<Msg>())
+    on(mut shown, .Got(reply(500u16, "")), mut web.Cmds.new<Msg>())
+    assert shown.load == .Ready && shown.stars.race.blood.len() == 2
+    let odd = State {}
+    on(mut odd, .Got(reply(200u16, "<html>")), mut web.Cmds.new<Msg>())
+    assert odd.load == .Failed(NONSENSE)
+}
+
+test "the lines are only an extra: kept ones show until the server's come, and failing ones leave the stars alone" {
+    let s = State {}
+    on(mut s, .Got(reply(200u16, RACE)), mut web.Cmds.new<Msg>())
+    on(mut s, .GotLines(reply(500u16, "")), mut web.Cmds.new<Msg>())
+    assert s.load == .Ready && !s.lines.has_both()
+    on(mut s, .KeptLines(reply(200u16, LEVEL)), mut web.Cmds.new<Msg>())
+    assert s.lines.has_both()
+    on(mut s, .GotLines(reply(200u16, RACE)), mut web.Cmds.new<Msg>())
+    on(mut s, .KeptLines(reply(200u16, LEVEL)), mut web.Cmds.new<Msg>())
+    assert s.lines.race.blood.len() == 2
+}
+
+test "it opens with what was kept, asks the server for both, and asks again when it's time" {
+    let c = web.Cmds.new<Msg>()
+    mount(mut State {}, web.Env {}, mut c)
+    assert asked(c) == ["/api/stars?kept", "/api/lines?kept", "/api/stars", "/api/lines"]
+    let s = State {}
+    let again = web.Cmds.new<Msg>()
+    on(mut s, .Again, mut again)
+    assert asked(again) == ["/api/stars", "/api/lines"] && s.looks == 1
+}
+
+test "who leads, by how much, and where it's going, in the reader's own days" {
+    let .Ok(r) = try std.json.decode<bloodwins.Race>(RACE) else { assert false; return }
+    let o = r.outlook()
+    assert headline(o) == "Rattle by 11,251"
+    assert headline(bloodwins.Race { blood: [bloodwins.Point { at: 0, count: 5 }], rattle: [bloodwins.Point { at: 0, count: 5 }] }.outlook()) == "Level"
+    // 1767086400 is 2025-12-30 09:20 UTC: still the 30th seven hours west, and the 31st fifteen hours east.
+    assert day_of(Opened { offset: -7 * 3600 }, 1767086400) == "Dec 30" && day_of(Opened { offset: 15 * 3600 }, 1767086400) == "Dec 31"
+    assert outlook_words(Opened {}, .Stars, r) == "Over the last day Blood gained 3,098 stars and Rattle 349. At that pace Blood passes Rattle in about 4 days, around Jan 3."
+    assert how_soon(1800) == "within the hour" && how_soon(5 * 3600) == "in about 5 hours"
+    let first = bloodwins.Race { blood: [bloodwins.Point { at: 1767086400, count: 9 }], rattle: [bloodwins.Point { at: 1767086400, count: 30 }] }
+    assert outlook_words(Opened {}, .Lines, first).starts_with("Counted every hour from Dec 30.")
+}
+
+fn at(h: i64, n: u64, guess: bool) -> bloodwins.Point { bloodwins.Point { at: h * 3600, count: n, estimated: guess } }
+
+test "bars until there's a history or a few hours of counts, then a line over time" {
+    assert !over_time(bloodwins.Race { blood: [at(0, 1, false)], rattle: [at(0, 2, false)] })
+    assert !over_time(bloodwins.Race { blood: [at(0, 1, false), at(1, 2, false)], rattle: [at(0, 2, false), at(1, 3, false)] })
+    assert over_time(bloodwins.Race { blood: [at(0, 1, false), at(6, 2, false)], rattle: [at(0, 2, false), at(6, 3, false)] })
+    assert over_time(bloodwins.Race { blood: [at(0, 1, true), at(1, 2, false)], rattle: [at(0, 2, true), at(1, 3, false)] })
+}
+
+test "words on a chart are placed as shares of it" {
+    assert share(0.0, 358.0) == "0.00" && share(179.0, 358.0) == "50.00" && share(1.0, 3.0) == "33.33" && share(-6.0, 200.0) == "-3.00"
+}

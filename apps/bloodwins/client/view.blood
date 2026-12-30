@@ -1,0 +1,174 @@
+/// What's on Blood Wins' screen: who leads, where it's going, and each race on a chart of its own. bloodwins.css lays it out.
+namespace bloodwins.client
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.on_fetch("kept") { move reply => .Kept(move reply) }
+    v.on_fetch("stars") { move reply => .Got(move reply) }
+    v.on_fetch("kept-lines") { move reply => .KeptLines(move reply) }
+    v.on_fetch("lines") { move reply => .GotLines(move reply) }
+    match s.load {
+        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading the race…") } },
+        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+            v.h1() { v => v.text("Blood Wins") }
+            v.p(role: "alert") { v => v.text(why) }
+            v.button("again", "Try again", .Again, class: "primary")
+        },
+        .Ready => {
+            v.after("again-${s.looks}", std.time.seconds(EVERY), .Again)
+            races(s, mut v)
+        },
+    }
+    v.nav(class: "actions", label: "Blood Wins") { v =>
+        for repo in bloodwins.REPOS {
+            v.link("https://github.com/${repo.slug()}", class: if repo == .Blood { "primary" } else { "" }) { v =>
+                v.attr("data-native", "")
+                v.attr("target", "_blank")
+                v.attr("rel", "noopener")
+                v.html(web.Html.trusted(CODE_ICON))
+                v.text("${repo.name()} on GitHub")
+            }
+        }
+    }
+}
+
+priv const CODE_ICON: str = "<svg width=\"26\" height=\"26\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15\"/></svg>"
+
+/// How the lines are counted, and how sure they are.
+pub const ABOUT_LINES: str = "Every public .blood file on GitHub, and every .rt file with a function in it, counted by GitHub's code search in bands of size. Each band's bytes become lines at that band's own length of line, so it's about right, not exact. Forks, other branches and files over 384 KB aren't searched."
+
+priv fn races(s: State, mut v: web.View<Msg>) {
+    let stars = s.stars.race
+    let o = stars.outlook()
+    v.main_el(key: "race") { v =>
+        v.header(class: "lead") { v =>
+            v.h1() { v => v.text(headline(o)) }
+            v.p() { v => v.text("Blood ${txt.grouped(o.blood)} · Rattle ${txt.grouped(o.rattle)} stars") }
+        }
+        if s.away { v.p(class: "away", role: "status") { v => v.text(if s.fresh { "No connection just now. These are the counts as they were." } else { "No connection. These are the counts as this device last saw them." }) } }
+        race(s, .Stars, stars, mut v)
+        if s.lines.has_both() {
+            let lines = s.lines.race
+            let l = lines.outlook()
+            v.section(key: "lines", class: "lines", label: "Lines of code") { v =>
+                v.h2() { v => v.text("Lines of code") }
+                v.p(class: "big") { v => v.text("${if l.leader() is .Some(r) { "${r.name()} ahead" } else { "Level" }}: Blood ${bloodwins.Measure.Lines.amount(l.blood)} · Rattle ${bloodwins.Measure.Lines.amount(l.rattle)}") }
+                race(s, .Lines, lines, mut v)
+                v.p() { v => v.text(ABOUT_LINES) }
+            }
+        }
+    }
+}
+
+/// One race: where it's going, then its chart and how to read it. Bars until there's a history or a few hours of counts, then each over time.
+priv fn race(s: State, m: bloodwins.Measure, r: bloodwins.Race, mut v: web.View<Msg>) {
+    v.p() { v => v.text(outlook_words(s.opened, m, r)) }
+    if r.blood.is_empty() || r.rattle.is_empty() { return }
+    let column = s.opened.column()
+    let o = r.outlook()
+    let key = "chart-${m.key()}"
+    v.el("figure", key: key) { v =>
+        if over_time(r) {
+            let high = s.opened.chart_height()
+            let b = bloodwins.Box { x: 0.0, y: 20.0, wide: column, high: high - 20.0 - UNDER }
+            let c = bloodwins.chart(r, b)
+            plot(column, high, "GitHub ${m.what()} over time: Blood has ${m.amount(o.blood)} and Rattle ${m.amount(o.rattle)}", chart_svg(c), chart_marks(s.opened, c, b), mut v)
+            let counted = [x for x in r.blood if !x.estimated]
+            let guessed = if !r.blood[0].estimated || counted.is_empty() { "" } else { " Before ${day_of(s.opened, counted[0].at)} it's estimated, in lighter lines: each repo's code as it is now, from its first push." }
+            v.el("figcaption") { v => v.text("Blood in red, Rattle in gray, from ${day_of(s.opened, c.from)} to ${day_of(s.opened, c.until)}. A line across every ${txt.grouped(c.step)} ${m.what()}; dashes where they're headed, and where one passed the other.$guessed") }
+        } else {
+            let high = std.num.max(120.0, s.opened.chart_height() * 0.5)
+            let b = bloodwins.bars(o, bloodwins.Box { x: 0.0, y: 8.0, wide: column, high: high - 8.0 - UNDER })
+            plot(column, high, "GitHub ${m.what()} now: Blood has ${m.amount(o.blood)} and Rattle ${m.amount(o.rattle)}", bars_svg(b), b.marks, mut v)
+            v.el("figcaption") { v => v.text("Blood in red, Rattle in gray. A line up and down every ${txt.grouped(b.step)} ${m.what()}. The line over time starts once there are a few hours of counts.") }
+        }
+    }
+}
+
+/// Room under a chart for its dates, or a bar chart's numbers.
+priv const UNDER: f64 = 24.0
+
+/// How wide the words and charts are, as the canvas page has its column: the window less its margins, up to 720 across.
+pub fn Opened.column(o: Opened) -> f64 { std.num.max(120.0, std.num.min(o.wide.to_f64(), 720.0) - 32.0) }
+
+/// How tall a chart is: wide enough to read, never more than half the window.
+pub fn Opened.chart_height(o: Opened) -> f64 { std.num.max(200.0, std.num.min(o.column() * 0.62, o.high.to_f64() * 0.5)) }
+
+/// A chart: its lines in an SVG drawn for `wide` × `high`, stretched to the width it's given, and its words laid over it in the same
+/// places, so they stay the size they are. `about` is what it says to someone who can't see it.
+priv fn plot(wide: f64, high: f64, about: str, paths: str, marks: Vec<bloodwins.Mark>, mut v: web.View<Msg>) {
+    let svg = "<svg viewBox=\"0 0 ${num(wide)} ${num(high)}\" preserveAspectRatio=\"none\" aria-hidden=\"true\">$paths</svg>"
+    let words = std.text.join([mark_html(k, wide, high) for k in marks], "")
+    v.div(class: "plot", role: "img", label: about) { v =>
+        v.attr("style", "height: ${num(high)}px")
+        v.html(web.Html.trusted("$svg$words"))
+    }
+}
+
+/// Words on a chart, placed as shares of its width and height: whose they are says their color, and `align` which side of the place.
+priv fn mark_html(k: bloodwins.Mark, wide: f64, high: f64) -> str {
+    let whose = if k.light { "light" } else if k.whose is .Some(r) { r.key() } else { "grid" }
+    "<span class=\"mark $whose ${web.escape_html(k.align)}\" style=\"left: ${share(k.x, wide)}%; top: ${share(k.y, high)}%\">${web.escape_html(k.text)}</span>"
+}
+
+priv fn path(d: str, class: str) -> str { if d.is_empty() { "" } else { "<path class=\"$class\" d=\"${web.escape_html(d)}\"/>" } }
+
+priv fn chart_svg(c: bloodwins.Chart) -> str {
+    let out = std.text.join([path(g, "grid") for g in c.grid], "")
+    for p in c.passes { out.push(path(p, "pass")) }
+    for i in 0..c.lines.len() {
+        let who = bloodwins.REPOS[i].key()
+        // Half as strong where it's estimated, and dashed where it's headed.
+        out.push(path(c.estimated[i], "$who estimated"))
+        out.push(path(c.ahead[i], "$who ahead"))
+        out.push(path(c.lines[i], "$who line"))
+    }
+    out
+}
+
+priv fn bars_svg(b: bloodwins.Bars) -> str {
+    let out = std.text.join([path(g, "grid") for g in b.grid], "")
+    for i in 0..b.bars.len() { out.push(path(b.bars[i], "${bloodwins.REPOS[i].key()} bar")) }
+    out
+}
+
+/// What the lines across are worth, each one's name and last count, and the days under it.
+priv fn chart_marks(o: Opened, c: bloodwins.Chart, b: bloodwins.Box) -> Vec<bloodwins.Mark> {
+    let out = c.marks.clone()
+    for d in day_marks(o, c, b) { out.push(d.clone()) }
+    out
+}
+
+/// The day under the middle of each day the chart covers, as many as fit; or its first and last days if it's under a day.
+priv fn day_marks(o: Opened, c: bloodwins.Chart, b: bloodwins.Box) -> Vec<bloodwins.Mark> {
+    let out: Vec<bloodwins.Mark> = []
+    let y = b.y + b.high + 18.0
+    let span = std.num.max(c.until - c.from, 1)
+    let a_day = b.wide * bloodwins.DAY.to_f64() / span.to_f64()
+    let every = std.num.max(std.f64.ceil(70.0 / a_day).to_i64(), 1)
+    let noon = std.i64.div_floor(c.from, bloodwins.DAY) * bloodwins.DAY + bloodwins.DAY / 2
+    let n: i64 = 0
+    while noon <= c.until {
+        if noon >= c.from && n % every == 0 { out.push(bloodwins.Mark { x: b.x + (noon - c.from).to_f64() / span.to_f64() * b.wide, y, text: day_of(o, noon), align: "center", whose: .None }) }
+        noon += bloodwins.DAY
+        n += 1
+    }
+    if out.is_empty() {
+        out.push(bloodwins.Mark { x: b.x, y, text: day_of(o, c.from), align: "start", whose: .None })
+        out.push(bloodwins.Mark { x: b.x + b.wide, y, text: day_of(o, c.until), align: "end", whose: .None })
+    }
+    out
+}
+
+/// `x` to a tenth, for SVG and CSS.
+priv fn num(x: f64) -> str {
+    let tenths = std.f64.round(x * 10.0).to_i64()
+    "${if tenths < 0 { "-" } else { "" }}${std.i64.abs(tenths) / 10}.${std.i64.abs(tenths) % 10}"
+}
+
+/// `x` as a percentage of `whole`, to a hundredth of one.
+pub fn share(x: f64, whole: f64) -> str {
+    let hundredths = std.f64.round(x / std.num.max(whole, 1.0) * 10_000.0).to_i64()
+    let n = std.i64.abs(hundredths)
+    let cents = n % 100
+    "${if hundredths < 0 { "-" } else { "" }}${n / 100}.${if cents < 10 { "0" } else { "" }}$cents"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "/next/",
+  "name": "Blood Wins (blood-web preview)",
+  "short_name": "Blood Wins",
+  "description": "Blood's and Rattle's GitHub stars on one chart, and who leads.",
+  "start_url": "/next/index.html",
+  "scope": "/next/",
+  "display": "standalone",
+  "theme_color": "#b8233a",
+  "background_color": "#fff3f3",
+  "icons": [
+    { "src": "/next/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/next/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/next/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

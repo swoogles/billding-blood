@@ -1,0 +1,179 @@
+/// Blood Wins: what the page knows of the two races, in GitHub stars and in lines of code, and what changes it. view.blood draws it.
+/// Each race is the server's own bloodwins.Race, read as its JSON. Anyone may look: nothing here needs signing in.
+namespace bloodwins.client
+
+/// What the page is told when it opens, by adapter.js: how far the reader's clock is from UTC, in seconds, and how big the window
+/// is, in CSS pixels, so the charts are laid out as the canvas page lays them out. Its schema is 1, then the three as one str
+/// ("-25200 390 760"), as web/blood-web/start.js's `props` writes it.
+@derive(Eq, Show, Default)
+pub struct Opened { pub offset: i64 = 0, pub wide: i64 = 390, pub high: i64 = 760 }
+
+pub fn Opened.of(said: str) -> Opened {
+    let parts = said.trim().split(" ")
+    Opened { offset: number(parts, 0, 0), wide: std.num.max(number(parts, 1, 390), 200), high: std.num.max(number(parts, 2, 760), 200) }
+}
+
+priv fn number(parts: Vec<str>, i: u64, or: i64) -> i64 { (try std.num.parse_i64((parts.get_cloned(i) ?? "").trim())).ok() ?? or }
+
+impl web.Wire for Opened {
+    fn schema() -> u64 { 1 }
+    fn put(o: Self, mut out: web.WireOut) { out.str("${o.offset} ${o.wide} ${o.high}") }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } { Opened.of(src.str()?) }
+}
+
+/// A race, as the server sent it. bloodwins.Race is shared with the server, which doesn't know blood-web, so it's kept as its JSON.
+pub struct Counts { pub race: bloodwins.Race = bloodwins.Race {} }
+
+impl web.Wire for Counts {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "bloodwins.client.Counts:json") }
+    fn put(c: Self, mut out: web.WireOut) { out.str(std.json.encode(c.race)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(race) = try std.json.decode<bloodwins.Race>(src.str()?) else { fail .BadData }
+        Counts { race }
+    }
+}
+
+pub fn Counts.has_both(c: Counts) -> bool { !c.race.blood.is_empty() && !c.race.rattle.is_empty() }
+
+@derive(Eq, Show, web.Wire)
+pub enum Load { Loading, Ready, Failed(str) }
+
+@derive(web.Wire)
+pub struct State {
+    pub opened: Opened = Opened {}
+    pub stars: Counts = Counts {}
+    /// About how many lines of each there are on GitHub. Only an extra: without them the stars still show.
+    pub lines: Counts = Counts {}
+    pub load: Load = .Loading
+    /// Whether the server has answered on this visit. Until it has, the counts are the ones this device kept.
+    pub fresh: bool = false
+    pub lines_fresh: bool = false
+    /// The last look at the server found no connection.
+    pub away: bool = false
+    /// How many times the page has looked again. A timer is set once for each name, so each look names the next.
+    pub looks: u64 = 0
+}
+
+pub enum Msg {
+    /// What this device kept from the last visit, and what the server says now, of each race.
+    Kept(Result<web.Reply, web.FetchErr>)
+    Got(Result<web.Reply, web.FetchErr>)
+    KeptLines(Result<web.Reply, web.FetchErr>)
+    GotLines(Result<web.Reply, web.FetchErr>)
+    Again
+}
+
+/// The races. The worker (web/blood-web/sw.js) keeps the last good answer of each, and gives it back for `?kept` without asking the server.
+pub const STARS: str = "/api/stars"
+pub const LINES: str = "/api/lines"
+
+/// How often an open page asks again, in seconds: the server counts every ten minutes.
+pub const EVERY: i64 = 300
+
+pub const NONSENSE: str = "The server's answer didn't make sense. Reload the page."
+
+/// The race of stars from what the server said, or what this device kept.
+pub fn State.take(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bool) {
+    match reply {
+        .Ok(r) => {
+            let .Ok(race) = try std.json.decode<bloodwins.Race>(r.text()) else {
+                if !kept && s.load != .Ready { s.load = .Failed(NONSENSE) }
+                return
+            }
+            // A kept copy never replaces what the server has said.
+            if kept && s.fresh { return }
+            s.stars = Counts { race }
+            s.load = .Ready
+            if !kept { s.fresh = true; s.away = false }
+        },
+        // The worker says 504 when there's no connection.
+        .Err(.Status(code, why)) if code != 504u16 => {
+            if !kept && s.load != .Ready { s.load = .Failed(if why.is_empty() || why.len() > 200 { "That didn't work ($code)." } else { why.clone() }) }
+        },
+        .Err(_) => {
+            if kept { return }
+            s.away = true
+            if s.load == .Loading { s.load = .Failed("No connection, and the race isn't on this device yet.") }
+        },
+    }
+}
+
+/// The lines, in the same way, but quietly: if they don't come, the stars still show.
+pub fn State.take_lines(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bool) {
+    let .Ok(r) = reply else { return }
+    let .Ok(race) = try std.json.decode<bloodwins.Race>(r.text()) else { return }
+    if kept && s.lines_fresh { return }
+    s.lines = Counts { race }
+    if !kept { s.lines_fresh = true }
+}
+
+priv fn ask(mut c: web.Cmds<Msg>) {
+    c.fetch("stars", STARS)
+    c.fetch("lines", LINES)
+}
+
+pub fn init(move o: Opened) -> State { State { opened: o } }
+
+pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+    c.fetch("kept", "$STARS?kept")
+    c.fetch("kept-lines", "$LINES?kept")
+    ask(mut c)
+}
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Kept(reply) => s.take(reply, true),
+        .Got(reply) => s.take(reply, false),
+        .KeptLines(reply) => s.take_lines(reply, true),
+        .GotLines(reply) => s.take_lines(reply, false),
+        .Again => { s.looks += 1; if s.load != .Ready { s.load = .Loading }; ask(mut c) },
+    }
+}
+
+/// "Rattle by 11,251"
+pub fn headline(o: bloodwins.Outlook) -> str {
+    if o.leader() is .Some(r) { "${r.name()} by ${txt.grouped(o.gap())}" } else { "Level" }
+}
+
+/// "Jan 2", where the reader is, for a time in seconds since 1970.
+pub fn day_of(o: Opened, at: i64) -> str { txt.month_day(std.time.civil_from_days(std.i64.div_floor(at + o.offset, bloodwins.DAY))) }
+
+/// "in about 4 days"
+pub fn how_soon(seconds: i64) -> str {
+    if seconds < 3600 { "within the hour" }
+    else if seconds < 2 * bloodwins.DAY { "in about ${txt.counted(((seconds + 1800) / 3600).to_u64(), "hour")}" }
+    else { "in about ${txt.counted(((seconds + bloodwins.DAY / 2) / bloodwins.DAY).to_u64(), "day")}" }
+}
+
+/// Where it's going, at the pace of the last day.
+pub fn outlook_words(at: Opened, m: bloodwins.Measure, r: bloodwins.Race) -> str {
+    let o = r.outlook()
+    if r.counted_for() < bloodwins.DAY / 4 { return "Counted every hour from ${day_of(at, r.first())}. Where it's heading shows once there are a few more counts." }
+    let paces = "Over the last day Blood gained ${m.amount(o.blood_pace.to_u64())} ${m.what()} and Rattle ${m.amount(o.rattle_pace.to_u64())}."
+    let last = bloodwins.passes(r)
+    let .Some(ahead) = o.leader() else { return paces }
+    let behind = ahead.other()
+    if o.meets_in() is .Some(wait) {
+        return "$paces At that pace ${behind.name()} passes ${ahead.name()} ${how_soon(wait)}, around ${day_of(at, o.at + wait)}."
+    }
+    let since = if last.is_empty() { "" } else { " It took the lead on ${day_of(at, last[last.len() - 1].at)}." }
+    "$paces At that pace ${ahead.name()} stays ahead.$since"
+}
+
+/// How long it must be counted for before a line over time says anything, without a history worked out before it.
+pub const WORTH_A_LINE: i64 = 6 * 3600
+
+/// Whether there's a line over time worth drawing yet: until then, bars.
+pub fn over_time(r: bloodwins.Race) -> bool {
+    r.blood.len() >= 2 && r.rattle.len() >= 2 && (r.blood[0].estimated || r.counted_for() >= WORTH_A_LINE)
+}
+
+pub fn part() -> web.Part<State, Msg, Opened> {
+    let p = web.Part.from("bloodwins", init, draw, on)
+    web.Part.on_mount(move p, mount)
+}
+
+pub fn islands(mut b: web.Bundle) { b.add(part()) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }

@@ -578,6 +578,57 @@ nothing is built on it until it's answered):
 | Bloodwins, Santa, Help, Bus, TRMNL, Hali, Discuss, Lines, OpenSpaces, Dance | to do | — | |
 | Physics, Traffic | keep their drawing modules | — | the page around them only, if at all |
 
+### Bloodwins
+
+Branch `blood-web-bloodwins` from `0c6c0bf`. Served at `bloodwins.<domain>/next/index.html` from the preview `WEB_DIR`, beside
+the canvas page at `/`. No server change; nothing outside `apps/bloodwins/`, `workspace.blood` and this file changed.
+
+- **Baseline.** `client/bloodwins.blood` (78), `client/bloodwins_view.blood` (210), `server/bloodwins.blood` (187), `bloodwins/`
+  (stars 170, chart 172, lines 46), `web/apps/bloodwins/app.js` (4; accent holly, default theme). On a fresh template (`./local-db.sh
+  billding_blood_bloodwins_next_template`) `node e2e/bloodwins.cjs` is all good (33 checks). What it promises: anyone, signed in or
+  not, sees who leads and by how much, where it's going at the last day's pace, both on one chart (said to a screen reader); an admin
+  is told once when Blood passes; the last counts open with no signal; lines of code as bars from the first sweep, a line over time
+  once there's history or a few hours, lighter where estimated; each chart says what it's of.
+- **The page.** `apps/bloodwins/client/bloodwins.blood` (state, changes and the words, reading the server's own `bloodwins.Race` kept
+  as JSON in `Counts`), `view.blood` (`<h1>` who leads, a `<section>` and `<h2>` for lines, a `<figure>` and `<figcaption>` per chart,
+  links to each repo). The charts use `bloodwins.chart` and `bloodwins.bars` unchanged: the paths go into an SVG stretched to the
+  column, and the words are HTML laid over it by percentage, so they stay their size. The SVG goes in through `v.html`, since
+  blood-web's `CREATE_EL` makes HTML elements only. `bloodwins_tests.blood` (9 tests).
+- **Tests.** `node apps/bloodwins/build.mjs` then `PLAYWRIGHT=… DB_FROM=<template> node apps/bloodwins/tests/preview.cjs`: 46
+  checks, all good twice in Chromium and twice in WebKit (`BROWSER=webkit`). It covers every promise of `e2e/bloodwins.cjs` against
+  the same GitHub stand-in, plus: the chart's lines, dashes ahead, the pass and the lighter estimate as SVG paths; the repo links; the
+  shared menu signed out; both races kept by the worker (`bloodwins-next-data`), and both shown offline with "No connection"; caches
+  kept apart from the canvas page's; nothing of the canvas page (`surface.wasm`, `page.js`) fetched; signing out forgets what was
+  kept. `blood test` 696/696, `./build.sh` and `node --test tools/apps.test.mjs` (4/4) pass.
+- **Compared.** `node apps/bloodwins/tests/shots.cjs out/compare/bloodwins` (kept locally): 390×760 and 1180×760, signed out, same
+  data. Same palette, hero, type scale and chart. Fixed while comparing: the figure wasn't centered on a wide screen, and
+  `:is(.actions, #apps)` gave the id's weight to every bar rule, so the primary action lost its disc and color. The canvas page doesn't
+  take Playwright's wheel, so only the preview has a scrolled shot. `e2e/bloodwins.cjs`'s own `SHOTS` has the canvas lines chart.
+- **Measured** (`node apps/bloodwins/tests/measure.cjs current|preview`, `NET=4g`; Chromium 131, 390×760, M1 Max, median of 5, signed
+  out; readable means "Rattle by" and the stars chart are both on screen):
+
+  | Measure | Canvas | blood-web |
+  | --- | --- | --- |
+  | App-specific lines | 299: Blood 288 (2), JS 4, JSON 7 | 527: Blood 364 (3), CSS 96, HTML 30, JS 8, manifest 16, build 13; plus tests 111 Blood, 277 JS |
+  | WASM raw / gzip | `surface.wasm` (all apps) 2,718,424 B | `bloodwins.wasm` 255,412 / 104,276 B |
+  | Cold, loopback | 191 ms, 1,257,704 B, 44 requests | 46 ms, 199,870 B, 19 requests |
+  | Cold, 4G | 1,665 ms | 423 ms |
+  | Warm | 187 ms (4G 154), 64,496 B, 39 of 44 from the worker | 36 ms (4G 43), 1,972 B, 18 of 19 from the worker |
+
+  The preview's warm bytes leave out the worker's own fetch of the fresh counts (about 60 KB for `/api/stars`): the page reads them
+  through the worker, and Chromium's record of the page doesn't show the worker's request.
+- **Changed behavior:** the days under the charts use the reader's UTC offset when the page opens (`Opened`, from `adapter.js`), not
+  the canvas page's time-zone turns, so a day label near midnight across a daylight-saving change can be an hour off. The chart is
+  laid out for the window it opened in, then stretched: on resize the lines stretch and the words stay where they are as shares of it,
+  but how many day labels fit is fixed until reload. The repo links are plain links in a new tab.
+- **Regressions:** no Update button (as Highlights and School). No asking again when the page is shown again (blood-web has no
+  visibility event); it asks every five minutes. The stars and lines are kept apart from the canvas page's (`bloodwins.kept.*`), so the
+  first offline visit after switching has nothing until one online visit.
+- **Handwritten JS:** `adapter.js` 8 lines (the clock's offset and the window's size as props, then `start()`).
+- **What should be shared:** an SVG element in blood-web (a namespaced `CREATE_EL`), so charts needn't be markup strings; a filled
+  `Env.now_ms`, time zone and viewport size (each app writes its own props for them today); and a GitHub stand-in for tests, now
+  written three times (`e2e/bloodwins.cjs`, `preview.cjs`, `shots.cjs`).
+
 ## Later milestones (each requires separate approval)
 
 1. **School:** baseline `client/school.blood` and `server/school.blood`. Prove authenticated

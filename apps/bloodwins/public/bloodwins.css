@@ -1,0 +1,96 @@
+/* What Blood Wins looks like. Colors come from /next/theme.css (kit/theme.blood), in its own (holly); this says where things go and how big. */
+html { height: 100% }
+body {
+  margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);
+  display: grid; grid-template: "main main" 1fr "actions apps" auto / minmax(0, 1fr) auto;
+  background: var(--paper); color: var(--ink); font: 17px/1.45 system-ui, sans-serif;
+}
+/* Blood draws into #bloodwins; its parts take their places in the page's grid. */
+#bloodwins { display: contents }
+:focus-visible { outline: 3px solid var(--purple); outline-offset: 2px }
+p { margin: 0 }
+
+main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 16px max(16px, env(safe-area-inset-left)) 40px; display: flex; flex-direction: column; gap: 12px }
+main > *, main section > * { width: 100%; max-width: 688px; margin-inline: auto; box-sizing: border-box }
+main.note { justify-content: center; text-align: center }
+main.note h1 { font-size: 32px }
+main.note :is(a, button) { align-self: center; width: auto }
+
+/* Who leads, large, in Blood Wins' color, and the counts under it, as the canvas page's hero. */
+h1 { margin: 0; font-size: 46px; line-height: 1.1; font-weight: 800; letter-spacing: -0.01em; color: var(--purple) }
+.lead p { margin-top: 4px; font-size: 19px; font-weight: 700; color: var(--purple) }
+h2 { margin: 20px 0 0; font-size: 21px; font-weight: 700; color: var(--purple) }
+.big { font-size: 23px; line-height: 1.35 }
+.lines { display: flex; flex-direction: column; gap: 12px }
+
+/* No connection, and trouble. */
+.away { padding: 10px 14px; border-radius: 12px; background: var(--tint); border: 1px solid var(--purple); font-size: 16px }
+
+/* A chart: its lines stretched to the column, keeping their thickness, and its words over them at their own size. */
+figure { margin-block: 4px 0; display: grid; gap: 12px }
+.plot { position: relative; width: 100% }
+.plot > span, .plot svg { position: absolute; inset: 0; width: 100%; height: 100% }
+.plot svg { overflow: visible }
+.plot path { fill: none; stroke-width: 3px; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round }
+.plot path.grid { stroke: var(--edge); stroke-width: 1px }
+.plot path.pass { stroke: var(--soft); stroke-width: 1px; stroke-dasharray: 3 4 }
+.plot path.blood { stroke: var(--purple) }
+.plot path.rattle { stroke: var(--graphite) }
+.plot path.estimated { stroke-opacity: .5 }
+.plot path.ahead { stroke-width: 2px; stroke-dasharray: 6 6; stroke-linecap: butt }
+.plot path.bar { stroke: none }
+.plot path.blood.bar { fill: var(--purple) }
+.plot path.rattle.bar { fill: var(--graphite) }
+.mark { position: absolute; white-space: nowrap; line-height: 1; font-size: 12px; color: var(--soft); transform: translate(0, -80%) }
+.mark.end { transform: translate(-100%, -80%) }
+.mark.center { transform: translate(-50%, -80%) }
+.mark:is(.blood, .rattle, .light) { font-size: 14px; font-weight: 700 }
+.mark.blood { color: var(--purple) }
+.mark.rattle { color: var(--graphite) }
+.mark.light { color: var(--card) }
+figcaption { font-size: 17px }
+
+/* Buttons and links that act. */
+main button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; box-sizing: border-box;
+  border: 1px solid var(--purple); border-radius: 12px; background: var(--purple); color: var(--card); font: 650 16px system-ui, sans-serif; cursor: pointer;
+}
+
+/* The bar along the bottom: what can be done here, then the way to the other apps. */
+.actions, #apps {
+  display: flex; align-items: stretch; background: var(--card); border-top: 1px solid var(--edge);
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+}
+.actions { grid-area: actions; gap: 6px; overflow-x: auto; scrollbar-width: none }
+#apps { grid-area: apps; grid-column: 1 / -1; justify-content: flex-end }
+.actions + #apps, body:has(.actions) #apps { grid-column: apps }
+/* Each list on its own, not :is(.actions, #apps), which would give the id's weight to both and outweigh .primary below. */
+.actions :is(a, button), #apps :is(a, button) {
+  flex: 1 0 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px;
+  padding: 2px 8px; border: 0; border-radius: 12px; background: none; color: var(--soft);
+  font: 600 13px/1.1 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
+}
+#apps :is(a, button) { flex: 0 0 64px }
+/* On a wide screen the bar's buttons stay under the 720 px the page is read in, as the canvas bar's do. */
+.actions { padding-left: max(6px, calc(50vw - 360px)) }
+#apps { padding-right: max(6px, calc(50vw - 360px)) }
+.actions svg, #apps svg { width: 23px; height: 23px; padding: 2px 10px; border-radius: 20px }
+.actions a > span { display: contents }
+/* The main thing to do, as the canvas bar has it: its icon on a disc of Blood Wins' color. */
+.actions .primary { color: var(--purple); font-weight: 750 }
+.actions .primary svg { background: var(--purple); color: var(--card); width: 27px; height: 27px; padding: 8px; border-radius: 50% }
+@media (hover: hover) { .actions :is(a, button):hover, #apps :is(a, button):hover { background: var(--paper) } }
+
+/* Very narrow, or zoomed in a long way: the way to the other apps goes under the rest. */
+@media (max-width: 359px) {
+  body { grid-template: "main" 1fr "actions" auto "apps" auto / minmax(0, 1fr) }
+  #apps, .actions + #apps, body:has(.actions) #apps { grid-column: 1; border-top: 0; padding-top: 0 }
+  h1 { font-size: 38px }
+}
+
+/* Installing, as the menu offers it (web/menu.css places it; this is how a dialog looks here). */
+#install { box-sizing: border-box; border: 1px solid var(--edge); border-radius: 14px; padding: 20px; color: var(--ink); background: var(--card) }
+#install::backdrop { background: #0006 }
+#install h2 { margin: 0 0 6px; font-size: 20px; color: var(--ink) }
+#install .primary { min-height: 44px; border: 0; border-radius: 12px; background: var(--purple); color: var(--card); font: 650 17px system-ui, sans-serif }
+#offer { grid-column: 1 / -1 }
