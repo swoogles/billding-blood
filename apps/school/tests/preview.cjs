@@ -37,6 +37,12 @@ run(async person => {
   check('a heading, then one for each week', await p.getByRole('heading', { level: 1 }).textContent() === 'School lunch' && await p.getByRole('heading', { level: 2 }).count() >= 1)
   check("a card for each day, today's saying so", await p.locator('article').count() === 1 && (await p.locator('article.today h3').textContent()).endsWith('Today'))
   await shot(p, 'school-preview')
+  // The add form puts focus in its field as soon as it opens, and Cancel closes it.
+  await press(p, 'Add a menu')
+  await until('the add form puts focus in its field', () => p.evaluate(() => document.activeElement?.name === 'link'))
+  await shot(p, 'school-preview-add')
+  await press(p, 'Cancel')
+  await until('and Cancel closes it', () => p.evaluate(() => document.activeElement?.name !== 'link'))
   await press(p, 'Allergens')
   await until('allergens', has(p, 'Allergens: milk, wheat'))
   // Shown again, or back online, it looks again (web/blood-web/start.js), without waiting for its five minutes.

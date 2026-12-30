@@ -120,7 +120,7 @@ Easy ones first. Each says which files it may change.
 - Test: after opening the wish-list form and one other, focus is in the first field.
 - Afterwards, remove "forms don't move focus or scroll into view" from "### Santa" in the plan.
 
-### T3 School: the add form takes focus (**open**)
+### T3 School: the add form takes focus (**ready**)
 - Files: `apps/school/client/*.blood`, `apps/school/tests/preview.cjs`.
 - Opening the add form puts focus in its field.
 - Afterwards, remove "The add form doesn't move focus into its field." from the School record (search the plan for it).

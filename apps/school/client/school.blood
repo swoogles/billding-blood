@@ -120,6 +120,12 @@ pub fn sign_in_at(waiting: str) -> str {
     "/auth/signin?return=${txt.url_part(back)}"
 }
 
+/// The add form's field, for putting the keyboard there as soon as "Add a menu" opens it. The id is the island's keyed path
+/// from its root to the field — the lunch main, the menu form, the link field (their keys in view.blood).
+pub fn link_field() -> web.Id {
+    web.Id.root().child("lunch").child("menu").child("link")
+}
+
 /// Has the month's menu at `link` read. The server fetches it, has it read and saves it over any earlier reading of that month, so
 /// asking twice never makes two. Nothing is kept to send later: as on the canvas page, a menu needs a connection.
 priv fn State.read(mut s: State, link: str, mut c: web.Cmds<Msg>) {
@@ -182,7 +188,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         },
         .Again => { s.looks += 1; if s.load != .Ready { s.load = .Loading }; c.fetch("lunch", LUNCH) },
         .Allergens(date) => s.open = if s.open == date { "" } else { date },
-        .Add => { s.adding = true; s.reading = if s.reading is .Busy { .Busy } else { .Idle } },
+        .Add => { s.adding = true; s.reading = if s.reading is .Busy { .Busy } else { .Idle }; c.focus(link_field()) },
         .Typed(text) => s.link = text,
         .Cancel => { s.adding = false; s.link = "" },
         .Submit(form) => {

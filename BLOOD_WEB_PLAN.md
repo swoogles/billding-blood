@@ -469,8 +469,8 @@ Scope ends at the comparison. The canvas School keeps serving everyone at `/`; n
 
   - **Regressions:** no Update button: a new release takes over on the next visit, as in Highlights.
     No look when the page is shown again (blood-web has no visibility event); it looks every ten
-    minutes. "Today" is fixed when the page opens (blood-web leaves `Env.now_ms` unfilled). The add form
-    doesn't move focus into its field. On a wide screen the bar spans the window, where the canvas bar is
+    minutes. "Today" is fixed when the page opens (blood-web leaves `Env.now_ms` unfilled). On a wide
+    screen the bar spans the window, where the canvas bar is
     centered. The two Schools keep their offline lunches apart (`school-next-data` and
     `school.kept.lunch`), so the first offline visit after switching has nothing until one online visit.
   - **Better:** a quarter of the time to readable lunches, an eighth of the cold download, real
