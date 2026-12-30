@@ -2,7 +2,7 @@
 
 ## Resume here
 
-**Active work:** Feasts, Lines, OpenSpaces and Dance in `web-next-{feasts,lines,os,dance}`; shared fixes in `web-next-shared`, from `f66a6c0`.
+**Active work:** Dance in `web-next-dance` (unfinished: its worker stopped at a usage limit; 2 commits, its preview suite not yet passing).
 
 **Status: Highlights, School and Lists L0 done. Now migrating every app side by side (approved below).
 Per-app progress is in "Migrating every app".**
@@ -16,7 +16,7 @@ and the `list.applied` table and `rev` columns may be added. **Still not authori
 production traffic to any preview, or removing a canvas implementation. Ask before either.
 
 **2026-12-30.** Built at `/next/` beside each canvas page, with "New version" / "Current
-version" in the bottom bar: School, Lists, Bloodwins, Santa, Bus, Help, TRMNL, Hali, Sayings, Discuss, Highlights (11 of 17). Bus has a
+version" in the bottom bar: School, Lists, Bloodwins, Santa, Bus, Help, TRMNL, Hali, Sayings, Discuss, Highlights, Lines, OpenSpaces, Feasts (14 of 17). Bus has a
 real time wheel, sliding rides and the swipe hint; Lists rows spring and fly to the cart (both on blood-web springs, the
 runtime's `blood-motion.js` now in `vendor/blood-web`). Test loop: `node e2e/all.cjs --changed` while working, `node
 e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's rerun for flakes.
@@ -24,13 +24,16 @@ e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's 
 **Checklist, in order (each: worker in its own worktree, merge, `e2e/all.cjs`, push, deploy, verify, log):**
 1. [x] **Highlights at `/next/`**. `apps/highlights/tests/preview.cjs` switches both ways with a selected post,
    changes posts, and reloads offline. The runner already discovered the suite in both browsers.
-2. [ ] **Feasts** (queues writes offline: use the worker's `queued`, as Sayings; check each write is safe to replay).
-3. [ ] **Lines, OpenSpaces, Dance** (live updates; Dance has music, a stage and a dozen canvas suites).
+2. [x] **Feasts** (queues writes offline: use the worker's `queued`, as Sayings; check each write is safe to replay).
+3. [ ] **Lines, OpenSpaces, Dance** (live updates; Dance has music, a stage and a dozen canvas suites). Lines and OpenSpaces done; Dance left.
 4. [ ] **Physics, Traffic**: keep their drawing modules; only the page around them, if at all.
-5. [ ] **Shared regressions:** an Update button for blood-web pages; refresh on being shown again and a filled
+5. [ ] **Shared regressions:** done: an Update button (`start.js`, on `controllerchange` after the first install), a shared
+   `reply()` for the hidden-field bridge, `web/blood-web/bar.css`, push handling in both workers (`web/parts/push.js`), and Lists'
+   sign-out warning (`warnPending`, a `beforeLogout` hook in `web/menu.js`). Left: warnPending for Feasts, Sayings, TRMNL and OpenSpaces
+   (their suites sign out with work waiting); and for blood-web pages; refresh on being shown again and a filled
    `Env.now_ms` (upstream #71); a shared island↔page channel (Help, Bus, Discuss and Sayings each wrote a hidden-field
    bridge); shared bar/button CSS; a push hook in `web/blood-web/sw.js`; Lists' sign-out warning (a hook in `web/menu.js`).
-6. [ ] **Polish noted by workers:** Lists checked rows turn white and "Playful" motion; Bus times flying to the wheel and
+6. [x] **Polish noted by workers** (all done: Discuss audio is kept whole with `web/files.js` and plays offline): Lists checked rows turn white and "Playful" motion; Bus times flying to the wheel and
    swap shadow; School's main bar button color (`:is()` specificity); Discuss offline audio.
 7. [ ] **Not authorized yet:** switching any app's `/` to its blood-web version, or removing a canvas page. Ask first.
 8. [ ] Re-check anomalyco/blood-web#66 (drop `vendor/blood-web/runtime.patch` when it lands) and #71.
@@ -630,7 +633,7 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 | School | done | `main` | S1–S6 |
 | Lists | done (L2) | `main` | see "### Lists (L2)" |
 | Sayings | done | `main` | see "### Sayings" |
-| Feasts | to do | — | queues writes offline, as Sayings |
+| Feasts | done | `main` | queued saves and Groceries needs, both replay-safe; see "### Feasts" |
 | Bloodwins | done | `main` | charts as SVG markup; see "### Bloodwins" |
 | Santa | done | `main` | dialogs as in-page forms; see "### Santa" |
 | Bus | done | `main` | trips in the canvas keys via `adapter.js` (68 lines); see "### Bus" |
@@ -638,8 +641,9 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 | TRMNL | done | `main` | most changes queue offline on the shared worker; see "### TRMNL" |
 | Hali | done | `main` | films through the canvas player; push via the canvas worker's handler; see "### Hali" |
 | Discuss | done | `main` | see "### Discuss" |
-| Lines, Dance | to do | — | |
-| OpenSpaces | preview tested | `web-next-os` | see "### OpenSpaces" |
+| Lines | done | `main` | see "### Lines" |
+| Dance | in progress | `web-next-dance` | |
+| OpenSpaces | done | `main` | see "### OpenSpaces" |
 | Physics, Traffic | keep their drawing modules | — | the page around them only, if at all |
 
 ### Bloodwins
@@ -1393,3 +1397,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-30 | Checklist | `main` | — | Resume point rewritten as an ordered checklist; Highlights at /next/ designed | A new session picks up at item 1 |
 | 2026-12-30 | Highlights at /next/, step 1 | `main` | Highlights Blood tests 7/7; `pilot.cjs` both browsers; `update.cjs` (WebKit flake passes on rerun) | Addresses keep the page they are on; posts fetched beside the page | The build at /next/ |
 | 2026-12-30 | Highlights at /next/, step 2 | `web-highlights-next` from `f66a6c0` | `blood test` 780/780, `blood check`, `./build.sh`, `node e2e/all.cjs --changed` 85/86 (known `dance`; `list/preview` passed on rerun), all six Highlights runs good | Both directions, address and offline reload; pilot retained. #66 open; #71 awaiting API decision | Feasts |
+| 2026-12-30 | Lines, OpenSpaces, Feasts; shared regressions and polish | `web-next-integration` | `blood test` 794/794, `blood check`, `./build.sh`, `node e2e/all.cjs` 91/92 (known `dance`; `feasts/preview@webkit` and `bus/preview` passed on rerun) | 14 apps at /next/; Update button, push in both workers, shared bar CSS, Lists sign-out warning and Playful motion, Discuss offline audio, Bus time flight and swap shadow | Dance |
