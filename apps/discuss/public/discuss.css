@@ -1,0 +1,105 @@
+/* What DistributedDiscussion looks like. Colors come from /next/theme.css (kit/theme.blood), in its own (indigo); this says where things go and how big. */
+html { height: 100% }
+body {
+  margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);
+  display: grid; grid-template: "main main" 1fr "player player" auto "actions apps" auto / minmax(0, 1fr) auto;
+  background: var(--paper); color: var(--ink); font: 17px/1.45 system-ui, sans-serif;
+}
+/* Blood draws into #discuss; its parts take their places in the page's grid. */
+#discuss { display: contents }
+:focus-visible { outline: 3px solid var(--purple); outline-offset: 2px }
+[hidden] { display: none !important }
+/* A title as the canvas page writes it: large, in plain weight. */
+h1 { margin: 0; font-size: 24px; line-height: 1.3; font-weight: 400; overflow-wrap: anywhere }
+h2 { margin: 10px 0 0; font-size: 19px; font-weight: 700; color: var(--purple) }
+p, ul { margin: 0 }
+
+main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 10px max(16px, env(safe-area-inset-left), (100% - 688px) / 2) 32px; display: flex; flex-direction: column; gap: 12px }
+main > * { box-sizing: border-box }
+main.note { justify-content: center; align-items: center; text-align: center }
+main.note h1 { font-size: 30px; font-weight: 800; color: var(--plum) }
+main.home > h1 { margin-top: 16px; font-size: 30px; line-height: 1.2; font-weight: 800; color: var(--plum) }
+main > header { display: flex }
+.note:not(main), .about { color: var(--soft) }
+.about { margin: -4px 0 0 12px; font-size: 15px }
+.line { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+.line h2 { margin: 0 }
+section { display: flex; flex-direction: column; gap: 10px }
+
+/* Whose turn it is, or how their own recording is going: large, as the canvas page says it. */
+.stick { display: grid; gap: 2px; margin-top: 4px }
+.stick .big { font-size: 24px; line-height: 1.3 }
+.stick .note { font-size: 15px }
+
+/* What's said along the way. */
+.away, .failed, .sure { padding: 10px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--edge); font-size: 16px }
+.away { background: var(--tint); border-color: var(--purple) }
+.failed { border-color: var(--red); color: var(--red) }
+.sure { display: grid; gap: 6px; border-color: var(--purple) }
+.sure .question { font-weight: 650 }
+.said:empty { display: none }
+.said { position: fixed; z-index: 2; left: 50%; top: 96px; transform: translateX(-50%); max-width: min(320px, 80vw); padding: 12px 18px; border-radius: 28px; border: 2px solid var(--card); background: var(--purple); color: var(--card); font-size: 17px; box-shadow: 0 6px 18px #0003 }
+
+/* Buttons, and the things to hear: white cards with a soft edge. */
+main button, main a.primary, .player button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; box-sizing: border-box;
+  border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--ink); font: 500 16px system-ui, sans-serif; text-decoration: none; cursor: pointer;
+}
+main :is(button, a).primary { background: var(--purple); border-color: var(--purple); color: var(--card); font-weight: 650 }
+main button.danger { background: var(--red); border-color: var(--red); color: var(--card) }
+main button.quiet { min-height: 40px; border: 0; background: none; color: var(--purple); font-weight: 600; padding: 0 4px }
+main button.back { padding: 0 14px }
+.picks { display: grid; gap: 12px; padding: 0; list-style: none }
+.picks li { display: grid; gap: 8px }
+main :is(button, a).pick {
+  display: grid; justify-items: start; justify-content: stretch; gap: 2px; width: 100%; min-height: 44px; padding: 10px 12px; text-align: left;
+  border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--ink); font: 500 16px system-ui, sans-serif;
+}
+main a.pick .about { margin: 0; font-weight: 400 }
+main button.pick.chosen { border: 2px solid var(--purple); padding: 9px 11px }
+.invite { display: grid; gap: 4px; font-size: 15px; color: var(--soft) }
+.invite input { min-height: 40px; padding: 0 10px; border: 1px solid var(--edge); border-radius: 10px; background: var(--card); color: var(--ink); font: 15px system-ui, sans-serif }
+
+/* A form: the one field it takes, and its buttons. */
+form { display: grid; gap: 10px; padding: 16px; border: 2px solid var(--purple); border-radius: 16px; background: var(--card) }
+form h2 { margin: 0; font-size: 20px; color: var(--ink) }
+form label { display: grid; gap: 4px; font-weight: 650 }
+form input { min-height: 44px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 10px; font: 17px system-ui, sans-serif; background: var(--paper); color: var(--ink) }
+.buttons { display: flex; flex-wrap: wrap; gap: 10px }
+
+/* The player, over the bar: what's playing, and the browser's own controls in the app's color. */
+.player { grid-area: player; display: grid; gap: 4px; padding: 8px max(16px, (100% - 688px) / 2) 6px; border-top: 1px solid var(--edge); background: var(--paper) }
+.player .playing { color: var(--purple); font-size: 19px; font-weight: 700 }
+.player audio { width: 100%; accent-color: var(--purple) }
+
+/* The bar along the bottom: what can be done here, then the way to the other apps. */
+.actions, #apps {
+  display: flex; align-items: stretch; background: var(--card); border-top: 1px solid var(--edge);
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+}
+.actions { grid-area: actions; gap: 6px; overflow-x: auto; scrollbar-width: none; justify-content: center }
+#apps { grid-area: apps; grid-column: 1 / -1; justify-content: flex-end }
+.actions + #apps, body:has(.actions) #apps { grid-column: apps }
+.actions :is(a, button), #apps :is(a, button) {
+  flex: 0 1 auto; min-width: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px;
+  padding: 2px 12px; border: 0; border-radius: 12px; background: none; color: var(--soft);
+  font: 600 15px/1.1 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
+}
+#apps :is(a, button) { flex: 0 0 64px; font-size: 13px }
+#apps svg { width: 23px; height: 23px; padding: 2px 10px; border-radius: 20px }
+.actions button.primary { color: var(--purple); font-weight: 750 }
+.actions button.danger { color: var(--red); font-weight: 750 }
+@media (hover: hover) { .actions :is(a, button):hover, #apps :is(a, button):hover { background: var(--paper) } }
+
+/* Very narrow, or zoomed in a long way: the way to the other apps goes under the rest. */
+@media (max-width: 359px) {
+  body { grid-template: "main" 1fr "player" auto "actions" auto "apps" auto / minmax(0, 1fr) }
+  #apps, .actions + #apps, body:has(.actions) #apps { grid-column: 1; border-top: 0; padding-top: 0 }
+}
+
+/* Installing, as the menu offers it (web/menu.css places it; this is how a dialog looks here). */
+#install { box-sizing: border-box; border: 1px solid var(--edge); border-radius: 14px; padding: 20px; color: var(--ink); background: var(--card) }
+#install::backdrop { background: #0006 }
+#install h2 { margin: 0 0 6px; font-size: 20px; color: var(--ink) }
+#install .primary { min-height: 44px; border: 0; border-radius: 12px; background: var(--purple); color: var(--card); font: 650 17px system-ui, sans-serif }
+#offer { grid-column: 1 / -1 }

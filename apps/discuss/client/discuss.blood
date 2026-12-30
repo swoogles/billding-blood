@@ -1,0 +1,540 @@
+/// DistributedDiscussion: what the page knows, and what changes it. view.blood draws it.
+/// What the server sends and is sent is the rules package's own types (discuss/), kept as their JSON. What blood-web has no command
+/// for (the microphone, sending a recording to the bucket, hearing of changes as they happen, keeping what was seen on the device),
+/// adapter.js does: the island gives it `orders`, and it answers through one hidden field (`Heard`). Nothing waits to be sent later:
+/// as on the canvas page, a recording that couldn't be sent stays on the page to send again.
+namespace discuss.client
+
+pub const HOME: str = "/next/index.html"
+pub const TALKS: str = "/api/talks"
+/// What the canvas page calls these on the device too (web/outbox.js `kept`), so both pages share them.
+pub const KEPT_HOME: str = "home"
+
+pub const AWAY: str = "No connection, and this isn't on this device yet."
+pub const NO_SIGNAL: str = "Couldn't reach the server. Try again."
+pub const SENT: str = "Sent. It joins the episode once it's cleaned up."
+priv const NONSENSE: str = "That came back in a form this page can't read. Try again."
+/// How long something said stays, in seconds; and how often an open page looks again when it hears of nothing.
+pub const SAYING: i64 = 8
+pub const EVERY: i64 = 60
+
+/// Where the page is: their own page, a discussion (`talk`), or on the way into one by an invite (`join`) or by its ID (`id`), in the
+/// canvas page's own words for them.
+@derive(Eq, Show, Default, web.Wire)
+pub struct Place {
+    pub talk: str = ""
+    pub join: str = ""
+    pub id: str = ""
+}
+
+priv fn param(query: str, name: str) -> str { (try std.url.query_param(query, name)).ok() ?? "" }
+
+pub fn Place.of(address: str) -> Place {
+    let query = address.split("?").get_cloned(1) ?? ""
+    Place { talk: param(query, "talk"), join: param(query, "join"), id: param(query, "id") }
+}
+
+pub fn Place.address(p: Place) -> str {
+    if !p.talk.is_empty() { "$HOME?talk=${txt.url_part(p.talk)}" }
+    else if !p.join.is_empty() { "$HOME?join=${txt.url_part(p.join)}" }
+    else if !p.id.is_empty() { "$HOME?id=${txt.url_part(p.id)}" }
+    else { HOME }
+}
+
+impl web.Route for Place {
+    fn parse(path: str) -> Option<Self> { .Some(Place.of(path)) }
+    fn href(p: Self) -> str { p.address() }
+}
+
+/// Their own page, as the server sent it. The discuss types are shared with the server, which doesn't know blood-web, so they're
+/// kept as their JSON.
+pub struct Mine { pub home: discuss.Home = discuss.Home {} }
+
+impl web.Wire for Mine {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "discuss.client.Mine:json") }
+    fn put(m: Self, mut out: web.WireOut) { out.str(std.json.encode(m.home)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(home) = try std.json.decode<discuss.Home>(src.str()?) else { fail .BadData }
+        Mine { home }
+    }
+}
+
+/// The discussion on screen.
+pub struct Talk { pub view: discuss.View = discuss.View {} }
+
+impl web.Wire for Talk {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "discuss.client.Talk:json") }
+    fn put(t: Self, mut out: web.WireOut) { out.str(std.json.encode(t.view)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(view) = try std.json.decode<discuss.View>(src.str()?) else { fail .BadData }
+        Talk { view }
+    }
+}
+
+/// How the microphone is going, as web/tape.js says (kit.Tape on the canvas page): "" for nothing, then asking, open (it may, and
+/// nothing's recorded yet), recording and done, or refused, missing and failed. `at` is how many seconds; `file` names what's recorded.
+@derive(std.Json, Eq, Show, Default, web.Wire)
+pub struct Tape {
+    pub state: str = ""
+    pub at: f64 = 0.0
+    pub file: str = ""
+}
+
+/// Whether it's being made ready, or made.
+pub fn Tape.is_running(t: Tape) -> bool { t.state == "asking" || t.state == "open" || t.state == "recording" }
+
+/// Whether there's something of theirs that hasn't been sent: then they have the stick.
+pub fn Tape.is_held(t: Tape) -> bool { t.state == "recording" || t.state == "done" }
+
+/// Why there's nothing recorded, if something went wrong.
+pub fn Tape.why(t: Tape) -> Option<str> {
+    if t.state == "refused" { .Some("Recording needs your microphone. Allow it for this site in your browser's settings, then try again.") }
+    else if t.state == "missing" { .Some("There's no microphone to record with here.") }
+    else if t.state == "failed" { .Some("That didn't record. Try again.") }
+    else { .None }
+}
+
+/// When the reader's clock changes: from `from`, in seconds since 1970, it's `offset` seconds ahead of UTC.
+@derive(std.Json, Eq, Show, Default, web.Wire)
+pub struct Shift {
+    pub from: i64 = 0
+    pub offset: i64 = 0
+}
+
+/// What adapter.js tells the island when it opens: when the reader's clock changes, for when each turn was sent.
+@derive(std.Json, Default)
+pub struct Clock { pub turns: Vec<Shift> = [] }
+
+/// The props: schema 1, then the clock's JSON as a str goes on the wire (web/blood-web/start.js `props`).
+@derive(Default)
+pub struct Opened { pub clock: Clock = Clock {} }
+
+impl web.Wire for Opened {
+    fn schema() -> u64 { 1 }
+    fn put(o: Self, mut out: web.WireOut) { out.str(std.json.encode(o.clock)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(clock) = try std.json.decode<Clock>(src.str()?) else { fail .BadData }
+        Opened { clock }
+    }
+}
+
+/// Something for adapter.js to do, numbered so it's done once: `what` is recall or keep (`path` is the canvas page's key, `body`
+/// what to keep), listen (to `path`, or to nothing), tape (`path` is open, start, stop or drop; `body` the most seconds), or send (the
+/// recording, to `path`, with `body`).
+@derive(std.Json)
+pub struct Order {
+    pub n: u64
+    pub what: str
+    pub path: str = ""
+    pub body: str = ""
+}
+
+/// What adapter.js said was kept, as the canvas page's `recall` says it.
+@derive(std.Json)
+pub struct Kept {
+    pub key: str = ""
+    pub status: u64 = 0
+    pub body: str = ""
+}
+
+/// What sending a recording came to, as web/files.js `sendStraight` gives it.
+@derive(std.Json)
+pub struct Told {
+    pub status: u64 = 0
+    pub body: str = ""
+}
+
+/// `Failed` is when there's nothing to show, and why.
+@derive(Eq, Show, web.Wire)
+pub enum Load { Loading, SignedOut, Failed(str), Ready }
+
+/// The form that's open, or being sure about leaving a recording.
+@derive(Copy, Eq, Show, web.Wire)
+pub enum Sheet { Closed, Topic, Id, Name, Leave }
+
+/// What a change was, for its answer.
+@derive(Copy, Eq, Show, web.Wire)
+pub enum Asked { Started, Joined, Take, Give, Named, Link }
+
+@derive(web.Wire)
+pub struct State {
+    pub shifts: Vec<Shift> = []
+    pub place: Place = Place {}
+    /// Whether the page has been told where it is yet.
+    pub started: bool = false
+    pub load: Load = .Loading
+    pub mine: Mine = Mine {}
+    /// Whether their own page has come, from the server or the device.
+    pub seen: bool = false
+    pub talk: Talk = Talk {}
+    /// What's showing is from the device: the server couldn't be reached.
+    pub away: bool = false
+    /// Seconds until whoever has the stick, or the wait, is done, and how many times that's been counted.
+    pub left: u64 = 0
+    pub ticks: u64 = 0
+    pub tape: Tape = Tape {}
+    /// What's in the player: "episode", "tape" for their own recording, a turn's id, or "".
+    pub loaded: str = ""
+    pub sending: bool = false
+    /// Why the link they came by didn't let them in.
+    pub refused: str = ""
+    pub trouble: str = ""
+    pub said: str = ""
+    pub says: u64 = 0
+    pub sheet: Sheet = .Closed
+    pub typed: str = ""
+    /// The latest orders for adapter.js, each an Order's JSON, and how many there have been.
+    pub orders: Vec<str> = []
+    pub ordered: u64 = 0
+    pub looks: u64 = 0
+}
+
+pub enum Msg {
+    Went(Place)
+    Home(Result<web.Reply, web.FetchErr>)
+    Viewed(Result<web.Reply, web.FetchErr>)
+    Answered(Asked, Result<web.Reply, web.FetchErr>)
+    /// What adapter.js says: "kept <Kept>", "changed", "tape <Tape>", "sent <Told>", "sound away|failed" or "said <words>".
+    Heard(str)
+    Tick(u64)
+    Again
+    Quiet(u64)
+    Open(Sheet)
+    Typed(str)
+    Submit(web.Form)
+    Close
+    Back
+    Leave
+    Episode
+    /// By place among the turns.
+    Hear(u64)
+    Record
+    Stop
+    Send
+    Discard
+    Invite
+}
+
+pub fn sign_in_at(p: Place) -> str { "/auth/signin?return=${txt.url_part(p.address())}" }
+
+/// When a turn was sent, on the reader's clock: "Dec 22, 5:30 PM".
+pub fn State.sent_at(s: State, iso: str) -> str {
+    let t = std.time.parse_rfc3339(iso) catch { _ => return "" }
+    let seconds = t.ns / 1_000_000_000
+    let offset: i64 = 0
+    for shift in s.shifts { if shift.from <= seconds { offset = shift.offset } }
+    txt.day_and_time(std.time.at_offset(t, offset))
+}
+
+pub fn State.path(s: State) -> str { if s.place.talk.is_empty() { TALKS } else { "$TALKS/${s.place.talk}" } }
+
+/// What it's kept as on the device, as the canvas page has it.
+pub fn State.kept_key(s: State) -> str { if s.place.talk.is_empty() { KEPT_HOME } else { "talk ${s.place.talk}" } }
+
+/// Whether they're on the way in by a link, and so there's nothing to look at yet.
+pub fn State.joining(s: State) -> bool { !s.place.join.is_empty() || !s.place.id.is_empty() }
+
+/// Gives adapter.js something to do. The last few stay, so none is missed when several come before it looks.
+priv fn State.order(mut s: State, what: str, path: str, body: str) {
+    s.ordered += 1
+    s.orders.push(std.json.encode(Order { n: s.ordered, what: what.clone(), path: path.clone(), body: body.clone() }))
+    if s.orders.len() > 8 { s.orders = s.orders.slice(s.orders.len() - 8, s.orders.len()) }
+}
+
+/// Says `news` for a moment.
+priv fn State.say(mut s: State, news: str) {
+    s.said = news.clone()
+    s.says += 1
+}
+
+/// Looks again at what the server has, unless they're on their way in by a link.
+priv fn State.look(mut s: State, mut c: web.Cmds<Msg>) {
+    if s.joining() { return }
+    if s.place.talk.is_empty() { c.fetch("home", TALKS) } else { c.fetch("view", s.path()) }
+}
+
+priv fn State.change(mut s: State, asked: Asked, method: web.Method, path: str, body: str, mut c: web.Cmds<Msg>) {
+    let key = match asked { .Started => "started", .Joined => "joined", .Take => "take", .Give => "give", .Named => "named", .Link => "link" }
+    c.fetch(key, path, web.FetchOptions { method, body: if body.is_empty() { .None } else { .Json(body.clone()) } })
+}
+
+/// The stick goes to whoever wants it next.
+priv fn State.give_stick(mut s: State, mut c: web.Cmds<Msg>) { s.change(.Give, .Post, "${s.path()}/give", "", mut c) }
+
+priv fn State.drop_tape(mut s: State) {
+    if s.tape.state.is_empty() { return }
+    s.tape = Tape {}
+    s.order("tape", "drop", "")
+}
+
+priv fn State.hush(mut s: State) { s.loaded = "" }
+
+priv fn State.leave_talk(mut s: State, mut c: web.Cmds<Msg>) {
+    if s.tape.is_held() { s.give_stick(mut c) }
+    s.drop_tape()
+    s.hush()
+    s.sending = false
+    s.left = 0
+    s.ticks += 1
+}
+
+/// Shows `place`: what the device has of it at once, then the server's.
+priv fn State.go(mut s: State, move place: Place, mut c: web.Cmds<Msg>) {
+    if place.talk != s.place.talk { s.leave_talk(mut c) }
+    let home = place.talk.is_empty()
+    s.place = place
+    s.trouble = ""
+    s.away = false
+    s.sheet = .Closed
+    if !home || !s.seen { s.load = .Loading }
+    c.abort(if home { "view" } else { "home" })
+    s.order("recall", s.kept_key(), "")
+    s.order("listen", if home { "" } else { "${s.path()}/live" }, "")
+    s.look(mut c)
+}
+
+/// Goes to `place`, with a step for the back button when `push`.
+priv fn State.go_to(mut s: State, move place: Place, push: bool, mut c: web.Cmds<Msg>) {
+    c.navigate(place.address(), replace: !push)
+    s.go(move place, mut c)
+}
+
+/// Shows what the server or the device has, if it's of what's on screen. `fresh` is the server's, just now, which is kept.
+pub fn State.take(mut s: State, body: str, fresh: bool) {
+    if s.place.talk.is_empty() {
+        let .Ok(h) = try std.json.decode<discuss.Home>(body) else { s.trouble = NONSENSE; return }
+        s.mine = Mine { home: h }
+        s.seen = true
+    } else {
+        let .Ok(v) = try std.json.decode<discuss.View>(body) else { s.trouble = NONSENSE; return }
+        if v.id != s.place.talk { return }
+        s.talk = Talk { view: v }
+        // Who had the stick when this was kept says nothing about now.
+        if !fresh { s.talk.view.stick = discuss.Stick {} }
+        s.left = s.talk.view.stick.until()
+        s.ticks += 1
+    }
+    s.load = .Ready
+    if fresh {
+        s.away = false
+        s.order("keep", s.kept_key(), body)
+    }
+}
+
+/// Forgets everything of theirs on this page.
+priv fn State.signed_out(mut s: State) {
+    s.drop_tape()
+    s.order("listen", "", "")
+    s.load = .SignedOut
+    s.mine = Mine {}
+    s.talk = Talk {}
+    s.seen = false
+    s.loaded = ""
+    s.sheet = .Closed
+}
+
+/// What the server said when asked what's there now.
+pub fn State.looked(mut s: State, reply: Result<web.Reply, web.FetchErr>) {
+    match reply {
+        .Ok(r) => s.take(r.text(), true),
+        .Err(.Aborted) => {},
+        .Err(.Status(401, _)) => s.signed_out(),
+        .Err(.Status(code, why)) => { if s.load != .Ready { s.load = .Failed(if why.is_empty() { "That didn't open (the server said $code)." } else { why.clone() }) } },
+        .Err(_) => { if s.load == .Ready { s.away = true } else { s.load = .Failed(AWAY) } },
+    }
+}
+
+/// Why a change didn't happen, in the server's words.
+pub fn why_not(e: web.FetchErr) -> str {
+    match e {
+        .Status(code, why) => if why.is_empty() || why.len() > 200 { "That didn't work ($code)." } else { why.clone() },
+        _ => NO_SIGNAL,
+    }
+}
+
+/// The answer to a change.
+pub fn State.answered(mut s: State, asked: Asked, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+    if reply is .Err(.Aborted) { return }
+    if reply is .Err(.Status(401, _)) { s.signed_out(); return }
+    match asked {
+        .Started | .Joined => {
+            let r = match reply {
+                .Ok(r) => r,
+                .Err(e) => {
+                    if asked == .Joined { s.go_to(Place {}, false, mut c); s.refused = why_not(e) } else { s.trouble = why_not(e) }
+                    return
+                },
+            }
+            let .Ok(v) = try std.json.decode<discuss.View>(r.text()) else { s.trouble = NONSENSE; return }
+            s.refused = ""
+            s.go_to(Place { talk: v.id.clone() }, asked == .Started, mut c)
+            s.take(r.text(), true)
+        },
+        .Take => {
+            let waiting = s.tape.state == "open"
+            match reply {
+                .Ok(r) => {
+                    if waiting { s.take(r.text(), true); s.order("tape", "start", "${discuss.LONGEST}") }
+                    // They thought better of it meanwhile.
+                    else { s.give_stick(mut c) }
+                },
+                .Err(e) => {
+                    s.drop_tape()
+                    s.trouble = why_not(e)
+                    s.look(mut c)
+                },
+            }
+        },
+        // Given back on the way out, so only taken if it's still what's on screen.
+        .Give => { if reply is .Ok(r) && !s.place.talk.is_empty() { s.take(r.text(), true) } },
+        .Named | .Link => match reply {
+            .Ok(r) => s.take(r.text(), true),
+            .Err(e) => s.trouble = why_not(e),
+        },
+    }
+}
+
+/// What adapter.js said.
+pub fn State.heard(mut s: State, said: str, mut c: web.Cmds<Msg>) {
+    let (what, rest) = match (try said.find(" ")).ok() { .Some(at) => (said[0..at].clone(), said[at + 1..said.len()].clone()), .None => (said.clone(), "") }
+    if what == "kept" {
+        let k = std.json.decode<Kept>(rest) catch { _ => return }
+        if k.key == s.kept_key() && k.status == 200 && s.load == .Loading { s.take(k.body, false) }
+    } else if what == "changed" { s.look(mut c) }
+    else if what == "tape" { s.taped(std.json.decode<Tape>(rest) catch { _ => Tape { state: "failed" } }, mut c) }
+    else if what == "sent" { s.sent(std.json.decode<Told>(rest) catch { _ => Told {} }) }
+    else if what == "sound" {
+        s.hush()
+        s.trouble = if rest == "away" { AWAY } else { "That didn't play. Try again in a moment." }
+    } else if what == "said" { s.say(rest) }
+}
+
+/// The microphone is ready, so it's time to ask for the stick; or there's something recorded, to hear before it's sent.
+priv fn State.taped(mut s: State, tape: Tape, mut c: web.Cmds<Msg>) {
+    // Thrown away meanwhile: whatever it says now is of that.
+    if s.tape.state.is_empty() { return }
+    let was = s.tape.state.clone()
+    s.tape = tape.clone()
+    if tape.state == "open" && was != "open" { s.change(.Take, .Post, "${s.path()}/take", "", mut c) }
+    else if tape.state == "done" && was != "done" { s.loaded = "tape" }
+    else if tape.why() is .Some(why) {
+        // One that failed partway had the stick.
+        if tape.state == "failed" { s.give_stick(mut c) }
+        s.drop_tape()
+        s.trouble = why.clone()
+    }
+}
+
+/// What sending the recording came to.
+priv fn State.sent(mut s: State, t: Told) {
+    s.sending = false
+    if t.status == 401 { s.signed_out(); return }
+    if t.status != 200 {
+        s.trouble = if t.status == 0 { "No connection, so it wasn't sent. Your recording is still here." } else if t.body.is_empty() || t.body.len() > 200 { "That didn't work (${t.status})." } else { t.body.clone() }
+        return
+    }
+    s.drop_tape()
+    s.hush()
+    s.take(t.body, true)
+    s.say(SENT)
+}
+
+/// Does what was filled in.
+priv fn State.submit(mut s: State, f: web.Form, mut c: web.Cmds<Msg>) {
+    let typed = (f.get("typed") ?? s.typed.clone()).trim().clone()
+    let sheet = s.sheet
+    s.sheet = .Closed
+    s.typed = ""
+    if typed.is_empty() { return }
+    match sheet {
+        .Topic => s.change(.Started, .Post, TALKS, std.json.encode(discuss.Topic { topic: typed }), mut c),
+        .Id => s.change(.Joined, .Post, "$TALKS/join-id/${txt.url_part(typed)}", "", mut c),
+        .Name => { if typed != s.mine.home.name { s.change(.Named, .Put, "$TALKS/name", std.json.encode(discuss.Rename { name: typed }), mut c) } },
+        _ => {},
+    }
+}
+
+pub fn init(move o: Opened) -> State { State { shifts: o.clock.turns.clone() } }
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Went(place) => {
+            if s.started && place == s.place { return }
+            s.started = true
+            s.trouble = ""
+            if !place.join.is_empty() {
+                let token = place.join.clone()
+                s.place = place
+                s.change(.Joined, .Post, "$TALKS/join/${txt.url_part(token)}", "", mut c)
+            } else if !place.id.is_empty() {
+                let id = place.id.clone()
+                s.place = place
+                s.change(.Joined, .Post, "$TALKS/join-id/${txt.url_part(id)}", "", mut c)
+            } else {
+                // Leaving a recording by the browser's back button throws it away, as leaving the page does.
+                s.go(move place, mut c)
+            }
+        },
+        .Home(reply) => { if s.place.talk.is_empty() { s.looked(reply) } },
+        .Viewed(reply) => { if !s.place.talk.is_empty() { s.looked(reply) } },
+        .Answered(asked, reply) => s.answered(asked, reply, mut c),
+        .Heard(said) => s.heard(said, mut c),
+        .Tick(n) => {
+            if n != s.ticks || s.left == 0 { return }
+            s.left -= 1
+            s.ticks += 1
+            if s.left == 0 { s.look(mut c) }
+        },
+        .Again => {
+            s.looks += 1
+            if s.load != .Ready && s.load != .SignedOut { s.load = .Loading }
+            s.look(mut c)
+        },
+        .Quiet(n) => { if n == s.says { s.said = "" } },
+        .Open(sheet) => {
+            s.sheet = sheet
+            s.typed = if sheet == .Name { s.mine.home.name.clone() } else { "" }
+            s.trouble = ""
+        },
+        .Typed(text) => s.typed = text,
+        .Submit(f) => s.submit(f, mut c),
+        .Close => { s.sheet = .Closed; s.typed = "" },
+        .Back => {
+            if s.tape.is_held() { s.sheet = .Leave; return }
+            s.go_to(Place {}, true, mut c)
+        },
+        .Leave => { s.sheet = .Closed; s.go_to(Place {}, true, mut c) },
+        .Episode => { s.trouble = ""; s.loaded = "episode" },
+        .Hear(i) => {
+            if i >= s.talk.view.turns.len() { return }
+            s.trouble = ""
+            s.loaded = s.talk.view.turns[i].id.clone()
+        },
+        .Record => {
+            s.trouble = ""
+            s.hush()
+            s.tape = Tape { state: "asking" }
+            s.order("tape", "open", "")
+        },
+        .Stop => s.order("tape", "stop", ""),
+        .Discard => {
+            if s.tape.is_held() { s.give_stick(mut c) }
+            s.drop_tape()
+            s.hush()
+        },
+        .Send => {
+            if s.sending || s.tape.state != "done" { return }
+            s.trouble = ""
+            s.sending = true
+            s.order("send", "${s.path()}/turns", "{\"seconds\":${s.tape.at}}")
+        },
+        .Invite => { if s.talk.view.invite.is_empty() { s.change(.Link, .Post, "${s.path()}/invite", "", mut c) } },
+    }
+}
+
+pub fn part() -> web.Part<State, Msg, Opened> { web.Part.from("discuss", init, draw, on) }
+
+pub fn islands(mut b: web.Bundle) { b.add(part()) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }

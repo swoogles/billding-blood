@@ -1,0 +1,234 @@
+/// What's on DistributedDiscussion's screen: their own page, and a discussion with its turns, the stick and the player. discuss.css lays it out.
+namespace discuss.client
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.on_route() { move place: Place => .Went(move place) }
+    v.on_fetch("home") { move reply => .Home(move reply) }
+    v.on_fetch("view") { move reply => .Viewed(move reply) }
+    v.on_fetch("started") { move reply => .Answered(.Started, move reply) }
+    v.on_fetch("joined") { move reply => .Answered(.Joined, move reply) }
+    v.on_fetch("take") { move reply => .Answered(.Take, move reply) }
+    v.on_fetch("give") { move reply => .Answered(.Give, move reply) }
+    v.on_fetch("named") { move reply => .Answered(.Named, move reply) }
+    v.on_fetch("link") { move reply => .Answered(.Link, move reply) }
+    match s.load {
+        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text(if s.joining() { "Opening the discussion…" } else { "Loading…" }) } },
+        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+            v.h1() { v => v.text("DistributedDiscussion") }
+            v.p() { v => v.text("Record a podcast together, a turn at a time. Sign in to talk, and to hear the others.") }
+            // data-native: blood-web's router leaves it to the browser, since signing in is another page.
+            v.link(sign_in_at(s.place), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
+        },
+        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+            v.h1() { v => v.text("DistributedDiscussion") }
+            v.p(role: "alert") { v => v.text(why) }
+            v.button("again", "Try again", .Again, class: "primary")
+            if !s.place.talk.is_empty() { v.link(HOME) { v => v.text("Your discussions") } }
+        },
+        .Ready => {
+            let again = "again-${s.looks}"
+            v.after(again, std.time.seconds(EVERY), .Again)
+            if !s.place.talk.is_empty() && s.left > 0 {
+                let tick = "tick-${s.ticks}"
+                v.after(tick, std.time.seconds(1), .Tick(s.ticks))
+            }
+            if s.place.talk.is_empty() { home(s, mut v) } else { talk(s, mut v) }
+        },
+    }
+    if !s.said.is_empty() {
+        let quiet = "said-${s.says}"
+        v.after(quiet, std.time.seconds(SAYING), .Quiet(s.says))
+    }
+    adapter_parts(s, mut v)
+}
+
+/// What adapter.js reads and answers through: the orders it carries out, and the field it tells the island things in.
+priv fn adapter_parts(s: State, mut v: web.View<Msg>) {
+    v.p(key: "said", class: "said", role: "status") { v => v.text(s.said) }
+    v.span(key: "orders", hidden: true) { v => v.attr("data-orders", "[${std.text.join(s.orders, ",")}]") }
+    v.el("input", key: "heard", hidden: true) { v =>
+        v.attr("type", "hidden")
+        v.attr("name", "heard")
+        v.on(web.INPUT) { e => .Some(.Heard(e.value.clone())) }
+    }
+}
+
+priv fn note(mut v: web.View<Msg>, text: str) { v.p(class: "note") { v => v.text(text) } }
+
+priv fn alert(mut v: web.View<Msg>, key: str, text: str) { if !text.is_empty() { v.p(key: key, class: "failed", role: "alert") { v => v.text(text) } } }
+
+priv fn away(s: State, mut v: web.View<Msg>) {
+    if s.away { v.p(key: "away", class: "away", role: "status") { v => v.text("No connection. This is how it was when you were last here.") } }
+}
+
+/// The one text field of a form, with what it's for and its buttons.
+priv fn form(s: State, mut v: web.View<Msg>, title: str, about: str, label: str, ok: str) {
+    v.form("sheet", TALKS, { move f => .Submit(move f) }) { v =>
+        v.h2() { v => v.text(title) }
+        if !about.is_empty() { v.p(class: "note") { v => v.text(about) } }
+        v.label() { v =>
+            v.span() { v => v.text(label) }
+            v.field("typed", label, s.typed, web.FieldOptions { autocomplete: "off" }) { move t => .Typed(move t) }
+        }
+        v.div(class: "buttons") { v =>
+            v.submit(ok, class: "primary")
+            v.button("cancel", "Cancel", .Close)
+        }
+    }
+}
+
+priv fn home(s: State, mut v: web.View<Msg>) {
+    let h = s.mine.home.clone()
+    v.main_el(key: "home", class: "home") { v =>
+        v.h1() { v => v.text("Record a podcast together") }
+        alert(mut v, "refused", s.refused)
+        alert(mut v, "trouble", s.trouble)
+        away(s, mut v)
+        v.div(key: "name", class: "line") { v =>
+            v.p() { v => v.text("Others see you as ${h.name}") }
+            v.button("rename", "Change", .Open(.Name), class: "quiet")
+        }
+        if s.sheet == .Name { form(s, mut v, "Your name", "How others in a discussion see you.", "Name", "Save") }
+        v.section(key: "talks", label: "Your discussions") { v =>
+            v.div(class: "line") { v =>
+                v.h2() { v => v.text("Your discussions") }
+                v.button("join-id", "Open by ID", .Open(.Id), class: "quiet")
+            }
+            if s.sheet == .Id { form(s, mut v, "Open by ID", "For discussions you already belong to. To join a new one, use its invite link.", "Discussion ID", "Open") }
+            if h.talks.is_empty() { note(mut v, if h.canStart { "None yet. Start one, or open an invite link." } else { "None yet. To join one, open the invite link someone shared with you." }) }
+            v.ul(class: "picks") { v =>
+                for t in h.talks {
+                    v.li(key: t.id) { v =>
+                        v.link(Place { talk: t.id.clone() }.address(), class: "pick") { v =>
+                            v.span(class: "what") { v => v.text(t.topic) }
+                            v.span(class: "about") { v => v.text(t.said()) }
+                        }
+                    }
+                }
+            }
+        }
+        if s.sheet == .Topic { form(s, mut v, "Start a discussion", "", "What should we talk about?", "Start it") }
+    }
+    v.nav(class: "actions", label: "DistributedDiscussion") { v =>
+        if h.canStart { v.button("new", "Start a discussion", .Open(.Topic), class: "primary") }
+    }
+}
+
+/// How their own recording is going, or whose turn it is, and a line about it.
+pub fn State.stick(s: State) -> (str, str) {
+    let tape = s.tape.clone()
+    let most = "Up to ${discuss.LONGEST} seconds."
+    if tape.state == "asking" { ("Waiting for the microphone", "Allow it if your browser asks.") }
+    else if tape.state == "open" { ("Taking the stick…", most) }
+    else if tape.state == "recording" { ("Recording ${txt.minutes(tape.at)}", most) }
+    else if s.sending { ("Sending…", "") }
+    else if tape.state == "done" { ("${txt.minutes(tape.at)} recorded", "Play it below, then send it. Nobody else hears it until you do.") }
+    else if !s.talk.view.stick.is_free() { (s.talk.view.stick.wait(s.left), "") }
+    else { ("Your turn, if you like", "One person talks at a time. $most") }
+}
+
+/// What the player is playing, for its label.
+pub fn State.playing(s: State) -> str {
+    if s.loaded == "episode" { "Episode so far" }
+    else if s.loaded == "tape" { "Your recording" }
+    else if s.talk.view.find(s.loaded) is .Some(turn) { if turn.mine { "You" } else { turn.by.clone() } }
+    else { "" }
+}
+
+/// Where the player gets it: "tape" is the recording on this page (adapter.js has it), and the rest the server's, by version.
+pub fn State.source(s: State) -> str {
+    let v = s.talk.view.clone()
+    if s.loaded == "episode" { "${s.path()}/episode?v=${txt.url_part(v.episode)}" }
+    else if s.loaded == "tape" { "tape ${s.tape.file}" }
+    else if v.find(s.loaded) is .Some(turn) { "${s.path()}/turns/${turn.id}?v=${turn.state}" }
+    else { "" }
+}
+
+/// Something to hear: a card to press, and a line about it under it, as the canvas page has them.
+priv fn pick(mut v: web.View<Msg>, key: str, what: str, about: str, on: bool, move msg: Msg) {
+    v.button(key, what, move msg, class: if on { "pick chosen" } else { "pick" })
+    if !about.is_empty() { v.p(class: "about") { v => v.text(about) } }
+}
+
+priv fn talk(s: State, mut v: web.View<Msg>) {
+    let t = s.talk.view.clone()
+    let key = "talk-${t.id}"
+    v.main_el(key: key) { v =>
+        v.header() { v => v.button("back", "Back", .Back, class: "back") }
+        v.h1() { v => v.text(t.topic) }
+        note(mut v, t.company())
+        if s.sheet == .Leave {
+            v.div(key: "sure", class: "sure", role: "group", label: "Throw away your recording?") { v =>
+                v.p(class: "question") { v => v.text("Throw away your recording?") }
+                v.p(class: "note") { v => v.text("It hasn't been sent.") }
+                v.div(class: "buttons") { v =>
+                    v.button("leave", "Throw it away", .Leave, class: "danger")
+                    v.button("stay", "Keep it", .Close)
+                }
+            }
+        }
+        alert(mut v, "trouble", s.trouble)
+        away(s, mut v)
+        let (says, about) = s.stick()
+        v.div(key: "stick", class: "stick") { v =>
+            v.p(class: "big") { v => v.text(says) }
+            if !about.is_empty() { v.p(class: "note") { v => v.text(about) } }
+        }
+        if !t.invite.is_empty() {
+            v.label(key: "invite", class: "invite") { v =>
+                v.span() { v => v.text("Invite link") }
+                v.field("invite", "Invite link", t.invite, web.FieldOptions { readonly: true }) { move _t => .Close }
+            }
+        }
+        if !t.episode.is_empty() {
+            v.section(key: "episode", label: "Episode so far") { v =>
+                v.h2() { v => v.text("Episode so far") }
+                pick(mut v, "episode", "Everything, joined · ${txt.minutes(t.length())}", "Cleaned up, with the silences taken out", s.loaded == "episode", .Episode)
+            }
+        }
+        v.section(key: "turns", label: "Turns") { v =>
+            v.h2() { v => v.text("Turns") }
+            if t.turns.is_empty() { note(mut v, "Nothing recorded yet. Take the stick and go first.") }
+            v.ul(class: "picks") { v =>
+                for i in 0..t.turns.len() {
+                    let turn = t.turns[i].clone()
+                    let state = if turn.state == "waiting" || turn.state == "making" { "Being cleaned up" } else if turn.state == "raw" { "As recorded, and not in the episode" } else { "" }
+                    v.li(key: turn.id) { v => pick(mut v, "hear", "${if turn.mine { "You" } else { turn.by.clone() }} · ${txt.minutes(turn.seconds)}", txt.dotted([s.sent_at(turn.at), state.clone()]), s.loaded == turn.id, .Hear(i)) }
+                }
+            }
+        }
+    }
+    // The player: adapter.js gives the audio its source, from data-src, and plays it when it was pressed for.
+    let src = s.source()
+    v.footer(key: "player", class: "player", hidden: src.is_empty() || s.tape.is_running()) { v =>
+        v.p(class: "playing") { v => v.text(s.playing()) }
+        v.el("audio", key: "audio", label: s.playing()) { v =>
+            v.attr("controls", "")
+            v.attr("preload", "auto")
+            v.attr("data-src", src)
+            if s.loaded != "tape" { v.attr("data-autoplay", "") }
+        }
+    }
+    v.nav(class: "actions", label: "Discussion") { v => actions(s, mut v) }
+}
+
+/// The bar along the bottom: what can be done now.
+priv fn actions(s: State, mut v: web.View<Msg>) {
+    if s.sending { return }
+    let state = s.tape.state.clone()
+    if state == "asking" || state == "open" { v.button("cancel", "Cancel", .Discard); return }
+    if state == "recording" { v.button("stop", "Stop", .Stop, class: "danger"); v.button("discard", "Throw away", .Discard); return }
+    if state == "done" { v.button("send", "Send", .Send, class: "primary"); v.button("discard", "Throw away", .Discard); return }
+    if s.talk.view.stick.is_free() { v.button("record", "Record", .Record, class: "primary") }
+    let t = s.talk.view.clone()
+    if t.invite.is_empty() { v.button("share", "Share invite", .Invite) }
+    else {
+        // adapter.js passes it on: the share sheet, or else copied.
+        v.el("button", key: "share") { v =>
+            v.attr("type", "button")
+            v.attr("data-share", t.invite)
+            v.attr("data-share-text", "Join “${t.topic}”, a podcast we're recording together")
+            v.text("Share invite")
+        }
+    }
+}

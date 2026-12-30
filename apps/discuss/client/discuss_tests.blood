@@ -1,0 +1,146 @@
+namespace discuss.client
+
+priv fn ok(body: str) -> Result<web.Reply, web.FetchErr> { .Ok(web.Reply { body: std.bytes.of_str(body) }) }
+
+priv fn view(id: str) -> discuss.View { discuss.View { id: id.clone(), topic: "Tea or coffee", others: ["Bo"] } }
+
+priv fn ordered(s: State, what: str) -> Vec<Order> {
+    let out: Vec<Order> = []
+    for o in s.orders { let x = std.json.decode<Order>(o) catch { _ => continue }; if x.what == what { out.push(x) } }
+    out
+}
+
+priv fn last_tape(s: State) -> Order {
+    let all = ordered(s, "tape")
+    if all.is_empty() { Order { n: 0, what: "" } } else { all[all.len() - 1].clone() }
+}
+
+priv fn on_talk(id: str) -> State {
+    let s = State {}
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Went(Place { talk: id.clone() }), mut c)
+    s.take(std.json.encode(view(id)), true)
+    s
+}
+
+test "addresses round trip, in the canvas page's words" {
+    assert Place.of("/next/index.html?talk=abc").talk == "abc"
+    assert Place.of("/next/index.html?join=t1").join == "t1"
+    assert Place.of("/next/index.html?id=x").id == "x"
+    assert Place.of("/next/index.html") == Place {}
+    assert Place { talk: "abc" }.address() == "/next/index.html?talk=abc"
+    assert Place {}.address() == HOME
+    assert sign_in_at(Place { join: "t1" }) == "/auth/signin?return=${txt.url_part("/next/index.html?join=t1")}"
+}
+
+test "a discussion opens with what the device kept, under the canvas page's key, then listens for changes" {
+    let s = State {}
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Went(Place { talk: "t" }), mut c)
+    assert s.load == .Loading
+    assert ordered(s, "recall")[0].path == "talk t"
+    assert ordered(s, "listen")[0].path == "/api/talks/t/live"
+    let kept = view("t")
+    kept.stick = discuss.Stick { holder: "Bo", left: 20 }
+    on(mut s, .Heard("kept ${std.json.encode(Kept { key: "talk t", status: 200, body: std.json.encode(kept) })}"), mut c)
+    assert s.load == .Ready
+    // Who had the stick when it was kept says nothing about now.
+    assert s.talk.view.stick.holder.is_empty() && s.left == 0
+    assert ordered(s, "keep").is_empty()
+}
+
+test "the server's answer is kept, and one kept later doesn't replace it" {
+    let s = State {}
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Went(Place { talk: "t" }), mut c)
+    let fresh = view("t")
+    fresh.stick = discuss.Stick { holder: "Bo", left: 3 }
+    on(mut s, .Viewed(ok(std.json.encode(fresh))), mut c)
+    assert s.left == 3 && ordered(s, "keep")[0].path == "talk t"
+    on(mut s, .Heard("kept ${std.json.encode(Kept { key: "talk t", status: 200, body: std.json.encode(view("t")) })}"), mut c)
+    assert s.talk.view.stick.holder == "Bo"
+    // Another discussion's answer is ignored.
+    on(mut s, .Viewed(ok(std.json.encode(view("other")))), mut c)
+    assert s.talk.view.id == "t"
+}
+
+test "the wait counts down, and looks again when it's over" {
+    let s = on_talk("t")
+    s.left = 2
+    let c = web.Cmds.new<Msg>()
+    let n = s.ticks
+    on(mut s, .Tick(n), mut c)
+    assert s.left == 1
+    // A tick from before is ignored.
+    on(mut s, .Tick(n), mut c)
+    assert s.left == 1
+}
+
+test "no connection with nothing kept says so; with something showing, it stays" {
+    let s = State {}
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Went(Place { talk: "t" }), mut c)
+    on(mut s, .Viewed(.Err(.Offline)), mut c)
+    assert s.load == .Failed(AWAY)
+    let shown = on_talk("t")
+    on(mut shown, .Viewed(.Err(.Offline)), mut c)
+    assert shown.load == .Ready && shown.away
+    on(mut shown, .Viewed(.Err(.Status(401, ""))), mut c)
+    assert shown.load == .SignedOut
+}
+
+test "recording: the microphone, then the stick, then recording; leaving asks first" {
+    let s = on_talk("t")
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Record, mut c)
+    assert s.tape.state == "asking" && last_tape(s).path == "open"
+    on(mut s, .Heard("tape ${std.json.encode(Tape { state: "open" })}"), mut c)
+    on(mut s, .Answered(.Take, ok(std.json.encode(view("t")))), mut c)
+    assert last_tape(s).path == "start" && last_tape(s).body == "${discuss.LONGEST}"
+    on(mut s, .Heard("tape ${std.json.encode(Tape { state: "recording", at: 1.5 })}"), mut c)
+    assert s.stick().0 == "Recording 0:01"
+    on(mut s, .Back, mut c)
+    assert s.sheet == .Leave && s.place.talk == "t"
+    on(mut s, .Close, mut c)
+    on(mut s, .Heard("tape ${std.json.encode(Tape { state: "done", at: 2.0, file: "tape-1" })}"), mut c)
+    assert s.loaded == "tape" && s.source() == "tape tape-1"
+    on(mut s, .Leave, mut c)
+    assert s.place == Place {} && s.tape.state.is_empty() && last_tape(s).path == "drop"
+}
+
+test "a refused microphone says what to do, and a refused stick lets go of it" {
+    let s = on_talk("t")
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Record, mut c)
+    on(mut s, .Heard("tape ${std.json.encode(Tape { state: "refused" })}"), mut c)
+    assert s.trouble.starts_with("Recording needs your microphone") && s.tape.state.is_empty()
+    on(mut s, .Record, mut c)
+    on(mut s, .Heard("tape ${std.json.encode(Tape { state: "open" })}"), mut c)
+    on(mut s, .Answered(.Take, .Err(.Status(409, "Someone else has the stick."))), mut c)
+    assert s.trouble == "Someone else has the stick." && s.tape.state.is_empty()
+}
+
+test "a recording that couldn't be sent stays to send again; one that was is said" {
+    let s = on_talk("t")
+    let c = web.Cmds.new<Msg>()
+    s.tape = Tape { state: "done", at: 2.0, file: "tape-1" }
+    on(mut s, .Send, mut c)
+    assert s.sending && ordered(s, "send")[0].path == "/api/talks/t/turns" && ordered(s, "send")[0].body == "{\"seconds\":2.0}"
+    on(mut s, .Heard("sent ${std.json.encode(Told { status: 0 })}"), mut c)
+    assert !s.sending && s.tape.state == "done" && s.trouble.contains("Your recording is still here")
+    on(mut s, .Send, mut c)
+    on(mut s, .Heard("sent ${std.json.encode(Told { status: 200, body: std.json.encode(view("t")) })}"), mut c)
+    assert s.tape.state.is_empty() && s.said == SENT
+}
+
+test "a bad invite goes back to their own page and says why" {
+    let s = State {}
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Went(Place { join: "nope" }), mut c)
+    assert s.joining()
+    on(mut s, .Answered(.Joined, .Err(.Status(404, "That invite link isn't valid. Ask for a new one."))), mut c)
+    assert s.place == Place {} && s.refused.contains("isn't valid")
+    on(mut s, .Went(Place { join: "good" }), mut c)
+    on(mut s, .Answered(.Joined, ok(std.json.encode(view("t")))), mut c)
+    assert s.place.talk == "t" && s.load == .Ready && s.refused.is_empty()
+}

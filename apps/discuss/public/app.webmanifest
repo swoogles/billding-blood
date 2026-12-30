@@ -1,0 +1,16 @@
+{
+  "id": "/next/",
+  "name": "DistributedDiscussion (blood-web preview)",
+  "short_name": "Discuss",
+  "description": "Record a podcast together, a turn at a time.",
+  "start_url": "/next/index.html",
+  "scope": "/next/",
+  "display": "standalone",
+  "theme_color": "#3b4bb0",
+  "background_color": "#f2f3fa",
+  "icons": [
+    { "src": "/next/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/next/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/next/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
