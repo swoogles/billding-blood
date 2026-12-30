@@ -17,7 +17,7 @@ production traffic to any preview, or removing a canvas implementation. Ask befo
 worker's write queue (L2's queue); Bloodwins, Santa, Bus and Help side by side at `/next/`.
 **Active (workers, each in `/Users/bfrasure/Repositories/bb-next-<app>` on branch `blood-web-<app>`,
 merged by the lead with cherry-pick, `both.py`-style conflict keeping both plan sections and the union of
-workspace members, then tested, pushed and deployed):** TRMNL, Hali, the Lists page (L2), Discuss, Sayings.
+workspace members, then tested, pushed and deployed):** Hali, the Lists page (L2), Discuss, Sayings.
 **Next:** Feasts (queued writes, as Sayings), Lines, OpenSpaces, Dance; Physics and Traffic last, if at all.
 **Blockers:** none. Upstream: #66 open, no review; #71 open. Known flake: `at_once` "stops when told to"
 sometimes takes ~5 s, with or without today's changes.
@@ -602,7 +602,8 @@ the one refused (404) is reported once; each is recorded once in `list.applied`;
 | Santa | done | `main` | dialogs as in-page forms; see "### Santa" |
 | Bus | done | `main` | trips in the canvas keys via `adapter.js` (68 lines); see "### Bus" |
 | Help | done | `main` | push through the canvas worker; no 3D moves; see "### Help" |
-| TRMNL, Hali | in progress (workers) | `blood-web-<app>` | |
+| TRMNL | done | `main` | changes need a connection for now (the worker's queue came after it); see "### TRMNL" |
+| Hali | in progress (worker) | `blood-web-hali` | |
 | Discuss, Lines, OpenSpaces, Dance | to do | — | |
 | Physics, Traffic | keep their drawing modules | — | the page around them only, if at all |
 
@@ -941,3 +942,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-30 | L1 (server) | `main` | `e2e/lists_sync.cjs` 15/15, `blood test` 687/687, `e2e/all.cjs` all but `dance` | Named writes done once, revisions, removal wins and says who, Uncheck all by ids; canvas outbox sends `X-Op` | L2, the page |
 | 2026-12-30 | Bloodwins | `main` | preview 46 checks in Chromium and WebKit; `blood test` 696/696; canvas `bloodwins.cjs` | Blood Wins side by side at /next/ | Santa, Help, Bus from their workers; then TRMNL, Hali |
 | 2026-12-30 | L2 queue, Santa, Bus, Help | `main` | scratch queue check in both browsers; School and Highlights suites in both; Santa, Bus, Help previews in both; `blood test` 723/723 | The shared worker queues named writes; three more apps side by side | Lists page; TRMNL and Hali from workers; Discuss, Lines |
+| 2026-12-30 | TRMNL | `main` | preview 82 checks in Chromium and WebKit; canvas `trmnl.cjs`; `blood test` 733/733 | TRMNL settings side by side at /next/ | its offline queue on the shared worker |
