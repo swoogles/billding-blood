@@ -56,7 +56,7 @@ pub struct Queue {
     pub refused: Vec<Refusal> = []
 }
 
-@derive(Eq, Show, web.Wire)
+@derive(Copy, Eq, Show, web.Wire)
 pub enum Load { Loading, Ready, SignedOut, Failed }
 
 @derive(Eq, Show, web.Wire)
@@ -90,6 +90,7 @@ pub enum Action {
 @derive(web.Wire)
 pub struct State {
     pub seed: str = ""
+    pub controlled: bool = false
     pub now: str = ""
     pub made: u64 = 0
     pub place: Place = Place {}
@@ -109,6 +110,9 @@ pub struct State {
     pub fixing: bool = false
     pub locating: bool = false
     pub changing_demo: bool = false
+    /// Retire the old fetch handlers before a change. Even a read answered after the change can't reverse it.
+    pub where_turn: u64 = 0
+    pub demo_turn: u64 = 0
 }
 
 pub enum Msg {
@@ -130,17 +134,19 @@ pub enum Msg {
 
 pub fn init(move o: Opened) -> State {
     let parts = o.text.split(" ")
-    State { seed: parts.get_cloned(0) ?? "", now: parts.get_cloned(1) ?? "" }
+    State { seed: parts.get_cloned(0) ?? "", now: parts.get_cloned(1) ?? "", controlled: (parts.get_cloned(2) ?? "") == "true" }
 }
 
-pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) { c.fetch("kept", "$API?kept") }
+pub fn mount(mut s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+    if s.controlled { c.fetch("kept", "$API?kept") } else { c.fetch("event", API) }
+}
 
 /// Coalesce live notices during reads and writes. A late read must never undo an optimistic vote.
 fn State.refresh(mut s: State, mut c: web.Cmds<Msg>) {
     if s.reading || s.writing { s.again = true; return }
     s.reading = true
     s.again = false
-    c.fetch("queued", "$API/topics?queued")
+    if s.controlled { c.fetch("queued", "$API/topics?queued") } else { c.fetch("event", API) }
 }
 
 priv fn State.finished(mut s: State, mut c: web.Cmds<Msg>) {
@@ -150,6 +156,7 @@ priv fn State.finished(mut s: State, mut c: web.Cmds<Msg>) {
 }
 
 fn State.keep(s: State, mut c: web.Cmds<Msg>) {
+    if !s.controlled { return }
     c.fetch("keep", "$API?keep", web.FetchOptions { method: .Put, body: .Json(std.json.encode(s.seen.event)) })
 }
 
@@ -167,8 +174,14 @@ priv fn State.take(mut s: State, body: str, kept: bool, mut c: web.Cmds<Msg>) {
         c.navigate(Place { screen: s.place.screen.clone() }.address(), replace: true)
         s.trouble = "That topic is gone."
     }
-    if !s.locating { c.fetch("where", "$API/where") }
-    if s.seen.event.admin && !s.changing_demo { c.fetch("demo", "$API/demo") }
+    if !s.locating {
+        s.where_turn += 1
+        c.fetch("where-${s.where_turn}", "$API/where")
+    }
+    if s.seen.event.admin && !s.changing_demo {
+        s.demo_turn += 1
+        c.fetch("demo-${s.demo_turn}", "$API/demo")
+    }
 }
 
 priv fn State.received(mut s: State, reply: Result<web.Reply, web.FetchErr>, write: bool, mut c: web.Cmds<Msg>) {
@@ -197,6 +210,7 @@ priv fn State.received(mut s: State, reply: Result<web.Reply, web.FetchErr>, wri
 }
 
 priv fn State.hear(mut s: State, text: str, mut c: web.Cmds<Msg>) {
+    if text == "controlled" { s.controlled = true; s.refresh(mut c); return }
     if text == "changed" { s.refresh(mut c); return }
     if text == "away" { s.away = true; return }
     if text.starts_with("now ") { s.now = text[4..].clone(); return }
@@ -229,7 +243,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Got(reply) => s.received(reply, false, mut c),
         .Wrote(reply) => s.received(reply, true, mut c),
         .Nearby(change, reply) => {
-            if change { s.locating = false }
+            if change { s.locating = false; s.where_turn += 1 }
             if s.locating || s.load != .Ready { return }
             match reply {
                 .Ok(r) => s.seen.nearby = std.json.decode<openspaces.Nearby>(r.text()) ?? openspaces.Nearby {},
@@ -238,7 +252,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             }
         },
         .Demo(change, reply) => {
-            if change { s.changing_demo = false }
+            if change { s.changing_demo = false; s.demo_turn += 1 }
             if s.changing_demo || !s.seen.event.admin { return }
             match reply {
                 .Ok(r) => s.seen.demo = std.json.decode<openspaces.Chaos>(r.text()) ?? openspaces.Chaos {},

@@ -10,9 +10,11 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     v.on_fetch("queued") { move r => .Queued(move r) }
     v.on_fetch("event") { move r => .Got(move r) }
     v.on_fetch("write") { move r => .Wrote(move r) }
-    v.on_fetch("where") { move r => .Nearby(false, move r) }
+    let where_key = "where-${s.where_turn}"
+    let demo_key = "demo-${s.demo_turn}"
+    if !s.locating { v.on_fetch(where_key) { move r => .Nearby(false, move r) } }
     v.on_fetch("location") { move r => .Nearby(true, move r) }
-    v.on_fetch("demo") { move r => .Demo(false, move r) }
+    if !s.changing_demo { v.on_fetch(demo_key) { move r => .Demo(false, move r) } }
     v.on_fetch("change-demo") { move r => .Demo(true, move r) }
     if !s.reading && !s.writing && s.load != .SignedOut {
         let timer = "look-${s.turns}"
@@ -30,6 +32,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     let key = if sheet { "sheet" } else { s.place.address() }
     let wide = !sheet && s.place.screen == "schedule" && s.place.topic.is_empty()
     v.main_el(key: key, class: if wide { "schedule" } else { "page" }) { v =>
+        if s.writing { v.attr("aria-busy", "true"); v.attr("inert", "") }
         if s.load == .SignedOut {
             v.h1() { v => v.text("OpenSpaces") }
             note(mut v, "Sign in to see the topics and the schedule.")
@@ -46,6 +49,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     }
     if s.load == .Ready && !sheet {
         v.nav(class: "actions", label: "OpenSpaces") { v =>
+            if s.writing { v.attr("inert", "") }
             let screen = s.place.screen.clone()
             for (id, name) in [("", "Topics"), ("schedule", "Schedule"), ("activities", "Activities")] {
                 v.link(Place { screen: id.clone() }.address()) { v =>

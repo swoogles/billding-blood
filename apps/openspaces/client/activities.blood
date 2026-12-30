@@ -60,7 +60,7 @@ fn activities(s: State, mut v: web.View<Msg>) {
     if people.is_empty() { note(mut v, "Nobody is sharing right now.") }
     for p in people {
         v.div(class: "card") { v =>
-            note(mut v, txt.dotted([if p.mine { "You" } else { p.name.clone() }, "${p.minutes} min left", "within ${p.accuracy.round()} m"]))
+            note(mut v, txt.dotted([if p.mine { "You" } else { p.name.clone() }, "${p.minutes} min left", "within ${p.accuracy.round().to_u64()} m"]))
             v.link("https://www.openstreetmap.org/?mlat=${p.latitude}&mlon=${p.longitude}#map=17/${p.latitude}/${p.longitude}") { v =>
                 v.attr("data-native", "")
                 v.attr("target", "_blank")
@@ -71,7 +71,7 @@ fn activities(s: State, mut v: web.View<Msg>) {
     }
     if !e.admin { return }
     heading(mut v, "Demo guests")
-    let d = s.seen.demo.clone()
+    let d = s.seen.demo
     if !d.allowed { note(mut v, "Made-up guests are off on this server. They need OPENSPACES_CHAOS=on."); return }
     note(mut v, "Made-up guests propose, vote, suggest and join at random. Don't run them during a real event.")
     if s.changing_demo { note(mut v, "Updating…"); return }

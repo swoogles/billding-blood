@@ -1,0 +1,45 @@
+namespace openspaces.client
+
+priv fn answer(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
+    .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) })
+}
+
+test "a topic opened on the schedule keeps that route" {
+    let p = Place { screen: "schedule", topic: "17" }
+    assert p.address() == "/next/index.html?screen=schedule&topic=17"
+    assert Place.parse(p.address()) == .Some(p)
+}
+
+test "an event requested before a vote cannot undo it" {
+    let s = State { load: .Ready, seed: "session" }
+    s.seen.event.topics = [openspaces.Topic { id: "7", by: "host", title: "Naming things" }]
+    let before = std.json.encode(s.seen.event)
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Act(.Vote("7", true)), mut c)
+    assert c.host[0].url == "/api/event/topics/7/vote"
+    assert c.host[0].headers[0] == ("X-Op", "session-1")
+    on(mut s, .Got(answer(200, before)), mut c)
+    on(mut s, .Wrote(answer(202, "")), mut c)
+    assert s.waiting
+    assert s.seen.event.topics[0].stand == .In
+}
+
+test "a room change carries the original slot, even after another page moves the topic" {
+    let s = State { load: .Ready }
+    s.seen.event.topics = [openspaces.Topic { id: "7", by: "host", title: "Naming things", slot: 12 }]
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Act(.PlaceTopic("7", 10, 15)), mut c)
+    assert c.host[0].url == "/api/event/topics/7/slot"
+    assert s.seen.event.topics[0].slot == 15
+    assert std.json.encode(openspaces.Placement { from: 10, to: 15 }) == std.text.from_utf8_lossy(c.host[0].body)
+}
+
+test "sharing, demo guests and drawing seats never enter the retry queue" {
+    let s = State { load: .Ready }
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Act(.Stop), mut c)
+    on(mut s, .Act(.Demo(true, false)), mut c)
+    on(mut s, .Act(.Draw), mut c)
+    assert c.host.len() == 3
+    for h in c.host { for (name, _) in h.headers { assert name != "X-Op" } }
+}

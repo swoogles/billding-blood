@@ -4,7 +4,8 @@ import { start, props } from './start.js'
 import { listen } from './live.js'
 
 const island = document.getElementById('openspaces')
-island.dataset.bwProps = props(1, `${crypto.randomUUID()} ${new Date().toISOString()}`)
+const controlled = () => navigator.serviceWorker?.controller?.scriptURL === new URL('/next/sw.js', location.href).href
+island.dataset.bwProps = props(1, `${crypto.randomUUID()} ${new Date().toISOString()} ${controlled()}`)
 function tell(value) {
   const input = island.querySelector('[name=heard]')
   if (!input) return
@@ -43,5 +44,6 @@ function refresh() {
   tell('changed')
 }
 addEventListener('online', refresh)
+navigator.serviceWorker?.addEventListener('controllerchange', () => { if (controlled()) tell('controlled') })
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh() })
 start({ app: 'openspaces', name: 'OpenSpaces', worker: '/next/sw.js', cache: 'openspaces-next' })
