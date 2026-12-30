@@ -638,7 +638,8 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 | TRMNL | done | `main` | most changes queue offline on the shared worker; see "### TRMNL" |
 | Hali | done | `main` | films through the canvas player; push via the canvas worker's handler; see "### Hali" |
 | Discuss | done | `main` | see "### Discuss" |
-| Lines, OpenSpaces, Dance | to do | — | |
+| Lines, Dance | to do | — | |
+| OpenSpaces | active | `web-next-os` from `f66a6c0` | live event and participation |
 | Physics, Traffic | keep their drawing modules | — | the page around them only, if at all |
 
 ### Bloodwins
