@@ -12,6 +12,7 @@ pub const KEPT_HOME: str = "home"
 
 pub const AWAY: str = "No connection, and this isn't on this device yet."
 pub const NO_SIGNAL: str = "Couldn't reach the server. Try again."
+pub const RECONNECTING: str = "Reconnecting · others' changes may be missing"
 pub const SENT: str = "Sent. It joins the episode once it's cleaned up."
 priv const NONSENSE: str = "That came back in a form this page can't read. Try again."
 /// How long something said stays, in seconds; and how often an open page looks again when it hears of nothing.
@@ -169,6 +170,8 @@ pub struct State {
     pub talk: Talk = Talk {}
     /// What's showing is from the device: the server couldn't be reached.
     pub away: bool = false
+    /// The live stream has dropped: others' changes may be missing until it's back.
+    pub reconnecting: bool = false
     /// Seconds until whoever has the stick, or the wait, is done, and how many times that's been counted.
     pub left: u64 = 0
     pub ticks: u64 = 0
@@ -285,6 +288,7 @@ priv fn State.go(mut s: State, move place: Place, mut c: web.Cmds<Msg>) {
     s.place = place
     s.trouble = ""
     s.away = false
+    s.reconnecting = false
     s.sheet = .Closed
     if !home || !s.seen { s.load = .Loading }
     c.abort(if home { "view" } else { "home" })
@@ -401,6 +405,8 @@ pub fn State.heard(mut s: State, said: str, mut c: web.Cmds<Msg>) {
         let k = std.json.decode<Kept>(rest) catch { _ => return }
         if k.key == s.kept_key() && k.status == 200 && s.load == .Loading { s.take(k.body, false) }
     } else if what == "changed" { s.look(mut c) }
+    else if what == "away" { s.reconnecting = true }
+    else if what == "back" { s.reconnecting = false }
     else if what == "tape" { s.taped(std.json.decode<Tape>(rest) catch { _ => Tape { state: "failed" } }, mut c) }
     else if what == "sent" { s.sent(std.json.decode<Told>(rest) catch { _ => Told {} }) }
     else if what == "sound" {

@@ -34,8 +34,8 @@ section { display: flex; flex-direction: column; gap: 8px }
 .stick .note { font-size: 15px }
 
 /* What's said along the way. */
-.away, .failed, .sure { padding: 10px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--edge); font-size: 16px }
-.away { background: var(--tint); border-color: var(--purple) }
+.away, .reconnecting, .failed, .sure { padding: 10px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--edge); font-size: 16px }
+.away, .reconnecting { background: var(--tint); border-color: var(--purple) }
 .failed { border-color: var(--red); color: var(--red) }
 .sure { display: grid; gap: 6px; border-color: var(--purple) }
 .sure .question { font-weight: 650 }

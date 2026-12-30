@@ -63,6 +63,11 @@ priv fn away(s: State, mut v: web.View<Msg>) {
     if s.away { v.p(key: "away", class: "away", role: "status") { v => v.text("No connection. This is how it was when you were last here.") } }
 }
 
+/// While the live stream is down, others' changes may be missing.
+priv fn reconnecting(s: State, mut v: web.View<Msg>) {
+    if s.reconnecting { v.p(key: "reconnecting", class: "reconnecting", role: "status") { v => v.text(RECONNECTING) } }
+}
+
 /// The one text field of a form, with what it's for and its buttons.
 priv fn form(s: State, mut v: web.View<Msg>, title: str, about: str, label: str, ok: str) {
     v.form("sheet", TALKS, { move f => .Submit(move f) }) { v =>
@@ -86,6 +91,7 @@ priv fn home(s: State, mut v: web.View<Msg>) {
         alert(mut v, "refused", s.refused)
         alert(mut v, "trouble", s.trouble)
         away(s, mut v)
+        reconnecting(s, mut v)
         v.div(key: "name", class: "line") { v =>
             v.p() { v => v.text("Others see you as ${h.name}") }
             v.button("rename", "Change", .Open(.Name))
@@ -169,6 +175,7 @@ priv fn talk(s: State, mut v: web.View<Msg>) {
         }
         alert(mut v, "trouble", s.trouble)
         away(s, mut v)
+        reconnecting(s, mut v)
         let (says, about) = s.stick()
         v.div(key: "stick", class: "stick") { v =>
             v.p(class: "big") { v => v.text(says) }

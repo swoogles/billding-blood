@@ -125,7 +125,7 @@ Easy ones first. Each says which files it may change.
 - Opening the add form puts focus in its field.
 - Afterwards, remove "The add form doesn't move focus into its field." from the School record (search the plan for it).
 
-### T4 Discuss: say when the live stream is reconnecting (**open**)
+### T4 Discuss: say when the live stream is reconnecting (**ready**)
 - Files: `apps/discuss/client/*.blood`, `apps/discuss/public/adapter.js`, `apps/discuss/public/discuss.css`, `apps/discuss/tests/preview.cjs`.
 - The current page says `Reconnecting · others' changes may be missing` while its stream is down (`web/page.js`, `showStatus`, about
   line 177). `listen`'s `away` is called with `true` when the stream drops and `false` when it's back.

@@ -24,7 +24,7 @@ const tell = text => reply(island, 'input[name=heard]', text)
 //    as the canvas page does them. What was seen is kept under the canvas page's own keys, so both pages share it.
 let recorded = ''
 const tape = tapes({ said: now => { recorded = now.file; tell(`tape ${JSON.stringify(now)}`) } })
-const live = listen({ changed: () => tell('changed'), away: () => {} })
+const live = listen({ changed: () => tell('changed'), away: on => tell(on ? 'away' : 'back') })
 const orders = {
   recall: o => { const body = saved.get(o.path); tell(`kept ${JSON.stringify({ key: o.path, status: body === null ? 404 : 200, body: body ?? '' })}`) },
   keep: o => saved.set(o.path, o.body),

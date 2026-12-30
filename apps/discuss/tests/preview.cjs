@@ -204,6 +204,17 @@ run(async person => {
   check('kept as the canvas page keeps it', await ana.evaluate(t => !!localStorage.getItem(`distributeddiscussion.kept.talk ${t}`) && !!localStorage.getItem('distributeddiscussion.kept.home'), talk))
   check('caches of its own', (await ana.evaluate(() => caches.keys())).every(k => k.startsWith('discuss-next-') || k.startsWith('release-')))
   check('nothing of the canvas page', !requests.some(u => /surface\.wasm|client\.wasm|\/page\.js/.test(u)), requests.filter(u => /wasm|page\.js/.test(u)))
+
+  // The live stream says when it's reconnecting (BLOOD_WEB_TASKS.md, T4): the notice appears once the server is gone, and
+  // goes when it's back.
+  await down()
+  await until('the live stream says it is reconnecting', has(ana, "Reconnecting · others' changes may be missing"), 8000)
+  check('said as a status a screen reader hears', await ana.getByRole('status').filter({ hasText: "Reconnecting · others' changes may be missing" }).count() === 1)
+  await shot(ana, 'discuss-next-reconnecting')
+  await up()
+  await ready(ana)
+  await until('and stops when the server is back', hasNot(ana, "Reconnecting · others' changes may be missing"), 12_000)
+
   await down()
   await ana.reload()
   await until('opens with the server gone', has(ana, `Tea or coffee ${n}`, 'Everything, joined', 'No connection'))
