@@ -274,6 +274,12 @@ priv fn State.look(mut s: State, mut c: web.Cmds<Msg>) {
 
 /// Goes to a list, or to all of them.
 priv fn State.go(mut s: State, place: Place, mut c: web.Cmds<Msg>) {
+    s.clear(place)
+    s.read(mut c)
+}
+
+/// Forgets what was on screen for `place`, before anything of it is read.
+priv fn State.clear(mut s: State, place: Place) {
     s.place = place.clone()
     s.sheet = .Nothing
     s.cart = false
@@ -284,14 +290,18 @@ priv fn State.go(mut s: State, place: Place, mut c: web.Cmds<Msg>) {
     s.held.b.news = []
     s.held.b.mine = []
     s.fresh = false
+    s.load = if place.list.is_empty() && !s.held.b.all.is_empty() { .Ready } else { .Loading }
+    if !place.list.is_empty() { s.held.b.known = [] }
+}
+
+/// Reads what's on screen: what the device kept, then what the server says.
+priv fn State.read(mut s: State, mut c: web.Cmds<Msg>) {
+    let place = s.place.clone()
     if place.list.is_empty() {
-        s.load = if s.held.b.all.is_empty() { .Loading } else { .Ready }
         if s.held.b.all.is_empty() { c.fetch("kept-all", "$LISTS?kept") }
         c.fetch("all", LISTS)
         return
     }
-    s.held.b.known = []
-    s.load = .Loading
     let at = "$LISTS/${place.list}"
     c.fetch("kept-list", "$at?kept")
     c.fetch("list", at)
@@ -540,8 +550,9 @@ priv fn State.submit(mut s: State, f: web.Form, mut c: web.Cmds<Msg>) {
             let made = list.NewList { id: s.new_id(), name, kind: kind_called(f.get("kind") ?? "shopping") }
             let l = list.Summary { id: made.id.clone(), name: made.name.clone(), kind: made.kind.clone() }
             s.sheet = .Nothing
+            // Not read from the server: it hasn't had it yet.
             let place = Place { list: made.id.clone() }
-            s.go(place, mut c)
+            s.clear(place)
             c.navigate(place.address())
             s.held.b.view = list.View { list: l }
             s.load = .Ready
@@ -677,7 +688,8 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             let .Ok(q) = try std.json.decode<Waiting>(r.text()) else { return }
             let first = !s.worker
             s.worker = true
-            if first { s.keep(mut c) }
+            // What was read before it took charge wasn't kept on the device: read it again through it.
+            if first { s.keep(mut c); c.fetch("all", LISTS); if s.open() && s.settled() { s.look(mut c) } }
             let was = s.waiting
             s.waiting = q.waiting
             s.stalled = q.signedOut

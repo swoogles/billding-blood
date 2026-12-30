@@ -9,7 +9,7 @@ body {
 #list { display: contents }
 :focus-visible { outline: 3px solid var(--purple); outline-offset: 2px }
 h1 { margin: 0; font-size: 32px; line-height: 1.15; font-weight: 800; color: var(--plum); overflow-wrap: anywhere }
-h2 { margin: 14px 0 0; font-size: 15px; font-weight: 750; color: var(--soft); text-transform: uppercase; letter-spacing: .04em }
+h2 { margin: 14px 0 0; font-size: 22px; font-weight: 750; color: var(--plum) }
 p, ul { margin: 0 }
 
 main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 20px max(16px, env(safe-area-inset-left)) 24px; display: flex; flex-direction: column; gap: 10px }
