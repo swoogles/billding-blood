@@ -114,7 +114,7 @@ Easy ones first. Each says which files it may change.
 - Test: for at least one form, focus is in the field after opening, and Escape closes it.
 - Afterwards, remove "A form doesn't move focus into its first field, nor close on Escape." from "### Hali" in the plan.
 
-### T2 Santa: forms take focus (**ready**)
+### T2 Santa: forms take focus (**done**)
 - Files: `apps/santa/client/*.blood`, `apps/santa/tests/preview.cjs`.
 - Each form that opens puts focus in its first field, and the page scrolls it into view (focusing does that by itself).
 - Test: after opening the wish-list form and one other, focus is in the first field.
