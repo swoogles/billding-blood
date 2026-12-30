@@ -6,18 +6,25 @@ namespace highlights.client
 pub struct Place {
     pub show: str = ""
     pub all: bool = false
+    /// The page's own path, before the `?`: `/` for the pilot, `/next/index.html` beside the canvas page.
+    pub base: str = "/"
 }
+
+/// Another place on the same page.
+pub fn Place.to(p: Place, show: str, all: bool = false) -> Place { Place { show: show.clone(), all, base: p.base.clone() } }
 
 pub fn Place.address(p: Place) -> str {
     let query: Vec<str> = []
     if !p.show.is_empty() { query.push("show=${p.show}") }
     if p.all { query.push("screen=all") }
-    if query.is_empty() { "/" } else { "/?${std.text.join(query, "&")}" }
+    if query.is_empty() { p.base.clone() } else { "${p.base}?${std.text.join(query, "&")}" }
 }
 
 /// What an address says, leaving out what it doesn't know.
 pub fn Place.of(address: str) -> Place {
     let place = Place {}
+    let path = address.split("?").get_cloned(0) ?? ""
+    if !path.is_empty() { place.base = path }
     let query = address.split("?").get_cloned(1) ?? ""
     for pair in query.split("&") {
         let both = pair.split("=")
@@ -117,7 +124,8 @@ pub enum Msg {
     Up(Press)
 }
 
-pub const POSTS: str = "/highlights.json"
+/// Beside the page, wherever it is.
+pub const POSTS: str = "highlights.json"
 
 /// Which one is on screen: the one the address names, or the newest.
 pub fn State.at(s: State) -> u64 { highlights.place_of(s.posts.all, s.place.show) }
@@ -155,13 +163,13 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             .Err(_) => .Failed("The highlights didn't come. Check the connection, then try again."),
         },
         .Retry => { s.load = .Loading; c.fetch("posts", POSTS) },
-        .Go(step) => { let show = s.stepped(step); s.go(Place { show }, true, mut c) },
-        .Close => { let show = s.place.show.clone(); s.go(Place { show }, false, mut c) },
+        .Go(step) => { let show = s.stepped(step); s.go(s.place.to(show), true, mut c) },
+        .Close => { let show = s.place.show.clone(); s.go(s.place.to(show), false, mut c) },
         .Down(p) => s.finger = if p.finger { .Some(p) } else { .None },
         .Up(p) => {
             if s.finger is .Some(from) && swiped(from, p) is .Some(step) && s.load == .Ready && !s.place.all {
                 let show = s.stepped(step)
-                s.go(Place { show }, true, mut c)
+                s.go(s.place.to(show), true, mut c)
             }
             s.finger = .None
         },

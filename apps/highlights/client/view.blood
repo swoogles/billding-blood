@@ -47,12 +47,12 @@ priv fn one(s: State, h: highlights.Highlight, mut v: web.View<Msg>) {
         // The page's adapter.js passes it to the share sheet, or copies it.
         v.el("button", key: "share") { v =>
             v.attr("type", "button")
-            v.attr("data-share", Place { show: h.id.clone() }.address())
+            v.attr("data-share", s.place.to(h.id).address())
             v.attr("data-share-text", h.title)
             icon(SHARE, mut v)
             v.text("Share")
         }
-        v.link(Place { show: h.id.clone(), all: true }.address()) { v => icon(LIST, mut v); v.text("All of them") }
+        v.link(s.place.to(h.id, true).address()) { v => icon(LIST, mut v); v.text("All of them") }
     }
 }
 
@@ -95,7 +95,7 @@ priv fn list(s: State, mut v: web.View<Msg>) {
     v.on_shortcut("close", "Escape") { move _ => .Close }
     v.main_el(key: "all", class: "all") { v =>
         v.header() { v =>
-            v.link(Place { show: s.place.show.clone() }.address(), class: "back") { v => v.text("Back") }
+            v.link(s.place.to(s.place.show).address(), class: "back") { v => v.text("Back") }
             v.h1() { v => v.text("Blood highlights") }
         }
         let at = s.at()
@@ -103,7 +103,7 @@ priv fn list(s: State, mut v: web.View<Msg>) {
             for i in 0..s.posts.all.len() {
                 let h = s.posts.all[i]
                 v.li(key: h.id) { v =>
-                    v.link(Place { show: h.id.clone() }.address()) { v =>
+                    v.link(s.place.to(h.id).address()) { v =>
                         if i == at { v.attr("aria-current", "true") }
                         v.span(class: "title") { v => v.text(h.title) }
                         v.span(class: "from") { v => v.text(from_when(h)) }

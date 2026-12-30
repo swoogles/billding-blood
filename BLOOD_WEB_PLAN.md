@@ -20,7 +20,8 @@ runtime's `blood-motion.js` now in `vendor/blood-web`). Test loop: `node e2e/all
 e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's rerun for flakes.
 
 **Checklist, in order (each: worker in its own worktree, merge, `e2e/all.cjs`, push, deploy, verify, log):**
-1. [ ] **Highlights at `/next/`** (designed, not started). Give `Place` a `base: str = "/"` that `Place.of` takes from the
+1. [ ] **Highlights at `/next/`** (half done, `main`: `Place.base` and `Place.to`, and `highlights.json` fetched beside
+   the page, are in, with a test; the pilot suites pass. Left: the build and the exclusions below). Give `Place` a `base: str = "/"` that `Place.of` takes from the
    path before `?` and `address()` puts back (`/next/index.html` in production, `/` for the pilot, so `pilot.cjs` and the
    Eq tests stay as they are); pass `s.place.base` at each `Place { … }` in `view.blood`; fetch `highlights.json`
    relative to the page; make `apps/highlights/build.mjs` use `next()` (the pilot build stays for its own suites); drop
@@ -1324,3 +1325,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-30 | Bus wheel and motion, Lists motion | `main` | every preview suite in Chromium and WebKit (32 runs, 6 at a time, 86 s); `blood test` 779/779; `e2e/all.cjs` all but `dance` | A real time wheel, sliding rides and the swipe hint in Bus; rows that spring and fly to the cart in Lists; the motion runtime shared | Paused; then the faster test loop |
 | 2026-12-30 | Faster test loop | `main` | `e2e/all.cjs` all 84 runs at 8 at a time: only `dance` (known); `--changed` picks checked by hand on 13 kinds of change; `tools/apps.test.mjs` 4/4 | Previews in the runner in both browsers, `--changed`, rerun-once flakes; 150 s for everything, seconds for one app | Paused for the user |
 | 2026-12-30 | Checklist | `main` | — | Resume point rewritten as an ordered checklist; Highlights at /next/ designed | A new session picks up at item 1 |
+| 2026-12-30 | Highlights at /next/, step 1 | `main` | Highlights Blood tests 7/7; `pilot.cjs` both browsers; `update.cjs` (WebKit flake passes on rerun) | Addresses keep the page they are on; posts fetched beside the page | The build at /next/ |

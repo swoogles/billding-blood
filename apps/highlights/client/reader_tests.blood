@@ -62,3 +62,10 @@ test "posts go over the wire and come back the same" {
     let back = web.decode<Posts>(web.encode(p))?
     assert back.all.len() == 2 && back.all[1].id == "b"
 }
+
+test "beside the canvas page, every address stays on its own page" {
+    let at = Place.of("/next/index.html?show=a")
+    assert at == Place { show: "a", base: "/next/index.html" }
+    assert at.to("b", true).address() == "/next/index.html?show=b&screen=all"
+    assert Place.of("/next/index.html").address() == "/next/index.html"
+}
