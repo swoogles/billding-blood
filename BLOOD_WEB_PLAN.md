@@ -527,6 +527,24 @@ nothing is built on it until it's answered):
 4. May the server get the new `list.applied` table and `rev` columns (a migration on the shared
    database)? Recommended: **yes**. Without them, toggles and edits can't be made idempotent.
 
+**L1, the server half (done 2026-12-30, approved as the L0 recommendations):**
+- `migrations/list/V8__sync.sql`: `list.applied (owner, op, memo, at)`, kept 60 days; `rev` on items and lists,
+  counted up by a trigger; `edited_by` and `deleted_by` on items.
+- A write may carry `X-Op` (a page id). `once` in `server/list.blood` records it in the same transaction as the
+  change; sent again, the change isn't redone and the first answer's extras (Done's trip and count, Uncheck all's
+  ids) are given again. A refused change isn't recorded, so the same op can succeed later.
+- `Db.One` transactions nest: an inner `all_or_nothing` joins the outer one, and if the inner part fails, the
+  whole transaction rolls back (`server/db.blood`).
+- A removal beats an edit or a tick: 409, "Ana removed that." (or "That was put away with the shopping.").
+  The last edit to arrive is kept; rows carry `rev` and `editedBy` for a page to say who changed something.
+- `uncheck-all` with `{ids}` unticks only those. A body-less one from an older page still unticks everything.
+- The canvas page now benefits too: `web/outbox.js` sends each write's id as `X-Op` (only if it's a valid page
+  id; its fallback id no longer has a dot), and its Uncheck all sends the ids it showed.
+- Evidence: `e2e/lists_sync.cjs` (15 checks). `blood test` 687/687. `e2e/all.cjs`: all pass but `dance`
+  (known); the MCP suites need `MCP_CLIENT`. `at_once`'s "stops when told to" sometimes takes ~5 s, with the
+  old `db.blood` too (measured 5,058 and 5,043 ms before the change, 43 and 52 ms after): a pre-existing flake.
+- Next, L2: the blood-web Lists page at `/next/`, with its own queue.
+
 ## Migrating every app (approved 2026-12-30)
 
 **The recipe** (School is the worked example; each app is done in its own worktree and branch,
@@ -555,7 +573,7 @@ nothing is built on it until it's answered):
 | --- | --- | --- | --- |
 | Highlights | done (pilot) | `main` | own origin preview, H1–H6 |
 | School | done | `main` | S1–S6 |
-| Lists | L1 next | — | shared outbox and op ids first, then the page |
+| Lists | L1 server done; L2 page next | `main` | op ids, revisions, delete wins |
 | Sayings, Feasts | after Lists L1 | — | queue writes offline |
 | Bloodwins, Santa, Help, Bus, TRMNL, Hali, Discuss, Lines, OpenSpaces, Dance | to do | — | |
 | Physics, Traffic | keep their drawing modules | — | the page around them only, if at all |
@@ -597,3 +615,4 @@ Append `date | task | commit or branch | checks and evidence | decision or block
 | 2026-12-30 | S5–S6 | `main` | `measure.cjs` both builds (loopback and 4G), `shots.cjs` pairs at 390/1180/1728; `preview.cjs` 3/3 in Chromium and WebKit, `menus.cjs` both; Highlights suites, `e2e/school*.cjs`, `highlights`, `install` pass | Recommend continue; revisions: a shared worker and adapter, and upstream asks for visibility and `now_ms` | The user's review of S6; meanwhile (a) and (b) under *Next* |
 | 2026-12-30 | S6 revision 1 | `main` | School `preview.cjs`, `menus.cjs`, Highlights `pilot.cjs`, `update.cjs` pass in Chromium and WebKit | One shared worker and start script for blood-web pages | Lists L0: the sync specification and its questions |
 | 2026-12-30 | L0 | `main` | Mapped Lists sync from the code (outbox, ids, replays, conflicts, Undo, versions, untested cases) | Proposed op ids, revisions, `uncheck-all` with ids, versioned bodies, a `/next/` preview; four questions for the user | The user answers L0 and reviews S6 |
+| 2026-12-30 | L1 (server) | `main` | `e2e/lists_sync.cjs` 15/15, `blood test` 687/687, `e2e/all.cjs` all but `dance` | Named writes done once, revisions, removal wins and says who, Uncheck all by ids; canvas outbox sends `X-Op` | L2, the page |

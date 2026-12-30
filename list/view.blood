@@ -13,6 +13,10 @@ pub struct Item {
     pub person: str,
     /// When it was checked off, in microseconds, or 0.
     pub checked_at: i64,
+    /// Counts up with each change to it.
+    pub rev: u64 = 0,
+    /// Who last renamed, noted or moved it, if anyone has.
+    pub edited_by: str = "",
 }
 
 /// One amount of an item, typed by someone or from a recipe.
@@ -58,7 +62,8 @@ priv fn row_of(i: Item, amounts: Vec<Amount>, me: str, shop: Shop, shopping: boo
     Row {
         id: i.id.clone(), name: i.name.clone(), amountText: amount, detail: txt.dotted(detail), sources, addedBy: txt.first_name(i.added_by),
         note: i.note.clone(), section: i.section.clone(), checked: i.checked, recipes, aisle,
-        askAisle: aisle is .None && !shop.skips.contains(i.key),
+        askAisle: aisle is .None && !shop.skips.contains(i.key), rev: i.rev,
+        editedBy: if i.edited_by.is_empty() { "" } else { txt.first_name(i.edited_by) },
     }
 }
 

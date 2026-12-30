@@ -53,6 +53,10 @@ pub struct Row {
     pub recipes: Vec<RecipeRef> = [],
     pub aisle: Option<u64> = .None,
     pub askAisle: bool = false,
+    /// Counts up with each change to it, so a page can tell its own change from a later one (BLOOD_WEB_PLAN.md, Milestone L).
+    pub rev: u64 = 0,
+    /// Who last renamed, noted or moved it.
+    pub editedBy: str = "",
 }
 
 @derive(std.Json)

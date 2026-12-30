@@ -61,15 +61,59 @@ priv fn answer_with(id: str, me: str) -> http.Response needs { Db } fails { DbFa
     http.Response.json(200, view_list(id, me)?)
 }
 
+/// What a change answered beyond the list: the trip Done put things under and how many, the ids Uncheck all unticked,
+/// the list a trip was on. Kept with its op, for when it's sent again.
+@derive(std.Json)
+priv struct Memo {
+    trip: str = "",
+    count: u64 = 0,
+    ids: Vec<str> = [],
+    on: str = "",
+}
+
+/// The name a page gave this change (`X-Op`), if it gave one.
+priv fn op_of(req: http.Request) -> Option<str> fails { Refusal } {
+    let .Some(op) = req.header("X-Op") else { return .None }
+    check_id(op, "change")?
+    .Some(op.clone())
+}
+
+/// Does `change` once. A page names each change it sends, and sends it again when no answer came, though the first
+/// may have got here: then it isn't done again, and what it said the first time is said again. The name is written
+/// down in the same transaction as the change, so there's never one without the other.
+@inline
+priv fn once(op: Option<str>, me: str, change: || -> Memo from { change } fails E) -> Memo needs { Db } fails { DbFailed, E } {
+    Db.begin("list-once")?
+    let kept = false
+    defer { if !kept { Db.end("list-once", false) ?? () } }
+    let said: Option<Memo> = .None
+    if op is .Some(name) {
+        let first = Db.query("list-op", "INSERT INTO list.applied (owner, op) VALUES ($$1, $$2) ON CONFLICT DO NOTHING RETURNING 1", [t(me), t(name)])?
+        if first.rows.is_empty() {
+            let memo = first_of(Db.query("list-memo", "SELECT memo FROM list.applied WHERE owner = $$1 AND op = $$2", [t(me), t(name)])?) ?? ""
+            said = .Some((try std.json.decode<Memo>(memo)).ok() ?? Memo {})
+        }
+    }
+    let memo = if said is .Some(m) { m.clone() } else { change()? }
+    if op is .Some(name) && said is .None {
+        let _ = Db.query("list-op-memo", "UPDATE list.applied SET memo = $$3 WHERE owner = $$1 AND op = $$2", [t(me), t(name), t(std.json.encode<Memo>(memo))])?
+        let _ = Db.query("list-op-forget", "DELETE FROM list.applied WHERE at < now() - interval '60 days'", [])?
+    }
+    kept = true
+    Db.end("list-once", true)?
+    memo
+}
+
 /// Answers a list request from `me`, who is allowed here.
 pub fn answer_list(config: Config, req: http.Request, route: u32, me: str) -> http.Response needs { Db, Live, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
     let id = req.param(0) ?? ""
+    let op = op_of(req)?
     if route == SHORTCUT_KEY || route == SHORTCUT_KEY_MAKE || route == SHORTCUT_KEY_OFF { return answer_shortcut_key(route, me)? }
     if route == LIST_PUSH || route == LIST_PUSH_KEY || route == LIST_PUSH_ON || route == LIST_PUSH_OFF { return answer_push(config, req, route, me)? }
     if route == LIST_START {
         let trip = sent<list.StartTrip>(req)?
         check_id(trip.id, "trip")?
-        start_trip(id, trip, me)?
+        let _ = once(op, me, || { start_trip(id, trip, me)?; Memo {} })?
         Live.look("list", id)
         let answer = answer_with(id, me)?
         // The open trip, which may be one someone else started: it's told of once, whoever's start it was.
@@ -84,35 +128,38 @@ pub fn answer_list(config: Config, req: http.Request, route: u32, me: str) -> ht
         check_id(l.id, "list")?
         check_kind(l.kind)?
         l.name = text_of(l.name, "name", 60)?
-        create_list(l)?
+        let _ = once(op, me, || { create_list(l)?; Memo {} })?
         return answer_with(l.id, me)?
     }
     if route == LIST_DONE {
         let given = sent<list.DoneShopping>(req)?.tripId ?? new_nonce("list-done") ?? ""
         check_id(given, "trip")?
-        let (trip, count) = finish_trip(id, given, me)?
+        let done = once(op, me, || { let (trip, count) = finish_trip(id, given, me)?; Memo { trip, count } })?
         Live.look("list", id)
-        return http.Response.json(200, list.Done { tripId: trip, count, view: view_list(id, me)? })
+        return http.Response.json(200, list.Done { tripId: done.trip, count: done.count, view: view_list(id, me)? })
     }
     if route == LIST_UNCHECK_ALL {
-        let ids = uncheck_all(id)?
+        // A page that says what it saw ticked unticks only those. One from before that says nothing unticks all.
+        let seen: Option<Vec<str>> = if req.body_bytes().is_empty() { .None } else { .Some(sent<list.ItemIds>(req)?.ids) }
+        let done = once(op, me, || { Memo { ids: uncheck_all(id, seen)? } })?
         Live.look("list", id)
-        return http.Response.json(200, list.Unchecked { ids, view: view_list(id, me)? })
+        return http.Response.json(200, list.Unchecked { ids: done.ids, view: view_list(id, me)? })
     }
     if route == TRIP_REOPEN {
-        let on = reopen_trip(id)?
+        let on = once(op, me, || { Memo { on: reopen_trip(id)? } })?.on
+        if on.is_empty() { fail no_such("trip") }
         Live.look("list", on)
         return answer_with(on, me)?
     }
     if route < ITEM_EDIT {
-        change_one_list(req, route, id, me)?
+        let _ = once(op, me, || { change_one_list(req, route, id, me)?; Memo {} })?
         Live.look("list", id)
         return answer_with(id, me)?
     }
     // Editing or removing it would change what someone else added, so those are turned down instead.
     if route == ITEM_CHECK || route == ITEM_UNCHECK || route == ITEM_AISLE || route == ITEM_SKIP_AISLE { id = item_behind(id)? }
     let on = list_of_item(id)?
-    change_item(req, route, id, me)?
+    let _ = once(op, me, || { change_item(req, route, id, me)?; Memo {} })?
     Live.look("list", on)
     answer_with(on, me)?
 }
@@ -154,8 +201,8 @@ pub fn add_typed(id: str, pieces: Vec<list.Piece>, me: str) needs { Db } fails {
 priv fn change_item(req: http.Request, route: u32, id: str, me: str) needs { Db } fails { DbFailed, Refusal } {
     if route == ITEM_CHECK { check_item(id, true, me)? }
     else if route == ITEM_UNCHECK { check_item(id, false, me)? }
-    else if route == ITEM_REMOVE { remove_item(id, true)? }
-    else if route == ITEM_RESTORE { remove_item(id, false)? }
+    else if route == ITEM_REMOVE { remove_item(id, true, me)? }
+    else if route == ITEM_RESTORE { remove_item(id, false, me)? }
     else if route == ITEM_EDIT {
         let change = sent<list.ItemEdit>(req)?
         if change.name is .Some(n) { change.name = .Some(text_of(n, "name", list.MAX_TEXT)?) }
@@ -164,7 +211,7 @@ priv fn change_item(req: http.Request, route: u32, id: str, me: str) needs { Db 
             change.note = .Some(n.trim())
         }
         if change.section is .Some(s) && !list.is_section(s) { fail asks("That isn't a section.") }
-        edit_item(id, change)?
+        edit_item(id, change, me)?
     } else if route == ITEM_AISLE {
         let to = sent<list.SetAisle>(req)?
         if to.aisle is .Some(n) && (n < 1 || n > list.MAX_AISLE) { fail asks("Aisles go from 1 to ${list.MAX_AISLE}.") }

@@ -72,10 +72,13 @@ pub fn all_or_nothing<T>(stage: str, body: || -> T from { body } fails E) -> T n
     out
 }
 
-/// A transaction under way, and its connection until that drops.
+/// A transaction under way, and its connection until that drops. One begun inside it joins it (`depth`); if that
+/// one is let go, so is the whole (`doomed`).
 priv linear struct Held {
     conn: Option<pg.Conn>,
     in_tx: bool,
+    depth: u32 = 0,
+    doomed: bool = false,
 }
 
 priv fn close_held(move held: Shared<Mutex<Held>>) needs { std.sys.Net, std.sys.Poll } {
@@ -98,21 +101,35 @@ pub layer Db.One(conns: Conns): Db needs {
     defer close_held(move held)
 
     fn begin(stage: str) fails { DbFailed } {
+        let joined = Shared.with_mutex(held) { mut h =>
+            if h.in_tx { h.depth += 1 }
+            h.in_tx
+        }
+        if joined { return }
         let conn = conns.borrow(stage)?
         let begun = try ask_on(mut conn, stage, "BEGIN", [])
         if begun is .Err(_) { conns.give_back(move conn); fail DbFailed {} }
         Shared.with_mutex(held) { mut h =>
             close_if_open(std.mem.replace(mut h.conn, .Some(move conn)))
             h.in_tx = true
+            h.depth = 1
+            h.doomed = false
         }
     }
 
     fn end(stage: str, keep: bool) fails { DbFailed } {
-        defer Shared.with_mutex(held) { mut h => h.in_tx = false }
+        let (inner, doomed) = Shared.with_mutex(held) { mut h =>
+            if !keep { h.doomed = true }
+            let inner = h.depth > 1
+            if inner { h.depth -= 1 }
+            (inner, h.doomed)
+        }
+        if inner { return }
+        defer Shared.with_mutex(held) { mut h => h.in_tx = false; h.depth = 0 }
         let conn = take_held(held, stage)?
-        let ended = try ask_on(mut conn, stage, if keep { "COMMIT" } else { "ROLLBACK" }, [])
+        let ended = try ask_on(mut conn, stage, if keep && !doomed { "COMMIT" } else { "ROLLBACK" }, [])
         conns.give_back(move conn)
-        if ended is .Err(_) { fail DbFailed {} }
+        if ended is .Err(_) || (keep && doomed) { fail DbFailed {} }
     }
 
     fn query(stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult fails { DbFailed } {

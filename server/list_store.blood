@@ -89,13 +89,15 @@ pub fn view_list(id: str, me: str) -> list.View needs { Db } fails { DbFailed, R
     let summary = find_list(id)?
     let items: Vec<list.Item> = []
     let found = Db.query("list-items", """
-        SELECT id, name, key, section, note, added_by, checked::int, grp, COALESCE((extract(epoch FROM checked_at) * 1000000)::bigint, 0)
+        SELECT id, name, key, section, note, added_by, checked::int, grp, COALESCE((extract(epoch FROM checked_at) * 1000000)::bigint, 0),
+          rev, COALESCE(edited_by, '')
         FROM list.items WHERE list_id = $$1 AND $OPEN ORDER BY created_at, id
         """, [t(id)])?
     for row in found.rows {
         items.push(list.Item {
             id: text_at(row, 0), name: text_at(row, 1), key: text_at(row, 2), section: text_at(row, 3), note: text_at(row, 4),
             added_by: text_at(row, 5), checked: number_at(row, 6) == 1, person: text_at(row, 7), checked_at: number_at(row, 8).to_i64(),
+            rev: number_at(row, 9), edited_by: text_at(row, 10),
         })
     }
     let amounts: Vec<list.Amount> = []
@@ -232,12 +234,30 @@ pub fn item_behind(id: str) -> str needs { Db } fails { DbFailed } {
 
 pub fn list_of_item(id: str) -> str needs { Db } fails { DbFailed, Refusal } { let (on, _) = find_item(id)?; on }
 
-/// A section someone picks is remembered for that name.
-pub fn edit_item(id: str, change: list.ItemEdit) needs { Db } fails { DbFailed, Refusal } {
+/// Why item `id` can't be changed: someone removed it (and who, when that's known), it went with a trip, or there's
+/// no such item. A removal wins over a change made at the same time, and whoever made that change is told.
+priv fn why_not(id: str) -> Refusal needs { Db } fails { DbFailed } {
+    let found = Db.query("list-gone", """
+        SELECT (deleted_at IS NOT NULL)::int, COALESCE(deleted_by, ''), (bought_trip IS NOT NULL)::int FROM list.items WHERE id = $$1
+        """, [t(id)])?
+    if found.rows.is_empty() { return no_such("item") }
+    let row = found.rows[0]
+    if number_at(row, 0) == 1 {
+        let by = text_at(row, 1)
+        return Refusal { status: 409, why: if by.is_empty() { "That was removed." } else { "${txt.first_name(by)} removed that." } }
+    }
+    if number_at(row, 2) == 1 { return Refusal { status: 409, why: "That was put away with the shopping." } }
+    no_such("item")
+}
+
+/// A section someone picks is remembered for that name. The last change to arrive is the one kept; `by` is who made
+/// it, so a page whose change it replaced can say so.
+pub fn edit_item(id: str, change: list.ItemEdit, by: str) needs { Db } fails { DbFailed, Refusal } {
     all_or_nothing("list-edit", || {
         let found = Db.query("list-item", "SELECT key FROM list.items WHERE id = $$1 AND deleted_at IS NULL", [t(id)])?
-        let .Some(old) = first_of(found) else { fail no_such("item") }
+        let .Some(old) = first_of(found) else { fail why_not(id)? }
         let key = if change.name is .Some(n) { list.key(n) } else { old.clone() }
+        exec("edited-by", "UPDATE list.items SET edited_by = $$2 WHERE id = $$1", [t(id), t(by)])?
         if change.name is .Some(n) { exec("rename-item", "UPDATE list.items SET name = $$2, key = $$3 WHERE id = $$1", [t(id), t(n), t(key)])? }
         if change.note is .Some(n) { exec("note", "UPDATE list.items SET note = $$2 WHERE id = $$1", [t(id), t(n)])? }
         if change.section is .Some(s) {
@@ -257,18 +277,32 @@ pub fn check_item(id: str, on: bool, by: str) needs { Db } fails { DbFailed, Ref
           checked_at = CASE WHEN NOT $$2::boolean THEN NULL WHEN checked THEN checked_at ELSE now() END
         WHERE id = $$1 AND $OPEN RETURNING 1
         """, [t(id), flag(on), t(by)])?
+    if done.rows.is_empty() { fail why_not(id)? }
+}
+
+/// Removes item `id` (`out`), saying who did, or brings it back.
+pub fn remove_item(id: str, out: bool, by: str) needs { Db } fails { DbFailed, Refusal } {
+    let done = if out {
+        Db.query("list-remove", """
+            UPDATE list.items SET deleted_by = CASE WHEN deleted_at IS NULL THEN $$2 ELSE deleted_by END, deleted_at = COALESCE(deleted_at, now())
+            WHERE id = $$1 RETURNING 1
+            """, [t(id), t(by)])?
+    } else {
+        Db.query("list-restore", "UPDATE list.items SET deleted_at = NULL, deleted_by = NULL WHERE id = $$1 RETURNING 1", [t(id)])?
+    }
     if done.rows.is_empty() { fail no_such("item") }
 }
 
-pub fn remove_item(id: str, gone: bool) needs { Db } fails { DbFailed, Refusal } {
-    let to = if gone { "COALESCE(deleted_at, now())" } else { "NULL" }
-    let done = Db.query("list-remove", "UPDATE list.items SET deleted_at = $to WHERE id = $$1 RETURNING 1", [t(id)])?
-    if done.rows.is_empty() { fail no_such("item") }
-}
-
-/// Unticks everything, for a packing list's next trip; the ids it unticked, for undo.
-pub fn uncheck_all(id: str) -> Vec<str> needs { Db } fails { DbFailed, Refusal } {
+/// Unticks what's ticked, for a packing list's next trip: all of it, or only `seen`, what the page showed ticked, so
+/// one that arrives late leaves what others ticked since. The ids it unticked, for undo.
+pub fn uncheck_all(id: str, seen: Option<Vec<str>>) -> Vec<str> needs { Db } fails { DbFailed, Refusal } {
     let _ = find_list(id)?
+    if seen is .Some(ids) {
+        return column("uncheck-these", """
+            UPDATE list.items SET checked = false, checked_by = NULL, checked_at = NULL
+            WHERE list_id = $$1 AND id = ANY ($$2::text::text[]) AND checked AND $OPEN RETURNING id
+            """, [t(id), text_array(ids)])?
+    }
     column("uncheck-all", """
         UPDATE list.items SET checked = false, checked_by = NULL, checked_at = NULL WHERE list_id = $$1 AND checked AND $OPEN RETURNING id
         """, [t(id)])?

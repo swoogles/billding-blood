@@ -450,10 +450,11 @@ pub fn update_lists(mut m: Model, msg: ListMsg) {
             let ids: Vec<str> = []
             for p in rows { ids.push(p.row.id.clone()) }
             let body = std.json.encode(list.ItemIds { ids })
-            m.lists.undo = .Some(Undo { what: "Unchecked ${rows.len()}.", path: "/api/lists/${m.lists.id}/check-all", body, rows })
+            m.lists.undo = .Some(Undo { what: "Unchecked ${rows.len()}.", path: "/api/lists/${m.lists.id}/check-all", body: body.clone(), rows })
             list.uncheck_all_here(mut m.lists.view)
+            // Only what this page showed ticked: sent late, it leaves what others ticked since.
             let path = "/api/lists/${m.lists.id}/uncheck-all"
-            m.change("unchecked", "POST", path, "")
+            m.change("unchecked", "POST", path, body)
         },
         .Undo => {
             let last = std.mem.replace(mut m.lists.undo, .None)
