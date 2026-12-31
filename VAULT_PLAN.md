@@ -50,7 +50,7 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 7.** (Update this line every time a step is ticked.)
+**Next step: 8 (HUMAN).** (Update this line every time a step is ticked.)
 
 ## Checklist
 
@@ -148,7 +148,7 @@ the page sends the key as SPKI from `response.getPublicKey()`.
   - `GET /api/vault` says `{ "locked": bool, "has_passkey": bool }` and, when unlocked, the items (step 9 fills them in).
   - Tests in `server/vault_tests.blood` for the gate: no cookie, expired, another person's cookie, first-passkey rule.
 
-- [ ] **7. The page side of passkeys.** Shared browser code, `web/passkey.js`, naming no app: `make(options)` and
+- [x] **7. The page side of passkeys.** Shared browser code, `web/passkey.js`, naming no app: `make(options)` and
   `prove(options)` turn the server's JSON into `navigator.credentials.create`/`get` (base64url ↔ ArrayBuffer), and give
   back JSON with `clientDataJSON`, `authenticatorData`, `signature`, `publicKey` (from `getPublicKey()`) and the
   credential id, all base64url. In `web/apps/vault/app.js` wire two ops, `passkey-make` and `passkey-prove`, as Hali wires
@@ -264,3 +264,4 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | 2026-12-30 | 4 | 57e515a | `migrations/vault/V1__vault.sql` (passkeys, items, links, as planned, plus indexes on `passkeys.owner` and `links.item_id`), `vault` in `runner/main.blood`, and in DEPLOY.md step 1. `tools/test-migrate.sh` expected 14 schema histories, already wrong on main since Blood Wins made 15; it now counts the folders in migrations/, and passes. Production gets the tables on the next deploy's release command. |
 | 2026-12-30 | 5 | e2010e9 | `server/passkey.blood`: `point_from_spki`, `check_client_data`, `check_authenticator_data`, `check_assertion`, failing with `PasskeyRefused { why: Refused }` (an enum: NotP256, NotJson, WrongType, WrongChallenge, WrongOrigin, TooShort, WrongSite, NobodyPresent, NobodyVerified, BadSignature). Two choices beyond the plan: the ceremony is an enum (`Ceremony.Create`/`.Get`), not a string; and SPKI is checked against P-256's whole 26-byte header, not just its length, and `crossOrigin: true` is refused. Fixtures from `tools/passkey-fixture.mjs` (Node's crypto); 9 tests, and one fails when the UV check is taken out. `blood lint` only warns that nothing calls them yet: step 6 does. |
 | 2026-12-30 | 6 | (this commit) | Routes 1500–1505 in `server/vault.blood`. Challenges: a sealed `vault-challenge` cookie (who, which ceremony, 5 minutes), used once by `Shelf.claim` on its value. Cookies go through `cookie()`, so they're `bb_vault-unlock` locally and `__Host-bb_vault-unlock` in production. Setting up a first fingerprint also unlocks (it took a fingerprint). The first-passkey rule is inside the INSERT, so two at once can't both be someone's first. Answers to the page: `{ locked, has_passkey, items }`; 423 `{ locked: true }`. Unit tests in `server/vault_tests.blood` (gate, first-passkey rule, sign count); `e2e/vault.cjs` has Node play the phone through every route (25 checks: set up, lock, unlock, wrong origin, no UV, replay, a cloned count, another's key, another person's cookie). Locally the suite needs a database with the `vault` schema (`./local-db.sh <name>` and `DB_FROM=<name>`); ship makes its own. |
+| 2026-12-30 | 7 | (this commit) | `web/passkey.js` handles WebAuthn. Vault offers setup, lock and unlock, returns to Locked on 423, blurs while hidden and checks the server on opening instead of caching unlocked contents. All 35 Vault checks passed, including Chrome’s virtual authenticator, a stale setup page, simulated visibility changes and a different account’s cookie. Pixel and computer QR testing remain for step 8. |

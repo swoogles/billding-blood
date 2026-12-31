@@ -1,8 +1,7 @@
 // Vault in a browser: it's kept to the `vault` group, so someone not in it is turned away (and the API refuses
-// them), while someone in it sees the, for now empty, vault. Getting in takes a passkey too: here Node plays the
-// phone, making one and signing with it as a phone would, through the routes the page will use.
+// them). Node plays the phone for the route checks. Chrome's virtual authenticator drives the actual page.
 const crypto = require('crypto')
-const { run, sql, check, until, tree, serverErrors, PORT } = require('./harness.cjs')
+const { run, sql, check, until, tree, tap, serverErrors, PORT } = require('./harness.cjs')
 
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 const RP = 'vault.localhost', ORIGIN = `http://${RP}:${PORT}`
@@ -34,7 +33,7 @@ run(async person => {
 
   sql(`DELETE FROM vault.passkeys; INSERT INTO auth.grants (email, target, granted_by) VALUES ('fam@example.com', 'group:vault', 'test')`)
   const member = await person('vault', 'fam@example.com')
-  await until('someone in the group sees the vault, empty for now', has(member, 'Vault', 'Nothing here yet'))
+  await until('a member sees setup before any contents', has(member, 'Vault', 'Locked', 'Set up fingerprint'))
   const api = async (p, method, path, data) => { const r = await p.api(method, path, data); return { status: r.status(), body: await r.json().catch(() => null) } }
 
   const first = await api(member, 'GET', '/api/vault')
@@ -60,6 +59,9 @@ run(async person => {
   const shut = (await api(member, 'GET', '/api/vault')).body
   check('locks it', shut.locked === true && shut.has_passkey === true, shut)
   check("and another fingerprint can't be added while it's locked", (await api(member, 'POST', '/api/vault/passkeys/options')).status === 423)
+  // The page still offers setup because the API registered the key in the meantime.
+  await tap(member, 'Set up fingerprint')
+  await until('423 switches the stale setup page to unlock', has(member, 'Locked', 'Unlock with fingerprint'))
   const ask = (await api(member, 'POST', '/api/vault/unlock/options')).body
   check('unlocking asks for that passkey, with a fingerprint', ask.rpId === RP && ask.allowCredentials[0].id === mine.id && ask.userVerification === 'required', ask)
   check('a tap without a fingerprint is refused', (await api(member, 'POST', '/api/vault/unlock', mine.prove(ask, { flags: 0x01 }))).status === 403)
@@ -74,10 +76,39 @@ run(async person => {
   check('nor a passkey that is not theirs', (await api(member, 'POST', '/api/vault/unlock', phone().prove((await api(member, 'POST', '/api/vault/unlock/options')).body))).status === 403)
   check('unlocked, every answer keeps it open another hour', (await member.api('GET', '/api/vault')).headers()['set-cookie']?.includes('vault-unlock='))
 
-  // Another person's unlock is no use to them.
   const admin = await person('vault', 'ana@example.com')
+  await until('another account starts with setup', has(admin, 'Set up fingerprint'))
+  const cdp = await admin.context().newCDPSession(admin)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: {
+    protocol: 'ctap2', transport: 'internal', hasResidentKey: true,
+    hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true,
+  } })
+  await tap(admin, 'Set up fingerprint')
+  await until('creating a passkey opens the vault', has(admin, 'Nothing here yet', 'Lock'))
+  await tap(admin, 'Lock')
+  await until('Lock hides the contents', has(admin, 'Locked', 'Unlock with fingerprint'))
+  check('the server agrees it is locked', (await api(admin, 'POST', '/api/vault/passkeys/options')).status === 423)
+  await tap(admin, 'Unlock with fingerprint')
+  await until('the same authenticator opens it again', has(admin, 'Nothing here yet', 'Lock'))
+  check('unlock reached the server', (await api(admin, 'GET', '/api/vault')).body.locked === false)
+  const refreshed = admin.waitForResponse(r => r.url() === `${ORIGIN}/api/vault`)
+  check('only a hidden page is blurred', await admin.evaluate(() => {
+    const filter = () => getComputedStyle(document.documentElement).filter
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    const hidden = filter()
+    delete document.hidden
+    document.dispatchEvent(new Event('visibilitychange'))
+    return hidden.startsWith('blur(') && filter() === 'none'
+  }))
+  check('coming back leaves it unlocked', !(await (await refreshed).json()).locked)
+
+  // Another person's unlock is no use to them, even after opening it here.
   const theirs = (await member.context().cookies()).find(c => c.name.endsWith('vault-unlock'))
   await admin.context().addCookies([theirs])
   check("someone else's unlock doesn't open it for them", (await api(admin, 'GET', '/api/vault')).body.locked === true)
+  await admin.reload()
+  await until('reopening checks the cookie before showing contents', has(admin, 'Locked', 'Unlock with fingerprint'))
   check('nothing went wrong', serverErrors().length === 0, serverErrors())
 })

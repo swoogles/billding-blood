@@ -2,13 +2,18 @@
 namespace client
 
 pub fn Model.lay_out_vault(mut m: Model) {
-    let rows: Vec<kit.Row<Msg>> = if m.page.stage == .Ready { [
-        .Gap,
-        .Title("Vault"),
-        .Note(if m.vault.items == 0 { "Nothing here yet." } else { "${m.vault.items} in the vault." }),
-        .Gap,
-    ] } else {
-        m.page.stage_rows("Vault", "Private photos and videos. Sign in to open the family vault.", .Page(.SignIn), .Page(.SignOut))
+    let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Vault")]
+    if m.page.stage != .Ready {
+        rows = m.page.stage_rows("Vault", "Private photos and videos. Sign in to open the family vault.", .Page(.SignIn), .Page(.SignOut))
+    } else if m.vault.busy {
+        rows.push(.Note(if m.vault.locked { "Waiting for fingerprint…" } else { "Locking…" }))
+    } else if m.vault.locked {
+        let label = if m.vault.has_passkey { "Unlock with fingerprint" } else { "Set up fingerprint" }
+        rows.push(.Note("Locked"))
+        rows.push(.Line { text: "", buttons: [kit.Button { key: "open", label, msg: .Vault(.Open), kind: .Primary }] })
+    } else {
+        rows.push(.Note(if m.vault.items == 0 { "Nothing here yet." } else { "${m.vault.items} in the vault." }))
+        rows.push(.Line { text: "", buttons: [kit.Button { key: "lock", label: "Lock", msg: .Vault(.Lock), kind: .Plain }] })
     }
     m.show_rows(move rows)
 }
