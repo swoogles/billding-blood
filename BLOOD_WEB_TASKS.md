@@ -246,7 +246,7 @@ the plan). The lead switches each app when its checks pass; workers build what t
 - Test: make a change offline in the canvas page, open the new page still offline, see it there and waiting; go online; the server has it
   exactly once, and the canvas keys are gone.
 
-### C4 Offline data comes across: Santa (**ready**, medium) — as C3, on its shared helper, for `apps/santa/`. `santa.kept.view` is `/api/home`'s own answer, so it goes in unchanged; nothing queued.
+### C4 Offline data comes across: Santa (**done**, medium) — as C3, on its shared helper, for `apps/santa/`. `santa.kept.view` is `/api/home`'s own answer, so it goes in unchanged; nothing queued.
 ### C5 Offline data comes across: Feasts (**open**, medium) — as C3, for `apps/feasts/` (it queues writes: check each is safe to replay).
 ### C6 Offline data comes across: TRMNL (**open**, medium) — as C3, for `apps/trmnl/`.
 ### C7 Offline data comes across: Lists (**open**, medium) — as C3, for `apps/list/` (operation ids and revisions: plan's L0).
