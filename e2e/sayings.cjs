@@ -1,5 +1,5 @@
 // Sayings in a browser: families, writing one down with no signal, invites, sharing, and who sees what.
-const { run, up, down, sql, nap, check, until, tree, tap, status, shot, ready, serverErrors, oldSayings, LONG } = require('./harness.cjs')
+const { run, up, down, hold, sql, nap, check, until, tree, tap, status, shot, ready, serverErrors, oldSayings, LONG } = require('./harness.cjs')
 
 const n = String(Date.now()).slice(-6), at = `${n}.example.com`, ANA = `ana@${at}`, LUNAS = `Lunas ${n}`, BOS = `Bos ${n}`
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
@@ -138,6 +138,15 @@ run(async person => {
     await tap(p, 'Delete')
     await yes(p)
     await until('and it deletes like any other', () => bare() === '0')
+    // When its photo doesn't reach the bucket, a saying of only a photo has nothing, so it's taken back off. The page tries four
+    // times, waiting 2, 4 and 6 s between, and Chromium tries again by itself as well, so the bucket refuses them all.
+    hold.refuse = Infinity
+    await write(p, '', () => p.setInputFiles('dialog input[type=file]', picture))
+    await until("a photo that didn't go says so", has(p, "The photos didn't go, so nothing was saved. Try again."), 12_000 + 2 * LONG)
+    await until('and leaves no blank saying behind', () => sql(`SELECT count(*) FROM sayings.entries WHERE text = '' AND family_id = '${family}'`) === '0', LONG)
+    check('nor one on the page', !(await tree(p)).includes('1 photo'))
+    await shot(p, 'sayings-photo-only-failed')
+    hold.refuse = 0
     await tap(p, 'Family, kids')
     await until('back to settings', has(p, 'People'))
   }
