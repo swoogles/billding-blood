@@ -320,10 +320,10 @@ test "a shared location lasts two hours, and a setting can only make that shorte
 
 test "a download link signs what it's saved as, sorted after the X-Amz fields" {
     // Worked out apart, by sorting the query as SigV4 says to.
-    let b = Bucket { key: "AKIAIOSFODNN7EXAMPLE", secret: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", host: "s3.amazonaws.com", zone: "us-east-1", name: "examplebucket" }
+    let b = Bucket { key: "test-key", secret: "test-secret", host: "s3.amazonaws.com", zone: "us-east-1", name: "examplebucket" }
     let at = (try std.time.parse_rfc3339("2013-05-24T00:00:00Z")).ok() ?? std.time.Timestamp { ns: 0 }
     let link = b.download_at(at, "test.mp4", 300, "my walk.mp4")
     assert link.contains("&X-Amz-SignedHeaders=host&response-content-disposition=attachment%3B%20filename%3D%22my-walk.mp4%22&X-Amz-Signature=")
-    assert link.ends_with("ca88b915763ab7dbb88c5548452b3fa3291d045ae2ce59dfa8fa37e1cd08736d")
+    assert link.ends_with("c8d24b8b4ff813f741663e6dfcebdf0f18af4f4adfe68ac258675bd6ccee264a")
     assert download_name("\"a/b\".jpg") == "-a-b-.jpg" && download_name("") == "file" && download_name(".x") == "file.x"
 }
