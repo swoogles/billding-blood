@@ -4,7 +4,7 @@ namespace asked
 
 @derive(Eq, Show, Default, web.Wire)
 priv struct Sample {
-    pub asked: Asked
+    pub asked: Asked = Asked {}
     pub got: Vec<str> = []
 }
 
@@ -62,6 +62,16 @@ test "an answered id isn't kept, an unanswered one is" {
     assert app.state().asked.inflight[0u64].id == second
     app.reply_text(second, 200u16, "two")
     assert app.state().asked.inflight.is_empty()
+}
+
+test "what's in flight shows what was asked, and its body" {
+    let s = Sample {}
+    let c = web.Cmds.new<SampleMsg>()
+    s.asked.fetch(mut c, "save", web.Request.post("/api/x", .Json("[\"a\"]")))
+    s.asked.fetch(mut c, "load", web.Request.get("/api/x"))
+    assert s.asked.sent() == ["POST /api/x", "GET /api/x"]
+    assert s.asked.body("save") == "[\"a\"]" && s.asked.body("load") == "" && s.asked.body("none") == ""
+    assert c.host_count() == 2u64
 }
 
 test "the reply arrives under its own key" {

@@ -5,11 +5,13 @@
 /// the id and returns `(key, result)` for the app to match.
 namespace asked
 
-/// One fetch still in flight: the key it was asked under and the id the host answers by.
+/// One fetch still in flight: the key it was asked under, the id the host answers by, and what was asked. blood-web keeps
+/// `Cmds`' commands to itself, so this is where a test sees what an app sent.
 @derive(Eq, Show, web.Wire)
 pub struct Asked.Flight {
     pub key: str
     pub id: web.RequestId
+    pub req: web.Request
 }
 
 /// The string-keyed fetches an app has in flight. `State` holds one; ask every fetch through
@@ -32,7 +34,28 @@ pub struct Asked.Reply {
 /// into the app's `Msg` by key. Asking a key again before the first answer just adds another
 /// entry: both replies arrive.
 pub fn Asked.fetch<M>(mut a: Asked, mut c: web.Cmds<M>, key: str, move req: web.Request) {
-    a.inflight.push(Asked.Flight { key: key.clone(), id: web.Cmds.fetch(mut c, move req) })
+    let kept = req.clone()
+    a.inflight.push(Asked.Flight { key: key.clone(), id: web.Cmds.fetch(mut c, move req), req: move kept })
+}
+
+/// What's in flight, oldest first, as "POST /api/menus": for tests.
+pub fn Asked.sent(a: Asked) -> Vec<str> { ["${f.req.method.as_str()} ${f.req.url}" for f in a.inflight] }
+
+/// The body of the newest fetch asked under `key`, as text ("" if none or no body): for tests.
+pub fn Asked.body(a: Asked, key: str) -> str {
+    let found = ""
+    for f in a.inflight {
+        if f.key == key {
+            found = match f.req.body {
+                .Text(t) => t.clone(),
+                .Json(j) => j.clone(),
+                .Bytes(b) => std.text.from_utf8_lossy(b),
+                .Form(form) => form.to_urlencoded(),
+                .None => "",
+            }
+        }
+    }
+    found
 }
 
 /// A catch-all `Subs.responses` arm that turns every reply into the app's `Msg` under its

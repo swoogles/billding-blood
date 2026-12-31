@@ -88,20 +88,24 @@ pub struct State {
     pub waiting: str = ""
     /// How many times the page has looked again. A timer is set once for each name, so each look names the next.
     pub looks: u64 = 0
+    /// The fetches waiting for an answer, each under its key ("kept", "lunch", "read").
+    pub asked: asked.Asked = asked.Asked {}
 }
 
 pub enum Msg {
     Went(Place)
     /// What this device kept from the last visit, and what the server says now.
-    Kept(Result<web.Reply, web.FetchErr>)
-    Got(Result<web.Reply, web.FetchErr>)
+    Kept(Result<web.Response, web.NetError>)
+    Got(Result<web.Response, web.NetError>)
     Again
     Allergens(str)
     Add
     Typed(str)
     Cancel
     Submit(web.Form)
-    Answered(Result<web.Reply, web.FetchErr>)
+    Answered(Result<web.Response, web.NetError>)
+    /// An answer to any fetch, sent on by its key as one of the three above.
+    Asked(asked.Asked.Reply)
 }
 
 /// The lunches. The worker (web/blood-web/sw.js) keeps the last good answer on the device, and gives it back for `KEPT` without asking the server.
@@ -133,11 +137,11 @@ priv fn State.read(mut s: State, link: str, mut c: web.Cmds<Msg>) {
     s.adding = false
     s.link = ""
     s.waiting = ""
-    c.fetch("read", MENUS, web.FetchOptions { method: .Post, body: .Json(std.json.encode(school.MenuLink { url: link.clone() })) })
+    s.asked.fetch(mut c, "read", web.Request.post_json(MENUS, school.MenuLink { url: link.clone() }))
 }
 
 /// What the server said when asked for the lunches, or why there's nothing.
-pub fn State.take(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bool) {
+pub fn State.take(mut s: State, reply: Result<web.Response, web.NetError>, kept: bool) {
     match reply {
         .Ok(r) => {
             let .Ok(lunch) = try std.json.decode<school.Lunch>(r.text()) else {
@@ -165,9 +169,16 @@ pub fn State.take(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bo
 
 pub fn init(move o: Opened) -> State { State { today: o.today } }
 
-pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
-    c.fetch("kept", KEPT)
-    c.fetch("lunch", LUNCH)
+pub fn mount(mut s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+    s.asked.fetch(mut c, "kept", web.Request.get(KEPT))
+    s.asked.fetch(mut c, "lunch", web.Request.get(LUNCH))
+}
+
+/// Everything the page hears besides presses: where it is, each fetch's answer, and when to look again.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    sub.route { move place: Place => .Went(move place) }
+    s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+    if s.load == .Ready { sub.after("again-${s.looks}", std.time.seconds(EVERY), .Again) }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
@@ -186,7 +197,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             s.take(reply, false)
             if s.load == .Ready && s.fresh && !s.waiting.is_empty() && !(s.reading is .Busy) { let link = s.waiting.clone(); s.read(link, mut c) }
         },
-        .Again => { s.looks += 1; if s.load != .Ready { s.load = .Loading }; c.fetch("lunch", LUNCH) },
+        .Again => { s.looks += 1; if s.load != .Ready { s.load = .Loading }; s.asked.fetch(mut c, "lunch", web.Request.get(LUNCH)) },
         .Allergens(date) => s.open = if s.open == date { "" } else { date },
         .Add => { s.adding = true; s.reading = if s.reading is .Busy { .Busy } else { .Idle }; c.focus(link_field()) },
         .Typed(text) => s.link = text,
@@ -201,7 +212,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Answered(reply) => {
             s.reading = match reply {
                 .Ok(r) => match try std.json.decode<school.MenuRead>(r.text()) {
-                    .Ok(read) => { c.fetch("lunch", LUNCH); .Read(Done { read }) },
+                    .Ok(read) => { s.asked.fetch(mut c, "lunch", web.Request.get(LUNCH)); .Read(Done { read }) },
                     .Err(_) => .Failed("The menu was read, but the answer came back in a form this page can't read. Reload to see it."),
                 },
                 .Err(.Status(401, _)) => { s.load = .SignedOut; .Idle },
@@ -209,15 +220,19 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
                 .Err(_) => .Failed("The connection dropped, so the menu wasn't read. Try again."),
             }
         },
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            match key {
+                "kept" => on(mut s, .Kept(move result), mut c),
+                "lunch" => on(mut s, .Got(move result), mut c),
+                "read" => on(mut s, .Answered(move result), mut c),
+                _ => {},
+            }
+        },
     }
 }
 
-pub fn part() -> web.Part<State, Msg, Opened> {
-    let p = web.Part.from("school", init, draw, on)
-    web.Part.on_mount(move p, mount)
-}
-
-pub fn islands(mut b: web.Bundle) { b.add(part()) }
+pub fn app() -> web.App<State, Msg, Opened> { web.App.from("school", init, draw, on).on_mount(mount).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }

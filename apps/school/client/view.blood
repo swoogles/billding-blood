@@ -4,40 +4,33 @@ namespace school.client
 pub fn draw(s: State, mut v: web.View<Msg>) {
     // web/blood-web/start.js presses this when the page is shown again or the connection comes back.
     v.div(key: "look", hidden: true) { v => v.attr("data-look", ""); v.button("look", "Look again", .Again) }
-    v.on_route() { move place: Place => .Went(move place) }
-    v.on_fetch("kept") { move reply => .Kept(move reply) }
-    v.on_fetch("lunch") { move reply => .Got(move reply) }
-    v.on_fetch("read") { move reply => .Answered(move reply) }
     match s.load {
-        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading the lunch menu…") } },
-        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+        .Loading => v.main(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading the lunch menu…") } },
+        .SignedOut => v.main(key: "out", class: "note") { v =>
             v.h1() { v => v.text("School") }
             v.p() { v => v.text("Sign in to see the lunch menu.") }
             if !s.waiting.is_empty() { v.p() { v => v.text("The menu you shared will be read once you're in.") } }
             // data-native: blood-web's router leaves it to the browser, since signing in is another page.
             v.link(sign_in_at(s.waiting), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
         },
-        .Refused(why) => v.main_el(key: "refused", class: "note") { v =>
+        .Refused(why) => v.main(key: "refused", class: "note") { v =>
             v.h1() { v => v.text("School") }
             v.p(role: "alert") { v => v.text(why) }
             v.p() { v => v.text("Account, below, signs in as someone else.") }
         },
-        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+        .Failed(why) => v.main(key: "trouble", class: "note") { v =>
             v.h1() { v => v.text("School") }
             v.p(role: "alert") { v => v.text(why) }
             v.button("again", "Try again", .Again, class: "primary")
         },
-        .Ready => {
-            v.after("again-${s.looks}", std.time.seconds(EVERY), .Again)
-            lunches(s, mut v)
-        },
+        .Ready => lunches(s, mut v),
     }
 }
 
 priv fn lunches(s: State, mut v: web.View<Msg>) {
     let l = s.menus.lunch
     let today = s.day()
-    v.main_el(key: "lunch") { v =>
+    v.main(key: "lunch") { v =>
         v.h1() { v => v.text("School lunch") }
         if s.away { v.p(class: "away", role: "status") { v => v.text(if s.fresh { "No connection just now. This is the menu as it was." } else { "No connection. This is the menu as this device last saw it." }) } }
         reading(s, mut v)
