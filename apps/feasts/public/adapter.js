@@ -1,5 +1,5 @@
 // Browser services shared with the canvas page. Blood chooses what to send and what to show.
-import { start, props } from './start.js'
+import { start, props, teller } from './start.js'
 import { kept } from './outbox.js'
 import { listen } from './live.js'
 import { timers } from './timers.js'
@@ -14,13 +14,8 @@ lists.hostname = lists.hostname.replace(/^feasts\./, 'list.')
 island.dataset.bwProps = props(1, JSON.stringify({ seed: crypto.randomUUID(), cooking, lists: lists.href }))
 start({ app: 'feasts', name: 'Family Feasts', worker: '/next/sw.js', cache: 'feasts-next', warnPending: true })
 
-const bridge = () => island.querySelector('input[name=bridge]')
-function tell(key, { status = 0, body = '' } = {}) {
-  const field = bridge()
-  if (!field) return
-  field.value = JSON.stringify({ key, status, body })
-  field.dispatchEvent(new Event('input', { bubbles: true }))
-}
+const bridge = () => island.querySelector('input[name=bridge]'), told = teller(island, 'bridge')
+const tell = (key, { status = 0, body = '' } = {}) => told({ key, status, body })
 const live = listen({ changed: () => tell('changed'), away: on => { if (on) tell('away') } })
 const clocks = timers(document.getElementById('timers'), {
   saved, changed: all => tell('timers', { body: JSON.stringify(all.map(t => t.key)) }),
