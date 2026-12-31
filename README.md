@@ -508,8 +508,9 @@ names, and stops the build if not. It puts them in `highlights.json`, one of the
 `txt/code.blood` colors the code and `kit/reading.blood` fits it to the screen. TRMNL's Fun screen picks a random Saying, Recipe or Blood highlight,
 the highlight read from the same `highlights.json` in the page's files.
 
-The canvas pages could also show a highlight in the app it's from, as it happened (`m.page.shine`, `web/shine.js`). That went with the
-canvas client; the blood-web pages have no such drop yet.
+A highlight can also show in the app it's from, as it happens: the page draws `<i data-shine="its-id" data-n="…">`, its count one
+higher each time, and a drop of Blood comes up in the bar for a while, opening that highlight (`web/shine.js`, which the bar runs on
+every page). The first time on a device its title comes up above it. Lists' Undo and Vault's Share do it.
 
 ## Blood Wins
 

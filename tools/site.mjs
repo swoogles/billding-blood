@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { highlights } from './highlights.mjs'
+import { highlights, shineAt } from './highlights.mjs'
 import { siteApps } from './apps.mjs'
 import { checkColors, colors, themeCss, tones } from './theme.mjs'
 import { withParts } from './parts.mjs'
@@ -16,6 +16,7 @@ const dist = 'web/dist'
 fs.rmSync(dist, { recursive: true, force: true })
 fs.mkdirSync(dist, { recursive: true })
 for (const f of fs.readdirSync('web')) if (/\.(js|css)$/.test(f) && f !== 'sw.js') fs.copyFileSync(`web/${f}`, `${dist}/${f}`)
+shineAt(`${dist}/shine.js`)
 // The server draws with these, for the display.
 fs.cpSync('web/fonts', `${dist}/fonts`, { recursive: true })
 

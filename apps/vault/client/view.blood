@@ -311,6 +311,8 @@ priv fn bridge(s: State, mut v: web.View<Msg>) {
         order("film", s.bridge.film, mut v)
         order("share", s.bridge.share, mut v)
         order("shared", s.bridge.shared, mut v)
+        // Each link passed on, a drop of Blood in the bar that opens the highlight about it (web/shine.js).
+        v.el("i", key: "shine") { v => v.attr("data-shine", "a-page-that-cant-log-its-secret"); v.attr("data-n", "${s.bridge.share.n}") }
         v.field("heard", "Heard", "", web.FieldOptions {}) { move said => .Heard(move said) }
         v.div(key: "look") { v => v.attr("data-look", ""); v.button("look", "Look again", .Again) }
     }

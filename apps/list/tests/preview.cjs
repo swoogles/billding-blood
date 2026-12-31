@@ -51,6 +51,9 @@ run(async person => {
   check('the fold opens, ticked', await box(p, 'kale').isChecked())
   await press(p, 'Undo')
   await until('Undo unticks it', () => items() === 'flourfalse,kalefalse')
+  // And a drop of Blood in the bar opens the highlight about it, its title said the first time (web/shine.js).
+  await until('a drop of Blood leads to how', async () => (await p.locator('#shine:visible').getAttribute('href').catch(() => '') ?? '').includes('?show=you-can-see-what-changes'))
+  check('told the first time', await p.locator('#shine.telling .told').textContent() === 'You can see which calls change things')
 
   // Editing: name, note and section, in one form.
   await p.getByRole('button', { name: 'Edit kale', exact: true }).click()

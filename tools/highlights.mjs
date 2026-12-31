@@ -61,9 +61,10 @@ export function highlights() {
   return all
 }
 
-// The code says where a highlight happens on screen with `.shine("its-id")` (kit/page.blood). Only a highlight that's been written
-// up can shine, so the posts are the line between what's worth pointing out and what isn't.
-const SHINE = /\.shine\("([^"]*)"\)/g
+// The code says where a highlight happens on screen: a page draws `"data-shine", "its-id"` with a count that goes up each time it
+// happens (web/shine.js), or calls kit's `.shine("its-id")`. Only a highlight that's been written up can shine, so the posts are the
+// line between what's worth pointing out and what isn't.
+const SHINE = /\.shine\("([^"]*)"\)|"data-shine", "([^"]*)"/g
 
 /** What the bar needs of each highlight the code shines, by id: its title, and its code on GitHub. */
 export function shone(all = highlights()) {
@@ -74,13 +75,18 @@ export function shone(all = highlights()) {
   for (const file of files) {
     const text = fs.readFileSync(file, 'utf8')
     for (const m of text.matchAll(SHINE)) {
-      const h = all.find(h => h.id === m[1])
+      const id = m[1] ?? m[2], h = all.find(h => h.id === id)
       if (h) out[h.id] = { title: h.title, link: h.link }
-      else bad.push(`${file}:${text.slice(0, m.index).split('\n').length}: shines "${m[1]}", but there's no highlights/posts/<date>-${m[1]}.md`)
+      else bad.push(`${file}:${text.slice(0, m.index).split('\n').length}: shines "${id}", but there's no highlights/posts/<date>-${id}.md`)
     }
   }
   if (bad.length) throw Error(bad.join('\n'))
   return out
+}
+
+/** web/shine.js at `to`, knowing each highlight the code shines. */
+export function shineAt(to) {
+  fs.writeFileSync(to, fs.readFileSync('web/shine.js', 'utf8').replace('const SHONE = {}', `const SHONE = ${JSON.stringify(shone())}`))
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

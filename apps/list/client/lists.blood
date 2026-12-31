@@ -134,6 +134,8 @@ pub struct State {
     pub editing: str = ""
     /// Ask for the aisle of the item just ticked on a trip.
     pub asking: str = ""
+    /// How many times Undo has put something back, for the drop in the bar (web/shine.js).
+    pub undone: u64 = 0
     /// The section on screen during a trip.
     pub group: str = ""
     /// Whether what's ticked is shown. Every list opens with it put away.
@@ -530,6 +532,7 @@ priv fn State.toggle(mut s: State, id: str, mut c: web.Cmds<Msg>) {
 
 priv fn State.undo(mut s: State, mut c: web.Cmds<Msg>) {
     let .Some(u) = std.mem.replace(mut s.held.b.undo, .None) else { return }
+    s.undone += 1
     s.asking = ""
     if !u.ticked.is_empty() {
         if can_restore(s.held.b.view, u.ticked, u.before) {

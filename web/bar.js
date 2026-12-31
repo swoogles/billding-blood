@@ -1,5 +1,7 @@
 // Account and All apps share the same bottom position on every screen.
 // It's drawn from what was kept on the device, then again from what the server says.
+import { shining } from './shine.js'
+
 const account = document.getElementById('account')
 
 const made = (tag, about, ...inside) => {
@@ -121,5 +123,6 @@ export function appBar(here, saved, leave, home, { display, drew = () => {} } = 
   const fromAnotherApp = () => !!cameFrom()
   // Where Blood's highlights are, or "" before the server has said.
   const highlights = () => menu?.highlights ?? ''
-  return { address, app, cameFrom, fromAnotherApp, highlights }
+  const shine = shining(saved, highlights)
+  return { address, app, cameFrom, fromAnotherApp, highlights, shine }
 }

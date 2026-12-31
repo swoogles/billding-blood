@@ -207,6 +207,7 @@ async function sharing(p) {
   await inFilm(p, 'Share')
   const { link } = await (await made).json()
   await until('the link is shown to copy, over the player', async () => await p.locator('dialog.sheet input[name=link]').inputValue().catch(() => '') === link)
+  check('a drop of Blood leads to how it stays secret', (await p.locator('#shine').getAttribute('href') ?? '').includes('?show=a-page-that-cant-log-its-secret'))
   await shot(p, 'vault-next-share')
   await p.click('dialog.sheet [type=submit]')
   check('anyone with it can open it', (await (await p.context().browser().newContext()).request.get(link)).status() === 200)

@@ -8,6 +8,7 @@ import { gzipSync } from 'node:zlib'
 import { checkColors, themeCss } from './theme.mjs'
 import { withParts } from './parts.mjs'
 import { MAIN, placeMain } from './main_page.mjs'
+import { shineAt } from './highlights.mjs'
 
 const blood = process.env.BLOOD ?? `${os.homedir()}/.blood/bin/blood`
 // Full LTO needs LLD 23 or later, as build.sh says.
@@ -35,6 +36,7 @@ export function site({ name, site, publicDir, module, icons, css, own = [], cach
   const page = withParts(fs.readFileSync(`${publicDir}/index.html`, 'utf8'))
   fs.writeFileSync(`${site}/index.html`, page.replace(/(data-bw-island="[^"]*")(?![^>]*data-bw-feat)/g, '$1 data-bw-feat="net"'))
   for (const f of ['menu.js', 'bar.js', 'home.js', 'outbox.js', 'menu.css']) fs.copyFileSync(`web/${f}`, `${site}/${f}`)
+  shineAt(`${site}/shine.js`)
   fs.copyFileSync('web/blood-web/start.js', `${site}/start.js`)
   if (fs.readFileSync(`${site}/index.html`, 'utf8').includes('bar.css"')) {
     fs.copyFileSync('web/blood-web/bar.css', `${site}/bar.css`)

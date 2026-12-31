@@ -30,8 +30,9 @@ How:
    `source: <file>@<commit>`, a few sentences (70 words at most) on what it's for and what Blood does for it, then the code in one ```` ```blood ```` block.
    Copy the code exactly, 18 lines at most. A line of just `…` stands for some left out.
 3. `node tools/highlights.mjs` checks that the code is in that file at that commit, and works out the link's line numbers.
-4. If the highlight is something people do in an app (an Undo, a move, a check), call `m.page.shine("<its id>")` where it
-   happens, so a drop in the bar leads them to it then (README.md, Highlights).
+4. If the highlight is something people do in an app (an Undo, a move, a check), have the page draw
+   `v.el("i", key: "shine") { v => v.attr("data-shine", "<its id>"); v.attr("data-n", "${<a count that goes up each time>}") }`
+   where it happens, so a drop in the bar leads them to it then (README.md, Highlights).
 5. Say only what's true of the code shown. Commit, push, and deploy it with your next release, or now if there won't be one.
 
 They also come up on the family's e-ink display, among the sayings and recipes.
