@@ -4,7 +4,7 @@
 // records it can't read) stays in e2e/help.cjs, which this doesn't change.
 //   node apps/help/build.mjs && PLAYWRIGHT=… node apps/help/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
 const crypto = require('crypto')
-const { HOME, words, has, press } = require('../../../e2e/next.cjs')('help')
+const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('help')
 const { run, up, down, sql, check, until, shot, serverErrors, pushAt, HELP_DATA_KEY, PORT } = require('../../../e2e/harness.cjs')
 
 const ME = 'ana@example.com', KEY = Buffer.from(HELP_DATA_KEY, 'base64'), DAY = 86_400_000
@@ -62,7 +62,7 @@ run(async person => {
   // Nobody signed in: the page says so and links to signing in and back, and the API tells nobody anything.
   const out = await person('help', '', HOME)
   await until('signed out', has(out, 'Sign in to open your own.'))
-  check('sign in comes back here', await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href') === `/auth/signin?return=${encodeURIComponent(HOME)}`)
+  check('sign in comes back here', await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href') === `/auth/signin?return=${encodeURIComponent(BUILT)}`)
   check('nothing for the signed out', (await fetch(`${site}/api/help`)).status === 401)
 
   // Someone Help hasn't let in (family alone) is sent to ask, as on every page (web/bar.js), and the server tells them nothing.
@@ -76,7 +76,8 @@ run(async person => {
   await until('a record of their own', () => kept().library.branches.length === 4)
   check('sealed', !sql(`SELECT encode(content, 'escape') FROM help.people WHERE owner = '${ME}'`).includes('library'))
   check('a question to answer, and the feelings to pick from', await p.getByRole('heading', { level: 1 }).count() === 1 && await p.getByRole('group', { name: 'Feelings' }).getByRole('button').count() === 4)
-  check('the canvas page is still at /', (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
+  if (SWITCHED) await moved(p)
+  else check('the canvas page is still at /', (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
   await shot(p, 'help-preview')
   const bar = p.locator('nav.actions button, #apps > :is(a, button):visible')
   const bounds = await bar.evaluateAll(buttons => buttons.map(b => {
@@ -86,7 +87,8 @@ run(async person => {
       left >= Math.max(0, row.left) && right <= Math.min(innerWidth, row.right)
     return { label: b.textContent.trim(), left, right, fits }
   }))
-  check('all seven bar controls fit on the phone', bounds.length === 7 && bounds.every(b => b.fits), bounds)
+  // Seven with the link to the other version, which a switched app hasn't.
+  check('all the bar controls fit on the phone', bounds.length === (SWITCHED ? 6 : 7) && bounds.every(b => b.fits), bounds)
   // The bar: each tab keeps its word and gains the canvas page's stroked icon (web/bottom-bar.js).
   for (const label of ['Check in', 'History', 'Cards', 'Settings']) {
     const b = p.locator('nav.actions button', { hasText: label })
@@ -178,7 +180,8 @@ run(async person => {
   await shot(p, 'help-preview-settings')
   // The page's own worker is the one subscribed through, and shows pushes as the canvas page's does (web/parts/push.js). Playwright
   // can't grant push, so a real subscription isn't made here.
-  await until("this page's own worker", () => p.evaluate(async () => (await navigator.serviceWorker.getRegistration('/next/'))?.scope.endsWith('/next/')))
+  const scope = SWITCHED ? '/' : '/next/'
+  await until("this page's own worker", () => p.evaluate(async scope => (await navigator.serviceWorker.getRegistration(scope))?.scope.endsWith(scope), scope))
   check('it shows pushes', (await (await p.request.get(`${site}/next/sw.js`)).text()).includes("addEventListener('push'"))
   // Another time: this device is notified, through a subscription made with Help's own key.
   await p.context().addInitScript(notifiable, pushAt(PHONE))
@@ -190,7 +193,7 @@ run(async person => {
   await p.fill('dialog input[type=time]', '23:59'); await p.selectOption('dialog select', 'Notify this device'); await ok(p)
   await until('another time, and this device is told', () => kept().reminder.time === '23:59' && kept().reminder.push && endpointOf() === pushAt(PHONE))
   check('subscribed with that key', await p.evaluate(() => window.subscribedWith?.applicationServerKey) === HELP_KEY.toString('base64url'))
-  check("through this page's own worker", await p.evaluate(() => window.askedOf) === '/next/')
+  check("through this page's own worker", await p.evaluate(() => window.askedOf) === scope)
   check('due within a day', dueIn() > 0 && dueIn() <= DAY)
   await until('closed', async () => !(await p.isVisible('dialog')))
   await button(p, /^11:59 PM/).click(); await p.selectOption('dialog select', 'Only while Help is open'); await ok(p)
@@ -290,7 +293,7 @@ run(async person => {
     for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) out.push(`${k} ${new URL(r.url).pathname}`)
     return out
   })
-  check('nor in the caches: only the release', (await cached()).every(e => /^help-next-\w+ \/next\//.test(e) || /^release-/.test(e)), await cached())
+  check('nor in the caches: only the release', (await cached()).every(e => /^help-next-\w+ \/(next\/|$)/.test(e) || /^release-/.test(e)), await cached())
   await down()
   await p.reload()
   await until('offline, it says it needs a connection', has(p, 'Help needs a connection. Nothing private is kept on this device.', 'Try again'))
@@ -311,7 +314,7 @@ run(async person => {
 
   check('no server errors', serverErrors().length === 0, serverErrors())
   // Refusals and, while the server was gone, what failed to load: WebKit, unlike Chromium, may fetch the service worker again then.
-  check('no console errors but those', [p, ben].every(x => x.log.every(l => /Failed to load resource|Could not connect|"stage":"bar-apps"|"stage":"service-worker".*sw\.js load failed/.test(l))), [p.log, ben.log])
+  check('no console errors but those', [p, ben].every(x => x.log.every(l => /Failed to load resource|Could not connect|"stage":"bar-apps"|"stage":"fetch-look \d+".*Load failed|"stage":"service-worker".*sw\.js load failed/.test(l))), [p.log, ben.log])
 
   // Without its key, Help says it's waiting.
   await down(); await up({ HELP_DATA_KEY: '' })
