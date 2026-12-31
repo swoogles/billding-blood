@@ -6,7 +6,7 @@ That `dev` needs Blood **0.0.28**, so the whole repository moves from 0.0.26 too
 task can be done by an agent that knows nothing else. Tasks are marked **open**, **ready** (done, waiting for review), **landed**
 (on `bw-upgrade`) or **shipped**.
 
-**Resume here:** read "Where it stands" at the bottom, then the first task that isn't **landed**.
+**Resume here:** read "Where it stands" at the bottom, then the first task that isn't **shipped**.
 
 ## Why it's a port and not a bump
 
@@ -244,7 +244,7 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
 
 ## The tasks
 
-### U0 Toolchain, packages and the server on Blood 0.0.28 (**landed**, hard; after: nothing; a strong model)
+### U0 Toolchain, packages and the server on Blood 0.0.28 (**shipped**, hard; after: nothing; a strong model)
 Start from `origin/main`; land by pushing your branch as `bw-upgrade` (`git push origin HEAD:bw-upgrade`).
 - `workspace.blood`: `toolchain: "0.0.28"`; every `Grant` gets a `source`: `.Git { url: "https://github.com/jamesward/blood-jwt" }`
   for `["mcpx", "jose"]`, `.Blood` for the other two. Take every `"apps/<app>/client"` out of `members` for now (U3–U20 put them back).
@@ -261,7 +261,7 @@ Start from `origin/main`; land by pushing your branch as `bw-upgrade` (`git push
   the same Blood TLS as on 0.0.26. `tls.awslc`/`crypto.awslc` (AWS-LC through FFI) is the audited choice, for the owner to decide
   later. A function that held `std.sys.TlsRoots` now holds `tls.Tls, crypto.Crypto` too. `./linux.sh` builds.
 
-### U1 The `asked` helper: string-keyed fetches on RequestIds (**landed**, medium; after: U0)
+### U1 The `asked` helper: string-keyed fetches on RequestIds (**shipped**, medium; after: U0)
 A workspace member `apps/asked` (package and namespace `asked`, depends on blood-web `pkg/web` at the pin) so each app keeps its
 fetch keys. A `pub struct Asked` that `State` holds; `Asked.fetch(mut a, mut c: web.Cmds<M>, key: str, move req: web.Request)`;
 and a way for `listen` to turn each reply into the app's `Msg` by key. Closures can't live in fields, so work out a shape the
@@ -269,28 +269,28 @@ compiler accepts (`sub.response(id)` per kept id, or `sub.responses` and a looku
 arrives, even when one key is asked again before the first answers, and a delivered id is forgotten. Tests in `asked_tests.blood`
 (two fetches on one key both answer; an answered id isn't kept). Document the exact shape for `listen` in "The recipe", step 4.
 
-### U2 The runtime from `6c5bf35`, and no patch (**landed**, medium; after: U0)
+### U2 The runtime from `6c5bf35`, and no patch (**shipped**, medium; after: U0)
 Copy `js/blood-boot.js`, `blood-core.js`, `blood-net.js`, `blood-motion.js` and the new `blood-host.js` (blood-core imports it) from
 the pin into `vendor/blood-web/`, unpatched; delete `runtime.patch`; rewrite `vendor/blood-web/README.md` (pin, each file's SHA-256,
 "unchanged"). `tools/blood_web.mjs` copies the files a page needs (add `blood-host.js`) and its service worker keeps them offline.
 Read the upstream changes to `data-bw-feat`, `data-bw-boot` and hydration (`blood-boot.js`) and keep `tools/blood_web.mjs`'s
 `data-bw-feat="net"` only if it still means what its comment says.
 
-### U3 The build ports one app at a time (**landed**, medium; after: U0, U2)
+### U3 The build ports one app at a time (**shipped**, medium; after: U0, U2)
 `tools/main_page.mjs` (`APPS`), `tools/previews.mjs`, `tools/apps.mjs`, `e2e/all.cjs`/`e2e/suites.cjs` and `./build.sh` build and test
 only the apps whose client is in `workspace.blood`'s `members`, read from that file in one place (`tools/members.cjs`). With none ported,
 `./build.sh` passes and `DB=… node e2e/all.cjs` runs the server-only suites. The server still starts with an app's page missing: `tools/site.mjs`
 writes a placeholder `index.html` for an unported app (chosen over teaching the server the list, so no Blood changes; U21 has only the handful
 of `// U3 partial build: U21 removes` marks in the tools to take out). Say in the recipe's step 1 exactly what an app task edits. U21 removes this.
 
-### U4 School, the worked example (**landed**, hard; after: U1, U2, U3; a strong model)
+### U4 School, the worked example (**shipped**, hard; after: U1, U2, U3; a strong model)
 The recipe on `apps/school`, finding what it got wrong and fixing the recipe. Settle `web.Empty` (App.new, or `()` as `P`). Note in
 the recipe anything a cheaper model would trip on, with the compiler's message and the fix.
 - Done: steps 1, 2, 4 and 6 above are what School needed beyond the plan (the `asked` dep, `()` props, the opening address from
   `Env`, private `Cmds`). `asked` now keeps each request in flight (`sent()`, `body()`), for tests. `e2e/harness.cjs` names WebKit's
   screenshots apart. School's suites and `page_trouble` pass in both browsers.
 
-### U5 dance (**landed**, after: U4)
+### U5 dance (**shipped**, after: U4)
 Empty props; mostly the island: 341 lines, with no fetch, `on_fetch`, timer, shortcut or route.
 - Done: `apps/dance/client` is a member on the `6c5bf35` pin. Its `init` takes `()` (the page writes no props), `islands` and `web.abi.serve`
   became `app()` and `web.host.dispatch_prod(app(), …)`, and `app()` is `web.App.from("dance", init, draw, on)` with no `mount` or `listen`, since
@@ -298,29 +298,29 @@ Empty props; mostly the island: 341 lines, with no fetch, `on_fetch`, timer, sho
   `State` compiled unchanged, so nothing else moved.
 - Not changed: `motion` (no springs), `data-bw-feat` (no host hooks), `asked` (no fetch), and the page's JS and `index.html`.
 
-### U6–U20 One app each (**open**, after: U4)
+### U6–U20 One app each (**shipped**, after: U4)
 In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lines. Hard ones: a strong model.
 
 | Task | App | Size | Notes |
 | --- | --- | --- | --- |
-| U5 (**landed**) | dance | 0/0/0/0/0, 341 | Empty props; mostly the island. See its section above |
-| U6 | traffic | 0/0/1/0/1, 390 | **landed** (no fetches, so no `asked`; `listen` declares the tick; the address is read in `mount`) |
-| U7 | highlights | 2/1/0/3/1, 385 | **landed**. Drop `highlights.client.Press`'s own pointer-kind byte: read `web.PointerEvent.kind` |
-| U8 | bloodwins | 4/4/1/0/0, 477 | **landed** (four fetch keys in `asked`; the look-again timer in `listen`, under the same `if` it had in `draw`; no routes, no springs) |
-| U9 | bus | 0/0/2/2/1, 1074 | **landed** (no fetches; Springs: `…, mut out, true) }`; `web.PointerEv` → `PointerEvent`; `main_el` → `main`. Its `draw` helpers' timers and shortcuts go in `listen`) |
-| U10 | help | 4/4/2/1/0, 1262 | **landed** (four fetch keys in `asked`; the look-again and said timers and Escape in `listen`; a change aborts the look through `asked.abort`; the recipe has what it took) |
-| U11 | discuss | 3/8/3/0/1, 1003 | **landed** (eight fetch keys in `asked`; the address read in `mount`; the three timers in `listen`; its live stream stays in adapter.js, as the recipe says; `discuss/` passes twice in both browsers) |
-| U12 | santa | 10/7/0/0/1, 1009 | **landed** (seven keys in `asked`; the look `exchange-N` is heard only while it's the latest (`heard_as` with `changes`); the opening address is read in `mount`) |
-| U13 | feasts | 7/6/1/0/1, 1144 | **landed** (five keys in `asked`; each write under its operation id with `X-Op`, heard while it's flying; the poll timer in `listen`; the suite checks the offline queue holds the ops the page sent) |
-| U14 | openspaces | 13/8/1/0/1, 788 | **landed** (live updates: the stream stays in `adapter.js`, so no `sub.events`; eight keys in `asked`; `where-N`/`demo-N` by `heard_as(s, …)`; the look timer and the opening address in `listen`/`mount`) |
-| U15 | trmnl | 8/5/3/1/0, 1029 | **landed** (five keys in `asked`; its three timers and Escape in `listen`; `main_el` → `main`) |
-| U16 | sayings | 8/8/2/1/1, 1359 | **landed** (eight named keys in `asked`, and each write under its own key; the look-again and poll timers, and Escape while a form is open, in `listen`; the address opened on is read in `mount`; a browser check for Escape) |
-| U17 | lines | 11/6/0/6/1, 644 | **landed** (six keys in `asked`; its six shortcuts in `listen`, under the `if`s they had in `draw`; the address read in `mount`; `main_el` → `main`; its step helpers shared by keys and buttons) |
-| U18 | hali | 14/8/2/1/1, 1085 | **landed**: 15 keys in `asked` (seven named, the eight `Did`s), all heard in `heard_as`; the route, the look and said timers, and Escape in `listen`; the opening address read in `mount`; `main_el` → `main`. Checks pass, and `hali/` in both browsers |
-| U19 | vault | 23/10/2/0/0, 1147 | hard. **landed** |
-| U20 | list | 23/11/4/3/1, 1705 | **landed**. hard: springs, `web.net.events` → `sub.events`, the shine (`data-shine`) and motion suites |
+| U5 (**shipped**) | dance | 0/0/0/0/0, 341 | Empty props; mostly the island. See its section above |
+| U6 | traffic | 0/0/1/0/1, 390 | **shipped** (no fetches, so no `asked`; `listen` declares the tick; the address is read in `mount`) |
+| U7 | highlights | 2/1/0/3/1, 385 | **shipped**. Drop `highlights.client.Press`'s own pointer-kind byte: read `web.PointerEvent.kind` |
+| U8 | bloodwins | 4/4/1/0/0, 477 | **shipped** (four fetch keys in `asked`; the look-again timer in `listen`, under the same `if` it had in `draw`; no routes, no springs) |
+| U9 | bus | 0/0/2/2/1, 1074 | **shipped** (no fetches; Springs: `…, mut out, true) }`; `web.PointerEv` → `PointerEvent`; `main_el` → `main`. Its `draw` helpers' timers and shortcuts go in `listen`) |
+| U10 | help | 4/4/2/1/0, 1262 | **shipped** (four fetch keys in `asked`; the look-again and said timers and Escape in `listen`; a change aborts the look through `asked.abort`; the recipe has what it took) |
+| U11 | discuss | 3/8/3/0/1, 1003 | **shipped** (eight fetch keys in `asked`; the address read in `mount`; the three timers in `listen`; its live stream stays in adapter.js, as the recipe says; `discuss/` passes twice in both browsers) |
+| U12 | santa | 10/7/0/0/1, 1009 | **shipped** (seven keys in `asked`; the look `exchange-N` is heard only while it's the latest (`heard_as` with `changes`); the opening address is read in `mount`) |
+| U13 | feasts | 7/6/1/0/1, 1144 | **shipped** (five keys in `asked`; each write under its operation id with `X-Op`, heard while it's flying; the poll timer in `listen`; the suite checks the offline queue holds the ops the page sent) |
+| U14 | openspaces | 13/8/1/0/1, 788 | **shipped** (live updates: the stream stays in `adapter.js`, so no `sub.events`; eight keys in `asked`; `where-N`/`demo-N` by `heard_as(s, …)`; the look timer and the opening address in `listen`/`mount`) |
+| U15 | trmnl | 8/5/3/1/0, 1029 | **shipped** (five keys in `asked`; its three timers and Escape in `listen`; `main_el` → `main`) |
+| U16 | sayings | 8/8/2/1/1, 1359 | **shipped** (eight named keys in `asked`, and each write under its own key; the look-again and poll timers, and Escape while a form is open, in `listen`; the address opened on is read in `mount`; a browser check for Escape) |
+| U17 | lines | 11/6/0/6/1, 644 | **shipped** (six keys in `asked`; its six shortcuts in `listen`, under the `if`s they had in `draw`; the address read in `mount`; `main_el` → `main`; its step helpers shared by keys and buttons) |
+| U18 | hali | 14/8/2/1/1, 1085 | **shipped**: 15 keys in `asked` (seven named, the eight `Did`s), all heard in `heard_as`; the route, the look and said timers, and Escape in `listen`; the opening address read in `mount`; `main_el` → `main`. Checks pass, and `hali/` in both browsers |
+| U19 | vault | 23/10/2/0/0, 1147 | hard. **shipped** |
+| U20 | list | 23/11/4/3/1, 1705 | **shipped**. hard: springs, `web.net.events` → `sub.events`, the shine (`data-shine`) and motion suites |
 
-### U21 Everything back, and ship (**open**, after: all of U5–U20; the lead)
+### U21 Everything back, and ship (**shipped**, after: all of U5–U20; the lead)
 Every app in `members` and the build; take U3's partial-build switch out. `node tools/ship.mjs check --all` on `bw-upgrade`
 (`git worktree add ../bb-bw-upgrade origin/bw-upgrade`, then a branch there). Update README.md, AGENTS.md, `BLOOD_WEB_PLAN.md`
 (a short "Upgrade" record: from, to, what changed) and the Blood skill note in `.opencode/agents/` if it names a version. Then
@@ -391,3 +391,5 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
 - 2026-12-31: U17 landed: Lines.
 - 2026-12-31: U18 ready (`task-U18`): Hali on blood-web `6c5bf35` and `asked`. Every fetch is an `asked` key (`kept`, `plans`, `looked`, `card`, `try`, `calendars`, `calendar`, and each `Did`'s key: `add`, `let-go`, `put-back`, `find`, `change`, `take-out`, `always`, `watch`), all heard in `heard_as`. The route, the look (`look-N`) and said timers, and Escape are in `listen`; the address the page opened on is read in `mount`. `blood check` clean, `blood test` 769 passed, `./build.sh` exit 0, `hali/` passes in both browsers. Its screenshots were compared with `main` (`../bb-baseline`, both browsers, database `bb_task_u18`): the truncated "In 6 days · W…" pill, WebKit's "Loading…" first shot, and the text-less "In 7 days" film are on `main` too. Recipe: `heard_as` per `Did` key, and the shortcut's options in `TestApp.shortcut`.
 - 2026-12-31: U18 landed: Hali. Every app is on blood-web `dev`; U21 is next.
+- 2026-12-31: U21 shipped (lead). Every app back in `members` and the build, U3's partial build out (`tools/members.cjs` gone).
+  `node tools/ship.mjs check --all`: `blood test` 789 passed, failed=0 refused=0; 93 suites, all good. Shipped to `main` and Fly.
