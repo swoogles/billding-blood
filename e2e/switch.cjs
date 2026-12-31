@@ -1,6 +1,6 @@
 // Making an app's new page its main app, and taking that back (tools/switched.mjs), on one device that had the canvas page and had
-// tried the new one: Help, whose worker shows its notifications, and one that isn't on the list yet and whose new page shares the
-// canvas page's keys rather than carrying them over (Bus, then the next). Switched, / is the new page and opens with no signal,
+// tried the new one: each app not on the list yet (Dance, the last, registers its worker itself and shares the canvas page's keys
+// rather than carrying them over). Switched, / is the new page and opens with no signal,
 // the old addresses land there, and the canvas page is at /old/; switched back, / is the canvas page again, with no signal too.
 // Needs ./build.sh; it switches a copy of web/dist, as ./build.sh would with both on the list.
 const fs = require('fs'), path = require('path')
@@ -9,8 +9,9 @@ const { run, up, down, check, until, shot } = require('./harness.cjs')
 const ROOT = path.join(__dirname, '..'), FROM = path.join(ROOT, process.env.WEB_DIR ?? 'web/dist')
 const SWITCHED = path.join(ROOT, `out/switch-${process.pid}/dist`)
 const ON = require('../tools/switched.mjs').SWITCHED
-const APPS = [{ app: 'help', host: 'help' }, [{ app: 'bus', host: 'bus' }, { app: 'openspaces', host: 'openspaces' }, { app: 'discuss', host: 'discuss' }].find(a => !ON.includes(a.app))]
-if (APPS.some(a => !a || ON.includes(a.app))) throw Error(`switch.cjs needs apps that aren't switched yet: ${ON.join(', ')} are`)
+// Dance registers its worker itself rather than through start(), and shares the canvas page's device copies rather than carrying them.
+const APPS = [{ app: 'help', host: 'help' }, { app: 'discuss', host: 'discuss' }, { app: 'dance', host: 'dance' }].filter(a => !ON.includes(a.app))
+if (!APPS.length) throw Error(`switch.cjs needs an app that isn't switched yet: ${ON.join(', ')} are`)
 
 // Which page is showing, once it has drawn: the canvas page, whose module fills in what a screen reader reads (as harness.cjs's tree), or the new page's island.
 const which = p => p.evaluate(() => document.querySelector('#words *, #access *, #actions *') ? 'canvas' : document.querySelector('[data-bw-island] *') ? 'new' : '')
@@ -50,7 +51,7 @@ run(async person => {
   for (const { app, p, kept } of devices) {
     await p.goto(`${p.site}/`)
     await until(`${app} switched: / is the new page, once its worker has taken over`, async () => at(p) === '/' && await which(p) === 'new' &&
-      await p.evaluate(() => navigator.serviceWorker.controller?.scriptURL.endsWith('/sw.js')) && await releases(p) === 0, 10_000)
+      await p.evaluate(() => new URL(navigator.serviceWorker.controller?.scriptURL ?? '/', location.href).pathname === '/sw.js') && await releases(p) === 0, 10_000)
     await shot(p, `switch-${app}-new`)
     const after = await stored(p)
     check(`${app}: what the canvas page kept in localStorage is still there`, kept.every(k => after.includes(k)), { kept, after })
@@ -81,14 +82,8 @@ run(async person => {
     await shot(p, `switch-${app}-old`)
     check(`${app}: offering no other version`, await version(p) === '')
   }
-  const help = devices[0].p
-  await help.goto(`${help.site}/`)
-  await until('help: the worker at / is the one that shows its notifications', () => help.evaluate(async () => {
-    const r = await navigator.serviceWorker.getRegistration()
-    return new URL(r.scope).pathname === '/' && (await (await fetch(r.active.scriptURL)).text()).includes("addEventListener('push'")
-  }))
   // A device that never had either page lands there too, the server's way.
-  const fresh = await person(APPS[1].host, '', '/next/?x=1')
+  const fresh = await person(APPS[0].host, '', '/next/?x=1')
   await until('a new device: /next/?x=1 lands on /?x=1', async () => at(fresh) === '/?x=1' && await which(fresh) === 'new')
 
   // Switched back: the canvas page takes over again at once, on the same devices, coming back to the app.

@@ -6,8 +6,8 @@ const link = p => p.evaluate(() => { const a = document.getElementById('version'
 
 run(async person => {
   // One not yet switched (tools/switched.mjs), whose canvas page is still at /.
-  const help = await person('help', 'admin@example.com')
-  await until('the canvas Help offers the new version', async () => await link(help) === 'New version')
+  const help = await person('dance', 'admin@example.com')
+  await until('the canvas Dance offers the new version', async () => await link(help) === 'New version')
   await shot(help, 'versions-canvas')
   // Where a page is goes along, as an open plan does in Hali.
   await help.evaluate(() => history.replaceState(null, '', '/?at=here'))

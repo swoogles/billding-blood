@@ -1,6 +1,6 @@
 // The apps whose new page (apps/<app>, at /next/ beside the canvas page) is their main app at / (BLOOD_WEB_TASKS.md, the cutover).
 // Taking one off the list and deploying puts it back as it was. BLOOD_WEB_PLAN.md, "Switching an app", says how and what to check.
-export const SWITCHED = ['highlights', 'school', 'sayings', 'lines', 'bloodwins', 'santa', 'feasts', 'trmnl', 'list', 'openspaces', 'bus', 'hali']
+export const SWITCHED = ['highlights', 'school', 'sayings', 'lines', 'bloodwins', 'santa', 'feasts', 'trmnl', 'list', 'openspaces', 'bus', 'hali', 'help', 'discuss']
 
 // For such an app, ./build.sh (tools/previews.mjs) moves its pages in web/dist/<its folder> once both are built:
 //   index.html       the new page, which still loads its files from next/, with the canvas page's manifest (id "/", as a home-screen
