@@ -117,11 +117,13 @@ pub struct State {
     /// How many times the page has looked again, and things have been said. A timer is set once for each name.
     pub looks: u64 = 0
     pub says: u64 = 0
+    /// The fetches waiting for an answer, each under its key ("help", "change", "passages", "help-key").
+    pub asked: asked.Asked = asked.Asked {}
 }
 
 pub enum Msg {
-    Got(Result<web.Reply, web.FetchErr>)
-    Changed(Result<web.Reply, web.FetchErr>)
+    Got(Result<web.Response, web.NetError>)
+    Changed(Result<web.Response, web.NetError>)
     Again
     Go(Tab)
     Create
@@ -142,7 +144,7 @@ pub enum Msg {
     NewCard
     Upload
     Passages(u64)
-    Read(Result<web.Reply, web.FetchErr>)
+    Read(Result<web.Response, web.NetError>)
     Passage(u64)
     OwnPassage
     Friend(u64)
@@ -150,7 +152,7 @@ pub enum Msg {
     Words(u64)
     Reminder
     NoReminder
-    Key(Result<web.Reply, web.FetchErr>)
+    Key(Result<web.Response, web.NetError>)
     Remove(Removal)
     Sound
     Typed(u64, str)
@@ -160,6 +162,8 @@ pub enum Msg {
     /// What adapter.js says, as {"status", "body"}: the browser's push address, and the server's answer to a PDF it sent.
     Subscribed(str)
     Sent(str)
+    /// An answer to any fetch, sent on by its key as one of the four above.
+    Asked(asked.Asked.Reply)
 }
 
 pub const ANY_FEELING: str = "Any feeling"
@@ -292,7 +296,7 @@ priv fn State.go(mut s: State, tab: Tab) {
 pub fn feeling_ink(group: u64) -> u32 { [0xFFD397u32, 0xBFE1FFu32, 0xE7E3FFu32, 0xFFC3ADu32][group % 4] }
 
 /// Looks again at what the server has.
-priv fn look(mut c: web.Cmds<Msg>) { c.fetch("help", HELP) }
+priv fn look(mut s: State, mut c: web.Cmds<Msg>) { s.asked.fetch(mut c, "help", web.Request.get(HELP)) }
 
 /// Asks for a change to the copy that's on screen, and says `news` when it's made.
 priv fn State.change(mut s: State, key: str, change: help.Change, news: str, mut c: web.Cmds<Msg>) {
@@ -302,8 +306,8 @@ priv fn State.change(mut s: State, key: str, change: help.Change, news: str, mut
     s.pending = key.clone()
     s.news = news.clone()
     // One already on its way would bring back how things were.
-    c.abort("help")
-    c.fetch("change", "/api/help/${s.mine.state.revision}", web.FetchOptions { method: .Put, body: .Json(std.json.encode(change)) })
+    s.asked.abort(mut c, "help")
+    s.asked.fetch(mut c, "change", web.Request.put_json("/api/help/${s.mine.state.revision}", change))
 }
 
 /// Keeps the library as `l` has it, or says why not in the dialog, which stays open.
@@ -319,7 +323,7 @@ priv fn State.take_state(mut s: State, st: help.State) {
 }
 
 /// What the server said when asked for everything, or why there's nothing.
-pub fn State.took(mut s: State, reply: Result<web.Reply, web.FetchErr>) {
+pub fn State.took(mut s: State, reply: Result<web.Response, web.NetError>) {
     match reply {
         .Ok(r) => {
             let .Ok(st) = try std.json.decode<help.State>(r.text()) else { s.load = .Failed(NONSENSE); return }
@@ -337,17 +341,19 @@ pub fn State.took(mut s: State, reply: Result<web.Reply, web.FetchErr>) {
 priv fn State.signed_out(mut s: State) {
     let clock = s.clock.clone()
     let sound = s.sound
-    s = State { clock, sound, load: .SignedOut }
+    // What's still on its way keeps its key, so its answer is heard as it was asked, and forgotten.
+    let asked = std.mem.take(mut s.asked)
+    s = State { clock, sound, load: .SignedOut, asked }
 }
 
 /// The answer to a change.
-pub fn State.changed(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+pub fn State.changed(mut s: State, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<Msg>) {
     s.busy = false
     let key = std.mem.take(mut s.pending)
     let news = std.mem.take(mut s.news)
     match reply {
         .Ok(r) => {
-            let .Ok(st) = try std.json.decode<help.State>(r.text()) else { s.trouble = NONSENSE; look(mut c); return }
+            let .Ok(st) = try std.json.decode<help.State>(r.text()) else { s.trouble = NONSENSE; look(mut s, mut c); return }
             s.take_state(st)
             if key == "record" && !st.moments.is_empty() {
                 s.made = .Some(st.moments[0].at)
@@ -362,9 +368,9 @@ pub fn State.changed(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c
         .Err(.Aborted) => {},
         .Err(.Status(401, _)) => s.signed_out(),
         // There's a newer copy, or it may have been made all the same: what the server has now comes next.
-        .Err(.Status(409, why)) => { s.trouble = why.clone(); look(mut c) },
+        .Err(.Status(409, why)) => { s.trouble = why.clone(); look(mut s, mut c) },
         .Err(.Status(_, why)) => s.trouble = if why.is_empty() { "That wasn't saved. Try again." } else { why.clone() },
-        .Err(_) => { s.trouble = "No connection, so that may not have been saved. Try again."; look(mut c) },
+        .Err(_) => { s.trouble = "No connection, so that may not have been saved. Try again."; look(mut s, mut c) },
     }
 }
 
@@ -385,10 +391,10 @@ priv fn State.sent(mut s: State, told: str, mut c: web.Cmds<Msg>) {
     if t.status == 401 { s.signed_out(); return }
     if t.status != 200 {
         s.problem = if t.status == 0 { "The connection dropped, so the PDF wasn't kept. Try again." } else if t.body.is_empty() { "The PDF wasn't kept. Try again." } else { t.body.clone() }
-        if t.status == 409 { look(mut c) }
+        if t.status == 409 { look(mut s, mut c) }
         return
     }
-    let .Ok(got) = try std.json.decode<help.Imported>(t.body) else { s.close(); s.trouble = NONSENSE; look(mut c); return }
+    let .Ok(got) = try std.json.decode<help.Imported>(t.body) else { s.close(); s.trouble = NONSENSE; look(mut s, mut c); return }
     s.close()
     s.take_state(got.state)
     s.tab = .Files
@@ -412,7 +418,7 @@ priv fn State.reminder_form(mut s: State, mut c: web.Cmds<Msg>) {
     let r = s.mine.state.reminder
     let time = if r is .Some(x) { x.time.clone() } else { "12:00" }
     let pushed = if r is .Some(x) { x.push } else { false }
-    if s.push_key.is_empty() { c.fetch("help-key", "/api/help-key") }
+    if s.push_key.is_empty() { s.asked.fetch(mut c, "help-key", web.Request.get("/api/help-key")) }
     s.open(.Reminder, [time, if pushed { ON_DEVICE } else { WHILE_OPEN }])
 }
 
@@ -507,7 +513,17 @@ priv fn State.remove(mut s: State, what: Removal, mut c: web.Cmds<Msg>) {
 
 pub fn init(move o: Opened) -> State { State { clock: o.clock.clone(), sound: o.clock.sound } }
 
-pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) { look(mut c) }
+pub fn mount(mut s: State, _env: web.Env, mut c: web.Cmds<Msg>) { look(mut s, mut c) }
+
+/// Everything the page hears besides presses: each fetch's answer, the look-again and said timers while Help is open, and Escape
+/// while a dialog is.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+    if s.load != .Ready { return }
+    sub.after("again-${s.looks}", std.time.seconds(EVERY), .Again)
+    if !s.said.is_empty() { sub.after("said-${s.says}", std.time.seconds(SAYING), .Quiet(s.says)) }
+    if s.sheet != .Closed { sub.shortcut("Escape", .Close) }
+}
 
 pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     let l = s.library()
@@ -518,7 +534,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Again => {
             s.looks += 1
             if s.load != .Ready { s.load = .Loading }
-            if !s.busy { look(mut c) }
+            if !s.busy { look(mut s, mut c) }
         },
         .Go(tab) => { s.close(); s.go(tab) },
         .Create => s.open(.Create, []),
@@ -551,7 +567,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             s.busy = true
             s.passages = []
             s.reading = .Some(Pdf { id: d.id.clone(), name: d.name.clone() })
-            c.fetch("passages", "/api/help-files/${d.id}/excerpts")
+            s.asked.fetch(mut c, "passages", web.Request.get("/api/help-files/${d.id}/excerpts"))
         },
         .Read(reply) => {
             s.busy = false
@@ -587,15 +603,20 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Quiet(n) => { if n == s.says { s.said = "" } },
         .Subscribed(told) => s.subscribed(told, mut c),
         .Sent(told) => s.sent(told, mut c),
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            match key {
+                "help" => on(mut s, .Got(move result), mut c),
+                "change" => on(mut s, .Changed(move result), mut c),
+                "passages" => on(mut s, .Read(move result), mut c),
+                "help-key" => on(mut s, .Key(move result), mut c),
+                _ => {},
+            }
+        },
     }
 }
 
-pub fn part() -> web.Part<State, Msg, Opened> {
-    let p = web.Part.from("help", init, draw, on)
-    web.Part.on_mount(move p, mount)
-}
-
-pub fn islands(mut b: web.Bundle) { b.add(part()) }
+pub fn app() -> web.App<State, Msg, Opened> { web.App.from("help", init, draw, on).on_mount(mount).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }

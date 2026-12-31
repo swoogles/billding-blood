@@ -4,31 +4,25 @@ namespace help.client
 pub fn draw(s: State, mut v: web.View<Msg>) {
     // web/blood-web/start.js presses this when the page is shown again or the connection comes back.
     v.div(key: "look", hidden: true) { v => v.attr("data-look", ""); v.button("look", "Look again", .Again) }
-    v.on_fetch("help") { move reply => .Got(move reply) }
-    v.on_fetch("change") { move reply => .Changed(move reply) }
-    v.on_fetch("passages") { move reply => .Read(move reply) }
-    v.on_fetch("help-key") { move reply => .Key(move reply) }
     match s.load {
-        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Opening Help…") } },
-        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+        .Loading => v.main(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Opening Help…") } },
+        .SignedOut => v.main(key: "out", class: "note") { v =>
             v.h1() { v => v.text("Help") }
             v.p() { v => v.text("Private check-ins, and what helps. Sign in to open your own.") }
             // data-native: blood-web's router leaves it to the browser, since signing in is another page.
             v.link(sign_in_at(), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
         },
-        .Refused(why) => v.main_el(key: "refused", class: "note") { v =>
+        .Refused(why) => v.main(key: "refused", class: "note") { v =>
             v.h1() { v => v.text("Help") }
             v.p(role: "alert") { v => v.text(why) }
             v.p() { v => v.text("Account, below, signs in as someone else.") }
         },
-        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+        .Failed(why) => v.main(key: "trouble", class: "note") { v =>
             v.h1() { v => v.text("Help") }
             v.p(role: "alert") { v => v.text(why) }
             v.button("again", "Try again", .Again, class: "primary")
         },
         .Ready => {
-            v.after("again-${s.looks}", std.time.seconds(EVERY), .Again)
-            if !s.said.is_empty() { v.after("said-${s.says}", std.time.seconds(SAYING), .Quiet(s.says)) }
             screen(s, mut v)
             actions(s, mut v)
             sheet(s, mut v)
@@ -92,7 +86,7 @@ priv fn way_class(s: State) -> str {
 priv fn screen(s: State, mut v: web.View<Msg>) {
     let key = match s.tab { .CheckIn => "check-in-${s.moves}", .History => "history", .Cards => "cards", .Files => "files", .Settings => "settings" }
     let class = if s.tab == .CheckIn { "way-${way_class(s)}" } else { "" }
-    v.main_el(key: key, class: class) { v =>
+    v.main(key: key, class: class) { v =>
         if !s.trouble.is_empty() { v.p(key: "trouble", class: "trouble", role: "alert") { v => v.text(s.trouble) } }
         match s.tab {
             .CheckIn => check_in(s, mut v),
@@ -397,7 +391,6 @@ priv fn sheet(s: State, mut v: web.View<Msg>) {
             _ => "",
         }
     }
-    v.on_shortcut("close", "Escape") { move _k => .Close }
     v.div(key: "scrim", class: "scrim") { v => v.on_click(.Close) }
     // A dialog of its own for each, so the adapter moves the focus into it.
     let key = "sheet-$title"

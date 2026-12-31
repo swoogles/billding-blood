@@ -10,6 +10,7 @@ priv struct Sample {
 
 priv enum SampleMsg {
     Asked(Asked.Reply)
+    Stop(str)
 }
 
 priv fn sample_mount(mut s: Sample, _env: web.Env, mut c: web.Cmds<SampleMsg>) {
@@ -17,7 +18,7 @@ priv fn sample_mount(mut s: Sample, _env: web.Env, mut c: web.Cmds<SampleMsg>) {
     s.asked.fetch(mut c, "a", web.Request.get("/two"))
 }
 
-priv fn sample_on(mut s: Sample, move m: SampleMsg, mut _c: web.Cmds<SampleMsg>) {
+priv fn sample_on(mut s: Sample, move m: SampleMsg, mut c: web.Cmds<SampleMsg>) {
     match move m {
         .Asked(reply) => {
             let (key, result) = s.asked.handle(move reply)
@@ -26,6 +27,7 @@ priv fn sample_on(mut s: Sample, move m: SampleMsg, mut _c: web.Cmds<SampleMsg>)
                 .Err(_) => "${key}:err",
             })
         },
+        .Stop(key) => s.asked.abort(mut c, key),
     }
 }
 
@@ -72,6 +74,17 @@ test "what's in flight shows what was asked, and its body" {
     assert s.asked.sent() == ["POST /api/x", "GET /api/x"]
     assert s.asked.body("save") == "[\"a\"]" && s.asked.body("load") == "" && s.asked.body("none") == ""
     assert c.host_count() == 2u64
+}
+
+test "an abort cancels only the fetches under its key, and each still answers" {
+    let app = web.TestApp.new(keys_app(), ())?
+    let a = app.fetches()[0u64].0
+    app.send(.Stop("a"))
+    assert app.aborted() == [a]
+    // Still kept until the host answers, as the aborted one does (`NetError.Aborted`).
+    assert app.state().asked.inflight.len() == 2u64
+    app.reply_error(a, web.NetError.Aborted)
+    assert app.state().got == ["a:err"] && app.state().asked.inflight.len() == 1u64
 }
 
 test "the reply arrives under its own key" {

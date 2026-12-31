@@ -75,6 +75,14 @@ priv fn Asked.key_of(a: Asked, id: web.RequestId) -> Option<str> {
     .None
 }
 
+/// Cancels each fetch asked under `key` that's still in flight, as `Cmds.abort` does. Each keeps its flight until its answer comes
+/// (`NetError.Aborted` from the host), so `handle` forgets it the same way as any other.
+pub fn Asked.abort<M>(a: Asked, mut c: web.Cmds<M>, key: str) {
+    for i in 0..a.inflight.len() {
+        if a.inflight[i].key == key { web.Cmds.abort(mut c, a.inflight[i].id) }
+    }
+}
+
 /// Forgets `id` once its reply has been handled, so an answered id is not kept.
 pub fn Asked.deliver(mut a: Asked, id: web.RequestId) {
     a.inflight.retain({ f => f.id != id })

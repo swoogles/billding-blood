@@ -1,19 +1,14 @@
 namespace help.client
 
-fn reply(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
-    if status == 200u16 { .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
+fn reply(status: u16, body: str) -> Result<web.Response, web.NetError> {
+    if status == 200u16 { .Ok(web.Response { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
 }
 
-/// What was asked of the server, as "PUT /api/help/r1", and what with.
-fn requests(c: web.Cmds<Msg>) -> Vec<str> {
+/// What was asked of the server from `from` on (a place in what's in flight), as "PUT /api/help/r1".
+fn requests(s: State, from: u64) -> Vec<str> {
+    let all = s.asked.sent()
     let out: Vec<str> = []
-    for h in c.host { if h.kind == 1u8 { out.push("${h.method} ${h.url}") } }
-    out
-}
-
-fn bodies(c: web.Cmds<Msg>) -> Vec<str> {
-    let out: Vec<str> = []
-    for h in c.host { if h.kind == 1u8 { out.push(std.text.from_utf8_lossy(h.body)) } }
+    for i in from..all.len() { out.push(all[i].clone()) }
     out
 }
 
@@ -62,17 +57,17 @@ test "nothing until the server says who it's for: signed out, not let in, waitin
 
 test "a check-in is asked of the copy on screen, and an answer saying it's old shows the newer one" {
     let s = ready()
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Group(1), mut c)
+    on(mut s, .Group(1), mut web.Cmds.new<Msg>())
     assert s.group == .Some(1) && s.step.contains("Doors")
-    on(mut s, .Word(0), mut c)
-    assert requests(c) == ["PUT /api/help/r1"] && bodies(c)[0].contains("\"Record\"") && s.busy
+    let from = s.asked.sent().len()
+    on(mut s, .Word(0), mut web.Cmds.new<Msg>())
+    assert requests(s, from) == ["PUT /api/help/r1"] && s.asked.body("change").contains("\"Record\"") && s.busy
     // A second tap while it's on its way asks nothing more.
-    on(mut s, .Word(1), mut c)
-    assert requests(c).len() == 1
-    let after = web.Cmds.new<Msg>()
-    on(mut s, .Changed(reply(409u16, "This changed somewhere else. Here it is as it is now: try again.")), mut after)
-    assert !s.busy && s.trouble.contains("changed somewhere else") && requests(after) == ["GET /api/help"]
+    on(mut s, .Word(1), mut web.Cmds.new<Msg>())
+    assert requests(s, from).len() == 1
+    let again = s.asked.sent().len()
+    on(mut s, .Changed(reply(409u16, "This changed somewhere else. Here it is as it is now: try again.")), mut web.Cmds.new<Msg>())
+    assert !s.busy && s.trouble.contains("changed somewhere else") && requests(s, again) == ["GET /api/help"]
 }
 
 test "a check-in made is shown with its question, and Undo takes it back" {
@@ -85,42 +80,39 @@ test "a check-in made is shown with its question, and Undo takes it back" {
     on(mut s, .Changed(reply(200u16, std.json.encode(st))), mut web.Cmds.new<Msg>())
     assert s.made_moment() is .Some(x) && x.word == "Worried" && s.step.contains("Arrive")
     assert s.mine.state.library.suggested(s.group, s.card) is .Some(c) && c.text == "Drink some water"
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Undo, mut c)
-    assert requests(c) == ["PUT /api/help/r2"] && bodies(c)[0] == "{\"Forget\":{\"at\":1765213200000}}"
+    let from = s.asked.sent().len()
+    on(mut s, .Undo, mut web.Cmds.new<Msg>())
+    assert requests(s, from) == ["PUT /api/help/r2"] && s.asked.body("change") == "{\"Forget\":{\"at\":1765213200000}}"
 }
 
 test "what can't be kept is said in the dialog, which stays open, and nothing is asked" {
     let s = ready()
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .NewCard, mut c)
-    on(mut s, .Submit(form([("first", "x".repeat(221)), ("second", "Uneasy")])), mut c)
-    assert s.sheet == .Card(.None) && s.problem.contains("220 characters") && requests(c).is_empty()
-    on(mut s, .NewFriend, mut c)
-    on(mut s, .Submit(form([("first", "Cy"), ("second", "nope")])), mut c)
-    assert s.problem.contains("doesn't look right") && requests(c).is_empty()
-    on(mut s, .Submit(form([("first", "Cy"), ("second", "(555) 010-0123")])), mut c)
-    assert s.sheet == .Closed && bodies(c)[0].contains("5550100123")
+    on(mut s, .NewCard, mut web.Cmds.new<Msg>())
+    on(mut s, .Submit(form([("first", "x".repeat(221)), ("second", "Uneasy")])), mut web.Cmds.new<Msg>())
+    assert s.sheet == .Card(.None) && s.problem.contains("220 characters") && s.asked.sent().is_empty()
+    on(mut s, .NewFriend, mut web.Cmds.new<Msg>())
+    on(mut s, .Submit(form([("first", "Cy"), ("second", "nope")])), mut web.Cmds.new<Msg>())
+    assert s.problem.contains("doesn't look right") && s.asked.sent().is_empty()
+    on(mut s, .Submit(form([("first", "Cy"), ("second", "(555) 010-0123")])), mut web.Cmds.new<Msg>())
+    assert s.sheet == .Closed && s.asked.body("change").contains("5550100123")
 }
 
 test "a removal takes only what was asked about" {
     let s = ready()
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Remove(.Card(0, "Something else")), mut c)
-    on(mut s, .Submit(form([])), mut c)
-    assert requests(c).is_empty() && s.sheet == .Closed
-    on(mut s, .Remove(.File("d1")), mut c)
-    on(mut s, .Submit(form([])), mut c)
-    assert bodies(c) == ["{\"RemoveDocument\":{\"id\":\"d1\"}}"]
+    on(mut s, .Remove(.Card(0, "Something else")), mut web.Cmds.new<Msg>())
+    on(mut s, .Submit(form([])), mut web.Cmds.new<Msg>())
+    assert s.asked.sent().is_empty() && s.sheet == .Closed
+    on(mut s, .Remove(.File("d1")), mut web.Cmds.new<Msg>())
+    on(mut s, .Submit(form([])), mut web.Cmds.new<Msg>())
+    assert s.asked.body("change") == "{\"RemoveDocument\":{\"id\":\"d1\"}}"
 }
 
 test "the daily check-in: only while open, or this device once the browser says where" {
     let s = ready()
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Reminder, mut c)
-    assert requests(c) == ["GET /api/help-key"] && s.draft == ["12:00", WHILE_OPEN]
-    on(mut s, .Submit(form([("first", "00:00"), ("second", WHILE_OPEN)])), mut c)
-    assert bodies(c)[1].contains("\"zone\":\"America/Denver\"") && !bodies(c)[1].contains("http")
+    on(mut s, .Reminder, mut web.Cmds.new<Msg>())
+    assert s.asked.sent() == ["GET /api/help-key"] && s.draft == ["12:00", WHILE_OPEN]
+    on(mut s, .Submit(form([("first", "00:00"), ("second", WHILE_OPEN)])), mut web.Cmds.new<Msg>())
+    assert s.asked.body("change").contains("\"zone\":\"America/Denver\"") && !s.asked.body("change").contains("http")
     s = ready()
     on(mut s, .Reminder, mut web.Cmds.new<Msg>())
     on(mut s, .Key(reply(503u16, "Notifications aren't set up for Help here.")), mut web.Cmds.new<Msg>())
@@ -129,9 +121,8 @@ test "the daily check-in: only while open, or this device once the browser says 
     on(mut s, .Key(reply(200u16, "\"BKEY\"")), mut web.Cmds.new<Msg>())
     on(mut s, .Submit(form([("first", "09:00"), ("second", ON_DEVICE)])), mut web.Cmds.new<Msg>())
     assert s.busy && s.subscribing == "09:00"
-    let after = web.Cmds.new<Msg>()
-    on(mut s, .Subscribed("{\"status\":200,\"body\":\"https://push.example/1\"}"), mut after)
-    assert s.sheet == .Closed && bodies(after)[0].contains("\"endpoint\":\"https://push.example/1\"")
+    on(mut s, .Subscribed("{\"status\":200,\"body\":\"https://push.example/1\"}"), mut web.Cmds.new<Msg>())
+    assert s.sheet == .Closed && s.asked.body("change").contains("\"endpoint\":\"https://push.example/1\"")
 }
 
 test "a PDF sent shows its passages, and one turned down says why in the dialog" {
@@ -157,4 +148,45 @@ test "it asks for the daily check-in once its time is past, until there's one to
     none.mine.state.library.friends = []
     on(mut none, .CallFriend, mut web.Cmds.new<Msg>())
     assert none.tab == .Settings && none.said == NO_FRIENDS
+}
+
+test "listen declares the look again while Help is open, and a said line's clear, each under its key" {
+    let waiting = web.Subs.new<Msg>()
+    listen(State {}, mut waiting)
+    assert !waiting.has_timer("again-0")
+    let s = ready()
+    let open = web.Subs.new<Msg>()
+    listen(s, mut open)
+    assert open.timer_ms("again-0") == .Some(600_000u32) && !open.has_timer("said-0")
+    s.said = "Saved"
+    s.says = 1
+    let said = web.Subs.new<Msg>()
+    listen(s, mut said)
+    assert said.timer_ms("said-1") == .Some(3_000u32) && said.timer_ms("again-0") == .Some(600_000u32)
+}
+
+test "a page is opened by one fetch, its answer shows it, and the look again fires as a timer" {
+    let app = web.TestApp.new(app(), Opened {})?
+    assert app.fetches().len() == 1u64
+    let look = app.fetches()[0u64].0
+    app.reply_text(look, 200u16, std.json.encode(help.State { revision: "r1" }))
+    assert app.state().load == .Ready
+    app.tick("again-0")
+    assert app.state().looks == 1u64 && app.state().asked.sent() == ["GET /api/help"]
+}
+
+test "Escape closes the dialog it's open over, and a change aborts the look still on its way" {
+    let app = web.TestApp.new(app(), Opened {})?
+    let first = app.fetches()[0u64].0
+    app.reply_text(first, 200u16, std.json.encode(help.State { revision: "r1" }))
+    app.send(.NewFriend)
+    assert app.state().sheet == .Friend(.None)
+    app.shortcut("Escape")
+    assert app.state().sheet == .Closed
+    app.send(.Again)
+    let look = app.fetches()[1u64].0
+    app.send(.NewFriend)
+    app.send(.Submit(form([("first", "Cy"), ("second", "(555) 010-0123")])))
+    assert app.aborted() == [look]
+    assert app.state().asked.sent() == ["GET /api/help", "PUT /api/help/r1"]
 }

@@ -107,6 +107,10 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
 3. **Fetches.** Every `c.fetch("key", url, web.FetchOptions { … })` becomes a fetch through the shared `asked` helper (U1), which keeps
    the key: `s.asked.fetch(mut c, "key", web.Request.get(url))` or `web.Request.post_json(url, value)`, `.put_json`, `.delete`,
    `web.Request.post(url, .Form(f))`. A function that fetched with only `c` in hand now needs `mut s` (or `mut s.asked`) too.
+   `c.abort("key")` becomes `s.asked.abort(mut c, "key")` (U10 added it to `asked`): it cancels each fetch under that key still in flight.
+   The aborted fetch still answers (`.Err(.Aborted)`), so its arm ignores that as it did before, and its flight stays until then. A
+   `State` rebuilt from scratch (`s = State { … }`, as Help's sign-out does) takes `asked` out first with `std.mem.take(mut s.asked)` and
+   puts it back in: otherwise the answers still in flight come back with no key and are dropped.
 4. **Out of `draw`, into `listen`.** Write `pub fn listen(s: State, mut sub: web.Subs<Msg>)`. Every `v.on_fetch("key") { … }` becomes
    one `asked.Reply` arm of `s.asked.listen(mut sub) { … }`, handled in `on` by `s.asked.handle`; `v.on_route { … }` → `sub.route { … }`;
    `v.after(key, wait, msg)` → `sub.after(key, wait, msg)`; `v.on_shortcut(id, key) { … }` → `sub.shortcut(key, msg, …)` (read its
@@ -169,6 +173,9 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
      Traffic's "the address the page opened on…" test does. An app with no fetches leaves `asked` out. A timer `listen` declared
      fires with `app.tick("again-0")` (by its key, as written), then the test reads the state (Bloodwins' "each answer comes back
      under its own key…"). When the address doesn't matter, leave `env` out: `web.TestApp.new(app(), props)?`.
+   Help's TestApp tests also use `app.send(msg)` (a message, as a press sends it), `app.shortcut("Escape")` (a keyboard shortcut declared
+   in `listen`), `app.aborted()` (the ids `Cmds.abort` cancelled), and `app.fetches()[i].0` for the id of the i-th fetch. A test that
+   reads what a call asked reads `s.asked.sent()` before and after it (`let from = s.asked.sent().len()`, then the entries from `from`).
    Write at least one `listen` test and one `TestApp` test, as School does. Never drop an assertion that still can be made. Dance's tests only call `on` with `web.Cmds.new<Msg>()`, and need no change.
 7. **Its page.** `apps/<app>/public/` JS (adapter.js) talks to the island only through `web/blood-web/start.js` and hidden fields;
    that shouldn't change. If the suite shows a page error from the runtime, compare with School.
@@ -240,7 +247,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U7 | highlights | 2/1/0/3/1, 385 | Drop `highlights.client.Press`'s own pointer-kind byte: read `web.PointerEvent.kind` |
 | U8 | bloodwins | 4/4/1/0/0, 477 | **landed** (four fetch keys in `asked`; the look-again timer in `listen`, under the same `if` it had in `draw`; no routes, no springs) |
 | U9 | bus | 0/0/2/2/1, 1074 | Springs: `motion: true`; `web.PointerEv` |
-| U10 | help | 4/4/2/1/0, 1262 | |
+| U10 | help | 4/4/2/1/0, 1262 | **ready** (four fetch keys in `asked`; the look-again and said timers and Escape in `listen`; a change aborts the look through `asked.abort`; the recipe has what it took) |
 | U11 | discuss | 3/8/3/0/1, 1003 | Live stream and recordings: run its suites twice |
 | U12 | santa | 10/7/0/0/1, 1009 | |
 | U13 | feasts | 7/6/1/0/1, 1144 | Queued writes offline |
@@ -279,3 +286,5 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
   shot taken mid-move, Traffic's highway shot taken before the road draws, the 320 px highway settings over the readout, WebKit's
   plain sliders, and `list/preview` flaky on `main`. Its harness names WebKit's shots apart only if patched (as `e2e/harness.cjs` here).
 - 2026-12-31: U8 landed: Blood Wins.
+- 2026-12-31: U10 ready: Help. Its "said" toasts sit over headings by design (`.said` is fixed in `help.css`, which this doesn't touch).
+  `help/preview` passes in both browsers. `asked` gained `Asked.abort` for `c.abort`.
