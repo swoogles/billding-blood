@@ -1,6 +1,6 @@
 // Proves a blood-web runtime and compiler work here: upstream's counter, mounted with nothing server-rendered, counts clicks.
 //   git clone https://github.com/anomalyco/blood-web.git && git -C blood-web checkout <sha>
-//   (cd blood-web && BLOOD_WASM_LD=<wasm-ld> ~/.blood/toolchains/v0.0.26/blood build counter.bw_call -o target/counter.wasm \
+//   (cd blood-web && BLOOD_WASM_LD=<wasm-ld> ~/.blood/toolchains/v0.0.28/blood build counter.bw_call -o target/counter.wasm \
 //     --emit cdylib --target wasm32-unknown-unknown --dev --opt s)
 //   PLAYWRIGHT=out/browser-tests/node_modules/playwright BROWSER=webkit node apps/highlights/tests/runtime_smoke.cjs blood-web
 const pw = require(process.env.PLAYWRIGHT ?? 'playwright'), http = require('http'), fs = require('fs'), path = require('path')

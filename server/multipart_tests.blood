@@ -39,7 +39,7 @@ priv fn send_test_part(url: str, size: u64, byte: u8) -> u16 needs { http.Client
 
 // e2e/multipart.cjs supplies a loopback port, verifies the assembled bytes and checks for abandoned parts.
 test "multipart round trip against the local bucket" {
-    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+    provide { std.sys.Host, tls.Unaudited, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let port = std.sys.Env.var("TEST_MULTIPART_PORT")
         let n = std.num.parse_u64(port ?? "1") ?? 0
         let b = Bucket { name: "127.0.0", host: "1:$n", key: "test", secret: "test-secret", open: true, zone: "auto" }

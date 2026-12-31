@@ -55,12 +55,12 @@ priv fn field(row: Vec<Option<Vec<u8>>>, index: u64) -> Option<str> fails { migr
     .Some(std.text.from_utf8(bytes) catch { _ => fail bad("Invalid UTF-8 in history") })
 }
 
-priv fn query(mut db: pg.Conn, sql: str) -> pg.QueryResult needs { std.sys.Net, std.sys.Poll } fails { pg.Error } {
+priv fn query(mut db: pg.Conn, sql: str) -> pg.QueryResult needs { std.sys.Net, std.sys.Poll, tls.Tls } fails { pg.Error } {
     db.query(sql, [], 0, .None)?
 }
 
 priv fn apply(mut db: pg.Conn, plan: Plan, up: bool) -> str
-    needs { std.sys.Net, std.sys.Poll } fails { pg.Error, migrate.Invalid }
+    needs { std.sys.Net, std.sys.Poll, tls.Tls } fails { pg.Error, migrate.Invalid }
 {
     let schema = plan.schema
     let table = "\"$schema\".flyway_schema_history"
@@ -101,7 +101,7 @@ priv fn apply(mut db: pg.Conn, plan: Plan, up: bool) -> str
     "$schema: ${count - next} applied, $count current\n"
 }
 
-priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio } fails { migrate.Invalid } {
+priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto, std.sys.Stdio } fails { migrate.Invalid } {
     let args = std.os.args()
     let usage = "Usage: migrate status|validate|up [--schema NAME]"
     if args.len() != 1 && !(args.len() == 3 && args[1] == "--schema") { fail bad(usage) }
@@ -136,7 +136,7 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sy
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemFs, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemFs, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, tls.Unaudited, crypto.Unaudited } {
         run() catch { e => { std.sys.Stdio.eprintln(e.why); return 1 } }
         0
     }

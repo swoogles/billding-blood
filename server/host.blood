@@ -188,7 +188,7 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
 
 /// Answers several requests at once, each on a thread of its own with the database to itself.
 pub layer Workers(config: Config, assets: Assets, conns: Conns): http.WorkerHandler needs {
-    Live, Locations, McpPushes, mcpx.Webhooks, Mail, Post, Links, Shelf, http.Client, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio
+    Live, Locations, McpPushes, mcpx.Webhooks, Mail, Post, Links, Shelf, http.Client, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto, std.sys.Stdio
 } {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         provide { Db.One(conns) } {

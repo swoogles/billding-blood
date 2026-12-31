@@ -89,7 +89,8 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
 (`git log --oneline origin/bw-upgrade -- apps/school`) before starting yours.
 
 1. **Into the build.** Put `"apps/<app>/client"` back in `workspace.blood`'s `members` and the app back in the build's list (U3 says
-   where). `blood check apps/<app>/client` now shows what to change.
+   where). In `apps/<app>/client/package.blood`, the `web` dep's `rev` becomes `6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa`; then
+   `blood pkg lock`. `blood check apps/<app>/client` now shows what to change.
 2. **The island.** `pub fn part() -> web.Part<State, Msg, P>` becomes `pub fn app() -> web.App<State, Msg, P>`, built with
    `web.App.from(name, init, draw, on)`, then `.on_mount(mount)` and `.listen(listen)`. `islands`/`web.Bundle` go. The export:
    `pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }`,
@@ -113,7 +114,7 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
 
 ## The tasks
 
-### U0 Toolchain, packages and the server on Blood 0.0.28 (**open**, hard; after: nothing; a strong model)
+### U0 Toolchain, packages and the server on Blood 0.0.28 (**landed**, hard; after: nothing; a strong model)
 Start from `origin/main`; land by pushing your branch as `bw-upgrade` (`git push origin HEAD:bw-upgrade`).
 - `workspace.blood`: `toolchain: "0.0.28"`; every `Grant` gets a `source`: `.Git { url: "https://github.com/jamesward/blood-jwt" }`
   for `["mcpx", "jose"]`, `.Blood` for the other two. Take every `"apps/<app>/client"` out of `members` for now (U3–U20 put them back).
@@ -123,6 +124,12 @@ Start from `origin/main`; land by pushing your branch as `bw-upgrade` (`git push
   `multipart_tests.blood`, `runner/main.blood`); read 0.0.28's `blood guide effects` and how blood-mcp's 0.0.28 commit did it.
 - Checks: `blood test` (everything but the apps) and `blood build` of the server and runner. `./build.sh` won't pass until U3: say so.
 - Update the 0.0.26 mentions: `BLOOD_WEB_TASKS.md` (Tools), `apps/highlights/tests/runtime_smoke.cjs`.
+- Done: blood-mcp's 0.0.28 code needs `mcp.http`, and its `HEADER_MISMATCH` went to `mcp.http.ERROR_HEADER_MISMATCH`, so the
+  server depends on `mcp.http` itself, with its caps on the `Dep` (a direct dependency can't also have a grant; `blood pkg lock`
+  says so). `jose` moved to blood-jwt `d39b8dd` (`blood pkg update jose`). TLS and crypto
+  are `tls.Unaudited` and `crypto.Unaudited` in `server/main.blood`'s and `runner/main.blood`'s `provide`, as blood-mcp's tests do:
+  the same Blood TLS as on 0.0.26. `tls.awslc`/`crypto.awslc` (AWS-LC through FFI) is the audited choice, for the owner to decide
+  later. A function that held `std.sys.TlsRoots` now holds `tls.Tls, crypto.Crypto` too. `./linux.sh` builds.
 
 ### U1 The `asked` helper: string-keyed fetches on RequestIds (**open**, medium; after: U0)
 A workspace member `apps/asked` (package and namespace `asked`, depends on blood-web `pkg/web` at the pin) so each app keeps its
@@ -179,4 +186,6 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
 
 ## Where it stands
 
-- 2026-12-31: plan written; nothing started. `bw-upgrade` doesn't exist yet: U0 makes it.
+- 2026-12-31: plan written.
+- 2026-12-31: U0 landed (`bw-upgrade` made from `main` at `50db2ad`). No app client is in `members`, so `./build.sh` fails at the
+  previews until U3. Next: U1 and U2 (both after U0 only), then U3.

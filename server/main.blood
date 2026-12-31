@@ -13,7 +13,7 @@ priv const WORKERS: u64 = 6
 
 priv fn run() needs {
     std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock,
-    std.sys.Random, std.sys.TlsRoots, std.sys.Signals, std.sys.Process, std.tasks.Tasks
+    std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto, std.sys.Signals, std.sys.Process, std.tasks.Tasks
 } fails { NotStarted } {
     let config = Config.from_env() catch { BadConfig { why } => fail stopped("config", why) }
     let database = pg.Config.from_url(config.database_url) catch { e => fail stopped("database-url", "$e") }
@@ -68,7 +68,7 @@ priv fn look_at_tables() needs { Db, std.sys.Stdio } {
 
 /// Until a signal says to stop. Then the requests under way are answered, the workers end, and the last email goes. Says why, if it ended for another reason.
 priv fn serve(config: Config, conns: Conns, move server: http.BoundServer, signals: std.sys.SignalWatcher, pool: http.WorkerPool) -> Option<str>
-    needs { http.Exchange, http.Ticker, http.SseHub, http.PipeLane, http.WorkerHandler, http.Client, Db, Live, McpPushes, mcpx.Webhooks, Mail, Post, Shelf, std.sys.Stdio, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Process, std.sys.Fs, std.sys.Random, std.sys.TlsRoots }
+    needs { http.Exchange, http.Ticker, http.SseHub, http.PipeLane, http.WorkerHandler, http.Client, Db, Live, McpPushes, mcpx.Webhooks, Mail, Post, Shelf, std.sys.Stdio, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Process, std.sys.Fs, std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto }
 {
     scope {
         let posting = fork { keep_posting() }
@@ -132,7 +132,7 @@ priv fn serve_pages(config: Config, move server: http.BoundServer, signals: std.
 pub fn main() -> u8 {
     provide {
         std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemFs, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live,
-        std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, std.sys.SystemProcess, std.sys.Signals.Live, std.tasks.PoolTasks
+        std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, tls.Unaudited, crypto.Unaudited, std.sys.SystemProcess, std.sys.Signals.Live, std.tasks.PoolTasks
     } {
         let args = std.os.args()
         if !args.is_empty() {

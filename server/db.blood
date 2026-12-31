@@ -16,13 +16,13 @@ priv const KEPT: u64 = 4
 
 pub fn Conns.to(config: pg.Config) -> Conns { Conns { idle: Shared.new_mutex<Vec<pg.Conn>>(Vec.new_linear<pg.Conn>()), config: config.clone() } }
 
-pub fn Conns.close(move conns: Conns) needs { std.sys.Net, std.sys.Poll } {
+pub fn Conns.close(move conns: Conns) needs { std.sys.Net, std.sys.Poll, tls.Tls } {
     let Conns { idle, .. } = move conns
     Shared.release_mutex_with<Vec<pg.Conn>>(move idle) { move all => for c in move all { pg.Conn.close(move c) } }
 }
 
 priv fn Conns.borrow(conns: Conns, stage: str) -> pg.Conn
-    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio } fails { DbFailed }
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto, std.sys.Stdio } fails { DbFailed }
 {
     loop {
         // The last one given back: it's the likeliest to still be open.
@@ -45,7 +45,7 @@ priv fn Conns.borrow(conns: Conns, stage: str) -> pg.Conn
 }
 
 /// Keeps it for the next one, unless it's no good or there are enough.
-priv fn Conns.give_back(conns: Conns, move conn: pg.Conn) needs { std.sys.Net, std.sys.Poll } {
+priv fn Conns.give_back(conns: Conns, move conn: pg.Conn) needs { std.sys.Net, std.sys.Poll, tls.Tls } {
     if conn.is_closed() || !(conn.tx_status() is .Idle) { pg.Conn.close(move conn); return }
     let extra: Option<pg.Conn> = Shared.with_mutex(conns.idle) { mut all =>
         if all.len_linear() < KEPT { all.push_linear(move conn); .None } else { .Some(move conn) }
@@ -81,21 +81,21 @@ priv linear struct Held {
     doomed: bool = false,
 }
 
-priv fn close_held(move held: Shared<Mutex<Held>>) needs { std.sys.Net, std.sys.Poll } {
+priv fn close_held(move held: Shared<Mutex<Held>>) needs { std.sys.Net, std.sys.Poll, tls.Tls } {
     Shared.release_mutex_with<Held>(move held) { move slot =>
         let Held { conn, .. } = move slot
         close_if_open(move conn)
     }
 }
 
-priv fn close_if_open(move conn: Option<pg.Conn>) needs { std.sys.Net, std.sys.Poll } {
+priv fn close_if_open(move conn: Option<pg.Conn>) needs { std.sys.Net, std.sys.Poll, tls.Tls } {
     match move conn { .Some(c) => pg.Conn.close(move c), .None => {} }
 }
 
 /// The database for one request, or anything else that does one thing at a time: a transaction begun here
 /// holds everything asked here. Two threads never share one, or one's changes would join the other's transaction.
 pub layer Db.One(conns: Conns): Db needs {
-    std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio
+    std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto, std.sys.Stdio
 } {
     let held: Shared<Mutex<Held>> = Shared.new_mutex<Held>(Held { conn: .None, in_tx: false })
     defer close_held(move held)
@@ -156,7 +156,7 @@ priv fn take_held(held: Shared<Mutex<Held>>, stage: str) -> pg.Conn needs { std.
 }
 
 priv fn ask_on(mut conn: pg.Conn, stage: str, sql: str, params: Vec<pg.Param>) -> pg.QueryResult
-    needs { std.sys.Net, std.sys.Poll, std.sys.Stdio } fails { DbFailed }
+    needs { std.sys.Net, std.sys.Poll, tls.Tls, std.sys.Stdio } fails { DbFailed }
 {
     conn.query(sql, params.view_of(), 0, .None) catch {
         e => {

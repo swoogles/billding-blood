@@ -75,7 +75,7 @@ priv fn tick_job(config: Config, name: str) needs { Db, Mail, std.sys.Stdio, std
 
 priv fn job_command() needs {
     std.sys.Env, std.sys.Stdio, std.sys.Net, std.sys.Dns, std.sys.Poll,
-    std.sys.Clock, std.sys.Random, std.sys.TlsRoots
+    std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto
 } fails { BadConfig, DbFailed } {
     let args = std.os.args()
     if args.len() != 3 || args[2] != "santa" || (args[1] != "once" && args[1] != "run" && args[1] != "status") {
@@ -111,7 +111,7 @@ priv fn job_command() needs {
 
 pub fn jobs_main() -> u8 needs {
     std.sys.Env, std.sys.Stdio, std.sys.Net, std.sys.Dns, std.sys.Poll,
-    std.sys.Clock, std.sys.Random, std.sys.TlsRoots
+    std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto
 } {
     job_command() catch {
         BadConfig { why } => { log("error", "job-config", why, ""); return 1 },

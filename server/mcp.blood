@@ -240,7 +240,7 @@ fn modern_meta(req: http.Request, msg: mcpx.Incoming) -> mcpx.RequestMeta fails 
     mcpx.RequestMeta { version: meta.version.clone(), capabilities: meta.capabilities.clone(), log_level: meta.log_level.clone(), client_name: meta.client_name.clone(), user_agent: req.header("User-Agent") ?? "" }
 }
 
-priv fn mismatch(why: str) -> jsonrpc.RpcError { jsonrpc.RpcError { code: mcpx.HEADER_MISMATCH, message: "Header mismatch: $why" } }
+priv fn mismatch(why: str) -> jsonrpc.RpcError { jsonrpc.RpcError { code: mcp.http.ERROR_HEADER_MISMATCH, message: "Header mismatch: $why" } }
 
 /// Who answers at `app`'s endpoint, as the Scala app's servers say.
 pub fn server_for(config: Config, app: str) -> mcpx.Server {

@@ -42,7 +42,7 @@ pub shareable service Mail {
 /// All of it: connecting, and every line back and forth. One of the workers waits for it.
 priv const MAIL_PATIENCE_MS: u64 = 10_000
 
-pub layer Mail.Smtp(account: Option<Smtp>): Mail needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } {
+pub layer Mail.Smtp(account: Option<Smtp>): Mail needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto } {
     fn send(to: str, subject: str, text: str) fails { Upstream } {
         let .Some(a) = account else { fail mail_failed("settings", "no mail account is set") }
         deliver(a, a.from_name, to, subject, text)?
@@ -55,7 +55,7 @@ pub layer Mail.Smtp(account: Option<Smtp>): Mail needs { std.sys.Net, std.sys.Dn
 }
 
 priv fn deliver(a: Smtp, name: str, to: str, subject: str, text: str)
-    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } fails { Upstream }
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto } fails { Upstream }
 {
     let until = http.read_deadline(std.sys.Clock.now(), MAIL_PATIENCE_MS)
     let whole = message(a, name, to, subject, text)?
@@ -108,7 +108,7 @@ pub fn keep_posting() needs { Post, Mail, std.sys.Stdio } {
 
 priv fn mail_failed(stage: str, why: str) -> Upstream { Upstream { stage: stage.clone(), why: why.clone() } }
 
-priv fn open_mail(a: Smtp, until: u64) -> http.Socket needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } fails { Upstream } {
+priv fn open_mail(a: Smtp, until: u64) -> http.Socket needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto } fails { Upstream } {
     let found = std.sys.Dns.resolve(a.host) catch { e => fail mail_failed("dns", "$e") }
     let address: Option<std.sys.Ipv4Addr> = .None
     for f in found { if address is .None { address = (try std.sys.Ipv4Addr.parse(f)).ok() } }
@@ -127,7 +127,9 @@ priv fn open_mail(a: Smtp, until: u64) -> http.Socket needs { std.sys.Net, std.s
         fail mail_failed("connect", why)
     }
     if a.plain { return http.Socket.from_fd(move fd) catch { e => fail mail_failed("connect", "$e") } }
-    let shake = tls.io.Handshake.client_manual(tls.ClientConfig { server_name: move name, roots: move roots }, move fd, seed, std.sys.Clock.wall())
+    let shake = tls.io.Handshake.client_manual(tls.ClientConfig { server_name: move name, roots: move roots }, move fd, seed, std.sys.Clock.wall()) catch {
+        _ => fail mail_failed("tls", "the handshake couldn't start")
+    }
     http.Socket.handshake(move shake, until) catch {
         std.sys.IoError { path, kind } => fail mail_failed("tls", "$path: $kind"),
         tls.Error.Cert { fault, depth } => fail mail_failed("tls", "certificate $depth above the server's refused: $fault"),
@@ -137,7 +139,7 @@ priv fn open_mail(a: Smtp, until: u64) -> http.Socket needs { std.sys.Net, std.s
 }
 
 /// The server's reply, once it's all in. Anything but `want` ends it: the reply says why, never the password.
-priv fn hear_mail(mut s: http.Socket, stage: str, want: str, until: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Upstream } {
+priv fn hear_mail(mut s: http.Socket, stage: str, want: str, until: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, tls.Tls } fails { Upstream } {
     loop {
         let line = s.read_line_str(2000, until) catch { std.sys.IoError { path, kind } => fail mail_failed(stage, "$path: $kind"), _ => fail mail_failed(stage, "the connection broke") }
         let .Some(said) = line else { fail mail_failed(stage, "the server hung up") }
@@ -147,12 +149,12 @@ priv fn hear_mail(mut s: http.Socket, stage: str, want: str, until: u64) needs {
     }
 }
 
-priv fn tell_mail(mut s: http.Socket, stage: str, line: str, want: str, until: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Upstream } {
+priv fn tell_mail(mut s: http.Socket, stage: str, line: str, want: str, until: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, tls.Tls } fails { Upstream } {
     s.write_all(std.bytes.of_str("$line\r\n"), until) catch { std.sys.IoError { path, kind } => fail mail_failed(stage, "$path: $kind"), _ => fail mail_failed(stage, "the connection broke") }
     hear_mail(mut s, stage, want, until)?
 }
 
-priv fn converse(mut s: http.Socket, a: Smtp, to: str, message: str, until: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Upstream } {
+priv fn converse(mut s: http.Socket, a: Smtp, to: str, message: str, until: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, tls.Tls } fails { Upstream } {
     hear_mail(mut s, "greeting", "220", until)?
     tell_mail(mut s, "hello", "EHLO billding", "250", until)?
     let secret: Vec<u8> = [0]

@@ -31,7 +31,7 @@ priv fn menu_pdf_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { school
 
 priv fn import_school_menu()
     needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Dns, std.sys.Poll,
-        std.sys.Clock, std.sys.Random, std.sys.TlsRoots } fails { school.InvalidMenu }
+        std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto } fails { school.InvalidMenu }
 {
     let args = std.os.args()
     if args.len() < 5 || args[0] != "school" { fail import_problem(IMPORT_USAGE) }
@@ -62,7 +62,7 @@ priv fn import_school_menu()
 
 pub fn school_command() -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Dns, std.sys.Poll,
-        std.sys.Clock, std.sys.Random, std.sys.TlsRoots }
+        std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto }
 {
     import_school_menu() catch { e => { std.sys.Stdio.eprintln(e.why); return 1 } }
     0

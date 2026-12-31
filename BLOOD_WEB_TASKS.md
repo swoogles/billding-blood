@@ -47,7 +47,7 @@ gone now (2026-12-31): each app's page is its blood-web one, at `/`, built from 
 
 ### Tools
 
-- Blood: `~/.blood/bin/blood` (0.0.26). Don't change which Blood the machine uses.
+- Blood: `~/.blood/bin/blood` (0.0.28, from `workspace.blood`). Don't change which Blood the machine uses.
 - Set these for every browser test:
   ```sh
   export PLAYWRIGHT=/Users/bfrasure/Repositories/bb-blood-web/out/browser-tests/node_modules/playwright

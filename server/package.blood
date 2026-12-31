@@ -31,14 +31,16 @@ Package {
         Dep { name: "ical", caps: [.Fs] }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
+        Dep { name: "crypto", source: .Blood }
         Dep { name: "tls.io", source: .Blood, caps: [.Fs, .Net] }
         Dep { name: "pg", source: .Blood, caps: [.Clock, .Fs, .Net, .Random] }
         Dep { name: "jsonrpc", source: .Blood }
         Dep { name: "mcp", source: .Blood }
+        Dep { name: "mcp.http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         // MCP (Streamable HTTP, 2025-11-25 and 2026-07-28): James Ward's library, pinned to one commit.
         Dep {
             name: "mcpx",
-            source: .Git { url: "https://github.com/jamesward/blood-mcp", rev: "873989a2816adf4f6dcd248a774b764cef0e3c7c" },
+            source: .Git { url: "https://github.com/jamesward/blood-mcp", rev: "2044feb5537468ecade467ee1e9c6089a1d70928" },
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio],
         }
     ]

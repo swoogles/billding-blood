@@ -122,7 +122,7 @@ priv fn prepare_schedule(text: str) -> (str, dance.Schedule) fails { SchedulePub
 }
 
 priv fn write_schedule(body: str, database: str, url: str) -> bool
-    needs { std.sys.Net, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.sys.Random, std.sys.TlsRoots }
+    needs { std.sys.Net, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto }
     fails { SchedulePublishError }
 {
     let config = pg.Config.from_url(url) catch { _ => fail schedule_error("Invalid DANCE_SCHEDULE_DATABASE_URL.") }
@@ -145,7 +145,7 @@ priv fn write_schedule(body: str, database: str, url: str) -> bool
 }
 
 priv fn publish_schedule(args: Vec<str>) -> str
-    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.sys.Random, std.sys.TlsRoots }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto }
     fails { SchedulePublishError }
 {
     let usage = "Usage: billding schedule FILE [--apply NAME]"
@@ -162,7 +162,7 @@ priv fn publish_schedule(args: Vec<str>) -> str
 
 /// Called from the server entry before starting its HTTP services, only for `schedule`.
 pub fn schedule_command() -> u8
-    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, tls.Tls, crypto.Crypto, std.sys.Stdio }
 {
     let result = publish_schedule(std.os.args()) catch { e => { std.sys.Stdio.eprintln(e.why); return 1 } }
     std.sys.Stdio.write_out(result) catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("Cannot write schedule report."); return 1 } }
