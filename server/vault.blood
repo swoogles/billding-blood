@@ -54,6 +54,8 @@ const VAULT_UNLOCK: u32 = 1504
 const VAULT_LOCK: u32 = 1505
 const VAULT_TICKET: u32 = 1506
 const VAULT_ARRIVED: u32 = 1507
+const VAULT_THUMB_TICKET: u32 = 1508
+const VAULT_THUMB_ARRIVED: u32 = 1509
 
 /// How long an unlock lasts after the last request, and a challenge after it's handed out.
 priv const UNLOCK_SECONDS: i64 = 3600
@@ -70,6 +72,8 @@ pub fn vault_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Post, "/api/vault/lock", VAULT_LOCK)?
     work(mut b, .Post, "/api/vault/items", VAULT_TICKET)?
     work(mut b, .Put, "/api/vault/items/{id}", VAULT_ARRIVED)?
+    work(mut b, .Post, "/api/vault/thumbs", VAULT_THUMB_TICKET)?
+    work(mut b, .Put, "/api/vault/thumbs/{id}", VAULT_THUMB_ARRIVED)?
 }
 
 /// Who unlocked the vault in this browser, and until when (seconds since 1970).
@@ -107,12 +111,16 @@ priv fn vault_site(req: http.Request) -> VaultSite {
 priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [] }
 
 @derive(std.Json)
-priv struct VaultItem { id: str, kind: str, mime: str, bytes: u64, name: str, added_by: str, date: str }
+priv struct VaultItem {
+    id: str, kind: str, mime: str, bytes: u64, name: str, added_by: str, date: str,
+    has_thumb: bool, width: u64, height: u64, seconds: Option<f64>,
+}
 
 // Break ties with the id, including at the boundary between two pages.
 priv fn vault_items(before: str) -> Vec<VaultItem> needs { Db } fails { DbFailed } {
     let found = Db.query("vault-items", """
-        SELECT id, kind, mime, bytes, name, added_by, to_json(coalesce(taken_at, added_at))#>>'{}'
+        SELECT id, kind, mime, bytes, name, added_by, to_json(coalesce(taken_at, added_at))#>>'{}',
+               has_thumb::int, coalesce(width, 0), coalesce(height, 0), seconds
         FROM vault.items WHERE deleted_at IS NULL AND ($$1 = '' OR
           (coalesce(taken_at, added_at), id) < (SELECT coalesce(taken_at, added_at), id FROM vault.items WHERE id = $$1))
         ORDER BY coalesce(taken_at, added_at) DESC, id DESC LIMIT 200
@@ -120,7 +128,9 @@ priv fn vault_items(before: str) -> Vec<VaultItem> needs { Db } fails { DbFailed
     let items: Vec<VaultItem> = []
     for row in found.rows {
         items.push(VaultItem { id: text_at(row, 0), kind: text_at(row, 1), mime: text_at(row, 2), bytes: number_at(row, 3),
-            name: text_at(row, 4), added_by: txt.first_name(text_at(row, 5)), date: text_at(row, 6) })
+            name: text_at(row, 4), added_by: txt.first_name(text_at(row, 5)), date: text_at(row, 6),
+            has_thumb: number_at(row, 7) == 1, width: number_at(row, 8), height: number_at(row, 9),
+            seconds: if opt_at(row, 10) is .Some(s) { (try std.num.parse_f64(s)).ok() } else { .None } })
     }
     items
 }
@@ -160,6 +170,47 @@ priv fn vault_original(config: Config, req: http.Request, ticket: bool, who: str
         INSERT INTO vault.items (id, kind, mime, bytes, name, added_by)
         VALUES ($$1, $$2, $$3, $$4::bigint, $$5, $$6) ON CONFLICT (id) DO NOTHING
         """, [t(id), t(kind), t(mime), t("${file.size}"), t(file.name), t(who)])?
+    http.Response.status(204)
+}
+
+// A second ticket for an already saved original. Only the confirmation publishes its dimensions.
+@derive(std.Json)
+priv struct VaultThumb {
+    item: str, kind: str, size: u64, width: u64, height: u64, seconds: Option<f64> = .None, receipt: str = "",
+}
+
+priv fn vault_thumb(config: Config, req: http.Request, ticket: bool, who: str) -> http.Response
+    needs { Db, http.Client, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    let thumb = sent<VaultThumb>(req)?
+    let id = thumb.item.clone()
+    if !is_uuid(id) || (!ticket && (req.param(0) ?? "") != id) { fail no_such("item") }
+    let .Some(bucket) = config.bucket else { fail Refusal { status: 503, why: "Storage is unavailable." } }
+    let key = "vault/thumbs/$id.jpg"
+    let purpose = "vault-thumb:$id:${std.enc.base64_str(std.crypto.sha256(who), .UrlNoPad)}"
+    if ticket {
+        if thumb.kind != "image/jpeg" || thumb.size == 0 || thumb.size > 1000000 || !thumb.receipt.is_empty() {
+            fail asks("Expected a small JPEG.")
+        }
+        if thumb.width == 0 || thumb.height == 0 || thumb.width > 2147483647 || thumb.height > 2147483647 {
+            fail asks("Invalid dimensions.")
+        }
+        let .Some(kind) = first_of(Db.query("vault-thumb-item", """
+            SELECT kind FROM vault.items WHERE id = $$1 AND added_by = $$2 AND deleted_at IS NULL AND NOT has_thumb
+            """, [t(id), t(who)])?) else { fail no_such("item") }
+        if thumb.seconds is .Some(s) {
+            if kind != "video" || !std.f64.is_finite(s) || s <= 0.0 || s > 2147483647.0 { fail asks("Invalid duration.") }
+        }
+        let up = Upload { kind: thumb.kind.clone(), size: thumb.size }
+        return http.Response.json(200, Ticket { id, url: bucket.link("PUT", key, 600, .Some(up)), receipt: sealed(config.signing_key, purpose, thumb) })
+    }
+    let .Some(saved) = opened<VaultThumb>(config.signing_key, purpose, thumb.receipt) else { fail asks("Invalid thumbnail ticket.") }
+    if !bucket.has(key) { fail asks("The thumbnail didn't arrive.") }
+    let seconds: Option<str> = if saved.seconds is .Some(s) { .Some("$s") } else { .None }
+    let _ = Db.query("vault-thumb-save", """
+        UPDATE vault.items SET has_thumb = true, width = $$3::int, height = $$4::int, seconds = $$5::real
+        WHERE id = $$1 AND added_by = $$2 AND deleted_at IS NULL AND NOT has_thumb
+        """, [t(id), t(who), t("${saved.width}"), t("${saved.height}"), maybe(seconds)])?
     http.Response.status(204)
 }
 
@@ -245,6 +296,8 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         return vault_locked()
     } else if route == VAULT_TICKET || route == VAULT_ARRIVED {
         vault_original(config, req, route == VAULT_TICKET, who)?
+    } else if route == VAULT_THUMB_TICKET || route == VAULT_THUMB_ARRIVED {
+        vault_thumb(config, req, route == VAULT_THUMB_TICKET, who)?
     } else {
         http.Response.status(404)
     };

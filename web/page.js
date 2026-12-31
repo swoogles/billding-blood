@@ -425,7 +425,11 @@ const ops = {
         soFar(0)
         answer = file.size > most ? { status: 400, body: `That's over ${(most / 1e9).toFixed(1).replace('.0', '')} GB.` } : await sendStraight(r.path, file, JSON.parse(r.again || '{}'), soFar)
         if (answer.status < 200 || answer.status >= 300) break
-        if (files.length > 1) tellJson(EVENT.answer, { key: `${r.key}-done`, status: 200, body: String(index + 1) })
+        if (files.length > 1 || own.afterUpload) tellJson(EVENT.answer, { key: `${r.key}-done`, status: 200, body: String(index + 1) })
+        if (own.afterUpload) {
+          const extra = await own.afterUpload(file, answer.id)
+          if (extra?.status === 401 || extra?.status === 423) { answer = extra; break }
+        }
       }
     } catch {
       answer = { status: 502, body: "Couldn't finish sending. Try again." }

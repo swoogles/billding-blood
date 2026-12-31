@@ -6,7 +6,7 @@ else await next({
   app: 'feasts', name: 'Family Feasts', css: 'feasts.css',
   kept: ['/api/recipes'], queued: ['/api/recipes', '/api/recipes/'],
   extra(site) {
-    for (const file of ['photos', 'files', 'live', 'timers', 'awake', 'bell', 'trouble'])
+    for (const file of ['photos', 'thumbs', 'files', 'live', 'timers', 'awake', 'bell', 'trouble'])
       fs.copyFileSync(`web/${file}.js`, `${site}/${file}.js`)
   },
 })

@@ -13,5 +13,5 @@ if (process.argv[2] === 'test') {
 // Its worker keeps the last view drawn, and queues writing a saying down and deleting one until the server has them. Photos are
 // chosen, made small and sent as on the canvas page (web/photos.js, with web/files.js), which come with the release.
 await next({ app: 'sayings', name: 'Sayings', css: 'sayings.css', kept: ['/api/view', '/api/view/'], queued: ['/api/families/'], extra: site => {
-  for (const f of ['photos.js', 'files.js']) fs.copyFileSync(`web/${f}`, `${site}/${f}`)
+  for (const f of ['photos.js', 'thumbs.js', 'files.js']) fs.copyFileSync(`web/${f}`, `${site}/${f}`)
 } })

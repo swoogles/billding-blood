@@ -138,7 +138,7 @@ const said = last => ({ status: last.status, body: last.bytes ? new TextDecoder(
 
 // Sends a file straight to where it's kept, so the server never carries it. A POST to `path` with `about` gives a Ticket
 // (server/bucket.blood), and a PUT to <path>/<its id> says the file is there. Asking either twice must be harmless. Gives the last
-// answer, as { status, body }. `soFar` hears how many percent have gone.
+// answer, as { status, body }, plus the ticket id on success. `soFar` hears how many percent have gone.
 export async function sendStraight(path, file, about = {}, soFar = () => {}) {
   const kind = file.type || 'application/octet-stream'
   const metadata = { ...about, name: file.name ?? '', kind, size: file.size }
@@ -153,7 +153,9 @@ export async function sendStraight(path, file, about = {}, soFar = () => {}) {
     await new Promise(go => setTimeout(go, turn * 2000))
   }
   if (receipt) metadata.receipt = receipt
-  return said(await piece(`${path}/${id}`, 'upload', { method: 'PUT', ...asJson(metadata) }))
+  const answer = said(await piece(`${path}/${id}`, 'upload', { method: 'PUT', ...asJson(metadata) }))
+  if (answer.status >= 200 && answer.status < 300) answer.id = id
+  return answer
 }
 
 // Sends or fetches in one go. The status is how the bucket answered, or 0 when it didn't. A big file takes as long as it takes, so this gives up only once no more of

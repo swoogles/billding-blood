@@ -1,6 +1,7 @@
 // Photos, for any app: chosen in a form, made small here, and sent straight to where they're kept, so
 // the server never carries them. Or sent together to be read, and not kept. Shown over the page.
 import { sendFile, sendStraight } from './files.js'
+import { photoJPEG } from './thumbs.js'
 
 const LONG_EDGE = 2000, READ_EDGE = 1568, ENCLOSED_EDGE = 1200, GIVE_UP = 60_000
 
@@ -26,21 +27,7 @@ export function taken(name) {
 // camera's format isn't one every browser shows. One this browser can't read goes as it is.
 async function small(file, edge = LONG_EDGE) {
   try {
-    const url = URL.createObjectURL(file), img = new Image()
-    try {
-      img.src = url
-      await img.decode()
-      const scale = Math.min(1, edge / Math.max(img.naturalWidth, img.naturalHeight))
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
-      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
-      const ink = canvas.getContext('2d')
-      ink.fillStyle = '#fff'
-      ink.fillRect(0, 0, canvas.width, canvas.height)
-      ink.drawImage(img, 0, 0, canvas.width, canvas.height)
-      const blob = await new Promise(done => canvas.toBlob(done, 'image/jpeg', 0.85))
-      if (blob) return blob
-    } finally { URL.revokeObjectURL(url) }
+    return (await photoJPEG(file, edge)).blob
   } catch (err) { console.error(JSON.stringify({ stage: 'photo-shrink', type: file.type, detail: String(err) })) }
   return file
 }

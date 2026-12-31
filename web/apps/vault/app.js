@@ -1,5 +1,7 @@
 import { begin, tell } from '/page.js'
 import { make, prove } from '/passkey.js'
+import { thumbnail } from '/thumbs.js'
+import { sendStraight } from '/files.js'
 
 function privacy() {
   document.documentElement.style.filter = document.hidden ? 'blur(24px)' : ''
@@ -19,5 +21,13 @@ const passkey = act => async ({ key, body }) => {
   tell(3, JSON.stringify({ key, status, body }), true)
 }
 
-begin({ app: 'vault', theme: 'pop', accent: 'indigo', keys: {},
+// The original is already safe. A missing preview leaves the plain tile.
+async function afterUpload(file, item) {
+  try {
+    const { blob, ...dimensions } = await thumbnail(file)
+    return await sendStraight('/api/vault/thumbs', blob, { item, ...dimensions })
+  } catch { return null }
+}
+
+begin({ app: 'vault', theme: 'pop', accent: 'indigo', keys: {}, afterUpload,
   ops: { 'passkey-make': passkey(make), 'passkey-prove': passkey(prove) } })

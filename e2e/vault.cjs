@@ -1,6 +1,7 @@
 // Vault in a browser: it's kept to the `vault` group, so someone not in it is turned away (and the API refuses
 // them). Node plays the phone for the route checks. Chrome's virtual authenticator drives the actual page.
 const crypto = require('crypto')
+const fs = require('fs'), path = require('path')
 const { run, sql, check, until, tree, tap, held, hold, serverErrors, PORT } = require('./harness.cjs')
 
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
@@ -24,6 +25,54 @@ function phone() {
       return { id: b64(id), clientDataJSON: b64(c), authenticatorData: b64(a), signature: b64(crypto.sign('sha256', Buffer.concat([a, sha(c)]), privateKey)) }
     },
   }
+}
+
+async function thumbnails(page, other, api, choose, list, unreadable) {
+  check('undecodable originals stay listed without thumbnails', unreadable.every(i => i.has_thumb === false))
+  const route = '/api/vault/thumbs'
+  const about = { item: unreadable[0].id, kind: 'image/jpeg', size: 256, width: 320, height: 180, seconds: 2 }
+  const ticket = (p, changes) => api(p, 'POST', route, { ...about, ...changes })
+  check('only the uploader can finish the preview', (await ticket(other)).status === 404)
+  check('a preview must be a small JPEG', (await ticket(page, { kind: 'image/png' })).status === 400 &&
+    (await ticket(page, { size: 1000001 })).status === 400)
+  const { id, receipt, url } = (await ticket(page)).body
+  check('a second ticket names only the thumbnail', id === about.item && new URL(url).pathname.endsWith(`/vault/thumbs/${id}.jpg`))
+  const finish = data => api(page, 'PUT', `${route}/${id}`, { ...about, ...data })
+  check('a receipt and a file are both needed', (await finish({})).status === 400 &&
+    (await finish({ receipt })).status === 400 && !(await list(page)).find(i => i.id === id).has_thumb)
+
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 600
+    canvas.height = 1200
+    canvas.getContext('2d').fillRect(0, 0, 300, 600)
+    return canvas.toDataURL().split(',')[1]
+  })
+  const photo = { name: 'portrait.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') }
+  const video = { name: 'bars.webm', mimeType: 'video/webm', buffer: fs.readFileSync(path.join(__dirname, 'colour-bars.webm')) }
+  await choose([photo, video])
+  await until('a photo and a video finish together', has(page, photo.name, video.name))
+  const items = await list(page)
+  for (const [file, width, height, edge] of [[photo, 600, 1200, 480], [video, 320, 180, 320]]) {
+    const item = items.find(i => i.name === file.name)
+    check(`${item.kind} has a preview and original dimensions`, item.has_thumb && item.width === width && item.height === height)
+    check('only the video has a duration', file === photo ? item.seconds == null : Math.abs(item.seconds - 20) < 0.1)
+    if (!process.env.BUCKET_NAME) {
+      const thumb = held.get(`local/vault/thumbs/${item.id}.jpg`)
+      check('a separate JPEG leaves the original intact', thumb?.type === 'image/jpeg' && held.get(`local/vault/originals/${item.id}`).bytes.equals(file.buffer))
+      const [w, h] = await page.evaluate(async encoded => {
+        const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
+        const image = await createImageBitmap(new Blob([bytes]))
+        return [image.width, image.height]
+      }, thumb.bytes.toString('base64'))
+      check('the preview fits 480 without stretching or enlarging', Math.max(w, h) === edge && w * height === h * width)
+    }
+  }
+  await page.route('**/api/vault/thumbs', r => r.fulfill({ status: 400 }))
+  await choose([{ ...photo, name: 'no-preview.png' }])
+  await until('a refused preview leaves a plain tile', has(page, 'no-preview.png'))
+  check('the confirmed original still counts', (await page.innerText('#news')).includes('Added 1.') && !(await list(page))[0].has_thumb)
+  await page.unroute('**/api/vault/thumbs')
 }
 
 async function originals(page, other, api) {
@@ -67,6 +116,7 @@ async function originals(page, other, api) {
     check('the signed size cannot change', (await confirm(page, { size: 1 })).status === 400)
     check('confirming twice saves once', (await confirm(page)).status === 204 && (await confirm(page)).status === 204 && (await list(page)).length === 3)
   }
+  await thumbnails(page, other, api, choose, list, items)
   await choose([{ ...photo, name: 'peak.jpg' }, { name: 'skip.txt', mimeType: 'text/plain', buffer: Buffer.from('skip') }])
   await until('a partial batch reports only confirmed files', async () => (await page.innerText('#news')).includes('Added 1 before stopping'))
   await until('the confirmed file remains visible', has(page, 'peak.jpg'))
@@ -154,6 +204,8 @@ run(async person => {
   check('the server agrees it is locked', (await api(admin, 'POST', '/api/vault/passkeys/options')).status === 423)
   check('locked users cannot start or confirm uploads', (await api(admin, 'POST', '/api/vault/items')).status === 423 &&
     (await api(admin, 'PUT', '/api/vault/items/unknown')).status === 423)
+  check('both thumbnail routes require unlocking', (await api(admin, 'POST', '/api/vault/thumbs')).status === 423 &&
+    (await api(admin, 'PUT', '/api/vault/thumbs/unknown')).status === 423)
   await tap(admin, 'Unlock with fingerprint')
   await until('the same authenticator opens it again', has(admin, 'Nothing here yet', 'Lock'))
   check('unlock reached the server', (await api(admin, 'GET', '/api/vault')).body.locked === false)

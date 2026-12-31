@@ -24,7 +24,7 @@ pub fn Model.lay_out_vault(mut m: Model) {
         if m.vault.items.is_empty() { rows.push(.Note("Nothing here yet.")) }
         for item in m.vault.items {
             let name = if item.name.is_empty() { item.kind } else { item.name }
-            for row in m.page.note_rows<Msg>("$name · Added by ${item.added_by}") { rows.push(row.clone()) }
+            rows.push(m.page.card_row("", name, "Added by ${item.added_by}", []))
         }
         if m.vault.more {
             rows.push(.Line { text: "", buttons: [kit.Button { key: "more", label: "More", msg: .Vault(.More), kind: .Plain }] })
