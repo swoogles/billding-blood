@@ -3,7 +3,7 @@
 // trips being the canvas page's own, surviving a reload, and the whole app working with the server stopped after one visit. And what
 // moves: the time wheel by keys, mouse wheel, finger and scrolling; rides sliding away, back and past each other; the swipe shown once.
 //   node apps/bus/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/bus/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
-const { HOME, words, press } = require('../../../e2e/next.cjs')('bus')
+const { HOME, BUILT, SWITCHED, words, press, moved } = require('../../../e2e/next.cjs')('bus')
 const { run, down, check, until, tree, shot, ready, serverErrors } = require('../../../e2e/harness.cjs')
 const WEBKIT = process.env.BROWSER === 'webkit'
 
@@ -379,7 +379,7 @@ run(async person => {
   // The canvas page and this one are one person's trips: what's made here opens there.
   await linked.goto(`${linked.site}/`)
   await until('the canvas page opens the same trip', async () => (await tree(linked)).includes('8:56 AM → 9:04 AM'))
-  check('the canvas page is still at /', (await linked.content()).includes('surface'))
+  if (SWITCHED) await moved(linked)
 
   // The menu every app shares.
   await p.getByRole('button', { name: 'Account' }).click()

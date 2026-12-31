@@ -2,7 +2,7 @@
 // pretend display: the same promises as e2e/trmnl.cjs, read from the page itself, then the keyboard, the device keeping the settings,
 // changes made with the server gone waiting and then sent, who may see it, signing out, and that it never touches the canvas page's files.
 //   node apps/trmnl/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/trmnl/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
-const { HOME, words, has, press } = require('../../../e2e/next.cjs')('trmnl')
+const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('trmnl')
 const { run, up, down, sql, check, until, shot, ready, tap, tree, serverErrors, PORT } = require('../../../e2e/harness.cjs')
 const path = require('path')
 
@@ -25,7 +25,7 @@ run(async person => {
   // Nobody signed in: the page says so, links to signing in and back, and the API tells nobody anything.
   const out = await person('trmnl', '', HOME)
   await until('signed out', has(out, 'Sign in to pick what the display shows.'))
-  check('sign in comes back here', await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href') === `/auth/signin?return=${encodeURIComponent(HOME)}`)
+  check('sign in comes back here', await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href') === `/auth/signin?return=${encodeURIComponent(BUILT)}`)
   check('nothing for the signed out', (await fetch(`${AT}/api/state`)).status === 401)
 
   // Someone who isn't family is sent to ask, as on every page (web/bar.js), and the server tells them nothing.
@@ -85,7 +85,7 @@ run(async person => {
   await until('a screen left out', async () => lineup().playlist?.find(s => s.screen === 'bus').on === false)
   check('and ticked off on the page', !(await p.getByRole('checkbox', { name: 'Next bus' }).isChecked()))
   await press(p, 'Change Groceries'); await pick(p, 'Move it up')
-  await until('moved up', () => lineup().playlist[1].screen === 'groceries')
+  await until('canvas up', () => lineup().playlist[1].screen === 'groceries')
   await press(p, 'Change Groceries'); await pick(p, 'Change when it shows')
   await until('asks when', () => sheet(p).getByRole('group', { name: 'Days' }).isVisible())
   await p.getByLabel('From').selectOption('6 AM'); await p.getByLabel('Until').selectOption('10 PM')
@@ -205,44 +205,44 @@ run(async person => {
   // Coming across from the canvas page (BLOOD_WEB_TASKS.md, C6): on a device where this page has kept nothing yet, a change made in the
   // canvas page with the server gone shows here as made, still with no server, and waits; the worker sends it once the server is back,
   // and only once; the canvas page's copy and outbox are gone, and the rest of its keys stay.
-  const moved = await person('trmnl', 'admin@example.com', HOME)
-  await until('on another device', has(moved, `TRMNL ${setup.friendly_id}`))
-  await ready(moved)
-  await moved.evaluate(() => caches.delete('trmnl-next-data'))
-  await moved.goto(`${moved.site}/`)
-  await ready(moved)
-  const canvasKeys = () => moved.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('trmnl.')).sort())
+  const canvas = await person('trmnl', 'admin@example.com', HOME)
+  await until('on another device', has(canvas, `TRMNL ${setup.friendly_id}`))
+  await ready(canvas)
+  await canvas.evaluate(() => caches.delete('trmnl-next-data'))
+  await canvas.goto(canvas.site + (SWITCHED ? '/old' : ''))
+  await ready(canvas)
+  const canvasKeys = () => canvas.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('trmnl.')).sort())
   await until('the canvas page kept the settings', async () => (await canvasKeys()).includes('trmnl.kept.state'))
   await down()
-  await tap(moved, 'Groceries')
-  const outbox = () => moved.evaluate(() => JSON.parse(localStorage.getItem('trmnl.outbox') ?? '[]'))
+  await tap(canvas, 'Groceries')
+  const outbox = () => canvas.evaluate(() => JSON.parse(localStorage.getItem('trmnl.outbox') ?? '[]'))
   await until('a change in the canvas page waits there', async () => (await outbox()).some(w => w.method === 'PUT' && w.path === '/api/config'))
   const before = await canvasKeys(), [made] = await outbox()
   check('the server has it not yet', !groceries())
-  await moved.goto(`${moved.site}${HOME}`)
+  await canvas.goto(`${canvas.site}${HOME}`)
   await until('opened here with no server, the change is there, and waiting', async () =>
-    (await has(moved, `TRMNL ${setup.friendly_id}`, '1 waiting to save')()) && await moved.getByRole('checkbox', { name: 'Groceries' }).isChecked())
-  await shot(moved, 'trmnl-preview-carried')
+    (await has(canvas, `TRMNL ${setup.friendly_id}`, '1 waiting to save')()) && await canvas.getByRole('checkbox', { name: 'Groceries' }).isChecked())
+  await shot(canvas, 'trmnl-preview-carried')
   const after = await canvasKeys()
   check("the canvas page's copy and outbox are gone, and only those", after.join() === before.filter(k => k !== 'trmnl.kept.state' && k !== 'trmnl.outbox').join(), { before, after })
-  const queue = await moved.evaluate(() => new Promise(ok => {
+  const queue = await canvas.evaluate(() => new Promise(ok => {
     const r = indexedDB.open('trmnl-next-outbox')
     r.onsuccess = () => { const all = r.result.transaction('queue').objectStore('queue').getAll(); all.onsuccess = () => { r.result.close(); ok(all.result) } }
   }))
   check("the worker holds it, under the canvas page's id", queue.length === 1 && queue[0].op === made.id && queue[0].body === made.body && queue[0].at === made.at, queue)
   await up()
   await until('sent when the server is back', () => groceries(), 8000)
-  await until('and nothing waits here', async () => !(await words(moved)).includes('waiting to save'), 8000)
+  await until('and nothing waits here', async () => !(await words(canvas)).includes('waiting to save'), 8000)
   const saved = sql('SELECT updated_at FROM trmnl.settings')
   // The canvas page, online again, has nothing left to send, nor has a reload here.
-  await moved.goto(`${moved.site}/`)
-  await until('the canvas page opens again', () => tree(moved).then(t => t.includes('Groceries')))
+  await canvas.goto(canvas.site + (SWITCHED ? '/old' : ''))
+  await until('the canvas page opens again', () => tree(canvas).then(t => t.includes('Groceries')))
   await new Promise(r => setTimeout(r, 2500))
-  await moved.goto(`${moved.site}${HOME}`)
-  await until('and so does this one', async () => (await has(moved, `TRMNL ${setup.friendly_id}`)()) && await moved.getByRole('checkbox', { name: 'Groceries' }).isChecked())
+  await canvas.goto(`${canvas.site}${HOME}`)
+  await until('and so does this one', async () => (await has(canvas, `TRMNL ${setup.friendly_id}`)()) && await canvas.getByRole('checkbox', { name: 'Groceries' }).isChecked())
   await new Promise(r => setTimeout(r, 2500))
   check('the server had it exactly once', sql('SELECT updated_at FROM trmnl.settings') === saved && groceries())
-  await moved.close()
+  await canvas.close()
 
   // A change still waiting when someone signs out is dropped with everything else kept, so it's never sent as them.
   await down()
@@ -270,7 +270,7 @@ run(async person => {
   await until('forgotten', has(p, 'No display has checked in yet', 'Forgotten'))
   check('and it starts over', (await wake(setup.api_key)).reset_firmware === true)
   check('nothing of the canvas page was fetched', !fetched.some(f => /(client|surface)\.wasm$|\/page\.js$/.test(f)), fetched.filter(f => /wasm|page\.js/.test(f)))
-  check('the canvas page is still at /', (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
+  if (SWITCHED) await moved(p)
 
   // The menu every app shares, and signing out forgets what the worker kept, so the next person on this device sees nothing of it.
   await p.getByRole('button', { name: 'Account' }).click()

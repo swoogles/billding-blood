@@ -3,7 +3,7 @@
 // device keeping it, and the shared menu.
 //   node apps/hali/build.mjs && PLAYWRIGHT=… node apps/hali/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
 const http = require('http')
-const { HOME, words, has, press } = require('../../../e2e/next.cjs')('hali')
+const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('hali')
 const { held, run, up, down, sql, pushes, pushAt, check, until, shot, ready, serverErrors, PORT } = require('../../../e2e/harness.cjs')
 const films = require('../../../e2e/hali-films.cjs')
 
@@ -49,7 +49,7 @@ run(async person => {
   // Nobody signed in: the page says so, and links to signing in and back here.
   const out = await person('hali', '', HOME)
   await until('signed out', has(out, 'A few sweet things. Sign in to see them.'))
-  check('sign in comes back here', await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href') === `/auth/signin?return=${encodeURIComponent(HOME)}`)
+  check('sign in comes back here', await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href') === `/auth/signin?return=${encodeURIComponent(BUILT)}`)
   check("what's ahead is for people signed in", (await out.request.get(`${site}/api/hali/plans`)).status() === 401)
 
   // Someone Hali hasn't let in is sent to ask, as on every page (web/bar.js), and the server tells them nothing. (Following that
@@ -74,7 +74,7 @@ run(async person => {
     return !document.querySelector('.opening') && first?.textContent === 'Ice, cocoa and you' && first.style.opacity === '1'
   }), 12000)
   await p.click('.hali-reel .away')
-  check('the canvas page is still at /', (await (await p.request.get(`${site}/`)).text()).includes('surface'))
+  if (SWITCHED) await moved(p)
   await p.reload()
   await until('the next visit goes straight to the list', has(p, 'Skating', 'Concert'))
   check('the opening stays away', !await p.locator('.hali-reel').count())

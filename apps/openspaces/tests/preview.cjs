@@ -1,4 +1,4 @@
-const { HOME, words, has, press } = require('../../../e2e/next.cjs')('openspaces')
+const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('openspaces')
 const { run, down, up, sql, check, until, ready, signOut, serverErrors, LONG } = require('../../../e2e/harness.cjs')
 
 const link = (p, name) => p.getByRole('link', { name, exact: true }).first().click()
@@ -16,7 +16,7 @@ run(async person => {
        INSERT INTO auth.grants (email, target, granted_by) VALUES ('member@example.com','app:openspaces','test')`)
   const out = await person('openspaces', '', `${HOME}?screen=schedule`)
   await until('signed out', has(out, 'Sign in to see the topics'))
-  check('sign-in returns to schedule', await out.locator('main a').getAttribute('href') === `/auth/signin?return=${encodeURIComponent(`${HOME}?screen=schedule`)}`)
+  check('sign-in returns to schedule', await out.locator('main a').getAttribute('href') === `/auth/signin?return=${encodeURIComponent(`${BUILT}?screen=schedule`)}`)
   const host = await person('openspaces', 'admin@example.com', HOME)
   const guest = await person('openspaces', 'member@example.com', HOME)
   await until('empty event', has(host, 'Nobody has proposed'))
@@ -134,5 +134,6 @@ run(async person => {
   await until('demo cleared', has(host, 'Start demo topics'))
   await signOut(guest)
   await until('sign-out clears event', async () => !await guest.evaluate(() => caches.has('openspaces-next-data')))
+  if (SWITCHED) await moved(await person('openspaces', '', HOME))
   check('no server errors', !serverErrors().length, serverErrors())
 })

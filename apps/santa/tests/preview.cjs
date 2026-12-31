@@ -2,7 +2,7 @@
 // the promises of e2e/santa.cjs (whom you give to, wish lists, gifts, progress, a year that's over, who sees what), then signing in
 // and out, the device keeping it, a change with no connection, and the shared menu. Running an exchange is in organize.cjs.
 //   node apps/santa/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/santa/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
-const { HOME, words, has, press } = require('../../../e2e/next.cjs')('santa')
+const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('santa')
 const { run, down, up, nap, sql, check, until, shot, ready, mail, serverErrors, PORT } = require('../../../e2e/harness.cjs')
 
 const n = String(Date.now()).slice(-6), at = `${n}.example.com`, ANA = `ana@${at}`, BEN = `ben@${at}`, CAM = `cam@${at}`, DOT = `dot@${at}`
@@ -24,10 +24,10 @@ run(async person => {
   // Nobody signed in: the page says so, links to signing in and back, and the API tells nobody anything.
   const out = await person('santa', '', HOME)
   await until('signed out', has(out, "Sign in to see who you're Santa for."))
-  check('sign in comes back here', await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href') === `/auth/signin?return=${encodeURIComponent(HOME)}`)
+  check('sign in comes back here', await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href') === `/auth/signin?return=${encodeURIComponent(BUILT)}`)
   check('their exchanges are for people signed in', (await out.request.get(`${site}/api/home`)).status() === 401)
   await out.goto(`${site}${HOME}?organize=${X}`)
-  await until('and so is running one, coming back there', async () => (await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href')) === `/auth/signin?return=${encodeURIComponent(`${HOME}?organize=${X}`)}`)
+  await until('and so is running one, coming back there', async () => (await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href')) === `/auth/signin?return=${encodeURIComponent(`${BUILT}?organize=${X}`)}`)
 
   const nobody = await person('santa', `eve@${at}`, HOME)
   await until('someone in none', has(nobody, 'not in a gift exchange yet', `eve@${at}`))
@@ -148,27 +148,27 @@ run(async person => {
 
   // Coming across from the canvas page (BLOOD_WEB_TASKS.md, C4): on a device where this page has kept nothing yet, what the canvas
   // page kept shows here with no signal from the first visit, and its copy goes; the menu's own keys stay. Santa queues nothing.
-  const moved = await person('santa', CAM, HOME)
-  await until('her own', has(moved, "You're Santa for ana."))
-  await ready(moved)
-  await moved.evaluate(() => caches.delete('santa-next-data'))
-  await moved.goto(`${site}/`)
-  const canvasKeys = () => moved.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('santa.kept.')).sort())
+  const canvas = await person('santa', CAM, HOME)
+  await until('her own', has(canvas, "You're Santa for ana."))
+  await ready(canvas)
+  await canvas.evaluate(() => caches.delete('santa-next-data'))
+  await canvas.goto(`${site}${SWITCHED ? '/old' : ''}`)
+  const canvasKeys = () => canvas.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('santa.kept.')).sort())
   await until('the canvas page kept her exchanges', async () => (await canvasKeys()).includes('santa.kept.view'))
-  const before = await canvasKeys(), keptView = await moved.evaluate(() => localStorage.getItem('santa.kept.view'))
-  check('nothing kept here yet', !(await moved.evaluate(() => caches.has('santa-next-data'))))
+  const before = await canvasKeys(), keptView = await canvas.evaluate(() => localStorage.getItem('santa.kept.view'))
+  check('nothing kept here yet', !(await canvas.evaluate(() => caches.has('santa-next-data'))))
   await down()
-  await moved.goto(`${site}${HOME}`)
-  await until("opened here with no server, her exchanges are the canvas page's", has(moved, "You're Santa for ana.", `Cousins ${n}`, 'No connection'))
+  await canvas.goto(`${site}${HOME}`)
+  await until("opened here with no server, her exchanges are the canvas page's", has(canvas, "You're Santa for ana.", `Cousins ${n}`, 'No connection'))
   const after = await canvasKeys()
   check("the canvas page's copy is gone, and only that", after.join() === before.filter(k => k !== 'santa.kept.view').join(), { before, after })
-  check('the worker has it as its own', await moved.evaluate(async () => (await (await caches.open('santa-next-data')).match('/api/home'))?.text()) === keptView)
-  await moved.reload()
-  await until('and again', has(moved, "You're Santa for ana.", 'No connection'))
-  await shot(moved, 'santa-next-carried')
+  check('the worker has it as its own', await canvas.evaluate(async () => (await (await caches.open('santa-next-data')).match('/api/home'))?.text()) === keptView)
+  await canvas.reload()
+  await until('and again', has(canvas, "You're Santa for ana.", 'No connection'))
+  await shot(canvas, 'santa-next-carried')
   await up()
-  await moved.reload()
-  await until('online, fresh', async () => (await has(moved, "You're Santa for ana.")()) && !(await words(moved)).includes('No connection'))
+  await canvas.reload()
+  await until('online, fresh', async () => (await has(canvas, "You're Santa for ana.")()) && !(await words(canvas)).includes('No connection'))
   check('and the canvas copy stays gone', !(await canvasKeys()).includes('santa.kept.view'))
 
   // The menu every app shares.
@@ -176,7 +176,7 @@ run(async person => {
   await until('the menu', () => ben.isVisible('#account >> text=Sign out'))
   check('all apps are a step away', await ben.isVisible('#account >> text=All apps'))
   await ben.keyboard.press('Escape')
-  check('the canvas page is still at /', (await (await ben.request.get(`${site}/`)).text()).includes('surface'))
+  if (SWITCHED) await moved(ben)
 
   // Signing out forgets everything kept, so the next person on this device sees nothing of it, even with no signal.
   await ben.getByRole('button', { name: 'Account' }).click()
