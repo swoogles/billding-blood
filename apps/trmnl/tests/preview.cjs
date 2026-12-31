@@ -238,10 +238,9 @@ run(async person => {
   check('all apps are a step away', await p.isVisible('#account >> text=All apps'))
   await p.click('#account >> text=Sign out')
   await until('signed out', async () => (await p.request.get(`${p.site}/api/me`)).status() !== 200)
-  // Signing out lands on the page again: going on before it has woken would cut its loading short.
-  await until('and back on the page', () => p.evaluate(() => location.pathname === '/' && !!document.querySelector('[data-bw-hydrated="1"]')))
-  await p.goto(`${p.site}${HOME}`)
+  // Signing out takes the page back here by itself: a goto of our own would race it.
   await until('asks to sign in', has(p, 'Sign in to pick what the display shows.'))
+  await until('back here, and awake', () => p.evaluate(home => location.pathname === home && !!document.querySelector('[data-bw-hydrated="1"]'), HOME))
   const left = await p.evaluate(() => caches.keys())
   check('nothing kept from before signing out', !left.includes('trmnl-next-data'), left)
   await down()

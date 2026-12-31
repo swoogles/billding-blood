@@ -207,8 +207,9 @@ run(async person => {
   await p.getByRole('button', { name: 'Account' }).click()
   await p.click('#account >> text=Sign out')
   await until('signed out', async () => (await p.request.get(`${p.site}/api/me`)).status() !== 200)
-  await p.goto(`${p.site}${at}`)
+  // Signing out takes the page back here by itself: a goto of our own would race it.
   await until('asks to sign in', has(p, 'Sign in to see your lists.'))
+  await until('back here, and awake', () => p.evaluate(home => location.pathname === home && !!document.querySelector('[data-bw-hydrated="1"]'), HOME))
   await nap(1500)
   check('"gone" never sent', sql(`SELECT count(*) FROM list.items WHERE name='gone'`) === '0')
   const left = await p.evaluate(async () => ({ caches: await caches.keys(), dbs: (await indexedDB.databases?.())?.map(d => d.name) ?? [] }))

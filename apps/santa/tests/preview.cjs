@@ -181,8 +181,9 @@ run(async person => {
   await ben.getByRole('button', { name: 'Account' }).click()
   await ben.click('#account >> text=Sign out')
   await until('signed out', async () => (await ben.request.get(`${ben.site}/api/me`)).status() !== 200)
-  await ben.goto(`${site}${HOME}`)
+  // Signing out takes the page back here by itself: a goto of our own would race it.
   await until('asks to sign in', has(ben, "Sign in to see who you're Santa for."))
+  await until('back here, and awake', () => ben.evaluate(home => location.pathname === home && !!document.querySelector('[data-bw-hydrated="1"]'), HOME))
   const left = await ben.evaluate(async () => ({ caches: await caches.keys(), kept: Object.keys(localStorage), who: JSON.parse(localStorage.getItem('santa.kept.apps') ?? '{}').who }))
   check('nothing kept of who was here', !left.caches.includes('santa-next-data') && left.kept.every(k => !k.startsWith('santa.kept.') || k === 'santa.kept.apps') && !left.who, JSON.stringify(left))
   await down()

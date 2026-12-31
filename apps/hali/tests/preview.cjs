@@ -289,8 +289,9 @@ run(async person => {
   await p.click('#account >> text=Sign out')
   // At / already once Hali is switched, so it's the server that says when signing out is done.
   await until('signed out', async () => (await p.request.get(`${site}/api/me`)).status() !== 200)
-  await p.goto(`${site}${HOME}`)
+  // Signing out takes the page back here by itself: a goto of our own would race it.
   await until('asks to sign in', has(p, 'Sign in to see them.'))
+  await until('back here, and awake', () => p.evaluate(home => location.pathname === home && !!document.querySelector('[data-bw-hydrated="1"]'), HOME))
   const left = await p.evaluate(async () => ({ caches: await caches.keys(), kept: Object.keys(localStorage) }))
   check('nothing kept of who was here', !left.caches.includes('hali-next-data') && left.kept.every(k => !k.startsWith('hali.kept.') || k === 'hali.kept.apps'), JSON.stringify(left))
   await down()
