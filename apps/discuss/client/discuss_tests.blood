@@ -1,6 +1,6 @@
 namespace discuss.client
 
-priv fn ok(body: str) -> Result<web.Reply, web.FetchErr> { .Ok(web.Reply { body: std.bytes.of_str(body) }) }
+priv fn ok(body: str) -> Result<web.Response, web.NetError> { .Ok(web.Response { status: 200u16, headers: [], body: std.bytes.of_str(body) }) }
 
 priv fn view(id: str) -> discuss.View { discuss.View { id: id.clone(), topic: "Tea or coffee", others: ["Bo"] } }
 
@@ -157,4 +157,39 @@ test "how much of what's being fetched has come is beside it, until it has" {
     assert s.loading("episode") == ""
     on(mut s, .Heard("fetching ${std.json.encode(Fetched { src: src.clone(), got: 100, done: true })}"), mut c)
     assert s.loading("episode") == ""
+}
+
+test "what listen declares is what the screen it's for is showing" {
+    let loading = web.Subs.new<Msg>()
+    listen(State {}, mut loading)
+    assert !loading.has_timer("again-0") && !loading.has_timer("tick-0")
+    let s = on_talk("t")
+    s.left = 5
+    let ticks = s.ticks
+    let sub = web.Subs.new<Msg>()
+    listen(s, mut sub)
+    assert sub.timer_ms("again-0") == .Some(60_000u32) && sub.timer_ms("tick-${ticks}") == .Some(1_000u32)
+    // A line said goes after its time, under the count it was said at.
+    let said_s = on_talk("t")
+    said_s.said = "Saved"
+    said_s.says = 3
+    let said = web.Subs.new<Msg>()
+    listen(said_s, mut said)
+    assert said.timer_ms("said-3") == .Some(8_000u32)
+    // Nothing counts down once the wait is over.
+    let done = on_talk("t")
+    done.left = 0
+    let none = web.Subs.new<Msg>()
+    listen(done, mut none)
+    assert !none.has_timer("tick-${ticks}")
+}
+
+test "the address the page opened on is read on open: a discussion is asked for, and an invite joins it" {
+    let page = web.TestApp.new(app(), Opened {}, web.Env { path: "/next/index.html", query: "?talk=t" })?
+    assert page.state().place.talk == "t" && page.state().asked.sent() == ["GET /api/talks/t"]
+    let asked_id = page.fetches()[0u64].0
+    page.reply_text(asked_id, 200u16, std.json.encode(view("t")))
+    assert page.state().load == .Ready && page.state().talk.view.id == "t" && page.state().asked.sent().is_empty()
+    let joining = web.TestApp.new(app(), Opened {}, web.Env { path: "/next/index.html", query: "?join=tok" })?
+    assert joining.state().asked.sent() == ["POST /api/talks/join/tok"] && joining.state().joining()
 }

@@ -201,13 +201,17 @@ pub struct State {
     pub orders: Vec<str> = []
     pub ordered: u64 = 0
     pub looks: u64 = 0
+    /// The fetches in flight, by the key each was asked under.
+    pub asked: asked.Asked = asked.Asked {}
 }
 
 pub enum Msg {
     Went(Place)
-    Home(Result<web.Reply, web.FetchErr>)
-    Viewed(Result<web.Reply, web.FetchErr>)
-    Answered(Asked, Result<web.Reply, web.FetchErr>)
+    /// Each fetch's answer, under the key it was asked with (see `on`, which sends it on as the message its key names).
+    Asked(asked.Asked.Reply)
+    Home(Result<web.Response, web.NetError>)
+    Viewed(Result<web.Response, web.NetError>)
+    Answered(Asked, Result<web.Response, web.NetError>)
     /// What adapter.js says: "kept <Kept>", "changed", "tape <Tape>", "sent <Told>", "fetching <Fetched>", "sound away|failed" or "said <words>".
     Heard(str)
     Tick(u64)
@@ -264,12 +268,17 @@ priv fn State.say(mut s: State, news: str) {
 /// Looks again at what the server has, unless they're on their way in by a link.
 priv fn State.look(mut s: State, mut c: web.Cmds<Msg>) {
     if s.joining() { return }
-    if s.place.talk.is_empty() { c.fetch("home", TALKS) } else { c.fetch("view", s.path()) }
+    if s.place.talk.is_empty() { s.asked.fetch(mut c, "home", web.Request.get(TALKS)) }
+    else {
+        let path = s.path()
+        s.asked.fetch(mut c, "view", web.Request.get(path))
+    }
 }
 
 priv fn State.change(mut s: State, asked: Asked, method: web.Method, path: str, body: str, mut c: web.Cmds<Msg>) {
     let key = match asked { .Started => "started", .Joined => "joined", .Take => "take", .Give => "give", .Named => "named", .Link => "link" }
-    c.fetch(key, path, web.FetchOptions { method, body: if body.is_empty() { .None } else { .Json(body.clone()) } })
+    let req = web.Request { method, url: path.clone(), body: if body.is_empty() { .None } else { .Json(body.clone()) } }
+    s.asked.fetch(mut c, key, move req)
 }
 
 /// The stick goes to whoever wants it next.
@@ -302,7 +311,7 @@ priv fn State.go(mut s: State, move place: Place, mut c: web.Cmds<Msg>) {
     s.reconnecting = false
     s.sheet = .Closed
     if !home || !s.seen { s.load = .Loading }
-    c.abort(if home { "view" } else { "home" })
+    s.asked.abort(mut c, if home { "view" } else { "home" })
     s.order("recall", s.kept_key(), "")
     s.order("listen", if home { "" } else { "${s.path()}/live" }, "")
     s.look(mut c)
@@ -349,7 +358,7 @@ priv fn State.signed_out(mut s: State) {
 }
 
 /// What the server said when asked what's there now.
-pub fn State.looked(mut s: State, reply: Result<web.Reply, web.FetchErr>) {
+pub fn State.looked(mut s: State, reply: Result<web.Response, web.NetError>) {
     match reply {
         .Ok(r) => s.take(r.text(), true),
         .Err(.Aborted) => {},
@@ -360,7 +369,7 @@ pub fn State.looked(mut s: State, reply: Result<web.Reply, web.FetchErr>) {
 }
 
 /// Why a change didn't happen, in the server's words.
-pub fn why_not(e: web.FetchErr) -> str {
+pub fn why_not(e: web.NetError) -> str {
     match e {
         .Status(code, why) => if why.is_empty() || why.len() > 200 { "That didn't work ($code)." } else { why.clone() },
         _ => NO_SIGNAL,
@@ -368,7 +377,7 @@ pub fn why_not(e: web.FetchErr) -> str {
 }
 
 /// The answer to a change.
-pub fn State.answered(mut s: State, asked: Asked, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+pub fn State.answered(mut s: State, asked: Asked, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<Msg>) {
     if reply is .Err(.Aborted) { return }
     if reply is .Err(.Status(401, _)) { s.signed_out(); return }
     match asked {
@@ -497,6 +506,20 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
                 s.go(move place, mut c)
             }
         },
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            match key {
+                "home" => on(mut s, .Home(move result), mut c),
+                "view" => on(mut s, .Viewed(move result), mut c),
+                "started" => on(mut s, .Answered(.Started, move result), mut c),
+                "joined" => on(mut s, .Answered(.Joined, move result), mut c),
+                "take" => on(mut s, .Answered(.Take, move result), mut c),
+                "give" => on(mut s, .Answered(.Give, move result), mut c),
+                "named" => on(mut s, .Answered(.Named, move result), mut c),
+                "link" => on(mut s, .Answered(.Link, move result), mut c),
+                _ => {},
+            }
+        },
         .Home(reply) => { if s.place.talk.is_empty() { s.looked(reply) } },
         .Viewed(reply) => { if !s.place.talk.is_empty() { s.looked(reply) } },
         .Answered(asked, reply) => s.answered(asked, reply, mut c),
@@ -554,9 +577,24 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     }
 }
 
-pub fn part() -> web.Part<State, Msg, Opened> { web.Part.from("discuss", init, draw, on) }
+pub fn mount(mut s: State, env: web.Env, mut c: web.Cmds<Msg>) {
+    // The address the page opened on isn't sent as a route any more: the discussion it names is read here.
+    on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)
+}
 
-pub fn islands(mut b: web.Bundle) { b.add(part()) }
+/// Everything the page hears besides presses: where the address goes, each fetch's answer, and when to look again, count the wait
+/// down, or let go of what was said. Each is declared only while the screen it's for is showing, as `draw` had them.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    sub.route { move place: Place => .Went(move place) }
+    s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+    if s.load == .Ready {
+        sub.after("again-${s.looks}", std.time.seconds(EVERY), .Again)
+        if !s.place.talk.is_empty() && s.left > 0 { sub.after("tick-${s.ticks}", std.time.seconds(1), .Tick(s.ticks)) }
+    }
+    if !s.said.is_empty() { sub.after("said-${s.says}", std.time.seconds(SAYING), .Quiet(s.says)) }
+}
+
+pub fn app() -> web.App<State, Msg, Opened> { web.App.from("discuss", init, draw, on).on_mount(mount).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }

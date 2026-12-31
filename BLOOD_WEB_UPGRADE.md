@@ -106,7 +106,9 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    which needs `State: Default`.) An app that declares nothing (no `mount`, no `listen`: Dance) is `web.App.from(name, init, draw, on)` alone.
 3. **Fetches.** Every `c.fetch("key", url, web.FetchOptions { … })` becomes a fetch through the shared `asked` helper (U1), which keeps
    the key: `s.asked.fetch(mut c, "key", web.Request.get(url))` or `web.Request.post_json(url, value)`, `.put_json`, `.delete`,
-   `web.Request.post(url, .Form(f))`. A function that fetched with only `c` in hand now needs `mut s` (or `mut s.asked`) too.
+   `web.Request.post(url, .Form(f))`. A function that fetched with only `c` in hand now needs `mut s` (or `mut s.asked`) too. A method chosen at run time (Discuss's
+   `change`, from a `web.Method` value) builds the request as a struct, `web.Request { method, url: path.clone(), body: if body.is_empty() { .None } else { .Json(body.clone()) } }`,
+   then `s.asked.fetch(mut c, key, move req)`; `web.Request.post(url, .Json(s))` takes a body already encoded.
    `c.abort("key")` becomes `s.asked.abort(mut c, "key")` (U10 added it to `asked`): it cancels each fetch under that key still in flight.
    The aborted fetch still answers (`.Err(.Aborted)`), so its arm ignores that as it did before, and its flight stays until then. A
    `State` rebuilt from scratch (`s = State { … }`, as Help's sign-out does) takes `asked` out first with `std.mem.take(mut s.asked)` and
@@ -159,6 +161,9 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    `listen` under the same conditions those helpers were reached by: write them out (`if s.load != .Ready || … { return }`).
    Tests that called `on` with a fresh `Cmds` to see only the new fetches now read what's past a point in `s.asked.sent()` (Vault's
    `requests(s, from)`), since a reply sent straight to `on` never takes its fetch off.
+    A stream that an adapter.js opens (Discuss's `web/live.js`, which adapter.js listens with) isn't blood-web's and stays in the
+    adapter; only a `web.net.events` moves to `sub.events`. Discuss's `draw` declared three timers (`again-`, `tick-`, `said-`); all
+    three moved into `listen` under the `if`s they had in `draw`.
 5. **Types.** `Result<web.Reply, web.FetchErr>` → `Result<web.Response, web.NetError>`. `r.text()` and `r.status` stay.
    `FetchErr.NotJson(_)`/`.BadJson(_)` → `NetError.Decode(_)`; `Timeout`, `Aborted`, `Offline`, `Status(code, why)`, `TooLarge`,
    `NoContent` keep their names. `web.PointerEv` → `web.PointerEvent` (it has `kind: web.PointerKind` now). `v.main_el` → `v.main`. A hand-written `web.Wire` (`schema`, `put`, `take … fails { web.WireError }`) compiles unchanged (Dance's `State`). A struct in `State` that kept a pointer's kind byte (Highlights' `Press`, whose hand-written `web.Wire` added it) is `@derive(Copy, Eq, Show, web.Wire)` with no kind: the view fills it from the event, `Press.of(p)` with `finger: p.kind == .Touch`, so only a finger turns the page (the test that says so stays).
@@ -188,6 +193,9 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    restores a trip, and that Ctrl+Z does nothing once there's nothing to take back. A navigate is
    `app.navigations() == [(url, replace)]` (School's test), not `c.host` (refused).
    Write at least one `listen` test and one `TestApp` test, as School does. Never drop an assertion that still can be made. Dance's tests only call `on` with `web.Cmds.new<Msg>()`, and need no change.
+   Write at least one `listen` test and one `TestApp` test, as School does. Two traps Discuss hit: `let` is mutable until it's borrowed
+   (`let mut s` is refused; write `let s = …` then `s.left = 5`), and a test that binds its TestApp to `app` can't call `app()` again
+   in that test (name the first `page`). Each `listen` call in a test gets its own State. Never drop an assertion that still can be made. Dance's tests only call `on` with `web.Cmds.new<Msg>()`, and need no change.
 7. **Its page.** `apps/<app>/public/` JS (adapter.js) talks to the island only through `web/blood-web/start.js` and hidden fields;
    that shouldn't change. If the suite shows a page error from the runtime, compare with School.
 8. **Check, look, land** as above. Screenshots: `SHOTS=out/shots` keeps both browsers' now, WebKit's as `<name>@webkit.png`. `shot()` in
@@ -265,7 +273,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U8 | bloodwins | 4/4/1/0/0, 477 | **landed** (four fetch keys in `asked`; the look-again timer in `listen`, under the same `if` it had in `draw`; no routes, no springs) |
 | U9 | bus | 0/0/2/2/1, 1074 | **landed** (no fetches; Springs: `…, mut out, true) }`; `web.PointerEv` → `PointerEvent`; `main_el` → `main`. Its `draw` helpers' timers and shortcuts go in `listen`) |
 | U10 | help | 4/4/2/1/0, 1262 | **landed** (four fetch keys in `asked`; the look-again and said timers and Escape in `listen`; a change aborts the look through `asked.abort`; the recipe has what it took) |
-| U11 | discuss | 3/8/3/0/1, 1003 | Live stream and recordings: run its suites twice |
+| U11 | discuss | 3/8/3/0/1, 1003 | **ready** (eight fetch keys in `asked`; the address read in `mount`; the three timers in `listen`; its live stream stays in adapter.js, as the recipe says; `discuss/` passes twice in both browsers) |
 | U12 | santa | 10/7/0/0/1, 1009 | |
 | U13 | feasts | 7/6/1/0/1, 1144 | Queued writes offline |
 | U14 | openspaces | 13/8/1/0/1, 788 | Live updates |
@@ -312,3 +320,6 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
 - 2026-12-31: U7 ready (`task-U7`): Highlights on blood-web `6c5bf35` and `asked`, its checks pass, and `web/bar.js` stops a page from being kept
   alive by its `/api/apps` timer (the pilot's screenshot loop ran out of Wasm memory).
 - 2026-12-31: U7 landed: Highlights. `web/bar.js` is shared, so U21's full `node e2e/all.cjs` covers the suites U7 didn't run.
+- 2026-12-31: U11 ready: Discuss. Its live stream and recordings are adapter.js's (`web/live.js`, `tape.js`, `files.js`), unchanged, so
+  the port is the island only. `blood test` 685 passed; `discuss/` passes in both browsers on two runs. Its toasts ("Sent…", "Copy the
+  invite link above.") sit over the stick's heading in both `main` and here (`.said` is in `discuss.css`, not changed).

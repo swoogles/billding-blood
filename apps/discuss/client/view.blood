@@ -4,42 +4,21 @@ namespace discuss.client
 pub fn draw(s: State, mut v: web.View<Msg>) {
     // web/blood-web/start.js presses this when the page is shown again or the connection comes back.
     v.div(key: "look", hidden: true) { v => v.attr("data-look", ""); v.button("look", "Look again", .Again) }
-    v.on_route() { move place: Place => .Went(move place) }
-    v.on_fetch("home") { move reply => .Home(move reply) }
-    v.on_fetch("view") { move reply => .Viewed(move reply) }
-    v.on_fetch("started") { move reply => .Answered(.Started, move reply) }
-    v.on_fetch("joined") { move reply => .Answered(.Joined, move reply) }
-    v.on_fetch("take") { move reply => .Answered(.Take, move reply) }
-    v.on_fetch("give") { move reply => .Answered(.Give, move reply) }
-    v.on_fetch("named") { move reply => .Answered(.Named, move reply) }
-    v.on_fetch("link") { move reply => .Answered(.Link, move reply) }
     match s.load {
-        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text(if s.joining() { "Opening the discussion…" } else { "Loading…" }) } },
-        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+        .Loading => v.main(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text(if s.joining() { "Opening the discussion…" } else { "Loading…" }) } },
+        .SignedOut => v.main(key: "out", class: "note") { v =>
             v.h1() { v => v.text("DistributedDiscussion") }
             v.p() { v => v.text("Record a podcast together, a turn at a time. Sign in to talk, and to hear the others.") }
             // data-native: blood-web's router leaves it to the browser, since signing in is another page.
             v.link(sign_in_at(s.place), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
         },
-        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+        .Failed(why) => v.main(key: "trouble", class: "note") { v =>
             v.h1() { v => v.text("DistributedDiscussion") }
             v.p(role: "alert") { v => v.text(why) }
             v.button("again", "Try again", .Again, class: "primary")
             if !s.place.talk.is_empty() { v.link(HOME) { v => v.text("Your discussions") } }
         },
-        .Ready => {
-            let again = "again-${s.looks}"
-            v.after(again, std.time.seconds(EVERY), .Again)
-            if !s.place.talk.is_empty() && s.left > 0 {
-                let tick = "tick-${s.ticks}"
-                v.after(tick, std.time.seconds(1), .Tick(s.ticks))
-            }
-            if s.place.talk.is_empty() { home(s, mut v) } else { talk(s, mut v) }
-        },
-    }
-    if !s.said.is_empty() {
-        let quiet = "said-${s.says}"
-        v.after(quiet, std.time.seconds(SAYING), .Quiet(s.says))
+        .Ready => { if s.place.talk.is_empty() { home(s, mut v) } else { talk(s, mut v) } },
     }
     adapter_parts(s, mut v)
 }
@@ -82,7 +61,7 @@ priv fn form(s: State, mut v: web.View<Msg>, title: str, about: str, label: str,
 
 priv fn home(s: State, mut v: web.View<Msg>) {
     let h = s.mine.home.clone()
-    v.main_el(key: "home", class: "home") { v =>
+    v.main(key: "home", class: "home") { v =>
         v.h1() { v => v.text("Record a podcast together") }
         alert(mut v, "refused", s.refused)
         alert(mut v, "trouble", s.trouble)
@@ -160,7 +139,7 @@ priv fn pick(mut v: web.View<Msg>, key: str, what: str, about: str, on: bool, mo
 priv fn talk(s: State, mut v: web.View<Msg>) {
     let t = s.talk.view.clone()
     let key = "talk-${t.id}"
-    v.main_el(key: key) { v =>
+    v.main(key: key) { v =>
         v.header() { v => v.button("back", "Back", .Back, class: "back") }
         v.h1() { v => v.text(t.topic) }
         note(mut v, t.company())
