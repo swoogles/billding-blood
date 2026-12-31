@@ -159,7 +159,10 @@ if (branches.length) {
   process.chdir(home)
   process.on('exit', away)
   for (const b of branches) {
-    const picked = spawnSync('git', ['cherry-pick', `origin/main..${b}`], { encoding: 'utf8' })
+    // Only what isn't in the batch yet: a branch made on top of another in it carries that one's commits too.
+    const own = git('rev-list', '--reverse', '--no-merges', '--right-only', '--cherry-pick', `HEAD...${b}`).split('\n').filter(Boolean)
+    if (!own.length) { say(`left out ${b}: nothing in it that isn't on main or in the batch already.`); continue }
+    const picked = spawnSync('git', ['cherry-pick', ...own], { encoding: 'utf8' })
     if (picked.status === 0) { taken.push(b); continue }
     spawnSync('git', ['cherry-pick', '--abort'])
     say(`left out ${b}: its commits don't go onto the others cleanly (or are already on main); ship it by itself.\n${picked.stderr.trim()}`)
