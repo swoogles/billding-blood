@@ -221,7 +221,7 @@ the plan). The lead switches each app when its checks pass; workers build what t
 - The 3D highway at `/` shows "New version", which goes to the 2D scenes at `/next/`. Show it on Traffic only on a canvas `?scene=`
   page, never on the highway. Test both: the highway has no such link; a `?scene=` page has one, to the same scene at `/next/`.
 
-### C2 The switch, built once for every app (**ready**, hard: `tools/switched.mjs`, tested by `e2e/switch.cjs`; see "### Switching an app (C2)" in the plan)
+### C2 The switch, built once for every app (**done**, hard: `tools/switched.mjs`, tested by `e2e/switch.cjs`; see "### Switching an app (C2)" in the plan)
 - Files: `tools/` (`site.mjs`, `previews.mjs`, `blood_web.mjs`), `web/blood-web/`, the server's static routing in `server/` if it needs
   it, `e2e/` (`versions.cjs` and a new suite).
 - One setting per app (a list in one place) says its new page is its main app. For such an app: its new page is served at `/` (with its
