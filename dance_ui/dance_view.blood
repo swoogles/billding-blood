@@ -1,29 +1,29 @@
-/// What's on Move the Butte's screens, made of the parts in kit.
+/// What's on Move the Butte's screens, made of the parts in 
 namespace dance_ui
 
-/// Both pages use the same rows, each with its own button messages.
+/// The rows say what a button does as the page's own message.
 pub trait Message {
     fn press(what: DanceMsg) -> Self
     fn sign_in() -> Self
 }
 
-fn Model.say_note<Msg: std.Clone>(m: Model, mut rows: Vec<kit.Row<Msg>>, text: str) {
-    for r in m.page.note_rows<Msg>(text) { rows.push(r.clone()) }
+fn Model.say_note<Msg: std.Clone>(m: Model, mut rows: Vec<Row<Msg>>, text: str) {
+    for r in note_rows<Msg>(text) { rows.push(r.clone()) }
 }
 
 /// To-dos aren't shown this year. The leaders' and everyone's own are still kept, served and changed as before (and by
 /// MCP); turning this back on brings back their rows and the Add a to-do button.
 pub const TODOS: bool = false
 
-pub fn dance_button<Msg: Message + std.Clone>(key: str, label: str, msg: DanceMsg, kind: kit.Kind) -> kit.Button<Msg> { kit.Button { key: key.clone(), label: label.clone(), msg: Message.press<Msg>(msg), kind } }
+pub fn dance_button<Msg: Message + std.Clone>(key: str, label: str, msg: DanceMsg, kind: Kind) -> Button<Msg> { Button { key: key.clone(), label: label.clone(), msg: Message.press<Msg>(msg), kind } }
 
-priv fn dance_home<Msg: Message + std.Clone>(m: Model) -> Vec<kit.Row<Msg>> {
+priv fn dance_home<Msg: Message + std.Clone>(m: Model) -> Vec<Row<Msg>> {
     let now = m.dance_now()
-    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    let rows: Vec<Row<Msg>> = [.Gap]
     if m.dance.dates.is_known() {
         let count = m.dance.dates.countdown(now)
-        rows.push(m.page.hero_row(count.big, count.about))
-        if !count.when.is_empty() { rows.push(m.page.chips_row(count.when.split(" · "))) }
+        rows.push(.Hero { big: count.big.clone(), about: count.about.clone() })
+        if !count.when.is_empty() { rows.push(chips_row(count.when.split(" · "))) }
     } else { m.no_dates(mut rows) }
     let p = m.dance.view.prefs.clone()
     if m.dance.known && p.needs_pieces() {
@@ -46,66 +46,66 @@ priv fn dance_home<Msg: Message + std.Clone>(m: Model) -> Vec<kit.Row<Msg>> {
         for one in playable {
             if one.piece == all_pieces[i].id {
                 let what = if one.hasStage && one.song.is_none() { "formations" } else { "music" }
-                rows.push(kit.pick("${all_pieces[i].name} $what", Message.press<Msg>(.Music(i))))
+                rows.push(pick("${all_pieces[i].name} $what", Message.press<Msg>(.Music(i))))
             }
         }
     }
     let videos = m.dance.view.videos_for(p.pieces).len()
-    if videos > 0 || m.can_film() { rows.push(.Pick { label: "Videos", after: if videos > 0 { "  ($videos)" } else { "" }, detail: "", chosen: false, msg: Message.press<Msg>(.Videos), beside: .None }) }
+    if videos > 0 || m.can_film() { rows.push(.Pick { label: "Videos", after: if videos > 0 { "  ($videos)" } else { "" }, detail: "", msg: Message.press<Msg>(.Videos), beside: .None }) }
     if TODOS { m.todo_rows(mut rows) }
     if m.is_dancer() && !m.dance.view.leads.is_empty() {
         rows.push(.Heading("Share with dancers"))
-        for i in 0..all_pieces.len() { if m.dance.view.leads.contains(all_pieces[i].id) { rows.push(kit.pick("Share ${all_pieces[i].name}", Message.press<Msg>(.Crew(i)))) } }
+        for i in 0..all_pieces.len() { if m.dance.view.leads.contains(all_pieces[i].id) { rows.push(pick("Share ${all_pieces[i].name}", Message.press<Msg>(.Crew(i)))) } }
     }
     if m.dance.view.admin {
-        rows.push(kit.pick("Who leads each piece", Message.press<Msg>(.Leaders)))
-        rows.push(kit.pick("Google calendars", Message.press<Msg>(.GoogleSetup)))
+        rows.push(pick("Who leads each piece", Message.press<Msg>(.Leaders)))
+        rows.push(pick("Google calendars", Message.press<Msg>(.GoogleSetup)))
     }
     if m.page.stage == .SignedOut {
         rows.push(.Gap)
         m.say_note(mut rows, if TODOS { "Sign in for the rehearsal music, the videos and your leaders' to-dos, and to keep your pieces and to-dos on all your devices." } else { "Sign in for the rehearsal music and the videos, and to keep your pieces on all your devices." })
-        rows.push(.Press(kit.Button { key: "sign-in", label: "Sign in", msg: Message.sign_in<Msg>() }))
+        rows.push(.Press(Button { key: "sign-in", label: "Sign in", msg: Message.sign_in<Msg>() }))
     }
     rows
 }
 
 /// The leaders' to-dos for their pieces, and their own.
-priv fn Model.todo_rows<Msg: Message + std.Clone>(m: Model, mut rows: Vec<kit.Row<Msg>>) {
+priv fn Model.todo_rows<Msg: Message + std.Clone>(m: Model, mut rows: Vec<Row<Msg>>) {
     let p = m.dance.view.prefs.clone()
     rows.push(.Heading("To-dos"))
     let shown = m.dance.shown()
     for i in 0..shown.len() {
         let one = shown[i]
         let leads = if one.piece is .Some(id) { m.dance.view.leads.contains(id) } else { false }
-        rows.push(m.page.check_row(one.text, if one.piece is .Some(id) { "For ${dance.piece_name(id)} dancers" } else { "For everyone" }, p.done.contains(one.id), Message.press<Msg>(.Tick(i)),
+        rows.push(check_row(one.text, if one.piece is .Some(id) { "For ${dance.piece_name(id)} dancers" } else { "For everyone" }, p.done.contains(one.id), Message.press<Msg>(.Tick(i)),
             if leads { .Some(dance_button("reword", "Edit", .Reword(i), .Quiet)) } else { .None }))
     }
     for i in 0..p.own.len() {
-        rows.push(m.page.check_row(p.own[i].text, dance.piece_name(p.own[i].piece ?? ""), p.own[i].done, Message.press<Msg>(.OwnTick(i)), .Some(dance_button("reword", "Edit", .OwnReword(i), .Quiet))))
+        rows.push(check_row(p.own[i].text, dance.piece_name(p.own[i].piece ?? ""), p.own[i].done, Message.press<Msg>(.OwnTick(i)), .Some(dance_button("reword", "Edit", .OwnReword(i), .Quiet))))
     }
     if shown.is_empty() && p.own.is_empty() { rows.push(.Note("Nothing to do yet.")) }
 }
 
 /// One date, by its place among `all`.
-priv fn event_card<Msg: Message + std.Clone>(m: Model, all: Vec<dance.Event>, i: u64, now: dance.Now) -> kit.Row<Msg> {
+priv fn event_card<Msg: Message + std.Clone>(m: Model, all: Vec<dance.Event>, i: u64, now: dance.Now) -> Row<Msg> {
     let e = all[i]
     let text = "${e.title}\n${e.place.name}${if e.note.is_empty() { "" } else { "\n${e.note}" }}"
-    m.page.card_row(txt.dotted([e.when(), e.hours()]), text, e.away(now), if e.has_begun(now) { [dance_button("map", "Map", .Map(i), .Quiet)] } else { [dance_button("save", "Add to calendar", .Save(i), .Quiet), dance_button("map", "Map", .Map(i), .Quiet)] })
+    card_row(txt.dotted([e.when(), e.hours()]), text, e.away(now), if e.has_begun(now) { [dance_button("map", "Map", .Map(i), .Quiet)] } else { [dance_button("save", "Add to calendar", .Save(i), .Quiet), dance_button("map", "Map", .Map(i), .Quiet)] })
 }
 
-priv fn Model.no_dates<Msg: Message + std.Clone>(m: Model, mut rows: Vec<kit.Row<Msg>>) { m.say_note(mut rows, if m.dance.dates_trouble.is_empty() { "Loading the dates…" } else { m.dance.dates_trouble }) }
+priv fn Model.no_dates<Msg: Message + std.Clone>(m: Model, mut rows: Vec<Row<Msg>>) { m.say_note(mut rows, if m.dance.dates_trouble.is_empty() { "Loading the dates…" } else { m.dance.dates_trouble }) }
 
-priv fn schedule_rows<Msg: Message + std.Clone>(m: Model) -> Vec<kit.Row<Msg>> {
+priv fn schedule_rows<Msg: Message + std.Clone>(m: Model) -> Vec<Row<Msg>> {
     if !m.dance.dates.is_known() {
-        let rows: Vec<kit.Row<Msg>> = [.Gap]
+        let rows: Vec<Row<Msg>> = [.Gap]
         m.no_dates(mut rows)
         return rows
     }
     let now = m.dance_now()
     let chosen = m.dance.view.prefs.pieces.clone()
-    let rows: Vec<kit.Row<Msg>> = [.Gap]
+    let rows: Vec<Row<Msg>> = [.Gap]
     for p in dance.pieces() {
-        if chosen.is_empty() || chosen.contains(p.id) { rows.push(m.page.noted_row<Msg>(p.name, txt.dotted([m.dance.dates.usually(p.id), m.dance.dates.rehearsals_left(p.id, now)]))) }
+        if chosen.is_empty() || chosen.contains(p.id) { rows.push(noted_row<Msg>(p.name, txt.dotted([m.dance.dates.usually(p.id), m.dance.dates.rehearsals_left(p.id, now)]))) }
     }
     rows.push(.Press(dance_button("follow", "Follow in your calendar", .Follow, .Plain)))
     let all = m.dance.dates.events.clone()
@@ -121,39 +121,39 @@ priv fn schedule_rows<Msg: Message + std.Clone>(m: Model) -> Vec<kit.Row<Msg>> {
         rows.push(event_card(m, all, i, now))
     }
     m.say_note(mut rows, "Mountain time. Updated ${if (try std.time.parse_date(m.dance.dates.updated)).ok() is .Some(d) { txt.day(d) } else { "" }}. News lands in the WhatsApp group first.")
-    rows.push(kit.pick("The official schedule", Message.press<Msg>(.Official)))
+    rows.push(pick("The official schedule", Message.press<Msg>(.Official)))
     rows
 }
 
-priv fn piece_rows<Msg: Message + std.Clone>(m: Model) -> Vec<kit.Row<Msg>> {
-    let rows: Vec<kit.Row<Msg>> = [.Gap]
+priv fn piece_rows<Msg: Message + std.Clone>(m: Model) -> Vec<Row<Msg>> {
+    let rows: Vec<Row<Msg>> = [.Gap]
     m.say_note(mut rows, if TODOS { "Turn on the pieces you dance in. The page shows their dates and to-dos." } else { "Turn on the pieces you dance in. The page shows their dates, music and videos." })
     let all = dance.pieces()
     for i in 0..all.len() {
-        rows.push(m.page.option_row(all[i].name, txt.dotted([if all[i].style == all[i].name { "" } else { all[i].style.clone() }, m.dance.dates.usually(all[i].id)]), m.dance.view.prefs.pieces.contains(all[i].id), Message.press<Msg>(.Piece(i)), .None))
+        rows.push(check_row(all[i].name, txt.dotted([if all[i].style == all[i].name { "" } else { all[i].style.clone() }, m.dance.dates.usually(all[i].id)]), m.dance.view.prefs.pieces.contains(all[i].id), Message.press<Msg>(.Piece(i)), .None))
     }
     rows
 }
 
 priv fn Model.can_film(m: Model) -> bool { m.is_dancer() && m.dance.view.films && !m.dance.view.leads.is_empty() }
 
-priv fn video_rows<Msg: Message + std.Clone>(m: Model) -> Vec<kit.Row<Msg>> {
-    let rows: Vec<kit.Row<Msg>> = [.Gap]
+priv fn video_rows<Msg: Message + std.Clone>(m: Model) -> Vec<Row<Msg>> {
+    let rows: Vec<Row<Msg>> = [.Gap]
     if m.can_film() { rows.push(.Press(dance_button("film", "Add a video", .Film, .Plain))) }
     let all = m.dance.view.videos_for(m.dance.view.prefs.pieces)
     for i in 0..all.len() {
         let going = if all[i].failed || all[i].ready { all[i].note.clone() } else { "Still being made" }
         let long = m.film_long(all[i].id)
         let song = if m.dance.view.music_of(all[i].piece) is .Some(one) { all[i].in_song(one.sheet, long) } else { all[i].in_song(dance.CueSheet {}, long) }
-        rows.push(.Pick { label: all[i].title.clone(), after: "", detail: txt.dotted([dance.piece_name(all[i].piece), move song, move going]), chosen: false, msg: Message.press<Msg>(.Watch(i)),
+        rows.push(.Pick { label: all[i].title.clone(), after: "", detail: txt.dotted([dance.piece_name(all[i].piece), move song, move going]), msg: Message.press<Msg>(.Watch(i)),
             beside: if m.is_dancer() && m.dance.view.may_change(all[i]) { .Some(dance_button("retitle", "Edit", .Retitle(i), .Quiet)) } else { .None } })
     }
     if all.is_empty() { rows.push(.Note("No videos yet.")) }
     rows
 }
 
-priv fn leader_rows<Msg: Message + std.Clone>(m: Model) -> Vec<kit.Row<Msg>> {
-    let rows: Vec<kit.Row<Msg>> = [.Gap]
+priv fn leader_rows<Msg: Message + std.Clone>(m: Model) -> Vec<Row<Msg>> {
+    let rows: Vec<Row<Msg>> = [.Gap]
     let .Some(b) = m.dance.board else { rows.push(.Note("Loading…")); return rows }
     m.say_note(mut rows, "Leaders post a piece's videos and change its music. Admins, and people let into this app, lead every piece.")
     let all = dance.pieces()
@@ -175,8 +175,7 @@ pub fn Dance.screen(d: Dance) -> str {
     s.clone()
 }
 
-pub fn Model.rows<Msg: Message + std.Clone>(mut m: Model) -> Vec<kit.Row<Msg>> {
-    m.page.show_bar(.Hidden, "", "")
+pub fn Model.rows<Msg: Message + std.Clone>(m: Model) -> Vec<Row<Msg>> {
     let screen = m.dance.screen()
     let rows = if screen == "schedule" { schedule_rows(m) } else if screen == "pieces" { piece_rows(m) } else if screen == "videos" { video_rows(m) } else if screen == "music" { music_rows(m) } else if screen == "leaders" { leader_rows(m) } else { dance_home(m) }
     rows.push(.Gap)

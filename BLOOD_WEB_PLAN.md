@@ -670,13 +670,16 @@ the 3D highway, and its scenes page stays at `/next/`. There is no `/old/` and n
 
 Branch `web-next-dance` from `f66a6c0`. **Switched** (2026-12-31): the main app at `/`, the canvas page at `/old/`. No server change.
 
-- **Shared controller.** `dance_ui` holds Dance state, events and rows for both pages. Each supplies its own button messages.
-  `apps/dance/client` carries only rehearsal and page data through the island and no longer depends on `client`.
-  The page around it is native HTML. The stage, 3D stage, film, sound, tempo, counts and draft recovery are the canvas page's
-  own modules, copied into the release with their `/page.js` imports pointed at `adapter.js` (205 lines), which gives them the
-  `begin`/`tell`/`soundNow` interface they expect.
-- **Offline.** No worker reads are kept: both pages share the device copies, `outbox.js` and IndexedDB drafts, and a worker caching
-  `/api/dance` would also catch ranged video and private stage data. Edits wait in the canvas outbox, as on the canvas page.
+- **Its own code** (2026-12-31, branch `dance-own`). `dance_ui` holds Dance state, events and rows; `apps/dance/client` carries
+  only rehearsal and page data through the island. The few pieces of `kit` it used are in `dance_ui` now: `page.blood` (the
+  requests the page carries out and what it hears back), `rows.blood` (rows as plain text: the browser wraps), `sync.blood`,
+  `sound.blood`, `film.blood` and `touch.blood` (picking dancers, the trackpad's travel and two-finger turns). `kit/` is gone, and
+  with it the canvas `ui` package; the palette is in `tools/theme.mjs`. The stage, 3D stage, draft recovery and forms are
+  `apps/dance/public` (`app.js`, `stage.js`, `stage3d.js`, `stage.css`, `drafts.js`, `form.js`, `filmstrip.js`, `trackpad.js`),
+  talking to the island through `adapter.js` (`begin`/`tell`/`soundNow`); film, sound, tempo, counts, files, photos and `view3d.js`
+  are still copied from `web/`, which other apps share.
+- **Offline.** No worker reads are kept: the page keeps device copies, `outbox.js` and IndexedDB drafts, and a worker caching
+  `/api/dance` would also catch ranged video and private stage data. Edits wait in `outbox.js`.
 - **Tests.** `dance_tests.blood` (3) and `tests/preview.cjs` in Chromium and WebKit: public schedule and private rehearsals, the
   countdown, follows and local to-dos carried into signing in, ticking a leader's to-do independently of a personal one,
   admin and leader controls and live updates between devices, the
@@ -703,8 +706,8 @@ Branch `web-next-dance` from `f66a6c0`. **Switched** (2026-12-31): the main app 
   recording a clip; a cue's rename and the counts readout while marking; editing, ordering and removing videos; leaders and crew
   links beyond `carried.cjs`. The Google round itself is `server/dance_google_tests.blood`.
 - **Size.** `node apps/dance/build.mjs` produced `dance.wasm` of 935,168 B (369,277 `gzip -9`) before the split
-  and 822,890 B (327,839) after, measured in `out/dance-preview/site`. Most of what's left is `kit`, which brings the canvas `ui`
-  package with it; leaving that out would mean the island giving up `kit.Page` and `kit.Row`.
+  and 822,890 B (327,839) after, measured in `out/dance-preview/site`. Without `kit` (`dance-own`): 826,004 B (327,871), against
+  850,480 B (336,382) for `main` built the same way that day.
 
 ### Traffic
 

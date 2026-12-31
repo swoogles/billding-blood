@@ -1,4 +1,4 @@
-// Watches one video on top of the page, and plays a part of it round and round: see kit/film.blood. Usually the whole
+// Watches one video on top of the page, and plays a part of it round and round: see dance_ui/film.blood. Usually the whole
 // file is kept on the device (files.js), so going back to the start of a part is instant. A streamed one is played from
 // a short-lived link instead, and nothing of it is kept.
 import { fetchWhole, keptFile } from './files.js'

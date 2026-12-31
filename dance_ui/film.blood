@@ -3,13 +3,9 @@
 /// A film that's `stream`ed is played from where it's kept instead, a piece at a time, and never kept. web/film.js is the other half.
 ///
 /// [[Page.watch]] opens it. Key("FilmClosed") says it was closed, and Key("FilmLength:<key> <seconds>") how long one is, once it's open.
-/// Key("ShowPrevious") and Key("ShowNext") ask for the one before or after it, when it says there are.
-/// Once a part is chosen ("Loop from here", then "To here"), each of its `actions` is a button, and pressing one says
-/// Key("FilmAct:<action> <from> <to>"): [[film_act]] reads it.
-/// Each of its `tools` is a button whatever is chosen, and pressing one says Key("ViewerTool:<tool>"), as on a photo
-/// ([[Shown]]).
-/// Key("FilmBeats:<key> <seconds>") says where they moved its counts to begin.
-namespace kit
+/// Key("FilmBeats:<key> <seconds>") says where they moved its counts to begin. Vault shares web/film.js, with
+/// `actions` and `tools` of its own; Move the Butte sends them empty.
+namespace dance_ui
 
 /// `key` is what it's kept as, and `version` changes when the file does. `path` answers with all of it, or leads to it.
 /// `clip` is where to begin, instead of where they left off. `link` is this app's page of it, which a link to a part of it adds to:
@@ -122,17 +118,6 @@ pub fn Page.stop_watching(mut p: Page) {
 
 /// What Key("FilmLength:...") says: which film, and how long it is.
 pub fn film_length(key: str) -> Option<(str, f64)> { film_said("FilmLength:", key) }
-
-/// What Key("FilmAct:...") says: which action, and the part it's for.
-pub fn film_act(key: str) -> Option<(str, Clip)> {
-    if !key.starts_with("FilmAct:") { return .None }
-    let words = txt.words_of(key[8..key.len()].clone())
-    if words.len() != 3 { return .None }
-    let .Some(from) = seconds_in(words[1]) else { return .None }
-    let .Some(to) = seconds_in(words[2]) else { return .None }
-    if to < from + SHORTEST { return .None }
-    .Some((words[0].clone(), Clip { from, to: .Some(to) }))
-}
 
 /// What Key("FilmBeats:...") says: which film, and where its counts are to begin, in the longer thing's time.
 pub fn film_beats(key: str) -> Option<(str, f64)> { film_said("FilmBeats:", key) }

@@ -4,10 +4,8 @@ namespace dance_ui
 const NONSENSE: str = "The server's answer didn't make sense. Reload the page."
 
 pub struct Model {
-    pub page: kit.Page = kit.Page {}
+    pub page: Page = Page {}
     pub dance: Dance = Dance {}
-    /// The canvas keeps its rows between events, including most playback ticks.
-    pub redraw: bool = false
 }
 
 @derive(Copy)
@@ -76,10 +74,10 @@ pub struct Dance {
     pub fetching_stage: str = "",
     pub stage_people: Vec<dance.Dancer> = [],
     pub stage_forms: Vec<dance.Formation> = [],
-    pub picked: kit.Selection = kit.Selection {},
+    pub picked: Selection = Selection {},
     pub working: Option<WorkingStage> = .None,
-    pub glide: kit.Glide = kit.Glide {},
-    pub twist: kit.Twist = kit.Twist {},
+    pub glide: Glide = Glide {},
+    pub twist: Twist = Twist {},
     pub stage_size: Option<dance.StageSize> = .None,
     /// Where in the song the formations were opened, in seconds.
     pub stage_at: f64 = 0.0,
@@ -118,7 +116,7 @@ priv fn Model.take_dance(mut m: Model, body: str) {
     m.dance.view = v.clone()
     // The one open shows a line-up made or thrown away elsewhere since the kept list.
     if m.watching() is .Some(w) && w.lineup != before {
-        m.page.ask(kit.Request { op: "filmLineup", body: std.json.encode(FilmLineup { film: "video-${w.id}", lineup: w.lineup.clone() }) })
+        m.page.ask(Request { op: "filmLineup", body: std.json.encode(FilmLineup { film: "video-${w.id}", lineup: w.lineup.clone() }) })
     }
     m.dance.known = true
     m.page.stage = .Ready
@@ -170,19 +168,18 @@ fn Model.keep_dance(mut m: Model) {
 }
 
 /// What the page says, for Move the Butte.
-pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
+pub fn dance_heard(mut m: Model, e: Event) -> bool {
     match e {
         .Went(text) => {
             m.dance.fetching_stage = ""
-            m.page.ask(kit.Request { op: "closeStage" })
+            m.page.ask(Request { op: "closeStage" })
             m.dance.place = std.json.decode<DancePlace>(text) catch { std.json.Bad { .. } => return false }
             m.page.trouble = ""
             if m.page.stage == .Loading && !m.dance.known { for key in ["dates", "mine", "view"] { m.page.recall(key) }; m.page.ask_who() }
             m.ready_music()
             m.ready_film()
             m.ready_leaders()
-            m.page.scroll_to_top()
-        },
+                },
         .Remembered(a) => {
             if a.key == "dates" {
                 if a.is_good() && !m.dance.dates.is_known() { let _ = m.take_dates(a.body) }
@@ -216,19 +213,19 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
             m.page.put_in_address(false, body)
         },
         .Key(key) if key.starts_with("FilmLength:") => {
-            let .Some((film, seconds)) = kit.film_length(key) else { return true }
+            let .Some((film, seconds)) = film_length(key) else { return true }
             let id = film.strip_prefix("video-") ?? ""
             if !id.is_empty() && m.film_long(id).is_none() { m.dance.lengths.push((id.clone(), seconds)) }
         },
         .Key(key) if key.starts_with("FilmBeats:") => {
-            let .Some((film, first)) = kit.film_beats(key) else { return true }
+            let .Some((film, first)) = film_beats(key) else { return true }
             m.count_from(film.strip_prefix("video-") ?? "", first)
         },
         .Key("ReopenStage") => { update_dance(mut m, .Stage); return true },
         .Key(key) if key.ends_with("Sound") => m.music_key(key),
         .Filled(f) if f.id == "names" => { m.rename_dancers(f); return true },
         .Filled(f) if f.id == "make" || f.id == "restart" => {
-            if f.id == "restart" { m.page.ask(kit.Request { op: "closeStage" }) }
+            if f.id == "restart" { m.page.ask(Request { op: "closeStage" }) }
             m.start_formations(f, f.id == "restart")
         },
         .Filled(f) if f.id == "dancer" => {
@@ -237,14 +234,13 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
         },
         .Filled(f) => m.dance_filled(f),
         .Look { back } => { if back || !m.dance.dates.is_known() { m.look_at_dates() }; if back || m.awaits_video() { m.page.look_again("/api/dance") } },
-        .Typed(_) | .Added(_) | .Key(_) | .NewsOver | .Changed => return true,
+        .Key(_) => return true,
         _ => return false,
     }
-    m.redraw = true
     true
 }
 
-priv fn Model.dance_answered(mut m: Model, a: kit.Answer) {
+priv fn Model.dance_answered(mut m: Model, a: Answer) {
     if a.key == "dates" {
         if a.is_good() && m.take_dates(a.body) { m.page.keep("dates", a.body) }
         else if !m.dance.dates.is_known() { m.dance.dates_trouble = if a.status == 0 { "No connection, so the dates can't be shown yet." } else { "The dates can't be shown just now." } }
@@ -293,7 +289,6 @@ priv fn Model.dance_go_to(mut m: Model, place: DancePlace) {
     m.ready_music()
     m.ready_film()
     m.ready_leaders()
-    m.page.scroll_to_top()
 }
 
 priv fn Model.ready_leaders(mut m: Model) { if m.dance.place.screen == "leaders" { m.page.get("leaders", "/api/dance/leaders") } }
@@ -335,7 +330,7 @@ priv const LINK_OFF: str = "Turn the link off"
 /// Asks for the piece's crew link: the one working, or a new one.
 priv fn Model.ask_crew_link(mut m: Model, piece: str, fresh: bool) {
     m.page.trouble = ""
-    m.page.ask(kit.Request { op: "fetch", key: "crew", method: "POST", path: "/api/dance/crew/$piece", body: std.json.encode(dance.CrewAsk { fresh }) })
+    m.page.ask(Request { op: "fetch", key: "crew", method: "POST", path: "/api/dance/crew/$piece", body: std.json.encode(dance.CrewAsk { fresh }) })
 }
 
 priv fn Model.offer_crew_link(mut m: Model) {
@@ -351,7 +346,7 @@ priv fn Model.crew_chosen(mut m: Model, id: str, way: str) {
     if id == "crew-new" { m.ask_crew_link(link.piece, true) }
     else if id == "crew-off" {
         m.dance.crew_link = .None
-        m.page.ask(kit.Request { op: "fetch", key: "crew-off", method: "DELETE", path: "/api/dance/crew/${link.piece}" })
+        m.page.ask(Request { op: "fetch", key: "crew-off", method: "DELETE", path: "/api/dance/crew/${link.piece}" })
     }
     else if way == SEND_LINK { m.page.share(link.path, "${dance.piece_name(link.piece)}: the videos, music and dates") }
     else if way == NEW_LINK { m.page.confirm("crew-new", "Make a new link?", "The one you've sent stops working, for everyone who has it.", NEW_LINK) }
@@ -360,7 +355,7 @@ priv fn Model.crew_chosen(mut m: Model, id: str, way: str) {
 
 priv fn Model.change_leader(mut m: Model, piece: str, email: str, on: bool) {
     m.page.trouble = ""
-    m.page.ask(kit.Request { op: "fetch", key: "leaders", method: "POST", path: "/api/dance/leaders", body: std.json.encode(dance.Leading { piece: piece.clone(), email: email.clone(), on }) })
+    m.page.ask(Request { op: "fetch", key: "leaders", method: "POST", path: "/api/dance/leaders", body: std.json.encode(dance.Leading { piece: piece.clone(), email: email.clone(), on }) })
 }
 
 priv const JUST_ME: str = "Just me"
@@ -397,19 +392,19 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         .Film => {
             let choices = m.whose(true)
             if choices.is_empty() { return }
-            m.page.show_form(kit.a_form("film", "Add a video", "Straight from the phone that filmed it. Its music says which piece it is: that piece's song is found in the recording and put over it, without the noise of the room.", "Send",
-                [kit.Field { label: "Recording", kind: "video" }, kit.Field { label: "Title", hint: "Walk-on with counts" }]))
+            m.page.show_form(a_form("film", "Add a video", "Straight from the phone that filmed it. Its music says which piece it is: that piece's song is found in the recording and put over it, without the noise of the room.", "Send",
+                [Field { label: "Recording", kind: "video" }, Field { label: "Title", hint: "Walk-on with counts" }]))
         },
         .Retitle(i) => {
             let all = m.dance.view.videos_for(m.dance.view.prefs.pieces)
             if i >= all.len() { return }
             m.dance.editing = all[i].id.clone()
             m.dance.above = if i > 0 { all[i - 1].id.clone() } else { "" }
-            let fields: Vec<kit.Field> = [kit.Field { label: "Title", value: all[i].title.clone() }]
-            if i > 0 { fields.push(kit.Field { label: "Place in the list", kind: "choice", value: STAY, choices: [STAY, MOVE_UP] }) }
+            let fields: Vec<Field> = [Field { label: "Title", value: all[i].title.clone() }]
+            if i > 0 { fields.push(Field { label: "Place in the list", kind: "choice", value: STAY, choices: [STAY, MOVE_UP] }) }
             let choices = m.whose(true)
-            fields.push(kit.Field { label: "Piece", value: if all[i].piece.is_empty() { choices.get_cloned(0) ?? "" } else { dance.piece_name(all[i].piece) }, kind: "choice", choices })
-            m.page.show_form(kit.Form { id: "video", title: "Edit the video", ok: "Save", extra: "Remove", fields })
+            fields.push(Field { label: "Piece", value: if all[i].piece.is_empty() { choices.get_cloned(0) ?? "" } else { dance.piece_name(all[i].piece) }, kind: "choice", choices })
+            m.page.show_form(Form { id: "video", title: "Edit the video", ok: "Save", extra: "Remove", fields })
         },
         .Music(i) => { let all = dance.pieces(); if i < all.len() { m.dance_go_to(DancePlace { screen: "music", piece: all[i].id.clone() }) } },
         .Cue(i) => m.jump_to_cue(i),
@@ -430,18 +425,18 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         .OwnTick(i) => { if i < m.dance.view.prefs.own.len() { let one = m.dance.view.prefs.own[i].clone(); m.change_dance(dance.Change { kind: "own-tick", id: one.id.clone(), on: !one.done }) } },
         .Add => {
             m.dance.editing = ""
-            let fields: Vec<kit.Field> = [kit.Field { label: "To-do", hint: "Buy knee pads" }]
+            let fields: Vec<Field> = [Field { label: "To-do", hint: "Buy knee pads" }]
             let choices: Vec<str> = [JUST_ME]
             for name in m.whose(true) { choices.push("$name dancers") }
-            if choices.len() > 1 { fields.push(kit.Field { label: "For", value: JUST_ME, kind: "choice", choices }) }
-            m.page.show_form(kit.Form { id: "add", title: "Add a to-do", ok: "Add", fields })
+            if choices.len() > 1 { fields.push(Field { label: "For", value: JUST_ME, kind: "choice", choices }) }
+            m.page.show_form(Form { id: "add", title: "Add a to-do", ok: "Add", fields })
         },
         .Reword(i) => {
             let .Some(one) = m.dance.shown().get_cloned(i) else { return }
             m.dance.editing = one.id.clone()
             let choices = m.whose(true)
             let value = dance.piece_name(one.piece ?? "")
-            m.page.show_form(kit.Form { id: "post", title: "A to-do for dancers", ok: "Save", extra: "Remove", fields: [kit.Field { label: "To-do", value: one.text.clone() }, kit.Field { label: "Piece", value, kind: "choice", choices }] })
+            m.page.show_form(Form { id: "post", title: "A to-do for dancers", ok: "Save", extra: "Remove", fields: [Field { label: "To-do", value: one.text.clone() }, Field { label: "Piece", value, kind: "choice", choices }] })
         },
         .OwnReword(i) => {
             if i >= m.dance.view.prefs.own.len() { return }
@@ -450,7 +445,7 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
             let choices = m.whose(false)
             let value = if one.piece is .Some(id) { dance.piece_name(id) } else { "No piece" }
             if !choices.contains(value) { choices.push(value.clone()) }
-            m.page.show_form(kit.Form { id: "own", title: "Your to-do", ok: "Save", extra: "Remove", fields: [kit.Field { label: "To-do", value: one.text.clone() }, kit.Field { label: "Piece", value, kind: "choice", choices }] })
+            m.page.show_form(Form { id: "own", title: "Your to-do", ok: "Save", extra: "Remove", fields: [Field { label: "To-do", value: one.text.clone() }, Field { label: "Piece", value, kind: "choice", choices }] })
         },
         .Map(i) => { if i < m.dance.dates.events.len() { m.page.open(m.dance.dates.events[i].place.map()) } },
         .Official => m.page.open(m.dance.dates.official),
@@ -478,13 +473,12 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
             m.dance.leading = all[i].id.clone()
             let choices: Vec<str> = [SOMEONE_ELSE]
             for who in b.people { if !b.leaders.contains(dance.Leader { piece: all[i].id.clone(), email: who.clone() }) { choices.push(who.clone()) } }
-            let fields: Vec<kit.Field> = if choices.len() == 1 { [] } else { [kit.Field { label: "Someone who has been here", kind: "choice", value: SOMEONE_ELSE, choices }] }
-            fields.push(kit.Field { label: if fields.is_empty() { "Their email" } else { "Or their email" } })
-            m.page.show_form(kit.a_form("leader", "Who leads ${all[i].name}?", "They can post its videos and change its music.", "Add", fields))
+            let fields: Vec<Field> = if choices.len() == 1 { [] } else { [Field { label: "Someone who has been here", kind: "choice", value: SOMEONE_ELSE, choices }] }
+            fields.push(Field { label: if fields.is_empty() { "Their email" } else { "Or their email" } })
+            m.page.show_form(a_form("leader", "Who leads ${all[i].name}?", "They can post its videos and change its music.", "Add", fields))
         },
         .NotLeader(i) => { if m.dance.board is .Some(b) && i < b.leaders.len() { m.change_leader(b.leaders[i].piece, b.leaders[i].email, false) } },
     }
-    m.redraw = true
 }
 
 /// Opens the video that the address names, once it's known, and closes any other.
@@ -495,8 +489,8 @@ priv fn Model.ready_film(mut m: Model) {
     for v in m.dance.view.videos {
         if v.id != id || !v.ready { continue }
         m.page.trouble = ""
-        let clip = kit.clip_in(m.dance.place.from, m.dance.place.to)
-        m.page.watch(kit.Film { key: "video-$id", version: v.version.clone(), path: "/api/dance/videos/$id/file", title: v.title.clone(), link: "/?show=videos&video=$id", clip, within: m.song_of(v) })
+        let clip = clip_in(m.dance.place.from, m.dance.place.to)
+        m.page.watch(Film { key: "video-$id", version: v.version.clone(), path: "/api/dance/videos/$id/file", title: v.title.clone(), link: "/?show=videos&video=$id", clip, within: m.song_of(v) })
         if v.songOffset.is_some() {
             m.dance.fetching_stage = "filmstage:${v.piece}"
             m.page.snapshot(m.dance.fetching_stage, "/api/dance/stage/${v.piece}")
@@ -520,18 +514,18 @@ fn Model.watching(m: Model) -> Option<dance.Video> {
 }
 
 /// Where a video is in its piece's song, with the song's cues and its beat, when the Scala app's server found the song in it.
-priv fn Model.song_of(m: Model, v: dance.Video) -> Option<kit.Within> {
+priv fn Model.song_of(m: Model, v: dance.Video) -> Option<Within> {
     let .Some(offset) = v.songOffset else { return .None }
-    let .Some(one) = m.dance.view.music_of(v.piece) else { return .Some(kit.Within { name: "Song", offset }) }
-    let marks: Vec<kit.Mark> = []
-    for c in one.sheet.cues { marks.push(kit.Mark { at: c.at, name: c.name.clone() }) }
+    let .Some(one) = m.dance.view.music_of(v.piece) else { return .Some(Within { name: "Song", offset }) }
+    let marks: Vec<Mark> = []
+    for c in one.sheet.cues { marks.push(Mark { at: c.at, name: c.name.clone() }) }
     let track = if one.song.is_some() { "music-${v.piece}" } else { "" }
     let movable = m.is_dancer() && m.dance.view.leads.contains(v.piece)
-    let changes: Vec<kit.BeatChange> = []
+    let changes: Vec<BeatChange> = []
     let grids = one.sheet.grids()
-    for i in 1..grids.len() { changes.push(kit.BeatChange { from: grids[i].from, since: grids[i].since, perMinute: grids[i].bpm, first: grids[i].first }) }
-    let beats: Option<kit.Beats> = if one.sheet.measured() { .Some(kit.Beats { perMinute: one.sheet.bpm, first: one.sheet.firstBeat, movable, changes }) } else { .None }
-    .Some(kit.Within { name: "Song", offset, track, marks, beats })
+    for i in 1..grids.len() { changes.push(BeatChange { from: grids[i].from, since: grids[i].since, perMinute: grids[i].bpm, first: grids[i].first }) }
+    let beats: Option<Beats> = if one.sheet.measured() { .Some(Beats { perMinute: one.sheet.bpm, first: one.sheet.firstBeat, movable, changes }) } else { .None }
+    .Some(Within { name: "Song", offset, track, marks, beats })
 }
 
 /// Whether they're looking at a video that's still being made.
@@ -541,10 +535,10 @@ priv fn Model.awaits_video(m: Model) -> bool {
 }
 
 /// Whether the form was one of these.
-priv fn Model.video_filled(mut m: Model, f: kit.Filled) -> bool {
+priv fn Model.video_filled(mut m: Model, f: Filled) -> bool {
     if f.id != "film" && f.id != "video" && f.id != "remove-video" { return false }
     m.page.trouble = ""
-    if f.id == "remove-video" { m.page.ask(kit.Request { op: "fetch", key: "video", method: "DELETE", path: "/api/dance/videos/${m.dance.editing}" }); return true }
+    if f.id == "remove-video" { m.page.ask(Request { op: "fetch", key: "video", method: "DELETE", path: "/api/dance/videos/${m.dance.editing}" }); return true }
     if f.id == "film" {
         // The kind, size and name are the page's to say. Someone who leads one piece films it; for anyone else, the
         // server hears which from the music.
@@ -561,12 +555,12 @@ priv fn Model.video_filled(mut m: Model, f: kit.Filled) -> bool {
     }
     let w = dance.VideoWords { piece, title: (f.values.get(0) ?? "").trim().clone() }
     if w.problem() is .Some(why) { m.page.trouble = why.clone(); return true }
-    m.page.ask(kit.Request { op: "fetch", key: "video", method: "POST", path: path.clone(), body: std.json.encode(w) })
-    if f.values.len() == 3 && (f.values.get(1) ?? "") == MOVE_UP { m.page.ask(kit.Request { op: "fetch", key: "video", method: "POST", path: "$path/swap/${m.dance.above}", body: "{}" }) }
+    m.page.ask(Request { op: "fetch", key: "video", method: "POST", path: path.clone(), body: std.json.encode(w) })
+    if f.values.len() == 3 && (f.values.get(1) ?? "") == MOVE_UP { m.page.ask(Request { op: "fetch", key: "video", method: "POST", path: "$path/swap/${m.dance.above}", body: "{}" }) }
     true
 }
 
-priv fn Model.dance_filled(mut m: Model, f: kit.Filled) {
+priv fn Model.dance_filled(mut m: Model, f: Filled) {
     if m.music_filled(f) || m.video_filled(f) { return }
     if f.id == "save" || f.id == "follow" { m.to_calendar(f.id, f.values.get(0) ?? ""); return }
     if f.id.starts_with("crew") { m.crew_chosen(f.id, f.values.get(0) ?? ""); return }

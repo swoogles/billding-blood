@@ -184,19 +184,6 @@ async function up(env = {}) {
   throw Error('server not up: ' + log)
 }
 const down = () => new Promise(r => { server.once('exit', r); server.kill('SIGKILL') })
-// The Scala apps at 8080 on the same database, from `sbt host/stage` in billding-software.
-async function scalaUp() {
-  const at = process.env.SCALA ?? path.join(__dirname, '../../billding-software/target/out/jvm/scala-3.9.0/host/universal/stage/bin/host')
-  let said = ''
-  const scala = spawn(at, [], { cwd: '/', stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: process.env.HOME, JAVA_HOME: process.env.JAVA_HOME ?? '',
-    PORT: '8080', DB_NAME: DB, DB_USER: process.env.USER, AUTH_SIGNING_KEY: crypto.randomBytes(32).toString('base64'), AUTH_ADMIN_EMAILS: 'admin@example.com', AUTH_DEV_LOGIN: 'true', HELP_DATA_KEY } })
-  for (const s of [scala.stdout, scala.stderr]) s.on('data', d => { said += d })
-  process.on('exit', () => scala.kill())
-  await until('the Scala apps are up', async () => {
-    if (scala.exitCode !== null) throw Error(said.slice(-1500))
-    return (await fetch('http://127.0.0.1:8080/__health')).ok
-  }, 30_000)
-}
 // As Fly stops it. Its exit code.
 const stop = () => new Promise(r => { server.once('exit', r); server.kill('SIGTERM'); setTimeout(() => r('still running'), LONG).unref() })
 
@@ -328,4 +315,4 @@ async function oldSayings(domain, expect = true) {
   }
 }
 
-module.exports = { oldSayings, held, hold, keeper, uploads, mail, pushes, pushAt, run, scalaUp, up, down, stop, sql, nap, check, until, signOut, shot, ready, serverErrors, serverLog: () => log, HELP_DATA_KEY, DB, PORT, LONG }
+module.exports = { oldSayings, held, hold, keeper, uploads, mail, pushes, pushAt, run, up, down, stop, sql, nap, check, until, signOut, shot, ready, serverErrors, serverLog: () => log, HELP_DATA_KEY, DB, PORT, LONG }

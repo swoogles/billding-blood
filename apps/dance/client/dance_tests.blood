@@ -4,7 +4,7 @@ test "the stage selection, clock, song and pending edits survive the wire" {
     let s = State {}
     s.m.page.stage = .Ready
     s.m.page.now = "2026-12-24T17:00:00Z"
-    s.m.page.sound = kit.Sound { state: "ready", at: 1.25 }
+    s.m.page.sound = dance_ui.Sound { state: "ready", at: 1.25 }
     s.m.page.sync.waiting = 3
     s.m.dance.picked.ids = ["7", "2"]
     s.m.dance.stage_piece = "uprising"
@@ -25,7 +25,7 @@ test "signed out choices stay on this device" {
     on(mut s, .Press(.Piece(0)), mut c)
     assert s.m.dance.view.prefs.pieces == [dance.pieces()[0].id.clone()]
     assert s.m.page.sync.waiting == 0
-    let order = std.json.decode<kit.Request>(s.orders[0])?
+    let order = std.json.decode<dance_ui.Request>(s.orders[0])?
     assert order.op == "keep" && order.key == "mine"
 }
 
@@ -36,7 +36,7 @@ test "the same choice signed in is queued before refreshing" {
     let c = web.Cmds.new<Msg>()
     on(mut s, .Press(.Piece(0)), mut c)
     assert s.m.page.sync.waiting == 1
-    let order = std.json.decode<kit.Request>(s.orders[0])?
+    let order = std.json.decode<dance_ui.Request>(s.orders[0])?
     assert order.op == "write" && order.path == "/api/dance/changes"
     on(mut s, .Heard(r#"{"kind":12,"text":"back"}"#), mut c)
     assert s.m.page.sync.stale && s.m.page.sync.looking.is_empty()

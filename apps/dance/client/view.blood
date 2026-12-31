@@ -18,10 +18,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         v.attr("name", "heard")
         v.on(web.INPUT) { e => .Some(.Heard(e.value.clone())) }
     }
-    let m = dance_ui.Model { dance: s.m.dance.clone(), page: s.m.page.clone() }
-    // Give the row builders unbounded lines; the browser does the wrapping.
-    m.page.width = 1000000.0
-    m.page.widest = m.page.width
+    let m = s.m
     let rows = m.rows<Action>()
     let screen = m.dance.screen()
     let title = match screen {
@@ -52,7 +49,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     }
 }
 
-priv fn button(b: kit.Button<Action>, mut v: web.View<Msg>) {
+priv fn button(b: dance_ui.Button<Action>, mut v: web.View<Msg>) {
     if b.msg is .Dance(what) {
         v.button(b.key, b.label, .Press(what), class: if b.kind == .Primary { "primary" } else { "" })
     } else {
@@ -60,48 +57,46 @@ priv fn button(b: kit.Button<Action>, mut v: web.View<Msg>) {
     }
 }
 
-/// The same decisions about what a dancer or a leader may see, with native
-/// checkboxes, headings and buttons in place of the canvas drawing commands.
-priv fn row(r: kit.Row<Action>, mut v: web.View<Msg>) {
+/// One row, with native checkboxes, headings and buttons.
+priv fn row(r: dance_ui.Row<Action>, mut v: web.View<Msg>) {
     match r {
         .Heading(name) => v.h2() { v => v.text(name) },
         .Hero { big, about } => v.div(class: "hero") { v =>
             v.el("strong") { v => v.text(big) }
             v.text(about)
         },
-        .Chips(lines) => v.div(class: "chips") { v =>
-            for line in lines { for chip in line { v.span() { v => v.text(chip.text) } } }
+        .Chips(chips) => v.div(class: "chips") { v =>
+            for chip in chips { v.span() { v => v.text(chip) } }
         },
         .Note(text) => v.p() { v => v.text(text) },
-        .Text { lines, detail, .. } => {
-            v.p() { v => v.text(std.text.join(lines, " ")) }
-            v.el("small") { v => v.text(std.text.join(detail, " ")) }
+        .Text { text, detail } => {
+            v.p() { v => v.text(text) }
+            v.el("small") { v => v.text(detail) }
         },
         .Press(b) => button(b, mut v),
         .Line { text, buttons } => v.div(class: "line") { v =>
             if !text.is_empty() { v.text(text) }
             for b in buttons { button(b, mut v) }
         },
-        .Card { head, text, foot, buttons, .. } => v.div(class: "card") { v =>
-            v.el("strong") { v => v.text(std.text.join(head, " ")) }
-            v.p() { v => v.text(std.text.join(text, "\n")) }
+        .Card { head, text, foot, buttons } => v.div(class: "card") { v =>
+            v.el("strong") { v => v.text(head) }
+            v.p() { v => v.text(text) }
             if !foot.is_empty() { v.el("small") { v => v.text(foot) } }
             v.div(class: "line") { v => for b in buttons { button(b, mut v) } }
         },
-        .Check { name, detail, checked, msg, beside, .. } => v.div(class: "line card") { v =>
+        .Check { name, detail, checked, msg, beside } => v.div(class: "line card") { v =>
             v.div(class: "choice") { v =>
                 if msg is .Dance(what) {
-                    let label = std.text.join(name, " ")
                     v.label() { v =>
-                        v.checkbox("check", label, checked) { _ => .Press(what) }
-                        v.text(label)
+                        v.checkbox("check", name, checked) { _ => .Press(what) }
+                        v.text(name)
                     }
                 }
-                v.el("small") { v => v.text(std.text.join(detail, " ")) }
+                v.el("small") { v => v.text(detail) }
             }
             if beside is .Some(b) { button(b, mut v) }
         },
-        .Pick { label, after, detail, msg, beside, .. } => {
+        .Pick { label, after, detail, msg, beside } => {
             v.div(class: "line") { v =>
                 if msg is .Dance(what) { v.button("pick", "$label$after", .Press(what), class: "choice") }
                 if beside is .Some(b) { button(b, mut v) }
@@ -111,7 +106,7 @@ priv fn row(r: kit.Row<Action>, mut v: web.View<Msg>) {
         .Jump { label, after, on, msg } => if msg is .Dance(what) {
             v.button("cue", "$label · $after", .Press(what), class: if on { "cue primary" } else { "cue" })
         },
-        _ => {},
+        .Gap => {},
     }
 }
 

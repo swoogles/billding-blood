@@ -1,4 +1,4 @@
-// Timers, in a strip above the bottom bar: each counts down, then rings until it's stopped. kit/timers.blood is the other half.
+// Timers, in a strip above the bottom bar: each counts down, then rings until it's stopped. Feasts' cooking (apps/feasts) is the other half.
 // They're kept on the device by when they end, so a reload or a trip to another page loses nothing. They can only ring while
 // the page is open, so the screen is kept on until they're done.
 import { awake } from './awake.js'

@@ -78,7 +78,7 @@ async function piece(url, key, init = {}, { tries = TRIES, giveUp = GIVE_UP } = 
   }
 }
 
-// Fetches a file (as kit/sound.blood's Track says) and keeps it, saying how many percent there is so far. Gives
+// Fetches a file (as dance_ui/sound.blood's Track says) and keeps it, saying how many percent there is so far. Gives
 // { status, blob, kept }: `kept` is false when the device wouldn't.
 export async function fetchFile({ key, version, path, size }, soFar) {
   const pieces = []

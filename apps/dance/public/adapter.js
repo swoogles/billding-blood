@@ -1,5 +1,6 @@
-// The page interface used by web/apps/dance/app.js and stage.js. These modules
-// already know how to recover drafts, move dancers and follow a recording.
+// Between the island and the page: the island's orders (Request in dance_ui/page.blood) carried out, and what
+// happened told back to it, one event a render. app.js and stage.js, which recover drafts, move dancers and follow
+// a recording, use `begin`, `tell` and `soundNow`.
 import { menu } from './menu.js'
 import { forms } from './form.js'
 import { taken } from './photos.js'

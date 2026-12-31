@@ -1,0 +1,276 @@
+/// The page around Move the Butte, and what passes between them. The island can't reach the network, the
+/// address bar or the device's storage itself: it queues requests, which apps/dance/public/adapter.js carries
+/// out, and hears what happened.
+namespace dance_ui
+
+/// Something for the page to do. `op` is:
+/// - fetch, or write (a change the page keeps until the server has it): both come back as an [[Answer]]
+/// - snapshot (a private copy kept on the device, see [[Page.snapshot]])
+/// - url (put `body` in the address), or leave (go to another page of this site)
+/// - keep and recall: something kept on the device by `key`
+/// - form (show the [[Form]] in `body`), news (say `body` for a few seconds)
+/// - share (a link in `path`, with `body` saying what it is), open (`path`, in a tab of its own)
+/// - follow (the calendar feed at `path` here, in the device's own calendar), submit (go to `path` by POST)
+/// - awake (keep the screen on when `method` is "on")
+/// - straight (send the file a form had, whose name is `body`, to where it's kept; `again` is what to say about it)
+/// - sound and song (see sound.blood), film (see film.blood)
+/// - anything else, which the stage (apps/dance/public/app.js) carries out
+@derive(std.Json)
+pub struct Request {
+    pub op: str,
+    pub key: str = "",
+    pub method: str = "",
+    pub path: str = "",
+    pub body: str = "",
+    /// How many times to try when the server can't be reached. More than one only if doing it twice is harmless.
+    pub tries: u64 = 1,
+    /// What to put back in the box if it's turned down.
+    pub again: str = "",
+    /// How many seconds to wait for an answer, when it's more than the usual 15.
+    pub patience: u64 = 0,
+}
+
+/// How a fetch went. `status` is 0 when the server couldn't be reached. For something recalled, 404
+/// means it isn't on this device.
+@derive(std.Json)
+pub struct Answer {
+    pub key: str,
+    pub status: u64,
+    pub body: str,
+}
+
+pub fn Answer.is_good(a: Answer) -> bool { a.status >= 200 && a.status < 300 }
+
+/// What went wrong, for a person.
+pub fn Answer.why(a: Answer) -> str {
+    if a.status == 0 { "Couldn't reach the server. Try again." }
+    else if a.body.is_empty() || a.body.len() > 200 { "That didn't work (${a.status})." }
+    else { a.body.clone() }
+}
+
+/// A form for the page to show (web/form.js). It answers with [[Filled]].
+@derive(std.Json)
+pub struct Form {
+    pub id: str,
+    pub title: str,
+    pub fields: Vec<Field>,
+    pub ok: str,
+    pub about: str = "",
+    /// Another thing to do instead, if any. It's red, as removing something is, unless it's `mild`.
+    pub extra: str = "",
+    pub mild: bool = false,
+    /// Whether `ok` can't be undone.
+    pub danger: bool = false,
+}
+
+/// `kind` is text, choice, picker, sheet (a bottom sheet of full-width actions), video or sound. A text
+/// field's `choices` are offered as it's typed. Files come back as a name for [[Page.send_straight]] or
+/// [[Page.send_sound]], or "" for none.
+@derive(std.Json)
+pub struct Field {
+    pub label: str,
+    pub value: str = "",
+    pub kind: str = "text",
+    pub accept: str = "",
+    pub capture: str = "",
+    pub choices: Vec<str> = [],
+    pub suggest: str = "",
+    pub tones: Vec<u32> = [],
+    /// Secondary labels, kept separate from the values sent back.
+    pub captions: Vec<str> = [],
+    pub hint: str = "",
+}
+
+@derive(std.Json)
+pub struct Filled {
+    pub id: str,
+    pub extra: bool,
+    pub values: Vec<str>,
+}
+
+/// Who is signed in.
+@derive(std.Json)
+priv struct Me { email: str }
+
+/// A start for ids that no other page has, and how many changes are left from an earlier visit.
+@derive(std.Json)
+priv struct Hello {
+    app: str,
+    seed: str,
+    waiting: u64,
+}
+
+/// What the page says happened, that the app may care about.
+pub enum Event {
+    /// Where the address says someone is, as JSON.
+    Went(str),
+    Answered(Answer),
+    /// Something kept on the device from before.
+    Remembered(Answer),
+    Filled(Filled),
+    /// Time to look at the server again. `back` is when the page is shown again or the signal returns,
+    /// and not when some time has passed.
+    Look { back: bool },
+    Key(str),
+    /// The time is now what [[Page.now]] says.
+    Tick,
+    /// [[Page.sound]] is different: see sound.blood.
+    Sounded,
+    /// Already dealt with.
+    Nothing,
+    Own { kind: u32, text: str },
+    /// It didn't make sense.
+    Bad,
+}
+
+/// Where the page is with what it shows.
+@derive(Copy, Eq, Show)
+pub enum Stage { Loading, SignedOut, Failed, Ready }
+
+pub struct Page {
+    pub app: str = "",
+    /// The email signed in here, once known.
+    pub who: str = "",
+    /// What went wrong, if something did.
+    pub trouble: str = "",
+    pub seed: str = "",
+    pub made: u64 = 0,
+    /// The time when the page last said it, as 2026-12-22T17:30:00Z.
+    pub now: str = "",
+    /// Whether the screen is being kept on.
+    pub awake: bool = false,
+    pub stage: Stage = Stage.Loading,
+    pub sync: Sync = Sync {},
+    pub outbox: Vec<str> = [],
+    /// The key of the video being watched, if any.
+    pub film: str = "",
+    /// What's loaded to play, as its key and version, and how that's going.
+    pub track: str = "",
+    pub sound: Sound = Sound {},
+}
+
+pub fn Page.ask(mut p: Page, r: Request) { p.outbox.push(std.json.encode(r)) }
+
+/// An id for something new, made here so sending it twice is harmless.
+pub fn Page.new_id(mut p: Page) -> str {
+    p.made += 1
+    "${p.seed}-${p.made}"
+}
+
+/// The same, for a table whose ids are UUIDs.
+pub fn Page.new_uuid(mut p: Page) -> str {
+    p.made += 1
+    let start = if p.seed.len() >= 24 { p.seed[0..24].clone() } else { "00000000-0000-4000-8000-" }
+    let end = "${p.made}"
+    while end.len() < 12 { end = "0$end" }
+    "$start$end"
+}
+
+pub fn Page.get(mut p: Page, key: str, path: str) {
+    p.ask(Request { op: "fetch", key: key.clone(), method: "GET", path: path.clone(), tries: 3 })
+}
+
+/// Large private JSON with an `owner` matching /api/me. Status 203 means the
+/// last local snapshot was used. Never treat cached permissions as authority.
+pub fn Page.snapshot(mut p: Page, key: str, path: str) {
+    p.ask(Request { op: "snapshot", key: key.clone(), path: path.clone() })
+}
+
+/// Has the page keep something on the device, to show next time at once or with no signal.
+pub fn Page.keep(mut p: Page, key: str, body: str) { p.ask(Request { op: "keep", key: key.clone(), body: body.clone() }) }
+
+/// Asks for what was kept. It comes as [[Event.Remembered]].
+pub fn Page.recall(mut p: Page, key: str) { p.ask(Request { op: "recall", key: key.clone() }) }
+
+pub fn Page.show_form(mut p: Page, form: Form) {
+    let body = std.json.encode(form)
+    p.ask(Request { op: "form", body })
+}
+
+pub fn a_form(id: str, title: str, about: str, ok: str, move fields: Vec<Field>) -> Form { Form { id: id.clone(), title: title.clone(), about: about.clone(), ok: ok.clone(), fields: move fields } }
+
+/// A few things to do or choose between, which happen as soon as one is picked. `now` is the one it is already.
+pub fn Page.show_sheet(mut p: Page, id: str, title: str, about: str, now: str, move choices: Vec<str>) {
+    p.show_form(a_form(id, title, about, "", [Field { label: title.clone(), kind: "sheet", value: now.clone(), choices: move choices }]))
+}
+
+/// Asks before doing something that can't be undone. A yes comes as [[Event.Filled]] with this `id`.
+pub fn Page.confirm(mut p: Page, id: str, title: str, about: str, yes: str) {
+    p.show_form(Form { id: id.clone(), title: title.clone(), about: about.clone(), ok: yes.clone(), fields: [], danger: true })
+}
+
+/// Passes on a link: the phone's share sheet where there is one, else copied.
+pub fn Page.share(mut p: Page, link: str, what: str) { p.ask(Request { op: "share", path: link.clone(), body: what.clone() }) }
+
+/// Opens a page, here or on another site, in a tab of its own.
+pub fn Page.open(mut p: Page, link: str) { p.ask(Request { op: "open", path: link.clone() }) }
+
+/// Keeps the screen on, or lets it turn off again.
+pub fn Page.stay_awake(mut p: Page, on: bool) {
+    if p.awake == on { return }
+    p.awake = on
+    p.ask(Request { op: "awake", method: if on { "on" } else { "off" } })
+}
+
+/// Sends the original a form had to `path`: see sendStraight in web/files.js for what the server is asked, and
+/// [[Answer]] `key` for how it went. `about` is JSON that goes along, and `most` is how many bytes it may have.
+pub fn Page.send_straight(mut p: Page, key: str, path: str, file: str, about: str, most: u64) {
+    p.ask(Request { op: "straight", key: key.clone(), path: path.clone(), method: "$most", body: file.clone(), again: about.clone() })
+}
+
+/// Has the device's own calendar follow the feed at `path` on this site.
+pub fn Page.follow(mut p: Page, path: str) { p.ask(Request { op: "follow", path: path.clone() }) }
+
+/// Goes to `path` on this site as a plain form's button would, by POST, so the server's answer, such as a redirect
+/// to another site to say yes to something there, is where the page goes next.
+pub fn Page.submit(mut p: Page, path: str) { p.ask(Request { op: "submit", path: path.clone() }) }
+
+/// Puts `place`, as JSON, in the address. `push` adds a step for the back button.
+pub fn Page.put_in_address(mut p: Page, push: bool, place: str) {
+    p.ask(Request { op: "url", method: if push { "push" } else { "replace" }, body: place.clone() })
+}
+
+pub fn Page.say(mut p: Page, news: str) { p.ask(Request { op: "news", body: news.clone() }) }
+
+/// Finds out who is signed in: from the device at once, then from the server.
+pub fn Page.ask_who(mut p: Page) {
+    if p.who.is_empty() { p.recall("who") }
+    p.get("who", "/api/me")
+}
+
+/// Deals with `a` if it's about who is signed in.
+priv fn Page.took_who(mut p: Page, a: Answer, kept: bool) -> bool {
+    if a.key != "who" { return false }
+    if !a.is_good() { return true }
+    if kept { if p.who.is_empty() { p.who = a.body.clone() } }
+    else if (try std.json.decode<Me>(a.body)).ok() is .Some(me) { p.who = me.email.clone(); p.keep("who", me.email) }
+    true
+}
+
+/// Hears something from the page: deals with what's the same everywhere, and hands on the rest.
+/// The kinds are numbered as adapter.js tells them.
+pub fn Page.hear(mut p: Page, kind: u32, text: str) -> Event {
+    if kind == 2 { .Went(text.clone()) }
+    else if kind == 3 || kind == 15 {
+        let a = std.json.decode<Answer>(text) catch { std.json.Bad { .. } => return .Bad }
+        if p.took_who(a, kind == 15) { .Nothing } else if kind == 15 { .Remembered(a) } else { .Answered(a) }
+    } else if kind == 4 { .Key(text.clone()) }
+    else if kind == 8 {
+        let hello = std.json.decode<Hello>(text) catch { std.json.Bad { .. } => return .Bad }
+        p.app = hello.app.clone()
+        p.seed = hello.seed.clone()
+        p.sync.waiting = hello.waiting
+        .Nothing
+    } else if kind == 11 {
+        let filled = std.json.decode<Filled>(text) catch { std.json.Bad { .. } => return .Bad }
+        .Filled(filled)
+    } else if kind == 12 { .Look { back: text == "back" } }
+    else if kind == 17 {
+        p.now = text.clone()
+        .Tick
+    } else if kind == 20 {
+        p.sound = std.json.decode<Sound>(text) catch { std.json.Bad { .. } => return .Bad }
+        .Sounded
+    }
+    else { .Own { kind, text: text.clone() } }
+}

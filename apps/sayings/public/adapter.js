@@ -5,8 +5,8 @@ import { hold, sendPhotos, showPhotos } from './photos.js'
 
 const island = document.getElementById('sayings'), saved = kept('sayings')
 
-// 1. What the island opens with (sayings.client.Told): an id for this page's writes, now and when the clock changes (as web/page.js
-//    tells canvas apps), and what this device remembers under the canvas page's keys: the name they sign with, whom they last quoted.
+// 1. What the island opens with (sayings.client.Told): an id for this page's writes, now and when the clock changes, and what
+//    this device remembers under the canvas page's keys: the name they sign with, whom they last quoted.
 const offset = ms => -60 * new Date(ms).getTimezoneOffset(), month = 30 * 86_400_000, turns = [{ from: 0, offset: offset(0) }]
 for (let at = 0, end = Date.now() + 24 * month; at < end; at += month) {
   if (offset(at) === offset(at + month)) continue

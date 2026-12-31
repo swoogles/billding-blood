@@ -1,4 +1,4 @@
-// Chosen files sent straight to where they're kept, one after another, keeping the screen on: web/page.js's `straight`, and a
+// Chosen files sent straight to where they're kept, one after another, keeping the screen on, for a
 // blood-web page's adapter. Each goes by sendStraight to `path`, or, where the app has resumable routes at `multipart`, by sendParts
 // when it's over 8 MiB or is being resumed (`about.resume`, its upload's id). Nothing is made smaller: what's sent is the file.
 //   progress(label, done, total)  how far, for a bar

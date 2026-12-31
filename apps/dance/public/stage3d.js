@@ -2,7 +2,7 @@
 // `source` says each frame, so the flat stage stays the one place things are worked out: where everyone is, who's picked
 // and who this person is. Stage units throughout; the world's y is the stage's turned round, so the audience is at less y
 // and the view from it has the stage's right on the right, as on the flat stage.
-import { aim, orbit, ease, seeing, seen, programs, buffer, layout, lathe } from '/view3d.js'
+import { aim, orbit, ease, seeing, seen, programs, buffer, layout, lathe } from './view3d.js'
 
 const COMMON = `#version 300 es
 precision highp float;

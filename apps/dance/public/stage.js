@@ -1,8 +1,8 @@
-import { filmstrip } from '/filmstrip.js'
-import { trackpad } from '/trackpad.js'
-import { tell, soundNow } from '/page.js'
-import { keptFile } from '/files.js'
-import { stage3d, pathsThrough, CAMERAS } from '/stage3d.js'
+import { filmstrip } from './filmstrip.js'
+import { trackpad } from './trackpad.js'
+import { tell, soundNow } from './adapter.js'
+import { keptFile } from './files.js'
+import { stage3d, pathsThrough, CAMERAS } from './stage3d.js'
 
 const pick = (action, data = {}) => tell(4, 'Pick:' + JSON.stringify({ action, ...data }))
 export function picks({ body }) { document.querySelector('#formations[open]')?.showPicks(JSON.parse(body).ids) }

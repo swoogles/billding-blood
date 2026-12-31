@@ -1,4 +1,4 @@
-/* What Vault looks like. Colors come from /next/theme.css (kit/theme.blood), in Vault's own (indigo, Pop); this says where things go
+/* What Vault looks like. Colors come from /next/theme.css (tools/theme.mjs), in Vault's own (indigo, Pop); this says where things go
    and how big. The video player (web/film.js) and photo viewer (web/photos.js) are the canvas page's own, with their look from the
    end of web/page.css, as it's drawn there. */
 html { height: 100% }

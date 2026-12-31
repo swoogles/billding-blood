@@ -1,4 +1,4 @@
-// Records from the microphone, for any app: see kit/tape.blood.
+// Records from the microphone, for any page's adapter (Discuss's, for one).
 import { awake } from './awake.js'
 
 // What browsers record, best first. Older iPhones only do MP4.

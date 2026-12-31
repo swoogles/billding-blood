@@ -8,7 +8,7 @@ import { sendStraight, keptFile, fetchWhole, forgetFiles } from './files.js'
 
 const island = document.getElementById('discuss'), saved = kept('distributeddiscussion')
 
-// 1. When this device's clock changes, for when each turn was sent (discuss.client.Clock), as web/page.js tells canvas apps.
+// 1. When this device's clock changes, for when each turn was sent (discuss.client.Clock).
 const offset = ms => -60 * new Date(ms).getTimezoneOffset(), month = 30 * 86_400_000, turns = [{ from: 0, offset: offset(0) }]
 for (let at = 0, end = Date.now() + 24 * month; at < end; at += month) {
   if (offset(at) === offset(at + month)) continue
@@ -84,7 +84,7 @@ new MutationObserver(() => {
   }, failed)
 }).observe(island, { subtree: true, childList: true, attributes: true })
 
-// 4. Sharing the invite (data-share, data-share-text) as web/page.js does: the share sheet, or else copied.
+// 4. Sharing the invite (data-share, data-share-text) as every page does: the share sheet, or else copied.
 document.addEventListener('click', async e => {
   const button = e.target.closest?.('[data-share]')
   if (!button) return

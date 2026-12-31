@@ -1,4 +1,4 @@
-/* What Lists looks like. Colors come from /next/theme.css (kit/theme.blood), in Lists' own (clover, Pop); this says where things go and how big. */
+/* What Lists looks like. Colors come from /next/theme.css (tools/theme.mjs), in Lists' own (clover, Pop); this says where things go and how big. */
 html { height: 100% }
 body {
   margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);

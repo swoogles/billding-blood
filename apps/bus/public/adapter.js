@@ -122,7 +122,7 @@ document.addEventListener('scroll', e => { if (e.target === list) stopped() }, t
 document.addEventListener('touchstart', e => { held = !!list?.contains(e.target) }, { capture: true, passive: true })
 for (const e of ['touchend', 'touchcancel']) document.addEventListener(e, () => { if (held) { held = false; stopped() } }, true)
 
-// 3. Nearest to me (data-locate), and sharing a trip (data-share, data-share-text) as web/page.js does: the share sheet, or else copied.
+// 3. Nearest to me (data-locate), and sharing a trip (data-share, data-share-text) as every page does: the share sheet, or else copied.
 document.addEventListener('click', async e => {
   if (e.target.closest?.('[data-locate]')) {
     if (!navigator.geolocation) return tell('here 0')

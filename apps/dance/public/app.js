@@ -1,7 +1,7 @@
-import { begin, tell } from '/page.js'
+import { begin, tell } from './adapter.js'
 import { stage, closeStage, picks, stageNote, filmStage, filmLineup, stagePlay } from './stage.js'
-import { drafts } from '/drafts.js'
-import { kept } from '/outbox.js'
+import { drafts } from './drafts.js'
+import { kept } from './outbox.js'
 
 // Shared links from the Scala page keep their fragment across the redirect.
 const legacy = location.hash.slice(1).toLowerCase()

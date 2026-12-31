@@ -1,4 +1,4 @@
-/* What Help looks like. Colors come from /next/theme.css (kit/theme.blood), in Help's own (lagoon); this says where things go and how big. */
+/* What Help looks like. Colors come from /next/theme.css (tools/theme.mjs), in Help's own (lagoon); this says where things go and how big. */
 html { height: 100% }
 body {
   margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);

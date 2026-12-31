@@ -1,4 +1,4 @@
-/* What School looks like. Colors come from /next/theme.css (kit/theme.blood), in School's own (crayon, Pop); this says where things go and how big. */
+/* What School looks like. Colors come from /next/theme.css (tools/theme.mjs), in School's own (crayon, Pop); this says where things go and how big. */
 html { height: 100% }
 body {
   margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);

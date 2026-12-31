@@ -1,4 +1,4 @@
-// Plays one thing at a time, for any app: see kit/sound.blood. It's kept on the device (files.js), and the lock screen,
+// Plays one thing at a time, for any app: see dance_ui/sound.blood. It's kept on the device (files.js), and the lock screen,
 // headphones and speakers can work it.
 import { fetchFile, fetchWhole, forgetFiles, keptFile, sendFile } from './files.js'
 import { beatsOf } from './tempo.js'

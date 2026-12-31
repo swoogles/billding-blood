@@ -1,4 +1,4 @@
-/* What Hali looks like. Colors come from /next/theme.css (kit/theme.blood), in Hali's own (fuchsia, Pop: plum ink and edges, a
+/* What Hali looks like. Colors come from /next/theme.css (tools/theme.mjs), in Hali's own (fuchsia, Pop: plum ink and edges, a
    sunny highlight); this says where things go and how big. Everything is under main or the bar, since the film player over the page
    has its own look and names (card.css). */
 html { height: 100% }

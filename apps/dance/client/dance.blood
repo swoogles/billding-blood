@@ -1,7 +1,6 @@
 namespace dance.client
 
-/// Keep the rehearsal controller shared. Only its data travels through the island:
-/// no canvas, virtual list, measured rows or other apps' state.
+/// The rehearsal controller's data, as it travels through the island.
 @derive(std.Json)
 priv struct Rehearsal {
     place: dance_ui.DancePlace
@@ -21,7 +20,7 @@ priv struct Rehearsal {
     working: Option<dance_ui.WorkingStage>
     x: f64
     y: f64
-    twist: kit.Twist
+    twist: dance_ui.Twist
     size: Option<dance.StageSize>
     at: f64
     piece: str
@@ -60,8 +59,8 @@ priv fn restore(d: Rehearsal) -> dance_ui.Dance {
         view: d.view.clone(), known: d.known, mine: d.mine.clone(), past: d.past, editing: d.editing.clone(),
         tapped: d.tapped.clone(), marking: d.marking,
         fetching_stage: d.fetching.clone(), stage_people: d.people.clone(), stage_forms: d.forms.clone(),
-        picked: kit.Selection { ids: d.picked.clone() }, working: d.working.clone(),
-        glide: kit.Glide { x: d.x, y: d.y }, twist: d.twist, stage_size: d.size,
+        picked: dance_ui.Selection { ids: d.picked.clone() }, working: d.working.clone(),
+        glide: dance_ui.Glide { x: d.x, y: d.y }, twist: d.twist, stage_size: d.size,
         stage_at: d.at, stage_piece: d.piece.clone(), starting: d.starting.clone(), saving: d.saving,
         leading: d.leading.clone(), board: d.board.clone(), above: d.above.clone(), lengths, crew_link: d.crew_link.clone()
     }
@@ -77,7 +76,7 @@ priv struct Session {
     who: str
     trouble: str
     track: str
-    sound: kit.Sound
+    sound: dance_ui.Sound
     film: str
     waiting: u64
     looking: str
@@ -108,12 +107,12 @@ impl web.Wire for State {
     }
     fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
         let .Ok(t) = try std.json.decode<Session>(src.str()?) else { fail .BadData }
-        let page = kit.Page {
-            app: "dance", width: 720.0, height: 800.0,
+        let page = dance_ui.Page {
+            app: "dance",
             stage: match t.stage { "Ready" => .Ready, "Failed" => .Failed, "SignedOut" => .SignedOut, _ => .Loading },
             now: t.now.clone(), seed: t.seed.clone(), made: t.made, who: t.who.clone(), trouble: t.trouble.clone(),
             track: t.track.clone(), sound: t.sound.clone(), film: t.film.clone(),
-            sync: kit.Sync { waiting: t.waiting, looking: t.looking.clone(), looks: t.looks, early: t.early, stale: t.stale }
+            sync: dance_ui.Sync { waiting: t.waiting, looking: t.looking.clone(), looks: t.looks, early: t.early, stale: t.stale }
         }
         State { m: dance_ui.Model { page, dance: restore(t.dance) }, serial: t.serial, orders: t.orders.clone() }
     }

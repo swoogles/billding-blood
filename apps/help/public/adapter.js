@@ -11,7 +11,7 @@ const island = document.getElementById('help'), keep = kept('help')
 // How the browser and the server answered, each in the hidden field the island named for it.
 const subscribed = teller(island, 'subscribed'), sent = teller(island, 'sent')
 
-// Now, the time zone, and when this device's clock changes (help.client.Clock), as web/page.js tells canvas apps.
+// Now, the time zone, and when this device's clock changes (help.client.Clock).
 const offset = ms => -60 * new Date(ms).getTimezoneOffset(), month = 30 * 86_400_000, turns = [{ from: 0, offset: offset(0) }]
 for (let at = 0, end = Date.now() + 24 * month; at < end; at += month) {
   if (offset(at) === offset(at + month)) continue

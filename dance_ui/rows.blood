@@ -1,0 +1,83 @@
+/// What a screen of Move the Butte is made of, row by row. apps/dance/client draws each as HTML, and the browser does the
+/// wrapping, so text is kept as one line, with runs of spaces made one, except where someone wrote line breaks.
+namespace dance_ui
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Plain, Primary, Chosen, Danger, Quiet }
+
+/// Something to press. `key` is its name among the ones beside it.
+pub struct Button<Msg> {
+    pub key: str,
+    pub label: str,
+    pub msg: Msg,
+    pub kind: Kind = Kind.Plain,
+}
+
+pub enum Row<Msg> {
+    Gap,
+    Heading(str),
+    Note(str),
+    Press(Button<Msg>),
+    /// One of many to choose from. `after` follows the label, `detail` goes below, and `beside` is something
+    /// else to do with it.
+    Pick { label: str, after: str, detail: str, msg: Msg, beside: Option<Button<Msg>> },
+    /// Something to check off, or with an option row, to turn on.
+    Check { name: str, detail: str, checked: bool, msg: Msg, beside: Option<Button<Msg>> },
+    /// Something to read, with small print below.
+    Text { text: str, detail: str },
+    /// Something to read, in a box of its own: a line about it, the text as it was written, and small print beside
+    /// what else to do with it.
+    Card { head: str, text: str, foot: str, buttons: Vec<Button<Msg>> },
+    /// Somewhere to jump to. `after` is beside it, and `on` says it's where they are.
+    Jump { label: str, after: str, on: bool, msg: Msg },
+    /// Something said, with things to do about it.
+    Line { text: str, buttons: Vec<Button<Msg>> },
+    /// Small facts side by side.
+    Chips(Vec<str>),
+    /// A figure to see from across a room, and what it's of.
+    Hero { big: str, about: str },
+}
+
+/// `text` with the line breaks someone wrote, each line squished.
+priv fn as_written(text: str) -> str {
+    let lines: Vec<str> = []
+    if text.trim().is_empty() { return "" }
+    for line in text.trim().lines() { lines.push(txt.squished(line)) }
+    std.text.join(lines, "\n")
+}
+
+/// A row to pick, with nothing else to it.
+pub fn pick<Msg>(label: str, move msg: Msg) -> Row<Msg> {
+    .Pick { label: label.clone(), after: "", detail: "", msg: move msg, beside: .None }
+}
+
+pub fn check_row<Msg>(name: str, detail: str, checked: bool, move msg: Msg, move beside: Option<Button<Msg>>) -> Row<Msg> {
+    .Check { name: txt.squished(name), detail: txt.squished(detail), checked, msg: move msg, beside: move beside }
+}
+
+pub fn card_row<Msg>(head: str, text: str, foot: str, move buttons: Vec<Button<Msg>>) -> Row<Msg> {
+    .Card { head: txt.squished(head), text: as_written(text), foot: foot.clone(), buttons: move buttons }
+}
+
+/// Text to read, with small print below it.
+pub fn noted_row<Msg>(text: str, detail: str) -> Row<Msg> {
+    .Text { text: as_written(text).replace("\n", " "), detail: txt.squished(detail) }
+}
+
+/// `text` as a note, if there's anything to it.
+pub fn note_rows<Msg>(text: str) -> Vec<Row<Msg>> {
+    let said = txt.squished(text)
+    if said.is_empty() { [] } else { [.Note(said)] }
+}
+
+pub fn chips_row<Msg>(chips: Vec<str>) -> Row<Msg> { .Chips(chips.filter { c => !c.is_empty() }) }
+
+test "rows keep what was written as the canvas page wrapped it, without wrapping" {
+    let card: Row<u64> = card_row("  Sat  ·  10am ", "Dress rehearsal\n\n  Main   hall ", "", [])
+    assert card is .Card { head, text, .. } && head == "Sat · 10am" && text == "Dress rehearsal\n\nMain hall"
+    assert note_rows<u64>("   ").is_empty()
+    let text: Row<u64> = noted_row("One\ntwo", " a  b ")
+    assert text is .Text { text, detail } && text == "One two" && detail == "a b"
+    let chips: Row<u64> = chips_row(["Sat", "", "10am"])
+    assert chips is .Chips(c) && c == ["Sat", "10am"]
+}

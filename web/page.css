@@ -1,4 +1,4 @@
-/* What the page around every app looks like. The colors are in /theme.css, made from kit/theme.blood. */
+/* What the page around every app looks like. The colors are in /theme.css, made from tools/theme.mjs. */
 :root[data-theme=pop] { --paper: var(--lilac); --ink: var(--plum); --purple: var(--violet); --edge: var(--plum); --tint: var(--sun) }
 #form .picker { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:14px }
 #form .picker button { padding:6px; overflow-wrap:anywhere }
