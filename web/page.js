@@ -15,7 +15,7 @@ import { shining } from './shine.js'
 import { installed, look as lookForRelease } from './install.js'
 import { listen } from './live.js'
 import { kept, outbox } from './outbox.js'
-import { enclosed, holding, sendPhotos, sendToRead, showPhotos, taken } from './photos.js'
+import { enclosed, holding, sendPhotos, sendToRead, sharedDone, sharedIn, showPhotos, taken } from './photos.js'
 import { sendSound, sounds } from './sound.js'
 import { snapshot } from './files.js'
 import { tapes } from './tape.js'
@@ -303,6 +303,8 @@ const turning = dials(native, (key, at) => tellJson(EVENT.dialed, { key, at }))
 const drawings = new Map([['', moving]])
 let counting = 0
 const ops = {
+  'shared-in': async r => tellJson(EVENT.answer, { key: r.key, status: 200, body: JSON.stringify(await sharedIn()) }),
+  'shared-done': () => sharedDone(),
   drawing(r) {
     const placed = JSON.parse(r.body)
     if (!drawings.has(placed.key)) drawings.set(placed.key, drawing(native, () => {}))

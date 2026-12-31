@@ -2,7 +2,7 @@
 // them). Node plays the phone for the route checks. Chrome's virtual authenticator drives the actual page.
 const crypto = require('crypto')
 const fs = require('fs'), path = require('path')
-const { run, sql, check, until, tree, tap, held, hold, uploads, down, up, serverErrors, serverLog, shot, PORT, LONG } = require('./harness.cjs')
+const { run, sql, check, until, tree, tap, held, hold, uploads, down, up, serverErrors, serverLog, shot, ready, PORT, LONG } = require('./harness.cjs')
 
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 const RP = 'vault.localhost', ORIGIN = `http://${RP}:${PORT}`
@@ -271,6 +271,35 @@ async function trash(page, api) {
   sql(`DELETE FROM vault.items WHERE id IN ('${recent}', '${clip}'); DELETE FROM vault.links`)
 }
 
+// Photos and videos shared to it from another app arrive as the share sheet sends them, a form POSTed to /share-in,
+// which the service worker keeps on the device and opens the vault to offer. Once added, they're forgotten.
+async function sharedIn(page) {
+  const manifest = await (await page.request.get(`${ORIGIN}/app.webmanifest`)).json()
+  check('it offers to take photos and videos from the share sheet', manifest.share_target?.action === '/share-in' && manifest.share_target.method === 'POST' &&
+    manifest.share_target.params.files[0].name === 'media', manifest.share_target)
+  await ready(page)
+  await until('the service worker looks after the page', async () => await page.evaluate(() => !!navigator.serviceWorker.controller) || (await page.reload(), false))
+  const landed = await page.evaluate(async () => {
+    const form = new FormData()
+    for (const name of ['shared-1.jpg', 'shared-2.jpg']) form.append('media', new File([crypto.getRandomValues(new Uint8Array(1500))], name, { type: 'image/jpeg' }))
+    const r = await fetch('/share-in', { method: 'POST', body: form })
+    // Followed to the page, which comes from the device.
+    return r.ok && (await r.text()).includes('data-app="vault"')
+  })
+  check('kept, it opens the vault to add them', landed)
+  await page.goto(`${ORIGIN}/?shared=1`)
+  await until('offering them by name', async () => (await page.locator('#form').innerText().catch(() => '')).includes('2 photos and videos from the share sheet: shared-1.jpg, shared-2.jpg'))
+  await page.click('#form [value=ok]')
+  await until('added as originals', has(page, 'shared-1.jpg', 'shared-2.jpg'))
+  check('full size', sql("SELECT string_agg(bytes::text, ',') FROM vault.items WHERE name LIKE 'shared-%'") === '1500,1500')
+  await page.reload()
+  await until('open again', has(page, 'shared-1.jpg', 'Lock'))
+  check('and then forgotten', !(await page.locator('#form').evaluate(d => d.open)) && await page.evaluate(() => new Promise(done => {
+    const r = indexedDB.open('shared-in', 1)
+    r.onsuccess = () => { const g = r.result.transaction('files').objectStore('files').get('in'); g.onsuccess = () => { done(g.result === undefined); r.result.close() } }
+  })))
+}
+
 // A video is played straight from the bucket through short-lived links, never kept on the device, and asked for again
 // when its link runs out. Locking takes it away.
 async function playback(page, api) {
@@ -500,6 +529,7 @@ async function originals(page, other, api) {
   await page.setInputFiles('#form input[type=file][capture=environment]:not([multiple])', { ...photo, name: 'camera.jpg' })
   await page.click('#form [value=ok]')
   await until('the camera adds an original the same way', has(page, 'camera.jpg'))
+  await sharedIn(page)
   await choose([{ ...photo, name: 'peak.jpg' }, { name: 'skip.txt', mimeType: 'text/plain', buffer: Buffer.from('skip') }])
   await until('a partial batch reports only confirmed files', async () => (await page.innerText('#news')).includes('Added 1 before stopping'))
   await until('the confirmed file remains visible', has(page, 'peak.jpg'))

@@ -26,10 +26,34 @@ self.addEventListener('activate', e => e.waitUntil(
     .then(() => self.clients.claim())
     .then(() => { if (back) reopen() })))
 
+// Files from the share sheet, for an app with `"share": "files"` (tools/site.mjs): kept on the device as they came, until
+// the page has sent them (web/shared.js), and the page opened to say so.
+const keepShared = async request => {
+  const files = (await request.formData()).getAll('media').filter(f => f instanceof File && f.size > 0)
+  const db = await new Promise((done, failed) => {
+    const open = indexedDB.open('shared-in', 1)
+    open.onupgradeneeded = () => open.result.createObjectStore('files')
+    open.onsuccess = () => done(open.result)
+    open.onerror = () => failed(open.error)
+  })
+  await new Promise((done, failed) => {
+    const t = db.transaction('files', 'readwrite')
+    t.objectStore('files').put(files, 'in')
+    t.oncomplete = done
+    t.onerror = () => failed(t.error)
+  })
+  db.close()
+  return Response.redirect('/?shared=1', 303)
+}
+
 // Safari can throw the files away and leave this running, so a missing one means keeping them all again.
 let again = null
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url)
+  if (e.request.method === 'POST' && url.origin === location.origin && url.pathname === '/share-in') {
+    e.respondWith(keepShared(e.request).catch(() => Response.redirect('/?shared=0', 303)))
+    return
+  }
   if (e.request.method !== 'GET' || url.origin !== location.origin || !FILES.includes(url.pathname)) return
   // What the address says after the ? is for the page.
   e.respondWith(caches.open(CACHE).then(c => c.match(url.pathname)).then(r => {

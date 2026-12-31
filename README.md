@@ -92,6 +92,10 @@ been sent, set in the transaction that decides to: `wishes_told_at` for a Santa 
 
 1. `web/apps/<app>/`: `app.json`, `app.js`, `icon.svg`, then `node tools/icons.cjs <app>` for the PNGs. `app.js` calls
    `begin({ … })` from `/page.js`; the folder name is the app's ID, stamped into its page as `data-app`.
+   `"share": true` in `app.json` takes links from the phone's share sheet into the address; `"share": "files"` takes photos
+   and videos, which the service worker keeps on the device (`/share-in`) until the page has sent them: `Page.shared_in`
+   hands them over like a form's files, `Page.shared_done` forgets them. An installed app picks up a new share target only
+   when it's installed again.
 2. `server/apps.blood`: a line in `apps()`, its hundred route ids, and a case in `answer_app`; its routes in a file of its own.
 3. `client/app.blood`: a case in each `match`; its state and screens in two files of their own.
 4. `e2e/<app>.cjs` and its name in `e2e/suites.cjs`. If it needs a schema, see The database below.

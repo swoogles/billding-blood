@@ -396,6 +396,16 @@ pub fn Page.send_file(mut p: Page, key: str, path: str, file: str, most: u64) {
 /// confirmed count before the final answer. Each file can be far bigger than the server could carry: see
 /// sendStraight in web/files.js for what the server is asked, and [[Answer]] `key` for how it went. `about` is JSON
 /// that goes along each time, and `most` is how many bytes it may have. It takes as long as it takes, and the page says how far it is.
+/// Asks for what the share sheet left for this app (`"share": "files"` in its app.json), answering `key` with
+/// [[SharedIn]]: a `handle` for Page.send_straight, empty for none. They're kept on the device until [[Page.shared_done]].
+pub fn Page.shared_in(mut p: Page, key: str) { p.ask(Request { op: "shared-in", key: key.clone() }) }
+
+/// Forgets what the share sheet left, once it's sent.
+pub fn Page.shared_done(mut p: Page) { p.ask(Request { op: "shared-done" }) }
+
+@derive(std.Json)
+pub struct SharedIn { pub handle: str = "", pub names: Vec<str> = [] }
+
 pub fn Page.send_straight(mut p: Page, key: str, path: str, file: str, about: str, most: u64) {
     p.ask(Request { op: "straight", key: key.clone(), path: path.clone(), method: "$most", body: file.clone(), again: about.clone() })
 }

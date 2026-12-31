@@ -16,6 +16,29 @@ export function hold(files) {
   return name
 }
 export const holding = () => chosen.size > 0
+
+// What the share sheet left for this app (web/sw.js), held like a form's files: { handle, names }, or no handle for
+// none. They stay on the device until `sharedDone`, so signing in first loses nothing.
+const sharedStore = async (mode, act) => {
+  const db = await new Promise((done, failed) => {
+    const open = indexedDB.open('shared-in', 1)
+    open.onupgradeneeded = () => open.result.createObjectStore('files')
+    open.onsuccess = () => done(open.result)
+    open.onerror = () => failed(open.error)
+  })
+  try {
+    return await new Promise((done, failed) => {
+      const r = act(db.transaction('files', mode).objectStore('files'))
+      r.onsuccess = () => done(r.result)
+      r.onerror = () => failed(r.error)
+    })
+  } finally { db.close() }
+}
+export async function sharedIn() {
+  const files = await sharedStore('readonly', s => s.get('in')).catch(() => null) ?? []
+  return { handle: hold(files), names: files.map(f => f.name) }
+}
+export const sharedDone = () => sharedStore('readwrite', s => s.delete('in')).catch(() => {})
 // The files named `name`, which are off this page's hands.
 export function taken(name) {
   const files = chosen.get(name) ?? []

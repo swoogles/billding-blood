@@ -44,6 +44,9 @@ pub struct Vault {
     pub links: Option<Vec<SharedLink>> = .None,
     /// What's in the trash, while they're looking at it.
     pub trash: Option<Vec<Trashed>> = .None,
+    /// Whether it has looked for files from the share sheet, and their handle while they're offered or sent.
+    pub looked_shared: bool = false,
+    pub shared: str = "",
 }
 
 /// Something deleted, until it goes for good on `until`.
@@ -83,7 +86,13 @@ priv fn Model.vault_take(mut m: Model, body: str, append: bool) {
     if l.locked { m.vault_hide() }
     let viewing: Option<u64> = if l.locked { .None } else { m.vault.viewing }
     if !append || l.locked { m.vault = Vault { locked: l.locked, has_passkey: l.has_passkey, pending: l.pending.clone(), relists, viewing, clips: l.clips.clone(),
-        links: if l.locked { .None } else { m.vault.links.clone() }, trash: if l.locked { .None } else { m.vault.trash.clone() } } }
+        links: if l.locked { .None } else { m.vault.links.clone() }, trash: if l.locked { .None } else { m.vault.trash.clone() },
+        looked_shared: m.vault.looked_shared, shared: m.vault.shared.clone() } }
+    // Once it's open: anything shared to it is offered then.
+    if !l.locked && !m.vault.looked_shared {
+        m.vault.looked_shared = true
+        m.page.shared_in("shared-in")
+    }
     m.vault.more = l.more
     // A page that crossed with an upload can repeat one: each is shown once.
     for item in l.items { if !(m.vault.items.any { had => had.id == item.id }) { m.vault.items.push(item.clone()) } }
@@ -164,6 +173,10 @@ priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
         m.page.progress("", 0, 0)
         m.vault.busy = .None
         let n = m.vault.added
+        if a.is_good() && !m.vault.shared.is_empty() {
+            m.vault.shared = ""
+            m.page.shared_done()
+        }
         if a.is_good() {
             m.page.say("Added ${std.num.max(n, 1)}. Delete them from your phone's gallery if you don't want them there too.")
         } else {
@@ -226,6 +239,13 @@ priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
         },
         "trash" => if (try std.json.decode<TrashList>(a.body)).ok() is .Some(l) { m.vault.links = .None; m.vault.trash = .Some(l.items.clone()) },
         "restored" => { m.page.say("Restored."); m.page.get("trash", "/api/vault/trash") },
+        "shared-in" => {
+            let .Some(got) = (try std.json.decode<kit.SharedIn>(a.body)).ok() else { return }
+            if got.handle.is_empty() { return }
+            m.vault.shared = got.handle.clone()
+            let n = got.names.len()
+            m.page.show_form(kit.a_form("shared", "Add to the vault", "${if n == 1 { "1 photo or video" } else { "$n photos and videos" }} from the share sheet: ${txt.first_chars(std.text.join(got.names, ", "), 300)}. Kept full size, like any other.", "Add", []))
+        },
         "link-stopped" => { m.page.say("Stopped sharing."); m.page.get("links", "/api/vault/links") },
         "discard" => { m.vault.busy = .None; m.page.look_again(m.vault_path()) },
         "passkey-make" | "passkey-prove" => m.page.ask(kit.Request { op: a.key.clone(), key: "proof", body: a.body.clone() }),
@@ -255,8 +275,9 @@ pub fn vault_heard(mut m: Model, e: kit.Event) -> bool {
             if m.vault.locked || m.vault.busy.is_some() { return true }
             let about = if f.id.starts_with("resume:") {
                 std.json.encode(ResumeOriginal { resume: f.id[7..f.id.len()].clone() })
-            } else if f.id == "originals" { "{}" } else { return true }
-            let .Some(files) = f.values.get_view(0) else { return true }
+            } else if f.id == "originals" || f.id == "shared" { "{}" } else { return true }
+            let files = if f.id == "shared" { m.vault.shared.clone() } else { f.values.get_cloned(0) ?? "" }
+            if files.is_empty() { return true }
             m.page.look_away()
             m.vault.busy = .Some(.Add)
             m.vault.added = 0

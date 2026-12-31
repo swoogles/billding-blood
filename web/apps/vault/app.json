@@ -3,5 +3,6 @@
   "name": "Vault",
   "short_name": "Vault",
   "description": "Private photos and videos",
+  "share": "files",
   "offline": []
 }

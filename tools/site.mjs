@@ -66,8 +66,11 @@ for (const app of apps) {
   }
   fs.writeFileSync(`${to}/index.html`, fill(about.page ?? 'page.html', html))
   // An app that takes links from the share sheet (`"share": true`): they arrive in its address, as `?url=&text=&title=`.
+  // One that takes photos and videos (`"share": "files"`): its service worker keeps them, and opens it at `?shared=1`.
+  // An installed app learns of a new share target only when it's installed again.
   const manifest = JSON.parse(fill('app.webmanifest', json))
-  if (about.share) manifest.share_target = { action: '/', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } }
+  if (about.share === 'files') manifest.share_target = { action: '/share-in', method: 'POST', enctype: 'multipart/form-data', params: { files: [{ name: 'media', accept: ['image/*', 'video/*'] }] } }
+  else if (about.share) manifest.share_target = { action: '/', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } }
   fs.writeFileSync(`${to}/app.webmanifest`, JSON.stringify(manifest, null, 2) + '\n')
   // The service worker's list of files, and a version that changes when any of them does.
   // An app that isn't drawn by the Blood module names the few shared files it uses.
