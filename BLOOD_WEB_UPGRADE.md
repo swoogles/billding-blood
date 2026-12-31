@@ -220,7 +220,7 @@ the recipe anything a cheaper model would trip on, with the compiler's message a
   `Env`, private `Cmds`). `asked` now keeps each request in flight (`sent()`, `body()`), for tests. `e2e/harness.cjs` names WebKit's
   screenshots apart. School's suites and `page_trouble` pass in both browsers.
 
-### U5 dance (**ready**, after: U4)
+### U5 dance (**landed**, after: U4)
 Empty props; mostly the island: 341 lines, with no fetch, `on_fetch`, timer, shortcut or route.
 - Done: `apps/dance/client` is a member on the `6c5bf35` pin. Its `init` takes `()` (the page writes no props), `islands` and `web.abi.serve`
   became `app()` and `web.host.dispatch_prod(app(), …)`, and `app()` is `web.App.from("dance", init, draw, on)` with no `mount` or `listen`, since
@@ -233,7 +233,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 
 | Task | App | Size | Notes |
 | --- | --- | --- | --- |
-| U5 (**ready**) | dance | 0/0/0/0/0, 341 | Empty props; mostly the island. See its section above |
+| U5 (**landed**) | dance | 0/0/0/0/0, 341 | Empty props; mostly the island. See its section above |
 | U6 | traffic | 0/0/1/0/1, 390 | **landed** (no fetches, so no `asked`; `listen` declares the tick; the address is read in `mount`) |
 | U7 | highlights | 2/1/0/3/1, 385 | Drop `highlights.client.Press`'s own pointer-kind byte: read `web.PointerEvent.kind` |
 | U8 | bloodwins | 4/4/1/0/0, 477 | |
@@ -272,3 +272,7 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
   (the owner's choice, after OpenCode Go's weekly limit stopped the first U5–U7).
 - 2026-12-31: U6 landed: Traffic.
 - 2026-12-31: U20 landed (lead): Lists, springs, its live stream, the shine; all its suites in both browsers.
+- 2026-12-31: U5 landed: Dance. A baseline of `main` (old runtime, Blood 0.0.26) is built in `../bb-baseline` (detached at `50db2ad`,
+  database `bb_task_base`) to compare screenshots with: these were there before the port, so aren't a task's to fix: Lists' offline
+  shot taken mid-move, Traffic's highway shot taken before the road draws, the 320 px highway settings over the readout, WebKit's
+  plain sliders, and `list/preview` flaky on `main`. Its harness names WebKit's shots apart only if patched (as `e2e/harness.cjs` here).
