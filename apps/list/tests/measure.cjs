@@ -1,15 +1,13 @@
-// How soon each Lists is readable, and what it downloads, on the same server, data and machine: five cold visits (a new browser
+// How soon Lists is readable, and what it downloads: five cold visits (a new browser
 // profile each, signed in first by way of /api/me so nothing of the page is kept), then five warm ones (its service worker in charge).
 // Chromium, through its own record of the network. Readable is the first frame showing the first and fifth items of a list of twelve.
-//   node apps/list/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/list/tests/measure.cjs current|preview [runs]   (NET=4g)
+//   node apps/list/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/list/tests/measure.cjs [runs]   (NET=4g)
 process.env.WEB_DIR ??= 'out/list-preview/dist'
 const pw = require(process.env.PLAYWRIGHT ?? 'playwright')
-const which = process.argv[2], RUNS = Number(process.argv[3] ?? 5), NET = process.env.NET === '4g'
-if (!['current', 'preview'].includes(which)) { console.error('which build: current or preview'); process.exit(2) }
+const RUNS = Number(process.argv[2] ?? 5), NET = process.env.NET === '4g'
 const h = require('../../../e2e/harness.cjs')
-// The canvas page names what it drew in its #access layer; the preview's <main> is what's drawn.
 const LIST = 'measured'
-const [path, where] = which === 'current' ? [`/?list=${LIST}`, '#access'] : [`/next/index.html?list=${LIST}`, 'main']
+const path = `/next/index.html?list=${LIST}`, where = 'main'
 const median = xs => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
 
 async function signIn(ctx, site) {
@@ -38,7 +36,7 @@ async function visit(ctx, url) {
   }, where)
   await p.goto(url)
   await p.waitForFunction(() => window.__readable, null, { timeout: 15_000 })
-  // Both pages keep a stream of news open, so the network is never idle: what comes in the next moment is counted.
+  // The page keeps a stream of news open, so the network is never idle: what comes in the next moment is counted.
   await p.waitForTimeout(1500)
   return { p, ms: await p.evaluate(() => window.__readable), bytes, requests, served }
 }
@@ -68,7 +66,7 @@ async function visit(ctx, url) {
       await v.p.close()
     }
     const sum = vs => ({ ms: Math.round(median(vs.map(v => v.ms))), bytes: median(vs.map(v => v.bytes)), requests: median(vs.map(v => v.requests)), fromWorker: median(vs.map(v => v.served)), runs: vs.map(v => Math.round(v.ms)) })
-    console.log(JSON.stringify({ build: which, net: NET ? '4g' : 'loopback', chromium: browser.version(), cold: sum(cold), warm: sum(warm) }, null, 1))
+    console.log(JSON.stringify({ net: NET ? '4g' : 'loopback', chromium: browser.version(), cold: sum(cold), warm: sum(warm) }, null, 1))
   } finally {
     await browser.close()
     await h.down()

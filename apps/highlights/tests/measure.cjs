@@ -1,23 +1,15 @@
-// How soon each Highlights build is readable, and what it downloads: five cold visits (a new browser profile each), then five
+// How soon Highlights is readable, and what it downloads: five cold visits (a new browser profile each), then five
 // warm ones (the service worker in charge), opening the same highlight. Chromium, through its own record of the network.
-//   PLAYWRIGHT=out/browser-tests/node_modules/playwright node apps/highlights/tests/measure.cjs current
-//   PLAYWRIGHT=out/browser-tests/node_modules/playwright node apps/highlights/tests/measure.cjs pilot
-// Readable is the first frame whose words include the highlight's title and its file, which are drawn with its code:
-// the current page tells #words what it drew; the pilot's <main> is what's drawn.
+//   PLAYWRIGHT=out/browser-tests/node_modules/playwright node apps/highlights/tests/measure.cjs [runs]
+// Readable is the first frame whose <main> includes the highlight's title and its file, which are drawn with its code.
 const pw = require(process.env.PLAYWRIGHT ?? 'playwright'), fs = require('fs'), path = require('path')
 // NET=4g holds each page to 9 Mb/s down, 3 up and 40 ms each way; otherwise it's this machine's loopback.
-const which = process.argv[2], RUNS = Number(process.argv[3] ?? 5), NET = process.env.NET === '4g'
-if (!['current', 'pilot'].includes(which)) { console.error('which build: current or pilot'); process.exit(2) }
+const RUNS = Number(process.argv[2] ?? 5), NET = process.env.NET === '4g'
 
 async function site() {
-  if (which === 'pilot') {
-    const { serve } = require('../serve.cjs')
-    const s = await serve(path.join(__dirname, '../../../out/highlights-preview/site'))
-    return { url: s.url, where: 'main', done: () => s.close() }
-  }
-  const h = require('../../../e2e/harness.cjs')
-  await h.up()
-  return { url: `http://highlights.localhost:${h.PORT}`, where: '#words', done: () => h.down() }
+  const { serve } = require('../serve.cjs')
+  const s = await serve(path.join(__dirname, '../../../out/highlights-preview/site'))
+  return { url: s.url, where: 'main', done: () => s.close() }
 }
 
 const median = xs => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
@@ -66,7 +58,7 @@ async function visit(ctx, url, where, h) {
       await v.p.close()
     }
     const sum = vs => ({ ms: Math.round(median(vs.map(v => v.ms))), bytes: median(vs.map(v => v.bytes)), requests: median(vs.map(v => v.requests)), fromWorker: median(vs.map(v => v.served)), runs: vs.map(v => Math.round(v.ms)) })
-    console.log(JSON.stringify({ build: which, net: NET ? '4g' : 'loopback', highlight: h.id, chromium: browser.version(), cold: sum(cold), warm: sum(warm) }, null, 1))
+    console.log(JSON.stringify({ net: NET ? '4g' : 'loopback', highlight: h.id, chromium: browser.version(), cold: sum(cold), warm: sum(warm) }, null, 1))
   } finally {
     await browser.close()
     await s.done()

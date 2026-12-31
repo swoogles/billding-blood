@@ -1,5 +1,5 @@
-// Both Schools side by side, for looking at: the lunches at 390×760, 1180×760 and 1728×960, signed in, on the same data,
-// with today's allergens open and the form for a menu. Writes <dir>/{current,preview}-<width>[-what].png and <dir>/index.html pairing them.
+// School, for looking at: the lunches at 390×760, 1180×760 and 1728×960, signed in, then with today's allergens open and the
+// form for a menu. Writes <dir>/<width>[-what].png and <dir>/index.html laying them out by width.
 //   node apps/school/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/school/tests/shots.cjs <dir>
 process.env.WEB_DIR ??= 'out/school-preview/dist'
 const pw = require(process.env.PLAYWRIGHT ?? 'playwright'), fs = require('fs')
@@ -17,40 +17,33 @@ const SIZES = [[390, 760], [1180, 760], [1728, 960]]
     FROM generate_series(${today}, ${today} + 9, '1 day') d WHERE extract(isodow FROM d) < 6`)
   await h.up()
   const site = `http://school.family.localhost:${h.PORT}`, browser = await pw[process.env.BROWSER ?? 'chromium'].launch()
-  const pairs = []
+  const shots = []
   try {
     for (const [width, height] of SIZES) {
-      for (const [which, path, ready, allergens, add] of [
-        ['current', '/', '#words', '#access [aria-label*="Allergens"], #access *:not(:has(*))', 'Add a menu'],
-        ['preview', '/next/index.html', 'main', 'button:text-is("Allergens")', 'Add a menu'],
-      ]) {
-        const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2 })
-        const p = await ctx.newPage()
-        await p.goto(`${site}/auth/signin?return=${encodeURIComponent(path)}`)
-        await p.fill('form[action^="/dev-login"] input', 'admin@example.com')
-        await p.click('form[action^="/dev-login"] button')
-        await p.waitForFunction(where => (document.querySelector(where)?.textContent ?? '').includes('Bean chili'), ready, { timeout: 10_000 })
-        await p.waitForTimeout(600)
-        const shot = async what => { const f = `${which}-${width}${what}.png`; await p.screenshot({ path: `${dir}/${f}` }); return f }
-        const files = [await shot('')]
-        if (which === 'preview') {
-          await p.locator(allergens).first().click()
-          await p.waitForTimeout(200)
-          files.push(await shot('-allergens'))
-          await p.getByRole('button', { name: add }).click()
-          await p.waitForTimeout(200)
-          files.push(await shot('-add'))
-        }
-        pairs.push({ width, which, files })
-        await ctx.close()
-      }
+      const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2 })
+      const p = await ctx.newPage()
+      await p.goto(`${site}/auth/signin?return=${encodeURIComponent('/next/index.html')}`)
+      await p.fill('form[action^="/dev-login"] input', 'admin@example.com')
+      await p.click('form[action^="/dev-login"] button')
+      await p.waitForFunction(() => (document.querySelector('main')?.textContent ?? '').includes('Bean chili'), null, { timeout: 10_000 })
+      await p.waitForTimeout(600)
+      const shot = async what => { const f = `${width}${what}.png`; await p.screenshot({ path: `${dir}/${f}` }); return f }
+      const files = [await shot('')]
+      await p.locator('button:text-is("Allergens")').first().click()
+      await p.waitForTimeout(200)
+      files.push(await shot('-allergens'))
+      await p.getByRole('button', { name: 'Add a menu' }).click()
+      await p.waitForTimeout(200)
+      files.push(await shot('-add'))
+      shots.push({ width, files })
+      await ctx.close()
     }
   } finally {
     await browser.close()
     await h.down()
   }
-  const row = w => pairs.filter(p => p.width === w).map(p => p.files.map(f => `<figure><img src="${f}" width="${Math.min(w, 600)}"><figcaption>${f}</figcaption></figure>`).join('')).join('')
-  fs.writeFileSync(`${dir}/index.html`, `<!doctype html><meta charset="utf-8"><title>School, side by side</title><style>body{font:14px system-ui;display:grid;gap:24px}section{display:flex;gap:16px;align-items:start;overflow-x:auto}img{border:1px solid #ccc}</style>${SIZES.map(([w]) => `<h2>${w} px</h2><section>${row(w)}</section>`).join('')}`)
+  const row = w => shots.filter(s => s.width === w).map(s => s.files.map(f => `<figure><img src="${f}" width="${Math.min(w, 600)}"><figcaption>${f}</figcaption></figure>`).join('')).join('')
+  fs.writeFileSync(`${dir}/index.html`, `<!doctype html><meta charset="utf-8"><title>School</title><style>body{font:14px system-ui;display:grid;gap:24px}section{display:flex;gap:16px;align-items:start;overflow-x:auto}img{border:1px solid #ccc}</style>${SIZES.map(([w]) => `<h2>${w} px</h2><section>${row(w)}</section>`).join('')}`)
   console.log(`${dir}/index.html`)
   process.exit(0)
 })().catch(e => { console.error(e); process.exit(1) })

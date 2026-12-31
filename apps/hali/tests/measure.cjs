@@ -1,15 +1,13 @@
-// How soon each Hali is readable, and what it downloads, on the same server, data and machine: five cold visits (a new browser
+// How soon Hali is readable, and what it downloads: five cold visits (a new browser
 // profile each, signed in first by way of /api/me so nothing of the page is kept), then five warm ones (its service worker in charge).
-// Chromium, through its own record of the network. Readable is the first frame showing the first plan's card. Both are told the opening film was seen, so each opens on its list.
-//   node apps/hali/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/hali/tests/measure.cjs current|preview [runs]   (NET=4g)
+// Chromium, through its own record of the network. Readable is the first frame showing the first plan's card. It's told the opening film was seen, so it opens on its list.
+//   node apps/hali/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/hali/tests/measure.cjs [runs]   (NET=4g)
 process.env.WEB_DIR ??= 'out/hali-preview/dist'
 const pw = require(process.env.PLAYWRIGHT ?? 'playwright')
-const which = process.argv[2], RUNS = Number(process.argv[3] ?? 5), NET = process.env.NET === '4g'
-if (!['current', 'preview'].includes(which)) { console.error('which build: current or preview'); process.exit(2) }
+const RUNS = Number(process.argv[2] ?? 5), NET = process.env.NET === '4g'
 const h = require('../../../e2e/harness.cjs')
 const { standIns } = require('./shots.cjs')
-// The canvas page tells #words what it drew; the preview's <main> is what's drawn.
-const [path, where] = which === 'current' ? ['/', '#words'] : ['/next/index.html', 'main']
+const path = '/next/index.html', where = 'main'
 const median = xs => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
 
 async function signIn(ctx, site) {
@@ -48,7 +46,7 @@ async function visit(ctx, url) {
   await h.up({ HALI_CALENDARS: `${at}/mine.ics`, ANTHROPIC_API_KEY: 'stub-key', ANTHROPIC_URL: `${at}/v1/messages` })
   const site = `http://hali.localhost:${h.PORT}`, browser = await pw.chromium.launch()
   try {
-    // Every card made first, so both show the same.
+    // Every card made first, so every visit shows the same.
     const ctx0 = await browser.newContext()
     await signIn(ctx0, site)
     const p0 = await ctx0.newPage()
@@ -73,7 +71,7 @@ async function visit(ctx, url) {
       await v.p.close()
     }
     const sum = vs => ({ ms: Math.round(median(vs.map(v => v.ms))), bytes: median(vs.map(v => v.bytes)), requests: median(vs.map(v => v.requests)), fromWorker: median(vs.map(v => v.served)), runs: vs.map(v => Math.round(v.ms)) })
-    console.log(JSON.stringify({ build: which, net: NET ? '4g' : 'loopback', chromium: browser.version(), cold: sum(cold), warm: sum(warm) }, null, 1))
+    console.log(JSON.stringify({ net: NET ? '4g' : 'loopback', chromium: browser.version(), cold: sum(cold), warm: sum(warm) }, null, 1))
   } finally {
     await browser.close()
     await h.down()

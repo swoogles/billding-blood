@@ -1,14 +1,12 @@
-// How soon each Santa is readable, and what it downloads, on the same server, data and machine: five cold visits (a new browser
+// How soon Santa is readable, and what it downloads: five cold visits (a new browser
 // profile each, signed in first by way of /api/me so nothing of the page is kept), then five warm ones (its service worker in charge).
 // Chromium, through its own record of the network. Readable is the first frame showing whom they give to and their exchange.
-//   node apps/santa/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/santa/tests/measure.cjs current|preview [runs]   (NET=4g)
+//   node apps/santa/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/santa/tests/measure.cjs [runs]   (NET=4g)
 process.env.WEB_DIR ??= 'out/santa-preview/dist'
 const pw = require(process.env.PLAYWRIGHT ?? 'playwright')
-const which = process.argv[2], RUNS = Number(process.argv[3] ?? 5), NET = process.env.NET === '4g'
-if (!['current', 'preview'].includes(which)) { console.error('which build: current or preview'); process.exit(2) }
+const RUNS = Number(process.argv[2] ?? 5), NET = process.env.NET === '4g'
 const h = require('../../../e2e/harness.cjs')
-// The canvas page tells #words what it drew; the preview's <main> is what's drawn.
-const [path, where] = which === 'current' ? ['/', '#words'] : ['/next/index.html', 'main']
+const path = '/next/index.html', where = 'main'
 const ANA = 'ana@example.com', BEN = 'ben@measure.example.com', CAM = 'cam@measure.example.com'
 const X = '00000000-0000-4000-8000-000000005b01', NOW = '00000000-0000-4000-8000-000000005b02'
 const median = xs => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
@@ -73,7 +71,7 @@ async function visit(ctx, url) {
       await v.p.close()
     }
     const sum = vs => ({ ms: Math.round(median(vs.map(v => v.ms))), bytes: median(vs.map(v => v.bytes)), requests: median(vs.map(v => v.requests)), fromWorker: median(vs.map(v => v.served)), runs: vs.map(v => Math.round(v.ms)) })
-    console.log(JSON.stringify({ build: which, net: NET ? '4g' : 'loopback', chromium: browser.version(), cold: sum(cold), warm: sum(warm) }, null, 1))
+    console.log(JSON.stringify({ net: NET ? '4g' : 'loopback', chromium: browser.version(), cold: sum(cold), warm: sum(warm) }, null, 1))
   } finally {
     await browser.close()
     await h.down()
