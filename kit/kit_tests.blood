@@ -227,3 +227,9 @@ test "thumbnails go three to a row on a phone, more on a wider screen, and the l
     let .Thumbs { tiles: first, .. } = page_of(1200.0).thumb_rows(tiles)[0] else { assert false; return }
     assert first.len() > 3
 }
+
+test "an action on a part says which, and only a part that makes sense" {
+    let .Some((action, clip)) = film_act("FilmAct:clip 6 7.2") else { assert false; return }
+    assert action == "clip" && clip.from == 6.0 && clip.to == .Some(7.2)
+    assert film_act("FilmAct:clip 6 6.2").is_none() && film_act("FilmAct:clip 6").is_none() && film_act("FilmAct:clip soon 7").is_none() && film_act("FilmLength:x 3").is_none()
+}

@@ -80,10 +80,10 @@ run(async person => {
   await film(p, 'v.pause() ?? (v.currentTime = 1.5)')
   await nap(100)
   await p.locator('#film .part').getByRole('button', { name: 'Repeat this 8' }).click()
-  await until('the eight, from where the video begins', async () => (await p.locator('#film .part output').allInnerTexts()).join() === '0:00,0:03.5')
+  await until('the eight, from where the video begins', async () => (await p.locator('#film .part .nudge output').allInnerTexts()).join() === '0:00,0:03.5')
   await p.locator('#film').getByRole('button', { name: 'Add the next 8' }).click()
-  await until('and the next', async () => (await p.locator('#film .part output').allInnerTexts()).join() === '0:00,0:07.5')
-  await p.locator('#film .part').getByRole('button', { name: 'Stop repeating' }).click()
+  await until('and the next', async () => (await p.locator('#film .part .nudge output').allInnerTexts()).join() === '0:00,0:07.5')
+  await p.locator('#film .part').getByRole('button', { name: 'Clear' }).click()
 
   // Full screen takes the counts and the hops with it.
   await p.locator('#film').getByRole('button', { name: 'Full screen' }).click()
@@ -122,7 +122,7 @@ run(async person => {
   await p.evaluate(() => { navigator.share = async it => { window.shared = it } })
   await film(p, 'v.pause() ?? (v.currentTime = 4)')
   await nap(100)
-  await p.locator('#film').getByRole('button', { name: 'Repeat from here', exact: true }).click()
+  await p.locator('#film').getByRole('button', { name: 'Loop from here', exact: true }).click()
   await p.locator('#film').getByRole('button', { name: 'Share this part', exact: true }).click()
   const sent = await p.evaluate(() => window.shared)
   check('the link says where in the song', sent.text === `Lined up ${n} · from 0:04 (song 0:05)`, sent)

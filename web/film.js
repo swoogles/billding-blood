@@ -4,8 +4,9 @@
 import { fetchWhole, keptFile } from './files.js'
 import { counter, keptCounts, keepCounts, STYLES, PLACES, CORNERS, WIDE } from './counts.js'
 
-// The shortest part worth repeating, how far a nudge moves an end, and how much is repeated when only its start is known.
-const SHORTEST = .5, NUDGE = .5, USUAL = 8
+// The shortest part worth repeating, how far a nudge moves an end (and a fine one), and how much is repeated when only
+// its start is known.
+const SHORTEST = .5, NUDGE = .5, FINE = .1, USUAL = 8
 const SPEEDS = [[1, '1×'], [.75, '¾×'], [.5, '½×']]
 const WHY = { 0: "No connection, and this video isn't on this device yet.", 401: 'Sign in to watch this.', 404: "That video isn't there any more.", 423: 'Unlock to watch this.' }
 // A streamed link is replaced this long before it runs out, and one that fails is asked for again this often before giving up.
@@ -109,10 +110,13 @@ async function linkTo(path, stop) {
   } catch { return { status: 0 } }
 }
 
-// `share` passes on a link, `closed` hears it was closed, `moved` which part is playing (or null), `measured` how long
-// it is, `recounted` where its counts were moved to begin, `stepped` asks for the one before (-1) or after (1), and `saved`
-// keeps where they were.
-export function films({ share, closed, moved, measured, recounted, stepped, saved }) {
+// "1.2 s", or as a clock from a minute.
+const lasting = t => t < 60 ? `${tenths(t)} s` : clock(t)
+
+// `share` passes on a link, `closed` hears it was closed, `moved` which part is chosen (or null), `measured` how long
+// it is, `recounted` where its counts were moved to begin, `stepped` asks for the one before (-1) or after (1), `acted`
+// does one of the film's `actions` to the part chosen, and `saved` keeps where they were.
+export function films({ share, closed, moved, measured, recounted, stepped, acted, saved }) {
   let open = null
 
   function show(film) {
@@ -134,8 +138,9 @@ export function films({ share, closed, moved, measured, recounted, stepped, save
       panel.append(make('nav', {}, step(-1, '‹ Previous', 'Previous', film.before), step(1, 'Next ›', 'Next', film.after)))
     }
 
-    // `loop` is [from, to]. `mark` is where one is to start, until its end is known.
-    let loop = film.clip?.to != null ? [film.clip.from, film.clip.to] : null, mark = null, url = '', frame = 0
+    // `loop` is the part chosen, [from, to], and `repeating` whether it goes round. `mark` is where one is to start, until
+    // its end is known.
+    let loop = film.clip?.to != null ? [film.clip.from, film.clip.to] : null, repeating = !!loop, mark = null, url = '', frame = 0
     const place = `film ${film.key} ${film.version}`
     const end = () => video.duration || Infinity
     const jump = t => { video.currentTime = Math.max(0, t) }
@@ -143,6 +148,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, save
 
     function set(next, at) {
       loop = next?.map(tenths) ?? null
+      repeating = !!loop
       mark = null
       moved(loop)
       draw()
@@ -158,7 +164,46 @@ export function films({ share, closed, moved, measured, recounted, stepped, save
     }
     const nudges = (name, at, move) => make('span', { className: 'nudge', role: 'group', label: name },
       make('small', { textContent: name }), button('−', () => move(-NUDGE), { label: `${name} half a second earlier` }),
-      make('output', { textContent: clock(at) }), button('+', () => move(NUDGE), { label: `${name} half a second later` }))
+      button('‹', () => move(-FINE), { label: `${name} a tenth of a second earlier`, className: 'fine' }),
+      make('output', { textContent: clock(at) }),
+      button('›', () => move(FINE), { label: `${name} a tenth of a second later`, className: 'fine' }),
+      button('+', () => move(NUDGE), { label: `${name} half a second later` }))
+    // The part on a bar of the whole video, with an end to drag either way. Letting go plays it as a nudge would.
+    const from = make('button', { type: 'button', className: 'from', label: 'Drag the start' }), to = make('button', { type: 'button', className: 'to', label: 'Drag the end' })
+    const chosen = make('span', { className: 'chosen' }), head = make('span', { className: 'head' })
+    const range = make('div', { className: 'range', hidden: true }, chosen, head, from, to)
+    const span = make('output', { className: 'span' })
+    function drawRange() {
+      const d = video.duration
+      range.hidden = !loop || !(d > 0 && isFinite(d))
+      if (range.hidden) return
+      const at = t => `${Math.max(0, Math.min(100, t / d * 100))}%`
+      from.style.left = chosen.style.left = at(loop[0])
+      to.style.left = at(loop[1])
+      chosen.style.width = `calc(${at(loop[1])} - ${at(loop[0])})`
+      span.textContent = `${clock(loop[0])} – ${clock(loop[1])} · ${lasting(loop[1] - loop[0])}`
+    }
+    function drag(end, move) {
+      end.onpointerdown = e => {
+        end.setPointerCapture(e.pointerId)
+        const box = range.getBoundingClientRect(), d = video.duration
+        const along = e => tenths(Math.max(0, Math.min(d, (e.clientX - box.left) / box.width * d)))
+        end.onpointermove = e => {
+          const t = along(e)
+          loop = end === from ? [Math.min(t, loop[1] - SHORTEST), loop[1]] : [loop[0], Math.max(t, loop[0] + SHORTEST)]
+          loop = [Math.max(0, loop[0]), Math.min(d, loop[1])]
+          drawRange()
+        }
+        end.onpointerup = end.onpointercancel = () => { end.onpointermove = end.onpointerup = null; move(0) }
+      }
+      end.onkeydown = e => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+        e.preventDefault()
+        move((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? NUDGE : FINE))
+      }
+    }
+    drag(from, by => start(by))
+    drag(to, by => finish(by))
     // With counts, the eight playing now in the video's own time, or the one after it.
     function eight(after) {
       const w = film.within, [a, b] = counts.eightAt(w.offset + (after ? loop[1] + .05 : video.currentTime))
@@ -166,12 +211,18 @@ export function films({ share, closed, moved, measured, recounted, stepped, save
     }
     const thisEight = () => { const [a, b] = eight(); if (b - a >= SHORTEST) set([a, b], a) }
     const nextEight = () => { const [, b] = eight(true); if (b > loop[1]) set([loop[0], b]) }
+    // Looping stops and starts again without losing the part; Clear forgets it.
+    const goRound = () => { repeating = !repeating; draw(); if (repeating) { jump(loop[0]); play() } }
+    const doing = (film.actions ?? []).map(a => button(a.label, () => acted?.(a.key, loop), { className: 'act' }))
     function draw() {
-      const had = document.activeElement?.getAttribute('aria-label')
-      if (loop) part.replaceChildren(nudges('Start', loop[0], start), nudges('End', loop[1], finish), ...(counts ? [button('Add the next 8', nextEight)] : []), button('Stop repeating', () => set(null)))
-      else if (mark !== null) part.replaceChildren(make('span', { textContent: `Repeat from ${clock(mark)}` }), button('To here', here, { className: 'primary' }), button('Cancel', () => { mark = null; draw() }))
-      else part.replaceChildren(button('Repeat from here', () => { mark = tenths(video.currentTime); draw() }), ...(counts ? [button('Repeat this 8', thisEight)] : []))
-      if (had) part.querySelector(`[aria-label="${had}"]`)?.focus()
+      const had = document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent
+      if (loop) part.replaceChildren(span, nudges('Start', loop[0], start), nudges('End', loop[1], finish),
+        ...(counts ? [button('Add the next 8', nextEight)] : []),
+        button(repeating ? 'Stop looping' : 'Loop again', goRound), button('Clear', () => set(null)), ...doing)
+      else if (mark !== null) part.replaceChildren(make('span', { textContent: `Loop from ${clock(mark)}` }), button('To here', here, { className: 'primary' }), button('Cancel', () => { mark = null; draw() }))
+      else part.replaceChildren(button('Loop from here', () => { mark = tenths(video.currentTime); draw() }), ...(counts ? [button('Repeat this 8', thisEight)] : []))
+      drawRange()
+      if (had) [...part.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === had || b.textContent === had)?.focus()
       if (counts) {
         repeat.textContent = loop ? 'Stop repeating' : 'Repeat this 8'
         repeat.setAttribute('aria-pressed', String(!!loop))
@@ -365,13 +416,19 @@ export function films({ share, closed, moved, measured, recounted, stepped, save
     if (counts) resized.observe(screen.querySelector('.counts'))
     video.addEventListener('loadedmetadata', fit)
     // Room for what the app shows in step with the video, such as where everyone is.
-    part.before(make('div', { className: 'beside' }))
+    part.before(make('div', { className: 'beside' }), range)
 
     // Checked at every frame, since `timeupdate` comes only a few times a second. It leaves a paused video wherever it's put.
-    const round = () => { if (loop && !video.paused && video.currentTime >= loop[1]) jump(loop[0]) }
-    const tick = () => { round(); whole?.draw(); counts?.update(film.within.offset + video.currentTime); frame = requestAnimationFrame(tick) }
+    const round = () => { if (loop && repeating && !video.paused && video.currentTime >= loop[1]) jump(loop[0]) }
+    const tick = () => {
+      round()
+      whole?.draw()
+      counts?.update(film.within.offset + video.currentTime)
+      if (!range.hidden) head.style.left = `${video.currentTime / video.duration * 100}%`
+      frame = requestAnimationFrame(tick)
+    }
     video.ontimeupdate = () => { round(); keep() }
-    video.onended = () => { if (loop) { jump(loop[0]); play() } else saved.set(place, '') }
+    video.onended = () => { if (loop && repeating) { jump(loop[0]); play() } else saved.set(place, '') }
     video.onpause = () => keep(true)
     let last = 0
     function keep(now) {
@@ -393,6 +450,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, save
     video.onloadedmetadata = () => {
       if (isFinite(video.duration)) measured?.(film.key, video.duration)
       if (loop && loop[1] > video.duration) set(loop[0] + SHORTEST < video.duration ? [loop[0], video.duration] : null)
+      drawRange()
       jump(again?.at ?? film.clip?.from ?? Number(saved.get(place) || 0))
       if (again?.playing ?? true) play()
       again = null

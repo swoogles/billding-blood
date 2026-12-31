@@ -30,8 +30,8 @@ run(async person => {
 
   // Marks a part, a second and a bit long.
   await film(p, 'v.pause() ?? (v.currentTime = 6)')
-  await press(p, 'Repeat from here')
-  await until('waits for the end', async () => /Repeat from 0:06/.test(await said(p)))
+  await press(p, 'Loop from here')
+  await until('waits for the end', async () => /Loop from 0:06/.test(await said(p)))
   await shot(p, 'film-mark')
   await film(p, 'v.currentTime = 7.2')
   await press(p, 'To here')
@@ -73,10 +73,10 @@ run(async person => {
   const q = await person('dance', `bea@${n}.example.com`, sent.url.slice(p.site.length))
   await until('opens at that part', async () => /0:05\.5[\s\S]*0:06\.5/.test(await said(q)) && await film(q, 'v.currentTime >= 5.4 && v.currentTime < 6.8'), LONG)
   const odd = await person('dance', `bea@${n}.example.com`, `/?show=videos&video=${id}&from=soon&to=-4`)
-  await until('and one that makes no sense opens the video', async () => /Repeat from here/.test(await said(odd)), LONG)
+  await until('and one that makes no sense opens the video', async () => /Loop from here/.test(await said(odd)), LONG)
 
-  await press(p, 'Stop repeating')
-  await until('plays on', async () => /Repeat from here/.test(await said(p)) && !/from=/.test(p.url()))
+  await press(p, 'Clear')
+  await until('plays on', async () => /Loop from here/.test(await said(p)) && !/from=/.test(p.url()))
   await film(p, 'v.pause() ?? (v.currentTime = 9)')
   await nap(100)
   await press(p, 'Close')

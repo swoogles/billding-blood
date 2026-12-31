@@ -331,6 +331,10 @@ with no signal, and a part of it can be repeated, moved half a second at either 
 to start again each time round. A `kit.Film` with `stream: true` is for files too big or too private to keep, such as a long original: its
 `path` answers `Bucket.streamed` (a GET link and how long it lasts), the browser plays it from the bucket by HTTP ranges, nothing is kept, and
 the player asks for a new link before the old one runs out or after one fails, carrying on where it was. An empty `link` leaves out sharing.
+A part is chosen with "Loop from here" and "To here", and goes round at once. Its start, end and length show above it; either end moves by
+half a second or a tenth, by dragging it on the bar, or with the arrow keys (Shift for half a second), and plays from there to be heard.
+"Stop looping" keeps the part, "Clear" forgets it. A film's `actions` are buttons for the part chosen, answering
+Key("FilmAct:<action> <from> <to>") (`kit.film_act`). `about`, `before` and `after` add a line under the title and Previous/Next.
 
 ## The display
 

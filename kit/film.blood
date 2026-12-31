@@ -4,6 +4,8 @@
 ///
 /// [[Page.watch]] opens it. Key("FilmClosed") says it was closed, and Key("FilmLength:<key> <seconds>") how long one is, once it's open.
 /// Key("ShowPrevious") and Key("ShowNext") ask for the one before or after it, when it says there are.
+/// Once a part is chosen ("Loop from here", then "To here"), each of its `actions` is a button, and pressing one says
+/// Key("FilmAct:<action> <from> <to>"): [[film_act]] reads it.
 /// Key("FilmBeats:<key> <seconds>") says where they moved its counts to begin.
 namespace kit
 
@@ -28,6 +30,14 @@ pub struct Film {
     /// Whether there's one before it, or after it, to step to.
     pub before: bool = false,
     pub after: bool = false,
+    /// What this app can do with the part chosen, such as keep it as a clip of its own.
+    pub actions: Vec<FilmAction> = [],
+}
+
+@derive(std.Json)
+pub struct FilmAction {
+    pub key: str,
+    pub label: str,
 }
 
 /// The longer thing a film is a part of, such as the song a rehearsal was danced to, so the page can say where in it
@@ -108,6 +118,17 @@ pub fn Page.stop_watching(mut p: Page) {
 
 /// What Key("FilmLength:...") says: which film, and how long it is.
 pub fn film_length(key: str) -> Option<(str, f64)> { film_said("FilmLength:", key) }
+
+/// What Key("FilmAct:...") says: which action, and the part it's for.
+pub fn film_act(key: str) -> Option<(str, Clip)> {
+    if !key.starts_with("FilmAct:") { return .None }
+    let words = txt.words_of(key[8..key.len()].clone())
+    if words.len() != 3 { return .None }
+    let .Some(from) = seconds_in(words[1]) else { return .None }
+    let .Some(to) = seconds_in(words[2]) else { return .None }
+    if to < from + SHORTEST { return .None }
+    .Some((words[0].clone(), Clip { from, to: .Some(to) }))
+}
 
 /// What Key("FilmBeats:...") says: which film, and where its counts are to begin, in the longer thing's time.
 pub fn film_beats(key: str) -> Option<(str, f64)> { film_said("FilmBeats:", key) }

@@ -115,6 +115,38 @@ async function viewer(page) {
   await until('closed, the timeline is as it was', async () => !(await photo()) && await has(page, 'bars.webm', 'portrait.png')())
 }
 
+// Choosing a part to loop, then moving either end while it goes round: by half a second, a tenth, dragging, or the keys.
+async function loopEditing(page, film, said) {
+  const press = name => page.locator('#film').getByRole('button', { name, exact: true }).click()
+  const span = () => page.locator('#film .span').innerText()
+  await film('v.pause() ?? (v.currentTime = 6)')
+  await press('Loop from here')
+  await until('waits for where it ends', async () => (await said()).includes('Loop from 0:06'))
+  await film('v.currentTime = 7.2')
+  await press('To here')
+  await until('the part, its ends and how long, going round at once', async () => await span() === '0:06 – 0:07.2 · 1.2 s' && await film('!v.paused && v.currentTime >= 5.9 && v.currentTime < 7.5'))
+  await press('Start a tenth of a second later')
+  await until('a tenth of a second at a time', async () => (await span()).startsWith('0:06.1 – 0:07.2'))
+  const box = await page.locator('#film .range').boundingBox(), end = await page.locator('#film .range .to').boundingBox()
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, end.y + end.height / 2, { steps: 4 })
+  await page.mouse.up()
+  await until('dragging the end, and hearing up to it', async () => await span() === '0:06.1 – 0:10 · 3.9 s' && await film('v.currentTime >= 7.9 && v.currentTime < 10.2'))
+  await page.locator('#film .range .to').press('ArrowLeft')
+  await until('and the keys move it too', async () => (await span()).includes('– 0:09.9'))
+  for (let i = 0; i < 10; i++) await press('End half a second earlier')
+  await until('never shorter than half a second', async () => await span() === '0:06.1 – 0:06.6 · 0.5 s')
+  await press('Stop looping')
+  await film('v.currentTime = 6.5')
+  await until('stopped, it plays on past the end', () => film('!v.paused && v.currentTime > 7'))
+  check('keeping the part', (await span()).startsWith('0:06.1'))
+  await press('Loop again')
+  await until('and goes round again from its start', () => film('v.currentTime >= 6 && v.currentTime < 6.8'))
+  await press('Clear')
+  await until('Clear forgets it', async () => (await said()).includes('Loop from here') && !(await page.locator('#film .span').count()))
+}
+
 // A video is played straight from the bucket through short-lived links, never kept on the device, and asked for again
 // when its link runs out. Locking takes it away.
 async function playback(page, api) {
@@ -146,19 +178,20 @@ async function playback(page, api) {
   await until('an expired link is replaced, and it plays from the bucket', () => film("v.currentTime > .3 && !v.paused && v.src.startsWith('http')"), LONG)
   check('asking for parts of it', asked === 2 && hold.ranges > ranges, { asked, ranges: hold.ranges })
   const words = await said()
-  check('with the same controls, and nothing to share it by', words.includes('Repeat from here') && words.includes('½×') && !words.includes('Share'))
+  check('with the same controls, and nothing to share it by', words.includes('Loop from here') && words.includes('½×') && !words.includes('Share'))
   const kept = await page.evaluate(() => new Promise(done => {
     const r = indexedDB.open('files', 1)
     r.onupgradeneeded = () => r.result.createObjectStore('files')
     r.onsuccess = () => { const all = r.result.transaction('files').objectStore('files').getAllKeys(); all.onsuccess = () => { done(all.result.map(String)); r.result.close() } }
   }))
   check('and none of it kept on the device', !kept.some(k => k.includes(id)), kept)
+  await loopEditing(page, film, said)
 
   await due()
-  const before = await film('v.src')
+  const before = await film('v.src'), times = asked
   await film('v.pause() ?? (v.currentTime = 12)')
   await until('a link about to run out is replaced where they were', () => film(`v.src !== ${JSON.stringify(before)} && v.readyState > 0 && Math.abs(v.currentTime - 12) < .2 && v.paused`), LONG)
-  check('asking once more', asked === 3, asked)
+  check('asking once more', asked === times + 1, { asked, times })
 
   await api(page, 'POST', '/api/vault/lock')
   await due()
