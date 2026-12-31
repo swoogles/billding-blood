@@ -48,11 +48,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
 priv fn adapter_parts(s: State, mut v: web.View<Msg>) {
     v.p(key: "said", class: "said", role: "status") { v => v.text(s.said) }
     v.span(key: "orders", hidden: true) { v => v.attr("data-orders", "[${std.text.join(s.orders, ",")}]") }
-    v.el("input", key: "heard", hidden: true) { v =>
-        v.attr("type", "hidden")
-        v.attr("name", "heard")
-        v.on(web.INPUT) { e => .Some(.Heard(e.value.clone())) }
-    }
+    v.div(key: "heard", hidden: true) { v => v.field("heard", "", "", web.FieldOptions { bare: true }) { move t => .Heard(move t) } }
 }
 
 priv fn note(mut v: web.View<Msg>, text: str) { v.p(class: "note") { v => v.text(text) } }

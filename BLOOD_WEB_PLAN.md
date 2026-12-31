@@ -28,7 +28,7 @@ e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's 
 3. [x] **Lines, OpenSpaces, Dance** (live updates; Dance has music, a stage and a dozen canvas suites). All three done.
 4. [x] **Physics, Traffic**: keep their drawing modules; only the page around them, if at all.
 5. [ ] **What's left is in `BLOOD_WEB_TASKS.md`**: small tasks (T1–T10) any agent can take one at a time, and the list the lead keeps.
-   Done already: an Update button, looking again when shown or back online, a shared `reply()`, `web/blood-web/bar.css`, push in both
+   Done already: an Update button, looking again when shown or back online, one shared way for a page's JS to tell its island something (`teller` in `web/blood-web/start.js`, a hidden `v.field` on the island's side), `web/blood-web/bar.css`, push in both
    workers, the sign-out warning (`warnPending`) for Lists, Feasts, Sayings, TRMNL and OpenSpaces, links into another app (`data-app`).
 6. [x] **Polish noted by workers** (all done: Discuss audio is kept whole with `web/files.js` and plays offline): Lists checked rows turn white and "Playful" motion; Bus times flying to the wheel and
    swap shadow; School's main bar button color (`:is()` specificity); Discuss offline audio.
@@ -879,7 +879,6 @@ preview keeps that, at `bus.<domain>/next/index.html` from the preview `WEB_DIR`
 - **Should be shared:**
   - Device storage and a clock in blood-web (to ask upstream).
   - Sharing, now in both Highlights' and Bus' adapters, as one piece in `web/blood-web/`.
-  - The hidden-field way of telling an island something, if a third app needs it.
   - `with_saved` and `until_it` are copied from `client/bus.blood` and could move to `bus/` once the canvas page goes.
   - `web.PointerEv.kind` (#66) isn't needed here: a mouse may swipe a ride, as on the canvas page.
   - `blood-motion.js` in `vendor/blood-web/`, now that an app uses springs (Bus has its own copy in `apps/bus/vendor/`).
@@ -942,7 +941,7 @@ made to (`PUT /api/help/{revision}`); one made to an old copy is refused with th
   dialog, subscribing to push (as `web/apps/help/app.js` does), and sending a PDF a piece at a time. It imports `web/files.js`
   (`sendFile`), `web/apps/help/chimes.js` and `web/outbox.js` (`kept`), unchanged; the build copies the first two into the release.
 - **Shared pieces that would help:** a
-  blood-web channel between the island and the page for host operations (the hidden-field bridge works, but every app would write it);
+  blood-web channel between the island and the page for host operations (the hidden-field bridge, `teller` in `web/blood-web/start.js`, works);
   file fields and sending files; `time` fields and `<select>` in `web.View`; a dialog with focus handling; `Env.now_ms`.
 
 | Measure | Canvas Help | blood-web Help | Evidence / tradeoff |
@@ -1143,7 +1142,7 @@ this file changed. The first app on L2's queue: writing a saying down and deleti
   opening photos and Share 12; the rest imports and comments. It reuses `web/photos.js` and `web/files.js` unchanged.
 - **Shared pieces that would help:** a clock and randomness in blood-web (ids and times come from the adapter today); file fields that
   reach the island (photos are held in JS and named in a hidden field); response headers in `web.Reply` (`x-queued` can't be read, so the
-  page polls); a share command; the same hidden-field bridge now in Bus, Help and Sayings.
+  page polls); a share command. The hidden-field bridge is shared (`teller` in `web/blood-web/start.js`).
 
   | Measure | Canvas Sayings | blood-web Sayings | Evidence |
   | --- | --- | --- | --- |
@@ -1220,8 +1219,8 @@ outside `apps/discuss`, `workspace.blood` and this file changed.
   handler); turn times use the reader's clock turns worked out when the page opens.
 - **Handwritten JS:** `adapter.js` 79 lines (clock 9, the bridge 6, the modules and orders 15, the player 13, sharing 16, imports and
   `start()` 8), on the canvas page's `tape.js`, `live.js` and `files.js`. The canvas app's own was `app.js`, 4 lines on the shared `page.js`.
-- **Shared pieces that would help:** an order channel from the island to the page (Help, Bus and this app each wrote a hidden-field
-  bridge); device storage in blood-web; a worker that can be told to leave event streams and ranged requests alone, so a path prefix can
+- **Shared pieces that would help:** an order channel from the island to the page (the page's side, `teller`, is shared now; the
+  orders back are this app's own); device storage in blood-web; a worker that can be told to leave event streams and ranged requests alone, so a path prefix can
   be kept; media (`<audio>`) commands; the bar's icons as a shared stylesheet.
 
 | Measure | Canvas DistributedDiscussion | blood-web DistributedDiscussion | Evidence / tradeoff |

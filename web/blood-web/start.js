@@ -4,9 +4,11 @@
 import { menu } from './menu.js'
 import { kept } from './outbox.js'
 
-// Find the field on each reply: the island can replace it or close its form while a device request is in flight.
-export function reply(island, selector, value) {
-  const field = island.querySelector(selector)
+/** How a page's JS tells its island something: the island draws a hidden field named `name` (`v.field` in a hidden part) and hears
+ *  each value filled in, text as it is and anything else as JSON. The field is found each time: the island can replace it or close
+ *  its form while a device request is in flight. */
+export const teller = (island, name = 'heard') => value => {
+  const field = island.querySelector(`input[name=${name}]`)
   if (!field) return
   field.value = typeof value === 'string' ? value : JSON.stringify(value)
   field.dispatchEvent(new Event('input', { bubbles: true }))

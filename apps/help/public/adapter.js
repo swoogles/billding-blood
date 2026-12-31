@@ -1,11 +1,13 @@
 // What blood-web has no command for yet, and so is written by hand (BLOOD_WEB_PLAN.md, Help). Remove each part when it does.
 // Nothing private is kept here: Help needs a connection, and this only passes things between the island and the browser.
-import { start, props, reply } from './start.js'
+import { start, props, teller } from './start.js'
 import { kept } from './outbox.js'
 import { sendFile } from './files.js'
 import { chimes } from './chimes.js'
 
 const island = document.getElementById('help'), keep = kept('help')
+// How the browser and the server answered, each in the hidden field the island named for it.
+const subscribed = teller(island, 'subscribed'), sent = teller(island, 'sent')
 
 // Now, the time zone, and when this device's clock changes (help.client.Clock), as web/page.js tells canvas apps.
 const offset = ms => -60 * new Date(ms).getTimezoneOffset(), month = 30 * 86_400_000, turns = [{ from: 0, offset: offset(0) }]
@@ -19,11 +21,6 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 island.dataset.bwProps = props(1, JSON.stringify({ now: Date.now(), zone, turns, sound: keep.get('sound') !== 'off' }))
 
 start({ app: 'help', name: 'Help', worker: '/next/sw.js', cache: 'help-next' })
-
-// Answers the island through the hidden field it named for it.
-function tell(name, [status, body]) {
-  reply(island, `input[name=${name}]`, { status, body })
-}
 
 // Check-ins are heard (help/depths.blood says how), once a tap lets the page make a sound; this device keeps whether, as the canvas
 // page does (help.kept.sound, which signing out clears). A dialog that opens takes the focus.
@@ -41,8 +38,8 @@ new MutationObserver(() => {
 // at a time (web/files.js), as on the canvas page.
 document.addEventListener('submit', async e => {
   const form = e.target
-  if (form.dataset.push && form.elements.second?.value === 'Notify this device') tell('subscribed', await subscribe(form.dataset.push))
-  else if (form.dataset.upload) tell('sent', await upload(form))
+  if (form.dataset.push && form.elements.second?.value === 'Notify this device') subscribed(await subscribe(form.dataset.push))
+  else if (form.dataset.upload) sent(await upload(form))
 })
 
 // This page's own worker (/next/sw.js, which starts with web/parts/push.js) shows Help's "Have a moment?", so the subscription is
@@ -51,19 +48,19 @@ async function subscribe(key) {
   try {
     const registration = window.PushManager && await navigator.serviceWorker?.getRegistration('/next/')
     if (!registration) throw Error('none')
-    return [200, (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })).endpoint]
+    return { status: 200, body: (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })).endpoint }
   } catch (err) {
-    return [400, err.name === 'NotAllowedError' ? 'Notifications are turned off for Help. Turn them on in your settings, or choose only while Help is open.'
+    return { status: 400, body: err.name === 'NotAllowedError' ? 'Notifications are turned off for Help. Turn them on in your settings, or choose only while Help is open.'
       // One subscription to a site: an admin's alerts have it, with another key.
       : err.name === 'InvalidStateError' ? 'This browser is notified of requests and breakages here. Turn that off from the account menu first.'
-      : "Notifications aren't available here. On an iPhone, add Help to the Home Screen and open it from there."]
+      : "Notifications aren't available here. On an iPhone, add Help to the Home Screen and open it from there." }
   }
 }
 
 async function upload(form) {
   const file = form.elements.pdf.files[0], most = Number(form.dataset.most)
-  if (file.size > most) return [400, `That's over ${Math.floor(most / (1 << 20))} MB.`]
+  if (file.size > most) return { status: 400, body: `That's over ${Math.floor(most / (1 << 20))} MB.` }
   const soFar = done => { const bar = form.querySelector('progress'); if (bar) bar.value = done }
   const { status, body } = await sendFile(form.dataset.upload, file, {}, soFar, { tries: 1, giveUp: 60_000 })
-  return [status, body]
+  return { status, body }
 }

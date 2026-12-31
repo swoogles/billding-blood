@@ -43,11 +43,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
 /// What adapter.js reads and answers through (it does what blood-web has no command for): photos to send, the field it answers
 /// with, and what this device remembers, under the canvas page's own keys.
 priv fn adapter_parts(s: State, mut v: web.View<Msg>) {
-    v.el("input", key: "sent", hidden: true) { v =>
-        v.attr("type", "hidden")
-        v.attr("name", "sent")
-        v.on(web.INPUT) { e => .Some(.Sent(e.value.clone())) }
-    }
+    v.div(key: "sent", hidden: true) { v => v.field("sent", "", "", web.FieldOptions { bare: true }) { move t => .Sent(move t) } }
     if s.sending is .Some(h) {
         let key = "send-${h.id}"
         let path = "/api/families/${s.seen.view.family}/entries/${h.id}/photos"

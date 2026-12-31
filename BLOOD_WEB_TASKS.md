@@ -169,7 +169,7 @@ Easy ones first. Each says which files it may change.
 - Show the same words in a `role: "status"` element while photos upload, and take it away when they're done or fail.
 - Afterwards, remove "No \"Sending photos…\" toast." from "### Sayings".
 
-### T11 One shared link from a page's JS to its island (**open**, hard)
+### T11 One shared link from a page's JS to its island (**ready**, hard)
 - Help, Bus, Discuss and Sayings each wrote a hidden-field bridge in `adapter.js` (`tell('…')` filling a field the island listens
   to). Make one in `web/blood-web/start.js` (with a matching helper the islands can use), move all four onto it, and delete their
   copies. Every one of their suites must still pass; that's the test.

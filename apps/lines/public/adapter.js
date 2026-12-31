@@ -1,10 +1,10 @@
-import { start, reply } from './start.js'
+import { start, teller } from './start.js'
 
 start({ app: 'lines', name: 'Learn your lines', worker: '/next/sw.js', cache: 'lines-next' })
 
 const island = document.getElementById('lines')
 const field = () => island.querySelector('input[name=heard]')
-const tell = text => reply(island, 'input[name=heard]', text)
+const tell = teller(island)
 addEventListener('online', () => tell('online'))
 addEventListener('offline', () => tell('offline'))
 // First visit: the initial library request may have preceded the worker.

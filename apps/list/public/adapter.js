@@ -1,5 +1,5 @@
 // What blood-web has no command for yet, and so is written by hand (BLOOD_WEB_PLAN.md, Lists). Remove each part when it does.
-import { start, props, reply } from './start.js'
+import { start, props, teller } from './start.js'
 import { display } from './display.js'
 import { kept } from './outbox.js'
 
@@ -8,7 +8,8 @@ const island = document.getElementById('list')
 island.dataset.bwProps = props(1, crypto.randomUUID())
 
 // The menu may read a saved preference before the island mounts.
-const motion = () => reply(island, 'input[name=motion]', document.documentElement.dataset.motion || 'Gentle')
+const tell = teller(island), moves = teller(island, 'motion')
+const motion = () => moves(document.documentElement.dataset.motion || 'Gentle')
 const mounted = new MutationObserver(() => {
   if (!island.querySelector('input[name=motion]')) return
   mounted.disconnect()
@@ -34,7 +35,7 @@ document.addEventListener('click', async e => {
   } catch (err) {
     body = err.name === 'NotAllowedError' ? 'Notifications are turned off for Lists in this browser.' : String(err.message || err)
   }
-  reply(island, 'input[name=heard]', { status, body })
+  tell({ status, body })
 })
 
 async function subscribe(push) {

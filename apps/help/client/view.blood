@@ -44,15 +44,9 @@ priv fn adapter_parts(s: State, mut v: web.View<Msg>) {
     v.span(key: "sound-setting", hidden: true) { v => v.attr("data-sound", if s.sound { "on" } else { "off" }) }
     let step = "move-${s.moves}"
     if !s.step.is_empty() { v.span(key: step, hidden: true) { v => v.attr("data-move", s.step) } }
-    v.el("input", key: "subscribed", hidden: true) { v =>
-        v.attr("type", "hidden")
-        v.attr("name", "subscribed")
-        v.on(web.INPUT) { e => .Some(.Subscribed(e.value.clone())) }
-    }
-    v.el("input", key: "sent", hidden: true) { v =>
-        v.attr("type", "hidden")
-        v.attr("name", "sent")
-        v.on(web.INPUT) { e => .Some(.Sent(e.value.clone())) }
+    v.div(key: "told", hidden: true) { v =>
+        v.field("subscribed", "", "", web.FieldOptions { bare: true }) { move t => .Subscribed(move t) }
+        v.field("sent", "", "", web.FieldOptions { bare: true }) { move t => .Sent(move t) }
     }
 }
 
