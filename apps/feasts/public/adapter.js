@@ -1,5 +1,5 @@
 // Browser services shared with the canvas page. Blood chooses what to send and what to show.
-import { start, props, teller } from './start.js'
+import { start, props, teller, carry } from './start.js'
 import { kept } from './outbox.js'
 import { listen } from './live.js'
 import { timers } from './timers.js'
@@ -13,6 +13,9 @@ const lists = new URL('/?list=groceries', location.origin)
 lists.hostname = lists.hostname.replace(/^feasts\./, 'list.')
 island.dataset.bwProps = props(1, JSON.stringify({ seed: crypto.randomUUID(), cooking, lists: lists.href }))
 start({ app: 'feasts', name: 'Family Feasts', worker: '/next/sw.js', cache: 'feasts-next', warnPending: true })
+// The recipes the canvas page last saw, and the saves and Groceries it hadn't sent yet: both are QUEUED here under the same paths
+// (/api/recipes/…), and both are safe to send again (BLOOD_WEB_PLAN.md, Feasts). Then the island opens, and asks for what's kept.
+carry({ app: 'feasts', cache: 'feasts-next', kept: { recipes: '/api/recipes' }, queued: true }).then(() => import('./blood-boot.js'))
 
 const bridge = () => island.querySelector('input[name=bridge]'), told = teller(island, 'bridge')
 const tell = (key, { status = 0, body = '' } = {}) => told({ key, status, body })

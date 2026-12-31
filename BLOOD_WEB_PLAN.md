@@ -1190,7 +1190,13 @@ sign-in, API and data. No server change.
   denials, search, a recipe's needs and trip, live changes from Lists, edits keeping unknown fields, cooking with step ingredients,
   timers surviving a reload, two queued saves surviving an offline reload and sent in order, servings, reading a link and photos
   through a stand-in for Claude, delete with Undo and restore, and signing out dropping the queue and kept recipes.
-- **Regressions.** The two pages keep separate offline copies.
+- **Regressions.** None left offline. The worker keeps its copy and queue apart from the canvas page's, but the adapter brings
+  `feasts.kept.recipes` and the canvas outbox (`feasts.outbox`) across on opening (`carry` in `web/blood-web/start.js`, C5) and then
+  removes them; `feasts.kept.cooking` and `.timers` were shared already. The canvas page queues only the two writes above, both QUEUED
+  here under the same paths and safe to replay, so `queued: true`. Where this page kept recipes of its own already, those stay, and a
+  carried change shows once it's sent. `preview.cjs` makes a recipe and puts it on Groceries offline in the canvas page, opens this
+  page still offline (the recipe, "2 waiting"), and checks the server wrote the recipe once (a trigger counts it) and the canvas keys
+  are gone, in both browsers.
 
 ### Discuss
 
