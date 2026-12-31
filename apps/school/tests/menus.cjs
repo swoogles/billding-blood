@@ -113,8 +113,9 @@ run(async person => {
   await until('read after signing in', has(later, 'Read February 2028'), 4000)
   check('once', heard.length === before + 2 && fetched.includes('/menu.pdf?later=1') && new URL(later.url()).search === '', later.url())
 
-  const manifest = await (await p.request.get(`${p.site}/next/app.webmanifest`)).json()
-  check('the installed page takes shares', manifest.share_target?.action === HOME && manifest.share_target.params.url === 'url' && manifest.share_target.params.text === 'text')
+  // The manifest the page names: the canvas page's, once this is the app's main page, as a home-screen copy of the app has it.
+  const manifest = await (await p.request.get(await p.evaluate(() => document.querySelector('link[rel=manifest]').href))).json()
+  check('the installed page takes shares', manifest.share_target?.action === HOME && manifest.share_target.method === 'GET' && manifest.share_target.params.url === 'url' && manifest.share_target.params.text === 'text')
   check('no server errors', serverErrors().length === 0, serverErrors())
   host.close()
 })

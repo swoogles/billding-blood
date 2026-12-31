@@ -1,6 +1,6 @@
 // The apps whose new page (apps/<app>, at /next/ beside the canvas page) is their main app at / (BLOOD_WEB_TASKS.md, the cutover).
 // Taking one off the list and deploying puts it back as it was. BLOOD_WEB_PLAN.md, "Switching an app", says how and what to check.
-export const SWITCHED = []
+export const SWITCHED = ['highlights', 'school', 'sayings', 'lines']
 
 // For such an app, ./build.sh (tools/previews.mjs) moves its pages in web/dist/<its folder> once both are built:
 //   index.html       the new page, which still loads its files from next/, with the canvas page's manifest (id "/", as a home-screen
@@ -23,13 +23,17 @@ const put = (file, text) => {
 /** The folder under web/apps and web/dist of app `app`: its build.mjs says `web: '…'` when that isn't its name. */
 export const folderOf = app => /web: '([a-z]+)'/.exec(fs.readFileSync(`apps/${app}/build.mjs`, 'utf8'))?.[1] ?? app
 
-/** Makes app `app`'s new page its main app in the site at `dist`, built with both pages. */
-export function switchApp(dist, app) {
+/**
+ * Makes app `app`'s new page its main app in the site at `dist`, built with both pages. `again` is for a site switched already, whose
+ * new page has just been built afresh into next/ (tools/blood_web.mjs, an app's own preview build): the canvas page stays at old/.
+ */
+export function switchApp(dist, app, again = false) {
   const at = `${dist}/${folderOf(app)}`
   if (!fs.existsSync(`${at}/next/main-sw.js`)) throw Error(`${at}/next has no main-sw.js: build the app's new page first`)
-  if (fs.existsSync(`${at}/old`)) throw Error(`${at} is switched already`)
-  fs.mkdirSync(`${at}/old`)
-  put(`${at}/old/index.html`, fs.readFileSync(`${at}/index.html`))
+  if (!fs.existsSync(`${at}/old`)) {
+    fs.mkdirSync(`${at}/old`)
+    put(`${at}/old/index.html`, fs.readFileSync(`${at}/index.html`))
+  } else if (!again) throw Error(`${at} is switched already`)
   const page = fs.readFileSync(`${at}/next/index.html`, 'utf8')
   if (!page.includes('href="/next/app.webmanifest"')) throw Error(`${at}/next/index.html has no manifest to swap`)
   put(`${at}/index.html`, page.replace('href="/next/app.webmanifest"', 'href="/app.webmanifest"'))

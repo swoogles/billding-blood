@@ -22,6 +22,16 @@ if (moved) {
   history.pushState = (state, title, url) => url != null && here(String(url)) === now() ? replace(state, title, now()) : push(state, title, url == null ? url : here(String(url)))
 }
 
+// Another app is a tap away, so coming back from one finds this one as it was left, in this tab, as on the canvas pages: under
+// web/page.js's key, so a tab's place comes across the switch too. It's kept as it changes: Safari loses what's written while a page
+// is closing.
+const LEFT = 'left at', keepPlace = () => sessionStorage.setItem(LEFT, location.search)
+for (const way of ['pushState', 'replaceState']) {
+  const was = history[way].bind(history)
+  history[way] = (...args) => { was(...args); keepPlace() }
+}
+addEventListener('popstate', keepPlace)
+
 /** How a page's JS tells its island something: the island draws a hidden field named `name` (`v.field` in a hidden part) and hears
  *  each value filled in, text as it is and anything else as JSON. The field is found each time: the island can replace it or close
  *  its form while a device request is in flight. */
@@ -45,6 +55,10 @@ export function start({ app, name, worker: built, cache, warnPending = false, fo
     caches.delete(`${cache}-data`),
     new Promise(done => { const r = indexedDB.deleteDatabase(`${cache}-outbox`); r.onsuccess = r.onerror = r.onblocked = done }),
   ]) })
+  const left = sessionStorage.getItem(LEFT)
+  // An island already open hears of it as of Back (blood-web's routes); one not open yet reads it from the address.
+  if (left && !location.search && bar.fromAnotherApp()) { history.replaceState(null, '', left); dispatchEvent(new PopStateEvent('popstate')) }
+  keepPlace()
   const sw = navigator.serviceWorker
   // Ignore first install, including a handoff from the canvas worker. An update is taken on reload.
   if (sw?.controller?.scriptURL === new URL(worker, location.href).href) {

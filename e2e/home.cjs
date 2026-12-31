@@ -31,8 +31,9 @@ run(async person => {
   await shot(p, 'bar')
   await jump(p, 'Lines')
   await p.waitForURL(`http://lines.localhost:${PORT}/`)
-  await until('in, with nothing to sign', async () => (await tree(p)).includes('Add a script'))
-  await tap(p, 'Hamlet')
+  // Lines is its new page (tools/switched.mjs): what it says is the page's own words, and its plays are links.
+  await until('in, with nothing to sign', async () => (await words(p)).includes('Add a script'))
+  await p.getByRole('link', { name: 'Hamlet', exact: true }).click()
   await until('a play open', async () => p.url().includes('play='))
   const at = p.url()
   await jump(p, 'Lists')
@@ -40,8 +41,8 @@ run(async person => {
   await until('its lists', async () => (await tree(p)).includes('New list'))
   await jump(p, 'Lines')
   await until('back where it was left', async () => p.url() === at)
-  await until('and says so', async () => (await tree(p)).includes('All plays'))
-  await tap(p, 'All plays')
+  await until('and says so', async () => (await words(p)).includes('All plays'))
+  await p.getByRole('link', { name: 'All plays', exact: true }).click()
   await until('back at the library', async () => p.url() === `http://lines.localhost:${PORT}/`)
 
   // The account menu, the page of apps, and the bare address.
@@ -218,7 +219,7 @@ run(async person => {
   check('a push says what the server says, or something, and leads there', shown.join() === 'A page went blank in Lists,Your apps need a look' && opened1.join() === '/auth/admin', { shown, opened1 })
   await p.goto(`http://lines.localhost:${PORT}/`)
   await ready(p)
-  await until('settled', async () => (await tree(p)).includes('Add a script'))
+  await until('settled', async () => (await words(p)).includes('Add a script'))
   await p.waitForLoadState('networkidle')
   await p.reload()
   await p.click('#apps button')
@@ -232,16 +233,17 @@ run(async person => {
   await until('lists', async () => p.url().startsWith('http://list.family.') && (await tree(p)).includes('New list'))
   await ready(p)
   await jump(p, 'Lines')
-  await until('lines', async () => (await tree(p)).includes('Add a script'))
+  await until('lines', async () => (await words(p)).includes('Add a script'))
   await ready(p)
   check('no server errors', serverErrors().length === 0, serverErrors())
   await Promise.all([p.waitForNavigation(), signOut(p)])
   await until('signed out', async () => await bar(p) === 'Lines,Buses,Physics,Traffic,Highlights,Blood Wins,Sayings,Santa,Butte,Discuss,OpenSpaces')
 
-  // What's kept to open with no signal comes back if the browser throws it away.
+  // What a canvas page's worker (web/sw.js) keeps to open with no signal comes back if the browser throws it away. Physics keeps it,
+  // a page of its own that stays as it is (BLOOD_WEB_TASKS.md, the cutover), opened afresh: WebKit stops keeping anything in a
+  // browser that has been to this many sites, though it says it does.
   const kept = q => q.evaluate(async () => (await (await caches.open((await caches.keys())[0])).keys()).length)
-  // WebKit stops keeping anything in a browser that has been to this many sites, though it says it does.
-  const last = process.env.BROWSER === 'webkit' ? await person('lines') : p
+  const last = await person('physics')
   await ready(last)
   const all = await kept(last)
   await last.evaluate(async () => { const c = await caches.open((await caches.keys())[0]); for (const k of await c.keys()) await c.delete(k) })

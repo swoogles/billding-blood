@@ -1,7 +1,8 @@
-// New releases reaching pages that are open, and the page of apps with no signal.
+// New releases reaching pages that are open, and the page of apps with no signal: the canvas pages' worker (web/sw.js), in Lists, one
+// not yet switched to its new page (tools/switched.mjs).
 const { run, up, down, check, until, tree, tap, signOut, shot, ready, PORT } = require('./harness.cjs')
 const fs = require('fs'), os = require('os'), path = require('path')
-const HOME = `http://localhost:${PORT}/`, LINES = `http://lines.localhost:${PORT}/`
+const HOME = `http://localhost:${PORT}/`, LISTS = `http://list.family.localhost:${PORT}/`
 
 const web = fs.mkdtempSync(path.join(os.tmpdir(), 'release-'))
 process.on('exit', () => fs.rmSync(web, { recursive: true, force: true }))
@@ -10,14 +11,14 @@ let n = 0
 // Puts out a release whose every app says which it is.
 async function release() {
   n++
-  for (const app of ['home', 'lines']) {
+  for (const app of ['home', 'list']) {
     const edit = (file, from, to) => {
       const at = path.join(web, app, file), was = fs.readFileSync(at, 'utf8')
       if (!from.test(was)) throw Error(`no ${from} in ${at}`)
       fs.writeFileSync(at, was.replace(from, to))
       fs.rmSync(`${at}.gz`, { force: true })
     }
-    edit('index.html', /<html lang="en"[^>]*>/, `<html lang="en" data-release="${n}">`)
+    edit('index.html', /<html lang="en"( data-release="\d+")?/, `<html lang="en" data-release="${n}"`)
     edit('sw.js', /const VERSION = '[^']*'/, `const VERSION = 'test-${n}'`)
   }
   await down()
@@ -41,11 +42,11 @@ const has = (p, text) => async () => (await p.evaluate(() => document.body.inner
 
 run(async person => {
   await release()
-  const p = await person('lines', 'admin@example.com')
+  const p = await person('list.family', 'admin@example.com')
   // A page opened as the offline copy takes over can miss it, until it's next opened.
   await ready(p)
   for (const [name, at, loaded] of [
-    ['an app', LINES, async () => (await tree(p)).includes('Hamlet')],
+    ['an app', LISTS, async () => (await tree(p)).includes('New list')],
     ['the page of apps', HOME, has(p, 'Who can use what')],
   ]) {
     await p.goto(at)
@@ -68,7 +69,7 @@ run(async person => {
     await p.keyboard.press('Shift')
     await p.evaluate(() => navigator.serviceWorker.getRegistration().then(r => r.update()))
     await until(`${name}, in use, offers it`, () => waiting(p))
-    await shot(p, `update-${at === HOME ? 'home' : 'lines'}`)
+    await shot(p, `update-${at === HOME ? 'home' : 'lists'}`)
     await new Promise(r => setTimeout(r, 1000))
     check('without a reload', await is(p, n - 1)())
     await away(p, 5_000)
@@ -117,11 +118,11 @@ run(async person => {
   await until('until come back to', is(q, n))
   await q.close()
 
-  // Someone in the middle of a part keeps their place.
-  await p.goto(`${LINES}?play=hamlet`)
-  await until('a play', async () => (await tree(p)).includes('HAMLET'))
-  await tap(p, 'HAMLET')
-  await until('and a part', async () => p.url().includes('as='))
+  // Someone in the middle of something keeps it: here, a form open.
+  await p.goto(LISTS)
+  await until('the lists', async () => (await tree(p)).includes('New list'))
+  await tap(p, 'New list')
+  await until('and a form open', () => p.isVisible('dialog[open]'))
   const mine = await now(p)
   await release()
   await p.evaluate(() => navigator.serviceWorker.getRegistration().then(r => r.update()))
@@ -130,7 +131,8 @@ run(async person => {
   await new Promise(r => setTimeout(r, 1500))
   check('even on coming back', await is(p, mine)())
   p.once('dialog', d => d.accept())
-  await p.click('#update')
+  // The form lies over the bar.
+  await p.evaluate(() => document.getElementById('update').click())
   await until('until they agree', is(p, n))
 
   // An app kept from before pages could take a release moves on too.

@@ -1,7 +1,7 @@
-// The blood-web School (BLOOD_WEB_PLAN.md, School), served by the real server beside the canvas page, on a database of its own:
-// the same lunches and promises as e2e/school.cjs, then signing in and out, who may see it, the device keeping it, and the shared menu.
+// The blood-web School (BLOOD_WEB_PLAN.md, School), served by the real server, on a database of its own: the lunches and the school's
+// own menus, then signing in and out, who may see it, the device keeping it, the shared menu, and where its other pages are.
 //   node apps/school/build.mjs && PLAYWRIGHT=… node apps/school/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
-const { HOME, words, has, press } = require('../../../e2e/next.cjs')('school')
+const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('school')
 const { run, up, down, sql, check, until, shot, ready, serverErrors, PORT } = require('../../../e2e/harness.cjs')
 
 
@@ -17,7 +17,7 @@ run(async person => {
   // Nobody signed in: the page says so, links to signing in and back, and the API tells nobody anything.
   const out = await person('school.family', '', HOME)
   await until('signed out', has(out, 'Sign in to see the lunch menu.'))
-  check('sign in comes back here', await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href') === `/auth/signin?return=${encodeURIComponent(HOME)}`)
+  check('sign in comes back here', await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href') === `/auth/signin?return=${encodeURIComponent(BUILT)}`)
   check('the lunches are for people signed in', (await out.request.get(`http://school.family.localhost:${PORT}/api/lunch`)).status() === 401)
 
   // The same lunches as the canvas page.
@@ -52,7 +52,11 @@ run(async person => {
   check('and hides them again', await p.getByRole('button', { name: 'Hide', exact: true }).isVisible())
   const month = sql(`SELECT to_char(${today}, 'YYYY-MM')`), monthName = sql(`SELECT trim(to_char(${today}, 'Month'))`)
   check("the school's own menu, by name", await p.getByRole('link', { name: `${monthName} (PDF)` }).getAttribute('href') === `/menus/${month}/pdf`)
-  check('the canvas page is still at /', (await p.request.get(`${p.site}/`)).ok() && (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
+  const pdf = await p.api('GET', `/menus/${month}/pdf`)
+  check("the school's own menu", pdf.status() === 200 && pdf.headers()['content-type'] === 'application/pdf' && await pdf.text() === '%PDF-1.4 test', pdf.status())
+  check('no such menu', (await p.api('GET', '/menus/2001-01/pdf')).status() === 404 && (await p.api('GET', '/menus/x/pdf')).status() === 404)
+  if (SWITCHED) await moved(await person('school.family', 'admin@example.com', HOME))
+  else check('the canvas page is still at /', (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
 
   // The menu every app shares.
   await p.getByRole('button', { name: 'Account' }).click()

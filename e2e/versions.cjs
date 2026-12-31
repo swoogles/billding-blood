@@ -5,17 +5,18 @@ const { run, check, until, shot } = require('./harness.cjs')
 const link = p => p.evaluate(() => { const a = document.getElementById('version'); return a && !a.hidden ? a.textContent.trim() : '' })
 
 run(async person => {
-  const school = await person('school.family', 'admin@example.com')
-  await until('the canvas School offers the new version', async () => await link(school) === 'New version')
-  await shot(school, 'versions-canvas')
+  // One not yet switched (tools/switched.mjs), whose canvas page is still at /.
+  const help = await person('help', 'admin@example.com')
+  await until('the canvas Help offers the new version', async () => await link(help) === 'New version')
+  await shot(help, 'versions-canvas')
   // Where a page is goes along, as an open plan does in Hali.
-  await school.evaluate(() => history.replaceState(null, '', '/?at=here'))
-  await Promise.all([school.waitForURL(/\/next\/index\.html\?at=here$/), school.click('#version')])
+  await help.evaluate(() => history.replaceState(null, '', '/?at=here'))
+  await Promise.all([help.waitForURL(/\/next\/index\.html\?at=here$/), help.click('#version')])
   check('which opens, keeping the address\'s query', true)
-  await until('and offers the current one back', async () => await link(school) === 'Current version')
-  await shot(school, 'versions-next')
-  await Promise.all([school.waitForURL(u => new URL(u).pathname === '/'), school.click('#version')])
-  await until('which goes back', async () => await link(school) === 'New version')
+  await until('and offers the current one back', async () => await link(help) === 'Current version')
+  await shot(help, 'versions-next')
+  await Promise.all([help.waitForURL(u => new URL(u).pathname === '/'), help.click('#version')])
+  await until('which goes back', async () => await link(help) === 'New version')
 
   const physics = await person('physics', '')
   await until('the page is up', () => physics.evaluate(() => !!document.getElementById('apps')))

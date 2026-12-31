@@ -1,5 +1,5 @@
 // Putting apps on a home screen: what each device is told, the one-tap way, and the offer on a phone.
-const { run, check, until, tree, shot, PORT } = require('./harness.cjs')
+const { run, check, until, shot, PORT } = require('./harness.cjs')
 const LINES = `http://lines.localhost:${PORT}`
 const DEVICES = {
   iphone: ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1', 'Add to Home Screen'],
@@ -7,6 +7,8 @@ const DEVICES = {
   'android-firefox': ['Mozilla/5.0 (Android 15; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0', 'Add app to Home screen'],
   mac: ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15', 'Add to Dock'],
 }
+// Lines is its new page (tools/switched.mjs), which has the same bar and the same ways to install.
+const says = (p, words) => p.evaluate(w => document.body.innerText.includes(w), words)
 const steps = p => p.evaluate(() => { const d = document.getElementById('install'); return d.open ? d.innerText : '' })
 
 run(async person => {
@@ -36,7 +38,7 @@ run(async person => {
 
   // A phone whose browser can ask by itself. The offer comes with the second visit.
   const c = await b.newContext({ hasTouch: true, isMobile: true, viewport: { width: 400, height: 860 }, deviceScaleFactor: 2 })
-  const visit = async () => { const d = await c.newPage(); await d.goto(`${LINES}/`); await until('open', async () => (await tree(d)).includes('Hamlet')); return d }
+  const visit = async () => { const d = await c.newPage(); await d.goto(`${LINES}/`); await until('open', async () => await says(d, 'Hamlet')); return d }
   const first = await visit()
   check('not at first', !await first.isVisible('#offer'))
   await first.close()
@@ -51,13 +53,13 @@ run(async person => {
   check('and not offered again', !await third.isVisible('#offer'))
   await third.tap('#apps button')
   await third.tap('#account >> text=Install this app')
-  await until('but still in the menu', async () => (await steps(third)).includes('Install Lines'))
+  await until('but still in the menu', async () => (await steps(third)).includes('Install Learn your lines'))
 
   // Opened as an app, there's nothing to install.
   const i = await b.newContext(), app = await i.newPage()
   await app.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }))
   await app.goto(`${LINES}/?install=1`)
-  await until('open as an app', async () => (await tree(app)).includes('Hamlet'))
+  await until('open as an app', async () => await says(app, 'Hamlet'))
   await app.click('#apps button')
   check('nothing offered', !await steps(app) && !await app.isVisible('#account >> text=Install this app'))
 })

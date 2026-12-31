@@ -24,6 +24,10 @@ if (process.env.BLOOD_WEB_INTO || process.argv[2] === 'next') {
     manifest.start_url = '/next/index.html'
     for (const icon of manifest.icons) icon.src = `/next${icon.src}`
     fs.writeFileSync(file, JSON.stringify(manifest))
+    // The page names its files, and the island its posts, beside itself, as the pilot at / has them. Where it's the app's main page
+    // at / (tools/switched.mjs), its files are still here, so they're found from here; the island's own addresses begin with a /.
+    const page = fs.readFileSync(`${dir}/index.html`, 'utf8')
+    fs.writeFileSync(`${dir}/index.html`, page.replace('<head>', '<head>\n<base href="/next/">').replace('href="app.webmanifest"', 'href="/next/app.webmanifest"'))
   } })
   process.exit(0)
 }

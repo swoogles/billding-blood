@@ -1,9 +1,9 @@
-// The blood-web Sayings (BLOOD_WEB_PLAN.md, Sayings), served by the real server beside the canvas page, on a database of its own:
-// the promises of e2e/sayings.cjs (families, writing one down with no signal, invites, photos, sharing, who sees what), then writes
-// waiting in the shared worker's queue and sent in order, a reload with no signal, signing out discarding them, and the shared menu.
+// The blood-web Sayings (BLOOD_WEB_PLAN.md, Sayings), served by the real server, on a database of its own: families, writing one
+// down with no signal, invites, photos, sharing, who sees what, then writes waiting in the shared worker's queue and sent in order, a
+// reload with no signal, signing out discarding them, the shared menu, and where its other pages are.
 //   node apps/sayings/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/sayings/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
-const { HOME, words, has, press } = require('../../../e2e/next.cjs')('sayings')
-const { run, up, down, sql, nap, check, until, shot, ready, serverErrors, LONG } = require('../../../e2e/harness.cjs')
+const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('sayings')
+const { run, up, down, hold, sql, nap, check, until, shot, ready, serverErrors, oldSayings, LONG } = require('../../../e2e/harness.cjs')
 
 const n = String(Date.now()).slice(-6), at = `${n}.example.com`, ANA = `ana@${at}`, LUNAS = `Lunas ${n}`, BOS = `Bos ${n}`
 const status = p => p.evaluate(() => document.querySelector('.away')?.textContent ?? '')
@@ -14,17 +14,19 @@ const write = async (p, text, extra) => {
   await p.locator('dialog button[type=submit]').click()
 }
 const yes = async p => { await p.waitForSelector('dialog button.danger'); await p.click('dialog button.danger') }
-const invited = url => `${HOME}?invite=${url.match(/\/invite\/([\w-]+)/)[1]}`
+// An invite link, as it's passed on (the server sends /invite/<code> to the main page's ?invite=<code>), or beside the canvas page.
+const code = url => url.match(/\/invite\/([\w-]+)/)[1]
+const invited = url => SWITCHED ? new URL(url).pathname : `${HOME}?invite=${code(url)}`
 
 run(async person => {
   sql(`INSERT INTO auth.grants (email, target, granted_by) VALUES ('${ANA}', 'group:family', 'test'), ('bo@${at}', 'group:family', 'test') ON CONFLICT DO NOTHING`)
   const out = await person('sayings', '', HOME)
   await until('asks someone new to sign in', has(out, "Sign in to see your family's sayings."))
-  check('and comes back here', await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href') === `/auth/signin?return=${encodeURIComponent(HOME)}`)
-  check('the server tells nobody anything', (await out.request.get(`${out.url().split('/next')[0]}/api/view`)).status() === 401)
-  await out.goto(`${out.url().split('/next')[0]}${HOME}?invite=abc`)
+  check('and comes back here', await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href') === `/auth/signin?return=${encodeURIComponent(BUILT)}`)
+  check('the server tells nobody anything', (await out.request.get(`${out.site}/api/view`)).status() === 401)
+  await out.goto(`${out.site}${HOME}?invite=abc`)
   await until('a link opened signed out says so', has(out, "You've been sent a link. Sign in to open it"))
-  check('and signing in comes back to it', (await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href')).endsWith(encodeURIComponent(`${HOME}?invite=abc`)))
+  check('and signing in comes back to it', (await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href')).endsWith(encodeURIComponent(`${BUILT}?invite=abc`)))
 
   const nobody = await person('sayings', `cy@${at}`, HOME)
   await until("someone uninvited can't start a family", has(nobody, 'invite-only'))
@@ -114,7 +116,7 @@ run(async person => {
   check('at home', new URL(dee.url()).search === '')
   await nobody.goto(nobody.site + invited(join))
   await until('once', has(nobody, 'already been used'))
-  check("nor can they get in without it", (await nobody.api('POST', `/api/invites/${invited(join).split('=')[1]}/accept`, {})).status() === 410)
+  check("nor can they get in without it", (await nobody.api('POST', `/api/invites/${code(join)}/accept`, {})).status() === 410)
 
   const family = sql(`SELECT id FROM sayings.families WHERE name = '${LUNAS}'`), moon = sql(`SELECT id FROM sayings.entries WHERE text LIKE 'The moon%' AND author_email = '${ANA}'`)
   check("another member can't delete it", (await dee.api('DELETE', `/api/families/${family}/entries/${moon}`)).status() === 403)
@@ -174,13 +176,25 @@ run(async person => {
     check("photos are the family's own", (await nobody.api('GET', `/photos/${photo}`)).status() === 404)
     const there = await p.api('GET', `/photos/${photo}`)
     check('as a JPEG', there.status() === 200 && there.headers()['content-type'] === 'image/jpeg', there.status())
+    const entry = sql(`SELECT id FROM sayings.entries WHERE text = 'With a picture' AND family_id = '${family}'`)
+    const again = await p.api('PUT', `/api/families/${family}/entries/${entry}/photos/${photo}`, { kind: 'image/jpeg', size: 5 })
+    check('saying a photo arrived twice keeps one', again.ok() && count() === '3', again.status())
+    check('not something else', (await p.api('POST', `/api/families/${family}/entries/${moon}/photos`, { kind: 'text/html', size: 5 })).status() === 400)
+    check("nor one that didn't arrive", (await p.api('PUT', `/api/families/${family}/entries/${moon}/photos/${moon}`, { kind: 'image/png', size: 5 })).status() === 400)
+    const ticket = await (await p.api('POST', `/api/families/${family}/entries/${moon}/photos`, { kind: 'image/png', size: 5 })).json()
+    check('nor a bigger one than was said', (await fetch(ticket.url, { method: 'PUT', body: 'x'.repeat(50), headers: { 'content-type': 'image/png' } })).status === 403)
     await p.locator('article', { hasText: 'With a picture' }).getByRole('button', { name: 'Delete' }).click()
     await until('asks first, saying its photos go too', has(p, 'Delete this saying?', 'Its photos go too.'))
     await yes(p)
     await until('deleting it deletes them', () => count() === '0')
+    // Its old link can go on working for a while, from a copy near here, so ask whether the file is there.
+    await until('from the bucket too', async () => (await p.api('PUT', `/api/families/${family}/entries/${moon}/photos/${photo}`, { kind: 'image/jpeg', size: 5 })).status() === 400)
 
     // A photo can be a saying on its own, without words; nothing at all can't.
     const bare = () => sql(`SELECT count(*) FROM sayings.entries e JOIN sayings.photos p ON p.entry_id = e.id WHERE e.text = '' AND e.family_id = '${family}'`)
+    const none = await p.api('POST', `/api/families/${family}/entries`, { id: crypto.randomUUID(), text: '  ' })
+    check('nothing at all is refused', none.status() === 400 && (await none.text()).includes('Write something'), none.status())
+    check('and so are words with no photos, when blank', sql(`SELECT count(*) FROM sayings.entries WHERE text = '' AND family_id = '${family}'`) === '0')
     await write(p, '', () => p.locator('dialog.sheet input[type=file]').setInputFiles(picture))
     await until('saved with only its photo', has(p, '1 photo'), LONG)
     await until('and in the database', () => bare() === '1', LONG)
@@ -192,6 +206,15 @@ run(async person => {
     await p.locator('article', { hasText: '1 photo' }).getByRole('button', { name: 'Delete' }).click()
     await yes(p)
     await until('and it deletes like any other', () => bare() === '0')
+    // When its photo doesn't reach the bucket, a saying of only a photo has nothing, so it's taken back off. The page tries four
+    // times, waiting 2, 4 and 6 s between, and a browser may try again by itself as well, so the bucket refuses them all.
+    hold.refuse = Infinity
+    await write(p, '', () => p.locator('dialog.sheet input[type=file]').setInputFiles(picture))
+    await until("a photo that didn't go says so", has(p, "The photos didn't go, so nothing was saved. Try again."), 12_000 + 2 * LONG)
+    await until('and leaves no blank saying behind', () => sql(`SELECT count(*) FROM sayings.entries WHERE text = '' AND family_id = '${family}'`) === '0', LONG)
+    check('nor one on the page', await p.locator('article', { hasText: '1 photo' }).count() === 0)
+    await shot(p, 'sayings-next-photo-only-failed')
+    hold.refuse = 0
     await p.getByRole('link', { name: 'Family, kids and sharing' }).click()
     await until('back to settings', has(p, 'People'))
   }
@@ -235,10 +258,13 @@ run(async person => {
   await until('leaves', has(dee, 'Ask someone in your family for a link'))
   check('the last member stays', (await p.api('POST', `/api/families/${family}/members/remove`, { email: ANA })).status() === 409)
 
-  // Kept apart from the canvas page, which is still at /.
+  // Kept apart from the canvas page's caches.
   await until('the worker kept the view', () => p.evaluate(async () => !!(await (await caches.open('sayings-next-data')).match('/api/view'))))
   check('the canvas page and this one keep their own caches', (await p.evaluate(() => caches.keys())).every(k => k.startsWith('sayings-next-') || k.startsWith('release-')))
-  check('the canvas page is still at /', (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
+  if (SWITCHED) await moved(await person('sayings', ANA, HOME))
+  else check('the canvas page is still at /', (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
+  // The address Sayings had before it had a domain of its own leads to this one.
+  await oldSayings('localhost')
   await press(p, 'Account')
   await until('the menu', () => p.isVisible('#account >> text=Sign out'))
   check('all apps are a step away', await p.isVisible('#account >> text=All apps'))

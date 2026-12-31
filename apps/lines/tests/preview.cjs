@@ -1,5 +1,5 @@
 // Run with a migrated DB_FROM and PLAYWRIGHT, after node apps/lines/build.mjs.
-const { HOME, has, words, press } = require('../../../e2e/next.cjs')('lines')
+const { HOME, BUILT, SWITCHED, has, words, press, moved } = require('../../../e2e/next.cjs')('lines')
 const { run, check, until, shot, ready, down, up, sql, signOut, serverErrors } = require('../../../e2e/harness.cjs')
 
 const title = `Two voices ${Date.now()}`
@@ -17,7 +17,7 @@ const params = p => new URL(p.url()).searchParams
 run(async person => {
   const out = await person('lines', '', HOME)
   await until('public library', has(out, 'Sign in to add your own', 'Hamlet'))
-  check('sign in returns to preview', await out.locator('main a.primary').getAttribute('href') === `/auth/signin?return=${encodeURIComponent(HOME)}`)
+  check('sign in comes back here', await out.locator('main a.primary').getAttribute('href') === `/auth/signin?return=${encodeURIComponent(BUILT)}`)
   check('private library needs sign-in', (await out.api('GET', '/api/mine')).status() === 401)
   await open(out, 'Hamlet')
   await until('asks for a part', has(out, 'Which part is yours?', 'HAMLET'))
@@ -36,6 +36,7 @@ run(async person => {
   }))
   await out.goBack()
   await until('back to plays', has(out, 'Macbeth'))
+  if (SWITCHED) await moved(out)
 
   const p = await person('lines', 'admin@example.com', HOME)
   await until('signed in', has(p, 'Add a script'))

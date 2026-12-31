@@ -22,6 +22,7 @@ test('shared client dispatch and suite coverage cannot silently drift', () => {
   assert.throws(() => checkApps(server, pages, client.replace('"list"', '"old"'), suites), /missing list/)
   assert.throws(() => checkApps(server, pages, client.replace('.Discuss', '.Lists'), suites), /duplicate Lists/)
   assert.throws(() => checkApps(server, pages, client, suites.slice(1)), /missing lists/)
+  checkApps(server, pages, client, suites.slice(1), ['list'])
 })
 test('a page takes its app from its folder, and may not name another', () => {
   checkEntry('school', "begin({ theme: 'pop', keys: { url: 'url' } })", {})

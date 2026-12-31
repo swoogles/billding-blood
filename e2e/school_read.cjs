@@ -1,10 +1,10 @@
-// School reading a month's menu from a link: shared to the page or typed into it, fetched from a stand-in for the school's file host,
-// read by a stand-in for Claude, checked, and saved with the PDF. Nothing here reaches the real school or the real Claude.
+// The server reading School's menu for a month from a link: fetched from a stand-in for the school's file host, read by a stand-in
+// for Claude, checked, and saved with the PDF. Nothing here reaches the real school or the real Claude. It asks as the page does,
+// without the page: apps/school/tests/menus.cjs adds a menu through it, typed in and shared.
 const http = require('http'), crypto = require('crypto')
-const { run, up, down, sql, check, until, tree, tap, shot, serverErrors, PORT } = require('./harness.cjs')
+const { run, up, down, sql, check, serverErrors } = require('./harness.cjs')
 
 const n = String(Date.now()).slice(-6), at = `${n}.example.com`, ANA = `ana@${at}`
-const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n% a made-up menu\n'), crypto.randomBytes(40_000)])
 const menu = days => '```json\n' + JSON.stringify({ month: '2028-02', dailyNote: ' Fruit daily. ', days }) + '\n```'
 const FIRST = menu([
@@ -40,17 +40,15 @@ run(async person => {
   const days = () => sql(`SELECT string_agg(day::text || ':' || no_school::text || ':' || array_to_string(items, '/') || ':' || vegetarian::text || ':' || array_to_string(allergens, '/') || ':' || coalesce(note, ''), ' ' ORDER BY day) FROM school.lunch_days WHERE month = '2028-02-01'`)
 
   // Without a key, it says so and fetches nothing.
-  let p = await person('school.family', ANA)
-  await until('the lunches', has(p, 'School lunch'))
+  let p = await person('school.family', ANA, '/api/me')
   const add = (link, as = p) => as.api('POST', '/api/menus', { url: link })
   check('not set up', (await add(`${here}/menu.pdf`)).status() === 503 && fetched.length === 0)
 
   await down(); await up({ ANTHROPIC_API_KEY: 'stub-key', ANTHROPIC_URL: `${here}/v1/messages` })
-  p = await person('school.family', ANA)
-  await until('the lunches again', has(p, 'School lunch'))
+  p = await person('school.family', ANA, '/api/me')
 
   // Only the school's file host, only PDFs, only sensible ones; none of it reaches Claude.
-  const nobody = await person('school.family', `cy@${at}`)
+  const nobody = await person('school.family', `cy@${at}`, '/api/me')
   check('only people who may use School', (await add(`${here}/menu.pdf`, nobody)).status() === 403 && heard.length === 0 && fetched.length === 0)
   for (const [link, status, what] of [
     ['https://example.com/menu.pdf', 400, 'another host'], ['http://x.finalsite.net/menu.pdf', 400, 'not https'], ['nonsense', 400, 'not a link'],
@@ -71,15 +69,12 @@ run(async person => {
   reply = { status: 529, body: { error: { message: 'Overloaded' } } }
   check('Claude busy', (await add(`${here}/menu.pdf`)).status() >= 500 && sql(`SELECT count(*) FROM school.menus WHERE month = '2028-02-01'`) === '0')
 
-  // Typed into the page.
+  // Read, as the page asks when a link is typed in or shared to it.
   reply = { status: 200, body: { stop_reason: 'end_turn', usage: { input_tokens: 5, output_tokens: 6 }, content: [{ type: 'text', text: FIRST }] } }
   heard.length = 0
-  await tap(p, 'Add a menu')
-  await shot(p, 'school-add')
-  await p.fill('dialog input', `${here}/menu.pdf`)
-  await p.click('dialog [value=ok]')
-  await until('says what was read', has(p, 'Read February 2028', 'without school', 'Check it against the PDF'))
-  await shot(p, 'school-read')
+  const read = await add(`${here}/menu.pdf`)
+  const first = await read.json()
+  check('says what was read', read.status() === 200 && first.month === '2028-02' && first.schoolDays === 2 && first.noSchoolDays === 1, first)
   check('Claude got the PDF whole, from the cheap model', heard.length === 1 && heard[0].key === 'stub-key' && heard[0].model === 'claude-haiku-5-5'
     && heard[0].messages[0].content[0].type === 'document' && Buffer.from(heard[0].messages[0].content[0].source.data, 'base64').equals(pdf)
     && heard[0].messages[0].content[1].text.includes('one square per weekday'), heard.length)
@@ -88,8 +83,7 @@ run(async person => {
   check('another month is untouched', sql(`SELECT items[1] FROM school.lunch_days WHERE day = '2028-03-01'`) === 'March stew')
   const saved = await p.api('GET', '/menus/2028-02/pdf')
   check('the PDF can be checked', saved.status() === 200 && (await saved.body()).equals(pdf))
-  const note = await tree(p)
-  check('warnings are shown, to check against the PDF', note.includes('Nothing was read for') && note.includes('appeared twice'), note)
+  check('with warnings, to check against the PDF', first.warnings.some(w => w.startsWith('Nothing was read for')) && first.warnings.some(w => w.includes('appeared twice')), first.warnings)
 
   // Read again: the month is replaced, not added to.
   reply = { status: 200, body: { stop_reason: 'end_turn', usage: { input_tokens: 5, output_tokens: 6 }, content: [{ type: 'text', text: AGAIN }] } }
@@ -98,18 +92,6 @@ run(async person => {
   check('read again, replacing the month', again.status() === 200 && said.month === '2028-02' && said.schoolDays === 1 && said.noSchoolDays === 0 && days() === '2028-02-07:false:Rice:false::', `${again.status()} ${days()}`)
   check('the link was fetched as given, with no redirect followed', fetched.includes('/menu.pdf?v=2') && !fetched.includes('/menu.pdf?v=2/'))
 
-  // Shared to the installed page: the link is in the text, among words.
-  reply = { status: 200, body: { stop_reason: 'end_turn', usage: { input_tokens: 5, output_tokens: 6 }, content: [{ type: 'text', text: FIRST }] } }
-  const before = heard.length
-  await p.goto(`http://school.family.localhost:${PORT}/?title=Menu&text=${encodeURIComponent(`Lunch menu: ${here}/menu.pdf?shared=1.`)}`)
-  await until('the share is read', has(p, 'Read February 2028'))
-  check('it reached Claude once, and the address is clean', heard.length === before + 1 && !p.url().includes('text=') && days().startsWith('2028-02-01:'), p.url())
-  await p.goto(`http://school.family.localhost:${PORT}/?text=just+some+words`)
-  await until('a share with no link says so', has(p, "didn't include a link"))
-  check('and read nothing', heard.length === before + 1)
-
-  const manifest = await (await p.api('GET', '/app.webmanifest')).json()
-  check('the page takes shares', manifest.share_target?.action === '/' && manifest.share_target.method === 'GET' && manifest.share_target.params.url === 'url' && manifest.share_target.params.text === 'text', JSON.stringify(manifest.share_target))
   check('only the busy one was an error, and the key is never logged', serverErrors().length === 1 && serverErrors()[0].includes('school-menu') && !serverErrors().join().includes('stub-key'), serverErrors())
   host.close()
 })

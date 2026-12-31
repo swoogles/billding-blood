@@ -33,8 +33,9 @@ const FOLDER = { distributeddiscussion: 'discuss', lists: 'list' }
 
 // Nothing a browser sees.
 const NOTHING = [/\.md$/, /^tools\/ship\.mjs$/, /^highlights\/posts\//, /(^|\/)\.DS_Store$/, /^migrations\/.*\.md$/]
-// Every blood-web page, and nothing else.
-const PREVIEWS = [/^web\/blood-web\//, /^vendor\/blood-web\//, /^tools\/(blood_web|previews|switched)\.mjs$/, /^e2e\/next\.cjs$/]
+// Every blood-web page, and nothing else. tools/switched.mjs isn't one: which app's main page is which reaches the canvas suites that
+// visit those apps too, so it runs everything.
+const PREVIEWS = [/^web\/blood-web\//, /^vendor\/blood-web\//, /^tools\/(blood_web|previews)\.mjs$/, /^e2e\/next\.cjs$/]
 
 /** The suites `files` (paths from the repository's root) can affect, and why each file chose what it did. */
 function affected(files, suites = all()) {

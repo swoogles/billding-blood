@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { checkColors, themeCss } from './theme.mjs'
 import { withParts } from './parts.mjs'
+import { SWITCHED, switchApp } from './switched.mjs'
 
 const blood = process.env.BLOOD ?? `${os.homedir()}/.blood/bin/blood`
 // Full LTO needs LLD 23 or later, as build.sh says.
@@ -90,6 +91,8 @@ export async function next({ app, web = app, name, css, own = [], kept = [], que
   fs.rmSync(DIST, { recursive: true, force: true })
   fs.cpSync('web/dist', DIST, { recursive: true })
   fs.cpSync(SITE, `${DIST}/${web}/next`, { recursive: true })
+  // As production has it: the main app at /, if it's on the list, whether or not web/dist was built with it there.
+  if (SWITCHED.includes(app)) switchApp(DIST, app, true)
   console.log(`${SITE}: ${kept_files} files kept offline; WEB_DIR=${DIST}`)
   return DIST
 }

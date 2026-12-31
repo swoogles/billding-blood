@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import suites from '../e2e/suites.cjs'
+import { SWITCHED, folderOf } from './switched.mjs'
 
 function unique(source, names) {
   const seen = new Set()
@@ -17,8 +18,9 @@ function same(source, names, expected) {
   for (const name of found) if (!expected.includes(name)) throw Error(`${source}: unexpected ${name}`)
 }
 
-// Home is an HTML page. Physics runs its own renderer. Traffic also uses the shared client for small roads.
-export function checkApps(server, pages, client, tests) {
+// Home is an HTML page. Physics runs its own renderer. Traffic also uses the shared client for small roads. An app in `switched`
+// (folders whose new page is the main app, tools/switched.mjs) is tested by its own suites in apps/<app>/tests instead of a canvas one.
+export function checkApps(server, pages, client, tests, switched = []) {
   unique('server/apps.blood', [...server, 'home'])
   same('web/apps', pages, [...server, 'home'])
   const dispatch = /match\s+m\.page\.app\s*\{([^}]*)\}/.exec(client)?.[1]
@@ -29,6 +31,7 @@ export function checkApps(server, pages, client, tests) {
   const registered = unique('e2e/suites.cjs', tests)
   const aliases = { list: 'lists', distributeddiscussion: 'discuss' }
   for (const app of pages) {
+    if (switched.includes(app)) continue
     const suite = Object.hasOwn(aliases, app) ? aliases[app] : app
     if (!registered.has(suite)) throw Error(`e2e/suites.cjs: missing ${suite} for ${app}`)
   }
@@ -48,7 +51,8 @@ export function checkEntry(app, entry, about) {
 export function siteApps() {
   const server = JSON.parse(execFileSync('out/billding', ['apps'], { encoding: 'utf8' }))
   const pages = fs.readdirSync('web/apps', { withFileTypes: true }).filter(f => f.isDirectory()).map(f => f.name)
-  checkApps(server, pages, fs.readFileSync('client/app.blood', 'utf8'), suites)
+  for (const app of SWITCHED) if (!fs.readdirSync(`apps/${app}/tests`).some(f => f.endsWith('.cjs'))) throw Error(`apps/${app}/tests: no suites for a switched app`)
+  checkApps(server, pages, fs.readFileSync('client/app.blood', 'utf8'), suites, SWITCHED.map(folderOf))
   for (const suite of suites) if (!fs.existsSync(`e2e/${suite}.cjs`)) throw Error(`Missing e2e/${suite}.cjs`)
   for (const app of pages) {
     const dir = `web/apps/${app}`
