@@ -110,8 +110,9 @@ async function linkTo(path, stop) {
 }
 
 // `share` passes on a link, `closed` hears it was closed, `moved` which part is playing (or null), `measured` how long
-// it is, `recounted` where its counts were moved to begin, and `saved` keeps where they were.
-export function films({ share, closed, moved, measured, recounted, saved }) {
+// it is, `recounted` where its counts were moved to begin, `stepped` asks for the one before (-1) or after (1), and `saved`
+// keeps where they were.
+export function films({ share, closed, moved, measured, recounted, stepped, saved }) {
   let open = null
 
   function show(film) {
@@ -125,9 +126,13 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
     const note = make('p', { className: 'about', role: 'status', textContent: 'Opening…' })
     const part = make('div', { className: 'part' }), speeds = make('div', { className: 'speeds', role: 'group', label: 'Speed' })
     const panel = make('dialog', { id: 'film' },
-      make('header', {}, make('h2', { id: 'film-title', textContent: film.title }), button('Close', () => panel.close())),
+      make('header', {}, make('div', {}, make('h2', { id: 'film-title', textContent: film.title }), ...(film.about ? [make('p', { className: 'about-line', textContent: film.about })] : [])), button('Close', () => panel.close())),
       screen, note, part, make('footer', { hidden: true }, speeds, ...(film.link ? [button('Share this part', pass)] : [])))
     panel.setAttribute('aria-labelledby', 'film-title')
+    if (film.before || film.after) {
+      const step = (by, text, label, on) => button(text, () => stepped?.(by), { label, disabled: !on })
+      panel.append(make('nav', {}, step(-1, '‹ Previous', 'Previous', film.before), step(1, 'Next ›', 'Next', film.after)))
+    }
 
     // `loop` is [from, to]. `mark` is where one is to start, until its end is known.
     let loop = film.clip?.to != null ? [film.clip.from, film.clip.to] : null, mark = null, url = '', frame = 0

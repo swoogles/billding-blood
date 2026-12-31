@@ -75,10 +75,24 @@ export async function sendToRead(name, path, most, soFar) {
 const dialog = document.getElementById('photos')
 dialog.querySelector('button').addEventListener('click', () => dialog.close())
 dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close() })
-dialog.addEventListener('close', () => dialog.querySelector('div').replaceChildren())
+dialog.addEventListener('close', () => { stepping = null; dialog.querySelector('div').replaceChildren() })
 
-export function showPhotos(links) {
-  dialog.querySelector('div').replaceChildren(...links.map((link, i) => {
+// One photo (kit's Shown) with its title, what it is, and a way to the ones either side, which `step(-1 or 1)` asks for.
+// Several (a list of links) one under another. Nothing (null) closes them.
+let stepping = null
+dialog.addEventListener('keydown', e => { if (stepping && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) stepping(e.key === 'ArrowLeft' ? -1 : 1) })
+let swipe = null
+dialog.addEventListener('pointerdown', e => { swipe = e.isPrimary ? e.clientX : null })
+dialog.addEventListener('pointerup', e => {
+  const by = swipe === null ? 0 : e.clientX - swipe
+  if (stepping && Math.abs(by) > 60) stepping(by > 0 ? -1 : 1)
+  swipe = null
+})
+export function showPhotos(shown, step) {
+  if (!shown) return dialog.close()
+  if (!Array.isArray(shown)) return showOne(shown, step)
+  stepping = null
+  dialog.querySelector('div').replaceChildren(...shown.map((link, i, links) => {
     const img = document.createElement('img')
     img.alt = links.length > 1 ? `Photo ${i + 1} of ${links.length}` : 'Photo'
     img.onerror = () => {
@@ -89,5 +103,24 @@ export function showPhotos(links) {
     img.src = link
     return img
   }))
-  dialog.showModal()
+  if (!dialog.open) dialog.showModal()
+}
+
+function showOne({ link, title, about, fallback, before, after }, step) {
+  const make = (tag, props) => Object.assign(document.createElement(tag), props)
+  const img = make('img', { alt: title || 'Photo' })
+  img.onerror = () => {
+    if (fallback && img.src !== fallback) { img.src = fallback; return }
+    img.replaceWith(make('p', { textContent: navigator.onLine ? "This photo couldn't be opened." : 'Photos need a connection.' }))
+  }
+  img.src = link
+  const go = (by, text, label, on) => make('button', { type: 'button', textContent: text, disabled: !on, onclick: () => step(by), ariaLabel: label })
+  stepping = by => { if (by < 0 ? before : after) step(by) }
+  dialog.querySelector('div').replaceChildren(
+    ...(title ? [make('h2', { textContent: title })] : []), img,
+    ...(about ? [make('p', { className: 'about', textContent: about })] : []),
+    ...(before || after ? [make('nav', {})] : []))
+  const nav = dialog.querySelector('div nav')
+  nav?.append(go(-1, '‹ Previous', 'Previous', before), go(1, 'Next ›', 'Next', after))
+  if (!dialog.open) dialog.showModal()
 }

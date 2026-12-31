@@ -3,6 +3,7 @@
 /// A film that's `stream`ed is played from where it's kept instead, a piece at a time, and never kept. web/film.js is the other half.
 ///
 /// [[Page.watch]] opens it. Key("FilmClosed") says it was closed, and Key("FilmLength:<key> <seconds>") how long one is, once it's open.
+/// Key("ShowPrevious") and Key("ShowNext") ask for the one before or after it, when it says there are.
 /// Key("FilmBeats:<key> <seconds>") says where they moved its counts to begin.
 namespace kit
 
@@ -22,6 +23,11 @@ pub struct Film {
     pub clip: Option<Clip> = .None,
     pub within: Option<Within> = .None,
     pub stream: bool = false,
+    /// A line under the title, such as when it was taken and who by.
+    pub about: str = "",
+    /// Whether there's one before it, or after it, to step to.
+    pub before: bool = false,
+    pub after: bool = false,
 }
 
 /// The longer thing a film is a part of, such as the song a rehearsal was danced to, so the page can say where in it

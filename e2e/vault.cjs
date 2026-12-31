@@ -92,6 +92,29 @@ async function timeline(page, api) {
   check('thumbnail links last ten minutes, and stay the same for a while', new URL(a).searchParams.get('X-Amz-Expires') === '600' && (a === b || at(a) !== at(b)))
 }
 
+// Tapping one opens it, with when and who, and steps to the ones either side, photo or video.
+async function viewer(page) {
+  const today = new Date().toLocaleString('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric', year: 'numeric' })
+  const photo = () => page.evaluate(() => {
+    const d = document.getElementById('photos')
+    return d.open ? { words: d.innerText, src: d.querySelector('img')?.src ?? '', shown: d.querySelector('img')?.naturalWidth > 0 } : null
+  })
+  await tap(page, 'portrait.png')
+  await until('a photo opens from its original, saying when and who', async () => {
+    const p = await photo()
+    return p?.shown && p.src.includes('/vault/originals/') && p.words.includes('portrait.png') && p.words.includes(`${today} · Added by Ana`)
+  })
+  await page.locator('#photos').getByRole('button', { name: 'Previous' }).click()
+  await until('the one before is a video, in the player', async () => !(await photo()) && (await page.locator('#film').innerText()).includes('bars.webm'))
+  check('which says when and who too', (await page.locator('#film').innerText()).includes('Added by Ana'))
+  await page.locator('#film').getByRole('button', { name: 'Next', exact: true }).click()
+  await until('and back to the photo', async () => !(await page.locator('#film').count()) && (await photo())?.words.includes('portrait.png'))
+  await page.keyboard.press('ArrowRight')
+  await until('the arrow keys step too', async () => (await photo())?.words.includes('hill.jpg'))
+  await page.keyboard.press('Escape')
+  await until('closed, the timeline is as it was', async () => !(await photo()) && await has(page, 'bars.webm', 'portrait.png')())
+}
+
 // A video is played straight from the bucket through short-lived links, never kept on the device, and asked for again
 // when its link runs out. Locking takes it away.
 async function playback(page, api) {
@@ -117,7 +140,7 @@ async function playback(page, api) {
     const answer = await r.fetch()
     r.fulfill({ response: answer, json: { ...await answer.json(), seconds: 31 } })
   })
-  const due = () => until('the last link is due to be replaced', async () => Date.now() > given + 1000)
+  const due = () => until('the last link is due to be replaced', async () => Date.now() > given + 1500)
   const ranges = hold.ranges
   await tap(page, 'bars.webm')
   await until('an expired link is replaced, and it plays from the bucket', () => film("v.currentTime > .3 && !v.paused && v.src.startsWith('http')"), LONG)
@@ -311,6 +334,7 @@ async function originals(page, other, api) {
   }
   await thumbnails(page, other, api, choose, list, items)
   await timeline(page, api)
+  await viewer(page)
   if (!process.env.BUCKET_NAME) await playback(page, api)
   await choose([{ ...photo, name: 'peak.jpg' }, { name: 'skip.txt', mimeType: 'text/plain', buffer: Buffer.from('skip') }])
   await until('a partial batch reports only confirmed files', async () => (await page.innerText('#news')).includes('Added 1 before stopping'))

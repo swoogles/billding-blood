@@ -50,8 +50,11 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 11c.** The viewer. Tapping a video tile opens the streamed player already (11a/11b); a photo tile does
-nothing yet. Add a signed link to a photo's original, the shared photo viewer, date, "Added by", next/previous.
+**Next step: 11d.** Shared loop-window editing in `web/film.js`, exposing the selected interval to the app.
+
+**Before the canvas client is deleted** (the blood-web migration, BLOOD_WEB_PLAN.md), Vault needs a blood-web page: its
+screens are still `client/vault*.blood`. The server routes, `web/film.js`, `web/photos.js`, `web/files.js` and
+`web/thumbs.js` carry over unchanged; only the timeline, locked screen and upload controls need porting.
 
 ## Checklist
 
@@ -224,7 +227,7 @@ never depend on them.
 - [x] **11b. Thumbnail timeline.** Tiles grouped by month with shared picture/layout components, pagination without
   duplicates, placeholders for missing thumbnails, video durations and a video mark. Unfinished uploads keep Resume and
   Cancel above it. Thumbnail links signed for ten minutes. Auth and unlock gates unchanged.
-- [ ] **11c. Full-screen viewer.** A photo opens the shared photo viewer, a video the shared player. Capture date and
+- [x] **11c. Full-screen viewer.** A photo opens the shared photo viewer, a video the shared player. Capture date and
   "Added by". Next and previous. Landscape and full screen video with controls and progress kept. Back to the timeline
   at the same scroll position.
 - [ ] **11d. Shared loop-window editing.** Dance's loop, improved for everyone: "Loop from here", "To here", repeat at
@@ -340,3 +343,4 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | 2026-12-31 | plan | (this commit) | Bill revised the roadmap: loop-based clips move forward from Part G as 11d–11f, 11 split into 11a–11f, steps 12–19 and Part G restated. Shared video audit recorded above 11a. |
 | 2026-12-31 | 11a | (this commit) | `kit.Film.stream`: `path` answers `Bucket.streamed` (`{ url, seconds }`), the video plays from the bucket by ranges with `preload=metadata`, nothing goes to IndexedDB. A link is replaced 30 s before it runs out (on seek or play) or after an error (3 tries), at the same time and paused/playing state. An empty `link` hides "Share this part". `GET /api/vault/items/{id}/file` (1516) signs 15 minutes, behind the unlock gate, 404 for trash. Locking: a refused refresh lets go of the media and says "Unlock to watch this."; a 423, Lock or a locked listing closes the player. Found and fixed: `video.load()` on release fired `timeupdate` at 0 and erased Dance's remembered place. The test bucket now serves ranges (206) and refuses expired links (`hold.signedAfter`). Vault cards for videos have a temporary Watch button until 11c. |
 | 2026-12-31 | 11b | (this commit) | Shared `kit.Row.Thumbs`/`Page.thumb_rows` (`kit/pictures.blood`): square pictures side by side, at least three a row, a caption line (read out too), the item's name as a plain tile when there's no picture. `web/page.js` places them by their middle's distance from the column's, fetches each when within a screen of view, and keeps a shown tile when only its link's signature changes. Vault groups by month in Mountain time (`txt.mountain`), video tiles say "▶ 0:20". The listing signs each thumbnail for 600 s as of the start of its five minutes, so links repeat within them and last five minutes at least; an open vault lists itself again every four minutes. `more` now comes from the server, and `?upto=<id>` lists every page loaded at once, so looking again keeps them all, each once. "Added by" moves to the viewer (11c). |
+| 2026-12-31 | 11c | (this commit) | 11b shipped as `0c0223a`. Shared viewer pieces: `kit.Film` gains `about`, `before` and `after` (a line under the title, and Previous/Next that send Key("ShowPrevious")/Key("ShowNext")); `Page.show_photo(kit.Shown)` opens one photo with title, about line, a fallback (the thumbnail, for originals a browser can't show), arrows, arrow keys and swipe; `Page.close_photos`. Vault opens photos from the 15-minute original link and videos in the streamed player, steps between them in timeline order, and closes either on lock. The viewer is a dialog over the timeline, so its scroll position stays. Full screen and controls are the player's own. Widened the 11a link-refresh test's margin after it flaked once in 11b's ship. |

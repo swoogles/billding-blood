@@ -419,6 +419,24 @@ pub fn Page.show_photos(mut p: Page, links: Vec<str>) {
     p.ask(Request { op: "look", body })
 }
 
+/// One photo to look at closely, as big as it goes: `title` over it and `about` under it, and `fallback` (a smaller copy)
+/// if the browser can't show `link`. With `before` or `after`, arrows (and a swipe) ask for the next one as
+/// Key("ShowPrevious") and Key("ShowNext"), as [[Page.watch]]'s do.
+@derive(std.Json)
+pub struct Shown {
+    pub link: str,
+    pub title: str = "",
+    pub about: str = "",
+    pub fallback: str = "",
+    pub before: bool = false,
+    pub after: bool = false,
+}
+
+pub fn Page.show_photo(mut p: Page, s: Shown) { p.ask(Request { op: "look", body: std.json.encode(s) }) }
+
+/// Closes the photos, if they're open.
+pub fn Page.close_photos(mut p: Page) { p.ask(Request { op: "look", body: "null" }) }
+
 /// Puts `place`, as JSON, in the address. `push` adds a step for the back button.
 pub fn Page.put_in_address(mut p: Page, push: bool, place: str) {
     p.ask(Request { op: "url", method: if push { "push" } else { "replace" }, body: place.clone() })

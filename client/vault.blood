@@ -27,7 +27,13 @@ pub struct Vault {
     pub transfer: str = "",
     /// Which listing's timer is the live one: each listing starts another, and only the latest counts.
     pub relists: u64 = 0,
+    /// The item open in the viewer, so the arrows know where they are.
+    pub viewing: Option<u64> = .None,
 }
+
+/// What `/api/vault/items/<id>/file` answers.
+@derive(std.Json)
+priv struct OriginalLink { url: str }
 
 @derive(std.Json)
 priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [], pending: Vec<PendingOriginal> = [], more: bool = false }
@@ -38,9 +44,10 @@ priv fn Model.vault_take(mut m: Model, body: str, append: bool) {
         m.page.trouble = NONSENSE
         return
     }
-    if l.locked { m.page.stop_watching() }
     let relists = m.vault.relists + 1
-    if !append || l.locked { m.vault = Vault { locked: l.locked, has_passkey: l.has_passkey, pending: l.pending.clone(), relists } }
+    if l.locked { m.vault_hide() }
+    let viewing: Option<u64> = if l.locked { .None } else { m.vault.viewing }
+    if !append || l.locked { m.vault = Vault { locked: l.locked, has_passkey: l.has_passkey, pending: l.pending.clone(), relists, viewing } }
     m.vault.more = l.more
     // A page that crossed with an upload can repeat one: each is shown once.
     for item in l.items { if !(m.vault.items.any { had => had.id == item.id }) { m.vault.items.push(item.clone()) } }
@@ -50,6 +57,37 @@ priv fn Model.vault_take(mut m: Model, body: str, append: bool) {
     }
     m.vault.busy = .None
     m.page.stage = .Ready
+}
+
+/// Takes away whatever private photo or video is open.
+priv fn Model.vault_hide(mut m: Model) {
+    m.page.stop_watching()
+    m.page.close_photos()
+    m.vault.viewing = .None
+}
+
+/// Opens item `i`: a photo in the photo viewer, from a link to its original, or a video in the player, streamed.
+priv fn Model.vault_show(mut m: Model, i: u64) {
+    let .Some(item) = m.vault.items.get_view(i) else { return }
+    m.vault.viewing = .Some(i)
+    if item.kind == "video" {
+        m.page.close_photos()
+        let id = item.id.clone()
+        // Played from the bucket a piece at a time and never kept here, and with nothing to share it by.
+        m.page.watch(kit.Film { key: "vault-$id", version: id.clone(), path: "/api/vault/items/$id/file", title: item_title(item), link: "",
+            stream: true, about: about_item(item), before: i > 0, after: i + 1 < m.vault.items.len() })
+    } else {
+        m.page.stop_watching()
+        m.page.get("photo:$i", "/api/vault/items/${item.id}/file")
+    }
+}
+
+priv fn item_title(item: VaultItem) -> str { if item.name.is_empty() { if item.kind == "video" { "Video" } else { "Photo" } } else { item.name.clone() } }
+
+/// "Dec 31, 2026 · Added by Ana"
+fn about_item(item: VaultItem) -> str {
+    let when = if txt.mountain(item.date) is .Some(at) { txt.day(at.date) } else { "" }
+    txt.dotted([when, "Added by ${item.added_by}"])
 }
 
 /// The list as far as it's been loaded, so looking again keeps every page.
@@ -84,13 +122,13 @@ priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
     }
     if a.status == 423 {
         m.page.look_away()
-        m.page.stop_watching()
+        m.vault_hide()
         m.vault = Vault { has_passkey: true }
         m.page.stage = .Ready
         return
     }
     if m.page.is_old_look(a) { return }
-    if a.status == 401 { m.page.stop_watching(); m.vault = Vault {}; m.page.signed_out(); return }
+    if a.status == 401 { m.vault_hide(); m.vault = Vault {}; m.page.signed_out(); return }
     if a.is_look() {
         if m.page.viewed(a, "Connect to open the vault.") is .Some(body) { m.vault_take(body, false) }
         m.page.look_if_due("/api/vault")
@@ -99,6 +137,16 @@ priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
     if !a.is_good() {
         m.vault.busy = .None
         m.page.say(if a.key == "lock" { "Couldn't lock the vault. Try again." } else { a.why() })
+        return
+    }
+    if a.key.starts_with("photo:") {
+        let .Some(i) = (try std.num.parse_u64(a.key[6..a.key.len()])).ok() else { return }
+        // Only the one still wanted.
+        if m.vault.viewing != .Some(i) || !a.is_good() { return }
+        let .Some(item) = m.vault.items.get_view(i) else { return }
+        let .Some(link) = (try std.json.decode<OriginalLink>(a.body)).ok() else { return }
+        m.page.show_photo(kit.Shown { link: link.url.clone(), title: item_title(item), about: about_item(item), fallback: item.thumb.clone(),
+            before: i > 0, after: i + 1 < m.vault.items.len() })
         return
     }
     if a.key.starts_with("relist:") {
@@ -111,7 +159,7 @@ priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
         "passkey-make" | "passkey-prove" => m.page.ask(kit.Request { op: a.key.clone(), key: "proof", body: a.body.clone() }),
         "proof" => m.vault_post("opened", if m.vault.has_passkey { "unlock" } else { "passkeys" }, a.body),
         "opened" | "more" => m.vault_take(a.body, a.key == "more"),
-        "lock" => { m.page.stop_watching(); m.vault = Vault { has_passkey: true } },
+        "lock" => { m.vault_hide(); m.vault = Vault { has_passkey: true } },
         _ => {},
     }
 }
@@ -135,7 +183,13 @@ pub fn vault_heard(mut m: Model, e: kit.Event) -> bool {
             m.page.send_straight("original", "/api/vault/items", files, about, 4000000000)
         },
         .Look { back } => { if back && m.vault.busy.is_none() { m.page.look_again(m.vault_path()) } },
-        .Key("FilmClosed") => { m.page.film = ""; return true },
+        .Key("FilmClosed") => { m.page.film = ""; m.vault.viewing = .None; return true },
+        .Key("ShowPrevious") | .Key("ShowNext") => {
+            let .Some(i) = m.vault.viewing else { return true }
+            let next = if e is .Key("ShowNext") { i + 1 } else if i > 0 { i - 1 } else { return true }
+            if next < m.vault.items.len() { m.vault_show(next) }
+            return true
+        },
         .Key(_) | .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
         _ => return false,
     }
@@ -160,14 +214,7 @@ pub fn update_vault(mut m: Model, msg: VaultMsg) {
             ]))
             return
         },
-        .Show(i) => {
-            let .Some(item) = m.vault.items.get_view(i) else { return }
-            if item.kind != "video" { return }
-            // Played from the bucket a piece at a time and never kept here, and with nothing to share it by.
-            let id = item.id.clone()
-            m.page.watch(kit.Film { key: "vault-$id", version: id.clone(), path: "/api/vault/items/$id/file", title: if item.name.is_empty() { "Video" } else { item.name.clone() }, link: "", stream: true })
-            return
-        },
+        .Show(i) => { m.vault_show(i); return },
         .Discard(i) => {
             let .Some(file) = m.vault.pending.get_view(i) else { return }
             m.page.ask(kit.Request { op: "fetch", key: "discard", method: "DELETE", path: "/api/vault/uploads/${file.id}" })
