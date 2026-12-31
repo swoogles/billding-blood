@@ -234,7 +234,8 @@ take turns on this server (`Shelf.claim`). They go through `DANCE_GOOGLE_CLIENT_
 
 A piece's leader shares it with its dancers from "Share with dancers" on the home screen: a link (`/crew/<code>`, in `dance.crew_links`,
 `server/dance_crew.blood`) that opens that piece, with nobody signed in, as a dancer in only it sees it. Each piece is danced by a group of its own,
-so a link never shows another piece or the piece picker. Ticks and their own to-dos stay on the device. The code is kept in a cookie and looked up
+so a link never shows another piece or the piece picker. Ticks and their own to-dos stay on the device, when to-dos are shown: they're
+hidden this year (`dance_ui.TODOS`), though still kept, served and reachable through MCP. The code is kept in a cookie and looked up
 on every request, so "Make a new link" or "Turn the link off" stops the old one at once. A link lasts until two weeks after the show's last date.
 Someone signed in always sees what they would anyway. `apps/dance/tests/carried.cjs` tries it.
 

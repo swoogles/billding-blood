@@ -22,13 +22,6 @@ function silence() {
     VALUES ('uprising','Silence','audio/wav','silent',${size + 44},decode('${header.toString('hex')}' || repeat('00',${size}),'hex'),'test')`)
 }
 
-const add = async (p, text, whose) => {
-  await press(p, 'Add a to-do')
-  await p.fill('#form input', text)
-  if (whose) await p.locator('#form select').selectOption(whose)
-  await p.click('#form [value=ok]')
-}
-
 run(async person => {
   const email = 'viewer@example.com'
   const prefs = () => JSON.parse(sql(`SELECT body FROM dance.people WHERE email = '${email}'`) || '{}')
@@ -51,7 +44,7 @@ run(async person => {
   await shot(p, 'dance-next-pieces')
   await press(p, 'Home')
   await until('filtered rehearsal', has(p, 'Uprising rehearsal', 'In 3 days'))
-  await add(p, 'Knee pads')
+  check('no to-dos this year', !(await words(p)).includes('To-dos') && !(await words(p)).includes('Add a to-do'))
   await press(p, 'Whole schedule')
   await until('dates, including hidden ones', has(p, 'Show 2 past dates', 'First Showing'))
   await press(p, 'Show 2 past dates')
@@ -60,26 +53,20 @@ run(async person => {
   await until('follow selected pieces', has(p, 'show calls for Uprising'))
   await p.keyboard.press('Escape')
   await p.goBack()
-  await until('local to-do', has(p, 'Knee pads'))
+  await until('back home with their piece', has(p, 'Uprising rehearsal'))
   await p.getByRole('link', { name: 'Sign in', exact: true }).click()
   await p.fill('form[action^="/dev-login"] input', email)
   await p.click('form[action^="/dev-login"] button')
-  await until('signing in brings the local picks', () => prefs().own?.[0]?.text === 'Knee pads' && prefs().pieces.includes('uprising'))
+  await until('signing in brings the local picks', () => prefs().pieces?.includes('uprising'))
   await until('formations without a song', has(p, 'Uprising formations'))
   const leader = await person('dance', 'admin@example.com', HOME)
   await until('admin controls', has(leader, 'Who leads each piece', 'Google calendars'))
-  await add(leader, 'Check spacing', 'Uprising dancers')
-  await until('leader posts', () => sql("SELECT count(*) FROM dance.todos WHERE text='Check spacing'") === '1')
+  check('leaders add no to-dos this year', !(await words(leader)).includes('Add a to-do'))
+  // One kept from before is still served, and not shown.
+  sql("INSERT INTO dance.todos (id, text, piece, added_by) VALUES ('kept-1', 'Check spacing', 'uprising', 'test')")
   await p.clock.runFor(16000)
-  await until('other devices update in place', has(p, 'Check spacing'))
+  check('kept, not shown', JSON.parse(await (await p.api('GET', '/api/dance')).text()).todos.some(t => t.text === 'Check spacing') && !(await words(p)).includes('Check spacing'))
   check('leader controls private', !(await words(p)).includes('Who leads each piece'))
-  // A leader's row and a personal row can both have index zero.
-  const todo = sql("SELECT id FROM dance.todos WHERE text='Check spacing'")
-  await p.getByRole('checkbox', { name: 'Check spacing' }).check()
-  await until('only the leader to-do is checked', () => {
-    const saved = prefs()
-    return saved.done?.includes(todo) && !saved.own[0].done
-  })
   await press(p, 'Uprising formations')
   await press(p, 'View formations')
   const dialog = p.locator('#formations[open]')
@@ -123,13 +110,14 @@ run(async person => {
   await dialog.getByText(/Offline copy/).waitFor()
   await p.keyboard.press('Escape')
   await press(p, 'Home')
-  await p.getByRole('checkbox', { name: 'Knee pads' }).check()
+  await press(p, 'Your pieces')
+  await p.getByRole('checkbox', { name: 'Roller Disco' }).check()
   await until('offline edit waits', has(p, '1 waiting to save'))
   await p.reload()
-  await until('offline edit survives reload', has(p, '1 waiting to save', 'Check spacing'))
+  await until('offline edit survives reload', has(p, '1 waiting to save'))
   await up()
   await p.clock.runFor(30000)
-  await until('delivered after reconnect', () => prefs().own[0].done, LONG)
+  await until('delivered after reconnect', () => prefs().pieces.includes('roller-disco'), LONG)
   // Or signing out asks first, about a change still waiting.
   await until('and nothing waits', async () => { await p.clock.runFor(1000); return !(await words(p)).includes('waiting to save') }, LONG)
   await p.click('#apps button')

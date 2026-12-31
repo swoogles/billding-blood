@@ -84,8 +84,8 @@ run(async person => {
   const code = sql(`SELECT code FROM dance.crew_links WHERE piece = 'uprising' AND off_at IS NULL`)
   const crew = await person('dance')
   await crew.goto(`${crew.site}/crew/${code}`)
-  await until('the piece, as a dancer in it', has(crew, 'Uprising music', `Knee pads ${n}`, 'Videos'), LONG)
-  await until('and nothing of the other, nor any picking', lacks(crew, `Skates ${n}`, 'Which pieces', 'Your pieces'))
+  await until('the piece, as a dancer in it', has(crew, 'Uprising music', 'Videos'), LONG)
+  await until('and nothing of the other, nor any picking', lacks(crew, `Skates ${n}`, `Knee pads ${n}`, 'To-dos', 'Which pieces', 'Your pieces'))
   check('changing nothing', (await crew.api('POST', '/api/dance/crew/uprising', {})).status() === 401)
   await shot(crew, 'dance-carried-crew')
 

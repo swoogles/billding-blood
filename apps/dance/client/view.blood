@@ -44,7 +44,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         if !screen.is_empty() { v.button("home", "Home", .Press(.Home)) }
         if screen != "music" {
             if m.dance.known {
-                if screen.is_empty() { v.button("add", "Add a to-do", .Press(.Add), class: "primary") }
+                if dance_ui.TODOS && screen.is_empty() { v.button("add", "Add a to-do", .Press(.Add), class: "primary") }
                 if !m.in_crew() { v.button("pieces", "Your pieces", .Press(.Pieces)) }
             }
             v.button("schedule", "Whole schedule", .Press(.Schedule))

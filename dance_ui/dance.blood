@@ -259,7 +259,7 @@ priv fn Model.dance_answered(mut m: Model, a: kit.Answer) {
             m.dance.known = true
             return
         }
-        if m.page.viewed(a, "No connection, so your pieces and to-dos can't be shown yet.") is .Some(body) { m.take_dance(body) }
+        if m.page.viewed(a, "No connection, so your pieces can't be shown yet.") is .Some(body) { m.take_dance(body) }
     } else if a.key == "change" || a.key == "post" {
         m.page.written(a)
         if a.is_good() { m.take_dance(a.body) }
@@ -342,7 +342,7 @@ priv fn Model.offer_crew_link(mut m: Model) {
     let .Some(link) = m.dance.crew_link else { return }
     let name = dance.piece_name(link.piece)
     let until = if (try std.time.parse_date(link.until)).ok() is .Some(d) { txt.day(d) } else { link.until.clone() }
-    m.page.show_sheet("crew", "Share with ${name}'s dancers", "Whoever opens this link sees ${name} as one of its dancers does: its videos, music, dates and to-dos, without signing in. It works until $until. Each piece has a link of its own.", "", [SEND_LINK, NEW_LINK, LINK_OFF])
+    m.page.show_sheet("crew", "Share with ${name}'s dancers", "Whoever opens this link sees ${name} as one of its dancers does: its videos, music and dates, without signing in. It works until $until. Each piece has a link of its own.", "", [SEND_LINK, NEW_LINK, LINK_OFF])
 }
 
 /// What a leader chose to do with the crew link, or said yes to.
@@ -480,7 +480,7 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
             for who in b.people { if !b.leaders.contains(dance.Leader { piece: all[i].id.clone(), email: who.clone() }) { choices.push(who.clone()) } }
             let fields: Vec<kit.Field> = if choices.len() == 1 { [] } else { [kit.Field { label: "Someone who has been here", kind: "choice", value: SOMEONE_ELSE, choices }] }
             fields.push(kit.Field { label: if fields.is_empty() { "Their email" } else { "Or their email" } })
-            m.page.show_form(kit.a_form("leader", "Who leads ${all[i].name}?", "They can post its to-dos and videos and change its music.", "Add", fields))
+            m.page.show_form(kit.a_form("leader", "Who leads ${all[i].name}?", "They can post its videos and change its music.", "Add", fields))
         },
         .NotLeader(i) => { if m.dance.board is .Some(b) && i < b.leaders.len() { m.change_leader(b.leaders[i].piece, b.leaders[i].email, false) } },
     }
