@@ -69,6 +69,48 @@ const pushAt = path => `http://127.0.0.1:${pusher.address().port}${path}`
 // `slow` holds each upload up for a while, and `refuse` is how many to break off. While `halfway` is part of a key, that file is given
 // only half at a time, the rest once `halfway` changes.
 const held = new Map(), KEEPER = { key: 'test', secret: 'test-secret' }
+const uploads = new Map()
+// One part per page forces even a short upload through ListParts pagination.
+function multipart(q, r, key, given, say) {
+  if (q.method === 'POST' && given.has('uploads')) {
+    const id = `test+/${crypto.randomUUID()}=`
+    uploads.set(id, { key, type: q.headers['content-type'], parts: new Map() })
+    return say(200, `<InitiateMultipartUploadResult><UploadId>${id}</UploadId></InitiateMultipartUploadResult>`)
+  }
+  const id = given.get('uploadId'), upload = uploads.get(id)
+  if (!upload || upload.key !== key) return say(404)
+  const { parts, type } = upload
+  if (q.method === 'DELETE') { uploads.delete(id); return say(204) }
+  if (q.method === 'GET') {
+    const marker = Number(given.get('part-number-marker') ?? 0)
+    const numbers = [...parts.keys()].filter(n => n > marker).sort((a, b) => a - b)
+    const n = numbers[0], part = parts.get(n)
+    const entry = part ? `<Part><PartNumber>${n}</PartNumber><ETag>&quot;${part.tag}&quot;</ETag><Size>${part.bytes.length}</Size></Part>` : ''
+    return say(200, `<?xml version="1.0"?><ListPartsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><UploadId>${id}</UploadId><IsTruncated>${numbers.length > 1}</IsTruncated><NextPartNumberMarker>${n ?? 0}</NextPartNumberMarker>${entry}</ListPartsResult>`)
+  }
+  const chunks = []
+  q.on('data', chunk => chunks.push(chunk)).on('end', () => {
+    const bytes = Buffer.concat(chunks)
+    if (q.method === 'PUT') {
+      const n = Number(given.get('partNumber'))
+      if (!Number.isInteger(n) || n < 1 || n > 10000) return say(400)
+      const tag = crypto.createHash('md5').update(bytes).digest('hex')
+      parts.set(n, { bytes, tag })
+      r.setHeader('ETag', `"${tag}"`)
+      r.setHeader('access-control-expose-headers', 'ETag')
+      return say(200)
+    }
+    const manifest = bytes.toString().replaceAll('&quot;', '"')
+    const entries = [...manifest.matchAll(/<Part><PartNumber>(\d+)<\/PartNumber><ETag>"([^"]+)"<\/ETag><\/Part>/g)]
+    if (!entries.length || entries.some(([, n, tag], i) => Number(n) !== i + 1 || parts.get(i + 1)?.tag !== tag ||
+        (i < entries.length - 1 && parts.get(i + 1).bytes.length < 5242880))) {
+      return say(200, '<Error><Code>InvalidPart</Code></Error>')
+    }
+    held.set(key, { type, bytes: Buffer.concat(entries.map((_, i) => parts.get(i + 1).bytes)) })
+    uploads.delete(id)
+    say(200, '<CompleteMultipartUploadResult><ETag>"done"</ETag></CompleteMultipartUploadResult>')
+  })
+}
 const hold = { slow: 0, refuse: 0, halfway: '' }
 function giveHalfway(r, bytes, part) {
   r.setHeader('content-length', bytes.length)
@@ -85,6 +127,10 @@ const keeper = http.createServer((q, r) => {
   const asked = [q.method, url.pathname, query, ...heads.map(h => `${h}:${q.headers[h]}`), '', heads.join(';'), 'UNSIGNED-PAYLOAD'].join('\n')
   const toSign = ['AWS4-HMAC-SHA256', given.get('X-Amz-Date'), scope, crypto.createHash('sha256').update(asked).digest('hex')].join('\n')
   if ([day, zone, 's3', 'aws4_request', toSign].reduce(mac, 'AWS4' + KEEPER.secret).toString('hex') !== signature) { q.resume(); return say(403) }
+  if (given.has('uploads') || given.has('uploadId')) {
+    if (query !== query.split('&').sort().join('&')) return say(403)
+    return multipart(q, r, key, given, say)
+  }
   if (q.method === 'PUT') {
     if (hold.refuse > 0) { hold.refuse--; return q.socket.destroy() }
     const parts = []
@@ -286,4 +332,4 @@ async function oldSayings(domain, expect = true) {
   }
 }
 
-module.exports = { oldSayings, held, hold, mail, pushes, pushAt, run, scalaUp, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors, serverLog: () => log, HELP_DATA_KEY, DB, PORT, LONG }
+module.exports = { oldSayings, held, hold, keeper, uploads, mail, pushes, pushAt, run, scalaUp, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors, serverLog: () => log, HELP_DATA_KEY, DB, PORT, LONG }

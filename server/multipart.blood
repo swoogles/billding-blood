@@ -1,0 +1,160 @@
+/// S3 multipart uploads. The server exchanges only control XML with the bucket.
+/// The device PUTs each slice directly, using application/octet-stream.
+namespace billding
+
+pub struct BucketPart { pub number: u64, pub size: u64, pub etag: str }
+
+priv const MIN_PART: u64 = 5242880
+priv const MAX_PART: u64 = 5368709120
+priv const MAX_PARTS: u64 = 10000
+
+priv fn upload_query(id: str) -> str { "&uploadId=${txt.url_part(id)}" }
+
+pub fn Bucket.start_upload(b: Bucket, key: str, kind: str) -> str needs { http.Client, std.sys.Clock } fails { Refusal } {
+    let url = b.signed_at(std.sys.Clock.wall(), "POST", key, 60, .None, "&uploads=")
+    let req = http.ClientRequest.new(.Post, url).with_header("Content-Type", kind) catch { _ => fail asks("Invalid content type.") }
+    let reply = multipart_request(move req)?
+    let result = multipart_xml(reply.bytes(), "InitiateMultipartUploadResult")?
+    if result.id.is_empty() { fail away() }
+    result.id
+}
+
+/// Request another link for the same number to retry just that part.
+pub fn Bucket.part_link(b: Bucket, key: str, id: str, number: u64, size: u64, seconds: u64) -> str needs { std.sys.Clock } fails { Refusal } {
+    if id.is_empty() || number == 0 || number > MAX_PARTS || size == 0 || size > MAX_PART || seconds == 0 || seconds > 604800 {
+        fail asks("Invalid upload part.")
+    }
+    let up = Upload { kind: "application/octet-stream", size }
+    b.signed_at(std.sys.Clock.wall(), "PUT", key, seconds, .Some(up), "&partNumber=$number${upload_query(id)}")
+}
+
+/// Gaps are expected while uploading. A missing upload is distinct from one with no parts yet.
+pub fn Bucket.list_parts(b: Bucket, key: str, id: str) -> Vec<BucketPart> needs { http.Client, std.sys.Clock } fails { Refusal } {
+    if id.is_empty() { fail no_such("upload") }
+    let parts: Vec<BucketPart> = []
+    let marker: u64 = 0
+    loop {
+        let after = if marker == 0 { "" } else { "&part-number-marker=$marker" }
+        let url = b.signed_at(std.sys.Clock.wall(), "GET", key, 60, .None, "$after${upload_query(id)}")
+        let reply = multipart_request(http.ClientRequest.new(.Get, url))?
+        let page = multipart_xml(reply.bytes(), "ListPartsResult")?
+        if !page.id.is_empty() && page.id != id { fail away() }
+        for part in page.parts {
+            if part.number <= marker || part.number > MAX_PARTS || part.size == 0 || part.size > MAX_PART || part.etag.is_empty() { fail away() }
+            marker = part.number
+            parts.push(part.clone())
+        }
+        if page.truncated == "false" { return parts }
+        if page.truncated != "true" || page.parts.is_empty() || page.next != marker { fail away() }
+    }
+}
+
+/// Complete with the bucket's ETags. A part replaced since listing makes S3 refuse the manifest.
+pub fn Bucket.complete_upload(b: Bucket, key: str, id: str, parts: Vec<BucketPart>, total: u64) needs { http.Client, std.sys.Clock } fails { Refusal } {
+    if id.is_empty() { fail no_such("upload") }
+    let body = part_manifest(parts, total)?
+    let url = b.signed_at(std.sys.Clock.wall(), "POST", key, 60, .None, upload_query(id))
+    let req = http.ClientRequest.new(.Post, url).with_bytes_body(move body).with_header("Content-Type", "application/xml") catch { _ => fail away() }
+    let reply = multipart_request(move req)?
+    // S3 can start with HTTP 200 and send an Error document while finishing the object.
+    let _ = multipart_xml(reply.bytes(), "CompleteMultipartUploadResult")?
+}
+
+pub fn Bucket.abort_upload(b: Bucket, key: str, id: str) needs { http.Client, std.sys.Clock } fails { Refusal } {
+    if id.is_empty() { fail no_such("upload") }
+    let url = b.signed_at(std.sys.Clock.wall(), "DELETE", key, 60, .None, upload_query(id))
+    let _ = multipart_request(http.ClientRequest.new(.Delete, url)) catch {
+        r => { if r.status == 404 { return }; fail r }
+    }
+}
+
+priv fn multipart_request(move req: http.ClientRequest) -> http.ClientResponse needs { http.Client } fails { Refusal } {
+    let .Some(reply) = (try http.Client.execute(req.with_timeout(PATIENCE_THERE))).ok() else { fail away() }
+    if reply.status == 404 { fail no_such("upload") }
+    if !reply.is_ok() { fail away() }
+    reply
+}
+
+fn part_manifest(parts: Vec<BucketPart>, total: u64) -> Vec<u8> fails { Refusal } {
+    let body = std.bytes.Bytes.new()
+    body.push_str("<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">")
+    let size: u64 = 0
+    if parts.is_empty() || parts.len() > MAX_PARTS { fail asks("Invalid part count.") }
+    for i in 0..parts.len() {
+        let p = parts[i]
+        if p.number != i + 1 || p.etag.is_empty() || p.size == 0 || p.size > MAX_PART || (p.size < MIN_PART && p.number != parts.len()) {
+            fail asks("Missing or invalid upload part.")
+        }
+        size += p.size
+        body.push_str("<Part><PartNumber>${p.number}</PartNumber><ETag>")
+        xml.escape_text(mut body, p.etag)
+        body.push_str("</ETag></Part>")
+    }
+    if size != total { fail asks("The upload is incomplete.") }
+    body.push_str("</CompleteMultipartUpload>")
+    std.bytes.Bytes.into_vec(move body)
+}
+
+struct MultipartReply { id: str = "", truncated: str = "", next: u64 = 0, parts: Vec<BucketPart> = [] }
+
+// Read only direct fields of the expected result and its Parts. Ignore other S3 metadata.
+fn multipart_xml(bytes: [u8], root: str) -> MultipartReply fails { Refusal } {
+    let scan = xml.Scanner.new()
+    scan.try_push(bytes) catch { _ => fail away() }
+    scan.finish()
+    let result = MultipartReply {}
+    let tags: Vec<str> = []
+    let value = ""
+    let ended = false
+    let part = BucketPart { number: 0, size: 0, etag: "" }
+    loop {
+        let step = scan.next() catch { _ => fail away() }
+        match step {
+            .Eof => break,
+            .NeedMore => fail away(),
+            .Token { token } => {
+                let buf = scan.buffer()
+                match token.kind {
+                    .StartTag => {
+                        let name = std.text.from_utf8_lossy(token.local(buf))
+                        if ended || tags.len() >= 32 || (tags.is_empty() && name != root) { fail away() }
+                        tags.push(name)
+                        value = ""
+                    },
+                    .Text => value.push(xml.decode(token.content(buf))),
+                    .Cdata => value.push(std.text.from_utf8_lossy(token.content(buf))),
+                    .EndTag => {
+                        let name = tags.pop() catch { _ => fail away() }
+                        if !token.named(buf, name) { fail away() }
+                        if tags.is_empty() { ended = true }
+                        else if tags.len() == 1 {
+                            match name {
+                                "UploadId" => result.id = value.trim(),
+                                "IsTruncated" => result.truncated = value.trim(),
+                                "NextPartNumberMarker" => result.next = std.num.parse_u64(value.trim()) ?? 0,
+                                "Part" => {
+                                    result.parts.push(part)
+                                    part = BucketPart { number: 0, size: 0, etag: "" }
+                                },
+                                _ => {},
+                            }
+                        } else if tags.len() == 2 && tags[1] == "Part" {
+                            match name {
+                                "PartNumber" => part.number = std.num.parse_u64(value.trim()) ?? 0,
+                                "Size" => part.size = std.num.parse_u64(value.trim()) ?? 0,
+                                "ETag" => part.etag = value.trim(),
+                                _ => {},
+                            }
+                        }
+                        value = ""
+                    },
+                    .EmptyTag => { if tags.is_empty() { fail away() } },
+                    .Declaration => fail away(),
+                    .Pi | .Comment => {},
+                }
+            },
+        }
+    }
+    if !ended || !value.trim().is_empty() { fail away() }
+    result
+}

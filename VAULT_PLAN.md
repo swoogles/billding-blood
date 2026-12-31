@@ -50,7 +50,7 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 10a.** Large uploads can restart from zero after an app switch. Fix this before the timeline.
+**Next step: 10b.** Large uploads can still restart from zero after an app switch. Finish 10b and 10c before the timeline.
 
 ## Checklist
 
@@ -184,7 +184,7 @@ the page sends the key as SPKI from `response.getPublicKey()`.
   for photos, the date taken if easy. Upload it with a second ticket to `vault/thumbs/<id>.jpg`, then set `has_thumb`.
   If a thumbnail can't be made (some videos won't decode), the item still saves and shows a plain tile.
 
-- [ ] **10a. Resumable uploads: bucket support.** Add shared S3 multipart support beside `Bucket.link_at` in
+- [x] **10a. Resumable uploads: bucket support.** Add shared S3 multipart support beside `Bucket.link_at` in
   `server/bucket.blood`: initiate, sign a size-bound PUT per part, list confirmed parts, complete and abort. Only
   control requests go through the server. Check Tigris requirements; CORS already exposes ETag. Extend the test bucket
   in `e2e/harness.cjs` and test signatures, pagination, retrying a part, completion and cancellation.
@@ -283,3 +283,4 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | 2026-12-30 | 9 | (this commit) | Add sends original photos and videos in order (up to 4,000,000,000 bytes each). Shared `files` fields take `accept` and `capture`. `sendStraight` returns the ticket’s optional signed `receipt` on confirmation. Vault checks the owner and metadata, then checks the bucket. A failure stops the batch and reports how many were saved. The page lists names and attribution, 200 at a time. Next: thumbnails. |
 | 2026-12-30 | 10 | 64c6fa3 | New uploads make a JPEG on the device after the original is confirmed. `web/thumbs.js` fits the long edge to 480 px without enlarging, seeking videos to 1 s (halfway for short clips). `/api/vault/thumbs` uses a second ticket; confirmation checks the bucket before recording dimensions, duration and `has_thumb`. Older uploads and failed previews keep a plain card. No EXIF reader was available, so the optional capture date stays unset. Displaying thumbnails is step 11. |
 | 2026-12-30 | 10 retry | (this commit) | The first deploy stopped after pushing to main when Docker’s proxy timed out at Fly’s registry. Retrying from `64c6fa3` with all browser suites. Next: multipart bucket support (10a). |
+| 2026-12-30 | 10a | (this commit) | `server/multipart.blood` adds `Bucket.start_upload`, `part_link`, `list_parts`, `complete_upload` and `abort_upload`. Sign each PUT for the exact size and `application/octet-stream`; use the original MIME type at initiation. List returns ordered parts with sizes and ETags, or 404 if gone. Completion checks consecutive numbers, minimum 5 MiB except the last, and total bytes. Checked Tigris documentation and tested against the local bucket (`e2e/multipart.cjs`), including retry, pagination and abort. No live bucket writes. Vault still uses whole-file PUTs until 10b and 10c. |
