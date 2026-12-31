@@ -14,6 +14,8 @@ const said = p => p.evaluate(() => [document.body.innerText, ...Array.from(docum
   ...Array.from(document.querySelectorAll('[role=option][aria-selected=true]'), o => o.textContent)].join('\n'))
 const has = (p, ...w) => async () => { const t = await said(p); return w.every(x => t.includes(x)) }
 const rides = p => p.locator('li.ride:not([inert])').count()
+// Nothing still sliding (adapter.js sends a press then to where the ride lands).
+const atRest = p => p.locator('.rides').evaluate(l => ![...l.children].some(row => row.style.height || Number(row.querySelector('article')?.style.getPropertyValue('--shift'))))
 const trip = p => new URL(p.url()).searchParams.get('trip')
 
 // Slides ride `n` sideways by `dx` (and holds it there, if `hold`), with a mouse, or a finger: a real one in Chromium, and in WebKit, which Playwright can't touch
@@ -201,10 +203,12 @@ run(async person => {
   await mover.clock.resume()
   await press(mover, 'Undo')
   await until('Undo restores the swapped order', async () => trip(mover) === '1.18.585_18.1.506')
+  await until('and the rides come to rest', () => atRest(mover))
   await press(mover, 'Swap with the ride before')
   await until('and back', async () => trip(mover) === '18.1.506_1.18.585')
   await press(mover, 'Undo')
   await until('undo puts the first order back', async () => trip(mover) === '1.18.585_18.1.506')
+  await until('and they rest again', () => atRest(mover))
   await press(mover, 'Swap with the ride before')
   await until('and swaps again', async () => trip(mover) === '18.1.506_1.18.585')
   for (const [dx, finger] of [[-125, false], [125, false], [-125, true]]) {
