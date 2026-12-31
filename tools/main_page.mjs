@@ -9,11 +9,15 @@
 //   next/sw.js       for a device with the old /next/ page's worker: it sends its pages to /, keeps nothing, and still shows notifications.
 import fs from 'node:fs'
 import { gzipSync } from 'node:zlib'
+import { portedApps } from './members.cjs'
 
 const ROOT = new URL('..', import.meta.url).pathname
 
-/** The apps with a blood-web page, by their names under apps/. */
-export const APPS = fs.readdirSync(`${ROOT}apps`).filter(a => fs.existsSync(`${ROOT}apps/${a}/build.mjs`)).sort()
+/** The apps with a blood-web page at all (apps/<app>/build.mjs), by their names under apps/. */
+export const BLOOD_WEB = fs.readdirSync(`${ROOT}apps`).filter(a => fs.existsSync(`${ROOT}apps/${a}/build.mjs`)).sort()
+// U3 partial build: U21 removes. Build and test only the apps whose client is a workspace member, one at a time as each app's
+// task ports it (tools/members.cjs).
+export const APPS = portedApps()
 /** Those whose page is their main app at /. */
 export const MAIN = APPS.filter(a => a !== 'traffic')
 

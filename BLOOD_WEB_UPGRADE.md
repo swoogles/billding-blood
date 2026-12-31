@@ -88,8 +88,10 @@ or missing (fix it in this file in the same commit, so the next task has it); wh
 Do these in order in `apps/<app>/client/`. School (U4) is done first by a stronger model and is the worked example: read its diff
 (`git log --oneline origin/bw-upgrade -- apps/school`) before starting yours.
 
-1. **Into the build.** Put `"apps/<app>/client"` back in `workspace.blood`'s `members` and the app back in the build's list (U3 says
-   where). In `apps/<app>/client/package.blood`, the `web` dep's `rev` becomes `6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa`; then
+1. **Into the build.** Add `"apps/<app>/client"` to `workspace.blood`'s `members`. That is the whole "into the build" step: `tools/members.cjs`
+   reads `members` (one place) and feeds the build (`tools/main_page.mjs`, `tools/previews.mjs`, `tools/apps.mjs`) and the browser
+   runner (`e2e/affected.cjs`), so the app is built and tested as soon as its client is a member — there is no separate list to edit.
+   In `apps/<app>/client/package.blood`, the `web` dep's `rev` becomes `6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa`; then
    `blood pkg lock`. Runtime files load lazily by the island's `data-bw-feat` (`net`, `motion`, `host`): if the suite shows a
    page error about importing `blood-host.js` (as `blood-net.js` once did in WebKit), the app's `index.html` names `host` too. `blood check apps/<app>/client` now shows what to change.
 2. **The island.** `pub fn part() -> web.Part<State, Msg, P>` becomes `pub fn app() -> web.App<State, Msg, P>`, built with
@@ -168,10 +170,12 @@ the pin into `vendor/blood-web/`, unpatched; delete `runtime.patch`; rewrite `ve
 Read the upstream changes to `data-bw-feat`, `data-bw-boot` and hydration (`blood-boot.js`) and keep `tools/blood_web.mjs`'s
 `data-bw-feat="net"` only if it still means what its comment says.
 
-### U3 The build ports one app at a time (**open**, medium; after: U0, U2)
+### U3 The build ports one app at a time (**ready**, medium; after: U0, U2)
 `tools/main_page.mjs` (`APPS`), `tools/previews.mjs`, `tools/apps.mjs`, `e2e/all.cjs`/`e2e/suites.cjs` and `./build.sh` build and test
-only the apps whose client is in `workspace.blood`'s `members`, read from that file (one place). With none ported, `./build.sh` passes
-and `DB=… node e2e/all.cjs` runs the server-only suites. Say in the recipe's step 1 exactly what an app task edits. U21 removes this.
+only the apps whose client is in `workspace.blood`'s `members`, read from that file in one place (`tools/members.cjs`). With none ported,
+`./build.sh` passes and `DB=… node e2e/all.cjs` runs the server-only suites. The server still starts with an app's page missing: `tools/site.mjs`
+writes a placeholder `index.html` for an unported app (chosen over teaching the server the list, so no Blood changes; U21 has only the handful
+of `// U3 partial build: U21 removes` marks in the tools to take out). Say in the recipe's step 1 exactly what an app task edits. U21 removes this.
 
 ### U4 School, the worked example (**open**, hard; after: U1, U2, U3; a strong model)
 The recipe on `apps/school`, finding what it got wrong and fixing the recipe. Settle `web.Empty` (App.new, or `()` as `P`). Note in
@@ -213,4 +217,6 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
   previews until U3.
 - 2026-12-31: U2 landed: the runtime is blood-web `6c5bf35`'s five files, unchanged; `runtime.patch` is gone.
 - 2026-12-31: U1 landed: `apps/asked` (in `members`) keeps string fetch keys on `RequestId`s; recipe step 4 shows the shape.
-  Next: U3 (running), then U4.
+- 2026-12-31: U3 ready: the build and the browser runner read the ported apps from `workspace.blood`'s `members` in one place
+  (`tools/members.cjs`), so `./build.sh` passes with no app client in `members`, the server starts (an unported app's `index.html` is a
+  placeholder from `tools/site.mjs`), and `DB=… node e2e/all.cjs` runs the server's own suites. Next: U4.
