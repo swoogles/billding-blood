@@ -4,6 +4,7 @@
 // comes back to the old address with a session of its own; its bar leads to the new addresses but for its own app; it installs;
 // and signing out comes back to it. Then SIGN_IN_DOMAIN moves signing in alone to the other auth site, as before the bare domain moves.
 const { mail, run, down, up, check, until, tree, signOut, ready, serverErrors, sql, oldSayings, PORT } = require('./harness.cjs')
+const words = p => p.evaluate(() => document.body.innerText)
 const http = require('http')
 
 const ANA = 'ana@example.com', ADMIN = 'admin@example.com'
@@ -41,7 +42,7 @@ run(async person => {
   // Signing in at the old address of a nested app, by the auth site, back there with a session of its own.
   const ana = await person('list.family.blood', ANA)
   check('back at the old address', new URL(ana.url()).host === `list.family.blood.localhost:${PORT}`, ana.url())
-  await until('her lists', async () => (await tree(ana)).includes('New list'))
+  await until('her lists', async () => (await words(ana)).includes('New list'))
   const sessionAt = async host => (await ana.context().cookies()).some(c => c.name === 'bb_session' && c.domain === host && c.value)
   check("a session on that address's own", await sessionAt('list.family.blood.localhost'))
   check('none for the new address', !await sessionAt('list.family.localhost'))

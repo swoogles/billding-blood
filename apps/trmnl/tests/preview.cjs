@@ -209,7 +209,7 @@ run(async person => {
   await until('on another device', has(canvas, `TRMNL ${setup.friendly_id}`))
   await ready(canvas)
   await canvas.evaluate(() => caches.delete('trmnl-next-data'))
-  await canvas.goto(canvas.site + (SWITCHED ? '/old' : ''))
+  await canvas.goto(canvas.site + (SWITCHED ? '/old/' : ''))
   await ready(canvas)
   const canvasKeys = () => canvas.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('trmnl.')).sort())
   await until('the canvas page kept the settings', async () => (await canvasKeys()).includes('trmnl.kept.state'))
@@ -235,7 +235,7 @@ run(async person => {
   await until('and nothing waits here', async () => !(await words(canvas)).includes('waiting to save'), 8000)
   const saved = sql('SELECT updated_at FROM trmnl.settings')
   // The canvas page, online again, has nothing left to send, nor has a reload here.
-  await canvas.goto(canvas.site + (SWITCHED ? '/old' : ''))
+  await canvas.goto(canvas.site + (SWITCHED ? '/old/' : ''))
   await until('the canvas page opens again', () => tree(canvas).then(t => t.includes('Groceries')))
   await new Promise(r => setTimeout(r, 2500))
   await canvas.goto(`${canvas.site}${HOME}`)

@@ -254,7 +254,7 @@ run(async person => {
   const brought = await person('feasts.family', 'admin@example.com', HOME)
   await until('the new page, once', has(brought, SOUP))
   await ready(brought)
-  await brought.goto(brought.site + (SWITCHED ? '/old' : ''))
+  await brought.goto(brought.site + (SWITCHED ? '/old/' : ''))
   await until('the canvas page', async () => (await tree(brought)).includes(SOUP))
   await brought.evaluate(() => caches.delete('feasts-next-data'))
   check('nothing kept here yet', !(await brought.evaluate(() => caches.has('feasts-next-data'))))

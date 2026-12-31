@@ -38,7 +38,7 @@ run(async person => {
   const at = p.url()
   await jump(p, 'Lists')
   await p.waitForURL(`http://list.family.localhost:${PORT}/`)
-  await until('its lists', async () => (await tree(p)).includes('New list'))
+  await until('its lists', async () => (await words(p)).includes('New list'))
   await jump(p, 'Lines')
   await until('back where it was left', async () => p.url() === at)
   await until('and says so', async () => (await words(p)).includes('All plays'))
@@ -110,7 +110,7 @@ run(async person => {
   check('and told', mail.length === 1 && mail[0].to === NEW && mail[0].text.includes(`Lists: http://list.family.localhost:${PORT}/`), mail)
   mail.length = 0
   await n.goto(`http://list.family.localhost:${PORT}/`)
-  await until('they can', async () => (await tree(n)).includes('New list') && await bar(n) === 'Lines,Lists,Buses,Physics,Traffic,Highlights,Blood Wins,Sayings,Santa,Butte,Discuss,OpenSpaces')
+  await until('they can', async () => (await words(n)).includes('New list') && await bar(n) === 'Lines,Lists,Buses,Physics,Traffic,Highlights,Blood Wins,Sayings,Santa,Butte,Discuss,OpenSpaces')
 
   // A switch for each thing they can be given.
   await p.click(`a.card:has-text("${NEW}")`)
@@ -144,7 +144,7 @@ run(async person => {
   // Who gets into an app: a new group instead of the family.
   sql(`INSERT INTO auth.grants VALUES ('fam@example.com', 'group:family', 'test'), ('friend@example.com', 'group:friends', 'test')`)
   const fam = await person('list.family', 'fam@example.com')
-  await until('family gets in', async () => (await tree(fam)).includes('New list'))
+  await until('family gets in', async () => (await words(fam)).includes('New list'))
   await p.goto(`${AUTH}/admin`)
   await p.click('a.card:has-text("ListsFamily"), a.card:has(b:text-is("Lists"))')
   await p.uncheck('input[value=family]')
@@ -155,7 +155,7 @@ run(async person => {
   await until('saved', async () => sql(`SELECT anyone || array_to_string(groups, '+') FROM auth.app_policies WHERE app = 'list'`) === 'falsefriends+book-club')
   check('the family is out at once', (await fam.api('GET', '/api/lists')).status() === 403)
   const friend = await person('list.family', 'friend@example.com')
-  await until('friends are in', async () => (await tree(friend)).includes('New list'))
+  await until('friends are in', async () => (await words(friend)).includes('New list'))
   await p.click('text=Back to how it was made')
   await until('as it was', async () => sql('SELECT count(*) FROM auth.app_policies') === '0' && (await fam.api('GET', '/api/lists')).status() === 200)
   // An app open to anyone, closed.
@@ -230,7 +230,7 @@ run(async person => {
 
   // All apps links to each app; Account remains available offline.
   await jump(p, 'Lists')
-  await until('lists', async () => p.url().startsWith('http://list.family.') && (await tree(p)).includes('New list'))
+  await until('lists', async () => p.url().startsWith('http://list.family.') && (await words(p)).includes('New list'))
   await ready(p)
   await jump(p, 'Lines')
   await until('lines', async () => (await words(p)).includes('Add a script'))
