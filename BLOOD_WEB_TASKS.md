@@ -265,8 +265,18 @@ page queues only `PUT /api/config`, safe to replay); `carry` gained `mend`, whic
 
 ### Switching (the lead does these, when each app's pieces are in)
 - **Wave 1 done:** Highlights, School, Sayings, Lines (at `/`; their canvas pages at `/old/`).
-- Wave 2, once C3–C7 are in: Bloodwins, Santa, Feasts, TRMNL, Lists, OpenSpaces, Bus, Hali.
-- Wave 3: Help (after C8), Discuss (after C9), Dance, Traffic's scenes (after C1).
+- **Wave 2 done** (v318, 2026-12-31): Bloodwins, Santa, Feasts, TRMNL, Lists, OpenSpaces, Bus, Hali. Their canvas suites are gone;
+  the previews' checks of data coming across from the canvas page (C5–C7) were cut once switched, as the owner allowed.
+  `e2e/next.cjs`'s `moved()` returns the page to where it was, and the previews' sign-out waits ask the server.
+- **Wave 3:** Help and Discuss switched (their canvas suites `help` and `discuss` are gone). Still to do:
+  - **Dance:** its worker now follows the switch (`here()` in `apps/dance/public/adapter.js`). Its canvas suites (`dance*`) open `/`
+    and `/?show=…` throughout and are also the main browser coverage of the shared player (`web/film.js`) that Vault uses: point
+    them at `/old/` or move what they check into `apps/dance/tests` before switching it.
+  - **Traffic's scenes:** need a route of their own first, as the 3D highway stays at `/`.
+- **Before the canvas client can go:** Vault has no new page at all (`apps/vault` doesn't exist). It is drawn by the canvas client
+  (passkeys, resumable uploads, the streamed player with loop editing and clips, share links, trash, the share target), so it needs a
+  blood-web page of its own first. `"share": "files"` relies on the canvas worker (`web/sw.js`) answering `/share-in`: a new Vault
+  page's worker must do the same.
 - Each: add it to C2's list, ship, check production (the page, offline after one visit, its suites), and take it off the list again
   if anything is wrong. Then the canvas client goes: `client/`, `surface.wasm`, the canvas pages and their suites. First move any server
   promise only a canvas suite checks into the app's own suite or the server's tests.

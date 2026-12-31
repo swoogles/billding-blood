@@ -657,7 +657,7 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 ### Switching an app (C2)
 
 The switch is built once for every app. `SWITCHED` in `tools/switched.mjs` is the one list, of names as under
-`apps/`. Wave 1 (Highlights, School, Sayings, Lines) is on it now. For an app on it, `./build.sh` makes its new page the main app: the
+`apps/`. Waves 1 and 2 and Help and Discuss are on it now (BLOOD_WEB_TASKS.md, Switching). For an app on it, `./build.sh` makes its new page the main app: the
 page at `/`, with its worker at `/sw.js` (the canvas worker's address, taken over); its files stay in `/next/`; `/next/` and
 `/next/index.html` land on `/` with the same query; the canvas page is at `/old/`, its files where they were, with no way to another
 version; and the bar's "Current version" goes. The comment at the top of `tools/switched.mjs` lists each file it moves. The rest of the
@@ -678,7 +678,7 @@ site isn't touched.
   canvas page and has tried the new one. Switched, then switched back on the same profile: each page, offline too, both old addresses,
   `/old/`, what `localStorage` kept, and the stand-in at `/next/`.
 - **The server** serves `/<folder>/` as that folder's `index.html` (`folder_of` in `server/host.blood`), for `/next/` and `/old/`.
-- **Before switching these:** Dance's `adapter.js` registers `/next/sw.js` itself, not through `start()`, so it would need `here()`
+- **Before switching these:** Dance's `adapter.js` registers its worker through `here()` now (done). Before that it registered `/next/sw.js` itself, not through `start()`, so it needed `here()`
   from `web/blood-web/start.js` too. Traffic's folder is the 3D highway, which stays at `/`: switching Traffic as it is would put the
   2D scenes there, so it needs its own way first (C1). Until a device's `/next/` worker is replaced by the stand-in, it and the new
   one at `/` share one queue, and with a page open in each, both may send the same waiting change. Only Lists' server knows a repeat by
