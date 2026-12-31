@@ -217,6 +217,7 @@ priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
         let .Some(item) = m.vault.items.get_view(std.num.parse_u64(a.key[6..a.key.len()]) ?? m.vault.items.len()) else { return }
         let .Some(made) = (try std.json.decode<LinkMade>(a.body)).ok() else { return }
         m.page.share(made.link, item_title(item))
+        m.page.shine("a-page-that-cant-log-its-secret")
         m.page.say("Anyone with the link can see ${item_title(item)} until ${until_day(made.until)}. Shared links lists it.")
         return
     }
