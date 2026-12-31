@@ -7,7 +7,7 @@ const pages = [...server, 'home']
 const client = `match m.page.app {
   "list" => .Lists, "distributeddiscussion" => .Discuss, "traffic" => .Traffic, _ => .Lines,
 }`
-const suites = ['lists', 'discuss', 'physics', 'traffic', 'home', 'highway']
+const suites = ['lists', 'discuss', 'physics', 'home', 'highway']
 
 test('custom pages, suite aliases and both traffic paths', () => {
   checkApps(server, pages, client, suites)

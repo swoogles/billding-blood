@@ -1,5 +1,4 @@
-// The highway is the front page. A scene in the address is one of the small roads, which the Blood module draws (client/traffic.blood).
-if (new URLSearchParams(location.search).get('scene')) {
-  const { begin } = await import('/page.js')
-  begin({ keys: { scene: 'scene' } })
-} else await import('/highway.js')
+// The highway is the front page. The small roads are the blood-web page at /next/ (apps/traffic): an old address of one comes there.
+const scene = new URLSearchParams(location.search).get('scene')
+if (scene) location.replace(`/next/index.html${location.search}${location.hash}`)
+else await import('/highway.js')

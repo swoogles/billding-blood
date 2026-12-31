@@ -31,7 +31,8 @@ export function checkApps(server, pages, client, tests, switched = []) {
   const registered = unique('e2e/suites.cjs', tests)
   const aliases = { list: 'lists', distributeddiscussion: 'discuss' }
   for (const app of pages) {
-    if (switched.includes(app)) continue
+    // Traffic's scenes are its blood-web page's (apps/traffic/tests); its own page is the highway, checked below.
+    if (switched.includes(app) || app === 'traffic') continue
     const suite = Object.hasOwn(aliases, app) ? aliases[app] : app
     if (!registered.has(suite)) throw Error(`e2e/suites.cjs: missing ${suite} for ${app}`)
   }
@@ -57,7 +58,7 @@ export function siteApps() {
   for (const app of pages) {
     const dir = `web/apps/${app}`
     if (!fs.existsSync(`${dir}/app.json`)) throw Error(`Missing ${dir}/app.json`)
-    if (app === 'home' || app === 'physics') continue
+    if (app === 'home' || app === 'physics' || app === 'traffic') continue
     checkEntry(app, fs.readFileSync(`${dir}/app.js`, 'utf8'), JSON.parse(fs.readFileSync(`${dir}/app.json`, 'utf8')))
   }
   return pages

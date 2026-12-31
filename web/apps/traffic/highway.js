@@ -36,7 +36,7 @@ document.getElementById('dock').insertAdjacentHTML('beforebegin', `<main id="hig
     <label>Lane changing <output id="eager-said">50%</output><input id="eager" type="range" min="0" max="100" step="10" value="50"></label>
     <button id="restart">Start over</button>
     <button id="bench">Benchmark</button>
-    <a href="/?scene=ring-16">Small roads and junctions</a>
+    <a href="/next/index.html?scene=ring-16">Small roads and junctions</a>
   </aside>
   <p id="hint" role="status"></p>
   <div id="riding" hidden><button id="seat">Driver's seat</button><button id="slam">Brake!</button><button id="out">Get out</button></div>
@@ -592,4 +592,4 @@ appBar('traffic', saved, path => {
     saved.clear()
   }
   location.assign(path)
-}, homeScreen('Traffic', '/icon.svg'), { other: false })
+}, homeScreen('Traffic', '/icon.svg'))

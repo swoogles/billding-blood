@@ -115,9 +115,10 @@ run(async person => {
 
   await p.click('#more')
   await p.click('text=Small roads and junctions')
-  await until('the small roads are still there', async () => (await p.title()) && /scene=ring-16/.test(p.url()) && await p.isVisible('canvas.drawing'))
-  await tap(p, 'Scenes')
-  await p.click('#form >> text=Living highway')
+  // They are the blood-web page at /next/ (apps/traffic), which has its own suite.
+  await until('the small roads are still there', async () => p.url().endsWith('/next/index.html?scene=ring-16') && await p.locator('.drawing').isVisible())
+  await p.getByRole('button', { name: 'Scenes', exact: true }).click()
+  await p.getByRole('link', { name: 'Living highway, in 3D' }).click()
   await until('and lead back', async () => /km\/h/.test(await flow()), 9000)
   check('nothing on the console', p.log.length === 0, p.log)
   await p.waitForLoadState('networkidle')

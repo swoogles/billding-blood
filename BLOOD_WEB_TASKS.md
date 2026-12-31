@@ -216,7 +216,7 @@ The owner approved making each app's `/next/` page its main app at `/`, then rem
 the plan). The lead switches each app when its checks pass; workers build what that needs. Physics stays as it is (no new page). Traffic's
 3D highway stays at `/`: it's its own WebGL page, not drawn by the canvas client; only its 2D scenes have a new page.
 
-### C1 Traffic: "New version" only where there is one (**done**, easy)
+### C1 Traffic: "New version" only where there is one (**done**, easy; since replaced: Traffic's scenes have one page, Switching)
 - Files: `web/bar.js` (`otherVersion`) or `web/apps/traffic/highway.js`, `apps/traffic/tests/preview.cjs` or `e2e/highway.cjs`.
 - The 3D highway at `/` shows "New version", which goes to the 2D scenes at `/next/`. Show it on Traffic only on a canvas `?scene=`
   page, never on the highway. Test both: the highway has no such link; a `?scene=` page has one, to the same scene at `/next/`.
@@ -275,7 +275,9 @@ page queues only `PUT /api/config`, safe to replay); `carry` gained `mend`, whic
     `/old/` from a Playwright route works for the page, but the suites wait for the canvas worker (`ready`) and test offline use,
     and a switched build has no canvas worker (`/sw.js` is the new page's). So their checks have to move into `apps/dance/tests`
     (about 300 of them, against the preview's 32), or Dance waits until the canvas client goes.
-  - **Traffic's scenes:** need a route of their own first, as the 3D highway stays at `/`.
+- **Traffic's scenes done** (not through `SWITCHED`, as the 3D highway stays at `/`): the blood-web page at `/next/` is the only
+  scenes page. The highway's link and any canvas `/?scene=…` go there with the same scene (`web/apps/traffic/app.js`); neither page
+  offers another version (`ONLY` in `web/bar.js`). The canvas suite `traffic` is gone; `traffic/preview` and `highway` cover both.
 - **Vault:** switched with its new page (`apps/vault`, branch `vault-next`; see "### Vault" in the plan). Its canvas suite `vault` is
   gone; `/share-in` is answered by every worker (`web/parts/share-in.js`).
 - Each: add it to C2's list, ship, check production (the page, offline after one visit, its suites), and take it off the list again

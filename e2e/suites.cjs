@@ -6,7 +6,7 @@ module.exports = [
   'dance_music', 'dance', 'dance_film',
   'dance_film_song', 'dance_google', 'dance_crew', 'at_once',
   'stage', 'stage_play', 'stage_paths', 'stage_names', 'stage_start', 'stage_3d',
-  'stage_live', 'stage_coach', 'install', 'traffic', 'highway',
+  'stage_live', 'stage_coach', 'install', 'highway',
   'physics', 'mcp', 'discuss_making',
   'school_read',
   'alias_domain', 'dance_film_medley', 'mcp_openspaces', 'versions',

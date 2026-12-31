@@ -1,6 +1,6 @@
-// The blood-web Embouteillage small roads (BLOOD_WEB_PLAN.md, Traffic), beside the canvas page: the promises of e2e/traffic.cjs (a ring
-// going round, braking, stopping, the dials, scenes in the address, lanes to change between), then no signal, less motion, and the
-// way back to the canvas page and the highway, where only a scene offers the new version.
+// The blood-web Embouteillage small roads (BLOOD_WEB_PLAN.md, Traffic), the only scenes page, beside the 3D highway at /: a ring going
+// round, braking, stopping, the dials, scenes in the address with their own cars, lanes to change between, roads that cross, then no
+// signal, less motion, an old canvas address of a scene coming here, and the highway, neither offering another version.
 //   node apps/traffic/build.mjs && PLAYWRIGHT=… node apps/traffic/tests/preview.cjs     (BROWSER=webkit)
 const { HOME, has, press } = require('../../../e2e/next.cjs')('traffic')
 const { run, check, until, down, up, nap, shot, serverErrors } = require('../../../e2e/harness.cjs')
@@ -40,17 +40,21 @@ run(async person => {
   // Scenes: in the address, kept by Back, and the highway one tap away.
   await press(p, 'Scenes')
   await until('the scenes', has(p, 'Living highway, in 3D', '2 lanes, standing waves'))
-  check('the highway is the canvas page', await p.getByRole('link', { name: 'Living highway, in 3D' }).getAttribute('href') === '/')
+  check('the highway is at /', await p.getByRole('link', { name: 'Living highway, in 3D' }).getAttribute('href') === '/')
   await p.getByRole('link', { name: '2 lanes, standing waves' }).click()
   await until('another scene', has(p, '2 lanes, standing waves', 'Force a change', 'Eagerness', 'Politeness', 'Whims'))
   check('in the address', p.url().endsWith(`${HOME}?scene=lanes-waves`))
   check('keeping the speed limit', await slider(p, 'Speed limit').getAttribute('aria-valuetext') === '70 km/h')
+  check('with its own number of cars', await slider(p, 'Cars').getAttribute('aria-valuetext') === '34')
   await press(p, 'Force a change')
   await until('someone signals and changes lanes', async () => await count(p, 'signal') > 0, 8000)
   await p.goBack()
   await until('Back is the ring again', has(p, 'Ring road, 16 cars'))
   await p.goto(`${p.site}${HOME}?scene=street`)
   await until('a street counts who got through', async () => (await has(p, 'Street, steady traffic', 'A car every')()) && /got through/.test(await p.locator('.readings').textContent()), 8000)
+  await p.goto(`${p.site}${HOME}?scene=four-way`)
+  await until('roads that cross give way, and go', async () => (await has(p, 'Four-way stop')()) && /got through/.test(await p.locator('.readings').textContent()) && !await p.getByRole('button', { name: 'Force a change' }).count())
+  await until('and its cars move', async () => { const a = await cars(p); await nap(120); return a !== await cars(p) })
 
   // Everything is on the device: with the server gone it still opens, at any scene.
   await until('the worker is in charge', () => p.evaluate(() => !!navigator.serviceWorker.controller))
@@ -68,20 +72,14 @@ run(async person => {
   check('and nothing moves', waiting === await cars(p))
   await p.emulateMedia({ reducedMotion: 'no-preference' })
 
-  // The other version, keeping the scene.
-  await p.getByRole('link', { name: 'Current version' }).click()
-  await until('the canvas page, on the same road', () => p.url().endsWith('/?scene=ring-22'))
-  // A scene has a new version, and its page says so; the highway has none, so it doesn't.
-  const version = p.getByRole('link', { name: 'New version' })
-  await until('which offers the new version', async () => (await version.count()) === 1 && await has(p, 'Ring road, 22 cars')())
-  await nap(500)
-  await shot(p, 'traffic-canvas-scene')
-  await version.click()
-  await until('of the same road', () => p.url().endsWith(`${HOME}?scene=ring-22`))
-  await until('back on the new page', has(p, 'Ring road, 22 cars'))
+  check('offers no other version', !await p.locator('#version').count())
+  // The canvas page drew the scenes at /?scene=…: an old link to one comes here.
+  await p.goto(`${p.site}/?scene=lanes-waves`)
+  await until('an old address of a scene comes here', async () => p.url().endsWith(`${HOME}?scene=lanes-waves`) && await has(p, '2 lanes, standing waves')())
   await p.goto(`${p.site}/`)
   await until('the highway, with its bar', () => p.evaluate(() => !!document.querySelector('#highway') && document.getElementById('account').childElementCount > 0))
   await shot(p, 'traffic-highway')
   check('offers no new version', !await p.locator('#version').count())
+  check('and its small roads are here', await p.locator('a', { hasText: 'Small roads and junctions' }).getAttribute('href') === `${HOME}?scene=ring-16`)
   check('no server errors', serverErrors().length === 0, serverErrors())
 })

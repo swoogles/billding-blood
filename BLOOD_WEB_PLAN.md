@@ -651,7 +651,7 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 | Lines | done | `main` | see "### Lines" |
 | Dance | done | `main` | the canvas client's Dance controller in blood-web state; see "### Dance" |
 | OpenSpaces | done | `main` | see "### OpenSpaces" |
-| Traffic | done (small roads) | `main` | the road as SVG, dials as sliders; the 3D highway stays the front page at `/`; see "### Traffic" |
+| Traffic | done, the only scenes page | `main` | the road as SVG, dials as sliders; the 3D highway stays the front page at `/`; see "### Traffic" |
 | Vault | done, switched | `vault-next` | passkeys, uploads, viewers and share sheet through the canvas page's modules; see "### Vault" |
 | Physics | stays as it is | — | never drawn by the canvas module: its page is HTML around its own WASM; see "### Traffic" |
 
@@ -680,8 +680,8 @@ site isn't touched.
   `/old/`, what `localStorage` kept, and the stand-in at `/next/`.
 - **The server** serves `/<folder>/` as that folder's `index.html` (`folder_of` in `server/host.blood`), for `/next/` and `/old/`.
 - **Before switching these:** Dance's `adapter.js` registers its worker through `here()` now (done). Before that it registered `/next/sw.js` itself, not through `start()`, so it needed `here()`
-  from `web/blood-web/start.js` too. Traffic's folder is the 3D highway, which stays at `/`: switching Traffic as it is would put the
-  2D scenes there, so it needs its own way first (C1). Until a device's `/next/` worker is replaced by the stand-in, it and the new
+  from `web/blood-web/start.js` too. Traffic's folder is the 3D highway, which stays at `/`: switching Traffic would put the
+  2D scenes there, so it isn't switched; its scenes page stays at `/next/` ("### Traffic"). Until a device's `/next/` worker is replaced by the stand-in, it and the new
   one at `/` share one queue, and with a page open in each, both may send the same waiting change. Only Lists' server knows a repeat by
   its `x-op`; for the others that rests on each write being safe to send twice (each app's notes above).
 
@@ -718,10 +718,13 @@ stays the front page at `/`; what moved is the small roads, which the canvas pag
   one line (`start()`). Less motion: it starts paused, as the canvas page does.
 - **Tests.** `traffic_tests.blood` (5) and `tests/preview.cjs` in Chromium and WebKit: opening without signing in, a car for each,
   moving, laps, Brake a car, Pause staying put, Reset, the speed limit and the number of cars, scenes in the address and kept by Back,
-  Force a change on two lanes with signals, a street counting who got through, opening offline, less motion, and the way back to the
-  canvas page on the same scene. `e2e/versions.cjs` now uses Physics as its app with no new version.
-- **"New version" only on a scene (C1).** The highway has no new version, so it passes `{ other: false }` to `appBar` (`web/bar.js`)
-  and shows no such link; a canvas `?scene=` page shows it, to the same scene at `/next/`. `tests/preview.cjs` checks both.
+  Force a change on two lanes with signals, a street counting who got through, a four-way stop, opening offline, less motion, an old
+  canvas address of a scene landing here, and the highway. `e2e/versions.cjs` now uses Physics as its app with no new version.
+- **The only scenes page (2026-12-31).** Traffic isn't on `SWITCHED`: that would put the scenes at `/`, where the highway stays. Instead
+  `/next/` is the scenes' permanent home. The highway's "Small roads and junctions" goes there, and the canvas page's `/?scene=…`
+  is sent there with the same query (`web/apps/traffic/app.js`), so nothing user-facing draws the scenes with the canvas client.
+  Neither page offers another version (`ONLY` in `web/bar.js`). The canvas suite `e2e/traffic.cjs` is gone; its scenes' own cars and
+  a crossing road moved into `tests/preview.cjs`. The canvas Blood code under `client/` goes with the canvas client.
 - **Changed:** cars move 20 times a second rather than with every frame; the scenes are a list on the page, not a sheet.
 - **Physics stays as it is.** Nothing of it is drawn by the canvas Blood module: `web/physics.html` is already a plain page around its
   own WASM, worker and WebGL. A blood-web island would put only its settings in Blood, with a new bridge in front of the 743 lines of
