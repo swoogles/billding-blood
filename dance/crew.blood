@@ -1,0 +1,44 @@
+/// A crew link: one piece's videos and music for its dancers, with no signing in. Each piece is danced by a group of its
+/// own, so a link opens one piece and nothing else, and someone in two pieces has two links.
+namespace dance
+
+/// What a leader shares: `path` is on this site, and it stops working after `until`, a day such as 2027-03-08.
+@derive(std.Json)
+pub struct CrewLink {
+    pub piece: str,
+    pub path: str,
+    pub until: str,
+}
+
+/// What a leader asks for. `fresh` turns off the link there is and makes another.
+@derive(Copy, std.Json)
+pub struct CrewAsk {
+    pub fresh: bool = false,
+}
+
+/// How long a link lasts after the show's last date, for the videos people want to see again.
+pub const CREW_AFTER_DAYS: i64 = 14
+/// How long one lasts when the dates aren't known yet.
+pub const CREW_UNKNOWN_DAYS: i64 = 120
+
+/// The last day a link made `today` works.
+pub fn Schedule.crew_until(s: Schedule, today: std.time.Date) -> std.time.Date {
+    if s.events.is_empty() { return std.time.add_days(today, CREW_UNKNOWN_DAYS) }
+    let after = std.time.add_days(s.events[s.events.len() - 1].date(), CREW_AFTER_DAYS)
+    let soonest = std.time.add_days(today, CREW_AFTER_DAYS)
+    if after > soonest { after } else { soonest }
+}
+
+/// What the dancers of `piece` see: what someone signed in and dancing only in it does, without anyone's own picks or
+/// leading. What they tick and add is kept on their device.
+pub fn View.for_crew(v: View, piece: str) -> View {
+    View {
+        prefs: Prefs { pieces: [piece.clone()], chosen: true },
+        // Its own and those for everyone.
+        todos: v.todos.filter { t => (t.piece ?? piece) == piece },
+        videos: v.videos.filter { one => one.piece == piece && !one.failed },
+        music: v.music.filter { one => one.piece == piece },
+        google: v.google.clone(),
+        crew: piece.clone(),
+    }
+}

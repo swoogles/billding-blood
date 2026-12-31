@@ -60,6 +60,10 @@ priv fn dance_home<Msg: Message + std.Clone>(m: Model) -> Vec<kit.Row<Msg>> {
         rows.push(m.page.check_row(p.own[i].text, dance.piece_name(p.own[i].piece ?? ""), p.own[i].done, Message.press<Msg>(.OwnTick(i)), .Some(dance_button("reword", "Edit", .OwnReword(i), .Quiet))))
     }
     if shown.is_empty() && p.own.is_empty() { rows.push(.Note("Nothing to do yet.")) }
+    if m.is_dancer() && !m.dance.view.leads.is_empty() {
+        rows.push(.Heading("Share with dancers"))
+        for i in 0..all_pieces.len() { if m.dance.view.leads.contains(all_pieces[i].id) { rows.push(kit.pick("Share ${all_pieces[i].name}", Message.press<Msg>(.Crew(i)))) } }
+    }
     if m.dance.view.admin {
         rows.push(kit.pick("Who leads each piece", Message.press<Msg>(.Leaders)))
         rows.push(kit.pick("Google calendars", Message.press<Msg>(.GoogleSetup)))
@@ -153,7 +157,13 @@ priv fn leader_rows<Msg: Message + std.Clone>(m: Model) -> Vec<kit.Row<Msg>> {
     rows
 }
 
-pub fn Dance.screen(d: Dance) -> str { if (d.place.screen == "pieces" || d.place.screen == "videos" || d.place.screen == "music" || d.place.screen == "leaders") && !d.known { "" } else { d.place.screen.clone() } }
+pub fn Dance.screen(d: Dance) -> str {
+    let s = d.place.screen
+    if (s == "pieces" || s == "videos" || s == "music" || s == "leaders") && !d.known { return "" }
+    // A crew link's piece is the only one, and they lead nothing.
+    if (s == "pieces" || s == "leaders") && d.in_crew() { return "" }
+    s.clone()
+}
 
 pub fn Model.rows<Msg: Message + std.Clone>(mut m: Model) -> Vec<kit.Row<Msg>> {
     m.page.show_bar(.Hidden, "", "")

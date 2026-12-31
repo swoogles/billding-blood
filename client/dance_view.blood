@@ -46,7 +46,8 @@ fn dance_actions(m: Model) -> Vec<kit.Button<Msg>> {
     if screen == "music" { return out }
     if m.dance.known {
         if screen.is_empty() { out.push(dance_ui.dance_button("add", "Add a to-do", .Add, .Primary)) }
-        out.push(dance_ui.dance_button("pieces", "Your pieces", .Pieces, if screen == "pieces" { .Chosen } else { .Plain }))
+        // A crew link's piece is the only one.
+        if !m.dance.in_crew() { out.push(dance_ui.dance_button("pieces", "Your pieces", .Pieces, if screen == "pieces" { .Chosen } else { .Plain })) }
     }
     out.push(dance_ui.dance_button("schedule", "Whole schedule", .Schedule, if screen == "schedule" { .Chosen } else { .Plain }))
     out

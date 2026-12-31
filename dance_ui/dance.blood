@@ -29,6 +29,8 @@ pub enum DanceMsg {
     Leaders, NewLeader(u64), NotLeader(u64),
     /// For admins: connecting the organizer's Google account and sharing the calendars, on a page of the server's.
     GoogleSetup,
+    /// For a leader: a link to one of their pieces, by place among the pieces, for its dancers to open without signing in.
+    Crew(u64),
     /// By place among the videos on screen.
     Watch(u64), Film, Retitle(u64),
     /// The music for one of the pieces, by place, one of its cues, and the button that plays and pauses.
@@ -92,6 +94,8 @@ pub struct Dance {
     pub board: Option<dance.Board> = .None,
     /// The video above the one whose form is open, if any.
     pub above: str = "",
+    /// The crew link a leader is sharing.
+    pub crew_link: Option<dance.CrewLink> = .None,
 }
 
 /// The moment in Mountain time.
@@ -100,6 +104,12 @@ pub fn Model.dance_now(m: Model) -> dance.Now {
 }
 
 fn Model.is_dancer(m: Model) -> bool { m.page.stage == .Ready }
+
+/// Whether a crew link opened one piece for them, with nobody signed in. They see what a dancer in only it does, and
+/// what they tick and add stays on the device.
+pub fn Model.in_crew(m: Model) -> bool { m.dance.in_crew() }
+
+pub fn Dance.in_crew(d: Dance) -> bool { !d.view.crew.is_empty() }
 
 priv fn Model.take_dance(mut m: Model, body: str) {
     let .Some(v) = (try std.json.decode<dance.View>(body)).ok() else { m.page.trouble = NONSENSE; return }
@@ -116,8 +126,12 @@ priv fn Model.take_dance(mut m: Model, body: str) {
     m.bring_mine()
 }
 
-/// Adds what was picked before signing in to their own.
+/// Adds what was picked before signing in to their own. A crew's piece is the link's, and the rest is the device's.
 priv fn Model.bring_mine(mut m: Model) {
+    if m.in_crew() {
+        if m.dance.mine is .Some(mine) { m.dance.view.prefs.done = mine.done.clone(); m.dance.view.prefs.own = mine.own.clone() }
+        return
+    }
     let .Some(mine) = std.mem.replace(mut m.dance.mine, .None) else { return }
     m.page.keep("mine", "")
     for c in mine.as_changes(m.dance.view.prefs) { m.change_dance(c) }
@@ -125,8 +139,9 @@ priv fn Model.bring_mine(mut m: Model) {
 
 /// Changes their picks: here at once, and at the server when it can be.
 priv fn Model.change_dance(mut m: Model, c: dance.Change) {
+    if m.in_crew() && c.kind == "piece" { return }
     if m.dance.view.prefs.change(c) is .Some(why) { m.page.trouble = why.clone(); return }
-    if m.is_dancer() {
+    if m.is_dancer() && !m.in_crew() {
         m.page.write("change", "POST", "/api/dance/changes", std.json.encode(c), "")
         m.keep_dance()
     } else {
@@ -179,6 +194,7 @@ pub fn dance_heard(mut m: Model, e: kit.Event) -> bool {
                     m.dance.view = v.clone()
                     m.dance.known = true
                     m.page.stage = .Ready
+                    if m.in_crew() { m.bring_mine() }
                     m.ready_music()
                     m.ready_film()
                 }
@@ -253,6 +269,12 @@ priv fn Model.dance_answered(mut m: Model, a: kit.Answer) {
         else if (try std.json.decode<dance.Board>(a.body)).ok() is .Some(b) { m.page.trouble = ""; m.dance.board = .Some(b.clone()) }
         else { m.page.trouble = NONSENSE }
     }
+    if a.key == "crew" {
+        if !a.is_good() { m.page.trouble = a.why() }
+        else if (try std.json.decode<dance.CrewLink>(a.body)).ok() is .Some(link) { m.dance.crew_link = .Some(link.clone()); m.offer_crew_link() }
+        else { m.page.trouble = NONSENSE }
+    }
+    if a.key == "crew-off" { if a.is_good() { m.page.say("The link is off") } else { m.page.trouble = a.why() } }
     if a.key == "film" && a.is_good() { m.page.say("The video is in") }
     if a.key == "song" || a.key == "film" || a.key == "video" { if a.is_good() { m.take_dance(a.body) } else { m.page.trouble = a.why() } }
     m.page.look_if_due("/api/dance")
@@ -304,6 +326,36 @@ priv fn Model.to_calendar(mut m: Model, what: str, way: str) {
     // Google asks them, then the calendar is put in their own list (server/dance_google_connect.blood).
     else if way == SUBSCRIBE { if m.google_copy() is .Some(g) { m.page.submit("/api/calendar/google/${g.feed}") } }
     else if way == APPLE { m.page.follow(feed) } else { m.page.share(feed, "Move the Butte") }
+}
+
+priv const SEND_LINK: str = "Send the link"
+priv const NEW_LINK: str = "Make a new link"
+priv const LINK_OFF: str = "Turn the link off"
+
+/// Asks for the piece's crew link: the one working, or a new one.
+priv fn Model.ask_crew_link(mut m: Model, piece: str, fresh: bool) {
+    m.page.trouble = ""
+    m.page.ask(kit.Request { op: "fetch", key: "crew", method: "POST", path: "/api/dance/crew/$piece", body: std.json.encode(dance.CrewAsk { fresh }) })
+}
+
+priv fn Model.offer_crew_link(mut m: Model) {
+    let .Some(link) = m.dance.crew_link else { return }
+    let name = dance.piece_name(link.piece)
+    let until = if (try std.time.parse_date(link.until)).ok() is .Some(d) { txt.day(d) } else { link.until.clone() }
+    m.page.show_sheet("crew", "Share with ${name}'s dancers", "Whoever opens this link sees ${name} as one of its dancers does: its videos, music, dates and to-dos, without signing in. It works until $until. Each piece has a link of its own.", "", [SEND_LINK, NEW_LINK, LINK_OFF])
+}
+
+/// What a leader chose to do with the crew link, or said yes to.
+priv fn Model.crew_chosen(mut m: Model, id: str, way: str) {
+    let .Some(link) = m.dance.crew_link.clone() else { return }
+    if id == "crew-new" { m.ask_crew_link(link.piece, true) }
+    else if id == "crew-off" {
+        m.dance.crew_link = .None
+        m.page.ask(kit.Request { op: "fetch", key: "crew-off", method: "DELETE", path: "/api/dance/crew/${link.piece}" })
+    }
+    else if way == SEND_LINK { m.page.share(link.path, "${dance.piece_name(link.piece)}: the videos, music and dates") }
+    else if way == NEW_LINK { m.page.confirm("crew-new", "Make a new link?", "The one you've sent stops working, for everyone who has it.", NEW_LINK) }
+    else if way == LINK_OFF { m.page.confirm("crew-off", "Turn the link off?", "It stops working for everyone who has it. You can make a new one any time.", "Turn off") }
 }
 
 priv fn Model.change_leader(mut m: Model, piece: str, email: str, on: bool) {
@@ -417,6 +469,7 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         },
         .Leaders => m.dance_go("leaders"),
         .GoogleSetup => m.page.open("/api/calendar/google/setup"),
+        .Crew(i) => { let all = dance.pieces(); if i < all.len() { m.ask_crew_link(all[i].id, false) } },
         .NewLeader(i) => {
             let all = dance.pieces()
             let .Some(b) = m.dance.board else { return }
@@ -513,6 +566,7 @@ priv fn Model.video_filled(mut m: Model, f: kit.Filled) -> bool {
 priv fn Model.dance_filled(mut m: Model, f: kit.Filled) {
     if m.music_filled(f) || m.video_filled(f) { return }
     if f.id == "save" || f.id == "follow" { m.to_calendar(f.id, f.values.get(0) ?? ""); return }
+    if f.id.starts_with("crew") { m.crew_chosen(f.id, f.values.get(0) ?? ""); return }
     if f.id == "leader" {
         let typed = (f.values.get(f.values.len() - 1) ?? "").trim().clone()
         let picked = f.values.get(0) ?? ""

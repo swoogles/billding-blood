@@ -31,6 +31,7 @@ priv struct Rehearsal {
     board: Option<dance.Board>
     above: str
     lengths: Vec<Length>
+    crew_link: Option<dance.CrewLink> = .None
 }
 
 @derive(std.Json)
@@ -46,7 +47,7 @@ priv fn rehearsal(d: dance_ui.Dance) -> Rehearsal {
         people: d.stage_people.clone(), forms: d.stage_forms.clone(), picked: d.picked.ids.clone(),
         working: d.working.clone(), x: d.glide.x, y: d.glide.y, twist: d.twist, size: d.stage_size,
         at: d.stage_at, piece: d.stage_piece.clone(), starting: d.starting.clone(), saving: d.saving,
-        leading: d.leading.clone(), board: d.board.clone(), above: d.above.clone(), lengths
+        leading: d.leading.clone(), board: d.board.clone(), above: d.above.clone(), lengths, crew_link: d.crew_link.clone()
     }
 }
 
@@ -62,7 +63,7 @@ priv fn restore(d: Rehearsal) -> dance_ui.Dance {
         picked: kit.Selection { ids: d.picked.clone() }, working: d.working.clone(),
         glide: kit.Glide { x: d.x, y: d.y }, twist: d.twist, stage_size: d.size,
         stage_at: d.at, stage_piece: d.piece.clone(), starting: d.starting.clone(), saving: d.saving,
-        leading: d.leading.clone(), board: d.board.clone(), above: d.above.clone(), lengths
+        leading: d.leading.clone(), board: d.board.clone(), above: d.above.clone(), lengths, crew_link: d.crew_link.clone()
     }
 }
 

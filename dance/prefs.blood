@@ -45,6 +45,8 @@ pub struct View {
     pub admin: bool = false,
     /// Whether videos can be added here.
     pub films: bool = false,
+    /// The piece a crew link opened, for someone not signed in: they see only it (crew.blood). "" for everyone else.
+    pub crew: str = "",
 }
 
 /// What a to-do says and who it's for.

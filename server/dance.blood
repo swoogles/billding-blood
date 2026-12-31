@@ -50,6 +50,7 @@ pub fn dance_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Put, "/api/dance/music/{piece}/song/{upload}", DANCE_SONG_PART)?
     work(mut b, .Post, "/api/dance/music/{piece}/song/{upload}", DANCE_SONG_DONE)?
     dance_google_routes(mut b)?
+    dance_crew_routes(mut b)?
 }
 
 pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> http.Response needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
@@ -102,6 +103,13 @@ pub fn answer_dance(config: Config, req: http.Request, route: u32, who: str) -> 
         let sheet = stage_sheet(piece, leads.contains(piece))?
         sheet.owner = who.clone()
         return http.Response.json(200, sheet).with_header("Cache-Control", "private, no-store")
+    }
+    if route == DANCE_CREW || route == DANCE_CREW_OFF {
+        let piece = req.param(0) ?? ""
+        if dance.piece(piece).is_none() { fail no_such("piece") }
+        if !leads.contains(piece) { fail Refusal { status: 403, why: "Only this piece's leaders can share it." } }
+        if route == DANCE_CREW_OFF { crew_link_off(piece)?; return http.Response.no_content() }
+        return http.Response.json(200, crew_link(piece, sent<dance.CrewAsk>(req)?, me)?).with_header("Cache-Control", "private, no-store")
     }
     if route == DANCE_FILM { return video_ticket(config, sent<dance.NewVideo>(req)?, leads)? }
     if route == DANCE_FILM_THERE { add_video(config, req.param(0) ?? "", sent<dance.NewVideo>(req)?, leads, me)? }

@@ -1,0 +1,96 @@
+/// Crew links, in `dance.crew_links`: a piece's leader shares one with its dancers, and whoever opens it watches that
+/// piece's videos and plays its music with nobody signed in. The code is kept in a cookie and looked up on every request,
+/// so a link turned off stops working at once. Someone signed in sees what they always do.
+namespace billding
+
+const DANCE_CREW: u32 = 726
+const DANCE_CREW_OFF: u32 = 727
+const DANCE_CREW_JOIN: u32 = 728
+
+/// The cookie with the code in it.
+priv const CREW: str = "dance_crew"
+/// Today where the show is, for the database.
+priv const SHOW_TODAY: str = "(now() AT TIME ZONE 'America/Denver')::date"
+
+pub fn dance_crew_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Get, "/crew/{code}", DANCE_CREW_JOIN)?
+    work(mut b, .Post, "/api/dance/crew/{piece}", DANCE_CREW)?
+    work(mut b, .Delete, "/api/dance/crew/{piece}", DANCE_CREW_OFF)?
+}
+
+/// The piece and how many seconds are left of a working link's code, if it is one.
+priv fn crew_link_of(code: str) -> Option<(str, u64)> needs { Db } fails { DbFailed } {
+    if code.is_empty() || code.len() > 64 { return .None }
+    let found = Db.query("dance-crew", """
+        SELECT piece, (until - $SHOW_TODAY + 1) * 86400 FROM dance.crew_links WHERE code = $$1 AND off_at IS NULL AND until >= $SHOW_TODAY
+        """, [t(code)])?
+    if found.rows.is_empty() { .None } else { .Some((text_at(found.rows[0], 0), number_at(found.rows[0], 1))) }
+}
+
+/// Opening a link: it's kept in this browser, and the app opens on its piece.
+pub fn join_crew(config: Config, code: str) -> http.Response needs { Db } {
+    let link = crew_link_of(code) catch { DbFailed {} => return db_down() }
+    let .Some((_, seconds)) = link else {
+        return page_of(404, "This link has stopped working", "", "<h1>This link has stopped working</h1><p>Ask whoever sent it for a new one.</p><p><a class=\"go\" href=\"/\">Move the Butte</a></p>")
+    }
+    see("/").with_added_header("Set-Cookie", cookie(config, CREW, code, seconds.to_i64()))
+}
+
+/// What a crew link lets someone with nobody signed in have: their piece's view, videos, song and formations, only to
+/// look at. None for anything else, which goes on to be refused as it always is.
+pub fn answer_crew(config: Config, req: http.Request, route: u32) -> Option<http.Response> needs { Db, std.sys.Clock, std.sys.Stdio } {
+    if route != DANCE_VIEW && route != DANCE_VIDEO && route != DANCE_SONG && route != DANCE_STAGE { return .None }
+    let answer = try {
+        let .Some((piece, _)) = crew_link_of(cookie_in(config, req, CREW))? else { return .None }
+        let asked = req.param(0) ?? ""
+        if route == DANCE_VIEW {
+            let all = dance.View { todos: dance_todos()?, videos: dance_videos([])?, music: dance_music()?, google: google_copies() }
+            http.Response.json(200, all.for_crew(piece)).with_header("Cache-Control", "private, no-store")
+        } else if route == DANCE_VIDEO {
+            let whose = first_of(Db.query("dance-video-whose", "SELECT piece FROM dance.videos WHERE id = $$1 AND removed_at IS NULL", [t(asked)])?)
+            if (whose ?? "") != piece { fail not_theirs() }
+            video_file(config, asked)?
+        } else {
+            if asked != piece { fail not_theirs() }
+            if route == DANCE_SONG { song_piece(req)? } else { http.Response.json(200, stage_sheet(piece, false)?).with_header("Cache-Control", "private, no-store") }
+        }
+    } catch {
+        DbFailed {} => db_down(),
+        Refusal { status, why } => Refusal { status, why }.response(),
+    }
+    .Some(answer)
+}
+
+priv fn not_theirs() -> Refusal { Refusal { status: 403, why: "This link is for another piece." } }
+
+/// A leader's link for `piece`: the one working, or a new one when there's none or they asked for a fresh one, which
+/// turns the old one off.
+pub fn crew_link(piece: str, ask: dance.CrewAsk, me: str) -> dance.CrewLink needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    all_or_nothing("dance-crew-link", || {
+        let _ = Db.query("dance-crew-old", "UPDATE dance.crew_links SET off_at = now() WHERE piece = $$1 AND off_at IS NULL AND (until < $SHOW_TODAY OR $$2::bool)",
+            [t(piece), t(if ask.fresh { "true" } else { "false" })])?
+        if working_link(piece)? is .None { make_link(piece, me)? }
+        let .Some(link) = working_link(piece)? else { fail DbFailed {} }
+        link
+    })?
+}
+
+/// A new code for `piece`, working until two weeks after the show.
+priv fn make_link(piece: str, me: str) needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let bytes = std.sys.Random.bytes(16) catch { e => { log("error", "dance-crew", "no random bytes", "$e"); fail DbFailed {} } }
+    let today = (try std.time.parse_date(first_of(Db.query("dance-crew-today", "SELECT $SHOW_TODAY::text", [])?) ?? "")).ok() ?? std.time.civil_from_days(0)
+    let until = (dance.schedule_in(schedule_text()?) ?? dance.Schedule {}).crew_until(today)
+    let _ = Db.query("dance-crew-make", "INSERT INTO dance.crew_links (code, piece, made_by, until) VALUES ($$1, $$2, $$3, $$4::date) ON CONFLICT (piece) WHERE off_at IS NULL DO NOTHING",
+        [t(std.enc.base64_str(bytes, .UrlNoPad)), t(piece), t(me), t(std.time.format_date(until))])?
+}
+
+priv fn working_link(piece: str) -> Option<dance.CrewLink> needs { Db } fails { DbFailed } {
+    let found = Db.query("dance-crew-working", "SELECT code, until::text FROM dance.crew_links WHERE piece = $$1 AND off_at IS NULL", [t(piece)])?
+    if found.rows.is_empty() { return .None }
+    .Some(dance.CrewLink { piece: piece.clone(), path: "/crew/${text_at(found.rows[0], 0)}", until: text_at(found.rows[0], 1) })
+}
+
+/// Turns off the piece's link, for everyone who has it. Twice is the same as once.
+pub fn crew_link_off(piece: str) needs { Db } fails { DbFailed } {
+    let _ = Db.query("dance-crew-off", "UPDATE dance.crew_links SET off_at = now() WHERE piece = $$1 AND off_at IS NULL", [t(piece)])?
+}

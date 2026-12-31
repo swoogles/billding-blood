@@ -230,6 +230,12 @@ take turns on this server (`Shelf.claim`). They go through `DANCE_GOOGLE_CLIENT_
 `https://dance.blood.billdingsoftware.com/api/calendar/google/callback`, which must be an authorized redirect URI of that client in Google Cloud.
 `dance/fixtures/google_fixtures.sc` makes the seal and state fixtures in `server/dance_google_tests.blood` with Scala's own code (`scala-cli run`).
 
+A piece's leader shares it with its dancers from "Share with dancers" on the home screen: a link (`/crew/<code>`, in `dance.crew_links`,
+`server/dance_crew.blood`) that opens that piece, with nobody signed in, as a dancer in only it sees it. Each piece is danced by a group of its own,
+so a link never shows another piece or the piece picker. Ticks and their own to-dos stay on the device. The code is kept in a cookie and looked up
+on every request, so "Make a new link" or "Turn the link off" stops the old one at once. A link lasts until two weeks after the show's last date.
+Someone signed in always sees what they would anyway. `e2e/dance_crew.cjs` tries it.
+
 Move the Butte's dates can be [published from a reviewed JSON file](dance/SCHEDULE.md).
 Blood owns the date file: the pages, calendars and e-ink display read `dance.schedule`. Never run Scala's
 `Butte.scala` startup writer beside it. For emergency rollback, make Scala the single writer before reverting. The pieces' ids, names and styles

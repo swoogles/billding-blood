@@ -1,0 +1,30 @@
+namespace dance
+
+priv fn day(s: str) -> std.time.Date { (try std.time.parse_date(s)).ok() ?? std.time.civil_from_days(0) }
+
+test "a crew link lasts two weeks past the last show" {
+    assert std.time.format_date(shown().crew_until(day("2026-12-30"))) == "2027-03-06"
+    // Made after the show, it still lasts two weeks.
+    assert std.time.format_date(shown().crew_until(day("2027-03-01"))) == "2027-03-15"
+    // Before the dates are known, for a season.
+    assert std.time.format_date(Schedule {}.crew_until(day("2026-12-30"))) == "2027-04-29"
+}
+
+test "a crew sees its own piece as a dancer in only it would, and nobody's picks or leading" {
+    let all = View {
+        prefs: Prefs { pieces: ["roller-disco"], done: ["t1"], chosen: true },
+        todos: [Todo { id: "t1", text: "Knee pads", piece: .Some("uprising") }, Todo { id: "t2", text: "Skates", piece: .Some("roller-disco") }, Todo { id: "t3", text: "Costume fitting" }],
+        videos: [Video { id: "a", piece: "uprising", title: "Walk-on", ready: true }, Video { id: "b", piece: "roller-disco", title: "Spins", ready: true }, Video { id: "c", piece: "uprising", title: "Broken", failed: true, note: "No sound" }],
+        music: [Music { piece: "uprising" }, Music { piece: "roller-disco" }],
+        leads: ["uprising", "roller-disco"],
+        admin: true,
+        films: true,
+    }
+    let crew = all.for_crew("uprising")
+    assert crew.crew == "uprising"
+    assert crew.prefs.pieces == ["uprising"] && crew.prefs.chosen && crew.prefs.done.is_empty()
+    assert crew.videos.len() == 1 && crew.videos[0].id == "a"
+    assert crew.music.len() == 1 && crew.music[0].piece == "uprising"
+    assert crew.todos.len() == 2 && crew.todos[0].id == "t1" && crew.todos[1].id == "t3"
+    assert crew.leads.is_empty() && !crew.admin && !crew.films
+}
