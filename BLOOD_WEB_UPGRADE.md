@@ -91,13 +91,18 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
 1. **Into the build.** Add `"apps/<app>/client"` to `workspace.blood`'s `members`. That is the whole "into the build" step: `tools/members.cjs`
    reads `members` (one place) and feeds the build (`tools/main_page.mjs`, `tools/previews.mjs`, `tools/apps.mjs`) and the browser
    runner (`e2e/affected.cjs`), so the app is built and tested as soon as its client is a member — there is no separate list to edit.
-   In `apps/<app>/client/package.blood`, the `web` dep's `rev` becomes `6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa`; then
-   `blood pkg lock`. Runtime files load lazily by the island's `data-bw-feat` (`net`, `motion`, `host`): if the suite shows a
+   In `apps/<app>/client/package.blood`, the `web` dep's `rev` becomes `6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa`, and add
+   `Dep { name: "asked" }` (step 3) if the app fetches; then `blood pkg lock`. The whole workspace loads together, so until the app
+   compiles `blood test` refuses everything: use `blood check apps/<app>/client` while porting. Runtime files load lazily by the island's `data-bw-feat` (`net`, `motion`, `host`): if the suite shows a
    page error about importing `blood-host.js` (as `blood-net.js` once did in WebKit), the app's `index.html` names `host` too. `blood check apps/<app>/client` now shows what to change.
 2. **The island.** `pub fn part() -> web.Part<State, Msg, P>` becomes `pub fn app() -> web.App<State, Msg, P>`, built with
    `web.App.from(name, init, draw, on)`, then `.on_mount(mount)` and `.listen(listen)`. `islands`/`web.Bundle` go. The export:
    `pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }`,
-   with `motion: true` added for an app that springs (`v.spring`, `v.bind`: Lists, Bus). `web.Empty` props: U4 says what replaced it.
+   with `motion: true` added for an app that springs (`v.spring`, `v.bind`: Lists, Bus). Write it as one chain, as School does:
+   `web.App.from("school", init, draw, on).on_mount(mount).listen(listen)`. `web.Empty` is gone: the props type is `()`, and a page
+   that writes no `data-bw-props` gets `()` (blood-web decodes empty props as the default). So `init(move _p: web.Empty)` becomes
+   `init(move _p: ())`, and a test's `init(web.Empty {})` becomes `init(())`. (Or drop `init` and use `web.App.new(name, draw, on)`,
+   which needs `State: Default`.)
 3. **Fetches.** Every `c.fetch("key", url, web.FetchOptions { … })` becomes a fetch through the shared `asked` helper (U1), which keeps
    the key: `s.asked.fetch(mut c, "key", web.Request.get(url))` or `web.Request.post_json(url, value)`, `.put_json`, `.delete`,
    `web.Request.post(url, .Form(f))`. A function that fetched with only `c` in hand now needs `mut s` (or `mut s.asked`) too.
@@ -105,7 +110,13 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    one `asked.Reply` arm of `s.asked.listen(mut sub) { … }`, handled in `on` by `s.asked.handle`; `v.on_route { … }` → `sub.route { … }`;
    `v.after(key, wait, msg)` → `sub.after(key, wait, msg)`; `v.on_shortcut(id, key) { … }` → `sub.shortcut(key, msg, …)` (read its
    signature: it takes the message, not a closure); `web.net.events(mut v, key, url, o) { … }` → `sub.events(key, url, o) { … }`.
-   A declaration that was inside an `if` in `draw` keeps the same `if` in `listen`: it's declared only while the condition holds.
+   A declaration that was inside an `if` in `draw` keeps the same `if` in `listen`: it's declared only while the condition holds
+   (School: `if s.load == .Ready { sub.after("again-${s.looks}", …) }`).
+   **The address the page opened on is no longer sent as a route.** The old `runtime.patch` sent it; upstream fills `web.Env` instead
+   (`env.path` is `location.pathname`, `env.query` is `location.search` *with* its `?`). So an app with `v.on_route` also reads it in
+   `mount`, which needs `env` (not `_env`) and `mut s`: `on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)`, or
+   `web.Route.parse<Place>("${env.path}${env.query}")` for a `Route` with no helper. Without this, School's share-in test failed
+   ("the share is read false"). Put a test on it (School's "a share in the address the page opened on waits to be read").
    The `asked` shape, to copy into the app (`apps/asked` is the helper; `Asked.handle` forgets the answered id and returns `(key, result)`):
 
    ```blood
@@ -130,11 +141,23 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
 5. **Types.** `Result<web.Reply, web.FetchErr>` → `Result<web.Response, web.NetError>`. `r.text()` and `r.status` stay.
    `FetchErr.NotJson(_)`/`.BadJson(_)` → `NetError.Decode(_)`; `Timeout`, `Aborted`, `Offline`, `Status(code, why)`, `TooLarge`,
    `NoContent` keep their names. `web.PointerEv` → `web.PointerEvent` (it has `kind: web.PointerKind` now). `v.main_el` → `v.main`.
-6. **Tests.** `*_tests.blood` that build replies or call the old names get the same renames. A test that read what `draw` declared
-   (a fetch key, a timer) now reads `listen`'s; `web.TestApp` (upstream `test_app.blood`) drives one if that's easier.
+6. **Tests.** `*_tests.blood` that build replies or call the old names get the same renames: a reply is
+   `web.Response { status, headers: [], body: std.bytes.of_str(body) }`. **`Cmds`' commands are private now** (`c.host` is refused),
+   so a test can't read what was sent off `c`:
+   - what was fetched: `s.asked.sent() == ["POST /api/menus"]` (every fetch still waiting, oldest first) and `s.asked.body("read")`
+     (the newest body under that key, as text). `asked` keeps each request until its answer, for this.
+   - how many commands of any kind: `c.host_count()`. "Nothing more was sent" is `c.host_count() == 0`.
+   - which kind (a focus, a navigate): not readable. For a navigate, drive the app with `web.TestApp` (`app.navigations()`). For a
+     focus, count it and say so in a comment, as School's "opening the add form moves the keyboard into its field" does; the
+     browser suite checks where the keyboard is.
+   - what `listen` declares: `let sub = web.Subs.new<Msg>(); listen(s, mut sub)`, then `sub.has_timer("again-0")` or
+     `sub.timer_ms(key) == .Some(600_000u32)`.
+   - the whole app: `web.TestApp.new(app(), props, web.Env { path: "/", query: "?…" })?` (the env is positional: `env: web.Env {…}` is
+     refused with `extra_struct_field: env`), then `app.state()`, `app.fetches()`, `app.reply_text(id, 200u16, body)`.
+   Write at least one `listen` test and one `TestApp` test, as School does. Never drop an assertion that still can be made.
 7. **Its page.** `apps/<app>/public/` JS (adapter.js) talks to the island only through `web/blood-web/start.js` and hidden fields;
    that shouldn't change. If the suite shows a page error from the runtime, compare with School.
-8. **Check, look, land** as above. In the report, list each `on_fetch` key you moved and where it went.
+8. **Check, look, land** as above. Screenshots: `SHOTS=out/shots` keeps both browsers' now, WebKit's as `<name>@webkit.png`. In the report, list each `on_fetch` key you moved and where it went.
 
 ## The tasks
 
@@ -177,9 +200,12 @@ only the apps whose client is in `workspace.blood`'s `members`, read from that f
 writes a placeholder `index.html` for an unported app (chosen over teaching the server the list, so no Blood changes; U21 has only the handful
 of `// U3 partial build: U21 removes` marks in the tools to take out). Say in the recipe's step 1 exactly what an app task edits. U21 removes this.
 
-### U4 School, the worked example (**open**, hard; after: U1, U2, U3; a strong model)
+### U4 School, the worked example (**landed**, hard; after: U1, U2, U3; a strong model)
 The recipe on `apps/school`, finding what it got wrong and fixing the recipe. Settle `web.Empty` (App.new, or `()` as `P`). Note in
 the recipe anything a cheaper model would trip on, with the compiler's message and the fix.
+- Done: steps 1, 2, 4 and 6 above are what School needed beyond the plan (the `asked` dep, `()` props, the opening address from
+  `Env`, private `Cmds`). `asked` now keeps each request in flight (`sent()`, `body()`), for tests. `e2e/harness.cjs` names WebKit's
+  screenshots apart. School's suites and `page_trouble` pass in both browsers.
 
 ### U5–U20 One app each (**open**, after: U4)
 In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lines. Hard ones: a strong model.
@@ -219,4 +245,5 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
 - 2026-12-31: U1 landed: `apps/asked` (in `members`) keeps string fetch keys on `RequestId`s; recipe step 4 shows the shape.
 - 2026-12-31: U3 landed: the build and the browser runner read the ported apps from `workspace.blood`'s `members` in one place
   (`tools/members.cjs`), so `./build.sh` passes with no app client in `members`, the server starts (an unported app's `index.html` is a
-  placeholder from `tools/site.mjs`), and `DB=… node e2e/all.cjs` runs the server's own suites (a suite that opens app pages waits for them: `e2e/suites.cjs` `REQUIRES`). Next: U4 (lead, under way).
+  placeholder from `tools/site.mjs`), and `DB=… node e2e/all.cjs` runs the server's own suites (a suite that opens app pages waits for them: `e2e/suites.cjs` `REQUIRES`).
+- 2026-12-31: U4 landed: School is the worked example; the recipe has what it found. Next: U5–U7, three at a time, in order.

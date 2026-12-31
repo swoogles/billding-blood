@@ -169,9 +169,11 @@ pub fn State.take(mut s: State, reply: Result<web.Response, web.NetError>, kept:
 
 pub fn init(move o: Opened) -> State { State { today: o.today } }
 
-pub fn mount(mut s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+pub fn mount(mut s: State, env: web.Env, mut c: web.Cmds<Msg>) {
     s.asked.fetch(mut c, "kept", web.Request.get(KEPT))
     s.asked.fetch(mut c, "lunch", web.Request.get(LUNCH))
+    // The address the page opened on isn't sent as a route: a share comes in on it.
+    on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)
 }
 
 /// Everything the page hears besides presses: where it is, each fetch's answer, and when to look again.

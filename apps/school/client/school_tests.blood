@@ -148,3 +148,8 @@ test "an answer comes back as the message its key names, and isn't kept" {
     app.reply_text(lunch, 200u16, LUNCHES)
     assert app.state().load == .Ready && app.state().fresh && app.state().asked.sent() == ["GET /api/lunch?kept"]
 }
+
+test "a share in the address the page opened on waits to be read" {
+    let app = web.TestApp.new(app(), Opened {}, web.Env { path: "/", query: "?text=see%20https%3A%2F%2Fx.finalsite.net%2Fm.pdf" })?
+    assert app.state().waiting == "https://x.finalsite.net/m.pdf" && app.navigations() == [(HOME, true)]
+}

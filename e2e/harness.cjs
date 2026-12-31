@@ -279,7 +279,8 @@ const signOut = async p => {
 const shot = async (p, name) => {
   if (!process.env.SHOTS) return
   const before = p.log?.length ?? 0
-  await p.screenshot({ path: `${process.env.SHOTS}/${name}.png` })
+  // Both browsers run at once into one folder, so WebKit's are named apart.
+  await p.screenshot({ path: `${process.env.SHOTS}/${name}${process.env.BROWSER === 'webkit' ? '@webkit' : ''}.png` })
   // Playwright adds a stylesheet of its own to take one, which WebKit says our rules turn away.
   if (p.log) p.log = p.log.filter((l, i) => i < before || !l.startsWith('Refused to apply a stylesheet'))
 }
