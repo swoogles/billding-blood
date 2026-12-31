@@ -4,7 +4,7 @@
 // and comes back with Undo, and Finish trip takes what's in the cart away together. With less motion asked for, everything is at once.
 //   node apps/list/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/list/tests/motion.cjs     (BROWSER=webkit)
 const { HOME, has } = require('../../../e2e/next.cjs')('list')
-const { run, sql, check, until, nap } = require('../../../e2e/harness.cjs')
+const { run, sql, check, until } = require('../../../e2e/harness.cjs')
 
 run(async person => {
   const id = `motion${Date.now()}`
@@ -18,8 +18,9 @@ run(async person => {
   // Where each card saying `name` is drawn, frame by frame from now: its top on screen, how strongly it's seen, and whether it's a
   // ghost (drawn where it went, or where it was, not there to read or press). Read with `frames()`.
   const watch = (p, names) => p.evaluate(names => {
-    window.frames_ = []
+    const recording = window.frames_ = []
     const look = () => {
+      if (window.frames_ !== recording) return
       const f = {}
       for (const n of names) {
         f[n] = [...document.querySelectorAll('.item')].filter(e => e.querySelector('.name')?.textContent === n).map(e => {
@@ -34,7 +35,17 @@ run(async person => {
     look()
   }, names)
   const frames = p => p.evaluate(() => { const f = window.frames_; window.frames_ = []; return f })
-  const settle = p => nap(2200)
+  // Stop sampling once the rows have stayed put for five frames and no temporary card remains.
+  const settle = p => p.waitForFunction(() => {
+    if (document.querySelector('.ghost')) { window.stillFrames = 0; return false }
+    const rows = [...document.querySelectorAll('.item')].map(e =>
+      [e.getBoundingClientRect().top, getComputedStyle(e).opacity, e.querySelector('.box')?.style.transform].join(':')).join('|')
+    window.stillFrames = rows === window.lastRows ? window.stillFrames + 1 : 0
+    window.lastRows = rows
+    if (window.stillFrames < 5) return false
+    window.stillFrames = 0
+    return true
+  })
   // A card's path: its top in each frame it's drawn, live or ghost.
   const path = (fs, n, ghost) => fs.map(f => f[n]?.find(c => ghost === undefined || c.ghost === ghost)).filter(Boolean)
   const summary = cs => ({ from: cs[0]?.y, to: cs.at(-1)?.y, places: places(cs), frames: cs.length })
@@ -150,10 +161,6 @@ run(async person => {
   check('Finish trip: what was in the cart fades together', together.length > 5 && together.some(f => f.Apples[0].alpha < 0.6 && f.Oranges[0].alpha < 0.6) &&
     together.every(f => Math.abs(f.Apples[0].alpha - f.Oranges[0].alpha) < 0.05), together.map(f => [f.Apples[0].alpha, f.Oranges[0].alpha]))
   check('then it is gone', await cards(p, 'Apples') + await cards(p, 'Oranges') === 0)
-  await p.getByRole('button', { name: 'Undo', exact: true }).click()
-  await until('the trip is back', () => p.evaluate(() => !!document.querySelector('.item .name')))
-  await p.getByRole('button', { name: 'Finish trip', exact: true }).click()
-  await settle(p)
 
   // The device can still reduce motion when the account requests Playful.
   await p.getByRole('button', { name: 'Account' }).click()

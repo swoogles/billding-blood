@@ -215,13 +215,12 @@ run(async person => {
   check('and the PDF is gone', (await p.api('GET', `/api/help-files/${doc.id}`)).status() === 404)
   check('with the record still readable and the same shape', Object.keys(kept()).sort().join() === shape && kept().library.branches.length === 4)
 
-  // Sending: none while HELP_REMINDERS is off, as the Scala app's server is sending.
+  // The off switch and repeat claims are covered in server/help_reminders_tests.blood.
+  // Here check delivery to a real subscription and the race between two servers.
   await go(p, 'Settings'); await tap(p, 'Set a time'); await p.selectOption('dialog select', 'Notify this device'); await ok(p)
   await until('a device to tell', () => endpointOf() === pushAt(PHONE))
   const due = (who, seconds) => sql(`UPDATE help.people SET next_prompt = now() - interval '${seconds} seconds' WHERE owner = '${who}'`)
   due(ME, 1)
-  await nap(LONG + 1000)
-  check('off, nothing is sent or claimed', told(PHONE).length === 0 && dueIn() < 0)
   await down(); await up({ HELP_REMINDERS: 'on' })
   await until('on, it is sent', () => told(PHONE).length === 1, 2 * LONG)
   const sent = told(PHONE)[0]
@@ -233,11 +232,6 @@ run(async person => {
   const news = async x => (await x.api('GET', '/api/alerts')).json()
   check('the page is told only "Have a moment?"', JSON.stringify(await news(p)) === JSON.stringify({ title: 'Help', body: 'Have a moment?', tag: 'daily', url: `http://help.localhost:${PORT}/` }), await news(p))
   check('as is anyone let in', (await news(ben)).body === 'Have a moment?')
-  await nap(LONG)
-  check('once', told(PHONE).length === 1)
-  await down(); await up()
-  await nap(LONG)
-  check('and not again after a restart', told(PHONE).length === 1 && tomorrow(), told(PHONE).length)
 
   // Two servers on one database, and a phone set up in the Scala app (sealed here as it seals it): each is told once.
   const scala = 'cy@example.com', late = 'dee@example.com'

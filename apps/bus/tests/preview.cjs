@@ -274,15 +274,14 @@ run(async person => {
   check('having taken the first bus', trip(wheeler) === '18.1.321_1.18.585', trip(wheeler))
   await press(wheeler, 'Undo')
   await until('Undo puts the last one back', async () => trip(wheeler) === '18.1.1331_1.18.585')
-  await wheeler.goto(`${wheeler.site}${HOME}?trip=18.1.506_1.18.585`)
-  await until('the trip again', has(wheeler, '8:26 AM → 9:32 AM'))
-
-  await times8.click()
-  await until('a tap opens it', () => centred(wheel))
+  // Keep the same trip. The tap to reopen is covered below.
+  await wheeler.locator('button.times').first().press('Enter')
+  await wheeler.keyboard.press('Home')
+  await until('ready to scroll from the first bus', async () => trip(wheeler) === '18.1.321_1.18.585' && await centred(wheel))
   const box = await wheel.boundingBox()
   await wheeler.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await wheeler.mouse.wheel(0, 88)
-  await until('a mouse wheel turns it, and the bus it stops on is taken', async () => !trip(wheeler).startsWith('18.1.506_') &&
+  await until('a mouse wheel turns it, and the bus it stops on is taken', async () => !trip(wheeler).startsWith('18.1.321_') &&
     trip(wheeler).startsWith(`18.1.${await wheel.evaluate(l => l.querySelector('[aria-selected=true]').dataset.leaves)}_`) && await centred(wheel))
   const wheeled = trip(wheeler)
   if (WEBKIT) {

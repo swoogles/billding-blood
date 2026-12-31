@@ -87,10 +87,10 @@ run(async person => {
 
   // Signing out forgets everything kept, so the next person on this device sees nothing of it, even with no signal.
   await p.getByRole('button', { name: 'Account' }).click()
-  await p.click('#account >> text=Sign out')
-  await until('signed out', () => p.evaluate(() => location.hostname.startsWith('auth.') || location.pathname === '/'))
-  await p.goto(`${p.site}${HOME}`)
-  await until('asks to sign in', has(p, 'Sign in to see the lunch menu.'))
+  // The main page already starts at /. Wait for the logout redirect, not the old page's URL.
+  await Promise.all([p.waitForNavigation({ waitUntil: 'domcontentloaded' }), p.click('#account >> text=Sign out')])
+  if (!SWITCHED) await p.goto(`${p.site}${HOME}`)
+  await until('signed out', has(p, 'Sign in to see the lunch menu.'))
   // The menu keeps what /api/apps says now, which is that nobody is signed in.
   const left = await p.evaluate(async () => ({ caches: await caches.keys(), kept: Object.keys(localStorage), who: JSON.parse(localStorage.getItem('school.kept.apps') ?? '{}').who }))
   check('nothing kept of who was here', !left.caches.includes('school-next-data') && left.kept.every(k => !k.startsWith('school.kept.') || k === 'school.kept.apps') && !left.who, JSON.stringify(left))

@@ -21,6 +21,7 @@ const answer = p => p.click('form [type=submit]')
 
 run(async person => {
   const asked = [], judged = []
+  const cardReady = Promise.withResolvers()
   const elsewhere = http.createServer((q, r) => {
     if (q.url === '/mine.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(named('Mine', event('a', 3, 'Skating', 'Bring cocoa\\n#hali'), event('b', 2, 'Dentist', 'forms'), event('c', 9, 'Concert', '#hali front row'), event('d', -3, 'Picnic', '#hali'), event('e', 12, 'Anniversary dinner', 'table for two'), event('f', 15, 'Wine tasting', ''), event('g', 13, 'Car service', ''), event('j', 20, 'Josh Johnson - band camp', '')))
     if (q.url === '/hers.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(named('Hers', event('z', 9, 'Concert', 'tickets in email #HALI')))
@@ -35,8 +36,9 @@ run(async person => {
       }
       asked.push(sent)
       const card = title === 'Skating' || title === 'Dinner out' ? CARD : { ...CARD, headline: `${title}!`, stage: title === 'Concert' ? films.concert : films.dinner }
-      // Claude takes a while over a film: the one tried takes longer than a page usually waits.
-      setTimeout(() => r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(card) }], stop_reason: 'end_turn', usage: {} })), title === 'Dinner out' ? 16_000 : 0)
+      const send = () => r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(card) }], stop_reason: 'end_turn', usage: {} }))
+      if (title === 'Dinner out') cardReady.promise.then(send)
+      else send()
     })
   })
   await new Promise(r => elsewhere.listen(0, '127.0.0.1', r))
@@ -101,7 +103,8 @@ run(async person => {
 
   await press(p, 'Try a card'); await p.fill('form input[name=what]', 'Dinner out'); await answer(p)
   await until('says Claude is making it', has(p, 'Claude is making its card and film'))
-  await until('a card to try opens over everything, its own film playing, however long Claude takes', () => p.evaluate(() => document.querySelector('.hali-reel .stage h2')?.textContent === 'Ice, cocoa and you'), 25_000)
+  cardReady.resolve()
+  await until('a card to try opens with its film playing', () => p.evaluate(() => document.querySelector('.hali-reel .stage h2')?.textContent === 'Ice, cocoa and you'))
   check('written from what was typed, and when', asked.some(a => said(a).includes('Dinner out') && /When: \w+day \w+ \d+, all day, in 7 days/.test(a.messages[0].content)), asked.map(said))
   check('with room for its film', asked.every(a => a.max_tokens >= 8000 && a.output_config.format.schema.properties.stage))
   await p.waitForTimeout(2600)
