@@ -189,9 +189,11 @@ if (alone) branches.push(branch())
 {
   const repo = path.dirname(common), home = path.join(repo, '..', 'bb-ship')
   git('fetch', '-q', 'origin', 'main')
-  if (![...worktrees().values()].includes(home)) {
+  // Made again if it's gone, or was never one (someone may remove it, leaving it registered but missing).
+  if (spawnSync('git', ['-C', home, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).stdout?.trim() !== home) {
     fs.rmSync(home, { recursive: true, force: true })
-    git('worktree', 'add', '-q', '--detach', home, 'origin/main')
+    git('worktree', 'prune')
+    git('worktree', 'add', '-q', '-f', '--detach', home, 'origin/main')
   }
   process.chdir(home)
   spawnSync('git', ['cherry-pick', '--abort'])
