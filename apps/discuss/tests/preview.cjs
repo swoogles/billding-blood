@@ -187,6 +187,11 @@ run(async person => {
   await until('the whole episode is kept', keptEpisode)
   await until('and the percentage goes once it has', async () => (await loading()) === undefined)
   if (!webkit) await until('the episode plays', () => playing(ana))
+  // A turn is kept whole too, under the canvas page's key and version (BLOOD_WEB_TASKS.md, C9).
+  const keptTurn = () => ana.evaluate(async id => (await (await import('/next/files.js')).keptFile(`discuss-${id}`))?.version, seg)
+  await ana.getByRole('button', { name: /^You · / }).click()
+  await until('the whole turn is kept, as the canvas page keeps it', async () => (await keptTurn()) === 'ready')
+  if (!webkit) await until('the turn plays', () => playing(ana))
 
   // Thrown away.
   await press(bo, 'Record')
@@ -256,6 +261,18 @@ run(async person => {
   await ana.getByRole('button', { name: /Everything, joined/ }).click()
   await until('the player opens the offline copy', () => ana.evaluate(() => document.querySelector('audio')?.src.startsWith('blob:')))
   if (!webkit) await until('it plays offline', () => playing(ana))
+  const playsTurn = () => ana.evaluate(() => { const a = document.querySelector('audio'); return !!a?.dataset.src.includes('/turns/') && a.src.startsWith('blob:') })
+  await ana.getByRole('button', { name: /^You · / }).click()
+  await until('and the turn, from the device', playsTurn)
+  if (!webkit) await until('the turn plays offline', () => playing(ana))
+  await shot(ana, 'discuss-next-offline-turn')
+  // An older copy than the one the page asks for still plays with no connection, as on the canvas page.
+  await ana.evaluate(async id => (await import('/next/files.js')).updateRecord(`discuss-${id}`, kept => ({ ...kept, version: 'older' })), seg)
+  await ana.getByRole('button', { name: /Everything, joined/ }).click()
+  await until('back to the episode', () => ana.evaluate(() => document.querySelector('audio')?.dataset.src.includes('/episode')))
+  await ana.getByRole('button', { name: /^You · / }).click()
+  await until('an older copy plays when the newer one cannot come', playsTurn, 15_000)
+  check('and nothing says it failed', await hasNot(ana, "That didn't play")())
   await ana.getByRole('button', { name: 'Back', exact: true }).click()
   // As the canvas page keeps it: their own page as it was when they last opened it.
   await until('and their own page', has(ana, 'Others see you as Ana Luna', 'No connection'))

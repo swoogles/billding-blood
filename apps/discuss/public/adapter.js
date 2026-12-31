@@ -52,7 +52,8 @@ async function recording(src, signal) {
   fetching(0)
   const { blob } = await fetchWhole({ key, version, path: src }, fetching, signal)
   fetching(100, true)
-  return blob
+  // With no connection, an older copy here plays, as on the canvas page (web/sound.js).
+  return blob ?? kept?.blob
 }
 let done = 0, own = '', request, leaving = false
 function stop() {

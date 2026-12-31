@@ -1213,7 +1213,8 @@ outside `apps/discuss`, `workspace.blood` and this file changed.
   release by `build.mjs`: `web/tape.js` (the microphone), `web/live.js` (the discussion's live stream, so others' changes arrive as on the
   canvas page), `web/files.js` `sendStraight` (the recording to the bucket). What was seen is kept and recalled under the canvas page's own
   keys, so both pages share them and signing out (`start()`'s menu) clears them. It also gives the player its source (the recording as a
-  blob URL), tells the island how many percent of what's being fetched has come (`fetching <Fetched>`, shown as the canvas page's
+  blob URL: kept whole on the device by `web/files.js` `keptFile`/`fetchWhole` under the canvas player's keys and versions,
+  `discuss-<id>`, so both pages share them and either plays offline, an older copy too when the newer one can't come), tells the island how many percent of what's being fetched has come (`fetching <Fetched>`, shown as the canvas page's
   "Loading… n%" beside what was pressed, T14), plays what was pressed for, shares the invite, and passes the clock's turns as props. `kept: []`: the worker keeps nothing,
   because a prefix `/api/talks/` would also catch the live stream and the audio (ranged requests), which the worker would break.
 - **Tests:** `discuss_tests.blood` (9): addresses, the device's copy first then the server's (and never the other way), the countdown,
@@ -1223,7 +1224,7 @@ outside `apps/discuss`, `workspace.blood` and this file changed.
   address, `?join=` included; `/api/talks` 401), opening a discussion's address you're not in shows nothing of it, leaving a recording
   asks (Keep it, Throw it away, the stick freed), the back button, playing a turn and the episode (Chromium), the device's copy under the
   canvas keys, caches of its own, nothing of the canvas page fetched, with the server stopped a reload shows the discussion and "No
-  connection", the shared menu, and signing out leaving nothing (then offline: "No connection, and this isn't on this device yet.").
+  connection" and plays the episode and a turn from the device (an older copy too, when the newer one can't come: C9), the shared menu, and signing out leaving nothing (then offline: "No connection, and this isn't on this device yet.").
   Passed 5 times in Chromium and 5 in WebKit (`PLAYWRIGHT=… DB_FROM=<template> node apps/discuss/tests/preview.cjs`, `BROWSER=webkit`).
   `blood test` 732/732, `./build.sh`, `node --test tools/apps.test.mjs` 4/4, and `node e2e/discuss.cjs` still pass.
 - **Look:** `node apps/discuss/tests/shots.cjs out/compare/discuss` pairs both at 390×760 and 1180×760, their own page and a discussion
@@ -1233,8 +1234,7 @@ outside `apps/discuss`, `workspace.blood` and this file changed.
   over it, in place of the canvas player bar. The first Share invite makes the link and shows it on the page; pressing it again shares or
   copies (the canvas page shares at once, falling back to a dialog). The server's invite links still lead to the canvas page (`/join/…` →
   `/?join=`); the preview takes `?join=` too. Forms open in place, not as dialogs. Leaving a recording asks in place.
-- **Regressions:** turns and the episode play only with a connection (the canvas page keeps each whole on the device, `web/files.js`);
-  on WebKit, a turn pressed may need its play control pressed too (playing starts after the press's
+- **Regressions:** on WebKit, a turn pressed may need its play control pressed too (playing starts after the press's
   handler); turn times use the reader's clock turns worked out when the page opens.
 - **Handwritten JS:** `adapter.js` 79 lines (clock 9, the bridge 6, the modules and orders 15, the player 13, sharing 16, imports and
   `start()` 8), on the canvas page's `tape.js`, `live.js` and `files.js`. The canvas app's own was `app.js`, 4 lines on the shared `page.js`.
