@@ -1,0 +1,60 @@
+/// Vault's clips, cut by the worker (clipping.blood) one at a time between Dance's videos. A clip waits in
+/// `vault.clips`, is 'making' while it's cut, and once made becomes an item of its own, at `vault/originals/<id>`, beside
+/// the moment it came from, added by whoever asked. Its original is only read.
+namespace billding
+
+/// How many times a clip that might work another time is tried, and how long it waits between, more each time.
+priv const CLIP_TRIES: u64 = 3
+priv const CLIP_WAIT_S: u64 = 30
+
+/// Any being cut when the server stopped are cut again.
+pub fn vault_clips_restart() needs { Db, std.sys.Stdio } {
+    let again = try Db.query("vault-clip-restart", "UPDATE vault.clips SET state = 'waiting', updated_at = now() WHERE state = 'making'", [])
+    if again is .Ok(found) && found.rows_affected > 0 { log("info", "vault-clip-restart", "${found.rows_affected} to cut again", "") }
+}
+
+/// Cuts the next clip that's waiting, if there is one: whether there was.
+pub fn make_vault_clip(ffmpeg: str, bucket: Bucket) -> bool needs { Db, http.Client, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let next = try Db.query("vault-clip-next", """
+        UPDATE vault.clips SET state = 'making', tries = tries + 1, updated_at = now() WHERE id = (
+          SELECT id FROM vault.clips WHERE state = 'waiting' AND updated_at <= now() - tries * $$1::int * interval '1 second'
+          ORDER BY made_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+        RETURNING id, source_id, start_ms, end_ms, name, made_by, tries
+        """, [t("$CLIP_WAIT_S")])
+    let .Ok(found) = next else { return false }
+    if found.rows.is_empty() { return false }
+    let row = found.rows[0]
+    let id = text_at(row, 0)
+    let source = text_at(row, 1)
+    let (from_ms, to_ms) = (number_at(row, 2), number_at(row, 3))
+    let ask = ClipAsk { source: "vault/originals/$source", from: from_ms.to_f64() / 1000.0, to: to_ms.to_f64() / 1000.0,
+        video: "vault/originals/$id", still: "vault/thumbs/$id.jpg" }
+    let cut = try cut_clip(ffmpeg, bucket, ask, "/tmp/vault-clip-$id")
+    match cut {
+        .Ok(made) => {
+            let kept = try {
+                Db.query("vault-clip-item", """
+                    INSERT INTO vault.items (id, kind, mime, bytes, name, width, height, seconds, taken_at, added_by, has_thumb, clip_of)
+                    VALUES ($$1, 'video', 'video/mp4', $$2::bigint, $$3, $$4::int, $$5::int, $$6::real,
+                      coalesce((SELECT coalesce(taken_at, added_at) + $$7::bigint * interval '1 millisecond' FROM vault.items WHERE id = $$8), now()),
+                      $$9, true, $$8)
+                    ON CONFLICT (id) DO NOTHING
+                    """, [t(id), t("${made.bytes}"), t(text_at(row, 4)), t("${made.shape.width}"), t("${made.shape.height}"), t("${made.shape.seconds}"),
+                        t("$from_ms"), t(source), t(text_at(row, 5))])?
+                Db.query("vault-clip-made", "UPDATE vault.clips SET state = 'ready', note = '', updated_at = now() WHERE id = $$1", [t(id)])?
+            }
+            // Cut again when the server starts again: the files are written over, and the item is added once.
+            if kept.is_err() { log("error", "vault-clip-made", "couldn't keep $id", ""); return true }
+            log("info", "vault-clip-made", id, "${made.bytes / 1_000_000} MB, ${made.shape.seconds} s")
+        },
+        .Err(ClipRefused { why, again }) => {
+            let retry = again && number_at(row, 6) < CLIP_TRIES
+            log(if retry { "warn" } else { "error" }, "vault-clip-cut", "couldn't cut $id", why)
+            let note = if retry { "" } else if again { "The server couldn't make this clip. Try again later." } else { "This part couldn't be made into a clip." }
+            let said = try Db.query("vault-clip-failed", "UPDATE vault.clips SET state = $$2, note = $$3, updated_at = now() WHERE id = $$1",
+                [t(id), t(if retry { "waiting" } else { "failed" }), t(note)])
+            if said.is_err() { log("error", "vault-clip-failed", "couldn't say $id failed", "") }
+        },
+    }
+    true
+}

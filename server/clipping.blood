@@ -1,0 +1,83 @@
+/// A part of a video in the bucket cut out as a video of its own, with a still of it, on the worker's ffmpeg (the
+/// Dance worker's loop runs these one at a time, between its own). ffmpeg reads the source through a signed link, only
+/// as far as it needs, so a long original never comes down whole, and the source is never written. Where the clip goes,
+/// who may ask for one and what's kept about it belong to the app that asks: this only cuts.
+namespace billding
+
+/// What to cut: `source`'s part from `from` to `to` seconds, kept as `video` (MP4) and `still` (a JPEG, its longer side
+/// `edge` pixels), all keys in the bucket.
+pub struct ClipAsk {
+    pub source: str,
+    pub from: f64,
+    pub to: f64,
+    pub video: str,
+    pub still: str,
+    pub edge: u64 = 480,
+}
+
+/// What came out: how big the video is, and its picture and length.
+pub struct ClipMade {
+    pub bytes: u64,
+    pub shape: media.Shape,
+}
+
+/// Why a clip couldn't be cut. With `again`, it might work another time (the bucket didn't answer, the server ran out
+/// of memory); without, it won't (the source is gone, or isn't a video). `why` is for the log and never holds a link.
+pub struct ClipRefused {
+    pub why: str,
+    pub again: bool,
+}
+
+/// The longest part worth cutting, so one clip can't hold the worker for long.
+pub const LONGEST_CLIP: f64 = 900.0
+
+/// Cuts it in `dir`, which is emptied first and removed after, whatever happens. Anything it put in the bucket before
+/// failing is taken out again.
+pub fn cut_clip(ffmpeg: str, bucket: Bucket, ask: ClipAsk, dir: str) -> ClipMade needs { http.Client, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { ClipRefused } {
+    let made = try cut_in(ffmpeg, bucket, ask, dir)
+    let _ = media.run("rm", ["-rf", dir.clone()], 0)
+    match made {
+        .Ok(m) => m,
+        .Err(ClipRefused { why, again }) => {
+            bucket.drop_file(ask.video)
+            bucket.drop_file(ask.still)
+            fail ClipRefused { why, again }
+        },
+    }
+}
+
+priv fn cut_in(ffmpeg: str, bucket: Bucket, ask: ClipAsk, dir: str) -> ClipMade needs { http.Client, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { ClipRefused } {
+    if !(ask.from >= 0.0 && ask.to - ask.from >= 0.5 && ask.to - ask.from <= LONGEST_CLIP) { fail ClipRefused { why: "the part asked for is too short or too long", again: false } }
+    let there = bucket.object_exists(ask.source) catch { Refusal { .. } => fail ClipRefused { why: "the bucket didn't answer", again: true } }
+    if !there { fail ClipRefused { why: "the source isn't there", again: false } }
+    let _ = media.run("rm", ["-rf", dir.clone()], 0)
+    std.sys.Fs.create_dir(dir) catch { e => fail ClipRefused { why: "temp: $e", again: true } }
+    let video = "$dir/clip.mp4"
+    let still = "$dir/still.jpg"
+    let link = bucket.link("GET", ask.source, 3600, .None)
+    cut_step("cut", ffmpeg, media.clip_args(link, ask.from, ask.to, video), link)?
+    let .Some(shape) = media.shape_of(cut_step("shape", media.ffprobe_of(ffmpeg), media.shape_args(video), "")?) else { fail ClipRefused { why: "the clip has no picture", again: false } }
+    cut_step("still", ffmpeg, media.still_args(video, std.num.min(1.0, shape.seconds / 2.0), ask.edge, still), "")?
+    let bytes = size_of(video)?
+    let still_bytes = size_of(still)?
+    cut_step("keep", "curl", media.send_args(video, "video/mp4", bucket.link("PUT", ask.video, 3600, .Some(Upload { kind: "video/mp4", size: bytes }))), "")?
+    cut_step("keep-still", "curl", media.send_args(still, "image/jpeg", bucket.link("PUT", ask.still, 600, .Some(Upload { kind: "image/jpeg", size: still_bytes }))), "")?
+    ClipMade { bytes, shape }
+}
+
+/// Runs a step. What it says when it fails never holds `link`, a signed link, which is as good as a password.
+priv fn cut_step(stage: str, program: str, args: Vec<str>, link: str) -> Vec<u8> needs { std.sys.Process } fails { ClipRefused } {
+    match media.run(program, args, 4096) {
+        .Done(out) => out,
+        .Killed => fail ClipRefused { why: "$stage: killed, out of memory", again: true },
+        .Failed(why) => {
+            let said = if link.is_empty() { why } else { why.replace(link, "<source>") }
+            // Not a video, or not one ffmpeg can read, won't change; a curl that couldn't reach the bucket might.
+            fail ClipRefused { why: "$stage: ${txt.first_chars(said, 300)}", again: program == "curl" }
+        },
+    }
+}
+
+priv fn size_of(file: str) -> u64 needs { std.sys.Fs } fails { ClipRefused } {
+    (std.sys.Fs.lstat(file) catch { e => fail ClipRefused { why: "size: $e", again: true } }).len
+}

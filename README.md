@@ -322,6 +322,11 @@ An app with resumable routes can set `multipart` to their base path in `begin`. 
 `upload-control` with method `pause`, `resume` or `cancel`. To resume after a reload, pass `{ "resume": "<id>" }`
 as the metadata with the reselected file. The device checks the whole file in slices and sends only missing parts.
 
+`cut_clip` (`server/clipping.blood`) cuts a part of a video in the bucket into a video of its own and a still, on the same
+worker: ffmpeg reads the source through a signed link with HTTP ranges, so nothing comes down whole, and encodes again so the
+cut is exact and upright (`media.clip_args`). The app decides where it goes, who may ask, and what's kept; Vault's are in
+`vault.clips` (`server/vault_clips.blood`). `node e2e/vault_clips.cjs` tests it with ffmpeg.
+
 Move the Butte's uploads enter `dance.videos` as `processing`. When `FFMPEG` is set and a bucket
 is configured, `server/dance_making.blood` picks them up, aligns the song, and makes a smaller video
 and poster. Run `node e2e/dance_making.cjs` with ffmpeg and ffprobe to test it.

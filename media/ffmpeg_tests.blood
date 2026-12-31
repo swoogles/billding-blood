@@ -66,3 +66,19 @@ test "a fetch says its status, and its link is left out of what curl says" {
     let args = fetch_status_args("https://h/k?X-Amz-Signature=s", "out")
     assert args.contains("%{http_code}") && args.contains("-s") == false && args.contains("-sS")
 }
+
+test "a clip starts exactly where asked, read as far as it needs from a link, sound and all" {
+    let args = clip_args("https://bucket/key?X-Amz-Signature=s", 6.25, 9.5, "out.mp4")
+    let at: u64 = 0
+    for i in 0..args.len() { if args[i] == "-ss" { at = i } }
+    // Seeking before the input reads only from there; encoding again makes the cut exact.
+    assert args[at + 1] == "6.250" && args[at + 2] == "-threads" && args[at + 4] == "-i" && args.contains("3.250")
+    assert args.contains("-rw_timeout") && args.contains("0:a:0?") && args.contains("libx264") && !args.contains("copy")
+    assert !clip_args("in.mov", 0.0, 1.0, "out.mp4").contains("-rw_timeout") && args[args.len() - 1] == "out.mp4"
+}
+
+test "a video's shape, from what ffprobe says" {
+    let .Some(s) = shape_of(std.bytes.of_str("width=1080\nheight=1920\nduration=3.250000\n")) else { assert false; return }
+    assert s.width == 1080 && s.height == 1920 && s.seconds == 3.25
+    assert shape_of(std.bytes.of_str("duration=N/A\n")).is_none()
+}

@@ -141,3 +141,58 @@ pub fn concat_list(files: Vec<str>) -> str {
 /// What `fetch_args` does, but says the status it got and leaves failures to the caller, so a missing file isn't a broken
 /// connection (curl's output is the status: 200, 404, or 000 for none).
 pub fn fetch_status_args(link: str, out: str) -> Vec<str> { ["-sS", "--retry", "2", "-o", out.clone(), "-w", "%{http_code}", link.clone()] }
+
+/// The shorter side at most 1080 pixels, whatever way up, at the source's own frame rate.
+priv const CLIP_SCALE: str = "scale='if(gt(iw,ih),-2,min(1080,iw))':'if(gt(iw,ih),min(1080,ih),-2)'"
+
+/// A part of `source` (a file or a signed link, which ffmpeg reads only as far as it needs, asking for ranges) from
+/// `from` to `to` seconds, as a video of its own: H.264 and AAC that starts before it's all loaded. It's encoded again,
+/// so it starts and ends exactly there, between key frames too, and the right way up (ffmpeg turns the picture as the
+/// source says to, and the copy needs no saying). Its sound comes too, when it has some.
+pub fn clip_args(source: str, from: f64, to: f64, out: str) -> Vec<str> {
+    let args = quietly()
+    args.push("-y")
+    // A link that stops answering is given up on, not waited for for ever.
+    if source.starts_with("http") { for a in ["-rw_timeout", "30000000", "-reconnect", "1", "-reconnect_on_network_error", "1"] { args.push(a.clone()) } }
+    for a in ["-ss", thousandths(from)] { args.push(a.clone()) }
+    input(mut args, source)
+    for a in ["-t", thousandths(to - from), "-map", "0:v:0", "-map", "0:a:0?", "-vf", CLIP_SCALE, "-threads", "1",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.clone()] { args.push(a.clone()) }
+    args
+}
+
+/// One frame of `video`, `at` seconds in, its longer side `edge` pixels at most, as a JPEG.
+pub fn still_args(video: str, at: f64, edge: u64, out: str) -> Vec<str> {
+    let args = quietly()
+    args.push("-y")
+    for a in ["-ss", thousandths(at)] { args.push(a.clone()) }
+    input(mut args, video)
+    for a in ["-frames:v", "1", "-vf", "scale='if(gt(iw,ih),min($edge,iw),-2)':'if(gt(iw,ih),-2,min($edge,ih))'", "-q:v", "3", out.clone()] { args.push(a.clone()) }
+    args
+}
+
+/// ffprobe's arguments for a video's picture size and length (`shape_of` reads its answer).
+pub fn shape_args(file: str) -> Vec<str> {
+    ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "default=noprint_wrappers=1", file.clone()]
+}
+
+/// How big a video's picture is and how long it lasts.
+pub struct Shape {
+    pub width: u64,
+    pub height: u64,
+    pub seconds: f64,
+}
+
+/// What `shape_args` asked, or none for something with no picture or no length.
+pub fn shape_of(said: Vec<u8>) -> Option<Shape> {
+    let shape = Shape { width: 0, height: 0, seconds: 0.0 }
+    for line in std.text.from_utf8_lossy(said).split("\n") {
+        let .Some(eq) = (try line.find("=")).ok() else { continue }
+        let (name, value) = (line[0..eq].trim(), line[eq + 1..line.len()].trim())
+        if name == "width" { shape.width = std.num.parse_u64(value) ?? 0 }
+        if name == "height" { shape.height = std.num.parse_u64(value) ?? 0 }
+        if name == "duration" { shape.seconds = std.num.parse_f64(value) ?? 0.0 }
+    }
+    if shape.width > 0 && shape.height > 0 && shape.seconds > 0.0 { .Some(shape) } else { .None }
+}

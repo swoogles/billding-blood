@@ -1,7 +1,7 @@
 /// Makes each uploaded video, one at a time, as the Scala app's VideoJobs did: fetches the recording, finds the piece's
 /// song in it (`media.find_among`), or, sent with no piece, which of its leader's pieces' songs it is, has ffmpeg shrink it and put the clean song over it, and keeps the result and a poster in
-/// the bucket. It also cleans up DistributedDiscussion's recordings (discuss_making) between videos, so ffmpeg runs once at a
-/// time. Only where FFMPEG says which ffmpeg to use: tests leave their videos waiting.
+/// the bucket. It also cleans up DistributedDiscussion's recordings (discuss_making) and cuts Vault's clips (vault_clips)
+/// between videos, so ffmpeg runs once at a time. Only where FFMPEG says which ffmpeg to use: tests leave their videos waiting.
 namespace billding
 
 /// How often it looks for new ones when there's none, as the Scala app's server looks for recordings to clean up.
@@ -23,6 +23,7 @@ pub fn keep_making(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, 
         """, [t("${media.VERSION}")])
     if started is .Ok(found) && found.rows_affected > 0 { log("info", "dance-video-restart", "${found.rows_affected} to make again", "") }
     if config.discuss_making { clean_restart() }
+    vault_clips_restart()
     let tick = std.time.seconds(1)
     while !told_to_stop(stop) {
         let next = try Db.query("dance-video-next", """
@@ -43,10 +44,21 @@ pub fn keep_making(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, 
                 make_video(config.ffmpeg, bucket, v)
                 std.tasks.Task.cancel(move awake)
             }
-        } else if !config.discuss_making || !clean_turns(config.ffmpeg, bucket, stop) {
+        } else if !(config.discuss_making && clean_turns(config.ffmpeg, bucket, stop)) && !clip_awake(config, bucket) {
             if !wait_while_running(stop, tick, LOOK_EVERY_S) { return }
         }
     }
+}
+
+/// Cuts a Vault clip if one is waiting, staying awake while it does: whether there was one.
+priv fn clip_awake(config: Config, bucket: Bucket) -> bool needs { Db, http.Client, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    let did = false
+    scope {
+        let awake = fork { stay_awake(config.base_domain) }
+        did = make_vault_clip(config.ffmpeg, bucket)
+        std.tasks.Task.cancel(move awake)
+    }
+    did
 }
 
 /// Fly stops the server when it's had no visits for a few minutes, which would stop a video half made: so while one is
