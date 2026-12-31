@@ -175,7 +175,7 @@ Easy ones first. Each says which files it may change.
   copies. Every one of their suites must still pass; that's the test.
 - Afterwards, take it off "Left" in the plan's "Resume here".
 
-### T12 Shared bar and button CSS (**ready**, medium)
+### T12 Shared bar and button CSS (**done**, medium)
 - Each `apps/*/public/*.css` repeats the bar and button rules. Move what's the same into `web/blood-web/bar.css` (already loaded by
   every page), and leave in each app only what differs. Compare screenshots of every app before and after (`SHOTS=`): nothing may
   move.
