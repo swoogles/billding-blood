@@ -1,5 +1,5 @@
 // What blood-web has no command for yet, and so is written by hand (BLOOD_WEB_PLAN.md, TRMNL). Remove each part when it does.
-import { start, props } from './start.js'
+import { start, props, carry } from './start.js'
 
 // How far the reader's clock is from UTC, and the time, in seconds, for when a display woke, and a seed no other page has, for naming
 // its changes (trmnl.client.Opened, whose schema is 1).
@@ -38,3 +38,13 @@ async function small(file, edge = 1200) {
 }
 
 start({ app: 'trmnl', name: 'TRMNL', worker: '/next/sw.js', cache: 'trmnl-next', warnPending: true })
+// What the canvas page kept (every answer is all of /api/state) and its waiting settings, the only change it lets wait: a PUT of all of
+// them, safe to send again, which the worker queues too. The newest goes over the copy as the server lays it (its pin and message
+// stay), so they show as made. Then the island opens, and asks for what's kept and what waits.
+const settings = (_key, body, outbox) => {
+  const made = outbox.filter(w => w.method === 'PUT' && w.path === '/api/config').at(-1)
+  if (!made) return body
+  const state = JSON.parse(body), { pin, message } = state.config
+  return JSON.stringify({ ...state, config: { ...JSON.parse(made.body), pin, message } })
+}
+carry({ app: 'trmnl', cache: 'trmnl-next', kept: { state: '/api/state' }, queued: true, mend: settings }).then(() => import('./blood-boot.js'))

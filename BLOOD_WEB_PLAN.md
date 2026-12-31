@@ -1041,9 +1041,16 @@ unchanged. No server change; nothing outside `apps/trmnl/`, `workspace.blood` an
   connection. On `/api/message`, text and taking a message down carry it; sending a photo needs a connection. `preview.cjs` checks
   that after reconnecting the server has no pin from Show now and receives the text even after an offline reload. The canvas page
   sends Show now and messages directly (`tell_display` and `enclosed`).
-- **Regressions:**
-  The settings are kept apart from the canvas page's (`trmnl.kept.state`), so the first offline visit after switching has nothing.
-- **Handwritten JS:** `adapter.js` 38 lines: the clock's offset and the time as props (2), the rest the message's photo: blood-web can't
+- **Regressions:** none left offline. The worker keeps the settings apart from the canvas page's, but the adapter brings
+  `trmnl.kept.state` across on opening (`carry`, C6): every TRMNL answer is all of `/api/state`, so it goes in as it is. It brings
+  the canvas outbox too (`queued`): the canvas page lets only `PUT /api/config` wait (`client/trmnl.blood`, `set_lineup`; Show now,
+  messages and the rest go at once), which the worker queues against the same API, and which is all the settings each time, so
+  safe to send again. The newest waiting settings go over the carried copy as the server lays them (`carry`'s `mend`; the copy's
+  pin and message stay), so they show as made. If this page had kept settings of its own already, its copy stays, and the carried
+  change still waits and is sent. `preview.cjs` checks it in both browsers: a screen ticked in the canvas page with the server
+  down shows here ticked and "1 waiting to save", the worker holds it under the canvas id, it reaches the server once (its
+  `updated_at` unchanged after the canvas page and this one open again), and the canvas copy and outbox are gone, the other keys kept.
+- **Handwritten JS:** `adapter.js` 50 lines: the clock's offset and the time as props (2), carrying the canvas page's copy (10), the rest the message's photo: blood-web can't
   read a file, so a picked photo is made small (1200 px JPEG, as `web/photos.js`) into a hidden field the form sends, and sending waits
   for it (re-sent outside the submit event's own turn, which a form otherwise ignores).
 - **What should be shared:** a file-reading field in blood-web (the photo's 30 lines here); a sheet/dialog component, since this one is

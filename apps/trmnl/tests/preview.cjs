@@ -3,7 +3,7 @@
 // changes made with the server gone waiting and then sent, who may see it, signing out, and that it never touches the canvas page's files.
 //   node apps/trmnl/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/trmnl/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
 const { HOME, words, has, press } = require('../../../e2e/next.cjs')('trmnl')
-const { run, up, down, sql, check, until, shot, ready, serverErrors, PORT } = require('../../../e2e/harness.cjs')
+const { run, up, down, sql, check, until, shot, ready, tap, tree, serverErrors, PORT } = require('../../../e2e/harness.cjs')
 const path = require('path')
 
 const AT = `http://trmnl.localhost:${PORT}`, MAC = 'AA:BB:CC:00:11:22'
@@ -201,6 +201,48 @@ run(async person => {
   await until('the page shows the sender', has(p, '“Back by nine”', 'From Admin', 'Showing Message until you change it'))
   await press(p, 'Take it down')
   await until('down once more', () => !lineup().message && !lineup().pin)
+
+  // Coming across from the canvas page (BLOOD_WEB_TASKS.md, C6): on a device where this page has kept nothing yet, a change made in the
+  // canvas page with the server gone shows here as made, still with no server, and waits; the worker sends it once the server is back,
+  // and only once; the canvas page's copy and outbox are gone, and the rest of its keys stay.
+  const moved = await person('trmnl', 'admin@example.com', HOME)
+  await until('on another device', has(moved, `TRMNL ${setup.friendly_id}`))
+  await ready(moved)
+  await moved.evaluate(() => caches.delete('trmnl-next-data'))
+  await moved.goto(`${moved.site}/`)
+  await ready(moved)
+  const canvasKeys = () => moved.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('trmnl.')).sort())
+  await until('the canvas page kept the settings', async () => (await canvasKeys()).includes('trmnl.kept.state'))
+  await down()
+  await tap(moved, 'Groceries')
+  const outbox = () => moved.evaluate(() => JSON.parse(localStorage.getItem('trmnl.outbox') ?? '[]'))
+  await until('a change in the canvas page waits there', async () => (await outbox()).some(w => w.method === 'PUT' && w.path === '/api/config'))
+  const before = await canvasKeys(), [made] = await outbox()
+  check('the server has it not yet', !groceries())
+  await moved.goto(`${moved.site}${HOME}`)
+  await until('opened here with no server, the change is there, and waiting', async () =>
+    (await has(moved, `TRMNL ${setup.friendly_id}`, '1 waiting to save')()) && await moved.getByRole('checkbox', { name: 'Groceries' }).isChecked())
+  await shot(moved, 'trmnl-preview-carried')
+  const after = await canvasKeys()
+  check("the canvas page's copy and outbox are gone, and only those", after.join() === before.filter(k => k !== 'trmnl.kept.state' && k !== 'trmnl.outbox').join(), { before, after })
+  const queue = await moved.evaluate(() => new Promise(ok => {
+    const r = indexedDB.open('trmnl-next-outbox')
+    r.onsuccess = () => { const all = r.result.transaction('queue').objectStore('queue').getAll(); all.onsuccess = () => { r.result.close(); ok(all.result) } }
+  }))
+  check("the worker holds it, under the canvas page's id", queue.length === 1 && queue[0].op === made.id && queue[0].body === made.body && queue[0].at === made.at, queue)
+  await up()
+  await until('sent when the server is back', () => groceries(), 8000)
+  await until('and nothing waits here', async () => !(await words(moved)).includes('waiting to save'), 8000)
+  const saved = sql('SELECT updated_at FROM trmnl.settings')
+  // The canvas page, online again, has nothing left to send, nor has a reload here.
+  await moved.goto(`${moved.site}/`)
+  await until('the canvas page opens again', () => tree(moved).then(t => t.includes('Groceries')))
+  await new Promise(r => setTimeout(r, 2500))
+  await moved.goto(`${moved.site}${HOME}`)
+  await until('and so does this one', async () => (await has(moved, `TRMNL ${setup.friendly_id}`)()) && await moved.getByRole('checkbox', { name: 'Groceries' }).isChecked())
+  await new Promise(r => setTimeout(r, 2500))
+  check('the server had it exactly once', sql('SELECT updated_at FROM trmnl.settings') === saved && groceries())
+  await moved.close()
 
   // A change still waiting when someone signs out is dropped with everything else kept, so it's never sent as them.
   await down()

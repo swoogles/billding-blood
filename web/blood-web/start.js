@@ -64,20 +64,21 @@ export function start({ app, name, worker, cache, warnPending = false, forgetFil
  * NAME-data as that answer, unless this page kept one of its own already. Only those keys go; the rest of `<app>.kept.*` (the menu's,
  * the display's) is this page's too. `queued` brings the canvas outbox (`<app>.outbox`) into the worker's queue, each change under its
  * canvas id as x-op, sent when the worker next sends. Give it only where every path the canvas page queues is QUEUED here and
- * the new page uses the same API.
+ * the new page uses the same API. `mend(key, body, outbox)` may change a copy before it goes in, given the canvas outbox's changes, so
+ * one that will be sent shows as made (TRMNL's settings); it gives back the body.
  * Each canvas key goes once its copy is safely in, so carrying again is harmless. A change is never in both queues for long: under the
  * canvas outbox's lock (which a canvas tab sends under), it's added unless the queue has its id, and the outbox key goes when that's
  * written. A change a canvas tab adds meanwhile waits for the next visit. Only a browser dying in that instant, with the worker sending the change meanwhile, would find it again. Anything that
  * fails leaves the canvas keys for the next visit, and still resolves.
  */
-export async function carry({ app, cache, kept = {}, queued = false }) {
+export async function carry({ app, cache, kept = {}, queued = false, mend = (_key, body) => body }) {
   try {
     const copies = Object.entries(kept).filter(([key]) => localStorage.getItem(`${app}.kept.${key}`) !== null)
     if (copies.length) {
-      const data = await caches.open(`${cache}-data`)
+      const data = await caches.open(`${cache}-data`), outbox = JSON.parse(localStorage.getItem(`${app}.outbox`) ?? '[]')
       for (const [key, path] of copies) {
         const body = localStorage.getItem(`${app}.kept.${key}`)
-        if (body !== null && !await data.match(path)) await data.put(path, new Response(body, { headers: { 'content-type': 'application/json' } }))
+        if (body !== null && !await data.match(path)) await data.put(path, new Response(mend(key, body, outbox), { headers: { 'content-type': 'application/json' } }))
         localStorage.removeItem(`${app}.kept.${key}`)
       }
     }
