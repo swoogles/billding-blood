@@ -50,7 +50,7 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 3 (HUMAN).** (Update this line every time a step is ticked.)
+**Next step: 4.** (Update this line every time a step is ticked.)
 
 ## Checklist
 
@@ -80,7 +80,7 @@ and writes a line in the log at the bottom.
   `http://vault.localhost:8090` to the origins in `tools/bucket-cors.mjs`, with its test in `tools/bucket-cors.test.mjs`
   (`node --test tools/bucket-cors.test.mjs`). Read `tools/BUCKET_CORS.md`. Ship.
 
-- [ ] **3. HUMAN: apply CORS and make the group.** Stop and ask Bill to:
+- [x] **3. HUMAN: apply CORS and make the group.** Stop and ask Bill to:
   (a) preview and apply the CORS rule as `tools/BUCKET_CORS.md` says (`--confirm-bucket` is his to type);
   (b) at `https://auth.billdingsoftware.com/admin`, create the group `vault`, set Vault's policy to that group, and add the
   family members. When he says it's done, tick this and go on.
@@ -259,4 +259,5 @@ One line per session: date, step, commit, what happened, anything the next sessi
 |---|---|---|---|
 | 2026-12-30 | plan | — | Plan written. Nothing built yet. |
 | 2026-12-30 | 1 | 76728b2 | Registered the app: page folder, server route and registry, client state and screen, and a browser suite (not in the group → 403 and `/ask`; in it → the empty vault). `server/vault.blood` already held the sealing `Vault` (Help and others), so `vault_routes`/`answer_vault` live in that same file. `blood check`, `blood test server/mcp_tests.blood`, `./build.sh` and `node e2e/vault.cjs` pass. `home` and `install` count every app, so their counts went up by one. |
-| 2026-12-30 | 2 | (this commit) | Vault's three origins added to the managed CORS rule in `tools/bucket-cors.mjs`, its test and `tools/BUCKET_CORS.md`; `node --test tools/bucket-cors.test.mjs` passes. Not applied to the bucket: that's step 3, Bill's. Step 1's commit corrected to 76728b2 (the old hash was from before a rebase). |
+| 2026-12-30 | 2 | fc9e95f | Vault's three origins added to the managed CORS rule in `tools/bucket-cors.mjs`, its test and `tools/BUCKET_CORS.md`; `node --test tools/bucket-cors.test.mjs` passes. Not applied to the bucket: that's step 3, Bill's. Step 1's commit corrected to 76728b2 (the old hash was from before a rebase). |
+| 2026-12-30 | 3 | (this commit) | At Bill's request the agent applied the CORS rule to the production bucket (preview first; only Vault's three origins added, the unnamed older rule untouched; read back afterwards). Group: Bill chose admins only for now, so no grants or policy were changed: Vault's own rule (group `vault`, plus admins) holds. Add family members to `vault` at auth.<domain>/admin when ready. |
