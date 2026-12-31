@@ -5,7 +5,8 @@ Package {
     caps: []
     ffi: Ffi { symbols: ["bw_call"] }
     deps: [
-        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "84b98590412bd3a321cf437b4eb7f6838eec04ff", path: "pkg/web" } }
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa", path: "pkg/web" } }
+        Dep { name: "asked" }
         Dep { name: "trmnl" }
         Dep { name: "bus" }
         Dep { name: "txt" }

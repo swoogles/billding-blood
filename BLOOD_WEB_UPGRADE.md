@@ -133,6 +133,9 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    `mount`, which needs `env` (not `_env`), `mut s` and `mut c`: `on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)`, or
    `web.Route.parse<Place>("${env.path}${env.query}")` for a `Route` with no helper. Without this, School's share-in test failed
    ("the share is read false"). Put a test on it (School's "a share in the address the page opened on waits to be read").
+   A `State` that derives `web.Wire` keeps deriving it with `asked` in it: `Asked` derives Wire too (Santa's and Trmnl's do).
+   A fetch with headers is the struct form, `web.Request { method, url, body, headers }` (Trmnl's `tell`, whose `x-op` header says
+   which change may wait); `headers` is a `Vec<(str, str)>` the struct form takes as it is.
    The `asked` shape, to copy into the app (`apps/asked` is the helper; `Asked.handle` forgets the answered id and returns `(key, result)`):
 
    ```blood
@@ -173,6 +176,8 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
     A key made at run time that `draw` declared per fetch (Feasts' `for key in s.flying { v.on_fetch(key) … }`, a write under its operation
     id) isn't a `listen` arm of its own: the `.Asked` arm's catch-all takes it, `_ => { if s.flying.contains(key.clone()) { on(mut s,
     .Wrote(key, move result), mut c) } }`, and an answer nothing waits on (a `keep` whose reply is ignored) falls through to it too.
+    A `heard_as` for keys that name no state (Trmnl's five, each always declared) needs no state passed: `heard_as(key, move r)`, with
+    `_ => .None` for a key the app didn't ask. Only a key made of state (Santa's `exchange-N`) takes the state too.
 5. **Types.** `Result<web.Reply, web.FetchErr>` → `Result<web.Response, web.NetError>`. `r.text()` and `r.status` stay.
    `FetchErr.NotJson(_)`/`.BadJson(_)` → `NetError.Decode(_)`; `Timeout`, `Aborted`, `Offline`, `Status(code, why)`, `TooLarge`,
    `NoContent` keep their names. `web.PointerEv` → `web.PointerEvent` (it has `kind: web.PointerKind` now). `v.main_el` → `v.main`.
@@ -295,7 +300,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U12 | santa | 10/7/0/0/1, 1009 | **landed** (seven keys in `asked`; the look `exchange-N` is heard only while it's the latest (`heard_as` with `changes`); the opening address is read in `mount`) |
 | U13 | feasts | 7/6/1/0/1, 1144 | **landed** (five keys in `asked`; each write under its operation id with `X-Op`, heard while it's flying; the poll timer in `listen`; the suite checks the offline queue holds the ops the page sent) |
 | U14 | openspaces | 13/8/1/0/1, 788 | Live updates |
-| U15 | trmnl | 8/5/3/1/0, 1029 | |
+| U15 | trmnl | 8/5/3/1/0, 1029 | **ready** (five keys in `asked`; its three timers and Escape in `listen`; `main_el` → `main`) |
 | U16 | sayings | 8/8/2/1/1, 1359 | |
 | U17 | lines | 11/6/0/6/1, 644 | Six shortcuts |
 | U18 | hali | 14/8/2/1/1, 1085 | |
@@ -352,3 +357,6 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
   address the page opened on is read in `mount`. The offline queue: the suite now checks the worker's queue holds the two writes under
   the `x-op` names the page sent, and the old 'ordered delivery' and 'queue drained' checks still pass in both browsers.
 - 2026-12-31: U13 landed: Feasts.
+- 2026-12-31: U15 ready (`task-U15`): TRMNL on blood-web `6c5bf35`, with `asked` and the three timers and Escape in `listen`. Its
+  screenshots were compared with `main` (`../bb-baseline`, database `bb_task_base`, both browsers): the offline sheet's broken screen
+  previews, the "Sent." toast over page content and WebKit's plain checkboxes and selects are on `main` too.

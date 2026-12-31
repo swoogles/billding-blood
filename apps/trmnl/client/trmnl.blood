@@ -74,14 +74,16 @@ pub struct State {
     pub made: u64 = 0
     pub waiting: u64 = 0
     pub polls: u64 = 0
+    /// The fetches waiting for an answer, each under its key ("kept", "state", "done", …).
+    pub asked: asked.Asked = asked.Asked {}
 }
 
 pub enum Msg {
     /// What this device kept from the last visit, and what the server says now.
-    Kept(Result<web.Reply, web.FetchErr>)
-    Got(Result<web.Reply, web.FetchErr>)
+    Kept(Result<web.Response, web.NetError>)
+    Got(Result<web.Response, web.NetError>)
     /// What the server said to a change.
-    Done(Result<web.Reply, web.FetchErr>)
+    Done(Result<web.Response, web.NetError>)
     Again
     Open(Panel)
     Shut
@@ -103,8 +105,10 @@ pub enum Msg {
     Hush(u64)
     /// What the worker holds, asked for while anything waits.
     Poll
-    Held(Result<web.Reply, web.FetchErr>)
-    Stored(Result<web.Reply, web.FetchErr>)
+    Held(Result<web.Response, web.NetError>)
+    Stored(Result<web.Response, web.NetError>)
+    /// An answer to any fetch, sent on by its key as one of the messages above.
+    Asked(asked.Asked.Reply)
 }
 
 /// What the worker (web/blood-web/sw.js) says of the changes it holds for the server: how many wait, whether the server said to sign
@@ -146,7 +150,7 @@ pub const NOWHERE: str = "Nowhere else"
 pub fn every(minutes: u64) -> str { if minutes < 60 { "Every $minutes minutes" } else if minutes == 60 { "Every hour" } else { "Every ${minutes / 60} hours" } }
 
 /// What the server said, or this device kept, of everything the page shows.
-pub fn State.take(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bool) {
+pub fn State.take(mut s: State, reply: Result<web.Response, web.NetError>, kept: bool) {
     match reply {
         .Ok(r) => {
             let .Ok(state) = try std.json.decode<trmnl.State>(r.text()) else {
@@ -192,7 +196,7 @@ priv fn State.tell(mut s: State, method: web.Method, path: str, body: str, news:
     s.sending = true
     let headers: Vec<(str, str)> = []
     if wait { s.made += 1; headers.push(("x-op", "${s.opened.seed}-${s.made}")) }
-    c.fetch("done", path, web.FetchOptions { method, body: if body.is_empty() { .None } else { .Json(body.clone()) }, headers })
+    s.asked.fetch(mut c, "done", web.Request { method, url: path.clone(), body: if body.is_empty() { .None } else { .Json(body.clone()) }, headers })
 }
 
 /// Shows the settings `l` at once, and sends them. False, saying why, when they won't do.
@@ -322,7 +326,7 @@ priv fn State.claim(mut s: State, code: str, mut c: web.Cmds<Msg>) {
 }
 
 /// What the server said to a change. Every answer is everything the page shows; a refusal leaves what was open, to try again.
-pub fn State.done(mut s: State, reply: Result<web.Reply, web.FetchErr>) {
+pub fn State.done(mut s: State, reply: Result<web.Response, web.NetError>) {
     s.sending = false
     match reply {
         .Ok(r) => {
@@ -345,7 +349,7 @@ pub fn State.done(mut s: State, reply: Result<web.Reply, web.FetchErr>) {
 priv fn Display.clone_display(d: Display) -> Display { Display { state: d.state.clone() } }
 
 /// A change the worker is holding: it stays on screen as made, is kept on the device as drawn, and the page asks how it's going.
-pub fn State.held(mut s: State, r: web.Reply, mut c: web.Cmds<Msg>) {
+pub fn State.held(mut s: State, r: web.Response, mut c: web.Cmds<Msg>) {
     s.sending = false
     s.news = ""
     s.open = .Shut
@@ -353,11 +357,12 @@ pub fn State.held(mut s: State, r: web.Reply, mut c: web.Cmds<Msg>) {
     let said = (r.headers.find { h => std.text.lower(h.0) == "x-queued" })
     s.waiting = if said is .Some(h) { (try std.num.parse_u64(h.1)).ok() ?? (s.waiting + 1) } else { s.waiting + 1 }
     s.saved = s.display.clone_display()
-    c.fetch("keep", "$STATE?keep", web.FetchOptions { method: .Put, body: .Json(std.json.encode(s.display.state)) })
+    let keep = web.Request { method: .Put, url: "$STATE?keep", body: .Json(std.json.encode(s.display.state)) }
+    s.asked.fetch(mut c, "keep", move keep)
 }
 
 /// What the worker says it holds. Once nothing waits the page looks again, which also puts right anything the server turned down.
-pub fn State.heard(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+pub fn State.heard(mut s: State, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<Msg>) {
     // Until the worker is in charge (the first visit), the server answers instead, and nothing can be waiting.
     let h = if reply is .Ok(r) { (try std.json.decode<Held>(r.text())).ok() ?? Held {} } else { Held {} }
     let had = s.waiting
@@ -367,15 +372,40 @@ pub fn State.heard(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: 
         s.trouble = if last.why.is_empty() || last.why.len() > 300 { "A change wasn't made (the server said ${last.status})." } else { last.why.clone() }
     }
     if h.signedOut { s.load = .SignedOut; return }
-    if s.waiting == 0 && (had > 0 || !s.fresh || h.refused.len() > 0) { c.fetch("state", STATE) }
+    if s.waiting == 0 && (had > 0 || !s.fresh || h.refused.len() > 0) { s.asked.fetch(mut c, "state", web.Request.get(STATE)) }
 }
 
 pub fn init(move o: Opened) -> State { State { opened: o } }
 
 /// It opens with what was kept, and asks the worker what it holds before the server: with changes waiting, it keeps its own view.
-pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
-    c.fetch("kept", "$STATE?kept")
-    c.fetch("held", HELD)
+pub fn mount(mut s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+    s.asked.fetch(mut c, "kept", web.Request.get("$STATE?kept"))
+    s.asked.fetch(mut c, "held", web.Request.get(HELD))
+}
+
+/// Everything the page hears besides presses: each fetch's answer, and the timers and Escape it declares while what they're for is
+/// on screen.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+    // While the worker holds changes, the page asks how they're going, under a new name each time, as a timer fires once for each.
+    if s.waiting > 0 { sub.after("poll-${s.polls}", std.time.seconds(WAITS), .Poll) }
+    if s.load == .Ready {
+        sub.after("again-${s.looks}", std.time.seconds(EVERY), .Again)
+        if s.open != .Shut { sub.shortcut("Escape", .Shut) }
+    }
+    if !s.said.is_empty() { sub.after("hush-${s.says}", std.time.seconds(SAYING), .Hush(s.says)) }
+}
+
+/// The message an answer under `key` was heard as. Each key is one fetch's, as `mount`, `tell` and `heard` asked it.
+priv fn heard_as(key: str, move r: Result<web.Response, web.NetError>) -> Option<Msg> {
+    match key {
+        "kept" => .Some(.Kept(move r)),
+        "state" => .Some(.Got(move r)),
+        "done" => .Some(.Done(move r)),
+        "held" => .Some(.Held(move r)),
+        "keep" => .Some(.Stored(move r)),
+        _ => .None,
+    }
 }
 
 /// Where the open sheet or form takes the keyboard first: its first field, or its first choice. Each key on the way is a step in its id.
@@ -398,12 +428,12 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Done(reply) => {
             if reply is .Ok(r) && r.status == 202u16 { s.held(r, mut c); return }
             s.done(reply)
-            if s.load == .Ready && s.waiting == 0 { c.fetch("state", STATE) }
+            if s.load == .Ready && s.waiting == 0 { s.asked.fetch(mut c, "state", web.Request.get(STATE)) }
         },
-        .Poll => { s.polls += 1; c.fetch("held", HELD) },
+        .Poll => { s.polls += 1; s.asked.fetch(mut c, "held", web.Request.get(HELD)) },
         .Held(reply) => s.heard(reply, mut c),
         .Stored(_) => {},
-        .Again => { s.looks += 1; if s.load != .Ready { s.load = .Loading }; c.fetch("state", STATE) },
+        .Again => { s.looks += 1; if s.load != .Ready { s.load = .Loading }; s.asked.fetch(mut c, "state", web.Request.get(STATE)) },
         .Open(p) => {
             s.trouble = ""
             s.typed = ""
@@ -445,15 +475,14 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         },
         .Disconnect => { s.display.state.calendar = .None; s.tell(.Delete, "/api/calendar", "", "Disconnected", true, mut c) },
         .Hush(n) => { if n == s.says { s.said = "" } },
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            if heard_as(key, move result) is .Some(m) { on(mut s, move m, mut c) }
+        },
     }
 }
 
-pub fn part() -> web.Part<State, Msg, Opened> {
-    let p = web.Part.from("trmnl", init, draw, on)
-    web.Part.on_mount(move p, mount)
-}
-
-pub fn islands(mut b: web.Bundle) { b.add(part()) }
+pub fn app() -> web.App<State, Msg, Opened> { web.App.from("trmnl", init, draw, on).on_mount(mount).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }

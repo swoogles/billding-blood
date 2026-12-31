@@ -1,15 +1,21 @@
 namespace trmnl.client
 
-fn reply(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
-    if status == 200u16 { .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
+fn reply(status: u16, body: str) -> Result<web.Response, web.NetError> {
+    if status == 200u16 { .Ok(web.Response { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
 }
 
 /// What the server answers: the first settings, and one display that has woken.
 fn answer(devices: str) -> str { "{\"config\":${std.json.encode(trmnl.Lineup {})},\"devices\":$devices,\"publicUrl\":\"http://trmnl.localhost\"}" }
 const ONE: str = "[{\"friendlyId\":\"AZSKLY\",\"claimed\":true,\"firmware\":\"1.5.0\",\"wifiRssi\":-65,\"batteryPercent\":64,\"lastSeen\":\"2026-12-30T10:53:00Z\"}]"
 
-/// What was asked of the server, as "METHOD url".
-fn asked(c: web.Cmds<Msg>) -> Vec<str> { ["${h.method} ${h.url}" for h in c.host if h.kind == 1u8] }
+/// What was asked of the server since `from` fetches were waiting, as "PUT /api/config". The tests answer by calling `on`
+/// themselves, so nothing asked is ever taken off: what's new is what's past `from`.
+fn asked_since(s: State, from: u64) -> Vec<str> {
+    let all = s.asked.sent()
+    let out: Vec<str> = []
+    for i in from..all.len() { out.push(all[i].clone()) }
+    out
+}
 
 fn ready() -> State {
     let s = State { opened: Opened { offset: -25200, now: 1798628033 } }
@@ -57,9 +63,9 @@ test "signed out and not let in are said in the server's words" {
 
 test "leaving a screen out shows at once and sends all the settings; a refusal puts them back and says why" {
     let s = ready()
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Toggle(1), mut c)
-    assert !s.display.state.config.playlist[1].on && s.sending && asked(c) == ["PUT /api/config"]
+    let from = s.asked.sent().len()
+    on(mut s, .Toggle(1), mut web.Cmds.new<Msg>())
+    assert !s.display.state.config.playlist[1].on && s.sending && asked_since(s, from) == ["PUT /api/config"]
     on(mut s, .Done(reply(400u16, "Each screen needs at least one day.")), mut web.Cmds.new<Msg>())
     assert s.display.state.config.playlist[1].on && s.trouble == "Each screen needs at least one day." && !s.sending
     on(mut s, .Toggle(1), mut web.Cmds.new<Msg>())
@@ -90,9 +96,9 @@ test "settings that won't do are caught before asking, and the form stays open t
     on(mut s, .Open(.When(0)), mut web.Cmds.new<Msg>())
     let f = web.Form.new()
     f.add("from", "10 PM"); f.add("until", "6 AM"); f.add("days", "Mon")
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Submit(f), mut c)
-    assert s.trouble == "Each screen's hours have to start before they end." && s.open == .When(0) && asked(c).is_empty()
+    let from = s.asked.sent().len()
+    on(mut s, .Submit(f), mut web.Cmds.new<Msg>())
+    assert s.trouble == "Each screen's hours have to start before they end." && s.open == .When(0) && asked_since(s, from).is_empty()
 }
 
 test "a message needs words or a photo, and not too many words" {
@@ -106,9 +112,9 @@ test "a message needs words or a photo, and not too many words" {
     assert s.trouble == "Keep the message under 280 characters." && s.open == .Message
     let ok = web.Form.new()
     ok.add("text", "Back at six"); ok.add("photo", "aGk=")
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Submit(ok), mut c)
-    assert asked(c) == ["POST /api/message"] && s.news == "Sent. It shows when the display next wakes"
+    let from = s.asked.sent().len()
+    on(mut s, .Submit(ok), mut web.Cmds.new<Msg>())
+    assert asked_since(s, from) == ["POST /api/message"] && s.news == "Sent. It shows when the display next wakes"
     on(mut s, .Done(reply(200u16, answer(ONE))), mut web.Cmds.new<Msg>())
     assert s.said == "Sent. It shows when the display next wakes" && s.open == .Shut
     on(mut s, .Hush(s.says), mut web.Cmds.new<Msg>())
@@ -120,19 +126,19 @@ test "a code is claimed however it's typed, and showing now, forgetting and the 
     on(mut s, .Open(.Claim), mut web.Cmds.new<Msg>())
     let f = web.Form.new()
     f.add("code", " az-skly ")
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Submit(f), mut c)
-    assert asked(c) == ["POST /api/devices/AZSKLY/claim"]
+    let from = s.asked.sent().len()
+    on(mut s, .Submit(f), mut web.Cmds.new<Msg>())
+    assert asked_since(s, from) == ["POST /api/devices/AZSKLY/claim"]
     s.sending = false
     on(mut s, .Open(.Show(0)), mut web.Cmds.new<Msg>())
-    let shown = web.Cmds.new<Msg>()
-    on(mut s, .Pick("Until I change it"), mut shown)
-    assert asked(shown) == ["POST /api/show"]
+    let shown = s.asked.sent().len()
+    on(mut s, .Pick("Until I change it"), mut web.Cmds.new<Msg>())
+    assert asked_since(s, shown) == ["POST /api/show"]
     s.sending = false
     on(mut s, .Open(.Forget(0)), mut web.Cmds.new<Msg>())
-    let gone = web.Cmds.new<Msg>()
-    on(mut s, .Forget, mut gone)
-    assert asked(gone) == ["DELETE /api/devices/AZSKLY"]
+    let gone = s.asked.sent().len()
+    on(mut s, .Forget, mut web.Cmds.new<Msg>())
+    assert asked_since(s, gone) == ["DELETE /api/devices/AZSKLY"]
     s.sending = false
     on(mut s, .Open(.Every), mut web.Cmds.new<Msg>())
     assert s.choices().1 == "Every 15 minutes"
@@ -141,52 +147,82 @@ test "a code is claimed however it's typed, and showing now, forgetting and the 
 }
 
 test "it opens with what was kept, then asks the worker what it holds" {
-    let c = web.Cmds.new<Msg>()
-    mount(mut State {}, web.Env {}, mut c)
-    assert asked(c) == ["GET /api/state?kept", "GET /api/config?queued"]
+    let s = State {}
+    mount(mut s, web.Env {}, mut web.Cmds.new<Msg>())
+    assert s.asked.sent() == ["GET /api/state?kept", "GET /api/config?queued"]
     assert hours(1, 24).len() == 24 && hour_of("midnight", 1, 24) == 24 && hour_of("noon", 0, 23) == 12
 }
 
-fn held(left: str) -> Result<web.Reply, web.FetchErr> { .Ok(web.Reply { status: 202u16, headers: [("x-queued", left.clone())], body: [] }) }
+fn held(left: str) -> Result<web.Response, web.NetError> { .Ok(web.Response { status: 202u16, headers: [("x-queued", left.clone())], body: [] }) }
 
 test "a change that may wait is named, and one the worker holds stays as made, is kept as drawn, and is asked after" {
     let s = ready()
     s.opened.seed = "k3x9"
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Toggle(1), mut c)
-    assert c.host[0].headers == [("x-op", "k3x9-1")]
-    let kept = web.Cmds.new<Msg>()
-    on(mut s, .Done(held("1")), mut kept)
-    assert s.waiting == 1 && !s.display.state.config.playlist[1].on && !s.sending && asked(kept) == ["PUT /api/state?keep"]
+    on(mut s, .Toggle(1), mut web.Cmds.new<Msg>())
+    assert s.asked.inflight[0u64].req.headers == [("x-op", "k3x9-1")]
+    let from = s.asked.sent().len()
+    on(mut s, .Done(held("1")), mut web.Cmds.new<Msg>())
+    assert s.waiting == 1 && !s.display.state.config.playlist[1].on && !s.sending && asked_since(s, from) == ["PUT /api/state?keep"]
     // What the server has now doesn't have it yet, so it doesn't replace it.
     on(mut s, .Got(reply(200u16, answer(ONE))), mut web.Cmds.new<Msg>())
     assert !s.display.state.config.playlist[1].on
-    let asks = web.Cmds.new<Msg>()
-    on(mut s, .Poll, mut asks)
-    assert asked(asks) == ["GET /api/config?queued"]
+    let asks = s.asked.sent().len()
+    on(mut s, .Poll, mut web.Cmds.new<Msg>())
+    assert asked_since(s, asks) == ["GET /api/config?queued"]
     // Once it's in, the page looks again.
-    let again = web.Cmds.new<Msg>()
-    on(mut s, .Held(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[]}")), mut again)
-    assert s.waiting == 0 && asked(again) == ["GET /api/state"]
+    let again = s.asked.sent().len()
+    on(mut s, .Held(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[]}")), mut web.Cmds.new<Msg>())
+    assert s.waiting == 0 && asked_since(s, again) == ["GET /api/state"]
 }
 
 test "one turned down later is said in the server's words, and showing a screen now or claiming one isn't held" {
     let s = ready()
     s.waiting = 1
-    let again = web.Cmds.new<Msg>()
-    on(mut s, .Held(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[{\"status\":400,\"why\":\"Pick where you're going.\"}]}")), mut again)
-    assert s.trouble == "Pick where you're going." && asked(again) == ["GET /api/state"]
+    let again = s.asked.sent().len()
+    on(mut s, .Held(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[{\"status\":400,\"why\":\"Pick where you're going.\"}]}")), mut web.Cmds.new<Msg>())
+    assert s.trouble == "Pick where you're going." && asked_since(s, again) == ["GET /api/state"]
     on(mut s, .Open(.Show(0)), mut web.Cmds.new<Msg>())
-    let shown = web.Cmds.new<Msg>()
-    on(mut s, .Pick("For an hour"), mut shown)
-    assert shown.host[0].headers.is_empty()
+    let shown = s.asked.inflight.len()
+    on(mut s, .Pick("For an hour"), mut web.Cmds.new<Msg>())
+    assert s.asked.inflight[shown].req.headers.is_empty()
     on(mut s, .Done(.Err(.Offline)), mut web.Cmds.new<Msg>())
     assert s.trouble.starts_with("No connection, so that wasn't changed")
     let signed = State {}
     on(mut signed, .Held(reply(200u16, "{\"waiting\":2,\"signedOut\":true,\"refused\":[]}")), mut web.Cmds.new<Msg>())
     assert signed.load == .SignedOut
     // The first visit, before the worker is in charge: the server answers instead, and the page looks at once.
-    let first = web.Cmds.new<Msg>()
-    on(mut State {}, .Held(reply(405u16, "")), mut first)
-    assert asked(first) == ["GET /api/state"]
+    let first = State {}
+    on(mut first, .Held(reply(405u16, "")), mut web.Cmds.new<Msg>())
+    assert first.asked.sent() == ["GET /api/state"]
+}
+
+test "what the page hears: its look comes round on a timer once it's ready, and a timer for a saying only while there is one" {
+    let asleep = web.Subs.new<Msg>()
+    listen(State {}, mut asleep)
+    assert !asleep.has_timer("again-0") && !asleep.has_timer("hush-0")
+    let shown = web.Subs.new<Msg>()
+    listen(ready(), mut shown)
+    assert shown.timer_ms("again-0") == .Some(300_000u32) && !shown.has_timer("hush-0")
+    let said = ready()
+    said.said = "Sent."
+    let heard = web.Subs.new<Msg>()
+    listen(said, mut heard)
+    assert heard.timer_ms("hush-0") == .Some(4_000u32)
+}
+
+test "the page as the app hears it: its answers, its look, and Escape shuts an open sheet" {
+    let page = web.TestApp.new(app(), Opened {})?
+    assert page.fetches().len() == 2u64
+    let kept = page.fetches()[0u64].0
+    let held = page.fetches()[1u64].0
+    page.reply_text(kept, 200u16, answer(ONE))
+    page.reply_text(held, 200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[]}")
+    assert page.state().load == .Ready && page.state().display.state.devices.len() == 1
+    // Once it's shown, the page's look is due on its timer, and the look fetches the settings again.
+    page.tick("again-0")
+    assert page.state().looks == 1 && page.fetches().len() == 4u64
+    page.send(.Open(.Claim))
+    assert page.state().open == .Claim
+    page.shortcut("Escape")
+    assert page.state().open == .Shut
 }

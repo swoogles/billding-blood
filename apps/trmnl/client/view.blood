@@ -5,33 +5,25 @@ namespace trmnl.client
 pub fn draw(s: State, mut v: web.View<Msg>) {
     // web/blood-web/start.js presses this when the page is shown again or the connection comes back.
     v.div(key: "look", hidden: true) { v => v.attr("data-look", ""); v.button("look", "Look again", .Again) }
-    v.on_fetch("kept") { move reply => .Kept(move reply) }
-    v.on_fetch("state") { move reply => .Got(move reply) }
-    v.on_fetch("done") { move reply => .Done(move reply) }
-    v.on_fetch("held") { move reply => .Held(move reply) }
-    v.on_fetch("keep") { move reply => .Stored(move reply) }
-    // While the worker holds changes, the page asks how they're going, under a new name each time, as a timer fires once for each.
-    if s.waiting > 0 { v.after("poll-${s.polls}", std.time.seconds(WAITS), .Poll) }
     match s.load {
-        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading the display's settings…") } },
-        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+        .Loading => v.main(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading the display's settings…") } },
+        .SignedOut => v.main(key: "out", class: "note") { v =>
             v.h1() { v => v.text("TRMNL") }
             v.p() { v => v.text("Sign in to pick what the display shows.") }
             // data-native: blood-web's router leaves it to the browser, since signing in is another page.
             v.link(SIGN_IN, class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
         },
-        .Refused(why) => v.main_el(key: "refused", class: "note") { v =>
+        .Refused(why) => v.main(key: "refused", class: "note") { v =>
             v.h1() { v => v.text("TRMNL") }
             v.p(role: "alert") { v => v.text(why) }
             v.p() { v => v.text("Account, below, signs in as someone else.") }
         },
-        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+        .Failed(why) => v.main(key: "trouble", class: "note") { v =>
             v.h1() { v => v.text("TRMNL") }
             v.p(role: "alert") { v => v.text(why) }
             v.button("again", "Try again", .Again, class: "primary")
         },
         .Ready => {
-            v.after("again-${s.looks}", std.time.seconds(EVERY), .Again)
             settings(s, mut v)
             if s.open != .Shut { sheet(s, mut v) }
             v.nav(key: "actions", class: "actions", label: "TRMNL") { v =>
@@ -42,7 +34,6 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     }
     if !s.said.is_empty() {
         let hush = "hush-${s.says}"
-        v.after(hush, std.time.seconds(SAYING), .Hush(s.says))
         v.p(key: hush, class: "said", role: "status") { v => v.text(s.said) }
     }
 }
@@ -84,7 +75,7 @@ pub fn State.chips(s: State, d: trmnl.Device) -> Vec<str> {
 priv fn settings(s: State, mut v: web.View<Msg>) {
     let st = s.display.state
     let l = st.config
-    v.main_el(key: "display", inert: s.open != .Shut) { v =>
+    v.main(key: "display", inert: s.open != .Shut) { v =>
         v.h1() { v => v.text("The display") }
         if s.waiting > 0 { v.p(key: "waiting", class: "away", role: "status") { v => v.text("${if s.away { "Offline · " } else { "" }}${s.waiting} waiting to save") } }
         else if s.away { v.p(class: "away", role: "status") { v => v.text(if s.fresh { "No connection just now. These are the settings as they were." } else { "No connection. These are the settings as this device last saw them." }) } }
@@ -228,7 +219,6 @@ priv fn setting(key: str, now: str, about: str, p: Panel, mut v: web.View<Msg>) 
 
 /// What's open over the page, with the page behind it out of reach until it's shut.
 priv fn sheet(s: State, mut v: web.View<Msg>) {
-    v.on_shortcut("shut", "Escape") { move _ => .Shut }
     v.div(key: "shade", class: "shade") { v => v.on_click(.Shut) }
     let l = s.display.state.config
     let (title, about) = s.heading()
