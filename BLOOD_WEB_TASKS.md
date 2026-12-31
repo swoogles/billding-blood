@@ -271,7 +271,10 @@ page queues only `PUT /api/config`, safe to replay); `carry` gained `mend`, whic
 - **Wave 3:** Help and Discuss switched (their canvas suites `help` and `discuss` are gone). Still to do:
   - **Dance:** its worker now follows the switch (`here()` in `apps/dance/public/adapter.js`). Its canvas suites (`dance*`) open `/`
     and `/?show=…` throughout and are also the main browser coverage of the shared player (`web/film.js`) that Vault uses: point
-    them at `/old/` or move what they check into `apps/dance/tests` before switching it.
+    them at `/old/` or move what they check into `apps/dance/tests` before switching it. Tried (2026-12-31): answering `/` with
+    `/old/` from a Playwright route works for the page, but the suites wait for the canvas worker (`ready`) and test offline use,
+    and a switched build has no canvas worker (`/sw.js` is the new page's). So their checks have to move into `apps/dance/tests`
+    (about 300 of them, against the preview's 32), or Dance waits until the canvas client goes.
   - **Traffic's scenes:** need a route of their own first, as the 3D highway stays at `/`.
 - **Before the canvas client can go:** Vault has no new page at all (`apps/vault` doesn't exist). It is drawn by the canvas client
   (passkeys, resumable uploads, the streamed player with loop editing and clips, share links, trash, the share target), so it needs a
