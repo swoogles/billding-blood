@@ -88,9 +88,9 @@ dialog.addEventListener('pointerup', e => {
   if (stepping && Math.abs(by) > 60) stepping(by > 0 ? -1 : 1)
   swipe = null
 })
-export function showPhotos(shown, step) {
+export function showPhotos(shown, step, tool) {
   if (!shown) return dialog.close()
-  if (!Array.isArray(shown)) return showOne(shown, step)
+  if (!Array.isArray(shown)) return showOne(shown, step, tool)
   stepping = null
   dialog.querySelector('div').replaceChildren(...shown.map((link, i, links) => {
     const img = document.createElement('img')
@@ -106,7 +106,7 @@ export function showPhotos(shown, step) {
   if (!dialog.open) dialog.showModal()
 }
 
-function showOne({ link, title, about, fallback, before, after }, step) {
+function showOne({ link, title, about, fallback, before, after, tools }, step, tool) {
   const make = (tag, props) => Object.assign(document.createElement(tag), props)
   const img = make('img', { alt: title || 'Photo' })
   img.onerror = () => {
@@ -119,7 +119,9 @@ function showOne({ link, title, about, fallback, before, after }, step) {
   dialog.querySelector('div').replaceChildren(
     ...(title ? [make('h2', { textContent: title })] : []), img,
     ...(about ? [make('p', { className: 'about', textContent: about })] : []),
+    ...(tools?.length ? [make('div', { className: 'tools' })] : []),
     ...(before || after ? [make('nav', {})] : []))
+  dialog.querySelector('div .tools')?.append(...tools.map(t => make('button', { type: 'button', textContent: t.label, onclick: () => tool?.(t.key) })))
   const nav = dialog.querySelector('div nav')
   nav?.append(go(-1, '‹ Previous', 'Previous', before), go(1, 'Next ›', 'Next', after))
   if (!dialog.open) dialog.showModal()

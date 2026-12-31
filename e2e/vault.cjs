@@ -2,7 +2,7 @@
 // them). Node plays the phone for the route checks. Chrome's virtual authenticator drives the actual page.
 const crypto = require('crypto')
 const fs = require('fs'), path = require('path')
-const { run, sql, check, until, tree, tap, held, hold, uploads, down, up, serverErrors, shot, PORT, LONG } = require('./harness.cjs')
+const { run, sql, check, until, tree, tap, held, hold, uploads, down, up, serverErrors, serverLog, shot, PORT, LONG } = require('./harness.cjs')
 
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 const RP = 'vault.localhost', ORIGIN = `http://${RP}:${PORT}`
@@ -102,7 +102,7 @@ async function viewer(page) {
   await tap(page, 'portrait.png')
   await until('a photo opens from its original, saying when and who', async () => {
     const p = await photo()
-    return p?.shown && p.src.includes('/vault/originals/') && p.words.includes('portrait.png') && p.words.includes(`${today} · Added by Ana`)
+    return p?.shown && p.src.includes('/vault/originals/') && p.words.includes('portrait.png') && p.words.includes(`${today} · Added by Ana`) && p.words.includes('Share')
   })
   await page.locator('#photos').getByRole('button', { name: 'Previous' }).click()
   await until('the one before is a video, in the player', async () => !(await photo()) && (await page.locator('#film').innerText()).includes('bars.webm'))
@@ -176,6 +176,60 @@ async function saveClip(page, api, film, id) {
   check('cancelling one not started forgets it', (await api(page, 'DELETE', `/api/vault/clips/${clipId}`)).status === 204 && !(await api(page, 'GET', '/api/vault')).body.clips.length)
 }
 
+// A link shows one item to anyone who has it, signed in or not, and nothing else: until it runs out, someone stops
+// sharing it, or the item is deleted. Only the token's hash is kept.
+async function sharing(page, api) {
+  const { id } = (await api(page, 'GET', '/api/vault')).body.items.find(i => i.name === 'bars.webm')
+  const made = page.waitForResponse(r => r.url().endsWith(`/items/${id}/links`))
+  await tap(page, 'bars.webm')
+  await page.locator('#film').getByRole('button', { name: 'Share', exact: true }).click()
+  const { link, until: ends } = await (await made).json()
+  const token = new URL(link).pathname.split('/')[2]
+  check('a link for a week, holding a token of 32 random bytes', link.startsWith(`${ORIGIN}/s/`) && token.length === 43 && Math.abs(Date.parse(ends) - Date.now() - 7 * 864e5) < 60e3, link)
+  check('kept only as its hash', sql(`SELECT count(*) FROM vault.links WHERE token_hash = '${sha(token).toString('hex')}' AND made_by = 'ana@example.com'`) === '1' &&
+    sql(`SELECT count(*) FROM vault.links WHERE token_hash LIKE '%${token}%'`) === '0')
+  await until('it says who can see it, and until when', async () => (await page.innerText('#news')).includes('Anyone with the link can see bars.webm until'))
+  // This browser may not copy, so it shows the link to copy instead.
+  check('passing the link on', await page.locator('#form input').inputValue() === link)
+  await page.click('#form [value=ok]')
+
+  const anyone = await (await page.context().browser().newContext()).newPage()
+  const open = async () => (await anyone.goto(link)).status()
+  check('someone not signed in opens it', await open() === 200)
+  await until('and the video plays from the bucket', () => anyone.evaluate(() => document.querySelector('video')?.readyState > 0))
+  const words = await anyone.innerText('body')
+  check('with a download, and nothing else of the vault', words.trim() === 'Download' && !(await anyone.content()).includes('ana@'), words)
+  const file = async q => (await anyone.request.get(`${link}/file${q}`, { maxRedirects: 0 })).headers().location ?? ''
+  const plain = await file(''), saved = await file('?download=1')
+  check('its file a bucket link for five minutes', plain.includes(`/vault/originals/${id}?`) && plain.includes('X-Amz-Expires=300') && !plain.includes('disposition'), plain)
+  check('saved as its name when downloaded', saved.includes('response-content-disposition=attachment%3B%20filename%3D%22bars.webm%22'), saved)
+
+  await page.locator('#film').getByRole('button', { name: 'Close' }).click()
+  await tap(page, 'Shared links')
+  await until('shared links lists it, who shared it and until when', has(page, 'Shared links', 'bars.webm', 'Shared by Ana', 'Until'))
+  await tap(page, 'Stop sharing')
+  await until('stopping it says so', async () => (await page.innerText('#news')).includes('Stopped sharing') && await has(page, 'Nothing is shared')())
+  check('and the link stops', await open() === 404 && (await anyone.innerText('body')).includes('This link has expired'))
+  await tap(page, 'Back to the vault')
+  await until('back to the timeline', has(page, 'bars.webm', 'Lock'))
+
+  const another = async () => new URL((await api(page, 'POST', `/api/vault/items/${id}/links`)).body.link).pathname.split('/')[2]
+  const later = await another()
+  sql(`UPDATE vault.links SET expires_at = now() - interval '1 second' WHERE token_hash = '${sha(later).toString('hex')}'`)
+  check('a link that ran out stops', (await anyone.goto(`${ORIGIN}/s/${later}`)).status() === 404)
+  const gone = await another()
+  sql(`UPDATE vault.items SET deleted_at = now() WHERE id = '${id}'`)
+  check('and one whose item was deleted', (await anyone.goto(`${ORIGIN}/s/${gone}`)).status() === 404 && (await anyone.request.get(`${ORIGIN}/s/${gone}/file`, { maxRedirects: 0 })).status() === 404)
+  sql(`UPDATE vault.items SET deleted_at = NULL WHERE id = '${id}'`)
+  check('nor can it be shared', (await api(page, 'POST', `/api/vault/items/00000000-0000-4000-8000-000000000000/links`)).status === 404)
+  check('no token or link is logged', ![token, later, gone].some(t => serverLog().includes(t)))
+  let refused = 0
+  for (let i = 0; i < 130 && !refused; i++) if ((await anyone.request.get(`${ORIGIN}/s/${b64(crypto.randomBytes(32))}`)).status() === 429) refused = i
+  check('guessing at links is soon refused', refused > 0 && refused <= 120, refused)
+  await anyone.context().close()
+  sql('DELETE FROM vault.links')
+}
+
 // A video is played straight from the bucket through short-lived links, never kept on the device, and asked for again
 // when its link runs out. Locking takes it away.
 async function playback(page, api) {
@@ -207,7 +261,7 @@ async function playback(page, api) {
   await until('an expired link is replaced, and it plays from the bucket', () => film("v.currentTime > .3 && !v.paused && v.src.startsWith('http')"), LONG)
   check('asking for parts of it', asked === 2 && hold.ranges > ranges, { asked, ranges: hold.ranges })
   const words = await said()
-  check('with the same controls, and nothing to share it by', words.includes('Loop from here') && words.includes('½×') && !words.includes('Share'))
+  check('with the same controls, and no part to share', words.includes('Loop from here') && words.includes('½×') && !words.includes('Share this part') && words.includes('Share'))
   const kept = await page.evaluate(() => new Promise(done => {
     const r = indexedDB.open('files', 1)
     r.onupgradeneeded = () => r.result.createObjectStore('files')
@@ -399,6 +453,7 @@ async function originals(page, other, api) {
   await timeline(page, api)
   await viewer(page)
   if (!process.env.BUCKET_NAME) await playback(page, api)
+  if (!process.env.BUCKET_NAME) await sharing(page, api)
   await tap(page, 'Take photo or video')
   await page.setInputFiles('#form input[type=file][capture=environment]:not([multiple])', { ...photo, name: 'camera.jpg' })
   await page.click('#form [value=ok]')

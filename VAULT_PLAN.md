@@ -50,7 +50,7 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 13.** Expiring share links: `vault.links` exists (V1); add the routes, the viewer's Share, and "Shared links".
+**Next step: 15.** Trash: Delete in the viewer, a Trash screen with Restore, and a daily purge after 30 days.
 
 **Before the canvas client is deleted** (the blood-web migration, BLOOD_WEB_PLAN.md), Vault needs a blood-web page: its
 screens are still `client/vault*.blood`. The server routes, `web/film.js`, `web/photos.js`, `web/files.js` and
@@ -251,14 +251,14 @@ never depend on them.
 
 ### Part E: sharing and deleting
 
-- [ ] **13. Expiring share links.** `POST /api/vault/items/<id>/links` makes a token (32 random bytes, base64url),
+- [x] **13. Expiring share links.** `POST /api/vault/items/<id>/links` makes a token (32 random bytes, base64url),
   stores only its SHA-256, `expires_at` now + 7 days, `made_by` them, and answers the link
   `https://<host>/s/<token>`. The viewer's Share button calls `Page.share(link, …)`, which opens the share sheet.
   Clips are shared independently.
   - A "Shared links" screen: each live link with its item, who made it, when it expires, and "Stop sharing" (sets `revoked_at`).
   - Tests: a link expires, a revoked link stops, the token is not in the database.
 
-- [ ] **14. The public page for a link.** `/s/<token>` and `/s/<token>/file` are open to anyone with the token, with no
+- [x] **14. The public page for a link.** `/s/<token>` and `/s/<token>/file` are open to anyone with the token, with no
   sign-in. Put them before the gate in `app_at` in `server/host.blood`, the way Lists' Shortcut route is (search
   `SHORTCUT_ADD`).
   - `/s/<token>`: if the hash matches a link that hasn't expired or been revoked, and whose item isn't deleted, a plain HTML
@@ -348,3 +348,4 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | 2026-12-31 | 11e | (this commit) | 11d shipped as `aa20e93`. Generic: `media.clip_args` (`-ss` before a signed link with reconnect and a 30 s read timeout, re-encoded H.264 CRF 20/AAC 160k, shorter side ≤1080, faststart; ffmpeg's autorotation leaves it upright), `still_args`, `shape_args`/`shape_of`; `cut_clip` in `server/clipping.blood` checks the part (0.5 s to 15 min) and that the source exists, cuts in a temp dir it always removes, drops any outputs on failure, and never logs the link. `ClipRefused.again` separates retryable (bucket, memory) from not. Vault: `V3__clips.sql` (`vault.clips`, unique per maker/source/part; `items.clip_of`, not a foreign key), `server/vault_clips.blood` run by `keep_making` after Dance and Discuss work, awake like Dance's videos; 'making' restarts as 'waiting'; up to 3 tries 30 s apart; the item lands at the source's time plus the start. `e2e/vault_clips.cjs` (in the suite list; needs ffmpeg): length, sound, rotation, a non-key-frame start matched by frame, ranges used, source unchanged, restart, missing and non-video sources, cleanup, no links logged. |
 | 2026-12-31 | 11f | (this commit) | 11e shipped as `f1b5250`. `POST /api/vault/items/{id}/clips` (1517) checks the source is a live video and the part (`clip_problem`: 0.5 s to 15 min, not past the end), names an unnamed clip after its video and part (`clip_name`), and upserts on (maker, source, part): the same part again is the same clip, and a failed one waits again with its tries reset. `DELETE /api/vault/clips/{id}` (1518) forgets one waiting or failed. The unlocked listing carries `clips` not yet made. In the player, videos offer "Save as new clip" (a `kit.Film` action); its form shows the part ("0:06 – 0:07.2 · 1.2 s of …"), an optional name, and that the original stays. The timeline shows "Making clip…" (Cancel) or "Clip couldn't be made" with why (Dismiss), and looks again every 5 s while one is cut. A made clip is an item like any other, added by its maker, its own file and thumbnail; its original is never written and nothing references it, so deleting the original can't take the clip (trash, step 15, will test that). Dance can call `cut_clip` with its own keys. |
 | 2026-12-31 | 12 | (this commit) | "Take photo or video" beside Add: the same `originals` form with one `files` field, `capture: environment` (the field then takes one file), so it goes through the same upload, multipart over 8 MiB, and thumbnail. Tested by choosing a file for the capture field. |
+\n| 2026-12-31 | 13, 14 | (this commit) | 11f and 12 shipped as `a28498b` (v314). `server/vault_shares.blood`: `POST /api/vault/items/{id}/links` (1519) makes 32 random bytes as base64url, keeps its SHA-256 hex in `vault.links` for 7 days and answers `https://vault.<domain>/s/<token>`; `GET /api/vault/links` (1520) lists live links (not revoked, not expired, item not deleted) with who and until; `DELETE /api/vault/links/{hash}` (1521) revokes, and anyone unlocked may. `/s/{token}` (1522) and `/s/{token}/file` (1523) come before the sign-in gate in `app_at`: 120 a minute per `Fly-Client-IP` through `Shelf.allow`; a malformed token isn't looked up; a plain page (no app name or bar, `noindex`, `no-referrer`, no-store, CSP allowing only the redirected file) with `<img>` or `<video>` and Download; otherwise 404 "This link has expired". The file is a 302 to a 300 s bucket link; `?download=1` adds a signed `response-content-disposition` (`Bucket.download_at`, checked against an independent SigV4 computation; `download_name` keeps it ASCII). Neither token nor link is logged. Shared viewer: `kit.Film.tools` and `kit.Shown.tools` → Key("ViewerTool:<key>"); Vault offers Share on both, which passes the link on through `Page.share` (or shows it to copy) and says until when. "Shared links" at the foot of the timeline lists them with Stop sharing. Tested in `e2e/vault.cjs` (`sharing`). |

@@ -430,6 +430,8 @@ pub struct Shown {
     pub fallback: str = "",
     pub before: bool = false,
     pub after: bool = false,
+    /// Buttons for what this app can do with it, such as share it: pressing one says Key("ViewerTool:<key>").
+    pub tools: Vec<FilmAction> = [],
 }
 
 pub fn Page.show_photo(mut p: Page, s: Shown) { p.ask(Request { op: "look", body: std.json.encode(s) }) }

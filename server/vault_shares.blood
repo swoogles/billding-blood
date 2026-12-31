@@ -1,0 +1,125 @@
+/// Links that show one item of the vault to anyone who has them, for a week or until someone stops sharing it. The
+/// link holds a token of 32 random bytes; only its SHA-256 is kept, so the database can't give a link away. The page at
+/// the link shows the item and nothing else, and its file is a bucket link signed for five minutes.
+namespace billding
+
+const VAULT_LINK_MAKE: u32 = 1519
+const VAULT_LINKS: u32 = 1520
+const VAULT_LINK_STOP: u32 = 1521
+const VAULT_SHARED: u32 = 1522
+const VAULT_SHARED_FILE: u32 = 1523
+
+/// How long a link lasts, and its file's bucket link.
+priv const SHARE_DAYS: u64 = 7
+priv const SHARED_FILE_SECONDS: u64 = 300
+/// How often one address may open shared links in a minute, so guessing at them gets nowhere.
+priv const SHARED_PER_MINUTE: u64 = 120
+
+pub fn vault_share_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Post, "/api/vault/items/{id}/links", VAULT_LINK_MAKE)?
+    work(mut b, .Get, "/api/vault/links", VAULT_LINKS)?
+    work(mut b, .Delete, "/api/vault/links/{id}", VAULT_LINK_STOP)?
+    work(mut b, .Get, "/s/{token}", VAULT_SHARED)?
+    work(mut b, .Get, "/s/{token}/file", VAULT_SHARED_FILE)?
+}
+
+/// A new link, as the share sheet passes it on.
+@derive(std.Json)
+priv struct VaultLinkMade { link: str, until: str }
+
+/// A link still working: `id` is its hash, which can stop it but not open it.
+@derive(std.Json)
+priv struct VaultLink { id: str, item: str, name: str, kind: str, made_by: str, until: str }
+
+@derive(std.Json)
+priv struct VaultLinks { links: Vec<VaultLink> }
+
+/// What the token in a link is kept as.
+pub fn share_hash(token: str) -> str { std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(token))) }
+
+/// Whether `raw` could be a token: 43 characters of base64url.
+pub fn share_token_shape(raw: str) -> bool {
+    if raw.len() != 43 { return false }
+    for c in std.bytes.of_str(raw) { if !((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 95) { return false } }
+    true
+}
+
+/// Shares item `id` for a week.
+fn vault_link_make(config: Config, id: str, who: str) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if !is_uuid(id) { fail no_such("item") }
+    let bytes = std.sys.Random.bytes(32) catch { e => { log("error", "vault-link", "no random bytes", "$e"); fail DbFailed {} } }
+    let token = std.enc.base64_str(bytes, .UrlNoPad)
+    let made = Db.query("vault-link-make", """
+        INSERT INTO vault.links (token_hash, item_id, made_by, expires_at)
+        SELECT $$1, id, $$2, now() + $$3::int * interval '1 day' FROM vault.items WHERE id = $$4 AND deleted_at IS NULL
+        RETURNING to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+        """, [t(share_hash(token)), t(who), t("$SHARE_DAYS"), t(id)])?
+    if made.rows.is_empty() { fail no_such("item") }
+    log("info", "vault-link", "shared $id", who)
+    http.Response.json(200, VaultLinkMade { link: "${site_url(config, "vault")}/s/$token", until: text_at(made.rows[0], 0) })
+}
+
+/// Every link still working, soonest to stop first.
+fn vault_links() -> http.Response needs { Db } fails { DbFailed } {
+    let links: Vec<VaultLink> = []
+    for row in Db.query("vault-links", """
+        SELECT l.token_hash, i.id, i.name, i.kind, l.made_by, to_char(l.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+        FROM vault.links l JOIN vault.items i ON i.id = l.item_id
+        WHERE l.revoked_at IS NULL AND l.expires_at > now() AND i.deleted_at IS NULL ORDER BY l.expires_at
+        """, [])?.rows {
+        links.push(VaultLink { id: text_at(row, 0), item: text_at(row, 1), name: text_at(row, 2), kind: text_at(row, 3), made_by: txt.first_name(text_at(row, 4)), until: text_at(row, 5) })
+    }
+    http.Response.json(200, VaultLinks { links })
+}
+
+/// Stops a link working. Anyone in the vault may stop any link: not sharing is always safe.
+fn vault_link_stop(id: str, who: str) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let stopped = Db.query("vault-link-stop", "UPDATE vault.links SET revoked_at = now() WHERE token_hash = $$1 AND revoked_at IS NULL RETURNING item_id", [t(id)])?
+    if stopped.rows.is_empty() { fail no_such("link") }
+    log("info", "vault-link-stop", "stopped sharing ${text_at(stopped.rows[0], 0)}", who)
+    http.Response.status(204)
+}
+
+/// The page at a link, or its file, for anyone, signed in or not. Neither the token nor the file's link is logged.
+pub fn vault_shared(config: Config, req: http.Request, route: u32, token: str) -> http.Response needs { Db, Shelf, std.sys.Clock } {
+    let from = req.header("Fly-Client-IP") ?? "local"
+    if !Shelf.allow("vault-shared $from", seconds_now(), SHARED_PER_MINUTE, 60) { return shared_page(429, "Too many tries. Wait a minute.") }
+    let found = try shared_item(if share_token_shape(token) { share_hash(token) } else { "" })
+    let .Ok(item) = found else { return shared_page(503, "This can't be opened just now. Try again in a while.") }
+    let .Some((id, kind, name)) = item else { return shared_page(404, "This link has expired.") }
+    if route == VAULT_SHARED { return shared_page(200, shared_body(token, kind, name)) }
+    let .Some(bucket) = config.bucket else { return shared_page(503, "This can't be opened just now. Try again in a while.") }
+    let key = "vault/originals/$id"
+    let at = std.sys.Clock.wall()
+    let link = if (query_of(req).any { q => q.0 == "download" }) { bucket.download_at(at, key, SHARED_FILE_SECONDS, name) } else { bucket.link_at(at, "GET", key, SHARED_FILE_SECONDS, .None) }
+    http.Response.status(302).with_header("Location", link).with_header("Cache-Control", "private, no-store").with_header("Referrer-Policy", "no-referrer")
+}
+
+/// The item a link shows, if it still does: its id, kind and name.
+priv fn shared_item(hash: str) -> Option<(str, str, str)> needs { Db } fails { DbFailed } {
+    if hash.is_empty() { return .None }
+    let found = Db.query("vault-shared", """
+        SELECT i.id, i.kind, i.name FROM vault.links l JOIN vault.items i ON i.id = l.item_id
+        WHERE l.token_hash = $$1 AND l.revoked_at IS NULL AND l.expires_at > now() AND i.deleted_at IS NULL
+        """, [t(hash)])?
+    if found.rows.is_empty() { return .None }
+    .Some((text_at(found.rows[0], 0), text_at(found.rows[0], 1), text_at(found.rows[0], 2)))
+}
+
+/// The photo or video, and a Download link: nothing about the vault, its people or anything else in it.
+pub fn shared_body(token: str, kind: str, name: str) -> str {
+    let file = "/s/$token/file"
+    let shown = if kind == "video" { "<video controls playsinline preload=metadata src=\"$file\"></video>" } else { "<img src=\"$file\" alt=\"${escaped(name)}\">" }
+    "$shown<a href=\"$file?download=1\" download>Download</a>"
+}
+
+priv fn shared_page(status: u16, body: str) -> http.Response {
+    let inner = if body.starts_with("<") { body.clone() } else { "<p>${escaped(body)}</p>" }
+    let page = """
+        <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content=noindex><title>Shared</title><style>body{margin:0;min-height:100vh;background:#111;color:#eee;font:16px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:12px;box-sizing:border-box}img,video{max-width:100%;max-height:85vh}a{color:#9cf}</style>${inner}</html>
+        """
+    // The file comes from the bucket, wherever that is, through the redirect above.
+    http.Response.text(status, page).with_content_type("text/html; charset=utf-8")
+        .with_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src *; media-src *; frame-ancestors 'none'; base-uri 'none'")
+        .with_header("Cache-Control", "private, no-store").with_header("Referrer-Policy", "no-referrer").with_header("X-Robots-Tag", "noindex")
+}

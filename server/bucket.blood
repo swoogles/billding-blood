@@ -50,6 +50,20 @@ pub fn Bucket.link_at(b: Bucket, at: std.time.Timestamp, method: str, key: str, 
     b.signed_at(at, method, key, seconds, up, "")
 }
 
+/// A GET link that saves the file as `name` rather than showing it. S3 answers with the Content-Disposition it's told,
+/// which is signed with the rest, so nobody can change it.
+pub fn Bucket.download_at(b: Bucket, at: std.time.Timestamp, key: str, seconds: u64, name: str) -> str {
+    b.signed_at(at, "GET", key, seconds, .None, "&response-content-disposition=${txt.url_part("attachment; filename=\"${download_name(name)}\"")}")
+}
+
+/// A name a browser will save under: letters, digits, dots, dashes and underscores, the rest as dashes.
+pub fn download_name(name: str) -> str {
+    let out: Vec<u8> = []
+    for c in std.bytes.of_str(name) { out.push(if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 46 || c == 45 || c == 95 { c } else { 45 }) }
+    let s = std.text.from_utf8_lossy(out)
+    if s.is_empty() || s.starts_with(".") { "file$s" } else { s }
+}
+
 // S3's lower-case multipart parameters sort after the X-Amz fields. The caller supplies them
 // in canonical order, already escaped, including the leading ampersand.
 fn Bucket.signed_at(b: Bucket, at: std.time.Timestamp, method: str, key: str, seconds: u64, up: Option<Upload>, extra: str) -> str {

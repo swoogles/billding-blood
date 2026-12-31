@@ -6,6 +6,8 @@
 /// Key("ShowPrevious") and Key("ShowNext") ask for the one before or after it, when it says there are.
 /// Once a part is chosen ("Loop from here", then "To here"), each of its `actions` is a button, and pressing one says
 /// Key("FilmAct:<action> <from> <to>"): [[film_act]] reads it.
+/// Each of its `tools` is a button whatever is chosen, and pressing one says Key("ViewerTool:<tool>"), as on a photo
+/// ([[Shown]]).
 /// Key("FilmBeats:<key> <seconds>") says where they moved its counts to begin.
 namespace kit
 
@@ -32,6 +34,8 @@ pub struct Film {
     pub after: bool = false,
     /// What this app can do with the part chosen, such as keep it as a clip of its own.
     pub actions: Vec<FilmAction> = [],
+    /// What this app can do with the film itself, such as share it.
+    pub tools: Vec<FilmAction> = [],
 }
 
 @derive(std.Json)

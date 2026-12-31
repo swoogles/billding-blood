@@ -83,6 +83,7 @@ pub fn vault_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Post, "/api/vault/items/{id}/clips", VAULT_CLIP)?
     work(mut b, .Delete, "/api/vault/clips/{id}", VAULT_CLIP_DROP)?
     vault_upload_routes(mut b)?
+    vault_share_routes(mut b)?
 }
 
 /// Who unlocked the vault in this browser, and until when (seconds since 1970).
@@ -361,6 +362,12 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         vault_clip(req, who)?
     } else if route == VAULT_CLIP_DROP {
         vault_clip_drop(req.param(0) ?? "", who)?
+    } else if route == VAULT_LINK_MAKE {
+        vault_link_make(config, req.param(0) ?? "", who)?
+    } else if route == VAULT_LINKS {
+        vault_links()?
+    } else if route == VAULT_LINK_STOP {
+        vault_link_stop(req.param(0) ?? "", who)?
     } else {
         vault_upload(config, req, route, who)?
     };

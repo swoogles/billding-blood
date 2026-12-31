@@ -115,8 +115,8 @@ const lasting = t => t < 60 ? `${tenths(t)} s` : clock(t)
 
 // `share` passes on a link, `closed` hears it was closed, `moved` which part is chosen (or null), `measured` how long
 // it is, `recounted` where its counts were moved to begin, `stepped` asks for the one before (-1) or after (1), `acted`
-// does one of the film's `actions` to the part chosen, and `saved` keeps where they were.
-export function films({ share, closed, moved, measured, recounted, stepped, acted, saved }) {
+// does one of the film's `actions` to the part chosen, `tool` one of its `tools` to the film, and `saved` keeps where they were.
+export function films({ share, closed, moved, measured, recounted, stepped, acted, tool, saved }) {
   let open = null
 
   function show(film) {
@@ -131,7 +131,8 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     const part = make('div', { className: 'part' }), speeds = make('div', { className: 'speeds', role: 'group', label: 'Speed' })
     const panel = make('dialog', { id: 'film' },
       make('header', {}, make('div', {}, make('h2', { id: 'film-title', textContent: film.title }), ...(film.about ? [make('p', { className: 'about-line', textContent: film.about })] : [])), button('Close', () => panel.close())),
-      screen, note, part, make('footer', { hidden: true }, speeds, ...(film.link ? [button('Share this part', pass)] : [])))
+      screen, note, part, make('footer', { hidden: true }, speeds, ...(film.link ? [button('Share this part', pass)] : []),
+        ...(film.tools ?? []).map(t => button(t.label, () => tool?.(t.key)))))
     panel.setAttribute('aria-labelledby', 'film-title')
     if (film.before || film.after) {
       const step = (by, text, label, on) => button(text, () => stepped?.(by), { label, disabled: !on })

@@ -76,3 +76,15 @@ test "a clip with no name is called after its video and its part" {
     assert clip_name("walk.mp4", 6.0, 7.25) == "walk 0:06–0:07.3" && clip_name("", 61.0, 65.0) == "Clip 1:01–1:05"
     assert clip_name(".hidden", 0.0, 1.0) == ".hidden 0:00–0:01"
 }
+
+test "a share link's token is 43 characters of base64url, kept only as its hash" {
+    let token = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJ-_01234"
+    assert share_token_shape(token) && !share_token_shape("short") && !share_token_shape("abcdefghijklmnopqrstuvwxyzABCDEFGHIJ-_0123/")
+    assert share_hash(token).len() == 64 && !share_hash(token).contains(token)
+}
+
+test "a shared page shows the item and a download, with its name made safe" {
+    let photo = shared_body("T", "photo", "<b>.jpg")
+    assert photo.contains("<img src=\"/s/T/file\" alt=\"&lt;b&gt;.jpg\">") && photo.contains("href=\"/s/T/file?download=1\"")
+    assert shared_body("T", "video", "v.mp4").contains("<video controls")
+}

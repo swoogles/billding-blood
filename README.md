@@ -340,6 +340,12 @@ A part is chosen with "Loop from here" and "To here", and goes round at once. It
 half a second or a tenth, by dragging it on the bar, or with the arrow keys (Shift for half a second), and plays from there to be heard.
 "Stop looping" keeps the part, "Clear" forgets it. A film's `actions` are buttons for the part chosen, answering
 Key("FilmAct:<action> <from> <to>") (`kit.film_act`). `about`, `before` and `after` add a line under the title and Previous/Next.
+`tools` are buttons for the film itself, answering Key("ViewerTool:<tool>"); `kit.Shown.tools` puts the same on a photo.
+
+Vault shares one item at a time (`server/vault_shares.blood`): a link to `/s/<token>` for a week, keeping only the token's
+SHA-256, that anyone can open without signing in. Its page shows the photo or video and a Download link, nothing else, and
+`/s/<token>/file` sends them to a bucket link signed for five minutes (`Bucket.download_at` signs the name to save as).
+"Shared links" lists every link still working, and anyone in the vault can stop one.
 
 ## The display
 

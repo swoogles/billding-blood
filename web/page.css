@@ -269,3 +269,4 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film .counts-pick select { min-height: 44px; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--edge); border-radius: 10px; padding: 0 8px }
 #film .beside:empty { display: none }
 #film [aria-pressed=true] { background: var(--tint); border-color: var(--purple); font-weight: 700 }
+#photos .tools { display: flex; justify-content: center; gap: 8px }
