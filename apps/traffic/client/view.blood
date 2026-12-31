@@ -129,12 +129,10 @@ pub fn about(r: traffic.Road) -> str {
 }
 
 pub fn draw(s: State, mut v: web.View<Msg>) {
-    v.on_route() { move place: Place => .Went(move place) }
-    if s.running { v.after("tick-${s.ticks}", std.time.millis(TICK_MS), .Tick(s.ticks)) }
     let all = traffic.scenes()
     let road = s.sim.road
     let view = frame(road)
-    v.main_el(key: "road") { v =>
+    v.main(key: "road") { v =>
         v.h1() { v => v.text(all[s.scene].name) }
         v.p(class: "readings") { v => v.text(s.readings()) }
         v.div(key: "drawing", class: "drawing", role: "img", label: about(road)) { v =>

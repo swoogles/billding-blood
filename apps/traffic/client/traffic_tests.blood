@@ -7,7 +7,7 @@ test "every scene's address comes back to it, and an unknown one is the first" {
 }
 
 test "the road moves only while it runs, and a tick left over from before a pause does nothing" {
-    let s = init(web.Empty {})
+    let s = init(())
     let c = web.Cmds.new<Msg>()
     let t = s.sim.t
     // Two ticks make a step of 0.1 s.
@@ -23,7 +23,7 @@ test "the road moves only while it runs, and a tick left over from before a paus
 }
 
 test "dials change how people drive, and a scene keeps them" {
-    let s = init(web.Empty {})
+    let s = init(())
     let c = web.Cmds.new<Msg>()
     on(mut s, .Dial("limit", "70"), mut c)
     on(mut s, .Dial("polite", "40"), mut c)
@@ -35,13 +35,13 @@ test "dials change how people drive, and a scene keeps them" {
 }
 
 test "the road and its cars are drawn from the lanes the canvas page draws" {
-    let s = init(web.Empty {})
+    let s = init(())
     assert road_svg(s.sim.road).contains("class=\"tarmac\"") && frame(s.sim.road).split(" ").len() == 4
     assert cars_svg(s.sim).contains("<rect") && about(s.sim.road).starts_with("Cars going")
 }
 
 test "a page set aside comes back on the same scene, driving the same way" {
-    let s = init(web.Empty {})
+    let s = init(())
     let c = web.Cmds.new<Msg>()
     on(mut s, .Went(Place { scene: "lanes-waves" }), mut c)
     on(mut s, .Dial("limit", "65"), mut c)
@@ -50,4 +50,27 @@ test "a page set aside comes back on the same scene, driving the same way" {
     State.put(s, mut out)
     let back = State.take(mut web.WireIn.new(out.view_of())) ?? State {}
     assert back.scene == s.scene && !back.running && back.sim.rules.limit == 65.0 && back.sim.rules.density is .None
+}
+
+test "the road's next step is declared only while it runs, and each names the next" {
+    let s = init(())
+    let c = web.Cmds.new<Msg>()
+    let first = web.Subs.new<Msg>()
+    listen(s, mut first)
+    assert first.timer_ms("tick-0") == .Some(50u32)
+    on(mut s, .Tick(s.ticks), mut c)
+    let next = web.Subs.new<Msg>()
+    listen(s, mut next)
+    assert next.has_timer("tick-1") && !next.has_timer("tick-0")
+    on(mut s, .Run, mut c)
+    let paused = web.Subs.new<Msg>()
+    listen(s, mut paused)
+    assert !paused.has_timer("tick-2")
+}
+
+test "the address the page opened on picks its scene, and a later address does too" {
+    let app = web.TestApp.new(app(), (), web.Env { path: "/next/index.html", query: "?scene=lanes-waves" })?
+    assert app.state().scene == scene_of("lanes-waves") && app.state().sim.road.has_choice()
+    app.emit_route("/next/index.html?scene=street")
+    assert app.state().scene == scene_of("street")
 }

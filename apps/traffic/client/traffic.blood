@@ -103,11 +103,19 @@ pub fn State.dial(mut s: State, key: str, at: f64) {
     s.sim.rules = r
 }
 
-pub fn init(move _p: web.Empty) -> State { State {} }
+pub fn init(move _p: ()) -> State { State {} }
 
-pub fn mount(mut s: State, env: web.Env, mut _c: web.Cmds<Msg>) {
+pub fn mount(mut s: State, env: web.Env, mut c: web.Cmds<Msg>) {
     s.still = env.motion != .Full
     if s.still { s.run(false) }
+    // The address the page opened on isn't sent as a route any more: the scene it names is read here.
+    on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)
+}
+
+/// Everything the page hears besides presses: where the address goes, and the road's next step while it runs.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    sub.route { move place: Place => .Went(move place) }
+    if s.running { sub.after("tick-${s.ticks}", std.time.millis(TICK_MS), .Tick(s.ticks)) }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
@@ -128,10 +136,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     let _ = c
 }
 
-pub fn islands(mut b: web.Bundle) {
-    let p = web.Part.from("traffic", init, draw, on)
-    b.add(web.Part.on_mount(move p, mount))
-}
+pub fn app() -> web.App<State, Msg, ()> { web.App.from("traffic", init, draw, on).on_mount(mount).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }

@@ -114,7 +114,7 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    (School: `if s.load == .Ready { sub.after("again-${s.looks}", …) }`).
    **The address the page opened on is no longer sent as a route.** The old `runtime.patch` sent it; upstream fills `web.Env` instead
    (`env.path` is `location.pathname`, `env.query` is `location.search` *with* its `?`). So an app with `v.on_route` also reads it in
-   `mount`, which needs `env` (not `_env`) and `mut s`: `on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)`, or
+   `mount`, which needs `env` (not `_env`), `mut s` and `mut c`: `on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)`, or
    `web.Route.parse<Place>("${env.path}${env.query}")` for a `Route` with no helper. Without this, School's share-in test failed
    ("the share is read false"). Put a test on it (School's "a share in the address the page opened on waits to be read").
    The `asked` shape, to copy into the app (`apps/asked` is the helper; `Asked.handle` forgets the answered id and returns `(key, result)`):
@@ -158,6 +158,8 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
      `sub.timer_ms(key) == .Some(600_000u32)`.
    - the whole app: `web.TestApp.new(app(), props, web.Env { path: "/", query: "?…" })?` (the env is positional: `env: web.Env {…}` is
      refused with `extra_struct_field: env`), then `app.state()`, `app.fetches()`, `app.reply_text(id, 200u16, body)`.
+     A route change after open is `app.emit_route("/path?query")` (the `?` goes in the string; it reaches `sub.route`), as
+     Traffic's "the address the page opened on…" test does. An app with no fetches leaves `asked` out.
    Write at least one `listen` test and one `TestApp` test, as School does. Never drop an assertion that still can be made.
 7. **Its page.** `apps/<app>/public/` JS (adapter.js) talks to the island only through `web/blood-web/start.js` and hidden fields;
    that shouldn't change. If the suite shows a page error from the runtime, compare with School.
@@ -217,7 +219,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | Task | App | Size | Notes |
 | --- | --- | --- | --- |
 | U5 | dance | 0/0/0/0/0, 341 | Empty props; mostly the island |
-| U6 | traffic | 0/0/1/0/1, 390 | |
+| U6 | traffic | 0/0/1/0/1, 390 | **ready** (no fetches, so no `asked`; `listen` declares the tick; the address is read in `mount`) |
 | U7 | highlights | 2/1/0/3/1, 385 | Drop `highlights.client.Press`'s own pointer-kind byte: read `web.PointerEvent.kind` |
 | U8 | bloodwins | 4/4/1/0/0, 477 | |
 | U9 | bus | 0/0/2/2/1, 1074 | Springs: `motion: true`; `web.PointerEv` |
