@@ -644,7 +644,7 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 | Bloodwins | done | `main` | charts as SVG markup; see "### Bloodwins" |
 | Santa | done | `main` | dialogs as in-page forms; see "### Santa" |
 | Bus | done | `main` | trips in the canvas keys via `adapter.js` (68 lines); see "### Bus" |
-| Help | done | `main` | no 3D moves; see "### Help" |
+| Help | done | `main` | the 3D moves through the canvas page's `depths.js`; see "### Help" |
 | TRMNL | done | `main` | most changes queue offline on the shared worker; see "### TRMNL" |
 | Hali | done | `main` | films through the canvas player; push via the canvas worker's handler; see "### Hali" |
 | Discuss | done | `main` | see "### Discuss" |
@@ -943,17 +943,22 @@ made to (`PUT /api/help/{revision}`); one made to an old copy is refused with th
 - **Changed behavior.** Forms are dialogs over the page (from the bottom on a phone), and what can't be kept is said in the dialog, which
   stays open; a PDF the server refuses keeps the upload dialog open with why. Call a friend is a list of `tel:` links. A PDF's Open is a
   download link. Remove, Edit and Make a card buttons are named for what they act on ("Remove Ben"). Escape or the backdrop closes a dialog,
-  and a dialog takes the focus. The way from one question to the next is a short CSS movement in each feeling's own way (rise, doors,
-  sink, through; none with reduced motion), with the same sounds (`chimes.js`).
-- **Regressions.** The 3D page moves (`depths.js`, WebGL pictures of the canvas) aren't there. The lab (`?lab=1`) isn't there: it's for
-  trying those moves. "Now" is
+  and a dialog takes the focus. The way from one question to the next is the canvas page's own 3D move (`depths.js`, unchanged, with WebGL2),
+  with the same sounds (`chimes.js`). The island says which in a hidden `data-move`; `adapter.js` pictures the page as it's tapped and
+  once the next screen is in (`pictures.js`: a copy of the page with each element's computed style, drawn as an SVG `foreignObject`
+  onto the one canvas of a hidden stand-in, which is what `depths.js` pictures), and covers the page with the first picture until the
+  move does. Without WebGL2 it's a short CSS movement in each feeling's own way (rise, doors, sink, through); with reduced motion, none.
+  Compared mid-move at 390×760 in Chromium and WebKit: Doors, Rise and Through look as on the canvas page, starting about 0.4 s sooner.
+  A form control's every property is written into the copy: WebKit otherwise draws it as a system button.
+- **Regressions.** The lab (`?lab=1`) isn't there: it's for trying the 3D moves. "Now" is
   fixed when the page opens (blood-web leaves `Env.now_ms` unfilled), so the reminder and the day's questions go by that. **Notifying this device** subscribes through the page's own worker (`getRegistration('/next/')`), which shows Help's
   "Have a moment?" as the canvas page's does (`web/parts/push.js` starts every `sw.js`). Playwright can't grant push, so the suite checks
   that worker is there and has the push handler, and fakes the subscription.
-- **Handwritten JS:** `adapter.js`, 71 lines: the clock and its turns for the island's props (as `web/page.js` makes them), `start()`,
+- **Handwritten JS:** `adapter.js`, 106 lines, and `pictures.js`, 110: the clock and its turns for the island's props (as `web/page.js` makes them), `start()`,
   hidden fields the island reads answers from (an `input` event on a field it names), the sounds and the sound setting, focus into a
-  dialog, subscribing to push (as `web/apps/help/app.js` does), and sending a PDF a piece at a time. It imports `web/files.js`
-  (`sendFile`), `web/apps/help/chimes.js` and `web/outbox.js` (`kept`), unchanged; the build copies the first two into the release.
+  dialog, subscribing to push (as `web/apps/help/app.js` does), sending a PDF a piece at a time, and the 3D moves. It imports
+  `web/files.js` (`sendFile`), `web/apps/help/chimes.js`, `web/apps/help/depths.js` and `web/outbox.js` (`kept`), unchanged; the build
+  copies the first three into the release.
 - **Shared pieces that would help:** a
   blood-web channel between the island and the page for host operations (the hidden-field bridge, `teller` in `web/blood-web/start.js`, works);
   file fields and sending files; `time` fields and `<select>` in `web.View`; a dialog with focus handling; `Env.now_ms`.

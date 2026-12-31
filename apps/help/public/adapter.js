@@ -4,6 +4,8 @@ import { start, props, teller } from './start.js'
 import { kept } from './outbox.js'
 import { sendFile } from './files.js'
 import { chimes } from './chimes.js'
+import { depths } from './depths.js'
+import { standIn, paint, picture } from './pictures.js'
 
 const island = document.getElementById('help'), keep = kept('help')
 // How the browser and the server answered, each in the hidden field the island named for it.
@@ -22,17 +24,55 @@ island.dataset.bwProps = props(1, JSON.stringify({ now: Date.now(), zone, turns,
 
 start({ app: 'help', name: 'Help', worker: '/next/sw.js', cache: 'help-next' })
 
-// Check-ins are heard (help/depths.blood says how), once a tap lets the page make a sound; this device keeps whether, as the canvas
-// page does (help.kept.sound, which signing out clears). A dialog that opens takes the focus.
+// Check-ins are heard and move in 3D (help/depths.blood says how), once a tap lets the page make a sound; this device keeps whether, as
+// the canvas page does (help.kept.sound, which signing out clears). A dialog that opens takes the focus.
 const sound = chimes(), seen = new WeakSet()
-island.addEventListener('pointerdown', () => sound.wake(), true)
-addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') sound.wake() }, true)
+// The canvas page's own moves (depths.js), between a picture of the page as it was tapped and one of the next screen. Without WebGL,
+// or for someone who wants little motion, help.css moves it in instead (data-depths says which).
+const layer = webgl() ? standIn() : null, moves = layer && depths(layer)
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+if (moves) island.dataset.depths = ''
+let tapped = null
+const tap = at => { sound.wake(); if (moves && !still()) tapped = { at, shot: picture() } }
+island.addEventListener('pointerdown', e => tap({ clientX: e.clientX, clientY: e.clientY }), true)
+addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') tap(null) }, true)
 new MutationObserver(() => {
   const move = island.querySelector('[data-move]'), dialog = island.querySelector('dialog'), on = island.querySelector('[data-sound]')?.dataset.sound
-  if (move && !seen.has(move)) { seen.add(move); sound.play(JSON.parse(move.dataset.move).parts) }
+  if (move && !seen.has(move)) {
+    seen.add(move)
+    const how = JSON.parse(move.dataset.move)
+    sound.play(how.parts)
+    if (tapped) go(how, tapped).catch(err => console.error(JSON.stringify({ stage: 'depth', detail: err.message })))
+    tapped = null
+  }
   if (dialog && !seen.has(dialog)) { seen.add(dialog); dialog.querySelector('[autofocus], input, select, textarea, a, button')?.focus() }
   if (on && on !== (keep.get('sound') ?? 'on')) keep.set('sound', on)
 }).observe(island, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-sound'] })
+
+// The island has drawn the next screen. The page as it was tapped covers it at once, until depths.js has that picture and one of this,
+// and covers the page itself.
+async function go(how, { at, shot }) {
+  const before = await shot, cover = document.createElement('canvas')
+  cover.dataset.unpictured = ''
+  cover.setAttribute('aria-hidden', 'true')
+  Object.assign(cover.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', zIndex: 50, pointerEvents: 'none' })
+  paint(cover, before)
+  document.body.append(cover)
+  try {
+    paint(layer.firstChild, before)
+    moves.grab(at)
+    paint(layer.firstChild, await picture())
+    const playing = moves.play(how)
+    cover.remove()
+    await playing
+  } finally { cover.remove() }
+}
+
+function webgl() {
+  const gl = document.createElement('canvas').getContext('webgl2')
+  gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  return !!gl
+}
 
 // After the island has had the submit: being notified asks the browser straight from the tap, as it only asks then; a PDF goes a piece
 // at a time (web/files.js), as on the canvas page.

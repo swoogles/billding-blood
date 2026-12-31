@@ -251,7 +251,7 @@ the plan). The lead switches each app when its checks pass; workers build what t
 ### C6 Offline data comes across: TRMNL (**open**, medium) — as C3, for `apps/trmnl/`.
 ### C7 Offline data comes across: Lists (**open**, medium) — as C3, for `apps/list/` (operation ids and revisions: plan's L0).
 
-### C8 Help: the 3D moves (**open**, hard)
+### C8 Help: the 3D moves (**ready**, hard)
 - Files: `apps/help/`, and `web/apps/help/depths.js` used as it is if possible.
 - The canvas page's 3D moves (`depths.js`, WebGL) aren't in the new page ("### Help", Regressions). Bring them, as Hali brought its film
   player: the island says what to show, and `depths.js` draws it, unchanged. Less motion and no WebGL fall back to what's there now.

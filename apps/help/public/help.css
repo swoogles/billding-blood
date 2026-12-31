@@ -130,7 +130,8 @@ dialog.choices > button, .friends a { align-self: stretch !important; justify-co
   .actions + #apps, body:has(.actions) #apps { grid-column: apps }
 }
 
-/* Going from one question to the next (help/depths.blood): each feeling's own way, small, and none for someone who wants little motion. */
+/* Going from one question to the next (help/depths.blood) without WebGL: each feeling's own way, small, and none for someone who wants
+   little motion. */
 @media (prefers-reduced-motion: no-preference) {
   main.way-rise { animation: rise .6s ease-out }
   main.way-sink { animation: sink .9s ease-out }
@@ -139,6 +140,8 @@ dialog.choices > button, .friends a { align-self: stretch !important; justify-co
   main.way-arrive { animation: arrive .4s ease-out }
   main.way-return { animation: fade .3s ease-out }
 }
+/* Where WebGL draws the canvas page's own moves (depths.js, from adapter.js), those play instead. */
+#help[data-depths] main { animation: none }
 @keyframes rise { from { transform: translateY(40px); opacity: 0 } }
 @keyframes sink { from { transform: translateY(-40px); opacity: 0 } }
 @keyframes doors { from { transform: scaleX(.92); opacity: 0 } }

@@ -11,8 +11,9 @@ if (process.argv[2] === 'test') {
   process.exit(0)
 }
 // Nothing is kept on the device. What the adapter shares with the canvas page comes with the release: sending a file a piece at a time,
-// and the check-in sounds.
+// and the check-in sounds and moves.
 await next({ app: 'help', name: 'Help', css: 'help.css', kept: [], extra: site => {
   fs.copyFileSync('web/files.js', `${site}/files.js`)
   fs.copyFileSync('web/apps/help/chimes.js', `${site}/chimes.js`)
+  fs.copyFileSync('web/apps/help/depths.js', `${site}/depths.js`)
 } })
