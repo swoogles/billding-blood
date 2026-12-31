@@ -24,12 +24,18 @@ async function until(what, f, ms = 8000) {
   const browser = await pw[process.env.BROWSER ?? 'chromium'].launch()
   const p = await (await browser.newContext({ viewport: { width: 390, height: 760 } })).newPage()
   const says = async words => (await p.locator('body').ariaSnapshot()).includes(words)
-  const kept = () => p.evaluate(async () => (await caches.keys()).join(' '))
+  // The releases kept: not the data cache, which comes and goes with what the page asks for.
+  const kept = () => p.evaluate(async () => (await caches.keys()).filter(k => k !== 'highlights-data').sort().join(' '))
+  // Whether the worker has finished with the release it was offered, kept or not: none is installing or waiting.
+  const settled = () => p.evaluate(async () => {
+    const r = await navigator.serviceWorker.getRegistration()
+    return !!r?.active && !r.installing && !r.waiting
+  })
   try {
     const all = JSON.parse(fs.readFileSync(`${dir}/highlights.json`, 'utf8'))
     await p.goto(`${site.url}/`)
     await until('the first release opens', () => says(all[0].title))
-    await until('and is kept', async () => (await kept()).startsWith('highlights-'))
+    await until('and is kept', async () => await p.evaluate(() => !!navigator.serviceWorker.controller) && await settled() && (await kept()).startsWith('highlights-'))
     const first = await kept()
 
     // The next release has one fewer highlight, and its code doesn't come.
@@ -40,8 +46,10 @@ async function until(what, f, ms = 8000) {
     fs.renameSync(`${dir}/highlights.wasm.gz`, `${dir}/highlights.wasm.gz.away`)
     await p.reload()
     await until('a visit while the next one is incomplete opens the one kept', () => says(all[0].title))
-    await nap(1000)
-    check('and the one kept is still the only one', await kept() === first, await kept())
+    // Asked again, so the worker has surely tried the next one, and wait until that try is over.
+    await p.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update().catch(() => {}))
+    await until('the next one is tried, and not kept', async () => await settled() && !(await kept()).includes('highlights-next'))
+    check('and the one kept is still the only one', await kept() === first, { first, now: await kept() })
     await p.reload()
     await until('and opens again, whole', async () => await says(all[0].title) && await says(all[0].file))
 

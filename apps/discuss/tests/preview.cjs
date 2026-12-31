@@ -297,8 +297,9 @@ run(async person => {
   await ana.getByRole('button', { name: 'Account' }).click()
   await ana.click('#account >> text=Sign out')
   await until('signed out', async () => (await ana.request.get(`${ana.site}/api/me`)).status() !== 200)
-  await ana.goto(`${site}${HOME}`)
+  // Signing out takes the page back here by itself: a goto of our own would race it.
   await until('asks to sign in', has(ana, 'Sign in to talk, and to hear the others.'))
+  check('back here', new URL(ana.url()).pathname === HOME, ana.url())
   check('signing out forgets the recording', !await keptEpisode())
   const left = await ana.evaluate(() => Object.keys(localStorage))
   check('nothing kept of who was here', left.every(k => !k.startsWith('distributeddiscussion.kept.') || k === 'distributeddiscussion.kept.apps'), JSON.stringify(left))

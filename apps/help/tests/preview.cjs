@@ -79,6 +79,8 @@ run(async person => {
   await moved(p)
   await shot(p, 'help-preview')
   const bar = p.locator('nav.actions button, #apps > :is(a, button):visible')
+  // Back from moved(), the island may be awake before it draws its actions.
+  await until('the bar has its controls again', async () => await bar.count() === 6)
   const bounds = await bar.evaluateAll(buttons => buttons.map(b => {
     const { left, right, width } = b.getBoundingClientRect()
     const row = b.parentElement.getBoundingClientRect()
@@ -305,7 +307,7 @@ run(async person => {
   await p.getByRole('button', { name: 'Account' }).click()
   await p.click('#account >> text=Sign out')
   await until('signed out', async () => (await p.request.get(`${p.site}/api/me`)).status() !== 200)
-  await p.goto(`${site}${HOME}`)
+  // Signing out takes the page back here by itself: a goto of our own would race it.
   await until('asks to sign in', has(p, 'Sign in to open your own.'))
   const left = await p.evaluate(async () => ({ caches: await caches.keys(), kept: Object.keys(localStorage), who: JSON.parse(localStorage.getItem('help.kept.apps') ?? '{}').who }))
   check('nothing kept of who was here', !left.caches.includes('help-next-data') && left.kept.every(k => !k.startsWith('help.kept.') || k === 'help.kept.apps') && !left.who, JSON.stringify(left))
@@ -313,7 +315,7 @@ run(async person => {
 
   check('no server errors', serverErrors().length === 0, serverErrors())
   // Refusals and, while the server was gone, what failed to load: WebKit, unlike Chromium, may fetch the service worker again then.
-  check('no console errors but those', [p, ben].every(x => x.log.every(l => /Failed to load resource|Could not connect|"stage":"bar-apps"|"stage":"fetch-look \d+".*Load failed|"stage":"service-worker".*sw\.js load failed/.test(l))), [p.log, ben.log])
+  check('no console errors but those', [p, ben].every(x => x.log.every(l => /Failed to load resource|Could not connect|"stage":"bar-apps"|"stage":"fetch-look \d+".*(Load failed|Failed to fetch)|"stage":"service-worker".*sw\.js load failed/.test(l))), [p.log, ben.log])
 
   // Without its key, Help says it's waiting.
   await down(); await up({ HELP_DATA_KEY: '' })

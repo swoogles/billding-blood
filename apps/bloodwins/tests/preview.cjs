@@ -69,14 +69,15 @@ run(async person => {
   await until('and the admin is told', () => pushes.some(x => x.path === '/wins'))
   await p.reload()
   await until('the page says Blood leads now', has(p, 'Blood by 51', 'Blood 34,400', 'Blood stays ahead', 'It took the lead on'))
-  check('where it passed is marked', await p.locator('.plot path.pass').count() >= 1)
+  await until('where it passed is marked', async () => await p.locator('.plot path.pass').count() >= 1)
   await shot(p, 'bloodwins-preview-ahead')
 
   // Kept on the device: with the server gone, it opens with the counts it last saw, and says so.
   await ready(p)
   await p.reload()
   await until('again, through the worker', has(p, 'Blood by 51'))
-  await until('the worker kept the race', () => p.evaluate(async () => !!(await (await caches.open('bloodwins-next-data')).match('/api/stars'))))
+  // The worker answers this page, not just its first visit: a reload with the server gone must come from it.
+  await until('the worker kept the race', () => p.evaluate(async () => !!navigator.serviceWorker.controller && !!(await (await caches.open('bloodwins-next-data')).match('/api/stars'))))
   check('the canvas page and this one keep their own caches', (await p.evaluate(() => caches.keys())).every(k => k.startsWith('bloodwins-next-') || k.startsWith('release-')))
   await down()
   await p.reload()
@@ -172,14 +173,15 @@ run(async person => {
   await ready(admin)
   await admin.reload()
   await until('the admin\'s page kept the race', () => admin.evaluate(async () => !!(await (await caches.open('bloodwins-next-data')).match('/api/stars'))))
+  // The race is everyone's, so the page signing out lands on keeps it again: what was kept before is marked, to see it go.
+  await admin.evaluate(async () => (await caches.open('bloodwins-next-data')).put('/before', new Response('signed in')))
   await admin.getByRole('button', { name: 'Account' }).click()
+  // Signing out takes the page back here by itself: a goto of our own would race it.
+  const landed = admin.waitForEvent('load')
   await admin.click('#account >> text=Sign out')
-  await until('signed out', () => admin.evaluate(() => location.hostname.startsWith('auth.') || location.pathname === '/'))
-  // Outside the worker's /next/ scope, so looking doesn't keep anything again.
-  await admin.goto(`${admin.site}/api/me`)
-  const left = await admin.evaluate(() => caches.keys())
-  check('nothing kept from before signing out', !left.includes('bloodwins-next-data'), left)
-  await admin.goto(`${admin.site}${HOME}`)
+  await landed
+  check('signed out', (await admin.request.get(`${admin.site}/api/me`)).status() !== 200)
+  await until('nothing kept from before signing out', () => admin.evaluate(async () => !(await caches.match('/before'))))
   await until('and still anyone may look', has(admin, 'Blood by 51'))
   check('no server errors', serverErrors().length === 0, serverErrors())
   github.close()
