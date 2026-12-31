@@ -247,7 +247,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U7 | highlights | 2/1/0/3/1, 385 | Drop `highlights.client.Press`'s own pointer-kind byte: read `web.PointerEvent.kind` |
 | U8 | bloodwins | 4/4/1/0/0, 477 | **landed** (four fetch keys in `asked`; the look-again timer in `listen`, under the same `if` it had in `draw`; no routes, no springs) |
 | U9 | bus | 0/0/2/2/1, 1074 | Springs: `motion: true`; `web.PointerEv` |
-| U10 | help | 4/4/2/1/0, 1262 | **ready** (four fetch keys in `asked`; the look-again and said timers and Escape in `listen`; a change aborts the look through `asked.abort`; the recipe has what it took) |
+| U10 | help | 4/4/2/1/0, 1262 | **landed** (four fetch keys in `asked`; the look-again and said timers and Escape in `listen`; a change aborts the look through `asked.abort`; the recipe has what it took) |
 | U11 | discuss | 3/8/3/0/1, 1003 | Live stream and recordings: run its suites twice |
 | U12 | santa | 10/7/0/0/1, 1009 | |
 | U13 | feasts | 7/6/1/0/1, 1144 | Queued writes offline |
@@ -288,3 +288,6 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
 - 2026-12-31: U8 landed: Blood Wins.
 - 2026-12-31: U10 ready: Help. Its "said" toasts sit over headings by design (`.said` is fixed in `help.css`, which this doesn't touch).
   `help/preview` passes in both browsers. `asked` gained `Asked.abort` for `c.abort`.
+- 2026-12-31: U10 landed: Help (`Asked.abort` added).
+- 2026-12-31, the owner decided: TLS and crypto stay `tls.Unaudited`/`crypto.Unaudited` for now (not AWS-LC); and a test that can
+  only count a focus (since `Cmds` is private) is fine, the browser suites checking where the keyboard is.
