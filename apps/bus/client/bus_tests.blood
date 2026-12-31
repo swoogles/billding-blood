@@ -5,13 +5,6 @@ const EIGHT: str = "2026-12-23T15:00:00Z"
 
 fn opened(trip: str, saved: str, scala: str) -> State { init(Opened { kept: Kept { now: EIGHT, trip: trip.clone(), saved: saved.clone(), scala: scala.clone() } }) }
 
-/// Where the page was sent, as addresses.
-fn went_to(c: web.Cmds<Msg>) -> Vec<str> {
-    let out: Vec<str> = []
-    for h in c.host { if h.kind == 4u8 && h.flag { out.push(h.url.clone()) } }
-    out
-}
-
 /// What Scala's own encoders wrote (bus/fixtures/scala_fixtures.sc): a day's plan as a link, the same with a bus to Safeway, and a bus that's gone.
 const DAY_URL: str = "eyJsIjpbeyJyIjoxLCJzIjp7ImwiOjE4LCJ0Ijo1MDZ9LCJlIjp7ImwiOjEsInQiOjU3Mn0sImlkIjo1MTgzNzQ4MjkxNzQ2MjgzOTEwfSx7InIiOjAsInMiOnsibCI6MSwidCI6NTg1fSwiZSI6eyJsIjoxOCwidCI6NjMxfSwiaWQiOi00MDIxOTM4NDc1NjEwMjkzODQ3fV19"
 const EXTRA_URL: str = "eyJsIjpbeyJyIjoxLCJzIjp7ImwiOjE4LCJ0Ijo1MDZ9LCJlIjp7ImwiOjEsInQiOjU3Mn0sImlkIjo5fSx7InIiOjEsInMiOnsibCI6MTgsInQiOjUzNn0sImUiOnsibCI6NiwidCI6NTQ0fSwiaWQiOjEwfV19"
@@ -28,13 +21,13 @@ test "the address says the trip, and a link from the old CB Buses is read" {
 test "what was kept opens at once, and the address is made to say it" {
     let s = opened("18.1.506", "[{\"name\":\"Ski day\",\"trip\":\"18.1.536\"}]", "")
     assert s.screen == .Trip && bus.written(s.trip.rides) == "18.1.506" && s.saved[0].name == "Ski day"
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Went(Place {}), mut c)
-    assert went_to(c) == ["/next/index.html?trip=18.1.506"]
+    // Opening the page with nothing in its address sends it to the trip kept here (mount reads the address).
+    let app = web.TestApp.new(app(), Opened { kept: Kept { now: EIGHT, trip: "18.1.506", saved: "[{\"name\":\"Ski day\",\"trip\":\"18.1.536\"}]" } }, web.Env { path: HOME, query: "" })?
+    assert app.navigations() == [("/next/index.html?trip=18.1.506", true)]
     // Its own address coming back changes nothing.
     let again = web.Cmds.new<Msg>()
     on(mut s, .Went(Place { trip: "18.1.506" }), mut again)
-    assert again.host.is_empty()
+    assert again.host_count() == 0
     // Nothing kept, or not in this timetable: the stops.
     assert opened("", "", "").screen == .Pick
     assert opened("18.1.507", "not json", "").trip.rides.is_empty()
@@ -50,14 +43,12 @@ test "a trip that isn't in the timetable says so; a Scala link that isn't leaves
 }
 
 test "a Scala link opens its trip, or with add=1 goes after the trip here, once" {
-    let s = opened("18.1.506", "", "")
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Went(Place { plan: EXTRA_URL, add: "1" }), mut c)
-    assert bus.written(s.trip.rides) == "18.1.506_18.6.536" && went_to(c) == ["/next/index.html?trip=18.1.506_18.6.536"]
-    on(mut s, .Went(Place { plan: DAY_URL, add: "1" }), mut web.Cmds.new<Msg>())
-    assert bus.written(s.trip.rides) == "18.1.506_18.6.536_1.18.585"
-    on(mut s, .Went(Place { plan: DAY_URL }), mut web.Cmds.new<Msg>())
-    assert bus.written(s.trip.rides) == "18.1.506_1.18.585"
+    let app = web.TestApp.new(app(), Opened { kept: Kept { now: EIGHT, trip: "18.1.506" } }, web.Env { path: HOME, query: "?plan=$EXTRA_URL&add=1" })?
+    assert bus.written(app.state().trip.rides) == "18.1.506_18.6.536" && app.navigations() == [("/next/index.html?trip=18.1.506_18.6.536", true)]
+    app.send(.Went(Place { plan: DAY_URL, add: "1" }))
+    assert bus.written(app.state().trip.rides) == "18.1.506_18.6.536_1.18.585"
+    app.send(.Went(Place { plan: DAY_URL }))
+    assert bus.written(app.state().trip.rides) == "18.1.506_1.18.585"
 }
 
 test "picking two stops takes the next bus, and going back finds the one home" {
@@ -97,10 +88,10 @@ test "a ride slid far enough sideways goes, and a short or upward one doesn't" {
     let up = d.to(200.0, 260.0)
     assert up.moved && !up.sideways && !up.to(60.0, 260.0).takes_away()
     let s = opened("18.1.506_1.18.585", "", "")
-    on(mut s, .Down(1, web.PointerEv { x: 200.0, y: 300.0 }), mut web.Cmds.new<Msg>())
-    on(mut s, .Move(web.PointerEv { x: 150.0, y: 302.0 }), mut web.Cmds.new<Msg>())
+    on(mut s, .Down(1, web.PointerEvent { x: 200.0, y: 300.0 }), mut web.Cmds.new<Msg>())
+    on(mut s, .Move(web.PointerEvent { x: 150.0, y: 302.0 }), mut web.Cmds.new<Msg>())
     assert (s.drag ?? Drag {}).dx == -50.0
-    on(mut s, .Up(web.PointerEv { x: 70.0, y: 304.0 }), mut web.Cmds.new<Msg>())
+    on(mut s, .Up(web.PointerEvent { x: 70.0, y: 304.0 }), mut web.Cmds.new<Msg>())
     assert bus.written(s.trip.rides) == "18.1.506" && s.drag is .None && s.before is .Some(_)
 }
 
@@ -146,8 +137,8 @@ test "each ride keeps its id when another goes, comes back with Undo, or trades 
     let s = opened("18.1.506_1.18.585", "", "")
     let ids = s.trip.ids.clone()
     assert ids.len() == 2 && ids[0] != ids[1]
-    on(mut s, .Down(1, web.PointerEv { x: 200.0, y: 300.0 }), mut web.Cmds.new<Msg>())
-    on(mut s, .Up(web.PointerEv { x: 60.0, y: 302.0 }), mut web.Cmds.new<Msg>())
+    on(mut s, .Down(1, web.PointerEvent { x: 200.0, y: 300.0 }), mut web.Cmds.new<Msg>())
+    on(mut s, .Up(web.PointerEvent { x: 60.0, y: 302.0 }), mut web.Cmds.new<Msg>())
     // It goes off to the left, from where it was let go.
     assert s.trip.ids == [ids[0]] && s.side == -1.0 && s.swept == -140.0
     on(mut s, .Undo, mut web.Cmds.new<Msg>())
@@ -202,4 +193,44 @@ test "a trip's ids go over the wire with it" {
     on(mut s, .Remove(0), mut web.Cmds.new<Msg>())
     let back = web.decode<State>(web.encode(s))?
     assert back.trip.ids == s.trip.ids && (back.before ?? Trip {}).ids.len() == 2
+}
+
+test "what the page hears is declared only while it's needed: the note's fade and the swipe's peek, on a trip" {
+    let s = opened("18.1.506_1.18.585", "", "")
+    let first = web.Subs.new<Msg>()
+    listen(s, mut first)
+    assert !first.has_timer("peek") && !first.has_timer("said-0")
+    on(mut s, .Went(Place { trip: "18.1.506_1.18.585" }), mut web.Cmds.new<Msg>())
+    let shown = web.Subs.new<Msg>()
+    listen(s, mut shown)
+    assert shown.timer_ms("peek") == .Some(1700u32)
+    on(mut s, .Peeked, mut web.Cmds.new<Msg>())
+    s.heard("said Copied")
+    let said = web.Subs.new<Msg>()
+    listen(s, mut said)
+    assert !said.has_timer("peek") && said.timer_ms("said-1") == .Some(8000u32)
+    on(mut s, .Quiet, mut web.Cmds.new<Msg>())
+    let quiet = web.Subs.new<Msg>()
+    listen(s, mut quiet)
+    assert !quiet.has_timer("said-1")
+    // On the stops there's no swipe to peek at, even when it's asked for.
+    let pick = opened("", "", "")
+    pick.peek = true
+    let stops = web.Subs.new<Msg>()
+    listen(pick, mut stops)
+    assert !stops.has_timer("peek")
+}
+
+test "the address the page opened on picks its trip, a later one does too, and Ctrl+Z takes back a change" {
+    let app = web.TestApp.new(app(), Opened { kept: Kept { now: EIGHT, trip: "18.1.506_1.18.585" } }, web.Env { path: HOME, query: "?trip=1.18.585" })?
+    assert bus.written(app.state().trip.rides) == "1.18.585"
+    app.emit_route("/next/index.html?trip=18.1.506")
+    assert bus.written(app.state().trip.rides) == "18.1.506"
+    // A change to the trip can be taken back with Ctrl+Z, and once it's taken back there's nothing more to take.
+    app.send(.Remove(0))
+    assert app.state().before is .Some(_) && app.state().trip.rides.is_empty()
+    app.shortcut("z", web.ShortcutOptions { ctrl: true })
+    assert bus.written(app.state().trip.rides) == "18.1.506"
+    app.shortcut("z", web.ShortcutOptions { ctrl: true })
+    assert bus.written(app.state().trip.rides) == "18.1.506"
 }

@@ -2,12 +2,6 @@
 namespace bus.client
 
 pub fn draw(s: State, mut v: web.View<Msg>) {
-    v.on_route() { move place: Place => .Went(move place) }
-    if s.before is .Some(_) {
-        v.on_shortcut("undo", "z", web.ShortcutOptions { ctrl: true }) { move _k => .Undo }
-        v.on_shortcut("undo-mac", "z", web.ShortcutOptions { meta: true }) { move _k => .Undo }
-    }
-    if !s.said.is_empty() { v.after("said-${s.says}", std.time.seconds(8), .Quiet) }
     match s.screen {
         .Trip => trip(s, mut v),
         .Pick => pick(s, mut v),
@@ -23,7 +17,7 @@ priv fn note(s: State, mut v: web.View<Msg>) {
 
 priv fn trip(s: State, mut v: web.View<Msg>) {
     let rides = s.trip.rides
-    v.main_el(key: "trip", class: "trip") { v =>
+    v.main(key: "trip", class: "trip") { v =>
         // While a ride is sliding, the pointer is followed anywhere on the page, so letting go off the ride still counts.
         if s.drag is .Some(_) {
             v.on(web.POINTER_MOVE) { p => .Some(.Move(p)) }
@@ -32,8 +26,6 @@ priv fn trip(s: State, mut v: web.View<Msg>) {
         }
         // While a wheel is open, a press anywhere else closes it.
         if s.open is .Some(_) { v.on(web.POINTER_DOWN) { _p => .Some(.Away) } }
-        // The swipe is shown for a moment (bus.css), once.
-        if s.peek { v.after("peek", std.time.millis(1700), .Peeked) }
         v.h1() { v => v.text("Your trip") }
         note(s, mut v)
         let soon = until_it(rides[0], s.minute())
@@ -178,7 +170,7 @@ priv fn wheel(s: State, r: Row, mut v: web.View<Msg>) {
 }
 
 priv fn pick(s: State, mut v: web.View<Msg>) {
-    v.main_el(key: "pick", class: "pick") { v =>
+    v.main(key: "pick", class: "pick") { v =>
         v.h1() { v => v.text(if s.from is .Some(_) { "Where to?" } else { "Where from?" }) }
         note(s, mut v)
         let all = bus.stops()

@@ -116,7 +116,10 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    `v.after(key, wait, msg)` → `sub.after(key, wait, msg)`; `v.on_shortcut(id, key) { … }` → `sub.shortcut(key, msg, …)` (read its
    signature: it takes the message, not a closure); `web.net.events(mut v, key, url, o) { … }` → `sub.events(key, url, o) { … }`.
    A declaration that was inside an `if` in `draw` keeps the same `if` in `listen`: it's declared only while the condition holds
-   (School: `if s.load == .Ready { sub.after("again-${s.looks}", …) }`).
+   (School: `if s.load == .Ready { sub.after("again-${s.looks}", …) }`). Element events (`v.on(web.POINTER_DOWN)`, `v.on_click`, a
+   drag's `v.on(web.POINTER_MOVE)` while it's on) are the view's and stay in `draw`: only what the page hears (routes, fetches,
+   streams, timers, shortcuts) moves. A `draw` helper that declared a timer, as Bus's `trip` did, is reached by the same conditions
+   in `listen` (`if s.screen == .Trip && s.peek { sub.after("peek", …) }`).
    **The address the page opened on is no longer sent as a route.** The old `runtime.patch` sent it; upstream fills `web.Env` instead
    (`env.path` is `location.pathname`, `env.query` is `location.search` *with* its `?`). So an app with `v.on_route` also reads it in
    `mount`, which needs `env` (not `_env`), `mut s` and `mut c`: `on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)`, or
@@ -176,6 +179,9 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    Help's TestApp tests also use `app.send(msg)` (a message, as a press sends it), `app.shortcut("Escape")` (a keyboard shortcut declared
    in `listen`), `app.aborted()` (the ids `Cmds.abort` cancelled), and `app.fetches()[i].0` for the id of the i-th fetch. A test that
    reads what a call asked reads `s.asked.sent()` before and after it (`let from = s.asked.sent().len()`, then the entries from `from`).
+   A shortcut with keys held is `app.shortcut("z", web.ShortcutOptions { ctrl: true })`: Bus's Undo test checks Ctrl+Z
+   restores a trip, and that Ctrl+Z does nothing once there's nothing to take back. A navigate is
+   `app.navigations() == [(url, replace)]` (School's test), not `c.host` (refused).
    Write at least one `listen` test and one `TestApp` test, as School does. Never drop an assertion that still can be made. Dance's tests only call `on` with `web.Cmds.new<Msg>()`, and need no change.
 7. **Its page.** `apps/<app>/public/` JS (adapter.js) talks to the island only through `web/blood-web/start.js` and hidden fields;
    that shouldn't change. If the suite shows a page error from the runtime, compare with School.
@@ -246,7 +252,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U6 | traffic | 0/0/1/0/1, 390 | **landed** (no fetches, so no `asked`; `listen` declares the tick; the address is read in `mount`) |
 | U7 | highlights | 2/1/0/3/1, 385 | Drop `highlights.client.Press`'s own pointer-kind byte: read `web.PointerEvent.kind` |
 | U8 | bloodwins | 4/4/1/0/0, 477 | **landed** (four fetch keys in `asked`; the look-again timer in `listen`, under the same `if` it had in `draw`; no routes, no springs) |
-| U9 | bus | 0/0/2/2/1, 1074 | Springs: `motion: true`; `web.PointerEv` |
+| U9 | bus | 0/0/2/2/1, 1074 | **landed** (no fetches; Springs: `…, mut out, true) }`; `web.PointerEv` → `PointerEvent`; `main_el` → `main`. Its `draw` helpers' timers and shortcuts go in `listen`) |
 | U10 | help | 4/4/2/1/0, 1262 | **landed** (four fetch keys in `asked`; the look-again and said timers and Escape in `listen`; a change aborts the look through `asked.abort`; the recipe has what it took) |
 | U11 | discuss | 3/8/3/0/1, 1003 | Live stream and recordings: run its suites twice |
 | U12 | santa | 10/7/0/0/1, 1009 | |
@@ -291,3 +297,4 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
 - 2026-12-31: U10 landed: Help (`Asked.abort` added).
 - 2026-12-31, the owner decided: TLS and crypto stay `tls.Unaudited`/`crypto.Unaudited` for now (not AWS-LC); and a test that can
   only count a focus (since `Cmds` is private) is fine, the browser suites checking where the keyboard is.
+- 2026-12-31: U9 landed: Bus (springs, its route, timers and Undo in `listen`; navigations tested through `TestApp`).

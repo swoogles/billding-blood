@@ -199,9 +199,9 @@ pub enum Msg {
     OpenSaved(u64)
     Drop(u64)
     Typed(str)
-    Down(u64, web.PointerEv)
-    Move(web.PointerEv)
-    Up(web.PointerEv)
+    Down(u64, web.PointerEvent)
+    Move(web.PointerEvent)
+    Up(web.PointerEvent)
     Lost
     Quiet
 }
@@ -242,8 +242,25 @@ pub fn init(move o: Opened) -> State {
     s
 }
 
-/// Whether the device asks for less motion: then rides don't slide in or out, and the swipe isn't shown.
-pub fn mounted(mut s: State, env: web.Env, mut _c: web.Cmds<Msg>) { s.reduced = env.motion != .Full }
+/// Whether the device asks for less motion: then rides don't slide in or out, and the swipe isn't shown. The address the page opened
+/// on isn't sent as a route any more, so the trip it names is read here.
+pub fn mounted(mut s: State, env: web.Env, mut c: web.Cmds<Msg>) {
+    s.reduced = env.motion != .Full
+    on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)
+}
+
+/// Everything the page hears besides presses: where the address goes, Undo's keys while there's something to take back, the
+/// "said" note's fade, and the swipe's peek while a trip is on screen.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    sub.route { move place: Place => .Went(move place) }
+    if s.before is .Some(_) {
+        sub.shortcut("z", .Undo, web.ShortcutOptions { ctrl: true })
+        sub.shortcut("z", .Undo, web.ShortcutOptions { meta: true })
+    }
+    if !s.said.is_empty() { sub.after("said-${s.says}", std.time.seconds(8), .Quiet) }
+    // The swipe is shown for a moment (bus.css), once.
+    if s.screen == .Trip && s.peek { sub.after("peek", std.time.millis(1700), .Peeked) }
+}
 
 /// `rides` as a trip of rides new to the page.
 pub fn State.fresh(mut s: State, move rides: Vec<bus.Ride>) -> Trip {
@@ -546,9 +563,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     s.hint()
 }
 
-pub fn part() -> web.Part<State, Msg, Opened> { web.Part.from("bus", init, draw, on).on_mount(mounted) }
-
-pub fn islands(mut b: web.Bundle) { b.add(part()) }
+pub fn app() -> web.App<State, Msg, Opened> { web.App.from("bus", init, draw, on).on_mount(mounted).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out, true) }
