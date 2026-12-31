@@ -90,7 +90,8 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
 
 1. **Into the build.** Put `"apps/<app>/client"` back in `workspace.blood`'s `members` and the app back in the build's list (U3 says
    where). In `apps/<app>/client/package.blood`, the `web` dep's `rev` becomes `6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa`; then
-   `blood pkg lock`. `blood check apps/<app>/client` now shows what to change.
+   `blood pkg lock`. Runtime files load lazily by the island's `data-bw-feat` (`net`, `motion`, `host`): if the suite shows a
+   page error about importing `blood-host.js` (as `blood-net.js` once did in WebKit), the app's `index.html` names `host` too. `blood check apps/<app>/client` now shows what to change.
 2. **The island.** `pub fn part() -> web.Part<State, Msg, P>` becomes `pub fn app() -> web.App<State, Msg, P>`, built with
    `web.App.from(name, init, draw, on)`, then `.on_mount(mount)` and `.listen(listen)`. `islands`/`web.Bundle` go. The export:
    `pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }`,
@@ -139,7 +140,7 @@ compiler accepts (`sub.response(id)` per kept id, or `sub.responses` and a looku
 arrives, even when one key is asked again before the first answers, and a delivered id is forgotten. Tests in `asked_tests.blood`
 (two fetches on one key both answer; an answered id isn't kept). Document the exact shape for `listen` in "The recipe", step 4.
 
-### U2 The runtime from `6c5bf35`, and no patch (**ready**, medium; after: U0)
+### U2 The runtime from `6c5bf35`, and no patch (**landed**, medium; after: U0)
 Copy `js/blood-boot.js`, `blood-core.js`, `blood-net.js`, `blood-motion.js` and the new `blood-host.js` (blood-core imports it) from
 the pin into `vendor/blood-web/`, unpatched; delete `runtime.patch`; rewrite `vendor/blood-web/README.md` (pin, each file's SHA-256,
 "unchanged"). `tools/blood_web.mjs` copies the files a page needs (add `blood-host.js`) and its service worker keeps them offline.
@@ -189,3 +190,4 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
 - 2026-12-31: plan written.
 - 2026-12-31: U0 landed (`bw-upgrade` made from `main` at `50db2ad`). No app client is in `members`, so `./build.sh` fails at the
   previews until U3. Next: U1 and U2 (both after U0 only), then U3.
+- 2026-12-31: U2 landed: the runtime is blood-web `6c5bf35`'s five files, unchanged; `runtime.patch` is gone.

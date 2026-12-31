@@ -25,3 +25,6 @@ for them.
 `blood-boot.js` also gained the `data-bw-boot` attribute (`eager`, `visible`, `idle`, `interact`,
 `manual`) for when an island hydrates, and a click/form replay so a press before hydration still
 lands in Blood.
+
+To move to another commit: change `rev` in every `apps/*/client/package.blood` and `apps/asked`, copy these five files from
+it unchanged, update the table, and run `apps/highlights/tests/runtime_smoke.cjs` and each app's suites.
