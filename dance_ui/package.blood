@@ -2,7 +2,7 @@ Package {
     name: "dance_ui"
     deps: [
         Dep { name: "dance" }
-        Dep { name: "kit" }
+        Dep { name: "kit", allow_ffi: true }
         Dep { name: "txt" }
     ]
 }
