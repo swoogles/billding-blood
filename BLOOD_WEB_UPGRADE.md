@@ -300,7 +300,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U12 | santa | 10/7/0/0/1, 1009 | **landed** (seven keys in `asked`; the look `exchange-N` is heard only while it's the latest (`heard_as` with `changes`); the opening address is read in `mount`) |
 | U13 | feasts | 7/6/1/0/1, 1144 | **landed** (five keys in `asked`; each write under its operation id with `X-Op`, heard while it's flying; the poll timer in `listen`; the suite checks the offline queue holds the ops the page sent) |
 | U14 | openspaces | 13/8/1/0/1, 788 | Live updates |
-| U15 | trmnl | 8/5/3/1/0, 1029 | **ready** (five keys in `asked`; its three timers and Escape in `listen`; `main_el` → `main`) |
+| U15 | trmnl | 8/5/3/1/0, 1029 | **landed** (five keys in `asked`; its three timers and Escape in `listen`; `main_el` → `main`) |
 | U16 | sayings | 8/8/2/1/1, 1359 | |
 | U17 | lines | 11/6/0/6/1, 644 | Six shortcuts |
 | U18 | hali | 14/8/2/1/1, 1085 | |
@@ -360,3 +360,4 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
 - 2026-12-31: U15 ready (`task-U15`): TRMNL on blood-web `6c5bf35`, with `asked` and the three timers and Escape in `listen`. Its
   screenshots were compared with `main` (`../bb-baseline`, database `bb_task_base`, both browsers): the offline sheet's broken screen
   previews, the "Sent." toast over page content and WebKit's plain checkboxes and selects are on `main` too.
+- 2026-12-31: U15 landed: TRMNL.
