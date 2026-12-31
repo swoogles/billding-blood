@@ -31,6 +31,8 @@ pub enum Row<Msg> {
     Picture { link: str, about: str, high: f32 },
     /// A photo, the same, with soft rounded corners and nothing around it.
     Photo { link: str, about: str, high: f32 },
+    /// Pictures side by side, each `wide` and `high` with its caption, to press. Make them with [[Page.thumb_rows]].
+    Thumbs { tiles: Vec<Thumb<Msg>>, wide: f32, high: f32 },
     Title(str),
     Heading(str),
     Counted { name: str, left: u64 },
@@ -98,6 +100,7 @@ pub fn Row.height<Msg>(r: Row<Msg>) -> f32 {
         .Native(h) => h,
         .Picture { high, .. } | .Photo { high, .. } => high + 12.0,
         .Tiles { high, .. } => high + TILE_GAP,
+        .Thumbs { high, .. } => high + THUMB_GAP,
         .Title(_) => 60.0,
         .Heading(_) | .Counted { .. } => 40.0,
         .Fold { .. } => 2.0 * FOLD_SPACE + TAP + 6.0,
@@ -132,6 +135,9 @@ priv const CHECK_GAP: f32 = 12.0
 priv const FOLD_SPACE: f32 = 22.0
 priv const JUMP: f32 = 64.0
 priv const TILE_GAP: f32 = 10.0
+/// Between [[Row.Thumbs]], each way, and the line under each for its caption.
+pub const THUMB_GAP: f32 = 4.0
+pub const THUMB_CAPTION: f32 = 18.0
 
 priv const TABLE_GAP: f32 = 10.0
 priv const TABLE_LEFT: f32 = 140.0
@@ -332,6 +338,18 @@ pub fn Page.draw_row<Msg: std.Clone>(p: Page, mut v: ui.View<Msg>, look: Looks, 
                 for i in 0..tiles.len() {
                     let style = v.style(tile_style(tones[i]))
                     v.button_box(tiles[i].key, p.widths.fitted(tiles[i].label, HEAD_SIZE, true, w - 26.0), px(w), px(high), style, tiles[i].msg.clone())
+                }
+            }
+        },
+        .Thumbs { tiles, wide, high } => {
+            v.row("thumbs", ui.Box { w: .Fill, h: px(high), gap: THUMB_GAP }) { mut v =>
+                for t in tiles {
+                    v.col(t.key, ui.Box { w: px(wide), h: .Fill }) { mut v =>
+                        // The picture goes over this, so its words show only when there's none.
+                        v.button_box("open", p.widths.fitted(t.label, SMALL_SIZE, false, wide - 12.0), px(wide), px(high - THUMB_CAPTION), look.plain, t.msg.clone())
+                        if !t.badge.is_empty() { v.describe(0, t.badge) }
+                        v.text_box("caption", p.widths.fitted(t.badge, SMALL_SIZE, false, wide), px(wide), px(THUMB_CAPTION), look.small)
+                    }
                 }
             }
         },

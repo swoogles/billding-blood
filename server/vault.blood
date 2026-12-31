@@ -113,31 +113,59 @@ priv fn vault_site(req: http.Request) -> VaultSite {
 }
 
 @derive(std.Json)
-priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [], pending: Vec<VaultPending> = [] }
+priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [], pending: Vec<VaultPending> = [], more: bool = false }
 
+/// `thumb` is a link to its thumbnail, when it has one.
 @derive(std.Json)
 priv struct VaultItem {
     id: str, kind: str, mime: str, bytes: u64, name: str, added_by: str, date: str,
-    has_thumb: bool, width: u64, height: u64, seconds: Option<f64>,
+    has_thumb: bool, width: u64, height: u64, seconds: Option<f64>, thumb: str = "",
 }
 
-// Break ties with the id, including at the boundary between two pages.
-priv fn vault_items(before: str) -> Vec<VaultItem> needs { Db } fails { DbFailed } {
+/// How many come at a time, and how many at most when a page that has had several asks for them all again.
+priv const VAULT_PAGE: u64 = 200
+priv const VAULT_ALL: u64 = 5000
+
+/// Newest first: the page `before` an item, or with `upto`, everything down to that item, so a page that has loaded
+/// several can load them again at once. Ties are broken by id, so no item is on two pages or missed between them.
+/// An `upto` that's gone for good gives as many as `upto` may.
+pub struct VaultPage { pub before: str = "", pub upto: str = "" }
+
+priv fn vault_items(config: Config, page: VaultPage, now: i64) -> (Vec<VaultItem>, bool) needs { Db } fails { DbFailed } {
+    let most = if page.upto.is_empty() { VAULT_PAGE } else { VAULT_ALL }
     let found = Db.query("vault-items", """
+        WITH upto AS (SELECT coalesce(taken_at, added_at) AS at, id FROM vault.items WHERE id = $$2)
         SELECT id, kind, mime, bytes, name, added_by, to_json(coalesce(taken_at, added_at))#>>'{}',
-               has_thumb::int, coalesce(width, 0), coalesce(height, 0), seconds
+               has_thumb::int, coalesce(width, 0), coalesce(height, 0), seconds,
+               (NOT EXISTS (SELECT 1 FROM upto) OR (coalesce(taken_at, added_at), id) >= (SELECT at, id FROM upto))::int
         FROM vault.items WHERE deleted_at IS NULL AND ($$1 = '' OR
           (coalesce(taken_at, added_at), id) < (SELECT coalesce(taken_at, added_at), id FROM vault.items WHERE id = $$1))
-        ORDER BY coalesce(taken_at, added_at) DESC, id DESC LIMIT 200
-        """, [t(before)])?
+        ORDER BY coalesce(taken_at, added_at) DESC, id DESC LIMIT $$3::int
+        """, [t(page.before), t(page.upto), t("${most + 1}")])?
     let items: Vec<VaultItem> = []
+    let more = false
     for row in found.rows {
-        items.push(VaultItem { id: text_at(row, 0), kind: text_at(row, 1), mime: text_at(row, 2), bytes: number_at(row, 3),
+        // One past what was asked for only says there's more.
+        if items.len() == most || number_at(row, 11) == 0 { more = true; break }
+        let id = text_at(row, 0)
+        let has_thumb = number_at(row, 7) == 1
+        items.push(VaultItem { id: id.clone(), kind: text_at(row, 1), mime: text_at(row, 2), bytes: number_at(row, 3),
             name: text_at(row, 4), added_by: txt.first_name(text_at(row, 5)), date: text_at(row, 6),
-            has_thumb: number_at(row, 7) == 1, width: number_at(row, 8), height: number_at(row, 9),
-            seconds: if opt_at(row, 10) is .Some(s) { (try std.num.parse_f64(s)).ok() } else { .None } })
+            has_thumb, width: number_at(row, 8), height: number_at(row, 9),
+            seconds: if opt_at(row, 10) is .Some(s) { (try std.num.parse_f64(s)).ok() } else { .None },
+            thumb: if has_thumb && config.bucket is .Some(b) { thumb_link(b, id, now) } else { "" } })
     }
-    items
+    (items, more)
+}
+
+/// Thumbnail links last ten minutes. They're signed as of the start of the five minutes they're asked in, so asking
+/// again within them gives the same links, which the browser already has, and any link lasts five minutes at least.
+priv const THUMB_SECONDS: u64 = 600
+priv const THUMB_STEP: i64 = 300
+
+pub fn thumb_link(b: Bucket, id: str, now: i64) -> str {
+    let at = std.i64.div_floor(now, THUMB_STEP) * THUMB_STEP
+    b.link_at(std.time.Timestamp { ns: at * 1_000_000_000 }, "GET", "vault/thumbs/$id.jpg", THUMB_SECONDS, .None)
 }
 
 @derive(std.Json)
@@ -274,10 +302,11 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
     }
     let site = vault_site(req)
     let answer = if route == VAULT_LIST {
-        let before = asked(query_of(req), "before")
-        let items = if unlocked { vault_items(before)? } else { [] }
-        let pending = if unlocked && before.is_empty() { vault_pending(who)? } else { [] }
-        http.Response.json(200, VaultListed { locked: !unlocked, has_passkey: !passkey_ids(who)?.is_empty(), items, pending })
+        let page = VaultPage { before: asked(query_of(req), "before"), upto: asked(query_of(req), "upto") }
+        let none: Vec<VaultItem> = []
+        let (items, more) = if unlocked { vault_items(config, page, now)? } else { (none, false) }
+        let pending = if unlocked && page.before.is_empty() { vault_pending(who)? } else { [] }
+        http.Response.json(200, VaultListed { locked: !unlocked, has_passkey: !passkey_ids(who)?.is_empty(), items, pending, more })
     } else if route == VAULT_MAKE_OPTIONS {
         let had = passkey_ids(who)?
         if !may_add_passkey(!had.is_empty(), unlocked) { return vault_locked() }
@@ -300,7 +329,8 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         let point = add_passkey(site, challenge, proof, who, unlocked)?
         log("info", "vault-passkey", "added ${point.len()}", who)
         // Making it took a fingerprint, so the vault is open now.
-        return http.Response.json(200, VaultListed { locked: false, has_passkey: true, items: vault_items("")?, pending: vault_pending(who)? })
+        let (items, more) = vault_items(config, VaultPage {}, now)?
+        return http.Response.json(200, VaultListed { locked: false, has_passkey: true, items, pending: vault_pending(who)?, more })
             .with_added_header("Set-Cookie", cookie(config, CHALLENGE_COOKIE, "", 0))
             .with_added_header("Set-Cookie", unlock_cookie(config, who, now))
             .with_header("Cache-Control", "private, no-store")
@@ -309,7 +339,8 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         let challenge = challenge_taken(config, req, who, false, now)?
         unlock_with(site, challenge, proof, who)?
         log("info", "vault-unlock", "unlocked", who)
-        return http.Response.json(200, VaultListed { locked: false, has_passkey: true, items: vault_items("")?, pending: vault_pending(who)? })
+        let (items, more) = vault_items(config, VaultPage {}, now)?
+        return http.Response.json(200, VaultListed { locked: false, has_passkey: true, items, pending: vault_pending(who)?, more })
             .with_added_header("Set-Cookie", cookie(config, CHALLENGE_COOKIE, "", 0))
             .with_added_header("Set-Cookie", unlock_cookie(config, who, now))
             .with_header("Cache-Control", "private, no-store")

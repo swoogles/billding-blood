@@ -215,3 +215,15 @@ test "a film's length comes with its key" {
     assert key == "video-1" && seconds == 112.5
     assert film_length("FilmLength:video-1").is_none() && film_length("FilmLength:video-1 soon").is_none() && film_length("Other").is_none()
 }
+
+test "thumbnails go three to a row on a phone, more on a wider screen, and the last row takes what's left" {
+    let tiles: Vec<Thumb<u64>> = []
+    for i in 0..7 { tiles.push(Thumb { key: "$i", link: "", label: "$i", badge: "", msg: i }) }
+    let phone = page_of(390.0).thumb_rows(tiles)
+    assert phone.len() == 3
+    let .Thumbs { tiles: last, wide, high } = phone[2] else { assert false; return }
+    assert last.len() == 1 && last[0].key == "6" && high == wide + THUMB_CAPTION
+    assert 3.0 * wide + 2.0 * THUMB_GAP <= page_of(390.0).column() + 0.01
+    let .Thumbs { tiles: first, .. } = page_of(1200.0).thumb_rows(tiles)[0] else { assert false; return }
+    assert first.len() > 3
+}

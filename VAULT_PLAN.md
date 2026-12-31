@@ -50,9 +50,8 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 11b.** The thumbnail timeline. Video cards already have a temporary Watch button (11a) that opens the
-streamed player; 11c replaces it with the viewer. Keep the owner's unfinished uploads and their Resume and Cancel controls
-above the timeline. The first unlocked listing includes them as `pending`.
+**Next step: 11c.** The viewer. Tapping a video tile opens the streamed player already (11a/11b); a photo tile does
+nothing yet. Add a signed link to a photo's original, the shared photo viewer, date, "Added by", next/previous.
 
 ## Checklist
 
@@ -222,7 +221,7 @@ never depend on them.
   Dance's kept, offline playback is unchanged. Vault answers `GET /api/vault/items/{id}/file` with a signed link to the
   original, behind the unlock gate; closing or locking releases the media. The test bucket serves ranges and refuses
   expired links. Test Dance and Vault paths.
-- [ ] **11b. Thumbnail timeline.** Tiles grouped by month with shared picture/layout components, pagination without
+- [x] **11b. Thumbnail timeline.** Tiles grouped by month with shared picture/layout components, pagination without
   duplicates, placeholders for missing thumbnails, video durations and a video mark. Unfinished uploads keep Resume and
   Cancel above it. Thumbnail links signed for ten minutes. Auth and unlock gates unchanged.
 - [ ] **11c. Full-screen viewer.** A photo opens the shared photo viewer, a video the shared player. Capture date and
@@ -340,3 +339,4 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | 2026-12-30 | 10c | (this commit) | 10b shipped as `f6f66ba` (v307). Vault uses `sendParts` above 8 MiB. Hash slices on device, show confirmed bytes, pause/resume/cancel and reconcile after interruptions. Reselect the original after reload. Pending files arrive with the unlocked listing to avoid a second request racing Lock. Chromium and the local bucket exercise interruptions, wrong file, unlock, exact bytes and thumbnail. Physical Android suspension remains device-dependent. |
 | 2026-12-31 | plan | (this commit) | Bill revised the roadmap: loop-based clips move forward from Part G as 11d–11f, 11 split into 11a–11f, steps 12–19 and Part G restated. Shared video audit recorded above 11a. |
 | 2026-12-31 | 11a | (this commit) | `kit.Film.stream`: `path` answers `Bucket.streamed` (`{ url, seconds }`), the video plays from the bucket by ranges with `preload=metadata`, nothing goes to IndexedDB. A link is replaced 30 s before it runs out (on seek or play) or after an error (3 tries), at the same time and paused/playing state. An empty `link` hides "Share this part". `GET /api/vault/items/{id}/file` (1516) signs 15 minutes, behind the unlock gate, 404 for trash. Locking: a refused refresh lets go of the media and says "Unlock to watch this."; a 423, Lock or a locked listing closes the player. Found and fixed: `video.load()` on release fired `timeupdate` at 0 and erased Dance's remembered place. The test bucket now serves ranges (206) and refuses expired links (`hold.signedAfter`). Vault cards for videos have a temporary Watch button until 11c. |
+| 2026-12-31 | 11b | (this commit) | Shared `kit.Row.Thumbs`/`Page.thumb_rows` (`kit/pictures.blood`): square pictures side by side, at least three a row, a caption line (read out too), the item's name as a plain tile when there's no picture. `web/page.js` places them by their middle's distance from the column's, fetches each when within a screen of view, and keeps a shown tile when only its link's signature changes. Vault groups by month in Mountain time (`txt.mountain`), video tiles say "▶ 0:20". The listing signs each thumbnail for 600 s as of the start of its five minutes, so links repeat within them and last five minutes at least; an open vault lists itself again every four minutes. `more` now comes from the server, and `?upto=<id>` lists every page loaded at once, so looking again keeps them all, each once. "Added by" moves to the viewer (11c). |

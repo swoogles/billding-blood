@@ -1,7 +1,7 @@
 namespace client
 
 @derive(Copy)
-pub enum VaultMsg { Open, Lock, Add, More, Pick(u64), Discard(u64), Pause, Resume, Cancel, Watch(u64) }
+pub enum VaultMsg { Open, Lock, Add, More, Pick(u64), Discard(u64), Pause, Resume, Cancel, Show(u64) }
 
 @derive(std.Json)
 pub struct PendingOriginal { pub id: str, pub name: str }
@@ -9,8 +9,12 @@ pub struct PendingOriginal { pub id: str, pub name: str }
 @derive(std.Json)
 priv struct ResumeOriginal { resume: str }
 
+/// `date` is when it was taken, or else added. `thumb` is a link to its thumbnail for a few minutes, when it has one.
 @derive(std.Json)
-pub struct VaultItem { pub id: str, pub name: str, pub kind: str, pub added_by: str }
+pub struct VaultItem { pub id: str, pub name: str, pub kind: str, pub added_by: str, pub date: str = "", pub thumb: str = "", pub seconds: Option<f64> = .None }
+
+/// How often an open vault lists itself again, so thumbnail links (good for five minutes at least) never run out.
+priv const RELIST_MS: u64 = 240000
 
 pub struct Vault {
     pub locked: bool = true,
@@ -21,10 +25,12 @@ pub struct Vault {
     pub added: u64 = 0,
     pub pending: Vec<PendingOriginal> = [],
     pub transfer: str = "",
+    /// Which listing's timer is the live one: each listing starts another, and only the latest counts.
+    pub relists: u64 = 0,
 }
 
 @derive(std.Json)
-priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [], pending: Vec<PendingOriginal> = [] }
+priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [], pending: Vec<PendingOriginal> = [], more: bool = false }
 
 priv fn Model.vault_take(mut m: Model, body: str, append: bool) {
     let .Some(l) = (try std.json.decode<VaultListed>(body)).ok() else {
@@ -33,11 +39,23 @@ priv fn Model.vault_take(mut m: Model, body: str, append: bool) {
         return
     }
     if l.locked { m.page.stop_watching() }
-    if !append || l.locked { m.vault = Vault { locked: l.locked, has_passkey: l.has_passkey, pending: l.pending.clone() } }
-    m.vault.more = l.items.len() == 200
-    for item in l.items { m.vault.items.push(item.clone()) }
+    let relists = m.vault.relists + 1
+    if !append || l.locked { m.vault = Vault { locked: l.locked, has_passkey: l.has_passkey, pending: l.pending.clone(), relists } }
+    m.vault.more = l.more
+    // A page that crossed with an upload can repeat one: each is shown once.
+    for item in l.items { if !(m.vault.items.any { had => had.id == item.id }) { m.vault.items.push(item.clone()) } }
+    if !l.locked && !append {
+        m.vault.relists = relists
+        m.page.after("relist:$relists", RELIST_MS)
+    }
     m.vault.busy = .None
     m.page.stage = .Ready
+}
+
+/// The list as far as it's been loaded, so looking again keeps every page.
+priv fn Model.vault_path(m: Model) -> str {
+    if !m.vault.more && m.vault.items.len() <= 200 { return "/api/vault" }
+    "/api/vault?upto=${m.vault.items[m.vault.items.len() - 1].id}"
 }
 
 priv fn Model.vault_post(mut m: Model, key: str, path: str, body: str) {
@@ -62,7 +80,7 @@ priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
         } else {
             m.page.say("Added $n before stopping. ${if a.status == 423 { "Unlock to continue." } else { a.why() }}")
         }
-        if a.status != 423 && a.status != 401 { m.page.look_again("/api/vault"); return }
+        if a.status != 423 && a.status != 401 { m.page.look_again(m.vault_path()); return }
     }
     if a.status == 423 {
         m.page.look_away()
@@ -83,8 +101,13 @@ priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
         m.page.say(if a.key == "lock" { "Couldn't lock the vault. Try again." } else { a.why() })
         return
     }
+    if a.key.starts_with("relist:") {
+        if a.key != "relist:${m.vault.relists}" || m.vault.locked { return }
+        if m.vault.busy.is_none() { m.page.look_again(m.vault_path()) } else { m.page.after(a.key, RELIST_MS) }
+        return
+    }
     match a.key {
-        "discard" => { m.vault.busy = .None; m.page.look_again("/api/vault") },
+        "discard" => { m.vault.busy = .None; m.page.look_again(m.vault_path()) },
         "passkey-make" | "passkey-prove" => m.page.ask(kit.Request { op: a.key.clone(), key: "proof", body: a.body.clone() }),
         "proof" => m.vault_post("opened", if m.vault.has_passkey { "unlock" } else { "passkeys" }, a.body),
         "opened" | "more" => m.vault_take(a.body, a.key == "more"),
@@ -111,7 +134,7 @@ pub fn vault_heard(mut m: Model, e: kit.Event) -> bool {
             m.page.progress("Preparing upload…", 0, 1)
             m.page.send_straight("original", "/api/vault/items", files, about, 4000000000)
         },
-        .Look { back } => { if back && m.vault.busy.is_none() { m.page.look_again("/api/vault") } },
+        .Look { back } => { if back && m.vault.busy.is_none() { m.page.look_again(m.vault_path()) } },
         .Key("FilmClosed") => { m.page.film = ""; return true },
         .Key(_) | .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
         _ => return false,
@@ -137,7 +160,7 @@ pub fn update_vault(mut m: Model, msg: VaultMsg) {
             ]))
             return
         },
-        .Watch(i) => {
+        .Show(i) => {
             let .Some(item) = m.vault.items.get_view(i) else { return }
             if item.kind != "video" { return }
             // Played from the bucket a piece at a time and never kept here, and with nothing to share it by.

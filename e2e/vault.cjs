@@ -2,7 +2,7 @@
 // them). Node plays the phone for the route checks. Chrome's virtual authenticator drives the actual page.
 const crypto = require('crypto')
 const fs = require('fs'), path = require('path')
-const { run, sql, check, until, tree, tap, held, hold, uploads, down, up, serverErrors, PORT, LONG } = require('./harness.cjs')
+const { run, sql, check, until, tree, tap, held, hold, uploads, down, up, serverErrors, shot, PORT, LONG } = require('./harness.cjs')
 
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 const RP = 'vault.localhost', ORIGIN = `http://${RP}:${PORT}`
@@ -75,6 +75,23 @@ async function thumbnails(page, other, api, choose, list, unreadable) {
   await page.unroute('**/api/vault/thumbs')
 }
 
+// The timeline: thumbnails side by side under the month, a plain tile where there's none, and a video's length.
+async function timeline(page, api) {
+  const month = new Date().toLocaleString('en-US', { timeZone: 'America/Denver', month: 'long', year: 'numeric' })
+  await until('under this month', has(page, month, 'bars.webm', 'no-preview.png'))
+  const tiles = () => page.evaluate(() => [...document.querySelectorAll('#native img.tile')].map(i => ({ alt: i.alt, src: i.src, shown: i.complete && i.naturalWidth > 0, left: i.getBoundingClientRect().left })))
+  await until('thumbnails arrive in tiles', async () => (await tiles()).filter(t => t.shown && t.src.includes('/vault/thumbs/')).length >= 2)
+  const shown = await tiles()
+  await shot(page, 'vault-timeline')
+  check('side by side', new Set(shown.map(t => Math.round(t.left))).size > 1, shown)
+  check('one with no thumbnail is a plain tile with its name', !shown.some(t => t.alt === 'no-preview.png'))
+  check("a video says how long it is", await page.evaluate(() => document.getElementById('access').innerHTML.includes('▶ 0:20')))
+  const thumb = async () => (await api(page, 'GET', '/api/vault')).body.items.find(i => i.name === 'bars.webm').thumb
+  const [a, b] = [await thumb(), await thumb()]
+  const at = link => new URL(link).searchParams.get('X-Amz-Date')
+  check('thumbnail links last ten minutes, and stay the same for a while', new URL(a).searchParams.get('X-Amz-Expires') === '600' && (a === b || at(a) !== at(b)))
+}
+
 // A video is played straight from the bucket through short-lived links, never kept on the device, and asked for again
 // when its link runs out. Locking takes it away.
 async function playback(page, api) {
@@ -102,7 +119,7 @@ async function playback(page, api) {
   })
   const due = () => until('the last link is due to be replaced', async () => Date.now() > given + 1000)
   const ranges = hold.ranges
-  await tap(page, 'Watch')
+  await tap(page, 'bars.webm')
   await until('an expired link is replaced, and it plays from the bucket', () => film("v.currentTime > .3 && !v.paused && v.src.startsWith('http')"), LONG)
   check('asking for parts of it', asked === 2 && hold.ranges > ranges, { asked, ranges: hold.ranges })
   const words = await said()
@@ -186,7 +203,7 @@ async function phoneUpload(page, other, api) {
   await choose('Resume')
   await until('the resumed video is listed', async () => {
     const words = await tree(page)
-    return words.includes(file.name) && !words.includes('Unfinished upload') && words.includes('Added by Ana')
+    return words.includes(file.name) && !words.includes('Unfinished upload')
   })
   const item = (await api(page, 'GET', '/api/vault')).body.items.find(i => i.name === file.name)
   check('one first part, exact original and final thumbnail', attempts[1] === 1 && attempts[2] === 5 && item.has_thumb &&
@@ -275,7 +292,7 @@ async function originals(page, other, api) {
   hold.slow = 350
   await choose([photo, video])
   if (!process.env.BUCKET_NAME) await until('progress reaches the second original', async () => (await page.innerText('#progress')).includes('2 of 2'))
-  await until('both names and attribution appear', has(page, photo.name, video.name, 'Added by Ana'))
+  await until('both names appear', has(page, photo.name, video.name))
   hold.slow = 0
   check('the reminder follows a successful batch', (await page.innerText('#news')).includes("Added 2. Delete them from your phone's gallery"))
   const list = async (p, query = '') => (await api(p, 'GET', `/api/vault${query}`)).body.items
@@ -293,6 +310,7 @@ async function originals(page, other, api) {
     check('confirming twice saves once', (await confirm(page)).status === 204 && (await confirm(page)).status === 204 && (await list(page)).length === 3)
   }
   await thumbnails(page, other, api, choose, list, items)
+  await timeline(page, api)
   if (!process.env.BUCKET_NAME) await playback(page, api)
   await choose([{ ...photo, name: 'peak.jpg' }, { name: 'skip.txt', mimeType: 'text/plain', buffer: Buffer.from('skip') }])
   await until('a partial batch reports only confirmed files', async () => (await page.innerText('#news')).includes('Added 1 before stopping'))
@@ -309,11 +327,26 @@ async function originals(page, other, api) {
   await page.mouse.move(200, 400)
   await page.mouse.wheel(0, 50000)
   await until('the first page offers more', has(page, 'More'))
+  const second = page.waitForResponse(r => r.url().includes('/api/vault?before='))
   await tap(page, 'More')
-  await until('the last page extends the first', async () => {
+  await second
+  await page.mouse.wheel(0, 50000)
+  await until('the last page extends the first, to the end', async () => {
     const words = await tree(page)
-    return !words.includes('More') && words.includes('Added by Fam')
+    return !words.includes('More') && words.includes('photo')
   })
+  const again = page.waitForResponse(r => r.url().includes('/api/vault?upto='))
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    delete document.hidden
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const relisted = await (await again).json()
+  check('looking again brings every page loaded, each once', !relisted.more && relisted.items.length === new Set(relisted.items.map(i => i.id)).size &&
+    relisted.items.length === Number(sql('SELECT count(*) FROM vault.items WHERE deleted_at IS NULL')))
+  await page.mouse.wheel(0, -100000)
+  await until('back at the top', has(page, 'Add'))
 }
 
 run(async person => {

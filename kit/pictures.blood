@@ -8,6 +8,9 @@ priv struct Placed {
     top: f32,
     high: f32,
     photo: bool,
+    /// For one of several side by side: how far its middle is from the column's, and how wide it is.
+    left: f32 = 0.0,
+    wide: f32 = 0.0,
 }
 
 /// Puts the pictures in `rows` where those rows are, when either changed. Needs doing before [[Page.read_out]].
@@ -18,6 +21,13 @@ pub fn Page.place_pictures<Msg>(mut p: Page, rows: Vec<Row<Msg>>) {
             if i >= p.tops.len() { break }
             if rows[i] is .Picture { link, about, high } { all.push(Placed { link: link.clone(), about: about.clone(), top: p.tops[i], high, photo: false }) }
             if rows[i] is .Photo { link, about, high } { all.push(Placed { link: link.clone(), about: about.clone(), top: p.tops[i], high, photo: true }) }
+            if rows[i] is .Thumbs { tiles, wide, high } {
+                for j in 0..tiles.len() {
+                    if tiles[j].link.is_empty() { continue }
+                    let left = j.to_f32() * (wide + THUMB_GAP) + wide / 2.0 - p.column() / 2.0
+                    all.push(Placed { link: tiles[j].link.clone(), about: tiles[j].label.clone(), top: p.tops[i], high: high - THUMB_CAPTION, photo: false, left, wide })
+                }
+            }
         }
         let body = std.json.encode(all)
         if body != p.pictures {
@@ -34,4 +44,32 @@ pub fn Page.scroll_native(mut p: Page) {
     if offset == p.native_at { return }
     p.native_at = offset
     p.ask(Request { op: "native", body: "${ui.engine.points(offset)}" })
+}
+
+/// One of [[Row.Thumbs]]: a picture from `link` (none yet when empty: then `label` shows instead, as it's what it's called
+/// anyway), and `badge` under it, such as how long a video is.
+pub struct Thumb<Msg> {
+    pub key: str,
+    pub link: str,
+    pub label: str,
+    pub badge: str,
+    pub msg: Msg,
+}
+
+priv const THUMB_SMALLEST: f32 = 104.0
+
+/// As many to a row as fit, at least three, square, each with a line under it.
+pub fn Page.thumb_rows<Msg: std.Clone>(p: Page, tiles: Vec<Thumb<Msg>>) -> Vec<Row<Msg>> {
+    let room = p.column()
+    let n = std.num.max(3, ((room + THUMB_GAP) / (THUMB_SMALLEST + THUMB_GAP)).to_u64())
+    let wide = (room - (n - 1).to_f32() * THUMB_GAP) / n.to_f32()
+    let out: Vec<Row<Msg>> = []
+    let at: u64 = 0
+    while at < tiles.len() {
+        let some: Vec<Thumb<Msg>> = []
+        for i in at..std.num.min(at + n, tiles.len()) { some.push(tiles[i].clone()) }
+        out.push(.Thumbs { tiles: some, wide, high: wide + THUMB_CAPTION })
+        at += n
+    }
+    out
 }

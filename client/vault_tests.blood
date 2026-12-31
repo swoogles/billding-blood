@@ -1,0 +1,11 @@
+namespace client
+
+test "a video's length reads as a clock, and an unknown one says it's a video" {
+    assert length_of(.Some(20.4)) == "0:20" && length_of(.Some(62.0)) == "1:02" && length_of(.Some(3725.0)) == "1:02:05"
+    assert length_of(.None) == "Video"
+}
+
+test "the month is the family's, so a late evening isn't next month" {
+    assert month_of("2026-12-01T03:00:00Z") == "November 2026" && month_of("2026-12-31T23:00:00Z") == "December 2026"
+    assert month_of("") == "Undated"
+}

@@ -261,21 +261,38 @@ const dock = bottomBar(key => tell(EVENT.key, `Action:${key}`))
 const native = document.getElementById('native')
 // Each stays up until the one that takes its place has arrived.
 function pictures(all) {
-  while (native.children.length > all.length) native.lastChild.remove()
-  all.forEach(({ link, about, top, high, photo }, i) => {
+  while (native.children.length > all.length) { nearby.unobserve(native.lastChild); native.lastChild.remove() }
+  all.forEach(({ link, about, top, high, photo, left, wide }, i) => {
     const img = native.children[i] ?? native.appendChild(document.createElement('img'))
     img.alt = about
     img.classList.toggle('photo', !!photo)
+    // One of several side by side, by where its middle is from the column's.
+    img.classList.toggle('tile', !!wide)
+    img.style.left = wide ? `calc(50% + ${left}px)` : ''
+    img.style.width = wide ? `${wide}px` : ''
     img.style.top = `${top}px`
     img.style.height = `${high}px`
     if (img.link === link) return
+    // A tile already showing this file keeps it: only the link's signature changed.
+    const shown = wide && img.src && img.link?.split('?')[0] === link.split('?')[0]
     img.link = link
-    const next = new Image()
-    next.onload = () => { if (img.link === link) img.src = link }
-    next.onerror = () => console.warn(JSON.stringify({ stage: 'picture', detail: about }))
-    next.src = link
+    if (shown) return
+    if (wide) { img.removeAttribute('src'); return nearby.observe(img) }
+    fetchPicture(img, link, about)
   })
 }
+function fetchPicture(img, link, about) {
+  const next = new Image()
+  next.onload = () => { if (img.link === link) img.src = link }
+  next.onerror = () => console.warn(JSON.stringify({ stage: 'picture', detail: about }))
+  next.src = link
+}
+// There may be thousands of tiles: each is fetched once it's within a screen of being seen.
+const nearby = new IntersectionObserver(seen => seen.forEach(({ target, isIntersecting }) => {
+  if (!isIntersecting) return
+  nearby.unobserve(target)
+  if (target.link && !target.src) fetchPicture(target, target.link, target.alt)
+}), { rootMargin: '100% 0px' })
 // A frame of a moving drawing carries out what it's asked at once, and leaves the rest of the screen alone.
 const moving = drawing(native, seconds => {
   if (!app.event(EVENT.frame, String(seconds))) return
