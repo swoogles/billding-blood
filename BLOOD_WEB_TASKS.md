@@ -191,7 +191,7 @@ Easy ones first. Each says which files it may change.
 - `dance.wasm` is 935 KB because `apps/dance/client` carries the whole canvas `client` package ("### Dance" in the plan). Move what
   the island needs out of `client` so the island doesn't depend on it. Measure the size before and after; every Dance suite must pass.
 
-### T16 Flaky suites (**ready**: `at_once`, `hali/preview`, one of `list/preview`'s; the rest left, below)
+### T16 Flaky suites (**open**, medium: `at_once`, `hali/preview` and one of `list/preview`'s done; the rest left, below)
 - Done: `at_once`. The browser kept a connection open that it had sent nothing on, and Blood 0.0.26's http drain keeps such a
   connection until `drain_ms` (5 s, the test's limit). The test closes its pages before timing the stop; it's off `ALLOWED_TO_FAIL`.
 - Done: `hali/preview` ("and their phone is told"): opening the page has the calendars looked at, which raced the admin asking to
