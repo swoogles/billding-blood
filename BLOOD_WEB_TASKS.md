@@ -191,16 +191,21 @@ Easy ones first. Each says which files it may change.
 - `dance.wasm` is 935 KB because `apps/dance/client` carries the whole canvas `client` package ("### Dance" in the plan). Move what
   the island needs out of `client` so the island doesn't depend on it. Measure the size before and after; every Dance suite must pass.
 
-### T16 Flaky suites (**open**, medium: `at_once`, `hali/preview` and one of `list/preview`'s done; the rest left, below)
+### T16 Flaky suites (**open**, medium: `at_once`, `hali/preview` and one of `list/preview`'s and `feasts/preview@webkit`'s page error done; the rest left, below)
 - Done: `at_once`. The browser kept a connection open that it had sent nothing on, and Blood 0.0.26's http drain keeps such a
   connection until `drain_ms` (5 s, the test's limit). The test closes its pages before timing the stop; it's off `ALLOWED_TO_FAIL`.
 - Done: `hali/preview` ("and their phone is told"): opening the page has the calendars looked at, which raced the admin asking to
   be told. The admin asks first now.
 - Done: `list/preview` "nothing kept of who was here": a kept read answered after signing out made `list-next-data` again.
   `web/blood-web/sw.js` opens the cache before asking now, for every app; the test holds a read on a lock to show it.
-- `e2e/all.cjs` now prints how a flaky suite failed the first time.
-- Left: `feasts/preview@webkit` ("Importing a module script failed", a page error while the page goes offline or reloads),
-  `highlights/update@webkit`, and `list/preview@webkit` ("told who renamed it since" once in 10, and "the recipe it is for" once in 10 more). `bus/preview` passed 20 of 20.
+- `e2e/all.cjs` now prints how a flaky suite failed the first time, and a page error says after which check it came.
+- Done: `feasts/preview@webkit` "Importing a module script failed" (2 in 4, then 0 in 14): it came while `web/bar.js` sent the
+  stranger to `/ask`. blood-core imports `blood-net.js` when the island first asks, and nothing catches that failing on a page that
+  leaves. `tools/blood_web.mjs` gives every island `data-bw-feat="net"` now, so blood-boot loads it beside the WASM, where a failure
+  is caught (Bus and Lists say `net,motion`).
+- Left: `feasts/preview@webkit` once in 18 stopped at "Edit the title, steps and notes" just after "queue drained": no dialog came
+  (cause not found). `highlights/update@webkit` and `list/preview@webkit` passed 4 of 4 here, so nothing was found for them yet;
+  `list/preview@webkit` had "told who renamed it since" once in 10, and "the recipe it is for" once in 10 more. `bus/preview` passed 20 of 20.
   (`help/preview` is on its own branch.) `tools/ship.mjs` reruns a failed suite twice by itself, so they slow shipping rather than block it.
 - Take one at a time: run it 10 times (`for i in $(seq 10); do DB=… node e2e/all.cjs <suite>; done`), find why it fails, and fix
   the cause (in the test or the page), not by waiting longer. Then run it 10 more times.

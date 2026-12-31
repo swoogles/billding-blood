@@ -195,7 +195,7 @@ async function run(test, most = SUITE) {
       p.on('console', m => { if (m.type() === 'error' || process.env.CHATTY) p.log.push(m.text().slice(0, 220)) })
       // What WebKit says of a request to our own site that leaving the page cut short.
       const cut = e => /due to access control checks/.test(e) && String(e).includes('localhost')
-      p.on('pageerror', e => { if (cut(e)) return; p.log.push('PAGEERROR ' + e); check('no page errors', false, String(e)) })
+      p.on('pageerror', e => { if (cut(e)) return; p.log.push('PAGEERROR ' + e); check('no page errors', false, `${e}, after "${past}"`) })
       if (email) {
         await p.goto(`${site}/auth/signin?return=${encodeURIComponent(at)}`)
         await shot(p, 'sign-in')

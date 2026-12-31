@@ -28,7 +28,11 @@ export function site({ name, site, publicDir, module, icons, css, own = [], cach
   for (const f of fs.readdirSync(publicDir)) fs.copyFileSync(`${publicDir}/${f}`, `${site}/${f}`)
   for (const f of ['blood-boot.js', 'blood-core.js', 'blood-net.js', 'blood-motion.js']) fs.copyFileSync(`vendor/blood-web/${f}`, `${site}/${f}`)
   // The menu every app shares, as the canvas pages have it.
-  fs.writeFileSync(`${site}/index.html`, withParts(fs.readFileSync(`${publicDir}/index.html`, 'utf8')))
+  // blood-core imports blood-net.js (fetches, timers, routes) when the island first asks, and nothing catches that import failing: a
+  // page that leaves meanwhile, as web/bar.js sends a stranger to ask, is a page error in Safari. Every island uses it, so blood-boot
+  // loads it beside the WASM, where a failure is caught. An island that springs says data-bw-feat="net,motion" itself.
+  const page = withParts(fs.readFileSync(`${publicDir}/index.html`, 'utf8'))
+  fs.writeFileSync(`${site}/index.html`, page.replace(/(data-bw-island="[^"]*")(?![^>]*data-bw-feat)/g, '$1 data-bw-feat="net"'))
   for (const f of ['menu.js', 'bar.js', 'home.js', 'outbox.js', 'menu.css']) fs.copyFileSync(`web/${f}`, `${site}/${f}`)
   fs.copyFileSync('web/blood-web/start.js', `${site}/start.js`)
   if (fs.readFileSync(`${site}/index.html`, 'utf8').includes('bar.css"')) {
