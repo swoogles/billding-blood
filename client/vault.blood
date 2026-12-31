@@ -1,7 +1,7 @@
 namespace client
 
 @derive(Copy)
-pub enum VaultMsg { Open, Lock, Add, More, Pick(u64), Discard(u64), Pause, Resume, Cancel, Show(u64), DropClip(u64) }
+pub enum VaultMsg { Open, Lock, Add, More, Pick(u64), Discard(u64), Pause, Resume, Cancel, Show(u64), DropClip(u64), Camera }
 
 @derive(std.Json)
 pub struct PendingOriginal { pub id: str, pub name: str }
@@ -280,6 +280,13 @@ pub fn update_vault(mut m: Model, msg: VaultMsg) {
         .Add => {
             m.page.show_form(kit.a_form("originals", "Add photos and videos", "Originals up to 4 GB each.", "Add", [
                 kit.Field { label: "Photos and videos", kind: "files", accept: "image/*,video/*" },
+            ]))
+            return
+        },
+        .Camera => {
+            // The same originals, from the camera: one at a time, sent the same way, resumable and with its thumbnail.
+            m.page.show_form(kit.a_form("originals", "Take photo or video", "Kept full size, like any other.", "Add", [
+                kit.Field { label: "Photo or video", kind: "files", accept: "image/*,video/*", capture: "environment" },
             ]))
             return
         },

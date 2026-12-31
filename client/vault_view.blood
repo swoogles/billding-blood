@@ -28,6 +28,7 @@ pub fn Model.lay_out_vault(mut m: Model) {
     } else {
         rows.push(.Line { text: "", buttons: [
             kit.Button { key: "add", label: "Add", msg: .Vault(.Add), kind: .Primary },
+            kit.Button { key: "camera", label: "Take photo or video", msg: .Vault(.Camera), kind: .Plain },
             kit.Button { key: "lock", label: "Lock", msg: .Vault(.Lock), kind: .Plain },
         ] })
         for i in 0..m.vault.pending.len() {

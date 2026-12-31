@@ -50,7 +50,7 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 12.** "Take photo or video" through the same field with `capture`, resumable upload and thumbnail.
+**Next step: 13.** Expiring share links: `vault.links` exists (V1); add the routes, the viewer's Share, and "Shared links".
 
 **Before the canvas client is deleted** (the blood-web migration, BLOOD_WEB_PLAN.md), Vault needs a blood-web page: its
 screens are still `client/vault*.blood`. The server routes, `web/film.js`, `web/photos.js`, `web/files.js` and
@@ -246,7 +246,7 @@ never depend on them.
   is unchanged; the clip is viewed, shared and deleted separately, and deleting the original keeps finished clips.
   Dance can adopt the same API later without depending on Vault.
 
-- [ ] **12. Camera from inside the app.** "Take photo or video" with the existing field's `capture`, through the same
+- [x] **12. Camera from inside the app.** "Take photo or video" with the existing field's `capture`, through the same
   resumable upload and thumbnails. Nothing else.
 
 ### Part E: sharing and deleting
@@ -347,3 +347,4 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | 2026-12-31 | 11d | (this commit) | 11c shipped as `110b60d` (v311). In the shared player: "Loop from here"/"To here" (was "Repeat…"); the part's start – end · length above the controls; tenth-of-a-second nudges beside the half-second ones; a bar of the whole video with both ends draggable and arrow keys on them, letting go previewing as a nudge does; "Stop looping"/"Loop again" keep the part and "Clear" forgets it; shortest part still 0.5 s. `kit.Film.actions` puts the app's buttons beside a chosen part, answering Key("FilmAct:<action> <from> <to>"), read by `kit.film_act`. Dance's "Repeat this 8"/"Add the next 8" are unchanged; its tests say "Loop from here" and "Clear" now. Checked in `e2e/vault.cjs` on the streamed path. |
 | 2026-12-31 | 11e | (this commit) | 11d shipped as `aa20e93`. Generic: `media.clip_args` (`-ss` before a signed link with reconnect and a 30 s read timeout, re-encoded H.264 CRF 20/AAC 160k, shorter side ≤1080, faststart; ffmpeg's autorotation leaves it upright), `still_args`, `shape_args`/`shape_of`; `cut_clip` in `server/clipping.blood` checks the part (0.5 s to 15 min) and that the source exists, cuts in a temp dir it always removes, drops any outputs on failure, and never logs the link. `ClipRefused.again` separates retryable (bucket, memory) from not. Vault: `V3__clips.sql` (`vault.clips`, unique per maker/source/part; `items.clip_of`, not a foreign key), `server/vault_clips.blood` run by `keep_making` after Dance and Discuss work, awake like Dance's videos; 'making' restarts as 'waiting'; up to 3 tries 30 s apart; the item lands at the source's time plus the start. `e2e/vault_clips.cjs` (in the suite list; needs ffmpeg): length, sound, rotation, a non-key-frame start matched by frame, ranges used, source unchanged, restart, missing and non-video sources, cleanup, no links logged. |
 | 2026-12-31 | 11f | (this commit) | 11e shipped as `f1b5250`. `POST /api/vault/items/{id}/clips` (1517) checks the source is a live video and the part (`clip_problem`: 0.5 s to 15 min, not past the end), names an unnamed clip after its video and part (`clip_name`), and upserts on (maker, source, part): the same part again is the same clip, and a failed one waits again with its tries reset. `DELETE /api/vault/clips/{id}` (1518) forgets one waiting or failed. The unlocked listing carries `clips` not yet made. In the player, videos offer "Save as new clip" (a `kit.Film` action); its form shows the part ("0:06 – 0:07.2 · 1.2 s of …"), an optional name, and that the original stays. The timeline shows "Making clip…" (Cancel) or "Clip couldn't be made" with why (Dismiss), and looks again every 5 s while one is cut. A made clip is an item like any other, added by its maker, its own file and thumbnail; its original is never written and nothing references it, so deleting the original can't take the clip (trash, step 15, will test that). Dance can call `cut_clip` with its own keys. |
+| 2026-12-31 | 12 | (this commit) | "Take photo or video" beside Add: the same `originals` form with one `files` field, `capture: environment` (the field then takes one file), so it goes through the same upload, multipart over 8 MiB, and thumbnail. Tested by choosing a file for the capture field. |
