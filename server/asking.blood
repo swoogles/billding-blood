@@ -20,8 +20,18 @@ pub fn cut_to(text: str, most: u64) -> str {
 priv fn asker(config: Config, req: http.Request) -> Result<(AppInfo, str), http.Response> needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
     let .Some(app) = app_called(asked(query_of(req), "app")) else { return .Err(see("/")) }
     let .Some(me) = signed_in(config, req, "auth") else { return .Err(sign_in_page(config, 200, no_app(), "")) }
-    if grantable(app.name) is .Some(g) && has_all_of(config, me, g)? { return .Err(see(way_in(config, app.name))) }
+    if grantable(app.name) is .Some(g) && has_all_of(config, me, g)? {
+        // The app turned away someone else, signed in there: sending this one back would only bring them here again.
+        let there = asked(query_of(req), "who")
+        if there.is_empty() || canonical_email(there) == canonical_email(me) { return .Err(see(way_in(config, app.name))) }
+        return .Err(page_of(200, app.title.clone(), app_strip(config), elsewhere_page(config, app, there, me)))
+    }
     .Ok((app, me))
+}
+
+/// For someone signed in to `app` as `there`, who it turns away, and here as `me`, who it lets in.
+pub fn elsewhere_page(config: Config, app: AppInfo, there: str, me: str) -> str {
+    "<h1>${escaped(app.title)} has you signed in as ${escaped(there)}</h1><p>That address hasn't been let in. Here you're signed in as ${escaped(me)}, who has.</p><p><a href='${site_url(config, app.name)}$LOG_OUT'>Sign out of ${escaped(app.title)}</a>, then sign in as ${escaped(me)}.</p>"
 }
 
 pub fn ask_page(config: Config, req: http.Request) -> http.Response needs { Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed } {

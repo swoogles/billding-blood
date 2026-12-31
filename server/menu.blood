@@ -18,7 +18,8 @@ pub struct Menu {
     pub home: str,
     /// Starts a Claude Code session about this code, up to its prompt, for an admin; "" for anyone else.
     pub claude: str,
-    /// Where to ask to be let in, for someone the app this is for turns away; else "".
+    /// Where to ask to be let in, for someone the app this is for turns away; else "". It names who the app has signed in,
+    /// as the sign-in at the auth address can be someone else (asking.blood).
     pub ask: str,
     /// For an admin: how many are asking to get in, and the key their browser needs to be told of more.
     pub asking: u64,
@@ -42,7 +43,7 @@ pub fn menu_for(config: Config, app: str, who: Option<str>, apex: bool) -> Menu 
         places.push(Place { name: a.name.clone(), title: a.short.clone(), long: a.title.clone(), about: a.about.clone(), url: "${site_url_for(config, a.name, apex && a.name == app)}/" })
     }
     let me = who ?? ""
-    let menu = Menu { admin: "", claude: "", home: "${site_url(config, HOME)}/", who: me.clone(), ask: if inside || app == HOME || me.is_empty() { "" } else { "$auth/ask?app=$app" }, asking: 0, alerts: "", apps: places, highlights: "${site_url(config, "highlights")}/" }
+    let menu = Menu { admin: "", claude: "", home: "${site_url(config, HOME)}/", who: me.clone(), ask: if inside || app == HOME || me.is_empty() { "" } else { "$auth/ask?app=$app&who=${txt.url_part(me)}" }, asking: 0, alerts: "", apps: places, highlights: "${site_url(config, "highlights")}/" }
     if config.is_admin(me) {
         menu.admin = "$auth/admin"
         menu.claude = CLAUDE

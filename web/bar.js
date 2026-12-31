@@ -93,8 +93,13 @@ export function appBar(here, saved, leave, home, { display, drew = () => {}, oth
       const text = await r.text()
       saved.set('apps', text)
       read(text, true)
-      // Signed in, but not let into this app.
-      if (menu?.ask) location.replace(menu.ask)
+      // Signed in, but not let into this app. Never twice in a row: coming straight back means asking can't help, and the
+      // app says why itself.
+      const sent = Number(sessionStorage.getItem('bar.asked') ?? 0)
+      if (menu?.ask && Date.now() - sent > 30_000) {
+        sessionStorage.setItem('bar.asked', String(Date.now()))
+        location.replace(menu.ask)
+      }
     } catch (err) {
       console.error(JSON.stringify({ stage: 'bar-apps', detail: String(err) }))
       if (!menu) drew(null)

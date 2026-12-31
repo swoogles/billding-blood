@@ -2,7 +2,7 @@
 // them). Node plays the phone for the route checks. Chrome's virtual authenticator drives the actual page.
 const crypto = require('crypto')
 const fs = require('fs'), path = require('path')
-const { run, sql, check, until, tree, tap, held, hold, uploads, down, up, serverErrors, serverLog, shot, ready, PORT, LONG } = require('./harness.cjs')
+const { run, sql, check, until, tree, tap, held, hold, uploads, down, up, serverErrors, serverLog, shot, ready, nap, PORT, LONG } = require('./harness.cjs')
 
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 const RP = 'vault.localhost', ORIGIN = `http://${RP}:${PORT}`
@@ -571,6 +571,18 @@ run(async person => {
   const stranger = await person('vault', 'fam@example.com')
   await until('someone not in the group is turned away', () => stranger.url().includes('/ask'))
   check('and so is what they ask for', (await stranger.api('GET', '/api/vault')).status() === 403)
+  // Signed in at the auth address as someone who is let in: asking there doesn't send them back to be turned away again, for ever.
+  await stranger.goto(`http://auth.localhost:${PORT}/login`)
+  await stranger.fill('form[action^="/dev-login"] input', 'ana@example.com')
+  await stranger.click('form[action^="/dev-login"] button')
+  await stranger.waitForURL(u => !u.pathname.startsWith('/login'))
+  // As if a while later: the page sends someone to ask once in a while at most.
+  await stranger.addInitScript(() => { if (location.hostname.startsWith('vault.') && !sessionStorage.getItem('cleared')) { sessionStorage.clear(); sessionStorage.setItem('cleared', '1') } })
+  await stranger.goto(`${stranger.site}/`)
+  const page = async () => stranger.url().includes('auth.') ? await stranger.innerText('body').catch(() => '') : ''
+  await until('two people signed in: it says which, once', async () => (await page()).includes('Vault has you signed in as fam@example.com') && (await page()).includes('Sign out of Vault, then sign in as ana@example.com'))
+  await nap(1500)
+  check('and stays there', stranger.url().includes('/ask?app=vault&who='), stranger.url())
 
   sql(`DELETE FROM vault.uploads; DELETE FROM vault.items; DELETE FROM vault.passkeys; INSERT INTO auth.grants (email, target, granted_by) VALUES ('fam@example.com', 'group:vault', 'test')`)
   const member = await person('vault', 'fam@example.com')
