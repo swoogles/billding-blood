@@ -1194,7 +1194,8 @@ outside `apps/discuss`, `workspace.blood` and this file changed.
   release by `build.mjs`: `web/tape.js` (the microphone), `web/live.js` (the discussion's live stream, so others' changes arrive as on the
   canvas page), `web/files.js` `sendStraight` (the recording to the bucket). What was seen is kept and recalled under the canvas page's own
   keys, so both pages share them and signing out (`start()`'s menu) clears them. It also gives the player its source (the recording as a
-  blob URL), plays what was pressed for, shares the invite, and passes the clock's turns as props. `kept: []`: the worker keeps nothing,
+  blob URL), tells the island how many percent of what's being fetched has come (`fetching <Fetched>`, shown as the canvas page's
+  "Loading… n%" beside what was pressed, T14), plays what was pressed for, shares the invite, and passes the clock's turns as props. `kept: []`: the worker keeps nothing,
   because a prefix `/api/talks/` would also catch the live stream and the audio (ranged requests), which the worker would break.
 - **Tests:** `discuss_tests.blood` (9): addresses, the device's copy first then the server's (and never the other way), the countdown,
   no connection with and without a copy, 401, microphone → stick → recording, leaving asks first, a refused microphone or stick, a send
@@ -1214,7 +1215,7 @@ outside `apps/discuss`, `workspace.blood` and this file changed.
   copies (the canvas page shares at once, falling back to a dialog). The server's invite links still lead to the canvas page (`/join/…` →
   `/?join=`); the preview takes `?join=` too. Forms open in place, not as dialogs. Leaving a recording asks in place.
 - **Regressions:** turns and the episode play only with a connection (the canvas page keeps each whole on the device, `web/files.js`);
-  no "Loading… n%" while one loads; on WebKit, a turn pressed may need its play control pressed too (playing starts after the press's
+  on WebKit, a turn pressed may need its play control pressed too (playing starts after the press's
   handler); turn times use the reader's clock turns worked out when the page opens.
 - **Handwritten JS:** `adapter.js` 79 lines (clock 9, the bridge 6, the modules and orders 15, the player 13, sharing 16, imports and
   `start()` 8), on the canvas page's `tape.js`, `live.js` and `files.js`. The canvas app's own was `app.js`, 4 lines on the shared `page.js`.

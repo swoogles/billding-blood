@@ -138,6 +138,14 @@ pub struct Kept {
     pub body: str = ""
 }
 
+/// How much of the player's source has come, as web/files.js `fetchWhole` says it; `done` when it has, or never will.
+@derive(std.Json)
+pub struct Fetched {
+    pub src: str = ""
+    pub got: u64 = 0
+    pub done: bool = false
+}
+
 /// What sending a recording came to, as web/files.js `sendStraight` gives it.
 @derive(std.Json)
 pub struct Told {
@@ -178,6 +186,9 @@ pub struct State {
     pub tape: Tape = Tape {}
     /// What's in the player: "episode", "tape" for their own recording, a turn's id, or "".
     pub loaded: str = ""
+    /// The source adapter.js is fetching for the player, and how many percent of it has come.
+    pub fetching: str = ""
+    pub got: u64 = 0
     pub sending: bool = false
     /// Why the link they came by didn't let them in.
     pub refused: str = ""
@@ -197,7 +208,7 @@ pub enum Msg {
     Home(Result<web.Reply, web.FetchErr>)
     Viewed(Result<web.Reply, web.FetchErr>)
     Answered(Asked, Result<web.Reply, web.FetchErr>)
-    /// What adapter.js says: "kept <Kept>", "changed", "tape <Tape>", "sent <Told>", "sound away|failed" or "said <words>".
+    /// What adapter.js says: "kept <Kept>", "changed", "tape <Tape>", "sent <Told>", "fetching <Fetched>", "sound away|failed" or "said <words>".
     Heard(str)
     Tick(u64)
     Again
@@ -408,6 +419,11 @@ pub fn State.heard(mut s: State, said: str, mut c: web.Cmds<Msg>) {
     else if what == "away" { s.reconnecting = true }
     else if what == "back" { s.reconnecting = false }
     else if what == "tape" { s.taped(std.json.decode<Tape>(rest) catch { _ => Tape { state: "failed" } }, mut c) }
+    else if what == "fetching" {
+        let f = std.json.decode<Fetched>(rest) catch { _ => return }
+        s.fetching = if f.done { "" } else { f.src.clone() }
+        s.got = f.got
+    }
     else if what == "sent" { s.sent(std.json.decode<Told>(rest) catch { _ => Told {} }) }
     else if what == "sound" {
         s.hush()

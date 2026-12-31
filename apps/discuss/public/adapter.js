@@ -47,7 +47,12 @@ async function recording(src, signal) {
   const kept = await keptFile(key)
   if (signal.aborted || leaving) return
   if (kept?.version === version) return kept.blob
-  return (await fetchWhole({ key, version, path: src }, () => {}, signal)).blob
+  // How much has come, beside what was pressed, as the canvas page says it (discuss.client Fetched).
+  const fetching = (got, done = false) => { if (!signal.aborted) tell(`fetching ${JSON.stringify({ src, got, done })}`) }
+  fetching(0)
+  const { blob } = await fetchWhole({ key, version, path: src }, fetching, signal)
+  fetching(100, true)
+  return blob
 }
 let done = 0, own = '', request, leaving = false
 function stop() {

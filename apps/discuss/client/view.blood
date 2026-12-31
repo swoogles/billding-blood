@@ -150,6 +150,11 @@ pub fn State.source(s: State) -> str {
     else { "" }
 }
 
+/// What's beside something being fetched to play, as the canvas page says it.
+pub fn State.loading(s: State, key: str) -> str {
+    if s.loaded != key || s.fetching.is_empty() || s.fetching != s.source() { "" } else { "Loading… ${s.got}%" }
+}
+
 /// Something to hear: a card to press, and a line about it under it, as the canvas page has them.
 priv fn pick(mut v: web.View<Msg>, key: str, what: str, about: str, on: bool, move msg: Msg) {
     v.button(key, what, move msg, class: if on { "pick chosen" } else { "pick" })
@@ -190,7 +195,7 @@ priv fn talk(s: State, mut v: web.View<Msg>) {
         if !t.episode.is_empty() {
             v.section(key: "episode", label: "Episode so far") { v =>
                 v.h2() { v => v.text("Episode so far") }
-                pick(mut v, "episode", "Everything, joined · ${txt.minutes(t.length())}", "Cleaned up, with the silences taken out", s.loaded == "episode", .Episode)
+                pick(mut v, "episode", "Everything, joined · ${txt.minutes(t.length())}", txt.dotted(["Cleaned up, with the silences taken out", s.loading("episode")]), s.loaded == "episode", .Episode)
             }
         }
         v.section(key: "turns", label: "Turns") { v =>
@@ -200,7 +205,7 @@ priv fn talk(s: State, mut v: web.View<Msg>) {
                 for i in 0..t.turns.len() {
                     let turn = t.turns[i].clone()
                     let state = if turn.state == "waiting" || turn.state == "making" { "Being cleaned up" } else if turn.state == "raw" { "As recorded, and not in the episode" } else { "" }
-                    v.li(key: turn.id) { v => pick(mut v, "hear", "${if turn.mine { "You" } else { turn.by.clone() }} · ${txt.minutes(turn.seconds)}", txt.dotted([s.sent_at(turn.at), state.clone()]), s.loaded == turn.id, .Hear(i)) }
+                    v.li(key: turn.id) { v => pick(mut v, "hear", "${if turn.mine { "You" } else { turn.by.clone() }} · ${txt.minutes(turn.seconds)}", txt.dotted([s.sent_at(turn.at), state.clone(), s.loading(turn.id)]), s.loaded == turn.id, .Hear(i)) }
                 }
             }
         }

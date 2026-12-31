@@ -66,9 +66,16 @@ const pusher = http.createServer((q, r) => {
 const pushAt = path => `http://127.0.0.1:${pusher.address().port}${path}`
 
 // A bucket that takes and gives only by a link signed as S3 would have it, for what the link says. `held` is what's in it, by key;
-// `slow` holds each upload up for a while, and `refuse` is how many to break off.
+// `slow` holds each upload up for a while, and `refuse` is how many to break off. While `halfway` is part of a key, that file is given
+// only half at a time, the rest once `halfway` changes.
 const held = new Map(), KEEPER = { key: 'test', secret: 'test-secret' }
-const hold = { slow: 0, refuse: 0 }
+const hold = { slow: 0, refuse: 0, halfway: '' }
+function giveHalfway(r, bytes, part) {
+  r.setHeader('content-length', bytes.length)
+  r.writeHead(200).write(bytes.subarray(0, bytes.length >> 1))
+  const rest = setInterval(() => { if (hold.halfway !== part) { clearInterval(rest); r.end(bytes.subarray(bytes.length >> 1)) } }, 50)
+  r.on('close', () => clearInterval(rest))
+}
 const keeper = http.createServer((q, r) => {
   const url = new URL(q.url, 'http://x'), key = decodeURIComponent(url.pathname.slice(1)), say = (status, body = '') => r.writeHead(status).end(q.method === 'HEAD' ? undefined : body)
   r.setHeader('access-control-allow-origin', q.headers.origin ?? '*')
@@ -84,6 +91,7 @@ const keeper = http.createServer((q, r) => {
     q.on('data', d => parts.push(d)).on('end', () => setTimeout(() => { held.set(key, { type: q.headers['content-type'], bytes: Buffer.concat(parts) }); say(200) }, hold.slow))
   } else if (q.method === 'DELETE') { held.delete(key); say(204) }
   else if (!held.has(key)) say(404)
+  else if (q.method === 'GET' && hold.halfway && key.includes(hold.halfway)) { r.setHeader('content-type', held.get(key).type); giveHalfway(r, held.get(key).bytes, hold.halfway) }
   else { r.setHeader('content-type', held.get(key).type); r.writeHead(200).end(q.method === 'HEAD' ? undefined : held.get(key).bytes) }
 })
 // Named so that the bucket's name and host together are 127.0.0.1.

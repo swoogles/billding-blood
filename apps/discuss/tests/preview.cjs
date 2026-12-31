@@ -176,8 +176,16 @@ run(async person => {
   await until('it joins the episode once cleaned up', has(ana, 'Episode so far', 'Everything, joined · 0:01', 'Cleaned up, with the silences taken out'), 6000)
   await shot(ana, 'discuss-next-episode')
   const keptEpisode = () => ana.evaluate(async id => !!(await (await import('/next/files.js')).keptFile(`discuss-${id}`)), talk)
+  // While it loads, how much has come is beside it, as on the canvas page (BLOOD_WEB_TASKS.md, T14): the bucket gives half and waits.
+  hold.halfway = `${talk}/episode_draft`
   await press(ana, 'Everything, joined · 0:01')
+  const loading = async () => (await words(ana)).match(/Loading… (\d+)%/)?.[1]
+  await until('how much of it has loaded', async () => { const got = Number(await loading()); return got > 0 && got < 100 })
+  check('beside the episode', (await ana.locator('#discuss section[aria-label="Episode so far"] .about').textContent()).startsWith('Cleaned up, with the silences taken out · Loading… '))
+  await shot(ana, 'discuss-next-episode-loading')
+  hold.halfway = ''
   await until('the whole episode is kept', keptEpisode)
+  await until('and the percentage goes once it has', async () => (await loading()) === undefined)
   if (!webkit) await until('the episode plays', () => playing(ana))
 
   // Thrown away.

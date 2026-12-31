@@ -144,3 +144,17 @@ test "a bad invite goes back to their own page and says why" {
     on(mut s, .Answered(.Joined, ok(std.json.encode(view("t")))), mut c)
     assert s.place.talk == "t" && s.load == .Ready && s.refused.is_empty()
 }
+
+test "how much of what's being fetched has come is beside it, until it has" {
+    let s = on_talk("t")
+    let c = web.Cmds.new<Msg>()
+    s.talk.view = discuss.View { id: "t", topic: "Tea or coffee", episode: "v1" }
+    on(mut s, .Episode, mut c)
+    let src = s.source()
+    on(mut s, .Heard("fetching ${std.json.encode(Fetched { src: src.clone(), got: 40 })}"), mut c)
+    assert s.loading("episode") == "Loading… 40%"
+    on(mut s, .Heard("fetching ${std.json.encode(Fetched { src: "elsewhere", got: 70 })}"), mut c)
+    assert s.loading("episode") == ""
+    on(mut s, .Heard("fetching ${std.json.encode(Fetched { src: src.clone(), got: 100, done: true })}"), mut c)
+    assert s.loading("episode") == ""
+}
