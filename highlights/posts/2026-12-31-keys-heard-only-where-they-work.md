@@ -1,6 +1,6 @@
 # Keys heard only where they work
 app: Lines
-source: apps/lines/client/lines.blood@d23f134
+source: apps/lines/client/lines.blood@c08653a
 
 Everything the Lines page listens for is declared in one function, worked out again from the state after every change. Escape cancels the add form only while it's open. The arrow keys step through lines only while you're practicing. When a screen goes, its keys go with it, because nothing declares them any more. There's nothing to unhook and nothing left listening by mistake.
 
