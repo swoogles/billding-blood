@@ -1,7 +1,7 @@
 namespace openspaces.client
 
-priv fn answer(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
-    .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) })
+priv fn answer(status: u16, body: str) -> Result<web.Response, web.NetError> {
+    .Ok(web.Response { status, headers: [], body: std.bytes.of_str(body) })
 }
 
 test "a topic opened on the schedule keeps that route" {
@@ -16,8 +16,8 @@ test "an event requested before a vote cannot undo it" {
     let before = std.json.encode(s.seen.event)
     let c = web.Cmds.new<Msg>()
     on(mut s, .Act(.Vote("7", true)), mut c)
-    assert c.host[0].url == "/api/event/topics/7/vote"
-    assert c.host[0].headers[0] == ("X-Op", "session-1")
+    assert s.asked.sent() == ["PUT /api/event/topics/7/vote"]
+    assert s.asked.inflight[0].req.headers[0] == ("X-Op", "session-1")
     on(mut s, .Got(answer(200, before)), mut c)
     on(mut s, .Wrote(answer(202, "")), mut c)
     assert s.waiting
@@ -29,9 +29,9 @@ test "a room change carries the original slot, even after another page moves the
     s.seen.event.topics = [openspaces.Topic { id: "7", by: "host", title: "Naming things", slot: 12 }]
     let c = web.Cmds.new<Msg>()
     on(mut s, .Act(.PlaceTopic("7", 10, 15)), mut c)
-    assert c.host[0].url == "/api/event/topics/7/slot"
+    assert s.asked.sent() == ["PUT /api/event/topics/7/slot"]
     assert s.seen.event.topics[0].slot == 15
-    assert std.json.encode(openspaces.Placement { from: 10, to: 15 }) == std.text.from_utf8_lossy(c.host[0].body)
+    assert std.json.encode(openspaces.Placement { from: 10, to: 15 }) == s.asked.body("write")
 }
 
 test "sharing, demo guests and drawing seats never enter the retry queue" {
@@ -40,6 +40,53 @@ test "sharing, demo guests and drawing seats never enter the retry queue" {
     on(mut s, .Act(.Stop), mut c)
     on(mut s, .Act(.Demo(true, false)), mut c)
     on(mut s, .Act(.Draw), mut c)
-    assert c.host.len() == 3
-    for h in c.host { for (name, _) in h.headers { assert name != "X-Op" } }
+    assert c.host_count() == 3u64
+    for f in s.asked.inflight { for (name, _) in f.req.headers { assert name != "X-Op" } }
+}
+
+test "the look-again timer runs only while the page is quiet, and sooner when it's waiting" {
+    let quiet = State { load: .Ready, reading: false, turns: 3 }
+    let sub = web.Subs.new<Msg>()
+    listen(quiet, mut sub)
+    assert sub.timer_ms("look-3") == .Some(60_000u32)
+    let waiting = State { load: .Ready, reading: false, turns: 3, waiting: true }
+    let sub2 = web.Subs.new<Msg>()
+    listen(waiting, mut sub2)
+    assert sub2.timer_ms("look-3") == .Some(2_000u32)
+    let busy = State { load: .Ready, reading: true, turns: 3 }
+    let sub3 = web.Subs.new<Msg>()
+    listen(busy, mut sub3)
+    assert !sub3.has_timer("look-3")
+}
+
+test "the address the page opened on is its place, and a later one moves it" {
+    let page = web.TestApp.new(app(), Opened {}, web.Env { path: "/next/index.html", query: "?screen=schedule" })?
+    assert page.state().place == Place { screen: "schedule" }
+    page.emit_route("/next/index.html?screen=activities")
+    assert page.state().place == Place { screen: "activities" }
+}
+
+test "the look-again timer asks for the event again once the page is quiet" {
+    let page = web.TestApp.new(app(), Opened {})?
+    let event = page.pending_fetches()[0u64].0
+    page.reply_text(event, 200u16, std.json.encode(openspaces.Event {}))
+    assert !page.state().reading
+    page.tick("look-1")
+    assert page.state().reading
+}
+
+test "a sharing answer for a turn the page has moved past isn't heard" {
+    let page = web.TestApp.new(app(), Opened {}, web.Env { path: "/next/index.html" })?
+    let event = page.pending_fetches()[0u64].0
+    page.reply_text(event, 200u16, std.json.encode(openspaces.Event {}))
+    let stale = page.pending_fetches()[0u64].0
+    page.send(.Refresh)
+    let again = page.pending_fetches()[1u64].0
+    page.reply_text(again, 200u16, std.json.encode(openspaces.Event {}))
+    let people = std.json.encode(openspaces.Nearby { people: [openspaces.Sharing { name: "Ana", latitude: 1.0, longitude: 2.0, accuracy: 15.0, minutes: 30 }] })
+    page.reply_text(stale, 200u16, people.clone())
+    assert page.state().seen.nearby.people.is_empty()
+    let current = page.pending_fetches()[0u64].0
+    page.reply_text(current, 200u16, people)
+    assert page.state().seen.nearby.people.len() == 1u64
 }

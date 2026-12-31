@@ -5,7 +5,8 @@ priv fn State.send(mut s: State, method: web.Method, path: str, body: str, mut c
     s.made += 1
     s.writing = true
     let headers: Vec<(str, str)> = if path == "/talks/draw" { [] } else { [("X-Op", "${s.seed}-${s.made}")] }
-    c.fetch("write", "$API$path", web.FetchOptions { method, headers, body: .Json(body.clone()) })
+    let req = web.Request { method, url: "$API$path", body: .Json(body.clone()), headers }
+    s.asked.fetch(mut c, "write", move req)
 }
 
 fn State.act(mut s: State, a: Action, mut c: web.Cmds<Msg>) {
@@ -32,16 +33,16 @@ fn State.act(mut s: State, a: Action, mut c: web.Cmds<Msg>) {
         .Draw => s.send(.Post, "/talks/draw", "{}", mut c),
         .Stop => {
             s.locating = true
-            c.fetch("location", "$API/where", web.FetchOptions { method: .Delete })
+            s.asked.fetch(mut c, "location", web.Request.delete("$API/where"))
         },
         .Demo(topics, projects) => {
             s.changing_demo = true
             let demo = openspaces.Chaos { allowed: true, topics, projects }
-            c.fetch("change-demo", "$API/demo", web.FetchOptions { method: .Put, body: .Json(std.json.encode(demo)) })
+            s.asked.fetch(mut c, "change-demo", web.Request.put_json("$API/demo", demo))
         },
         .Clear => {
             s.changing_demo = true
-            c.fetch("change-demo", "$API/demo", web.FetchOptions { method: .Delete })
+            s.asked.fetch(mut c, "change-demo", web.Request.delete("$API/demo"))
         },
     }
 }

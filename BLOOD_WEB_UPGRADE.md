@@ -108,7 +108,7 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    the key: `s.asked.fetch(mut c, "key", web.Request.get(url))` or `web.Request.post_json(url, value)`, `.put_json`, `.delete`,
    `web.Request.post(url, .Form(f))`. A function that fetched with only `c` in hand now needs `mut s` (or `mut s.asked`) too. A method chosen at run time (Discuss's
    `change`, from a `web.Method` value) builds the request as a struct, `web.Request { method, url: path.clone(), body: if body.is_empty() { .None } else { .Json(body.clone()) } }`,
-   then `s.asked.fetch(mut c, key, move req)`; `web.Request.post(url, .Json(s))` takes a body already encoded. Keep `.Json` even for an empty body when the old `FetchOptions` sent one (Santa's `change`).
+   then `s.asked.fetch(mut c, key, move req)`; `web.Request.post(url, .Json(s))` takes a body already encoded. Keep `.Json` even for an empty body when the old `FetchOptions` sent one (Santa's `change`). A request that sent headers too (OpenSpaces' `X-Op`) sets its `headers` field in that struct.
    `c.abort("key")` becomes `s.asked.abort(mut c, "key")` (U10 added it to `asked`): it cancels each fetch under that key still in flight.
    The aborted fetch still answers (`.Err(.Aborted)`), so its arm ignores that as it did before, and its flight stays until then. A
    `State` rebuilt from scratch (`s = State { … }`, as Help's sign-out does) takes `asked` out first with `std.mem.take(mut s.asked)` and
@@ -131,7 +131,7 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    **The address the page opened on is no longer sent as a route.** The old `runtime.patch` sent it; upstream fills `web.Env` instead
    (`env.path` is `location.pathname`, `env.query` is `location.search` *with* its `?`). So an app with `v.on_route` also reads it in
    `mount`, which needs `env` (not `_env`), `mut s` and `mut c`: `on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)`, or
-   `web.Route.parse<Place>("${env.path}${env.query}")` for a `Route` with no helper. Without this, School's share-in test failed
+   `web.Route.parse<Place>("${env.path}${env.query}")` for a `Route` with no helper. A route type that has its own `parse` (OpenSpaces' `Place`) reads it as `on(mut s, .Went(Place.parse("${env.path}${env.query}") ?? Place {}), mut c)`. Without this, School's share-in test failed
    ("the share is read false"). Put a test on it (School's "a share in the address the page opened on waits to be read").
    A `State` that derives `web.Wire` keeps deriving it with `asked` in it: `Asked` derives Wire too (Santa's and Trmnl's do).
    A fetch with headers is the struct form, `web.Request { method, url, body, headers }` (Trmnl's `tell`, whose `x-op` header says
@@ -161,7 +161,7 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    one function for every key is also the easy way to write a key made of parts (`"original-$id"`, Vault's `Did.key()`s).
    A key that names the state it was asked in (Santa's look, `"exchange-${s.run.changes}"`, which a later change overtakes) gets that
    state passed to the same function: `heard_as(key, s.run.changes, move result)`, whose last arm is
-   `_ => if key == "exchange-$changes" { .Some(.Looked(move r)) } else { .None }`.
+   `_ => if key == "exchange-$changes" { .Some(.Looked(move r)) } else { .None }`. When the key's condition is more than one field (OpenSpaces' `where-N` only while `!s.locating`, `demo-N` only while `!s.changing_demo`), pass the whole state instead, `heard_as(s, key, move result)`, and check each field in its arms.
    An app whose `on` does work around every message (Lists animates what each one moved) handles `.Asked` first, before that
    work, and sends a key nothing waits on (Lists' `keep-list`, which had no `on_fetch`) nowhere: `c.skip_draw(); return`.
    `web.net.events(mut v, key, url, web.net.StreamOptions { … })` → `sub.events(key, url, web.StreamOptions { events: [...] })`,
@@ -171,7 +171,7 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    Tests that called `on` with a fresh `Cmds` to see only the new fetches now read what's past a point in `s.asked.sent()` (Vault's
    `requests(s, from)`), since a reply sent straight to `on` never takes its fetch off.
     A stream that an adapter.js opens (Discuss's `web/live.js`, which adapter.js listens with) isn't blood-web's and stays in the
-    adapter; only a `web.net.events` moves to `sub.events`. Discuss's `draw` declared three timers (`again-`, `tick-`, `said-`); all
+    adapter; only a `web.net.events` moves to `sub.events`. OpenSpaces is the same case: its view sets `data-live` on the hidden field, `adapter.js` opens the stream, and `listen` has no `sub.events`. Discuss's `draw` declared three timers (`again-`, `tick-`, `said-`); all
     three moved into `listen` under the `if`s they had in `draw`.
     A key made at run time that `draw` declared per fetch (Feasts' `for key in s.flying { v.on_fetch(key) … }`, a write under its operation
     id) isn't a `listen` arm of its own: the `.Asked` arm's catch-all takes it, `_ => { if s.flying.contains(key.clone()) { on(mut s,
@@ -189,6 +189,7 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    - what was fetched: `s.asked.sent() == ["POST /api/menus"]` (every fetch still waiting, oldest first) and `s.asked.body("read")`
      (the newest body under that key, as text). `asked` keeps each request until its answer, for this.
    - how many commands of any kind: `c.host_count()`. "Nothing more was sent" is `c.host_count() == 0`.
+   - what a request carried: `s.asked.inflight[i].req.headers` (each `Asked.Flight` keeps its request until its answer), e.g. OpenSpaces' `X-Op`.
    - which kind (a focus, a navigate): not readable. For a navigate, drive the app with `web.TestApp` (`app.navigations()`). For a
      focus, count it and say so in a comment, as School's "opening the add form moves the keyboard into its field" does; the
      browser suite checks where the keyboard is.
@@ -214,7 +215,7 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    Write at least one `listen` test and one `TestApp` test, as School does. Never drop an assertion that still can be made. Dance's tests only call `on` with `web.Cmds.new<Msg>()`, and need no change.
    Write at least one `listen` test and one `TestApp` test, as School does. Two traps Discuss hit: `let` is mutable until it's borrowed
    (`let mut s` is refused; write `let s = …` then `s.left = 5`), and a test that binds its TestApp to `app` can't call `app()` again
-   in that test (name the first `page`). Each `listen` call in a test gets its own State. Never drop an assertion that still can be made. Dance's tests only call `on` with `web.Cmds.new<Msg>()`, and need no change.
+   in that test (name the first `page`). `app.fetches()` lists every fetch since the app opened, answered or not: an id that's still waiting is `app.pending_fetches()[i].0`. And a `State { … }` literal keeps the defaults of what it doesn't name: `reading` starts `true`, so a timer test of a quiet page writes `reading: false`. Each `listen` call in a test gets its own State. Never drop an assertion that still can be made. Dance's tests only call `on` with `web.Cmds.new<Msg>()`, and need no change.
 7. **Its page.** `apps/<app>/public/` JS (adapter.js) talks to the island only through `web/blood-web/start.js` and hidden fields;
    that shouldn't change. If the suite shows a page error from the runtime, compare with School.
 8. **Check, look, land** as above. Screenshots: `SHOTS=out/shots` keeps both browsers' now, WebKit's as `<name>@webkit.png`. `shot()` in
@@ -299,7 +300,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U11 | discuss | 3/8/3/0/1, 1003 | **landed** (eight fetch keys in `asked`; the address read in `mount`; the three timers in `listen`; its live stream stays in adapter.js, as the recipe says; `discuss/` passes twice in both browsers) |
 | U12 | santa | 10/7/0/0/1, 1009 | **landed** (seven keys in `asked`; the look `exchange-N` is heard only while it's the latest (`heard_as` with `changes`); the opening address is read in `mount`) |
 | U13 | feasts | 7/6/1/0/1, 1144 | **landed** (five keys in `asked`; each write under its operation id with `X-Op`, heard while it's flying; the poll timer in `listen`; the suite checks the offline queue holds the ops the page sent) |
-| U14 | openspaces | 13/8/1/0/1, 788 | Live updates |
+| U14 | openspaces | 13/8/1/0/1, 788 | **landed** (live updates: the stream stays in `adapter.js`, so no `sub.events`; eight keys in `asked`; `where-N`/`demo-N` by `heard_as(s, …)`; the look timer and the opening address in `listen`/`mount`) |
 | U15 | trmnl | 8/5/3/1/0, 1029 | **landed** (five keys in `asked`; its three timers and Escape in `listen`; `main_el` → `main`) |
 | U16 | sayings | 8/8/2/1/1, 1359 | |
 | U17 | lines | 11/6/0/6/1, 644 | Six shortcuts |

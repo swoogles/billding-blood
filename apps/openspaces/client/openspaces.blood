@@ -113,23 +113,27 @@ pub struct State {
     /// Retire the old fetch handlers before a change. Even a read answered after the change can't reverse it.
     pub where_turn: u64 = 0
     pub demo_turn: u64 = 0
+    /// The fetches waiting for an answer, each under its key ("event", "where-N", "demo-N", …).
+    pub asked: asked.Asked = asked.Asked {}
 }
 
 pub enum Msg {
     Went(Place)
     Heard(str)
     Refresh
-    Kept(Result<web.Reply, web.FetchErr>)
-    Queued(Result<web.Reply, web.FetchErr>)
-    Got(Result<web.Reply, web.FetchErr>)
-    Wrote(Result<web.Reply, web.FetchErr>)
-    Nearby(bool, Result<web.Reply, web.FetchErr>)
-    Demo(bool, Result<web.Reply, web.FetchErr>)
+    Kept(Result<web.Response, web.NetError>)
+    Queued(Result<web.Response, web.NetError>)
+    Got(Result<web.Response, web.NetError>)
+    Wrote(Result<web.Response, web.NetError>)
+    Nearby(bool, Result<web.Response, web.NetError>)
+    Demo(bool, Result<web.Response, web.NetError>)
     Open(Sheet, str, str)
     Typed(str)
     Submit(web.Form)
     Act(Action)
     Locate
+    /// An answer to any fetch, sent on by its key as one of the messages above.
+    Asked(asked.Asked.Reply)
 }
 
 pub fn init(move o: Opened) -> State {
@@ -137,8 +141,35 @@ pub fn init(move o: Opened) -> State {
     State { seed: parts.get_cloned(0) ?? "", now: parts.get_cloned(1) ?? "", controlled: (parts.get_cloned(2) ?? "") == "true" }
 }
 
-pub fn mount(mut s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
-    if s.controlled { c.fetch("kept", "$API?kept") } else { c.fetch("event", API) }
+pub fn mount(mut s: State, env: web.Env, mut c: web.Cmds<Msg>) {
+    if s.controlled { s.asked.fetch(mut c, "kept", web.Request.get("$API?kept")) } else { s.asked.fetch(mut c, "event", web.Request.get(API)) }
+    // The address the page opened on isn't sent as a route any more: the place it names is read here.
+    on(mut s, .Went(Place.parse("${env.path}${env.query}") ?? Place {}), mut c)
+}
+
+/// Everything the page hears besides presses: its address, each fetch's answer, and the look-again timer.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    sub.route { move place: Place => .Went(move place) }
+    s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+    if !s.reading && !s.writing && s.load != .SignedOut {
+        sub.after("look-${s.turns}", std.time.seconds(if s.waiting || s.away { 2 } else { 60 }), .Refresh)
+    }
+}
+
+/// The message an answer under `key` is heard as. The `where-N` and `demo-N` answers count only while they're the latest asked for,
+/// and no sharing or demo change is on its way: the keys name the turn they were asked on.
+priv fn heard_as(s: State, key: str, move r: Result<web.Response, web.NetError>) -> Option<Msg> {
+    match key {
+        "kept" => .Some(.Kept(move r)),
+        "queued" => .Some(.Queued(move r)),
+        "event" => .Some(.Got(move r)),
+        "write" => .Some(.Wrote(move r)),
+        "location" => .Some(.Nearby(true, move r)),
+        "change-demo" => .Some(.Demo(true, move r)),
+        _ => if key == "where-${s.where_turn}" && !s.locating { .Some(.Nearby(false, move r)) }
+            else if key == "demo-${s.demo_turn}" && !s.changing_demo { .Some(.Demo(false, move r)) }
+            else { .None },
+    }
 }
 
 /// Coalesce live notices during reads and writes. A late read must never undo an optimistic vote.
@@ -146,7 +177,7 @@ fn State.refresh(mut s: State, mut c: web.Cmds<Msg>) {
     if s.reading || s.writing { s.again = true; return }
     s.reading = true
     s.again = false
-    if s.controlled { c.fetch("queued", "$API/topics?queued") } else { c.fetch("event", API) }
+    if s.controlled { s.asked.fetch(mut c, "queued", web.Request.get("$API/topics?queued")) } else { s.asked.fetch(mut c, "event", web.Request.get(API)) }
 }
 
 priv fn State.finished(mut s: State, mut c: web.Cmds<Msg>) {
@@ -155,9 +186,10 @@ priv fn State.finished(mut s: State, mut c: web.Cmds<Msg>) {
     if s.again { s.refresh(mut c) }
 }
 
-fn State.keep(s: State, mut c: web.Cmds<Msg>) {
+fn State.keep(mut s: State, mut c: web.Cmds<Msg>) {
     if !s.controlled { return }
-    c.fetch("keep", "$API?keep", web.FetchOptions { method: .Put, body: .Json(std.json.encode(s.seen.event)) })
+    let event = s.seen.event.clone()
+    s.asked.fetch(mut c, "keep", web.Request.put_json("$API?keep", event))
 }
 
 priv fn State.take(mut s: State, body: str, kept: bool, mut c: web.Cmds<Msg>) {
@@ -176,15 +208,15 @@ priv fn State.take(mut s: State, body: str, kept: bool, mut c: web.Cmds<Msg>) {
     }
     if !s.locating {
         s.where_turn += 1
-        c.fetch("where-${s.where_turn}", "$API/where")
+        s.asked.fetch(mut c, "where-${s.where_turn}", web.Request.get("$API/where"))
     }
     if s.seen.event.admin && !s.changing_demo {
         s.demo_turn += 1
-        c.fetch("demo-${s.demo_turn}", "$API/demo")
+        s.asked.fetch(mut c, "demo-${s.demo_turn}", web.Request.get("$API/demo"))
     }
 }
 
-priv fn State.received(mut s: State, reply: Result<web.Reply, web.FetchErr>, write: bool, mut c: web.Cmds<Msg>) {
+priv fn State.received(mut s: State, reply: Result<web.Response, web.NetError>, write: bool, mut c: web.Cmds<Msg>) {
     if write { s.writing = false }
     if !write && (s.writing || s.again) { s.finished(mut c); return }
     match reply {
@@ -218,7 +250,7 @@ priv fn State.hear(mut s: State, text: str, mut c: web.Cmds<Msg>) {
     s.fixing = false
     let .Ok(fix) = try std.json.decode<openspaces.Fix>(text) else { s.trouble = text.clone(); return }
     s.locating = true
-    c.fetch("location", "$API/where", web.FetchOptions { method: .Put, body: .Json(std.json.encode(fix)) })
+    s.asked.fetch(mut c, "location", web.Request.put_json("$API/where", fix))
 }
 
 pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
@@ -238,7 +270,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
                 if q.signedOut { s.trouble = "Sign in again to send your changes." }
                 for x in q.refused { s.trouble = x.why.clone() }
             }
-            if s.waiting || s.writing { s.finished(mut c) } else { c.fetch("event", API) }
+            if s.waiting || s.writing { s.finished(mut c) } else { s.asked.fetch(mut c, "event", web.Request.get(API)) }
         },
         .Got(reply) => s.received(reply, false, mut c),
         .Wrote(reply) => s.received(reply, true, mut c),
@@ -271,13 +303,14 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Typed(t) => s.typed = move t,
         .Submit(f) => s.submit(f, mut c),
         .Act(a) => s.act(a, mut c),
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            if heard_as(s, key, move result) is .Some(m) { on(mut s, move m, mut c) }
+        },
     }
 }
 
-pub fn islands(mut b: web.Bundle) {
-    let p = web.Part.from("openspaces", init, draw, on)
-    b.add(web.Part.on_mount(move p, mount))
-}
+pub fn app() -> web.App<State, Msg, Opened> { web.App.from("openspaces", init, draw, on).on_mount(mount).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }
