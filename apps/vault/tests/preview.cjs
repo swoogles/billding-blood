@@ -6,7 +6,7 @@
 //   node apps/vault/build.mjs && PLAYWRIGHT=… node apps/vault/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
 const crypto = require('crypto'), fs = require('fs'), path = require('path')
 const { HOME, BUILT, SWITCHED, has, press, moved } = require('../../../e2e/next.cjs')('vault')
-const { run, sql, check, until, held, shot, ready, signOut, serverErrors, PORT, LONG } = require('../../../e2e/harness.cjs')
+const { run, sql, check, until, held, shot, ready, nap, signOut, serverErrors, PORT, LONG } = require('../../../e2e/harness.cjs')
 
 const RP = 'vault.localhost', ORIGIN = `http://${RP}:${PORT}`
 const sha = b => crypto.createHash('sha256').update(b).digest()
@@ -78,8 +78,18 @@ run(async person => {
   await until('signed out', has(out, 'Sign in to open the family vault.'))
   check('sign in comes back here', await out.getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href') === `/auth/signin?return=${encodeURIComponent(BUILT)}`)
   const stranger = await person('vault', 'fam@example.com', '/api/me')
-  check('someone not in the group is sent to ask', (await (await stranger.request.get(`${ORIGIN}/api/apps`)).json()).ask.endsWith('/ask?app=vault'))
+  check('someone not in the group is sent to ask', (await (await stranger.request.get(`${ORIGIN}/api/apps`)).json()).ask.includes('/ask?app=vault&who='))
   check('and so is what they ask for', (await stranger.api('GET', '/api/vault')).status() === 403)
+  // Signed in at the auth address as someone who is let in: asking there doesn't send them back to be turned away again, for ever.
+  await stranger.goto(`http://auth.localhost:${PORT}/login`)
+  await stranger.fill('form[action^="/dev-login"] input', 'ana@example.com')
+  await stranger.click('form[action^="/dev-login"] button')
+  await stranger.waitForURL(u => !u.pathname.startsWith('/login'))
+  await stranger.goto(`${stranger.site}${HOME}`)
+  const asking = async () => stranger.url().includes('auth.') ? await stranger.innerText('body').catch(() => '') : ''
+  await until('two people signed in: it says which, once', async () => (await asking()).includes('Vault has you signed in as fam@example.com') && (await asking()).includes('Sign out of Vault, then sign in as ana@example.com'))
+  await nap(1500)
+  check('and stays there', stranger.url().includes('/ask?app=vault&who='), stranger.url())
 
   sql('DELETE FROM vault.uploads; DELETE FROM vault.links; DELETE FROM vault.clips; DELETE FROM vault.items; DELETE FROM vault.passkeys')
   const p = await person('vault', 'ana@example.com', HOME)
