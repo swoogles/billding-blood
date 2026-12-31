@@ -57,8 +57,10 @@ run(async person => {
   check('and so is what they ask for', (await stranger.api('GET', '/api/hali/plans')).status() === 403 && (await stranger.api('GET', '/api/hali')).status() === 403)
 
   sql('DELETE FROM auth.request_alerts')
-  const p = await person('hali', 'admin@example.com', HOME)
+  // Asked before the page opens: opening it has the calendars looked through, and only what that look finds is told.
+  const p = await person('hali', 'admin@example.com', '/api/me')
   check('an admin asks to be told', (await p.api('POST', '/api/alerts', { endpoint: pushAt('/hali'), on: true })).status() === 204)
+  await p.goto(site + HOME)
   await until("what's coming up", has(p, 'Coming up', '2 fun things ahead', 'In 3 days', 'Skating', 'Concert'))
   check('a heading, then a card for each plan', await p.getByRole('heading', { level: 1 }).textContent() === 'Coming up' && await p.locator('article.plan').count() === 2)
   await until('the first visit begins at sunrise', () => p.evaluate(() => document.querySelector('.hali-reel .opening')?.innerText.trim() === 'Future Fun'))
@@ -174,7 +176,8 @@ run(async person => {
   await until('what Claude thinks might be fun is put to an admin', has(p, 'Might be fun', 'Anniversary dinner', 'Wine tasting', 'a night out for two', 'Mine'))
   const read = judged[0]?.messages[0].content ?? ''
   check('read with the cheap model, everything that is on but nothing tagged', judged[0]?.model === 'claude-haiku-5-5' && read.includes('Car service') && read.includes('Dentist') && !read.includes('Skating'), read)
-  check('and their phone is told', pushes.some(x => x.path === '/hali' && x.genuine))
+  // The picks are kept before the phones are told, so the page can show them first.
+  await until('and their phone is told', () => pushes.some(x => x.path === '/hali' && x.genuine))
   const news = await (await p.api('GET', '/api/alerts')).json()
   check('that Hali found something, which opens Hali', news.title === 'Something fun for Hali?' && news.body.includes('Anniversary dinner and 1 more') && news.url.startsWith('http://hali.'), news)
   const t2 = await words(p)

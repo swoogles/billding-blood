@@ -3,7 +3,8 @@
 // a change turned down, signing out), news from others as it happens, and who renamed what.
 //   node apps/list/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/list/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
 const { HOME, words, has, press } = require('../../../e2e/next.cjs')('list')
-const { run, up, down, sql, nap, check, until, shot, ready, serverErrors, PORT, LONG } = require('../../../e2e/harness.cjs')
+const { run, up, down, sql, nap, check, until, shot, ready, serverErrors, DB, PORT, LONG } = require('../../../e2e/harness.cjs')
+const { spawn } = require('child_process')
 
 run(async person => {
   const id = 'nx' + Date.now(), name = `Offline ${id.slice(-4)}`
@@ -167,6 +168,24 @@ run(async person => {
   // The server was gone, so signing out itself didn't happen, but what waited is forgotten: the list is as the server has it.
   await p.goto(`${p.site}${at}`)
   await until('back, without what waited', async () => (await has(p, 'dish soap')()) && !(await words(p)).includes('gone') && await status(p) === '', LONG)
+
+  // A read still on its way when signing out forgets what was kept doesn't keep it again when it comes. Asked from a file the
+  // worker serves, so no page of the list is reading meanwhile and keeping what it reads, as it should while signed in.
+  await p.goto(`${p.site}/next/app.webmanifest`)
+  await until('the worker has the file page', () => p.evaluate(() => !!navigator.serviceWorker.controller))
+  const holding = spawn('psql', ['-Xqc', 'BEGIN; LOCK TABLE list.items IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(1); COMMIT', DB], { stdio: 'ignore' })
+  const held = new Promise(r => holding.on('exit', r))
+  await until('the items are held', () => sql(`SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE c.relname = 'items' AND l.mode = 'AccessExclusiveLock' AND l.granted`) === '1')
+  await p.evaluate(path => { window.late = fetch(path).then(r => r.status) }, `/api/lists/${id}`)
+  // Not the server's own look for changes (list_prints), which may wait on them too.
+  await until('a read waits for them', () => sql(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query NOT LIKE '%md5(concat_ws%'`) !== '0')
+  await p.evaluate(() => caches.delete('list-next-data'))
+  await held
+  check('the read is answered', await p.evaluate(() => window.late) === 200)
+  check('and kept nothing', !(await p.evaluate(() => caches.keys())).includes('list-next-data'))
+  await p.goto(`${p.site}${at}`)
+  await until('back on the list', has(p, 'dish soap'))
+
   await p.getByRole('button', { name: 'Account' }).click()
   await p.click('#account >> text=Sign out')
   await until('signed out', () => p.evaluate(() => location.hostname.startsWith('auth.') || location.pathname === '/'))

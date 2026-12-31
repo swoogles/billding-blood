@@ -73,7 +73,7 @@ DB_FROM=bb_task_t4 node apps/<app>/tests/preview.cjs                  # Chromium
 BROWSER=webkit DB_FROM=bb_task_t4 node apps/<app>/tests/preview.cjs   # WebKit
 ```
 `all good` at the end means it passed. `SHOTS=out/shots` saves the suite's screenshots; look at them. Known flaky suites pass when run
-again: `bus/preview`, `feasts/preview@webkit`, `hali/preview`, `list/preview`, `highlights/update@webkit`.
+again: `feasts/preview@webkit`, `list/preview@webkit`, `highlights/update@webkit`.
 
 While you work, `PREVIEWS=1 ./build.sh` then `DB=bb_task_t4 node e2e/all.cjs --changed` runs only the suites your change can
 break, in a few minutes. Only `dance` is allowed to fail. `ship.mjs check` runs the same ones at the end, on a clean build;
@@ -191,14 +191,17 @@ Easy ones first. Each says which files it may change.
 - `dance.wasm` is 935 KB because `apps/dance/client` carries the whole canvas `client` package ("### Dance" in the plan). Move what
   the island needs out of `client` so the island doesn't depend on it. Measure the size before and after; every Dance suite must pass.
 
-### T16 Flaky suites (**open**, medium)
-- First `at_once`: "stops when told to" now takes 5.0–5.05 s against its 5 s limit three runs in four, on `main` as it is. Every
-  background loop in `server/main.blood` checks its stop flag each second, so look for what else waits about 5 s after SIGTERM
-  (open connections, the worker pool, a request in flight). When it passes 10 runs in 10, take `at_once` off `ALLOWED_TO_FAIL` in
-  `tools/ship.mjs`.
-- These sometimes fail and pass when run again: `feasts/preview@webkit` ("Importing a module script failed", a page error while
-  the page goes offline or reloads), `bus/preview`, `hali/preview`, `list/preview`, `highlights/update@webkit`, and `at_once`
-  ("stops when told to"). `tools/ship.mjs` reruns a failed suite twice by itself, so they slow shipping rather than block it.
+### T16 Flaky suites (**ready**: `at_once`, `hali/preview`, one of `list/preview`'s; the rest left, below)
+- Done: `at_once`. The browser kept a connection open that it had sent nothing on, and Blood 0.0.26's http drain keeps such a
+  connection until `drain_ms` (5 s, the test's limit). The test closes its pages before timing the stop; it's off `ALLOWED_TO_FAIL`.
+- Done: `hali/preview` ("and their phone is told"): opening the page has the calendars looked at, which raced the admin asking to
+  be told. The admin asks first now.
+- Done: `list/preview` "nothing kept of who was here": a kept read answered after signing out made `list-next-data` again.
+  `web/blood-web/sw.js` opens the cache before asking now, for every app; the test holds a read on a lock to show it.
+- `e2e/all.cjs` now prints how a flaky suite failed the first time.
+- Left: `feasts/preview@webkit` ("Importing a module script failed", a page error while the page goes offline or reloads),
+  `highlights/update@webkit`, and `list/preview@webkit` ("told who renamed it since" once in 10, and "the recipe it is for" once in 10 more). `bus/preview` passed 20 of 20.
+  (`help/preview` is on its own branch.) `tools/ship.mjs` reruns a failed suite twice by itself, so they slow shipping rather than block it.
 - Take one at a time: run it 10 times (`for i in $(seq 10); do DB=… node e2e/all.cjs <suite>; done`), find why it fails, and fix
   the cause (in the test or the page), not by waiting longer. Then run it 10 more times.
 

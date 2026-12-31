@@ -23,9 +23,11 @@ self.addEventListener('activate', e => e.waitUntil(
 
 const under = (list, path) => list.some(k => k.endsWith('/') ? path.startsWith(k) : path === k)
 
+// The cache is opened before asking: if signing out deletes it meanwhile, a late answer goes with it instead of making it again.
 const fresh = async (request, path) => {
+  const data = await caches.open(DATA)
   const r = await fetch(request).catch(() => new Response(null, { status: 504 }))
-  if (r.ok) await (await caches.open(DATA)).put(path, r.clone())
+  if (r.ok) await data.put(path, r.clone())
   else if (r.status === 401 || r.status === 403) await caches.delete(DATA)
   return r
 }

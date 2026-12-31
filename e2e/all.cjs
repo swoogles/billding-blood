@@ -69,11 +69,12 @@ async function one(s) {
 
 const run = (list, jobs) => Promise.all(Array.from({ length: jobs }, async () => { while (list.length) await one(list.shift()) }))
 run([...todo], many).then(async () => {
-  // Once more by itself, so a busy machine isn't taken for a broken suite.
+  // Once more by itself, so a busy machine isn't taken for a broken suite. A flaky one says how it failed the first time.
+  const failures = said => said.split('\n').filter(l => !l.startsWith('ok ')).join('\n')
   for (const row of times.filter(t => t.result === 'FAILED')) {
     const again = await attempt(todo.find(s => s.id === row.suite))
-    if (again.ok) row.result = 'flaky'
-    else console.log(`== ${row.suite}\n${again.said.split('\n').filter(l => !l.startsWith('ok ')).join('\n')}`)
+    if (again.ok) { row.result = 'flaky'; console.log(`== ${row.suite}, flaky; the first time:\n${failures(row.said)}`) }
+    else console.log(`== ${row.suite}\n${failures(again.said)}`)
     delete row.said
   }
   console.table(times.sort((a, b) => b.seconds - a.seconds))
