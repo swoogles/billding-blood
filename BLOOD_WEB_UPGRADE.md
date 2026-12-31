@@ -170,7 +170,7 @@ the pin into `vendor/blood-web/`, unpatched; delete `runtime.patch`; rewrite `ve
 Read the upstream changes to `data-bw-feat`, `data-bw-boot` and hydration (`blood-boot.js`) and keep `tools/blood_web.mjs`'s
 `data-bw-feat="net"` only if it still means what its comment says.
 
-### U3 The build ports one app at a time (**ready**, medium; after: U0, U2)
+### U3 The build ports one app at a time (**landed**, medium; after: U0, U2)
 `tools/main_page.mjs` (`APPS`), `tools/previews.mjs`, `tools/apps.mjs`, `e2e/all.cjs`/`e2e/suites.cjs` and `./build.sh` build and test
 only the apps whose client is in `workspace.blood`'s `members`, read from that file in one place (`tools/members.cjs`). With none ported,
 `./build.sh` passes and `DB=… node e2e/all.cjs` runs the server-only suites. The server still starts with an app's page missing: `tools/site.mjs`
@@ -217,6 +217,6 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
   previews until U3.
 - 2026-12-31: U2 landed: the runtime is blood-web `6c5bf35`'s five files, unchanged; `runtime.patch` is gone.
 - 2026-12-31: U1 landed: `apps/asked` (in `members`) keeps string fetch keys on `RequestId`s; recipe step 4 shows the shape.
-- 2026-12-31: U3 ready: the build and the browser runner read the ported apps from `workspace.blood`'s `members` in one place
+- 2026-12-31: U3 landed: the build and the browser runner read the ported apps from `workspace.blood`'s `members` in one place
   (`tools/members.cjs`), so `./build.sh` passes with no app client in `members`, the server starts (an unported app's `index.html` is a
-  placeholder from `tools/site.mjs`), and `DB=… node e2e/all.cjs` runs the server's own suites. Next: U4.
+  placeholder from `tools/site.mjs`), and `DB=… node e2e/all.cjs` runs the server's own suites (a suite that opens app pages waits for them: `e2e/suites.cjs` `REQUIRES`). Next: U4 (lead, under way).
