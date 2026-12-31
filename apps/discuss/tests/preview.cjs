@@ -145,6 +145,8 @@ run(async person => {
     await ana.evaluate(() => document.querySelector('audio').play())
     await until('it plays', () => playing(ana))
   }
+  // Done reading the recording first: WebKit's player, still reading it when the signal goes, fails as if it had to come from afar.
+  await until('the player has the recording', () => ana.evaluate(() => { const a = document.querySelector('audio'); return a.readyState > 0 && a.networkState !== HTMLMediaElement.NETWORK_LOADING }))
   // A signal that comes and goes.
   hold.refuse = 9
   await ana.context().setOffline(true)

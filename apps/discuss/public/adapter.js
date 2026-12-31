@@ -74,7 +74,8 @@ new MutationObserver(() => {
   if (!src) return
   request = new AbortController()
   const { signal } = request
-  const failed = () => { if (!signal.aborted) tell(`sound ${navigator.onLine ? 'failed' : 'away'}`) }
+  // A recording made here is on the device, signal or not.
+  const failed = () => { if (!signal.aborted) tell(`sound ${navigator.onLine || src.startsWith('tape ') ? 'failed' : 'away'}`) }
   recording(src, signal).then(file => {
     if (signal.aborted) return
     if (!file) return failed()
