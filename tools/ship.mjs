@@ -3,6 +3,8 @@
 //                                      browser suites the branch can break (`e2e/all.cjs --changed`). Pushes nothing.
 //   node tools/ship.mjs check --all    the same, with every browser suite.
 //   node tools/ship.mjs ship           every check, holding the shipping lock, then push to main, deploy, and see it live.
+//   node tools/ship.mjs queue [--all]  what's shipping, waiting to, passed its checks, or committed in a worktree in the last three
+//                                      days (--all: ever) and not on main. Read-only. `/ship-queue` runs main's copy from any session.
 //   node tools/ship.mjs ship <branch>…  ships several reviewed branches as one: their commits, in that order, on the newest main in a
 //                                      worktree of its own, checked and deployed once. If that fails its checks, each is shipped by
 //                                      itself, from its own worktree, as `ship` does.
@@ -16,8 +18,8 @@ import path from 'node:path'
 const [how, ...rest] = process.argv.slice(2)
 const every = how === 'ship' || rest.includes('--all')
 const branches = how === 'ship' ? rest : []
-if ((how !== 'check' && how !== 'ship') || (how === 'check' && rest.some(a => a !== '--all'))) {
-  console.error('node tools/ship.mjs check [--all] | ship [branch…]')
+if ((how !== 'check' && how !== 'ship' && how !== 'queue') || (how !== 'ship' && rest.some(a => a !== '--all'))) {
+  console.error('node tools/ship.mjs check [--all] | ship [branch…] | queue')
   process.exit(2)
 }
 
@@ -33,6 +35,15 @@ delete env.BROWSER
 
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8', env }).trim()
 const say = text => console.log(`ship: ${text}`)
+
+// What every worktree can see, in the repository's shared .git: the lock, with who holds it and the step it's at; who is
+// waiting for it, by pid; and each branch that passed `check`, at the commit that did.
+const common = path.resolve(git('rev-parse', '--git-common-dir'))
+const lock = path.join(common, 'ship.lock'), WAITING = path.join(common, 'ship.waiting'), READY = path.join(common, 'ship.ready')
+const branch = () => git('rev-parse', '--abbrev-ref', 'HEAD')
+const note = (dir, name, what) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, encodeURIComponent(name)), JSON.stringify({ ...what, at: Date.now() })) }
+const notes = dir => fs.existsSync(dir) ? fs.readdirSync(dir).map(f => { try { return { file: path.join(dir, f), ...JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) } } catch { return null } }).filter(Boolean) : []
+let holding = false
 // What to do instead of stopping, while a batch is still only being checked: ship its branches one at a time.
 let instead = null
 const stop = text => {
@@ -46,6 +57,7 @@ function step(name, cmd, args, extra = {}) {
   fs.mkdirSync('out', { recursive: true })
   const log = `out/ship-${name}.log`
   say(`${name}…`)
+  if (holding) fs.writeFileSync(`${lock}/step`, JSON.stringify({ name, at: Date.now() }))
   // Straight into the file: through a pipe, a program that exits just after printing a lot can lose the end of it.
   const fd = fs.openSync(log, 'w')
   const r = spawnSync(cmd, args, { env: { ...env, ...extra }, stdio: ['ignore', fd, fd] })
@@ -122,17 +134,22 @@ function checks() {
   return git('rev-parse', 'HEAD')
 }
 
+if (how === 'queue') process.exit(queue())
+
 if (how === 'check') {
   checks()
+  note(READY, branch(), { branch: branch(), sha: git('rev-parse', 'HEAD'), dir: process.cwd(), every })
   say(`READY: ${git('rev-parse', '--short', 'HEAD')} passes ${every ? 'every check' : "every check, with the browser suites it can break"}. \`node tools/ship.mjs ship\` ships it.`)
   process.exit(0)
 }
 
 // Shipping: one at a time.
-const lock = path.join(git('rev-parse', '--git-common-dir'), 'ship.lock')
 const began = Date.now()
+const waiting = path.join(WAITING, String(process.pid))
+process.on('exit', () => fs.rmSync(waiting, { force: true }))
 for (;;) {
   try { fs.mkdirSync(lock); break } catch {}
+  if (!fs.existsSync(waiting)) note(WAITING, String(process.pid), { branch: branch(), dir: process.cwd(), pid: process.pid, since: began })
   const who = fs.existsSync(`${lock}/who`) ? fs.readFileSync(`${lock}/who`, 'utf8') : '?'
   const age = (Date.now() - fs.statSync(lock).mtimeMs) / 60000
   if (age > 90) { say(`the lock is ${age.toFixed(0)} minutes old (${who}); taking it`); fs.rmSync(lock, { recursive: true, force: true }); continue }
@@ -140,10 +157,13 @@ for (;;) {
   say(`waiting for the shipping lock (${who})…`)
   spawnSync('sleep', ['30'])
 }
-fs.writeFileSync(`${lock}/who`, `${git('rev-parse', '--abbrev-ref', 'HEAD')} in ${process.cwd()}, pid ${process.pid}`)
+fs.rmSync(waiting, { force: true })
+fs.writeFileSync(`${lock}/who`, `${branch()} in ${process.cwd()}, pid ${process.pid}`)
+fs.writeFileSync(`${lock}/ship.json`, JSON.stringify({ branch: branch(), dir: process.cwd(), pid: process.pid, branches, at: Date.now() }))
+holding = true
 // Once only: after a batch hands its branches on, the lock may be another's.
 let held = true
-const unlock = () => { if (held) fs.rmSync(lock, { recursive: true, force: true }); held = false }
+const unlock = () => { if (held) fs.rmSync(lock, { recursive: true, force: true }); held = false; holding = false }
 process.on('exit', unlock)
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(130))
 
@@ -208,3 +228,64 @@ for (let i = 0; i < 10 && health !== 200; i++) {
 }
 if (health !== 200) stop(`deployed ${latest.trim()}, but https://billdingsoftware.com/__health says ${health}.`)
 say(`SHIPPED ${sha.slice(0, 7)}${taken.length ? ` (${taken.join(', ')})` : ''} as ${latest.trim().split(/\s+/)[0]}; health 200`)
+
+// What's shipping, waiting to, passed its checks, or is committed somewhere and not on main. Reads only, and takes no lock.
+function queue() {
+  try { git('fetch', '-q', 'origin', 'main') } catch { console.log('(couldn\'t fetch; origin/main may be behind)') }
+  const ago = at => { const m = Math.round((Date.now() - at) / 60000); return m < 1 ? 'just now' : m < 90 ? `${m} min ago` : `${(m / 60).toFixed(1)} h ago` }
+  const alive = pid => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
+  // Commits on `ref` whose changes aren't on main, so a branch rebased and shipped counts as none.
+  const unshipped = ref => { try { return git('rev-list', '--right-only', '--cherry-pick', '--no-merges', `origin/main...${ref}`).split('\n').filter(Boolean) } catch { return [] } }
+  const subject = sha => git('log', '-1', '--format=%s', sha)
+  console.log(`main: ${git('log', '-1', '--format=%h %s (%cr)', 'origin/main')}\n`)
+
+  console.log('Shipping now:')
+  if (!fs.existsSync(lock)) console.log('  nothing')
+  else {
+    let s = {}
+    try { s = JSON.parse(fs.readFileSync(`${lock}/ship.json`, 'utf8')) } catch {}
+    let st = null
+    try { st = JSON.parse(fs.readFileSync(`${lock}/step`, 'utf8')) } catch {}
+    const who = s.branch ? `${s.branches?.length ? `batch ${s.branches.join(', ')}` : s.branch} in ${s.dir}` : (fs.existsSync(`${lock}/who`) ? fs.readFileSync(`${lock}/who`, 'utf8') : 'someone')
+    const dead = s.pid && !alive(s.pid) ? ' (its process has ended: the lock is left over, and the next ship takes it after 90 minutes)' : ''
+    console.log(`  ${who}, since ${ago(s.at ?? fs.statSync(lock).mtimeMs)}${st ? `; at ${st.name}, since ${ago(st.at)}` : ''}${dead}`)
+  }
+
+  console.log('\nWaiting for the lock:')
+  const queued = notes(WAITING).filter(w => alive(w.pid) || (fs.rmSync(w.file, { force: true }), false)).sort((a, b) => a.since - b.since)
+  if (!queued.length) console.log('  nobody')
+  for (const w of queued) console.log(`  ${w.branch} in ${w.dir}, since ${ago(w.since)}`)
+
+  const where = new Map(git('worktree', 'list', '--porcelain').split('\n\n').filter(Boolean).map(w => [/^worktree (.+)$/m.exec(w)?.[1], { branch: /^branch refs\/heads\/(.+)$/m.exec(w)?.[1], head: /^HEAD (\w+)$/m.exec(w)?.[1] }]))
+  console.log('\nPassed its checks, not on main:')
+  let ready = 0
+  for (const r of notes(READY).sort((a, b) => a.at - b.at)) {
+    let now = null
+    try { now = git('rev-parse', '--verify', '-q', `refs/heads/${r.branch}`) } catch {}
+    if (!unshipped(r.sha).length) { fs.rmSync(r.file, { force: true }); continue }
+    ready++
+    const moved = now && now !== r.sha ? ` (the branch has moved on to ${now.slice(0, 7)} since: check it again)` : !now ? ' (the branch is gone)' : ''
+    console.log(`  ${r.branch} at ${r.sha.slice(0, 7)} "${subject(r.sha)}", ${r.every ? 'every suite' : 'the suites it can break'}, checked ${ago(r.at)}${moved}`)
+  }
+  if (!ready) console.log('  none')
+
+  // Old worktrees whose work reached main as other commits would bury today's, so only recent ones unless asked.
+  console.log(`\nCommitted in a worktree, not on main${every ? '' : ', in the last three days'}:`)
+  let some = 0, older = 0
+  const found = []
+  for (const [dir, w] of where) {
+    if (!w.head || !fs.existsSync(dir)) continue
+    const own = unshipped(w.head)
+    if (own.length) found.push({ dir, w, own, at: Number(git('log', '-1', '--format=%ct', own[0])) * 1000 })
+  }
+  for (const { dir, w, own, at } of found.sort((a, b) => b.at - a.at)) {
+    if (!every && Date.now() - at > 3 * 86400000) { older++; continue }
+    some++
+    let dirty = ''
+    try { dirty = execFileSync('git', ['-C', dir, 'status', '--porcelain', '-uno'], { encoding: 'utf8' }).trim() ? ', with uncommitted changes' : '' } catch {}
+    console.log(`  ${w.branch ?? `(detached at ${w.head.slice(0, 7)})`}: ${own.length} commit${own.length === 1 ? '' : 's'}, newest "${subject(own[0])}" (${ago(at)})${dirty}\n    ${dir}`)
+  }
+  if (!some) console.log('  none')
+  if (older) console.log(`  and ${older} older; \`queue --all\` lists them`)
+  return 0
+}

@@ -44,6 +44,9 @@ Give it a scope to keep it on one topic: `/billd VAULT_PLAN.md`, `/billd apps/li
 `/billd T6` or `/billd offline sync`. It skips claimed work and respects approval gates.
 To flag work, add an unchecked step with the expected behavior and a way to test it to the relevant plan or app README.
 
+Run `/ship-queue` from any session to see what's shipping, who's waiting for the lock, which branches passed
+`node tools/ship.mjs check` and haven't shipped, and recent worktree commits not on main (`node tools/ship.mjs queue [--all]`).
+
 Use `/dependency-audit HarjjotSinghh/bloodmpeg ffmpeg/ffprobe` to refresh the
 [coverage tracker](bloodmpeg_tracker.md). `/blood-web-tasks` handles the whole migration queue.
 
