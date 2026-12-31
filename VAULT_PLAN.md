@@ -258,4 +258,4 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | Date | Step | Commit | Notes |
 |---|---|---|---|
 | 2026-12-30 | plan | — | Plan written. Nothing built yet. |
-| 2026-12-30 | 1 | 7c12ba7 | Registered the app: page folder, server route and registry, client state and screen, and a browser suite (not in the group → 403 and `/ask`; in it → the empty vault). `server/vault.blood` already held the sealing `Vault` (Help and others), so `vault_routes`/`answer_vault` live in that same file. `blood check`, `blood test server/mcp_tests.blood`, `./build.sh` and `node e2e/vault.cjs` pass. |
+| 2026-12-30 | 1 | 7c12ba7 | Registered the app: page folder, server route and registry, client state and screen, and a browser suite (not in the group → 403 and `/ask`; in it → the empty vault). `server/vault.blood` already held the sealing `Vault` (Help and others), so `vault_routes`/`answer_vault` live in that same file. `blood check`, `blood test server/mcp_tests.blood`, `./build.sh` and `node e2e/vault.cjs` pass. `home` and `install` count every app, so their counts went up by one. |
