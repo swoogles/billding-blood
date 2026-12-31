@@ -155,7 +155,7 @@ Easy ones first. Each says which files it may change.
 ### T8 Discuss: icons on the bar (**done**)
 - As T6, for `apps/discuss/client/view.blood` and `apps/discuss/public/discuss.css`, and the line in "### Discuss".
 
-### T9 Help and Lists: notifications through the new page's own worker (**ready**, medium)
+### T9 Help and Lists: notifications through the new page's own worker (**done**, medium)
 - Files: `apps/help/public/adapter.js`, `apps/list/public/adapter.js`, their `tests/preview.cjs`.
 - Both subscribe through the current page's worker: `navigator.serviceWorker?.getRegistration('/')`. The new page's worker now
   handles pushes too (`web/parts/push.js` is at the top of every `sw.js`), and Hali already uses `getRegistration('/next/')`.
