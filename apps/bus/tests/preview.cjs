@@ -377,9 +377,8 @@ run(async person => {
   check('and the trip kept is not lost', await kept(linked, 'trip') === '18.1.506_18.6.536_1.18.585', await kept(linked, 'trip'))
 
   // The canvas page and this one are one person's trips: what's made here opens there.
-  await linked.goto(`${linked.site}/`)
+  await linked.goto(linked.site + (SWITCHED ? '/old/' : ''))
   await until('the canvas page opens the same trip', async () => (await tree(linked)).includes('8:56 AM → 9:04 AM'))
-  if (SWITCHED) await moved(linked)
 
   // The menu every app shares.
   await p.getByRole('button', { name: 'Account' }).click()

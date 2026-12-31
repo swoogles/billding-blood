@@ -36,7 +36,7 @@ run(async person => {
   const ana = await person('santa', ANA, HOME), ben = await person('santa', BEN, HOME)
   await until('who she gives to', has(ana, `Cousins ${n}`, `${year} Secret Santa is on`, "You're Santa for ben.", 'Up to $50', "hasn't written a wish list yet", '0 of 3 wish lists in · 0 of 3 gifts bought', `Organize Cousins ${n}`))
   check('her exchange, as a heading, and whom she gives to, large', await ana.getByRole('heading', { level: 1 }).textContent() === 'Secret Santa' && await ana.getByRole('heading', { level: 2, name: `Cousins ${n}` }).isVisible() && await ana.locator('article .display').textContent() === "You're Santa for ben.")
-  check('running it is a link to its own address', (await ana.getByRole('link', { name: new RegExp(`Organize Cousins ${n}`) }).getAttribute('href')) === `${HOME}?organize=${X}`)
+  check('running it is a link to its own address', (await ana.getByRole('link', { name: new RegExp(`Organize Cousins ${n}`) }).getAttribute('href')) === `${BUILT}?organize=${X}`)
   await until('who he does', has(ben, "You're Santa for cam."))
   // Who sees what: only their own draw, no organizing, and nothing of anyone else's.
   const his = await words(ben)
