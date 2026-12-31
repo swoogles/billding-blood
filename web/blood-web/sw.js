@@ -8,9 +8,9 @@
 // server answers at once is answered as it was; one that has to wait is answered 202, with x-queued saying how many wait. "?queued" on
 // any QUEUED path says how many wait, whether the server said to sign in, and what it turned down since the page last asked.
 // An entry ending in / stands for every path under it. Signing out deletes NAME-data and NAME-outbox (web/blood-web/start.js).
-// web/sw.js, on the same site, keeps caches of its own and leaves these alone, except where this is the app's main page (tools/switched.mjs):
-// then it has taken over web/sw.js's place at /, and deletes its releases, though not what the canvas page keeps in localStorage. Going
-// to FROM, the addresses this page had before it moved to /, lands at / with the same query.
+// Where this is the app's main page (tools/main_page.mjs), it has taken the canvas page's worker's place at /, and deletes that one's
+// releases (web/sw.js's), though not what the canvas page kept in localStorage. Going to FROM, the addresses this page had before it
+// moved to /, lands at / with the same query.
 const VERSION = 'BUILD', FILES = ['FILES'], NAME = 'NAME', KEPT = ['KEPT'], QUEUED = ['QUEUED'], FROM = ['FROM']
 const CACHE = `${NAME}-${VERSION}`, DATA = `${NAME}-data`, OUTBOX = `${NAME}-outbox`
 const GIVE_UP = 15_000 // on a dying signal a request can hang for minutes, holding up the rest

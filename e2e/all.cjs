@@ -1,8 +1,8 @@
 // Every app in a browser, after ./build.sh and ./local-db.sh: several at once, each with a server and a copy of the database
-// of its own. That's the canvas suites (suites.cjs) in Chromium, and each blood-web app's (apps/<app>/tests) in Chromium and
+// of its own. That's the suites in suites.cjs in Chromium, and each app's (apps/<app>/tests) in Chromium and
 // WebKit, against the versions ./build.sh put in web/dist. Says what failed, then how long each took.
 //   node e2e/all.cjs                    all of them
-//   node e2e/all.cjs dance list/        just those: a canvas suite, a blood-web app's, or one (list/queue, list/queue@webkit)
+//   node e2e/all.cjs dance list/        just those: a suite in suites.cjs, an app's, or one (list/queue, list/queue@webkit)
 //   node e2e/all.cjs --changed [base]   only what the change since `base` (origin/main) can break, uncommitted work included
 // A suite that fails is run once more by itself: passing then, it's "flaky", said but not failed. JOBS (8) say how many at once;
 // BROWSERS=chromium leaves WebKit out, for a quicker look while working.

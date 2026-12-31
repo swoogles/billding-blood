@@ -3,8 +3,8 @@
 // trips being the canvas page's own, surviving a reload, and the whole app working with the server stopped after one visit. And what
 // moves: the time wheel by keys, mouse wheel, finger and scrolling; rides sliding away, back and past each other; the swipe shown once.
 //   node apps/bus/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/bus/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
-const { HOME, BUILT, SWITCHED, words, press, moved } = require('../../../e2e/next.cjs')('bus')
-const { run, down, check, until, tree, shot, ready, serverErrors } = require('../../../e2e/harness.cjs')
+const { HOME, BUILT, words, press, moved } = require('../../../e2e/next.cjs')('bus')
+const { run, down, check, until, shot, ready, serverErrors } = require('../../../e2e/harness.cjs')
 const WEBKIT = process.env.BROWSER === 'webkit'
 
 // What the page says, as a person and a screen reader have it: its words, each ride's name and the time picked for it, on its
@@ -375,10 +375,6 @@ run(async person => {
   await linked.goto(`${linked.site}${HOME}?plan=${goneUrl}`)
   await until("a link to a bus that's gone says so", has(linked, "isn't a trip in this winter's timetable"))
   check('and the trip kept is not lost', await kept(linked, 'trip') === '18.1.506_18.6.536_1.18.585', await kept(linked, 'trip'))
-
-  // The canvas page and this one are one person's trips: what's made here opens there.
-  await linked.goto(linked.site + (SWITCHED ? '/old/' : ''))
-  await until('the canvas page opens the same trip', async () => (await tree(linked)).includes('8:56 AM → 9:04 AM'))
 
   // The menu every app shares.
   await p.getByRole('button', { name: 'Account' }).click()

@@ -4,5 +4,6 @@
   "short_name": "Vault",
   "description": "Private photos and videos",
   "share": "files",
-  "offline": []
+  "offline": [],
+  "accent": "indigo"
 }

@@ -2,7 +2,7 @@
 // down with no signal, invites, photos, sharing, who sees what, then writes waiting in the shared worker's queue and sent in order, a
 // reload with no signal, signing out discarding them, the shared menu, and where its other pages are.
 //   node apps/sayings/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/sayings/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
-const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('sayings')
+const { HOME, BUILT, words, has, press, moved } = require('../../../e2e/next.cjs')('sayings')
 const { run, up, down, hold, sql, nap, check, until, shot, ready, serverErrors, oldSayings, LONG } = require('../../../e2e/harness.cjs')
 
 const n = String(Date.now()).slice(-6), at = `${n}.example.com`, ANA = `ana@${at}`, LUNAS = `Lunas ${n}`, BOS = `Bos ${n}`
@@ -16,7 +16,7 @@ const write = async (p, text, extra) => {
 const yes = async p => { await p.waitForSelector('dialog button.danger'); await p.click('dialog button.danger') }
 // An invite link, as it's passed on (the server sends /invite/<code> to the main page's ?invite=<code>), or beside the canvas page.
 const code = url => url.match(/\/invite\/([\w-]+)/)[1]
-const invited = url => SWITCHED ? new URL(url).pathname : `${HOME}?invite=${code(url)}`
+const invited = url => new URL(url).pathname
 
 run(async person => {
   sql(`INSERT INTO auth.grants (email, target, granted_by) VALUES ('${ANA}', 'group:family', 'test'), ('bo@${at}', 'group:family', 'test') ON CONFLICT DO NOTHING`)
@@ -261,8 +261,7 @@ run(async person => {
   // Kept apart from the canvas page's caches.
   await until('the worker kept the view', () => p.evaluate(async () => !!(await (await caches.open('sayings-next-data')).match('/api/view'))))
   check('the canvas page and this one keep their own caches', (await p.evaluate(() => caches.keys())).every(k => k.startsWith('sayings-next-') || k.startsWith('release-')))
-  if (SWITCHED) await moved(await person('sayings', ANA, HOME))
-  else check('the canvas page is still at /', (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
+  await moved(await person('sayings', ANA, HOME))
   // The address Sayings had before it had a domain of its own leads to this one.
   await oldSayings('localhost')
   await press(p, 'Account')

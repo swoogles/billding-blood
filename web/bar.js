@@ -21,26 +21,6 @@ async function setAlerts(on, key) {
   if (!on) await sub.unsubscribe()
 }
 
-// The apps with a new version beside them at /next/ (BLOOD_WEB_PLAN.md): tools/site.mjs fills them in.
-const NEXT = []
-
-// The apps whose page at /next/ is the only one of its kind: Traffic's 2D scenes, beside the 3D highway at / (BLOOD_WEB_PLAN.md, Traffic).
-const ONLY = ['traffic']
-
-// Each version of such an app has a way to the other, keeping what's after the ?. Once the new one is the app's main page
-// (tools/switched.mjs), neither has: the new page's own bar.js has no NEXT, and the canvas page is at /old/.
-function otherVersion(here) {
-  const inNext = location.pathname.startsWith('/next/'), to = inNext ? '/' : '/next/index.html'
-  if (ONLY.includes(here) || location.pathname.startsWith('/old/') || !inNext && !NEXT.includes(here)) return
-  const swap = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/></svg>'
-  const link = made('a', { id: 'version', href: to, onclick: () => { link.href = to + location.search } })
-  link.innerHTML = swap
-  link.append(inNext ? 'Current version' : 'New version')
-  // The page's router mustn't take it: it's another page.
-  link.dataset.native = ''
-  document.getElementById('apps')?.prepend(link)
-}
-
 // `drew(menu, way, fresh)` runs when it has been drawn, with where each app is, and whether that's from the server just now.
 // It's given null when there's nothing to draw: they aren't kept here, and the server didn't say.
 export function appBar(here, saved, leave, home, { display, drew = () => {} } = {}) {
@@ -107,7 +87,6 @@ export function appBar(here, saved, leave, home, { display, drew = () => {} } = 
       if (!menu) drew(null)
     }
   }
-  otherVersion(here)
   home.onChange(() => draw())
   addEventListener('offline', () => draw())
   addEventListener('online', ask)

@@ -2,8 +2,8 @@
 // pretend display: the same promises as e2e/trmnl.cjs, read from the page itself, then the keyboard, the device keeping the settings,
 // changes made with the server gone waiting and then sent, who may see it, signing out, and that it never touches the canvas page's files.
 //   node apps/trmnl/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/trmnl/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
-const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('trmnl')
-const { run, up, down, sql, check, until, shot, ready, tap, tree, serverErrors, PORT } = require('../../../e2e/harness.cjs')
+const { HOME, BUILT, words, has, press, moved } = require('../../../e2e/next.cjs')('trmnl')
+const { run, up, down, sql, check, until, shot, ready, serverErrors, PORT } = require('../../../e2e/harness.cjs')
 const path = require('path')
 
 const AT = `http://trmnl.localhost:${PORT}`, MAC = 'AA:BB:CC:00:11:22'
@@ -230,7 +230,7 @@ run(async person => {
   await until('forgotten', has(p, 'No display has checked in yet', 'Forgotten'))
   check('and it starts over', (await wake(setup.api_key)).reset_firmware === true)
   check('nothing of the canvas page was fetched', !fetched.some(f => /(client|surface)\.wasm$|\/page\.js$/.test(f)), fetched.filter(f => /wasm|page\.js/.test(f)))
-  if (SWITCHED) await moved(p)
+  await moved(p)
 
   // The menu every app shares, and signing out forgets what the worker kept, so the next person on this device sees nothing of it.
   await p.getByRole('button', { name: 'Account' }).click()

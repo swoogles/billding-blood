@@ -1,7 +1,7 @@
 // The blood-web School (BLOOD_WEB_PLAN.md, School), served by the real server, on a database of its own: the lunches and the school's
 // own menus, then signing in and out, who may see it, the device keeping it, the shared menu, and where its other pages are.
 //   node apps/school/build.mjs && PLAYWRIGHT=… node apps/school/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
-const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('school')
+const { HOME, BUILT, words, has, press, moved } = require('../../../e2e/next.cjs')('school')
 const { run, up, down, sql, check, until, shot, ready, serverErrors, PORT } = require('../../../e2e/harness.cjs')
 
 
@@ -55,8 +55,7 @@ run(async person => {
   const pdf = await p.api('GET', `/menus/${month}/pdf`)
   check("the school's own menu", pdf.status() === 200 && pdf.headers()['content-type'] === 'application/pdf' && await pdf.text() === '%PDF-1.4 test', pdf.status())
   check('no such menu', (await p.api('GET', '/menus/2001-01/pdf')).status() === 404 && (await p.api('GET', '/menus/x/pdf')).status() === 404)
-  if (SWITCHED) await moved(await person('school.family', 'admin@example.com', HOME))
-  else check('the canvas page is still at /', (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
+  await moved(await person('school.family', 'admin@example.com', HOME))
 
   // The menu every app shares.
   await p.getByRole('button', { name: 'Account' }).click()
@@ -89,7 +88,6 @@ run(async person => {
   await p.getByRole('button', { name: 'Account' }).click()
   // The main page already starts at /. Wait for the logout redirect, not the old page's URL.
   await Promise.all([p.waitForNavigation({ waitUntil: 'domcontentloaded' }), p.click('#account >> text=Sign out')])
-  if (!SWITCHED) await p.goto(`${p.site}${HOME}`)
   await until('signed out', has(p, 'Sign in to see the lunch menu.'))
   // The menu keeps what /api/apps says now, which is that nobody is signed in.
   const left = await p.evaluate(async () => ({ caches: await caches.keys(), kept: Object.keys(localStorage), who: JSON.parse(localStorage.getItem('school.kept.apps') ?? '{}').who }))

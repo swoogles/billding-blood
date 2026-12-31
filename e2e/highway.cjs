@@ -1,6 +1,6 @@
 // The living highway in a browser: it runs, each kind of trouble, a flooded ramp, rain and sound, riding along, the biggest sizes, the benchmark and no signal.
 // BENCH=1 waits for the whole benchmark, which takes about a minute.
-const { run, check, until, tap, shot, down, nap, serverErrors } = require('./harness.cjs')
+const { run, check, until, shot, down, nap, serverErrors } = require('./harness.cjs')
 
 run(async person => {
   const p = await person('traffic')

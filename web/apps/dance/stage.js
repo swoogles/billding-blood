@@ -28,9 +28,10 @@ const songClock = t => { const s = Math.max(0, Math.floor(t)); return `${Math.fl
 
 // Blood supplies ordered formations, identities and group colors. SVG uses
 // stage units directly: the origin is center, positive y toward the audience.
+// Its look, beside it.
 const css = document.createElement('link')
 css.rel = 'stylesheet'
-css.href = '/stage.css'
+css.href = new URL('./stage.css', import.meta.url).href
 document.head.append(css)
 
 const escape = text => String(text).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])

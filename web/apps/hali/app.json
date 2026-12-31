@@ -3,5 +3,6 @@
   "name": "Hali",
   "short_name": "Hali",
   "description": "A few sweet things.",
-  "offline": []
+  "offline": [],
+  "accent": "fuchsia"
 }

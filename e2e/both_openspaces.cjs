@@ -1,7 +1,7 @@
 // OpenSpaces in both versions, side by side on one database: an open Scala page shows what's done here, by itself.
 // Needs the Scala host, as e2e/both.cjs does, and a database it can change whose tables that host made, by starting once on an empty one:
 //   DB=billding_both SCALA=<its bin/host> node e2e/both_openspaces.cjs
-const { run, scalaUp, sql, check, until, tree, tap, shot, serverErrors } = require('./harness.cjs')
+const { run, scalaUp, sql, check, until, shot, serverErrors } = require('./harness.cjs')
 const crypto = require('crypto')
 
 if (!process.env.DB) throw Error('Set DB to a database of its own: this changes the event in it')

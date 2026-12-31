@@ -1,5 +1,5 @@
 // Getting around, and who may use what: the bar in every app, the page of apps, and the admin's pages.
-const { mail, pushes, pushAt, run, down, sql, check, until, tree, tap, signOut, shot, ready, serverErrors, PORT } = require('./harness.cjs')
+const { mail, pushes, pushAt, run, down, sql, check, until, signOut, shot, ready, serverErrors, PORT } = require('./harness.cjs')
 
 const AUTH = `http://auth.localhost:${PORT}`, HOME = `http://localhost:${PORT}/`, NEW = 'new@example.com'
 const bar = p => p.evaluate(() => {
@@ -31,7 +31,7 @@ run(async person => {
   await shot(p, 'bar')
   await jump(p, 'Lines')
   await p.waitForURL(`http://lines.localhost:${PORT}/`)
-  // Lines is its new page (tools/switched.mjs): what it says is the page's own words, and its plays are links.
+  // Lines is a blood-web page: what it says is the page's own words, and its plays are links.
   await until('in, with nothing to sign', async () => (await words(p)).includes('Add a script'))
   await p.getByRole('link', { name: 'Hamlet', exact: true }).click()
   await until('a play open', async () => p.url().includes('play='))

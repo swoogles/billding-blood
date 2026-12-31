@@ -23,7 +23,6 @@ const TOOLS = {
 
 document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="/highway.css">')
 document.body.classList.add('highway')
-document.getElementById('stage').hidden = true
 document.getElementById('dock').insertAdjacentHTML('beforebegin', `<main id="highway">
   <canvas tabindex="0" aria-label="A highway at dusk, in 3D. Drag to move, pinch or scroll to zoom, twist to turn, and drag two fingers up or down to tilt. Arrow keys move and plus and minus zoom."></canvas>
   <header><h1>Embouteillage</h1><output id="flow" aria-live="off">Getting everyone on the road…</output><output id="bound" aria-live="off"></output><button id="speed-note" title="Copy a report of how this is running"></button></header>

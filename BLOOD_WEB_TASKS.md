@@ -210,7 +210,7 @@ Easy ones first. Each says which files it may change.
 - Take one at a time: run it 10 times (`for i in $(seq 10); do DB=… node e2e/all.cjs <suite>; done`), find why it fails, and fix
   the cause (in the test or the page), not by waiting longer. Then run it 10 more times.
 
-## The cutover: every new page becomes its app (approved 2026-12-30)
+## The cutover: every new page becomes its app (approved 2026-12-30; done 2026-12-31, the canvas client removed)
 
 The owner approved making each app's `/next/` page its main app at `/`, then removing the canvas client ("### Cutover authorized" in
 the plan). The lead switches each app when its checks pass; workers build what that needs. Physics stays as it is (no new page). Traffic's
@@ -277,9 +277,10 @@ page queues only `PUT /api/config`, safe to replay); `carry` gained `mend`, whic
   offers another version (`ONLY` in `web/bar.js`). The canvas suite `traffic` is gone; `traffic/preview` and `highway` cover both.
 - **Vault:** switched with its new page (`apps/vault`, branch `vault-next`; see "### Vault" in the plan). Its canvas suite `vault` is
   gone; `/share-in` is answered by every worker (`web/parts/share-in.js`).
-- Each: add it to C2's list, ship, check production (the page, offline after one visit, its suites), and take it off the list again
-  if anything is wrong. Then the canvas client goes: `client/`, `surface.wasm`, the canvas pages and their suites. First move any server
-  promise only a canvas suite checks into the app's own suite or the server's tests.
+- **The canvas client is gone** (2026-12-31, branch `canvas-gone`): `client/`, `surface.wasm`, `web/page.js` and the canvas pages,
+  `web/vendor` (Blood's canvas host), the `/old/` pages and the bar's "New version"/"Current version". Every app's blood-web page is
+  built straight to its `/` (`tools/main_page.mjs`, which replaced `tools/switched.mjs`; nothing to switch back to), Traffic's still at
+  `/next/` beside the highway. `/next/?x` still lands on `/?x`. The migration is done.
 
 ## Needs the owner
 

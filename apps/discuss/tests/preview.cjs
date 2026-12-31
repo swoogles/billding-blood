@@ -3,7 +3,7 @@
 // stick at a time whichever page has it, turns recorded, heard first, sent and kept through a signal that drops, the episode), then
 // signing in and out, leaving a recording, the device keeping what was seen, and the shared menu.
 //   node apps/discuss/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/discuss/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
-const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('discuss')
+const { HOME, BUILT, words, has, press, moved } = require('../../../e2e/next.cjs')('discuss')
 const { run, held, hold, down, up, sql, check, until, shot, nap, ready, serverErrors, PORT } = require('../../../e2e/harness.cjs')
 
 const n = String(Date.now()).slice(-6), at = `${n}.example.com`, ANA = 'ana@example.com', BO = `bo@${at}`, CY = `cy@${at}`, DEE = `dee@${at}`
@@ -22,7 +22,7 @@ async function bar(p, ...actions) {
     return { label: b.textContent.trim(), icon, fits, left, right }
   }))
   // A switched app has no link to another version.
-  const labels = [...actions, ...(SWITCHED ? [] : ['Current version']), 'Account']
+  const labels = [...actions, 'Account']
   check(`${labels.join(', ')} keep their words and icons and fit on the phone`,
     bounds.length === labels.length && labels.every(label => bounds.some(b => b.label === label && b.icon && b.fits)), bounds)
 }
@@ -291,8 +291,7 @@ run(async person => {
   await until('the menu', () => ana.isVisible('#account >> text=Sign out'))
   check('all apps are a step away', await ana.isVisible('#account >> text=All apps'))
   await ana.keyboard.press('Escape')
-  if (SWITCHED) await moved(ana)
-  else check('the canvas page is still at /', (await (await ana.request.get(`${site}/`)).text()).includes('surface'))
+  await moved(ana)
 
   // Signing out forgets everything kept, so the next person on this device sees nothing of it, even with no signal.
   await ana.getByRole('button', { name: 'Account' }).click()

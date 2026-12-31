@@ -1,5 +1,4 @@
-// What every app's browser test shares: a server on the local database, people signed in, and reading
-// the canvas through its buttons. Needs Playwright, at PLAYWRIGHT if it isn't installed here;
+// What every app's browser test shares: a server on the local database, and people signed in. Needs Playwright, at PLAYWRIGHT if it isn't installed here;
 // BROWSER=webkit runs it as Safari would, CHROME=1 in the Chrome installed here, which has the graphics chip, and SHOTS=<folder> keeps screenshots.
 const pw = require(process.env.PLAYWRIGHT ?? 'playwright'), path = require('path')
 const net = require('net'), http = require('http'), crypto = require('crypto')
@@ -229,7 +228,7 @@ const pages = []
 const describe = async () => {
   for (const p of pages) {
     if (p.isClosed()) continue
-    const words = await Promise.race([Promise.all([status(p).catch(() => ''), tree(p).catch(() => p.evaluate(() => document.body.innerText))]).then(all => all.filter(Boolean).join(' | ')), nap(1000)]).catch(() => '')
+    const words = await Promise.race([p.evaluate(() => document.body.innerText), nap(1000)]).catch(() => '')
     console.log(`  ${p.who ?? 'nobody'} at ${p.url()}\n    it says: ${(words ?? '').replace(/\s*\n\s*/g, ' | ').slice(0, 600)}\n    its console: ${p.log.slice(-4).join(' | ')}`)
   }
 }
@@ -285,34 +284,11 @@ async function run(test, most = SUITE) {
   process.exit(bad ? 1 : 0)
 }
 
-// Everything a screen reader is told: the words, then the buttons.
-const tree = p => p.evaluate(() => [...document.querySelectorAll('#words *, #trouble, #actions button')].map(e => e.textContent).join('\n') + '\n' + document.getElementById('access').innerText + [...document.querySelectorAll('#access [aria-label], #native [aria-valuetext]')].map(e => e.getAttribute('aria-valuetext') ?? e.getAttribute('aria-label')).join('\n'))
-// Something coming in with its screen can be pressed from its second frame, so this waits a moment for it.
-const tap = (p, name) => p.evaluate(async n => {
-  for (let tries = 0; ; tries++) {
-    const e = [...document.querySelectorAll('#access *, #actions span')].find(e => !e.children.length && ((e.getAttribute('aria-label') ?? '') + e.textContent).includes(n))
-    if (e) return e.click()
-    if (tries >= 30) throw Error('no ' + n)
-    await new Promise(next => requestAnimationFrame(next))
-  }
-}, name)
-// Only what's near the screen can be pressed: these scroll to it first, and back to the top.
-const reach = async (p, name, down = true, press = true) => {
-  await p.mouse.move(200, 400)
-  for (let i = 0; i < 30; i++) {
-    if (await p.evaluate(w => [...document.querySelectorAll('#access *')].some(e => !e.children.length && ((e.getAttribute('aria-label') ?? '') + e.textContent).includes(w)), name)) return press && tap(p, name)
-    await p.mouse.wheel(0, down ? 300 : -300)
-    await nap(60)
-  }
-  throw Error('never saw ' + name)
-}
-const top = async p => { await p.mouse.move(200, 400); await p.mouse.wheel(0, -9000); await nap(80) }
 // Through the bar's account menu.
 const signOut = async p => {
   if (!await p.isVisible('#account')) await p.click('#apps button')
   await p.click('#account >> text=Sign out')
 }
-const status = p => p.evaluate(() => { const e = document.getElementById('away'); return e.hidden ? '' : e.textContent })
 const shot = async (p, name) => {
   if (!process.env.SHOTS) return
   const before = p.log?.length ?? 0
@@ -352,4 +328,4 @@ async function oldSayings(domain, expect = true) {
   }
 }
 
-module.exports = { oldSayings, held, hold, keeper, uploads, mail, pushes, pushAt, run, scalaUp, up, down, stop, sql, nap, check, until, tree, tap, reach, top, signOut, status, shot, ready, serverErrors, serverLog: () => log, HELP_DATA_KEY, DB, PORT, LONG }
+module.exports = { oldSayings, held, hold, keeper, uploads, mail, pushes, pushAt, run, scalaUp, up, down, stop, sql, nap, check, until, signOut, shot, ready, serverErrors, serverLog: () => log, HELP_DATA_KEY, DB, PORT, LONG }

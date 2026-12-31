@@ -3,5 +3,6 @@
   "name": "Learn your lines (Blood)",
   "short_name": "Lines",
   "description": "Memorize a part: first letters, blank lines with cues, cues read aloud.",
-  "offline": ["plays"]
+  "offline": ["plays"],
+  "accent": "gold"
 }

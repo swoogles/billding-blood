@@ -1,4 +1,4 @@
-const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('openspaces')
+const { HOME, BUILT, words, has, press, moved } = require('../../../e2e/next.cjs')('openspaces')
 const { run, down, up, sql, check, until, ready, signOut, serverErrors, LONG } = require('../../../e2e/harness.cjs')
 
 const link = (p, name) => p.getByRole('link', { name, exact: true }).first().click()
@@ -134,6 +134,6 @@ run(async person => {
   await until('demo cleared', has(host, 'Start demo topics'))
   await signOut(guest)
   await until('sign-out clears event', async () => !await guest.evaluate(() => caches.has('openspaces-next-data')))
-  if (SWITCHED) await moved(await person('openspaces', '', HOME))
+  await moved(await person('openspaces', '', HOME))
   check('no server errors', !serverErrors().length, serverErrors())
 })

@@ -1,6 +1,6 @@
 // Run after node apps/feasts/build.mjs, with DB_FROM pointing at a disposable migrated template.
-const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('feasts')
-const { run, up, down, sql, nap, check, until, shot, ready, serverErrors, tree, tap: canvasTap, status, LONG } = require('../../../e2e/harness.cjs')
+const { HOME, BUILT, words, has, press, moved } = require('../../../e2e/next.cjs')('feasts')
+const { run, up, down, sql, nap, check, until, shot, ready, serverErrors, LONG } = require('../../../e2e/harness.cjs')
 const http = require('http'), crypto = require('crypto')
 const n = String(Date.now()).slice(-6), id = 'soup' + n, SOUP = `Leek soup ${n}`
 const tap = (p, label) => p.getByText(label, { exact: true }).first().click()
@@ -270,6 +270,6 @@ run(async person => {
   await until('offline after logout', has(p, "No connection, and your recipes aren't on this device yet."))
   await up()
   check('discarded write never sent', sql("SELECT count(*) FROM feasts.recipes WHERE title='Discard on logout'") === '0')
-  if (SWITCHED) await moved(await person('feasts.family', '', HOME))
+  await moved(await person('feasts.family', '', HOME))
   check('no unexpected server errors', serverErrors().length === 0, serverErrors())
 }, 180_000)

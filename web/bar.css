@@ -5,7 +5,7 @@
 #actions { display:flex; flex:1 1 120px; min-width:0; overflow-x:auto; scroll-snap-type:x proximity; scrollbar-width:none; padding-block:4px }
 #actions:empty, #controls:has(#add:not([hidden]), #actions:not(:empty)) #current-app { display:none }
 #controls:has(#actions:not(:empty)) #add { flex-basis:100% }
-#actions button, .gone button, #apps button, #apps #version, #apps #shine, #current-app { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:54px; padding:2px 4px; background:none; color:var(--soft); border:0; border-radius:12px; cursor:pointer; font:600 12px/1.1 system-ui,sans-serif; text-align:center; text-decoration:none }
+#actions button, .gone button, #apps button, #current-app { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:54px; padding:2px 4px; background:none; color:var(--soft); border:0; border-radius:12px; cursor:pointer; font:600 12px/1.1 system-ui,sans-serif; text-align:center; text-decoration:none }
 :is(#actions,.gone) button { flex:1 0 60px; min-width:60px; scroll-snap-align:start; overflow-wrap:anywhere }
 :is(#actions,.gone) span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
 :is(#actions,.gone) svg { width:23px; height:23px; padding:2px 10px; border-radius:20px }
@@ -20,10 +20,10 @@
 /* A button that's gone, fading out where it was. */
 #dock > .gone { position:fixed; display:flex; margin:0; pointer-events:none; z-index:2 }
 #dock > .gone button { flex:1 }
-#apps button, #apps #version, #apps #shine, #current-app { min-width:56px }
+#apps button, #current-app { min-width:56px }
 #current-app img { width:25px; height:25px; border-radius:6px }
 #dock :is(button,a):focus-visible { outline:2px solid var(--purple); outline-offset:-2px }
-@media (hover:hover) { #actions button:hover, #apps button:hover, #apps #version:hover, #apps #shine:hover, #current-app:hover { background:var(--paper) } }
+@media (hover:hover) { #actions button:hover, #apps button:hover, #current-app:hover { background:var(--paper) } }
 
 /* Always there: a tap looks for a new release and takes it. One already waiting fills it in. */
 #apps button[popovertarget] { order: 1 }
@@ -33,18 +33,4 @@
 @keyframes update-spin { to { transform: rotate(360deg) } }
 @keyframes update-ready { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--purple) 50%, transparent) } to { box-shadow: 0 0 0 10px transparent } }
 @media (prefers-reduced-motion: reduce) { #apps #update svg { animation: none !important } }
-/* Something Blood made easy just happened (web/shine.js): a drop that opens its highlight, and the first time, its title above. */
-#apps #shine { position: relative; color: var(--red) }
-#apps #shine[hidden] { display: none }
-#apps #shine svg { fill: var(--red); stroke: var(--card) }
-#shine .told { position: fixed; width: max-content; max-width: min(260px, 80vw); padding: 8px 12px; border-radius: 12px; background: var(--ink); color: var(--card); font: 600 14px/1.25 system-ui, sans-serif; text-align: left; box-shadow: 0 6px 18px #0003; opacity: 0; transform: translateY(6px); pointer-events: none; transition: opacity 200ms, transform 200ms }
-#shine .told::before { content: 'Made with Blood'; display: block; color: color-mix(in srgb, var(--card) 70%, transparent); font-size: 12px; font-weight: 500 }
-#shine .told::after { content: ''; position: absolute; top: 100%; left: calc(var(--point, 50%) - 7px); border: 7px solid transparent; border-top-color: var(--ink) }
-#shine.telling .told { opacity: 1; transform: none; pointer-events: auto }
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion=Minimal]) #shine.lit svg { animation: drop-in 700ms cubic-bezier(.2,.9,.3,1.4) }
-  :root:not([data-motion=Minimal]) #shine.lit svg .glint { animation: drop-glint 900ms 300ms ease-out }
-}
-@media (prefers-reduced-motion: reduce) { #shine .told { transition: none } }
-@keyframes drop-in { 0% { transform: translateY(-14px) scale(.3); opacity: 0 } 55% { transform: translateY(2px) scale(1.15, .85); opacity: 1 } 100% { transform: none } }
-@keyframes drop-glint { from { stroke-dasharray: 0 8 } to { stroke-dasharray: 8 0 } }
+

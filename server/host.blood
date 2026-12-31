@@ -329,7 +329,7 @@ priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, na
     let first = req.param(0) ?? ""
     if route == NESTED_FILE && app.link is .Some((folder, key)) && folder == first { return see("/?$key=${txt.url_part(req.param(1) ?? "")}") }
     if route == NESTED_FILE { return assets.answer(name, "/$first/${req.param(1) ?? ""}", takes_gzip) }
-    // A folder's own address is its page: an app's /next/ and /old/ (tools/switched.mjs).
+    // A folder's own address is its page: an app's /next/ (tools/main_page.mjs).
     if req.method() is .Get && folder_of(req.path()) is .Some(folder) { return assets.answer(name, "/$folder/", takes_gzip) }
     if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
     // A Shortcut has no cookie of ours: it brings a key of its own.

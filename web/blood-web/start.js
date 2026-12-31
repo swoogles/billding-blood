@@ -4,7 +4,7 @@
 import { menu } from './menu.js'
 import { kept } from './outbox.js'
 
-// Where this is the app's main page (tools/switched.mjs), it's at / while its files stay in /next/: what it was built to call
+// Where this is the app's main page (tools/main_page.mjs), it's at / while its files stay in /next/: what it was built to call
 // /next/index.html is / now, and its worker is the one at /, which took over the canvas page's. Addresses the island goes to are
 // taken there too.
 const moved = new URL(import.meta.url).pathname.startsWith('/next/') && !location.pathname.startsWith('/next/')

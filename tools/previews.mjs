@@ -1,12 +1,8 @@
-// Builds every app's blood-web version into web/dist/<its folder>/next, so production serves it at /next/ beside the canvas
-// page (BLOOD_WEB_PLAN.md, "Migrating every app"), then makes it the main app of those tools/switched.mjs lists. ./build.sh runs it
-// after tools/site.mjs.
-import fs from 'node:fs'
+// Builds every app's blood-web page into web/dist/<its folder>/next (BLOOD_WEB_PLAN.md), then puts each at its app's / but Traffic's
+// (tools/main_page.mjs). ./build.sh runs it after tools/site.mjs.
 import { execFileSync } from 'node:child_process'
-import { SWITCHED, switchApp } from './switched.mjs'
+import { APPS, MAIN, placeMain } from './main_page.mjs'
 
-const apps = fs.readdirSync('apps').filter(a => fs.existsSync(`apps/${a}/build.mjs`)).sort()
-for (const a of apps) execFileSync('node', [`apps/${a}/build.mjs`], { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, BLOOD_WEB_INTO: 'web/dist' } })
-console.log(`previews at /next/: ${apps.join(', ')}`)
-for (const a of SWITCHED) switchApp('web/dist', a)
-if (SWITCHED.length) console.log(`the main app at /: ${SWITCHED.join(', ')}`)
+for (const a of APPS) execFileSync('node', [`apps/${a}/build.mjs`], { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, BLOOD_WEB_INTO: 'web/dist' } })
+for (const a of MAIN) placeMain('web/dist', a)
+console.log(`at /: ${MAIN.join(', ')}; at /next/: ${APPS.filter(a => !MAIN.includes(a)).join(', ')}`)

@@ -1,5 +1,5 @@
 // The main promises of Dance's canvas suites (dance, dance_music, dance_film, dance_crew, stage), carried to the new page when it
-// became the main app (tools/switched.mjs): the music and its counts, a video's loop in the shared player, a crew link, the
+// became the main app (tools/main_page.mjs): the music and its counts, a video's loop in the shared player, a crew link, the
 // calendars, and the stage. The video is a made-up test picture; the song is a buzz made by the database.
 const fs = require('fs'), path = require('path')
 const { HOME, has, words, press } = require('../../../e2e/next.cjs')('dance')

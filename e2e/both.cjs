@@ -1,7 +1,7 @@
 // The Scala apps and these, side by side on one database: do they let the same people into the same apps?
 // Needs the Scala host, from `sbt host/stage` in billding-software, and a database it can fill:
 //   createdb billding_both && DB=billding_both node e2e/both.cjs
-const { run, scalaUp, sql, check, until, tree } = require('./harness.cjs')
+const { run, scalaUp, sql, check, until } = require('./harness.cjs')
 if (!process.env.DB) throw Error('Set DB to a database of its own: this changes who may use what in it')
 
 const APPS = { lines: 'lines', list: 'list.family', feasts: 'feasts.family', school: 'school.family', sayings: 'sayings' }
@@ -61,7 +61,7 @@ run(async person => {
   await admin.click('text=Let into Lists')
   await until('let in here, in there', async () => (await n.goto('http://list.family.localhost:8080/')).status() === 200)
   await n.goto('http://list.family.localhost:8090/auth/signin')
-  await until('and in here', async () => (await tree(n)).includes('New list'))
+  await until('and in here', async () => (await n.innerText('body')).includes('New list'))
 
   // A calendar can follow either version's schedule.
   for (const path of ['feeds/roller-disco_uprising.ics', 'feeds/uprising.ics', 'feeds/roller-disco.ics', 'stage-day.ics', 'finale.ics']) {

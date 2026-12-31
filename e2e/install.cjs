@@ -7,7 +7,7 @@ const DEVICES = {
   'android-firefox': ['Mozilla/5.0 (Android 15; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0', 'Add app to Home screen'],
   mac: ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15', 'Add to Dock'],
 }
-// Lines is its new page (tools/switched.mjs), which has the same bar and the same ways to install.
+// Lines is a blood-web page, which has the same bar and the same ways to install.
 const says = (p, words) => p.evaluate(w => document.body.innerText.includes(w), words)
 const steps = p => p.evaluate(() => { const d = document.getElementById('install'); return d.open ? d.innerText : '' })
 

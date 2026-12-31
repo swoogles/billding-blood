@@ -1,5 +1,5 @@
 // Run with a migrated DB_FROM and PLAYWRIGHT, after node apps/lines/build.mjs.
-const { HOME, BUILT, SWITCHED, has, words, press, moved } = require('../../../e2e/next.cjs')('lines')
+const { HOME, BUILT, has, words, press, moved } = require('../../../e2e/next.cjs')('lines')
 const { run, check, until, shot, ready, down, up, sql, signOut, serverErrors } = require('../../../e2e/harness.cjs')
 
 const title = `Two voices ${Date.now()}`
@@ -36,7 +36,7 @@ run(async person => {
   }))
   await out.goBack()
   await until('back to plays', has(out, 'Macbeth'))
-  if (SWITCHED) await moved(out)
+  await moved(out)
 
   const p = await person('lines', 'admin@example.com', HOME)
   await until('signed in', has(p, 'Add a script'))

@@ -3,5 +3,6 @@
   "name": "Discuss (Blood)",
   "short_name": "Discuss",
   "description": "Record a podcast together, a turn at a time.",
-  "offline": []
+  "offline": [],
+  "accent": "indigo"
 }

@@ -4,8 +4,9 @@
 
 **Active work:** none.
 
-**Status: Highlights, School and Lists L0 done. Now migrating every app side by side (approved below).
-Per-app progress is in "Migrating every app".**
+**Status: done (2026-12-31).** Every app's page is its blood-web one, at its `/` (Traffic's scenes at `/next/`, beside the 3D
+highway), and the canvas client is gone: `client/`, `web/page.js`, `web/vendor`, the `/old/` pages and the bar's version links.
+What follows is the record of how it got there; "canvas page" in it means the page that's gone.
 
 **Authorization (2026-12-30, the user, second message):** "go as far as possible migrating these apps
 … All of them." Also: the School comparison (S6) is approved ("good"); asking blood-web upstream is
@@ -41,7 +42,7 @@ e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's 
    on `--paper`), and Feasts' main action (`--card` on purple).
 6. [x] **Polish noted by workers** (all done: Discuss audio is kept whole with `web/files.js` and plays offline): Lists checked rows turn white and "Playful" motion; Bus times flying to the wheel and
    swap shadow; School's main bar button color (`:is()` specificity); Discuss offline audio.
-7. [ ] **Not authorized yet:** switching any app's `/` to its blood-web version, or removing a canvas page. Ask first.
+7. [x] **Switching every app and removing the canvas client**: authorized and done (2026-12-31).
 8. [ ] Re-check anomalyco/blood-web#66 (drop `vendor/blood-web/runtime.patch` when it lands) and #71.
 
 **Blockers:** none. Known failure: `dance` always fails (needs Scala data). `at_once`'s "stops when told to" was a browser's unused
@@ -657,34 +658,13 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 
 ### Switching an app (C2)
 
-The switch is built once for every app. `SWITCHED` in `tools/switched.mjs` is the one list, of names as under
-`apps/`. Waves 1 and 2, Help, Discuss, Vault and Dance are on it now (BLOOD_WEB_TASKS.md, Switching). For an app on it, `./build.sh` makes its new page the main app: the
-page at `/`, with its worker at `/sw.js` (the canvas worker's address, taken over); its files stay in `/next/`; `/next/` and
-`/next/index.html` land on `/` with the same query; the canvas page is at `/old/`, its files where they were, with no way to another
-version; and the bar's "Current version" goes. The comment at the top of `tools/switched.mjs` lists each file it moves. The rest of the
-site isn't touched.
-
-- **What carries over.** The new page keeps its worker's name (`<app>-next`), so what it kept and the changes it held at `/next/` go on at
-  `/`. Taking over, it deletes the canvas page's releases (`release-*`, `billding-*`), not its `localStorage`, which C3–C7 read. The
-  installed app keeps its manifest id `/`. A device with the `/next/` worker gets a stand-in there that sends its pages to `/`, keeps
-  nothing, and still shows the notifications someone turned on in the new page.
-- **Why it is safe to take back.** Both pages' workers are at `/sw.js`, so the browser's next look there after a rollback finds the
-  canvas worker. That worker (`web/sw.js`) takes over at once when no canvas release is left, and has open pages load again, as the
-  canvas page. A device that was away the whole time never left the canvas page.
-- **To switch:** add the app to `SWITCHED`, commit, `node tools/ship.mjs ship`. Then check production: `/` is the new page, and opens
-  with no signal after one visit; `/next/?x=1` lands on `/?x=1`; `/old/` is the canvas page; the app's suites pass.
-- **To roll back:** take it off `SWITCHED`, commit, `node tools/ship.mjs ship`. Devices get the canvas page the next time they open the
-  app online. Nothing else changes, and nobody's data does.
-- **Tested** by `e2e/switch.cjs` in Chromium and WebKit, on Help (a worker that shows notifications) and School: one device has the
-  canvas page and has tried the new one. Switched, then switched back on the same profile: each page, offline too, both old addresses,
-  `/old/`, what `localStorage` kept, and the stand-in at `/next/`. Retired with Dance's switch, which left no unswitched app to try it
-  on; each switched app's preview still checks the addresses with `moved()` (`e2e/next.cjs`).
-- **The server** serves `/<folder>/` as that folder's `index.html` (`folder_of` in `server/host.blood`), for `/next/` and `/old/`.
-- **Before switching these:** Dance's `adapter.js` registers its worker through `here()` now (done). Before that it registered `/next/sw.js` itself, not through `start()`, so it needed `here()`
-  from `web/blood-web/start.js` too. Traffic's folder is the 3D highway, which stays at `/`: switching Traffic would put the
-  2D scenes there, so it isn't switched; its scenes page stays at `/next/` ("### Traffic"). Until a device's `/next/` worker is replaced by the stand-in, it and the new
-  one at `/` share one queue, and with a page open in each, both may send the same waiting change. Only Lists' server knows a repeat by
-  its `x-op`; for the others that rests on each write being safe to send twice (each app's notes above).
+Done for every app, and then made the only way: `tools/main_page.mjs` (which replaced `tools/switched.mjs` and its `SWITCHED` list)
+puts each app's page at `/` as the build's output, with its worker at `/sw.js` (the canvas worker's address, so a device that still has
+that one is moved on); its files stay in `/next/`; `/next/` and `/next/index.html` land on `/` with the same query; a device with the
+old `/next/` worker gets a stand-in there that sends its pages to `/` and still shows notifications. Traffic is the exception: its `/` is
+the 3D highway, and its scenes page stays at `/next/`. There is no `/old/` and nothing to roll back to but an earlier release.
+`moved()` in `e2e/next.cjs` checks the addresses in each app's suite. The new page's worker still deletes the canvas page's releases
+(`release-*`, `billding-*`) and reads what it kept in `localStorage` (C3–C7), for devices that haven't opened the app since.
 
 ### Dance
 

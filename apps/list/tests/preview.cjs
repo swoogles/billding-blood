@@ -3,8 +3,8 @@
 // a change turned down, signing out), news from others as it happens, who renamed what, and what the canvas page kept and hadn't sent
 // coming across (C7).
 //   node apps/list/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/list/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
-const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('list')
-const { run, up, down, sql, nap, check, until, shot, ready, serverErrors, tree, tap: canvasTap, status: canvasStatus, DB, PORT, LONG } = require('../../../e2e/harness.cjs')
+const { HOME, BUILT, words, has, press, moved } = require('../../../e2e/next.cjs')('list')
+const { run, up, down, sql, nap, check, until, shot, ready, serverErrors, DB, PORT, LONG } = require('../../../e2e/harness.cjs')
 const { spawn } = require('child_process')
 
 run(async person => {
@@ -146,7 +146,7 @@ run(async person => {
   await p2.close()
 
   // The canvas page is still at /, and the two keep their own caches.
-  if (SWITCHED) await moved(p)
+  await moved(p)
   check('caches of its own', (await p.evaluate(() => caches.keys())).every(k => k.startsWith('list-next-') || k.startsWith('release-')))
 
   // Coming across from the canvas page was checked before the switch, and is cut now that the canvas page is going (BLOOD_WEB_TASKS.md).

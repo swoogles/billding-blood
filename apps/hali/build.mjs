@@ -13,5 +13,6 @@ if (process.argv[2] === 'test') {
 // Its worker keeps what's coming up, apart from the canvas page's caches. The film player is the canvas page's own, unchanged
 // (reel.js, its look in card.css, and Blood's reel.wasm from ./build.sh).
 await next({ app: 'hali', name: 'Hali', css: 'hali.css', kept: ['/api/hali/plans'], extra: site => {
-  for (const f of ['reel.js', 'card.css', 'reel.wasm']) fs.copyFileSync(`web/dist/hali/${f}`, `${site}/${f}`)
+  for (const f of ['reel.js', 'card.css']) fs.copyFileSync(`web/apps/hali/${f}`, `${site}/${f}`)
+  fs.copyFileSync('out/reel.wasm', `${site}/reel.wasm`)
 } })

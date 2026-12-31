@@ -5,7 +5,7 @@
 // it is.
 //   node apps/vault/build.mjs && PLAYWRIGHT=… node apps/vault/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
 const crypto = require('crypto'), fs = require('fs'), path = require('path')
-const { HOME, BUILT, SWITCHED, has, press, moved } = require('../../../e2e/next.cjs')('vault')
+const { HOME, BUILT, has, press, moved } = require('../../../e2e/next.cjs')('vault')
 const { run, sql, check, until, held, shot, ready, nap, signOut, serverErrors, PORT, LONG } = require('../../../e2e/harness.cjs')
 
 const RP = 'vault.localhost', ORIGIN = `http://${RP}:${PORT}`
@@ -167,7 +167,7 @@ run(async person => {
   await api(p, 'POST', '/api/vault/lock')
   await open(p, 'portrait.png')
   await until('an unlock that ran out locks the page, showing nothing', async () => await has(p, 'Unlock with fingerprint')() && !(await tiles(p)).length)
-  if (SWITCHED) await moved(p)
+  await moved(p)
 
   await signOut(p)
   await p.goto(ORIGIN + HOME)
@@ -239,8 +239,8 @@ async function trash(p) {
 // The share sheet POSTs its files beside the page, where the page's worker keeps them on the device and opens the vault, which offers
 // them once it's open. The worker is checked on a page of its own: WebKit registers none where the stand-in phone is.
 async function sharedIn(p, portrait, person) {
-  const action = (await (await p.request.get(`${p.site}${SWITCHED ? '' : '/next'}/app.webmanifest`)).json()).share_target?.action
-  check('it takes photos and videos from the share sheet', action === (SWITCHED ? '/share-in' : '/next/share-in'), action)
+  const action = (await (await p.request.get(`${p.site}/app.webmanifest`)).json()).share_target?.action
+  check('it takes photos and videos from the share sheet', action === '/share-in', action)
   const keep = async (page, worker) => page.evaluate(async ({ to, png, worker }) => {
     const form = new FormData()
     const files = ['shared-1.png', 'shared-2.png'].map(name => new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], name, { type: 'image/png' }))

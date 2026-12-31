@@ -4,5 +4,6 @@
   "short_name": "School",
   "description": "What's for lunch at school.",
   "share": true,
-  "offline": []
+  "offline": [],
+  "accent": "crayon"
 }

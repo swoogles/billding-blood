@@ -2,7 +2,7 @@
 // against a stand-in for GitHub: the same promises as e2e/bloodwins.cjs, read from the page itself, then the device keeping both races,
 // the shared menu, signing out, and that it never touches the canvas page's files.
 //   node apps/bloodwins/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/bloodwins/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
-const { HOME, BUILT, SWITCHED, words, has, moved } = require('../../../e2e/next.cjs')('bloodwins')
+const { HOME, BUILT, words, has, moved } = require('../../../e2e/next.cjs')('bloodwins')
 const { run, up, down, sql, check, until, shot, ready, pushes, pushAt, serverErrors } = require('../../../e2e/harness.cjs')
 const http = require('http')
 
@@ -54,7 +54,7 @@ run(async person => {
   await shot(p, 'bloodwins-preview')
   const race = await (await p.api('GET', '/api/stars')).json()
   check("the race is everyone's, oldest first", race.blood.length > 300 && race.rattle.length > 200 && race.blood.every((x, i) => i === 0 || x.at >= race.blood[i - 1].at), [race.blood.length, race.rattle.length])
-  if (SWITCHED) await moved(p)
+  await moved(p)
 
   // The menu every app shares: signing in is offered, and the way to every app.
   await p.getByRole('button', { name: 'Account' }).click()
@@ -121,18 +121,19 @@ run(async person => {
   await p.locator('figure').nth(1).scrollIntoViewIfNeeded()
   await shot(p, 'bloodwins-preview-lines')
   await up()
-  // Switched, moved() opens the canvas page at /old/ on purpose.
-  if (!SWITCHED) check('nothing of the canvas page was fetched', !fetched.some(f => /(client|surface)\.wasm$|\/page\.js$/.test(f)), fetched.filter(f => /wasm|page\.js/.test(f)))
+  check('nothing of the canvas page was fetched', !fetched.some(f => /(client|surface)\.wasm$|\/page\.js$/.test(f)), fetched.filter(f => /wasm|page\.js/.test(f)))
 
-  // Coming across from the canvas page (BLOOD_WEB_TASKS.md, C3): on a device where this page has kept nothing yet, what the canvas
-  // page kept shows here with no signal from the first visit, and its copies go; the menu's own keys stay.
+  // Coming across from the canvas page, which is gone (BLOOD_WEB_TASKS.md, C3): on a device where this page has kept nothing yet, what
+  // the canvas page kept (the races as the server gave them) shows here with no signal from the first visit, and its copies go; the
+  // menu's own keys stay.
   const canvas = await person('bloodwins', '', HOME)
   await ready(canvas)
   await canvas.evaluate(() => caches.delete('bloodwins-next-data'))
   check('nothing kept here yet', !(await canvas.evaluate(() => caches.has('bloodwins-next-data'))))
-  await canvas.goto(canvas.site + (SWITCHED ? '/old/' : ''))
+  await canvas.evaluate(async () => {
+    for (const [key, path] of [['race', '/api/stars'], ['lines', '/api/lines']]) localStorage.setItem(`bloodwins.kept.${key}`, await (await fetch(path)).text())
+  })
   const canvasKeys = () => canvas.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('bloodwins.kept.')).sort())
-  await until('the canvas page kept both races', async () => (await canvasKeys()).includes('bloodwins.kept.race') && (await canvasKeys()).includes('bloodwins.kept.lines'))
   const before = await canvasKeys(), keptRace = await canvas.evaluate(() => localStorage.getItem('bloodwins.kept.race'))
   await down()
   await canvas.goto(`${canvas.site}${HOME}`)

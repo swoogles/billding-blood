@@ -3,5 +3,6 @@
   "name": "Lists (Blood)",
   "short_name": "Lists",
   "description": "The family's shopping lists.",
-  "offline": []
+  "offline": [],
+  "accent": "clover"
 }

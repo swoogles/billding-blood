@@ -4,7 +4,7 @@
 // records it can't read) stays in e2e/help.cjs, which this doesn't change.
 //   node apps/help/build.mjs && PLAYWRIGHT=… node apps/help/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
 const crypto = require('crypto')
-const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('help')
+const { HOME, BUILT, words, has, press, moved } = require('../../../e2e/next.cjs')('help')
 const { run, up, down, sql, check, until, shot, serverErrors, pushAt, HELP_DATA_KEY, PORT } = require('../../../e2e/harness.cjs')
 
 const ME = 'ana@example.com', KEY = Buffer.from(HELP_DATA_KEY, 'base64'), DAY = 86_400_000
@@ -76,8 +76,7 @@ run(async person => {
   await until('a record of their own', () => kept().library.branches.length === 4)
   check('sealed', !sql(`SELECT encode(content, 'escape') FROM help.people WHERE owner = '${ME}'`).includes('library'))
   check('a question to answer, and the feelings to pick from', await p.getByRole('heading', { level: 1 }).count() === 1 && await p.getByRole('group', { name: 'Feelings' }).getByRole('button').count() === 4)
-  if (SWITCHED) await moved(p)
-  else check('the canvas page is still at /', (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
+  await moved(p)
   await shot(p, 'help-preview')
   const bar = p.locator('nav.actions button, #apps > :is(a, button):visible')
   const bounds = await bar.evaluateAll(buttons => buttons.map(b => {
@@ -88,7 +87,7 @@ run(async person => {
     return { label: b.textContent.trim(), left, right, fits }
   }))
   // Seven with the link to the other version, which a switched app hasn't.
-  check('all the bar controls fit on the phone', bounds.length === (SWITCHED ? 6 : 7) && bounds.every(b => b.fits), bounds)
+  check('all the bar controls fit on the phone', bounds.length === 6 && bounds.every(b => b.fits), bounds)
   // The bar: each tab keeps its word and gains the canvas page's stroked icon (web/bottom-bar.js).
   for (const label of ['Check in', 'History', 'Cards', 'Settings']) {
     const b = p.locator('nav.actions button', { hasText: label })
@@ -180,7 +179,7 @@ run(async person => {
   await shot(p, 'help-preview-settings')
   // The page's own worker is the one subscribed through, and shows pushes as the canvas page's does (web/parts/push.js). Playwright
   // can't grant push, so a real subscription isn't made here.
-  const scope = SWITCHED ? '/' : '/next/'
+  const scope = '/'
   await until("this page's own worker", () => p.evaluate(async scope => (await navigator.serviceWorker.getRegistration(scope))?.scope.endsWith(scope), scope))
   check('it shows pushes', (await (await p.request.get(`${site}/next/sw.js`)).text()).includes("addEventListener('push'"))
   // Another time: this device is notified, through a subscription made with Help's own key.

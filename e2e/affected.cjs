@@ -1,18 +1,18 @@
 // Which browser suites a change can break, for `node e2e/all.cjs --changed` (e2e/all.cjs). It errs toward running more: a file
-// it can't place runs everything. Each suite is { id, file, browser, app? }: the canvas suites in suites.cjs in Chromium, and each
-// blood-web app's suites in apps/<app>/tests in Chromium and WebKit.
+// it can't place runs everything. Each suite is { id, file, browser, app? }: the suites in suites.cjs (the server's, and the pages that
+// aren't an app's blood-web one) in Chromium, and each app's suites in apps/<app>/tests in Chromium and WebKit.
 const fs = require('fs'), path = require('path')
 const ROOT = path.join(__dirname, '..')
-const CANVAS = require('./suites.cjs')
+const OWN = require('./suites.cjs')
 
 // Not suites: screenshots, measurements, frame recordings, and Highlights' shared promises and upstream check.
 const HELPERS = new Set(['shots', 'measure', 'frames', 'behavior', 'runtime_smoke', 'current'])
 
-// Canvas suites that run in WebKit too.
+// Suites in suites.cjs that run in WebKit too.
 const BOTH = []
 
 function all() {
-  const out = CANVAS.flatMap(name => (BOTH.includes(name) ? ['chromium', 'webkit'] : ['chromium'])
+  const out = OWN.flatMap(name => (BOTH.includes(name) ? ['chromium', 'webkit'] : ['chromium'])
     .map(browser => ({ id: `${name}${browser === 'webkit' ? '@webkit' : ''}`, file: `e2e/${name}.cjs`, browser })))
   for (const app of fs.readdirSync(path.join(ROOT, 'apps')).sort()) {
     const dir = path.join(ROOT, 'apps', app, 'tests')
@@ -26,16 +26,15 @@ function all() {
   return out
 }
 
-// Canvas suites that belong to an app but don't start with its name.
-const ALSO = { list: ['cart_flight', 'display'], traffic: ['highway'], openspaces: ['mcp_openspaces'] }
-// The folder an app's canvas page is in, when that isn't its name.
+// Suites in suites.cjs that belong to an app but don't start with its name.
+const ALSO = { traffic: ['highway'], openspaces: ['mcp_openspaces'] }
+// The folder an app's page is in, when that isn't its name.
 const FOLDER = { distributeddiscussion: 'discuss', lists: 'list' }
 
 // Nothing a browser sees.
 const NOTHING = [/\.md$/, /^tools\/ship\.mjs$/, /^highlights\/posts\//, /(^|\/)\.DS_Store$/, /^migrations\/.*\.md$/]
-// Every blood-web page, and nothing else. tools/switched.mjs isn't one: which app's main page is which reaches the canvas suites that
-// visit those apps too, so it runs everything.
-const PREVIEWS = [/^web\/blood-web\//, /^vendor\/blood-web\//, /^tools\/(blood_web|previews)\.mjs$/, /^e2e\/next\.cjs$/]
+// Every blood-web page, and nothing else.
+const PREVIEWS = [/^web\/blood-web\//, /^vendor\/blood-web\//, /^tools\/(blood_web|previews|main_page)\.mjs$/, /^e2e\/next\.cjs$/]
 
 /** The suites `files` (paths from the repository's root) can affect, and why each file chose what it did. */
 function affected(files, suites = all()) {
@@ -47,15 +46,15 @@ function affected(files, suites = all()) {
     if (PREVIEWS.some(r => r.test(f))) { take(f, suites.filter(s => s.app), 'every blood-web app'); continue }
     let m
     if ((m = /^apps\/([^/]+)\//.exec(f))) { take(f, suites.filter(s => s.app === m[1]), `${m[1]}'s blood-web suites`); continue }
-    if ((m = /^e2e\/([a-z_]+)\.cjs$/.exec(f)) && CANVAS.includes(m[1])) { take(f, suites.filter(s => s.id.replace(/@webkit$/, '') === m[1]), 'itself'); continue }
-    // An app's own files: its canvas page, server, rules package or canvas suites by name, and its blood-web suites too.
-    const stem = (m = /^(?:client|server)\/([a-z]+)/.exec(f) ?? /^web\/apps\/([a-z]+)\//.exec(f) ?? /^([a-z]+)\/[^/]+\.blood$/.exec(f)) && m[1]
+    if ((m = /^e2e\/([a-z_]+)\.cjs$/.exec(f)) && OWN.includes(m[1])) { take(f, suites.filter(s => s.id.replace(/@webkit$/, '') === m[1]), 'itself'); continue }
+    // An app's own files: its folder in web/apps, server, rules package or suites by name, and its blood-web suites too.
+    const stem = (m = /^server\/([a-z]+)/.exec(f) ?? /^web\/apps\/([a-z]+)\//.exec(f) ?? /^([a-z]+)\/[^/]+\.blood$/.exec(f)) && m[1]
     if (stem) {
       const app = FOLDER[stem] ?? stem
       const base = app.replace(/s$/, '')
-      const canvas = suites.filter(s => !s.app && (s.id === stem || s.id.startsWith(base) || (ALSO[base] ?? []).includes(s.id)))
+      const own = suites.filter(s => !s.app && (s.id === stem || s.id.startsWith(base) || (ALSO[base] ?? []).includes(s.id)))
       const next = suites.filter(s => s.app === app || s.app === base)
-      if (canvas.length || next.length) { take(f, [...canvas, ...next], `${app}'s suites`); continue }
+      if (own.length || next.length) { take(f, [...own, ...next], `${app}'s suites`); continue }
     }
     everything(f)
   }

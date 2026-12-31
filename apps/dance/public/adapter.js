@@ -127,7 +127,7 @@ export function begin(own) {
     location.assign(path === '/auth/signin' ? `${path}?return=${encodeURIComponent(location.pathname + location.search)}` : path)
   }
   menu('dance', 'Move the Butte', { saved, leave })
-  // At / once Dance's new page is its main app (tools/switched.mjs), where its worker is /sw.js.
+  // At /, its main app (tools/main_page.mjs), its worker is /sw.js.
   navigator.serviceWorker?.register(here('/next/sw.js')).catch(() => say('Offline use unavailable.'))
   island.addEventListener('click', e => {
     if (e.target.closest('[data-signin]')) { e.preventDefault(); leave('/auth/signin') }

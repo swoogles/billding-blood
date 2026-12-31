@@ -1,4 +1,4 @@
-const { HOME, SWITCHED, has, words, press, moved } = require('../../../e2e/next.cjs')('dance')
+const { HOME, has, words, press, moved } = require('../../../e2e/next.cjs')('dance')
 const { run, sql, check, ready, until, down, up, shot, LONG } = require('../../../e2e/harness.cjs')
 const { upload, sheet, blocking } = require('../../../e2e/stage-reference.cjs')
 
@@ -40,7 +40,7 @@ run(async person => {
   const p = await person('dance', null, HOME)
   await until('public schedule, private rehearsals', has(p, 'Which pieces are you in?', 'Sign in'))
   await ready(p)
-  if (SWITCHED) await moved(p)
+  await moved(p)
   await p.clock.install({ time: new Date('2026-12-24T17:00:00Z') })
   await p.reload()
   await until('countdown and next date', has(p, '56 days', 'Roller Disco rehearsal', 'Tomorrow'))

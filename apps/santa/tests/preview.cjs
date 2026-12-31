@@ -2,7 +2,7 @@
 // the promises of e2e/santa.cjs (whom you give to, wish lists, gifts, progress, a year that's over, who sees what), then signing in
 // and out, the device keeping it, a change with no connection, and the shared menu. Running an exchange is in organize.cjs.
 //   node apps/santa/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/santa/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
-const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('santa')
+const { HOME, BUILT, words, has, press, moved } = require('../../../e2e/next.cjs')('santa')
 const { run, down, up, nap, sql, check, until, shot, ready, mail, serverErrors, PORT } = require('../../../e2e/harness.cjs')
 
 const n = String(Date.now()).slice(-6), at = `${n}.example.com`, ANA = `ana@${at}`, BEN = `ben@${at}`, CAM = `cam@${at}`, DOT = `dot@${at}`
@@ -146,16 +146,15 @@ run(async person => {
   await ben.reload()
   await until('back, and fresh', async () => (await has(ben, "You're Santa for cam.")()) && !(await words(ben)).includes('No connection'))
 
-  // Coming across from the canvas page (BLOOD_WEB_TASKS.md, C4): on a device where this page has kept nothing yet, what the canvas
-  // page kept shows here with no signal from the first visit, and its copy goes; the menu's own keys stay. Santa queues nothing.
+  // Coming across from the canvas page, which is gone (BLOOD_WEB_TASKS.md, C4): on a device where this page has kept nothing yet, what
+  // the canvas page kept (/api/home's answer) shows here with no signal from the first visit, and its copy goes; the menu's own keys stay. Santa queues nothing.
   const canvas = await person('santa', CAM, HOME)
   await until('her own', has(canvas, "You're Santa for ana."))
   await ready(canvas)
   await canvas.evaluate(() => caches.delete('santa-next-data'))
   check('nothing kept here yet', !(await canvas.evaluate(() => caches.has('santa-next-data'))))
-  await canvas.goto(`${site}${SWITCHED ? '/old/' : ''}`)
+  await canvas.evaluate(async () => localStorage.setItem('santa.kept.view', await (await fetch('/api/home')).text()))
   const canvasKeys = () => canvas.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('santa.kept.')).sort())
-  await until('the canvas page kept her exchanges', async () => (await canvasKeys()).includes('santa.kept.view'))
   const before = await canvasKeys(), keptView = await canvas.evaluate(() => localStorage.getItem('santa.kept.view'))
   await down()
   await canvas.goto(`${site}${HOME}`)
@@ -176,7 +175,7 @@ run(async person => {
   await until('the menu', () => ben.isVisible('#account >> text=Sign out'))
   check('all apps are a step away', await ben.isVisible('#account >> text=All apps'))
   await ben.keyboard.press('Escape')
-  if (SWITCHED) await moved(ben)
+  await moved(ben)
 
   // Signing out forgets everything kept, so the next person on this device sees nothing of it, even with no signal.
   await ben.getByRole('button', { name: 'Account' }).click()

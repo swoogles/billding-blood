@@ -3,5 +3,6 @@
   "name": "Blood Wins",
   "short_name": "Blood Wins",
   "description": "Blood's and Rattle's GitHub stars on one chart, and who leads.",
-  "offline": []
+  "offline": [],
+  "accent": "holly"
 }

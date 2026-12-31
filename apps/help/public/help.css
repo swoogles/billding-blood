@@ -108,12 +108,12 @@ dialog.choices > button, .friends a { align-self: stretch !important; justify-co
 .actions .primary { color: var(--purple); font-weight: 750 }
 /* Create, as the canvas page has it: a round button in Help's color. */
 .actions .primary::before { content: "+"; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--purple); color: var(--card); font: 400 28px/1 system-ui, sans-serif }
-/* Leave room for all five actions by putting Current version on two lines on phones. */
+/* Leave room for all five actions on phones. */
 @media (max-width: 519px) {
   .actions, #apps { padding-inline: 2px }
   .actions { gap: 0 }
-  .actions button, #apps button, #apps #version { padding-inline: 2px; font-size: 12px }
-  #apps button, #apps #version { flex-basis: 56px; width: 56px; white-space: normal }
+  .actions button, #apps button { padding-inline: 2px; font-size: 12px }
+  #apps button { flex-basis: 56px; width: 56px; white-space: normal }
   .actions svg { padding-inline: 5px }
 }
 

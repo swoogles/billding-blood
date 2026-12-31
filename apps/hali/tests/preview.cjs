@@ -3,7 +3,7 @@
 // device keeping it, and the shared menu.
 //   node apps/hali/build.mjs && PLAYWRIGHT=… node apps/hali/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
 const http = require('http')
-const { HOME, BUILT, SWITCHED, words, has, press, moved } = require('../../../e2e/next.cjs')('hali')
+const { HOME, BUILT, words, has, press, moved } = require('../../../e2e/next.cjs')('hali')
 const { held, run, up, down, sql, pushes, pushAt, check, until, shot, ready, serverErrors, PORT } = require('../../../e2e/harness.cjs')
 const films = require('../../../e2e/hali-films.cjs')
 
@@ -74,7 +74,7 @@ run(async person => {
     return !document.querySelector('.opening') && first?.textContent === 'Ice, cocoa and you' && first.style.opacity === '1'
   }), 12000)
   await p.click('.hali-reel .away')
-  if (SWITCHED) await moved(p)
+  await moved(p)
   await p.reload()
   await until('the next visit goes straight to the list', has(p, 'Skating', 'Concert'))
   check('the opening stays away', !await p.locator('.hali-reel').count())

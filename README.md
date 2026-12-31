@@ -5,7 +5,7 @@ Scala was [retired on 2026-12-26](leaving_Scala.md). References below to the Sca
 
 **[Shared components and reuse plan](FOUNDATION.md)** — the app inventory, community package survey and next task. Check it before adding a component or starting an app.
 
-**[blood-web migration plan](BLOOD_WEB_PLAN.md)** — design decisions, approval status and the next step. `apps/highlights/` and `apps/school/` are blood-web versions beside the canvas ones, built by `tools/blood_web.mjs` with the runtime in `vendor/blood-web/`; neither is served in production yet.
+**[blood-web migration plan](BLOOD_WEB_PLAN.md)** — how each app's page became a blood-web island. Done: every app's page is its blood-web one (`apps/<app>`), built by `tools/blood_web.mjs` with the runtime in `vendor/blood-web/`, and the canvas client is gone (2026-12-31).
 
 [All apps](https://billdingsoftware.com) · [Sign in](https://auth.billdingsoftware.com)
 
@@ -13,18 +13,17 @@ The `blood.billdingsoftware.com` aliases still work. Both domains use the canoni
 
 Shared by every app:
 
-- `kit/`: what every browser app is made of. `theme.blood` (letters, and the only place colors are written), `parts.blood` (the components),
-  `page.blood` (forms, the box for adding things, the address, the device, who is signed in), `sound.blood` (something to listen to), `tape.blood` (recording from the microphone), `sync.blood` (changes
-  waiting to be sent), `stage.blood` (loading, signed out or failed, for an app with one view), `pictures.blood` (pictures among the rows), `drawing.blood` (a drawing with things moving over it, and dials to turn: `web/drawing.js` draws them, since Blood's own canvas shows nothing in a browser yet),
-  `reading.blood` (words at any size, and code in its colors, in two columns on a tablet on its side),
-  `words.blood` (what a screen says, for screen readers)
+- `kit/`: the canvas client's components, kept only for Move the Butte, whose page (`apps/dance`, through `dance_ui`) still builds on `kit.Page`.
+  Nothing new goes here; most of what the sections below say of `Page.*` and `kit.*` was the canvas client's, and is history now.
 - `txt/`: text and date helpers for the server and the browser, `code.blood` (the parts of a line of Blood) and `widths.blood` (measuring, wrapping and fitting), for screens and for drawn pictures, and `html.blood` (the words on a web page, and its scripts for search engines)
 - `ink/`: drawing on the server in black and white: text, boxes and photos, as a PNG
 - `ical/`: reading calendar feeds, with their repeats and time zones, and writing them
 - `pdftext/`: the words of a PDF, by each font's own map and where the letters are. `pkg/pdf`'s own way gives glyph numbers for most of what's made today
 - `cookbook/`: units, amounts and ingredient lines, for Lists and Feasts
-- `web/`: the page around every app (`page.html`, `page.css`, `page.js` and the scripts it uses), and Blood's browser host
-  (`web/vendor`). `tools/site.mjs` makes each app's page, manifest and service worker from the same templates.
+- `web/`: what every page shares: the bar and menu (`bar.js`, `menu.js`, `web/parts`), the colors, the outbox, and the modules the pages
+  load for what Blood can't do in the browser yet (`photos.js`, `film.js`, `files.js`, `live.js`, `tape.js`, …), copied into each app's
+  build. `web/blood-web/` is what every blood-web page starts with (`start.js`, its worker `sw.js`). `tools/site.mjs` makes each app's
+  folder, icons and manifest, and the pages of Home, Physics and Traffic's highway with their worker (`web/sw.js`).
 - `server/`: `host` and `apps` (which app a hostname is), sign-in (`auth`, `gate`, `providers`, `email_link` with `mail`), who may use what (`access`, `people`, `admin`, `policies`, `invites`, `asking`, `alerts`), `menu` (the bar and the page of apps), `requests` (checking and refusing), `live`, `db`, `vault` (sealing what's private), `log`, `passkey` (checking a
   passkey's answer), `clipping` (cutting a part of a video in the bucket on the ffmpeg worker)
 - `web/passkey.js` (asking the phone for a passkey), `web/thumbs.js` (thumbnails made on the device), `web/film.js` (the video
@@ -34,7 +33,9 @@ Shared by every app:
 One app's own:
 
 - `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `traffic/`, `highlights/`, `bloodwins/`, `santa/`, `dance/`, `discuss/`, `openspaces/`, `trmnl/`, `help/`, `hali/`: its rules, used by the server and the browser
-- `client/<app>.blood` and `<app>_view.blood`: what it knows, and what's on its screens (School is small enough for one file)
+- `apps/<app>/`: its page: `client/` (what it knows, its view, its tests), `public/` (`index.html`, its CSS, `adapter.js` for what
+  blood-web can't do yet), `build.mjs`, and its browser suites in `tests/`. It's served at the app's `/` (`tools/main_page.mjs`);
+  Traffic's is at `/next/`, beside the 3D highway.
 - `server/lines.blood`, `server/list*.blood`, `server/sayings*.blood`, `server/feasts.blood`, `server/school.blood`, `server/santa*.blood`, `server/dance.blood`, `server/discuss.blood`, `server/openspaces.blood`, `server/trmnl*.blood`, `server/help.blood`, `server/hali.blood`, `server/bloodwins.blood`: its routes and tables (Hali has none: its photos and their album are in the bucket)
 - `web/apps/<app>/`: its name, icons, and anything only its page does
 - `panel/`: what TRMNL's display shows, drawn with `ink` from what the other apps have. `blood test panel` leaves every screen in `out/panel` to look at.
@@ -57,11 +58,11 @@ Use `/dependency-audit HarjjotSinghh/bloodmpeg ffmpeg/ffprobe` to refresh the
 
 A fix or an improvement should reach every app at once, so:
 
-- An app says what is on a screen (`kit.Row`, `kit.Button`, `kit.Band`, `kit.Form`); `kit` decides how it looks and fits.
-  An app sets no colors, sizes or styles for anything `kit` has. Lines draws its script itself; no other app draws anything.
-- Something a second app would want goes in `kit`, `txt`, `web/` or a shared server file the first time it's written.
+- An app's colors are `theme.css` variables (`tools/theme.mjs` checks), and its bar and menu are the shared ones (`web/parts`,
+  `web/blood-web/bar.css`).
+- Something a second app would want goes in `txt`, `web/`, `web/blood-web/` or a shared server file the first time it's written.
 - If a component doesn't fit, give the component what's missing. Don't make a copy in the app.
-- Nothing in `kit`, `txt` or `web/*.js` names an app.
+- Nothing in `txt` or `web/*.js` names an app.
 
 ### Display and choices
 
@@ -93,32 +94,23 @@ been sent, set in the transaction that decides to: `wishes_told_at` for a Santa 
 
 ### Adding an app
 
-1. `web/apps/<app>/`: `app.json`, `app.js`, `icon.svg`, then `node tools/icons.cjs <app>` for the PNGs. `app.js` calls
-   `begin({ … })` from `/page.js`; the folder name is the app's ID, stamped into its page as `data-app`.
-   `"share": true` in `app.json` takes links from the phone's share sheet into the address; `"share": "files"` takes photos
-   and videos, which the service worker keeps on the device (`/share-in`) until the page has sent them: `Page.shared_in`
-   hands them over like a form's files, `Page.shared_done` forgets them. An installed app picks up a new share target only
-   when it's installed again.
+1. `web/apps/<app>/`: `app.json` (its names, `accent`, and `"share"` if it takes links or files from the share sheet), `icon.svg`,
+   then `node tools/icons.cjs <app>` for the PNGs.
 2. `server/apps.blood`: a line in `apps()`, its hundred route ids, and a case in `answer_app`; its routes in a file of its own.
-3. `client/app.blood`: a case in each `match`; its state and screens in two files of their own.
-4. `e2e/<app>.cjs` and its name in `e2e/suites.cjs`. If it needs a schema, see The database below.
-5. Add an inventory row to [FOUNDATION.md](FOUNDATION.md). Run `./build.sh`: `tools/apps.mjs` compares
-   `./out/billding apps` with the page folders, client dispatch and browser suites. Run
-   `node --test tools/apps.test.mjs` when changing the check.
+3. `apps/<app>/`, as School's: `client/` (a member of `workspace.blood`), `public/`, `build.mjs` and `tests/*.cjs` (BLOOD_WEB_PLAN.md,
+   "Migrating every app", has the recipe). If it needs a schema, see The database below.
+4. Add an inventory row to [FOUNDATION.md](FOUNDATION.md). Run `./build.sh`: `tools/apps.mjs` compares `./out/billding apps` with the
+   folders in `web/apps` and the pages in `apps/`. Run `node --test tools/apps.test.mjs` when changing the check.
    MCP access is a separate decision; `blood test server/mcp_tests.blood` verifies the approved list.
 
-The bar, sign-in, access, offline, installing, screen readers, live updates, forms, notices and new versions come with that.
+The bar, sign-in, access, offline, installing, live updates, notices and new versions come with that.
 
 ## Getting around, and who may use what
 
-- Every app supplies `kit.BottomBar.actions` through `Model.bottom_bar`. Give each command a stable key.
-  `web/bottom-bar.js` handles placement, scrolling and activation for all screens; `web/bar.css` keeps Account pinned
-  beside the action row. The row scrolls sideways when full. `#dock[data-direction]` records the last content scroll
-  direction for shared reveal rules. Undo and the add/search field live in the same footer. Canvas space is reserved
-  separately for contextual controls such as cooking steps, music playback and suggestions.
+- Every app's page has the same bar (`web/parts/bar.html`, `web/blood-web/bar.css`): its own actions, then Account.
 - Account → All apps leads to the root. `web/bar.js` uses `/api/apps` for account permissions and direct links
   between apps, such as a recipe's Open Groceries action. In a tab, an app opens where it was left.
-- The bare domain is the page of apps (`web/apps/home`), an app like the others but drawn with HTML (`web/front.html`), not by the Blood module.
+- The bare domain is the page of apps (`web/apps/home`), an app like the others but plain HTML (`web/front.html`).
   `auth.<domain>` leads there once signed in, and `lists.<domain>` leads to `list.family.<domain>`.
 - `auth.<domain>/admin`, for the emails in `AUTH_ADMIN_EMAILS`, manages who may use each app through the shared `auth` tables
   (`server/admin.blood` offers every app in `apps()`):
@@ -133,12 +125,10 @@ The bar, sign-in, access, offline, installing, screen readers, live updates, for
   so changing that means turning them on again.
 - Every app installs (`web/home.js`): "Install this app" in the account menu, an offer on a phone from the second visit until it's answered, and
   `auth.<domain>/install` for all of them, the page of apps included. Chrome and Edge ask with one tap; other browsers have no way to, so it shows the steps for that browser.
-- Pages are drawn without WebGPU (`plain: true` in `web/page.js`). Safari's hands back an old picture when a canvas is copied, which covered every word
-  wherever a strip lay on the page. Playwright's WebKit and the iPad simulator have no WebGPU, so neither showed it; a `WKWebView` on a Mac does.
-- A page that can't draw doesn't stay empty (`web/trouble.js`). It opens itself again once, then offers to. The server logs `browser:page-blank`,
-  `browser:page-broken` or `browser:page-unopened`, with the app, screen size and browser (`server/trouble.blood`). `e2e/trouble.cjs` breaks a page on purpose. From someone signed in, it's also kept in
-  `auth.breakages`, never with who, and admins are notified: once a day at most for each kind of thing in each app. `auth.<domain>/admin` lists them under "What broke".
-- A page can also go blank with nothing failing, so every two seconds it checks that it's in view and has words on it. If not, it repairs itself and logs `browser:page-blank` with what it saw.
+- The server takes reports of what broke in a page (`server/trouble.blood`; `web/trouble.js` sends them) and logs each with the app,
+  screen size and browser. From someone signed in, it's also kept in `auth.breakages`, never with who, and admins are notified: once a
+  day at most for each kind of thing in each app. `auth.<domain>/admin` lists them under "What broke". The canvas page reported its own
+  failures, reopened itself when it couldn't draw, and checked it wasn't blank; the blood-web pages don't do those yet.
   Zooming must never change the page's size: `visualViewport.height` shrinks with it, so multiply by its `scale`.
 - New releases follow the Scala apps' rule (`web/install.js`). Each is fetched behind the one in use, and taken by itself when the app is opened, or
   come back to after 30 seconds away, before it's touched. If someone is using the app it waits as "Update" in the bar. A request that fails also
@@ -518,11 +508,8 @@ names, and stops the build if not. It puts them in `highlights.json`, one of the
 `txt/code.blood` colors the code and `kit/reading.blood` fits it to the screen. TRMNL's Fun screen picks a random Saying, Recipe or Blood highlight,
 the highlight read from the same `highlights.json` in the page's files.
 
-A highlight can also come up in the app it's from, as it happens. Where the thing happens, the code calls `m.page.shine("<id>")`
-(the post's name without its date), as Lists' Undo does with `you-can-see-what-changes`. A drop of Blood then comes into the bar for
-30 seconds and opens that highlight, and the first time on each device the highlight's title is shown above it (`web/shine.js`).
-Only what has a post can shine: `tools/highlights.mjs` stops the build at a `shine` with no post, and gives `web/shine.js` each one's
-title and link. Shine what someone does and can see, at the moment the code in the post makes it work, not on every screen.
+The canvas pages could also show a highlight in the app it's from, as it happened (`m.page.shine`, `web/shine.js`). That went with the
+canvas client; the blood-web pages have no such drop yet.
 
 ## Blood Wins
 
@@ -583,6 +570,4 @@ title and link. Shine what someone does and can see, at the moment the code in t
 - In Help: an old PDF whose fonts keep their alphabet only inside themselves may have a few wrong letters in its passages.
 - In Sayings: photos aren't kept on the device, and ones chosen with no signal are sent only if the page stays open.
 - Signing out covers that app and the sign-in site, not other apps already signed in to. A copied cookie works until it expires, 30 days on.
-- Text is drawn on a canvas, so it can't be selected or searched. Screen readers get all the words of a screen, then all
-  its buttons, not one beside the other.
 - Blood calls its own TLS and cryptography pre-alpha and unaudited, and sign-in depends on both.

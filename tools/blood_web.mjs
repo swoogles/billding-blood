@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { checkColors, themeCss } from './theme.mjs'
 import { withParts } from './parts.mjs'
-import { SWITCHED, switchApp } from './switched.mjs'
+import { MAIN, placeMain } from './main_page.mjs'
 
 const blood = process.env.BLOOD ?? `${os.homedir()}/.blood/bin/blood`
 // Full LTO needs LLD 23 or later, as build.sh says.
@@ -28,7 +28,7 @@ export function site({ name, site, publicDir, module, icons, css, own = [], cach
   fs.mkdirSync(site, { recursive: true })
   for (const f of fs.readdirSync(publicDir)) fs.copyFileSync(`${publicDir}/${f}`, `${site}/${f}`)
   for (const f of ['blood-boot.js', 'blood-core.js', 'blood-net.js', 'blood-motion.js']) fs.copyFileSync(`vendor/blood-web/${f}`, `${site}/${f}`)
-  // The menu every app shares, as the canvas pages have it.
+  // The menu every app shares.
   // blood-core imports blood-net.js (fetches, timers, routes) when the island first asks, and nothing catches that import failing: a
   // page that leaves meanwhile, as web/bar.js sends a stranger to ask, is a page error in Safari. Every island uses it, so blood-boot
   // loads it beside the WASM, where a failure is caught. An island that springs says data-bw-feat="net,motion" itself.
@@ -39,7 +39,7 @@ export function site({ name, site, publicDir, module, icons, css, own = [], cach
   if (fs.readFileSync(`${site}/index.html`, 'utf8').includes('bar.css"')) {
     fs.copyFileSync('web/blood-web/bar.css', `${site}/bar.css`)
   }
-  // Pushes and the share sheet's files are answered as the canvas worker answers them (web/parts), whatever the app.
+  // Pushes and the share sheet's files are answered by every worker the same way (web/parts), whatever the app.
   fs.writeFileSync(`${site}/sw.js`, fs.readFileSync('web/parts/push.js', 'utf8') + fs.readFileSync('web/parts/share-in.js', 'utf8') + fs.readFileSync('web/blood-web/sw.js', 'utf8').replace("'NAME'", JSON.stringify(cache)).replace("['KEPT']", JSON.stringify(kept)).replace("['QUEUED']", JSON.stringify(queued)))
   for (const f of ['icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) fs.copyFileSync(`web/apps/${icons}/${f}`, `${site}/${f}`)
   fs.copyFileSync(module, `${site}/${name}.wasm`)
@@ -60,29 +60,29 @@ export function seal(site, prefix = '') {
     return worker.replace("'BUILD'", `'${hash.digest('hex').slice(0, 12)}'`).replace("['FILES']", JSON.stringify(files)).replace("['FROM']", JSON.stringify(from))
   }
   fs.writeFileSync(`${site}/sw.js`, sealed(prefix ? `${prefix}/index.html` : '/', []))
-  // In a folder, the same release as the app's main page too, for when it is (tools/switched.mjs): the page at `/`, with its worker
-  // there, and the folder's own address for it sent there.
+  // In a folder, the same release as the app's main page too (tools/main_page.mjs): the page at `/`, with its worker there, and the
+  // folder's own address for it sent there.
   if (prefix) fs.writeFileSync(`${site}/main-sw.js`, sealed('/', [`${prefix}/`, `${prefix}/index.html`]))
   for (const f of fs.readdirSync(site)) if (!f.endsWith('.gz')) fs.writeFileSync(`${site}/${f}.gz`, gzipSync(fs.readFileSync(`${site}/${f}`), { level: 9 }))
   return names.length
 }
 
 /**
- * Builds app `app`'s blood-web version beside its canvas page (BLOOD_WEB_PLAN.md, "Migrating an app"): `apps/<app>/client`'s
- * `bw_call` as `<app>.wasm`, its `public` files, the shared pieces, sealed for `/next/`. Then `out/<app>-preview/dist` is web/dist with
- * it at `<app>/next`, a WEB_DIR the server serves it from at `<app's host>/next/index.html`. `web` is its folder under web/apps when that
- * isn't `app`. Run ./build.sh first. Returns the dist folder.
+ * Builds app `app`'s page (BLOOD_WEB_PLAN.md): `apps/<app>/client`'s `bw_call` as `<app>.wasm`, its `public` files, the shared pieces,
+ * sealed for `/next/`. Then `out/<app>-preview/dist` is web/dist with it at `<app>/next`, and at `/` as production has it
+ * (tools/main_page.mjs), a WEB_DIR for the server. `web` is its folder under web/apps when that isn't `app`. Run ./build.sh first
+ * (PREVIEWS=0 is enough). Returns the dist folder.
  */
 export async function next({ app, web = app, name, css, own = [], kept = [], queued = [], extra = () => {} }) {
   const OUT = `out/${app}-preview`, SITE = `${OUT}/site`, DIST = `${OUT}/dist`, HERE = `apps/${app}`
-  if (!fs.existsSync(`web/dist/${web}/index.html`)) throw Error(`web/dist has no ${web} page: run ./build.sh first`)
+  if (!fs.existsSync(`web/dist/${web}/app.webmanifest`)) throw Error(`web/dist has no ${web} folder: run ./build.sh first`)
   fs.mkdirSync(OUT, { recursive: true })
   wasm(`${app}.client.bw_call`, `${OUT}/${app}.wasm`)
   site({ name: app, site: SITE, publicDir: `${HERE}/public`, module: `${OUT}/${app}.wasm`, icons: web, css, own, cache: `${app}-next`, kept, queued })
   extra(SITE)
   const kept_files = seal(SITE, '/next')
   await WebAssembly.compile(fs.readFileSync(`${SITE}/${app}.wasm`))
-  // For production (tools/previews.mjs): straight into web/dist, beside the canvas page.
+  // For production (tools/previews.mjs): straight into web/dist.
   const into = process.env.BLOOD_WEB_INTO
   if (into) {
     fs.cpSync(SITE, `${into}/${web}/next`, { recursive: true })
@@ -92,8 +92,8 @@ export async function next({ app, web = app, name, css, own = [], kept = [], que
   fs.rmSync(DIST, { recursive: true, force: true })
   fs.cpSync('web/dist', DIST, { recursive: true })
   fs.cpSync(SITE, `${DIST}/${web}/next`, { recursive: true })
-  // As production has it: the main app at /, if it's on the list, whether or not web/dist was built with it there.
-  if (SWITCHED.includes(app)) switchApp(DIST, app, true)
+  // As production has it, whether or not web/dist was built with it there.
+  if (MAIN.includes(app)) placeMain(DIST, app)
   console.log(`${SITE}: ${kept_files} files kept offline; WEB_DIR=${DIST}`)
   return DIST
 }
