@@ -1,15 +1,19 @@
 namespace list.client
 
-fn reply(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
-    if status < 300u16 { .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
+fn reply(status: u16, body: str) -> Result<web.Response, web.NetError> {
+    if status < 300u16 { .Ok(web.Response { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
 }
 
-/// What was asked of the server, as "POST /api/lists/l/items x-op=s-1".
-fn requests(c: web.Cmds<Msg>) -> Vec<str> {
+/// What `msg` asked of the server, as "POST /api/lists/l/items x-op=s-1". The tests answer by calling `on` themselves, so nothing
+/// asked is ever taken off: what `msg` asked is what's past where the fetches waiting were.
+fn sent_by(mut s: State, move msg: Msg) -> Vec<str> {
+    let from = s.asked.inflight.len()
+    on(mut s, move msg, mut web.Cmds.new<Msg>())
     let out: Vec<str> = []
-    for h in c.host {
-        let op = if h.headers.get_cloned(0) is .Some((k, val)) { " $k=$val" } else { "" }
-        out.push("${h.method} ${h.url}$op")
+    for i in from..s.asked.inflight.len() {
+        let r = s.asked.inflight[i].req
+        let op = if r.headers.get_cloned(0) is .Some((k, val)) { " $k=$val" } else { "" }
+        out.push("${r.method.as_str()} ${r.url}$op")
     }
     out
 }
@@ -33,9 +37,7 @@ test "the address names the list, and back" {
 
 test "opening a list reads what the device kept, then asks the server, and the server's copy wins" {
     let s = State { seed: "s" }
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Went(Place { list: "l" }), mut c)
-    let asked = requests(c)
+    let asked = sent_by(mut s, .Went(Place { list: "l" }))
     assert asked.contains("GET /api/lists/l?kept") && asked.contains("GET /api/lists/l") && asked.contains("GET /api/lists/l/suggestions")
     on(mut s, .KeptList(reply(200u16, VIEW.replace("kale", "old kale"))), mut web.Cmds.new<Msg>())
     assert s.open() && s.load == .Ready && !s.fresh
@@ -48,15 +50,11 @@ test "opening a list reads what the device kept, then asks the server, and the s
 
 test "a change is drawn at once, sent with a name of its own, and kept as drawn" {
     let s = opened()
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Add(web.Form.from_urlencoded("item=3+lemons%2C+eggs")), mut c)
+    let asked = sent_by(mut s, .Add(web.Form.from_urlencoded("item=3+lemons%2C+eggs")))
     assert s.held.b.view.list.open == 3 && s.sending == 1
-    let asked = requests(c)
     assert asked[0] == "POST /api/lists/l/items x-op=s-3"
     assert asked.contains("PUT /api/lists/l?keep")
-    let t = web.Cmds.new<Msg>()
-    on(mut s, .Toggle("k"), mut t)
-    assert requests(t)[0] == "POST /api/items/k/check x-op=s-4"
+    assert sent_by(mut s, .Toggle("k"))[0] == "POST /api/items/k/check x-op=s-4"
     assert s.held.b.view.checked == 1 && s.held.b.undo is .Some(u) && u.what == "Checked off kale"
 }
 
@@ -67,21 +65,18 @@ test "while its changes wait, the server's copy doesn't replace the screen; once
     assert s.waiting == 1 && s.sending == 0
     on(mut s, .Got(reply(200u16, VIEW)), mut web.Cmds.new<Msg>())
     assert s.held.b.view.checked == 1
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Queued(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[]}")), mut c)
-    assert s.waiting == 0 && requests(c).contains("GET /api/lists/l")
+    let asked = sent_by(mut s, .Queued(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[]}")))
+    assert s.waiting == 0 && asked.contains("GET /api/lists/l")
 }
 
 test "a change turned down says so in the server's words, forgets Undo, and looks again" {
     let s = opened()
     on(mut s, .Toggle("k"), mut web.Cmds.new<Msg>())
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Wrote(false, reply(409u16, "Ana removed that.")), mut c)
-    assert s.said == "Ana removed that." && s.held.b.undo is .None && requests(c).contains("GET /api/lists/l")
+    let asked = sent_by(mut s, .Wrote(false, reply(409u16, "Ana removed that.")))
+    assert s.said == "Ana removed that." && s.held.b.undo is .None && asked.contains("GET /api/lists/l")
     let later = opened()
-    let d = web.Cmds.new<Msg>()
-    on(mut later, .Queued(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[{\"op\":\"s-9\",\"status\":409,\"why\":\"Ana removed that.\"}]}")), mut d)
-    assert later.said == "Ana removed that." && requests(d).contains("GET /api/lists/l")
+    let again = sent_by(mut later, .Queued(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[{\"op\":\"s-9\",\"status\":409,\"why\":\"Ana removed that.\"}]}")))
+    assert later.said == "Ana removed that." && again.contains("GET /api/lists/l")
 }
 
 test "a later rename by someone else is the one that stays, and the page that lost is told" {
@@ -110,9 +105,7 @@ test "Done and Uncheck all answer with the list inside" {
 
 test "ticked into the put-away cart, it springs and flies to the fold as a ghost, and is sent at once all the same" {
     let s = opened()
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Toggle("k"), mut c)
-    assert requests(c)[0] == "POST /api/items/k/check x-op=s-1"
+    assert sent_by(mut s, .Toggle("k"))[0] == "POST /api/items/k/check x-op=s-1"
     let f = s.moving.f
     assert f.ticked == ["k"] && f.flying == ["k"] && f.ghosts.len() == 1 && f.ghosts[0].to == "fold" && f.ghosts[0].row.checked
     on(mut s, .Gone("k", f.ghosts[0].batch), mut web.Cmds.new<Msg>())
@@ -138,8 +131,35 @@ test "with less motion asked for, nothing moves, and the change is the same" {
     assert s.playful && !s.reduced
     on(mut s, .Motion("Minimal"), mut web.Cmds.new<Msg>())
     assert !s.playful && s.reduced
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Toggle("k"), mut c)
-    assert requests(c)[0] == "POST /api/items/k/check x-op=s-1" && s.held.b.view.checked == 1
+    assert sent_by(mut s, .Toggle("k"))[0] == "POST /api/items/k/check x-op=s-1" && s.held.b.view.checked == 1
     assert s.moving.f.ghosts.is_empty() && s.moving.f.flying.is_empty() && s.moving.f.ticked.is_empty()
+}
+
+test "the list on screen is followed live, timers and Undo's keys while there's something for them, and Escape while a sheet is open" {
+    let s = opened()
+    let quiet = web.Subs.new<Msg>()
+    listen(s, mut quiet)
+    assert !quiet.has_timer("poll-0") && !quiet.has_timer("landed-0")
+    on(mut s, .Toggle("k"), mut web.Cmds.new<Msg>())
+    on(mut s, .Wrote(false, reply(202u16, "")), mut web.Cmds.new<Msg>())
+    on(mut s, .Open(.Edit, "k"), mut web.Cmds.new<Msg>())
+    let busy = web.Subs.new<Msg>()
+    listen(s, mut busy)
+    assert busy.timer_ms("poll-0") == .Some(POLL.to_u32() * 1000u32)
+    assert busy.timer_ms("landed-${s.batches}") == .Some(LANDED_MS.to_u32())
+    assert busy.has_timer("gone-k-${s.moving.f.ghosts[0].batch}")
+    // Home: nothing of a list is heard.
+    let home = State { seed: "s", load: .Ready }
+    let none = web.Subs.new<Msg>()
+    listen(home, mut none)
+    assert !none.has_timer("landed-0")
+}
+
+test "the address the page opened on opens its list, and what the worker was given to keep answers to nothing" {
+    let app = web.TestApp.new(app(), Opened { seed: "s" }, web.Env { path: "/", query: "?list=l" })?
+    assert app.state().place == Place { list: "l" } && app.state().asked.sent().contains("GET /api/lists/l")
+    let kept = app.state().asked.sent().len()
+    let id = app.fetches()[0u64].0
+    app.reply_text(id, 200u16, "{\"email\":\"me@example.com\"}")
+    assert app.state().me == "me@example.com" && app.state().asked.sent().len() == kept - 1
 }

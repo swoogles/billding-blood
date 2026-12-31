@@ -98,7 +98,8 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
 2. **The island.** `pub fn part() -> web.Part<State, Msg, P>` becomes `pub fn app() -> web.App<State, Msg, P>`, built with
    `web.App.from(name, init, draw, on)`, then `.on_mount(mount)` and `.listen(listen)`. `islands`/`web.Bundle` go. The export:
    `pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }`,
-   with `motion: true` added for an app that springs (`v.spring`, `v.bind`: Lists, Bus). Write it as one chain, as School does:
+   with `true` added last for an app that springs (`v.spring`, `v.bind`: Lists, Bus): `…, mut out, true) }`. Named arguments are
+   refused (`motion: true` fails the build with `inferred struct literal .{ ... } (or labeled call argument): expected bool`). Write it as one chain, as School does:
    `web.App.from("school", init, draw, on).on_mount(mount).listen(listen)`. `web.Empty` is gone: the props type is `()`, and a page
    that writes no `data-bw-props` gets `()` (blood-web decodes empty props as the default). So `init(move _p: web.Empty)` becomes
    `init(move _p: ())`, and a test's `init(web.Empty {})` becomes `init(())`. (Or drop `init` and use `web.App.new(name, draw, on)`,
@@ -140,6 +141,12 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    that to ignore a late answer, it checks the state itself now. Vault's `on_fetch("original-$id")`, declared only while that photo was open, became a
    `heard_as(key, showing, result) -> Option<Msg>` that turns a key into its message and answers `.None` for a photo no longer open:
    one function for every key is also the easy way to write a key made of parts (`"original-$id"`, Vault's `Did.key()`s).
+   An app whose `on` does work around every message (Lists animates what each one moved) handles `.Asked` first, before that
+   work, and sends a key nothing waits on (Lists' `keep-list`, which had no `on_fetch`) nowhere: `c.skip_draw(); return`.
+   `web.net.events(mut v, key, url, web.net.StreamOptions { … })` → `sub.events(key, url, web.StreamOptions { events: [...] })`,
+   whose events are `web.StreamEvent` (`.Open`, `.Event { id, name, data }`, `.Retrying(n)`, `.Stopped(code)`), was `web.net.EventEv`.
+   Something declared deep in `draw`, under several helpers (Lists' live stream, timers and Undo keys under `one_list`), goes in
+   `listen` under the same conditions those helpers were reached by: write them out (`if s.load != .Ready || … { return }`).
    Tests that called `on` with a fresh `Cmds` to see only the new fetches now read what's past a point in `s.asked.sent()` (Vault's
    `requests(s, from)`), since a reply sent straight to `on` never takes its fetch off.
 5. **Types.** `Result<web.Reply, web.FetchErr>` → `Result<web.Response, web.NetError>`. `r.text()` and `r.status` stay.
@@ -233,7 +240,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U17 | lines | 11/6/0/6/1, 644 | Six shortcuts |
 | U18 | hali | 14/8/2/1/1, 1085 | |
 | U19 | vault | 23/10/2/0/0, 1147 | hard. **landed** |
-| U20 | list | 23/11/4/3/1, 1705 | hard: springs, `web.net.events` → `sub.events`, the shine (`data-shine`) and motion suites |
+| U20 | list | 23/11/4/3/1, 1705 | **landed**. hard: springs, `web.net.events` → `sub.events`, the shine (`data-shine`) and motion suites |
 
 ### U21 Everything back, and ship (**open**, after: all of U5–U20; the lead)
 Every app in `members` and the build; take U3's partial-build switch out. `node tools/ship.mjs check --all` on `bw-upgrade`
@@ -256,3 +263,4 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
 - 2026-12-31: U19 landed (lead): Vault, with `heard_as` for keys made of parts. The workers' model is now `claude-agent/haiku#high`
   (the owner's choice, after OpenCode Go's weekly limit stopped the first U5–U7).
 - 2026-12-31: U6 landed: Traffic.
+- 2026-12-31: U20 landed (lead): Lists, springs, its live stream, the shine; all its suites in both browsers.

@@ -6,21 +6,6 @@ priv const SIRI_STEPS: str = "Make an iPhone Shortcut once, then say “Hey Siri
 pub fn draw(s: State, mut v: web.View<Msg>) {
     // web/blood-web/start.js presses this when the page is shown again or the connection comes back.
     v.div(key: "look", hidden: true) { v => v.attr("data-look", ""); v.button("look", "Look again", .Look) }
-    v.on_route() { move place: Place => .Went(move place) }
-    v.on_fetch("me") { move reply => .Me(move reply) }
-    v.on_fetch("kept-all") { move reply => .KeptAll(move reply) }
-    v.on_fetch("all") { move reply => .All(move reply) }
-    v.on_fetch("kept-list") { move reply => .KeptList(move reply) }
-    v.on_fetch("list") { move reply => .Got(move reply) }
-    v.on_fetch("known") { move reply => .Known(move reply) }
-    v.on_fetch("write") { move reply => .Wrote(false, move reply) }
-    v.on_fetch("add") { move reply => .Wrote(true, move reply) }
-    v.on_fetch("queued") { move reply => .Queued(move reply) }
-    v.on_fetch("key") { move reply => .Key(move reply) }
-    v.on_fetch("off") { move reply => .Off(move reply) }
-    if s.waiting > 0 { v.after("poll-${s.polls}", std.time.seconds(POLL), .Poll) }
-    if !s.said.is_empty() { v.after("said-${s.says}", std.time.seconds(SAYING), .SaidOver(s.says)) }
-    if s.sheet != .Nothing { v.on_shortcut("close", "Escape") { move _ => .Close } }
     v.div(key: "heard", hidden: true) { v =>
         v.field("heard", "Heard", "", web.FieldOptions {}) { move t => .Heard(move t) }
         v.field("motion", "Motion", "", web.FieldOptions {}) { move t => .Motion(move t) }
@@ -28,25 +13,25 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         v.el("i", key: "shine") { v => v.attr("data-shine", "you-can-see-what-changes undo-moves-by-itself"); v.attr("data-n", "${s.undone}") }
     }
     match s.load {
-        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading…") } },
-        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+        .Loading => v.main(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading…") } },
+        .SignedOut => v.main(key: "out", class: "note") { v =>
             v.h1() { v => v.text("Lists") }
             v.p() { v => v.text("Sign in to see your lists.") }
             // data-native: blood-web's router leaves it to the browser, since signing in is another page.
             v.link(sign_in_at(s.place), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
         },
-        .Refused(why) => v.main_el(key: "refused", class: "note") { v =>
+        .Refused(why) => v.main(key: "refused", class: "note") { v =>
             v.h1() { v => v.text("Lists") }
             v.p(role: "alert") { v => v.text(why) }
             v.p() { v => v.text("Account, below, signs in as someone else.") }
         },
-        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+        .Failed(why) => v.main(key: "trouble", class: "note") { v =>
             v.h1() { v => v.text("Lists") }
             v.p(role: "alert") { v => v.text(why) }
             v.button("again", "Try again", .Again, class: "primary")
         },
         .Ready => if s.place.list.is_empty() { index(s, mut v) } else if s.open() { one_list(s, mut v) } else {
-            v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading…") } }
+            v.main(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading…") } }
         },
     }
 }
@@ -65,7 +50,7 @@ priv fn status(s: State, mut v: web.View<Msg>) {
 // All the lists.
 
 priv fn index(s: State, mut v: web.View<Msg>) {
-    v.main_el(key: "index") { v =>
+    v.main(key: "index") { v =>
         v.h1() { v => v.text("Lists") }
         status(s, mut v)
         let archived = false
@@ -99,7 +84,6 @@ priv fn one_list(s: State, mut v: web.View<Msg>) {
     let view = s.held.b.view
     let l = view.list
     let shop = list.is_store_like(l.kind)
-    web.net.events(mut v, "live-${l.id}", "$LISTS/${l.id}/live", web.net.StreamOptions { events: ["changed"] }) { move ev => .Live(move ev) }
     if shop {
         // How the shopping is going, along the top as on the canvas page: what's left, and a bar that fills as the cart does.
         let done = view.checked
@@ -112,7 +96,7 @@ priv fn one_list(s: State, mut v: web.View<Msg>) {
     }
     let key = "list-${l.id}"
     let kind = "list ${l.kind}"
-    v.main_el(key: key, class: kind) { v =>
+    v.main(key: key, class: kind) { v =>
         v.header(class: "top") { v =>
             v.link(HOME, class: "back") { v => v.text("Lists") }
             v.h1() { v => v.text(l.name) }
@@ -325,12 +309,9 @@ priv fn rows(s: State, mut v: web.View<Msg>) {
     v.div(key: "flow", class: "flow") { v =>
         // Every row is followed, here where its place is steady, whichever list it's drawn in. One not shown is at the fold or the
         // heading on screen, so it goes there, and comes back out from there.
-        let f = s.moving.f
-        if !f.flying.is_empty() || !f.entering.is_empty() || !f.ticked.is_empty() { v.after("landed-${s.batches}", std.time.millis(LANDED_MS), .Landed(s.batches)) }
         let moves: Vec<(str, web.Num)> = []
         let drawn: Vec<str> = []
         for g in ghosts {
-            v.after("gone-${g.row.id}-${g.batch}", std.time.millis(if g.to == "here" { FADED_MS } else { LANDED_MS }), .Gone(g.row.id.clone(), g.batch))
             let at = if g.to == "here" { flow.child(g.list).child(g.row.id) } else { flow.child(if g.to == "fold" { "tucked" } else { "rising" }).child(g.row.id) }
             moves.push(followed(s, mut v, g.row.id, at, flow))
             drawn.push(g.row.id.clone())
@@ -404,9 +385,6 @@ priv fn tucked(s: State, mut v: web.View<Msg>, key: str, ghosts: Vec<Ghost>, mov
 /// Taking back the last change, and on a trip the aisle of what was just ticked.
 priv fn undo_bar(s: State, mut v: web.View<Msg>) {
     let .Some(u) = s.held.b.undo else { return }
-    // Ctrl+Z, or Cmd+Z on a Mac, as on the canvas page; in a field it stays the field's own.
-    v.on_shortcut("undo-ctrl", "z", web.ShortcutOptions { ctrl: true }) { move _k => .Undo }
-    v.on_shortcut("undo-meta", "z", web.ShortcutOptions { meta: true }) { move _k => .Undo }
     v.div(key: "undo", class: "undo", role: "status") { v =>
         v.span() { v => v.text(u.what) }
         if !s.asking.is_empty() { v.button("aisle", "Aisle", .Open(.Ask, s.asking.clone())) }

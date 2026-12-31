@@ -152,6 +152,8 @@ pub struct State {
     /// How many changes the page has drawn, and how many times something has started to move.
     pub drawn: u64 = 0
     pub batches: u64 = 0
+    /// The fetches waiting for an answer, each under its key.
+    pub asked: asked.Asked = asked.Asked {}
 }
 
 /// Where a row is drawn: in `"rows"` or `"cart"` after the line `after`, or where it isn't shown, at the `"fold"` or the `"top"`.
@@ -200,19 +202,19 @@ pub const LANDED_MS: i64 = 1300
 
 pub enum Msg {
     Went(Place)
-    Me(Result<web.Reply, web.FetchErr>)
+    Me(Result<web.Response, web.NetError>)
     /// What this device kept of all the lists or of one, and what the server says now.
-    KeptAll(Result<web.Reply, web.FetchErr>)
-    All(Result<web.Reply, web.FetchErr>)
-    KeptList(Result<web.Reply, web.FetchErr>)
-    Got(Result<web.Reply, web.FetchErr>)
-    Known(Result<web.Reply, web.FetchErr>)
+    KeptAll(Result<web.Response, web.NetError>)
+    All(Result<web.Response, web.NetError>)
+    KeptList(Result<web.Response, web.NetError>)
+    Got(Result<web.Response, web.NetError>)
+    Known(Result<web.Response, web.NetError>)
     /// A change's answer: the list as it now is, 202 if the worker keeps it to send later, or why not. True for an add.
-    Wrote(bool, Result<web.Reply, web.FetchErr>)
+    Wrote(bool, Result<web.Response, web.NetError>)
     /// What the worker holds, and what the server turned down since the page last asked.
-    Queued(Result<web.Reply, web.FetchErr>)
+    Queued(Result<web.Response, web.NetError>)
     Poll
-    Live(web.net.EventEv)
+    Live(web.StreamEvent)
     Again
     /// The page was shown again, or the connection came back: what's on screen stays while the server is asked.
     Look
@@ -237,14 +239,16 @@ pub enum Msg {
     SaidOver(u64)
     MakeKey
     KeyOff
-    Key(Result<web.Reply, web.FetchErr>)
-    Off(Result<web.Reply, web.FetchErr>)
+    Key(Result<web.Response, web.NetError>)
+    Off(Result<web.Response, web.NetError>)
     /// What the adapter heard turning the heads-up on or off, as {status, body}.
     Heard(str)
     Motion(str)
     /// A ghost has faded, and the motion of a batch is over.
     Gone(str, u64)
     Landed(u64)
+    /// An answer to any fetch, sent on by its key as one of those above.
+    Asked(asked.Asked.Reply)
 }
 
 pub const LISTS: str = "/api/lists"
@@ -328,7 +332,7 @@ pub fn State.offers(s: State) -> Vec<list.Suggestion> { list.suggest(s.typed, s.
 
 /// Looks at the server again for what's on screen.
 priv fn State.look(mut s: State, mut c: web.Cmds<Msg>) {
-    if s.place.list.is_empty() { c.fetch("all", LISTS) } else { c.fetch("list", "$LISTS/${s.place.list}") }
+    if s.place.list.is_empty() { s.asked.fetch(mut c, "all", web.Request.get(LISTS)) } else { s.asked.fetch(mut c, "list", web.Request.get("$LISTS/${s.place.list}")) }
 }
 
 /// Goes to a list, or to all of them.
@@ -357,23 +361,24 @@ priv fn State.clear(mut s: State, place: Place) {
 priv fn State.read(mut s: State, mut c: web.Cmds<Msg>) {
     let place = s.place.clone()
     if place.list.is_empty() {
-        if s.held.b.all.is_empty() { c.fetch("kept-all", "$LISTS?kept") }
-        c.fetch("all", LISTS)
+        if s.held.b.all.is_empty() { s.asked.fetch(mut c, "kept-all", web.Request.get("$LISTS?kept")) }
+        s.asked.fetch(mut c, "all", web.Request.get(LISTS))
         return
     }
     let at = "$LISTS/${place.list}"
-    c.fetch("kept-list", "$at?kept")
-    c.fetch("list", at)
-    c.fetch("known", "$at/suggestions")
+    s.asked.fetch(mut c, "kept-list", web.Request.get("$at?kept"))
+    s.asked.fetch(mut c, "list", web.Request.get(at))
+    s.asked.fetch(mut c, "known", web.Request.get("$at/suggestions"))
     // So the page of all lists is there later, whatever the signal.
-    if s.held.b.all.is_empty() { c.fetch("kept-all", "$LISTS?kept"); c.fetch("all", LISTS) }
+    if s.held.b.all.is_empty() { s.asked.fetch(mut c, "kept-all", web.Request.get("$LISTS?kept")); s.asked.fetch(mut c, "all", web.Request.get(LISTS)) }
 }
 
 /// Sends a change already drawn, named so that the server does it once. `add` says to look for new suggestions after.
 priv fn State.write(mut s: State, method: web.Method, path: str, body: str, add: bool, mut c: web.Cmds<Msg>) {
     let op = s.new_id()
     s.sending += 1
-    c.fetch(if add { "add" } else { "write" }, path, web.FetchOptions { method, body: if body.is_empty() { .None } else { .Json(body.clone()) }, headers: [("x-op", op)] })
+    let req = web.Request { method, url: path.clone(), body: if body.is_empty() { .None } else { .Json(body.clone()) }, headers: [("x-op", op)] }
+    s.asked.fetch(mut c, if add { "add" } else { "write" }, move req)
     s.keep(mut c)
 }
 
@@ -396,12 +401,12 @@ priv fn State.keep(mut s: State, mut c: web.Cmds<Msg>) {
     if !found { s.held.b.all.push(l.clone()); changed = true }
     // Before the worker is in charge these would reach the server, which keeps nothing for a page.
     if !s.worker { return }
-    c.fetch("keep-list", "$LISTS/${l.id}?keep", web.FetchOptions { method: .Put, body: .Json(std.json.encode(s.held.b.view)) })
-    if changed { c.fetch("keep-all", "$LISTS?keep", web.FetchOptions { method: .Put, body: .Json(std.json.encode(s.held.b.all)) }) }
+    s.asked.fetch(mut c, "keep-list", web.Request.put_json("$LISTS/${l.id}?keep", s.held.b.view))
+    if changed { s.asked.fetch(mut c, "keep-all", web.Request.put_json("$LISTS?keep", s.held.b.all)) }
 }
 
 /// The server's answer when it has nothing more to say than that it couldn't: signed out, not let in, or no connection.
-priv fn State.trouble(mut s: State, e: web.FetchErr, nothing: str) {
+priv fn State.trouble(mut s: State, e: web.NetError, nothing: str) {
     match e {
         .Status(401, _) => s.load = .SignedOut,
         .Status(403, why) => s.load = .Refused(why.clone()),
@@ -671,16 +676,68 @@ pub fn init(move o: Opened) -> State { State { seed: o.seed } }
 
 pub fn mount(mut s: State, env: web.Env, mut c: web.Cmds<Msg>) {
     s.reduced = env.motion != .Full
-    c.fetch("me", "$ME?kept")
-    c.fetch("me", ME)
-    c.fetch("kept-all", "$LISTS?kept")
-    c.fetch("all", LISTS)
+    s.asked.fetch(mut c, "me", web.Request.get("$ME?kept"))
+    s.asked.fetch(mut c, "me", web.Request.get(ME))
+    s.asked.fetch(mut c, "kept-all", web.Request.get("$LISTS?kept"))
+    s.asked.fetch(mut c, "all", web.Request.get(LISTS))
     // What a visit before this one left to send.
-    c.fetch("queued", QUEUED)
+    s.asked.fetch(mut c, "queued", web.Request.get(QUEUED))
+    // The address the page opened on isn't sent as a route: it may name a list.
+    change(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)
+}
+
+/// Everything the page hears besides presses: where it is, each fetch's answer, the open list's news, timers and shortcuts.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    sub.route { move place: Place => .Went(move place) }
+    s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+    if s.waiting > 0 { sub.after("poll-${s.polls}", std.time.seconds(POLL), .Poll) }
+    if !s.said.is_empty() { sub.after("said-${s.says}", std.time.seconds(SAYING), .SaidOver(s.says)) }
+    if s.sheet != .Nothing { sub.shortcut("Escape", .Close) }
+    if s.load != .Ready || s.place.list.is_empty() || !s.open() { return }
+    // The open list, while it's drawn (view.blood's one_list).
+    let id = s.held.b.view.list.id.clone()
+    sub.events("live-$id", "$LISTS/$id/live", web.StreamOptions { events: ["changed"] }) { move ev => .Live(move ev) }
+    let f = s.moving.f
+    if !f.flying.is_empty() || !f.entering.is_empty() || !f.ticked.is_empty() { sub.after("landed-${s.batches}", std.time.millis(LANDED_MS), .Landed(s.batches)) }
+    for g in f.ghosts {
+        sub.after("gone-${g.row.id}-${g.batch}", std.time.millis(if g.to == "here" { FADED_MS } else { LANDED_MS }), .Gone(g.row.id.clone(), g.batch))
+    }
+    // Ctrl+Z, or Cmd+Z on a Mac, as on the canvas page, while there's something to take back; in a field it stays the field's own.
+    if s.held.b.undo is .Some(_) {
+        sub.shortcut("z", .Undo, web.ShortcutOptions { ctrl: true })
+        sub.shortcut("z", .Undo, web.ShortcutOptions { meta: true })
+    }
+}
+
+/// The message an answer under `key` was heard as; `.None` for what nothing waits on (what the worker was given to keep).
+priv fn heard_as(key: str, move r: Result<web.Response, web.NetError>) -> Option<Msg> {
+    match key {
+        "me" => .Some(.Me(move r)),
+        "kept-all" => .Some(.KeptAll(move r)),
+        "all" => .Some(.All(move r)),
+        "kept-list" => .Some(.KeptList(move r)),
+        "list" => .Some(.Got(move r)),
+        "known" => .Some(.Known(move r)),
+        "write" => .Some(.Wrote(false, move r)),
+        "add" => .Some(.Wrote(true, move r)),
+        "queued" => .Some(.Queued(move r)),
+        "key" => .Some(.Key(move r)),
+        "off" => .Some(.Off(move r)),
+        _ => .None,
+    }
 }
 
 /// Each change, and then what it moved on screen. The motion follows the change: it never holds it up.
 pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    // An answer is the message its key names; one nothing waits on changes nothing, so nothing moves or is drawn.
+    let msg = match move msg {
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            let .Some(m) = heard_as(key, move result) else { c.skip_draw(); return }
+            m
+        },
+        m => m,
+    }
     let list = s.held.b.view.list.id.clone()
     let was = if s.open() && !s.reduced { spots(s) } else { [] }
     change(mut s, move msg, mut c)
@@ -775,13 +832,13 @@ priv fn change(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Wrote(add, reply) => {
             if s.sending > 0 { s.sending -= 1 }
             // A worker that took charge since the page opened keeps what's drawn from now on.
-            if !s.worker { c.fetch("queued", QUEUED) }
+            if !s.worker { s.asked.fetch(mut c, "queued", web.Request.get(QUEUED)) }
             match reply {
                 .Ok(r) => {
                     if r.status == 202u16 { s.waiting += 1; return }
                     if !s.settled() { return }
                     if view_in(r.text()) is .Some(v) && v.list.id == s.place.list { s.take(v, mut c) }
-                    if add && s.open() { c.fetch("known", "$LISTS/${s.place.list}/suggestions") }
+                    if add && s.open() { s.asked.fetch(mut c, "known", web.Request.get("$LISTS/${s.place.list}/suggestions")) }
                 },
                 .Err(.Status(401, _)) => s.load = .SignedOut,
                 .Err(.Status(code, why)) if code != 504u16 => s.refused(why, mut c),
@@ -789,14 +846,14 @@ priv fn change(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
                 .Err(_) => s.refused("No connection, so that wasn't saved. Try again when there is.", mut c),
             }
         },
-        .Poll => { s.polls += 1; c.fetch("queued", QUEUED) },
+        .Poll => { s.polls += 1; s.asked.fetch(mut c, "queued", web.Request.get(QUEUED)) },
         .Queued(reply) => {
             let .Ok(r) = reply else { return }
             let .Ok(q) = try std.json.decode<Waiting>(r.text()) else { return }
             let first = !s.worker
             s.worker = true
             // What was read before it took charge wasn't kept on the device: read it again through it.
-            if first { s.keep(mut c); c.fetch("all", LISTS); if s.open() && s.settled() { s.look(mut c) } }
+            if first { s.keep(mut c); s.asked.fetch(mut c, "all", web.Request.get(LISTS)); if s.open() && s.settled() { s.look(mut c) } }
             let was = s.waiting
             s.waiting = q.waiting
             s.stalled = q.signedOut
@@ -807,6 +864,7 @@ priv fn change(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             .Open | .Event { .. } => { if s.settled() && !s.place.list.is_empty() { s.look(mut c) } },
             _ => {},
         },
+        .Asked(_) => {},
         .Again => { s.load = .Loading; s.look(mut c) },
         .Look => s.look(mut c),
         .Typed(text) => s.typed = text,
@@ -886,8 +944,8 @@ priv fn change(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Undo => s.undo(mut c),
         .Dismiss => { s.held.b.undo = .None; s.held.b.earlier = []; s.asking = "" },
         .SaidOver(n) => { if n == s.says { s.said = ""; s.held.b.news = [] } },
-        .MakeKey => c.fetch("key", "/api/shortcut-key", web.FetchOptions { method: .Post }),
-        .KeyOff => { s.sheet = .Nothing; c.fetch("off", "/api/shortcut-key", web.FetchOptions { method: .Delete }) },
+        .MakeKey => s.asked.fetch(mut c, "key", web.Request.post("/api/shortcut-key")),
+        .KeyOff => { s.sheet = .Nothing; s.asked.fetch(mut c, "off", web.Request.delete("/api/shortcut-key")) },
         .Key(reply) => match reply {
             .Ok(r) => { s.key = if (try std.json.decode<MadeKey>(r.text())).ok() is .Some(k) { k.key.clone() } else { "" }; s.sheet = .Key },
             .Err(.Status(_, why)) => { s.sheet = .Nothing; s.say(why) },
@@ -921,12 +979,7 @@ priv fn change(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     s.settle()
 }
 
-pub fn part() -> web.Part<State, Msg, Opened> {
-    let p = web.Part.from("list", init, draw, on)
-    web.Part.on_mount(move p, mount)
-}
-
-pub fn islands(mut b: web.Bundle) { b.add(part()) }
+pub fn app() -> web.App<State, Msg, Opened> { web.App.from("list", init, draw, on).on_mount(mount).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out, true) }
