@@ -11,8 +11,9 @@ fn dance_videos(leads: Vec<str>) -> Vec<dance.Video> needs { Db } fails { DbFail
         """, [])?
     for row in found.rows {
         let failed = number_at(row, 4) == 1
-        let theirs = leads.contains(text_at(row, 1))
-        if failed && !theirs { continue }
+        let theirs = leads_it(text_at(row, 1), leads)
+        // One whose piece isn't known yet is only for leaders, until one of them says.
+        if (failed || text_at(row, 1).is_empty()) && !theirs { continue }
         out.push(dance.Video { id: text_at(row, 0), piece: text_at(row, 1), title: text_at(row, 2), ready: number_at(row, 3) == 1, failed, note: if theirs { text_at(row, 5) } else { "" }, version: opt_at(row, 6) ?? "", songOffset: if opt_at(row, 7) is .Some(o) { (try std.num.parse_f64(o)).ok() } else { .None } })
     }
     if !lineups_kept()? { return out }
@@ -57,8 +58,11 @@ fn video_file(config: Config, id: str) -> http.Response needs { Db, std.sys.Cloc
 }
 
 priv fn need_lead(piece: str, leads: Vec<str>) fails { Refusal } {
-    if !leads.contains(piece) { fail Refusal { status: 403, why: "Only that piece's leaders and admins can change its videos." } }
+    if !leads_it(piece, leads) { fail Refusal { status: 403, why: "Only that piece's leaders and admins can change its videos." } }
 }
+
+/// As `dance.View.may_change`: a video with no piece yet, because its music hasn't said or didn't, is any leader's.
+priv fn leads_it(piece: str, leads: Vec<str>) -> bool { if piece.is_empty() { !leads.is_empty() } else { leads.contains(piece) } }
 
 /// Where the Scala app would put it.
 priv fn recording_key(id: str) -> str { "dance/videos/${std.text.ascii_lower_str(id)}/original" }
@@ -72,7 +76,8 @@ fn video_ticket(config: Config, n: dance.NewVideo, leads: Vec<str>) -> http.Resp
     http.Response.json(200, Ticket { id, url: bucket.link("PUT", recording_key(id), 3600, .Some(Upload { kind: n.kind.clone(), size: n.size })) })
 }
 
-/// Step 2: it's there, so it waits its turn to be made. Saying so twice adds it once.
+/// Step 2: it's there, so it waits its turn to be made. Saying so twice adds it once. With no piece, making it hears
+/// which.
 fn add_video(config: Config, raw: str, n: dance.NewVideo, leads: Vec<str>, me: str) needs { Db, http.Client, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
     if !is_uuid(raw) { fail no_such("video") }
     if n.problem() is .Some(why) { fail asks(why) }

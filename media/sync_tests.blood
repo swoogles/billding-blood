@@ -51,6 +51,14 @@ test "a recording of other music has no song in it" {
     assert find(drums(9, 42), drums(16, 1), RATE) is .None
 }
 
+test "of several songs, the one in the recording is found, and where" {
+    let songs: Vec<Vec<f32>> = [drums(16, 4), drums(16, 1), drums(16, 5)]
+    let .Some((which, m)) = find_among(recording(songs[1], 2, 5, 9), songs, RATE) else { assert false; return }
+    assert which == 1 && (m.offset - 3.0).abs() < 0.02
+    assert find_among(drums(9, 42), songs, RATE) is .None
+    assert find_among(drums(9, 42), [], RATE) is .None
+}
+
 test "too short to tell" {
     assert find(drums(2, 3), drums(16, 1), RATE) is .None
 }

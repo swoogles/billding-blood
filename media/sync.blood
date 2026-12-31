@@ -30,12 +30,30 @@ priv const FPS: u64 = 100
 
 /// Both mono, -1 to 1, at `rate` a second. None if either is too short, or the song isn't in the recording.
 pub fn find(recording: Vec<f32>, song: Vec<f32>, rate: u64) -> Option<Match> {
-    if rate / FPS < 1 || recording.len() < 3 * rate || song.len() < 3 * rate { return .None }
-    let .Some(beats) = peak(band_onsets(recording, rate), band_onsets(song, rate)) else { return .None }
-    if beats.confidence >= CONFIDENT { return .Some(beats) }
-    if beats.confidence < SUPPORTED { return .None }
-    let .Some(notes) = peak(chroma(recording, rate), chroma(song, rate)) else { return .None }
-    if notes.confidence >= SUPPORTED && (notes.offset - beats.offset).abs() <= AGREE { .Some(beats) } else { .None }
+    let .Some((_, m)) = find_among(recording, [song.clone()], rate) else { return .None }
+    .Some(m)
+}
+
+/// Which of `songs` is in the recording, by its place in them, and where: the one heard most surely, when any is. The
+/// recording is listened to once, however many songs there are.
+pub fn find_among(recording: Vec<f32>, songs: Vec<Vec<f32>>, rate: u64) -> Option<(u64, Match)> {
+    if rate / FPS < 1 || recording.len() < 3 * rate { return .None }
+    let onsets = band_onsets(recording, rate)
+    let notes: Vec<Vec<f64>> = []
+    let best: Option<(u64, Match)> = .None
+    for i in 0..songs.len() {
+        if songs[i].len() < 3 * rate { continue }
+        let .Some(beats) = peak(onsets, band_onsets(songs[i], rate)) else { continue }
+        if beats.confidence < SUPPORTED { continue }
+        if beats.confidence < CONFIDENT {
+            if notes.is_empty() { notes = chroma(recording, rate) }
+            let .Some(pitch) = peak(notes, chroma(songs[i], rate)) else { continue }
+            if pitch.confidence < SUPPORTED || (pitch.offset - beats.offset).abs() > AGREE { continue }
+        }
+        if best is .Some((_, was)) && was.confidence >= beats.confidence { continue }
+        best = .Some((i, beats))
+    }
+    best
 }
 
 /// Where the recording best lines up in the song, and how sure. Each has a row of features a frame.

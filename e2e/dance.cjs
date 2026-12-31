@@ -202,6 +202,12 @@ run(async person => {
     (await lee.api('POST', `/api/dance/videos/${id}`, { piece: 'roller-disco', title: 'x' })).status() === 403 && (await lee.api('POST', `/api/dance/videos/${n}-x/swap/${id}`)).status() === 403)
   check("nor one that isn't a video, or is too big", (await lee.api('POST', '/api/dance/videos', { ...film2, kind: 'text/html' })).status() === 400 && (await lee.api('POST', '/api/dance/videos', { ...film2, size: 2_000_000_001 })).status() === 400)
   check("nor one that didn't arrive", (await lee.api('PUT', `/api/dance/videos/${none}`, film2)).status() === 400)
+  // With no piece, its music says which: any leader may send one, and nobody else.
+  check('one sent with no piece is let in, for a leader', (await lee.api('POST', '/api/dance/videos', { ...film2, piece: '' })).status() === 200 && (await old.api('POST', '/api/dance/videos', { ...film2, piece: '' })).status() === 403)
+  sql(`INSERT INTO dance.videos (id, piece, title, original_key, file_key, state, added_by, note) VALUES ('${n}-u', '', 'Whose ${n}', 'x', 'y', 'ready', 'test', 'Heard nothing')`)
+  const unplaced = async who => (await (await who.api('GET', '/api/dance')).json()).videos.find(v => v.id === `${n}-u`)
+  check("one whose music didn't say is for leaders to place", (await unplaced(lee))?.note === 'Heard nothing' && !await unplaced(old))
+  check('and they can', (await lee.api('POST', `/api/dance/videos/${n}-u`, { piece: 'uprising', title: 'Whose' })).status() === 200 && sql(`SELECT piece FROM dance.videos WHERE id = '${n}-u'`) === 'uprising')
   check('saying so twice adds it once', (await lee.api('PUT', `/api/dance/videos/${id}`, { ...film2, title: 'Again' })).status() === 200 && sql(`SELECT title FROM dance.videos WHERE id = '${id}'`) === `Turns ${n}`)
   // Removing one takes it off the list, and keeps the row as the Scala app does.
   await lee.evaluate(t => [...document.querySelectorAll('#access [role=button], #access button')].filter(e => (e.getAttribute('aria-label') ?? e.textContent).includes(t)).at(-1).click(), 'Edit')

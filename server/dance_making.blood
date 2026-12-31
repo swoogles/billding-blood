@@ -1,5 +1,5 @@
 /// Makes each uploaded video, one at a time, as the Scala app's VideoJobs did: fetches the recording, finds the piece's
-/// song in it (`media.find`), has ffmpeg shrink it and put the clean song over it, and keeps the result and a poster in
+/// song in it (`media.find_among`), or, sent with no piece, which of its leader's pieces' songs it is, has ffmpeg shrink it and put the clean song over it, and keeps the result and a poster in
 /// the bucket. It also cleans up DistributedDiscussion's recordings (discuss_making) between videos, so ffmpeg runs once at a
 /// time. Only where FFMPEG says which ffmpeg to use: tests leave their videos waiting.
 namespace billding
@@ -19,7 +19,7 @@ pub fn keep_making(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, 
     let started = try Db.query("dance-video-restart", """
         UPDATE dance.videos SET state = 'processing', updated_at = now()
         WHERE removed_at IS NULL AND original_key IS NOT NULL AND (state = 'making'
-          OR state = 'ready' AND song_offset IS NULL AND matcher < $$1 AND piece IN (SELECT piece FROM dance.piece_songs))
+          OR state = 'ready' AND song_offset IS NULL AND matcher < $$1 AND (piece = '' OR piece IN (SELECT piece FROM dance.piece_songs)))
         """, [t("${media.VERSION}")])
     if started is .Ok(found) && found.rows_affected > 0 { log("info", "dance-video-restart", "${found.rows_affected} to make again", "") }
     if config.discuss_making { clean_restart() }
@@ -29,11 +29,15 @@ pub fn keep_making(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, 
             UPDATE dance.videos SET state = 'making', updated_at = now() WHERE id = (
               SELECT id FROM dance.videos WHERE state = 'processing' AND removed_at IS NULL AND original_key IS NOT NULL
               ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-            RETURNING id, piece, original_key
+            RETURNING id, piece, original_key, added_by
             """, [])
         if next is .Ok(found) && !found.rows.is_empty() {
             let row = found.rows[0]
             let v = Waiting { id: text_at(row, 0), piece: text_at(row, 1), original: text_at(row, 2) }
+            if v.piece.is_empty() {
+                let by = text_at(row, 3)
+                v.choices = leads_of(config, by, by) catch { DbFailed {} => [] }
+            }
             scope {
                 let awake = fork { stay_awake(config.base_domain) }
                 make_video(config.ffmpeg, bucket, v)
@@ -59,11 +63,13 @@ priv fn stay_awake(base_domain: str) needs { http.Client, std.sys.Stdio, std.tas
     }
 }
 
-/// One to make: its id, its piece, and its recording's key in the bucket.
+/// One to make: its id, its piece, and its recording's key in the bucket. With no piece, `choices` are those whose songs
+/// it might be: the pieces whoever added it leads.
 priv struct Waiting {
     id: str,
     piece: str,
     original: str,
+    choices: Vec<str> = [],
 }
 
 /// Why one couldn't be made, for its leaders, and what to put in the log.
@@ -110,20 +116,33 @@ priv fn make_in(ffmpeg: str, bucket: Bucket, v: Waiting, dir: str) needs { Db, s
     let recording = "$dir/original"
     let id = v.id
     let _ = step("fetch", "curl", media.fetch_args(bucket.link("GET", bucket.unprefixed(v.original), 3600, .None), recording), 0)?
-    let song = song_file(v.piece, dir)?
-    let found: Option<media.Match> = .None
-    if song is .Some(s) {
+    let guessing = v.piece.is_empty()
+    let pieces: Vec<str> = []
+    let files: Vec<str> = []
+    let tunes: Vec<Vec<f32>> = []
+    let tried: Vec<str> = if guessing { v.choices.clone() } else { [v.piece.clone()] }
+    for p in tried {
+        let .Some(file) = song_file(p, dir)? else { continue }
+        tunes.push(media.floats(step("song", ffmpeg, media.samples_args(file), MOST_SAMPLES)?))
+        pieces.push(p.clone())
+        files.push(file)
+    }
+    let found: Option<(u64, media.Match)> = .None
+    if !tunes.is_empty() {
         // A recording with no sound has no song in it.
         let heard = if media.run(ffmpeg, media.samples_args(recording), MOST_SAMPLES) is .Done(b) { media.floats(b) } else { [] }
-        let tune = media.floats(step("song", ffmpeg, media.samples_args(s), MOST_SAMPLES)?)
-        found = media.find(heard, tune, media.RATE)
+        found = media.find_among(heard, tunes, media.RATE)
     }
+    let piece = if found is .Some((i, _)) { pieces[i].clone() } else { v.piece.clone() }
+    // A piece that was said keeps its song even where it wasn't heard; one that wasn't said has none.
+    let song: Option<str> = if found is .Some((i, _)) { .Some(files[i].clone()) } else if guessing { .None } else { files.get_cloned(0) }
     // ffprobe comes with ffmpeg.
     let ffprobe = "${ffmpeg[0..ffmpeg.len() - "ffmpeg".len()]}ffprobe"
     let .Some(seconds) = media.seconds_of(step("length", ffprobe, media.length_args(recording), 1000)?) else { fail unmade("the recording has no length") }
     let video = "$dir/video.mp4"
     let poster = "$dir/poster.jpg"
-    let _ = step("mix", ffmpeg, media.mix_args(recording, seconds, song, found.map({ move m => m.offset }), video), 0)?
+    let offset: Option<f64> = if found is .Some((_, m)) { .Some(m.offset) } else { .None }
+    let _ = step("mix", ffmpeg, media.mix_args(recording, seconds, song, offset, video), 0)?
     if media.run(ffmpeg, media.poster_args(video, poster, false), 0) is .Done(_) {} else { let _ = step("poster", ffmpeg, media.poster_args(video, poster, true), 0)? }
     let size = (std.sys.Fs.lstat(video) catch { e => fail unmade("size: $e") }).len
     let stamp = (fresh_id("dance-video-stamp") catch { DbFailed {} => fail unmade("no random stamp") })[0..8].clone()
@@ -132,15 +151,19 @@ priv fn make_in(ffmpeg: str, bucket: Bucket, v: Waiting, dir: str) needs { Db, s
     let poster_size = (std.sys.Fs.lstat(poster) catch { e => fail unmade("size: $e") }).len
     let _ = step("keep", "curl", media.send_args(video, "video/mp4", bucket.link("PUT", file_key, 3600, .Some(Upload { kind: "video/mp4", size }))), 0)?
     let _ = step("keep-poster", "curl", media.send_args(poster, "image/jpeg", bucket.link("PUT", poster_key, 600, .Some(Upload { kind: "image/jpeg", size: poster_size }))), 0)?
-    let note = if song is .None { "This piece has no song uploaded yet, so the video keeps its own sound." }
-        else if found is .None { "Couldn't hear the song in this recording, so it keeps its own sound." } else { "" }
-    let offset: Option<str> = if found is .Some(m) { .Some("${m.offset}") } else { .None }
+    let note = if guessing && found is .None {
+        if tunes.is_empty() { "None of your pieces has a song yet, so its music couldn't say which piece this is. Edit it to choose one." }
+        else { "Couldn't hear any of your pieces' songs in this recording. Edit it to choose its piece." }
+    } else if song is .None { "This piece has no song uploaded yet, so the video keeps its own sound." }
+    else if found is .None { "Couldn't hear the song in this recording, so it keeps its own sound." } else { "" }
+    let at: Option<str> = offset.map { move o => "$o" }
+    // Unless a leader chose a piece while it was being made.
     let saved = try Db.query("dance-video-made", """
         UPDATE dance.videos SET file_key = $$2, poster_key = $$3, size = $$4::bigint, song_offset = $$5::float8, note = $$6, matcher = $$7::int,
-          state = 'ready', updated_at = now() WHERE id = $$1
-        """, [t(id), t("${bucket.prefix}$file_key"), t("${bucket.prefix}$poster_key"), t("$size"), maybe(offset), t(note), t("${media.VERSION}")])
+          piece = CASE WHEN piece = '' THEN $$8 ELSE piece END, state = 'ready', updated_at = now() WHERE id = $$1
+        """, [t(id), t("${bucket.prefix}$file_key"), t("${bucket.prefix}$poster_key"), t("$size"), maybe(at), t(note), t("${media.VERSION}"), t(piece)])
     if saved.is_err() { fail unmade("the database didn't take it") }
-    log("info", "dance-video-made", id, "${size / 1_000_000} MB, song at ${offset ?? "none"}")
+    log("info", "dance-video-made", id, "${size / 1_000_000} MB, ${if piece.is_empty() { "no piece" } else { piece }}, song at ${at ?? "none"}")
 }
 
 /// The piece's song, written to a file in `dir`, if it has one.
@@ -148,7 +171,7 @@ priv fn song_file(piece: str, dir: str) -> Option<str> needs { Db, std.sys.Fs } 
     let found = Db.query("dance-video-song", "SELECT encode(bytes, 'hex') FROM dance.piece_songs WHERE piece = $$1", [t(piece)]) catch { DbFailed {} => fail unmade("the song couldn't be read") }
     let .Some(hex) = first_of(found) else { return .None }
     let bytes = std.enc.hex_decode_vec(hex) catch { std.Malformed { .. } => fail unmade("the song's bytes can't be read") }
-    let path = "$dir/song"
+    let path = "$dir/song-$piece"
     std.sys.Fs.write_atomic(path, bytes.view_of()) catch { e => fail unmade("song: $e") }
     .Some(path)
 }

@@ -39,10 +39,11 @@ pub fn Lineup.problem(l: Lineup) -> Option<str> {
     .None
 }
 
-/// A recording a page is sending. `name` is its file's, and is the title when there's none.
+/// A recording a page is sending. `name` is its file's, and is the title when there's none. With no `piece`, the
+/// server hears which from its music.
 @derive(std.Json)
 pub struct NewVideo {
-    pub piece: str,
+    pub piece: str = "",
     pub title: str = "",
     pub name: str = "",
     pub kind: str,
@@ -67,13 +68,17 @@ pub fn NewVideo.problem(n: NewVideo) -> Option<str> {
     if n.size > MAX_VIDEO { return .Some("A video can be at most 2 GB.") }
     // Some browsers don't know every camera's kind.
     if !(n.kind.starts_with("video/") || n.kind == "application/octet-stream") || n.kind.len() > 60 || n.kind.contains("\n") { return .Some("That doesn't look like a video.") }
-    n.words().problem()
+    if n.piece.is_empty() { title_problem(n.words().title) } else { n.words().problem() }
 }
 
 pub fn VideoWords.problem(w: VideoWords) -> Option<str> {
     if piece(w.piece).is_none() { return .Some("Choose a piece.") }
-    if w.title.trim().is_empty() { return .Some("A video needs a title.") }
-    if txt.count_chars(w.title.trim()) > MAX_VIDEO_TITLE { return .Some("A title is at most $MAX_VIDEO_TITLE characters.") }
+    title_problem(w.title)
+}
+
+priv fn title_problem(title: str) -> Option<str> {
+    if title.trim().is_empty() { return .Some("A video needs a title.") }
+    if txt.count_chars(title.trim()) > MAX_VIDEO_TITLE { return .Some("A title is at most $MAX_VIDEO_TITLE characters.") }
     .None
 }
 
@@ -88,14 +93,22 @@ pub fn title_from(name: str) -> str {
 /// The videos for someone in `chosen`, or all of them when that's no piece.
 pub fn View.videos_for(v: View, chosen: Vec<str>) -> Vec<Video> {
     let out: Vec<Video> = []
-    for one in v.videos { if chosen.is_empty() || chosen.contains(one.piece) || v.leads.contains(one.piece) { out.push(one.clone()) } }
+    for one in v.videos { if chosen.is_empty() || chosen.contains(one.piece) || v.may_change(one) { out.push(one.clone()) } }
     out
+}
+
+/// A piece's leaders change its videos. One whose piece isn't known yet, because no piece's song was heard in it, is
+/// for any leader to say.
+pub fn View.may_change(v: View, one: Video) -> bool {
+    if one.piece.is_empty() { !v.leads.is_empty() } else { v.leads.contains(one.piece) }
 }
 
 /// Where in its piece's song a video begins, for its row: "Song from 1:05 · Chorus", or "Song 1:05–2:57 · Chorus" once
 /// this device knows how long the video is (`length`, in seconds). One that's ready but wasn't lined up with the song
 /// keeps the room's own sound, and has no formations to follow.
 pub fn Video.in_song(v: Video, sheet: CueSheet, length: Option<f64>) -> str {
+    // Its note says why there's no piece.
+    if v.piece.is_empty() { return "" }
     let .Some(offset) = v.songOffset else { return if v.ready && !v.failed { "Not lined up with the song" } else { "" } }
     let at: Option<u64> = .None
     for i in 0..sheet.cues.len() { if sheet.cues[i].at <= offset + 0.05 { at = .Some(i) } }

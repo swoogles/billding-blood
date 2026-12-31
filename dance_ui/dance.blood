@@ -397,8 +397,8 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         .Film => {
             let choices = m.whose(true)
             if choices.is_empty() { return }
-            m.page.show_form(kit.a_form("film", "Add a video", "Straight from the phone that filmed it. The piece's song is found in the recording and put over it, without the noise of the room.", "Send",
-                [kit.Field { label: "Recording", kind: "video" }, kit.Field { label: "Title", hint: "Walk-on with counts" }, kit.Field { label: "Piece", value: choices[0].clone(), kind: "choice", choices: choices.clone() }]))
+            m.page.show_form(kit.a_form("film", "Add a video", "Straight from the phone that filmed it. Its music says which piece it is: that piece's song is found in the recording and put over it, without the noise of the room.", "Send",
+                [kit.Field { label: "Recording", kind: "video" }, kit.Field { label: "Title", hint: "Walk-on with counts" }]))
         },
         .Retitle(i) => {
             let all = m.dance.view.videos_for(m.dance.view.prefs.pieces)
@@ -407,7 +407,8 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
             m.dance.above = if i > 0 { all[i - 1].id.clone() } else { "" }
             let fields: Vec<kit.Field> = [kit.Field { label: "Title", value: all[i].title.clone() }]
             if i > 0 { fields.push(kit.Field { label: "Place in the list", kind: "choice", value: STAY, choices: [STAY, MOVE_UP] }) }
-            fields.push(kit.Field { label: "Piece", value: dance.piece_name(all[i].piece), kind: "choice", choices: m.whose(true) })
+            let choices = m.whose(true)
+            fields.push(kit.Field { label: "Piece", value: if all[i].piece.is_empty() { choices.get_cloned(0) ?? "" } else { dance.piece_name(all[i].piece) }, kind: "choice", choices })
             m.page.show_form(kit.Form { id: "video", title: "Edit the video", ok: "Save", extra: "Remove", fields })
         },
         .Music(i) => { let all = dance.pieces(); if i < all.len() { m.dance_go_to(DancePlace { screen: "music", piece: all[i].id.clone() }) } },
@@ -544,13 +545,15 @@ priv fn Model.video_filled(mut m: Model, f: kit.Filled) -> bool {
     if f.id != "film" && f.id != "video" && f.id != "remove-video" { return false }
     m.page.trouble = ""
     if f.id == "remove-video" { m.page.ask(kit.Request { op: "fetch", key: "video", method: "DELETE", path: "/api/dance/videos/${m.dance.editing}" }); return true }
-    let piece = piece_called(f.values.get(f.values.len() - 1) ?? "") ?? ""
     if f.id == "film" {
-        // The kind, size and name are the page's to say.
-        let about = std.json.encode(dance.VideoWords { piece, title: (f.values.get(1) ?? "").trim().clone() })
+        // The kind, size and name are the page's to say. Someone who leads one piece films it; for anyone else, the
+        // server hears which from the music.
+        let leads = m.dance.view.leads
+        let about = std.json.encode(dance.VideoWords { piece: if leads.len() == 1 { leads[0].clone() } else { "" }, title: (f.values.get(1) ?? "").trim().clone() })
         m.page.send_straight("film", "/api/dance/videos", f.values.get(0) ?? "", about, dance.MAX_VIDEO)
         return true
     }
+    let piece = piece_called(f.values.get(f.values.len() - 1) ?? "") ?? ""
     let path = "/api/dance/videos/${m.dance.editing}"
     if f.extra {
         m.page.confirm("remove-video", "Remove this video?", "Nobody will see it in the list any more.", "Remove")

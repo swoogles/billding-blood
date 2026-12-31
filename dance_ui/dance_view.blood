@@ -136,7 +136,7 @@ priv fn video_rows<Msg: Message + std.Clone>(m: Model) -> Vec<kit.Row<Msg>> {
         let long = m.film_long(all[i].id)
         let song = if m.dance.view.music_of(all[i].piece) is .Some(one) { all[i].in_song(one.sheet, long) } else { all[i].in_song(dance.CueSheet {}, long) }
         rows.push(.Pick { label: all[i].title.clone(), after: "", detail: txt.dotted([dance.piece_name(all[i].piece), move song, move going]), chosen: false, msg: Message.press<Msg>(.Watch(i)),
-            beside: if m.is_dancer() && m.dance.view.leads.contains(all[i].piece) { .Some(dance_button("retitle", "Edit", .Retitle(i), .Quiet)) } else { .None } })
+            beside: if m.is_dancer() && m.dance.view.may_change(all[i]) { .Some(dance_button("retitle", "Edit", .Retitle(i), .Quiet)) } else { .None } })
     }
     if all.is_empty() { rows.push(.Note("No videos yet.")) }
     rows

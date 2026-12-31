@@ -288,6 +288,9 @@ test "a video says why it can't be taken" {
     for bad in [NewVideo { piece: "uprising", title: "a", kind: "video/mp4", size: 0 }, NewVideo { piece: "uprising", title: "a", kind: "video/mp4", size: MAX_VIDEO + 1 },
         NewVideo { piece: "uprising", title: "a", kind: "text/html", size: 9 }, NewVideo { piece: "nope", title: "a", kind: "video/mp4", size: 9 }, NewVideo { piece: "uprising", kind: "video/mp4", size: 9 }] { assert bad.problem() is .Some(_) }
     assert VideoWords { piece: "uprising", title: "  " }.problem() is .Some(_)
+    // With no piece, its music says which.
+    assert NewVideo { name: "run.mov", kind: "video/mp4", size: 9 }.problem() is .None
+    assert VideoWords { piece: "", title: "Run" }.problem() is .Some(_)
     assert title_from("") == "" && title_from(".mov") == ".mov" && title_from("a.b.mp4") == "a.b" && title_from("IMG 1") == "IMG 1"
 }
 
@@ -300,6 +303,16 @@ test "a video's row says where in the song it begins, and at which cue" {
     assert Video { id: "v", piece: "uprising", title: "Start", songOffset: .Some(-3.0) }.in_song(sheet, .Some(60.0)).starts_with("Song 0:00–0:57")
     assert Video { id: "v", piece: "uprising", title: "Being made" }.in_song(sheet, .None).is_empty()
     assert Video { id: "v", piece: "uprising", title: "Unmatched", ready: true }.in_song(sheet, .Some(9.0)) == "Not lined up with the song"
+    assert Video { id: "v", piece: "", title: "No piece heard", ready: true }.in_song(sheet, .None).is_empty()
+}
+
+test "a video no piece's song was heard in is any leader's to place" {
+    let videos: Vec<Video> = [Video { id: "a", piece: "uprising", title: "Ours" }, Video { id: "b", piece: "roller-disco", title: "Theirs" }, Video { id: "c", piece: "", title: "Whose?" }]
+    let leader = View { leads: ["uprising"], videos: videos.clone() }
+    assert leader.videos_for(["roller-disco"]).map { v => v.id.clone() } == ["a", "b", "c"]
+    assert leader.may_change(videos[2]) && leader.may_change(videos[0]) && !leader.may_change(videos[1])
+    let dancer = View { videos: videos.clone() }
+    assert dancer.videos_for(["uprising"]).map { v => v.id.clone() } == ["a"] && !dancer.may_change(videos[2])
 }
 
 test "a line-up is a stage's four corners in or near the picture" {
