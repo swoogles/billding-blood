@@ -40,14 +40,14 @@ for (const e of ['pointerdown', 'keydown', 'visibilitychange']) document.addEven
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tell('back') })
 
 // A press belongs to the ride's destination. Measure there before paint, leaving the springs running.
-// Send the down there for a swipe, and remember the control for a tap (the cards may move again by then).
+// Send the down there for a swipe, and remember the control for a tap (the cards may move again by then). The swipe shown
+// (`peek`) goes nowhere, so a press then stays where it is.
 let landing
 document.addEventListener('pointerdown', e => {
   if (!e.isTrusted || !e.isPrimary || e.button !== 0) return
   landing = null
   const rides = e.target.closest('.trip')?.querySelector('.rides')
-  if (!rides || ![...rides.children].some(row => row.style.height || row.classList.contains('peek') ||
-    Number(row.querySelector('article').style.getPropertyValue('--shift')))) return
+  if (!rides || ![...rides.children].some(row => row.style.height || Number(row.querySelector('article').style.getPropertyValue('--shift')))) return
   rides.classList.add('landed')
   const to = document.elementFromPoint(e.clientX, e.clientY)
   rides.classList.remove('landed')
