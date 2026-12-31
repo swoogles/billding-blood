@@ -4,6 +4,6 @@
   "short_name": "Traffic",
   "description": "Watch traffic jams form out of nothing, and see what drivers can do about it.",
   "page": "highway.html",
-  "files": ["bar.css", "bar.js", "home.js", "install.js", "menu.css", "outbox.js", "page.css", "report.js", "theme.css", "view3d.js", "wasm.js"],
+  "files": ["bar.css", "bar.js", "shine.js", "home.js", "install.js", "menu.css", "outbox.js", "page.css", "report.js", "theme.css", "view3d.js", "wasm.js"],
   "offline": []
 }
