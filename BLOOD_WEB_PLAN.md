@@ -656,11 +656,12 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 
 ### Switching an app (C2)
 
-The switch is built once for every app; no app is switched yet. `SWITCHED` in `tools/switched.mjs` is the one list, of names as under
-`apps/`. For an app on it, `./build.sh` makes its new page the main app: the page at `/`, with its worker at `/sw.js` (the canvas
-worker's address, taken over); its files stay in `/next/`; `/next/` and `/next/index.html` land on `/` with the same query; the canvas
-page is at `/old/`, its files where they were, with no way to another version; and the bar's "Current version" goes. The comment at the
-top of `tools/switched.mjs` lists each file it moves. The rest of the site isn't touched.
+The switch is built once for every app. `SWITCHED` in `tools/switched.mjs` is the one list, of names as under
+`apps/`. Wave 1 (Highlights, School, Sayings, Lines) is on it now. For an app on it, `./build.sh` makes its new page the main app: the
+page at `/`, with its worker at `/sw.js` (the canvas worker's address, taken over); its files stay in `/next/`; `/next/` and
+`/next/index.html` land on `/` with the same query; the canvas page is at `/old/`, its files where they were, with no way to another
+version; and the bar's "Current version" goes. The comment at the top of `tools/switched.mjs` lists each file it moves. The rest of the
+site isn't touched.
 
 - **What carries over.** The new page keeps its worker's name (`<app>-next`), so what it kept and the changes it held at `/next/` go on at
   `/`. Taking over, it deletes the canvas page's releases (`release-*`, `billding-*`), not its `localStorage`, which C3–C7 read. The

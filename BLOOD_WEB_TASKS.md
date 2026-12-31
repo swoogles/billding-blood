@@ -264,7 +264,7 @@ page queues only `PUT /api/config`, safe to replay); `carry` gained `mend`, whic
   under the canvas page's own keys, so both pages share them. Test: play a turn and the episode, go offline, reload, both still play.
 
 ### Switching (the lead does these, when each app's pieces are in)
-- Wave 1, nothing left to bring over: Highlights, School, Sayings, Lines.
+- **Wave 1 done:** Highlights, School, Sayings, Lines (at `/`; their canvas pages at `/old/`).
 - Wave 2, once C3–C7 are in: Bloodwins, Santa, Feasts, TRMNL, Lists, OpenSpaces, Bus, Hali.
 - Wave 3: Help (after C8), Discuss (after C9), Dance, Traffic's scenes (after C1).
 - Each: add it to C2's list, ship, check production (the page, offline after one visit, its suites), and take it off the list again
