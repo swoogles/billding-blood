@@ -21,7 +21,8 @@ module.exports = app => {
      *  back where it was. */
     async moved(p) {
       const { until, check, shot } = require('./harness.cjs')
-      const island = () => p.evaluate(() => !!document.querySelector('[data-bw-island] *'))
+      // Woken, not only drawn, so leaving doesn't cut its loading short.
+      const island = () => p.evaluate(() => !!document.querySelector('[data-bw-island][data-bw-hydrated="1"]'))
       const was = p.url()
       await p.goto(`${p.site}/next/?x=1`)
       await until('/next/?x=1 lands on /?x=1', async () => at(p) === '/?x=1' && await island(), 6000)
