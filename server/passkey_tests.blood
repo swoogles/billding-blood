@@ -1,0 +1,99 @@
+namespace billding
+
+// Made by tools/passkey-fixture.mjs.
+priv const RP: str = "vault.example.com"
+priv const ORIGIN: str = "https://vault.example.com"
+priv const CHALLENGE: str = "QDOKr83HbMiI9xuTM9bf-59JHpeembfcaWS46VCvlWA"
+priv const SPKI: str = "3059301306072a8648ce3d020106082a8648ce3d030107034200044b64ee0e3330c3bae62bd15bb03b6f85b56ab22434ceaee5adbc0479ab890aaf19957827ca597644bd2cebd83bd856162c19c0bdba06cff66d444e81d6237e86"
+priv const P384_SPKI: str = "3076301006072a8648ce3d020106052b8104002203620004e56490f70979cadcf7de63b49bfad50126937cdd16193f3669c48635fb8bf3fede1746b49a71a6c5511b7392af0f7a25bc5275fc4c7f85a9f49ce851569730dcf17fccf49b9776a795891f7ee239d7c89c3e5b4edbdf04ec8515d397b826e05d"
+priv const AUTHENTICATOR_DATA: str = "4099be96206465d518e5a235679fd7d91cf625f03f5c12b17e3f85cb654cc4010500000007"
+priv const CLIENT_DATA: str = "7b2274797065223a22776562617574686e2e676574222c226368616c6c656e6765223a2251444f4b72383348624d6949397875544d3962662d35394a487065656d62666361575334365643766c5741222c226f726967696e223a2268747470733a2f2f7661756c742e6578616d706c652e636f6d222c2263726f73734f726967696e223a66616c73657d"
+priv const SIGNATURE: str = "3046022100ed4bb05a6c68c6149b0e9df0166b47cbf3d920d8d9d5e6146218fdb9e67dd59c0221008ebdd14f0fd63787b9933724602cc90f06913e633b1633e485838407768733dd"
+
+priv fn bytes(h: str) -> Vec<u8> { std.enc.hex_decode_vec(h) ?? [] }
+
+/// Why `f` turned it down, or None when it didn't.
+priv fn why_client(json: Vec<u8>, ceremony: Ceremony, challenge: str, origin: str) -> Option<Refused> {
+    try { check_client_data(json, ceremony, challenge, origin)?; .None } catch { PasskeyRefused { why } => .Some(why) }
+}
+
+priv fn why_authenticator(data: Vec<u8>, rp_id: str) -> Option<Refused> {
+    try { let _ = check_authenticator_data(data, rp_id)?; .None } catch { PasskeyRefused { why } => .Some(why) }
+}
+
+priv fn why_assertion(point: Vec<u8>, data: Vec<u8>, client: Vec<u8>, signature: Vec<u8>) -> Option<Refused> {
+    try { check_assertion(point, data, client, signature)?; .None } catch { PasskeyRefused { why } => .Some(why) }
+}
+
+priv fn changed(b: Vec<u8>, at: u64, to: u8) -> Vec<u8> {
+    let out = b.clone()
+    out[at] = to
+    out
+}
+
+test "a fingerprint the phone made here unlocks: what the browser said, what the phone said, and its signature all check" {
+    let point = point_from_spki(bytes(SPKI)) ?? { assert false; return }
+    assert point.len() == 65 && point[0] == 0x04
+    assert why_client(bytes(CLIENT_DATA), .Get, CHALLENGE, ORIGIN) is .None
+    assert (try check_authenticator_data(bytes(AUTHENTICATOR_DATA), RP)).ok() == .Some(7)
+    assert why_assertion(point, bytes(AUTHENTICATOR_DATA), bytes(CLIENT_DATA), bytes(SIGNATURE)) is .None
+}
+
+test "only a P-256 key is taken" {
+    assert point_from_spki(bytes(P384_SPKI)) is .None
+    // The same length, with another curve named.
+    assert point_from_spki(changed(bytes(SPKI), 22, 0x08)) is .None
+    // A compressed or hybrid point, and anything cut short or longer.
+    assert point_from_spki(changed(bytes(SPKI), 26, 0x02)) is .None
+    let whole = bytes(SPKI)
+    assert point_from_spki(whole[0..90].to_vec()) is .None
+    whole.push(0)
+    assert point_from_spki(whole) is .None
+    assert point_from_spki([]) is .None
+}
+
+test "a page at another address can't use it, even one a letter off or on plain http" {
+    for other in ["https://vault.example.co", "http://vault.example.com", "https://evil.example.com", "https://vault.example.com:8443", ""] {
+        assert why_client(bytes(CLIENT_DATA), .Get, CHALLENGE, other) == .Some(.WrongOrigin)
+    }
+}
+
+test "an answer to another challenge is turned away, so an old one can't be played again" {
+    assert why_client(bytes(CLIENT_DATA), .Get, "AAAAr83HbMiI9xuTM9bf-59JHpeembfcaWS46VCvlWA", ORIGIN) == .Some(.WrongChallenge)
+    assert why_client(bytes(CLIENT_DATA), .Get, "", ORIGIN) == .Some(.WrongChallenge)
+}
+
+test "using a passkey doesn't count as making one" {
+    assert why_client(bytes(CLIENT_DATA), .Create, CHALLENGE, ORIGIN) == .Some(.WrongType)
+}
+
+test "what isn't the browser's JSON is turned away" {
+    assert why_client(std.bytes.of_str("not json"), .Get, CHALLENGE, ORIGIN) == .Some(.NotJson)
+    assert why_client([0xff, 0xfe], .Get, CHALLENGE, ORIGIN) == .Some(.NotJson)
+}
+
+test "a phone speaking for another site is turned away" {
+    assert why_authenticator(bytes(AUTHENTICATOR_DATA), "evil.example.com") == .Some(.WrongSite)
+    assert why_authenticator(bytes(AUTHENTICATOR_DATA), "example.com") == .Some(.WrongSite)
+}
+
+test "a tap isn't enough: the phone must say it checked the fingerprint" {
+    // Present (0x01) only, and verified (0x04) only.
+    assert why_authenticator(changed(bytes(AUTHENTICATOR_DATA), 32, 0x01), RP) == .Some(.NobodyVerified)
+    assert why_authenticator(changed(bytes(AUTHENTICATOR_DATA), 32, 0x04), RP) == .Some(.NobodyPresent)
+    let short = bytes(AUTHENTICATOR_DATA)
+    assert why_authenticator(short[0..36].to_vec(), RP) == .Some(.TooShort)
+}
+
+test "a signature changed by a byte, or over anything changed, doesn't verify" {
+    let point = point_from_spki(bytes(SPKI)) ?? { assert false; return }
+    let sig = bytes(SIGNATURE)
+    let last = sig.len() - 1
+    assert why_assertion(point, bytes(AUTHENTICATOR_DATA), bytes(CLIENT_DATA), changed(sig, last, sig[last] ^ 0x01)) == .Some(.BadSignature)
+    assert why_assertion(point, changed(bytes(AUTHENTICATOR_DATA), 36, 8), bytes(CLIENT_DATA), sig) == .Some(.BadSignature)
+    let client = bytes(CLIENT_DATA)
+    assert why_assertion(point, bytes(AUTHENTICATOR_DATA), changed(client, client.len() - 2, 0x20), sig) == .Some(.BadSignature)
+    // Another key's point.
+    assert why_assertion(changed(point, 40, point[40] ^ 0x01), bytes(AUTHENTICATOR_DATA), bytes(CLIENT_DATA), sig) == .Some(.BadSignature)
+    assert why_assertion(point, bytes(AUTHENTICATOR_DATA), bytes(CLIENT_DATA), []) == .Some(.BadSignature)
+}

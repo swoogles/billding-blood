@@ -1,0 +1,78 @@
+/// A passkey's checks, as WebAuthn (Level 3) writes them: what the browser said it was asked, what the phone says
+/// about itself, and the phone's signature over both. Pure: the routes that use them keep the challenges and keys.
+/// Only P-256 keys (COSE -7) are taken, sent as SPKI from `getPublicKey()`, so nothing here reads CBOR.
+namespace billding
+
+/// What a check turned down.
+@derive(Eq, Show, Copy)
+pub enum Refused {
+    /// The key isn't a P-256 one.
+    NotP256,
+    /// What the browser said isn't JSON, or isn't for this ceremony, this challenge or this site.
+    NotJson, WrongType, WrongChallenge, WrongOrigin,
+    /// What the phone said is too short, is for another site, or says nobody was there to touch it.
+    TooShort, WrongSite, NobodyPresent, NobodyVerified,
+    BadSignature,
+}
+
+/// A passkey turned down, and why.
+@derive(Eq, Show, Copy)
+pub struct PasskeyRefused { pub why: Refused }
+
+/// Making a passkey, or using one.
+@derive(Eq, Show, Copy)
+pub enum Ceremony { Create, Get }
+
+priv fn Ceremony.type_name(c: Ceremony) -> str { match c { .Create => "webauthn.create", .Get => "webauthn.get" } }
+
+/// Everything of a P-256 SPKI before its point: SEQUENCE { SEQUENCE { id-ecPublicKey, prime256v1 }, BIT STRING }.
+priv const P256_HEAD: Vec<u8> = [0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00]
+priv const POINT: u64 = 65
+
+/// User present, and user verified (a fingerprint, not just a tap), in the authenticator data's flags.
+priv const PRESENT: u8 = 0x01
+priv const VERIFIED: u8 = 0x04
+
+/// The 65-byte uncompressed point of a P-256 key sent as SPKI. None for any other key.
+pub fn point_from_spki(spki: [u8]) -> Option<Vec<u8>> {
+    if spki.len != P256_HEAD.len() + POINT { return .None }
+    for i in 0..P256_HEAD.len() { if spki[i] != P256_HEAD[i] { return .None } }
+    if spki[P256_HEAD.len()] != 0x04 { return .None }
+    let point: Vec<u8> = []
+    for i in P256_HEAD.len()..spki.len { point.push(spki[i]) }
+    .Some(point)
+}
+
+/// What the browser writes in `clientDataJSON`. Anything else in it is let be.
+@derive(std.Json)
+priv struct ClientData { type: str = "", challenge: str = "", origin: str = "", crossOrigin: bool = false }
+
+priv fn refuse(why: Refused) -> PasskeyRefused { PasskeyRefused { why } }
+
+/// That the browser was asked for `ceremony`, with `challenge` (base64url), by a page at exactly `origin`.
+pub fn check_client_data(json: [u8], ceremony: Ceremony, challenge: str, origin: str) fails { PasskeyRefused } {
+    let .Some(text) = (try std.bytes.to_str(json)).ok() else { fail refuse(.NotJson) }
+    let .Some(said) = (try std.json.decode<ClientData>(text)).ok() else { fail refuse(.NotJson) }
+    if said.type != ceremony.type_name() { fail refuse(.WrongType) }
+    if challenge.is_empty() || !std.crypto.ct_eq(said.challenge, challenge) { fail refuse(.WrongChallenge) }
+    if said.origin != origin || said.crossOrigin { fail refuse(.WrongOrigin) }
+}
+
+/// That the phone speaks for `rp_id`, and that someone was there and proved who they were. Its sign count.
+pub fn check_authenticator_data(data: [u8], rp_id: str) -> u32 fails { PasskeyRefused } {
+    if data.len < 37 { fail refuse(.TooShort) }
+    let site = std.crypto.sha256(std.bytes.of_str(rp_id))
+    for i in 0..32 { if data[i] != site[i] { fail refuse(.WrongSite) } }
+    let flags = data[32]
+    if flags & PRESENT == 0 { fail refuse(.NobodyPresent) }
+    if flags & VERIFIED == 0 { fail refuse(.NobodyVerified) }
+    (data[33].to_u32() << 24) | (data[34].to_u32() << 16) | (data[35].to_u32() << 8) | data[36].to_u32()
+}
+
+/// That the key at `point` signed the authenticator data and the hash of what the browser said, as an assertion is signed.
+pub fn check_assertion(point: [u8], authenticator_data: [u8], client_data_json: [u8], signature: [u8]) fails { PasskeyRefused } {
+    let signed: Vec<u8> = []
+    for b in authenticator_data { signed.push(b) }
+    for b in std.crypto.sha256(client_data_json) { signed.push(b) }
+    tls.ecdsa_verify(tls.Curve.P256, point, std.crypto.sha256(signed), signature) catch { tls.BadSignature {} => fail refuse(.BadSignature) }
+}

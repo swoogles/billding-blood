@@ -50,7 +50,7 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 5.** (Update this line every time a step is ticked.)
+**Next step: 6.** (Update this line every time a step is ticked.)
 
 ## Checklist
 
@@ -111,7 +111,7 @@ The passkey checks are pure functions with tests first, then routes, then the pa
 dependency of `server/package.blood`), `std.crypto.sha256`, and `std.json`. No CBOR: registration uses attestation `none`, and
 the page sends the key as SPKI from `response.getPublicKey()`.
 
-- [ ] **5. Passkey checks (pure, tested).** A shared file, `server/passkey.blood`, that names no app:
+- [x] **5. Passkey checks (pure, tested).** A shared file, `server/passkey.blood`, that names no app:
   - `point_from_spki(spki: [u8]) -> Option<Vec<u8>>`: a P-256 SPKI is 91 bytes, and its last 65 bytes (starting `0x04`)
     are the point. Refuse anything else.
   - `check_client_data(json: [u8], kind: str, challenge: str, origin: str)`: `type` is `webauthn.create` or `webauthn.get`,
@@ -261,4 +261,5 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | 2026-12-30 | 1 | 76728b2 | Registered the app: page folder, server route and registry, client state and screen, and a browser suite (not in the group → 403 and `/ask`; in it → the empty vault). `server/vault.blood` already held the sealing `Vault` (Help and others), so `vault_routes`/`answer_vault` live in that same file. `blood check`, `blood test server/mcp_tests.blood`, `./build.sh` and `node e2e/vault.cjs` pass. `home` and `install` count every app, so their counts went up by one. |
 | 2026-12-30 | 2 | fc9e95f | Vault's three origins added to the managed CORS rule in `tools/bucket-cors.mjs`, its test and `tools/BUCKET_CORS.md`; `node --test tools/bucket-cors.test.mjs` passes. Not applied to the bucket: that's step 3, Bill's. Step 1's commit corrected to 76728b2 (the old hash was from before a rebase). |
 | 2026-12-30 | 3 | 6d4ffce | At Bill's request the agent applied the CORS rule to the production bucket (preview first; only Vault's three origins added, the unnamed older rule untouched; read back afterwards). Group: Bill chose admins only for now, so no grants or policy were changed: Vault's own rule (group `vault`, plus admins) holds. Add family members to `vault` at auth.<domain>/admin when ready. |
-| 2026-12-30 | 4 | (this commit) | `migrations/vault/V1__vault.sql` (passkeys, items, links, as planned, plus indexes on `passkeys.owner` and `links.item_id`), `vault` in `runner/main.blood`, and in DEPLOY.md step 1. `tools/test-migrate.sh` expected 14 schema histories, already wrong on main since Blood Wins made 15; it now counts the folders in migrations/, and passes. Production gets the tables on the next deploy's release command. |
+| 2026-12-30 | 4 | 57e515a | `migrations/vault/V1__vault.sql` (passkeys, items, links, as planned, plus indexes on `passkeys.owner` and `links.item_id`), `vault` in `runner/main.blood`, and in DEPLOY.md step 1. `tools/test-migrate.sh` expected 14 schema histories, already wrong on main since Blood Wins made 15; it now counts the folders in migrations/, and passes. Production gets the tables on the next deploy's release command. |
+| 2026-12-30 | 5 | (this commit) | `server/passkey.blood`: `point_from_spki`, `check_client_data`, `check_authenticator_data`, `check_assertion`, failing with `PasskeyRefused { why: Refused }` (an enum: NotP256, NotJson, WrongType, WrongChallenge, WrongOrigin, TooShort, WrongSite, NobodyPresent, NobodyVerified, BadSignature). Two choices beyond the plan: the ceremony is an enum (`Ceremony.Create`/`.Get`), not a string; and SPKI is checked against P-256's whole 26-byte header, not just its length, and `crossOrigin: true` is refused. Fixtures from `tools/passkey-fixture.mjs` (Node's crypto); 9 tests, and one fails when the UV check is taken out. `blood lint` only warns that nothing calls them yet: step 6 does. |
