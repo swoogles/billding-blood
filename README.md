@@ -127,8 +127,10 @@ The bar, sign-in, access, offline, installing, live updates, notices and new ver
   `auth.<domain>/install` for all of them, the page of apps included. Chrome and Edge ask with one tap; other browsers have no way to, so it shows the steps for that browser.
 - The server takes reports of what broke in a page (`server/trouble.blood`; `web/trouble.js` sends them) and logs each with the app,
   screen size and browser. From someone signed in, it's also kept in `auth.breakages`, never with who, and admins are notified: once a
-  day at most for each kind of thing in each app. `auth.<domain>/admin` lists them under "What broke". The canvas page reported its own
-  failures, reopened itself when it couldn't draw, and checked it wasn't blank; the blood-web pages don't do those yet.
+  day at most for each kind of thing in each app. `auth.<domain>/admin` lists them under "What broke". Every blood-web page loads
+  `web/trouble.js` first (`tools/blood_web.mjs` adds it): it reports errors nothing caught, a few at most, and an island that fails to
+  open, traps or hasn't drawn 20 seconds after loading has the page reload once a minute at most, then say so with a Reload button
+  (offline, that it isn't kept on the device yet). `e2e/page_trouble.cjs` tests it.
   Zooming must never change the page's size: `visualViewport.height` shrinks with it, so multiply by its `scale`.
 - New releases follow the Scala apps' rule (`web/install.js`). Each is fetched behind the one in use, and taken by itself when the app is opened, or
   come back to after 30 seconds away, before it's touched. If someone is using the app it waits as "Update" in the bar. A request that fails also

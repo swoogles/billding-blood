@@ -9,7 +9,7 @@ const OWN = require('./suites.cjs')
 const HELPERS = new Set(['shots', 'measure', 'frames', 'behavior', 'runtime_smoke', 'current'])
 
 // Suites in suites.cjs that run in WebKit too.
-const BOTH = []
+const BOTH = ['page_trouble']
 
 function all() {
   const out = OWN.flatMap(name => (BOTH.includes(name) ? ['chromium', 'webkit'] : ['chromium'])
@@ -33,8 +33,8 @@ const FOLDER = { distributeddiscussion: 'discuss', lists: 'list' }
 
 // Nothing a browser sees.
 const NOTHING = [/\.md$/, /^tools\/ship\.mjs$/, /^highlights\/posts\//, /(^|\/)\.DS_Store$/, /^migrations\/.*\.md$/]
-// Every blood-web page, and nothing else.
-const PREVIEWS = [/^web\/blood-web\//, /^vendor\/blood-web\//, /^tools\/(blood_web|previews|main_page)\.mjs$/, /^e2e\/next\.cjs$/]
+// Every blood-web page, and what watches over them all (e2e/page_trouble.cjs).
+const PREVIEWS = [/^web\/blood-web\//, /^web\/trouble\.js$/, /^vendor\/blood-web\//, /^tools\/(blood_web|previews|main_page)\.mjs$/, /^e2e\/next\.cjs$/]
 
 /** The suites `files` (paths from the repository's root) can affect, and why each file chose what it did. */
 function affected(files, suites = all()) {
@@ -43,7 +43,7 @@ function affected(files, suites = all()) {
   const everything = f => take(f, suites, 'everything')
   for (const f of files) {
     if (NOTHING.some(r => r.test(f))) { why.push(`${f}: nothing`); continue }
-    if (PREVIEWS.some(r => r.test(f))) { take(f, suites.filter(s => s.app), 'every blood-web app'); continue }
+    if (PREVIEWS.some(r => r.test(f))) { take(f, suites.filter(s => s.app || s.id.startsWith('page_trouble')), 'every blood-web app'); continue }
     let m
     if ((m = /^apps\/([^/]+)\//.exec(f))) { take(f, suites.filter(s => s.app === m[1]), `${m[1]}'s blood-web suites`); continue }
     if ((m = /^e2e\/([a-z_]+)\.cjs$/.exec(f)) && OWN.includes(m[1])) { take(f, suites.filter(s => s.id.replace(/@webkit$/, '') === m[1]), 'itself'); continue }

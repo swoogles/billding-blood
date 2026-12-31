@@ -33,9 +33,14 @@ export function site({ name, site, publicDir, module, icons, css, own = [], cach
   // blood-core imports blood-net.js (fetches, timers, routes) when the island first asks, and nothing catches that import failing: a
   // page that leaves meanwhile, as web/bar.js sends a stranger to ask, is a page error in Safari. Every island uses it, so blood-boot
   // loads it beside the WASM, where a failure is caught. An island that springs says data-bw-feat="net,motion" itself.
+  // What goes wrong in the page is reported, and an island that never draws opens again (web/trouble.js): first of the page's
+  // scripts, from where its blood-boot.js is, so it's listening before anything else can fail.
   const page = withParts(fs.readFileSync(`${publicDir}/index.html`, 'utf8'))
-  fs.writeFileSync(`${site}/index.html`, page.replace(/(data-bw-island="[^"]*")(?![^>]*data-bw-feat)/g, '$1 data-bw-feat="net"'))
-  for (const f of ['menu.js', 'bar.js', 'home.js', 'outbox.js', 'menu.css']) fs.copyFileSync(`web/${f}`, `${site}/${f}`)
+  const [, dir] = /["']([^"']*)blood-boot\.js["']/.exec(page) ?? []
+  if (dir === undefined) throw Error(`${publicDir}/index.html doesn't load blood-boot.js`)
+  fs.writeFileSync(`${site}/index.html`, page.replace(/(data-bw-island="[^"]*")(?![^>]*data-bw-feat)/g, '$1 data-bw-feat="net"')
+    .replace('</head>', `<script type="module" src="${dir}trouble.js"></script>\n</head>`))
+  for (const f of ['menu.js', 'bar.js', 'home.js', 'outbox.js', 'menu.css', 'trouble.js']) fs.copyFileSync(`web/${f}`, `${site}/${f}`)
   shineAt(`${site}/shine.js`)
   fs.copyFileSync('web/blood-web/start.js', `${site}/start.js`)
   if (fs.readFileSync(`${site}/index.html`, 'utf8').includes('bar.css"')) {
