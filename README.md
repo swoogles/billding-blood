@@ -25,7 +25,10 @@ Shared by every app:
 - `cookbook/`: units, amounts and ingredient lines, for Lists and Feasts
 - `web/`: the page around every app (`page.html`, `page.css`, `page.js` and the scripts it uses), and Blood's browser host
   (`web/vendor`). `tools/site.mjs` makes each app's page, manifest and service worker from the same templates.
-- `server/`: `host` and `apps` (which app a hostname is), sign-in (`auth`, `gate`, `providers`, `email_link` with `mail`), who may use what (`access`, `people`, `admin`, `policies`, `invites`, `asking`, `alerts`), `menu` (the bar and the page of apps), `requests` (checking and refusing), `live`, `db`, `vault` (sealing what's private), `log`
+- `server/`: `host` and `apps` (which app a hostname is), sign-in (`auth`, `gate`, `providers`, `email_link` with `mail`), who may use what (`access`, `people`, `admin`, `policies`, `invites`, `asking`, `alerts`), `menu` (the bar and the page of apps), `requests` (checking and refusing), `live`, `db`, `vault` (sealing what's private), `log`, `passkey` (checking a
+  passkey's answer), `clipping` (cutting a part of a video in the bucket on the ffmpeg worker)
+- `web/passkey.js` (asking the phone for a passkey), `web/thumbs.js` (thumbnails made on the device), `web/film.js` (the video
+  player, with loops and streaming), and the share target for links or files (`"share"` in an app's `app.json`)
 - `e2e/harness.cjs`: browser tests
 
 One app's own:
@@ -346,13 +349,27 @@ half a second or a tenth, by dragging it on the bar, or with the arrow keys (Shi
 Key("FilmAct:<action> <from> <to>") (`kit.film_act`). `about`, `before` and `after` add a line under the title and Previous/Next.
 `tools` are buttons for the film itself, answering Key("ViewerTool:<tool>"); `kit.Shown.tools` puts the same on a photo.
 
+## Vault
+
+The family's private photos and videos, full size, at `vault.`. Only the `vault` group gets in (a grant of `group:vault`), and even
+signed in it opens only with a passkey: the fingerprint on their phone. `server/passkey.blood` checks a WebAuthn answer (P-256
+only, no CBOR) and `web/passkey.js` asks the phone; Vault keeps the challenge in a short cookie and the public key in
+`vault.passkeys`. Unlocking sets a signed `vault-unlock` cookie that lasts an hour after the last request; locked, every route
+but the list answers 423. Agents (MCP) have no way in.
+
+Originals go straight from the phone to the bucket at `vault/originals/<id>`, resumably over 8 MiB, and are never written
+again; `web/thumbs.js` makes each one's thumbnail on the phone (`vault/thumbs/<id>.jpg`). The timeline shows thumbnails by month
+through links that last ten minutes; a photo opens from its original, a video streams from it (`stream: true` above). A part of
+a video can be saved as a clip of its own (`server/vault_clips.blood`, on the shared clip cutter). "Take photo or video" uses
+the camera; photos and videos shared from another app arrive through the share target (`"share": "files"`).
+
 Vault shares one item at a time (`server/vault_shares.blood`): a link to `/s/<token>` for a week, keeping only the token's
 SHA-256, that anyone can open without signing in. Its page shows the photo or video and a Download link, nothing else, and
 `/s/<token>/file` sends them to a bucket link signed for five minutes (`Bucket.download_at` signs the name to save as).
 "Shared links" lists every link still working, and anyone in the vault can stop one.
 Delete puts an item in the trash (`server/vault_trash.blood`): off the timeline, its links stopped for good, restorable for 30
 days. After that the next listing of the vault or its trash removes its files and row, at most once an hour (`Shelf.claim`),
-with no loop of its own. A clip cut from it is an item of its own and stays.
+with no loop of its own. A clip cut from it is an item of its own and stays. `node e2e/vault.cjs` tests all of it.
 
 ## The display
 
