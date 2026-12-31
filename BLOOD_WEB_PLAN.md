@@ -689,6 +689,8 @@ stays the front page at `/`; what moved is the small roads, which the canvas pag
   moving, laps, Brake a car, Pause staying put, Reset, the speed limit and the number of cars, scenes in the address and kept by Back,
   Force a change on two lanes with signals, a street counting who got through, opening offline, less motion, and the way back to the
   canvas page on the same scene. `e2e/versions.cjs` now uses Physics as its app with no new version.
+- **"New version" only on a scene (C1).** The highway has no new version, so it passes `{ other: false }` to `appBar` (`web/bar.js`)
+  and shows no such link; a canvas `?scene=` page shows it, to the same scene at `/next/`. `tests/preview.cjs` checks both.
 - **Changed:** cars move 20 times a second rather than with every frame; the scenes are a list on the page, not a sheet.
 - **Physics stays as it is.** Nothing of it is drawn by the canvas Blood module: `web/physics.html` is already a plain page around its
   own WASM, worker and WebGL. A blood-web island would put only its settings in Blood, with a new bridge in front of the 743 lines of

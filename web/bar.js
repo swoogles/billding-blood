@@ -39,7 +39,8 @@ function otherVersion(here) {
 
 // `drew(menu, way, fresh)` runs when it has been drawn, with where each app is, and whether that's from the server just now.
 // It's given null when there's nothing to draw: they aren't kept here, and the server didn't say.
-export function appBar(here, saved, leave, home, { display, drew = () => {} } = {}) {
+// `other: false` for a page with no new version of its own, beside an app's page that has one (Traffic's highway).
+export function appBar(here, saved, leave, home, { display, drew = () => {}, other = true } = {}) {
   let menu = null
 
   function draw(fresh = false) {
@@ -98,7 +99,7 @@ export function appBar(here, saved, leave, home, { display, drew = () => {} } = 
       if (!menu) drew(null)
     }
   }
-  otherVersion(here)
+  if (other) otherVersion(here)
   home.onChange(() => draw())
   addEventListener('offline', () => draw())
   addEventListener('online', ask)

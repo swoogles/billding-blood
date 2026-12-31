@@ -216,7 +216,7 @@ The owner approved making each app's `/next/` page its main app at `/`, then rem
 the plan). The lead switches each app when its checks pass; workers build what that needs. Physics stays as it is (no new page). Traffic's
 3D highway stays at `/`: it's its own WebGL page, not drawn by the canvas client; only its 2D scenes have a new page.
 
-### C1 Traffic: "New version" only where there is one (**open**, easy)
+### C1 Traffic: "New version" only where there is one (**ready**, easy)
 - Files: `web/bar.js` (`otherVersion`) or `web/apps/traffic/highway.js`, `apps/traffic/tests/preview.cjs` or `e2e/highway.cjs`.
 - The 3D highway at `/` shows "New version", which goes to the 2D scenes at `/next/`. Show it on Traffic only on a canvas `?scene=`
   page, never on the highway. Test both: the highway has no such link; a `?scene=` page has one, to the same scene at `/next/`.

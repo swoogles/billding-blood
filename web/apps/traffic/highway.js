@@ -592,4 +592,4 @@ appBar('traffic', saved, path => {
     saved.clear()
   }
   location.assign(path)
-}, homeScreen('Traffic', '/icon.svg'))
+}, homeScreen('Traffic', '/icon.svg'), { other: false })

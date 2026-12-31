@@ -1,6 +1,6 @@
 // The blood-web Embouteillage small roads (BLOOD_WEB_PLAN.md, Traffic), beside the canvas page: the promises of e2e/traffic.cjs (a ring
 // going round, braking, stopping, the dials, scenes in the address, lanes to change between), then no signal, less motion, and the
-// way back to the canvas page and the highway.
+// way back to the canvas page and the highway, where only a scene offers the new version.
 //   node apps/traffic/build.mjs && PLAYWRIGHT=… node apps/traffic/tests/preview.cjs     (BROWSER=webkit)
 const { HOME, has, press } = require('../../../e2e/next.cjs')('traffic')
 const { run, check, until, down, up, nap, shot, serverErrors } = require('../../../e2e/harness.cjs')
@@ -71,5 +71,17 @@ run(async person => {
   // The other version, keeping the scene.
   await p.getByRole('link', { name: 'Current version' }).click()
   await until('the canvas page, on the same road', () => p.url().endsWith('/?scene=ring-22'))
+  // A scene has a new version, and its page says so; the highway has none, so it doesn't.
+  const version = p.getByRole('link', { name: 'New version' })
+  await until('which offers the new version', async () => (await version.count()) === 1 && await has(p, 'Ring road, 22 cars')())
+  await nap(500)
+  await shot(p, 'traffic-canvas-scene')
+  await version.click()
+  await until('of the same road', () => p.url().endsWith(`${HOME}?scene=ring-22`))
+  await until('back on the new page', has(p, 'Ring road, 22 cars'))
+  await p.goto(`${p.site}/`)
+  await until('the highway, with its bar', () => p.evaluate(() => !!document.querySelector('#highway') && document.getElementById('account').childElementCount > 0))
+  await shot(p, 'traffic-highway')
+  check('offers no new version', !await p.locator('#version').count())
   check('no server errors', serverErrors().length === 0, serverErrors())
 })
