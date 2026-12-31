@@ -634,7 +634,7 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 | Bloodwins | done | `main` | charts as SVG markup; see "### Bloodwins" |
 | Santa | done | `main` | dialogs as in-page forms; see "### Santa" |
 | Bus | done | `main` | trips in the canvas keys via `adapter.js` (68 lines); see "### Bus" |
-| Help | done | `main` | push through the canvas worker; no 3D moves; see "### Help" |
+| Help | done | `main` | no 3D moves; see "### Help" |
 | TRMNL | done | `main` | most changes queue offline on the shared worker; see "### TRMNL" |
 | Hali | done | `main` | films through the canvas player; push via the canvas worker's handler; see "### Hali" |
 | Discuss | done | `main` | see "### Discuss" |
@@ -933,14 +933,14 @@ made to (`PUT /api/help/{revision}`); one made to an old copy is refused with th
   sink, through; none with reduced motion), with the same sounds (`chimes.js`).
 - **Regressions.** The 3D page moves (`depths.js`, WebGL pictures of the canvas) aren't there. The lab (`?lab=1`) isn't there: it's for
   trying those moves. "Now" is
-  fixed when the page opens (blood-web leaves `Env.now_ms` unfilled), so the reminder and the day's questions go by that. **Notifying
-  this device** subscribes through the canvas page's service worker (`getRegistration('/')`), since only `web/sw.js` shows Help's "Have a
-  moment?"; the shared `web/blood-web/sw.js` has no push handler. A browser that has never opened Help at `/` is told to, once.
+  fixed when the page opens (blood-web leaves `Env.now_ms` unfilled), so the reminder and the day's questions go by that. **Notifying this device** subscribes through the page's own worker (`getRegistration('/next/')`), which shows Help's
+  "Have a moment?" as the canvas page's does (`web/parts/push.js` starts every `sw.js`). Playwright can't grant push, so the suite checks
+  that worker is there and has the push handler, and fakes the subscription.
 - **Handwritten JS:** `adapter.js`, 71 lines: the clock and its turns for the island's props (as `web/page.js` makes them), `start()`,
   hidden fields the island reads answers from (an `input` event on a field it names), the sounds and the sound setting, focus into a
   dialog, subscribing to push (as `web/apps/help/app.js` does), and sending a PDF a piece at a time. It imports `web/files.js`
   (`sendFile`), `web/apps/help/chimes.js` and `web/outbox.js` (`kept`), unchanged; the build copies the first two into the release.
-- **Shared pieces that would help:** a push handler in `web/blood-web/sw.js` (then the preview could subscribe with its own worker); a
+- **Shared pieces that would help:** a
   blood-web channel between the island and the page for host operations (the hidden-field bridge works, but every app would write it);
   file fields and sending files; `time` fields and `<select>` in `web.View`; a dialog with focus handling; `Env.now_ms`.
 
@@ -1291,7 +1291,8 @@ canvas page at `/`, on the same server, sign-in and data. No server change.
     stopped, Completed sections, a double Undo back to Produce. The aisle question and "Don't ask again". Move and back. Who is shopping.
     "Ana added eggs". The trip surviving a reload. Finish trip and its Undo, on the server too. Suggestions. A new Packing list with Uncheck
     all and its Undo. Rename, kind and archive with Undo, and Archived in the index. Gifts under each person. Siri: the key made and shown
-    once, how-to, turned off. The heads-up on and off through a faked push registration.
+    once, how-to, turned off. The heads-up on and off through a faked push registration, asked of the page's own worker (`/next/`), which is there and
+    has the push handler (Playwright can't grant push).
   - `tests/queue.cjs` (the scratch check, now on the real preview): answered at once, a plain write passing straight through, 202 and
     `x-queued` 1–3 with the server stopped, kept across a reload and sent in order, a refusal told once, each op recorded once, a repeat op
     not redone, `?keep`/`?kept`, and an `EventSource` opening through the worker.
@@ -1348,7 +1349,7 @@ canvas page at `/`, on the same server, sign-in and data. No server change.
     `start.js`; it says so when the person isn't let into Feasts).
   - The bar now uses the canvas page's icons alongside the labels. `tests/shopping.cjs` and `tests/preview.cjs` check all seven actions by accessible name.
   - The two pages keep their offline copies and queues apart (`list-next-*` against `list.kept.*` and `list.outbox`).
-- **Handwritten JS:** `adapter.js` 41 lines: the seed (3), `start()` (1), and the heads-up through the canvas worker (subscribe and
+- **Handwritten JS:** `adapter.js` 41 lines: the seed (3), `start()` (1), and the heads-up through its own worker, `/next/` (subscribe and
   unsubscribe, answered through the hidden `heard` field, 30). The canvas app's own was `app.js` 34 lines.
 
   | Measure | Canvas Lists | blood-web Lists |

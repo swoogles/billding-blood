@@ -174,17 +174,21 @@ run(async person => {
   await press(p, 'Turn off my Shortcut key')
   await until('turned off', async () => (await has(p, 'Shortcut key turned off.')()) && sql(`SELECT count(*) FROM list.shortcut_keys WHERE email='admin@example.com'`) === '0')
 
-  // The heads-up, through the canvas page's worker, which shows it.
+  // The heads-up, through this page's own worker, which shows it (web/parts/push.js). Playwright can't grant push, so the
+  // registration is faked once the real one is there.
+  await until("this page's own worker", () => p.evaluate(async () => (await navigator.serviceWorker.getRegistration('/next/'))?.scope.endsWith('/next/')))
+  check('it shows pushes', (await (await p.request.get(`${new URL(p.url()).origin}/next/sw.js`)).text()).includes("addEventListener('push'"))
   await p.evaluate(endpoint => {
     window.subscribedWith = []
     const sub = { endpoint, unsubscribe: async () => { window.unsubscribed = true; return true } }
     const registration = { pushManager: { getSubscription: async () => sub, subscribe: async o => { window.subscribedWith.push(o.applicationServerKey); return sub } } }
     window.PushManager ??= function () {}
-    navigator.serviceWorker.getRegistration = async () => registration
+    navigator.serviceWorker.getRegistration = async scope => (window.askedOf = scope, registration)
   }, pushAt('/admin'))
   await press(p, 'Siri and heads-up')
   await p.getByRole('button', { name: 'Tell me when someone starts shopping' }).click()
   await until('on', async () => (await has(p, "You'll hear when someone starts shopping.")()) && sql(`SELECT count(*) FROM list.push_subscriptions WHERE owner='admin@example.com'`) === '1')
+  check("through this page's own worker", await p.evaluate(() => window.askedOf) === '/next/')
   check('subscribed with the key the server signs by', (await p.evaluate(() => window.subscribedWith)).join() === await (await p.api('GET', '/api/push/key')).json())
   await press(p, 'Siri and heads-up')
   await p.getByRole('button', { name: 'Stop telling me' }).click()

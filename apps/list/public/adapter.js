@@ -20,14 +20,14 @@ start({ app: 'list', name: 'Lists', worker: '/next/sw.js', cache: 'list-next', w
 
 // The shopping heads-up: this browser's push subscription, told to the server, as web/apps/list/app.js does it. Subscribing has to
 // come straight from the tap, so it's done here and the island hears how it went through its hidden field "heard". It's made through
-// the canvas page's worker (web/sw.js), which is the one that shows the heads-up.
+// this page's own worker (/next/sw.js, which starts with web/parts/push.js), which shows the heads-up.
 document.addEventListener('click', async e => {
   const on = e.target.closest?.('[data-heads-up]')?.dataset.headsUp
   if (!on) return
   let status = 400, body = ''
   try {
-    const registration = window.PushManager && await navigator.serviceWorker?.getRegistration('/')
-    if (!registration) throw Error("This browser can't be told. Open Lists at its usual address once, or on an iPhone add it to the Home Screen and open it from there.")
+    const registration = window.PushManager && await navigator.serviceWorker?.getRegistration('/next/')
+    if (!registration) throw Error("This browser can't be told. On an iPhone, add Lists to the Home Screen and open it from there.")
     const answer = on === 'on' ? await subscribe(registration.pushManager) : await unsubscribe(registration.pushManager)
     status = answer.status
     body = await answer.text()

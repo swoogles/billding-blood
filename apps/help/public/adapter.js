@@ -45,17 +45,18 @@ document.addEventListener('submit', async e => {
   else if (form.dataset.upload) tell('sent', await upload(form))
 })
 
-// The canvas page's worker (web/sw.js) is the one that shows Help's "Have a moment?", so the subscription is made through it.
+// This page's own worker (/next/sw.js, which starts with web/parts/push.js) shows Help's "Have a moment?", so the subscription is
+// made through it.
 async function subscribe(key) {
   try {
-    const registration = window.PushManager && await navigator.serviceWorker?.getRegistration('/')
+    const registration = window.PushManager && await navigator.serviceWorker?.getRegistration('/next/')
     if (!registration) throw Error('none')
     return [200, (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })).endpoint]
   } catch (err) {
     return [400, err.name === 'NotAllowedError' ? 'Notifications are turned off for Help. Turn them on in your settings, or choose only while Help is open.'
       // One subscription to a site: an admin's alerts have it, with another key.
       : err.name === 'InvalidStateError' ? 'This browser is notified of requests and breakages here. Turn that off from the account menu first.'
-      : "Notifications aren't available here. Open Help at its usual address once, or on an iPhone add it to the Home Screen and open it from there."]
+      : "Notifications aren't available here. On an iPhone, add Help to the Home Screen and open it from there."]
   }
 }
 

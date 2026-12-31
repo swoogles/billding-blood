@@ -25,10 +25,11 @@ const dueIn = (who = ME) => Number(sql(`SELECT extract(epoch FROM next_prompt) *
 const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }), jwk = pair.publicKey.export({ format: 'jwk' })
 const HELP_KEY = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')])
 const PHONE = '/help-phone'
-// A browser that can be notified: subscribing gives the test push service's address, and keeps what it was asked.
+// A browser that can be notified: subscribing gives the test push service's address, and keeps what it was asked and through which
+// worker.
 const notifiable = endpoint => {
   window.PushManager ??= class {}
-  navigator.serviceWorker.getRegistration = async () => ({ pushManager: {
+  navigator.serviceWorker.getRegistration = async scope => (window.askedOf = scope, { pushManager: {
     subscribe: async o => { window.subscribedWith = o; return { endpoint } },
     getSubscription: async () => null,
   } })
@@ -158,6 +159,10 @@ run(async person => {
   await press(p, 'Not now'); await until('put off', async () => !(await words(p)).includes('Have a moment?'))
   await go(p, 'Settings'); await until('a phone is notified', has(p, 'A phone is notified'))
   await shot(p, 'help-preview-settings')
+  // The page's own worker is the one subscribed through, and shows pushes as the canvas page's does (web/parts/push.js). Playwright
+  // can't grant push, so a real subscription isn't made here.
+  await until("this page's own worker", () => p.evaluate(async () => (await navigator.serviceWorker.getRegistration('/next/'))?.scope.endsWith('/next/')))
+  check('it shows pushes', (await (await p.request.get(`${site}/next/sw.js`)).text()).includes("addEventListener('push'"))
   // Another time: this device is notified, through a subscription made with Help's own key.
   await p.context().addInitScript(notifiable, pushAt(PHONE))
   await p.reload(); await go(p, 'Settings'); await until('settings again', has(p, 'A phone is notified'))
@@ -168,6 +173,7 @@ run(async person => {
   await p.fill('dialog input[type=time]', '23:59'); await p.selectOption('dialog select', 'Notify this device'); await ok(p)
   await until('another time, and this device is told', () => kept().reminder.time === '23:59' && kept().reminder.push && endpointOf() === pushAt(PHONE))
   check('subscribed with that key', await p.evaluate(() => window.subscribedWith?.applicationServerKey) === HELP_KEY.toString('base64url'))
+  check("through this page's own worker", await p.evaluate(() => window.askedOf) === '/next/')
   check('due within a day', dueIn() > 0 && dueIn() <= DAY)
   await until('closed', async () => !(await p.isVisible('dialog')))
   await button(p, /^11:59 PM/).click(); await p.selectOption('dialog select', 'Only while Help is open'); await ok(p)
