@@ -1,0 +1,10 @@
+/// `asked`: string-keyed fetches that every app routes by name. A fetch is asked under a key
+/// and answered back under the same key, so an app's `listen` matches replies the way it
+/// matched `on_fetch("key")` before. Built on blood-web `pkg/web` at the pinned dev commit.
+Package {
+    name: "asked"
+    caps: []
+    deps: [
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa", path: "pkg/web" } }
+    ]
+}

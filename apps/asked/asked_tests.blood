@@ -1,0 +1,83 @@
+/// `asked` tests: string-keyed fetches matched back to their key by `RequestId`, with
+/// delivered ids forgotten. Driven through `web.TestApp`, the same harness the apps use.
+namespace asked
+
+@derive(Eq, Show, Default, web.Wire)
+priv struct Sample {
+    pub asked: Asked
+    pub got: Vec<str> = []
+}
+
+priv enum SampleMsg {
+    Asked(Asked.Reply)
+}
+
+priv fn sample_mount(mut s: Sample, _env: web.Env, mut c: web.Cmds<SampleMsg>) {
+    s.asked.fetch(mut c, "a", web.Request.get("/one"))
+    s.asked.fetch(mut c, "a", web.Request.get("/two"))
+}
+
+priv fn sample_on(mut s: Sample, move m: SampleMsg, mut _c: web.Cmds<SampleMsg>) {
+    match move m {
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            s.got.push(match result {
+                .Ok(r) => "${key}:${r.text()}",
+                .Err(_) => "${key}:err",
+            })
+        },
+    }
+}
+
+priv fn sample_listen(s: Sample, mut sub: web.Subs<SampleMsg>) {
+    s.asked.listen(mut sub) { move r => .Asked(move r) }
+}
+
+priv fn sample_draw(_s: Sample, mut _v: web.View<SampleMsg>) {}
+
+priv fn sample_app() -> web.App<Sample, SampleMsg> {
+    web.App.new("sample", sample_draw, sample_on).on_mount(sample_mount).listen(sample_listen)
+}
+
+test "two fetches on one key both answer, even answered out of order" {
+    let app = web.TestApp.new(sample_app(), ())?
+    assert app.fetches().len() == 2u64
+    let first = app.fetches()[0u64].0
+    let second = app.fetches()[1u64].0
+    // The later fetch answers first: both replies still arrive, each matched to its own id.
+    app.reply_text(second, 200u16, "two")
+    app.reply_text(first, 200u16, "one")
+    assert std.text.join(app.state().got, ",") == "a:two,a:one"
+    assert app.state().asked.inflight.is_empty()
+}
+
+test "an answered id isn't kept, an unanswered one is" {
+    let app = web.TestApp.new(sample_app(), ())?
+    let first = app.fetches()[0u64].0
+    let second = app.fetches()[1u64].0
+    app.reply_text(first, 200u16, "one")
+    assert app.state().got == ["a:one"]
+    // Only the first id was answered: the second fetch is still in flight.
+    assert app.state().asked.inflight.len() == 1u64
+    assert app.state().asked.inflight[0u64].id == second
+    app.reply_text(second, 200u16, "two")
+    assert app.state().asked.inflight.is_empty()
+}
+
+test "the reply arrives under its own key" {
+    let app = web.TestApp.new(keys_app(), ())?
+    let a = app.fetches()[0u64].0
+    let b = app.fetches()[1u64].0
+    app.reply_text(b, 200u16, "bee")
+    app.reply_text(a, 200u16, "aye")
+    assert std.text.join(app.state().got, ",") == "b:bee,a:aye"
+}
+
+priv fn keys_mount(mut s: Sample, _env: web.Env, mut c: web.Cmds<SampleMsg>) {
+    s.asked.fetch(mut c, "a", web.Request.get("/aye"))
+    s.asked.fetch(mut c, "b", web.Request.get("/bee"))
+}
+
+priv fn keys_app() -> web.App<Sample, SampleMsg> {
+    web.App.new("keys", sample_draw, sample_on).on_mount(keys_mount).listen(sample_listen)
+}

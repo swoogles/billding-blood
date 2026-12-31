@@ -99,11 +99,32 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
 3. **Fetches.** Every `c.fetch("key", url, web.FetchOptions { … })` becomes a fetch through the shared `asked` helper (U1), which keeps
    the key: `s.asked.fetch(mut c, "key", web.Request.get(url))` or `web.Request.post_json(url, value)`, `.put_json`, `.delete`,
    `web.Request.post(url, .Form(f))`. A function that fetched with only `c` in hand now needs `mut s` (or `mut s.asked`) too.
-4. **Out of `draw`, into `listen`.** Write `pub fn listen(s: State, mut sub: web.Subs<Msg>)`. Each `v.on_fetch("key") { … }` becomes
-   one arm of `s.asked.listen(mut sub) { … }` (U1 documents the shape); `v.on_route { … }` → `sub.route { … }`;
+4. **Out of `draw`, into `listen`.** Write `pub fn listen(s: State, mut sub: web.Subs<Msg>)`. Every `v.on_fetch("key") { … }` becomes
+   one `asked.Reply` arm of `s.asked.listen(mut sub) { … }`, handled in `on` by `s.asked.handle`; `v.on_route { … }` → `sub.route { … }`;
    `v.after(key, wait, msg)` → `sub.after(key, wait, msg)`; `v.on_shortcut(id, key) { … }` → `sub.shortcut(key, msg, …)` (read its
    signature: it takes the message, not a closure); `web.net.events(mut v, key, url, o) { … }` → `sub.events(key, url, o) { … }`.
    A declaration that was inside an `if` in `draw` keeps the same `if` in `listen`: it's declared only while the condition holds.
+   The `asked` shape, to copy into the app (`apps/asked` is the helper; `Asked.handle` forgets the answered id and returns `(key, result)`):
+
+   ```blood
+   // listen — every on_fetch key funnels into one arm; the key travels inside the `Reply`.
+   pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+       s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+   }
+
+   // on — drop the id, then send the reply on as the message its old on_fetch made, so the old arms (and tests) stay.
+   .Asked(reply) => {
+       let (key, result) = s.asked.handle(move reply)
+       match key {
+           "posts" => on(mut s, .Loaded(move result), mut c),
+           "lunch" => on(mut s, .Got(move result), mut c),
+           _ => {},        // an id the app didn't ask — unreachable, but keep the match total
+       }
+   },
+   ```
+
+   Every reply now arrives, even for a key whose `on_fetch` sat inside an `if` in `draw` that no longer held: if an old arm relied on
+   that to ignore a late answer, it checks the state itself now.
 5. **Types.** `Result<web.Reply, web.FetchErr>` → `Result<web.Response, web.NetError>`. `r.text()` and `r.status` stay.
    `FetchErr.NotJson(_)`/`.BadJson(_)` → `NetError.Decode(_)`; `Timeout`, `Aborted`, `Offline`, `Status(code, why)`, `TooLarge`,
    `NoContent` keep their names. `web.PointerEv` → `web.PointerEvent` (it has `kind: web.PointerKind` now). `v.main_el` → `v.main`.
@@ -132,7 +153,7 @@ Start from `origin/main`; land by pushing your branch as `bw-upgrade` (`git push
   the same Blood TLS as on 0.0.26. `tls.awslc`/`crypto.awslc` (AWS-LC through FFI) is the audited choice, for the owner to decide
   later. A function that held `std.sys.TlsRoots` now holds `tls.Tls, crypto.Crypto` too. `./linux.sh` builds.
 
-### U1 The `asked` helper: string-keyed fetches on RequestIds (**open**, medium; after: U0)
+### U1 The `asked` helper: string-keyed fetches on RequestIds (**landed**, medium; after: U0)
 A workspace member `apps/asked` (package and namespace `asked`, depends on blood-web `pkg/web` at the pin) so each app keeps its
 fetch keys. A `pub struct Asked` that `State` holds; `Asked.fetch(mut a, mut c: web.Cmds<M>, key: str, move req: web.Request)`;
 and a way for `listen` to turn each reply into the app's `Msg` by key. Closures can't live in fields, so work out a shape the
@@ -189,5 +210,7 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
 
 - 2026-12-31: plan written.
 - 2026-12-31: U0 landed (`bw-upgrade` made from `main` at `50db2ad`). No app client is in `members`, so `./build.sh` fails at the
-  previews until U3. Next: U1 and U2 (both after U0 only), then U3.
+  previews until U3.
 - 2026-12-31: U2 landed: the runtime is blood-web `6c5bf35`'s five files, unchanged; `runtime.patch` is gone.
+- 2026-12-31: U1 landed: `apps/asked` (in `members`) keeps string fetch keys on `RequestId`s; recipe step 4 shows the shape.
+  Next: U3 (running), then U4.

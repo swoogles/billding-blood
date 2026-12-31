@@ -1,0 +1,65 @@
+/// String-keyed fetches on blood-web `RequestId`s. Every app holds one `Asked` in its `State`
+/// and asks all its fetches through it, so a reply can always be matched back to the key it
+/// was asked under — the same meaning `c.fetch("key", …)` / `on_fetch("key")` had before.
+/// `listen` routes the reply back with its key; `on` hands it to `Asked.handle`, which forgets
+/// the id and returns `(key, result)` for the app to match.
+namespace asked
+
+/// One fetch still in flight: the key it was asked under and the id the host answers by.
+@derive(Eq, Show, web.Wire)
+pub struct Asked.Flight {
+    pub key: str
+    pub id: web.RequestId
+}
+
+/// The string-keyed fetches an app has in flight. `State` holds one; ask every fetch through
+/// `Asked.fetch` and route the answers with `Asked.listen`.
+@derive(Eq, Show, web.Wire, Default)
+pub struct Asked {
+    pub inflight: Vec<Asked.Flight> = []
+}
+
+/// A reply the host gave for one fetch, tagged with the key it was asked under and the id it
+/// answered by, so `Asked.handle` can match them and then drop the id.
+@derive(Eq, Show)
+pub struct Asked.Reply {
+    pub key: str
+    pub id: web.RequestId
+    pub result: Result<web.Response, web.NetError>
+}
+
+/// Asks `req` under `key` and remembers the id, so `Asked.listen` can turn its reply back
+/// into the app's `Msg` by key. Asking a key again before the first answer just adds another
+/// entry: both replies arrive.
+pub fn Asked.fetch<M>(mut a: Asked, mut c: web.Cmds<M>, key: str, move req: web.Request) {
+    a.inflight.push(Asked.Flight { key: key.clone(), id: web.Cmds.fetch(mut c, move req) })
+}
+
+/// A catch-all `Subs.responses` arm that turns every reply into the app's `Msg` under its
+/// key. `lift` receives a `Reply` (key, id and reply). Because the reply arrives by id and is
+/// looked up here, a key asked again before the first answer still gets both answers, each
+/// under its own id. A targeted `Subs.response(id)` elsewhere (a `web.Query`, say) still wins:
+/// `Subs.responses` only sees replies no one claimed.
+pub fn Asked.listen<M>(a: Asked, mut sub: web.Subs<M>, lift: (move Asked.Reply) -> M) {
+    sub.responses { id, move res => lift(Asked.Reply { key: a.key_of(id) ?? "", id, result: move res }) }
+}
+
+/// The key `id` was asked under, if it is still in flight.
+priv fn Asked.key_of(a: Asked, id: web.RequestId) -> Option<str> {
+    for i in 0..a.inflight.len() {
+        if a.inflight[i].id == id { return .Some(a.inflight[i].key.clone()) }
+    }
+    .None
+}
+
+/// Forgets `id` once its reply has been handled, so an answered id is not kept.
+pub fn Asked.deliver(mut a: Asked, id: web.RequestId) {
+    a.inflight.retain({ f => f.id != id })
+}
+
+/// Applies a reply from `listen`: forgets its id and hands back `(key, result)` for the app
+/// to match. This is the one place an answered id is forgotten.
+pub fn Asked.handle(mut a: Asked, move r: Asked.Reply) -> (str, Result<web.Response, web.NetError>) {
+    Asked.deliver(mut a, r.id)
+    (move r.key, move r.result)
+}
