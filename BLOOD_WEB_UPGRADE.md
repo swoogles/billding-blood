@@ -362,3 +362,9 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
   screenshots were compared with `main` (`../bb-baseline`, database `bb_task_base`, both browsers): the offline sheet's broken screen
   previews, the "Sent." toast over page content and WebKit's plain checkboxes and selects are on `main` too.
 - 2026-12-31: U15 landed: TRMNL.
+- 2026-12-31: U14 ready (`task-U14`): OpenSpaces on blood-web `6c5bf35` and `asked`. Its stream (`data-live`) is opened by `adapter.js`, so
+  nothing moved to `sub.events`. `where-N` and `demo-N` are heard by `heard_as(s, key, …)`, which checks the state each one waits on.
+  `blood test` 739 passed, failed=0 refused=0; `./build.sh` exit 0; `openspaces/` passes in both browsers on two runs (before and after
+  rebasing onto U13). The WebKit `openspaces-main` shot is taken on hydration, before the sign-in answer, so it can show "Loading…": `main`
+  does the same (`moved()` in `e2e/next.cjs`, a race of its own, not the port's).
+- 2026-12-31: U14 landed: OpenSpaces. Its WebKit main shot can catch "Loading…" before sign-in answers: `moved()` in `e2e/next.cjs` shoots on hydrate, on `main` too.
