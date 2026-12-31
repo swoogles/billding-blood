@@ -2,12 +2,14 @@
 //   node tools/ship.mjs check          in a worktree with its work committed: rebase on origin/main, then the checks, with only the
 //                                      browser suites the branch can break (`e2e/all.cjs --changed`). Pushes nothing.
 //   node tools/ship.mjs check --all    the same, with every browser suite.
-//   node tools/ship.mjs ship           every check, holding the shipping lock, then push to main, deploy, and see it live.
+//   node tools/ship.mjs ship [--all]   the checks (--all: every browser suite), holding the shipping lock, then push to main, deploy,
+//                                      and see it live.
 //   node tools/ship.mjs queue [--all]  what's shipping, waiting to, passed its checks, or committed in a worktree in the last three
 //                                      days (--all: ever) and not on main. Read-only. `/ship-queue` runs main's copy from any session.
-//   node tools/ship.mjs ship <branch>…  ships several reviewed branches as one: their commits, in that order, on the newest main in a
-//                                      worktree of its own, checked and deployed once. If that fails its checks, each is shipped by
-//                                      itself, from its own worktree, as `ship` does.
+//   node tools/ship.mjs ship <branch>…  ships several reviewed branches as one: their commits, in that order, on the newest main,
+//                                      checked and deployed once. If that fails its checks, each is shipped by itself.
+// Every ship checks in one worktree that stays (../bb-ship): Blood keeps its build and test caches by the worktree's path, so a
+// worktree of its own each time would build and test everything from cold (about five minutes) where this takes under one.
 // Checks: nothing uncommitted, no secrets or real addresses added, `blood test`, `./build.sh`, and `node e2e/all.cjs` on a database
 // of its own, where only the suites in ALLOWED_TO_FAIL may fail. The lock is a directory in the repository's shared .git, so two
 // worktrees can't ship at once; while waiting for it, main may move, and the checks run again on the newest main.
@@ -16,8 +18,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const [how, ...rest] = process.argv.slice(2)
-const every = how === 'ship' || rest.includes('--all')
-const branches = how === 'ship' ? rest : []
+const every = rest.includes('--all')
+const branches = how === 'ship' ? rest.filter(a => a !== '--all') : []
 if ((how !== 'check' && how !== 'ship' && how !== 'queue') || (how !== 'ship' && rest.some(a => a !== '--all'))) {
   console.error('node tools/ship.mjs check [--all] | ship [branch…] | queue')
   process.exit(2)
@@ -65,6 +67,17 @@ function step(name, cmd, args, extra = {}) {
   return { ok: r.status === 0, out: fs.readFileSync(log, 'utf8'), log }
 }
 
+// Runs several steps at once, each as `step` does, and waits for them all.
+function together(steps) {
+  fs.mkdirSync('out', { recursive: true })
+  say(`${steps.map(s => s[0]).join(' and ')}…`)
+  if (holding) fs.writeFileSync(`${lock}/step`, JSON.stringify({ name: steps.map(s => s[0]).join('+'), at: Date.now() }))
+  const logs = steps.map(([name]) => `out/ship-${name}.log`)
+  const line = steps.map(([, cmd, args], i) => `(${[cmd, ...args].map(a => `'${a}'`).join(' ')} > '${logs[i]}' 2>&1; echo $? > '${logs[i]}.code') &`).join(' ')
+  spawnSync('bash', ['-c', `${line} wait`], { env, stdio: 'ignore' })
+  return logs.map(log => ({ ok: fs.readFileSync(`${log}.code`, 'utf8').trim() === '0', out: fs.readFileSync(log, 'utf8'), log }))
+}
+
 function rebase() {
   git('fetch', '-q', 'origin', 'main')
   const r = spawnSync('git', ['rebase', 'origin/main'], { encoding: 'utf8' })
@@ -100,11 +113,10 @@ function checks() {
   const head = git('rev-parse', '--short', 'HEAD')
   say(`checking ${head} on ${git('rev-parse', '--short', 'origin/main')}`)
 
-  const tests = step('blood-test', BLOOD, ['test'])
+  // Both at once: neither needs the other, and together they take little longer than the build alone.
+  const [tests, build] = together([['blood-test', BLOOD, ['test']], ['build', './build.sh', []]])
   if (!tests.ok || !/failed=0 /.test(tests.out) || !/refused=0/.test(tests.out)) stop(`blood test failed; see ${tests.log}:\n${tests.out.split('\n').filter(l => /fail|refused|rejected/.test(l)).slice(0, 20).join('\n')}`)
   say(tests.out.trim().split('\n').pop())
-
-  const build = step('build', './build.sh', [])
   if (!build.ok) stop(`./build.sh failed; see ${build.log}:\n${build.out.split('\n').slice(-25).join('\n')}`)
 
   const db = `bb_ship_${process.pid}`
@@ -167,17 +179,25 @@ const unlock = () => { if (held) fs.rmSync(lock, { recursive: true, force: true 
 process.on('exit', unlock)
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(130))
 
-// A batch: its branches' commits, in order, on the newest main, in a worktree of its own beside this repository's.
+// What's shipped: the branches' commits, in order, on the newest main, in the worktree that stays (../bb-ship), reset each time
+// but never removed, so what it built and tested last time is still there. `ship` by itself ships the branch it's run in.
 const worktrees = () => new Map(git('worktree', 'list', '--porcelain').split('\n\n').map(w => [/^branch refs\/heads\/(.+)$/m.exec(w)?.[1], /^worktree (.+)$/m.exec(w)?.[1]]))
 const taken = []
-if (branches.length) {
-  const repo = path.dirname(path.resolve(git('rev-parse', '--git-common-dir'))), home = path.join(repo, '..', 'bb-ship-batch')
-  const away = () => { process.chdir(repo); spawnSync('git', ['worktree', 'remove', '--force', home]) }
-  if (fs.existsSync(home)) away()
+const alone = !branches.length
+if (alone && git('status', '--porcelain')) stop('there are uncommitted changes; commit them (or remove them) first.')
+if (alone) branches.push(branch())
+{
+  const repo = path.dirname(common), home = path.join(repo, '..', 'bb-ship')
   git('fetch', '-q', 'origin', 'main')
-  git('worktree', 'add', '-q', '--detach', home, 'origin/main')
+  if (![...worktrees().values()].includes(home)) {
+    fs.rmSync(home, { recursive: true, force: true })
+    git('worktree', 'add', '-q', '--detach', home, 'origin/main')
+  }
   process.chdir(home)
-  process.on('exit', away)
+  spawnSync('git', ['cherry-pick', '--abort'])
+  git('checkout', '-q', '-f', '--detach', 'origin/main')
+  // Untracked files go, but not ignored ones: out/ is what's warm.
+  git('clean', '-q', '-fd')
   for (const b of branches) {
     // Only what isn't in the batch yet: a branch made on top of another in it carries that one's commits too.
     const own = git('rev-list', '--reverse', '--no-merges', '--right-only', '--cherry-pick', `HEAD...${b}`).split('\n').filter(Boolean)
@@ -187,9 +207,9 @@ if (branches.length) {
     spawnSync('git', ['cherry-pick', '--abort'])
     say(`left out ${b}: its commits don't go onto the others cleanly (or are already on main); ship it by itself.\n${picked.stderr.trim()}`)
   }
-  if (!taken.length) stop('none of those branches had anything to put on main.')
-  say(`batch: ${taken.join(', ')}`)
-  instead = () => {
+  if (!taken.length) stop(alone ? `${branches[0]} has nothing that isn't on main, or doesn't go onto it cleanly; rebase it by hand.` : 'none of those branches had anything to put on main.')
+  if (!alone) say(`batch: ${taken.join(', ')}`)
+  if (!alone) instead = () => {
     say(`the batch failed; shipping ${taken.join(', ')} one at a time`)
     unlock()
     const where = worktrees()
@@ -227,7 +247,7 @@ for (let i = 0; i < 10 && health !== 200; i++) {
   if (health !== 200) spawnSync('sleep', ['6'])
 }
 if (health !== 200) stop(`deployed ${latest.trim()}, but https://billdingsoftware.com/__health says ${health}.`)
-say(`SHIPPED ${sha.slice(0, 7)}${taken.length ? ` (${taken.join(', ')})` : ''} as ${latest.trim().split(/\s+/)[0]}; health 200`)
+say(`SHIPPED ${sha.slice(0, 7)}${alone ? '' : ` (${taken.join(', ')})`} as ${latest.trim().split(/\s+/)[0]}; health 200`)
 
 // What's shipping, waiting to, passed its checks, or is committed somewhere and not on main. Reads only, and takes no lock.
 function queue() {

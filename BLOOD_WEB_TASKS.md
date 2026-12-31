@@ -5,7 +5,7 @@ stop. If you were given a task ID (such as `T4`), that's yours. If not, claim on
 
 **How work ships.** A worker does a task and gets it to READY (`node tools/ship.mjs check`). A reviewer, a stronger model, reads the
 diff and looks at the screenshots, and if it's right runs `node tools/ship.mjs ship`, which checks it again on the newest `main`
-with every browser suite, pushes, deploys and confirms production is healthy. Several approved branches ship as one with
+(the suites it can break; `ship --all` for every one), in a worktree that stays warm (`../bb-ship`), pushes, deploys and confirms production is healthy. Several approved branches ship as one with
 `node tools/ship.mjs ship task-T4 task-T5 …`: one check and one deploy for all of them, falling back to one at a time if it fails. In OpenCode, `/blood-web-tasks` does all of it: the session's
 model reviews and ships, and hands tasks to the `blood-web-task` agent (`.opencode/agents/`, which names the model tasks run on). Run
 it again any time; it picks up READY branches and open tasks.
