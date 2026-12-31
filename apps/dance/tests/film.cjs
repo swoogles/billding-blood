@@ -1,0 +1,85 @@
+// Rehearsal videos (once e2e/dance_film.cjs, dance.cjs): a leader sends one, whole though the line was cut; a dancer's is said
+// plainly when it's gone, slowed to half speed, a part of it shared as a link that opens at that part, and played from the device
+// with the server gone, where they left off. The video is a made-up test picture.
+const fs = require('fs'), path = require('path')
+const { HOME, has } = require('../../../e2e/next.cjs')('dance')
+const { run, sql, check, until, down, shot, ready, held, hold, LONG } = require('../../../e2e/harness.cjs')
+
+const n = String(Date.now()).slice(-6), ANA = `ana@${n}.example.com`, id = `${n}-film`, key = `local/dance/videos/${id}/video.webm`
+const film = (p, f) => p.evaluate(f => Function('v', `return ${f}`)(document.querySelector('#film video')), f)
+const said = p => p.innerText('#film')
+const inFilm = (p, name) => p.locator('#film').getByRole('button', { name, exact: true }).click()
+const open = p => p.getByRole('button', { name: new RegExp(`Walk on ${n}`) }).click()
+const closed = async p => !(await p.locator('#film').count())
+
+run(async person => {
+  if (process.env.BUCKET_NAME) throw Error('This uses the stand-in bucket')
+  sql(`INSERT INTO dance.people (email, body) VALUES ('${ANA}', '{"pieces":["uprising"],"chosen":true}');
+    INSERT INTO dance.videos (id, piece, title, original_key, file_key, size, state, added_by) VALUES ('${id}', 'uprising', 'Walk on ${n}', 'x', '${key}', 9, 'ready', 'test')`)
+  // A leader sends a video through the page, a piece at a time, and the part that was turned away is sent again.
+  const LEE = `lee@${n}.example.com`
+  sql(`INSERT INTO dance.piece_leaders (piece, email, added_by) VALUES ('uprising', '${LEE}', 'test')`)
+  const lee = await person('dance', LEE, `${HOME}?show=videos&piece=uprising`)
+  await until('a leader may add one', has(lee, 'Add a video'), LONG)
+  await lee.getByRole('button', { name: 'Add a video', exact: true }).click()
+  hold.refuse = 1
+  await lee.setInputFiles('#form input[type=file]', { name: `turns-from_${n}.MOV`, mimeType: 'video/quicktime', buffer: Buffer.alloc(3_000_000, 7) })
+  await lee.click('#form [value=ok]')
+  const added = () => sql(`SELECT id || ' ' || state || ' ' || original_key FROM dance.videos WHERE title = 'turns from ${n}' AND added_by = '${LEE}'`).split(' ')
+  await until('it gets there, to wait its turn', () => added()[1] === 'processing', LONG)
+  check('all of it, where the server looks', held.get(added()[2])?.bytes.length === 3_000_000 && added()[2] === `local/dance/videos/${added()[0]}/original`, added())
+  check('though it was cut off once', hold.refuse === 0)
+  await until('on screen as being made', has(lee, `turns from ${n}`, 'Still being made'))
+  await lee.close()
+  sql(`DELETE FROM dance.videos WHERE added_by = '${LEE}'; DELETE FROM dance.piece_leaders WHERE email = '${LEE}'`)
+
+  const p = await person('dance', ANA, `${HOME}?show=videos`)
+  await until('the video', has(p, `Walk on ${n}`), LONG)
+  await ready(p)
+  await open(p)
+  await until("says so when it isn't there", async () => /isn't there any more/.test(await said(p)), LONG)
+  await inFilm(p, 'Close')
+  await until('closed', () => closed(p))
+
+  held.set(key, { type: 'video/webm', bytes: fs.readFileSync(path.join(__dirname, '../../../e2e/colour-bars.webm')) })
+  await open(p)
+  await until('it opens and plays', () => film(p, 'v.currentTime > .3 && !v.paused'), LONG)
+  await inFilm(p, '½× speed')
+  check('slowly', await film(p, 'v.playbackRate') === .5)
+  await inFilm(p, '1× speed')
+  check('and back', await film(p, 'v.playbackRate') === 1)
+
+  // A part, shared as a link, opens at that part for whoever it's sent to.
+  await film(p, 'v.pause() ?? (v.currentTime = 6)')
+  await inFilm(p, 'Loop from here')
+  await until('waits for the end', async () => /Loop from 0:06/.test(await said(p)))
+  await film(p, 'v.currentTime = 7.2')
+  await inFilm(p, 'To here')
+  await until('the part is set', async () => /0:06[\s\S]*0:07\.2/.test(await said(p)))
+  await p.evaluate(() => { navigator.share = async it => { window.shared = it } })
+  await inFilm(p, 'Share this part')
+  const sent = await until('shared', () => p.evaluate(() => window.shared))
+  check('a link to the part', sent.url.endsWith(`video=${id}&from=6&to=7.2`) && sent.text === `Walk on ${n} · 0:06–0:07.2`, sent)
+  const bea = await person('dance', `bea@${n}.example.com`, new URL(sent.url).pathname + new URL(sent.url).search)
+  await until('opens at that part', async () => /0:06[\s\S]*0:07\.2/.test(await said(bea)) && await film(bea, 'v.currentTime >= 5.9 && v.currentTime < 7.5'), LONG)
+  await shot(bea, 'dance-film-shared')
+  await bea.close()
+
+  await inFilm(p, 'Clear')
+  await until('the whole video again', async () => /Loop from here/.test(await said(p)) && !/from=/.test(p.url()))
+  await film(p, 'v.pause() ?? (v.currentTime = 9)')
+  await until('there', () => film(p, 'v.currentTime === 9'))
+  await inFilm(p, 'Close')
+  await until('closed, on the list', async () => await closed(p) && !p.url().includes('video=') && await has(p, `Walk on ${n}`)())
+
+  // From here on, the device's own copy.
+  held.clear()
+  await down()
+  await p.reload()
+  await until('the list with the server gone', has(p, `Walk on ${n}`), LONG)
+  await open(p)
+  await until('it plays from the device, where they left off', () => film(p, 'v.readyState >= 2 && v.currentTime >= 9 && v.currentTime < 12'), LONG)
+  await shot(p, 'dance-film-offline')
+  await p.goBack()
+  await until('Back closes it', () => closed(p))
+})

@@ -685,8 +685,23 @@ Branch `web-next-dance` from `f66a6c0`. **Switched** (2026-12-31): the main app 
   clearing the private copy. `tests/carried.cjs` keeps a short set of the retired canvas suites' promises (`dance*`, `stage*`;
   the owner chose speed over all ~300 checks): the song fetched in pieces with its cues and a leader's counts, a loop in the shared
   film player (Loop from here, To here, Clear), a crew link letting someone in to one piece unsigned, the schedule with Google among
-  the calendars and a public feed, and the stage opening. What those suites checked beyond that (offline music, medleys, film offline,
-  the stage editor, the Google stand-in) has no browser test now; `e2e/positions.cjs` and `e2e/dance_making.cjs` stay.
+  the calendars and a public feed, and the stage opening. `e2e/positions.cjs` and `e2e/dance_making.cjs` stay.
+- **Restored coverage** (2026-12-31), each a few checks from a retired suite, through the page at `/`: `music.cjs` (a cue playing
+  from its lead-in, a new version fetched once and kept, playing with the server gone, signing out leaving no song), `music_lead.cjs`
+  (marking a cue, the lead-in, the second song of a medley moving alone, sending a song through the adapter with its tempo measured,
+  dancers refused), `film.cjs` (a leader's video sent though cut off once, a missing video said, ½× speed, a part shared and opened
+  from the link, playing from the device offline where it was left), `film_medley.cjs` (where in the song a video is, the stage in
+  step, counts restarting with the next song, a leader moving one song's 1), `stage_edit.cjs` (a section from the one before, undone
+  and redone; a pad drag saved once; offline moves kept through a reload and sent on reconnecting; another leader's change stopping
+  the draft, which is kept), `stage_dancer.cjs` (close passes, paths, which one you are remembered, printing, playing and stopping on
+  the formation danced then), `stage_names.cjs` (names saved and shown, spreading into a grid and back, a names conflict), `stage_3d.cjs`
+  (mirror and nudging the way it looks, the coach's call, 3D with WebGL, seats, a tap picking, staying 3D until Flat stage) and
+  `google.cjs` (Subscribe with Google going to Google's consent for the dancer's feed from this site, and the admin's setup).
+  Nothing the canvas suites promised was missing from the page. **Still untested in a browser:** the film's count styles, corners and
+  full screen, hops between parts, Repeat this 8, following a dancer and opening the editor from a video; the stage's touch turn and
+  pinch, Swap, formation timing and removal, Copy next, pad pivot settings and phone sizes; 3D's My view, ribbons, Director and
+  recording a clip; a cue's rename and the counts readout while marking; editing, ordering and removing videos; leaders and crew
+  links beyond `carried.cjs`. The Google round itself is `server/dance_google_tests.blood`.
 - **Size.** `node apps/dance/build.mjs` produced `dance.wasm` of 935,168 B (369,277 `gzip -9`) before the split
   and 822,890 B (327,839) after, measured in `out/dance-preview/site`. Most of what's left is `kit`, which brings the canvas `ui`
   package with it; leaving that out would mean the island giving up `kit.Page` and `kit.Row`.
