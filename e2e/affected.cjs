@@ -8,8 +8,8 @@ const CANVAS = require('./suites.cjs')
 // Not suites: screenshots, measurements, frame recordings, and Highlights' shared promises and upstream check.
 const HELPERS = new Set(['shots', 'measure', 'frames', 'behavior', 'runtime_smoke', 'current'])
 
-// Canvas suites that run in WebKit too: making an app's new page its main app has to work in Safari (tools/switched.mjs).
-const BOTH = ['switch']
+// Canvas suites that run in WebKit too.
+const BOTH = []
 
 function all() {
   const out = CANVAS.flatMap(name => (BOTH.includes(name) ? ['chromium', 'webkit'] : ['chromium'])
@@ -27,7 +27,7 @@ function all() {
 }
 
 // Canvas suites that belong to an app but don't start with its name.
-const ALSO = { list: ['cart_flight', 'display'], dance: CANVAS.filter(s => s.startsWith('stage')), traffic: ['highway'], openspaces: ['mcp_openspaces'] }
+const ALSO = { list: ['cart_flight', 'display'], traffic: ['highway'], openspaces: ['mcp_openspaces'] }
 // The folder an app's canvas page is in, when that isn't its name.
 const FOLDER = { distributeddiscussion: 'discuss', lists: 'list' }
 
@@ -44,7 +44,7 @@ function affected(files, suites = all()) {
   const everything = f => take(f, suites, 'everything')
   for (const f of files) {
     if (NOTHING.some(r => r.test(f))) { why.push(`${f}: nothing`); continue }
-    if (PREVIEWS.some(r => r.test(f))) { take(f, suites.filter(s => s.app || s.id.startsWith('switch') || s.id === 'versions'), 'every blood-web app, and switching'); continue }
+    if (PREVIEWS.some(r => r.test(f))) { take(f, suites.filter(s => s.app), 'every blood-web app'); continue }
     let m
     if ((m = /^apps\/([^/]+)\//.exec(f))) { take(f, suites.filter(s => s.app === m[1]), `${m[1]}'s blood-web suites`); continue }
     if ((m = /^e2e\/([a-z_]+)\.cjs$/.exec(f)) && CANVAS.includes(m[1])) { take(f, suites.filter(s => s.id.replace(/@webkit$/, '') === m[1]), 'itself'); continue }

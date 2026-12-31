@@ -2,13 +2,9 @@
 // Suites named after an app whose new page has become its main app (tools/switched.mjs) are gone: the canvas client is being
 // removed, and apps/<app>/tests/*.cjs carries the app's promises (tools/apps.mjs, "Site and suites" check).
 module.exports = [
-  'home',
-  'dance_music', 'dance', 'dance_film',
-  'dance_film_song', 'dance_google', 'dance_crew', 'at_once',
-  'stage', 'stage_play', 'stage_paths', 'stage_names', 'stage_start', 'stage_3d',
-  'stage_live', 'stage_coach', 'install', 'highway',
+  'home', 'at_once', 'install', 'highway',
   'physics', 'mcp', 'discuss_making',
   'school_read',
-  'alias_domain', 'dance_film_medley', 'mcp_openspaces', 'versions',
-  'multipart', 'switch', 'vault_clips',
+  'alias_domain', 'mcp_openspaces',
+  'multipart', 'vault_clips',
 ]

@@ -599,7 +599,7 @@ and there should be easily clicked links between the current and the preview ver
   (`BLOOD_WEB_INTO`). `PREVIEWS=0 ./build.sh` leaves them out for a quicker build.
 - `web/bar.js` puts a link in the bottom bar: "New version" on a canvas page whose app has one (`NEXT`, which
   `tools/site.mjs` fills in), and "Current version" on every `/next/` page. Both keep what's after the `?`.
-  Tested by `e2e/versions.cjs` in Chromium and WebKit.
+  Tested by `e2e/versions.cjs` in Chromium and WebKit until Dance was switched and no app had both links left; it is retired.
 - Highlights keeps a standalone build for its pilot and update tests. `node apps/highlights/build.mjs next`
   makes its preview for local testing; the production build uses `BLOOD_WEB_INTO` like the others.
 
@@ -649,7 +649,7 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 | Hali | done | `main` | films through the canvas player; push via the canvas worker's handler; see "### Hali" |
 | Discuss | done | `main` | see "### Discuss" |
 | Lines | done | `main` | see "### Lines" |
-| Dance | done | `main` | the canvas client's Dance controller in blood-web state; see "### Dance" |
+| Dance | done, switched | `main` | the canvas client's Dance controller in blood-web state; see "### Dance" |
 | OpenSpaces | done | `main` | see "### OpenSpaces" |
 | Traffic | done, the only scenes page | `main` | the road as SVG, dials as sliders; the 3D highway stays the front page at `/`; see "### Traffic" |
 | Vault | done, switched | `vault-next` | passkeys, uploads, viewers and share sheet through the canvas page's modules; see "### Vault" |
@@ -658,7 +658,7 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 ### Switching an app (C2)
 
 The switch is built once for every app. `SWITCHED` in `tools/switched.mjs` is the one list, of names as under
-`apps/`. Waves 1 and 2 and Help and Discuss are on it now (BLOOD_WEB_TASKS.md, Switching). For an app on it, `./build.sh` makes its new page the main app: the
+`apps/`. Waves 1 and 2, Help, Discuss, Vault and Dance are on it now (BLOOD_WEB_TASKS.md, Switching). For an app on it, `./build.sh` makes its new page the main app: the
 page at `/`, with its worker at `/sw.js` (the canvas worker's address, taken over); its files stay in `/next/`; `/next/` and
 `/next/index.html` land on `/` with the same query; the canvas page is at `/old/`, its files where they were, with no way to another
 version; and the bar's "Current version" goes. The comment at the top of `tools/switched.mjs` lists each file it moves. The rest of the
@@ -677,7 +677,8 @@ site isn't touched.
   app online. Nothing else changes, and nobody's data does.
 - **Tested** by `e2e/switch.cjs` in Chromium and WebKit, on Help (a worker that shows notifications) and School: one device has the
   canvas page and has tried the new one. Switched, then switched back on the same profile: each page, offline too, both old addresses,
-  `/old/`, what `localStorage` kept, and the stand-in at `/next/`.
+  `/old/`, what `localStorage` kept, and the stand-in at `/next/`. Retired with Dance's switch, which left no unswitched app to try it
+  on; each switched app's preview still checks the addresses with `moved()` (`e2e/next.cjs`).
 - **The server** serves `/<folder>/` as that folder's `index.html` (`folder_of` in `server/host.blood`), for `/next/` and `/old/`.
 - **Before switching these:** Dance's `adapter.js` registers its worker through `here()` now (done). Before that it registered `/next/sw.js` itself, not through `start()`, so it needed `here()`
   from `web/blood-web/start.js` too. Traffic's folder is the 3D highway, which stays at `/`: switching Traffic would put the
@@ -687,7 +688,7 @@ site isn't touched.
 
 ### Dance
 
-Branch `web-next-dance` from `f66a6c0`. Served at `dance.<domain>/next/index.html` beside the canvas page. No server change.
+Branch `web-next-dance` from `f66a6c0`. **Switched** (2026-12-31): the main app at `/`, the canvas page at `/old/`. No server change.
 
 - **Shared controller.** `dance_ui` holds Dance state, events and rows for both pages. Each supplies its own button messages.
   `apps/dance/client` carries only rehearsal and page data through the island and no longer depends on `client`.
@@ -701,7 +702,11 @@ Branch `web-next-dance` from `f66a6c0`. Served at `dance.<domain>/next/index.htm
   admin and leader controls and live updates between devices, the
   stage opening on its first formation, a formation saved and undone on the server, cue editing for leaders only, a cue playing a
   generated silent song, the offline player, an offline edit surviving a reload and delivered on reconnect, and signing out
-  clearing the private copy.
+  clearing the private copy. `tests/carried.cjs` keeps a short set of the retired canvas suites' promises (`dance*`, `stage*`;
+  the owner chose speed over all ~300 checks): the song fetched in pieces with its cues and a leader's counts, a loop in the shared
+  film player (Loop from here, To here, Clear), a crew link letting someone in to one piece unsigned, the schedule with Google among
+  the calendars and a public feed, and the stage opening. What those suites checked beyond that (offline music, medleys, film offline,
+  the stage editor, the Google stand-in) has no browser test now; `e2e/positions.cjs` and `e2e/dance_making.cjs` stay.
 - **Size.** `node apps/dance/build.mjs` produced `dance.wasm` of 935,168 B (369,277 `gzip -9`) before the split
   and 822,890 B (327,839) after, measured in `out/dance-preview/site`. Most of what's left is `kit`, which brings the canvas `ui`
   package with it; leaving that out would mean the island giving up `kit.Page` and `kit.Row`.
@@ -719,7 +724,7 @@ stays the front page at `/`; what moved is the small roads, which the canvas pag
 - **Tests.** `traffic_tests.blood` (5) and `tests/preview.cjs` in Chromium and WebKit: opening without signing in, a car for each,
   moving, laps, Brake a car, Pause staying put, Reset, the speed limit and the number of cars, scenes in the address and kept by Back,
   Force a change on two lanes with signals, a street counting who got through, a four-way stop, opening offline, less motion, an old
-  canvas address of a scene landing here, and the highway. `e2e/versions.cjs` now uses Physics as its app with no new version.
+  canvas address of a scene landing here, and the highway. `e2e/versions.cjs` is retired as its app with no new version.
 - **The only scenes page (2026-12-31).** Traffic isn't on `SWITCHED`: that would put the scenes at `/`, where the highway stays. Instead
   `/next/` is the scenes' permanent home. The highway's "Small roads and junctions" goes there, and the canvas page's `/?scene=…`
   is sent there with the same query (`web/apps/traffic/app.js`), so nothing user-facing draws the scenes with the canvas client.

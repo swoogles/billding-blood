@@ -227,7 +227,7 @@ Move the Butte's Google calendars (Uprising, Roller Disco, both) are kept in ste
 Scala's rows (`dance.google_calendars`: the sealed organizer `refresh` token, and each feed's calendar id), every hour. It is **off unless
 `DANCE_GOOGLE_PUBLISH=on`**, and needs the Google client the organizer connected through and the key that sealed the token. Preserve
 `DANCE_GOOGLE_CLIENT_ID`, `DANCE_GOOGLE_CLIENT_SECRET` and `SCALA_SIGNING_KEY` as described in [DEPLOY.md](DEPLOY.md). Never run two publishers on one database
-(two could each make an event the other hadn't seen). `e2e/dance_google.cjs` runs it against a stand-in for Google.
+(two could each make an event the other hadn't seen). `e2e/dance_google.cjs` ran it against a stand-in for Google, until the canvas page's suites were retired; `server/dance_google_tests.blood` remains.
 
 The rest of Scala's `GoogleSubscriptions` routes are here too (`server/dance_google_connect.blood`), on the same rows and in the same forms, whether or not
 the hourly round is on: `/api/calendar/google/setup` (admins) connects the organizer's account (scope `calendar.app.created`, offline: the three calendars made and
@@ -244,7 +244,7 @@ A piece's leader shares it with its dancers from "Share with dancers" on the hom
 `server/dance_crew.blood`) that opens that piece, with nobody signed in, as a dancer in only it sees it. Each piece is danced by a group of its own,
 so a link never shows another piece or the piece picker. Ticks and their own to-dos stay on the device. The code is kept in a cookie and looked up
 on every request, so "Make a new link" or "Turn the link off" stops the old one at once. A link lasts until two weeks after the show's last date.
-Someone signed in always sees what they would anyway. `e2e/dance_crew.cjs` tries it.
+Someone signed in always sees what they would anyway. `apps/dance/tests/carried.cjs` tries it.
 
 Move the Butte's dates can be [published from a reviewed JSON file](dance/SCHEDULE.md).
 Blood owns the date file: the pages, calendars and e-ink display read `dance.schedule`. Never run Scala's

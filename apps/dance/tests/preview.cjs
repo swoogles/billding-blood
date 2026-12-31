@@ -1,4 +1,4 @@
-const { HOME, has, words, press } = require('../../../e2e/next.cjs')('dance')
+const { HOME, SWITCHED, has, words, press, moved } = require('../../../e2e/next.cjs')('dance')
 const { run, sql, check, ready, until, down, up, shot, LONG } = require('../../../e2e/harness.cjs')
 const { upload, sheet, blocking } = require('../../../e2e/stage-reference.cjs')
 
@@ -40,6 +40,7 @@ run(async person => {
   const p = await person('dance', null, HOME)
   await until('public schedule, private rehearsals', has(p, 'Which pieces are you in?', 'Sign in'))
   await ready(p)
+  if (SWITCHED) await moved(p)
   await p.clock.install({ time: new Date('2026-12-24T17:00:00Z') })
   await p.reload()
   await until('countdown and next date', has(p, '56 days', 'Roller Disco rehearsal', 'Tomorrow'))
@@ -131,6 +132,6 @@ run(async person => {
   await until('delivered after reconnect', () => prefs().own[0].done, LONG)
   await p.click('#apps button')
   await p.click('#account >> text=Sign out')
-  await p.waitForURL(u => !u.pathname.startsWith('/next/'))
+  await until('signed out', async () => (await p.request.get(`${p.site}/api/me`)).status() !== 200)
   check('clears private copy', await p.evaluate(() => !localStorage.getItem('dance.kept.view') && !localStorage.getItem('dance.outbox')))
 })

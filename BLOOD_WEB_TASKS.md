@@ -76,7 +76,7 @@ BROWSER=webkit DB_FROM=bb_task_t4 node apps/<app>/tests/preview.cjs   # WebKit
 again: `feasts/preview@webkit`, `list/preview@webkit`, `highlights/update@webkit`.
 
 While you work, `PREVIEWS=1 ./build.sh` then `DB=bb_task_t4 node e2e/all.cjs --changed` runs only the suites your change can
-break, in a few minutes. Only `dance` is allowed to fail. `ship.mjs check` runs the same ones at the end, on a clean build;
+break, in a few minutes. No suite is allowed to fail. `ship.mjs check` runs the same ones at the end, on a clean build;
 `ship.mjs check --all` runs every suite.
 
 ### Blood mistakes the compiler will catch, and the fix
@@ -221,7 +221,7 @@ the plan). The lead switches each app when its checks pass; workers build what t
 - The 3D highway at `/` shows "New version", which goes to the 2D scenes at `/next/`. Show it on Traffic only on a canvas `?scene=`
   page, never on the highway. Test both: the highway has no such link; a `?scene=` page has one, to the same scene at `/next/`.
 
-### C2 The switch, built once for every app (**done**, hard: `tools/switched.mjs`, tested by `e2e/switch.cjs`; see "### Switching an app (C2)" in the plan)
+### C2 The switch, built once for every app (**done**, hard: `tools/switched.mjs`, tested by `e2e/switch.cjs` until it was retired; see "### Switching an app (C2)" in the plan)
 - Files: `tools/` (`site.mjs`, `previews.mjs`, `blood_web.mjs`), `web/blood-web/`, the server's static routing in `server/` if it needs
   it, `e2e/` (`versions.cjs` and a new suite).
 - One setting per app (a list in one place) says its new page is its main app. For such an app: its new page is served at `/` (with its
@@ -269,12 +269,9 @@ page queues only `PUT /api/config`, safe to replay); `carry` gained `mend`, whic
   the previews' checks of data coming across from the canvas page (C5–C7) were cut once switched, as the owner allowed.
   `e2e/next.cjs`'s `moved()` returns the page to where it was, and the previews' sign-out waits ask the server.
 - **Wave 3:** Help and Discuss switched (their canvas suites `help` and `discuss` are gone). Still to do:
-  - **Dance:** its worker now follows the switch (`here()` in `apps/dance/public/adapter.js`). Its canvas suites (`dance*`) open `/`
-    and `/?show=…` throughout and are also the main browser coverage of the shared player (`web/film.js`) that Vault uses: point
-    them at `/old/` or move what they check into `apps/dance/tests` before switching it. Tried (2026-12-31): answering `/` with
-    `/old/` from a Playwright route works for the page, but the suites wait for the canvas worker (`ready`) and test offline use,
-    and a switched build has no canvas worker (`/sw.js` is the new page's). So their checks have to move into `apps/dance/tests`
-    (about 300 of them, against the preview's 32), or Dance waits until the canvas client goes.
+  - **Dance:** switched (2026-12-31; the canvas page at `/old/`). Its canvas suites (`dance*`, `stage*`) are gone, with
+    `switch` and `versions`, which needed an app that wasn't switched; `apps/dance/tests/carried.cjs` keeps a short set of their
+    promises, as the owner chose ("### Dance" in the plan).
 - **Traffic's scenes done** (not through `SWITCHED`, as the 3D highway stays at `/`): the blood-web page at `/next/` is the only
   scenes page. The highway's link and any canvas `/?scene=…` go there with the same scene (`web/apps/traffic/app.js`); neither page
   offers another version (`ONLY` in `web/bar.js`). The canvas suite `traffic` is gone; `traffic/preview` and `highway` cover both.

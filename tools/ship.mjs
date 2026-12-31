@@ -26,8 +26,8 @@ if ((how !== 'check' && how !== 'ship' && how !== 'queue') || (how !== 'ship' &&
 }
 
 const BLOOD = path.join(process.env.HOME, '.blood/bin/blood')
-// Failing on main for reasons of its own: dance needs the Scala app's data. Take a suite off this list as soon as it's fixed.
-const ALLOWED_TO_FAIL = new Set(['dance'])
+// Failing on main for reasons of its own. Take a suite off this list as soon as it's fixed.
+const ALLOWED_TO_FAIL = new Set([])
 const env = {
   ...process.env,
   PLAYWRIGHT: process.env.PLAYWRIGHT || '/Users/bfrasure/Repositories/bb-blood-web/out/browser-tests/node_modules/playwright',
