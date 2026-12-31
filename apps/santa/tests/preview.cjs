@@ -146,6 +146,31 @@ run(async person => {
   await ben.reload()
   await until('back, and fresh', async () => (await has(ben, "You're Santa for cam.")()) && !(await words(ben)).includes('No connection'))
 
+  // Coming across from the canvas page (BLOOD_WEB_TASKS.md, C4): on a device where this page has kept nothing yet, what the canvas
+  // page kept shows here with no signal from the first visit, and its copy goes; the menu's own keys stay. Santa queues nothing.
+  const moved = await person('santa', CAM, HOME)
+  await until('her own', has(moved, "You're Santa for ana."))
+  await ready(moved)
+  await moved.evaluate(() => caches.delete('santa-next-data'))
+  await moved.goto(`${site}/`)
+  const canvasKeys = () => moved.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('santa.kept.')).sort())
+  await until('the canvas page kept her exchanges', async () => (await canvasKeys()).includes('santa.kept.view'))
+  const before = await canvasKeys(), keptView = await moved.evaluate(() => localStorage.getItem('santa.kept.view'))
+  check('nothing kept here yet', !(await moved.evaluate(() => caches.has('santa-next-data'))))
+  await down()
+  await moved.goto(`${site}${HOME}`)
+  await until("opened here with no server, her exchanges are the canvas page's", has(moved, "You're Santa for ana.", `Cousins ${n}`, 'No connection'))
+  const after = await canvasKeys()
+  check("the canvas page's copy is gone, and only that", after.join() === before.filter(k => k !== 'santa.kept.view').join(), { before, after })
+  check('the worker has it as its own', await moved.evaluate(async () => (await (await caches.open('santa-next-data')).match('/api/home'))?.text()) === keptView)
+  await moved.reload()
+  await until('and again', has(moved, "You're Santa for ana.", 'No connection'))
+  await shot(moved, 'santa-next-carried')
+  await up()
+  await moved.reload()
+  await until('online, fresh', async () => (await has(moved, "You're Santa for ana.")()) && !(await words(moved)).includes('No connection'))
+  check('and the canvas copy stays gone', !(await canvasKeys()).includes('santa.kept.view'))
+
   // The menu every app shares.
   await ben.getByRole('button', { name: 'Account' }).click()
   await until('the menu', () => ben.isVisible('#account >> text=Sign out'))

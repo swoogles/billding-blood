@@ -791,11 +791,14 @@ the canvas page keeps `/`. No server change; nothing outside `apps/santa`, `work
   last year's pairs a checkbox. Undo for a never-pair is a line with Undo and Dismiss (no Ctrl+Z). A failed save keeps its form
   open with the words in it; the canvas page closes the dialog and offers Try again (Cancel here keeps the draft for "Try again",
   as there). Signing in from an exchange's page comes back to it.
-- **Regressions:** the two Santas keep their offline copies apart (`santa-next-data` and
-  `santa.kept.view`); on a wide screen the bar spans the window. In Playwright's WebKit, leaving the page while its worker installs
+- **Regressions:** none left offline. The worker keeps its copy apart from the canvas page's, but the adapter brings
+  `santa.kept.view` across on opening as `/api/home`'s answer (it is that answer: the canvas page keeps `/api/home`'s body, and each
+  wish list or gift saved answers with the same `santa_view`), with `carry` in `web/blood-web/start.js` (C4), then removes it, so the
+  first offline visit after switching shows what the canvas page last saw; the island opens after that. Santa queues nothing.
+  `preview.cjs` checks it offline in both browsers. On a wide screen the bar spans the window. In Playwright's WebKit, leaving the page while its worker installs
   left it installing for good, so `preview.cjs` waits for the worker before navigating; the shared `web/blood-web/sw.js` is
   unchanged, and whether Safari itself does this is untested.
-- **Handwritten JS:** `public/adapter.js`, 4 lines (`start()` only). The worker is the shared one.
+- **Handwritten JS:** `public/adapter.js`, 7 lines (`start()`, then `carry()` and opening the island). The worker is the shared one.
 - **Shared pieces it lacked** (worked around in the app): a `<select>` in blood-web (written with `v.el` and `web.CHANGE`); the
   bar, button and card CSS that School and Santa now both repeat (about 60 lines), which could be one shared blood-web stylesheet.
   Noticed there: School's `.actions .primary` loses to
