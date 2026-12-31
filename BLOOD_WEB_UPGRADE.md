@@ -219,7 +219,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | Task | App | Size | Notes |
 | --- | --- | --- | --- |
 | U5 | dance | 0/0/0/0/0, 341 | Empty props; mostly the island |
-| U6 | traffic | 0/0/1/0/1, 390 | **ready** (no fetches, so no `asked`; `listen` declares the tick; the address is read in `mount`) |
+| U6 | traffic | 0/0/1/0/1, 390 | **landed** (no fetches, so no `asked`; `listen` declares the tick; the address is read in `mount`) |
 | U7 | highlights | 2/1/0/3/1, 385 | Drop `highlights.client.Press`'s own pointer-kind byte: read `web.PointerEvent.kind` |
 | U8 | bloodwins | 4/4/1/0/0, 477 | |
 | U9 | bus | 0/0/2/2/1, 1074 | Springs: `motion: true`; `web.PointerEv` |
@@ -255,3 +255,4 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
 - 2026-12-31: U4 landed: School is the worked example; the recipe has what it found. Next: U5–U7, three at a time, in order.
 - 2026-12-31: U19 landed (lead): Vault, with `heard_as` for keys made of parts. The workers' model is now `claude-agent/haiku#high`
   (the owner's choice, after OpenCode Go's weekly limit stopped the first U5–U7).
+- 2026-12-31: U6 landed: Traffic.
