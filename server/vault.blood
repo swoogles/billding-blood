@@ -52,6 +52,8 @@ const VAULT_UNLOCK_OPTIONS: u32 = 1502
 const VAULT_PASSKEY_ADD: u32 = 1503
 const VAULT_UNLOCK: u32 = 1504
 const VAULT_LOCK: u32 = 1505
+const VAULT_TICKET: u32 = 1506
+const VAULT_ARRIVED: u32 = 1507
 
 /// How long an unlock lasts after the last request, and a challenge after it's handed out.
 priv const UNLOCK_SECONDS: i64 = 3600
@@ -66,6 +68,8 @@ pub fn vault_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Post, "/api/vault/passkeys", VAULT_PASSKEY_ADD)?
     work(mut b, .Post, "/api/vault/unlock", VAULT_UNLOCK)?
     work(mut b, .Post, "/api/vault/lock", VAULT_LOCK)?
+    work(mut b, .Post, "/api/vault/items", VAULT_TICKET)?
+    work(mut b, .Put, "/api/vault/items/{id}", VAULT_ARRIVED)?
 }
 
 /// Who unlocked the vault in this browser, and until when (seconds since 1970).
@@ -100,7 +104,64 @@ priv fn vault_site(req: http.Request) -> VaultSite {
 }
 
 @derive(std.Json)
-priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<str> = [] }
+priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [] }
+
+@derive(std.Json)
+priv struct VaultItem { id: str, kind: str, mime: str, bytes: u64, name: str, added_by: str, date: str }
+
+// Break ties with the id, including at the boundary between two pages.
+priv fn vault_items(before: str) -> Vec<VaultItem> needs { Db } fails { DbFailed } {
+    let found = Db.query("vault-items", """
+        SELECT id, kind, mime, bytes, name, added_by, to_json(coalesce(taken_at, added_at))#>>'{}'
+        FROM vault.items WHERE deleted_at IS NULL AND ($$1 = '' OR
+          (coalesce(taken_at, added_at), id) < (SELECT coalesce(taken_at, added_at), id FROM vault.items WHERE id = $$1))
+        ORDER BY coalesce(taken_at, added_at) DESC, id DESC LIMIT 200
+        """, [t(before)])?
+    let items: Vec<VaultItem> = []
+    for row in found.rows {
+        items.push(VaultItem { id: text_at(row, 0), kind: text_at(row, 1), mime: text_at(row, 2), bytes: number_at(row, 3),
+            name: text_at(row, 4), added_by: txt.first_name(text_at(row, 5)), date: text_at(row, 6) })
+    }
+    items
+}
+
+@derive(std.Json)
+priv struct VaultOriginal { name: str, kind: str, size: u64, receipt: str = "" }
+
+priv fn vault_original(config: Config, req: http.Request, ticket: bool, who: str) -> http.Response
+    needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    let file = sent<VaultOriginal>(req)?
+    if file.size == 0 || file.size > 4000000000 { fail asks("Choose a non-empty file up to 4 GB.") }
+    if file.name.len() > 1024 { fail asks("That file name is too long.") }
+    let mime = file.kind
+    let kind = if mime.starts_with("image/") { "photo" } else if mime.starts_with("video/") { "video" }
+        else { fail asks("Choose a photo or video.") }
+    if mime.len() <= 6 || mime.len() > 127 { fail asks("Invalid media type.") }
+    for c in mime[6..mime.len()].chars() {
+        if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+            c == '+' || c == '-' || c == '.' || c == '_') { fail asks("Invalid media type.") }
+    }
+    let .Some(bucket) = config.bucket else { fail Refusal { status: 503, why: "Storage is unavailable." } }
+    let id = if ticket { fresh_id("vault-item")? } else { req.param(0) ?? "" }
+    if !is_uuid(id) { fail no_such("item") }
+    let key = "vault/originals/$id"
+    // Bind the confirmation to the same account and metadata as the signed upload.
+    let up = Upload { kind: mime.clone(), size: file.size }
+    let purpose = "vault-item:$id:${std.enc.base64_str(std.crypto.sha256(who), .UrlNoPad)}"
+    if ticket {
+        let receipt = sealed(config.signing_key, purpose, VaultOriginal { name: file.name.clone(), kind: mime.clone(), size: file.size })
+        return http.Response.json(200, Ticket { id, url: bucket.link("PUT", key, 600, .Some(up)), receipt })
+    }
+    let .Some(expected) = opened<VaultOriginal>(config.signing_key, purpose, file.receipt) else { fail asks("Invalid upload ticket.") }
+    if expected.kind != mime || expected.size != file.size || expected.name != file.name { fail asks("That upload doesn't match its ticket.") }
+    if !bucket.has(key) { fail asks("The file didn't arrive. Try again.") }
+    let _ = Db.query("vault-add", """
+        INSERT INTO vault.items (id, kind, mime, bytes, name, added_by)
+        VALUES ($$1, $$2, $$3, $$4::bigint, $$5, $$6) ON CONFLICT (id) DO NOTHING
+        """, [t(id), t(kind), t(mime), t("${file.size}"), t(file.name), t(who)])?
+    http.Response.status(204)
+}
 
 @derive(std.Json)
 priv struct VaultLocked { locked: bool = true }
@@ -132,7 +193,7 @@ priv struct VaultUnlockOptions { rpId: str, challenge: str, allowCredentials: Ve
 priv struct VaultProof { id: str, clientDataJSON: str, authenticatorData: str, publicKey: str = "", signature: str = "", label: str = "" }
 
 pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> http.Response
-    needs { Db, Shelf, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+    needs { Db, Shelf, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
 {
     let now = seconds_now()
     let who = canonical_email(me)
@@ -143,7 +204,8 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
     }
     let site = vault_site(req)
     let answer = if route == VAULT_LIST {
-        http.Response.json(200, VaultListed { locked: !unlocked, has_passkey: !passkey_ids(who)?.is_empty() })
+        let items = if unlocked { vault_items(asked(query_of(req), "before"))? } else { [] }
+        http.Response.json(200, VaultListed { locked: !unlocked, has_passkey: !passkey_ids(who)?.is_empty(), items })
     } else if route == VAULT_MAKE_OPTIONS {
         let had = passkey_ids(who)?
         if !may_add_passkey(!had.is_empty(), unlocked) { return vault_locked() }
@@ -166,7 +228,7 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         let point = add_passkey(site, challenge, proof, who, unlocked)?
         log("info", "vault-passkey", "added ${point.len()}", who)
         // Making it took a fingerprint, so the vault is open now.
-        return http.Response.json(200, VaultListed { locked: false, has_passkey: true })
+        return http.Response.json(200, VaultListed { locked: false, has_passkey: true, items: vault_items("")? })
             .with_added_header("Set-Cookie", cookie(config, CHALLENGE_COOKIE, "", 0))
             .with_added_header("Set-Cookie", unlock_cookie(config, who, now))
             .with_header("Cache-Control", "private, no-store")
@@ -175,12 +237,14 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         let challenge = challenge_taken(config, req, who, false, now)?
         unlock_with(site, challenge, proof, who)?
         log("info", "vault-unlock", "unlocked", who)
-        return http.Response.json(200, VaultListed { locked: false, has_passkey: true })
+        return http.Response.json(200, VaultListed { locked: false, has_passkey: true, items: vault_items("")? })
             .with_added_header("Set-Cookie", cookie(config, CHALLENGE_COOKIE, "", 0))
             .with_added_header("Set-Cookie", unlock_cookie(config, who, now))
             .with_header("Cache-Control", "private, no-store")
     } else if !unlocked {
         return vault_locked()
+    } else if route == VAULT_TICKET || route == VAULT_ARRIVED {
+        vault_original(config, req, route == VAULT_TICKET, who)?
     } else {
         http.Response.status(404)
     };

@@ -1,25 +1,33 @@
 namespace client
 
 @derive(Copy)
-pub enum VaultMsg { Open, Lock }
+pub enum VaultMsg { Open, Lock, Add, More }
+
+@derive(std.Json)
+pub struct VaultItem { pub id: str, pub name: str, pub kind: str, pub added_by: str }
 
 pub struct Vault {
     pub locked: bool = true,
     pub has_passkey: bool = false,
-    pub busy: bool = false,
-    pub items: u64 = 0,
+    pub busy: Option<VaultMsg> = .None,
+    pub items: Vec<VaultItem> = [],
+    pub more: bool = false,
+    pub added: u64 = 0,
 }
 
 @derive(std.Json)
-priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<str> = [] }
+priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [] }
 
-priv fn Model.vault_take(mut m: Model, body: str) {
+priv fn Model.vault_take(mut m: Model, body: str, append: bool) {
     let .Some(l) = (try std.json.decode<VaultListed>(body)).ok() else {
         m.page.stage = .Failed
         m.page.trouble = NONSENSE
         return
     }
-    m.vault = Vault { locked: l.locked, has_passkey: l.has_passkey, items: l.items.len() }
+    if !append || l.locked { m.vault = Vault { locked: l.locked, has_passkey: l.has_passkey } }
+    m.vault.more = l.items.len() == 200
+    for item in l.items { m.vault.items.push(item.clone()) }
+    m.vault.busy = .None
     m.page.stage = .Ready
 }
 
@@ -28,6 +36,21 @@ priv fn Model.vault_post(mut m: Model, key: str, path: str, body: str) {
 }
 
 priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
+    if a.key == "original-done" {
+        m.vault.added = std.num.parse_u64(a.body) ?? 0
+        return
+    }
+    if a.key == "original" {
+        m.page.progress("", 0, 0)
+        m.vault.busy = .None
+        let n = m.vault.added
+        if a.is_good() {
+            m.page.say("Added ${std.num.max(n, 1)}. Delete them from your phone's gallery if you don't want them there too.")
+        } else {
+            m.page.say("Added $n before stopping. ${if a.status == 423 { "Unlock to continue." } else { a.why() }}")
+        }
+        if a.status != 423 && a.status != 401 { m.page.look_again("/api/vault"); return }
+    }
     if a.status == 423 {
         m.page.look_away()
         m.vault = Vault { has_passkey: true }
@@ -37,19 +60,19 @@ priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
     if m.page.is_old_look(a) { return }
     if a.status == 401 { m.vault = Vault {}; m.page.signed_out(); return }
     if a.is_look() {
-        if m.page.viewed(a, "Connect to open the vault.") is .Some(body) { m.vault_take(body) }
+        if m.page.viewed(a, "Connect to open the vault.") is .Some(body) { m.vault_take(body, false) }
         m.page.look_if_due("/api/vault")
         return
     }
     if !a.is_good() {
-        m.vault.busy = false
+        m.vault.busy = .None
         m.page.say(if a.key == "lock" { "Couldn't lock the vault. Try again." } else { a.why() })
         return
     }
     match a.key {
         "passkey-make" | "passkey-prove" => m.page.ask(kit.Request { op: a.key.clone(), key: "proof", body: a.body.clone() }),
         "proof" => m.vault_post("opened", if m.vault.has_passkey { "unlock" } else { "passkeys" }, a.body),
-        "opened" => m.vault_take(a.body),
+        "opened" | "more" => m.vault_take(a.body, a.key == "more"),
         "lock" => m.vault = Vault { has_passkey: true },
         _ => {},
     }
@@ -61,7 +84,16 @@ pub fn vault_heard(mut m: Model, e: kit.Event) -> bool {
             if m.page.stage == .Loading { m.page.ask_who(); m.page.look_again("/api/vault") }
         },
         .Answered(a) => m.vault_answer(a),
-        .Look { back } => { if back && !m.vault.busy { m.page.look_again("/api/vault") } },
+        .Filled(f) => {
+            if f.id != "originals" || m.vault.locked || m.vault.busy.is_some() { return true }
+            let .Some(files) = f.values.get_view(0) else { return true }
+            m.page.look_away()
+            m.vault.busy = .Some(.Add)
+            m.vault.added = 0
+            m.page.progress("Preparing upload…", 0, 1)
+            m.page.send_straight("original", "/api/vault/items", files, "{}", 4000000000)
+        },
+        .Look { back } => { if back && m.vault.busy.is_none() { m.page.look_again("/api/vault") } },
         .Key(_) | .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
         _ => return false,
     }
@@ -70,15 +102,26 @@ pub fn vault_heard(mut m: Model, e: kit.Event) -> bool {
 }
 
 pub fn update_vault(mut m: Model, msg: VaultMsg) {
-    if m.vault.busy || m.page.stage != .Ready { return }
-    m.page.look_away()
-    m.vault.busy = true
+    if m.vault.busy.is_some() || m.page.stage != .Ready { return }
+    if msg is .More { if !m.vault.more { return } }
     match msg {
         .Open => {
             if m.vault.has_passkey { m.vault_post("passkey-prove", "unlock/options", "{}") }
             else { m.vault_post("passkey-make", "passkeys/options", "{}") }
         },
         .Lock => m.vault_post("lock", "lock", "{}"),
+        .Add => {
+            m.page.show_form(kit.a_form("originals", "Add photos and videos", "Originals up to 4 GB each.", "Add", [
+                kit.Field { label: "Photos and videos", kind: "files", accept: "image/*,video/*" },
+            ]))
+            return
+        },
+        .More => {
+            let last = m.vault.items.len() - 1
+            m.page.get("more", "/api/vault?before=${m.vault.items[last].id}")
+        },
     }
+    m.page.look_away()
+    m.vault.busy = .Some(msg)
     m.lay_out_vault()
 }

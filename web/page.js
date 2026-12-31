@@ -413,16 +413,27 @@ const ops = {
   },
   async straight(r) {
     // A recording is held until the app is done with it, so sending can be tried again.
-    const file = tape.file(r.body) ?? taken(r.body)[0], most = Number(r.method)
-    if (!file) return
-    const bar = document.getElementById('progress'), soFar = done => progress(bar, `Sending… ${done}%. Keep this page open.`, done, 100)
+    const recording = tape.file(r.body), files = recording ? [recording] : taken(r.body)
+    const most = Number(r.method), bar = document.getElementById('progress')
+    let answer = { status: 400, body: 'Choose a file first.' }
     fetching++
     awake(true, 'sending') // a phone that locks stops sending
-    soFar(0)
-    const answer = file.size > most ? { status: 400, body: `That's over ${(most / 1e9).toFixed(1).replace('.0', '')} GB.` } : await sendStraight(r.path, file, JSON.parse(r.again || '{}'), soFar)
-    awake(false, 'sending')
-    fetching--
-    progress(bar, '', 0, 0)
+    try {
+      for (const [index, file] of files.entries()) {
+        const which = files.length > 1 ? ` ${index + 1} of ${files.length}` : ''
+        const soFar = done => progress(bar, `Sending${which}… ${done}%. Keep this page open.`, index * 100 + done, files.length * 100)
+        soFar(0)
+        answer = file.size > most ? { status: 400, body: `That's over ${(most / 1e9).toFixed(1).replace('.0', '')} GB.` } : await sendStraight(r.path, file, JSON.parse(r.again || '{}'), soFar)
+        if (answer.status < 200 || answer.status >= 300) break
+        if (files.length > 1) tellJson(EVENT.answer, { key: `${r.key}-done`, status: 200, body: String(index + 1) })
+      }
+    } catch {
+      answer = { status: 502, body: "Couldn't finish sending. Try again." }
+    } finally {
+      awake(false, 'sending')
+      fetching--
+      progress(bar, '', 0, 0)
+    }
     tellJson(EVENT.answer, { key: r.key, ...answer })
   },
   follow(r) { location.assign(`webcal://${location.host}${new URL(r.path, location.href).pathname}`) },

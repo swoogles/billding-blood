@@ -50,7 +50,7 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 9.** (Update this line every time a step is ticked.)
+**Next step: 10.** (Update this line every time a step is ticked.)
 
 ## Checklist
 
@@ -167,7 +167,7 @@ the page sends the key as SPKI from `response.getPublicKey()`.
 
 ### Part D: adding and seeing
 
-- [ ] **9. Upload originals.** Follow how Dance's videos use `Page.send_straight` (`server/dance_videos.blood`, and
+- [x] **9. Upload originals.** Follow how Dance's videos use `Page.send_straight` (`server/dance_videos.blood`, and
   `sendStraight` in `web/files.js`): the page POSTs, the server answers a `Ticket` with a `PUT` link for
   `vault/originals/<id>` good for 600 s and only for that size and type, the page PUTs the file to the bucket, then PUTs
   to `/api/vault/items/<id>` to say it's there; the server checks `Bucket.has` and inserts the row (`added_by` = them).
@@ -266,3 +266,4 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | 2026-12-30 | 6 | (this commit) | Routes 1500–1505 in `server/vault.blood`. Challenges: a sealed `vault-challenge` cookie (who, which ceremony, 5 minutes), used once by `Shelf.claim` on its value. Cookies go through `cookie()`, so they're `bb_vault-unlock` locally and `__Host-bb_vault-unlock` in production. Setting up a first fingerprint also unlocks (it took a fingerprint). The first-passkey rule is inside the INSERT, so two at once can't both be someone's first. Answers to the page: `{ locked, has_passkey, items }`; 423 `{ locked: true }`. Unit tests in `server/vault_tests.blood` (gate, first-passkey rule, sign count); `e2e/vault.cjs` has Node play the phone through every route (25 checks: set up, lock, unlock, wrong origin, no UV, replay, a cloned count, another's key, another person's cookie). Locally the suite needs a database with the `vault` schema (`./local-db.sh <name>` and `DB_FROM=<name>`); ship makes its own. |
 | 2026-12-30 | 7 | (this commit) | `web/passkey.js` handles WebAuthn. Vault offers setup, lock and unlock, returns to Locked on 423, blurs while hidden and checks the server on opening instead of caching unlocked contents. All 35 Vault checks passed, including Chrome’s virtual authenticator, a stale setup page, simulated visibility changes and a different account’s cookie. Pixel and computer QR testing remain for step 8. |
 | 2026-12-30 | 8 | (this commit) | Confirmed on production v301 (`0184d75`): fingerprint setup, locking and unlocking worked on the Pixel, and the phone unlocked Vault on a computer via QR. Uploads are next. |
+| 2026-12-30 | 9 | (this commit) | Add sends original photos and videos in order (up to 4,000,000,000 bytes each). Shared `files` fields take `accept` and `capture`. `sendStraight` returns the ticket’s optional signed `receipt` on confirmation. Vault checks the owner and metadata, then checks the bucket. A failure stops the batch and reports how many were saved. The page lists names and attribution, 200 at a time. Next: thumbnails. |

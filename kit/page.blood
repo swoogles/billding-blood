@@ -84,6 +84,9 @@ pub struct Field {
     pub label: str,
     pub value: str = "",
     pub kind: str = "text",
+    /// A required `files` field returns one handle for all the originals, for Page.send_straight.
+    pub accept: str = "",
+    pub capture: str = "",
     pub choices: Vec<str> = [],
     /// A single picker field offers direct choices and an optional advisory endpoint.
     /// Use kind "sheet" for a bottom sheet of full-width actions.
@@ -389,7 +392,8 @@ pub fn Page.send_file(mut p: Page, key: str, path: str, file: str, most: u64) {
     p.ask(Request { op: "file", key: key.clone(), path: path.clone(), method: "$most", body: file.clone() })
 }
 
-/// Sends the file a form had straight to where it's kept, so it can be far bigger than the server could carry: see
+/// Sends originals in order, stopping at the first failure. For several files, `key-done` reports each
+/// confirmed count before the final answer. Each file can be far bigger than the server could carry: see
 /// sendStraight in web/files.js for what the server is asked, and [[Answer]] `key` for how it went. `about` is JSON
 /// that goes along each time, and `most` is how many bytes it may have. It takes as long as it takes, and the page says how far it is.
 pub fn Page.send_straight(mut p: Page, key: str, path: str, file: str, about: str, most: u64) {

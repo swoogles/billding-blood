@@ -69,7 +69,7 @@ export function forms(filled) {
   }
 
   // `kind` is text, note, long, number, date, time, phone, link, choice, some, photos, pages, pdf, video or sound.
-  function field({ label, value, kind, choices, hint }, i) {
+  function field({ label, value, kind, choices, hint, accept, capture }, i) {
     if (kind === 'some') return some(label, value, choices)
     const row = document.createElement('label')
     row.append(label)
@@ -83,6 +83,13 @@ export function forms(filled) {
     if (kind === 'photos') { input.type = 'file'; input.accept = 'image/*'; input.multiple = true }
     if (kind === 'pages') { input.type = 'file'; input.accept = 'image/*,application/pdf'; input.multiple = true; input.required = true }
     if (kind === 'video') { input.type = 'file'; input.accept = 'video/*'; input.required = true }
+    if (kind === 'files') {
+      input.type = 'file'
+      input.accept = accept
+      input.required = true
+      input.multiple = !capture
+      if (capture) input.setAttribute('capture', capture)
+    }
     if (kind === 'sound') { input.type = 'file'; input.accept = 'audio/*,.mp3,.m4a'; input.required = true }
     if (kind === 'phone') { input.type = 'tel'; input.maxLength = 32 }
     if (kind === 'link') { input.type = 'url'; input.maxLength = 2000; input.required = true; input.autocomplete = 'off'; input.autocapitalize = 'off' }

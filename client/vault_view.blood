@@ -1,19 +1,34 @@
-/// What Vault has on its screen, until it has photos and videos.
+/// Originals are listed by name until the thumbnail timeline is ready.
 namespace client
 
 pub fn Model.lay_out_vault(mut m: Model) {
     let rows: Vec<kit.Row<Msg>> = [.Gap, .Title("Vault")]
     if m.page.stage != .Ready {
         rows = m.page.stage_rows("Vault", "Private photos and videos. Sign in to open the family vault.", .Page(.SignIn), .Page(.SignOut))
-    } else if m.vault.busy {
-        rows.push(.Note(if m.vault.locked { "Waiting for fingerprint…" } else { "Locking…" }))
+    } else if m.vault.busy is .Some(action) {
+        rows.push(.Note(match action {
+            .Open => "Waiting for fingerprint…",
+            .Lock => "Locking…",
+            .Add => "Adding originals… Keep this page open.",
+            .More => "Loading more…",
+        }))
     } else if m.vault.locked {
         let label = if m.vault.has_passkey { "Unlock with fingerprint" } else { "Set up fingerprint" }
         rows.push(.Note("Locked"))
         rows.push(.Line { text: "", buttons: [kit.Button { key: "open", label, msg: .Vault(.Open), kind: .Primary }] })
     } else {
-        rows.push(.Note(if m.vault.items == 0 { "Nothing here yet." } else { "${m.vault.items} in the vault." }))
-        rows.push(.Line { text: "", buttons: [kit.Button { key: "lock", label: "Lock", msg: .Vault(.Lock), kind: .Plain }] })
+        rows.push(.Line { text: "", buttons: [
+            kit.Button { key: "add", label: "Add", msg: .Vault(.Add), kind: .Primary },
+            kit.Button { key: "lock", label: "Lock", msg: .Vault(.Lock), kind: .Plain },
+        ] })
+        if m.vault.items.is_empty() { rows.push(.Note("Nothing here yet.")) }
+        for item in m.vault.items {
+            let name = if item.name.is_empty() { item.kind } else { item.name }
+            for row in m.page.note_rows<Msg>("$name · Added by ${item.added_by}") { rows.push(row.clone()) }
+        }
+        if m.vault.more {
+            rows.push(.Line { text: "", buttons: [kit.Button { key: "more", label: "More", msg: .Vault(.More), kind: .Plain }] })
+        }
     }
     m.show_rows(move rows)
 }

@@ -140,18 +140,20 @@ const said = last => ({ status: last.status, body: last.bytes ? new TextDecoder(
 // (server/bucket.blood), and a PUT to <path>/<its id> says the file is there. Asking either twice must be harmless. Gives the last
 // answer, as { status, body }. `soFar` hears how many percent have gone.
 export async function sendStraight(path, file, about = {}, soFar = () => {}) {
-  const name = file.name ?? '', kind = file.type || 'application/octet-stream', ask = asJson({ ...about, name, kind, size: file.size })
-  const ticket = said(await piece(path, name, { method: 'POST', ...ask }))
+  const kind = file.type || 'application/octet-stream'
+  const metadata = { ...about, name: file.name ?? '', kind, size: file.size }
+  const ticket = said(await piece(path, 'upload', { method: 'POST', ...asJson(metadata) }))
   if (ticket.status !== 200) return ticket
-  const { id, url } = JSON.parse(ticket.body)
+  const { id, url, receipt } = JSON.parse(ticket.body)
   for (let turn = 1; ; turn++) {
     const sent = await put(url, file, kind, soFar)
     if (sent >= 200 && sent < 300) break
-    trouble('file-straight', name, `the bucket answered ${sent}`) // never the link, which is as good as a password
+    trouble('file-straight', 'upload', `the bucket answered ${sent}`) // never log the file name or link
     if (turn >= TRIES || (sent >= 400 && sent < 500)) return { status: sent ? 502 : 0, body: sent ? "That couldn't be saved. Try again." : '' }
     await new Promise(go => setTimeout(go, turn * 2000))
   }
-  return said(await piece(`${path}/${id}`, name, { method: 'PUT', ...ask }))
+  if (receipt) metadata.receipt = receipt
+  return said(await piece(`${path}/${id}`, 'upload', { method: 'PUT', ...asJson(metadata) }))
 }
 
 // Sends or fetches in one go. The status is how the bucket answered, or 0 when it didn't. A big file takes as long as it takes, so this gives up only once no more of

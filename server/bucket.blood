@@ -28,6 +28,8 @@ pub struct Upload {
 pub struct Ticket {
     pub id: str,
     pub url: str,
+    /// When supplied, the page returns this with the confirmation.
+    pub receipt: str = "",
 }
 
 /// All five settings that `fly storage create` makes, or none.
