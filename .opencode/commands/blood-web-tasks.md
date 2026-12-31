@@ -18,10 +18,12 @@ asking me unless something needs the owner.
    - Look at the screenshots it names (`out/shots` in its worktree) with the read tool, beside the current page's.
    - If it falls short, send it back to the same subagent session with exactly what to change, and review again when it reports.
      Small fixes you may make yourself, on its branch, and commit.
-4. **Ship** a branch you'd approve: mark its task **done** in BLOOD_WEB_TASKS.md on the branch and commit, then in its worktree
-   run `node tools/ship.mjs ship`. It checks it again on the newest `main`, waits its
-   turn if another is shipping, pushes, deploys and confirms production. If it stops, read why: fix it on the branch, or send it
-   back. After it ships, remove the worktree and branch (`git worktree
+4. **Ship** what you'd approve: mark each task **done** in BLOOD_WEB_TASKS.md on its branch and commit. Ship every approved branch
+   together, from any worktree: `node tools/ship.mjs ship task-T4 task-T5 …`. It puts their commits on the newest `main` in a
+   worktree of its own, checks once with every suite, waits its turn if another is shipping, pushes, deploys and confirms
+   production; if the batch fails its checks it ships each by itself. One branch alone: `node tools/ship.mjs ship` in its worktree.
+   Rather than starting a ship for each branch as it's approved, collect the approved ones while a ship runs and send them
+   together when it's done. If it stops, read why: fix it on the branch, or send it back. After it ships, remove the worktree and branch (`git worktree
    remove`, `git branch -D`).
 5. **Highlights.** If something shipped shows off Blood, add a post as AGENTS.md says and ship it the same way.
 6. **Report** at the end: each task with its release and commit, or why it didn't ship; anything that needs my decision.

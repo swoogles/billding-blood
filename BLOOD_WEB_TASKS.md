@@ -4,8 +4,9 @@ Pieces of the blood-web migration (`BLOOD_WEB_PLAN.md`), each written so it can 
 stop. If you were given a task ID (such as `T4`), that's yours. If not, claim one as rule 1 says.
 
 **How work ships.** A worker does a task and gets it to READY (`node tools/ship.mjs check`). A reviewer, a stronger model, reads the
-diff and looks at the screenshots, and if it's right runs `node tools/ship.mjs ship`, which checks it again on the newest `main`,
-pushes, deploys and confirms production is healthy, one branch at a time. In OpenCode, `/blood-web-tasks` does all of it: the session's
+diff and looks at the screenshots, and if it's right runs `node tools/ship.mjs ship`, which checks it again on the newest `main`
+with every browser suite, pushes, deploys and confirms production is healthy. Several approved branches ship as one with
+`node tools/ship.mjs ship task-T4 task-T5 …`: one check and one deploy for all of them, falling back to one at a time if it fails. In OpenCode, `/blood-web-tasks` does all of it: the session's
 model reviews and ships, and hands tasks to the `blood-web-task` agent (`.opencode/agents/`, which names the model tasks run on). Run
 it again any time; it picks up READY branches and open tasks.
 
@@ -28,16 +29,17 @@ Every app has two pages: the current one at `/` (drawn on a canvas, `client/`, `
 2. **Step 0: check the gap is real.** Open the new page and read its code. If it already does what the task asks, write that in the
    app's section of `BLOOD_WEB_PLAN.md`, mark the task **done (already)** here, commit, and go on to step 6.
 3. **Change what the task needs.** The files a task lists are where to start, not a fence. If the right fix is in a shared file
-   (`web/blood-web/`, `tools/`, `e2e/`), make it there, so every app gets it; `ship.mjs` runs every suite, so a shared change that
-   breaks another app is caught. Don't change `server/` unless the task says so.
+   (`web/blood-web/`, `tools/`, `e2e/`), make it there, so every app gets it; `ship.mjs check` runs every suite a shared file can break,
+   so a change that breaks another app is caught. Don't change `server/` unless the task says so.
 4. **Never:** switch any app's `/` to its new page or remove a current page; touch the `billding_blood` database; push to `main` or
    deploy yourself (the reviewer ships); use `git stash`; put secrets, real names or family details in code, tests or commits (test
    people are `ana@example.com` and the like); reply on GitHub. Anything on "Needs the owner" at the bottom is out of bounds.
 5. **Look at what you made.** Run the app's suite with `SHOTS=out/shots` and open the screenshots (the `read` tool shows images). Take
    the same view of the current page (its canvas suite in `e2e/`, with `SHOTS=`) and compare. Fix what looks wrong. If you can't see
    images, say so in your report, and say which screenshots the reviewer should look at.
-6. **Get to READY.** Commit, then run `node tools/ship.mjs check` (it takes about five minutes). It rebases you on the newest `main`,
-   then runs `blood test`, `./build.sh` and every browser suite in both browsers on its own database. If it stops, read what it says
+6. **Get to READY.** Commit, then run `node tools/ship.mjs check` (a few minutes). It rebases you on the newest `main`, then runs
+   `blood test`, `./build.sh` and, on its own database, every browser suite your change can break, in both browsers
+   (`e2e/all.cjs --changed`). The reviewer's `ship` runs all of them. If it stops, read what it says
    and the log it names, fix, commit, run it again. Keep going until it says READY; after five failed rounds on the same problem,
    report what's in the way instead.
 7. **Report**, as "What to report" says, and stop.
@@ -74,7 +76,8 @@ BROWSER=webkit DB_FROM=bb_task_t4 node apps/<app>/tests/preview.cjs   # WebKit
 again: `bus/preview`, `feasts/preview@webkit`, `hali/preview`, `list/preview`, `highlights/update@webkit`, `at_once`.
 
 While you work, `PREVIEWS=1 ./build.sh` then `DB=bb_task_t4 node e2e/all.cjs --changed` runs only the suites your change can
-break, in a few minutes. Only `dance` and `at_once` are allowed to fail (T16). `ship.mjs check` runs them all at the end.
+break, in a few minutes. Only `dance` and `at_once` are allowed to fail (T16). `ship.mjs check` runs the same ones at the end, on a clean build;
+`ship.mjs check --all` runs every suite.
 
 ### Blood mistakes the compiler will catch, and the fix
 

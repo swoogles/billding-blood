@@ -28,7 +28,7 @@ const ALSO = { list: ['cart_flight', 'display'], dance: CANVAS.filter(s => s.sta
 const FOLDER = { distributeddiscussion: 'discuss', lists: 'list' }
 
 // Nothing a browser sees.
-const NOTHING = [/\.md$/, /^highlights\/posts\//, /(^|\/)\.DS_Store$/, /^migrations\/.*\.md$/]
+const NOTHING = [/\.md$/, /^tools\/ship\.mjs$/, /^highlights\/posts\//, /(^|\/)\.DS_Store$/, /^migrations\/.*\.md$/]
 // Every blood-web page, and nothing else.
 const PREVIEWS = [/^web\/blood-web\//, /^vendor\/blood-web\//, /^tools\/(blood_web|previews)\.mjs$/, /^e2e\/next\.cjs$/]
 

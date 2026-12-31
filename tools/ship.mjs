@@ -1,6 +1,11 @@
 // Checks a branch the way AGENTS.md asks before shipping, and ships it: one at a time, however many agents are at it.
-//   node tools/ship.mjs check    in a worktree with its work committed: rebase on origin/main, then every check. Pushes nothing.
-//   node tools/ship.mjs ship     the same checks, holding the shipping lock, then push to main, deploy, and see it live.
+//   node tools/ship.mjs check          in a worktree with its work committed: rebase on origin/main, then the checks, with only the
+//                                      browser suites the branch can break (`e2e/all.cjs --changed`). Pushes nothing.
+//   node tools/ship.mjs check --all    the same, with every browser suite.
+//   node tools/ship.mjs ship           every check, holding the shipping lock, then push to main, deploy, and see it live.
+//   node tools/ship.mjs ship <branch>…  ships several reviewed branches as one: their commits, in that order, on the newest main in a
+//                                      worktree of its own, checked and deployed once. If that fails its checks, each is shipped by
+//                                      itself, from its own worktree, as `ship` does.
 // Checks: nothing uncommitted, no secrets or real addresses added, `blood test`, `./build.sh`, and `node e2e/all.cjs` on a database
 // of its own, where only the suites in ALLOWED_TO_FAIL may fail. The lock is a directory in the repository's shared .git, so two
 // worktrees can't ship at once; while waiting for it, main may move, and the checks run again on the newest main.
@@ -8,8 +13,13 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const how = process.argv[2]
-if (how !== 'check' && how !== 'ship') { console.error('node tools/ship.mjs check | ship'); process.exit(2) }
+const [how, ...rest] = process.argv.slice(2)
+const every = how === 'ship' || rest.includes('--all')
+const branches = how === 'ship' ? rest : []
+if ((how !== 'check' && how !== 'ship') || (how === 'check' && rest.some(a => a !== '--all'))) {
+  console.error('node tools/ship.mjs check [--all] | ship [branch…]')
+  process.exit(2)
+}
 
 const BLOOD = path.join(process.env.HOME, '.blood/bin/blood')
 // Failing on main for reasons of their own: dance needs the Scala app's data; at_once's "stops when told to" takes just over its
@@ -24,7 +34,13 @@ delete env.BROWSER
 
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8', env }).trim()
 const say = text => console.log(`ship: ${text}`)
-const stop = text => { console.log(`ship: STOPPED: ${text}`); process.exit(1) }
+// What to do instead of stopping, while a batch is still only being checked: ship its branches one at a time.
+let instead = null
+const stop = text => {
+  console.log(`ship: STOPPED: ${text}`)
+  if (instead) { const then = instead; instead = null; process.exit(then()) }
+  process.exit(1)
+}
 
 // Runs a command with its output in out/ship-<name>.log, and says how it ended.
 function step(name, cmd, args, extra = {}) {
@@ -86,7 +102,7 @@ function checks() {
   const made = step('db', './local-db.sh', [db])
   if (!made.ok) stop(`couldn't make the test database; see ${made.log}`)
   {
-    const e2e = step('e2e', 'node', ['e2e/all.cjs'], { DB: db })
+    const e2e = step('e2e', 'node', ['e2e/all.cjs', ...(every ? [] : ['--changed'])], { DB: db })
     const failed = [...e2e.out.matchAll(/'([^']+)'\s*│[^│]*│[^│]*│\s*'FAILED'/g)].map(m => m[1])
     const summary = e2e.out.split('\n').filter(l => / suites: /.test(l)).pop() || '(no summary)'
     if (!/ suites: /.test(e2e.out)) stop(`node e2e/all.cjs didn't finish; see ${e2e.log}`)
@@ -109,7 +125,7 @@ function checks() {
 
 if (how === 'check') {
   checks()
-  say(`READY: ${git('rev-parse', '--short', 'HEAD')} passes every check. \`node tools/ship.mjs ship\` ships it.`)
+  say(`READY: ${git('rev-parse', '--short', 'HEAD')} passes ${every ? 'every check' : "every check, with the browser suites it can break"}. \`node tools/ship.mjs ship\` ships it.`)
   process.exit(0)
 }
 
@@ -126,9 +142,43 @@ for (;;) {
   spawnSync('sleep', ['30'])
 }
 fs.writeFileSync(`${lock}/who`, `${git('rev-parse', '--abbrev-ref', 'HEAD')} in ${process.cwd()}, pid ${process.pid}`)
-const unlock = () => fs.rmSync(lock, { recursive: true, force: true })
+// Once only: after a batch hands its branches on, the lock may be another's.
+let held = true
+const unlock = () => { if (held) fs.rmSync(lock, { recursive: true, force: true }); held = false }
 process.on('exit', unlock)
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(130))
+
+// A batch: its branches' commits, in order, on the newest main, in a worktree of its own beside this repository's.
+const worktrees = () => new Map(git('worktree', 'list', '--porcelain').split('\n\n').map(w => [/^branch refs\/heads\/(.+)$/m.exec(w)?.[1], /^worktree (.+)$/m.exec(w)?.[1]]))
+const taken = []
+if (branches.length) {
+  const repo = path.dirname(path.resolve(git('rev-parse', '--git-common-dir'))), home = path.join(repo, '..', 'bb-ship-batch')
+  const away = () => { process.chdir(repo); spawnSync('git', ['worktree', 'remove', '--force', home]) }
+  if (fs.existsSync(home)) away()
+  git('fetch', '-q', 'origin', 'main')
+  git('worktree', 'add', '-q', '--detach', home, 'origin/main')
+  process.chdir(home)
+  process.on('exit', away)
+  for (const b of branches) {
+    const picked = spawnSync('git', ['cherry-pick', `origin/main..${b}`], { encoding: 'utf8' })
+    if (picked.status === 0) { taken.push(b); continue }
+    spawnSync('git', ['cherry-pick', '--abort'])
+    say(`left out ${b}: its commits don't go onto the others cleanly (or are already on main); ship it by itself.\n${picked.stderr.trim()}`)
+  }
+  if (!taken.length) stop('none of those branches had anything to put on main.')
+  say(`batch: ${taken.join(', ')}`)
+  instead = () => {
+    say(`the batch failed; shipping ${taken.join(', ')} one at a time`)
+    unlock()
+    const where = worktrees()
+    let bad = 0
+    for (const b of taken) {
+      if (!where.get(b)) { say(`${b} has no worktree; ship it from one`); bad++; continue }
+      bad += spawnSync('node', ['tools/ship.mjs', 'ship'], { cwd: where.get(b), env, stdio: 'inherit' }).status === 0 ? 0 : 1
+    }
+    return bad ? 1 : 0
+  }
+}
 
 let sha
 for (let tries = 0; ; tries++) {
@@ -139,6 +189,7 @@ for (let tries = 0; ; tries++) {
   if (tries >= 2) stop(`couldn't push to main after three tries:\n${pushed.stderr}`)
   say('main moved while checking; checking again on top of it')
 }
+instead = null
 say(`pushed ${sha.slice(0, 7)} to main`)
 
 const linux = step('linux', './linux.sh', [])
@@ -154,4 +205,4 @@ for (let i = 0; i < 10 && health !== 200; i++) {
   if (health !== 200) spawnSync('sleep', ['6'])
 }
 if (health !== 200) stop(`deployed ${latest.trim()}, but https://billdingsoftware.com/__health says ${health}.`)
-say(`SHIPPED ${sha.slice(0, 7)} as ${latest.trim().split(/\s+/)[0]}; health 200`)
+say(`SHIPPED ${sha.slice(0, 7)}${taken.length ? ` (${taken.join(', ')})` : ''} as ${latest.trim().split(/\s+/)[0]}; health 200`)
