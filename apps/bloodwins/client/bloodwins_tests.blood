@@ -1,15 +1,12 @@
 namespace bloodwins.client
 
-fn reply(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
-    if status == 200u16 { .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
+fn reply(status: u16, body: str) -> Result<web.Response, web.NetError> {
+    if status == 200u16 { .Ok(web.Response { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
 }
 
 /// A day ago Blood had 20,000 and Rattle 34,000; now Blood has 23,098 and Rattle 34,349, as in e2e/bloodwins.cjs.
 const RACE: str = "{\"blood\":[{\"at\":1767000000,\"count\":20000},{\"at\":1767086400,\"count\":23098}],\"rattle\":[{\"at\":1767000000,\"count\":34000},{\"at\":1767086400,\"count\":34349}]}"
 const LEVEL: str = "{\"blood\":[{\"at\":1767086400,\"count\":5}],\"rattle\":[{\"at\":1767086400,\"count\":5}]}"
-
-/// What was asked of the server.
-fn asked(c: web.Cmds<Msg>) -> Vec<str> { [h.url.clone() for h in c.host] }
 
 test "the page is told where the reader's clock is and how big the window is, and copes with nonsense" {
     assert Opened.of("-25200 390 760") == Opened { offset: -25200, wide: 390, high: 760 }
@@ -75,13 +72,41 @@ test "the lines are only an extra: kept ones show until the server's come, and f
 }
 
 test "it opens with what was kept, asks the server for both, and asks again when it's time" {
-    let c = web.Cmds.new<Msg>()
-    mount(mut State {}, web.Env {}, mut c)
-    assert asked(c) == ["/api/stars?kept", "/api/lines?kept", "/api/stars", "/api/lines"]
     let s = State {}
-    let again = web.Cmds.new<Msg>()
-    on(mut s, .Again, mut again)
-    assert asked(again) == ["/api/stars", "/api/lines"] && s.looks == 1
+    mount(mut s, web.Env {}, mut web.Cmds.new<Msg>())
+    assert s.asked.sent() == ["GET /api/stars?kept", "GET /api/lines?kept", "GET /api/stars", "GET /api/lines"]
+    let again = State {}
+    on(mut again, .Again, mut web.Cmds.new<Msg>())
+    assert again.asked.sent() == ["GET /api/stars", "GET /api/lines"] && again.looks == 1
+}
+
+test "the look again is declared only while the race is showing, and each look names the next" {
+    let s = State {}
+    let loading = web.Subs.new<Msg>()
+    listen(s, mut loading)
+    assert !loading.has_timer("again-0")
+    on(mut s, .Got(reply(200u16, RACE)), mut web.Cmds.new<Msg>())
+    let showing = web.Subs.new<Msg>()
+    listen(s, mut showing)
+    assert showing.timer_ms("again-0") == .Some(300_000u32)
+    on(mut s, .Again, mut web.Cmds.new<Msg>())
+    let next = web.Subs.new<Msg>()
+    listen(s, mut next)
+    assert next.has_timer("again-1") && !next.has_timer("again-0")
+}
+
+test "each answer comes back under its own key, and the look again fires as a timer" {
+    let app = web.TestApp.new(app(), Opened {})?
+    assert app.fetches().len() == 4u64
+    let kept = app.fetches()[0u64].0
+    let stars = app.fetches()[2u64].0
+    app.reply_text(kept, 200u16, RACE)
+    assert app.state().load == .Ready && !app.state().fresh && app.state().stars.race.blood.len() == 2
+    app.reply_text(stars, 200u16, LEVEL)
+    assert app.state().fresh && app.state().stars.race.blood.len() == 1
+    assert app.state().asked.sent() == ["GET /api/lines?kept", "GET /api/lines"]
+    app.tick("again-0")
+    assert app.state().looks == 1 && app.state().asked.sent() == ["GET /api/lines?kept", "GET /api/lines", "GET /api/stars", "GET /api/lines"]
 }
 
 test "who leads, by how much, and where it's going, in the reader's own days" {

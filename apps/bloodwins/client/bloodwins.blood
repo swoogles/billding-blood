@@ -52,15 +52,19 @@ pub struct State {
     pub away: bool = false
     /// How many times the page has looked again. A timer is set once for each name, so each look names the next.
     pub looks: u64 = 0
+    /// The fetches waiting for an answer, each under its key ("kept", "stars", "kept-lines", "lines").
+    pub asked: asked.Asked = asked.Asked {}
 }
 
 pub enum Msg {
     /// What this device kept from the last visit, and what the server says now, of each race.
-    Kept(Result<web.Reply, web.FetchErr>)
-    Got(Result<web.Reply, web.FetchErr>)
-    KeptLines(Result<web.Reply, web.FetchErr>)
-    GotLines(Result<web.Reply, web.FetchErr>)
+    Kept(Result<web.Response, web.NetError>)
+    Got(Result<web.Response, web.NetError>)
+    KeptLines(Result<web.Response, web.NetError>)
+    GotLines(Result<web.Response, web.NetError>)
     Again
+    /// An answer to any fetch, sent on by its key as one of the four above.
+    Asked(asked.Asked.Reply)
 }
 
 /// The races. The worker (web/blood-web/sw.js) keeps the last good answer of each, and gives it back for `?kept` without asking the server.
@@ -73,7 +77,7 @@ pub const EVERY: i64 = 300
 pub const NONSENSE: str = "The server's answer didn't make sense. Reload the page."
 
 /// The race of stars from what the server said, or what this device kept.
-pub fn State.take(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bool) {
+pub fn State.take(mut s: State, reply: Result<web.Response, web.NetError>, kept: bool) {
     match reply {
         .Ok(r) => {
             let .Ok(race) = try std.json.decode<bloodwins.Race>(r.text()) else {
@@ -99,7 +103,7 @@ pub fn State.take(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bo
 }
 
 /// The lines, in the same way, but quietly: if they don't come, the stars still show.
-pub fn State.take_lines(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bool) {
+pub fn State.take_lines(mut s: State, reply: Result<web.Response, web.NetError>, kept: bool) {
     let .Ok(r) = reply else { return }
     let .Ok(race) = try std.json.decode<bloodwins.Race>(r.text()) else { return }
     if kept && s.lines_fresh { return }
@@ -107,17 +111,23 @@ pub fn State.take_lines(mut s: State, reply: Result<web.Reply, web.FetchErr>, ke
     if !kept { s.lines_fresh = true }
 }
 
-priv fn ask(mut c: web.Cmds<Msg>) {
-    c.fetch("stars", STARS)
-    c.fetch("lines", LINES)
+priv fn ask(mut s: State, mut c: web.Cmds<Msg>) {
+    s.asked.fetch(mut c, "stars", web.Request.get(STARS))
+    s.asked.fetch(mut c, "lines", web.Request.get(LINES))
 }
 
 pub fn init(move o: Opened) -> State { State { opened: o } }
 
-pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
-    c.fetch("kept", "$STARS?kept")
-    c.fetch("kept-lines", "$LINES?kept")
-    ask(mut c)
+pub fn mount(mut s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+    s.asked.fetch(mut c, "kept", web.Request.get("$STARS?kept"))
+    s.asked.fetch(mut c, "kept-lines", web.Request.get("$LINES?kept"))
+    ask(mut s, mut c)
+}
+
+/// Everything the page hears besides presses: each fetch's answer, and when to look again while the race is showing.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+    if s.load == .Ready { sub.after("again-${s.looks}", std.time.seconds(EVERY), .Again) }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
@@ -126,7 +136,17 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Got(reply) => s.take(reply, false),
         .KeptLines(reply) => s.take_lines(reply, true),
         .GotLines(reply) => s.take_lines(reply, false),
-        .Again => { s.looks += 1; if s.load != .Ready { s.load = .Loading }; ask(mut c) },
+        .Again => { s.looks += 1; if s.load != .Ready { s.load = .Loading }; ask(mut s, mut c) },
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            match key {
+                "kept" => on(mut s, .Kept(move result), mut c),
+                "stars" => on(mut s, .Got(move result), mut c),
+                "kept-lines" => on(mut s, .KeptLines(move result), mut c),
+                "lines" => on(mut s, .GotLines(move result), mut c),
+                _ => {},
+            }
+        },
     }
 }
 
@@ -168,12 +188,7 @@ pub fn over_time(r: bloodwins.Race) -> bool {
     r.blood.len() >= 2 && r.rattle.len() >= 2 && (r.blood[0].estimated || r.counted_for() >= WORTH_A_LINE)
 }
 
-pub fn part() -> web.Part<State, Msg, Opened> {
-    let p = web.Part.from("bloodwins", init, draw, on)
-    web.Part.on_mount(move p, mount)
-}
-
-pub fn islands(mut b: web.Bundle) { b.add(part()) }
+pub fn app() -> web.App<State, Msg, Opened> { web.App.from("bloodwins", init, draw, on).on_mount(mount).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }

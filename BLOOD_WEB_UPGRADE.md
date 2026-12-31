@@ -166,7 +166,9 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    - the whole app: `web.TestApp.new(app(), props, web.Env { path: "/", query: "?…" })?` (the env is positional: `env: web.Env {…}` is
      refused with `extra_struct_field: env`), then `app.state()`, `app.fetches()`, `app.reply_text(id, 200u16, body)`.
      A route change after open is `app.emit_route("/path?query")` (the `?` goes in the string; it reaches `sub.route`), as
-     Traffic's "the address the page opened on…" test does. An app with no fetches leaves `asked` out.
+     Traffic's "the address the page opened on…" test does. An app with no fetches leaves `asked` out. A timer `listen` declared
+     fires with `app.tick("again-0")` (by its key, as written), then the test reads the state (Bloodwins' "each answer comes back
+     under its own key…"). When the address doesn't matter, leave `env` out: `web.TestApp.new(app(), props)?`.
    Write at least one `listen` test and one `TestApp` test, as School does. Never drop an assertion that still can be made. Dance's tests only call `on` with `web.Cmds.new<Msg>()`, and need no change.
 7. **Its page.** `apps/<app>/public/` JS (adapter.js) talks to the island only through `web/blood-web/start.js` and hidden fields;
    that shouldn't change. If the suite shows a page error from the runtime, compare with School.
@@ -236,7 +238,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U5 (**landed**) | dance | 0/0/0/0/0, 341 | Empty props; mostly the island. See its section above |
 | U6 | traffic | 0/0/1/0/1, 390 | **landed** (no fetches, so no `asked`; `listen` declares the tick; the address is read in `mount`) |
 | U7 | highlights | 2/1/0/3/1, 385 | Drop `highlights.client.Press`'s own pointer-kind byte: read `web.PointerEvent.kind` |
-| U8 | bloodwins | 4/4/1/0/0, 477 | |
+| U8 | bloodwins | 4/4/1/0/0, 477 | **landed** (four fetch keys in `asked`; the look-again timer in `listen`, under the same `if` it had in `draw`; no routes, no springs) |
 | U9 | bus | 0/0/2/2/1, 1074 | Springs: `motion: true`; `web.PointerEv` |
 | U10 | help | 4/4/2/1/0, 1262 | |
 | U11 | discuss | 3/8/3/0/1, 1003 | Live stream and recordings: run its suites twice |
@@ -276,3 +278,4 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
   database `bb_task_base`) to compare screenshots with: these were there before the port, so aren't a task's to fix: Lists' offline
   shot taken mid-move, Traffic's highway shot taken before the road draws, the 320 px highway settings over the readout, WebKit's
   plain sliders, and `list/preview` flaky on `main`. Its harness names WebKit's shots apart only if patched (as `e2e/harness.cjs` here).
+- 2026-12-31: U8 landed: Blood Wins.

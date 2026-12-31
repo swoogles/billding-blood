@@ -4,21 +4,14 @@ namespace bloodwins.client
 pub fn draw(s: State, mut v: web.View<Msg>) {
     // web/blood-web/start.js presses this when the page is shown again or the connection comes back.
     v.div(key: "look", hidden: true) { v => v.attr("data-look", ""); v.button("look", "Look again", .Again) }
-    v.on_fetch("kept") { move reply => .Kept(move reply) }
-    v.on_fetch("stars") { move reply => .Got(move reply) }
-    v.on_fetch("kept-lines") { move reply => .KeptLines(move reply) }
-    v.on_fetch("lines") { move reply => .GotLines(move reply) }
     match s.load {
-        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading the race…") } },
-        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+        .Loading => v.main(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading the race…") } },
+        .Failed(why) => v.main(key: "trouble", class: "note") { v =>
             v.h1() { v => v.text("Blood Wins") }
             v.p(role: "alert") { v => v.text(why) }
             v.button("again", "Try again", .Again, class: "primary")
         },
-        .Ready => {
-            v.after("again-${s.looks}", std.time.seconds(EVERY), .Again)
-            races(s, mut v)
-        },
+        .Ready => races(s, mut v),
     }
     v.nav(class: "actions", label: "Blood Wins") { v =>
         for repo in bloodwins.REPOS {
@@ -41,7 +34,7 @@ pub const ABOUT_LINES: str = "Every public .blood file on GitHub, and every .rt 
 priv fn races(s: State, mut v: web.View<Msg>) {
     let stars = s.stars.race
     let o = stars.outlook()
-    v.main_el(key: "race") { v =>
+    v.main(key: "race") { v =>
         v.header(class: "lead") { v =>
             v.h1() { v => v.text(headline(o)) }
             v.p() { v => v.text("Blood ${txt.grouped(o.blood)} · Rattle ${txt.grouped(o.rattle)} stars") }
