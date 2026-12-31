@@ -257,7 +257,7 @@ the plan). The lead switches each app when its checks pass; workers build what t
   player: the island says what to show, and `depths.js` draws it, unchanged. Less motion and no WebGL fall back to what's there now.
   Screenshots of both pages at the same moments; the lab (`?lab=1`) may stay out.
 
-### C9 Discuss: playing offline (**ready**)
+### C9 Discuss: playing offline (**done**)
 - Files: `apps/discuss/`.
 - The new page plays turns and the episode only online; the canvas page keeps each whole on the device (`web/files.js`). Do the same,
   under the canvas page's own keys, so both pages share them. Test: play a turn and the episode, go offline, reload, both still play.
