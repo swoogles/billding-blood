@@ -1,13 +1,6 @@
 namespace lines.client
 
 pub fn draw(s: State, mut v: web.View<Msg>) {
-    v.on_route() { move p: Place => .Went(move p) }
-    v.on_fetch("kept") { move r => .Library(true, move r) }
-    v.on_fetch("mine") { move r => .Library(false, move r) }
-    v.on_fetch("copy") { move r => .Script(true, move r) }
-    v.on_fetch("script") { move r => .Script(false, move r) }
-    v.on_fetch("save") { move r => .Saved(move r) }
-    v.on_fetch("delete") { move r => .Deleted(move r) }
     v.el("input", key: "heard", hidden: true) { v =>
         v.attr("type", "hidden")
         v.attr("name", "heard")
@@ -20,7 +13,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     if s.away { v.p(key: "away", class: "away", role: "status") { v => v.text("Offline") } }
     if s.place.library() { library(s, mut v) }
     else if s.book.source.is_empty() {
-        v.main_el(key: "loading") { v =>
+        v.main(key: "loading") { v =>
             v.link(HOME) { v => v.text("All plays") }
             v.p(role: "status") { v => v.text("Opening the script…") }
         }
@@ -34,8 +27,7 @@ priv fn trouble(s: State, mut v: web.View<Msg>) {
 
 priv fn library(s: State, mut v: web.View<Msg>) {
     if s.adding {
-        v.on_shortcut("cancel", "Escape") { move _ => .Cancel }
-        v.main_el(key: "add") { v =>
+        v.main(key: "add") { v =>
             v.h1() { v => v.text("Add a script") }
             v.p() { v => v.text("Start each speech with the speaker's name in capitals and a colon, like HAMLET: To be, or not to be.") }
             v.form("new", MINE, { move f => .Save(move f) }) { v =>
@@ -52,7 +44,7 @@ priv fn library(s: State, mut v: web.View<Msg>) {
         }
         return
     }
-    v.main_el(key: "library") { v =>
+    v.main(key: "library") { v =>
         v.h1() { v => v.text("Learn your lines") }
         v.p() { v => v.text("Pick a play, then your part.") }
         v.h2() { v => v.text("Your scripts") }
@@ -98,8 +90,7 @@ priv fn choices(s: State, mut v: web.View<Msg>) {
         .Part => "Which part is yours?", .View => "How to show your lines",
         .From => "Start from", .To => "Stop after", .Closed => "",
     }
-    if !s.place.part.is_empty() { v.on_shortcut("back", "Escape") { move _ => .Open(.Closed) } }
-    v.main_el(key: "choices", class: "choices") { v =>
+    v.main(key: "choices", class: "choices") { v =>
         if s.place.part.is_empty() { v.link(HOME) { v => v.text("All plays") } }
         else { v.button("back", "Back", .Open(.Closed)) }
         v.h1() { v => v.text(title) }
@@ -122,16 +113,12 @@ priv fn choices(s: State, mut v: web.View<Msg>) {
 }
 
 priv fn practice(s: State, mut v: web.View<Msg>) {
-    let last = if s.mine.is_empty() { 0 } else { s.mine.len() - 1 }
-    let prev = if s.at is .Some(i) && i > 0 { i - 1 } else { 0 }
-    let next = if s.at is .Some(i) { std.num.min(i + 1, last) } else { 0 }
+    let last = s.last_step()
+    let prev = s.prev_step()
+    let next = s.next_step()
     let count = if s.at is .Some(i) { "${i + 1}/${s.mine.len()}" } else if s.mine.len() == 1 { "1 line" } else { "${s.mine.len()} lines" }
     let from = if s.place.from is .Some(i) { s.book.sections[i].label.clone() } else { "the start" }
     let to = if s.place.to is .Some(i) { s.book.sections[i].label.clone() } else { "the end" }
-    v.on_shortcut("first", "Home") { move _ => .Step(0) }
-    v.on_shortcut("prev", "ArrowLeft") { move _ => .Step(prev) }
-    v.on_shortcut("next", "ArrowRight") { move _ => .Step(next) }
-    v.on_shortcut("last", "End") { move _ => .Step(last) }
     v.el("header", key: "heading") { v =>
         v.div(class: "row") { v =>
             v.link(HOME) { v => v.text("All plays") }
@@ -146,7 +133,7 @@ priv fn practice(s: State, mut v: web.View<Msg>) {
         trouble(s, mut v)
     }
     let span = s.span()
-    v.main_el(key: "script", class: "script") { v =>
+    v.main(key: "script", class: "script") { v =>
         for b in span.from..span.until { block(s, b, mut v) }
     }
     v.nav(key: "controls", label: "Practice") { v =>

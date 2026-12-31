@@ -43,7 +43,63 @@ test "a late offline copy cannot restore a signed-out library" {
     let c = web.Cmds.new<Msg>()
     on(mut s, .Library(false, .Err(.Status(401, ""))), mut c)
     let items: Vec<lines.MyScriptInfo> = [lines.MyScriptInfo { id: "one", title: "Doors", updatedAt: "" }]
-    let r = web.Reply { status: 200, headers: [], body: std.bytes.of_str(std.json.encode(items)) }
+    let r = web.Response { status: 200, headers: [], body: std.bytes.of_str(std.json.encode(items)) }
     on(mut s, .Library(true, .Ok(r)), mut c)
     assert s.load == .SignedOut && s.library.items.is_empty()
+}
+
+test "the practice keys are heard on a part's lines, and Escape goes back to its choices" {
+    let page = web.TestApp.new(app(), (), web.Env { path: HOME, query: "?play=hamlet&as=GUEST" })?
+    // The address the page opened on is read in mount: it asks for the play's script.
+    let script = page.fetches()[0u64].0
+    page.reply_text(script, 200u16, SAMPLE)
+    assert page.state().place.play == "hamlet" && page.state().picker == .Closed
+    assert page.state().mine.len() == 2u64
+    page.shortcut("End")
+    assert page.state().at == .Some(1)
+    page.shortcut("Home")
+    assert page.state().at == .Some(0)
+    page.shortcut("ArrowRight")
+    assert page.state().at == .Some(1)
+    page.shortcut("ArrowLeft")
+    assert page.state().at == .Some(0)
+    // On the lines, Escape isn't heard: it would only step to the current line again, which moves the page.
+    let jump = page.state().jump
+    page.shortcut("Escape")
+    assert page.state().jump == jump
+    // The part's choices are up: the step keys aren't heard, and Escape goes back to the practice.
+    page.send(.Open(.Part))
+    page.shortcut("End")
+    assert page.state().at == .Some(0)
+    page.shortcut("Escape")
+    assert page.state().picker == .Closed
+}
+
+test "Escape in a play's part choices is heard only once a part is chosen" {
+    let page = web.TestApp.new(app(), (), web.Env { path: HOME, query: "?play=hamlet" })?
+    let script = page.fetches()[0u64].0
+    page.reply_text(script, 200u16, SAMPLE)
+    assert page.state().picker == .Part
+    page.shortcut("Escape")
+    assert page.state().picker == .Part
+}
+
+test "Escape leaves the add form and is heard nowhere else, and a route change opens its place" {
+    let page = web.TestApp.new(app(), (), web.Env { path: HOME, query: "" })?
+    assert page.fetches().len() == 2u64
+    let mine = page.fetches()[1u64].0
+    let items: Vec<lines.MyScriptInfo> = [lines.MyScriptInfo { id: "one", title: "Doors", updatedAt: "" }]
+    page.reply_text(mine, 200u16, std.json.encode(items))
+    assert page.state().load == .Ready
+    // The delete's confirmation is up, not the add form: Escape isn't heard, so the delete is still asked.
+    page.send(.Delete("one"))
+    page.shortcut("Escape")
+    assert page.state().deleting == "one"
+    page.send(.Cancel)
+    page.send(.Add)
+    assert page.state().adding
+    page.shortcut("Escape")
+    assert !page.state().adding
+    page.emit_route("/next/index.html?play=macbeth")
+    assert page.state().place.play == "macbeth"
 }

@@ -78,6 +78,7 @@ pub enum Reading { Off, Speaking(u64), Waiting }
 
 @derive(web.Wire)
 pub struct State {
+    pub asked: asked.Asked = asked.Asked {}
     pub place: Place = Place {}
     pub started: bool = false
     pub library: Library = Library {}
@@ -103,17 +104,18 @@ pub struct State {
 
 pub enum Msg {
     Went(Place)
-    Library(bool, Result<web.Reply, web.FetchErr>)
-    Script(bool, Result<web.Reply, web.FetchErr>)
+    Asked(asked.Asked.Reply)
+    Library(bool, Result<web.Response, web.NetError>)
+    Script(bool, Result<web.Response, web.NetError>)
     Refresh
     Add
     Cancel
     Typed(str)
     Save(web.Form)
-    Saved(Result<web.Reply, web.FetchErr>)
+    Saved(Result<web.Response, web.NetError>)
     Delete(str)
     Confirm
-    Deleted(Result<web.Reply, web.FetchErr>)
+    Deleted(Result<web.Response, web.NetError>)
     Open(Picker)
     Choose(u64)
     Reveal(str)
@@ -150,6 +152,11 @@ pub fn State.cue(s: State, i: u64) -> u64 {
     let block = s.mine[i]
     std.num.max(s.span().from, s.book.script.cue_before(block, s.place.part) ?? block)
 }
+
+/// The steps the practice moves to: the last line, and the ones either side of the current one. The keys and the buttons share them.
+pub fn State.last_step(s: State) -> u64 { if s.mine.is_empty() { 0 } else { s.mine.len() - 1 } }
+pub fn State.prev_step(s: State) -> u64 { if s.at is .Some(i) && i > 0 { i - 1 } else { 0 } }
+pub fn State.next_step(s: State) -> u64 { if s.at is .Some(i) { std.num.min(i + 1, s.last_step()) } else { 0 } }
 
 priv fn State.scroll(mut s: State, b: u64) { s.target = b; s.jump += 1 }
 
@@ -212,7 +219,7 @@ priv fn State.home(mut s: State, why: str, mut c: web.Cmds<Msg>) {
     s.trouble = why.clone()
     s.reading = .Off
     c.navigate(HOME, replace: true)
-    c.fetch("mine", MINE)
+    s.asked.fetch(mut c, "mine", web.Request.get(MINE))
 }
 
 priv fn State.go(mut s: State, move p: Place, mut c: web.Cmds<Msg>) {
@@ -226,11 +233,11 @@ priv fn State.go(mut s: State, move p: Place, mut c: web.Cmds<Msg>) {
     s.reading = .Off
     s.fresh = false
     if s.place.library() {
-        c.fetch("kept", "$MINE?kept")
-        c.fetch("mine", MINE)
+        s.asked.fetch(mut c, "kept", web.Request.get("$MINE?kept"))
+        s.asked.fetch(mut c, "mine", web.Request.get(MINE))
     } else if !s.place.play.is_empty() {
         for play in lines.plays() {
-            if play.id == s.place.play { c.fetch("script", "/next/${play.id}.txt"); return }
+            if play.id == s.place.play { s.asked.fetch(mut c, "script", web.Request.get("/next/${play.id}.txt")); return }
         }
         s.home("That play isn't in the library.", mut c)
     } else {
@@ -238,7 +245,7 @@ priv fn State.go(mut s: State, move p: Place, mut c: web.Cmds<Msg>) {
         if id.len() != 36 || id.contains("/") { s.home("Unknown script.", mut c); return }
         // A network failure can arrive before CacheStorage has found the copy.
         // Finish the local read before deciding whether we have a script to show.
-        c.fetch("copy", "$MINE/${txt.url_part(id)}?kept")
+        s.asked.fetch(mut c, "copy", web.Request.get("$MINE/${txt.url_part(id)}?kept"))
     }
 }
 
@@ -251,7 +258,7 @@ priv fn State.signed_out(mut s: State) {
     s.draft = ""
 }
 
-priv fn State.listed(mut s: State, kept: bool, r: Result<web.Reply, web.FetchErr>) {
+priv fn State.listed(mut s: State, kept: bool, r: Result<web.Response, web.NetError>) {
     if !s.place.library() || (kept && s.fresh) { return }
     match r {
         .Ok(a) => {
@@ -269,7 +276,7 @@ priv fn State.listed(mut s: State, kept: bool, r: Result<web.Reply, web.FetchErr
     }
 }
 
-priv fn State.loaded(mut s: State, kept: bool, r: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+priv fn State.loaded(mut s: State, kept: bool, r: Result<web.Response, web.NetError>, mut c: web.Cmds<Msg>) {
     if s.place.library() || (kept && (s.fresh || !s.place.play.is_empty())) { return }
     match r {
         .Ok(a) => {
@@ -292,19 +299,59 @@ priv fn State.loaded(mut s: State, kept: bool, r: Result<web.Reply, web.FetchErr
     }
 }
 
-pub fn init(move _p: web.Empty) -> State { State {} }
+pub fn init(move _p: ()) -> State { State {} }
+
+/// The address the page opened on isn't sent as a route any more: the place it names is read here.
+pub fn mount(mut s: State, env: web.Env, mut c: web.Cmds<Msg>) {
+    on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)
+}
+
+/// Everything the page hears besides presses: where it is, each fetch's answer, and the keys each screen uses, only while it's on screen.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    sub.route { move place: Place => .Went(move place) }
+    s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+    if s.place.library() {
+        if s.adding { sub.shortcut("Escape", .Cancel) }
+    } else if !s.book.source.is_empty() {
+        if s.picker != .Closed {
+            if !s.place.part.is_empty() { sub.shortcut("Escape", .Open(.Closed)) }
+        } else {
+            sub.shortcut("Home", .Step(0))
+            sub.shortcut("ArrowLeft", .Step(s.prev_step()))
+            sub.shortcut("ArrowRight", .Step(s.next_step()))
+            sub.shortcut("End", .Step(s.last_step()))
+        }
+    }
+}
+
+/// The message an answer under `key` was heard as. Each key is one fetch's, as `mount`, `go`, `Save`, `Confirm` and `Heard` asked it.
+priv fn heard_as(key: str, move r: Result<web.Response, web.NetError>) -> Option<Msg> {
+    match key {
+        "kept" => .Some(.Library(true, move r)),
+        "mine" => .Some(.Library(false, move r)),
+        "copy" => .Some(.Script(true, move r)),
+        "script" => .Some(.Script(false, move r)),
+        "save" => .Some(.Saved(move r)),
+        "delete" => .Some(.Deleted(move r)),
+        _ => .None,
+    }
+}
 
 pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     match move msg {
         .Went(p) => s.go(move p, mut c),
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            if heard_as(key, move result) is .Some(m) { on(mut s, move m, mut c) }
+        },
         .Library(kept, r) => s.listed(kept, r),
         .Script(kept, r) => {
             s.loaded(kept, r, mut c)
             if kept && !s.place.mine.is_empty() && s.place.play.is_empty() {
-                c.fetch("script", "$MINE/${txt.url_part(s.place.mine)}")
+                s.asked.fetch(mut c, "script", web.Request.get("$MINE/${txt.url_part(s.place.mine)}"))
             }
         },
-        .Refresh => { if s.place.library() { c.fetch("mine", MINE) } },
+        .Refresh => { if s.place.library() { s.asked.fetch(mut c, "mine", web.Request.get(MINE)) } },
         .Add => { s.adding = true; s.trouble = ""; s.deleting = "" },
         .Cancel => { s.adding = false; s.deleting = ""; s.trouble = "" },
         .Typed(t) => s.draft = move t,
@@ -314,7 +361,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             if text.trim().is_empty() { s.trouble = "Paste a script first."; return }
             s.busy = true
             s.trouble = ""
-            c.fetch("save", MINE, web.FetchOptions { method: .Post, body: .Json(std.json.encode(lines.SaveScript { text: text.clone() })) })
+            s.asked.fetch(mut c, "save", web.Request.post(MINE, .Json(std.json.encode(lines.SaveScript { text: text.clone() }))))
         },
         .Saved(r) => {
             s.busy = false
@@ -335,14 +382,14 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Confirm => {
             if s.busy || s.deleting.is_empty() { return }
             s.busy = true
-            c.fetch("delete", "$MINE/${txt.url_part(s.deleting)}", web.FetchOptions { method: .Delete })
+            s.asked.fetch(mut c, "delete", web.Request.delete("$MINE/${txt.url_part(s.deleting)}"))
         },
         .Deleted(r) => {
             s.busy = false
             if r is .Err(_) { s.trouble = "Couldn't delete the script. Try again." }
             else { s.forgotten = s.deleting.clone() }
             s.deleting = ""
-            c.fetch("mine", MINE)
+            s.asked.fetch(mut c, "mine", web.Request.get(MINE))
         },
         .Open(p) => {
             s.reading = .Off
@@ -364,7 +411,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             if event == "offline" { s.away = true }
             else if event == "online" || event == "visible" {
                 if event == "online" { s.away = false }
-                if s.place.library() { c.fetch("mine", MINE) }
+                if s.place.library() { s.asked.fetch(mut c, "mine", web.Request.get(MINE)) }
             } else if s.reading is .Speaking(b) {
                 if event == "done" { s.read_on(b + 1) }
                 else { s.reading = .Off; s.trouble = "Couldn't read aloud on this device." }
@@ -373,7 +420,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     }
 }
 
-pub fn islands(mut b: web.Bundle) { b.add(web.Part.from("lines", init, draw, on)) }
+pub fn app() -> web.App<State, Msg, ()> { web.App.from("lines", init, draw, on).on_mount(mount).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }

@@ -215,8 +215,8 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    A shortcut with keys held is `app.shortcut("z", web.ShortcutOptions { ctrl: true })`: Bus's Undo test checks Ctrl+Z
    restores a trip, and that Ctrl+Z does nothing once there's nothing to take back. A navigate is
    `app.navigations() == [(url, replace)]` (School's test), not `c.host` (refused).
-   Write at least one `listen` test and one `TestApp` test, as School does. Never drop an assertion that still can be made. Dance's tests only call `on` with `web.Cmds.new<Msg>()`, and need no change.
-   Write at least one `listen` test and one `TestApp` test, as School does. Two traps Discuss hit: `let` is mutable until it's borrowed
+   A shortcut that isn't declared shows only as nothing happening, so its "not heard" check needs a state the key would change: Lines' Escape on the lines is checked against `jump` (its step moves the page), not `adding`. An app whose `listen` declares no timers (Lines) has no timer test to write: its shortcuts' TestApp tests are its `listen` tests.
+   Write at least one `listen` test and one `TestApp` test, as School does. Never drop an assertion that still can be made. Dance's tests only call `on` with `web.Cmds.new<Msg>()`, and need no change. Two traps Discuss hit: `let` is mutable until it's borrowed
    (`let mut s` is refused; write `let s = …` then `s.left = 5`), and a test that binds its TestApp to `app` can't call `app()` again
    in that test (name the first `page`). `app.fetches()` lists every fetch since the app opened, answered or not: an id that's still waiting is `app.pending_fetches()[i].0`. And a `State { … }` literal keeps the defaults of what it doesn't name: `reading` starts `true`, so a timer test of a quiet page writes `reading: false`. Each `listen` call in a test gets its own State. Never drop an assertion that still can be made. Dance's tests only call `on` with `web.Cmds.new<Msg>()`, and need no change.
 7. **Its page.** `apps/<app>/public/` JS (adapter.js) talks to the island only through `web/blood-web/start.js` and hidden fields;
@@ -310,7 +310,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U14 | openspaces | 13/8/1/0/1, 788 | **landed** (live updates: the stream stays in `adapter.js`, so no `sub.events`; eight keys in `asked`; `where-N`/`demo-N` by `heard_as(s, …)`; the look timer and the opening address in `listen`/`mount`) |
 | U15 | trmnl | 8/5/3/1/0, 1029 | **landed** (five keys in `asked`; its three timers and Escape in `listen`; `main_el` → `main`) |
 | U16 | sayings | 8/8/2/1/1, 1359 | **landed** (eight named keys in `asked`, and each write under its own key; the look-again and poll timers, and Escape while a form is open, in `listen`; the address opened on is read in `mount`; a browser check for Escape) |
-| U17 | lines | 11/6/0/6/1, 644 | Six shortcuts |
+| U17 | lines | 11/6/0/6/1, 644 | **landed** (six keys in `asked`; its six shortcuts in `listen`, under the `if`s they had in `draw`; the address read in `mount`; `main_el` → `main`; its step helpers shared by keys and buttons) |
 | U18 | hali | 14/8/2/1/1, 1085 | |
 | U19 | vault | 23/10/2/0/0, 1147 | hard. **landed** |
 | U20 | list | 23/11/4/3/1, 1705 | **landed**. hard: springs, `web.net.events` → `sub.events`, the shine (`data-shine`) and motion suites |
@@ -380,3 +380,7 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
   `blood test` 744 passed; `sayings/` good in both browsers. Its `sayings-main` WebKit shot can show the loading line (see step 8), which
   `main` does too.
 - 2026-12-31: U16 landed: Sayings. Its Escape skips a focused field as the old runtime's did (`ignore_inputs`, the default, in both).
+- 2026-12-31: U17 ready (`task-U17`): Lines on blood-web `6c5bf35` and `asked`, its six shortcuts in `listen`. Its six screenshots, both
+  browsers, are byte-identical to `main`'s (`../bb-baseline`, database `bb_task_base`, each browser run on its own), so nothing looked wrong
+  that the port changed: the practice settings row clips "From: t" on `main` too.
+- 2026-12-31: U17 landed: Lines.
