@@ -1,7 +1,7 @@
 namespace client
 
 @derive(Copy)
-pub enum VaultMsg { Open, Lock, Add, More, Pick(u64), Discard(u64), Pause, Resume, Cancel, Show(u64), DropClip(u64), Camera, Links, StopLink(u64), LinksDone }
+pub enum VaultMsg { Open, Lock, Add, More, Pick(u64), Discard(u64), Pause, Resume, Cancel, Show(u64), DropClip(u64), Camera, Links, StopLink(u64), LinksDone, Trash, Restore(u64) }
 
 @derive(std.Json)
 pub struct PendingOriginal { pub id: str, pub name: str }
@@ -42,7 +42,16 @@ pub struct Vault {
     pub clips: Vec<ClipPending> = [],
     /// The links still working, while they're looking at them.
     pub links: Option<Vec<SharedLink>> = .None,
+    /// What's in the trash, while they're looking at it.
+    pub trash: Option<Vec<Trashed>> = .None,
 }
+
+/// Something deleted, until it goes for good on `until`.
+@derive(std.Json)
+pub struct Trashed { pub id: str, pub kind: str, pub name: str, pub deleted_by: str, pub until: str, pub thumb: str = "" }
+
+@derive(std.Json)
+priv struct TrashList { items: Vec<Trashed> }
 
 /// A link showing one item to anyone who has it, until `until`. `id` stops it.
 @derive(std.Json)
@@ -55,7 +64,7 @@ priv struct SharedLinks { links: Vec<SharedLink> }
 priv struct LinkMade { link: str, until: str }
 
 /// What a viewer offers to do with what it shows.
-priv fn viewer_tools() -> Vec<kit.FilmAction> { [kit.FilmAction { key: "share", label: "Share" }] }
+priv fn viewer_tools() -> Vec<kit.FilmAction> { [kit.FilmAction { key: "share", label: "Share" }, kit.FilmAction { key: "delete", label: "Delete" }] }
 
 /// What `/api/vault/items/<id>/file` answers.
 @derive(std.Json)
@@ -74,7 +83,7 @@ priv fn Model.vault_take(mut m: Model, body: str, append: bool) {
     if l.locked { m.vault_hide() }
     let viewing: Option<u64> = if l.locked { .None } else { m.vault.viewing }
     if !append || l.locked { m.vault = Vault { locked: l.locked, has_passkey: l.has_passkey, pending: l.pending.clone(), relists, viewing, clips: l.clips.clone(),
-        links: if l.locked { .None } else { m.vault.links.clone() } } }
+        links: if l.locked { .None } else { m.vault.links.clone() }, trash: if l.locked { .None } else { m.vault.trash.clone() } } }
     m.vault.more = l.more
     // A page that crossed with an upload can repeat one: each is shown once.
     for item in l.items { if !(m.vault.items.any { had => had.id == item.id }) { m.vault.items.push(item.clone()) } }
@@ -210,6 +219,13 @@ priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
         },
         "clip-dropped" => m.page.look_again(m.vault_path()),
         "links" => if (try std.json.decode<SharedLinks>(a.body)).ok() is .Some(l) { m.vault.links = .Some(l.links.clone()) },
+        "trashed" => {
+            m.vault_hide()
+            m.page.say("Moved to the trash. It can be restored for 30 days.")
+            m.page.look_again(m.vault_path())
+        },
+        "trash" => if (try std.json.decode<TrashList>(a.body)).ok() is .Some(l) { m.vault.links = .None; m.vault.trash = .Some(l.items.clone()) },
+        "restored" => { m.page.say("Restored."); m.page.get("trash", "/api/vault/trash") },
         "link-stopped" => { m.page.say("Stopped sharing."); m.page.get("links", "/api/vault/links") },
         "discard" => { m.vault.busy = .None; m.page.look_again(m.vault_path()) },
         "passkey-make" | "passkey-prove" => m.page.ask(kit.Request { op: a.key.clone(), key: "proof", body: a.body.clone() }),
@@ -266,6 +282,12 @@ pub fn vault_heard(mut m: Model, e: kit.Event) -> bool {
             m.vault_post("share:$i", "items/${item.id}/links", "")
             return true
         },
+        .Key("ViewerTool:delete") => {
+            let .Some(i) = m.vault.viewing else { return true }
+            let .Some(item) = m.vault.items.get_view(i) else { return true }
+            m.page.ask(kit.Request { op: "fetch", key: "trashed", method: "DELETE", path: "/api/vault/items/${item.id}" })
+            return true
+        },
         .Key("ShowPrevious") | .Key("ShowNext") => {
             let .Some(i) = m.vault.viewing else { return true }
             let next = if e is .Key("ShowNext") { i + 1 } else if i > 0 { i - 1 } else { return true }
@@ -297,8 +319,15 @@ pub fn update_vault(mut m: Model, msg: VaultMsg) {
             return
         },
         .Show(i) => { m.vault_show(i); return },
-        .Links => { m.page.get("links", "/api/vault/links"); return },
-        .LinksDone => { m.vault.links = .None; m.lay_out_vault(); return },
+        .Links => { m.vault.trash = .None; m.page.get("links", "/api/vault/links"); return },
+        .LinksDone => { m.vault.links = .None; m.vault.trash = .None; m.page.look_again(m.vault_path()); m.lay_out_vault(); return },
+        .Trash => { m.page.get("trash", "/api/vault/trash"); return },
+        .Restore(i) => {
+            let .Some(trash) = m.vault.trash else { return }
+            let .Some(item) = trash.get_view(i) else { return }
+            m.vault_post("restored", "items/${item.id}/restore", "")
+            return
+        },
         .StopLink(i) => {
             let .Some(links) = m.vault.links else { return }
             let .Some(link) = links.get_view(i) else { return }

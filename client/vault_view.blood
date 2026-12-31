@@ -25,6 +25,16 @@ pub fn Model.lay_out_vault(mut m: Model) {
         let label = if m.vault.has_passkey { "Unlock with fingerprint" } else { "Set up fingerprint" }
         rows.push(.Note("Locked"))
         rows.push(.Line { text: "", buttons: [kit.Button { key: "open", label, msg: .Vault(.Open), kind: .Primary }] })
+    } else if m.vault.trash is .Some(trash) {
+        rows.push(.Heading("Trash"))
+        rows.push(.Line { text: "", buttons: [kit.Button { key: "trash-done", label: "Back to the vault", msg: .Vault(.LinksDone), kind: .Plain }] })
+        for i in 0..trash.len() {
+            let d = trash[i]
+            rows.push(m.page.card_row(if d.name.is_empty() { if d.kind == "video" { "Video" } else { "Photo" } } else { d.name.clone() },
+                "Deleted by ${d.deleted_by}", "Gone for good after ${until_day(d.until)}",
+                [kit.Button { key: "restore-$i", label: "Restore", msg: .Vault(.Restore(i)), kind: .Plain }]))
+        }
+        if trash.is_empty() { rows.push(.Note("The trash is empty.")) }
     } else if m.vault.links is .Some(links) {
         // Every link still working, whoever made it: anyone may stop one.
         rows.push(.Heading("Shared links"))
@@ -73,7 +83,10 @@ pub fn Model.lay_out_vault(mut m: Model) {
         if m.vault.more {
             rows.push(.Line { text: "", buttons: [kit.Button { key: "more", label: "More", msg: .Vault(.More), kind: .Plain }] })
         }
-        rows.push(.Line { text: "", buttons: [kit.Button { key: "links", label: "Shared links", msg: .Vault(.Links), kind: .Plain }] })
+        rows.push(.Line { text: "", buttons: [
+            kit.Button { key: "links", label: "Shared links", msg: .Vault(.Links), kind: .Plain },
+            kit.Button { key: "trash", label: "Trash", msg: .Vault(.Trash), kind: .Plain },
+        ] })
     }
     m.show_rows(move rows)
 }

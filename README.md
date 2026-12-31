@@ -346,6 +346,9 @@ Vault shares one item at a time (`server/vault_shares.blood`): a link to `/s/<to
 SHA-256, that anyone can open without signing in. Its page shows the photo or video and a Download link, nothing else, and
 `/s/<token>/file` sends them to a bucket link signed for five minutes (`Bucket.download_at` signs the name to save as).
 "Shared links" lists every link still working, and anyone in the vault can stop one.
+Delete puts an item in the trash (`server/vault_trash.blood`): off the timeline, its links stopped for good, restorable for 30
+days. After that the next listing of the vault or its trash removes its files and row, at most once an hour (`Shelf.claim`),
+with no loop of its own. A clip cut from it is an item of its own and stays.
 
 ## The display
 

@@ -1,0 +1,79 @@
+/// Deleting puts an item in the trash: it leaves the timeline, its links stop for good, and it can be restored for 30
+/// days. After that it's removed, row and files, the next time anyone opens the vault or its trash, at most once an hour,
+/// so nothing runs in the background. Clips cut from it are items of their own, and stay.
+namespace billding
+
+const VAULT_TRASH_PUT: u32 = 1524
+const VAULT_RESTORE: u32 = 1525
+const VAULT_TRASH: u32 = 1526
+
+/// How long the trash keeps something, and how often it's emptied of what's past that.
+pub const TRASH_DAYS: u64 = 30
+priv const PURGE_EVERY_S: i64 = 3600
+/// How many go for good at once, so one listing isn't held up long.
+priv const PURGE_AT_ONCE: u64 = 25
+
+pub fn vault_trash_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Delete, "/api/vault/items/{id}", VAULT_TRASH_PUT)?
+    work(mut b, .Post, "/api/vault/items/{id}/restore", VAULT_RESTORE)?
+    work(mut b, .Get, "/api/vault/trash", VAULT_TRASH)?
+}
+
+/// Something in the trash: who put it there, and when it goes for good.
+@derive(std.Json)
+priv struct Trashed { id: str, kind: str, name: str, deleted_by: str, until: str, thumb: str = "" }
+
+@derive(std.Json)
+priv struct VaultTrash { items: Vec<Trashed> }
+
+/// Puts item `id` in the trash, and stops every link to it.
+fn vault_trash_put(id: str, who: str) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if !is_uuid(id) { fail no_such("item") }
+    let put = Db.query("vault-trash-put", "UPDATE vault.items SET deleted_at = now(), deleted_by = $$2 WHERE id = $$1 AND deleted_at IS NULL RETURNING id", [t(id), t(who)])?
+    if put.rows.is_empty() { fail no_such("item") }
+    // Links already show nothing while it's in the trash: stopped, they show nothing after it's restored either.
+    Db.query("vault-trash-links", "UPDATE vault.links SET revoked_at = now() WHERE item_id = $$1 AND revoked_at IS NULL", [t(id)])?
+    log("info", "vault-trash", "deleted $id", who)
+    http.Response.status(204)
+}
+
+/// Takes item `id` out of the trash, back where it was. Its old links stay stopped.
+fn vault_restore(id: str, who: str) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if !is_uuid(id) { fail no_such("item") }
+    let back = Db.query("vault-restore", "UPDATE vault.items SET deleted_at = NULL, deleted_by = NULL WHERE id = $$1 AND deleted_at IS NOT NULL RETURNING id", [t(id)])?
+    if back.rows.is_empty() { fail no_such("item in the trash") }
+    log("info", "vault-restore", "restored $id", who)
+    http.Response.status(204)
+}
+
+/// What's in the trash, most recently deleted first.
+fn vault_trash(config: Config, now: i64) -> http.Response needs { Db } fails { DbFailed } {
+    let items: Vec<Trashed> = []
+    for row in Db.query("vault-trash", """
+        SELECT id, kind, name, coalesce(deleted_by, ''), to_json(deleted_at + $$1::int * interval '1 day')#>>'{}', has_thumb::int
+        FROM vault.items WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 1000
+        """, [t("$TRASH_DAYS")])?.rows {
+        let id = text_at(row, 0)
+        items.push(Trashed { id: id.clone(), kind: text_at(row, 1), name: text_at(row, 2), deleted_by: txt.first_name(text_at(row, 3)), until: text_at(row, 4),
+            thumb: if number_at(row, 5) == 1 && config.bucket is .Some(b) { thumb_link(b, id, now) } else { "" } })
+    }
+    http.Response.json(200, VaultTrash { items })
+}
+
+/// Removes for good what's been in the trash longer than it keeps things, if nobody has in the last hour: its files
+/// first, then its row, so a row is never lost while its files are still there.
+fn vault_purge(config: Config, now: i64) needs { Db, Shelf, http.Client, std.sys.Clock, std.sys.Stdio } {
+    let .Some(bucket) = config.bucket else { return }
+    if !Shelf.claim("vault-purge", now, PURGE_EVERY_S) { return }
+    let old = try Db.query("vault-purge-old", "SELECT id FROM vault.items WHERE deleted_at < now() - $$1::int * interval '1 day' ORDER BY deleted_at LIMIT $$2::int",
+        [t("$TRASH_DAYS"), t("$PURGE_AT_ONCE")])
+    let .Ok(found) = old else { return }
+    for row in found.rows {
+        let id = text_at(row, 0)
+        bucket.drop_file("vault/originals/$id")
+        bucket.drop_file("vault/thumbs/$id.jpg")
+        let gone = try Db.query("vault-purge", "WITH c AS (DELETE FROM vault.clips WHERE id = $$1) DELETE FROM vault.items WHERE id = $$1 AND deleted_at IS NOT NULL", [t(id)])
+        if gone.is_err() { log("error", "vault-purge", "couldn't remove $id", ""); return }
+        log("info", "vault-purge", "removed $id for good", "")
+    }
+}

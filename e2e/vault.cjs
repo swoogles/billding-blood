@@ -230,6 +230,47 @@ async function sharing(page, api) {
   sql('DELETE FROM vault.links')
 }
 
+// Deleting puts it in the trash, whose links stop for good, and Restore puts it back. After 30 days it goes for good,
+// files and all, when the vault is next opened; a clip cut from it stays.
+async function trash(page, api) {
+  const { id } = (await api(page, 'GET', '/api/vault')).body.items.find(i => i.name === 'portrait.png')
+  const link = new URL((await api(page, 'POST', `/api/vault/items/${id}/links`)).body.link).pathname.split('/')[2]
+  await tap(page, 'portrait.png')
+  await page.locator('#photos').getByRole('button', { name: 'Delete' }).click()
+  await until('deleting it says it can be restored', async () => (await page.innerText('#news')).includes('Moved to the trash'))
+  await until('and it leaves the timeline', async () => !(await page.locator('#photos').evaluate(d => d.open)) && !(await tree(page)).includes('portrait.png'))
+  check('who deleted it is kept, and its link stopped', sql(`SELECT deleted_by FROM vault.items WHERE id = '${id}'`) === 'ana@example.com' &&
+    sql(`SELECT revoked_at IS NOT NULL FROM vault.links WHERE token_hash = '${sha(link).toString('hex')}'`) === 't')
+  check('nor can it be deleted twice', (await api(page, 'DELETE', `/api/vault/items/${id}`)).status === 404)
+  await tap(page, 'Trash')
+  await until('the trash lists it, who deleted it and when it goes', has(page, 'Trash', 'portrait.png', 'Deleted by Ana', 'Gone for good after'))
+  await tap(page, 'Restore')
+  await until('restoring it says so', async () => (await page.innerText('#news')).includes('Restored') && await has(page, 'The trash is empty')())
+  await tap(page, 'Back to the vault')
+  await until('and it is back where it was', has(page, 'portrait.png', 'bars.webm'))
+  check('with its old link still stopped', sql(`SELECT revoked_at IS NOT NULL FROM vault.links WHERE token_hash = '${sha(link).toString('hex')}'`) === 't')
+  check('only what is in the trash can be restored', (await api(page, 'POST', `/api/vault/items/${id}/restore`)).status === 404)
+
+  const [old, recent, clip] = [7, 8, 9].map(k => `00000000-0000-4000-8000-00000000000${k}`)
+  for (const i of [old, recent]) {
+    held.set(`local/vault/originals/${i}`, { type: 'video/mp4', bytes: Buffer.from('x') })
+    held.set(`local/vault/thumbs/${i}.jpg`, { type: 'image/jpeg', bytes: Buffer.from('x') })
+  }
+  sql(`INSERT INTO vault.items (id, kind, mime, bytes, name, added_by, has_thumb, deleted_at, deleted_by, clip_of) VALUES
+    ('${old}', 'video', 'video/mp4', 1, 'old.mp4', 'ana@example.com', true, now() - interval '31 days', 'ana@example.com', NULL),
+    ('${recent}', 'video', 'video/mp4', 1, 'recent.mp4', 'ana@example.com', true, now() - interval '29 days', 'ana@example.com', NULL),
+    ('${clip}', 'video', 'video/mp4', 1, 'old 0:01–0:02', 'ana@example.com', false, NULL, NULL, '${old}')`)
+  // Emptied at most once an hour, and it was opened a moment ago: a server just started hasn't yet.
+  await down()
+  await up()
+  const listed = (await api(page, 'GET', '/api/vault/trash')).body.items.map(i => i.name)
+  check('after 30 days it goes for good, row and files', sql(`SELECT count(*) FROM vault.items WHERE id = '${old}'`) === '0' &&
+    !held.has(`local/vault/originals/${old}`) && !held.has(`local/vault/thumbs/${old}.jpg`) && !listed.includes('old.mp4'))
+  check('but not before', listed.includes('recent.mp4') && held.has(`local/vault/originals/${recent}`))
+  check('and a clip cut from it stays', sql(`SELECT count(*) FROM vault.items WHERE id = '${clip}' AND deleted_at IS NULL`) === '1')
+  sql(`DELETE FROM vault.items WHERE id IN ('${recent}', '${clip}'); DELETE FROM vault.links`)
+}
+
 // A video is played straight from the bucket through short-lived links, never kept on the device, and asked for again
 // when its link runs out. Locking takes it away.
 async function playback(page, api) {
@@ -454,6 +495,7 @@ async function originals(page, other, api) {
   await viewer(page)
   if (!process.env.BUCKET_NAME) await playback(page, api)
   if (!process.env.BUCKET_NAME) await sharing(page, api)
+  if (!process.env.BUCKET_NAME) await trash(page, api)
   await tap(page, 'Take photo or video')
   await page.setInputFiles('#form input[type=file][capture=environment]:not([multiple])', { ...photo, name: 'camera.jpg' })
   await page.click('#form [value=ok]')

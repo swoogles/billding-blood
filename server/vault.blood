@@ -84,6 +84,7 @@ pub fn vault_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Delete, "/api/vault/clips/{id}", VAULT_CLIP_DROP)?
     vault_upload_routes(mut b)?
     vault_share_routes(mut b)?
+    vault_trash_routes(mut b)?
 }
 
 /// Who unlocked the vault in this browser, and until when (seconds since 1970).
@@ -306,6 +307,8 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         return http.Response.status(204).with_added_header("Set-Cookie", cookie(config, UNLOCK_COOKIE, "", 0))
     }
     let site = vault_site(req)
+    // Emptied of what's been there long enough when it's opened, not by a loop of its own.
+    if unlocked && (route == VAULT_LIST || route == VAULT_TRASH) { vault_purge(config, now) }
     let answer = if route == VAULT_LIST {
         let page = VaultPage { before: asked(query_of(req), "before"), upto: asked(query_of(req), "upto") }
         let none: Vec<VaultItem> = []
@@ -368,6 +371,12 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         vault_links()?
     } else if route == VAULT_LINK_STOP {
         vault_link_stop(req.param(0) ?? "", who)?
+    } else if route == VAULT_TRASH_PUT {
+        vault_trash_put(req.param(0) ?? "", who)?
+    } else if route == VAULT_RESTORE {
+        vault_restore(req.param(0) ?? "", who)?
+    } else if route == VAULT_TRASH {
+        vault_trash(config, now)?
     } else {
         vault_upload(config, req, route, who)?
     };
