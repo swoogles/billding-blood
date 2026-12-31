@@ -1,7 +1,12 @@
 namespace feasts.client
 
-fn response(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
-    .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) })
+fn response(status: u16, body: str) -> Result<web.Response, web.NetError> {
+    .Ok(web.Response { status, headers: [], body: std.bytes.of_str(body) })
+}
+
+/// The answer a host gives a fetch, as `listen` hands it to `on`: by the key it was asked under, with the id it answered by.
+fn heard(move key: str, id: web.RequestId, move result: Result<web.Response, web.NetError>) -> Msg {
+    .Asked(asked.Asked.Reply { key, id, result })
 }
 
 fn kitchen() -> State {
@@ -25,15 +30,26 @@ test "a read already in flight cannot undo a waiting save" {
     let c = web.Cmds.new<Msg>()
     let .Some(r) = s.recipe() else { assert false; return }
     s.save(r, mut c)
-    assert c.host.len() == 2
-    assert c.host[0].url == "/api/recipes?keep"
-    assert c.host[1].method == "PUT" && c.host[1].url == "/api/recipes/r"
+    assert s.asked.sent() == ["PUT /api/recipes?keep", "PUT /api/recipes/r"]
     let op = s.flying[0].clone()
-    assert c.host[1].headers.contains(("X-Op", op.clone()))
-    on(mut s, .Wrote(op, response(202u16, "")), mut c)
+    assert s.asked.inflight[1].req.headers.contains(("X-Op", op.clone()))
+    let id = s.asked.inflight[1].id
+    on(mut s, heard(op.clone(), id, response(202u16, "")), mut c)
     on(mut s, .Got(response(200u16, "{\"recipes\":[]}")), mut c)
     assert s.waiting == 1 && s.recipe().is_some()
-    assert c.host[2].url == "/api/recipes?keep"
+    assert s.asked.sent() == ["PUT /api/recipes?keep", "PUT /api/recipes?keep"]
+}
+
+test "a write goes out under its operation id, and the worker's 202 holds it until it's sent" {
+    let s = kitchen()
+    let c = web.Cmds.new<Msg>()
+    let .Some(r) = s.recipe() else { assert false; return }
+    s.save(r, mut c)
+    let op = s.flying[0].clone()
+    let id = s.asked.inflight[1].id
+    on(mut s, heard(op.clone(), id, response(202u16, "")), mut c)
+    // Answered, so it's no longer in flight nor flying, but the worker holds it: counted as waiting, so the page keeps polling.
+    assert s.asked.sent() == ["PUT /api/recipes?keep"] && s.waiting == 1 && s.flying.is_empty() && s.ahead()
 }
 
 test "refusal after reconnect explains the failure and asks for the server copy" {
@@ -42,7 +58,7 @@ test "refusal after reconnect explains the failure and asks for the server copy"
     let c = web.Cmds.new<Msg>()
     on(mut s, .Queued(response(200u16, "{\"waiting\":0,\"refused\":[{\"why\":\"No such recipe\"}]}")), mut c)
     assert s.trouble.contains("No such recipe") && s.waiting == 0
-    assert c.host[0].url == "/api/recipes"
+    assert s.asked.sent() == ["GET /api/recipes"]
 }
 
 test "deletion waits for edits and then goes directly without an operation id" {
@@ -51,10 +67,10 @@ test "deletion waits for edits and then goes directly without an operation id" {
     s.waiting = 1
     s.open(.Delete)
     s.submit("", false, mut c)
-    assert c.host.is_empty()
+    assert s.asked.sent().is_empty()
     s.waiting = 0
     s.submit("", false, mut c)
-    assert c.host[0].method == "DELETE" && c.host[0].headers.is_empty()
+    assert s.asked.sent() == ["DELETE /api/recipes/r"] && s.asked.inflight[0].req.headers.is_empty()
     on(mut s, .Deleted(.Err(.Status(503u16, "Try later"))), mut c)
     assert s.trouble.contains("Try later") && s.recipe().is_some()
 }
@@ -69,7 +85,7 @@ test "a live check protects the cart while the cook makes choices" {
     assert s.basket.picks[0].need.checked
     assert s.basket.picks[1].on
     s.shop(mut c)
-    assert c.host[1].method == "POST" && c.host[1].url == "/api/recipes/r/groceries"
+    assert s.asked.sent() == ["PUT /api/recipes?keep", "POST /api/recipes/r/groceries"]
     assert s.held.book.view.recipes[0].trip.len() == 2
     assert !s.held.book.view.recipes[0].ingredients[1].onList
 }
@@ -85,4 +101,32 @@ test "a declined timer is not offered again on the same dish" {
     on(mut s, .Back, mut c)
     on(mut s, .Forward, mut c)
     assert s.offer == 0 && s.at() == 2
+}
+
+test "a write the worker holds is polled for, each poll under a new name, and not while one is on its way" {
+    let s = kitchen()
+    s.waiting = 1
+    let holding = web.Subs.new<Msg>()
+    listen(s, mut holding)
+    assert holding.timer_ms("poll-0") == .Some(2000u32)
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Poll, mut c)
+    let on_its_way = web.Subs.new<Msg>()
+    listen(s, mut on_its_way)
+    assert s.asked.sent() == ["GET /api/recipes?queued"] && !on_its_way.has_timer("poll-1")
+    on(mut s, .Queued(response(200u16, "{\"waiting\":1}")), mut c)
+    let again = web.Subs.new<Msg>()
+    listen(s, mut again)
+    assert again.timer_ms("poll-1") == .Some(2000u32)
+    on(mut s, .Queued(response(200u16, "{\"waiting\":0}")), mut c)
+    let sent = web.Subs.new<Msg>()
+    listen(s, mut sent)
+    assert !sent.has_timer("poll-2") && s.waiting == 0
+}
+
+test "the address the page opened on is read as a route, and so is one after it" {
+    let app = web.TestApp.new(app(), Opened {}, web.Env { path: "/next/index.html", query: "?show=cook&recipe=r" })?
+    assert app.state().place == Place { screen: "cook", recipe: "r" }
+    app.emit_route("/next/index.html?recipe=q&tag=soups")
+    assert app.state().place == Place { recipe: "q", tag: "soups" }
 }

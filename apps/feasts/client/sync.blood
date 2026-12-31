@@ -3,14 +3,16 @@ namespace feasts.client
 pub const RECIPES: str = "/api/recipes"
 pub const OFFLINE: str = "No connection. Try again when you're online."
 
-pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
-    c.fetch("kept", "$RECIPES?kept")
+pub fn mount(mut s: State, env: web.Env, mut c: web.Cmds<Msg>) {
+    s.asked.fetch(mut c, "kept", web.Request.get("$RECIPES?kept"))
+    // The address the page opened on isn't sent as a route any more, so it's read here as one: a link to a recipe or a tag opens it.
+    on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)
 }
 
 pub fn State.ahead(s: State) -> bool { s.waiting > 0 || !s.flying.is_empty() }
 
-priv fn State.keep(s: State, mut c: web.Cmds<Msg>) {
-    c.fetch("keep", "$RECIPES?keep", web.FetchOptions { method: .Put, body: .Json(std.json.encode(s.held.book.view)) })
+priv fn State.keep(mut s: State, mut c: web.Cmds<Msg>) {
+    s.asked.fetch(mut c, "keep", web.Request { method: .Put, url: "$RECIPES?keep", body: .Json(std.json.encode(s.held.book.view)) })
 }
 
 priv fn State.show(mut s: State, body: str) {
@@ -25,7 +27,7 @@ priv fn State.show(mut s: State, body: str) {
     s.prepare()
 }
 
-pub fn State.kept(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+pub fn State.kept(mut s: State, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<Msg>) {
     if reply is .Ok(r) && r.status == 200u16 { s.show(r.text()) }
     s.poll(mut c)
 }
@@ -33,10 +35,10 @@ pub fn State.kept(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: w
 pub fn State.poll(mut s: State, mut c: web.Cmds<Msg>) {
     s.polls += 1
     s.polling = true
-    c.fetch("queued", "$RECIPES?queued")
+    s.asked.fetch(mut c, "queued", web.Request.get("$RECIPES?queued"))
 }
 
-pub fn State.queued(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+pub fn State.queued(mut s: State, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<Msg>) {
     s.polling = false
     s.started = true
     if reply is .Ok(r) && (try std.json.decode<Queue>(r.text())) is .Ok(q) {
@@ -52,10 +54,10 @@ pub fn State.look(mut s: State, mut c: web.Cmds<Msg>) {
     if !s.started || s.ahead() || !s.deleting.is_empty() { return }
     if s.looking { s.again = true; return }
     s.looking = true
-    c.fetch("view", RECIPES)
+    s.asked.fetch(mut c, "view", web.Request.get(RECIPES))
 }
 
-pub fn State.got(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+pub fn State.got(mut s: State, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<Msg>) {
     s.looking = false
     if s.ahead() || !s.deleting.is_empty() { s.keep(mut c); return }
     match reply {
@@ -74,11 +76,13 @@ pub fn State.got(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: we
 }
 
 /// Only complete replacements carry X-Op. The shared worker stamps X-Made-At and retries in order.
-priv fn State.send(mut s: State, method: web.Method, path: str, body: str, mut c: web.Cmds<Msg>) {
+/// The write is asked under its operation id, so its answer comes back under that key too.
+priv fn State.send(mut s: State, method: web.Method, move path: str, move body: str, mut c: web.Cmds<Msg>) {
     let op = s.id()
     s.flying.push(op.clone())
     s.keep(mut c)
-    c.fetch(op, path, web.FetchOptions { method, body: .Json(body.clone()), headers: [("X-Op", op.clone())] })
+    let write = web.Request.with_header(web.Request { method, url: path, body: .Json(body) }, "X-Op", op.clone())
+    s.asked.fetch(mut c, op, write)
 }
 
 pub fn State.save(mut s: State, r: feasts.Recipe, mut c: web.Cmds<Msg>) {
@@ -97,7 +101,7 @@ pub fn State.shop(mut s: State, mut c: web.Cmds<Msg>) {
     c.navigate(Place { recipe: r.id.clone() }.address(), replace: true)
 }
 
-pub fn State.wrote(mut s: State, key: str, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+pub fn State.wrote(mut s: State, key: str, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<Msg>) {
     s.flying = s.flying.filter(|k: str| -> bool { k != key })
     match reply {
         .Ok(r) => {
@@ -109,7 +113,7 @@ pub fn State.wrote(mut s: State, key: str, reply: Result<web.Reply, web.FetchErr
     s.look(mut c)
 }
 
-pub fn State.deleted(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+pub fn State.deleted(mut s: State, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<Msg>) {
     let id = std.mem.replace(mut s.deleting, "")
     match reply {
         .Ok(_) => {

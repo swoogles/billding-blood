@@ -3,24 +3,13 @@ namespace feasts.client
 pub fn draw(s: State, mut v: web.View<Msg>) {
     // web/blood-web/start.js presses this when the page is shown again or the connection comes back.
     v.div(key: "look", hidden: true) { v => v.attr("data-look", ""); v.button("look", "Look again", .Again) }
-    v.on_route() { move p: Place => .Went(move p) }
-    v.on_fetch("kept") { move reply => .Kept(move reply) }
-    v.on_fetch("view") { move reply => .Got(move reply) }
-    v.on_fetch("queued") { move reply => .Queued(move reply) }
-    v.on_fetch("delete") { move reply => .Deleted(move reply) }
-    v.on_fetch("read") { move reply => .Read(move reply) }
-    for key in s.flying {
-        let k = key.clone()
-        v.on_fetch(key) { move reply => .Wrote(k.clone(), move reply) }
-    }
-    if s.waiting > 0 && !s.polling { v.after("poll-${s.polls}", std.time.seconds(2), .Poll) }
     match s.load {
-        .Loading => v.main_el(key: "loading") { v => v.text("Opening Family Feasts…") },
-        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+        .Loading => v.main(key: "loading") { v => v.text("Opening Family Feasts…") },
+        .SignedOut => v.main(key: "out", class: "note") { v =>
             v.h1() { v => v.text("Family Feasts") }
             v.link(sign_in_at(s.place), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
         },
-        .Failed(why) => v.main_el(key: "error", class: "note") { v =>
+        .Failed(why) => v.main(key: "error", class: "note") { v =>
             v.p(role: "alert") { v => v.text(why) }
             v.button("retry", "Try again", .Again)
         },
@@ -32,7 +21,7 @@ priv fn page(s: State, mut v: web.View<Msg>) {
     let r = s.recipe()
     let show = s.place.screen
     let key = "${s.place.address()}/${s.at()}"
-    v.main_el(key: key) { v =>
+    v.main(key: key) { v =>
         if s.away || s.waiting > 0 {
             v.p(key: "away", role: "status", class: "away") { v =>
                 v.text(txt.dotted([if s.away { "No connection" } else { "" }, if s.waiting > 0 { "${s.waiting} waiting to save" } else { "" }]))

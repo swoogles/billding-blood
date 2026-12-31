@@ -82,9 +82,8 @@ pub fn State.submit(mut s: State, held: str, extra: bool, mut c: web.Cmds<Msg>) 
         .Link => {
             if values[0].trim().is_empty() { s.problem = "Paste a link."; return }
             s.reading = true
-            c.fetch("read", "/api/recipe-link/${s.id()}", web.FetchOptions {
-                method: .Post, body: .Json(std.json.encode(feasts.Link { url: values[0].trim() }))
-            })
+            let id = s.id()
+            s.asked.fetch(mut c, "read", web.Request.post_json("/api/recipe-link/$id", feasts.Link { url: values[0].trim() }))
         },
         .New | .Draft | .Text | .Details => {
             let seed = s.id()
@@ -108,7 +107,7 @@ pub fn State.submit(mut s: State, held: str, extra: bool, mut c: web.Cmds<Msg>) 
             if s.ahead() || !s.deleting.is_empty() { s.problem = "Wait for your changes to finish saving before deleting a recipe."; return }
             let .Some(r) = s.recipe() else { return }
             s.deleting = r.id.clone()
-            c.fetch("delete", "$RECIPES/${txt.url_part(r.id)}", web.FetchOptions { method: .Delete })
+            s.asked.fetch(mut c, "delete", web.Request.delete("$RECIPES/${txt.url_part(r.id)}"))
         },
         .Ingredient(id) => {
             let .Some(r) = s.recipe() else { return }

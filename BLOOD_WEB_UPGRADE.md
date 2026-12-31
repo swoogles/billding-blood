@@ -113,6 +113,9 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    The aborted fetch still answers (`.Err(.Aborted)`), so its arm ignores that as it did before, and its flight stays until then. A
    `State` rebuilt from scratch (`s = State { … }`, as Help's sign-out does) takes `asked` out first with `std.mem.take(mut s.asked)` and
    puts it back in: otherwise the answers still in flight come back with no key and are dropped.
+   A `FetchOptions` with headers is `web.Request.with_header(web.Request { method, url, body: .Json(body) }, "X-Op", op)` (Feasts'
+   `send`). `put_json` and `post_json` take their value by value, so a body that's a field of `s` is written as the literal,
+   `web.Request { method: .Put, url, body: .Json(std.json.encode(s.held.book.view)) }`, which sends the same bytes (Feasts' `keep`).
 4. **Out of `draw`, into `listen`.** Write `pub fn listen(s: State, mut sub: web.Subs<Msg>)`. Every `v.on_fetch("key") { … }` becomes
    one `asked.Reply` arm of `s.asked.listen(mut sub) { … }`, handled in `on` by `s.asked.handle`; `v.on_route { … }` → `sub.route { … }`;
    `v.after(key, wait, msg)` → `sub.after(key, wait, msg)`; `v.on_shortcut(id, key) { … }` → `sub.shortcut(key, msg, …)` (read its
@@ -167,9 +170,14 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
     A stream that an adapter.js opens (Discuss's `web/live.js`, which adapter.js listens with) isn't blood-web's and stays in the
     adapter; only a `web.net.events` moves to `sub.events`. Discuss's `draw` declared three timers (`again-`, `tick-`, `said-`); all
     three moved into `listen` under the `if`s they had in `draw`.
+    A key made at run time that `draw` declared per fetch (Feasts' `for key in s.flying { v.on_fetch(key) … }`, a write under its operation
+    id) isn't a `listen` arm of its own: the `.Asked` arm's catch-all takes it, `_ => { if s.flying.contains(key.clone()) { on(mut s,
+    .Wrote(key, move result), mut c) } }`, and an answer nothing waits on (a `keep` whose reply is ignored) falls through to it too.
 5. **Types.** `Result<web.Reply, web.FetchErr>` → `Result<web.Response, web.NetError>`. `r.text()` and `r.status` stay.
    `FetchErr.NotJson(_)`/`.BadJson(_)` → `NetError.Decode(_)`; `Timeout`, `Aborted`, `Offline`, `Status(code, why)`, `TooLarge`,
-   `NoContent` keep their names. `web.PointerEv` → `web.PointerEvent` (it has `kind: web.PointerKind` now). `v.main_el` → `v.main`. A hand-written `web.Wire` (`schema`, `put`, `take … fails { web.WireError }`) compiles unchanged (Dance's `State`). A struct in `State` that kept a pointer's kind byte (Highlights' `Press`, whose hand-written `web.Wire` added it) is `@derive(Copy, Eq, Show, web.Wire)` with no kind: the view fills it from the event, `Press.of(p)` with `finger: p.kind == .Touch`, so only a finger turns the page (the test that says so stays).
+   `NoContent` keep their names. `web.PointerEv` → `web.PointerEvent` (it has `kind: web.PointerKind` now). `v.main_el` → `v.main`.
+    A helper that moves a parameter into a struct or a `.Json(…)` takes it as `move body: str`; without it `blood check` says
+    `cannot move out of read parameter`. A hand-written `web.Wire` (`schema`, `put`, `take … fails { web.WireError }`) compiles unchanged (Dance's `State`). A struct in `State` that kept a pointer's kind byte (Highlights' `Press`, whose hand-written `web.Wire` added it) is `@derive(Copy, Eq, Show, web.Wire)` with no kind: the view fills it from the event, `Press.of(p)` with `finger: p.kind == .Touch`, so only a finger turns the page (the test that says so stays).
 6. **Tests.** `*_tests.blood` that build replies or call the old names get the same renames: a reply is
    `web.Response { status, headers: [], body: std.bytes.of_str(body) }`. **`Cmds`' commands are private now** (`c.host` is refused),
    so a test can't read what was sent off `c`:
@@ -183,6 +191,9 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
      `sub.timer_ms(key) == .Some(600_000u32)` (timers only: shortcuts and routes are fired on a `TestApp`, step 4).
    - a reply that's already on its way can't be passed straight in: `app.reply_text(app.fetches()[0u64].0, …)` is refused (the borrow
      of `app` is still live), so bind it first: `let posts = app.fetches()[0u64].0`.
+    - a request's headers (`X-Op`) are on its flight: `s.asked.inflight[i].req.headers.contains(("X-Op", op))`, and a `TestApp`'s
+      `app.fetches()[i].1` is the request. To hand a test a reply as `listen` would, build the message:
+      `on(mut s, .Asked(asked.Asked.Reply { key, id: s.asked.inflight[i].id, result }), mut c)` (Feasts' `heard`).
    - the whole app: `web.TestApp.new(app(), props, web.Env { path: "/", query: "?…" })?` (the env is positional: `env: web.Env {…}` is
      refused with `extra_struct_field: env`), then `app.state()`, `app.fetches()`, `app.reply_text(id, 200u16, body)`.
      A route change after open is `app.emit_route("/path?query")` (the `?` goes in the string; it reaches `sub.route`), as
@@ -204,6 +215,10 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
 8. **Check, look, land** as above. Screenshots: `SHOTS=out/shots` keeps both browsers' now, WebKit's as `<name>@webkit.png`. `shot()` in
    `e2e/harness.cjs` does that; a suite that calls `p.screenshot` itself adds `@webkit` when `BROWSER === 'webkit'`, as highlights' pilot
    does, or WebKit overwrites Chromium's. With `SHOTS` set, the pilot's loop makes 111 page loads in one browser (about 15 come before it).
+    An app whose writes queue offline (`X-Op`, the worker's `<app>-next-outbox`) can check the queue in its suite: `p.on('request', …)`
+    records each write's `x-op` the page sent, and the `queue` store of `indexedDB.open('<app>-next-outbox')` lists the operations the
+    worker holds (Feasts' "the two writes wait in the queue under the names the page sent them with"; Bloodwins' helper test reads the
+    same store). "Ordered delivery" and "queue drained" then show they went out once the server is back.
    If it then fails with `WebAssembly.instantiate(): Out of memory` near the 125th, a page is being kept alive. U7 found it in
    `web/bar.js`: `AbortSignal.timeout` on the `/api/apps` fetch holds each page until it fires, so quick loads pile up. It's fixed there
    (the bar clears its own timer once the answer is read). Look at the page's document count (CDP `Memory.getDOMCounters`) before
@@ -278,7 +293,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U10 | help | 4/4/2/1/0, 1262 | **landed** (four fetch keys in `asked`; the look-again and said timers and Escape in `listen`; a change aborts the look through `asked.abort`; the recipe has what it took) |
 | U11 | discuss | 3/8/3/0/1, 1003 | **landed** (eight fetch keys in `asked`; the address read in `mount`; the three timers in `listen`; its live stream stays in adapter.js, as the recipe says; `discuss/` passes twice in both browsers) |
 | U12 | santa | 10/7/0/0/1, 1009 | **landed** (seven keys in `asked`; the look `exchange-N` is heard only while it's the latest (`heard_as` with `changes`); the opening address is read in `mount`) |
-| U13 | feasts | 7/6/1/0/1, 1144 | Queued writes offline |
+| U13 | feasts | 7/6/1/0/1, 1144 | **landed** (five keys in `asked`; each write under its operation id with `X-Op`, heard while it's flying; the poll timer in `listen`; the suite checks the offline queue holds the ops the page sent) |
 | U14 | openspaces | 13/8/1/0/1, 788 | Live updates |
 | U15 | trmnl | 8/5/3/1/0, 1029 | |
 | U16 | sayings | 8/8/2/1/1, 1359 | |
@@ -332,3 +347,8 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
   shots kept in the U12 worktree's `out/`. WebKit's plain `<select>` and Chromium's boxed "Account" on `/` are on `main` too.
   Nothing else looked wrong. The baseline's harness writes WebKit's shots under the same names as Chromium's, so compare `@webkit` ones with it by hand.
 - 2026-12-31: U12 landed: Santa.
+- 2026-12-31: U13 ready (`task-U13`): Feasts on blood-web `6c5bf35` and `asked`. Its fetches are `asked` keys (`kept`, `keep`, `view`, `queued`,
+  `delete`, `read`, and each write under its operation id); its route is `sub.route`, its poll `sub.after("poll-N")` in `listen`, and the
+  address the page opened on is read in `mount`. The offline queue: the suite now checks the worker's queue holds the two writes under
+  the `x-op` names the page sent, and the old 'ordered delivery' and 'queue drained' checks still pass in both browsers.
+- 2026-12-31: U13 landed: Feasts.

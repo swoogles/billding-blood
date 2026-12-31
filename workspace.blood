@@ -1,6 +1,6 @@
 Workspace {
     toolchain: "0.0.28"
-    members: ["migrate", "runner", "physics", "hali", "reel", "txt", "media", "cookbook", "lines", "list", "sayings", "feasts", "school", "bus", "traffic", "highway", "highlights", "bloodwins", "santa", "dance", "dance_ui", "trmnl", "help", "discuss", "openspaces", "ink", "ical", "pdftext", "panel", "server", "apps/asked", "apps/school/client", "apps/vault/client", "apps/traffic/client", "apps/list/client", "apps/dance/client", "apps/bloodwins/client", "apps/help/client", "apps/bus/client", "apps/highlights/client", "apps/discuss/client", "apps/santa/client"]
+    members: ["migrate", "runner", "physics", "hali", "reel", "txt", "media", "cookbook", "lines", "list", "sayings", "feasts", "school", "bus", "traffic", "highway", "highlights", "bloodwins", "santa", "dance", "dance_ui", "trmnl", "help", "discuss", "openspaces", "ink", "ical", "pdftext", "panel", "server", "apps/asked", "apps/school/client", "apps/vault/client", "apps/traffic/client", "apps/list/client", "apps/dance/client", "apps/bloodwins/client", "apps/help/client", "apps/bus/client", "apps/highlights/client", "apps/discuss/client", "apps/santa/client", "apps/feasts/client"]
     grants: [
         Grant { via: ["mcpx", "jose"], source: .Git { url: "https://github.com/jamesward/blood-jwt" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Grant { via: ["mcpx", "http.tls"], source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }

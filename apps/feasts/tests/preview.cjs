@@ -109,6 +109,9 @@ run(async person => {
   check('portrait simplifies', !(await words(p)).includes('Everything else'))
   await tap(p, 'Recipes')
   await until('resume cooking', has(p, 'Cooking now'))
+  // Each write the page sends while offline names itself (X-Op). The worker queues it under that name, and sends it under it when back.
+  const sent = []
+  p.on('request', r => { if (r.method() !== 'GET' && r.headers()['x-op']) sent.push(r.headers()['x-op']) })
   await press(p, 'Add a recipe')
   await press(p, 'Type it in')
   await fill('Ingredients', '2 eggs\n1 tsp salt')
@@ -124,6 +127,11 @@ run(async person => {
   await until('two queued', has(p, '2 waiting', 'On Groceries · 1 item'))
   await p.reload()
   await until('both survive offline reload', has(p, `Eggs ${n}`, '2 waiting', 'On Groceries · 1 item'))
+  const queued = () => p.evaluate(() => new Promise(ok => {
+    const r = indexedDB.open('feasts-next-outbox', 1)
+    r.onsuccess = () => { const all = r.result.transaction('queue').objectStore('queue').getAll(); all.onsuccess = () => { r.result.close(); ok(all.result.map(w => w.op)) } }
+  }))
+  check('the two writes wait in the queue under the names the page sent them with', sent.length === 2 && (await queued()).sort().join() === [...sent].sort().join(), { sent, queued: await queued() })
   await up()
   const eggs = () => sql(`SELECT count(*) FROM feasts.recipes r JOIN list.parts p ON p.recipe_id = r.id WHERE r.title = 'Eggs ${n}' AND r.tags = '{quick,breakfast}'`)
   await until('ordered delivery', () => eggs() === '1', LONG)

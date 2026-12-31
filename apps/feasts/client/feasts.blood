@@ -178,16 +178,20 @@ pub struct State {
     pub offer: u64 = 0
     pub timer: str = ""
     pub running: Vec<str> = []
+    /// The fetches waiting for an answer, each under its key: "kept", "view", "queued", "delete", "read", and a write's operation id.
+    pub asked: asked.Asked = asked.Asked {}
 }
 
 pub enum Msg {
     Went(Place)
-    Kept(Result<web.Reply, web.FetchErr>)
-    Got(Result<web.Reply, web.FetchErr>)
-    Queued(Result<web.Reply, web.FetchErr>)
-    Wrote(str, Result<web.Reply, web.FetchErr>)
-    Deleted(Result<web.Reply, web.FetchErr>)
-    Read(Result<web.Reply, web.FetchErr>)
+    Kept(Result<web.Response, web.NetError>)
+    Got(Result<web.Response, web.NetError>)
+    Queued(Result<web.Response, web.NetError>)
+    Wrote(str, Result<web.Response, web.NetError>)
+    Deleted(Result<web.Response, web.NetError>)
+    Read(Result<web.Response, web.NetError>)
+    /// An answer to any fetch, sent on by its key as one of the above (a write, by its operation id).
+    Asked(asked.Asked.Reply)
     Bridge(str)
     Poll
     Again
@@ -301,6 +305,20 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
                 _ => s.read(0, ""),
             }
         },
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            match key {
+                "kept" => on(mut s, .Kept(move result), mut c),
+                "view" => on(mut s, .Got(move result), mut c),
+                "queued" => on(mut s, .Queued(move result), mut c),
+                "delete" => on(mut s, .Deleted(move result), mut c),
+                "read" => on(mut s, .Read(move result), mut c),
+                // A write's answer, under its operation id, while it's still waiting to be confirmed. Other fetches (a keep) have none.
+                _ => {
+                    if s.flying.contains(key.clone()) { on(mut s, .Wrote(key, move result), mut c) }
+                },
+            }
+        },
         .Poll => s.poll(mut c),
         .Again => s.look(mut c),
         .Bridge(json) => {
@@ -313,12 +331,15 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     }
 }
 
-pub fn part() -> web.Part<State, Msg, Opened> {
-    let p = web.Part.from("feasts", init, draw, on)
-    web.Part.on_mount(move p, mount)
+/// Everything the page hears besides presses and its own bridge: where it is, each fetch's answer, and when to poll for writes
+/// the worker is still holding.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    sub.route { move place: Place => .Went(move place) }
+    s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+    if s.waiting > 0 && !s.polling { sub.after("poll-${s.polls}", std.time.seconds(2), .Poll) }
 }
 
-pub fn islands(mut b: web.Bundle) { b.add(part()) }
+pub fn app() -> web.App<State, Msg, Opened> { web.App.from("feasts", init, draw, on).on_mount(mount).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }
