@@ -123,7 +123,7 @@ priv struct Event { kind: u32, text: str }
 
 pub enum Msg { Heard(str), Press(dance_ui.DanceMsg), Seek(str) }
 
-pub fn init(move _o: web.Empty) -> State { State {} }
+pub fn init(move _o: ()) -> State { State {} }
 
 pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     match msg {
@@ -141,7 +141,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     s.orders = std.mem.take(mut s.m.page.outbox)
 }
 
-pub fn islands(mut b: web.Bundle) { b.add(web.Part.from("dance", init, draw, on)) }
+pub fn app() -> web.App<State, Msg, ()> { web.App.from("dance", init, draw, on) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }

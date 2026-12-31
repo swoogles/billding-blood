@@ -103,7 +103,7 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    `web.App.from("school", init, draw, on).on_mount(mount).listen(listen)`. `web.Empty` is gone: the props type is `()`, and a page
    that writes no `data-bw-props` gets `()` (blood-web decodes empty props as the default). So `init(move _p: web.Empty)` becomes
    `init(move _p: ())`, and a test's `init(web.Empty {})` becomes `init(())`. (Or drop `init` and use `web.App.new(name, draw, on)`,
-   which needs `State: Default`.)
+   which needs `State: Default`.) An app that declares nothing (no `mount`, no `listen`: Dance) is `web.App.from(name, init, draw, on)` alone.
 3. **Fetches.** Every `c.fetch("key", url, web.FetchOptions { … })` becomes a fetch through the shared `asked` helper (U1), which keeps
    the key: `s.asked.fetch(mut c, "key", web.Request.get(url))` or `web.Request.post_json(url, value)`, `.put_json`, `.delete`,
    `web.Request.post(url, .Form(f))`. A function that fetched with only `c` in hand now needs `mut s` (or `mut s.asked`) too.
@@ -151,7 +151,7 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    `requests(s, from)`), since a reply sent straight to `on` never takes its fetch off.
 5. **Types.** `Result<web.Reply, web.FetchErr>` → `Result<web.Response, web.NetError>`. `r.text()` and `r.status` stay.
    `FetchErr.NotJson(_)`/`.BadJson(_)` → `NetError.Decode(_)`; `Timeout`, `Aborted`, `Offline`, `Status(code, why)`, `TooLarge`,
-   `NoContent` keep their names. `web.PointerEv` → `web.PointerEvent` (it has `kind: web.PointerKind` now). `v.main_el` → `v.main`.
+   `NoContent` keep their names. `web.PointerEv` → `web.PointerEvent` (it has `kind: web.PointerKind` now). `v.main_el` → `v.main`. A hand-written `web.Wire` (`schema`, `put`, `take … fails { web.WireError }`) compiles unchanged (Dance's `State`).
 6. **Tests.** `*_tests.blood` that build replies or call the old names get the same renames: a reply is
    `web.Response { status, headers: [], body: std.bytes.of_str(body) }`. **`Cmds`' commands are private now** (`c.host` is refused),
    so a test can't read what was sent off `c`:
@@ -167,7 +167,7 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
      refused with `extra_struct_field: env`), then `app.state()`, `app.fetches()`, `app.reply_text(id, 200u16, body)`.
      A route change after open is `app.emit_route("/path?query")` (the `?` goes in the string; it reaches `sub.route`), as
      Traffic's "the address the page opened on…" test does. An app with no fetches leaves `asked` out.
-   Write at least one `listen` test and one `TestApp` test, as School does. Never drop an assertion that still can be made.
+   Write at least one `listen` test and one `TestApp` test, as School does. Never drop an assertion that still can be made. Dance's tests only call `on` with `web.Cmds.new<Msg>()`, and need no change.
 7. **Its page.** `apps/<app>/public/` JS (adapter.js) talks to the island only through `web/blood-web/start.js` and hidden fields;
    that shouldn't change. If the suite shows a page error from the runtime, compare with School.
 8. **Check, look, land** as above. Screenshots: `SHOTS=out/shots` keeps both browsers' now, WebKit's as `<name>@webkit.png`. In the report, list each `on_fetch` key you moved and where it went.
@@ -220,12 +220,20 @@ the recipe anything a cheaper model would trip on, with the compiler's message a
   `Env`, private `Cmds`). `asked` now keeps each request in flight (`sent()`, `body()`), for tests. `e2e/harness.cjs` names WebKit's
   screenshots apart. School's suites and `page_trouble` pass in both browsers.
 
-### U5–U20 One app each (**open**, after: U4)
+### U5 dance (**ready**, after: U4)
+Empty props; mostly the island: 341 lines, with no fetch, `on_fetch`, timer, shortcut or route.
+- Done: `apps/dance/client` is a member on the `6c5bf35` pin. Its `init` takes `()` (the page writes no props), `islands` and `web.abi.serve`
+  became `app()` and `web.host.dispatch_prod(app(), …)`, and `app()` is `web.App.from("dance", init, draw, on)` with no `mount` or `listen`, since
+  it declares nothing. `view.blood`'s `main_el` is `main`. `dance_ui` and `dance` never used the web package, and the hand-written `Wire` on
+  `State` compiled unchanged, so nothing else moved.
+- Not changed: `motion` (no springs), `data-bw-feat` (no host hooks), `asked` (no fetch), and the page's JS and `index.html`.
+
+### U6–U20 One app each (**open**, after: U4)
 In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lines. Hard ones: a strong model.
 
 | Task | App | Size | Notes |
 | --- | --- | --- | --- |
-| U5 | dance | 0/0/0/0/0, 341 | Empty props; mostly the island |
+| U5 (**ready**) | dance | 0/0/0/0/0, 341 | Empty props; mostly the island. See its section above |
 | U6 | traffic | 0/0/1/0/1, 390 | **landed** (no fetches, so no `asked`; `listen` declares the tick; the address is read in `mount`) |
 | U7 | highlights | 2/1/0/3/1, 385 | Drop `highlights.client.Press`'s own pointer-kind byte: read `web.PointerEvent.kind` |
 | U8 | bloodwins | 4/4/1/0/0, 477 | |

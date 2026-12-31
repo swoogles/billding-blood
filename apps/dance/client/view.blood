@@ -26,7 +26,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         "leaders" => "Who leads", "music" => dance.piece_name(m.dance.place.piece), _ => "Move the Butte",
     }
     let page = "page-$screen"
-    v.main_el(key: page) { v =>
+    v.main(key: page) { v =>
         v.h1() { v => v.text(title) }
         if !m.page.trouble.is_empty() { v.p(role: "alert") { v => v.text(m.page.trouble) } }
         for i in 0..rows.len() {
