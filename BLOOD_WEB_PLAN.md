@@ -1383,8 +1383,16 @@ canvas page at `/`, on the same server, sign-in and data. No server change.
     (`v.on_shortcut`), and "Open <recipe>" in an item's form, a link to Feasts through the bar's address for it (`data-app`, in
     `start.js`; it says so when the person isn't let into Feasts).
   - The bar now uses the canvas page's icons alongside the labels. `tests/shopping.cjs` and `tests/preview.cjs` check all seven actions by accessible name.
-  - The two pages keep their offline copies and queues apart (`list-next-*` against `list.kept.*` and `list.outbox`).
-- **Handwritten JS:** `adapter.js` 41 lines: the seed (3), `start()` (1), and the heads-up through its own worker, `/next/` (subscribe and
+  - None left offline (C7). The worker keeps its copy and queue apart (`list-next-*`), but the adapter brings the canvas page's across on
+    opening (`carry` in `web/blood-web/start.js`) and then removes them: `list.kept.lists` as the kept `/api/lists`, each `list.kept.view
+    <id>` as `/api/lists/<id>` (both drawn with that page's own changes in), and `list.outbox` into the worker's queue under each change's
+    canvas id as `x-op`. That's safe: every path the canvas page queues (`/api/lists…`, `/api/items/…`, `/api/trips/…`) is QUEUED here,
+    with the same bodies, and the canvas outbox already sent that id as `X-Op`, so the server does a change once even if the canvas page's
+    try had reached it (L1). `list.kept.known <id>` (suggestions) stays: this page asks the server for those, never `?kept`. Where this
+    page kept a list of its own already, that stays, and a carried change shows once it's sent. `preview.cjs` ticks flour and adds pears
+    in the canvas page offline, opens this page still offline (pears, "2 waiting to save"), and checks a trigger saw exactly one update
+    and one insert once the server is back, and that the canvas keys are gone, in Chromium and WebKit.
+- **Handwritten JS:** `adapter.js` 59 lines: the seed (3), `start()` (1), bringing the canvas page's copies and queue across (`carry`, 8), and the heads-up through its own worker, `/next/` (subscribe and
   unsubscribe, answered through the hidden `heard` field, 30). The canvas app's own was `app.js` 34 lines.
 
   | Measure | Canvas Lists | blood-web Lists |

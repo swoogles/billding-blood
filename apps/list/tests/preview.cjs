@@ -1,9 +1,10 @@
 // The blood-web Lists (BLOOD_WEB_PLAN.md, Lists), served by the real server beside the canvas page, on a database of its own: the promises
 // of e2e/lists.cjs about the page (adding, ticking, editing, removing, working with no signal, reloading with none, two people, two tabs,
-// a change turned down, signing out), news from others as it happens, and who renamed what.
+// a change turned down, signing out), news from others as it happens, who renamed what, and what the canvas page kept and hadn't sent
+// coming across (C7).
 //   node apps/list/build.mjs && PLAYWRIGHT=… DB_FROM=<template> node apps/list/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
 const { HOME, words, has, press } = require('../../../e2e/next.cjs')('list')
-const { run, up, down, sql, nap, check, until, shot, ready, serverErrors, DB, PORT, LONG } = require('../../../e2e/harness.cjs')
+const { run, up, down, sql, nap, check, until, shot, ready, serverErrors, tree, tap: canvasTap, status: canvasStatus, DB, PORT, LONG } = require('../../../e2e/harness.cjs')
 const { spawn } = require('child_process')
 
 run(async person => {
@@ -147,6 +148,44 @@ run(async person => {
   // The canvas page is still at /, and the two keep their own caches.
   check('the canvas page is still at /', (await (await p.request.get(`${p.site}/`)).text()).includes('surface'))
   check('caches of its own', (await p.evaluate(() => caches.keys())).every(k => k.startsWith('list-next-') || k.startsWith('release-')))
+
+  // Coming across from the canvas page (BLOOD_WEB_TASKS.md, C7): on a device where this page has kept nothing yet, a tick and an add
+  // made with no signal in the canvas page show here with no signal, waiting; once the server is back each is done once, and the
+  // canvas page's copies and queue are gone. A trigger counts every write to the two items.
+  sql(`SET client_min_messages = warning; CREATE TABLE IF NOT EXISTS carried_writes (name text, op text, at timestamptz DEFAULT clock_timestamp());
+    CREATE OR REPLACE FUNCTION count_carried() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO carried_writes (name, op) VALUES (NEW.name, TG_OP); RETURN NEW; END $$;
+    DROP TRIGGER IF EXISTS count_carried ON list.items;
+    CREATE TRIGGER count_carried AFTER INSERT OR UPDATE ON list.items FOR EACH ROW WHEN (NEW.list_id = '${id}' AND NEW.name IN ('flour', 'pears')) EXECUTE FUNCTION count_carried()`)
+  const moved = await person('list.family', 'admin@example.com', at)
+  await until('the new page, once', has(moved, 'dish soap'))
+  await ready(moved)
+  await moved.goto(`${moved.site}/?list=${id}`)
+  await until('the canvas page', async () => (await tree(moved)).includes('dish soap'))
+  await moved.evaluate(() => caches.delete('list-next-data'))
+  check('nothing kept here yet', !(await moved.evaluate(() => caches.has('list-next-data'))))
+  await down()
+  await canvasTap(moved, 'flour')
+  await moved.fill('#add input', 'pears'); await moved.press('#add input', 'Enter')
+  await until('both wait in the canvas page', async () => (await tree(moved)).includes('pears') && /2 waiting/.test(await canvasStatus(moved)))
+  const canvas = () => moved.evaluate(id => ({ outbox: JSON.parse(localStorage.getItem('list.outbox') ?? '[]').map(w => `${w.method} ${w.path}`),
+    view: localStorage.getItem(`list.kept.view ${id}`), lists: localStorage.getItem('list.kept.lists') }), id)
+  const before = await canvas()
+  check('the canvas page kept them', before.outbox.length === 2 && before.outbox[0].endsWith('/check') && before.outbox[1].endsWith('/items') && before.view?.includes('pears') && before.lists?.includes(name), before.outbox)
+  await shot(moved, 'list-canvas-waiting')
+  await moved.goto(`${moved.site}${at}`)
+  await until('opened here with no server, the add is there and both wait', async () => (await has(moved, 'pears', 'In cart (3)')()) && /2 waiting to save/.test(await status(moved)), LONG)
+  const gone = await canvas()
+  check("the canvas page's copies and queue are gone", gone.outbox.length === 0 && gone.view === null && gone.lists === null, gone)
+  check('the worker has its copy as its own', (await moved.evaluate(async id => (await (await caches.open('list-next-data')).match(`/api/lists/${id}`))?.text(), id)) === before.view)
+  await shot(moved, 'list-preview-carried')
+  await up()
+  await until('the server has both', () => sql(`SELECT string_agg(name || checked, ',' ORDER BY name) FROM list.items WHERE list_id='${id}' AND name IN ('flour', 'pears') AND deleted_at IS NULL`) === 'flourtrue,pearsfalse', LONG)
+  await until('nothing waits', async () => await status(moved) === '', LONG)
+  await nap(1500)
+  check('each was done once', sql(`SELECT string_agg(name || ' ' || op, ',' ORDER BY name) FROM carried_writes`) === 'flour UPDATE,pears INSERT', sql(`SELECT string_agg(name || ' ' || op || ' ' || at, ', ') FROM carried_writes`))
+  check('and the canvas keys stay gone', JSON.stringify(await canvas()) === JSON.stringify(gone))
+  sql('DROP TRIGGER count_carried ON list.items; DROP FUNCTION count_carried; DROP TABLE carried_writes')
+  await moved.close()
 
   // Signing out forgets what's kept and what waits, so a change made with no signal is never sent.
   await down()

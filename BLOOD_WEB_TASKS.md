@@ -250,7 +250,7 @@ the plan). The lead switches each app when its checks pass; workers build what t
 ### C5 Offline data comes across: Feasts (**done**, medium) — as C3, for `apps/feasts/` (it queues writes: check each is safe to replay).
 ### C6 Offline data comes across: TRMNL (**done**, medium) — as C3, for `apps/trmnl/`. Its copy and queue come across (the canvas
 page queues only `PUT /api/config`, safe to replay); `carry` gained `mend`, which lays the waiting settings over the copy.
-### C7 Offline data comes across: Lists (**open**, medium) — as C3, for `apps/list/` (operation ids and revisions: plan's L0).
+### C7 Offline data comes across: Lists (**done**, medium) — as C3, for `apps/list/` (operation ids and revisions: plan's L0).
 
 ### C8 Help: the 3D moves (**done**, hard)
 - Files: `apps/help/`, and `web/apps/help/depths.js` used as it is if possible.
