@@ -50,7 +50,7 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 6.** (Update this line every time a step is ticked.)
+**Next step: 7.** (Update this line every time a step is ticked.)
 
 ## Checklist
 
@@ -126,7 +126,7 @@ the page sends the key as SPKI from `response.getPublicKey()`.
     wrong challenge, wrong type, wrong RP hash, missing UV flag, a changed byte in the signature, a non-P-256 SPKI.
     Write each test's name as the promise it checks (look at other `*_tests.blood` for the style).
 
-- [ ] **6. Passkey routes and the unlock cookie.** In `server/vault.blood`, using `server/passkey.blood`:
+- [x] **6. Passkey routes and the unlock cookie.** In `server/vault.blood`, using `server/passkey.blood`:
   - The RP id is the request's host (e.g. `vault.billdingsoftware.com`); the origin is `https://<host>`, or
     `http://<host>` for `*.localhost`. A passkey made at one address works only there; that's fine.
   - `POST /api/vault/passkeys/options` and `POST /api/vault/unlock/options`: a random 32-byte challenge, kept single-use
@@ -262,4 +262,5 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | 2026-12-30 | 2 | fc9e95f | Vault's three origins added to the managed CORS rule in `tools/bucket-cors.mjs`, its test and `tools/BUCKET_CORS.md`; `node --test tools/bucket-cors.test.mjs` passes. Not applied to the bucket: that's step 3, Bill's. Step 1's commit corrected to 76728b2 (the old hash was from before a rebase). |
 | 2026-12-30 | 3 | 6d4ffce | At Bill's request the agent applied the CORS rule to the production bucket (preview first; only Vault's three origins added, the unnamed older rule untouched; read back afterwards). Group: Bill chose admins only for now, so no grants or policy were changed: Vault's own rule (group `vault`, plus admins) holds. Add family members to `vault` at auth.<domain>/admin when ready. |
 | 2026-12-30 | 4 | 57e515a | `migrations/vault/V1__vault.sql` (passkeys, items, links, as planned, plus indexes on `passkeys.owner` and `links.item_id`), `vault` in `runner/main.blood`, and in DEPLOY.md step 1. `tools/test-migrate.sh` expected 14 schema histories, already wrong on main since Blood Wins made 15; it now counts the folders in migrations/, and passes. Production gets the tables on the next deploy's release command. |
-| 2026-12-30 | 5 | (this commit) | `server/passkey.blood`: `point_from_spki`, `check_client_data`, `check_authenticator_data`, `check_assertion`, failing with `PasskeyRefused { why: Refused }` (an enum: NotP256, NotJson, WrongType, WrongChallenge, WrongOrigin, TooShort, WrongSite, NobodyPresent, NobodyVerified, BadSignature). Two choices beyond the plan: the ceremony is an enum (`Ceremony.Create`/`.Get`), not a string; and SPKI is checked against P-256's whole 26-byte header, not just its length, and `crossOrigin: true` is refused. Fixtures from `tools/passkey-fixture.mjs` (Node's crypto); 9 tests, and one fails when the UV check is taken out. `blood lint` only warns that nothing calls them yet: step 6 does. |
+| 2026-12-30 | 5 | e2010e9 | `server/passkey.blood`: `point_from_spki`, `check_client_data`, `check_authenticator_data`, `check_assertion`, failing with `PasskeyRefused { why: Refused }` (an enum: NotP256, NotJson, WrongType, WrongChallenge, WrongOrigin, TooShort, WrongSite, NobodyPresent, NobodyVerified, BadSignature). Two choices beyond the plan: the ceremony is an enum (`Ceremony.Create`/`.Get`), not a string; and SPKI is checked against P-256's whole 26-byte header, not just its length, and `crossOrigin: true` is refused. Fixtures from `tools/passkey-fixture.mjs` (Node's crypto); 9 tests, and one fails when the UV check is taken out. `blood lint` only warns that nothing calls them yet: step 6 does. |
+| 2026-12-30 | 6 | (this commit) | Routes 1500–1505 in `server/vault.blood`. Challenges: a sealed `vault-challenge` cookie (who, which ceremony, 5 minutes), used once by `Shelf.claim` on its value. Cookies go through `cookie()`, so they're `bb_vault-unlock` locally and `__Host-bb_vault-unlock` in production. Setting up a first fingerprint also unlocks (it took a fingerprint). The first-passkey rule is inside the INSERT, so two at once can't both be someone's first. Answers to the page: `{ locked, has_passkey, items }`; 423 `{ locked: true }`. Unit tests in `server/vault_tests.blood` (gate, first-passkey rule, sign count); `e2e/vault.cjs` has Node play the phone through every route (25 checks: set up, lock, unlock, wrong origin, no UV, replay, a cloned count, another's key, another person's cookie). Locally the suite needs a database with the `vault` schema (`./local-db.sh <name>` and `DB_FROM=<name>`); ship makes its own. |

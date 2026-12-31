@@ -42,19 +42,242 @@ pub fn derived_vault(signing_key: [u8], app: str) -> Vault {
     Vault { key }
 }
 
-// The Vault app, at vault.<domain>: the family's private photos and videos, kept to the `vault` group.
-// For now it answers an empty list; the passkey gate and the items come later.
+// The Vault app, at vault.<domain>: the family's private photos and videos, kept to the `vault` group. Getting in
+// takes signing in and then a passkey, a fingerprint on the phone (passkey.blood checks what it sends). Unlocking
+// leaves a cookie that lasts until an hour goes by with no requests; until then every route but these answers 423.
 
-/// What `/api/vault` answers until the items are there.
-@derive(std.Json)
-priv struct Listed { items: Vec<str> = [] }
+const VAULT_LIST: u32 = 1500
+const VAULT_MAKE_OPTIONS: u32 = 1501
+const VAULT_UNLOCK_OPTIONS: u32 = 1502
+const VAULT_PASSKEY_ADD: u32 = 1503
+const VAULT_UNLOCK: u32 = 1504
+const VAULT_LOCK: u32 = 1505
+
+/// How long an unlock lasts after the last request, and a challenge after it's handed out.
+priv const UNLOCK_SECONDS: i64 = 3600
+priv const CHALLENGE_SECONDS: i64 = 300
+priv const UNLOCK_COOKIE: str = "vault-unlock"
+priv const CHALLENGE_COOKIE: str = "vault-challenge"
 
 pub fn vault_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
-    work(mut b, .Get, "/api/vault", VAULT_ROUTES)?
+    work(mut b, .Get, "/api/vault", VAULT_LIST)?
+    work(mut b, .Post, "/api/vault/passkeys/options", VAULT_MAKE_OPTIONS)?
+    work(mut b, .Post, "/api/vault/unlock/options", VAULT_UNLOCK_OPTIONS)?
+    work(mut b, .Post, "/api/vault/passkeys", VAULT_PASSKEY_ADD)?
+    work(mut b, .Post, "/api/vault/unlock", VAULT_UNLOCK)?
+    work(mut b, .Post, "/api/vault/lock", VAULT_LOCK)?
 }
 
-pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> http.Response
-    needs { std.sys.Stdio } fails { DbFailed, Refusal }
-{
-    http.Response.json(200, Listed { items: [] })
+/// Who unlocked the vault in this browser, and until when (seconds since 1970).
+@derive(std.Json)
+pub struct Unlock { pub email: str, pub until: i64 }
+
+/// A challenge handed to this browser, for one ceremony by one person, until when.
+@derive(std.Json)
+priv struct VaultChallenge { email: str, challenge: str, create: bool, until: i64 }
+
+/// Whether `token`, the unlock cookie, opens the vault for `me` at `now`: it's ours, in time, and theirs.
+pub fn unlock_opens(key: [u8], token: str, me: str, now: i64) -> bool {
+    let .Some(u) = opened<Unlock>(key, UNLOCK_COOKIE, token) else { return false }
+    u.until > now && u.email == canonical_email(me)
 }
+
+/// Whether `me` may add a passkey: their first with just their sign-in, any more only once the vault is unlocked, or
+/// anyone holding their sign-in could add a fingerprint of their own.
+pub fn may_add_passkey(has_one: bool, unlocked: bool) -> bool { !has_one || unlocked }
+
+pub fn unlock_cookie(config: Config, me: str, now: i64) -> str {
+    cookie(config, UNLOCK_COOKIE, sealed(config.signing_key, UNLOCK_COOKIE, Unlock { email: canonical_email(me), until: now + UNLOCK_SECONDS }), UNLOCK_SECONDS)
+}
+
+/// What a passkey is for, here: the host, and the page's own origin (plain http only on a laptop).
+priv struct VaultSite { rp_id: str, origin: str }
+
+priv fn vault_site(req: http.Request) -> VaultSite {
+    let host = req.header("Host") ?? ""
+    let rp_id = hostname_of(host)
+    VaultSite { rp_id: rp_id.clone(), origin: if rp_id == "localhost" || rp_id.ends_with(".localhost") { "http://$host" } else { "https://$rp_id" } }
+}
+
+@derive(std.Json)
+priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<str> = [] }
+
+@derive(std.Json)
+priv struct VaultLocked { locked: bool = true }
+
+/// What the page needs for `navigator.credentials.create`.
+@derive(std.Json)
+priv struct VaultMakeOptions {
+    rp: VaultRp, user: VaultUser, challenge: str,
+    pubKeyCredParams: Vec<VaultKeyKind>, authenticatorSelection: VaultSelection,
+    excludeCredentials: Vec<VaultCredential>, attestation: str = "none", timeout: u64 = 120000,
+}
+@derive(std.Json)
+priv struct VaultRp { id: str, name: str }
+@derive(std.Json)
+priv struct VaultUser { id: str, name: str, displayName: str }
+@derive(std.Json)
+priv struct VaultKeyKind { type: str = "public-key", alg: i64 = -7 }
+@derive(std.Json)
+priv struct VaultSelection { authenticatorAttachment: str = "platform", residentKey: str = "preferred", userVerification: str = "required" }
+@derive(std.Json)
+priv struct VaultCredential { type: str = "public-key", id: str }
+
+/// What the page needs for `navigator.credentials.get`.
+@derive(std.Json)
+priv struct VaultUnlockOptions { rpId: str, challenge: str, allowCredentials: Vec<VaultCredential>, userVerification: str = "required", timeout: u64 = 120000 }
+
+/// What the page sends back, every part base64url: `publicKey` (SPKI) when making one, `signature` when using one.
+@derive(std.Json)
+priv struct VaultProof { id: str, clientDataJSON: str, authenticatorData: str, publicKey: str = "", signature: str = "", label: str = "" }
+
+pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> http.Response
+    needs { Db, Shelf, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    let now = seconds_now()
+    let who = canonical_email(me)
+    let unlocked = unlock_opens(config.signing_key, cookie_in(config, req, UNLOCK_COOKIE), who, now)
+    if route == VAULT_LOCK {
+        log("info", "vault-lock", "locked", who)
+        return http.Response.status(204).with_added_header("Set-Cookie", cookie(config, UNLOCK_COOKIE, "", 0))
+    }
+    let site = vault_site(req)
+    let answer = if route == VAULT_LIST {
+        http.Response.json(200, VaultListed { locked: !unlocked, has_passkey: !passkey_ids(who)?.is_empty() })
+    } else if route == VAULT_MAKE_OPTIONS {
+        let had = passkey_ids(who)?
+        if !may_add_passkey(!had.is_empty(), unlocked) { return vault_locked() }
+        let challenge = fresh_challenge()?
+        let user = std.enc.base64_str(std.crypto.sha256(std.bytes.of_str("vault:$who")), .UrlNoPad)
+        let options = VaultMakeOptions {
+            rp: VaultRp { id: site.rp_id.clone(), name: "Vault" }, user: VaultUser { id: user, name: who.clone(), displayName: who.clone() }, challenge: challenge.clone(),
+            pubKeyCredParams: [VaultKeyKind {}], authenticatorSelection: VaultSelection {}, excludeCredentials: had.map { id => VaultCredential { id: id.clone() } },
+        }
+        http.Response.json(200, options).with_added_header("Set-Cookie", challenge_cookie(config, who, challenge, true, now))
+    } else if route == VAULT_UNLOCK_OPTIONS {
+        let had = passkey_ids(who)?
+        if had.is_empty() { fail asks("Set up your fingerprint first.") }
+        let challenge = fresh_challenge()?
+        let options = VaultUnlockOptions { rpId: site.rp_id.clone(), challenge: challenge.clone(), allowCredentials: had.map { id => VaultCredential { id: id.clone() } } }
+        http.Response.json(200, options).with_added_header("Set-Cookie", challenge_cookie(config, who, challenge, false, now))
+    } else if route == VAULT_PASSKEY_ADD {
+        let proof = sent<VaultProof>(req)?
+        let challenge = challenge_taken(config, req, who, true, now)?
+        let point = add_passkey(site, challenge, proof, who, unlocked)?
+        log("info", "vault-passkey", "added ${point.len()}", who)
+        // Making it took a fingerprint, so the vault is open now.
+        return http.Response.json(200, VaultListed { locked: false, has_passkey: true })
+            .with_added_header("Set-Cookie", cookie(config, CHALLENGE_COOKIE, "", 0))
+            .with_added_header("Set-Cookie", unlock_cookie(config, who, now))
+            .with_header("Cache-Control", "private, no-store")
+    } else if route == VAULT_UNLOCK {
+        let proof = sent<VaultProof>(req)?
+        let challenge = challenge_taken(config, req, who, false, now)?
+        unlock_with(site, challenge, proof, who)?
+        log("info", "vault-unlock", "unlocked", who)
+        return http.Response.json(200, VaultListed { locked: false, has_passkey: true })
+            .with_added_header("Set-Cookie", cookie(config, CHALLENGE_COOKIE, "", 0))
+            .with_added_header("Set-Cookie", unlock_cookie(config, who, now))
+            .with_header("Cache-Control", "private, no-store")
+    } else if !unlocked {
+        return vault_locked()
+    } else {
+        http.Response.status(404)
+    };
+    // While it's open, every answer keeps it open for another hour.
+    let kept = if unlocked { answer.with_added_header("Set-Cookie", unlock_cookie(config, who, now)) } else { answer }
+    kept.with_header("Cache-Control", "private, no-store")
+}
+
+priv fn vault_locked() -> http.Response { http.Response.json(423, VaultLocked {}).with_header("Cache-Control", "private, no-store") }
+
+priv fn fresh_challenge() -> str needs { std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let bytes = std.sys.Random.bytes(32) catch { e => { log("error", "vault-challenge", "no random bytes", "$e"); fail DbFailed {} } }
+    std.enc.base64_str(bytes, .UrlNoPad)
+}
+
+priv fn challenge_cookie(config: Config, who: str, challenge: str, create: bool, now: i64) -> str {
+    cookie(config, CHALLENGE_COOKIE, sealed(config.signing_key, CHALLENGE_COOKIE, VaultChallenge { email: who.clone(), challenge: challenge.clone(), create, until: now + CHALLENGE_SECONDS }), CHALLENGE_SECONDS)
+}
+
+/// The challenge this browser was handed for this ceremony, used up: one that's someone else's, old, or used
+/// already is turned down.
+priv fn challenge_taken(config: Config, req: http.Request, who: str, create: bool, now: i64) -> str needs { Shelf } fails { Refusal } {
+    let stale = Refusal { status: 409, why: "That took too long. Try again." }
+    let .Some(c) = opened<VaultChallenge>(config.signing_key, CHALLENGE_COOKIE, cookie_in(config, req, CHALLENGE_COOKIE)) else { fail stale }
+    if c.email != who || c.create != create || c.until <= now { fail stale }
+    if !Shelf.claim("vault challenge ${c.challenge}", now, CHALLENGE_SECONDS * 2) { fail stale }
+    c.challenge.clone()
+}
+
+/// What base64url `raw` says, at most `most` bytes.
+priv fn vault_decoded(raw: str, most: u64) -> Vec<u8> fails { Refusal } {
+    let .Some(b) = (try std.enc.base64_decode_vec(std.bytes.of_str(raw), .UrlNoPad)).ok() else { fail asks("That fingerprint didn't come through whole. Try again.") }
+    if b.is_empty() || b.len() > most { fail asks("That fingerprint didn't come through whole. Try again.") }
+    b
+}
+
+priv fn vault_refused(r: PasskeyRefused, who: str) -> Refusal needs { std.sys.Stdio } {
+    log("warn", "vault-passkey", "refused: ${r.why}", who)
+    Refusal { status: 403, why: "That fingerprint wasn't accepted here." }
+}
+
+/// The ids of `who`'s passkeys.
+priv fn passkey_ids(who: str) -> Vec<str> needs { Db } fails { DbFailed } {
+    let out: Vec<str> = []
+    for row in Db.query("vault-passkeys", "SELECT id FROM vault.passkeys WHERE owner = $$1 ORDER BY made_at", [t(who)])?.rows { out.push(text_at(row, 0)) }
+    out
+}
+
+/// Checks a new passkey and keeps it. Its point.
+priv fn add_passkey(site: VaultSite, challenge: str, p: VaultProof, who: str, unlocked: bool) -> Vec<u8> needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let id_bytes = vault_decoded(p.id, 1023)?
+    let client = vault_decoded(p.clientDataJSON, 4096)?
+    let data = vault_decoded(p.authenticatorData, 4096)?
+    let count = try {
+        check_client_data(client, .Create, challenge, site.origin)?
+        check_authenticator_data(data, site.rp_id)?
+    } catch { PasskeyRefused { why } => fail vault_refused(PasskeyRefused { why }, who) }
+    let .Some(point) = point_from_spki(vault_decoded(p.publicKey, 200)?) else { fail vault_refused(PasskeyRefused { why: .NotP256 }, who) }
+    let id = std.enc.base64_str(id_bytes, .UrlNoPad)
+    let label = txt.first_chars(txt.squished(p.label), 60)
+    // The first-passkey rule is in the insert, so two at once can't both be someone's first.
+    let sql = """
+        INSERT INTO vault.passkeys (id, owner, public_key, sign_count, label)
+        SELECT $$1, $$2, decode($$3, 'hex'), $$4::bigint, $$5
+        WHERE $$6::boolean OR NOT EXISTS (SELECT 1 FROM vault.passkeys WHERE owner = $$2)
+        ON CONFLICT (id) DO NOTHING RETURNING id
+        """
+    let made = Db.query("vault-passkey-add", sql, [t(id), t(who), t(std.enc.hex_str(point)), t("$count"), t(label), flag(unlocked)])?
+    if made.rows.is_empty() {
+        if unlocked { fail Refusal { status: 409, why: "That fingerprint is set up already." } }
+        fail Refusal { status: 423, why: "Unlock the vault first to add another fingerprint." }
+    }
+    point
+}
+
+/// Checks a passkey's answer to the challenge, and notes its use.
+priv fn unlock_with(site: VaultSite, challenge: str, p: VaultProof, who: str) needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let id = std.enc.base64_str(vault_decoded(p.id, 1023)?, .UrlNoPad)
+    let client = vault_decoded(p.clientDataJSON, 4096)?
+    let data = vault_decoded(p.authenticatorData, 4096)?
+    let signature = vault_decoded(p.signature, 200)?
+    let found = Db.query("vault-passkey", "SELECT encode(public_key, 'hex'), sign_count FROM vault.passkeys WHERE id = $$1 AND owner = $$2", [t(id), t(who)])?
+    if found.rows.is_empty() { fail vault_refused(PasskeyRefused { why: .BadSignature }, who) }
+    let point = std.enc.hex_decode_vec(text_at(found.rows[0], 0)) ?? []
+    let had = number_at(found.rows[0], 1)
+    let count = try {
+        check_client_data(client, .Get, challenge, site.origin)?
+        let n = check_authenticator_data(data, site.rp_id)?
+        check_assertion(point, data, client, signature)?
+        n
+    } catch { PasskeyRefused { why } => fail vault_refused(PasskeyRefused { why }, who) }
+    if !count_moved_on(had, count.to_u64()) {
+        log("warn", "vault-passkey", "sign count went from $had to $count", who)
+        fail Refusal { status: 403, why: "That fingerprint wasn't accepted here." }
+    }
+    let _ = Db.query("vault-passkey-used", "UPDATE vault.passkeys SET sign_count = $$2::bigint, used_at = now() WHERE id = $$1", [t(id), t("$count")])?
+}
+
+/// Whether a sign count went forward, as a passkey's must, so a copied one shows. Synced passkeys always send 0.
+pub fn count_moved_on(had: u64, now: u64) -> bool { (had == 0 && now == 0) || now > had }

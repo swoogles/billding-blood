@@ -23,3 +23,37 @@ test "what's sealed opens again, and is never the same twice" {
 }
 
 test "only 32 bytes of base64 will do for a key" { assert parse_vault("") is .None && parse_vault("not base64!") is .None && parse_vault("AAEC") is .None }
+
+// The Vault app's gate.
+
+priv fn unlock_key() -> Vec<u8> { std.bytes.of_str("a key for tests, 32 bytes or more") }
+
+priv fn unlock_for(email: str, until: i64) -> str { sealed(unlock_key(), "vault-unlock", Unlock { email: email.clone(), until }) }
+
+test "the vault opens only with an unlock cookie that's ours, in time, and for the same person as the session" {
+    let now: i64 = 1_800_000_000
+    assert unlock_opens(unlock_key(), unlock_for("ana@example.com", now + 60), "ana@example.com", now)
+    // No cookie, or one that isn't ours.
+    assert !unlock_opens(unlock_key(), "", "ana@example.com", now)
+    assert !unlock_opens(unlock_key(), "ana@example.com", "ana@example.com", now)
+    assert !unlock_opens(std.bytes.of_str("another key, also 32 bytes or more"), unlock_for("ana@example.com", now + 60), "ana@example.com", now)
+    // Signed for something else, such as a session.
+    assert !unlock_opens(unlock_key(), sealed(unlock_key(), "session", Unlock { email: "ana@example.com", until: now + 60 }), "ana@example.com", now)
+    // An hour with nothing asked.
+    assert !unlock_opens(unlock_key(), unlock_for("ana@example.com", now), "ana@example.com", now)
+    assert !unlock_opens(unlock_key(), unlock_for("ana@example.com", now - 1), "ana@example.com", now)
+    // Another person's, in the same browser.
+    assert !unlock_opens(unlock_key(), unlock_for("ben@example.com", now + 60), "ana@example.com", now)
+    // The session's spelling of an email doesn't matter.
+    assert unlock_opens(unlock_key(), unlock_for("ana@example.com", now + 60), "Ana@Example.com", now)
+}
+
+test "a first fingerprint needs only a sign-in; another needs the vault unlocked" {
+    assert may_add_passkey(false, false) && may_add_passkey(false, true)
+    assert !may_add_passkey(true, false) && may_add_passkey(true, true)
+}
+
+test "a passkey's sign count must go forward, unless it's a synced one that always says 0" {
+    assert count_moved_on(0, 0) && count_moved_on(0, 1) && count_moved_on(7, 8)
+    assert !count_moved_on(7, 7) && !count_moved_on(7, 3) && !count_moved_on(7, 0) && !count_moved_on(1, 0)
+}
