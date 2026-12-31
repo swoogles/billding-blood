@@ -234,7 +234,7 @@ the plan). The lead switches each app when its checks pass; workers build what t
   and check `/` is the canvas page again, offline too. Do it for an app with a worker of its own and push (Help) and one without (School).
 - Switch no app in this task: the list stays empty. Write in the plan how to switch and how to roll back.
 
-### C3 Offline data comes across: the shared part, and Bloodwins (**ready**, medium)
+### C3 Offline data comes across: the shared part, and Bloodwins (**done**, medium)
 - Done: `carry({ app, cache, kept, queued })` in `web/blood-web/start.js` (its comment says how to use it); Bloodwins carries its
   two races. C4–C7: call it from the adapter and open the island after it (`.then(() => import('./blood-boot.js'))`, and drop the
   page's `blood-boot.js` script), as `apps/bloodwins/public/adapter.js` does.
