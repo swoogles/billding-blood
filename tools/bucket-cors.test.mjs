@@ -25,6 +25,9 @@ test("adds all requested origins without changing an unrelated overlapping rule"
     "http://sayings.localhost:8090",
     "https://sayings.billdingsoftware.com",
     "https://discuss.billdingsoftware.com",
+    "https://vault.billdingsoftware.com",
+    "https://vault.blood.billdingsoftware.com",
+    "http://vault.localhost:8090",
   ]) assert.ok(result[1].AllowedOrigins.includes(origin), origin);
 });
 

@@ -1,6 +1,6 @@
 # Bucket CORS operator tool
 
-`node tools/bucket-cors.mjs --bucket BUCKET` reads the current CORS configuration and prints the proposed change; it does not write. The managed rule follows Scala `DanceApp.BrowserOrigins` and `ObjectStore.allowBrowsers`, and adds the canonical Sayings and Discuss sites for handoff. Its origins are:
+`node tools/bucket-cors.mjs --bucket BUCKET` reads the current CORS configuration and prints the proposed change; it does not write. The managed rule follows Scala `DanceApp.BrowserOrigins` and `ObjectStore.allowBrowsers`, and adds the canonical Sayings and Discuss sites for handoff, and Vault's, whose pages upload straight to the bucket. Its origins are:
 
 - `https://dance.blood.billdingsoftware.com`
 - `https://dance.billdingsoftware.com`
@@ -12,6 +12,9 @@
 - `http://sayings.localhost:8090`
 - `https://sayings.billdingsoftware.com`
 - `https://discuss.billdingsoftware.com`
+- `https://vault.billdingsoftware.com`
+- `https://vault.blood.billdingsoftware.com`
+- `http://vault.localhost:8090`
 
 The rule permits GET/PUT/HEAD, any request header, exposes Content-Length and ETag, and caches preflight for one hour. The tool only creates or updates its `billding-blood-browser-origins-v1` ID-tagged rule. Every other rule is preserved exactly, even if its methods or wildcard headers overlap; no rules are coalesced. A malformed CORS response stops the operation before any write.
 

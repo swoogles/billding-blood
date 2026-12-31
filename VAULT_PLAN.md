@@ -50,7 +50,7 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 2.** (Update this line every time a step is ticked.)
+**Next step: 3 (HUMAN).** (Update this line every time a step is ticked.)
 
 ## Checklist
 
@@ -75,7 +75,7 @@ and writes a line in the log at the bottom.
   - `./build.sh` must pass: `tools/apps.mjs` checks the server, client, page folder and suite agree.
   - `blood test server/mcp_tests.blood` must still pass and Vault must **not** be in the MCP list.
 
-- [ ] **2. Bucket CORS rule for Vault's addresses.** Pages upload straight to the bucket, and it only takes uploads from
+- [x] **2. Bucket CORS rule for Vault's addresses.** Pages upload straight to the bucket, and it only takes uploads from
   origins it knows. Add `https://vault.billdingsoftware.com`, `https://vault.blood.billdingsoftware.com` and
   `http://vault.localhost:8090` to the origins in `tools/bucket-cors.mjs`, with its test in `tools/bucket-cors.test.mjs`
   (`node --test tools/bucket-cors.test.mjs`). Read `tools/BUCKET_CORS.md`. Ship.
@@ -258,4 +258,5 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | Date | Step | Commit | Notes |
 |---|---|---|---|
 | 2026-12-30 | plan | — | Plan written. Nothing built yet. |
-| 2026-12-30 | 1 | 7c12ba7 | Registered the app: page folder, server route and registry, client state and screen, and a browser suite (not in the group → 403 and `/ask`; in it → the empty vault). `server/vault.blood` already held the sealing `Vault` (Help and others), so `vault_routes`/`answer_vault` live in that same file. `blood check`, `blood test server/mcp_tests.blood`, `./build.sh` and `node e2e/vault.cjs` pass. `home` and `install` count every app, so their counts went up by one. |
+| 2026-12-30 | 1 | 76728b2 | Registered the app: page folder, server route and registry, client state and screen, and a browser suite (not in the group → 403 and `/ask`; in it → the empty vault). `server/vault.blood` already held the sealing `Vault` (Help and others), so `vault_routes`/`answer_vault` live in that same file. `blood check`, `blood test server/mcp_tests.blood`, `./build.sh` and `node e2e/vault.cjs` pass. `home` and `install` count every app, so their counts went up by one. |
+| 2026-12-30 | 2 | (this commit) | Vault's three origins added to the managed CORS rule in `tools/bucket-cors.mjs`, its test and `tools/BUCKET_CORS.md`; `node --test tools/bucket-cors.test.mjs` passes. Not applied to the bucket: that's step 3, Bill's. Step 1's commit corrected to 76728b2 (the old hash was from before a rebase). |
