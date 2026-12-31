@@ -1,7 +1,7 @@
 namespace client
 
 @derive(Copy)
-pub enum VaultMsg { Open, Lock, Add, More, Pick(u64), Discard(u64), Pause, Resume, Cancel, Show(u64) }
+pub enum VaultMsg { Open, Lock, Add, More, Pick(u64), Discard(u64), Pause, Resume, Cancel, Show(u64), DropClip(u64) }
 
 @derive(std.Json)
 pub struct PendingOriginal { pub id: str, pub name: str }
@@ -12,6 +12,16 @@ priv struct ResumeOriginal { resume: str }
 /// `date` is when it was taken, or else added. `thumb` is a link to its thumbnail for a few minutes, when it has one.
 @derive(std.Json)
 pub struct VaultItem { pub id: str, pub name: str, pub kind: str, pub added_by: str, pub date: str = "", pub thumb: str = "", pub seconds: Option<f64> = .None }
+
+/// A clip of theirs not made yet: `state` is waiting, making or failed, and `note` says why one failed.
+@derive(std.Json)
+pub struct ClipPending { pub id: str, pub name: str, pub state: str, pub note: str = "" }
+
+@derive(std.Json)
+priv struct ClipAsk { from: f64, to: f64, name: str }
+
+/// How soon it looks again while a clip is being made.
+priv const CLIP_LOOK_MS: u64 = 5000
 
 /// How often an open vault lists itself again, so thumbnail links (good for five minutes at least) never run out.
 priv const RELIST_MS: u64 = 240000
@@ -29,6 +39,7 @@ pub struct Vault {
     pub relists: u64 = 0,
     /// The item open in the viewer, so the arrows know where they are.
     pub viewing: Option<u64> = .None,
+    pub clips: Vec<ClipPending> = [],
 }
 
 /// What `/api/vault/items/<id>/file` answers.
@@ -36,7 +47,7 @@ pub struct Vault {
 priv struct OriginalLink { url: str }
 
 @derive(std.Json)
-priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [], pending: Vec<PendingOriginal> = [], more: bool = false }
+priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [], pending: Vec<PendingOriginal> = [], more: bool = false, clips: Vec<ClipPending> = [] }
 
 priv fn Model.vault_take(mut m: Model, body: str, append: bool) {
     let .Some(l) = (try std.json.decode<VaultListed>(body)).ok() else {
@@ -47,13 +58,14 @@ priv fn Model.vault_take(mut m: Model, body: str, append: bool) {
     let relists = m.vault.relists + 1
     if l.locked { m.vault_hide() }
     let viewing: Option<u64> = if l.locked { .None } else { m.vault.viewing }
-    if !append || l.locked { m.vault = Vault { locked: l.locked, has_passkey: l.has_passkey, pending: l.pending.clone(), relists, viewing } }
+    if !append || l.locked { m.vault = Vault { locked: l.locked, has_passkey: l.has_passkey, pending: l.pending.clone(), relists, viewing, clips: l.clips.clone() } }
     m.vault.more = l.more
     // A page that crossed with an upload can repeat one: each is shown once.
     for item in l.items { if !(m.vault.items.any { had => had.id == item.id }) { m.vault.items.push(item.clone()) } }
     if !l.locked && !append {
         m.vault.relists = relists
-        m.page.after("relist:$relists", RELIST_MS)
+        let cutting = m.vault.clips.any { c => c.state != "failed" }
+        m.page.after("relist:$relists", if cutting { CLIP_LOOK_MS } else { RELIST_MS })
     }
     m.vault.busy = .None
     m.page.stage = .Ready
@@ -75,11 +87,22 @@ priv fn Model.vault_show(mut m: Model, i: u64) {
         let id = item.id.clone()
         // Played from the bucket a piece at a time and never kept here, and with nothing to share it by.
         m.page.watch(kit.Film { key: "vault-$id", version: id.clone(), path: "/api/vault/items/$id/file", title: item_title(item), link: "",
-            stream: true, about: about_item(item), before: i > 0, after: i + 1 < m.vault.items.len() })
+            stream: true, about: about_item(item), before: i > 0, after: i + 1 < m.vault.items.len(),
+            actions: [kit.FilmAction { key: "clip", label: "Save as new clip" }] })
     } else {
         m.page.stop_watching()
         m.page.get("photo:$i", "/api/vault/items/${item.id}/file")
     }
+}
+
+/// "0:06 – 0:07.2 · 1.2 s"
+fn clip_span(from: f64, to: f64) -> str { "${clock_of(from)} – ${clock_of(to)} · ${std.f64.round((to - from) * 10.0) / 10.0} s" }
+
+/// "1:04", or "1:04.5" between seconds, as the player says it.
+priv fn clock_of(t: f64) -> str {
+    let n = std.f64.round(t * 10.0).to_u64()
+    let s = n / 10
+    "${s / 60}:${two(s % 60)}${if n % 10 > 0 { ".${n % 10}" } else { "" }}"
 }
 
 priv fn item_title(item: VaultItem) -> str { if item.name.is_empty() { if item.kind == "video" { "Video" } else { "Photo" } } else { item.name.clone() } }
@@ -155,6 +178,11 @@ priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
         return
     }
     match a.key {
+        "clip-saved" => {
+            m.page.say("Making the clip. It will appear beside its video.")
+            m.page.look_again(m.vault_path())
+        },
+        "clip-dropped" => m.page.look_again(m.vault_path()),
         "discard" => { m.vault.busy = .None; m.page.look_again(m.vault_path()) },
         "passkey-make" | "passkey-prove" => m.page.ask(kit.Request { op: a.key.clone(), key: "proof", body: a.body.clone() }),
         "proof" => m.vault_post("opened", if m.vault.has_passkey { "unlock" } else { "passkeys" }, a.body),
@@ -170,6 +198,15 @@ pub fn vault_heard(mut m: Model, e: kit.Event) -> bool {
             if m.page.stage == .Loading { m.page.ask_who(); m.page.look_again("/api/vault") }
         },
         .Answered(a) => m.vault_answer(a),
+        .Filled(f) if f.id.starts_with("clip ") => {
+            let words = txt.words_of(f.id)
+            if words.len() != 4 || m.vault.locked { return true }
+            let from = std.num.parse_f64(words[2]) ?? 0.0
+            let to = std.num.parse_f64(words[3]) ?? 0.0
+            let body = std.json.encode(ClipAsk { from, to, name: f.values.get_cloned(0) ?? "" })
+            m.page.ask(kit.Request { op: "fetch", key: "clip-saved", method: "POST", path: "/api/vault/items/${words[1]}/clips", body })
+            return true
+        },
         .Filled(f) => {
             if m.vault.locked || m.vault.busy.is_some() { return true }
             let about = if f.id.starts_with("resume:") {
@@ -184,6 +221,17 @@ pub fn vault_heard(mut m: Model, e: kit.Event) -> bool {
         },
         .Look { back } => { if back && m.vault.busy.is_none() { m.page.look_again(m.vault_path()) } },
         .Key("FilmClosed") => { m.page.film = ""; m.vault.viewing = .None; return true },
+        .Key(key) if key.starts_with("FilmAct:") => {
+            let .Some((action, part)) = kit.film_act(key) else { return true }
+            let .Some(i) = m.vault.viewing else { return true }
+            let .Some(item) = m.vault.items.get_view(i) else { return true }
+            let .Some(to) = part.to else { return true }
+            if action != "clip" { return true }
+            m.page.show_form(kit.a_form("clip ${item.id} ${part.from} $to", "Save as new clip",
+                "${clip_span(part.from, to)} of ${item_title(item)}, kept as a video of its own. The original stays as it is.", "Save clip",
+                [kit.Field { label: "Name (optional)" }]))
+            return true
+        },
         .Key("ShowPrevious") | .Key("ShowNext") => {
             let .Some(i) = m.vault.viewing else { return true }
             let next = if e is .Key("ShowNext") { i + 1 } else if i > 0 { i - 1 } else { return true }
@@ -215,6 +263,11 @@ pub fn update_vault(mut m: Model, msg: VaultMsg) {
             return
         },
         .Show(i) => { m.vault_show(i); return },
+        .DropClip(i) => {
+            let .Some(clip) = m.vault.clips.get_view(i) else { return }
+            m.page.ask(kit.Request { op: "fetch", key: "clip-dropped", method: "DELETE", path: "/api/vault/clips/${clip.id}" })
+            return
+        },
         .Discard(i) => {
             let .Some(file) = m.vault.pending.get_view(i) else { return }
             m.page.ask(kit.Request { op: "fetch", key: "discard", method: "DELETE", path: "/api/vault/uploads/${file.id}" })

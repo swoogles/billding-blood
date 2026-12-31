@@ -147,6 +147,35 @@ async function loopEditing(page, film, said) {
   await until('Clear forgets it', async () => (await said()).includes('Loop from here') && !(await page.locator('#film .span').count()))
 }
 
+// A part chosen in the player is kept as a clip of its own: asked for once, however often it's asked.
+async function saveClip(page, api, film, id) {
+  const press = name => page.locator('#film').getByRole('button', { name, exact: true }).click()
+  await film('v.pause() ?? (v.currentTime = 6)')
+  await press('Loop from here')
+  await film('v.currentTime = 7.2')
+  await press('To here')
+  await press('Save as new clip')
+  await until('it says what will be kept, and that the original stays', async () => (await page.locator('#form').innerText()).includes('0:06 – 0:07.2 · 1.2 s of bars.webm') &&
+    (await page.locator('#form').innerText()).includes('original stays'))
+  await page.locator('#form input').first().fill('The jump')
+  await page.click('#form [value=ok]')
+  const clip = () => sql(`SELECT id, start_ms, end_ms, name, made_by, state FROM vault.clips WHERE source_id = '${id}'`)
+  await until('asked for, to be cut', async () => clip().endsWith('|6000|7200|The jump|ana@example.com|waiting'))
+  await until('and it says so', async () => (await page.innerText('#news')).includes('Making the clip'))
+  const [clipId] = clip().split('|'), path = `/api/vault/items/${id}/clips`
+  const again = await api(page, 'POST', path, { from: 6, to: 7.2 })
+  check('asking again is the same clip', again.status === 200 && again.body.id === clipId && sql('SELECT count(*) FROM vault.clips') === '1', again)
+  check('half a second at least, within the video, and only of a video', (await api(page, 'POST', path, { from: 6, to: 6.2 })).status === 400 &&
+    (await api(page, 'POST', path, { from: 19, to: 25 })).status === 400 && (await api(page, 'POST', `/api/vault/items/${id.slice(0, -1)}0/clips`, { from: 0, to: 1 })).status === 404)
+  sql(`UPDATE vault.clips SET state = 'failed', note = 'no', tries = 3 WHERE id = '${clipId}'`)
+  check('asking again for one that failed tries it again', (await api(page, 'POST', path, { from: 6, to: 7.2 })).body.state === 'waiting' && sql(`SELECT tries || note FROM vault.clips WHERE id = '${clipId}'`) === '0')
+  const listed = (await api(page, 'GET', '/api/vault')).body.clips
+  check('listed while it is made, with its name', listed.length === 1 && listed[0].name === 'The jump' && listed[0].state === 'waiting', listed)
+  await until('and shown above the timeline', has(page, 'Making clip', 'The jump'))
+  await press('Clear')
+  check('cancelling one not started forgets it', (await api(page, 'DELETE', `/api/vault/clips/${clipId}`)).status === 204 && !(await api(page, 'GET', '/api/vault')).body.clips.length)
+}
+
 // A video is played straight from the bucket through short-lived links, never kept on the device, and asked for again
 // when its link runs out. Locking takes it away.
 async function playback(page, api) {
@@ -186,6 +215,7 @@ async function playback(page, api) {
   }))
   check('and none of it kept on the device', !kept.some(k => k.includes(id)), kept)
   await loopEditing(page, film, said)
+  await saveClip(page, api, film, id)
 
   await due()
   const before = await film('v.src'), times = asked

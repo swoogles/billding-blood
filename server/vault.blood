@@ -57,6 +57,8 @@ const VAULT_ARRIVED: u32 = 1507
 const VAULT_THUMB_TICKET: u32 = 1508
 const VAULT_THUMB_ARRIVED: u32 = 1509
 const VAULT_ORIGINAL: u32 = 1516
+const VAULT_CLIP: u32 = 1517
+const VAULT_CLIP_DROP: u32 = 1518
 
 /// How long an unlock lasts after the last request, and a challenge after it's handed out.
 priv const UNLOCK_SECONDS: i64 = 3600
@@ -78,6 +80,8 @@ pub fn vault_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Post, "/api/vault/thumbs", VAULT_THUMB_TICKET)?
     work(mut b, .Put, "/api/vault/thumbs/{id}", VAULT_THUMB_ARRIVED)?
     work(mut b, .Get, "/api/vault/items/{id}/file", VAULT_ORIGINAL)?
+    work(mut b, .Post, "/api/vault/items/{id}/clips", VAULT_CLIP)?
+    work(mut b, .Delete, "/api/vault/clips/{id}", VAULT_CLIP_DROP)?
     vault_upload_routes(mut b)?
 }
 
@@ -113,7 +117,7 @@ priv fn vault_site(req: http.Request) -> VaultSite {
 }
 
 @derive(std.Json)
-priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [], pending: Vec<VaultPending> = [], more: bool = false }
+priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [], pending: Vec<VaultPending> = [], more: bool = false, clips: Vec<VaultClipping> = [] }
 
 /// `thumb` is a link to its thumbnail, when it has one.
 @derive(std.Json)
@@ -306,7 +310,8 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         let none: Vec<VaultItem> = []
         let (items, more) = if unlocked { vault_items(config, page, now)? } else { (none, false) }
         let pending = if unlocked && page.before.is_empty() { vault_pending(who)? } else { [] }
-        http.Response.json(200, VaultListed { locked: !unlocked, has_passkey: !passkey_ids(who)?.is_empty(), items, pending, more })
+        let clips = if unlocked && page.before.is_empty() { vault_clipping(who)? } else { [] }
+        http.Response.json(200, VaultListed { locked: !unlocked, has_passkey: !passkey_ids(who)?.is_empty(), items, pending, more, clips })
     } else if route == VAULT_MAKE_OPTIONS {
         let had = passkey_ids(who)?
         if !may_add_passkey(!had.is_empty(), unlocked) { return vault_locked() }
@@ -330,7 +335,7 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         log("info", "vault-passkey", "added ${point.len()}", who)
         // Making it took a fingerprint, so the vault is open now.
         let (items, more) = vault_items(config, VaultPage {}, now)?
-        return http.Response.json(200, VaultListed { locked: false, has_passkey: true, items, pending: vault_pending(who)?, more })
+        return http.Response.json(200, VaultListed { locked: false, has_passkey: true, items, pending: vault_pending(who)?, more, clips: vault_clipping(who)? })
             .with_added_header("Set-Cookie", cookie(config, CHALLENGE_COOKIE, "", 0))
             .with_added_header("Set-Cookie", unlock_cookie(config, who, now))
             .with_header("Cache-Control", "private, no-store")
@@ -340,7 +345,7 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         unlock_with(site, challenge, proof, who)?
         log("info", "vault-unlock", "unlocked", who)
         let (items, more) = vault_items(config, VaultPage {}, now)?
-        return http.Response.json(200, VaultListed { locked: false, has_passkey: true, items, pending: vault_pending(who)?, more })
+        return http.Response.json(200, VaultListed { locked: false, has_passkey: true, items, pending: vault_pending(who)?, more, clips: vault_clipping(who)? })
             .with_added_header("Set-Cookie", cookie(config, CHALLENGE_COOKIE, "", 0))
             .with_added_header("Set-Cookie", unlock_cookie(config, who, now))
             .with_header("Cache-Control", "private, no-store")
@@ -352,6 +357,10 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         vault_thumb(config, req, route == VAULT_THUMB_TICKET, who)?
     } else if route == VAULT_ORIGINAL {
         vault_watch(config, req.param(0) ?? "")?
+    } else if route == VAULT_CLIP {
+        vault_clip(req, who)?
+    } else if route == VAULT_CLIP_DROP {
+        vault_clip_drop(req.param(0) ?? "", who)?
     } else {
         vault_upload(config, req, route, who)?
     };

@@ -58,3 +58,77 @@ pub fn make_vault_clip(ffmpeg: str, bucket: Bucket) -> bool needs { Db, http.Cli
     }
     true
 }
+
+/// A part of a video to keep as a clip, in seconds, and what to call it (its source's name and the part, when empty).
+@derive(std.Json)
+priv struct VaultClipAsk { from: f64, to: f64, name: str = "" }
+
+/// One of someone's clips that isn't made yet: waiting or being cut, or failed and saying why.
+@derive(std.Json)
+struct VaultClipping { id: str, name: str, state: str, note: str }
+
+/// Asks for a clip of video `id`. Asking again for the same part is the same clip, and asks again for one that failed.
+fn vault_clip(req: http.Request, who: str) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let source = req.param(0) ?? ""
+    if !is_uuid(source) { fail no_such("item") }
+    let ask = sent<VaultClipAsk>(req)?
+    let found = Db.query("vault-clip-source", "SELECT name, coalesce(seconds, 0) FROM vault.items WHERE id = $$1 AND kind = 'video' AND deleted_at IS NULL", [t(source)])?
+    if found.rows.is_empty() { fail no_such("video") }
+    let seconds = std.num.parse_f64(text_at(found.rows[0], 1)) ?? 0.0
+    let problem = clip_problem(ask.from, ask.to, seconds)
+    if problem is .Some(why) { fail asks(why) }
+    let name = txt.first_chars(txt.squished(ask.name), 200)
+    let named = if name.is_empty() { clip_name(text_at(found.rows[0], 0), ask.from, ask.to) } else { name }
+    let made = Db.query("vault-clip-ask", """
+        INSERT INTO vault.clips (id, source_id, start_ms, end_ms, name, made_by) VALUES ($$1, $$2, $$3::bigint, $$4::bigint, $$5, $$6)
+        ON CONFLICT (made_by, source_id, start_ms, end_ms) DO UPDATE SET
+          state = CASE WHEN clips.state = 'failed' THEN 'waiting' ELSE clips.state END,
+          tries = CASE WHEN clips.state = 'failed' THEN 0 ELSE clips.tries END,
+          note = CASE WHEN clips.state = 'failed' THEN '' ELSE clips.note END, updated_at = now()
+        RETURNING id, name, state, note
+        """, [t(fresh_id("vault-clip")?), t(source), t("${clip_ms(ask.from)}"), t("${clip_ms(ask.to)}"), t(named), t(who)])?
+    let row = made.rows[0]
+    http.Response.json(200, VaultClipping { id: text_at(row, 0), name: text_at(row, 1), state: text_at(row, 2), note: text_at(row, 3) })
+}
+
+/// Forgets a clip that isn't made: one that failed, or one they no longer want. A made one is an item, and goes as items do.
+fn vault_clip_drop(id: str, who: str) -> http.Response needs { Db } fails { DbFailed, Refusal } {
+    let gone = Db.query("vault-clip-drop", "DELETE FROM vault.clips WHERE id = $$1 AND made_by = $$2 AND state IN ('waiting', 'failed') RETURNING id", [t(id), t(who)])?
+    if gone.rows.is_empty() { fail no_such("clip") }
+    http.Response.status(204)
+}
+
+/// Their clips not made yet, oldest first.
+fn vault_clipping(who: str) -> Vec<VaultClipping> needs { Db } fails { DbFailed } {
+    let out: Vec<VaultClipping> = []
+    for row in Db.query("vault-clipping", "SELECT id, name, state, note FROM vault.clips WHERE made_by = $$1 AND state <> 'ready' ORDER BY made_at", [t(who)])?.rows {
+        out.push(VaultClipping { id: text_at(row, 0), name: text_at(row, 1), state: text_at(row, 2), note: text_at(row, 3) })
+    }
+    out
+}
+
+/// What's wrong with keeping `from` to `to` of a video `seconds` long (0 when not known), if anything.
+pub fn clip_problem(from: f64, to: f64, seconds: f64) -> Option<str> {
+    if !std.f64.is_finite(from) || !std.f64.is_finite(to) || from < 0.0 { return .Some("Choose a part of the video.") }
+    if to - from < 0.5 { return .Some("A clip is half a second at least.") }
+    if to - from > LONGEST_CLIP { return .Some("A clip is 15 minutes at most.") }
+    if seconds > 0.0 && to > seconds + 0.5 { return .Some("That's past the end of the video.") }
+    .None
+}
+
+/// "walk 0:06–0:07.2": the source's name without its ending, and the part.
+pub fn clip_name(source: str, from: f64, to: f64) -> str {
+    let dot = source.rfind(".") ?? source.len()
+    let base = if dot > 0 { source[0..dot].clone() } else { source.clone() }
+    "${if base.is_empty() { "Clip" } else { base }} ${clip_clock(from)}–${clip_clock(to)}"
+}
+
+priv fn clip_ms(seconds: f64) -> u64 { (seconds * 1000.0).round().to_u64() }
+
+/// "1:04", or "1:04.5" between seconds.
+priv fn clip_clock(t: f64) -> str {
+    let n = (t * 10.0).round().to_u64()
+    let s = n / 10
+    let tenth = n % 10
+    "${s / 60}:${if s % 60 < 10 { "0" } else { "" }}${s % 60}${if tenth > 0 { ".$tenth" } else { "" }}"
+}

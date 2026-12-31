@@ -36,7 +36,13 @@ pub fn Model.lay_out_vault(mut m: Model) {
                 kit.Button { key: "discard-$i", label: "Cancel", msg: .Vault(.Discard(i)), kind: .Plain },
             ]))
         }
-        if m.vault.items.is_empty() && m.vault.pending.is_empty() { rows.push(.Note("Nothing here yet.")) }
+        for i in 0..m.vault.clips.len() {
+            let c = m.vault.clips[i]
+            let failed = c.state == "failed"
+            rows.push(m.page.card_row(if failed { "Clip couldn't be made" } else { "Making clip…" }, c.name, if failed { c.note.clone() } else { "It will appear beside its video." },
+                if failed || c.state == "waiting" { [kit.Button { key: "drop-clip-$i", label: if failed { "Dismiss" } else { "Cancel" }, msg: .Vault(.DropClip(i)), kind: .Plain }] } else { [] }))
+        }
+        if m.vault.items.is_empty() && m.vault.pending.is_empty() && m.vault.clips.is_empty() { rows.push(.Note("Nothing here yet.")) }
         let month = ""
         let tiles: Vec<kit.Thumb<Msg>> = []
         for i in 0..m.vault.items.len() {

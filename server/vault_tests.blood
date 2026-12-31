@@ -65,3 +65,14 @@ test "a thumbnail's link is the same all through five minutes, and lasts ten fro
     assert thumb_link(b, "one", start + 299) == first && thumb_link(b, "one", start + 300) != first
     assert first.contains("X-Amz-Expires=600") && first.contains("/vault/thumbs/one.jpg?") && thumb_link(b, "two", start) != first
 }
+
+test "a clip is half a second to fifteen minutes, within its video" {
+    assert clip_problem(6.0, 7.2, 20.0).is_none() && clip_problem(0.0, 0.5, 0.0).is_none()
+    assert clip_problem(6.0, 6.4, 20.0) is .Some(_) && clip_problem(-1.0, 3.0, 20.0) is .Some(_)
+    assert clip_problem(0.0, 901.0, 2000.0) is .Some(_) && clip_problem(19.0, 21.0, 20.0) is .Some(_)
+}
+
+test "a clip with no name is called after its video and its part" {
+    assert clip_name("walk.mp4", 6.0, 7.25) == "walk 0:06–0:07.3" && clip_name("", 61.0, 65.0) == "Clip 1:01–1:05"
+    assert clip_name(".hidden", 0.0, 1.0) == ".hidden 0:00–0:01"
+}
