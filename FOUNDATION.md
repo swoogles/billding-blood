@@ -45,7 +45,7 @@ under `web/apps/`; the final column is the browser suite to start with.
 | Help `help` | `Page.viewed`, file chunks, `pdftext`, vault | Private state stays off device; revision checks | `help` |
 | Hali `hali` | Stage rows, `Page.send_photos`, bucket | Album and `reel` Wasm playback | `hali` |
 | Blood Wins `bloodwins` | Stage rows, hero row, keyed `kit.Drawing`s, admin alerts | GitHub stars, lines estimated from code search, lead changes, chart paths | `bloodwins` |
-| Vault `vault` | Common page, account bar, stage rows | The `vault` group, passkeys, the unlock cookie, and the bucket under `vault/` | `vault` |
+| Vault `vault` | Common page, account bar, stage rows, `sendParts`, `web/thumbs.js`, the streamed player (`kit.Film.stream`) | The `vault` group, passkeys, the unlock cookie, and the bucket under `vault/` | `vault` |
 
 ### Where a new feature should go
 

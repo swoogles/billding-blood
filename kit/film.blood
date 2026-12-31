@@ -1,12 +1,17 @@
 /// One video to watch at a time, on top of the page, with a part of it played round and round for learning it, slowly if need be.
-/// The page keeps the whole file on the device, so a loop goes back at once and needs no signal after the first time. web/film.js is the other half.
+/// Usually the page keeps the whole file on the device, so a loop goes back at once and needs no signal after the first time.
+/// A film that's `stream`ed is played from where it's kept instead, a piece at a time, and never kept. web/film.js is the other half.
 ///
 /// [[Page.watch]] opens it. Key("FilmClosed") says it was closed, and Key("FilmLength:<key> <seconds>") how long one is, once it's open.
 /// Key("FilmBeats:<key> <seconds>") says where they moved its counts to begin.
 namespace kit
 
 /// `key` is what it's kept as, and `version` changes when the file does. `path` answers with all of it, or leads to it.
-/// `clip` is where to begin, instead of where they left off. `link` is this app's page of it, which a link to a part of it adds to.
+/// `clip` is where to begin, instead of where they left off. `link` is this app's page of it, which a link to a part of it adds to:
+/// empty for none, and then nothing offers to share it.
+/// With `stream`, `path` answers `{ "url", "seconds" }` instead (the server's `Bucket.streamed`): a link to play from,
+/// asking for any part of it, good for that long. It's asked again whenever that runs out. For files too big or too
+/// private to keep, such as an hour of video.
 @derive(std.Json)
 pub struct Film {
     pub key: str,
@@ -16,6 +21,7 @@ pub struct Film {
     pub link: str,
     pub clip: Option<Clip> = .None,
     pub within: Option<Within> = .None,
+    pub stream: bool = false,
 }
 
 /// The longer thing a film is a part of, such as the song a rehearsal was danced to, so the page can say where in it

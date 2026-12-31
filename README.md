@@ -328,7 +328,9 @@ and poster. Run `node e2e/dance_making.cjs` with ffmpeg and ffprobe to test it.
 
 `Page.watch` (`kit/film.blood`, `web/film.js`) plays one on top of the page. The device keeps the whole file the first time, so it opens
 with no signal, and a part of it can be repeated, moved half a second at either end, slowed down, and shared as a link. Safari takes about half a second
-to start again each time round.
+to start again each time round. A `kit.Film` with `stream: true` is for files too big or too private to keep, such as a long original: its
+`path` answers `Bucket.streamed` (a GET link and how long it lasts), the browser plays it from the bucket by HTTP ranges, nothing is kept, and
+the player asks for a new link before the old one runs out or after one fails, carrying on where it was. An empty `link` leaves out sharing.
 
 ## The display
 

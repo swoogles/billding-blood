@@ -1,12 +1,15 @@
-// Watches one video on top of the page, and plays a part of it round and round: see kit/film.blood. The whole file is
-// kept on the device (files.js), so going back to the start of a part is instant.
+// Watches one video on top of the page, and plays a part of it round and round: see kit/film.blood. Usually the whole
+// file is kept on the device (files.js), so going back to the start of a part is instant. A streamed one is played from
+// a short-lived link instead, and nothing of it is kept.
 import { fetchWhole, keptFile } from './files.js'
 import { counter, keptCounts, keepCounts, STYLES, PLACES, CORNERS, WIDE } from './counts.js'
 
 // The shortest part worth repeating, how far a nudge moves an end, and how much is repeated when only its start is known.
 const SHORTEST = .5, NUDGE = .5, USUAL = 8
 const SPEEDS = [[1, '1×'], [.75, '¾×'], [.5, '½×']]
-const WHY = { 0: "No connection, and this video isn't on this device yet.", 401: 'Sign in to watch this.', 404: "That video isn't there any more." }
+const WHY = { 0: "No connection, and this video isn't on this device yet.", 401: 'Sign in to watch this.', 404: "That video isn't there any more.", 423: 'Unlock to watch this.' }
+// A streamed link is replaced this long before it runs out, and one that fails is asked for again this often before giving up.
+const EARLY = 30_000, AGAIN = 3
 
 const tenths = t => Math.round(t * 10) / 10
 // "1:04", or "1:04.5" between seconds.
@@ -96,6 +99,16 @@ function within({ name, offset, length, track, marks }, video, go) {
   return { el, draw, hops }
 }
 
+// Where a streamed film's path says to play it from, as { status, url, seconds }. Never kept: the link is private.
+async function linkTo(path, stop) {
+  try {
+    const r = await fetch(path, { cache: 'no-store', signal: stop })
+    if (!r.ok) return { status: r.status }
+    const { url, seconds } = await r.json()
+    return url ? { status: 200, url, seconds: seconds > 0 ? seconds : 60 } : { status: 502 }
+  } catch { return { status: 0 } }
+}
+
 // `share` passes on a link, `closed` hears it was closed, `moved` which part is playing (or null), `measured` how long
 // it is, `recounted` where its counts were moved to begin, and `saved` keeps where they were.
 export function films({ share, closed, moved, measured, recounted, saved }) {
@@ -103,7 +116,7 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
 
   function show(film) {
     close()
-    const video = make('video', { controls: true, playsInline: true, preload: 'auto', hidden: true })
+    const video = make('video', { controls: true, playsInline: true, preload: film.stream ? 'metadata' : 'auto', hidden: true })
     // The browser's own full screen shows nothing but the video, so full screen here is of the screen around it,
     // which keeps the counts and these buttons over the picture.
     video.setAttribute('controlslist', 'nofullscreen')
@@ -113,7 +126,7 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
     const part = make('div', { className: 'part' }), speeds = make('div', { className: 'speeds', role: 'group', label: 'Speed' })
     const panel = make('dialog', { id: 'film' },
       make('header', {}, make('h2', { id: 'film-title', textContent: film.title }), button('Close', () => panel.close())),
-      screen, note, part, make('footer', { hidden: true }, speeds, button('Share this part', pass)))
+      screen, note, part, make('footer', { hidden: true }, speeds, ...(film.link ? [button('Share this part', pass)] : [])))
     panel.setAttribute('aria-labelledby', 'film-title')
 
     // `loop` is [from, to]. `mark` is where one is to start, until its end is known.
@@ -357,6 +370,8 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
     video.onpause = () => keep(true)
     let last = 0
     function keep(now) {
+      // Letting go of the file goes back to 0, which isn't where they were.
+      if (!url) return
       const at = Math.floor(video.currentTime)
       if (!now && Math.abs(at - last) < 2) return
       last = at
@@ -364,6 +379,8 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
     }
     video.onerror = () => {
       if (!url) return
+      // Most likely its link ran out: a new one, at the same place.
+      if (film.stream && misses++ < AGAIN) return stream(video.readyState ? { at: video.currentTime, playing: !video.paused } : again)
       console.error(JSON.stringify({ stage: 'film', key: film.key, detail: video.error?.message ?? '' }))
       note.hidden = false
       note.textContent = "This browser can't play it."
@@ -371,19 +388,53 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
     video.onloadedmetadata = () => {
       if (isFinite(video.duration)) measured?.(film.key, video.duration)
       if (loop && loop[1] > video.duration) set(loop[0] + SHORTEST < video.duration ? [loop[0], video.duration] : null)
-      jump(film.clip?.from ?? Number(saved.get(place) || 0))
-      play()
+      jump(again?.at ?? film.clip?.from ?? Number(saved.get(place) || 0))
+      if (again?.playing ?? true) play()
+      again = null
     }
 
-    function use(blob) {
-      url = URL.createObjectURL(blob)
-      video.src = url
+    let started = false, again = null
+    function use(src) {
+      url = src
+      video.src = src
+      if (started) return
+      started = true
       video.hidden = panel.querySelector('footer').hidden = false
       note.hidden = true
       draw()
       tick()
     }
     const gone = new AbortController()
+    // Streamed: `path` gives a link that lasts a while. `fresh` is when to stop trusting it, and `again` where to carry on
+    // with the next.
+    let fresh = 0, misses = 0, asking = false
+    async function stream(at) {
+      if (asking) return
+      asking = true
+      const { status, url: link, seconds } = await linkTo(film.path, gone.signal)
+      asking = false
+      if (open !== panel) return
+      if (!link) {
+        release()
+        note.hidden = false
+        note.textContent = status ? WHY[status] ?? "It couldn't be loaded. Close it and try again." : 'Watching this needs a connection.'
+        return
+      }
+      fresh = Date.now() + seconds * 1000 - EARLY
+      again = at
+      use(link)
+    }
+    // Before the browser asks an old link for more, so it never has to fail first.
+    const stale = () => { if (film.stream && url && Date.now() > fresh) stream({ at: video.currentTime, playing: !video.paused }) }
+    video.onseeking = video.onplay = stale
+    video.onplaying = () => { misses = 0 }
+    function release() {
+      const old = url
+      url = ''
+      video.removeAttribute('src')
+      video.load()
+      if (old.startsWith('blob:')) URL.revokeObjectURL(old)
+    }
     async function load() {
       const had = await keptFile(film.key)
       if (had?.version === film.version) return had.blob
@@ -395,18 +446,16 @@ export function films({ share, closed, moved, measured, recounted, saved }) {
       if (!gone.signal.aborted) note.textContent = WHY[status] ?? "It couldn't be loaded. Close it and try again."
       return null
     }
-    load().then(blob => { if (blob && open === panel) use(blob) })
+    if (film.stream) stream(null)
+    else load().then(blob => { if (blob && open === panel) use(URL.createObjectURL(blob)) })
 
     panel.onclose = () => {
       cancelAnimationFrame(frame)
       if (screen.classList.contains('full')) fullScreen(false)
-      if (url) keep(true)
+      keep(true)
       gone.abort()
       video.pause()
-      const old = url
-      url = ''
-      video.removeAttribute('src')
-      if (old) URL.revokeObjectURL(old)
+      release()
       panel.remove()
       if (open === panel) { open = null; closed() }
     }

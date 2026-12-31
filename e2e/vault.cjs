@@ -2,7 +2,7 @@
 // them). Node plays the phone for the route checks. Chrome's virtual authenticator drives the actual page.
 const crypto = require('crypto')
 const fs = require('fs'), path = require('path')
-const { run, sql, check, until, tree, tap, held, hold, uploads, down, up, serverErrors, PORT } = require('./harness.cjs')
+const { run, sql, check, until, tree, tap, held, hold, uploads, down, up, serverErrors, PORT, LONG } = require('./harness.cjs')
 
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 const RP = 'vault.localhost', ORIGIN = `http://${RP}:${PORT}`
@@ -73,6 +73,68 @@ async function thumbnails(page, other, api, choose, list, unreadable) {
   await until('a refused preview leaves a plain tile', has(page, 'no-preview.png'))
   check('the confirmed original still counts', (await page.innerText('#news')).includes('Added 1.') && !(await list(page))[0].has_thumb)
   await page.unroute('**/api/vault/thumbs')
+}
+
+// A video is played straight from the bucket through short-lived links, never kept on the device, and asked for again
+// when its link runs out. Locking takes it away.
+async function playback(page, api) {
+  const film = f => page.evaluate(f => Function('v', `return ${f}`)(document.querySelector('#film video')), f)
+  const said = () => page.innerText('#film')
+  const { id } = (await api(page, 'GET', '/api/vault')).body.items.find(i => i.name === 'bars.webm')
+  const path = `/api/vault/items/${id}/file`
+  const old = await api(page, 'GET', path)
+  const url = new URL(old.body.url)
+  check('a link to watch the original, for fifteen minutes', old.status === 200 && old.body.seconds === 900 &&
+    url.pathname.endsWith(`/vault/originals/${id}`) && url.searchParams.get('X-Amz-Expires') === '900')
+  check('none for an item that is not there', (await api(page, 'GET', '/api/vault/items/00000000-0000-4000-8000-000000000000/file')).status === 404)
+
+  // Every link signed so far runs out, so the first one the player is handed fails. Each after says it lasts 31 s,
+  // which the player takes as one second before it should ask again.
+  const signed = Date.parse(url.searchParams.get('X-Amz-Date').replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, '$1-$2-$3T$4:$5:$6Z'))
+  await until('a new second', async () => Math.floor(Date.now() / 1000) * 1000 > signed)
+  hold.signedAfter = Math.floor(Date.now() / 1000) * 1000
+  let asked = 0, given = 0
+  await page.route(`**${path}`, async r => {
+    given = Date.now()
+    if (++asked === 1) return r.fulfill({ json: { url: old.body.url, seconds: 31 } })
+    const answer = await r.fetch()
+    r.fulfill({ response: answer, json: { ...await answer.json(), seconds: 31 } })
+  })
+  const due = () => until('the last link is due to be replaced', async () => Date.now() > given + 1000)
+  const ranges = hold.ranges
+  await tap(page, 'Watch')
+  await until('an expired link is replaced, and it plays from the bucket', () => film("v.currentTime > .3 && !v.paused && v.src.startsWith('http')"), LONG)
+  check('asking for parts of it', asked === 2 && hold.ranges > ranges, { asked, ranges: hold.ranges })
+  const words = await said()
+  check('with the same controls, and nothing to share it by', words.includes('Repeat from here') && words.includes('½×') && !words.includes('Share'))
+  const kept = await page.evaluate(() => new Promise(done => {
+    const r = indexedDB.open('files', 1)
+    r.onupgradeneeded = () => r.result.createObjectStore('files')
+    r.onsuccess = () => { const all = r.result.transaction('files').objectStore('files').getAllKeys(); all.onsuccess = () => { done(all.result.map(String)); r.result.close() } }
+  }))
+  check('and none of it kept on the device', !kept.some(k => k.includes(id)), kept)
+
+  await due()
+  const before = await film('v.src')
+  await film('v.pause() ?? (v.currentTime = 12)')
+  await until('a link about to run out is replaced where they were', () => film(`v.src !== ${JSON.stringify(before)} && v.readyState > 0 && Math.abs(v.currentTime - 12) < .2 && v.paused`), LONG)
+  check('asking once more', asked === 3, asked)
+
+  await api(page, 'POST', '/api/vault/lock')
+  await due()
+  await film('v.currentTime = 4')
+  await until('locked, it can get no more of it, and lets go of what it had', async () => (await said()).includes('Unlock to watch this.') && await film("!v.getAttribute('src')"))
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    delete document.hidden
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await until('coming back to a locked vault closes it', async () => !(await page.locator('#film').count()) && await has(page, 'Locked', 'Unlock with fingerprint')())
+  await page.unroute(`**${path}`)
+  hold.signedAfter = 0
+  await tap(page, 'Unlock with fingerprint')
+  await until('unlocked again', has(page, 'bars.webm', 'Lock'))
 }
 
 async function phoneUpload(page, other, api) {
@@ -231,6 +293,7 @@ async function originals(page, other, api) {
     check('confirming twice saves once', (await confirm(page)).status === 204 && (await confirm(page)).status === 204 && (await list(page)).length === 3)
   }
   await thumbnails(page, other, api, choose, list, items)
+  if (!process.env.BUCKET_NAME) await playback(page, api)
   await choose([{ ...photo, name: 'peak.jpg' }, { name: 'skip.txt', mimeType: 'text/plain', buffer: Buffer.from('skip') }])
   await until('a partial batch reports only confirmed files', async () => (await page.innerText('#news')).includes('Added 1 before stopping'))
   await until('the confirmed file remains visible', has(page, 'peak.jpg'))

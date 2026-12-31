@@ -37,9 +37,11 @@ pub fn Model.lay_out_vault(mut m: Model) {
             ]))
         }
         if m.vault.items.is_empty() && m.vault.pending.is_empty() { rows.push(.Note("Nothing here yet.")) }
-        for item in m.vault.items {
-            let name = if item.name.is_empty() { item.kind } else { item.name }
-            rows.push(m.page.card_row("", name, "Added by ${item.added_by}", []))
+        for i in 0..m.vault.items.len() {
+            let item = m.vault.items[i]
+            let name = if item.name.is_empty() { item.kind.clone() } else { item.name.clone() }
+            let buttons: Vec<kit.Button<Msg>> = if item.kind == "video" { [kit.Button { key: "watch-$i", label: "Watch", msg: .Vault(.Watch(i)), kind: .Plain }] } else { [] }
+            rows.push(m.page.card_row("", name, "Added by ${item.added_by}", buttons))
         }
         if m.vault.more {
             rows.push(.Line { text: "", buttons: [kit.Button { key: "more", label: "More", msg: .Vault(.More), kind: .Plain }] })

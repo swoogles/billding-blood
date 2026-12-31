@@ -79,6 +79,16 @@ priv fn hex(bytes: [u8]) -> str {
 
 pub fn Bucket.link(b: Bucket, method: str, key: str, seconds: u64, up: Option<Upload>) -> str needs { std.sys.Clock } { b.link_at(std.sys.Clock.wall(), method, key, seconds, up) }
 
+/// What a streamed `kit.Film`'s path answers: a link a video can play from for `seconds`, fetching any part of it as
+/// it goes (the bucket answers ranges), so nothing has to come down whole. The page asks again when it runs out.
+@derive(std.Json)
+pub struct Streamed {
+    pub url: str,
+    pub seconds: u64,
+}
+
+pub fn Bucket.streamed(b: Bucket, key: str, seconds: u64) -> Streamed needs { std.sys.Clock } { Streamed { url: b.link("GET", key, seconds, .None), seconds } }
+
 /// Requests here hold up every other, so they give up early.
 priv const PATIENCE_THERE: http.ClientTimeout = http.ClientTimeout { connect_ms: 3000, headers_ms: 4000, total_ms: 5000, idle_ms: 3000 }
 

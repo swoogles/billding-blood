@@ -56,10 +56,13 @@ const VAULT_TICKET: u32 = 1506
 const VAULT_ARRIVED: u32 = 1507
 const VAULT_THUMB_TICKET: u32 = 1508
 const VAULT_THUMB_ARRIVED: u32 = 1509
+const VAULT_ORIGINAL: u32 = 1516
 
 /// How long an unlock lasts after the last request, and a challenge after it's handed out.
 priv const UNLOCK_SECONDS: i64 = 3600
 priv const CHALLENGE_SECONDS: i64 = 300
+/// How long a link to watch an original lasts. The player asks for another when it runs out.
+priv const WATCH_SECONDS: u64 = 900
 priv const UNLOCK_COOKIE: str = "vault-unlock"
 priv const CHALLENGE_COOKIE: str = "vault-challenge"
 
@@ -74,6 +77,7 @@ pub fn vault_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Put, "/api/vault/items/{id}", VAULT_ARRIVED)?
     work(mut b, .Post, "/api/vault/thumbs", VAULT_THUMB_TICKET)?
     work(mut b, .Put, "/api/vault/thumbs/{id}", VAULT_THUMB_ARRIVED)?
+    work(mut b, .Get, "/api/vault/items/{id}/file", VAULT_ORIGINAL)?
     vault_upload_routes(mut b)?
 }
 
@@ -177,6 +181,15 @@ priv fn vault_original(config: Config, req: http.Request, ticket: bool, who: str
         VALUES ($$1, $$2, $$3, $$4::bigint, $$5, $$6) ON CONFLICT (id) DO NOTHING
         """, [t(id), t(kind), t(mime), t("${file.size}"), t(file.name), t(who)])?
     http.Response.status(204)
+}
+
+/// A short-lived link to play an original from, never kept on the device (a streamed `kit.Film`).
+priv fn vault_watch(config: Config, id: str) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed, Refusal } {
+    if !is_uuid(id) { fail no_such("item") }
+    let there = first_of(Db.query("vault-original", "SELECT id FROM vault.items WHERE id = $$1 AND deleted_at IS NULL", [t(id)])?)
+    if there.is_none() { fail no_such("item") }
+    let .Some(bucket) = config.bucket else { fail Refusal { status: 503, why: "Storage is unavailable." } }
+    http.Response.json(200, bucket.streamed("vault/originals/$id", WATCH_SECONDS))
 }
 
 // A second ticket for an already saved original. Only the confirmation publishes its dimensions.
@@ -306,6 +319,8 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         vault_original(config, req, route == VAULT_TICKET, who)?
     } else if route == VAULT_THUMB_TICKET || route == VAULT_THUMB_ARRIVED {
         vault_thumb(config, req, route == VAULT_THUMB_TICKET, who)?
+    } else if route == VAULT_ORIGINAL {
+        vault_watch(config, req.param(0) ?? "")?
     } else {
         vault_upload(config, req, route, who)?
     };

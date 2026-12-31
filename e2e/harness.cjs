@@ -67,7 +67,8 @@ const pushAt = path => `http://127.0.0.1:${pusher.address().port}${path}`
 
 // A bucket that takes and gives only by a link signed as S3 would have it, for what the link says. `held` is what's in it, by key;
 // `slow` holds each upload up for a while, and `refuse` is how many to break off. While `halfway` is part of a key, that file is given
-// only half at a time, the rest once `halfway` changes.
+// only half at a time, the rest once `halfway` changes. A link past its X-Amz-Expires is refused, and so is any signed before
+// `signedAfter` (ms), which is how a test makes every link out so far run out at once. `ranges` counts the Range requests answered.
 const held = new Map(), KEEPER = { key: 'test', secret: 'test-secret' }
 const uploads = new Map()
 // One part per page forces even a short upload through ListParts pagination.
@@ -118,7 +119,7 @@ function multipart(q, r, key, given, say) {
     say(200, '<CompleteMultipartUploadResult><ETag>"done"</ETag></CompleteMultipartUploadResult>')
   })
 }
-const hold = { slow: 0, refuse: 0, halfway: '' }
+const hold = { slow: 0, refuse: 0, halfway: '', signedAfter: 0, ranges: 0 }
 function giveHalfway(r, bytes, part) {
   r.setHeader('content-length', bytes.length)
   r.writeHead(200).write(bytes.subarray(0, bytes.length >> 1))
@@ -134,6 +135,8 @@ const keeper = http.createServer((q, r) => {
   const asked = [q.method, url.pathname, query, ...heads.map(h => `${h}:${q.headers[h]}`), '', heads.join(';'), 'UNSIGNED-PAYLOAD'].join('\n')
   const toSign = ['AWS4-HMAC-SHA256', given.get('X-Amz-Date'), scope, crypto.createHash('sha256').update(asked).digest('hex')].join('\n')
   if ([day, zone, 's3', 'aws4_request', toSign].reduce(mac, 'AWS4' + KEEPER.secret).toString('hex') !== signature) { q.resume(); return say(403) }
+  const signedAt = Date.parse((given.get('X-Amz-Date') ?? '').replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, '$1-$2-$3T$4:$5:$6Z'))
+  if (!(signedAt + Number(given.get('X-Amz-Expires')) * 1000 >= Date.now()) || signedAt < hold.signedAfter) { q.resume(); return say(403) }
   if (given.has('uploads') || given.has('uploadId')) {
     if (query !== query.split('&').sort().join('&')) return say(403)
     return multipart(q, r, key, given, say)
@@ -145,7 +148,17 @@ const keeper = http.createServer((q, r) => {
   } else if (q.method === 'DELETE') { held.delete(key); say(204) }
   else if (!held.has(key)) say(404)
   else if (q.method === 'GET' && hold.halfway && key.includes(hold.halfway)) { r.setHeader('content-type', held.get(key).type); giveHalfway(r, held.get(key).bytes, hold.halfway) }
-  else { r.setHeader('content-type', held.get(key).type); r.writeHead(200).end(q.method === 'HEAD' ? undefined : held.get(key).bytes) }
+  else {
+    const { type, bytes } = held.get(key), range = /^bytes=(\d+)-(\d*)$/.exec(q.headers.range ?? '')
+    r.setHeader('content-type', type)
+    r.setHeader('accept-ranges', 'bytes')
+    if (q.method !== 'GET' || !range) return r.writeHead(200).end(q.method === 'HEAD' ? undefined : bytes)
+    const from = Number(range[1]), to = Math.min(bytes.length - 1, range[2] ? Number(range[2]) : bytes.length - 1)
+    if (from >= bytes.length || to < from) { r.setHeader('content-range', `bytes */${bytes.length}`); return say(416) }
+    hold.ranges++
+    r.setHeader('content-range', `bytes ${from}-${to}/${bytes.length}`)
+    r.writeHead(206).end(bytes.subarray(from, to + 1))
+  }
 })
 // Named so that the bucket's name and host together are 127.0.0.1.
 const keeping = () => process.env.BUCKET_NAME ? {} : { AWS_ACCESS_KEY_ID: KEEPER.key, AWS_SECRET_ACCESS_KEY: KEEPER.secret, AWS_ENDPOINT_URL_S3: `http://1:${keeper.address().port}`, AWS_REGION: 'auto', BUCKET_NAME: '127.0.0' }

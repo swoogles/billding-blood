@@ -23,7 +23,7 @@ and writes a line in the log at the bottom.
 | Shows who | "Added by" on each item. The list of share links says who made each. |
 | Look | Name "Vault", a plain icon, listed with the other apps. |
 | Claude/MCP | None. Never add Vault to the MCP allowlist. |
-| Later, not now | Albums, clips cut by the server's ffmpeg (clip, still frame, without sound, GIF, photo crop), links only signed-in people can open, pinning for offline, a smaller playback copy. |
+| Later, not now | Albums, still frames, clips without sound, GIFs, photo crop, links only signed-in people can open, pinning for offline, a smaller playback copy. Clips from a loop were moved forward to 11d–11f at Bill's request (2026-12-31). |
 
 ## Rules for every session
 
@@ -50,8 +50,9 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 11.** Show the thumbnail timeline and open originals. Keep the owner's unfinished uploads
-and their Resume and Cancel controls above the timeline. The first unlocked listing includes them as `pending`.
+**Next step: 11b.** The thumbnail timeline. Video cards already have a temporary Watch button (11a) that opens the
+streamed player; 11c replaces it with the viewer. Keep the owner's unfinished uploads and their Resume and Cancel controls
+above the timeline. The first unlocked listing includes them as `pending`.
 
 ## Checklist
 
@@ -199,18 +200,59 @@ the page sends the key as SPKI from `response.getPublicKey()`.
   Explain that Android can suspend background work. Test interruption mid-part, app switching, reload, wrong file,
   unlocking again and the final thumbnail. Verify that completed parts never have to be sent again.
 
-- [ ] **11. The timeline.** Rows of thumbnails grouped by month, using `kit/pictures.blood` (pictures among rows). The
-  server signs a GET link for each thumbnail for 10 minutes (`Bucket.link`) and sends them with the list.
-  Tapping one opens the viewer: a photo with `Page.show_photos([link])`; a video with `Page.watch` (`kit/film.blood`)
-  on a signed link to the original. The viewer shows the date and "Added by …".
+#### Shared video audit (2026-12-31, before 11a)
 
-- [ ] **12. Camera from inside the app.** A "Take photo or video" button using the same field with `capture`. Nothing else.
+What exists, and what each later step reuses instead of rebuilding:
+
+| Piece | What it does today | Gap for Vault |
+|---|---|---|
+| `kit/film.blood` + `web/film.js` | The one video player: repeat from here / to here, half-second nudges that preview, ½× and ¾×, remembered position, full screen over the page, Dance's counts and song bar (`within`, `beats`) | Fetches the **whole** file with `fetchWhole` into memory and IndexedDB before playing; always shows "Share this part" |
+| `web/files.js` | `fetchWhole`/`keptFile` keep files on the device; `sendStraight`/`sendParts` upload | Keeping is right for Dance offline, wrong for private 4 GB originals |
+| `web/thumbs.js`, `web/photos.js` | Device thumbnails; `showPhotos` opens photos in a dialog | Viewer has no date, attribution or next/previous |
+| `kit/pictures.blood` | Pictures placed among canvas rows (`Row.Picture`/`Row.Photo`) | No grid of tiles yet |
+| `server/bucket.blood`, `server/multipart.blood` | Signed GET/PUT links, multipart | Nothing missing for playback: a signed GET link already honors HTTP ranges |
+| `media/ffmpeg.blood`, `server/dance_making.blood`, `server/discuss_making.blood` | ffmpeg argument builders, one worker loop (`keep_making`) running one job at a time, curl to and from signed links, temp dirs | No cutting; jobs are app tables. ffmpeg can read a signed link with ranges (`-ss` before `-i`), so a clip never needs the whole original |
+
+Direction: one player with optional capabilities. Dance keeps the defaults (kept whole, shareable, counts). Vault turns on
+streaming and leaves sharing off. Dance's counts stay in `within`/`beats` and `web/counts.js`; the general loop controls
+never depend on them.
+
+- [x] **11a. Shared playback for large private originals.** `kit.Film` gains `stream` (play from a short-lived link,
+  asked again when it runs out, never kept on the device) and sharing becomes optional (an empty `link` hides it).
+  Dance's kept, offline playback is unchanged. Vault answers `GET /api/vault/items/{id}/file` with a signed link to the
+  original, behind the unlock gate; closing or locking releases the media. The test bucket serves ranges and refuses
+  expired links. Test Dance and Vault paths.
+- [ ] **11b. Thumbnail timeline.** Tiles grouped by month with shared picture/layout components, pagination without
+  duplicates, placeholders for missing thumbnails, video durations and a video mark. Unfinished uploads keep Resume and
+  Cancel above it. Thumbnail links signed for ten minutes. Auth and unlock gates unchanged.
+- [ ] **11c. Full-screen viewer.** A photo opens the shared photo viewer, a video the shared player. Capture date and
+  "Added by". Next and previous. Landscape and full screen video with controls and progress kept. Back to the timeline
+  at the same scroll position.
+- [ ] **11d. Shared loop-window editing.** Dance's loop, improved for everyone: "Loop from here", "To here", repeat at
+  once, adjust either end while it repeats with automatic preview; start, end and duration visible; half-second and
+  finer nudges; draggable ends on the timeline where practical; speed; stop and reset; a minimum length and boundary
+  checks. The selected interval is exposed through the player API so any app can offer actions for it. Dance's
+  count-based looping keeps working.
+- [ ] **11e. Shared clip generation.** Reusable media processing on the Dance/Discuss ffmpeg worker pattern: a source
+  reference and checked start/end in, an independent playable file out. Audio kept, orientation and reasonable quality
+  kept, exact non-keyframe boundaries, no whole download to the phone, asynchronous with processing/success/failure,
+  safe retries without duplicates, temp files and failed outputs cleaned, within the worker's concurrency limits. App
+  storage and authorization stay outside it. Test duration, audio, orientation, boundaries, failure recovery and that
+  the source is untouched.
+- [ ] **11f. Vault: Save as new clip.** With a loop selected: "Save as new clip", optional name, interval and duration
+  shown, made by 11e with progress, a thumbnail, then an independent timeline item attributed to its maker. The original
+  is unchanged; the clip is viewed, shared and deleted separately, and deleting the original keeps finished clips.
+  Dance can adopt the same API later without depending on Vault.
+
+- [ ] **12. Camera from inside the app.** "Take photo or video" with the existing field's `capture`, through the same
+  resumable upload and thumbnails. Nothing else.
 
 ### Part E: sharing and deleting
 
 - [ ] **13. Expiring share links.** `POST /api/vault/items/<id>/links` makes a token (32 random bytes, base64url),
   stores only its SHA-256, `expires_at` now + 7 days, `made_by` them, and answers the link
   `https://<host>/s/<token>`. The viewer's Share button calls `Page.share(link, …)`, which opens the share sheet.
+  Clips are shared independently.
   - A "Shared links" screen: each live link with its item, who made it, when it expires, and "Stop sharing" (sets `revoked_at`).
   - Tests: a link expires, a revoked link stops, the token is not in the database.
 
@@ -219,38 +261,42 @@ the page sends the key as SPKI from `response.getPublicKey()`.
   `SHORTCUT_ADD`).
   - `/s/<token>`: if the hash matches a link that hasn't expired or been revoked, and whose item isn't deleted, a plain HTML
     page with the photo (`<img>`) or video (`<video controls>`) from `/s/<token>/file`, and a Download link to
-    `/s/<token>/file?download=1`. Nothing else on it: no app name, no bar. Otherwise a plain "This link has expired".
+    `/s/<token>/file?download=1`. Nothing else on it: no app name, no bar, no other items. Otherwise a plain "This link has expired".
   - `/s/<token>/file`: a 302 to a bucket GET link signed for 5 minutes. For downloads, add
     `response-content-disposition=attachment` to what `Bucket.link_at` signs. That's a small, tested addition to
     `server/bucket.blood` (it must be inside the signed query, in sorted order).
   - Limit guesses per IP address with `Shelf.allow`. Never log a token or a signed link.
-  - Tests in `e2e/vault.cjs`: someone not signed in opens a link; after revoke and after expiry they don't.
+  - Tests in `e2e/vault.cjs`: someone not signed in opens a link; after revoke, expiry and deletion they don't.
 
-- [ ] **15. Trash.** Delete in the viewer sets `deleted_at`/`deleted_by` (and the item leaves the timeline and stops its
-  links). A Trash screen lists them with Restore. Anything in the trash more than 30 days is removed for good: its row, and
-  `Bucket.drop_file` for the original and the thumbnail. Do that lazily when the trash or the timeline is loaded, at most
-  once an hour (`Shelf.claim`), so there's no new background loop. Test with a row whose `deleted_at` is 31 days ago.
+- [ ] **15. Trash.** Delete in the viewer sets `deleted_at`/`deleted_by` for photos, videos and clips (the item leaves
+  the timeline and its links stop). A Trash screen lists them with Restore. Anything in the trash more than 30 days is
+  removed for good: its row, and `Bucket.drop_file` for the original, the thumbnail and derived files. Independently saved
+  clips are kept. Do that lazily when the trash or the timeline is loaded, at most once an hour (`Shelf.claim`), so
+  there's no new background loop. Test with a row whose `deleted_at` is 31 days ago.
 
-- [ ] **16. Android "Share → Vault".** Today `tools/site.mjs` only makes a GET share target for text. Add a `share: "files"`
-  option for an app's `app.json`: the manifest's `share_target` becomes `{ action: "/share-in", method: "POST",
-  enctype: "multipart/form-data", params: { files: [{ name: "media", accept: ["image/*", "video/*"] }] } }`, and
-  `web/sw.js` catches that POST, keeps the files (Cache Storage or IndexedDB), and redirects to `/?shared=1`. The page
-  then offers to add them through step 9's upload. Keep all of this free of Vault's name: any app could turn it on.
-  The installed app needs reinstalling once to pick up a new share target; say so in the notice.
+- [ ] **16. Android "Share → Vault".** Reusable file share-target support. Today `tools/site.mjs` only makes a GET share
+  target for text. Add a `share: "files"` option for an app's `app.json`: the manifest's `share_target` becomes
+  `{ action: "/share-in", method: "POST", enctype: "multipart/form-data", params: { files: [{ name: "media", accept: ["image/*", "video/*"] }] } }`,
+  and `web/sw.js` catches that POST, keeps the files (IndexedDB, no extra full copies), and redirects to `/?shared=1`. The
+  page handles sign-in and unlock, then offers to add them through the resumable upload, and clears the kept files after.
+  Test from Google Photos. Keep all of this free of Vault's name. The installed app needs reinstalling once to pick up a
+  new share target; say so in the notice and the docs.
 
-- [ ] **17. HUMAN: the real thing.** Ask Bill to share a video from Google Photos to Vault on the Pixel, watch it, share a
-  link to himself, open it on another device, delete and restore something, and lock it. Write down what he finds as new
-  unticked steps under **Fixes** below.
+- [ ] **17. HUMAN: physical-device testing.** Ask Bill to try on the Pixel: a five-minute video upload while switching
+  apps; a 40-minute upload; interrupted connectivity and recovery; reloading and resuming an unfinished upload; playback
+  and seeking in a long video; creating and adjusting a loop; saving a loop as a clip; sharing a clip to another device;
+  sharing from Google Photos into Vault; deleting, restoring and locking. Write what he finds as new unticked steps under
+  **Fixes** below, and resolve them.
 
 ### Part F: finish the first release
 
-- [ ] **18. Docs.** A short "Vault" section in README.md: what it is, the `vault` group, passkeys and the unlock cookie,
-  where files go, share links, the trash, and that it has no MCP. Add `server/passkey.blood`, `web/passkey.js`,
+- [ ] **18. Docs.** A "Vault" section in README.md (the `vault` group, passkeys and the unlock cookie, where files go,
+  share links, the trash, no MCP) and the shared components: the video player and its options, loop selection, clip
+  processing, resumable uploads and the Android share target. Add `server/passkey.blood`, `web/passkey.js`,
   `web/thumbs.js` and the share-target option to the "Shared by every app" list.
 
-- [ ] **19. A highlight.** Read `AGENTS.md`'s highlight section and the titles in `highlights/posts`. If something here shows
-  Blood well (the gate that only opens with an unexpired cookie for the same person, or the passkey checks reading as the
-  rules), post it. If nothing does, say so in the log.
+- [ ] **19. Highlights.** Follow `AGENTS.md`: read the titles in `highlights/posts` and publish what shows Blood well from
+  this work. If nothing does, say so in the log.
 
 ### Fixes
 
@@ -258,13 +304,16 @@ the page sends the key as SPKI from `response.getPublicKey()`.
 
 ### Part G: later (do not start until Bill says so)
 
-- [ ] Albums: create, rename, add and remove items, album view.
-- [ ] A smaller playback copy for videos, made by the ffmpeg worker (`server/dance_making.blood` is the pattern).
-- [ ] Clips by server ffmpeg from the player's repeat range (`kit/film.blood`): video clip, without sound, still frame,
-      GIF, each saved as a new item.
+Design shared media APIs so these need no rewrite.
+
+- [ ] Albums and organization: create, rename, add and remove items, album view.
+- [ ] Smaller optimized playback copies where needed, made by the ffmpeg worker (`server/dance_making.blood` is the pattern).
+- [ ] Export a clip without audio.
+- [ ] Extract a still frame.
+- [ ] Export a selected interval as a GIF.
 - [ ] Photo crop and rotate, saved as a new item.
-- [ ] Links only signed-in members can open.
-- [ ] Pin items to keep on the device for offline (`web/files.js` keeps big files).
+- [ ] Member-only sharing: links only signed-in members can open.
+- [ ] Explicit offline pinning (`web/files.js` keeps big files).
 
 ## Log
 
@@ -289,3 +338,5 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | 2026-12-30 | 10a retry | (this commit) | Removed redundant test steps and waits in School, Bus, Hali, Help and Lists. School now waits for the logout redirect before checking that the device forgot the previous user. Next: Vault upload routes. |
 | 2026-12-30 | 10b | (this commit) | 10a shipped as `fb91202` (v306). Vault V2 stores pending uploads per owner and fingerprint. `/api/vault/uploads` lists and starts them; resume checks the bucket, part tickets last ten minutes, and finish recovers a missing database commit. Starting or listing reclaims one upload idle over seven days. Tests use the local bucket. The phone still sends whole files until 10c. |
 | 2026-12-30 | 10c | (this commit) | 10b shipped as `f6f66ba` (v307). Vault uses `sendParts` above 8 MiB. Hash slices on device, show confirmed bytes, pause/resume/cancel and reconcile after interruptions. Reselect the original after reload. Pending files arrive with the unlocked listing to avoid a second request racing Lock. Chromium and the local bucket exercise interruptions, wrong file, unlock, exact bytes and thumbnail. Physical Android suspension remains device-dependent. |
+| 2026-12-31 | plan | (this commit) | Bill revised the roadmap: loop-based clips move forward from Part G as 11d–11f, 11 split into 11a–11f, steps 12–19 and Part G restated. Shared video audit recorded above 11a. |
+| 2026-12-31 | 11a | (this commit) | `kit.Film.stream`: `path` answers `Bucket.streamed` (`{ url, seconds }`), the video plays from the bucket by ranges with `preload=metadata`, nothing goes to IndexedDB. A link is replaced 30 s before it runs out (on seek or play) or after an error (3 tries), at the same time and paused/playing state. An empty `link` hides "Share this part". `GET /api/vault/items/{id}/file` (1516) signs 15 minutes, behind the unlock gate, 404 for trash. Locking: a refused refresh lets go of the media and says "Unlock to watch this."; a 423, Lock or a locked listing closes the player. Found and fixed: `video.load()` on release fired `timeupdate` at 0 and erased Dance's remembered place. The test bucket now serves ranges (206) and refuses expired links (`hold.signedAfter`). Vault cards for videos have a temporary Watch button until 11c. |

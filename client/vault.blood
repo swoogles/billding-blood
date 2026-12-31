@@ -1,7 +1,7 @@
 namespace client
 
 @derive(Copy)
-pub enum VaultMsg { Open, Lock, Add, More, Pick(u64), Discard(u64), Pause, Resume, Cancel }
+pub enum VaultMsg { Open, Lock, Add, More, Pick(u64), Discard(u64), Pause, Resume, Cancel, Watch(u64) }
 
 @derive(std.Json)
 pub struct PendingOriginal { pub id: str, pub name: str }
@@ -32,6 +32,7 @@ priv fn Model.vault_take(mut m: Model, body: str, append: bool) {
         m.page.trouble = NONSENSE
         return
     }
+    if l.locked { m.page.stop_watching() }
     if !append || l.locked { m.vault = Vault { locked: l.locked, has_passkey: l.has_passkey, pending: l.pending.clone() } }
     m.vault.more = l.items.len() == 200
     for item in l.items { m.vault.items.push(item.clone()) }
@@ -65,12 +66,13 @@ priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
     }
     if a.status == 423 {
         m.page.look_away()
+        m.page.stop_watching()
         m.vault = Vault { has_passkey: true }
         m.page.stage = .Ready
         return
     }
     if m.page.is_old_look(a) { return }
-    if a.status == 401 { m.vault = Vault {}; m.page.signed_out(); return }
+    if a.status == 401 { m.page.stop_watching(); m.vault = Vault {}; m.page.signed_out(); return }
     if a.is_look() {
         if m.page.viewed(a, "Connect to open the vault.") is .Some(body) { m.vault_take(body, false) }
         m.page.look_if_due("/api/vault")
@@ -86,7 +88,7 @@ priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
         "passkey-make" | "passkey-prove" => m.page.ask(kit.Request { op: a.key.clone(), key: "proof", body: a.body.clone() }),
         "proof" => m.vault_post("opened", if m.vault.has_passkey { "unlock" } else { "passkeys" }, a.body),
         "opened" | "more" => m.vault_take(a.body, a.key == "more"),
-        "lock" => m.vault = Vault { has_passkey: true },
+        "lock" => { m.page.stop_watching(); m.vault = Vault { has_passkey: true } },
         _ => {},
     }
 }
@@ -110,6 +112,7 @@ pub fn vault_heard(mut m: Model, e: kit.Event) -> bool {
             m.page.send_straight("original", "/api/vault/items", files, about, 4000000000)
         },
         .Look { back } => { if back && m.vault.busy.is_none() { m.page.look_again("/api/vault") } },
+        .Key("FilmClosed") => { m.page.film = ""; return true },
         .Key(_) | .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
         _ => return false,
     }
@@ -132,6 +135,14 @@ pub fn update_vault(mut m: Model, msg: VaultMsg) {
             m.page.show_form(kit.a_form("resume:${file.id}", "Resume upload", "Choose the same file. Saved parts will be skipped.", "Resume", [
                 kit.Field { label: file.name.clone(), kind: "files", accept: "image/*,video/*" },
             ]))
+            return
+        },
+        .Watch(i) => {
+            let .Some(item) = m.vault.items.get_view(i) else { return }
+            if item.kind != "video" { return }
+            // Played from the bucket a piece at a time and never kept here, and with nothing to share it by.
+            let id = item.id.clone()
+            m.page.watch(kit.Film { key: "vault-$id", version: id.clone(), path: "/api/vault/items/$id/file", title: if item.name.is_empty() { "Video" } else { item.name.clone() }, link: "", stream: true })
             return
         },
         .Discard(i) => {
