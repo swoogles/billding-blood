@@ -73,10 +73,10 @@ DB_FROM=bb_task_t4 node apps/<app>/tests/preview.cjs                  # Chromium
 BROWSER=webkit DB_FROM=bb_task_t4 node apps/<app>/tests/preview.cjs   # WebKit
 ```
 `all good` at the end means it passed. `SHOTS=out/shots` saves the suite's screenshots; look at them. Known flaky suites pass when run
-again: `bus/preview`, `feasts/preview@webkit`, `hali/preview`, `list/preview`, `highlights/update@webkit`, `at_once`.
+again: `bus/preview`, `feasts/preview@webkit`, `hali/preview`, `list/preview`, `highlights/update@webkit`.
 
 While you work, `PREVIEWS=1 ./build.sh` then `DB=bb_task_t4 node e2e/all.cjs --changed` runs only the suites your change can
-break, in a few minutes. Only `dance` and `at_once` are allowed to fail (T16). `ship.mjs check` runs the same ones at the end, on a clean build;
+break, in a few minutes. Only `dance` is allowed to fail. `ship.mjs check` runs the same ones at the end, on a clean build;
 `ship.mjs check --all` runs every suite.
 
 ### Blood mistakes the compiler will catch, and the fix

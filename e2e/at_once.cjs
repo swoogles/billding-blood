@@ -27,6 +27,9 @@ run(async person => {
   check('few connections stay open', Number(sql(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()`)) <= 12)
 
   check('no errors', serverErrors().length === 0, serverErrors())
+  // A browser keeps a connection open that it hasn't sent anything on yet, and stopping waits out its drain (5 s) for one of those.
+  // Without the browser, what's timed is the server's own stopping: its loops, its workers and the requests under way.
+  await Promise.all([lines, school].map(p => p.context().close()))
   const began = Date.now(), code = await stop()
   check('stops when told to', code === 0 && Date.now() - began < 5000, [code, Date.now() - began])
 })

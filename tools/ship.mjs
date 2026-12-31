@@ -22,9 +22,8 @@ if ((how !== 'check' && how !== 'ship') || (how === 'check' && rest.some(a => a 
 }
 
 const BLOOD = path.join(process.env.HOME, '.blood/bin/blood')
-// Failing on main for reasons of their own: dance needs the Scala app's data; at_once's "stops when told to" takes just over its
-// 5 s most times (BLOOD_WEB_TASKS.md, T16). Take a suite off this list as soon as it's fixed.
-const ALLOWED_TO_FAIL = new Set(['dance', 'at_once'])
+// Failing on main for reasons of its own: dance needs the Scala app's data. Take a suite off this list as soon as it's fixed.
+const ALLOWED_TO_FAIL = new Set(['dance'])
 const env = {
   ...process.env,
   PLAYWRIGHT: process.env.PLAYWRIGHT || '/Users/bfrasure/Repositories/bb-blood-web/out/browser-tests/node_modules/playwright',

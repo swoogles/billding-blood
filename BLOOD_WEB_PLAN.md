@@ -35,7 +35,8 @@ e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's 
 7. [ ] **Not authorized yet:** switching any app's `/` to its blood-web version, or removing a canvas page. Ask first.
 8. [ ] Re-check anomalyco/blood-web#66 (drop `vendor/blood-web/runtime.patch` when it lands) and #71.
 
-**Blockers:** none. Known flakes: `at_once` "stops when told to" (~5 s), `dance` always fails (needs Scala data).
+**Blockers:** none. Known failure: `dance` always fails (needs Scala data). `at_once`'s "stops when told to" was a browser's unused
+connection waiting out the server's 5 s drain; the test closes its pages before timing the stop now (T16).
 
 **Decisions made in this session without the user, to review** (each is reversible, and none changes
 what production serves to anyone):
