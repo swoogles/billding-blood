@@ -75,6 +75,68 @@ async function thumbnails(page, other, api, choose, list, unreadable) {
   await page.unroute('**/api/vault/thumbs')
 }
 
+async function phoneUpload(page, other, api) {
+  const bytes = Buffer.concat([fs.readFileSync(path.join(__dirname, 'colour-bars.webm')), Buffer.alloc(9 * 1024 * 1024)])
+  const file = { name: 'trip.webm', mimeType: 'video/webm', buffer: bytes }
+  const choose = async (label, chosen = file) => {
+    await tap(page, label)
+    await page.setInputFiles('dialog input[type=file]', chosen)
+    await page.click('dialog [value=ok]')
+  }
+  const attempts = [0, 0, 0]
+  let block = true
+  hold.part = n => { attempts[n]++; return block && n === 2 }
+  hold.loseReply = 1
+  await choose('Add')
+  await until('a lost first reply still leads to part two', () => attempts[2] === 1)
+  check('only accepted bytes count', (await page.innerText('#progress')).includes(`${Math.floor(838860800 / bytes.length)}% saved`))
+  await tap(page, 'Pause')
+  await until('paused with the file still selected', has(page, 'Resume'))
+  await tap(page, 'Resume')
+  await until('resumes at the interrupted part', () => attempts[2] === 2)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    delete document.hidden
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await until('returning to the app continues automatically', () => attempts[2] === 3)
+  await page.context().setOffline(true)
+  await until('waiting for a connection', async () => (await page.innerText('#progress')).includes('Offline'))
+  await page.context().setOffline(false)
+  await until('reconnecting resumes automatically', () => attempts[2] === 4)
+  await page.reload()
+  await until('reload offers the unfinished file', has(page, 'Resume', file.name))
+  const shared = (await api(other, 'GET', '/api/vault')).body
+  check('a different member cannot see the unfinished name', !shared.locked && !shared.pending.length)
+  const wrong = Buffer.from(bytes)
+  wrong[wrong.length - 1]++
+  await choose('Resume', { ...file, buffer: wrong })
+  await until('different contents with identical name and length are refused', async () => (await page.innerText('#news')).includes('same file'))
+  await until('the original can still resume', has(page, file.name, 'Resume'))
+  await api(page, 'POST', '/api/vault/lock')
+  check('no pending names while locked', !(await api(page, 'GET', '/api/vault')).body.pending.length)
+  await choose('Resume')
+  await until('expired unlock hides unfinished uploads', has(page, 'Unlock with fingerprint'))
+  await tap(page, 'Unlock with fingerprint')
+  await until('unlock restores pending files', has(page, 'Resume', file.name))
+  block = false
+  await choose('Resume')
+  await until('the resumed video is listed', async () => {
+    const words = await tree(page)
+    return words.includes(file.name) && !words.includes('Unfinished upload') && words.includes('Added by Ana')
+  })
+  const item = (await api(page, 'GET', '/api/vault')).body.items.find(i => i.name === file.name)
+  check('one first part, exact original and final thumbnail', attempts[1] === 1 && attempts[2] === 5 && item.has_thumb &&
+    held.get(`local/vault/originals/${item.id}`).bytes.equals(bytes) && held.has(`local/vault/thumbs/${item.id}.jpg`), attempts)
+  block = true
+  await choose('Add')
+  await until('another transfer has started', () => attempts[2] === 6)
+  await tap(page, 'Cancel')
+  await until('cancel removes the pending parts', () => !uploads.size)
+  hold.part = null
+}
+
 async function resumable(page, other, api, mine) {
   const root = '/api/vault/uploads', chunk = 8 * 1024 * 1024
   const first = crypto.randomBytes(chunk), last = Buffer.from('last frame')
@@ -273,7 +335,10 @@ run(async person => {
   }))
   check('coming back leaves it unlocked', !(await (await refreshed).json()).locked)
   await originals(admin, member, api)
-  if (!process.env.BUCKET_NAME) await resumable(member, admin, api, mine)
+  if (!process.env.BUCKET_NAME) {
+    await phoneUpload(admin, member, api)
+    await resumable(member, admin, api, mine)
+  }
 
   // Another person's unlock is no use to them, even after opening it here.
   const theirs = (await member.context().cookies()).find(c => c.name.endsWith('vault-unlock'))

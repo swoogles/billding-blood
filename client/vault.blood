@@ -1,7 +1,13 @@
 namespace client
 
 @derive(Copy)
-pub enum VaultMsg { Open, Lock, Add, More }
+pub enum VaultMsg { Open, Lock, Add, More, Pick(u64), Discard(u64), Pause, Resume, Cancel }
+
+@derive(std.Json)
+pub struct PendingOriginal { pub id: str, pub name: str }
+
+@derive(std.Json)
+priv struct ResumeOriginal { resume: str }
 
 @derive(std.Json)
 pub struct VaultItem { pub id: str, pub name: str, pub kind: str, pub added_by: str }
@@ -13,10 +19,12 @@ pub struct Vault {
     pub items: Vec<VaultItem> = [],
     pub more: bool = false,
     pub added: u64 = 0,
+    pub pending: Vec<PendingOriginal> = [],
+    pub transfer: str = "",
 }
 
 @derive(std.Json)
-priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [] }
+priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [], pending: Vec<PendingOriginal> = [] }
 
 priv fn Model.vault_take(mut m: Model, body: str, append: bool) {
     let .Some(l) = (try std.json.decode<VaultListed>(body)).ok() else {
@@ -24,7 +32,7 @@ priv fn Model.vault_take(mut m: Model, body: str, append: bool) {
         m.page.trouble = NONSENSE
         return
     }
-    if !append || l.locked { m.vault = Vault { locked: l.locked, has_passkey: l.has_passkey } }
+    if !append || l.locked { m.vault = Vault { locked: l.locked, has_passkey: l.has_passkey, pending: l.pending.clone() } }
     m.vault.more = l.items.len() == 200
     for item in l.items { m.vault.items.push(item.clone()) }
     m.vault.busy = .None
@@ -36,6 +44,10 @@ priv fn Model.vault_post(mut m: Model, key: str, path: str, body: str) {
 }
 
 priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
+    if a.key == "original-state" {
+        m.vault.transfer = a.body.clone()
+        return
+    }
     if a.key == "original-done" {
         m.vault.added = std.num.parse_u64(a.body) ?? 0
         return
@@ -70,6 +82,7 @@ priv fn Model.vault_answer(mut m: Model, a: kit.Answer) {
         return
     }
     match a.key {
+        "discard" => { m.vault.busy = .None; m.page.look_again("/api/vault") },
         "passkey-make" | "passkey-prove" => m.page.ask(kit.Request { op: a.key.clone(), key: "proof", body: a.body.clone() }),
         "proof" => m.vault_post("opened", if m.vault.has_passkey { "unlock" } else { "passkeys" }, a.body),
         "opened" | "more" => m.vault_take(a.body, a.key == "more"),
@@ -85,13 +98,16 @@ pub fn vault_heard(mut m: Model, e: kit.Event) -> bool {
         },
         .Answered(a) => m.vault_answer(a),
         .Filled(f) => {
-            if f.id != "originals" || m.vault.locked || m.vault.busy.is_some() { return true }
+            if m.vault.locked || m.vault.busy.is_some() { return true }
+            let about = if f.id.starts_with("resume:") {
+                std.json.encode(ResumeOriginal { resume: f.id[7..f.id.len()].clone() })
+            } else if f.id == "originals" { "{}" } else { return true }
             let .Some(files) = f.values.get_view(0) else { return true }
             m.page.look_away()
             m.vault.busy = .Some(.Add)
             m.vault.added = 0
             m.page.progress("Preparing upload…", 0, 1)
-            m.page.send_straight("original", "/api/vault/items", files, "{}", 4000000000)
+            m.page.send_straight("original", "/api/vault/items", files, about, 4000000000)
         },
         .Look { back } => { if back && m.vault.busy.is_none() { m.page.look_again("/api/vault") } },
         .Key(_) | .Typed(_) | .Added(_) | .NewsOver | .Changed => return true,
@@ -102,9 +118,26 @@ pub fn vault_heard(mut m: Model, e: kit.Event) -> bool {
 }
 
 pub fn update_vault(mut m: Model, msg: VaultMsg) {
+    if m.vault.busy is .Some(.Add) {
+        let action = match msg { .Pause => "pause", .Resume => "resume", .Cancel => "cancel", _ => return }
+        m.page.ask(kit.Request { op: "upload-control", method: action })
+        return
+    }
     if m.vault.busy.is_some() || m.page.stage != .Ready { return }
     if msg is .More { if !m.vault.more { return } }
     match msg {
+        .Pause | .Resume | .Cancel => return,
+        .Pick(i) => {
+            let .Some(file) = m.vault.pending.get_view(i) else { return }
+            m.page.show_form(kit.a_form("resume:${file.id}", "Resume upload", "Choose the same file. Saved parts will be skipped.", "Resume", [
+                kit.Field { label: file.name.clone(), kind: "files", accept: "image/*,video/*" },
+            ]))
+            return
+        },
+        .Discard(i) => {
+            let .Some(file) = m.vault.pending.get_view(i) else { return }
+            m.page.ask(kit.Request { op: "fetch", key: "discard", method: "DELETE", path: "/api/vault/uploads/${file.id}" })
+        },
         .Open => {
             if m.vault.has_passkey { m.vault_post("passkey-prove", "unlock/options", "{}") }
             else { m.vault_post("passkey-make", "passkeys/options", "{}") }

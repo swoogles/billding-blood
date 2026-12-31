@@ -50,10 +50,8 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 10c.** Wire the phone to `server/vault_uploads.blood` before the timeline. See `e2e/vault.cjs`
-for the request sequence. Hash 8 MiB slices individually, concatenate the binary digests in order, then SHA-256
-that small buffer to lower-case hex. Use the returned `received` part numbers (one-based) to skip confirmed bytes.
-If `complete` is true, go straight to the thumbnail. Keep the upload id to retry a finish whose reply went missing.
+**Next step: 11.** Show the thumbnail timeline and open originals. Keep the owner's unfinished uploads
+and their Resume and Cancel controls above the timeline. The first unlocked listing includes them as `pending`.
 
 ## Checklist
 
@@ -195,7 +193,7 @@ the page sends the key as SPKI from `response.getPublicKey()`.
   uploader and the original's identity. Unlock required to start, resume, sign more parts, finish or cancel. Reconcile
   with the bucket, refresh expired links, clean up abandoned uploads and make finishing twice harmless. Test a restart,
   another account, an expired unlock, cancellation and one exact original after completion.
-- [ ] **10c. Resume on the phone.** In the shared upload code use multipart for large files. Show confirmed progress,
+- [x] **10c. Resume on the phone.** In the shared upload code use multipart for large files. Show confirmed progress,
   pause, resume and cancel. Continue automatically when the page returns or reconnects. After eviction or reload,
   let the person reselect the same file and verify it before resuming. Don't keep a second full copy on the device.
   Explain that Android can suspend background work. Test interruption mid-part, app switching, reload, wrong file,
@@ -290,3 +288,4 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | 2026-12-30 | 10a blocked | 742b4f1 | All 827 Blood tests, Vault and multipart passed. Bus preview had intermittent tap timeouts locally. Shipping stopped before push: `school/preview@webkit` timed out on “asks to sign in” after sign-out, including the isolated retry. See `../bb-ship/out/ship-e2e-again-school_preview_webkit.log`. Production remains v305 (`86bae0c`), health 200. |
 | 2026-12-30 | 10a retry | (this commit) | Removed redundant test steps and waits in School, Bus, Hali, Help and Lists. School now waits for the logout redirect before checking that the device forgot the previous user. Next: Vault upload routes. |
 | 2026-12-30 | 10b | (this commit) | 10a shipped as `fb91202` (v306). Vault V2 stores pending uploads per owner and fingerprint. `/api/vault/uploads` lists and starts them; resume checks the bucket, part tickets last ten minutes, and finish recovers a missing database commit. Starting or listing reclaims one upload idle over seven days. Tests use the local bucket. The phone still sends whole files until 10c. |
+| 2026-12-30 | 10c | (this commit) | 10b shipped as `f6f66ba` (v307). Vault uses `sendParts` above 8 MiB. Hash slices on device, show confirmed bytes, pause/resume/cancel and reconcile after interruptions. Reselect the original after reload. Pending files arrive with the unlocked listing to avoid a second request racing Lock. Chromium and the local bucket exercise interruptions, wrong file, unlock, exact bytes and thumbnail. Physical Android suspension remains device-dependent. |

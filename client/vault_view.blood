@@ -9,9 +9,18 @@ pub fn Model.lay_out_vault(mut m: Model) {
         rows.push(.Note(match action {
             .Open => "Waiting for fingerprint…",
             .Lock => "Locking…",
-            .Add => "Adding originals… Keep this page open.",
+            .Add => if m.vault.transfer.is_empty() { "Adding originals…" }
+                else { "Android may pause uploads in the background. Come back to continue, or choose the same file after reopening." },
             .More => "Loading more…",
+            _ => "Cancelling…",
         }))
+        if !m.vault.transfer.is_empty() {
+            let paused = m.vault.transfer == "paused"
+            rows.push(.Line { text: "", buttons: [
+                kit.Button { key: "pause", label: if paused { "Resume" } else { "Pause" }, msg: .Vault(if paused { .Resume } else { .Pause }), kind: .Primary },
+                kit.Button { key: "cancel", label: "Cancel", msg: .Vault(.Cancel), kind: .Plain },
+            ] })
+        }
     } else if m.vault.locked {
         let label = if m.vault.has_passkey { "Unlock with fingerprint" } else { "Set up fingerprint" }
         rows.push(.Note("Locked"))
@@ -21,7 +30,13 @@ pub fn Model.lay_out_vault(mut m: Model) {
             kit.Button { key: "add", label: "Add", msg: .Vault(.Add), kind: .Primary },
             kit.Button { key: "lock", label: "Lock", msg: .Vault(.Lock), kind: .Plain },
         ] })
-        if m.vault.items.is_empty() { rows.push(.Note("Nothing here yet.")) }
+        for i in 0..m.vault.pending.len() {
+            rows.push(m.page.card_row("Unfinished upload", m.vault.pending[i].name, "Resume within 7 days.", [
+                kit.Button { key: "resume-$i", label: "Resume", msg: .Vault(.Pick(i)), kind: .Primary },
+                kit.Button { key: "discard-$i", label: "Cancel", msg: .Vault(.Discard(i)), kind: .Plain },
+            ]))
+        }
+        if m.vault.items.is_empty() && m.vault.pending.is_empty() { rows.push(.Note("Nothing here yet.")) }
         for item in m.vault.items {
             let name = if item.name.is_empty() { item.kind } else { item.name }
             rows.push(m.page.card_row("", name, "Added by ${item.added_by}", []))

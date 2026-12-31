@@ -80,6 +80,11 @@ function multipart(q, r, key, given, say) {
   const id = given.get('uploadId'), upload = uploads.get(id)
   if (!upload || upload.key !== key) return say(404)
   const { parts, type } = upload
+  if (q.method === 'PUT' && hold.part?.(Number(given.get('partNumber')))) {
+    // Leave the connection open mid-part until the client interrupts it.
+    q.once('data', () => q.pause())
+    return
+  }
   if (q.method === 'DELETE') { uploads.delete(id); return say(204) }
   if (q.method === 'GET') {
     const marker = Number(given.get('part-number-marker') ?? 0)
@@ -96,6 +101,8 @@ function multipart(q, r, key, given, say) {
       if (!Number.isInteger(n) || n < 1 || n > 10000) return say(400)
       const tag = crypto.createHash('md5').update(bytes).digest('hex')
       parts.set(n, { bytes, tag })
+      // Storage committed the bytes but a gateway lost its upstream response.
+      if (hold.loseReply === n) { hold.loseReply = 0; return say(502) }
       r.setHeader('ETag', `"${tag}"`)
       r.setHeader('access-control-expose-headers', 'ETag')
       return say(200)

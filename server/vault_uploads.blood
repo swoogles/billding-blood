@@ -25,7 +25,7 @@ priv struct VaultBegin { name: str, kind: str, size: u64, fingerprint: str }
 @derive(std.Json)
 priv struct VaultIdentity { fingerprint: str }
 @derive(std.Json)
-priv struct VaultPending { id: str, name: str, kind: str, size: u64, part_size: u64 }
+struct VaultPending { id: str, name: str, kind: str, size: u64, part_size: u64 }
 @derive(std.Json)
 priv struct VaultProgress { id: str, part_size: u64, received: Vec<u64> = [], complete: bool = false }
 @derive(std.Json)
@@ -88,6 +88,18 @@ priv fn vault_expire_upload(bucket: Bucket) needs { Db, http.Client, std.sys.Clo
     vault_discard(bucket, text_at(old.rows[0], 0), text_at(old.rows[0], 1))?
 }
 
+fn vault_pending(who: str) -> Vec<VaultPending> needs { Db } fails { DbFailed } {
+    let pending: Vec<VaultPending> = []
+    let found = Db.query("vault-pending", """
+        SELECT id, name, mime, bytes, part_size FROM vault.uploads WHERE owner = $$1 ORDER BY touched_at DESC
+        """, [t(who)])?
+    for row in found.rows {
+        pending.push(VaultPending { id: text_at(row, 0), name: text_at(row, 1), kind: text_at(row, 2),
+            size: number_at(row, 3), part_size: number_at(row, 4) })
+    }
+    pending
+}
+
 fn vault_upload(config: Config, req: http.Request, route: u32, who: str) -> http.Response
     needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
 {
@@ -99,17 +111,7 @@ fn vault_upload(config: Config, req: http.Request, route: u32, who: str) -> http
             DbFailed { .. } => fail DbFailed {},
         }
     }
-    if route == VAULT_PENDING {
-        let pending: Vec<VaultPending> = []
-        let found = Db.query("vault-pending", """
-            SELECT id, name, mime, bytes, part_size FROM vault.uploads WHERE owner = $$1 ORDER BY touched_at DESC
-            """, [t(who)])?
-        for row in found.rows {
-            pending.push(VaultPending { id: text_at(row, 0), name: text_at(row, 1), kind: text_at(row, 2),
-                size: number_at(row, 3), part_size: number_at(row, 4) })
-        }
-        return http.Response.json(200, pending)
-    }
+    if route == VAULT_PENDING { return http.Response.json(200, vault_pending(who)?) }
     let id = if route == VAULT_BEGIN {
         let file = sent<VaultBegin>(req)?
         all_or_nothing("vault-begin", || { vault_begin(bucket, who, file)? })?

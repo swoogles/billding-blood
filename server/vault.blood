@@ -109,7 +109,7 @@ priv fn vault_site(req: http.Request) -> VaultSite {
 }
 
 @derive(std.Json)
-priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [] }
+priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem> = [], pending: Vec<VaultPending> = [] }
 
 @derive(std.Json)
 priv struct VaultItem {
@@ -261,8 +261,10 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
     }
     let site = vault_site(req)
     let answer = if route == VAULT_LIST {
-        let items = if unlocked { vault_items(asked(query_of(req), "before"))? } else { [] }
-        http.Response.json(200, VaultListed { locked: !unlocked, has_passkey: !passkey_ids(who)?.is_empty(), items })
+        let before = asked(query_of(req), "before")
+        let items = if unlocked { vault_items(before)? } else { [] }
+        let pending = if unlocked && before.is_empty() { vault_pending(who)? } else { [] }
+        http.Response.json(200, VaultListed { locked: !unlocked, has_passkey: !passkey_ids(who)?.is_empty(), items, pending })
     } else if route == VAULT_MAKE_OPTIONS {
         let had = passkey_ids(who)?
         if !may_add_passkey(!had.is_empty(), unlocked) { return vault_locked() }
@@ -285,7 +287,7 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         let point = add_passkey(site, challenge, proof, who, unlocked)?
         log("info", "vault-passkey", "added ${point.len()}", who)
         // Making it took a fingerprint, so the vault is open now.
-        return http.Response.json(200, VaultListed { locked: false, has_passkey: true, items: vault_items("")? })
+        return http.Response.json(200, VaultListed { locked: false, has_passkey: true, items: vault_items("")?, pending: vault_pending(who)? })
             .with_added_header("Set-Cookie", cookie(config, CHALLENGE_COOKIE, "", 0))
             .with_added_header("Set-Cookie", unlock_cookie(config, who, now))
             .with_header("Cache-Control", "private, no-store")
@@ -294,7 +296,7 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         let challenge = challenge_taken(config, req, who, false, now)?
         unlock_with(site, challenge, proof, who)?
         log("info", "vault-unlock", "unlocked", who)
-        return http.Response.json(200, VaultListed { locked: false, has_passkey: true, items: vault_items("")? })
+        return http.Response.json(200, VaultListed { locked: false, has_passkey: true, items: vault_items("")?, pending: vault_pending(who)? })
             .with_added_header("Set-Cookie", cookie(config, CHALLENGE_COOKIE, "", 0))
             .with_added_header("Set-Cookie", unlock_cookie(config, who, now))
             .with_header("Cache-Control", "private, no-store")

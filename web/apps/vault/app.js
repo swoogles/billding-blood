@@ -29,5 +29,5 @@ async function afterUpload(file, item) {
   } catch { return null }
 }
 
-begin({ app: 'vault', theme: 'pop', accent: 'indigo', keys: {}, afterUpload,
+begin({ app: 'vault', theme: 'pop', accent: 'indigo', keys: {}, afterUpload, multipart: '/api/vault/uploads',
   ops: { 'passkey-make': passkey(make), 'passkey-prove': passkey(prove) } })

@@ -161,7 +161,7 @@ export async function sendStraight(path, file, about = {}, soFar = () => {}) {
 // Sends or fetches in one go. The status is how the bucket answered, or 0 when it didn't. A big file takes as long as it takes, so this gives up only once no more of
 // it goes for a while. `fetch` can't say how much has gone.
 const STALLED = 60_000
-const put = (url, file, kind, soFar) => patient(x => { x.open('PUT', url); x.setRequestHeader('content-type', kind); return x.upload }, file, soFar).then(x => x.status)
+const put = (url, file, kind, soFar, stop) => patient(x => { x.open('PUT', url); x.setRequestHeader('content-type', kind); return x.upload }, file, soFar, stop).then(x => x.status)
 const take = (path, soFar, stop) => patient(x => { x.open('GET', path); x.responseType = 'arraybuffer'; return x }, null, soFar, stop)
   .then(x => ({ status: x.status, bytes: x.response, type: x.getResponseHeader('content-type') ?? '' }))
 function patient(open, body, soFar, stop) {
@@ -170,9 +170,131 @@ function patient(open, body, soFar, stop) {
     let alarm
     const wait = () => { clearTimeout(alarm); alarm = setTimeout(() => x.abort(), STALLED) }
     open(x).onprogress = e => { wait(); if (e.total) soFar(Math.floor(100 * e.loaded / e.total)) }
-    x.onloadend = () => { clearTimeout(alarm); done(x) }
-    stop?.addEventListener('abort', () => x.abort())
+    const abort = () => x.abort()
+    x.onloadend = () => { clearTimeout(alarm); stop?.removeEventListener('abort', abort); done(x) }
+    stop?.addEventListener('abort', abort)
     wait()
     x.send(body)
   })
+}
+
+// Hash one slice at a time. Only the 32-byte digests accumulate, even for a multi-GB video.
+export const PART_BYTES = 8 * 1024 * 1024
+let control
+export function controlUpload(action) { control?.(action) }
+
+export async function sendParts(root, file, resume, show, state) {
+  const count = Math.ceil(file.size / PART_BYTES)
+  const slice = n => file.slice((n - 1) * PART_BYTES, n * PART_BYTES)
+  let id = resume, paused = false, cancelled = false, wake, sending, finishing = false
+  let percent = 0, failures = 0, retryOnReturn = false
+  const wait = ms => new Promise(resolve => {
+    const timer = ms && setTimeout(resolve, ms)
+    wake = () => { clearTimeout(timer); resolve() }
+  })
+  const interrupt = () => { sending?.abort(); wake?.() }
+  const back = () => {
+    if (document.hidden) return
+    if (retryOnReturn) control('resume')
+    else if (!paused) interrupt()
+  }
+  control = action => {
+    if (finishing || cancelled) return
+    retryOnReturn = false
+    failures = 0
+    cancelled = action === 'cancel'
+    paused = action === 'pause'
+    state(cancelled ? '' : paused ? 'paused' : 'sending')
+    interrupt()
+  }
+  const request = async (path, data, method = 'POST') => {
+    const response = await fetch(root + path, { method, ...data && asJson(data), signal: AbortSignal.timeout(30000) })
+    if (!response.ok) throw { status: response.status, body: await response.text() }
+    if (response.status !== 204) return response.json()
+  }
+  const stop = async () => {
+    if (id) await request(`/${id}`, null, 'DELETE')
+    return { status: 409, body: 'Upload cancelled.' }
+  }
+  const ready = async () => {
+    while (!cancelled && (paused || !navigator.onLine)) {
+      show(paused ? `Paused · ${percent}%` : `Offline · ${percent}% saved`, percent)
+      await wait()
+    }
+    return !cancelled
+  }
+  addEventListener('online', back)
+  addEventListener('offline', interrupt)
+  document.addEventListener('visibilitychange', back)
+  state('sending')
+  try {
+    const hashes = new Uint8Array(count * 32)
+    for (let n = 1; n <= count; n++) {
+      if (!await ready()) return await stop()
+      show(`Checking file… ${n} of ${count}`, 0)
+      hashes.set(new Uint8Array(await crypto.subtle.digest('SHA-256', await slice(n).arrayBuffer())), (n - 1) * 32)
+    }
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', hashes))
+    const identity = { fingerprint: Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') }
+    while (await ready()) {
+      try {
+        if (!finishing) {
+          // Always ask storage after an interruption: the last PUT may have succeeded without a reply.
+          const saved = id ? await request(`/${id}/resume`, identity)
+            : await request('', { ...identity, name: file.name, kind: file.type, size: file.size })
+          id = saved.id
+          if (saved.complete) break
+          if (saved.part_size !== PART_BYTES) throw { status: 400, body: 'Unsupported part size.' }
+          const received = new Set(saved.received)
+          let bytes = saved.received.reduce((sum, n) => sum + slice(n).size, 0)
+          const report = () => {
+            percent = Math.floor(bytes * 100 / file.size)
+            show(`${percent}% saved`, percent)
+          }
+          report()
+          for (let n = 1; n <= count; n++) {
+            if (received.has(n)) continue
+            if (paused || cancelled || !navigator.onLine) break
+            const ticket = await request(`/${id}/parts/${n}`, identity)
+            if (paused || cancelled || !navigator.onLine) break
+            sending = new AbortController()
+            const status = await put(ticket.url, slice(n), 'application/octet-stream', () => {}, sending.signal)
+            if (sending.signal.aborted) break
+            if (status < 200 || status >= 300) throw new Error('Part interrupted')
+            failures = 0
+            bytes += slice(n).size
+            report()
+          }
+          if (bytes !== file.size || paused || cancelled) continue
+          finishing = true
+          state('')
+        }
+        show('Finishing…', 100)
+        await request(`/${id}/finish`, identity)
+        break
+      } catch (error) {
+        if (error.status >= 400 && error.status < 500) return error
+        if (paused || cancelled || !navigator.onLine) continue
+        if (++failures > 3) {
+          if (finishing) return { status: 502, body: 'Couldn’t confirm the upload. Check Vault before trying again.' }
+          retryOnReturn = true
+          paused = true
+          state('paused')
+        } else {
+          show(`Retrying… ${percent}% saved`, percent)
+          await wait(Math.min(failures, 5) * 1000)
+        }
+      }
+    }
+    if (cancelled) return await stop()
+    return { status: 204, body: '', id }
+  } catch (error) {
+    return error.status ? error : { status: 502, body: 'Couldn’t continue. Reopen and choose the same file.' }
+  } finally {
+    control = undefined
+    removeEventListener('online', back)
+    removeEventListener('offline', interrupt)
+    document.removeEventListener('visibilitychange', back)
+    state('')
+  }
 }

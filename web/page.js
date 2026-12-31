@@ -6,7 +6,7 @@ import { awake } from './awake.js'
 import { menu } from './menu.js'
 import { bottomBar } from './bottom-bar.js'
 import { films } from './film.js'
-import { sendFile, sendStraight } from './files.js'
+import { sendFile, sendStraight, sendParts, controlUpload, PART_BYTES } from './files.js'
 import { forms } from './form.js'
 import { dials, drawing } from './drawing.js'
 import { display } from './display.js'
@@ -411,6 +411,7 @@ const ops = {
     progress(bar, '', 0, 0)
     tellJson(EVENT.answer, { key: r.key, ...answer })
   },
+  'upload-control': r => controlUpload(r.method),
   async straight(r) {
     // A recording is held until the app is done with it, so sending can be tried again.
     const recording = tape.file(r.body), files = recording ? [recording] : taken(r.body)
@@ -419,11 +420,23 @@ const ops = {
     fetching++
     awake(true, 'sending') // a phone that locks stops sending
     try {
+      const about = JSON.parse(r.again || '{}')
+      if (own.multipart && about.resume && files.length !== 1) {
+        answer = { status: 400, body: 'Choose just the original file to resume.' }
+        files.length = 0
+      }
       for (const [index, file] of files.entries()) {
         const which = files.length > 1 ? ` ${index + 1} of ${files.length}` : ''
         const soFar = done => progress(bar, `Sending${which}… ${done}%. Keep this page open.`, index * 100 + done, files.length * 100)
         soFar(0)
-        answer = file.size > most ? { status: 400, body: `That's over ${(most / 1e9).toFixed(1).replace('.0', '')} GB.` } : await sendStraight(r.path, file, JSON.parse(r.again || '{}'), soFar)
+        if (file.size > most) answer = { status: 400, body: `That's over ${(most / 1e9).toFixed(1).replace('.0', '')} GB.` }
+        else if (own.multipart && (about.resume || file.size > PART_BYTES)) {
+          const report = (label, percent) => progress(bar, `${label}${which}`, index * 100 + percent, files.length * 100)
+          answer = await sendParts(own.multipart, file, about.resume, report, state => {
+            awake(state !== 'paused', 'sending')
+            tellJson(EVENT.answer, { key: `${r.key}-state`, status: 200, body: state })
+          })
+        } else answer = await sendStraight(r.path, file, about, soFar)
         if (answer.status < 200 || answer.status >= 300) break
         if (files.length > 1 || own.afterUpload) tellJson(EVENT.answer, { key: `${r.key}-done`, status: 200, body: String(index + 1) })
         if (own.afterUpload) {

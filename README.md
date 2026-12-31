@@ -317,6 +317,11 @@ One small photo can also go along with what's written, straight to the server an
 `Page.send_straight` sends one big file from a form (a field of kind `video`, say) the same way, says how far it is, keeps the screen
 on, and starts over if it's cut off. The server answers a POST with a `Ticket`, and a PUT once it's there.
 
+An app with resumable routes can set `multipart` to their base path in `begin`. Files over 8 MiB then use
+`sendParts` in `web/files.js`. The page sends `<key>-state` answers for pause and resume controls; send
+`upload-control` with method `pause`, `resume` or `cancel`. To resume after a reload, pass `{ "resume": "<id>" }`
+as the metadata with the reselected file. The device checks the whole file in slices and sends only missing parts.
+
 Move the Butte's uploads enter `dance.videos` as `processing`. When `FFMPEG` is set and a bucket
 is configured, `server/dance_making.blood` picks them up, aligns the song, and makes a smaller video
 and poster. Run `node e2e/dance_making.cjs` with ffmpeg and ffprobe to test it.
