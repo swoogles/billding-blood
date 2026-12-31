@@ -1,0 +1,135 @@
+// A video lined up with its song, for watching closely: the counts drawn another way, in another corner, and kept on the
+// device; hopping between the song's parts; repeating the eight playing, then adding the next; full screen with all of it
+// over the picture; following a dancer on the stage beside it; and opening the whole editor at the formation danced then.
+// The video is a made-up test picture.
+const fs = require('fs'), path = require('path')
+const { HOME, has } = require('../../../e2e/next.cjs')('dance')
+const { run, sql, check, until, shot, held, LONG } = require('../../../e2e/harness.cjs')
+const { blocking } = require('../../../e2e/stage-reference.cjs')
+
+const n = String(Date.now()).slice(-6), id = `${n}-counts`, key = `local/dance/videos/${id}/video.webm`
+// 120 a minute with a 1 at 0.5 s, so the eights start at 0.5, 4.5, 8.5 and 12.5. The video is the song from 0:01.
+const SHEET = { bpm: 120, firstBeat: 0.5, leadIn: 8, cues: [{ id: 'first', at: 2, name: 'Start' }, { id: 'middle', at: 6, name: 'Middle' }, { id: 'last', at: 10, name: 'End' }] }
+const film = (p, f) => p.evaluate(f => Function('v', `return ${f}`)(document.querySelector('#film video')), f)
+const inFilm = (p, name) => p.locator('#film').getByRole('button', { name, exact: true })
+// Paused at the video's own time `t`, once the picture is there.
+async function at(p, t) {
+  await film(p, `v.pause() ?? (v.currentTime = ${t})`)
+  await p.waitForFunction(t => { const v = document.querySelector('#film video'); return Math.abs(v.currentTime - t) < .01 && !v.seeking }, t)
+}
+const now = p => film(p, 'v.currentTime')
+
+run(async person => {
+  if (process.env.BUCKET_NAME) throw Error('This uses the stand-in bucket')
+  sql(`DELETE FROM dance.cue_sheets WHERE piece = 'uprising';
+    INSERT INTO dance.cue_sheets (piece, body, updated_by) VALUES ('uprising', '${JSON.stringify(SHEET)}', 'test');
+    INSERT INTO dance.stage_blocking (piece, body, updated_by) VALUES ('uprising', '${JSON.stringify(blocking)}', 'test') ON CONFLICT (piece) DO UPDATE SET body = excluded.body;
+    INSERT INTO dance.videos (id, piece, title, original_key, file_key, size, state, added_by, song_offset)
+      VALUES ('${id}', 'uprising', 'Counts ${n}', 'x', '${key}', 9, 'ready', 'test', 1)`)
+  held.set(key, { type: 'video/webm', bytes: fs.readFileSync(path.join(__dirname, '../../../e2e/colour-bars.webm')) })
+  const p = await person('dance', 'admin@example.com', `${HOME}?show=videos`)
+  // Where WebGL is turned off, the stage beside the video stays flat.
+  await p.addInitScript(() => {
+    if (!localStorage.getItem('test.flat')) return
+    const get = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) ? null : get.call(this, kind, ...rest) }
+  })
+  await p.evaluate(() => { localStorage.setItem('test.flat', '1'); localStorage.setItem('film.counts', '{"style":"phrase","place":"section","corner":"tr"}') })
+  await p.reload()
+  await until('the video', has(p, `Counts ${n}`), LONG)
+  const open = async () => {
+    await p.getByRole('button', { name: `Counts ${n}` }).click()
+    await until('it plays', () => film(p, 'v.currentTime > .2 && v.readyState >= 2'), LONG)
+  }
+  await open()
+  const box = p.locator('#film .counts'), screen = p.locator('#film .screen')
+
+  // Another way of drawing them, with the part of the song and its eight.
+  await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).selectOption('Sweep ring')
+  await at(p, 5.5)
+  await until('the sweep ring, in Middle', async () => !(await box.getAttribute('class')).includes('tall') && /Middle[\s\S]*1st 8/.test(await box.textContent()))
+  await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).selectOption('Strip')
+  await until('the strip, across the picture', async () => (await box.getAttribute('class')).includes('wide'))
+  check('offering only top or bottom', JSON.stringify(await p.locator('#film').getByLabel('Which corner').locator('option').allTextContents()) === '["Across the top","Across the bottom"]')
+  await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).selectOption('Sweep ring')
+  // From the top right to the left. A phone's picture has no room under it above the video's own controls; full screen does.
+  const right = await box.boundingBox(), s = await screen.boundingBox()
+  check('in the top right corner', right.y - s.y < 20 && s.x + s.width - right.x - right.width < 20, [right, s])
+  await p.locator('#film').getByLabel('Which corner').selectOption('Bottom left')
+  await until('on the left', async () => (await box.boundingBox()).x - s.x < 20)
+  check('kept on the device', JSON.parse(await p.evaluate(() => localStorage.getItem('film.counts'))).style === 'sweep')
+  await shot(p, 'dance-film-counts')
+  await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).selectOption('No counts')
+  await until('none at all', async () => await box.isHidden() && await p.locator('#film').getByLabel('Which corner').isHidden())
+  await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).selectOption('Sweep ring')
+
+  // Hopping between the song's parts, which the video reaches.
+  await at(p, 1.5)
+  await until('in Start, with nothing before it in the video', async () => /Start/.test(await p.locator('#film .within .mark').first().textContent()) && await inFilm(p, 'The part of the song before').isDisabled())
+  await inFilm(p, 'The next part of the song').click()
+  await until('on to Middle', async () => Math.abs(await now(p) - 5) < .05)
+  await inFilm(p, 'The next part of the song').click()
+  await until('on to End', async () => Math.abs(await now(p) - 9) < .05)
+  await at(p, 12)
+  await inFilm(p, 'The part of the song before').click()
+  await until('back to the start of End, well into it', async () => Math.abs(await now(p) - 9) < .05)
+  await inFilm(p, 'The part of the song before').click()
+  await until('and just after it starts, to Middle', async () => Math.abs(await now(p) - 5) < .05)
+
+  // Repeating the eight playing: song 6.5 is in the eight from 4.5 to 8.5, the video's 3.5 to 7.5.
+  await at(p, 5.5)
+  await inFilm(p, 'Repeat this 8').click()
+  const part = () => p.locator('#film .part').innerText()
+  await until('that eight, going round', async () => /0:03\.5 – 0:07\.5 · 4 s/.test(await part()) && await inFilm(p, 'Stop looping').count() === 1)
+  await until('playing in it', () => film(p, '!v.paused && v.currentTime >= 3.4 && v.currentTime < 7.6'))
+  await inFilm(p, 'Add the next 8').click()
+  await until('and the next', async () => /0:03\.5 – 0:11\.5 · 8 s/.test(await part()))
+  await inFilm(p, 'Clear').click()
+  await until('the whole video again', async () => await inFilm(p, 'Loop from here').count() === 1)
+
+  // Full screen keeps the counts, the parts and repeating over the picture.
+  await at(p, 5.5)
+  await inFilm(p, 'Full screen').click()
+  await until('full screen', async () => /\bfull\b/.test(await screen.getAttribute('class')) && await inFilm(p, 'Leave full screen').count() === 1)
+  const over = p.locator('#film .in-full')
+  await until('the part of the song over it', async () => await over.isVisible() && /Middle/.test(await over.innerText()))
+  await over.getByRole('button', { name: 'Repeat this 8' }).click()
+  await until('repeating from over the picture', async () => await over.getByRole('button', { name: 'Stop repeating' }).count() === 1 && /0:03\.5 – 0:07\.5/.test(await part()))
+  await until('the counts in the bottom left, under the picture', async () => {
+    const b = await box.boundingBox(), s = await screen.boundingBox()
+    return await box.isVisible() && b.x >= s.x && b.x + b.width / 2 < s.x + s.width / 2 && b.y > s.y + s.height / 2 && b.y + b.height <= s.y + s.height + 1
+  })
+  await shot(p, 'dance-film-full-screen')
+  await over.getByRole('button', { name: 'Stop repeating' }).click()
+  await until('stopped', async () => await inFilm(p, 'Loop from here').count() === 1)
+  await inFilm(p, 'Leave full screen').click()
+  await until('out of full screen', async () => !/\bfull\b/.test(await screen.getAttribute('class')) && await over.isHidden())
+
+  // Following Sky on the stage beside it: picked, named, and remembered for the piece.
+  const sky = p.locator('#film .film-stage [data-dancer="7"]')
+  await sky.waitFor()
+  await sky.click()
+  await until('Sky followed, by name', async () => /\bpicked\b/.test(await sky.getAttribute('class')) && /Sky/.test(await p.locator('#film .film-stage').textContent()))
+  check('the others faded', await p.locator('#film .film-stage [data-dancer="2"]').evaluate(d => d.style.opacity) === '0.55')
+  await inFilm(p, 'Close').click()
+  await p.locator('#film').waitFor({ state: 'detached' })
+  await p.evaluate(() => localStorage.removeItem('test.flat'))
+  await p.reload()
+  await until('the list again', has(p, `Counts ${n}`), LONG)
+  await open()
+  await until('in 3D, still following Sky', async () => await p.locator('#film .film-stage.in-3d .stage3d-tags span.picked').textContent() === '7', LONG)
+  check('the counts as they were left', await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).inputValue() === 'sweep')
+
+  // The whole editor, at the formation danced now: song 5, in Start (from 0:02) after its B, four counts in.
+  await at(p, 4)
+  await inFilm(p, 'Open formations').click()
+  const editor = p.locator('#formations[open]')
+  await editor.locator('.history').waitFor()
+  const current = group => editor.getByRole('group', { name: group }).locator('[aria-current=true]').innerText()
+  await until('on the formation danced then', async () => /^Start/.test(await current('Song sections')) && /^B/.test(await current('Section formations')))
+  check('with the video waiting', await film(p, 'v.paused'))
+  await shot(p, 'dance-film-editor')
+  await editor.getByRole('button', { name: 'Close', exact: true }).click()
+  await until('back to the video', async () => await p.locator('#formations[open]').count() === 0 && await p.locator('#film[open]').count() === 1)
+  sql(`DELETE FROM dance.cue_sheets WHERE piece = 'uprising'; DELETE FROM dance.stage_blocking WHERE updated_by = 'test'; DELETE FROM dance.videos WHERE id = '${id}'`)
+})

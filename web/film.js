@@ -400,7 +400,14 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
           }
         }
         Object.assign(box.style, { left: `${at}px`, top: `${top}px`, right: 'auto', bottom: 'auto' })
-      } else top = put(box, left, low)
+      } else {
+        top = put(box, left, low)
+        // A low corner with no room under the picture comes up to the buttons' corner: they take the other one.
+        if (low && left === buttonsLeft && top < buttonsTop + atTop.offsetHeight + 8) {
+          atTop.style.justifyContent = left ? 'flex-end' : 'flex-start'
+          put(atTop, !left, false)
+        }
+      }
       // Moving the counts, in full screen: beside them, nearer the middle of the picture.
       if (fixing.hidden || fixing.parentNode !== screen) { if (fixing.parentNode !== screen) Object.assign(fixing.style, { top: '', left: '', right: '' }); return }
       put(fixing, across ? false : left, false)

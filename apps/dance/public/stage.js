@@ -352,7 +352,8 @@ export function stage({ body }, recover) {
     let song = null
     try {
       const kept = await keptFile(`music-${piece}`)
-      const blob = kept?.blob ?? (navigator.onLine ? await (await fetch(`/api/dance/music/${piece}/song`, { signal: AbortSignal.timeout(20_000) })).blob() : null)
+      const got = kept || !navigator.onLine ? null : await fetch(`/api/dance/music/${piece}/song`, { signal: AbortSignal.timeout(20_000) })
+      const blob = kept?.blob ?? (got?.ok ? await got.blob() : null)
       if (blob?.size) song = await audio.decodeAudioData(await blob.arrayBuffer())
     } catch (err) { console.error(JSON.stringify({ stage: 'clip-song', detail: String(err) })) }
     // Each frame: the 3D picture, the dancers' numbers, the formation, and the time, onto one canvas that's recorded.
@@ -361,7 +362,8 @@ export function stage({ body }, recover) {
     paper.height = H
     const ctx = paper.getContext('2d')
     const stream = paper.captureStream(30)
-    for (const track of out.stream.getAudioTracks()) stream.addTrack(track)
+    // Safari records nothing at all with a sound track that stays silent, so a clip with no song has none.
+    if (song) for (const track of out.stream.getAudioTracks()) stream.addTrack(track)
     const type = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) ?? ''
     const recorder = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 4_000_000 } : {})
     const parts = []

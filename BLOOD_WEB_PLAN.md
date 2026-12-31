@@ -700,11 +700,19 @@ Branch `web-next-dance` from `f66a6c0`. **Switched** (2026-12-31): the main app 
   the formation danced then), `stage_names.cjs` (names saved and shown, spreading into a grid and back, a names conflict), `stage_3d.cjs`
   (mirror and nudging the way it looks, the coach's call, 3D with WebGL, seats, a tap picking, staying 3D until Flat stage) and
   `google.cjs` (Subscribe with Google going to Google's consent for the dancer's feed from this site, and the admin's setup).
-  Nothing the canvas suites promised was missing from the page. **Still untested in a browser:** the film's count styles, corners and
-  full screen, hops between parts, Repeat this 8, following a dancer and opening the editor from a video; the stage's touch turn and
-  pinch, Swap, formation timing and removal, Copy next, pad pivot settings and phone sizes; 3D's My view, ribbons, Director and
-  recording a clip; a cue's rename and the counts readout while marking; editing, ordering and removing videos; leaders and crew
-  links beyond `carried.cjs`. The Google round itself is `server/dance_google_tests.blood`.
+  Nothing the canvas suites promised was missing from the page.
+- **Music, video, stage and 3D coverage** (2026-12-31, branch `dance-tests-2`), through the page at `/` in Chromium and WebKit:
+  `music_cues.cjs` (a cue renamed, kept when left empty, and removed; the counts readout while moving through the song),
+  `videos_edit.cjs` (a video's title saved, moved up past the one above, removing asked first; a dancer has no Edit),
+  `film_counts.cjs` (count styles, a corner and none, kept on the device; hops between the song's parts; Repeat this 8 and Add
+  the next 8; full screen with the counts, parts and repeating over the picture; following a dancer, flat and in 3D; opening the
+  editor at the formation danced then), `stage_more.cjs` (Swap; a two-finger turn and pinch on the pad; Copy next; a formation's
+  timing, the next moving with it; removing one, asked first, and Undo) and `stage_3d_more.cjs` (My view asking who you are, then
+  standing there; ribbons drawn and taken away; a silent clip recorded and handed on to share). Two bugs found and fixed: with the
+  counts in a bottom corner of a phone-sized picture they rose over the Full screen button (`web/film.js`), and a clip of a piece
+  with no song came out empty in Safari, whose recorder writes nothing with a silent sound track (`stage.js`).
+  **Still untested in a browser:** the stage's pad pivot settings and phone sizes; 3D's Director; leaders and crew links beyond
+  `carried.cjs`. The Google round itself is `server/dance_google_tests.blood`.
 - **Size.** `node apps/dance/build.mjs` produced `dance.wasm` of 935,168 B (369,277 `gzip -9`) before the split
   and 822,890 B (327,839) after, measured in `out/dance-preview/site`. Without `kit` (`dance-own`): 826,004 B (327,871), against
   850,480 B (336,382) for `main` built the same way that day.
