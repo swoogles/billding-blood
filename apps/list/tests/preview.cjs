@@ -51,9 +51,21 @@ run(async person => {
   check('the fold opens, ticked', await box(p, 'kale').isChecked())
   await press(p, 'Undo')
   await until('Undo unticks it', () => items() === 'flourfalse,kalefalse')
-  // And a drop of Blood in the bar opens the highlight about it, its title said the first time (web/shine.js).
-  await until('a drop of Blood leads to how', async () => (await p.locator('#shine:visible').getAttribute('href').catch(() => '') ?? '').includes('?show=you-can-see-what-changes'))
-  check('told the first time', await p.locator('#shine.telling .told').textContent() === 'You can see which calls change things')
+  // And a drop of Blood in the bar, both highlights' titles said the first time (web/shine.js). It took two things Blood does well,
+  // so the drop opens a peek at each, each with the way to its highlight and its code.
+  await until('a drop of Blood', () => p.locator('#shine').isVisible())
+  check('told the first time, both', (await p.locator('#shine.telling .told span').allTextContents()).join('|') === 'You can see which calls change things|Undo moves by itself')
+  await p.locator('#shine').click()
+  await until('a peek at each', () => p.locator('#shone:popover-open section').count().then(n => n === 2))
+  check('each its own title', (await p.locator('#shone h2').allTextContents()).join('|') === 'You can see which calls change things|Undo moves by itself')
+  check('each to its highlight', /[?]show=undo-moves-by-itself$/.test(await p.locator('#shone section').nth(1).getByRole('link', { name: 'See how' }).getAttribute('href')))
+  check('and to its code', (await p.locator('#shone section').nth(1).getByRole('link', { name: 'Code on GitHub' }).getAttribute('href')).includes('github.com/swoogles/billding-blood/blob/d014ea0/apps/list/client/lists.blood#L'))
+  check('nothing opened yet', p.context().pages().length === 1)
+  await p.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running') && !document.querySelector('#shine.telling'))
+  await nap(250)
+  await shot(p, 'list-shone')
+  await p.keyboard.press('Escape')
+  await until('put away', () => p.locator('#shone:popover-open').count().then(n => n === 0))
 
   // Editing: name, note and section, in one form.
   await p.getByRole('button', { name: 'Edit kale', exact: true }).click()

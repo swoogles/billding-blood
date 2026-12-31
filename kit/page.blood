@@ -361,11 +361,6 @@ pub fn Page.share_text(mut p: Page, words: str) { p.ask(Request { op: "share", b
 /// Opens a page, here or on another site, in a tab of its own.
 pub fn Page.open(mut p: Page, link: str) { p.ask(Request { op: "open", path: link.clone() }) }
 
-/// Says that what just happened on screen is something Blood made easy: the bar shows a drop for a while, which opens the
-/// highlight called `id` (its post in highlights/posts) with the code behind it. Call it where the thing happens; the build
-/// stops if there's no such highlight, so only what's been written up shines.
-pub fn Page.shine(mut p: Page, id: str) { p.ask(Request { op: "shine", key: id.clone() }) }
-
 /// Goes to another of these apps, at `path` in it. The page knows where each app is, and which ones they may open.
 pub fn Page.visit(mut p: Page, app: str, path: str) { p.ask(Request { op: "visit", key: app.clone(), path: path.clone() }) }
 

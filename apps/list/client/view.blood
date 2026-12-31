@@ -24,8 +24,8 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     v.div(key: "heard", hidden: true) { v =>
         v.field("heard", "Heard", "", web.FieldOptions {}) { move t => .Heard(move t) }
         v.field("motion", "Motion", "", web.FieldOptions {}) { move t => .Motion(move t) }
-        // Each Undo, a drop of Blood in the bar that opens the highlight about it (web/shine.js).
-        v.el("i", key: "shine") { v => v.attr("data-shine", "you-can-see-what-changes"); v.attr("data-n", "${s.undone}") }
+        // Each Undo, a drop of Blood in the bar that opens the highlights about it (web/shine.js): what it changes, and how it moves.
+        v.el("i", key: "shine") { v => v.attr("data-shine", "you-can-see-what-changes undo-moves-by-itself"); v.attr("data-n", "${s.undone}") }
     }
     match s.load {
         .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading…") } },

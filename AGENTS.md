@@ -32,7 +32,8 @@ How:
 3. `node tools/highlights.mjs` checks that the code is in that file at that commit, and works out the link's line numbers.
 4. If the highlight is something people do in an app (an Undo, a move, a check), have the page draw
    `v.el("i", key: "shine") { v => v.attr("data-shine", "<its id>"); v.attr("data-n", "${<a count that goes up each time>}") }`
-   where it happens, so a drop in the bar leads them to it then (README.md, Highlights).
+   where it happens, so a drop in the bar leads them to it then (README.md, Highlights). If something already shines there, add
+   your id to its `data-shine`, apart by a space: one thing on screen can be several highlights, and the drop offers each.
 5. Say only what's true of the code shown. Commit, push, and deploy it with your next release, or now if there won't be one.
 
 They also come up on the family's e-ink display, among the sayings and recipes.

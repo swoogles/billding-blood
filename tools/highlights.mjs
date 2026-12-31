@@ -62,11 +62,11 @@ export function highlights() {
 }
 
 // The code says where a highlight happens on screen: a page draws `"data-shine", "its-id"` with a count that goes up each time it
-// happens (web/shine.js), or calls kit's `.shine("its-id")`. Only a highlight that's been written up can shine, so the posts are the
-// line between what's worth pointing out and what isn't.
-const SHINE = /\.shine\("([^"]*)"\)|"data-shine", "([^"]*)"/g
+// happens (web/shine.js), or several ids apart by spaces when it took several. Only a highlight that's been written up can shine, so
+// the posts are the line between what's worth pointing out and what isn't.
+const SHINE = /"data-shine", "([^"]*)"/g
 
-/** What the bar needs of each highlight the code shines, by id: its title, and its code on GitHub. */
+/** What the bar needs of each highlight the code shines, by id: its title, what it's about, and its code on GitHub. */
 export function shone(all = highlights()) {
   const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', '*.blood'], { encoding: 'utf8' }).split('\n')
     // Not another checkout inside this one.
@@ -75,9 +75,13 @@ export function shone(all = highlights()) {
   for (const file of files) {
     const text = fs.readFileSync(file, 'utf8')
     for (const m of text.matchAll(SHINE)) {
-      const id = m[1] ?? m[2], h = all.find(h => h.id === id)
-      if (h) out[h.id] = { title: h.title, link: h.link }
-      else bad.push(`${file}:${text.slice(0, m.index).split('\n').length}: shines "${id}", but there's no highlights/posts/<date>-${id}.md`)
+      const line = text.slice(0, m.index).split('\n').length, ids = m[1].split(' ').filter(Boolean)
+      if (!ids.length) bad.push(`${file}:${line}: shines nothing`)
+      for (const id of ids) {
+        const h = all.find(h => h.id === id)
+        if (h) out[h.id] = { title: h.title, about: h.about, link: h.link }
+        else bad.push(`${file}:${line}: shines "${id}", but there's no highlights/posts/<date>-${id}.md`)
+      }
     }
   }
   if (bad.length) throw Error(bad.join('\n'))

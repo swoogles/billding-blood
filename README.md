@@ -510,7 +510,10 @@ the highlight read from the same `highlights.json` in the page's files.
 
 A highlight can also show in the app it's from, as it happens: the page draws `<i data-shine="its-id" data-n="…">`, its count one
 higher each time, and a drop of Blood comes up in the bar for a while, opening that highlight (`web/shine.js`, which the bar runs on
-every page). The first time on a device its title comes up above it. Lists' Undo and Vault's Share do it.
+every page). The first time on a device its title comes up above it. Lists' Undo and Vault's Share do it. When it took more than one
+thing Blood does well, name them all, apart by spaces (`data-shine="you-can-see-what-changes undo-moves-by-itself"`, as Lists' Undo):
+the drop then opens a peek at each, its title and what it's about, with the way to its highlight and to its code on GitHub. The build
+stops at an id with no post (`tools/highlights.mjs`).
 
 ## Blood Wins
 

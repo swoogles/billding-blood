@@ -25,7 +25,7 @@ pub struct Menu {
     pub asking: u64,
     pub alerts: str,
     pub apps: Vec<Place>,
-    /// Where Blood's highlights are, for the drop in the bar that opens one (`Page.shine`). Nobody needs to sign in there.
+    /// Where Blood's highlights are, for the drop in the bar that opens one (web/shine.js). Nobody needs to sign in there.
     pub highlights: str,
 }
 
