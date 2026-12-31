@@ -18,6 +18,9 @@ the local Scala origin in bucket CORS (R18). No previous chat is needed.
 
 ## Inventory at `1fe0e90` · 2026-12-26
 
+> Since 2026-12-31 the canvas client (`client/`, `kit/`, `web/page.js`, `begin`, `Page.*`) is gone and every app's page is its
+> blood-web island in `apps/<app>/client` (README.md, BLOOD_WEB_PLAN.md). Where this inventory names those, it's history.
+
 [Cutover is complete](leaving_Scala.md). Blood owns migrations, jobs, OAuth, MCP and bucket configuration.
 Keep compatibility with stored data, keys, bookmarks and offline devices. Historical Scala fixtures still test those promises.
 
@@ -49,12 +52,12 @@ under `web/apps/`; the final column is the browser suite to start with.
 
 ### Where a new feature should go
 
-The [31 workspace members](workspace.blood) are the 17 app domains (`discuss` for DistributedDiscussion),
-two additional browser modules (`highway` and `reel`), and the following 12 packages:
+The [workspace members](workspace.blood) are the app domains (`discuss` for DistributedDiscussion), each app's page
+(`apps/<app>/client`), two additional browser modules (`highway` and `reel`), and the following packages:
 
 | Start here | Responsibility and boundary |
 |---|---|
-| `client`, `kit` | `client/app.blood` dispatches; client models own decisions. Extend `kit/parts`, `sections`, `stage`, `sync` and `words` for reusable controls, state and accessibility. Keep app names out of kit. |
+| `apps/<app>/client`, `web/blood-web` | Each page is a blood-web island; its state and `on` own decisions. What every page shares goes in `web/blood-web/` and `web/` (`start.js`, `bar.css`, the worker), with no app's name in it. `dance_ui` is Move the Butte's own. |
 | `txt`, `cookbook` | Pure text/date/layout helpers and shared food vocabulary. Preserve the one-way `feasts → list` dependency through `list/groceries.blood`. |
 | `ical`, `pdftext`, `ink`, `panel` | Calendar rules, PDF extraction, monochrome drawing and display composition. Only `panel` needs to know which app supplies each screen here. |
 | `media`, `server` | Reuse ffmpeg operations, request checks, access, storage, live updates and jobs. Keep app permissions and side effects explicit at each entry point. |

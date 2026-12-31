@@ -1,12 +1,10 @@
 // What every blood-web app's page starts with, beside its island: the menu every app shares (web/menu.js, from /api/apps), and the
-// worker that keeps it on the device (web/blood-web/sw.js). Signing out forgets what that worker kept and the changes it held, and the
-// canvas page's own too.
+// worker that keeps it on the device (web/blood-web/sw.js). Signing out forgets what that worker kept and the changes it held.
 import { menu } from './menu.js'
 import { kept } from './outbox.js'
 
 // Where this is the app's main page (tools/main_page.mjs), it's at / while its files stay in /next/: what it was built to call
-// /next/index.html is / now, and its worker is the one at /, which took over the canvas page's. Addresses the island goes to are
-// taken there too.
+// /next/index.html is / now, and its worker is the one at /. Addresses the island goes to are taken there too.
 const moved = new URL(import.meta.url).pathname.startsWith('/next/') && !location.pathname.startsWith('/next/')
 const MOVED = { '/next/': '/', '/next/index.html': '/', '/next/sw.js': '/sw.js' }
 /** `address` as this page is reached now: itself unless the page has moved to /. */
@@ -22,9 +20,8 @@ if (moved) {
   history.pushState = (state, title, url) => url != null && here(String(url)) === now() ? replace(state, title, now()) : push(state, title, url == null ? url : here(String(url)))
 }
 
-// Another app is a tap away, so coming back from one finds this one as it was left, in this tab, as on the canvas pages: under
-// web/page.js's key, so a tab's place comes across the switch too. It's kept as it changes: Safari loses what's written while a page
-// is closing.
+// Another app is a tap away, so coming back from one finds this one as it was left, in this tab. It's kept as it changes: Safari
+// loses what's written while a page is closing.
 const LEFT = 'left at', keepPlace = () => sessionStorage.setItem(LEFT, location.search)
 for (const way of ['pushState', 'replaceState']) {
   const was = history[way].bind(history)
@@ -60,7 +57,7 @@ export function start({ app, name, worker: built, cache, warnPending = false, fo
   if (left && !location.search && bar.fromAnotherApp()) { history.replaceState(null, '', left); dispatchEvent(new PopStateEvent('popstate')) }
   keepPlace()
   const sw = navigator.serviceWorker
-  // Ignore first install, including a handoff from the canvas worker. An update is taken on reload.
+  // Ignore first install, including a handoff from an earlier worker. An update is taken on reload.
   if (sw?.controller?.scriptURL === new URL(worker, location.href).href) {
     sw.addEventListener('controllerchange', () => {
       if (!sw.controller) return
@@ -90,8 +87,8 @@ export function start({ app, name, worker: built, cache, warnPending = false, fo
 }
 
 /**
- * Brings across what the canvas page left on this device, so an app keeps its offline copy and its waiting changes when its new page
- * takes over (BLOOD_WEB_TASKS.md, C3). Call it from the adapter before the island opens, and open the island when it's done:
+ * Brings across what the canvas page (gone since 2026-12-31) left on a device that last opened it, so the app keeps its offline copy
+ * and its waiting changes (BLOOD_WEB_TASKS.md, C3). Call it from the adapter before the island opens, and open the island when it's done:
  *   carry({ app: 'bloodwins', cache: 'bloodwins-next', kept: { race: '/api/stars' } }).then(() => import('./blood-boot.js'))
  * `kept` names each canvas copy (`<app>.kept.<key>`, web/outbox.js) and the KEPT path whose answer it is: it goes into the worker's
  * NAME-data as that answer, unless this page kept one of its own already. Only those keys go; the rest of `<app>.kept.*` (the menu's,

@@ -33,7 +33,7 @@ and writes a line in the log at the bottom.
 3. Do **one** step: the first unticked one below. Stay inside it. If the step is too big, split it here into smaller unticked
    steps, do the first, and leave the rest.
 4. Copy what a neighbouring app does before inventing anything. Each step names the files to copy from.
-   Follow "Shared first" in README.md: anything a second app could use goes in `kit/`, `web/` or a shared server file,
+   Follow "Shared first" in README.md: anything a second app could use goes in `web/blood-web/`, `web/` or a shared server file,
    and never names Vault.
 5. Test: `blood check`, `blood test` for what you changed, `node e2e/vault.cjs` (once it exists) and
    `node e2e/all.cjs --changed`. Never touch the `billding_blood` database; the tests make their own.

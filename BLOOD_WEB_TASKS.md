@@ -10,8 +10,9 @@ diff and looks at the screenshots, and if it's right runs `node tools/ship.mjs s
 model reviews and ships, and hands tasks to the `blood-web-task` agent (`.opencode/agents/`, which names the model tasks run on). Run
 it again any time; it picks up READY branches and open tasks.
 
-Every app has two pages: the current one at `/` (drawn on a canvas, `client/`, `web/apps/<app>/`) and the new one at `/next/`
-(blood-web, `apps/<app>/`). These tasks are about the new one. The current page is the reference for how things should behave.
+When these tasks were written every app had two pages: a canvas one at `/` and the blood-web one at `/next/`. The canvas client is
+gone now (2026-12-31): each app's page is its blood-web one, at `/`, built from `apps/<app>/`. Mentions of the "current page" and
+`web/page.js` in the tasks below are history.
 
 ## Rules for every task
 

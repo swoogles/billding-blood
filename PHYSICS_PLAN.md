@@ -14,7 +14,7 @@ Build an interactive 3D gravity sandbox inside `billding-blood`. The first playa
 
 ## Reference material
 
-- Target: `~/Repositories/billding-blood`. Work in a separate worktree. See `workspace.blood`, `build.sh`, `tools/site.mjs`, `web/page.js`, `client/app.blood`, `server/apps.blood`, `e2e/harness.cjs`, and `DEPLOY.md`.
+- Target: `~/Repositories/billding-blood`. Work in a separate worktree. See `workspace.blood`, `build.sh`, `tools/site.mjs`, `server/apps.blood`, `e2e/harness.cjs`, and `DEPLOY.md`.
 - Original: `~/Repositories/Physics`. Keep this checkout intact as a reference. Read `SCENARIOS.md`, `configs/`, `src/Physics/{ScenarioSpec,ScenarioBuilder,Simulation,Interactions,ArrivalSchedule}.cpp`, and `STREAMING_RECORDER.md`.
 - From the original checkout, if built: `./build/PhysicsSandbox --config configs/pair-grazing.properties --seed 48192 --print-setup`. Capture resolved groups and diagnostics as fixtures. Use recorded JSON sidecars for longer-run comparisons. Document units, defaults, and RNG differences before interpreting discrepancies.
 
