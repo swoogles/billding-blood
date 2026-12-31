@@ -1,6 +1,6 @@
 // Counts in eights over a video danced to a song with a steady beat (kit.Beats): which count it is, drawn several ways,
 // and where in the song, so dancers can say "from the 5th eight of Rebels". film.js puts it over the picture, so it
-// stays in full screen too. Which way it's drawn is kept on the device.
+// stays in full screen too. It's a bouncing ball; an admin may choose another way, kept on their device.
 const NS = 'http://www.w3.org/2000/svg'
 const KEPT = 'film.counts'
 
@@ -11,7 +11,7 @@ export const CORNERS = [['tr', 'Top right'], ['tl', 'Top left'], ['br', 'Bottom 
 export function keptCounts() {
   let kept = {}
   try { kept = JSON.parse(localStorage.getItem(KEPT) || '{}') } catch {}
-  const style = kept.style === '' || STYLES.some(([id]) => id === kept.style) ? kept.style : 'phrase'
+  const style = kept.style === '' || STYLES.some(([id]) => id === kept.style) ? kept.style : 'bounce'
   const place = PLACES.some(([id]) => id === kept.place) ? kept.place : 'eight'
   const corner = CORNERS.some(([id]) => id === kept.corner) ? kept.corner : 'tr'
   return { style, place, corner }

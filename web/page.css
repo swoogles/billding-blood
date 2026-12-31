@@ -196,11 +196,7 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film [hidden] { display: none }
 #film .part, #film footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px }
 #film footer { justify-content: space-between }
-#film .nudge { display: flex; align-items: center; gap: 4px }
-#film .nudge small { color: var(--soft); min-width: 34px }
-#film .nudge button { width: 44px; padding: 0; font-size: 20px }
-#film .nudge button.fine { width: 34px }
-#film .span { flex-basis: 100%; font-weight: 600; font-variant-numeric: tabular-nums }
+#film .span:not([hidden]) { display: block; margin-top: 10px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums }
 #film .range { position: relative; height: 36px; margin: 12px 14px 0; touch-action: none }
 #film .range::before { content: ''; position: absolute; left: 0; right: 0; top: 16px; height: 4px; border-radius: 2px; background: var(--soft) }
 #film .range .chosen { position: absolute; top: 14px; height: 8px; border-radius: 4px; background: var(--purple) }

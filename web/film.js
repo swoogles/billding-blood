@@ -163,20 +163,15 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       const [a, b] = now >= mark + SHORTEST ? [mark, now] : now <= mark - SHORTEST ? [now, mark] : [Math.max(0, Math.min(mark, end() - SHORTEST)), Math.min(end(), mark + USUAL)]
       set([a, b], a)
     }
-    const nudges = (name, at, move) => make('span', { className: 'nudge', role: 'group', label: name },
-      make('small', { textContent: name }), button('−', () => move(-NUDGE), { label: `${name} half a second earlier` }),
-      button('‹', () => move(-FINE), { label: `${name} a tenth of a second earlier`, className: 'fine' }),
-      make('output', { textContent: clock(at) }),
-      button('›', () => move(FINE), { label: `${name} a tenth of a second later`, className: 'fine' }),
-      button('+', () => move(NUDGE), { label: `${name} half a second later` }))
-    // The part on a bar of the whole video, with an end to drag either way. Letting go plays it as a nudge would.
+    // The part on a bar of the whole video, with an end to drag either way, its times above it. Letting go plays from the
+    // start moved, or up to the end. From the keyboard, arrows move an end a tenth of a second, or half one with Shift.
     const from = make('button', { type: 'button', className: 'from', label: 'Drag the start' }), to = make('button', { type: 'button', className: 'to', label: 'Drag the end' })
     const chosen = make('span', { className: 'chosen' }), head = make('span', { className: 'head' })
     const range = make('div', { className: 'range', hidden: true }, chosen, head, from, to)
     const span = make('output', { className: 'span' })
     function drawRange() {
       const d = video.duration
-      range.hidden = !loop || !(d > 0 && isFinite(d))
+      range.hidden = span.hidden = !loop || !(d > 0 && isFinite(d))
       if (range.hidden) return
       const at = t => `${Math.max(0, Math.min(100, t / d * 100))}%`
       from.style.left = chosen.style.left = at(loop[0])
@@ -217,8 +212,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     const doing = (film.actions ?? []).map(a => button(a.label, () => acted?.(a.key, loop), { className: 'act' }))
     function draw() {
       const had = document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent
-      if (loop) part.replaceChildren(span, nudges('Start', loop[0], start), nudges('End', loop[1], finish),
-        ...(counts ? [button('Add the next 8', nextEight)] : []),
+      if (loop) part.replaceChildren(...(counts ? [button('Add the next 8', nextEight)] : []),
         button(repeating ? 'Stop looping' : 'Loop again', goRound), button('Clear', () => set(null)), ...doing)
       else if (mark !== null) part.replaceChildren(make('span', { textContent: `Loop from ${clock(mark)}` }), button('To here', here, { className: 'primary' }), button('Cancel', () => { mark = null; draw() }))
       else part.replaceChildren(button('Loop from here', () => { mark = tenths(video.currentTime); draw() }), ...(counts ? [button('Repeat this 8', thisEight)] : []))
@@ -245,12 +239,17 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
 
     const whole = film.within ? within(film.within, video, (t, go) => { jump(t); if (go) play() }) : null
     if (whole) part.before(whole.el)
-    // Counts in eights over the picture, when the song's beat is known, drawn the way this device last chose.
+    // Counts in eights over the picture, when the song's beat is known: a bouncing ball, or, for an admin, the way this
+    // device last chose.
     const beats = film.within?.beats
     const counts = beats ? counter(screen, { beats, marks: film.within.marks }) : null
     const repeat = button('Repeat this 8', () => loop ? set(null) : thisEight())
     let corner = 'tr'
-    if (counts) {
+    if (counts && !film.admin) {
+      counts.set('bounce', 'eight')
+      if (beats.movable) speeds.after(make('div', { className: 'counts-pick', role: 'group', label: 'Counts' }, button('Counts off?', () => recount(true))))
+      queueMicrotask(fit)
+    } else if (counts) {
       const kept = keptCounts()
       const style = make('select', { label: 'Counts' }), place = make('select', { label: 'Where in the song' }), at = make('select', { label: 'Which corner' })
       style.append(new Option('No counts', ''), ...STYLES.map(([id, said]) => new Option(said, id)))
@@ -424,7 +423,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     if (counts) resized.observe(screen.querySelector('.counts'))
     video.addEventListener('loadedmetadata', fit)
     // Room for what the app shows in step with the video, such as where everyone is.
-    part.before(make('div', { className: 'beside' }), range)
+    part.before(make('div', { className: 'beside' }), span, range)
 
     // Checked at every frame, since `timeupdate` comes only a few times a second. It leaves a paused video wherever it's put.
     const round = () => { if (loop && repeating && !video.paused && video.currentTime >= loop[1]) jump(loop[0]) }

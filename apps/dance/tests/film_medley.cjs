@@ -1,5 +1,5 @@
 // A video lined up with a medley whose songs go at their own speeds (once e2e/dance_film_medley.cjs, dance_film_song.cjs): it
-// says which part of the song it is, the stage moves in step, the counts start again at 1 when the next song begins, and a
+// says which part of the song it is, a dancer sees a bouncing ball and no stage, an admin's stage moves in step, the counts start again at 1 when the next song begins, and a
 // leader moves the 1 of the song playing, and only that one. The video is a made-up test picture.
 const fs = require('fs'), path = require('path')
 const { HOME, has } = require('../../../e2e/next.cjs')('dance')
@@ -33,23 +33,30 @@ run(async person => {
   held.set(key, { type: 'video/webm', bytes: fs.readFileSync(path.join(__dirname, '../../../e2e/colour-bars.webm')) })
   const p = await person('dance', ANA, `${HOME}?show=videos`)
   await until('the video, and where in the song it begins', has(p, `Medley ${n}`, 'Song from 0:01'), LONG)
+  // What they chose before is put aside: a dancer always sees the ball.
   await p.evaluate(() => localStorage.setItem('film.counts', '{"style":"phrase","place":"section"}'))
   await p.getByRole('button', { name: new RegExp(`Medley ${n}`) }).click()
   await until('it plays', () => film(p, 'v.currentTime > .2'), LONG)
   await until('says which part of the song it is', async () => /This video is 0:01–0:21 of the song/.test(await p.innerText('#film')))
-  await until('with the stage, in step', async () => await p.locator('#film .film-stage [data-dancer="7"]').count() === 1, LONG)
-
-  // 9.6 s is 18 beats and a bit after 0.5 s: count 3 of the 3rd eight.
-  await until('the first song at its speed', async () => { const [c, w] = await at(p, 9.6); return c === '3' && /3rd 8/.test(w) })
-  // Between where the second song begins and its first 1, it counts in.
-  await until('counting in to the second song', async () => { const [c, w] = await at(p, 10.1); return c === '8' && /1st 8/.test(w) })
-  await until('the second song from 1, at its speed', async () => { const [c, w] = await at(p, 10.35); return c === '1' && /1st 8/.test(w) })
+  await until('counts as a bouncing ball, in its eight', async () => { const [, w] = await at(p, 9.6); return /<circle/.test(w) && /3rd 8/.test(w) })
+  check('no choosing how', !(await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).count()))
+  check('no stage beside the video', !(await p.locator('#film .film-stage').count()) && !(await p.locator('#film').getByRole('button', { name: 'Open formations' }).count()))
   await shot(p, 'dance-film-medley')
   check("a dancer can't move the counts", !(await p.locator('#film').getByRole('button', { name: 'Counts off?' }).count()))
 
-  // A leader hears the second song's 1 two beats later than measured: moving it leaves the first song's alone.
+  // An admin chooses how the counts look, and sees the stage in step.
   const lead = await person('dance', 'admin@example.com', `${HOME}?show=videos&video=${id}`)
-  await until("the leader's video", () => film(lead, 'v.currentTime > .2'), LONG)
+  await lead.evaluate(() => localStorage.setItem('film.counts', '{"style":"phrase","place":"section"}'))
+  await lead.reload()
+  await until("the admin's video", () => film(lead, 'v.currentTime > .2'), LONG)
+  await until('with the stage, in step', async () => await lead.locator('#film .film-stage [data-dancer="7"]').count() === 1, LONG)
+  // 9.6 s is 18 beats and a bit after 0.5 s: count 3 of the 3rd eight.
+  await until('the first song at its speed', async () => { const [c, w] = await at(lead, 9.6); return c === '3' && /3rd 8/.test(w) })
+  // Between where the second song begins and its first 1, it counts in.
+  await until('counting in to the second song', async () => { const [c, w] = await at(lead, 10.1); return c === '8' && /1st 8/.test(w) })
+  await until('the second song from 1, at its speed', async () => { const [c, w] = await at(lead, 10.35); return c === '1' && /1st 8/.test(w) })
+
+  // A leader hears the second song's 1 two beats later than measured: moving it leaves the first song's alone.
   await until('the 3 they hear as a 1', async () => (await at(lead, 12))[0] === '3')
   await lead.locator('#film').getByRole('button', { name: 'Counts off?' }).click()
   await lead.locator('#film').getByRole('button', { name: 'The 1 a beat later' }).click()

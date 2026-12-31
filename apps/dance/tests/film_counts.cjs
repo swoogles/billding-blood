@@ -79,7 +79,8 @@ run(async person => {
   // Repeating the eight playing: song 6.5 is in the eight from 4.5 to 8.5, the video's 3.5 to 7.5.
   await at(p, 5.5)
   await inFilm(p, 'Repeat this 8').click()
-  const part = () => p.locator('#film .part').innerText()
+  // The part's times, above the bar, and what can be done with it.
+  const part = async () => `${await p.locator('#film .span').innerText()} ${await p.locator('#film .part').innerText()}`
   await until('that eight, going round', async () => /0:03\.5 – 0:07\.5 · 4 s/.test(await part()) && await inFilm(p, 'Stop looping').count() === 1)
   await until('playing in it', () => film(p, '!v.paused && v.currentTime >= 3.4 && v.currentTime < 7.6'))
   await inFilm(p, 'Add the next 8').click()

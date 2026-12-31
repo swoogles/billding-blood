@@ -56,6 +56,10 @@ run(async person => {
   await film(p, 'v.currentTime = 7.2')
   await inFilm(p, 'To here')
   await until('the part is set', async () => /0:06[\s\S]*0:07\.2/.test(await said(p)))
+  check('its times above the bar, and no buttons for each end', await p.evaluate(() => {
+    const span = document.querySelector('#film .span'), range = document.querySelector('#film .range')
+    return !span.hidden && /0:06 – 0:07\.2/.test(span.textContent) && span.nextElementSibling === range && !document.querySelector('#film .nudge')
+  }))
   await p.evaluate(() => { navigator.share = async it => { window.shared = it } })
   await inFilm(p, 'Share this part')
   const sent = await until('shared', () => p.evaluate(() => window.shared))

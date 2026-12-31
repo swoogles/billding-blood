@@ -32,6 +32,8 @@ pub struct Film {
     pub actions: Vec<FilmAction> = [],
     /// What this app can do with the film itself, such as share it.
     pub tools: Vec<FilmAction> = [],
+    /// Whether a site admin is watching: only they choose how the counts are drawn. Everyone else sees a bouncing ball.
+    pub admin: bool = false,
 }
 
 @derive(std.Json)
