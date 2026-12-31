@@ -123,6 +123,49 @@ run(async person => {
   await up()
   check('nothing of the canvas page was fetched', !fetched.some(f => /(client|surface)\.wasm$|\/page\.js$/.test(f)), fetched.filter(f => /wasm|page\.js/.test(f)))
 
+  // Coming across from the canvas page (BLOOD_WEB_TASKS.md, C3): on a device where this page has kept nothing yet, what the canvas
+  // page kept shows here with no signal from the first visit, and its copies go; the menu's own keys stay.
+  const moved = await person('bloodwins', '', HOME)
+  await ready(moved)
+  await moved.evaluate(() => caches.delete('bloodwins-next-data'))
+  await moved.goto(`${moved.site}/`)
+  const canvasKeys = () => moved.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('bloodwins.kept.')).sort())
+  await until('the canvas page kept both races', async () => (await canvasKeys()).includes('bloodwins.kept.race') && (await canvasKeys()).includes('bloodwins.kept.lines'))
+  const before = await canvasKeys(), keptRace = await moved.evaluate(() => localStorage.getItem('bloodwins.kept.race'))
+  check('nothing kept here yet', !(await moved.evaluate(() => caches.has('bloodwins-next-data'))))
+  await down()
+  await moved.goto(`${moved.site}${HOME}`)
+  await until('opened here with no server, both races are the canvas page\'s', has(moved, 'Blood by 51', 'Blood ahead: Blood ≈', 'No connection'))
+  const after = await canvasKeys()
+  check("the canvas page's copies are gone, and only those", after.join() === before.filter(k => k !== 'bloodwins.kept.race' && k !== 'bloodwins.kept.lines').join(), { before, after })
+  check('the worker has them as its own', await moved.evaluate(async () => (await (await caches.open('bloodwins-next-data')).match('/api/stars'))?.text()) === keptRace)
+  await moved.reload()
+  await until('and again', has(moved, 'Blood by 51', 'Blood ahead: Blood ≈', 'No connection'))
+  await shot(moved, 'bloodwins-preview-carried')
+
+  // Blood Wins queues nothing, so the waiting changes are checked on the helper itself: each goes into the worker's queue once, under
+  // its canvas id, even carried twice at once or after the queue took it but the canvas key stayed.
+  const queue = () => moved.evaluate(() => new Promise(ok => {
+    const r = indexedDB.open('bloodwins-next-outbox', 1)
+    r.onsuccess = () => { const all = r.result.transaction('queue').objectStore('queue').getAll(); all.onsuccess = () => { r.result.close(); ok(all.result) } }
+  }))
+  const waiting = await moved.evaluate(async () => {
+    const write = (id, n) => ({ id, key: 'k', method: 'POST', path: '/api/example', body: `{"n":${n}}`, at: '2026-12-30T10:00:00.000Z' })
+    localStorage.setItem('bloodwins.outbox', JSON.stringify([write('a-1', 1), write('a-2', 2)]))
+    const { carry } = await import('/next/start.js')
+    await Promise.all([carry({ app: 'bloodwins', cache: 'bloodwins-next', queued: true }), carry({ app: 'bloodwins', cache: 'bloodwins-next', queued: true })])
+    const gone = localStorage.getItem('bloodwins.outbox') === null
+    localStorage.setItem('bloodwins.outbox', JSON.stringify([write('a-2', 2), write('a-3', 3)]))
+    await carry({ app: 'bloodwins', cache: 'bloodwins-next', queued: true })
+    return { gone, left: localStorage.getItem('bloodwins.outbox') }
+  })
+  const carried = await queue()
+  check('the waiting changes are in the queue once each, in order, as they were', carried.map(w => `${w.op} ${w.method} ${w.path} ${w.body} ${w.at}`).join('|') ===
+    'a-1 POST /api/example {"n":1} 2026-12-30T10:00:00.000Z|a-2 POST /api/example {"n":2} 2026-12-30T10:00:00.000Z|a-3 POST /api/example {"n":3} 2026-12-30T10:00:00.000Z', carried)
+  check("and the canvas outbox is gone each time", waiting.gone && waiting.left === null, waiting)
+  await moved.evaluate(() => new Promise(ok => { const r = indexedDB.deleteDatabase('bloodwins-next-outbox'); r.onsuccess = r.onerror = r.onblocked = ok }))
+  await up()
+
   // Signing out forgets what the worker kept, as on every blood-web page.
   await ready(admin)
   await admin.reload()

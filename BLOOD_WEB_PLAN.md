@@ -740,8 +740,11 @@ the canvas page at `/`. No server change; nothing outside `apps/bloodwins/`, `wo
   the canvas page's time-zone turns, so a day label near midnight across a daylight-saving change can be an hour off. The chart is
   laid out for the window it opened in, then stretched: on resize the lines stretch and the words stay where they are as shares of it,
   but how many day labels fit is fixed until reload. The repo links are plain links in a new tab.
-- **Regressions:** The stars and lines are kept apart from the canvas page's (`bloodwins.kept.*`), so the
-  first offline visit after switching has nothing until one online visit.
+- **Regressions:** none left offline. The worker keeps the stars and lines apart from the canvas page's, but the adapter brings
+  `bloodwins.kept.race` and `.lines` across on opening (`carry` in `web/blood-web/start.js`, C3) and then removes them, so the first
+  offline visit after switching shows what the canvas page last saw. The island opens after that (the adapter imports
+  `blood-boot.js` itself). `preview.cjs` checks it offline in both browsers, and checks `carry`'s queue on the helper itself, since
+  Blood Wins queues nothing.
 - **Handwritten JS:** `adapter.js` 8 lines (the clock's offset and the window's size as props, then `start()`).
 - **What should be shared:** an SVG element in blood-web (a namespaced `CREATE_EL`), so charts needn't be markup strings; a filled
   `Env.now_ms`, time zone and viewport size (each app writes its own props for them today); and a GitHub stand-in for tests, now

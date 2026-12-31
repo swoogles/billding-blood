@@ -56,6 +56,66 @@ export function start({ app, name, worker, cache, warnPending = false, forgetFil
   navigator.serviceWorker?.register(worker).catch(err => console.error(JSON.stringify({ stage: 'worker', detail: String(err) })))
 }
 
+/**
+ * Brings across what the canvas page left on this device, so an app keeps its offline copy and its waiting changes when its new page
+ * takes over (BLOOD_WEB_TASKS.md, C3). Call it from the adapter before the island opens, and open the island when it's done:
+ *   carry({ app: 'bloodwins', cache: 'bloodwins-next', kept: { race: '/api/stars' } }).then(() => import('./blood-boot.js'))
+ * `kept` names each canvas copy (`<app>.kept.<key>`, web/outbox.js) and the KEPT path whose answer it is: it goes into the worker's
+ * NAME-data as that answer, unless this page kept one of its own already. Only those keys go; the rest of `<app>.kept.*` (the menu's,
+ * the display's) is this page's too. `queued` brings the canvas outbox (`<app>.outbox`) into the worker's queue, each change under its
+ * canvas id as x-op, sent when the worker next sends. Give it only where every path the canvas page queues is QUEUED here and
+ * the new page uses the same API.
+ * Each canvas key goes once its copy is safely in, so carrying again is harmless. A change is never in both queues for long: under the
+ * canvas outbox's lock (which a canvas tab sends under), it's added unless the queue has its id, and the outbox key goes when that's
+ * written. A change a canvas tab adds meanwhile waits for the next visit. Only a browser dying in that instant, with the worker sending the change meanwhile, would find it again. Anything that
+ * fails leaves the canvas keys for the next visit, and still resolves.
+ */
+export async function carry({ app, cache, kept = {}, queued = false }) {
+  try {
+    const copies = Object.entries(kept).filter(([key]) => localStorage.getItem(`${app}.kept.${key}`) !== null)
+    if (copies.length) {
+      const data = await caches.open(`${cache}-data`)
+      for (const [key, path] of copies) {
+        const body = localStorage.getItem(`${app}.kept.${key}`)
+        if (body !== null && !await data.match(path)) await data.put(path, new Response(body, { headers: { 'content-type': 'application/json' } }))
+        localStorage.removeItem(`${app}.kept.${key}`)
+      }
+    }
+    const place = `${app}.outbox`
+    if (queued && localStorage.getItem(place) !== null) await (navigator.locks ? navigator.locks.request(place, () => enqueue(place, cache)) : enqueue(place, cache))
+  } catch (err) { console.error(JSON.stringify({ stage: `${app}-carry`, detail: String(err) })) }
+}
+
+// The canvas outbox's changes, into the worker's queue (web/blood-web/sw.js, whose `open` makes the same stores) in one go.
+async function enqueue(place, cache) {
+  const all = JSON.parse(localStorage.getItem(place) ?? '[]')
+  const db = await new Promise((ok, no) => {
+    const r = indexedDB.open(`${cache}-outbox`, 1)
+    r.onupgradeneeded = () => { r.result.createObjectStore('queue', { keyPath: 'seq', autoIncrement: true }); r.result.createObjectStore('refused', { autoIncrement: true }) }
+    r.onsuccess = () => ok(r.result)
+    r.onerror = () => no(r.error)
+  })
+  await new Promise((ok, no) => {
+    const t = db.transaction('queue', 'readwrite'), queue = t.objectStore('queue'), have = queue.getAll()
+    have.onsuccess = () => {
+      const ops = new Set(have.result.map(w => w.op))
+      for (const w of all) {
+        const op = /^[A-Za-z0-9_-]{1,64}$/.test(w.id ?? '') ? w.id : crypto.randomUUID()
+        if (!ops.has(op)) queue.add({ op, method: w.method, path: w.path, body: w.body ?? '', at: w.at || new Date().toISOString() })
+      }
+    }
+    // A canvas tab may have added one meanwhile: it stays for the next visit.
+    t.oncomplete = () => {
+      db.close()
+      const carried = new Set(all.map(w => w.id)), left = JSON.parse(localStorage.getItem(place) ?? '[]').filter(w => !carried.has(w.id))
+      if (left.length) localStorage.setItem(place, JSON.stringify(left))
+      else localStorage.removeItem(place)
+      ok()
+    }
+    t.onerror = () => { db.close(); no(t.error) }
+  })
+}
+
 // Count without asking ?queued, which consumes refusals and tries to send the queue.
 function pending(name) {
   return new Promise((resolve, reject) => {

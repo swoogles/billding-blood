@@ -38,6 +38,7 @@ const keep = async (path, body) => {
 }
 
 // The queue, in IndexedDB: `queue` in the order made, and `refused`, what the server turned down that no page was waiting on.
+// start.js's `carry` opens it too, to bring in the canvas page's waiting changes: change both together.
 const open = () => new Promise((ok, no) => {
   const r = indexedDB.open(OUTBOX, 1)
   r.onupgradeneeded = () => { r.result.createObjectStore('queue', { keyPath: 'seq', autoIncrement: true }); r.result.createObjectStore('refused', { autoIncrement: true }) }
