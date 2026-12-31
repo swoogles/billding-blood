@@ -38,7 +38,9 @@ reject up --schema list
 grep -q 'no history table' error.log
 sql "DROP SCHEMA list"
 "$bin" up
-assert "$histories" 14
+# One history for each schema in migrations/.
+schemas=(migrations/*/)
+assert "$histories" "${#schemas[@]}"
 for dir in migrations/*; do
   files=("$dir"/V*.sql)
   assert "SELECT count(*) FROM ${dir##*/}.flyway_schema_history WHERE type='SQL' AND success" "${#files[@]}"

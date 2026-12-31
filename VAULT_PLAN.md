@@ -50,7 +50,7 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 4.** (Update this line every time a step is ticked.)
+**Next step: 5.** (Update this line every time a step is ticked.)
 
 ## Checklist
 
@@ -87,7 +87,7 @@ and writes a line in the log at the bottom.
 
 ### Part B: the database
 
-- [ ] **4. Schema `vault`.** `migrations/vault/V1__vault.sql`, and register `vault` in `runner/main.blood` (see how the
+- [x] **4. Schema `vault`.** `migrations/vault/V1__vault.sql`, and register `vault` in `runner/main.blood` (see how the
   other schemas are listed). Read "The database" in README.md: plain transactional SQL, no `BEGIN`/`COMMIT`.
   Tables (text ids made on the server, emails in their canonical spelling as `canonical_email` gives them):
   - `passkeys`: `id text primary key` (the credential id, base64url), `owner text not null`, `public_key bytea not null`
@@ -260,4 +260,5 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | 2026-12-30 | plan | — | Plan written. Nothing built yet. |
 | 2026-12-30 | 1 | 76728b2 | Registered the app: page folder, server route and registry, client state and screen, and a browser suite (not in the group → 403 and `/ask`; in it → the empty vault). `server/vault.blood` already held the sealing `Vault` (Help and others), so `vault_routes`/`answer_vault` live in that same file. `blood check`, `blood test server/mcp_tests.blood`, `./build.sh` and `node e2e/vault.cjs` pass. `home` and `install` count every app, so their counts went up by one. |
 | 2026-12-30 | 2 | fc9e95f | Vault's three origins added to the managed CORS rule in `tools/bucket-cors.mjs`, its test and `tools/BUCKET_CORS.md`; `node --test tools/bucket-cors.test.mjs` passes. Not applied to the bucket: that's step 3, Bill's. Step 1's commit corrected to 76728b2 (the old hash was from before a rebase). |
-| 2026-12-30 | 3 | (this commit) | At Bill's request the agent applied the CORS rule to the production bucket (preview first; only Vault's three origins added, the unnamed older rule untouched; read back afterwards). Group: Bill chose admins only for now, so no grants or policy were changed: Vault's own rule (group `vault`, plus admins) holds. Add family members to `vault` at auth.<domain>/admin when ready. |
+| 2026-12-30 | 3 | 6d4ffce | At Bill's request the agent applied the CORS rule to the production bucket (preview first; only Vault's three origins added, the unnamed older rule untouched; read back afterwards). Group: Bill chose admins only for now, so no grants or policy were changed: Vault's own rule (group `vault`, plus admins) holds. Add family members to `vault` at auth.<domain>/admin when ready. |
+| 2026-12-30 | 4 | (this commit) | `migrations/vault/V1__vault.sql` (passkeys, items, links, as planned, plus indexes on `passkeys.owner` and `links.item_id`), `vault` in `runner/main.blood`, and in DEPLOY.md step 1. `tools/test-migrate.sh` expected 14 schema histories, already wrong on main since Blood Wins made 15; it now counts the folders in migrations/, and passes. Production gets the tables on the next deploy's release command. |

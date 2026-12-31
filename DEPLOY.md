@@ -4,7 +4,7 @@ Production is `billding-blood` (canonical since 2026-12-26). For a new release s
 
 1. **Database.** Test only on disposable copies. Production migrations run under Blood’s `/app/migrate up` release command. On the live database this reads and
    writes the family's real lists and recipes. A login limited to reading and writing the `auth` tables,
-   `lines.scripts`, `feasts.recipes` and the `list`, `sayings`, `secret_santa`, `dance`, `distributed_discussion`, `openspaces`, `trmnl` and `help` tables, and to reading the `school` ones, keeps it out of everything else.
+   `lines.scripts`, `feasts.recipes` and the `list`, `sayings`, `secret_santa`, `dance`, `distributed_discussion`, `openspaces`, `trmnl`, `help` and `vault` tables, and to reading the `school` ones, keeps it out of everything else.
 2. **Sign-in credentials.** At least one of these. Every app shares them, so this is once only:
    - Google (console.cloud.google.com, OAuth client, Web application):
      `https://auth.billdingsoftware.com/callback/google`
