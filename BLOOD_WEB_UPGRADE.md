@@ -273,7 +273,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U8 | bloodwins | 4/4/1/0/0, 477 | **landed** (four fetch keys in `asked`; the look-again timer in `listen`, under the same `if` it had in `draw`; no routes, no springs) |
 | U9 | bus | 0/0/2/2/1, 1074 | **landed** (no fetches; Springs: `…, mut out, true) }`; `web.PointerEv` → `PointerEvent`; `main_el` → `main`. Its `draw` helpers' timers and shortcuts go in `listen`) |
 | U10 | help | 4/4/2/1/0, 1262 | **landed** (four fetch keys in `asked`; the look-again and said timers and Escape in `listen`; a change aborts the look through `asked.abort`; the recipe has what it took) |
-| U11 | discuss | 3/8/3/0/1, 1003 | **ready** (eight fetch keys in `asked`; the address read in `mount`; the three timers in `listen`; its live stream stays in adapter.js, as the recipe says; `discuss/` passes twice in both browsers) |
+| U11 | discuss | 3/8/3/0/1, 1003 | **landed** (eight fetch keys in `asked`; the address read in `mount`; the three timers in `listen`; its live stream stays in adapter.js, as the recipe says; `discuss/` passes twice in both browsers) |
 | U12 | santa | 10/7/0/0/1, 1009 | |
 | U13 | feasts | 7/6/1/0/1, 1144 | Queued writes offline |
 | U14 | openspaces | 13/8/1/0/1, 788 | Live updates |
@@ -323,3 +323,4 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
 - 2026-12-31: U11 ready: Discuss. Its live stream and recordings are adapter.js's (`web/live.js`, `tape.js`, `files.js`), unchanged, so
   the port is the island only. `blood test` 685 passed; `discuss/` passes in both browsers on two runs. Its toasts ("Sent…", "Copy the
   invite link above.") sit over the stick's heading in both `main` and here (`.said` is in `discuss.css`, not changed).
+- 2026-12-31: U11 landed: Discuss (eight keys in `asked`, its timers in `listen`; its live stream stays in `adapter.js`).
