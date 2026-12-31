@@ -184,7 +184,7 @@ Easy ones first. Each says which files it may change.
 - A press while a ride is still sliding (about 0.3 s) lands where the ride is, not where it's going ("### Bus" in the plan).
   Make it land where the ride is going, and test it in `apps/bus/tests/`.
 
-### T14 Discuss: "Loading… n%" while a turn loads (**ready**, medium)
+### T14 Discuss: "Loading… n%" while a turn loads (**done**, medium)
 - The current page shows how much of a turn or episode has loaded (`web/files.js` reports progress). Show the same in the new page.
 
 ### T15 Dance: its own state apart from the canvas client (**done**, hard)
