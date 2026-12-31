@@ -43,7 +43,7 @@ e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's 
 6. [x] **Polish noted by workers** (all done: Discuss audio is kept whole with `web/files.js` and plays offline): Lists checked rows turn white and "Playful" motion; Bus times flying to the wheel and
    swap shadow; School's main bar button color (`:is()` specificity); Discuss offline audio.
 7. [x] **Switching every app and removing the canvas client**: authorized and done (2026-12-31).
-8. [ ] Re-check anomalyco/blood-web#66 (drop `vendor/blood-web/runtime.patch` when it lands) and #71.
+8. [x] anomalyco/blood-web#66 is in `dev`, and `vendor/blood-web/runtime.patch` is gone (Upgrade, below). #71 is still to re-check.
 
 **Blockers:** none. Known failure: `dance` always fails (needs Scala data). `at_once`'s "stops when told to" was a browser's unused
 connection waiting out the server's 5 s drain; the test closes its pages before timing the stop now (T16).
@@ -1520,6 +1520,25 @@ Branch `vault-next`. `node apps/vault/build.mjs` builds `out/vault-preview/dist`
 Before any approved cutover, document old and new cache/storage compatibility, rollback,
 monitoring and a way to preserve pending offline edits. Test rollback on disposable data.
 Keep the old build available until rollback is verified and removal explicitly approved.
+
+## Upgrade: blood-web `dev` and Blood 0.0.28 (shipped 2026-12-31)
+
+From blood-web `84b9859` with our `runtime.patch`, on Blood 0.0.26, to blood-web `dev` at `6c5bf35`, on Blood 0.0.28, unpatched.
+The checklist, task by task, is `BLOOD_WEB_UPGRADE.md`.
+
+- **What an app hears is in `listen`.** `draw` only draws. Fetch answers, the address, timers, shortcuts and streams are `Subs`
+  declared in `App.listen(s, mut sub)`, each under the same condition it had in `draw`. Apps are `web.App.from(name, init, draw, on)`
+  with `.on_mount` and `.listen`, and the page calls `web.host.dispatch_prod(app(), …)`.
+- **Fetches keep their names.** blood-web now answers a fetch by its `RequestId`. `apps/asked` keeps each one under a key and turns
+  every answer into one `.Asked` message, which `on` sends on as the old one (`heard_as` where a key names state).
+- **The opening address** isn't sent as a route; each app reads `env.path` and `env.query` in `mount`.
+- **Names:** `Part`→`App`, `Reply`/`FetchErr`→`Response`/`NetError`, `FetchOptions`→`Request`, `PointerEv`→`PointerEvent` (with
+  `kind`), `main_el`→`main`, `web.Empty`→`()`. Tests use `web.TestApp` and `s.asked.sent()`, since `Cmds` is private now.
+- **Blood 0.0.28:** each `Grant` names its `source`; blood-mcp `2044feb` and blood-jwt `d39b8dd`. TLS and crypto are services the
+  server and runner provide: `tls.Unaudited` and `crypto.Unaudited`, the same Blood TLS as before. The owner chose these over AWS-LC
+  for now.
+- **Decided by the owner:** a Blood test that can only count a focus (it can't read which command went out) is enough; the browser
+  suites check where the keyboard lands.
 
 ## Handoff log
 

@@ -7,7 +7,7 @@ Scala was [retired on 2026-12-26](leaving_Scala.md). References below to the Sca
 
 **[blood-web migration plan](BLOOD_WEB_PLAN.md)** — how each app's page became a blood-web island. Done: every app's page is its blood-web one (`apps/<app>`), built by `tools/blood_web.mjs` with the runtime in `vendor/blood-web/`, and the canvas client is gone (2026-12-31).
 
-**[Upgrade to blood-web `dev` and Blood 0.0.28](BLOOD_WEB_UPGRADE.md)** — the checklist (U0–U21), worked on the `bw-upgrade` branch until it ships.
+**[Upgrade to blood-web `dev` and Blood 0.0.28](BLOOD_WEB_UPGRADE.md)** — done (2026-12-31): every app is on blood-web `6c5bf35` with the runtime unpatched. What an app hears (its fetches' answers, address, timers and keys) is declared in its `listen`, not in `draw`, and `apps/asked` keeps each fetch under a name.
 
 [All apps](https://billdingsoftware.com) · [Sign in](https://auth.billdingsoftware.com)
 

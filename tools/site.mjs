@@ -9,7 +9,7 @@ import { highlights, shineAt } from './highlights.mjs'
 import { siteApps } from './apps.mjs'
 import { checkColors, colors, themeCss, tones } from './theme.mjs'
 import { withParts } from './parts.mjs'
-import { APPS, BLOOD_WEB, folderOf } from './main_page.mjs'
+import { MAIN, folderOf } from './main_page.mjs'
 
 const apps = siteApps()
 const dist = 'web/dist'
@@ -25,10 +25,8 @@ checkColors(fs.readdirSync('web').filter(f => f.endsWith('.css')).map(f => fs.re
 fs.writeFileSync(`${dist}/theme.css`, themeCss())
 // An app's own color, from its app.json's `accent`, for the browser's bar.
 const own = about => tones.find(t => t.name === about.accent)?.accent
-// The folders whose page is a blood-web one at / (tools/main_page.mjs): only their icons and manifest are made here. `ported` is the
-// subset whose client is ported; tools/previews.mjs puts their island at /. // U3 partial build: U21 removes the `ported`/placeholder split.
-const blood_web = BLOOD_WEB.filter(a => a !== 'traffic').map(folderOf)
-const ported = APPS.map(folderOf)
+// The folders whose page is a blood-web one at / (tools/main_page.mjs): only their icons and manifest are made here.
+const blood_web = MAIN.map(folderOf)
 
 // Every app's icon under its own name, for the bar that every app has.
 for (const app of apps) fs.copyFileSync(`web/apps/${app}/icon.svg`, `${dist}/icon-${app}.svg`)
@@ -68,18 +66,7 @@ for (const app of apps) {
   if (about.share === 'files') manifest.share_target = { action: '/share-in', method: 'POST', enctype: 'multipart/form-data', params: { files: [{ name: 'media', accept: ['image/*', 'video/*'] }] } }
   else if (about.share) manifest.share_target = { action: '/', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } }
   fs.writeFileSync(`${to}/app.webmanifest`, JSON.stringify(manifest, null, 2) + '\n')
-  if (blood_web.includes(app)) {
-    // U3 partial build: U21 removes this placeholder. An app whose client isn't ported yet has no island page (tools/previews.mjs
-    // builds only `ported`), but the server needs /<app>/index.html to start (server/main.blood). A placeholder stands in until
-    // its task ports it.
-    if (!ported.includes(app)) fs.writeFileSync(`${to}/index.html`, `<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${about.title}</title>
-<p>${about.title} is moving to Blood.</p>
-`)
-    continue
-  }
+  if (blood_web.includes(app)) continue
   fs.writeFileSync(`${to}/index.html`, fill(about.page, html))
   // The service worker's list of files, and a version that changes when any of them does.
   // It names the few shared files it uses.

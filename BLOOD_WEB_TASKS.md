@@ -82,7 +82,7 @@ break, in a few minutes. No suite is allowed to fail. `ship.mjs check` runs the 
 
 ### Blood mistakes the compiler will catch, and the fix
 
-- `{ _ => .Undo }` given to `v.on_shortcut` or `v.on_route`: the closure takes its argument by `move`, so write `{ move _k => .Undo }`.
+- `{ p => .Went(p) }` given to `sub.route`: the closure takes its argument by `move`, so write `{ move p: Place => .Went(move p) }`.
 - `e.value` inside `v.on(web.INPUT) { e => … }`: write `e.value.clone()`.
 - `.enumerate()` doesn't exist on `Vec`: write `for i in 0..all.len() { … all[i] … }`.
 - `catch { SomeError { .. } => … }` on an enum: write `?? fallback` instead.
@@ -98,13 +98,14 @@ which screenshots show it, and what you saw in them; anything you weren't sure o
 
 - **Moving focus into a form when it opens.** `c.focus(id)` in the app's `on`, where `id` names the field by the `key:`s from the
   top of the island down: `web.Id.root().child("sheet").child("form").child("code")`. TRMNL does this:
-  `apps/trmnl/client/trmnl.blood`, `first_of` (about line 382) and `.Open(p) => { … c.focus(first_of(s.open)) }` (about line 411).
+  `apps/trmnl/client/trmnl.blood`, `first_of` (about line 412) and `.Open(p) => { … c.focus(first_of(s.open)) }` (about line 441).
   In the browser test: `await until('the field has focus', () => p.evaluate(() => document.activeElement?.name === 'text'))`.
-- **Closing on Escape.** In `draw`, only while the form is open: `v.on_shortcut("close", "Escape") { move _k => .Close }` (Help,
-  `apps/help/client/view.blood` about line 394). In the test: `await p.keyboard.press('Escape')`, then wait until the form is gone.
+- **Closing on Escape.** In the app's `listen`, only while the form is open: `if s.sheet != .Closed { sub.shortcut("Escape", .Close) }`
+  (Help, `apps/help/client/help.blood`, `listen`). A shortcut is skipped while the keyboard is in a field unless it says
+  `web.ShortcutOptions { ignore_inputs: false }` (Hali's). Its Blood test: `app.shortcut("Escape")` on a `web.TestApp`. In the test: `await p.keyboard.press('Escape')`, then wait until the form is gone.
 - **An icon on a bar button.** A 24×24 stroked SVG string drawn with `v.html(web.Html.trusted(ICON))` inside the button, with
   `aria-hidden="true"` and `stroke="currentColor"`, and the button keeping its words. See `LIST_ICON` in `apps/hali/client/view.blood`
-  (about line 86). Match the shape of the current page's icon from a screenshot of it (`SHOTS=` on the app's canvas suite in `e2e/`).
+  (about line 75). Match the shape of the current page's icon from a screenshot of it (`SHOTS=` on the app's canvas suite in `e2e/`).
 - **Telling the island something from the page's JS.** Each `adapter.js` that needs it has a `tell('…')` that fills a hidden field
   the island listens to. Copy what's already in that app's adapter; don't make a new mechanism.
 

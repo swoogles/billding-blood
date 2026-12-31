@@ -8,13 +8,3 @@ module.exports = [
   'alias_domain', 'mcp_openspaces',
   'multipart', 'vault_clips', 'page_trouble', 'vault_server',
 ]
-
-// U3 partial build: U21 removes. Suites that open an app's page and read what it draws, so the runner (e2e/affected.cjs) runs each
-// only once every app it needs is ported (in workspace.blood's members). The rest are the server's own, and always run.
-module.exports.REQUIRES = {
-  home: ['lines', 'list', 'school', 'sayings'],
-  install: ['lines', 'list'],
-  alias_domain: ['list'],
-  page_trouble: ['school'],
-  highway: ['traffic'],
-}

@@ -4,7 +4,6 @@
 const fs = require('fs'), path = require('path')
 const ROOT = path.join(__dirname, '..')
 const OWN = require('./suites.cjs')
-const { portedApps } = require('../tools/members.cjs')
 
 // Not suites: screenshots, measurements, frame recordings, and Highlights' shared promises and upstream check.
 const HELPERS = new Set(['shots', 'measure', 'frames', 'behavior', 'runtime_smoke', 'current'])
@@ -13,16 +12,9 @@ const HELPERS = new Set(['shots', 'measure', 'frames', 'behavior', 'runtime_smok
 const BOTH = ['page_trouble']
 
 function all() {
-  const ported = new Set(portedApps())
-  const out = OWN.flatMap(name => {
-    // U3 partial build: U21 removes. A suite that opens apps' pages runs only once every app it needs is ported (suites.cjs REQUIRES).
-    const need = OWN.REQUIRES?.[name] ?? []
-    if (need.some(app => !ported.has(app))) return []
-    return (BOTH.includes(name) ? ['chromium', 'webkit'] : ['chromium'])
-      .map(browser => ({ id: `${name}${browser === 'webkit' ? '@webkit' : ''}`, file: `e2e/${name}.cjs`, browser }))
-  })
-  // U3 partial build: U21 removes. Only the apps whose client is a workspace member have a built page to test.
-  for (const app of portedApps()) {
+  const out = OWN.flatMap(name => (BOTH.includes(name) ? ['chromium', 'webkit'] : ['chromium'])
+    .map(browser => ({ id: `${name}${browser === 'webkit' ? '@webkit' : ''}`, file: `e2e/${name}.cjs`, browser })))
+  for (const app of fs.readdirSync(path.join(ROOT, 'apps')).sort()) {
     const dir = path.join(ROOT, 'apps', app, 'tests')
     if (!fs.existsSync(dir)) continue
     for (const f of fs.readdirSync(dir).sort()) {
