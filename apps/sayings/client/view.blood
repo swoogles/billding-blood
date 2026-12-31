@@ -4,34 +4,20 @@ namespace sayings.client
 pub fn draw(s: State, mut v: web.View<Msg>) {
     // web/blood-web/start.js presses this when the page is shown again or the connection comes back.
     v.div(key: "look", hidden: true) { v => v.attr("data-look", ""); v.button("look", "Look again", .Again) }
-    v.on_route() { move place: Place => .Went(move place) }
-    v.on_fetch("kept") { move reply => .Kept(move reply) }
-    v.on_fetch("view") { move reply => .Got(move reply) }
-    v.on_fetch("queued") { move reply => .Queued(move reply) }
-    v.on_fetch("done") { move reply => .Done(move reply) }
-    v.on_fetch("moved") { move reply => .Moved(move reply) }
-    v.on_fetch("made") { move reply => .Made(move reply) }
-    v.on_fetch("offer") { move reply => .Offered(move reply) }
-    for key in s.flying {
-        let k = key.clone()
-        v.on_fetch(key) { move reply => .Wrote(k.clone(), move reply) }
-    }
     match s.load {
-        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Opening Sayings…") } },
-        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+        .Loading => v.main(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Opening Sayings…") } },
+        .SignedOut => v.main(key: "out", class: "note") { v =>
             v.h1() { v => v.text("Sayings") }
             v.p() { v => v.text(if s.place.invite.is_empty() { "Sign in to see your family's sayings." } else { "You've been sent a link. Sign in to open it, with whatever account you like." }) }
             // data-native: blood-web's router leaves it to the browser, since signing in is another page.
             v.link(sign_in_at(s.place), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
         },
-        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+        .Failed(why) => v.main(key: "trouble", class: "note") { v =>
             v.h1() { v => v.text("Sayings") }
             v.p(role: "alert") { v => v.text(why) }
             v.button("again", "Try again", .Again, class: "primary")
         },
         .Ready => {
-            v.after("again-${s.looks}", std.time.seconds(EVERY), .Again)
-            if s.waiting > 0 && !s.polling { v.after("poll-${s.polls}", std.time.seconds(POLL), .Poll) }
             screen(s, mut v)
             actions(s, mut v)
             sheet(s, mut v)
@@ -82,7 +68,7 @@ pub fn State.status(s: State) -> str {
 priv fn screen(s: State, mut v: web.View<Msg>) {
     let screen = s.screen()
     let key = if !s.place.invite.is_empty() { "invite" } else if screen.is_empty() { "home" } else { screen.clone() }
-    v.main_el(key: key) { v =>
+    v.main(key: key) { v =>
         if !screen.is_empty() && screen != "" { header(s, mut v, screen) }
         let status = s.status()
         if !status.is_empty() { v.p(key: "away", class: "away", role: "status") { v => v.text(status) } }
@@ -448,7 +434,6 @@ priv fn sheet(s: State, mut v: web.View<Msg>) {
     }
     let said = if s.problem.is_empty() { about } else { s.problem.clone() }
     let danger = s.sheet is .Sure(_)
-    v.on_shortcut("close", "Escape") { move _k => .Close }
     v.div(key: "scrim", class: "scrim") { v => v.on_click(.Close) }
     // A dialog of its own for each, so adapter.js moves the focus into it.
     let key = "sheet-$title"

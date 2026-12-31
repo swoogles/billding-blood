@@ -171,23 +171,26 @@ pub struct State {
     pub typed: str = ""
     /// How many times the page has looked again. A timer is set once for each name, so each look names the next.
     pub looks: u64 = 0
+    /// The fetches waiting for an answer, each under its key ("kept", "view", "queued", "done", "moved", "made", "offer", and each
+    /// write under its own key, "add …" or "remove …").
+    pub asked: asked.Asked = asked.Asked {}
 }
 
 pub enum Msg {
     Went(Place)
     /// What this device kept, what the server says now, and what waits in the worker's queue.
-    Kept(Result<web.Reply, web.FetchErr>)
-    Got(Result<web.Reply, web.FetchErr>)
-    Queued(Result<web.Reply, web.FetchErr>)
+    Kept(Result<web.Response, web.NetError>)
+    Got(Result<web.Response, web.NetError>)
+    Queued(Result<web.Response, web.NetError>)
     Poll
     Again
     /// The answer to a write the worker queues, by its key.
-    Wrote(str, Result<web.Reply, web.FetchErr>)
+    Wrote(str, Result<web.Response, web.NetError>)
     /// Answers to what needs a connection: a change, one that moves to another family, a link made, what a link offers.
-    Done(Result<web.Reply, web.FetchErr>)
-    Moved(Result<web.Reply, web.FetchErr>)
-    Made(Result<web.Reply, web.FetchErr>)
-    Offered(Result<web.Reply, web.FetchErr>)
+    Done(Result<web.Response, web.NetError>)
+    Moved(Result<web.Response, web.NetError>)
+    Made(Result<web.Response, web.NetError>)
+    Offered(Result<web.Response, web.NetError>)
     /// What adapter.js says the photos it sent came to, as {"key", "status", "body"}.
     Sent(str)
     Write
@@ -206,6 +209,8 @@ pub enum Msg {
     Typed(u64, str)
     Close
     Submit(web.Form)
+    /// An answer to any fetch, sent on by its key as one of the messages above.
+    Asked(asked.Asked.Reply)
 }
 
 /// The view the page drew is kept here by the worker, its own changes in it, whichever family it's of.
@@ -278,13 +283,15 @@ pub fn State.ahead(s: State) -> bool { !s.flying.is_empty() || s.waiting > 0 }
 /// The family's page, at the server.
 priv fn State.at(s: State) -> str { "/api/families/${s.seen.view.family}" }
 
-priv fn State.look(s: State, mut c: web.Cmds<Msg>) {
-    c.fetch("view", if s.seen.view.family.is_empty() { VIEW } else { "$VIEW/${s.seen.view.family}" })
+priv fn State.look(mut s: State, mut c: web.Cmds<Msg>) {
+    let path = if s.seen.view.family.is_empty() { "$VIEW" } else { "$VIEW/${s.seen.view.family}" }
+    s.asked.fetch(mut c, "view", web.Request.get(path))
 }
 
 /// Has the worker keep what's drawn, so it opens like this with no signal.
-priv fn State.keep(s: State, mut c: web.Cmds<Msg>) {
-    c.fetch("keep", KEEP, web.FetchOptions { method: .Put, body: .Json(std.json.encode(s.seen.view)) })
+priv fn State.keep(mut s: State, mut c: web.Cmds<Msg>) {
+    let body = std.json.encode(s.seen.view)
+    s.asked.fetch(mut c, "keep", web.Request { method: .Put, url: "$KEEP", body: .Json(body) })
 }
 
 /// Shows `v`. Another family than the one before starts over: nothing just saved, and who they quote there.
@@ -329,7 +336,7 @@ pub fn State.signing(s: State) -> str {
 }
 
 /// What the server said when asked for the view, or why there's nothing.
-priv fn State.took(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bool, mut c: web.Cmds<Msg>) {
+priv fn State.took(mut s: State, reply: Result<web.Response, web.NetError>, kept: bool, mut c: web.Cmds<Msg>) {
     match reply {
         .Ok(r) => {
             let .Ok(v) = try std.json.decode<sayings.View>(r.text()) else {
@@ -366,7 +373,7 @@ priv fn State.signed_out(mut s: State) {
 }
 
 /// What the worker says waits.
-priv fn State.queued(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+priv fn State.queued(mut s: State, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<Msg>) {
     s.polling = false
     let first = !s.started
     s.started = true
@@ -383,11 +390,12 @@ priv fn State.queued(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c
 }
 
 /// Sends a write the worker queues: it names itself (`X-Op`, from this page's seed) and says when it was made (`X-Made-At`).
-priv fn State.send(mut s: State, key: str, method: web.Method, path: str, body: str, at: str, mut c: web.Cmds<Msg>) {
+priv fn State.send(mut s: State, key: str, method: web.Method, move path: str, body: str, at: str, mut c: web.Cmds<Msg>) {
     s.made += 1
     s.flying.push(key.clone())
-    let headers: Vec<(str, str)> = [("X-Op", "${s.seed}-${s.made}"), ("X-Made-At", if at.is_empty() { s.opened_at() } else { at.clone() })]
-    c.fetch(key, path, web.FetchOptions { method, body: if body.is_empty() { .None } else { .Json(body.clone()) }, headers })
+    let made = if at.is_empty() { s.opened_at() } else { at.clone() }
+    let write = web.Request.with_header(web.Request { method, url: path, body: if body.is_empty() { .None } else { .Json(body.clone()) } }, "X-Op", "${s.seed}-${s.made}")
+    s.asked.fetch(mut c, key, web.Request.with_header(move write, "X-Made-At", made))
 }
 
 /// When the page opened, which is when a write was made if the page couldn't say.
@@ -457,7 +465,7 @@ priv fn State.send_photos(mut s: State, id: str, held: str) {
 }
 
 /// The answer to a write the worker queues: at once, or 202 while it waits there.
-pub fn State.wrote(mut s: State, key: str, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+pub fn State.wrote(mut s: State, key: str, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<Msg>) {
     s.flying = s.flying.filter(|k: str| -> bool { k != key })
     let adding = key.starts_with("add ")
     let id = if adding { key[4..].clone() } else { key.replace("remove ", "") }
@@ -507,14 +515,14 @@ priv fn State.sent(mut s: State, said: str, mut c: web.Cmds<Msg>) {
 }
 
 /// Asks the server for something only it can do, now. The answer is the view as it then is.
-priv fn State.now(mut s: State, key: str, method: web.Method, path: str, body: str, mut c: web.Cmds<Msg>) {
+priv fn State.now(mut s: State, key: str, method: web.Method, move path: str, body: str, mut c: web.Cmds<Msg>) {
     s.trouble = ""
     s.busy = true
-    c.fetch(key, path, web.FetchOptions { method, body: if body.is_empty() { .None } else { .Json(body.clone()) } })
+    s.asked.fetch(mut c, key, web.Request { method, url: path, body: if body.is_empty() { .None } else { .Json(body.clone()) } })
 }
 
 /// The answer to something only the server can do. `moved` is one that goes to the family it answers with.
-priv fn State.done(mut s: State, reply: Result<web.Reply, web.FetchErr>, moved: bool, mut c: web.Cmds<Msg>) {
+priv fn State.done(mut s: State, reply: Result<web.Response, web.NetError>, moved: bool, mut c: web.Cmds<Msg>) {
     s.busy = false
     match reply {
         .Ok(r) => {
@@ -609,7 +617,22 @@ pub fn init(move o: Opened) -> State {
     State { now: o.told.now, turns: o.told.turns.clone(), seed: o.told.seed.clone(), name: o.told.name.clone(), kids: o.told.kids.clone() }
 }
 
-pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) { c.fetch("kept", KEPT) }
+pub fn mount(mut s: State, env: web.Env, mut c: web.Cmds<Msg>) {
+    s.asked.fetch(mut c, "kept", web.Request.get(KEPT))
+    // The address the page opened on isn't sent as a route: a link someone opened is in it.
+    on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)
+}
+
+/// Everything the page hears besides presses: where it is, each fetch's answer, and when to look again, poll, or close the form on Escape.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    sub.route { move place: Place => .Went(move place) }
+    s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+    if s.load == .Ready {
+        sub.after("again-${s.looks}", std.time.seconds(EVERY), .Again)
+        if s.waiting > 0 && !s.polling { sub.after("poll-${s.polls}", std.time.seconds(POLL), .Poll) }
+        if s.sheet != .Closed { sub.shortcut("Escape", .Close) }
+    }
+}
 
 pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     let v = s.view()
@@ -617,7 +640,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Went(place) => {
             if !place.invite.is_empty() && place.invite != s.place.invite {
                 s.offer = .None
-                c.fetch("offer", "/api/invites/${place.invite}")
+                s.asked.fetch(mut c, "offer", web.Request.get("/api/invites/${place.invite}"))
             }
             s.trouble = ""
             s.link = .None
@@ -625,10 +648,10 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             s.place = place
         },
         // What was kept shows at once; then what waits is asked about, and the server once nothing does.
-        .Kept(reply) => { s.took(reply, true, mut c); s.polling = true; c.fetch("queued", QUEUE) },
+        .Kept(reply) => { s.took(reply, true, mut c); s.polling = true; s.asked.fetch(mut c, "queued", web.Request.get(QUEUE)) },
         .Got(reply) => s.took(reply, false, mut c),
         .Queued(reply) => s.queued(reply, mut c),
-        .Poll => { s.polls += 1; s.polling = true; c.fetch("queued", QUEUE) },
+        .Poll => { s.polls += 1; s.polling = true; s.asked.fetch(mut c, "queued", web.Request.get(QUEUE)) },
         .Again => { s.looks += 1; if !s.busy { s.look(mut c) } },
         .Wrote(key, reply) => s.wrote(key, reply, mut c),
         .Done(reply) => s.done(reply, false, mut c),
@@ -677,15 +700,26 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Typed(i, text) => { while s.fields.len() <= i { s.fields.push("") }; s.fields[i] = text },
         .Close => s.close(),
         .Submit(f) => s.submit(f, mut c),
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            match key {
+                "kept" => on(mut s, .Kept(move result), mut c),
+                "view" => on(mut s, .Got(move result), mut c),
+                "queued" => on(mut s, .Queued(move result), mut c),
+                "done" => on(mut s, .Done(move result), mut c),
+                "moved" => on(mut s, .Moved(move result), mut c),
+                "made" => on(mut s, .Made(move result), mut c),
+                "offer" => on(mut s, .Offered(move result), mut c),
+                // A write's answer, under its key, while it's still waiting to be confirmed. Other fetches (the keep) have none.
+                _ => {
+                    if s.flying.contains(key.clone()) { on(mut s, .Wrote(key, move result), mut c) }
+                },
+            }
+        },
     }
 }
 
-pub fn part() -> web.Part<State, Msg, Opened> {
-    let p = web.Part.from("sayings", init, draw, on)
-    web.Part.on_mount(move p, mount)
-}
-
-pub fn islands(mut b: web.Bundle) { b.add(part()) }
+pub fn app() -> web.App<State, Msg, Opened> { web.App.from("sayings", init, draw, on).on_mount(mount).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }

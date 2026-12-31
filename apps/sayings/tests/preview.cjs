@@ -96,6 +96,13 @@ run(async person => {
   await shot(p, 'sayings-next-search')
   await p.goBack()
 
+  // Escape closes an open form, as Cancel does. Focus is on Cancel, not in a field, where a shortcut doesn't fire.
+  await press(p, 'Write one down')
+  await p.waitForSelector('dialog.sheet')
+  await p.getByRole('button', { name: 'Cancel', exact: true }).focus()
+  await p.keyboard.press('Escape')
+  await until('Escape closes the form', async () => await p.locator('dialog.sheet').count() === 0)
+
   // Someone joins by a link, which then stops working.
   const link = async (p, what) => {
     const before = await words(p)

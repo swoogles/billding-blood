@@ -114,7 +114,8 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    `State` rebuilt from scratch (`s = State { … }`, as Help's sign-out does) takes `asked` out first with `std.mem.take(mut s.asked)` and
    puts it back in: otherwise the answers still in flight come back with no key and are dropped.
    A `FetchOptions` with headers is `web.Request.with_header(web.Request { method, url, body: .Json(body) }, "X-Op", op)` (Feasts'
-   `send`). `put_json` and `post_json` take their value by value, so a body that's a field of `s` is written as the literal,
+   `send`). Two headers chain, the second wrapping the first: `web.Request.with_header(move write, "X-Made-At", made)` (Sayings' `send`).
+   `put_json` and `post_json` take their value by value, so a body that's a field of `s` is written as the literal,
    `web.Request { method: .Put, url, body: .Json(std.json.encode(s.held.book.view)) }`, which sends the same bytes (Feasts' `keep`).
 4. **Out of `draw`, into `listen`.** Write `pub fn listen(s: State, mut sub: web.Subs<Msg>)`. Every `v.on_fetch("key") { … }` becomes
    one `asked.Reply` arm of `s.asked.listen(mut sub) { … }`, handled in `on` by `s.asked.handle`; `v.on_route { … }` → `sub.route { … }`;
@@ -197,6 +198,8 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
      `sub.timer_ms(key) == .Some(600_000u32)` (timers only: shortcuts and routes are fired on a `TestApp`, step 4).
    - a reply that's already on its way can't be passed straight in: `app.reply_text(app.fetches()[0u64].0, …)` is refused (the borrow
      of `app` is still live), so bind it first: `let posts = app.fetches()[0u64].0`.
+    - a setup that runs `on` (Sayings' `ready()`) leaves its own fetches in flight, so a test takes its `before` count
+      (`let before = s.asked.sent().len()`) after the setup, not before it.
     - a request's headers (`X-Op`) are on its flight: `s.asked.inflight[i].req.headers.contains(("X-Op", op))`, and a `TestApp`'s
       `app.fetches()[i].1` is the request. To hand a test a reply as `listen` would, build the message:
       `on(mut s, .Asked(asked.Asked.Reply { key, id: s.asked.inflight[i].id, result }), mut c)` (Feasts' `heard`).
@@ -221,6 +224,10 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
 8. **Check, look, land** as above. Screenshots: `SHOTS=out/shots` keeps both browsers' now, WebKit's as `<name>@webkit.png`. `shot()` in
    `e2e/harness.cjs` does that; a suite that calls `p.screenshot` itself adds `@webkit` when `BROWSER === 'webkit'`, as highlights' pilot
    does, or WebKit overwrites Chromium's. With `SHOTS` set, the pilot's loop makes 111 page loads in one browser (about 15 come before it).
+    A shortcut moved to `listen` gets a browser check as well as its `TestApp` one: a shortcut doesn't fire from inside a field
+    (`ignore_inputs` is on by default), so press it with focus on a button (Sayings' preview presses Escape on the form's Cancel).
+    On a cold WebKit context a `moved()` shot can still catch the page on its loading line (`Opening Sayings…`): `main` does too
+    (3 of 10 fresh loads in a probe, none in Chromium). That's the race, not the port, unless the page never leaves that line.
     An app whose writes queue offline (`X-Op`, the worker's `<app>-next-outbox`) can check the queue in its suite: `p.on('request', …)`
     records each write's `x-op` the page sent, and the `queue` store of `indexedDB.open('<app>-next-outbox')` lists the operations the
     worker holds (Feasts' "the two writes wait in the queue under the names the page sent them with"; Bloodwins' helper test reads the
@@ -302,7 +309,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U13 | feasts | 7/6/1/0/1, 1144 | **landed** (five keys in `asked`; each write under its operation id with `X-Op`, heard while it's flying; the poll timer in `listen`; the suite checks the offline queue holds the ops the page sent) |
 | U14 | openspaces | 13/8/1/0/1, 788 | **landed** (live updates: the stream stays in `adapter.js`, so no `sub.events`; eight keys in `asked`; `where-N`/`demo-N` by `heard_as(s, …)`; the look timer and the opening address in `listen`/`mount`) |
 | U15 | trmnl | 8/5/3/1/0, 1029 | **landed** (five keys in `asked`; its three timers and Escape in `listen`; `main_el` → `main`) |
-| U16 | sayings | 8/8/2/1/1, 1359 | |
+| U16 | sayings | 8/8/2/1/1, 1359 | **landed** (eight named keys in `asked`, and each write under its own key; the look-again and poll timers, and Escape while a form is open, in `listen`; the address opened on is read in `mount`; a browser check for Escape) |
 | U17 | lines | 11/6/0/6/1, 644 | Six shortcuts |
 | U18 | hali | 14/8/2/1/1, 1085 | |
 | U19 | vault | 23/10/2/0/0, 1147 | hard. **landed** |
@@ -368,3 +375,8 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
   rebasing onto U13). The WebKit `openspaces-main` shot is taken on hydration, before the sign-in answer, so it can show "Loading…": `main`
   does the same (`moved()` in `e2e/next.cjs`, a race of its own, not the port's).
 - 2026-12-31: U14 landed: OpenSpaces. Its WebKit main shot can catch "Loading…" before sign-in answers: `moved()` in `e2e/next.cjs` shoots on hydrate, on `main` too.
+- 2026-12-31: U16 ready (`task-U16`): Sayings on blood-web `6c5bf35` and `asked`. Eight named fetch keys, and each write under its own
+  key (`add …`, `remove …`), which `.Asked`'s catch-all hears while it's still flying. `listen` holds the route, the timers and Escape.
+  `blood test` 744 passed; `sayings/` good in both browsers. Its `sayings-main` WebKit shot can show the loading line (see step 8), which
+  `main` does too.
+- 2026-12-31: U16 landed: Sayings. Its Escape skips a focused field as the old runtime's did (`ignore_inputs`, the default, in both).

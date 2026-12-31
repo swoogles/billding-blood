@@ -1,22 +1,25 @@
 namespace sayings.client
 
-fn reply(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
-    if status < 300u16 { .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
+fn reply(status: u16, body: str) -> Result<web.Response, web.NetError> {
+    if status < 300u16 { .Ok(web.Response { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
 }
 
 const SEED: str = "3f2a6c1e-9b7d-4c21-8e5f-a1b2c3d4e5f6"
 const FAMILY: str = "11111111-1111-4111-8111-111111111111"
 const VIEW_JSON: str = "{\"families\":[{\"id\":\"11111111-1111-4111-8111-111111111111\",\"name\":\"Lunas\",\"count\":1}],\"canAddPhotos\":true,\"family\":\"11111111-1111-4111-8111-111111111111\",\"kids\":[{\"id\":\"k1\",\"name\":\"Sol\",\"birthDate\":\"2024-01-05\"},{\"id\":\"k2\",\"name\":\"Pia\"}],\"entries\":[{\"id\":\"e1\",\"text\":\"The moon is following us.\",\"authorName\":\"Mama\",\"createdAt\":\"2026-12-11T17:30:00Z\",\"mine\":true}],\"members\":[{\"email\":\"ana@example.com\",\"me\":true}]}"
 
-/// What was asked of the server, as "POST /api/families/…/entries".
-fn requests(c: web.Cmds<Msg>) -> Vec<str> {
+/// What was asked of the server from entry `before` on, as "POST /api/families/…/entries". A reply given straight to `on` doesn't
+/// take its fetch off, so a call's requests are those after `s.asked.sent().len()`, read just before it.
+fn requests(s: State, before: u64) -> Vec<str> {
+    let all = s.asked.sent()
     let out: Vec<str> = []
-    for h in c.host { if h.kind == 1u8 { out.push("${h.method} ${h.url}") } }
+    for i in before..all.len() { out.push(all[i].clone()) }
     out
 }
 
-fn header_of(c: web.Cmds<Msg>, name: str) -> str {
-    for h in c.host { for (k, v) in h.headers { if k == name { return v.clone() } } }
+/// The value of the header `name` on the first request in flight that has it, "" if none.
+fn header_of(s: State, name: str) -> str {
+    for f in s.asked.inflight { for (k, v) in f.req.headers { if k == name { return v.clone() } } }
     ""
 }
 
@@ -50,14 +53,13 @@ test "a saying's id is the page's own UUID, a new one each time" {
 
 test "what this device kept shows at once, never over the server's; with nothing kept and no connection, it says so" {
     let s = State {}
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Kept(reply(200u16, VIEW_JSON)), mut c)
+    on(mut s, .Kept(reply(200u16, VIEW_JSON)), mut web.Cmds.new<Msg>())
     assert s.load == .Ready && !s.fresh && s.view().entries.len() == 1
-    assert requests(c) == ["GET /api/families/?queued"]
+    assert requests(s, 0) == ["GET /api/families/?queued"]
     // Nothing waits, so the server is asked for the family that was on screen.
-    let then = web.Cmds.new<Msg>()
-    on(mut s, .Queued(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[]}")), mut then)
-    assert requests(then) == ["GET /api/view/$FAMILY"]
+    let before = s.asked.sent().len()
+    on(mut s, .Queued(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[]}")), mut web.Cmds.new<Msg>())
+    assert requests(s, before) == ["GET /api/view/$FAMILY"]
     on(mut s, .Got(reply(504u16, "")), mut web.Cmds.new<Msg>())
     assert s.load == .Ready && s.away && s.status() == "No connection"
     let none = State {}
@@ -72,33 +74,33 @@ test "a saying is shown and kept at once, and goes to the worker's queue naming 
     let s = ready()
     on(mut s, .Write, mut web.Cmds.new<Msg>())
     assert s.sheet == .Write && s.fields[0] == "" && s.fields[2] == "Sol" && !s.fields[1].is_empty()
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Submit(written("Clouds are pillows.", "Pia", "")), mut c)
+    let before = s.asked.sent().len()
+    on(mut s, .Submit(written("Clouds are pillows.", "Pia", "")), mut web.Cmds.new<Msg>())
     let id = id_of(SEED, 1)
     assert s.sheet == .Closed && s.saved == id && s.view().entries[0].text == "Clouds are pillows."
     assert s.view().entries[0].kid is .Some(k) && k.name == "Pia"
     assert s.name == "Mama" && s.kids == [Quoted { family: FAMILY, kid: "k2" }]
-    assert requests(c) == ["PUT /api/view?keep", "POST /api/families/$FAMILY/entries"]
-    assert header_of(c, "X-Op") == "$SEED-2" && header_of(c, "X-Made-At") == "2026-12-30T10:00:00Z"
+    assert requests(s, before) == ["PUT /api/view?keep", "POST /api/families/$FAMILY/entries"]
+    assert header_of(s, "X-Op") == "$SEED-2" && header_of(s, "X-Made-At") == "2026-12-30T10:00:00Z"
     // With no connection it waits, and the server's copy, which hasn't it, doesn't take it away.
     on(mut s, .Wrote("add $id", reply(202u16, "")), mut web.Cmds.new<Msg>())
     assert s.waiting == 1 && s.away && s.status() == "No connection · 1 waiting to save"
     on(mut s, .Got(reply(200u16, VIEW_JSON)), mut web.Cmds.new<Msg>())
     assert s.view().entries.len() == 2
     // Once the worker says it's sent, the server's copy is shown.
-    let after = web.Cmds.new<Msg>()
-    on(mut s, .Queued(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[]}")), mut after)
-    assert s.waiting == 0 && requests(after) == ["GET /api/view/$FAMILY"]
+    let after = s.asked.sent().len()
+    on(mut s, .Queued(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[]}")), mut web.Cmds.new<Msg>())
+    assert s.waiting == 0 && requests(s, after) == ["GET /api/view/$FAMILY"]
 }
 
 test "deleting one is shown at once and queued; one turned down comes back off, its words kept to try again" {
     let s = ready()
     on(mut s, .Ask(.Delete("e1")), mut web.Cmds.new<Msg>())
     assert s.sheet == .Sure(.Delete("e1"))
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Submit(web.Form.from_urlencoded("at=")), mut c)
-    assert s.view().entries.is_empty() && requests(c) == ["PUT /api/view?keep", "DELETE /api/families/$FAMILY/entries/e1"]
-    assert header_of(c, "X-Op") == "$SEED-1" && !header_of(c, "X-Made-At").is_empty()
+    let before = s.asked.sent().len()
+    on(mut s, .Submit(web.Form.from_urlencoded("at=")), mut web.Cmds.new<Msg>())
+    assert s.view().entries.is_empty() && requests(s, before) == ["PUT /api/view?keep", "DELETE /api/families/$FAMILY/entries/e1"]
+    assert header_of(s, "X-Op") == "$SEED-1" && !header_of(s, "X-Made-At").is_empty()
     let r = ready()
     on(mut r, .Write, mut web.Cmds.new<Msg>())
     on(mut r, .Submit(written("Too rude", "Sol", "")), mut web.Cmds.new<Msg>())
@@ -109,11 +111,12 @@ test "deleting one is shown at once and queued; one turned down comes back off, 
 test "the queue's refusals are told once, and signing in again is asked for when it's stuck" {
     let s = ready()
     s.waiting = 2
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Queued(reply(200u16, "{\"waiting\":1,\"signedOut\":true,\"refused\":[]}")), mut c)
-    assert s.waiting == 1 && s.trouble == SIGN_AGAIN && requests(c).is_empty()
-    on(mut s, .Queued(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[{\"status\":404,\"why\":\"No such family.\"}]}")), mut c)
-    assert s.trouble == "No such family." && requests(c) == ["GET /api/view/$FAMILY"]
+    let before = s.asked.sent().len()
+    on(mut s, .Queued(reply(200u16, "{\"waiting\":1,\"signedOut\":true,\"refused\":[]}")), mut web.Cmds.new<Msg>())
+    assert s.waiting == 1 && s.trouble == SIGN_AGAIN && requests(s, before).is_empty()
+    let again = s.asked.sent().len()
+    on(mut s, .Queued(reply(200u16, "{\"waiting\":0,\"signedOut\":false,\"refused\":[{\"status\":404,\"why\":\"No such family.\"}]}")), mut web.Cmds.new<Msg>())
+    assert s.trouble == "No such family." && requests(s, again) == ["GET /api/view/$FAMILY"]
 }
 
 test "photos go once their saying is in; a saying of only photos that has to wait is taken back" {
@@ -130,23 +133,23 @@ test "photos go once their saying is in; a saying of only photos that has to wai
     on(mut b, .Submit(written("", "Sol", "photos-2")), mut web.Cmds.new<Msg>())
     let bare = id_of(SEED, 1)
     assert b.bare == bare && b.view().entries.len() == 2
-    let c = web.Cmds.new<Msg>()
-    on(mut b, .Wrote("add $bare", reply(202u16, "")), mut c)
-    assert b.view().entries.len() == 1 && b.bare.is_empty() && requests(c).contains("DELETE /api/families/$FAMILY/entries/$bare")
+    let before = b.asked.sent().len()
+    on(mut b, .Wrote("add $bare", reply(202u16, "")), mut web.Cmds.new<Msg>())
+    assert b.view().entries.len() == 1 && b.bare.is_empty() && requests(b, before).contains("DELETE /api/families/$FAMILY/entries/$bare")
     // Nothing at all writes nothing.
     let n = ready()
     on(mut n, .Write, mut web.Cmds.new<Msg>())
-    let none = web.Cmds.new<Msg>()
-    on(mut n, .Submit(written("  ", "Sol", "")), mut none)
-    assert requests(none).is_empty() && n.sheet == .Closed
+    let none = n.asked.sent().len()
+    on(mut n, .Submit(written("  ", "Sol", "")), mut web.Cmds.new<Msg>())
+    assert requests(n, none).is_empty() && n.sheet == .Closed
 }
 
 test "what needs a connection says so, and keeps nothing to send later; too long is said in the form" {
     let s = ready()
     on(mut s, .Rename, mut web.Cmds.new<Msg>())
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Submit(web.Form.from_urlencoded("first=Moons")), mut c)
-    assert requests(c) == ["PUT /api/families/$FAMILY"] && header_of(c, "X-Op").is_empty()
+    let before = s.asked.sent().len()
+    on(mut s, .Submit(web.Form.from_urlencoded("first=Moons")), mut web.Cmds.new<Msg>())
+    assert requests(s, before) == ["PUT /api/families/$FAMILY"] && header_of(s, "X-Op").is_empty()
     on(mut s, .Done(.Err(.Offline)), mut web.Cmds.new<Msg>())
     assert s.trouble == NO_CONNECTION && !s.busy
     on(mut s, .Write, mut web.Cmds.new<Msg>())
@@ -159,4 +162,42 @@ test "when it was said is on the reader's clock, with the kid's age then" {
     s.turns = [Turn { from: 0, offset: -7 * 3600 }]
     assert s.local("2026-12-11T17:30:00Z") is .Some(at) && at.time.hour.to_u64() == 10
     assert s.local("not a time") is .None
+}
+
+test "the look again and the queue's poll are timers only while the page is ready" {
+    let s = State {}
+    let loading = web.Subs.new<Msg>()
+    listen(s, mut loading)
+    assert !loading.has_timer("again-0") && !loading.has_timer("poll-0")
+    s.load = .Ready
+    let listening = web.Subs.new<Msg>()
+    listen(s, mut listening)
+    assert listening.timer_ms("again-0") == .Some(600_000u32) && !listening.has_timer("poll-0")
+    s.waiting = 1
+    let polling = web.Subs.new<Msg>()
+    listen(s, mut polling)
+    assert polling.timer_ms("poll-0") == .Some(2_000u32)
+}
+
+test "the address the page opened on is read as where it is, and a change of address after it is too" {
+    let page = web.TestApp.new(app(), Opened {}, web.Env { path: "/", query: "?show=settings" })?
+    assert page.state().place == Place { screen: "settings" }
+    page.emit_route("/?show=all")
+    assert page.state().place == Place { screen: "all" }
+}
+
+test "a link in the address the page opened on asks what it offers" {
+    let page = web.TestApp.new(app(), Opened {}, web.Env { path: "/", query: "?invite=abc" })?
+    assert page.state().place.invite == "abc" && page.state().asked.sent() == ["GET /api/view?kept", "GET /api/invites/abc"]
+}
+
+test "Escape closes an open form, and only while one is open" {
+    let page = web.TestApp.new(app(), Opened { told: Told { seed: SEED, now: 1_800_000_000_000 } })?
+    let kept = page.fetches()[0u64].0
+    page.reply_text(kept, 200u16, VIEW_JSON)
+    assert page.state().load == .Ready && page.state().sheet == .Closed
+    page.send(.Write)
+    assert page.state().sheet == .Write
+    page.shortcut("Escape")
+    assert page.state().sheet == .Closed
 }
