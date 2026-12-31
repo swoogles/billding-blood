@@ -3,38 +3,26 @@
 namespace hali.client
 
 pub fn draw(s: State, mut v: web.View<Msg>) {
-    v.on_route() { move place: Place => .Went(move place) }
-    v.on_fetch("kept") { move reply => .Kept(move reply) }
-    v.on_fetch("plans") { move reply => .Got(move reply) }
-    v.on_fetch("looked") { move reply => .Looked(move reply) }
-    v.on_fetch("card") { move reply => .Card(move reply) }
-    v.on_fetch("try") { move reply => .Tried(move reply) }
-    v.on_fetch("calendars") { move reply => .Calendars(move reply) }
-    v.on_fetch("calendar") { move reply => .Calendar(move reply) }
-    for d in dids() { v.on_fetch(d.key()) { move reply => .Done(d, move reply) } }
-    // Escape closes a form even while the keyboard is in one of its fields, as the canvas page's forms do.
-    if s.ask != .Nothing { v.on_shortcut("close", "Escape", web.ShortcutOptions { ignore_inputs: false }) { move _k => .Cancel } }
     match s.load {
-        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading…") } },
-        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+        .Loading => v.main(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading…") } },
+        .SignedOut => v.main(key: "out", class: "note") { v =>
             v.h1() { v => v.text("Hali") }
             v.p() { v => v.text("A few sweet things. Sign in to see them.") }
             // data-native: blood-web's router leaves it to the browser, since signing in is another page.
             v.link(sign_in_at(), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
         },
-        .Refused(why) => v.main_el(key: "refused", class: "note") { v =>
+        .Refused(why) => v.main(key: "refused", class: "note") { v =>
             v.h1() { v => v.text("Hali") }
             v.p(role: "alert") { v => v.text(why) }
             v.p() { v => v.text("Account, below, signs in as someone else.") }
         },
-        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+        .Failed(why) => v.main(key: "trouble", class: "note") { v =>
             v.h1() { v => v.text("Hali") }
             v.p(role: "alert") { v => v.text(why) }
             v.button("again", "Try again", .Again, class: "primary")
         },
         .Ready => {
-            v.after("look-${s.looks}", std.time.seconds(EVERY), .Again)
-            v.main_el(key: "hali") { v =>
+            v.main(key: "hali") { v =>
                 question(s, mut v)
                 if s.tab == .Calendars { calendars(s, mut v) } else { ahead(s, mut v) }
             }
@@ -47,7 +35,6 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         },
     }
     if !s.said.is_empty() {
-        v.after("said-${s.says}", std.time.seconds(SAYING), .Quiet)
         v.p(key: "said", class: "said", role: "status") { v => v.text(s.said) }
     }
     bridge(s, mut v)

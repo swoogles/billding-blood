@@ -140,22 +140,24 @@ pub struct State {
     pub watching: Watching = Watching {}
     /// How many times the page has looked again. A timer is set once for each name, so each look names the next.
     pub looks: u64 = 0
+    /// The fetches waiting for an answer, each under its key ("kept", "plans", "add", …).
+    pub asked: asked.Asked = asked.Asked {}
 }
 
 pub enum Msg {
     Went(Place)
     /// What this device kept from the last visit, and what the server says now.
-    Kept(Result<web.Reply, web.FetchErr>)
-    Got(Result<web.Reply, web.FetchErr>)
+    Kept(Result<web.Response, web.NetError>)
+    Got(Result<web.Response, web.NetError>)
     /// Time to look again: every minute, and when the page is shown again (adapter.js).
     Again
-    Looked(Result<web.Reply, web.FetchErr>)
-    Card(Result<web.Reply, web.FetchErr>)
-    Tried(Result<web.Reply, web.FetchErr>)
+    Looked(Result<web.Response, web.NetError>)
+    Card(Result<web.Response, web.NetError>)
+    Tried(Result<web.Response, web.NetError>)
     /// The calendars: as they are, or after one was added, named or stopped.
-    Calendars(Result<web.Reply, web.FetchErr>)
-    Calendar(Result<web.Reply, web.FetchErr>)
-    Done(Did, Result<web.Reply, web.FetchErr>)
+    Calendars(Result<web.Response, web.NetError>)
+    Calendar(Result<web.Response, web.NetError>)
+    Done(Did, Result<web.Response, web.NetError>)
     Go(Tab)
     /// The film player, from the plan at this place: those tried come after those ahead.
     Open(u64)
@@ -171,6 +173,8 @@ pub enum Msg {
     /// Something typed in a form: kept by the form itself until it's sent.
     Typed
     Quiet
+    /// An answer to any fetch, sent on by its key as one of the messages above.
+    Asked(asked.Asked.Reply)
 }
 
 /// What's ahead. The worker (web/blood-web/sw.js) keeps the last good answer on the device, and gives it back for `?kept`.
@@ -244,7 +248,7 @@ priv fn State.say(mut s: State, words: str) {
 }
 
 /// What went wrong, in the server's words when it has some.
-pub fn why(e: web.FetchErr) -> str {
+pub fn why(e: web.NetError) -> str {
     match e {
         .Status(code, words) => if code == 504u16 { OFFLINE } else if words.is_empty() || words.len() > 200 { "That didn't work ($code)." } else { words.clone() },
         _ => OFFLINE,
@@ -275,7 +279,7 @@ priv fn State.make_next_card(mut s: State, mut c: web.Cmds<Msg>) {
     for p in h.plans {
         if p.card is .None {
             s.making = p.key.clone()
-            c.fetch("card", "/api/hali/cards/${txt.url_part(p.key)}", web.FetchOptions { method: .Post, body: .Json("{}") })
+            s.asked.fetch(mut c, "card", web.Request.post("/api/hali/cards/${txt.url_part(p.key)}", .Json("{}")))
             return
         }
     }
@@ -292,7 +296,7 @@ priv fn State.open_wanted(mut s: State, mut _c: web.Cmds<Msg>) {
 }
 
 /// What the server said when asked what's ahead, or why there's nothing.
-pub fn State.take(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bool, mut c: web.Cmds<Msg>) {
+pub fn State.take(mut s: State, reply: Result<web.Response, web.NetError>, kept: bool, mut c: web.Cmds<Msg>) {
     match reply {
         .Ok(r) => {
             let .Ok(h) = try std.json.decode<hali.Horizon>(r.text()) else {
@@ -307,7 +311,7 @@ pub fn State.take(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bo
             if !kept && !s.looked {
                 // Opening Hali has the calendars looked through, at most so often, so an admin hears of what's new.
                 s.looked = true
-                c.fetch("looked", "/api/hali/look", web.FetchOptions { method: .Post, body: .Json("{}") })
+                s.asked.fetch(mut c, "looked", web.Request.post("/api/hali/look", .Json("{}")))
             }
         },
         // The worker forgets what it kept when the server says either.
@@ -337,16 +341,52 @@ pub struct Heard { pub endpoint: str = "", pub trouble: str = "" }
 
 pub fn init(move o: Opened) -> State { State { welcoming: !o.welcomed, opened: o } }
 
-pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
-    c.fetch("kept", "$PLANS?kept")
-    c.fetch("plans", PLANS)
+pub fn mount(mut s: State, env: web.Env, mut c: web.Cmds<Msg>) {
+    s.asked.fetch(mut c, "kept", web.Request.get("$PLANS?kept"))
+    s.asked.fetch(mut c, "plans", web.Request.get(PLANS))
+    // The address the page opened on isn't sent as a route any more: the plan it names is read here.
+    on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)
+}
+
+/// Everything the page hears besides presses: where it's been asked to be, each fetch's answer, the look-again and said timers,
+/// and Escape while a form is open.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    sub.route { move place: Place => .Went(move place) }
+    s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+    if s.load == .Ready { sub.after("look-${s.looks}", std.time.seconds(EVERY), .Again) }
+    if !s.said.is_empty() { sub.after("said-${s.says}", std.time.seconds(SAYING), .Quiet) }
+    // Escape closes a form even while the keyboard is in one of its fields, as the canvas page's forms do.
+    if s.ask != .Nothing { sub.shortcut("Escape", .Cancel, web.ShortcutOptions { ignore_inputs: false }) }
+}
+
+/// The message an answer under `key` is heard as. Each key here is always asked (the same keys as the `Did`s), so none names state.
+priv fn heard_as(key: str, move r: Result<web.Response, web.NetError>) -> Option<Msg> {
+    match key {
+        "kept" => .Some(.Kept(move r)),
+        "plans" => .Some(.Got(move r)),
+        "looked" => .Some(.Looked(move r)),
+        "card" => .Some(.Card(move r)),
+        "try" => .Some(.Tried(move r)),
+        "calendars" => .Some(.Calendars(move r)),
+        "calendar" => .Some(.Calendar(move r)),
+        "add" => .Some(.Done(.Add, move r)),
+        "let-go" => .Some(.Done(.LetGo, move r)),
+        "put-back" => .Some(.Done(.PutBack, move r)),
+        "find" => .Some(.Done(.Find, move r)),
+        "change" => .Some(.Done(.Change, move r)),
+        "take-out" => .Some(.Done(.TakeOut, move r)),
+        "always" => .Some(.Done(.Always, move r)),
+        "watch" => .Some(.Done(.Watch, move r)),
+        _ => .None,
+    }
 }
 
 /// Asks something that answers with what's ahead now.
 priv fn State.send(mut s: State, d: Did, method: web.Method, path: str, body: str, mut c: web.Cmds<Msg>) {
     s.busy = true
     s.trouble = ""
-    c.fetch(d.key(), path, web.FetchOptions { method, body: if body.is_empty() { .None } else { .Json(body.clone()) } })
+    let req = web.Request { method, url: path.clone(), body: if body.is_empty() { .None } else { .Json(body.clone()) } }
+    s.asked.fetch(mut c, d.key(), move req)
 }
 
 /// A form's field, trimmed.
@@ -367,10 +407,10 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Again => {
             s.looks += 1
             if s.busy || s.load == .SignedOut { return }
-            c.fetch("plans", PLANS)
-            if s.tab == .Calendars { c.fetch("calendars", "/api/hali/calendars") }
+            s.asked.fetch(mut c, "plans", web.Request.get(PLANS))
+            if s.tab == .Calendars { s.asked.fetch(mut c, "calendars", web.Request.get("/api/hali/calendars")) }
         },
-        .Looked(_) => c.fetch("plans", PLANS),
+        .Looked(_) => s.asked.fetch(mut c, "plans", web.Request.get(PLANS)),
         .Card(reply) => {
             s.making = ""
             let .Ok(r) = reply else { s.stuck = true; return }
@@ -413,7 +453,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Go(tab) => {
             s.tab = tab
             s.ask = .Nothing
-            if tab == .Calendars { c.fetch("calendars", "/api/hali/calendars") }
+            if tab == .Calendars { s.asked.fetch(mut c, "calendars", web.Request.get("/api/hali/calendars")) }
         },
         .Open(i) => s.open(i),
         .Asking(ask) => {
@@ -451,17 +491,21 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         },
         .Typed => c.skip_draw(),
         .Quiet => s.said = "",
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            if heard_as(key, move result) is .Some(m) { on(mut s, move m, mut c) }
+        },
     }
 }
 
 /// The calendars, as the server lists them. After one was changed, what's ahead may be too.
-priv fn State.take_calendars(mut s: State, reply: Result<web.Reply, web.FetchErr>, changed: bool, mut c: web.Cmds<Msg>) {
+priv fn State.take_calendars(mut s: State, reply: Result<web.Response, web.NetError>, changed: bool, mut c: web.Cmds<Msg>) {
     if changed { s.busy = false }
     match reply {
         .Ok(r) => {
             let .Ok(all) = try std.json.decode<Vec<hali.Calendar>>(r.text()) else { s.trouble = "The calendars came back in a form this page can't read. Try again."; return }
             s.known.calendars = all
-            if changed { s.say("Saved"); c.fetch("plans", PLANS) }
+            if changed { s.say("Saved"); s.asked.fetch(mut c, "plans", web.Request.get(PLANS)) }
         },
         .Err(.Status(401, _)) => s.signed_out(),
         .Err(e) => s.trouble = why(e),
@@ -478,15 +522,15 @@ priv fn State.submit(mut s: State, f: web.Form, mut c: web.Cmds<Msg>) {
             let url = field(f, "url")
             if url.is_empty() { s.ask = .AddCalendar; return }
             s.busy = true
-            c.fetch("calendar", "/api/hali/calendars", web.FetchOptions { method: .Post, body: .Json(std.json.encode(CalendarAsked { url, name: field(f, "name") })) })
+            s.asked.fetch(mut c, "calendar", web.Request.post_json("/api/hali/calendars", CalendarAsked { url, name: field(f, "name") }))
         },
         .NameCalendar(id, _, _) => {
             s.busy = true
-            c.fetch("calendar", "/api/hali/calendars/${txt.url_part(id)}", web.FetchOptions { method: .Put, body: .Json(std.json.encode(hali.Naming { name: field(f, "name") })) })
+            s.asked.fetch(mut c, "calendar", web.Request.put_json("/api/hali/calendars/${txt.url_part(id)}", hali.Naming { name: field(f, "name") }))
         },
         .StopCalendar(id, _) => {
             s.busy = true
-            c.fetch("calendar", "/api/hali/calendars/${txt.url_part(id)}", web.FetchOptions { method: .Delete })
+            s.asked.fetch(mut c, "calendar", web.Request.delete("/api/hali/calendars/${txt.url_part(id)}"))
         },
         .TryCard => {
             let title = field(f, "what")
@@ -494,7 +538,7 @@ priv fn State.submit(mut s: State, f: web.Form, mut c: web.Cmds<Msg>) {
             s.busy = true
             s.trouble = ""
             s.say("Claude is making its card and film. That takes about half a minute…")
-            c.fetch("try", "/api/hali/try", web.FetchOptions { method: .Post, body: .Json(std.json.encode(hali.Trial { title, note: field(f, "note") })) })
+            s.asked.fetch(mut c, "try", web.Request.post_json("/api/hali/try", hali.Trial { title, note: field(f, "note") }))
         },
         .Add(id, _) => {
             s.say("Added. Its card is on its way.")
@@ -533,12 +577,7 @@ pub fn calendar_title(c: hali.Calendar) -> str { if c.name.is_empty() { c.host.c
 /// "Sat Jan 9" or "Sat Jan 9, 7:30 PM", for something Claude suggested.
 pub fn pick_when(k: hali.Pick) -> str { hali.when(hali.Plan { key: "", title: "", start: k.start, end: k.end, all_day: k.all_day }) }
 
-pub fn part() -> web.Part<State, Msg, Opened> {
-    let p = web.Part.from("hali", init, draw, on)
-    web.Part.on_mount(move p, mount)
-}
-
-pub fn islands(mut b: web.Bundle) { b.add(part()) }
+pub fn app() -> web.App<State, Msg, Opened> { web.App.from("hali", init, draw, on).on_mount(mount).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }

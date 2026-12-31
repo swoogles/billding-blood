@@ -1,7 +1,7 @@
 namespace hali.client
 
-fn reply(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
-    if status == 200u16 { .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
+fn reply(status: u16, body: str) -> Result<web.Response, web.NetError> {
+    if status == 200u16 { .Ok(web.Response { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
 }
 
 const DAY: i64 = 86_400
@@ -16,16 +16,12 @@ fn a_plan(key: str, title: str, days: i64, carded: bool) -> hali.Plan {
 
 fn horizon_of(plans: Vec<hali.Plan>) -> str { std.json.encode(hali.Horizon { plans: plans.clone(), calendars: 1, cards: true, admin: true }) }
 
-/// What was asked of the server, as "POST /api/hali/look".
-fn requests(c: web.Cmds<Msg>) -> Vec<str> {
+/// What was asked of the server since `from` fetches were waiting, as "POST /api/hali/look". The tests answer by calling `on`
+/// themselves, so nothing asked is ever taken off: what's new is what's past `from`.
+fn requests(s: State, from: u64) -> Vec<str> {
+    let all = s.asked.sent()
     let out: Vec<str> = []
-    for h in c.host { if h.kind == 1u8 { out.push("${h.method} ${h.url}") } }
-    out
-}
-
-fn bodies(c: web.Cmds<Msg>) -> Vec<str> {
-    let out: Vec<str> = []
-    for h in c.host { if h.kind == 1u8 { out.push(std.text.from_utf8_lossy(h.body)) } }
+    for i in from..all.len() { out.push(all[i].clone()) }
     out
 }
 
@@ -46,11 +42,10 @@ test "what this device kept shows at once, and never over what the server has sa
     on(mut s, .Kept(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true), a_plan("b", "Concert", 9, true)]))), mut c)
     assert s.load == .Ready && !s.fresh && s.known.horizon.plans.len() == 2
     // Nothing is asked, nor played, until the server answers.
-    assert requests(c).is_empty() && s.reel.opens == 0
-    let fresh = web.Cmds.new<Msg>()
-    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut fresh)
+    assert s.asked.sent().is_empty() && s.reel.opens == 0
+    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut c)
     assert s.fresh && s.known.horizon.plans.len() == 1
-    assert requests(fresh) == ["POST /api/hali/look"]
+    assert requests(s, 0) == ["POST /api/hali/look"]
     on(mut s, .Kept(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true), a_plan("b", "Concert", 9, true)]))), mut web.Cmds.new<Msg>())
     assert s.known.horizon.plans.len() == 1
 }
@@ -87,26 +82,26 @@ test "cards are made one at a time, soonest first, and a failure isn't asked aga
     let s = opened(true)
     let c = web.Cmds.new<Msg>()
     on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, false), a_plan("b", "Concert", 9, false)]))), mut c)
-    assert requests(c) == ["POST /api/hali/cards/a", "POST /api/hali/look"] && s.making == "a"
-    let next = web.Cmds.new<Msg>()
-    on(mut s, .Card(reply(200u16, std.json.encode(a_plan("a", "Skating", 3, true)))), mut next)
-    assert requests(next) == ["POST /api/hali/cards/b"] && s.known.horizon.plans[0].card is .Some(_)
-    on(mut s, .Card(.Err(.Offline)), mut web.Cmds.new<Msg>())
-    let none = web.Cmds.new<Msg>()
-    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true), a_plan("b", "Concert", 9, false)]))), mut none)
-    assert s.stuck && requests(none).is_empty()
+    assert requests(s, 0) == ["POST /api/hali/cards/a", "POST /api/hali/look"] && s.making == "a"
+    let next = s.asked.sent().len()
+    on(mut s, .Card(reply(200u16, std.json.encode(a_plan("a", "Skating", 3, true)))), mut c)
+    assert requests(s, next) == ["POST /api/hali/cards/b"] && s.known.horizon.plans[0].card is .Some(_)
+    on(mut s, .Card(.Err(.Offline)), mut c)
+    let none = s.asked.sent().len()
+    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true), a_plan("b", "Concert", 9, false)]))), mut c)
+    assert s.stuck && requests(s, none).is_empty()
 }
 
 test "a link to a plan opens it once its there, and leaves the address plain, without the opening film" {
     let s = opened(false)
     let c = web.Cmds.new<Msg>()
     on(mut s, .Went(Place { plan: "b" }), mut c)
-    assert c.host.len() == 1 && c.host[0].kind == 4u8 && c.host[0].url == HOME && s.wanted == "b"
-    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true), a_plan("b", "Concert", 9, true)]))), mut web.Cmds.new<Msg>())
+    assert s.wanted == "b" && !s.welcoming
+    on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true), a_plan("b", "Concert", 9, true)]))), mut c)
     assert s.reel.opens == 1 && s.reel.start == 1 && s.reel.opening.is_empty() && s.wanted.is_empty()
     let gone = opened(true)
-    on(mut gone, .Went(Place { plan: "z" }), mut web.Cmds.new<Msg>())
-    on(mut gone, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut web.Cmds.new<Msg>())
+    on(mut gone, .Went(Place { plan: "z" }), mut c)
+    on(mut gone, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut c)
     assert gone.reel.opens == 0 && gone.said == "That one isn't coming up any more"
 }
 
@@ -135,25 +130,26 @@ test "each form asks the server what the canvas page's asks, in the server's own
     let s = opened(true)
     on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut web.Cmds.new<Msg>())
     let c = web.Cmds.new<Msg>()
+    let from = s.asked.sent().len()
     on(mut s, .Asking(.Add("p1", "Wine tasting")), mut c)
     on(mut s, .Submit(web.Form.from_urlencoded("about=A+surprise&picture=AAAA")), mut c)
-    assert requests(c) == ["POST /api/hali/picks/p1"] && s.busy && s.ask == .Nothing
-    let sent = (try std.json.decode<hali.Choice>(bodies(c)[0])).ok() ?? hali.Choice { add: false }
+    assert requests(s, from) == ["POST /api/hali/picks/p1"] && s.busy && s.ask == .Nothing
+    let sent = (try std.json.decode<hali.Choice>(s.asked.body("add"))).ok() ?? hali.Choice { add: false }
     assert sent.add && sent.context == "A surprise" && sent.picture == "AAAA"
-    let change = web.Cmds.new<Msg>()
-    on(mut s, .Asking(.Change("a")), mut change)
-    on(mut s, .Submit(web.Form.from_urlencoded("about=&headline=Skates&line=&picture=&its-photo=${txt.url_part(TAKE_PICTURE)}")), mut change)
-    let changed = (try std.json.decode<hali.Change>(bodies(change)[0])).ok() ?? hali.Change {}
-    assert requests(change) == ["POST /api/hali/plans/a"] && changed.headline == "Skates" && changed.unpicture
-    let always = web.Cmds.new<Msg>()
-    on(mut s, .Asking(.Always), mut always)
-    on(mut s, .Submit(web.Form.from_urlencoded("words=service%2C+Steve%2C+")), mut always)
-    assert requests(always) == ["PUT /api/hali/always"] && bodies(always) == ["{\"words\":[\"service\",\"Steve\"]}"]
+    let from_change = s.asked.sent().len()
+    on(mut s, .Asking(.Change("a")), mut c)
+    on(mut s, .Submit(web.Form.from_urlencoded("about=&headline=Skates&line=&picture=&its-photo=${txt.url_part(TAKE_PICTURE)}")), mut c)
+    let changed = (try std.json.decode<hali.Change>(s.asked.body("change"))).ok() ?? hali.Change {}
+    assert requests(s, from_change) == ["POST /api/hali/plans/a"] && changed.headline == "Skates" && changed.unpicture
+    let from_always = s.asked.sent().len()
+    on(mut s, .Asking(.Always), mut c)
+    on(mut s, .Submit(web.Form.from_urlencoded("words=service%2C+Steve%2C+")), mut c)
+    assert requests(s, from_always) == ["PUT /api/hali/always"] && s.asked.body("always") == "{\"words\":[\"service\",\"Steve\"]}"
     // A calendar with no address isn't asked for: the form stays.
-    let empty = web.Cmds.new<Msg>()
-    on(mut s, .Asking(.AddCalendar), mut empty)
-    on(mut s, .Submit(web.Form.from_urlencoded("url=+&name=")), mut empty)
-    assert requests(empty).is_empty() && s.ask == .AddCalendar
+    let from_empty = s.asked.sent().len()
+    on(mut s, .Asking(.AddCalendar), mut c)
+    on(mut s, .Submit(web.Form.from_urlencoded("url=+&name=")), mut c)
+    assert requests(s, from_empty).is_empty() && s.ask == .AddCalendar
 }
 
 test "what's done answers with what's ahead, and says so; a refusal is said in the server's words" {
@@ -172,10 +168,11 @@ test "opening a form moves the keyboard to its first field, and Cancel leaves no
     let s = opened(true)
     on(mut s, .Got(reply(200u16, horizon_of([a_plan("a", "Skating", 3, true)]))), mut web.Cmds.new<Msg>())
     let c = web.Cmds.new<Msg>()
+    let from = s.asked.sent().len()
     on(mut s, .Asking(.Find), mut c)
-    // One command, to focus the words field, and nothing asked of the server.
-    assert c.host.len() == 1 && c.host[0].kind == 3u8 && c.host[0].id == first_of(.Find).raw()
-    on(mut s, .Cancel, mut web.Cmds.new<Msg>())
+    // One command, to focus the words field (which field is the browser suite's to check), and nothing asked of the server.
+    assert c.host_count() == 1u64 && requests(s, from).is_empty()
+    on(mut s, .Cancel, mut c)
     assert s.ask == .Nothing
 }
 
@@ -184,10 +181,57 @@ test "being told asks the browser first, then the server with its address, or sa
     let h = hali.Horizon { plans: [a_plan("a", "Skating", 3, true)], push_key: "key" }
     on(mut s, .Got(reply(200u16, std.json.encode(h))), mut web.Cmds.new<Msg>())
     let c = web.Cmds.new<Msg>()
+    let from = s.asked.sent().len()
     on(mut s, .Watch, mut c)
-    assert requests(c).is_empty() && s.watching == Watching { asks: 1, on: true, key: "key" }
+    assert requests(s, from).is_empty() && s.watching == Watching { asks: 1, on: true, key: "key" }
     on(mut s, .Watched("{\"endpoint\":\"https://push.example/1\"}"), mut c)
-    assert requests(c) == ["POST /api/hali/watch"] && bodies(c) == ["{\"endpoint\":\"https://push.example/1\",\"on\":true}"]
-    on(mut s, .Watched("{\"trouble\":\"Notifications are turned off for Hali in this browser.\"}"), mut web.Cmds.new<Msg>())
-    assert s.trouble == "Notifications are turned off for Hali in this browser." && !s.busy
+    assert requests(s, from) == ["POST /api/hali/watch"] && s.asked.body("watch") == "{\"endpoint\":\"https://push.example/1\",\"on\":true}"
+    let none = s.asked.sent().len()
+    on(mut s, .Watched("{\"trouble\":\"Notifications are turned off for Hali in this browser.\"}"), mut c)
+    assert s.trouble == "Notifications are turned off for Hali in this browser." && !s.busy && requests(s, none).is_empty()
+}
+
+test "listen declares the look timer only once the plans are here, and the said timer only while there's a saying" {
+    let s = opened(true)
+    let quiet = web.Subs.new<Msg>()
+    listen(s, mut quiet)
+    assert !quiet.has_timer("look-0") && !quiet.has_timer("said-0")
+    on(mut s, .Got(reply(200u16, horizon_of([]))), mut web.Cmds.new<Msg>())
+    on(mut s, .Done(.TakeOut, reply(200u16, horizon_of([]))), mut web.Cmds.new<Msg>())
+    let sub = web.Subs.new<Msg>()
+    listen(s, mut sub)
+    assert sub.timer_ms("look-0") == .Some(60_000u32) && sub.timer_ms("said-1") == .Some(4_000u32)
+}
+
+// The whole page, as the server opens it: what it asks first, and what it hears after, on a database of its own.
+
+test "the page asks for what it kept and then what's ahead, and a plan in the address it opened on is opened once they're here" {
+    let page = web.TestApp.new(app(), Opened { offset: 0, now: NOW, welcomed: true }, web.Env { path: HOME, query: "?plan=b" })?
+    assert page.fetches()[0u64].1.url == "/api/hali/plans?kept" && page.fetches()[1u64].1.url == PLANS
+    // The address is left plain, and the plan waits for the server's plans.
+    assert page.navigations() == [(HOME, true)] && page.state().reel.opens == 0
+    let plans = page.fetches()[1u64].0
+    page.reply_text(plans, 200u16, horizon_of([a_plan("a", "Skating", 3, true), a_plan("b", "Concert", 9, true)]))
+    assert page.state().reel.opens == 1 && page.state().reel.start == 1 && page.state().wanted.is_empty()
+}
+
+test "a link to a plan while the page is open opens it, and leaves the address plain" {
+    let page = web.TestApp.new(app(), Opened { offset: 0, now: NOW, welcomed: true })?
+    let plans = page.fetches()[1u64].0
+    page.reply_text(plans, 200u16, horizon_of([a_plan("a", "Skating", 3, true), a_plan("b", "Concert", 9, true)]))
+    page.emit_route("${HOME}?plan=b")
+    assert page.navigations() == [(HOME, true)] && page.state().reel.opens == 1 && page.state().reel.start == 1
+}
+
+test "Escape closes an open form, and the look again asks for what's ahead" {
+    let page = web.TestApp.new(app(), Opened { offset: 0, now: NOW, welcomed: true })?
+    let plans = page.fetches()[1u64].0
+    page.reply_text(plans, 200u16, horizon_of([a_plan("a", "Skating", 3, true)]))
+    page.send(.Asking(.Find))
+    assert page.state().ask == .Find
+    page.shortcut("Escape", web.ShortcutOptions { ignore_inputs: false })
+    assert page.state().ask == .Nothing
+    // The look again, which listen set once the plans came, asks for what's ahead once more.
+    page.tick("look-0")
+    assert page.state().looks == 1 && page.fetches()[3u64].1.url == PLANS
 }

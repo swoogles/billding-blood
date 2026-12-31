@@ -179,6 +179,8 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
     .Wrote(key, move result), mut c) } }`, and an answer nothing waits on (a `keep` whose reply is ignored) falls through to it too.
     A `heard_as` for keys that name no state (Trmnl's five, each always declared) needs no state passed: `heard_as(key, move r)`, with
     `_ => .None` for a key the app didn't ask. Only a key made of state (Santa's `exchange-N`) takes the state too.
+    A `for d in dids() { v.on_fetch(d.key()) { … } }` in `draw` (always declared, Hali's eight `Did`s) is not a loop in `heard_as`: write
+    one arm per key, `"add" => .Some(.Done(.Add, move r))`, as Hali does. Each key the app asks is then named once where it's heard.
 5. **Types.** `Result<web.Reply, web.FetchErr>` → `Result<web.Response, web.NetError>`. `r.text()` and `r.status` stay.
    `FetchErr.NotJson(_)`/`.BadJson(_)` → `NetError.Decode(_)`; `Timeout`, `Aborted`, `Offline`, `Status(code, why)`, `TooLarge`,
    `NoContent` keep their names. `web.PointerEv` → `web.PointerEvent` (it has `kind: web.PointerKind` now). `v.main_el` → `v.main`.
@@ -209,6 +211,9 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
      Traffic's "the address the page opened on…" test does. An app with no fetches leaves `asked` out. A timer `listen` declared
      fires with `app.tick("again-0")` (by its key, as written), then the test reads the state (Bloodwins' "each answer comes back
      under its own key…"). When the address doesn't matter, leave `env` out: `web.TestApp.new(app(), props)?`.
+   A shortcut matches its options too: `listen` declaring `sub.shortcut("Escape", msg, web.ShortcutOptions { ignore_inputs: false })`
+   is fired by `app.shortcut("Escape", web.ShortcutOptions { ignore_inputs: false })`, since the id is the key and its flags on both sides
+   (`pkg/web/subs.blood`, `test_app.blood`). Hali's Escape test passes the same options. Plain `app.shortcut("Escape")` is for a plain one.
    Help's TestApp tests also use `app.send(msg)` (a message, as a press sends it), `app.shortcut("Escape")` (a keyboard shortcut declared
    in `listen`), `app.aborted()` (the ids `Cmds.abort` cancelled), and `app.fetches()[i].0` for the id of the i-th fetch. A test that
    reads what a call asked reads `s.asked.sent()` before and after it (`let from = s.asked.sent().len()`, then the entries from `from`).
@@ -311,7 +316,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U15 | trmnl | 8/5/3/1/0, 1029 | **landed** (five keys in `asked`; its three timers and Escape in `listen`; `main_el` → `main`) |
 | U16 | sayings | 8/8/2/1/1, 1359 | **landed** (eight named keys in `asked`, and each write under its own key; the look-again and poll timers, and Escape while a form is open, in `listen`; the address opened on is read in `mount`; a browser check for Escape) |
 | U17 | lines | 11/6/0/6/1, 644 | **landed** (six keys in `asked`; its six shortcuts in `listen`, under the `if`s they had in `draw`; the address read in `mount`; `main_el` → `main`; its step helpers shared by keys and buttons) |
-| U18 | hali | 14/8/2/1/1, 1085 | |
+| U18 | hali | 14/8/2/1/1, 1085 | **landed**: 15 keys in `asked` (seven named, the eight `Did`s), all heard in `heard_as`; the route, the look and said timers, and Escape in `listen`; the opening address read in `mount`; `main_el` → `main`. Checks pass, and `hali/` in both browsers |
 | U19 | vault | 23/10/2/0/0, 1147 | hard. **landed** |
 | U20 | list | 23/11/4/3/1, 1705 | **landed**. hard: springs, `web.net.events` → `sub.events`, the shine (`data-shine`) and motion suites |
 
@@ -384,3 +389,5 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
   browsers, are byte-identical to `main`'s (`../bb-baseline`, database `bb_task_base`, each browser run on its own), so nothing looked wrong
   that the port changed: the practice settings row clips "From: t" on `main` too.
 - 2026-12-31: U17 landed: Lines.
+- 2026-12-31: U18 ready (`task-U18`): Hali on blood-web `6c5bf35` and `asked`. Every fetch is an `asked` key (`kept`, `plans`, `looked`, `card`, `try`, `calendars`, `calendar`, and each `Did`'s key: `add`, `let-go`, `put-back`, `find`, `change`, `take-out`, `always`, `watch`), all heard in `heard_as`. The route, the look (`look-N`) and said timers, and Escape are in `listen`; the address the page opened on is read in `mount`. `blood check` clean, `blood test` 769 passed, `./build.sh` exit 0, `hali/` passes in both browsers. Its screenshots were compared with `main` (`../bb-baseline`, both browsers, database `bb_task_u18`): the truncated "In 6 days · W…" pill, WebKit's "Loading…" first shot, and the text-less "In 7 days" film are on `main` too. Recipe: `heard_as` per `Did` key, and the shortcut's options in `TestApp.shortcut`.
+- 2026-12-31: U18 landed: Hali. Every app is on blood-web `dev`; U21 is next.
