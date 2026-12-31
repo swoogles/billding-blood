@@ -210,8 +210,64 @@ Easy ones first. Each says which files it may change.
 - Take one at a time: run it 10 times (`for i in $(seq 10); do DB=… node e2e/all.cjs <suite>; done`), find why it fails, and fix
   the cause (in the test or the page), not by waiting longer. Then run it 10 more times.
 
+## The cutover: every new page becomes its app (approved 2026-12-30)
+
+The owner approved making each app's `/next/` page its main app at `/`, then removing the canvas client ("### Cutover authorized" in
+the plan). The lead switches each app when its checks pass; workers build what that needs. Physics stays as it is (no new page). Traffic's
+3D highway stays at `/`: it's its own WebGL page, not drawn by the canvas client; only its 2D scenes have a new page.
+
+### C1 Traffic: "New version" only where there is one (**open**, easy)
+- Files: `web/bar.js` (`otherVersion`) or `web/apps/traffic/highway.js`, `apps/traffic/tests/preview.cjs` or `e2e/highway.cjs`.
+- The 3D highway at `/` shows "New version", which goes to the 2D scenes at `/next/`. Show it on Traffic only on a canvas `?scene=`
+  page, never on the highway. Test both: the highway has no such link; a `?scene=` page has one, to the same scene at `/next/`.
+
+### C2 The switch, built once for every app (**open**, hard)
+- Files: `tools/` (`site.mjs`, `previews.mjs`, `blood_web.mjs`), `web/blood-web/`, the server's static routing in `server/` if it needs
+  it, `e2e/` (`versions.cjs` and a new suite).
+- One setting per app (a list in one place) says its new page is its main app. For such an app: its new page is served at `/` (with its
+  worker scoped to `/`); `/next/…` sends to the same place at `/`, keeping what's after `?`; its canvas page stays at `/old/` for rollback,
+  with no "New version" link anywhere; the bar's "Current version" link goes. Taking it off the list puts everything back as it is now.
+- The handover between workers: the new page's worker takes over the canvas worker's scope and deletes the canvas page's caches
+  (not its `localStorage`: C3 reads that). A device that comes back after a rollback must get the canvas page again, not a stale cache.
+- Tests (a new `e2e/` suite, on a copy of the database, never `billding_blood`): with one app switched, `/` is the new page and works
+  offline after one visit; `/next/?x=1` lands on `/?x=1`; `/old/` is the canvas page; then switch it back on the same browser profile
+  and check `/` is the canvas page again, offline too. Do it for an app with a worker of its own and push (Help) and one without (School).
+- Switch no app in this task: the list stays empty. Write in the plan how to switch and how to roll back.
+
+### C3 Offline data comes across: the shared part, and Bloodwins (**open**, medium)
+- Files: `web/blood-web/` (a small shared helper), `apps/bloodwins/`, its suites.
+- Some new pages keep their offline copies and waiting changes apart from the canvas page's (each app's "Regressions" in the plan).
+  When the new page first opens, it reads the canvas page's kept copy and its waiting changes (`web/outbox.js` keys, `<app>.kept.*`),
+  puts the waiting ones into its own queue so they're sent once, and then clears the canvas keys. Never send a change twice; a change
+  the server already has is safe to replay only where the plan says so (check each).
+- Test: make a change offline in the canvas page, open the new page still offline, see it there and waiting; go online; the server has it
+  exactly once, and the canvas keys are gone.
+
+### C4 Offline data comes across: Santa (**open**, medium) — as C3, on its shared helper, for `apps/santa/`.
+### C5 Offline data comes across: Feasts (**open**, medium) — as C3, for `apps/feasts/` (it queues writes: check each is safe to replay).
+### C6 Offline data comes across: TRMNL (**open**, medium) — as C3, for `apps/trmnl/`.
+### C7 Offline data comes across: Lists (**open**, medium) — as C3, for `apps/list/` (operation ids and revisions: plan's L0).
+
+### C8 Help: the 3D moves (**open**, hard)
+- Files: `apps/help/`, and `web/apps/help/depths.js` used as it is if possible.
+- The canvas page's 3D moves (`depths.js`, WebGL) aren't in the new page ("### Help", Regressions). Bring them, as Hali brought its film
+  player: the island says what to show, and `depths.js` draws it, unchanged. Less motion and no WebGL fall back to what's there now.
+  Screenshots of both pages at the same moments; the lab (`?lab=1`) may stay out.
+
+### C9 Discuss: playing offline (**open**, medium)
+- Files: `apps/discuss/`.
+- The new page plays turns and the episode only online; the canvas page keeps each whole on the device (`web/files.js`). Do the same,
+  under the canvas page's own keys, so both pages share them. Test: play a turn and the episode, go offline, reload, both still play.
+
+### Switching (the lead does these, when each app's pieces are in)
+- Wave 1, nothing left to bring over: Highlights, School, Sayings, Lines.
+- Wave 2, once C3–C7 are in: Bloodwins, Santa, Feasts, TRMNL, Lists, OpenSpaces, Bus, Hali.
+- Wave 3: Help (after C8), Discuss (after C9), Dance, Traffic's scenes (after C1).
+- Each: add it to C2's list, ship, check production (the page, offline after one visit, its suites), and take it off the list again
+  if anything is wrong. Then the canvas client goes: `client/`, `surface.wasm`, the canvas pages and their suites. First move any server
+  promise only a canvas suite checks into the app's own suite or the server's tests.
+
 ## Needs the owner
 
 Not tasks for anyone yet; ask first.
-- Switching any app's `/` to its new page, and moving offline copies and queued changes between the two pages with a tested rollback.
 - Upstream blood-web #71 (`Env.now_ms`) and #66 (the runtime patch): no replies to maintainers without the owner.

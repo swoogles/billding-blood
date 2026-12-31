@@ -12,8 +12,12 @@ Per-app progress is in "Migrating every app".**
 approved (posted as anomalyco/blood-web#71); and **the L0 recommendations are all accepted**:
 same-field edits go to whoever arrives last, and the other page is told; a delete beats an edit or a
 check, and the edit is refused with who removed it; check against uncheck goes to whoever arrives last;
-and the `list.applied` table and `rev` columns may be added. **Still not authorized:** switching
-production traffic to any preview, or removing a canvas implementation. Ask before either.
+and the `list.applied` table and `rev` columns may be added.
+
+**Cutover authorized (2026-12-30, the user):** every app's new page becomes its main app at `/`. The lead switches each app once its
+checks, its offline data import and a tested rollback pass, without asking again, and rolls back if production looks wrong. Help's 3D
+moves are brought over and Discuss gets offline playback before they switch. The canvas client is removed right after the last app
+switches. The tasks are C1–C9 in `BLOOD_WEB_TASKS.md`.
 
 **2026-12-30.** Built at `/next/` beside each canvas page, with "New version" / "Current
 version" in the bottom bar: School, Lists, Bloodwins, Santa, Bus, Help, TRMNL, Hali, Sayings, Discuss, Highlights, Lines, OpenSpaces, Feasts, Dance, Traffic's small roads (16 of 17; Physics stays as it is, below). Bus has a
