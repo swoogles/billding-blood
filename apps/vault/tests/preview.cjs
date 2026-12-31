@@ -1,8 +1,8 @@
 // The blood-web Vault (BLOOD_WEB_PLAN.md, Vault), served by the real server, on a database of its own, in Chromium and WebKit: setting
 // up a fingerprint, locking and unlocking, adding a photo and a video as originals, seeing them, and opening each. What only the server
-// decides (passkeys, the bucket's parts, clips) is checked by e2e/multipart.cjs and e2e/vault_clips.cjs. A passkey is Chromium's virtual
-// authenticator; WebKit has none, so its page is given a phone in Node that answers navigator.credentials, and web/passkey.js is used as
-// it is.
+// decides (passkeys, links, the trash, the bucket's parts, clips) is checked by e2e/vault_server.cjs, e2e/multipart.cjs and
+// e2e/vault_clips.cjs. A passkey is Chromium's virtual authenticator; WebKit has none, so its page is given a phone in Node that answers
+// navigator.credentials, and web/passkey.js is used as it is.
 //   node apps/vault/build.mjs && PLAYWRIGHT=… node apps/vault/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
 const crypto = require('crypto'), fs = require('fs'), path = require('path')
 const { HOME, BUILT, has, press, moved } = require('../../../e2e/next.cjs')('vault')
