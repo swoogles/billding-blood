@@ -68,7 +68,7 @@ run(async person => {
   // Someone Help hasn't let in (family alone) is sent to ask, as on every page (web/bar.js), and the server tells them nothing.
   // (Following that redirect mid-load is a page error in Playwright's WebKit, so this reads what drives it.)
   const fam = await person('help', 'fam@example.com', '/api/me')
-  check('the menu sends them to ask', (await (await fam.request.get(`${site}/api/apps`)).json()).ask.endsWith('/ask?app=help'))
+  check('the menu sends them to ask', (await (await fam.request.get(`${site}/api/apps`)).json()).ask.includes('/ask?app=help&who='))
   check('Help is only for people let in', (await fam.request.get(`${site}/api/help`)).status() === 403)
 
   const p = await person('help', ME, HOME)

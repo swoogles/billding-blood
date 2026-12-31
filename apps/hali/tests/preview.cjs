@@ -55,7 +55,7 @@ run(async person => {
   // Someone Hali hasn't let in is sent to ask, as on every page (web/bar.js), and the server tells them nothing. (Following that
   // redirect mid-load is a page error in Playwright's WebKit, so this reads what drives it.)
   const stranger = await person('hali', 'fam@example.com', '/api/me')
-  check('somebody else is sent to ask', (await (await stranger.request.get(`${site}/api/apps`)).json()).ask.endsWith('/ask?app=hali'))
+  check('somebody else is sent to ask', (await (await stranger.request.get(`${site}/api/apps`)).json()).ask.includes('/ask?app=hali&who='))
   check('and so is what they ask for', (await stranger.api('GET', '/api/hali/plans')).status() === 403 && (await stranger.api('GET', '/api/hali')).status() === 403)
 
   sql('DELETE FROM auth.request_alerts')

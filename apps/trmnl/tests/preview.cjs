@@ -31,7 +31,7 @@ run(async person => {
   // Someone who isn't family is sent to ask, as on every page (web/bar.js), and the server tells them nothing.
   // (Following that redirect mid-load is a page error in Playwright's WebKit, so this reads what drives it.)
   const cy = await person('trmnl', `cy${Date.now()}@example.com`, '/api/me')
-  check("someone who isn't family is sent to ask", (await (await cy.request.get(`${AT}/api/apps`)).json()).ask.endsWith('/ask?app=trmnl'))
+  check("someone who isn't family is sent to ask", (await (await cy.request.get(`${AT}/api/apps`)).json()).ask.includes('/ask?app=trmnl&who='))
   check('and the settings are only for the family', (await cy.request.get(`${AT}/api/state`)).status() === 403)
 
   const p = await person('trmnl', 'admin@example.com', HOME)

@@ -82,7 +82,7 @@ run(async person => {
   // (Following that redirect mid-load is a page error in Playwright's WebKit, so this reads what drives it.)
   const cy = await person('school.family', 'cy@example.com', '/api/me')
   const site = `http://school.family.localhost:${PORT}`
-  check('the menu sends them to ask', (await (await cy.request.get(`${site}/api/apps`)).json()).ask.endsWith('/ask?app=school'))
+  check('the menu sends them to ask', (await (await cy.request.get(`${site}/api/apps`)).json()).ask.includes('/ask?app=school&who='))
   check('the lunches are only for people let in', (await cy.request.get(`${site}/api/lunch`)).status() === 403)
 
   // Signing out forgets everything kept, so the next person on this device sees nothing of it, even with no signal.

@@ -77,7 +77,7 @@ run(async person => {
 
   // Someone turned away says how they know Bill, once.
   const n = await person('list.family', NEW)
-  await n.waitForURL(`${AUTH}/ask?app=list`)
+  await n.waitForURL(u => u.href.startsWith(`${AUTH}/ask?app=list&who=`))
   await shot(n, 'ask')
   check('one way back to All apps', await n.locator('nav a').allTextContents().then(a => a.join() === 'All apps'))
   check('nor told of anyone', (await alerts(n, pushAt('/theirs'))).status() === 401 || (await alerts(n, pushAt('/theirs'))).status() === 403)
