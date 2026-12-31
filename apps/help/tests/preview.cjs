@@ -3,7 +3,7 @@
 // and out, who may see it, that nothing is kept on the device, and the shared menu. What the server alone promises (sending reminders,
 // records it can't read) stays in e2e/help.cjs, which this doesn't change.
 //   node apps/help/build.mjs && PLAYWRIGHT=… node apps/help/tests/preview.cjs     (BROWSER=webkit, SHOTS=<dir>)
-const crypto = require('crypto'), pw = require(process.env.PLAYWRIGHT ?? 'playwright')
+const crypto = require('crypto')
 const { HOME, words, has, press } = require('../../../e2e/next.cjs')('help')
 const { run, up, down, sql, check, until, shot, serverErrors, pushAt, HELP_DATA_KEY, PORT } = require('../../../e2e/harness.cjs')
 
@@ -32,6 +32,20 @@ const notifiable = endpoint => {
     subscribe: async o => { window.subscribedWith = o; return { endpoint } },
     getSubscription: async () => null,
   } })
+}
+
+// A real PDF of one page, a paragraph to a line, written here: a second browser to print one takes longer to start and stop than a
+// step may when the machine is busy.
+const paper = paragraphs => {
+  const text = paragraphs.map((l, i) => `BT /F1 ${i ? 11 : 24} Tf 72 ${760 - 60 * i} Td (${l.replace(/[\\()]/g, '\\$&')}) Tj ET`).join('\n')
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', `<< /Length ${text.length} >>\nstream\n${text}\nendstream`]
+  let out = '%PDF-1.4\n'
+  const at = objects.map((o, i) => { const here = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return here })
+  const xref = out.length
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map(n => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`
+  return Buffer.from(`${out}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`)
 }
 
 const ok = p => p.click('dialog [type=submit]')
@@ -167,11 +181,7 @@ run(async person => {
   await button(p, /^On/).click()
   await until('sounds off, on this device', async () => (await has(p, 'Off')()) && await p.evaluate(() => localStorage.getItem('help.kept.sound') === 'off'))
 
-  // A real PDF, as a browser prints one.
-  const printer = await pw.chromium.launch(), paper = await printer.newPage()
-  await paper.setContent('<h1>On rest</h1><p>Rest is not a reward for finishing. It is part of the work, even when nobody sees it.</p><p>Small steps still count!</p>')
-  const pdf = await paper.pdf()
-  await printer.close()
+  const pdf = paper(['On rest', 'Rest is not a reward for finishing. It is part of the work, even when nobody sees it.', 'Small steps still count!'])
   await go(p, 'Cards'); await press(p, 'From a PDF'); await press(p, 'Upload a PDF')
   await p.setInputFiles('dialog input[type=file]', { name: 'fake.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not one') }); await ok(p)
   await until('only a PDF will do', async () => (await p.textContent('dialog .about')).includes('Choose an unlocked PDF'))
@@ -277,8 +287,8 @@ run(async person => {
   check('nothing private anywhere on the device', await p.evaluate(re => !new RegExp(re).test(JSON.stringify({ ...localStorage, ...sessionStorage })), private_.source) && (await cached()).every(e => !e.includes('/api/')))
 
   check('no server errors', serverErrors().length === 0, serverErrors())
-  // Refusals and, while the server was gone, what failed to load.
-  check('no console errors but those', [p, ben].every(x => x.log.every(l => /Failed to load resource|Could not connect|"stage":"bar-apps"/.test(l))), [p.log, ben.log])
+  // Refusals and, while the server was gone, what failed to load: WebKit, unlike Chromium, may fetch the service worker again then.
+  check('no console errors but those', [p, ben].every(x => x.log.every(l => /Failed to load resource|Could not connect|"stage":"bar-apps"|"stage":"service-worker".*sw\.js load failed/.test(l))), [p.log, ben.log])
 
   // Without its key, Help says it's waiting.
   await down(); await up({ HELP_DATA_KEY: '' })
