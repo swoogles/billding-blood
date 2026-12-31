@@ -28,11 +28,12 @@ export function site({ name, site, publicDir, module, icons, css, own = [], cach
   fs.rmSync(site, { recursive: true, force: true })
   fs.mkdirSync(site, { recursive: true })
   for (const f of fs.readdirSync(publicDir)) fs.copyFileSync(`${publicDir}/${f}`, `${site}/${f}`)
-  for (const f of ['blood-boot.js', 'blood-core.js', 'blood-net.js', 'blood-motion.js']) fs.copyFileSync(`vendor/blood-web/${f}`, `${site}/${f}`)
+  for (const f of ['blood-boot.js', 'blood-core.js', 'blood-net.js', 'blood-motion.js', 'blood-host.js']) fs.copyFileSync(`vendor/blood-web/${f}`, `${site}/${f}`)
   // The menu every app shares.
   // blood-core imports blood-net.js (fetches, timers, routes) when the island first asks, and nothing catches that import failing: a
   // page that leaves meanwhile, as web/bar.js sends a stranger to ask, is a page error in Safari. Every island uses it, so blood-boot
-  // loads it beside the WASM, where a failure is caught. An island that springs says data-bw-feat="net,motion" itself.
+  // loads it beside the WASM, where a failure is caught. An island that springs says data-bw-feat="net,motion" itself, and one that
+  // uses blood-host.js's browser hooks (focus, scroll, title, storage, …) says data-bw-feat="net,host".
   // What goes wrong in the page is reported, and an island that never draws opens again (web/trouble.js): first of the page's
   // scripts, from where its blood-boot.js is, so it's listening before anything else can fail.
   const page = withParts(fs.readFileSync(`${publicDir}/index.html`, 'utf8'))

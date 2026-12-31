@@ -123,9 +123,11 @@ export function createMotion(host) {
     active = !!on;
     if (active && !rafId) {
       rafId = requestAnimationFrame(tick);
-    } else if (!active && rafId) {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
+    } else if (!active) {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
       lastTs = 0;
     }
   }

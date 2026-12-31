@@ -139,7 +139,7 @@ compiler accepts (`sub.response(id)` per kept id, or `sub.responses` and a looku
 arrives, even when one key is asked again before the first answers, and a delivered id is forgotten. Tests in `asked_tests.blood`
 (two fetches on one key both answer; an answered id isn't kept). Document the exact shape for `listen` in "The recipe", step 4.
 
-### U2 The runtime from `6c5bf35`, and no patch (**open**, medium; after: U0)
+### U2 The runtime from `6c5bf35`, and no patch (**ready**, medium; after: U0)
 Copy `js/blood-boot.js`, `blood-core.js`, `blood-net.js`, `blood-motion.js` and the new `blood-host.js` (blood-core imports it) from
 the pin into `vendor/blood-web/`, unpatched; delete `runtime.patch`; rewrite `vendor/blood-web/README.md` (pin, each file's SHA-256,
 "unchanged"). `tools/blood_web.mjs` copies the files a page needs (add `blood-host.js`) and its service worker keeps them offline.
