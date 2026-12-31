@@ -4,41 +4,29 @@
 namespace vault.client
 
 pub fn draw(s: State, mut v: web.View<Msg>) {
-    v.on_fetch("list") { move reply => .Listed(move reply) }
-    v.on_fetch("more") { move reply => .Paged(move reply) }
-    v.on_fetch("options") { move reply => .Options(move reply) }
-    v.on_fetch("opened") { move reply => .Opened(move reply) }
-    v.on_fetch("lock") { move reply => .Locked(move reply) }
-    v.on_fetch("share") { move reply => .Link(move reply) }
-    v.on_fetch("links") { move reply => .Links(move reply) }
-    v.on_fetch("trash") { move reply => .Trash(move reply) }
-    for d in dids() { v.on_fetch(d.key()) { move reply => .Done(d, move reply) } }
-    // Only the photo still wanted: stepping past one leaves its answer unheard.
-    if s.viewer is .Photo(id) { v.on_fetch("original-$id") { move reply => .Original(move reply) } }
     match s.load {
-        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading…") } },
-        .SignedOut => v.main_el(key: "out", class: "note") { v =>
+        .Loading => v.main(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading…") } },
+        .SignedOut => v.main(key: "out", class: "note") { v =>
             v.h1() { v => v.text("Vault") }
             v.p() { v => v.text("Private photos and videos. Sign in to open the family vault.") }
             // data-native: blood-web's router leaves it to the browser, since signing in is another page.
             v.link(sign_in_at(), class: "primary") { v => v.attr("data-native", ""); v.text("Sign in") }
         },
-        .Refused(words) => v.main_el(key: "refused", class: "note") { v =>
+        .Refused(words) => v.main(key: "refused", class: "note") { v =>
             v.h1() { v => v.text("Vault") }
             v.p(role: "alert") { v => v.text(words) }
         },
-        .Away => v.main_el(key: "away", class: "note") { v =>
+        .Away => v.main(key: "away", class: "note") { v =>
             v.h1() { v => v.text("Vault") }
             v.p(role: "alert") { v => v.text("Connect to open the vault.") }
             v.button("again", "Try again", .Again, class: "primary")
         },
-        .Failed(words) => v.main_el(key: "trouble", class: "note") { v =>
+        .Failed(words) => v.main(key: "trouble", class: "note") { v =>
             v.h1() { v => v.text("Vault") }
             v.p(role: "alert") { v => v.text(words) }
             v.button("again", "Try again", .Again, class: "primary")
         },
         .Ready => if s.locked { locked(s, mut v) } else {
-            v.after("relist-${s.relists}", std.time.seconds(if s.cutting() { CLIP_LOOK } else { RELIST }), .Again)
             match s.screen {
                 .Timeline => timeline(s, mut v),
                 .Links => links(s, mut v),
@@ -48,7 +36,6 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         },
     }
     if !s.said.is_empty() {
-        v.after("said-${s.says}", std.time.seconds(SAYING), .Quiet)
         let key = "said-${s.says}"
         v.p(key: key, id: "said", class: "said", role: "status") { v => v.text(s.said) }
     }
@@ -57,7 +44,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
 }
 
 priv fn locked(s: State, mut v: web.View<Msg>) {
-    v.main_el(key: "locked", class: "note") { v =>
+    v.main(key: "locked", class: "note") { v =>
         v.h1() { v => v.html(web.Html.trusted(LOCK_ICON)); v.text("Vault") }
         if s.busy == .Opening { v.p(role: "status") { v => v.text("Waiting for fingerprint…") } }
         else {
@@ -68,7 +55,7 @@ priv fn locked(s: State, mut v: web.View<Msg>) {
 }
 
 priv fn timeline(s: State, mut v: web.View<Msg>) {
-    v.main_el(key: "timeline") { v =>
+    v.main(key: "timeline") { v =>
         v.h1() { v => v.text("Vault") }
         if s.busy == .Locking { v.p(class: "note", role: "status") { v => v.text("Locking…") } }
         if s.busy == .Adding { sending(s, mut v) }
@@ -162,7 +149,7 @@ priv fn sending(s: State, mut v: web.View<Msg>) {
 }
 
 priv fn links(s: State, mut v: web.View<Msg>) {
-    v.main_el(key: "links") { v =>
+    v.main(key: "links") { v =>
         v.h1() { v => v.text("Shared links") }
         v.p(class: "note") { v => v.text("Every link still working, whoever made it. Anyone in the vault may stop one.") }
         v.div(class: "buttons") { v => v.button("back", "Back to the vault", .Go(.Timeline)) }
@@ -182,7 +169,7 @@ priv fn links(s: State, mut v: web.View<Msg>) {
 }
 
 priv fn trash(s: State, mut v: web.View<Msg>) {
-    v.main_el(key: "trash") { v =>
+    v.main(key: "trash") { v =>
         v.h1() { v => v.text("Trash") }
         v.div(class: "buttons") { v => v.button("back", "Back to the vault", .Go(.Timeline)) }
         let all = s.known.trash

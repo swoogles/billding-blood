@@ -130,6 +130,8 @@ pub struct State {
     pub said: str = ""
     pub says: u64 = 0
     pub bridge: Bridge = Bridge {}
+    /// The fetches waiting for an answer, each under its key.
+    pub asked: asked.Asked = asked.Asked {}
 }
 
 /// What adapter.js says: `what` happened, with a status where it's an answer.
@@ -175,16 +177,16 @@ pub struct Film {
 pub struct Shown { pub link: str, pub title: str, pub about: str, pub fallback: str, pub before: bool, pub after: bool, pub tools: Vec<Action> }
 
 pub enum Msg {
-    Listed(Result<web.Reply, web.FetchErr>)
-    Paged(Result<web.Reply, web.FetchErr>)
-    Options(Result<web.Reply, web.FetchErr>)
-    Opened(Result<web.Reply, web.FetchErr>)
-    Locked(Result<web.Reply, web.FetchErr>)
-    Original(Result<web.Reply, web.FetchErr>)
-    Link(Result<web.Reply, web.FetchErr>)
-    Links(Result<web.Reply, web.FetchErr>)
-    Trash(Result<web.Reply, web.FetchErr>)
-    Done(Did, Result<web.Reply, web.FetchErr>)
+    Listed(Result<web.Response, web.NetError>)
+    Paged(Result<web.Response, web.NetError>)
+    Options(Result<web.Response, web.NetError>)
+    Opened(Result<web.Response, web.NetError>)
+    Locked(Result<web.Response, web.NetError>)
+    Original(Result<web.Response, web.NetError>)
+    Link(Result<web.Response, web.NetError>)
+    Links(Result<web.Response, web.NetError>)
+    Trash(Result<web.Response, web.NetError>)
+    Done(Did, Result<web.Response, web.NetError>)
     /// Time to list again: on a timer, and when the page is shown again or back online (adapter.js).
     Again
     Heard(str)
@@ -205,6 +207,8 @@ pub enum Msg {
     Restore(u64)
     Typed
     Quiet
+    /// An answer to any fetch, sent on by its key as one of those above.
+    Asked(asked.Asked.Reply)
 }
 
 /// Something asked that answers with nothing to show, only what to say and look at next.
@@ -238,12 +242,36 @@ pub const UNREADABLE: str = "The vault came back in a form this page can't read.
 /// Signing in comes back here.
 pub fn sign_in_at() -> str { "/auth/signin?return=${txt.url_part(HOME)}" }
 
-pub fn init(move _e: web.Empty) -> State { State {} }
+pub fn init(move _e: ()) -> State { State {} }
 
-pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) { c.fetch("list", LIST) }
+pub fn mount(mut s: State, _env: web.Env, mut c: web.Cmds<Msg>) { s.asked.fetch(mut c, "list", web.Request.get(LIST)) }
+
+/// Everything the page hears besides presses: each fetch's answer, when to list again, and when to stop saying something.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+    if s.load == .Ready && !s.locked { sub.after("relist-${s.relists}", std.time.seconds(if s.cutting() { CLIP_LOOK } else { RELIST }), .Again) }
+    if !s.said.is_empty() { sub.after("said-${s.says}", std.time.seconds(SAYING), .Quiet) }
+}
+
+/// The message an answer under `key` was heard as, with the photo `showing` (if one is): an original's answer only while its photo is.
+priv fn heard_as(key: str, showing: str, move r: Result<web.Response, web.NetError>) -> Option<Msg> {
+    for d in dids() { if key == d.key() { return .Some(.Done(d, move r)) } }
+    match key {
+        "list" => .Some(.Listed(move r)),
+        "more" => .Some(.Paged(move r)),
+        "options" => .Some(.Options(move r)),
+        "opened" => .Some(.Opened(move r)),
+        "lock" => .Some(.Locked(move r)),
+        "share" => .Some(.Link(move r)),
+        "links" => .Some(.Links(move r)),
+        "trash" => .Some(.Trash(move r)),
+        // Stepping past a photo leaves its answer unheard.
+        _ => if !showing.is_empty() && key == "original-$showing" { .Some(.Original(move r)) } else { .None },
+    }
+}
 
 /// What went wrong, in the server's words when it has some.
-pub fn why(e: web.FetchErr) -> str {
+pub fn why(e: web.NetError) -> str {
     match e {
         .Status(code, words) => why_of(code.to_u64(), words),
         _ => OFFLINE,
@@ -345,7 +373,7 @@ priv fn State.lock_up(mut s: State) {
 }
 
 /// What every answer may say instead: locked (423) or signed out (401). Whether it said either.
-priv fn State.stopped(mut s: State, e: web.FetchErr) -> bool {
+priv fn State.stopped(mut s: State, e: web.NetError) -> bool {
     match e {
         .Status(423, _) => { s.lock_up(); s.has_passkey = true; true },
         .Status(401, _) => { s.lock_up(); s.load = .SignedOut; true },
@@ -354,7 +382,7 @@ priv fn State.stopped(mut s: State, e: web.FetchErr) -> bool {
 }
 
 /// An answer that says what went wrong, after a 423 or 401 has been looked for.
-priv fn State.trouble(mut s: State, e: web.FetchErr) {
+priv fn State.trouble(mut s: State, e: web.NetError) {
     if s.stopped(e) { return }
     s.busy = .Idle
     s.say(why(e))
@@ -403,7 +431,7 @@ pub fn State.show(mut s: State, i: u64, mut c: web.Cmds<Msg>) {
     } else {
         if s.viewer is .Film(_) { s.bridge.film.again("") }
         s.viewer = .Photo(item.id.clone())
-        c.fetch("original-${item.id}", "$ITEMS/${item.id}/file")
+        s.asked.fetch(mut c, "original-${item.id}", web.Request.get("$ITEMS/${item.id}/file"))
     }
 }
 
@@ -437,14 +465,14 @@ priv fn State.sent(mut s: State, status: u64, body: str, mut c: web.Cmds<Msg>) {
     else { s.say("Added $n before stopping. ${if status == 423 { "Unlock to continue." } else { why_of(status, body) }}") }
     if status == 423 { s.lock_up(); s.has_passkey = true; return }
     if status == 401 { s.lock_up(); s.load = .SignedOut; return }
-    c.fetch("list", s.list_path())
+    s.asked.fetch(mut c, "list", web.Request.get(s.list_path()))
 }
 
 priv fn State.heard(mut s: State, t: Told, mut c: web.Cmds<Msg>) {
     match t.what {
         "proof" => {
             if t.status != 200 || s.busy != .Opening { s.busy = .Idle; s.say(t.body); return }
-            c.fetch("opened", if s.has_passkey { "$LIST/unlock" } else { "$LIST/passkeys" }, web.FetchOptions { method: .Post, body: .Json(t.body.clone()) })
+            s.asked.fetch(mut c, "opened", web.Request.post(if s.has_passkey { "$LIST/unlock" } else { "$LIST/passkeys" }, .Json(t.body.clone())))
         },
         "state" => s.transfer = t.body.clone(),
         "progress" => if (try std.json.decode<Progress>(t.body)).ok() is .Some(p) { s.progress = p.label.clone(); s.done = p.done; s.total = p.total },
@@ -461,8 +489,8 @@ priv fn State.heard(mut s: State, t: Told, mut c: web.Cmds<Msg>) {
         },
         "tool" => {
             let .Some((_, item)) = s.viewing() else { return }
-            if t.body == "share" { c.fetch("share", "$ITEMS/${item.id}/links", web.FetchOptions { method: .Post }) }
-            else if t.body == "delete" { c.fetch(Did.Trashed.key(), "$ITEMS/${item.id}", web.FetchOptions { method: .Delete }) }
+            if t.body == "share" { s.asked.fetch(mut c, "share", web.Request.post("$ITEMS/${item.id}/links")) }
+            else if t.body == "delete" { s.asked.fetch(mut c, Did.Trashed.key(), web.Request.delete("$ITEMS/${item.id}")) }
         },
         "act" => {
             let words = t.body.split(" ")
@@ -560,29 +588,29 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Done(d, reply) => match reply {
             .Err(e) => s.trouble(e),
             .Ok(_) => match d {
-                .Clipped => { s.say("Making the clip. It will appear beside its video."); c.fetch("list", s.list_path()) },
-                .Trashed => { s.hide(); s.say("Moved to the trash. It can be restored for 30 days."); c.fetch("list", s.list_path()) },
-                .Restored => { s.say("Restored."); c.fetch("trash", "$LIST/trash") },
-                .Stopped => { s.say("Stopped sharing."); c.fetch("links", "$LIST/links") },
-                .Dropped | .Discarded => c.fetch("list", s.list_path()),
+                .Clipped => { s.say("Making the clip. It will appear beside its video."); s.asked.fetch(mut c, "list", web.Request.get(s.list_path())) },
+                .Trashed => { s.hide(); s.say("Moved to the trash. It can be restored for 30 days."); s.asked.fetch(mut c, "list", web.Request.get(s.list_path())) },
+                .Restored => { s.say("Restored."); s.asked.fetch(mut c, "trash", web.Request.get("$LIST/trash")) },
+                .Stopped => { s.say("Stopped sharing."); s.asked.fetch(mut c, "links", web.Request.get("$LIST/links")) },
+                .Dropped | .Discarded => s.asked.fetch(mut c, "list", web.Request.get(s.list_path())),
             },
         },
         .Again => {
             if s.load == .SignedOut || s.load is .Refused(_) { return }
             // Not while anything's being done or asked: the next timer tries again.
             if s.busy != .Idle || s.ask != .Nothing { s.relists += 1; return }
-            c.fetch("list", s.list_path())
+            s.asked.fetch(mut c, "list", web.Request.get(s.list_path()))
         },
         .Heard(said) => if (try std.json.decode<Told>(said)).ok() is .Some(t) { s.heard(t, mut c) },
         .Open => {
             if s.busy != .Idle { return }
             s.busy = .Opening
-            c.fetch("options", if s.has_passkey { "$LIST/unlock/options" } else { "$LIST/passkeys/options" }, web.FetchOptions { method: .Post, body: .Json("{}") })
+            s.asked.fetch(mut c, "options", web.Request.post(if s.has_passkey { "$LIST/unlock/options" } else { "$LIST/passkeys/options" }, .Json("{}")))
         },
         .Lock => {
             if s.busy != .Idle { return }
             s.busy = .Locking
-            c.fetch("lock", "$LIST/lock", web.FetchOptions { method: .Post, body: .Json("{}") })
+            s.asked.fetch(mut c, "lock", web.Request.post("$LIST/lock", .Json("{}")))
         },
         .Asking(ask) => { if s.busy == .Idle && !s.locked { s.ask = ask } },
         .Resume(i) => {
@@ -599,7 +627,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
                 .Shared(_) => s.send(s.shared.clone(), "{}"),
                 .Clip(id, from, to, _) => {
                     let body = std.json.encode(ClipAsk { from: (try std.num.parse_f64(from)).ok() ?? 0.0, to: (try std.num.parse_f64(to)).ok() ?? 0.0, name: field(f, "name") })
-                    c.fetch(Did.Clipped.key(), "$ITEMS/$id/clips", web.FetchOptions { method: .Post, body: .Json(body) })
+                    s.asked.fetch(mut c, Did.Clipped.key(), web.Request.post("$ITEMS/$id/clips", .Json(body)))
                 },
                 .Copy(_) | .Nothing => {},
             }
@@ -607,35 +635,36 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .More => {
             if !s.known.more || s.busy != .Idle || s.known.items.is_empty() { return }
             s.busy = .More
-            c.fetch("more", "$LIST?before=${s.known.items[s.known.items.len() - 1].id}")
+            let before = s.known.items[s.known.items.len() - 1].id.clone()
+            s.asked.fetch(mut c, "more", web.Request.get("$LIST?before=$before"))
         },
         .Show(i) => s.show(i, mut c),
-        .Discard(i) => if s.known.pending.get_cloned(i) is .Some(p) { c.fetch(Did.Discarded.key(), "$UPLOADS/${p.id}", web.FetchOptions { method: .Delete }) },
-        .DropClip(i) => if s.known.clips.get_cloned(i) is .Some(k) { c.fetch(Did.Dropped.key(), "$LIST/clips/${k.id}", web.FetchOptions { method: .Delete }) },
+        .Discard(i) => if s.known.pending.get_cloned(i) is .Some(p) { s.asked.fetch(mut c, Did.Discarded.key(), web.Request.delete("$UPLOADS/${p.id}")) },
+        .DropClip(i) => if s.known.clips.get_cloned(i) is .Some(k) { s.asked.fetch(mut c, Did.Dropped.key(), web.Request.delete("$LIST/clips/${k.id}")) },
         .Control(action) => { if s.busy == .Adding { s.bridge.control.again(action) } },
         .Go(screen) => match screen {
-            .Links => c.fetch("links", "$LIST/links"),
-            .Trash => c.fetch("trash", "$LIST/trash"),
+            .Links => s.asked.fetch(mut c, "links", web.Request.get("$LIST/links")),
+            .Trash => s.asked.fetch(mut c, "trash", web.Request.get("$LIST/trash")),
             .Timeline => {
                 s.screen = .Timeline
                 s.known.links = []
                 s.known.trash = []
-                c.fetch("list", s.list_path())
+                s.asked.fetch(mut c, "list", web.Request.get(s.list_path()))
             },
         },
-        .StopLink(i) => if s.known.links.get_cloned(i) is .Some(l) { c.fetch(Did.Stopped.key(), "$LIST/links/${l.id}", web.FetchOptions { method: .Delete }) },
-        .Restore(i) => if s.known.trash.get_cloned(i) is .Some(t) { c.fetch(Did.Restored.key(), "$ITEMS/${t.id}/restore", web.FetchOptions { method: .Post }) },
+        .StopLink(i) => if s.known.links.get_cloned(i) is .Some(l) { s.asked.fetch(mut c, Did.Stopped.key(), web.Request.delete("$LIST/links/${l.id}")) },
+        .Restore(i) => if s.known.trash.get_cloned(i) is .Some(t) { s.asked.fetch(mut c, Did.Restored.key(), web.Request.post("$ITEMS/${t.id}/restore")) },
         .Typed => c.skip_draw(),
         .Quiet => s.said = "",
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            let showing = match s.viewer { .Photo(id) => id.clone(), _ => "" }
+            if heard_as(key, showing, move result) is .Some(m) { on(mut s, move m, mut c) }
+        },
     }
 }
 
-pub fn part() -> web.Part<State, Msg, web.Empty> {
-    let p = web.Part.from("vault", init, draw, on)
-    web.Part.on_mount(move p, mount)
-}
-
-pub fn islands(mut b: web.Bundle) { b.add(part()) }
+pub fn app() -> web.App<State, Msg, ()> { web.App.from("vault", init, draw, on).on_mount(mount).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }

@@ -137,7 +137,11 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    ```
 
    Every reply now arrives, even for a key whose `on_fetch` sat inside an `if` in `draw` that no longer held: if an old arm relied on
-   that to ignore a late answer, it checks the state itself now.
+   that to ignore a late answer, it checks the state itself now. Vault's `on_fetch("original-$id")`, declared only while that photo was open, became a
+   `heard_as(key, showing, result) -> Option<Msg>` that turns a key into its message and answers `.None` for a photo no longer open:
+   one function for every key is also the easy way to write a key made of parts (`"original-$id"`, Vault's `Did.key()`s).
+   Tests that called `on` with a fresh `Cmds` to see only the new fetches now read what's past a point in `s.asked.sent()` (Vault's
+   `requests(s, from)`), since a reply sent straight to `on` never takes its fetch off.
 5. **Types.** `Result<web.Reply, web.FetchErr>` → `Result<web.Response, web.NetError>`. `r.text()` and `r.status` stay.
    `FetchErr.NotJson(_)`/`.BadJson(_)` → `NetError.Decode(_)`; `Timeout`, `Aborted`, `Offline`, `Status(code, why)`, `TooLarge`,
    `NoContent` keep their names. `web.PointerEv` → `web.PointerEvent` (it has `kind: web.PointerKind` now). `v.main_el` → `v.main`.
@@ -226,7 +230,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U16 | sayings | 8/8/2/1/1, 1359 | |
 | U17 | lines | 11/6/0/6/1, 644 | Six shortcuts |
 | U18 | hali | 14/8/2/1/1, 1085 | |
-| U19 | vault | 23/10/2/0/0, 1147 | hard |
+| U19 | vault | 23/10/2/0/0, 1147 | hard. **landed** |
 | U20 | list | 23/11/4/3/1, 1705 | hard: springs, `web.net.events` → `sub.events`, the shine (`data-shine`) and motion suites |
 
 ### U21 Everything back, and ship (**open**, after: all of U5–U20; the lead)
@@ -247,3 +251,5 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
   (`tools/members.cjs`), so `./build.sh` passes with no app client in `members`, the server starts (an unported app's `index.html` is a
   placeholder from `tools/site.mjs`), and `DB=… node e2e/all.cjs` runs the server's own suites (a suite that opens app pages waits for them: `e2e/suites.cjs` `REQUIRES`).
 - 2026-12-31: U4 landed: School is the worked example; the recipe has what it found. Next: U5–U7, three at a time, in order.
+- 2026-12-31: U19 landed (lead): Vault, with `heard_as` for keys made of parts. The workers' model is now `claude-agent/haiku#high`
+  (the owner's choice, after OpenCode Go's weekly limit stopped the first U5–U7).
