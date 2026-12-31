@@ -157,13 +157,15 @@ async function until(what, f, ms = WAIT) {
       await d.open(`?show=${all[0].id}&screen=all`)
       await until('the list to look at', () => d.says(all[n - 1].title))
       await p.setViewportSize({ width: 400, height: 860 })
-      await p.screenshot({ path: `${process.env.SHOTS}/highlights-all.png` })
+      // Both browsers run at once into one folder, so WebKit's are named apart (e2e/harness.cjs).
+      const webkit = process.env.BROWSER === 'webkit' ? '@webkit' : ''
+      await p.screenshot({ path: `${process.env.SHOTS}/highlights-all${webkit}.png` })
       for (const [name, width, height] of [['phone', 390, 760], ['tablet', 1180, 760], ['laptop', 1728, 960]]) {
         await p.setViewportSize({ width, height })
         for (const h of all) {
           await d.open(`?show=${h.id}`)
           await until(`${h.id} on a ${name}`, () => d.says(h.title, h.file))
-          await p.screenshot({ path: `${process.env.SHOTS}/highlights-${name}-${h.id}.png` })
+          await p.screenshot({ path: `${process.env.SHOTS}/highlights-${name}-${h.id}${webkit}.png` })
         }
       }
     }

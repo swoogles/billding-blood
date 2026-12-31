@@ -71,8 +71,11 @@ export function appBar(here, saved, leave, home, { display, drew = () => {} } = 
     draw(fresh)
   }
   async function ask() {
+    // AbortSignal.timeout's timer keeps a page alive in Chrome until it fires, so pages that load in quick succession pile up. This sets
+    // its own timer and clears it once the answer is read.
+    const cut = new AbortController(), stop = setTimeout(() => cut.abort(new DOMException('signal timed out', 'TimeoutError')), 15_000)
     try {
-      const r = await fetch('/api/apps', { signal: AbortSignal.timeout(15_000) })
+      const r = await fetch('/api/apps', { signal: cut.signal })
       if (!r.ok) throw Error(`HTTP ${r.status}`)
       const text = await r.text()
       saved.set('apps', text)
@@ -87,6 +90,8 @@ export function appBar(here, saved, leave, home, { display, drew = () => {} } = 
     } catch (err) {
       console.error(JSON.stringify({ stage: 'bar-apps', detail: String(err) }))
       if (!menu) drew(null)
+    } finally {
+      clearTimeout(stop)
     }
   }
   home.onChange(() => draw())

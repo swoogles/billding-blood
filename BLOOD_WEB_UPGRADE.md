@@ -115,6 +115,9 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    one `asked.Reply` arm of `s.asked.listen(mut sub) { … }`, handled in `on` by `s.asked.handle`; `v.on_route { … }` → `sub.route { … }`;
    `v.after(key, wait, msg)` → `sub.after(key, wait, msg)`; `v.on_shortcut(id, key) { … }` → `sub.shortcut(key, msg, …)` (read its
    signature: it takes the message, not a closure); `web.net.events(mut v, key, url, o) { … }` → `sub.events(key, url, o) { … }`.
+   A test can't read `Subs` for shortcuts or routes (its declarations are private): it fires them on a `TestApp` (`app.shortcut(key)`,
+   `app.emit_route(path)`) and checks the state and `app.navigations()`. Highlights' `listen` keeps the screen's own `if`s:
+   `if s.load == .Ready { if s.place.all { sub.shortcut("Escape", .Close) } else if s.post() is .Some(_) { … } }`.
    A declaration that was inside an `if` in `draw` keeps the same `if` in `listen`: it's declared only while the condition holds
    (School: `if s.load == .Ready { sub.after("again-${s.looks}", …) }`). Element events (`v.on(web.POINTER_DOWN)`, `v.on_click`, a
    drag's `v.on(web.POINTER_MOVE)` while it's on) are the view's and stay in `draw`: only what the page hears (routes, fetches,
@@ -158,7 +161,7 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    `requests(s, from)`), since a reply sent straight to `on` never takes its fetch off.
 5. **Types.** `Result<web.Reply, web.FetchErr>` → `Result<web.Response, web.NetError>`. `r.text()` and `r.status` stay.
    `FetchErr.NotJson(_)`/`.BadJson(_)` → `NetError.Decode(_)`; `Timeout`, `Aborted`, `Offline`, `Status(code, why)`, `TooLarge`,
-   `NoContent` keep their names. `web.PointerEv` → `web.PointerEvent` (it has `kind: web.PointerKind` now). `v.main_el` → `v.main`. A hand-written `web.Wire` (`schema`, `put`, `take … fails { web.WireError }`) compiles unchanged (Dance's `State`).
+   `NoContent` keep their names. `web.PointerEv` → `web.PointerEvent` (it has `kind: web.PointerKind` now). `v.main_el` → `v.main`. A hand-written `web.Wire` (`schema`, `put`, `take … fails { web.WireError }`) compiles unchanged (Dance's `State`). A struct in `State` that kept a pointer's kind byte (Highlights' `Press`, whose hand-written `web.Wire` added it) is `@derive(Copy, Eq, Show, web.Wire)` with no kind: the view fills it from the event, `Press.of(p)` with `finger: p.kind == .Touch`, so only a finger turns the page (the test that says so stays).
 6. **Tests.** `*_tests.blood` that build replies or call the old names get the same renames: a reply is
    `web.Response { status, headers: [], body: std.bytes.of_str(body) }`. **`Cmds`' commands are private now** (`c.host` is refused),
    so a test can't read what was sent off `c`:
@@ -169,7 +172,9 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
      focus, count it and say so in a comment, as School's "opening the add form moves the keyboard into its field" does; the
      browser suite checks where the keyboard is.
    - what `listen` declares: `let sub = web.Subs.new<Msg>(); listen(s, mut sub)`, then `sub.has_timer("again-0")` or
-     `sub.timer_ms(key) == .Some(600_000u32)`.
+     `sub.timer_ms(key) == .Some(600_000u32)` (timers only: shortcuts and routes are fired on a `TestApp`, step 4).
+   - a reply that's already on its way can't be passed straight in: `app.reply_text(app.fetches()[0u64].0, …)` is refused (the borrow
+     of `app` is still live), so bind it first: `let posts = app.fetches()[0u64].0`.
    - the whole app: `web.TestApp.new(app(), props, web.Env { path: "/", query: "?…" })?` (the env is positional: `env: web.Env {…}` is
      refused with `extra_struct_field: env`), then `app.state()`, `app.fetches()`, `app.reply_text(id, 200u16, body)`.
      A route change after open is `app.emit_route("/path?query")` (the `?` goes in the string; it reaches `sub.route`), as
@@ -185,7 +190,13 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    Write at least one `listen` test and one `TestApp` test, as School does. Never drop an assertion that still can be made. Dance's tests only call `on` with `web.Cmds.new<Msg>()`, and need no change.
 7. **Its page.** `apps/<app>/public/` JS (adapter.js) talks to the island only through `web/blood-web/start.js` and hidden fields;
    that shouldn't change. If the suite shows a page error from the runtime, compare with School.
-8. **Check, look, land** as above. Screenshots: `SHOTS=out/shots` keeps both browsers' now, WebKit's as `<name>@webkit.png`. In the report, list each `on_fetch` key you moved and where it went.
+8. **Check, look, land** as above. Screenshots: `SHOTS=out/shots` keeps both browsers' now, WebKit's as `<name>@webkit.png`. `shot()` in
+   `e2e/harness.cjs` does that; a suite that calls `p.screenshot` itself adds `@webkit` when `BROWSER === 'webkit'`, as highlights' pilot
+   does, or WebKit overwrites Chromium's. With `SHOTS` set, the pilot's loop makes 111 page loads in one browser (about 15 come before it).
+   If it then fails with `WebAssembly.instantiate(): Out of memory` near the 125th, a page is being kept alive. U7 found it in
+   `web/bar.js`: `AbortSignal.timeout` on the `/api/apps` fetch holds each page until it fires, so quick loads pile up. It's fixed there
+   (the bar clears its own timer once the answer is read). Look at the page's document count (CDP `Memory.getDOMCounters`) before
+   blaming the island. In the report, list each `on_fetch` key you moved and where it went.
 
 ## The tasks
 
@@ -250,7 +261,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | --- | --- | --- | --- |
 | U5 (**landed**) | dance | 0/0/0/0/0, 341 | Empty props; mostly the island. See its section above |
 | U6 | traffic | 0/0/1/0/1, 390 | **landed** (no fetches, so no `asked`; `listen` declares the tick; the address is read in `mount`) |
-| U7 | highlights | 2/1/0/3/1, 385 | Drop `highlights.client.Press`'s own pointer-kind byte: read `web.PointerEvent.kind` |
+| U7 | highlights | 2/1/0/3/1, 385 | **landed**. Drop `highlights.client.Press`'s own pointer-kind byte: read `web.PointerEvent.kind` |
 | U8 | bloodwins | 4/4/1/0/0, 477 | **landed** (four fetch keys in `asked`; the look-again timer in `listen`, under the same `if` it had in `draw`; no routes, no springs) |
 | U9 | bus | 0/0/2/2/1, 1074 | **landed** (no fetches; Springs: `…, mut out, true) }`; `web.PointerEv` → `PointerEvent`; `main_el` → `main`. Its `draw` helpers' timers and shortcuts go in `listen`) |
 | U10 | help | 4/4/2/1/0, 1262 | **landed** (four fetch keys in `asked`; the look-again and said timers and Escape in `listen`; a change aborts the look through `asked.abort`; the recipe has what it took) |
@@ -298,3 +309,6 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
 - 2026-12-31, the owner decided: TLS and crypto stay `tls.Unaudited`/`crypto.Unaudited` for now (not AWS-LC); and a test that can
   only count a focus (since `Cmds` is private) is fine, the browser suites checking where the keyboard is.
 - 2026-12-31: U9 landed: Bus (springs, its route, timers and Undo in `listen`; navigations tested through `TestApp`).
+- 2026-12-31: U7 ready (`task-U7`): Highlights on blood-web `6c5bf35` and `asked`, its checks pass, and `web/bar.js` stops a page from being kept
+  alive by its `/api/apps` timer (the pilot's screenshot loop ran out of Wasm memory).
+- 2026-12-31: U7 landed: Highlights. `web/bar.js` is shared, so U21's full `node e2e/all.cjs` covers the suites U7 didn't run.

@@ -39,29 +39,16 @@ impl web.Route for Place {
     fn href(p: Self) -> str { p.address() }
 }
 
-/// A pointer going down or coming up. The page adds which kind it is after the place (/vendor/blood-web/README.md).
-@derive(Copy, Eq, Show)
+/// A pointer going down or coming up: where, and whether it's a finger. Only a finger turns the page.
+@derive(Copy, Eq, Show, web.Wire)
 pub struct Press {
     pub x: f32 = 0.0
     pub y: f32 = 0.0
     pub finger: bool = false
 }
 
-impl web.Wire for Press {
-    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "highlights.client.Press") }
-    fn put(p: Self, mut out: web.WireOut) {
-        out.u8(0u8)
-        out.f32(p.x)
-        out.f32(p.y)
-        out.u8(if p.finger { 1u8 } else { 0u8 })
-    }
-    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
-        let _button = src.u8()?
-        let x = src.f32()?
-        let y = src.f32()?
-        Press { x, y, finger: src.remaining() > 0 && src.u8()? == 1u8 }
-    }
-}
+/// What a pointer event says of a press: its place, and whether its kind is a touch (`web.PointerEvent.kind`).
+pub fn Press.of(p: web.PointerEvent) -> Press { Press { x: p.x, y: p.y, finger: p.kind == .Touch } }
 
 @derive(Copy, Eq, Show)
 pub enum Step { Forward, Backward }
@@ -110,12 +97,16 @@ pub struct State {
     pub place: Place = Place {}
     /// Where a finger went down, until it comes up.
     pub finger: Option<Press> = .None
+    /// The fetches waiting for an answer, each under its key ("posts").
+    pub asked: asked.Asked = asked.Asked {}
 }
 
 pub enum Msg {
     /// The address changed: the page opened, a link was followed, or browser Back or Forward.
     Went(Place)
-    Loaded(Result<web.Reply, web.FetchErr>)
+    Loaded(Result<web.Response, web.NetError>)
+    /// An answer to any fetch, sent on by its key as one of the above.
+    Asked(asked.Asked.Reply)
     Retry
     Go(Step)
     /// Off the list, back to the one it was opened on.
@@ -146,13 +137,37 @@ priv fn State.go(mut s: State, move place: Place, replace: bool, mut c: web.Cmds
     s.place = move place
 }
 
-pub fn init(move _p: web.Empty) -> State { State {} }
+pub fn init(move _p: ()) -> State { State {} }
 
-pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) { c.fetch("posts", POSTS) }
+pub fn mount(mut s: State, env: web.Env, mut c: web.Cmds<Msg>) {
+    s.asked.fetch(mut c, "posts", web.Request.get(POSTS))
+    // The address the page opened on isn't sent as a route: the page reads it here.
+    on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)
+}
+
+/// Everything the page hears besides presses: where it is, each fetch's answer, and the keys each screen uses, only while it's on screen.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    sub.route { move place: Place => .Went(move place) }
+    s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+    if s.load == .Ready {
+        if s.place.all { sub.shortcut("Escape", .Close) }
+        else if s.post() is .Some(_) {
+            sub.shortcut("ArrowRight", .Go(.Forward))
+            sub.shortcut("ArrowLeft", .Go(.Backward))
+        }
+    }
+}
 
 pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     match move msg {
         .Went(place) => s.place = move place,
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            match key {
+                "posts" => on(mut s, .Loaded(move result), mut c),
+                _ => {},
+            }
+        },
         .Loaded(reply) => s.load = match move reply {
             .Ok(r) => match try highlights.read(r.text()) {
                 .Ok(posts) => { s.posts = Posts { all: move posts }; .Ready },
@@ -162,7 +177,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             .Err(.Status(code, _)) => .Failed("The highlights didn't come (the server said $code)."),
             .Err(_) => .Failed("The highlights didn't come. Check the connection, then try again."),
         },
-        .Retry => { s.load = .Loading; c.fetch("posts", POSTS) },
+        .Retry => { s.load = .Loading; s.asked.fetch(mut c, "posts", web.Request.get(POSTS)) },
         .Go(step) => { let show = s.stepped(step); s.go(s.place.to(show), true, mut c) },
         .Close => { let show = s.place.show.clone(); s.go(s.place.to(show), false, mut c) },
         .Down(p) => s.finger = if p.finger { .Some(p) } else { .None },
@@ -176,12 +191,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     }
 }
 
-pub fn part() -> web.Part<State, Msg, web.Empty> {
-    let p = web.Part.from("highlights", init, draw, on)
-    web.Part.on_mount(move p, mount)
-}
-
-pub fn islands(mut b: web.Bundle) { b.add(part()) }
+pub fn app() -> web.App<State, Msg, ()> { web.App.from("highlights", init, draw, on).on_mount(mount).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }

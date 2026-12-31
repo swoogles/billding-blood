@@ -2,18 +2,16 @@
 namespace highlights.client
 
 pub fn draw(s: State, mut v: web.View<Msg>) {
-    v.on_route() { move place: Place => .Went(move place) }
-    v.on_fetch("posts") { move reply => .Loaded(move reply) }
     match s.load {
-        .Loading => v.main_el(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading the highlights…") } },
-        .Failed(why) => v.main_el(key: "trouble", class: "note") { v =>
+        .Loading => v.main(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading the highlights…") } },
+        .Failed(why) => v.main(key: "trouble", class: "note") { v =>
             v.h1() { v => v.text("Blood highlights") }
             v.p(role: "alert") { v => v.text(why) }
             v.button("retry", "Try again", .Retry, class: "primary")
         },
         .Ready => if s.place.all { list(s, mut v) }
             else if s.post() is .Some(h) { one(s, h, mut v) }
-            else { v.main_el(key: "none", class: "note") { v => v.p() { v => v.text("Nothing written up yet.") } } },
+            else { v.main(key: "none", class: "note") { v => v.p() { v => v.text("Nothing written up yet.") } } },
     }
 }
 
@@ -21,12 +19,10 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
 priv fn from_when(h: highlights.Highlight) -> str { txt.dotted([h.app.clone(), if (try std.time.parse_date(h.date)).ok() is .Some(d) { txt.day(d) } else { "" }]) }
 
 priv fn one(s: State, h: highlights.Highlight, mut v: web.View<Msg>) {
-    v.on_shortcut("next", "ArrowRight") { move _ => .Go(.Forward) }
-    v.on_shortcut("back", "ArrowLeft") { move _ => .Go(.Backward) }
     // A new one is a new <main>, so it starts at the top.
-    v.main_el(key: h.id, class: if txt.longest(h.code) > 64 { "one long" } else { "one" }) { v =>
-        v.on(web.On<Press> { code: web.EV_POINTER_DOWN }) { p => .Some(.Down(p)) }
-        v.on(web.On<Press> { code: web.EV_POINTER_UP }) { p => .Some(.Up(p)) }
+    v.main(key: h.id, class: if txt.longest(h.code) > 64 { "one long" } else { "one" }) { v =>
+        v.on(web.On<web.PointerEvent> { code: web.EV_POINTER_DOWN }) { p => .Some(.Down(Press.of(p))) }
+        v.on(web.On<web.PointerEvent> { code: web.EV_POINTER_UP }) { p => .Some(.Up(Press.of(p))) }
         v.header() { v =>
             v.p(class: "from") { v => v.text(from_when(h)) }
             v.h1() { v => v.text(h.title) }
@@ -92,8 +88,7 @@ priv fn code(source: str, mut v: web.View<Msg>) {
 }
 
 priv fn list(s: State, mut v: web.View<Msg>) {
-    v.on_shortcut("close", "Escape") { move _ => .Close }
-    v.main_el(key: "all", class: "all") { v =>
+    v.main(key: "all", class: "all") { v =>
         v.header() { v =>
             v.link(s.place.to(s.place.show).address(), class: "back") { v => v.text("Back") }
             v.h1() { v => v.text("Blood highlights") }

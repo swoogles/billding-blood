@@ -10,6 +10,9 @@ fn ready(ids: Vec<str>, show: str) -> State {
     State { posts: Posts { all }, load: .Ready, place: Place { show: show.clone() } }
 }
 
+/// Two highlights, newest first, as highlights.json has them.
+const TWO: str = "[{\"id\":\"a\",\"title\":\"\",\"app\":\"\",\"date\":\"\",\"about\":\"\",\"code\":\"\",\"file\":\"\",\"link\":\"\"},{\"id\":\"b\",\"title\":\"\",\"app\":\"\",\"date\":\"\",\"about\":\"\",\"code\":\"\",\"file\":\"\",\"link\":\"\"}]"
+
 test "an address says which one, and whether it's the list, and nothing else" {
     assert Place.of("/") == Place {}
     assert Place.of("/?show=or-else-skip-it") == Place { show: "or-else-skip-it" }
@@ -28,13 +31,16 @@ test "a finger swiping far enough and mostly sideways turns the page; a mouse ne
     assert swiped(Press { x: 200.0, y: 300.0 }, Press { x: 0.0, y: 300.0 }) == .None
 }
 
-test "pointer events read the kind the page adds, and do without it" {
-    let out = web.WireOut.new()
-    web.Wire.put(Press { x: 3.0, y: 4.0, finger: true }, mut out)
-    assert web.decode_raw<Press>(out.into_vec())? == Press { x: 3.0, y: 4.0, finger: true }
-    let plain = web.WireOut.new()
-    web.Wire.put(web.PointerEv { x: 3.0, y: 4.0 }, mut plain)
-    assert web.decode_raw<Press>(plain.into_vec())? == Press { x: 3.0, y: 4.0 }
+test "a pointer is a finger when its kind says touch, and a mouse, pen or unknown never is" {
+    assert Press.of(web.PointerEvent { x: 3.0, y: 4.0, kind: .Touch }) == Press { x: 3.0, y: 4.0, finger: true }
+    let others: [web.PointerKind; 3] = [.Mouse, .Pen, .Unknown]
+    for kind in others {
+        let p = Press.of(web.PointerEvent { x: 3.0, y: 4.0, kind: kind })
+        assert !p.finger && p.x == 3.0 && p.y == 4.0
+    }
+    // A press kept in the state comes back the same.
+    let back = web.decode<Press>(web.encode(Press { x: 3.0, y: 4.0, finger: true }))?
+    assert back == Press { x: 3.0, y: 4.0, finger: true }
 }
 
 test "Next and Back go round at either end; an unknown one is the newest" {
@@ -47,10 +53,10 @@ test "Next and Back go round at either end; an unknown one is the newest" {
 
 test "what's loaded is read, and what can't be read says so" {
     let s = State {}
-    on(mut s, .Loaded(.Ok(web.Reply { status: 200u16, headers: [], body: std.bytes.of_str("[]") })), mut web.Cmds.new<Msg>())
+    on(mut s, .Loaded(.Ok(web.Response { status: 200u16, headers: [], body: std.bytes.of_str("[]") })), mut web.Cmds.new<Msg>())
     assert s.load == .Ready && s.posts.all.is_empty()
     let bad = State {}
-    on(mut bad, .Loaded(.Ok(web.Reply { status: 200u16, headers: [], body: std.bytes.of_str("<html>") })), mut web.Cmds.new<Msg>())
+    on(mut bad, .Loaded(.Ok(web.Response { status: 200u16, headers: [], body: std.bytes.of_str("<html>") })), mut web.Cmds.new<Msg>())
     assert bad.load == .Failed("These highlights couldn't be read.")
     let gone = State {}
     on(mut gone, .Loaded(.Err(.Offline)), mut web.Cmds.new<Msg>())
@@ -68,4 +74,44 @@ test "beside the canvas page, every address stays on its own page" {
     assert at == Place { show: "a", base: "/next/index.html" }
     assert at.to("b", true).address() == "/next/index.html?show=b&screen=all"
     assert Place.of("/next/index.html").address() == "/next/index.html"
+}
+
+test "the page asks for the posts as it opens, and reads them under that key" {
+    let app = web.TestApp.new(app(), (), web.Env { path: "/", query: "?show=b" })?
+    assert app.state().place == Place { show: "b" } && app.state().asked.sent() == ["GET highlights.json"]
+    let posts = app.fetches()[0u64].0
+    app.reply_text(posts, 200u16, TWO)
+    assert app.state().load == .Ready && app.state().posts.all.len() == 2 && app.state().asked.sent().is_empty()
+    assert app.state().at() == 1
+}
+
+test "the address the page opened on is read where it opened, on its own page" {
+    let app = web.TestApp.new(app(), (), web.Env { path: "/next/index.html", query: "?show=b&screen=all" })?
+    assert app.state().place == Place { show: "b", all: true, base: "/next/index.html" }
+}
+
+test "a route change is read as where the page is now" {
+    let app = web.TestApp.new(app(), (), web.Env { path: "/", query: "" })?
+    let posts = app.fetches()[0u64].0
+    app.reply_text(posts, 200u16, TWO)
+    app.emit_route("/?show=a&screen=all")
+    assert app.state().place == Place { show: "a", all: true }
+}
+
+test "Next, Back and Escape are heard only where they do something" {
+    let app = web.TestApp.new(app(), (), web.Env { path: "/", query: "" })?
+    let posts = app.fetches()[0u64].0
+    app.reply_text(posts, 200u16, TWO)
+    // On one highlight, the arrows are heard: Right goes to the second.
+    app.shortcut("ArrowRight")
+    assert app.state().place.show == "b" && app.navigations() == [("/?show=b", true)]
+    // Not on the list: Escape does nothing.
+    app.shortcut("Escape")
+    assert app.navigations().len() == 1
+    app.send(.Went(Place { show: "b", all: true }))
+    // On the list, the arrows aren't heard, and Escape goes back to the one it was opened on.
+    app.shortcut("ArrowLeft")
+    assert app.navigations().len() == 1
+    app.shortcut("Escape")
+    assert app.navigations() == [("/?show=b", true), ("/?show=b", false)]
 }
