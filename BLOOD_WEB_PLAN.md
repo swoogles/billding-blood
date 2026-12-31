@@ -652,6 +652,7 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 | Dance | done | `main` | the canvas client's Dance controller in blood-web state; see "### Dance" |
 | OpenSpaces | done | `main` | see "### OpenSpaces" |
 | Traffic | done (small roads) | `main` | the road as SVG, dials as sliders; the 3D highway stays the front page at `/`; see "### Traffic" |
+| Vault | done, switched | `vault-next` | passkeys, uploads, viewers and share sheet through the canvas page's modules; see "### Vault" |
 | Physics | stays as it is | — | never drawn by the canvas module: its page is HTML around its own WASM; see "### Traffic" |
 
 ### Switching an app (C2)
@@ -1459,6 +1460,33 @@ Branch `web-next-lines` from `f66a6c0`. `node apps/lines/build.mjs` builds `out/
   denied access, server-down reload, an unopened play offline, deletion and sign-out cleanup. Tests drive
   speech callbacks with a stand-in; device voices and sound output remain unverified. The existing
   `e2e/lines.cjs` passed in Chromium.
+
+### Vault
+
+Branch `vault-next`. `node apps/vault/build.mjs` builds `out/vault-preview/dist`. Vault is in `tools/switched.mjs` from the start
+(the owner's call, 2026-12-31): the new page is the app at `/`, the canvas page at `/old/`. No server changes.
+
+- Everything the canvas page did: signed out, not let in, setting up a fingerprint, unlocking and locking (any 423 locks the page and
+  closes a viewer); the timeline by month in Mountain time, square lazy thumbnails, More, and looking again every 240 s (5 s while a clip
+  is cut, and when the page is shown again); Add and Camera through the resumable upload, with pause, resume and cancel, and unfinished
+  uploads resumed with the same file; a photo from its signed original, a video streamed in `web/film.js`, Previous/Next and the arrow
+  keys; a looped part saved as a clip, with rows while it's cut or failed; Share (share sheet, clipboard, else shown to copy), Shared
+  links and Stop sharing; Delete, Trash and Restore; files from the Android share sheet, offered once unlocked and then forgotten.
+- Bridged: the island (`apps/vault/client`) holds every state and screen. `adapter.js` runs what it orders in `#bridge` (an `Order`
+  per job, whose `data-n` goes up each time) with the canvas page's modules unchanged: `passkey.js`, `thumbs.js`, `files.js`,
+  `photos.js` (`hold`, `showPhotos`, `sharedIn`), `film.js`, and hears back through a hidden `heard` field.
+- Shared changes: `web/sending.js` is page.js's "send these files" loop, now used by both pages. `web/parts/share-in.js` answers
+  `/share-in` in every worker (the canvas one and each blood-web one), so the share target works whichever page is the app.
+- Privacy: the worker keeps the page's own files only (`kept: []`), so no `/api/vault` answer or bucket link is cached; videos are
+  streamed with `stream: true`; the page blurs while hidden; locking or signing out forgets what was shown. The suite checks the caches.
+- Differs: forms are dialogs over everything, so they can be answered over a viewer; the wording and layout are simpler; the bar says
+  "Camera" (its name for a screen reader is "Take photo or video").
+- Retired: `e2e/vault.cjs` (the canvas page's UI, with API checks mixed through it). The server's own parts stay checked by
+  `e2e/multipart.cjs` and `e2e/vault_clips.cjs`; the passkey origin and challenge checks, share-link rate limits and `/s/` pages that
+  suite also covered are now only in the server's Blood tests, where they have any.
+- Evidence: 10 Blood tests; `apps/vault/tests/preview.cjs` passes in Chromium (56 checks) and WebKit (53). In WebKit the passkey
+  is a stand-in phone in Node, and the share sheet's files are checked as far as the worker keeping them: Playwright's WebKit can't
+  put a file in IndexedDB from the page, and registers no worker on a page with the stand-in.
 
 ## Later milestones (each requires separate approval)
 

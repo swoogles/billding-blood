@@ -82,6 +82,6 @@ for (const app of apps) {
   ]
   const hash = createHash('sha256')
   for (const [path, file] of files) hash.update(path).update(fs.readFileSync(file))
-  fs.writeFileSync(`${to}/sw.js`, fs.readFileSync('web/parts/push.js', 'utf8') + fs.readFileSync('web/sw.js', 'utf8')
+  fs.writeFileSync(`${to}/sw.js`, fs.readFileSync('web/parts/push.js', 'utf8') + fs.readFileSync('web/parts/share-in.js', 'utf8') + fs.readFileSync('web/sw.js', 'utf8')
     .replace("'BUILD'", `'${hash.digest('hex').slice(0, 12)}'`).replace("['FILES']", JSON.stringify(files.map(([path]) => path))))
 }

@@ -1,0 +1,169 @@
+namespace vault.client
+
+fn reply(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
+    if status >= 200u16 && status < 300u16 { .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
+}
+
+/// What was asked of the server, as "POST /api/vault/lock".
+fn requests(c: web.Cmds<Msg>) -> Vec<str> {
+    let out: Vec<str> = []
+    for h in c.host { if h.kind == 1u8 { out.push("${h.method} ${h.url}") } }
+    out
+}
+
+fn item(id: str, name: str, kind: str, date: str) -> Item { Item { id: id.clone(), name: name.clone(), kind: kind.clone(), added_by: "Ana", date: date.clone() } }
+
+fn listed(items: Vec<Item>, more: bool) -> str { std.json.encode(Listed { locked: false, has_passkey: true, items: items.clone(), more }) }
+
+fn told(what: str, status: u64, body: str) -> Msg { .Heard(std.json.encode(Told { what: what.clone(), status, body: body.clone() })) }
+
+fn open_with(items: Vec<Item>) -> State {
+    let s = init(web.Empty {})
+    on(mut s, .Listed(reply(200u16, listed(items, false))), mut web.Cmds.new<Msg>())
+    s
+}
+
+test "dates by the month and day at home, lengths and parts as the player says them" {
+    assert month_of("2027-01-01T05:00:00Z") == "December 2026"
+    assert month_of("2027-01-01T08:00:00Z") == "January 2027"
+    assert month_of("") == "Undated"
+    assert until_day("2027-01-07T12:00:00Z") == "Jan 7, 2027"
+    assert length_of(.Some(20.2)) == "0:20" && length_of(.Some(3725.0)) == "1:02:05" && length_of(.None) == "Video"
+    assert clip_span(6.0, 7.2) == "0:06 – 0:07.2 · 1.2 s"
+    assert item("a", "", "video", "").title() == "Video" && item("a", "hill.jpg", "photo", "2026-12-31T19:00:00Z").about() == "Dec 31, 2026 · Added by Ana"
+}
+
+test "locked, it offers the fingerprint; setting one up or unlocking asks the phone, then the server, and opens it" {
+    let s = init(web.Empty {})
+    on(mut s, .Listed(reply(200u16, std.json.encode(Listed { locked: true, has_passkey: false }))), mut web.Cmds.new<Msg>())
+    assert s.load == .Ready && s.locked && !s.has_passkey
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Open, mut c)
+    assert requests(c) == ["POST /api/vault/passkeys/options"] && s.busy == .Opening
+    on(mut s, .Options(reply(200u16, "{\"challenge\":\"x\"}")), mut web.Cmds.new<Msg>())
+    let asked = std.json.decode<PasskeyAsk>(s.bridge.passkey.body)?
+    assert s.bridge.passkey.n == 1 && asked.make && asked.options == "{\"challenge\":\"x\"}"
+    let proved = web.Cmds.new<Msg>()
+    on(mut s, told("proof", 200, "{\"id\":\"k\"}"), mut proved)
+    assert requests(proved) == ["POST /api/vault/passkeys"]
+    on(mut s, .Opened(reply(200u16, listed([item("a", "hill.jpg", "photo", "2026-12-31T19:00:00Z")], false))), mut web.Cmds.new<Msg>())
+    assert !s.locked && s.busy == .Idle && s.known.items.len() == 1
+    // Opened, it asks once what the share sheet left.
+    assert s.bridge.shared == Order { n: 1, body: "ask" }
+    on(mut s, .Listed(reply(200u16, listed([], false))), mut web.Cmds.new<Msg>())
+    assert s.bridge.shared.n == 1
+}
+
+test "a fingerprint that wasn't given says why, and leaves it locked" {
+    let s = init(web.Empty {})
+    on(mut s, .Listed(reply(200u16, std.json.encode(Listed { locked: true, has_passkey: true }))), mut web.Cmds.new<Msg>())
+    on(mut s, .Open, mut web.Cmds.new<Msg>())
+    on(mut s, told("proof", 400, "Fingerprint cancelled or timed out. Try again."), mut web.Cmds.new<Msg>())
+    assert s.locked && s.busy == .Idle && s.said == "Fingerprint cancelled or timed out. Try again."
+}
+
+test "a 423 from anything locks it, forgets what was shown and closes what's open" {
+    let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
+    on(mut s, .Show(0), mut web.Cmds.new<Msg>())
+    assert s.viewer == .Film("v") && s.bridge.film.n == 1
+    on(mut s, .Done(.Trashed, reply(423u16, "{\"locked\":true}")), mut web.Cmds.new<Msg>())
+    assert s.locked && s.has_passkey && s.known.items.is_empty() && s.viewer == .Closed
+    assert s.bridge.film == Order { n: 2, body: "" }
+}
+
+test "a video plays streamed with its tools and the part to save, a photo opens from its original, and they step either way" {
+    let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z"), item("p", "hill.jpg", "photo", "2026-12-31T18:00:00Z")])
+    on(mut s, .Show(0), mut web.Cmds.new<Msg>())
+    let film = std.json.decode<Film>(s.bridge.film.body)?
+    assert film.stream && film.link.is_empty() && film.path == "/api/vault/items/v/file" && !film.before && film.after
+    assert film.actions[0].key == "clip" && film.tools.len() == 2
+    let c = web.Cmds.new<Msg>()
+    on(mut s, told("step", 0, "1"), mut c)
+    assert s.viewer == .Photo("p") && s.bridge.film == Order { n: 2, body: "" } && requests(c) == ["GET /api/vault/items/p/file"]
+    on(mut s, .Original(reply(200u16, "{\"url\":\"https://bucket.example.com/p\"}")), mut web.Cmds.new<Msg>())
+    let shown = std.json.decode<Shown>(s.bridge.photo.body)?
+    assert shown.link == "https://bucket.example.com/p" && shown.title == "hill.jpg" && shown.before && !shown.after
+    // The photo viewer closing as the player opens doesn't close the player.
+    on(mut s, told("step", 0, "-1"), mut web.Cmds.new<Msg>())
+    on(mut s, told("closed", 0, "photo"), mut web.Cmds.new<Msg>())
+    assert s.viewer == .Film("v")
+    on(mut s, told("closed", 0, "film"), mut web.Cmds.new<Msg>())
+    assert s.viewer == .Closed
+}
+
+test "a part of a video is asked for as a clip, by name, and said" {
+    let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
+    on(mut s, .Show(0), mut web.Cmds.new<Msg>())
+    on(mut s, told("act", 0, "clip 6 7.2"), mut web.Cmds.new<Msg>())
+    assert s.ask == .Clip("v", "6", "7.2", "0:06 – 0:07.2 · 1.2 s of bars.webm, kept as a video of its own. The original stays as it is.")
+    let f = web.Form.new()
+    f.add("name", " The jump ")
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Submit(f), mut c)
+    assert requests(c) == ["POST /api/vault/items/v/clips"] && std.text.from_utf8_lossy(c.host[0].body) == "{\"from\":6.0,\"to\":7.2,\"name\":\"The jump\"}"
+    let after = web.Cmds.new<Msg>()
+    on(mut s, .Done(.Clipped, reply(200u16, "{}")), mut after)
+    assert s.said.starts_with("Making the clip") && requests(after) == ["GET /api/vault"]
+}
+
+test "files chosen are sent by the page as originals, and how it went is said" {
+    let s = open_with([])
+    on(mut s, .Asking(.Add), mut web.Cmds.new<Msg>())
+    let f = web.Form.new()
+    f.add("held", "photos-1")
+    on(mut s, .Submit(f), mut web.Cmds.new<Msg>())
+    let sending = std.json.decode<Sending>(s.bridge.send.body)?
+    assert s.busy == .Adding && sending.handle == "photos-1" && sending.about == "{}" && sending.multipart == "/api/vault/uploads" && sending.most == MOST
+    on(mut s, told("added", 0, "1"), mut web.Cmds.new<Msg>())
+    let c = web.Cmds.new<Msg>()
+    on(mut s, told("sent", 400, "Choose a photo or video."), mut c)
+    assert s.busy == .Idle && s.said == "Added 1 before stopping. Choose a photo or video." && requests(c) == ["GET /api/vault"]
+    // Paused or resumed only while sending.
+    on(mut s, .Control("pause"), mut web.Cmds.new<Msg>())
+    assert s.bridge.control.n == 0
+}
+
+test "an unfinished upload resumes with the same file, and what the share sheet left is offered, then forgotten once sent" {
+    let s = init(web.Empty {})
+    on(mut s, .Listed(reply(200u16, std.json.encode(Listed { locked: false, has_passkey: true, pending: [Pending { id: "u1", name: "trip.webm" }] }))), mut web.Cmds.new<Msg>())
+    on(mut s, .Resume(0), mut web.Cmds.new<Msg>())
+    assert s.ask == .Resume("u1", "trip.webm")
+    let f = web.Form.new()
+    f.add("held", "photos-2")
+    on(mut s, .Submit(f), mut web.Cmds.new<Msg>())
+    assert std.json.decode<Sending>(s.bridge.send.body)?.about == "{\"resume\":\"u1\"}"
+    on(mut s, told("sent", 204, ""), mut web.Cmds.new<Msg>())
+    on(mut s, told("shared-in", 200, "{\"handle\":\"photos-3\",\"names\":[\"a.jpg\",\"b.jpg\"]}"), mut web.Cmds.new<Msg>())
+    assert s.ask == .Shared("a.jpg, b.jpg")
+    on(mut s, .Submit(web.Form.new()), mut web.Cmds.new<Msg>())
+    assert std.json.decode<Sending>(s.bridge.send.body)?.handle == "photos-3"
+    on(mut s, told("added", 0, "2"), mut web.Cmds.new<Msg>())
+    on(mut s, told("sent", 204, ""), mut web.Cmds.new<Msg>())
+    assert s.shared.is_empty() && s.bridge.shared == Order { n: 2, body: "done" } && s.said.starts_with("Added 2.")
+}
+
+test "listing again keeps every page loaded, and More adds the next" {
+    let first: Vec<Item> = []
+    for n in 0..200 { first.push(item("i$n", "", "photo", "")) }
+    let s = init(web.Empty {})
+    on(mut s, .Listed(reply(200u16, listed(first, true))), mut web.Cmds.new<Msg>())
+    assert s.list_path() == "/api/vault?upto=i199"
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .More, mut c)
+    assert requests(c) == ["GET /api/vault?before=i199"]
+    on(mut s, .Paged(reply(200u16, listed([item("i199", "", "photo", ""), item("j", "", "photo", "")], false))), mut web.Cmds.new<Msg>())
+    assert s.known.items.len() == 201 && !s.known.more && s.list_path() == "/api/vault?upto=j"
+}
+
+test "signed out, someone not let in, and no connection, each say so" {
+    let s = init(web.Empty {})
+    on(mut s, .Listed(reply(401u16, "")), mut web.Cmds.new<Msg>())
+    assert s.load == .SignedOut
+    assert sign_in_at() == "/auth/signin?return=%2Fnext%2Findex.html"
+    let r = init(web.Empty {})
+    on(mut r, .Listed(reply(403u16, "Ask to be let in.")), mut web.Cmds.new<Msg>())
+    assert r.load == .Refused("Ask to be let in.")
+    let a = init(web.Empty {})
+    on(mut a, .Listed(.Err(.Offline)), mut web.Cmds.new<Msg>())
+    assert a.load == .Away
+}

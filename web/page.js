@@ -6,7 +6,8 @@ import { awake } from './awake.js'
 import { menu } from './menu.js'
 import { bottomBar } from './bottom-bar.js'
 import { films } from './film.js'
-import { sendFile, sendStraight, sendParts, controlUpload, PART_BYTES } from './files.js'
+import { sendFile, controlUpload } from './files.js'
+import { sendChosen } from './sending.js'
 import { forms } from './form.js'
 import { dials, drawing } from './drawing.js'
 import { display } from './display.js'
@@ -434,39 +435,17 @@ const ops = {
   async straight(r) {
     // A recording is held until the app is done with it, so sending can be tried again.
     const recording = tape.file(r.body), files = recording ? [recording] : taken(r.body)
-    const most = Number(r.method), bar = document.getElementById('progress')
-    let answer = { status: 400, body: 'Choose a file first.' }
+    const bar = document.getElementById('progress')
+    let answer
     fetching++
-    awake(true, 'sending') // a phone that locks stops sending
     try {
-      const about = JSON.parse(r.again || '{}')
-      if (own.multipart && about.resume && files.length !== 1) {
-        answer = { status: 400, body: 'Choose just the original file to resume.' }
-        files.length = 0
-      }
-      for (const [index, file] of files.entries()) {
-        const which = files.length > 1 ? ` ${index + 1} of ${files.length}` : ''
-        const soFar = done => progress(bar, `Sending${which}… ${done}%. Keep this page open.`, index * 100 + done, files.length * 100)
-        soFar(0)
-        if (file.size > most) answer = { status: 400, body: `That's over ${(most / 1e9).toFixed(1).replace('.0', '')} GB.` }
-        else if (own.multipart && (about.resume || file.size > PART_BYTES)) {
-          const report = (label, percent) => progress(bar, `${label}${which}`, index * 100 + percent, files.length * 100)
-          answer = await sendParts(own.multipart, file, about.resume, report, state => {
-            awake(state !== 'paused', 'sending')
-            tellJson(EVENT.answer, { key: `${r.key}-state`, status: 200, body: state })
-          })
-        } else answer = await sendStraight(r.path, file, about, soFar)
-        if (answer.status < 200 || answer.status >= 300) break
-        if (files.length > 1 || own.afterUpload) tellJson(EVENT.answer, { key: `${r.key}-done`, status: 200, body: String(index + 1) })
-        if (own.afterUpload) {
-          const extra = await own.afterUpload(file, answer.id)
-          if (extra?.status === 401 || extra?.status === 423) { answer = extra; break }
-        }
-      }
+      answer = await sendChosen(files, { path: r.path, about: JSON.parse(r.again || '{}'), most: Number(r.method), multipart: own.multipart, afterUpload: own.afterUpload,
+        progress: (label, done, total) => progress(bar, label, done, total),
+        state: state => tellJson(EVENT.answer, { key: `${r.key}-state`, status: 200, body: state }),
+        done: n => { if (files.length > 1 || own.afterUpload) tellJson(EVENT.answer, { key: `${r.key}-done`, status: 200, body: String(n) }) } })
     } catch {
       answer = { status: 502, body: "Couldn't finish sending. Try again." }
     } finally {
-      awake(false, 'sending')
       fetching--
       progress(bar, '', 0, 0)
     }

@@ -10,5 +10,5 @@ module.exports = [
   'physics', 'mcp', 'discuss_making',
   'school_read',
   'alias_domain', 'dance_film_medley', 'mcp_openspaces', 'versions',
-  'vault', 'multipart', 'switch', 'vault_clips',
+  'multipart', 'switch', 'vault_clips',
 ]

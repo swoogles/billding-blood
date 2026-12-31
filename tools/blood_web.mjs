@@ -39,7 +39,8 @@ export function site({ name, site, publicDir, module, icons, css, own = [], cach
   if (fs.readFileSync(`${site}/index.html`, 'utf8').includes('bar.css"')) {
     fs.copyFileSync('web/blood-web/bar.css', `${site}/bar.css`)
   }
-  fs.writeFileSync(`${site}/sw.js`, fs.readFileSync('web/parts/push.js', 'utf8') + fs.readFileSync('web/blood-web/sw.js', 'utf8').replace("'NAME'", JSON.stringify(cache)).replace("['KEPT']", JSON.stringify(kept)).replace("['QUEUED']", JSON.stringify(queued)))
+  // Pushes and the share sheet's files are answered as the canvas worker answers them (web/parts), whatever the app.
+  fs.writeFileSync(`${site}/sw.js`, fs.readFileSync('web/parts/push.js', 'utf8') + fs.readFileSync('web/parts/share-in.js', 'utf8') + fs.readFileSync('web/blood-web/sw.js', 'utf8').replace("'NAME'", JSON.stringify(cache)).replace("['KEPT']", JSON.stringify(kept)).replace("['QUEUED']", JSON.stringify(queued)))
   for (const f of ['icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) fs.copyFileSync(`web/apps/${icons}/${f}`, `${site}/${f}`)
   fs.copyFileSync(module, `${site}/${name}.wasm`)
   checkColors(fs.readFileSync(`${site}/${css}`, 'utf8'), own)

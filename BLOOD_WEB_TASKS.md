@@ -276,10 +276,8 @@ page queues only `PUT /api/config`, safe to replay); `carry` gained `mend`, whic
     and a switched build has no canvas worker (`/sw.js` is the new page's). So their checks have to move into `apps/dance/tests`
     (about 300 of them, against the preview's 32), or Dance waits until the canvas client goes.
   - **Traffic's scenes:** need a route of their own first, as the 3D highway stays at `/`.
-- **Before the canvas client can go:** Vault has no new page at all (`apps/vault` doesn't exist). It is drawn by the canvas client
-  (passkeys, resumable uploads, the streamed player with loop editing and clips, share links, trash, the share target), so it needs a
-  blood-web page of its own first. `"share": "files"` relies on the canvas worker (`web/sw.js`) answering `/share-in`: a new Vault
-  page's worker must do the same.
+- **Vault:** switched with its new page (`apps/vault`, branch `vault-next`; see "### Vault" in the plan). Its canvas suite `vault` is
+  gone; `/share-in` is answered by every worker (`web/parts/share-in.js`).
 - Each: add it to C2's list, ship, check production (the page, offline after one visit, its suites), and take it off the list again
   if anything is wrong. Then the canvas client goes: `client/`, `surface.wasm`, the canvas pages and their suites. First move any server
   promise only a canvas suite checks into the app's own suite or the server's tests.

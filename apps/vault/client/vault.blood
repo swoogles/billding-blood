@@ -1,0 +1,641 @@
+/// Vault: what the page knows of the family's private photos and videos, and what changes it. view.blood draws it. What a page's
+/// JS has to do is done by the canvas page's own modules, from adapter.js: the passkey (web/passkey.js), sending originals
+/// (web/sending.js, web/files.js, web/thumbs.js), the photo viewer and the share sheet's files (web/photos.js), and the video player
+/// (web/film.js). This asks for each by an `Order` in `Bridge`, and hears back in `Told`.
+namespace vault.client
+
+/// One original, newest first, as `/api/vault` lists it: `date` is when it was taken, or else added, and `thumb` a link to its
+/// thumbnail for a few minutes, when it has one.
+@derive(std.Json)
+pub struct Item { pub id: str, pub name: str = "", pub kind: str = "", pub added_by: str = "", pub date: str = "", pub thumb: str = "", pub seconds: Option<f64> = .None }
+
+/// An upload of theirs that stopped part way, which the same file resumes.
+@derive(std.Json)
+pub struct Pending { pub id: str, pub name: str = "" }
+
+/// A clip of theirs not made yet: `state` is waiting, making or failed, and `note` says why one failed.
+@derive(std.Json)
+pub struct Clip { pub id: str, pub name: str = "", pub state: str = "", pub note: str = "" }
+
+/// A link showing one item to anyone who has it, until `until`. `id` stops it.
+@derive(std.Json)
+pub struct SharedLink { pub id: str, pub item: str = "", pub name: str = "", pub kind: str = "", pub made_by: str = "", pub until: str = "" }
+
+/// Something deleted, until it goes for good on `until`.
+@derive(std.Json)
+pub struct Trashed { pub id: str, pub kind: str = "", pub name: str = "", pub deleted_by: str = "", pub until: str = "" }
+
+@derive(std.Json)
+pub struct Listed { pub locked: bool = true, pub has_passkey: bool = false, pub items: Vec<Item> = [], pub pending: Vec<Pending> = [], pub more: bool = false, pub clips: Vec<Clip> = [] }
+
+@derive(std.Json)
+priv struct LinksListed { links: Vec<SharedLink> = [] }
+
+@derive(std.Json)
+priv struct TrashListed { items: Vec<Trashed> = [] }
+
+@derive(std.Json)
+priv struct LinkMade { link: str, until: str }
+
+@derive(std.Json)
+priv struct OriginalLink { url: str }
+
+/// What's been shown of the vault while it's open. Locking or signing out forgets all of it. The server's own JSON, which doesn't know
+/// blood-web, so it goes on the wire as that.
+@derive(std.Json)
+pub struct Known {
+    pub items: Vec<Item> = [],
+    pub pending: Vec<Pending> = [],
+    pub clips: Vec<Clip> = [],
+    pub more: bool = false,
+    pub links: Vec<SharedLink> = [],
+    pub trash: Vec<Trashed> = [],
+}
+
+impl web.Wire for Known {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "vault.client.Known:json") }
+    fn put(k: Self, mut out: web.WireOut) { out.str(std.json.encode(k)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(k) = try std.json.decode<Known>(src.str()?) else { fail .BadData }
+        k
+    }
+}
+
+/// `Refused` is someone signed in whom Vault hasn't let in, in the server's words; `Away`, no connection before anything came.
+@derive(Eq, Show, web.Wire)
+pub enum Load { Loading, SignedOut, Refused(str), Away, Failed(str), Ready }
+
+@derive(Copy, Eq, Show, web.Wire)
+pub enum Screen { Timeline, Links, Trash }
+
+/// What it's waiting for, during which nothing else starts.
+@derive(Copy, Eq, Show, web.Wire)
+pub enum Busy { Idle, Opening, Locking, Adding, More }
+
+/// What's open over the page, by the item's id.
+@derive(Eq, Show, web.Wire)
+pub enum Viewer { Closed, Photo(str), Film(str) }
+
+/// A form over the page. `Resume` is a pending upload's id and name; `Shared`, the names of what the share sheet left; `Clip`, a
+/// video's id, the part chosen (from, to, in seconds as the player says them) and what it says of it; `Copy`, a link to copy.
+@derive(Eq, Show, web.Wire)
+pub enum Ask { Nothing, Add, Camera, Resume(str, str), Shared(str), Clip(str, str, str, str), Copy(str) }
+
+/// Something asked of the page's JS (adapter.js): each time it's asked, `n` goes up by one, with what's asked in `body`.
+@derive(Eq, Show, Default, web.Wire)
+pub struct Order { pub n: u64 = 0, pub body: str = "" }
+
+pub fn Order.again(mut o: Order, body: str) {
+    o.n += 1
+    o.body = body.clone()
+}
+
+/// What the page's JS is asked: a passkey, files sent or paused, a photo or video shown (an empty body closes it), a link passed on,
+/// and the share sheet's files asked for or forgotten.
+@derive(Eq, Show, Default, web.Wire)
+pub struct Bridge {
+    pub passkey: Order = Order {}
+    pub send: Order = Order {}
+    pub control: Order = Order {}
+    pub photo: Order = Order {}
+    pub film: Order = Order {}
+    pub share: Order = Order {}
+    pub shared: Order = Order {}
+}
+
+@derive(web.Wire)
+pub struct State {
+    pub load: Load = .Loading
+    pub locked: bool = true
+    pub has_passkey: bool = false
+    pub known: Known = Known {}
+    pub screen: Screen = .Timeline
+    pub busy: Busy = .Idle
+    /// While sending: sendParts' 'sending' or 'paused', or '' for one sent in one go; how far, and how many have arrived.
+    pub transfer: str = ""
+    pub progress: str = ""
+    pub done: u64 = 0
+    pub total: u64 = 0
+    pub added: u64 = 0
+    pub viewer: Viewer = .Closed
+    pub ask: Ask = .Nothing
+    /// The share sheet's files, by the name adapter.js holds them under, while they're offered or sent; and whether it's asked yet.
+    pub shared: str = ""
+    pub looked_shared: bool = false
+    /// The last link made to share, and what was said of it.
+    pub link: str = ""
+    pub link_about: str = ""
+    /// How many times it's listed: a timer is set once for each name, so each listing names the next.
+    pub relists: u64 = 0
+    pub said: str = ""
+    pub says: u64 = 0
+    pub bridge: Bridge = Bridge {}
+}
+
+/// What adapter.js says: `what` happened, with a status where it's an answer.
+@derive(std.Json)
+pub struct Told { pub what: str, pub status: u64 = 0, pub body: str = "" }
+
+@derive(std.Json)
+priv struct Progress { label: str = "", done: u64 = 0, total: u64 = 0 }
+
+@derive(std.Json)
+priv struct SharedIn { handle: str = "", names: Vec<str> = [] }
+
+/// What adapter.js is given to send: the files it holds under `handle`, as web/sending.js takes them.
+@derive(std.Json)
+pub struct Sending { pub handle: str, pub about: str, pub path: str = ITEMS, pub multipart: str = UPLOADS, pub most: u64 = MOST }
+
+@derive(std.Json)
+priv struct ResumeOriginal { resume: str }
+
+/// For `navigator.credentials`: making one, or proving one, with the server's options.
+@derive(std.Json)
+pub struct PasskeyAsk { pub make: bool, pub options: str }
+
+@derive(std.Json)
+priv struct ClipAsk { from: f64, to: f64, name: str }
+
+@derive(std.Json)
+priv struct LinkToShare { link: str, title: str }
+
+/// A button in a viewer, as web/film.js and web/photos.js take them.
+@derive(std.Json)
+pub struct Action { pub key: str, pub label: str }
+
+/// A video for web/film.js, streamed from the bucket by short links and never kept on the device.
+@derive(std.Json)
+pub struct Film {
+    pub key: str, pub version: str, pub path: str, pub title: str, pub link: str = "", pub stream: bool = true, pub about: str,
+    pub before: bool, pub after: bool, pub actions: Vec<Action>, pub tools: Vec<Action>,
+}
+
+/// A photo for web/photos.js, from its original, with its thumbnail if that won't open.
+@derive(std.Json)
+pub struct Shown { pub link: str, pub title: str, pub about: str, pub fallback: str, pub before: bool, pub after: bool, pub tools: Vec<Action> }
+
+pub enum Msg {
+    Listed(Result<web.Reply, web.FetchErr>)
+    Paged(Result<web.Reply, web.FetchErr>)
+    Options(Result<web.Reply, web.FetchErr>)
+    Opened(Result<web.Reply, web.FetchErr>)
+    Locked(Result<web.Reply, web.FetchErr>)
+    Original(Result<web.Reply, web.FetchErr>)
+    Link(Result<web.Reply, web.FetchErr>)
+    Links(Result<web.Reply, web.FetchErr>)
+    Trash(Result<web.Reply, web.FetchErr>)
+    Done(Did, Result<web.Reply, web.FetchErr>)
+    /// Time to list again: on a timer, and when the page is shown again or back online (adapter.js).
+    Again
+    Heard(str)
+    Open
+    Lock
+    Asking(Ask)
+    Cancel
+    Submit(web.Form)
+    More
+    Show(u64)
+    Resume(u64)
+    Discard(u64)
+    DropClip(u64)
+    /// Pause, resume or cancel what's being sent.
+    Control(str)
+    Go(Screen)
+    StopLink(u64)
+    Restore(u64)
+    Typed
+    Quiet
+}
+
+/// Something asked that answers with nothing to show, only what to say and look at next.
+@derive(Copy, Eq, Show, web.Wire)
+pub enum Did { Clipped, Trashed, Restored, Stopped, Dropped, Discarded }
+
+pub fn Did.key(d: Did) -> str {
+    match d { .Clipped => "clip", .Trashed => "trashed", .Restored => "restored", .Stopped => "link-stopped", .Dropped => "clip-dropped", .Discarded => "discard" }
+}
+
+pub fn dids() -> Vec<Did> { [.Clipped, .Trashed, .Restored, .Stopped, .Dropped, .Discarded] }
+
+pub const HOME: str = "/next/index.html"
+pub const LIST: str = "/api/vault"
+pub const ITEMS: str = "/api/vault/items"
+pub const UPLOADS: str = "/api/vault/uploads"
+/// Originals up to 4 GB each.
+pub const MOST: u64 = 4000000000
+
+/// How often an open vault lists itself again, in seconds, so thumbnail links (good for five minutes at least) never run out; and
+/// how soon it looks again while a clip is being made.
+pub const RELIST: i64 = 240
+pub const CLIP_LOOK: i64 = 5
+
+/// How long a few words about what just happened stay, in seconds.
+pub const SAYING: i64 = 8
+
+pub const OFFLINE: str = "No connection, so that didn't happen. Try again."
+pub const UNREADABLE: str = "The vault came back in a form this page can't read. Reload to try again."
+
+/// Signing in comes back here.
+pub fn sign_in_at() -> str { "/auth/signin?return=${txt.url_part(HOME)}" }
+
+pub fn init(move _e: web.Empty) -> State { State {} }
+
+pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) { c.fetch("list", LIST) }
+
+/// What went wrong, in the server's words when it has some.
+pub fn why(e: web.FetchErr) -> str {
+    match e {
+        .Status(code, words) => why_of(code.to_u64(), words),
+        _ => OFFLINE,
+    }
+}
+
+pub fn why_of(status: u64, words: str) -> str {
+    if status == 0 || status == 504 { OFFLINE } else if words.trim().is_empty() || words.len() > 200 { "That didn't work ($status). Try again." } else { words.trim() }
+}
+
+/// "Photo" or "Video" when it has no name.
+pub fn title_of(name: str, kind: str) -> str { if !name.is_empty() { name.clone() } else if kind == "video" { "Video" } else { "Photo" } }
+
+pub fn Item.title(i: Item) -> str { title_of(i.name, i.kind) }
+
+/// "Dec 31, 2026 · Added by Ana"
+pub fn Item.about(i: Item) -> str {
+    let when = if txt.mountain(i.date) is .Some(at) { txt.day(at.date) } else { "" }
+    txt.dotted([when, "Added by ${i.added_by}"])
+}
+
+/// "Jan 7, 2027", the day something ends, in Mountain time.
+pub fn until_day(until: str) -> str { if txt.mountain(until) is .Some(at) { txt.day(at.date) } else { until.clone() } }
+
+/// "December 2026", in the family's own time.
+pub fn month_of(date: str) -> str {
+    let .Some(at) = txt.mountain(date) else { return "Undated" }
+    "${std.time.month_long(at.date.month)} ${at.date.year}"
+}
+
+/// "0:20", "1:02:05", or "Video" before it's known.
+pub fn length_of(seconds: Option<f64>) -> str {
+    let .Some(s) = seconds else { return "Video" }
+    let n = std.f64.round(s).to_u64()
+    if n >= 3600 { "${n / 3600}:${two(n / 60 % 60)}:${two(n % 60)}" } else { "${n / 60}:${two(n % 60)}" }
+}
+
+/// "0:06 – 0:07.2 · 1.2 s"
+pub fn clip_span(from: f64, to: f64) -> str { "${clock_of(from)} – ${clock_of(to)} · ${std.f64.round((to - from) * 10.0) / 10.0} s" }
+
+/// "1:04", or "1:04.5" between seconds, as the player says it.
+priv fn clock_of(t: f64) -> str {
+    let n = std.f64.round(t * 10.0).to_u64()
+    let s = n / 10
+    "${s / 60}:${two(s % 60)}${if n % 10 > 0 { ".${n % 10}" } else { "" }}"
+}
+
+priv fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// The list as far as it's been loaded, so listing again keeps every page loaded.
+pub fn State.list_path(s: State) -> str {
+    let items = s.known.items
+    if !s.known.more && items.len() <= 200 { return LIST }
+    "$LIST?upto=${items[items.len() - 1].id}"
+}
+
+/// Whether a clip is still being made, and so how soon to look again.
+pub fn State.cutting(s: State) -> bool { s.known.clips.any { c => c.state != "failed" } }
+
+pub fn State.place_of(s: State, id: str) -> Option<u64> {
+    for i in 0..s.known.items.len() { if s.known.items[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// The item open in a viewer, and where it is.
+pub fn State.viewing(s: State) -> Option<(u64, Item)> {
+    let id = match s.viewer { .Photo(id) => id.clone(), .Film(id) => id.clone(), .Closed => return .None }
+    let .Some(i) = s.place_of(id) else { return .None }
+    .Some((i, s.known.items[i].clone()))
+}
+
+priv fn State.say(mut s: State, words: str) {
+    s.said = words.clone()
+    s.says += 1
+}
+
+/// Takes away whatever private photo or video is open.
+priv fn State.hide(mut s: State) {
+    match s.viewer {
+        .Photo(_) => s.bridge.photo.again(""),
+        .Film(_) => s.bridge.film.again(""),
+        .Closed => {},
+    }
+    s.viewer = .Closed
+}
+
+/// Locked: nothing of it stays shown, nor anything being done with it.
+priv fn State.lock_up(mut s: State) {
+    s.hide()
+    s.locked = true
+    s.known = Known {}
+    s.screen = .Timeline
+    s.busy = .Idle
+    s.transfer = ""
+    s.progress = ""
+    s.ask = .Nothing
+    s.link = ""
+    s.load = .Ready
+}
+
+/// What every answer may say instead: locked (423) or signed out (401). Whether it said either.
+priv fn State.stopped(mut s: State, e: web.FetchErr) -> bool {
+    match e {
+        .Status(423, _) => { s.lock_up(); s.has_passkey = true; true },
+        .Status(401, _) => { s.lock_up(); s.load = .SignedOut; true },
+        _ => false,
+    }
+}
+
+/// An answer that says what went wrong, after a 423 or 401 has been looked for.
+priv fn State.trouble(mut s: State, e: web.FetchErr) {
+    if s.stopped(e) { return }
+    s.busy = .Idle
+    s.say(why(e))
+}
+
+/// Takes a listing: the first page, all those loaded so far, or the vault as it is on being opened.
+pub fn State.take(mut s: State, body: str) {
+    let .Ok(l) = try std.json.decode<Listed>(body) else {
+        if s.load != .Ready { s.load = .Failed(UNREADABLE) }
+        s.relists += 1
+        return
+    }
+    s.relists += 1
+    s.has_passkey = l.has_passkey
+    if l.locked { s.lock_up(); return }
+    s.load = .Ready
+    s.locked = false
+    if s.busy != .Adding { s.busy = .Idle }
+    s.known.pending = l.pending.clone()
+    s.known.clips = l.clips.clone()
+    s.known.more = l.more
+    s.known.items = []
+    // A page that crossed with an upload can repeat one: each is shown once.
+    s.extend(l.items)
+    // Once it's open: anything shared to it is offered then.
+    if !s.looked_shared {
+        s.looked_shared = true
+        s.bridge.shared.again("ask")
+    }
+}
+
+priv fn State.extend(mut s: State, items: Vec<Item>) {
+    for item in items { if !(s.known.items.any { had => had.id == item.id }) { s.known.items.push(item.clone()) } }
+}
+
+/// Opens item `i`: a photo in the photo viewer, from a link to its original, or a video in the player, streamed.
+pub fn State.show(mut s: State, i: u64, mut c: web.Cmds<Msg>) {
+    let .Some(item) = s.known.items.get_cloned(i) else { return }
+    let tools = viewer_tools()
+    if item.kind == "video" {
+        if s.viewer is .Photo(_) { s.bridge.photo.again("") }
+        s.viewer = .Film(item.id.clone())
+        let id = item.id.clone()
+        s.bridge.film.again(std.json.encode(Film { key: "vault-$id", version: id.clone(), path: "$ITEMS/$id/file", title: item.title(), about: item.about(),
+            before: i > 0, after: i + 1 < s.known.items.len(), actions: [Action { key: "clip", label: "Save as new clip" }], tools }))
+    } else {
+        if s.viewer is .Film(_) { s.bridge.film.again("") }
+        s.viewer = .Photo(item.id.clone())
+        c.fetch("original-${item.id}", "$ITEMS/${item.id}/file")
+    }
+}
+
+/// What a viewer offers to do with what it shows.
+pub fn viewer_tools() -> Vec<Action> { [Action { key: "share", label: "Share" }, Action { key: "delete", label: "Delete" }] }
+
+/// Sends the files adapter.js holds under `handle`, as originals.
+priv fn State.send(mut s: State, handle: str, about: str) {
+    if handle.is_empty() || s.locked || s.busy != .Idle { return }
+    s.busy = .Adding
+    s.added = 0
+    s.transfer = ""
+    s.progress = "Preparing upload…"
+    s.done = 0
+    s.total = 1
+    s.bridge.send.again(std.json.encode(Sending { handle: handle.clone(), about: about.clone() }))
+}
+
+/// How sending went, once it's over.
+priv fn State.sent(mut s: State, status: u64, body: str, mut c: web.Cmds<Msg>) {
+    s.busy = .Idle
+    s.transfer = ""
+    s.progress = ""
+    let n = s.added
+    let good = status >= 200 && status < 300
+    if good && !s.shared.is_empty() {
+        s.shared = ""
+        s.bridge.shared.again("done")
+    }
+    if good { s.say("Added ${std.num.max(n, 1)}. Delete them from your phone's gallery if you don't want them there too.") }
+    else { s.say("Added $n before stopping. ${if status == 423 { "Unlock to continue." } else { why_of(status, body) }}") }
+    if status == 423 { s.lock_up(); s.has_passkey = true; return }
+    if status == 401 { s.lock_up(); s.load = .SignedOut; return }
+    c.fetch("list", s.list_path())
+}
+
+priv fn State.heard(mut s: State, t: Told, mut c: web.Cmds<Msg>) {
+    match t.what {
+        "proof" => {
+            if t.status != 200 || s.busy != .Opening { s.busy = .Idle; s.say(t.body); return }
+            c.fetch("opened", if s.has_passkey { "$LIST/unlock" } else { "$LIST/passkeys" }, web.FetchOptions { method: .Post, body: .Json(t.body.clone()) })
+        },
+        "state" => s.transfer = t.body.clone(),
+        "progress" => if (try std.json.decode<Progress>(t.body)).ok() is .Some(p) { s.progress = p.label.clone(); s.done = p.done; s.total = p.total },
+        "added" => s.added = std.num.parse_u64(t.body) ?? s.added,
+        "sent" => s.sent(t.status, t.body, mut c),
+        "step" => {
+            let .Some((i, _)) = s.viewing() else { return }
+            let next = if t.body == "1" { i + 1 } else if i > 0 { i - 1 } else { return }
+            if next < s.known.items.len() { s.show(next, mut c) }
+        },
+        "closed" => {
+            let shut = match s.viewer { .Photo(_) => t.body == "photo", .Film(_) => t.body == "film", .Closed => false }
+            if shut { s.viewer = .Closed }
+        },
+        "tool" => {
+            let .Some((_, item)) = s.viewing() else { return }
+            if t.body == "share" { c.fetch("share", "$ITEMS/${item.id}/links", web.FetchOptions { method: .Post }) }
+            else if t.body == "delete" { c.fetch(Did.Trashed.key(), "$ITEMS/${item.id}", web.FetchOptions { method: .Delete }) }
+        },
+        "act" => {
+            let words = t.body.split(" ")
+            let .Some((_, item)) = s.viewing() else { return }
+            if words.len() != 3 || words[0] != "clip" || !(s.viewer is .Film(_)) { return }
+            let (from, to) = ((try std.num.parse_f64(words[1])).ok() ?? 0.0, (try std.num.parse_f64(words[2])).ok() ?? 0.0)
+            s.ask = .Clip(item.id.clone(), words[1].clone(), words[2].clone(),
+                "${clip_span(from, to)} of ${item.title()}, kept as a video of its own. The original stays as it is.")
+        },
+        "shared" => {
+            if t.body == "shown" { s.ask = .Copy(s.link.clone()) }
+            else if t.body == "copied" { s.say("Link copied. ${s.link_about}") }
+        },
+        "shared-in" => {
+            let .Ok(got) = try std.json.decode<SharedIn>(t.body) else { return }
+            if got.handle.is_empty() { return }
+            s.shared = got.handle.clone()
+            s.ask = .Shared(txt.first_chars(std.text.join(got.names, ", "), 300))
+        },
+        _ => {},
+    }
+}
+
+/// A form's field, trimmed.
+priv fn field(f: web.Form, name: str) -> str { (f.get(name) ?? "").trim() }
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Listed(reply) => match reply {
+            .Ok(r) => s.take(r.text()),
+            .Err(e) => {
+                s.relists += 1
+                if s.stopped(e) { return }
+                match e {
+                    .Status(403, words) => s.load = .Refused(if words.trim().is_empty() { "Vault is only for the family." } else { words.trim() }),
+                    .Status(code, _) if code != 504u16 => if s.load != .Ready { s.load = .Failed("The vault didn't open (the server said $code). Try again.") },
+                    _ => if s.load != .Ready { s.load = .Away },
+                }
+            },
+        },
+        .Paged(reply) => {
+            s.busy = .Idle
+            match reply {
+                .Ok(r) => {
+                    let .Ok(l) = try std.json.decode<Listed>(r.text()) else { s.say(UNREADABLE); return }
+                    if l.locked { s.lock_up(); s.has_passkey = true; return }
+                    s.known.more = l.more
+                    s.extend(l.items)
+                },
+                .Err(e) => s.trouble(e),
+            }
+        },
+        .Options(reply) => match reply {
+            .Ok(r) => s.bridge.passkey.again(std.json.encode(PasskeyAsk { make: !s.has_passkey, options: r.text() })),
+            .Err(e) => s.trouble(e),
+        },
+        .Opened(reply) => match reply {
+            .Ok(r) => { s.busy = .Idle; s.take(r.text()) },
+            .Err(e) => s.trouble(e),
+        },
+        .Locked(reply) => match reply {
+            .Ok(_) => { s.lock_up(); s.has_passkey = true },
+            .Err(e) => { if !s.stopped(e) { s.busy = .Idle; s.say("Couldn't lock the vault. Try again.") } },
+        },
+        .Original(reply) => {
+            let .Some((i, item)) = s.viewing() else { return }
+            match reply {
+                .Ok(r) => {
+                    let .Ok(link) = try std.json.decode<OriginalLink>(r.text()) else { return }
+                    s.bridge.photo.again(std.json.encode(Shown { link: link.url.clone(), title: item.title(), about: item.about(), fallback: item.thumb.clone(),
+                        before: i > 0, after: i + 1 < s.known.items.len(), tools: viewer_tools() }))
+                },
+                .Err(e) => { s.hide(); s.trouble(e) },
+            }
+        },
+        .Link(reply) => match reply {
+            .Ok(r) => {
+                let .Ok(made) = try std.json.decode<LinkMade>(r.text()) else { return }
+                let .Some((_, item)) = s.viewing() else { return }
+                s.link = made.link.clone()
+                s.link_about = "Anyone with the link can see ${item.title()} until ${until_day(made.until)}. Shared links lists it."
+                s.bridge.share.again(std.json.encode(LinkToShare { link: made.link.clone(), title: item.title() }))
+                s.say(s.link_about)
+            },
+            .Err(e) => s.trouble(e),
+        },
+        .Links(reply) => match reply {
+            .Ok(r) => if (try std.json.decode<LinksListed>(r.text())).ok() is .Some(l) { s.known.links = l.links.clone(); s.screen = .Links },
+            .Err(e) => s.trouble(e),
+        },
+        .Trash(reply) => match reply {
+            .Ok(r) => if (try std.json.decode<TrashListed>(r.text())).ok() is .Some(l) { s.known.trash = l.items.clone(); s.screen = .Trash },
+            .Err(e) => s.trouble(e),
+        },
+        .Done(d, reply) => match reply {
+            .Err(e) => s.trouble(e),
+            .Ok(_) => match d {
+                .Clipped => { s.say("Making the clip. It will appear beside its video."); c.fetch("list", s.list_path()) },
+                .Trashed => { s.hide(); s.say("Moved to the trash. It can be restored for 30 days."); c.fetch("list", s.list_path()) },
+                .Restored => { s.say("Restored."); c.fetch("trash", "$LIST/trash") },
+                .Stopped => { s.say("Stopped sharing."); c.fetch("links", "$LIST/links") },
+                .Dropped | .Discarded => c.fetch("list", s.list_path()),
+            },
+        },
+        .Again => {
+            if s.load == .SignedOut || s.load is .Refused(_) { return }
+            // Not while anything's being done or asked: the next timer tries again.
+            if s.busy != .Idle || s.ask != .Nothing { s.relists += 1; return }
+            c.fetch("list", s.list_path())
+        },
+        .Heard(said) => if (try std.json.decode<Told>(said)).ok() is .Some(t) { s.heard(t, mut c) },
+        .Open => {
+            if s.busy != .Idle { return }
+            s.busy = .Opening
+            c.fetch("options", if s.has_passkey { "$LIST/unlock/options" } else { "$LIST/passkeys/options" }, web.FetchOptions { method: .Post, body: .Json("{}") })
+        },
+        .Lock => {
+            if s.busy != .Idle { return }
+            s.busy = .Locking
+            c.fetch("lock", "$LIST/lock", web.FetchOptions { method: .Post, body: .Json("{}") })
+        },
+        .Asking(ask) => { if s.busy == .Idle && !s.locked { s.ask = ask } },
+        .Resume(i) => {
+            let .Some(p) = s.known.pending.get_cloned(i) else { return }
+            if s.busy == .Idle { s.ask = .Resume(p.id.clone(), p.name.clone()) }
+        },
+        .Cancel => s.ask = .Nothing,
+        .Submit(f) => {
+            let ask = s.ask.clone()
+            s.ask = .Nothing
+            match ask {
+                .Add | .Camera => s.send(field(f, "held"), "{}"),
+                .Resume(id, _) => s.send(field(f, "held"), std.json.encode(ResumeOriginal { resume: id.clone() })),
+                .Shared(_) => s.send(s.shared.clone(), "{}"),
+                .Clip(id, from, to, _) => {
+                    let body = std.json.encode(ClipAsk { from: (try std.num.parse_f64(from)).ok() ?? 0.0, to: (try std.num.parse_f64(to)).ok() ?? 0.0, name: field(f, "name") })
+                    c.fetch(Did.Clipped.key(), "$ITEMS/$id/clips", web.FetchOptions { method: .Post, body: .Json(body) })
+                },
+                .Copy(_) | .Nothing => {},
+            }
+        },
+        .More => {
+            if !s.known.more || s.busy != .Idle || s.known.items.is_empty() { return }
+            s.busy = .More
+            c.fetch("more", "$LIST?before=${s.known.items[s.known.items.len() - 1].id}")
+        },
+        .Show(i) => s.show(i, mut c),
+        .Discard(i) => if s.known.pending.get_cloned(i) is .Some(p) { c.fetch(Did.Discarded.key(), "$UPLOADS/${p.id}", web.FetchOptions { method: .Delete }) },
+        .DropClip(i) => if s.known.clips.get_cloned(i) is .Some(k) { c.fetch(Did.Dropped.key(), "$LIST/clips/${k.id}", web.FetchOptions { method: .Delete }) },
+        .Control(action) => { if s.busy == .Adding { s.bridge.control.again(action) } },
+        .Go(screen) => match screen {
+            .Links => c.fetch("links", "$LIST/links"),
+            .Trash => c.fetch("trash", "$LIST/trash"),
+            .Timeline => {
+                s.screen = .Timeline
+                s.known.links = []
+                s.known.trash = []
+                c.fetch("list", s.list_path())
+            },
+        },
+        .StopLink(i) => if s.known.links.get_cloned(i) is .Some(l) { c.fetch(Did.Stopped.key(), "$LIST/links/${l.id}", web.FetchOptions { method: .Delete }) },
+        .Restore(i) => if s.known.trash.get_cloned(i) is .Some(t) { c.fetch(Did.Restored.key(), "$ITEMS/${t.id}/restore", web.FetchOptions { method: .Post }) },
+        .Typed => c.skip_draw(),
+        .Quiet => s.said = "",
+    }
+}
+
+pub fn part() -> web.Part<State, Msg, web.Empty> {
+    let p = web.Part.from("vault", init, draw, on)
+    web.Part.on_mount(move p, mount)
+}
+
+pub fn islands(mut b: web.Bundle) { b.add(part()) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }

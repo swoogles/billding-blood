@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-theme="pop" data-accent="indigo">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Vault</title>
+<meta name="description" content="Private photos and videos">
+<meta name="theme-color" content="#3b4bb0">
+<link rel="icon" href="/next/icon.svg">
+<link rel="manifest" href="/next/app.webmanifest">
+<link rel="apple-touch-icon" href="/next/icon-180.png">
+<link rel="stylesheet" href="/next/theme.css">
+<link rel="stylesheet" href="/next/menu.css">
+<link rel="stylesheet" href="/next/bar.css">
+<link rel="stylesheet" href="/next/vault.css">
+<link rel="modulepreload" href="/next/blood-core.js">
+</head>
+<body>
+<div id="vault" data-bw-island="vault" data-bw-src="/next/vault.wasm"></div>
+<!-- The menu every app shares: web/parts, filled in by the build, and drawn by web/menu.js. -->
+<nav id="apps" aria-label="Account">
+{{>account}}
+</nav>
+{{>menu}}
+{{>install}}
+<!-- A photo over the page, as on the canvas page (web/photos.js). Videos open in web/film.js's own dialog. -->
+<dialog id="photos" aria-label="Photo">
+  <button type="button">Close</button>
+  <div></div>
+</dialog>
+<noscript><p>Vault needs JavaScript and WebAssembly.</p></noscript>
+<!-- The adapter first: it does what the island asks of the page's JS (adapter.js). -->
+<script type="module" src="/next/adapter.js"></script>
+<script type="module" src="/next/blood-boot.js"></script>
+</body>
+</html>
