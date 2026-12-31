@@ -1,0 +1,169 @@
+/// Unfinished originals. Only the owner may resume one. Bytes and part ETags stay at the bucket.
+namespace billding
+
+priv const VAULT_PENDING: u32 = 1510
+priv const VAULT_BEGIN: u32 = 1511
+priv const VAULT_RESUME: u32 = 1512
+priv const VAULT_PART: u32 = 1513
+priv const VAULT_FINISH: u32 = 1514
+priv const VAULT_CANCEL: u32 = 1515
+priv const VAULT_PART_BYTES: u64 = 8388608
+
+fn vault_upload_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Get, "/api/vault/uploads", VAULT_PENDING)?
+    work(mut b, .Post, "/api/vault/uploads", VAULT_BEGIN)?
+    work(mut b, .Post, "/api/vault/uploads/{id}/resume", VAULT_RESUME)?
+    work(mut b, .Post, "/api/vault/uploads/{id}/parts/{number}", VAULT_PART)?
+    work(mut b, .Post, "/api/vault/uploads/{id}/finish", VAULT_FINISH)?
+    work(mut b, .Delete, "/api/vault/uploads/{id}", VAULT_CANCEL)?
+}
+
+// The device can compute this without holding a whole video: SHA-256 of the concatenated
+// binary SHA-256 digests of its 8 MiB slices, in order, as 64 lower-case hex digits.
+@derive(std.Json)
+priv struct VaultBegin { name: str, kind: str, size: u64, fingerprint: str }
+@derive(std.Json)
+priv struct VaultIdentity { fingerprint: str }
+@derive(std.Json)
+priv struct VaultPending { id: str, name: str, kind: str, size: u64, part_size: u64 }
+@derive(std.Json)
+priv struct VaultProgress { id: str, part_size: u64, received: Vec<u64> = [], complete: bool = false }
+@derive(std.Json)
+priv struct VaultSlice { url: str, size: u64 }
+
+fn vault_part_size(total: u64, chunk: u64, number: u64) -> u64 fails { Refusal } {
+    if chunk == 0 || total == 0 || number == 0 || number > 1 + (total - 1) / chunk { fail asks("Invalid part number.") }
+    std.num.min(chunk, total - (number - 1) * chunk)
+}
+
+priv fn vault_begin(bucket: Bucket, who: str, file: VaultBegin) -> str
+    needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { Refusal, DbFailed }
+{
+    let _ = vault_media_kind(file.kind, file.name, file.size)?
+    if file.fingerprint.len() != 64 { fail asks("Invalid file fingerprint.") }
+    for c in file.fingerprint.chars() {
+        if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) { fail asks("Invalid file fingerprint.") }
+    }
+    // A repeated start (even from two tabs) reuses the upload. The empty bucket id exists
+    // only inside this transaction, while the bucket is being asked for one.
+    let fresh = fresh_id("vault-upload")?
+    let found = Db.query("vault-upload-begin", """
+        INSERT INTO vault.uploads AS u (id, owner, fingerprint, name, mime, bytes, part_size, bucket_id)
+        VALUES ($$1, $$2, $$3, $$4, $$5, $$6::bigint, $$7::int, '')
+        ON CONFLICT (owner, fingerprint) DO UPDATE SET touched_at = now()
+        WHERE u.bytes = EXCLUDED.bytes AND u.mime = EXCLUDED.mime AND u.name = EXCLUDED.name
+        RETURNING id
+        """, [t(fresh), t(who), t(file.fingerprint), t(file.name), t(file.kind), t("${file.size}"), t("$VAULT_PART_BYTES")])?
+    let .Some(id) = first_of(found) else { fail asks("That file doesn't match the unfinished upload.") }
+    if id == fresh {
+        let upload = bucket.start_upload("vault/originals/$id", file.kind)?
+        let _ = Db.query("vault-upload-started", "UPDATE vault.uploads SET bucket_id = $$2 WHERE id = $$1", [t(id), t(upload)])?
+    }
+    id
+}
+
+priv fn vault_publish(id: str) needs { Db } fails { DbFailed } {
+    let _ = Db.query("vault-upload-publish", """
+        WITH saved AS (DELETE FROM vault.uploads WHERE id = $$1 RETURNING *)
+        INSERT INTO vault.items (id, kind, mime, bytes, name, added_by)
+        SELECT id, CASE WHEN mime LIKE 'image/%' THEN 'photo' ELSE 'video' END, mime, bytes, name, owner FROM saved
+        """, [t(id)])?
+}
+
+// The row lock serializes finish, cancel and stale cleanup, including across server restarts.
+priv fn vault_discard(bucket: Bucket, id: str, upload: str) needs { Db, http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal, DbFailed } {
+    let key = "vault/originals/$id"
+    bucket.abort_upload(key, upload)?
+    // A previous finish may have reached S3 just before its database transaction rolled back.
+    if bucket.object_exists(key)? { vault_publish(id)?; return }
+    let _ = Db.query("vault-upload-discard", "DELETE FROM vault.uploads WHERE id = $$1", [t(id)])?
+}
+
+priv fn vault_expire_upload(bucket: Bucket) needs { Db, http.Client, std.sys.Clock, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let old = Db.query("vault-upload-expire", """
+        SELECT id, bucket_id FROM vault.uploads WHERE touched_at < now() - interval '7 days'
+        ORDER BY touched_at LIMIT 1 FOR UPDATE SKIP LOCKED
+        """, [])?
+    if old.rows.is_empty() { return }
+    vault_discard(bucket, text_at(old.rows[0], 0), text_at(old.rows[0], 1))?
+}
+
+fn vault_upload(config: Config, req: http.Request, route: u32, who: str) -> http.Response
+    needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    let .Some(bucket) = config.bucket else { fail Refusal { status: 503, why: "Storage is unavailable." } }
+    if route == VAULT_PENDING || route == VAULT_BEGIN {
+        // Bound the work per visit. A storage outage leaves the old row for another try.
+        all_or_nothing("vault-expire", || { vault_expire_upload(bucket)? }) catch {
+            Refusal { .. } => log("warn", "vault-expire", "cleanup deferred", ""),
+            DbFailed { .. } => fail DbFailed {},
+        }
+    }
+    if route == VAULT_PENDING {
+        let pending: Vec<VaultPending> = []
+        let found = Db.query("vault-pending", """
+            SELECT id, name, mime, bytes, part_size FROM vault.uploads WHERE owner = $$1 ORDER BY touched_at DESC
+            """, [t(who)])?
+        for row in found.rows {
+            pending.push(VaultPending { id: text_at(row, 0), name: text_at(row, 1), kind: text_at(row, 2),
+                size: number_at(row, 3), part_size: number_at(row, 4) })
+        }
+        return http.Response.json(200, pending)
+    }
+    let id = if route == VAULT_BEGIN {
+        let file = sent<VaultBegin>(req)?
+        all_or_nothing("vault-begin", || { vault_begin(bucket, who, file)? })?
+    } else { req.param(0) ?? "" }
+    if !is_uuid(id) { fail no_such("upload") }
+    all_or_nothing("vault-upload", || { vault_continue(bucket, req, route, who, id)? })?
+}
+
+priv fn vault_continue(bucket: Bucket, req: http.Request, route: u32, who: str, id: str) -> http.Response
+    needs { Db, http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal, DbFailed }
+{
+    let found = Db.query("vault-upload-lock", """
+        SELECT bucket_id, bytes, part_size, fingerprint FROM vault.uploads WHERE id = $$1 AND owner = $$2 FOR UPDATE
+        """, [t(id), t(who)])?
+    if found.rows.is_empty() {
+        if route == VAULT_FINISH && !Db.query("vault-upload-finished",
+            "SELECT id FROM vault.items WHERE id = $$1 AND added_by = $$2", [t(id), t(who)])?.rows.is_empty() {
+            return http.Response.status(204)
+        }
+        fail no_such("upload")
+    }
+    let row = found.rows[0]
+    let upload = text_at(row, 0)
+    if route == VAULT_CANCEL {
+        vault_discard(bucket, id, upload)?
+        return http.Response.status(204)
+    }
+    if sent<VaultIdentity>(req)?.fingerprint != text_at(row, 3) { fail asks("Choose the same file to resume.") }
+    let total = number_at(row, 1)
+    let chunk = number_at(row, 2)
+    let key = "vault/originals/$id"
+    let _ = Db.query("vault-upload-touch", "UPDATE vault.uploads SET touched_at = now() WHERE id = $$1", [t(id)])?
+    if route == VAULT_PART {
+        let number = std.num.parse_u64(req.param(1) ?? "") ?? 0
+        let size = vault_part_size(total, chunk, number)?
+        return http.Response.json(200, VaultSlice { url: bucket.part_link(key, upload, number, size, 600)?, size })
+    }
+    let parts = bucket.list_parts(key, upload) catch {
+        r => {
+            if r.status != 404 || !bucket.object_exists(key)? { fail r }
+            vault_publish(id)?
+            if route == VAULT_FINISH { return http.Response.status(204) }
+            return http.Response.json(200, VaultProgress { id: id.clone(), part_size: chunk, complete: true })
+        },
+    }
+    let received: Vec<u64> = []
+    for part in parts {
+        if part.size != vault_part_size(total, chunk, part.number)? { fail asks("The saved part has the wrong size.") }
+        received.push(part.number)
+    }
+    if route == VAULT_FINISH {
+        bucket.complete_upload(key, upload, parts, total)?
+        vault_publish(id)?
+        return http.Response.status(204)
+    }
+    http.Response.json(200, VaultProgress { id: id.clone(), part_size: chunk, received })
+}

@@ -74,6 +74,7 @@ pub fn vault_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Put, "/api/vault/items/{id}", VAULT_ARRIVED)?
     work(mut b, .Post, "/api/vault/thumbs", VAULT_THUMB_TICKET)?
     work(mut b, .Put, "/api/vault/thumbs/{id}", VAULT_THUMB_ARRIVED)?
+    vault_upload_routes(mut b)?
 }
 
 /// Who unlocked the vault in this browser, and until when (seconds since 1970).
@@ -138,13 +139,9 @@ priv fn vault_items(before: str) -> Vec<VaultItem> needs { Db } fails { DbFailed
 @derive(std.Json)
 priv struct VaultOriginal { name: str, kind: str, size: u64, receipt: str = "" }
 
-priv fn vault_original(config: Config, req: http.Request, ticket: bool, who: str) -> http.Response
-    needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
-{
-    let file = sent<VaultOriginal>(req)?
-    if file.size == 0 || file.size > 4000000000 { fail asks("Choose a non-empty file up to 4 GB.") }
-    if file.name.len() > 1024 { fail asks("That file name is too long.") }
-    let mime = file.kind
+fn vault_media_kind(mime: str, name: str, size: u64) -> str fails { Refusal } {
+    if size == 0 || size > 4000000000 { fail asks("Choose a non-empty file up to 4 GB.") }
+    if name.len() > 1024 { fail asks("That file name is too long.") }
     let kind = if mime.starts_with("image/") { "photo" } else if mime.starts_with("video/") { "video" }
         else { fail asks("Choose a photo or video.") }
     if mime.len() <= 6 || mime.len() > 127 { fail asks("Invalid media type.") }
@@ -152,6 +149,15 @@ priv fn vault_original(config: Config, req: http.Request, ticket: bool, who: str
         if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
             c == '+' || c == '-' || c == '.' || c == '_') { fail asks("Invalid media type.") }
     }
+    kind
+}
+
+priv fn vault_original(config: Config, req: http.Request, ticket: bool, who: str) -> http.Response
+    needs { Db, http.Client, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    let file = sent<VaultOriginal>(req)?
+    let mime = file.kind
+    let kind = vault_media_kind(mime, file.name, file.size)?
     let .Some(bucket) = config.bucket else { fail Refusal { status: 503, why: "Storage is unavailable." } }
     let id = if ticket { fresh_id("vault-item")? } else { req.param(0) ?? "" }
     if !is_uuid(id) { fail no_such("item") }
@@ -299,7 +305,7 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
     } else if route == VAULT_THUMB_TICKET || route == VAULT_THUMB_ARRIVED {
         vault_thumb(config, req, route == VAULT_THUMB_TICKET, who)?
     } else {
-        http.Response.status(404)
+        vault_upload(config, req, route, who)?
     };
     // While it's open, every answer keeps it open for another hour.
     let kept = if unlocked { answer.with_added_header("Set-Cookie", unlock_cookie(config, who, now)) } else { answer }

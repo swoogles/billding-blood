@@ -2,7 +2,7 @@
 // them). Node plays the phone for the route checks. Chrome's virtual authenticator drives the actual page.
 const crypto = require('crypto')
 const fs = require('fs'), path = require('path')
-const { run, sql, check, until, tree, tap, held, hold, serverErrors, PORT } = require('./harness.cjs')
+const { run, sql, check, until, tree, tap, held, hold, uploads, down, up, serverErrors, PORT } = require('./harness.cjs')
 
 const has = (p, ...words) => async () => { const t = await tree(p); return words.every(w => t.includes(w)) }
 const RP = 'vault.localhost', ORIGIN = `http://${RP}:${PORT}`
@@ -75,6 +75,58 @@ async function thumbnails(page, other, api, choose, list, unreadable) {
   await page.unroute('**/api/vault/thumbs')
 }
 
+async function resumable(page, other, api, mine) {
+  const root = '/api/vault/uploads', chunk = 8 * 1024 * 1024
+  const first = crypto.randomBytes(chunk), last = Buffer.from('last frame')
+  const identity = { fingerprint: sha(Buffer.concat([sha(first), sha(last)])).toString('hex') }
+  const file = { ...identity, name: 'long.mov', kind: 'video/quicktime', size: chunk + last.length }
+  const start = () => api(page, 'POST', root, file)
+  const started = await start()
+  check('multipart starts empty', started.status === 200 && started.body.part_size === chunk && !started.body.received.length, started)
+  const { id } = started.body, path = `${root}/${id}`, key = `local/vault/originals/${id}`
+  const post = (action, data = identity) => api(page, 'POST', `${path}/${action}`, data)
+  check('retrying start reuses one upload', (await start()).body.id === id && uploads.size === 1)
+  check('private pending list', (await api(other, 'GET', root)).body.length === 0 && (await api(page, 'GET', root)).body[0].id === id)
+  for (const action of ['resume', 'parts/1', 'finish']) {
+    check(`another member cannot ${action}`, (await api(other, 'POST', `${path}/${action}`, identity)).status === 404)
+  }
+  check('another member cannot cancel', (await api(other, 'DELETE', path)).status === 404)
+  check('a mismatched file cannot resume', (await post('resume', { fingerprint: '0'.repeat(64) })).status === 400)
+  check('no extra part', (await post('parts/3')).status === 400)
+  const put = async (n, body) => {
+    const { size, url } = (await post(`parts/${n}`)).body
+    check('ticket covers only this slice', size === body.length && new URL(url).searchParams.get('X-Amz-Expires') === '600')
+    check('direct signed PUT', (await fetch(url, { method: 'PUT', body, headers: { 'Content-Type': 'application/octet-stream' } })).ok)
+  }
+  await put(1, first)
+  check('cannot finish early', (await post('finish')).status === 400)
+  check('no errors before restart', !serverErrors().length, serverErrors())
+  await down()
+  await up()
+  const cookie = (await page.context().cookies()).find(c => c.name.endsWith('vault-unlock'))
+  await page.context().addCookies([{ ...cookie, expires: Math.floor(Date.now() / 1000) - 10 }])
+  for (const [method, url] of [['GET', root], ['POST', root], ['DELETE', path], ...['resume', 'parts/2', 'finish'].map(a => ['POST', `${path}/${a}`])]) {
+    check(`expired unlock blocks ${method} ${url}`, (await api(page, method, url, method === 'POST' ? file : undefined)).status === 423)
+  }
+  const ask = (await api(page, 'POST', '/api/vault/unlock/options')).body
+  check('unlock again', (await api(page, 'POST', '/api/vault/unlock', mine.prove(ask))).status === 200)
+  check('after restart the bucket remembers part one', (await post('resume')).body.received.join() === '1')
+  check('another ticket available for the remaining part', (await post('parts/2')).status === 200)
+  await put(2, last)
+  // Replay the post-S3, pre-commit state after a lost database transaction.
+  sql('CREATE TABLE vault.saved AS SELECT * FROM vault.uploads')
+  check('finish', (await post('finish')).status === 204)
+  sql(`DELETE FROM vault.items WHERE id = '${id}'; INSERT INTO vault.uploads SELECT * FROM vault.saved; DROP TABLE vault.saved`)
+  check('a lost commit recovers and finish is idempotent', (await post('finish')).status === 204 && (await post('finish')).status === 204)
+  check('one byte-exact original', held.get(key)?.bytes.equals(Buffer.concat([first, last])) && held.get(key).type === file.kind &&
+    sql(`SELECT count(*) FROM vault.items WHERE name = 'long.mov' AND kind = 'video'`) === '1' && !uploads.size)
+  const cancel = (await start()).body.id
+  check('cancel aborts storage', (await api(page, 'DELETE', `${root}/${cancel}`)).status === 204 && !uploads.size)
+  await start()
+  sql("UPDATE vault.uploads SET touched_at = now() - interval '8 days'")
+  check('stale uploads are reclaimed', !(await api(page, 'GET', root)).body.length && !uploads.size)
+}
+
 async function originals(page, other, api) {
   const path = '/api/vault/items'
   const photo = { name: 'hill.jpg', mimeType: 'image/jpeg', buffer: crypto.randomBytes(2048) }
@@ -144,7 +196,7 @@ run(async person => {
   await until('someone not in the group is turned away', () => stranger.url().includes('/ask'))
   check('and so is what they ask for', (await stranger.api('GET', '/api/vault')).status() === 403)
 
-  sql(`DELETE FROM vault.items; DELETE FROM vault.passkeys; INSERT INTO auth.grants (email, target, granted_by) VALUES ('fam@example.com', 'group:vault', 'test')`)
+  sql(`DELETE FROM vault.uploads; DELETE FROM vault.items; DELETE FROM vault.passkeys; INSERT INTO auth.grants (email, target, granted_by) VALUES ('fam@example.com', 'group:vault', 'test')`)
   const member = await person('vault', 'fam@example.com')
   await until('a member sees setup before any contents', has(member, 'Vault', 'Locked', 'Set up fingerprint'))
   const api = async (p, method, path, data) => { const r = await p.api(method, path, data); return { status: r.status(), body: await r.json().catch(() => null) } }
@@ -221,6 +273,7 @@ run(async person => {
   }))
   check('coming back leaves it unlocked', !(await (await refreshed).json()).locked)
   await originals(admin, member, api)
+  if (!process.env.BUCKET_NAME) await resumable(member, admin, api, mine)
 
   // Another person's unlock is no use to them, even after opening it here.
   const theirs = (await member.context().cookies()).find(c => c.name.endsWith('vault-unlock'))

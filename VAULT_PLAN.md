@@ -50,7 +50,10 @@ and writes a line in the log at the bottom.
 
 ## Resume here
 
-**Next step: 10b.** Finish resumable uploads before the timeline.
+**Next step: 10c.** Wire the phone to `server/vault_uploads.blood` before the timeline. See `e2e/vault.cjs`
+for the request sequence. Hash 8 MiB slices individually, concatenate the binary digests in order, then SHA-256
+that small buffer to lower-case hex. Use the returned `received` part numbers (one-based) to skip confirmed bytes.
+If `complete` is true, go straight to the thumbnail. Keep the upload id to retry a finish whose reply went missing.
 
 ## Checklist
 
@@ -188,7 +191,7 @@ the page sends the key as SPKI from `response.getPublicKey()`.
   `server/bucket.blood`: initiate, sign a size-bound PUT per part, list confirmed parts, complete and abort. Only
   control requests go through the server. Check Tigris requirements; CORS already exposes ETag. Extend the test bucket
   in `e2e/harness.cjs` and test signatures, pagination, retrying a part, completion and cancellation.
-- [ ] **10b. Resumable uploads: Vault routes.** Keep unfinished multipart uploads in a new migration, bound to the
+- [x] **10b. Resumable uploads: Vault routes.** Keep unfinished multipart uploads in a new migration, bound to the
   uploader and the original's identity. Unlock required to start, resume, sign more parts, finish or cancel. Reconcile
   with the bucket, refresh expired links, clean up abandoned uploads and make finishing twice harmless. Test a restart,
   another account, an expired unlock, cancellation and one exact original after completion.
@@ -286,3 +289,4 @@ One line per session: date, step, commit, what happened, anything the next sessi
 | 2026-12-30 | 10a | (this commit) | `server/multipart.blood` adds `Bucket.start_upload`, `part_link`, `list_parts`, `complete_upload` and `abort_upload`. Sign each PUT for the exact size and `application/octet-stream`; use the original MIME type at initiation. List returns ordered parts with sizes and ETags, or 404 if gone. Completion checks consecutive numbers, minimum 5 MiB except the last, and total bytes. Checked Tigris documentation and tested against the local bucket (`e2e/multipart.cjs`), including retry, pagination and abort. No live bucket writes. Vault still uses whole-file PUTs until 10b and 10c. |
 | 2026-12-30 | 10a blocked | 742b4f1 | All 827 Blood tests, Vault and multipart passed. Bus preview had intermittent tap timeouts locally. Shipping stopped before push: `school/preview@webkit` timed out on “asks to sign in” after sign-out, including the isolated retry. See `../bb-ship/out/ship-e2e-again-school_preview_webkit.log`. Production remains v305 (`86bae0c`), health 200. |
 | 2026-12-30 | 10a retry | (this commit) | Removed redundant test steps and waits in School, Bus, Hali, Help and Lists. School now waits for the logout redirect before checking that the device forgot the previous user. Next: Vault upload routes. |
+| 2026-12-30 | 10b | (this commit) | 10a shipped as `fb91202` (v306). Vault V2 stores pending uploads per owner and fingerprint. `/api/vault/uploads` lists and starts them; resume checks the bucket, part tickets last ten minutes, and finish recovers a missing database commit. Starting or listing reclaims one upload idle over seven days. Tests use the local bucket. The phone still sends whole files until 10c. |

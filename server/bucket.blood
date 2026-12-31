@@ -93,8 +93,15 @@ priv fn Bucket.ask(b: Bucket, stage: str, method: http.Method, name: str, key: s
 
 /// Whether a file a page says it sent is there.
 pub fn Bucket.has(b: Bucket, key: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    b.object_exists(key) ?? false
+}
+
+/// When deciding whether to discard a record, a failed HEAD must not count as a missing file.
+pub fn Bucket.object_exists(b: Bucket, key: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Refusal } {
     let status = b.ask("bucket-look", .Head, "HEAD", key)
-    status >= 200 && status < 300
+    if status == 404 { return false }
+    if status < 200 || status >= 300 { fail away() }
+    true
 }
 
 /// A small file, or None when there isn't one. Any other answer fails, so what couldn't be read is never written over.
