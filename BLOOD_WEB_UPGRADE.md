@@ -1,0 +1,182 @@
+# Moving to blood-web `dev` and Blood 0.0.28, one task at a time
+
+**Approved (2026-12-31, the owner):** move every app off blood-web `84b9859` (and its `runtime.patch`) to blood-web `dev`, which has
+no releases or tags, so we pin a commit. Pin `6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa` unless a task says to move it.
+That `dev` needs Blood **0.0.28**, so the whole repository moves from 0.0.26 too. This file is the checklist; it's written so each
+task can be done by an agent that knows nothing else. Tasks are marked **open**, **ready** (done, waiting for review), **landed**
+(on `bw-upgrade`) or **shipped**.
+
+**Resume here:** read "Where it stands" at the bottom, then the first task that isn't **landed**.
+
+## Why it's a port and not a bump
+
+blood-web renamed its API and moved everything that isn't drawing out of `draw`:
+
+- Fetches, routes, timers and shortcuts were declared in `draw` (`v.on_fetch`, `v.on_route`, `v.after`, `v.on_shortcut`). Now they
+  are `Subs` in an `App.listen(s, mut sub)` function, and a fetch returns a `web.RequestId` that `sub.response(id) { r => … }` matches.
+- Names: `Part`→`App`, `Reply`/`FetchErr`→`Response`/`NetError`, `FetchOptions`→`Request`, `Bundle` and `abi.serve`→`host.dispatch*`.
+- The JS runtime gained `blood-host.js` and the readable files changed. Everything our `runtime.patch` did is upstream now: routes
+  carry `location.search` (`blood-net.js`), `Env.path`/`query`/`now_ms` are filled on open, and pointer events carry `kind`.
+- Blood 0.0.28: a fetched package's caps need a `Grant` with `source:`, and TLS and crypto are services a caller must provide
+  (`needs { tls.Tls }`, `needs { crypto.Crypto }`). James Ward's `blood-mcp` and `blood-jwt` have 0.0.28 commits.
+
+What it cost to find out (2026-12-31, worktree since removed): with the toolchain and pin moved and the grants fixed, `blood pkg lock`
+passed. `blood check` then failed in every `apps/*/client` (names, above) and, with the apps left out of the workspace, in
+`server/db.blood` (8), `runner/main.blood` (7), `server/mail.blood` (4), `server/dance_publish.blood`, `server/main.blood`,
+`server/multipart_tests.blood`, and in `blood-mcp`/`blood-jwt` at their old pins (all TLS/crypto service wiring).
+
+## How the work flows
+
+Everything lands on one branch, **`bw-upgrade`** on `origin`, never on `main`, until the last task ships it. While apps are being
+ported, the ones not yet done are left out of `workspace.blood`'s `members` and out of the build (U3 sets that up), so the workspace
+always compiles and every landed app stays tested.
+
+1. **Claim** a task by making its worktree from the newest `bw-upgrade`. Making the branch is the claim: git refuses one that exists.
+   ```sh
+   cd /Users/bfrasure/Repositories/billding-blood
+   git fetch origin bw-upgrade
+   git worktree add -b task-U7 ../bb-task-U7 origin/bw-upgrade     # U7 stands for your task
+   cd ../bb-task-U7
+   ```
+   No task named: go down "The tasks" in order and take the first **open** one whose "after" tasks are all **landed**. "A branch named
+   'task-U…' already exists" means someone has it; try the next. None: report "no task left".
+   (U0 has no `bw-upgrade` to start from: it starts from `origin/main` and makes the branch.)
+2. **Do the task.** Follow the recipe it points to. Change only what it needs; a fix that belongs in a shared file goes there.
+3. **Check** (all must pass; see "Checks"). Look at the screenshots of every app you touched, in both browsers.
+4. **Land** it yourself, if you're the reviewer, or mark it **ready** in this file and report, if you're a worker:
+   ```sh
+   git fetch origin bw-upgrade && git rebase origin/bw-upgrade     # then the checks again if anything came in
+   git push origin HEAD:bw-upgrade                                  # refused if bw-upgrade moved: fetch, rebase, check, push
+   ```
+   Then mark the task **landed** here (in the same push or the next), and remove the worktree and branch.
+5. **Never:** push to `main` or deploy (only U21 does); touch the `billding_blood` database; use `git stash`; reply on GitHub; put
+   secrets or real people in code, tests or commits (test people are `ana@example.com` and the like).
+
+### Tools
+
+- Blood: `~/.blood/bin/blood`. It follows `workspace.blood`'s `toolchain`; 0.0.28 is installed. Don't change the machine's default.
+- Browser tests need:
+  ```sh
+  export PLAYWRIGHT=/Users/bfrasure/Repositories/bb-blood-web/out/browser-tests/node_modules/playwright
+  export MCP_CLIENT=/Users/bfrasure/Repositories/blood-foundation/out/mcp-client/node_modules/@modelcontextprotocol/client
+  ```
+- The upstream source: `git clone https://github.com/anomalyco/blood-web.git` into
+  `/private/var/folders/zt/njscslss17s3d40tknrjc1640000gn/T/opencode/blood-web` (once) and `git checkout 6c5bf35`. Read
+  `pkg/web/app.blood`, `subs.blood`, `cmd.blood`, `types.blood`, `view.blood`, `host.blood`, and `examples/` there. When the
+  compiler names something unknown, grep for it there before guessing.
+
+### Checks
+
+```sh
+mkdir -p out
+./local-db.sh bb_task_u7 > out/db.log 2>&1                     # once; your task's id in lowercase
+~/.blood/bin/blood test > out/test.log 2>&1; tail -1 out/test.log          # failed=0 refused=0
+./build.sh > out/build.log 2>&1; echo $?                                     # 0
+DB=bb_task_u7 SHOTS=out/shots node e2e/all.cjs <app>/                       # every suite of your app, both browsers: "all good"
+node e2e/copies.cjs drop bb_task_u7                              # at the end
+```
+U2 and U3 run `DB=… node e2e/all.cjs` (everything built). A suite that fails once and passes when run again by itself is flaky
+(`BLOOD_WEB_TASKS.md`, T16); say which in your report. Never weaken a test to make it pass.
+
+### Report
+
+Branch and last commit; the checks' last lines, quoted; what you changed, in a few sentences; anything in the recipe that was wrong
+or missing (fix it in this file in the same commit, so the next task has it); what you weren't sure of. Say plainly what failed.
+
+## The recipe for one app
+
+Do these in order in `apps/<app>/client/`. School (U4) is done first by a stronger model and is the worked example: read its diff
+(`git log --oneline origin/bw-upgrade -- apps/school`) before starting yours.
+
+1. **Into the build.** Put `"apps/<app>/client"` back in `workspace.blood`'s `members` and the app back in the build's list (U3 says
+   where). `blood check apps/<app>/client` now shows what to change.
+2. **The island.** `pub fn part() -> web.Part<State, Msg, P>` becomes `pub fn app() -> web.App<State, Msg, P>`, built with
+   `web.App.from(name, init, draw, on)`, then `.on_mount(mount)` and `.listen(listen)`. `islands`/`web.Bundle` go. The export:
+   `pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }`,
+   with `motion: true` added for an app that springs (`v.spring`, `v.bind`: Lists, Bus). `web.Empty` props: U4 says what replaced it.
+3. **Fetches.** Every `c.fetch("key", url, web.FetchOptions { … })` becomes a fetch through the shared `asked` helper (U1), which keeps
+   the key: `s.asked.fetch(mut c, "key", web.Request.get(url))` or `web.Request.post_json(url, value)`, `.put_json`, `.delete`,
+   `web.Request.post(url, .Form(f))`. A function that fetched with only `c` in hand now needs `mut s` (or `mut s.asked`) too.
+4. **Out of `draw`, into `listen`.** Write `pub fn listen(s: State, mut sub: web.Subs<Msg>)`. Each `v.on_fetch("key") { … }` becomes
+   one arm of `s.asked.listen(mut sub) { … }` (U1 documents the shape); `v.on_route { … }` → `sub.route { … }`;
+   `v.after(key, wait, msg)` → `sub.after(key, wait, msg)`; `v.on_shortcut(id, key) { … }` → `sub.shortcut(key, msg, …)` (read its
+   signature: it takes the message, not a closure); `web.net.events(mut v, key, url, o) { … }` → `sub.events(key, url, o) { … }`.
+   A declaration that was inside an `if` in `draw` keeps the same `if` in `listen`: it's declared only while the condition holds.
+5. **Types.** `Result<web.Reply, web.FetchErr>` → `Result<web.Response, web.NetError>`. `r.text()` and `r.status` stay.
+   `FetchErr.NotJson(_)`/`.BadJson(_)` → `NetError.Decode(_)`; `Timeout`, `Aborted`, `Offline`, `Status(code, why)`, `TooLarge`,
+   `NoContent` keep their names. `web.PointerEv` → `web.PointerEvent` (it has `kind: web.PointerKind` now). `v.main_el` → `v.main`.
+6. **Tests.** `*_tests.blood` that build replies or call the old names get the same renames. A test that read what `draw` declared
+   (a fetch key, a timer) now reads `listen`'s; `web.TestApp` (upstream `test_app.blood`) drives one if that's easier.
+7. **Its page.** `apps/<app>/public/` JS (adapter.js) talks to the island only through `web/blood-web/start.js` and hidden fields;
+   that shouldn't change. If the suite shows a page error from the runtime, compare with School.
+8. **Check, look, land** as above. In the report, list each `on_fetch` key you moved and where it went.
+
+## The tasks
+
+### U0 Toolchain, packages and the server on Blood 0.0.28 (**open**, hard; after: nothing; a strong model)
+Start from `origin/main`; land by pushing your branch as `bw-upgrade` (`git push origin HEAD:bw-upgrade`).
+- `workspace.blood`: `toolchain: "0.0.28"`; every `Grant` gets a `source`: `.Git { url: "https://github.com/jamesward/blood-jwt" }`
+  for `["mcpx", "jose"]`, `.Blood` for the other two. Take every `"apps/<app>/client"` out of `members` for now (U3–U20 put them back).
+- `server/package.blood`: `mcpx` to blood-mcp `2044feb55374…` (full SHA from `gh api repos/jamesward/blood-mcp/commits/2044feb5`);
+  its own commits say it now uses `pkg/mcp`'s new packages, so `server/mcp*.blood` may need renames. `blood pkg lock`.
+- Provide `tls.Tls` and `crypto.Crypto` where 0.0.28 asks (`server/db.blood`, `mail.blood`, `dance_publish.blood`, `main.blood`,
+  `multipart_tests.blood`, `runner/main.blood`); read 0.0.28's `blood guide effects` and how blood-mcp's 0.0.28 commit did it.
+- Checks: `blood test` (everything but the apps) and `blood build` of the server and runner. `./build.sh` won't pass until U3: say so.
+- Update the 0.0.26 mentions: `BLOOD_WEB_TASKS.md` (Tools), `apps/highlights/tests/runtime_smoke.cjs`.
+
+### U1 The `asked` helper: string-keyed fetches on RequestIds (**open**, medium; after: U0)
+A workspace member `apps/asked` (package and namespace `asked`, depends on blood-web `pkg/web` at the pin) so each app keeps its
+fetch keys. A `pub struct Asked` that `State` holds; `Asked.fetch(mut a, mut c: web.Cmds<M>, key: str, move req: web.Request)`;
+and a way for `listen` to turn each reply into the app's `Msg` by key. Closures can't live in fields, so work out a shape the
+compiler accepts (`sub.response(id)` per kept id, or `sub.responses` and a lookup) and that keeps the old meaning: every fetch's reply
+arrives, even when one key is asked again before the first answers, and a delivered id is forgotten. Tests in `asked_tests.blood`
+(two fetches on one key both answer; an answered id isn't kept). Document the exact shape for `listen` in "The recipe", step 4.
+
+### U2 The runtime from `6c5bf35`, and no patch (**open**, medium; after: U0)
+Copy `js/blood-boot.js`, `blood-core.js`, `blood-net.js`, `blood-motion.js` and the new `blood-host.js` (blood-core imports it) from
+the pin into `vendor/blood-web/`, unpatched; delete `runtime.patch`; rewrite `vendor/blood-web/README.md` (pin, each file's SHA-256,
+"unchanged"). `tools/blood_web.mjs` copies the files a page needs (add `blood-host.js`) and its service worker keeps them offline.
+Read the upstream changes to `data-bw-feat`, `data-bw-boot` and hydration (`blood-boot.js`) and keep `tools/blood_web.mjs`'s
+`data-bw-feat="net"` only if it still means what its comment says.
+
+### U3 The build ports one app at a time (**open**, medium; after: U0, U2)
+`tools/main_page.mjs` (`APPS`), `tools/previews.mjs`, `tools/apps.mjs`, `e2e/all.cjs`/`e2e/suites.cjs` and `./build.sh` build and test
+only the apps whose client is in `workspace.blood`'s `members`, read from that file (one place). With none ported, `./build.sh` passes
+and `DB=… node e2e/all.cjs` runs the server-only suites. Say in the recipe's step 1 exactly what an app task edits. U21 removes this.
+
+### U4 School, the worked example (**open**, hard; after: U1, U2, U3; a strong model)
+The recipe on `apps/school`, finding what it got wrong and fixing the recipe. Settle `web.Empty` (App.new, or `()` as `P`). Note in
+the recipe anything a cheaper model would trip on, with the compiler's message and the fix.
+
+### U5–U20 One app each (**open**, after: U4)
+In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lines. Hard ones: a strong model.
+
+| Task | App | Size | Notes |
+| --- | --- | --- | --- |
+| U5 | dance | 0/0/0/0/0, 341 | Empty props; mostly the island |
+| U6 | traffic | 0/0/1/0/1, 390 | |
+| U7 | highlights | 2/1/0/3/1, 385 | Drop `highlights.client.Press`'s own pointer-kind byte: read `web.PointerEvent.kind` |
+| U8 | bloodwins | 4/4/1/0/0, 477 | |
+| U9 | bus | 0/0/2/2/1, 1074 | Springs: `motion: true`; `web.PointerEv` |
+| U10 | help | 4/4/2/1/0, 1262 | |
+| U11 | discuss | 3/8/3/0/1, 1003 | Live stream and recordings: run its suites twice |
+| U12 | santa | 10/7/0/0/1, 1009 | |
+| U13 | feasts | 7/6/1/0/1, 1144 | Queued writes offline |
+| U14 | openspaces | 13/8/1/0/1, 788 | Live updates |
+| U15 | trmnl | 8/5/3/1/0, 1029 | |
+| U16 | sayings | 8/8/2/1/1, 1359 | |
+| U17 | lines | 11/6/0/6/1, 644 | Six shortcuts |
+| U18 | hali | 14/8/2/1/1, 1085 | |
+| U19 | vault | 23/10/2/0/0, 1147 | hard |
+| U20 | list | 23/11/4/3/1, 1705 | hard: springs, `web.net.events` → `sub.events`, the shine (`data-shine`) and motion suites |
+
+### U21 Everything back, and ship (**open**, after: all of U5–U20; the lead)
+Every app in `members` and the build; take U3's partial-build switch out. `node tools/ship.mjs check --all` on `bw-upgrade`
+(`git worktree add ../bb-bw-upgrade origin/bw-upgrade`, then a branch there). Update README.md, AGENTS.md, `BLOOD_WEB_PLAN.md`
+(a short "Upgrade" record: from, to, what changed) and the Blood skill note in `.opencode/agents/` if it names a version. Then
+`node tools/ship.mjs ship`, verify the Fly release and `https://billdingsoftware.com/__health`, mark everything **shipped**, delete
+`bw-upgrade` on origin, and post a highlight if the port shows Blood well (for example, `listen` as one place for everything an app hears).
+
+## Where it stands
+
+- 2026-12-31: plan written; nothing started. `bw-upgrade` doesn't exist yet: U0 makes it.
