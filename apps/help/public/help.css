@@ -100,21 +100,10 @@ dialog.choices > button, .friends a { align-self: stretch !important; justify-co
 .friends a { display: flex !important; justify-content: space-between !important; gap: 12px }
 .friends small { color: var(--soft); font-weight: 400 }
 
-/* The bar along the bottom: where to go in Help, then the way to the other apps. */
-.actions, #apps {
-  display: flex; align-items: stretch; background: var(--card); border-top: 1px solid var(--edge);
-  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
-}
-.actions { grid-area: actions; gap: 2px; overflow-x: auto; scrollbar-width: none }
-#apps { grid-area: apps; grid-column: 1 / -1; justify-content: flex-end }
-.actions + #apps, body:has(.actions) #apps { grid-column: apps }
-.actions :is(a, button), #apps :is(a, button) {
-  flex: 1 0 auto; display: flex; flex-direction: column; white-space: nowrap; align-items: center; justify-content: center; gap: 3px; min-height: 54px;
-  padding: 2px 6px; border: 0; border-radius: 12px; background: none; color: var(--soft);
-  font: 600 13px/1.1 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
-}
-#apps :is(a, button) { flex: 0 0 64px }
-.actions svg, #apps svg { width: 23px; height: 23px; padding: 2px 10px; border-radius: 20px }
+/* The bar along the bottom (/next/bar.css): where to go in Help, then the way to the other apps. */
+.actions { gap: 2px }
+.actions :is(a, button), #apps :is(a, button) { white-space: nowrap; padding: 2px 6px }
+.actions :is(a, button) { flex: 1 0 auto }
 .actions .chosen svg { background: var(--tint) }
 .actions .primary { color: var(--purple); font-weight: 750 }
 /* Create, as the canvas page has it: a round button in Help's color. */
@@ -127,7 +116,6 @@ dialog.choices > button, .friends a { align-self: stretch !important; justify-co
   #apps button, #apps #version { flex-basis: 56px; width: 56px; white-space: normal }
   .actions svg { padding-inline: 5px }
 }
-@media (hover: hover) { :is(.actions, #apps) :is(a, button):hover { background: var(--paper) } }
 
 /* Very narrow, or zoomed in a long way: the way to the other apps goes under the rest. */
 @media (max-width: 389px) {

@@ -30,6 +30,11 @@ e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's 
 5. [ ] **What's left is in `BLOOD_WEB_TASKS.md`**: small tasks (T1–T10) any agent can take one at a time, and the list the lead keeps.
    Done already: an Update button, looking again when shown or back online, one shared way for a page's JS to tell its island something (`teller` in `web/blood-web/start.js`, a hidden `v.field` on the island's side), `web/blood-web/bar.css`, push in both
    workers, the sign-out warning (`warnPending`) for Lists, Feasts, Sayings, TRMNL and OpenSpaces, links into another app (`data-app`).
+   Every page with a bar now loads `web/blood-web/bar.css` (T12) and keeps only what's its own; Dance and Lines have no shared bar.
+   Moving it turned up rules that never applied, because `:is(.actions, #apps)` gave the base rule the id's weight; they were
+   taken out, so nothing on screen changed. Whether the canvas page has them is unchecked: Help's chosen tab (`--ink` on
+   `--tint`) and purple Create words, OpenSpaces' current tab and main action (purple on `--paper`), and Feasts' main action
+   (`--card` on purple).
 6. [x] **Polish noted by workers** (all done: Discuss audio is kept whole with `web/files.js` and plays offline): Lists checked rows turn white and "Playful" motion; Bus times flying to the wheel and
    swap shadow; School's main bar button color (`:is()` specificity); Discuss offline audio.
 7. [ ] **Not authorized yet:** switching any app's `/` to its blood-web version, or removing a canvas page. Ask first.

@@ -96,21 +96,8 @@ label.check input { width: 22px; height: 22px; accent-color: var(--purple) }
 form textarea { min-height: 140px; padding: 10px 12px; resize: vertical }
 .buttons { display: flex; flex-wrap: wrap; gap: 10px }
 
-/* The bar along the bottom: what can be done here, then the way to the other apps. */
-.actions, #apps {
-  display: flex; align-items: stretch; background: var(--card); border-top: 1px solid var(--edge);
-  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
-}
-.actions { grid-area: actions; gap: 6px; overflow-x: auto; scrollbar-width: none }
-#apps { grid-area: apps; grid-column: 1 / -1; justify-content: flex-end }
-.actions + #apps, body:has(.actions) #apps { grid-column: apps }
-:is(.actions, #apps) :is(a, button) {
-  flex: 1 0 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px;
-  padding: 2px 8px; border: 0; border-radius: 12px; background: none; color: var(--soft);
-  font: 600 13px/1.1 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
-}
-#apps :is(a, button) { flex: 0 0 64px }
-#apps svg { width: 23px; height: 23px; padding: 2px 10px; border-radius: 20px }
+/* The bar along the bottom (/next/bar.css): what can be done here, then the way to the other apps. */
+.actions { gap: 6px }
 /* The bar's main action in Santa's color, with its + in a circle, as on the canvas page. */
 :is(.actions, #apps) button.primary { flex-direction: row; gap: 10px; color: var(--purple); font-size: 15px; font-weight: 750 }
 /* Drawn, not written, so it isn't read out as part of the button's name. */
@@ -119,12 +106,10 @@ form textarea { min-height: 140px; padding: 10px 12px; resize: vertical }
   background: linear-gradient(var(--card), var(--card)) center / 18px 3px no-repeat, linear-gradient(var(--card), var(--card)) center / 3px 18px no-repeat, var(--purple);
 }
 .actions button:disabled { opacity: .5; cursor: default }
-@media (hover: hover) { :is(.actions, #apps) :is(a, button):hover { background: var(--paper) } }
 
 /* Very narrow, or zoomed in a long way: the way to the other apps goes under the rest. */
 @media (max-width: 359px) {
   body { grid-template: "main" 1fr "actions" auto "apps" auto / minmax(0, 1fr) }
-  #apps, .actions + #apps, body:has(.actions) #apps { grid-column: 1; border-top: 0; padding-top: 0 }
 }
 @media (min-width: 700px) { h1 { font-size: 36px } }
 

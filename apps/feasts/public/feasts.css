@@ -51,7 +51,7 @@ main input[name=line] { font: inherit; border-radius: 10px; border: 1px solid va
 #timers button { min-height: 44px; font: inherit; border: 0; border-radius: 8px; background: var(--tint); color: var(--ink) }
 #timers span { flex: 1; overflow-wrap: anywhere }
 #timers time { font-variant-numeric: tabular-nums; font-weight: 750 }
-#timers .up, .actions button.primary, .actions a.primary { background: var(--purple); color: var(--card) }
+#timers .up { background: var(--purple); color: var(--card) }
 /* What's said along the way. */
 .away, .failed { padding: 10px 14px; border-radius: 12px; font-size: 16px; border: 1px solid var(--purple); background: var(--tint) }
 .failed { border-color: var(--red); background: var(--card); color: var(--red) }
@@ -100,18 +100,14 @@ dialog button.primary { background: var(--purple); color: var(--card) }
 dialog button.danger { background: var(--red); border-color: var(--red); color: var(--card) }
 dialog button.quiet { margin-left: auto; border: 0; background: none; color: var(--red) }
 
-/* The bar along the bottom: what can be done here, then the way to the other apps. */
-.actions, #apps {
-  display: flex; align-items: stretch; background: var(--card); border-top: 1px solid var(--plum);
-  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+/* The bar along the bottom (/next/bar.css): what can be done here, then the way to the other apps. Feasts' wraps rather than
+   scrolls, keeps its two parts side by side however narrow, its icons at their own size, and doesn't light up under the pointer. */
+.actions, #apps { border-top-color: var(--plum) }
+#apps svg { width: 26px; height: 26px; padding: 0; border-radius: 0 }
+.actions { gap: 4px; flex-wrap: wrap; justify-content: center; overflow-x: visible; scrollbar-width: auto }
+.actions :is(a, button) { flex: 0 1 auto; max-width: 96px }
+@media (hover: hover) { .actions :is(a, button):hover, #apps :is(a, button):hover { background: none } }
+@media (max-width: 359px) {
+  #apps { grid-column: 1 / -1; border-top: 1px solid var(--plum); padding-top: 4px }
+  .actions + #apps, body:has(.actions) #apps { grid-column: apps }
 }
-.actions { grid-area: actions; gap: 4px; flex-wrap: wrap; justify-content: center }
-#apps { grid-area: apps; grid-column: 1 / -1; justify-content: flex-end }
-.actions + #apps, body:has(.actions) #apps { grid-column: apps }
-:is(.actions, #apps) :is(a, button) {
-  flex: 0 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px;
-  padding: 2px 8px; border: 0; border-radius: 12px; background: none; color: var(--soft);
-  font: 600 13px/1.1 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer;
-}
-#apps :is(a, button) { flex: 0 0 64px }
-.actions :is(a, button) { min-height: 44px; max-width: 96px }

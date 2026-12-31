@@ -72,9 +72,9 @@ pre {
 :is(.steps, main.note) button.primary { background: var(--purple); border-color: var(--purple); color: var(--card) }
 
 /* The bar along the bottom: what can be done with this one, then the way to the other apps. */
-:where(.actions, #apps) :is(a, button) { padding-inline: 4px; font-size: 12px }
+.actions :is(a, button), #apps :is(a, button) { padding-inline: 4px; font-size: 12px }
 .actions span:has(svg) { display: contents }
-.actions .primary { flex-grow: 1.4 }
+.actions .primary { flex-grow: 1.4; color: var(--purple); font-weight: 750 }
 .actions .primary svg { background: var(--purple); color: var(--card); padding: 8px; border-radius: 50%; box-shadow: 0 2px 4px #0002 }
 
 /* Very narrow, or zoomed in a long way: the way to the other apps goes under the rest. */

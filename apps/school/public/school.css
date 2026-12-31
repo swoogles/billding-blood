@@ -53,6 +53,8 @@ form .buttons { display: flex; gap: 10px }
 
 /* The bar along the bottom: what can be done here, then the way to the other apps. */
 .actions { gap: 6px }
+.actions .primary { color: var(--purple); font-weight: 750 }
+.actions button:disabled { opacity: .5; cursor: default }
 
 /* Very narrow, or zoomed in a long way: the way to the other apps goes under the rest. */
 @media (max-width: 359px) {

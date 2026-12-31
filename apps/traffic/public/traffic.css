@@ -35,6 +35,9 @@ rect.glass { fill: var(--tarmac) } rect.signal { fill: var(--signal) }
 .scene.chosen { background: var(--tint); font-weight: 700 }
 @media (hover: hover) { .scene:hover { background: var(--paper) } }
 
+/* The bar along the bottom (/next/bar.css): what can be done to the road, then the way to the other apps. */
+.actions .primary { color: var(--purple); font-weight: 750 }
+
 @media (max-width: 359px) {
   body { grid-template: "main" 1fr "actions" auto "apps" auto / minmax(0, 1fr) }
 }
