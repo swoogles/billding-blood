@@ -40,7 +40,8 @@ run(async person => {
     devices.push({ app, p, kept: await stored(p) })
   }
 
-  // Switched.
+  // Switched, coming back to the app: an open canvas page would find the new worker by itself and reload, racing the test's own visit.
+  for (const { p } of devices) await p.goto('about:blank')
   await down()
   await up({ WEB_DIR: SWITCHED })
   for (const { app, p, kept } of devices) {
