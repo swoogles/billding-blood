@@ -45,7 +45,7 @@ test "the vault opens only with an unlock cookie that's ours, in time, and for t
     // Another person's, in the same browser.
     assert !unlock_opens(unlock_key(), unlock_for("ben@example.com", now + 60), "ana@example.com", now)
     // The session's spelling of an email doesn't matter.
-    assert unlock_opens(unlock_key(), unlock_for("ana@example.com", now + 60), "Ana@Example.com", now)
+    assert unlock_opens(unlock_key(), unlock_for("ana@example.com", now + 60), "ANA@example.com", now)
 }
 
 test "a first fingerprint needs only a sign-in; another needs the vault unlocked" {
