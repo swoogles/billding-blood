@@ -45,8 +45,9 @@ pub fn Assets.load(root: str) -> Assets needs { std.sys.Fs } fails { std.sys.IoE
     Assets { files }
 }
 
-/// `path` on `app`'s site: the app's own file if it has one, else the one every app shares.
-pub fn Assets.answer(a: Assets, app: str, path: str, takes_gzip: bool) -> http.Response {
+/// `path` on `app`'s site: the app's own file if it has one, else the one every app shares. A folder is its index.html.
+pub fn Assets.answer(a: Assets, app: str, asked: str, takes_gzip: bool) -> http.Response {
+    let path = if asked.ends_with("/") { "${asked}index.html" } else { asked.clone() }
     let own = "/$app$path"
     let .Some(asset) = a.files.lookup(if a.files.contains(own) { own } else { path }) else { return http.Response.status(404) }
     let zipped = false

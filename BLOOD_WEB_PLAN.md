@@ -654,6 +654,35 @@ for well over ten minutes, on top of the canvas run. A change inside one app: Bu
 | Traffic | done (small roads) | `main` | the road as SVG, dials as sliders; the 3D highway stays the front page at `/`; see "### Traffic" |
 | Physics | stays as it is | — | never drawn by the canvas module: its page is HTML around its own WASM; see "### Traffic" |
 
+### Switching an app (C2)
+
+The switch is built once for every app; no app is switched yet. `SWITCHED` in `tools/switched.mjs` is the one list, of names as under
+`apps/`. For an app on it, `./build.sh` makes its new page the main app: the page at `/`, with its worker at `/sw.js` (the canvas
+worker's address, taken over); its files stay in `/next/`; `/next/` and `/next/index.html` land on `/` with the same query; the canvas
+page is at `/old/`, its files where they were, with no way to another version; and the bar's "Current version" goes. The comment at the
+top of `tools/switched.mjs` lists each file it moves. The rest of the site isn't touched.
+
+- **What carries over.** The new page keeps its worker's name (`<app>-next`), so what it kept and the changes it held at `/next/` go on at
+  `/`. Taking over, it deletes the canvas page's releases (`release-*`, `billding-*`), not its `localStorage`, which C3–C7 read. The
+  installed app keeps its manifest id `/`. A device with the `/next/` worker gets a stand-in there that sends its pages to `/`, keeps
+  nothing, and still shows the notifications someone turned on in the new page.
+- **Why it is safe to take back.** Both pages' workers are at `/sw.js`, so the browser's next look there after a rollback finds the
+  canvas worker. That worker (`web/sw.js`) takes over at once when no canvas release is left, and has open pages load again, as the
+  canvas page. A device that was away the whole time never left the canvas page.
+- **To switch:** add the app to `SWITCHED`, commit, `node tools/ship.mjs ship`. Then check production: `/` is the new page, and opens
+  with no signal after one visit; `/next/?x=1` lands on `/?x=1`; `/old/` is the canvas page; the app's suites pass.
+- **To roll back:** take it off `SWITCHED`, commit, `node tools/ship.mjs ship`. Devices get the canvas page the next time they open the
+  app online. Nothing else changes, and nobody's data does.
+- **Tested** by `e2e/switch.cjs` in Chromium and WebKit, on Help (a worker that shows notifications) and School: one device has the
+  canvas page and has tried the new one. Switched, then switched back on the same profile: each page, offline too, both old addresses,
+  `/old/`, what `localStorage` kept, and the stand-in at `/next/`.
+- **The server** serves `/<folder>/` as that folder's `index.html` (`folder_of` in `server/host.blood`), for `/next/` and `/old/`.
+- **Before switching these:** Dance's `adapter.js` registers `/next/sw.js` itself, not through `start()`, so it would need `here()`
+  from `web/blood-web/start.js` too. Traffic's folder is the 3D highway, which stays at `/`: switching Traffic as it is would put the
+  2D scenes there, so it needs its own way first (C1). Until a device's `/next/` worker is replaced by the stand-in, it and the new
+  one at `/` share one queue, and with a page open in each, both may send the same waiting change. Only Lists' server knows a repeat by
+  its `x-op`; for the others that rests on each write being safe to send twice (each app's notes above).
+
 ### Dance
 
 Branch `web-next-dance` from `f66a6c0`. Served at `dance.<domain>/next/index.html` beside the canvas page. No server change.

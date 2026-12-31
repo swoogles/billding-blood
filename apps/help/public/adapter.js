@@ -82,11 +82,11 @@ document.addEventListener('submit', async e => {
   else if (form.dataset.upload) sent(await upload(form))
 })
 
-// This page's own worker (/next/sw.js, which starts with web/parts/push.js) shows Help's "Have a moment?", so the subscription is
+// This page's own worker (web/blood-web/sw.js, which starts with web/parts/push.js) shows Help's "Have a moment?", so the subscription is
 // made through it.
 async function subscribe(key) {
   try {
-    const registration = window.PushManager && await navigator.serviceWorker?.getRegistration('/next/')
+    const registration = window.PushManager && await navigator.serviceWorker?.getRegistration()
     if (!registration) throw Error('none')
     return { status: 200, body: (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })).endpoint }
   } catch (err) {

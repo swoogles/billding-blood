@@ -8,5 +8,5 @@ module.exports = [
   'physics', 'highlights', 'school', 'mcp', 'discuss_making',
   'openspaces_entities', 'openspaces_live', 'school_read', 'openspaces_apex',
   'alias_domain', 'dance_film_medley', 'mcp_openspaces', 'bloodwins', 'lists_sync', 'versions',
-  'vault',
+  'vault', 'switch',
 ]

@@ -151,6 +151,16 @@ test "an app's own file is served before the one every app shares" {
     assert a.answer("lines", "/icon.svg", false).status == 404
 }
 
+test "a folder's address is its page" {
+    let files: Map<str, Asset> = Map.new()
+    for path in ["/school/old/index.html", "/school/next/index.html"] { files.insert(path.clone(), Asset { mime: "", plain: std.bytes.of_str(path), gzipped: .None }) }
+    let a = Assets { files }
+    assert a.answer("school", "/old/", false).body.as_bytes() == std.bytes.of_str("/school/old/index.html").view_of()
+    assert a.answer("school", "/next/", false).status == 200 && a.answer("lines", "/next/", false).status == 404
+    assert folder_of(std.bytes.of_str("/old/").view_of()) == .Some("old") && folder_of(std.bytes.of_str("/next/").view_of()) == .Some("next")
+    for path in ["/", "//", "/next", "/next/x/", "/../", "/a/b/", "/Old/", "/%6Eext/"] { assert folder_of(std.bytes.of_str(path).view_of()).is_none() }
+}
+
 test "a bucket's links are signed as AWS's published example is" {
     // docs.aws.amazon.com/AmazonS3/latest/API/sigv4-query-string-auth.html
     let b = Bucket { key: "AKIAIOSFODNN7EXAMPLE", secret: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", host: "s3.amazonaws.com", zone: "us-east-1", name: "examplebucket" }

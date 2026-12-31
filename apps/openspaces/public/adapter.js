@@ -1,10 +1,10 @@
 // Browser capabilities outside blood-web: a page id and clock, live notices, scroll to the current sitting,
 // and a single location fix only on request. No coordinates go into props, storage or the event cache.
-import { start, props, teller } from './start.js'
+import { start, props, teller, here } from './start.js'
 import { listen } from './live.js'
 
 const island = document.getElementById('openspaces')
-const controlled = () => navigator.serviceWorker?.controller?.scriptURL === new URL('/next/sw.js', location.href).href
+const controlled = () => navigator.serviceWorker?.controller?.scriptURL === new URL(here('/next/sw.js'), location.href).href
 island.dataset.bwProps = props(1, `${crypto.randomUUID()} ${new Date().toISOString()} ${controlled()}`)
 const tell = teller(island)
 

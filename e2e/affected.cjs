@@ -8,8 +8,12 @@ const CANVAS = require('./suites.cjs')
 // Not suites: screenshots, measurements, frame recordings, and Highlights' shared promises and upstream check.
 const HELPERS = new Set(['shots', 'measure', 'frames', 'behavior', 'runtime_smoke', 'current'])
 
+// Canvas suites that run in WebKit too: making an app's new page its main app has to work in Safari (tools/switched.mjs).
+const BOTH = ['switch']
+
 function all() {
-  const out = CANVAS.map(name => ({ id: name, file: `e2e/${name}.cjs`, browser: 'chromium' }))
+  const out = CANVAS.flatMap(name => (BOTH.includes(name) ? ['chromium', 'webkit'] : ['chromium'])
+    .map(browser => ({ id: `${name}${browser === 'webkit' ? '@webkit' : ''}`, file: `e2e/${name}.cjs`, browser })))
   for (const app of fs.readdirSync(path.join(ROOT, 'apps')).sort()) {
     const dir = path.join(ROOT, 'apps', app, 'tests')
     if (!fs.existsSync(dir)) continue
@@ -30,7 +34,7 @@ const FOLDER = { distributeddiscussion: 'discuss', lists: 'list' }
 // Nothing a browser sees.
 const NOTHING = [/\.md$/, /^tools\/ship\.mjs$/, /^highlights\/posts\//, /(^|\/)\.DS_Store$/, /^migrations\/.*\.md$/]
 // Every blood-web page, and nothing else.
-const PREVIEWS = [/^web\/blood-web\//, /^vendor\/blood-web\//, /^tools\/(blood_web|previews)\.mjs$/, /^e2e\/next\.cjs$/]
+const PREVIEWS = [/^web\/blood-web\//, /^vendor\/blood-web\//, /^tools\/(blood_web|previews|switched)\.mjs$/, /^e2e\/next\.cjs$/]
 
 /** The suites `files` (paths from the repository's root) can affect, and why each file chose what it did. */
 function affected(files, suites = all()) {
@@ -39,10 +43,10 @@ function affected(files, suites = all()) {
   const everything = f => take(f, suites, 'everything')
   for (const f of files) {
     if (NOTHING.some(r => r.test(f))) { why.push(`${f}: nothing`); continue }
-    if (PREVIEWS.some(r => r.test(f))) { take(f, suites.filter(s => s.app), 'every blood-web app'); continue }
+    if (PREVIEWS.some(r => r.test(f))) { take(f, suites.filter(s => s.app || s.id.startsWith('switch') || s.id === 'versions'), 'every blood-web app, and switching'); continue }
     let m
     if ((m = /^apps\/([^/]+)\//.exec(f))) { take(f, suites.filter(s => s.app === m[1]), `${m[1]}'s blood-web suites`); continue }
-    if ((m = /^e2e\/([a-z_]+)\.cjs$/.exec(f)) && CANVAS.includes(m[1])) { take(f, suites.filter(s => s.id === m[1]), 'itself'); continue }
+    if ((m = /^e2e\/([a-z_]+)\.cjs$/.exec(f)) && CANVAS.includes(m[1])) { take(f, suites.filter(s => s.id.replace(/@webkit$/, '') === m[1]), 'itself'); continue }
     // An app's own files: its canvas page, server, rules package or canvas suites by name, and its blood-web suites too.
     const stem = (m = /^(?:client|server)\/([a-z]+)/.exec(f) ?? /^web\/apps\/([a-z]+)\//.exec(f) ?? /^([a-z]+)\/[^/]+\.blood$/.exec(f)) && m[1]
     if (stem) {

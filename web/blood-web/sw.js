@@ -1,4 +1,4 @@
-// The worker every blood-web app shares (tools/blood_web.mjs fills in the five values): it opens the app with no signal.
+// The worker every blood-web app shares (tools/blood_web.mjs fills in the six values): it opens the app with no signal.
 // A release is every file of one build, kept whole or not at all: if any fails to come, it's dropped and the last stays in charge.
 // An app's KEPT reads are API paths whose last good answer is kept too, under NAME-data. "?kept" answers with that alone (or nothing,
 // 204), at once, without asking; a 401 or 403 forgets it; with no connection it says so as a gateway would, 504, since a failed
@@ -8,8 +8,10 @@
 // server answers at once is answered as it was; one that has to wait is answered 202, with x-queued saying how many wait. "?queued" on
 // any QUEUED path says how many wait, whether the server said to sign in, and what it turned down since the page last asked.
 // An entry ending in / stands for every path under it. Signing out deletes NAME-data and NAME-outbox (web/blood-web/start.js).
-// web/sw.js, on the same site, keeps caches of its own and leaves these alone.
-const VERSION = 'BUILD', FILES = ['FILES'], NAME = 'NAME', KEPT = ['KEPT'], QUEUED = ['QUEUED']
+// web/sw.js, on the same site, keeps caches of its own and leaves these alone, except where this is the app's main page (tools/switched.mjs):
+// then it has taken over web/sw.js's place at /, and deletes its releases, though not what the canvas page keeps in localStorage. Going
+// to FROM, the addresses this page had before it moved to /, lands at / with the same query.
+const VERSION = 'BUILD', FILES = ['FILES'], NAME = 'NAME', KEPT = ['KEPT'], QUEUED = ['QUEUED'], FROM = ['FROM']
 const CACHE = `${NAME}-${VERSION}`, DATA = `${NAME}-data`, OUTBOX = `${NAME}-outbox`
 const GIVE_UP = 15_000 // on a dying signal a request can hang for minutes, holding up the rest
 
@@ -17,8 +19,9 @@ self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
     .then(() => self.skipWaiting(), e => caches.delete(CACHE).then(() => { throw e }))))
 
+const canvas = k => FROM.length && (k.startsWith('release-') || k.startsWith('billding-'))
 self.addEventListener('activate', e => e.waitUntil(
-  caches.keys().then(all => Promise.all(all.filter(k => k.startsWith(`${NAME}-`) && k !== CACHE && k !== DATA).map(k => caches.delete(k))))
+  caches.keys().then(all => Promise.all(all.filter(k => k.startsWith(`${NAME}-`) && k !== CACHE && k !== DATA || canvas(k)).map(k => caches.delete(k))))
     .then(() => self.clients.claim())))
 
 const under = (list, path) => list.some(k => k.endsWith('/') ? path.startsWith(k) : path === k)
@@ -111,6 +114,7 @@ self.addEventListener('fetch', e => {
   const op = e.request.headers.get('x-op')
   if (method !== 'GET' && op && under(QUEUED, url.pathname)) return e.respondWith(write(e.request, op, url.pathname + url.search))
   if (method !== 'GET') return
+  if (e.request.mode === 'navigate' && FROM.includes(url.pathname)) return e.respondWith(Response.redirect(new URL(`/${url.search}`, location).href, 302))
   // A stream of news (EventSource) never ends, so it's never kept: it goes to the server as it is.
   if (e.request.headers.get('accept')?.includes('text/event-stream')) return
   if (under(KEPT, url.pathname)) return e.respondWith(url.search === '?kept' ? kept(url.pathname) : fresh(e.request, url.pathname))

@@ -30,7 +30,7 @@ new MutationObserver(() => {
 async function watch(w) {
   let heard
   try {
-    const registration = window.PushManager && await navigator.serviceWorker?.getRegistration('/next/')
+    const registration = window.PushManager && await navigator.serviceWorker?.getRegistration()
     if (!registration) throw Error("This browser can't be told. On an iPhone, add Hali to the Home Screen and open it from there.")
     const push = registration.pushManager
     const sub = w.dataset.on === '1' ? await push.subscribe({ userVisibleOnly: true, applicationServerKey: w.dataset.key }) : await push.getSubscription()

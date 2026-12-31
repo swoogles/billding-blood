@@ -866,7 +866,7 @@ export async function start(opts = {}) {
     failRuntime(err, true)
   }
   const [wasmRes, renRes] = await Promise.allSettled([
-    load('surface.wasm').then(r => r.arrayBuffer()),
+    load('/surface.wasm').then(r => r.arrayBuffer()), // billding: from the top, as the page may be at /old/ (tools/switched.mjs)
     renderer(back, onDeviceLost, overlayBack, opts.plain), // billding
   ])
   let destroyRenderer = renRes.status === 'fulfilled' ? renRes.value[2] : () => {}

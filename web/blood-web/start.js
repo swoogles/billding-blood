@@ -4,6 +4,24 @@
 import { menu } from './menu.js'
 import { kept } from './outbox.js'
 
+// Where this is the app's main page (tools/switched.mjs), it's at / while its files stay in /next/: what it was built to call
+// /next/index.html is / now, and its worker is the one at /, which took over the canvas page's. Addresses the island goes to are
+// taken there too.
+const moved = new URL(import.meta.url).pathname.startsWith('/next/') && !location.pathname.startsWith('/next/')
+const MOVED = { '/next/': '/', '/next/index.html': '/', '/next/sw.js': '/sw.js' }
+/** `address` as this page is reached now: itself unless the page has moved to /. */
+export function here(address) {
+  const url = new URL(address, location.href), to = moved && url.origin === location.origin && MOVED[url.pathname]
+  return to ? to + url.search + url.hash : address
+}
+if (moved) {
+  const [push, replace] = [history.pushState.bind(history), history.replaceState.bind(history)]
+  const now = () => location.pathname + location.search + location.hash
+  history.replaceState = (state, title, url) => replace(state, title, url == null ? url : here(String(url)))
+  // A link to where it is already, by its old address, adds nothing to go back through.
+  history.pushState = (state, title, url) => url != null && here(String(url)) === now() ? replace(state, title, now()) : push(state, title, url == null ? url : here(String(url)))
+}
+
 /** How a page's JS tells its island something: the island draws a hidden field named `name` (`v.field` in a hidden part) and hears
  *  each value filled in, text as it is and anything else as JSON. The field is found each time: the island can replace it or close
  *  its form while a device request is in flight. */
@@ -15,7 +33,8 @@ export const teller = (island, name = 'heard') => value => {
 }
 
 /** `app` is its id, `name` what it's called, `worker` where its sw.js is and `cache` the NAME the build gave that worker. */
-export function start({ app, name, worker, cache, warnPending = false, forgetFiles, display }) {
+export function start({ app, name, worker: built, cache, warnPending = false, forgetFiles, display }) {
+  const worker = here(built)
   const beforeLogout = warnPending ? async () => {
     if (!navigator.onLine) { alert("You're offline. Connect to sign out."); return false }
     const n = await pending(`${cache}-outbox`)

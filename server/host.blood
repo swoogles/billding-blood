@@ -329,6 +329,8 @@ priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, na
     let first = req.param(0) ?? ""
     if route == NESTED_FILE && app.link is .Some((folder, key)) && folder == first { return see("/?$key=${txt.url_part(req.param(1) ?? "")}") }
     if route == NESTED_FILE { return assets.answer(name, "/$first/${req.param(1) ?? ""}", takes_gzip) }
+    // A folder's own address is its page: an app's /next/ and /old/ (tools/switched.mjs).
+    if req.method() is .Get && folder_of(req.path()) is .Some(folder) { return assets.answer(name, "/$folder/", takes_gzip) }
     if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
     // A Shortcut has no cookie of ours: it brings a key of its own.
     if name == "list" && route == SHORTCUT_ADD { return shortcut_add(config, req) }
@@ -358,6 +360,13 @@ priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, na
 
 @derive(std.Json)
 priv struct Me { email: str }
+
+/// `next` for `/next/`: a path that is one folder of lowercase letters, and nothing else.
+pub fn folder_of(path: [u8]) -> Option<str> {
+    if path.len < 3 || path[0] != 47 || path[path.len - 1] != 47 { return .None }
+    for b in path[1..path.len - 1] { if b < 97 || b > 122 { return .None } }
+    .Some(std.text.from_utf8_lossy(path[1..path.len - 1]))
+}
 
 /// OpenSpaces' changes for its MCP view, whose frame has no cookie of ours: a ticket from `live_ticket` says who, and they must still be
 /// let in. Only that something changed is ever sent, so any origin may listen, without credentials.

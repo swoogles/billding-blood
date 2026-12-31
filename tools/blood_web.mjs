@@ -50,12 +50,19 @@ export function seal(site, prefix = '') {
   // Every file but the PNGs, which only installing uses, under a version that changes when any of them does.
   // At the top of a site the page is `/`; in a folder, the server only knows it by its name.
   const names = fs.readdirSync(site).filter(f => f !== 'sw.js' && !f.endsWith('.png') && !f.endsWith('.gz')).sort()
-  const files = names.map(f => f === 'index.html' && !prefix ? '/' : `${prefix}/${f}`)
-  const hash = createHash('sha256')
-  names.forEach((f, i) => hash.update(files[i]).update(fs.readFileSync(`${site}/${f}`)))
-  fs.writeFileSync(`${site}/sw.js`, fs.readFileSync(`${site}/sw.js`, 'utf8').replace("'BUILD'", `'${hash.digest('hex').slice(0, 12)}'`).replace("['FILES']", JSON.stringify(files)))
+  const worker = fs.readFileSync(`${site}/sw.js`, 'utf8')
+  const sealed = (page, from) => {
+    const files = names.map(f => f === 'index.html' ? page : `${prefix}/${f}`)
+    const hash = createHash('sha256')
+    names.forEach((f, i) => hash.update(files[i]).update(fs.readFileSync(`${site}/${f}`)))
+    return worker.replace("'BUILD'", `'${hash.digest('hex').slice(0, 12)}'`).replace("['FILES']", JSON.stringify(files)).replace("['FROM']", JSON.stringify(from))
+  }
+  fs.writeFileSync(`${site}/sw.js`, sealed(prefix ? `${prefix}/index.html` : '/', []))
+  // In a folder, the same release as the app's main page too, for when it is (tools/switched.mjs): the page at `/`, with its worker
+  // there, and the folder's own address for it sent there.
+  if (prefix) fs.writeFileSync(`${site}/main-sw.js`, sealed('/', [`${prefix}/`, `${prefix}/index.html`]))
   for (const f of fs.readdirSync(site)) if (!f.endsWith('.gz')) fs.writeFileSync(`${site}/${f}.gz`, gzipSync(fs.readFileSync(`${site}/${f}`), { level: 9 }))
-  return files.length
+  return names.length
 }
 
 /**
