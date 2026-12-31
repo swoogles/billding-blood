@@ -871,8 +871,8 @@ preview keeps that, at `bus.<domain>/next/index.html` from the preview `WEB_DIR`
   - The times don't fly between the pair and the wheel as it opens and closes, the dashed line doesn't go on beside an open wheel,
     and two rides trading places slide past each other without the canvas page's shrink and shadow.
   - "Now" moves on by the minute, not with every event.
-- **Handwritten JS:** `adapter.js` 97 lines: storage 22, the hidden field, the time and "back" 17, Nearest to me and sharing 23, the
-  wheel's scrolling 28, imports and `start()` 7. The canvas app's own JS was `app.js` 245 plus `ride-motion.js` 113. Not handwritten:
+- **Handwritten JS:** `adapter.js` 121 lines: storage 22, the hidden field, the time and "back" 17, Nearest to me and sharing 23, a press during
+  a slide 24, the wheel's scrolling 28, imports and `start()` 7. The canvas app's own JS was `app.js` 245 plus `ride-motion.js` 113. Not handwritten:
   `apps/bus/vendor/blood-motion.js` (139 lines, 1,404 B gzipped) is upstream `js/blood-motion.js` at the commit `vendor/blood-web` is
   from, unchanged (SHA-256 `d95627bb71a637465db060f39cb02813fe87d87b8f114e15dcab589c650b75a9`): `vendor/blood-web` leaves it out.
 - **Should be shared:**
