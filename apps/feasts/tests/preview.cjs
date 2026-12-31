@@ -244,48 +244,7 @@ run(async person => {
   await until('live restoration', has(observer, 'Get these out'), LONG)
   await observer.close()
 
-  // Coming across from the canvas page (BLOOD_WEB_TASKS.md, C5): on a device where this page has kept nothing yet, a recipe made and put
-  // on Groceries offline in the canvas page shows here with no signal, waiting; once the server is back it has both, each written once.
-  const CARRIED = `Carried pears ${n}`
-  sql(`SET client_min_messages = warning; CREATE TABLE IF NOT EXISTS carried_writes (title text, at timestamptz DEFAULT clock_timestamp());
-    CREATE OR REPLACE FUNCTION count_carried() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO carried_writes (title) VALUES (NEW.title); RETURN NEW; END $$;
-    DROP TRIGGER IF EXISTS count_carried ON feasts.recipes;
-    CREATE TRIGGER count_carried AFTER INSERT OR UPDATE ON feasts.recipes FOR EACH ROW WHEN (NEW.title = '${CARRIED}') EXECUTE FUNCTION count_carried()`)
-  const brought = await person('feasts.family', 'admin@example.com', HOME)
-  await until('the new page, once', has(brought, SOUP))
-  await ready(brought)
-  await brought.goto(brought.site + (SWITCHED ? '/old/' : ''))
-  await until('the canvas page', async () => (await tree(brought)).includes(SOUP))
-  await brought.evaluate(() => caches.delete('feasts-next-data'))
-  check('nothing kept here yet', !(await brought.evaluate(() => caches.has('feasts-next-data'))))
-  await down()
-  await canvasTap(brought, 'Add a recipe')
-  await brought.locator('dialog button', { hasText: 'Type it in' }).click()
-  await brought.locator('dialog').getByLabel('Title').fill(CARRIED)
-  await brought.locator('dialog').getByLabel('Ingredients').fill(`3 pears${n}`)
-  await brought.click('dialog [value=ok]')
-  await until('made in the canvas page with no server', async () => (await tree(brought)).includes(`3 pears${n}`))
-  await brought.locator('#actions button', { hasText: 'Add to Groceries' }).click()
-  await brought.locator('#actions button', { hasText: 'Add 1 to Groceries' }).click()
-  await until('both wait there', async () => /2 waiting/.test(await status(brought)))
-  const canvas = () => brought.evaluate(() => ({ outbox: JSON.parse(localStorage.getItem('feasts.outbox') ?? '[]').map(w => `${w.method} ${w.path}`), recipes: localStorage.getItem('feasts.kept.recipes') }))
-  const left = await canvas()
-  check('the canvas page kept them', left.outbox.length === 2 && left.outbox[1].endsWith('/groceries') && left.recipes?.includes(CARRIED), left.outbox)
-  await shot(brought, 'feasts-canvas-waiting')
-  await brought.goto(`${brought.site}${HOME}`)
-  await until('opened here with no server, the recipe is there and both wait', has(brought, CARRIED, '2 waiting'))
-  const gone = await canvas()
-  check("the canvas page's copy and queue are gone", gone.outbox.length === 0 && gone.recipes === null, gone)
-  check('the worker has the copy as its own', (await brought.evaluate(async () => (await (await caches.open('feasts-next-data')).match('/api/recipes'))?.text())) === left.recipes)
-  await shot(brought, 'feasts-preview-carried')
-  await up()
-  await until('the server has the recipe, then its Groceries', () => sql(`SELECT count(*) FROM feasts.recipes r JOIN list.parts p ON p.recipe_id = r.id JOIN list.items i ON i.id = p.item_id
-    WHERE r.title = '${CARRIED}' AND i.name = 'pears${n}' AND i.deleted_at IS NULL`) === '1', LONG)
-  await until('nothing waits', async () => !(await words(brought)).includes('waiting'), LONG)
-  check('the recipe was written once', sql(`SELECT count(*) FROM carried_writes WHERE title = '${CARRIED}'`) === '1', sql(`SELECT string_agg(at::text, ', ') FROM carried_writes`))
-  check('and the canvas keys stay gone', (await canvas()).outbox.length === 0 && (await canvas()).recipes === null)
-  sql('DROP TRIGGER count_carried ON feasts.recipes; DROP FUNCTION count_carried; DROP TABLE carried_writes')
-  await brought.close()
+  // Coming across from the canvas page was checked before the switch, and is cut now that the canvas page is going (BLOOD_WEB_TASKS.md).
 
   await goto('')
   await until('recipes before sign-out', has(p, SOUP))

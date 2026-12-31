@@ -287,7 +287,8 @@ run(async person => {
   // Signing out forgets everything kept, so the next person on this device sees nothing of it, even with no signal.
   await p.getByRole('button', { name: 'Account' }).click()
   await p.click('#account >> text=Sign out')
-  await until('signed out', () => p.evaluate(() => location.hostname.startsWith('auth.') || location.pathname === '/'))
+  // At / already once Hali is switched, so it's the server that says when signing out is done.
+  await until('signed out', async () => (await p.request.get(`${site}/api/me`)).status() !== 200)
   await p.goto(`${site}${HOME}`)
   await until('asks to sign in', has(p, 'Sign in to see them.'))
   const left = await p.evaluate(async () => ({ caches: await caches.keys(), kept: Object.keys(localStorage) }))

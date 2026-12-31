@@ -121,7 +121,8 @@ run(async person => {
   await p.locator('figure').nth(1).scrollIntoViewIfNeeded()
   await shot(p, 'bloodwins-preview-lines')
   await up()
-  check('nothing of the canvas page was fetched', !fetched.some(f => /(client|surface)\.wasm$|\/page\.js$/.test(f)), fetched.filter(f => /wasm|page\.js/.test(f)))
+  // Switched, moved() opens the canvas page at /old/ on purpose.
+  if (!SWITCHED) check('nothing of the canvas page was fetched', !fetched.some(f => /(client|surface)\.wasm$|\/page\.js$/.test(f)), fetched.filter(f => /wasm|page\.js/.test(f)))
 
   // Coming across from the canvas page (BLOOD_WEB_TASKS.md, C3): on a device where this page has kept nothing yet, what the canvas
   // page kept shows here with no signal from the first visit, and its copies go; the menu's own keys stay.

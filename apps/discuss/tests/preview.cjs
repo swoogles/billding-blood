@@ -295,7 +295,7 @@ run(async person => {
   // Signing out forgets everything kept, so the next person on this device sees nothing of it, even with no signal.
   await ana.getByRole('button', { name: 'Account' }).click()
   await ana.click('#account >> text=Sign out')
-  await until('signed out', () => ana.evaluate(() => location.hostname.startsWith('auth.') || location.pathname === '/'))
+  await until('signed out', async () => (await ana.request.get(`${ana.site}/api/me`)).status() !== 200)
   await ana.goto(`${site}${HOME}`)
   await until('asks to sign in', has(ana, 'Sign in to talk, and to hear the others.'))
   check('signing out forgets the recording', !await keptEpisode())

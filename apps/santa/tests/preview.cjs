@@ -181,7 +181,7 @@ run(async person => {
   // Signing out forgets everything kept, so the next person on this device sees nothing of it, even with no signal.
   await ben.getByRole('button', { name: 'Account' }).click()
   await ben.click('#account >> text=Sign out')
-  await until('signed out', () => ben.evaluate(() => location.hostname.startsWith('auth.') || location.pathname === '/'))
+  await until('signed out', async () => (await ben.request.get(`${ben.site}/api/me`)).status() !== 200)
   await ben.goto(`${site}${HOME}`)
   await until('asks to sign in', has(ben, "Sign in to see who you're Santa for."))
   const left = await ben.evaluate(async () => ({ caches: await caches.keys(), kept: Object.keys(localStorage), who: JSON.parse(localStorage.getItem('santa.kept.apps') ?? '{}').who }))

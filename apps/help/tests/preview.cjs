@@ -302,7 +302,7 @@ run(async person => {
   // Signing out leaves nothing of who was here, so the next person on this device sees nothing of it.
   await p.getByRole('button', { name: 'Account' }).click()
   await p.click('#account >> text=Sign out')
-  await until('signed out', () => p.evaluate(() => location.hostname.startsWith('auth.') || location.pathname === '/'))
+  await until('signed out', async () => (await p.request.get(`${p.site}/api/me`)).status() !== 200)
   await p.goto(`${site}${HOME}`)
   await until('asks to sign in', has(p, 'Sign in to open your own.'))
   const left = await p.evaluate(async () => ({ caches: await caches.keys(), kept: Object.keys(localStorage), who: JSON.parse(localStorage.getItem('help.kept.apps') ?? '{}').who }))

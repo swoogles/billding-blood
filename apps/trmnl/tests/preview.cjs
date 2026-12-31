@@ -202,47 +202,7 @@ run(async person => {
   await press(p, 'Take it down')
   await until('down once more', () => !lineup().message && !lineup().pin)
 
-  // Coming across from the canvas page (BLOOD_WEB_TASKS.md, C6): on a device where this page has kept nothing yet, a change made in the
-  // canvas page with the server gone shows here as made, still with no server, and waits; the worker sends it once the server is back,
-  // and only once; the canvas page's copy and outbox are gone, and the rest of its keys stay.
-  const canvas = await person('trmnl', 'admin@example.com', HOME)
-  await until('on another device', has(canvas, `TRMNL ${setup.friendly_id}`))
-  await ready(canvas)
-  await canvas.evaluate(() => caches.delete('trmnl-next-data'))
-  await canvas.goto(canvas.site + (SWITCHED ? '/old/' : ''))
-  await ready(canvas)
-  const canvasKeys = () => canvas.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('trmnl.')).sort())
-  await until('the canvas page kept the settings', async () => (await canvasKeys()).includes('trmnl.kept.state'))
-  await down()
-  await tap(canvas, 'Groceries')
-  const outbox = () => canvas.evaluate(() => JSON.parse(localStorage.getItem('trmnl.outbox') ?? '[]'))
-  await until('a change in the canvas page waits there', async () => (await outbox()).some(w => w.method === 'PUT' && w.path === '/api/config'))
-  const before = await canvasKeys(), [made] = await outbox()
-  check('the server has it not yet', !groceries())
-  await canvas.goto(`${canvas.site}${HOME}`)
-  await until('opened here with no server, the change is there, and waiting', async () =>
-    (await has(canvas, `TRMNL ${setup.friendly_id}`, '1 waiting to save')()) && await canvas.getByRole('checkbox', { name: 'Groceries' }).isChecked())
-  await shot(canvas, 'trmnl-preview-carried')
-  const after = await canvasKeys()
-  check("the canvas page's copy and outbox are gone, and only those", after.join() === before.filter(k => k !== 'trmnl.kept.state' && k !== 'trmnl.outbox').join(), { before, after })
-  const queue = await canvas.evaluate(() => new Promise(ok => {
-    const r = indexedDB.open('trmnl-next-outbox')
-    r.onsuccess = () => { const all = r.result.transaction('queue').objectStore('queue').getAll(); all.onsuccess = () => { r.result.close(); ok(all.result) } }
-  }))
-  check("the worker holds it, under the canvas page's id", queue.length === 1 && queue[0].op === made.id && queue[0].body === made.body && queue[0].at === made.at, queue)
-  await up()
-  await until('sent when the server is back', () => groceries(), 8000)
-  await until('and nothing waits here', async () => !(await words(canvas)).includes('waiting to save'), 8000)
-  const saved = sql('SELECT updated_at FROM trmnl.settings')
-  // The canvas page, online again, has nothing left to send, nor has a reload here.
-  await canvas.goto(canvas.site + (SWITCHED ? '/old/' : ''))
-  await until('the canvas page opens again', () => tree(canvas).then(t => t.includes('Groceries')))
-  await new Promise(r => setTimeout(r, 2500))
-  await canvas.goto(`${canvas.site}${HOME}`)
-  await until('and so does this one', async () => (await has(canvas, `TRMNL ${setup.friendly_id}`)()) && await canvas.getByRole('checkbox', { name: 'Groceries' }).isChecked())
-  await new Promise(r => setTimeout(r, 2500))
-  check('the server had it exactly once', sql('SELECT updated_at FROM trmnl.settings') === saved && groceries())
-  await canvas.close()
+  // Coming across from the canvas page was checked before the switch, and is cut now that the canvas page is going (BLOOD_WEB_TASKS.md).
 
   // A change still waiting when someone signs out is dropped with everything else kept, so it's never sent as them.
   await down()
@@ -255,7 +215,7 @@ run(async person => {
   check('warns before losing the change, and goes on when told to', (await warned).includes("1 change hasn't been saved"))
   // Signing out needs the server, which is gone; what the page kept is dropped first, then it goes to sign out, and can't. (Chromium
   // leaves for its error page; WebKit stays where it was.)
-  await until('it drops what waited, and tries to sign out', async () => !p.url().endsWith(HOME) ||
+  await until('it drops what waited, and tries to sign out', async () => !p.url().startsWith(`${p.site}${HOME}`) ||
     await p.evaluate(async () => !(await indexedDB.databases()).some(d => d.name === 'trmnl-next-outbox')).catch(() => false), 8000)
   await up()
   await p.goto(`${p.site}${HOME}`)
@@ -277,7 +237,7 @@ run(async person => {
   await until('the menu', () => p.isVisible('#account >> text=Sign out'))
   check('all apps are a step away', await p.isVisible('#account >> text=All apps'))
   await p.click('#account >> text=Sign out')
-  await until('signed out', () => p.evaluate(() => location.hostname.startsWith('auth.') || location.pathname === '/'))
+  await until('signed out', async () => (await p.request.get(`${p.site}/api/me`)).status() !== 200)
   await p.goto(`${p.site}${HOME}`)
   await until('asks to sign in', has(p, 'Sign in to pick what the display shows.'))
   const left = await p.evaluate(() => caches.keys())

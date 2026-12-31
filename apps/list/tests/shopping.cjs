@@ -176,7 +176,8 @@ run(async person => {
 
   // The heads-up, through this page's own worker, which shows it (web/parts/push.js). Playwright can't grant push, so the
   // registration is faked once the real one is there.
-  await until("this page's own worker", () => p.evaluate(async () => (await navigator.serviceWorker.getRegistration(SWITCHED ? '/' : '/next/'))?.scope.endsWith(SWITCHED ? '/' : '/next/')))
+  const scope = SWITCHED ? '/' : '/next/'
+  await until("this page's own worker", () => p.evaluate(async scope => (await navigator.serviceWorker.getRegistration(scope))?.scope.endsWith(scope), scope))
   check('it shows pushes', (await (await p.request.get(`${new URL(p.url()).origin}${SWITCHED ? '/sw.js' : '/next/sw.js'}`)).text()).includes("addEventListener('push'"))
   await p.evaluate(endpoint => {
     window.subscribedWith = []
@@ -188,7 +189,7 @@ run(async person => {
   await press(p, 'Siri and heads-up')
   await p.getByRole('button', { name: 'Tell me when someone starts shopping' }).click()
   await until('on', async () => (await has(p, "You'll hear when someone starts shopping.")()) && sql(`SELECT count(*) FROM list.push_subscriptions WHERE owner='admin@example.com'`) === '1')
-  check("through this page's own worker", await p.evaluate(() => window.askedOf) === (SWITCHED ? '/' : '/next/'))
+  check("through this page's own worker", await p.evaluate(() => window.askedOf) === scope)
   check('subscribed with the key the server signs by', (await p.evaluate(() => window.subscribedWith)).join() === await (await p.api('GET', '/api/push/key')).json())
   await press(p, 'Siri and heads-up')
   await p.getByRole('button', { name: 'Stop telling me' }).click()

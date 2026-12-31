@@ -19,10 +19,11 @@ module.exports = app => {
     /** Presses the button whose accessible name is `name`. */
     press: (p, name) => p.getByRole('button', { name, exact: true }).click(),
     /** Where it's the app's main page, page `p` checks what the plan says to ("Switching an app"): the old address lands on it with
-     *  its query, and the canvas page is at /old/, offering no other version. It leaves `p` there. */
+     *  its query, and the canvas page is at /old/, offering no other version. It leaves `p` back where it was. */
     async moved(p) {
       const { until, check, shot } = require('./harness.cjs')
       const island = () => p.evaluate(() => !!document.querySelector('[data-bw-island] *'))
+      const was = p.url()
       await p.goto(`${p.site}/next/?x=1`)
       await until('/next/?x=1 lands on /?x=1', async () => at(p) === '/?x=1' && await island(), 6000)
       await shot(p, `${app}-main`)
@@ -32,6 +33,8 @@ module.exports = app => {
       await until('/old/ is the canvas page', () => p.evaluate(() => !!document.querySelector('#words *, #access *, #actions *')), 6000)
       await shot(p, `${app}-old`)
       check('offering no other version', await p.evaluate(() => !document.getElementById('version') || document.getElementById('version').hidden))
+      await p.goto(was)
+      await until('and back where it was', island, 6000)
     },
   }
 }
