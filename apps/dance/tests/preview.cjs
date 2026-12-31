@@ -130,6 +130,8 @@ run(async person => {
   await up()
   await p.clock.runFor(30000)
   await until('delivered after reconnect', () => prefs().own[0].done, LONG)
+  // Or signing out asks first, about a change still waiting.
+  await until('and nothing waits', async () => { await p.clock.runFor(1000); return !(await words(p)).includes('waiting to save') }, LONG)
   await p.click('#apps button')
   await p.click('#account >> text=Sign out')
   await until('signed out', async () => (await p.request.get(`${p.site}/api/me`)).status() !== 200)
