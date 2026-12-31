@@ -1,5 +1,5 @@
 // What blood-web has no command for yet, and so is written by hand (BLOOD_WEB_PLAN.md, Hali). Remove each part when it does.
-import { start, props } from './start.js'
+import { start, props, here } from './start.js'
 import { showReel, updateReel } from './reel.js'
 
 const island = document.getElementById('hali')
@@ -30,7 +30,7 @@ new MutationObserver(() => {
 async function watch(w) {
   let heard
   try {
-    const registration = window.PushManager && await navigator.serviceWorker?.getRegistration()
+    const registration = window.PushManager && await navigator.serviceWorker?.getRegistration(here('/next/'))
     if (!registration) throw Error("This browser can't be told. On an iPhone, add Hali to the Home Screen and open it from there.")
     const push = registration.pushManager
     const sub = w.dataset.on === '1' ? await push.subscribe({ userVisibleOnly: true, applicationServerKey: w.dataset.key }) : await push.getSubscription()

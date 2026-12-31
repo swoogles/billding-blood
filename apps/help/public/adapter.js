@@ -1,6 +1,6 @@
 // What blood-web has no command for yet, and so is written by hand (BLOOD_WEB_PLAN.md, Help). Remove each part when it does.
 // Nothing private is kept here: Help needs a connection, and this only passes things between the island and the browser.
-import { start, props, teller } from './start.js'
+import { start, props, teller, here } from './start.js'
 import { kept } from './outbox.js'
 import { sendFile } from './files.js'
 import { chimes } from './chimes.js'
@@ -86,7 +86,7 @@ document.addEventListener('submit', async e => {
 // made through it.
 async function subscribe(key) {
   try {
-    const registration = window.PushManager && await navigator.serviceWorker?.getRegistration()
+    const registration = window.PushManager && await navigator.serviceWorker?.getRegistration(here('/next/'))
     if (!registration) throw Error('none')
     return { status: 200, body: (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })).endpoint }
   } catch (err) {

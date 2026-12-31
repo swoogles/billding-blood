@@ -1,5 +1,5 @@
 // What blood-web has no command for yet, and so is written by hand (BLOOD_WEB_PLAN.md, Lists). Remove each part when it does.
-import { start, props, teller, carry } from './start.js'
+import { start, props, teller, carry, here } from './start.js'
 import { display } from './display.js'
 import { kept } from './outbox.js'
 
@@ -35,7 +35,7 @@ document.addEventListener('click', async e => {
   if (!on) return
   let status = 400, body = ''
   try {
-    const registration = window.PushManager && await navigator.serviceWorker?.getRegistration()
+    const registration = window.PushManager && await navigator.serviceWorker?.getRegistration(here('/next/'))
     if (!registration) throw Error("This browser can't be told. On an iPhone, add Lists to the Home Screen and open it from there.")
     const answer = on === 'on' ? await subscribe(registration.pushManager) : await unsubscribe(registration.pushManager)
     status = answer.status
