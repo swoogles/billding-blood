@@ -108,7 +108,7 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    the key: `s.asked.fetch(mut c, "key", web.Request.get(url))` or `web.Request.post_json(url, value)`, `.put_json`, `.delete`,
    `web.Request.post(url, .Form(f))`. A function that fetched with only `c` in hand now needs `mut s` (or `mut s.asked`) too. A method chosen at run time (Discuss's
    `change`, from a `web.Method` value) builds the request as a struct, `web.Request { method, url: path.clone(), body: if body.is_empty() { .None } else { .Json(body.clone()) } }`,
-   then `s.asked.fetch(mut c, key, move req)`; `web.Request.post(url, .Json(s))` takes a body already encoded.
+   then `s.asked.fetch(mut c, key, move req)`; `web.Request.post(url, .Json(s))` takes a body already encoded. Keep `.Json` even for an empty body when the old `FetchOptions` sent one (Santa's `change`).
    `c.abort("key")` becomes `s.asked.abort(mut c, "key")` (U10 added it to `asked`): it cancels each fetch under that key still in flight.
    The aborted fetch still answers (`.Err(.Aborted)`), so its arm ignores that as it did before, and its flight stays until then. A
    `State` rebuilt from scratch (`s = State { … }`, as Help's sign-out does) takes `asked` out first with `std.mem.take(mut s.asked)` and
@@ -153,6 +153,9 @@ Do these in order in `apps/<app>/client/`. School (U4) is done first by a strong
    that to ignore a late answer, it checks the state itself now. Vault's `on_fetch("original-$id")`, declared only while that photo was open, became a
    `heard_as(key, showing, result) -> Option<Msg>` that turns a key into its message and answers `.None` for a photo no longer open:
    one function for every key is also the easy way to write a key made of parts (`"original-$id"`, Vault's `Did.key()`s).
+   A key that names the state it was asked in (Santa's look, `"exchange-${s.run.changes}"`, which a later change overtakes) gets that
+   state passed to the same function: `heard_as(key, s.run.changes, move result)`, whose last arm is
+   `_ => if key == "exchange-$changes" { .Some(.Looked(move r)) } else { .None }`.
    An app whose `on` does work around every message (Lists animates what each one moved) handles `.Asked` first, before that
    work, and sends a key nothing waits on (Lists' `keep-list`, which had no `on_fetch`) nowhere: `c.skip_draw(); return`.
    `web.net.events(mut v, key, url, web.net.StreamOptions { … })` → `sub.events(key, url, web.StreamOptions { events: [...] })`,
@@ -274,7 +277,7 @@ In this order; size is `fetch / on_fetch / after / shortcuts / routes`, then lin
 | U9 | bus | 0/0/2/2/1, 1074 | **landed** (no fetches; Springs: `…, mut out, true) }`; `web.PointerEv` → `PointerEvent`; `main_el` → `main`. Its `draw` helpers' timers and shortcuts go in `listen`) |
 | U10 | help | 4/4/2/1/0, 1262 | **landed** (four fetch keys in `asked`; the look-again and said timers and Escape in `listen`; a change aborts the look through `asked.abort`; the recipe has what it took) |
 | U11 | discuss | 3/8/3/0/1, 1003 | **landed** (eight fetch keys in `asked`; the address read in `mount`; the three timers in `listen`; its live stream stays in adapter.js, as the recipe says; `discuss/` passes twice in both browsers) |
-| U12 | santa | 10/7/0/0/1, 1009 | |
+| U12 | santa | 10/7/0/0/1, 1009 | **landed** (seven keys in `asked`; the look `exchange-N` is heard only while it's the latest (`heard_as` with `changes`); the opening address is read in `mount`) |
 | U13 | feasts | 7/6/1/0/1, 1144 | Queued writes offline |
 | U14 | openspaces | 13/8/1/0/1, 788 | Live updates |
 | U15 | trmnl | 8/5/3/1/0, 1029 | |
@@ -324,3 +327,8 @@ Every app in `members` and the build; take U3's partial-build switch out. `node 
   the port is the island only. `blood test` 685 passed; `discuss/` passes in both browsers on two runs. Its toasts ("Sent…", "Copy the
   invite link above.") sit over the stick's heading in both `main` and here (`.said` is in `discuss.css`, not changed).
 - 2026-12-31: U11 landed: Discuss (eight keys in `asked`, its timers in `listen`; its live stream stays in `adapter.js`).
+- 2026-12-31: U12 ready: Santa (7 keys in `asked`; its one route in `listen`; the address it opened on read from `Env` in `mount`). Its
+  screenshots, both browsers, were compared with `main`: its Santa suites were run from `../bb-baseline` (database `bb_task_base`), with the
+  shots kept in the U12 worktree's `out/`. WebKit's plain `<select>` and Chromium's boxed "Account" on `/` are on `main` too.
+  Nothing else looked wrong. The baseline's harness writes WebKit's shots under the same names as Chromium's, so compare `@webkit` ones with it by hand.
+- 2026-12-31: U12 landed: Santa.

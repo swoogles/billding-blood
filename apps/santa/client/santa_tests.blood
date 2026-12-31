@@ -1,16 +1,18 @@
 namespace santa.client
 
-fn reply(status: u16, body: str) -> Result<web.Reply, web.FetchErr> {
-    if status == 200u16 { .Ok(web.Reply { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
+fn reply(status: u16, body: str) -> Result<web.Response, web.NetError> {
+    if status == 200u16 { .Ok(web.Response { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
 }
 
 const VIEW_JSON: str = "{\"email\":\"ben@example.com\",\"exchanges\":[{\"id\":\"x\",\"name\":\"Cousins\",\"draws\":[{\"id\":\"d1\",\"recipient\":{\"name\":\"cam\"},\"receiving\":true,\"myWishes\":\"Socks\",\"season\":{\"year\":2027,\"startedOn\":\"2026-12-01\",\"active\":true,\"youreIn\":true}}],\"seasons\":[{\"year\":2027,\"startedOn\":\"2026-12-01\",\"active\":true,\"youreIn\":true}]}]}"
 const ORG_JSON: str = "{\"id\":\"x\",\"name\":\"Cousins\",\"members\":[{\"name\":\"Ana\",\"email\":\"ana@example.com\",\"household\":\"A\"},{\"name\":\"Ben\",\"email\":\"ben@example.com\",\"household\":\"B\"}],\"drawYear\":2027}"
 
-/// What was asked of the server, as "PUT /api/draws/d1/wishes".
-fn requests(c: web.Cmds<Msg>) -> Vec<str> {
+/// What was asked of the server since `from` fetches were waiting, as "PUT /api/draws/d1/wishes". The tests answer by calling `on`
+/// themselves, so nothing asked is ever taken off: what's new is what's past `from`.
+fn asked_since(s: State, from: u64) -> Vec<str> {
+    let all = s.asked.sent()
     let out: Vec<str> = []
-    for h in c.host { if h.kind == 1u8 { out.push("${h.method} ${h.url}") } }
+    for i in from..all.len() { out.push(all[i].clone()) }
     out
 }
 
@@ -55,34 +57,34 @@ test "a wish list is sent once it's different, cleared only once they're sure, a
     let s = ready()
     on(mut s, .Write("d1"), mut web.Cmds.new<Msg>())
     assert s.ask == .Wishes("d1") && s.typed == "Socks"
-    let same = web.Cmds.new<Msg>()
-    on(mut s, .Wishes(web.Form.from_urlencoded("wishes=Socks+")), mut same)
-    assert requests(same).is_empty() && s.ask == .Nothing
+    let from = s.asked.sent().len()
+    on(mut s, .Wishes(web.Form.from_urlencoded("wishes=Socks+")), mut web.Cmds.new<Msg>())
+    assert asked_since(s, from).is_empty() && s.ask == .Nothing
     on(mut s, .Write("d1"), mut web.Cmds.new<Msg>())
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Wishes(web.Form.from_urlencoded("wishes=A+hat")), mut c)
-    assert requests(c) == ["PUT /api/draws/d1/wishes"] && s.saving
+    let sent = s.asked.sent().len()
+    on(mut s, .Wishes(web.Form.from_urlencoded("wishes=A+hat")), mut web.Cmds.new<Msg>())
+    assert asked_since(s, sent) == ["PUT /api/draws/d1/wishes"] && s.saving
     on(mut s, .Wrote(true, .Err(.Offline)), mut web.Cmds.new<Msg>())
     assert s.trouble == NO_CONNECTION && s.ask == .Wishes("d1") && s.typed == "A hat" && !s.saving
     // Nothing is sent later by itself: only asking again sends it.
     on(mut s, .Cancel, mut web.Cmds.new<Msg>())
     on(mut s, .Write("d1"), mut web.Cmds.new<Msg>())
     assert s.typed == "A hat"
-    let empty = web.Cmds.new<Msg>()
-    on(mut s, .Wishes(web.Form.from_urlencoded("wishes=")), mut empty)
-    assert requests(empty).is_empty() && s.ask == .Clear("d1")
-    let sure = web.Cmds.new<Msg>()
-    on(mut s, .Sure, mut sure)
-    assert requests(sure) == ["PUT /api/draws/d1/wishes"]
+    let empty = s.asked.sent().len()
+    on(mut s, .Wishes(web.Form.from_urlencoded("wishes=")), mut web.Cmds.new<Msg>())
+    assert asked_since(s, empty).is_empty() && s.ask == .Clear("d1")
+    let sure = s.asked.sent().len()
+    on(mut s, .Sure, mut web.Cmds.new<Msg>())
+    assert asked_since(s, sure) == ["PUT /api/draws/d1/wishes"]
 }
 
 test "a gift is marked bought only once they're sure, and the server's refusal is said in its words" {
     let s = ready()
     on(mut s, .Buy("d1"), mut web.Cmds.new<Msg>())
     assert s.ask == .Bought("d1")
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Sure, mut c)
-    assert requests(c) == ["PUT /api/draws/d1/bought"] && s.ask == .Nothing
+    let from = s.asked.sent().len()
+    on(mut s, .Sure, mut web.Cmds.new<Msg>())
+    assert asked_since(s, from) == ["PUT /api/draws/d1/bought"] && s.ask == .Nothing
     on(mut s, .Wrote(false, reply(409u16, "The 2026 Secret Santa ended on Christmas Day.")), mut web.Cmds.new<Msg>())
     assert s.trouble == "The 2026 Secret Santa ended on Christmas Day."
 }
@@ -93,9 +95,9 @@ test "an organizer's change that wasn't made keeps the form and what was typed, 
     on(mut s, .Looked(reply(200u16, ORG_JSON)), mut web.Cmds.new<Msg>())
     on(mut s, .Open(.People), mut web.Cmds.new<Msg>())
     assert s.run.fields == ["Ana, ana@example.com, A\nBen, ben@example.com, B"]
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Submit(web.Form.from_urlencoded("f0=Cy%2C+nope%2C+C")), mut c)
-    assert requests(c) == ["PUT /api/exchanges/x/members"]
+    let from = s.asked.sent().len()
+    on(mut s, .Submit(web.Form.from_urlencoded("f0=Cy%2C+nope%2C+C")), mut web.Cmds.new<Msg>())
+    assert asked_since(s, from) == ["PUT /api/exchanges/x/members"]
     on(mut s, .Changed(.Err(.Offline)), mut web.Cmds.new<Msg>())
     assert s.run.sheet == .People && s.run.again && s.run.fields == ["Cy, nope, C"] && s.run.trouble == RUN_NEEDS
     on(mut s, .Submit(web.Form.from_urlencoded("f0=Cy%2C+nope%2C+C")), mut web.Cmds.new<Msg>())
@@ -111,24 +113,47 @@ test "a never-pair dropped can be put back, and both ways is two" {
     on(mut s, .Looked(reply(200u16, ORG_JSON)), mut web.Cmds.new<Msg>())
     on(mut s, .Open(.Never), mut web.Cmds.new<Msg>())
     assert s.run.fields == ["Ana", "Ben", BOTH]
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Submit(web.Form.from_urlencoded("f0=Ana&f1=Ben&f2=Both+ways")), mut c)
-    let body = std.text.from_utf8_lossy(c.host[0].body)
+    on(mut s, .Submit(web.Form.from_urlencoded("f0=Ana&f1=Ben&f2=Both+ways")), mut web.Cmds.new<Msg>())
+    let body = s.asked.body("changed")
     assert body.contains("\"giver\":\"ana@example.com\",\"receiver\":\"ben@example.com\"") && body.contains("\"giver\":\"ben@example.com\",\"receiver\":\"ana@example.com\"")
     on(mut s, .Changed(reply(200u16, "{\"id\":\"x\",\"name\":\"Cousins\",\"members\":[{\"name\":\"Ana\",\"email\":\"ana@example.com\",\"household\":\"A\"},{\"name\":\"Ben\",\"email\":\"ben@example.com\",\"household\":\"B\"}],\"never\":[{\"giver\":\"ana@example.com\",\"receiver\":\"ben@example.com\"}]}")), mut web.Cmds.new<Msg>())
     on(mut s, .Drop(0), mut web.Cmds.new<Msg>())
     assert s.run.undo == "Ana may draw Ben again"
-    let undo = web.Cmds.new<Msg>()
-    on(mut s, .Undo(true), mut undo)
-    assert requests(undo) == ["PUT /api/exchanges/x/never-pairs"] && std.text.from_utf8_lossy(undo.host[0].body).contains("ana@example.com") && s.run.undo.is_empty()
+    let from = s.asked.sent().len()
+    on(mut s, .Undo(true), mut web.Cmds.new<Msg>())
+    assert asked_since(s, from) == ["PUT /api/exchanges/x/never-pairs"] && s.asked.body("changed").contains("ana@example.com") && s.run.undo.is_empty()
 }
 
 test "a new exchange takes the address of its own, in place of the page it was started from" {
-    let s = ready()
-    on(mut s, .Open(.Start), mut web.Cmds.new<Msg>())
-    on(mut s, .Submit(web.Form.from_urlencoded("f0=Cousins&f1=%2450")), mut web.Cmds.new<Msg>())
-    let c = web.Cmds.new<Msg>()
-    on(mut s, .Changed(reply(200u16, ORG_JSON)), mut c)
-    assert s.place == Place { organize: "x" } && s.run.org.o.name == "Cousins"
-    assert c.host.len() == 1 && c.host[0].url == "/next/index.html?organize=x" && c.host[0].flag
+    let app = web.TestApp.new(app(), ())?
+    let home = app.fetches()[1u64].0
+    app.reply_text(home, 200u16, VIEW_JSON)
+    app.send(.Open(.Start))
+    app.send(.Submit(web.Form.from_urlencoded("f0=Cousins&f1=%2450")))
+    let n = app.fetches().len()
+    let created = app.fetches()[n - 1u64].0
+    app.reply_text(created, 200u16, ORG_JSON)
+    assert app.state().place == Place { organize: "x" } && app.state().run.org.o.name == "Cousins"
+    assert app.navigations() == [("/next/index.html?organize=x", true)]
+}
+
+test "a look is heard only while it's the latest one asked for" {
+    let app = web.TestApp.new(app(), (), web.Env { path: HOME, query: "?organize=x" })?
+    // The page opened on an exchange: its look is the first fetch after the kept copy and the home page.
+    let first = app.fetches()[2u64].0
+    app.send(.Went(Place {}))
+    app.send(.Went(Place { organize: "x" }))
+    let n = app.fetches().len()
+    let latest = app.fetches()[n - 1u64].0
+    // The first look's answer comes back after a newer one was asked for, so it's not heard.
+    app.reply_text(first, 200u16, ORG_JSON)
+    assert app.state().run.org.o.id.is_empty()
+    app.reply_text(latest, 200u16, ORG_JSON)
+    assert app.state().run.org.o.id == "x" && app.state().run.org.o.name == "Cousins"
+}
+
+test "nothing is looked at on a timer: the page looks again only when it's shown or the connection comes back" {
+    let sub = web.Subs.new<Msg>()
+    listen(State {}, mut sub)
+    assert !sub.has_timer("again-0")
 }

@@ -112,13 +112,15 @@ pub struct State {
     pub saving: bool = false
     pub trouble: str = ""
     pub run: Running = Running {}
+    /// The fetches waiting for an answer, each under its key ("kept", "home", "exchange-N", …).
+    pub asked: asked.Asked = asked.Asked {}
 }
 
 pub enum Msg {
     Went(Place)
     /// What this device kept from the last visit, and what the server says now.
-    Kept(Result<web.Reply, web.FetchErr>)
-    Got(Result<web.Reply, web.FetchErr>)
+    Kept(Result<web.Response, web.NetError>)
+    Got(Result<web.Response, web.NetError>)
     Again
     Past
     Write(str)
@@ -128,20 +130,22 @@ pub enum Msg {
     Sure
     Cancel
     /// The answer to saving a wish list (true) or a gift bought.
-    Wrote(bool, Result<web.Reply, web.FetchErr>)
+    Wrote(bool, Result<web.Response, web.NetError>)
     // Running an exchange.
-    Looked(Result<web.Reply, web.FetchErr>)
+    Looked(Result<web.Response, web.NetError>)
     Open(Sheet)
     Field(u64, str)
     Submit(web.Form)
-    Changed(Result<web.Reply, web.FetchErr>)
+    Changed(Result<web.Response, web.NetError>)
     Letter(str)
     AvoidLast(bool)
     Practice
-    Practiced(Result<web.Reply, web.FetchErr>)
+    Practiced(Result<web.Response, web.NetError>)
     Pairs
     Drop(u64)
     Undo(bool)
+    /// An answer to any fetch, sent on by its key as one of the messages above.
+    Asked(asked.Asked.Reply)
 }
 
 /// Their exchanges. The worker (web/blood-web/sw.js) keeps the last good answer on the device, and gives it back for `KEPT` without asking.
@@ -155,7 +159,7 @@ pub const NONSENSE: str = "The server's answer didn't make sense. Reload the pag
 pub fn sign_in_at(p: Place) -> str { "/auth/signin?return=${txt.url_part(p.address())}" }
 
 /// What the server said when asked for their exchanges, or why there's nothing.
-pub fn State.take(mut s: State, reply: Result<web.Reply, web.FetchErr>, kept: bool) {
+pub fn State.take(mut s: State, reply: Result<web.Response, web.NetError>, kept: bool) {
     match reply {
         .Ok(r) => {
             let .Ok(view) = try std.json.decode<santa.View>(r.text()) else {
@@ -192,7 +196,7 @@ pub fn State.draw(s: State, id: str) -> Option<santa.Draw> {
 priv fn State.send_wishes(mut s: State, draw: str, wishes: str, mut c: web.Cmds<Msg>) {
     s.saving = true
     s.trouble = ""
-    c.fetch("wishes", "/api/draws/$draw/wishes", web.FetchOptions { method: .Put, body: .Json(std.json.encode(santa.Wishes { wishes: wishes.clone() })) })
+    s.asked.fetch(mut c, "wishes", web.Request.put_json("/api/draws/$draw/wishes", santa.Wishes { wishes: wishes.clone() }))
 }
 
 /// Goes to `p`, or only takes it when the address already says it. Running an exchange is always the server's latest.
@@ -201,16 +205,37 @@ priv fn State.go(mut s: State, p: Place, mut c: web.Cmds<Msg>) {
     s.place = p.clone()
     s.ask = .Nothing
     s.trouble = ""
-    if p.organize.is_empty() { c.fetch("home", VIEW) } else { s.look(mut c) }
+    if p.organize.is_empty() { s.asked.fetch(mut c, "home", web.Request.get(VIEW)) } else { s.look(mut c) }
 }
 
-priv fn State.look(mut s: State, mut c: web.Cmds<Msg>) { c.fetch("exchange-${s.run.changes}", "/api/exchanges/${s.place.organize}") }
+priv fn State.look(mut s: State, mut c: web.Cmds<Msg>) { s.asked.fetch(mut c, "exchange-${s.run.changes}", web.Request.get("/api/exchanges/${s.place.organize}")) }
 
-pub fn init(move _o: web.Empty) -> State { State {} }
+pub fn init(move _o: ()) -> State { State {} }
 
-pub fn mount(mut _s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
-    c.fetch("kept", KEPT)
-    c.fetch("home", VIEW)
+pub fn mount(mut s: State, env: web.Env, mut c: web.Cmds<Msg>) {
+    s.asked.fetch(mut c, "kept", web.Request.get(KEPT))
+    s.asked.fetch(mut c, "home", web.Request.get(VIEW))
+    // The address the page opened on isn't sent as a route any more: the place it names is read here.
+    on(mut s, .Went(Place.of("${env.path}${env.query}")), mut c)
+}
+
+/// Everything the page hears besides presses: where it is, each fetch's answer.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    sub.route { move place: Place => .Went(move place) }
+    s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+}
+
+/// The message an answer under `key` was heard as. A look counts only while it's the latest one asked for: `exchange-${changes}`.
+priv fn heard_as(key: str, changes: u64, move r: Result<web.Response, web.NetError>) -> Option<Msg> {
+    match key {
+        "kept" => .Some(.Kept(move r)),
+        "home" => .Some(.Got(move r)),
+        "wishes" => .Some(.Wrote(true, move r)),
+        "bought" => .Some(.Wrote(false, move r)),
+        "changed" => .Some(.Changed(move r)),
+        "practice" => .Some(.Practiced(move r)),
+        _ => if key == "exchange-$changes" { .Some(.Looked(move r)) } else { .None },
+    }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
@@ -221,7 +246,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         },
         .Kept(reply) => s.take(reply, true),
         .Got(reply) => s.take(reply, false),
-        .Again => { if s.load != .Ready { s.load = .Loading }; c.fetch("home", VIEW) },
+        .Again => { if s.load != .Ready { s.load = .Loading }; s.asked.fetch(mut c, "home", web.Request.get(VIEW)) },
         .Past => s.past = !s.past,
         .Write(draw) => {
             let .Some(d) = s.draw(draw) else { return }
@@ -249,7 +274,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
                 s.ask = .Nothing
                 s.saving = true
                 s.trouble = ""
-                c.fetch("bought", "/api/draws/$draw/bought", web.FetchOptions { method: .Put, body: .Json(std.json.encode(santa.Bought { bought: !d.bought })) })
+                s.asked.fetch(mut c, "bought", web.Request.put_json("/api/draws/$draw/bought", santa.Bought { bought: !d.bought }))
             },
             .Clear(draw) => { s.ask = .Wishes(draw.clone()); s.send_wishes(draw, "", mut c) },
             .Wishes(_) | .Nothing => {},
@@ -262,7 +287,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
                     s.take(.Ok(r), false)
                     if wishes { s.draft = ""; s.ask = .Nothing }
                     // So the device keeps the list as it now is.
-                    c.fetch("home", VIEW)
+                    s.asked.fetch(mut c, "home", web.Request.get(VIEW))
                 },
                 .Err(.Status(401, _)) => s.signed_out(),
                 .Err(.Status(_, why)) => s.trouble = if why.is_empty() { "That wasn't saved. Try again." } else { why },
@@ -278,7 +303,8 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .AvoidLast(avoid) => { s.run.repeat = !avoid; s.run.practiced = false },
         .Practice => {
             s.run.trouble = ""
-            c.fetch("practice", "/api/exchanges/${s.place.organize}/practice", web.FetchOptions { method: .Post, body: .Json(std.json.encode(s.draw_ask(""))) })
+            let ask = s.draw_ask("")
+            s.asked.fetch(mut c, "practice", web.Request.post_json("/api/exchanges/${s.place.organize}/practice", ask))
         },
         .Practiced(reply) => match reply {
             .Ok(r) => match try std.json.decode<santa.Practice>(r.text()) {
@@ -306,12 +332,16 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             let .Ok(n) = try std.json.decode<santa.Never>(before) else { return }
             s.save_never(n.pairs, mut c)
         },
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            if heard_as(key, s.run.changes, move result) is .Some(m) { on(mut s, move m, mut c) }
+        },
     }
 }
 
 // Running an exchange. Nothing here works offline: it's only ever the server's latest.
 
-priv fn Running.looked(mut r: Running, reply: Result<web.Reply, web.FetchErr>) {
+priv fn Running.looked(mut r: Running, reply: Result<web.Response, web.NetError>) {
     match reply {
         .Ok(a) => match try std.json.decode<santa.Organizer>(a.text()) {
             .Ok(o) => r.org = Org { o },
@@ -409,7 +439,7 @@ priv fn State.change(mut s: State, method: web.Method, path: str, body: str, mut
     s.run.trouble = ""
     s.run.said = ""
     s.saving = true
-    c.fetch("changed", path, web.FetchOptions { method, body: .Json(body.clone()) })
+    s.asked.fetch(mut c, "changed", web.Request { method, url: path.clone(), body: .Json(body.clone()) })
 }
 
 priv fn State.save_never(mut s: State, pairs: Vec<santa.NeverPair>, mut c: web.Cmds<Msg>) {
@@ -450,7 +480,7 @@ priv fn State.submit(mut s: State, form: web.Form, mut c: web.Cmds<Msg>) {
 }
 
 /// The exchange as a change left it, or why the change wasn't made.
-priv fn State.changed(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut c: web.Cmds<Msg>) {
+priv fn State.changed(mut s: State, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<Msg>) {
     s.saving = false
     let r = match reply {
         .Ok(r) => r,
@@ -478,12 +508,7 @@ priv fn State.changed(mut s: State, reply: Result<web.Reply, web.FetchErr>, mut 
     s.run.org = Org { o }
 }
 
-pub fn part() -> web.Part<State, Msg, web.Empty> {
-    let p = web.Part.from("santa", init, draw, on)
-    web.Part.on_mount(move p, mount)
-}
-
-pub fn islands(mut b: web.Bundle) { b.add(part()) }
+pub fn app() -> web.App<State, Msg, ()> { web.App.from("santa", init, draw, on).on_mount(mount).listen(listen) }
 
 @export("bw_call")
-pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.abi.serve(islands, op, h, arg, input, mut out) }
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }
