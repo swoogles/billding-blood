@@ -233,7 +233,7 @@ take turns on this server (`Shelf.claim`). They go through `DANCE_GOOGLE_CLIENT_
 `https://dance.blood.billdingsoftware.com/api/calendar/google/callback`, which must be an authorized redirect URI of that client in Google Cloud.
 `dance/fixtures/google_fixtures.sc` makes the seal and state fixtures in `server/dance_google_tests.blood` with Scala's own code (`scala-cli run`).
 
-A piece's leader shares it with its dancers from "Share with dancers" on the home screen: a link (`/crew/<code>`, in `dance.crew_links`,
+A piece's leader shares it with its dancers from "Share with dancers" on the home screen: a link (`crew=<code>` on any of its addresses, such as `/?crew=<code>` or `/?show=videos&crew=<code>`; in `dance.crew_links`,
 `server/dance_crew.blood`) that opens that piece, with nobody signed in, as a dancer in only it sees it. Each piece is danced by a group of its own,
 so a link never shows another piece or the piece picker. Ticks and their own to-dos stay on the device, when to-dos are shown: they're
 hidden this year (`dance_ui.TODOS`), though still kept, served and reachable through MCP. The code is kept in a cookie and looked up

@@ -1,11 +1,11 @@
 /// Crew links, in `dance.crew_links`: a piece's leader shares one with its dancers, and whoever opens it watches that
-/// piece's videos and plays its music with nobody signed in. The code is kept in a cookie and looked up on every request,
+/// piece's videos and plays its music with nobody signed in. The code goes on any address of the app as `crew=<code>`,
+/// so a link can open any screen, or a part of a video. The code is kept in a cookie and looked up on every request,
 /// so a link turned off stops working at once. Someone signed in sees what they always do.
 namespace billding
 
 const DANCE_CREW: u32 = 726
 const DANCE_CREW_OFF: u32 = 727
-const DANCE_CREW_JOIN: u32 = 728
 
 /// The cookie with the code in it.
 priv const CREW: str = "dance_crew"
@@ -13,7 +13,6 @@ priv const CREW: str = "dance_crew"
 priv const SHOW_TODAY: str = "(now() AT TIME ZONE 'America/Denver')::date"
 
 pub fn dance_crew_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
-    work(mut b, .Get, "/crew/{code}", DANCE_CREW_JOIN)?
     work(mut b, .Post, "/api/dance/crew/{piece}", DANCE_CREW)?
     work(mut b, .Delete, "/api/dance/crew/{piece}", DANCE_CREW_OFF)?
 }
@@ -27,13 +26,26 @@ priv fn crew_link_of(code: str) -> Option<(str, u64)> needs { Db } fails { DbFai
     if found.rows.is_empty() { .None } else { .Some((text_at(found.rows[0], 0), number_at(found.rows[0], 1))) }
 }
 
-/// Opening a link: it's kept in this browser, and the app opens on its piece, or at the part of a video the link says.
-pub fn join_crew(config: Config, code: str, query: [u8]) -> http.Response needs { Db } {
+/// The query parameter a crew link's code comes in.
+pub const CREW_ASKED: str = "crew"
+
+/// An address with a crew code in it: the code is kept in this browser, and the same address opens without it, so it
+/// isn't left in their history or passed on. None for an address without one.
+pub fn join_crew(config: Config, req: http.Request) -> Option<http.Response> needs { Db } {
+    let pairs = query_of(req)
+    let code = asked(pairs, CREW_ASKED)
+    if code.is_empty() { return .None }
+    let rest: Vec<str> = []
+    for (k, v) in pairs { if k != CREW_ASKED { rest.push("${txt.url_part(k)}=${txt.url_part(v)}") } }
+    .Some(crew_door(config, code, if rest.is_empty() { "/" } else { "/?${std.text.join(rest, "&")}" }))
+}
+
+priv fn crew_door(config: Config, code: str, there: str) -> http.Response needs { Db } {
     let link = crew_link_of(code) catch { DbFailed {} => return db_down() }
     let .Some((_, seconds)) = link else {
         return page_of(404, "This link has stopped working", "", "<h1>This link has stopped working</h1><p>Ask whoever sent it for a new one.</p><p><a class=\"go\" href=\"/\">Move the Butte</a></p>")
     }
-    see("/${plain_query(query)}").with_added_header("Set-Cookie", cookie(config, CREW, code, seconds.to_i64()))
+    see(there).with_added_header("Set-Cookie", cookie(config, CREW, code, seconds.to_i64()))
 }
 
 /// What a crew link lets someone with nobody signed in have: their piece's view, videos, song and formations, only to
@@ -46,7 +58,7 @@ pub fn answer_crew(config: Config, req: http.Request, route: u32) -> Option<http
         if route == DANCE_VIEW {
             let all = dance.View { todos: dance_todos()?, videos: dance_videos([])?, music: dance_music()?, google: google_copies() }
             let theirs = all.for_crew(piece)
-            theirs.crew_path = "/crew/${cookie_in(config, req, CREW)}"
+            theirs.crew_code = cookie_in(config, req, CREW)
             http.Response.json(200, theirs).with_header("Cache-Control", "private, no-store")
         } else if route == DANCE_VIDEO {
             let whose = first_of(Db.query("dance-video-whose", "SELECT piece FROM dance.videos WHERE id = $$1 AND removed_at IS NULL", [t(asked)])?)
@@ -89,7 +101,7 @@ priv fn make_link(piece: str, me: str) needs { Db, std.sys.Random, std.sys.Stdio
 priv fn working_link(piece: str) -> Option<dance.CrewLink> needs { Db } fails { DbFailed } {
     let found = Db.query("dance-crew-working", "SELECT code, until::text FROM dance.crew_links WHERE piece = $$1 AND off_at IS NULL", [t(piece)])?
     if found.rows.is_empty() { return .None }
-    .Some(dance.CrewLink { piece: piece.clone(), path: "/crew/${text_at(found.rows[0], 0)}", until: text_at(found.rows[0], 1) })
+    .Some(dance.CrewLink { piece: piece.clone(), path: "/?$CREW_ASKED=${text_at(found.rows[0], 0)}", until: text_at(found.rows[0], 1) })
 }
 
 /// Turns off the piece's link, for everyone who has it. Twice is the same as once.

@@ -83,7 +83,8 @@ run(async person => {
   check('a leader makes a crew link', made.status() === 200, made.status())
   const code = sql(`SELECT code FROM dance.crew_links WHERE piece = 'uprising' AND off_at IS NULL`)
   const crew = await person('dance')
-  await crew.goto(`${crew.site}/crew/${code}`)
+  await crew.goto(`${crew.site}/?crew=${code}`)
+  check('the code leaves the address', !crew.url().includes('crew='), crew.url())
   await until('the piece, as a dancer in it', has(crew, 'Uprising music', 'Videos'), LONG)
   await until('and nothing of the other, nor any picking', lacks(crew, `Skates ${n}`, `Knee pads ${n}`, 'To-dos', 'Which pieces', 'Your pieces'))
   check('changing nothing', (await crew.api('POST', '/api/dance/crew/uprising', {})).status() === 401)
@@ -94,10 +95,12 @@ run(async person => {
   await crew.evaluate(() => { navigator.share = async it => { window.shared = it } })
   await inFilm(crew, 'Share this part')
   const sent = await until('shared', () => crew.evaluate(() => window.shared))
-  check('with the code in it', new URL(sent.url).pathname === `/crew/${code}` && sent.url.endsWith(`video=${id}&from=6&to=7.2`), sent.url)
+  check('with the code in it', new URL(sent.url).searchParams.get('crew') === code && /video=.*&from=6&to=7\.2$/.test(sent.url), sent.url)
   const friend = await person('dance')
   await friend.goto(sent.url)
   await until('opens at that part, with nobody signed in', async () => /0:06[\s\S]*0:07\.2/.test(await said(friend)) && await film(friend, 'v.currentTime >= 5.9 && v.currentTime < 7.5'), LONG)
+  check('the code left the address', !friend.url().includes('crew=') && friend.url().includes(`video=${id}`), friend.url())
+  check('a code that works no more says so', (await (await friend.context().request.get(`${friend.site}/?show=videos&crew=nope`)).text()).includes('This link has stopped working'))
   await friend.close()
 
   // The schedule and the calendars, Google's among them where it has made them.
