@@ -458,7 +458,8 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       const box = screen.querySelector('.counts')
       const left = corner[1] === 'l', low = corner[0] === 'b'
       // A phone held upright has a band under a wide picture: the part, its buttons and the speeds go there.
-      const banded = full && H - y - h - CONTROLS >= BAND
+      // By the controls' own height: the few seconds they stand above the browser's notice don't change the layout.
+      const banded = full && H - y - h - controls.offsetHeight >= BAND
       if (banded !== !band.hidden) {
         band.hidden = !banded
         screen.classList.toggle('banded', banded)
@@ -466,6 +467,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
         else toBand.forEach((el, i) => spots[i].after(el))
       }
       if (banded) Object.assign(band.style, { top: `${y + h + 12}px`, bottom: `${CONTROLS + 8}px` })
+      chip.style.bottom = `${CONTROLS + 8}px`
       const put = (el, onLeft, under) => {
         const tall = el.offsetHeight
         const top = !under ? (y >= tall + 16 ? y - tall - 8 : y + 8) : (banded ? y + h - tall - 8 : H - y - h >= tall + 16 ? y + h + 8 : y + h - tall - 8 - CONTROLS)

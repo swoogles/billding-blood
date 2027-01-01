@@ -133,13 +133,22 @@ run(async person => {
   const end = dock.getByRole('button', { name: 'Drag the loop end' }), e = await end.boundingBox()
   await p.mouse.move(e.x + e.width / 2, e.y + e.height / 2)
   await p.mouse.down()
-  await p.mouse.move(e.x + e.width / 2 + 40, e.y + e.height / 2, { steps: 4 })
+  await p.mouse.move(e.x + e.width / 2 + 80, e.y + e.height / 2, { steps: 4 })
   await p.mouse.up()
   await until('a longer part', async () => /⟲ 0:03 – 0:0[7-9]/.test(await chip.innerText()))
   await dock.getByRole('button', { name: 'Loop: stop' }).click()
   await until('no longer going round', async () => await chip.getByRole('button', { name: 'Again', exact: true }).count() === 1)
   await chip.getByRole('button', { name: 'Clear the loop' }).click()
   await until('cleared', async () => await chip.isHidden() && await dock.getByRole('button', { name: 'Loop: start here' }).count() === 1)
+  // The bar is always the whole width, however many buttons there are: sideways, and upright on a phone too short for
+  // the band, where Repeat this 8 is beside ⟲.
+  const wide = async () => { const a = await dock.locator('.along').boundingBox(), s = await screen.boundingBox(); return a.width >= s.width - 40 }
+  await until('the whole width, sideways', wide)
+  await p.setViewportSize({ width: 400, height: 700 })
+  await until('upright with no band', async () => await band.isHidden() && await dock.getByRole('button', { name: 'Repeat this 8' }).isVisible())
+  await until('the whole width, upright', wide)
+  await shot(p, 'dance-film-short-phone')
+  await p.setViewportSize({ width: 860, height: 400 })
   // Starting one, the chip says how to end it, in full.
   await dock.getByRole('button', { name: 'Loop: start here' }).click()
   await until('how to end it', async () => /^Loop from 0:\d\d(\.\d)?\. Tap ⟲ again where it ends\.$/.test(await chip.locator('span').innerText()))
