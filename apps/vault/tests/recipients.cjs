@@ -63,7 +63,7 @@ async function fingerprint(p) {
 const tiles = p => p.evaluate(() => [...document.querySelectorAll('button.tile')].map(b => b.querySelector('img')?.alt ?? b.querySelector('.name')?.textContent ?? ''))
 const shows = (p, ...names) => async () => { const all = await tiles(p); return names.every(n => all.includes(n)) }
 const open = (p, name) => p.locator(`button.tile:has(img[alt="${name}"]), button.tile:has(.name:text-is("${name}"))`).click()
-const sheet = p => p.locator('dialog.sheet').innerText().catch(() => '')
+const sheet = p => p.locator('dialog.sheet').allInnerTexts().then(t => t.join('\n'))
 const inFilm = (p, name) => p.locator('#film').getByRole('button', { name, exact: true }).click()
 const film = (p, f) => p.evaluate(f => Function('v', `return ${f}`)(document.querySelector('#film video')), f)
 const count = q => Number(sql(q))
