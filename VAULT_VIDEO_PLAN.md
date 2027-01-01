@@ -66,7 +66,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V16 | OPEN | V15,V19,V20,V23 | worker | migrations,multipart,server-tests,vault-ui,vault-tests | - | Raise cap together |
 | V17 | OPEN | V16 | human | devices | - | Physical device evidence |
 | V18 | OPEN | V17 | lead | docs | - | Close out with measured limits |
-| V19 | CLAIMED | V15 | worker | multipart,server-tests | plan-vault-video-V19 | Haiku on 6641660; finish patience and retry-safe publish; S/M |
+| V19 | DONE | V15 | worker | multipart,server-tests | plan-vault-video-V19 | List 20 s a page, complete 120 s, client finish 240 s; lost completion publishes once. Timings unmeasured: V23. |
 | V20 | OPEN | V15 | worker | share-in,vault-ui | - | Bound and clear share-in staging |
 | V21 | DONE | V15 | worker | bucket-cors | plan-vault-video-V21 | Managed rule exposes Content-Range and Accept-Ranges, updated in place; 9 mocked tests. Not applied: V22. |
 | V22 | OPEN | V21 | human | bucket-ops | - | Apply CORS and authorize a test bucket |
@@ -214,7 +214,9 @@ controlled test bucket (synthetic data only) and a cost ceiling for V23: about 6
 With V22's bucket and credentials kept out of the repository: from the Vault origin, a signed range
 GET returns 206 with a readable Content-Range; an expired link is refused; a multipart upload of more
 than 1,000 parts lists across pages and completes within V19's patience; abort leaves nothing billed;
-V10 saves a synthetic file end to end. Record timings and costs, delete everything, then V16.
+V10 saves a synthetic file end to end. Measure list and complete times against V19's 20 s and 120 s,
+and confirm a finish lasting over 60 s passes Fly's proxy and the server's own request handling to the
+client (V19's 240 s). Record timings and costs, delete everything, then V16.
 
 ### V17 — HUMAN: long playback and saving
 Record browser/OS, available space, transfer bytes and result per case on Pixel Chrome, iPhone Safari
@@ -561,3 +563,15 @@ says why. 9 tests with the mocked CLI; no bucket or credentials touched. V22 (op
 `node tools/bucket-cors.mjs --bucket "$BUCKET_NAME"`, check the managed rule's ExposeHeaders go from
 [Content-Length, ETag] to the four and nothing else changes, then add
 `--apply "--confirm-bucket=$BUCKET_NAME"`.
+
+2027-01-01 · V19 CLAIMED → REVIEW → DONE on landing · plan-vault-video-V19, Haiku, Opus review.
+Worker e852e41: `multipart_request` takes a patience; ListParts 20 s a page, CompleteMultipartUpload
+120 s, all other bucket calls keep 5 s. `web/files.js` finish waits `FINISH_MS` 240 s (3 pages × 20 +
+120 = 180 s). A 404 from completion with the object present publishes (a lost reply), as the listing's
+404 already did; `vault_publish` is idempotent. The `FOR UPDATE` lock stays across list and complete
+on purpose (a cancel between could abort an upload S3 is completing); documented. The stand-in delays
+complete 6.5 s in `e2e/multipart.cjs` and the 20 GB section still finishes (fails with 5 s); S adds a
+finish the device gave up on at 1 s, completed at 6 s, retried to 204 with one item. Risks: budgets
+unmeasured; a finish can hold a worker and its row ~180 s; a 10,000-part object would exceed 240 s
+(V16 stays at 20 GB); the completion-404 branch isn't reached by a test. Lead reran multipart and S
+(all good, 0 FAIL) after a rebuild; ship check 827 Blood, 115 suites.
