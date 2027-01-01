@@ -9,6 +9,24 @@
 - Other agents use the same Postgres too. Test and experiment on a database of your own, never on `billding_blood`: the browser tests make and drop theirs (`node e2e/all.cjs --changed` while working, or one suite by itself; `ship` runs the ones your change can break, and there's no need to run every one first), and `node e2e/copies.cjs make <what>` gives you one for anything else, with `node e2e/copies.cjs port` for a server of your own. Drop it when you're done.
 - This repository is public: no secrets, family details or real people in code, tests or commits.
 
+## Publish prototypes privately
+
+For a standalone HTML prototype, use Tailscale Serve on the development Mac. Keep drafts outside the public repository.
+Use a drawn dancer for Dance, never real footage. No secrets or personal details. Use inline scripts and styles and
+`<link rel="stylesheet" href="/next/theme.css">` for the shared theme. The prototype server blocks external resources.
+
+- `node tools/prototype.mjs ~/path/to/sketch.html` publishes one file, refreshes the theme, and prints its private HTTPS link.
+  Use a short lowercase filename with digits or hyphens. The same filename updates the same link. Give the page a `<title>`
+  for the index at `/`. Share the link with the requester only; anyone with tailnet access to this service can read it.
+- To revise a published prototype, copy it from `~/Library/Application Support/billding-prototypes/site/` to a private draft,
+  edit and republish. Remove its HTML file from `site/` to take it down. Keep this folder free of other files.
+- A prototype alone needs no git commit, app build or Fly deployment. Never put it in `apps/*/public/` or enable Funnel.
+  Changes to repository code, including the publishing tool, still follow the normal release process above.
+- If unreachable, check `tailscale serve status` for HTTPS port 8443 forwarding to `127.0.0.1:18443`, and
+  `launchctl print gui/$(id -u)/com.billdingsoftware.prototypes`. The Mac must be awake, logged in and connected.
+  The LaunchAgent runs a copy of `tools/prototype.mjs --serve` in the folder above `site/`. After server changes,
+  update that copy and run `launchctl kickstart -k gui/$(id -u)/com.billdingsoftware.prototypes`.
+
 ## Post a highlight when Blood shines
 
 https://highlights.blood.billdingsoftware.com shows small pieces of this repository that show off the Blood language. **Adding to it is part
