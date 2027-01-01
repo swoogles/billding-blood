@@ -9,7 +9,7 @@ const { homedir } = require('os')
 const { join } = require('path')
 const { promisify, isDeepStrictEqual } = require('util')
 const { url } = require('./copies.cjs')
-const { run, sql, check, until, held, down, up, serverErrors, serverLog, DB, PORT } = require('./harness.cjs')
+const { run, sql, check, until, held, down, up, serverErrors, serverLog, mail, nap, DB, PORT } = require('./harness.cjs')
 
 const RP = 'vault.localhost', ORIGIN = `http://${RP}:${PORT}`
 const sha = b => crypto.createHash('sha256').update(b).digest()
@@ -85,7 +85,7 @@ const anyone = async (path, from = '198.51.100.1') => {
 
 run(async person => {
   const api = async (p, method, path, data) => { const r = await p.api(method, path, data); return { status: r.status(), body: await r.json().catch(() => null), headers: r.headers() } }
-  sql('DELETE FROM vault.uploads; DELETE FROM vault.links; DELETE FROM vault.clips; DELETE FROM vault.items; DELETE FROM vault.passkeys')
+  sql('DELETE FROM vault.uploads; DELETE FROM vault.video_grants; DELETE FROM vault.links; DELETE FROM vault.clips; DELETE FROM vault.items; DELETE FROM vault.passkeys')
 
   const stranger = await person('vault', 'fam@example.com', '/api/me')
   for (const [method, path] of [['GET', '/api/vault'], ['POST', '/api/vault/passkeys/options'], ['POST', `/api/vault/items/${ITEM}/links`], ['GET', '/api/vault/trash']]) {
@@ -217,6 +217,80 @@ run(async person => {
   check('only what is in the trash can be restored', (await api(member, 'POST', `/api/vault/items/${ITEM}/restore`)).status === 404)
   check('no token or link is logged', ![token, later, gone].some(t => serverLog().includes(t)))
 
+  // Invitations over HTTP: members manage them behind the unlock, and only the named account, signed in on this host,
+  // gets anything from one. Everyone else, an admin too, gets the same empty 404.
+  const invited = await api(member, 'POST', `/api/vault/items/${SECOND}/grants`, { email: SECOND_RECIPIENT })
+  const watch = `/watch/${invited.body?.id}`, media = id => `/api/vault/received/${id}/media`
+  check('a member invites someone to one video, with a link to pass on', invited.status === 200 && invited.body.recipient === SECOND_RECIPIENT &&
+    invited.body.item === SECOND && invited.body.link === ORIGIN + watch && invited.headers['cache-control'] === 'private, no-store', invited)
+  check('not an address, or not a video, is refused', (await api(member, 'POST', `/api/vault/items/${SECOND}/grants`, { email: 'nope' })).status === 400 &&
+    (await api(member, 'POST', `/api/vault/items/${PHOTO}/grants`, { email: SECOND_RECIPIENT })).status === 404)
+  const working = (await api(member, 'GET', '/api/vault/grants')).body.grants
+  check('the member sees each invitation still working', working.some(g => g.id === invited.body.id && g.link === invited.body.link) &&
+    working.some(g => g.id === otherVideo.id), working)
+  check('locked, invitations need unlocking too', await (async () => {
+    const locked = await person('vault', MEMBER, '/api/me')
+    return (await api(locked, 'GET', '/api/vault/grants')).status === 423 && (await api(locked, 'POST', `/api/vault/items/${SECOND}/grants`, { email: SECOND_RECIPIENT })).status === 423
+  })())
+
+  const out = await fetch(ORIGIN + watch, { redirect: 'manual' })
+  check('signed out, an invitation goes to sign in and comes back to it', out.status === 303 &&
+    out.headers.get('location') === `/auth/signin?return=${encodeURIComponent(watch)}` &&
+    out.headers.get('cache-control') === 'private, no-store' && out.headers.get('referrer-policy') === 'no-referrer', out.headers.get('location'))
+  check('and never anywhere the request says', (await anyone('/watch/not-a-grant')).location === '/auth/signin?return=%2F')
+  check('signed out, its data is 401', (await anyone(media(invited.body.id))).status === 401)
+  const guest = await person('vault', SECOND_RECIPIENT, watch)
+  check('signed in as the recipient, they land on it', guest.url().endsWith(watch) && (await guest.content()).includes('second.mp4'))
+  const theirs2 = await api(guest, 'GET', media(invited.body.id))
+  check('and get that video and nothing more', theirs2.status === 200 && isDeepStrictEqual(theirs2.body, {
+    item: SECOND, name: 'second.mp4', mime: 'video/mp4', bytes: 17, width: 640, height: 480, duration: 4.5, until: invited.body.until,
+  }) && theirs2.headers['cache-control'] === 'private, no-store' && theirs2.headers['referrer-policy'] === 'no-referrer', theirs2)
+  const page2 = await guest.request.get(ORIGIN + watch)
+  check('the page may not be framed, indexed or load from elsewhere', /frame-ancestors 'none'/.test(page2.headers()['content-security-policy']) &&
+    /script-src 'self'/.test(page2.headers()['content-security-policy']) && page2.headers()['x-robots-tag'] === 'noindex')
+  for (const [method, path, data] of [['GET', '/api/vault'], ['GET', '/api/vault/grants'], ['POST', `/api/vault/items/${SECOND}/links`],
+    ['POST', `/api/vault/items/${SECOND}/clips`, { from: 0, to: 1 }], ['POST', `/api/vault/items/${SECOND}/grants`, { email: 'x@example.com' }], ['DELETE', `/api/vault/items/${SECOND}`]]) {
+    check(`the recipient cannot ${method} ${path}`, (await api(guest, method, path, data)).status === 403)
+  }
+  const refusedAlike = async (p, path) => { const r = await p.api('GET', path); return r.status() === 404 && (await r.text()) === '' }
+  check('a forwarded invitation shows them nothing', await refusedAlike(guest, media(otherVideo.id)) && await refusedAlike(guest, `/watch/${otherVideo.id}`))
+  check('nor the member who made it, nor an admin', await refusedAlike(member, media(invited.body.id)) && await refusedAlike(other, media(invited.body.id)) &&
+    await refusedAlike(other, watch))
+  check('nor anything not an invitation', await refusedAlike(guest, '/watch/not-a-grant') && await refusedAlike(guest, media(crypto.randomUUID())))
+  sql(`UPDATE vault.video_grants SET expires_at = now() - interval '1 second' WHERE id = '${invited.body.id}'`)
+  check('an expired invitation shows nothing', await refusedAlike(guest, media(invited.body.id)) && await refusedAlike(guest, watch))
+  const again = (await api(member, 'POST', `/api/vault/items/${SECOND}/grants`, { email: SECOND_RECIPIENT })).body
+  check('invited again, a new invitation works', again.id !== invited.body.id && (await api(guest, 'GET', media(again.id))).status === 200)
+  check('stopping one invitation', (await api(member, 'DELETE', `/api/vault/grants/${again.id}`)).status === 204 &&
+    (await api(member, 'DELETE', `/api/vault/grants/${again.id}`)).status === 404)
+  check('stops it at once, page and data', await refusedAlike(guest, media(again.id)) && await refusedAlike(guest, `/watch/${again.id}`))
+
+  // Someone not let into Vault is emailed a sign-in link only on their way to an invitation of theirs that's working.
+  const THIRD = 'third@example.com'
+  const third = (await api(member, 'POST', `/api/vault/items/${SECOND}/grants`, { email: THIRD })).body
+  const mailedTo = async (email, at) => {
+    const p = await person('vault', undefined, at), before = mail.length
+    const form = p.locator('form[action^="/email/send"]')
+    await form.locator('input[name=email]').fill(email)
+    await form.locator('button').click()
+    await until('the same answer either way', async () => (await p.content()).includes('Check your email'))
+    await nap(300)
+    await p.close()
+    return mail.slice(before).some(m => m.to.includes(email))
+  }
+  check('the invited person is emailed a link to sign in', await mailedTo(THIRD, `/watch/${third.id}`))
+  check('not someone else on their way to it', !await mailedTo('outsider@example.com', `/watch/${third.id}`))
+  check('nor the invited person on their way anywhere else in Vault', !await mailedTo(THIRD, '/auth/signin?return=%2F'))
+  await api(member, 'DELETE', `/api/vault/grants/${third.id}`)
+  check('nor once the invitation is stopped', !await mailedTo(THIRD, `/watch/${third.id}`))
+  check('no invitation is logged', ![invited.body.id, again.id, third.id].some(id => serverLog().includes(id)))
+
+  let tooMany = -1
+  for (let i = 0; i < 125 && tooMany < 0; i++) if ((await anyone(`/watch/${crypto.randomUUID()}`, '203.0.113.9')).status === 429) tooMany = i
+  check('opening invitations is refused after 120 in a minute from one address', tooMany === 120, tooMany)
+  const firstOne = await person('vault', FIRST_RECIPIENT, '/api/me')
+  check('the first recipient can open the restored video', (await api(firstOne, 'GET', media(restored.id))).status === 200)
+
   // Guessing at links gets nowhere: 120 a minute from one address, and that address only.
   let refused = -1
   for (let i = 0; i < 125 && refused < 0; i++) if ((await anyone(`/s/${b64(crypto.randomBytes(32))}`, '203.0.113.7')).status === 429) refused = i
@@ -225,6 +299,7 @@ run(async person => {
 
   // After 30 days in the trash it goes for good, row and files, when the vault is next opened; a clip cut from it stays.
   check('trash the restored video again before purging it', (await api(member, 'DELETE', `/api/vault/items/${ITEM}`)).status === 204)
+  check('and its invitation shows nothing', await refusedAlike(firstOne, media(restored.id)) && await refusedAlike(firstOne, `/watch/${restored.id}`))
   sql(`UPDATE vault.items SET deleted_at = now() - interval '31 days' WHERE id = '${ITEM}'`)
   const [old, recent, clip] = [7, 8, 9].map(k => `00000000-0000-4000-8000-00000000000${k}`)
   for (const i of [old, recent]) {

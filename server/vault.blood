@@ -85,6 +85,7 @@ pub fn vault_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     vault_upload_routes(mut b)?
     vault_share_routes(mut b)?
     vault_trash_routes(mut b)?
+    vault_grant_routes(mut b)?
 }
 
 /// Who unlocked the vault in this browser, and until when (seconds since 1970).
@@ -377,6 +378,8 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         vault_restore(req.param(0) ?? "", who)?
     } else if route == VAULT_TRASH {
         vault_trash(config, now)?
+    } else if route == VAULT_GRANT_MAKE || route == VAULT_GRANTS || route == VAULT_GRANT_STOP {
+        vault_grant_answer(config, req, route, who)?
     } else {
         vault_upload(config, req, route, who)?
     };

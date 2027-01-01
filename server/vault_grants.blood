@@ -1,5 +1,111 @@
-/// Invitations to one video for one verified account.
+/// Invitations to one video for one verified account. Members manage them behind the unlock; the recipient's routes
+/// come before the membership gate, and show the video only to the account it names, signed in on the Vault host.
 namespace billding
+
+const VAULT_GRANT_MAKE: u32 = 1527
+const VAULT_GRANTS: u32 = 1528
+const VAULT_GRANT_STOP: u32 = 1529
+const VAULT_WATCH: u32 = 1530
+const VAULT_RECEIVED: u32 = 1531
+
+/// How often one address may open invitations in a minute, as for public links.
+priv const RECEIVED_PER_MINUTE: u64 = 120
+
+pub fn vault_grant_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Post, "/api/vault/items/{id}/grants", VAULT_GRANT_MAKE)?
+    work(mut b, .Get, "/api/vault/grants", VAULT_GRANTS)?
+    work(mut b, .Delete, "/api/vault/grants/{id}", VAULT_GRANT_STOP)?
+    work(mut b, .Get, "/watch/{grant}", VAULT_WATCH)?
+    work(mut b, .Get, "/api/vault/received/{grant}/media", VAULT_RECEIVED)?
+}
+
+/// A route a named recipient uses, answered before the membership gate.
+pub fn is_vault_received(route: u32) -> bool { route == VAULT_WATCH || route == VAULT_RECEIVED }
+
+/// A grant as the member who shares it sees it, with the invitation to pass on.
+@derive(std.Json)
+priv struct GrantShown { id: str, item: str, name: str, recipient: str, until: str, link: str }
+
+@derive(std.Json)
+priv struct GrantsShown { grants: Vec<GrantShown> }
+
+@derive(std.Json)
+priv struct GrantAsked { email: str = "" }
+
+priv fn grant_shown(config: Config, g: Grant) -> GrantShown {
+    GrantShown { id: g.id.clone(), item: g.item.clone(), name: g.name.clone(), recipient: g.recipient.clone(), until: g.until.clone(), link: "${site_url(config, "vault")}/watch/${g.id}" }
+}
+
+/// A member's grant routes, once `answer_vault` has checked the unlock. Neither the recipient nor the invitation is logged.
+pub fn vault_grant_answer(config: Config, req: http.Request, route: u32, who: str) -> http.Response
+    needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal }
+{
+    if route == VAULT_GRANT_MAKE {
+        let made = make_grant(req.param(0) ?? "", sent<GrantAsked>(req)?.email, who)?
+        log("info", "vault-grant", "invited someone to ${made.item}", "")
+        http.Response.json(200, grant_shown(config, made))
+    } else if route == VAULT_GRANTS {
+        http.Response.json(200, GrantsShown { grants: active_grants()?.map { g => grant_shown(config, g) } })
+    } else {
+        revoke_grant(req.param(0) ?? "")?
+        log("info", "vault-grant", "stopped an invitation", "")
+        http.Response.status(204)
+    }
+}
+
+/// Whether `back` is exactly one invitation's page, and `email` is its recipient while it's active: the only way
+/// someone not let into Vault is emailed a sign-in link for it.
+pub fn invited_to_watch(back: str, email: str) -> bool needs { Db } fails { DbFailed } {
+    if !back.starts_with("/watch/") { return false }
+    let id = back[7..back.len()].clone()
+    if !is_uuid(id) || "/watch/$id" != back { return false }
+    received_video(id, email)?.is_some()
+}
+
+/// What the recipient's page asks for. V08 adds the account, version and links to play and save.
+@derive(std.Json)
+priv struct ReceivedMedia {
+    item: str, name: str, mime: str, bytes: u64,
+    width: Option<u64>, height: Option<u64>, duration: Option<f64>, until: str,
+}
+
+/// The recipient's page and what it asks for. Only the signed-in account the grant names gets anything; anyone else,
+/// admins too, gets the same empty 404 as for an invitation that never was.
+pub fn vault_received(config: Config, req: http.Request, route: u32, grant: str) -> http.Response needs { Db, Shelf, std.sys.Clock } {
+    let from = req.header("Fly-Client-IP") ?? "local"
+    if !Shelf.allow("vault-received $from", seconds_now(), RECEIVED_PER_MINUTE, 60) { return received_answer(http.Response.text(429, "")) }
+    let .Some(who) = signed_in(config, req, "vault") else {
+        if route == VAULT_RECEIVED { return received_answer(http.Response.text(401, "")) }
+        // Back to this invitation's own page, put together here, never what the request says.
+        let back = if is_uuid(grant) { "/watch/$grant" } else { "/" }
+        return received_answer(see("/auth/signin?return=${txt.url_part(back)}"))
+    }
+    let found = try received_video(grant, canonical_email(who))
+    let .Ok(video) = found else { return received_answer(http.Response.text(503, "")) }
+    let .Some(v) = video else { return received_answer(http.Response.text(404, "")) }
+    if route == VAULT_RECEIVED {
+        return received_answer(http.Response.json(200, ReceivedMedia {
+            item: v.item.clone(), name: v.name.clone(), mime: v.mime.clone(), bytes: v.bytes,
+            width: v.width, height: v.height, duration: v.duration, until: v.until.clone(),
+        }))
+    }
+    received_answer(watch_page(config, v))
+}
+
+/// Until V12 brings the player: what was shared, and until when. Nothing about the vault or anything else in it.
+priv fn watch_page(config: Config, v: GrantedVideo) -> http.Response {
+    let bucket = if config.bucket is .Some(b) { " ${if b.open { "http" } else { "https" }}://${b.name}.${b.host}" } else { "" }
+    let html = """
+        <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content=noindex><title>Shared video</title><h1>${escaped(v.name)}</h1><p>Shared with you until ${escaped(v.until)}.</p></html>
+        """
+    http.Response.text(200, html).with_content_type("text/html; charset=utf-8")
+        .with_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self' blob:$bucket; connect-src 'self'$bucket; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        .with_header("X-Robots-Tag", "noindex")
+}
+
+priv fn received_answer(r: http.Response) -> http.Response {
+    r.clone().with_header("Cache-Control", "private, no-store").with_header("Referrer-Policy", "no-referrer")
+}
 
 @derive(std.Json)
 pub struct Grant {
