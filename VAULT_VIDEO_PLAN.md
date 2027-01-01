@@ -58,7 +58,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V08 | OPEN | V06,V04 | worker | grants,server-tests | - | Renewable media descriptors |
 | V09 | DONE | V01,V04 | worker | local-store | plan-vault-video-V09 | web/local-media.js; local_media passed Chromium and WebKit. V10 must lock per scope, measure write cost, avoid partial user files. |
 | V10 | OPEN | V09,V08 | worker | transfer | - | Resume range writes |
-| V11 | CLAIMED | V09,V02 | worker | player,dance-tests | plan-vault-video-V11 | Haiku on 6f4e63b; local file source in web/film.js without network fallback; D |
+| V11 | DONE | V09,V02 | worker | player,dance-tests | plan-vault-video-V11 | film.local, localError, keepOnStop in web/film.js; D plus film_local in both browsers. V12 wires Vault. |
 | V12 | OPEN | V08,V11,V07 | worker | vault-ui,vault-tests | - | Recipient player and stream renewal |
 | V13 | OPEN | V10,V12 | worker | vault-ui,vault-tests | - | Save, reconnect and remove |
 | V14 | OPEN | V13 | worker | vault-tests,bucket-tests | - | Prove zero media requests |
@@ -402,3 +402,12 @@ refuses a complete copy (`exists`). For V10: hold a Web Lock per scope (the modu
 in Chromium, so measure on a large file and batch; a user-picked handle shows partial bytes, so stage
 in OPFS or label it unresumable; every resolve rehashes the whole file (≈1 GB for 2 h). Ship check
 793 Blood, 97 suites (five flaky on retry under concurrent load); lead reran local_media clean.
+
+2027-01-01 · V11 CLAIMED → REVIEW → DONE on landing · plan-vault-video-V11, Haiku, Opus review.
+Worker 8c8087b: `film.local` plays only from its object URL (no keptFile, fetchWhole, stream, retry or
+expiry refresh); a local error calls `localError`, says so and fetches nothing; `letGo` revokes the URL
+and detaches listeners on error, replacement and close. `keepOnStop` keeps the part on Stop (Resume,
+✕ Clear); Dance's default Stop still clears. Under `keepOnStop` Stop also pauses the video; V12 confirms
+that reads right in Vault. New `apps/dance/tests/film_local.cjs` asserts zero media requests after
+show(). Lead reran film, film_local, film_counts and film_medley in Chromium and WebKit: all good.
+Ship check 809 Blood, 36 suites.
