@@ -56,7 +56,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V06 | DONE | V05 | lead | grants,auth,server-tests | plan-vault-video-V06 | Member grant routes and recipient /watch, /api/vault/received; S all good, ship check passed. V07 and V08 next. |
 | V07 | OPEN | V06 | worker | vault-ui,vault-tests | - | Share and revoke |
 | V08 | OPEN | V06,V04 | worker | grants,server-tests | - | Renewable media descriptors |
-| V09 | OPEN | V01,V04 | worker | local-store | - | File handles and quota |
+| V09 | CLAIMED | V01,V04 | worker | local-store | plan-vault-video-V09 | Haiku on 8537073; web/local-media.js per V01 with synthetic-file tests |
 | V10 | OPEN | V09,V08 | worker | transfer | - | Resume range writes |
 | V11 | OPEN | V09,V02 | worker | player,dance-tests | - | Local source before stream |
 | V12 | OPEN | V08,V11,V07 | worker | vault-ui,vault-tests | - | Recipient player and stream renewal |
