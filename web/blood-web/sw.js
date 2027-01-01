@@ -19,10 +19,24 @@ self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
     .then(() => self.skipWaiting(), e => caches.delete(CACHE).then(() => { throw e }))))
 
+// A release that replaces another takes every open page of the app: the page reloads itself onto it (web/blood-web/start.js), and
+// any still on the old one a moment later, whose code is too old to know how or never started, is sent there from here. The first
+// release on a device replaces nothing.
+const NUDGE = 3_000
 const canvas = k => FROM.length && (k.startsWith('release-') || k.startsWith('billding-'))
-self.addEventListener('activate', e => e.waitUntil(
-  caches.keys().then(all => Promise.all(all.filter(k => k.startsWith(`${NAME}-`) && k !== CACHE && k !== DATA || canvas(k)).map(k => caches.delete(k))))
-    .then(() => self.clients.claim())))
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  const old = (await caches.keys()).filter(k => k.startsWith(`${NAME}-`) && k !== CACHE && k !== DATA || canvas(k))
+  await Promise.all(old.map(k => caches.delete(k)))
+  await self.clients.claim()
+  if (!old.length) return
+  const open = new Set((await self.clients.matchAll({ type: 'window' })).map(c => c.id))
+  // Not waited for: a page reloading is held until this worker has activated. One that reloaded is a new client.
+  new Promise(go => setTimeout(go, NUDGE)).then(() => self.clients.matchAll({ type: 'window' }))
+    .then(now => { for (const c of now) if (open.has(c.id)) c.navigate(c.url).catch(() => {}) })
+})()))
+
+// Which release this is, for a page making sure it's the server's (web/blood-web/start.js).
+self.addEventListener('message', e => { if (e.data === 'version') e.ports[0]?.postMessage(VERSION) })
 
 const under = (list, path) => list.some(k => k.endsWith('/') ? path.startsWith(k) : path === k)
 

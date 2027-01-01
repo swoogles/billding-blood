@@ -135,12 +135,12 @@ The bar, sign-in, access, offline, installing, live updates, notices and new ver
   open, traps or hasn't drawn 20 seconds after loading has the page reload once a minute at most, then say so with a Reload button
   (offline, that it isn't kept on the device yet). `e2e/page_trouble.cjs` tests it.
   Zooming must never change the page's size: `visualViewport.height` shrinks with it, so multiply by its `scale`.
-- New releases follow the Scala apps' rule (`web/install.js`). Each is fetched behind the one in use, and taken by itself when the app is opened, or
-  come back to after 30 seconds away, before it's touched. If someone is using the app it waits as "Update" in the bar. A request that fails also
-  has the page look for a release, since an old page is the likely reason. Nothing reloads while it would lose something (`busy`).
-  Blood-web pages have no Update button (`web/blood-web/start.js`): they look for a release when opened, shown again, back online and every minute,
-  and reload onto it as soon as all of it has come, whatever is going on. The Account menu says when this device got the release it's
-  on and last looked, with "Check for updates" to look now.
+- Everyone is on the newest release within minutes of it going out, with nothing to tap. A page looks for one when opened, shown again,
+  back online and every minute, and reloads onto it as soon as all of it has come. Blood-web pages (`web/blood-web/start.js`) reload
+  whatever is going on; the worker (`web/blood-web/sw.js`) sends on any open page that didn't reload itself, however old its code. A page
+  still not on the server's release after 3 minutes (a file that won't come, no room on the device) drops its worker and loads from the
+  server, at most once in 10 minutes. The Account menu says when this device got the release it's on and last looked, with "Check for
+  updates". Home, Physics and Traffic's highway (`web/install.js`) do the same, but wait while a run would be lost (`busy`).
 - Emailed links go only to somebody known: an admin, someone with a grant or who has signed in before, on their way to an open Sayings invite, or in a gift exchange.
 - "Ask Claude about this screen", in an admin's account menu, opens a new Claude Code session on this repository with the screen's address
   in the prompt. A page can't pass a picture along, so the screenshot is attached there.

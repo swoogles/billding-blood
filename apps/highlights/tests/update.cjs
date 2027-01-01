@@ -53,17 +53,40 @@ async function until(what, f, ms = 8000) {
     await p.reload()
     await until('and opens again, whole', async () => await says(all[0].title) && await says(all[0].file))
 
+    // A page of the app with none of its code, so nothing to reload itself with, as a page whose code is too old or never started.
+    put('plain.html', '<!doctype html><title>plain</title><script>window.mark = 1</script>')
+    const q = await p.context().newPage()
+    await q.goto(`${site.url}/plain.html`)
+    await until("a page with none of the app's code is in the worker's charge too", () => q.evaluate(() => !!navigator.serviceWorker.controller))
+    await q.evaluate(() => { window.mark = 2 })
+
     // Its code comes after all: the open reader, looked at again, takes the whole release and reloads onto it by itself.
     fs.renameSync(`${dir}/highlights.wasm.away`, `${dir}/highlights.wasm`)
     fs.renameSync(`${dir}/highlights.wasm.gz.away`, `${dir}/highlights.wasm.gz`)
     await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await until('once all of it comes, the next release is kept in place of the last', async () => await kept() === 'highlights-next')
     await until('and the open reader reloads onto it', async () => await says(all[1].title) && !(await says(all[0].title)))
+    await until('and the worker sends the page with none of its code there too', () => q.evaluate(() => window.mark === 1), 10000)
+    await q.close()
     // The Account menu says it came just now, and looks again when asked.
     await p.getByRole('button', { name: 'Account' }).click()
     await until('the menu says it was updated just now', async () => /Updated just now/.test(await p.locator('#account').innerText()))
     await p.locator('#account').getByRole('button', { name: 'Check for updates' }).click()
     await until('and, asked, that it is up to date', async () => /Up to date/.test(await p.locator('#account').innerText()) && /checked just now/.test(await p.locator('#account').innerText()))
+    await p.keyboard.press('Escape')
+
+    // A release the worker can never keep whole, as when a file won't come or there's no room: the page knows it's behind, and
+    // once it has been for long enough, lets the worker go and opens the server's release from the server.
+    put('highlights.json', JSON.stringify(all.slice(2)))
+    put('sw.js', sw.replace(/const VERSION = '[0-9a-f]+'/, "const VERSION = 'third'").replace('FILES = [', "FILES = ['/missing.js', "))
+    await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await until('the page knows it is behind', () => p.evaluate(() => JSON.parse(localStorage.getItem('highlights-behind'))?.theirs === 'third'))
+    check('and stays on the release it has, for now', await says(all[1].title) && await kept() === 'highlights-next')
+    await p.evaluate(() => localStorage.setItem('highlights-behind', JSON.stringify({ theirs: 'third', since: 0 })))
+    await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await until("behind for long enough, it opens the server's release", async () => await says(all[2].title) && !(await says(all[1].title)), 15000)
+    check('from the server, with no worker in the way', await p.evaluate(() => !navigator.serviceWorker.controller))
+    check('and once, not over and over', await p.evaluate(() => !!localStorage.getItem('highlights-afresh')))
   } catch (e) {
     bad++
     console.log('stopped:', e)

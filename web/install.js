@@ -1,12 +1,13 @@
-// Opening with no signal (sw.js), and new releases, by the Scala apps' rule. A release is fetched
-// behind the one in use, and taken when the app has just been opened or come back to, before it's
-// touched. One that arrives while someone is using the app waits as "Update" in the bar, which is always there: a tap
-// looks for a release and takes it, and when the server's release is somehow not the one kept here, starts afresh.
-const AWAY = 30_000 // out of sight this long, coming back is like opening it
-const JUST = 15_000 // how long after opening it still counts as just opened
+// Opening with no signal (sw.js), and new releases, for the pages that aren't blood-web ones (Home, Physics, Traffic's highway). A
+// release is fetched behind the one in use, and the page reloads onto it as soon as all of it has come, waiting only while something
+// would be lost (`busy`: a benchmark or a timed run). It looks for one when opened, shown again, back online, when a request fails, and
+// every minute while in sight. If the server's release is somehow not the one kept here for STUCK, what's kept is thrown away and the
+// page starts afresh from the server. The "Update" button in the bar looks now.
+const EVERY = 60_000 // how often an open page asks for a new release
+const STUCK = 3 * 60_000 // behind the server this long, the worker is dropped and the page comes from the server
+const AGAIN = 10 * 60_000 // and at most this often, so a release that can't run doesn't reload it over and over
 const BETWEEN = 30_000 // at most this often, a request that fails has us look for a release
-const ONCE = 5 * 60_000 // and at most this often, the page updates itself because of one
-const CAUGHT_UP = 'caught up at'
+const BEHIND = 'release behind since', AFRESH = 'release afresh at'
 
 const log = (stage, err) => console.error(JSON.stringify({ stage, detail: String(err) }))
 const button = document.getElementById('update')
@@ -23,16 +24,10 @@ function offered(on) {
   button.classList.toggle('ready', on)
   button.setAttribute('aria-label', on ? 'Update now, a new release is ready' : 'Check for updates')
 }
-let reg = null, busy = () => false, applying = false, wanted = false
-// Another tab took the release: this one is still the old code, with nothing left waiting.
+let reg = null, busy = () => false, applying = false
+// Another tab took the release, or what's kept was thrown away: this one is still the old code, with nothing left waiting.
 let behind = false
-let openedAt = Date.now(), hiddenAt = 0, touchedAt = 0, lookedAt = 0, retry = 0
-
-const typing = () => !!document.activeElement?.matches('textarea, select, input:not([type=checkbox], [type=radio], [type=button], [type=submit])')
-const justOpened = () => touchedAt < openedAt && Date.now() - openedAt < JUST
-
-// Usually, a busy page is only loading something.
-async function settled() { for (let i = 0; i < 10 && busy(); i++) await new Promise(go => setTimeout(go, 150)) }
+let lookedAt = 0, retry = 0
 
 function take() {
   if (applying) return
@@ -44,44 +39,20 @@ function take() {
   setTimeout(() => location.reload(), 3_000)
 }
 
-// A release is ready: now, if nobody would notice, or when they say so.
+// A release is ready: taken now, or as soon as nothing would be lost.
 function ready() {
   clearTimeout(retry)
   // The first visit's own release isn't an update.
   if (applying || !(behind || reg?.waiting && navigator.serviceWorker.controller)) return
   offered(true)
-  if (wanted && !busy()) take()
-  else if (justOpened()) {
-    if (!busy() && !typing()) take()
-    else retry = setTimeout(ready, 300) // still loading, most likely
-  }
-}
-
-// Something here didn't work. If there's a newer release than this page, that's probably why.
-export async function look() {
-  if (!reg || Date.now() - lookedAt < BETWEEN) return
-  lookedAt = Date.now()
-  try { await reg.update() } catch { return } // no signal: nothing to learn
-  if (!behind && !(reg.active && (reg.waiting || reg.installing))) return
-  await settled()
-  if (busy() || Date.now() - (sessionStorage.getItem(CAUGHT_UP) ?? 0) < ONCE) return
-  sessionStorage.setItem(CAUGHT_UP, Date.now())
-  wanted = true
-  ready()
-}
-
-// Every answer from here, whatever asked for it.
-const asked = window.fetch
-window.fetch = async (...args) => {
-  const r = await asked(...args)
-  if (!r.ok && r.status !== 401 && new URL(r.url, location.href).origin === location.origin) look()
-  return r
+  if (busy()) retry = setTimeout(ready, 1_000)
+  else take()
 }
 
 // Looks for a release now, and waits for it to arrive. 'same' when this is the newest, 'failed' when it couldn't tell,
-// else there's one to take. If what the server has isn't what's kept here, and nothing new installs, what's kept is
-// thrown away so the reload starts from the server.
-async function newest() {
+// else there's one to take. If what the server has isn't what's kept here, and nothing new installs, then with `now` (or once
+// that has lasted STUCK) what's kept is thrown away so the reload starts from the server.
+async function newest(now = false) {
   const until = (p, ms) => Promise.race([p, new Promise(go => setTimeout(go, ms))])
   try {
     if (reg) {
@@ -94,13 +65,35 @@ async function newest() {
     const version = text.match(/const VERSION = '([^']*)'/)?.[1]
     if (!version) return 'failed'
     const kept = await caches.keys()
-    if (kept.includes(`release-${version}`) || !reg) return 'same'
+    if (kept.includes(`release-${version}`) || !reg) { localStorage.removeItem(BEHIND); return 'same' }
+    const since = JSON.parse(localStorage.getItem(BEHIND) ?? 'null')
+    if (since?.version !== version) localStorage.setItem(BEHIND, JSON.stringify({ version, at: Date.now() }))
+    const stuck = since?.version === version && Date.now() - since.at >= STUCK && Date.now() - (Number(localStorage.getItem(AFRESH)) || 0) >= AGAIN
+    if (!now && !stuck) return 'same'
+    localStorage.setItem(AFRESH, String(Date.now()))
     await reg.unregister()
     // Only this page's own, as sw.js: a blood-web app beside it on the same site keeps caches of its own.
     await Promise.all(kept.filter(k => k.startsWith('release-') || k.startsWith('billding-')).map(k => caches.delete(k)))
     behind = true
     return 'take'
   } catch (err) { log('update-check', err); return 'failed' }
+}
+
+// Looks for a release, and takes it.
+let looking = null
+const look = () => {
+  if (!reg || applying || !navigator.onLine) return
+  lookedAt = Date.now()
+  looking ??= newest().then(found => { if (found === 'take') ready() }).finally(() => { looking = null })
+}
+
+// Every answer from here, whatever asked for it. Something here didn't work: if there's a newer release than this page, that's
+// probably why.
+const asked = window.fetch
+window.fetch = async (...args) => {
+  const r = await asked(...args)
+  if (!r.ok && r.status !== 401 && new URL(r.url, location.href).origin === location.origin && Date.now() - lookedAt >= BETWEEN) look()
+  return r
 }
 
 // `mayLose()` says when a reload would lose something.
@@ -117,14 +110,12 @@ export function installed(mayLose) {
     if (!behind && !reg?.waiting) {
       if (!navigator.onLine) { say('No signal'); return }
       say('Checking', 'checking')
-      const fresh = await newest()
+      const fresh = await newest(true)
       if (fresh === 'same') { say('Up to date'); return }
       if (fresh === 'failed') { say('Try again'); return }
     }
-    await settled()
     if (!busy() || confirm("Update now? You'll lose your place, and anything you haven't saved.")) take()
   }
-  for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { touchedAt = Date.now() }, true)
 
   let ours = workers.controller
   workers.addEventListener('controllerchange', () => {
@@ -140,12 +131,11 @@ export function installed(mayLose) {
     reg.addEventListener('updatefound', watch)
     watch()
     ready()
+    look()
   }).catch(err => log('service-worker', err))
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return }
-    if (!hiddenAt || Date.now() - hiddenAt < AWAY) return
-    openedAt = Date.now()
-    ready()
-    reg?.update().catch(() => {}) // no signal: next time
-  })
+  const shown = () => { if (document.visibilityState === 'visible') look() }
+  document.addEventListener('visibilitychange', shown)
+  addEventListener('online', shown)
+  addEventListener('pageshow', e => { if (e.persisted) shown() })
+  setInterval(shown, EVERY)
 }

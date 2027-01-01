@@ -235,6 +235,11 @@ for (let tries = 0; ; tries++) {
 }
 instead = null
 say(`pushed ${sha.slice(0, 7)} to main`)
+// The repository's own checkout follows main, when it's on main: only forward, and never over changes of its own there.
+{
+  const repo = path.dirname(common), on = spawnSync('git', ['-C', repo, 'symbolic-ref', '-q', '--short', 'HEAD'], { encoding: 'utf8' }).stdout?.trim()
+  if (on === 'main' && spawnSync('git', ['-C', repo, 'merge', '-q', '--ff-only', sha], { encoding: 'utf8' }).status !== 0) say(`${repo} stays where it was: it has changes of its own in the way`)
+}
 
 const linux = step('linux', './linux.sh', [])
 if (!linux.ok) stop(`pushed, but ./linux.sh failed, so production still runs the previous release; see ${linux.log}`)

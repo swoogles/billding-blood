@@ -4,6 +4,8 @@ import { menu } from './menu.js'
 import { kept } from './outbox.js'
 
 const EVERY = 60_000 // how often an open page asks for a new release
+const STUCK = 3 * 60_000 // behind the server this long, the worker is dropped and the page comes from the server
+const AGAIN = 10 * 60_000 // and at most this often, so a release that can't run doesn't reload it over and over
 
 // Where this is the app's main page (tools/main_page.mjs), it's at / while its files stay in /next/: what it was built to call
 // /next/index.html is / now, and its worker is the one at /. Addresses the island goes to are taken there too.
@@ -82,7 +84,8 @@ export function start({ app, name, worker: built, cache, warnPending = false, fo
   const sw = navigator.serviceWorker
   // A new release takes over as soon as all of it has come (sw.js), and an open page reloads onto it at once, whatever is going on:
   // everyone is on the newest code as soon as it can run, and writes wait in the worker's queue. A first install, including a
-  // handoff from an earlier worker, isn't a new release.
+  // handoff from an earlier worker, isn't a new release. The worker sends on any page that doesn't reload, and `sure()` below
+  // catches a release the worker never brings.
   const ours = new URL(worker, location.href).href
   let was = sw?.controller?.scriptURL
   sw?.addEventListener('controllerchange', () => {
@@ -102,9 +105,42 @@ export function start({ app, name, worker: built, cache, warnPending = false, fo
   }, true)
   // Looking again when the page is shown again, or the connection is back: blood-web has no event for either, so an island that wants
   // to puts a hidden button in a [data-look] part, and it's pressed.
-  // Those are also when to ask for a new release, and every few minutes while the page is in sight.
-  let reg = null
-  const lookForRelease = () => reg?.update().then(() => localStorage.setItem(LOOKED, String(Date.now())), () => {}) // no signal: next time
+  // Those are also when to ask for a new release, and every minute while the page is in sight.
+  let reg = null, looking = null
+  const lookForRelease = () => looking ??= (async () => {
+    // A worker the server has that won't even start is still behind: sure() finds out either way. With no signal, it learns nothing.
+    if (await reg?.update().then(() => true, () => false)) localStorage.setItem(LOOKED, String(Date.now()))
+    await sure()
+  })().catch(err => console.error(JSON.stringify({ stage: 'release', detail: String(err) }))).finally(() => { looking = null })
+  // Whatever the worker does, the page ends up on the server's release. Its worker says which it is; with no worker in charge (none
+  // allowed, or not yet) the page came from the server, as the release the server had then. One that stays behind STUCK, though its
+  // worker has been asked for the new one, never got all of it (a file that won't come, no room): the page starts afresh from the
+  // server, without the worker, and registers the new one. The worker's queue and kept answers stay.
+  const BEHIND = `${cache}-behind`, AFRESH = `${cache}-afresh`
+  let loaded = null
+  async function sure() {
+    const said = await fetch(worker, { cache: 'no-store', signal: AbortSignal.timeout(15_000) }).then(r => r.ok ? r.text() : '', () => '') // no signal: next time
+    const theirs = /const VERSION = '([^']*)'/.exec(said)?.[1]
+    if (!theirs) return
+    const running = sw?.controller && await new Promise(told => {
+      const line = new MessageChannel()
+      line.port1.onmessage = e => told(e.data)
+      sw.controller.postMessage('version', [line.port2])
+      setTimeout(() => told(null), 2_000) // a worker from before it could say
+    })
+    if (!sw?.controller) loaded ??= theirs
+    const mine = running ?? loaded
+    let behind = null
+    try { behind = JSON.parse(localStorage.getItem(BEHIND)) } catch {}
+    if (!mine || mine === theirs) { localStorage.removeItem(BEHIND); return }
+    if (behind?.theirs !== theirs) localStorage.setItem(BEHIND, JSON.stringify(behind = { theirs, since: Date.now() }))
+    if (!sw?.controller) { location.reload(); return }
+    if (Date.now() - behind.since < STUCK || Date.now() - (Number(localStorage.getItem(AFRESH)) || 0) < AGAIN) return
+    localStorage.setItem(AFRESH, String(Date.now()))
+    await (reg ?? await sw.getRegistration())?.unregister()
+    await Promise.all((await caches.keys()).filter(k => k.startsWith(`${cache}-`) && k !== `${cache}-data`).map(k => caches.delete(k)))
+    location.reload()
+  }
   const look = () => {
     if (document.visibilityState !== 'visible') return
     for (const b of document.querySelectorAll('[data-look] button')) b.click()
@@ -112,8 +148,11 @@ export function start({ app, name, worker: built, cache, warnPending = false, fo
   }
   document.addEventListener('visibilitychange', look)
   addEventListener('online', look)
+  // Back from the browser's back-forward cache, which may not say it's visible again.
+  addEventListener('pageshow', e => { if (e.persisted) look() })
   setInterval(() => { if (document.visibilityState === 'visible') lookForRelease() }, EVERY)
-  sw?.register(worker, { updateViaCache: 'none' }).then(r => { reg = r }, err => console.error(JSON.stringify({ stage: 'worker', detail: String(err) })))
+  ;(sw ? sw.register(worker, { updateViaCache: 'none' }) : Promise.resolve(null))
+    .then(r => { reg = r }, err => console.error(JSON.stringify({ stage: 'worker', detail: String(err) }))).finally(lookForRelease)
   // Once the worker has the release's files.
   sw?.ready.then(noteRelease).catch(() => {})
 }
