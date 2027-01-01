@@ -250,6 +250,12 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 @keyframes reach-on { 50% { transform: translate(9px, -50%) } }
 #film .along .ghost { position: absolute; top: 50%; height: 14px; min-height: 0; min-width: 0; padding: 0; transform: translateY(-50%); box-sizing: border-box; border: 2px dashed rgba(255,183,3,.85); border-radius: 7px; color: #ffb703; background: rgba(0,0,0,.3); font-size: 10px; font-weight: 800; line-height: 10px; overflow: hidden }
 #film .loop-chip .hint { flex: none; color: #ffb703; font-size: 14px }
+#film .info { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 2px 12px }
+#film .info:not(:has(> :not([hidden]))) { display: none }
+#film .info .hops { flex: 0 1 auto }
+#film .info .hops button { color: #fff; background: rgba(255,255,255,.08); border: 1.5px solid rgba(255,255,255,.55) }
+#film .info .mark { color: #fff; font-weight: 700 }
+#film .info .loop-chip { position: static; transform: none; margin-left: auto }
 #film .loop-chip { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 14px; border: 1.5px solid #ffb703; border-radius: 20px; color: #fff; background: rgba(0,0,0,.65); font-weight: 600; font-variant-numeric: tabular-nums }
 #film .loop-chip span { flex: 1 1 auto; min-width: 0 }
 #film .loop-chip button { min-height: 32px; height: 32px; padding: 0 12px; color: #fff; background: none; border: 1.5px solid rgba(255,255,255,.6); border-radius: 16px }

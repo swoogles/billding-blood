@@ -80,7 +80,7 @@ run(async person => {
 
   // Hopping between the song's parts, which the video reaches.
   await at(p, 1.5)
-  await until('in Start, with nothing before it in the video', async () => /Start/.test(await p.locator('#film .over .mark').first().textContent()) && await inFilm(p, 'The part of the song before').isDisabled())
+  await until('in Start, with nothing before it in the video', async () => /Start/.test(await p.locator('#film .hops .mark').first().textContent()) && await inFilm(p, 'The part of the song before').isDisabled())
   await inFilm(p, 'The next part of the song').click()
   await until('on to Middle', async () => Math.abs(await now(p) - 5) < .05)
   await inFilm(p, 'The next part of the song').click()
@@ -100,6 +100,11 @@ run(async person => {
   await inFilm(p, 'Loop: repeat this 8').click()
   await until('that eight, going round', async () => /⟲ 2nd 8/.test(await chip.innerText()) && loopIs(3.5, 7.5) && await dock.locator('.stretch').isVisible())
   await until('playing in it', () => film(p, '!v.paused && v.currentTime >= 3.4 && v.currentTime < 7.6'))
+  check('the loop and the part of the song on one row, just above the title', await p.evaluate(() => {
+    const row = document.querySelector('#film .info')
+    return !!row.querySelector('.loop-chip') && !!row.querySelector('.hops') && row.nextElementSibling === document.querySelector('#film > header')
+  }))
+  check('and nothing to add on the chip: the dashed 8s on the bar do that', !(await chip.getByRole('button').count()))
   await dock.getByRole('button', { name: 'Add the 8 after' }).click()
   await until('and the next', async () => /⟲ 2nd–3rd 8/.test(await chip.innerText()) && loopIs(3.5, 11.5))
   // An end let go of goes to the nearest eight.
@@ -173,7 +178,7 @@ run(async person => {
   await until('the part of the song over it', async () => await over.isVisible() && /Middle/.test(await over.innerText()))
   check('nothing about looping over the top', !/Repeat|Loop/.test(await over.innerText()))
   await dock.getByRole('button', { name: 'Loop: repeat this 8' }).click()
-  await until('repeating, over the bar', async () => /⟲ 2nd 8/.test(await chip.innerText()) && await chip.isVisible() && await dock.locator('.stretch').isVisible())
+  await until('repeating, over the picture', async () => /⟲ 2nd 8/.test(await chip.innerText()) && await chip.isVisible() && await p.locator('#film .screen .loop-chip').count() === 1 && await dock.locator('.stretch').isVisible())
   // Upright, the counts are in the bottom left, under the picture where there's room.
   await until('the counts in the bottom left', async () => {
     const b = await box.boundingBox(), s = await screen.boundingBox()

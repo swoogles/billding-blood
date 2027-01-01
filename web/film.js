@@ -128,14 +128,17 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     // The time sits over the bar's right end, so the buttons have the row under it.
     const along = make('div', { className: 'along' }, seek, stretch, before, after, barFrom, barTo, shown)
     const controls = make('div', { className: 'controls' }, playing, looping, speed, along, make('span', { className: 'gap' }), more, full)
-    // Over the bottom of the picture: the part, what can be done with it, and clearing it.
+    // The loop: what it's called, and what can be done with it.
     const chip = make('div', { className: 'loop-chip', hidden: true })
+    // Under the controls, just above the title: the part of the song with its hops, and the loop. In full screen, where
+    // there's no title, they're over the picture instead.
+    const info = make('div', { className: 'info' })
     // The player is the whole screen: the picture as high as it goes, its title under the controls, and under that only
     // what the app shows in step with it. ⛶ hides the title and the browser's own bars.
     const screen = make('div', { className: 'screen full' }, video, atTop, chip, sheet, controls)
     const note = make('p', { className: 'about', role: 'status', textContent: 'Opening…' })
     const panel = make('dialog', { id: 'film' }, screen,
-      make('header', {}, button('✕', () => panel.close(), { label: 'Close', className: 'close' }),
+      info, make('header', {}, button('✕', () => panel.close(), { label: 'Close', className: 'close' }),
         make('div', {}, make('h2', { id: 'film-title', textContent: film.title }), ...(film.about ? [make('p', { className: 'about-line', textContent: film.about })] : []))),
       note)
     panel.setAttribute('aria-labelledby', 'film-title')
@@ -263,7 +266,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       looping.classList.toggle('marked', !loop && mark !== null)
       chip.hidden = !loop && mark === null
       if (loop) chip.replaceChildren(make('span', { textContent: called(loop) }),
-        ...(along.classList.contains('reaching') ? [make('span', { className: 'hint', textContent: '‹ drag the ends ›' })] : counts ? [button('+8', nextEight, { label: 'Add the next 8' })] : []),
+        ...(along.classList.contains('reaching') ? [make('span', { className: 'hint', textContent: '‹ drag the ends ›' })] : []),
         ...doing)
       else if (mark !== null) chip.replaceChildren(make('span', { textContent: `Loop from ${inSong(mark)}. Tap End here where it ends.` }), button('✕', () => { mark = null; draw() }, { label: 'Cancel the loop' }))
       queueMicrotask(fit)
@@ -359,7 +362,14 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       box.onclick = () => recount(fixing.hidden)
     }
     // Over the picture: the part of the song and its hops.
-    if (whole) atTop.append(whole.el)
+    // Where the part of the song and the loop go: under the controls, or over the picture in full screen.
+    function arrange() {
+      const over = isFull()
+      if (over === (chip.parentNode === screen)) return
+      if (over) { if (whole) atTop.append(whole.el); controls.before(chip) }
+      else info.append(...(whole ? [whole.el] : []), chip)
+    }
+    queueMicrotask(arrange)
     const isFull = () => !!(document.fullscreenElement ?? document.webkitFullscreenElement) || screen.classList.contains('faux')
     function fullScreen(on) {
       if (!on) {
@@ -498,6 +508,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     // screen the picture may be a strip across the middle, so they go by its corners and not the screen's: just outside
     // it where the black band beside it has room, so they cover none of it, and else just inside.
     function fit() {
+      arrange()
       // Outside full screen the controls are under the picture; in it, over the bottom of it.
       const full = screen.classList.contains('full'), CONTROLS = full ? controls.offsetHeight + (screen.classList.contains('notice') ? NOTICE : 0) : 0
       const W = screen.clientWidth, H = full ? screen.clientHeight : video.offsetHeight
