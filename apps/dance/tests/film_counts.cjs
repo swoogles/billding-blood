@@ -123,6 +123,23 @@ run(async person => {
   await controls.getByRole('slider', { name: 'Where in the video' }).fill('8')
   await until('moved along', async () => Math.abs(await now(p) - 8) < .2)
   check('full screen is among them', await controls.getByRole('button', { name: 'Full screen', exact: true }).count() === 1)
+  // Two quick taps on the picture's right hop ahead 5 s, and each tap after them 5 more; on its left, back. Paused stays paused.
+  const picture = p.locator('#film video'), pic = await picture.boundingBox()
+  // A moment apart, as people tap, so each set of taps is its own.
+  const taps = async (x, clickCount) => { await p.waitForTimeout(400); await picture.click({ position: { x: pic.width * x, y: pic.height / 2 }, clickCount }) }
+  await at(p, 4)
+  await taps(.9, 2)
+  await until('5 s ahead', async () => Math.abs(await now(p) - 9) < .2 && /5 s »/.test(await p.locator('#film .hopped').textContent()))
+  await taps(.9, 3)
+  await until('10 s more', async () => Math.abs(await now(p) - 19) < .3)
+  // Beside the counts, which are on the left here.
+  await taps(.29, 2)
+  await until('5 s back', async () => Math.abs(await now(p) - 14) < .3)
+  check('and still paused', await film(p, 'v.paused'))
+  // One tap plays it, once no second has come.
+  await taps(.5, 1)
+  await until('one tap plays', async () => !(await film(p, 'v.paused')))
+  await controls.getByRole('button', { name: 'Pause', exact: true }).click()
 
   // Following Sky on the stage beside it: picked, named, and remembered for the piece.
   const sky = p.locator('#film .film-stage [data-dancer="7"]')

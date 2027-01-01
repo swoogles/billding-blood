@@ -112,6 +112,9 @@ async function linkTo(path, stop) {
   } catch { return { status: 0 } }
 }
 
+// How far two quick taps on a side of the picture hop, in seconds, and how quick they must be, in milliseconds.
+const HOP = 5, TAPS = 300
+
 // "1.2 s", or as a clock from a minute.
 const lasting = t => t < 60 ? `${tenths(t)} s` : clock(t)
 
@@ -348,9 +351,30 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     function turn() {
       if (video.videoWidth > video.videoHeight) globalThis.screen.orientation?.lock?.('landscape').catch(() => {})
     }
-    // A tap on the picture plays or pauses it, and two on a computer go to full screen or back.
-    video.onclick = () => video.paused ? play() : video.pause()
-    video.ondblclick = () => fullScreen(!screen.classList.contains('full'))
+    // A tap on the picture plays or pauses it, once it's clear no second tap is coming. Two quick taps on its left or
+    // right third hop back or ahead HOP seconds, and each tap after them another HOP; two in the middle go to full
+    // screen or back.
+    const hopped = make('span', { className: 'hopped', hidden: true })
+    screen.append(hopped)
+    let taps = 0, lastTap = 0, side = 0, tapping = 0, hops = 0, showing = 0
+    video.onclick = e => {
+      const box = video.getBoundingClientRect(), x = (e.clientX - box.left) / box.width
+      const here = x < 1 / 3 ? -1 : x > 2 / 3 ? 1 : 0
+      const soon = e.timeStamp - lastTap < TAPS && here === side
+      lastTap = e.timeStamp
+      side = here
+      taps = soon ? taps + 1 : 1
+      clearTimeout(tapping)
+      if (taps === 1) { tapping = setTimeout(() => video.paused ? play() : video.pause(), TAPS); return }
+      if (!here) { if (taps === 2) fullScreen(!screen.classList.contains('full')); return }
+      hops = taps === 2 ? 1 : hops + 1
+      jump(Math.min(end(), video.currentTime + here * HOP))
+      hopped.textContent = here < 0 ? `« ${hops * HOP} s` : `${hops * HOP} s »`
+      hopped.className = `hopped ${here < 0 ? 'back' : 'ahead'}`
+      hopped.hidden = false
+      clearTimeout(showing)
+      showing = setTimeout(() => { hopped.hidden = true }, 700)
+    }
     // The controls: play, where it is, how long it is, and full screen.
     let dragging = false
     along.oninput = () => { dragging = true; jump(Number(along.value)); drawControls() }

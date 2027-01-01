@@ -226,6 +226,11 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film .screen.faux { position: fixed; inset: 0; z-index: 10; width: 100vw; height: 100dvh }
 #film .over { position: absolute; top: 8px; left: 8px; right: 40%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
 #film .over button { min-height: 36px; height: 36px; padding: 0 10px; color: #fff; background: rgba(0,0,0,.55); border-color: rgba(255,255,255,.55) }
+/* Taps on the picture are the player's own (web/film.js), not the browser's zoom. What a hop did, on its side. */
+#film .screen video { touch-action: manipulation }
+#film .hopped { position: absolute; top: 50%; transform: translateY(-50%); padding: 10px 16px; border-radius: 24px; color: #fff; background: rgba(0,0,0,.55); font-weight: 700; pointer-events: none }
+#film .hopped.back { left: 12% }
+#film .hopped.ahead { right: 12% }
 /* The video's controls, ours rather than the browser's (web/film.js): under the picture, or over its bottom in full screen. */
 #film .controls { display: flex; align-items: center; gap: 8px; padding: 4px 8px; color: #fff; background: #000 }
 #film .screen.full .controls { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0,0,0,.7)) }
