@@ -376,6 +376,10 @@ through links that last ten minutes; a photo opens from its original, a video st
 a video can be saved as a clip of its own (`server/vault_clips.blood`, on the shared clip cutter). "Take photo or video" uses
 the camera; photos and videos shared from another app arrive through the share target (`"share": "files"`).
 
+**Add section** saves the current loop's boundaries for that member and video. The drawer under the player edits
+them with the same handles. **Play all** seeks through the original in list order, then pauses. Only the time ranges
+and a revision are saved (`vault.sections`); an older tab must reload before replacing a newer list.
+
 Vault shares one item at a time (`server/vault_shares.blood`): a link to `/s/<token>` for a week, keeping only the token's
 SHA-256, that anyone can open without signing in. Its page shows the photo or video and a Download link, nothing else, and
 `/s/<token>/file` sends them to a bucket link signed for five minutes (`Bucket.download_at` signs the name to save as).

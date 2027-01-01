@@ -195,6 +195,8 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     // go by), or else the video's own. Before the song begins, that's its start.
     const inSong = t => clock(film.within ? Math.max(0, film.within.offset + t) : t)
     function set(next, at) {
+      sections?.stop()
+      if (!next) sections?.clearEdit()
       // The video's exact end can fall between tenths.
       const duration = end()
       loop = next?.map(t => t >= duration ? duration : Math.min(duration, tenths(t))) ?? null
@@ -276,12 +278,19 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       return `⟲ ${ordinal(first)}${last > first ? `–${ordinal(last)}` : ''} 8`
     }
     const doing = (film.actions ?? []).map(a => button(a.label, () => acted?.(a.key, loop), { className: 'act' }))
+    // Optional saved ranges use this player's selection, handles, preview and playback clock.
+    const sections = film.sections?.({ video, signal: listening.signal, button, make, play, jump, set, selection: () => loop })
+    if (sections) {
+      doing.unshift(sections.action)
+      info.after(sections.drawer)
+    }
     function draw() {
       drawRange()
       drawLoopButton()
     }
     // ⟲: with counts, the eight playing; without, a part's start, then its end. With a part, letting it go.
     function loopPressed() {
+      sections?.stop()
       if (repeating()) stopped()
       else if (loop) set(loop, loop[0])
       else if (counts) thisEight()
@@ -491,6 +500,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       if (taps === 1) { tapping = setTimeout(() => video.paused ? play() : video.pause(), TAPS); return }
       if (!here) { if (taps === 2) fullScreen(!isFull()); return }
       hops = taps === 2 ? 1 : hops + 1
+      sections?.stop()
       jump(Math.min(end(), video.currentTime + here * HOP))
       hopped.textContent = here < 0 ? `« ${hops * HOP} s` : `${hops * HOP} s »`
       hopped.className = `hopped ${here < 0 ? 'back' : 'ahead'}`
@@ -500,7 +510,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     }
     // The controls: play, where it is, how long it is, and full screen.
     let dragging = false
-    seek.oninput = () => { dragging = true; jump(Number(seek.value)); drawControls() }
+    seek.oninput = () => { sections?.stop(); dragging = true; jump(Number(seek.value)); drawControls() }
     seek.onchange = () => { dragging = false }
     const plainClock = t => { const s = Math.floor(t); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
     function drawControls() {
@@ -605,7 +615,11 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
 
     // Checked at every frame, since `timeupdate` comes only a few times a second. It leaves a paused video wherever it's put.
     // A streamed link is renewed here too, so one that runs out while it's playing (or paused) is replaced before it fails.
-    const round = () => { if (repeating() && !video.paused && video.currentTime >= loop[1]) jump(loop[0]) }
+    const round = () => {
+      if (video.paused) return
+      if (repeating() && video.currentTime >= loop[1]) jump(loop[0])
+      else if (sections && !video.seeking && !renewing) sections.advance()
+    }
     const tick = () => {
       round()
       if (streamed) stale()
@@ -615,7 +629,11 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       frame = requestAnimationFrame(tick)
     }
     video.ontimeupdate = () => { round(); keep() }
-    video.onended = () => { if (repeating()) { jump(loop[0]); play() } else saved.set(place, 'watched') }
+    video.onended = () => {
+      if (repeating()) { jump(loop[0]); play() }
+      else if (sections?.active()) sections.advance(true)
+      else saved.set(place, 'watched')
+    }
     video.onpause = () => keep(true)
     let last = 0, renewing = false
     function keep(now) {

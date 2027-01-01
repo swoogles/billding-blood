@@ -141,6 +141,46 @@ run(async person => {
   check('and nothing of Vault’s restyles it', look.others.length === 0, look.others.join(' | '))
   check('its time bar is the whole width, the buttons under it', look.wide)
   await shot(member, 'vault-next-film-member')
+  // Save out of time order using the same two presses and handles as a loop.
+  const drawer = member.locator('#film .sections')
+  const add = async (from, to) => {
+    for (const t of [from, to]) {
+      await member.evaluate(t => { const v = document.querySelector('#film video'); v.pause(); v.currentTime = t }, t)
+      await member.locator('#film button.loop-button').click()
+    }
+    await member.getByRole('button', { name: 'Add section', exact: true }).click()
+    await until('the section is saved and ready for another', async () => (await state(member)).chip === '', LONG)
+  }
+  await add(10, 11)
+  await add(2, 3)
+  await add(15, 16)
+  await member.locator('#film header button.close').click()
+  await until('the player closes', async () => await member.locator('#film').count() === 0, LONG)
+  await openVideo(member)
+  await drawer.getByText('3 sections · 0:03').click()
+  await drawer.getByText('1. 0:10 – 0:11').click()
+  await member.locator('#film button.end.to').press('ArrowRight')
+  await member.getByRole('button', { name: 'Update section' }).click()
+  await until('editing with the same handle changes the total', async () => (await drawer.innerText()).includes('3 sections · 0:03.1'))
+  await drawer.getByText('Play all').click()
+  for (const start of [10, 2, 15]) {
+    await until(`plays the section at ${start}s in list order`, async () => {
+      const s = await state(member)
+      return !s.paused && s.t >= start - .1 && s.t < start + 1
+    }, LONG)
+  }
+  await until('stops at the last boundary', async () => {
+    const s = await state(member)
+    return s.paused && Math.abs(s.t - 16) < .3
+  }, LONG)
+  await drawer.getByText('3 sections').click()
+  member.once('dialog', d => d.accept())
+  await drawer.getByText('Remove').last().click()
+  await until('removing a section keeps the rest', async () => (await drawer.innerText()).includes('2 sections · 0:02.1'))
+  const path = `/api/vault/items/${ITEM}/sections`
+  const stale = await member.evaluate(path => fetch(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ revision: 0, ranges: [] }) }).then(r => r.status), path)
+  check('an older tab cannot erase the list', stale === 409, stale)
   await member.locator('#film header button', { hasText: '✕' }).click()
   await until('closed', async () => await member.locator('#film').count() === 0, LONG)
 
@@ -179,6 +219,7 @@ run(async person => {
   await bo.locator('#watch').click()
   await until('watching: the shared player, from their own link, playing', async () => (await state(bo)).src.startsWith('http') && !(await state(bo)).paused, LONG * 2)
   const s0 = await state(bo)
+  check('a recipient has no drawer or request for sections', await bo.locator('#film .sections').count() === 0 && !asks.includes(path))
   check('their own sound, and no Share, Delete or clip', s0.muted === false && s0.volume === 1 && await bo.locator('#film .more').isHidden() &&
     await bo.locator('#film button', { hasText: 'Share' }).count() === 0 && await bo.locator('#film button', { hasText: 'Delete' }).count() === 0)
 

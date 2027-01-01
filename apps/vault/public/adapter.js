@@ -10,6 +10,7 @@ import { sendChosen } from './sending.js'
 import { hold, taken, sharedIn, sharedDone, showPhotos } from './photos.js'
 import { films } from './film.js'
 import { keeping } from './keep.js'
+import { sections } from './sections.js'
 
 const island = document.getElementById('vault')
 // Signing out forgets what this browser keeps of the vault (keep.js), before the page goes (web/blood-web/start.js).
@@ -74,7 +75,9 @@ const ops = {
   film: body => {
     if (!body) { keep.close(); return film.close() }
     const f = JSON.parse(body)
-    shown = { film: { ...f, nudge: 1, keepOnStop: true }, base: f.path.split('?')[0] }
+    const base = f.path.split('?')[0]
+    shown = { film: { ...f, nudge: 1, keepOnStop: true,
+      sections: player => sections(`/api/vault/items/${f.version}/sections`, player, status => told('media', '', status)) }, base }
     return keep.open(shown.film, shown.base)
   },
   // The phone's share sheet where there is one, else copied, else shown to copy.

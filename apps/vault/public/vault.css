@@ -120,3 +120,15 @@ dialog#keep .where { font-size: 14px }
 dialog#keep progress { width: 100%; margin-top: 12px }
 dialog#keep .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px }
 dialog#keep button.primary { background: var(--purple); border-color: var(--purple); color: var(--card) }
+#film .sections { flex: none; font-variant-numeric: tabular-nums; background: var(--ink); font-size: 14px }
+#film .sections > div:first-child, #film .section-list > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 0 10px }
+#film .sections button { padding: 0 8px; border: none; background: none; color: var(--card); font-size: 14px }
+#film .sections button:disabled { opacity: .55 }
+#film .sections > div:first-child button:nth-child(2) { color: var(--sun); font-weight: 700 }
+#film .sections [role=status]:empty { display: none }
+#film .section-list { max-height: min(24dvh, 220px); overflow-y: auto }
+#film .section-list > div { border-top: 1px solid var(--soft) }
+#film .section-list .current { background: var(--purple) }
+#film .loop-chip { flex-wrap: wrap; justify-content: center; box-sizing: border-box }
+#film .loop-chip span { flex-basis: 150px; text-align: center }
+#film .loop-chip button { padding: 0 8px; font-size: 14px }
