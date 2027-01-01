@@ -55,6 +55,8 @@ function within({ name, offset, length, track, marks }, video, go) {
     audio.src = url
   })
   const at = t => t < 0 ? `−${clock(-t)}` : clock(t)
+  // The running clock always has its tenth, so it's as wide at 1:13.0 as at 1:13.4 and what's beside it stays put.
+  const ticking = t => { const n = Math.round(t * 10); return `${Math.floor(n / 600)}:${String(Math.floor(n / 10) % 60).padStart(2, '0')}.${n % 10}` }
   let drawn = ''
   bar.onclick = e => {
     const box = bar.getBoundingClientRect(), t = (e.clientX - box.left) / box.width * span()
@@ -82,7 +84,7 @@ function within({ name, offset, length, track, marks }, video, go) {
     const first = drawn === '' || !drawn.endsWith(` ${d} ${all}`)
     drawn = key
     const current = sorted.filter(m => m.at <= t + .05).pop()
-    now.textContent = t < 0 ? `Before the ${name.toLowerCase()}` : `${name} ${at(t)}`
+    now.textContent = t < 0 ? `Before the ${name.toLowerCase()}` : `${name} ${ticking(t)}`
     const [back, on] = targets()
     for (const s of sets) {
       s.said.textContent = current && t >= 0 ? current.name : ''
