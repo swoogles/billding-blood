@@ -102,13 +102,39 @@ run(async person => {
   await until('the part of the song over it', async () => await over.isVisible() && /Middle/.test(await over.innerText()))
   await over.getByRole('button', { name: 'Repeat this 8' }).click()
   await until('repeating from over the picture', async () => await over.getByRole('button', { name: 'Stop repeating' }).count() === 1 && /0:04\.5 – 0:08\.5/.test(await part()))
-  await until('the counts in the bottom left, under the picture', async () => {
-    const b = await box.boundingBox(), s = await screen.boundingBox()
-    return await box.isVisible() && b.x >= s.x && b.x + b.width / 2 < s.x + s.width / 2 && b.y > s.y + s.height / 2 && b.y + b.height <= s.y + s.height + 1
+  // Upright, the band under it is the loop's, so they're in the picture's bottom left.
+  await until('the counts in the bottom left, just above the band', async () => {
+    const b = await box.boundingBox(), s = await screen.boundingBox(), under = await p.locator('#film .band').boundingBox()
+    return await box.isVisible() && under && b.x >= s.x && b.x + b.width / 2 < s.x + s.width / 2 && b.y + b.height <= under.y && b.y + b.height > under.y - 40
   })
   await shot(p, 'dance-film-full-screen')
   await over.getByRole('button', { name: 'Stop repeating' }).click()
   await until('stopped', async () => await inFilm(p, 'Loop from here').count() === 1)
+  // The loop in full screen. Upright, the band under the picture has the part's buttons, and the speeds.
+  const band = p.locator('#film .band'), dock = p.locator('#film .controls'), chip = p.locator('#film .loop-chip')
+  await until('the band, with the speeds', async () => await band.isVisible() && await band.getByRole('group', { name: 'Speed' }).isVisible() && await band.getByRole('button', { name: 'Loop from here' }).isVisible())
+  // ⟲ starts a part and ends it, and it's on the bar, with an end to drag either way.
+  await at(p, 2)
+  await dock.getByRole('button', { name: 'Loop: start here' }).click()
+  await at(p, 5)
+  await dock.getByRole('button', { name: 'Loop: end here' }).click()
+  await until('the part, in the band and on the bar', async () => /0:03 – 0:06 · 3 s/.test(await band.innerText()) && await dock.locator('.stretch').isVisible())
+  await shot(p, 'dance-film-loop-upright')
+  // Sideways there's no band: the part's times are over the bar.
+  await p.setViewportSize({ width: 860, height: 400 })
+  await until('no band, and the times over the bar', async () => await band.isHidden() && /⟲ 0:03 – 0:06 · 3 s/.test(await chip.innerText()))
+  await shot(p, 'dance-film-loop-sideways')
+  const end = dock.getByRole('button', { name: 'Drag the loop end' }), e = await end.boundingBox()
+  await p.mouse.move(e.x + e.width / 2, e.y + e.height / 2)
+  await p.mouse.down()
+  await p.mouse.move(e.x + e.width / 2 + 40, e.y + e.height / 2, { steps: 4 })
+  await p.mouse.up()
+  await until('a longer part', async () => /⟲ 0:03 – 0:0[7-9]/.test(await chip.innerText()))
+  await dock.getByRole('button', { name: 'Loop: stop' }).click()
+  await until('no longer going round', async () => await chip.getByRole('button', { name: 'Again', exact: true }).count() === 1)
+  await chip.getByRole('button', { name: 'Clear the loop' }).click()
+  await until('cleared', async () => await chip.isHidden() && await dock.getByRole('button', { name: 'Loop: start here' }).count() === 1)
+  await p.setViewportSize({ width: 400, height: 860 })
   await inFilm(p, 'Leave full screen').click()
   await until('out of full screen', async () => !/\bfull\b/.test(await screen.getAttribute('class')) && await over.isHidden())
   // The controls are ours, not the browser's, so there's no full screen of the bare video to land in by mistake.

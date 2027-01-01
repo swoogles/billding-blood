@@ -112,6 +112,9 @@ async function linkTo(path, stop) {
   } catch { return { status: 0 } }
 }
 
+// How tall a band under the picture must be, in pixels, for the loop's panel.
+const BAND = 200
+
 // How far two quick taps on a side of the picture hop, in seconds, and how quick they must be, in milliseconds.
 const HOP = 5, TAPS = 300
 
@@ -131,11 +134,20 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     const video = make('video', { playsInline: true, preload: film.stream ? 'metadata' : 'auto', hidden: true })
     const atTop = make('div', { className: 'over' })
     const playing = button('▶', () => video.paused ? play() : video.pause(), { label: 'Play', className: 'play' })
-    const along = make('input', { type: 'range', min: 0, max: 1, step: .1, value: 0, label: 'Where in the video' })
+    const seek = make('input', { type: 'range', min: 0, max: 1, step: .1, value: 0, label: 'Where in the video' })
     const shown = make('output', { className: 'time' })
     const full = button('⛶', () => fullScreen(!screen.classList.contains('full')), { label: 'Full screen', className: 'full-screen' })
-    const controls = make('div', { className: 'controls' }, playing, along, shown, full)
-    const screen = make('div', { className: 'screen' }, video, atTop, controls)
+    // In full screen the part chosen is on this bar too, with an end to drag either way, and ⟲ starts and ends one.
+    const looping = button('⟲', () => loopPressed(), { label: 'Loop: start here', className: 'loop-button in-full-only' })
+    const stretch = make('span', { className: 'stretch in-full-only' })
+    const barFrom = make('button', { type: 'button', className: 'end in-full-only', label: 'Drag the loop start' })
+    const barTo = make('button', { type: 'button', className: 'end in-full-only', label: 'Drag the loop end' })
+    const controls = make('div', { className: 'controls' }, playing, looping, make('div', { className: 'along' }, seek, stretch, barFrom, barTo), shown, full)
+    // Over the bar in full screen: the part's times, and stopping or clearing it.
+    const chip = make('div', { className: 'loop-chip', hidden: true })
+    // Where the part, its buttons and the speeds go in full screen when there's a band under the picture with room for them.
+    const band = make('div', { className: 'band', role: 'group', label: 'The loop', hidden: true })
+    const screen = make('div', { className: 'screen' }, video, atTop, chip, band, controls)
     const note = make('p', { className: 'about', role: 'status', textContent: 'Opening…' })
     const part = make('div', { className: 'part' }), speeds = make('div', { className: 'speeds', role: 'group', label: 'Speed' })
     const panel = make('dialog', { id: 'film' },
@@ -183,22 +195,22 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     const span = make('output', { className: 'span' })
     function drawRange() {
       const d = video.duration
-      range.hidden = span.hidden = !loop || !(d > 0 && isFinite(d))
+      range.hidden = span.hidden = stretch.hidden = barFrom.hidden = barTo.hidden = !loop || !(d > 0 && isFinite(d))
       if (range.hidden) return
       const at = t => `${Math.max(0, Math.min(100, t / d * 100))}%`
-      from.style.left = chosen.style.left = at(loop[0])
-      to.style.left = at(loop[1])
-      chosen.style.width = `calc(${at(loop[1])} - ${at(loop[0])})`
+      from.style.left = chosen.style.left = barFrom.style.left = stretch.style.left = at(loop[0])
+      to.style.left = barTo.style.left = at(loop[1])
+      chosen.style.width = stretch.style.width = `calc(${at(loop[1])} - ${at(loop[0])})`
       span.textContent = `${inSong(loop[0])} – ${inSong(loop[1])} · ${lasting(loop[1] - loop[0])}`
     }
     function drag(end, move) {
       end.onpointerdown = e => {
         end.setPointerCapture(e.pointerId)
-        const box = range.getBoundingClientRect(), d = video.duration
+        const box = end.parentNode.getBoundingClientRect(), d = video.duration
         const along = e => tenths(Math.max(0, Math.min(d, (e.clientX - box.left) / box.width * d)))
         end.onpointermove = e => {
           const t = along(e)
-          loop = end === from ? [Math.min(t, loop[1] - SHORTEST), loop[1]] : [loop[0], Math.max(t, loop[0] + SHORTEST)]
+          loop = end === from || end === barFrom ? [Math.min(t, loop[1] - SHORTEST), loop[1]] : [loop[0], Math.max(t, loop[0] + SHORTEST)]
           loop = [Math.max(0, loop[0]), Math.min(d, loop[1])]
           drawRange()
         }
@@ -212,6 +224,8 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     }
     drag(from, by => start(by))
     drag(to, by => finish(by))
+    drag(barFrom, by => start(by))
+    drag(barTo, by => finish(by))
     // With counts, the eight playing now in the video's own time, or the one after it.
     function eight(after) {
       const w = film.within, [a, b] = counts.eightAt(w.offset + (after ? loop[1] + .05 : video.currentTime))
@@ -229,11 +243,27 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       else if (mark !== null) part.replaceChildren(make('span', { textContent: `Loop from ${inSong(mark)}` }), button('To here', here, { className: 'primary' }), button('Cancel', () => { mark = null; draw() }))
       else part.replaceChildren(button('Loop from here', () => { mark = tenths(video.currentTime); draw() }), ...(counts ? [button('Repeat this 8', thisEight)] : []))
       drawRange()
+      drawLoopButton()
       if (had) [...part.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === had || b.textContent === had)?.focus()
       if (counts) {
         repeat.textContent = loop ? 'Stop repeating' : 'Repeat this 8'
         repeat.setAttribute('aria-pressed', String(!!loop))
       }
+    }
+    // ⟲: a part's start, then its end; with a part, stopping it going round or starting it again.
+    function loopPressed() {
+      if (loop) goRound()
+      else if (mark !== null) here()
+      else { mark = tenths(video.currentTime); draw() }
+    }
+    function drawLoopButton() {
+      looping.setAttribute('aria-label', loop ? (repeating ? 'Loop: stop' : 'Loop: again') : mark !== null ? 'Loop: end here' : 'Loop: start here')
+      looping.classList.toggle('on', !!loop && repeating)
+      looping.classList.toggle('marked', !loop && mark !== null)
+      chip.hidden = !loop && mark === null
+      if (loop) chip.replaceChildren(make('span', { textContent: `⟲ ${inSong(loop[0])} – ${inSong(loop[1])} · ${lasting(loop[1] - loop[0])}` }),
+        button(repeating ? 'Stop' : 'Again', goRound), button('✕', () => set(null), { label: 'Clear the loop' }))
+      else if (mark !== null) chip.replaceChildren(make('span', { textContent: `Loop from ${inSong(mark)}…` }), button('✕', () => { mark = null; draw() }, { label: 'Cancel the loop' }))
     }
     function pass() {
       const [a, b] = loop ?? [mark ?? Math.floor(video.currentTime)]
@@ -377,14 +407,13 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     }
     // The controls: play, where it is, how long it is, and full screen.
     let dragging = false
-    along.oninput = () => { dragging = true; jump(Number(along.value)); drawControls() }
-    along.onchange = () => { dragging = false }
+    seek.oninput = () => { dragging = true; jump(Number(seek.value)); drawControls() }
+    seek.onchange = () => { dragging = false }
     const plainClock = t => { const s = Math.floor(t); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
     function drawControls() {
       const d = video.duration > 0 && isFinite(video.duration) ? video.duration : 0
-      along.max = d || 1
-      if (!dragging) along.value = video.currentTime
-      along.style.setProperty('--along', `${d ? video.currentTime / d * 100 : 0}%`)
+      seek.max = d || 1
+      if (!dragging) seek.value = video.currentTime
       shown.textContent = `${plainClock(video.currentTime)} / ${plainClock(d)}`
     }
     const drawPlaying = () => {
@@ -415,9 +444,18 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       }
       const box = screen.querySelector('.counts')
       const left = corner[1] === 'l', low = corner[0] === 'b'
+      // A phone held upright has a band under a wide picture: the part, its buttons and the speeds go there.
+      const banded = full && H - y - h - CONTROLS >= BAND
+      if (banded !== !band.hidden) {
+        band.hidden = !banded
+        screen.classList.toggle('banded', banded)
+        if (banded) band.append(...toBand)
+        else toBand.forEach((el, i) => spots[i].after(el))
+      }
+      if (banded) Object.assign(band.style, { top: `${y + h + 12}px`, bottom: `${CONTROLS + 8}px` })
       const put = (el, onLeft, under) => {
         const tall = el.offsetHeight
-        const top = !under ? (y >= tall + 16 ? y - tall - 8 : y + 8) : (H - y - h >= tall + 16 ? y + h + 8 : y + h - tall - 8 - CONTROLS)
+        const top = !under ? (y >= tall + 16 ? y - tall - 8 : y + 8) : (banded ? y + h - tall - 8 : H - y - h >= tall + 16 ? y + h + 8 : y + h - tall - 8 - CONTROLS)
         Object.assign(el.style, { top: `${top}px`, bottom: 'auto', left: onLeft ? `${x + 8}px` : 'auto', right: onLeft ? 'auto' : `${W - x - w + 8}px` })
         return top
       }
@@ -483,6 +521,9 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     video.addEventListener('loadedmetadata', fit)
     // Room for what the app shows in step with the video, such as where everyone is.
     part.before(make('div', { className: 'beside' }), span, range)
+    // What moves to the band in full screen, and where each goes back to.
+    const toBand = [span, range, part, speeds]
+    const spots = toBand.map(el => { const spot = document.createComment(''); el.before(spot); return spot })
 
     // Checked at every frame, since `timeupdate` comes only a few times a second. It leaves a paused video wherever it's put.
     const round = () => { if (loop && repeating && !video.paused && video.currentTime >= loop[1]) jump(loop[0]) }
