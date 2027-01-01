@@ -73,3 +73,28 @@ test "what the page and runner send reads back as it was sent" {
     assert std.json.decode<Lab>(std.json.encode(l))? == l
     assert std.json.encode(Job { id: "1", runner: "mac", command: "x", state: .Running }).contains("\"state\":\"Running\"")
 }
+
+test "a device is up when all its checks passed, down naming the ones that failed, and unchecked until one says" {
+    let l = Lab { checks: [
+        Check { runner: "mac", command: "ping-build", device: "build-01", title: "Ping", ok: true, at: "2027-01-02T10:00:00Z" },
+        Check { runner: "mac", command: "ssh-build", device: "build-01", title: "SSH", ok: false, exit: 255, at: "2027-01-02T10:01:00Z" },
+        Check { runner: "mac", command: "ping-kvm", device: "kvm-01", ok: true, at: "2027-01-02T09:00:00Z" },
+    ] }
+    assert l.health("build-01") == .Down(["SSH"])
+    assert l.health("kvm-01") == .Up
+    assert l.health("bridge-01") == .Unchecked
+    assert l.checked_at("build-01") == "2027-01-02T10:01:00Z" && l.checked_at("bridge-01") == ""
+    assert Lab { checks: [Check { runner: "mac", command: "ping", device: "x" }] }.health("x") == .Down(["ping"])
+}
+
+test "a check runs every 30 seconds to a day, and is offered as one" {
+    let c = RunnerConfig { server: "https://lab.example.com", commands: [
+        Configured { name: "ping", device: "build-01", run: ["ping", "-c", "1", "build-01"], every: 300, timeout: 10 },
+        Configured { name: "uptime", run: ["uptime"] },
+    ] }
+    assert c.problems().is_empty()
+    assert c.checks().len() == 1 && c.checks()[0].name == "ping"
+    assert c.offered()[0].every == 300 && c.offered()[1].every == 0
+    let bad = RunnerConfig { server: "https://lab.example.com", commands: [Configured { name: "ping", run: ["ping"], every: 5 }] }
+    assert bad.problems() == ["ping's every must be 0, or 30 to 86400 seconds"]
+}

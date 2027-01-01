@@ -79,3 +79,8 @@ form .buttons { display: flex; gap: 10px }
 #install h2 { margin: 0 0 6px; font-size: 20px; color: var(--ink) }
 #install .primary { min-height: 44px; border: 0; border-radius: 12px; background: var(--purple); color: var(--card); font: 650 17px system-ui, sans-serif }
 #offer { grid-column: 1 / -1 }
+
+/* A device's health, by its checks. */
+.health { font-size: 15px; font-weight: 650 }
+.health.up { color: var(--clover) }
+.health.down { color: var(--red) }

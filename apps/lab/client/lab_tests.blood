@@ -104,3 +104,9 @@ test "runs say how they went, times are on the reader's clock, and the page look
     assert s.when("2027-01-01T17:42:00Z") == "Jan 1, 2027, 10:42 AM"
     assert s.when("nonsense") == ""
 }
+
+test "a device's health in words: nothing before a check, then up, or the checks that failed" {
+    assert health_words(.Unchecked) == ""
+    assert health_words(.Up) == "Up"
+    assert health_words(.Down(["Ping", "SSH"])) == "Down: Ping, SSH failed"
+}

@@ -88,6 +88,12 @@ priv fn commands(s: State, mut v: web.View<Msg>) {
             let key = "device-$device"
             v.div(key: key, class: "device") { v =>
                 v.h3() { v => v.text(if device.is_empty() { "Other" } else { device }) }
+                let health = health_words(l.health(device))
+                if !health.is_empty() {
+                    let class = if l.health(device) is .Up { "health up" } else { "health down" }
+                    let line = txt.dotted([health, "checked ${s.when(l.checked_at(device))}"])
+                    v.p(class: class) { v => v.text(line) }
+                }
                 for r in l.runners {
                     for c in r.commands {
                         if c.device != device { continue }
@@ -106,6 +112,15 @@ priv fn commands(s: State, mut v: web.View<Msg>) {
                 }
             }
         }
+    }
+}
+
+/// How a device is by its checks, in words; "" before any has run.
+pub fn health_words(h: lab.Health) -> str {
+    match h {
+        .Unchecked => "",
+        .Up => "Up",
+        .Down(failed) => "Down: ${std.text.join(failed, ", ")} failed",
     }
 }
 
@@ -172,9 +187,10 @@ priv fn made(s: State, mut v: web.View<Msg>) {
     v.div(key: "made", class: "made") { v =>
         v.p(role: "status") { v => v.text("${s.made.name}'s key. It's shown only now: keep it in the password manager.") }
         v.el("pre", class: "key") { v => v.text(s.made.key) }
-        v.p() { v => v.text("On the Mac, put the commands in ~/.config/billding-lab/runner.json, then start the runner with the key:") }
+        v.p() { v => v.text("On the Mac, put the commands in ~/.config/billding-lab/runner.json. One with every is a check, run that often to say whether its device is up.") }
         v.el("pre", class: "output") { v => v.text(RUNNER_FILE) }
-        v.el("pre", class: "output") { v => v.text("LAB_RUNNER_KEY=<the key> ./out/billding lab-runner") }
+        v.p() { v => v.text("Then, in the repository, start the runner. It asks for the key, keeps it in Keychain, and starts with the Mac:") }
+        v.el("pre", class: "output") { v => v.text("./build.sh && tools/lab-runner.command") }
         v.button("hide-key", "Done", .HideKey)
     }
 }
@@ -184,6 +200,7 @@ pub const RUNNER_FILE: str = """
 {
   "server": "https://lab.billdingsoftware.com",
   "commands": [
+    { "name": "ping", "device": "build-01", "title": "Ping", "every": 120, "timeout": 10, "run": ["ping", "-c", "1", "build-01"] },
     { "name": "uptime", "device": "build-01", "title": "Uptime", "run": ["ssh", "build-01", "uptime"] },
     { "name": "reboot", "device": "build-01", "title": "Reboot", "confirm": true, "run": ["ssh", "build-01", "sudo", "systemctl", "reboot"] }
   ]

@@ -33,9 +33,20 @@ Lab on Fly  ◄── POST /runner/next every 2 s, with its key ──  billding
    ```
 
    `confirm` makes the page ask for a second press. `timeout` is in seconds (600 unless set). Names use a-z, 0-9 and -.
-3. `./build.sh` (or `blood build server --release -o out/billding`), then
-   `LAB_RUNNER_KEY=lab_… ./out/billding lab-runner`. Add `--once` to ask once and stop.
-4. After changing the file, restart the runner so the page shows the new commands.
+   `every` (30 to 86400 seconds) makes a command a **check**: the runner runs it by itself that often, and the page shows its
+   device as Up when all of its checks last passed, or Down naming the ones that didn't. Give a check a short `timeout`, since
+   the runner takes no other work while it runs:
+
+   ```json
+   { "name": "ping-build", "device": "build-01", "title": "Ping", "every": 120, "timeout": 10, "run": ["ping", "-c", "1", "build-01"] }
+   ```
+3. `./build.sh` (or `blood build server --release -o out/billding`), then `tools/lab-runner.command`. It asks for the key,
+   keeps it in the login Keychain, copies `out/billding` to `~/Library/Application Support/billding-lab/`, and starts it as
+   a LaunchAgent that starts again with the Mac and after a crash. What it says goes to `~/Library/Logs/billding-lab-runner.log`.
+   - `tools/lab-runner.command update` copies in a newer build and restarts it, keeping the key. Run it after changing the
+     file, too, so the page shows the new commands.
+   - `tools/lab-runner.command stop` stops it for good.
+   - To try it by hand instead: `LAB_RUNNER_KEY=lab_… ./out/billding lab-runner`, with `--once` to ask once and stop.
 
 Keep the commands themselves, host names beyond the examples, and the key out of this repository.
 

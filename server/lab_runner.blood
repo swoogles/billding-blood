@@ -23,9 +23,14 @@ pub fn lab_runner_command() -> u8
         return 2
     }
     let local = config.server.starts_with("http://")
+    let checks = config.checks()
+    // When each check is next due, by the monotonic clock: all of them at once, to begin with.
+    let due: Vec<u64> = []
+    for _ in checks { due.push(0) }
     provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: local, allow_private_ips: local }) } {
         loop (greeted: bool = false) {
             let said = greeted || runner_hello_server(config, key)
+            if said { runner_check_due(config, key, checks, mut due) }
             let worked = said && runner_turn(config, key)
             if once { break }
             if !worked { std.sys.Clock.sleep(std.time.seconds(RUNNER_REST_SECONDS)) }
@@ -92,6 +97,22 @@ priv fn runner_turn(config: lab.RunnerConfig, key: str) -> bool needs { http.Cli
         .Err(RunnerStop { why }) => runner_say("couldn't say how ${work.id} went: $why"),
     }
     true
+}
+
+/// Runs each of `checks` whose time has come, says how it went, and sets when it's due next.
+priv fn runner_check_due(config: lab.RunnerConfig, key: str, checks: Vec<lab.Configured>, mut due: Vec<u64>) needs { http.Client, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    for i in 0..checks.len() {
+        let now = std.sys.Clock.now()
+        if due[i] > now { continue }
+        let c = checks[i].clone()
+        due[i] = now + c.every * 1_000_000_000
+        let ran = run_configured(c.name, c)
+        match try runner_post(config, key, "/runner/check", std.json.encode(lab.CheckReport { command: c.name.clone(), exit: ran.exit, output: ran.output })) {
+            .Ok((204, _)) => {},
+            .Ok((s, why)) => runner_say("the server said $s to check ${c.name}: $why"),
+            .Err(RunnerStop { why }) => runner_say("couldn't say how check ${c.name} went: $why"),
+        }
+    }
 }
 
 /// Runs command `c` for job `id`: its program and arguments as the file has them, no shell, within its timeout.

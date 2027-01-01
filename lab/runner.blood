@@ -24,6 +24,14 @@ pub struct Report {
     pub refused: bool = false,
 }
 
+/// How a check went, from the runner by itself.
+@derive(std.Json)
+pub struct CheckReport {
+    pub command: str,
+    pub exit: i64 = 0,
+    pub output: str = "",
+}
+
 /// The state a report leaves its job in.
 pub fn Report.state(r: Report) -> State { if r.refused { .Refused } else if r.exit == 0 { .Done } else { .Failed } }
 
@@ -37,6 +45,8 @@ pub struct Configured {
     pub run: Vec<str> = [],
     /// Seconds it may take before it's stopped.
     pub timeout: u64 = 600,
+    /// Seconds between runs, for a check the runner runs by itself (at least 30); 0 runs it only when asked.
+    pub every: u64 = 0,
 }
 
 /// The runner's file, ~/.config/billding-lab/runner.json. The key is in LAB_RUNNER_KEY, not here.
@@ -60,6 +70,7 @@ pub fn RunnerConfig.problems(c: RunnerConfig) -> Vec<str> {
         seen.push(cmd.name.clone())
         if cmd.run.is_empty() || cmd.run[0].is_empty() { out.push("${cmd.name} has nothing to run") }
         if cmd.timeout == 0 || cmd.timeout > 86400 { out.push("${cmd.name}'s timeout must be 1 to 86400 seconds") }
+        if cmd.every != 0 && (cmd.every < 30 || cmd.every > 86400) { out.push("${cmd.name}'s every must be 0, or 30 to 86400 seconds") }
     }
     out
 }
@@ -75,8 +86,11 @@ pub fn Configured.label(c: Configured) -> str { if c.title.is_empty() { c.name.c
 
 /// What the runner tells the server it offers: each command's name, device and title, and never what it runs.
 pub fn RunnerConfig.offered(c: RunnerConfig) -> Vec<Command> {
-    [Command { name: cmd.name.clone(), device: cmd.device.clone(), title: cmd.label(), confirm: cmd.confirm } for cmd in c.commands]
+    [Command { name: cmd.name.clone(), device: cmd.device.clone(), title: cmd.label(), confirm: cmd.confirm, every: cmd.every } for cmd in c.commands]
 }
+
+/// The checks in the file: the commands it runs by itself.
+pub fn RunnerConfig.checks(c: RunnerConfig) -> Vec<Configured> { c.commands.filter { cmd => cmd.every > 0 } }
 
 /// The address of the runner's route `path` on the server in `c`.
 pub fn RunnerConfig.at(c: RunnerConfig, path: str) -> str {

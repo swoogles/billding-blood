@@ -27,6 +27,8 @@ pub struct Command {
     pub title: str = "",
     /// Asks "Press again to run" first: for powering off, wiping, and the like.
     pub confirm: bool = false,
+    /// Seconds between runs when it's a check the runner runs by itself, to say whether its device is up; 0 for one run only when asked.
+    pub every: u64 = 0,
 }
 
 /// A machine that runs commands for Lab, such as the Mac: what it offers, and when it last asked for work.
@@ -74,12 +76,50 @@ pub struct Job {
 
 pub fn Job.waiting(j: Job) -> bool { j.state == .Queued || j.state == .Running }
 
+/// The last run of a check: whether its device answered, and when.
+@derive(std.Json, Eq, Show)
+pub struct Check {
+    pub runner: str,
+    pub command: str,
+    pub device: str = "",
+    pub title: str = "",
+    pub ok: bool = false,
+    pub exit: i64 = 0,
+    pub at: str = "",
+    pub output: str = "",
+}
+
+/// How a device is, by its checks: none has said yet, all passed, or some failed (their titles).
+@derive(Eq, Show)
+pub enum Health { Unchecked, Up, Down(Vec<str>) }
+
 /// Everything on Lab's page.
 @derive(std.Json, Eq, Show)
 pub struct Lab {
     pub steps: Vec<Step> = [],
     pub runners: Vec<Runner> = [],
     pub jobs: Vec<Job> = [],
+    pub checks: Vec<Check> = [],
+}
+
+/// How `device` is, by the last run of each of its checks.
+pub fn Lab.health(l: Lab, device: str) -> Health {
+    let failed: Vec<str> = []
+    let any = false
+    for c in l.checks {
+        if c.device != device { continue }
+        any = true
+        if !c.ok { failed.push(if c.title.is_empty() { c.command.clone() } else { c.title.clone() }) }
+    }
+    if !any { .Unchecked } else if failed.is_empty() { .Up } else { .Down(failed) }
+}
+
+/// When `device` was last checked, as RFC 3339, or "".
+pub fn Lab.checked_at(l: Lab, device: str) -> str {
+    let last = ""
+    // RFC 3339 times in one zone sort as text.
+    for c in l.checks { if c.device == device && c.at > last { last = c.at.clone() } }
+    last
 }
 
 /// A stage and how far along it is.

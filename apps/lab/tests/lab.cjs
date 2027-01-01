@@ -24,6 +24,8 @@ const COMMANDS = [
   { name: 'fails', device: 'build-01', title: 'Fail', run: ['sh', '-c', 'echo nope >&2; exit 3'] },
   { name: 'wipe', device: 'kvm-01', title: 'Wipe everything', confirm: true, run: ['echo', 'pretend', 'wipe'] },
   { name: 'slow', title: 'Sleep', run: ['sleep', '30'] },
+  { name: 'alive', device: 'build-01', title: 'Alive', every: 30, timeout: 5, run: ['true'] },
+  { name: 'answers', device: 'kvm-01', title: 'Answers', every: 30, timeout: 5, run: ['sh', '-c', 'echo no route to host; exit 2'] },
 ]
 
 run(async person => {
@@ -72,11 +74,18 @@ run(async person => {
 
   // The runner says what it offers, and the page shows each device's commands.
   let mac = runner(key, COMMANDS)
-  await until('the runner says hello', async () => sql(`SELECT jsonb_array_length(commands) FROM lab.runners`) === '4', 15000)
+  await until('the runner says hello', async () => sql(`SELECT jsonb_array_length(commands) FROM lab.runners`) === '6', 15000)
   await p.reload()
   await until('the runner offers its commands', has(p, 'build-01', 'Say hello', 'kvm-01', 'Wipe everything', 'Other', 'Sleep', 'on mac'))
   check('and never what they run', !sql(`SELECT commands::text FROM lab.runners`).includes('echo'))
-  await until('it shows as running', has(p, 'Running · 4 commands'))
+  await until('it shows as running', has(p, 'Running · 6 commands'))
+  // Checks run by themselves as the runner starts: a device is up when they pass, and says which failed when not.
+  await until('checked', async () => sql(`SELECT string_agg(command || ' ' || exit, ',' ORDER BY command) FROM lab.checks`) === 'alive 0,answers 2', 15000)
+  await p.reload()
+  await until('up and down', has(p, 'Up · checked', 'Down: Answers failed · checked'))
+  check('what a check printed is kept', sql(`SELECT output FROM lab.checks WHERE command = 'answers'`).includes('no route to host'))
+  const stray = await p.request.post(`${p.site}/runner/check`, { headers: { Authorization: `Bearer ${key}` }, data: { command: 'hello', exit: 0 } })
+  check('a command that is not a check is not kept as one', stray.status() === 404 && sql(`SELECT count(*) FROM lab.checks`) === '2', stray.status())
   await shot(p, 'lab-commands')
 
   // Run one: it waits, runs, and says what it printed.

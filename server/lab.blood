@@ -12,6 +12,7 @@ const LAB_KEY: u32 = 1603
 pub const LAB_HELLO: u32 = 1610
 pub const LAB_NEXT: u32 = 1611
 pub const LAB_DONE: u32 = 1612
+pub const LAB_CHECK: u32 = 1613
 
 pub const LAB_KEY_PREFIX: str = "lab_"
 
@@ -28,9 +29,10 @@ pub fn lab_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Post, "/runner/hello", LAB_HELLO)?
     work(mut b, .Post, "/runner/next", LAB_NEXT)?
     work(mut b, .Post, "/runner/done", LAB_DONE)?
+    work(mut b, .Post, "/runner/check", LAB_CHECK)?
 }
 
-pub fn is_lab_runner(route: u32) -> bool { route == LAB_HELLO || route == LAB_NEXT || route == LAB_DONE }
+pub fn is_lab_runner(route: u32) -> bool { route == LAB_HELLO || route == LAB_NEXT || route == LAB_DONE || route == LAB_CHECK }
 
 pub fn answer_lab(req: http.Request, route: u32, me: str) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
     if route == LAB_STEP {
@@ -76,6 +78,15 @@ pub fn lab_now() -> lab.Lab needs { Db, std.sys.Stdio } fails { DbFailed } {
             id: text_at(r, 0), runner: text_at(r, 1), command: text_at(r, 2), title: text_at(r, 3), device: text_at(r, 4),
             state: lab.State.from_text(text_at(r, 5)), askedBy: text_at(r, 6), askedAt: text_at(r, 7), startedAt: opt_at(r, 8), finishedAt: opt_at(r, 9),
             exit: if opt_at(r, 10) is .Some(e) { (try std.num.parse_i64(e)).ok() } else { .None }, output: text_at(r, 11),
+        })
+    }
+    let checks = Db.query("lab-checks", """
+        SELECT runner, command, device, title, exit, to_json(checked_at)#>>'{}', output FROM lab.checks ORDER BY device, command
+        """, [])?
+    for r in checks.rows {
+        let exit = (try std.num.parse_i64(text_at(r, 4))).ok() ?? -1
+        out.checks.push(lab.Check {
+            runner: text_at(r, 0), command: text_at(r, 1), device: text_at(r, 2), title: text_at(r, 3), ok: exit == 0, exit, at: text_at(r, 5), output: text_at(r, 6),
         })
     }
     out
@@ -149,6 +160,7 @@ priv fn runner_answer(req: http.Request, route: u32) -> http.Response needs { Db
     }
     if route == LAB_HELLO { runner_hello(runner, sent<lab.Hello>(req)?)? }
     else if route == LAB_DONE { runner_done(runner, sent<lab.Report>(req)?)? }
+    else if route == LAB_CHECK { runner_checked(runner, sent<lab.CheckReport>(req)?)? }
     else if next_job(runner)? is .Some(w) { http.Response.json(200, w) }
     else { http.Response.status(204) }
 }
@@ -159,9 +171,11 @@ priv fn runner_hello(runner: str, hello: lab.Hello) -> http.Response needs { Db,
     let kept: Vec<lab.Command> = []
     for c in hello.commands {
         if !lab.well_named(c.name) { fail asks("\"${c.name}\" isn't a command's name.") }
-        kept.push(lab.Command { name: c.name.clone(), device: txt.first_chars(c.device, 60), title: txt.first_chars(c.title, 120), confirm: c.confirm })
+        kept.push(lab.Command { name: c.name.clone(), device: txt.first_chars(c.device, 60), title: txt.first_chars(c.title, 120), confirm: c.confirm, every: c.every })
     }
     let _ = Db.query("lab-hello", "UPDATE lab.runners SET commands = $$2::jsonb WHERE name = $$1", [t(runner), t(std.json.encode(kept))])?
+    let checks = std.text.join([c.name.clone() for c in kept.filter { c => c.every > 0 }], ",")
+    let _ = Db.query("lab-checks-kept", "DELETE FROM lab.checks WHERE runner = $$1 AND NOT command = ANY (string_to_array($$2, ','))", [t(runner), t(checks)])?
     let lost = Db.query("lab-lost", "UPDATE lab.jobs SET state = 'lost', finished_at = now() WHERE runner = $$1 AND state = 'running' RETURNING id", [t(runner)])?
     log("info", "lab-hello", "$runner offers ${kept.len()} command(s)", if lost.rows.is_empty() { "" } else { "${lost.rows.len()} lost" })
     http.Response.status(204)
@@ -188,5 +202,21 @@ priv fn runner_done(runner: str, report: lab.Report) -> http.Response needs { Db
         """, [t(report.id), t(runner), t(state.as_text()), t("$exit"), t(lab.tail(lab.without_nul(report.output), lab.OUTPUT_MOST))])?
     let .Some(command) = first_of(found) else { fail no_such("running job") }
     log("info", "lab-done", "$runner ran $command: ${state.as_text()} ($exit)", report.id)
+    http.Response.status(204)
+}
+
+/// How `runner`'s check `report.command` went, kept over the last. Only a check it offered is kept, with the device and title it gave.
+priv fn runner_checked(runner: str, report: lab.CheckReport) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let found = Db.query("lab-offered", "SELECT commands::text FROM lab.runners WHERE name = $$1", [t(runner)])?
+    let commands = std.json.decode<Vec<lab.Command>>(first_of(found) ?? "[]") catch {
+        std.json.Bad { .. } => { log("error", "lab-check", "a runner's commands can't be read", runner); [] },
+    }
+    let .Some(c) = lab.Lab { runners: [lab.Runner { name: runner.clone(), commands }] }.command(runner, report.command) else { fail no_such("check") }
+    if c.every == 0 { fail no_such("check") }
+    let exit = std.num.clamp(report.exit, -2147483648, 2147483647)
+    let _ = Db.query("lab-check", """
+        INSERT INTO lab.checks (runner, command, device, title, exit, output) VALUES ($$1, $$2, $$3, $$4, $$5::integer, $$6)
+        ON CONFLICT (runner, command) DO UPDATE SET device = EXCLUDED.device, title = EXCLUDED.title, exit = EXCLUDED.exit, output = EXCLUDED.output, checked_at = now()
+        """, [t(runner), t(c.name), t(c.device), t(c.title), t("$exit"), t(lab.tail(lab.without_nul(report.output), 8000))])?
     http.Response.status(204)
 }
