@@ -63,15 +63,13 @@ run(async person => {
   await until('none at all', async () => await box.isHidden() && await p.locator('#film').getByLabel('Which corner').isHidden())
   await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).selectOption('Sweep ring')
 
-  // The song's clock keeps its width as it runs, whole seconds or not, so the buttons beside it don't shuffle. The video
-  // begins at song 0:01.
-  const clockAt = async (t, says) => { await film(p, `v.pause() ?? (v.currentTime = ${t})`); await until(`the clock at ${says}`, async () => await p.locator('#film .within strong').textContent() === `Song ${says}`); return (await p.locator('#film .within strong').boundingBox()).width }
-  const [whole, tenth] = [await clockAt(2, '0:03.0'), await clockAt(2.4, '0:03.4')]
-  check('as wide at a whole second as between', Math.abs(whole - tenth) < .5, { whole, tenth })
+  // Nothing about the song under the video: where it is is over the picture, and the parts are ticks on the bar.
+  check('no song block under it', !(await p.locator('#film .within').count()) && !/This video is/.test(await p.innerText('#film')))
+  await until('a tick where Start, Middle and End begin', async () => await p.locator('#film .along .tick').count() === 3)
 
   // Hopping between the song's parts, which the video reaches.
   await at(p, 1.5)
-  await until('in Start, with nothing before it in the video', async () => /Start/.test(await p.locator('#film .within .mark').first().textContent()) && await inFilm(p, 'The part of the song before').isDisabled())
+  await until('in Start, with nothing before it in the video', async () => /Start/.test(await p.locator('#film .over .mark').first().textContent()) && await inFilm(p, 'The part of the song before').isDisabled())
   await inFilm(p, 'The next part of the song').click()
   await until('on to Middle', async () => Math.abs(await now(p) - 5) < .05)
   await inFilm(p, 'The next part of the song').click()

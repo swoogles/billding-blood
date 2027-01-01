@@ -38,7 +38,7 @@ run(async person => {
   await p.evaluate(() => localStorage.setItem('film.counts', '{"style":"phrase","place":"section"}'))
   await p.getByRole('button', { name: new RegExp(`Medley ${n}`) }).click()
   await until('it plays', () => film(p, 'v.currentTime > .2'), LONG)
-  await until('says which part of the song it is', async () => /This video is 0:01–0:21 of the song/.test(await p.innerText('#film')))
+  await until('says which part of the song it is, over the picture', async () => /First song/.test(await p.innerText('#film .over')) && await p.locator('#film .along .tick').count() === 1)
   await until('counts as a bouncing ball, in its eight', async () => { const [, w] = await at(p, 9.6); return /<circle/.test(w) && /3rd 8/.test(w) })
   check('no choosing how', !(await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).count()))
   check('no stage beside the video', !(await p.locator('#film .film-stage').count()) && !(await p.locator('#film').getByRole('button', { name: 'Open formations' }).count()))

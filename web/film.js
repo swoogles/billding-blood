@@ -25,45 +25,15 @@ function make(tag, about = {}, ...inside) {
 }
 const button = (text, onclick, about) => make('button', { type: 'button', textContent: text, onclick, ...about })
 
-// Where the video is in the longer thing it's part of, such as the song it was danced to (kit.Within): its time and the
-// mark it's in, with buttons either side that hop to the mark before or after, and a bar for the whole of it with the
-// video's stretch and the marks on it. `go(t, play)` moves the video to its own time `t`. `hops()` makes another set of
-// those buttons, for over the picture in full screen.
-function within({ name, offset, length, track, marks }, video, go) {
-  let whole = length > 0 ? length : 0
+// Which part of the longer thing the video is in, such as the song it was danced to (kit.Within), over the picture, with
+// buttons either side that hop to the part before or after. `go(t, play)` moves the video to its own time `t`. `ticks`
+// are where the parts the video reaches begin, as fractions of it, for its bar.
+function within({ name, offset, marks }, video, go) {
   const sorted = [...marks].sort((a, b) => a.at - b.at)
-  const now = make('strong'), cover = make('small')
-  const stretch = make('span', { className: 'covered' }), head = make('span', { className: 'now' })
-  const bar = make('div', { className: 'track' }, stretch, head)
-  const ticks = marks.map(m => bar.appendChild(make('i', { title: m.name })))
-  const sets = []
-  function hops() {
-    const said = make('span', { className: 'mark' })
-    const back = button('‹', () => hop(-1), { label: `The part of the ${name.toLowerCase()} before` })
-    const on = button('›', () => hop(1), { label: `The next part of the ${name.toLowerCase()}` })
-    sets.push({ said, back, on })
-    return make('span', { className: 'hops' }, back, said, on)
-  }
-  const el = make('div', { className: 'within', role: 'group', label: `Where this is in the ${name.toLowerCase()}` },
-    make('p', {}, now, ...(sorted.length ? [hops()] : [])), bar, make('p', { className: 'cover' }, cover))
-  bar.setAttribute('aria-hidden', 'true')
-  if (!whole && track) keptFile(track).then(kept => {
-    if (!kept) return
-    const audio = new Audio(), url = URL.createObjectURL(kept.blob)
-    audio.preload = 'metadata'
-    audio.onloadedmetadata = () => { if (isFinite(audio.duration)) whole = audio.duration; URL.revokeObjectURL(url); drawn = '' }
-    audio.onerror = () => URL.revokeObjectURL(url)
-    audio.src = url
-  })
-  const at = t => t < 0 ? `−${clock(-t)}` : clock(t)
-  // The running clock always has its tenth, so it's as wide at 1:13.0 as at 1:13.4 and what's beside it stays put.
-  const ticking = t => { const n = Math.round(t * 10); return `${Math.floor(n / 600)}:${String(Math.floor(n / 10) % 60).padStart(2, '0')}.${n % 10}` }
-  let drawn = ''
-  bar.onclick = e => {
-    const box = bar.getBoundingClientRect(), t = (e.clientX - box.left) / box.width * span()
-    const d = video.duration || 0
-    go(Math.max(0, Math.min(d, t - offset)), !video.paused)
-  }
+  const said = make('span', { className: 'mark' })
+  const back = button('‹', () => hop(-1), { label: `The part of the ${name.toLowerCase()} before` })
+  const on = button('›', () => hop(1), { label: `The next part of the ${name.toLowerCase()}` })
+  const el = make('span', { className: 'hops', role: 'group', label: `Where this is in the ${name.toLowerCase()}` }, back, said, on)
   // The marks before and after now that the video reaches. Back goes to the start of the one playing, unless that's only just gone by.
   const songAt = () => offset + video.currentTime
   const reached = m => m && m.at - offset >= -.05 && m.at - offset <= (video.duration || 0)
@@ -76,31 +46,18 @@ function within({ name, offset, length, track, marks }, video, go) {
     const m = targets()[by < 0 ? 0 : 1]
     if (m) go(Math.max(0, m.at - offset), !video.paused)
   }
-  // How long the bar stands for: the whole song once it's known, else as far as anything on it.
-  const span = () => Math.max(whole, offset + (video.duration || 0), ...marks.map(m => m.at + 4), 1)
+  let drawn = ''
   function draw() {
-    const d = video.duration || 0, t = songAt(), all = span()
-    const key = `${Math.round(t * 10)} ${d} ${all}`
+    const t = songAt(), current = sorted.filter(m => m.at <= t + .05).pop(), [before, after] = targets()
+    const key = `${current?.name} ${!before} ${!after}`
     if (key === drawn) return
-    const first = drawn === '' || !drawn.endsWith(` ${d} ${all}`)
     drawn = key
-    const current = sorted.filter(m => m.at <= t + .05).pop()
-    now.textContent = t < 0 ? `Before the ${name.toLowerCase()}` : `${name} ${ticking(t)}`
-    const [back, on] = targets()
-    for (const s of sets) {
-      s.said.textContent = current && t >= 0 ? current.name : ''
-      s.back.disabled = !back
-      s.on.disabled = !on
-    }
-    head.style.left = `${Math.max(0, Math.min(100, t / all * 100))}%`
-    if (!first || !d) return
-    const a = Math.max(0, offset), b = Math.min(all, offset + d)
-    cover.textContent = `This video is ${at(a)}–${at(b)} of ${whole ? clock(whole) : `the ${name.toLowerCase()}`}`
-    stretch.style.left = `${a / all * 100}%`
-    stretch.style.width = `${Math.max(0, b - a) / all * 100}%`
-    marks.forEach((m, i) => { ticks[i].style.left = `${m.at / all * 100}%`; ticks[i].classList.toggle('out', m.at < a || m.at > b) })
+    said.textContent = current && t >= 0 ? current.name : ''
+    back.disabled = !before
+    on.disabled = !after
   }
-  return { el, draw, hops }
+  const ticks = () => { const d = video.duration || 0; return d ? sorted.map(m => (m.at - offset) / d).filter(x => x > 0 && x < 1) : [] }
+  return { el, draw, ticks }
 }
 
 // Where a streamed film's path says to play it from, as { status, url, seconds }. Never kept: the link is private.
@@ -158,7 +115,8 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       speed.classList.toggle('slow', rate < 1)
     }
     drawSpeed()
-    const controls = make('div', { className: 'controls' }, playing, looping, speed, make('div', { className: 'along' }, seek, stretch, barFrom, barTo), shown, full)
+    const along = make('div', { className: 'along' }, seek, stretch, barFrom, barTo)
+    const controls = make('div', { className: 'controls' }, playing, looping, speed, along, shown, full)
     // Over the bottom of the picture: the part, what can be done with it, and clearing it.
     const chip = make('div', { className: 'loop-chip', hidden: true })
     const screen = make('div', { className: 'screen' }, video, atTop, chip, controls)
@@ -283,8 +241,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     }
     const footer = panel.querySelector('footer')
 
-    const whole = film.within ? within(film.within, video, (t, go) => { jump(t); if (go) play() }) : null
-    if (whole) note.after(whole.el)
+    const whole = film.within?.marks.length ? within(film.within, video, (t, go) => { jump(t); if (go) play() }) : null
     // Counts in eights over the picture, when the song's beat is known: a bouncing ball, or, for an admin, the way this
     // device last chose.
     const beats = film.within?.beats
@@ -365,8 +322,8 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       box.title = 'Counts off? Tap to move the 1'
       box.onclick = () => recount(fixing.hidden)
     }
-    // In full screen, over the picture: the part of the song and its hops, and repeating an eight.
-    atTop.append(make('span', { className: 'in-full' }, ...(whole ? [whole.hops()] : [])))
+    // Over the picture: the part of the song and its hops.
+    if (whole) atTop.append(whole.el)
     function fullScreen(on) {
       if (!on) {
         if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
@@ -481,8 +438,8 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
         if (!low) top = y >= tall + 4 ? y - tall - 2 : y
         else top = below >= tall + 4 ? y + h + 2 : Math.min(y + h, H - CONTROLS) - tall
         Object.assign(box.style, { left: '8px', top: `${top}px`, right: 'auto', bottom: 'auto' })
-        // The part and its hops, in full screen: above the counts where there's room, else just under them.
-        if (full && !low) {
+        // The part and its hops: above the counts where there's room, else just under them.
+        if (!low) {
           const buttons = atTop.offsetHeight
           Object.assign(atTop.style, { top: `${top >= buttons + 12 ? top - buttons - 6 : top + tall + 6}px`, left: `${x + 8}px`, right: 'auto' })
         }
@@ -509,8 +466,10 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     resized.observe(atTop)
     if (counts) resized.observe(screen.querySelector('.counts'))
     video.addEventListener('loadedmetadata', fit)
+    // Where each part of the song begins, on the bar.
+    video.addEventListener('loadedmetadata', () => { if (whole) along.append(...whole.ticks().map(x => make('i', { className: 'tick', style: `left: ${x * 100}%` }))) })
     // Room for what the app shows in step with the video, such as where everyone is.
-    ;(whole?.el ?? note).after(make('div', { className: 'beside' }))
+    note.after(make('div', { className: 'beside' }))
 
     // Checked at every frame, since `timeupdate` comes only a few times a second. It leaves a paused video wherever it's put.
     const round = () => { if (loop && !video.paused && video.currentTime >= loop[1]) jump(loop[0]) }
