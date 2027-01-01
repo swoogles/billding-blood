@@ -82,7 +82,7 @@ run(async person => {
     await p.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2, { steps: 5 })
     await p.mouse.up()
   }
-  const onward = await p.locator('#film').getByRole('button', { name: 'Next', exact: true }).isEnabled()
+  const onward = await p.locator('#film .more-sheet button[aria-label=Next]').isEnabled()
   await swipe(onward ? -160 : 160)
   await until('the other video', async () => await p.locator('#film h2').textContent() === `Walk off ${n}` && p.url().includes(`video=${id}-2`), LONG)
   await swipe(onward ? 160 : -160)

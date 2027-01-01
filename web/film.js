@@ -437,7 +437,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       sheet.style.bottom = chip.style.bottom
       const put = (el, onLeft, under) => {
         const tall = el.offsetHeight
-        const top = !under ? (y >= tall + 16 ? y - tall - 8 : y + 8) : (H - y - h >= tall + 16 ? y + h + 8 : y + h - tall - 8 - CONTROLS)
+        const top = !under ? (y >= tall + 16 ? y - tall - 8 : y + 8) : (H - y - h - CONTROLS >= tall + 16 ? y + h + 8 : Math.min(y + h, H - CONTROLS) - tall - 8)
         Object.assign(el.style, { top: `${top}px`, bottom: 'auto', left: onLeft ? `${x + 8}px` : 'auto', right: onLeft ? 'auto' : `${W - x - w + 8}px` })
         return top
       }

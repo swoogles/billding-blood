@@ -41,3 +41,21 @@ test "the same choice signed in is queued before refreshing" {
     on(mut s, .Heard(r#"{"kind":12,"text":"back"}"#), mut c)
     assert s.m.page.sync.stale && s.m.page.sync.looking.is_empty()
 }
+
+test "a video says whether there's one before or after it, and a swipe opens the next in its place" {
+    let s = State {}
+    s.m.page.stage = .Ready
+    s.m.dance.known = true
+    s.m.dance.view.videos = [dance.Video { id: "a", piece: "uprising", title: "A", ready: true },
+        dance.Video { id: "b", piece: "uprising", title: "B", ready: true }]
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Press(.Watch(0)), mut c)
+    let film = ""
+    for o in s.orders { if o.contains("\"op\":\"film\"") { film = o.clone() } }
+    assert !film.is_empty()
+    let first = std.json.decode<dance_ui.Request>(film)?
+    let opened = std.json.decode<dance_ui.Film>(first.body)?
+    assert opened.key == "video-a" && !opened.before && opened.after
+    on(mut s, .Heard(r#"{"kind":4,"text":"FilmStep:1"}"#), mut c)
+    assert s.m.dance.place.video == "b" && s.m.page.film == "video-b"
+}

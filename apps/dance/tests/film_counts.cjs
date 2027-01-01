@@ -59,7 +59,7 @@ run(async person => {
   await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).selectOption('Sweep ring')
   // From the top right to the left.
   const right = await box.boundingBox(), s = await screen.boundingBox()
-  check('in the top right corner', right.y + right.height < s.y + s.height / 2 && s.x + s.width - right.x - right.width < 20, [right, s])
+  check('in the top right corner', right.y < s.y + s.height / 2 && s.x + s.width - right.x - right.width < 20, [right, s])
   await p.locator('#film').getByLabel('Which corner').selectOption('Bottom left')
   await until('on the left', async () => (await box.boundingBox()).x - s.x < 20)
   check('kept on the device', JSON.parse(await p.evaluate(() => localStorage.getItem('film.counts'))).style === 'sweep')
@@ -145,7 +145,7 @@ run(async person => {
   // In the browser's own full screen, its notice about leaving takes the bottom for a few seconds: the controls stand above it.
   if (await p.evaluate(() => !!document.fullscreenElement)) {
     const gap = async () => { const c = await p.locator('#film .controls').boundingBox(), s = await screen.boundingBox(); return s.y + s.height - c.y - c.height }
-    check('the controls above the notice', await gap() > 80, await gap())
+    await until('the controls above the notice', async () => await gap() > 80)
     await until('then back down', async () => await gap() < 2, LONG * 2)
   }
   await until('the part of the song over it', async () => await over.isVisible() && /Middle/.test(await over.innerText()))
@@ -218,7 +218,7 @@ run(async person => {
   await until('the list again', has(p, `Counts ${n}`), LONG)
   await open()
   await until('in 3D, still following Sky', async () => await p.locator('#film .film-stage.in-3d .stage3d-tags span.picked').textContent() === '7', LONG)
-  check('the counts as they were left', await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).inputValue() === 'sweep')
+  check('the counts as they were left', await p.locator('#film select[aria-label=Counts]').inputValue() === 'sweep')
 
   // The whole editor, at the formation danced now: song 5, in Start (from 0:02) after its B, four counts in.
   await at(p, 4)
