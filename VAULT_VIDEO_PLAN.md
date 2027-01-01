@@ -60,7 +60,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V10 | DONE | V09,V08 | worker | transfer | plan-vault-video-V10 | web/media-transfer.js; slice files in the V09 sink (256 MB: 8.5 s → 0.7 s); T both browsers. Join needs ~2× size free; V15 decides. |
 | V11 | DONE | V09,V02 | worker | player,dance-tests | plan-vault-video-V11 | film.local, localError, keepOnStop in web/film.js; D plus film_local in both browsers. V12 wires Vault. |
 | V12 | DONE | V08,V11,V07 | worker | vault-ui,vault-tests | plan-vault-video-V12 | Vault player nudge+keepOnStop+renewal; recipient /watch page (watch.js); V07 on. V both browsers. V13 next. |
-| V13 | CLAIMED | V10,V12 | worker | vault-ui,vault-tests | plan-vault-video-V13 | Haiku on 8c4fa8b; save, reconnect and remove in both viewers over V09/V10; V |
+| V13 | DONE | V10,V12 | worker | vault-ui,vault-tests | plan-vault-video-V13 | apps/vault/public/keep.js in both viewers; V save both browsers. V14 owes: lock test, two-account scene, watch@webkit Load-failed flake. |
 | V14 | OPEN | V13 | worker | vault-tests,bucket-tests | - | Prove zero media requests |
 | V15 | OPEN | V14,V03 | lead | contracts | - | Check release prerequisites |
 | V16 | OPEN | V15 | worker | migrations,multipart,server-tests,vault-ui,vault-tests | - | Raise cap together |
@@ -461,3 +461,20 @@ Renewal affects Dance's streamed films too; Dance film suites pass in both brows
 a real 300 s expiry or real S3 (V15). Worker: S, watch/preview/recipients and Dance film suites all good
 in both browsers, ship check 821 Blood, 105 suites. Lead's own rebuild hung in `apps/lines/build.mjs`
 (idle, unrelated) under heavy load, so the ship check's run stands as the lead's verification.
+
+2027-01-01 · V13 CLAIMED → REVIEW → DONE on landing · plan-vault-video-V13, Haiku, Opus review.
+Worker 78e240a (rebased f54031b): `apps/vault/public/keep.js` serves both the member viewer and
+`/watch`. Opening re-asks the descriptor (the authorization check); a verified copy plays via
+`film.local` with no bucket request; otherwise nothing streams until Watch now. Keep in this browser
+runs V10 into OPFS with progress, Pause/Resume, Cancel, Remove; a repeated Save offers the copy. A
+picked file goes only to `connect` (verified, or played for this visit unchecked), never `prepare`;
+no OPFS (WebKit) or a picked destination means Download (`use=download`) with iPhone Files / Android
+Downloads words. 401/403/404/410/423 stops and keeps nothing; quota asks for 2× free. Sign-out awaits
+`forgetAll` (new `accountsKept()` in local-media.js) through `forgetFiles`, exported files untouched.
+Member UX change: opening an uncopied video shows the choice first (no auto-stream, as V14 requires).
+Harness `halfway` also holds ranged reads. Not covered, owed to V14: lock releasing playback (the
+player hides Lock; only the relist timer), a two-account browser scene, and an unhandled WebKit
+"TypeError: Load failed" right after the member closes the player in `vault/watch@webkit` (1 of 5
+reruns at load 50–100; every Vault fetch catches, source not found). Lead: rebuild, then vault/*,
+local_media, media_transfer in both browsers all good (watch and recipients WebKit passed on retry);
+5× reruns: recipients 5/5. Ship check 826 Blood, 109 suites.
