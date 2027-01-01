@@ -3,7 +3,7 @@
 import { menu } from './menu.js'
 import { kept } from './outbox.js'
 
-const EVERY = 5 * 60_000 // how often an open page asks for a new release
+const EVERY = 60_000 // how often an open page asks for a new release
 
 // Where this is the app's main page (tools/main_page.mjs), it's at / while its files stay in /next/: what it was built to call
 // /next/index.html is / now, and its worker is the one at /. Addresses the island goes to are taken there too.
@@ -49,7 +49,28 @@ export function start({ app, name, worker: built, cache, warnPending = false, fo
     const n = await pending(`${cache}-outbox`)
     return !n || confirm(`${n} ${n === 1 ? "change hasn't" : "changes haven't"} been saved yet. Sign out and lose ${n === 1 ? 'it' : 'them'}?`)
   } : undefined
-  const bar = menu(app, name, { saved: kept(app), beforeLogout, display, forget: () => Promise.all([
+  // When this device got the release it's on, and last looked for a newer one. Each release's files are in a cache named by
+  // its version (sw.js), and it's in the menu so anyone can see they're getting updates.
+  const GOT = `${cache}-release`, LOOKED = `${cache}-looked`
+  const seen = () => { try { return { got: JSON.parse(localStorage.getItem(GOT))?.at ?? 0, looked: Number(localStorage.getItem(LOOKED)) || 0 } } catch { return { got: 0, looked: 0 } } }
+  async function noteRelease() {
+    const version = (await caches.keys()).find(k => k.startsWith(`${cache}-`) && k !== `${cache}-data`)
+    if (!version) return
+    let had = null
+    try { had = JSON.parse(localStorage.getItem(GOT)) } catch {}
+    if (had?.version !== version) localStorage.setItem(GOT, JSON.stringify({ version, at: Date.now() }))
+  }
+  const release = {
+    seen,
+    // Whether a newer release is on its way: the page reopens onto it once it has all come.
+    async look() {
+      if (!reg) return false
+      try { await reg.update() } catch { return false }
+      localStorage.setItem(LOOKED, String(Date.now()))
+      return !!(reg.installing || reg.waiting)
+    },
+  }
+  const bar = menu(app, name, { saved: kept(app), beforeLogout, display, release, forget: () => Promise.all([
     forgetFiles?.(),
     caches.delete(`${cache}-data`),
     new Promise(done => { const r = indexedDB.deleteDatabase(`${cache}-outbox`); r.onsuccess = r.onerror = r.onblocked = done }),
@@ -59,19 +80,15 @@ export function start({ app, name, worker: built, cache, warnPending = false, fo
   if (left && !location.search && bar.fromAnotherApp()) { history.replaceState(null, '', left); dispatchEvent(new PopStateEvent('popstate')) }
   keepPlace()
   const sw = navigator.serviceWorker
-  // A new release takes over as soon as all of it has come (sw.js), and an open page reloads onto it: almost nothing here is hurt by
-  // that, and writes wait in the worker's queue. Only what's being typed is waited for. A first install, including a handoff from an
-  // earlier worker, isn't a new release.
+  // A new release takes over as soon as all of it has come (sw.js), and an open page reloads onto it at once, whatever is going on:
+  // everyone is on the newest code as soon as it can run, and writes wait in the worker's queue. A first install, including a
+  // handoff from an earlier worker, isn't a new release.
   const ours = new URL(worker, location.href).href
   let was = sw?.controller?.scriptURL
   sw?.addEventListener('controllerchange', () => {
     const now = sw.controller?.scriptURL
     if (was !== ours || now !== ours) { was = now; return }
-    const typing = document.activeElement?.matches('textarea, input:not([type=checkbox], [type=radio], [type=button], [type=submit])')
-    if (!typing) { location.reload(); return }
-    const later = () => location.reload()
-    document.activeElement.addEventListener('blur', later, { once: true })
-    document.addEventListener('visibilitychange', later, { once: true })
+    location.reload()
   })
   // A link with data-app goes to that path in another of these apps, at the address the bar has for it, through its sign-in.
   document.addEventListener('click', e => {
@@ -87,16 +104,18 @@ export function start({ app, name, worker: built, cache, warnPending = false, fo
   // to puts a hidden button in a [data-look] part, and it's pressed.
   // Those are also when to ask for a new release, and every few minutes while the page is in sight.
   let reg = null
-  const release = () => reg?.update().catch(() => {}) // no signal: next time
+  const lookForRelease = () => reg?.update().then(() => localStorage.setItem(LOOKED, String(Date.now())), () => {}) // no signal: next time
   const look = () => {
     if (document.visibilityState !== 'visible') return
     for (const b of document.querySelectorAll('[data-look] button')) b.click()
-    release()
+    lookForRelease()
   }
   document.addEventListener('visibilitychange', look)
   addEventListener('online', look)
-  setInterval(() => { if (document.visibilityState === 'visible') release() }, EVERY)
+  setInterval(() => { if (document.visibilityState === 'visible') lookForRelease() }, EVERY)
   sw?.register(worker, { updateViaCache: 'none' }).then(r => { reg = r }, err => console.error(JSON.stringify({ stage: 'worker', detail: String(err) })))
+  // Once the worker has the release's files.
+  sw?.ready.then(noteRelease).catch(() => {})
 }
 
 /**

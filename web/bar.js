@@ -25,8 +25,35 @@ async function setAlerts(on, key) {
 
 // `drew(menu, way, fresh)` runs when it has been drawn, with where each app is, and whether that's from the server just now.
 // It's given null when there's nothing to draw: they aren't kept here, and the server didn't say.
-export function appBar(here, saved, leave, home, { display, drew = () => {} } = {}) {
+// How long ago `at` was, as people say it.
+function ago(at) {
+  const min = Math.round((Date.now() - at) / 60_000)
+  if (min < 1) return 'just now'
+  if (min < 60) return `${min} min ago`
+  if (min < 24 * 60) return `${Math.round(min / 60)} h ago`
+  return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+// `release`, where the page has one: when this device got the app's release and last looked for a newer one, as
+// `{ got, looked }`, and `look()`, which looks now and says whether one is coming.
+export function appBar(here, saved, leave, home, { display, release, drew = () => {} } = {}) {
   let menu = null
+  let looking = ''
+  // Whether they're getting updates: when this release came, and a way to look for the next one now.
+  function releaseLines() {
+    if (!release) return []
+    const { got, looked } = release.seen()
+    const said = made('p', { className: 'release' }, [got ? `Updated ${ago(got)}` : '', looked ? `checked ${ago(looked)}` : ''].filter(Boolean).join(' · '))
+    const look = made('button', { type: 'button', onclick: async () => {
+      look.disabled = true
+      looking = 'Looking…'
+      look.textContent = looking
+      looking = await release.look() ? 'Updating: it reopens in a moment' : 'Up to date'
+      draw()
+    } }, looking || 'Check for updates')
+    if (looking === 'Updating: it reopens in a moment') look.disabled = true
+    return [said, look]
+  }
 
   function draw(fresh = false) {
     if (!menu) return
@@ -60,8 +87,8 @@ export function appBar(here, saved, leave, home, { display, drew = () => {} } = 
     }).catch(err => console.error(JSON.stringify({ stage: 'alerts', detail: String(err) })))
     const install = home.offered() ? [made('button', { type: 'button', onclick: () => { account.hidePopover(); home.install() } }, 'Install this app')] : []
     account.replaceChildren(...menu.who
-      ? [made('p', {}, menu.who), ...allApps, ...(menu.admin ? [made('a', { href: menu.admin }, menu.asking ? `Who can use what (${menu.asking} asking)` : 'Who can use what'), made('a', { href: `${menu.admin}/invite` }, 'Invite people'), tell, about] : []), ...install, act('Sign out', '/auth/logout')]
-      : [act('Sign in', '/auth/signin'), ...allApps, ...install])
+      ? [made('p', {}, menu.who), ...allApps, ...(menu.admin ? [made('a', { href: menu.admin }, menu.asking ? `Who can use what (${menu.asking} asking)` : 'Who can use what'), made('a', { href: `${menu.admin}/invite` }, 'Invite people'), tell, about] : []), ...install, ...releaseLines(), act('Sign out', '/auth/logout')]
+      : [act('Sign in', '/auth/signin'), ...allApps, ...install, ...releaseLines()])
     if (menu.who && display) account.firstChild.after(display.panel)
     drew(menu, way, fresh)
   }
@@ -94,6 +121,8 @@ export function appBar(here, saved, leave, home, { display, drew = () => {} } = 
       clearTimeout(stop)
     }
   }
+  // Opened again, it says how long ago as of now.
+  account.addEventListener('toggle', e => { if (e.newState === 'open') { if (looking !== 'Updating: it reopens in a moment') looking = ''; draw() } })
   home.onChange(() => draw())
   addEventListener('offline', () => draw())
   addEventListener('online', ask)

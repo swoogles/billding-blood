@@ -94,6 +94,30 @@ run(async person => {
   await inFilm(p, 'Clear').click()
   await until('the whole video again', async () => await inFilm(p, 'Loop from here').count() === 1)
 
+  // A counter that goes across, as dancers have it, is the whole width in every view: over the top of the picture, or
+  // just above it where there's room.
+  const pick = (name, value) => p.locator('#film').getByRole('combobox', { name, exact: true }).selectOption(value)
+  await pick('Counts', 'Bouncing ball')
+  await pick('Which corner', 'Across the top')
+  const pictureTop = () => p.evaluate(() => {
+    const v = document.querySelector('#film video'), r = v.getBoundingClientRect(), k = Math.min(r.width / v.videoWidth, r.height / v.videoHeight)
+    return { top: r.top + (r.height - v.videoHeight * k) / 2 }
+  })
+  const across = async where => {
+    const b = await box.boundingBox(), s = await screen.boundingBox(), { top } = await pictureTop()
+    return await box.isVisible() && b.height >= 20 && b.width >= s.width - 20 && (where === 'over' ? Math.abs(b.y - top) < 2 : b.y + b.height <= top + 1 && b.y + b.height >= top - 6)
+  }
+  await until('the whole width, over the top of the picture', () => across('over'))
+  await inFilm(p, 'Full screen').click()
+  await until('upright in full screen, just above it', () => across('above'))
+  await p.setViewportSize({ width: 860, height: 400 })
+  await until('sideways, over its top', () => across('over'))
+  await p.setViewportSize({ width: 400, height: 860 })
+  await inFilm(p, 'Leave full screen').click()
+  await until('out of full screen', async () => !/\bfull\b/.test(await screen.getAttribute('class')))
+  await pick('Counts', 'Sweep ring')
+  await pick('Which corner', 'Bottom left')
+
   // Full screen keeps the counts and the parts over the picture, and repeating in the band under it.
   await at(p, 5.5)
   await inFilm(p, 'Full screen').click()

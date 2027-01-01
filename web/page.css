@@ -273,7 +273,7 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
   padding: 6px; border-radius: 12px; background: rgba(0,0,0,.5); pointer-events: none; transition: opacity .2s }
 #film .counts.wide { width: clamp(150px, 34%, 340px) }
 /* The long ones, as one thin row `--h` tall with the words beside them. */
-#film .counts.across { flex-direction: row; align-items: center; gap: calc(var(--row-h) * .25); width: auto; height: var(--row-h); padding: 0 calc(var(--row-h) * .25); border-radius: calc(var(--row-h) * .3) }
+#film .counts.across { flex-direction: row; align-items: center; justify-content: center; gap: calc(var(--row-h) * .25); width: auto; height: var(--row-h); padding: 0 calc(var(--row-h) * .25); border-radius: calc(var(--row-h) * .3) }
 #film .counts.across svg { width: auto; height: calc(var(--row-h) * .78) }
 #film .counts .place { display: flex; align-items: center; justify-content: center; gap: 6px; color: #fff; font-weight: 700; font-size: 14px; white-space: nowrap; text-shadow: 0 1px 2px #000 }
 #film .counts.across .place { font-size: calc(var(--row-h) * .36) }

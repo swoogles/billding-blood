@@ -6,8 +6,9 @@ import { homeScreen } from './home.js'
 import { kept } from './outbox.js'
 
 // `forget` clears anything else the page keeps, before signing out.
-export function menu(app, name, { saved = kept(app), forget = async () => {}, beforeLogout, leave = path => goTo(path, saved, forget, beforeLogout), display } = {}) {
-  return appBar(app, saved, leave, homeScreen(name, '/icon.svg'), { display })
+// `release` says when this device got the app's release and last looked for a newer one, and looks now (web/blood-web/start.js).
+export function menu(app, name, { saved = kept(app), forget = async () => {}, beforeLogout, leave = path => goTo(path, saved, forget, beforeLogout), display, release } = {}) {
+  return appBar(app, saved, leave, homeScreen(name, '/icon.svg'), { display, release })
 }
 
 // Signing out leaves nothing kept here; signing in comes back to where they are now.

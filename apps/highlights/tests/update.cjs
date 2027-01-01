@@ -59,6 +59,11 @@ async function until(what, f, ms = 8000) {
     await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await until('once all of it comes, the next release is kept in place of the last', async () => await kept() === 'highlights-next')
     await until('and the open reader reloads onto it', async () => await says(all[1].title) && !(await says(all[0].title)))
+    // The Account menu says it came just now, and looks again when asked.
+    await p.getByRole('button', { name: 'Account' }).click()
+    await until('the menu says it was updated just now', async () => /Updated just now/.test(await p.locator('#account').innerText()))
+    await p.locator('#account').getByRole('button', { name: 'Check for updates' }).click()
+    await until('and, asked, that it is up to date', async () => /Up to date/.test(await p.locator('#account').innerText()) && /checked just now/.test(await p.locator('#account').innerText()))
   } catch (e) {
     bad++
     console.log('stopped:', e)
