@@ -99,7 +99,7 @@ run(async person => {
   await inFilm(p, 'Loop: start here')
   await film(p, 'v.currentTime = 7.2')
   await inFilm(p, 'Loop: end here')
-  await inFilm(p, 'Clear the loop')
+  await inFilm(p, 'Loop: stop')
   await until('the whole video again', async () => await p.locator('#film .loop-chip').isHidden() && await p.locator('#film').getByRole('button', { name: 'Loop: start here' }).count() === 1 && !/from=/.test(p.url()))
   await film(p, 'v.pause() ?? (v.currentTime = 9)')
   await until('there', () => film(p, 'v.currentTime === 9'))

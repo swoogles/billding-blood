@@ -76,7 +76,7 @@ run(async person => {
   await inFilm(p, 'Loop: end here')
   await until('the part is set', async () => /0:06[\s\S]*0:07\.2/.test(await said(p)) && /from=6&to=7\.2/.test(p.url()))
   await shot(p, 'dance-carried-loop')
-  await inFilm(p, 'Clear the loop')
+  await inFilm(p, 'Loop: stop')
   await until('cleared', async () => await p.locator('#film .loop-chip').isHidden() && !/from=/.test(p.url()))
   await inFilm(p, 'Close')
   await until('closed', async () => !(await p.locator('#film').count()) && !p.url().includes('video='))

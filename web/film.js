@@ -76,8 +76,9 @@ const NOTICE = 96, NOTICE_FOR = 5000
 
 // How far two quick taps on a side of the picture hop, in seconds, and how quick they must be, in milliseconds.
 const HOP = 5, TAPS = 300
-// How far a finger goes across the picture, in pixels, to step to the film before or after.
-const SWIPE = 60
+// How far a finger goes across the picture, in pixels, to step to the film before or after. A finger going round
+// at least ROUND of a circle, and DRAWN pixels, draws a loop. How long the loop's ends reach out once one starts, in ms.
+const SWIPE = 60, ROUND = 1.6 * Math.PI, DRAWN = 80, REACH = 3000
 
 // "1.2 s", or as a clock from a minute.
 const lasting = t => t < 60 ? `${tenths(t)} s` : clock(t)
@@ -102,12 +103,15 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     const more = button('⋯', () => { sheet.hidden = !sheet.hidden }, { label: 'More', className: 'more' })
     const sheet = make('div', { className: 'more-sheet', role: 'group', label: 'More', hidden: true })
     const chose = f => () => { sheet.hidden = true; f() }
-    // The part chosen is on this bar, gold, with an end to drag either way. ⟲ repeats the eight playing when there are
-    // counts, and else starts a part and ends it; with a part, it lets it go.
-    const looping = button('⟲', () => loopPressed(), { label: 'Loop: start here', className: 'loop-button' })
+    // The part chosen is on this bar, gold, with an end to drag either way. Loop repeats the eight playing when there are
+    // counts, and else starts a part and ends it; with a part, it's Stop. With counts, the eights either side of the part
+    // wait dashed on the bar, to add with a tap.
+    const looping = button('⟲ Loop', () => loopPressed(), { label: 'Loop: start here', className: 'loop-button' })
     const stretch = make('span', { className: 'stretch' })
-    const barFrom = make('button', { type: 'button', className: 'end', label: 'Drag the loop start' })
-    const barTo = make('button', { type: 'button', className: 'end', label: 'Drag the loop end' })
+    const barFrom = make('button', { type: 'button', className: 'end from', textContent: '‹', label: 'Drag the loop start' })
+    const barTo = make('button', { type: 'button', className: 'end to', textContent: '›', label: 'Drag the loop end' })
+    const before = make('button', { type: 'button', className: 'ghost', textContent: '+8', label: 'Add the 8 before', hidden: true })
+    const after = make('button', { type: 'button', className: 'ghost', textContent: '+8', label: 'Add the 8 after', hidden: true })
     // How fast it plays: each tap the next of SPEEDS, gold when slower than it was filmed.
     const speed = button('1×', () => {
       const i = (SPEEDS.findIndex(([rate]) => rate === video.playbackRate) + 1) % SPEEDS.length
@@ -121,18 +125,19 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       speed.classList.toggle('slow', rate < 1)
     }
     drawSpeed()
-    const along = make('div', { className: 'along' }, seek, stretch, barFrom, barTo)
-    const controls = make('div', { className: 'controls' }, playing, looping, speed, along, shown, more, full)
+    // The time sits over the bar's right end, so the buttons have the row under it.
+    const along = make('div', { className: 'along' }, seek, stretch, before, after, barFrom, barTo, shown)
+    const controls = make('div', { className: 'controls' }, playing, looping, speed, along, make('span', { className: 'gap' }), more, full)
     // Over the bottom of the picture: the part, what can be done with it, and clearing it.
     const chip = make('div', { className: 'loop-chip', hidden: true })
-    // The player is the whole screen: its title over it, and nothing under it but what the app shows in step with it.
-    // The screen is always laid out as full screen is; ⛶ only hides the title and the browser's own bars.
+    // The player is the whole screen: the picture as high as it goes, its title under the controls, and under that only
+    // what the app shows in step with it. ⛶ hides the title and the browser's own bars.
     const screen = make('div', { className: 'screen full' }, video, atTop, chip, sheet, controls)
     const note = make('p', { className: 'about', role: 'status', textContent: 'Opening…' })
-    const panel = make('dialog', { id: 'film' },
+    const panel = make('dialog', { id: 'film' }, screen,
       make('header', {}, button('✕', () => panel.close(), { label: 'Close', className: 'close' }),
         make('div', {}, make('h2', { id: 'film-title', textContent: film.title }), ...(film.about ? [make('p', { className: 'about-line', textContent: film.about })] : []))),
-      screen, note)
+      note)
     panel.setAttribute('aria-labelledby', 'film-title')
     if (film.link) sheet.append(button('Share this part', chose(() => pass())))
     sheet.append(...(film.tools ?? []).map(t => button(t.label, chose(() => tool?.(t.key)))))
@@ -176,11 +181,18 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     function drawRange() {
       const d = video.duration
       stretch.hidden = barFrom.hidden = barTo.hidden = !loop || !(d > 0 && isFinite(d))
+      if (stretch.hidden) before.hidden = after.hidden = true
       if (stretch.hidden) return
       const at = t => `${Math.max(0, Math.min(100, t / d * 100))}%`
       barFrom.style.left = stretch.style.left = at(loop[0])
       barTo.style.left = at(loop[1])
       stretch.style.width = `calc(${at(loop[1])} - ${at(loop[0])})`
+      if (!counts) return
+      const w = film.within.offset, a = Math.max(0, counts.eightAt(w + loop[0] - .05)[0] - w), b = Math.min(d, counts.eightAt(w + loop[1] + .05)[1] - w)
+      before.hidden = loop[0] <= .05
+      after.hidden = loop[1] >= d - .05
+      Object.assign(before.style, { left: at(a), width: `calc(${at(loop[0])} - ${at(a)})` })
+      Object.assign(after.style, { left: at(loop[1]), width: `calc(${at(b)} - ${at(loop[1])})` })
     }
     function drag(end, move) {
       end.onpointerdown = e => {
@@ -210,6 +222,9 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     }
     const thisEight = () => { const [a, b] = eight(); if (b - a >= SHORTEST) set([a, b], a) }
     const nextEight = () => { const [, b] = eight(true); if (b > loop[1]) set([loop[0], b]) }
+    const eightBefore = () => { const w = film.within.offset, a = Math.max(0, counts.eightAt(w + loop[0] - .05)[0] - w); if (a < loop[0]) set([a, loop[1]], a) }
+    before.onclick = () => eightBefore()
+    after.onclick = () => nextEight()
     // A part's ends moved to the nearest eights, at least one eight long.
     function toEights([a, b]) {
       const w = film.within.offset, near = t => { const [s, e] = counts.eightAt(w + t); return (w + t - s < e - w - t ? s : e) - w }
@@ -235,15 +250,22 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       else if (mark !== null) here()
       else { mark = tenths(video.currentTime); draw() }
     }
+    // Once a loop starts, its ends reach outward for a moment, and the chip says they can be dragged.
+    let reaching = 0, reached = 0
     function drawLoopButton() {
       looping.setAttribute('aria-label', loop ? 'Loop: stop' : counts ? 'Loop: repeat this 8' : mark !== null ? 'Loop: end here' : 'Loop: start here')
+      looping.textContent = loop ? '■ Stop' : mark !== null ? '⟲ End here' : '⟲ Loop'
+      const fresh = !!loop && !looping.classList.contains('on')
+      if (fresh) { clearTimeout(reached); reaching = Date.now(); reached = setTimeout(() => { along.classList.remove('reaching'); drawLoopButton() }, REACH) }
+      if (!loop) { clearTimeout(reached); reaching = 0 }
+      along.classList.toggle('reaching', !!loop && Date.now() - reaching < REACH)
       looping.classList.toggle('on', !!loop)
       looping.classList.toggle('marked', !loop && mark !== null)
       chip.hidden = !loop && mark === null
       if (loop) chip.replaceChildren(make('span', { textContent: called(loop) }),
-        ...(counts ? [button('+8', nextEight, { label: 'Add the next 8' })] : []),
-        ...doing, button('✕', () => set(null), { label: 'Clear the loop' }))
-      else if (mark !== null) chip.replaceChildren(make('span', { textContent: `Loop from ${inSong(mark)}. Tap ⟲ again where it ends.` }), button('✕', () => { mark = null; draw() }, { label: 'Cancel the loop' }))
+        ...(along.classList.contains('reaching') ? [make('span', { className: 'hint', textContent: '‹ drag the ends ›' })] : counts ? [button('+8', nextEight, { label: 'Add the next 8' })] : []),
+        ...doing)
+      else if (mark !== null) chip.replaceChildren(make('span', { textContent: `Loop from ${inSong(mark)}. Tap End here where it ends.` }), button('✕', () => { mark = null; draw() }, { label: 'Cancel the loop' }))
       queueMicrotask(fit)
     }
     function pass() {
@@ -362,13 +384,61 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     const hopped = make('span', { className: 'hopped', hidden: true })
     screen.append(hopped)
     let taps = 0, lastTap = 0, side = 0, tapping = 0, hops = 0, showing = 0
-    // A finger drawn across the picture steps to the film before or after, where there is one.
-    let swipeFrom = null, swiped = false
-    video.onpointerdown = e => { swipeFrom = [e.clientX, e.clientY] }
-    video.onpointerup = e => {
-      if (!swipeFrom) return
-      const dx = e.clientX - swipeFrom[0], dy = e.clientY - swipeFrom[1]
-      swipeFrom = null
+    // A finger drawn across the picture steps to the film before or after, where there is one. One drawn round, most of
+    // a circle, loops the eight playing (or USUAL seconds from here), or lets a loop go; a gold trail follows it.
+    const ink = make('canvas', { className: 'ink' })
+    screen.append(ink)
+    let path = null, swiped = false, faded = 0
+    // How far round a finger went about the middle of where it went, in radians, and how far it went.
+    function turning(points) {
+      const cx = points.reduce((s, p) => s + p[0], 0) / points.length, cy = points.reduce((s, p) => s + p[1], 0) / points.length
+      let turned = 0, long = 0
+      for (let i = 1; i < points.length; i++) {
+        let d = Math.atan2(points[i][1] - cy, points[i][0] - cx) - Math.atan2(points[i - 1][1] - cy, points[i - 1][0] - cx)
+        if (d > Math.PI) d -= 2 * Math.PI
+        if (d < -Math.PI) d += 2 * Math.PI
+        turned += d
+        long += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1])
+      }
+      return { turned: Math.abs(turned), long }
+    }
+    function trail(points, alpha) {
+      const box = screen.getBoundingClientRect(), g = ink.getContext('2d')
+      if (ink.width !== screen.clientWidth || ink.height !== screen.clientHeight) { ink.width = screen.clientWidth; ink.height = screen.clientHeight }
+      g.clearRect(0, 0, ink.width, ink.height)
+      if (!points || alpha <= 0) return
+      Object.assign(g, { strokeStyle: `rgba(255,183,3,${alpha})`, lineWidth: 8, lineCap: 'round', lineJoin: 'round', shadowColor: '#ffb703', shadowBlur: 12 })
+      g.beginPath()
+      points.forEach(([x, y], i) => i ? g.lineTo(x - box.left, y - box.top) : g.moveTo(x - box.left, y - box.top))
+      g.stroke()
+    }
+    function fade(points) {
+      const from = performance.now()
+      cancelAnimationFrame(faded)
+      const step = now => { const a = 1 - (now - from) / 600; trail(points, a); if (a > 0) faded = requestAnimationFrame(step) }
+      faded = requestAnimationFrame(step)
+    }
+    function drewLoop() {
+      if (loop) set(null)
+      else if (counts) thisEight()
+      else { const now = tenths(video.currentTime); set([now, Math.min(end(), now + USUAL)], now) }
+      const spun = make('span', { className: 'spun', textContent: '⟲' })
+      screen.append(spun)
+      setTimeout(() => spun.remove(), 800)
+    }
+    video.onpointerdown = e => { path = [[e.clientX, e.clientY]]; video.setPointerCapture?.(e.pointerId) }
+    video.onpointermove = e => {
+      if (!path) return
+      path.push([e.clientX, e.clientY])
+      if (path.length > 8 && turning(path).turned > Math.PI / 2) trail(path, 1)
+    }
+    video.onpointerup = video.onpointercancel = () => {
+      const drawn = path
+      path = null
+      if (!drawn || drawn.length < 2) return
+      const { turned, long } = turning(drawn), dx = drawn.at(-1)[0] - drawn[0][0], dy = drawn.at(-1)[1] - drawn[0][1]
+      if (turned >= ROUND && long >= DRAWN) { swiped = true; fade(drawn); drewLoop(); return }
+      if (turned > Math.PI / 2) fade(drawn)
       if (Math.abs(dx) < SWIPE || Math.abs(dy) > Math.abs(dx)) return
       swiped = true
       const by = dx < 0 ? 1 : -1
@@ -431,13 +501,17 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       // Outside full screen the controls are under the picture; in it, over the bottom of it.
       const full = screen.classList.contains('full'), CONTROLS = full ? controls.offsetHeight + (screen.classList.contains('notice') ? NOTICE : 0) : 0
       const W = screen.clientWidth, H = full ? screen.clientHeight : video.offsetHeight
-      let x = 0, y = 0, w = W, h = H
-      if (full && video.videoWidth && video.videoHeight) {
-        const k = Math.min(W / video.videoWidth, H / video.videoHeight)
-        w = video.videoWidth * k; h = video.videoHeight * k; x = (W - w) / 2; y = (H - h) / 2
-      }
       const box = screen.querySelector('.counts')
       const left = corner[1] === 'l', low = corner[0] === 'b'
+      const across = box && !box.hidden && box.classList.contains('wide')
+      // Outside full screen the picture is as high as it goes: at the top, just under counts that go across.
+      const high = !isFull(), under = high && across && !low ? box.offsetHeight + 4 : 0
+      Object.assign(video.style, high ? { height: `${H - under}px`, marginTop: `${under}px`, objectPosition: '50% 0%' } : { height: '', marginTop: '', objectPosition: '' })
+      let x = 0, y = 0, w = W, h = H
+      if (full && video.videoWidth && video.videoHeight) {
+        const k = Math.min(W / video.videoWidth, (H - under) / video.videoHeight)
+        w = video.videoWidth * k; h = video.videoHeight * k; x = (W - w) / 2; y = high ? under : (H - h) / 2
+      }
       chip.style.bottom = `${(full ? CONTROLS : controls.offsetHeight) + 8}px`
       sheet.style.bottom = chip.style.bottom
       const put = (el, onLeft, under) => {
@@ -447,7 +521,6 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
         return top
       }
       // The buttons take the top corner the counts leave free, in at most 60% of the picture's width.
-      const across = box && !box.hidden && box.classList.contains('wide')
       const buttonsLeft = across || !(left && !low)
       atTop.style.maxWidth = `${w * .6}px`
       atTop.style.justifyContent = buttonsLeft ? 'flex-start' : 'flex-end'
