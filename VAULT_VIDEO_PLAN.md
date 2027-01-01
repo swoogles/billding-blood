@@ -63,7 +63,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V13 | DONE | V10,V12 | worker | vault-ui,vault-tests | plan-vault-video-V13 | apps/vault/public/keep.js in both viewers; V save both browsers. V14 owes: lock test, two-account scene, watch@webkit Load-failed flake. |
 | V14 | DONE | V13 | worker | vault-tests,bucket-tests | plan-vault-video-V14 | replay/failures/accounts suites: zero bucket requests on replay (Chromium); V13 gaps closed; watch@webkit flake fixed. V15 next (lead). |
 | V15 | DONE | V14,V03 | lead | contracts | plan-vault-video-V15 | Reviewed; blockers split into V19–V23. Keep in this browser is unsupported in production until V22 exposes Content-Range. |
-| V16 | CLAIMED | V15,V19,V20,V23 | worker | migrations,multipart,server-tests,vault-ui,vault-tests | plan-vault-video-V16 | Haiku on db6943b; cap to 20,000,000,000 across DB, server, island, copy, shareMost; S M V |
+| V16 | DONE | V15,V19,V20,V23 | worker | migrations,multipart,server-tests,vault-ui,vault-tests | plan-vault-video-V16 | Originals up to 20,000,000,000 bytes: migration V5, shared vault.limits, single PUT ≤8 MiB. S M V passed. V17 next (human). |
 | V17 | OPEN | V16,V24 | human | devices | - | Physical device evidence |
 | V18 | OPEN | V17 | lead | docs | - | Close out with measured limits |
 | V19 | DONE | V15 | worker | multipart,server-tests | plan-vault-video-V19 | List 20 s a page, complete 120 s, client finish 240 s; lost completion publishes once. Timings unmeasured: V23. |
@@ -612,3 +612,16 @@ connection idle for 60 s (not configurable), so V19's 180 s worst case can't pas
 change. Cost: ~2.4k requests and 20 GB stored under an hour. Everything deleted, bucket destroyed,
 local credentials removed. The key had Tigris default permissions and may outlive the bucket: owner
 to revoke it in `fly storage dashboard --org personal`. Production CORS is V24 (operator). V16 ready.
+
+2027-01-01 · V16 CLAIMED → REVIEW → DONE on landing · plan-vault-video-V16, Haiku, Opus review.
+Worker 6b04d71 (rebased 9f67f41): `migrations/vault/V5__larger_originals.sql` replaces
+`uploads_bytes_check` with 1–20,000,000,000 (vault.items has no size check; old rows unchanged). New
+package `vault_limits` (`vault.limits.ORIGINAL_MOST`, `PART_BYTES`) shared by the server and the
+island, since the island can't import the server. `vault_media_kind` and the Add copy use it;
+`vault_original` refuses a single-PUT ticket over 8 MiB; `shareMost` is 20,000,000,000. S: 0 refused,
+4 GB + 1 and 20 GB accepted, 20 GB + 1 refused before any upload, single PUT over 8 MiB refused, an
+upload begun under the old check resumes and finishes after V5. M ties its simulated 20 GB object to
+the shared limit. V: new `apps/vault/tests/limits.cjs` (the island's `most` as JSON through
+`sending.js`), `share_in.cjs` checks `shareMost` equals the limit. Not covered: a real 20 GB file
+picked and fingerprinted on a phone (2,385 slices hashed first): V17. Lead reran S (all good), M and
+vault/* (18 suites, first try) after rebasing onto the shared player look (683a869).
