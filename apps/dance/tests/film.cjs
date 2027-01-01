@@ -46,6 +46,12 @@ run(async person => {
   await until('the video', has(p, `Walk on ${n}`), LONG)
   const recording = p.locator('[data-playback]', { hasText: `Walk on ${n}` })
   check('a placeholder before it is kept', await recording.locator('.placeholder').isVisible())
+  await recording.evaluate(async row => {
+    const { updateRecord } = await import('/next/files.js')
+    const [, key, version] = row.dataset.playback.match(/^film (\S+) (.*)$/)
+    const blank = document.createElement('canvas').toDataURL('image/jpeg')
+    await updateRecord(['filmstrip', key], () => ({ version, duration: 20, frames: Array(5).fill(blank) }))
+  })
   check('no file requested for a strip', await p.evaluate(() => !performance.getEntriesByType('resource').some(r => new URL(r.name).pathname.endsWith('/file'))))
   await ready(p)
   await open(p)
@@ -54,6 +60,20 @@ run(async person => {
   await until('closed', () => closed(p))
 
   held.set(key, { type: 'video/webm', bytes: fs.readFileSync(path.join(__dirname, '../../../e2e/colour-bars.webm')) })
+  // A seek can finish before the decoder has a picture to paint. Simulate
+  // the first draw doing nothing at each new seek.
+  await p.evaluate(() => {
+    const draw = CanvasRenderingContext2D.prototype.drawImage
+    const skipped = new WeakSet()
+    CanvasRenderingContext2D.prototype.drawImage = function (source, ...args) {
+      if (source instanceof HTMLVideoElement && !skipped.has(source)) {
+        skipped.add(source)
+        source.addEventListener('seeking', () => skipped.delete(source), { once: true })
+        return
+      }
+      return draw.call(this, source, ...args)
+    }
+  })
   // It grows out of its row in the list.
   await p.evaluate(() => { window.grew = null; const was = Element.prototype.animate; Element.prototype.animate = function (frames, o) { if (this.id === 'film' && frames.clipPath) window.grew = frames.clipPath[0]; return was.call(this, frames, o) } })
   await open(p)
@@ -131,7 +151,7 @@ run(async person => {
     const { readRecord } = await import('/next/files.js')
     const [, key, version] = row.dataset.playback.match(/^film (\S+) (.*)$/)
     const strip = await readRecord(['filmstrip', key])
-    return strip?.version === version && strip.frames.length === 5
+    return strip?.format === 2 && strip.version === version && strip.frames.length === 5
   }), LONG)
   held.clear()
   await down()
@@ -139,6 +159,23 @@ run(async person => {
   await until('the list with the server gone', has(p, `Walk on ${n}`, 'Left off at 0:09'), LONG)
   await until('five cached frames offline', () => recording.locator('.frame').evaluateAll(bs =>
     bs.length === 5 && bs.every(b => getComputedStyle(b).backgroundImage.includes('data:image/jpeg'))), LONG)
+  check('every displayed JPEG contains colour bars', await recording.locator('.frame').evaluateAll(async buttons => {
+    for (const b of buttons) {
+      const img = new Image()
+      img.src = getComputedStyle(b).backgroundImage.match(/data:image\/jpeg;base64,[A-Za-z0-9+/=]+/)[0]
+      await img.decode()
+      const ctx = document.createElement('canvas').getContext('2d')
+      ctx.drawImage(img, 0, 0, 32, 16)
+      const data = ctx.getImageData(0, 0, 32, 16).data
+      let blue = false, red = false
+      for (let i = 0; i < data.length; i += 4) {
+        blue ||= data[i + 2] > data[i] + 70
+        red ||= data[i] > data[i + 2] + 70
+      }
+      if (!red || !blue) return false
+    }
+    return true
+  }))
   await recording.locator('.frame').nth(3).click()
   await until('that frame with no loop', async () => p.url().includes('from=') && !p.url().includes('&to=') &&
     await film(p, 'Math.abs(v.currentTime - v.duration * .7) < 1') && await p.locator('#film .loop-chip').isHidden(), LONG)
