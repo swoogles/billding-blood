@@ -62,10 +62,15 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V12 | DONE | V08,V11,V07 | worker | vault-ui,vault-tests | plan-vault-video-V12 | Vault player nudge+keepOnStop+renewal; recipient /watch page (watch.js); V07 on. V both browsers. V13 next. |
 | V13 | DONE | V10,V12 | worker | vault-ui,vault-tests | plan-vault-video-V13 | apps/vault/public/keep.js in both viewers; V save both browsers. V14 owes: lock test, two-account scene, watch@webkit Load-failed flake. |
 | V14 | DONE | V13 | worker | vault-tests,bucket-tests | plan-vault-video-V14 | replay/failures/accounts suites: zero bucket requests on replay (Chromium); V13 gaps closed; watch@webkit flake fixed. V15 next (lead). |
-| V15 | OPEN | V14,V03 | lead | contracts | - | Check release prerequisites |
-| V16 | OPEN | V15 | worker | migrations,multipart,server-tests,vault-ui,vault-tests | - | Raise cap together |
+| V15 | DONE | V14,V03 | lead | contracts | plan-vault-video-V15 | Reviewed; blockers split into V19–V23. Keep in this browser is unsupported in production until V22 exposes Content-Range. |
+| V16 | OPEN | V15,V19,V20,V23 | worker | migrations,multipart,server-tests,vault-ui,vault-tests | - | Raise cap together |
 | V17 | OPEN | V16 | human | devices | - | Physical device evidence |
 | V18 | OPEN | V17 | lead | docs | - | Close out with measured limits |
+| V19 | OPEN | V15 | worker | multipart,server-tests | - | Finish a large multipart upload within patience |
+| V20 | OPEN | V15 | worker | share-in,vault-ui | - | Bound and clear share-in staging |
+| V21 | OPEN | V15 | worker | bucket-cors | - | Expose range headers in the CORS rule |
+| V22 | OPEN | V21 | human | bucket-ops | - | Apply CORS and authorize a test bucket |
+| V23 | OPEN | V22,V19 | lead | bucket-verify | - | Verify on a controlled bucket |
 
 ### V01 — Freeze the contracts
 Read `server/vault_shares.blood`, `server/vault.blood`, `server/gate.blood`, `server/auth.blood`,
@@ -172,7 +177,44 @@ New forward migration replacing the `vault.uploads.bytes` check from V2; preserv
 Update `server/vault.blood`, `apps/vault/client/vault.blood` (`MOST`), `view.blood`, validation and
 tests together. Keep the original full size and require multipart for large files. **S**, **M**, **V**:
 0 rejected, old limit + 1 accepted, 20,000,000,000 accepted, one byte more refused before upload.
-Test a pending older upload after migration. Avoid allocating a real 20 GB buffer.
+Test a pending older upload after migration. Avoid allocating a real 20 GB buffer. The server refuses a
+single-PUT ticket above the multipart threshold (8 MiB) and says so (V15: `vault_original` signs any
+size; S3 refuses single PUTs over 5 GiB). Change the hard-coded cap in `vault_media_kind` and the
+"up to 4 GB" copy too. Test 20,000,000,000 through the island (u64 from JSON) in **V**.
+
+### V19 — Finish a large multipart upload within patience
+Bucket calls share one 5 s budget (`PATIENCE_THERE`, `server/bucket.blood`), and finish lists
+parts (1,000 a page, 3 pages for 20 GB's 2,385 parts) then completes, all inside the `FOR UPDATE`
+transaction. Give list and `CompleteMultipartUpload` a patience sized for a 20 GB object (complete can
+take tens of seconds), keep finish safe to retry (an object that exists already publishes, as
+`vault_discard` does), and keep the client's 30 s control timeout consistent or longer for finish.
+**S**/**M**: a stand-in bucket that delays complete by more than 5 s still finishes; 2,385 simulated
+parts page correctly; a finish retried after a timeout publishes exactly once.
+
+### V20 — Bound and clear share-in staging
+`web/parts/share-in.js` copies every shared file into IndexedDB `shared-in` with no size or space
+check, and only a successful send clears it, so a shared 20 GB video is a second full copy on disk
+that can stay after a failure. Before staging, refuse files over the app's cap and check
+`navigator.storage.estimate()`; say why on the page. Clear `shared-in` after a failed, cancelled or
+over-limit send, or offer to drop it. **V**: oversize and low-space shares are refused without
+staging; a failed send leaves nothing after dismiss; a normal share still uploads.
+
+### V21 — Expose range headers in the CORS rule
+`tools/bucket-cors.mjs` exposes only Content-Length and ETag, so V10 reads no `Content-Range` from a
+real bucket and reports `unsupported`: Keep in this browser cannot work in production. Add
+`Content-Range` and `Accept-Ranges` to the managed rule's ExposeHeaders, update
+`tools/BUCKET_CORS.md` and `node --test tools/bucket-cors.test.mjs`. Do not apply it.
+
+### V22 — HUMAN: apply CORS and authorize a test bucket
+Operator reviews V21's printed before/after and applies it per `tools/BUCKET_CORS.md`. Authorize a
+controlled test bucket (synthetic data only) and a cost ceiling for V23: about 6 GB uploaded once
+(1,001+ parts of 5 MiB to cross a list page), a few range reads, then deletion.
+
+### V23 — Verify on a controlled bucket
+With V22's bucket and credentials kept out of the repository: from the Vault origin, a signed range
+GET returns 206 with a readable Content-Range; an expired link is refused; a multipart upload of more
+than 1,000 parts lists across pages and completes within V19's patience; abort leaves nothing billed;
+V10 saves a synthetic file end to end. Record timings and costs, delete everything, then V16.
 
 ### V17 — HUMAN: long playback and saving
 Record browser/OS, available space, transfer bytes and result per case on Pixel Chrome, iPhone Safari
@@ -491,3 +533,22 @@ real lock releases the player and every object URL (both browsers). Flake cause:
 `web/film.js`, now measured next frame. Replay and the copy branches are Chromium-only (no OPFS in
 WebKit here). Worker: watch@webkit 10/10; ship check 826 Blood, 115 suites. Lead: rebuild, then
 vault/* and Dance film/film_local in both browsers, 18 suites all good first try.
+
+2027-01-01 · V15 DONE · plan-vault-video-V15, Opus lead. Results recorded: V03 20 GB multipart simulated
+(2,385 × 8 MiB parts, under 10,000; ceiling ~83.9 GB); V10 resumable range saves with only missing
+slices after reload or expiry, offsets above 4 GiB; V14 zero bucket requests on replay (Chromium).
+Reviewed on main acc21aa. Fine: `list_parts` paginates (marker, IsTruncated; ≤10,000 parts, ≤5 GiB);
+part size fixed at 8 MiB both sides; sizes are u64 on the server and island, bigint in SQL, and 20e9
+is exact in JSON; the server never reads original bytes (finish builds a ~200 KB manifest from
+ETags; file, /media and /s/ routes answer with links of 900/300/300 s); stale uploads abort after
+7 days on the next uploads request; picked files upload slice by slice with per-slice hashes.
+Blockers split out: V19 finish has one 5 s bucket budget inside the row lock; V20 share-in stages a
+full copy in IndexedDB with no cap and keeps it after a failed send; V21–V23 the production CORS rule
+exposes no Content-Range, so V10 reports `unsupported` and Keep in this browser falls back to
+Download in production today; no controlled test bucket exists (only production's Fly secrets), so
+real range, expiry and >1,000-part behaviour waits for the operator (V22). Folded into V16: the
+server signs a single PUT of any size, and the cap is hard-coded in `vault_media_kind` and the copy.
+Accepted, not blocking: peak local staging ≈2× size during join (`prepare` checks and says so);
+no rate limit on member upload and /media routes (unlocked members only; grants and /s/ are
+limited); `files.js` `fetchWhole` holds a whole file in memory but Vault never calls it.
+Tigris (per VAULT_PLAN 10a) documents 10,000 parts of 5 MiB–5 GiB; to confirm in V23.
