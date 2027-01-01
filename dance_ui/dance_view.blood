@@ -158,8 +158,24 @@ priv fn video_rows<Msg: Message + std.Clone>(m: Model) -> Vec<Row<Msg>> {
         }
         let going = if all[i].failed || all[i].ready { all[i].note.clone() } else { "Still being made" }
         let long: Option<f64> = if m.film_long(all[i].id) is .Some(s) { .Some(s) } else { all[i].seconds }
-        let song = if m.dance.view.music_of(all[i].piece) is .Some(one) { all[i].in_song(one.sheet, long) } else { all[i].in_song(dance.CueSheet {}, long) }
-        rows.push(.Pick { label: all[i].title.clone(), after: "", detail: txt.dotted([move song, move going]), msg: Message.press<Msg>(.Watch(i)),
+        let sheet = if m.dance.view.music_of(all[i].piece) is .Some(one) { one.sheet.clone() } else { dance.CueSheet {} }
+        let place = if all[i].ready { "film video-${all[i].id} ${all[i].version}" } else { "" }
+        let progress = ""
+        let percent = 0.0f64
+        for p in m.dance.playback {
+            if p.place != place { continue }
+            if p.duration > 0.0 { long = .Some(p.duration) }
+            if p.watched { progress = "Watched"; percent = 100.0; break }
+            if p.at <= 0.0 { break }
+            progress = "Left off at ${txt.minutes(p.at)}"
+            if long is .Some(seconds) && seconds > 0.0 { percent = std.num.min(100.0, p.at * 100.0 / seconds) }
+            if all[i].songOffset is .Some(offset) && sheet.measured() {
+                if sheet.count_at(offset + p.at) is .Some((_, eight)) && eight > 0 { progress.push(" · ${dance.ordinal(eight)} 8") }
+            }
+            break
+        }
+        let song = all[i].in_song(sheet, long)
+        rows.push(.Recording { place, label: all[i].title.clone(), progress, percent, detail: txt.dotted([move song, move going]), msg: Message.press<Msg>(.Watch(i)),
             beside: if m.is_dancer() && m.dance.view.may_change(all[i]) { .Some(dance_button("retitle", "Edit", .Retitle(i), .Quiet)) } else { .None } })
     }
     if all.is_empty() { rows.push(.Note("No videos yet.")) }

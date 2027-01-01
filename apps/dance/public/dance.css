@@ -14,6 +14,7 @@ body { height:100dvh; display:grid; grid-template:"page page" minmax(0,1fr) "bar
 #dance .card p { white-space:pre-line }
 #dance .card .line { margin-top:8px }
 #dance small { display:block; color:var(--soft) }
+#dance .played { height:4px; background:var(--signal); border-radius:2px }
 #dance :is(button,a) { box-sizing:border-box; height:auto; min-height:44px; white-space:normal; overflow-wrap:anywhere; padding:8px 12px; border:2px solid var(--plum); background:var(--card); color:var(--plum); border-radius:12px; font:600 1rem system-ui; text-decoration:none }
 #dance a { display:inline-block }
 #dance .primary { color:var(--card); background:var(--purple) }

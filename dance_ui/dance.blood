@@ -56,7 +56,16 @@ pub struct DancePlace {
     pub to: str = "",
 }
 
+@derive(std.Json)
+pub struct Playback {
+    pub place: str,
+    pub at: f64,
+    pub watched: bool,
+    pub duration: f64,
+}
+
 pub struct Dance {
+    pub playback: Vec<Playback> = [],
     pub place: DancePlace = DancePlace {},
     /// The show's dates, and the text they came in.
     pub dates: dance.Schedule = dance.Schedule {},
@@ -215,6 +224,10 @@ pub fn dance_heard(mut m: Model, e: Event) -> bool {
             m.dance.place = DancePlace { screen: "videos" }
             let body = std.json.encode(m.dance.place)
             m.page.put_in_address(false, body)
+        },
+        .Key(key) if key.starts_with("Playback:") => {
+            m.dance.playback = std.json.decode<Vec<Playback>>(key[9..key.len()]) ?? []
+            return true
         },
         .Key(key) if key.starts_with("FilmLength:") => {
             let .Some((film, seconds)) = film_length(key) else { return true }

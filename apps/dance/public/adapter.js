@@ -50,9 +50,25 @@ async function share(path, text) {
 
 const sound = sounds({ said: state => tell(20, state), pressed: key => tell(4, key), trouble: say })
 export const soundNow = () => sound.now()
+let previousPlayback = '[]'
+function playback() {
+  const rows = Array.from(island.querySelectorAll('[data-playback]'), row => {
+    const place = row.dataset.playback, value = saved.get(place)
+    return { place, at: Number(value) || 0, watched: value === 'watched', duration: Number(saved.get(`duration ${place}`)) || 0 }
+  })
+  const text = JSON.stringify(rows.filter(p => p.at || p.watched || p.duration))
+  if (previousPlayback !== text) {
+    previousPlayback = text
+    tell(4, `Playback:${text}`)
+  }
+}
 const film = films({
   saved, share, closed: () => tell(4, 'FilmClosed'),
-  measured: (key, seconds) => tell(4, `FilmLength:${key} ${seconds}`),
+  measured: (key, seconds) => {
+    const row = [...island.querySelectorAll('[data-playback]')].find(r => r.dataset.playback.startsWith(`film ${key} `))
+    if (row) saved.set(`duration ${row.dataset.playback}`, String(seconds))
+    tell(4, `FilmLength:${key} ${seconds}`)
+  },
   recounted: (key, first) => tell(4, `FilmBeats:${key} ${first}`),
   stepped: by => tell(4, `FilmStep:${by}`),
   // Its row in the list of videos, found by its title.
@@ -206,6 +222,7 @@ export function begin(own) {
     const data = island.querySelector('[data-orders]')?.dataset
     if (!data || serial === data.serial) return
     serial = data.serial
+    playback()
     for (const order of JSON.parse(data.orders)) ops[order.op]?.(order)
     busy = false
     deliver()

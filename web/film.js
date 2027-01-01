@@ -584,7 +584,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       frame = requestAnimationFrame(tick)
     }
     video.ontimeupdate = () => { round(); keep() }
-    video.onended = () => { if (loop) { jump(loop[0]); play() } else saved.set(place, '') }
+    video.onended = () => { if (loop) { jump(loop[0]); play() } else saved.set(place, 'watched') }
     video.onpause = () => keep(true)
     let last = 0
     function keep(now) {
@@ -593,7 +593,9 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       const at = Math.floor(video.currentTime)
       if (!now && Math.abs(at - last) < 2) return
       last = at
-      saved.set(place, at >= 5 && at < end() - 5 ? String(at) : '')
+      if (video.ended && !loop) saved.set(place, 'watched')
+      else if (at >= 5 && at < end() - 5) saved.set(place, String(at))
+      else if (saved.get(place) !== 'watched') saved.set(place, '')
     }
     video.onerror = () => {
       if (!url) return
@@ -607,7 +609,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       if (isFinite(video.duration)) measured?.(film.key, video.duration)
       if (loop && loop[1] > video.duration) set(loop[0] + SHORTEST < video.duration ? [loop[0], video.duration] : null)
       drawRange()
-      jump(again?.at ?? film.clip?.from ?? Number(saved.get(place) || 0))
+      jump(again?.at ?? film.clip?.from ?? (Number(saved.get(place)) || 0))
       if (again?.playing ?? true) play()
       again = null
     }

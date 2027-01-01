@@ -44,6 +44,8 @@ run(async person => {
   check('no stage beside the video', !(await p.locator('#film .film-stage').count()) && !(await p.locator('#film').getByRole('button', { name: 'Open formations' }).count()))
   await shot(p, 'dance-film-medley')
   check("a dancer can't move the counts", !(await p.locator('#film .counts-pick button').count()))
+  await p.locator('#film').getByRole('button', { name: 'Close', exact: true }).click()
+  await until('the row counts from the song offset', has(p, 'Left off at 0:08 · 3rd 8'))
 
   // An admin chooses how the counts look, and sees the stage in step.
   const lead = await person('dance', 'admin@example.com', `${HOME}?show=videos&video=${id}`)
