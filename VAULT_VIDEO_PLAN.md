@@ -58,7 +58,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V08 | OPEN | V06,V04 | worker | grants,server-tests | - | Renewable media descriptors |
 | V09 | DONE | V01,V04 | worker | local-store | plan-vault-video-V09 | web/local-media.js; local_media passed Chromium and WebKit. V10 must lock per scope, measure write cost, avoid partial user files. |
 | V10 | OPEN | V09,V08 | worker | transfer | - | Resume range writes |
-| V11 | OPEN | V09,V02 | worker | player,dance-tests | - | Local source before stream |
+| V11 | CLAIMED | V09,V02 | worker | player,dance-tests | plan-vault-video-V11 | Haiku on 6f4e63b; local file source in web/film.js without network fallback; D |
 | V12 | OPEN | V08,V11,V07 | worker | vault-ui,vault-tests | - | Recipient player and stream renewal |
 | V13 | OPEN | V10,V12 | worker | vault-ui,vault-tests | - | Save, reconnect and remove |
 | V14 | OPEN | V13 | worker | vault-tests,bucket-tests | - | Prove zero media requests |
