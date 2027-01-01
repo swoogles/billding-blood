@@ -47,6 +47,7 @@ function interruptedRead(url) {
 }
 
 run(async person => {
+  if (process.env.BUCKET_NAME) throw Error('This uses the stand-in bucket')
   const page = await person('vault', undefined, '/__health')
   const shown = await fixture(page.site), hidden = await fixture(page.site)
   assert.ok(new URL(shown.url).origin !== page.site, 'fetch crosses origins')

@@ -3,7 +3,7 @@
 // and each app's suites in apps/<app>/tests in Chromium and WebKit.
 const fs = require('fs'), path = require('path')
 const ROOT = path.join(__dirname, '..')
-const OWN = [...require('./suites.cjs'), 'bucket_transfer']
+const OWN = require('./suites.cjs')
 
 // Not suites: screenshots, measurements, frame recordings, and Highlights' shared promises and upstream check.
 const HELPERS = new Set(['shots', 'measure', 'frames', 'behavior', 'runtime_smoke', 'current'])

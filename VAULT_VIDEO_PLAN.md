@@ -51,7 +51,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V01 | DONE | - | lead | contracts | plan-vault-video-V01 | Contracts below; signed 206 and browser probes, 7 tests passed. V02 next; V08/V10 must enforce storage gates. |
 | V02 | DONE | - | worker | player,dance-tests | plan-vault-video-V02 | D and ship check passed (791 Blood, 34 browser suites). Both handles honor nudge; V12 sets 1 s in Vault. |
 | V03 | DONE | - | worker | multipart | plan-vault-video-V03 | M and 3 Blood tests passed for simulated 20 GB; V04 next. V15 still needs controlled bucket evidence. |
-| V04 | CLAIMED | - | worker | bucket-tests | plan-vault-video-V04 | Sol on cb58c5f; verify range reads, interrupted and expired requests |
+| V04 | DONE | - | worker | bucket-tests | plan-vault-video-V04 | bucket_transfer passed Chromium and WebKit; use bucketStats(key) and resetBucketStats(key) in V10/V14. V05 next. |
 | V05 | OPEN | V01 | worker | grants,migrations,server-tests | - | Grant lifecycle |
 | V06 | OPEN | V05 | lead | grants,auth,server-tests | - | Recipient access boundary |
 | V07 | OPEN | V06 | worker | vault-ui,vault-tests | - | Share and revoke |
@@ -367,3 +367,8 @@ Worker 58574c2: 2,385 parts over three pages, offsets beyond 4 GiB, gap, lost re
 and ordering passed M and `blood test server/vault_uploads_tests.blood`. Ship check: 793 Blood,
 5 browser suites. No arithmetic blocker found. V04 next; V15 must verify real storage before
 raising the unchanged 4 GB cap.
+
+2027-01-01 · V04 CLAIMED → REVIEW → DONE on landing · plan-vault-video-V04, Sol, Astra review.
+Worker cb0e730, ship check 793 Blood and 95 browser suites. Registered the fixture in suites.cjs;
+reran both browsers and three app checks. Six bytes on 206, two before disconnect, zero on expiry;
+counts measure socket writes. Verified exposed and hidden Content-Range locally. V05 next.

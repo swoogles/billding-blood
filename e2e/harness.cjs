@@ -241,7 +241,7 @@ const soon = (ms = STUCK) => { clearTimeout(alarm); alarm = setTimeout(() => giv
 const giveUp = why => { console.log(`FAIL ${why}, last past: ${past}`); server?.kill('SIGKILL'); process.exit(1) }
 function check(what, ok, got) {
   soon()
-  if (ok) past = what; else bad++
+  if (ok) past = safeLog(what); else bad++
   console.log(ok ? 'ok  ' : 'FAIL', safeLog(what), ok || got === undefined ? '' : safeLog(JSON.stringify(got)))
 }
 // Waits for `f`. What comes after needs it, so a wait that runs out ends the test.
