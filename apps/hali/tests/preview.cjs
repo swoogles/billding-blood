@@ -24,7 +24,9 @@ run(async person => {
   const cardReady = Promise.withResolvers()
   const elsewhere = http.createServer((q, r) => {
     if (q.url === '/mine.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(named('Mine', event('a', 3, 'Skating', 'Bring cocoa\\n#hali'), event('b', 2, 'Dentist', 'forms'), event('c', 9, 'Concert', '#hali front row'), event('d', -3, 'Picnic', '#hali'), event('e', 12, 'Anniversary dinner', 'table for two'), event('f', 15, 'Wine tasting', ''), event('g', 13, 'Car service', ''), event('j', 20, 'Josh Johnson - band camp', '')))
-    if (q.url === '/hers.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(named('Hers', event('z', 9, 'Concert', 'tickets in email #HALI')))
+    // Same card inputs on both calendars: different notes change the card key,
+    // and which key sorts first depends on the event date.
+    if (q.url === '/hers.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(named('Hers', event('z', 9, 'Concert', '#HALI front row')))
     if (q.url === '/ours.ics') return r.writeHead(200, { 'content-type': 'text/calendar' }).end(calendar(event('m', 6, 'Movie night', 'popcorn #hali')))
     let body = ''
     q.on('data', d => { body += d }).on('end', () => {
