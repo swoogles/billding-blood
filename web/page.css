@@ -192,6 +192,8 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 /* The player is the whole screen: a row with its title, the picture, and anything the app shows in step with it. */
 #film { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; color: #fff; background: #000; overflow: hidden }
 #film[open] { display: flex; flex-direction: column }
+/* It covers everything, and grows out of its row in the list over the page as it was. */
+#film::backdrop { background: transparent }
 /* The title is under the controls, so the picture can be at the top. */
 #film > header { flex: none; display: flex; align-items: center; gap: 8px; padding: 2px 12px max(6px, env(safe-area-inset-bottom)) 6px }
 #film > .screen { padding-top: env(safe-area-inset-top) }
@@ -216,7 +218,6 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film .screen:has(> video[hidden]) { display: none }
 #film .screen.full { border-radius: 0; display: flex; align-items: center }
 #film .screen.full video { width: 100%; height: 100%; max-height: none; border-radius: 0; object-fit: contain }
-#film .screen.faux { position: fixed; inset: 0; z-index: 10; width: 100vw; height: 100dvh }
 #film .over { position: absolute; top: 8px; left: 8px; right: 40%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
 #film .over button { min-height: 36px; height: 36px; padding: 0 10px; color: #fff; background: rgba(0,0,0,.55); border-color: rgba(255,255,255,.55) }
 /* Taps on the picture are the player's own (web/film.js), not the browser's zoom. What a hop did, on its side. */
@@ -229,7 +230,6 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film .hopped.ahead { right: 12% }
 /* The video's controls, ours rather than the browser's (web/film.js): under the picture, or over its bottom in full screen. */
 #film .controls { display: flex; align-items: center; gap: 8px; padding: 4px 8px; color: #fff; background: #000 }
-#film .screen.full.notice .controls { bottom: 96px }
 #film .screen.full .controls { transition: bottom .3s; position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0,0,0,.7)) }
 #film .controls button { flex: none; width: 44px; min-width: 0; min-height: 44px; height: 44px; padding: 0; color: #fff; background: none; border: 0; font-size: 20px; line-height: 1 }
 #film .controls .along { position: relative; flex: 1; min-width: 0; display: flex; align-items: center }

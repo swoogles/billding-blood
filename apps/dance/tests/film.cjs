@@ -43,7 +43,12 @@ run(async person => {
   await until('closed', () => closed(p))
 
   held.set(key, { type: 'video/webm', bytes: fs.readFileSync(path.join(__dirname, '../../../e2e/colour-bars.webm')) })
+  // It grows out of its row in the list.
+  await p.evaluate(() => { window.grew = null; const was = Element.prototype.animate; Element.prototype.animate = function (frames, o) { if (this.id === 'film' && frames.clipPath) window.grew = frames.clipPath[0]; return was.call(this, frames, o) } })
   await open(p)
+  const row = await p.getByRole('button', { name: new RegExp(`Walk on ${n}`) }).boundingBox()
+  const grew = await until('grown out of its row', () => p.evaluate(() => window.grew))
+  check('from where its row is', grew.startsWith(`inset(${row.y}px`) || Math.abs(parseFloat(grew.slice(6)) - row.y) < 2, [grew, row])
   await until('it opens and plays', () => film(p, 'v.currentTime > .3 && !v.paused'), LONG)
   // The speed on the player's bar goes round: ¾, ½, and back.
   await inFilm(p, 'Speed 1×')
@@ -104,7 +109,9 @@ run(async person => {
   await until('the whole video again', async () => await p.locator('#film .loop-chip').isHidden() && await p.locator('#film').getByRole('button', { name: 'Loop: start here' }).count() === 1 && !/from=/.test(p.url()))
   await film(p, 'v.pause() ?? (v.currentTime = 9)')
   await until('there', () => film(p, 'v.currentTime === 9'))
+  await p.evaluate(() => { window.grew = null })
   await inFilm(p, 'Close')
+  await until('shrinks back into its row', () => p.evaluate(() => window.grew === 'inset(0px 0px 0px 0px round 0px)'))
   await until('closed, on the list', async () => await closed(p) && !p.url().includes('video=') && await has(p, `Walk on ${n}`)())
 
   // From here on, the device's own copy.

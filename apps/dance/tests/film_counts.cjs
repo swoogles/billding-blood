@@ -154,9 +154,9 @@ run(async person => {
   // The player is the whole screen, so upright there's room just above the picture.
   await until('the whole width, just above the picture', () => across('above'))
   await inFilm(p, 'Full screen').click()
-  await until('upright in full screen, just above it', () => across('above'))
+  await until('upright in full screen, the same', () => across('above'))
   await p.setViewportSize({ width: 860, height: 400 })
-  await until('sideways, over its top', () => across('over'))
+  await until('sideways, the same', () => across('above'))
   await p.setViewportSize({ width: 400, height: 860 })
   await inFilm(p, 'Leave full screen').click()
   await until('out of full screen', async () => await inFilm(p, 'Full screen').count() === 1)
@@ -164,21 +164,13 @@ run(async person => {
   await pick('Which corner', 'Bottom left')
   await sheetShut()
 
-  // Full screen keeps the counts, the parts and the loop over the picture.
+  // Full screen is the same player: the part of the song, the loop and the title all where they were.
   await at(p, 5.5)
   await inFilm(p, 'Full screen').click()
   await until('full screen', async () => await inFilm(p, 'Leave full screen').count() === 1)
-  const over = p.locator('#film .over')
-  // In the browser's own full screen, its notice about leaving takes the bottom for a few seconds: the controls stand above it.
-  if (await p.evaluate(() => !!document.fullscreenElement)) {
-    const gap = async () => { const c = await p.locator('#film .controls').boundingBox(), s = await screen.boundingBox(); return s.y + s.height - c.y - c.height }
-    await until('the controls above the notice', async () => await gap() > 80)
-    await until('then back down', async () => await gap() < 2, LONG * 2)
-  }
-  await until('the part of the song over it', async () => await over.isVisible() && /Middle/.test(await over.innerText()))
-  check('nothing about looping over the top', !/Repeat|Loop/.test(await over.innerText()))
+  await until('the part of the song and the title as before', async () => /Middle/.test(await p.innerText('#film .info')) && await p.locator('#film > header').isVisible())
   await dock.getByRole('button', { name: 'Loop: repeat this 8' }).click()
-  await until('repeating, over the picture', async () => /⟲ 2nd 8/.test(await chip.innerText()) && await chip.isVisible() && await p.locator('#film .screen .loop-chip').count() === 1 && await dock.locator('.stretch').isVisible())
+  await until('repeating, on the row above the title', async () => /⟲ 2nd 8/.test(await chip.innerText()) && await p.locator('#film .info .loop-chip').count() === 1 && await dock.locator('.stretch').isVisible())
   // Upright, the counts are in the bottom left, under the picture where there's room.
   await until('the counts in the bottom left', async () => {
     const b = await box.boundingBox(), s = await screen.boundingBox()

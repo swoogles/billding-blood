@@ -70,9 +70,17 @@ async function linkTo(path, stop) {
   } catch { return { status: 0 } }
 }
 
-// How much room the browser's notice about leaving full screen takes at the bottom, in pixels, and for how long, in
-// milliseconds.
-const NOTICE = 96, NOTICE_FOR = 5000
+// A film grows out of where it was opened from, such as its row in a list, and shrinks back into it, unless motion is
+// turned down: how long each takes, in milliseconds.
+const GROW = 320, SHRINK = 260
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'Minimal'
+// The whole screen clipped to `el`'s box, for the panel to grow from or shrink to.
+function clipTo(el) {
+  const r = el?.isConnected && el.getBoundingClientRect()
+  if (!r || !r.width || r.bottom < 0 || r.top > innerHeight) return null
+  return `inset(${r.top}px ${innerWidth - r.right}px ${innerHeight - r.bottom}px ${r.left}px round 14px)`
+}
+const WHOLE = 'inset(0px 0px 0px 0px round 0px)'
 
 // How far two quick taps on a side of the picture hop, in seconds, and how quick they must be, in milliseconds.
 const HOP = 5, TAPS = 300
@@ -86,11 +94,14 @@ const lasting = t => t < 60 ? `${tenths(t)} s` : clock(t)
 // `share` passes on a link, `closed` hears it was closed, `moved` which part is chosen (or null), `measured` how long
 // it is, `recounted` where its counts were moved to begin, `stepped` asks for the one before (-1) or after (1), `acted`
 // does one of the film's `actions` to the part chosen, `tool` one of its `tools` to the film, and `saved` keeps where they were.
-export function films({ share, closed, moved, measured, recounted, stepped, acted, tool, saved }) {
+// `origin` finds what a film was opened from, to grow out of and shrink back into.
+export function films({ share, closed, moved, measured, recounted, stepped, acted, tool, saved, origin }) {
   let open = null
 
   function show(film) {
-    close()
+    // Stepping from one to the next doesn't grow or shrink.
+    const stepping = !!open
+    close(true)
     // Its controls are these, not the browser's: the browser's own full screen shows nothing but the video, and not every
     // browser lets a page hide that button. Full screen here is of the screen around it, with the counts over the picture.
     const video = make('video', { playsInline: true, preload: film.stream ? 'metadata' : 'auto', hidden: true })
@@ -138,7 +149,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     const screen = make('div', { className: 'screen full' }, video, atTop, chip, sheet, controls)
     const note = make('p', { className: 'about', role: 'status', textContent: 'Opening…' })
     const panel = make('dialog', { id: 'film' }, screen,
-      info, make('header', {}, button('✕', () => panel.close(), { label: 'Close', className: 'close' }),
+      info, make('header', {}, button('✕', () => panel.shut(), { label: 'Close', className: 'close' }),
         make('div', {}, make('h2', { id: 'film-title', textContent: film.title }), ...(film.about ? [make('p', { className: 'about-line', textContent: film.about })] : []))),
       note)
     panel.setAttribute('aria-labelledby', 'film-title')
@@ -361,32 +372,20 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       box.title = 'Counts off? Tap to move the 1'
       box.onclick = () => recount(fixing.hidden)
     }
-    // Over the picture: the part of the song and its hops.
-    // Where the part of the song and the loop go: under the controls, or over the picture in full screen.
-    function arrange() {
-      const over = isFull()
-      if (over === (chip.parentNode === screen)) return
-      if (over) { if (whole) atTop.append(whole.el); controls.before(chip) }
-      else info.append(...(whole ? [whole.el] : []), chip)
-    }
-    queueMicrotask(arrange)
-    const isFull = () => !!(document.fullscreenElement ?? document.webkitFullscreenElement) || screen.classList.contains('faux')
+    // Under the controls, just above the title: the part of the song and its hops, then the loop.
+    info.append(...(whole ? [whole.el] : []), chip)
+    // Full screen is the same player with the browser's own bars hidden. A browser that can't (an iPhone's) already has
+    // the player over the whole page, so it only says it did.
+    const isFull = () => !!(document.fullscreenElement ?? document.webkitFullscreenElement) || panel.classList.contains('faux')
     function fullScreen(on) {
       if (!on) {
         if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
         else if (document.webkitFullscreenElement) document.webkitExitFullscreen()
-        screen.classList.remove('faux')
-      } else if (screen.requestFullscreen) screen.requestFullscreen().then(turn, () => screen.classList.add('faux'))
-      else if (screen.webkitRequestFullscreen) screen.webkitRequestFullscreen()
-      // iPhones only let a bare video have the whole screen, so there the screen covers the title instead.
-      else screen.classList.add('faux')
-      if (!on) globalThis.screen.orientation?.unlock?.()
-      if (!on || screen.classList.contains('faux')) { if (!fixing.hidden) putFixing(); fit() }
+        panel.classList.remove('faux')
+      } else if (panel.requestFullscreen) panel.requestFullscreen().catch(() => panel.classList.add('faux'))
+      else if (panel.webkitRequestFullscreen) panel.webkitRequestFullscreen()
+      else panel.classList.add('faux')
       full.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen')
-    }
-    // A phone held upright turns a wide video on its side in full screen, as the browser's own full screen would.
-    function turn() {
-      if (video.videoWidth > video.videoHeight) globalThis.screen.orientation?.lock?.('landscape').catch(() => {})
     }
     // A tap on the picture plays or pauses it, once it's clear no second tap is coming. Two quick taps on its left or
     // right third hop back or ahead HOP seconds, and each tap after them another HOP; two in the middle go to full
@@ -491,32 +490,23 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     }
     video.addEventListener('play', drawPlaying)
     video.addEventListener('pause', drawPlaying)
-    screen.onfullscreenchange = screen.onwebkitfullscreenchange = () => {
-      const on = (document.fullscreenElement ?? document.webkitFullscreenElement) === screen
-      // The browser says along the bottom how to leave full screen, for a few seconds, and no page can stop it: the
-      // controls stand above it meanwhile.
-      clearTimeout(noticed)
-      screen.classList.toggle('notice', on)
-      if (on) noticed = setTimeout(() => { screen.classList.remove('notice'); fit() }, NOTICE_FOR)
-      if (!fixing.hidden) putFixing()
-      full.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen')
+    panel.onfullscreenchange = panel.onwebkitfullscreenchange = () => {
+      full.setAttribute('aria-label', isFull() ? 'Leave full screen' : 'Full screen')
       fit()
     }
-    let noticed = 0
 
     // The counts go in the corner of the picture they chose, and the buttons over it in the other top corner. In full
     // screen the picture may be a strip across the middle, so they go by its corners and not the screen's: just outside
     // it where the black band beside it has room, so they cover none of it, and else just inside.
     function fit() {
-      arrange()
-      // Outside full screen the controls are under the picture; in it, over the bottom of it.
-      const full = screen.classList.contains('full'), CONTROLS = full ? controls.offsetHeight + (screen.classList.contains('notice') ? NOTICE : 0) : 0
+      // The controls are over the bottom of the screen.
+      const full = screen.classList.contains('full'), CONTROLS = full ? controls.offsetHeight : 0
       const W = screen.clientWidth, H = full ? screen.clientHeight : video.offsetHeight
       const box = screen.querySelector('.counts')
       const left = corner[1] === 'l', low = corner[0] === 'b'
       const across = box && !box.hidden && box.classList.contains('wide')
-      // Outside full screen the picture is as high as it goes: at the top, just under counts that go across.
-      const high = !isFull(), under = high && across && !low ? box.offsetHeight + 4 : 0
+      // The picture is as high as it goes: at the top, just under counts that go across.
+      const high = true, under = across && !low ? box.offsetHeight + 4 : 0
       Object.assign(video.style, high ? { height: `${H - under}px`, marginTop: `${under}px`, objectPosition: '50% 0%' } : { height: '', marginTop: '', objectPosition: '' })
       let x = 0, y = 0, w = W, h = H
       if (full && video.videoWidth && video.videoHeight) {
@@ -688,11 +678,29 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       panel.remove()
       if (open === panel) { open = null; closed() }
     }
+    // Closing shrinks it back into what it was opened from, where that's on screen.
+    let shutting = false
+    panel.shut = () => {
+      if (shutting) return
+      shutting = true
+      video.pause()
+      const to = !isFull() && !still() && clipTo(origin?.(film))
+      if (!to) return panel.close()
+      panel.animate({ clipPath: [WHOLE, to], opacity: [1, 1, .4] }, { duration: SHRINK, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' }).onfinish = () => panel.close()
+    }
+    panel.oncancel = e => { e.preventDefault(); panel.shut() }
     open = panel
     document.body.append(panel)
     panel.showModal()
+    const from = !stepping && !still() && clipTo(origin?.(film))
+    if (from) panel.animate({ clipPath: [from, WHOLE] }, { duration: GROW, easing: 'cubic-bezier(.2,.8,.2,1)' })
   }
-  // Without saying so, since the app asked.
-  function close() { const panel = open; open = null; panel?.close() }
+  // Without saying so, since the app asked: at once when another takes its place.
+  function close(quick) {
+    const panel = open
+    open = null
+    if (quick) panel?.close()
+    else panel?.shut()
+  }
   return { show, close, busy: () => !!open }
 }
