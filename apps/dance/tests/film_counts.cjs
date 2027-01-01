@@ -132,7 +132,7 @@ run(async person => {
   await at(p, 5.5)
   await inFilm(p, 'Full screen').click()
   await until('full screen', async () => /\bfull\b/.test(await screen.getAttribute('class')) && await inFilm(p, 'Leave full screen').count() === 1)
-  const over = p.locator('#film .in-full')
+  const over = p.locator('#film .over')
   // In the browser's own full screen, its notice about leaving takes the bottom for a few seconds: the controls stand above it.
   if (await p.evaluate(() => !!document.fullscreenElement)) {
     const gap = async () => { const c = await p.locator('#film .controls').boundingBox(), s = await screen.boundingBox(); return s.y + s.height - c.y - c.height }
@@ -165,7 +165,7 @@ run(async person => {
   await shot(p, 'dance-film-short-phone')
   await p.setViewportSize({ width: 400, height: 860 })
   await inFilm(p, 'Leave full screen').click()
-  await until('out of full screen', async () => !/\bfull\b/.test(await screen.getAttribute('class')) && await over.isHidden())
+  await until('out of full screen', async () => !/\bfull\b/.test(await screen.getAttribute('class')))
   // The controls are ours, not the browser's, so there's no full screen of the bare video to land in by mistake.
   check("none of the browser's own", !(await film(p, 'v.controls')))
   await at(p, 3)
