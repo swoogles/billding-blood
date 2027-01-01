@@ -1,0 +1,8 @@
+{
+  "title": "Lab",
+  "name": "Lab",
+  "short_name": "Lab",
+  "description": "Setting up the home lab, and running commands on its machines.",
+  "offline": [],
+  "accent": "lagoon"
+}

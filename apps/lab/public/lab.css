@@ -1,0 +1,81 @@
+/* What Lab looks like. Colors come from /next/theme.css (tools/theme.mjs), in Lab's own (lagoon, Pop); this says where things go and how big. */
+html { height: 100% }
+body {
+  margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);
+  display: grid; grid-template: "main main" 1fr "actions apps" auto / minmax(0, 1fr) auto;
+  background: var(--paper); color: var(--ink); font: 17px/1.45 system-ui, sans-serif;
+}
+/* Blood draws into #lab; its parts take their places in the page's grid. */
+#lab { display: contents }
+:focus-visible { outline: 3px solid var(--purple); outline-offset: 2px }
+h1 { margin: 0; font-size: 32px; line-height: 1.15; font-weight: 800; color: var(--plum) }
+h2 { margin: 18px 0 0; font-size: 19px; font-weight: 750; color: var(--plum) }
+h3 { margin: 6px 0 0; font-size: 15px; font-weight: 650; color: var(--soft) }
+p, ul { margin: 0 }
+
+main { grid-area: main; overflow: auto; overscroll-behavior: contain; padding: 24px max(16px, env(safe-area-inset-left)) 32px; display: flex; flex-direction: column; gap: 10px }
+main > * { width: 100%; max-width: 680px; margin-inline: auto; box-sizing: border-box }
+main.note { justify-content: center; text-align: center }
+main.note :is(a, button) { align-self: center; width: auto }
+main > progress { height: 10px; accent-color: var(--purple) }
+section { display: grid; gap: 8px }
+
+.soft, .foot, .detail { color: var(--soft) }
+.foot, .detail { font-size: 15px }
+.away, .failed, .made { padding: 10px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--edge); font-size: 16px }
+.away { background: var(--tint); border-color: var(--purple) }
+.failed { border-color: var(--red); color: var(--red) }
+.made { display: grid; gap: 8px; border: 2px solid var(--purple) }
+
+/* A step: a box to tick, its title, and what it's about under it. */
+.steps { display: grid; gap: 8px; padding: 0; list-style: none }
+.step { display: grid; gap: 2px; padding: 10px 12px; border: 1.5px solid var(--plum); border-radius: 14px; background: var(--card); box-shadow: 0 3px 0 var(--plum) }
+.step .detail, .step .foot { padding-left: 38px }
+.tick { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: 650 17px system-ui, sans-serif; text-align: left; cursor: pointer }
+.tick .box { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 2px solid var(--purple); border-radius: 8px; color: var(--card); font-weight: 900 }
+.done .tick .box { background: var(--purple) }
+.done .tick .title { color: var(--soft); text-decoration: line-through }
+.next .step { border-color: var(--purple); box-shadow: 0 3px 0 var(--purple) }
+
+/* A command or a run: what it is, then what can be done with it. */
+.command, .run { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 12px; background: var(--card) }
+.what { display: grid; flex: 1 1 200px; min-width: 0 }
+.what .title { font-weight: 650 }
+.run.failed, .run.lost, .run.refused { color: var(--ink); border-color: var(--red) }
+.run.running .foot, .run.queued .foot { color: var(--purple); font-weight: 650 }
+pre { flex: 1 1 100%; margin: 0; max-height: 360px; overflow: auto; padding: 10px 12px; border-radius: 10px; background: var(--code_paper); color: var(--code_ink); font: 13px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+pre.key { font-size: 15px; user-select: all }
+
+/* Buttons and links that act. */
+:is(main, form) :is(button:not(.tick), a.primary) {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; box-sizing: border-box;
+  border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--ink); font: 650 16px system-ui, sans-serif; text-decoration: none; cursor: pointer;
+}
+:is(main, form) :is(button, a).primary { background: var(--purple); border-color: var(--purple); color: var(--card) }
+main button.danger { background: var(--red); border-color: var(--red); color: var(--card) }
+main button.quiet { min-height: 40px; padding: 0 14px; border: 0; background: var(--paper); color: var(--soft); font-weight: 500 }
+.made button { justify-self: start }
+
+/* Making a runner's key. */
+form { display: grid; gap: 10px; padding: 16px; border: 2px solid var(--purple); border-radius: 16px; background: var(--card) }
+form h2 { margin: 0; font-size: 20px; color: var(--ink) }
+form label { display: grid; gap: 4px; font-weight: 650 }
+form input { min-height: 44px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 10px; font: 17px system-ui, sans-serif; background: var(--paper); color: var(--ink) }
+form .buttons { display: flex; gap: 10px }
+
+/* The bar along the bottom: what can be done here, then the way to the other apps. */
+.actions { gap: 6px }
+.actions .primary { color: var(--purple); font-weight: 750 }
+
+/* Very narrow, or zoomed in a long way: the way to the other apps goes under the rest. */
+@media (max-width: 359px) {
+  body { grid-template: "main" 1fr "actions" auto "apps" auto / minmax(0, 1fr) }
+}
+@media (min-width: 700px) { h1 { font-size: 36px } }
+
+/* Installing, as the menu offers it (web/menu.css places it; this is how a dialog looks here). */
+#install { box-sizing: border-box; border: 1px solid var(--edge); border-radius: 14px; padding: 20px; color: var(--ink); background: var(--card) }
+#install::backdrop { background: #0006 }
+#install h2 { margin: 0 0 6px; font-size: 20px; color: var(--ink) }
+#install .primary { min-height: 44px; border: 0; border-radius: 12px; background: var(--purple); color: var(--card); font: 650 17px system-ui, sans-serif }
+#offer { grid-column: 1 / -1 }

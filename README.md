@@ -35,7 +35,7 @@ Shared by every app:
 
 One app's own:
 
-- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `traffic/`, `highlights/`, `bloodwins/`, `santa/`, `dance/`, `discuss/`, `openspaces/`, `trmnl/`, `help/`, `hali/`: its rules, used by the server and the browser
+- `lines/`, `list/`, `sayings/`, `feasts/`, `school/`, `bus/`, `traffic/`, `highlights/`, `bloodwins/`, `santa/`, `dance/`, `discuss/`, `openspaces/`, `trmnl/`, `help/`, `hali/`, `lab/`: its rules, used by the server and the browser
 - `apps/<app>/`: its page: `client/` (what it knows, its view, its tests), `public/` (`index.html`, its CSS, `adapter.js` for what
   blood-web can't do yet), `build.mjs`, and its browser suites in `tests/`. It's served at the app's `/` (`tools/main_page.mjs`);
   Traffic's is at `/next/`, beside the 3D highway.
@@ -260,6 +260,12 @@ are shared. `local-db.sh` puts the dates in `e2e/dance-schedule.json`, which are
 
 `list/scala_tests.blood` holds what the Scala code answered for 402 inputs. Items merge by the same shared key;
 keep those rules compatible with the stored data.
+
+## Lab
+
+Setting up the home lab (`lab.<domain>`, the `lab` group), and running commands on its machines. Fly never reaches into the home
+network: `billding lab-runner` on the Mac asks for work with a key made on the page, runs only the commands in its own file, and says how
+each went ([lab/README.md](lab/README.md)).
 
 ## Lists and Feasts
 

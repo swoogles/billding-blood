@@ -1,0 +1,106 @@
+namespace lab.client
+
+fn reply(status: u16, body: str) -> Result<web.Response, web.NetError> {
+    if status == 200u16 { .Ok(web.Response { status, headers: [], body: std.bytes.of_str(body) }) } else { .Err(.Status(status, body.clone())) }
+}
+
+fn a_lab() -> lab.Lab {
+    lab.Lab {
+        steps: [lab.Step { id: "backup", stage: "Before delivery", title: "Back up" }, lab.Step { id: "shelf", stage: "Before delivery", title: "Pick the shelf" }],
+        runners: [lab.Runner { name: "mac", ready: true, commands: [lab.Command { name: "uptime", device: "build-01", title: "Uptime" }, lab.Command { name: "reboot", device: "build-01", title: "Reboot", confirm: true }] }],
+    }
+}
+
+fn ready() -> State {
+    let s = State {}
+    on(mut s, .Got(reply(200u16, std.json.encode(a_lab()))), mut web.Cmds.new<Msg>())
+    s
+}
+
+test "what this device kept shows at once, and never over what the server has said" {
+    let s = State {}
+    on(mut s, .Kept(reply(200u16, std.json.encode(a_lab()))), mut web.Cmds.new<Msg>())
+    assert s.load == .Ready && !s.fresh && s.kept.lab.steps.len() == 2
+    on(mut s, .Got(reply(200u16, "{}")), mut web.Cmds.new<Msg>())
+    assert s.fresh && s.kept.lab.steps.is_empty()
+    on(mut s, .Kept(reply(200u16, std.json.encode(a_lab()))), mut web.Cmds.new<Msg>())
+    assert s.kept.lab.steps.is_empty()
+}
+
+test "signed out or refused forgets the lab; no connection keeps it and says so" {
+    let s = ready()
+    on(mut s, .Got(.Err(.Offline)), mut web.Cmds.new<Msg>())
+    assert s.load == .Ready && s.away
+    on(mut s, .Got(reply(401u16, "Sign in")), mut web.Cmds.new<Msg>())
+    assert s.load == .SignedOut && s.kept.lab.steps.is_empty()
+    let r = ready()
+    on(mut r, .Got(reply(403u16, "Not let in.")), mut web.Cmds.new<Msg>())
+    assert r.load == .Refused("Not let in.")
+    let none = State {}
+    on(mut none, .Got(.Err(.Offline)), mut web.Cmds.new<Msg>())
+    assert none.load == .Failed("No connection, and the lab isn't on this device yet.")
+}
+
+test "ticking a step shows at once and asks the server" {
+    let s = ready()
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Tick("shelf", true), mut c)
+    assert s.kept.lab.steps[1].done() && !s.kept.lab.steps[0].done()
+    assert s.asked.sent() == ["POST /api/lab/steps/shelf"]
+    on(mut s, .Tick("shelf", false), mut c)
+    assert !s.kept.lab.steps[1].done()
+}
+
+test "a command runs at once, one that asks is pressed twice, and one not offered asks nothing" {
+    let s = ready()
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Run("mac", "uptime"), mut c)
+    assert s.asked.sent() == ["POST /api/lab/jobs"]
+    let t = ready()
+    on(mut t, .Run("mac", "reboot"), mut c)
+    assert t.arming == "mac/reboot" && t.asked.sent().is_empty()
+    on(mut t, .Disarm, mut c)
+    on(mut t, .Run("mac", "reboot"), mut c)
+    on(mut t, .Run("mac", "reboot"), mut c)
+    assert t.arming == "" && t.asked.sent() == ["POST /api/lab/jobs"]
+    let u = ready()
+    on(mut u, .Run("mac", "wipe"), mut c)
+    on(mut u, .Run("pi", "uptime"), mut c)
+    assert u.asked.sent().is_empty()
+}
+
+test "a change the server turns down says why in its words, and one that went through shows the lab as it is" {
+    let s = ready()
+    on(mut s, .Changed(reply(400u16, "mac doesn't offer that command now.")), mut web.Cmds.new<Msg>())
+    assert s.said == "mac doesn't offer that command now." && s.load == .Ready
+    on(mut s, .Changed(.Err(.Offline)), mut web.Cmds.new<Msg>())
+    assert s.said == "That didn't reach the server. Check the connection and try again."
+    let after = a_lab()
+    after.jobs.push(lab.Job { id: "j1", runner: "mac", command: "uptime" })
+    on(mut s, .Changed(reply(200u16, std.json.encode(after))), mut web.Cmds.new<Msg>())
+    assert s.said == "" && s.kept.lab.jobs.len() == 1 && s.kept.lab.busy()
+}
+
+test "a runner's key is asked for by a good name only, shown once, and forgotten when done" {
+    let s = ready()
+    let c = web.Cmds.new<Msg>()
+    on(mut s, .Naming, mut c)
+    on(mut s, .MakeKey(web.Form.from_urlencoded("name=The+Mac")), mut c)
+    assert s.said.starts_with("Name it with") && s.asked.sent().is_empty()
+    on(mut s, .MakeKey(web.Form.from_urlencoded("name=mac")), mut c)
+    assert s.said == "" && s.asked.sent() == ["POST /api/lab/runners"]
+    on(mut s, .KeyMade(reply(200u16, "{\"name\":\"mac\",\"key\":\"lab_abc\"}")), mut c)
+    assert s.made == Made { name: "mac", key: "lab_abc" } && !s.naming
+    on(mut s, .HideKey, mut c)
+    assert s.made.key.is_empty()
+}
+
+test "runs say how they went, times are on the reader's clock, and the page looks again soon only while one waits" {
+    let j = lab.Job { id: "1", runner: "mac", command: "uptime", exit: .Some(2), state: .Failed }
+    assert state_words(j) == "Failed (exit 2)"
+    assert state_words(lab.Job { state: .Queued, ..j.clone() }) == "Waiting for mac"
+    assert state_words(lab.Job { state: .Lost, ..j.clone() }) == "Lost: mac stopped while running it"
+    let s = State { offset: -7 * 3600 }
+    assert s.when("2027-01-01T17:42:00Z") == "Jan 1, 2027, 10:42 AM"
+    assert s.when("nonsense") == ""
+}

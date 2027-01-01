@@ -1,0 +1,82 @@
+/// What a runner and the server say to each other, and the runner's own file of what it may run.
+///
+/// The runner asks; the server never reaches in. So the server needs no way into the home network (no tailnet, no open port): the runner
+/// on the Mac asks `POST /runner/next` every few seconds with its key, runs what it's given if it's in its file, and says how it went.
+namespace lab
+
+/// The runner saying what it offers. Sent when it starts, so the page shows what's there now.
+@derive(std.Json)
+pub struct Hello { pub commands: Vec<Command> = [] }
+
+/// A job for the runner, by its command's name.
+@derive(std.Json, Eq, Show)
+pub struct Work {
+    pub id: str,
+    pub command: str,
+}
+
+/// How a job went. `refused` is a command the runner's file doesn't have, which it never runs.
+@derive(std.Json)
+pub struct Report {
+    pub id: str,
+    pub exit: i64 = 0,
+    pub output: str = "",
+    pub refused: bool = false,
+}
+
+/// The state a report leaves its job in.
+pub fn Report.state(r: Report) -> State { if r.refused { .Refused } else if r.exit == 0 { .Done } else { .Failed } }
+
+/// One command in the runner's file: what it's called here, and the program and arguments it runs, with no shell between.
+@derive(std.Json, Eq, Show)
+pub struct Configured {
+    pub name: str,
+    pub device: str = "",
+    pub title: str = "",
+    pub confirm: bool = false,
+    pub run: Vec<str> = [],
+    /// Seconds it may take before it's stopped.
+    pub timeout: u64 = 600,
+}
+
+/// The runner's file, ~/.config/billding-lab/runner.json. The key is in LAB_RUNNER_KEY, not here.
+@derive(std.Json, Eq, Show)
+pub struct RunnerConfig {
+    /// Lab's address, such as https://lab.billdingsoftware.com.
+    pub server: str,
+    pub commands: Vec<Configured> = [],
+}
+
+/// What's wrong with a runner's file, as sentences; none when it's fine.
+pub fn RunnerConfig.problems(c: RunnerConfig) -> Vec<str> {
+    let out: Vec<str> = []
+    if !c.server.starts_with("https://") && !c.server.starts_with("http://localhost") && !c.server.starts_with("http://lab.localhost") {
+        out.push("server must start with https://")
+    }
+    let seen: Vec<str> = []
+    for cmd in c.commands {
+        if !well_named(cmd.name) { out.push("\"${cmd.name}\" isn't a name: use a-z, 0-9 and -, starting with a letter") }
+        else if seen.contains(cmd.name) { out.push("${cmd.name} is named twice") }
+        seen.push(cmd.name.clone())
+        if cmd.run.is_empty() || cmd.run[0].is_empty() { out.push("${cmd.name} has nothing to run") }
+        if cmd.timeout == 0 || cmd.timeout > 86400 { out.push("${cmd.name}'s timeout must be 1 to 86400 seconds") }
+    }
+    out
+}
+
+/// The command in the file called `name`.
+pub fn RunnerConfig.find(c: RunnerConfig, name: str) -> Option<Configured> {
+    for cmd in c.commands { if cmd.name == name { return .Some(cmd.clone()) } }
+    .None
+}
+
+/// What the runner tells the server it offers: each command's name, device and title, and never what it runs.
+pub fn RunnerConfig.offered(c: RunnerConfig) -> Vec<Command> {
+    [Command { name: cmd.name.clone(), device: cmd.device.clone(), title: if cmd.title.is_empty() { cmd.name.clone() } else { cmd.title.clone() }, confirm: cmd.confirm } for cmd in c.commands]
+}
+
+/// The address of the runner's route `path` on the server in `c`.
+pub fn RunnerConfig.at(c: RunnerConfig, path: str) -> str {
+    let base = if c.server.ends_with("/") { c.server[0..c.server.len() - 1].clone() } else { c.server.clone() }
+    "$base$path"
+}

@@ -1,0 +1,123 @@
+/// `billding lab-runner`: runs Lab's commands on this machine, such as the Mac at home, which can reach the lab's devices over Tailscale.
+///
+/// It reads its commands from ~/.config/billding-lab/runner.json (LAB_RUNNER_CONFIG to put it elsewhere) and its key from LAB_RUNNER_KEY,
+/// made on Lab's page. It says what it offers, then asks for work every few seconds, runs what it's given only if its file has that
+/// command, with no shell between, and says how it went. `--once` asks once and stops.
+namespace billding
+
+/// How long between asking for work when there's none, or the server can't be reached.
+priv const RUNNER_REST_SECONDS: i64 = 2
+/// What a run may print, both streams, before the rest is left out.
+priv const RUNNER_OUTPUT_MOST: u64 = 4_000_000
+priv const RUNNER_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 8000, headers_ms: 20_000, total_ms: 30_000, idle_ms: 20_000 }
+
+priv struct RunnerStop { why: str }
+
+pub fn lab_runner_command() -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, tls.Tls }
+{
+    let once = std.os.args().contains("--once")
+    let started = try { runner_setup()? }
+    let .Ok((config, key)) = started else {
+        if started is .Err(RunnerStop { why }) { std.sys.Stdio.eprintln(why) }
+        return 2
+    }
+    let local = config.server.starts_with("http://")
+    provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: local, allow_private_ips: local }) } {
+        loop (greeted: bool = false) {
+            let said = greeted || runner_hello_server(config, key)
+            let worked = said && runner_turn(config, key)
+            if once { break }
+            if !worked { std.sys.Clock.sleep(std.time.seconds(RUNNER_REST_SECONDS)) }
+            continue(said)
+        }
+    }
+    0
+}
+
+/// The runner's file and key, or why it can't start.
+priv fn runner_setup() -> (lab.RunnerConfig, str) needs { std.sys.Env, std.sys.Fs } fails { RunnerStop } {
+    let path = std.sys.Env.var("LAB_RUNNER_CONFIG") ?? "${std.sys.Env.var("HOME") ?? "."}/.config/billding-lab/runner.json"
+    let text = std.sys.Fs.read_text(path) catch { _ => fail RunnerStop { why: "Can't read $path. Lab's page says what goes in it." } }
+    let config = std.json.decode<lab.RunnerConfig>(text) catch { e => fail RunnerStop { why: "$path isn't a runner's file: $e" } }
+    let problems = config.problems()
+    if !problems.is_empty() { fail RunnerStop { why: "$path: ${std.text.join(problems, "; ")}" } }
+    let .Some(key) = std.sys.Env.var("LAB_RUNNER_KEY") else { fail RunnerStop { why: "Set LAB_RUNNER_KEY to the key Lab's page made for this runner." } }
+    if !key_well_formed(LAB_KEY_PREFIX, key.trim()) { fail RunnerStop { why: "LAB_RUNNER_KEY isn't one of Lab's keys." } }
+    (config, key.trim())
+}
+
+/// A POST to the runner's route `path`, with its key and `body` as JSON; the status and what came back, or why it didn't go.
+priv fn runner_post(config: lab.RunnerConfig, key: str, path: str, body: str) -> (u16, str) needs { http.Client } fails { RunnerStop } {
+    let ask = http.ClientRequest.post(config.at(path)).with_bytes_body(std.bytes.of_str(body)).with_header("Content-Type", "application/json")
+        .with_header("Authorization", "Bearer $key") catch { _ => fail RunnerStop { why: "the key can't go in a header" } }
+    let reply = http.Client.execute(ask.with_timeout(RUNNER_PATIENCE)) catch { e => fail RunnerStop { why: e.describe() } }
+    (reply.status, std.text.from_utf8_lossy(reply.bytes()))
+}
+
+priv fn runner_say(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("lab-runner: $what") }
+
+/// Tells the server what this runner offers. Whether it heard.
+priv fn runner_hello_server(config: lab.RunnerConfig, key: str) -> bool needs { http.Client, std.sys.Stdio } {
+    let offered = config.offered()
+    match try runner_post(config, key, "/runner/hello", std.json.encode(lab.Hello { commands: offered.clone() })) {
+        .Ok((204, _)) => { runner_say("offering ${offered.len()} command(s) to ${config.server}"); true },
+        .Ok((401, _)) => { runner_say("the server refused the key: make a new one on Lab's page"); false },
+        .Ok((status, said)) => { runner_say("the server said $status: $said"); false },
+        .Err(RunnerStop { why }) => { runner_say("can't reach ${config.server}: $why"); false },
+    }
+}
+
+/// Asks for one job and does it. Whether there was one, so the next is asked for at once.
+priv fn runner_turn(config: lab.RunnerConfig, key: str) -> bool needs { http.Client, std.sys.Process, std.sys.Stdio } {
+    let (status, said) = runner_post(config, key, "/runner/next", "{}") catch {
+        RunnerStop { why } => { runner_say("can't reach ${config.server}: $why"); return false },
+    }
+    if status == 204 { return false }
+    if status != 200 { runner_say("the server said $status when asked for work: $said"); return false }
+    let .Ok(work) = try std.json.decode<lab.Work>(said) else { runner_say("the server's job can't be read"); return false }
+    let report = match config.find(work.command) {
+        .Some(c) => {
+            runner_say("running ${c.name} (${work.id})")
+            run_configured(work.id, c)
+        },
+        .None => {
+            runner_say("refused ${work.command}: it isn't in this runner's file")
+            lab.Report { id: work.id.clone(), refused: true, output: "This runner's file has no command called ${work.command}." }
+        },
+    }
+    match try runner_post(config, key, "/runner/done", std.json.encode(report)) {
+        .Ok((204, _)) => {},
+        .Ok((s, why)) => runner_say("the server said $s to how ${work.id} went: $why"),
+        .Err(RunnerStop { why }) => runner_say("couldn't say how ${work.id} went: $why"),
+    }
+    true
+}
+
+/// Runs command `c` for job `id`: its program and arguments as the file has them, no shell, within its timeout.
+pub fn run_configured(id: str, c: lab.Configured) -> lab.Report needs { std.sys.Process } {
+    let cmd = std.sys.command(c.run[0])
+    cmd.args = c.run.slice(1, c.run.len())
+    cmd.timeout_ns = c.timeout * 1_000_000_000
+    let ran = std.sys.run_bytes(cmd, RUNNER_OUTPUT_MOST) catch {
+        e => return lab.Report { id: id.clone(), exit: -1, output: "${c.run[0]} couldn't be run, or took over ${c.timeout} seconds: $e" },
+    }
+    let out = std.text.from_utf8_lossy(ran.stdout)
+    let err = std.text.from_utf8_lossy(ran.stderr)
+    if !err.trim().is_empty() { out.push(if out.is_empty() { "" } else if out.ends_with("\n") { "--- stderr ---\n" } else { "\n--- stderr ---\n" }); out.push(err) }
+    if ran.truncated { out.push("\n(more was printed than is kept)") }
+    let exit: i64 = match ran.status { .Code { code } => code.to_i64(), .Signal { number } => 128 + number.to_i64(), _ => -1 }
+    lab.Report { id: id.clone(), exit, output: lab.tail(out, lab.OUTPUT_MOST) }
+}
+
+test "a configured command runs with no shell between, and says its exit and both streams" {
+    let ok = provide { std.sys.SystemProcess } { run_configured("j1", lab.Configured { name: "hi", run: ["sh", "-c", "echo out; echo err >&2"] }) }
+    assert ok.id == "j1" && ok.exit == 0 && ok.output == "out\n--- stderr ---\nerr\n" && !ok.refused
+    let failed = provide { std.sys.SystemProcess } { run_configured("j2", lab.Configured { name: "no", run: ["sh", "-c", "exit 3"] }) }
+    assert failed.exit == 3 && failed.output == ""
+    // The arguments go as they are: a ; is a word, not a second command.
+    let words = provide { std.sys.SystemProcess } { run_configured("j3", lab.Configured { name: "echo", run: ["echo", "a;", "rm", "-rf", "x"] }) }
+    assert words.output == "a; rm -rf x\n"
+    let missing = provide { std.sys.SystemProcess } { run_configured("j4", lab.Configured { name: "nope", run: ["/no/such/program"] }) }
+    assert missing.exit != 0
+}

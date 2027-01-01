@@ -1,0 +1,6 @@
+/// Lab: the home lab's setup steps, its devices' commands and their runs, as the server, the page and the runner on the Mac share them.
+Package {
+    name: "lab"
+    deps: [Dep { name: "txt" }]
+    caps: []
+}

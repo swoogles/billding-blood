@@ -43,6 +43,7 @@ pub fn apps() -> Vec<AppInfo> {
         AppInfo { name: "help", subdomain: "help", group: "", invited: true, title: "Help", short: "Help", about: "Private check-ins, and what helps", why_sign_in: "Sign in to open your own." },
         AppInfo { name: "hali", subdomain: "hali", group: "", invited: true, title: "Hali", short: "Hali", about: "A few sweet things", why_sign_in: "Sign in to see it." },
         AppInfo { name: "vault", subdomain: "vault", group: "vault", title: "Vault", short: "Vault", about: "Private photos and videos", why_sign_in: "Sign in to open the family vault." },
+        AppInfo { name: "lab", subdomain: "lab", group: "lab", title: "Lab", short: "Lab", about: "Setting up the home lab, and running commands on its machines", why_sign_in: "Sign in to open the lab." },
     ]
 }
 
@@ -71,6 +72,7 @@ const OPENSPACES_ROUTES: u32 = 1100
 const HALI_ROUTES: u32 = 1200
 const BLOODWINS_ROUTES: u32 = 1400
 const VAULT_ROUTES: u32 = 1500
+const LAB_ROUTES: u32 = 1600
 
 /// Its name in the grants, which both versions go by.
 const DISCUSS: str = "distributeddiscussion"
@@ -90,6 +92,7 @@ priv fn app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     hali_routes(mut b)?
     bloodwins_routes(mut b)?
     vault_routes(mut b)?
+    lab_routes(mut b)?
 }
 
 /// Answers a request to `app`'s own routes from `me`, who may use it.
@@ -111,6 +114,7 @@ priv fn answer_app(config: Config, assets: Assets, app: str, req: http.Request, 
     else if app == OPENSPACES && route >= OPENSPACES_ROUTES && route < OPENSPACES_ROUTES + 100 { answer_openspaces(config, req, route, me)? }
     else if app == "hali" && route >= HALI_ROUTES && route < HALI_ROUTES + 100 { answer_hali(config, req, route, me)? }
     else if app == "vault" && route >= VAULT_ROUTES && route < VAULT_ROUTES + 100 { answer_vault(config, req, route, me)? }
+    else if app == "lab" && route >= LAB_ROUTES && route < LAB_ROUTES + 100 { answer_lab(req, route, me)? }
     else { http.Response.status(404) }
 }
 

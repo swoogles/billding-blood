@@ -1,0 +1,40 @@
+/// Keys that something with no cookie of ours brings in `Authorization: Bearer …`, such as a Shortcut (Lists) or a runner (Lab): a prefix that
+/// says what it's for, then 32 random bytes in base64url. Only its SHA-256 is kept, and it's shown once.
+namespace billding
+
+/// A key from 32 random bytes: `prefix` and their base64url, 43 characters.
+pub fn key_of(prefix: str, bytes: [u8]) -> str { "$prefix${std.enc.base64_str(bytes, .UrlNoPad)}" }
+
+/// What's kept of a key: the base64url of its SHA-256.
+pub fn key_hash(key: str) -> str { std.enc.base64_str(std.crypto.sha256(std.bytes.of_str(key)), .UrlNoPad) }
+
+/// What a key with `prefix` looks like, so anything else is turned away before the database.
+pub fn key_well_formed(prefix: str, key: str) -> bool {
+    if !key.starts_with(prefix) || key.len() != prefix.len() + 43 { return false }
+    for i in prefix.len()..key.len() {
+        let c = key.byte(i)
+        if !(std.text.is_ascii_lower(c) || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 45 || c == 95) { return false }
+    }
+    true
+}
+
+/// The key in an Authorization header, if it's a Bearer one.
+pub fn bearer_key(header: Option<str>) -> Option<str> {
+    let .Some(h) = header else { return .None }
+    if h.len() < 7 || std.text.ascii_lower_str(h[0..7].clone()) != "bearer " { return .None }
+    .Some(h[7..].clone().trim())
+}
+
+/// Whether two texts are the same, taking as long either way.
+pub fn same_text(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    let diff: u8 = 0
+    for i in 0..a.len() { diff = diff | (a.byte(i) ^ b.byte(i)) }
+    diff == 0
+}
+
+/// A new key with `prefix`.
+pub fn fresh_key(prefix: str, stage: str) -> str needs { std.sys.Random, std.sys.Stdio } fails { DbFailed } {
+    let bytes = std.sys.Random.bytes(32) catch { e => { log("error", stage, "no random bytes", "$e"); fail DbFailed {} } }
+    key_of(prefix, bytes)
+}

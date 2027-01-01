@@ -334,6 +334,8 @@ priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, na
     if http.unmatched_response(req) is .Some(refusal) { return refusal.clone() }
     // A Shortcut has no cookie of ours: it brings a key of its own.
     if name == "list" && route == SHORTCUT_ADD { return shortcut_add(config, req) }
+    // Lab's runner has no cookie either: its key says which runner it is.
+    if name == "lab" && is_lab_runner(route) { return answer_lab_runner(req, route) }
     // A shared link is for whoever has it: its token says what it shows.
     if name == "vault" && (route == VAULT_SHARED || route == VAULT_SHARED_FILE) { return vault_shared(config, req, route, first) }
     // An invitation is for the account it names, whether or not they're let into Vault.

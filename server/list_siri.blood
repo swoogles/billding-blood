@@ -23,41 +23,15 @@ pub fn shortcut_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Delete, "/api/shortcut-key", SHORTCUT_KEY_OFF)?
 }
 
-/// A key from 32 random bytes: "list_" and their base64url, 43 characters.
-pub fn shortcut_key_of(bytes: [u8]) -> str { "${SHORTCUT_PREFIX}${std.enc.base64_str(bytes, .UrlNoPad)}" }
-
 /// What's kept of a key: the base64url of its SHA-256. The key itself is shown once and never stored.
-pub fn shortcut_key_hash(key: str) -> str { std.enc.base64_str(std.crypto.sha256(std.bytes.of_str(key)), .UrlNoPad) }
+pub fn shortcut_key_hash(key: str) -> str { key_hash(key) }
 
 /// What a key looks like, so anything else is turned away before the database.
-pub fn shortcut_key_well_formed(key: str) -> bool {
-    if !key.starts_with(SHORTCUT_PREFIX) || key.len() != SHORTCUT_PREFIX.len() + 43 { return false }
-    for i in SHORTCUT_PREFIX.len()..key.len() {
-        let c = key.byte(i)
-        if !(std.text.is_ascii_lower(c) || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 45 || c == 95) { return false }
-    }
-    true
-}
-
-/// The key in an Authorization header, if it's a Bearer one.
-pub fn bearer_key(header: Option<str>) -> Option<str> {
-    let .Some(h) = header else { return .None }
-    if h.len() < 7 || std.text.ascii_lower_str(h[0..7].clone()) != "bearer " { return .None }
-    .Some(h[7..].clone().trim())
-}
-
-/// Whether two texts are the same, taking as long either way.
-priv fn shortcut_same(a: str, b: str) -> bool {
-    if a.len() != b.len() { return false }
-    let diff: u8 = 0
-    for i in 0..a.len() { diff = diff | (a.byte(i) ^ b.byte(i)) }
-    diff == 0
-}
+pub fn shortcut_key_well_formed(key: str) -> bool { key_well_formed(SHORTCUT_PREFIX, key) }
 
 /// A new key for `email`, replacing any old one. Only its hash is stored.
 pub fn make_shortcut_key(email: str) -> str needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed } {
-    let bytes = std.sys.Random.bytes(32) catch { e => { log("error", "list-shortcut", "no random bytes", "$e"); fail DbFailed {} } }
-    let key = shortcut_key_of(bytes)
+    let key = fresh_key(SHORTCUT_PREFIX, "list-shortcut")?
     let sql = """
         INSERT INTO list.shortcut_keys (email, key_hash) VALUES ($$1, $$2)
         ON CONFLICT (email) DO UPDATE SET key_hash = EXCLUDED.key_hash, created_at = now(), used_at = NULL
@@ -81,7 +55,7 @@ pub fn shortcut_key_owner(key: str) -> Option<str> needs { Db } fails { DbFailed
     let h = shortcut_key_hash(key)
     let found = Db.query("list-shortcut-find", "UPDATE list.shortcut_keys SET used_at = now() WHERE key_hash = $$1 RETURNING email, key_hash", [t(h)])?
     if found.rows.is_empty() { return .None }
-    if !shortcut_same(text_at(found.rows[0], 1), h) { return .None }
+    if !same_text(text_at(found.rows[0], 1), h) { return .None }
     .Some(text_at(found.rows[0], 0))
 }
 

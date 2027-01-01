@@ -1,0 +1,187 @@
+/// What Lab keeps and shows: the setup steps, what each runner can run, and each run, as the server sends them to the page.
+namespace lab
+
+/// A step of setting up the lab. `stage` groups it; steps come in the order they're to be done.
+@derive(std.Json, Eq, Show)
+pub struct Step {
+    pub id: str,
+    pub stage: str,
+    pub title: str,
+    pub detail: str = "",
+    /// The device it's about, such as build-01, or "".
+    pub device: str = "",
+    /// When it was ticked, as RFC 3339, and by whom.
+    pub doneAt: Option<str> = .None,
+    pub doneBy: str = "",
+    pub note: str = "",
+}
+
+pub fn Step.done(s: Step) -> bool { s.doneAt is .Some(_) }
+
+/// A command a runner offers, by name. What it runs is in the runner's own file on its machine and is never sent here, so the page can
+/// only ask for one of these by name, and the runner runs nothing else.
+@derive(std.Json, Eq, Show)
+pub struct Command {
+    pub name: str,
+    pub device: str = "",
+    pub title: str = "",
+    /// Asks "Press again to run" first: for powering off, wiping, and the like.
+    pub confirm: bool = false,
+}
+
+/// A machine that runs commands for Lab, such as the Mac: what it offers, and when it last asked for work.
+@derive(std.Json, Eq, Show)
+pub struct Runner {
+    pub name: str,
+    pub seenAt: Option<str> = .None,
+    /// It asked for work within the last `READY_SECONDS`.
+    pub ready: bool = false,
+    pub commands: Vec<Command> = [],
+}
+
+/// How recently a runner must have asked for work to count as there.
+pub const READY_SECONDS: u64 = 45
+
+/// A job's states: asked for, taken by its runner, and how it ended. `Lost` is one taken and never answered (its runner stopped).
+@derive(std.Json, Eq, Show, Copy)
+pub enum State { Queued, Running, Done, Failed, Refused, Lost }
+
+pub fn State.as_text(s: State) -> str {
+    match s { .Queued => "queued", .Running => "running", .Done => "done", .Failed => "failed", .Refused => "refused", .Lost => "lost" }
+}
+
+pub fn State.from_text(s: str) -> State {
+    match s { "queued" => .Queued, "running" => .Running, "done" => .Done, "failed" => .Failed, "refused" => .Refused, _ => .Lost }
+}
+
+/// One run of a command.
+@derive(std.Json, Eq, Show)
+pub struct Job {
+    pub id: str,
+    pub runner: str,
+    pub command: str,
+    pub title: str = "",
+    pub device: str = "",
+    pub state: State = .Queued,
+    pub askedBy: str = "",
+    pub askedAt: str = "",
+    pub startedAt: Option<str> = .None,
+    pub finishedAt: Option<str> = .None,
+    pub exit: Option<i64> = .None,
+    /// The end of what it printed, both streams, at most `OUTPUT_MOST` bytes.
+    pub output: str = "",
+}
+
+pub fn Job.waiting(j: Job) -> bool { j.state == .Queued || j.state == .Running }
+
+/// Everything on Lab's page.
+@derive(std.Json, Eq, Show)
+pub struct Lab {
+    pub steps: Vec<Step> = [],
+    pub runners: Vec<Runner> = [],
+    pub jobs: Vec<Job> = [],
+}
+
+/// A stage and how far along it is.
+@derive(Eq, Show)
+pub struct Stage {
+    pub name: str,
+    pub done: u64 = 0,
+    pub total: u64 = 0,
+}
+
+/// The stages in the order their first steps come, each with its count.
+pub fn Lab.stages(l: Lab) -> Vec<Stage> {
+    let out: Vec<Stage> = []
+    for s in l.steps {
+        let at = loop (i: u64 = 0) { if i >= out.len() || out[i].name == s.stage { break i }; continue(i + 1) }
+        if at == out.len() { out.push(Stage { name: s.stage.clone() }) }
+        out.items[at].total += 1
+        if s.done() { out.items[at].done += 1 }
+    }
+    out
+}
+
+/// The first step not done yet.
+pub fn Lab.next_step(l: Lab) -> Option<Step> {
+    for s in l.steps { if !s.done() { return .Some(s.clone()) } }
+    .None
+}
+
+pub fn Lab.done_count(l: Lab) -> u64 { l.steps.filter { s => s.done() }.len() }
+
+/// Whether a run is waiting or going, so the page looks again soon.
+pub fn Lab.busy(l: Lab) -> bool { l.jobs.filter { j => j.waiting() }.len() > 0 }
+
+/// Runner `runner`'s command `name`, if it offers one.
+pub fn Lab.command(l: Lab, runner: str, name: str) -> Option<Command> {
+    for r in l.runners {
+        if r.name != runner { continue }
+        for c in r.commands { if c.name == name { return .Some(c.clone()) } }
+    }
+    .None
+}
+
+/// The devices the runners' commands are for, in the order they're first named, "" last for commands about no device.
+pub fn Lab.devices(l: Lab) -> Vec<str> {
+    let out: Vec<str> = []
+    let other = false
+    for r in l.runners {
+        for c in r.commands {
+            if c.device.is_empty() { other = true } else if !out.contains(c.device) { out.push(c.device.clone()) }
+        }
+    }
+    if other { out.push("") }
+    out
+}
+
+/// What the page sends to tick or untick a step, with a note.
+@derive(std.Json)
+pub struct StepChange {
+    pub done: bool,
+    pub note: Option<str> = .None,
+}
+
+/// What the page sends to run a command.
+@derive(std.Json)
+pub struct RunAsk {
+    pub runner: str,
+    pub command: str,
+}
+
+/// What the page sends to make a key for a runner, and what comes back, once.
+@derive(std.Json)
+pub struct KeyAsk { pub name: str }
+
+@derive(std.Json)
+pub struct NewKey {
+    pub name: str,
+    pub key: str,
+}
+
+/// How much of a run's output is kept.
+pub const OUTPUT_MOST: u64 = 64000
+
+/// The last `most` bytes of `text`, cut where a letter starts, marked as cut.
+pub fn tail(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let from = loop (i: u64 = text.len() - most) { if text.is_char_boundary(i) { break i }; continue(i + 1) }
+    "…\n${text[from..]}"
+}
+
+/// `text` with any NUL bytes left out, which PostgreSQL's text can't hold.
+pub fn without_nul(text: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(text.len())
+    for i in 0..text.len() { if text.byte(i) != 0 { b.push_byte(text.byte(i)) } }
+    (try b.to_str()).ok() ?? ""
+}
+
+/// A name for a runner or a command: 1 to 40 of a-z, 0-9 and -, starting with a letter. It goes in addresses and the log as it is.
+pub fn well_named(name: str) -> bool {
+    if name.is_empty() || name.len() > 40 || !std.text.is_ascii_lower(name.byte(0)) { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !(std.text.is_ascii_lower(c) || c >= 48 && c <= 57 || c == 45) { return false }
+    }
+    true
+}

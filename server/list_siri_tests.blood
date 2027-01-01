@@ -8,7 +8,7 @@ priv fn counting() -> Vec<u8> {
 }
 
 test "a Shortcut key is list_ and 43 characters, and is hashed as the Scala app does" {
-    let key = shortcut_key_of(counting())
+    let key = key_of(SHORTCUT_PREFIX, counting())
     assert key == "list_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8" && key.len() == 48
     assert shortcut_key_well_formed(key)
     // Java's SHA-256, then base64url without padding.
@@ -16,7 +16,7 @@ test "a Shortcut key is list_ and 43 characters, and is hashed as the Scala app 
 }
 
 test "anything that isn't a key is turned away before the database" {
-    let key = shortcut_key_of(counting())
+    let key = key_of(SHORTCUT_PREFIX, counting())
     assert !shortcut_key_well_formed("") && !shortcut_key_well_formed("list_")
     assert !shortcut_key_well_formed(key[0..47].clone()) && !shortcut_key_well_formed("${key}A")
     assert !shortcut_key_well_formed("lost_${key[5..].clone()}") && !shortcut_key_well_formed("list_${key[5..47].clone()}+")

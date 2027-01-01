@@ -1,0 +1,192 @@
+/// Lab, at lab.<domain>: setting up the home lab, and running commands on its devices.
+///
+/// The server never reaches into the home network. A runner there (`billding lab-runner`, server/lab_runner.blood) asks for work with a
+/// key of its own, outside the sign-in gate, runs only commands in its own file, and says how each went. The page can only ask for a
+/// command by the name the runner gave it.
+namespace billding
+
+const LAB: u32 = 1600
+const LAB_STEP: u32 = 1601
+const LAB_RUN: u32 = 1602
+const LAB_KEY: u32 = 1603
+pub const LAB_HELLO: u32 = 1610
+pub const LAB_NEXT: u32 = 1611
+pub const LAB_DONE: u32 = 1612
+
+pub const LAB_KEY_PREFIX: str = "lab_"
+
+/// How many runs the page shows, newest first.
+priv const LAB_JOBS_SHOWN: u64 = 30
+/// How many commands a runner may offer.
+priv const LAB_COMMANDS_MOST: u64 = 100
+
+pub fn lab_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    work(mut b, .Get, "/api/lab", LAB)?
+    work(mut b, .Post, "/api/lab/steps/{id}", LAB_STEP)?
+    work(mut b, .Post, "/api/lab/jobs", LAB_RUN)?
+    work(mut b, .Post, "/api/lab/runners", LAB_KEY)?
+    work(mut b, .Post, "/runner/hello", LAB_HELLO)?
+    work(mut b, .Post, "/runner/next", LAB_NEXT)?
+    work(mut b, .Post, "/runner/done", LAB_DONE)?
+}
+
+pub fn is_lab_runner(route: u32) -> bool { route == LAB_HELLO || route == LAB_NEXT || route == LAB_DONE }
+
+pub fn answer_lab(req: http.Request, route: u32, me: str) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if route == LAB_STEP {
+        let change = sent<lab.StepChange>(req)?
+        tick_step(req.param(0) ?? "", change, me)?
+    } else if route == LAB_RUN {
+        let ask = sent<lab.RunAsk>(req)?
+        ask_to_run(ask, me)?
+    } else if route == LAB_KEY {
+        let ask = sent<lab.KeyAsk>(req)?
+        return http.Response.json(200, make_runner_key(ask.name, me)?)
+    }
+    http.Response.json(200, lab_now()?)
+}
+
+/// Everything on the page.
+pub fn lab_now() -> lab.Lab needs { Db, std.sys.Stdio } fails { DbFailed } {
+    let out = lab.Lab {}
+    let steps = Db.query("lab-steps", "SELECT id, stage, title, detail, device, to_json(done_at)#>>'{}', done_by, note FROM lab.steps ORDER BY position, id", [])?
+    for r in steps.rows {
+        out.steps.push(lab.Step {
+            id: text_at(r, 0), stage: text_at(r, 1), title: text_at(r, 2), detail: text_at(r, 3), device: text_at(r, 4),
+            doneAt: opt_at(r, 5), doneBy: text_at(r, 6), note: text_at(r, 7),
+        })
+    }
+    let runners = Db.query("lab-runners", """
+        SELECT name, to_json(seen_at)#>>'{}', (coalesce(seen_at > now() - make_interval(secs => ${lab.READY_SECONDS}), false))::int, commands::text
+        FROM lab.runners ORDER BY name
+        """, [])?
+    for r in runners.rows {
+        let name = text_at(r, 0)
+        let commands = std.json.decode<Vec<lab.Command>>(text_at(r, 3)) catch {
+            _ => { log("error", "lab-runners", "a runner's commands can't be read", name); [] }
+        }
+        out.runners.push(lab.Runner { name, seenAt: opt_at(r, 1), ready: number_at(r, 2) == 1, commands })
+    }
+    let jobs = Db.query("lab-jobs", """
+        SELECT id, runner, command, title, device, state, asked_by, to_json(asked_at)#>>'{}', to_json(started_at)#>>'{}', to_json(finished_at)#>>'{}', exit, output
+        FROM lab.jobs ORDER BY asked_at DESC, id LIMIT $LAB_JOBS_SHOWN
+        """, [])?
+    for r in jobs.rows {
+        out.jobs.push(lab.Job {
+            id: text_at(r, 0), runner: text_at(r, 1), command: text_at(r, 2), title: text_at(r, 3), device: text_at(r, 4),
+            state: lab.State.from_text(text_at(r, 5)), askedBy: text_at(r, 6), askedAt: text_at(r, 7), startedAt: opt_at(r, 8), finishedAt: opt_at(r, 9),
+            exit: if opt_at(r, 10) is .Some(e) { (try std.num.parse_i64(e)).ok() } else { .None }, output: text_at(r, 11),
+        })
+    }
+    out
+}
+
+/// Ticks step `id` as done by `me`, or unticks it, with a note if one is sent.
+priv fn tick_step(id: str, change: lab.StepChange, me: str) needs { Db } fails { DbFailed, Refusal } {
+    let note: Option<str> = change.note.clone().map { move n => n.trim() }
+    if note is .Some(n) && txt.count_chars(n) > 500 { fail asks("Keep the note under 500 characters.") }
+    let sql = """
+        UPDATE lab.steps SET done_at = CASE WHEN $$2::boolean THEN coalesce(done_at, now()) END,
+          done_by = CASE WHEN $$2::boolean THEN coalesce(nullif(done_by, ''), $$3) ELSE '' END, note = coalesce($$4, note)
+        WHERE id = $$1 RETURNING id
+        """
+    let params: Vec<pg.Param> = [t(id), t(if change.done { "true" } else { "false" }), t(canonical_email(me))]
+    params.push(if note is .Some(n) { t(n) } else { pg.Param.null() })
+    if Db.query("lab-step", sql, params)?.rows.is_empty() { fail no_such("step") }
+}
+
+/// Queues runner `ask.runner`'s command `ask.command`, if it offers one by that name. It waits for the runner if that isn't there now.
+priv fn ask_to_run(ask: lab.RunAsk, me: str) needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let found = Db.query("lab-offered", "SELECT commands::text FROM lab.runners WHERE name = $$1", [t(ask.runner)])?
+    let .Some(offered) = first_of(found) else { fail no_such("runner") }
+    let commands = std.json.decode<Vec<lab.Command>>(offered) catch {
+        std.json.Bad { .. } => { log("error", "lab-offered", "a runner's commands can't be read", ask.runner); [] },
+    }
+    let .Some(c) = lab.Lab { runners: [lab.Runner { name: ask.runner.clone(), commands }] }.command(ask.runner, ask.command) else {
+        fail asks("${ask.runner} doesn't offer that command now. Restart its runner after changing its file.")
+    }
+    let id = fresh_id("lab-job")?
+    let _ = Db.query("lab-run", "INSERT INTO lab.jobs (id, runner, command, title, device, asked_by) VALUES ($$1, $$2, $$3, $$4, $$5, $$6)",
+        [t(id), t(ask.runner), t(c.name), t(c.title), t(c.device), t(canonical_email(me))])?
+    log("info", "lab-run", "${ask.runner} asked to run ${c.name}", id)
+}
+
+/// A new key for runner `name`, replacing any old one, so the old one stops at once.
+priv fn make_runner_key(asked: str, me: str) -> lab.NewKey needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let name = asked.trim()
+    if !lab.well_named(name) { fail asks("Name it with a-z, 0-9 and -, starting with a letter, such as mac.") }
+    let key = fresh_key(LAB_KEY_PREFIX, "lab-key")?
+    let _ = Db.query("lab-key", """
+        INSERT INTO lab.runners (name, key_hash, made_by) VALUES ($$1, $$2, $$3)
+        ON CONFLICT (name) DO UPDATE SET key_hash = EXCLUDED.key_hash, made_by = EXCLUDED.made_by, made_at = now()
+        """, [t(name), t(key_hash(key)), t(canonical_email(me))])?
+    log("info", "lab-key", "a new key for $name", canonical_email(me))
+    lab.NewKey { name, key }
+}
+
+/// The runner whose key this request brings, noting that it asked.
+priv fn lab_runner_of(req: http.Request) -> Option<str> needs { Db } fails { DbFailed } {
+    let .Some(key) = bearer_key(req.header("Authorization")) else { return .None }
+    if !key_well_formed(LAB_KEY_PREFIX, key) { return .None }
+    let h = key_hash(key)
+    let found = Db.query("lab-runner-find", "UPDATE lab.runners SET seen_at = now() WHERE key_hash = $$1 RETURNING name, key_hash", [t(h)])?
+    if found.rows.is_empty() || !same_text(text_at(found.rows[0], 1), h) { return .None }
+    .Some(text_at(found.rows[0], 0))
+}
+
+/// What a runner asks: outside the sign-in gate, with its key. Anything wrong with the key is a bare 401.
+pub fn answer_lab_runner(req: http.Request, route: u32) -> http.Response needs { Db, std.sys.Stdio } {
+    try { runner_answer(req, route)? } catch {
+        DbFailed {} => db_down(),
+        Refusal { status, why } => Refusal { status, why }.response(),
+    }
+}
+
+priv fn runner_answer(req: http.Request, route: u32) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let .Some(runner) = lab_runner_of(req)? else {
+        log("warn", "lab-runner", "refused a runner's key", "")
+        return http.Response.text(401, "Unauthorized")
+    }
+    if route == LAB_HELLO { runner_hello(runner, sent<lab.Hello>(req)?)? }
+    else if route == LAB_DONE { runner_done(runner, sent<lab.Report>(req)?)? }
+    else if next_job(runner)? is .Some(w) { http.Response.json(200, w) }
+    else { http.Response.status(204) }
+}
+
+/// The runner has started: what it offers now, and any job it had taken is lost, since a runner starting again isn't running it.
+priv fn runner_hello(runner: str, hello: lab.Hello) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    if hello.commands.len() > LAB_COMMANDS_MOST { fail asks("Offer at most $LAB_COMMANDS_MOST commands.") }
+    let kept: Vec<lab.Command> = []
+    for c in hello.commands {
+        if !lab.well_named(c.name) { fail asks("\"${c.name}\" isn't a command's name.") }
+        kept.push(lab.Command { name: c.name.clone(), device: txt.first_chars(c.device, 60), title: txt.first_chars(c.title, 120), confirm: c.confirm })
+    }
+    let _ = Db.query("lab-hello", "UPDATE lab.runners SET commands = $$2::jsonb WHERE name = $$1", [t(runner), t(std.json.encode(kept))])?
+    let lost = Db.query("lab-lost", "UPDATE lab.jobs SET state = 'lost', finished_at = now() WHERE runner = $$1 AND state = 'running' RETURNING id", [t(runner)])?
+    log("info", "lab-hello", "$runner offers ${kept.len()} command(s)", if lost.rows.is_empty() { "" } else { "${lost.rows.len()} lost" })
+    http.Response.status(204)
+}
+
+/// The oldest job waiting for `runner`, taken by it.
+priv fn next_job(runner: str) -> Option<lab.Work> needs { Db } fails { DbFailed } {
+    let found = Db.query("lab-next", """
+        UPDATE lab.jobs SET state = 'running', started_at = now()
+        WHERE id = (SELECT id FROM lab.jobs WHERE runner = $$1 AND state = 'queued' ORDER BY asked_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
+        RETURNING id, command
+        """, [t(runner)])?
+    if found.rows.is_empty() { return .None }
+    .Some(lab.Work { id: text_at(found.rows[0], 0), command: text_at(found.rows[0], 1) })
+}
+
+/// How the job `report.id`, which `runner` took, went.
+priv fn runner_done(runner: str, report: lab.Report) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let exit = std.num.clamp(report.exit, -2147483648, 2147483647)
+    let state = report.state()
+    let found = Db.query("lab-done", """
+        UPDATE lab.jobs SET state = $$3, exit = $$4::integer, output = $$5, finished_at = now()
+        WHERE id = $$1 AND runner = $$2 AND state = 'running' RETURNING command
+        """, [t(report.id), t(runner), t(state.as_text()), t("$exit"), t(lab.tail(lab.without_nul(report.output), lab.OUTPUT_MOST))])?
+    let .Some(command) = first_of(found) else { fail no_such("running job") }
+    log("info", "lab-done", "$runner ran $command: ${state.as_text()} ($exit)", report.id)
+    http.Response.status(204)
+}

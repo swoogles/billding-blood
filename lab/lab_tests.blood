@@ -1,0 +1,75 @@
+namespace lab
+
+fn step(id: str, stage: str, done: bool) -> Step {
+    Step { id: id.clone(), stage: stage.clone(), title: "Step $id", doneAt: if done { .Some("2027-01-01T10:00:00Z") } else { .None } }
+}
+
+test "stages come in the order their steps do, each counting what's done, and the next step is the first not done" {
+    let l = Lab { steps: [step("a", "Before", true), step("b", "Arrival", false), step("c", "Before", true), step("d", "Arrival", true)] }
+    assert l.stages() == [Stage { name: "Before", done: 2, total: 2 }, Stage { name: "Arrival", done: 1, total: 2 }]
+    assert l.done_count() == 3
+    assert (l.next_step() ?? step("none", "", false)).id == "b"
+    assert Lab { steps: [step("a", "Before", true)] }.next_step() is .None
+    assert Lab {}.stages().is_empty()
+}
+
+test "a runner's command is found by both names, and devices are listed once, with commands for no device last" {
+    let l = Lab { runners: [
+        Runner { name: "mac", commands: [Command { name: "uptime", device: "build-01" }, Command { name: "tailnet", device: "" }, Command { name: "power-on", device: "build-01", confirm: true }, Command { name: "ping-kvm", device: "kvm-01" }] },
+    ] }
+    assert l.command("mac", "power-on") == .Some(Command { name: "power-on", device: "build-01", confirm: true })
+    assert l.command("mac", "wipe") is .None && l.command("pi", "uptime") is .None
+    assert l.devices() == ["build-01", "kvm-01", ""]
+}
+
+test "the page looks again soon only while a run is waiting or going" {
+    let j = Job { id: "1", runner: "mac", command: "uptime" }
+    assert Lab { jobs: [j.clone()] }.busy()
+    assert Lab { jobs: [Job { state: .Running, ..j.clone() }] }.busy()
+    assert !Lab { jobs: [Job { state: .Done, ..j.clone() }, Job { state: .Lost, ..j.clone() }] }.busy()
+    for s in [State.Queued, .Running, .Done, .Failed, .Refused, .Lost] { assert State.from_text(s.as_text()) == s }
+    assert State.from_text("nonsense") == .Lost
+}
+
+test "a report's state: refused is never run, and any exit but 0 failed" {
+    assert Report { id: "1", exit: 0 }.state() == .Done
+    assert Report { id: "1", exit: 2 }.state() == .Failed
+    assert Report { id: "1", exit: 0, refused: true }.state() == .Refused
+}
+
+test "output keeps its end, cut where a letter starts" {
+    assert tail("short", 10) == "short"
+    assert tail("0123456789", 4) == "…\n6789"
+    // é is two bytes: cutting in its middle moves on to the next letter.
+    assert tail("aé1", 2) == "…\n1"
+}
+
+test "names are plain enough for addresses and the log" {
+    for n in ["uptime", "power-on", "build01-reboot"] { assert well_named(n) }
+    for n in ["", "Uptime", "1up", "rm -rf", "a/b", "ünï", "a".repeat(41)] { assert !well_named(n) }
+}
+
+test "a runner's file says what's wrong with it, and offers names and titles but never what it runs" {
+    let c = RunnerConfig { server: "https://lab.example.com/", commands: [
+        Configured { name: "uptime", device: "build-01", title: "Uptime", run: ["ssh", "build-01", "uptime"] },
+        Configured { name: "ping", run: ["ping", "-c", "3", "build-01"], confirm: true },
+    ] }
+    assert c.problems().is_empty()
+    assert c.offered() == [Command { name: "uptime", device: "build-01", title: "Uptime" }, Command { name: "ping", title: "ping", confirm: true }]
+    assert (c.find("ping") ?? Configured { name: "" }).run[0] == "ping" && c.find("wipe") is .None
+    assert c.at("/runner/next") == "https://lab.example.com/runner/next"
+    let bad = RunnerConfig { server: "http://lab.example.com", commands: [
+        Configured { name: "Up", run: ["x"] }, Configured { name: "a", run: [] }, Configured { name: "a", run: ["x"], timeout: 0 },
+    ] }
+    assert bad.problems() == [
+        "server must start with https://", "\"Up\" isn't a name: use a-z, 0-9 and -, starting with a letter",
+        "a has nothing to run", "a is named twice", "a's timeout must be 1 to 86400 seconds",
+    ]
+    assert RunnerConfig { server: "http://lab.localhost:8090" }.problems().is_empty()
+}
+
+test "what the page and runner send reads back as it was sent" {
+    let l = Lab { steps: [step("a", "Before", true)], runners: [Runner { name: "mac", ready: true, commands: [Command { name: "uptime" }] }], jobs: [Job { id: "1", runner: "mac", command: "uptime", state: .Failed, exit: .Some(2) }] }
+    assert std.json.decode<Lab>(std.json.encode(l))? == l
+    assert std.json.encode(Job { id: "1", runner: "mac", command: "x", state: .Running }).contains("\"state\":\"Running\"")
+}

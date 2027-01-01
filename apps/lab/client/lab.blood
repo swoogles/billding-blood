@@ -1,0 +1,207 @@
+/// Lab: what the page knows of the setup steps, the runners and their runs, and what changes it. view.blood draws it.
+/// The lab itself is the server's own type (lab/), read and sent as its JSON.
+namespace lab.client
+
+/// What the page is told when it opens: how far the reader's clock is ahead of UTC, in seconds. adapter.js writes it (schema 1).
+@derive(Default)
+pub struct Opened { pub offset: i64 = 0 }
+
+impl web.Wire for Opened {
+    fn schema() -> u64 { 1 }
+    fn put(o: Self, mut out: web.WireOut) { out.str("${o.offset}") }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } { Opened { offset: std.num.parse_i64(src.str()?.trim()) ?? 0 } }
+}
+
+/// The lab, as the server sent it. lab.Lab is shared with the server, which doesn't know blood-web, so it's kept as its JSON.
+pub struct Kept { pub lab: lab.Lab = lab.Lab {} }
+
+impl web.Wire for Kept {
+    fn schema() -> u64 { web.wire_hash(web.FNV_OFFSET, "lab.client.Kept:json") }
+    fn put(k: Self, mut out: web.WireOut) { out.str(std.json.encode(k.lab)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let .Ok(l) = try std.json.decode<lab.Lab>(src.str()?) else { fail .BadData }
+        Kept { lab: l }
+    }
+}
+
+/// A runner's key, just made: shown once, and never again.
+@derive(web.Wire, Eq, Show)
+pub struct Made {
+    pub name: str = ""
+    pub key: str = ""
+}
+
+@derive(Eq, Show, web.Wire)
+/// `Refused` is someone signed in whom Lab hasn't let in, in the server's words.
+pub enum Load { Loading, SignedOut, Refused(str), Ready, Failed(str) }
+
+@derive(web.Wire)
+pub struct State {
+    pub offset: i64 = 0
+    pub kept: Kept = Kept {}
+    pub load: Load = .Loading
+    /// Whether the server has answered on this visit. Until it has, the lab is the one this device kept.
+    pub fresh: bool = false
+    /// The last look at the server found no connection.
+    pub away: bool = false
+    /// The run whose output is showing.
+    pub open: str = ""
+    /// A command that asks to be pressed twice, pressed once: "runner/command".
+    pub arming: str = ""
+    /// What went wrong with the last thing asked, in the server's words.
+    pub said: str = ""
+    /// Making a runner's key: the form, what's typed, and the key once made.
+    pub naming: bool = false
+    pub name: str = "mac"
+    pub made: Made = Made {}
+    /// How many times the page has looked again. A timer is set once for each name, so each look names the next.
+    pub looks: u64 = 0
+    /// The fetches waiting for an answer, each under its key ("kept", "lab", "change", "key").
+    pub asked: asked.Asked = asked.Asked {}
+}
+
+pub enum Msg {
+    /// What this device kept from the last visit, and what the server says now.
+    Kept(Result<web.Response, web.NetError>)
+    Got(Result<web.Response, web.NetError>)
+    Again
+    /// Ticks or unticks a step.
+    Tick(str, bool)
+    /// Runs runner's command; one that asks for it is pressed twice.
+    Run(str, str)
+    Disarm
+    Output(str)
+    /// The lab as it is after a step or run was asked for.
+    Changed(Result<web.Response, web.NetError>)
+    Naming
+    Named(str)
+    MakeKey(web.Form)
+    KeyMade(Result<web.Response, web.NetError>)
+    HideKey
+    Asked(asked.Asked.Reply)
+}
+
+pub const HOME: str = "/next/index.html"
+/// The lab. The worker (web/blood-web/sw.js) keeps the last good answer on the device, and gives it back for `KEPT` without asking.
+pub const LAB: str = "/api/lab"
+pub const KEPT: str = "/api/lab?kept"
+pub const RUNNERS: str = "/api/lab/runners"
+
+/// How often an open page looks again, in seconds: soon while a run is waiting or going, and now and then for the runners otherwise.
+pub const SOON: i64 = 2
+pub const NOW_AND_THEN: i64 = 20
+
+pub fn sign_in_at() -> str { "/auth/signin?return=${txt.url_part(HOME)}" }
+
+/// When, on the reader's clock: "Jan 1, 10:42 AM".
+pub fn State.when(s: State, iso: str) -> str {
+    let .Ok(t) = try std.time.parse_rfc3339(iso) else { return "" }
+    txt.day_and_time(std.time.at_offset(t, s.offset))
+}
+
+/// What the server said, or why there's nothing.
+pub fn State.take(mut s: State, reply: Result<web.Response, web.NetError>, kept: bool) {
+    match reply {
+        .Ok(r) => {
+            let .Ok(l) = try std.json.decode<lab.Lab>(r.text()) else {
+                if !kept { s.load = .Failed("The lab came back in a form this page can't read. Try again.") }
+                return
+            }
+            // A kept copy never replaces what the server has said.
+            if kept && s.fresh { return }
+            s.kept = Kept { lab: l }
+            s.load = .Ready
+            if !kept { s.fresh = true; s.away = false }
+        },
+        .Err(.Status(401, _)) => { if !kept { s.load = .SignedOut; s.kept = Kept {}; s.fresh = false } },
+        .Err(.Status(403, why)) => { if !kept { s.load = .Refused(why.clone()); s.kept = Kept {}; s.fresh = false } },
+        .Err(.Status(code, _)) if code != 504u16 => { if !kept && s.load != .Ready { s.load = .Failed("The lab didn't come (the server said $code). Try again.") } },
+        // The worker says 504 when there's no connection.
+        .Err(_) => {
+            if kept { return }
+            s.away = true
+            if s.load == .Loading { s.load = .Failed("No connection, and the lab isn't on this device yet.") }
+        },
+    }
+}
+
+/// What the server said to a change: the lab as it is now, or why not.
+priv fn State.changed(mut s: State, reply: Result<web.Response, web.NetError>) {
+    match reply {
+        .Ok(_) => { s.said = ""; s.take(reply, false) },
+        .Err(.Status(401, _)) => s.load = .SignedOut,
+        .Err(.Status(_, why)) if !why.is_empty() => s.said = why.clone(),
+        .Err(_) => s.said = "That didn't reach the server. Check the connection and try again.",
+    }
+}
+
+pub fn init(move o: Opened) -> State { State { offset: o.offset } }
+
+pub fn mount(mut s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+    s.asked.fetch(mut c, "kept", web.Request.get(KEPT))
+    s.asked.fetch(mut c, "lab", web.Request.get(LAB))
+}
+
+/// Everything the page hears besides presses: each fetch's answer, and when to look again.
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    s.asked.listen(mut sub) { move reply => .Asked(move reply) }
+    if s.load == .Ready { sub.after("again-${s.looks}", std.time.seconds(if s.kept.lab.busy() { SOON } else { NOW_AND_THEN }), .Again) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Kept(reply) => s.take(reply, true),
+        .Got(reply) => s.take(reply, false),
+        .Again => { s.looks += 1; s.asked.fetch(mut c, "lab", web.Request.get(LAB)) },
+        .Tick(id, done) => {
+            // Shown at once; the server's answer says how it is.
+            for i in 0..s.kept.lab.steps.len() {
+                if s.kept.lab.steps[i].id != id { continue }
+                let was = s.kept.lab.steps[i].doneAt.clone()
+                s.kept.lab.steps.items[i].doneAt = if done { .Some(was ?? "now") } else { .None }
+            }
+            s.asked.fetch(mut c, "change", web.Request.post_json("$LAB/steps/${txt.url_part(id)}", lab.StepChange { done }))
+        },
+        .Run(runner, command) => {
+            let .Some(cmd) = s.kept.lab.command(runner, command) else { return }
+            let armed = "$runner/$command"
+            if cmd.confirm && s.arming != armed { s.arming = armed; return }
+            s.arming = ""
+            s.asked.fetch(mut c, "change", web.Request.post_json("$LAB/jobs", lab.RunAsk { runner, command }))
+        },
+        .Disarm => s.arming = "",
+        .Output(id) => s.open = if s.open == id { "" } else { id },
+        .Changed(reply) => s.changed(reply),
+        .Naming => { s.naming = true; s.made = Made {} },
+        .Named(text) => s.name = text,
+        .MakeKey(form) => {
+            let name = (form.get("name") ?? s.name).trim()
+            if !lab.well_named(name) { s.said = "Name it with a-z, 0-9 and -, starting with a letter, such as mac."; return }
+            s.said = ""
+            s.asked.fetch(mut c, "key", web.Request.post_json(RUNNERS, lab.KeyAsk { name }))
+        },
+        .KeyMade(reply) => match reply {
+            .Ok(r) => match try std.json.decode<lab.NewKey>(r.text()) {
+                .Ok(k) => { s.made = Made { name: k.name, key: k.key }; s.naming = false; s.asked.fetch(mut c, "lab", web.Request.get(LAB)) },
+                .Err(_) => s.said = "The key was made, but came back in a form this page can't read. Make another.",
+            },
+            other => s.changed(other),
+        },
+        .HideKey => s.made = Made {},
+        .Asked(reply) => {
+            let (key, result) = s.asked.handle(move reply)
+            match key {
+                "kept" => on(mut s, .Kept(move result), mut c),
+                "lab" => on(mut s, .Got(move result), mut c),
+                "change" => on(mut s, .Changed(move result), mut c),
+                "key" => on(mut s, .KeyMade(move result), mut c),
+                _ => {},
+            }
+        },
+    }
+}
+
+pub fn app() -> web.App<State, Msg, Opened> { web.App.from("lab", init, draw, on).on_mount(mount).listen(listen) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }
