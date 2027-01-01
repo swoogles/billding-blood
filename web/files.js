@@ -7,9 +7,14 @@ function store() {
   return opening ??= new Promise((done, failed) => {
     const r = indexedDB.open('files', 1)
     r.onupgradeneeded = () => r.result.createObjectStore('files')
-    r.onsuccess = () => done(r.result)
+    r.onsuccess = () => { done(r.result); keepAsked() }
     r.onerror = () => { opening = null; failed(r.error) }
   })
+}
+// Asks that what's kept not be cleared to make room. Not every browser has it, and it may say
+// no: Chrome says yes to a site used often, so it's asked again on each visit until it does.
+function keepAsked() {
+  navigator.storage?.persisted?.().then(yes => yes || navigator.storage.persist()).catch(() => {})
 }
 async function ask(mode, what) {
   const db = await store()
@@ -99,8 +104,7 @@ export async function fetchFile({ key, version, path, size }, soFar) {
 
 async function keepFile(key, version, type, bytes) {
   try {
-    // Asks that it not be cleared to make room. Not every browser has it, and it may say no.
-    navigator.storage?.persist?.().catch(() => {})
+    keepAsked()
     await ask('readwrite', files => files.put({ version, type, bytes }, key))
     return true
   } catch (err) { trouble('file-keep', key, err); return false }

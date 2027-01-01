@@ -79,12 +79,12 @@ run(async person => {
   // Repeating the eight playing: song 6.5 is in the eight from 4.5 to 8.5, the video's 3.5 to 7.5.
   await at(p, 5.5)
   await inFilm(p, 'Repeat this 8').click()
-  // The part's times, above the bar, and what can be done with it.
+  // The part's times in the song's time (the video begins at song 0:01), above the bar, and what can be done with it.
   const part = async () => `${await p.locator('#film .span').innerText()} ${await p.locator('#film .part').innerText()}`
-  await until('that eight, going round', async () => /0:03\.5 – 0:07\.5 · 4 s/.test(await part()) && await inFilm(p, 'Stop looping').count() === 1)
+  await until('that eight, going round', async () => /0:04\.5 – 0:08\.5 · 4 s/.test(await part()) && await inFilm(p, 'Stop looping').count() === 1)
   await until('playing in it', () => film(p, '!v.paused && v.currentTime >= 3.4 && v.currentTime < 7.6'))
   await inFilm(p, 'Add the next 8').click()
-  await until('and the next', async () => /0:03\.5 – 0:11\.5 · 8 s/.test(await part()))
+  await until('and the next', async () => /0:04\.5 – 0:12\.5 · 8 s/.test(await part()))
   await inFilm(p, 'Clear').click()
   await until('the whole video again', async () => await inFilm(p, 'Loop from here').count() === 1)
 
@@ -95,7 +95,7 @@ run(async person => {
   const over = p.locator('#film .in-full')
   await until('the part of the song over it', async () => await over.isVisible() && /Middle/.test(await over.innerText()))
   await over.getByRole('button', { name: 'Repeat this 8' }).click()
-  await until('repeating from over the picture', async () => await over.getByRole('button', { name: 'Stop repeating' }).count() === 1 && /0:03\.5 – 0:07\.5/.test(await part()))
+  await until('repeating from over the picture', async () => await over.getByRole('button', { name: 'Stop repeating' }).count() === 1 && /0:04\.5 – 0:08\.5/.test(await part()))
   await until('the counts in the bottom left, under the picture', async () => {
     const b = await box.boundingBox(), s = await screen.boundingBox()
     return await box.isVisible() && b.x >= s.x && b.x + b.width / 2 < s.x + s.width / 2 && b.y > s.y + s.height / 2 && b.y + b.height <= s.y + s.height + 1

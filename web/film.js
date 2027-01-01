@@ -147,6 +147,9 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     const jump = t => { video.currentTime = Math.max(0, t) }
     const play = () => video.play().catch(err => { if (err.name !== 'AbortError' && err.name !== 'NotAllowedError') console.error(JSON.stringify({ stage: 'film-play', key: film.key, detail: String(err) })) })
 
+    // A time in the video as people say it: in the song's time when it's lined up with one (what the counts and the bar above
+    // go by), or else the video's own. Before the song begins, that's its start.
+    const inSong = t => clock(film.within ? Math.max(0, film.within.offset + t) : t)
     function set(next, at) {
       loop = next?.map(tenths) ?? null
       repeating = !!loop
@@ -177,7 +180,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       from.style.left = chosen.style.left = at(loop[0])
       to.style.left = at(loop[1])
       chosen.style.width = `calc(${at(loop[1])} - ${at(loop[0])})`
-      span.textContent = `${clock(loop[0])} – ${clock(loop[1])} · ${lasting(loop[1] - loop[0])}`
+      span.textContent = `${inSong(loop[0])} – ${inSong(loop[1])} · ${lasting(loop[1] - loop[0])}`
     }
     function drag(end, move) {
       end.onpointerdown = e => {
@@ -214,7 +217,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       const had = document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent
       if (loop) part.replaceChildren(...(counts ? [button('Add the next 8', nextEight)] : []),
         button(repeating ? 'Stop looping' : 'Loop again', goRound), button('Clear', () => set(null)), ...doing)
-      else if (mark !== null) part.replaceChildren(make('span', { textContent: `Loop from ${clock(mark)}` }), button('To here', here, { className: 'primary' }), button('Cancel', () => { mark = null; draw() }))
+      else if (mark !== null) part.replaceChildren(make('span', { textContent: `Loop from ${inSong(mark)}` }), button('To here', here, { className: 'primary' }), button('Cancel', () => { mark = null; draw() }))
       else part.replaceChildren(button('Loop from here', () => { mark = tenths(video.currentTime); draw() }), ...(counts ? [button('Repeat this 8', thisEight)] : []))
       drawRange()
       if (had) [...part.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === had || b.textContent === had)?.focus()
