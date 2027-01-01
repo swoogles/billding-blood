@@ -199,3 +199,99 @@ test "open, it lists again every four minutes, or every five seconds while a cli
     listen(o, mut cutting)
     assert cutting.timer_ms("relist-2") == .Some(5_000u32) && cutting.timer_ms("said-1") == .Some(8_000u32)
 }
+
+fn grant(id: str, recipient: str) -> Invite {
+    Invite { id: id.clone(), item: "v", name: "bars.webm", recipient: recipient.clone(), until: "2027-01-08T00:00:00Z", link: "https://vault.example.com/watch/$id" }
+}
+
+fn form_with(email: str) -> web.Form {
+    let f = web.Form.new()
+    f.add("email", email)
+    f
+}
+
+test "with recipients off, Share on a video still makes its public link at once" {
+    let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
+    on(mut s, .Show(0), mut web.Cmds.new<Msg>())
+    on(mut s, told("tool", 0, "share"), mut web.Cmds.new<Msg>())
+    assert !s.recipients && requests(s, 0) == ["POST /api/vault/items/v/links"] && s.ask == .Nothing
+}
+
+test "with recipients on, Share on a video asks for an address; a refused one says why and keeps what was typed, then retries" {
+    let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
+    on(mut s, told("recipients", 0, "on"), mut web.Cmds.new<Msg>())
+    assert s.recipients
+    on(mut s, .Show(0), mut web.Cmds.new<Msg>())
+    on(mut s, told("tool", 0, "share"), mut web.Cmds.new<Msg>())
+    assert s.ask == .Share("v", "bars.webm") && requests(s, 0).is_empty()
+    on(mut s, .Submit(form_with(" not-an-address ")), mut web.Cmds.new<Msg>())
+    assert requests(s, 0) == ["POST /api/vault/items/v/grants"] && s.busy == .Inviting && s.invite_email == "not-an-address"
+    on(mut s, .Invite(reply(400u16, "Enter a valid email address.")), mut web.Cmds.new<Msg>())
+    assert s.ask == .Share("v", "bars.webm") && s.busy == .Idle && s.invite_error == "Enter a valid email address." && s.invite_email == "not-an-address"
+    on(mut s, .Submit(form_with("bo@example.com")), mut web.Cmds.new<Msg>())
+    assert s.invite_error.is_empty()
+    on(mut s, .Invite(reply(200u16, std.json.encode(grant("g1", "bo@example.com")))), mut web.Cmds.new<Msg>())
+    assert s.ask == .Sent(grant("g1", "bo@example.com")) && s.invite_email.is_empty()
+}
+
+test "an invitation is passed on only once confirmed, and cancelling before that takes it back" {
+    let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
+    on(mut s, told("recipients", 0, "on"), mut web.Cmds.new<Msg>())
+    on(mut s, .Show(0), mut web.Cmds.new<Msg>())
+    on(mut s, told("tool", 0, "share"), mut web.Cmds.new<Msg>())
+    on(mut s, .Submit(form_with("bo@example.com")), mut web.Cmds.new<Msg>())
+    on(mut s, .Invite(reply(200u16, std.json.encode(grant("g1", "bo@example.com")))), mut web.Cmds.new<Msg>())
+    assert s.bridge.share.n == 0
+    on(mut s, .Cancel, mut web.Cmds.new<Msg>())
+    assert s.ask == .Nothing && requests(s, 0) == ["POST /api/vault/items/v/grants", "DELETE /api/vault/grants/g1"]
+    assert s.bridge.share.n == 0
+
+    on(mut s, told("tool", 0, "share"), mut web.Cmds.new<Msg>())
+    on(mut s, .Submit(form_with("cy@example.com")), mut web.Cmds.new<Msg>())
+    on(mut s, .Invite(reply(200u16, std.json.encode(grant("g2", "cy@example.com")))), mut web.Cmds.new<Msg>())
+    on(mut s, .Submit(web.Form.new()), mut web.Cmds.new<Msg>())
+    let passed = std.json.decode<LinkToShare>(s.bridge.share.body)?
+    assert s.bridge.share.n == 1 && passed.link == "https://vault.example.com/watch/g2" && passed.title == "bars.webm" && s.ask == .Nothing
+    // A phone that can't share it shows the link to copy, said to be the invitation's own.
+    on(mut s, told("shared", 0, "shown"), mut web.Cmds.new<Msg>())
+    assert s.ask == .Invited("https://vault.example.com/watch/g2")
+}
+
+test "a 423 while inviting locks the page as it does anywhere, and an invitation that can't be made says so in its form" {
+    let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
+    on(mut s, told("recipients", 0, "on"), mut web.Cmds.new<Msg>())
+    on(mut s, .Asking(.Share("v", "bars.webm")), mut web.Cmds.new<Msg>())
+    on(mut s, .Submit(form_with("bo@example.com")), mut web.Cmds.new<Msg>())
+    on(mut s, .Invite(.Err(.Status(404u16, ""))), mut web.Cmds.new<Msg>())
+    assert s.ask == .Share("v", "bars.webm") && s.invite_error == "That didn't work (404). Try again." && !s.locked
+    on(mut s, .Submit(form_with("bo@example.com")), mut web.Cmds.new<Msg>())
+    on(mut s, .Invite(.Err(.Status(423u16, "{\"locked\":true}"))), mut web.Cmds.new<Msg>())
+    assert s.locked && s.ask == .Nothing && s.known.items.is_empty()
+}
+
+test "the public link is the share form's own choice, and it's shared as it always was" {
+    let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
+    on(mut s, told("recipients", 0, "on"), mut web.Cmds.new<Msg>())
+    on(mut s, .Show(0), mut web.Cmds.new<Msg>())
+    on(mut s, told("tool", 0, "share"), mut web.Cmds.new<Msg>())
+    assert requests(s, 0).is_empty()
+    on(mut s, .Publish, mut web.Cmds.new<Msg>())
+    assert requests(s, 0) == ["POST /api/vault/items/v/links"] && s.ask == .Nothing
+    on(mut s, .Link(reply(200u16, "{\"link\":\"https://vault.example.com/s/t\",\"until\":\"2027-01-08T00:00:00Z\"}")), mut web.Cmds.new<Msg>())
+    on(mut s, told("shared", 0, "shown"), mut web.Cmds.new<Msg>())
+    assert s.ask == .Copy("https://vault.example.com/s/t") && !s.link_invited
+}
+
+test "shared links lists each invitation beside the public ones, and revoking one takes back just it" {
+    let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
+    on(mut s, told("recipients", 0, "on"), mut web.Cmds.new<Msg>())
+    on(mut s, .Go(.Links), mut web.Cmds.new<Msg>())
+    assert requests(s, 0) == ["GET /api/vault/links", "GET /api/vault/grants"]
+    on(mut s, .Links(reply(200u16, "{\"links\":[]}")), mut web.Cmds.new<Msg>())
+    on(mut s, .Invites(reply(200u16, std.json.encode(InvitesListed { grants: [grant("g1", "bo@example.com"), grant("g2", "cy@example.com")] }))), mut web.Cmds.new<Msg>())
+    assert s.screen == .Links && s.known.invites.len() == 2
+    on(mut s, .StopInvite(0), mut web.Cmds.new<Msg>())
+    assert requests(s, 2) == ["DELETE /api/vault/grants/g1"]
+    on(mut s, .Done(.Revoked, reply(204u16, "")), mut web.Cmds.new<Msg>())
+    assert s.said.starts_with("Stopped the invitation") && requests(s, 3) == ["GET /api/vault/grants"]
+}

@@ -151,8 +151,9 @@ priv fn sending(s: State, mut v: web.View<Msg>) {
 priv fn links(s: State, mut v: web.View<Msg>) {
     v.main(key: "links") { v =>
         v.h1() { v => v.text("Shared links") }
-        v.p(class: "note") { v => v.text("Every link still working, whoever made it. Anyone in the vault may stop one.") }
+        v.p(class: "note") { v => v.text(if s.recipients { "Invitations, and every link still working, whoever made it. Anyone in the vault may stop one." } else { "Every link still working, whoever made it. Anyone in the vault may stop one." }) }
         v.div(class: "buttons") { v => v.button("back", "Back to the vault", .Go(.Timeline)) }
+        if s.recipients { invitations(s, mut v) }
         let all = s.known.links
         for i in 0..all.len() {
             let l = all[i]
@@ -164,7 +165,22 @@ priv fn links(s: State, mut v: web.View<Msg>) {
                 v.div(class: "buttons") { v => v.button("stop", "Stop sharing", .StopLink(i)) }
             }
         }
-        if all.is_empty() { v.p(class: "note") { v => v.text("Nothing is shared.") } }
+        if all.is_empty() && (!s.recipients || s.known.invites.is_empty()) { v.p(class: "note") { v => v.text("Nothing is shared.") } }
+    }
+}
+
+/// Each invitation still working, with who it's for, the video and when it ends. Each is taken back on its own.
+priv fn invitations(s: State, mut v: web.View<Msg>) {
+    let all = s.known.invites
+    for i in 0..all.len() {
+        let inv = all[i]
+        let key = "invite-${inv.id}"
+        v.el("article", key: key, class: "card") { v =>
+            v.h2() { v => v.text(title_of(inv.name, "video")) }
+            v.p() { v => v.text("Shared with ${inv.recipient}") }
+            v.p(class: "foot") { v => v.text("Until ${until_day(inv.until)}") }
+            v.div(class: "buttons") { v => v.button("revoke", "Revoke invitation", .StopInvite(i)) }
+        }
     }
 }
 
@@ -248,6 +264,42 @@ priv fn question(s: State, mut v: web.View<Msg>) {
                 v.field("link", "Link", link, web.FieldOptions { readonly: true }) { move _ => .Typed }
             }
         },
+        .Share(_, name) => share_form(s.invite_email.clone(), s.invite_error.clone(), name, mut v),
+        .Sent(made) => sent_form(made, mut v),
+        .Invited(link) => form("copy", "Copy this link", "Only the person you invited can open it, signed in, until the invitation ends. Shared links lists it until then.", "Done", mut v) { v =>
+            v.label() { v =>
+                v.span() { v => v.text("Link") }
+                v.field("link", "Link", link, web.FieldOptions { readonly: true }) { move _ => .Typed }
+            }
+        },
+    }
+}
+
+/// Sharing a video with someone by email: one invitation for the address typed, or, as a choice of its own, a public link.
+/// A refused address comes back as it was typed, with why.
+priv fn share_form(email: str, why_not: str, name: str, mut v: web.View<Msg>) {
+    form("share", "Share ${name}", "Invite someone by email. They sign in to watch it, until the invitation ends, seven days from now.", "Invite", mut v) { v =>
+        if !why_not.is_empty() { v.p(role: "alert") { v => v.text(why_not) } }
+        v.label() { v =>
+            v.span() { v => v.text("Email address") }
+            v.field("email", "Email address", email, web.FieldOptions { autocomplete: "email", placeholder: "name@example.com" }) { move _ => .Typed }
+        }
+        v.p(class: "note") { v => v.text("Or make a public link instead: anyone who has it can see the video, without signing in.") }
+        v.el("button", key: "public") { v =>
+            v.attr("type", "button")
+            v.on_click(.Publish)
+            v.text("Anyone with the link")
+        }
+    }
+}
+
+/// An invitation made and not yet passed on: who it's for, until when, and that a copy they save stays theirs to forward.
+/// Cancelling takes it back, so its link stops working.
+priv fn sent_form(made: Invite, mut v: web.View<Msg>) {
+    form("sent", "Pass this invitation on", "Cancelling takes the invitation back, so its link stops working.", "Pass on the link", mut v) { v =>
+        v.p() { v => v.text("Shared with ${made.recipient}") }
+        v.p() { v => v.text("Access ends ${until_day(made.until)}") }
+        v.p(class: "note") { v => v.text("Anyone you share with can keep and forward a copy they save, even after access ends.") }
     }
 }
 

@@ -77,7 +77,14 @@ const ops = {
 
 // Each order once, as it's asked; then any form the island drew opens over everything, a viewer too.
 const done = {}
+// Sharing with recipients (V07) is off until V12 turns it on. Nothing in the page sets `window.vaultRecipients`: a test does, before
+// the page loads (apps/vault/tests/recipients.cjs). The island hears it once its field is drawn, as it hears anything: `told`.
+let heardRecipients = false
 new MutationObserver(() => {
+  if (!heardRecipients && island.querySelector('input[name=heard]')) {
+    heardRecipients = true
+    if (window.vaultRecipients === true) told('recipients', 'on')
+  }
   for (const { dataset: { op, n, body } } of island.querySelectorAll('[data-op]')) {
     if (+n <= (done[op] ?? 0)) continue
     done[op] = +n
