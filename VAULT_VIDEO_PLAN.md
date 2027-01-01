@@ -66,7 +66,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V16 | OPEN | V15,V19,V20,V23 | worker | migrations,multipart,server-tests,vault-ui,vault-tests | - | Raise cap together |
 | V17 | OPEN | V16 | human | devices | - | Physical device evidence |
 | V18 | OPEN | V17 | lead | docs | - | Close out with measured limits |
-| V19 | OPEN | V15 | worker | multipart,server-tests | - | Finish a large multipart upload within patience |
+| V19 | CLAIMED | V15 | worker | multipart,server-tests | plan-vault-video-V19 | Haiku on 6641660; finish patience and retry-safe publish; S/M |
 | V20 | OPEN | V15 | worker | share-in,vault-ui | - | Bound and clear share-in staging |
 | V21 | DONE | V15 | worker | bucket-cors | plan-vault-video-V21 | Managed rule exposes Content-Range and Accept-Ranges, updated in place; 9 mocked tests. Not applied: V22. |
 | V22 | OPEN | V21 | human | bucket-ops | - | Apply CORS and authorize a test bucket |
