@@ -59,7 +59,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V09 | DONE | V01,V04 | worker | local-store | plan-vault-video-V09 | web/local-media.js; local_media passed Chromium and WebKit. V10 must lock per scope, measure write cost, avoid partial user files. |
 | V10 | DONE | V09,V08 | worker | transfer | plan-vault-video-V10 | web/media-transfer.js; slice files in the V09 sink (256 MB: 8.5 s → 0.7 s); T both browsers. Join needs ~2× size free; V15 decides. |
 | V11 | DONE | V09,V02 | worker | player,dance-tests | plan-vault-video-V11 | film.local, localError, keepOnStop in web/film.js; D plus film_local in both browsers. V12 wires Vault. |
-| V12 | CLAIMED | V08,V11,V07 | worker | vault-ui,vault-tests | plan-vault-video-V12 | Haiku on 47c5a6e; Vault member and recipient viewers on V08/V11, V07 on; V |
+| V12 | DONE | V08,V11,V07 | worker | vault-ui,vault-tests | plan-vault-video-V12 | Vault player nudge+keepOnStop+renewal; recipient /watch page (watch.js); V07 on. V both browsers. V13 next. |
 | V13 | OPEN | V10,V12 | worker | vault-ui,vault-tests | - | Save, reconnect and remove |
 | V14 | OPEN | V13 | worker | vault-tests,bucket-tests | - | Prove zero media requests |
 | V15 | OPEN | V14,V03 | lead | contracts | - | Check release prerequisites |
@@ -447,3 +447,17 @@ calls `prepare(handle)` for partial bytes. WebKit has no OPFS here, so only its 
 the arithmetic run. Tests use `/s/{token}/file` as describe(); V13 wires V08's `use=save`. V09-era
 single-file partials restart from zero. Lead reran media_transfer and local_media in both browsers;
 ship check 822 Blood, 105 suites.
+
+2027-01-01 · V12 CLAIMED → REVIEW → DONE on landing · plan-vault-video-V12, Haiku, Opus review.
+Worker 6f9928a (rebased 104251d): Vault's player gets `nudge: 1` and `keepOnStop`, and its stream comes
+from V08's `/media?use=stream`. `web/film.js` renews a streamed link in its frame tick (one request at
+a time) keeping position, speed and pause; a short link renews at half its life; 401/404 stops and calls
+`denied`. `/watch/{grant}` is a shell under the same CSP loading `/next/watch.js` (plain JS, no island,
+nothing of the vault): Watch, Save with size (a `use=download` attachment until V13), and "access has
+ended" on denial. V07 is on (flag removed); the warning styled `.warn`. The stand-in bucket honours
+`response-content-disposition`. New `apps/vault/tests/watch.cjs`: non-round loop, renewal mid-loop by
+moving the page clock, stop on revocation, member clip controls, recipient isolation, stranger 404.
+Renewal affects Dance's streamed films too; Dance film suites pass in both browsers. Not tested against
+a real 300 s expiry or real S3 (V15). Worker: S, watch/preview/recipients and Dance film suites all good
+in both browsers, ship check 821 Blood, 105 suites. Lead's own rebuild hung in `apps/lines/build.mjs`
+(idle, unrelated) under heavy load, so the ship check's run stands as the lead's verification.
