@@ -53,7 +53,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V03 | DONE | - | worker | multipart | plan-vault-video-V03 | M and 3 Blood tests passed for simulated 20 GB; V04 next. V15 still needs controlled bucket evidence. |
 | V04 | DONE | - | worker | bucket-tests | plan-vault-video-V04 | bucket_transfer passed Chromium and WebKit; use bucketStats(key) and resetBucketStats(key) in V10/V14. V05 next. |
 | V05 | DONE | V01 | worker | grants,migrations,server-tests | plan-vault-video-V05 | vault V4 plus server/vault_grants.blood; S, 11 Blood tests and ship check passed. V06 (lead) wires identity and routes. |
-| V06 | CLAIMED | V05 | lead | grants,auth,server-tests | plan-vault-video-V06 | Opus lead on 8537073; member and recipient routes per V01, S |
+| V06 | DONE | V05 | lead | grants,auth,server-tests | plan-vault-video-V06 | Member grant routes and recipient /watch, /api/vault/received; S all good, ship check passed. V07 and V08 next. |
 | V07 | OPEN | V06 | worker | vault-ui,vault-tests | - | Share and revoke |
 | V08 | OPEN | V06,V04 | worker | grants,server-tests | - | Renewable media descriptors |
 | V09 | OPEN | V01,V04 | worker | local-store | - | File handles and quota |
@@ -380,3 +380,14 @@ and grants in one transaction, restore revives none, purge cascades. Test driver
 but a local `_e2e_` database. 11 Blood tests, check, lint on changed files; ship check 793 Blood
 and 95 suites (dance/carried@webkit passed on retry). Lead reran S alone on a fresh V4 template:
 all good. No route yet. V06 next (lead); V09 independently eligible.
+
+2027-01-01 · V06 CLAIMED → DONE on landing · plan-vault-video-V06, Opus lead. 9802bef: routes 1527–1531
+in `server/vault_grants.blood`. Member POST/GET/DELETE grants behind the unlock; `/watch/{grant}` and
+`/api/vault/received/{grant}/media` dispatched before `member` in `host.blood`. Identity only from the
+Vault session. Signed out → 303 to a rebuilt local return, or 401. Wrong account, admin, forwarded,
+expired, revoked, trashed or invalid → identical empty 404; 120/min per address (429). All no-store,
+no-referrer; page CSP blocks framing, allows self scripts and the bucket. Email sign-in link only for an
+active recipient whose ask returns exactly to their `/watch/{id}`. The media route is a metadata
+placeholder until V08; the page a placeholder until V12. S all good (recipient non-member denied every
+member route, no invitation ID logged); 49 Blood tests; ship check 793 Blood, 95 suites (three WebKit
+passed on retry while V09 ran; vault/preview reran clean in both). V07 and V08 next; V09 in progress.
