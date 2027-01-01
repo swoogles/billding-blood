@@ -67,7 +67,7 @@ const pushAt = path => `http://127.0.0.1:${pusher.address().port}${path}`
 // A bucket that takes and gives only by a link signed as S3 would have it, for what the link says. `held` is what's in it, by key;
 // `slow` holds each upload up for a while, and `refuse` is how many to break off. While `halfway` is part of a key, that file is given
 // only half at a time, the rest once `halfway` changes. A link past its X-Amz-Expires is refused, and so is any signed before
-// `signedAfter` (ms), which is how a test makes every link out so far run out at once. `ranges` counts the Range requests answered.
+// `signedAfter` (ms), which is how a test makes every link out so far run out at once. `ranges` counts 206 responses started.
 const held = new Map(), KEEPER = { key: 'test', secret: 'test-secret' }
 const uploads = new Map()
 // One part per page forces even a short upload through ListParts pagination.
@@ -118,24 +118,51 @@ function multipart(q, r, key, given, say) {
     say(200, '<CompleteMultipartUploadResult><ETag>"done"</ETag></CompleteMultipartUploadResult>')
   })
 }
-const hold = { slow: 0, refuse: 0, halfway: '', signedAfter: 0, ranges: 0 }
-function giveHalfway(r, bytes, part) {
+const hold = {
+  slow: 0, refuse: 0, halfway: '', signedAfter: 0, ranges: 0,
+  // Exact object keys: cut the next suitable GET after this many bytes, or leave Content-Range hidden from browser JS.
+  interruptAfter: new Map(),
+  hideContentRange: new Set(),
+}
+const transfers = new Map()
+const emptyTransfer = () => ({ requests: 0, ranges: [], bytes: 0, interrupted: 0, expired: 0 })
+// Requests include refusals, not CORS preflights. Ranges are GET attempts in arrival order, even when refused.
+// Bytes are object body bytes written to the socket, not acknowledged client bytes. Reset between requests.
+function bucketStats(key) {
+  const count = transfers.get(key) ?? emptyTransfer()
+  return { ...count, ranges: [...count.ranges] }
+}
+const resetBucketStats = key => key === undefined ? transfers.clear() : transfers.delete(key)
+
+function giveHalfway(r, bytes, part, write, end) {
   r.setHeader('content-length', bytes.length)
-  r.writeHead(200).write(bytes.subarray(0, bytes.length >> 1))
-  const rest = setInterval(() => { if (hold.halfway !== part) { clearInterval(rest); r.end(bytes.subarray(bytes.length >> 1)) } }, 50)
+  r.writeHead(200)
+  const half = Math.floor(bytes.length / 2)
+  write(bytes.subarray(0, half))
+  const rest = setInterval(() => { if (hold.halfway !== part) { clearInterval(rest); end(bytes.subarray(half)) } }, 50)
   r.on('close', () => clearInterval(rest))
 }
 const keeper = http.createServer((q, r) => {
   const url = new URL(q.url, 'http://x'), key = decodeURIComponent(url.pathname.slice(1)), say = (status, body = '') => r.writeHead(status).end(q.method === 'HEAD' ? undefined : body)
   r.setHeader('access-control-allow-origin', q.headers.origin ?? '*')
-  if (q.method === 'OPTIONS') { r.setHeader('access-control-allow-methods', 'GET, PUT, HEAD'); r.setHeader('access-control-allow-headers', 'content-type'); return say(200) }
+  if (q.method === 'OPTIONS') { r.setHeader('access-control-allow-methods', 'GET, PUT, HEAD'); r.setHeader('access-control-allow-headers', 'content-type, range'); return say(200) }
+  if (!hold.hideContentRange.has(key)) r.setHeader('access-control-expose-headers', 'Content-Range')
+  if (!transfers.has(key)) transfers.set(key, emptyTransfer())
+  const count = transfers.get(key)
+  count.requests++
+  const range = /^bytes=(\d+)-(\d*)$/.exec(q.headers.range ?? '')
+  if (q.method === 'GET' && q.headers.range !== undefined) count.ranges.push(range?.[0] ?? 'unsupported')
   const [query, signature] = url.search.slice(1).split('&X-Amz-Signature='), given = url.searchParams, [, day, zone] = (given.get('X-Amz-Credential') ?? '').split('/')
   const heads = (given.get('X-Amz-SignedHeaders') ?? '').split(';'), mac = (k, v) => crypto.createHmac('sha256', k).update(v).digest(), scope = `${day}/${zone}/s3/aws4_request`
   const asked = [q.method, url.pathname, query, ...heads.map(h => `${h}:${q.headers[h]}`), '', heads.join(';'), 'UNSIGNED-PAYLOAD'].join('\n')
   const toSign = ['AWS4-HMAC-SHA256', given.get('X-Amz-Date'), scope, crypto.createHash('sha256').update(asked).digest('hex')].join('\n')
   if ([day, zone, 's3', 'aws4_request', toSign].reduce(mac, 'AWS4' + KEEPER.secret).toString('hex') !== signature) { q.resume(); return say(403) }
   const signedAt = Date.parse((given.get('X-Amz-Date') ?? '').replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, '$1-$2-$3T$4:$5:$6Z'))
-  if (!(signedAt + Number(given.get('X-Amz-Expires')) * 1000 >= Date.now()) || signedAt < hold.signedAfter) { q.resume(); return say(403) }
+  if (!(signedAt + Number(given.get('X-Amz-Expires')) * 1000 >= Date.now()) || signedAt < hold.signedAfter) {
+    count.expired++
+    q.resume()
+    return say(403)
+  }
   if (given.has('uploads') || given.has('uploadId')) {
     if (query !== query.split('&').sort().join('&')) return say(403)
     return multipart(q, r, key, given, say)
@@ -146,17 +173,37 @@ const keeper = http.createServer((q, r) => {
     q.on('data', d => parts.push(d)).on('end', () => setTimeout(() => { held.set(key, { type: q.headers['content-type'], bytes: Buffer.concat(parts) }); say(200) }, hold.slow))
   } else if (q.method === 'DELETE') { held.delete(key); say(204) }
   else if (!held.has(key)) say(404)
-  else if (q.method === 'GET' && hold.halfway && key.includes(hold.halfway)) { r.setHeader('content-type', held.get(key).type); giveHalfway(r, held.get(key).bytes, hold.halfway) }
   else {
-    const { type, bytes } = held.get(key), range = /^bytes=(\d+)-(\d*)$/.exec(q.headers.range ?? '')
+    const { type, bytes } = held.get(key)
     r.setHeader('content-type', type)
+    if (q.method === 'HEAD') { r.setHeader('accept-ranges', 'bytes'); return say(200) }
+    const written = (chunk, done) => err => {
+      if (err) return
+      count.bytes += chunk.length
+      done?.()
+    }
+    const write = (chunk, done) => r.write(chunk, written(chunk, done))
+    const end = chunk => r.end(chunk, written(chunk))
+    if (q.method === 'GET' && hold.halfway && key.includes(hold.halfway)) return giveHalfway(r, bytes, hold.halfway, write, end)
     r.setHeader('accept-ranges', 'bytes')
-    if (q.method !== 'GET' || !range) return r.writeHead(200).end(q.method === 'HEAD' ? undefined : bytes)
-    const from = Number(range[1]), to = Math.min(bytes.length - 1, range[2] ? Number(range[2]) : bytes.length - 1)
-    if (from >= bytes.length || to < from) { r.setHeader('content-range', `bytes */${bytes.length}`); return say(416) }
-    hold.ranges++
-    r.setHeader('content-range', `bytes ${from}-${to}/${bytes.length}`)
-    r.writeHead(206).end(bytes.subarray(from, to + 1))
+    let body = bytes, status = 200
+    if (q.method === 'GET' && range) {
+      const from = Number(range[1]), to = Math.min(bytes.length - 1, range[2] ? Number(range[2]) : bytes.length - 1)
+      if (from >= bytes.length || to < from) { r.setHeader('content-range', `bytes */${bytes.length}`); return say(416) }
+      hold.ranges++
+      status = 206
+      body = bytes.subarray(from, to + 1)
+      r.setHeader('content-range', `bytes ${from}-${to}/${bytes.length}`)
+    }
+    const cut = hold.interruptAfter.get(key)
+    if (q.method === 'GET' && Number.isSafeInteger(cut) && cut > 0 && cut < body.length) {
+      hold.interruptAfter.delete(key)
+      r.setHeader('content-length', body.length)
+      r.writeHead(status)
+      return write(body.subarray(0, cut), () => { count.interrupted++; r.destroy() })
+    }
+    r.writeHead(status)
+    end(body)
   }
 })
 // Named so that the bucket's name and host together are 127.0.0.1.
@@ -188,13 +235,14 @@ const down = () => new Promise(r => { server.once('exit', r); server.kill('SIGKI
 const stop = () => new Promise(r => { server.once('exit', r); server.kill('SIGTERM'); setTimeout(() => r('still running'), LONG).unref() })
 
 let past = 'nothing', alarm
+const safeLog = text => String(text).replace(/\?[^\s"'<>]*X-Amz-[^\s"'<>]*/gi, '?[signed query removed]')
 // Ends the test if nothing more is checked for a while, whatever it hangs on.
 const soon = (ms = STUCK) => { clearTimeout(alarm); alarm = setTimeout(() => giveUp(`nothing for ${ms / 1000}s`), ms).unref() }
 const giveUp = why => { console.log(`FAIL ${why}, last past: ${past}`); server?.kill('SIGKILL'); process.exit(1) }
 function check(what, ok, got) {
   soon()
   if (ok) past = what; else bad++
-  console.log(ok ? 'ok  ' : 'FAIL', what, ok ? '' : JSON.stringify(got))
+  console.log(ok ? 'ok  ' : 'FAIL', safeLog(what), ok || got === undefined ? '' : safeLog(JSON.stringify(got)))
 }
 // Waits for `f`. What comes after needs it, so a wait that runs out ends the test.
 async function until(what, f, ms = WAIT) {
@@ -216,7 +264,7 @@ const describe = async () => {
   for (const p of pages) {
     if (p.isClosed()) continue
     const words = await Promise.race([p.evaluate(() => document.body.innerText), nap(1000)]).catch(() => '')
-    console.log(`  ${p.who ?? 'nobody'} at ${p.url()}\n    it says: ${(words ?? '').replace(/\s*\n\s*/g, ' | ').slice(0, 600)}\n    its console: ${p.log.slice(-4).join(' | ')}`)
+    console.log(`  ${p.who ?? 'nobody'} at ${safeLog(p.url())}\n    it says: ${safeLog(words ?? '').replace(/\s*\n\s*/g, ' | ').slice(0, 600)}\n    its console: ${p.log.slice(-4).join(' | ')}`)
   }
 }
 
@@ -244,10 +292,10 @@ async function run(test, most = SUITE) {
         const frozen = new Promise((_, no) => { timer = setTimeout(() => no(new Stopped(`the page didn't answer in ${LONG}ms`)), LONG) })
         return Promise.race([ask(...a), frozen]).finally(() => clearTimeout(timer))
       }
-      p.on('console', m => { if (m.type() === 'error' || process.env.CHATTY) p.log.push(m.text().slice(0, 220)) })
+      p.on('console', m => { if (m.type() === 'error' || process.env.CHATTY) p.log.push(safeLog(m.text()).slice(0, 220)) })
       // What WebKit says of a request to our own site that leaving the page cut short.
       const cut = e => /due to access control checks/.test(e) && String(e).includes('localhost')
-      p.on('pageerror', e => { if (cut(e)) return; p.log.push('PAGEERROR ' + e); check('no page errors', false, `${e}, after "${past}"`) })
+      p.on('pageerror', e => { if (cut(e)) return; p.log.push('PAGEERROR ' + safeLog(e)); check('no page errors', false, `${safeLog(e)}, after "${past}"`) })
       if (email) {
         await p.goto(`${site}/auth/signin?return=${encodeURIComponent(at)}`)
         await shot(p, 'sign-in')
@@ -263,7 +311,7 @@ async function run(test, most = SUITE) {
     await Promise.race([b.close(), nap(3000)])
   } catch (e) {
     bad++
-    console.log(`stopped after "${past}":`, e instanceof Stopped ? e.message : e, log.split('\n').filter(l => !/"level":"info"/.test(l)).slice(-5).join('\n'))
+    console.log(`stopped after "${past}":`, safeLog(e.stack ?? e), safeLog(log.split('\n').filter(l => !/"level":"info"/.test(l)).slice(-5).join('\n')))
     await describe()
   }
   server?.kill('SIGKILL')
@@ -316,4 +364,4 @@ async function oldSayings(domain, expect = true) {
   }
 }
 
-module.exports = { oldSayings, held, hold, keeper, uploads, mail, pushes, pushAt, run, up, down, stop, sql, nap, check, until, signOut, shot, ready, serverErrors, serverLog: () => log, HELP_DATA_KEY, DB, PORT, LONG }
+module.exports = { oldSayings, held, hold, keeper, bucketStats, resetBucketStats, uploads, mail, pushes, pushAt, run, up, down, stop, sql, nap, check, until, signOut, shot, ready, serverErrors, serverLog: () => log, HELP_DATA_KEY, DB, PORT, LONG }

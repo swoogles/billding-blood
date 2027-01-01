@@ -1,15 +1,15 @@
 // Which browser suites a change can break, for `node e2e/all.cjs --changed` (e2e/all.cjs). It errs toward running more: a file
-// it can't place runs everything. Each suite is { id, file, browser, app? }: the suites in suites.cjs (the server's, and the pages that
-// aren't an app's blood-web one) in Chromium, and each app's suites in apps/<app>/tests in Chromium and WebKit.
+// it can't place runs everything. Each suite is { id, file, browser, app? }: server, page and fixture suites in Chromium by default,
+// and each app's suites in apps/<app>/tests in Chromium and WebKit.
 const fs = require('fs'), path = require('path')
 const ROOT = path.join(__dirname, '..')
-const OWN = require('./suites.cjs')
+const OWN = [...require('./suites.cjs'), 'bucket_transfer']
 
 // Not suites: screenshots, measurements, frame recordings, and Highlights' shared promises and upstream check.
 const HELPERS = new Set(['shots', 'measure', 'frames', 'behavior', 'runtime_smoke', 'current'])
 
-// Suites in suites.cjs that run in WebKit too.
-const BOTH = ['page_trouble']
+// Standalone suites that run in WebKit too.
+const BOTH = ['page_trouble', 'bucket_transfer']
 
 function all() {
   const out = OWN.flatMap(name => (BOTH.includes(name) ? ['chromium', 'webkit'] : ['chromium'])

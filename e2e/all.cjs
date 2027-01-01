@@ -3,6 +3,7 @@
 // WebKit, against the versions ./build.sh put in web/dist. Says what failed, then how long each took.
 //   node e2e/all.cjs                    all of them
 //   node e2e/all.cjs dance list/        just those: a suite in suites.cjs, an app's, or one (list/queue, list/queue@webkit)
+//   node e2e/all.cjs bucket_transfer bucket_transfer@webkit   local bucket fixture in both browsers
 //   node e2e/all.cjs --changed [base]   only what the change since `base` (origin/main) can break, uncommitted work included
 // A suite that fails is run once more by itself: passing then, it's "flaky", said but not failed. JOBS (8) say how many at once;
 // BROWSERS=chromium leaves WebKit out, for a quicker look while working.
