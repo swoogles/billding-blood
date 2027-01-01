@@ -103,7 +103,8 @@ pub struct Streamed {
 
 pub fn Bucket.streamed(b: Bucket, key: str, seconds: u64) -> Streamed needs { std.sys.Clock } { Streamed { url: b.link("GET", key, seconds, .None), seconds } }
 
-/// Requests here hold up every other, so they give up early.
+/// Requests here hold up every other, so they give up early. ListParts and CompleteMultipartUpload are the exception, with
+/// their own patience in multipart.blood, sized for a 20 GB object.
 priv const PATIENCE_THERE: http.ClientTimeout = http.ClientTimeout { connect_ms: 3000, headers_ms: 4000, total_ms: 5000, idle_ms: 3000 }
 
 /// How it answered: 0 for not at all.

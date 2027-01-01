@@ -184,6 +184,9 @@ function patient(open, body, soFar, stop) {
 
 // Hash one slice at a time. Only the 32-byte digests accumulate, even for a multi-GB video.
 export const PART_BYTES = 8 * 1024 * 1024
+// A finish lists the parts (a page of 1,000 each, for 20 GB three) and completes the object: up to about 180 s on the
+// server (multipart.blood), so the device waits longer than that. Shorter, and it would retry while the server still works.
+export const FINISH_MS = 240_000
 let control
 export function controlUpload(action) { control?.(action) }
 
@@ -211,8 +214,8 @@ export async function sendParts(root, file, resume, show, state) {
     state(cancelled ? '' : paused ? 'paused' : 'sending')
     interrupt()
   }
-  const request = async (path, data, method = 'POST') => {
-    const response = await fetch(root + path, { method, ...data && asJson(data), signal: AbortSignal.timeout(30000) })
+  const request = async (path, data, method = 'POST', ms = 30000) => {
+    const response = await fetch(root + path, { method, ...data && asJson(data), signal: AbortSignal.timeout(ms) })
     if (!response.ok) throw { status: response.status, body: await response.text() }
     if (response.status !== 204) return response.json()
   }
@@ -274,7 +277,7 @@ export async function sendParts(root, file, resume, show, state) {
           state('')
         }
         show('Finishing…', 100)
-        await request(`/${id}/finish`, identity)
+        await request(`/${id}/finish`, identity, 'POST', FINISH_MS)
         break
       } catch (error) {
         if (error.status >= 400 && error.status < 500) return error

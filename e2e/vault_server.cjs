@@ -235,6 +235,20 @@ run(async person => {
   const versioned = await api(member, 'GET', itemMedia(multi, '?use=save'))
   check('so its version names it, and a save gets a link', (await api(member, 'GET', itemMedia(multi))).body.version === `v1:${multi}` &&
     versioned.status === 200 && versioned.body.url.includes(`/vault/originals/${multi}?`), versioned.body)
+  // A finish the device gives up on, while the bucket completes late (longer than the old 5 s), then retried: one item, once.
+  const lagging = (await api(member, 'POST', '/api/vault/uploads', { name: 'lagging.webm', kind: 'video/webm', size: 17, fingerprint: fingerprint(FILE) })).body.id
+  const laggingSlice = (await api(member, 'POST', `/api/vault/uploads/${lagging}/parts/1`, { fingerprint: fingerprint(FILE) })).body
+  check('a lagging upload sends its one part', (await fetch(laggingSlice.url, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: FILE })).status === 200)
+  hold.completeDelay = 6000
+  const gaveUp = await member.api('POST', `/api/vault/uploads/${lagging}/finish`, { fingerprint: fingerprint(FILE) }, 1000).then(() => null, err => err)
+  check('the device gives up on the finish', gaveUp instanceof Error)
+  const answer = await member.api('POST', `/api/vault/uploads/${lagging}/finish`, { fingerprint: fingerprint(FILE) }, 30000)
+  const retried = { status: answer.status(), body: await answer.json().catch(() => null) }
+  hold.completeDelay = 0
+  check('its retry waits for the completion, then answers 204', retried.status === 204, retried.body)
+  check('the object is there once, as one item, and the upload is gone', held.has(`local/vault/originals/${lagging}`) &&
+    sql(`SELECT count(*) FROM vault.items WHERE id = '${lagging}'`) === '1' && sql(`SELECT count(*) FROM vault.uploads WHERE id = '${lagging}'`) === '0')
+  check('which records it as multipart complete', sql(`SELECT multipart_complete FROM vault.items WHERE id = '${lagging}'`) === 't')
   check('the links never show their signature in the log', !serverLog().includes('X-Amz-Signature'))
 
   // Until someone stops sharing it, it runs out, or the item is deleted.

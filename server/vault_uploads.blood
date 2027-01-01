@@ -151,6 +151,11 @@ priv fn vault_continue(bucket: Bucket, req: http.Request, route: u32, who: str, 
         let size = vault_part_size(total, chunk, number)?
         return http.Response.json(200, VaultSlice { url: bucket.part_link(key, upload, number, size, 600)?, size })
     }
+    // The row lock is held across ListParts and the completion, on purpose. A cancel (or the stale sweep) in between would
+    // abort an upload that S3 is completing, so the cancel could answer 204 while the object still appears. Only this
+    // upload's row waits, and the sweep skips locked rows (SKIP LOCKED). The wait is at most the listing's pages plus one
+    // completion (multipart.blood: 20 s a page, 120 s to complete). A finish the client gave up on is retried: it waits
+    // here, finds the upload gone and the object there, and publishes once; `vault_publish` does nothing a second time.
     let parts = bucket.list_parts(key, upload) catch {
         r => {
             if r.status != 404 || !bucket.object_exists(key)? { fail r }
@@ -165,7 +170,11 @@ priv fn vault_continue(bucket: Bucket, req: http.Request, route: u32, who: str, 
         received.push(part.number)
     }
     if route == VAULT_FINISH {
-        bucket.complete_upload(key, upload, parts, total)?
+        // S3 answers 404 to completing an upload it has already completed. If the object is there, this upload was finished
+        // by an earlier attempt whose reply was lost: publish it, as the listing's 404 branch above does.
+        bucket.complete_upload(key, upload, parts, total) catch {
+            r => { if r.status != 404 || !bucket.object_exists(key)? { fail r } },
+        }
         vault_publish(id)?
         return http.Response.status(204)
     }

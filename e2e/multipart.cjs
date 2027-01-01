@@ -10,6 +10,7 @@ const { chromium } = require(process.env.PLAYWRIGHT ?? 'playwright')
 const run = require('node:util').promisify(execFile)
 
 const TOTAL_BYTES = 20_000_000_000, LAST_PART = 2385, PART_BYTES = 8 * 1024 * 1024, LAST_BYTES = 1558528
+const COMPLETE_DELAY_MS = 6500
 const partSize = number => number === LAST_PART ? LAST_BYTES : PART_BYTES
 
 async function largeMultipart() {
@@ -55,8 +56,10 @@ async function largeMultipart() {
       const complete = entries.length === LAST_PART && entries.every(([, number, tag], i) =>
         Number(number) === i + 1 && tag === parts.get(i + 1)?.tag)
       completions.push(complete)
-      if (!complete) return answer(200, '<Error><Code>InvalidPart</Code></Error>')
-      answer(200, '<CompleteMultipartUploadResult><ETag>"done"</ETag></CompleteMultipartUploadResult>')
+      // Answers after COMPLETE_DELAY_MS, longer than the 5 s every other bucket call gets: a 20 GB completion is slow like this.
+      const late = (status, body) => setTimeout(() => answer(status, body), COMPLETE_DELAY_MS)
+      if (!complete) return late(200, '<Error><Code>InvalidPart</Code></Error>')
+      late(200, '<CompleteMultipartUploadResult><ETag>"done"</ETag></CompleteMultipartUploadResult>')
     })
   })
   try {
@@ -70,7 +73,7 @@ async function largeMultipart() {
     // A gap and the disordered manifest never reached the bucket; the stale tag did.
     assert.deepEqual(completions, [false, true])
     assert.equal([...parts.values()].reduce((total, part) => total + part.size, 0), TOTAL_BYTES)
-    console.log('ok   simulated 20 GB: paged listing, missing part, retry and ordered completion')
+    console.log(`ok   simulated 20 GB: paged listing, missing part, retry and ordered completion (completion answers after ${COMPLETE_DELAY_MS} ms)`)
   } finally { bucket.close() }
 }
 
@@ -108,7 +111,7 @@ async function browserResume() {
     })
     await page.goto(origin)
     const result = await page.evaluate(async size => {
-      const { sendParts } = await import('/files.js')
+      const { sendParts, FINISH_MS } = await import('/files.js')
       const slices = []
       const file = {
         size,
@@ -123,9 +126,11 @@ async function browserResume() {
         AbortSignal.timeout(15_000).addEventListener('abort', () => reject(new Error('20 GB upload did not finish')))
       })
       const answer = await Promise.race([sendParts('/uploads', file, 'test', () => {}, () => {}), deadline])
-      return { answer, slices }
+      return { answer, slices, finishMs: FINISH_MS }
     }, TOTAL_BYTES)
     assert.equal(result.answer.status, 204, result.answer.body)
+    // The server's worst case for 20 GB: three ListParts pages of 20 s, then a completion of 120 s (multipart.blood).
+    assert(result.finishMs >= 3 * 20_000 + 120_000, `finish waits ${result.finishMs} ms, less than the server's`)
     assert.deepEqual(result.slices.slice(0, LAST_PART),
       Array.from({ length: LAST_PART }, (_, i) => [i * PART_BYTES, (i + 1) * PART_BYTES]))
     assert.deepEqual(writes, ['8388608000', '19998441472'])

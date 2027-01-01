@@ -18,6 +18,15 @@ test "truncated XML and a failure inside HTTP 200 never confirm an upload" {
     assert (try multipart_xml(" \n<CompleteMultipartUploadResult><ETag>abc</ETag></CompleteMultipartUploadResult>", root)).is_ok()
 }
 
+test "listing and completing get a twenty GB object's patience, and the rest keep theirs" {
+    assert PATIENCE_THERE.total_ms == 5000
+    assert LIST_PATIENCE.total_ms == 20000 && LIST_PATIENCE.headers_ms <= LIST_PATIENCE.total_ms
+    assert COMPLETE_PATIENCE.total_ms == 120000 && COMPLETE_PATIENCE.headers_ms <= COMPLETE_PATIENCE.total_ms
+    // Three pages of 1,000 parts, then one completion, is what a finish can take; the device waits for it (web/files.js FINISH_MS).
+    let worst = 3 * LIST_PATIENCE.total_ms + COMPLETE_PATIENCE.total_ms
+    assert worst == 180000 && worst <= 240000
+}
+
 test "a namespaced listing keeps quoted ETags and the next marker" {
     let raw = """
         <s:ListPartsResult xmlns:s="urn:test"><s:IsTruncated>true</s:IsTruncated>

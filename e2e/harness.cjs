@@ -110,17 +110,21 @@ function multipart(q, r, key, given, say) {
     }
     const manifest = bytes.toString().replaceAll('&quot;', '"')
     const entries = [...manifest.matchAll(/<Part><PartNumber>(\d+)<\/PartNumber><ETag>"([^"]+)"<\/ETag><\/Part>/g)]
+    // Completion answers late, as a big object does: the object is made at once, the reply comes after `completeDelay`.
+    const late = (status, body) => setTimeout(() => say(status, body), hold.completeDelay)
     if (!entries.length || entries.some(([, n, tag], i) => Number(n) !== i + 1 || parts.get(i + 1)?.tag !== tag ||
         (i < entries.length - 1 && parts.get(i + 1).bytes.length < 5242880))) {
-      return say(200, '<Error><Code>InvalidPart</Code></Error>')
+      return late(200, '<Error><Code>InvalidPart</Code></Error>')
     }
     held.set(key, { type, bytes: Buffer.concat(entries.map((_, i) => parts.get(i + 1).bytes)) })
     uploads.delete(id)
-    say(200, '<CompleteMultipartUploadResult><ETag>"done"</ETag></CompleteMultipartUploadResult>')
+    late(200, '<CompleteMultipartUploadResult><ETag>"done"</ETag></CompleteMultipartUploadResult>')
   })
 }
 const hold = {
   slow: 0, refuse: 0, halfway: '', signedAfter: 0, ranges: 0,
+  // How long a multipart completion waits before answering, once the object is made (ms).
+  completeDelay: 0,
   // Exact object keys: cut the next suitable GET after this many bytes, or leave Content-Range hidden from browser JS.
   interruptAfter: new Map(),
   interruptOn: new Map(),
@@ -313,7 +317,8 @@ async function run(test, most = SUITE) {
         await p.waitForURL(u => u.host.startsWith(host))
       } else await p.goto(site + at)
       p.site = site
-      p.api = (method, path, data) => ctx.request.fetch(site + path, { method, data })
+      // A `timeout` (ms) gives up on the answer, as a device does; the server keeps going.
+      p.api = (method, path, data, timeout) => ctx.request.fetch(site + path, { method, data, ...timeout ? { timeout } : {} })
       return p
     })
     // A browser can hang on closing when the machine is busy, after every check is done; leaving takes it down anyway.

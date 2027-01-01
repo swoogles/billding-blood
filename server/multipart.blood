@@ -8,12 +8,19 @@ priv const MIN_PART: u64 = 5242880
 priv const MAX_PART: u64 = 5368709120
 priv const MAX_PARTS: u64 = 10000
 
+/// One ListParts page, which holds up to 1,000 parts: each page has its own budget, so a 20 GB upload (three pages) gets
+/// more than the 5 s every other bucket call has.
+priv const LIST_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 3000, headers_ms: 15000, total_ms: 20000, idle_ms: 10000 }
+/// CompleteMultipartUpload assembles the object before it answers, which S3 can take tens of seconds over for 2,385 parts.
+/// It runs under the finish's row lock (vault_uploads.blood), so this is the most a finish can hold it for, besides the listing.
+priv const COMPLETE_PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 3000, headers_ms: 110000, total_ms: 120000, idle_ms: 60000 }
+
 priv fn upload_query(id: str) -> str { "&uploadId=${txt.url_part(id)}" }
 
 pub fn Bucket.start_upload(b: Bucket, key: str, kind: str) -> str needs { http.Client, std.sys.Clock } fails { Refusal } {
     let url = b.signed_at(std.sys.Clock.wall(), "POST", key, 60, .None, "&uploads=")
     let req = http.ClientRequest.new(.Post, url).with_header("Content-Type", kind) catch { _ => fail asks("Invalid content type.") }
-    let reply = multipart_request(move req)?
+    let reply = multipart_request(move req, PATIENCE_THERE)?
     let result = multipart_xml(reply.bytes(), "InitiateMultipartUploadResult")?
     if result.id.is_empty() { fail away() }
     result.id
@@ -36,7 +43,7 @@ pub fn Bucket.list_parts(b: Bucket, key: str, id: str) -> Vec<BucketPart> needs 
     loop {
         let after = if marker == 0 { "" } else { "&part-number-marker=$marker" }
         let url = b.signed_at(std.sys.Clock.wall(), "GET", key, 60, .None, "$after${upload_query(id)}")
-        let reply = multipart_request(http.ClientRequest.new(.Get, url))?
+        let reply = multipart_request(http.ClientRequest.new(.Get, url), LIST_PATIENCE)?
         let page = multipart_xml(reply.bytes(), "ListPartsResult")?
         if !page.id.is_empty() && page.id != id { fail away() }
         for part in page.parts {
@@ -49,13 +56,14 @@ pub fn Bucket.list_parts(b: Bucket, key: str, id: str) -> Vec<BucketPart> needs 
     }
 }
 
-/// Complete with the bucket's ETags. A part replaced since listing makes S3 refuse the manifest.
+/// Complete with the bucket's ETags. A part replaced since listing makes S3 refuse the manifest. Once the object exists the
+/// upload is gone, so a retry gets no such upload (404): the caller checks for the object then (vault_uploads.blood).
 pub fn Bucket.complete_upload(b: Bucket, key: str, id: str, parts: Vec<BucketPart>, total: u64) needs { http.Client, std.sys.Clock } fails { Refusal } {
     if id.is_empty() { fail no_such("upload") }
     let body = part_manifest(parts, total)?
     let url = b.signed_at(std.sys.Clock.wall(), "POST", key, 60, .None, upload_query(id))
     let req = http.ClientRequest.new(.Post, url).with_bytes_body(move body).with_header("Content-Type", "application/xml") catch { _ => fail away() }
-    let reply = multipart_request(move req)?
+    let reply = multipart_request(move req, COMPLETE_PATIENCE)?
     // S3 can start with HTTP 200 and send an Error document while finishing the object.
     let _ = multipart_xml(reply.bytes(), "CompleteMultipartUploadResult")?
 }
@@ -63,13 +71,13 @@ pub fn Bucket.complete_upload(b: Bucket, key: str, id: str, parts: Vec<BucketPar
 pub fn Bucket.abort_upload(b: Bucket, key: str, id: str) needs { http.Client, std.sys.Clock } fails { Refusal } {
     if id.is_empty() { fail no_such("upload") }
     let url = b.signed_at(std.sys.Clock.wall(), "DELETE", key, 60, .None, upload_query(id))
-    let _ = multipart_request(http.ClientRequest.new(.Delete, url)) catch {
+    let _ = multipart_request(http.ClientRequest.new(.Delete, url), PATIENCE_THERE) catch {
         r => { if r.status == 404 { return }; fail r }
     }
 }
 
-priv fn multipart_request(move req: http.ClientRequest) -> http.ClientResponse needs { http.Client } fails { Refusal } {
-    let .Some(reply) = (try http.Client.execute(req.with_timeout(PATIENCE_THERE))).ok() else { fail away() }
+priv fn multipart_request(move req: http.ClientRequest, patience: http.ClientTimeout) -> http.ClientResponse needs { http.Client } fails { Refusal } {
+    let .Some(reply) = (try http.Client.execute(req.with_timeout(patience))).ok() else { fail away() }
     if reply.status == 404 { fail no_such("upload") }
     if !reply.is_ok() { fail away() }
     reply
