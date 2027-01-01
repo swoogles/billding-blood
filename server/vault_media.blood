@@ -1,0 +1,115 @@
+/// What a person needs to play or save one original, for the member's route and a named recipient's alike: its metadata,
+/// an account key that tells their copies apart, a version that names exactly its bytes where nothing can write them
+/// again, and, only on an explicit ask, a link good for five minutes at most. Every request checks who is asking.
+namespace billding
+
+/// The member's route, `GET /api/vault/items/{id}/media`, behind the unlock in `answer_vault`.
+pub const VAULT_MEDIA: u32 = 1532
+
+/// How long a link to an original lasts, at most. A link already handed out runs until its own expiry, whatever happens
+/// to the share or grant behind it. Stopping a grant or share stops any new link at once, but up to this many seconds
+/// remain for the links already out, and whatever was read from them by then can outlast it too.
+priv const MEDIA_SECONDS: u64 = 300
+
+/// What `?use=` asks for: the metadata alone, a link to stream, a link to save (a range GET), or one to download.
+@derive(Copy)
+pub enum MediaUse { Look, Stream, Save, Download }
+
+/// Any other value is refused.
+pub fn media_use(raw: str) -> Option<MediaUse> {
+    match raw {
+        "" => .Some(.Look),
+        "stream" => .Some(.Stream),
+        "save" => .Some(.Save),
+        "download" => .Some(.Download),
+        _ => .None,
+    }
+}
+
+/// The version that names an original's bytes. Only a completed multipart upload earns one: the bucket holds all of it
+/// and its upload can't write again. Every other original, direct or legacy, has none.
+pub fn media_version(item: str, complete: bool) -> Option<str> { if complete { .Some("v1:$item") } else { .None } }
+
+/// How many seconds a link may last: up to five minutes, and for a grant no more than its whole seconds left. None when
+/// that's under a second, so nothing is signed for a grant that's about to end.
+pub fn link_seconds(left: u64) -> Option<u64> { if left < 1 { .None } else { .Some(std.num.min(MEDIA_SECONDS, left)) } }
+
+/// The account a browser keeps its copies under: base64url HMAC-SHA256 of "vault-local:" and the canonical address.
+pub fn media_account(key: [u8], email: str) -> str {
+    std.enc.base64_str(std.crypto.hmac_sha256(key, std.bytes.of_str("vault-local:$email")), .UrlNoPad)
+}
+
+/// An original as a person may see it: where it is, what it is, and whether its bytes are final.
+pub struct MediaFile {
+    pub item: str, pub name: str, pub mime: str, pub bytes: u64,
+    pub width: Option<u64>, pub height: Option<u64>, pub duration: Option<f64>, pub multipart_complete: bool,
+}
+
+/// A row of `vault.items` as the queries here select it: id, name, mime, bytes, width, height, seconds, multipart_complete.
+pub fn media_file_at(row: Vec<Option<Vec<u8>>>) -> MediaFile {
+    MediaFile {
+        item: text_at(row, 0), name: text_at(row, 1), mime: text_at(row, 2), bytes: number_at(row, 3),
+        width: (try std.num.parse_u64(text_at(row, 4))).ok(), height: (try std.num.parse_u64(text_at(row, 5))).ok(),
+        duration: (try std.num.parse_f64(text_at(row, 6))).ok(), multipart_complete: number_at(row, 7) == 1,
+    }
+}
+
+/// What `/media` answers. `version`, `until`, `url` and `seconds` are null when they don't apply.
+@derive(std.Json)
+pub struct MediaShown {
+    pub account: str, pub item: str, pub version: Option<str>, pub bytes: u64, pub mime: str, pub name: str,
+    pub width: Option<u64>, pub height: Option<u64>, pub duration: Option<f64>, pub until: Option<str>,
+    pub url: Option<str>, pub seconds: Option<u64>,
+}
+
+/// What `file` is, for `who`, and the link asked for, if any. `until` and `left` are a grant's own, and for a member
+/// `left` is the whole five minutes. Refused when a save has no version to name, or a grant is under a second from its end.
+pub fn media_shown(config: Config, file: MediaFile, who: str, until: Option<str>, left: u64, want: MediaUse) -> MediaShown
+    needs { std.sys.Clock } fails { Refusal }
+{
+    let version = media_version(file.item, file.multipart_complete)
+    let shown = MediaShown {
+        account: media_account(config.signing_key, who), item: file.item.clone(), version: version.clone(), bytes: file.bytes,
+        mime: file.mime.clone(), name: download_name(file.name), width: file.width, height: file.height,
+        duration: file.duration, until: until.clone(), url: .None, seconds: .None,
+    }
+    if want is .Look { return shown }
+    if want is .Save && version is .None { fail Refusal { status: 409, why: "This video can't be saved yet." } }
+    let .Some(seconds) = link_seconds(left) else { fail no_such("grant") }
+    let .Some(bucket) = config.bucket else { fail Refusal { status: 503, why: "Storage is unavailable." } }
+    let key = "vault/originals/${file.item}"
+    let at = std.sys.Clock.wall()
+    let link = match want {
+        .Download => bucket.download_at(at, key, seconds, file.name),
+        _ => bucket.link_at(at, "GET", key, seconds, .None),
+    }
+    shown.url = .Some(link)
+    shown.seconds = .Some(seconds)
+    shown
+}
+
+/// The answer for `file`, never cached, and with no address sent on from it.
+pub fn media_reply(config: Config, file: MediaFile, who: str, until: Option<str>, left: u64, want: MediaUse) -> http.Response
+    needs { std.sys.Clock } fails { Refusal }
+{
+    let shown = media_shown(config, file, who, until, left, want)?
+    http.Response.json(200, shown).with_header("Cache-Control", "private, no-store").with_header("Referrer-Policy", "no-referrer")
+}
+
+/// A member's descriptor for one original, once `answer_vault` has checked the unlock. Opening it asks for metadata only.
+pub fn vault_media(config: Config, req: http.Request, id: str, who: str) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed, Refusal } {
+    let .Some(want) = media_use(asked(query_of(req), "use")) else { fail asks("Choose stream, save or download, or leave it out.") }
+    if !is_uuid(id) { fail no_such("item") }
+    let .Some(file) = member_file(id)? else { fail no_such("item") }
+    media_reply(config, file, who, .None, MEDIA_SECONDS, want)?
+}
+
+/// The original with `id`, unless it's in the trash or gone.
+priv fn member_file(id: str) -> Option<MediaFile> needs { Db } fails { DbFailed } {
+    let found = Db.query("vault-media-item", """
+        SELECT id, name, mime, bytes, width, height, seconds, multipart_complete::int
+        FROM vault.items WHERE id = $$1 AND deleted_at IS NULL
+        """, [t(id)])?
+    if found.rows.is_empty() { return .None }
+    .Some(media_file_at(found.rows[0]))
+}

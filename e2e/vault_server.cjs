@@ -9,7 +9,7 @@ const { homedir } = require('os')
 const { join } = require('path')
 const { promisify, isDeepStrictEqual } = require('util')
 const { url } = require('./copies.cjs')
-const { run, sql, check, until, held, down, up, serverErrors, serverLog, mail, nap, DB, PORT } = require('./harness.cjs')
+const { run, sql, check, until, held, hold, down, up, serverErrors, serverLog, mail, nap, DB, PORT } = require('./harness.cjs')
 
 const RP = 'vault.localhost', ORIGIN = `http://${RP}:${PORT}`
 const sha = b => crypto.createHash('sha256').update(b).digest()
@@ -20,6 +20,10 @@ const SECOND = '00000000-0000-4000-8000-000000000002'
 const PHOTO = '00000000-0000-4000-8000-000000000003'
 const MEMBER = 'fam@example.com', FIRST_RECIPIENT = 'first@example.com', SECOND_RECIPIENT = 'second@example.com'
 const FIRST_ALIAS = ` ${FIRST_RECIPIENT.toUpperCase()} `
+// The account a browser keeps its copies under: the dev key this server uses, over "vault-local:" and the address.
+const account = email => crypto.createHmac('sha256', 'only for localhost with dev login').update(`vault-local:${email}`).digest('base64url')
+// A video's bytes for a single part, and the fingerprint the device would send for them: SHA-256 of the part's digest.
+const FILE = Buffer.from('0123456789abcdefg'), fingerprint = bytes => sha(sha(bytes)).toString('hex')
 
 // Call the same server helpers without adding routes to the app.
 const fixture = mkdtempSync(join(__dirname, '../out/vault-grants-'))
@@ -85,6 +89,8 @@ const anyone = async (path, from = '198.51.100.1') => {
 
 run(async person => {
   const api = async (p, method, path, data) => { const r = await p.api(method, path, data); return { status: r.status(), body: await r.json().catch(() => null), headers: r.headers() } }
+  // The same, with the answer's body as text, for refusals that have none.
+  const raw = async (p, path) => { const r = await p.api('GET', path); return { status: r.status(), text: await r.text(), headers: r.headers() } }
   sql('DELETE FROM vault.uploads; DELETE FROM vault.video_grants; DELETE FROM vault.links; DELETE FROM vault.clips; DELETE FROM vault.items; DELETE FROM vault.passkeys')
 
   const stranger = await person('vault', 'fam@example.com', '/api/me')
@@ -112,7 +118,7 @@ run(async person => {
   check('locking', (await api(member, 'POST', '/api/vault/lock')).status === 204)
   check('locks it', (await api(member, 'GET', '/api/vault')).body.locked === true)
   check("another fingerprint can't be added while it's locked", (await api(member, 'POST', '/api/vault/passkeys/options')).status === 423)
-  for (const [method, path] of [['POST', '/api/vault/items'], ['PUT', '/api/vault/items/unknown'], ['POST', '/api/vault/thumbs'], ['POST', `/api/vault/items/${ITEM}/links`], ['GET', '/api/vault/links'], ['DELETE', `/api/vault/items/${ITEM}`], ['GET', '/api/vault/trash']]) {
+  for (const [method, path] of [['POST', '/api/vault/items'], ['PUT', '/api/vault/items/unknown'], ['POST', '/api/vault/thumbs'], ['POST', `/api/vault/items/${ITEM}/links`], ['GET', '/api/vault/links'], ['GET', `/api/vault/items/${ITEM}/media`], ['DELETE', `/api/vault/items/${ITEM}`], ['GET', '/api/vault/trash']]) {
     check(`locked, ${method} ${path} needs unlocking`, (await api(member, method, path)).status === 423)
   }
   const ask = (await api(member, 'POST', '/api/vault/unlock/options')).body
@@ -135,6 +141,7 @@ run(async person => {
 
   // A link shows one item to anyone who has it: a page with the item and a download, and nothing else.
   held.set(`local/vault/originals/${ITEM}`, { type: 'video/webm', bytes: Buffer.from('the film') })
+  held.set(`local/vault/originals/${SECOND}`, { type: 'video/mp4', bytes: FILE })
   sql(`INSERT INTO vault.items (id, kind, mime, bytes, name, added_by) VALUES ('${ITEM}', 'video', 'video/webm', 8, 'bars "1".webm', 'fam@example.com')`)
   sql(`INSERT INTO vault.items (id, kind, mime, bytes, name, added_by, width, height, seconds) VALUES
     ('${SECOND}', 'video', 'video/mp4', 17, 'second.mp4', '${MEMBER}', 640, 480, 4.5),
@@ -186,6 +193,50 @@ run(async person => {
   check('saved as its name when downloaded', saved.status === 302 && /response-content-disposition=attachment%3B%20filename%3D%22bars.*1.*\.webm%22/.test(saved.location), saved.location)
   check('nor can what is not there be shared', (await api(member, 'POST', '/api/vault/items/00000000-0000-4000-8000-000000000009/links')).status === 404)
 
+  // Playing and saving: opening an item gives its metadata only. A link comes on an explicit ask, five minutes at most.
+  const itemMedia = (id, query = '') => `/api/vault/items/${id}/media${query}`
+  const shown = await api(member, 'GET', itemMedia(ITEM))
+  check('a member opens an item to its metadata, with its account and no link', shown.status === 200 && isDeepStrictEqual(shown.body, {
+    account: account(MEMBER), item: ITEM, version: null, bytes: 8, mime: 'video/webm', name: 'bars--1-.webm',
+    width: null, height: null, duration: null, until: null, url: null, seconds: null,
+  }), shown.body)
+  check('which is not sent where a browser would keep it', shown.headers['cache-control'] === 'private, no-store' && shown.headers['referrer-policy'] === 'no-referrer')
+  const streamed = await api(member, 'GET', itemMedia(ITEM, '?use=stream'))
+  check('a stream link, for five minutes', streamed.status === 200 && streamed.body.seconds === 300 && streamed.body.url.includes(`/vault/originals/${ITEM}?`), streamed.body)
+  const ranged = await fetch(streamed.body.url, { headers: { Range: 'bytes=2-4' } })
+  check('a range through it gets the bytes asked for, as 206', ranged.status === 206 && (await ranged.text()) === 'e f' && ranged.headers.get('content-range') === 'bytes 2-4/8', ranged.status)
+  const saved1 = await raw(member, itemMedia(ITEM, '?use=save'))
+  check('saving needs a version, which a direct upload has none of: 409', saved1.status === 409, saved1.text)
+  const download = await api(member, 'GET', itemMedia(ITEM, '?use=download'))
+  check('a download link saves as its name', download.status === 200 && download.body.url.includes('response-content-disposition=attachment%3B%20filename%3D%22bars--1-.webm%22') &&
+    (await fetch(download.body.url)).status === 200 && download.body.seconds === 300, download.body)
+  for (const query of ['?use=file', '?use=Stream']) check(`an unknown use, ${query}, is refused`, (await raw(member, itemMedia(ITEM, query))).status === 400)
+  check('nothing to show is a 404', (await api(member, 'GET', itemMedia('00000000-0000-4000-8000-000000000009'))).status === 404)
+
+  // A link asked for again is a fresh one: one signed before a point the bucket refuses doesn't work, and one after it does.
+  hold.signedAfter = Date.now()
+  await nap(1100)
+  const fresh = await api(member, 'GET', itemMedia(ITEM, '?use=stream'))
+  check('a link signed before the bucket cut-off is refused', (await fetch(streamed.body.url, { headers: { Range: 'bytes=0-1' } })).status === 403)
+  check('and a fresh one after it works', (await fetch(fresh.body.url, { headers: { Range: 'bytes=0-1' } })).status === 206)
+  hold.signedAfter = 0
+
+  // Uploads: a direct one is never final, so it has no version. A multipart one is, and its version names its bytes.
+  const direct = (await api(member, 'POST', '/api/vault/items', { name: 'direct.webm', kind: 'video/webm', size: 17 })).body
+  check('a direct upload is stored by its ticket', (await fetch(direct.url, { method: 'PUT', headers: { 'content-type': 'video/webm' }, body: FILE })).status === 200)
+  check('and confirmed', (await api(member, 'PUT', `/api/vault/items/${direct.id}`, { name: 'direct.webm', kind: 'video/webm', size: 17, receipt: direct.receipt })).status === 204)
+  check('which records it as not multipart complete, so it has no version', sql(`SELECT multipart_complete FROM vault.items WHERE id = '${direct.id}'`) === 'f' &&
+    (await api(member, 'GET', itemMedia(direct.id))).body.version === null && (await raw(member, itemMedia(direct.id, '?use=save'))).status === 409)
+  const multi = (await api(member, 'POST', '/api/vault/uploads', { name: 'multi.webm', kind: 'video/webm', size: 17, fingerprint: fingerprint(FILE) })).body.id
+  const slice = (await api(member, 'POST', `/api/vault/uploads/${multi}/parts/1`, { fingerprint: fingerprint(FILE) })).body
+  check('a multipart upload sends its one part', (await fetch(slice.url, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: FILE })).status === 200)
+  check('and completes', (await api(member, 'POST', `/api/vault/uploads/${multi}/finish`, { fingerprint: fingerprint(FILE) })).status === 204)
+  check('which records it as multipart complete', sql(`SELECT multipart_complete FROM vault.items WHERE id = '${multi}'`) === 't')
+  const versioned = await api(member, 'GET', itemMedia(multi, '?use=save'))
+  check('so its version names it, and a save gets a link', (await api(member, 'GET', itemMedia(multi))).body.version === `v1:${multi}` &&
+    versioned.status === 200 && versioned.body.url.includes(`/vault/originals/${multi}?`), versioned.body)
+  check('the links never show their signature in the log', !serverLog().includes('X-Amz-Signature'))
+
   // Until someone stops sharing it, it runs out, or the item is deleted.
   const listed = (await api(member, 'GET', '/api/vault/links')).body.links
   check('shared links lists it, by its hash', listed.length === 1 && listed[0].id === hash(token) && listed[0].name === 'bars "1".webm', listed)
@@ -220,7 +271,7 @@ run(async person => {
   // Invitations over HTTP: members manage them behind the unlock, and only the named account, signed in on this host,
   // gets anything from one. Everyone else, an admin too, gets the same empty 404.
   const invited = await api(member, 'POST', `/api/vault/items/${SECOND}/grants`, { email: SECOND_RECIPIENT })
-  const watch = `/watch/${invited.body?.id}`, media = id => `/api/vault/received/${id}/media`
+  const watch = `/watch/${invited.body?.id}`, media = (id, query = '') => `/api/vault/received/${id}/media${query}`
   check('a member invites someone to one video, with a link to pass on', invited.status === 200 && invited.body.recipient === SECOND_RECIPIENT &&
     invited.body.item === SECOND && invited.body.link === ORIGIN + watch && invited.headers['cache-control'] === 'private, no-store', invited)
   check('not an address, or not a video, is refused', (await api(member, 'POST', `/api/vault/items/${SECOND}/grants`, { email: 'nope' })).status === 400 &&
@@ -243,7 +294,8 @@ run(async person => {
   check('signed in as the recipient, they land on it', guest.url().endsWith(watch) && (await guest.content()).includes('second.mp4'))
   const theirs2 = await api(guest, 'GET', media(invited.body.id))
   check('and get that video and nothing more', theirs2.status === 200 && isDeepStrictEqual(theirs2.body, {
-    item: SECOND, name: 'second.mp4', mime: 'video/mp4', bytes: 17, width: 640, height: 480, duration: 4.5, until: invited.body.until,
+    account: account(SECOND_RECIPIENT), item: SECOND, version: null, bytes: 17, mime: 'video/mp4', name: 'second.mp4',
+    width: 640, height: 480, duration: 4.5, until: invited.body.until, url: null, seconds: null,
   }) && theirs2.headers['cache-control'] === 'private, no-store' && theirs2.headers['referrer-policy'] === 'no-referrer', theirs2)
   const page2 = await guest.request.get(ORIGIN + watch)
   check('the page may not be framed, indexed or load from elsewhere', /frame-ancestors 'none'/.test(page2.headers()['content-security-policy']) &&
@@ -264,6 +316,45 @@ run(async person => {
   check('stopping one invitation', (await api(member, 'DELETE', `/api/vault/grants/${again.id}`)).status === 204 &&
     (await api(member, 'DELETE', `/api/vault/grants/${again.id}`)).status === 404)
   check('stops it at once, page and data', await refusedAlike(guest, media(again.id)) && await refusedAlike(guest, `/watch/${again.id}`))
+
+  // A recipient's links: the same shape as a member's, but capped by their grant, and none once it has ended or been stopped.
+  const live = (await api(member, 'POST', `/api/vault/items/${SECOND}/grants`, { email: SECOND_RECIPIENT })).body
+  const metadata = await api(guest, 'GET', media(live.id))
+  check('a recipient opens their video to its metadata, with the grant end and no link', metadata.status === 200 && isDeepStrictEqual(metadata.body, {
+    account: account(SECOND_RECIPIENT), item: SECOND, version: null, bytes: 17, mime: 'video/mp4', name: 'second.mp4',
+    width: 640, height: 480, duration: 4.5, until: live.until, url: null, seconds: null,
+  }), metadata.body)
+  const streamed2 = await api(guest, 'GET', media(live.id, '?use=stream'))
+  check('a stream link for five minutes, as the grant has longer', streamed2.status === 200 && streamed2.body.seconds === 300 && streamed2.body.url.includes(`/vault/originals/${SECOND}?`), streamed2.body)
+  const rangeTo = await fetch(streamed2.body.url, { headers: { Range: 'bytes=0-3' } })
+  check('a range through it gets the bytes asked for, as 206', rangeTo.status === 206 && (await rangeTo.text()) === '0123' && rangeTo.headers.get('content-range') === 'bytes 0-3/17')
+  const downloaded = await api(guest, 'GET', media(live.id, '?use=download'))
+  check('a download link saves as the name, with the attachment signed in', downloaded.status === 200 &&
+    downloaded.body.url.includes('response-content-disposition=attachment%3B%20filename%3D%22second.mp4%22') && (await fetch(downloaded.body.url)).status === 200)
+  const noSave = await raw(guest, media(live.id, '?use=save'))
+  check('a save without a version is 409 with no body', noSave.status === 409 && noSave.text === '')
+  check('an unknown use is 400 with no body', (await raw(guest, media(live.id, '?use=file'))).status === 400)
+  sql(`UPDATE vault.video_grants SET expires_at = now() + interval '90.5 seconds' WHERE id = '${live.id}'`)
+  const capped = await api(guest, 'GET', media(live.id, '?use=stream'))
+  check('a link lasts no longer than the grant has left, in whole seconds', capped.status === 200 && capped.body.seconds >= 88 && capped.body.seconds <= 90, capped.body)
+  sql(`UPDATE vault.video_grants SET expires_at = now() + interval '0.5 seconds' WHERE id = '${live.id}'`)
+  const under = await raw(guest, media(live.id, '?use=stream'))
+  check('a grant under a second from its end gets no link', under.status === 404 && under.text === '')
+  sql(`UPDATE vault.video_grants SET expires_at = now() - interval '1 second' WHERE id = '${live.id}'`)
+  const late = await raw(guest, media(live.id, '?use=stream'))
+  check('a link asked for after the grant ran out is refused', late.status === 404 && late.text === '' && (await raw(guest, media(live.id, '?use=download'))).status === 404)
+  const renewed = (await api(member, 'POST', `/api/vault/items/${SECOND}/grants`, { email: SECOND_RECIPIENT })).body
+  check('invited again, a new grant gets links again', renewed.id !== live.id && (await api(guest, 'GET', media(renewed.id, '?use=stream'))).status === 200)
+  check('stopping it, the next link is refused at once', (await api(member, 'DELETE', `/api/vault/grants/${renewed.id}`)).status === 204 &&
+    (await raw(guest, media(renewed.id, '?use=stream'))).status === 404)
+  check('and a link for an invitation that never was gets none', (await raw(guest, media(crypto.randomUUID(), '?use=stream'))).status === 404)
+  const onMulti = (await api(member, 'POST', `/api/vault/items/${multi}/grants`, { email: SECOND_RECIPIENT })).body
+  const versionedFor = await api(guest, 'GET', media(onMulti.id))
+  check('a recipient of a completed multipart upload sees its version, and can save', versionedFor.body.version === `v1:${multi}` &&
+    (await api(guest, 'GET', media(onMulti.id, '?use=save'))).status === 200)
+  check('stopping that one', (await api(member, 'DELETE', `/api/vault/grants/${onMulti.id}`)).status === 204)
+  check('the links never show their signature, and no invitation is logged', !serverLog().includes('X-Amz-Signature') &&
+    ![live.id, renewed.id, onMulti.id].some(id => serverLog().includes(id)))
 
   // Someone not let into Vault is emailed a sign-in link only on their way to an invitation of theirs that's working.
   const THIRD = 'third@example.com'

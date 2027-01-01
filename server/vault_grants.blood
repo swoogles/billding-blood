@@ -62,15 +62,9 @@ pub fn invited_to_watch(back: str, email: str) -> bool needs { Db } fails { DbFa
     received_video(id, email)?.is_some()
 }
 
-/// What the recipient's page asks for. V08 adds the account, version and links to play and save.
-@derive(std.Json)
-priv struct ReceivedMedia {
-    item: str, name: str, mime: str, bytes: u64,
-    width: Option<u64>, height: Option<u64>, duration: Option<f64>, until: str,
-}
-
-/// The recipient's page and what it asks for. Only the signed-in account the grant names gets anything; anyone else,
-/// admins too, gets the same empty 404 as for an invitation that never was.
+/// The recipient's page and its media. Only the signed-in account the grant names gets anything; anyone else, admins too,
+/// gets the same empty 404 as for an invitation that never was. Each media request checks the grant again, so a revoked
+/// or expired one gets no link. Links already handed out run to their own expiry, up to five minutes after revocation.
 pub fn vault_received(config: Config, req: http.Request, route: u32, grant: str) -> http.Response needs { Db, Shelf, std.sys.Clock } {
     let from = req.header("Fly-Client-IP") ?? "local"
     if !Shelf.allow("vault-received $from", seconds_now(), RECEIVED_PER_MINUTE, 60) { return received_answer(http.Response.text(429, "")) }
@@ -80,23 +74,23 @@ pub fn vault_received(config: Config, req: http.Request, route: u32, grant: str)
         let back = if is_uuid(grant) { "/watch/$grant" } else { "/" }
         return received_answer(see("/auth/signin?return=${txt.url_part(back)}"))
     }
-    let found = try received_video(grant, canonical_email(who))
-    let .Ok(video) = found else { return received_answer(http.Response.text(503, "")) }
-    let .Some(v) = video else { return received_answer(http.Response.text(404, "")) }
-    if route == VAULT_RECEIVED {
-        return received_answer(http.Response.json(200, ReceivedMedia {
-            item: v.item.clone(), name: v.name.clone(), mime: v.mime.clone(), bytes: v.bytes,
-            width: v.width, height: v.height, duration: v.duration, until: v.until.clone(),
-        }))
+    let found = try received_original(grant, canonical_email(who))
+    let .Ok(got) = found else { return received_answer(http.Response.text(503, "")) }
+    let .Some(g) = got else { return received_answer(http.Response.text(404, "")) }
+    if route == VAULT_WATCH { return received_answer(watch_page(config, g.file.name.clone(), g.until.clone())) }
+    let .Some(want) = media_use(asked(query_of(req), "use")) else { return received_answer(http.Response.text(400, "")) }
+    // Any refusal here is the same empty body as the rest of this route's.
+    let reply = media_reply(config, g.file, canonical_email(who), .Some(g.until.clone()), g.left, want) catch {
+        Refusal { status, .. } => http.Response.text(status, ""),
     }
-    received_answer(watch_page(config, v))
+    received_answer(reply)
 }
 
 /// Until V12 brings the player: what was shared, and until when. Nothing about the vault or anything else in it.
-priv fn watch_page(config: Config, v: GrantedVideo) -> http.Response {
+priv fn watch_page(config: Config, name: str, until: str) -> http.Response {
     let bucket = if config.bucket is .Some(b) { " ${if b.open { "http" } else { "https" }}://${b.name}.${b.host}" } else { "" }
     let html = """
-        <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content=noindex><title>Shared video</title><h1>${escaped(v.name)}</h1><p>Shared with you until ${escaped(v.until)}.</p></html>
+        <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content=noindex><title>Shared video</title><h1>${escaped(name)}</h1><p>Shared with you until ${escaped(until)}.</p></html>
         """
     http.Response.text(200, html).with_content_type("text/html; charset=utf-8")
         .with_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self' blob:$bucket; connect-src 'self'$bucket; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -175,23 +169,31 @@ pub fn revoke_grant(id: str) needs { Db } fails { DbFailed, Refusal } {
     if stopped.rows.is_empty() { fail no_such("grant") }
 }
 
-/// `who` must come from verified identity. Knowing the ID alone gives no access.
-pub fn received_video(id: str, who: str) -> Option<GrantedVideo> needs { Db } fails { DbFailed } {
+/// A grant's video as its recipient may see it: the grant's end, and its whole seconds left, which a link can't outlast.
+pub struct ReceivedOriginal { pub file: MediaFile, pub until: str, pub left: u64 }
+
+/// `who` must come from verified identity. Knowing the ID alone gives no access. Checked on every call.
+pub fn received_original(id: str, who: str) -> Option<ReceivedOriginal> needs { Db } fails { DbFailed } {
     if !is_uuid(id) { return .None }
     let found = Db.query("vault-received-video", """
         SELECT i.id, i.name, i.mime, i.bytes, i.width, i.height, i.seconds, i.multipart_complete::int,
-               to_char(g.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+               to_char(g.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+               greatest(0, floor(extract(epoch FROM g.expires_at - now())))::bigint
         FROM vault.video_grants g JOIN vault.items i ON i.id = g.item_id
         WHERE g.id = $$1 AND g.recipient = $$2 AND g.revoked_at IS NULL AND g.expires_at > now()
           AND i.deleted_at IS NULL AND i.kind = 'video'
         """, [t(id), t(canonical_email(who))])?
     if found.rows.is_empty() { return .None }
     let row = found.rows[0]
+    .Some(ReceivedOriginal { file: media_file_at(row), until: text_at(row, 8), left: number_at(row, 9) })
+}
+
+/// The same grant as `received_original` gives it, for the metadata the recipient's page has always been shown.
+pub fn received_video(id: str, who: str) -> Option<GrantedVideo> needs { Db } fails { DbFailed } {
+    let .Some(got) = received_original(id, who)? else { return .None }
     .Some(GrantedVideo {
-        item: text_at(row, 0), name: text_at(row, 1), mime: text_at(row, 2), bytes: number_at(row, 3),
-        width: (try std.num.parse_u64(text_at(row, 4))).ok(),
-        height: (try std.num.parse_u64(text_at(row, 5))).ok(),
-        duration: (try std.num.parse_f64(text_at(row, 6))).ok(),
-        multipart_complete: number_at(row, 7) == 1, until: text_at(row, 8),
+        item: got.file.item.clone(), name: got.file.name.clone(), mime: got.file.mime.clone(), bytes: got.file.bytes,
+        width: got.file.width, height: got.file.height, duration: got.file.duration,
+        multipart_complete: got.file.multipart_complete, until: got.until.clone(),
     })
 }

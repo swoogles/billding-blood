@@ -62,11 +62,13 @@ priv fn vault_begin(bucket: Bucket, who: str, file: VaultBegin) -> str
     id
 }
 
+// Only a completed multipart upload gets here, so the original is whole and its upload can't write again: that's what
+// `multipart_complete` says, and what lets a version name its bytes. Nothing else sets it.
 priv fn vault_publish(id: str) needs { Db } fails { DbFailed } {
     let _ = Db.query("vault-upload-publish", """
         WITH saved AS (DELETE FROM vault.uploads WHERE id = $$1 RETURNING *)
-        INSERT INTO vault.items (id, kind, mime, bytes, name, added_by)
-        SELECT id, CASE WHEN mime LIKE 'image/%' THEN 'photo' ELSE 'video' END, mime, bytes, name, owner FROM saved
+        INSERT INTO vault.items (id, kind, mime, bytes, name, added_by, multipart_complete)
+        SELECT id, CASE WHEN mime LIKE 'image/%' THEN 'photo' ELSE 'video' END, mime, bytes, name, owner, true FROM saved
         """, [t(id)])?
 }
 
