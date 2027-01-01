@@ -105,7 +105,9 @@ run(async person => {
   })
   const across = async where => {
     const b = await box.boundingBox(), s = await screen.boundingBox(), { top } = await pictureTop()
-    return await box.isVisible() && b.height >= 20 && b.width >= s.width - 20 && (where === 'over' ? Math.abs(b.y - top) < 2 : b.y + b.height <= top + 1 && b.y + b.height >= top - 6)
+    // Inside the screen, as far from one side as from the other.
+    const even = b.x >= s.x && b.x + b.width <= s.x + s.width && Math.abs((b.x - s.x) - (s.x + s.width - b.x - b.width)) < 2
+    return await box.isVisible() && even && b.height >= 20 && b.width >= s.width - 20 && (where === 'over' ? Math.abs(b.y - top) < 2 : b.y + b.height <= top + 1 && b.y + b.height >= top - 6)
   }
   await until('the whole width, over the top of the picture', () => across('over'))
   await inFilm(p, 'Full screen').click()
