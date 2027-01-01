@@ -105,3 +105,50 @@ test("fails closed on malformed CORS responses before writing", () => {
   assert.equal(calls.length, 1);
   assert.ok(calls[0].includes("get-bucket-cors"));
 });
+
+test("exposes the range headers V10 reads, and keeps the existing ones", () => {
+  assert.deepEqual(requiredRule.ExposeHeaders, ["Content-Length", "ETag", "Content-Range", "Accept-Ranges"]);
+});
+
+test("updates an existing managed rule with the old ExposeHeaders in place and keeps other rules", () => {
+  const before = {
+    ID: requiredRule.ID,
+    AllowedOrigins: ["https://kept.example"],
+    AllowedMethods: ["GET", "PUT", "HEAD"],
+    AllowedHeaders: ["*"],
+    ExposeHeaders: ["Content-Length", "ETag"],
+    MaxAgeSeconds: 3600,
+  };
+  const first = { AllowedOrigins: ["https://first.example"], AllowedMethods: ["GET"] };
+  const last = { ID: "another-owner", AllowedOrigins: ["https://other.example"], AllowedMethods: ["POST"], ExposeHeaders: ["X-Other"] };
+  const result = mergeRules([first, before, last]);
+  assert.equal(result.length, 3);
+  assert.deepEqual(result[0], first);
+  assert.deepEqual(result[2], last);
+  assert.equal(result[1].ID, requiredRule.ID);
+  assert.deepEqual(result[1].ExposeHeaders, ["Content-Length", "ETag", "Content-Range", "Accept-Ranges"]);
+  assert.ok(result[1].AllowedOrigins.includes("https://kept.example"));
+  assert.ok(result[1].AllowedOrigins.includes(requiredRule.AllowedOrigins[0]));
+  assert.deepEqual(mergeRules(result), result);
+});
+
+test("dry run prints the proposed ExposeHeaders change without writing", () => {
+  const calls = [];
+  const output = [];
+  const old = { ID: requiredRule.ID, AllowedOrigins: ["https://kept.example"], AllowedMethods: ["GET", "PUT", "HEAD"], ExposeHeaders: ["Content-Length", "ETag"] };
+  main(["--bucket", "mock-bucket"], {
+    env: { AWS_ENDPOINT_URL_S3: "https://mock.invalid" },
+    command(args) {
+      calls.push(args);
+      return JSON.stringify({ CORSRules: [old] });
+    },
+    log(line) { output.push(line); },
+  });
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].includes("get-bucket-cors"));
+  const { before, after } = JSON.parse(output[1]);
+  assert.deepEqual(before[0].ExposeHeaders, ["Content-Length", "ETag"]);
+  assert.deepEqual(after[0].ExposeHeaders, ["Content-Length", "ETag", "Content-Range", "Accept-Ranges"]);
+  assert.equal(after.length, 1);
+  assert.ok(output.some(line => line.includes("Dry run only")));
+});

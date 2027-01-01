@@ -16,7 +16,9 @@
 - `https://vault.blood.billdingsoftware.com`
 - `http://vault.localhost:8090`
 
-The rule permits GET/PUT/HEAD, any request header, exposes Content-Length and ETag, and caches preflight for one hour. The tool only creates or updates its `billding-blood-browser-origins-v1` ID-tagged rule. Every other rule is preserved exactly, even if its methods or wildcard headers overlap; no rules are coalesced. A malformed CORS response stops the operation before any write.
+The rule permits GET/PUT/HEAD, any request header, exposes Content-Length, ETag, Content-Range and Accept-Ranges, and caches preflight for one hour. The tool only creates or updates its `billding-blood-browser-origins-v1` ID-tagged rule. An existing copy of that rule, including one still exposing only Content-Length and ETag, is updated in place: its position stays the same and its origins are kept. Every other rule is preserved exactly, even if its methods or wildcard headers overlap; no rules are coalesced. A malformed CORS response stops the operation before any write.
+
+Why the range headers: browsers hide response headers from cross-origin scripts unless the bucket lists them in ExposeHeaders. Vault's resumable range saves (V10, `web/media-transfer.js`) read `Content-Range` from each 206 reply to check that the bytes are exactly the slice asked for. Without it they stop with `unsupported` and Keep in this browser cannot save in production. `Accept-Ranges` is exposed alongside so the browser can see that the bucket supports range reads.
 
 To apply, set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, and `AWS_ENDPOINT_URL_S3` for the intended S3-compatible account (the same settings used by the app); AWS CLI credential/profile configuration is also supported. Do not put credentials in command arguments, files, or logs. Set `BUCKET_NAME` to the intended bucket, then use:
 

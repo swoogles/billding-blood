@@ -21,7 +21,7 @@ export const requiredRule = {
   ].sort(),
   AllowedMethods: ["GET", "PUT", "HEAD"],
   AllowedHeaders: ["*"],
-  ExposeHeaders: ["Content-Length", "ETag"],
+  ExposeHeaders: ["Content-Length", "ETag", "Content-Range", "Accept-Ranges"],
   MaxAgeSeconds: 3600,
 };
 
@@ -32,7 +32,9 @@ export function mergeRules(current = []) {
     ...structuredClone(requiredRule),
     AllowedOrigins: [...new Set(matching.flatMap(rule => rule.AllowedOrigins ?? []).concat(requiredRule.AllowedOrigins))].sort(),
   };
-  return [...current.filter(rule => !matching.includes(rule)), merged];
+  // The managed rule takes the place of its first copy, so its position in the list stays the same.
+  const [first] = matching;
+  return current.flatMap(rule => rule === first ? [merged] : matching.includes(rule) ? [] : [rule]);
 }
 
 function parseRules(raw) {
