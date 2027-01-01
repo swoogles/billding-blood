@@ -10,6 +10,7 @@ const SHORTEST = .5, DEFAULT_NUDGE = .5, FINE = .1, USUAL = 8
 const SPEEDS = [[1, '1×'], [.75, '¾×'], [.5, '½×']]
 const WHY = { 0: "No connection, and this video isn't on this device yet.", 401: 'Sign in to watch this.', 404: "That video isn't there any more.", 423: 'Unlock to watch this.' }
 // A streamed link is replaced this long before it runs out, and one that fails is asked for again this often before giving up.
+// A link with less than EARLY to run is replaced at half its life, so a short one isn't asked for again at once.
 const EARLY = 30_000, AGAIN = 3
 
 const tenths = t => Math.round(t * 10) / 10
@@ -95,8 +96,9 @@ const lasting = t => t < 60 ? `${tenths(t)} s` : clock(t)
 // does one of the film's `actions` to the part chosen, `tool` one of its `tools` to the film, and `saved` keeps where they were.
 // `origin` finds what a film was opened from, to grow out of and shrink back into, and `localError` hears that a film's `local`
 // file (played from its own link, never over the network) won't play. A film with `keepOnStop` keeps its part when Stop is
-// pressed: Stop only stops it repeating, and Resume or Clear (✕ on the part) come after.
-export function films({ share, closed, moved, measured, recounted, stepped, acted, tool, saved, origin, remembered, localError }) {
+// pressed: Stop only stops it repeating, and Resume or Clear (✕ on the part) come after. `denied` hears that a streamed film's
+// link was refused for good (401 or 404), after the film has stopped; a renewed link keeps where it was, its speed and whether it's paused.
+export function films({ share, closed, moved, measured, recounted, stepped, acted, tool, saved, origin, remembered, localError, denied }) {
   let open = null
 
   function show(film) {
@@ -589,9 +591,11 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     note.after(make('div', { className: 'beside' }))
 
     // Checked at every frame, since `timeupdate` comes only a few times a second. It leaves a paused video wherever it's put.
+    // A streamed link is renewed here too, so one that runs out while it's playing (or paused) is replaced before it fails.
     const round = () => { if (repeating() && !video.paused && video.currentTime >= loop[1]) jump(loop[0]) }
     const tick = () => {
       round()
+      if (streamed) stale()
       whole?.draw()
       counts?.update(film.within.offset + video.currentTime)
       drawControls()
@@ -600,10 +604,10 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     video.ontimeupdate = () => { round(); keep() }
     video.onended = () => { if (repeating()) { jump(loop[0]); play() } else saved.set(place, 'watched') }
     video.onpause = () => keep(true)
-    let last = 0
+    let last = 0, renewing = false
     function keep(now) {
-      // Letting go of the file goes back to 0, which isn't where they were.
-      if (!url) return
+      // Letting go of the file goes back to 0, which isn't where they were; and a renewed link's reload pauses it for a moment.
+      if (!url || renewing) return
       const at = Math.floor(video.currentTime)
       if (!now && Math.abs(at - last) < 2) return
       last = at
@@ -615,15 +619,18 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       if (!url) return
       if (local) return failLocal()
       // Most likely its link ran out: a new one, at the same place.
-      if (streamed && misses++ < AGAIN) return stream(video.readyState ? { at: video.currentTime, playing: !video.paused } : again)
+      if (streamed && misses++ < AGAIN) return stream(video.readyState ? resume() : again)
       console.error(JSON.stringify({ stage: 'film', key: film.key, detail: video.error?.message ?? '' }))
       note.hidden = false
       note.textContent = "This browser can't play it."
     }
     video.onloadedmetadata = () => {
+      renewing = false
       if (isFinite(video.duration)) measured?.(film.key, video.duration)
       if (loop && loop[1] > video.duration) set(loop[0] + SHORTEST < video.duration ? [loop[0], video.duration] : null)
       drawRange()
+      // A renewed link starts where it was, at the speed it was, and paused if it was.
+      if (again?.rate) video.playbackRate = again.rate
       jump(again?.at ?? film.clip?.from ?? (Number(saved.get(place)) || 0))
       if (again?.playing ?? true) play()
       again = null
@@ -631,6 +638,8 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
 
     let started = false, again = null
     function use(src) {
+      // Changing the link of a film that has started is a renewal: it reloads, and keeps its place.
+      renewing = started
       url = src
       video.src = src
       if (started) return
@@ -654,14 +663,18 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
         release()
         note.hidden = false
         note.textContent = status ? WHY[status] ?? "It couldn't be loaded. Close it and try again." : 'Watching this needs a connection.'
+        if (status === 401 || status === 404) denied?.(status)
         return
       }
-      fresh = Date.now() + seconds * 1000 - EARLY
+      const life = seconds * 1000
+      fresh = Date.now() + Math.max(life - EARLY, life / 2)
       again = at
       use(link)
     }
+    // Where the video is now, for the link that replaces this one.
+    const resume = () => ({ at: video.currentTime, playing: !video.paused, rate: video.playbackRate })
     // Before the browser asks an old link for more, so it never has to fail first.
-    const stale = () => { if (streamed && url && Date.now() > fresh) stream({ at: video.currentTime, playing: !video.paused }) }
+    const stale = () => { if (streamed && url && Date.now() > fresh) stream(resume()) }
     video.onseeking = video.onplay = stale
     video.onplaying = () => { misses = 0 }
     function release() {

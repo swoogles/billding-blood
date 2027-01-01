@@ -151,9 +151,9 @@ priv fn sending(s: State, mut v: web.View<Msg>) {
 priv fn links(s: State, mut v: web.View<Msg>) {
     v.main(key: "links") { v =>
         v.h1() { v => v.text("Shared links") }
-        v.p(class: "note") { v => v.text(if s.recipients { "Invitations, and every link still working, whoever made it. Anyone in the vault may stop one." } else { "Every link still working, whoever made it. Anyone in the vault may stop one." }) }
+        v.p(class: "note") { v => v.text("Invitations, and every link still working, whoever made it. Anyone in the vault may stop one.") }
         v.div(class: "buttons") { v => v.button("back", "Back to the vault", .Go(.Timeline)) }
-        if s.recipients { invitations(s, mut v) }
+        invitations(s, mut v)
         let all = s.known.links
         for i in 0..all.len() {
             let l = all[i]
@@ -165,7 +165,7 @@ priv fn links(s: State, mut v: web.View<Msg>) {
                 v.div(class: "buttons") { v => v.button("stop", "Stop sharing", .StopLink(i)) }
             }
         }
-        if all.is_empty() && (!s.recipients || s.known.invites.is_empty()) { v.p(class: "note") { v => v.text("Nothing is shared.") } }
+        if all.is_empty() && s.known.invites.is_empty() { v.p(class: "note") { v => v.text("Nothing is shared.") } }
     }
 }
 
@@ -299,7 +299,7 @@ priv fn sent_form(made: Invite, mut v: web.View<Msg>) {
     form("sent", "Pass this invitation on", "Cancelling takes the invitation back, so its link stops working.", "Pass on the link", mut v) { v =>
         v.p() { v => v.text("Shared with ${made.recipient}") }
         v.p() { v => v.text("Access ends ${until_day(made.until)}") }
-        v.p(class: "note") { v => v.text("Anyone you share with can keep and forward a copy they save, even after access ends.") }
+        v.p(class: "warn") { v => v.text("Anyone you share with can keep and forward a copy they save, even after access ends.") }
     }
 }
 

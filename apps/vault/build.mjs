@@ -14,4 +14,6 @@ if (process.argv[2] === 'test') {
 // JS does is the canvas page's own modules, unchanged.
 await next({ app: 'vault', name: 'Vault', css: 'vault.css', kept: [], extra: site => {
   for (const f of ['passkey', 'thumbs', 'files', 'sending', 'awake', 'photos', 'film', 'counts']) fs.copyFileSync(`web/${f}.js`, `${site}/${f}.js`)
+  // The shared player's look, for a recipient's page (server/vault_grants.blood, apps/vault/public/watch.js), as the canvas page has it.
+  fs.copyFileSync('web/page.css', `${site}/page.css`)
 } })

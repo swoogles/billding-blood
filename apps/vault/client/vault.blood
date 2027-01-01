@@ -90,7 +90,7 @@ pub enum Viewer { Closed, Photo(str), Film(str) }
 
 /// A form over the page. `Resume` is a pending upload's id and name; `Shared`, the names of what the share sheet left; `Clip`, a
 /// video's id, the part chosen (from, to, in seconds as the player says them) and what it says of it; `Copy`, a link to copy.
-/// With recipients on: `Share`, a video's id and name, for an address to invite; `Sent`, an invitation made and not yet passed on;
+/// `Share`, a video's id and name, for an address to invite; `Sent`, an invitation made and not yet passed on;
 /// `Invited`, an invitation's link to copy when the phone can't share it.
 @derive(Eq, Show, web.Wire)
 pub enum Ask { Nothing, Add, Camera, Resume(str, str), Shared(str), Clip(str, str, str, str), Copy(str), Share(str, str), Sent(Invite), Invited(str) }
@@ -140,9 +140,7 @@ pub struct State {
     pub link: str = ""
     pub link_about: str = ""
     pub link_invited: bool = false
-    /// Recipient sharing (V07), on only where the page is told so (adapter.js): off until V12 turns it on. The address typed into
-    /// its form, kept when it's refused, and why.
-    pub recipients: bool = false
+    /// The address typed into a video's invitation form (V07), kept when it's refused, and why.
     pub invite_email: str = ""
     pub invite_error: str = ""
     /// How many times it's listed: a timer is set once for each name, so each listing names the next.
@@ -454,7 +452,8 @@ pub fn State.show(mut s: State, i: u64, mut c: web.Cmds<Msg>) {
         if s.viewer is .Photo(_) { s.bridge.photo.again("") }
         s.viewer = .Film(item.id.clone())
         let id = item.id.clone()
-        s.bridge.film.again(std.json.encode(Film { key: "vault-$id", version: id.clone(), path: "$ITEMS/$id/file", title: item.title(), about: item.about(),
+        // Its link is renewed by asking `/media` again, as the player does when one runs out (V08).
+        s.bridge.film.again(std.json.encode(Film { key: "vault-$id", version: id.clone(), path: "$ITEMS/$id/media?use=stream", title: item.title(), about: item.about(),
             before: i > 0, after: i + 1 < s.known.items.len(), actions: [Action { key: "clip", label: "Save as new clip" }], tools }))
     } else {
         if s.viewer is .Film(_) { s.bridge.film.again("") }
@@ -518,7 +517,7 @@ priv fn State.heard(mut s: State, t: Told, mut c: web.Cmds<Msg>) {
         "tool" => {
             let .Some((_, item)) = s.viewing() else { return }
             // A video is shared with people first; its public link is the form's own choice.
-            if t.body == "share" && s.recipients && item.kind == "video" { s.invite_email = ""; s.invite_error = ""; s.ask = .Share(item.id.clone(), item.title()) }
+            if t.body == "share" && item.kind == "video" { s.invite_email = ""; s.invite_error = ""; s.ask = .Share(item.id.clone(), item.title()) }
             else if t.body == "share" { s.asked.fetch(mut c, "share", web.Request.post("$ITEMS/${item.id}/links")) }
             else if t.body == "delete" { s.asked.fetch(mut c, Did.Trashed.key(), web.Request.delete("$ITEMS/${item.id}")) }
         },
@@ -530,7 +529,6 @@ priv fn State.heard(mut s: State, t: Told, mut c: web.Cmds<Msg>) {
             s.ask = .Clip(item.id.clone(), words[1].clone(), words[2].clone(),
                 "${clip_span(from, to)} of ${item.title()}, kept as a video of its own. The original stays as it is.")
         },
-        "recipients" => s.recipients = t.body == "on",
         "shared" => {
             if t.body == "shown" { s.ask = if s.link_invited { .Invited(s.link.clone()) } else { .Copy(s.link.clone()) } }
             else if t.body == "copied" { s.say("Link copied. ${s.link_about}") }
@@ -722,7 +720,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Go(screen) => match screen {
             .Links => {
                 s.asked.fetch(mut c, "links", web.Request.get("$LIST/links"))
-                if s.recipients { s.asked.fetch(mut c, "grants", web.Request.get("$LIST/grants")) }
+                s.asked.fetch(mut c, "grants", web.Request.get("$LIST/grants"))
             },
             .Trash => s.asked.fetch(mut c, "trash", web.Request.get("$LIST/trash")),
             .Timeline => {

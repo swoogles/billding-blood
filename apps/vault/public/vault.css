@@ -21,6 +21,8 @@ main.note h1 { display: flex; align-items: center; justify-content: center; gap:
 main.note h1 svg { width: 34px; height: 34px }
 main.note :is(a, button) { align-self: center; width: auto }
 .note { color: var(--soft) }
+/* What a copy saved from an invitation keeps, said where it's sent (V12): a rule in red, on the card's tint. */
+.warn { margin: 0; padding: 8px 10px; border-left: 3px solid var(--red); border-radius: 6px; background: var(--tint); color: var(--ink) }
 
 /* What just happened, for a moment, as the canvas page's news. */
 .said {

@@ -77,7 +77,7 @@ pub fn vault_received(config: Config, req: http.Request, route: u32, grant: str)
     let found = try received_original(grant, canonical_email(who))
     let .Ok(got) = found else { return received_answer(http.Response.text(503, "")) }
     let .Some(g) = got else { return received_answer(http.Response.text(404, "")) }
-    if route == VAULT_WATCH { return received_answer(watch_page(config, g.file.name.clone(), g.until.clone())) }
+    if route == VAULT_WATCH { return received_answer(watch_page(config, g.file.name.clone())) }
     let .Some(want) = media_use(asked(query_of(req), "use")) else { return received_answer(http.Response.text(400, "")) }
     // Any refusal here is the same empty body as the rest of this route's.
     let reply = media_reply(config, g.file, canonical_email(who), .Some(g.until.clone()), g.left, want) catch {
@@ -86,11 +86,12 @@ pub fn vault_received(config: Config, req: http.Request, route: u32, grant: str)
     received_answer(reply)
 }
 
-/// Until V12 brings the player: what was shared, and until when. Nothing about the vault or anything else in it.
-priv fn watch_page(config: Config, name: str, until: str) -> http.Response {
+/// The recipient's page: the one video, its name, and the shared player, which web/watch.js (from this site) fills in from
+/// the video's own descriptor. Nothing about the vault, no member controls, and no script but this site's.
+priv fn watch_page(config: Config, name: str) -> http.Response {
     let bucket = if config.bucket is .Some(b) { " ${if b.open { "http" } else { "https" }}://${b.name}.${b.host}" } else { "" }
     let html = """
-        <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content=noindex><title>Shared video</title><h1>${escaped(name)}</h1><p>Shared with you until ${escaped(until)}.</p></html>
+        <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=robots content=noindex><title>Shared video</title><link rel=stylesheet href="/next/theme.css"><link rel=stylesheet href="/next/page.css"><link rel=stylesheet href="/next/watch.css"><script type=module src="/next/watch.js"></script><main><h1>${escaped(name)}</h1><p id=until></p><p id=status role=status>Opening…</p><div class=buttons><button type=button id=watch disabled>Watch</button><button type=button id=save hidden>Save to device</button></div><noscript><p>Watching this needs JavaScript.</p></noscript></main></html>
         """
     http.Response.text(200, html).with_content_type("text/html; charset=utf-8")
         .with_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self' blob:$bucket; connect-src 'self'$bucket; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")

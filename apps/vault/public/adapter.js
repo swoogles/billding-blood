@@ -59,7 +59,8 @@ const ops = {
   },
   control: action => controlUpload(action),
   photo: body => showPhotos(body ? JSON.parse(body) : null, by => told('step', String(by)), key => told('tool', key)),
-  film: body => body ? film.show(JSON.parse(body)) : film.close(),
+  // A video's own sound, one second a nudge, and Stop keeps the part (V12): what Vault's player is set to, and nothing else.
+  film: body => body ? film.show({ ...JSON.parse(body), nudge: 1, keepOnStop: true }) : film.close(),
   // The phone's share sheet where there is one, else copied, else shown to copy.
   async share(body) {
     const { link, title } = JSON.parse(body)
@@ -77,14 +78,7 @@ const ops = {
 
 // Each order once, as it's asked; then any form the island drew opens over everything, a viewer too.
 const done = {}
-// Sharing with recipients (V07) is off until V12 turns it on. Nothing in the page sets `window.vaultRecipients`: a test does, before
-// the page loads (apps/vault/tests/recipients.cjs). The island hears it once its field is drawn, as it hears anything: `told`.
-let heardRecipients = false
 new MutationObserver(() => {
-  if (!heardRecipients && island.querySelector('input[name=heard]')) {
-    heardRecipients = true
-    if (window.vaultRecipients === true) told('recipients', 'on')
-  }
   for (const { dataset: { op, n, body } } of island.querySelectorAll('[data-op]')) {
     if (+n <= (done[op] ?? 0)) continue
     done[op] = +n

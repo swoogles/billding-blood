@@ -200,12 +200,14 @@ async function clip(p) {
   await until('and Dismiss forgets it', () => sql('SELECT count(*) FROM vault.clips') === '0')
 }
 
-// Share makes a link for anyone who has it: with no share sheet or clipboard here, it's shown to copy. Shared links lists it, and stops it.
+// A public link is made by its own choice in the share form (a video is shared with people first, V07). With no share sheet or
+// clipboard here, it's shown to copy. Shared links lists it, and stops it.
 async function sharing(p) {
   await open(p, 'bars.webm')
   const made = p.waitForResponse(r => r.url().endsWith('/links') && r.request().method() === 'POST')
   await inFilm(p, 'More')
   await inFilm(p, 'Share')
+  await p.click('dialog.sheet button:has-text("Anyone with the link")')
   const { link } = await (await made).json()
   await until('the link is shown to copy, over the player', async () => await p.locator('dialog.sheet input[name=link]').inputValue().catch(() => '') === link)
   check('a drop of Blood leads to how it stays secret', (await p.locator('#shine').getAttribute('href') ?? '').includes('?show=a-page-that-cant-log-its-secret'))

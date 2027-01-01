@@ -75,7 +75,7 @@ test "a video plays streamed with its tools and the part to save, a photo opens 
     let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z"), item("p", "hill.jpg", "photo", "2026-12-31T18:00:00Z")])
     on(mut s, .Show(0), mut web.Cmds.new<Msg>())
     let film = std.json.decode<Film>(s.bridge.film.body)?
-    assert film.stream && film.link.is_empty() && film.path == "/api/vault/items/v/file" && !film.before && film.after
+    assert film.stream && film.link.is_empty() && film.path == "/api/vault/items/v/media?use=stream" && !film.before && film.after
     assert film.actions[0].key == "clip" && film.tools.len() == 2
     on(mut s, told("step", 0, "1"), mut web.Cmds.new<Msg>())
     assert s.viewer == .Photo("p") && s.bridge.film == Order { n: 2, body: "" } && requests(s, 0) == ["GET /api/vault/items/p/file"]
@@ -210,17 +210,8 @@ fn form_with(email: str) -> web.Form {
     f
 }
 
-test "with recipients off, Share on a video still makes its public link at once" {
+test "Share on a video asks for an address first; a refused one says why and keeps what was typed, then retries" {
     let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
-    on(mut s, .Show(0), mut web.Cmds.new<Msg>())
-    on(mut s, told("tool", 0, "share"), mut web.Cmds.new<Msg>())
-    assert !s.recipients && requests(s, 0) == ["POST /api/vault/items/v/links"] && s.ask == .Nothing
-}
-
-test "with recipients on, Share on a video asks for an address; a refused one says why and keeps what was typed, then retries" {
-    let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
-    on(mut s, told("recipients", 0, "on"), mut web.Cmds.new<Msg>())
-    assert s.recipients
     on(mut s, .Show(0), mut web.Cmds.new<Msg>())
     on(mut s, told("tool", 0, "share"), mut web.Cmds.new<Msg>())
     assert s.ask == .Share("v", "bars.webm") && requests(s, 0).is_empty()
@@ -236,7 +227,6 @@ test "with recipients on, Share on a video asks for an address; a refused one sa
 
 test "an invitation is passed on only once confirmed, and cancelling before that takes it back" {
     let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
-    on(mut s, told("recipients", 0, "on"), mut web.Cmds.new<Msg>())
     on(mut s, .Show(0), mut web.Cmds.new<Msg>())
     on(mut s, told("tool", 0, "share"), mut web.Cmds.new<Msg>())
     on(mut s, .Submit(form_with("bo@example.com")), mut web.Cmds.new<Msg>())
@@ -259,7 +249,6 @@ test "an invitation is passed on only once confirmed, and cancelling before that
 
 test "a 423 while inviting locks the page as it does anywhere, and an invitation that can't be made says so in its form" {
     let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
-    on(mut s, told("recipients", 0, "on"), mut web.Cmds.new<Msg>())
     on(mut s, .Asking(.Share("v", "bars.webm")), mut web.Cmds.new<Msg>())
     on(mut s, .Submit(form_with("bo@example.com")), mut web.Cmds.new<Msg>())
     on(mut s, .Invite(.Err(.Status(404u16, ""))), mut web.Cmds.new<Msg>())
@@ -271,7 +260,6 @@ test "a 423 while inviting locks the page as it does anywhere, and an invitation
 
 test "the public link is the share form's own choice, and it's shared as it always was" {
     let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
-    on(mut s, told("recipients", 0, "on"), mut web.Cmds.new<Msg>())
     on(mut s, .Show(0), mut web.Cmds.new<Msg>())
     on(mut s, told("tool", 0, "share"), mut web.Cmds.new<Msg>())
     assert requests(s, 0).is_empty()
@@ -284,7 +272,6 @@ test "the public link is the share form's own choice, and it's shared as it alwa
 
 test "shared links lists each invitation beside the public ones, and revoking one takes back just it" {
     let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
-    on(mut s, told("recipients", 0, "on"), mut web.Cmds.new<Msg>())
     on(mut s, .Go(.Links), mut web.Cmds.new<Msg>())
     assert requests(s, 0) == ["GET /api/vault/links", "GET /api/vault/grants"]
     on(mut s, .Links(reply(200u16, "{\"links\":[]}")), mut web.Cmds.new<Msg>())

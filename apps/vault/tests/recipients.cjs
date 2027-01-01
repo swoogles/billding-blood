@@ -1,7 +1,6 @@
-// Sharing a video with people by email (V07), with the recipients flow on: two invitations, each passed on only once confirmed; a refused
+// Sharing a video with people by email (V07, on for everyone since V12): two invitations, each passed on only once confirmed; a refused
 // address that keeps what was typed and then retries; cancelling, which takes an invitation back; revoking one of two from Shared links;
-// and the public link only by its own explicit choice. Nothing turns the flow on but this test: it sets `window.vaultRecipients` before
-// the page loads, and the page says so to its island (adapter.js). With it off, Share is as it was (preview.cjs checks that).
+// and the public link only by its own explicit choice.
 //   node apps/vault/build.mjs && PLAYWRIGHT=… node apps/vault/tests/recipients.cjs     (BROWSER=webkit)
 const crypto = require('crypto'), fs = require('fs'), path = require('path')
 const { HOME, press, has } = require('../../../e2e/next.cjs')('vault')
@@ -80,8 +79,6 @@ async function shareForm(p) {
 run(async person => {
   sql('DELETE FROM vault.uploads; DELETE FROM vault.links; DELETE FROM vault.clips; DELETE FROM vault.video_grants; DELETE FROM vault.items; DELETE FROM vault.passkeys')
   const p = await person('vault', 'ana@example.com', HOME)
-  // The flow is on for this page only: the test's own switch, set before the page's scripts run.
-  await p.context().addInitScript(() => { window.vaultRecipients = true })
   await fingerprint(p)
   await until('locked, it offers to set up a fingerprint first', has(p, 'Locked', 'Set up fingerprint'))
   await press(p, 'Set up fingerprint')
