@@ -123,12 +123,16 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
 
   function show(film) {
     close()
-    const video = make('video', { controls: true, playsInline: true, preload: film.stream ? 'metadata' : 'auto', hidden: true })
-    // The browser's own full screen shows nothing but the video, so full screen here is of the screen around it,
-    // which keeps the counts and these buttons over the picture.
-    video.setAttribute('controlslist', 'nofullscreen')
+    // Its controls are these, not the browser's: the browser's own full screen shows nothing but the video, and not every
+    // browser lets a page hide that button. Full screen here is of the screen around it, with the counts over the picture.
+    const video = make('video', { playsInline: true, preload: film.stream ? 'metadata' : 'auto', hidden: true })
     const atTop = make('div', { className: 'over' })
-    const screen = make('div', { className: 'screen' }, video, atTop)
+    const playing = button('▶', () => video.paused ? play() : video.pause(), { label: 'Play', className: 'play' })
+    const along = make('input', { type: 'range', min: 0, max: 1, step: .1, value: 0, label: 'Where in the video' })
+    const shown = make('output', { className: 'time' })
+    const full = button('⛶', () => fullScreen(!screen.classList.contains('full')), { label: 'Full screen', className: 'full-screen' })
+    const controls = make('div', { className: 'controls' }, playing, along, shown, full)
+    const screen = make('div', { className: 'screen' }, video, atTop, controls)
     const note = make('p', { className: 'about', role: 'status', textContent: 'Opening…' })
     const part = make('div', { className: 'part' }), speeds = make('div', { className: 'speeds', role: 'group', label: 'Speed' })
     const panel = make('dialog', { id: 'film' },
@@ -326,29 +330,45 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       box.onclick = () => recount(fixing.hidden)
     }
     // In full screen, over the picture: the part of the song and its hops, and repeating an eight.
-    const full = button('⛶', () => fullScreen(!screen.classList.contains('full')), { label: 'Full screen', className: 'full-screen' })
-    atTop.append(full, make('span', { className: 'in-full' }, ...(whole ? [whole.hops()] : []), ...(counts ? [repeat] : [])))
+    atTop.append(make('span', { className: 'in-full' }, ...(whole ? [whole.hops()] : []), ...(counts ? [repeat] : [])))
     function fullScreen(on) {
       if (!on) {
         if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
         else if (document.webkitFullscreenElement) document.webkitExitFullscreen()
         screen.classList.remove('full', 'faux')
-      } else if (screen.requestFullscreen) screen.requestFullscreen().catch(() => screen.classList.add('full', 'faux'))
+      } else if (screen.requestFullscreen) screen.requestFullscreen().then(turn, () => screen.classList.add('full', 'faux'))
       else if (screen.webkitRequestFullscreen) screen.webkitRequestFullscreen()
       // iPhones only let a bare video have the whole screen, so there the screen covers the page instead.
       else screen.classList.add('full', 'faux')
+      if (!on) globalThis.screen.orientation?.unlock?.()
       if (!on || screen.classList.contains('faux')) { if (!fixing.hidden) putFixing(); fit() }
       full.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen')
     }
-    // Safari ignores controlslist, so its own full screen button (and a double tap on a computer) still shows the bare
-    // video: that's turned into this one instead, with the counts and buttons.
-    const ours = () => requestAnimationFrame(() => fullScreen(true))
-    video.addEventListener('webkitbeginfullscreen', () => { video.webkitExitFullscreen?.(); ours() })
-    video.onfullscreenchange = video.onwebkitfullscreenchange = () => {
-      if ((document.fullscreenElement ?? document.webkitFullscreenElement) !== video) return
-      if (document.exitFullscreen) document.exitFullscreen().then(ours, () => {})
-      else { document.webkitExitFullscreen(); ours() }
+    // A phone held upright turns a wide video on its side in full screen, as the browser's own full screen would.
+    function turn() {
+      if (video.videoWidth > video.videoHeight) globalThis.screen.orientation?.lock?.('landscape').catch(() => {})
     }
+    // A tap on the picture plays or pauses it, and two on a computer go to full screen or back.
+    video.onclick = () => video.paused ? play() : video.pause()
+    video.ondblclick = () => fullScreen(!screen.classList.contains('full'))
+    // The controls: play, where it is, how long it is, and full screen.
+    let dragging = false
+    along.oninput = () => { dragging = true; jump(Number(along.value)); drawControls() }
+    along.onchange = () => { dragging = false }
+    const plainClock = t => { const s = Math.floor(t); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
+    function drawControls() {
+      const d = video.duration > 0 && isFinite(video.duration) ? video.duration : 0
+      along.max = d || 1
+      if (!dragging) along.value = video.currentTime
+      along.style.setProperty('--along', `${d ? video.currentTime / d * 100 : 0}%`)
+      shown.textContent = `${plainClock(video.currentTime)} / ${plainClock(d)}`
+    }
+    const drawPlaying = () => {
+      playing.textContent = video.paused ? '▶' : '❚❚'
+      playing.setAttribute('aria-label', video.paused ? 'Play' : 'Pause')
+    }
+    video.addEventListener('play', drawPlaying)
+    video.addEventListener('pause', drawPlaying)
     screen.onfullscreenchange = screen.onwebkitfullscreenchange = () => {
       const on = (document.fullscreenElement ?? document.webkitFullscreenElement) === screen
       screen.classList.toggle('full', on)
@@ -360,9 +380,10 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     // The counts go in the corner of the picture they chose, and the buttons over it in the other top corner. In full
     // screen the picture may be a strip across the middle, so they go by its corners and not the screen's: just outside
     // it where the black band beside it has room, so they cover none of it, and else just inside.
-    const CONTROLS = 56 // the video's own, along its bottom
     function fit() {
-      const W = screen.clientWidth, H = screen.clientHeight, full = screen.classList.contains('full')
+      // Outside full screen the controls are under the picture; in it, over the bottom of it.
+      const full = screen.classList.contains('full'), CONTROLS = full ? controls.offsetHeight : 0
+      const W = screen.clientWidth, H = full ? screen.clientHeight : video.offsetHeight
       let x = 0, y = 0, w = W, h = H
       if (full && video.videoWidth && video.videoHeight) {
         const k = Math.min(W / video.videoWidth, H / video.videoHeight)
@@ -446,6 +467,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       whole?.draw()
       counts?.update(film.within.offset + video.currentTime)
       if (!range.hidden) head.style.left = `${video.currentTime / video.duration * 100}%`
+      drawControls()
       frame = requestAnimationFrame(tick)
     }
     video.ontimeupdate = () => { round(); keep() }

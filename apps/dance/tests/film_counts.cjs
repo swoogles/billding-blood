@@ -52,7 +52,7 @@ run(async person => {
   await until('the strip, across the picture', async () => (await box.getAttribute('class')).includes('wide'))
   check('offering only top or bottom', JSON.stringify(await p.locator('#film').getByLabel('Which corner').locator('option').allTextContents()) === '["Across the top","Across the bottom"]')
   await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).selectOption('Sweep ring')
-  // From the top right to the left. A phone's picture has no room under it above the video's own controls; full screen does.
+  // From the top right to the left. A phone's picture has no room under it; full screen does.
   const right = await box.boundingBox(), s = await screen.boundingBox()
   check('in the top right corner', right.y - s.y < 20 && s.x + s.width - right.x - right.width < 20, [right, s])
   await p.locator('#film').getByLabel('Which corner').selectOption('Bottom left')
@@ -111,11 +111,18 @@ run(async person => {
   await until('stopped', async () => await inFilm(p, 'Loop from here').count() === 1)
   await inFilm(p, 'Leave full screen').click()
   await until('out of full screen', async () => !/\bfull\b/.test(await screen.getAttribute('class')) && await over.isHidden())
-  // The browser's own full screen (as Safari's button starts it, ignoring controlslist) becomes this one.
-  await p.locator('#film video').evaluate(v => v.dispatchEvent(new Event('webkitbeginfullscreen')))
-  await until('full screen with the counts instead', async () => /\bfull\b/.test(await screen.getAttribute('class')) && await over.isVisible())
-  await inFilm(p, 'Leave full screen').click()
-  await until('out again', async () => !/\bfull\b/.test(await screen.getAttribute('class')))
+  // The controls are ours, not the browser's, so there's no full screen of the bare video to land in by mistake.
+  check("none of the browser's own", !(await film(p, 'v.controls')))
+  await at(p, 3)
+  const controls = p.locator('#film .controls')
+  await until('where it is, and how long', async () => /^0:03 \/ 0:20$/.test(await controls.locator('output').textContent()))
+  await controls.getByRole('button', { name: 'Play', exact: true }).click()
+  await until('playing, with a way to pause', async () => !(await film(p, 'v.paused')) && await controls.getByRole('button', { name: 'Pause', exact: true }).count() === 1)
+  await controls.getByRole('button', { name: 'Pause', exact: true }).click()
+  await until('paused', () => film(p, 'v.paused'))
+  await controls.getByRole('slider', { name: 'Where in the video' }).fill('8')
+  await until('moved along', async () => Math.abs(await now(p) - 8) < .2)
+  check('full screen is among them', await controls.getByRole('button', { name: 'Full screen', exact: true }).count() === 1)
 
   // Following Sky on the stage beside it: picked, named, and remembered for the piece.
   const sky = p.locator('#film .film-stage [data-dancer="7"]')
