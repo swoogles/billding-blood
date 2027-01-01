@@ -55,7 +55,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V05 | DONE | V01 | worker | grants,migrations,server-tests | plan-vault-video-V05 | vault V4 plus server/vault_grants.blood; S, 11 Blood tests and ship check passed. V06 (lead) wires identity and routes. |
 | V06 | DONE | V05 | lead | grants,auth,server-tests | plan-vault-video-V06 | Member grant routes and recipient /watch, /api/vault/received; S all good, ship check passed. V07 and V08 next. |
 | V07 | OPEN | V06 | worker | vault-ui,vault-tests | - | Share and revoke |
-| V08 | OPEN | V06,V04 | worker | grants,server-tests | - | Renewable media descriptors |
+| V08 | CLAIMED | V06,V04 | worker | grants,server-tests | plan-vault-video-V08 | Haiku on 6f4e63b; media descriptors for members and grantees per V01 section 2; S |
 | V09 | DONE | V01,V04 | worker | local-store | plan-vault-video-V09 | web/local-media.js; local_media passed Chromium and WebKit. V10 must lock per scope, measure write cost, avoid partial user files. |
 | V10 | OPEN | V09,V08 | worker | transfer | - | Resume range writes |
 | V11 | DONE | V09,V02 | worker | player,dance-tests | plan-vault-video-V11 | film.local, localError, keepOnStop in web/film.js; D plus film_local in both browsers. V12 wires Vault. |
