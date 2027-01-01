@@ -47,6 +47,8 @@ pub struct View {
     pub films: bool = false,
     /// The piece a crew link opened, for someone not signed in: they see only it (crew.blood). "" for everyone else.
     pub crew: str = "",
+    /// The crew link they came by, so a part of a video they share opens for whoever they send it to, signed in or not.
+    pub crew_path: str = "",
 }
 
 /// What a to-do says and who it's for.

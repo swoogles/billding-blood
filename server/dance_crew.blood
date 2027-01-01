@@ -27,13 +27,13 @@ priv fn crew_link_of(code: str) -> Option<(str, u64)> needs { Db } fails { DbFai
     if found.rows.is_empty() { .None } else { .Some((text_at(found.rows[0], 0), number_at(found.rows[0], 1))) }
 }
 
-/// Opening a link: it's kept in this browser, and the app opens on its piece.
-pub fn join_crew(config: Config, code: str) -> http.Response needs { Db } {
+/// Opening a link: it's kept in this browser, and the app opens on its piece, or at the part of a video the link says.
+pub fn join_crew(config: Config, code: str, query: [u8]) -> http.Response needs { Db } {
     let link = crew_link_of(code) catch { DbFailed {} => return db_down() }
     let .Some((_, seconds)) = link else {
         return page_of(404, "This link has stopped working", "", "<h1>This link has stopped working</h1><p>Ask whoever sent it for a new one.</p><p><a class=\"go\" href=\"/\">Move the Butte</a></p>")
     }
-    see("/").with_added_header("Set-Cookie", cookie(config, CREW, code, seconds.to_i64()))
+    see("/${plain_query(query)}").with_added_header("Set-Cookie", cookie(config, CREW, code, seconds.to_i64()))
 }
 
 /// What a crew link lets someone with nobody signed in have: their piece's view, videos, song and formations, only to
@@ -45,7 +45,9 @@ pub fn answer_crew(config: Config, req: http.Request, route: u32) -> Option<http
         let asked = req.param(0) ?? ""
         if route == DANCE_VIEW {
             let all = dance.View { todos: dance_todos()?, videos: dance_videos([])?, music: dance_music()?, google: google_copies() }
-            http.Response.json(200, all.for_crew(piece)).with_header("Cache-Control", "private, no-store")
+            let theirs = all.for_crew(piece)
+            theirs.crew_path = "/crew/${cookie_in(config, req, CREW)}"
+            http.Response.json(200, theirs).with_header("Cache-Control", "private, no-store")
         } else if route == DANCE_VIDEO {
             let whose = first_of(Db.query("dance-video-whose", "SELECT piece FROM dance.videos WHERE id = $$1 AND removed_at IS NULL", [t(asked)])?)
             if (whose ?? "") != piece { fail not_theirs() }

@@ -496,7 +496,7 @@ priv fn Model.ready_film(mut m: Model) {
         if v.id != id || !v.ready { continue }
         m.page.trouble = ""
         let clip = clip_in(m.dance.place.from, m.dance.place.to)
-        m.page.watch(Film { key: "video-$id", version: v.version.clone(), path: "/api/dance/videos/$id/file", title: v.title.clone(), link: "/?show=videos&video=$id", clip, within: m.song_of(v), admin: m.dance.view.admin })
+        m.page.watch(Film { key: "video-$id", version: v.version.clone(), path: "/api/dance/videos/$id/file", title: v.title.clone(), link: "${if m.dance.view.crew_path.is_empty() { "/" } else { m.dance.view.crew_path }}?show=videos&video=$id", clip, within: m.song_of(v), admin: m.dance.view.admin })
         // Formations beside a video are for site admins for now; leaders and dancers open them from the piece's music.
         if v.songOffset.is_some() && m.dance.view.admin {
             m.dance.fetching_stage = "filmstage:${v.piece}"

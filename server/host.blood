@@ -340,7 +340,7 @@ priv fn app_at(config: Config, assets: Assets, req: http.Request, route: u32, na
     // Open to visitors, as the Scala app is: each step says who may take it.
     if name == "dance" && is_dance_google(route) { return dance_google(config, req, route) }
     // A crew link brings a code of its own, for one piece, with nobody signed in.
-    if name == "dance" && route == DANCE_CREW_JOIN { return join_crew(config, first) }
+    if name == "dance" && route == DANCE_CREW_JOIN { return join_crew(config, first, req.query()) }
     if name == "dance" && signed_in(config, req, name).is_none() && answer_crew(config, req, route) is .Some(answer) { return answer.clone() }
     // A display has a key of its own, and nobody signed in.
     if name == "trmnl" && route == TRMNL_PAIR { return see("${site_url(config, "hali")}/") }
