@@ -93,8 +93,10 @@ const lasting = t => t < 60 ? `${tenths(t)} s` : clock(t)
 // `share` passes on a link, `closed` hears it was closed, `moved` which part is chosen (or null), `measured` how long
 // it is, `recounted` where its counts were moved to begin, `stepped` asks for the one before (-1) or after (1), `acted`
 // does one of the film's `actions` to the part chosen, `tool` one of its `tools` to the film, and `saved` keeps where they were.
-// `origin` finds what a film was opened from, to grow out of and shrink back into.
-export function films({ share, closed, moved, measured, recounted, stepped, acted, tool, saved, origin, remembered }) {
+// `origin` finds what a film was opened from, to grow out of and shrink back into, and `localError` hears that a film's `local`
+// file (played from its own link, never over the network) won't play. A film with `keepOnStop` keeps its part when Stop is
+// pressed: Stop only stops it repeating, and Resume or Clear (✕ on the part) come after.
+export function films({ share, closed, moved, measured, recounted, stepped, acted, tool, saved, origin, remembered, localError }) {
   let open = null
 
   function show(film) {
@@ -102,9 +104,13 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     const stepping = !!open
     close(true)
     const nudge = film.nudge ?? DEFAULT_NUDGE
+    // A `local` file is played from its own link and nothing else: no keeping, no link, no retry, no expiry.
+    const local = !!film.local, streamed = !local && !!film.stream
     // Its controls are these, not the browser's: the browser's own full screen shows nothing but the video, and not every
     // browser lets a page hide that button. Full screen here is of the screen around it, with the counts over the picture.
-    const video = make('video', { playsInline: true, preload: film.stream ? 'metadata' : 'auto', hidden: true })
+    const video = make('video', { playsInline: true, preload: streamed ? 'metadata' : 'auto', hidden: true })
+    // What's let go of when the film is, such as its listeners.
+    const listening = new AbortController()
     const atTop = make('div', { className: 'over' })
     const playing = button('▶', () => video.paused ? play() : video.pause(), { label: 'Play', className: 'play' })
     const seek = make('input', { type: 'range', min: 0, max: 1, step: .1, value: 0, label: 'Where in the video' })
@@ -161,7 +167,9 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     }
 
     // `loop` is the part chosen, [from, to], going round. `mark` is where one is to start, until its end is known.
-    let loop = film.clip?.to != null ? [film.clip.from, film.clip.to] : null, mark = null, url = '', frame = 0
+    // `repeat` is whether the part chosen goes round: it stops, but is kept, only under `keepOnStop`.
+    let loop = film.clip?.to != null ? [film.clip.from, film.clip.to] : null, mark = null, url = '', frame = 0, repeat = true
+    const repeating = () => !!loop && repeat
     const place = `film ${film.key} ${film.version}`
     const end = () => video.duration || Infinity
     const jump = t => { video.currentTime = Math.max(0, t) }
@@ -179,6 +187,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       // The video's exact end can fall between tenths.
       const duration = end()
       loop = next?.map(t => t >= duration ? duration : Math.min(duration, tenths(t))) ?? null
+      repeat = true
       mark = null
       moved(loop)
       draw()
@@ -262,19 +271,28 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     }
     // ⟲: with counts, the eight playing; without, a part's start, then its end. With a part, letting it go.
     function loopPressed() {
-      if (loop) set(null)
+      if (repeating()) stopped()
+      else if (loop) set(loop, loop[0])
       else if (counts) thisEight()
       else if (mark !== null) here()
       else { mark = tenths(video.currentTime); draw() }
     }
+    // Stop under `keepOnStop` keeps the part and pauses it, and else clears it, as it always has.
+    function stopped() {
+      if (!film.keepOnStop) return set(null)
+      repeat = false
+      video.pause()
+      draw()
+    }
     function drawLoopButton() {
-      looping.setAttribute('aria-label', loop ? 'Loop: stop' : counts ? 'Loop: repeat this 8' : mark !== null ? 'Loop: end here' : 'Loop: start here')
-      looping.textContent = loop ? '■ Stop' : mark !== null ? '⟲ End here' : '⟲ Loop'
+      looping.setAttribute('aria-label', repeating() ? 'Loop: stop' : loop ? 'Loop: resume' : counts ? 'Loop: repeat this 8' : mark !== null ? 'Loop: end here' : 'Loop: start here')
+      looping.textContent = repeating() ? '■ Stop' : loop ? '⟲ Resume' : mark !== null ? '⟲ End here' : '⟲ Loop'
       along.classList.toggle('reaching', !!loop)
-      looping.classList.toggle('on', !!loop)
+      looping.classList.toggle('on', repeating())
       looping.classList.toggle('marked', !loop && mark !== null)
       chip.hidden = !loop && mark === null
-      if (loop) chip.replaceChildren(make('span', { textContent: called(loop) }), ...doing)
+      // A part kept but not going round can be cleared, which forgets it.
+      if (loop) chip.replaceChildren(make('span', { textContent: called(loop) }), ...doing, ...(repeating() ? [] : [button('✕', () => set(null), { label: 'Clear the loop' })]))
       else if (mark !== null) chip.replaceChildren(make('span', { textContent: `Loop from ${inSong(mark)}. Tap End here where it ends.` }), button('✕', () => { mark = null; draw() }, { label: 'Cancel the loop' }))
       queueMicrotask(fit)
     }
@@ -424,7 +442,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       faded = requestAnimationFrame(step)
     }
     function drewLoop() {
-      if (loop) set(null)
+      if (loop) loopPressed()
       else if (counts) thisEight()
       else { const now = tenths(video.currentTime); set([now, Math.min(end(), now + USUAL)], now) }
       const spun = make('span', { className: 'spun', textContent: '⟲' })
@@ -484,8 +502,8 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       playing.textContent = video.paused ? '▶' : '❚❚'
       playing.setAttribute('aria-label', video.paused ? 'Play' : 'Pause')
     }
-    video.addEventListener('play', drawPlaying)
-    video.addEventListener('pause', drawPlaying)
+    video.addEventListener('play', drawPlaying, { signal: listening.signal })
+    video.addEventListener('pause', drawPlaying, { signal: listening.signal })
     panel.onfullscreenchange = panel.onwebkitfullscreenchange = () => {
       full.setAttribute('aria-label', isFull() ? 'Leave full screen' : 'Full screen')
       fit()
@@ -564,14 +582,14 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     resized.observe(screen)
     resized.observe(atTop)
     if (counts) resized.observe(screen.querySelector('.counts'))
-    video.addEventListener('loadedmetadata', fit)
+    video.addEventListener('loadedmetadata', fit, { signal: listening.signal })
     // Where each part of the song begins, on the bar.
-    video.addEventListener('loadedmetadata', () => { if (whole) along.append(...whole.ticks().map(x => make('i', { className: 'tick', style: `left: ${x * 100}%` }))) })
+    video.addEventListener('loadedmetadata', () => { if (whole) along.append(...whole.ticks().map(x => make('i', { className: 'tick', style: `left: ${x * 100}%` }))) }, { signal: listening.signal })
     // Room for what the app shows in step with the video, such as where everyone is.
     note.after(make('div', { className: 'beside' }))
 
     // Checked at every frame, since `timeupdate` comes only a few times a second. It leaves a paused video wherever it's put.
-    const round = () => { if (loop && !video.paused && video.currentTime >= loop[1]) jump(loop[0]) }
+    const round = () => { if (repeating() && !video.paused && video.currentTime >= loop[1]) jump(loop[0]) }
     const tick = () => {
       round()
       whole?.draw()
@@ -580,7 +598,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       frame = requestAnimationFrame(tick)
     }
     video.ontimeupdate = () => { round(); keep() }
-    video.onended = () => { if (loop) { jump(loop[0]); play() } else saved.set(place, 'watched') }
+    video.onended = () => { if (repeating()) { jump(loop[0]); play() } else saved.set(place, 'watched') }
     video.onpause = () => keep(true)
     let last = 0
     function keep(now) {
@@ -595,8 +613,9 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     }
     video.onerror = () => {
       if (!url) return
+      if (local) return failLocal()
       // Most likely its link ran out: a new one, at the same place.
-      if (film.stream && misses++ < AGAIN) return stream(video.readyState ? { at: video.currentTime, playing: !video.paused } : again)
+      if (streamed && misses++ < AGAIN) return stream(video.readyState ? { at: video.currentTime, playing: !video.paused } : again)
       console.error(JSON.stringify({ stage: 'film', key: film.key, detail: video.error?.message ?? '' }))
       note.hidden = false
       note.textContent = "This browser can't play it."
@@ -642,7 +661,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       use(link)
     }
     // Before the browser asks an old link for more, so it never has to fail first.
-    const stale = () => { if (film.stream && url && Date.now() > fresh) stream({ at: video.currentTime, playing: !video.paused }) }
+    const stale = () => { if (streamed && url && Date.now() > fresh) stream({ at: video.currentTime, playing: !video.paused }) }
     video.onseeking = video.onplay = stale
     video.onplaying = () => { misses = 0 }
     function release() {
@@ -651,6 +670,21 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       video.removeAttribute('src')
       video.load()
       if (old.startsWith('blob:')) URL.revokeObjectURL(old)
+    }
+    // Letting go of the video, for good: its picture and listeners stop, and its link is revoked (release).
+    function letGo() {
+      cancelAnimationFrame(frame)
+      listening.abort()
+      video.onerror = video.onended = video.ontimeupdate = video.onpause = video.onseeking = video.onplay = video.onplaying = video.onloadedmetadata = null
+      release()
+    }
+    // A local file that won't play is said so, and let go: nothing is tried over the network.
+    function failLocal() {
+      console.error(JSON.stringify({ stage: 'film-local', key: film.key, detail: video.error?.message ?? '' }))
+      letGo()
+      note.hidden = false
+      note.textContent = "This file can't be played here."
+      localError?.()
     }
     async function load() {
       const had = await keptFile(film.key)
@@ -663,7 +697,8 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       if (!gone.signal.aborted) note.textContent = WHY[status] ?? "It couldn't be loaded. Close it and try again."
       return null
     }
-    if (film.stream) stream(null)
+    if (local) use(URL.createObjectURL(film.local))
+    else if (streamed) stream(null)
     else load().then(blob => { if (blob && open === panel) use(URL.createObjectURL(blob)) })
 
     panel.onclose = () => {
@@ -674,7 +709,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       remembered?.()
       gone.abort()
       video.pause()
-      release()
+      letGo()
       panel.remove()
       if (open === panel) { open = null; closed() }
     }
