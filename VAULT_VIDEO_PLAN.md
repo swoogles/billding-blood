@@ -55,7 +55,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V05 | DONE | V01 | worker | grants,migrations,server-tests | plan-vault-video-V05 | vault V4 plus server/vault_grants.blood; S, 11 Blood tests and ship check passed. V06 (lead) wires identity and routes. |
 | V06 | DONE | V05 | lead | grants,auth,server-tests | plan-vault-video-V06 | Member grant routes and recipient /watch, /api/vault/received; S all good, ship check passed. V07 and V08 next. |
 | V07 | OPEN | V06 | worker | vault-ui,vault-tests | - | Share and revoke |
-| V08 | CLAIMED | V06,V04 | worker | grants,server-tests | plan-vault-video-V08 | Haiku on 6f4e63b; media descriptors for members and grantees per V01 section 2; S |
+| V08 | DONE | V06,V04 | worker | grants,server-tests | plan-vault-video-V08 | /media descriptors for members and recipients; links ≤300 s and grant-capped; version only after multipart. S 150 checks. |
 | V09 | DONE | V01,V04 | worker | local-store | plan-vault-video-V09 | web/local-media.js; local_media passed Chromium and WebKit. V10 must lock per scope, measure write cost, avoid partial user files. |
 | V10 | OPEN | V09,V08 | worker | transfer | - | Resume range writes |
 | V11 | DONE | V09,V02 | worker | player,dance-tests | plan-vault-video-V11 | film.local, localError, keepOnStop in web/film.js; D plus film_local in both browsers. V12 wires Vault. |
@@ -411,3 +411,13 @@ and detaches listeners on error, replacement and close. `keepOnStop` keeps the p
 that reads right in Vault. New `apps/dance/tests/film_local.cjs` asserts zero media requests after
 show(). Lead reran film, film_local, film_counts and film_medley in Chromium and WebKit: all good.
 Ship check 809 Blood, 36 suites.
+
+2027-01-01 · V08 CLAIMED → REVIEW → DONE on landing · plan-vault-video-V08, Haiku, Opus review.
+Worker 8b94e92: `server/vault_media.blood` (route 1532, member `/api/vault/items/{id}/media` behind the
+unlock) and the recipient `/api/vault/received/{grant}/media`, both `{account,item,version,bytes,mime,
+name,width,height,duration,until,url,seconds}`. `?use=stream|save|download` signs a link for at most
+300 s, capped at a grant's whole seconds left (under one → 404); other `use` → 400; `save` with no
+version → 409. `vault_publish` sets `multipart_complete`; every call follows a completed multipart
+upload, so `version = "v1:"+item` only then; direct and legacy originals stay null. Links already
+issued run up to 300 s after revocation (documented). Lead reran S (150 checks, all good) and 4
+Blood tests; ship check 813 Blood. Real storage range/CORS still V15.
