@@ -49,7 +49,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | ID | State | Needs | Role | Areas | Owner/branch | Evidence or next action |
 |---|---|---|---|---|---|---|
 | V01 | DONE | - | lead | contracts | plan-vault-video-V01 | Contracts below; signed 206 and browser probes, 7 tests passed. V02 next; V08/V10 must enforce storage gates. |
-| V02 | OPEN | - | worker | player,dance-tests | - | Configurable time nudge |
+| V02 | CLAIMED | - | worker | player,dance-tests | plan-vault-video-V02 | Sol on 0d383d3; configure both loop ends and run D |
 | V03 | OPEN | - | worker | multipart | - | Prove large upload arithmetic |
 | V04 | OPEN | - | worker | bucket-tests | - | Measure media bytes |
 | V05 | OPEN | V01 | worker | grants,migrations,server-tests | - | Grant lifecycle |
