@@ -53,7 +53,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V03 | DONE | - | worker | multipart | plan-vault-video-V03 | M and 3 Blood tests passed for simulated 20 GB; V04 next. V15 still needs controlled bucket evidence. |
 | V04 | DONE | - | worker | bucket-tests | plan-vault-video-V04 | bucket_transfer passed Chromium and WebKit; use bucketStats(key) and resetBucketStats(key) in V10/V14. V05 next. |
 | V05 | DONE | V01 | worker | grants,migrations,server-tests | plan-vault-video-V05 | vault V4 plus server/vault_grants.blood; S, 11 Blood tests and ship check passed. V06 (lead) wires identity and routes. |
-| V06 | OPEN | V05 | lead | grants,auth,server-tests | - | Recipient access boundary |
+| V06 | CLAIMED | V05 | lead | grants,auth,server-tests | plan-vault-video-V06 | Opus lead on 8537073; member and recipient routes per V01, S |
 | V07 | OPEN | V06 | worker | vault-ui,vault-tests | - | Share and revoke |
 | V08 | OPEN | V06,V04 | worker | grants,server-tests | - | Renewable media descriptors |
 | V09 | OPEN | V01,V04 | worker | local-store | - | File handles and quota |
