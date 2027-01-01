@@ -68,7 +68,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V18 | OPEN | V17 | lead | docs | - | Close out with measured limits |
 | V19 | OPEN | V15 | worker | multipart,server-tests | - | Finish a large multipart upload within patience |
 | V20 | OPEN | V15 | worker | share-in,vault-ui | - | Bound and clear share-in staging |
-| V21 | OPEN | V15 | worker | bucket-cors | - | Expose range headers in the CORS rule |
+| V21 | CLAIMED | V15 | worker | bucket-cors | plan-vault-video-V21 | Haiku on 6641660; ExposeHeaders Content-Range and Accept-Ranges, not applied |
 | V22 | OPEN | V21 | human | bucket-ops | - | Apply CORS and authorize a test bucket |
 | V23 | OPEN | V22,V19 | lead | bucket-verify | - | Verify on a controlled bucket |
 
