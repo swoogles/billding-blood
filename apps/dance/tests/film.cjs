@@ -61,6 +61,7 @@ run(async person => {
 
   // A part, shared as a link, opens at that part for whoever it's sent to.
   await film(p, 'v.pause() ?? (v.currentTime = 6)')
+  await until('there, and settled', () => film(p, 'Math.abs(v.currentTime - 6) < .05 && !v.seeking'))
   // With no counts, ⟲ on the player starts a part and ends it, outside full screen too, and nothing under the video does.
   check('no loop buttons under the video', !(await p.locator('#film').getByRole('button', { name: 'Loop from here' }).count()))
   await inFilm(p, 'Loop: start here')
