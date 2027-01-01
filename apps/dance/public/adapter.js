@@ -173,7 +173,9 @@ export function begin(own) {
     }
     location.assign(path === '/auth/signin' ? `${path}?return=${encodeURIComponent(location.pathname + location.search)}` : path)
   }
-  menu('dance', 'Move the Butte', { saved, leave })
+  menu('dance', 'Move the Butte', { saved, leave,
+    actions: () => island.querySelector('[data-pieces]') ? [{ label: 'Pieces', run: () => tell(4, 'Pieces') }] : [],
+  })
   // At /, its main app (tools/main_page.mjs), its worker is /sw.js.
   navigator.serviceWorker?.register(here('/next/sw.js')).catch(() => say('Offline use unavailable.'))
   island.addEventListener('click', e => {

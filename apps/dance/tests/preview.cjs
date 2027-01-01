@@ -118,7 +118,11 @@ run(async person => {
   await dialog.getByText(/Offline copy/).waitFor()
   await p.keyboard.press('Escape')
   await press(p, 'Home')
-  await press(p, 'Pieces')
+  check('Share stays in the bar and Pieces leaves it', (await p.locator('.bar .tabs button').allInnerTexts()).join(' ') === 'Home Videos Music Schedule Share')
+  await p.click('#apps button')
+  await p.locator('#account').getByRole('button', { name: 'Pieces', exact: true }).click()
+  await until('Account closes and opens the picker at its usual address', async () =>
+    !await p.locator('#account').isVisible() && new URL(p.url()).searchParams.get('show') === 'pieces' && (await words(p)).includes('Your pieces'))
   await p.getByRole('checkbox', { name: 'Roller Disco' }).check()
   await until('offline edit waits', has(p, '1 waiting to save'))
   await p.reload()

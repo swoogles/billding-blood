@@ -7,8 +7,9 @@ import { kept } from './outbox.js'
 
 // `forget` clears anything else the page keeps, before signing out.
 // `release` says when this device got the app's release and last looked for a newer one, and looks now (web/blood-web/start.js).
-export function menu(app, name, { saved = kept(app), forget = async () => {}, beforeLogout, leave = path => goTo(path, saved, forget, beforeLogout), display, release } = {}) {
-  return appBar(app, saved, leave, homeScreen(name, '/icon.svg'), { display, release })
+// An app can offer its own actions in Account. Ask again on each draw, including when the menu opens.
+export function menu(app, name, { saved = kept(app), forget = async () => {}, beforeLogout, leave = path => goTo(path, saved, forget, beforeLogout), display, release, actions } = {}) {
+  return appBar(app, saved, leave, homeScreen(name, '/icon.svg'), { display, release, actions })
 }
 
 // Signing out leaves nothing kept here; signing in comes back to where they are now.

@@ -36,7 +36,7 @@ function ago(at) {
 
 // `release`, where the page has one: when this device got the app's release and last looked for a newer one, as
 // `{ got, looked }`, and `look()`, which looks now and says whether one is coming.
-export function appBar(here, saved, leave, home, { display, release, drew = () => {} } = {}) {
+export function appBar(here, saved, leave, home, { display, release, actions = () => [], drew = () => {} } = {}) {
   let menu = null
   let looking = ''
   // Whether they're getting updates: when this release came, and a way to look for the next one now.
@@ -59,7 +59,8 @@ export function appBar(here, saved, leave, home, { display, release, drew = () =
     if (!menu) return
     // Through the app's sign-in, which lets someone signed in straight past. With no signal, the app itself.
     const way = a => menu.who && navigator.onLine ? `${a.url}auth/signin` : a.url
-    const allApps = here === 'home' ? [] : [made('a', { href: way({url: menu.home}) }, 'All apps')]
+    const links = actions().map(({ label, run }) => made('button', { type: 'button', onclick: () => { account.hidePopover(); run() } }, label))
+    if (here !== 'home') links.push(made('a', { href: way({url: menu.home}) }, 'All apps'))
     const mark = document.querySelector('#apps button')
     mark.dataset.asking = menu.asking || ''
     mark.setAttribute('aria-label', menu.asking ? `Account, ${menu.asking} asking to get in` : 'Account')
@@ -87,8 +88,8 @@ export function appBar(here, saved, leave, home, { display, release, drew = () =
     }).catch(err => console.error(JSON.stringify({ stage: 'alerts', detail: String(err) })))
     const install = home.offered() ? [made('button', { type: 'button', onclick: () => { account.hidePopover(); home.install() } }, 'Install this app')] : []
     account.replaceChildren(...menu.who
-      ? [made('p', {}, menu.who), ...allApps, ...(menu.admin ? [made('a', { href: menu.admin }, menu.asking ? `Who can use what (${menu.asking} asking)` : 'Who can use what'), made('a', { href: `${menu.admin}/invite` }, 'Invite people'), tell, about] : []), ...install, ...releaseLines(), act('Sign out', '/auth/logout')]
-      : [act('Sign in', '/auth/signin'), ...allApps, ...install, ...releaseLines()])
+      ? [made('p', {}, menu.who), ...links, ...(menu.admin ? [made('a', { href: menu.admin }, menu.asking ? `Who can use what (${menu.asking} asking)` : 'Who can use what'), made('a', { href: `${menu.admin}/invite` }, 'Invite people'), tell, about] : []), ...install, ...releaseLines(), act('Sign out', '/auth/logout')]
+      : [act('Sign in', '/auth/signin'), ...links, ...install, ...releaseLines()])
     if (menu.who && display) account.firstChild.after(display.panel)
     drew(menu, way, fresh)
   }

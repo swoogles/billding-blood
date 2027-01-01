@@ -11,6 +11,7 @@ impl dance_ui.Message for Action {
 pub fn draw(s: State, mut v: web.View<Msg>) {
     v.span(key: "orders", hidden: true) { v =>
         v.attr("data-serial", "${s.serial}")
+        if s.m.dance.known && !s.m.in_crew() { v.attr("data-pieces", "") }
         v.attr("data-orders", "[${std.text.join(s.orders, ",")}]")
     }
     v.el("input", key: "heard", hidden: true) { v =>
@@ -47,7 +48,6 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                 tab("music", "Music", .Songs, screen == "music", mut v)
             }
             tab("schedule", "Schedule", .Schedule, screen == "schedule", mut v)
-            if m.dance.known && !m.in_crew() { tab("pieces", "Pieces", .Pieces, screen == "pieces", mut v) }
             tab("share", "Share", .Share, false, mut v)
         }
     }
