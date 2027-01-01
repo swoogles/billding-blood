@@ -61,7 +61,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V11 | DONE | V09,V02 | worker | player,dance-tests | plan-vault-video-V11 | film.local, localError, keepOnStop in web/film.js; D plus film_local in both browsers. V12 wires Vault. |
 | V12 | DONE | V08,V11,V07 | worker | vault-ui,vault-tests | plan-vault-video-V12 | Vault player nudge+keepOnStop+renewal; recipient /watch page (watch.js); V07 on. V both browsers. V13 next. |
 | V13 | DONE | V10,V12 | worker | vault-ui,vault-tests | plan-vault-video-V13 | apps/vault/public/keep.js in both viewers; V save both browsers. V14 owes: lock test, two-account scene, watch@webkit Load-failed flake. |
-| V14 | OPEN | V13 | worker | vault-tests,bucket-tests | - | Prove zero media requests |
+| V14 | CLAIMED | V13 | worker | vault-tests,bucket-tests | plan-vault-video-V14 | Haiku on acbfa13; zero-request replay proof, plus V13 gaps (lock, two accounts, watch@webkit flake); V |
 | V15 | OPEN | V14,V03 | lead | contracts | - | Check release prerequisites |
 | V16 | OPEN | V15 | worker | migrations,multipart,server-tests,vault-ui,vault-tests | - | Raise cap together |
 | V17 | OPEN | V16 | human | devices | - | Physical device evidence |
