@@ -54,7 +54,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V04 | DONE | - | worker | bucket-tests | plan-vault-video-V04 | bucket_transfer passed Chromium and WebKit; use bucketStats(key) and resetBucketStats(key) in V10/V14. V05 next. |
 | V05 | DONE | V01 | worker | grants,migrations,server-tests | plan-vault-video-V05 | vault V4 plus server/vault_grants.blood; S, 11 Blood tests and ship check passed. V06 (lead) wires identity and routes. |
 | V06 | DONE | V05 | lead | grants,auth,server-tests | plan-vault-video-V06 | Member grant routes and recipient /watch, /api/vault/received; S all good, ship check passed. V07 and V08 next. |
-| V07 | OPEN | V06 | worker | vault-ui,vault-tests | - | Share and revoke |
+| V07 | DONE | V06 | worker | vault-ui,vault-tests | plan-vault-video-V07 | Share to specific people, confirm with warning, revoke from Shared links; hidden unless window.vaultRecipients. V passed both browsers. V12 enables. |
 | V08 | DONE | V06,V04 | worker | grants,server-tests | plan-vault-video-V08 | /media descriptors for members and recipients; links ≤300 s and grant-capped; version only after multipart. S 150 checks. |
 | V09 | DONE | V01,V04 | worker | local-store | plan-vault-video-V09 | web/local-media.js; local_media passed Chromium and WebKit. V10 must lock per scope, measure write cost, avoid partial user files. |
 | V10 | OPEN | V09,V08 | worker | transfer | - | Resume range writes |
@@ -421,3 +421,13 @@ version → 409. `vault_publish` sets `multipart_complete`; every call follows a
 upload, so `version = "v1:"+item` only then; direct and legacy originals stay null. Links already
 issued run up to 300 s after revocation (documented). Lead reran S (150 checks, all good) and 4
 Blood tests; ship check 813 Blood. Real storage range/CORS still V15.
+
+2027-01-01 · V07 CLAIMED → REVIEW → DONE on landing · plan-vault-video-V07, Haiku, Opus review.
+Worker 03ebb4c: a video's Share defaults to one email; a refused address keeps what was typed and
+shows the server's reason; the made invitation shows recipient, end day and the saved-copy warning
+before `ops.share`. Cancel then revokes it. "Anyone with the link" is a separate button on the old
+`/links` flow; photos unchanged. Shared links lists invitations, each revoked alone; 423 takes the
+locked path. Hidden unless `window.vaultRecipients === true` (one shared build; nothing sets it):
+V12 turns it on. Lead fix: the test's sheet reader waited out its timeout on a closed dialog, which
+was the "slow revoke"; now none over 1 s. 18 client Blood tests; vault/preview and vault/recipients
+all good in Chromium and WebKit; ship check 815 Blood. Warning unstyled until V12.
