@@ -246,8 +246,8 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       drawLoopButton()
       if (had) [...part.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === had || b.textContent === had)?.focus()
       if (counts) {
-        repeat.textContent = loop ? 'Stop repeating' : 'Repeat this 8'
-        repeat.setAttribute('aria-pressed', String(!!loop))
+        // With a part, the chip over the bar stops it or clears it.
+        repeat.hidden = !!loop
       }
     }
     // ⟲: a part's start, then its end; with a part, stopping it going round or starting it again.
@@ -262,8 +262,9 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       looping.classList.toggle('marked', !loop && mark !== null)
       chip.hidden = !loop && mark === null
       if (loop) chip.replaceChildren(make('span', { textContent: `⟲ ${inSong(loop[0])} – ${inSong(loop[1])} · ${lasting(loop[1] - loop[0])}` }),
+        ...(counts ? [button('Next 8', nextEight, { label: 'Add the next 8' })] : []),
         button(repeating ? 'Stop' : 'Again', goRound), button('✕', () => set(null), { label: 'Clear the loop' }))
-      else if (mark !== null) chip.replaceChildren(make('span', { textContent: `Loop from ${inSong(mark)}…` }), button('✕', () => { mark = null; draw() }, { label: 'Cancel the loop' }))
+      else if (mark !== null) chip.replaceChildren(make('span', { textContent: `Loop from ${inSong(mark)}. Tap ⟲ again where it ends.` }), button('✕', () => { mark = null; draw() }, { label: 'Cancel the loop' }))
     }
     function pass() {
       const [a, b] = loop ?? [mark ?? Math.floor(video.currentTime)]
@@ -285,7 +286,9 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     // device last chose.
     const beats = film.within?.beats
     const counts = beats ? counter(screen, { beats, marks: film.within.marks }) : null
-    const repeat = button('Repeat this 8', () => loop ? set(null) : thisEight())
+    // In full screen, beside ⟲: the eight playing, round and round.
+    const repeat = button('Repeat this 8', thisEight, { className: 'repeat-eight in-full-only' })
+    if (counts) looping.after(repeat)
     let corner = 'tr'
     if (counts && !film.admin) {
       counts.set('bounce', 'eight')
@@ -363,7 +366,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       box.onclick = () => recount(fixing.hidden)
     }
     // In full screen, over the picture: the part of the song and its hops, and repeating an eight.
-    atTop.append(make('span', { className: 'in-full' }, ...(whole ? [whole.hops()] : []), ...(counts ? [repeat] : [])))
+    atTop.append(make('span', { className: 'in-full' }, ...(whole ? [whole.hops()] : [])))
     function fullScreen(on) {
       if (!on) {
         if (document.fullscreenElement) document.exitFullscreen().catch(() => {})

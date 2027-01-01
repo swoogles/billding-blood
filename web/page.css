@@ -244,9 +244,11 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film .controls .loop-button.marked { color: #ffb703; outline: 2px dashed #ffb703; outline-offset: -6px }
 #film .along .stretch { position: absolute; top: 50%; height: 12px; transform: translateY(-50%); border-radius: 6px; background: rgba(255,183,3,.4); outline: 2px solid #ffb703; pointer-events: none }
 #film .along .end { position: absolute; top: 50%; width: 14px; min-width: 0; height: 30px; min-height: 0; margin-left: -7px; padding: 0; transform: translateY(-50%); border: 2px solid #000; border-radius: 5px; background: #ffb703; touch-action: none; cursor: ew-resize }
-#film .loop-chip { position: absolute; left: 50%; bottom: 68px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px; border: 1.5px solid #ffb703; border-radius: 20px; color: #fff; background: rgba(0,0,0,.65); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap }
+#film .loop-chip { position: absolute; left: 50%; bottom: 68px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 14px; border: 1.5px solid #ffb703; border-radius: 20px; color: #fff; background: rgba(0,0,0,.65); font-weight: 600; font-variant-numeric: tabular-nums }
+#film .loop-chip span { flex: 1 1 auto; min-width: 0 }
 #film .loop-chip button { min-height: 32px; height: 32px; padding: 0 12px; color: #fff; background: none; border: 1.5px solid rgba(255,255,255,.6); border-radius: 16px }
-#film .screen.banded :is(.loop-chip, .along .end) { display: none }
+#film .screen.banded :is(.loop-chip, .along .end, .repeat-eight) { display: none }
+#film .controls .repeat-eight { width: auto; height: 32px; min-height: 32px; padding: 0 12px; border: 1.5px solid rgba(255,255,255,.6); border-radius: 16px; font-size: 14px; font-weight: 600; white-space: nowrap }
 /* A phone held upright, in full screen: the band under a wide picture has the part, its buttons and the speeds. */
 #film .band { position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 14px; overflow: auto; color: #fff }
 #film .band .span:not([hidden]) { margin: 0; font-size: 22px }
