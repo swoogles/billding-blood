@@ -33,7 +33,7 @@ e2e/all.cjs` (84 runs, ~150 s) before shipping; one run each, with the runner's 
 3. [x] **Lines, OpenSpaces, Dance** (live updates; Dance has music, a stage and a dozen canvas suites). All three done.
 4. [x] **Physics, Traffic**: keep their drawing modules; only the page around them, if at all.
 5. [ ] **What's left is in `BLOOD_WEB_TASKS.md`**: small tasks (T1–T10) any agent can take one at a time, and the list the lead keeps.
-   Done already: an Update button, looking again when shown or back online, one shared way for a page's JS to tell its island something (`teller` in `web/blood-web/start.js`, a hidden `v.field` on the island's side), `web/blood-web/bar.css`, push in both
+   Done already: new releases taken by reloading open pages (no Update button), looking again when shown or back online, one shared way for a page's JS to tell its island something (`teller` in `web/blood-web/start.js`, a hidden `v.field` on the island's side), `web/blood-web/bar.css`, push in both
    workers, the sign-out warning (`warnPending`) for Lists, Feasts, Sayings, TRMNL and OpenSpaces, links into another app (`data-app`).
    Every page with a bar now loads `web/blood-web/bar.css` (T12) and keeps only what's its own; Dance and Lines have no shared bar.
    Moving it turned up rules that never applied, because `:is(.actions, #apps)` gave the base rule the id's weight; they were

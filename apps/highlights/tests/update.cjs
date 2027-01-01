@@ -53,14 +53,12 @@ async function until(what, f, ms = 8000) {
     await p.reload()
     await until('and opens again, whole', async () => await says(all[0].title) && await says(all[0].file))
 
-    // Its code comes after all: the next visit takes the whole release, and the one after shows it.
+    // Its code comes after all: the open reader, looked at again, takes the whole release and reloads onto it by itself.
     fs.renameSync(`${dir}/highlights.wasm.away`, `${dir}/highlights.wasm`)
     fs.renameSync(`${dir}/highlights.wasm.gz.away`, `${dir}/highlights.wasm.gz`)
-    await p.reload()
+    await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await until('once all of it comes, the next release is kept in place of the last', async () => await kept() === 'highlights-next')
-    await until('the open reader offers the new release', () => p.getByRole('button', { name: 'Update', exact: true }).isVisible())
-    await p.getByRole('button', { name: 'Update', exact: true }).click()
-    await until('and opens on its own newest', async () => await says(all[1].title) && !(await says(all[0].title)))
+    await until('and the open reader reloads onto it', async () => await says(all[1].title) && !(await says(all[0].title)))
   } catch (e) {
     bad++
     console.log('stopped:', e)

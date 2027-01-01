@@ -3,6 +3,8 @@
 import { menu } from './menu.js'
 import { kept } from './outbox.js'
 
+const EVERY = 5 * 60_000 // how often an open page asks for a new release
+
 // Where this is the app's main page (tools/main_page.mjs), it's at / while its files stay in /next/: what it was built to call
 // /next/index.html is / now, and its worker is the one at /. Addresses the island goes to are taken there too.
 const moved = new URL(import.meta.url).pathname.startsWith('/next/') && !location.pathname.startsWith('/next/')
@@ -57,17 +59,20 @@ export function start({ app, name, worker: built, cache, warnPending = false, fo
   if (left && !location.search && bar.fromAnotherApp()) { history.replaceState(null, '', left); dispatchEvent(new PopStateEvent('popstate')) }
   keepPlace()
   const sw = navigator.serviceWorker
-  // Ignore first install, including a handoff from an earlier worker. An update is taken on reload.
-  if (sw?.controller?.scriptURL === new URL(worker, location.href).href) {
-    sw.addEventListener('controllerchange', () => {
-      if (!sw.controller) return
-      const update = document.createElement('button')
-      update.type = 'button'
-      update.textContent = 'Update'
-      update.onclick = () => location.reload()
-      document.getElementById('apps')?.prepend(update)
-    }, { once: true })
-  }
+  // A new release takes over as soon as all of it has come (sw.js), and an open page reloads onto it: almost nothing here is hurt by
+  // that, and writes wait in the worker's queue. Only what's being typed is waited for. A first install, including a handoff from an
+  // earlier worker, isn't a new release.
+  const ours = new URL(worker, location.href).href
+  let was = sw?.controller?.scriptURL
+  sw?.addEventListener('controllerchange', () => {
+    const now = sw.controller?.scriptURL
+    if (was !== ours || now !== ours) { was = now; return }
+    const typing = document.activeElement?.matches('textarea, input:not([type=checkbox], [type=radio], [type=button], [type=submit])')
+    if (!typing) { location.reload(); return }
+    const later = () => location.reload()
+    document.activeElement.addEventListener('blur', later, { once: true })
+    document.addEventListener('visibilitychange', later, { once: true })
+  })
   // A link with data-app goes to that path in another of these apps, at the address the bar has for it, through its sign-in.
   document.addEventListener('click', e => {
     const a = e.target.closest?.('a[data-app]')
@@ -80,10 +85,18 @@ export function start({ app, name, worker: built, cache, warnPending = false, fo
   }, true)
   // Looking again when the page is shown again, or the connection is back: blood-web has no event for either, so an island that wants
   // to puts a hidden button in a [data-look] part, and it's pressed.
-  const look = () => { if (document.visibilityState === 'visible') for (const b of document.querySelectorAll('[data-look] button')) b.click() }
+  // Those are also when to ask for a new release, and every few minutes while the page is in sight.
+  let reg = null
+  const release = () => reg?.update().catch(() => {}) // no signal: next time
+  const look = () => {
+    if (document.visibilityState !== 'visible') return
+    for (const b of document.querySelectorAll('[data-look] button')) b.click()
+    release()
+  }
   document.addEventListener('visibilitychange', look)
   addEventListener('online', look)
-  navigator.serviceWorker?.register(worker).catch(err => console.error(JSON.stringify({ stage: 'worker', detail: String(err) })))
+  setInterval(() => { if (document.visibilityState === 'visible') release() }, EVERY)
+  sw?.register(worker, { updateViaCache: 'none' }).then(r => { reg = r }, err => console.error(JSON.stringify({ stage: 'worker', detail: String(err) })))
 }
 
 /**
