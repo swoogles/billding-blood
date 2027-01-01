@@ -50,7 +50,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 |---|---|---|---|---|---|---|
 | V01 | DONE | - | lead | contracts | plan-vault-video-V01 | Contracts below; signed 206 and browser probes, 7 tests passed. V02 next; V08/V10 must enforce storage gates. |
 | V02 | DONE | - | worker | player,dance-tests | plan-vault-video-V02 | D and ship check passed (791 Blood, 34 browser suites). Both handles honor nudge; V12 sets 1 s in Vault. |
-| V03 | CLAIMED | - | worker | multipart | plan-vault-video-V03 | Sol on 72ba3e2; simulate 20 GB and verify M plus Blood tests |
+| V03 | DONE | - | worker | multipart | plan-vault-video-V03 | M and 3 Blood tests passed for simulated 20 GB; V04 next. V15 still needs controlled bucket evidence. |
 | V04 | OPEN | - | worker | bucket-tests | - | Measure media bytes |
 | V05 | OPEN | V01 | worker | grants,migrations,server-tests | - | Grant lifecycle |
 | V06 | OPEN | V05 | lead | grants,auth,server-tests | - | Recipient access boundary |
@@ -361,3 +361,9 @@ Next V02; V05 can start independently. Keep unsupported storage paths disabled.
 databases after the old template lacked Dance's seconds column. Verified both handles' descriptions,
 0.5 s default, 1 s override, 0.1 s fine steps, zero/duration bounds and counts. Ship check passed
 791 Blood tests and 34 browser suites. Next V03; V12 opts Vault into one-second steps.
+
+2027-01-01 · V03 CLAIMED → REVIEW → DONE on landing · plan-vault-video-V03, Sol, Astra review.
+Worker 58574c2: 2,385 parts over three pages, offsets beyond 4 GiB, gap, lost reply, stale tag
+and ordering passed M and `blood test server/vault_uploads_tests.blood`. Ship check: 793 Blood,
+5 browser suites. No arithmetic blocker found. V04 next; V15 must verify real storage before
+raising the unchanged 4 GB cap.
