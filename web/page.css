@@ -242,9 +242,10 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film .loop-chip button { min-height: 32px; height: 32px; padding: 0 12px; color: #fff; background: none; border: 1.5px solid rgba(255,255,255,.6); border-radius: 16px }
 #film .controls output { flex: none; min-width: 0; font-size: 14px; color: #fff }
 /* In full screen the bar has a row of its own, the whole width, whatever buttons there are: they go on the row under it. */
-#film .screen.full .controls { flex-wrap: wrap; row-gap: 0 }
-#film .screen.full .controls .along { order: -1; flex: 1 0 100% }
-#film .screen.full .controls .time { margin-left: auto }
+/* The time bar always has a row of its own, the whole width, with the buttons under it: never squeezed between them. */
+#film .controls { flex-wrap: wrap; row-gap: 0 }
+#film .controls .along { order: -1; flex: 1 0 100% }
+#film .controls .time { margin-left: auto }
 #film .hops { display: flex; align-items: center; gap: 6px; flex: none; max-width: 100%; min-width: 0 }
 #film .over .mark { color: #fff; font-weight: 700; text-shadow: 0 1px 3px #000 }
 #film .along .tick { position: absolute; top: 50%; width: 2px; height: 14px; margin-left: -1px; transform: translateY(-50%); background: #fff; opacity: .8; pointer-events: none }

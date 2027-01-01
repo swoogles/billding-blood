@@ -165,9 +165,12 @@ run(async person => {
   await shot(p, 'dance-film-loop-sideways')
   await chip.getByRole('button', { name: 'Clear the loop' }).click()
   await until('cleared', async () => await chip.isHidden() && await dock.getByRole('button', { name: 'Loop: repeat this 8' }).count() === 1)
-  // The bar is always the whole width: sideways, and upright on a short phone.
+  // The bar is always the whole width, in full screen or not: sideways, and upright on a short phone.
   const wide = async () => { const a = await dock.locator('.along').boundingBox(), s = await screen.boundingBox(); return a.width >= s.width - 40 }
   await until('the whole width, sideways', wide)
+  await inFilm(p, 'Leave full screen').click()
+  await until('the whole width, out of full screen', wide)
+  await inFilm(p, 'Full screen').click()
   await p.setViewportSize({ width: 400, height: 700 })
   await until('upright on a short phone', async () => await dock.getByRole('button', { name: 'Loop: repeat this 8' }).isVisible())
   await until('the whole width, upright', wide)
