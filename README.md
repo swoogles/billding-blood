@@ -46,6 +46,10 @@ One app's own:
 
 ## Picking up work in OpenCode
 
+Use `@resumable-plan` to create a task tracker or resume a delegated batch. Example:
+`@resumable-plan run one batch from VAULT_VIDEO_PLAN.md using its worker models`.
+For a read-only preview, run `node .opencode/skills/resumable-plan/ready.mjs VAULT_VIDEO_PLAN.md`.
+
 Run `/billd` to find, test and ship one ready task. Run it again for the next one.
 Give it a scope to keep it on one topic: `/billd VAULT_PLAN.md`, `/billd apps/list/`,
 `/billd T6` or `/billd offline sync`. It skips claimed work and respects approval gates.

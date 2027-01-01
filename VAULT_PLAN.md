@@ -1,5 +1,9 @@
 # Vault: plan and checklist
 
+**Long videos:** [VAULT_VIDEO_PLAN.md](VAULT_VIDEO_PLAN.md) owns recipient access, local replay,
+resumable downloads, loop controls, the move from 4 to 20 GB and long-video device checks.
+It has its own resume rules and can proceed independently of the first release's human checks.
+
 A private photo and video vault for the family, at `vault.billdingsoftware.com`. It is like Google Photos' locked
 folder without the paranoia: a fingerprint unlocks it, and then it stays out of the way.
 
@@ -23,7 +27,7 @@ and writes a line in the log at the bottom.
 | Shows who | "Added by" on each item. The list of share links says who made each. |
 | Look | Name "Vault", a plain icon, listed with the other apps. |
 | Claude/MCP | None. Never add Vault to the MCP allowlist. |
-| Later, not now | Albums, still frames, clips without sound, GIFs, photo crop, links only signed-in people can open, pinning for offline, a smaller playback copy. Clips from a loop were moved forward to 11d–11f at Bill's request (2026-12-31). |
+| Later, not now | Albums, still frames, clips without sound, GIFs, photo crop, a smaller playback copy. Clips from a loop moved to 11d–11f. Recipient sharing and local reuse moved to VAULT_VIDEO_PLAN.md. |
 
 ## Rules for every session
 
@@ -315,8 +319,7 @@ Design shared media APIs so these need no rewrite.
 - [ ] Extract a still frame.
 - [ ] Export a selected interval as a GIF.
 - [ ] Photo crop and rotate, saved as a new item.
-- [ ] Member-only sharing: links only signed-in members can open.
-- [ ] Explicit offline pinning (`web/files.js` keeps big files).
+Recipient sharing and explicit local saves now have a separate tracker above. Fully offline Vault unlock remains deferred.
 
 ## Log
 
