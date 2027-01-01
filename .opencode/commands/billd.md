@@ -8,6 +8,36 @@ Do one documented task in this repository, from discovery through verification. 
 
 Optional scope: $ARGUMENTS
 
+## First choice: published resumable plans
+
+Read README.md and AGENTS.md. Fetch `origin/main`. From the repository root run
+`node .opencode/skills/resumable-plan/ready.mjs --main`. This reads the fetched `BILLD_QUEUE.txt`
+and trackers even in a stale checkout. Use the script from fetched main if the local version differs.
+Each line is an alternative for **one** invocation, in queue then row order. With no scope, take the
+first eligible line. With scope, take the first matching eligible line. Inspect the full plan from
+`git show origin/main:<path>` including gates, task brief, log and prerequisites. An explicit ID must
+be eligible. Never route around a queue gate via generic discovery. Report invalid trackers and stop.
+
+1. Check worktrees, branches, outstanding releases and claims before choosing. Confirm the gap in current
+   code. Skip overlapping live claims, including areas held by work absent from main. Never assume an
+   old branch is abandoned. Resume an incomplete release before building on it. If all queued options
+   are exhausted, use ordinary discovery below, excluding queued trackers and their duplicate references.
+   For an explicit queued path or ID with no eligible match, explain the gate and stop.
+2. Run as the lead for this single task. Read the `resumable-plan` skill. Use its deterministic
+   `plan-<slug>-<ID>` claim (Vault video slug `vault-video`) in a fresh worktree. Record CLAIMED locally.
+   Lead rows are yours; for worker rows follow the plan's authorized model policy and delegate only
+   that task when requested. Otherwise implement it yourself. Never start a batch. Announce the ID and checks.
+3. Verify, review and commit the change. Record tests, outcome and next action in the row and dated log.
+   For this sequential workflow stage DONE with the verified change in the same release; it takes effect
+   on main only when landed. Use the task ID in the commit subject so future agents can find it after
+   rebasing. If blocked, publish just the BLOCKED handoff with a precise recovery step; preserve partial
+   code separately. Run `node .opencode/skills/resumable-plan/ready.mjs --queue` before shipping.
+4. Ship per AGENTS.md, including the tracker. Fetch again, verify the row on main, Fly and health.
+   Re-run `--main`, report the landed commit and next eligible line or remaining gates, then stop.
+   Distinguish local, pushed and live states on failure.
+
+## Ordinary discovery for other work
+
 1. Read README.md and AGENTS.md. Fetch `origin/main`, check `git worktree list` and local and remote branches for
    claims. Search the fetched tree with `git ls-tree -r --name-only origin/main` and `git grep -nEi` across directories.
    Look for plans, task lists, handoffs, specs, trackers, unchecked boxes, open rows, "Resume here", next steps and

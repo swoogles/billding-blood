@@ -46,6 +46,12 @@ One app's own:
 
 ## Picking up work in OpenCode
 
+Run `/billd-plan <feature description>` to break work into testable tasks and publish the tracker
+on `main`. Run `/billd` repeatedly, even in fresh sessions. Each invocation takes one eligible task
+from [BILLD_QUEUE.txt](BILLD_QUEUE.txt) in file order, ships its progress with the change and reports
+what comes next. `/billd VAULT_VIDEO_PLAN.md` stays within one plan. After fetching, preview the
+sequential choices with `node .opencode/skills/resumable-plan/ready.mjs --main`.
+
 Use `@resumable-plan` to create a task tracker or resume a delegated batch. Example:
 `@resumable-plan run one batch from VAULT_VIDEO_PLAN.md using its worker models`.
 For a read-only preview, run `node .opencode/skills/resumable-plan/ready.mjs VAULT_VIDEO_PLAN.md`.

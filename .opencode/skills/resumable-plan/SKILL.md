@@ -5,7 +5,7 @@ description: Create or resume a file-backed implementation plan with small testa
 
 ## Choose the mode from the request
 
-- **Plan**: write or revise the tracker, validate it and report the first batch. Stop before assigning implementation. Preserve completed IDs, evidence, unrelated gates and active claims.
+- **Plan**: write or revise the tracker, validate and publish it as below, and report the first batch. Stop before assigning implementation. Preserve completed IDs, evidence, unrelated gates and active claims.
 - **Status**: reconcile evidence read-only and report what can run, what's in progress and what's blocked.
 - **Run/resume**: respect the requested IDs and batch limit. Delegate only when authorized. Use the model policy below when the user requested these models (including by invoking a plan that specifies them explicitly); otherwise respect the host's model selection rules. A solo run follows the same ownership and completion rules.
 
@@ -28,6 +28,20 @@ Verify with <command and positive/negative assertions>. Stop if <specific ambigu
 ```
 
 Give each ID a heading like A1. Include a dated append-only log: ID, transition, branch/model, tests, commit or blocker and precise next action. Keep private session IDs, credentials and personal data out of public files. Run `node <skill-directory>/ready.mjs <tracker>` after edits. Inspect actual diffs for overlap too. The script lists candidates; it cannot reserve them.
+
+## Publish for `/billd`
+
+Unless the user requests a draft, work from fresh `origin/main` in a new worktree. Put the tracker in a
+tracked Markdown file. Include a resume instruction (`/billd <path>`), context that would otherwise be lost
+with the chat, and any approved delegation policy. Use document order for sequential priority. Put unresolved
+decisions behind explicit human or blocked prerequisites. Append its repository-relative path once to
+`BILLD_QUEUE.txt` unless another priority was requested. Never duplicate the task states there.
+
+Run `node .opencode/skills/resumable-plan/ready.mjs --queue` and check the first task makes sense.
+Commit tracker, links and queue together; `node tools/ship.mjs ship` per AGENTS.md. Fetch again and verify
+the tracker with `git show origin/main:<path>` and the queue with `node .opencode/skills/resumable-plan/ready.mjs --main`.
+Report publication failures explicitly. `/billd` uses the sequential rules in `.opencode/commands/billd.md`;
+the batch rules below apply to explicitly requested batch runs.
 
 ## Assign and resume
 
