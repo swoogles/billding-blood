@@ -14,6 +14,11 @@ body { height:100dvh; display:grid; grid-template:"page page" minmax(0,1fr) "bar
 #dance .card p { white-space:pre-line }
 #dance .card .line { margin-top:8px }
 #dance small { display:block; color:var(--soft) }
+#dance .making::after { content:""; display:inline-block; width:.8em; height:.8em; margin-left:.5em; vertical-align:middle; border:2px solid var(--edge); border-top-color:var(--purple); border-radius:50% }
+@media (prefers-reduced-motion:no-preference) {
+  html:not([data-motion=Minimal]) #dance .making::after { animation:making 1s linear infinite }
+}
+@keyframes making { to { transform:rotate(1turn) } }
 #dance .strip { display:flex; position:relative; overflow:hidden; border-radius:12px 12px 0 0; height:clamp(56px,14vw,80px); background:var(--plum) }
 #dance .strip button { flex:1; padding:0; border:none; border-radius:0; color:var(--card); background:transparent center/cover }
 #dance .strip button:focus-visible { outline:3px solid var(--sun); outline-offset:-3px }

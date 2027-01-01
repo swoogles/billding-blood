@@ -106,7 +106,7 @@ priv fn row(r: dance_ui.Row<Action>, mut v: web.View<Msg>) {
             }
             if beside is .Some(b) { button(b, mut v) }
         },
-        .Recording { place, label, detail, progress, percent, duration, ticks, index, beside } => {
+        .Recording { place, label, detail, making, progress, percent, duration, ticks, index, beside } => {
             if !place.is_empty() {
                 v.attr("data-playback", place)
                 v.div(key: place, class: "strip") { v =>
@@ -129,7 +129,7 @@ priv fn row(r: dance_ui.Row<Action>, mut v: web.View<Msg>) {
                 v.button("pick", label, .Press(.Watch(index)), class: "choice")
                 if beside is .Some(b) { button(b, mut v) }
             }
-            if !detail.is_empty() { v.el("small") { v => v.text(detail) } }
+            if !detail.is_empty() { v.el("small", class: if making { "making" } else { "" }) { v => v.text(detail) } }
             if !progress.is_empty() { v.el("small", key: "progress") { v => v.text(progress) } }
         },
         .Pick { label, after, detail, msg, beside } => {
