@@ -4,6 +4,7 @@
   "short_name": "Vault",
   "description": "Private photos and videos",
   "share": "files",
+  "shareMost": 4000000000,
   "offline": [],
   "accent": "indigo"
 }

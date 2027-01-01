@@ -160,7 +160,7 @@ pub struct Told { pub what: str, pub status: u64 = 0, pub body: str = "" }
 priv struct Progress { label: str = "", done: u64 = 0, total: u64 = 0 }
 
 @derive(std.Json)
-priv struct SharedIn { handle: str = "", names: Vec<str> = [] }
+priv struct SharedIn { handle: str = "", names: Vec<str> = [], refused: str = "" }
 
 /// What adapter.js is given to send: the files it holds under `handle`, as web/sending.js takes them.
 @derive(std.Json)
@@ -249,7 +249,7 @@ pub const HOME: str = "/next/index.html"
 pub const LIST: str = "/api/vault"
 pub const ITEMS: str = "/api/vault/items"
 pub const UPLOADS: str = "/api/vault/uploads"
-/// Originals up to 4 GB each.
+/// Originals up to 4 GB each. The same cap for files shared in: web/apps/vault/app.json's `shareMost`.
 pub const MOST: u64 = 4000000000
 
 /// How often an open vault lists itself again, in seconds, so thumbnail links (good for five minutes at least) never run out; and
@@ -306,6 +306,15 @@ pub fn why(e: web.NetError) -> str {
 
 pub fn why_of(status: u64, words: str) -> str {
     if status == 0 || status == 504 { OFFLINE } else if words.trim().is_empty() || words.len() > 200 { "That didn't work ($status). Try again." } else { words.trim() }
+}
+
+/// Why the share sheet's files weren't kept (web/parts/share-in.js): one was over the most an original may be, or the device has no room.
+pub fn refused_why(why: str) -> str {
+    match why {
+        "big" => "Not added: one is over ${MOST / 1000000000} GB, the most Vault keeps for an original. Nothing was kept.",
+        "room" => "Not added: this device doesn't have room to keep them first. Nothing was kept.",
+        _ => "Not added: they couldn't be kept on this device. Nothing was kept.",
+    }
 }
 
 /// "Photo" or "Video" when it has no name.
@@ -487,9 +496,10 @@ priv fn State.sent(mut s: State, status: u64, body: str, mut c: web.Cmds<Msg>) {
     s.progress = ""
     let n = s.added
     let good = status >= 200 && status < 300
-    if good && !s.shared.is_empty() {
+    // What the share sheet left is kept only until it's sent: one that didn't go is dropped too, not offered again.
+    if !s.shared.is_empty() {
         s.shared = ""
-        s.bridge.shared.again("done")
+        s.bridge.shared.again(if good { "done" } else { "drop" })
     }
     if good { s.say("Added ${std.num.max(n, 1)}. Delete them from your phone's gallery if you don't want them there too.") }
     else { s.say("Added $n before stopping. ${if status == 423 { "Unlock to continue." } else { why_of(status, body) }}") }
@@ -544,7 +554,10 @@ priv fn State.heard(mut s: State, t: Told, mut c: web.Cmds<Msg>) {
         },
         "shared-in" => {
             let .Ok(got) = try std.json.decode<SharedIn>(t.body) else { return }
-            if got.handle.is_empty() { return }
+            if got.handle.is_empty() {
+                if !got.refused.is_empty() { s.say(refused_why(got.refused)) }
+                return
+            }
             s.shared = got.handle.clone()
             s.ask = .Shared(txt.first_chars(std.text.join(got.names, ", "), 300))
         },
@@ -675,6 +688,8 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Cancel => {
             // An invitation not yet passed on is taken back, so no live link is left that nobody was sent.
             if s.ask is .Sent(made) { s.asked.fetch(mut c, Did.Revoked.key(), web.Request.delete("$LIST/grants/${made.id}")) }
+            // A share that's turned down is dropped with it, as a failed send is (web/photos.js sharedDone).
+            if s.ask is .Shared(_) { s.shared = ""; s.bridge.shared.again("drop") }
             s.ask = .Nothing
             s.invite_email = ""
             s.invite_error = ""

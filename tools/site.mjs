@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { highlights, shineAt } from './highlights.mjs'
 import { siteApps } from './apps.mjs'
 import { checkColors, colors, themeCss, tones } from './theme.mjs'
-import { withParts } from './parts.mjs'
+import { withParts, shareInFor } from './parts.mjs'
 import { MAIN, folderOf } from './main_page.mjs'
 
 const apps = siteApps()
@@ -78,6 +78,6 @@ for (const app of apps) {
   ]
   const hash = createHash('sha256')
   for (const [path, file] of files) hash.update(path).update(fs.readFileSync(file))
-  fs.writeFileSync(`${to}/sw.js`, fs.readFileSync('web/parts/push.js', 'utf8') + fs.readFileSync('web/parts/share-in.js', 'utf8') + fs.readFileSync('web/sw.js', 'utf8')
+  fs.writeFileSync(`${to}/sw.js`, fs.readFileSync('web/parts/push.js', 'utf8') + shareInFor(about, from) + fs.readFileSync('web/sw.js', 'utf8')
     .replace("'BUILD'", `'${hash.digest('hex').slice(0, 12)}'`).replace("['FILES']", JSON.stringify(files.map(([path]) => path))))
 }

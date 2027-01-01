@@ -297,3 +297,18 @@ test "shared links lists each invitation beside the public ones, and revoking on
     on(mut s, .Done(.Revoked, reply(204u16, "")), mut web.Cmds.new<Msg>())
     assert s.said.starts_with("Stopped the invitation") && requests(s, 3) == ["GET /api/vault/grants"]
 }
+
+test "a share the device refuses says why and offers nothing; one that's turned down or fails is dropped, not offered again" {
+    let s = open_with([])
+    on(mut s, told("shared-in", 200, "{\"handle\":\"\",\"names\":[],\"refused\":\"big\"}"), mut web.Cmds.new<Msg>())
+    assert s.said.starts_with("Not added: one is over 4 GB") && s.ask == .Nothing && s.shared.is_empty()
+    let offered = "{\"handle\":\"h1\",\"names\":[\"a.png\"],\"refused\":\"\"}"
+    on(mut s, told("shared-in", 200, offered), mut web.Cmds.new<Msg>())
+    assert s.shared == "h1" && s.ask != .Nothing
+    on(mut s, .Cancel, mut web.Cmds.new<Msg>())
+    assert s.shared.is_empty() && s.bridge.shared.body == "drop" && s.ask == .Nothing
+    on(mut s, told("shared-in", 200, offered), mut web.Cmds.new<Msg>())
+    on(mut s, .Submit(web.Form.new()), mut web.Cmds.new<Msg>())
+    on(mut s, told("sent", 500, "Nope."), mut web.Cmds.new<Msg>())
+    assert s.shared.is_empty() && s.bridge.shared.body == "drop" && s.busy == .Idle
+}

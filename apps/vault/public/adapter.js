@@ -86,9 +86,19 @@ const ops = {
     try { await navigator.clipboard.writeText(link); told('shared', 'copied') }
     catch { told('shared', 'shown') }
   },
+  // Done, or dropped (cancelled, or a send that failed): what was kept is forgotten. Asked, it's offered, and a share the device
+  // refused (web/parts/share-in.js) says why, once, from the address it came back to.
   async shared(body) {
-    if (body === 'done') return sharedDone()
-    told('shared-in', JSON.stringify(await sharedIn()), 200)
+    if (body === 'done' || body === 'drop') return sharedDone()
+    const url = new URL(location.href)
+    let refused = ''
+    if (url.searchParams.get('shared') === '0') {
+      refused = url.searchParams.get('why') || 'failed'
+      url.searchParams.delete('shared')
+      url.searchParams.delete('why')
+      history.replaceState(null, '', url)
+    }
+    told('shared-in', JSON.stringify({ ...(await sharedIn()), refused }), 200)
   },
 }
 

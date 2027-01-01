@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { checkColors, themeCss } from './theme.mjs'
-import { withParts } from './parts.mjs'
+import { withParts, shareInFor } from './parts.mjs'
 import { MAIN, placeMain } from './main_page.mjs'
 import { shineAt } from './highlights.mjs'
 
@@ -48,7 +48,8 @@ export function site({ name, site, publicDir, module, icons, css, own = [], cach
     fs.copyFileSync('web/blood-web/bar.css', `${site}/bar.css`)
   }
   // Pushes and the share sheet's files are answered by every worker the same way (web/parts), whatever the app.
-  fs.writeFileSync(`${site}/sw.js`, fs.readFileSync('web/parts/push.js', 'utf8') + fs.readFileSync('web/parts/share-in.js', 'utf8') + fs.readFileSync('web/blood-web/sw.js', 'utf8').replace("'NAME'", JSON.stringify(cache)).replace("['KEPT']", JSON.stringify(kept)).replace("['QUEUED']", JSON.stringify(queued)))
+  const said = JSON.parse(fs.readFileSync(`web/apps/${icons}/app.json`, 'utf8'))
+  fs.writeFileSync(`${site}/sw.js`, fs.readFileSync('web/parts/push.js', 'utf8') + shareInFor(said, icons) + fs.readFileSync('web/blood-web/sw.js', 'utf8').replace("'NAME'", JSON.stringify(cache)).replace("['KEPT']", JSON.stringify(kept)).replace("['QUEUED']", JSON.stringify(queued)))
   for (const f of ['icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) fs.copyFileSync(`web/apps/${icons}/${f}`, `${site}/${f}`)
   fs.copyFileSync(module, `${site}/${name}.wasm`)
   checkColors(fs.readFileSync(`${site}/${css}`, 'utf8'), own)
