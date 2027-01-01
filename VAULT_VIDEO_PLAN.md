@@ -50,7 +50,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 |---|---|---|---|---|---|---|
 | V01 | DONE | - | lead | contracts | plan-vault-video-V01 | Contracts below; signed 206 and browser probes, 7 tests passed. V02 next; V08/V10 must enforce storage gates. |
 | V02 | DONE | - | worker | player,dance-tests | plan-vault-video-V02 | D and ship check passed (791 Blood, 34 browser suites). Both handles honor nudge; V12 sets 1 s in Vault. |
-| V03 | OPEN | - | worker | multipart | - | Prove large upload arithmetic |
+| V03 | CLAIMED | - | worker | multipart | plan-vault-video-V03 | Sol on 72ba3e2; simulate 20 GB and verify M plus Blood tests |
 | V04 | OPEN | - | worker | bucket-tests | - | Measure media bytes |
 | V05 | OPEN | V01 | worker | grants,migrations,server-tests | - | Grant lifecycle |
 | V06 | OPEN | V05 | lead | grants,auth,server-tests | - | Recipient access boundary |
