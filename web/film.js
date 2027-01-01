@@ -85,8 +85,8 @@ const WHOLE = 'inset(0px 0px 0px 0px round 0px)'
 // How far two quick taps on a side of the picture hop, in seconds, and how quick they must be, in milliseconds.
 const HOP = 5, TAPS = 300
 // How far a finger goes across the picture, in pixels, to step to the film before or after. A finger going round
-// at least ROUND of a circle, and DRAWN pixels, draws a loop. How long the loop's ends reach out once one starts, in ms.
-const SWIPE = 60, ROUND = 1.6 * Math.PI, DRAWN = 80, REACH = 3000
+// at least ROUND of a circle, and DRAWN pixels, draws a loop.
+const SWIPE = 60, ROUND = 1.6 * Math.PI, DRAWN = 80
 
 // "1.2 s", or as a clock from a minute.
 const lasting = t => t < 60 ? `${tenths(t)} s` : clock(t)
@@ -264,21 +264,14 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       else if (mark !== null) here()
       else { mark = tenths(video.currentTime); draw() }
     }
-    // Once a loop starts, its ends reach outward for a moment, and the chip says they can be dragged.
-    let reaching = 0, reached = 0
     function drawLoopButton() {
       looping.setAttribute('aria-label', loop ? 'Loop: stop' : counts ? 'Loop: repeat this 8' : mark !== null ? 'Loop: end here' : 'Loop: start here')
       looping.textContent = loop ? '■ Stop' : mark !== null ? '⟲ End here' : '⟲ Loop'
-      const fresh = !!loop && !looping.classList.contains('on')
-      if (fresh) { clearTimeout(reached); reaching = Date.now(); reached = setTimeout(() => { along.classList.remove('reaching'); drawLoopButton() }, REACH) }
-      if (!loop) { clearTimeout(reached); reaching = 0 }
-      along.classList.toggle('reaching', !!loop && Date.now() - reaching < REACH)
+      along.classList.toggle('reaching', !!loop)
       looping.classList.toggle('on', !!loop)
       looping.classList.toggle('marked', !loop && mark !== null)
       chip.hidden = !loop && mark === null
-      if (loop) chip.replaceChildren(make('span', { textContent: called(loop) }),
-        ...(along.classList.contains('reaching') ? [make('span', { className: 'hint', textContent: '‹ drag the ends ›' })] : []),
-        ...doing)
+      if (loop) chip.replaceChildren(make('span', { textContent: called(loop) }), ...doing)
       else if (mark !== null) chip.replaceChildren(make('span', { textContent: `Loop from ${inSong(mark)}. Tap End here where it ends.` }), button('✕', () => { mark = null; draw() }, { label: 'Cancel the loop' }))
       queueMicrotask(fit)
     }
