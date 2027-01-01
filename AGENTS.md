@@ -6,7 +6,7 @@
   `node tools/ship.mjs ship`, run in your worktree, does all of this one branch at a time (`node tools/ship.mjs check` runs only the checks,
   with the browser suites your change can break; `--all` for every one). `ship` checks the same way, in `../bb-ship`, a worktree that
   stays so its build is warm; never remove it. `node tools/ship.mjs ship <branch>…` ships several as one.
-- Other agents use the same Postgres too. Test and experiment on a database of your own, never on `billding_blood`: the browser tests make and drop theirs (`node e2e/all.cjs --changed` while working, `node e2e/all.cjs` before shipping, or one suite by itself), and `node e2e/copies.cjs make <what>` gives you one for anything else, with `node e2e/copies.cjs port` for a server of your own. Drop it when you're done.
+- Other agents use the same Postgres too. Test and experiment on a database of your own, never on `billding_blood`: the browser tests make and drop theirs (`node e2e/all.cjs --changed` while working, or one suite by itself; `ship` runs the ones your change can break, and there's no need to run every one first), and `node e2e/copies.cjs make <what>` gives you one for anything else, with `node e2e/copies.cjs port` for a server of your own. Drop it when you're done.
 - This repository is public: no secrets, family details or real people in code, tests or commits.
 
 ## Post a highlight when Blood shines
