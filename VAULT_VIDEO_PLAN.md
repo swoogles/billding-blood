@@ -48,7 +48,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 
 | ID | State | Needs | Role | Areas | Owner/branch | Evidence or next action |
 |---|---|---|---|---|---|---|
-| V01 | OPEN | - | lead | contracts | - | Settle access and media identity |
+| V01 | DONE | - | lead | contracts | plan-vault-video-V01 | Contracts below; signed 206 and browser probes, 7 tests passed. V02 next; V08/V10 must enforce storage gates. |
 | V02 | OPEN | - | worker | player,dance-tests | - | Configurable time nudge |
 | V03 | OPEN | - | worker | multipart | - | Prove large upload arithmetic |
 | V04 | OPEN | - | worker | bucket-tests | - | Measure media bytes |
@@ -186,6 +186,172 @@ Update README.md and VAULT_PLAN.md from measured results. Document destinations,
 privacy, platform exceptions, the new cap and recovery steps. Check all links and reconcile remaining
 device issues with the original plan. Leave unresolved promises open with a reproducer.
 
+## V01 contracts for V05–V13
+
+### 1. One video per invitation (V05–V07)
+
+V05 owns `migrations/vault/V4__video_grants.sql` and `server/vault_grants.blood`.
+Use `vault.video_grants(id text primary key, item_id text references items(id) on delete cascade,
+recipient text, made_by text, made_at timestamptz, expires_at timestamptz, revoked_at timestamptz)`.
+Only `revoked_at` is nullable. Use a fresh random UUID per invitation. It locates a row; possession
+grants no access. Index `(item_id,recipient)` unique where `revoked_at IS NULL`. In one transaction
+lock the live video row, retire expired matches, and return the existing active grant unchanged on
+duplicate creation. Otherwise insert for seven days by the database clock. Serialize trash on that
+same row and revoke all grants alongside public links. Restore never clears revocation; reissue gets
+a new ID. Purge cascades. No changes to auth grants, public links, past migrations or upload limits.
+Helpers: `make_grant(item: str, recipient: str, who: str) -> Grant`, `active_grants() -> Vec<Grant>`,
+`revoke_grant(id: str) -> ()`, `received_video(id: str, who: str) -> Option<GrantedVideo>`.
+`Grant` carries the management fields below except `link`; `GrantedVideo` carries the joined
+item metadata and grant expiry. Use `Db`, `DbFailed`, `Refusal` for invalid writes and random
+IDs from `fresh_id`. V05 can test helpers through a disposable test driver before exposing routes.
+
+V06: on the Vault host use `canonical_email` of `signed_in(config, req, "vault")` on every request.
+The app session comes through `begin_ask`/`finish_ask` from verified Google email, verified primary
+GitHub email or redeemed email sign-in. Dev login is a localhost fixture only. Never take the
+viewer's identity from an invitation, request body or device record. For first-time nonmembers,
+allow `may_get_link` before its membership check only for an unexpired signed Vault ask returning
+exactly to `/watch/{grant}` and a matching active recipient. Keep mail throttling and identical
+public replies. Recheck after sign-in. No directory lookup or automatic invitation mail.
+
+* Member routes under `/api/vault` require `member` and `answer_vault`'s unlock check, including
+  descriptor requests. Preserve same-origin write checks, 401/403 and 423 `{locked:true}`.
+  `POST /items/{id}/grants` takes `{email}` (validate with `looks_like_email`, canonicalize);
+  200 `{id,item,name,recipient,until,link}` (`until` UTC ISO 8601, `link` absolute from `site_url`
+  plus `/watch/{id}`). Invalid input 400, missing/trashed/nonvideo 404. `GET /grants` → 200
+  `{grants:[…]}` of that shape, active only, soonest expiry first. `DELETE /grants/{id}` → 204
+  on revoking that one, 404 if absent or inactive. V07 defaults to specific people for video;
+  show address and expiry before passing each link to `ops.share`. Keep creation hidden until V12.
+  Explicit “Anyone with the link” retains `/links` and anonymous `/s/{token}` behavior.
+* In `host.blood:app_at` dispatch only the Vault recipient GET routes before `member`.
+  `GET /watch/{grant}` → 200 minimal HTML; signed out → 303 to `/auth/signin?return=` plus the
+  encoded, reconstructed local watch path for a valid UUID. No user-supplied return target.
+  `GET /api/vault/received/{grant}/media` → JSON below; signed out → 401. Join grant to item on
+  each page, descriptor and renewal: exact canonical recipient, `expires_at > now()`, no revocation
+  or deletion, video only. Wrong account, invalid, absent or inactive → identical 404 even for admins.
+  No list, mutations, clip, member data, unlock refresh or MCP through this path. V06 can serve
+  an authorized placeholder until V12; V08 adds the media response.
+* Apply `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer` on all new responses,
+  including errors and redirects. Bypass worker caches. Use noindex, no framing, self scripts,
+  restrict media/connect to self, blob media and configured bucket. Rate-limit recipient requests
+  as for public shares (429). Generic empty errors except existing gate responses; outages 503.
+  Exclude addresses, paths with IDs, auth parameters and signed URLs from logs and client reports.
+
+### 2. Metadata and identity (V08)
+
+`GET /api/vault/items/{id}/media` and the received route return 200
+`{account,item,version,bytes,mime,name,width,height,duration,until}`. `account` is a stable
+opaque account key (base64url HMAC under the signing key over `vault-local:` plus canonical email).
+`bytes` is a positive safe integer, `name` a safe `download_name`, dimensions in pixels and
+duration in seconds are numbers or null; `until` is grant expiry or null for members.
+Show known metadata with **Watch now** and **Save to device**. Opening requests metadata only.
+Keep existing `/file` unchanged.
+
+On explicit action append `?use=stream`, `?use=save` (range GET), or `?use=download`
+(`Bucket.download_at`, attachment). Return the same fields plus `{url,seconds}` compatible
+with `linkTo`; sign for 300 s maximum, capped at whole remaining grant seconds (deny below one).
+Reauthorize before issuing each URL. Revocation stops renewal immediately; a signed URL already
+issued can start reads until its own expiry, and in-flight reads and exported copies can outlast it.
+Explain that saved originals can be kept and forwarded.
+
+Use `version = "v1:" + item` only for proven write-once originals. Never reuse an item ID or key.
+V08 must establish finality: completed multipart with no further writes, or a sealed original
+with no outstanding write capability. A 600 s single-PUT ticket can still write after confirmation;
+row existence alone proves nothing. Where finality cannot be established, require a bucket immutable
+version ID pinned in **every** signed GET (`"bucket:" + versionId`); if neither is available return
+`version:null`, disable association and resumable save, allow only explicit stream, browser download
+or unassociated local play. Reserve `items.multipart_complete boolean NOT NULL DEFAULT false`
+in V05's migration. V08 sets it only in `vault_publish` on successful multipart completion.
+Never infer it for legacy rows from size. No global full-file verification job.
+
+For both new and legacy immutable objects, establish a trusted **device-local** reference on the
+first explicit verified save. Read the entire authorized, version-bound HTTPS object in ordered
+8 MiB ranges directly from storage. As in `sendParts`, SHA-256 each slice, then SHA-256 the
+concatenated raw 32-byte digests in order, lowercase hex. Keep one slice plus digests. Store
+the reference under the full scope below only after exact byte coverage and matching readback.
+On every reopen or reselection recompute over the actual File snapshot, compare size and root,
+then play that same snapshot. Never trust a name, timestamp, ETag, uploader-supplied fingerprint
+or a digest computed only from a picked file. Without a trusted reference (including a fresh
+browser or direct download), offer “Play selected file without verification” for this session
+only. No silent binding, background comparison download or automatic fallback.
+
+### 3–4. Local copies and transfer (V09, V10, V13)
+
+Shared JS interfaces (async except `capabilities` and `transfer`). `d` is authorized metadata;
+key records by `[location.origin,d.account,d.item,d.version]`. No signed links or email in storage.
+
+* `web/local-media.js`: `capabilities()` → `{open,save,opfs,input,locks}` booleans;
+  `resolve(d)` and `connect(d,fileOrHandle)` → `{state,file?,done}` with state `missing`,
+  `partial`, `permission`, `changed`, `unverified` or `ready`; only ready supplies a verified File.
+  `prepare(d,target)` → sink with `write(offset,bytes)`, `commit(done,digests)`, `finish(root)`,
+  `abort()`; target is a user-selected handle or `"opfs"`. `remove(d)` and `clearAccount(account)`
+  forget handles and delete owned browser copies/partials only. Never delete exports. Sweep inactive
+  partials after seven days. Store metadata/handles in IndexedDB, never video blobs.
+* Prefer a user-visible file. Test permission, handle persistence, writable close and reread;
+  ask for permission only on a gesture. If safe staging and durable checkpoints are unavailable,
+  offer browser download (no promised resume), **Use existing file** via file input, or opt-in
+  **Keep in this browser**. Explain Downloads/Files, eviction and removal. Check quota including
+  staging space; handle actual write failures. Never silently make a second copy.
+* `web/media-transfer.js`: `transfer(d,target,renew,progress)` → `{result,pause,cancel}`;
+  `result` resolves to `ready`, `paused`, `cancelled`, `denied`, `changed`, `quota`, `busy`,
+  `unsupported` or `failed`. `renew()` returns a fresh save descriptor; `progress(done,total)`
+  reports durable bytes. Resume by calling again. Require an exclusive Web Lock per scope and
+  exclusive destination ownership. `sink.checkpoint()` → `{done,digests}` after rereading staged
+  bytes. Recheck scope, size and committed slice hashes before resuming;
+  truncate uncommitted tails. Use safe integer offsets, no bitwise arithmetic.
+* Require 206 and readable `Content-Range: bytes start-end/total` exactly matching each request;
+  bound streamed body length, reject short/extra data, 200 or 416. Renew before expiry or once
+  on bucket 403, recheck identity/version and size; stop on denial or change. Flush/close each
+  staged slice before committing its checkpoint and digest. Pause/interruption preserves durable
+  progress; cancel discards staging. Publish only after full verification. Disable resume on sinks
+  that expose partial exports or lack durable writes.
+* V13 shares `apps/vault/public/viewer.js` with V12. `openViewer(path,role)` takes a metadata
+  path and `"member"` or `"recipient"` and returns a controller with
+  `watch()`, `save()`, `reconnect()`, `pause()`, `resume()`, `cancel()`, `remove()`, `close()`.
+  Reauthorize online on reopen (including history restore) before resolving local state. Offer
+  explicit stream and reconnect even on a fresh browser. A known save, failed local read or stale
+  version requires a choice. Repeated Save offers the existing copy. Lock, denial and account
+  change abort work and release playback across tabs; sign-out also clears private storage.
+
+### 5. Shared player (V11–V12)
+
+`films(options).show({...film,nudge:1,local:file})` uses a file-backed object URL exclusively;
+`local` takes precedence over all preload, `stream`, retry and `fetchWhole` paths. On failure
+call `options.localError()` and return to the choice. Revoke URLs and detach listeners on error,
+replacement or `close(true)`. Only explicit streaming uses `{stream:true,path}` with `?use=stream`;
+check renewed metadata against the open scope, preserve position, speed, loop and paused state.
+Stop on denial. Keep Dance defaults. Vault uses original audio, no `within`, counts or song.
+Support free drag, preview, ±1 s and ±0.1 s on both ends, stop retaining boundaries, resume and
+clear independently (today Stop clears). No loop cap; member export remains 0.5–900 s.
+Recipient page loads only the shared viewer/player, no member adapter, tools, actions or navigation.
+
+### Fixtures and gates
+
+* V05–V06 **S**: disposable member, two distinct `example.com` recipients, outsider, two videos
+  and a photo. Race duplicate creates, expire one by SQL, revoke, trash/restore, purge and reissue.
+  Test forwarded and wrong-host requests, fresh email sign-in, locked member and each denial above.
+* V07/V12/V13 **V**: share separately, cancel/retry, revoke one, show unknown dimensions, loop
+  1.3–4.7 s on synthetic video with audio, renew while paused and playing, test both roles and
+  storage fallbacks. V11 **D** plus local read failure; assert zero bucket requests after resolve.
+* V08 **S**, V09/V10 browser fixtures using V04: two 8 MiB slices plus 17 bytes, same-size
+  one-byte substitution, expired URLs, malformed ranges, interrupted second slice, two tabs,
+  quota/permission failure, eviction and account switch. Check only missing ranges on restart,
+  simulate offsets above 4 GiB. V14 retains the full replay proof.
+* Signed GET signs `host`, allowing Range. Local probe: `bytes=1-3` on six bytes returned 206
+  and three correct bytes; Chromium saw no `Content-Range`. V04 must expose it on the test bucket
+  and exercise the missing-header case. `tools/bucket-cors.mjs` permits Vault GET but exposes only
+  Content-Length and ETag. V10 must keep managed range saves disabled without readable headers;
+  require a reviewed rule/test update, operator application per `tools/BUCKET_CORS.md` and controlled
+  bucket verification before claiming support. No live CORS change here.
+* Playwright localhost probe: Chromium exposed both pickers and opened OPFS; WebKit exposed neither
+  picker and `getDirectory()` rejected with `UnknownError`. Both exposed file input, estimates and
+  locks. Catch runtime failures even when APIs exist. V15 storage checks, V17 physical tests and
+  `VAULT_PLAN.md` first-release gates remain open.
+
 ## Log
 
 2027-01-01 · Plan created. No implementation claimed. First independent tasks: V01–V04.
+
+2027-01-01 · V01 CLAIMED → DONE on landing · plan-vault-video-V01, Astra, base 9946607.
+Reviewed all five promises; signed range and Chromium/WebKit probes above. Queue and CORS unit
+tests passed (7). Commit subject: `V01: Freeze Vault video access and replay contracts`.
+Next V02; V05 can start independently. Keep unsupported storage paths disabled.
