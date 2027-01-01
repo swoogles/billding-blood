@@ -1,4 +1,4 @@
-body { height:100dvh; display:grid; grid-template:"page page" minmax(0,1fr) "bar apps" auto / minmax(0,1fr) auto; font:17px/1.4 system-ui,sans-serif }
+body { height:var(--app-height, 100dvh); display:grid; grid-template:"page page" minmax(0,1fr) "bar apps" auto / minmax(0,1fr) auto; font:17px/1.4 system-ui,sans-serif }
 #dance { display:contents }
 #dance main { grid-area:page; overflow:auto; padding:16px max(14px,env(safe-area-inset-left)) 32px; overflow-wrap:anywhere }
 #dance main > * { max-width:680px; margin:0 auto 12px }

@@ -1,6 +1,6 @@
 /* The menu every app shares, on canvas pages and blood-web pages alike (web/menu.js). Colors are in /theme.css. */
 /* Who is signed in, and what they can do about it. */
-#account { position:fixed; inset:auto max(8px,50% - 360px) calc(68px + env(safe-area-inset-bottom)) auto; max-height:calc(100dvh - 84px - env(safe-area-inset-bottom) - env(safe-area-inset-top)); overflow:auto; overscroll-behavior:contain; box-sizing:border-box; min-width:220px; max-width:calc(100% - 16px); margin:0; padding:6px; border:1px solid var(--edge); border-radius:14px; background:var(--card); color:var(--ink); box-shadow:0 8px 24px #0003 }
+#account { position:fixed; inset:auto max(8px,50% - 360px) calc(68px + env(safe-area-inset-bottom)) auto; max-height:calc(var(--app-height, 100dvh) - 84px - env(safe-area-inset-bottom) - env(safe-area-inset-top)); overflow:auto; overscroll-behavior:contain; box-sizing:border-box; min-width:220px; max-width:calc(100% - 16px); margin:0; padding:6px; border:1px solid var(--edge); border-radius:14px; background:var(--card); color:var(--ink); box-shadow:0 8px 24px #0003 }
 #account p { margin: 0; padding: 8px 12px; color: var(--soft); font-size: 14px; overflow-wrap: anywhere }
 #account :is(a, button) { display: flex; align-items: center; box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: inherit; font: 500 16px system-ui, sans-serif; text-decoration: none }
 #account :is(a, button):hover { background: var(--tint) }

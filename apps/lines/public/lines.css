@@ -1,5 +1,5 @@
 body {
-  margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);
+  margin: 0; height: var(--app-height, 100dvh); box-sizing: border-box; padding-top: env(safe-area-inset-top);
   display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto;
   background: var(--paper); color: var(--ink); font: 17px/1.45 system-ui, sans-serif;
 }

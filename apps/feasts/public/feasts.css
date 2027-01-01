@@ -1,7 +1,7 @@
 /* What Family Feasts looks like. Colors come from /next/theme.css (tools/theme.mjs), in Family Feasts' own (tomato, Pop); this says where things go and how big. */
 html { height: 100% }
 body {
-  margin: 0; height: 100dvh; box-sizing: border-box; padding-top: env(safe-area-inset-top);
+  margin: 0; height: var(--app-height, 100dvh); box-sizing: border-box; padding-top: env(safe-area-inset-top);
   display: grid; grid-template: "main main" minmax(0,1fr) "timers timers" auto "actions apps" auto / minmax(0, 1fr) auto;
   background: var(--paper); color: var(--ink); font: 17px/1.45 system-ui, sans-serif;
 }

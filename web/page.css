@@ -190,7 +190,7 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 /* A video on top of the page (film.js). */
 /* From the top, so the video stays where it is as what's under it changes. */
 /* The player is the whole screen: a row with its title, the picture, and anything the app shows in step with it. */
-#film { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; color: #fff; background: #000; overflow: hidden }
+#film { width: 100vw; max-width: none; height: var(--app-height, 100dvh); max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; color: #fff; background: #000; overflow: hidden }
 #film[open] { display: flex; flex-direction: column }
 /* It covers everything, and grows out of its row in the list over the page as it was. */
 #film::backdrop { background: transparent }
