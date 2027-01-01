@@ -67,7 +67,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V17 | OPEN | V16 | human | devices | - | Physical device evidence |
 | V18 | OPEN | V17 | lead | docs | - | Close out with measured limits |
 | V19 | DONE | V15 | worker | multipart,server-tests | plan-vault-video-V19 | List 20 s a page, complete 120 s, client finish 240 s; lost completion publishes once. Timings unmeasured: V23. |
-| V20 | OPEN | V15 | worker | share-in,vault-ui | - | Bound and clear share-in staging |
+| V20 | DONE | V15 | worker | share-in,vault-ui | plan-vault-video-V20 | share-in refuses over shareMost or low room before staging; failed/cancelled sends drop it. Chromium-only worker paths. V16 raises shareMost with MOST. |
 | V21 | DONE | V15 | worker | bucket-cors | plan-vault-video-V21 | Managed rule exposes Content-Range and Accept-Ranges, updated in place; 9 mocked tests. Not applied: V22. |
 | V22 | OPEN | V21 | human | bucket-ops | - | Apply CORS and authorize a test bucket |
 | V23 | OPEN | V22,V19 | lead | bucket-verify | - | Verify on a controlled bucket |
@@ -179,8 +179,8 @@ tests together. Keep the original full size and require multipart for large file
 0 rejected, old limit + 1 accepted, 20,000,000,000 accepted, one byte more refused before upload.
 Test a pending older upload after migration. Avoid allocating a real 20 GB buffer. The server refuses a
 single-PUT ticket above the multipart threshold (8 MiB) and says so (V15: `vault_original` signs any
-size; S3 refuses single PUTs over 5 GiB). Change the hard-coded cap in `vault_media_kind` and the
-"up to 4 GB" copy too. Test 20,000,000,000 through the island (u64 from JSON) in **V**.
+size; S3 refuses single PUTs over 5 GiB). Change the hard-coded cap in `vault_media_kind`, the
+"up to 4 GB" copy, and `shareMost` in `web/apps/vault/app.json` (V20) too. Test 20,000,000,000 through the island (u64 from JSON) in **V**.
 
 ### V19 — Finish a large multipart upload within patience
 Bucket calls share one 5 s budget (`PATIENCE_THERE`, `server/bucket.blood`), and finish lists
@@ -223,7 +223,9 @@ Record browser/OS, available space, transfer bytes and result per case on Pixel 
 and desktop, ordinary browser first; compare installed mode where available. Use synthetic 30+ minute
 HD and near-limit files on suitable storage. Try interruption, background/lock, Wi-Fi change, resume
 after URL expiry, late seeks, loop adjustments, phone restart, reconnect, offline exported playback,
-wrong recipient and revocation. Record unsupported cases explicitly. No automatic pass from CI.
+wrong recipient and revocation. Share a near-limit video into Vault from each phone's share sheet
+(V20: the worker buffers the whole body before its cap check). Record unsupported cases explicitly.
+No automatic pass from CI.
 
 ### V18 — Publish supported behavior
 Update README.md and VAULT_PLAN.md from measured results. Document destinations, resume limits,
@@ -575,3 +577,14 @@ finish the device gave up on at 1 s, completed at 6 s, retried to 204 with one i
 unmeasured; a finish can hold a worker and its row ~180 s; a 10,000-part object would exceed 240 s
 (V16 stays at 20 GB); the completion-404 branch isn't reached by a test. Lead reran multipart and S
 (all good, 0 FAIL) after a rebuild; ship check 827 Blood, 115 suites.
+
+2027-01-01 · V20 OPEN → REVIEW → DONE on landing · plan-vault-video-V20, Haiku, Opus review.
+Worker 8c8dced (rebased f4f9467): each app's `shareMost` (app.json, Vault 4,000,000,000; 0 for apps
+taking no files) is written into the worker by `tools/parts.mjs`. `web/parts/share-in.js` refuses a
+file over it, or a share that would leave under 512 MiB of `estimate()` room, before staging; clears
+`shared-in` and opens `?shared=0&why=big|room|failed`, which the island says. A failed or cancelled
+send drops what was kept. New `apps/vault/tests/share_in.cjs` (worker paths Chromium-only; WebKit
+checks the page's reasons). Left open: `request.formData()` still buffers the whole share body in
+the worker before the cap check; whether a 20 GB share survives that is a V17 device check.
+`shareMost` must match `MOST` (V16 changes both). Lead reran share_in and preview in both browsers
+after a rebuild, all good; ship check 827 Blood, 117 suites.
