@@ -1,6 +1,8 @@
 #!/bin/zsh -f
 # Starts Lab's runner (`billding lab-runner`) with the Mac, and keeps it going. Double-click in Finder, or run from Terminal.
-#   tools/lab-runner.command          asks for the runner's key (hidden), keeps it in the login Keychain, and starts the runner
+#   tools/lab-runner.command          builds the runner if there's none, writes a starter runner.json if there's none, asks for
+#                                     the runner's key (hidden), keeps it in the login Keychain, starts the runner, and opens
+#                                     Lab's page as this machine
 #   tools/lab-runner.command update   copies a newer out/billding in and restarts it, keeping the key
 #   tools/lab-runner.command stop     stops it and takes it out of the login items; the key stays in Keychain
 # The key is never in shell history, an argument or a file. The commands stay in ~/.config/billding-lab/runner.json.
@@ -23,12 +25,32 @@ if [[ ${1:-} == stop ]]; then
 fi
 
 if [[ ! -x out/billding ]]; then
-  print -u2 "Build it first: ./build.sh (or blood build server --release -o out/billding)."
-  exit 1
+  export PATH="$HOME/.blood/bin:$PATH"
+  if ! command -v blood >/dev/null; then
+    print -u2 "There's no out/billding to run, and no blood to build it with. Install Blood, or run ./build.sh."
+    exit 1
+  fi
+  print "Building the runner (a few minutes the first time)…"
+  blood build server --release -o out/billding
 fi
-if [[ ! -r $config ]]; then
-  print -u2 "Write $config first. Lab's page and lab/README.md say what goes in it."
-  exit 1
+
+# A starter file: checks for the lab's machines, each on the step it's about, which say Down until the machine is there.
+if [[ ! -e $config ]]; then
+  tailscale=$(command -v tailscale || print /Applications/Tailscale.app/Contents/MacOS/Tailscale)
+  mkdir -p "${config:h}"
+  cat > "$config" <<JSON
+{
+  "server": "${LAB_SERVER:-https://lab.billdingsoftware.com}",
+  "commands": [
+    { "name": "mac-tailscale", "device": "mac", "title": "Tailscale is up", "step": "apps", "every": 300, "timeout": 15, "run": ["$tailscale", "status"] },
+    { "name": "mac-ssh-key", "device": "mac", "title": "An SSH key", "step": "apps", "every": 3600, "timeout": 5, "run": ["sh", "-c", "ls ~/.ssh/id_*.pub"] },
+    { "name": "ping-kvm", "device": "kvm-01", "title": "Ping", "step": "comet", "every": 120, "timeout": 10, "run": ["ping", "-c", "1", "-t", "5", "kvm-01"] },
+    { "name": "ping-build", "device": "build-01", "title": "Ping", "step": "reach", "every": 120, "timeout": 10, "run": ["ping", "-c", "1", "-t", "5", "build-01"] },
+    { "name": "build-uptime", "device": "build-01", "title": "Uptime over SSH", "step": "first-command", "timeout": 20, "run": ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "build-01", "uptime"] }
+  ]
+}
+JSON
+  print "Wrote $config, with checks for the lab's machines. Change it as the lab grows, then run this again with update."
 fi
 
 if [[ ${1:-} != update ]]; then
@@ -84,3 +106,15 @@ launchctl bootstrap "$domain" "$plist"
 sleep 3
 print "Running, and it starts again with the Mac. What it says goes to $log:"
 tail -n 5 "$log" 2>/dev/null || true
+
+# Lab's page, as this machine: the key goes to curl on its standard input, never as an argument.
+if [[ ${1:-} != update ]]; then
+  server=$(plutil -extract server raw -o - "$config" 2>/dev/null || true)
+  name=$(security find-generic-password -s billding-lab-runner -a "$USER" -w | sed 's/^/Authorization: Bearer /' |
+    curl -fsS --max-time 15 -H @- "$server/runner/me" 2>/dev/null | plutil -extract name raw -o - - 2>/dev/null || true)
+  if [[ $name == [a-z]* ]]; then
+    open "$server/?this=$name"
+  else
+    print -u2 "The server didn't take the key. Make a new one on Lab's page, and run this again."
+  fi
+fi

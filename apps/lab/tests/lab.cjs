@@ -24,7 +24,7 @@ const COMMANDS = [
   { name: 'fails', device: 'build-01', title: 'Fail', run: ['sh', '-c', 'echo nope >&2; exit 3'] },
   { name: 'wipe', device: 'kvm-01', title: 'Wipe everything', confirm: true, run: ['echo', 'pretend', 'wipe'] },
   { name: 'slow', title: 'Sleep', run: ['sleep', '30'] },
-  { name: 'alive', device: 'build-01', title: 'Alive', every: 30, timeout: 5, run: ['true'] },
+  { name: 'alive', device: 'build-01', title: 'Alive', step: 'reach', every: 30, timeout: 5, run: ['true'] },
   { name: 'answers', device: 'kvm-01', title: 'Answers', every: 30, timeout: 5, run: ['sh', '-c', 'echo no route to host; exit 2'] },
 ]
 
@@ -39,32 +39,39 @@ run(async person => {
 
   // Steps: the next one, ticked at once, kept by the server, and unticked.
   const p = await person('lab', 'admin@example.com', HOME)
-  await until('the lab', has(p, 'Lab', '0 of 15 steps done', 'Next', 'Back up the desktop', 'Before delivery · 0 of 5'))
+  await until('the lab', has(p, 'Lab', '0 of 17 steps done', 'Next', 'Back up the desktop', 'Now, by hand · 0 of 9', 'Before the gear arrives · 0 of 2'))
   await shot(p, 'lab-steps')
   await p.getByRole('checkbox', { name: 'Back up the desktop' }).first().click()
-  await until('ticked', has(p, '1 of 15 steps done', 'Before delivery · 1 of 5'))
+  await until('ticked', has(p, '1 of 17 steps done', 'Now, by hand · 1 of 9'))
   await until('saved by whom', async () => sql(`SELECT done_by FROM lab.steps WHERE id = 'backup' AND done_at IS NOT NULL`) === 'admin@example.com')
-  check('the next step moves on', (await words(p)).match(/Next\s+Check HDMI at boot/) !== null)
+  check('the next step moves on', (await words(p)).match(/Next\s+Download and verify a Linux installer/) !== null)
   await p.reload()
-  await until('still ticked after reloading', has(p, '1 of 15 steps done'))
+  await until('still ticked after reloading', has(p, '1 of 17 steps done'))
   check('and says so to a screen reader', await p.getByRole('checkbox', { name: 'Back up the desktop' }).getAttribute('aria-checked') === 'true')
   await p.getByRole('checkbox', { name: 'Back up the desktop' }).click()
   await until('unticked', async () => sql(`SELECT count(*) FROM lab.steps WHERE done_at IS NOT NULL`) === '0')
 
-  // A runner's key: shown once; a bad name is caught first.
-  await until('no runner yet', has(p, 'No runner yet.'))
-  await press(p, 'Connect a runner')
-  await p.getByRole('textbox', { name: 'Its name' }).fill('The Mac')
-  await press(p, 'Make its key')
-  await until('a bad name', has(p, 'Name it with a-z, 0-9 and -'))
-  await p.getByRole('textbox', { name: 'Its name' }).fill('mac')
-  await press(p, 'Make its key')
+  // The guide: with no runner, its first part is open, and its button makes the Mac's key.
+  await until('the guide, at its first part', has(p, 'No runner yet.', 'Connect the Mac', 'Make its key', 'Start it on the Mac', 'Keep it running', 'Give it a check'))
+  await press(p, 'Make the key for mac')
   await until('the key', async () => (await p.locator('pre.key').count()) === 1)
   const key = (await p.locator('pre.key').innerText()).trim()
   check('a key of its own, of which only the hash is kept', /^lab_[A-Za-z0-9_-]{43}$/.test(key) && sql(`SELECT count(*) FROM lab.runners WHERE name = 'mac' AND key_hash <> '${key}'`) === '1', key)
+  // On a Mac, it says what to paste in Terminal, with a button to copy each, and takes this device to be the runner's.
+  await until('what to paste, on to the next part', has(p, "mac's key, shown only now", 'Then paste this in Terminal', 'tools/lab-runner.command', 'tail -n 20 ~/Library/Logs/billding-lab-runner.log'))
+  check('the first part is ticked', await p.locator('.part.done').count() === 1 && (await p.locator('.part.now .title').innerText()) === 'Start it on the Mac')
+  await until('this device is the runner', has(p, 'This device is mac, whose runner is stopped'))
+  if (!process.env.BROWSER) {
+    await p.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await p.getByRole('button', { name: 'Copy: ~/Repositories/billding-blood/tools/lab-runner.command' }).click()
+    await until('copied', has(p, 'Copied'))
+    check('what was copied', await p.evaluate(() => navigator.clipboard.readText()) === '~/Repositories/billding-blood/tools/lab-runner.command')
+  }
   await shot(p, 'lab-key')
-  await press(p, 'Done')
-  await until('shown only once', async () => (await p.locator('pre.key').count()) === 0)
+  await p.reload()
+  await until('shown only once', has(p, "mac's key was shown once"))
+  check('not again', await p.locator('pre.key').count() === 0)
+  await until('and this device is still the runner', has(p, 'This device is mac'))
 
   // Anything but the key is refused before anything is asked.
   for (const bad of ['', 'Bearer lab_nope', `Bearer ${key}x`]) {
@@ -86,6 +93,18 @@ run(async person => {
   check('what a check printed is kept', sql(`SELECT output FROM lab.checks WHERE command = 'answers'`).includes('no route to host'))
   const stray = await p.request.post(`${p.site}/runner/check`, { headers: { Authorization: `Bearer ${key}` }, data: { command: 'hello', exit: 0 } })
   check('a command that is not a check is not kept as one', stray.status() === 404 && sql(`SELECT count(*) FROM lab.checks`) === '2', stray.status())
+  // With a check going, the guide is done; the runner starting ticked its step; and a step shows the checks that are about it.
+  check('the guide is done', !(await words(p)).includes('Connect the Mac'))
+  check('the step of starting it ticked itself', sql(`SELECT done_by FROM lab.steps WHERE id = 'runner' AND done_at IS NOT NULL`) === 'mac')
+  check('a step shows its check', (await p.locator('.stage .for-step .command').filter({ hasText: 'Alive' }).innerText()).includes('Passed'))
+  const me = await p.request.get(`${p.site}/runner/me`, { headers: { Authorization: `Bearer ${key}` } })
+  check('a key says whose it is', me.status() === 200 && (await me.json()).name === 'mac', me.status())
+  // ?this= says which runner this device is; none, here, and then the runner's own button says it is.
+  await p.goto(`${p.site}${HOME}?this=laptop`)
+  await until('the page again', has(p, 'Runners', 'Alive'))
+  check('is not the runner', !(await words(p)).includes('This device is mac,') && !p.url().includes('this='), p.url())
+  await p.getByRole('button', { name: 'This device is mac' }).click()
+  await until('is now', has(p, 'This device is mac, whose runner is running', 'on mac, this device'))
   await shot(p, 'lab-commands')
 
   // Run one: it waits, runs, and says what it printed.
@@ -125,6 +144,10 @@ run(async person => {
   // --once asks once and stops; a new key stops the old one.
   await stopped(mac)
   await press(p, 'Connect a runner')
+  await p.getByRole('textbox', { name: 'Its name' }).fill('The Mac')
+  await press(p, 'Make its key')
+  await until('a bad name', has(p, 'Name it with a-z, 0-9 and -'))
+  await p.getByRole('textbox', { name: 'Its name' }).fill('mac')
   await press(p, 'Make its key')
   await until('a new key', async () => (await p.locator('pre.key').count()) === 1)
   const old = runner(key, COMMANDS, ['--once'])

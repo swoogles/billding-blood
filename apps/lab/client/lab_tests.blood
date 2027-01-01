@@ -110,3 +110,17 @@ test "a device's health in words: nothing before a check, then up, or the checks
     assert health_words(.Up) == "Up"
     assert health_words(.Down(["Ping", "SSH"])) == "Down: Ping, SSH failed"
 }
+
+test "the guide goes part by part, about this device's runner" {
+    assert guide_at(.NoKey, "mac") == (0, "mac")
+    assert guide_at(.NotStarted("mac"), "x") == (1, "mac")
+    assert guide_at(.Stopped("mac"), "x") == (2, "mac")
+    assert guide_at(.NoChecks("mac"), "x") == (3, "mac")
+    assert guide_at(.Ready("mac"), "x").0 == 4
+}
+
+test "a device is told which runner it is only by a runner's name" {
+    assert init(Opened { here: "mac", mac: true }).here == "mac"
+    assert init(Opened { here: "<b>", mac: true }).here == ""
+    assert init(Opened {}).mac == false
+}

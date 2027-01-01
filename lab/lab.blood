@@ -29,6 +29,8 @@ pub struct Command {
     pub confirm: bool = false,
     /// Seconds between runs when it's a check the runner runs by itself, to say whether its device is up; 0 for one run only when asked.
     pub every: u64 = 0,
+    /// The setup step it helps with, by id, so the step shows it; or "".
+    pub step: str = "",
 }
 
 /// A machine that runs commands for Lab, such as the Mac: what it offers, and when it last asked for work.
@@ -120,6 +122,59 @@ pub fn Lab.checked_at(l: Lab, device: str) -> str {
     // RFC 3339 times in one zone sort as text.
     for c in l.checks { if c.device == device && c.at > last { last = c.at.clone() } }
     last
+}
+
+/// How far connecting a runner has got. Until it's `Ready`, the top of the page says what to do next. Each names the runner.
+@derive(Eq, Show)
+pub enum Setup {
+    /// No runner has a key yet.
+    NoKey,
+    /// It has a key, and has never asked for work.
+    NotStarted(str),
+    /// It asked before, but not lately: it's stopped, or its machine is asleep.
+    Stopped(str),
+    /// It's running, and none of its commands is a check.
+    NoChecks(str),
+    Ready(str),
+}
+
+/// How far the runner `here` has got, or the first runner when this device is none of them.
+pub fn Lab.setup(l: Lab, here: str) -> Setup {
+    let mine = l.runners.filter { r => r.name == here }
+    let .Some(r) = (if mine.is_empty() { l.runners.get_cloned(0) } else { mine.get_cloned(0) }) else { return .NoKey }
+    if r.seenAt is .None { .NotStarted(r.name.clone()) }
+    else if !r.ready { .Stopped(r.name.clone()) }
+    else if (r.commands.filter { c => c.every > 0 }).is_empty() { .NoChecks(r.name.clone()) }
+    else { .Ready(r.name.clone()) }
+}
+
+/// Runner `name`, if there's one.
+pub fn Lab.runner(l: Lab, name: str) -> Option<Runner> {
+    for r in l.runners { if r.name == name { return .Some(r.clone()) } }
+    .None
+}
+
+/// How every runner's key starts.
+pub const KEY_START: str = "lab_"
+
+/// A runner and one of its commands.
+@derive(Eq, Show)
+pub struct Offered {
+    pub runner: str,
+    pub command: Command,
+}
+
+/// The commands that say they help with step `id`.
+pub fn Lab.for_step(l: Lab, id: str) -> Vec<Offered> {
+    let out: Vec<Offered> = []
+    for r in l.runners { for c in r.commands { if c.step == id { out.push(Offered { runner: r.name.clone(), command: c.clone() }) } } }
+    out
+}
+
+/// The last run of `runner`'s check `command`, if it's had one.
+pub fn Lab.check_of(l: Lab, runner: str, command: str) -> Option<Check> {
+    for c in l.checks { if c.runner == runner && c.command == command { return .Some(c.clone()) } }
+    .None
 }
 
 /// A stage and how far along it is.

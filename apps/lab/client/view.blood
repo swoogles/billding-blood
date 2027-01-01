@@ -4,6 +4,11 @@ namespace lab.client
 pub fn draw(s: State, mut v: web.View<Msg>) {
     // web/blood-web/start.js presses this when the page is shown again or the connection comes back.
     v.div(key: "look", hidden: true) { v => v.attr("data-look", ""); v.button("look", "Look again", .Again) }
+    // adapter.js keeps data-here on this device, and tells the page what it copied through the field.
+    v.div(key: "here", id: "here", hidden: true) { v =>
+        v.attr("data-here", s.here)
+        v.field("port", "", "", web.FieldOptions { bare: true }) { move t => .Port(move t) }
+    }
     match s.load {
         .Loading => v.main(key: "loading", class: "note") { v => v.p(role: "status") { v => v.text("Loading the lab…") } },
         .SignedOut => v.main(key: "out", class: "note") { v =>
@@ -34,6 +39,11 @@ priv fn the_lab(s: State, mut v: web.View<Msg>) {
         v.el("progress", label: "Steps done") { v => v.attr("max", "${l.steps.len()}"); v.attr("value", "${l.done_count()}") }
         if s.away { v.p(class: "away", role: "status") { v => v.text(if s.fresh { "No connection just now. This is the lab as it was." } else { "No connection. This is the lab as this device last saw it." }) } }
         if !s.said.is_empty() { v.p(key: "said", class: "failed", role: "alert") { v => v.text(s.said) } }
+        if l.runner(s.here) is .Some(r) {
+            let line = "This device is ${r.name}, whose runner is ${if r.ready { "running" } else { "stopped" }}"
+            v.p(key: "this-device", class: "here") { v => v.text(line) }
+        }
+        guide(s, mut v)
         if l.next_step() is .Some(next) {
             v.section(key: "next", class: "next") { v =>
                 v.h2() { v => v.text("Next") }
@@ -52,7 +62,7 @@ priv fn the_lab(s: State, mut v: web.View<Msg>) {
         runners(s, mut v)
     }
     v.nav(class: "actions", label: "Lab") { v =>
-        if !s.naming { v.button("connect", "Connect a runner", .Naming, class: "primary") }
+        if !s.naming && l.setup(s.here) != .NoKey { v.button("connect", "Connect a runner", .Naming, class: "primary") }
     }
 }
 
@@ -67,6 +77,12 @@ priv fn one_step(s: State, step: lab.Step, mut v: web.View<Msg>) {
             v.span(class: "title") { v => v.text(step.title) }
         }
         if !step.detail.is_empty() { v.p(class: "detail") { v => v.text(step.detail) } }
+        let offered = s.kept.lab.for_step(step.id)
+        if !offered.is_empty() {
+            v.div(class: "for-step") { v =>
+                for o in offered { if s.kept.lab.runner(o.runner) is .Some(r) { command_row(s, r, o.command, mut v) } }
+            }
+        }
         let when = if step.doneAt is .Some(at) { s.when(at) } else { "" }
         let foot = txt.dotted([step.device.clone(), if done && !when.is_empty() { "Done $when" } else { "" }, if done { txt.first_name(step.doneBy) } else { "" }, step.note.clone()])
         if !foot.is_empty() { v.p(class: "foot") { v => v.text(foot) } }
@@ -94,24 +110,125 @@ priv fn commands(s: State, mut v: web.View<Msg>) {
                     let line = txt.dotted([health, "checked ${s.when(l.checked_at(device))}"])
                     v.p(class: class) { v => v.text(line) }
                 }
-                for r in l.runners {
-                    for c in r.commands {
-                        if c.device != device { continue }
-                        let key = "${r.name}/${c.name}"
-                        let armed = s.arming == key
-                        let label = "Run ${c.title}"
-                        v.div(key: key, class: "command") { v =>
-                            v.div(class: "what") { v =>
-                                v.span(class: "title") { v => v.text(c.title) }
-                                v.span(class: "foot") { v => v.text(if r.ready { "on ${r.name}" } else { "on ${r.name}, which isn't running: it'll wait" }) }
-                            }
-                            v.button("run", if armed { "Press again to run" } else { "Run" }, .Run(r.name.clone(), c.name.clone()), class: if armed { "danger" } else { "" }, label: label)
-                            if armed { v.button("cancel", "Cancel", .Disarm) }
-                        }
-                    }
+                for r in l.runners { for c in r.commands { if c.device == device { command_row(s, r, c, mut v) } } }
+            }
+        }
+    }
+}
+
+/// One of runner `r`'s commands, with how it last went when it's a check, and its Run button.
+priv fn command_row(s: State, r: lab.Runner, c: lab.Command, mut v: web.View<Msg>) {
+    let key = "${r.name}/${c.name}"
+    let armed = s.arming == key
+    let label = "Run ${c.title}"
+    let checked = if c.every == 0 { "" } else {
+        match s.kept.lab.check_of(r.name, c.name) {
+            .Some(k) => if k.ok { "Passed ${s.when(k.at)}" } else { "Failed (exit ${k.exit}) ${s.when(k.at)}" },
+            .None => "Checked every ${txt.minutes(c.every.to_f64())}, not yet",
+        }
+    }
+    let on = if r.name == s.here { "on ${r.name}, this device" } else { "on ${r.name}" }
+    let class = if checked.starts_with("Failed") { "command failing" } else { "command" }
+    let foot = txt.dotted([checked, if r.ready { on } else { "$on, which isn't running: it'll wait" }])
+    v.div(key: key, class: class) { v =>
+        v.div(class: "what") { v =>
+            v.span(class: "title") { v => v.text(c.title) }
+            v.span(class: "foot") { v => v.text(foot) }
+        }
+        v.button("run", if armed { "Press again to run" } else { "Run" }, .Run(r.name.clone(), c.name.clone()), class: if armed { "danger" } else { "" }, label: label)
+        if armed { v.button("cancel", "Cancel", .Disarm) }
+    }
+}
+
+/// What the guide gives to paste in Terminal, where this repository is checked out on the Mac.
+pub const START_RUNNER: str = "~/Repositories/billding-blood/tools/lab-runner.command"
+pub const UPDATE_RUNNER: str = "~/Repositories/billding-blood/tools/lab-runner.command update"
+pub const RUNNER_LOG: str = "tail -n 20 ~/Library/Logs/billding-lab-runner.log"
+/// A check to add to a runner's file that has none.
+pub const CHECK_EXAMPLE: str = "{ \"name\": \"ping-build\", \"device\": \"build-01\", \"title\": \"Ping\", \"step\": \"reach\", \"every\": 120, \"timeout\": 10, \"run\": [\"ping\", \"-c\", \"1\", \"build-01\"] }"
+
+/// Something to paste in Terminal, with a button that copies it. adapter.js copies a button's data-copy.
+priv fn typed(s: State, key: str, text: str, mut v: web.View<Msg>) {
+    let label = "Copy: $text"
+    v.div(key: key, class: "typed") { v =>
+        v.el("pre", class: if text.starts_with(lab.KEY_START) { "key" } else { "output" }) { v => v.text(text) }
+        v.el("button", class: "copy", label: label) { v =>
+            v.attr("type", "button")
+            v.attr("data-copy", text)
+            v.text(if s.copied == text { "Copied" } else { "Copy" })
+        }
+    }
+}
+
+/// The parts of connecting a runner, in order.
+pub const PARTS: [str; 4] = ["Make its key", "Start it on the Mac", "Keep it running", "Give it a check"]
+
+/// How far the guide is: which part is next (0 to 3, or 4 when done), and the runner it's about.
+pub fn guide_at(setup: lab.Setup, name: str) -> (u64, str) {
+    match setup {
+        .NoKey => (0, name.clone()),
+        .NotStarted(n) => (1, n.clone()),
+        .Stopped(n) => (2, n.clone()),
+        .NoChecks(n) => (3, n.clone()),
+        .Ready(n) => (4, n.clone()),
+    }
+}
+
+/// What to do next to connect a runner, until it's running with a check. Each part ticks itself as the server sees it happen.
+priv fn guide(s: State, mut v: web.View<Msg>) {
+    let (at, name) = guide_at(s.kept.lab.setup(s.here), s.name)
+    if at >= 4 { return }
+    v.section(key: "guide", class: "guide", label: "Connect the Mac") { v =>
+        v.h2() { v => v.text("Connect the Mac") }
+        v.p(class: "soft") { v => v.text("A runner on the Mac runs this page's commands on the lab's machines, and checks whether they're up. Each part ticks itself.") }
+        v.el("ol", class: "parts") { v =>
+            for i in 0..PARTS.len() {
+                let class = if i < at { "part done" } else if i == at { "part now" } else { "part" }
+                let key = "part-$i"
+                v.li(key: key, class: class) { v =>
+                    v.span(class: "mark", decorative: true) { v => v.text(if i < at { "✓" } else { "${i + 1}" }) }
+                    v.span(class: "title") { v => v.text(PARTS[i]) }
+                    if i == at { v.div(class: "body") { v => guide_part(s, at, name, mut v) } }
                 }
             }
         }
+    }
+}
+
+priv fn guide_part(s: State, at: u64, name: str, mut v: web.View<Msg>) {
+    let on_mac = "This part is done on the Mac. Open this page there, and it shows what to paste."
+    if at == 0 {
+        v.p() { v => v.text("The runner asks this page for work with a key of its own. It runs only the commands in a file on the Mac; this page never sees what they run.") }
+        let press = "Make the key for $name"
+        v.button("quick-key", press, .QuickKey(name.clone()), class: "primary")
+    } else if at == 1 {
+        if s.made.name == name && !s.made.key.is_empty() {
+            v.p(role: "status") { v => v.text("$name's key, shown only now. Copy it for the next step, and keep it in the password manager.") }
+            typed(s, "key", s.made.key, mut v)
+        } else {
+            v.p() { v => v.text("$name's key was shown once, when it was made. Lost it? A new one stops the old one.") }
+            v.button("quick-key", "Make a new key", .QuickKey(name.clone()))
+        }
+        if !s.mac { v.p() { v => v.text(on_mac) }; return }
+        v.p() { v => v.text("Then paste this in Terminal, and paste the key when it asks:") }
+        typed(s, "start", START_RUNNER, mut v)
+        v.p(class: "soft") { v => v.text("It builds the runner if it has to, writes ~/.config/billding-lab/runner.json with checks for these steps, keeps the key in Keychain, and starts the runner with the Mac. Then it opens this page as the Mac.") }
+        v.p(class: "soft") { v => v.text("Nothing here after a minute? See what it said:") }
+        typed(s, "log", RUNNER_LOG, mut v)
+    } else if at == 2 {
+        let seen = if s.kept.lab.runner(name) is .Some(r) && r.seenAt is .Some(when) { s.when(when) } else { "" }
+        v.p() { v => v.text("$name last asked for work $seen. It's stopped, or the Mac is asleep or offline.") }
+        if !s.mac { v.p() { v => v.text(on_mac) }; return }
+        v.p() { v => v.text("Start it again:") }
+        typed(s, "update", UPDATE_RUNNER, mut v)
+        v.p(class: "soft") { v => v.text("What it said last:") }
+        typed(s, "log", RUNNER_LOG, mut v)
+    } else {
+        v.p() { v => v.text("$name is running, and none of its commands is a check yet: one it runs every so often, so this page can say whether a machine is up. Add one to ~/.config/billding-lab/runner.json, such as:") }
+        v.el("pre", class: "output") { v => v.text(CHECK_EXAMPLE) }
+        if !s.mac { v.p() { v => v.text("Then start it again on the Mac.") }; return }
+        v.p() { v => v.text("Then start it again:") }
+        typed(s, "update", UPDATE_RUNNER, mut v)
     }
 }
 
@@ -164,10 +281,17 @@ priv fn runners(s: State, mut v: web.View<Msg>) {
         for r in l.runners {
             let seen = if r.ready { "Running" } else if r.seenAt is .Some(at) { "Last seen ${s.when(at)}" } else { "Never seen" }
             let key = "runner-${r.name}"
-            let line = txt.dotted([r.name.clone(), seen, txt.counted(r.commands.len(), "command")])
-            v.p(key: key) { v => v.text(line) }
+            let mine = r.name == s.here
+            let line = txt.dotted([r.name.clone(), seen, txt.counted(r.commands.len(), "command"), if mine { "this device" } else { "" }])
+            let press = if mine { "Not this device" } else { "This device is ${r.name}" }
+            v.div(key: key, class: "runner") { v =>
+                v.p() { v => v.text(line) }
+                v.button("this", press, .This(if mine { "" } else { r.name.clone() }), class: "quiet")
+            }
         }
-        if !s.made.key.is_empty() { made(s, mut v) }
+        // The guide shows a key just made while it's waiting for that runner.
+        let (at, guided) = guide_at(l.setup(s.here), s.name)
+        if !s.made.key.is_empty() && !(at == 1 && guided == s.made.name) { made(s, mut v) }
         if s.naming {
             v.form("key", RUNNERS, { move f => .MakeKey(move f) }) { v =>
                 v.h2() { v => v.text("Connect a runner") }
@@ -186,11 +310,11 @@ priv fn runners(s: State, mut v: web.View<Msg>) {
 priv fn made(s: State, mut v: web.View<Msg>) {
     v.div(key: "made", class: "made") { v =>
         v.p(role: "status") { v => v.text("${s.made.name}'s key. It's shown only now: keep it in the password manager.") }
-        v.el("pre", class: "key") { v => v.text(s.made.key) }
-        v.p() { v => v.text("On the Mac, put the commands in ~/.config/billding-lab/runner.json. One with every is a check, run that often to say whether its device is up.") }
+        typed(s, "key", s.made.key, mut v)
+        v.p() { v => v.text("On its machine, paste this in Terminal, and the key when it asks. It keeps the key in Keychain and starts the runner with the machine:") }
+        typed(s, "start", START_RUNNER, mut v)
+        v.p() { v => v.text("Its commands are in ~/.config/billding-lab/runner.json there. One with every is a check, run that often to say whether its device is up; step puts it on that step here:") }
         v.el("pre", class: "output") { v => v.text(RUNNER_FILE) }
-        v.p() { v => v.text("Then, in the repository, start the runner. It asks for the key, keeps it in Keychain, and starts with the Mac:") }
-        v.el("pre", class: "output") { v => v.text("./build.sh && tools/lab-runner.command") }
         v.button("hide-key", "Done", .HideKey)
     }
 }
@@ -200,8 +324,8 @@ pub const RUNNER_FILE: str = """
 {
   "server": "https://lab.billdingsoftware.com",
   "commands": [
-    { "name": "ping", "device": "build-01", "title": "Ping", "every": 120, "timeout": 10, "run": ["ping", "-c", "1", "build-01"] },
-    { "name": "uptime", "device": "build-01", "title": "Uptime", "run": ["ssh", "build-01", "uptime"] },
+    { "name": "ping-build", "device": "build-01", "title": "Ping", "step": "reach", "every": 120, "timeout": 10, "run": ["ping", "-c", "1", "build-01"] },
+    { "name": "uptime", "device": "build-01", "title": "Uptime", "step": "first-command", "run": ["ssh", "build-01", "uptime"] },
     { "name": "reboot", "device": "build-01", "title": "Reboot", "confirm": true, "run": ["ssh", "build-01", "sudo", "systemctl", "reboot"] }
   ]
 }

@@ -2,14 +2,19 @@
 /// The lab itself is the server's own type (lab/), read and sent as its JSON.
 namespace lab.client
 
-/// What the page is told when it opens: how far the reader's clock is ahead of UTC, in seconds. adapter.js writes it (schema 1).
-@derive(Default)
-pub struct Opened { pub offset: i64 = 0 }
+/// What the page is told when it opens, by adapter.js as JSON (schema 2): how far the reader's clock is ahead of UTC in seconds,
+/// the runner this device is (kept on it, or from ?this= in the address), and whether it's a Mac, where the runner's commands are typed.
+@derive(Default, std.Json)
+pub struct Opened {
+    pub offset: i64 = 0,
+    pub here: str = "",
+    pub mac: bool = false,
+}
 
 impl web.Wire for Opened {
-    fn schema() -> u64 { 1 }
-    fn put(o: Self, mut out: web.WireOut) { out.str("${o.offset}") }
-    fn take(mut src: web.WireIn) -> Self fails { web.WireError } { Opened { offset: std.num.parse_i64(src.str()?.trim()) ?? 0 } }
+    fn schema() -> u64 { 2 }
+    fn put(o: Self, mut out: web.WireOut) { out.str(std.json.encode(o)) }
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } { (try std.json.decode<Opened>(src.str()?)).ok() ?? Opened {} }
 }
 
 /// The lab, as the server sent it. lab.Lab is shared with the server, which doesn't know blood-web, so it's kept as its JSON.
@@ -54,6 +59,12 @@ pub struct State {
     pub naming: bool = false
     pub name: str = "mac"
     pub made: Made = Made {}
+    /// The runner this device is, such as mac, kept on it by adapter.js; "" when it's none (a phone).
+    pub here: str = ""
+    /// This device is a Mac, so the runner's commands can be typed here.
+    pub mac: bool = false
+    /// What was last copied, so its button says so.
+    pub copied: str = ""
     /// How many times the page has looked again. A timer is set once for each name, so each look names the next.
     pub looks: u64 = 0
     /// The fetches waiting for an answer, each under its key ("kept", "lab", "change", "key").
@@ -74,7 +85,13 @@ pub enum Msg {
     /// The lab as it is after a step or run was asked for.
     Changed(Result<web.Response, web.NetError>)
     Naming
+    /// Makes a key for the runner named, without the form: the guide's button.
+    QuickKey(str)
     Named(str)
+    /// This device is that runner, or none.
+    This(str)
+    /// What adapter.js says: "copied <text>".
+    Port(str)
     MakeKey(web.Form)
     KeyMade(Result<web.Response, web.NetError>)
     HideKey
@@ -135,7 +152,7 @@ priv fn State.changed(mut s: State, reply: Result<web.Response, web.NetError>) {
     }
 }
 
-pub fn init(move o: Opened) -> State { State { offset: o.offset } }
+pub fn init(move o: Opened) -> State { State { offset: o.offset, here: if lab.well_named(o.here) { o.here.clone() } else { "" }, mac: o.mac } }
 
 pub fn mount(mut s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
     s.asked.fetch(mut c, "kept", web.Request.get(KEPT))
@@ -180,9 +197,18 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             s.said = ""
             s.asked.fetch(mut c, "key", web.Request.post_json(RUNNERS, lab.KeyAsk { name }))
         },
+        .QuickKey(name) => { s.said = ""; s.asked.fetch(mut c, "key", web.Request.post_json(RUNNERS, lab.KeyAsk { name })) },
+        .This(name) => s.here = name,
+        .Port(text) => if text.starts_with("copied ") { s.copied = text["copied ".len()..].clone() },
         .KeyMade(reply) => match reply {
             .Ok(r) => match try std.json.decode<lab.NewKey>(r.text()) {
-                .Ok(k) => { s.made = Made { name: k.name, key: k.key }; s.naming = false; s.asked.fetch(mut c, "lab", web.Request.get(LAB)) },
+                .Ok(k) => {
+                    // A key made on a Mac that's no runner yet is most likely for this one.
+                    if s.mac && s.here.is_empty() { s.here = k.name.clone() }
+                    s.made = Made { name: k.name, key: k.key }
+                    s.naming = false
+                    s.asked.fetch(mut c, "lab", web.Request.get(LAB))
+                },
                 .Err(_) => s.said = "The key was made, but came back in a form this page can't read. Make another.",
             },
             other => s.changed(other),

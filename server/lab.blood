@@ -13,6 +13,7 @@ pub const LAB_HELLO: u32 = 1610
 pub const LAB_NEXT: u32 = 1611
 pub const LAB_DONE: u32 = 1612
 pub const LAB_CHECK: u32 = 1613
+pub const LAB_ME: u32 = 1614
 
 pub const LAB_KEY_PREFIX: str = "lab_"
 
@@ -30,9 +31,10 @@ pub fn lab_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Post, "/runner/next", LAB_NEXT)?
     work(mut b, .Post, "/runner/done", LAB_DONE)?
     work(mut b, .Post, "/runner/check", LAB_CHECK)?
+    work(mut b, .Get, "/runner/me", LAB_ME)?
 }
 
-pub fn is_lab_runner(route: u32) -> bool { route == LAB_HELLO || route == LAB_NEXT || route == LAB_DONE || route == LAB_CHECK }
+pub fn is_lab_runner(route: u32) -> bool { route == LAB_HELLO || route == LAB_NEXT || route == LAB_DONE || route == LAB_CHECK || route == LAB_ME }
 
 pub fn answer_lab(req: http.Request, route: u32, me: str) -> http.Response needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
     if route == LAB_STEP {
@@ -161,6 +163,8 @@ priv fn runner_answer(req: http.Request, route: u32) -> http.Response needs { Db
     if route == LAB_HELLO { runner_hello(runner, sent<lab.Hello>(req)?)? }
     else if route == LAB_DONE { runner_done(runner, sent<lab.Report>(req)?)? }
     else if route == LAB_CHECK { runner_checked(runner, sent<lab.CheckReport>(req)?)? }
+    // The key's runner, for tools/lab-runner.command to open the page as it.
+    else if route == LAB_ME { http.Response.json(200, lab.KeyAsk { name: runner }) }
     else if next_job(runner)? is .Some(w) { http.Response.json(200, w) }
     else { http.Response.status(204) }
 }
@@ -171,11 +175,13 @@ priv fn runner_hello(runner: str, hello: lab.Hello) -> http.Response needs { Db,
     let kept: Vec<lab.Command> = []
     for c in hello.commands {
         if !lab.well_named(c.name) { fail asks("\"${c.name}\" isn't a command's name.") }
-        kept.push(lab.Command { name: c.name.clone(), device: txt.first_chars(c.device, 60), title: txt.first_chars(c.title, 120), confirm: c.confirm, every: c.every })
+        kept.push(lab.Command { name: c.name.clone(), device: txt.first_chars(c.device, 60), title: txt.first_chars(c.title, 120), confirm: c.confirm, every: c.every, step: txt.first_chars(c.step, 60) })
     }
     let _ = Db.query("lab-hello", "UPDATE lab.runners SET commands = $$2::jsonb WHERE name = $$1", [t(runner), t(std.json.encode(kept))])?
     let checks = std.text.join([c.name.clone() for c in kept.filter { c => c.every > 0 }], ",")
     let _ = Db.query("lab-checks-kept", "DELETE FROM lab.checks WHERE runner = $$1 AND NOT command = ANY (string_to_array($$2, ','))", [t(runner), t(checks)])?
+    // A runner saying hello is the step of starting one done, by it, unless someone ticked it first.
+    let _ = Db.query("lab-started", "UPDATE lab.steps SET done_at = now(), done_by = $$1 WHERE id = 'runner' AND done_at IS NULL", [t(runner)])?
     let lost = Db.query("lab-lost", "UPDATE lab.jobs SET state = 'lost', finished_at = now() WHERE runner = $$1 AND state = 'running' RETURNING id", [t(runner)])?
     log("info", "lab-hello", "$runner offers ${kept.len()} command(s)", if lost.rows.is_empty() { "" } else { "${lost.rows.len()} lost" })
     http.Response.status(204)

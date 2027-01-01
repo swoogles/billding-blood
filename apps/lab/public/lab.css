@@ -84,3 +84,31 @@ form .buttons { display: flex; gap: 10px }
 .health { font-size: 15px; font-weight: 650 }
 .health.up { color: var(--clover) }
 .health.down { color: var(--red) }
+
+/* Which runner this device is. */
+.here { padding: 8px 12px; border-radius: 12px; background: var(--tint); color: var(--plum); font-size: 15px; font-weight: 650 }
+
+/* The guide to connecting a runner: its parts, the next one open, each ticked as the server sees it done. */
+.guide { padding: 16px; border: 2px solid var(--purple); border-radius: 16px; background: var(--card) }
+.guide h2 { margin: 0 }
+.parts { display: grid; gap: 10px; margin: 4px 0 0; padding: 0; list-style: none }
+.part { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; gap: 4px 10px; color: var(--soft) }
+.part .mark { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--edge); border-radius: 50%; font-size: 14px; font-weight: 800 }
+.part .title { font-weight: 650 }
+.part.done .mark { border-color: var(--purple); background: var(--purple); color: var(--card) }
+.part.done .title { text-decoration: line-through }
+.part.now { color: var(--ink) }
+.part.now .mark { border-color: var(--purple); color: var(--purple) }
+.part .body { grid-column: 2; display: grid; gap: 8px; padding-top: 4px }
+
+/* Something to paste in Terminal, and the button that copies it. */
+.typed { display: flex; align-items: stretch; gap: 8px }
+.typed pre { flex: 1 1 auto; min-width: 0 }
+main .typed button.copy { flex: none; min-height: 0; align-self: stretch; padding: 0 14px }
+
+/* A step's own commands, and a device's runners. */
+.for-step { display: grid; gap: 6px; padding: 6px 0 0 38px }
+.for-step .command { padding: 6px 10px }
+.command.failing { border-color: var(--red) }
+.command.failing .foot { color: var(--red) }
+.runner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px }

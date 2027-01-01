@@ -98,3 +98,29 @@ test "a check runs every 30 seconds to a day, and is offered as one" {
     let bad = RunnerConfig { server: "https://lab.example.com", commands: [Configured { name: "ping", run: ["ping"], every: 5 }] }
     assert bad.problems() == ["ping's every must be 0, or 30 to 86400 seconds"]
 }
+
+test "connecting a runner: a key, then it asks, keeps asking, and offers a check" {
+    assert Lab {}.setup("") == .NoKey
+    let r = Runner { name: "mac" }
+    assert Lab { runners: [r] }.setup("") == .NotStarted("mac")
+    let seen = Runner { name: "mac", seenAt: .Some("2027-01-01T10:00:00Z") }
+    assert Lab { runners: [seen] }.setup("") == .Stopped("mac")
+    let running = Runner { name: "mac", seenAt: .Some("2027-01-01T10:00:00Z"), ready: true, commands: [Command { name: "uptime" }] }
+    assert Lab { runners: [running] }.setup("") == .NoChecks("mac")
+    let checking = Runner { name: "mac", seenAt: .Some("2027-01-01T10:00:00Z"), ready: true, commands: [Command { name: "ping", every: 60 }] }
+    assert Lab { runners: [checking.clone()] }.setup("") == .Ready("mac")
+    // This device's runner comes first; a device that's none of them gets the first.
+    let both = Lab { runners: [checking.clone(), Runner { name: "laptop" }] }
+    assert both.setup("laptop") == .NotStarted("laptop") && both.setup("phone") == .Ready("mac")
+}
+
+test "a step shows the commands that say they help with it, and how its checks last went" {
+    let l = Lab {
+        runners: [Runner { name: "mac", commands: [Command { name: "ping-build", step: "install", every: 60 }, Command { name: "uptime" }] }],
+        checks: [Check { runner: "mac", command: "ping-build", ok: true }],
+    }
+    assert l.for_step("install") == [Offered { runner: "mac", command: Command { name: "ping-build", step: "install", every: 60 } }]
+    assert l.for_step("backup").is_empty()
+    assert l.check_of("mac", "ping-build") is .Some(c) && c.ok
+    assert l.check_of("mac", "uptime") is .None
+}
